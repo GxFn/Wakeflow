@@ -1,4 +1,4 @@
-import { compareRequirementClaimStates, computeRequirementClaimStateDigest, } from "../../kernel/requirement-board.js";
+import { compareRequirementClaimStates, computeRequirementClaimStateDigest, } from "../../governance/ledger/requirement-board.js";
 import { WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, } from "./contract.js";
 export function boardCounts(states) {
     const counts = { pending: 0, parked: 0, claimed: 0, withdrawn: 0, archived: 0 };

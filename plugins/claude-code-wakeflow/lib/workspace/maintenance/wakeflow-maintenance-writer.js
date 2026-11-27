@@ -1,14 +1,11 @@
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 /** 写者戳准入失败的稳定、脱敏错误；消费者映射成自己的 `input`。 */
-export class WakeflowMaintenanceWriterError extends Error {
-    name = "WakeflowMaintenanceWriterError";
-    code = "wakeflow-maintenance-writer";
-    reason = "input";
-    path;
+export class WakeflowMaintenanceWriterError extends ModuleError {
+    static code = "wakeflow-maintenance-writer";
     constructor(path) {
-        super("Wakeflow maintenance writer stamp is invalid.");
-        this.path = path;
+        super("input", path);
     }
 }
 const VERSION_PATTERN = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$/u;

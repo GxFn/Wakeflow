@@ -7,7 +7,7 @@ async function inRepository(config, source, observe) {
         return await observe(root);
     }
     catch (error) {
-        if (!(error instanceof GitCommitObservationError) || error.reason === "aborted")
+        if (!(error instanceof GitCommitObservationError))
             throw error;
         return null;
     }

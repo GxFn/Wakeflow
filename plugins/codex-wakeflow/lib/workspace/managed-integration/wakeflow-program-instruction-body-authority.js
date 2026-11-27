@@ -1,12 +1,9 @@
-import { buildWakeflowConfigIndexes, parseWakeflowConfig, WAKEFLOW_ACTIVE_ROOT, WAKEFLOW_LOCAL_ROOT, WAKEFLOW_PRESENTATION_LANGUAGES, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { buildWakeflowConfigIndexes, WAKEFLOW_ACTIVE_ROOT, WAKEFLOW_LOCAL_ROOT, } from "../../configuration/wakeflow-config.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
-import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { MarkdownJsonStringLiteralError, renderMarkdownJsonStringLiteral, } from "../../foundation/text/markdown-json-string-literal.js";
 import { encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WAKEFLOW_WORKSPACE_HOST_IDS, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
 /**
  * Wakeflow Workspace / Managed Integration：Program Instruction 的正文权威。
  *
@@ -23,53 +20,12 @@ export const WAKEFLOW_PROGRAM_INSTRUCTION_BODY_AUTHORITY_KIND = "WakeflowProgram
 export const WAKEFLOW_PROGRAM_INSTRUCTION_BODY_AUTHORITY_SCHEMA_VERSION = 1;
 const WAKEFLOW_PROGRAM_INSTRUCTION_COMPONENT = "program-instruction";
 const WAKEFLOW_PROGRAM_INSTRUCTION_OWNER = "host-instruction-integration";
-const ERROR_MESSAGES = {
-    input: "Wakeflow Program Instruction authority input is invalid.",
-    config: "Wakeflow Program Instruction config source is invalid.",
-    profile: "Wakeflow Program Instruction host profile is invalid.",
-    text: "Wakeflow Program Instruction text cannot be represented safely.",
-    authority: "Wakeflow Program Instruction authority record is invalid.",
-};
 /** Program Instruction 正文权威准入失败的稳定、脱敏错误。 */
-export class WakeflowProgramInstructionBodyAuthorityError extends Error {
-    name = "WakeflowProgramInstructionBodyAuthorityError";
-    code = "wakeflow-program-instruction-body-authority";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowProgramInstructionBodyAuthorityError extends ModuleError {
+    static code = "wakeflow-program-instruction-body-authority";
 }
-const PRESENTATION_LANGUAGE_SET = new Set(WAKEFLOW_PRESENTATION_LANGUAGES);
-const HOST_ID_SET = new Set(WAKEFLOW_WORKSPACE_HOST_IDS);
+const fail = failWith(WakeflowProgramInstructionBodyAuthorityError);
 const CONFIG_FILE_REF = "wakeflow.config.json";
-function fail(reason, path, cause) {
-    throw new WakeflowProgramInstructionBodyAuthorityError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseConfig(value) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError) {
-            fail("config", error.path, error);
-        }
-        throw error;
-    }
-}
-function parseProfile(value) {
-    try {
-        return parseWakeflowWorkspaceHostResourceProfile(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
-}
 function markdownDataLiteral(value, path) {
     try {
         return renderMarkdownJsonStringLiteral(value, path);
@@ -189,9 +145,7 @@ function authorityDigestBasis(programId, controllerWindowId, hostId, instruction
     };
 }
 /** 从当前 Config 与目标 Host Profile 生成唯一 Program Instruction 正文权威。 */
-export function createWakeflowProgramInstructionBodyAuthority(configValue, profileValue) {
-    const config = parseConfig(configValue);
-    const profile = parseProfile(profileValue);
+export function createWakeflowProgramInstructionBodyAuthority(config, profile) {
     const controllerWindowId = buildWakeflowConfigIndexes(config).controllerWindow.windowId;
     const body = renderBody(config, profile, controllerWindowId);
     let bodyDigest;
@@ -219,117 +173,6 @@ export function createWakeflowProgramInstructionBodyAuthority(configValue, profi
             component: WAKEFLOW_PROGRAM_INSTRUCTION_COMPONENT,
             owner: WAKEFLOW_PROGRAM_INSTRUCTION_OWNER,
             body,
-        }),
-    });
-}
-function plainRecord(value, path) {
-    try {
-        return parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function parseAuthorityId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("authority", path, error);
-        throw error;
-    }
-}
-function parseInstructionFileName(value) {
-    try {
-        const resourcePath = parsePortableResourcePath(value, "$authority.instructionFileName");
-        if (splitPortableResourcePath(resourcePath).length !== 1) {
-            fail("authority", "$authority.instructionFileName");
-        }
-        return resourcePath;
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError) {
-            fail("authority", "$authority.instructionFileName", error);
-        }
-        throw error;
-    }
-}
-/** 重验正文、身份、目标和摘要，返回解除别名的冻结 authority。 */
-export function parseWakeflowProgramInstructionBodyAuthority(value) {
-    const record = plainRecord(value, "$authority");
-    const keys = Object.keys(record).sort();
-    const expectedKeys = [
-        "authorityDigest",
-        "body",
-        "bodyDigest",
-        "controllerWindowId",
-        "envelopeTarget",
-        "hostId",
-        "instructionFileName",
-        "kind",
-        "language",
-        "programId",
-        "schemaVersion",
-    ];
-    if (keys.length !== expectedKeys.length ||
-        keys.some((key, index) => key !== expectedKeys[index]) ||
-        record.kind !== WAKEFLOW_PROGRAM_INSTRUCTION_BODY_AUTHORITY_KIND ||
-        record.schemaVersion !== WAKEFLOW_PROGRAM_INSTRUCTION_BODY_AUTHORITY_SCHEMA_VERSION ||
-        typeof record.hostId !== "string" ||
-        !HOST_ID_SET.has(record.hostId) ||
-        typeof record.language !== "string" ||
-        !PRESENTATION_LANGUAGE_SET.has(record.language) ||
-        typeof record.body !== "string") {
-        fail("authority", "$authority");
-    }
-    const programId = parseAuthorityId(record.programId, "program", "$authority.programId");
-    const controllerWindowId = parseAuthorityId(record.controllerWindowId, "window", "$authority.controllerWindowId");
-    const hostId = record.hostId;
-    const language = record.language;
-    const instructionFileName = parseInstructionFileName(record.instructionFileName);
-    if (!isAdmissibleInstructionBody(record.body)) {
-        fail("authority", "$authority.body");
-    }
-    let bodyDigest;
-    let authorityDigest;
-    try {
-        bodyDigest = parseSha256Digest(record.bodyDigest, "$authority.bodyDigest");
-        authorityDigest = parseSha256Digest(record.authorityDigest, "$authority.authorityDigest");
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("authority", error.path, error);
-        throw error;
-    }
-    if (computeSha256Digest(encodeUtf8(record.body), "$authority.body") !== bodyDigest ||
-        computeCanonicalJsonSha256Digest(authorityDigestBasis(programId, controllerWindowId, hostId, instructionFileName, language, bodyDigest)) !== authorityDigest) {
-        fail("authority", "$authority");
-    }
-    const target = plainRecord(record.envelopeTarget, "$authority.envelopeTarget");
-    if (Object.keys(target).sort().join("\u0000") !== "body\u0000component\u0000owner" ||
-        target.component !== WAKEFLOW_PROGRAM_INSTRUCTION_COMPONENT ||
-        target.owner !== WAKEFLOW_PROGRAM_INSTRUCTION_OWNER ||
-        target.body !== record.body) {
-        fail("authority", "$authority.envelopeTarget");
-    }
-    return Object.freeze({
-        kind: WAKEFLOW_PROGRAM_INSTRUCTION_BODY_AUTHORITY_KIND,
-        schemaVersion: WAKEFLOW_PROGRAM_INSTRUCTION_BODY_AUTHORITY_SCHEMA_VERSION,
-        programId,
-        controllerWindowId,
-        hostId,
-        instructionFileName,
-        language,
-        body: record.body,
-        bodyDigest,
-        authorityDigest,
-        envelopeTarget: Object.freeze({
-            component: WAKEFLOW_PROGRAM_INSTRUCTION_COMPONENT,
-            owner: WAKEFLOW_PROGRAM_INSTRUCTION_OWNER,
-            body: record.body,
         }),
     });
 }

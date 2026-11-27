@@ -1,12 +1,9 @@
-import { buildWakeflowConfigIndexes, computeWakeflowConfigDigest, parseWakeflowConfig, WAKEFLOW_PRESENTATION_LANGUAGES, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { buildWakeflowConfigIndexes, computeWakeflowConfigDigest, } from "../../configuration/wakeflow-config.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
-import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { MarkdownJsonStringLiteralError, renderMarkdownJsonStringLiteral, } from "../../foundation/text/markdown-json-string-literal.js";
 import { encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WAKEFLOW_WORKSPACE_HOST_IDS, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
 /**
  * Wakeflow Workspace / Support：Wakeflow-managed Design/Test whole-file memory 权威。
  *
@@ -19,54 +16,12 @@ import { parseWakeflowWorkspaceHostResourceProfile, WAKEFLOW_WORKSPACE_HOST_IDS,
  */
 export const WAKEFLOW_SUPPORT_MEMORY_AUTHORITY_KIND = "WakeflowSupportMemoryAuthority";
 export const WAKEFLOW_SUPPORT_MEMORY_AUTHORITY_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Wakeflow support memory authority input is invalid.",
-    config: "Wakeflow support memory config source is invalid.",
-    profile: "Wakeflow support memory host profile is invalid.",
-    surface: "Wakeflow support memory requires a managed Design/Test surface.",
-    text: "Wakeflow support memory text cannot be represented safely.",
-    authority: "Wakeflow support memory authority record is invalid.",
-};
 /** Support whole-file memory 权威准入失败的稳定、脱敏错误。 */
-export class WakeflowSupportMemoryAuthorityError extends Error {
-    name = "WakeflowSupportMemoryAuthorityError";
-    code = "wakeflow-support-memory-authority";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowSupportMemoryAuthorityError extends ModuleError {
+    static code = "wakeflow-support-memory-authority";
 }
-const HOST_ID_SET = new Set(WAKEFLOW_WORKSPACE_HOST_IDS);
-const LANGUAGE_SET = new Set(WAKEFLOW_PRESENTATION_LANGUAGES);
-const ROLE_SET = new Set(["design", "test"]);
+const fail = failWith(WakeflowSupportMemoryAuthorityError);
 const MANAGED_MARKER_PREFIX = "<!-- wakeflow:managed-content:";
-function fail(reason, path, cause) {
-    throw new WakeflowSupportMemoryAuthorityError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseConfig(value) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", error.path, error);
-        throw error;
-    }
-}
-function parseProfile(value) {
-    try {
-        return parseWakeflowWorkspaceHostResourceProfile(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
-}
 function dataLiteral(value, path) {
     try {
         return renderMarkdownJsonStringLiteral(value, path);
@@ -186,7 +141,7 @@ function simplifiedChineseBody(config, surface, windowId, profile) {
         "- 身份、权威、所有权、环境或分配合同缺失、陈旧或矛盾时，停止并报告矛盾。",
     ].join("\n")}\n`;
 }
-function assertBody(body, reason) {
+function assertBody(body) {
     if (!body.isWellFormed() ||
         body.normalize("NFC") !== body ||
         body.startsWith("\ufeff") ||
@@ -194,7 +149,7 @@ function assertBody(body, reason) {
         !body.endsWith("\n") ||
         body.endsWith("\n\n") ||
         body.includes(MANAGED_MARKER_PREFIX)) {
-        fail(reason, reason === "text" ? "$body" : "$authority.body");
+        fail("text", "$body");
     }
 }
 function digestBasis(configDigest, programId, surfaceId, windowId, role, hostId, instructionFileName, language, bodyDigest) {
@@ -213,21 +168,8 @@ function digestBasis(configDigest, programId, surfaceId, windowId, role, hostId,
         bodyDigest,
     };
 }
-function parseSurfaceId(value) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "surface", "$surfaceId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("input", "$surfaceId", error);
-        throw error;
-    }
-}
 /** 为一个严格 wakeflow-managed Design/Test surface 生成 whole-file memory 权威。 */
-export function createWakeflowSupportMemoryAuthority(configValue, profileValue, surfaceIdValue) {
-    const config = parseConfig(configValue);
-    const profile = parseProfile(profileValue);
-    const surfaceId = parseSurfaceId(surfaceIdValue);
+export function createWakeflowSupportMemoryAuthority(config, profile, surfaceId) {
     const indexes = buildWakeflowConfigIndexes(config);
     const surface = indexes.surfaceById[surfaceId];
     if (surface === undefined || surface.ownership !== "wakeflow-managed") {
@@ -241,7 +183,7 @@ export function createWakeflowSupportMemoryAuthority(configValue, profileValue, 
     const body = language === "en"
         ? englishBody(config, surface, window.windowId, profile)
         : simplifiedChineseBody(config, surface, window.windowId, profile);
-    assertBody(body, "text");
+    assertBody(body);
     let bodyDigest;
     try {
         bodyDigest = computeSha256Digest(encodeUtf8(body, "$body"), "$body");
@@ -267,120 +209,6 @@ export function createWakeflowSupportMemoryAuthority(configValue, profileValue, 
         declarationId: declarationId(surface.surfaceId, profile.hostId),
         language,
         body,
-        bodyDigest,
-        authorityDigest,
-    });
-}
-function authorityRecord(value) {
-    try {
-        return parsePlainRecord(value, "$authority");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("authority", "$authority", error);
-        throw error;
-    }
-}
-function authorityId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("authority", path, error);
-        throw error;
-    }
-}
-function instructionFileName(value) {
-    try {
-        const path = parsePortableResourcePath(value, "$authority.instructionFileName");
-        if (splitPortableResourcePath(path).length !== 1) {
-            fail("authority", "$authority.instructionFileName");
-        }
-        return path;
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError) {
-            fail("authority", "$authority.instructionFileName", error);
-        }
-        throw error;
-    }
-}
-/** 重验 whole-file body、身份与摘要，返回解除别名的冻结 authority。 */
-export function parseWakeflowSupportMemoryAuthority(value) {
-    const record = authorityRecord(value);
-    const expectedKeys = [
-        "authorityDigest",
-        "body",
-        "bodyDigest",
-        "configDigest",
-        "declarationId",
-        "hostId",
-        "instructionFileName",
-        "kind",
-        "language",
-        "programId",
-        "role",
-        "schemaVersion",
-        "surfaceId",
-        "windowId",
-    ];
-    const keys = Object.keys(record).sort();
-    if (keys.length !== expectedKeys.length ||
-        keys.some((key, index) => key !== expectedKeys[index]) ||
-        record.kind !== WAKEFLOW_SUPPORT_MEMORY_AUTHORITY_KIND ||
-        record.schemaVersion !== WAKEFLOW_SUPPORT_MEMORY_AUTHORITY_SCHEMA_VERSION ||
-        typeof record.hostId !== "string" ||
-        !HOST_ID_SET.has(record.hostId) ||
-        typeof record.role !== "string" ||
-        !ROLE_SET.has(record.role) ||
-        typeof record.language !== "string" ||
-        !LANGUAGE_SET.has(record.language) ||
-        typeof record.body !== "string") {
-        fail("authority", "$authority");
-    }
-    const programId = authorityId(record.programId, "program", "$authority.programId");
-    const surfaceId = authorityId(record.surfaceId, "surface", "$authority.surfaceId");
-    const windowId = authorityId(record.windowId, "window", "$authority.windowId");
-    const hostId = record.hostId;
-    const role = record.role;
-    const language = record.language;
-    const fileName = instructionFileName(record.instructionFileName);
-    const expectedDeclarationId = declarationId(surfaceId, hostId);
-    if (record.declarationId !== expectedDeclarationId) {
-        fail("authority", "$authority.declarationId");
-    }
-    assertBody(record.body, "authority");
-    let configDigest;
-    let bodyDigest;
-    let authorityDigest;
-    try {
-        configDigest = parseSha256Digest(record.configDigest, "$authority.configDigest");
-        bodyDigest = parseSha256Digest(record.bodyDigest, "$authority.bodyDigest");
-        authorityDigest = parseSha256Digest(record.authorityDigest, "$authority.authorityDigest");
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("authority", error.path, error);
-        throw error;
-    }
-    if (computeSha256Digest(encodeUtf8(record.body), "$authority.body") !== bodyDigest ||
-        computeCanonicalJsonSha256Digest(digestBasis(configDigest, programId, surfaceId, windowId, role, hostId, fileName, language, bodyDigest)) !== authorityDigest) {
-        fail("authority", "$authority");
-    }
-    return Object.freeze({
-        kind: WAKEFLOW_SUPPORT_MEMORY_AUTHORITY_KIND,
-        schemaVersion: WAKEFLOW_SUPPORT_MEMORY_AUTHORITY_SCHEMA_VERSION,
-        configDigest,
-        programId,
-        surfaceId,
-        windowId,
-        role,
-        hostId,
-        instructionFileName: fileName,
-        declarationId: expectedDeclarationId,
-        language,
-        body: record.body,
         bodyDigest,
         authorityDigest,
     });

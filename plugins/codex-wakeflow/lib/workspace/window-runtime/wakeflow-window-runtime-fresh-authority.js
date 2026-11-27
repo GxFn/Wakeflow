@@ -1,41 +1,16 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowWorkspaceHostResourceCatalog } from "../workspace-host-resource-catalog.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
 import { WAKEFLOW_HOST_RUNTIME_PROFILES_ROOT_RESOURCE_DECLARATION } from "../workspace-host-runtime-resource-catalog.js";
 import { createWakeflowWindowRuntimeProjectionResourceCatalog } from "./wakeflow-window-runtime-resource-catalog.js";
 import { compileWakeflowWindowRuntimeUnregisteredProjectionSet, WakeflowWindowRuntimeUnregisteredProjectionError, } from "./wakeflow-window-runtime-unregistered-projection.js";
-const ERROR_MESSAGES = {
-    profile: "Fresh Window Runtime requires a host with window identity support.",
-    projection: "Fresh Window Runtime projection authority is invalid.",
-    catalog: "Fresh Window Runtime resource catalog is incomplete.",
-};
 /** Fresh Window Runtime authority 编译失败的稳定、脱敏错误。 */
-export class WakeflowFreshWindowRuntimeAuthorityError extends Error {
-    name = "WakeflowFreshWindowRuntimeAuthorityError";
-    code = "wakeflow-fresh-window-runtime-authority";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowFreshWindowRuntimeAuthorityError extends ModuleError {
+    static code = "wakeflow-fresh-window-runtime-authority";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowFreshWindowRuntimeAuthorityError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowFreshWindowRuntimeAuthorityError);
 /** 为同一 strict Config/Host 编译 Fresh Window Runtime 的完整纯目标。 */
-export function compileWakeflowFreshWindowRuntimeAuthority(configValue, profileValue) {
-    let profile;
-    try {
-        profile = parseWakeflowWorkspaceHostResourceProfile(profileValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
+export function compileWakeflowFreshWindowRuntimeAuthority(config, profile) {
     if (!profile.surfaces.windowIdentity)
         fail("profile", "$/surfaces/windowIdentity");
     const hostCatalog = createWakeflowWorkspaceHostResourceCatalog(profile);
@@ -59,8 +34,8 @@ export function compileWakeflowFreshWindowRuntimeAuthority(configValue, profileV
     let projectionSet;
     let projectionDeclarations;
     try {
-        projectionSet = compileWakeflowWindowRuntimeUnregisteredProjectionSet(configValue, profile);
-        projectionDeclarations = createWakeflowWindowRuntimeProjectionResourceCatalog(configValue, profile);
+        projectionSet = compileWakeflowWindowRuntimeUnregisteredProjectionSet(config, profile);
+        projectionDeclarations = createWakeflowWindowRuntimeProjectionResourceCatalog(config, profile);
     }
     catch (error) {
         if (error instanceof WakeflowWindowRuntimeUnregisteredProjectionError) {

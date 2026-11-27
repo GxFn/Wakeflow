@@ -5,33 +5,17 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
-import { parseWakeflowWindowHostBinding, } from "./wakeflow-window-host-binding.js";
-import { wakeflowWindowHostBindingRef, wakeflowWindowRuntimeProjectionRef, } from "./wakeflow-window-runtime-paths.js";
-import { parseWakeflowWindowRuntimeUnregisteredProjection, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_VERSION, } from "./wakeflow-window-runtime-unregistered-projection.js";
-const ERROR_MESSAGES = {
-    input: "Window Runtime registered projection input is invalid.",
-    schema: "Window Runtime registered projection does not satisfy its Schema.",
-    source: "Window Runtime registered projection sources are inconsistent.",
-};
+import { wakeflowWindowHostBindingRef, wakeflowWindowRuntimeProjectionRef, } from "../wakeflow-window-runtime-paths.js";
+import { WAKEFLOW_WINDOW_RUNTIME_PROJECTION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_VERSION, } from "./wakeflow-window-runtime-unregistered-projection.js";
 /** Registered projection 编译或准入失败的稳定、脱敏错误。 */
-export class WakeflowWindowRuntimeRegisteredProjectionError extends Error {
-    name = "WakeflowWindowRuntimeRegisteredProjectionError";
-    code = "wakeflow-window-runtime-registered-projection";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWindowRuntimeRegisteredProjectionError extends ModuleError {
+    static code = "wakeflow-window-runtime-registered-projection";
 }
+const fail = failWith(WakeflowWindowRuntimeRegisteredProjectionError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_RUNTIME_REGISTERED_PROJECTION_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_WINDOW_RUNTIME_UNREGISTERED_PROJECTION_SCHEMA]);
-function fail(reason, path, cause) {
-    throw new WakeflowWindowRuntimeRegisteredProjectionError(reason, path, cause === undefined ? undefined : { cause });
-}
 function projectionBasis(value) {
     return {
         kind: WAKEFLOW_WINDOW_RUNTIME_PROJECTION_KIND,
@@ -57,22 +41,11 @@ function assertSources(profile, source, binding) {
         fail("source", "$sources");
     }
 }
-/** 从当前 topology 投影与私有 Binding 编译脱敏 registered 投影。 */
-function compileWakeflowWindowRuntimeRegisteredProjection(profileValue, identityProfileValue, unregisteredValue, bindingValue) {
-    let profile;
-    let source;
-    let binding;
-    try {
-        profile = parseWakeflowWorkspaceHostResourceProfile(profileValue);
-        source = parseWakeflowWindowRuntimeUnregisteredProjection(unregisteredValue);
-        binding = parseWakeflowWindowHostBinding(bindingValue, identityProfileValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("input", "$profile", error);
-        }
-        fail("input", "$sources", error);
-    }
+/**
+ * 从当前 topology 投影与私有 Binding 编译脱敏 registered 投影。三份来源都是类型化的（profile 是宿主
+ * 常量，投影由本层编译，Binding 由记录读取方解析）；它们之间的关系在这里核对。
+ */
+function compileWakeflowWindowRuntimeRegisteredProjection(profile, source, binding) {
     assertSources(profile, source, binding);
     const reason = Object.freeze({
         code: "root-unobserved",
@@ -114,12 +87,12 @@ function compileWakeflowWindowRuntimeRegisteredProjection(profileValue, identity
     return projection;
 }
 /** 编译一份带资源引用、确定性文档和物理字节摘要的 registered 投影目标。 */
-export function compileWakeflowWindowRuntimeRegisteredProjectionEntry(profileValue, identityProfileValue, unregisteredValue, bindingValue) {
-    const projection = compileWakeflowWindowRuntimeRegisteredProjection(profileValue, identityProfileValue, unregisteredValue, bindingValue);
+export function compileWakeflowWindowRuntimeRegisteredProjectionEntry(profile, unregistered, binding) {
+    const projection = compileWakeflowWindowRuntimeRegisteredProjection(profile, unregistered, binding);
     const document = renderDeterministicJsonDocument(projection, "$windowRuntimeProjection");
     return Object.freeze({
         windowId: projection.windowId,
-        resourceRef: wakeflowWindowRuntimeProjectionRef(profileValue, projection.windowId),
+        resourceRef: wakeflowWindowRuntimeProjectionRef(profile, projection.windowId),
         projection,
         document,
         documentDigest: computeSha256Digest(encodeUtf8(document, "$windowRuntimeProjection")),

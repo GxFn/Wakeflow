@@ -1,8 +1,9 @@
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowHostMaintenanceContribution } from "../../workspace/maintenance/wakeflow-host-maintenance-contribution.js";
 import { assertWakeflowMaintenanceGateContext, WakeflowMaintenanceGateError, } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import { isWakeflowDetachAction } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
-import { executeWakeflowWindowRuntimeProjectionOperation, planWakeflowWindowRuntimeProjectionMaintenance, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-maintenance.js";
+import { executeWakeflowWindowRuntimeProjectionOperation, planWakeflowWindowRuntimeProjectionMaintenance, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import { codexWindowHostIdentityProfile } from "./codex-window-host-identity-profile.js";
 /**
  * Wakeflow Host / Codex：当前 Codex 宿主维护 capability。
@@ -13,26 +14,11 @@ import { codexWindowHostIdentityProfile } from "./codex-window-host-identity-pro
  * 退出路径（ADR-0024）对 Codex 没有宿主步：两个 detach 动作的贡献显式为空集，投影由共享步退役。
  */
 const CODEX_MAINTENANCE_CAPABILITY_ID = "codex-maintenance";
-const ERROR_MESSAGES = {
-    gate: "Codex maintenance capability requires the active matching gate.",
-    operation: "Codex maintenance capability operation is invalid.",
-    owner: "Codex maintenance capability owner failed.",
-};
 /** Codex maintenance capability 失败的稳定、脱敏错误。 */
-export class CodexMaintenanceCapabilityError extends Error {
-    name = "CodexMaintenanceCapabilityError";
-    code = "wakeflow-codex-maintenance-capability";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class CodexMaintenanceCapabilityError extends ModuleError {
+    static code = "wakeflow-codex-maintenance-capability";
 }
-function fail(reason, path, cause) {
-    throw new CodexMaintenanceCapabilityError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(CodexMaintenanceCapabilityError);
 /** Codex 当前唯一、闭合的宿主维护端口实现。 */
 export const codexMaintenanceCapability = Object.freeze({
     kind: "WakeflowHostMaintenanceCapability",

@@ -1,6 +1,6 @@
 import { currentTestTargetsOf, REPLACEABLE_PHASES, } from "../../governance/demand/model/demand-aggregate-state.js";
-import { acceptanceCriterionLabel, } from "../../kernel/requirement-acceptance.js";
-export { parseAcceptanceCriteria, } from "../../kernel/requirement-acceptance.js";
+import { acceptanceCriterionLabel, } from "../../governance/ledger/requirement-acceptance.js";
+export { parseAcceptanceCriteria, } from "../../governance/ledger/requirement-acceptance.js";
 /**
  * Wakeflow Capabilities / Tasking：纯决定。
  *

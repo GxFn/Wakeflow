@@ -1,5 +1,5 @@
 import { assertDemandOperationConfigCurrentOrFail } from "../../governance/demand/demand-operation-authority-context.js";
-import { withPodMutation } from "../../kernel/pod-mutation-lock.js";
+import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import path from "node:path";
 import { parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
 import { replaceWakeflowConfigAuthority, WakeflowConfigAuthorityReplacementError, } from "../../configuration/wakeflow-config-authority-replacement.js";
@@ -8,22 +8,22 @@ import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue, } from "../../foundation/data/json-value.js";
-import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableFile } from "../../foundation/filesystem/stable-file-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { assertNoActiveDemand } from "../../governance/demand/publication/demand-active-guard.js";
-import { afterMutationRefresh } from "../../governance/observation/active-projection-refresh.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
-import { listPodWorktreeReceiptsAnyHost, retirePodReceiptsAllHosts, retirePodWorktreeReceipt, observeWorktreeCheckout, } from "../../kernel/pod-worktree-receipts.js";
+import { listPodWorktreeReceiptsAnyHost, retirePodReceiptsAllHosts, retirePodWorktreeReceipt, observeWorktreeCheckout, } from "../../governance/pod/pod-worktree-receipts.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
 import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
 import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
-import { refreshWakeflowWindowRuntimeProjections, retireWakeflowWindowRuntimeProjections, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-maintenance.js";
+import { refreshWakeflowWindowRuntimeProjections, retireWakeflowWindowRuntimeProjections, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import { selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { admitPodResult, parsePodRequest, WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION, WAKEFLOW_POD_PUBLIC_TOOL_NAME, } from "./contract.js";
 import { deriveCloseCompleteBlockers, deriveCloseRequestBlockers, deriveCreateBlockers, derivePodId, derivePodState, derivePodWindows, derivePodWorktrees, deriveRelativePathDependencyAdvisory, podMutationNext, podPreviewNext, } from "./decide.js";
@@ -78,8 +78,6 @@ async function readSnapshot(root, signal) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             failWakeflowConfigAuthority(error);
         }
         throw error;
@@ -97,29 +95,16 @@ function podWindowIds(context, podId) {
     return scope === undefined ? [] : scope.windows.map((window) => window.windowId);
 }
 // ---- 事实加载 ----------------------------------------------------------------------
-/** 宿主运行时尚未物化（该宿主的制品还没初始化过本工作区）：该宿主没有绑定，不是读失败。 */
-async function bindingRootAbsent(root, bindingRootRef) {
-    try {
-        await root.inspectExistingResource(bindingRootRef, "$bindings");
-        return false;
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return true;
-        throw error;
-    }
-}
 async function loadHostBindings(context, host) {
     try {
         const authority = compileWakeflowWindowHostBindingStoreAuthority(context.snapshot.model, host.resourceProfile, host.identityProfile);
-        if (await bindingRootAbsent(context.root, authority.bindingRootRef))
+        // 宿主运行时尚未物化（该宿主的制品还没初始化过本工作区）：该宿主没有绑定，不是读失败。
+        if ((await context.root.inspectResourceOrNull(authority.bindingRootRef, "$bindings")) === null)
             return Object.freeze([]);
         return (await inspectWakeflowWindowHostBindingInventory(context.root, authority, signalOptions(context.options.signal))).bindings;
     }
     catch (error) {
         if (error instanceof WakeflowWindowHostBindingStoreError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("precondition-failed", "binding-store", "$request.root", { cause: error });
         }
         if (error instanceof RootedDirectoryError) {
@@ -288,8 +273,6 @@ async function planPod(context, input) {
 // ---- 配置事务 ----------------------------------------------------------------------
 function mapReplacementError(error) {
     if (error instanceof WakeflowConfigAuthorityReplacementError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "conflict" || error.reason === "lock-timeout") {
             fail("concurrency-conflict", `config-${error.reason}`, "$request.root", {
                 cause: error,
@@ -341,11 +324,8 @@ async function retireProjectionsQuietly(context, windowIds) {
             });
         }
         catch (error) {
-            if (error instanceof WakeflowWindowRuntimeProjectionError) {
-                if (error.reason === "aborted")
-                    fail("io-failure", "aborted", "$signal", { cause: error });
+            if (error instanceof WakeflowWindowRuntimeProjectionError)
                 continue;
-            }
             throw error;
         }
     }
@@ -363,11 +343,8 @@ async function refreshWindowProjectionsQuietly(context) {
         });
     }
     catch (error) {
-        if (error instanceof WakeflowWindowRuntimeProjectionError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
+        if (error instanceof WakeflowWindowRuntimeProjectionError)
             return;
-        }
         throw error;
     }
 }

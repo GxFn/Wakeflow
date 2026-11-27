@@ -11,12 +11,12 @@ import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha2
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../../foundation/time/utc-instant.js";
-import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../../workspace/window-runtime/wakeflow-window-host-binding-id.js";
+import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
 import { deriveTargetResultCallbackId, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, } from "../../result/target-result-callback.js";
 import { assertRerunTestExecutionAttemptFollows, parseTestExecutionAttempt, TestExecutionAttemptError, } from "../../testing/test-execution-attempt.js";
 import { currentTestTargetsOf, DEMAND_AGGREGATE_STATE_ARTIFACT_KIND, DEMAND_AGGREGATE_STATE_SCHEMA_VERSION, fail, lastTestAttempt, } from "./demand-aggregate-state-model.js";
-import { parseRequirementLineageReference, RequirementLineageError, } from "./requirement-lineage.js";
+import { parseRequirementLineageReference, RequirementLineageError, } from "../../ledger/requirement-lineage.js";
 /**
  * Wakeflow Governance / Demand Model / Aggregate Wire：聚合状态的准入：wire Schema 校验之后逐字段归一——标识、摘要、每个目标按阶段要带的事实、补充包与续接、整份状态的摘要。别的模块只经 `parseDemandAggregateState` 拿到状态。
  *
@@ -32,7 +32,7 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AGGREGATE_
 ]);
 /** 一个测试目标的尝试上限，对应 test-execution-attempt Schema 的序号最大值。 */
 export const TEST_ATTEMPT_LIMIT = 10;
-export function parseId(value, kind, path) {
+function parseId(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
     }
@@ -876,16 +876,17 @@ export function parseDemandAggregateState(value) {
     return normalizeState(result.value);
 }
 /** `publication.demand-published.v1` 唯一允许创建的初始业务状态。 */
-export function createInitialDemandAggregateState(demandIdValue, authorityDigestValue) {
+export function createInitialDemandAggregateState(demandId, authorityDigest) {
     return parseDemandAggregateState({
         artifactKind: DEMAND_AGGREGATE_STATE_ARTIFACT_KIND,
         schemaVersion: DEMAND_AGGREGATE_STATE_SCHEMA_VERSION,
-        demandId: parseId(demandIdValue, "demand", "$demandId"),
-        authorityDigest: parseDigest(authorityDigestValue, "$authorityDigest"),
+        demandId,
+        authorityDigest,
         lifecycle: "active",
         targetTasks: [],
     });
 }
-export function computeDemandAggregateStateDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseDemandAggregateState(value));
+/** 状态是本编解码签发或读回的类型化值；规范 JSON 摘要自己做 JSON 准入。 */
+export function computeDemandAggregateStateDigest(state) {
+    return computeCanonicalJsonSha256Digest(state);
 }

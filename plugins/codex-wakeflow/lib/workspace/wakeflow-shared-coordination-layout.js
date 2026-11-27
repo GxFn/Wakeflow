@@ -1,12 +1,12 @@
-import { types } from "node:util";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../foundation/filesystem/durable-directory-materialization.js";
-import { isRootedDirectory, RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
-import { currentUserIdOrNull } from "../foundation/node/current-user.js";
+import { isPrivateDirectory } from "../foundation/filesystem/private-node-policy.js";
+import { RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
+import { throwIfAborted } from "../foundation/node/abort-signal.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../foundation/resource/resource-processing-contract.js";
 import { WORK_CLAIMS_ROOT_REF } from "../kernel/layout.js";
-import { privateWorkspaceDirectoryDeclaration, } from "./workspace-resource-declaration.js";
+import { privateWorkspaceDirectoryDeclaration, } from "../kernel/workspace-resource-declaration.js";
 import { WAKEFLOW_SHARED_COORDINATION_ROOT_RESOURCE_DECLARATION, WAKEFLOW_SHARED_RUNTIME_ROOT_RESOURCE_DECLARATION, } from "./workspace-shared-runtime-resource-catalog.js";
 /** Wakeflow Workspace：shared/coordination/工作声明静态目录链的唯一物化 owner。 */
 /** 窗口工作声明目录：路径由内核 `layout.ts` 定义，物化与静态矩阵由本模块声明。 */
@@ -27,82 +27,24 @@ export const WAKEFLOW_SHARED_COORDINATION_LAYOUT_AUTHORITY_DIGEST = computeCanon
     schemaVersion: 1,
     declarations: WAKEFLOW_SHARED_COORDINATION_LAYOUT_DECLARATIONS,
 });
-const ERROR_MESSAGES = {
-    input: "Shared Coordination Layout input is invalid.",
-    authority: "Shared Coordination Layout declarations are invalid.",
-    "strict-absent": "Fresh Shared Coordination Layout target already exists.",
-    layout: "Shared Coordination Layout contains an unsafe directory.",
-    "root-scope": "Shared Coordination Layout lost workspace scope.",
-    aborted: "Shared Coordination Layout operation was aborted.",
-    "operation-failure": "Shared Coordination Layout materialization failed.",
-};
 /** Shared Coordination Layout检查或物化失败时的稳定错误。 */
-export class WakeflowSharedCoordinationLayoutError extends Error {
-    name = "WakeflowSharedCoordinationLayoutError";
-    code = "wakeflow-shared-coordination-layout";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowSharedCoordinationLayoutError extends ModuleError {
+    static code = "wakeflow-shared-coordination-layout";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowSharedCoordinationLayoutError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertDirectory(node, path) {
-    if (node.kind !== "directory" ||
-        node.permissionBits !== 0o700 ||
-        (currentUserIdOrNull() !== null && node.userId !== currentUserIdOrNull())) {
-        fail("layout", path);
-    }
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (!Object.hasOwn(record, "mode") ||
-        Object.keys(record).some((key) => key !== "mode" && key !== "signal") ||
-        !new Set(["fresh", "recover", "ensure"]).has(record.mode) ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    if (record.signal?.aborted === true) {
-        fail("aborted", "$signal");
-    }
-    return Object.freeze({
-        mode: record.mode,
-        ...(record.signal === undefined ? {} : { signal: record.signal }),
-    });
-}
+const fail = failWith(WakeflowSharedCoordinationLayoutError);
 async function optionalDirectory(root, declaration) {
     const ref = declaration.placement.relativePath;
     if (ref === null)
         fail("authority", "$declarations");
     try {
-        const observation = await root.inspectExistingResource(ref, "$layout");
-        assertDirectory(observation.node, `$layout/${ref}`);
+        const observation = await root.inspectResourceOrNull(ref, "$layout");
+        if (observation === null)
+            return false;
+        if (!isPrivateDirectory(observation.node))
+            fail("layout", `$layout/${ref}`);
         return true;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return false;
-        }
         if (error instanceof WakeflowSharedCoordinationLayoutError)
             throw error;
         if (error instanceof RootedDirectoryError)
@@ -112,7 +54,6 @@ async function optionalDirectory(root, declaration) {
 }
 /** 零写入检查三层共享协调目录是否缺失、部分存在或完整。 */
 export async function inspectWakeflowSharedCoordinationLayout(root) {
-    assertRoot(root);
     let existingDirectoryCount = 0;
     for (const declaration of WAKEFLOW_SHARED_COORDINATION_LAYOUT_DECLARATIONS) {
         if (await optionalDirectory(root, declaration))
@@ -155,8 +96,6 @@ async function materializeDeclaredDirectory(root, declaration, signal) {
             fail("authority", "$declarations", error);
         }
         if (error instanceof DurableDirectoryMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);
             fail("operation-failure", `$layout/${ref}`, error);
@@ -165,16 +104,15 @@ async function materializeDeclaredDirectory(root, declaration, signal) {
     }
 }
 /** 按fresh/recover/ensure语义耐久物化三层共享协调目录。 */
-export async function materializeWakeflowSharedCoordinationLayout(root, optionsValue) {
-    assertRoot(root);
-    const options = parseOptions(optionsValue);
+export async function materializeWakeflowSharedCoordinationLayout(root, { mode, signal }) {
+    throwIfAborted(signal);
     const before = await inspectWakeflowSharedCoordinationLayout(root);
-    if (options.mode === "fresh" && before.status !== "missing") {
+    if (mode === "fresh" && before.status !== "missing") {
         fail("strict-absent", "$layout");
     }
     let createdDirectoryCount = 0;
     for (const declaration of WAKEFLOW_SHARED_COORDINATION_LAYOUT_DECLARATIONS) {
-        if (await materializeDeclaredDirectory(root, declaration, options.signal)) {
+        if (await materializeDeclaredDirectory(root, declaration, signal)) {
             createdDirectoryCount += 1;
         }
     }

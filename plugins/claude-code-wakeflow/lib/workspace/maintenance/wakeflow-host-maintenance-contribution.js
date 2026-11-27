@@ -2,29 +2,14 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
-import { WAKEFLOW_WORKSPACE_HOST_IDS, } from "../workspace-host-resource-profile.js";
-const ERROR_MESSAGES = {
-    input: "Wakeflow host maintenance contribution input is invalid.",
-    host: "Wakeflow host maintenance contribution host identity is invalid.",
-    identity: "Wakeflow host maintenance contribution identity is invalid.",
-    digest: "Wakeflow host maintenance contribution digest is invalid.",
-    payload: "Wakeflow host maintenance operation payload is invalid.",
-    order: "Wakeflow host maintenance operations are not uniquely ordered.",
-    status: "Wakeflow host maintenance contribution status is inconsistent.",
-};
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { WAKEFLOW_HOST_IDS, } from "../../contracts/vocabulary/wakeflow-host-id.js";
 /** 宿主维护 contribution 准入失败的稳定、脱敏错误。 */
-export class WakeflowHostMaintenanceContributionError extends Error {
-    name = "WakeflowHostMaintenanceContributionError";
-    code = "wakeflow-host-maintenance-contribution";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowHostMaintenanceContributionError extends ModuleError {
+    static code = "wakeflow-host-maintenance-contribution";
 }
-const HOST_ID_SET = new Set(WAKEFLOW_WORKSPACE_HOST_IDS);
+const fail = failWith(WakeflowHostMaintenanceContributionError);
+const HOST_ID_SET = new Set(WAKEFLOW_HOST_IDS);
 const COMPONENT_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const OPERATION_ID_PATTERN = /^[a-z][a-z0-9-]*(?::[a-z0-9_][a-z0-9_-]*)+$/u;
 const BLOCKER_CODE_PATTERN = /^[a-z][a-z0-9_-]*(?::[a-z0-9_][a-z0-9_-]*)*$/u;
@@ -32,9 +17,6 @@ const TARGET_KEY_PATTERN = /^[a-z0-9][a-z0-9_.:-]{0,255}$/u;
 const MAXIMUM_OPERATIONS = 128;
 const MAXIMUM_BLOCKERS = 128;
 const MAXIMUM_IDENTITY_LENGTH = 256;
-function fail(reason, path, cause) {
-    throw new WakeflowHostMaintenanceContributionError(reason, path, cause === undefined ? undefined : { cause });
-}
 function digest(value, path) {
     try {
         return parseSha256Digest(value, path);
@@ -159,32 +141,17 @@ function assertOrderedBlockers(blockerCodes, basePath) {
  *
  * operation 与 blocker 会在边界内排序；调用方对象和 payload 不会被引用保存。
  */
-export function createWakeflowHostMaintenanceContribution(requestValue) {
-    let record;
-    let blockerValues;
-    let operationValues;
-    try {
-        record = parsePlainRecord(requestValue, "$request");
-        blockerValues = parseDenseArray(record.blockerCodes, MAXIMUM_BLOCKERS, "$request.blockerCodes");
-        operationValues = parseDenseArray(record.operations, MAXIMUM_OPERATIONS, "$request.operations");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", error.path, error);
-        throw error;
-    }
-    if (Object.keys(record).sort().join("\u0000") !==
-        "blockerCodes\u0000capabilityId\u0000hostId\u0000operations\u0000status" ||
-        typeof record.hostId !== "string" ||
-        !HOST_ID_SET.has(record.hostId) ||
-        (record.status !== "ready" && record.status !== "blocked")) {
-        fail("input", "$request");
-    }
+export function createWakeflowHostMaintenanceContribution({ hostId, capabilityId, status, blockerCodes: blockerValues, operations: operationValues, }) {
+    // 读回时 parse 认的上限；建出来的 contribution 必须读得回去。
+    if (blockerValues.length > MAXIMUM_BLOCKERS)
+        fail("input", "$request.blockerCodes");
+    if (operationValues.length > MAXIMUM_OPERATIONS)
+        fail("input", "$request.operations");
     const blockerCodes = Object.freeze([...blockerValues]
         .map((entry, index) => parseBlockerCode(entry, `$request.blockerCodes/${index}`))
         .sort());
     assertOrderedBlockers(blockerCodes, "$request");
-    if ((record.status === "ready") !== (blockerCodes.length === 0)) {
+    if ((status === "ready") !== (blockerCodes.length === 0)) {
         fail("status", "$request.status");
     }
     const operations = Object.freeze(operationValues
@@ -194,9 +161,9 @@ export function createWakeflowHostMaintenanceContribution(requestValue) {
     const basis = Object.freeze({
         kind: "WakeflowHostMaintenanceContribution",
         schemaVersion: 1,
-        hostId: record.hostId,
-        capabilityId: parseIdentity(record.capabilityId, "$request.capabilityId", COMPONENT_ID_PATTERN),
-        status: record.status,
+        hostId,
+        capabilityId: parseIdentity(capabilityId, "$request.capabilityId", COMPONENT_ID_PATTERN),
+        status,
         blockerCodes,
         operations,
     });

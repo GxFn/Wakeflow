@@ -2,7 +2,7 @@ import { WAKEFLOW_STATUS_REQUEST_SCHEMA, } from "../../contracts/generated/entry
 import { WAKEFLOW_STATUS_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-status-result.generated.js";
 import { WAKEFLOW_VERIFY_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-verify-request.generated.js";
 import { WAKEFLOW_VERIFY_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-verify-result.generated.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator, } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 /**
@@ -15,19 +15,9 @@ import { fail } from "../../kernel/error.js";
 export const WAKEFLOW_STATUS_PUBLIC_TOOL_NAME = "wakeflow_status";
 export const WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME = "wakeflow_verify";
 export const WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION = 2;
-function requestJson(value) {
-    try {
-        return parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("invalid-request", "not-json", error.path);
-        throw error;
-    }
-}
 function requestParser(validate) {
     return (value) => {
-        const result = validate(requestJson(value));
+        const result = validate(value);
         if (!result.ok)
             fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
                 details: { schema: result.detail },

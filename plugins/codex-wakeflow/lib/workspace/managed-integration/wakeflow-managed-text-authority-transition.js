@@ -1,40 +1,13 @@
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
-import { inspectWakeflowManagedTextEnvelope, parseWakeflowManagedTextEnvelopeTarget, recomposeWakeflowManagedTextEnvelope, WakeflowManagedTextEnvelopeError, } from "./wakeflow-managed-text-envelope.js";
-const ERROR_MESSAGES = {
-    input: "Wakeflow managed text authority transition input is invalid.",
-    target: "Wakeflow managed text authority transition target is invalid.",
-    envelope: "Wakeflow managed text source envelope is invalid.",
-    relation: "Wakeflow managed text source belongs to another owner.",
-    "unadmitted-source": "Wakeflow managed text source body is not an admitted authority render.",
-};
+import { inspectWakeflowManagedTextEnvelope, recomposeWakeflowManagedTextEnvelope, WakeflowManagedTextEnvelopeError, } from "./wakeflow-managed-text-envelope.js";
 /** Managed Text 权威转换失败的稳定、脱敏错误。 */
-export class WakeflowManagedTextAuthorityTransitionError extends Error {
-    name = "WakeflowManagedTextAuthorityTransitionError";
-    code = "wakeflow-managed-text-authority-transition";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowManagedTextAuthorityTransitionError extends ModuleError {
+    static code = "wakeflow-managed-text-authority-transition";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowManagedTextAuthorityTransitionError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseTarget(value, path) {
-    let target;
-    try {
-        target = parseWakeflowManagedTextEnvelopeTarget(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowManagedTextEnvelopeError) {
-            fail("target", path, error);
-        }
-        throw error;
-    }
+const fail = failWith(WakeflowManagedTextAuthorityTransitionError);
+function withBodyDigest(target, path) {
     let bodyDigest;
     try {
         bodyDigest = computeSha256Digest(encodeUtf8(target.body, path), path);
@@ -45,36 +18,6 @@ function parseTarget(value, path) {
         throw error;
     }
     return Object.freeze({ target, bodyDigest });
-}
-function parseRequest(value) {
-    let record;
-    let currentValues;
-    try {
-        record = parsePlainRecord(value, "$request");
-        currentValues = parseDenseArray(record.currentTargets, 8, "$request.currentTargets");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", error.path, error);
-        throw error;
-    }
-    if (Object.keys(record).sort().join("\u0000") !== "currentTargets\u0000desiredTarget") {
-        fail("input", "$request");
-    }
-    const desiredTarget = parseTarget(record.desiredTarget, "$request.desiredTarget");
-    const currentTargets = Object.freeze(currentValues.map((target, index) => parseTarget(target, `$request.currentTargets/${index}`)));
-    const seenDigests = new Set();
-    for (const [index, current] of currentTargets.entries()) {
-        if (current.target.component !== desiredTarget.target.component ||
-            current.target.owner !== desiredTarget.target.owner) {
-            fail("relation", `$request.currentTargets/${index}`);
-        }
-        if (seenDigests.has(current.bodyDigest)) {
-            fail("input", `$request.currentTargets/${index}`);
-        }
-        seenDigests.add(current.bodyDigest);
-    }
-    return Object.freeze({ currentTargets, desiredTarget });
 }
 function inspectSource(value) {
     try {
@@ -96,9 +39,9 @@ function sameManagedBody(envelope, target) {
  * 检查当前正文所有权并生成零 I/O 的幂等 current 或精确重组候选。
  */
 export function planWakeflowManagedTextAuthorityTransition(sourceValue, requestValue) {
-    const request = parseRequest(requestValue);
+    const desired = withBodyDigest(requestValue.desiredTarget, "$request.desiredTarget");
+    const currentTargets = requestValue.currentTargets.map((target, index) => withBodyDigest(target, `$request.currentTargets/${index}`));
     const sourceEnvelope = inspectSource(sourceValue);
-    const desired = request.desiredTarget;
     if (sourceEnvelope.kind === "managed" &&
         (sourceEnvelope.component !== desired.target.component ||
             sourceEnvelope.owner !== desired.target.owner)) {
@@ -112,7 +55,7 @@ export function planWakeflowManagedTextAuthorityTransition(sourceValue, requestV
         });
     }
     if (sourceEnvelope.kind === "managed") {
-        const admitted = request.currentTargets.some((target) => sameManagedBody(sourceEnvelope, target));
+        const admitted = currentTargets.some((target) => sameManagedBody(sourceEnvelope, target));
         if (!admitted)
             fail("unadmitted-source", "$source");
     }

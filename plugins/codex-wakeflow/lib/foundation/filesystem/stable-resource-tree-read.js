@@ -1,11 +1,10 @@
 import pLimit from "p-limit";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { addByteCounts, ByteCountError, parseByteCount, } from "../numeric/byte-count.js";
 import { BoundedDirectoryTreeScanError, scanBoundedResourceDirectoryTree, scanBoundedRootDirectoryTree, } from "./bounded-directory-tree-scan.js";
 import { sameFileNodeSnapshot } from "./file-node-snapshot.js";
-import { isRootedDirectory } from "./rooted-directory.js";
 import { readStableFileDigest, StableFileReadError, } from "./stable-file-read.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 /**
  * Wakeflow Foundation / Filesystem：根作用域内的稳定、有界资源树内容观察。
  *
@@ -19,107 +18,30 @@ import { isAbortSignal } from "../node/abort-signal.js";
  */
 /** 文件摘要读取的内部固定并发上限，不属于调用方容量或领域策略。 */
 const STABLE_RESOURCE_TREE_FILE_CONCURRENCY = 8;
-const ERROR_MESSAGES = {
-    input: "Stable resource tree read input is invalid.",
-    "root-scope": "Stable resource tree read could not establish its rooted scope.",
-    "not-found": "Stable resource tree read target does not exist.",
-    symlink: "Stable resource tree read target cannot be a symbolic link.",
-    "not-directory": "Stable resource tree read target must be a directory.",
-    "entry-limit": "Stable resource tree exceeds the caller entry limit.",
-    "depth-limit": "Stable resource tree exceeds the caller depth limit.",
-    "file-count": "Stable resource tree exceeds the caller regular-file limit.",
-    "file-bytes": "A stable resource tree file exceeds the caller byte limit.",
-    "total-bytes": "Stable resource tree exceeds the caller total-byte limit.",
-    "entry-path": "Stable resource tree contains a non-portable resource path.",
-    "io-failure": "Stable resource tree facts could not be observed safely.",
-    "source-changed": "Stable resource tree changed while it was being read.",
-    aborted: "Stable resource tree read was aborted.",
-};
 /**
  * 稳定资源树读取的公共、脱敏错误。
  *
  * 错误不回显物理路径、资源引用、节点元数据、容量、摘要、取消原因或底层原因。
  */
-export class StableResourceTreeReadError extends Error {
-    name = "StableResourceTreeReadError";
-    code = "wakeflow-stable-resource-tree-read";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class StableResourceTreeReadError extends ModuleError {
+    static code = "wakeflow-stable-resource-tree-read";
 }
-function fail(reason, path, cause) {
-    throw new StableResourceTreeReadError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseCount(value, path) {
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-        fail("input", path);
+const fail = failWith(StableResourceTreeReadError);
+/**
+ * 文件数上限在这里界定读取的文件数：类型表达不了范围，NaN 会让上限失效，所以在消费它的这里断言一次
+ * （1.4.5 层次计划 A，R4）。目录项与深度上限只是转交给目录树扫描，由它断言；两个字节上限是
+ * `ByteCount`，品牌就是准入的证明。
+ */
+function assertFileLimit(maximumFiles) {
+    if (!Number.isSafeInteger(maximumFiles) || maximumFiles < 0) {
+        fail("input", "$options.maximumFiles");
     }
-    return value;
-}
-function parseBytes(value, path) {
-    try {
-        return parseByteCount(value, path);
-    }
-    catch (error) {
-        if (error instanceof ByteCountError)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const required = Object.freeze([
-        "maximumDepth",
-        "maximumEntries",
-        "maximumFileBytes",
-        "maximumFiles",
-        "maximumTotalBytes",
-    ]);
-    const allowed = new Set([...required, "expectedNode", "signal"]);
-    if (required.some((field) => !Object.hasOwn(record, field)) ||
-        Object.keys(record).some((key) => !allowed.has(key))) {
-        fail("input", "$options");
-    }
-    if (record.signal !== undefined && !isAbortSignal(record.signal)) {
-        fail("input", "$options.signal");
-    }
-    return Object.freeze({
-        maximumEntries: parseCount(record.maximumEntries, "$options.maximumEntries"),
-        maximumDepth: parseCount(record.maximumDepth, "$options.maximumDepth"),
-        maximumFiles: parseCount(record.maximumFiles, "$options.maximumFiles"),
-        maximumFileBytes: parseBytes(record.maximumFileBytes, "$options.maximumFileBytes"),
-        maximumTotalBytes: parseBytes(record.maximumTotalBytes, "$options.maximumTotalBytes"),
-        expectedNode: record.expectedNode,
-        signal: record.signal,
-    });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
 }
 function mapTreeScanError(error, phase) {
     if (error.reason === "input")
         fail("input", error.path);
     if (error.reason === "root-scope")
         fail("root-scope", "$root");
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "source-changed")
         fail("source-changed", "$tree");
     if (phase === "after") {
@@ -155,8 +77,6 @@ function mapStableFileReadError(error) {
     }
     if (error.reason === "too-large")
         fail("io-failure", "$tree.files");
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "not-found" ||
         error.reason === "symlink" ||
         error.reason === "not-file" ||
@@ -271,7 +191,7 @@ async function readTree(root, treeRootResourcePath, options) {
     const after = await scanTree(root, treeRootResourcePath, options, before.treeRootNode, "after");
     if (!sameTree(before, after))
         fail("source-changed", "$tree");
-    assertNotAborted(options.signal);
+    throwIfAborted(options.signal);
     return Object.freeze({
         treeRootResourcePath,
         treeRootNode: before.treeRootNode,
@@ -282,15 +202,13 @@ async function readTree(root, treeRootResourcePath, options) {
 }
 /** 稳定读取 RootedDirectory 自身的完整资源树内容事实。 */
 export async function readStableRootResourceTree(root, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
-    return readTree(root, null, parsed);
+    assertFileLimit(options.maximumFiles);
+    throwIfAborted(options.signal);
+    return readTree(root, null, options);
 }
 /** 稳定读取 `RootedDirectory` 内一个资源目录的完整目录树内容事实。 */
 export async function readStableResourceTree(root, resourcePath, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
-    return readTree(root, resourcePath, parsed);
+    assertFileLimit(options.maximumFiles);
+    throwIfAborted(options.signal);
+    return readTree(root, resourcePath, options);
 }

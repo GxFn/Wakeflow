@@ -1,7 +1,6 @@
-import { types } from "node:util";
 import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { Sha256Hasher, Sha256HasherError } from "../../foundation/crypto/sha256-hasher.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createFileByteRange, parseFileByteOffset, } from "../../foundation/filesystem/file-byte-range.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { decodeUtf8, encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
@@ -22,33 +21,11 @@ const LF = 0x0a;
 const COMPONENT_PATTERN = /^[a-z][a-z0-9-]{0,127}$/u;
 const OWNER_PATTERN = /^[a-z][a-z0-9_-]{0,127}$/u;
 const MARKER_PATTERN = /^<!-- wakeflow:managed-content:v1:(begin|end) component=([a-z][a-z0-9-]{0,127}) owner=([a-z][a-z0-9_-]{0,127}) digest=(sha256:[0-9a-f]{64}) sep=([01]) -->$/u;
-const ERROR_MESSAGES = {
-    input: "Wakeflow managed text envelope input is invalid.",
-    capacity: "Wakeflow managed text envelope exceeds runtime byte capacity.",
-    "hash-failure": "Wakeflow managed text envelope bytes could not be hashed.",
-    utf8: "Wakeflow managed text source is not valid UTF-8.",
-    identity: "Wakeflow managed text component identity is invalid.",
-    "body-profile": "Wakeflow managed text body violates its strict profile.",
-    marker: "Wakeflow managed text marker structure is invalid.",
-    "marker-pair": "Wakeflow managed text marker pair does not close.",
-    "body-digest": "Wakeflow managed text body differs from its marker digest.",
-    relation: "Wakeflow managed text envelope belongs to another component.",
-};
 /** Managed Text envelope 解析或重组失败的稳定、脱敏错误。 */
-export class WakeflowManagedTextEnvelopeError extends Error {
-    name = "WakeflowManagedTextEnvelopeError";
-    code = "wakeflow-managed-text-envelope";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowManagedTextEnvelopeError extends ModuleError {
+    static code = "wakeflow-managed-text-envelope";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowManagedTextEnvelopeError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowManagedTextEnvelopeError);
 function digestBytes(bytes, path) {
     try {
         return computeSha256Digest(bytes, path);
@@ -81,15 +58,8 @@ function concatenate(parts, path) {
         fail("capacity", path, cause);
     }
 }
-function snapshotBytes(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !ArrayBuffer.isView(value) ||
-        !(value instanceof Uint8Array) ||
-        value.buffer instanceof SharedArrayBuffer) {
-        fail("input", "$source");
-    }
+/** 私有副本：之后的检查与拼接都只看这份字节，调用方之后改动原数组不影响结果。 */
+function copyBytes(value) {
     try {
         return Buffer.from(value);
     }
@@ -164,51 +134,18 @@ function assertBodyProfile(body, path) {
         fail("body-profile", path);
     }
 }
-function inputRecord(value, path, expectedKeys) {
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", path, error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if (keys.length !== expectedKeys.length ||
-        keys.some((key, index) => key !== expectedKeys[index])) {
-        fail("input", path);
-    }
-    return record;
-}
-function parseIdentityRecord(value, path) {
-    const record = inputRecord(value, path, ["component", "owner"]);
-    if (typeof record.component !== "string" || !COMPONENT_PATTERN.test(record.component)) {
-        fail("identity", `${path}.component`);
-    }
-    if (typeof record.owner !== "string" || !OWNER_PATTERN.test(record.owner)) {
-        fail("identity", `${path}.owner`);
-    }
-    return Object.freeze({
-        component: record.component,
-        owner: record.owner,
-    });
-}
-/** 验证并快照一份严格 managed-text 目标；不读取或重组任何源字节。 */
-export function parseWakeflowManagedTextEnvelopeTarget(value) {
-    const record = inputRecord(value, "$target", ["body", "component", "owner"]);
-    const identity = parseIdentityRecord({
-        component: record.component,
-        owner: record.owner,
-    }, "$target");
-    if (typeof record.body !== "string" || !record.body.isWellFormed()) {
+/**
+ * 目标的文法：标记里的 component / owner 词法与正文规范（NFC、单个结尾换行、无 CR）。目标是类型化的
+ * （正文权威或历史渲染给出），这些字符串规则类型表达不了，留着；结果另由标记重读核对。
+ */
+function assertTargetGrammar(target) {
+    if (!COMPONENT_PATTERN.test(target.component))
+        fail("identity", "$target.component");
+    if (!OWNER_PATTERN.test(target.owner))
+        fail("identity", "$target.owner");
+    if (!target.body.isWellFormed())
         fail("body-profile", "$target.body");
-    }
-    assertBodyProfile(record.body, "$target.body");
-    return Object.freeze({
-        ...identity,
-        body: record.body,
-    });
+    assertBodyProfile(target.body, "$target.body");
 }
 function inspectSnapshot(source) {
     decodeSource(source);
@@ -277,8 +214,8 @@ function inspectSnapshot(source) {
     });
 }
 /** 复制并检查一份完整 UTF-8 字节快照中的唯一 Wakeflow envelope。 */
-export function inspectWakeflowManagedTextEnvelope(sourceValue) {
-    return inspectSnapshot(snapshotBytes(sourceValue));
+export function inspectWakeflowManagedTextEnvelope(source) {
+    return inspectSnapshot(copyBytes(source));
 }
 function renderOwnedBlock(target, ownsSeparator) {
     let bodyBytes;
@@ -310,9 +247,9 @@ function resultBytes(bytes) {
 /**
  * 在完整源字节上插入或更新一个 exact owned envelope；调用方仍负责来源权威准入。
  */
-export function recomposeWakeflowManagedTextEnvelope(sourceValue, targetValue) {
-    const source = snapshotBytes(sourceValue);
-    const target = parseWakeflowManagedTextEnvelopeTarget(targetValue);
+export function recomposeWakeflowManagedTextEnvelope(sourceValue, target) {
+    const source = copyBytes(sourceValue);
+    assertTargetGrammar(target);
     const current = inspectSnapshot(source);
     if (current.kind === "managed" &&
         (current.component !== target.component || current.owner !== target.owner)) {
@@ -346,9 +283,8 @@ export function recomposeWakeflowManagedTextEnvelope(sourceValue, targetValue) {
  * 删除一个身份完全匹配的 owned envelope，并逐字节拼回两个 outside 区域。
  * 调用方必须先验证当前 body digest 属于可移除的已知渲染。
  */
-export function removeWakeflowManagedTextEnvelope(sourceValue, identityValue) {
-    const source = snapshotBytes(sourceValue);
-    const identity = parseIdentityRecord(identityValue, "$identity");
+export function removeWakeflowManagedTextEnvelope(sourceValue, identity) {
+    const source = copyBytes(sourceValue);
     const current = inspectSnapshot(source);
     if (current.kind !== "managed" ||
         current.component !== identity.component ||

@@ -1,16 +1,16 @@
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesMatchingTargets, } from "../../foundation/filesystem/durable-atomic-file-stage-recovery.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
-import { readStrictTextFile, StrictTextFileError, } from "../../foundation/filesystem/strict-text-file.js";
-import { signalOptions } from "../../foundation/node/abort-signal.js";
+import { readStrictTextFileOrNull, StrictTextFileError, } from "../../foundation/filesystem/strict-text-file.js";
+import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
+import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import { demandArchivePageRef, LEDGER_HISTORY_INDEX_REF } from "../../kernel/layout.js";
 import { createLedgerReadingPageResourceDeclaration } from "../ledger/ledger-resource-catalog.js";
 import { readArchivedReviewSnapshot } from "./archived-demand-observation.js";
-import { countDemandArchiveEvidence, listArchivedDemandIds, locateLatestDemandArchive, readDemandArchiveEvents, readDemandArchiveIdentity, } from "./demand-archive-locator.js";
-import { measureDemandArchiveEvents } from "./demand-archive-measures.js";
+import { countDemandArchiveEvidence, listArchivedDemandIds, locateLatestDemandArchive, readDemandArchiveEvents, readDemandArchiveIdentity, } from "../demand/demand-archive-locator.js";
+import { measureDemandArchiveEvents } from "../demand/demand-archive-measures.js";
 import { buildDemandArchivePageFacts, DEMAND_ARCHIVE_PAGE_COMPACT_LIMITS, demandArchivePageHistoryOf, demandArchiveResultAccountsOf, demandArchiveSessionPromptsOf, demandArchivePageLine, demandArchivePageMarker, renderDemandArchivePage, } from "./demand-archive-page.js";
 function readingPageTarget(declarationId, resourcePath) {
     const declaration = createLedgerReadingPageResourceDeclaration(declarationId, resourcePath);
@@ -90,22 +90,14 @@ export function renderLedgerHistoryIndex(entries, language) {
 // ---- 读与写 --------------------------------------------------------------------
 async function readPageOrNull(ledgerRoot, resourcePath, maximumBytes, signal) {
     try {
-        return await readStrictTextFile(ledgerRoot, resourcePath, {
+        return await readStrictTextFileOrNull(ledgerRoot, resourcePath, {
             maximumBytes: parseByteCount(maximumBytes, "$page.maximumBytes"),
             ...signalOptions(signal),
         });
     }
     catch (error) {
-        if (error instanceof StableFileReadError) {
-            if (error.reason === "not-found")
-                return null;
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
-            fail("io-failure", `reading-page-read-${error.reason}`, "$ledger", { cause: error });
-        }
-        if (error instanceof StrictTextFileError) {
-            fail("io-failure", `reading-page-read-${error.reason}`, "$ledger", { cause: error });
-        }
+        if (error instanceof StableFileReadError || error instanceof StrictTextFileError)
+            failIo("reading-page-read", "$ledger", error);
         throw error;
     }
 }
@@ -116,8 +108,6 @@ async function settleStage(ledgerRoot, resourcePath, signal) {
     }
     catch (error) {
         if (error instanceof DurableAtomicFileStageRecoveryError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("io-failure", "reading-page-stage", "$ledger", { cause: error });
         }
         throw error;
@@ -151,11 +141,8 @@ async function publishPage(ledgerRoot, target, document, current, signal) {
         }
     }
     catch (error) {
-        if (error instanceof DurableAtomicFileWriteError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
-            fail("io-failure", `reading-page-write-${error.reason}`, "$ledger", { cause: error });
-        }
+        if (error instanceof DurableAtomicFileWriteError)
+            failIo("reading-page-write", "$ledger", error);
         throw error;
     }
     return "written";
@@ -167,22 +154,19 @@ function isWriteRace(error) {
             error.reason === "reading-page-write-stage-changed" ||
             error.reason === "reading-page-write-target-exists"));
 }
-function isAborted(error) {
-    return error instanceof WakeflowError && error.reason === "aborted";
-}
 /** 归档里的评审历史；读不出为 null（页面照样渲染，只说明这一部分读不出）。中止上抛。 */
 async function readHistoryOrNull(ledgerRoot, archiveRef, events, signal) {
     try {
         return demandArchivePageHistoryOf(await readArchivedReviewSnapshot(ledgerRoot, archiveRef, signal), demandArchiveSessionPromptsOf(events), demandArchiveResultAccountsOf(events));
     }
     catch (error) {
+        if (error instanceof OperationAbortedError)
+            throw error;
         const reason = typeof error === "object" && error !== null
             ? error.reason
             : undefined;
         if (typeof reason !== "string")
             throw error;
-        if (reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         return null;
     }
 }
@@ -223,7 +207,7 @@ async function locateCandidates(ledgerRoot, signal) {
             });
         }
         catch (error) {
-            if (!(error instanceof WakeflowError) || isAborted(error))
+            if (!(error instanceof WakeflowError))
                 throw error;
             unreadable += 1;
         }
@@ -260,9 +244,8 @@ async function ensurePageQuietly(ledgerRoot, candidate, options, budget) {
     }
     catch (error) {
         // 一页渲染或写入失败不拖累别的页与索引；中止与编程错误照常上抛。
-        if (!(error instanceof WakeflowError) || isAborted(error) || error.code === "unexpected") {
+        if (!(error instanceof WakeflowError) || error.code === "unexpected")
             throw error;
-        }
         return false;
     }
 }
@@ -330,6 +313,8 @@ export async function refreshLedgerReadingPagesQuietly(ledgerRoot, options) {
         return await refreshLedgerReadingPages(ledgerRoot, options);
     }
     catch (error) {
+        if (error instanceof OperationAbortedError)
+            return null;
         if (!(error instanceof WakeflowError) || error.code === "unexpected")
             throw error;
         return null;

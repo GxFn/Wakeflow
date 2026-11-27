@@ -1,51 +1,26 @@
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../foundation/resource/resource-processing-contract.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
 import { createWakeflowWindowHostBindingResourceCatalog } from "./wakeflow-window-host-binding-resource-catalog.js";
-import { parseWakeflowWindowHostIdentityProfile, WakeflowWindowHostIdentityProfileError, } from "./wakeflow-window-host-identity-profile.js";
 import { compileWakeflowWindowRuntimeDesiredTopology, WakeflowWindowRuntimeDesiredTopologyError, } from "./wakeflow-window-runtime-desired-topology.js";
-import { wakeflowWindowHostBindingRootRef } from "./wakeflow-window-runtime-paths.js";
-const ERROR_MESSAGES = {
-    profile: "Window Host Binding Store authority profiles are inconsistent.",
-    topology: "Window Host Binding Store authority topology is invalid.",
-    resource: "Window Host Binding Store authority resource catalog is invalid.",
-};
+import { wakeflowWindowHostBindingRootRef } from "../wakeflow-window-runtime-paths.js";
 /** Binding Store读取权威无法从当前静态来源闭合时的稳定错误。 */
-export class WakeflowWindowHostBindingStoreAuthorityError extends Error {
-    name = "WakeflowWindowHostBindingStoreAuthorityError";
-    code = "wakeflow-window-host-binding-store-authority";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWindowHostBindingStoreAuthorityError extends ModuleError {
+    static code = "wakeflow-window-host-binding-store-authority";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowWindowHostBindingStoreAuthorityError(reason, path, cause === undefined ? undefined : { cause });
-}
-/** 从当前Config与Host profiles编译完整、零I/O的Binding Store读取权威。 */
-export function compileWakeflowWindowHostBindingStoreAuthority(configValue, resourceProfileValue, identityProfileValue) {
-    let resourceProfile;
-    let identityProfile;
-    try {
-        resourceProfile = parseWakeflowWorkspaceHostResourceProfile(resourceProfileValue);
-        identityProfile = parseWakeflowWindowHostIdentityProfile(identityProfileValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError ||
-            error instanceof WakeflowWindowHostIdentityProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
+const fail = failWith(WakeflowWindowHostBindingStoreAuthorityError);
+/**
+ * 从当前Config与Host profiles编译完整、零I/O的Binding Store读取权威。三者都是类型化的（Config
+ * 来自权威快照或请求入口的解析，profiles 在宿主模块加载时解析）；宿主是否支持窗口身份、两份
+ * profile 是否同一宿主仍在这里核对。
+ */
+export function compileWakeflowWindowHostBindingStoreAuthority(config, resourceProfile, identityProfile) {
     if (!resourceProfile.surfaces.windowIdentity ||
         resourceProfile.hostId !== identityProfile.hostId) {
         fail("profile", "$profiles");
     }
     let topology;
     try {
-        topology = compileWakeflowWindowRuntimeDesiredTopology(configValue, resourceProfile);
+        topology = compileWakeflowWindowRuntimeDesiredTopology(config, resourceProfile);
     }
     catch (error) {
         if (error instanceof WakeflowWindowRuntimeDesiredTopologyError) {
@@ -55,7 +30,7 @@ export function compileWakeflowWindowHostBindingStoreAuthority(configValue, reso
     }
     let bindingRefs;
     try {
-        bindingRefs = Object.freeze(createWakeflowWindowHostBindingResourceCatalog(configValue, resourceProfile).map((declaration) => {
+        bindingRefs = Object.freeze(createWakeflowWindowHostBindingResourceCatalog(config, resourceProfile).map((declaration) => {
             admitWakeflowResourceOperation(declaration.processing, "exclusive-create");
             const ref = declaration.placement.relativePath;
             if (ref === null)

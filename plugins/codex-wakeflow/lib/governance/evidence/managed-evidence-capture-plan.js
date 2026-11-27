@@ -2,7 +2,8 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../con
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
-import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../demand/event-sourcing/demand-event-stream-position.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
 import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "./managed-evidence-manifest.js";
 /**
  * Wakeflow Governance / Evidence：零写capture结果的纯计划合同。
@@ -13,44 +14,18 @@ import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "./m
  */
 export const MANAGED_EVIDENCE_CAPTURE_PLAN_KIND = "WakeflowManagedEvidenceCapturePlan";
 export const MANAGED_EVIDENCE_CAPTURE_PLAN_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Managed evidence capture plan input is invalid.",
-    identifier: "Managed evidence capture plan contains an invalid identity.",
-    position: "Managed evidence capture plan contains an invalid stream position.",
-    digest: "Managed evidence capture plan contains an invalid digest.",
-    manifest: "Managed evidence capture plan contains an invalid Manifest.",
-    relation: "Managed evidence capture plan fields do not describe one preview.",
-};
 /** Capture plan无法形成单一零写preview时的稳定错误。 */
-export class ManagedEvidenceCapturePlanError extends Error {
-    name = "ManagedEvidenceCapturePlanError";
-    code = "wakeflow-managed-evidence-capture-plan";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ManagedEvidenceCapturePlanError extends ModuleError {
+    static code = "wakeflow-managed-evidence-capture-plan";
 }
+const fail = failWith(ManagedEvidenceCapturePlanError);
 const CREATE_FIELDS = Object.freeze(["configDigest", "expectedDemand", "manifest"]);
-const PLAN_FIELDS = Object.freeze([
-    "configDigest",
-    "expectedDemand",
-    "kind",
-    "manifest",
-    "planDigest",
-    "schemaVersion",
-]);
 const EXPECTATION_FIELDS = Object.freeze([
     "lastEventDigest",
     "lastEventId",
     "stateDigest",
     "streamRevision",
 ]);
-function fail(reason, path, cause) {
-    throw new ManagedEvidenceCapturePlanError(reason, path, cause === undefined ? undefined : { cause });
-}
 function exactRecord(value, fields, path) {
     let record;
     try {
@@ -142,18 +117,4 @@ export function createManagedEvidenceCapturePlan(value) {
         ...basis,
         planDigest: computeCanonicalJsonSha256Digest(basis, "$plan"),
     });
-}
-/** 重新解析并验证调用方交回的完整零写capture plan。 */
-export function parseManagedEvidenceCapturePlan(value) {
-    const record = exactRecord(value, PLAN_FIELDS, "$plan");
-    if (record.kind !== MANAGED_EVIDENCE_CAPTURE_PLAN_KIND ||
-        record.schemaVersion !== MANAGED_EVIDENCE_CAPTURE_PLAN_VERSION) {
-        fail("input", "$plan");
-    }
-    const basis = buildBasis(record.configDigest, record.expectedDemand, record.manifest);
-    const planDigest = parseDigest(record.planDigest, "$/planDigest");
-    if (planDigest !== computeCanonicalJsonSha256Digest(basis, "$plan")) {
-        fail("relation", "$/planDigest");
-    }
-    return Object.freeze({ ...basis, planDigest });
 }

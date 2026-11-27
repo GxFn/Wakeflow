@@ -17,9 +17,6 @@ export function createRedactionBoundary(values) {
     }
     return Object.freeze({ privateValues: admitted });
 }
-export function mergeRedactionBoundaries(...boundaries) {
-    return createRedactionBoundary(boundaries.flatMap((boundary) => [...boundary.privateValues]));
-}
 function isJsonArray(value) {
     return Array.isArray(value);
 }
@@ -64,13 +61,6 @@ function findPrivateText(value, boundary, path) {
     return isJsonArray(value)
         ? findPrivateInArray(value, boundary, path)
         : findPrivateInObject(value, boundary, path);
-}
-/** 返回第一个含私有值的结构路径，没有则返回 null。 */
-export function locatePrivateText(value, boundary, path = "$") {
-    return findPrivateText(value, boundary, path);
-}
-export function containsPrivateText(value, boundary) {
-    return findPrivateText(value, boundary, "$") !== null;
 }
 /** 公共输出含私有值即以 `output-boundary` 失败，路径指向命中的结构位置。 */
 export function assertPublicJson(value, boundary, path = "$") {

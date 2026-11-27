@@ -1,49 +1,23 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { lstat, open as openFileHandle } from "node:fs/promises";
 import nodePath from "node:path";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, sameFileNodeIdentity, } from "./file-node-snapshot.js";
 import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "./portable-resource-path.js";
-import { RootedDirectoryError, isRootedDirectory, } from "./rooted-directory.js";
-const ERROR_MESSAGES = {
-    input: "Rooted resource parent handle input is invalid.",
-    "root-scope": "Rooted resource parent could not establish its root scope.",
-    "parent-not-found": "Rooted resource parent directory does not exist.",
-    "parent-symlink": "Rooted resource parent chain cannot contain a symbolic link.",
-    "parent-not-directory": "Rooted resource parent must be a directory.",
-    "parent-open-failure": "Rooted resource parent could not be opened safely.",
-    "parent-changed": "Rooted resource parent no longer names the opened directory.",
-    "target-inspection-failure": "Rooted resource target could not be inspected safely.",
-    "sync-failure": "Rooted resource parent could not be synchronized safely.",
-    closed: "Rooted resource parent handle is already closed.",
-    "close-failure": "Rooted resource parent handle could not be closed safely.",
-};
+import { RootedDirectoryError, } from "./rooted-directory.js";
 /**
  * RootedResourceParentHandle 的稳定错误。
  *
  * 错误不回显根目录、资源、父目录、目标绝对路径、节点元数据、系统调用或原因链。
  */
-export class RootedResourceParentHandleError extends Error {
-    name = "RootedResourceParentHandleError";
-    code = "wakeflow-rooted-resource-parent-handle";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class RootedResourceParentHandleError extends ModuleError {
+    static code = "wakeflow-rooted-resource-parent-handle";
 }
 function normalizeErrorPath(value) {
     return typeof value === "string" && value.length > 0 ? value : "$resourcePath";
 }
-function fail(reason, path, cause) {
-    throw new RootedResourceParentHandleError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
+const fail = failWith(RootedResourceParentHandleError);
 function parseAddress(resourcePath, errorPath) {
     let segments;
     try {
@@ -163,7 +137,6 @@ export class RootedResourceParentHandle {
     }
     /** 打开资源在根级或嵌套层级中的真实父目录。 */
     static async open(root, resourcePath, errorPath) {
-        assertRoot(root);
         const path = normalizeErrorPath(errorPath);
         const address = parseAddress(resourcePath, path);
         const parent = await inspectInitialParent(root, address, path);
@@ -310,5 +283,48 @@ export class RootedResourceParentHandle {
     }
     async [Symbol.asyncDispose]() {
         await this.close();
+    }
+}
+/**
+ * 打开父目录句柄的失败是六种拒绝之一时返回它的原因名；其余（打开途中父目录变了）返回
+ * `undefined`，由调用方按自己的口径归类。
+ */
+export function parentOpenRefusal(error) {
+    switch (error.reason) {
+        case "input":
+        case "root-scope":
+        case "parent-not-found":
+        case "parent-symlink":
+        case "parent-not-directory":
+        case "parent-open-failure":
+            return error.reason;
+        default:
+            return undefined;
+    }
+}
+/** 调用一次父目录句柄：本类的错误交给 `translate` 抛出调用方自己的错误，别的错误原样上抛。 */
+export async function translateParentHandleError(run, translate) {
+    try {
+        return await run();
+    }
+    catch (error) {
+        if (error instanceof RootedResourceParentHandleError)
+            translate(error);
+        throw error;
+    }
+}
+/**
+ * 关闭父目录句柄：成功返回 `undefined`；本类的错误由 `describe` 换成调用方自己的错误后返回，
+ * 是否成为主错误由调用方决定；别的错误原样上抛。
+ */
+export async function closeParentHandle(parent, describe) {
+    try {
+        await parent.close();
+        return undefined;
+    }
+    catch (error) {
+        if (error instanceof RootedResourceParentHandleError)
+            return describe(error);
+        throw error;
     }
 }

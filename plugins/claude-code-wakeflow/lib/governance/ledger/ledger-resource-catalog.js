@@ -1,8 +1,7 @@
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { parseWakeflowWorkspaceResourceDeclaration, } from "../../workspace/workspace-resource-declaration.js";
+import { parseWakeflowWorkspaceResourceDeclaration, } from "../../kernel/workspace-resource-declaration.js";
 import { LEDGER_ARCHIVES_ROOT_REF, LEDGER_REQUIREMENTS_ROOT_REF, LEDGER_TRANSACTIONS_ROOT_REF, ledgerAuthorityMemberRef, ledgerAuthorityRecordRef, ledgerAuthorityRootRef, } from "./ledger-authority-paths.js";
-import { parseLedgerAuthorityRecord, } from "./ledger-authority-record.js";
 /**
  * Wakeflow Governance / Ledger：需求包记录职责所有者的资源目录。
  *
@@ -123,8 +122,7 @@ function memberDeclarationId(record, memberPath) {
  * 为一条已验证的需求包记录生成具体资源目录。
  * 返回顺序固定为聚合根目录、记录清单、按记录顺序排列的成员、发布意图记录和锁文件。
  */
-export function createLedgerAuthorityResourceCatalog(recordValue) {
-    const record = parseLedgerAuthorityRecord(recordValue);
+export function createLedgerAuthorityResourceCatalog(record) {
     const prefix = `ledger.authority.${record.requirementId}`;
     const root = parseWakeflowWorkspaceResourceDeclaration({
         kind: "WakeflowWorkspaceResourceDeclaration",

@@ -10,14 +10,14 @@ import { parseDemandEventSourcingCommand } from "../../governance/demand/event-s
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import { computeDemandEventStreamCommitDigest, } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
-import { demandFinalRootRef } from "../../governance/demand/publication/demand-publication-paths.js";
+import { demandFinalRootRef } from "../../kernel/layout.js";
 import { ledgerAuthorityMemberRef } from "../../governance/ledger/ledger-authority-paths.js";
 import { createLedgerAuthorityMemberReference, LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
-import { afterMutationRefresh } from "../../governance/observation/active-projection-refresh.js";
-import { DemandPostAcceptanceRouteError, resolveDemandTestEnvironmentAuthority, } from "../../governance/review/demand-post-acceptance-route.js";
-import { readDemandResultReviewSnapshot } from "../../governance/review/demand-result-review-snapshot.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
+import { DemandPostAcceptanceRouteError, resolveDemandTestEnvironmentAuthority, } from "../../governance/demand/demand-post-acceptance-route.js";
+import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { computeTaskPackageDigest, createTaskPackage, TaskPackageError, } from "../../governance/tasking/task-package.js";
-import { TaskPackageProjectionStore, TaskPackageProjectionStoreError, } from "../../governance/tasking/task-package-projection-store.js";
+import { TaskPackageProjectionStore, TaskPackageProjectionStoreError, } from "../../governance/demand/task-package-projection-store.js";
 import { bindAppendAtCurrentRevision, runAppendCommand, UNOBSERVED_STREAM_REVISION, } from "../../kernel/append-command.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
@@ -28,8 +28,6 @@ import { deriveAnchorReferenceBlockers, deriveDependencyBlockers, deriveImplemen
 const REQUIREMENT_MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$member.maximumBytes");
 function mapContextError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "root") {
             fail("root-invalid", "demand-root", "$request.demandId", { cause: error });
         }
@@ -56,7 +54,6 @@ const HANDLER_ERROR_TABLE = Object.freeze({
     ],
     "idempotency-conflict": ["idempotency-mismatch", "request-digest", "$request.idempotencyKey"],
     "decision-rejected": ["precondition-failed", "decision-rejected", "$request.taskPackage"],
-    aborted: ["io-failure", "aborted", "$signal"],
     input: ["invalid-request", "command", "$request"],
 });
 function mapHandlerError(error) {
@@ -77,8 +74,6 @@ async function loadRequirementPackage(context, lineage = context.authority.loade
     }
     catch (error) {
         if (error instanceof LedgerAuthorityStoreError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("precondition-failed", `requirement-record-${error.reason}`, "$ledger", {
                 cause: error,
             });

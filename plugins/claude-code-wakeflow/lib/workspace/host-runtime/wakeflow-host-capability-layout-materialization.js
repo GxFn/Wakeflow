@@ -1,70 +1,21 @@
-import { types } from "node:util";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { parsePortableResourcePath, splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { isPrivateDirectory } from "../../foundation/filesystem/private-node-policy.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
-import { currentUserIdOrNull } from "../../foundation/node/current-user.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { wakeflowHostIdentityRootRef, wakeflowHostProjectionsRootRef, wakeflowHostRuntimeRootRef, } from "../workspace-host-runtime-paths.js";
 import { compileWakeflowHostCapabilityLayoutAuthority, WakeflowHostCapabilityLayoutAuthorityError, } from "./wakeflow-host-capability-layout-authority.js";
-const ERROR_MESSAGES = {
-    input: "Host capability layout materialization input is invalid.",
-    authority: "Host capability layout authority is invalid.",
-    prerequisite: "Host capability layout prerequisite is unavailable.",
-    "strict-absent": "Fresh host capability layout target already exists.",
-    "prefix-conflict": "Host capability layout prefix is not exact.",
-    "root-scope": "Host capability layout lost workspace scope.",
-    aborted: "Host capability layout materialization was aborted.",
-    "operation-failure": "Host capability layout materialization failed.",
-};
 /** Host capability layout 物化失败的稳定、脱敏错误。 */
-export class WakeflowHostCapabilityLayoutMaterializationError extends Error {
-    name = "WakeflowHostCapabilityLayoutMaterializationError";
-    code = "wakeflow-host-capability-layout-materialization";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowHostCapabilityLayoutMaterializationError extends ModuleError {
+    static code = "wakeflow-host-capability-layout-materialization";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowHostCapabilityLayoutMaterializationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (!Object.hasOwn(record, "recoveringFreshLayout") ||
-        Object.keys(record).some((key) => key !== "recoveringFreshLayout" && key !== "signal") ||
-        typeof record.recoveringFreshLayout !== "boolean" ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        recoveringFreshLayout: record.recoveringFreshLayout,
-        signal: record.signal,
-    });
-}
+const fail = failWith(WakeflowHostCapabilityLayoutMaterializationError);
 function assertPrivateDirectory(node, path) {
-    if (node.kind !== "directory" ||
-        node.permissionBits !== 0o700 ||
-        (currentUserIdOrNull() !== null && node.userId !== currentUserIdOrNull())) {
+    if (!isPrivateDirectory(node))
         fail("prefix-conflict", path);
-    }
 }
 function resourceParent(resourcePath) {
     const segments = splitPortableResourcePath(resourcePath);
@@ -96,13 +47,13 @@ function expectedChildren(authority, hostRoot) {
 }
 async function optionalDirectory(root, resourcePath) {
     try {
-        const resource = await root.inspectExistingResource(resourcePath);
+        const resource = await root.inspectResourceOrNull(resourcePath);
+        if (resource === null)
+            return null;
         assertPrivateDirectory(resource.node, `$layout/${resourcePath}`);
         return resource.node;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return null;
         if (error instanceof WakeflowHostCapabilityLayoutMaterializationError) {
             throw error;
         }
@@ -125,8 +76,6 @@ async function readDirectory(root, resourcePath, maximumEntries, signal) {
             throw error;
         }
         if (error instanceof StableDirectoryReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);
             fail("prefix-conflict", `$layout/${resourcePath}`, error);
@@ -142,10 +91,7 @@ async function inspectPartialTree(root, expected, signal, requireComplete) {
             continue;
         }
         const directory = await readDirectory(root, parent, childNames.size + 1, signal);
-        if (directory.entries.some((entry) => !childNames.has(entry.name) ||
-            entry.node.kind !== "directory" ||
-            entry.node.permissionBits !== 0o700 ||
-            (currentUserIdOrNull() !== null && entry.node.userId !== currentUserIdOrNull())) ||
+        if (directory.entries.some((entry) => !childNames.has(entry.name) || !isPrivateDirectory(entry.node)) ||
             (requireComplete && directory.entries.length !== childNames.size)) {
             fail("prefix-conflict", `$layout/${parent}`);
         }
@@ -189,24 +135,17 @@ async function ensureDirectory(root, resourcePath, recovering, signal) {
             throw error;
         }
         if (error instanceof DurableDirectoryMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("operation-failure", `$layout/${resourcePath}`, error);
         }
         throw error;
     }
 }
-function parseProfileAndAuthority(profileValue) {
+function compileAuthority(profile) {
     try {
-        const profile = parseWakeflowWorkspaceHostResourceProfile(profileValue);
-        return {
-            profile,
-            authority: compileWakeflowHostCapabilityLayoutAuthority(profile),
-        };
+        return compileWakeflowHostCapabilityLayoutAuthority(profile);
     }
     catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError ||
-            error instanceof WakeflowHostCapabilityLayoutAuthorityError) {
+        if (error instanceof WakeflowHostCapabilityLayoutAuthorityError) {
             fail("authority", error.path, error);
         }
         throw error;
@@ -242,25 +181,18 @@ function declarationPath(declaration) {
     return resourcePath;
 }
 /** 零写入检查当前 Host Profile 的 capability 目录是否齐全且各自是当前用户的 0700 目录。 */
-export async function inspectWakeflowHostCapabilityLayout(rootValue, profileValue, optionsValue = {}) {
-    if (typeof rootValue !== "object" ||
-        rootValue === null ||
-        types.isProxy(rootValue) ||
-        !(rootValue instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    if (optionsValue.signal?.aborted === true)
-        fail("aborted", "$signal");
-    const { profile, authority } = parseProfileAndAuthority(profileValue);
+export async function inspectWakeflowHostCapabilityLayout(root, profile, { signal } = {}) {
+    throwIfAborted(signal);
+    const authority = compileAuthority(profile);
     let status = "current";
     let missingDirectoryCount = 0;
     try {
-        if (!(await prerequisitesPresent(rootValue, profile))) {
+        if (!(await prerequisitesPresent(root, profile))) {
             status = "prerequisite-missing";
         }
         else {
             for (const declaration of authority.declarations) {
-                if ((await optionalDirectory(rootValue, declarationPath(declaration))) === null) {
+                if ((await optionalDirectory(root, declarationPath(declaration))) === null) {
                     missingDirectoryCount += 1;
                 }
             }
@@ -292,39 +224,29 @@ export async function inspectWakeflowHostCapabilityLayout(rootValue, profileValu
  * 在已发布窗口运行时的工作区里补齐缺失的 capability 目录（reconcile/reconfigure 修复）。
  * 已有目录只核对节点政策、不枚举内容；缺失的中间段与目标以 0700 创建。
  */
-export async function ensureWakeflowHostCapabilityLayout(rootValue, profileValue, optionsValue = {}) {
-    if (typeof rootValue !== "object" ||
-        rootValue === null ||
-        types.isProxy(rootValue) ||
-        !(rootValue instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    const signal = optionsValue.signal;
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-    const { profile, authority } = parseProfileAndAuthority(profileValue);
-    if (!(await prerequisitesPresent(rootValue, profile))) {
+export async function ensureWakeflowHostCapabilityLayout(root, profile, { signal } = {}) {
+    throwIfAborted(signal);
+    const authority = compileAuthority(profile);
+    if (!(await prerequisitesPresent(root, profile))) {
         fail("prerequisite", "$hostLayout");
     }
     const effects = [];
     for (const declaration of authority.declarations) {
         const resourcePath = declarationPath(declaration);
-        const existing = await optionalDirectory(rootValue, resourcePath);
+        const existing = await optionalDirectory(root, resourcePath);
         if (existing !== null) {
             effects.push(Object.freeze({ resourcePath, disposition: "current", node: existing }));
             continue;
         }
         let materialized;
         try {
-            materialized = await materializeDirectoryPath(rootValue, resourcePath, {
+            materialized = await materializeDirectoryPath(root, resourcePath, {
                 mode: 0o700,
                 ...(signal === undefined ? {} : { signal }),
             });
         }
         catch (error) {
             if (error instanceof DurableDirectoryMaterializationError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 fail("operation-failure", `$layout/${resourcePath}`, error);
             }
             throw error;
@@ -341,37 +263,29 @@ export async function ensureWakeflowHostCapabilityLayout(rootValue, profileValue
     return layoutResult(authority, effects);
 }
 /** 按当前 Host Profile 物化空 capability 父目录，或恢复同一 exact 前缀。 */
-export async function materializeWakeflowHostCapabilityLayout(rootValue, profileValue, optionsValue) {
-    if (typeof rootValue !== "object" ||
-        rootValue === null ||
-        types.isProxy(rootValue) ||
-        !(rootValue instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    const options = parseOptions(optionsValue);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
-    const { profile, authority } = parseProfileAndAuthority(profileValue);
+export async function materializeWakeflowHostCapabilityLayout(root, profile, { recoveringFreshLayout, signal }) {
+    throwIfAborted(signal);
+    const authority = compileAuthority(profile);
     const hostRoot = wakeflowHostRuntimeRootRef(profile);
-    if ((await optionalDirectory(rootValue, hostRoot)) === null) {
+    if ((await optionalDirectory(root, hostRoot)) === null) {
         fail("prerequisite", "$hostRoot");
     }
-    if ((await optionalDirectory(rootValue, wakeflowHostIdentityRootRef(profile))) === null ||
-        (await optionalDirectory(rootValue, wakeflowHostProjectionsRootRef(profile))) === null) {
+    if ((await optionalDirectory(root, wakeflowHostIdentityRootRef(profile))) === null ||
+        (await optionalDirectory(root, wakeflowHostProjectionsRootRef(profile))) === null) {
         fail("prerequisite", "$hostLayout");
     }
     const expected = expectedChildren(authority, hostRoot);
-    await inspectPartialTree(rootValue, expected, options.signal, false);
-    if (!options.recoveringFreshLayout) {
-        await assertTargetsAbsent(rootValue, authority);
+    await inspectPartialTree(root, expected, signal, false);
+    if (!recoveringFreshLayout) {
+        await assertTargetsAbsent(root, authority);
     }
     const effects = [];
     for (const declaration of authority.declarations) {
         const resourcePath = declaration.placement.relativePath;
         if (resourcePath === null)
             fail("authority", "$declarations");
-        effects.push(await ensureDirectory(rootValue, resourcePath, options.recoveringFreshLayout, options.signal));
+        effects.push(await ensureDirectory(root, resourcePath, recoveringFreshLayout, signal));
     }
-    await inspectPartialTree(rootValue, expected, options.signal, true);
+    await inspectPartialTree(root, expected, signal, true);
     return layoutResult(authority, effects);
 }

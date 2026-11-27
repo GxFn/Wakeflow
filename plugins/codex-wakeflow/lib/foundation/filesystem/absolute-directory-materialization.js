@@ -1,66 +1,16 @@
 import nodePath from "node:path";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { AbsoluteDirectoryPlacementError, inspectAbsoluteDirectoryPlacement, } from "./absolute-directory-placement.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "./durable-directory-materialization.js";
 import { sameFileNodeIdentity } from "./file-node-snapshot.js";
 import { PortableResourcePathError, parsePortableResourcePath } from "./portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError } from "./rooted-directory.js";
-import { isAbortSignal } from "../node/abort-signal.js";
-const ERROR_MESSAGES = {
-    input: "Absolute directory materialization input is invalid.",
-    scope: "Absolute directory materialization requires a non-root safe ancestor.",
-    symlink: "Absolute directory materialization path contains a symbolic link.",
-    "not-directory": "Absolute directory materialization path contains a non-directory node.",
-    alias: "Absolute directory materialization path is not canonically spelled.",
-    "root-open": "Absolute directory materialization root could not be opened.",
-    materialization: "Absolute directory path could not be materialized safely.",
-    "path-changed": "Absolute directory path changed during materialization.",
-    aborted: "Absolute directory materialization was aborted.",
-    "close-failure": "Absolute directory materialization root could not be closed safely.",
-};
+import { throwIfAborted } from "../node/abort-signal.js";
 /** 绝对目录位置物化失败的稳定、脱敏错误。 */
-export class AbsoluteDirectoryMaterializationError extends Error {
-    name = "AbsoluteDirectoryMaterializationError";
-    code = "wakeflow-absolute-directory-materialization";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class AbsoluteDirectoryMaterializationError extends ModuleError {
+    static code = "wakeflow-absolute-directory-materialization";
 }
-function fail(reason, path, cause) {
-    throw new AbsoluteDirectoryMaterializationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (!Object.hasOwn(record, "mode") ||
-        Object.keys(record).some((key) => key !== "mode" && key !== "signal") ||
-        typeof record.mode !== "number" ||
-        !Number.isInteger(record.mode) ||
-        record.mode < 0 ||
-        record.mode > 0o777 ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        mode: record.mode,
-        signal: record.signal,
-    });
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
+const fail = failWith(AbsoluteDirectoryMaterializationError);
 async function inspect(value, path) {
     try {
         return await inspectAbsoluteDirectoryPlacement(value, path);
@@ -99,8 +49,6 @@ function relativeResourcePath(ancestor, target) {
 function mapMaterializationError(error) {
     if (error.reason === "input")
         fail("input", error.path);
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "target-symlink" || error.reason === "parent-symlink") {
         fail("symlink", "$absolutePath");
     }
@@ -161,9 +109,8 @@ async function materializeUnderAncestor(ancestor, resourcePath, options) {
     return materialized;
 }
 /** 从最近安全祖先开始，持久且幂等地物化一个规范绝对目录位置。 */
-export async function materializeAbsoluteDirectoryPlacement(value, optionsValue) {
-    const options = parseOptions(optionsValue);
-    assertNotAborted(options.signal);
+export async function materializeAbsoluteDirectoryPlacement(value, options) {
+    throwIfAborted(options.signal);
     const initial = await inspect(value, "$absolutePath");
     const absolutePath = initial.absolutePath;
     if (initial.state === "present") {
@@ -191,7 +138,7 @@ export async function materializeAbsoluteDirectoryPlacement(value, optionsValue)
     const ancestor = nearestAncestor.absolutePath;
     // 先证明相对路径可移植，再打开句柄，避免 input 失败泄漏 root。
     const resourcePath = relativeResourcePath(ancestor, absolutePath);
-    assertNotAborted(options.signal);
+    throwIfAborted(options.signal);
     const materialized = await materializeUnderAncestor(ancestor, resourcePath, options);
     const final = await inspect(absolutePath, "$absolutePath");
     if (final.state !== "present" ||

@@ -1,10 +1,11 @@
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
+import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { settleStagesOfDeadWriters, withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { inspectWakeflowWorkspaceGitignore, WakeflowGitignoreInspectionError, } from "./wakeflow-gitignore-inspection.js";
-import { assertCurrentUserWakeflowGitignoreRecompositionRoot, assertWakeflowGitignoreRecompositionNotAborted, assertWakeflowGitignoreRecompositionRoot, currentWakeflowGitignoreRecompositionUserId, failWakeflowGitignoreRecomposition as fail, mapWakeflowGitignoreRecompositionLockError, parseWakeflowGitignoreRecompositionOptions, parseWakeflowGitignoreRecompositionRequest, WAKEFLOW_GITIGNORE_FILE_MODE, WakeflowGitignoreRecompositionError, wakeflowGitignoreInspectionRequest, wakeflowGitignoreRecompositionLockOptions, } from "./wakeflow-gitignore-recomposition-contract.js";
-import { WAKEFLOW_GITIGNORE_REF } from "./wakeflow-managed-integration-resource-catalog.js";
+import { assertCurrentUserWakeflowGitignoreRecompositionRoot, currentWakeflowGitignoreRecompositionUserId, failWakeflowGitignoreRecomposition as fail, mapWakeflowGitignoreRecompositionLockError, WAKEFLOW_GITIGNORE_FILE_MODE, WakeflowGitignoreRecompositionError, wakeflowGitignoreInspectionRequest, wakeflowGitignoreRecompositionLockOptions, } from "./wakeflow-gitignore-recomposition-contract.js";
+import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource-catalog.js";
 /**
  * Wakeflow Workspace / Managed Integration：根 `.gitignore` 的锁内精确重组 owner。
  *
@@ -18,12 +19,12 @@ import { WAKEFLOW_GITIGNORE_REF } from "./wakeflow-managed-integration-resource-
  */
 /** 提交之前的检查失败：按检查错误的原因归类；不是检查错误的一律算观察失败。 */
 function failInspectionBeforeCommit(error) {
+    if (error instanceof OperationAbortedError)
+        throw error;
     if (error instanceof WakeflowGitignoreInspectionError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal", error);
         if (error.reason === "target-capacity")
             fail("capacity", "$target", error);
-        if (error.reason === "input" || error.reason === "context" || error.reason === "authority") {
+        if (error.reason === "context" || error.reason === "authority") {
             fail("input", error.path, error);
         }
         if (error.reason === "git" || error.reason === "git-repository") {
@@ -46,8 +47,6 @@ async function inspectCurrent(root, request, signal, afterCommit) {
 function mapAtomicError(error) {
     if (error.reason === "input")
         fail("input", error.path);
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "capacity")
         fail("capacity", "$target");
     if (error.reason === "target-exists" ||
@@ -61,12 +60,8 @@ function mapAtomicError(error) {
     if (error.reason === "stage-recovery-required") {
         fail("recovery-required", "$resourcePath");
     }
-    if (error.reason === "commit-uncertain" ||
-        error.reason === "durability-failure" ||
-        error.reason === "stage-cleanup-failure" ||
-        error.reason === "close-failure") {
+    if (error.commitUncertain)
         fail("commit-uncertain", "$resourcePath");
-    }
     fail("effect-failure", "$resourcePath");
 }
 async function publishTarget(root, inspection, signal) {
@@ -91,6 +86,8 @@ async function publishTarget(root, inspection, signal) {
         });
     }
     catch (error) {
+        if (error instanceof OperationAbortedError)
+            throw error;
         if (error instanceof DurableAtomicFileWriteError)
             mapAtomicError(error);
         fail("effect-failure", "$resourcePath", error);
@@ -139,10 +136,10 @@ function assertReadback(before, effect, after, expectedUserId) {
         fail("commit-uncertain", "$resourcePath");
     }
 }
-async function recomposeUnderLock(root, request, options, expectedUserId, markCommitted) {
-    assertWakeflowGitignoreRecompositionNotAborted(options.signal);
+async function recomposeUnderLock(root, request, signal, expectedUserId, markCommitted) {
+    throwIfAborted(signal);
     await assertCurrentUserWakeflowGitignoreRecompositionRoot(root, expectedUserId);
-    const before = await inspectCurrent(root, request, options.signal, false);
+    const before = await inspectCurrent(root, request, signal, false);
     if (before.status !== "recompose-required") {
         return Object.freeze({
             disposition: "current",
@@ -151,10 +148,10 @@ async function recomposeUnderLock(root, request, options, expectedUserId, markCo
         });
     }
     await assertCurrentUserWakeflowGitignoreRecompositionRoot(root, expectedUserId);
-    assertWakeflowGitignoreRecompositionNotAborted(options.signal);
-    const effect = await publishTarget(root, before, options.signal);
+    throwIfAborted(signal);
+    const effect = await publishTarget(root, before, signal);
     markCommitted();
-    const after = await inspectCurrent(root, request, options.signal, true);
+    const after = await inspectCurrent(root, request, signal, true);
     assertReadback(before, effect, after, expectedUserId);
     return Object.freeze({
         disposition: effect.publication,
@@ -165,25 +162,24 @@ async function recomposeUnderLock(root, request, options, expectedUserId, markCo
 /**
  * 在 Gitignore 专属短锁内重推导当前目标，并执行幂等 current、原子创建或 CAS 替换。
  */
-export async function recomposeWakeflowWorkspaceGitignore(rootValue, requestValue, optionsValue) {
-    assertWakeflowGitignoreRecompositionRoot(rootValue);
-    const options = parseWakeflowGitignoreRecompositionOptions(optionsValue);
-    assertWakeflowGitignoreRecompositionNotAborted(options.signal);
-    const request = parseWakeflowGitignoreRecompositionRequest(requestValue);
+export async function recomposeWakeflowWorkspaceGitignore(root, request, options = {}) {
+    const { signal } = options;
+    throwIfAborted(signal);
     const expectedUserId = currentWakeflowGitignoreRecompositionUserId();
-    await assertCurrentUserWakeflowGitignoreRecompositionRoot(rootValue, expectedUserId);
+    await assertCurrentUserWakeflowGitignoreRecompositionRoot(root, expectedUserId);
     let committed = false;
     try {
-        return await withWorkspaceLock(rootValue, "gitignore", async () => {
+        return await withWorkspaceLock(root, "gitignore", async () => {
             // 上一个重组 `.gitignore` 的进程死在写到一半时留下的暂存，先结算再读（ADR-0033 决定 6）。
-            await settleStagesOfDeadWriters(rootValue, [WAKEFLOW_GITIGNORE_REF], options.signal);
-            return recomposeUnderLock(rootValue, request, options, expectedUserId, () => {
+            await settleStagesOfDeadWriters(root, [WAKEFLOW_GITIGNORE_REF], signal);
+            return recomposeUnderLock(root, request, signal, expectedUserId, () => {
                 committed = true;
             });
         }, wakeflowGitignoreRecompositionLockOptions(options));
     }
     catch (error) {
-        if (error instanceof WakeflowGitignoreRecompositionError)
+        if (error instanceof WakeflowGitignoreRecompositionError ||
+            error instanceof OperationAbortedError)
             throw error;
         if (error instanceof KernelFileLockError) {
             mapWakeflowGitignoreRecompositionLockError(error, committed);

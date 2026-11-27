@@ -12,45 +12,23 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { computePromptDigest, DELIVERY_PROMPT_MAXIMUM_CHARACTERS, } from "../../kernel/prompt-digest.js";
-import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-id.js";
-import { WAKEFLOW_WORKSPACE_HOST_IDS } from "../../workspace/workspace-host-resource-profile.js";
-import { demandFinalRootRef } from "../demand/publication/demand-publication-paths.js";
+import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
+import { WAKEFLOW_HOST_IDS } from "../../contracts/vocabulary/wakeflow-host-id.js";
+import { demandFinalRootRef } from "../../kernel/layout.js";
 import { computeTaskPackageDigest, parseTaskPackage, TaskPackageError, } from "../tasking/task-package.js";
-import { TaskPackageProjectionPathError, taskPackageProjectionRef, } from "../tasking/task-package-projection-paths.js";
+import { taskPackageProjectionRef } from "../tasking/task-package-projection-paths.js";
 import { parseTestExecutionAttempt, TestExecutionAttemptError, } from "../testing/test-execution-attempt.js";
-const ERROR_MESSAGES = {
-    json: "Delivery Envelope is not passive JSON data.",
-    schema: "Delivery Envelope does not satisfy its portable Schema.",
-    identifier: "Delivery Envelope contains an invalid typed identity.",
-    digest: "Delivery Envelope contains an invalid or inconsistent digest.",
-    path: "Delivery Envelope contains an invalid TaskPackage reference.",
-    host: "Delivery Envelope contains an unsupported host.",
-    language: "Delivery Envelope contains an unsupported presentation language.",
-    prompt: "Delivery Envelope prompt is invalid.",
-    rework: "Delivery Envelope rework context is invalid or inconsistent.",
-    "product-defect-remediation": "Delivery Envelope product-defect remediation context is invalid or inconsistent.",
-    time: "Delivery Envelope contains an invalid preparation time.",
-    "task-package": "Delivery Envelope source TaskPackage is invalid.",
-    attempt: "Delivery Envelope test attempt is invalid or does not follow its sources.",
-    relation: "Delivery Envelope does not match its TaskPackage, route, or sources.",
-};
 /** 投递信封准入、创建或来源闭合失败时的稳定错误。 */
-export class DeliveryEnvelopeError extends Error {
-    name = "DeliveryEnvelopeError";
-    code = "wakeflow-delivery-envelope";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DeliveryEnvelopeError extends ModuleError {
+    static code = "wakeflow-delivery-envelope";
 }
+const fail = failWith(DeliveryEnvelopeError);
 const MAXIMUM_REWORK_RATIONALE_CODE_POINTS = 1_024;
 // 返工整改项要装得下证据 ref 与摘要（§13.120 第二轮：256 个码点把第一条证据 ref 截在半路）。
 const MAXIMUM_REWORK_METHOD_CODE_POINTS = 512;
@@ -58,7 +36,7 @@ const MAXIMUM_REWORK_OBSERVATION_CODE_POINTS = 1_024;
 const REWORK_CHECK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const HOST_IDS = new Set(WAKEFLOW_WORKSPACE_HOST_IDS);
+const HOST_IDS = new Set(WAKEFLOW_HOST_IDS);
 const LANGUAGES = new Set(WAKEFLOW_PRESENTATION_LANGUAGES);
 /** 投递 prompt 的字符上限：规则住在内核 `prompt-digest`（§13.97 D3），这里再导出给渲染侧。 */
 export { DELIVERY_PROMPT_MAXIMUM_CHARACTERS };
@@ -71,9 +49,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_ENVELOPE
     WAKEFLOW_UTC_INSTANT_SCHEMA,
     WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new DeliveryEnvelopeError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseId(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
@@ -335,8 +310,7 @@ export function deliveryTaskPackageRef(demandId, taskPackageId) {
         return parsePortableResourcePath(`${demandFinalRootRef(demandId)}/${taskPackageProjectionRef(taskPackageId)}`);
     }
     catch (error) {
-        if (error instanceof PortableResourcePathError ||
-            error instanceof TaskPackageProjectionPathError) {
+        if (error instanceof PortableResourcePathError) {
             fail("path", "$/target/taskPackageRef", error);
         }
         throw error;

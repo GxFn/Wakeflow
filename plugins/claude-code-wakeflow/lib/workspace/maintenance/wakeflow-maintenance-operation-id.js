@@ -1,26 +1,13 @@
 import { WAKEFLOW_MAINTENANCE_OPERATION_ID_PREFIX } from "../../contracts/identity/wakeflow-typed-id-prefixes.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createUuidV4, parseUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
-import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "./wakeflow-maintenance-resource-catalog.js";
-const ERROR_MESSAGES = {
-    format: "Wakeflow maintenance operation ID is invalid.",
-    factory: "Wakeflow maintenance operation ID could not be generated.",
-};
+import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
 /** Maintenance operation ID 解析或创建失败的稳定、脱敏错误。 */
-export class WakeflowMaintenanceOperationIdError extends Error {
-    name = "WakeflowMaintenanceOperationIdError";
-    code = "wakeflow-maintenance-operation-id";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowMaintenanceOperationIdError extends ModuleError {
+    static code = "wakeflow-maintenance-operation-id";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowMaintenanceOperationIdError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowMaintenanceOperationIdError);
 /** 严格解析一个 maintenance operation ID。 */
 export function parseWakeflowMaintenanceOperationId(value, errorPath = "$operationId") {
     if (typeof value !== "string" || !value.startsWith(WAKEFLOW_MAINTENANCE_OPERATION_ID_PREFIX)) {
@@ -36,11 +23,6 @@ export function parseWakeflowMaintenanceOperationId(value, errorPath = "$operati
     }
     return value;
 }
-/** 提取已经重新验证的 operation UUID，供 gate token 关联使用。 */
-export function wakeflowMaintenanceOperationUuid(value) {
-    const operationId = parseWakeflowMaintenanceOperationId(value);
-    return parseUuidV4(operationId.slice(WAKEFLOW_MAINTENANCE_OPERATION_ID_PREFIX.length), "$operationId");
-}
 /** 使用密码学 UUIDv4 源创建一个 maintenance operation ID。 */
 export function createWakeflowMaintenanceOperationId(uuidFactory) {
     try {
@@ -55,7 +37,6 @@ export function createWakeflowMaintenanceOperationId(uuidFactory) {
     }
 }
 /** 从operation ID派生这次维护唯一的事务文件（intent）的引用。 */
-export function wakeflowMaintenanceIntentRef(value) {
-    const operationId = parseWakeflowMaintenanceOperationId(value);
+export function wakeflowMaintenanceIntentRef(operationId) {
     return parsePortableResourcePath(`${WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF}/${operationId}.intent.json`);
 }

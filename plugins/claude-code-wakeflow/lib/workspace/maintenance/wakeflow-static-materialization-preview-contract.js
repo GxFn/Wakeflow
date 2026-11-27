@@ -1,11 +1,10 @@
-import { types } from "node:util";
-import { parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowGitignoreBodyAuthority, WakeflowGitignoreBodyAuthorityError, } from "../managed-integration/wakeflow-gitignore-body-authority.js";
 import { createWakeflowWorkspaceStaticResourceMatrix, WakeflowWorkspaceStaticResourceMatrixError, } from "../wakeflow-workspace-static-resource-matrix.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WAKEFLOW_WORKSPACE_HOST_IDS, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
+import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
 /** 静态物化 preview 的闭合词汇、请求准入与稳定错误合同。 */
 export const WAKEFLOW_STATIC_MATERIALIZATION_ACTIONS = Object.freeze([
     "fresh-initialize",
@@ -52,81 +51,19 @@ const WAKEFLOW_STATIC_MATERIALIZATION_STEP_KINDS = Object.freeze([
     "remove-statusline-entry",
     "retire-config",
 ]);
-const ERROR_MESSAGES = {
-    input: "Wakeflow static materialization preview input is invalid.",
-    config: "Wakeflow static materialization preview config is invalid.",
-    profile: "Wakeflow static materialization preview host profiles are invalid.",
-    "root-scope": "Wakeflow static materialization preview lost workspace scope.",
-    inspection: "Wakeflow static materialization preview could not inspect workspace facts.",
-    aborted: "Wakeflow static materialization preview was aborted.",
-};
 /** 静态物化 preview 构建失败的稳定、脱敏错误。 */
-export class WakeflowStaticMaterializationPreviewError extends Error {
-    name = "WakeflowStaticMaterializationPreviewError";
-    code = "wakeflow-static-materialization-preview";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowStaticMaterializationPreviewError extends ModuleError {
+    static code = "wakeflow-static-materialization-preview";
 }
-export function failWakeflowStaticMaterializationPreview(reason, path, cause) {
-    throw new WakeflowStaticMaterializationPreviewError(reason, path, cause === undefined ? undefined : { cause });
-}
-/** 验证 action-specific desired Config 与完整 Host Profile 集合。 */
-export function parseWakeflowStaticMaterializationPreviewRequest(value) {
-    let record;
-    let profileValues;
-    try {
-        record = parsePlainRecord(value, "$request");
-        profileValues = parseDenseArray(record.hostProfiles, WAKEFLOW_WORKSPACE_HOST_IDS.length, "$request.hostProfiles");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            failWakeflowStaticMaterializationPreview("input", error.path, error);
-        }
-        throw error;
-    }
-    const required = ["action", "currentHostProfile", "desiredConfig", "hostProfiles"];
-    const expected = record.signal === undefined ? required : [...required, "signal"].sort();
-    const keys = Object.keys(record).sort();
-    if (keys.length !== expected.length ||
-        keys.some((key, index) => key !== expected[index]) ||
-        typeof record.action !== "string" ||
-        !WAKEFLOW_STATIC_MATERIALIZATION_ACTIONS.includes(record.action) ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        failWakeflowStaticMaterializationPreview("input", "$request");
-    }
-    const action = record.action;
-    // reconcile and detach-workspace carry no desired Config: the first converges onto the
-    // current one, the second retires it (its plan digests the current Config, which the
-    // retired file keeps). detach-repository carries the current Config minus the detached
-    // repository, which the planner re-derives and checks (ADR-0024).
-    if (wakeflowStaticMaterializationActionUsesCurrentConfig(action) !==
-        (record.desiredConfig === null)) {
-        failWakeflowStaticMaterializationPreview("input", "$request.desiredConfig");
-    }
-    let desiredConfig = null;
-    if (record.desiredConfig !== null) {
-        try {
-            desiredConfig = parseWakeflowConfig(record.desiredConfig);
-        }
-        catch (error) {
-            if (error instanceof WakeflowConfigError) {
-                failWakeflowStaticMaterializationPreview("config", error.path, error);
-            }
-            throw error;
-        }
-    }
+export const failWakeflowStaticMaterializationPreview = failWith(WakeflowStaticMaterializationPreviewError);
+/**
+ * Host Profile 集合的领域关系：逐个解析、整个集合能编译出 Gitignore 正文权威、当前 profile 在集合里
+ * 且两者的静态资源矩阵相同。维护意图从盘上读回时靠它准入持久化的 profile 集合（A-spec R9a）。
+ */
+export function parseWakeflowStaticMaterializationHostProfiles(currentHostProfileValue, hostProfileValues) {
     let currentHostProfile;
     try {
-        currentHostProfile = parseWakeflowWorkspaceHostResourceProfile(record.currentHostProfile);
+        currentHostProfile = parseWakeflowWorkspaceHostResourceProfile(currentHostProfileValue);
     }
     catch (error) {
         if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
@@ -134,7 +71,7 @@ export function parseWakeflowStaticMaterializationPreviewRequest(value) {
         }
         throw error;
     }
-    const parsedProfiles = profileValues.map((profile, index) => {
+    const parsedProfiles = hostProfileValues.map((profile, index) => {
         try {
             return parseWakeflowWorkspaceHostResourceProfile(profile);
         }
@@ -159,13 +96,7 @@ export function parseWakeflowStaticMaterializationPreviewRequest(value) {
     if (matching === undefined || !sameStaticResourceMatrix(matching, currentHostProfile)) {
         failWakeflowStaticMaterializationPreview("profile", "$request.currentHostProfile");
     }
-    return Object.freeze({
-        action,
-        desiredConfig,
-        currentHostProfile,
-        hostProfiles: Object.freeze(parsedProfiles),
-        signal: record.signal,
-    });
+    return Object.freeze({ currentHostProfile, hostProfiles: Object.freeze(parsedProfiles) });
 }
 // A current profile whose declarations do not compile is a profile mismatch,
 // never a raw matrix error.

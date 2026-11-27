@@ -8,16 +8,16 @@ import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/can
 import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { computeDemandAggregateStateDigest, } from "../model/demand-aggregate-state.js";
-import { DemandEventSourcingAggregateError, parseDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
+import { parseDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
 import { DemandEventSourcingDecisionError, evolveDemandEventSourcingState, } from "./demand-event-sourcing-decider.js";
-import { DemandEventSourcingEventError, parseDemandUncommittedEvent, } from "./demand-event-sourcing-event.js";
 import { assertSupportedDemandEventSourcingStateModelVersion, DemandEventSourcingStateVersionError, } from "./demand-event-sourcing-state-version.js";
 import { computeDemandEventSourcingStoredEventDigest, createDemandEventSourcingStoredEvent, DemandEventSourcingStoredEventError, parseDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-stored-event.js";
 import { DemandEventSourcingUpcasterError, upcastDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-upcaster.js";
-import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "./demand-event-stream-position.js";
+import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "../../../contracts/identity/demand-event-stream-position.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：一次原子追加产生的不可变提交记录。
  *
@@ -29,7 +29,6 @@ import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDe
  */
 const DEMAND_EVENT_STREAM_COMMIT_ARTIFACT_KIND = "wakeflow-demand-event-stream-commit";
 const DEMAND_EVENT_STREAM_COMMIT_SCHEMA_VERSION = 1;
-const DEMAND_EVENT_STREAM_COMMIT_MAXIMUM_EVENTS = 64;
 const WRITER_VERSION_PATTERN = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$/u;
 const WRITER_VERSION_MAXIMUM_LENGTH = 64;
 /**
@@ -88,43 +87,16 @@ function parseIdempotency(value, path) {
         requestDigest: parseDigest(record.requestDigest, `${path}/requestDigest`),
     });
 }
-const ERROR_MESSAGES = {
-    input: "Demand Event Stream commit input is invalid.",
-    json: "Demand Event Stream commit is not passive JSON data.",
-    schema: "Demand Event Stream commit does not satisfy its Schema.",
-    identifier: "Demand Event Stream commit contains an invalid identity.",
-    position: "Demand Event Stream commit contains an invalid stream position.",
-    digest: "Demand Event Stream commit contains an invalid digest.",
-    event: "Demand Event Stream commit contains an invalid event.",
-    aggregate: "Demand Event Stream commit requires a valid current aggregate.",
-    relation: "Demand Event Stream commit fields do not form one append batch.",
-    "event-version": "Demand Event Stream commit contains an unsupported event version.",
-    "state-version": "Demand Event Stream commit contains an unsupported state-model version.",
-    transition: "Demand Event Stream commit cannot be evolved from the current state.",
-    representation: "Demand Event Stream commit bytes are not deterministic.",
-};
-export class DemandEventStreamCommitError extends Error {
-    name = "DemandEventStreamCommitError";
-    code = "wakeflow-demand-event-stream-commit";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventStreamCommitError extends ModuleError {
+    static code = "wakeflow-demand-event-stream-commit";
 }
+const fail = failWith(DemandEventStreamCommitError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA, [
     WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA,
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-const PREPARE_FIELDS = Object.freeze(["commandDigest", "commitId", "events"]);
-const PREPARE_OPTIONAL_FIELDS = Object.freeze(["idempotency", "writer"]);
 const ISSUED_PREPARED_COMMITS = new WeakSet();
-function fail(reason, path, cause) {
-    throw new DemandEventStreamCommitError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseDigest(value, path) {
     try {
         return parseSha256Digest(value, path);
@@ -247,8 +219,8 @@ export function parseDemandEventStreamCommit(value) {
         ...(writer === null ? {} : { writer }),
     });
 }
-export function renderDemandEventStreamCommit(value) {
-    return renderDeterministicJsonDocument(parseDemandEventStreamCommit(value), "$commit");
+export function renderDemandEventStreamCommit(commit) {
+    return renderDeterministicJsonDocument(commit, "$commit");
 }
 export function parseDemandEventStreamCommitDocument(text) {
     let json;
@@ -267,57 +239,9 @@ export function parseDemandEventStreamCommitDocument(text) {
     }
     return commit;
 }
-export function computeDemandEventStreamCommitDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseDemandEventStreamCommit(value));
-}
-function parsePrepareInput(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$input");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$input", error);
-        throw error;
-    }
-    const keys = Object.keys(record)
-        .filter((key) => !PREPARE_OPTIONAL_FIELDS.includes(key))
-        .sort();
-    if (keys.length !== PREPARE_FIELDS.length ||
-        keys.some((key, index) => key !== PREPARE_FIELDS[index])) {
-        fail("input", "$input");
-    }
-    const idempotency = parseIdempotency(record.idempotency, "$/idempotency");
-    const writer = parseDemandEventStreamCommitWriter(record.writer, "$/writer");
-    let values;
-    try {
-        values = parseDenseArray(record.events, DEMAND_EVENT_STREAM_COMMIT_MAXIMUM_EVENTS, "$/events");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$/events", error);
-        throw error;
-    }
-    if (values.length === 0)
-        fail("input", "$/events");
-    const events = values.map((eventValue, index) => {
-        try {
-            return parseDemandUncommittedEvent(eventValue);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingEventError) {
-                fail("event", `$/events/${index}`, error);
-            }
-            throw error;
-        }
-    });
-    return Object.freeze({
-        commitId: parseCommitId(record.commitId, "$/commitId"),
-        commandDigest: parseDigest(record.commandDigest, "$/commandDigest"),
-        events: Object.freeze(events),
-        idempotency,
-        writer,
-    });
+/** 提交是本编解码签发或读回的类型化值；规范 JSON 摘要自己做 JSON 准入。 */
+export function computeDemandEventStreamCommitDigest(commit) {
+    return computeCanonicalJsonSha256Digest(commit);
 }
 /**
  * 每类事件要么声明它绑定的流位置，要么显式声明不绑定；事件联合多出成员时这里编译不过。
@@ -367,20 +291,7 @@ function assertEventCommitBoundary(event, expectedStreamRevision, path) {
  * 本函数在任何文件副作用前执行，也用于磁盘读取和完整审计；因此语义非法的
  * 候选资源不能先成为不可变提交记录，再由后置重放发现错误。
  */
-export function applyDemandEventStreamCommit(currentValue, commitValue) {
-    let current = null;
-    if (currentValue !== null) {
-        try {
-            current = parseDemandEventSourcingAggregate(currentValue);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingAggregateError) {
-                fail("aggregate", "$aggregate", error);
-            }
-            throw error;
-        }
-    }
-    const commit = parseDemandEventStreamCommit(commitValue);
+export function applyDemandEventStreamCommit(current, commit) {
     if ((current === null &&
         (commit.commitSequence !== 1 ||
             commit.expectedStreamRevision !== 0 ||
@@ -465,23 +376,8 @@ export function assertPreparedDemandEventStreamCommit(value) {
         fail("input", "$preparedCommit");
     }
 }
-function buildDemandEventStreamCommit(currentValue, inputValue) {
-    let current = null;
-    if (currentValue !== null) {
-        try {
-            current = parseDemandEventSourcingAggregate(currentValue);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingAggregateError) {
-                fail("aggregate", "$aggregate", error);
-            }
-            throw error;
-        }
-    }
-    const input = parsePrepareInput(inputValue);
+function buildDemandEventStreamCommit(current, input) {
     const firstEvent = input.events[0];
-    if (firstEvent === undefined)
-        fail("input", "$/events");
     const expectedStreamRevision = current?.streamRevision ?? 0;
     if ((current !== null && current.commitSequence >= Number.MAX_SAFE_INTEGER) ||
         expectedStreamRevision > Number.MAX_SAFE_INTEGER - input.events.length) {
@@ -526,7 +422,7 @@ function buildDemandEventStreamCommit(currentValue, inputValue) {
         previousCommitDigest: current?.lastCommitDigest ?? null,
         events: storedEvents,
         ...(input.idempotency === undefined ? {} : { idempotency: input.idempotency }),
-        ...(input.writer === null ? {} : { writer: input.writer }),
+        ...(input.writer === undefined || input.writer === null ? {} : { writer: input.writer }),
     });
     const aggregate = applyDemandEventStreamCommit(current, commit);
     const sourceExpectation = Object.freeze({
@@ -536,12 +432,12 @@ function buildDemandEventStreamCommit(currentValue, inputValue) {
     return Object.freeze({ commit, aggregate, sourceExpectation });
 }
 /** 纯计算一条Commit计划，不签发Event Store append capability。 */
-export function planDemandEventStreamCommit(currentValue, inputValue) {
-    return buildDemandEventStreamCommit(currentValue, inputValue).commit;
+export function planDemandEventStreamCommit(current, input) {
+    return buildDemandEventStreamCommit(current, input).commit;
 }
 /** 根据当前聚合和一条命令产生的全部未提交事件签发完整追加能力。 */
-export function prepareDemandEventStreamCommit(currentValue, inputValue) {
-    const prepared = buildDemandEventStreamCommit(currentValue, inputValue);
+export function prepareDemandEventStreamCommit(current, input) {
+    const prepared = buildDemandEventStreamCommit(current, input);
     ISSUED_PREPARED_COMMITS.add(prepared);
     return prepared;
 }

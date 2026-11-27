@@ -6,6 +6,7 @@ import { parsePortableResourcePath } from "../../foundation/filesystem/portable-
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { fail } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { demandLifecycleJournalRef, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, } from "../../kernel/layout.js";
@@ -54,19 +55,8 @@ async function observeDemandRuntimeResidue(workspaceRoot, root, demandId, option
         }
         throw error;
     }
-    try {
-        const residue = await inspectDemandStageResidue(root, DEMAND_FILE_EVENT_STORE_FILE_MODE, options);
-        return { candidates, residue };
-    }
-    catch (error) {
-        if (error instanceof DemandStageResidueError && error.reason === "aborted") {
-            fail("io-failure", "aborted", "$signal", { cause: error });
-        }
-        throw error;
-    }
-}
-function isAborted(error) {
-    return (typeof error === "object" && error !== null && "reason" in error && error.reason === "aborted");
+    const residue = await inspectDemandStageResidue(root, DEMAND_FILE_EVENT_STORE_FILE_MODE, options);
+    return { candidates, residue };
 }
 /**
  * 读这个根的身份并核对它就是这个 Demand、属于这个程序。只有暂存残留、没有候选的根读不出身份或对不上时
@@ -85,7 +75,7 @@ async function readRecoveryIdentity(root, demandId, config, residueOnly, options
         return { digest: identity.digest };
     }
     catch (error) {
-        if (!residueOnly || isAborted(error))
+        if (!residueOnly || error instanceof OperationAbortedError)
             throw error;
         return null;
     }
@@ -180,8 +170,6 @@ async function retireStageResidue(root, options) {
     catch (error) {
         if (!(error instanceof DemandStageResidueError))
             throw error;
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("precondition-failed", "recovery-plan-drift", "$planDigest", { cause: error });
     }
 }

@@ -1,8 +1,8 @@
 import { DeterministicJsonDocumentError } from "../foundation/data/deterministic-json-document.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../foundation/data/passive-own-data.js";
+import { ModuleError } from "../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../foundation/filesystem/deterministic-json-file.js";
 import { parsePortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectoryError, isRootedDirectory, } from "../foundation/filesystem/rooted-directory.js";
+import { RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../foundation/filesystem/strict-text-file.js";
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
@@ -11,7 +11,7 @@ import { fail as failWakeflow } from "../kernel/error.js";
 import { buildWakeflowConfigIndexes, computeWakeflowConfigDigest, parseWakeflowConfig, WakeflowConfigError, } from "./wakeflow-config.js";
 import { renderWakeflowConfig } from "./wakeflow-config-document.js";
 import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "./wakeflow-config-root-placement.js";
-import { isAbortSignal } from "../foundation/node/abort-signal.js";
+import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
 /**
  * Wakeflow Configuration：单次操作范围内的 配置权威快照。
  *
@@ -31,33 +31,13 @@ export const WAKEFLOW_CONFIG_FILE_REF = parsePortableResourcePath("wakeflow.conf
 export const WAKEFLOW_DETACHED_CONFIG_FILE_REF = parsePortableResourcePath("wakeflow.detached.json");
 export const WAKEFLOW_CONFIG_MAXIMUM_BYTES = parseByteCount(1024 * 1024);
 export const WAKEFLOW_CONFIG_AUTHORITY_FILE_MODE = 0o644;
-const ERROR_MESSAGES = {
-    input: "Wakeflow config authority snapshot input is invalid.",
-    "root-scope": "Wakeflow config workspace root could not be held stable.",
-    source: "Wakeflow canonical config source is unavailable or unsafe.",
-    "source-policy": "Wakeflow canonical config source violates its node policy.",
-    "source-changed": "Wakeflow canonical config changed during snapshot loading.",
-    encoding: "Wakeflow canonical config is not strict UTF-8 text.",
-    json: "Wakeflow canonical config is not valid JSON.",
-    representation: "Wakeflow canonical config does not use its deterministic domain representation.",
-    config: "Wakeflow canonical config is not the strict public authority.",
-    "config-version": "Wakeflow canonical config uses a schema version this build does not read.",
-    placement: "Wakeflow canonical config declares unsafe root placements.",
-    aborted: "Wakeflow config authority snapshot loading was aborted.",
-    "load-failure": "Wakeflow config authority snapshot failed closed.",
-};
 /** 配置权威快照失败时返回的稳定、脱敏错误。 */
-export class WakeflowConfigAuthoritySnapshotError extends Error {
-    name = "WakeflowConfigAuthoritySnapshotError";
-    code = "wakeflow-config-authority-snapshot";
-    reason;
-    path;
+export class WakeflowConfigAuthoritySnapshotError extends ModuleError {
+    static code = "wakeflow-config-authority-snapshot";
     /** `config-version` 时文件里写的 schemaVersion；其余原因为 null。 */
     schemaVersion;
     constructor(reason, path, schemaVersion = null) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
+        super(reason, path);
         this.schemaVersion = schemaVersion;
     }
 }
@@ -81,28 +61,6 @@ export function failWakeflowConfigAuthority(error, path = "$request.root") {
 function fail(reason, path) {
     throw new WakeflowConfigAuthoritySnapshotError(reason, path);
 }
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options");
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal")) {
-        fail("input", "$options");
-    }
-    if (record.signal !== undefined && !isAbortSignal(record.signal)) {
-        fail("input", "$options.signal");
-    }
-    return Object.freeze({ signal: record.signal });
-}
 function mapStableReadError(error) {
     if (error.reason === "input")
         fail("input", error.path);
@@ -110,8 +68,6 @@ function mapStableReadError(error) {
         fail("root-scope", "$root");
     if (error.reason === "source-changed")
         fail("source-changed", "$source");
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     fail("source", "$source");
 }
 function mapStrictTextError(error) {
@@ -163,13 +119,9 @@ async function readConfigSourceOrNull(root, resourcePath, signal) {
 }
 async function resourceExists(root, resourcePath) {
     try {
-        await root.inspectExistingResource(resourcePath, "$source");
-        return true;
+        return (await root.inspectResourceOrNull(resourcePath, "$source")) !== null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return false;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root");
         throw error;
@@ -242,8 +194,8 @@ function admitConfigRecord(read) {
         configDigest: computeWakeflowConfigDigest(model),
     });
 }
-async function loadSnapshot(root, options, resourcePath) {
-    const record = admitConfigRecord(await readConfigSource(root, resourcePath, options.signal));
+async function loadSnapshot(root, signal, resourcePath) {
+    const record = admitConfigRecord(await readConfigSource(root, resourcePath, signal));
     const placements = await validatePlacements(root, record.model);
     return Object.freeze({
         workspaceRoot: root.absolutePath,
@@ -256,18 +208,16 @@ async function loadSnapshot(root, options, resourcePath) {
     });
 }
 function mapLoadFailure(error) {
-    if (error instanceof WakeflowConfigAuthoritySnapshotError)
+    if (error instanceof WakeflowConfigAuthoritySnapshotError ||
+        error instanceof OperationAbortedError)
         throw error;
     throw new WakeflowConfigAuthoritySnapshotError("load-failure", "$snapshot");
 }
 /** 从已经打开的 Workspace 根目录读取并构造完整的 配置权威快照。 */
-export async function readWakeflowConfigAuthoritySnapshot(root, options) {
+export async function readWakeflowConfigAuthoritySnapshot(root, { signal } = {}) {
     try {
-        assertRoot(root);
-        const parsed = parseOptions(options);
-        if (parsed.signal?.aborted === true)
-            fail("aborted", "$signal");
-        return await loadSnapshot(root, parsed, WAKEFLOW_CONFIG_FILE_REF);
+        throwIfAborted(signal);
+        return await loadSnapshot(root, signal, WAKEFLOW_CONFIG_FILE_REF);
     }
     catch (error) {
         mapLoadFailure(error);
@@ -277,13 +227,10 @@ export async function readWakeflowConfigAuthoritySnapshot(root, options) {
  * 以 `wakeflow.detached.json` 为只读来源构造完整快照（ADR-0024 终态）：status / verify 用它说
  * "这里曾是 Wakeflow 工作区"；文件不在即 `source`，与配置文件缺失同一准入。
  */
-export async function readWakeflowDetachedConfigSnapshot(root, options) {
+export async function readWakeflowDetachedConfigSnapshot(root, { signal } = {}) {
     try {
-        assertRoot(root);
-        const parsed = parseOptions(options);
-        if (parsed.signal?.aborted === true)
-            fail("aborted", "$signal");
-        return await loadSnapshot(root, parsed, WAKEFLOW_DETACHED_CONFIG_FILE_REF);
+        throwIfAborted(signal);
+        return await loadSnapshot(root, signal, WAKEFLOW_DETACHED_CONFIG_FILE_REF);
     }
     catch (error) {
         mapLoadFailure(error);
@@ -293,13 +240,10 @@ export async function readWakeflowDetachedConfigSnapshot(root, options) {
  * 读退役配置记录：不在即 null；在但读不出、不是当前用户的 0644 单链接文件或不是严格 Config 表示即抛。
  * 维护事务的终态核对与恢复用它——它不验证根放置，所以用户清走账本或支撑面之后仍能读出摘要。
  */
-export async function readWakeflowDetachedConfigRecord(root, options) {
+export async function readWakeflowDetachedConfigRecord(root, { signal } = {}) {
     try {
-        assertRoot(root);
-        const parsed = parseOptions(options);
-        if (parsed.signal?.aborted === true)
-            fail("aborted", "$signal");
-        const read = await readConfigSourceOrNull(root, WAKEFLOW_DETACHED_CONFIG_FILE_REF, parsed.signal);
+        throwIfAborted(signal);
+        const read = await readConfigSourceOrNull(root, WAKEFLOW_DETACHED_CONFIG_FILE_REF, signal);
         return read === null ? null : admitConfigRecord(read);
     }
     catch (error) {

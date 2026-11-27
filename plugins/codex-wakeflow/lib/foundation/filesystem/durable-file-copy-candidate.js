@@ -2,12 +2,13 @@ import { Buffer } from "node:buffer";
 import { constants as fileSystemConstants } from "node:fs";
 import { open as openFileHandle } from "node:fs/promises";
 import { Sha256Hasher, Sha256HasherError } from "../crypto/sha256-hasher.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
-import { assertDurableFileCopyNotAborted, assertDurableFileCopyRoot, DurableFileCopyCandidateError, failDurableFileCopyCandidate as fail, parseDurableFileCopyExpectation, parseDurableFileCopyOptions, parseDurableFileCopyPath, snapshotDurableFileCopyNode, } from "./durable-file-copy-candidate-contract.js";
-import { sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
+import { DurableFileCopyCandidateError, failDurableFileCopyCandidate as fail, parseDurableFileCopyPath, snapshotDurableFileCopyNode, } from "./durable-file-copy-candidate-contract.js";
+import { sameFileAfterLinkChange, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
 import { RootedDirectoryError, } from "./rooted-directory.js";
-import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
+import { RootedResourceParentHandle, translateParentHandleError, } from "./rooted-resource-parent-handle.js";
 const DURABLE_FILE_COPY_CANDIDATE_CHUNK_BYTES = 512 * 1024;
 function allocateScratch(byteCount, path) {
     try {
@@ -111,65 +112,38 @@ async function openSource(source) {
         fail("source-read-failure", "$source", error);
     }
 }
-async function openDestinationParent(root, resourcePath) {
-    try {
-        return await RootedResourceParentHandle.open(root, resourcePath, "$candidateResourcePath");
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            if (error.reason === "input")
-                fail("input", "$candidateResourcePath", error);
-            if (error.reason === "root-scope") {
-                fail("destination-root-scope", "$destinationRoot", error);
-            }
-            fail("destination-parent", "$candidateResourcePath", error);
+function openDestinationParent(root, resourcePath) {
+    return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, "$candidateResourcePath"), (error) => {
+        if (error.reason === "input")
+            fail("input", "$candidateResourcePath", error);
+        if (error.reason === "root-scope") {
+            fail("destination-root-scope", "$destinationRoot", error);
         }
-        throw error;
-    }
+        fail("destination-parent", "$candidateResourcePath", error);
+    });
 }
-async function assertDestinationParentCurrent(parent, reason) {
-    try {
-        await parent.assertCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            fail(reason, reason === "destination-parent" ? "$candidateResourcePath" : "$candidate", error);
-        }
-        throw error;
-    }
+function failDestinationParent(error, reason) {
+    fail(reason, reason === "destination-parent" ? "$candidateResourcePath" : "$candidate", error);
 }
-async function inspectDestinationTarget(parent, reason) {
-    try {
-        return await parent.inspectTarget();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            fail(reason, reason === "destination-parent" ? "$candidateResourcePath" : "$candidate", error);
-        }
-        throw error;
-    }
+function assertDestinationParentCurrent(parent, reason) {
+    return translateParentHandleError(() => parent.assertCurrent(), (error) => failDestinationParent(error, reason));
 }
-async function syncDestinationParent(parent) {
-    try {
-        await parent.sync();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            fail("durability-failure", "$candidate", error);
-        }
-        throw error;
-    }
+function inspectDestinationTarget(parent, reason) {
+    return translateParentHandleError(() => parent.inspectTarget(), (error) => failDestinationParent(error, reason));
+}
+function syncDestinationParent(parent) {
+    return translateParentHandleError(() => parent.sync(), (error) => fail("durability-failure", "$candidate", error));
 }
 async function writeChunk(handle, bytes, length, position, signal) {
     let written = 0;
     while (written < length) {
-        assertDurableFileCopyNotAborted(signal);
+        throwIfAborted(signal);
         let bytesWritten;
         try {
             ({ bytesWritten } = await handle.write(bytes, written, length - written, position + written));
         }
         catch (cause) {
-            assertDurableFileCopyNotAborted(signal);
+            throwIfAborted(signal);
             fail("candidate-write-failure", "$candidate", cause);
         }
         if (bytesWritten <= 0 || bytesWritten > length - written) {
@@ -183,14 +157,14 @@ async function copySourceBytes(sourceHandle, candidateHandle, expectation, signa
     const hasher = createHasher("source-read-failure", "$source");
     let position = 0;
     while (position < expectation.byteCount) {
-        assertDurableFileCopyNotAborted(signal);
+        throwIfAborted(signal);
         const length = Math.min(scratch.byteLength, expectation.byteCount - position);
         let bytesRead;
         try {
             ({ bytesRead } = await sourceHandle.read(scratch, 0, length, position));
         }
         catch (cause) {
-            assertDurableFileCopyNotAborted(signal);
+            throwIfAborted(signal);
             fail("source-read-failure", "$source", cause);
         }
         if (bytesRead <= 0 || bytesRead > length) {
@@ -208,7 +182,7 @@ async function copySourceBytes(sourceHandle, candidateHandle, expectation, signa
         await writeChunk(candidateHandle, scratch, bytesRead, position, signal);
         position += bytesRead;
     }
-    assertDurableFileCopyNotAborted(signal);
+    throwIfAborted(signal);
     try {
         const probe = await sourceHandle.read(scratch, 0, 1, position);
         if (probe.bytesRead !== 0)
@@ -217,7 +191,7 @@ async function copySourceBytes(sourceHandle, candidateHandle, expectation, signa
     catch (error) {
         if (error instanceof DurableFileCopyCandidateError)
             throw error;
-        assertDurableFileCopyNotAborted(signal);
+        throwIfAborted(signal);
         fail("source-read-failure", "$source", error);
     }
     try {
@@ -257,20 +231,20 @@ async function inspectFinalSource(root, resourcePath, sourceHandle, initial) {
     return pathNode;
 }
 async function verifyCandidate(handle, expectation, signal) {
-    assertDurableFileCopyNotAborted(signal);
+    throwIfAborted(signal);
     const before = await snapshotHandle(handle, "candidate-changed", "$candidate");
     const scratch = allocateScratch(expectation.byteCount, "$candidate");
     const hasher = createHasher("candidate-changed", "$candidate");
     let position = 0;
     while (position < expectation.byteCount) {
-        assertDurableFileCopyNotAborted(signal);
+        throwIfAborted(signal);
         const length = Math.min(scratch.byteLength, expectation.byteCount - position);
         let bytesRead;
         try {
             ({ bytesRead } = await handle.read(scratch, 0, length, position));
         }
         catch (cause) {
-            assertDurableFileCopyNotAborted(signal);
+            throwIfAborted(signal);
             fail("candidate-changed", "$candidate", cause);
         }
         if (bytesRead <= 0 || bytesRead > length) {
@@ -287,7 +261,7 @@ async function verifyCandidate(handle, expectation, signal) {
         }
         position += bytesRead;
     }
-    assertDurableFileCopyNotAborted(signal);
+    throwIfAborted(signal);
     try {
         if ((await handle.read(scratch, 0, 1, position)).bytesRead !== 0) {
             fail("candidate-changed", "$candidate");
@@ -296,11 +270,11 @@ async function verifyCandidate(handle, expectation, signal) {
     catch (error) {
         if (error instanceof DurableFileCopyCandidateError)
             throw error;
-        assertDurableFileCopyNotAborted(signal);
+        throwIfAborted(signal);
         fail("candidate-changed", "$candidate", error);
     }
     let digest;
-    assertDurableFileCopyNotAborted(signal);
+    throwIfAborted(signal);
     try {
         const hashed = hasher.digest();
         if (hashed.byteCount !== expectation.byteCount) {
@@ -344,31 +318,13 @@ async function closeParent(parent) {
         return new DurableFileCopyCandidateError("close-failure", "$candidate");
     }
 }
-function sameRetiredCandidateNode(before, after) {
-    return (sameFileNodeIdentity(before, after) &&
-        before.kind === "file" &&
-        after.kind === "file" &&
-        before.rawMode === after.rawMode &&
-        before.permissionBits === after.permissionBits &&
-        before.linkCount === 1n &&
-        after.linkCount === 0n &&
-        before.userId === after.userId &&
-        before.groupId === after.groupId &&
-        before.specialDeviceId === after.specialDeviceId &&
-        before.byteCount === after.byteCount &&
-        before.modifiedAtNanoseconds === after.modifiedAtNanoseconds);
-}
 /**
  * 按内容预期把一个来源普通文件流式复制为目标根内具名、非权威、已同步的候选文件。
  */
-export async function copyFileToCandidateDurably(sourceRootValue, destinationRootValue, sourceResourcePathValue, candidateResourcePathValue, expectationValue, optionsValue) {
-    assertDurableFileCopyRoot(sourceRootValue, "$sourceRoot");
-    assertDurableFileCopyRoot(destinationRootValue, "$destinationRoot");
-    const options = parseDurableFileCopyOptions(optionsValue);
-    assertDurableFileCopyNotAborted(options.signal);
+export async function copyFileToCandidateDurably(sourceRootValue, destinationRootValue, sourceResourcePathValue, candidateResourcePathValue, expectation, options) {
+    throwIfAborted(options.signal);
     const sourceResourcePath = parseDurableFileCopyPath(sourceResourcePathValue, "$sourceResourcePath");
     const candidateResourcePath = parseDurableFileCopyPath(candidateResourcePathValue, "$candidateResourcePath");
-    const expectation = parseDurableFileCopyExpectation(expectationValue);
     if (expectation.byteCount > options.maximumBytes) {
         fail("capacity", "$source");
     }
@@ -405,7 +361,7 @@ export async function copyFileToCandidateDurably(sourceRootValue, destinationRoo
         if (copiedDigest !== expectation.digest) {
             fail("source-mismatch", "$source");
         }
-        assertDurableFileCopyNotAborted(options.signal);
+        throwIfAborted(options.signal);
         try {
             await candidateHandle.chmod(options.mode);
         }
@@ -477,7 +433,7 @@ export async function copyFileToCandidateDurably(sourceRootValue, destinationRoo
             }
             await filesystemMutation.unlink(parent.resourceAbsolutePath);
             const retired = await snapshotHandle(candidateHandle, "cleanup-failure", "$candidate");
-            if (!sameRetiredCandidateNode(opened, retired)) {
+            if (!sameFileAfterLinkChange(opened, retired, 0n) || opened.linkCount !== 1n) {
                 fail("cleanup-failure", "$candidate");
             }
             await parent.sync();

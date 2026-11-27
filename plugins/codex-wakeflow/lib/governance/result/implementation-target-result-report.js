@@ -8,8 +8,8 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../con
 import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { GitObjectIdError, parseGitObjectId, } from "../../foundation/git/git-object-id.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
@@ -48,29 +48,10 @@ export function implementationReportAnchorResults(report) {
 export function implementationReportOutsideInstructions(report) {
     return report.outsideInstructions ?? null;
 }
-const ERROR_MESSAGES = {
-    input: "Implementation Target Result Report is not passive closed JSON data.",
-    schema: "Implementation Target Result Report does not satisfy its Schema.",
-    identifier: "Implementation Target Result Report contains an invalid identity.",
-    digest: "Implementation Target Result Report contains an invalid or inconsistent digest.",
-    path: "Implementation Target Result Report contains an invalid portable resource path.",
-    "git-object-id": "Implementation Target Result Report contains an invalid Git object ID.",
-    text: "Implementation Target Result Report contains invalid human text or token text.",
-    time: "Implementation Target Result Report contains an invalid time.",
-    relation: "Implementation Target Result Report facts are inconsistent.",
-    representation: "Implementation Target Result Report bytes are not deterministic.",
-};
-export class ImplementationTargetResultReportError extends Error {
-    name = "ImplementationTargetResultReportError";
-    code = "wakeflow-implementation-target-result-report";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ImplementationTargetResultReportError extends ModuleError {
+    static code = "wakeflow-implementation-target-result-report";
 }
+const fail = failWith(ImplementationTargetResultReportError);
 const REPORT_SCHEMA_DEPENDENCIES = [
     WAKEFLOW_GIT_OBJECT_ID_SCHEMA,
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
@@ -79,9 +60,6 @@ const REPORT_SCHEMA_DEPENDENCIES = [
 ];
 const validateLegacyWire = createRuntimeJsonSchemaValidator(WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_V2_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
-function fail(reason, path, cause) {
-    throw new ImplementationTargetResultReportError(reason, path, cause === undefined ? undefined : { cause });
-}
 function jsonRecord(value, fields, path) {
     let json;
     try {
@@ -437,27 +415,4 @@ export function createImplementationTargetResultReport(contentValue, options = {
         ...basis,
         reportDigest: computeCanonicalJsonSha256Digest(basis),
     });
-}
-export function implementationTargetResultReportContentDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseImplementationTargetResultReportContent(value));
-}
-export function renderImplementationTargetResultReport(value) {
-    return renderDeterministicJsonDocument(parseImplementationTargetResultReport(value), "$report");
-}
-export function parseImplementationTargetResultReportDocument(textValue) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(textValue, "$report");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", "$report", error);
-        }
-        throw error;
-    }
-    const report = parseImplementationTargetResultReport(json);
-    if (renderImplementationTargetResultReport(report) !== textValue) {
-        fail("representation", "$report");
-    }
-    return report;
 }

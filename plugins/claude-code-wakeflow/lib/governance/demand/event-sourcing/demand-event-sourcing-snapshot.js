@@ -10,13 +10,14 @@ import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/can
 import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { computeDemandAggregateStateDigest, DemandAggregateStateError, parseDemandAggregateState, } from "../model/demand-aggregate-state.js";
 import { DemandEventSourcingAggregateError, parseDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
 import { computeDemandEventSourcingVersionCompatibilityDigest } from "./demand-event-sourcing-version-compatibility.js";
-import { computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, parseDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
-import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "./demand-event-stream-position.js";
+import { computeDemandEventStreamCommitDigest, } from "./demand-event-stream-commit.js";
+import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "../../../contracts/identity/demand-event-stream-position.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：不可变、带版本的快照。
  *
@@ -26,29 +27,10 @@ import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDe
  */
 const DEMAND_EVENT_SOURCING_SNAPSHOT_ARTIFACT_KIND = "wakeflow-demand-event-sourcing-snapshot";
 const DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    json: "Demand Event Sourcing snapshot is not passive JSON data.",
-    schema: "Demand Event Sourcing snapshot does not satisfy its Schema.",
-    identifier: "Demand Event Sourcing snapshot contains an invalid identity.",
-    position: "Demand Event Sourcing snapshot contains an invalid stream position.",
-    digest: "Demand Event Sourcing snapshot contains an invalid digest.",
-    state: "Demand Event Sourcing snapshot contains an invalid aggregate state.",
-    aggregate: "Demand Event Sourcing snapshot requires a valid aggregate.",
-    commit: "Demand Event Sourcing snapshot requires a valid anchor commit.",
-    mismatch: "Demand Event Sourcing snapshot does not match its commit boundary.",
-    representation: "Demand Event Sourcing snapshot bytes are not deterministic.",
-};
-export class DemandEventSourcingSnapshotError extends Error {
-    name = "DemandEventSourcingSnapshotError";
-    code = "wakeflow-demand-event-sourcing-snapshot";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingSnapshotError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-snapshot";
 }
+const fail = failWith(DemandEventSourcingSnapshotError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA, [
     WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA,
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
@@ -57,9 +39,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_SOUR
     WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingSnapshotError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseDigest(value, path) {
     try {
         return parseSha256Digest(value, path);
@@ -139,17 +118,7 @@ export function parseDemandEventSourcingSnapshot(value) {
         stateDigest,
     });
 }
-export function createDemandEventSourcingSnapshot(aggregateValue) {
-    let aggregate;
-    try {
-        aggregate = parseDemandEventSourcingAggregate(aggregateValue);
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingAggregateError) {
-            fail("aggregate", "$aggregate", error);
-        }
-        throw error;
-    }
+export function createDemandEventSourcingSnapshot(aggregate) {
     return parseDemandEventSourcingSnapshot({
         artifactKind: DEMAND_EVENT_SOURCING_SNAPSHOT_ARTIFACT_KIND,
         schemaVersion: DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA_VERSION,
@@ -165,17 +134,7 @@ export function createDemandEventSourcingSnapshot(aggregateValue) {
     });
 }
 /** 从快照及其指定锚定提交恢复轻量聚合游标和状态。 */
-export function restoreDemandEventSourcingSnapshot(snapshotValue, anchorCommitValue) {
-    const snapshot = parseDemandEventSourcingSnapshot(snapshotValue);
-    let anchor;
-    try {
-        anchor = parseDemandEventStreamCommit(anchorCommitValue);
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamCommitError)
-            fail("commit", "$commit", error);
-        throw error;
-    }
+export function restoreDemandEventSourcingSnapshot(snapshot, anchor) {
     const lastEvent = anchor.events.at(-1);
     if (lastEvent === undefined ||
         anchor.demandId !== snapshot.demandId ||
@@ -206,8 +165,8 @@ export function restoreDemandEventSourcingSnapshot(snapshotValue, anchorCommitVa
         throw error;
     }
 }
-export function renderDemandEventSourcingSnapshot(value) {
-    return renderDeterministicJsonDocument(parseDemandEventSourcingSnapshot(value), "$snapshot");
+export function renderDemandEventSourcingSnapshot(snapshot) {
+    return renderDeterministicJsonDocument(snapshot, "$snapshot");
 }
 export function parseDemandEventSourcingSnapshotDocument(text) {
     let json;
@@ -227,6 +186,6 @@ export function parseDemandEventSourcingSnapshotDocument(text) {
     return snapshot;
 }
 /** 快照自身的语义摘要；它与快照中的聚合 `stateDigest` 明确不同。 */
-export function computeDemandEventSourcingSnapshotDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseDemandEventSourcingSnapshot(value));
+export function computeDemandEventSourcingSnapshotDigest(snapshot) {
+    return computeCanonicalJsonSha256Digest(snapshot);
 }

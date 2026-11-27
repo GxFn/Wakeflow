@@ -8,6 +8,7 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../
 import { parseSha256Digest, Sha256Error } from "../../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
 import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator, } from "../../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../../foundation/time/utc-instant.js";
 import { DeliveryEnvelopeError, parseDeliveryEnvelope, } from "../../delivery/delivery-envelope.js";
@@ -21,37 +22,10 @@ import { parseTargetSessionPromptObservation, TargetSessionPromptObservationErro
 import { ControllerProductDefectRemediationAuthorizationError, parseControllerProductDefectRemediationAuthorization, productDefectRemediationAuthorizedEventId, } from "../../review/controller-product-defect-remediation-authorization.js";
 import { ControllerReviewDecisionError, controllerReviewDecisionEventId, parseControllerReviewDecision, } from "../../review/controller-review-decision.js";
 import { parseTaskPackage, TaskPackageError, } from "../../tasking/task-package.js";
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing event input is invalid.",
-    identifier: "Demand Event Sourcing event contains an invalid identity.",
-    time: "Demand Event Sourcing event contains an invalid recorded time.",
-    digest: "Demand Event Sourcing event contains an invalid digest.",
-    "event-type": "Demand Event Sourcing event type and data do not form one closed variant.",
-    text: "Demand Event Sourcing event contains non-canonical text.",
-    "task-package": "Demand Event Sourcing event contains an invalid TaskPackage.",
-    "delivery-envelope": "Demand Event Sourcing event contains an invalid Delivery Envelope.",
-    "delivery-outcome": "Demand Event Sourcing event contains an invalid Delivery Outcome.",
-    "delivery-rearm": "Demand Event Sourcing event contains an invalid Delivery Rearm.",
-    "target-result": "Demand Event Sourcing event contains an invalid TargetResult.",
-    "controller-review-decision": "Demand Event Sourcing event contains an invalid Controller Review Decision.",
-    "controller-product-defect-remediation-authorization": "Demand Event Sourcing event contains an invalid Controller Product Defect Remediation Authorization.",
-    "target-result-callback": "Demand Event Sourcing event contains an invalid Target Result callback record.",
-    "demand-completion": "Demand Event Sourcing event contains an invalid Demand Completion.",
-    "lifecycle-data": "Demand Event Sourcing event carries invalid lifecycle data.",
-    "managed-evidence-manifest": "Demand Event Sourcing event contains an invalid Managed Evidence Manifest.",
-    relation: "Demand Event Sourcing event identity and payload do not close.",
-};
-export class DemandEventSourcingEventError extends Error {
-    name = "DemandEventSourcingEventError";
-    code = "wakeflow-demand-event-sourcing-event";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingEventError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-event";
 }
+const fail = failWith(DemandEventSourcingEventError);
 const BASE_FIELDS = Object.freeze([
     "data",
     "demandId",
@@ -120,9 +94,6 @@ const CONTROLLER_TARGET_REVIEW_DECIDED_DATA_FIELDS = Object.freeze(["decision"])
 const PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_DATA_FIELDS = Object.freeze(["authorization"]);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingEventError(reason, path, cause === undefined ? undefined : { cause });
-}
 function exactRecord(value, fields, path) {
     let record;
     try {

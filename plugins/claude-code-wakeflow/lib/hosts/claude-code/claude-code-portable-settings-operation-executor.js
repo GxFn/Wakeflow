@@ -1,43 +1,19 @@
-import { types } from "node:util";
-import { parseWakeflowConfig, parseWakeflowConfigPlacement, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
+import { parseWakeflowConfigPlacement, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
 import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "../../configuration/wakeflow-config-root-placement.js";
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../../workspace/workspace-host-resource-profile.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { compileClaudeCodePortableSettingsRootAuthority, createClaudeCodePortableSettingsOperation, } from "./claude-code-portable-settings-composition.js";
 import { CLAUDE_CODE_PORTABLE_SETTINGS_REF, ClaudeCodePortableSettingsPublicationError, inspectClaudeCodePortableSettings, publishClaudeCodePortableSettings, settleClaudeCodePortableSettingsPublicationStages, } from "./claude-code-portable-settings-publication.js";
-import { ClaudeCodePortableSettingsTransitionError, claudeCodePortableSettingsPublicationOwnerOf, claudeCodePortableSettingsRemovedRulesFor, claudeCodePortableSettingsRetiredRulesFor, claudeCodePortableSettingsRulesFor, } from "./claude-code-portable-settings-transition.js";
-const ERROR_MESSAGES = {
-    input: "Claude portable settings operation execution input is invalid.",
-    config: "Claude portable settings operation Config is invalid.",
-    profile: "Claude portable settings operation Host Profile is invalid.",
-    operation: "Claude portable settings operation is invalid.",
-    "authority-changed": "Claude portable settings root authority changed.",
-    placement: "Claude portable settings operation placement is unavailable.",
-    "root-open": "Claude portable settings operation root could not be opened.",
-    "source-stale": "Claude portable settings operation source is stale.",
-    "transition-blocked": "Claude portable settings operation transition is blocked.",
-    owner: "Claude portable settings single-root owner failed.",
-    "close-failure": "Claude portable settings operation root could not be closed.",
-    aborted: "Claude portable settings operation was aborted.",
-};
+import { claudeCodePortableSettingsPublicationOwnerOf, claudeCodePortableSettingsRemovedRulesFor, claudeCodePortableSettingsRetiredRulesFor, claudeCodePortableSettingsRulesFor, } from "./claude-code-portable-settings-transition.js";
 /** Claude portable settings 单 operation 执行失败的稳定、脱敏错误。 */
-export class ClaudeCodePortableSettingsOperationExecutionError extends Error {
-    name = "ClaudeCodePortableSettingsOperationExecutionError";
-    code = "wakeflow-claude-code-portable-settings-operation-execution";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ClaudeCodePortableSettingsOperationExecutionError extends ModuleError {
+    static code = "wakeflow-claude-code-portable-settings-operation-execution";
 }
-function fail(reason, path, cause) {
-    throw new ClaudeCodePortableSettingsOperationExecutionError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(ClaudeCodePortableSettingsOperationExecutionError);
 function digest(value, path) {
     try {
         return parseSha256Digest(value, path);
@@ -156,73 +132,6 @@ function parseOperation(value) {
     }
     return expected;
 }
-function parseRequest(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$request", error);
-        throw error;
-    }
-    if (!Object.hasOwn(record, "config") ||
-        !Object.hasOwn(record, "profile") ||
-        !Object.hasOwn(record, "operation") ||
-        !Object.hasOwn(record, "recoveringAffectedOperation") ||
-        Object.keys(record).some((key) => key !== "config" &&
-            key !== "profile" &&
-            key !== "operation" &&
-            key !== "recoveringAffectedOperation" &&
-            key !== "signal") ||
-        typeof record.recoveringAffectedOperation !== "boolean" ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$request");
-    }
-    let model;
-    try {
-        model = parseWakeflowConfig(record.config);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", error.path, error);
-        throw error;
-    }
-    let profile;
-    try {
-        profile = parseWakeflowWorkspaceHostResourceProfile(record.profile);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
-    if (profile.hostId !== "claude-code" ||
-        profile.surfaces.settingsIntegration?.portablePath !== CLAUDE_CODE_PORTABLE_SETTINGS_REF) {
-        fail("profile", "$/profile");
-    }
-    // 工作区根的助手规则按 profile 的助手文件名查表（ADR-0025 D6）：不是本宿主传输的 profile 在这里就拒绝。
-    try {
-        claudeCodePortableSettingsPublicationOwnerOf({ rootKind: "program" }, profile);
-    }
-    catch (error) {
-        if (error instanceof ClaudeCodePortableSettingsTransitionError)
-            fail("profile", "$/profile", error);
-        throw error;
-    }
-    return Object.freeze({
-        model,
-        profile,
-        operation: parseOperation(record.operation),
-        recoveringAffectedOperation: record.recoveringAffectedOperation,
-        signal: record.signal,
-    });
-}
 function sameRoot(left, right) {
     return (left.rootKind === right.rootKind &&
         left.rootId === right.rootId &&
@@ -253,8 +162,6 @@ async function executeAtRoot(root, request) {
         }
         catch (error) {
             if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 fail("owner", "$stageRecovery", error);
             }
             throw error;
@@ -270,8 +177,6 @@ async function executeAtRoot(root, request) {
     }
     catch (error) {
         if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("owner", "$inspection", error);
         }
         throw error;
@@ -309,8 +214,6 @@ async function executeAtRoot(root, request) {
     }
     catch (error) {
         if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "transition-blocked") {
                 fail("transition-blocked", "$transition", error);
             }
@@ -328,17 +231,13 @@ async function executeAtRoot(root, request) {
     return published;
 }
 /** 执行一个 exact confirmed portable settings operation。 */
-export async function executeClaudeCodePortableSettingsOperation(workspaceRootValue, requestValue) {
-    if (typeof workspaceRootValue !== "object" ||
-        workspaceRootValue === null ||
-        types.isProxy(workspaceRootValue) ||
-        !(workspaceRootValue instanceof RootedDirectory)) {
-        fail("input", "$workspaceRoot");
-    }
-    const request = parseRequest(requestValue);
-    if (request.signal?.aborted === true)
-        fail("aborted", "$signal");
-    const authority = compileClaudeCodePortableSettingsRootAuthority(request.model);
+export async function executeClaudeCodePortableSettingsOperation(workspaceRoot, requestValue) {
+    const request = {
+        ...requestValue,
+        operation: parseOperation(requestValue.operation),
+    };
+    throwIfAborted(request.signal);
+    const authority = compileClaudeCodePortableSettingsRootAuthority(request.config);
     if (authority.authorityDigest !== request.operation.authorityDigest) {
         fail("authority-changed", "$operation.authorityDigest");
     }
@@ -347,12 +246,12 @@ export async function executeClaudeCodePortableSettingsOperation(workspaceRootVa
     if (authoritativeRoot === undefined || !sameRoot(authoritativeRoot, request.operation.root)) {
         fail("authority-changed", "$operation.root");
     }
-    let targetRoot = workspaceRootValue;
+    let targetRoot = workspaceRoot;
     let closeTarget = false;
     if (authoritativeRoot.rootKind === "support-surface") {
         let placements;
         try {
-            placements = await validateWakeflowConfigRootPlacements(workspaceRootValue, request.model);
+            placements = await validateWakeflowConfigRootPlacements(workspaceRoot, request.config);
         }
         catch (error) {
             if (error instanceof WakeflowConfigRootPlacementError) {

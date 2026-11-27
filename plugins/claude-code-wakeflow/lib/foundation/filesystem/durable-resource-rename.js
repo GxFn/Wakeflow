@@ -1,213 +1,32 @@
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
-import { FileNodeSnapshotError, sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
+import { sourceTransitionSteps } from "./durable-source-transition-steps.js";
+import { sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "./portable-resource-path.js";
-import { isRootedDirectory } from "./rooted-directory.js";
-import { RootedExactResourceHandle, RootedExactResourceHandleError, } from "./rooted-exact-resource-handle.js";
-import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
-const ERROR_MESSAGES = {
-    input: "Durable resource rename input is invalid.",
-    "root-scope": "Resource rename could not establish its rooted scope.",
-    "parent-not-found": "Resource rename parent directory does not exist.",
-    "parent-symlink": "Resource rename parent chain cannot contain a symbolic link.",
-    "parent-not-directory": "Resource rename parent must be a directory.",
-    "parent-open-failure": "Resource rename parent could not be opened safely.",
-    "parent-changed": "Resource rename parent changed during the operation.",
-    "source-not-found": "Resource rename source does not exist.",
-    "source-symlink": "Resource rename source cannot be a symbolic link.",
-    "source-not-supported": "Resource rename source must be a real file or directory.",
-    "source-open-failure": "Resource rename source could not be opened safely.",
-    "source-changed": "Resource rename source no longer matches its expectation.",
-    "destination-exists": "Resource rename destination already exists.",
-    "destination-inspection-failure": "Resource rename destination could not be inspected safely.",
-    "cross-device": "Resource rename cannot cross a filesystem boundary.",
-    "rename-failure": "Resource rename commit could not be executed safely.",
-    "commit-uncertain": "Resource rename commit result could not be proven exact.",
-    "durability-failure": "Resource rename parent entries could not be synchronized.",
-    aborted: "Resource rename was aborted before commit.",
-    "close-failure": "A resource rename handle could not be closed safely.",
-};
+import { RootedExactResourceHandle, translateExactResourceHandleError, } from "./rooted-exact-resource-handle.js";
 /**
  * 持久化资源重命名失败时返回的稳定错误。
  *
  * 错误不回显物理路径、资源引用、节点元数据、取消原因、系统调用或原因链。
  * 重命名调用后的错误不得被解释为源资源一定仍在原路径。
  */
-export class DurableResourceRenameError extends Error {
-    name = "DurableResourceRenameError";
-    code = "wakeflow-durable-resource-rename";
-    reason;
-    path;
+export class DurableResourceRenameError extends ModuleError {
+    static code = "wakeflow-durable-resource-rename";
+    /** 重命名调用之后的失败：资源可能已经移到目标，也可能没有。 */
+    commitUncertain;
     constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
+        super(reason, path, options);
+        this.commitUncertain =
+            reason === "commit-uncertain" ||
+                reason === "durability-failure" ||
+                reason === "close-failure";
     }
 }
-function fail(reason, path, cause) {
-    throw new DurableResourceRenameError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseResourcePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseExpectedNode(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value)) {
-        fail("input", "$options.expectedSourceNode");
-    }
-    try {
-        if (!sameFileNodeSnapshot(value, value)) {
-            fail("input", "$options.expectedSourceNode");
-        }
-    }
-    catch (error) {
-        if (error instanceof FileNodeSnapshotError) {
-            fail("input", "$options.expectedSourceNode", error);
-        }
-        throw error;
-    }
-    return value;
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const allowed = new Set(["expectedSourceNode", "signal"]);
-    if (!Object.hasOwn(record, "expectedSourceNode") ||
-        Object.keys(record).some((key) => !allowed.has(key))) {
-        fail("input", "$options");
-    }
-    const signal = record.signal;
-    if (signal !== undefined && !isAbortSignal(signal)) {
-        fail("input", "$options.signal");
-    }
-    return Object.freeze({
-        expectedSourceNode: parseExpectedNode(record.expectedSourceNode),
-        signal,
-    });
-}
-function mapParentHandleError(error, operation, errorPath, inspectionReason) {
-    if (operation === "sync" && error.reason === "sync-failure") {
-        fail("durability-failure", errorPath);
-    }
-    if (operation === "inspect" && error.reason === "target-inspection-failure") {
-        fail(inspectionReason ?? "destination-inspection-failure", errorPath);
-    }
-    if (operation === "open") {
-        if (error.reason === "input")
-            fail("input", errorPath);
-        if (error.reason === "root-scope")
-            fail("root-scope", errorPath);
-        if (error.reason === "parent-not-found") {
-            fail("parent-not-found", errorPath);
-        }
-        if (error.reason === "parent-symlink") {
-            fail("parent-symlink", errorPath);
-        }
-        if (error.reason === "parent-not-directory") {
-            fail("parent-not-directory", errorPath);
-        }
-        if (error.reason === "parent-open-failure") {
-            fail("parent-open-failure", errorPath);
-        }
-    }
-    // 提交后的 inspect 与 sync 遇到父目录漂移时，不能读作干净的提交前拒绝。
-    if ((operation === "inspect" && inspectionReason === "commit-uncertain") ||
-        operation === "sync") {
-        fail("commit-uncertain", errorPath);
-    }
-    fail("parent-changed", errorPath);
-}
-async function openResourceParent(root, resourcePath, errorPath) {
-    try {
-        return await RootedResourceParentHandle.open(root, resourcePath, errorPath);
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "open", errorPath);
-        }
-        throw error;
-    }
-}
-async function assertParentCurrent(parent, errorPath, afterCommit = false) {
-    try {
-        await parent.assertCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            if (afterCommit)
-                fail("commit-uncertain", errorPath, error);
-            mapParentHandleError(error, "current", errorPath);
-        }
-        throw error;
-    }
-}
-async function inspectParentTarget(parent, errorPath, reason) {
-    try {
-        return await parent.inspectTarget();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "inspect", errorPath, reason);
-        }
-        throw error;
-    }
-}
-async function syncParent(parent, errorPath) {
-    try {
-        await parent.sync();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "sync", errorPath);
-        }
-        throw error;
-    }
-}
-async function closeParent(parent, errorPath) {
-    try {
-        await parent.close();
-        return undefined;
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            return new DurableResourceRenameError(error.reason === "close-failure" ? "close-failure" : "parent-changed", errorPath);
-        }
-        throw error;
-    }
-}
-function mapExactSourceError(error, operation) {
-    if (operation === "inspect-after-commit") {
-        fail("commit-uncertain", "$destinationResourcePath");
-    }
-    if (operation === "current")
-        fail("source-changed", "$sourceResourcePath");
+// 选项、父目录与源句柄的各步与硬链接是同一份（durable-source-transition-steps.ts）。
+const { parseResourcePath, openResourceParent, assertParentCurrent, inspectParentTarget, syncParent, closeParent, assertSourceCurrent, inspectCommittedSource, closeSource, } = sourceTransitionSteps(DurableResourceRenameError);
+const fail = failWith(DurableResourceRenameError);
+function mapExactSourceOpenError(error) {
     if (error.reason === "input")
         fail("input", "$sourceResourcePath");
     if (error.reason === "root-scope")
@@ -226,50 +45,8 @@ function mapExactSourceError(error, operation) {
     }
     fail("source-changed", "$sourceResourcePath");
 }
-async function openExactSource(root, resourcePath, expected) {
-    try {
-        return await RootedExactResourceHandle.openFileOrDirectory(root, resourcePath, expected, "$sourceResourcePath");
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapExactSourceError(error, "open");
-        }
-        throw error;
-    }
-}
-async function assertSourceCurrent(source) {
-    try {
-        await source.assertPathCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapExactSourceError(error, "current");
-        }
-        throw error;
-    }
-}
-async function inspectCommittedSource(source) {
-    try {
-        return await source.inspectOpenedNode();
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapExactSourceError(error, "inspect-after-commit");
-        }
-        throw error;
-    }
-}
-async function closeSource(source) {
-    try {
-        await source.close();
-        return undefined;
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            return new DurableResourceRenameError("close-failure", "$sourceResourcePath");
-        }
-        throw error;
-    }
+function openExactSource(root, resourcePath, expected) {
+    return translateExactResourceHandleError(() => RootedExactResourceHandle.openFileOrDirectory(root, resourcePath, expected, "$sourceResourcePath"), mapExactSourceOpenError);
 }
 function sameMovedNode(before, after) {
     return (sameFileNodeIdentity(before, after) &&
@@ -316,16 +93,15 @@ function destinationInsideSource(source, destination) {
  * 写入者在重命名前建立。调用方必须持有覆盖源路径和目标路径的领域锁。
  */
 export async function renameResourceDurably(root, sourceResourcePath, destinationResourcePath, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
+    const { expectedSourceNode, signal } = options;
     const sourcePath = parseResourcePath(sourceResourcePath, "$sourceResourcePath");
     const destinationPath = parseResourcePath(destinationResourcePath, "$destinationResourcePath");
     if (sourcePath === destinationPath ||
-        (parsed.expectedSourceNode.kind === "directory" &&
+        (expectedSourceNode.kind === "directory" &&
             destinationInsideSource(sourcePath, destinationPath))) {
         fail("input", "$destinationResourcePath");
     }
-    assertNotAborted(parsed.signal);
+    throwIfAborted(signal);
     const sourceParent = await openResourceParent(root, sourcePath, "$sourceResourcePath");
     let destinationParent;
     let source;
@@ -333,7 +109,7 @@ export async function renameResourceDurably(root, sourceResourcePath, destinatio
     let result;
     try {
         destinationParent = await openResourceParent(root, destinationPath, "$destinationResourcePath");
-        source = await openExactSource(root, sourcePath, parsed.expectedSourceNode);
+        source = await openExactSource(root, sourcePath, expectedSourceNode);
         if (source.resourceAbsolutePath !== sourceParent.resourceAbsolutePath) {
             fail("root-scope", "$sourceResourcePath");
         }
@@ -349,7 +125,7 @@ export async function renameResourceDurably(root, sourceResourcePath, destinatio
         if ((await inspectParentTarget(destinationParent, "$destinationResourcePath", "destination-inspection-failure")) !== null) {
             fail("destination-exists", "$destinationResourcePath");
         }
-        assertNotAborted(parsed.signal);
+        throwIfAborted(signal);
         try {
             await filesystemMutation.rename(sourceParent.resourceAbsolutePath, destinationParent.resourceAbsolutePath);
         }

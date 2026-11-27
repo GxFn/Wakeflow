@@ -4,12 +4,12 @@ import { WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA } from "../../../con
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../../foundation/time/utc-instant.js";
 import { DemandEventSourcingStateVersionError, parseDemandEventSourcingStateModelVersion, } from "./demand-event-sourcing-state-version.js";
-import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "./demand-event-stream-position.js";
+import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../../../contracts/identity/demand-event-stream-position.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：跨事件版本稳定的持久化事件封装。
  *
@@ -18,31 +18,11 @@ import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from 
  */
 export const DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND = "wakeflow-demand-event-sourcing-event";
 export const DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    json: "Demand Event Sourcing persisted event is not passive JSON data.",
-    schema: "Demand Event Sourcing persisted event envelope does not satisfy its Schema.",
-    identifier: "Demand Event Sourcing persisted event identity is invalid.",
-    time: "Demand Event Sourcing persisted event time is invalid.",
-    revision: "Demand Event Sourcing persisted event revision is invalid.",
-    digest: "Demand Event Sourcing persisted event state digest is invalid.",
-    "state-version": "Demand Event Sourcing persisted event state-model version is invalid.",
-    representation: "Demand Event Sourcing persisted event bytes are not deterministic.",
-};
-export class DemandEventSourcingPersistedEventEnvelopeError extends Error {
-    name = "DemandEventSourcingPersistedEventEnvelopeError";
-    code = "wakeflow-demand-event-sourcing-persisted-event-envelope";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingPersistedEventEnvelopeError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-persisted-event-envelope";
 }
+const fail = failWith(DemandEventSourcingPersistedEventEnvelopeError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA]);
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingPersistedEventEnvelopeError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseId(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
@@ -147,26 +127,6 @@ export function parseDemandEventSourcingPersistedEventEnvelope(value) {
         resultingStateModelVersion,
         resultingStateDigest,
     });
-}
-export function renderDemandEventSourcingPersistedEventEnvelope(value) {
-    return renderDeterministicJsonDocument(parseDemandEventSourcingPersistedEventEnvelope(value), "$event");
-}
-export function parseDemandEventSourcingPersistedEventEnvelopeDocument(text) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(text, "$event");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", "$event", error);
-        }
-        throw error;
-    }
-    const event = parseDemandEventSourcingPersistedEventEnvelope(json);
-    if (renderDemandEventSourcingPersistedEventEnvelope(event) !== text) {
-        fail("representation", "$event");
-    }
-    return event;
 }
 export function computeDemandEventSourcingPersistedEventEnvelopeDigest(value) {
     return computeCanonicalJsonSha256Digest(parseDemandEventSourcingPersistedEventEnvelope(value));

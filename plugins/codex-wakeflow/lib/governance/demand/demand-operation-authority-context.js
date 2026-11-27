@@ -1,19 +1,17 @@
 import { readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { ownString } from "../../foundation/data/own-string.js";
 import { sameFileNodeIdentity, sameFileNodeSnapshot, } from "../../foundation/filesystem/file-node-snapshot.js";
+import { isPrivateDirectory } from "../../foundation/filesystem/private-node-policy.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { currentUserIdOrNull } from "../../foundation/node/current-user.js";
 import { fail as failWakeflow } from "../../kernel/error.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../ledger/ledger-authority-store.js";
 import { DemandEventSourcingRootAuthorityError, loadDemandEventSourcingRootAuthority, } from "./event-sourcing/demand-event-sourcing-root-authority.js";
-import { DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE } from "./event-sourcing/demand-file-event-store-contract.js";
-import { demandFinalRootRef } from "./publication/demand-publication-paths.js";
+import { demandFinalRootRef } from "../../kernel/layout.js";
 const ERROR_MESSAGES = {
     root: "Demand operation root could not be held safely.",
     config: "Demand operation Config authority is invalid.",
     "demand-authority": "Demand operation authority is invalid.",
     "stale-config": "Demand operation Config authority changed.",
-    aborted: "Demand operation authority loading was aborted.",
 };
 /** 通用Demand操作上下文无法安全打开、保持或关闭时的稳定错误。 */
 export class DemandOperationAuthorityContextError extends Error {
@@ -43,11 +41,8 @@ export async function openDemandOperationRoot(workspaceRoot, demandId) {
             fail("root", error);
         throw error;
     }
-    if (observation.node.kind !== "directory" ||
-        observation.node.permissionBits !== DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE ||
-        (currentUserIdOrNull() !== null && observation.node.userId !== currentUserIdOrNull())) {
+    if (!isPrivateDirectory(observation.node))
         fail("root");
-    }
     let demandRoot;
     try {
         demandRoot = await RootedDirectory.open(observation.physicalPath, "$demandRoot", 
@@ -90,8 +85,6 @@ async function openDemandAuthorityContext(workspaceRoot, demandId, signal) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("aborted", error);
             fail("config", error);
         }
         throw error;
@@ -130,8 +123,6 @@ async function openDemandAuthorityContext(workspaceRoot, demandId, signal) {
             fail("root", error);
         if (error instanceof DemandEventSourcingRootAuthorityError ||
             error instanceof LedgerAuthorityStoreError) {
-            if (error.reason === "aborted")
-                fail("aborted", error);
             fail("demand-authority", error);
         }
         throw error;
@@ -178,8 +169,6 @@ export async function assertDemandOperationConfigCurrent(workspaceRoot, expected
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("aborted", error);
             fail("config", error);
         }
         throw error;
@@ -201,9 +190,6 @@ export async function assertDemandOperationConfigCurrentOrFail(workspaceRoot, ex
     }
     catch (error) {
         if (error instanceof DemandOperationAuthorityContextError) {
-            if (error.reason === "aborted") {
-                failWakeflow("io-failure", "aborted", "$signal", { cause: error });
-            }
             failWakeflow("precondition-failed", error.reason === "stale-config" ? "config-stale" : "config-authority", "$config", { cause: error });
         }
         throw error;

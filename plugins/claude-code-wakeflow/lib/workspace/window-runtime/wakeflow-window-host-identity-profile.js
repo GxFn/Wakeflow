@@ -1,5 +1,6 @@
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
-import { WAKEFLOW_WORKSPACE_HOST_IDS, } from "../workspace-host-resource-profile.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { WAKEFLOW_HOST_IDS, } from "../../contracts/vocabulary/wakeflow-host-id.js";
 /**
  * Wakeflow Workspace / Window Runtime：宿主窗口不透明身份的静态准入画像。
  *
@@ -10,27 +11,11 @@ import { WAKEFLOW_WORKSPACE_HOST_IDS, } from "../workspace-host-resource-profile
 const WAKEFLOW_WINDOW_HOST_IDENTITY_PROFILE_KIND = "WakeflowWindowHostIdentityProfile";
 const WAKEFLOW_WINDOW_HOST_IDENTITY_MAXIMUM_RESERVED_VALUES = 64;
 const WAKEFLOW_WINDOW_HOST_IDENTITY_MAXIMUM_HANDLE_LENGTH = 1024;
-const ERROR_MESSAGES = {
-    input: "Window Host Identity Profile is not passive data.",
-    shape: "Window Host Identity Profile has an invalid field set.",
-    host: "Window Host Identity Profile host is invalid.",
-    kind: "Window Host Identity Profile handle kind is invalid.",
-    capacity: "Window Host Identity Profile capacity is invalid.",
-    reserved: "Window Host Identity Profile reserved value set is invalid.",
-    handle: "Window host handle is invalid for the current host profile.",
-};
 /** Host Identity Profile 或 opaque handle 准入失败的稳定错误。 */
-export class WakeflowWindowHostIdentityProfileError extends Error {
-    name = "WakeflowWindowHostIdentityProfileError";
-    code = "wakeflow-window-host-identity-profile";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWindowHostIdentityProfileError extends ModuleError {
+    static code = "wakeflow-window-host-identity-profile";
 }
+const fail = failWith(WakeflowWindowHostIdentityProfileError);
 const PROFILE_FIELDS = Object.freeze([
     "handleKind",
     "hostId",
@@ -42,10 +27,7 @@ const HANDLE_FIELDS = Object.freeze(["kind", "value"]);
 const HANDLE_KIND_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in profile text
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
-const HOST_ID_SET = new Set(WAKEFLOW_WORKSPACE_HOST_IDS);
-function fail(reason, path, cause) {
-    throw new WakeflowWindowHostIdentityProfileError(reason, path, cause === undefined ? undefined : { cause });
-}
+const HOST_ID_SET = new Set(WAKEFLOW_HOST_IDS);
 function record(value, path) {
     try {
         return parsePlainRecord(value, path);
@@ -124,9 +106,8 @@ export function parseWakeflowWindowHostIdentityProfile(value) {
         reservedHandleValues,
     });
 }
-/** 使用当前宿主画像准入一个 Agent 回传的不透明窗口 handle。 */
-export function parseWakeflowWindowHostHandle(profileValue, value) {
-    const profile = parseWakeflowWindowHostIdentityProfile(profileValue);
+/** 使用当前宿主画像（模块加载时解析）准入一个 Agent 回传或记录里读出的不透明窗口 handle。 */
+export function parseWakeflowWindowHostHandle(profile, value) {
     const parsed = record(value, "$handle");
     exactFields(parsed, HANDLE_FIELDS, "$handle");
     if (parsed.kind !== profile.handleKind)

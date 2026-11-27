@@ -7,11 +7,12 @@ import { WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA, } from "../../contracts/gen
 import { WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-result.generated.js";
 import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
+import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { isLocalFilesystemType, readFilesystemTypeName, } from "../../foundation/node/filesystem-type.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
@@ -20,13 +21,13 @@ import { applyDemandRuntimeRecovery, inspectDemandRuntimeRecovery, } from "../..
 import { loadDemandEventSourcingRootAuthority } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { DemandFileEventStoreError } from "../../governance/demand/event-sourcing/demand-file-event-store.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
-import { afterMutationRefresh, refreshLedgerReadingPagesAfterMaintenance, } from "../../governance/observation/active-projection-refresh.js";
-import { observeNewestSessionStartArtifactVersion } from "../../governance/observation/workspace-observation.js";
-import { fail, isWakeflowError, WakeflowError } from "../../kernel/error.js";
+import { afterMutationRefresh, refreshLedgerReadingPagesAfterMaintenance, } from "../../application/observation/active-projection-refresh.js";
+import { observeNewestSessionStartArtifactVersion } from "../../application/observation/workspace-observation.js";
+import { fail, WakeflowError } from "../../kernel/error.js";
 import { listHostHookStageResidue, retireHostHookStageResidue, } from "../../kernel/hook-observations.js";
 import { WAKEFLOW_ACTIVE_CURRENT_ROOT_REF } from "../../kernel/layout.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { refreshRequirementBoardIndex } from "../../kernel/requirement-board.js";
+import { refreshRequirementBoardIndex } from "../../governance/ledger/requirement-board.js";
 import { compareWakeflowArtifactVersions, parseWakeflowArtifactManifestIdentity, WAKEFLOW_ARTIFACT_MANIFEST_FILE_NAME, } from "../../kernel/wakeflow-artifact-identity.js";
 import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-scope.js";
 import { configuredWakeflowWorkspaceHostTransport, selectWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostTransportError, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
@@ -35,7 +36,7 @@ import { WakeflowMaintenanceExecutionTransactionError, } from "../../workspace/m
 import { inspectWakeflowMaintenanceGateResidue, retireWakeflowMaintenanceGateResidue, WakeflowMaintenanceGateResidueError, } from "../../workspace/maintenance/wakeflow-maintenance-gate-residue.js";
 import { parseWakeflowMaintenanceOperationId, WakeflowMaintenanceOperationIdError, } from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
 import { convergeWakeflowPrivateModes, inspectWakeflowPrivateModes, WakeflowPrivateModeCensusError, wakeflowPrivateModeAreas, } from "../../workspace/maintenance/wakeflow-private-mode-census.js";
-import { isWakeflowDetachAction, parseWakeflowStaticMaterializationPreviewRequest, WakeflowStaticMaterializationPreviewError, } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
+import { isWakeflowDetachAction, WakeflowStaticMaterializationPreviewError, } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import { compileWakeflowWindowLaunchIntents, WakeflowWindowLaunchIntentError, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 /**
  * Wakeflow Capabilities / Workspace：`wakeflow_maintain_workspace` 切片（ADR-0013 试点）。
@@ -48,18 +49,11 @@ export const WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME = "wakeflow_maintain_workspac
 const WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION = 1;
 const validateRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA);
 const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA);
-/** 公共 Maintenance 请求由 wire Schema 解析；失败以 `invalid-request` 报出。 */
-function parseWakeflowMaintenancePublicRequest(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError) {
-            fail("invalid-request", "not-json", error.path);
-        }
-        throw error;
-    }
+/**
+ * 公共 Maintenance 请求由 wire Schema 解析；失败以 `invalid-request` 报出。拿到的是命令外壳已被动解析过的
+ * JSON（R13），这里只跑 Schema。
+ */
+function parseWakeflowMaintenancePublicRequest(json) {
     const result = validateRequest(json);
     if (!result.ok) {
         fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
@@ -67,43 +61,6 @@ function parseWakeflowMaintenancePublicRequest(value) {
         });
     }
     return result.value;
-}
-function admitHostFacade(facade) {
-    try {
-        if (typeof facade !== "object" ||
-            facade === null ||
-            !Object.isFrozen(facade) ||
-            !Object.isFrozen(facade.hostProfiles) ||
-            typeof facade.preview !== "function" ||
-            typeof facade.apply !== "function" ||
-            typeof facade.recover !== "function" ||
-            !(facade.privateAssetOperationKinds === undefined ||
-                (Object.isFrozen(facade.privateAssetOperationKinds) &&
-                    facade.privateAssetOperationKinds.every((kind) => typeof kind === "string"))) ||
-            !(facade.artifactRoot === null ||
-                (typeof facade.artifactRoot === "string" && path.isAbsolute(facade.artifactRoot)))) {
-            fail("unexpected", "host-facade", "$facade");
-        }
-        const parsed = parseWakeflowStaticMaterializationPreviewRequest({
-            action: "reconcile",
-            desiredConfig: null,
-            currentHostProfile: facade.currentHostProfile,
-            hostProfiles: facade.hostProfiles,
-        });
-        if (parsed.currentHostProfile.hostId !== facade.hostId || parsed.signal !== undefined) {
-            fail("unexpected", "host-facade", "$facade");
-        }
-        return Object.freeze({
-            currentHostProfile: parsed.currentHostProfile,
-            hostProfiles: parsed.hostProfiles,
-        });
-    }
-    catch (error) {
-        if (error instanceof WakeflowStaticMaterializationPreviewError) {
-            fail("unexpected", "host-facade", "$facade", { cause: error });
-        }
-        throw error;
-    }
 }
 /** 选择器眼中的本宿主：组合根的缺省 profile 加它的传输表（单传输宿主没有表，选择即缺省）。 */
 function transportSourceOf(facade, admitted) {
@@ -222,21 +179,13 @@ function desiredConfigFor(input, workspaceRoot) {
 }
 function mapPreviewError(error) {
     if (error instanceof WakeflowMaintenanceExecutionPreviewError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
-        if (error.reason === "input")
-            fail("invalid-request", "preview-input", "$request", { cause: error });
         fail("precondition-failed", error.reason, "$request", { cause: error });
     }
     if (error instanceof WakeflowStaticMaterializationPreviewError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "root-scope")
             fail("root-invalid", "root-scope", "$request.root", { cause: error });
         if (error.reason === "inspection")
             fail("io-failure", "inspection", "$request.root", { cause: error });
-        if (error.reason === "config")
-            fail("precondition-failed", "config", "$request", { cause: error });
         fail("invalid-request", error.reason, "$request", { cause: error });
     }
     if (error instanceof WakeflowWindowLaunchIntentError) {
@@ -377,11 +326,8 @@ async function runningArtifactVersion(context) {
         return parseWakeflowArtifactManifestIdentity(read.bytes).version;
     }
     catch (error) {
-        if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
+        if (error instanceof StableFileReadError)
             return null;
-        }
         throw error;
     }
     finally {
@@ -413,8 +359,6 @@ function blockedPlan(blockers) {
 }
 function mapCensusError(error) {
     if (error instanceof WakeflowPrivateModeCensusError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "input")
             fail("unexpected", "private-mode-census", "$request.root", { cause: error });
         fail("io-failure", "private-mode-convergence", "$request.root", { cause: error });
@@ -484,11 +428,8 @@ async function hasRecoveryConfig(context) {
         await readWakeflowConfigAuthoritySnapshot(context.root, context.options);
     }
     catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal");
+        if (error instanceof WakeflowConfigAuthoritySnapshotError)
             return false;
-        }
         throw error;
     }
     return true;
@@ -563,8 +504,6 @@ async function planGateResidue(context) {
 }
 function mapGateResidueError(error) {
     if (error instanceof WakeflowMaintenanceGateResidueError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "changed") {
             fail("precondition-failed", "plan-stale", "$request.planDigest", { cause: error });
         }
@@ -619,8 +558,6 @@ async function planRuntimeRecovery(context) {
         if (error instanceof DemandFileEventStoreError ||
             error instanceof DemandOperationAuthorityContextError ||
             error instanceof StableDirectoryReadError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal");
             return blockedPlan([`demand-recovery-${error.reason}`]);
         }
         throw error;
@@ -630,13 +567,9 @@ const DEMAND_DIRECTORY_PATTERN = /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[
 const DEMAND_DIRECTORY_MAXIMUM_ENTRIES = 4096;
 async function resourceExists(context, resourcePath) {
     try {
-        await context.root.inspectExistingResource(resourcePath, "$request.root");
-        return true;
+        return (await context.root.inspectResourceOrNull(resourcePath, "$request.root")) !== null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return false;
-        }
         if (error instanceof RootedDirectoryError) {
             fail("io-failure", "inspection", "$request.root", { cause: error });
         }
@@ -678,8 +611,6 @@ async function currentSnapshotOrNull(context, blockers) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             // C7：版本不认识的配置单独点名。
             if (error.reason === "config-version" && error.schemaVersion !== null) {
                 blockers?.push(`config-version-unsupported:${error.schemaVersion}`);
@@ -702,31 +633,22 @@ function occupancyPodBlockers(model, repositoryId, prefix) {
 /** 活动目录里的 Demand 目录名；目录不在即没有 Demand；读不出为 "unavailable"。 */
 async function activeDemandDirectoryNames(context) {
     try {
-        const listing = await readStableResourceDirectory(context.root, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, {
+        const listing = await readStableResourceDirectoryOrNull(context.root, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, {
             maximumEntries: DEMAND_DIRECTORY_MAXIMUM_ENTRIES,
             ...context.options,
         });
+        if (listing === null)
+            return Object.freeze([]);
         return listing.entries
             .filter((entry) => entry.node.kind === "directory" && DEMAND_DIRECTORY_PATTERN.test(entry.name))
             .map((entry) => entry.name)
             .sort();
     }
     catch (error) {
-        if (error instanceof StableDirectoryReadError) {
-            if (error.reason === "not-found")
-                return Object.freeze([]);
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
+        if (error instanceof StableDirectoryReadError)
             return "unavailable";
-        }
         throw error;
     }
-}
-function reasonOf(error) {
-    if (typeof error !== "object" || error === null)
-        return null;
-    const reason = error.reason;
-    return typeof reason === "string" ? reason : null;
 }
 /**
  * 一个 Demand 是否占用：lifecycle 为 active，且 detach-workspace 不看目标、detach-repository 要有该仓库
@@ -743,10 +665,8 @@ async function demandOccupies(context, store, demandId, repositoryId) {
                 state.targetTasks.some((target) => "repositoryId" in target && target.repositoryId === repositoryId)));
     }
     catch (error) {
-        if (isWakeflowError(error) && error.reason === "aborted")
+        if (error instanceof OperationAbortedError)
             throw error;
-        if (reasonOf(error) === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         return true;
     }
     finally {
@@ -1189,12 +1109,15 @@ async function refreshRequirementBoardIndexQuietly(context) {
         await refreshRequirementBoardIndex(context.root, context.options.signal, language);
     }
     catch (error) {
-        if (!(error instanceof WakeflowError))
+        if (!(error instanceof WakeflowError) && !(error instanceof OperationAbortedError))
             throw error;
     }
 }
 export async function executeWakeflowMaintenancePublicRequest(facade, value, options = {}) {
-    const profiles = admitHostFacade(facade);
+    const profiles = Object.freeze({
+        currentHostProfile: facade.currentHostProfile,
+        hostProfiles: facade.hostProfiles,
+    });
     const signalOptions = options.signal === undefined ? {} : { signal: options.signal };
     const writer = options.writer ?? null;
     return runPublicationTransaction({

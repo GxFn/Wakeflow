@@ -2,7 +2,7 @@ import { WAKEFLOW_BOARD_INSPECTION_REQUEST_SCHEMA, } from "../../contracts/gener
 import { WAKEFLOW_BOARD_INSPECTION_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-board-inspection-result.generated.js";
 import { WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-requirement-publication-request.generated.js";
 import { WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-requirement-publication-result.generated.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 /**
@@ -18,18 +18,8 @@ const validatePublicationRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_REQ
 const validatePublicationResult = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA);
 const validateBoardRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_BOARD_INSPECTION_REQUEST_SCHEMA);
 const validateBoardResult = createRuntimeJsonSchemaValidator(WAKEFLOW_BOARD_INSPECTION_RESULT_SCHEMA);
-function requestJson(value) {
-    try {
-        return parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("invalid-request", "not-json", error.path);
-        throw error;
-    }
-}
 export function parseRequirementPublicationRequest(value) {
-    const result = validatePublicationRequest(requestJson(value));
+    const result = validatePublicationRequest(value);
     if (!result.ok)
         fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
             details: { schema: result.detail },
@@ -43,7 +33,7 @@ export function admitRequirementPublicationResult(value) {
     return result.value;
 }
 export function parseBoardInspectionRequest(value) {
-    const result = validateBoardRequest(requestJson(value));
+    const result = validateBoardRequest(value);
     if (!result.ok)
         fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
             details: { schema: result.detail },

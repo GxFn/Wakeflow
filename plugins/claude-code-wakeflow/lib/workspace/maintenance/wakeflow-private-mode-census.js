@@ -1,8 +1,9 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { BoundedDirectoryTreeScanError, scanBoundedResourceDirectoryTree, } from "../../foundation/filesystem/bounded-directory-tree-scan.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { classifyPrivateNode, convergePrivateNodeMode, PrivateModeConvergenceError, } from "../../foundation/filesystem/private-mode-convergence.js";
-import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 /**
  * Wakeflow Workspace / Maintenance：私有树的模式普查与安全收敛（gate-log §13.130 D8）。
  *
@@ -21,46 +22,15 @@ const MAXIMUM_ENTRIES = 100_000;
 const MAXIMUM_DEPTH = 24;
 const DEFAULT_AREA_MAXIMUM = 3;
 const AREA_SEGMENTS = 3;
-const ERROR_MESSAGES = {
-    input: "Wakeflow private mode census input is invalid.",
-    aborted: "Wakeflow private mode census was aborted.",
-    convergence: "Wakeflow private mode convergence failed.",
-};
 /** 私有模式普查与收敛的稳定错误；不回显绝对路径或底层原因。 */
-export class WakeflowPrivateModeCensusError extends Error {
-    name = "WakeflowPrivateModeCensusError";
-    code = "wakeflow-private-mode-census";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowPrivateModeCensusError extends ModuleError {
+    static code = "wakeflow-private-mode-census";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowPrivateModeCensusError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowPrivateModeCensusError);
 function compareCodeUnits(left, right) {
     if (left < right)
         return -1;
     return left > right ? 1 : 0;
-}
-function parseSignal(options) {
-    if (options === undefined)
-        return undefined;
-    if (typeof options !== "object" || options === null)
-        fail("input", "$options");
-    const signal = options.signal;
-    if (signal === undefined)
-        return undefined;
-    if (!(signal instanceof AbortSignal))
-        fail("input", "$options.signal");
-    return signal;
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
 }
 function censusDigestOf(status, drifted, unsafe) {
     return computeCanonicalJsonSha256Digest({
@@ -112,15 +82,12 @@ function record(resourcePath, node, drifted, unsafe) {
  * 整体 `unavailable`（列表为空，issue 为遍历失败原因）。优先级：unavailable > unsafe >
  * safe-drift > current。只读，不修改任何节点。
  */
-export async function inspectWakeflowPrivateModes(root, options) {
-    if (!(root instanceof RootedDirectory))
-        fail("input", "$root");
-    const signal = parseSignal(options);
-    assertNotAborted(signal);
+export async function inspectWakeflowPrivateModes(root, { signal } = {}) {
+    throwIfAborted(signal);
     const drifted = [];
     const unsafe = [];
     for (const treeRef of WAKEFLOW_PRIVATE_TREE_REFS) {
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         try {
             const scan = await scanBoundedResourceDirectoryTree(root, treeRef, {
                 maximumEntries: MAXIMUM_ENTRIES,
@@ -140,8 +107,6 @@ export async function inspectWakeflowPrivateModes(root, options) {
                 unsafe.push(treeRef);
                 continue;
             }
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             return freezeCensus("unavailable", [], [], error.reason);
         }
     }
@@ -156,18 +121,12 @@ export async function inspectWakeflowPrivateModes(root, options) {
  * 按普查顺序（父目录在前）收敛 `census.drifted`。变化或变得 unsafe 的节点计入 `changed` 并跳过；
  * 从不触碰普查中的 unsafe 节点。已是私有模式的节点计入 `current`，因此中断后可以用新普查重跑。
  */
-export async function convergeWakeflowPrivateModes(root, census, options) {
-    if (!(root instanceof RootedDirectory))
-        fail("input", "$root");
-    if (typeof census !== "object" || census === null || !Array.isArray(census.drifted)) {
-        fail("input", "$census");
-    }
-    const signal = parseSignal(options);
+export async function convergeWakeflowPrivateModes(root, census, { signal } = {}) {
     let converged = 0;
     let current = 0;
     let changed = 0;
     for (const entry of census.drifted) {
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         try {
             const outcome = await convergePrivateNodeMode(root, entry.resourcePath, entry.node, signal === undefined ? {} : { signal });
             if (outcome === "converged")
@@ -182,8 +141,6 @@ export async function convergeWakeflowPrivateModes(root, census, options) {
                 changed += 1;
                 continue;
             }
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("convergence", `$${entry.resourcePath}`, error);
         }
     }
@@ -194,8 +151,6 @@ export async function convergeWakeflowPrivateModes(root, census, options) {
  * `maximum` 个（默认 3）。整棵树漂移时报的是树根，零星漂移报到它所在的第三段。
  */
 export function wakeflowPrivateModeAreas(paths, maximum = DEFAULT_AREA_MAXIMUM) {
-    if (!Array.isArray(paths))
-        fail("input", "$paths");
     if (!Number.isSafeInteger(maximum) || maximum < 0)
         fail("input", "$maximum");
     const areas = new Set();

@@ -1,5 +1,3 @@
-import { ControllerProductDefectRemediationAuthorizationError, parseControllerProductDefectRemediationAuthorization, } from "../../review/controller-product-defect-remediation-authorization.js";
-import { ControllerReviewDecisionError, parseControllerReviewDecision, } from "../../review/controller-review-decision.js";
 import { fail, } from "./demand-aggregate-state-model.js";
 import { computeDemandAggregateStateDigest, parseDemandAggregateState, reviewDecisionSummaryOf, reviewPhaseForDecision, testReviewPhaseForDecision, } from "./demand-aggregate-state-wire.js";
 /**
@@ -96,18 +94,7 @@ function decideImplementationTargetReview(current, target, decision) {
             : entry),
     });
 }
-export function decideTargetResultReviewInDemandAggregateState(currentValue, decisionValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let decision;
-    try {
-        decision = parseControllerReviewDecision(decisionValue);
-    }
-    catch (error) {
-        if (error instanceof ControllerReviewDecisionError) {
-            fail("controller-review-decision", "$decision", error);
-        }
-        throw error;
-    }
+export function decideTargetResultReviewInDemandAggregateState(current, decision) {
     const target = current.targetTasks.find((entry) => entry.targetTaskId === decision.targetTaskId);
     const duplicateDecision = current.targetTasks.some((entry) => {
         if (!("currentDelivery" in entry) || !("reviewDecision" in entry.currentDelivery)) {
@@ -131,18 +118,7 @@ export function decideTargetResultReviewInDemandAggregateState(currentValue, dec
     return decideImplementationTargetReview(current, target, decision);
 }
 /** `review.product-defect-remediation-authorized.v1`使用的纯状态转换。 */
-export function authorizeProductDefectRemediationInDemandAggregateState(currentValue, authorizationValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let authorization;
-    try {
-        authorization = parseControllerProductDefectRemediationAuthorization(authorizationValue);
-    }
-    catch (error) {
-        if (error instanceof ControllerProductDefectRemediationAuthorizationError) {
-            fail("controller-product-defect-remediation-authorization", "$authorization", error);
-        }
-        throw error;
-    }
+export function authorizeProductDefectRemediationInDemandAggregateState(current, authorization) {
     const testTarget = current.targetTasks.find((target) => target.targetTaskId === authorization.source.testTargetTaskId);
     if (current.lifecycle !== "active" ||
         authorization.demandId !== current.demandId ||

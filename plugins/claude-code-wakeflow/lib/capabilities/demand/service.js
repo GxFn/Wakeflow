@@ -1,3 +1,4 @@
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { removeRootedDirectoryTree } from "../../foundation/filesystem/rooted-directory-tree-removal.js";
@@ -5,20 +6,20 @@ import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { computeDemandEventStreamCommitDigest } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { createDemandAuthority, DemandAuthorityError, } from "../../governance/demand/model/demand-authority.js";
 import { createDemandIdentity, DemandIdentityError, } from "../../governance/demand/model/demand-identity.js";
-import { parseRequirementLineageReference, RequirementLineageError, } from "../../governance/demand/model/requirement-lineage.js";
+import { parseRequirementLineageReference, RequirementLineageError, } from "../../governance/ledger/requirement-lineage.js";
 import { assertNoActiveDemand } from "../../governance/demand/publication/demand-active-guard.js";
 import { assertDemandOperationConfigCurrentOrFail } from "../../governance/demand/demand-operation-authority-context.js";
-import { withPodMutation } from "../../kernel/pod-mutation-lock.js";
+import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import { DemandEventSourcingPublicationServiceError } from "../../governance/demand/publication/demand-event-sourcing-publication-contract.js";
 import { publishDemandFromPackage, readPendingDemandPublication, recoverDemandPublication, } from "../../governance/demand/publication/demand-event-sourcing-publication-service.js";
 import { createDemandEventSourcingPublicationTransaction, DemandEventSourcingPublicationTransactionError, } from "../../governance/demand/publication/demand-event-sourcing-publication-transaction.js";
 import { createLedgerAuthorityMemberReference } from "../../governance/ledger/ledger-authority-reader.js";
 import { LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
-import { afterMutationRefresh } from "../../governance/observation/active-projection-refresh.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
+import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { readRequirementClaimState, refreshRequirementBoardIndex, } from "../../kernel/requirement-board.js";
+import { readRequirementClaimState, refreshRequirementBoardIndex, } from "../../governance/ledger/requirement-board.js";
 import { closeSliceContext, demandRootExists, nextAfterMutation, now, openSliceContext, parseDemandId, previewNext, publicationEnvelope, signalOptions, } from "./context.js";
 import { retireDemandRoot } from "./archive.js";
 import { admitDemandCreationResult, parseDemandCreationRequest, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
@@ -27,15 +28,14 @@ import { deriveCreationBlockers, deriveDemandCreationIds } from "./decide.js";
 const DRAFT_INSTANT = parseUtcInstant("2000-01-01T00:00:00.000Z");
 export async function loadPackage(context, requirementId) {
     try {
-        return await context.store.loadRequirement(requirementId, signalOptions(context.signal));
+        // 请求与计划里的需求身份是字符串：换成类型化身份在这里做一次（此前 Ledger 门面自己做）。
+        return await context.store.loadRequirement(parseWakeflowDurableIdOfKind(requirementId, "requirement", "$requirementId"), signalOptions(context.signal));
     }
     catch (error) {
         if (error instanceof LedgerAuthorityStoreError) {
             if (error.reason === "not-found")
                 return null;
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
-            fail("io-failure", `ledger-${error.reason}`, "$ledger", { cause: error });
+            failIo("ledger", "$ledger", error);
         }
         throw error;
     }
@@ -196,9 +196,6 @@ async function planCreate(context, input, facts) {
 function mapPublicationError(error) {
     if (error instanceof DemandEventSourcingPublicationServiceError) {
         switch (error.reason) {
-            case "aborted":
-                fail("io-failure", "aborted", "$signal", { cause: error });
-                break;
             case "cas-mismatch":
             case "lock-timeout":
                 fail("concurrency-conflict", `publication-${error.reason}`, "$board", {
@@ -215,7 +212,7 @@ function mapPublicationError(error) {
                 fail("precondition-failed", `publication-${error.reason}`, "$request", { cause: error });
                 break;
             default:
-                fail("io-failure", `publication-${error.reason}`, "$demandRoot", { cause: error });
+                failIo("publication", "$demandRoot", error);
         }
     }
     throw error;
@@ -265,17 +262,17 @@ async function applyCreateLocked(context, plan) {
     const pending = await pendingPublicationOf(context, plan.demandId);
     const at = pending === null ? now(context) : pending.identity.createdAt;
     const { identity, authority } = buildIdentityAndAuthority(context, plan.demand, loaded, plan.demandId, at, plan.podId);
-    const transactionInput = {
-        identity,
-        authority,
-        eventId: plan.eventId,
-        commitId: plan.commitId,
-        recordedAt: at,
-        expectedClaimStateDigest: plan.expectedClaimStateDigest,
-    };
+    let transaction;
     try {
-        // 发布服务自己重建事务；这里先过一遍编解码，把关系错误报成前置条件而不是 I/O。
-        createDemandEventSourcingPublicationTransaction(transactionInput);
+        // 事务只建一次：关系错误在这里报成前置条件而不是 I/O，发布服务直接用这份事务。
+        transaction = createDemandEventSourcingPublicationTransaction({
+            identity,
+            authority,
+            eventId: plan.eventId,
+            commitId: plan.commitId,
+            recordedAt: at,
+            expectedClaimStateDigest: plan.expectedClaimStateDigest,
+        });
     }
     catch (error) {
         if (error instanceof DemandEventSourcingPublicationTransactionError) {
@@ -285,7 +282,7 @@ async function applyCreateLocked(context, plan) {
     }
     let publication;
     try {
-        publication = await publishDemandFromPackage(context.root, context.store, transactionInput, signalOptions(context.signal));
+        publication = await publishDemandFromPackage(context.root, context.store, transaction, signalOptions(context.signal));
     }
     catch (error) {
         mapPublicationError(error);
@@ -313,7 +310,7 @@ export async function refreshBoardIndexQuietly(context) {
 /** 这个 Demand 有没有一次还没收尾的创建（暂存根或 Demand 根里的发布标记）。 */
 async function pendingPublicationOf(context, demandId) {
     try {
-        return await readPendingDemandPublication(context.root, demandId, signalOptions(context.signal));
+        return await readPendingDemandPublication(context.root, parseDemandId(demandId, "$plan.demandId"), signalOptions(context.signal));
     }
     catch (error) {
         mapPublicationError(error);

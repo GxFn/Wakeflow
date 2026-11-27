@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { computeSha256Hex } from "../crypto/sha256.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { encodeUtf8 } from "../text/utf8.js";
 /**
  * Wakeflow Foundation / Identity：规范化 UUIDv4 词法与生成。
@@ -14,36 +15,19 @@ import { encodeUtf8 } from "../text/utf8.js";
  */
 const UUID_V4_TEXT_LENGTH = 36;
 const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const ERROR_MESSAGES = {
-    format: "UUID v4 must be a canonical lowercase RFC 9562 UUID version 4 string.",
-    "factory-type": "The UUID v4 factory must be a function.",
-    "factory-failure": "The UUID v4 factory failed.",
-    "factory-result": "The UUID v4 factory must return one canonical lowercase RFC 9562 UUID version 4 string.",
-    "derivation-input": "UUID v4 derivation needs a non-empty namespace and NUL-free parts.",
-};
 /**
  * UUIDv4 词法与生成失败的稳定错误。
  *
  * 错误只暴露能力代码、失败分类和调用方结构路径；不会回显候选 UUID、生成源
  * 异常、调用栈或原因链。
  */
-export class UuidV4Error extends Error {
-    name = "UuidV4Error";
-    code = "wakeflow-uuid-v4";
-    reason;
-    path;
-    constructor(reason, path) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
-    }
+export class UuidV4Error extends ModuleError {
+    static code = "wakeflow-uuid-v4";
 }
 function normalizeErrorPath(path) {
     return typeof path === "string" && path.length > 0 ? path : "$";
 }
-function fail(reason, path) {
-    throw new UuidV4Error(reason, path);
-}
+const fail = failWith(UuidV4Error);
 function isCanonicalUuidV4(value) {
     return (typeof value === "string" && value.length === UUID_V4_TEXT_LENGTH && UUID_V4_PATTERN.test(value));
 }
@@ -67,9 +51,6 @@ export function parseUuidV4(value, errorPath) {
  * 函数恰好调用一次，异常统一映射，返回值仍须重新满足完整 UUIDv4 合同。
  */
 export function createUuidV4(uuidFactory = randomUUID) {
-    if (typeof uuidFactory !== "function") {
-        fail("factory-type", "$uuidFactory");
-    }
     let value;
     try {
         value = uuidFactory();

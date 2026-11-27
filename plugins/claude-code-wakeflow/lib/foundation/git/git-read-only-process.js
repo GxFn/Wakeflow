@@ -1,31 +1,20 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { ModuleError } from "../error/module-error.js";
+import { OperationAbortedError } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
-const ERROR_MESSAGES = {
-    "git-unavailable": "The read-only Git query could not start Git.",
-    "query-failure": "The read-only Git query failed.",
-    timeout: "The read-only Git query exceeded its execution deadline.",
-    "output-limit": "The read-only Git query exceeded its output budget.",
-    aborted: "The read-only Git query was aborted.",
-};
 const FAILURE_PATHS = {
     "git-unavailable": "$git",
     "query-failure": "$git",
     timeout: "$git",
     "output-limit": "$git.stdout",
-    aborted: "$options.signal",
 };
 /** 只读 Git 查询失败的稳定、脱敏错误。 */
-export class GitReadOnlyProcessError extends Error {
-    name = "GitReadOnlyProcessError";
-    code = "wakeflow-git-read-only-process";
-    reason;
-    path;
+export class GitReadOnlyProcessError extends ModuleError {
+    static code = "wakeflow-git-read-only-process";
     constructor(reason) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = FAILURE_PATHS[reason];
+        super(reason, FAILURE_PATHS[reason]);
     }
 }
 const KIBIBYTE = 1024;
@@ -286,7 +275,9 @@ function runProcess(repositoryRoot, spec, signal) {
             state.settled = true;
             clearTimeout(timer);
             signal?.removeEventListener("abort", onAbort);
-            if (typeof outcome === "string")
+            if (outcome === "aborted")
+                reject(new OperationAbortedError());
+            else if (typeof outcome === "string")
                 reject(new GitReadOnlyProcessError(outcome));
             else
                 resolve(outcome);

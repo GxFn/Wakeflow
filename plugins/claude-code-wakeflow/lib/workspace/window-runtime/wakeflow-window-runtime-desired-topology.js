@@ -1,6 +1,6 @@
-import { buildWakeflowConfigIndexes, parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
+import { buildWakeflowConfigIndexes, } from "../../configuration/wakeflow-config.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 /**
  * Wakeflow Workspace / Window Runtime：由 Config 编译的期望窗口拓扑。
  *
@@ -12,27 +12,11 @@ import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourc
 const WAKEFLOW_WINDOW_RUNTIME_DESIRED_TOPOLOGY_KIND = "WakeflowWindowRuntimeDesiredTopology";
 const WAKEFLOW_WINDOW_RUNTIME_DESIRED_TOPOLOGY_VERSION = 1;
 export const WAKEFLOW_WINDOW_RUNTIME_MAXIMUM_STATIC_WINDOWS = 1_024;
-const ERROR_MESSAGES = {
-    config: "Window Runtime desired topology Config is invalid.",
-    profile: "Window Runtime desired topology Host Profile is invalid.",
-    capacity: "Window Runtime desired topology exceeds its static window budget.",
-    reference: "Window Runtime desired topology contains an unresolved root reference.",
-};
 /** Window Runtime 期望拓扑编译失败的稳定、脱敏错误。 */
-export class WakeflowWindowRuntimeDesiredTopologyError extends Error {
-    name = "WakeflowWindowRuntimeDesiredTopologyError";
-    code = "wakeflow-window-runtime-desired-topology";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWindowRuntimeDesiredTopologyError extends ModuleError {
+    static code = "wakeflow-window-runtime-desired-topology";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowWindowRuntimeDesiredTopologyError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowWindowRuntimeDesiredTopologyError);
 function compareWindowId(left, right) {
     return left.windowId < right.windowId ? -1 : left.windowId > right.windowId ? 1 : 0;
 }
@@ -82,28 +66,9 @@ function desiredWindow(model, indexes, window) {
 }
 /**
  * 将严格 Config 与当前 Host Profile 编译为稳定排序的纯期望拓扑。
- * 不相关的语言、显示名称或宿主运行状态变化不会改变该拓扑摘要。
+ * 不相关的语言、显示名称或宿主运行状态变化不会改变该拓扑摘要。Config 与 Profile 是类型化的。
  */
-export function compileWakeflowWindowRuntimeDesiredTopology(configValue, profileValue) {
-    let model;
-    try {
-        model = parseWakeflowConfig(configValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", error.path, error);
-        throw error;
-    }
-    let profile;
-    try {
-        profile = parseWakeflowWorkspaceHostResourceProfile(profileValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
+export function compileWakeflowWindowRuntimeDesiredTopology(model, profile) {
     if (model.topology.windows.length > WAKEFLOW_WINDOW_RUNTIME_MAXIMUM_STATIC_WINDOWS) {
         fail("capacity", "$/topology/windows");
     }

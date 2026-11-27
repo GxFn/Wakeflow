@@ -1,4 +1,3 @@
-import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
 import { WAKEFLOW_LOADED_ARTIFACT_TREE_MANIFEST_SCHEMA } from "../../contracts/generated/foundation/loaded-artifact-tree-manifest.generated.js";
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
@@ -12,11 +11,13 @@ import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
+import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
 import { MANAGED_EVIDENCE_ROOT_REF } from "./managed-evidence-resource-paths.js";
 import { assertManagedEvidenceKindMatchesSource, ManagedEvidenceSourceSelectionError, parseManagedEvidenceSourceDescriptor, } from "./managed-evidence-source-selection.js";
 /**
@@ -58,33 +59,10 @@ export const MANAGED_EVIDENCE_PAYLOAD_LIMITS = Object.freeze({
     maxRefBytes: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxRefBytes - 8,
     maxTotalBytes: Math.min(LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxTotalBytes - MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, WAKEFLOW_DEMAND_TREE_CAPACITY.maximumTotalBytes - MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES),
 });
-const ERROR_MESSAGES = {
-    input: "Managed evidence manifest input is invalid.",
-    json: "Managed evidence manifest is not passive JSON data.",
-    capacity: "Managed evidence manifest exceeds its metadata capacity.",
-    schema: "Managed evidence manifest does not satisfy its portable Schema.",
-    identifier: "Managed evidence manifest contains an invalid typed identity.",
-    digest: "Managed evidence manifest contains an invalid digest.",
-    time: "Managed evidence manifest contains an invalid capture time.",
-    source: "Managed evidence manifest contains an invalid source.",
-    kind: "Managed evidence manifest kind does not match its source.",
-    payload: "Managed evidence manifest payload identity is inconsistent.",
-    "content-review": "Managed evidence manifest content review is inconsistent.",
-    ordering: "Managed evidence manifest paths are not in canonical order.",
-    representation: "Managed evidence manifest bytes are not its deterministic representation.",
-};
-export class ManagedEvidenceManifestError extends Error {
-    name = "ManagedEvidenceManifestError";
-    code = "wakeflow-managed-evidence-manifest";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ManagedEvidenceManifestError extends ModuleError {
+    static code = "wakeflow-managed-evidence-manifest";
 }
-const DRAFT_VALIDATION_INSTANT = parseUtcInstant("1970-01-01T00:00:00.000Z");
+const fail = failWith(ManagedEvidenceManifestError);
 const DRAFT_FIELDS = Object.freeze([
     "contentReview",
     "demandAuthorityDigest",
@@ -102,9 +80,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_MANAGED_EVIDENCE_
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new ManagedEvidenceManifestError(reason, path, cause === undefined ? undefined : { cause });
-}
 function compareText(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -354,20 +329,8 @@ function candidateManifest(record, capturedAt) {
     });
 }
 function readCaptureTime(options) {
-    let record;
     try {
-        record = parsePlainRecord(options, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "clock")) {
-        fail("input", "$options");
-    }
-    try {
-        return readUtcWallClock(record.clock);
+        return readUtcWallClock(options.clock);
     }
     catch (error) {
         if (error instanceof UtcWallClockError)
@@ -375,15 +338,14 @@ function readCaptureTime(options) {
         throw error;
     }
 }
-/** 从关闭草稿创建Manifest；草稿关系在读取wall clock之前完成复验。 */
+/** 从关闭草稿创建Manifest；草稿字段集合在读取wall clock之前核对，领域关系随唯一一次解析复验。 */
 export function createManagedEvidenceManifest(draft, options = {}) {
     const record = exactDraftRecord(draft);
-    parseManagedEvidenceManifest(candidateManifest(record, DRAFT_VALIDATION_INSTANT));
     return parseManagedEvidenceManifest(candidateManifest(record, readCaptureTime(options)));
 }
 /** 渲染managed evidence manifest的唯一确定性JSON文件表示。 */
-export function renderManagedEvidenceManifest(value) {
-    return renderDeterministicJsonDocument(parseManagedEvidenceManifest(value), "$manifest");
+export function renderManagedEvidenceManifest(manifest) {
+    return renderDeterministicJsonDocument(manifest, "$manifest");
 }
 /** 只接受与领域确定性表示逐字节相同的Manifest文档。 */
 export function parseManagedEvidenceManifestDocument(text) {
@@ -402,8 +364,4 @@ export function parseManagedEvidenceManifestDocument(text) {
         fail("representation", "$manifest");
     }
     return manifest;
-}
-/** 返回已经由codec验证并绑定完整Manifest basis的领域摘要。 */
-export function computeManagedEvidenceManifestDigest(value) {
-    return parseManagedEvidenceManifest(value).manifestDigest;
 }

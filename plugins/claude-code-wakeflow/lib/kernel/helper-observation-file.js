@@ -2,6 +2,7 @@ import { parseJsonValue } from "../foundation/data/json-value.js";
 import { parsePortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../foundation/filesystem/stable-directory-read.js";
 import { readStableFile, StableFileReadError } from "../foundation/filesystem/stable-file-read.js";
+import { OperationAbortedError } from "../foundation/node/abort-signal.js";
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
 import { decodeUtf8 } from "../foundation/text/utf8.js";
 import { fail } from "./error.js";
@@ -32,8 +33,6 @@ export async function readHelperObservationFile(root, hostId, reference, path, s
     }
     catch (error) {
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("precondition-failed", `observation-file-${error.reason}`, `${path}.file`, {
                 cause: error,
             });
@@ -88,8 +87,6 @@ async function nudgeFileNames(root, directory, signal) {
     catch (error) {
         if (!(error instanceof StableDirectoryReadError))
             throw error;
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         return Object.freeze([]);
     }
 }
@@ -103,9 +100,8 @@ async function readNudgeRecord(root, file, signal) {
         return nudgeRecordOf(JSON.parse(decodeUtf8(read.bytes, "$nudgeFile")));
     }
     catch (error) {
-        if (error instanceof StableFileReadError && error.reason === "aborted") {
-            fail("io-failure", "aborted", "$signal", { cause: error });
-        }
+        if (error instanceof OperationAbortedError)
+            throw error;
         return null;
     }
 }

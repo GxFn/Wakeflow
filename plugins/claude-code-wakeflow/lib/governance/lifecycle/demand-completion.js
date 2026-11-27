@@ -6,10 +6,11 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../con
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
-import { parseRequirementLineageReference, RequirementLineageError, } from "../demand/model/requirement-lineage.js";
+import { parseRequirementLineageReference, RequirementLineageError, } from "../ledger/requirement-lineage.js";
 /**
  * Wakeflow Governance / Lifecycle：Demand成功终态的不可变事件载荷。
  *
@@ -19,37 +20,16 @@ import { parseRequirementLineageReference, RequirementLineageError, } from "../d
  */
 const COMPLETION_KIND = "WakeflowDemandCompletion";
 const COMPLETION_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    json: "Demand Completion is not passive JSON data.",
-    schema: "Demand Completion does not satisfy its Schema.",
-    identifier: "Demand Completion contains an invalid typed identity.",
-    digest: "Demand Completion contains an invalid or inconsistent digest.",
-    path: "Demand Completion contains an invalid requirement package reference.",
-    position: "Demand Completion contains an invalid revision.",
-    time: "Demand Completion contains an invalid completion time.",
-    route: "Demand Completion requires a valid completion-preflight route.",
-    package: "Demand Completion requirement package source is invalid.",
-};
 /** Demand成功终态记录准入、创建或来源闭合失败时的稳定错误。 */
-export class DemandCompletionError extends Error {
-    name = "DemandCompletionError";
-    code = "wakeflow-demand-completion";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandCompletionError extends ModuleError {
+    static code = "wakeflow-demand-completion";
 }
+const fail = failWith(DemandCompletionError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_COMPLETION_SCHEMA, [
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new DemandCompletionError(reason, path, cause === undefined ? undefined : { cause });
-}
 function id(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);

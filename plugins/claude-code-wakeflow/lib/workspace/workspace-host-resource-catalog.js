@@ -1,9 +1,8 @@
 import { parsePortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
 import { hostPodReceiptsRootRef } from "../kernel/layout.js";
-import { wakeflowWindowHostBindingRootRef, wakeflowWindowRuntimeProjectionRootRef, } from "./window-runtime/wakeflow-window-runtime-paths.js";
-import { parseWakeflowWorkspaceHostResourceProfile, } from "./workspace-host-resource-profile.js";
+import { wakeflowWindowHostBindingRootRef, wakeflowWindowRuntimeProjectionRootRef, } from "./wakeflow-window-runtime-paths.js";
 import { wakeflowHostIdentityRootRef, wakeflowHostProjectionsRootRef, wakeflowHostRuntimeRootRef, wakeflowHostWindowLocatorsRootRef, } from "./workspace-host-runtime-paths.js";
-import { parseWakeflowWorkspaceResourceDeclaration, privateWorkspaceDirectoryDeclaration, } from "./workspace-resource-declaration.js";
+import { parseWakeflowWorkspaceResourceDeclaration, privateWorkspaceDirectoryDeclaration, } from "../kernel/workspace-resource-declaration.js";
 function hostRuntimeRef(profile, suffix) {
     return parsePortableResourcePath(suffix === undefined
         ? wakeflowHostRuntimeRootRef(profile)
@@ -81,9 +80,8 @@ function privateProjectionFileDeclaration(declarationId, ownerId, relativePath) 
 export function hostProfileHasOperationSurface(profile) {
     return profile.surfaces.statuslineAsset !== null || profile.surfaces.helperAsset !== null;
 }
-/** 把一个严格 Host Profile 编译为确定性、冻结的静态资源目录。 */
-export function createWakeflowWorkspaceHostResourceCatalog(profileValue) {
-    const profile = parseWakeflowWorkspaceHostResourceProfile(profileValue);
+/** 把一个严格 Host Profile（宿主模块加载时解析）编译为确定性、冻结的静态资源目录。 */
+export function createWakeflowWorkspaceHostResourceCatalog(profile) {
     const prefix = `host-runtime.${profile.hostId}`;
     const declarations = [
         privateDirectoryDeclaration(`${prefix}.root`, "host-runtime-layout", hostRuntimeRef(profile)),

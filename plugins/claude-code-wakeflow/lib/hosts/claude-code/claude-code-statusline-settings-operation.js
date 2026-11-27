@@ -1,16 +1,16 @@
-import { types } from "node:util";
-import { parseWakeflowConfig, parseWakeflowConfigPlacement, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
+import { parseWakeflowConfigPlacement, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
 import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "../../configuration/wakeflow-config-root-placement.js";
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
+import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
+import { readStableFileOrNull, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { decodeUtf8, encodeUtf8 } from "../../foundation/text/utf8.js";
 import { isWakeflowDetachAction, } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
@@ -18,7 +18,7 @@ import { claudeCodeMaintenanceMaterializesMissingSupportRoot } from "./claude-co
 import { CLAUDE_CODE_SETTINGS_DIRECTORY_REF } from "./claude-code-portable-settings-publication.js";
 import { CLAUDE_CODE_STATUSLINE_MARKER, claudeCodeStatuslineCommand, } from "./claude-code-statusline-asset.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "./wakeflow-workspace-host-resource-profile.js";
-import { signalOptions } from "../../foundation/node/abort-signal.js";
+import { signalOptions, throwIfAborted } from "../../foundation/node/abort-signal.js";
 /**
  * Wakeflow Host / Claude Code：状态栏命令写进本地设置的维护操作（gate-log §13.94 D6）。
  *
@@ -77,40 +77,11 @@ export function claudeCodeStatuslineRemovalTargetKey(surface) {
 const SETTINGS_MAXIMUM_BYTES = parseByteCount(1024 * 1024, "$settings.maximumBytes");
 const SETTINGS_MODE = 0o600;
 const DIRECTORY_MODE = 0o755;
-const ERROR_MESSAGES = {
-    input: "Claude statusline settings operation input is invalid.",
-    operation: "Claude statusline settings operation payload is invalid.",
-    "settings-unreadable": "Claude local settings could not be read as a JSON object.",
-    "source-stale": "Claude local settings changed since the plan was made.",
-    write: "Claude local settings could not be written safely.",
-    placement: "Claude support surface root could not be resolved.",
-    "root-open": "Claude support surface root could not be opened.",
-    "close-failure": "Claude support surface root could not be closed.",
-    aborted: "Claude statusline settings operation was aborted.",
-};
 /** 状态栏设置操作失败的稳定、脱敏错误。 */
-export class ClaudeCodeStatuslineSettingsOperationError extends Error {
-    name = "ClaudeCodeStatuslineSettingsOperationError";
-    code = "wakeflow-claude-code-statusline-settings-operation";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ClaudeCodeStatuslineSettingsOperationError extends ModuleError {
+    static code = "wakeflow-claude-code-statusline-settings-operation";
 }
-function fail(reason, path, cause) {
-    throw new ClaudeCodeStatuslineSettingsOperationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(root) {
-    if (typeof root !== "object" ||
-        root === null ||
-        types.isProxy(root) ||
-        !(root instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-}
+const fail = failWith(ClaudeCodeStatuslineSettingsOperationError);
 /** Claude Code 期望的 `statusLine` 值：命令行带资产路径、标记与 base64url 的工作区根。 */
 export function claudeCodeStatuslineSettingsEntry(workspaceRoot) {
     return parseJsonValue({ type: "command", command: claudeCodeStatuslineCommand(workspaceRoot) }, "$statusLine");
@@ -142,21 +113,18 @@ function parseSettingsDocument(bytes) {
 async function currentSettings(root, signal) {
     let read;
     try {
-        read = await readStableFile(root, CLAUDE_CODE_LOCAL_SETTINGS_REF, {
+        read = await readStableFileOrNull(root, CLAUDE_CODE_LOCAL_SETTINGS_REF, {
             maximumBytes: SETTINGS_MAXIMUM_BYTES,
             ...signalOptions(signal),
         });
     }
     catch (error) {
-        if (error instanceof StableFileReadError) {
-            if (error.reason === "not-found")
-                return null;
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
+        if (error instanceof StableFileReadError)
             fail("settings-unreadable", "$settings", error);
-        }
         throw error;
     }
+    if (read === null)
+        return null;
     return Object.freeze({
         source: Object.freeze({
             resourcePath: read.resourcePath,
@@ -208,9 +176,8 @@ export function claudeCodeStatuslineEntryIsWakeflows(entry) {
  * 零写计划：键已是期望值且 0600 即 null，用户自己的 `statusLine` 也是 null（不碰用户的配置），否则一条操作；
  * 文件读不出即抛 `settings-unreadable`。
  */
-export async function planClaudeCodeStatuslineSettingsOperation(root, options = {}) {
-    assertRoot(root);
-    const current = await currentSettings(root, options.signal);
+export async function planClaudeCodeStatuslineSettingsOperation(root, { signal } = {}) {
+    const current = await currentSettings(root, signal);
     return planFromCurrent(current, claudeCodeStatuslineSettingsEntry(root.absolutePath), null);
 }
 function operationIdFor(surface) {
@@ -250,16 +217,6 @@ function planFromCurrent(current, entry, surface) {
         targetDigest: computeSha256Digest(target),
         payload: payloadFor(surface),
     });
-}
-function parseModel(value) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("input", "$config", error);
-        throw error;
-    }
 }
 /** 配置里 wakeflow-managed 的支撑面，按 surfaceId 排序（与 portable settings 的根权威同序）。 */
 function managedSurfaces(model) {
@@ -348,10 +305,8 @@ async function planSurface(workspaceRoot, model, surface, action, entry, signal)
  * surfaceId 的 blocker。
  */
 export async function planClaudeCodeStatuslineSettingsSurfaceOperations(workspaceRoot, options) {
-    assertRoot(workspaceRoot);
-    const model = parseModel(options.config);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
+    const model = options.config;
+    throwIfAborted(options.signal);
     const entry = claudeCodeStatuslineSettingsEntry(workspaceRoot.absolutePath);
     const operations = [];
     const blockerCodes = [];
@@ -423,12 +378,10 @@ async function planRemovalAt(read, surface, blockerCode) {
  * （程序根一条，支撑面带 surfaceId）。detach-repository 没有状态行维度，返回空集；非退出动作是调用错误。
  */
 export async function planClaudeCodeStatuslineSettingsRemoval(workspaceRoot, options) {
-    assertRoot(workspaceRoot);
     if (!isWakeflowDetachAction(options.action))
         fail("input", "$action");
-    const model = parseModel(options.config);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
+    const model = options.config;
+    throwIfAborted(options.signal);
     const operations = [];
     const blockerCodes = [];
     const collect = (planned) => {
@@ -507,21 +460,6 @@ function authorizedSurface(model, surface) {
     }
     return surface;
 }
-function parseDigests(request) {
-    try {
-        return {
-            sourceDigest: request.sourceDigest === null
-                ? null
-                : parseSha256Digest(request.sourceDigest, "$operation.sourceDigest"),
-            targetDigest: parseSha256Digest(request.targetDigest, "$operation.targetDigest"),
-        };
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("operation", error.path, error);
-        throw error;
-    }
-}
 async function ensureSettingsDirectory(root, signal) {
     try {
         await materializeDirectoryPath(root, CLAUDE_CODE_SETTINGS_DIRECTORY_REF, {
@@ -531,8 +469,6 @@ async function ensureSettingsDirectory(root, signal) {
     }
     catch (error) {
         if (error instanceof DurableDirectoryMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("write", "$settings.directory", error);
         }
         throw error;
@@ -557,8 +493,6 @@ async function writeTarget(root, current, bytes, signal) {
     }
     catch (error) {
         if (error instanceof DurableAtomicFileWriteError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "expectation-changed" || error.reason === "target-exists") {
                 fail("source-stale", "$settings", error);
             }
@@ -572,41 +506,38 @@ async function writeTarget(root, current, bytes, signal) {
  * 这一条），从当前文档重新渲染并要求得到计划的目标摘要，再 CAS 写入。
  */
 export async function executeClaudeCodeStatuslineSettingsOperation(workspaceRoot, request) {
-    assertRoot(workspaceRoot);
-    const model = parseModel(request.config);
     const payload = parsePayload(request.operation);
-    const digests = parseDigests(request);
     const entry = claudeCodeStatuslineSettingsEntry(workspaceRoot.absolutePath);
     if (payload.surface === undefined) {
-        return executeAt(workspaceRoot, null, entry, digests, request);
+        return executeAt(workspaceRoot, null, entry, request);
     }
-    const surface = authorizedSurface(model, payload.surface);
-    const placement = await surfacePlacement(workspaceRoot, model, surface);
+    const surface = authorizedSurface(request.config, payload.surface);
+    const placement = await surfacePlacement(workspaceRoot, request.config, surface);
     if (placement.state !== "present")
         fail("placement", "$supportRoot");
-    return withSurfaceRoot(placement.absolutePath, (surfaceRoot) => executeAt(surfaceRoot, surface, entry, digests, request));
+    return withSurfaceRoot(placement.absolutePath, (surfaceRoot) => executeAt(surfaceRoot, surface, entry, request));
 }
-async function executeAt(settingsRoot, surface, entry, digests, request) {
+async function executeAt(settingsRoot, surface, entry, request) {
     const operationId = operationIdFor(surface);
+    const { sourceDigest, targetDigest } = request;
     const current = await currentSettings(settingsRoot, request.signal);
     if (current !== null &&
-        current.source.digest === digests.targetDigest &&
+        current.source.digest === targetDigest &&
         current.source.node.permissionBits === SETTINGS_MODE) {
         return Object.freeze({
             operationId,
             disposition: "current",
-            targetDigest: digests.targetDigest,
+            targetDigest,
         });
     }
-    if (!request.recoveringAffectedOperation &&
-        (current?.source.digest ?? null) !== digests.sourceDigest) {
+    if (!request.recoveringAffectedOperation && (current?.source.digest ?? null) !== sourceDigest) {
         fail("source-stale", "$settings");
     }
     const bytes = renderTarget(current?.document ?? {}, entry);
-    if (computeSha256Digest(bytes) !== digests.targetDigest)
+    if (computeSha256Digest(bytes) !== targetDigest)
         fail("source-stale", "$settings");
     const disposition = await writeTarget(settingsRoot, current, bytes, request.signal);
-    return Object.freeze({ operationId, disposition, targetDigest: digests.targetDigest });
+    return Object.freeze({ operationId, disposition, targetDigest });
 }
 function parseRemovalPayload(value) {
     let record;
@@ -629,40 +560,38 @@ function parseRemovalPayload(value) {
 }
 /** 退出路径的执行（ADR-0024）：只接受删除负载；支撑面负载同样对照当前配置核对，以该面的根为写入根。 */
 export async function executeClaudeCodeStatuslineSettingsRemoval(workspaceRoot, request) {
-    assertRoot(workspaceRoot);
-    const model = parseModel(request.config);
     const payload = parseRemovalPayload(request.operation);
-    const digests = parseDigests(request);
     if (payload.surface === undefined) {
-        return executeRemovalAt(workspaceRoot, null, digests, request);
+        return executeRemovalAt(workspaceRoot, null, request);
     }
-    const surface = authorizedSurface(model, payload.surface);
-    const placement = await surfacePlacement(workspaceRoot, model, surface);
+    const surface = authorizedSurface(request.config, payload.surface);
+    const placement = await surfacePlacement(workspaceRoot, request.config, surface);
     if (placement.state !== "present")
         fail("placement", "$supportRoot");
-    return withSurfaceRoot(placement.absolutePath, (surfaceRoot) => executeRemovalAt(surfaceRoot, surface, digests, request));
+    return withSurfaceRoot(placement.absolutePath, (surfaceRoot) => executeRemovalAt(surfaceRoot, surface, request));
 }
 /**
  * 删除：文件已是目标字节即 current；文件已不在时只有 affected 恢复算 current（无可删），常规执行是
  * source-stale；否则来源摘要必须等于计划时的（affected 恢复放开），键必须仍是 Wakeflow 的（用户换成
  * 自己的就不碰），去掉它重渲染必须得到计划的目标摘要，再 CAS 替换，0600。
  */
-async function executeRemovalAt(settingsRoot, surface, digests, request) {
+async function executeRemovalAt(settingsRoot, surface, request) {
     const operationId = removalOperationIdFor(surface);
+    const { sourceDigest, targetDigest } = request;
     const current = await currentSettings(settingsRoot, request.signal);
     const asCurrent = Object.freeze({
         operationId,
         disposition: "current",
-        targetDigest: digests.targetDigest,
+        targetDigest,
     });
     if (current === null) {
         if (!request.recoveringAffectedOperation)
             fail("source-stale", "$settings");
         return asCurrent;
     }
-    if (current.source.digest === digests.targetDigest)
+    if (current.source.digest === targetDigest)
         return asCurrent;
-    if (!request.recoveringAffectedOperation && current.source.digest !== digests.sourceDigest) {
+    if (!request.recoveringAffectedOperation && current.source.digest !== sourceDigest) {
         fail("source-stale", "$settings");
     }
     const existing = current.document[CLAUDE_CODE_STATUSLINE_SETTINGS_KEY];
@@ -670,8 +599,8 @@ async function executeRemovalAt(settingsRoot, surface, digests, request) {
         fail("source-stale", "$settings");
     }
     const bytes = renderWithoutEntry(current.document);
-    if (computeSha256Digest(bytes) !== digests.targetDigest)
+    if (computeSha256Digest(bytes) !== targetDigest)
         fail("source-stale", "$settings");
     const disposition = await writeTarget(settingsRoot, current, bytes, request.signal);
-    return Object.freeze({ operationId, disposition, targetDigest: digests.targetDigest });
+    return Object.freeze({ operationId, disposition, targetDigest });
 }

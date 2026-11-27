@@ -1,12 +1,11 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { open as openFileHandle } from "node:fs/promises";
-import { types } from "node:util";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { inspectCreatedDirectoryTreeCandidate, inspectDirectoryTreeCandidate, inspectPartialDirectoryTreeCandidate, } from "./directory-tree-candidate-inspection.js";
-import { assertDirectoryTreeCandidateNotAborted, DurableDirectoryTreeCandidateError, throwDirectoryTreeCandidateError as fail, joinDirectoryTreeCandidatePath, parseDirectoryTreeCandidatePath, prepareDirectoryTreeCandidate, } from "./directory-tree-candidate-plan.js";
+import { DurableDirectoryTreeCandidateError, throwDirectoryTreeCandidateError as fail, joinDirectoryTreeCandidatePath, parseDirectoryTreeCandidatePath, prepareDirectoryTreeCandidate, } from "./directory-tree-candidate-plan.js";
 import { createTreeCandidateDirectoryAtomically, DurableDirectoryMaterializationError, } from "./durable-directory-materialization.js";
 import { createDirectoryTreeMemberFileDurably, DurableFileCandidateError, } from "./durable-file-candidate.js";
 import { createFileNodeSnapshot, sameFileNodeIdentity, } from "./file-node-snapshot.js";
-import { RootedDirectory } from "./rooted-directory.js";
 import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
 /**
  * Wakeflow Foundation / Filesystem：目录树候选的持久化创建与精确补齐入口。
@@ -26,8 +25,6 @@ import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./
  * 字节做一次完整的闭合验证。
  */
 function mapDirectoryError(error, target) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "target-exists") {
         fail(target === "candidate-root" ? "target-exists" : "tree-conflict", "$candidateRootPath");
     }
@@ -40,8 +37,6 @@ function mapDirectoryError(error, target) {
     fail("operation-failure", "$candidateRootPath", error);
 }
 function mapFileError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "target-exists") {
         fail("tree-conflict", "$candidateRootPath");
     }
@@ -81,7 +76,7 @@ function directoriesWithMember(plan) {
  */
 async function syncCandidateDirectories(root, candidateRootPath, plan, expected, signal) {
     for (const [directory, member] of directoriesWithMember(plan)) {
-        assertDirectoryTreeCandidateNotAborted(signal);
+        throwIfAborted(signal);
         let parent;
         let primaryError;
         try {
@@ -185,12 +180,8 @@ async function syncExistingMemberFile(root, resourcePath) {
     fail("operation-failure", "$candidate", primaryError);
 }
 /** 在尚不存在的候选路径创建目录树，并验证其清单闭合且已采用最终权限位。 */
-export async function createDirectoryTreeCandidateDurably(root, candidateRootPathValue, filesValue, optionsValue) {
-    if (!(root instanceof RootedDirectory) || types.isProxy(root)) {
-        fail("input", "$root");
-    }
-    const candidateRootPath = parseDirectoryTreeCandidatePath(candidateRootPathValue, "$candidateRootPath");
-    const prepared = prepareDirectoryTreeCandidate(filesValue, optionsValue);
+export async function createDirectoryTreeCandidateDurably(root, candidateRootPath, files, options) {
+    const prepared = prepareDirectoryTreeCandidate(files, options);
     const signal = prepared.options.signal;
     const signalOption = signal === undefined ? {} : { signal };
     const directoryNodes = new Map();
@@ -233,12 +224,8 @@ export async function createDirectoryTreeCandidateDurably(root, candidateRootPat
  * 仅在归属已确认的候选根目录中补齐缺失项，随后重新验证清单闭合状态。
  * 如果存在未知节点、错误权限位、不同字节或观察漂移，函数会在新增写入前拒绝操作。
  */
-export async function settleDirectoryTreeCandidateDurably(root, candidateRootPathValue, filesValue, optionsValue) {
-    if (!(root instanceof RootedDirectory) || types.isProxy(root)) {
-        fail("input", "$root");
-    }
-    const candidateRootPath = parseDirectoryTreeCandidatePath(candidateRootPathValue, "$candidateRootPath");
-    const prepared = prepareDirectoryTreeCandidate(filesValue, optionsValue);
+export async function settleDirectoryTreeCandidateDurably(root, candidateRootPath, files, options) {
+    const prepared = prepareDirectoryTreeCandidate(files, options);
     const signal = prepared.options.signal;
     const signalOption = signal === undefined ? {} : { signal };
     const partial = await inspectPartialDirectoryTreeCandidate(root, candidateRootPath, prepared);
@@ -251,7 +238,7 @@ export async function settleDirectoryTreeCandidateDurably(root, candidateRootPat
         for (const file of prepared.files) {
             const memberPath = joinDirectoryTreeCandidatePath(candidateRootPath, file.path);
             if (partial.existingFiles.has(file.path)) {
-                assertDirectoryTreeCandidateNotAborted(signal);
+                throwIfAborted(signal);
                 await syncExistingMemberFile(root, memberPath);
                 continue;
             }

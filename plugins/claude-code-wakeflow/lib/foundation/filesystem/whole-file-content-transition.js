@@ -1,37 +1,14 @@
-import { types } from "node:util";
 import { computeSha256Digest } from "../crypto/sha256.js";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { parseByteCount } from "../numeric/byte-count.js";
-const ERROR_MESSAGES = {
-    input: "Whole-file content transition input is invalid.",
-    "duplicate-current": "Whole-file current content is duplicated.",
-    "unadmitted-source": "Whole-file source is not an admitted content render.",
-};
 /** 整文件字节转换准入失败的稳定、脱敏错误。 */
-export class WholeFileContentTransitionError extends Error {
-    name = "WholeFileContentTransitionError";
-    code = "wakeflow-whole-file-content-transition";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WholeFileContentTransitionError extends ModuleError {
+    static code = "wakeflow-whole-file-content-transition";
 }
 const MAXIMUM_ADMITTED_CURRENT_CONTENTS = 8;
-function fail(reason, path, cause) {
-    throw new WholeFileContentTransitionError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WholeFileContentTransitionError);
+/** 私有副本、长度与摘要：先复制，调用方之后改它自己的数组不影响比较。字节类型由签名保证。 */
 function snapshotBytes(value, path) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !ArrayBuffer.isView(value) ||
-        !(value instanceof Uint8Array) ||
-        value.buffer instanceof SharedArrayBuffer) {
-        fail("input", path);
-    }
     const bytes = Buffer.from(value);
     return Object.freeze({
         bytes,
@@ -58,37 +35,22 @@ function assertDistinctCurrentContents(current) {
         }
     }
 }
-function parseRequest(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$request");
+/**
+ * 请求与内容都是类型化的，每份内容只经 `snapshotBytes` 复制。当前内容的份数上限与两两不同是
+ * 类型表达不了的规则，留着。
+ */
+function snapshotRequest(request) {
+    if (request.currentContents.length > MAXIMUM_ADMITTED_CURRENT_CONTENTS) {
+        fail("input", "$request.currentContents");
     }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", error.path, error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if (keys.length !== 2 || keys[0] !== "currentContents" || keys[1] !== "desiredContent") {
-        fail("input", "$request");
-    }
-    let currentValues;
-    try {
-        currentValues = parseDenseArray(record.currentContents, MAXIMUM_ADMITTED_CURRENT_CONTENTS, "$request.currentContents");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", error.path, error);
-        throw error;
-    }
-    const desired = snapshotBytes(record.desiredContent, "$request.desiredContent");
-    const current = Object.freeze(currentValues.map((content, index) => snapshotBytes(content, `$request.currentContents/${index}`)));
+    const desired = snapshotBytes(request.desiredContent, "$request.desiredContent");
+    const current = Object.freeze(request.currentContents.map((content, index) => snapshotBytes(content, `$request.currentContents/${index}`)));
     assertDistinctCurrentContents(current);
     return Object.freeze({ current, desired });
 }
 /** 计划一份 absent/current/replace 的整文件字节转换，不执行任何 I/O。 */
 export function planWholeFileContentTransition(sourceValue, requestValue) {
-    const request = parseRequest(requestValue);
+    const request = snapshotRequest(requestValue);
     const source = sourceValue === null ? null : snapshotBytes(sourceValue, "$source");
     if (source === null) {
         return Object.freeze({

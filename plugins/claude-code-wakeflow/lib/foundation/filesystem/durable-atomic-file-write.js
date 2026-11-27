@@ -1,8 +1,9 @@
 import { lstat } from "node:fs/promises";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { assertDurableAtomicFileStageCurrent, closeDurableAtomicFileStageHandle, createExclusiveDurableAtomicFileStage, prepareDurableAtomicFileStage, recoverDurableAtomicFileStagesBeforeWrite, releaseDurableAtomicFileStage, unlinkOwnedDurableAtomicFileStage, } from "./durable-atomic-file-stage-io.js";
 import { assertDurableAtomicFileTargetAbsent, assertDurableAtomicFileTargetParentCurrent, assertExpectedDurableAtomicFileTarget, closeDurableAtomicFileTargetParent, inspectCommittedDurableAtomicFileTarget, openDurableAtomicFileTargetParent, syncDurableAtomicFileTargetParent, } from "./durable-atomic-file-target-io.js";
-import { assertDurableAtomicFileNotAborted, assertDurableAtomicFileRoot, DurableAtomicFileWriteError, failDurableAtomicFileWrite as fail, parseDurableAtomicFileCreateOptions, parseDurableAtomicFileReplaceOptions, snapshotDurableAtomicFileInputBytes, } from "./durable-atomic-file-write-contract.js";
+import { DurableAtomicFileWriteError, failDurableAtomicFileWrite as fail, snapshotDurableAtomicFileInputBytes, } from "./durable-atomic-file-write-contract.js";
 import { createFileNodeSnapshot, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
 /**
@@ -104,7 +105,7 @@ async function performWrite(root, resourcePath, input, mode, signal, publication
     let result;
     try {
         await recoverDurableAtomicFileStagesBeforeWrite(root, resourcePath, signal);
-        assertDurableAtomicFileNotAborted(signal);
+        throwIfAborted(signal);
         if (publication === "created") {
             await assertCreateTargetAbsent(parent, syncParent);
         }
@@ -116,7 +117,7 @@ async function performWrite(root, resourcePath, input, mode, signal, publication
         stage = await prepareDurableAtomicFileStage(openStage, input, mode, signal, syncParent);
         await assertDurableAtomicFileTargetParentCurrent(parent);
         await assertDurableAtomicFileStageCurrent(stage);
-        assertDurableAtomicFileNotAborted(signal);
+        throwIfAborted(signal);
         if (publication === "created") {
             await assertCreateTargetAbsent(parent, syncParent);
         }
@@ -126,7 +127,7 @@ async function performWrite(root, resourcePath, input, mode, signal, publication
         }
         await assertDurableAtomicFileTargetParentCurrent(parent);
         await assertDurableAtomicFileStageCurrent(stage);
-        assertDurableAtomicFileNotAborted(signal);
+        throwIfAborted(signal);
         let finalNode;
         if (publication === "created") {
             try {
@@ -226,24 +227,25 @@ async function performWrite(root, resourcePath, input, mode, signal, publication
 }
 /** 耐久创建一个此前不存在的完整字节文件。 */
 export async function createFileAtomically(root, resourcePath, bytes, options) {
-    assertDurableAtomicFileRoot(root);
-    const parsed = parseDurableAtomicFileCreateOptions(options);
+    const { mode, durability = "fsync", signal } = options;
     const input = snapshotDurableAtomicFileInputBytes(bytes);
-    assertDurableAtomicFileNotAborted(parsed.signal);
-    return performWrite(root, resourcePath, input, parsed.mode, parsed.signal, "created", null, parsed.durability);
+    throwIfAborted(signal);
+    return performWrite(root, resourcePath, input, mode, signal, "created", null, durability);
 }
-/** 耐久替换一个仍匹配完整前序 StableFileSource 的完整字节文件。 */
+/**
+ * 耐久替换一个仍匹配完整前序 StableFileSource 的完整字节文件。
+ *
+ * 预期必须是同一个资源路径上读到的那一份：两个参数之间的这层关系类型表达不了，所以这里核对。
+ */
 export async function replaceFileAtomically(root, resourcePath, bytes, options) {
-    assertDurableAtomicFileRoot(root);
-    const parsed = parseDurableAtomicFileReplaceOptions(options);
-    if (parsed.expected.resourcePath !== resourcePath) {
+    const { mode, expected, signal } = options;
+    if (expected.resourcePath !== resourcePath) {
         fail("input", "$options.expected.resourcePath");
     }
     const input = snapshotDurableAtomicFileInputBytes(bytes);
-    assertDurableAtomicFileNotAborted(parsed.signal);
-    const result = await performWrite(root, resourcePath, input, parsed.mode, parsed.signal, "replaced", parsed.expected, 
+    throwIfAborted(signal);
     // 替换永远按 `fsync` 请求，级别只由根收窄；这里没有可转发的逐次豁免。
-    "fsync");
-    return Object.freeze({ ...result, previous: parsed.expected });
+    const result = await performWrite(root, resourcePath, input, mode, signal, "replaced", expected, "fsync");
+    return Object.freeze({ ...result, previous: expected });
 }
 export { DurableAtomicFileWriteError, } from "./durable-atomic-file-write-contract.js";

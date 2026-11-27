@@ -1,9 +1,10 @@
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
+import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { settleStagesOfDeadWriters, withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { inspectWakeflowProgramInstruction, WAKEFLOW_PROGRAM_INSTRUCTION_FILE_MODE, WakeflowProgramInstructionInspectionError, } from "./wakeflow-program-instruction-inspection.js";
-import { assertCurrentUserWakeflowProgramInstructionRoot, assertWakeflowProgramInstructionRecompositionNotAborted, assertWakeflowProgramInstructionRecompositionRoot, currentWakeflowProgramInstructionRecompositionUserId, failWakeflowProgramInstructionRecomposition as fail, mapWakeflowProgramInstructionLockError, parseWakeflowProgramInstructionRecompositionOptions, parseWakeflowProgramInstructionRecompositionRequest, WakeflowProgramInstructionRecompositionError, wakeflowProgramInstructionInspectionRequest, wakeflowProgramInstructionLockOptions, wakeflowProgramInstructionTargetRef, } from "./wakeflow-program-instruction-recomposition-contract.js";
+import { assertCurrentUserWakeflowProgramInstructionRoot, currentWakeflowProgramInstructionRecompositionUserId, failWakeflowProgramInstructionRecomposition as fail, mapWakeflowProgramInstructionLockError, WakeflowProgramInstructionRecompositionError, wakeflowProgramInstructionInspectionRequest, wakeflowProgramInstructionLockOptions, wakeflowProgramInstructionRecompositionRequestModel, wakeflowProgramInstructionTargetRef, } from "./wakeflow-program-instruction-recomposition-contract.js";
 /**
  * Wakeflow Workspace / Managed Integration：Program Instruction 的锁内 CAS owner。
  *
@@ -16,9 +17,9 @@ import { assertCurrentUserWakeflowProgramInstructionRoot, assertWakeflowProgramI
  */
 /** 提交之前的检查失败：按检查错误的原因归类；认不出的一律是来源无效。 */
 function failInspectionBeforeCommit(error) {
+    if (error instanceof OperationAbortedError)
+        throw error;
     if (error instanceof WakeflowProgramInstructionInspectionError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal", error);
         if (error.reason === "unsupported-platform") {
             fail("unsupported-platform", "$root", error);
         }
@@ -45,8 +46,6 @@ async function inspectCurrent(root, request, signal, afterCommit) {
 function mapAtomicError(error) {
     if (error.reason === "input")
         fail("input", error.path);
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "capacity")
         fail("capacity", "$target");
     if (error.reason === "target-exists" ||
@@ -60,12 +59,8 @@ function mapAtomicError(error) {
     if (error.reason === "stage-recovery-required") {
         fail("recovery-required", "$resourcePath");
     }
-    if (error.reason === "commit-uncertain" ||
-        error.reason === "durability-failure" ||
-        error.reason === "stage-cleanup-failure" ||
-        error.reason === "close-failure") {
+    if (error.commitUncertain)
         fail("commit-uncertain", "$resourcePath");
-    }
     fail("effect-failure", "$resourcePath");
 }
 async function publishTarget(root, request, inspection, signal) {
@@ -88,6 +83,8 @@ async function publishTarget(root, request, inspection, signal) {
         });
     }
     catch (error) {
+        if (error instanceof OperationAbortedError)
+            throw error;
         if (error instanceof DurableAtomicFileWriteError)
             mapAtomicError(error);
         fail("effect-failure", "$resourcePath", error);
@@ -134,10 +131,10 @@ function assertReadback(request, before, effect, after, expectedUserId) {
         fail("commit-uncertain", "$resourcePath");
     }
 }
-async function recomposeUnderLock(root, request, options, expectedUserId, markCommitted) {
-    assertWakeflowProgramInstructionRecompositionNotAborted(options.signal);
+async function recomposeUnderLock(root, request, signal, expectedUserId, markCommitted) {
+    throwIfAborted(signal);
     await assertCurrentUserWakeflowProgramInstructionRoot(root, expectedUserId);
-    const before = await inspectCurrent(root, request, options.signal, false);
+    const before = await inspectCurrent(root, request, signal, false);
     if (before.status !== "recompose-required") {
         return Object.freeze({
             disposition: "current",
@@ -146,10 +143,10 @@ async function recomposeUnderLock(root, request, options, expectedUserId, markCo
         });
     }
     await assertCurrentUserWakeflowProgramInstructionRoot(root, expectedUserId);
-    assertWakeflowProgramInstructionRecompositionNotAborted(options.signal);
-    const effect = await publishTarget(root, request, before, options.signal);
+    throwIfAborted(signal);
+    const effect = await publishTarget(root, request, before, signal);
     markCommitted();
-    const after = await inspectCurrent(root, request, options.signal, true);
+    const after = await inspectCurrent(root, request, signal, true);
     assertReadback(request, before, effect, after, expectedUserId);
     return Object.freeze({
         disposition: effect.publication,
@@ -160,25 +157,25 @@ async function recomposeUnderLock(root, request, options, expectedUserId, markCo
 /**
  * 在程序指令锁内重推导并幂等创建或 CAS 替换 Program Instruction managed block。
  */
-export async function recomposeWakeflowProgramInstruction(rootValue, requestValue, optionsValue) {
-    assertWakeflowProgramInstructionRecompositionRoot(rootValue);
-    const options = parseWakeflowProgramInstructionRecompositionOptions(optionsValue);
-    assertWakeflowProgramInstructionRecompositionNotAborted(options.signal);
-    const request = parseWakeflowProgramInstructionRecompositionRequest(requestValue);
+export async function recomposeWakeflowProgramInstruction(root, requestValue, options = {}) {
+    const { signal } = options;
+    throwIfAborted(signal);
+    const request = wakeflowProgramInstructionRecompositionRequestModel(requestValue);
     const expectedUserId = currentWakeflowProgramInstructionRecompositionUserId();
-    await assertCurrentUserWakeflowProgramInstructionRoot(rootValue, expectedUserId);
+    await assertCurrentUserWakeflowProgramInstructionRoot(root, expectedUserId);
     let committed = false;
     try {
-        return await withWorkspaceLock(rootValue, "program-instruction", async () => {
+        return await withWorkspaceLock(root, "program-instruction", async () => {
             // 上一个重组程序指令的进程死在写到一半时留下的暂存，先结算再读（ADR-0033 决定 6）。
-            await settleStagesOfDeadWriters(rootValue, [wakeflowProgramInstructionTargetRef(request)], options.signal);
-            return recomposeUnderLock(rootValue, request, options, expectedUserId, () => {
+            await settleStagesOfDeadWriters(root, [wakeflowProgramInstructionTargetRef(request)], signal);
+            return recomposeUnderLock(root, request, signal, expectedUserId, () => {
                 committed = true;
             });
         }, wakeflowProgramInstructionLockOptions(options));
     }
     catch (error) {
-        if (error instanceof WakeflowProgramInstructionRecompositionError) {
+        if (error instanceof WakeflowProgramInstructionRecompositionError ||
+            error instanceof OperationAbortedError) {
             throw error;
         }
         if (error instanceof KernelFileLockError) {

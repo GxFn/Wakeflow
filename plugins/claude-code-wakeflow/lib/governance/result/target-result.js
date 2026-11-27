@@ -13,13 +13,13 @@ import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA } from "../../contracts/generated/w
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { deriveDurableId } from "../../kernel/ids.js";
-import { derivedIdFromWorkClaim } from "../../kernel/work-claims.js";
+import { derivedIdFromWorkClaim } from "../delivery/work-claims.js";
 import { ImplementationTargetResultReportError, parseImplementationTargetResultReport, } from "./implementation-target-result-report.js";
 import { parseTestTargetResultReport, TestTargetResultReportError, } from "./test-target-result-report.js";
 /**
@@ -30,29 +30,10 @@ import { parseTestTargetResultReport, TestTargetResultReportError, } from "./tes
  */
 const RESULT_KIND = "WakeflowTargetResult";
 const RESULT_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    json: "Target Result is not passive JSON data.",
-    schema: "Target Result does not satisfy its Schema.",
-    identifier: "Target Result contains an invalid identity.",
-    digest: "Target Result contains an invalid or inconsistent digest.",
-    path: "Target Result contains an invalid portable resource path.",
-    time: "Target Result contains an invalid time.",
-    claim: "Target Result requires a valid delivery fence claim.",
-    report: "Target Result requires a matching implementation or Test Report.",
-    relation: "Target Result sources are inconsistent.",
-    representation: "Target Result bytes are not deterministic.",
-};
-export class TargetResultError extends Error {
-    name = "TargetResultError";
-    code = "wakeflow-target-result";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class TargetResultError extends ModuleError {
+    static code = "wakeflow-target-result";
 }
+const fail = failWith(TargetResultError);
 // 结果的文档版本 2：结果自己的记录形状没有变，它内嵌的报告可以是记录版本 1 或 2（ADR-0030）。
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TARGET_RESULT_V2_SCHEMA, [
     WAKEFLOW_GIT_OBJECT_ID_SCHEMA,
@@ -67,9 +48,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TARGET_RESULT_V2_
     WAKEFLOW_UTC_INSTANT_SCHEMA,
     WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new TargetResultError(reason, path, cause === undefined ? undefined : { cause });
-}
 function id(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
@@ -287,31 +265,6 @@ function eventPurposeOf(result) {
     return result.supersedes === undefined ? "target-result" : "target-result-supersede";
 }
 /** 结果事件与提交的身份由同一声明派生，重放自然命中同一提交；取代的那份有自己的一对。 */
-export function targetResultRecordedEventIdFromResult(resultValue) {
-    const result = parseTargetResult(resultValue);
+export function targetResultRecordedEventIdFromResult(result) {
     return deriveDurableId("demand-event", eventPurposeOf(result), result.delivery.fence.claimId);
-}
-export function targetResultRecordedCommitIdFromResult(resultValue) {
-    const result = parseTargetResult(resultValue);
-    return deriveDurableId("demand-event-commit", eventPurposeOf(result), result.delivery.fence.claimId);
-}
-export function renderTargetResult(value) {
-    return renderDeterministicJsonDocument(parseTargetResult(value), "$result");
-}
-export function parseTargetResultDocument(textValue) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(textValue, "$result");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", "$result", error);
-        }
-        throw error;
-    }
-    const result = parseTargetResult(json);
-    if (renderTargetResult(result) !== textValue) {
-        fail("representation", "$result");
-    }
-    return result;
 }

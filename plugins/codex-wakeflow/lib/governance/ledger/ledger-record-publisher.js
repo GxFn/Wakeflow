@@ -4,7 +4,7 @@ import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../f
 import { createDirectoryTreeCandidateDurably, DurableDirectoryTreeCandidateError, planDirectoryTreeCandidate, settleDirectoryTreeCandidateDurably, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { ledgerAuthorityRootRef, ledgerRecordPublicationStageRef, } from "./ledger-authority-paths.js";
-import { LedgerAuthorityRecordError, parseLedgerAuthorityRecord, renderLedgerAuthorityRecord, } from "./ledger-authority-record.js";
+import { renderLedgerAuthorityRecord, } from "./ledger-authority-record.js";
 import { LEDGER_AUTHORITY_MAXIMUM_DOCUMENTS, LEDGER_AUTHORITY_MAXIMUM_TREE_DEPTH, LEDGER_AUTHORITY_MAXIMUM_TREE_ENTRIES, LEDGER_AUTHORITY_MAXIMUM_TREE_FILES, LEDGER_AUTHORITY_MEMBER_MAXIMUM_BYTES, LEDGER_AUTHORITY_RECORD_MAXIMUM_BYTES, LEDGER_AUTHORITY_TREE_MAXIMUM_BYTES, LEDGER_DURABLE_DIRECTORY_MODE, LEDGER_DURABLE_FILE_MODE, } from "./ledger-authority-storage-policy.js";
 import { throwLedgerAuthorityStoreError as fail, } from "./ledger-authority-store-contract.js";
 import { ledgerPublicationResourceNodeOrNull, ledgerRecordPublicationStageState, loadExactPublishedLedgerRecord, publishLedgerRecordStage, retireLedgerRecordPublicationStage, } from "./ledger-record-publication-storage.js";
@@ -65,18 +65,11 @@ function candidateOptions(signal) {
         ...(signal === undefined ? {} : { signal }),
     });
 }
-function parsePublicationRecord(value) {
-    try {
-        return parseLedgerAuthorityRecord(value);
-    }
-    catch (error) {
-        if (error instanceof LedgerAuthorityRecordError)
-            fail("input", "$record", error);
-        throw error;
-    }
-}
-function preparePublication(recordValue, membersValue, signal) {
-    const record = parsePublicationRecord(recordValue);
+/**
+ * 记录是本编解码签发的类型化值（`createRequirementRecord` 从请求里的文档建出），不再复验；成员字节来自
+ * 请求文档，`parseMembers` 仍对照记录核对它们。
+ */
+function preparePublication(record, membersValue, signal) {
     const members = parseMembers(membersValue, record);
     const recordBytes = encodeUtf8(renderLedgerAuthorityRecord(record));
     if (recordBytes.byteLength > LEDGER_AUTHORITY_RECORD_MAXIMUM_BYTES) {
@@ -113,9 +106,6 @@ function preparePublication(recordValue, membersValue, signal) {
     }
     catch (error) {
         if (error instanceof DurableDirectoryTreeCandidateError) {
-            // 规划候选树先核对取消信号：已取消的调用是 aborted，不是成员输入问题（镜像测试 §13.169 发现）。
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "capacity")
                 fail("capacity", "$members", error);
             fail("member", "$members", error);
@@ -125,8 +115,6 @@ function preparePublication(recordValue, membersValue, signal) {
 }
 function mapStageError(error) {
     if (error instanceof DurableDirectoryTreeCandidateError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal", error);
         if (error.reason === "capacity")
             fail("capacity", "$stage", error);
         fail("conflict", "$stage", error);
@@ -192,8 +180,8 @@ async function stageCandidate(root, prepared, signal) {
  * 不记日志：final 在就逐字节核对后复用；不在就把暂存补齐（上一次被打断留下的同一份内容）、
  * 删掉补不了的残留重建，或新建，然后改名生效。被打断的发布由同一个请求再发一次续上。
  */
-export async function publishLedgerAuthorityRecord(root, recordValue, membersValue, signal) {
-    const prepared = preparePublication(recordValue, membersValue, signal);
+export async function publishLedgerAuthorityRecord(root, record, membersValue, signal) {
+    const prepared = preparePublication(record, membersValue, signal);
     if ((await ledgerPublicationResourceNodeOrNull(root, prepared.plan.finalRootRef)) !== null) {
         const loaded = await loadExactPublishedLedgerRecord(root, prepared.plan, signal);
         return Object.freeze({ wroteAuthority: false, loaded });

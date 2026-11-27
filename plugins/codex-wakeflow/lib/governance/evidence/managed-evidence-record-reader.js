@@ -1,15 +1,13 @@
-import { types } from "node:util";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
-import { FileNodeSnapshotError, sameFileNodeSnapshot, } from "../../foundation/filesystem/file-node-snapshot.js";
-import { joinPortableResourcePath, PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { isRootedDirectory, } from "../../foundation/filesystem/rooted-directory.js";
+import { sameFileNodeSnapshot, } from "../../foundation/filesystem/file-node-snapshot.js";
+import { joinPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
-import { ByteCountError, parseByteCount, } from "../../foundation/numeric/byte-count.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
+import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, ManagedEvidenceManifestError, parseManagedEvidenceManifestDocument, } from "./managed-evidence-manifest.js";
 import { MANAGED_EVIDENCE_RECORD_DIRECTORY_MODE, MANAGED_EVIDENCE_RECORD_EXECUTABLE_FILE_MODE, MANAGED_EVIDENCE_RECORD_FILE_MODE, ManagedEvidenceRecordTreePlanError, planManagedEvidenceRecordTree, } from "./managed-evidence-record-tree-plan.js";
 import { MANAGED_EVIDENCE_MANIFEST_FILE_NAME, MANAGED_EVIDENCE_PAYLOAD_DIRECTORY_NAME, ManagedEvidenceResourcePathError, managedEvidenceRecordAddress, } from "./managed-evidence-resource-paths.js";
@@ -26,137 +24,12 @@ import { MANAGED_EVIDENCE_MANIFEST_FILE_NAME, MANAGED_EVIDENCE_PAYLOAD_DIRECTORY
  * capability。
  */
 const MANIFEST_MAXIMUM_BYTES = parseByteCount(MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES);
-const ERROR_MESSAGES = {
-    input: "Managed evidence record reader input is invalid.",
-    "root-scope": "Managed evidence record reader escaped its Demand root.",
-    "not-found": "Managed evidence final record does not exist.",
-    "node-policy": "Managed evidence final record violates its private node policy.",
-    record: "Managed evidence final record structure is invalid.",
-    manifest: "Managed evidence final record Manifest is invalid.",
-    "member-not-found": "Managed evidence payload member is not declared.",
-    capacity: "Managed evidence payload member exceeds the admitted read capacity.",
-    "content-mismatch": "Managed evidence payload bytes differ from their Manifest descriptor.",
-    "source-changed": "Managed evidence final record changed during reading.",
-    aborted: "Managed evidence record reading was aborted.",
-    "operation-failure": "Managed evidence final record could not be read safely.",
-};
 /** 单记录Manifest、成员或整树读取无法稳定证明时的脱敏错误。 */
-export class ManagedEvidenceRecordReaderError extends Error {
-    name = "ManagedEvidenceRecordReaderError";
-    code = "wakeflow-managed-evidence-record-reader";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ManagedEvidenceRecordReaderError extends ModuleError {
+    static code = "wakeflow-managed-evidence-record-reader";
 }
+const fail = failWith(ManagedEvidenceRecordReaderError);
 const ISSUED_RECORDS = new WeakSet();
-function fail(reason, path, cause) {
-    throw new ManagedEvidenceRecordReaderError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseSignal(value, path) {
-    if (value !== undefined &&
-        (typeof value !== "object" ||
-            value === null ||
-            types.isProxy(value) ||
-            !(value instanceof AbortSignal))) {
-        fail("input", path);
-    }
-    return value;
-}
-function parseExpectedNode(value) {
-    if (value === undefined)
-        return undefined;
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value)) {
-        fail("input", "$/expectedRootNode");
-    }
-    try {
-        sameFileNodeSnapshot(value, value);
-    }
-    catch (error) {
-        if (error instanceof FileNodeSnapshotError) {
-            fail("input", "$/expectedRootNode", error);
-        }
-        throw error;
-    }
-    return value;
-}
-function parseLoadOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "expectedRootNode" && key !== "signal")) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        expectedRootNode: parseExpectedNode(record.expectedRootNode),
-        signal: parseSignal(record.signal, "$/signal"),
-    });
-}
-function parseMemberOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (!Object.hasOwn(record, "maximumBytes") ||
-        Object.keys(record).some((key) => key !== "maximumBytes" && key !== "signal")) {
-        fail("input", "$options");
-    }
-    let maximumBytes;
-    try {
-        maximumBytes = parseByteCount(record.maximumBytes, "$/maximumBytes");
-    }
-    catch (error) {
-        if (error instanceof ByteCountError)
-            fail("input", "$/maximumBytes", error);
-        throw error;
-    }
-    return Object.freeze({
-        maximumBytes,
-        signal: parseSignal(record.signal, "$/signal"),
-    });
-}
-function parseEvidenceId(value) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "evidence", "$evidenceId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("input", "$evidenceId", error);
-        throw error;
-    }
-}
-function parseMemberRef(value) {
-    try {
-        return parsePortableResourcePath(value, "$memberRef");
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError) {
-            fail("input", "$memberRef", error);
-        }
-        throw error;
-    }
-}
 function currentUserId() {
     if (typeof process.geteuid !== "function")
         return null;
@@ -185,8 +58,6 @@ function assertPrivateFile(node, mode, path) {
     }
 }
 function mapDirectoryError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "root-scope")
         fail("root-scope", "$root");
     if (error.reason === "not-found")
@@ -243,8 +114,6 @@ function sameDirectoryRead(left, right) {
 }
 function mapManifestReadError(error) {
     if (error instanceof StableFileReadError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         if (error.reason === "root-scope")
             fail("root-scope", "$root");
         if (error.reason === "source-changed" || error.reason === "expectation-changed") {
@@ -262,14 +131,10 @@ function issueRecord(value) {
     ISSUED_RECORDS.add(record);
     return record;
 }
-function assertRecordCapability(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value) ||
-        !ISSUED_RECORDS.has(value)) {
+/** 只有本Reader加载并签发的record才可读取成员；副本或调用方自建的record不算。 */
+function assertRecordCapability(record) {
+    if (!ISSUED_RECORDS.has(record))
         fail("input", "$record");
-    }
 }
 function sameRecord(left, right) {
     return (left.manifest.manifestDigest === right.manifest.manifestDigest &&
@@ -279,12 +144,8 @@ function sameRecord(left, right) {
         sameFileNodeSnapshot(left.payloadNode, right.payloadNode));
 }
 /** 稳定加载一份final record的Manifest与顶层节点；payload内容保持deferred。 */
-export async function loadManagedEvidenceRecord(rootValue, evidenceIdValue, optionsValue = {}) {
-    assertRoot(rootValue);
-    const evidenceId = parseEvidenceId(evidenceIdValue);
-    const options = parseLoadOptions(optionsValue);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
+export async function loadManagedEvidenceRecord(rootValue, evidenceId, options = {}) {
+    throwIfAborted(options.signal);
     let address;
     try {
         address = managedEvidenceRecordAddress(evidenceId);
@@ -363,8 +224,6 @@ function memberDescriptor(record, memberRef) {
     return descriptor;
 }
 function mapMemberReadError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "root-scope")
         fail("root-scope", "$root");
     if (error.reason === "too-large")
@@ -378,13 +237,9 @@ function mapMemberReadError(error) {
     fail("operation-failure", "$member", error);
 }
 /** 按Manifest descriptor读取并验证一个完整payload member。 */
-export async function readManagedEvidencePayloadMember(rootValue, recordValue, memberRefValue, optionsValue) {
-    assertRoot(rootValue);
+export async function readManagedEvidencePayloadMember(rootValue, recordValue, memberRef, options) {
     assertRecordCapability(recordValue);
-    const memberRef = parseMemberRef(memberRefValue);
-    const options = parseMemberOptions(optionsValue);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
+    throwIfAborted(options.signal);
     const before = await requireCurrentRecord(rootValue, recordValue, options.signal);
     const member = memberDescriptor(before, memberRef);
     if (member.bytes > options.maximumBytes)

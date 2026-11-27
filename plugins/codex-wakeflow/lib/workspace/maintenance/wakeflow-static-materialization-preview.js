@@ -1,24 +1,24 @@
 import nodePath from "node:path";
-import { types } from "node:util";
 import { computeWakeflowConfigDigest, } from "../../configuration/wakeflow-config.js";
-import { deriveWakeflowDetachRepositoryConfig, wakeflowDetachedWindowIds, } from "../../configuration/wakeflow-config-detach.js";
 import { readWakeflowConfigAuthoritySnapshot, WAKEFLOW_CONFIG_FILE_REF, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { deriveWakeflowDetachRepositoryConfig, wakeflowDetachedWindowIds, } from "../../configuration/wakeflow-config-detach.js";
 import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "../../configuration/wakeflow-config-root-placement.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { LEDGER_AUTHORITY_LAYOUT_DIGEST } from "../../governance/ledger/ledger-authority-layout.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
 import { WakeflowError } from "../../kernel/error.js";
 import { REQUIREMENT_BOARD_ROOT_REF } from "../../kernel/layout.js";
-import { REQUIREMENT_BOARD_INITIALIZATION_AUTHORITY_DIGEST } from "../../kernel/requirement-board.js";
+import { REQUIREMENT_BOARD_INITIALIZATION_AUTHORITY_DIGEST } from "../../governance/ledger/requirement-board.js";
 import { compileWakeflowHostCapabilityLayoutAuthority, WakeflowHostCapabilityLayoutAuthorityError, } from "../host-runtime/wakeflow-host-capability-layout-authority.js";
 import { inspectWakeflowHostCapabilityLayout, WakeflowHostCapabilityLayoutMaterializationError, } from "../host-runtime/wakeflow-host-capability-layout-materialization.js";
 import { createWakeflowExternalInstructionBodyAuthority, listWakeflowExternalInstructionTargets, WakeflowExternalInstructionBodyAuthorityError, wakeflowExternalInstructionPlacementKey, wakeflowExternalInstructionTargetKey, } from "../managed-integration/wakeflow-external-instruction-body-authority.js";
 import { inspectWakeflowExternalInstruction, WakeflowExternalInstructionInspectionError, } from "../managed-integration/wakeflow-external-instruction-inspection.js";
 import { createWakeflowGitignoreBodyAuthority, WakeflowGitignoreBodyAuthorityError, } from "../managed-integration/wakeflow-gitignore-body-authority.js";
 import { inspectWakeflowWorkspaceGitignore, WakeflowGitignoreInspectionError, } from "../managed-integration/wakeflow-gitignore-inspection.js";
-import { WAKEFLOW_GITIGNORE_REF } from "../managed-integration/wakeflow-managed-integration-resource-catalog.js";
 import { inspectWakeflowManagedBlockFile, inspectWakeflowManagedBlockRemoval, WakeflowManagedBlockFileError, } from "../managed-integration/wakeflow-managed-block-file.js";
+import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource-catalog.js";
 import { historicalWakeflowManagedTextTargets, WAKEFLOW_EXTERNAL_INSTRUCTION_BODY_HISTORY, WAKEFLOW_GITIGNORE_BODY_HISTORY, WAKEFLOW_PROGRAM_INSTRUCTION_BODY_HISTORY, WAKEFLOW_SUPPORT_GITIGNORE_BODY_HISTORY, } from "../managed-integration/wakeflow-managed-text-history.js";
 import { createWakeflowProgramInstructionBodyAuthority, WakeflowProgramInstructionBodyAuthorityError, } from "../managed-integration/wakeflow-program-instruction-body-authority.js";
 import { inspectWakeflowProgramInstruction, WakeflowProgramInstructionInspectionError, } from "../managed-integration/wakeflow-program-instruction-inspection.js";
@@ -27,32 +27,24 @@ import { createWakeflowManagedSupportResourceCatalog } from "../support/wakeflow
 import { inspectWakeflowManagedSupportRoot, WakeflowManagedSupportRootMaterializationError, } from "../support/wakeflow-managed-support-root-materialization.js";
 import { createWakeflowSupportMemoryAuthority } from "../support/wakeflow-support-memory-authority.js";
 import { inspectWakeflowSupportMemory, WakeflowSupportMemoryInspectionError, } from "../support/wakeflow-support-memory-inspection.js";
-import { renderWakeflowFreshActiveProjection } from "../wakeflow-active-fresh-projection.js";
+import { renderWakeflowFreshActiveProjection } from "../active-projection/wakeflow-active-fresh-projection.js";
 import { WAKEFLOW_ACTIVE_LAYOUT_AUTHORITY_DIGEST } from "../wakeflow-active-static-resource-catalog.js";
 import { scanWakeflowLegacyResidue } from "../wakeflow-legacy-residue-scan.js";
 import { inspectWakeflowSharedCoordinationLayout, WAKEFLOW_SHARED_COORDINATION_LAYOUT_AUTHORITY_DIGEST, WakeflowSharedCoordinationLayoutError, } from "../wakeflow-shared-coordination-layout.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
 import { WakeflowWindowRuntimeDesiredTopologyError } from "../window-runtime/wakeflow-window-runtime-desired-topology.js";
 import { compileWakeflowFreshWindowRuntimeAuthority, WakeflowFreshWindowRuntimeAuthorityError, } from "../window-runtime/wakeflow-window-runtime-fresh-authority.js";
-import { wakeflowWindowRuntimeProjectionRef } from "../window-runtime/wakeflow-window-runtime-paths.js";
+import { wakeflowWindowRuntimeProjectionRef } from "../wakeflow-window-runtime-paths.js";
 import { WAKEFLOW_DETACH_WORKSPACE_TARGET_KEY, wakeflowConfigRetirementAuthorityDigest, wakeflowManagedBlockRemovalAuthorityDigest, wakeflowWindowProjectionRetirementAuthorityDigest, } from "./wakeflow-detach-step-authority.js";
 import { WakeflowMaintenanceGateError, wakeflowMaintenanceCoreInspectionForGateContext, } from "./wakeflow-maintenance-gate.js";
-import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "./wakeflow-maintenance-resource-catalog.js";
-import { computeWakeflowStaticMaterializationPreviewDigest, failWakeflowStaticMaterializationPreview as fail, isWakeflowDetachAction, parseWakeflowStaticMaterializationPreview, parseWakeflowStaticMaterializationPreviewRequest, } from "./wakeflow-static-materialization-preview-contract.js";
+import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "../wakeflow-maintenance-resource-catalog.js";
+import { computeWakeflowStaticMaterializationPreviewDigest, failWakeflowStaticMaterializationPreview as fail, isWakeflowDetachAction, parseWakeflowStaticMaterializationPreview, } from "./wakeflow-static-materialization-preview-contract.js";
 import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "./wakeflow-workspace-core-layout-inspection.js";
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
 async function configResourceExists(root) {
     try {
-        await root.inspectExistingResource(WAKEFLOW_CONFIG_FILE_REF, "$config");
-        return true;
+        return (await root.inspectResourceOrNull(WAKEFLOW_CONFIG_FILE_REF, "$config")) !== null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return false;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root", error);
         throw error;
@@ -66,8 +58,6 @@ async function currentSnapshot(root, signal, blockers) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             // 配置在、只是版本不是本制品读的那一版（open-items C7）：在"读不出"之外单独点名，带上文件里的版本。
             if (error.reason === "config-version" && error.schemaVersion !== null) {
                 blockers?.add(`config-version-unsupported:${error.schemaVersion}`);
@@ -265,7 +255,7 @@ function ledgerPlacement(report) {
     return report.roots.find((entry) => entry.key === "ledger.root") ?? null;
 }
 async function inspectLedgerParticipant(request, report, blockers, steps) {
-    assertNotAborted(request.signal);
+    throwIfAborted(request.signal);
     const placement = ledgerPlacement(report);
     if (placement === null) {
         addBlocker(blockers, "ledger-placement-unavailable");
@@ -320,8 +310,6 @@ async function inspectLedgerParticipant(request, report, blockers, steps) {
     }
     catch (error) {
         if (error instanceof LedgerAuthorityStoreError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             addBlocker(blockers, `ledger-layout-${error.reason}`);
         }
         else {
@@ -366,8 +354,6 @@ async function inspectSupportGitignore(supportRoot, request, authority, surfaceI
     }
     catch (error) {
         if (error instanceof WakeflowManagedBlockFileError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             addBlocker(blockers, `support-gitignore-${error.reason}`);
         }
         else {
@@ -387,7 +373,7 @@ async function inspectSupportMemories(root, request, current, desired, report, b
     const catalog = createWakeflowManagedSupportResourceCatalog(desired, request.currentHostProfile);
     const supportIgnore = createWakeflowSupportGitignoreBodyAuthority(request.hostProfiles);
     for (const surface of desired.topology.supportSurfaces) {
-        assertNotAborted(request.signal);
+        throwIfAborted(request.signal);
         if (surface.ownership !== "wakeflow-managed")
             continue;
         const placement = placementFor(report, surface.surfaceId);
@@ -444,8 +430,6 @@ async function inspectSupportMemories(root, request, current, desired, report, b
         }
         catch (error) {
             if (error instanceof WakeflowManagedSupportRootMaterializationError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 addBlocker(blockers, "support-root-unavailable");
                 continue;
             }
@@ -520,7 +504,7 @@ async function inspectSupportMemories(root, request, current, desired, report, b
                 }));
             }
             for (const peer of peerHostProfiles(request)) {
-                assertNotAborted(request.signal);
+                throwIfAborted(request.signal);
                 try {
                     const peerCatalog = createWakeflowManagedSupportResourceCatalog(desired, peer);
                     const peerMemory = await inspectWakeflowSupportMemory(root, supportRoot, {
@@ -548,8 +532,6 @@ async function inspectSupportMemories(root, request, current, desired, report, b
                 }
                 catch (error) {
                     if (error instanceof WakeflowSupportMemoryInspectionError) {
-                        if (error.reason === "aborted")
-                            fail("aborted", "$signal", error);
                         addBlocker(blockers, `peer-support-memory-${error.reason}`);
                     }
                     else {
@@ -563,8 +545,6 @@ async function inspectSupportMemories(root, request, current, desired, report, b
         }
         catch (error) {
             if (error instanceof WakeflowSupportMemoryInspectionError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 addBlocker(blockers, `support-memory-${error.reason}`);
             }
             else {
@@ -583,7 +563,7 @@ async function inspectSupportMemories(root, request, current, desired, report, b
 }
 async function inspectExternalInstructions(root, request, current, desired, report, blockers, steps) {
     for (const target of listWakeflowExternalInstructionTargets(desired)) {
-        assertNotAborted(request.signal);
+        throwIfAborted(request.signal);
         const placement = report.roots.find((entry) => entry.key === wakeflowExternalInstructionPlacementKey(target)) ??
             null;
         if (placement === null) {
@@ -628,7 +608,7 @@ async function inspectExternalInstructions(root, request, current, desired, repo
                 }));
             }
             for (const peer of peerHostProfiles(request)) {
-                assertNotAborted(request.signal);
+                throwIfAborted(request.signal);
                 try {
                     const peerInspected = await inspectWakeflowExternalInstruction(externalRoot, {
                         profile: peer,
@@ -655,8 +635,6 @@ async function inspectExternalInstructions(root, request, current, desired, repo
                 }
                 catch (error) {
                     if (error instanceof WakeflowExternalInstructionInspectionError) {
-                        if (error.reason === "aborted")
-                            fail("aborted", "$signal", error);
                         addBlocker(blockers, `peer-external-instruction-${error.reason}`);
                     }
                     else {
@@ -667,8 +645,6 @@ async function inspectExternalInstructions(root, request, current, desired, repo
         }
         catch (error) {
             if (error instanceof WakeflowExternalInstructionInspectionError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 addBlocker(blockers, `external-instruction-${error.reason}`);
             }
             else {
@@ -687,13 +663,9 @@ async function inspectExternalInstructions(root, request, current, desired, repo
 }
 async function requirementBoardRootAbsent(root) {
     try {
-        await root.inspectExistingResource(REQUIREMENT_BOARD_ROOT_REF, "$board");
-        return false;
+        return (await root.inspectResourceOrNull(REQUIREMENT_BOARD_ROOT_REF, "$board")) === null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return true;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root", error);
         throw error;
@@ -701,7 +673,7 @@ async function requirementBoardRootAbsent(root) {
 }
 /** 需求看板目录缺失时由维护重建空看板（能力卡 1 §1.4 的 TODO 板修复）；存在即不触碰。 */
 async function planRequirementBoardRepair(root, request, blockers, steps) {
-    assertNotAborted(request.signal);
+    throwIfAborted(request.signal);
     if (blockers.has("active-layout-unavailable"))
         return;
     if (!(await requirementBoardRootAbsent(root)))
@@ -735,7 +707,7 @@ function localProtocolStep(core) {
  * 只报告（能力卡 1 §1.4：窗口投影 stale 与 missing 作为 blocker 显式报告）。
  */
 async function planHostCapabilityLayoutRepair(root, request, desired, blockers, steps) {
-    assertNotAborted(request.signal);
+    throwIfAborted(request.signal);
     let authorityDigest;
     try {
         const authority = compileWakeflowHostCapabilityLayoutAuthority(request.currentHostProfile);
@@ -756,8 +728,6 @@ async function planHostCapabilityLayoutRepair(root, request, desired, blockers, 
     }
     catch (error) {
         if (error instanceof WakeflowHostCapabilityLayoutMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             addBlocker(blockers, `host-capability-layout-${error.reason}`);
             return;
         }
@@ -800,7 +770,7 @@ async function planHostCapabilityLayoutRepair(root, request, desired, blockers, 
     }));
 }
 function planFreshActiveWorkspaceProjection(request, desired, blockers, steps) {
-    assertNotAborted(request.signal);
+    throwIfAborted(request.signal);
     // 只有 fresh 初始化写投影；之后的投影由观察切片按 Demand 与 pod 变更重算（§13.94 D5），
     // reconfigure 与 reconcile 的 apply 结束后由工作区切片触发一次刷新，preview 不再检查它。
     if (request.action !== "fresh-initialize")
@@ -835,8 +805,6 @@ async function previewCoreInspection(rootValue, request, optionsValue) {
         }
         catch (error) {
             if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 fail("inspection", "$coreLayout", error);
             }
             throw error;
@@ -1090,8 +1058,6 @@ async function planGitignoreRecomposition(working) {
     }
     catch (error) {
         if (error instanceof WakeflowGitignoreInspectionError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             addBlocker(blockers, `gitignore-${error.reason}`);
         }
         else {
@@ -1127,8 +1093,6 @@ async function planProgramInstructionRecomposition(working, desired) {
     }
     catch (error) {
         if (error instanceof WakeflowProgramInstructionInspectionError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             addBlocker(blockers, `program-instruction-${error.reason}`);
         }
         else {
@@ -1140,7 +1104,7 @@ async function planProgramInstructionRecomposition(working, desired) {
 async function planPeerProgramInstructionRecompositions(working, desired) {
     const { rootValue, request, current, blockers, steps } = working;
     for (const peer of peerHostProfiles(request)) {
-        assertNotAborted(request.signal);
+        throwIfAborted(request.signal);
         try {
             const peerMatrix = createWakeflowWorkspaceStaticResourceMatrix(peer);
             const peerProgram = await inspectWakeflowProgramInstruction(rootValue, {
@@ -1168,8 +1132,6 @@ async function planPeerProgramInstructionRecompositions(working, desired) {
         }
         catch (error) {
             if (error instanceof WakeflowProgramInstructionInspectionError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 addBlocker(blockers, `peer-program-instruction-${error.reason}`);
             }
             else {
@@ -1209,27 +1171,15 @@ async function planDesiredResources(working, desired, placements) {
     await inspectExternalInstructions(rootValue, request, current?.model ?? null, desired, placements, blockers, steps);
     planConfigPublication(working, desired);
 }
-export async function previewWakeflowStaticMaterialization(rootValue, requestValue, optionsValue = {}) {
-    if (typeof rootValue !== "object" ||
-        rootValue === null ||
-        types.isProxy(rootValue) ||
-        !(rootValue instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    const request = parseWakeflowStaticMaterializationPreviewRequest(requestValue);
-    if (typeof optionsValue !== "object" ||
-        optionsValue === null ||
-        types.isProxy(optionsValue) ||
-        Object.keys(optionsValue).some((key) => key !== "gateContext")) {
-        fail("input", "$options");
-    }
-    assertNotAborted(request.signal);
+/** 共享静态物化预览；请求是类型化的（见请求接口）。 */
+export async function previewWakeflowStaticMaterialization(rootValue, request, optionsValue = {}) {
+    throwIfAborted(request.signal);
     const matrix = createWakeflowWorkspaceStaticResourceMatrix(request.currentHostProfile);
     const core = await previewCoreInspection(rootValue, request, optionsValue);
     const blockers = new Set();
     const steps = [];
     const current = await currentSnapshot(rootValue, request.signal, blockers);
-    assertNotAborted(request.signal);
+    throwIfAborted(request.signal);
     if (isWakeflowDetachAction(request.action)) {
         // 退出路径（ADR-0024）只删：托管块 → 窗口投影 → 宿主步（由宿主贡献给出）→ Config 收尾。
         const retired = await planDetach(rootValue, request, core, current, blockers, steps);
@@ -1268,7 +1218,7 @@ async function planManagedBlockRemovals(root, request, config, repositoryId, rep
     const targets = listWakeflowExternalInstructionTargets(config).filter((target) => repositoryId === null ||
         (target.kind === "repository" && target.repositoryId === repositoryId));
     for (const target of targets) {
-        assertNotAborted(request.signal);
+        throwIfAborted(request.signal);
         const placement = report.roots.find((entry) => entry.key === wakeflowExternalInstructionPlacementKey(target)) ??
             null;
         if (placement === null) {
@@ -1289,7 +1239,7 @@ async function planManagedBlockRemovals(root, request, config, repositoryId, rep
         }
         try {
             for (const profile of allHostProfiles(request)) {
-                assertNotAborted(request.signal);
+                throwIfAborted(request.signal);
                 const peer = profile.hostId !== request.currentHostProfile.hostId;
                 const baseKey = wakeflowExternalInstructionTargetKey(target);
                 const targetKey = peer ? `${baseKey}:${profile.hostId}` : baseKey;
@@ -1328,8 +1278,6 @@ async function planManagedBlockRemovals(root, request, config, repositoryId, rep
                 }
                 catch (error) {
                     if (error instanceof WakeflowManagedBlockFileError) {
-                        if (error.reason === "aborted")
-                            fail("aborted", "$signal", error);
                         if (error.reason === "unknown-managed-body") {
                             addBlocker(blockers, `detach-unknown-managed-body:${targetKey}`);
                         }
@@ -1375,8 +1323,6 @@ async function planManagedBlockRemoval(root, request, input, blockers, steps) {
     }
     catch (error) {
         if (error instanceof WakeflowManagedBlockFileError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "unknown-managed-body") {
                 addBlocker(blockers, `detach-unknown-managed-body:${input.targetKey}`);
             }
@@ -1393,7 +1339,7 @@ async function planManagedBlockRemoval(root, request, input, blockers, steps) {
  * 保留）与每个宿主指令文件（`AGENTS.md` / `CLAUDE.md`）里的程序指令块。支撑面目录整体不碰。
  */
 async function planWorkspaceRootBlockRemovals(root, request, config, blockers, steps) {
-    assertNotAborted(request.signal);
+    throwIfAborted(request.signal);
     try {
         const ignore = createWakeflowGitignoreBodyAuthority(request.hostProfiles);
         await planManagedBlockRemoval(root, request, {
@@ -1417,7 +1363,7 @@ async function planWorkspaceRootBlockRemovals(root, request, config, blockers, s
         }
     }
     for (const profile of allHostProfiles(request)) {
-        assertNotAborted(request.signal);
+        throwIfAborted(request.signal);
         const peer = profile.hostId !== request.currentHostProfile.hostId;
         let authority;
         try {
@@ -1445,13 +1391,9 @@ async function planWorkspaceRootBlockRemovals(root, request, config, blockers, s
 }
 async function projectionFileExists(root, profile, windowId) {
     try {
-        await root.inspectExistingResource(wakeflowWindowRuntimeProjectionRef(profile, windowId), "$projection");
-        return true;
+        return ((await root.inspectResourceOrNull(wakeflowWindowRuntimeProjectionRef(profile, windowId), "$projection")) !== null);
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return false;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root", error);
         throw error;
@@ -1465,7 +1407,7 @@ async function planWindowProjectionRetirement(root, request, config, repositoryI
     let present = false;
     for (const profile of request.hostProfiles) {
         for (const windowId of windowIds) {
-            assertNotAborted(request.signal);
+            throwIfAborted(request.signal);
             if (await projectionFileExists(root, profile, windowId)) {
                 present = true;
                 break;
@@ -1597,7 +1539,7 @@ function assemblePreview(request, matrix, core, current, desired, blockers, step
     })));
     const currentConfigDigest = current?.configDigest ?? null;
     const desiredConfigDigest = desired === null ? null : computeWakeflowConfigDigest(desired);
-    assertNotAborted(request.signal);
+    throwIfAborted(request.signal);
     const plan = {
         kind: "WakeflowStaticMaterializationPreview",
         schemaVersion: 1,
@@ -1616,4 +1558,3 @@ function assemblePreview(request, matrix, core, current, desired, blockers, step
         planDigest: computeWakeflowStaticMaterializationPreviewDigest(plan),
     }));
 }
-export { computeWakeflowStaticMaterializationPreviewDigest, parseWakeflowStaticMaterializationPreview, WakeflowStaticMaterializationPreviewError, } from "./wakeflow-static-materialization-preview-contract.js";

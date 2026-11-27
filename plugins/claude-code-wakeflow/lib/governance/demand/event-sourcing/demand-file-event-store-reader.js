@@ -1,7 +1,5 @@
 import pLimit from "p-limit";
-import { parseSha256Digest, Sha256Error } from "../../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
 import { sameFileNodeSnapshot, } from "../../../foundation/filesystem/file-node-snapshot.js";
 import { RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
@@ -12,7 +10,7 @@ import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import { DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DemandEventSourcingPathError, demandEventStreamCommitRef, parseDemandEventStreamCommitFileName, } from "./demand-event-sourcing-paths.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
 import { computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, parseDemandEventStreamCommitDocument, renderDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
-import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "./demand-event-stream-position.js";
+import { DemandEventStreamPositionError, parseDemandEventCommitSequence, } from "../../../contracts/identity/demand-event-stream-position.js";
 import { assertDemandFileEventStoreDirectory, assertDemandFileEventStoreFile, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMIT_BYTES, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, DEMAND_FILE_EVENT_STORE_MAXIMUM_TOTAL_BYTES, DemandFileEventStoreError, failDemandFileEventStore as fail, } from "./demand-file-event-store-contract.js";
 /** Demand 文件事件存储的稳定提交清单与读取边界。 */
 const COMMIT_READ_CONCURRENCY = 8;
@@ -61,8 +59,6 @@ export async function readDemandFileEventDirectory(root, ref, maximumEntries, si
                 fail("not-initialized", `$${ref}`, error);
             if (error.reason === "too-many-entries")
                 fail("capacity", `$${ref}`, error);
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);
             fail("stream-changed", `$${ref}`, error);
@@ -84,8 +80,6 @@ export async function readDemandFileEventCommit(root, resourcePath, expectedNode
         if (error instanceof DemandFileEventStoreError)
             throw error;
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
                 fail("root-scope", "$root", error);
             }
@@ -154,46 +148,6 @@ function demandFileEventCursorFrom(commit) {
         lastCommitDigest: computeDemandEventStreamCommitDigest(commit),
     });
 }
-function parseCursor(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$cursor");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$cursor", error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if (keys.length !== 3 ||
-        keys[0] !== "commitSequence" ||
-        keys[1] !== "lastCommitDigest" ||
-        keys[2] !== "streamRevision") {
-        fail("input", "$cursor");
-    }
-    let lastCommitDigest;
-    try {
-        lastCommitDigest = parseSha256Digest(record.lastCommitDigest, "$/lastCommitDigest");
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("input", "$/lastCommitDigest", error);
-        throw error;
-    }
-    try {
-        return Object.freeze({
-            commitSequence: parseDemandEventCommitSequence(record.commitSequence, "$/commitSequence"),
-            streamRevision: parseDemandEventStreamRevision(record.streamRevision, "$/streamRevision"),
-            lastCommitDigest,
-        });
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamPositionError) {
-            fail("input", error.path, error);
-        }
-        throw error;
-    }
-}
 async function readCommitEntries(root, entries, indexOffset, signal, policy = "private") {
     const limit = pLimit(COMMIT_READ_CONCURRENCY);
     const settled = await Promise.allSettled(entries.map((entry, index) => limit(() => readDemandFileEventCommit(root, entry.resourcePath, entry.node, signal, `$commits/${indexOffset + index}`, [1n], policy))));
@@ -242,8 +196,7 @@ export async function readAllDemandFileEventCommits(root, signal, policy = "priv
     assertCommitChain(commits);
     return Object.freeze({ commits, cursor: demandFileEventCursorFrom(commits.at(-1)) });
 }
-export async function readDemandFileEventCommitsAfter(root, cursorValue, signal) {
-    const cursor = parseCursor(cursorValue);
+export async function readDemandFileEventCommitsAfter(root, cursor, signal) {
     // 尾部读取按序号逐文件探测，不枚举整个提交目录：成本只与尾部长度有关。
     const anchorLoaded = await readDemandFileEventCommitOrNull(root, demandEventStreamCommitRef(cursor.commitSequence), signal);
     const anchor = anchorLoaded?.commit;
@@ -281,19 +234,19 @@ export async function readDemandFileEventCommitsAfter(root, cursorValue, signal)
 export async function readDemandFileEventCommitOrNull(root, ref, signal, admittedLinkCounts = [1n]) {
     let resource;
     try {
-        resource = await root.inspectExistingResource(ref);
+        resource = await root.inspectResourceOrNull(ref);
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return null;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root", error);
         throw error;
     }
+    if (resource === null)
+        return null;
     return readDemandFileEventCommit(root, ref, resource.node, signal, "$commit", admittedLinkCounts);
 }
 export async function readDemandFileEventCommitAt(root, sequenceValue, signal) {
+    // 序号可能来自磁盘上的身份索引：在这里把数值造成提交序号品牌。
     let sequence;
     try {
         sequence = parseDemandEventCommitSequence(sequenceValue);

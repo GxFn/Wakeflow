@@ -1,28 +1,14 @@
 import { constants as fileSystemConstants } from "node:fs";
-import { PassiveOwnDataError, parsePlainRecord, pickOwnDataProperties, } from "../data/passive-own-data.js";
-import { ByteCountError, byteCountFromBigInt, parseByteCount, } from "../numeric/byte-count.js";
-const ERROR_MESSAGES = {
-    "stat-shape": "File node Stats must expose passive own bigint data fields.",
-    "stat-field": "File node Stats contains an invalid physical field.",
-    "stat-size": "File node size cannot be represented as a safe byte count.",
-    "snapshot-shape": "File node snapshot must match its closed passive data shape.",
-    "snapshot-field": "File node snapshot contains an inconsistent physical field.",
-};
+import { PassiveOwnDataError, pickOwnDataProperties } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { ByteCountError, byteCountFromBigInt } from "../numeric/byte-count.js";
 /**
- * 节点 Stats 准入或快照复验失败的稳定错误。
+ * 节点 Stats 准入失败的稳定错误。
  *
  * 错误不回显设备号、inode、所有者、权限位、大小或时间值。
  */
-export class FileNodeSnapshotError extends Error {
-    name = "FileNodeSnapshotError";
-    code = "wakeflow-file-node-snapshot";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class FileNodeSnapshotError extends ModuleError {
+    static code = "wakeflow-file-node-snapshot";
 }
 const STAT_FIELDS = Object.freeze([
     "dev",
@@ -35,30 +21,6 @@ const STAT_FIELDS = Object.freeze([
     "size",
     "mtimeNs",
     "ctimeNs",
-]);
-const SNAPSHOT_FIELDS = Object.freeze([
-    "kind",
-    "deviceId",
-    "inodeId",
-    "rawMode",
-    "permissionBits",
-    "linkCount",
-    "userId",
-    "groupId",
-    "specialDeviceId",
-    "byteCount",
-    "modifiedAtNanoseconds",
-    "changedAtNanoseconds",
-]);
-const FILE_NODE_KINDS = new Set([
-    "file",
-    "directory",
-    "symbolic-link",
-    "fifo",
-    "socket",
-    "character-device",
-    "block-device",
-    "unknown",
 ]);
 const FILE_TYPE_MASK = BigInt(fileSystemConstants.S_IFMT);
 const PERMISSION_MASK = 511n;
@@ -77,9 +39,7 @@ function normalizeErrorPath(path) {
 function fieldPath(basePath, field) {
     return `${basePath}.${field}`;
 }
-function fail(reason, path, cause) {
-    throw new FileNodeSnapshotError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(FileNodeSnapshotError);
 function readBigIntField(record, field, basePath, nonNegative = false) {
     const value = record[field];
     if (typeof value !== "bigint" || (nonNegative && value < 0n)) {
@@ -145,103 +105,43 @@ export function createFileNodeSnapshot(value, errorPath) {
         changedAtNanoseconds,
     });
 }
-function readSnapshotBigInt(record, field, path, nonNegative = false) {
-    const value = record[field];
-    if (typeof value !== "bigint" || (nonNegative && value < 0n)) {
-        fail("snapshot-field", fieldPath(path, field));
-    }
-    return value;
-}
-function parseFileNodeSnapshot(value, path) {
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("snapshot-shape", path, error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    const expectedKeys = [...SNAPSHOT_FIELDS].sort();
-    if (keys.length !== expectedKeys.length ||
-        keys.some((key, index) => key !== expectedKeys[index])) {
-        fail("snapshot-shape", path);
-    }
-    const kind = record.kind;
-    if (typeof kind !== "string" || !FILE_NODE_KINDS.has(kind)) {
-        fail("snapshot-field", fieldPath(path, "kind"));
-    }
-    const deviceId = readSnapshotBigInt(record, "deviceId", path, true);
-    const inodeId = readSnapshotBigInt(record, "inodeId", path, true);
-    const rawMode = readSnapshotBigInt(record, "rawMode", path, true);
-    const linkCount = readSnapshotBigInt(record, "linkCount", path, true);
-    const userId = readSnapshotBigInt(record, "userId", path);
-    const groupId = readSnapshotBigInt(record, "groupId", path);
-    const specialDeviceId = readSnapshotBigInt(record, "specialDeviceId", path, true);
-    const modifiedAtNanoseconds = readSnapshotBigInt(record, "modifiedAtNanoseconds", path);
-    const changedAtNanoseconds = readSnapshotBigInt(record, "changedAtNanoseconds", path);
-    let admittedByteCount;
-    try {
-        admittedByteCount = parseByteCount(record.byteCount, fieldPath(path, "byteCount"));
-    }
-    catch (error) {
-        if (error instanceof ByteCountError) {
-            fail("snapshot-field", fieldPath(path, "byteCount"), error);
-        }
-        throw error;
-    }
-    const admittedPermissionBits = record.permissionBits;
-    if (typeof admittedPermissionBits !== "number" ||
-        !Number.isSafeInteger(admittedPermissionBits) ||
-        admittedPermissionBits < 0 ||
-        admittedPermissionBits > Number(PERMISSION_MASK) ||
-        admittedPermissionBits !== permissionBits(rawMode)) {
-        fail("snapshot-field", fieldPath(path, "permissionBits"));
-    }
-    if (kind !== fileNodeKind(rawMode)) {
-        fail("snapshot-field", fieldPath(path, "kind"));
-    }
-    return {
-        kind: kind,
-        deviceId,
-        inodeId,
-        rawMode,
-        permissionBits: admittedPermissionBits,
-        linkCount,
-        userId,
-        groupId,
-        specialDeviceId,
-        byteCount: admittedByteCount,
-        modifiedAtNanoseconds,
-        changedAtNanoseconds,
-    };
-}
 /**
  * 判断两个快照是否仍指向同一物理节点，仅比较 `deviceId` 与 `inodeId`。
  *
  * 相同结果不证明内容、权限位或时间未变化，也无法排除节点删除后的 inode 复用。
  */
 export function sameFileNodeIdentity(left, right) {
-    const admittedLeft = parseFileNodeSnapshot(left, "$left");
-    const admittedRight = parseFileNodeSnapshot(right, "$right");
-    return (admittedLeft.deviceId === admittedRight.deviceId &&
-        admittedLeft.inodeId === admittedRight.inodeId);
+    return left.deviceId === right.deviceId && left.inodeId === right.inodeId;
 }
 /** 判断两个节点快照的全部稳定物理事实是否逐项相同。 */
 export function sameFileNodeSnapshot(left, right) {
-    const admittedLeft = parseFileNodeSnapshot(left, "$left");
-    const admittedRight = parseFileNodeSnapshot(right, "$right");
-    return (admittedLeft.kind === admittedRight.kind &&
-        admittedLeft.deviceId === admittedRight.deviceId &&
-        admittedLeft.inodeId === admittedRight.inodeId &&
-        admittedLeft.rawMode === admittedRight.rawMode &&
-        admittedLeft.permissionBits === admittedRight.permissionBits &&
-        admittedLeft.linkCount === admittedRight.linkCount &&
-        admittedLeft.userId === admittedRight.userId &&
-        admittedLeft.groupId === admittedRight.groupId &&
-        admittedLeft.specialDeviceId === admittedRight.specialDeviceId &&
-        admittedLeft.byteCount === admittedRight.byteCount &&
-        admittedLeft.modifiedAtNanoseconds === admittedRight.modifiedAtNanoseconds &&
-        admittedLeft.changedAtNanoseconds === admittedRight.changedAtNanoseconds);
+    return (left.kind === right.kind &&
+        left.deviceId === right.deviceId &&
+        left.inodeId === right.inodeId &&
+        left.rawMode === right.rawMode &&
+        left.permissionBits === right.permissionBits &&
+        left.linkCount === right.linkCount &&
+        left.userId === right.userId &&
+        left.groupId === right.groupId &&
+        left.specialDeviceId === right.specialDeviceId &&
+        left.byteCount === right.byteCount &&
+        left.modifiedAtNanoseconds === right.modifiedAtNanoseconds &&
+        left.changedAtNanoseconds === right.changedAtNanoseconds);
+}
+/**
+ * 跨一次硬链接变化（多链接一个名字或删掉一个名字）仍是同一个普通文件：身份、权限、属主、大小与
+ * 修改时间都未变，链接数变成 `linkCount`。状态变更时间随链接数变化，不比较。
+ */
+export function sameFileAfterLinkChange(before, after, linkCount) {
+    return (sameFileNodeIdentity(before, after) &&
+        before.kind === "file" &&
+        after.kind === "file" &&
+        before.rawMode === after.rawMode &&
+        before.permissionBits === after.permissionBits &&
+        after.linkCount === linkCount &&
+        before.userId === after.userId &&
+        before.groupId === after.groupId &&
+        before.specialDeviceId === after.specialDeviceId &&
+        before.byteCount === after.byteCount &&
+        before.modifiedAtNanoseconds === after.modifiedAtNanoseconds);
 }

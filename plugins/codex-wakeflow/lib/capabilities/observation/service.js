@@ -2,8 +2,8 @@ import path from "node:path";
 import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, readWakeflowDetachedConfigSnapshot, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
-import { signalOptions } from "../../foundation/node/abort-signal.js";
+import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
+import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { demandRecoveryReason, demandRecoveryTool, inspectDemandRecoveryRoute, } from "../../governance/demand/demand-interruption.js";
 import { closeDemandOperationRoot, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
@@ -12,14 +12,14 @@ import { DemandEventSourcingRepository } from "../../governance/demand/event-sou
 import { loadDemandEventSourcingRootAuthority } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { inspectLedgerAuthorityLayout } from "../../governance/ledger/ledger-authority-layout.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
-import { observeProjectionTargets, unmergedAcceptedFacts, } from "../../governance/observation/active-projection-facts.js";
-import { describeDemandArchive, locateLatestDemandArchive, } from "../../governance/observation/demand-archive-locator.js";
-import { deriveOverallStatus, observeWorkspace, orphanWorkClaims, selectObservationHostAssets, } from "../../governance/observation/workspace-observation.js";
+import { observeProjectionTargets, unmergedAcceptedFacts, } from "../../application/observation/active-projection-facts.js";
+import { describeDemandArchive, locateLatestDemandArchive, } from "../../governance/demand/demand-archive-locator.js";
+import { deriveOverallStatus, observeWorkspace, orphanWorkClaims, selectObservationHostAssets, } from "../../application/observation/workspace-observation.js";
 import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
 import { fail } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF } from "../../kernel/layout.js";
 import { DEMAND_RECOVERY_FRONTIER, deriveNextProjection, } from "../../kernel/next-projection.js";
-import { readRequirementClaimState, supplementAttachTarget, } from "../../kernel/requirement-board.js";
+import { readRequirementClaimState, supplementAttachTarget, } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
 import { configuredWakeflowWorkspaceHostTransport, selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { peekWakeflowMaintenanceIntentWriter } from "../../workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
@@ -70,40 +70,19 @@ const PRIORITY_ORDER = Object.freeze({
 });
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
 const JOURNAL_FILE_PATTERN = /^(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
-function reasonOf(error) {
-    if (typeof error !== "object" || error === null)
-        return null;
-    const reason = error.reason;
-    return typeof reason === "string" ? reason : null;
-}
-/**
- * verify 的加读把"域读不出"降级成 unavailable，但中止不是域故障：和 openContext 一样收敛成
- * `io-failure/aborted`，否则基础层的原始异常会在 MCP 信封里变成 `unexpected/unhandled`。
- */
+/** verify 的加读把"域读不出"降级成 unavailable，但中止不是域故障：原样上抛，由命令边界翻译。 */
 function failIfAborted(error) {
-    if (reasonOf(error) === "aborted")
-        fail("io-failure", "aborted", "$signal", { cause: error });
+    if (error instanceof OperationAbortedError)
+        throw error;
 }
 // ---- 上下文 ----------------------------------------------------------------------
-async function configFileAbsent(root) {
-    try {
-        await root.inspectExistingResource(WAKEFLOW_CONFIG_FILE_REF, "$config");
-        return false;
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return true;
-        }
-        throw error;
-    }
-}
 /**
  * 配置快照；配置文件不在而 `wakeflow.detached.json` 在时以退役文件为只读来源（ADR-0024 终态），
  * 这样 status / verify 说得出"这里曾是 Wakeflow 工作区"，而不是报配置缺失。
  */
 /** 退役快照：配置文件不在而退役文件可读才有；不在或读不出为 null，中止照常收敛。 */
 async function detachedSnapshotOrNull(root, signal) {
-    if (!(await configFileAbsent(root)))
+    if ((await root.inspectResourceOrNull(WAKEFLOW_CONFIG_FILE_REF, "$config")) !== null)
         return null;
     try {
         return await readWakeflowDetachedConfigSnapshot(root, signalOptions(signal));
@@ -111,8 +90,6 @@ async function detachedSnapshotOrNull(root, signal) {
     catch (error) {
         if (!(error instanceof WakeflowConfigAuthoritySnapshotError))
             throw error;
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         return null;
     }
 }
@@ -126,8 +103,6 @@ async function readSnapshot(root, signal) {
     catch (error) {
         if (!(error instanceof WakeflowConfigAuthoritySnapshotError))
             throw error;
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         const detached = error.reason === "source" ? await detachedSnapshotOrNull(root, signal) : null;
         if (detached !== null)
             return { snapshot: detached, detached: true };
@@ -164,7 +139,6 @@ async function observeMaintenance(root, signal) {
     catch (error) {
         if (!(error instanceof WakeflowWorkspaceCoreLayoutInspectionError))
             throw error;
-        failIfAborted(error);
         return Object.freeze({
             status: "unavailable",
             protocol: "unknown",
@@ -301,18 +275,18 @@ const NO_DEMAND_RECOVERIES = new Map();
 /** 生命周期日志目录里每一份日志的 Demand；目录不在是空，读不出为 null。 */
 async function journalDemandIds(context) {
     try {
-        const listing = await readStableResourceDirectory(context.root, DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, {
+        const listing = await readStableResourceDirectoryOrNull(context.root, DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, {
             maximumEntries: DIRECTORY_MAXIMUM_ENTRIES,
             ...signalOptions(context.options.signal),
         });
+        if (listing === null)
+            return [];
         return listing.entries
             .map((entry) => JOURNAL_FILE_PATTERN.exec(entry.name)?.[1])
             .filter((demandId) => demandId !== undefined)
             .sort();
     }
     catch (error) {
-        if (error instanceof StableDirectoryReadError && error.reason === "not-found")
-            return [];
         failIfAborted(error);
         return null;
     }

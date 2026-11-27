@@ -1,16 +1,15 @@
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
+import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
-import { demandLifecycleJournalRef } from "../../kernel/layout.js";
+import { demandFinalRootRef, demandLifecycleJournalRef } from "../../kernel/layout.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
 import { MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF } from "../evidence/managed-evidence-resource-paths.js";
-import { locateLatestDemandArchive } from "../observation/demand-archive-locator.js";
+import { locateLatestDemandArchive } from "./demand-archive-locator.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../tasking/task-package-projection-paths.js";
 import { DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, DEMAND_EVENT_SOURCING_ARTIFACTS_ROOT_REF, DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DEMAND_EVENT_SOURCING_TRANSACTIONS_ROOT_REF, DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, } from "./event-sourcing/demand-event-sourcing-paths.js";
-import { DEMAND_PUBLICATION_MARKER_REF, demandFinalRootRef, } from "./publication/demand-publication-paths.js";
+import { DEMAND_PUBLICATION_MARKER_REF } from "./publication/demand-publication-paths.js";
 export const DEMAND_LIFECYCLE_JOURNAL_KIND = "WakeflowDemandLifecycleJournal";
 export const DEMAND_LIFECYCLE_JOURNAL_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$journal.maximumBytes");
 /**
@@ -43,23 +42,12 @@ export function demandRecoveryReason(route) {
         return "append-candidates-pending";
     return "lifecycle-journal-pending";
 }
-function isAborted(error) {
-    if (error instanceof WakeflowError)
-        return error.reason === "aborted";
-    return (typeof error === "object" && error !== null && "reason" in error && error.reason === "aborted");
-}
-function rethrowAborted(error) {
-    if (isAborted(error))
-        fail("io-failure", "aborted", "$signal", { cause: error });
-}
 /** 节点种类；不在为 null，看不清为 "unreadable"。 */
 async function nodeKind(workspaceRoot, ref) {
     try {
-        return (await workspaceRoot.inspectExistingResource(ref, "$demandRoot")).node.kind;
+        return (await workspaceRoot.inspectResourceOrNull(ref, "$demandRoot"))?.node.kind ?? null;
     }
-    catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return null;
+    catch {
         return "unreadable";
     }
 }
@@ -75,7 +63,8 @@ async function hasAppendCandidates(workspaceRoot, demandId, signal) {
         return listing.entries.length > 0;
     }
     catch (error) {
-        rethrowAborted(error);
+        if (error instanceof OperationAbortedError)
+            throw error;
         return error instanceof StableDirectoryReadError && error.reason === "too-many-entries";
     }
 }
@@ -95,7 +84,8 @@ async function readPendingJournal(workspaceRoot, demandId, signal) {
         value = read.value;
     }
     catch (error) {
-        rethrowAborted(error);
+        if (error instanceof OperationAbortedError)
+            throw error;
         return null;
     }
     const journal = record(value);
@@ -119,7 +109,8 @@ async function latestArchiveBound(ledgerRoot, demandId, journal, signal) {
             located.terminalEvent.eventId === journal.eventId);
     }
     catch (error) {
-        rethrowAborted(error);
+        if (error instanceof OperationAbortedError)
+            throw error;
         return false;
     }
 }
@@ -163,8 +154,7 @@ async function lifecycleRoute(workspaceRoot, ledgerRoot, demandId, reading, sign
 }
 /** 这个 Demand 停在哪一个被打断的事务上；没有就是 null。只读。 */
 export async function inspectDemandRecoveryRoute(workspaceRoot, ledgerRoot, demandId, reading, options = {}) {
-    if (options.signal?.aborted === true)
-        fail("io-failure", "aborted", "$signal");
+    throwIfAborted(options.signal);
     if (reading.root !== "absent") {
         if ((await nodeKind(workspaceRoot, inDemandRoot(demandId, DEMAND_PUBLICATION_MARKER_REF))) ===
             "file") {

@@ -1,19 +1,14 @@
-import { types } from "node:util";
-import { computeWakeflowConfigDigest, parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
 import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "../../configuration/wakeflow-config-root-placement.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { readStableFile, readStableFileOrNull, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { planWholeFileContentTransition, WholeFileContentTransitionError, } from "../../foundation/filesystem/whole-file-content-transition.js";
-import { isAbortSignal } from "../../foundation/node/abort-signal.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { historicalWakeflowManagedTextBodies, WAKEFLOW_SUPPORT_MEMORY_BODY_HISTORY, } from "../managed-integration/wakeflow-managed-text-history.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
 import { createWakeflowManagedSupportResourceCatalog, } from "./wakeflow-managed-support-resource-catalog.js";
 import { WAKEFLOW_MANAGED_SUPPORT_ROOT_MODE } from "./wakeflow-managed-support-root-materialization.js";
 import { createWakeflowSupportMemoryAuthority, WakeflowSupportMemoryAuthorityError, } from "./wakeflow-support-memory-authority.js";
@@ -28,153 +23,36 @@ import { createWakeflowSupportMemoryAuthority, WakeflowSupportMemoryAuthorityErr
  */
 const WAKEFLOW_SUPPORT_MEMORY_MAXIMUM_BYTES = parseByteCount(256 * 1024, "$supportMemory.maximumBytes");
 export const WAKEFLOW_SUPPORT_MEMORY_FILE_MODE = 0o644;
-const ERROR_MESSAGES = {
-    input: "Wakeflow support memory inspection input is invalid.",
-    config: "Wakeflow support memory inspection config is invalid.",
-    profile: "Wakeflow support memory inspection host profile is invalid.",
-    catalog: "Wakeflow support memory inspection catalog is invalid.",
-    surface: "Wakeflow support memory inspection surface is unavailable.",
-    placement: "Wakeflow support memory root placement is inconsistent.",
-    "root-policy": "Wakeflow support memory root violates its node policy.",
-    authority: "Wakeflow support memory content authority is invalid.",
-    source: "Wakeflow support memory source cannot be read stably.",
-    "source-policy": "Wakeflow support memory source violates its node policy.",
-    "unadmitted-source": "Wakeflow support memory source is not an admitted whole-file render.",
-    capacity: "Wakeflow support memory exceeds its byte budget.",
-    aborted: "Wakeflow support memory inspection was aborted.",
-};
 /** Support memory 只读检查失败的稳定、脱敏错误。 */
-export class WakeflowSupportMemoryInspectionError extends Error {
-    name = "WakeflowSupportMemoryInspectionError";
-    code = "wakeflow-support-memory-inspection";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowSupportMemoryInspectionError extends ModuleError {
+    static code = "wakeflow-support-memory-inspection";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowSupportMemoryInspectionError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function parseConfig(value, path) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", path, error);
-        throw error;
-    }
-}
-/** 快照并绑定 current/desired Config、Host Profile、Catalog 与 Surface ID。 */
-export function parseWakeflowSupportMemoryInspectionRequest(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$request", error);
-        throw error;
-    }
-    const required = [
-        "currentConfig",
-        "desiredConfig",
-        "expectedCatalogDigest",
-        "expectedCurrentConfigDigest",
-        "expectedDesiredConfigDigest",
-        "profile",
-        "surfaceId",
-    ];
-    const expected = record.signal === undefined ? required : [...required, "signal"].sort();
-    const keys = Object.keys(record).sort();
-    if (keys.length !== expected.length ||
-        keys.some((key, index) => key !== expected[index]) ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$request");
-    }
-    const desiredConfig = parseConfig(record.desiredConfig, "$request.desiredConfig");
-    const desiredConfigDigest = parseDigest(record.expectedDesiredConfigDigest, "$request.expectedDesiredConfigDigest");
-    if (computeWakeflowConfigDigest(desiredConfig) !== desiredConfigDigest) {
-        fail("config", "$request.expectedDesiredConfigDigest");
-    }
-    let currentConfig;
-    let currentConfigDigest;
-    if (record.currentConfig === null) {
-        if (record.expectedCurrentConfigDigest !== null) {
-            fail("input", "$request.expectedCurrentConfigDigest");
-        }
-        currentConfig = null;
-        currentConfigDigest = null;
-    }
-    else {
-        currentConfig = parseConfig(record.currentConfig, "$request.currentConfig");
-        currentConfigDigest = parseDigest(record.expectedCurrentConfigDigest, "$request.expectedCurrentConfigDigest");
-        if (computeWakeflowConfigDigest(currentConfig) !== currentConfigDigest) {
-            fail("config", "$request.expectedCurrentConfigDigest");
-        }
-        if (currentConfig.program.programId !== desiredConfig.program.programId) {
-            fail("config", "$request.desiredConfig.program.programId");
-        }
-    }
-    let profile;
-    try {
-        profile = parseWakeflowWorkspaceHostResourceProfile(record.profile);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", "$request.profile", error);
-        }
-        throw error;
-    }
-    let surfaceId;
-    try {
-        surfaceId = parseWakeflowDurableIdOfKind(record.surfaceId, "surface", "$request.surfaceId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("input", "$request.surfaceId", error);
-        }
-        throw error;
+const fail = failWith(WakeflowSupportMemoryInspectionError);
+/**
+ * 把调用方已类型化的请求换成执行用的形状：编出 Support 目录并核对该 surface 在里面。保留的关系检查只有
+ * current 与 desired 是同一个 program——reconfigure 的 desired Config 来自公共请求，current 来自盘上，
+ * 这是两者第一次相遇的地方（A-spec R10）。
+ */
+export function wakeflowSupportMemoryRequestModel(request, signal) {
+    const { currentConfig, desiredConfig, profile, surfaceId } = request;
+    if (currentConfig !== null &&
+        currentConfig.program.programId !== desiredConfig.program.programId) {
+        fail("config", "$request.desiredConfig.program.programId");
     }
     const catalog = createWakeflowManagedSupportResourceCatalog(desiredConfig, profile);
-    const expectedCatalogDigest = parseDigest(record.expectedCatalogDigest, "$request.expectedCatalogDigest");
-    if (catalog.catalogDigest !== expectedCatalogDigest) {
-        fail("catalog", "$request.expectedCatalogDigest");
-    }
     if (!catalog.declarations.some((entry) => entry.declarationId === `support.${surfaceId}.root`)) {
         fail("surface", "$request.surfaceId");
     }
     return Object.freeze({
         currentConfig,
-        currentConfigDigest,
+        currentConfigDigest: request.expectedCurrentConfigDigest,
         desiredConfig,
-        desiredConfigDigest,
+        desiredConfigDigest: request.expectedDesiredConfigDigest,
         profile,
         catalog,
         surfaceId,
-        signal: record.signal,
+        signal,
     });
-}
-function assertRoot(value, path) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof RootedDirectory)) {
-        fail("input", path);
-    }
 }
 function currentUserId() {
     return requireCurrentUserId(() => fail("root-policy", "$supportRoot"));
@@ -238,10 +116,12 @@ function desiredAuthority(request) {
 }
 async function readSource(supportRoot, request) {
     try {
-        const read = await readStableFile(supportRoot, request.profile.instructionFileName, {
+        const read = await readStableFileOrNull(supportRoot, request.profile.instructionFileName, {
             maximumBytes: WAKEFLOW_SUPPORT_MEMORY_MAXIMUM_BYTES,
             ...(request.signal === undefined ? {} : { signal: request.signal }),
         });
+        if (read === null)
+            return null;
         if (read.node.kind !== "file" ||
             read.node.permissionBits !== WAKEFLOW_SUPPORT_MEMORY_FILE_MODE ||
             read.node.linkCount !== 1n ||
@@ -262,10 +142,6 @@ async function readSource(supportRoot, request) {
         if (error instanceof WakeflowSupportMemoryInspectionError)
             throw error;
         if (error instanceof StableFileReadError) {
-            if (error.reason === "not-found")
-                return null;
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "too-large")
                 fail("capacity", "$source", error);
             if (error.reason === "symlink" || error.reason === "not-file") {
@@ -293,8 +169,6 @@ async function revalidateSource(supportRoot, request, initial) {
         if (error instanceof WakeflowSupportMemoryInspectionError)
             throw error;
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (initial === null && error.reason === "not-found")
                 return;
             fail("source", "$source", error);
@@ -303,12 +177,9 @@ async function revalidateSource(supportRoot, request, initial) {
     }
 }
 /** 检查一个已物化 Support 根内的 whole-file memory，并生成零写入候选。 */
-export async function inspectWakeflowSupportMemory(workspaceRootValue, supportRootValue, requestValue) {
-    assertRoot(workspaceRootValue, "$workspaceRoot");
-    assertRoot(supportRootValue, "$supportRoot");
-    const request = parseWakeflowSupportMemoryInspectionRequest(requestValue);
-    if (request.signal?.aborted === true)
-        fail("aborted", "$signal");
+export async function inspectWakeflowSupportMemory(workspaceRootValue, supportRootValue, { signal, ...requestValue }) {
+    const request = wakeflowSupportMemoryRequestModel(requestValue, signal);
+    throwIfAborted(request.signal);
     await admitRoots(workspaceRootValue, supportRootValue, request);
     const declaration = request.catalog.declarations.find((entry) => entry.declarationId === `support.${request.surfaceId}.instruction.${request.profile.hostId}`);
     if (declaration === undefined)

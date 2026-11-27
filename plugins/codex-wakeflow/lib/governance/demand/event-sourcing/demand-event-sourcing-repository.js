@@ -1,7 +1,4 @@
-import { types } from "node:util";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
-import { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { computeTaskPackageDigest } from "../../tasking/task-package.js";
 import { createDemandEventSourcingSnapshot, DemandEventSourcingSnapshotError, restoreDemandEventSourcingSnapshot, } from "./demand-event-sourcing-snapshot.js";
 import { computeDemandEventSourcingStoredEventDigest, } from "./demand-event-sourcing-stored-event.js";
@@ -34,48 +31,10 @@ function taskPackageMatchesTargetSummary(taskPackage, target) {
         taskPackage.acceptanceAnchors.length === target.acceptanceAnchorIds.length &&
         taskPackage.acceptanceAnchors.every((anchor, index) => anchor.anchorId === target.acceptanceAnchorIds[index]));
 }
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing Repository input is invalid.",
-    "not-found": "Demand Event Sourcing stream does not exist.",
-    stream: "Demand Event Sourcing stream cannot be rehydrated.",
-    snapshot: "Demand Event Sourcing snapshot cannot be published.",
-    aborted: "Demand Event Sourcing Repository operation was aborted.",
-    "operation-failure": "Demand Event Sourcing Repository operation failed.",
-};
-export class DemandEventSourcingRepositoryError extends Error {
-    name = "DemandEventSourcingRepositoryError";
-    code = "wakeflow-demand-event-sourcing-repository";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingRepositoryError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-repository";
 }
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingRepositoryError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseSignal(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    return record.signal;
-}
+const fail = failWith(DemandEventSourcingRepositoryError);
 function replayCommits(initial, commits) {
     let aggregate = initial;
     for (const [index, commit] of commits.entries()) {
@@ -102,8 +61,6 @@ function targetResultSourceEvent(storedEvent) {
 }
 function mapStoreError(error) {
     if (error instanceof DemandFileEventStoreError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         if (error.reason === "stream-invalid" ||
             error.reason === "stream-changed" ||
             error.reason === "node-policy" ||
@@ -113,8 +70,6 @@ function mapStoreError(error) {
         fail("operation-failure", "$eventStore", error);
     }
     if (error instanceof DemandFileEventSnapshotStoreError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         fail("operation-failure", "$snapshotStore", error);
     }
     throw error;
@@ -123,18 +78,12 @@ export class DemandEventSourcingRepository {
     #eventStore;
     #snapshotStore;
     constructor(root) {
-        if (typeof root !== "object" ||
-            root === null ||
-            types.isProxy(root) ||
-            !(root instanceof RootedDirectory)) {
-            fail("input", "$root");
-        }
         this.#eventStore = new DemandFileEventStore(root);
         this.#snapshotStore = new DemandFileEventSnapshotStore(root);
     }
     /** 正常读取；不存在事件流时返回 `null`，读取过程中绝不创建或修复快照。 */
     async load(options) {
-        const signal = parseSignal(options);
+        const signal = options?.signal;
         // 快照是可重建缓存：并发的检查点刷新会让一次快照目录读取报告
         // stream-changed，此时立即重读一次；仍失败（含崩溃残留的暂存文件）则视为
         // 本次没有可用快照，退回完整重放并以 `snapshotStatus: "invalid"` 报告。
@@ -150,9 +99,8 @@ export class DemandEventSourcingRepository {
                 break;
             }
             catch (error) {
-                if (!(error instanceof DemandFileEventSnapshotStoreError) || error.reason === "aborted") {
+                if (!(error instanceof DemandFileEventSnapshotStoreError))
                     mapStoreError(error);
-                }
                 snapshotStoreFailed = true;
             }
         }
@@ -216,7 +164,7 @@ export class DemandEventSourcingRepository {
     }
     /** 从提交 1 开始完整验证摘要链、事件转换和每一步结果状态。 */
     async audit(options) {
-        const signal = parseSignal(options);
+        const signal = options?.signal;
         let stream;
         try {
             stream = await this.#eventStore.readCommits(signal === undefined ? undefined : { signal });
@@ -237,7 +185,7 @@ export class DemandEventSourcingRepository {
      * verify 的 `artifact-older-than-stream` 门拿它求流里写者版本的最高值（C11 的版本轴）。
      */
     async readWriters(options) {
-        const signal = parseSignal(options);
+        const signal = options?.signal;
         let stream;
         try {
             stream = await this.#eventStore.readCommits(signal === undefined ? undefined : { signal });
@@ -254,7 +202,7 @@ export class DemandEventSourcingRepository {
      * selector；历史数组只提供消费者重建当前投影所需的不可变完整载荷。
      */
     async auditTargetResultHistory(options) {
-        const signal = parseSignal(options);
+        const signal = options?.signal;
         let stream;
         try {
             stream = await this.#eventStore.readCommits(signal === undefined ? undefined : { signal });
@@ -692,18 +640,8 @@ export class DemandEventSourcingRepository {
      * 本查询只为可重建投影提供权威来源；它不读取投影文件，也不把 Aggregate 摘要
      * 反向扩展成 TaskPackage 内容。
      */
-    async findTargetTaskPlannedEvent(taskPackageIdValue, options) {
-        const signal = parseSignal(options);
-        let taskPackageId;
-        try {
-            taskPackageId = parseWakeflowDurableIdOfKind(taskPackageIdValue, "task-package", "$taskPackageId");
-        }
-        catch (error) {
-            if (error instanceof WakeflowDurableIdError) {
-                fail("input", "$taskPackageId", error);
-            }
-            throw error;
-        }
+    async findTargetTaskPlannedEvent(taskPackageId, options) {
+        const signal = options?.signal;
         const found = await this.#findUniqueEvent("tasking.target-task-planned", (event) => event.eventType === "tasking.target-task-planned" &&
             event.data.taskPackage.taskPackageId === taskPackageId, signal);
         if (found === null)
@@ -726,17 +664,8 @@ export class DemandEventSourcingRepository {
         return located;
     }
     /** 从当前聚合（快照加尾部）与身份索引定位（索引不可用时退回完整读取），按投递身份定位唯一 prepared 事件（信封）。 */
-    async findDeliveryPreparedEvent(deliveryIdValue, options) {
-        const signal = parseSignal(options);
-        let deliveryId;
-        try {
-            deliveryId = parseWakeflowDurableIdOfKind(deliveryIdValue, "target-delivery", "$deliveryId");
-        }
-        catch (error) {
-            if (error instanceof WakeflowDurableIdError)
-                fail("input", "$deliveryId", error);
-            throw error;
-        }
+    async findDeliveryPreparedEvent(deliveryId, options) {
+        const signal = options?.signal;
         const found = await this.#findUniqueEvent("delivery.delivery-prepared", (event) => event.eventType === "delivery.delivery-prepared" &&
             event.data.envelope.deliveryId === deliveryId, signal);
         if (found === null)
@@ -762,17 +691,8 @@ export class DemandEventSourcingRepository {
         return located;
     }
     /** 从当前聚合（快照加尾部）与身份索引定位（索引不可用时退回完整读取），按投递身份收集全部 outcome 事件（按流修订号升序）。 */
-    async findDeliveryOutcomeRecordedEvents(deliveryIdValue, options) {
-        const signal = parseSignal(options);
-        let deliveryId;
-        try {
-            deliveryId = parseWakeflowDurableIdOfKind(deliveryIdValue, "target-delivery", "$deliveryId");
-        }
-        catch (error) {
-            if (error instanceof WakeflowDurableIdError)
-                fail("input", "$deliveryId", error);
-            throw error;
-        }
+    async findDeliveryOutcomeRecordedEvents(deliveryId, options) {
+        const signal = options?.signal;
         const aggregate = await this.#currentAggregate(signal);
         if (aggregate === null)
             return Object.freeze([]);
@@ -799,17 +719,8 @@ export class DemandEventSourcingRepository {
         return Object.freeze(located);
     }
     /** 从当前聚合（快照加尾部）与身份索引定位（索引不可用时退回完整读取），按Action/Claim身份定位唯一TargetResult Event。 */
-    async findTargetResultRecordedEvent(claimIdValue, options) {
-        const signal = parseSignal(options);
-        let claimId;
-        try {
-            claimId = parseWakeflowDurableIdOfKind(claimIdValue, "work-claim", "$claimId");
-        }
-        catch (error) {
-            if (error instanceof WakeflowDurableIdError)
-                fail("input", "$claimId", error);
-            throw error;
-        }
+    async findTargetResultRecordedEvent(claimId, options) {
+        const signal = options?.signal;
         const found = await this.#findUniqueEvent("result.target-result-recorded", (event) => event.eventType === "result.target-result-recorded" &&
             event.data.result.delivery.fence.claimId === claimId, signal);
         if (found === null)
@@ -907,17 +818,8 @@ export class DemandEventSourcingRepository {
         return Object.freeze({ aggregate, ...located });
     }
     /** 仅为命令重试解析 `commitId`；普通加载不会因此扫描历史。 */
-    async findCommitById(commitIdValue, options) {
-        const signal = parseSignal(options);
-        let commitId;
-        try {
-            commitId = parseWakeflowDurableIdOfKind(commitIdValue, "demand-event-commit", "$commitId");
-        }
-        catch (error) {
-            if (error instanceof WakeflowDurableIdError)
-                fail("input", "$commitId", error);
-            throw error;
-        }
+    async findCommitById(commitId, options) {
+        const signal = options?.signal;
         const located = await this.#eventStore.readIndex(null, signal === undefined ? undefined : { signal });
         const indexedSequence = located?.index.commits[commitId];
         if (indexedSequence !== undefined) {
@@ -942,10 +844,7 @@ export class DemandEventSourcingRepository {
     }
     /** 按客户端幂等键定位提交：索引 O(1)，索引不可用时回退完整读取。 */
     async findCommitByIdempotencyKey(key, options) {
-        const signal = parseSignal(options);
-        if (typeof key !== "string" || key.length === 0 || key.length > 128) {
-            fail("input", "$idempotencyKey");
-        }
+        const signal = options?.signal;
         const located = await this.#eventStore.readIndex(null, signal === undefined ? undefined : { signal });
         // 幂等键是调用方给的词：只认索引字典的自有键，且值必须是提交序号；`constructor`、
         // `toString`、`__proto__` 这类名字不能把原型上的函数当成序号去读提交（R-ROOT-01）。
@@ -975,15 +874,15 @@ export class DemandEventSourcingRepository {
     }
     /** 持久追加一条已经由决策器和状态演进逻辑完整准备的不可变提交记录。 */
     async appendPreparedCommit(prepared, options) {
-        const signal = parseSignal(options);
+        const signal = options?.signal;
         return this.#eventStore.append(prepared, signal === undefined ? undefined : { signal });
     }
     /** 显式发布当前聚合的不可变检查点；该操作不属于加载副作用。 */
-    async publishSnapshot(aggregateValue, options) {
-        const signal = parseSignal(options);
+    async publishSnapshot(aggregate, options) {
+        const signal = options?.signal;
         let snapshot;
         try {
-            snapshot = createDemandEventSourcingSnapshot(aggregateValue);
+            snapshot = createDemandEventSourcingSnapshot(aggregate);
         }
         catch (error) {
             if (error instanceof DemandEventSourcingSnapshotError) {
@@ -996,8 +895,6 @@ export class DemandEventSourcingRepository {
         }
         catch (error) {
             if (error instanceof DemandFileEventSnapshotStoreError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 fail("snapshot", "$snapshot", error);
             }
             throw error;
@@ -1007,9 +904,9 @@ export class DemandEventSourcingRepository {
      * 追加成功后刷新检查点：发布当前聚合的快照并退休更早的快照（ADR-0005）。
      * 快照是可重建缓存，退休失败只计数。
      */
-    async refreshCheckpoints(aggregateValue, options) {
-        const signal = parseSignal(options);
-        const receipt = await this.publishSnapshot(aggregateValue, signal === undefined ? undefined : { signal });
+    async refreshCheckpoints(aggregate, options) {
+        const signal = options?.signal;
+        const receipt = await this.publishSnapshot(aggregate, signal === undefined ? undefined : { signal });
         let retiredSnapshots = 0;
         try {
             // 常态只退休恰好落到保留窗口之外的那一份；每隔一段做一次清扫兜底。
@@ -1022,11 +919,9 @@ export class DemandEventSourcingRepository {
             }
         }
         catch (error) {
+            // 退休失败只计数，但中止不是失败：照常上抛。
             if (!(error instanceof DemandFileEventSnapshotStoreError))
                 throw error;
-            // 退休失败只计数，但中止不是失败：照常上抛。
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
         }
         return Object.freeze({ snapshot: receipt.disposition, retiredSnapshots });
     }

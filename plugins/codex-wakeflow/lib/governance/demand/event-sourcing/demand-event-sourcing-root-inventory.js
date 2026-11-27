@@ -1,36 +1,17 @@
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { sameFileNodeSnapshot, } from "../../../foundation/filesystem/file-node-snapshot.js";
-import { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
+import { isPrivateDirectory, isPrivateFile, } from "../../../foundation/filesystem/private-node-policy.js";
 import { readStableResourceDirectory, readStableRootDirectory, StableDirectoryReadError, } from "../../../foundation/filesystem/stable-directory-read.js";
-import { ownedByAnotherUser } from "../../../foundation/node/current-user.js";
-import { inspectManagedEvidenceRecordSetInventory, ManagedEvidenceRecordSetInventoryError, } from "../../evidence/managed-evidence-record-set-inventory.js";
+import { inspectManagedEvidenceRecordSetInventory, ManagedEvidenceRecordSetInventoryError, } from "../managed-evidence/managed-evidence-record-set-inventory.js";
 import { MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_FILE_NAME } from "../../evidence/managed-evidence-resource-paths.js";
 import { parseTaskPackageProjectionFileName, TASK_PACKAGE_PROJECTIONS_ROOT_REF, TaskPackageProjectionPathError, } from "../../tasking/task-package-projection-paths.js";
 import { DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, DEMAND_EVENT_SOURCING_ARTIFACTS_ROOT_REF, DEMAND_EVENT_SOURCING_ROOT_REF, DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DEMAND_EVENT_SOURCING_TRANSACTIONS_ROOT_REF, DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, DEMAND_PERMIT_PROMPT_KINDS, DEMAND_PERMIT_PROMPTS_ROOT_REF, DemandEventSourcingPathError, demandPermitPromptKindRootRef, parseDemandEventStreamCommitFileName, parseDemandPermitPromptFileName, parseDemandPermitPromptKind, } from "./demand-event-sourcing-paths.js";
-import { DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, } from "./demand-file-event-store.js";
+import { DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, } from "./demand-file-event-store.js";
 import { classifyDemandStageDirectory, DemandStageDirectoryError } from "./demand-stage-residue.js";
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing root inventory input is invalid.",
-    "root-scope": "Demand Event Sourcing root changed during inventory.",
-    "tree-shape": "Demand Event Sourcing root contains a missing or unknown resource.",
-    "node-policy": "Demand Event Sourcing root resource violates private node policy.",
-    capacity: "Demand Event Sourcing root inventory exceeds its capacity.",
-    "source-changed": "Demand Event Sourcing root inventory changed during observation.",
-    aborted: "Demand Event Sourcing root inventory was aborted.",
-    "operation-failure": "Demand Event Sourcing root inventory failed.",
-};
-export class DemandEventSourcingRootInventoryError extends Error {
-    name = "DemandEventSourcingRootInventoryError";
-    code = "wakeflow-demand-event-sourcing-root-inventory";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingRootInventoryError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-root-inventory";
 }
+const fail = failWith(DemandEventSourcingRootInventoryError);
 const ROOT_NAMES = Object.freeze([
     "artifacts",
     "authority.json",
@@ -45,9 +26,6 @@ const EVENT_SOURCING_NAMES = Object.freeze([
     "snapshots",
 ]);
 const ARTIFACT_NAMES = new Set(["managed-evidence", "permits", "task-packages"]);
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingRootInventoryError(reason, path, cause === undefined ? undefined : { cause });
-}
 function exactNames(read, names, path) {
     if (read.entries.length !== names.length ||
         read.entries.some((entry, index) => entry.name !== names[index])) {
@@ -61,23 +39,14 @@ function assertArtifactNames(read) {
     }
 }
 function assertDirectory(node, path) {
-    if (node.kind !== "directory" ||
-        node.permissionBits !== DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE ||
-        ownedByAnotherUser(node.userId)) {
+    if (!isPrivateDirectory(node))
         fail("node-policy", path);
-    }
 }
 function assertFile(node, path) {
-    if (node.kind !== "file" ||
-        node.permissionBits !== DEMAND_FILE_EVENT_STORE_FILE_MODE ||
-        node.linkCount !== 1n ||
-        ownedByAnotherUser(node.userId)) {
+    if (!isPrivateFile(node))
         fail("node-policy", path);
-    }
 }
 function mapReadError(error, path) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "too-many-entries")
         fail("capacity", path);
     if (error.reason === "source-changed")
@@ -92,8 +61,6 @@ function mapReadError(error, path) {
     fail("operation-failure", path, error);
 }
 function mapManagedEvidenceError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "root-scope")
         fail("root-scope", "$root");
     if (error.reason === "capacity")
@@ -124,35 +91,6 @@ async function readResource(root, ref, maximumEntries, signal, expectedNode) {
             mapReadError(error, `$${ref}`);
         throw error;
     }
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "phase" && key !== "signal") ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal))) ||
-        (record.phase !== undefined &&
-            record.phase !== "healthy" &&
-            record.phase !== "demand-publication" &&
-            record.phase !== "managed-evidence-publication")) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        phase: record.phase === "demand-publication" || record.phase === "managed-evidence-publication"
-            ? record.phase
-            : "healthy",
-        signal: record.signal,
-    });
 }
 function assertEmpty(read, path) {
     assertDirectory(read.directoryNode, path);
@@ -226,14 +164,8 @@ function stageDirectoryMembers(read, path) {
     }
 }
 /** 稳定证明一个 normal-load Demand root 的完整允许集合。 */
-export async function inspectDemandEventSourcingRootInventory(root, options) {
-    if (typeof root !== "object" ||
-        root === null ||
-        types.isProxy(root) ||
-        !(root instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    const { phase, signal } = parseOptions(options);
+export async function inspectDemandEventSourcingRootInventory(root, options = {}) {
+    const { phase = "healthy", signal } = options;
     let before;
     try {
         before = await readStableRootDirectory(root, {

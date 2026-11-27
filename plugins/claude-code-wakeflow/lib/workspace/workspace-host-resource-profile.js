@@ -1,4 +1,7 @@
+import { WAKEFLOW_HOST_IDS, } from "../contracts/vocabulary/wakeflow-host-id.js";
+import { WAKEFLOW_WORKSPACE_HOST_WORKTREE_LAUNCHES, } from "../contracts/vocabulary/wakeflow-host-worktree-launch.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
 /**
  * Wakeflow Workspace：会改变资源矩阵形状的宿主静态画像。
@@ -11,7 +14,6 @@ import { PortableResourcePathError, parsePortableResourcePath, splitPortableReso
  * 规范化后的数据，不得通过 `hostId` 分支重新推导宿主差异。
  */
 export const WAKEFLOW_WORKSPACE_HOST_RESOURCE_PROFILE_KIND = "WakeflowWorkspaceHostResourceProfile";
-export const WAKEFLOW_WORKSPACE_HOST_IDS = Object.freeze(["codex", "claude-code"]);
 export const WAKEFLOW_WORKSPACE_HOST_RESOURCE_SURFACE_NAMES = Object.freeze([
     "windowIdentity",
     "podReceipts",
@@ -22,10 +24,6 @@ export const WAKEFLOW_WORKSPACE_HOST_RESOURCE_SURFACE_NAMES = Object.freeze([
     "helperAsset",
     "runtimeStaleness",
     "runtimeRefresh",
-]);
-export const WAKEFLOW_WORKSPACE_HOST_WORKTREE_LAUNCHES = Object.freeze([
-    "claude-worktree-flag",
-    "git-worktree",
 ]);
 export const WAKEFLOW_WORKSPACE_HOST_ATTACHED_DIRECTORY_MODES = Object.freeze([
     "add-dir-flag",
@@ -43,28 +41,12 @@ export function wakeflowWorkspaceHostLocatorProvider(profile) {
             return "none";
     }
 }
-const ERROR_MESSAGES = {
-    input: "Wakeflow workspace host resource profile is not passive data.",
-    shape: "Wakeflow workspace host resource profile has an invalid shape.",
-    host: "Wakeflow workspace host identity is invalid.",
-    component: "Wakeflow workspace host resource component is invalid.",
-    path: "Wakeflow workspace host resource path is invalid.",
-    surface: "Wakeflow workspace host resource surface is invalid.",
-    contradiction: "Wakeflow workspace host resource facts conflict.",
-};
 /** Host Resource Profile 准入失败的稳定、脱敏错误。 */
-export class WakeflowWorkspaceHostResourceProfileError extends Error {
-    name = "WakeflowWorkspaceHostResourceProfileError";
-    code = "wakeflow-workspace-host-resource-profile";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWorkspaceHostResourceProfileError extends ModuleError {
+    static code = "wakeflow-workspace-host-resource-profile";
 }
-const HOST_ID_SET = new Set(WAKEFLOW_WORKSPACE_HOST_IDS);
+const fail = failWith(WakeflowWorkspaceHostResourceProfileError);
+const HOST_ID_SET = new Set(WAKEFLOW_HOST_IDS);
 const PROFILE_FIELDS = new Set([
     "kind",
     "hostId",
@@ -94,9 +76,6 @@ const WORKTREE_FIELDS = new Set(["launch", "attachedDirectories"]);
 const WORKTREE_LAUNCH_SET = new Set(WAKEFLOW_WORKSPACE_HOST_WORKTREE_LAUNCHES);
 const ATTACHED_DIRECTORY_MODE_SET = new Set(WAKEFLOW_WORKSPACE_HOST_ATTACHED_DIRECTORY_MODES);
 const STATUSLINE_ASSET_FIELDS = new Set(["fileName"]);
-function fail(reason, path, cause) {
-    throw new WakeflowWorkspaceHostResourceProfileError(reason, path, cause === undefined ? undefined : { cause });
-}
 function propertyPath(base, key) {
     const escaped = key.replaceAll("~", "~0").replaceAll("/", "~1");
     return `${base}/${escaped}`;

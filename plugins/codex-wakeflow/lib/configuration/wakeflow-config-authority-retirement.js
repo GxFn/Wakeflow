@@ -1,39 +1,38 @@
-import { parseSha256Digest, Sha256Error } from "../foundation/crypto/sha256.js";
+import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { DurableResourceRenameError, renameResourceDurably, } from "../foundation/filesystem/durable-resource-rename.js";
 import { KernelFileLockError } from "../foundation/filesystem/kernel-file-lock.js";
-import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
+import { RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
+import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
 import { withWorkspaceLock } from "../kernel/workspace-locks.js";
-import { assertCurrentUserWakeflowConfigAuthorityRoot, currentWakeflowConfigAuthorityUserId, parseWakeflowConfigAuthorityReplacementOptions, WakeflowConfigAuthorityReplacementError, wakeflowConfigAuthorityLockOptions, } from "./wakeflow-config-authority-replacement-contract.js";
+import { assertCurrentUserWakeflowConfigAuthorityRoot, currentWakeflowConfigAuthorityUserId, WakeflowConfigAuthorityReplacementError, wakeflowConfigAuthorityLockOptions, } from "./wakeflow-config-authority-replacement-contract.js";
 import { readWakeflowConfigAuthoritySnapshot, readWakeflowDetachedConfigRecord, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, WakeflowConfigAuthoritySnapshotError, } from "./wakeflow-config-authority-snapshot.js";
-const ERROR_MESSAGES = {
-    input: "Wakeflow config authority retirement input is invalid.",
-    "unsupported-platform": "Wakeflow config authority retirement requires POSIX ownership facts.",
-    "root-scope": "Wakeflow config authority retirement lost its workspace root scope.",
-    "root-policy": "Wakeflow config authority retirement requires a current-user workspace root.",
-    source: "Wakeflow config authority retirement source is unavailable.",
-    conflict: "Wakeflow config authority changed before retirement.",
-    "destination-exists": "Wakeflow detached config file already exists beside the config.",
-    lock: "Wakeflow config authority retirement could not take the config lock.",
-    "commit-uncertain": "Wakeflow config authority retirement commit outcome is uncertain.",
-    "retirement-failure": "Wakeflow config authority retirement failed.",
-    aborted: "Wakeflow config authority retirement was aborted.",
-};
+/**
+ * Wakeflow Configuration：Config 权威记录的退役（ADR-0024 的 `retire-config` 终态步）。
+ *
+ * 在 Config 专属短锁内把 `wakeflow.config.json` 原样改名为 `wakeflow.detached.json`：不删、不改
+ * 字节、不改权限，改名后的文件带同一配置摘要，是 status / verify 说"这里曾是 Wakeflow 工作区"
+ * 的证据。幂等：配置文件已不在而退役文件带着期望摘要即 current；配置摘要不等于期望即 conflict；
+ * 两个文件同时在即 destination-exists，由人处置。调用方（维护事务）持有维护 gate。
+ */
+/** 退役的原因；替换合同里同名的原因按原名过桥（mapReplacementContractError），所以要一份运行时清单。 */
+const RETIREMENT_REASONS = [
+    "input",
+    "unsupported-platform",
+    "root-scope",
+    "root-policy",
+    "source",
+    "conflict",
+    "destination-exists",
+    "lock",
+    "commit-uncertain",
+    "retirement-failure",
+];
 /** Config 退役失败的稳定、脱敏错误。 */
-export class WakeflowConfigAuthorityRetirementError extends Error {
-    name = "WakeflowConfigAuthorityRetirementError";
-    code = "wakeflow-config-authority-retirement";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowConfigAuthorityRetirementError extends ModuleError {
+    static code = "wakeflow-config-authority-retirement";
 }
-const REASONS = new Set(Object.keys(ERROR_MESSAGES));
-function fail(reason, path, cause) {
-    throw new WakeflowConfigAuthorityRetirementError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowConfigAuthorityRetirementError);
+const REASONS = new Set(RETIREMENT_REASONS);
 /** 替换合同的准入错误按同名原因过桥，其余归为 retirement-failure。 */
 function mapReplacementContractError(error) {
     if (REASONS.has(error.reason)) {
@@ -41,19 +40,11 @@ function mapReplacementContractError(error) {
     }
     fail("retirement-failure", error.path);
 }
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
 async function configResourceExists(root) {
     try {
-        await root.inspectExistingResource(WAKEFLOW_CONFIG_FILE_REF, "$config");
-        return true;
+        return (await root.inspectResourceOrNull(WAKEFLOW_CONFIG_FILE_REF, "$config")) !== null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return false;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root", error);
         throw error;
@@ -65,8 +56,6 @@ async function readCurrentOrNull(root, signal) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);
             if (error.reason === "source" && !(await configResourceExists(root)))
@@ -82,8 +71,6 @@ async function readDetached(root, signal) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);
             fail("source", "$detached", error);
@@ -92,8 +79,6 @@ async function readDetached(root, signal) {
     }
 }
 function mapRenameError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "destination-exists")
         fail("destination-exists", "$detached");
     if (error.reason === "root-scope")
@@ -110,6 +95,8 @@ async function renameConfigToDetached(root, current, signal) {
         });
     }
     catch (error) {
+        if (error instanceof OperationAbortedError)
+            throw error;
         if (error instanceof DurableResourceRenameError)
             mapRenameError(error);
         fail("retirement-failure", "$config", error);
@@ -138,10 +125,10 @@ async function assertRetirementReadback(root, expected, current, renamed) {
     }
     return after;
 }
-async function retireUnderLock(root, expected, options, expectedUserId, markCommitted) {
-    assertNotAborted(options.signal);
-    const detached = await readDetached(root, options.signal);
-    const current = await readCurrentOrNull(root, options.signal);
+async function retireUnderLock(root, expected, signal, expectedUserId, markCommitted) {
+    throwIfAborted(signal);
+    const detached = await readDetached(root, signal);
+    const current = await readCurrentOrNull(root, signal);
     if (current === null) {
         // 已经退役：只有带着期望摘要的退役文件在，才是"当前"；否则这里不是同一个工作区的终态。
         if (detached === null || detached.configDigest !== expected)
@@ -153,57 +140,45 @@ async function retireUnderLock(root, expected, options, expectedUserId, markComm
     if (detached !== null)
         fail("destination-exists", "$detached");
     await assertCurrentUserWakeflowConfigAuthorityRoot(root, expectedUserId);
-    assertNotAborted(options.signal);
-    const renamed = await renameConfigToDetached(root, current, options.signal);
+    throwIfAborted(signal);
+    const renamed = await renameConfigToDetached(root, current, signal);
     markCommitted();
     const after = await assertRetirementReadback(root, expected, current, renamed);
     return Object.freeze({ disposition: "retired", configDigest: expected, detached: after });
 }
-function parseExpectedDigest(value) {
-    try {
-        return parseSha256Digest(value, "$expectedConfigDigest");
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("input", "$expectedConfigDigest", error);
-        throw error;
-    }
-}
 /** 锁内外的失败归类：自己的错误原样抛，合同错误过桥，锁错误按是否已提交归为 lock 或 commit-uncertain。 */
 function mapRetirementFailure(error, committed) {
-    if (error instanceof WakeflowConfigAuthorityRetirementError)
+    if (error instanceof WakeflowConfigAuthorityRetirementError ||
+        error instanceof OperationAbortedError)
         throw error;
     if (error instanceof WakeflowConfigAuthorityReplacementError) {
         mapReplacementContractError(error);
     }
     if (error instanceof KernelFileLockError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         fail(committed ? "commit-uncertain" : "lock", "$lock");
     }
     fail(committed ? "commit-uncertain" : "retirement-failure", "$config");
 }
-/** 在 Config 专属短锁内把带期望摘要的配置文件改名为退役文件；已退役即幂等 current。 */
-export async function retireWakeflowConfigAuthority(root, expectedConfigDigestValue, options) {
-    if (!(root instanceof RootedDirectory))
-        fail("input", "$root");
-    const expected = parseExpectedDigest(expectedConfigDigestValue);
-    let parsed;
+/**
+ * 在 Config 专属短锁内把带期望摘要的配置文件改名为退役文件；已退役即幂等 current。期望摘要是
+ * 调用方从预览拿到的类型化值。
+ */
+export async function retireWakeflowConfigAuthority(root, expected, options = {}) {
+    const { signal } = options;
     let expectedUserId;
     try {
-        parsed = parseWakeflowConfigAuthorityReplacementOptions(options);
         expectedUserId = currentWakeflowConfigAuthorityUserId();
         await assertCurrentUserWakeflowConfigAuthorityRoot(root, expectedUserId);
     }
     catch (error) {
         mapRetirementFailure(error, false);
     }
-    assertNotAborted(parsed.signal);
+    throwIfAborted(signal);
     let committed = false;
     try {
-        return await withWorkspaceLock(root, "config-authority", () => retireUnderLock(root, expected, parsed, expectedUserId, () => {
+        return await withWorkspaceLock(root, "config-authority", () => retireUnderLock(root, expected, signal, expectedUserId, () => {
             committed = true;
-        }), wakeflowConfigAuthorityLockOptions(parsed));
+        }), wakeflowConfigAuthorityLockOptions(options));
     }
     catch (error) {
         mapRetirementFailure(error, committed);

@@ -1,4 +1,3 @@
-import { types } from "node:util";
 import { threadId } from "node:worker_threads";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../../foundation/filesystem/durable-directory-materialization.js";
 import { createFileCandidateDurably, DurableFileCandidateError, } from "../../../foundation/filesystem/durable-file-candidate.js";
@@ -6,18 +5,18 @@ import { DurableRegularFileLinkError, linkRegularFileWithoutReplacement, } from 
 import { DurableRegularFileSettlementError, settleRegularFileDurability, } from "../../../foundation/filesystem/durable-regular-file-settlement.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import { sameFileNodeIdentity, } from "../../../foundation/filesystem/file-node-snapshot.js";
-import { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
 import { createUuidV4 } from "../../../foundation/identity/uuid-v4.js";
+import { OperationAbortedError } from "../../../foundation/node/abort-signal.js";
 import { observePidOwnerSync, } from "../../../foundation/node/process-instance.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import { isWakeflowError } from "../../../kernel/error.js";
-import { advanceStreamIndex, buildStreamIndex, publishStreamIndex, readLatestStreamIndex, retireStreamIndexAt, retireStreamIndexesBefore, } from "../../../kernel/event-stream/stream-index.js";
+import { advanceStreamIndex, buildStreamIndex, publishStreamIndex, readLatestStreamIndex, retireStreamIndexAt, retireStreamIndexesBefore, } from "./demand-event-stream-index.js";
 import { createDemandEventStreamCommitResourceDeclaration } from "../demand-resource-catalog.js";
 import { DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, DEMAND_EVENT_SOURCING_ROOT_REF, DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, DemandEventSourcingPathError, demandEventAppendCandidateRef, demandEventStreamCommitRef, parseDemandEventAppendCandidateFileName, } from "./demand-event-sourcing-paths.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
-import { assertPreparedDemandEventStreamCommit, computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, parseDemandEventStreamCommit, renderDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
-import { assertDemandFileEventStoreDirectory, assertDemandFileEventStoreFile, DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMIT_BYTES, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, DEMAND_FILE_EVENT_STORE_MAXIMUM_TOTAL_BYTES, DemandFileEventStoreError, failDemandFileEventStore as fail, parseDemandFileEventStoreOptions, sameDemandEventStreamCommit, } from "./demand-file-event-store-contract.js";
+import { assertPreparedDemandEventStreamCommit, computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, renderDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
+import { assertDemandFileEventStoreDirectory, assertDemandFileEventStoreFile, DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMIT_BYTES, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, DEMAND_FILE_EVENT_STORE_MAXIMUM_TOTAL_BYTES, DemandFileEventStoreError, failDemandFileEventStore as fail, sameDemandEventStreamCommit, } from "./demand-file-event-store-contract.js";
 import { assertDemandFileEventAppendAdmissionAgainstPrefix, readAllDemandFileEventCommits, readDemandFileEventCommit, readDemandFileEventCommitAt, readDemandFileEventCommitOrNull, readDemandFileEventCommitsAfter, readDemandFileEventDirectory, } from "./demand-file-event-store-reader.js";
 /** 索引保留的最新检查点数量；更早的索引文件在刷新后退休，每隔一段做一次清扫兜底。 */
 const STREAM_INDEX_RETENTION = 2;
@@ -101,17 +100,11 @@ function candidateOwnerState(address, node) {
 export class DemandFileEventStore {
     #root;
     constructor(root) {
-        if (typeof root !== "object" ||
-            root === null ||
-            types.isProxy(root) ||
-            !(root instanceof RootedDirectory)) {
-            fail("input", "$root");
-        }
         this.#root = root;
     }
     /** 幂等创建文件事件存储自身拥有的五个私有目录（事件溯源根及其四个子目录）。 */
     async initialize(options) {
-        const { signal } = parseDemandFileEventStoreOptions(options);
+        const { signal } = options ?? {};
         for (const ref of [
             DEMAND_EVENT_SOURCING_ROOT_REF,
             DEMAND_EVENT_STREAM_COMMITS_ROOT_REF,
@@ -130,8 +123,6 @@ export class DemandFileEventStore {
                 if (error instanceof DemandFileEventStoreError)
                     throw error;
                 if (error instanceof DurableDirectoryMaterializationError) {
-                    if (error.reason === "aborted")
-                        fail("aborted", "$signal", error);
                     fail("operation-failure", `$${ref}`, error);
                 }
                 throw error;
@@ -139,20 +130,20 @@ export class DemandFileEventStore {
         }
     }
     async readCommits(options) {
-        const { signal } = parseDemandFileEventStoreOptions(options);
+        const { signal } = options ?? {};
         return readAllDemandFileEventCommits(this.#root, signal);
     }
     async readCommitsAfter(cursor, options) {
-        const { signal } = parseDemandFileEventStoreOptions(options);
+        const { signal } = options ?? {};
         return readDemandFileEventCommitsAfter(this.#root, cursor, signal);
     }
     async readCommitAt(sequence, options) {
-        const { signal } = parseDemandFileEventStoreOptions(options);
+        const { signal } = options ?? {};
         return readDemandFileEventCommitAt(this.#root, sequence, signal);
     }
     /** 读取最新可用的身份索引；缺失、损坏或不属于该流时返回 `null`，从不重建。 */
     async readIndex(expectedStreamId, options) {
-        const { signal } = parseDemandFileEventStoreOptions(options);
+        const { signal } = options ?? {};
         return readLatestStreamIndex(this.#root, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, expectedStreamId, signal);
     }
     /**
@@ -236,7 +227,7 @@ export class DemandFileEventStore {
             }
         }
         catch (error) {
-            if (isWakeflowError(error))
+            if (isWakeflowError(error) || error instanceof OperationAbortedError)
                 return;
             throw error;
         }
@@ -251,8 +242,6 @@ export class DemandFileEventStore {
         }
         catch (error) {
             if (error instanceof ExactRegularFileUnlinkError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 fail("cleanup-required", "$candidate", error);
             }
             throw error;
@@ -267,8 +256,6 @@ export class DemandFileEventStore {
         }
         catch (error) {
             if (error instanceof DurableRegularFileSettlementError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 fail("commit-uncertain", "$commit", error);
             }
             throw error;
@@ -276,7 +263,7 @@ export class DemandFileEventStore {
     }
     /** 只读观察已知候选及其所有者；不要求健康清单先准入，供维护预览使用。 */
     async inspectAppendCandidates(options) {
-        const { signal } = parseDemandFileEventStoreOptions(options);
+        const { signal } = options ?? {};
         const inventory = await readDemandFileEventDirectory(this.#root, DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, 256, signal);
         const candidates = inventory.entries.map((entry, index) => {
             let address;
@@ -303,7 +290,7 @@ export class DemandFileEventStore {
         return APPEND_MUTATION_QUEUE.run(this.#root.absolutePath, () => this.#recoverAppendCandidates(options));
     }
     async #recoverAppendCandidates(options) {
-        const { signal } = parseDemandFileEventStoreOptions(options);
+        const { signal } = options ?? {};
         const candidates = await this.inspectAppendCandidates(options);
         for (const [index, candidate] of candidates.entries()) {
             if (candidate.ownerState !== "inactive")
@@ -370,7 +357,7 @@ export class DemandFileEventStore {
         return APPEND_MUTATION_QUEUE.run(this.#root.absolutePath, () => this.#appendUnderProcessGate(preparedValue, options));
     }
     async #appendUnderProcessGate(preparedValue, options) {
-        const { signal } = parseDemandFileEventStoreOptions(options);
+        const { signal } = options ?? {};
         try {
             assertPreparedDemandEventStreamCommit(preparedValue);
         }
@@ -379,7 +366,7 @@ export class DemandFileEventStore {
                 fail("input", "$commit", error);
             throw error;
         }
-        const commit = parseDemandEventStreamCommit(preparedValue.commit);
+        const commit = preparedValue.commit;
         admitCommitPublication(commit);
         const commitRef = demandEventStreamCommitRef(commit.commitSequence);
         const existing = await readDemandFileEventCommitOrNull(this.#root, commitRef, signal);
@@ -410,8 +397,6 @@ export class DemandFileEventStore {
         catch (error) {
             ACTIVE_APPEND_CANDIDATE_TOKENS.delete(ownerToken);
             if (error instanceof DurableFileCandidateError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 if (error.reason === "target-exists") {
                     fail("candidate-conflict", "$candidate", error);
                 }
@@ -429,7 +414,8 @@ export class DemandFileEventStore {
                 })).sourceNode;
             }
             catch (error) {
-                if (!(error instanceof DurableRegularFileLinkError)) {
+                if (!(error instanceof DurableRegularFileLinkError) &&
+                    !(error instanceof OperationAbortedError)) {
                     throw error;
                 }
                 const committed = await readDemandFileEventCommitOrNull(this.#root, commitRef, undefined, [
@@ -441,8 +427,8 @@ export class DemandFileEventStore {
                     if (error.reason === "destination-exists") {
                         fail("concurrency-conflict", "$commit", error);
                     }
-                    if (error.reason === "aborted")
-                        fail("aborted", "$signal", error);
+                    if (error instanceof OperationAbortedError)
+                        throw error;
                     fail("commit-uncertain", "$commit", error);
                 }
                 await this.#settleCommitTarget(commitRef, committed.node, undefined);

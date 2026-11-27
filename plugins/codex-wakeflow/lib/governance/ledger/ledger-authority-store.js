@@ -1,12 +1,6 @@
-import { types } from "node:util";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
-import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { inspectLedgerAuthorityLayout, materializeLedgerAuthorityLayout, } from "./ledger-authority-layout.js";
 import { createLedgerAuthorityMemberReference, loadLedgerAuthorityRecord, parseLedgerAuthorityMemberReference, resolveLoadedLedgerAuthorityMemberReference, } from "./ledger-authority-reader.js";
-import { throwLedgerAuthorityStoreError as fail, isLedgerAbortSignal, LedgerAuthorityStoreError, parseLedgerAuthorityStoreOptions, } from "./ledger-authority-store-contract.js";
 import { publishLedgerAuthorityRecord } from "./ledger-record-publisher.js";
-const LEDGER_MEMBER_REFERENCE_BATCH_MAXIMUM = 32;
 const LEDGER_MEMBER_READ_CONCURRENCY = 8;
 /**
  * Wakeflow Governance / Ledger：需求包权威记录的根作用域门面。
@@ -19,93 +13,34 @@ const LEDGER_MEMBER_READ_CONCURRENCY = 8;
  * 归档。长期记录目录树使用 `0755`、`0644` 权限位；短期事务资源使用 `0700`、
  * `0600` 权限位。
  */
-function parseInitializeOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (record.freshLedger !== true ||
-        Object.keys(record).some((key) => key !== "freshLedger" && key !== "signal") ||
-        (!isLedgerAbortSignal(record.signal) && record.signal !== undefined)) {
-        fail("input", "$options");
-    }
-    return Object.freeze({ signal: record.signal });
-}
 export class LedgerAuthorityStore {
     #root;
     constructor(root) {
-        if (typeof root !== "object" ||
-            root === null ||
-            types.isProxy(root) ||
-            !(root instanceof RootedDirectory)) {
-            fail("input", "$root");
-        }
         this.#root = root;
     }
     /** 为新 Ledger 幂等创建具有分层权限策略的基础目录。 */
     async initialize(options) {
-        const { signal } = parseInitializeOptions(options);
-        await materializeLedgerAuthorityLayout(this.#root, signal);
+        await materializeLedgerAuthorityLayout(this.#root, options.signal);
     }
     /** 只读观察 Ledger 固定容器；不会扫描或解释任何权威记录。 */
     async inspectLayout(options) {
-        const { signal } = parseLedgerAuthorityStoreOptions(options);
-        return inspectLedgerAuthorityLayout(this.#root, signal);
+        return inspectLedgerAuthorityLayout(this.#root, options?.signal);
     }
-    async loadRequirement(requirementIdValue, options) {
-        const { signal } = parseLedgerAuthorityStoreOptions(options);
-        let requirementId;
-        try {
-            requirementId = parseWakeflowDurableIdOfKind(requirementIdValue, "requirement", "$requirementId");
-        }
-        catch (error) {
-            if (error instanceof WakeflowDurableIdError)
-                fail("input", "$requirementId", error);
-            throw error;
-        }
-        return loadLedgerAuthorityRecord(this.#root, requirementId, signal);
+    async loadRequirement(requirementId, options) {
+        return loadLedgerAuthorityRecord(this.#root, requirementId, options?.signal);
     }
     /** 整体发布一条不可变记录目录树，或幂等复用完全一致的已有记录。 */
-    async publish(recordValue, membersValue, options) {
-        const { signal } = parseLedgerAuthorityStoreOptions(options);
-        return publishLedgerAuthorityRecord(this.#root, recordValue, membersValue, signal);
+    async publish(record, membersValue, options) {
+        return publishLedgerAuthorityRecord(this.#root, record, membersValue, options?.signal);
     }
-    async resolveMemberReference(referenceValue, options) {
-        const { signal } = parseLedgerAuthorityStoreOptions(options);
-        const reference = parseLedgerAuthorityMemberReference(referenceValue);
+    async resolveMemberReference(reference, options) {
+        const signal = options?.signal;
         const loaded = await loadLedgerAuthorityRecord(this.#root, reference.recordId, signal);
         return resolveLoadedLedgerAuthorityMemberReference(this.#root, loaded, reference, signal);
     }
     /** 在一次批量解析中，同一不可变记录最多加载一次。 */
-    async resolveMemberReferences(referencesValue, options) {
-        const { signal } = parseLedgerAuthorityStoreOptions(options);
-        let values;
-        try {
-            values = parseDenseArray(referencesValue, LEDGER_MEMBER_REFERENCE_BATCH_MAXIMUM, "$references");
-        }
-        catch (error) {
-            if (error instanceof PassiveOwnDataError)
-                fail("input", "$references", error);
-            throw error;
-        }
-        if (values.length === 0)
-            fail("input", "$references");
-        const references = values.map((value, index) => {
-            try {
-                return parseLedgerAuthorityMemberReference(value);
-            }
-            catch (error) {
-                if (error instanceof LedgerAuthorityStoreError) {
-                    fail("input", `$/references/${index}`, error);
-                }
-                throw error;
-            }
-        });
+    async resolveMemberReferences(references, options) {
+        const signal = options?.signal;
         const loadedByRecord = new Map();
         const prepared = [];
         for (const reference of references) {

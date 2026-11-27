@@ -1,7 +1,8 @@
 import { sameFileNodeIdentity, } from "../foundation/filesystem/file-node-snapshot.js";
 import { parsePortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
+import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryPage, readStableRootDirectoryPage, } from "../foundation/filesystem/stable-directory-read.js";
+import { throwIfAborted } from "../foundation/node/abort-signal.js";
 import { fail } from "./error.js";
 import { hostHookObservationsRootRef } from "./layout.js";
 export const HOST_HOOK_FILE_NAME_PATTERN = /^(\d{8}T\d{9}Z)-(session-start|user-prompt-submit|stop|session-end|turn-complete|notification)-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
@@ -65,20 +66,13 @@ async function visitDirectory(root, ref, visit, options, order = "ascending") {
  * Each directory has bounded pages and a stable snapshot across its pages.
  */
 export async function visitHostHookDirectory(root, hostId, visit, options = {}) {
-    if (options.signal?.aborted === true)
-        fail("io-failure", "aborted", "$signal");
+    throwIfAborted(options.signal);
     const signal = options.signal === undefined ? {} : { signal: options.signal };
     const order = options.order ?? "ascending";
     const rootRef = hostHookObservationsRootRef(hostId);
-    let parent;
-    try {
-        parent = await root.inspectExistingResource(rootRef, "$hooks");
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return;
-        throw error;
-    }
+    const parent = await root.inspectResourceOrNull(rootRef, "$hooks");
+    if (parent === null)
+        return;
     const scoped = await RootedDirectory.open(parent.physicalPath, "$hooks");
     const fromWorkspaceRoot = (entry) => Object.freeze({
         ...entry,

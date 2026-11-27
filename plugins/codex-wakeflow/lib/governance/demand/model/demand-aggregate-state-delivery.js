@@ -1,8 +1,7 @@
 import { wakeflowRearmablePhase, wakeflowTargetPhaseAdmission, } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { DeliveryEnvelopeError, deliveryPurpose, parseDeliveryEnvelope, } from "../../delivery/delivery-envelope.js";
-import { DeliveryOutcomeError, parseDeliveryOutcome, } from "../../delivery/delivery-outcome.js";
-import { DELIVERY_REARM_LIMIT, DeliveryRearmError, parseDeliveryRearm, } from "../../delivery/delivery-rearm.js";
+import { deliveryPurpose } from "../../delivery/delivery-envelope.js";
+import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
 import { assertRerunTestExecutionAttemptFollows, TestExecutionAttemptError, } from "../../testing/test-execution-attempt.js";
 import { fail, lastTestAttempt, } from "./demand-aggregate-state-model.js";
 import { parseDemandAggregateState, TEST_ATTEMPT_LIMIT } from "./demand-aggregate-state-wire.js";
@@ -222,18 +221,7 @@ function assertImplementationDeliveryAdmitted(target, envelope) {
         fail("transition", "$/targetTasks");
     }
 }
-export function prepareDeliveryInDemandAggregateState(currentValue, envelopeValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let envelope;
-    try {
-        envelope = parseDeliveryEnvelope(envelopeValue);
-    }
-    catch (error) {
-        if (error instanceof DeliveryEnvelopeError) {
-            fail("delivery-envelope", "$envelope", error);
-        }
-        throw error;
-    }
+export function prepareDeliveryInDemandAggregateState(current, envelope) {
     const target = current.targetTasks.find((entry) => entry.targetTaskId === envelope.target.targetTaskId);
     if (current.lifecycle !== "active" ||
         current.awaitingDecision !== undefined ||
@@ -299,18 +287,7 @@ function phaseForDisposition(workType, disposition) {
  * `delivery.delivery-outcome-recorded.v1` 使用的纯状态转换。首次处置来自
  * delivery-prepared；indeterminate 之后允许再记一次（hook 记录到达或 Controller 显式解决）。
  */
-export function recordDeliveryOutcomeInDemandAggregateState(currentValue, outcomeValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let outcome;
-    try {
-        outcome = parseDeliveryOutcome(outcomeValue);
-    }
-    catch (error) {
-        if (error instanceof DeliveryOutcomeError) {
-            fail("delivery-outcome", "$outcome", error);
-        }
-        throw error;
-    }
+export function recordDeliveryOutcomeInDemandAggregateState(current, outcome) {
     const candidates = deliveryBearingTargets(current).filter((entry) => entry.currentDelivery.deliveryId === outcome.deliveryId);
     const target = candidates.length === 1 ? candidates[0] : undefined;
     if (target === undefined ||
@@ -352,17 +329,7 @@ export function recordDeliveryOutcomeInDemandAggregateState(currentValue, outcom
     });
 }
 /** `delivery.delivery-rearmed.v1` 使用的纯状态转换：同一信封、新声明与围栏、代际加一。 */
-export function rearmDeliveryInDemandAggregateState(currentValue, rearmValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let rearm;
-    try {
-        rearm = parseDeliveryRearm(rearmValue);
-    }
-    catch (error) {
-        if (error instanceof DeliveryRearmError)
-            fail("delivery-rearm", "$rearm", error);
-        throw error;
-    }
+export function rearmDeliveryInDemandAggregateState(current, rearm) {
     const candidates = deliveryBearingTargets(current).filter((entry) => entry.currentDelivery.deliveryId === rearm.deliveryId);
     const target = candidates.length === 1 ? candidates[0] : undefined;
     // rearmedAt 只保留来源时钟的审计事实；因果关系由处置摘要、围栏与追加 CAS 建立。

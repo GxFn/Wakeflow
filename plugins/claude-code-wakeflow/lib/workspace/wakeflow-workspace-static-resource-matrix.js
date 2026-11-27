@@ -1,18 +1,15 @@
-import { types } from "node:util";
 import { WAKEFLOW_CONFIG_RESOURCE_CATALOG } from "../configuration/wakeflow-config-resource-catalog.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error } from "../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { WAKEFLOW_DEMAND_STATIC_RESOURCE_CATALOG } from "../governance/demand/demand-resource-catalog.js";
 import { WAKEFLOW_LEDGER_STATIC_RESOURCE_CATALOG } from "../governance/ledger/ledger-resource-catalog.js";
-import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "./maintenance/wakeflow-maintenance-resource-catalog.js";
-import { WAKEFLOW_MANAGED_INTEGRATION_STATIC_RESOURCE_CATALOG } from "./managed-integration/wakeflow-managed-integration-resource-catalog.js";
+import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "./wakeflow-maintenance-resource-catalog.js";
+import { WAKEFLOW_MANAGED_INTEGRATION_STATIC_RESOURCE_CATALOG } from "./wakeflow-managed-integration-resource-catalog.js";
 import { WAKEFLOW_ACTIVE_STATIC_RESOURCE_CATALOG, WAKEFLOW_REQUIREMENT_BOARD_STATIC_RESOURCE_CATALOG, } from "./wakeflow-active-static-resource-catalog.js";
 import { WORK_CLAIMS_ROOT_RESOURCE_DECLARATION } from "./wakeflow-shared-coordination-layout.js";
 import { createWakeflowWorkspaceHostResourceCatalog } from "./workspace-host-resource-catalog.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WAKEFLOW_WORKSPACE_HOST_IDS, } from "./workspace-host-resource-profile.js";
 import { WAKEFLOW_HOST_RUNTIME_STATIC_RESOURCE_CATALOG } from "./workspace-host-runtime-resource-catalog.js";
-import { parseWakeflowWorkspaceResourceDeclaration, WAKEFLOW_WORKSPACE_RESOURCE_FAMILIES, WakeflowWorkspaceResourceDeclarationError, } from "./workspace-resource-declaration.js";
+import { parseWakeflowWorkspaceResourceDeclaration, } from "../kernel/workspace-resource-declaration.js";
 import { WAKEFLOW_SHARED_RUNTIME_STATIC_RESOURCE_CATALOG } from "./workspace-shared-runtime-resource-catalog.js";
 /**
  * Wakeflow Workspace：静态资源矩阵。
@@ -23,26 +20,11 @@ import { WAKEFLOW_SHARED_RUNTIME_STATIC_RESOURCE_CATALOG } from "./workspace-sha
  * 后续布局上下文，不会成为本静态矩阵的隐式输入。
  */
 export const WAKEFLOW_WORKSPACE_STATIC_RESOURCE_MATRIX_KIND = "WakeflowWorkspaceStaticResourceMatrix";
-const ERROR_MESSAGES = {
-    input: "Wakeflow static resource matrix input is invalid.",
-    scope: "Wakeflow static resource declaration has an invalid scope.",
-    "declaration-id-collision": "Wakeflow static resource declaration identity is duplicated.",
-    "placement-collision": "Wakeflow static resources occupy the same logical placement.",
-    digest: "Wakeflow static resource matrix digest is invalid.",
-    query: "Wakeflow static resource matrix query is invalid.",
-};
 /** 静态资源矩阵组合或唯一性准入失败的稳定、脱敏错误。 */
-export class WakeflowWorkspaceStaticResourceMatrixError extends Error {
-    name = "WakeflowWorkspaceStaticResourceMatrixError";
-    code = "wakeflow-workspace-static-resource-matrix";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWorkspaceStaticResourceMatrixError extends ModuleError {
+    static code = "wakeflow-workspace-static-resource-matrix";
 }
+const fail = failWith(WakeflowWorkspaceStaticResourceMatrixError);
 const SHARED_STATIC_RESOURCE_CATALOG = Object.freeze([
     ...WAKEFLOW_CONFIG_RESOURCE_CATALOG,
     ...WAKEFLOW_ACTIVE_STATIC_RESOURCE_CATALOG,
@@ -55,8 +37,6 @@ const SHARED_STATIC_RESOURCE_CATALOG = Object.freeze([
     ...WAKEFLOW_HOST_RUNTIME_STATIC_RESOURCE_CATALOG,
     ...WAKEFLOW_SHARED_RUNTIME_STATIC_RESOURCE_CATALOG,
 ]);
-const RESOURCE_FAMILY_SET = new Set(WAKEFLOW_WORKSPACE_RESOURCE_FAMILIES);
-const HOST_ID_SET = new Set(WAKEFLOW_WORKSPACE_HOST_IDS);
 function compareDeclarationIds(left, right) {
     return left.declarationId < right.declarationId
         ? -1
@@ -66,9 +46,6 @@ function compareDeclarationIds(left, right) {
 }
 function sortedDeclarations(declarations) {
     return Object.freeze([...declarations].sort(compareDeclarationIds));
-}
-function fail(reason, path, cause) {
-    throw new WakeflowWorkspaceStaticResourceMatrixError(reason, path, cause === undefined ? undefined : { cause });
 }
 function logicalRootKey(placement) {
     const root = placement.root;
@@ -136,21 +113,6 @@ function assertPlacementTopology(declarations) {
         }
     }
 }
-function admitParsedDeclarations(shared, host) {
-    const all = [...shared, ...host];
-    const declarationIds = new Set();
-    for (const declaration of all) {
-        if (declarationIds.has(declaration.declarationId)) {
-            fail("declaration-id-collision", "$/declarations");
-        }
-        declarationIds.add(declaration.declarationId);
-    }
-    assertPlacementTopology(all);
-    return Object.freeze({
-        shared: sortedDeclarations(shared),
-        all: sortedDeclarations(all),
-    });
-}
 function admitDeclarations(sharedValues, hostValues) {
     const shared = sharedValues.map((value, index) => {
         const declaration = parseWakeflowWorkspaceResourceDeclaration(value);
@@ -166,7 +128,19 @@ function admitDeclarations(sharedValues, hostValues) {
         }
         return declaration;
     });
-    return admitParsedDeclarations(shared, host);
+    const all = [...shared, ...host];
+    const declarationIds = new Set();
+    for (const declaration of all) {
+        if (declarationIds.has(declaration.declarationId)) {
+            fail("declaration-id-collision", "$/declarations");
+        }
+        declarationIds.add(declaration.declarationId);
+    }
+    assertPlacementTopology(all);
+    return Object.freeze({
+        shared: sortedDeclarations(shared),
+        all: sortedDeclarations(all),
+    });
 }
 function sharedDigest(declarations) {
     return computeCanonicalJsonSha256Digest({
@@ -182,8 +156,7 @@ function matrixDigest(hostId, declarations) {
     });
 }
 /** 为一个严格 Host Profile 编译纯只读的静态 Workspace 资源矩阵。 */
-export function createWakeflowWorkspaceStaticResourceMatrix(profileValue) {
-    const profile = parseWakeflowWorkspaceHostResourceProfile(profileValue);
+export function createWakeflowWorkspaceStaticResourceMatrix(profile) {
     const admitted = admitDeclarations(SHARED_STATIC_RESOURCE_CATALOG, createWakeflowWorkspaceHostResourceCatalog(profile));
     return Object.freeze({
         kind: WAKEFLOW_WORKSPACE_STATIC_RESOURCE_MATRIX_KIND,
@@ -193,96 +166,7 @@ export function createWakeflowWorkspaceStaticResourceMatrix(profileValue) {
         declarations: admitted.all,
     });
 }
-/**
- * 严格重验静态矩阵的声明、排序、唯一性和两个摘要，并返回解除别名的冻结副本。
- */
-export function parseWakeflowWorkspaceStaticResourceMatrix(value) {
-    if (typeof value !== "object" || value === null || types.isProxy(value)) {
-        fail("input", "$matrix");
-    }
-    let record;
-    let declarationValues;
-    try {
-        record = parsePlainRecord(value, "$matrix");
-        declarationValues = parseDenseArray(record.declarations, 10_000, "$matrix.declarations");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$matrix", error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if (keys.length !== 5 ||
-        keys[0] !== "declarations" ||
-        keys[1] !== "hostId" ||
-        keys[2] !== "kind" ||
-        keys[3] !== "matrixDigest" ||
-        keys[4] !== "sharedDigest" ||
-        record.kind !== WAKEFLOW_WORKSPACE_STATIC_RESOURCE_MATRIX_KIND ||
-        typeof record.hostId !== "string" ||
-        !HOST_ID_SET.has(record.hostId)) {
-        fail("input", "$matrix");
-    }
-    let suppliedSharedDigest;
-    let suppliedMatrixDigest;
-    try {
-        suppliedSharedDigest = parseSha256Digest(record.sharedDigest, "$matrix.sharedDigest");
-        suppliedMatrixDigest = parseSha256Digest(record.matrixDigest, "$matrix.matrixDigest");
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("input", error.path, error);
-        throw error;
-    }
-    const parsedDeclarations = declarationValues.map((declaration, index) => {
-        try {
-            return parseWakeflowWorkspaceResourceDeclaration(declaration);
-        }
-        catch (error) {
-            if (error instanceof WakeflowWorkspaceResourceDeclarationError) {
-                fail("input", `$/declarations/${index}`, error);
-            }
-            throw error;
-        }
-    });
-    const admitted = admitParsedDeclarations(parsedDeclarations.filter((entry) => entry.scope === "host-neutral"), parsedDeclarations.filter((entry) => entry.scope === "current-host"));
-    if (parsedDeclarations.length !== admitted.all.length ||
-        parsedDeclarations.some((entry, index) => entry.declarationId !== admitted.all[index]?.declarationId)) {
-        fail("input", "$matrix.declarations");
-    }
-    const hostId = record.hostId;
-    if (sharedDigest(admitted.shared) !== suppliedSharedDigest ||
-        matrixDigest(hostId, admitted.all) !== suppliedMatrixDigest) {
-        fail("digest", "$matrix");
-    }
-    return Object.freeze({
-        kind: WAKEFLOW_WORKSPACE_STATIC_RESOURCE_MATRIX_KIND,
-        hostId,
-        sharedDigest: suppliedSharedDigest,
-        matrixDigest: suppliedMatrixDigest,
-        declarations: admitted.all,
-    });
-}
-function queryText(value, path) {
-    if (typeof value !== "string" || value.length === 0) {
-        fail("query", path);
-    }
-    return value;
-}
 /** 按全局声明 ID 查找一个静态资源；不存在时返回 `null`。 */
-export function findWakeflowWorkspaceStaticResourceByDeclarationId(matrix, declarationIdValue) {
-    const declarationId = queryText(declarationIdValue, "$/declarationId");
+export function findWakeflowWorkspaceStaticResourceByDeclarationId(matrix, declarationId) {
     return matrix.declarations.find((entry) => entry.declarationId === declarationId) ?? null;
-}
-/** 按资源 family 返回保持矩阵顺序的新冻结数组。 */
-export function selectWakeflowWorkspaceStaticResourcesByFamily(matrix, familyValue) {
-    const family = queryText(familyValue, "$/family");
-    if (!RESOURCE_FAMILY_SET.has(family))
-        fail("query", "$/family");
-    return Object.freeze(matrix.declarations.filter((entry) => entry.family === family));
-}
-/** 按职责所有者 ID 返回保持矩阵顺序的新冻结数组。 */
-export function selectWakeflowWorkspaceStaticResourcesByOwner(matrix, ownerIdValue) {
-    const ownerId = queryText(ownerIdValue, "$/ownerId");
-    return Object.freeze(matrix.declarations.filter((entry) => entry.ownerId === ownerId));
 }

@@ -1,36 +1,21 @@
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createUuidV4, parseUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
 import { WAKEFLOW_DURABLE_ID_KINDS, } from "../generated/identity/wakeflow-durable-id-kind.generated.js";
 /** 对外转交 Schema 派生词汇；本模块不保存第二份类别清单。 */
 export { WAKEFLOW_DURABLE_ID_KINDS };
 const WAKEFLOW_DURABLE_ID_KIND_SET = new Set(WAKEFLOW_DURABLE_ID_KINDS);
-const ERROR_MESSAGES = {
-    format: "Wakeflow durable ID must match <known kind>_<canonical lowercase UUID v4>.",
-    "kind-unknown": "Wakeflow durable ID kind is not part of the closed durable identity vocabulary.",
-    "uuid-format": "Wakeflow durable ID contains an invalid UUID v4 component.",
-    "kind-mismatch": "Wakeflow durable ID kind does not match the expected kind.",
-};
 /**
  * Wakeflow 持久身份词法失败的稳定错误。
  *
  * 错误不回显 ID、UUID 或未知类别。底层随机源失败仍保持 `UuidV4Error`，不会被
  * 伪装成本层的格式错误。
  */
-export class WakeflowDurableIdError extends Error {
-    name = "WakeflowDurableIdError";
-    code = "wakeflow-durable-id";
-    reason;
-    path;
-    constructor(reason, path) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowDurableIdError extends ModuleError {
+    static code = "wakeflow-durable-id";
 }
+const fail = failWith(WakeflowDurableIdError);
 function normalizeErrorPath(path) {
     return typeof path === "string" && path.length > 0 ? path : "$";
-}
-function fail(reason, path) {
-    throw new WakeflowDurableIdError(reason, path);
 }
 function isWakeflowDurableIdKind(value) {
     return typeof value === "string" && WAKEFLOW_DURABLE_ID_KIND_SET.has(value);

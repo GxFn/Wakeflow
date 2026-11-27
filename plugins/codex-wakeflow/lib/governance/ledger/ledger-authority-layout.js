@@ -1,6 +1,7 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
-import { isRootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { currentUserIdOrNull } from "../../foundation/node/current-user.js";
 import { LEDGER_ARCHIVES_ROOT_REF, LEDGER_REQUIREMENTS_ROOT_REF, LEDGER_TRANSACTIONS_ROOT_REF, } from "./ledger-authority-paths.js";
 import { LEDGER_DURABLE_DIRECTORY_MODE, LEDGER_TRANSACTION_DIRECTORY_MODE, } from "./ledger-authority-storage-policy.js";
@@ -37,17 +38,20 @@ export const LEDGER_AUTHORITY_LAYOUT_DIGEST = computeCanonicalJsonSha256Digest({
     schemaVersion: 1,
     declarations: WAKEFLOW_LEDGER_STATIC_RESOURCE_CATALOG,
 });
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
 async function inspectEntry(root, policy) {
     try {
-        const resource = await root.inspectExistingResource(policy.resourcePath, `$layout/${policy.resourcePath}`);
+        const resource = await root.inspectResourceOrNull(policy.resourcePath, `$layout/${policy.resourcePath}`);
+        if (resource === null) {
+            return Object.freeze({
+                resourcePath: policy.resourcePath,
+                expectedMode: policy.mode,
+                status: "absent",
+                observedKind: null,
+                observedMode: null,
+                deviceId: null,
+                inodeId: null,
+            });
+        }
         const userId = currentUserIdOrNull();
         const current = resource.node.kind === "directory" &&
             resource.node.permissionBits === policy.mode &&
@@ -63,17 +67,6 @@ async function inspectEntry(root, policy) {
         });
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return Object.freeze({
-                resourcePath: policy.resourcePath,
-                expectedMode: policy.mode,
-                status: "absent",
-                observedKind: null,
-                observedMode: null,
-                deviceId: null,
-                inodeId: null,
-            });
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root", error);
         throw error;
@@ -81,8 +74,7 @@ async function inspectEntry(root, policy) {
 }
 /** 只读检查 Ledger 根内三个固定容器，不扫描不可变记录目录。 */
 export async function inspectLedgerAuthorityLayout(rootValue, signal) {
-    assertRoot(rootValue);
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     try {
         await rootValue.assertCurrent("$root");
     }
@@ -92,7 +84,7 @@ export async function inspectLedgerAuthorityLayout(rootValue, signal) {
         throw error;
     }
     const entries = Object.freeze(await Promise.all(LEDGER_AUTHORITY_LAYOUT_POLICIES.map((policy) => inspectEntry(rootValue, policy))));
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     try {
         await rootValue.assertCurrent("$root");
     }
@@ -119,8 +111,7 @@ export async function inspectLedgerAuthorityLayout(rootValue, signal) {
 }
 /** 幂等物化固定容器并以只读观察复验最终布局。 */
 export async function materializeLedgerAuthorityLayout(rootValue, signal) {
-    assertRoot(rootValue);
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     try {
         for (const policy of LEDGER_AUTHORITY_LAYOUT_POLICIES) {
             await materializeDirectoryPath(rootValue, policy.resourcePath, {
@@ -131,8 +122,6 @@ export async function materializeLedgerAuthorityLayout(rootValue, signal) {
     }
     catch (error) {
         if (error instanceof DurableDirectoryMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("operation-failure", "$initialize", error);
         }
         throw error;

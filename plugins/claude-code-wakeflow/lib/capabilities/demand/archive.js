@@ -7,7 +7,7 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
-import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
+import { readDeterministicJsonFileOrNull } from "../../foundation/filesystem/deterministic-json-file.js";
 import { materializeDirectoryPath } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { createDirectoryTreeCandidateDurably } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
 import { retireDirectoryTreeCandidateDurably } from "../../foundation/filesystem/durable-directory-tree-candidate-retirement.js";
@@ -15,18 +15,18 @@ import { publishDirectoryTreeCandidateDurably } from "../../foundation/filesyste
 import { settleObservedResourceEntry } from "../../foundation/filesystem/durable-resource-entry-settlement.js";
 import { renameResourceDurably } from "../../foundation/filesystem/durable-resource-rename.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { removeRootedDirectoryTree } from "../../foundation/filesystem/rooted-directory-tree-removal.js";
-import { readStableResourceDirectory } from "../../foundation/filesystem/stable-directory-read.js";
+import { readStableResourceDirectory, readStableResourceDirectoryOrNull, } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFile } from "../../foundation/filesystem/stable-file-read.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { readStableResourceTree, readStableRootResourceTree, } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { decodeUtf8, encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
 import { DEMAND_REBUILDABLE_DIRECTORY_REFS } from "../../governance/demand/demand-interruption.js";
-import { demandFinalRootRef } from "../../governance/demand/publication/demand-publication-paths.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
-import { demandArchiveRef, demandArchivesRootRef, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, } from "../../kernel/layout.js";
+import { fail, failIo, WakeflowError } from "../../kernel/error.js";
+import { demandArchiveRef, demandArchivesRootRef, demandFinalRootRef, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, } from "../../kernel/layout.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
 import { ARCHIVE_EXCLUDED_PREFIXES, computePayloadTreeDigest, isArchivePayloadPath, } from "./decide.js";
 const ARCHIVE_DIRECTORY_MODE = 0o755;
@@ -68,23 +68,17 @@ export function mapFoundationError(error, label, path) {
     if (error instanceof WakeflowError)
         throw error;
     const reason = reasonOf(error);
-    if (reason === null)
+    if (reason === null || error instanceof OperationAbortedError)
         throw error;
-    if (reason === "aborted")
-        fail("io-failure", "aborted", "$signal", { cause: error });
     if (reason === "source-changed" ||
         reason === "stream-changed" ||
         reason === "observation-changed") {
         fail("concurrency-conflict", `${label}-${reason}`, path, { cause: error, retryable: true });
     }
-    fail("io-failure", `${label}-${reason}`, path, { cause: error });
+    failIo(label, path, error);
 }
 export function signalOptions(signal) {
     return signal === undefined ? {} : { signal };
-}
-function isNotFound(error) {
-    return ((error instanceof RootedDirectoryError && error.reason === "resource-not-found") ||
-        reasonOf(error) === "not-found");
 }
 /** 稳定读取 Demand 根的完整树；只允许普通文件与目录，负载排除可重建检查点。 */
 export async function readDemandRootSnapshot(demandRoot, signal) {
@@ -190,15 +184,15 @@ function renderJson(value, path) {
 async function readArchiveManifest(ledgerRoot, archiveRef, signal) {
     const ref = parsePortableResourcePath(`${archiveRef}/${MANIFEST_FILE_NAME}`, "$archive");
     try {
-        const read = await readDeterministicJsonFile(ledgerRoot, ref, {
+        const read = await readDeterministicJsonFileOrNull(ledgerRoot, ref, {
             maximumBytes: MANIFEST_MAXIMUM_BYTES,
             ...signalOptions(signal),
         });
-        return parseArchiveManifest(read.value, `$archive/${MANIFEST_FILE_NAME}`);
+        return read === null
+            ? null
+            : parseArchiveManifest(read.value, `$archive/${MANIFEST_FILE_NAME}`);
     }
     catch (error) {
-        if (isNotFound(error))
-            return null;
         mapFoundationError(error, "archive-manifest-read", "$archive");
     }
 }
@@ -316,16 +310,16 @@ export async function sealDemandArchive(ledgerRoot, input, signal) {
 export async function findLatestDemandArchive(ledgerRoot, demandId, signal) {
     let listing;
     try {
-        listing = await readStableResourceDirectory(ledgerRoot, demandArchivesRootRef(demandId), {
+        listing = await readStableResourceDirectoryOrNull(ledgerRoot, demandArchivesRootRef(demandId), {
             maximumEntries: MAXIMUM_ARCHIVES_PER_DEMAND,
             ...signalOptions(signal),
         });
     }
     catch (error) {
-        if (isNotFound(error))
-            return null;
         mapFoundationError(error, "archive-list", "$archive");
     }
+    if (listing === null)
+        return null;
     const names = listing.entries
         .filter((entry) => entry.node.kind === "directory" && ARCHIVE_NAME_PATTERN.test(entry.name))
         .map((entry) => entry.name)
@@ -371,12 +365,10 @@ export async function readArchivePayload(ledgerRoot, archiveRef, signal) {
 }
 async function demandRootExists(workspaceRoot, demandId) {
     try {
-        await workspaceRoot.inspectExistingResource(demandFinalRootRef(demandId), "$demandRoot");
-        return true;
+        return ((await workspaceRoot.inspectResourceOrNull(demandFinalRootRef(demandId), "$demandRoot")) !==
+            null);
     }
     catch (error) {
-        if (isNotFound(error))
-            return false;
         mapFoundationError(error, "demand-root-inspect", "$demandRoot");
     }
 }
@@ -535,7 +527,7 @@ async function listCurrentDirectory(workspaceRoot, signal) {
             const reason = reasonOf(error);
             if (reason === "source-changed" && attempt < CURRENT_DIRECTORY_READ_ATTEMPTS)
                 continue;
-            if (reason === "source-changed" || reason === "aborted") {
+            if (reason === "source-changed" || error instanceof OperationAbortedError) {
                 mapFoundationError(error, "demand-root-remove", "$demandRoot");
             }
             fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
@@ -562,8 +554,8 @@ async function removeRetiredDemandRoots(workspaceRoot, demandId, signal, ownerOf
         }
     }
     catch (error) {
-        if (reasonOf(error) === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
+        if (error instanceof OperationAbortedError)
+            throw error;
         fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
     }
     return removed;
@@ -583,7 +575,7 @@ async function settleRetiredDemandRoot(workspaceRoot, demandId, signal) {
     }
     catch (error) {
         const reason = reasonOf(error);
-        if (reason === "observation-changed" || reason === "aborted") {
+        if (reason === "observation-changed" || error instanceof OperationAbortedError) {
             mapFoundationError(error, "demand-root-remove", "$demandRoot");
         }
         fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
@@ -606,8 +598,8 @@ async function renameToRetiredDemandRoot(workspaceRoot, demandId, expectedSource
                 retryable: true,
             });
         }
-        if (reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
+        if (error instanceof OperationAbortedError)
+            throw error;
         fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
     }
     return retired;
@@ -631,11 +623,12 @@ async function renameToRetiredDemandRoot(workspaceRoot, demandId, expectedSource
 export async function retireDemandRoot(workspaceRoot, demandId, expectedPayloadTreeDigest, signal, options = {}) {
     let observation;
     try {
-        observation = await workspaceRoot.inspectExistingResource(demandFinalRootRef(demandId), "$demandRoot");
+        observation = await workspaceRoot.inspectResourceOrNull(demandFinalRootRef(demandId), "$demandRoot");
     }
     catch (error) {
-        if (!isNotFound(error))
-            mapFoundationError(error, "demand-root-inspect", "$demandRoot");
+        mapFoundationError(error, "demand-root-inspect", "$demandRoot");
+    }
+    if (observation === null) {
         await settleRetiredDemandRoot(workspaceRoot, demandId, signal);
         return "absent";
     }

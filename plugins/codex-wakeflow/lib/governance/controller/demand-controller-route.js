@@ -1,7 +1,7 @@
 import { WAKEFLOW_IMPLEMENTATION_TARGET_PHASE_RULES, } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { DELIVERY_REARM_LIMIT } from "../delivery/delivery-rearm.js";
-import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from "../review/demand-post-acceptance-route.js";
+import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from "../demand/demand-post-acceptance-route.js";
 /**
  * Wakeflow Governance / Controller：从现有领域读模型组合出的当前责任前沿。
  *

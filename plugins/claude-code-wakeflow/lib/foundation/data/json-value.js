@@ -1,3 +1,4 @@
+import { failWith, ModuleError } from "../error/module-error.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "./passive-own-data.js";
 /**
  * Wakeflow Foundation / Data：递归 JSON 值准入。
@@ -13,56 +14,31 @@ import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "./passi
 /** 根值深度为 0；深度 128 的成员仍被接受。 */
 export const JSON_VALUE_MAXIMUM_DEPTH = 128;
 const JAVASCRIPT_MAXIMUM_ARRAY_LENGTH = 0xffff_ffff;
-const ERROR_MESSAGES = {
-    "unsupported-type": "The value is not part of the JSON data model.",
-    "non-finite-number": "JSON numbers must be finite IEEE 754 values.",
-    "negative-zero": "Negative zero is not accepted as Wakeflow JSON data.",
-    "lone-surrogate": "JSON strings must not contain lone Unicode surrogates.",
-    cycle: "JSON values must not contain circular references.",
-    "maximum-depth": "The JSON value exceeds the structural depth limit.",
-    "invalid-container": "The JSON container is not structurally valid.",
-    proxy: "Proxy values are not accepted as JSON data.",
-    "record-prototype": "JSON objects require a plain or null prototype.",
-    "symbol-key": "JSON containers must not contain symbol-keyed properties.",
-    "non-enumerable-property": "JSON containers must not contain hidden properties.",
-    "accessor-property": "JSON containers must not contain accessor properties.",
-    "array-prototype": "JSON arrays require the standard Array prototype.",
-    "array-slot": "JSON arrays must be dense own-data arrays.",
-    "array-extra-property": "JSON arrays must not contain additional own properties.",
-};
-const PASSIVE_REASON_MAP = {
+/**
+ * 被动读取的失败在这里能出现的那几种。`parseValue` 只把对象交给 `parsePlainRecord`、只把数组交给
+ * 上限为数组最大长度的 `parseDenseArray`，也不做属性选择，所以 `value-type`、`array-length` 与
+ * `property-selection` 不会出现；真出现了，被动读取的错误原样上抛，不改写成 JSON 值的分类。
+ */
+const PASSIVE_REASON_MAP = Object.freeze({
     proxy: "proxy",
-    "value-type": "invalid-container",
     "record-prototype": "record-prototype",
     "symbol-key": "symbol-key",
     "non-enumerable-property": "non-enumerable-property",
     "accessor-property": "accessor-property",
-    "property-selection": "invalid-container",
     "array-prototype": "array-prototype",
-    "array-length": "invalid-container",
     "array-slot": "array-slot",
     "array-extra-property": "array-extra-property",
-};
+});
 /**
  * JSON 值准入的稳定错误。
  *
  * 错误只暴露能力代码、失败分类和结构路径；原始成员值与下层异常消息不会进入
  * 公共字段，领域职责所有者可据此映射自己的错误合同。
  */
-export class JsonValueError extends Error {
-    name = "JsonValueError";
-    code = "wakeflow-json-value";
-    reason;
-    path;
-    constructor(reason, path) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
-    }
+export class JsonValueError extends ModuleError {
+    static code = "wakeflow-json-value";
 }
-function fail(reason, path) {
-    throw new JsonValueError(reason, path);
-}
+const fail = failWith(JsonValueError);
 function normalizeErrorPath(path) {
     return typeof path === "string" && path.length > 0 ? path : "$";
 }
@@ -76,7 +52,9 @@ function readPassiveSnapshot(operation) {
     }
     catch (error) {
         if (error instanceof PassiveOwnDataError) {
-            fail(PASSIVE_REASON_MAP[error.reason], error.path);
+            const reason = PASSIVE_REASON_MAP[error.reason];
+            if (reason !== undefined)
+                fail(reason, error.path);
         }
         throw error;
     }

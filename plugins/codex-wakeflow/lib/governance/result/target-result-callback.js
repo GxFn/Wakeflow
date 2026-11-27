@@ -1,11 +1,12 @@
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { findPromptLanding } from "../../kernel/prompt-digest.js";
-import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-id.js";
+import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { computeDeliveryPromptDigest, DeliveryEnvelopeError, } from "../delivery/delivery-envelope.js";
 /**
  * Wakeflow Governance / Result：结果导入随附的 wake-controller 回调记录（§13.87 D1）。
@@ -18,26 +19,10 @@ import { computeDeliveryPromptDigest, DeliveryEnvelopeError, } from "../delivery
 export const TARGET_RESULT_CALLBACK_GENERATION_LIMIT = 4;
 /** 回调静默阈值：签发后十分钟无落地记录即 silent，可由 rearm_delivery 重发（与投递落地静默一致）。 */
 export const TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS = 10 * 60 * 1000;
-const ERROR_MESSAGES = {
-    input: "Target Result callback record input is invalid.",
-    identifier: "Target Result callback record contains an invalid identity.",
-    digest: "Target Result callback record contains an invalid digest.",
-    path: "Target Result evidence resolution contains an invalid portable path.",
-    time: "Target Result callback record contains an invalid time.",
-    text: "Target Result callback record contains an invalid prompt.",
-    relation: "Target Result callback record facts are inconsistent.",
-};
-export class TargetResultCallbackError extends Error {
-    name = "TargetResultCallbackError";
-    code = "wakeflow-target-result-callback";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class TargetResultCallbackError extends ModuleError {
+    static code = "wakeflow-target-result-callback";
 }
+const fail = failWith(TargetResultCallbackError);
 const CALLBACK_FIELDS = Object.freeze([
     "bindingDigest",
     "bindingId",
@@ -61,9 +46,6 @@ const REISSUE_FIELDS = Object.freeze([
 ]);
 const RESOLUTION_FIELDS = Object.freeze(["bytes", "digest", "evidenceId", "ref"]);
 const MAXIMUM_EVIDENCE_RESOLUTIONS = 64;
-function fail(reason, path, cause) {
-    throw new TargetResultCallbackError(reason, path, cause === undefined ? undefined : { cause });
-}
 function exactRecord(value, fields, path) {
     let record;
     try {

@@ -57,16 +57,12 @@ function mapTreeError(error) {
         error.reason === "total-bytes") {
         fail("capacity", "$record");
     }
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "root-scope")
         fail("root-scope", "$root");
     fail("conflict", "$record");
 }
-/** 稳定读取失败的归类：中止、根作用域、超过容量；其余读不出都是与预期节点冲突。 */
+/** 稳定读取失败的归类：根作用域、超过容量；其余读不出都是与预期节点冲突。 */
 function failStableRead(error, path) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal", error);
     if (error.reason === "root-scope")
         fail("root-scope", "$root", error);
     if (error.reason === "too-large")

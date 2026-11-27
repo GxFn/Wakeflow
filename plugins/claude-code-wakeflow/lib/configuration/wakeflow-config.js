@@ -2,6 +2,7 @@ import { WAKEFLOW_CONFIG_SCHEMA, } from "../contracts/generated/configuration/wa
 import { parseWakeflowDurableId, parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
+import { ModuleError } from "../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../foundation/schema/runtime-json-schema.js";
 /**
  * Wakeflow Configuration：公开配置的 Schema 准入与跨字段领域模型。
@@ -28,28 +29,13 @@ export const WAKEFLOW_PRESENTATION_LANGUAGES = Object.freeze(["en", "zh-Hans"]);
  * Parser 不会为缺失字段注入默认值，持久文档始终保存唯一语言权威。
  */
 export const WAKEFLOW_DEFAULT_PRESENTATION_LANGUAGE = "en";
-const ERROR_MESSAGES = {
-    "json-value": "Wakeflow config input is not passive JSON data.",
-    schema: "Wakeflow config does not satisfy the public Schema.",
-    identifier: "Wakeflow config contains an invalid typed identifier.",
-    "identifier-collision": "Wakeflow config durable identifiers collide.",
-    reference: "Wakeflow config contains an unresolved typed reference.",
-    topology: "Wakeflow config topology relationships are inconsistent.",
-    placement: "Wakeflow config contains a non-canonical placement.",
-    version: "Wakeflow config uses a schema version this build does not read.",
-};
 /** 配置内存模型失败的稳定、脱敏错误。 */
-export class WakeflowConfigError extends Error {
-    name = "WakeflowConfigError";
-    code = "wakeflow-config";
-    reason;
-    path;
+export class WakeflowConfigError extends ModuleError {
+    static code = "wakeflow-config";
     /** `version` 时文件里写的 schemaVersion；其余原因为 null。 */
     schemaVersion;
     constructor(reason, path, schemaVersion = null) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
+        super(reason, path);
         this.schemaVersion = schemaVersion;
     }
 }

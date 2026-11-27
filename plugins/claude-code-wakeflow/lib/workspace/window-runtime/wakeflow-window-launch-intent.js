@@ -1,49 +1,12 @@
-import { buildWakeflowConfigIndexes, computeWakeflowConfigDigest, parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
+import { buildWakeflowConfigIndexes, computeWakeflowConfigDigest, } from "../../configuration/wakeflow-config.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { WAKEFLOW_WINDOW_RUNTIME_MAXIMUM_STATIC_WINDOWS } from "./wakeflow-window-runtime-desired-topology.js";
-const ERROR_MESSAGES = {
-    config: "Wakeflow window launch intent Config is invalid.",
-    profile: "Wakeflow window launch intent Host Profile is invalid.",
-    capacity: "Wakeflow window launch intent exceeds its static window budget.",
-    relation: "Wakeflow window launch intent root cannot be resolved.",
-};
 /** Window launch intent 编译失败的稳定、脱敏错误。 */
-export class WakeflowWindowLaunchIntentError extends Error {
-    name = "WakeflowWindowLaunchIntentError";
-    code = "wakeflow-window-launch-intent";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWindowLaunchIntentError extends ModuleError {
+    static code = "wakeflow-window-launch-intent";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowWindowLaunchIntentError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseConfig(value) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", error.path, error);
-        throw error;
-    }
-}
-function parseProfile(value) {
-    try {
-        return parseWakeflowWorkspaceHostResourceProfile(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
-}
+const fail = failWith(WakeflowWindowLaunchIntentError);
 function rootForWindow(model, indexes, window) {
     if (window.root.kind === "program") {
         return Object.freeze({
@@ -160,10 +123,8 @@ export function computeWakeflowWindowLaunchExecutionDigest(intent, values, ledge
         ledgerRoot,
     });
 }
-/** 从完整Config和当前Host Profile生成按windowId排序的launch intent集合。 */
-export function compileWakeflowWindowLaunchIntents(configValue, profileValue) {
-    const model = parseConfig(configValue);
-    const profile = parseProfile(profileValue);
+/** 从完整Config和当前Host Profile（都是类型化的）生成按windowId排序的launch intent集合。 */
+export function compileWakeflowWindowLaunchIntents(model, profile) {
     if (model.topology.windows.length > WAKEFLOW_WINDOW_RUNTIME_MAXIMUM_STATIC_WINDOWS) {
         fail("capacity", "$/topology/windows");
     }

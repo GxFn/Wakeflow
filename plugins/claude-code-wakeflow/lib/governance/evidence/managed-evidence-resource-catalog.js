@@ -1,7 +1,6 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { parseWakeflowWorkspaceResourceDeclaration, } from "../../workspace/workspace-resource-declaration.js";
-import { demandFinalRootRef } from "../demand/publication/demand-publication-paths.js";
+import { parseWakeflowWorkspaceResourceDeclaration, } from "../../kernel/workspace-resource-declaration.js";
+import { demandFinalRootRef } from "../../kernel/layout.js";
 import { MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF, MANAGED_EVIDENCE_ROOT_REF, managedEvidenceRecordRootRef, } from "./managed-evidence-resource-paths.js";
 /**
  * Wakeflow Governance / Evidence：Managed Evidence资源的领域所有权声明。
@@ -11,12 +10,6 @@ import { MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF, MANAGED_EVIDENCE_ROOT_REF
  * 只属于一次具体journal，不作为长期资源实例登记。
  */
 export const MANAGED_EVIDENCE_RESOURCE_OWNER_ID = "demand-managed-evidence";
-function demandId(value) {
-    return parseWakeflowDurableIdOfKind(value, "demand", "$demandId");
-}
-function evidenceId(value) {
-    return parseWakeflowDurableIdOfKind(value, "evidence", "$evidenceId");
-}
 function demandChildRef(demand, localRef) {
     return parsePortableResourcePath(`${demandFinalRootRef(demand)}/${localRef}`);
 }
@@ -40,8 +33,7 @@ function commonDeclaration(declarationId, relativePath, nodePolicy, processing) 
     });
 }
 /** 一份Demand可选Managed Evidence容器的目录声明。 */
-export function createManagedEvidenceRootResourceDeclaration(demandValue) {
-    const demand = demandId(demandValue);
+export function createManagedEvidenceRootResourceDeclaration(demand) {
     return commonDeclaration(`demand.managed-evidence.${demand}.root`, demandChildRef(demand, MANAGED_EVIDENCE_ROOT_REF), {
         kind: "directory",
         mode: "0700",
@@ -57,9 +49,7 @@ export function createManagedEvidenceRootResourceDeclaration(demandValue) {
     });
 }
 /** 一份完整Managed Evidence final record的Manifest闭合树声明。 */
-export function createManagedEvidenceRecordResourceDeclaration(demandValue, evidenceValue) {
-    const demand = demandId(demandValue);
-    const evidence = evidenceId(evidenceValue);
+export function createManagedEvidenceRecordResourceDeclaration(demand, evidence) {
     return commonDeclaration(`demand.managed-evidence.${demand}.record.${evidence}`, demandChildRef(demand, managedEvidenceRecordRootRef(evidence)), {
         kind: "tree",
         rootMode: "0700",
@@ -73,8 +63,7 @@ export function createManagedEvidenceRecordResourceDeclaration(demandValue, evid
     });
 }
 /** 同一Demand一次只允许一份Managed Evidence publication journal。 */
-export function createManagedEvidencePublicationTransactionResourceDeclaration(demandValue) {
-    const demand = demandId(demandValue);
+export function createManagedEvidencePublicationTransactionResourceDeclaration(demand) {
     return commonDeclaration(`demand.managed-evidence.${demand}.transaction`, demandChildRef(demand, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF), {
         kind: "file",
         mode: "0600",
@@ -86,14 +75,4 @@ export function createManagedEvidencePublicationTransactionResourceDeclaration(d
         allowedMutationRecipes: ["exclusive-create", "exact-retire"],
         recoveryStrategy: "owner-transaction-recovery",
     });
-}
-/** 组合一次Evidence事务需要的容器、final tree与journal声明。 */
-export function createManagedEvidenceResourceCatalog(demandValue, evidenceValue) {
-    const demand = demandId(demandValue);
-    const evidence = evidenceId(evidenceValue);
-    return Object.freeze([
-        createManagedEvidenceRootResourceDeclaration(demand),
-        createManagedEvidenceRecordResourceDeclaration(demand, evidence),
-        createManagedEvidencePublicationTransactionResourceDeclaration(demand),
-    ]);
 }

@@ -3,6 +3,7 @@ import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../contracts/generate
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { computeTaskPackageDigest, parseTaskPackage, TaskPackageError, } from "../tasking/task-package.js";
 /**
@@ -15,30 +16,12 @@ import { computeTaskPackageDigest, parseTaskPackage, TaskPackageError, } from ".
  */
 const ATTEMPT_KIND = "WakeflowTestExecutionAttempt";
 const ATTEMPT_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    json: "Test execution attempt is not passive JSON data.",
-    schema: "Test execution attempt does not satisfy its Schema.",
-    identifier: "Test execution attempt contains an invalid typed identity.",
-    digest: "Test execution attempt contains an invalid digest.",
-    "task-package": "Test execution attempt requires a valid test TaskPackage.",
-    relation: "Test execution attempt does not match its test TaskPackage.",
-};
 /** Test execution attempt准入或来源闭合失败时的稳定错误。 */
-export class TestExecutionAttemptError extends Error {
-    name = "TestExecutionAttemptError";
-    code = "wakeflow-test-execution-attempt";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class TestExecutionAttemptError extends ModuleError {
+    static code = "wakeflow-test-execution-attempt";
 }
+const fail = failWith(TestExecutionAttemptError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA]);
-function fail(reason, path, cause) {
-    throw new TestExecutionAttemptError(reason, path, cause === undefined ? undefined : { cause });
-}
 function id(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
@@ -147,7 +130,7 @@ function attemptContract(taskPackage) {
 }
 /** 从一份已准入 test 任务包创建首个逻辑attempt。 */
 export function createInitialTestExecutionAttempt(input) {
-    const taskPackage = testPackage(input.taskPackage);
+    const taskPackage = input.taskPackage;
     const policy = taskPackage.testContract.setupPolicy;
     return parseTestExecutionAttempt({
         kind: ATTEMPT_KIND,
@@ -166,7 +149,7 @@ export function createInitialTestExecutionAttempt(input) {
 /** 从上一attempt和已验证的Result/Decision tuple创建下一次真实rerun。 */
 export function createRerunTestExecutionAttempt(input) {
     const previousAttempt = parseTestExecutionAttempt(input.previousAttempt);
-    const taskPackage = testPackage(input.taskPackage);
+    const taskPackage = input.taskPackage;
     assertTestExecutionAttemptMatchesPackage(previousAttempt, taskPackage);
     const ordinal = previousAttempt.ordinal + 1;
     if (ordinal > taskPackage.testContract.maxAttempts)

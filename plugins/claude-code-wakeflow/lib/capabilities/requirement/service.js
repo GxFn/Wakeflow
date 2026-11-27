@@ -1,4 +1,5 @@
 import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
@@ -14,12 +15,12 @@ import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { createRequirementRecord, LedgerAuthorityRecordError, } from "../../governance/ledger/ledger-authority-record.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
 import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
+import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import { LEDGER_RECORD_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS } from "../../governance/ledger/ledger-authority-storage-policy.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { activateRequirementClaim, createRequirementClaimState, createRequirementClaimStateFile, listRequirementClaimStates, pendingRequirementWork, readRequirementClaimState, refreshRequirementBoardIndex, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../kernel/requirement-board.js";
+import { activateRequirementClaim, createRequirementClaimState, createRequirementClaimStateFile, listRequirementClaimStates, pendingRequirementWork, readRequirementClaimState, refreshRequirementBoardIndex, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
 import { admitBoardInspectionResult, admitRequirementPublicationResult, parseBoardInspectionRequest, parseRequirementPublicationRequest, WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, } from "./contract.js";
 import { analyzePackageDocuments, deriveClaimTransitionBlockers, derivePublishAssessment, deriveRequirementId, privacyBlockers, } from "./decide.js";
 import { boardCounts, deriveRequirementNext, selectBoardEntries, toBoardEntry, } from "./projection.js";
@@ -36,12 +37,10 @@ const MEDIA_TYPES = Object.freeze({
 function mapStoreError(error) {
     // 账本记录锁（ADR-0033）：等到超时是另一条记录正在发布，重试即可；其余是锁文件或卷的问题。
     if (error instanceof KernelFileLockError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "timeout") {
             fail("concurrency-conflict", "ledger-lock", "$ledger", { cause: error, retryable: true });
         }
-        fail("io-failure", `ledger-lock-${error.reason}`, "$ledger", { cause: error });
+        failIo("ledger-lock", "$ledger", error);
     }
     if (error instanceof LedgerAuthorityStoreError) {
         switch (error.reason) {
@@ -54,11 +53,8 @@ function mapStoreError(error) {
             case "recovery-required":
                 fail("recovery-required", "ledger-publication", "$ledger", { cause: error });
                 break;
-            case "aborted":
-                fail("io-failure", "aborted", "$signal", { cause: error });
-                break;
             default:
-                fail("io-failure", `ledger-${error.reason}`, "$ledger", { cause: error });
+                failIo("ledger", "$ledger", error);
         }
     }
     throw error;
@@ -70,8 +66,6 @@ async function openContext(root, options) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             failWakeflowConfigAuthority(error);
         }
         throw error;
@@ -128,13 +122,9 @@ async function readSurfaceDocument(surface, role, sourcePath, recordPath, reques
         if (error instanceof StableFileReadError && error.reason === "not-found") {
             fail("not-found", "package-document", requestPath, { cause: error });
         }
-        if (error instanceof StableFileReadError && error.reason === "aborted") {
-            fail("io-failure", "aborted", "$signal", { cause: error });
-        }
         if (error instanceof StableFileReadError &&
-            (error.reason === "io-failure" || error.reason === "close-failure")) {
-            fail("io-failure", `package-document-${error.reason}`, requestPath, { cause: error });
-        }
+            (error.reason === "io-failure" || error.reason === "close-failure"))
+            failIo("package-document", requestPath, error);
         if (error instanceof StableFileReadError || error instanceof StrictTextFileError) {
             fail("invalid-request", `package-document-${error.reason}`, requestPath, { cause: error });
         }
@@ -261,7 +251,8 @@ function recordDraft(context, input, documents, analysis, confirmedAt, confirmat
 }
 async function loadExistingRecord(context, requirementId) {
     try {
-        return await context.store.loadRequirement(requirementId, signalOptions(context.signal));
+        // 请求与计划里的需求身份是字符串：换成类型化身份在这里做一次（此前 Ledger 门面自己做）。
+        return await context.store.loadRequirement(parseWakeflowDurableIdOfKind(requirementId, "requirement", "$requirementId"), signalOptions(context.signal));
     }
     catch (error) {
         if (error instanceof LedgerAuthorityStoreError && error.reason === "not-found")

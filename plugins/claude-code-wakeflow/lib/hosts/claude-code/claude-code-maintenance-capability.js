@@ -1,8 +1,9 @@
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowHostMaintenanceContribution, } from "../../workspace/maintenance/wakeflow-host-maintenance-contribution.js";
 import { assertWakeflowMaintenanceGateContext, WakeflowMaintenanceGateError, } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import { isWakeflowDetachAction } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
-import { executeWakeflowWindowRuntimeProjectionOperation, planWakeflowWindowRuntimeProjectionMaintenance, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-maintenance.js";
+import { executeWakeflowWindowRuntimeProjectionOperation, planWakeflowWindowRuntimeProjectionMaintenance, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import { CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME } from "./claude-code-desktop-asset.js";
 import { CLAUDE_CODE_DESKTOP_ASSET_BLOCKER, CLAUDE_CODE_DESKTOP_ASSET_OPERATION_KIND, CLAUDE_CODE_DESKTOP_ASSET_OWNER_ID, executeClaudeCodeDesktopAssetOperation, planClaudeCodeDesktopAssetOperation, } from "./claude-code-desktop-asset-operation.js";
 import { ClaudeCodeHostAssetOperationError } from "./claude-code-host-asset-operation.js";
@@ -40,27 +41,11 @@ import { CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND, CLAUDE_CODE_WIN
 const CLAUDE_CODE_MAINTENANCE_CAPABILITY_ID = "claude-code-maintenance";
 const PORTABLE_SETTINGS_OPERATION_KIND = "portable-settings";
 const PORTABLE_SETTINGS_OWNER_ID = "claude-code-portable-settings";
-const ERROR_MESSAGES = {
-    gate: "Claude Code maintenance capability requires the active matching gate.",
-    operation: "Claude Code maintenance capability operation is invalid.",
-    owner: "Claude Code maintenance capability owner failed.",
-    profile: "Claude Code maintenance capability does not provide this Host Profile's assets.",
-};
 /** Claude Code maintenance capability 失败的稳定、脱敏错误。 */
-class ClaudeCodeMaintenanceCapabilityError extends Error {
-    name = "ClaudeCodeMaintenanceCapabilityError";
-    code = "wakeflow-claude-code-maintenance-capability";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+class ClaudeCodeMaintenanceCapabilityError extends ModuleError {
+    static code = "wakeflow-claude-code-maintenance-capability";
 }
-function fail(reason, path, cause) {
-    throw new ClaudeCodeMaintenanceCapabilityError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(ClaudeCodeMaintenanceCapabilityError);
 /** 资产读不出（目录、符号链接、超过 256 KiB、权限不足）时宿主贡献报出的 blocker。 */
 export const CLAUDE_CODE_STATUSLINE_ASSET_BLOCKER = "claude-statusline-asset-unreadable";
 /**

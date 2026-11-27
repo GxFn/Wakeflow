@@ -1,6 +1,7 @@
 import { applyEdits, findNodeAtLocation, getNodeValue, modify, parseTree, } from "jsonc-parser";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { WAKEFLOW_LEGACY_BROAD_BASH_PERMISSION_RULES as WAKEFLOW_LEGACY_BROAD_BASH_PERMISSION_RULE_LIST } from "../../workspace/wakeflow-legacy-residue-scan.js";
 import { CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME, WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE, } from "./claude-code-desktop-asset.js";
@@ -86,15 +87,10 @@ export function claudeCodePortableSettingsRemovedRulesFor(owner) {
     ]);
 }
 /** Claude Code portable settings transition 输入失败的稳定、脱敏错误。 */
-export class ClaudeCodePortableSettingsTransitionError extends Error {
-    name = "ClaudeCodePortableSettingsTransitionError";
-    code = "wakeflow-claude-code-portable-settings-transition";
-    reason;
-    path;
+export class ClaudeCodePortableSettingsTransitionError extends ModuleError {
+    static code = "wakeflow-claude-code-portable-settings-transition";
     constructor(path) {
-        super("Claude Code portable settings transition input is invalid.");
-        this.reason = "input";
-        this.path = path;
+        super("input", path);
     }
 }
 const MAXIMUM_SETTINGS_BYTES = 1024 * 1024;
@@ -199,39 +195,6 @@ function desiredCreateText(rules) {
         },
     }, null, 2)}\n`;
 }
-function parseRules(value) {
-    if (value === undefined)
-        return DEFAULT_RULES;
-    if (!Array.isArray(value) ||
-        value.length === 0 ||
-        value.some((entry) => typeof entry !== "string" || entry.length === 0) ||
-        new Set(value).size !== value.length ||
-        value.some((entry) => WAKEFLOW_LEGACY_BROAD_BASH_PERMISSION_RULES.includes(entry))) {
-        failInput("$rules");
-    }
-    return Object.freeze([...value]);
-}
-/** 退役规则：缺省为空；非空字符串、不重复。 */
-function parseRetiredRules(value) {
-    if (value === undefined)
-        return Object.freeze([]);
-    if (!Array.isArray(value) ||
-        value.some((entry) => typeof entry !== "string" || entry.length === 0) ||
-        new Set(value).size !== value.length) {
-        failInput("$retiredRules");
-    }
-    return Object.freeze([...value]);
-}
-/** 退出路径要删的条目：非空、非空字符串、不重复；没有缺省——删什么必须由调用方说出来。 */
-function parseRemovedRules(value) {
-    if (!Array.isArray(value) ||
-        value.length === 0 ||
-        value.some((entry) => typeof entry !== "string" || entry.length === 0) ||
-        new Set(value).size !== value.length) {
-        failInput("$removedRules");
-    }
-    return Object.freeze([...value]);
-}
 function current(sourceDigest) {
     return Object.freeze({
         kind: "ClaudeCodePortableSettingsTransition",
@@ -303,13 +266,8 @@ function allowTransition(sourceText, sourceDigest, existingAllow, desiredAllow) 
  * `null` 明确表示目标文件不存在；空字符串是非法现有文件，不会被当成 absent。
  * `rules` 是这个根拥有的托管规则，缺省只有 MCP 一条；`retiredRules` 是曾拥有、现在要精确删除的条目。
  */
-export function planClaudeCodePortableSettingsTransition(sourceTextValue, rulesValue, retiredRulesValue) {
-    if (sourceTextValue !== null && typeof sourceTextValue !== "string") {
-        failInput("$sourceText");
-    }
-    const rules = parseRules(rulesValue);
-    const retiredRules = parseRetiredRules(retiredRulesValue);
-    if (sourceTextValue === null) {
+export function planClaudeCodePortableSettingsTransition(sourceText, rules = DEFAULT_RULES, retiredRules = []) {
+    if (sourceText === null) {
         const desiredText = desiredCreateText(rules);
         return Object.freeze({
             kind: "ClaudeCodePortableSettingsTransition",
@@ -320,7 +278,6 @@ export function planClaudeCodePortableSettingsTransition(sourceTextValue, rulesV
             desiredText,
         });
     }
-    const sourceText = sourceTextValue;
     const sourceDigest = digestText(sourceText);
     const inspected = inspectAllowSource(sourceText);
     if ("blocked" in inspected)
@@ -336,14 +293,10 @@ export function planClaudeCodePortableSettingsTransition(sourceTextValue, rulesV
  * current；读不出、不是对象或节点类型不合即 blocked，理由与写入同一套。不检查旧宽泛规则：它们不能
  * 证明是 Wakeflow 写的，所以既不删也不挡删除。
  */
-export function planClaudeCodePortableSettingsRemovalTransition(sourceTextValue, removedRulesValue) {
-    if (sourceTextValue !== null && typeof sourceTextValue !== "string") {
-        failInput("$sourceText");
-    }
-    const removed = new Set(parseRemovedRules(removedRulesValue));
-    if (sourceTextValue === null)
+export function planClaudeCodePortableSettingsRemovalTransition(sourceText, removedRules) {
+    const removed = new Set(removedRules);
+    if (sourceText === null)
         return current(null);
-    const sourceText = sourceTextValue;
     const sourceDigest = digestText(sourceText);
     const inspected = inspectAllowSource(sourceText);
     if ("blocked" in inspected)

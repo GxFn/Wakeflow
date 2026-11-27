@@ -1,9 +1,11 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { open as openFileHandle } from "node:fs/promises";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { currentUserIdOrNull } from "../node/current-user.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, sameFileNodeIdentity, } from "./file-node-snapshot.js";
-import { RootedDirectory, RootedDirectoryError } from "./rooted-directory.js";
+import { RootedDirectoryError } from "./rooted-directory.js";
 /**
  * Wakeflow Foundation / Filesystem：私有节点的模式漂移分类与安全收敛（gate-log §13.124 D8，§13.130）。
  *
@@ -21,28 +23,10 @@ const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 const GROUP_OTHER_WRITE = 0o022;
 const SPECIAL_BITS = 3584n;
-const ERROR_MESSAGES = {
-    input: "Private mode convergence input is invalid.",
-    "root-scope": "Private mode convergence could not establish its rooted scope.",
-    "resource-changed": "Private node no longer matches the observation it was planned from.",
-    "resource-unsafe": "Private node is not a safe mode drift and is never converged.",
-    "chmod-failure": "Private node mode could not be changed safely.",
-    aborted: "Private mode convergence was aborted.",
-};
-export class PrivateModeConvergenceError extends Error {
-    name = "PrivateModeConvergenceError";
-    code = "wakeflow-private-mode-convergence";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class PrivateModeConvergenceError extends ModuleError {
+    static code = "wakeflow-private-mode-convergence";
 }
-function fail(reason, path, cause) {
-    throw new PrivateModeConvergenceError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(PrivateModeConvergenceError);
 /** 目录 0700、文件 0600；其余类型没有私有模式。 */
 function privateModeOf(node) {
     if (node.kind === "directory")
@@ -171,11 +155,8 @@ async function chmodThroughHandle(handle, observedNode, target, errorPath, sync)
  * 同一 inode、同一模式，否则 `resource-changed`（重新规划）。已经是私有模式返回 `current`。
  */
 export async function convergePrivateNodeMode(root, resourcePath, expected, options = {}) {
-    if (!(root instanceof RootedDirectory))
-        fail("input", "$root");
     const errorPath = `$${resourcePath}`;
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
+    throwIfAborted(options.signal);
     const observed = await inspectPath(root, resourcePath, errorPath);
     const observedClass = classifyPrivateNode(observed.node);
     if (observedClass === "current")

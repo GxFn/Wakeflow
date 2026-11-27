@@ -1,46 +1,22 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { lstat, opendir, open as openFileHandle } from "node:fs/promises";
 import nodePath from "node:path";
-import { types } from "node:util";
 import pLimit from "p-limit";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { decodeUtf8, Utf8Error } from "../text/utf8.js";
-import { createFileNodeSnapshot, FileNodeSnapshotError, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
+import { createFileNodeSnapshot, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "./portable-resource-path.js";
-import { RootedDirectoryError, isRootedDirectory, } from "./rooted-directory.js";
-import { isAbortSignal } from "../node/abort-signal.js";
-const ERROR_MESSAGES = {
-    input: "Stable directory read input is invalid.",
-    "unsupported-platform": "Stable directory read requires Node no-follow directory handles.",
-    "root-scope": "Stable directory read could not establish its rooted scope.",
-    "not-found": "Stable directory read target does not exist.",
-    symlink: "Stable directory read target cannot be a symbolic link.",
-    "not-directory": "Stable directory read target must be a directory.",
-    "expectation-changed": "Stable directory read target no longer matches its expected node.",
-    "too-many-entries": "Directory contains more entries than the caller limit.",
-    "entry-path": "Directory entry cannot form a portable rooted resource path.",
-    "io-failure": "Directory target and entry facts could not be observed safely.",
-    "source-changed": "Directory or one of its entries changed during the read.",
-    aborted: "Stable directory read was aborted.",
-    "close-failure": "A directory read handle could not be closed safely.",
-};
+import { RootedDirectoryError, } from "./rooted-directory.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 /**
  * 稳定目录读取的公共错误。
  *
  * 错误不回显物理路径、资源引用、目录项名称、节点元数据、限制值、系统调用、
  * 取消原因或 Node.js 底层原因。
  */
-export class StableDirectoryReadError extends Error {
-    name = "StableDirectoryReadError";
-    code = "wakeflow-stable-directory-read";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class StableDirectoryReadError extends ModuleError {
+    static code = "wakeflow-stable-directory-read";
 }
 /**
  * Node 24 支持以 `buffer` 编码返回原始目录项名称；当前 Node 类型声明仍把
@@ -50,67 +26,18 @@ export class StableDirectoryReadError extends Error {
 const openRawNameDirectory = opendir;
 /** 单次目录项 `lstat` 使用的内部固定并发上限，不属于公开 API。 */
 const STABLE_DIRECTORY_LSTAT_CONCURRENCY = 8;
-function fail(reason, path, cause) {
-    throw new StableDirectoryReadError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseExpectedNode(value) {
-    if (value === undefined)
-        return undefined;
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value)) {
-        fail("input", "$options.expectedNode");
-    }
-    try {
-        if (!sameFileNodeSnapshot(value, value)) {
-            fail("input", "$options.expectedNode");
-        }
-    }
-    catch (error) {
-        if (error instanceof FileNodeSnapshotError) {
-            fail("input", "$options.expectedNode", error);
-        }
-        throw error;
-    }
-    return value;
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const allowed = new Set(["expectedNode", "maximumEntries", "signal"]);
-    if (!Object.hasOwn(record, "maximumEntries") ||
-        Object.keys(record).some((key) => !allowed.has(key))) {
-        fail("input", "$options");
-    }
-    if (typeof record.maximumEntries !== "number" ||
-        !Number.isSafeInteger(record.maximumEntries) ||
-        record.maximumEntries < 0) {
+const fail = failWith(StableDirectoryReadError);
+/**
+ * 目录项上限界定一次枚举与它的内存：类型表达不了范围，NaN 或负数会让上限失效，所以在消费它的
+ * 这里断言一次（1.4.5 层次计划 A，R4）。分页多读一项作为“还有”的证明，所以页的上限至少是一，
+ * 加一之后仍是安全整数。
+ */
+function assertMaximumEntries(maximumEntries, page) {
+    if (!Number.isSafeInteger(maximumEntries) ||
+        maximumEntries < (page ? 1 : 0) ||
+        (page && maximumEntries >= Number.MAX_SAFE_INTEGER)) {
         fail("input", "$options.maximumEntries");
     }
-    if (record.signal !== undefined && !isAbortSignal(record.signal)) {
-        fail("input", "$options.signal");
-    }
-    return Object.freeze({
-        maximumEntries: record.maximumEntries,
-        expectedNode: parseExpectedNode(record.expectedNode),
-        signal: record.signal,
-    });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
 }
 function compareText(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
@@ -254,13 +181,13 @@ async function enumerateNames(physicalPath, maximumEntries, signal, pageAfterNam
     let primaryError;
     try {
         while (true) {
-            assertNotAborted(signal);
+            throwIfAborted(signal);
             let entry;
             try {
                 entry = await directory.read();
             }
             catch (error) {
-                assertNotAborted(signal);
+                throwIfAborted(signal);
                 const code = readNodeSystemErrorCode(error);
                 if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") {
                     fail("source-changed", "$entries", error);
@@ -312,7 +239,7 @@ async function enumerateNames(physicalPath, maximumEntries, signal, pageAfterNam
     }
     if (primaryError !== undefined)
         throw primaryError;
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     names.sort(compareText);
     for (let index = 1; index < names.length; index += 1) {
         if (names[index - 1] === names[index])
@@ -333,7 +260,7 @@ function entryResourcePath(directoryResourcePath, name, index) {
     }
 }
 async function inspectEntry(target, name, index, signal, verification) {
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     const resourcePath = entryResourcePath(target.directoryResourcePath, name, index);
     let node;
     try {
@@ -398,7 +325,7 @@ async function readStableDirectory(root, target, options) {
             !sameFileNodeSnapshot(afterHandle, afterPath)) {
             fail("source-changed", target.errorPath);
         }
-        assertNotAborted(options.signal);
+        throwIfAborted(options.signal);
         result = Object.freeze({
             directoryResourcePath: target.directoryResourcePath,
             directoryNode: afterPath,
@@ -423,53 +350,46 @@ async function readStableDirectory(root, target, options) {
 }
 /** 稳定读取 RootedDirectory 自身的一层直属目录项。 */
 export async function readStableRootDirectory(root, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
+    const { maximumEntries, expectedNode, signal } = options;
+    assertMaximumEntries(maximumEntries, false);
+    throwIfAborted(signal);
     const target = await inspectInitialRoot(root);
-    assertExpectedNode(target.node, parsed.expectedNode);
-    assertNotAborted(parsed.signal);
-    return readStableDirectory(root, target, parsed);
+    assertExpectedNode(target.node, expectedNode);
+    throwIfAborted(signal);
+    return readStableDirectory(root, target, { maximumEntries, signal });
 }
 /** 稳定读取 `RootedDirectory` 内一个已有资源目录的直属目录项。 */
 export async function readStableResourceDirectory(root, resourcePath, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
+    const { maximumEntries, expectedNode, signal } = options;
+    assertMaximumEntries(maximumEntries, false);
+    throwIfAborted(signal);
     const target = await inspectInitialResource(root, resourcePath);
-    assertExpectedNode(target.node, parsed.expectedNode);
-    assertNotAborted(parsed.signal);
-    return readStableDirectory(root, target, parsed);
+    assertExpectedNode(target.node, expectedNode);
+    throwIfAborted(signal);
+    return readStableDirectory(root, target, { maximumEntries, signal });
 }
-function parsePageOptions(options) {
-    let record;
+/**
+ * 与 `readStableResourceDirectory` 相同的读取，只是目录不在时返回 `null`（1.4.5）："不在"恰好是那边抛出
+ * `not-found` 的情形，不更宽；其余失败照旧抛出同样的错误。抛出的形式要保留 `not-found` 的原因链（公共
+ * 错误投影读它），所以这里接住它。
+ */
+export async function readStableResourceDirectoryOrNull(root, resourcePath, options) {
     try {
-        record = parsePlainRecord(options, "$options");
+        return await readStableResourceDirectory(root, resourcePath, options);
     }
     catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
+        if (error instanceof StableDirectoryReadError && error.reason === "not-found")
+            return null;
         throw error;
     }
-    const { afterName, ...readOptions } = record;
-    const parsed = parseOptions(readOptions);
-    if (parsed.maximumEntries < 1 || parsed.maximumEntries >= Number.MAX_SAFE_INTEGER) {
-        fail("input", "$options.maximumEntries");
-    }
-    if (afterName !== undefined) {
-        if (typeof afterName !== "string" || afterName.includes("/"))
-            fail("input", "$options.afterName");
-        try {
-            parsePortableResourcePath(afterName, "$options.afterName");
-        }
-        catch (cause) {
-            fail("input", "$options.afterName", cause);
-        }
-    }
+}
+/** 页的界限：多读一项作为“还有”的证明；游标是上一页最后一项的名字，第一页从空名之后读起。 */
+function pageBounds(options) {
+    assertMaximumEntries(options.maximumEntries, true);
     return {
-        ...parsed,
-        maximumEntries: parsed.maximumEntries + 1,
-        pageAfterName: afterName ?? "",
+        maximumEntries: options.maximumEntries + 1,
+        signal: options.signal,
+        pageAfterName: options.afterName ?? "",
     };
 }
 function directoryPage(page, maximumEntries) {
@@ -487,19 +407,17 @@ function directoryPage(page, maximumEntries) {
  * between pages. A page is not a complete directory inventory when hasMore.
  */
 export async function readStableResourceDirectoryPage(root, resourcePath, options) {
-    assertRoot(root);
-    const parsed = parsePageOptions(options);
-    assertNotAborted(parsed.signal);
+    const bounds = pageBounds(options);
+    throwIfAborted(bounds.signal);
     const target = await inspectInitialResource(root, resourcePath);
-    assertExpectedNode(target.node, parsed.expectedNode);
-    return directoryPage(await readStableDirectory(root, target, parsed), parsed.maximumEntries);
+    assertExpectedNode(target.node, options.expectedNode);
+    return directoryPage(await readStableDirectory(root, target, bounds), bounds.maximumEntries);
 }
 /** Same paged contract at an already opened root, avoiding repeated ancestor walks. */
 export async function readStableRootDirectoryPage(root, options) {
-    assertRoot(root);
-    const parsed = parsePageOptions(options);
-    assertNotAborted(parsed.signal);
+    const bounds = pageBounds(options);
+    throwIfAborted(bounds.signal);
     const target = await inspectInitialRoot(root);
-    assertExpectedNode(target.node, parsed.expectedNode);
-    return directoryPage(await readStableDirectory(root, target, parsed), parsed.maximumEntries);
+    assertExpectedNode(target.node, options.expectedNode);
+    return directoryPage(await readStableDirectory(root, target, bounds), bounds.maximumEntries);
 }

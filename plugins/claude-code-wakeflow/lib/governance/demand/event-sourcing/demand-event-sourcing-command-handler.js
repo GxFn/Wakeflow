@@ -1,134 +1,18 @@
-import { types } from "node:util";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
+import { OperationAbortedError, throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { computeDemandEventSourcingCommandDigest, DemandEventSourcingDecisionError, decideDemandEventSourcingCommand, parseDemandEventSourcingCommand, } from "./demand-event-sourcing-decider.js";
-import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "./demand-event-sourcing-repository.js";
-import { DemandEventStreamCommitError, parseDemandEventStreamCommitWriter, prepareDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
+import { DemandEventSourcingRepositoryError, } from "./demand-event-sourcing-repository.js";
+import { DemandEventStreamCommitError, prepareDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
 import { DemandFileEventStoreError } from "./demand-file-event-store.js";
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing Command Handler input is invalid.",
-    "idempotency-conflict": "Demand Event Sourcing commitId is already bound to another command.",
-    "concurrency-conflict": "Demand Event Sourcing command expected a stale stream revision.",
-    "decision-rejected": "Demand Event Sourcing command is not admitted from current state.",
-    stream: "Demand Event Sourcing command cannot load or append its stream.",
-    aborted: "Demand Event Sourcing command was aborted before its next commit point.",
-};
-export class DemandEventSourcingCommandHandlerError extends Error {
-    name = "DemandEventSourcingCommandHandlerError";
-    code = "wakeflow-demand-event-sourcing-command-handler";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingCommandHandlerError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-command-handler";
 }
-const OPTION_FIELDS = new Set([
-    "commitId",
-    "expectedStreamRevision",
-    "idempotency",
-    "writer",
-    "signal",
-]);
-const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingCommandHandlerError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRepository(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof DemandEventSourcingRepository)) {
-        fail("input", "$repository");
-    }
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (!Object.hasOwn(record, "commitId") ||
-        !Object.hasOwn(record, "expectedStreamRevision") ||
-        Object.keys(record).some((key) => !OPTION_FIELDS.has(key))) {
-        fail("input", "$options");
-    }
-    let commitId;
-    try {
-        commitId = parseWakeflowDurableIdOfKind(record.commitId, "demand-event-commit", "$/commitId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("input", "$/commitId", error);
-        throw error;
-    }
-    const expected = record.expectedStreamRevision;
-    if (!Number.isSafeInteger(expected) || expected < 0) {
-        fail("input", "$/expectedStreamRevision");
-    }
-    const signal = record.signal;
-    if (signal !== undefined && (types.isProxy(signal) || !(signal instanceof AbortSignal))) {
-        fail("input", "$/signal");
-    }
-    let idempotency;
-    if (record.idempotency !== undefined) {
-        let bound;
-        try {
-            bound = parsePlainRecord(record.idempotency, "$/idempotency");
-        }
-        catch (error) {
-            if (error instanceof PassiveOwnDataError)
-                fail("input", "$/idempotency", error);
-            throw error;
-        }
-        if (Object.keys(bound).sort().join(",") !== "key,requestDigest" ||
-            typeof bound.key !== "string" ||
-            !IDEMPOTENCY_KEY_PATTERN.test(bound.key)) {
-            fail("input", "$/idempotency");
-        }
-        let requestDigest;
-        try {
-            requestDigest = parseSha256Digest(bound.requestDigest, "$/idempotency/requestDigest");
-        }
-        catch (error) {
-            if (error instanceof Sha256Error)
-                fail("input", "$/idempotency/requestDigest", error);
-            throw error;
-        }
-        idempotency = Object.freeze({ key: bound.key, requestDigest });
-    }
-    let writer;
-    try {
-        writer = parseDemandEventStreamCommitWriter(record.writer, "$/writer");
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamCommitError)
-            fail("input", "$/writer", error);
-        throw error;
-    }
-    return Object.freeze({
-        commitId,
-        expectedStreamRevision: expected,
-        ...(idempotency === undefined ? {} : { idempotency }),
-        ...(writer === null ? {} : { writer }),
-        ...(signal === undefined ? {} : { signal }),
-    });
-}
+const fail = failWith(DemandEventSourcingCommandHandlerError);
 function mapRepositoryError(error) {
     if (error instanceof DemandEventSourcingRepositoryError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         fail("stream", "$repository");
     }
     if (error instanceof DemandFileEventStoreError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         if (error.reason === "concurrency-conflict") {
             fail("concurrency-conflict", "$commit");
         }
@@ -174,9 +58,7 @@ async function findCommitForCommand(repository, commitId, signal) {
     fail("stream", "$repository");
 }
 /** 执行一条 Demand 命令；所有领域转换都在任何文件副作用之前完成。 */
-export async function executeDemandEventSourcingCommand(repository, commandValue, optionsValue) {
-    assertRepository(repository);
-    const options = parseOptions(optionsValue);
+export async function executeDemandEventSourcingCommand(repository, commandValue, options) {
     let command;
     try {
         command = parseDemandEventSourcingCommand(commandValue);
@@ -188,8 +70,7 @@ export async function executeDemandEventSourcingCommand(repository, commandValue
         throw error;
     }
     const commandDigest = computeDemandEventSourcingCommandDigest(command);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
+    throwIfAborted(options.signal);
     if (options.idempotency !== undefined) {
         // 客户端键先于任何领域转换解析：同键同摘要即首次结果，同键异摘要即冲突。
         let bound;
@@ -283,7 +164,8 @@ export async function executeDemandEventSourcingCommand(repository, commandValue
             checkpoint = "refreshed";
         }
         catch (error) {
-            if (!(error instanceof DemandEventSourcingRepositoryError))
+            if (!(error instanceof DemandEventSourcingRepositoryError) &&
+                !(error instanceof OperationAbortedError))
                 throw error;
             checkpoint = "stale";
         }

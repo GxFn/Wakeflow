@@ -1,8 +1,9 @@
 import { DurableAtomicFileWriteError, replaceFileAtomically, } from "../foundation/filesystem/durable-atomic-file-write.js";
 import { sameFileNodeSnapshot } from "../foundation/filesystem/file-node-snapshot.js";
 import { KernelFileLockError } from "../foundation/filesystem/kernel-file-lock.js";
+import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
 import { settleStagesOfDeadWriters, withWorkspaceLock } from "../kernel/workspace-locks.js";
-import { assertCurrentUserWakeflowConfigAuthorityRoot, assertWakeflowConfigAuthorityDesiredPlacements, assertWakeflowConfigAuthorityNotAborted, assertWakeflowConfigAuthorityRoot, assertWakeflowConfigAuthoritySourcePolicy, currentWakeflowConfigAuthorityUserId, failWakeflowConfigAuthorityReplacement as fail, mapWakeflowConfigAuthorityLockError, matchesWakeflowConfigAuthorityExpectation, parseWakeflowConfigAuthorityExpectation, parseWakeflowConfigAuthorityReplacementOptions, prepareWakeflowConfigAuthorityDesired, readCurrentWakeflowConfigAuthority, sameWakeflowConfigAuthoritySource, WakeflowConfigAuthorityReplacementError, wakeflowConfigAuthorityLockOptions, } from "./wakeflow-config-authority-replacement-contract.js";
+import { assertCurrentUserWakeflowConfigAuthorityRoot, assertWakeflowConfigAuthorityDesiredPlacements, assertWakeflowConfigAuthoritySourcePolicy, currentWakeflowConfigAuthorityUserId, failWakeflowConfigAuthorityReplacement as fail, mapWakeflowConfigAuthorityLockError, matchesWakeflowConfigAuthorityExpectation, prepareWakeflowConfigAuthorityDesired, readCurrentWakeflowConfigAuthority, sameWakeflowConfigAuthoritySource, WakeflowConfigAuthorityReplacementError, wakeflowConfigAuthorityLockOptions, } from "./wakeflow-config-authority-replacement-contract.js";
 import { WAKEFLOW_CONFIG_AUTHORITY_FILE_MODE, WAKEFLOW_CONFIG_FILE_REF, } from "./wakeflow-config-authority-snapshot.js";
 /**
  * Wakeflow Configuration：Config 权威记录的正常读取、幂等判断与条件替换路径。
@@ -14,8 +15,6 @@ import { WAKEFLOW_CONFIG_AUTHORITY_FILE_MODE, WAKEFLOW_CONFIG_FILE_REF, } from "
 function mapAtomicReplaceError(error) {
     if (error.reason === "input")
         fail("input", error.path);
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "capacity")
         fail("capacity", "$config");
     if (error.reason === "expectation-changed" || error.reason === "expectation-read-failure") {
@@ -24,12 +23,8 @@ function mapAtomicReplaceError(error) {
     if (error.reason === "root-scope" || error.reason === "parent-changed") {
         fail("root-scope", "$root");
     }
-    if (error.reason === "commit-uncertain" ||
-        error.reason === "durability-failure" ||
-        error.reason === "stage-cleanup-failure" ||
-        error.reason === "close-failure") {
+    if (error.commitUncertain)
         fail("commit-uncertain", "$resourcePath");
-    }
     if (error.reason === "stage-recovery-required") {
         fail("recovery-required", "$resourcePath");
     }
@@ -44,6 +39,8 @@ async function replaceCurrentBytes(root, current, desired, signal) {
         });
     }
     catch (error) {
+        if (error instanceof OperationAbortedError)
+            throw error;
         if (error instanceof DurableAtomicFileWriteError) {
             mapAtomicReplaceError(error);
         }
@@ -66,10 +63,10 @@ function assertReplacementReadback(source, effect, authority, desired, expectedU
         fail("commit-uncertain", "$resourcePath");
     }
 }
-async function replaceUnderLock(root, desired, expected, options, expectedUserId, markCommitted) {
-    assertWakeflowConfigAuthorityNotAborted(options.signal);
+async function replaceUnderLock(root, desired, expected, signal, expectedUserId, markCommitted) {
+    throwIfAborted(signal);
     await assertCurrentUserWakeflowConfigAuthorityRoot(root, expectedUserId);
-    const current = await readCurrentWakeflowConfigAuthority(root, options.signal, false);
+    const current = await readCurrentWakeflowConfigAuthority(root, signal, false);
     assertWakeflowConfigAuthoritySourcePolicy(current, expectedUserId);
     // 当前值已经等于期望值时，按旧请求的幂等回读处理；不再要求旧源资源仍是当前值。
     if (current.configDigest === desired.configDigest) {
@@ -89,10 +86,10 @@ async function replaceUnderLock(root, desired, expected, options, expectedUserId
     // 前置检查到取得锁之间，配置位置可能变化；执行副作用前必须在锁内重新验证。
     await assertWakeflowConfigAuthorityDesiredPlacements(root, desired.model);
     await assertCurrentUserWakeflowConfigAuthorityRoot(root, expectedUserId);
-    assertWakeflowConfigAuthorityNotAborted(options.signal);
-    const effect = await replaceCurrentBytes(root, current, desired, options.signal);
+    throwIfAborted(signal);
+    const effect = await replaceCurrentBytes(root, current, desired, signal);
     markCommitted();
-    const authority = await readCurrentWakeflowConfigAuthority(root, options.signal, true);
+    const authority = await readCurrentWakeflowConfigAuthority(root, signal, true);
     assertReplacementReadback(current, effect, authority, desired, expectedUserId);
     return Object.freeze({
         disposition: "replaced",
@@ -101,35 +98,37 @@ async function replaceUnderLock(root, desired, expected, options, expectedUserId
         authority,
     });
 }
-/** 在 Config 专属短锁内执行当前值检查、幂等判断和基于精确源预期的替换。 */
-export async function replaceWakeflowConfigAuthority(root, desiredModelValue, expectedSnapshotValue, options) {
-    assertWakeflowConfigAuthorityRoot(root);
-    const parsed = parseWakeflowConfigAuthorityReplacementOptions(options);
-    assertWakeflowConfigAuthorityNotAborted(parsed.signal);
+/**
+ * 在 Config 专属短锁内执行当前值检查、幂等判断和基于精确源预期的替换。目标模型与预期快照都是
+ * 类型化的（调用方已解析请求里的配置、读过当前权威）；两者第一次相遇的关系在这里核对。
+ */
+export async function replaceWakeflowConfigAuthority(root, desiredModel, expected, options = {}) {
+    const { signal } = options;
+    throwIfAborted(signal);
     const expectedUserId = currentWakeflowConfigAuthorityUserId();
-    const desired = prepareWakeflowConfigAuthorityDesired(desiredModelValue);
-    const expected = parseWakeflowConfigAuthorityExpectation(expectedSnapshotValue, expectedUserId);
+    const desired = prepareWakeflowConfigAuthorityDesired(desiredModel);
     if (expected.workspaceRoot !== root.absolutePath) {
         fail("conflict", "$expected.workspaceRoot");
     }
-    if (desired.model.program.programId !== expected.programId) {
+    if (desired.model.program.programId !== expected.model.program.programId) {
         fail("program-identity", "$/program/programId");
     }
     await assertCurrentUserWakeflowConfigAuthorityRoot(root, expectedUserId);
     await assertWakeflowConfigAuthorityDesiredPlacements(root, desired.model);
-    assertWakeflowConfigAuthorityNotAborted(parsed.signal);
+    throwIfAborted(signal);
     let committed = false;
     try {
         return await withWorkspaceLock(root, "config-authority", async () => {
             // 上一个替换配置的进程死在写到一半时留下的暂存，先结算再读（ADR-0033 决定 6）。
-            await settleStagesOfDeadWriters(root, [WAKEFLOW_CONFIG_FILE_REF], parsed.signal);
-            return replaceUnderLock(root, desired, expected, parsed, expectedUserId, () => {
+            await settleStagesOfDeadWriters(root, [WAKEFLOW_CONFIG_FILE_REF], signal);
+            return replaceUnderLock(root, desired, expected, signal, expectedUserId, () => {
                 committed = true;
             });
-        }, wakeflowConfigAuthorityLockOptions(parsed));
+        }, wakeflowConfigAuthorityLockOptions(options));
     }
     catch (error) {
-        if (error instanceof WakeflowConfigAuthorityReplacementError)
+        if (error instanceof WakeflowConfigAuthorityReplacementError ||
+            error instanceof OperationAbortedError)
             throw error;
         if (error instanceof KernelFileLockError) {
             mapWakeflowConfigAuthorityLockError(error, committed);

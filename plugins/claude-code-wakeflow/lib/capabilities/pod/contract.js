@@ -1,6 +1,6 @@
 import { WAKEFLOW_POD_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-pod-request.generated.js";
 import { WAKEFLOW_POD_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-pod-result.generated.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 /**
@@ -13,18 +13,8 @@ export const WAKEFLOW_POD_PUBLIC_TOOL_NAME = "wakeflow_pod";
 export const WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION = 1;
 const validateRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_POD_REQUEST_SCHEMA);
 const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_POD_RESULT_SCHEMA);
-function requestJson(value) {
-    try {
-        return parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("invalid-request", "not-json", error.path);
-        throw error;
-    }
-}
 export function parsePodRequest(value) {
-    const result = validateRequest(requestJson(value));
+    const result = validateRequest(value);
     if (!result.ok)
         fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
             details: { schema: result.detail },

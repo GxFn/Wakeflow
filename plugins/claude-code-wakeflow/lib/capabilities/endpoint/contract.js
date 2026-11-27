@@ -1,6 +1,6 @@
 import { WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-window-host-binding-registration-result.generated.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue, } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 /**
@@ -36,16 +36,7 @@ const validateOperationRequest = new Map(Object.entries(OPERATION_REQUEST_DEFINI
     ];
 }));
 const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA);
-export function parseWindowBindingRequest(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("invalid-request", "not-json", error.path);
-        throw error;
-    }
+export function parseWindowBindingRequest(json) {
     const result = validateRequest(json);
     if (result.ok)
         return result.value;

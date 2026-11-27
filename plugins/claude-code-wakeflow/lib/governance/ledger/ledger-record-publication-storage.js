@@ -25,12 +25,9 @@ function admitLedgerResourceOperation(plan, resourcePath, recipe) {
 }
 export async function ledgerPublicationResourceNodeOrNull(root, resourcePath) {
     try {
-        return (await root.inspectExistingResource(resourcePath)).node;
+        return (await root.inspectResourceOrNull(resourcePath))?.node ?? null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return null;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root", error);
         throw error;
@@ -69,8 +66,6 @@ export async function retireLedgerRecordPublicationStage(root, plan, signal) {
     }
     catch (error) {
         if (error instanceof RootedDirectoryTreeRemovalError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("recovery-required", "$stage", error);
         }
         throw error;
@@ -90,8 +85,6 @@ export async function loadExactPublishedLedgerRecord(root, plan, signal) {
     }
     catch (error) {
         if (error instanceof DurableDirectoryTreeCandidateError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("conflict", "$record", error);
         }
         throw error;
@@ -111,13 +104,10 @@ export async function publishLedgerRecordStage(root, plan, candidate, signal) {
     }
     catch (error) {
         if (error instanceof DurableDirectoryTreePublicationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "cross-device")
                 fail("root-scope", "$stage", error);
-            if (error.reason === "commit-uncertain" || error.reason === "durability-failure") {
+            if (error.commitUncertain)
                 fail("recovery-required", "$stage", error);
-            }
             fail("conflict", "$stage", error);
         }
         throw error;

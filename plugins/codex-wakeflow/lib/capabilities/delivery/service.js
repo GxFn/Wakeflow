@@ -1,4 +1,5 @@
 import path from "node:path";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
@@ -10,36 +11,36 @@ import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
 import { computeDeliveryPromptDigest, createDeliveryEnvelope, DeliveryEnvelopeError, deliveryTaskPackageRef, } from "../../governance/delivery/delivery-envelope.js";
 import { createDeliveryOutcome, DeliveryOutcomeError, } from "../../governance/delivery/delivery-outcome.js";
-import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/delivery/delivery-permit-prompt-file.js";
+import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/demand/delivery-permit-prompt-file.js";
 import { createDeliveryRearm, DeliveryRearmError, } from "../../governance/delivery/delivery-rearm.js";
-import { createTargetDeliveryProductDefectRemediationContext, TargetDeliveryProductDefectRemediationContextError, } from "../../governance/delivery/target-delivery-product-defect-remediation-context.js";
-import { createTargetDeliveryReworkContext, TargetDeliveryReworkContextError, } from "../../governance/delivery/target-delivery-rework-context.js";
+import { createTargetDeliveryProductDefectRemediationContext, TargetDeliveryProductDefectRemediationContextError, } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
+import { createTargetDeliveryReworkContext, TargetDeliveryReworkContextError, } from "../../governance/review/target-delivery-rework-context.js";
 import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { parseDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import { computeDemandEventStreamCommitDigest, } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
-import { demandFinalRootRef } from "../../governance/demand/publication/demand-publication-paths.js";
+import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
-import { afterMutationRefresh } from "../../governance/observation/active-projection-refresh.js";
-import { observeHostAssetState, selectObservationHostAssets, } from "../../governance/observation/workspace-observation.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
+import { observeHostAssetState, selectObservationHostAssets, } from "../../application/observation/workspace-observation.js";
 import { deriveTargetResultCallbackStatus, parseTargetResultCallbackReissue, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, TargetResultCallbackError, } from "../../governance/result/target-result-callback.js";
 import { ControllerImplementationReviewDecisionError, parseControllerImplementationReviewDecision, } from "../../governance/review/controller-implementation-review-decision.js";
-import { DemandResultReviewSnapshotError, readDemandResultReviewSnapshot, } from "../../governance/review/demand-result-review-snapshot.js";
+import { DemandResultReviewSnapshotError, readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
 import { computeTaskPackageDigest, } from "../../governance/tasking/task-package.js";
 import { createInitialTestExecutionAttempt, createRerunTestExecutionAttempt, TestExecutionAttemptError, } from "../../governance/testing/test-execution-attempt.js";
 import { bindAppendAtCurrentRevision, runAppendCommand, UNOBSERVED_STREAM_REVISION, } from "../../kernel/append-command.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
+import { commandShellExecutionOptions, parsePublicRequestJson, } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { readHelperObservationFile, } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservationRecord, readHostHookObservations, } from "../../kernel/hook-observations.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { deriveNextProjection } from "../../kernel/next-projection.js";
-import { listPodWorktreeReceipts, readPodWorktreeReceipt, } from "../../kernel/pod-worktree-receipts.js";
+import { listPodWorktreeReceipts, readPodWorktreeReceipt, } from "../../governance/pod/pod-worktree-receipts.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
 import { countPromptCharacters } from "../../kernel/prompt-digest.js";
-import { createWorkClaim, deriveWorkClaimId, inspectWorkClaim, releaseWorkClaim, releaseWorkClaimIfHeld, takeWorkClaim, } from "../../kernel/work-claims.js";
+import { createWorkClaim, deriveWorkClaimId, inspectWorkClaim, releaseWorkClaim, releaseWorkClaimIfHeld, takeWorkClaim, } from "../../governance/delivery/work-claims.js";
 import { configuredWakeflowWorkspaceHostTransport, selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
@@ -73,13 +74,10 @@ const HANDLER_ERROR_TABLE = Object.freeze({
     ],
     "idempotency-conflict": ["idempotency-mismatch", "request-digest", "$request.idempotencyKey"],
     "decision-rejected": ["precondition-failed", "decision-rejected", "$request"],
-    aborted: ["io-failure", "aborted", "$signal"],
     input: ["invalid-request", "command", "$request"],
 });
 function mapContextError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "root") {
             fail("root-invalid", "demand-root", "$request.demandId", { cause: error });
         }
@@ -100,8 +98,6 @@ function mapHandlerError(error) {
 }
 function mapRepositoryError(error) {
     if (error instanceof DemandEventSourcingRepositoryError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("io-failure", "event-stream", "$request.demandId", { cause: error });
     }
     throw error;
@@ -237,8 +233,6 @@ async function findBinding(context, windowId) {
     }
     catch (error) {
         if (error instanceof WakeflowWindowHostBindingStoreError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("precondition-failed", "binding-store", "$request.targetTaskId", { cause: error });
         }
         throw error;
@@ -335,6 +329,10 @@ function committedEvent(commandResult, eventType) {
     }
     return Object.freeze({ stored, event });
 }
+/** 请求里的投递身份：Schema 已按领域文法核过，这里换成类型化身份（值进入的地方）。 */
+function requestDeliveryId(value) {
+    return parseWakeflowDurableIdOfKind(value, "target-delivery", "$request.deliveryId");
+}
 async function loadEnvelope(repository, deliveryId, signal) {
     try {
         const located = await repository.findDeliveryPreparedEvent(deliveryId, signalOptions(signal));
@@ -364,8 +362,6 @@ async function readSnapshotForNext(context) {
     }
     catch (error) {
         if (error instanceof DemandResultReviewSnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
         }
         throw error;
@@ -779,8 +775,6 @@ async function loadSupplementRecord(context, lineage) {
     catch (error) {
         if (!(error instanceof LedgerAuthorityStoreError))
             throw error;
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("precondition-failed", `requirement-record-${error.reason}`, "$ledger", { cause: error });
     }
     if (loaded.recordDigest !== lineage.recordDigest) {
@@ -962,7 +956,7 @@ function permitBody(envelope, outcome, nextProjection) {
         },
         permit: {
             prompt: outcome.envelope.portablePrompt,
-            promptRef: deliveryPermitPromptRef(envelope.demandId, "delivery", outcome.envelope.deliveryId),
+            promptRef: deliveryPermitPromptRef(outcome.envelope.demandId, "delivery", outcome.envelope.deliveryId),
             promptDigest: outcome.envelope.promptDigest,
             hostAction: {
                 effect: "send-prompt-to-window",
@@ -1026,7 +1020,7 @@ function callbackPermitBody(envelope, outcome, nextProjection) {
         },
         permit: {
             prompt: outcome.prompt,
-            promptRef: deliveryPermitPromptRef(envelope.demandId, "callback", outcome.callbackId),
+            promptRef: deliveryPermitPromptRef(outcome.commandResult.aggregate.demandId, "callback", outcome.callbackId),
             promptDigest: outcome.promptDigest,
             hostAction: {
                 effect: "send-prompt-to-window",
@@ -1203,7 +1197,9 @@ async function resolveOutcomeObservation(context, observation) {
     }
     let admitted;
     try {
-        admitted = parseRecordDeliveryOutcomeRequest({ ...observation.rest, ...content });
+        // 拼成的是一份新的请求值（已准入的其余成员加文件内容）：按公共请求再准入一次，
+        // 同一个被动解析、同一份 Schema。
+        admitted = parseRecordDeliveryOutcomeRequest(parsePublicRequestJson({ ...observation.rest, ...content }));
     }
     catch (error) {
         if (isWakeflowError(error) && error.code === "invalid-request") {
@@ -1411,7 +1407,7 @@ async function executeOutcome(context, requested, requestedBinding) {
     const bound = await boundCommit(repository, binding, options.signal);
     if (bound !== null) {
         // 重放不要求投递仍是当前投递：目标可能已换到更新的信封，身份从被重放投递的信封取。
-        const replayedEnvelope = await loadEnvelope(repository, requested.deliveryId, options.signal);
+        const replayedEnvelope = await loadEnvelope(repository, requestDeliveryId(requested.deliveryId), options.signal);
         const recorded = replayOutcome(context, replayedEnvelope, bound, binding);
         const replayed = Object.freeze({
             ...recorded,
@@ -1433,7 +1429,7 @@ async function executeOutcome(context, requested, requestedBinding) {
     const target = deliveryTargetOf(context, input.deliveryId);
     assertFreshRevision(context, binding);
     const currentlyIndeterminate = assertOutcomeRecordable(target, input.claimDigest);
-    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
+    const envelope = await loadEnvelope(repository, requestDeliveryId(input.deliveryId), options.signal);
     const route = await loadRoute(context, envelope.route.windowId);
     // 窗口已被换代就不能用新会话的记录给旧信封定处置（复审 D27，与 rearm 同一条规则）。
     if (route.binding.bindingId !== envelope.route.bindingId) {
@@ -1443,7 +1439,7 @@ async function executeOutcome(context, requested, requestedBinding) {
     if (!decision.accepted) {
         const blockers = [decision.blocker];
         if (decision.blocker === "landing-evidence-missing" &&
-            (await silenceExceededFor(repository, { deliveryId: input.deliveryId, generation: target.currentDelivery.generation }, input.observedAt, options.signal))) {
+            (await silenceExceededFor(repository, { deliveryId: envelope.deliveryId, generation: target.currentDelivery.generation }, input.observedAt, options.signal))) {
             blockers.push("landing-silence-exceeded");
         }
         rejectWith(blockers, "$request.attempt");
@@ -1721,7 +1717,7 @@ async function executeRearm(context, input, requestedBinding) {
     }
     const currentOutcome = target.currentDelivery.outcome;
     const current = target.currentDelivery;
-    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
+    const envelope = await loadEnvelope(repository, requestDeliveryId(input.deliveryId), options.signal);
     const route = await loadRoute(context, envelope.route.windowId);
     // 与 prepare 同一前置：换代也是发出许可，取声明之前先核对本宿主资产（W16）。
     await assertHostAssetsCurrent(context, route, "$request.deliveryId");

@@ -1,12 +1,8 @@
-import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "../../evidence/managed-evidence-manifest.js";
-import { DemandCompletionError, parseDemandCompletion, } from "../../lifecycle/demand-completion.js";
-import { computeTaskPackageDigest, parseTaskPackage, TaskPackageError, } from "../../tasking/task-package.js";
+import { computeTaskPackageDigest } from "../../tasking/task-package.js";
 import { currentTestTargetsOf, fail, } from "./demand-aggregate-state-model.js";
-import { compareText, computeDemandAggregateStateDigest, parseDemandAggregateState, parseId, } from "./demand-aggregate-state-wire.js";
+import { compareText, computeDemandAggregateStateDigest, parseDemandAggregateState, } from "./demand-aggregate-state-wire.js";
 /** `lifecycle.demand-escalated.v1`：活动 Demand 进入等待决定；同一时刻只能有一个未回答的升级。 */
-export function escalateDemandAggregateState(currentValue, escalation, escalationEventIdValue) {
-    const current = parseDemandAggregateState(currentValue);
-    const escalationEventId = parseId(escalationEventIdValue, "demand-event", "$escalationEventId");
+export function escalateDemandAggregateState(current, escalation, escalationEventId) {
     if (current.lifecycle !== "active" ||
         current.awaitingDecision !== undefined ||
         !current.targetTasks.some((target) => target.targetTaskId === escalation.source.targetTaskId)) {
@@ -22,9 +18,7 @@ export function escalateDemandAggregateState(currentValue, escalation, escalatio
     });
 }
 /** `lifecycle.decision-recorded.v1`：用户回答清除等待中的升级。 */
-export function recordDecisionInDemandAggregateState(currentValue, escalationEventIdValue) {
-    const current = parseDemandAggregateState(currentValue);
-    const escalationEventId = parseId(escalationEventIdValue, "demand-event", "$escalationEventId");
+export function recordDecisionInDemandAggregateState(current, escalationEventId) {
     if (current.lifecycle !== "active" ||
         current.awaitingDecision === undefined ||
         current.awaitingDecision.escalationEventId !== escalationEventId) {
@@ -34,24 +28,18 @@ export function recordDecisionInDemandAggregateState(currentValue, escalationEve
     return parseDemandAggregateState(rest);
 }
 /** 续接决策用：续接前状态里已有的 test 目标，随 `lifecycle.demand-continued` 事件持久化。 */
-export function historicalTestTargetIdsAtContinuation(currentValue) {
-    return parseDemandAggregateState(currentValue)
-        .targetTasks.filter((target) => target.workType === "test")
+export function historicalTestTargetIdsAtContinuation(current) {
+    return current.targetTasks
+        .filter((target) => target.workType === "test")
         .map((target) => target.targetTaskId);
 }
 /**
  * `lifecycle.demand-continued.v1`：已完成的 Demand 回到 active，并要求先规划新的任务包。
  * 历史 test 目标只取自事件携带的边界；早期事件没有该字段，重放得到与当时完全相同的状态。
  */
-export function continueDemandAggregateState(currentValue, kindValue, eventIdValue, historicalTestTargetIdsValue, supplementValue) {
-    const current = parseDemandAggregateState(currentValue);
-    const eventId = parseId(eventIdValue, "demand-event", "$eventId");
-    if (current.lifecycle !== "completed" ||
-        (kindValue !== "optimization" &&
-            kindValue !== "requirement-supplement" &&
-            kindValue !== "verified-bug")) {
+export function continueDemandAggregateState(current, kindValue, eventId, historicalTestTargetIdsValue, supplementValue) {
+    if (current.lifecycle !== "completed")
         fail("transition", "$state/lifecycle");
-    }
     // 已接受的目标留在状态里作为历史；续接要求先规划新的任务包，同一仓库允许再次规划。
     // 事件携带的 test 目标成为历史，新一轮真实环境测试从零开始；成员关系由状态解析校验。
     const historicalTestTargetIds = historicalTestTargetIdsValue ?? [];
@@ -82,18 +70,7 @@ export function continueDemandAggregateState(currentValue, kindValue, eventIdVal
     });
 }
 /** `evidence.managed-evidence-recorded.v1`使用的纯状态转换。 */
-export function recordManagedEvidenceInDemandAggregateState(currentValue, manifestValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let manifest;
-    try {
-        manifest = parseManagedEvidenceManifest(manifestValue);
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidenceManifestError) {
-            fail("managed-evidence-manifest", "$manifest", error);
-        }
-        throw error;
-    }
+export function recordManagedEvidenceInDemandAggregateState(current, manifest) {
     const recorded = current.managedEvidence ?? [];
     if (current.lifecycle !== "active" ||
         manifest.demandId !== current.demandId ||
@@ -261,17 +238,7 @@ function planImplementationTargetTask(current, taskPackage) {
         targetTasks: nextTargetTasks,
     });
 }
-export function planTargetTaskInDemandAggregateState(currentValue, taskPackageValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let taskPackage;
-    try {
-        taskPackage = parseTaskPackage(taskPackageValue);
-    }
-    catch (error) {
-        if (error instanceof TaskPackageError)
-            fail("task-package", "$taskPackage", error);
-        throw error;
-    }
+export function planTargetTaskInDemandAggregateState(current, taskPackage) {
     if (current.lifecycle !== "active" ||
         taskPackage.demandId !== current.demandId ||
         taskPackage.demandAuthorityDigest !== current.authorityDigest ||
@@ -284,8 +251,7 @@ export function planTargetTaskInDemandAggregateState(currentValue, taskPackageVa
     return planImplementationTargetTask(current, taskPackage);
 }
 /** lifecycle.demand-cancelled.v1 使用的纯状态转换。 */
-export function cancelDemandAggregateState(currentValue) {
-    const current = parseDemandAggregateState(currentValue);
+export function cancelDemandAggregateState(current) {
     if (current.lifecycle !== "active")
         fail("transition", "$/lifecycle");
     // The cancellation event ends the wait; the escalation remains in event history.
@@ -296,18 +262,7 @@ export function cancelDemandAggregateState(currentValue) {
     });
 }
 /** `lifecycle.demand-completed.v1`使用的成功终态转换。 */
-export function completeDemandAggregateState(currentValue, completionValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let completion;
-    try {
-        completion = parseDemandCompletion(completionValue);
-    }
-    catch (error) {
-        if (error instanceof DemandCompletionError) {
-            fail("transition", "$completion", error);
-        }
-        throw error;
-    }
+export function completeDemandAggregateState(current, completion) {
     const implementationTargets = current.targetTasks.filter((target) => target.workType !== "test" && target.phase !== "superseded");
     const testTargets = currentTestTargetsOf(current);
     const openTestTargets = testTargets.filter((target) => target.phase !== "test-product-defect");

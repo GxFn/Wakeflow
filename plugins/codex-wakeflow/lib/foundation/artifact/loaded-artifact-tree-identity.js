@@ -3,11 +3,11 @@ import { computeCanonicalJsonSha256Digest } from "../crypto/canonical-json-sha25
 import { parseSha256Digest, Sha256Error } from "../crypto/sha256.js";
 import { JsonValueError, parseJsonValue } from "../data/json-value.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../filesystem/portable-resource-path.js";
-import { isRootedDirectory } from "../filesystem/rooted-directory.js";
 import { readStableRootResourceTree, StableResourceTreeReadError, } from "../filesystem/stable-resource-tree-read.js";
 import { addByteCounts, ByteCountError, parseByteCount, } from "../numeric/byte-count.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 /**
  * Wakeflow Foundation / Artifact：已加载制品目录树的位置无关内容身份。
  *
@@ -32,36 +32,8 @@ export const LOADED_ARTIFACT_TREE_IDENTITY_LIMITS = Object.freeze({
     maxRefBytes: 1024,
     maxTotalBytes: 256 * 1024 * 1024,
 });
-const ERROR_MESSAGES = {
-    input: "Loaded artifact tree identity input is invalid.",
-    "root-scope": "Loaded artifact tree could not establish its root scope.",
-    "entry-limit": "Loaded artifact tree exceeds its physical entry budget.",
-    "depth-limit": "Loaded artifact tree exceeds its relative depth budget.",
-    "file-count": "Loaded artifact tree exceeds its regular-file budget.",
-    "file-bytes": "A loaded artifact file exceeds its byte budget.",
-    "total-bytes": "Loaded artifact tree exceeds its total byte budget.",
-    "ref-bytes": "A loaded artifact ref exceeds its UTF-8 byte budget.",
-    "ref-collision": "Loaded artifact refs collide under portable comparison.",
-    symlink: "Loaded artifact tree cannot contain symbolic links.",
-    "special-node": "Loaded artifact tree can contain only directories and regular files.",
-    "empty-tree": "Loaded artifact tree must contain at least one regular file.",
-    "source-changed": "Loaded artifact tree changed while it was inspected.",
-    "inspection-failure": "Loaded artifact tree could not be inspected safely.",
-    "manifest-shape": "Loaded artifact tree manifest shape is invalid.",
-    "manifest-order": "Loaded artifact tree manifest refs are not canonical.",
-    "manifest-totals": "Loaded artifact tree manifest totals are inconsistent.",
-    aborted: "Loaded artifact tree inspection was aborted.",
-};
-export class LoadedArtifactTreeIdentityError extends Error {
-    name = "LoadedArtifactTreeIdentityError";
-    code = "wakeflow-loaded-artifact-tree-identity";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class LoadedArtifactTreeIdentityError extends ModuleError {
+    static code = "wakeflow-loaded-artifact-tree-identity";
 }
 const LIMIT_FIELDS = Object.freeze([
     "maxDepth",
@@ -79,9 +51,7 @@ const MANIFEST_FIELDS = Object.freeze([
     "totalBytes",
 ]);
 const FILE_FIELDS = Object.freeze(["bytes", "digest", "executable", "ref"]);
-function fail(reason, path, cause) {
-    throw new LoadedArtifactTreeIdentityError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(LoadedArtifactTreeIdentityError);
 function compareText(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -91,78 +61,28 @@ function assertExactFields(record, fields, path, reason) {
         fail(reason, path);
     }
 }
-function parsePositiveInteger(value, path) {
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-        fail("input", path);
-    }
-    return value;
-}
 function parseNonNegativeInteger(value, path, reason) {
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
         fail(reason, path);
     }
     return value;
 }
-function parseLimits(value) {
-    if (value === undefined)
+/**
+ * 上限界定整棵树的遍历、分配与清单解析：类型表达不了范围，NaN 会让上限失效，所以在消费它们的这里
+ * 断言一次——正的安全整数，不超过本模块的硬上限（1.4.5 层次计划 A，R4）。缺省就是硬上限本身。
+ */
+function admittedLimits(limits) {
+    if (limits === undefined)
         return LOADED_ARTIFACT_TREE_IDENTITY_LIMITS;
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options.limits");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options.limits", error);
-        throw error;
-    }
-    assertExactFields(record, LIMIT_FIELDS, "$options.limits", "input");
-    const parsed = Object.fromEntries(LIMIT_FIELDS.map((field) => [
-        field,
-        parsePositiveInteger(record[field], `$options.limits.${field}`),
-    ]));
     for (const field of LIMIT_FIELDS) {
-        if (parsed[field] > LOADED_ARTIFACT_TREE_IDENTITY_LIMITS[field]) {
+        const value = limits[field];
+        if (!Number.isSafeInteger(value) ||
+            value <= 0 ||
+            value > LOADED_ARTIFACT_TREE_IDENTITY_LIMITS[field]) {
             fail("input", `$options.limits.${field}`);
         }
     }
-    return Object.freeze(parsed);
-}
-function parseIdentityOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const allowed = new Set(["limits", "signal"]);
-    if (Object.keys(record).some((key) => !allowed.has(key))) {
-        fail("input", "$options");
-    }
-    if (record.signal !== undefined && !isAbortSignal(record.signal)) {
-        fail("input", "$options.signal");
-    }
-    return Object.freeze({
-        limits: parseLimits(record.limits),
-        signal: record.signal,
-    });
-}
-function parseValidationOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "limits")) {
-        fail("input", "$options");
-    }
-    return parseLimits(record.limits);
+    return limits;
 }
 function parseManifestByteCount(value, path) {
     try {
@@ -337,16 +257,8 @@ function parseManifest(value, limits) {
         totalBytes,
     });
 }
-export function validateLoadedArtifactTreeManifest(value, options) {
-    return parseManifest(value, parseValidationOptions(options));
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
+export function validateLoadedArtifactTreeManifest(value, options = {}) {
+    return parseManifest(value, admittedLimits(options.limits));
 }
 function mapStableTreeReadError(error) {
     if (error.reason === "entry-limit")
@@ -363,8 +275,6 @@ function mapStableTreeReadError(error) {
         fail("symlink", "$tree");
     if (error.reason === "source-changed")
         fail("source-changed", "$tree");
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "root-scope")
         fail("root-scope", "$root");
     if (error.reason === "input")
@@ -392,7 +302,7 @@ async function readArtifactTree(root, options) {
 async function inspectArtifactManifest(root, options) {
     const tree = await readArtifactTree(root, options);
     for (const entry of tree.entries) {
-        assertNotAborted(options.signal);
+        throwIfAborted(options.signal);
         if (Buffer.byteLength(entry.resourcePath, "utf8") > options.limits.maxRefBytes) {
             fail("ref-bytes", "$tree.entries");
         }
@@ -429,11 +339,13 @@ function manifestJsonValue(manifest) {
         throw error;
     }
 }
-export async function inspectLoadedArtifactTree(root, options) {
-    assertRoot(root);
-    const parsed = parseIdentityOptions(options);
-    assertNotAborted(parsed.signal);
-    const manifest = await inspectArtifactManifest(root, parsed);
+export async function inspectLoadedArtifactTree(root, options = {}) {
+    const resolved = Object.freeze({
+        limits: admittedLimits(options.limits),
+        signal: options.signal,
+    });
+    throwIfAborted(resolved.signal);
+    const manifest = await inspectArtifactManifest(root, resolved);
     const value = manifestJsonValue(manifest);
     return Object.freeze({
         artifactDigest: computeCanonicalJsonSha256Digest(value),

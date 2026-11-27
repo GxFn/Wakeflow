@@ -1,22 +1,13 @@
 import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import nodePath from "node:path";
+import { ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, } from "./file-node-snapshot.js";
-const ERROR_MESSAGES = {
-    input: "Absolute node observation input is invalid.",
-    "inspection-failure": "Absolute node could not be inspected safely.",
-    "read-failure": "Absolute regular file could not be read safely.",
-};
 /** 绝对路径节点观察失败时返回的稳定、脱敏错误；原始异常只留在 `cause` 上。 */
-export class AbsoluteNodeObservationError extends Error {
-    name = "AbsoluteNodeObservationError";
-    code = "wakeflow-absolute-node-observation";
-    reason;
-    path;
+export class AbsoluteNodeObservationError extends ModuleError {
+    static code = "wakeflow-absolute-node-observation";
     constructor(reason, path, cause) {
-        super(ERROR_MESSAGES[reason], cause === undefined ? undefined : { cause });
-        this.reason = reason;
-        this.path = path;
+        super(reason, path, cause === undefined ? undefined : { cause });
     }
 }
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in paths
@@ -27,9 +18,9 @@ function fail(reason, path, cause) {
 function normalizeErrorPath(value, fallback) {
     return typeof value === "string" && value.length > 0 ? value : fallback;
 }
+/** 规范绝对路径的规则（路径来自持久回执、环境或拼接，类型表达不了）。 */
 function parseAbsolutePath(value, path) {
-    if (typeof value !== "string" ||
-        value.length === 0 ||
+    if (value.length === 0 ||
         value !== value.trim() ||
         !value.isWellFormed() ||
         CONTROL_PATTERN.test(value) ||
@@ -53,28 +44,18 @@ function snapshot(stats, path) {
         throw error;
     }
 }
-function parseOptions(value, fallbackPath) {
-    if (value === undefined)
-        return Object.freeze({ follow: false, path: fallbackPath });
-    if (typeof value !== "object" || value === null)
-        fail("input", fallbackPath);
-    const path = normalizeErrorPath(value.errorPath, fallbackPath);
-    if (value.follow !== undefined && typeof value.follow !== "boolean")
-        fail("input", path);
-    return Object.freeze({ follow: value.follow === true, path });
-}
 /**
  * 观察一个绝对路径：节点快照加 `realpath`。路径不存在（含中途不是目录）为 `missing`；其余
  * 观察失败为 `inspection-failure`。缺省按链接本身观察（`lstat`，`kind` 为 `symbolic-link`），
  * `follow: true` 跟随链接观察目标（`stat`）；`realPath` 两种情况下都是规范路径。
  */
-export async function observeAbsoluteNode(value, optionsValue) {
-    const options = parseOptions(optionsValue, "$node");
-    const path = options.path;
+export async function observeAbsoluteNode(value, options = {}) {
+    const { follow = false, errorPath } = options;
+    const path = normalizeErrorPath(errorPath, "$node");
     const absolutePath = parseAbsolutePath(value, path);
     let stats;
     try {
-        stats = options.follow
+        stats = follow
             ? await stat(absolutePath, { bigint: true })
             : await lstat(absolutePath, { bigint: true });
     }

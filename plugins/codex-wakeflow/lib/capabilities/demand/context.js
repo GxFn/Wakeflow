@@ -4,12 +4,12 @@ import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesys
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
 import { closeDemandOperationRoot, DemandOperationAuthorityContextError, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRootAuthorityError, loadDemandEventSourcingRootAuthority, } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
-import { demandFinalRootRef } from "../../governance/demand/publication/demand-publication-paths.js";
+import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
-import { fail } from "../../kernel/error.js";
+import { fail, failIo } from "../../kernel/error.js";
 import { deriveNextProjection } from "../../kernel/next-projection.js";
-import { readRequirementClaimState } from "../../kernel/requirement-board.js";
-import { readDemandResultReviewSnapshot } from "../../governance/review/demand-result-review-snapshot.js";
+import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
+import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
 import { findLatestDemandArchive, mapFoundationError, signalOptions, } from "./archive.js";
 import { WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME } from "./contract.js";
@@ -59,8 +59,6 @@ export async function openSliceContext(root, options) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             failWakeflowConfigAuthority(error);
         }
         throw error;
@@ -132,28 +130,20 @@ export async function closeSliceContext(context) {
 /** Demand 活动根是否存在；不存在以外的检查失败是 io-failure。 */
 export async function demandRootExists(root, demandId) {
     try {
-        await root.inspectExistingResource(demandFinalRootRef(demandId), "$demandRoot");
-        return true;
+        return (await root.inspectResourceOrNull(demandFinalRootRef(demandId), "$demandRoot")) !== null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return false;
-        if (error instanceof RootedDirectoryError) {
-            fail("io-failure", `demand-root-${error.reason}`, "$demandRoot", { cause: error });
-        }
+        if (error instanceof RootedDirectoryError)
+            failIo("demand-root", "$demandRoot", error);
         throw error;
     }
 }
 function mapDemandOpenError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("precondition-failed", `demand-root-${error.reason}`, "$demandRoot", { cause: error });
     }
     if (error instanceof DemandEventSourcingRootAuthorityError ||
         error instanceof LedgerAuthorityStoreError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("precondition-failed", `demand-authority-${error.reason}`, "$demandRoot", {
             cause: error,
         });

@@ -1,4 +1,5 @@
 import canonicalize from "canonicalize";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { encodeUtf8, Utf8Error } from "../text/utf8.js";
 import { hasPassiveJsonSerializationEnvironment, JsonValueError, parseJsonValue, } from "./json-value.js";
 /**
@@ -7,25 +8,13 @@ import { hasPassiveJsonSerializationEnvironment, JsonValueError, parseJsonValue,
  * 输入错误保留 `json-value` 的中立原因和路径；第三方异常统一映射，不暴露依赖的
  * 消息、调用栈、原因链或成员值。
  */
-export class CanonicalJsonError extends Error {
-    name = "CanonicalJsonError";
-    code = "wakeflow-canonical-json";
-    reason;
-    path;
-    constructor(reason, path) {
-        super(reason === "canonicalizer-failure"
-            ? "The RFC 8785 canonicalizer failed for an admitted JSON value."
-            : "The input is not an admitted JSON value.");
-        this.reason = reason;
-        this.path = path;
-    }
+export class CanonicalJsonError extends ModuleError {
+    static code = "wakeflow-canonical-json";
 }
 function normalizeErrorPath(path) {
     return typeof path === "string" && path.length > 0 ? path : "$";
 }
-function fail(reason, path) {
-    throw new CanonicalJsonError(reason, path);
-}
+const fail = failWith(CanonicalJsonError);
 function assertNoInheritedArrayToJson(path) {
     if (!hasPassiveJsonSerializationEnvironment()) {
         fail("canonicalizer-failure", path);

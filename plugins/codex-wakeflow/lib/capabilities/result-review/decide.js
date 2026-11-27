@@ -1,3 +1,4 @@
+import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS, } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { DEMAND_REWORK_ESCALATION_THRESHOLD } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
@@ -10,7 +11,6 @@ import { findPromptLanding } from "../../kernel/prompt-digest.js";
  * approved 基线由同目标尝试链与 retest 链派生。
  */
 const MANAGED_EVIDENCE_LOCATOR_ROOT = "artifacts/managed-evidence";
-const EVIDENCE_ID_PATTERN = /^evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 /**
  * 定位符只解析同 Demand 受管证据记录内的路径：`<root>/<evidenceId>/manifest.json` 或
  * `<root>/<evidenceId>/payload/<member>`；其余返回 null。表驱动：slice 8 只加根与种类。
@@ -23,17 +23,22 @@ export function planEvidenceLocator(ref) {
     const slash = rest.indexOf("/");
     if (slash <= 0)
         return null;
-    const evidenceId = rest.slice(0, slash);
-    if (!EVIDENCE_ID_PATTERN.test(evidenceId))
-        return null;
+    let evidenceId;
+    try {
+        evidenceId = parseWakeflowDurableIdOfKind(rest.slice(0, slash), "evidence");
+    }
+    catch (error) {
+        if (error instanceof WakeflowDurableIdError)
+            return null;
+        throw error;
+    }
     const member = rest.slice(slash + 1);
-    const typedEvidenceId = evidenceId;
     if (member === "manifest.json") {
-        return Object.freeze({ evidenceId: typedEvidenceId, member: "manifest" });
+        return Object.freeze({ evidenceId, member: "manifest" });
     }
     if (member.startsWith("payload/") && member.length > "payload/".length) {
         return Object.freeze({
-            evidenceId: typedEvidenceId,
+            evidenceId,
             member: "payload",
             memberRef: member.slice("payload/".length),
         });

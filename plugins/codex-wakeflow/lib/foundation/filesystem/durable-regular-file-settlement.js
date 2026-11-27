@@ -1,165 +1,33 @@
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
-import { FileNodeSnapshotError, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
-import { isRootedDirectory } from "./rooted-directory.js";
-import { RootedExactResourceHandle, RootedExactResourceHandleError, } from "./rooted-exact-resource-handle.js";
-import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
-import { isAbortSignal } from "../node/abort-signal.js";
-const ERROR_MESSAGES = {
-    input: "Durable regular file settlement input is invalid.",
-    "root-scope": "Regular file settlement could not establish its rooted scope.",
-    "parent-not-found": "Regular file settlement parent directory does not exist.",
-    "parent-symlink": "Regular file settlement parent chain cannot contain a symbolic link.",
-    "parent-not-directory": "Regular file settlement parent must be a directory.",
-    "parent-open-failure": "Regular file settlement parent could not be opened safely.",
-    "parent-changed": "Regular file settlement parent changed during the operation.",
-    "resource-not-found": "Regular file settlement target does not exist.",
-    "resource-symlink": "Regular file settlement target cannot be a symbolic link.",
-    "resource-not-file": "Regular file settlement target must be a regular file.",
-    "resource-open-failure": "Regular file settlement target could not be opened safely.",
-    "resource-changed": "Regular file settlement target no longer matches its expectation.",
-    "durability-failure": "Regular file and parent could not be synchronized safely.",
-    "commit-uncertain": "Regular file settlement result could not be proven exact.",
-    aborted: "Regular file settlement was aborted before synchronization.",
-    "close-failure": "A regular file settlement handle could not be closed safely.",
-};
+import { failWith, ModuleError } from "../error/module-error.js";
+import { sameFileNodeSnapshot } from "./file-node-snapshot.js";
+import { closeExactResourceHandle, RootedExactResourceHandle, translateExactResourceHandleError, } from "./rooted-exact-resource-handle.js";
+import { closeParentHandle, parentOpenRefusal, RootedResourceParentHandle, translateParentHandleError, } from "./rooted-resource-parent-handle.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 /** 指定普通文件持久性结算失败时返回的稳定、脱敏错误。 */
-export class DurableRegularFileSettlementError extends Error {
-    name = "DurableRegularFileSettlementError";
-    code = "wakeflow-durable-regular-file-settlement";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DurableRegularFileSettlementError extends ModuleError {
+    static code = "wakeflow-durable-regular-file-settlement";
 }
-function fail(reason, path, cause) {
-    throw new DurableRegularFileSettlementError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function parseExpectedNode(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value)) {
-        fail("input", "$options.expectedNode");
-    }
-    try {
-        if (!sameFileNodeSnapshot(value, value)) {
-            fail("input", "$options.expectedNode");
-        }
-    }
-    catch (error) {
-        if (error instanceof FileNodeSnapshotError) {
-            fail("input", "$options.expectedNode", error);
-        }
-        throw error;
-    }
-    const node = value;
-    if (node.kind === "file" && node.linkCount < 1n) {
-        fail("input", "$options.expectedNode");
-    }
-    return node;
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (!Object.hasOwn(record, "expectedNode") ||
-        Object.keys(record).some((key) => key !== "expectedNode" && key !== "signal")) {
-        fail("input", "$options");
-    }
-    if (record.signal !== undefined && !isAbortSignal(record.signal)) {
-        fail("input", "$options.signal");
-    }
-    return Object.freeze({
-        expectedNode: parseExpectedNode(record.expectedNode),
-        signal: record.signal,
-    });
-}
+const fail = failWith(DurableRegularFileSettlementError);
 function mapParentError(error, operation) {
     if (operation === "sync" && error.reason === "sync-failure") {
         fail("durability-failure", "$resourcePath");
     }
-    if (operation === "open") {
-        if (error.reason === "input")
-            fail("input", "$resourcePath");
-        if (error.reason === "root-scope")
-            fail("root-scope", "$root");
-        if (error.reason === "parent-not-found") {
-            fail("parent-not-found", "$resourcePath");
-        }
-        if (error.reason === "parent-symlink") {
-            fail("parent-symlink", "$resourcePath");
-        }
-        if (error.reason === "parent-not-directory") {
-            fail("parent-not-directory", "$resourcePath");
-        }
-        if (error.reason === "parent-open-failure") {
-            fail("parent-open-failure", "$resourcePath");
-        }
-    }
+    const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
+    if (refusal !== undefined)
+        fail(refusal, refusal === "root-scope" ? "$root" : "$resourcePath");
     fail("parent-changed", "$resourcePath");
 }
-async function openParent(root, resourcePath) {
-    try {
-        return await RootedResourceParentHandle.open(root, resourcePath, "$resourcePath");
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentError(error, "open");
-        }
-        throw error;
-    }
+function openParent(root, resourcePath) {
+    return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, "$resourcePath"), (error) => mapParentError(error, "open"));
 }
-async function assertParentCurrent(parent) {
-    try {
-        await parent.assertCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentError(error, "current");
-        }
-        throw error;
-    }
+function assertParentCurrent(parent) {
+    return translateParentHandleError(() => parent.assertCurrent(), (error) => mapParentError(error, "current"));
 }
-async function syncParent(parent) {
-    try {
-        await parent.sync();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentError(error, "sync");
-        }
-        throw error;
-    }
+function syncParent(parent) {
+    return translateParentHandleError(() => parent.sync(), (error) => mapParentError(error, "sync"));
 }
-async function closeParent(parent) {
-    try {
-        await parent.close();
-        return undefined;
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            return new DurableRegularFileSettlementError("close-failure", "$resourcePath");
-        }
-        throw error;
-    }
+function closeParent(parent) {
+    return closeParentHandle(parent, () => new DurableRegularFileSettlementError("close-failure", "$resourcePath"));
 }
 function mapResourceError(error, operation) {
     if (operation === "sync" && error.reason === "sync-failure") {
@@ -188,50 +56,17 @@ function mapResourceError(error, operation) {
     }
     fail("resource-changed", "$resourcePath");
 }
-async function openResource(root, resourcePath, expectedNode) {
-    try {
-        return await RootedExactResourceHandle.openRegularFile(root, resourcePath, expectedNode, "$resourcePath");
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapResourceError(error, "open");
-        }
-        throw error;
-    }
+function openResource(root, resourcePath, expectedNode) {
+    return translateExactResourceHandleError(() => RootedExactResourceHandle.openRegularFile(root, resourcePath, expectedNode, "$resourcePath"), (error) => mapResourceError(error, "open"));
 }
-async function assertResourceCurrent(resource, operation) {
-    try {
-        return await resource.assertPathCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapResourceError(error, operation);
-        }
-        throw error;
-    }
+function assertResourceCurrent(resource, operation) {
+    return translateExactResourceHandleError(() => resource.assertPathCurrent(), (error) => mapResourceError(error, operation));
 }
-async function syncResource(resource) {
-    try {
-        return await resource.syncOpenedNode();
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapResourceError(error, "sync");
-        }
-        throw error;
-    }
+function syncResource(resource) {
+    return translateExactResourceHandleError(() => resource.syncOpenedNode(), (error) => mapResourceError(error, "sync"));
 }
-async function closeResource(resource) {
-    try {
-        await resource.close();
-        return undefined;
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            return new DurableRegularFileSettlementError("close-failure", "$resourcePath");
-        }
-        throw error;
-    }
+function closeResource(resource) {
+    return closeExactResourceHandle(resource, () => new DurableRegularFileSettlementError("close-failure", "$resourcePath"));
 }
 /**
  * 为已经存在且仍与指定预期一致的普通文件补做持久性结算。
@@ -240,29 +75,28 @@ async function closeResource(resource) {
  * 复验，避免向调用方返回“只同步了 inode、未同步目录项”的不完整成功结果。
  */
 export async function settleRegularFileDurability(root, resourcePath, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
+    const { expectedNode, signal } = options;
+    throwIfAborted(signal);
     const parent = await openParent(root, resourcePath);
     let resource;
     let settled = false;
     let primaryError;
     try {
-        resource = await openResource(root, resourcePath, parsed.expectedNode);
+        resource = await openResource(root, resourcePath, expectedNode);
         if (resource.resourceAbsolutePath !== parent.resourceAbsolutePath) {
             fail("root-scope", "$resourcePath");
         }
         await assertParentCurrent(parent);
         await assertResourceCurrent(resource, "current");
-        assertNotAborted(parsed.signal);
+        throwIfAborted(signal);
         const syncedNode = await syncResource(resource);
-        if (!sameFileNodeSnapshot(parsed.expectedNode, syncedNode)) {
+        if (!sameFileNodeSnapshot(expectedNode, syncedNode)) {
             fail("commit-uncertain", "$resourcePath");
         }
         await syncParent(parent);
         await assertParentCurrent(parent);
         const finalNode = await assertResourceCurrent(resource, "settled");
-        if (!sameFileNodeSnapshot(parsed.expectedNode, finalNode) ||
+        if (!sameFileNodeSnapshot(expectedNode, finalNode) ||
             !sameFileNodeSnapshot(syncedNode, finalNode)) {
             fail("commit-uncertain", "$resourcePath");
         }

@@ -3,7 +3,7 @@ import { parsePortableResourcePath, } from "../../foundation/filesystem/portable
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { RootedDirectoryTreeRemovalError, removeRootedDirectoryTree, } from "../../foundation/filesystem/rooted-directory-tree-removal.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
-import { WAKEFLOW_WORKSPACE_HOST_IDS } from "../workspace-host-resource-profile.js";
+import { WAKEFLOW_HOST_IDS } from "../../contracts/vocabulary/wakeflow-host-id.js";
 /**
  * Wakeflow Workspace / Maintenance：文件锁版本（1.4.3 及之前）留下的锁目录与锁文件（ADR-0033 决定 10）。
  *
@@ -31,22 +31,11 @@ const FILE_REFS = Object.freeze([
     ref(".wakeflow-active/projector.lock"),
     ref(".wakeflow-config-authority.lock"),
     ref(".wakeflow-gitignore-recomposition.lock"),
-    ...WAKEFLOW_WORKSPACE_HOST_IDS.flatMap((hostId) => [
+    ...WAKEFLOW_HOST_IDS.flatMap((hostId) => [
         ref(`.wakeflow-program-instruction-${hostId}.lock`),
         ref(`.wakeflow-local/runtime/hosts/${hostId}/identity/window-bindings/.registration.lock`),
     ]),
 ]);
-/** `resourcePath` 上的节点；不在（连同它的某一级父目录不在）时是 null。 */
-async function nodeOrNull(root, resourcePath) {
-    try {
-        return (await root.inspectExistingResource(resourcePath, "$residue")).node;
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return null;
-        throw error;
-    }
-}
 /**
  * 删掉文件锁版本留下的锁目录与锁文件。尽力而为：哪一步删不掉就停在那里，记号还在，下一次维护接着做；
  * 清完之后每次维护只多一次查看。调用方持有维护的门。
@@ -54,12 +43,13 @@ async function nodeOrNull(root, resourcePath) {
 export async function retireWakeflowFileLockResidue(root, signal) {
     const removeTree = (resourcePath) => removeRootedDirectoryTree(root, resourcePath, { missing: "ignore", ...signalOptions(signal) });
     try {
-        if ((await nodeOrNull(root, MARKER_REF)) === null)
+        if ((await root.inspectResourceOrNull(MARKER_REF, "$residue")) === null)
             return;
         for (const directory of DIRECTORY_REFS)
             await removeTree(directory);
         for (const file of FILE_REFS) {
-            const node = await nodeOrNull(root, file);
+            // 不在（连同它的某一级父目录不在）时是 null。
+            const node = (await root.inspectResourceOrNull(file, "$residue"))?.node;
             if (node?.kind !== "file")
                 continue;
             await unlinkRegularFileExactly(root, file, { expectedNode: node, ...signalOptions(signal) });

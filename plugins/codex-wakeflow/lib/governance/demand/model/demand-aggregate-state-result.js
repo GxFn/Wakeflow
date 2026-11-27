@@ -1,5 +1,5 @@
-import { parseTargetResult, TargetResultError, targetResultIdForClaim, } from "../../result/target-result.js";
-import { deriveTargetResultCallbackId, parseTargetResultCallbackRecord, parseTargetResultCallbackReissue, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TargetResultCallbackError, } from "../../result/target-result-callback.js";
+import { targetResultIdForClaim } from "../../result/target-result.js";
+import { deriveTargetResultCallbackId, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, } from "../../result/target-result-callback.js";
 import { fail, } from "./demand-aggregate-state-model.js";
 import { parseDemandAggregateState, targetResultIdInUse } from "./demand-aggregate-state-wire.js";
 /**
@@ -164,27 +164,7 @@ function recordImplementationTargetResult(current, target, result, callback) {
             : entry),
     });
 }
-export function recordTargetResultInDemandAggregateState(currentValue, resultValue, callbackValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let result;
-    try {
-        result = parseTargetResult(resultValue);
-    }
-    catch (error) {
-        if (error instanceof TargetResultError)
-            fail("target-result", "$result", error);
-        throw error;
-    }
-    let callbackRecord;
-    try {
-        callbackRecord = parseTargetResultCallbackRecord(callbackValue);
-    }
-    catch (error) {
-        if (error instanceof TargetResultCallbackError) {
-            fail("target-result-callback", "$callback", error);
-        }
-        throw error;
-    }
+export function recordTargetResultInDemandAggregateState(current, result, callbackRecord) {
     const callback = callbackSummaryOf(result, callbackRecord);
     const target = current.targetTasks.find((entry) => entry.targetTaskId === result.targetTaskId);
     if (result.workType === "test") {
@@ -196,18 +176,7 @@ export function recordTargetResultInDemandAggregateState(currentValue, resultVal
  * `result.callback-reissued.v1` 使用的纯状态转换：同一回调换绑定与代际；只在结果尚未被
  * Controller 决定的阶段允许，决定一旦记录回调即 acknowledged。
  */
-export function reissueCallbackInDemandAggregateState(currentValue, reissueValue) {
-    const current = parseDemandAggregateState(currentValue);
-    let reissue;
-    try {
-        reissue = parseTargetResultCallbackReissue(reissueValue);
-    }
-    catch (error) {
-        if (error instanceof TargetResultCallbackError) {
-            fail("target-result-callback", "$reissue", error);
-        }
-        throw error;
-    }
+export function reissueCallbackInDemandAggregateState(current, reissue) {
     const target = current.targetTasks.find((entry) => (entry.phase === "result-reported" || entry.phase === "test-result-reported") &&
         entry.currentDelivery.targetResult.targetResultId === reissue.targetResultId);
     if (current.lifecycle !== "active" ||

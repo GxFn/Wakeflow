@@ -2,14 +2,12 @@ import { constants as bufferConstants } from "node:buffer";
 import { constants as fileSystemConstants } from "node:fs";
 import { open as openFileHandle } from "node:fs/promises";
 import { join as joinPath } from "node:path";
-import { types } from "node:util";
 import { Sha256Hasher, Sha256HasherError } from "../crypto/sha256-hasher.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
-import { ByteCountError, parseByteCount } from "../numeric/byte-count.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
-import { RootedDirectoryError, isRootedDirectory, } from "./rooted-directory.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { RootedDirectoryError, } from "./rooted-directory.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 /**
  * Wakeflow Foundation / Filesystem：根作用域内稳定、有界的普通文件读取。
  *
@@ -24,108 +22,15 @@ import { isAbortSignal } from "../node/abort-signal.js";
  */
 /** regular-file positioned read 的内部性能参数，不属于公共容量合同。 */
 const STABLE_FILE_READ_CHUNK_BYTES = 512 * 1024;
-const ERROR_MESSAGES = {
-    input: "Stable file read input is invalid.",
-    "unsupported-platform": "Stable file read requires Node no-follow file handles.",
-    "root-scope": "Stable file read could not establish its rooted resource scope.",
-    "not-found": "Stable file read target does not exist.",
-    symlink: "Stable file read target cannot be a symbolic link.",
-    "not-file": "Stable file read target must be a regular file.",
-    "expectation-changed": "Stable file read target no longer matches its expected node.",
-    "too-large": "Stable file read target exceeds the caller or runtime byte limit.",
-    "io-failure": "Stable file bytes could not be read and hashed safely.",
-    "source-changed": "Stable file target changed while it was being read.",
-    aborted: "Stable file read was aborted.",
-    "close-failure": "Stable file handle could not be closed safely.",
-};
 /**
  * 稳定文件读取的公共、脱敏错误。
  *
  * 错误不回显物理路径、资源引用、文件字节、容量、摘要、取消原因或底层原因链。
  */
-export class StableFileReadError extends Error {
-    name = "StableFileReadError";
-    code = "wakeflow-stable-file-read";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class StableFileReadError extends ModuleError {
+    static code = "wakeflow-stable-file-read";
 }
-function fail(reason, path, cause) {
-    throw new StableFileReadError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseExpectedNode(value) {
-    if (value === undefined)
-        return undefined;
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value)) {
-        fail("input", "$options.expectedNode");
-    }
-    try {
-        if (!sameFileNodeSnapshot(value, value)) {
-            fail("input", "$options.expectedNode");
-        }
-    }
-    catch (error) {
-        if (error instanceof FileNodeSnapshotError) {
-            fail("input", "$options.expectedNode", error);
-        }
-        throw error;
-    }
-    return value;
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const allowed = new Set(["expectedNode", "listed", "maximumBytes", "signal"]);
-    if (!Object.hasOwn(record, "maximumBytes") ||
-        Object.keys(record).some((key) => !allowed.has(key))) {
-        fail("input", "$options");
-    }
-    let maximumBytes;
-    try {
-        maximumBytes = parseByteCount(record.maximumBytes, "$options.maximumBytes");
-    }
-    catch (error) {
-        if (error instanceof ByteCountError) {
-            fail("input", "$options.maximumBytes", error);
-        }
-        throw error;
-    }
-    if (record.signal !== undefined && !isAbortSignal(record.signal)) {
-        fail("input", "$options.signal");
-    }
-    const expectedNode = parseExpectedNode(record.expectedNode);
-    if (record.listed !== undefined && (record.listed !== true || expectedNode === undefined)) {
-        fail("input", "$options.listed");
-    }
-    return Object.freeze({
-        maximumBytes,
-        expectedNode,
-        listed: record.listed === true,
-        signal: record.signal,
-    });
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
+const fail = failWith(StableFileReadError);
 async function inspectInitialResource(root, resourcePath) {
     try {
         return await root.inspectExistingResource(resourcePath, "$resourcePath");
@@ -165,12 +70,6 @@ function assertRegularFile(node) {
         fail("symlink", "$resourcePath");
     if (node.kind !== "file")
         fail("not-file", "$resourcePath");
-}
-/** `listed` 的读取以列目录时看到的节点为起点；`parseOptions` 已保证它在。 */
-function listedNodeOf(parsed) {
-    if (parsed.expectedNode === undefined)
-        fail("input", "$options.listed");
-    return parsed.expectedNode;
 }
 /** 列出来的那一项在 `root` 目录里的物理路径：名字只能是一段，不经路径核对。 */
 function listedPhysicalPath(root, resourcePath) {
@@ -253,7 +152,7 @@ async function readExactFile(handle, byteCount, capture, signal) {
         : null;
     let position = 0;
     while (position < byteCount) {
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         const remaining = byteCount - position;
         const length = Math.min(STABLE_FILE_READ_CHUNK_BYTES, remaining);
         const target = capture ?? scratch;
@@ -265,7 +164,7 @@ async function readExactFile(handle, byteCount, capture, signal) {
             ({ bytesRead } = await handle.read(target, offset, length, position));
         }
         catch (cause) {
-            assertNotAborted(signal);
+            throwIfAborted(signal);
             fail("io-failure", "$resourcePath", cause);
         }
         if (bytesRead <= 0 || bytesRead > length) {
@@ -282,7 +181,7 @@ async function readExactFile(handle, byteCount, capture, signal) {
         }
         position += bytesRead;
     }
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     const growthProbe = allocateReadBuffer(1);
     try {
         const probe = await handle.read(growthProbe, 0, 1, byteCount);
@@ -292,7 +191,7 @@ async function readExactFile(handle, byteCount, capture, signal) {
     catch (error) {
         if (error instanceof StableFileReadError)
             throw error;
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         fail("io-failure", "$resourcePath", error);
     }
     try {
@@ -310,15 +209,22 @@ async function readExactFile(handle, byteCount, capture, signal) {
     }
 }
 async function readStableFileVersion(root, resourcePath, options, mode) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
-    const initial = parsed.listed ? null : await inspectInitialResource(root, resourcePath);
-    const initialNode = initial === null ? listedNodeOf(parsed) : initial.node;
-    assertRegularFile(initialNode);
-    if (initial !== null)
-        assertExpectedNode(initial.node, parsed.expectedNode);
-    assertWithinMaximum(initialNode.byteCount, parsed.maximumBytes);
+    const { maximumBytes, signal } = options;
+    throwIfAborted(signal);
+    // 列出来的一项以列目录时看到的节点为起点（类型保证它在）；否则先按路径看一次，再与预期比较。
+    let initial = null;
+    let initialNode;
+    if (options.listed === true) {
+        initialNode = options.expectedNode;
+        assertRegularFile(initialNode);
+    }
+    else {
+        initial = await inspectInitialResource(root, resourcePath);
+        initialNode = initial.node;
+        assertRegularFile(initialNode);
+        assertExpectedNode(initialNode, options.expectedNode);
+    }
+    assertWithinMaximum(initialNode.byteCount, maximumBytes);
     if (mode === "bytes" && initialNode.byteCount > bufferConstants.MAX_LENGTH) {
         fail("too-large", "$resourcePath");
     }
@@ -330,9 +236,9 @@ async function readStableFileVersion(root, resourcePath, options, mode) {
         if (opened.kind !== "file" || !sameFileNodeSnapshot(initialNode, opened)) {
             fail(initial === null ? "expectation-changed" : "source-changed", "$resourcePath");
         }
-        assertWithinMaximum(opened.byteCount, parsed.maximumBytes);
+        assertWithinMaximum(opened.byteCount, maximumBytes);
         const capture = createCapture(mode, opened.byteCount);
-        const read = await readExactFile(handle, opened.byteCount, capture, parsed.signal);
+        const read = await readExactFile(handle, opened.byteCount, capture, signal);
         const afterHandle = await snapshotOpenedFile(handle);
         if (!sameFileNodeSnapshot(opened, afterHandle))
             fail("source-changed", "$resourcePath");
@@ -344,7 +250,7 @@ async function readStableFileVersion(root, resourcePath, options, mode) {
             }
             finalNode = afterPath.node;
         }
-        assertNotAborted(parsed.signal);
+        throwIfAborted(signal);
         result = Object.freeze({
             resourcePath,
             node: finalNode,
@@ -381,6 +287,21 @@ export async function readStableFile(root, resourcePath, options) {
         digest: result.digest,
         bytes: result.bytes,
     });
+}
+/**
+ * 与 `readStableFile` 相同的读取，只是目标不在时返回 `null`（1.4.5）："不在"恰好是那边抛出 `not-found`
+ * 的情形，不更宽；其余失败照旧抛出同样的错误。抛出的形式要保留 `not-found` 的原因链（公共错误投影读它），
+ * 所以这里接住它，而不是在两处构造点各自返回。
+ */
+export async function readStableFileOrNull(root, resourcePath, options) {
+    try {
+        return await readStableFile(root, resourcePath, options);
+    }
+    catch (error) {
+        if (error instanceof StableFileReadError && error.reason === "not-found")
+            return null;
+        throw error;
+    }
 }
 /** 流式读取并散列普通文件，不分配与完整文件等大的连续 Buffer。 */
 export async function readStableFileDigest(root, resourcePath, options) {

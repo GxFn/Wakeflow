@@ -1,4 +1,5 @@
 import { TextDecoder, TextEncoder } from "node:util";
+import { failWith, ModuleError } from "../error/module-error.js";
 /**
  * Wakeflow Foundation / Text：无损、严格 UTF-8 字节边界。
  *
@@ -14,49 +15,28 @@ const UTF8_DECODER = new TextDecoder("utf-8", {
     ignoreBOM: true,
 });
 const UTF8_ENCODER = new TextEncoder();
-const ERROR_MESSAGES = {
-    "bytes-type": "UTF-8 input must be a Uint8Array byte sequence.",
-    "decode-failure": "UTF-8 bytes are not a valid fatal UTF-8 sequence.",
-    "text-type": "UTF-8 text input must be a primitive string.",
-    "ill-formed-text": "UTF-8 text must not contain lone Unicode surrogates.",
-    "encode-failure": "UTF-8 text encoding failed.",
-};
 /**
  * UTF-8 解码或编码失败的稳定错误。
  *
  * 错误只暴露能力代码、失败分类和调用方路径，不回显字节、文本、替换字符或
  * `TextDecoder` 或 `TextEncoder` 的内部异常。
  */
-export class Utf8Error extends Error {
-    name = "Utf8Error";
-    code = "wakeflow-utf8";
-    reason;
-    path;
-    constructor(reason, path) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
-    }
+export class Utf8Error extends ModuleError {
+    static code = "wakeflow-utf8";
 }
 function normalizeErrorPath(path) {
     return typeof path === "string" && path.length > 0 ? path : "$";
 }
-function fail(reason, path) {
-    throw new Utf8Error(reason, path);
-}
-function isUint8Array(value) {
-    return ArrayBuffer.isView(value) && value instanceof Uint8Array;
-}
+const fail = failWith(Utf8Error);
 /**
  * 严格解码指定的字节视图，不执行字符替换或输入强制转换。
  *
  * `Buffer` 作为 `Uint8Array` 子类可以直接使用；带偏移量的视图只读取可见区间。
- * 解码器不使用流式模式，任何被截断的多字节序列都会在本次调用中失败。
+ * 解码器不使用流式模式，任何被截断的多字节序列都会在本次调用中失败。输入类型由
+ * 签名保证，运行时不复验。
  */
 export function decodeUtf8(bytes, errorPath) {
     const path = normalizeErrorPath(errorPath);
-    if (!isUint8Array(bytes))
-        fail("bytes-type", path);
     try {
         return UTF8_DECODER.decode(bytes);
     }
@@ -72,8 +52,6 @@ export function decodeUtf8(bytes, errorPath) {
  */
 export function encodeUtf8(text, errorPath) {
     const path = normalizeErrorPath(errorPath);
-    if (typeof text !== "string")
-        fail("text-type", path);
     if (!text.isWellFormed())
         fail("ill-formed-text", path);
     try {

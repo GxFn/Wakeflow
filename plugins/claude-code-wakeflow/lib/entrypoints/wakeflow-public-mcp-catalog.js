@@ -52,5 +52,3 @@ const REGISTRATIONS = Object.freeze([
 ]);
 /** 全部公共工具的登记表；组合根按它生成目录。 */
 export const WAKEFLOW_PUBLIC_TOOL_CATALOG = createWakeflowToolCatalog(REGISTRATIONS);
-/** 组合根必须绑定的 executor 名（按登记表顺序）。 */
-export const WAKEFLOW_PUBLIC_MCP_EXECUTOR_FIELDS = Object.freeze(WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.map((tool) => tool.executor));

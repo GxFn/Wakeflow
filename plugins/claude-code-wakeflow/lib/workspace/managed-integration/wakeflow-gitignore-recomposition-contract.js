@@ -1,12 +1,6 @@
-import { types } from "node:util";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { isAbortSignal } from "../../foundation/node/abort-signal.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
-import { createWakeflowWorkspaceStaticResourceMatrix, parseWakeflowWorkspaceStaticResourceMatrix, WakeflowWorkspaceStaticResourceMatrixError, } from "../wakeflow-workspace-static-resource-matrix.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WAKEFLOW_WORKSPACE_HOST_IDS, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
-import { createWakeflowGitignoreBodyAuthority, WakeflowGitignoreBodyAuthorityError, } from "./wakeflow-gitignore-body-authority.js";
 /**
  * Gitignore 重组与显式恢复共享的输入、错误和机械操作准入合同。
  *
@@ -15,164 +9,11 @@ import { createWakeflowGitignoreBodyAuthority, WakeflowGitignoreBodyAuthorityErr
  */
 export const WAKEFLOW_GITIGNORE_FILE_MODE = 0o644;
 const WAKEFLOW_GITIGNORE_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS = 10_000;
-const ERROR_MESSAGES = {
-    input: "Wakeflow Gitignore recomposition input is invalid.",
-    "unsupported-platform": "Wakeflow Gitignore recomposition requires reliable local POSIX ownership semantics.",
-    "root-scope": "Wakeflow Gitignore recomposition lost its workspace root scope.",
-    "root-policy": "Wakeflow Gitignore recomposition requires a current-user workspace root.",
-    "source-invalid": "Wakeflow Gitignore source cannot be recomposed safely.",
-    "observation-failure": "Wakeflow Gitignore semantics could not be observed.",
-    capacity: "Wakeflow Gitignore recomposition exceeds its byte budget.",
-    conflict: "Wakeflow Gitignore source changed before atomic publication.",
-    "lock-timeout": "Wakeflow Gitignore recomposition lock acquisition timed out.",
-    "lock-unsafe": "Wakeflow Gitignore recomposition lock is unsafe.",
-    "recovery-required": "Wakeflow Gitignore recomposition requires explicit recovery.",
-    aborted: "Wakeflow Gitignore recomposition was aborted before commit.",
-    "effect-failure": "Wakeflow Gitignore candidate could not be published safely.",
-    "commit-uncertain": "Published Wakeflow Gitignore could not be proven exact.",
-};
 /** Gitignore 重组与恢复失败的稳定、脱敏错误。 */
-export class WakeflowGitignoreRecompositionError extends Error {
-    name = "WakeflowGitignoreRecompositionError";
-    code = "wakeflow-gitignore-recomposition";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowGitignoreRecompositionError extends ModuleError {
+    static code = "wakeflow-gitignore-recomposition";
 }
-export function failWakeflowGitignoreRecomposition(reason, path, cause) {
-    throw new WakeflowGitignoreRecompositionError(reason, path, cause === undefined ? undefined : { cause });
-}
-export function assertWakeflowGitignoreRecompositionRoot(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof RootedDirectory)) {
-        failWakeflowGitignoreRecomposition("input", "$root");
-    }
-}
-function plainRecord(value, path) {
-    try {
-        return parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            failWakeflowGitignoreRecomposition("input", path, error);
-        }
-        throw error;
-    }
-}
-function parseProfiles(value) {
-    let values;
-    try {
-        values = parseDenseArray(value, WAKEFLOW_WORKSPACE_HOST_IDS.length, "$request.hostProfiles");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            failWakeflowGitignoreRecomposition("input", "$request.hostProfiles", error);
-        }
-        throw error;
-    }
-    const parsed = values.map((profile, index) => {
-        try {
-            return parseWakeflowWorkspaceHostResourceProfile(profile);
-        }
-        catch (error) {
-            if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-                failWakeflowGitignoreRecomposition("input", `$request.hostProfiles/${index}`, error);
-            }
-            throw error;
-        }
-    });
-    try {
-        createWakeflowGitignoreBodyAuthority(parsed);
-    }
-    catch (error) {
-        if (error instanceof WakeflowGitignoreBodyAuthorityError) {
-            failWakeflowGitignoreRecomposition("input", "$request.hostProfiles", error);
-        }
-        throw error;
-    }
-    const byHostId = new Map(parsed.map((profile) => [profile.hostId, profile]));
-    return Object.freeze(WAKEFLOW_WORKSPACE_HOST_IDS.map((hostId) => {
-        const profile = byHostId.get(hostId);
-        if (profile === undefined) {
-            failWakeflowGitignoreRecomposition("input", "$request.hostProfiles");
-        }
-        return profile;
-    }));
-}
-export function parseWakeflowGitignoreRecompositionRequest(value) {
-    const record = plainRecord(value, "$request");
-    const keys = Object.keys(record).sort();
-    if (keys.length !== 3 ||
-        keys[0] !== "expectedMatrixDigest" ||
-        keys[1] !== "hostProfiles" ||
-        keys[2] !== "matrix") {
-        failWakeflowGitignoreRecomposition("input", "$request");
-    }
-    let matrix;
-    try {
-        matrix = parseWakeflowWorkspaceStaticResourceMatrix(record.matrix);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceStaticResourceMatrixError) {
-            failWakeflowGitignoreRecomposition("input", "$request.matrix", error);
-        }
-        throw error;
-    }
-    let expectedMatrixDigest;
-    try {
-        expectedMatrixDigest = parseSha256Digest(record.expectedMatrixDigest, "$request.expectedMatrixDigest");
-    }
-    catch (error) {
-        if (error instanceof Sha256Error) {
-            failWakeflowGitignoreRecomposition("input", "$request.expectedMatrixDigest", error);
-        }
-        throw error;
-    }
-    if (expectedMatrixDigest !== matrix.matrixDigest) {
-        failWakeflowGitignoreRecomposition("input", "$request.expectedMatrixDigest");
-    }
-    const hostProfiles = parseProfiles(record.hostProfiles);
-    const currentProfile = hostProfiles.find((profile) => profile.hostId === matrix.hostId);
-    if (currentProfile === undefined ||
-        createWakeflowWorkspaceStaticResourceMatrix(currentProfile).matrixDigest !== matrix.matrixDigest) {
-        failWakeflowGitignoreRecomposition("input", "$request.matrix");
-    }
-    return Object.freeze({ matrix, expectedMatrixDigest, hostProfiles });
-}
-function positiveMilliseconds(value, path) {
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0 || value > 300_000) {
-        failWakeflowGitignoreRecomposition("input", path);
-    }
-    return value;
-}
-export function parseWakeflowGitignoreRecompositionOptions(value) {
-    const record = plainRecord(value === undefined ? {} : value, "$options");
-    const allowed = new Set(["acquireTimeoutMilliseconds", "retryDelayMilliseconds", "signal"]);
-    if (Object.keys(record).some((key) => !allowed.has(key)) ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        failWakeflowGitignoreRecomposition("input", "$options");
-    }
-    return Object.freeze({
-        acquireTimeoutMilliseconds: record.acquireTimeoutMilliseconds === undefined
-            ? WAKEFLOW_GITIGNORE_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS
-            : positiveMilliseconds(record.acquireTimeoutMilliseconds, "$options.acquireTimeoutMilliseconds"),
-        retryDelayMilliseconds: record.retryDelayMilliseconds === undefined
-            ? undefined
-            : positiveMilliseconds(record.retryDelayMilliseconds, "$options.retryDelayMilliseconds"),
-        signal: record.signal,
-    });
-}
-export function assertWakeflowGitignoreRecompositionNotAborted(signal) {
-    if (signal?.aborted === true) {
-        failWakeflowGitignoreRecomposition("aborted", "$signal");
-    }
-}
+export const failWakeflowGitignoreRecomposition = failWith(WakeflowGitignoreRecompositionError);
 export function currentWakeflowGitignoreRecompositionUserId() {
     return requireCurrentUserId(() => failWakeflowGitignoreRecomposition("unsupported-platform", "$root"));
 }
@@ -200,13 +41,11 @@ export function wakeflowGitignoreInspectionRequest(request, signal) {
         ...(signal === undefined ? {} : { signal }),
     });
 }
-export function wakeflowGitignoreRecompositionLockOptions(options) {
+export function wakeflowGitignoreRecompositionLockOptions({ acquireTimeoutMilliseconds = WAKEFLOW_GITIGNORE_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS, retryDelayMilliseconds, signal, }) {
     return {
-        acquireTimeoutMilliseconds: options.acquireTimeoutMilliseconds,
-        ...(options.retryDelayMilliseconds === undefined
-            ? {}
-            : { retryDelayMilliseconds: options.retryDelayMilliseconds }),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        acquireTimeoutMilliseconds,
+        ...(retryDelayMilliseconds === undefined ? {} : { retryDelayMilliseconds }),
+        ...(signal === undefined ? {} : { signal }),
     };
 }
 /** `.gitignore` 重组锁（ADR-0033）的失败：已经提交之后的任何失败都是提交结果不确定。 */
@@ -216,9 +55,6 @@ export function mapWakeflowGitignoreRecompositionLockError(error, committed) {
     }
     if (error.reason === "input") {
         failWakeflowGitignoreRecomposition("input", error.path);
-    }
-    if (error.reason === "aborted") {
-        failWakeflowGitignoreRecomposition("aborted", "$signal");
     }
     if (error.reason === "timeout") {
         failWakeflowGitignoreRecomposition("lock-timeout", "$lock");

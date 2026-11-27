@@ -1,8 +1,7 @@
-import { types } from "node:util";
 import { parseSha256Digest, SHA256_DIGEST_PREFIX } from "../crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
-import { RootedDirectory, RootedDirectoryError } from "../filesystem/rooted-directory.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { RootedDirectoryError } from "../filesystem/rooted-directory.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { decodeUtf8, Utf8Error } from "../text/utf8.js";
 import { GitReadOnlyProcessError, runGitReadOnly, } from "./git-read-only-process.js";
 /**
@@ -20,27 +19,9 @@ const GIT_COMMIT_OBSERVATION_LIMITS = Object.freeze({
     maximumChangedPaths: 2000,
     maximumParents: 64,
 });
-const ERROR_MESSAGES = {
-    input: "Git commit observation input is invalid.",
-    "root-scope": "Git commit observation could not establish its rooted scope.",
-    "git-unavailable": "Git commit observation could not start Git.",
-    "query-failure": "Git commit observation query failed.",
-    timeout: "Git commit observation exceeded its execution deadline.",
-    "output-limit": "Git commit observation exceeded its output budget.",
-    protocol: "Git commit observation returned an invalid machine record.",
-    aborted: "Git commit observation was aborted.",
-};
 /** 提交观察失败的稳定、脱敏错误。 */
-export class GitCommitObservationError extends Error {
-    name = "GitCommitObservationError";
-    code = "wakeflow-git-commit-observation";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class GitCommitObservationError extends ModuleError {
+    static code = "wakeflow-git-commit-observation";
 }
 const OBJECT_ID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const OBJECT_TYPE_PATTERN = /^[a-z]{1,16}$/u;
@@ -50,41 +31,14 @@ const CHANGE_STATUSES = Object.freeze({
     D: "deleted",
     T: "type-changed",
 });
-function fail(reason, path, cause) {
-    throw new GitCommitObservationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value, path) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof RootedDirectory)) {
-        fail("input", path);
-    }
-}
-function parseSignal(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$options");
-    }
-    return record.signal;
-}
+const fail = failWith(GitCommitObservationError);
+/**
+ * 对象号可能来自请求或回执，并且会成为 git 的命令行参数：格式规则留在这里（不是类型检查）。
+ */
 function parseObjectId(value, path) {
     if (typeof value !== "string" || !OBJECT_ID_PATTERN.test(value))
         fail("input", path);
     return value;
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$options.signal");
 }
 async function assertRootCurrent(root) {
     try {
@@ -197,11 +151,10 @@ function patchOf(result) {
  * 观察一个提交。`missing` 与 `not-a-commit` 是正常的观察结果，不是错误；拿不到结论（Git 不可用、
  * 超时、不是仓库、输出越界）才抛出带稳定分类的错误。
  */
-export async function observeGitCommit(rootValue, commitOidValue, optionsValue) {
-    assertRoot(rootValue, "$root");
-    const signal = parseSignal(optionsValue);
+export async function observeGitCommit(rootValue, commitOidValue, options = {}) {
+    const { signal } = options;
     const commitOid = parseObjectId(commitOidValue, "$commitOid");
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     await assertRootCurrent(rootValue);
     const repositoryRoot = rootValue.absolutePath;
     const answer = parseBatchAnswer(retainedOutput(await query({ kind: "commit-object", repositoryRoot, commitOid }, signal)), commitOid);
@@ -211,7 +164,7 @@ export async function observeGitCommit(rootValue, commitOidValue, optionsValue) 
     const changed = parseChangedPaths(retainedOutput(await query({ kind: "changed-paths", repositoryRoot, baseOid, commitOid }, signal)));
     const patch = patchOf(await query({ kind: "patch", repositoryRoot, baseOid, commitOid }, signal));
     await assertRootCurrent(rootValue);
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     return Object.freeze({
         status: "observed",
         commitOid,
@@ -227,27 +180,25 @@ export async function observeGitCommit(rootValue, commitOidValue, optionsValue) 
  * 只问一个对象号是不是仓库里的提交：一次查询，不取改动路径与补丁。结果与 `observeGitCommit` 的状态
  * 同名——`observed` 表示它存在并且是提交。
  */
-export async function observeGitCommitKind(rootValue, commitOidValue, optionsValue) {
-    assertRoot(rootValue, "$root");
-    const signal = parseSignal(optionsValue);
+export async function observeGitCommitKind(rootValue, commitOidValue, options = {}) {
+    const { signal } = options;
     const commitOid = parseObjectId(commitOidValue, "$commitOid");
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     await assertRootCurrent(rootValue);
     const answer = parseBatchAnswer(retainedOutput(await query({ kind: "commit-object", repositoryRoot: rootValue.absolutePath, commitOid }, signal)), commitOid);
     await assertRootCurrent(rootValue);
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     return "status" in answer ? answer.status : "observed";
 }
 /** 一个提交是否是另一个的祖先（相同的提交算祖先）。两个提交都必须存在，否则是查询失败。 */
-export async function observeGitAncestry(rootValue, ancestorOidValue, descendantOidValue, optionsValue) {
-    assertRoot(rootValue, "$root");
-    const signal = parseSignal(optionsValue);
+export async function observeGitAncestry(rootValue, ancestorOidValue, descendantOidValue, options = {}) {
+    const { signal } = options;
     const ancestorOid = parseObjectId(ancestorOidValue, "$ancestorOid");
     const descendantOid = parseObjectId(descendantOidValue, "$descendantOid");
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     await assertRootCurrent(rootValue);
     const result = await query({ kind: "is-ancestor", repositoryRoot: rootValue.absolutePath, ancestorOid, descendantOid }, signal);
     await assertRootCurrent(rootValue);
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     return result.exitCode === 0 ? "ancestor" : "not-ancestor";
 }

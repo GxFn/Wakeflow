@@ -4,7 +4,7 @@ import { DURABLE_ATOMIC_FILE_MAXIMUM_BYTES } from "../../../foundation/filesyste
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import { sameFileNodeIdentity, } from "../../../foundation/filesystem/file-node-snapshot.js";
 import { RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
-import { readStableResourceDirectory, StableDirectoryReadError, } from "../../../foundation/filesystem/stable-directory-read.js";
+import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../../foundation/filesystem/stable-directory-read.js";
 import { readStableFileDigest, StableFileReadError, } from "../../../foundation/filesystem/stable-file-read.js";
 import { ownedByAnotherUser } from "../../../foundation/node/current-user.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../../tasking/task-package-projection-paths.js";
@@ -123,18 +123,14 @@ function signalOptions(signal) {
 /** 目录的条目；目录不在是空。 */
 async function entriesOf(root, directory, signal) {
     try {
-        const listing = await readStableResourceDirectory(root, directory, {
+        const listing = await readStableResourceDirectoryOrNull(root, directory, {
             maximumEntries: DIRECTORY_MAXIMUM_ENTRIES,
             ...signalOptions(signal),
         });
-        return listing.entries;
+        return listing?.entries ?? [];
     }
     catch (error) {
         if (error instanceof StableDirectoryReadError) {
-            if (error.reason === "not-found")
-                return [];
-            if (error.reason === "aborted")
-                throw new DemandStageResidueError("aborted", error);
             throw new DemandStageResidueError(error.reason === "source-changed" ? "busy" : "directory", error);
         }
         throw error;
@@ -167,8 +163,6 @@ async function pairedTargetsPublished(root, residue, signal) {
         catch (error) {
             if (!(error instanceof StableFileReadError))
                 throw error;
-            if (error.reason === "aborted")
-                throw new DemandStageResidueError("aborted", error);
             return false;
         }
     }
@@ -186,7 +180,7 @@ async function inspectDirectoryResidue(root, directory, fileMode, signal) {
         listed = await entriesOf(root, directory, signal);
     }
     catch (error) {
-        if (!(error instanceof DemandStageResidueError) || error.reason === "aborted")
+        if (!(error instanceof DemandStageResidueError))
             throw error;
         // 读的时候目录正在变：稍后再看。目录自己不对（符号链接、不是目录、条目太多）：不归这里清。
         return { ...NOTHING_TO_RETIRE, busy: error.reason === "busy", retirable: false };
@@ -240,7 +234,7 @@ async function unlinkExactly(root, ref, expectedNode, signal) {
     }
     catch (error) {
         if (error instanceof ExactRegularFileUnlinkError) {
-            throw new DemandStageResidueError(error.reason === "aborted" ? "aborted" : "cleanup-required", error);
+            throw new DemandStageResidueError("cleanup-required", error);
         }
         throw error;
     }
@@ -300,7 +294,7 @@ async function retireTaskPackageStageResidue(root, signal) {
     }
     catch (error) {
         if (error instanceof DurableAtomicFileStageRecoveryError) {
-            throw new DemandStageResidueError(error.reason === "aborted" ? "aborted" : "cleanup-required", error);
+            throw new DemandStageResidueError("cleanup-required", error);
         }
         throw error;
     }

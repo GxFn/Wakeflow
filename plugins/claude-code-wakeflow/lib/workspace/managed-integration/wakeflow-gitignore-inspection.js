@@ -1,16 +1,16 @@
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { isRootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { readStableFile, readStableFileOrNull, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { GitIgnoreCandidateObservationError, observeGitIgnoreCandidate, } from "../../foundation/git/git-ignore-candidate-observation.js";
 import { GitIgnoreObservationError, observeGitIgnorePaths, } from "../../foundation/git/git-ignore-observation.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { decodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
 import { createWakeflowWorkspaceStaticResourceOperationContext, WakeflowWorkspaceStaticResourceOperationContextError, } from "../wakeflow-workspace-static-resource-operation-context.js";
 import { classifyWakeflowGitignoreExactOutsideRules, createWakeflowGitignoreBodyAuthority, WakeflowGitignoreBodyAuthorityError, } from "./wakeflow-gitignore-body-authority.js";
-import { WAKEFLOW_GITIGNORE_REF } from "./wakeflow-managed-integration-resource-catalog.js";
+import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource-catalog.js";
 import { inspectWakeflowManagedTextEnvelope, recomposeWakeflowManagedTextEnvelope, WakeflowManagedTextEnvelopeError, } from "./wakeflow-managed-text-envelope.js";
 import { historicalWakeflowManagedTextBodies, WAKEFLOW_GITIGNORE_BODY_HISTORY, } from "./wakeflow-managed-text-history.js";
 /**
@@ -22,76 +22,19 @@ import { historicalWakeflowManagedTextBodies, WAKEFLOW_GITIGNORE_BODY_HISTORY, }
  */
 const WAKEFLOW_GITIGNORE_MAXIMUM_BYTES = parseByteCount(2 * 1024 * 1024, "$gitignore.maximumBytes");
 const GIT_DIRECTORY_PROBE_NAME = ".wakeflow-ignore-probe";
-const ERROR_MESSAGES = {
-    input: "Wakeflow Gitignore inspection input is invalid.",
-    context: "Wakeflow Gitignore operation context is invalid.",
-    authority: "Wakeflow Gitignore body authority is invalid.",
-    source: "Wakeflow Gitignore source cannot be read stably.",
-    "source-policy": "Wakeflow Gitignore source violates its node policy.",
-    envelope: "Wakeflow Gitignore managed envelope is invalid.",
-    "outside-conflict": "Wakeflow Gitignore outside rules conflict with managed rules.",
-    "unknown-managed-body": "Wakeflow Gitignore managed body is not an admitted render.",
-    "target-capacity": "Wakeflow Gitignore candidate exceeds its byte budget.",
-    "candidate-semantics": "Wakeflow Gitignore candidate does not provide its required Git semantics.",
-    "git-repository": "Wakeflow workspace root is not a Git repository; the managed .gitignore block is verified through Git, so run `git init` there first.",
-    git: "Wakeflow Gitignore semantics could not be verified by Git.",
-    aborted: "Wakeflow Gitignore inspection was aborted.",
-};
 /** Gitignore 只读检查失败的稳定、脱敏错误。 */
-export class WakeflowGitignoreInspectionError extends Error {
-    name = "WakeflowGitignoreInspectionError";
-    code = "wakeflow-gitignore-inspection";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowGitignoreInspectionError extends ModuleError {
+    static code = "wakeflow-gitignore-inspection";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowGitignoreInspectionError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseRequest(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$request", error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if ((keys.length !== 3 && keys.length !== 4) ||
-        keys[0] !== "expectedMatrixDigest" ||
-        keys[1] !== "hostProfiles" ||
-        keys[2] !== "matrix" ||
-        (keys.length === 4 && keys[3] !== "signal") ||
-        (record.signal !== undefined &&
-            (types.isProxy(record.signal) || !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$request");
-    }
-    return Object.freeze({
-        matrix: record.matrix,
-        expectedMatrixDigest: record.expectedMatrixDigest,
-        hostProfiles: record.hostProfiles,
-        signal: record.signal,
-    });
-}
-function currentUserId() {
-    return requireCurrentUserId(() => fail("source-policy", "$source"));
-}
+const fail = failWith(WakeflowGitignoreInspectionError);
 async function readSource(root, signal, expectedUserId) {
     try {
-        const read = await readStableFile(root, WAKEFLOW_GITIGNORE_REF, {
+        const read = await readStableFileOrNull(root, WAKEFLOW_GITIGNORE_REF, {
             maximumBytes: WAKEFLOW_GITIGNORE_MAXIMUM_BYTES,
             ...(signal === undefined ? {} : { signal }),
         });
+        if (read === null)
+            return null;
         if (read.node.kind !== "file" ||
             read.node.permissionBits !== 0o644 ||
             read.node.linkCount !== 1n ||
@@ -112,10 +55,6 @@ async function readSource(root, signal, expectedUserId) {
         if (error instanceof WakeflowGitignoreInspectionError)
             throw error;
         if (error instanceof StableFileReadError) {
-            if (error.reason === "not-found")
-                return null;
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "symlink" || error.reason === "not-file") {
                 fail("source-policy", "$source", error);
             }
@@ -141,8 +80,6 @@ async function revalidateSource(root, initial, signal) {
         if (error instanceof WakeflowGitignoreInspectionError)
             throw error;
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (initial === null && error.reason === "not-found")
                 return;
             fail("source", "$source", error);
@@ -207,8 +144,6 @@ async function observeRules(root, rules, signal) {
     }
     catch (error) {
         if (error instanceof GitIgnoreObservationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("git", "$git", error);
         }
         throw error;
@@ -250,8 +185,6 @@ async function observeTargetRules(root, rules, target, signal) {
     }
     catch (error) {
         if (error instanceof GitIgnoreCandidateObservationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "capacity")
                 fail("target-capacity", "$target", error);
             fail("git", "$git", error);
@@ -299,12 +232,9 @@ async function assertGitRepositoryRoot(root) {
     }
 }
 /** 稳定检查当前 `.gitignore` 并生成零写入的下一操作候选。 */
-export async function inspectWakeflowWorkspaceGitignore(rootValue, requestValue) {
-    assertRoot(rootValue);
-    const request = parseRequest(requestValue);
-    if (request.signal?.aborted === true)
-        fail("aborted", "$signal");
-    const expectedUserId = currentUserId();
+export async function inspectWakeflowWorkspaceGitignore(rootValue, request) {
+    throwIfAborted(request.signal);
+    const expectedUserId = requireCurrentUserId(() => fail("source-policy", "$source"));
     let context;
     try {
         context = createWakeflowWorkspaceStaticResourceOperationContext(request.matrix, {

@@ -1,8 +1,9 @@
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
+import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
 import { inspectWakeflowSupportMemory, WAKEFLOW_SUPPORT_MEMORY_FILE_MODE, WakeflowSupportMemoryInspectionError, } from "./wakeflow-support-memory-inspection.js";
-import { assertWakeflowSupportMemoryPublicationNotAborted, failWakeflowSupportMemoryPublication as fail, parseWakeflowSupportMemoryPublicationOptions, parseWakeflowSupportMemoryPublicationRequest, WakeflowSupportMemoryPublicationError, wakeflowSupportMemoryInspectionRequest, } from "./wakeflow-support-memory-publication-contract.js";
+import { failWakeflowSupportMemoryPublication as fail, WakeflowSupportMemoryPublicationError, wakeflowSupportMemoryInspectionRequest, wakeflowSupportMemoryPublicationRequestModel, } from "./wakeflow-support-memory-publication-contract.js";
 /**
  * Wakeflow Workspace / Support：whole-file memory 的无锁单资源 CAS 发布 owner。
  *
@@ -13,13 +14,9 @@ import { assertWakeflowSupportMemoryPublicationNotAborted, failWakeflowSupportMe
 function mapInspectionError(error, afterCommit) {
     if (afterCommit)
         fail("commit-uncertain", "$resourcePath");
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "capacity")
         fail("capacity", "$target");
-    if (error.reason === "input" ||
-        error.reason === "config" ||
-        error.reason === "profile" ||
+    if (error.reason === "config" ||
         error.reason === "catalog" ||
         error.reason === "surface" ||
         error.reason === "authority") {
@@ -32,6 +29,12 @@ async function inspectCurrent(workspaceRoot, supportRoot, request, signal, after
         return await inspectWakeflowSupportMemory(workspaceRoot, supportRoot, wakeflowSupportMemoryInspectionRequest(request, signal));
     }
     catch (error) {
+        if (error instanceof OperationAbortedError) {
+            // 提交之后的中止照旧是提交结果不确定。
+            if (afterCommit)
+                fail("commit-uncertain", "$resourcePath");
+            throw error;
+        }
         if (error instanceof WakeflowSupportMemoryInspectionError) {
             mapInspectionError(error, afterCommit);
         }
@@ -41,8 +44,6 @@ async function inspectCurrent(workspaceRoot, supportRoot, request, signal, after
 function mapAtomicError(error) {
     if (error.reason === "input")
         fail("input", error.path);
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "capacity")
         fail("capacity", "$target");
     if (error.reason === "target-exists" ||
@@ -53,12 +54,8 @@ function mapAtomicError(error) {
     if (error.reason === "stage-recovery-required") {
         fail("recovery-required", "$resourcePath");
     }
-    if (error.reason === "commit-uncertain" ||
-        error.reason === "durability-failure" ||
-        error.reason === "stage-cleanup-failure" ||
-        error.reason === "close-failure") {
+    if (error.commitUncertain)
         fail("commit-uncertain", "$resourcePath");
-    }
     fail("effect-failure", "$resourcePath");
 }
 async function publishTarget(supportRoot, request, inspection, signal) {
@@ -86,8 +83,10 @@ async function publishTarget(supportRoot, request, inspection, signal) {
         });
     }
     catch (error) {
-        if (error instanceof WakeflowSupportMemoryPublicationError)
+        if (error instanceof WakeflowSupportMemoryPublicationError ||
+            error instanceof OperationAbortedError) {
             throw error;
+        }
         if (error instanceof DurableAtomicFileWriteError)
             mapAtomicError(error);
         fail("effect-failure", "$resourcePath", error);
@@ -98,9 +97,6 @@ function sameSource(left, right) {
         left.byteCount === right.byteCount &&
         left.digest === right.digest &&
         sameFileNodeSnapshot(left.node, right.node));
-}
-function currentUserId() {
-    return requireCurrentUserId(() => fail("source-invalid", "$source"));
 }
 function assertReadback(request, before, effect, after) {
     const source = after.source;
@@ -120,7 +116,7 @@ function assertReadback(request, before, effect, after) {
         effect.node.kind !== "file" ||
         effect.node.permissionBits !== WAKEFLOW_SUPPORT_MEMORY_FILE_MODE ||
         effect.node.linkCount !== 1n ||
-        effect.node.userId !== currentUserId() ||
+        effect.node.userId !== requireCurrentUserId(() => fail("source-invalid", "$source")) ||
         source.resourcePath !== effect.resourcePath ||
         source.digest !== effect.digest ||
         source.byteCount !== effect.byteCount ||
@@ -136,11 +132,10 @@ function assertReadback(request, before, effect, after) {
     }
 }
 /** 幂等创建或 CAS 替换一个 Wakeflow-owned Support whole-file memory。 */
-export async function publishWakeflowSupportMemory(workspaceRoot, supportRoot, requestValue, optionsValue) {
-    const request = parseWakeflowSupportMemoryPublicationRequest(requestValue);
-    const options = parseWakeflowSupportMemoryPublicationOptions(optionsValue);
-    assertWakeflowSupportMemoryPublicationNotAborted(options.signal);
-    const before = await inspectCurrent(workspaceRoot, supportRoot, request, options.signal, false);
+export async function publishWakeflowSupportMemory(workspaceRoot, supportRoot, requestValue, { signal } = {}) {
+    const request = wakeflowSupportMemoryPublicationRequestModel(requestValue);
+    throwIfAborted(signal);
+    const before = await inspectCurrent(workspaceRoot, supportRoot, request, signal, false);
     if (before.status === "current") {
         return Object.freeze({
             disposition: "current",
@@ -148,9 +143,9 @@ export async function publishWakeflowSupportMemory(workspaceRoot, supportRoot, r
             inspection: before,
         });
     }
-    assertWakeflowSupportMemoryPublicationNotAborted(options.signal);
-    const effect = await publishTarget(supportRoot, request, before, options.signal);
-    const after = await inspectCurrent(workspaceRoot, supportRoot, request, options.signal, true);
+    throwIfAborted(signal);
+    const effect = await publishTarget(supportRoot, request, before, signal);
+    const after = await inspectCurrent(workspaceRoot, supportRoot, request, signal, true);
     assertReadback(request, before, effect, after);
     return Object.freeze({
         disposition: effect.publication,

@@ -8,6 +8,7 @@ import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
@@ -30,30 +31,11 @@ const LEDGER_AUTHORITY_RECORD_SCHEMA_VERSION = 1;
 const REQUIREMENT_DOCUMENT_PATH = "requirement.md";
 const LANDING_DOCUMENT_PATH = "landing.md";
 const ATTACHMENTS_DIRECTORY = "attachments";
-const ERROR_MESSAGES = {
-    input: "Ledger authority record input is invalid.",
-    json: "Ledger authority record is not passive JSON data.",
-    schema: "Ledger authority record does not satisfy its portable Schema.",
-    identifier: "Ledger authority record contains an invalid typed identity.",
-    time: "Ledger authority record contains an invalid instant.",
-    text: "Ledger authority record contains non-canonical text.",
-    document: "Ledger authority document inventory is inconsistent.",
-    section: "Ledger authority section table is inconsistent.",
-    relation: "Ledger authority record header fields contradict each other.",
-    representation: "Ledger authority record bytes are not its deterministic domain representation.",
-};
 /** Ledger 权威记录准入或持久化表示验证失败时返回的稳定、脱敏错误。 */
-export class LedgerAuthorityRecordError extends Error {
-    name = "LedgerAuthorityRecordError";
-    code = "wakeflow-ledger-authority-record";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class LedgerAuthorityRecordError extends ModuleError {
+    static code = "wakeflow-ledger-authority-record";
 }
+const fail = failWith(LedgerAuthorityRecordError);
 const validateRequirementWire = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIREMENT_RECORD_SCHEMA, [
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
@@ -61,26 +43,7 @@ const validateRequirementWire = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIR
 ]);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const REQUIREMENT_DRAFT_FIELDS = Object.freeze([
-    "confirmation",
-    "demandType",
-    "documents",
-    "originWindowId",
-    "parked",
-    "priority",
-    "programId",
-    "requirementId",
-    "sections",
-    "supersedes",
-    "taskPlanReview",
-    "testingDecision",
-    "title",
-]);
-const OPTIONAL_DRAFT_FIELD = "supplements";
 const DRAFT_VALIDATION_INSTANT = parseUtcInstant("1970-01-01T00:00:00.000Z", "$draftValidationInstant");
-function fail(reason, path, cause) {
-    throw new LedgerAuthorityRecordError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseCanonicalText(value, path) {
     if (!value.isWellFormed() ||
         value.normalize("NFC") !== value ||
@@ -306,41 +269,9 @@ export function parseLedgerAuthorityRecord(value) {
         fail("schema", result.path);
     return normalizeRequirement(result.value);
 }
-function exactDraft(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$draft");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$draft", error);
-        throw error;
-    }
-    // `supplements` 是唯一可缺省的草稿字段：只有 supplement 包带它。
-    const keys = Object.keys(record)
-        .filter((key) => key !== OPTIONAL_DRAFT_FIELD)
-        .sort();
-    if (keys.length !== REQUIREMENT_DRAFT_FIELDS.length ||
-        keys.some((key, index) => key !== REQUIREMENT_DRAFT_FIELDS[index])) {
-        fail("input", "$draft");
-    }
-    return record;
-}
 function recordTime(options) {
-    let record;
     try {
-        record = parsePlainRecord(options, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "clock")) {
-        fail("input", "$options");
-    }
-    try {
-        return readUtcWallClock(record.clock);
+        return readUtcWallClock(options.clock);
     }
     catch (error) {
         if (error instanceof UtcWallClockError)
@@ -354,7 +285,7 @@ function recordTime(options) {
  * 草稿的全部结构关系先以占位时间闭合，再读取墙上时钟；关系失败时不触碰时钟。
  */
 export function createRequirementRecord(input, options = {}) {
-    const draft = exactDraft(input);
+    const draft = input;
     const admitted = parseLedgerAuthorityRecord({
         artifactKind: REQUIREMENT_RECORD_ARTIFACT_KIND,
         schemaVersion: LEDGER_AUTHORITY_RECORD_SCHEMA_VERSION,
@@ -377,8 +308,8 @@ export function createRequirementRecord(input, options = {}) {
     return Object.freeze({ ...admitted, recordedAt: recordTime(options) });
 }
 /** 按唯一字段顺序渲染确定性格式化 JSON 文档。 */
-export function renderLedgerAuthorityRecord(value) {
-    return renderDeterministicJsonDocument(parseLedgerAuthorityRecord(value), "$record");
+export function renderLedgerAuthorityRecord(record) {
+    return renderDeterministicJsonDocument(record, "$record");
 }
 /** 解析磁盘文档，并拒绝格式化方式或领域字段顺序发生漂移。 */
 export function parseLedgerAuthorityRecordDocument(text) {
@@ -399,6 +330,6 @@ export function parseLedgerAuthorityRecordDocument(text) {
     return record;
 }
 /** 计算与 JSON 字段顺序无关的 Ledger 权威记录语义摘要。 */
-export function computeLedgerAuthorityRecordDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseLedgerAuthorityRecord(value));
+export function computeLedgerAuthorityRecordDigest(record) {
+    return computeCanonicalJsonSha256Digest(record);
 }

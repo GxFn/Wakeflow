@@ -1,4 +1,5 @@
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 /**
  * Wakeflow Governance / Evidence：Demand根内Managed Evidence资源的关闭路径词汇。
@@ -18,26 +19,11 @@ export const MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_FILE_NAME = "managed-evide
 export const MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF = parsePortableResourcePath(`transactions/${MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_FILE_NAME}`);
 const MANAGED_EVIDENCE_RECORD_DIRECTORY_PATTERN = /^(?<evidenceId>evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
 const MANAGED_EVIDENCE_STAGE_DIRECTORY_PATTERN = /^\.(?<evidenceId>evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.wakeflow-stage$/u;
-const ERROR_MESSAGES = {
-    identifier: "Managed evidence resource identity is invalid.",
-    "record-directory-name": "Managed evidence record directory name is invalid.",
-    "stage-directory-name": "Managed evidence stage directory name is invalid.",
-};
 /** Managed Evidence资源路径无法形成唯一映射时的稳定错误。 */
-export class ManagedEvidenceResourcePathError extends Error {
-    name = "ManagedEvidenceResourcePathError";
-    code = "wakeflow-managed-evidence-resource-path";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ManagedEvidenceResourcePathError extends ModuleError {
+    static code = "wakeflow-managed-evidence-resource-path";
 }
-function fail(reason, path, cause) {
-    throw new ManagedEvidenceResourcePathError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(ManagedEvidenceResourcePathError);
 function evidenceId(value, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, "evidence", path);

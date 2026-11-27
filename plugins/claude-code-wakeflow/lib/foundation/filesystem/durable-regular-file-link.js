@@ -1,213 +1,23 @@
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
-import { FileNodeSnapshotError, sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
+import { sourceTransitionSteps } from "./durable-source-transition-steps.js";
+import { sameFileAfterLinkChange, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "./portable-resource-path.js";
-import { isRootedDirectory } from "./rooted-directory.js";
-import { RootedExactResourceHandle, RootedExactResourceHandleError, } from "./rooted-exact-resource-handle.js";
-import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
-const ERROR_MESSAGES = {
-    input: "Durable regular file link input is invalid.",
-    "root-scope": "Regular file link could not establish its rooted scope.",
-    "parent-not-found": "Regular file link parent directory does not exist.",
-    "parent-symlink": "Regular file link parent chain cannot contain a symbolic link.",
-    "parent-not-directory": "Regular file link parent must be a directory.",
-    "parent-open-failure": "Regular file link parent could not be opened safely.",
-    "parent-changed": "Regular file link parent changed during the operation.",
-    "source-not-found": "Regular file link source does not exist.",
-    "source-symlink": "Regular file link source cannot be a symbolic link.",
-    "source-not-file": "Regular file link source must be a regular file.",
-    "source-open-failure": "Regular file link source could not be opened safely.",
-    "source-changed": "Regular file link source no longer matches its expectation.",
-    "destination-exists": "Regular file link destination already exists.",
-    "destination-inspection-failure": "Regular file link destination could not be inspected safely.",
-    "cross-device": "Regular file hard link cannot cross a filesystem boundary.",
-    "link-failure": "Regular file hard-link commit could not be executed safely.",
-    "commit-uncertain": "Regular file linked-pair commit could not be proven exact.",
-    "durability-failure": "Regular file linked pair could not be synchronized safely.",
-    aborted: "Regular file link was aborted before commit.",
-    "close-failure": "A regular file link handle could not be closed safely.",
-};
+import { RootedExactResourceHandle, translateExactResourceHandleError, } from "./rooted-exact-resource-handle.js";
 /**
  * 普通文件持久化链接失败时返回的稳定错误。
  *
  * 错误不回显物理路径、资源引用、节点元数据、链接数、取消原因、系统调用或底层原因。
  * `link` 调用后的错误不得被解释为目标路径一定不存在。
  */
-export class DurableRegularFileLinkError extends Error {
-    name = "DurableRegularFileLinkError";
-    code = "wakeflow-durable-regular-file-link";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DurableRegularFileLinkError extends ModuleError {
+    static code = "wakeflow-durable-regular-file-link";
 }
-function fail(reason, path, cause) {
-    throw new DurableRegularFileLinkError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseResourcePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseExpectedNode(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value)) {
-        fail("input", "$options.expectedSourceNode");
-    }
-    try {
-        if (!sameFileNodeSnapshot(value, value)) {
-            fail("input", "$options.expectedSourceNode");
-        }
-    }
-    catch (error) {
-        if (error instanceof FileNodeSnapshotError) {
-            fail("input", "$options.expectedSourceNode", error);
-        }
-        throw error;
-    }
-    return value;
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const allowed = new Set(["expectedSourceNode", "signal"]);
-    if (!Object.hasOwn(record, "expectedSourceNode") ||
-        Object.keys(record).some((key) => !allowed.has(key))) {
-        fail("input", "$options");
-    }
-    const signal = record.signal;
-    if (signal !== undefined && !isAbortSignal(signal)) {
-        fail("input", "$options.signal");
-    }
-    return Object.freeze({
-        expectedSourceNode: parseExpectedNode(record.expectedSourceNode),
-        signal,
-    });
-}
-function mapParentHandleError(error, operation, errorPath, inspectionReason) {
-    if (operation === "sync" && error.reason === "sync-failure") {
-        fail("durability-failure", errorPath);
-    }
-    if (operation === "inspect" && error.reason === "target-inspection-failure") {
-        fail(inspectionReason ?? "destination-inspection-failure", errorPath);
-    }
-    if (operation === "open") {
-        if (error.reason === "input")
-            fail("input", errorPath);
-        if (error.reason === "root-scope")
-            fail("root-scope", errorPath);
-        if (error.reason === "parent-not-found") {
-            fail("parent-not-found", errorPath);
-        }
-        if (error.reason === "parent-symlink") {
-            fail("parent-symlink", errorPath);
-        }
-        if (error.reason === "parent-not-directory") {
-            fail("parent-not-directory", errorPath);
-        }
-        if (error.reason === "parent-open-failure") {
-            fail("parent-open-failure", errorPath);
-        }
-    }
-    // 提交后的 inspect 与 sync 遇到父目录漂移时，不能读作干净的提交前拒绝。
-    if ((operation === "inspect" && inspectionReason === "commit-uncertain") ||
-        operation === "sync") {
-        fail("commit-uncertain", errorPath);
-    }
-    fail("parent-changed", errorPath);
-}
-async function openResourceParent(root, resourcePath, errorPath) {
-    try {
-        return await RootedResourceParentHandle.open(root, resourcePath, errorPath);
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "open", errorPath);
-        }
-        throw error;
-    }
-}
-async function assertParentCurrent(parent, errorPath, afterCommit = false) {
-    try {
-        await parent.assertCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            if (afterCommit)
-                fail("commit-uncertain", errorPath, error);
-            mapParentHandleError(error, "current", errorPath);
-        }
-        throw error;
-    }
-}
-async function inspectParentTarget(parent, errorPath, reason) {
-    try {
-        return await parent.inspectTarget();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "inspect", errorPath, reason);
-        }
-        throw error;
-    }
-}
-async function syncParent(parent, errorPath) {
-    try {
-        await parent.sync();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "sync", errorPath);
-        }
-        throw error;
-    }
-}
-async function closeParent(parent, errorPath) {
-    try {
-        await parent.close();
-        return undefined;
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            return new DurableRegularFileLinkError(error.reason === "close-failure" ? "close-failure" : "parent-changed", errorPath);
-        }
-        throw error;
-    }
-}
-function mapExactSourceError(error, operation) {
-    if (operation === "inspect-after-commit") {
-        fail("commit-uncertain", "$destinationResourcePath");
-    }
-    if (operation === "current")
-        fail("source-changed", "$sourceResourcePath");
+// 选项、父目录与源句柄的各步与重命名是同一份（durable-source-transition-steps.ts）。
+const { parseResourcePath, openResourceParent, assertParentCurrent, inspectParentTarget, syncParent, closeParent, assertSourceCurrent, inspectCommittedSource, closeSource, } = sourceTransitionSteps(DurableRegularFileLinkError);
+const fail = failWith(DurableRegularFileLinkError);
+function mapExactSourceOpenError(error) {
     if (error.reason === "input")
         fail("input", "$sourceResourcePath");
     if (error.reason === "root-scope")
@@ -226,63 +36,8 @@ function mapExactSourceError(error, operation) {
     }
     fail("source-changed", "$sourceResourcePath");
 }
-async function openExactSource(root, resourcePath, expected) {
-    try {
-        return await RootedExactResourceHandle.openRegularFile(root, resourcePath, expected, "$sourceResourcePath");
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapExactSourceError(error, "open");
-        }
-        throw error;
-    }
-}
-async function assertSourceCurrent(source) {
-    try {
-        await source.assertPathCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapExactSourceError(error, "current");
-        }
-        throw error;
-    }
-}
-async function inspectCommittedSource(source) {
-    try {
-        return await source.inspectOpenedNode();
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            mapExactSourceError(error, "inspect-after-commit");
-        }
-        throw error;
-    }
-}
-async function closeSource(source) {
-    try {
-        await source.close();
-        return undefined;
-    }
-    catch (error) {
-        if (error instanceof RootedExactResourceHandleError) {
-            return new DurableRegularFileLinkError("close-failure", "$sourceResourcePath");
-        }
-        throw error;
-    }
-}
-function sameLinkedNode(before, after, expectedLinkCount) {
-    return (sameFileNodeIdentity(before, after) &&
-        before.kind === "file" &&
-        after.kind === "file" &&
-        before.rawMode === after.rawMode &&
-        before.permissionBits === after.permissionBits &&
-        after.linkCount === expectedLinkCount &&
-        before.userId === after.userId &&
-        before.groupId === after.groupId &&
-        before.specialDeviceId === after.specialDeviceId &&
-        before.byteCount === after.byteCount &&
-        before.modifiedAtNanoseconds === after.modifiedAtNanoseconds);
+function openExactSource(root, resourcePath, expected) {
+    return translateExactResourceHandleError(() => RootedExactResourceHandle.openRegularFile(root, resourcePath, expected, "$sourceResourcePath"), mapExactSourceOpenError);
 }
 async function inspectLinkedPair(source, sourceParent, destinationParent, linkedPairLinkCount) {
     const sourceNode = await inspectParentTarget(sourceParent, "$sourceResourcePath", "commit-uncertain");
@@ -294,7 +49,7 @@ async function inspectLinkedPair(source, sourceParent, destinationParent, linked
         fail("commit-uncertain", "$destinationResourcePath");
     }
     const opened = await inspectCommittedSource(source);
-    if (!sameLinkedNode(source.initialNodeSnapshot, opened, linkedPairLinkCount) ||
+    if (!sameFileAfterLinkChange(source.initialNodeSnapshot, opened, linkedPairLinkCount) ||
         !sameFileNodeSnapshot(opened, sourceNode) ||
         !sameFileNodeSnapshot(opened, destinationNode)) {
         fail("commit-uncertain", "$destinationResourcePath");
@@ -310,14 +65,13 @@ async function inspectLinkedPair(source, sourceParent, destinationParent, linked
  * 成功结果是可由恢复意图观察的链接对；调用方不得把它当成源资源已经移动。
  */
 export async function linkRegularFileWithoutReplacement(root, sourceResourcePath, destinationResourcePath, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
+    const { expectedSourceNode, signal } = options;
     const sourcePath = parseResourcePath(sourceResourcePath, "$sourceResourcePath");
     const destinationPath = parseResourcePath(destinationResourcePath, "$destinationResourcePath");
     if (sourcePath === destinationPath) {
         fail("input", "$destinationResourcePath");
     }
-    assertNotAborted(parsed.signal);
+    throwIfAborted(signal);
     const sourceParent = await openResourceParent(root, sourcePath, "$sourceResourcePath");
     let destinationParent;
     let source;
@@ -325,7 +79,7 @@ export async function linkRegularFileWithoutReplacement(root, sourceResourcePath
     let result;
     try {
         destinationParent = await openResourceParent(root, destinationPath, "$destinationResourcePath");
-        source = await openExactSource(root, sourcePath, parsed.expectedSourceNode);
+        source = await openExactSource(root, sourcePath, expectedSourceNode);
         if (source.resourceAbsolutePath !== sourceParent.resourceAbsolutePath) {
             fail("root-scope", "$sourceResourcePath");
         }
@@ -341,7 +95,7 @@ export async function linkRegularFileWithoutReplacement(root, sourceResourcePath
         if ((await inspectParentTarget(destinationParent, "$destinationResourcePath", "destination-inspection-failure")) !== null) {
             fail("destination-exists", "$destinationResourcePath");
         }
-        assertNotAborted(parsed.signal);
+        throwIfAborted(signal);
         try {
             await filesystemMutation.link(sourceParent.resourceAbsolutePath, destinationParent.resourceAbsolutePath);
         }

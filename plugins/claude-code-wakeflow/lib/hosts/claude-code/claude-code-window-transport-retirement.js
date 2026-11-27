@@ -1,16 +1,18 @@
 import { readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { isWakeflowError } from "../../kernel/error.js";
 import { configuredWakeflowWorkspaceHostTransport } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority, WakeflowWindowHostBindingStoreAuthorityError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
-import { wakeflowWindowHostBindingRef } from "../../workspace/window-runtime/wakeflow-window-runtime-paths.js";
+import { wakeflowWindowHostBindingRef } from "../../workspace/wakeflow-window-runtime-paths.js";
 import { inspectWakeflowWindowRuntimeProjectionDocument, publishWakeflowWindowRuntimeProjectionDocument, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-document.js";
-import { admitWakeflowWindowRuntimeProjectionInputs, compileWakeflowWindowRuntimeProjectionExpectedEntries, WakeflowWindowRuntimeProjectionError, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
+import { compileWakeflowWindowRuntimeProjectionExpectedEntries, WakeflowWindowRuntimeProjectionError, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { wakeflowHostWindowLocatorsRootRef } from "../../workspace/workspace-host-runtime-paths.js";
 import { claudeCodeWindowHostIdentityProfile } from "./claude-code-window-host-identity-profile.js";
 import { claudeCodeWorkspaceHostResourceProfile, claudeCodeWorkspaceHostTransportTable, } from "./wakeflow-workspace-host-resource-profile.js";
@@ -42,28 +44,11 @@ const TRANSPORT_SOURCE = Object.freeze({
     resourceProfile: claudeCodeWorkspaceHostResourceProfile,
     transports: claudeCodeWorkspaceHostTransportTable,
 });
-const ERROR_MESSAGES = {
-    operation: "Claude Code window transport retirement operation is invalid.",
-    plan: "Claude Code window transport retirement no longer matches its plan.",
-    "source-stale": "Claude Code window transport retirement source changed since the plan.",
-    effect: "Claude Code window transport retirement could not complete safely.",
-    aborted: "Claude Code window transport retirement was aborted.",
-};
 /** 退役计划或执行失败的稳定、脱敏错误；维护 capability 把它映射成 owner 失败。 */
-export class ClaudeCodeWindowTransportRetirementError extends Error {
-    name = "ClaudeCodeWindowTransportRetirementError";
-    code = "wakeflow-claude-code-window-transport-retirement";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ClaudeCodeWindowTransportRetirementError extends ModuleError {
+    static code = "wakeflow-claude-code-window-transport-retirement";
 }
-function fail(reason, path, cause) {
-    throw new ClaudeCodeWindowTransportRetirementError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(ClaudeCodeWindowTransportRetirementError);
 const NOT_SWITCHING = Object.freeze({
     switching: false,
     retiredWindowIds: Object.freeze([]),
@@ -76,11 +61,9 @@ function locatorRef(profile, windowId) {
 /** 资源的节点快照；不存在为 null，其余读不稳的情况按 effect 失败。 */
 async function existingNode(root, ref, path) {
     try {
-        return (await root.inspectExistingResource(ref, path)).node;
+        return (await root.inspectResourceOrNull(ref, path))?.node ?? null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return null;
         if (error instanceof RootedDirectoryError)
             fail("effect", path, error);
         throw error;
@@ -106,10 +89,15 @@ function targetDigest(windowId, projectionDocumentDigest) {
     });
 }
 /** 期望 Config 与选出 profile 下每个窗口的 unregistered 投影目标（不看绑定）。 */
-function unregisteredTargets(root, config, profile) {
+function unregisteredTargets(config, profile) {
     try {
-        const inputs = admitWakeflowWindowRuntimeProjectionInputs(root, config, profile, claudeCodeWindowHostIdentityProfile);
-        return new Map(compileWakeflowWindowRuntimeProjectionExpectedEntries(inputs, { bindings: [] }).map((entry) => [entry.windowId, entry.target]));
+        const inputs = {
+            config,
+            resourceProfile: profile,
+            identityProfile: claudeCodeWindowHostIdentityProfile,
+        };
+        // 按载荷里的字符串查找；值带着期望 Config 里的类型化 windowId。
+        return new Map(compileWakeflowWindowRuntimeProjectionExpectedEntries(inputs, { bindings: [] }).map((entry) => [entry.windowId, entry]));
     }
     catch (error) {
         if (error instanceof WakeflowWindowRuntimeProjectionError)
@@ -136,11 +124,8 @@ async function transportSwitching(root, request) {
         current = (await readWakeflowConfigAuthoritySnapshot(root, request.signal === undefined ? {} : { signal: request.signal })).model;
     }
     catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
+        if (error instanceof WakeflowConfigAuthoritySnapshotError)
             return false;
-        }
         throw error;
     }
     return (configuredWakeflowWorkspaceHostTransport(TRANSPORT_SOURCE, current) !==
@@ -156,11 +141,8 @@ async function inspectBindings(root, request) {
         return (await inspectWakeflowWindowHostBindingInventory(root, authority, request.signal === undefined ? {} : { signal: request.signal })).bindings;
     }
     catch (error) {
-        if (error instanceof WakeflowWindowHostBindingStoreError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
+        if (error instanceof WakeflowWindowHostBindingStoreError)
             return null;
-        }
         throw error;
     }
 }
@@ -180,15 +162,14 @@ export async function planClaudeCodeWindowTransportRetirement(root, request) {
             blockerCodes: Object.freeze([CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_BLOCKER]),
         });
     }
-    const targets = unregisteredTargets(root, request.config, request.profile);
+    const targets = unregisteredTargets(request.config, request.profile);
     const operations = [];
     for (const window of request.config.topology.windows) {
-        if (request.signal?.aborted === true)
-            fail("aborted", "$signal");
+        throwIfAborted(request.signal);
         const windowId = String(window.windowId);
         const bindingId = bindings.find((binding) => binding.windowId === windowId)?.bindingId ?? null;
         const locatorPresent = (await existingNode(root, locatorRef(request.profile, windowId), "$locator")) !== null;
-        const target = targets.get(windowId);
+        const target = targets.get(windowId)?.target;
         if ((bindingId === null && !locatorPresent) || target === undefined)
             continue;
         operations.push({
@@ -234,33 +215,30 @@ async function unlinkExactly(root, ref, node, path, signal) {
         });
     }
     catch (error) {
-        if (error instanceof ExactRegularFileUnlinkError) {
-            fail(error.reason === "aborted" ? "aborted" : "effect", path, error);
-        }
+        if (error instanceof ExactRegularFileUnlinkError)
+            fail("effect", path, error);
         throw error;
     }
 }
 /** 操作身份与目标都从期望 Config 与选出的 profile 重算，与计划不一致即拒绝，不做任何效果。 */
-function admitOperation(root, request) {
+function admitOperation(request) {
     const { windowId } = parsePayload(request.operation.payload);
     if (request.operation.operationId !== `${OPERATION_ID_PREFIX}${windowId}` ||
         request.operation.targetKey !== windowId) {
         fail("operation", "$operation");
     }
-    const target = unregisteredTargets(root, request.config, request.profile).get(windowId);
-    if (target === undefined ||
-        targetDigest(windowId, target.documentDigest) !== request.operation.targetDigest) {
+    const entry = unregisteredTargets(request.config, request.profile).get(windowId);
+    if (entry === undefined ||
+        targetDigest(windowId, entry.target.documentDigest) !== request.operation.targetDigest) {
         fail("plan", "$operation.targetDigest");
     }
-    return Object.freeze({ windowId, target });
+    return Object.freeze({ windowId: entry.windowId, target: entry.target });
 }
 function mapExecutionError(error) {
-    if (error instanceof WakeflowWindowHostBindingStoreError) {
-        fail(error.reason === "aborted" ? "aborted" : "effect", "$bindings");
-    }
-    if (isWakeflowError(error)) {
-        fail(error.reason === "aborted" ? "aborted" : "effect", "$projection");
-    }
+    if (error instanceof WakeflowWindowHostBindingStoreError)
+        fail("effect", "$bindings");
+    if (isWakeflowError(error))
+        fail("effect", "$projection");
     throw error;
 }
 /** 锁内的一条退役：读出绑定、定位器与投影的现状，目标已成立即 current，否则核对来源后删除并发布。 */
@@ -293,7 +271,7 @@ async function retireUnderLock(root, request, windowId, target, bindings) {
  * 绑定与定位器、发布 unregistered 投影。
  */
 export async function executeClaudeCodeWindowTransportRetirement(root, request) {
-    const { windowId, target } = admitOperation(root, request);
+    const { windowId, target } = admitOperation(request);
     let disposition;
     try {
         disposition = await withWakeflowWindowHostBindingStore(root, bindingStoreAuthority(request.config, request.profile), request.signal === undefined ? {} : { signal: request.signal }, (store) => retireUnderLock(root, request, windowId, target, store.inventory.bindings));

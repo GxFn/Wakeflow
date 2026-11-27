@@ -1,32 +1,32 @@
 import { DEMAND_LIFECYCLE_JOURNAL_KIND, DEMAND_LIFECYCLE_JOURNAL_MAXIMUM_BYTES, inspectDemandRecoveryRoute, } from "../../governance/demand/demand-interruption.js";
 import { assertDemandOperationConfigCurrentOrFail } from "../../governance/demand/demand-operation-authority-context.js";
 import { assertNoActiveDemand, readDemandPodId, } from "../../governance/demand/publication/demand-active-guard.js";
-import { withPodMutation } from "../../kernel/pod-mutation-lock.js";
+import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
-import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
+import { readDeterministicJsonFile, readDeterministicJsonFileOrNull, } from "../../foundation/filesystem/deterministic-json-file.js";
 import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { materializeDirectoryPath } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { settleObservedResourceEntry } from "../../foundation/filesystem/durable-resource-entry-settlement.js";
 import { unlinkRegularFileExactly } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { listPodWorktreeReceiptsAnyHost } from "../../kernel/pod-worktree-receipts.js";
-import { inspectWorkClaim, releaseWorkClaim } from "../../kernel/work-claims.js";
+import { listPodWorktreeReceiptsAnyHost } from "../../governance/pod/pod-worktree-receipts.js";
+import { inspectWorkClaim, releaseWorkClaim } from "../../governance/delivery/work-claims.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { createDemandCompletion, DemandCompletionError, } from "../../governance/lifecycle/demand-completion.js";
-import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from "../../governance/review/demand-post-acceptance-route.js";
-import { readDemandResultReviewSnapshot } from "../../governance/review/demand-result-review-snapshot.js";
-import { afterMutationRefresh } from "../../governance/observation/active-projection-refresh.js";
+import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from "../../governance/demand/demand-post-acceptance-route.js";
+import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
+import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, demandArchiveRef, demandLifecycleJournalRef, } from "../../kernel/layout.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { archiveRequirementClaim, claimRequirementPackage, readRequirementClaimState, reclaimRequirementPackage, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../kernel/requirement-board.js";
+import { archiveRequirementClaim, claimRequirementPackage, readRequirementClaimState, reclaimRequirementPackage, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
 import { createArchiveManifest, findLatestDemandArchive, manifestDigest, manifestPath, mapFoundationError, readArchivePayload, readDemandRootSnapshot, readPayloadFiles, restoreDemandRoot, retireDemandRoot, sealDemandArchive, settleSealedArchive, payloadTexts, } from "./archive.js";
 import { closeSliceContext, demandRootExists, nextAfterMutation, now, openDemandHandle, openSliceContext, parseDemandId, previewNext, publicationEnvelope, releaseDemandHandle, signalOptions, } from "./context.js";
 import { admitDemandCancellationResult, admitDemandCompletionResult, admitDemandContinuationResult, parseDemandCancellationRequest, parseDemandCompletionRequest, parseDemandContinuationRequest, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
@@ -44,7 +44,7 @@ const JOURNAL_DIRECTORY_MODE = 0o700;
 const JOURNAL_MAXIMUM_BYTES = DEMAND_LIFECYCLE_JOURNAL_MAXIMUM_BYTES;
 const JOURNAL_KIND = DEMAND_LIFECYCLE_JOURNAL_KIND;
 function planDigest(plan) {
-    return computeCanonicalJsonSha256Digest(parseJsonValue(plan, "$plan"));
+    return computeCanonicalJsonSha256Digest(plan, "$plan");
 }
 function blockedPlan(blockers) {
     return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
@@ -90,10 +90,12 @@ async function settleReusedClaimState(context, source) {
 // ---- 步骤日志 ------------------------------------------------------------
 async function readJournal(context, demandId) {
     try {
-        const read = await readDeterministicJsonFile(context.root, demandLifecycleJournalRef(demandId), {
+        const read = await readDeterministicJsonFileOrNull(context.root, demandLifecycleJournalRef(demandId), {
             maximumBytes: JOURNAL_MAXIMUM_BYTES,
             ...signalOptions(context.signal),
         });
+        if (read === null)
+            return null;
         const value = read.value;
         const kind = value !== null && typeof value === "object" && !Array.isArray(value)
             ? value.kind
@@ -103,9 +105,6 @@ async function readJournal(context, demandId) {
         return value;
     }
     catch (error) {
-        const reason = typeof error === "object" && error !== null && "reason" in error ? error.reason : null;
-        if (reason === "not-found" || reason === "resource-not-found")
-            return null;
         mapFoundationError(error, "journal-read", "$journal");
     }
 }
@@ -148,19 +147,18 @@ async function writeJournal(context, journal) {
 async function deleteJournal(context, demandId) {
     const ref = demandLifecycleJournalRef(demandId);
     try {
-        const current = await readDeterministicJsonFile(context.root, ref, {
+        const current = await readDeterministicJsonFileOrNull(context.root, ref, {
             maximumBytes: JOURNAL_MAXIMUM_BYTES,
             ...signalOptions(context.signal),
         });
+        if (current === null)
+            return;
         await unlinkRegularFileExactly(context.root, ref, {
             expectedNode: current.node,
             ...signalOptions(context.signal),
         });
     }
     catch (error) {
-        const reason = typeof error === "object" && error !== null && "reason" in error ? error.reason : null;
-        if (reason === "not-found" || reason === "resource-not-found")
-            return;
         mapFoundationError(error, "journal-delete", "$journal");
     }
 }
@@ -177,8 +175,6 @@ function commitIdOf(value) {
 }
 function mapCommandError(error) {
     if (error instanceof DemandEventSourcingCommandHandlerError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "concurrency-conflict") {
             fail("concurrency-conflict", "stream-revision", "$demandRoot", {
                 cause: error,
@@ -187,11 +183,8 @@ function mapCommandError(error) {
         }
         fail("precondition-failed", `command-${error.reason}`, "$demandRoot", { cause: error });
     }
-    if (error instanceof DemandEventSourcingRepositoryError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
-        fail("io-failure", `repository-${error.reason}`, "$demandRoot", { cause: error });
-    }
+    if (error instanceof DemandEventSourcingRepositoryError)
+        failIo("repository", "$demandRoot", error);
     throw error;
 }
 async function appendLifecycleEvent(context, handle, command, commitId, expectedStreamRevision) {
@@ -472,7 +465,7 @@ function cancellationCommand(plan, at) {
 async function terminalEvent(context, handle, plan, claim) {
     if (handle.loaded.aggregate.state.lifecycle !== "active") {
         return Object.freeze({
-            receipt: await findEventReceipt(context, handle, plan.commitId),
+            receipt: await findEventReceipt(context, handle, commitIdOf(plan.commitId)),
             committed: false,
         });
     }
@@ -1142,7 +1135,7 @@ async function applyContinueLocked(context, plan, disposition) {
         committed = appended.committed;
     }
     else {
-        event = await findEventReceipt(context, handle, plan.commitId);
+        event = await findEventReceipt(context, handle, commitIdOf(plan.commitId));
     }
     const packageState = await claimPackageForDemand(context, plan, plan.package, "reclaim");
     for (const member of plan.attached ?? []) {

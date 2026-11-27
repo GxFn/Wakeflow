@@ -3,35 +3,16 @@ import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import { isWakeflowHostId, } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { HOST_HOOK_EVENTS } from "../../kernel/hook-observations.js";
 /** 清单里保留的改动路径条数上限。 */
 export const MANAGED_EVIDENCE_COMMIT_CHANGED_PATHS_MAXIMUM = 500;
-const ERROR_MESSAGES = {
-    input: "Managed evidence source selection input is invalid.",
-    identifier: "Managed evidence source selection contains an invalid typed identity.",
-    path: "Managed evidence source selection contains an invalid portable path.",
-    kind: "Managed evidence kind does not match its source.",
-    source: "Managed evidence source selection must identify one admitted source.",
-    record: "Managed evidence observation source contains an invalid record projection.",
-    url: "Managed evidence link source must be one https URL without credentials.",
-    commit: "Managed evidence commit source contains an invalid object id.",
-    digest: "Managed evidence source contains an invalid digest.",
-    time: "Managed evidence source contains an invalid time.",
-    "content-review": "Managed evidence source selection content review policy is invalid.",
-};
-export class ManagedEvidenceSourceSelectionError extends Error {
-    name = "ManagedEvidenceSourceSelectionError";
-    code = "wakeflow-managed-evidence-source-selection";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ManagedEvidenceSourceSelectionError extends ModuleError {
+    static code = "wakeflow-managed-evidence-source-selection";
 }
+const fail = failWith(ManagedEvidenceSourceSelectionError);
 const SELECTION_FIELDS = Object.freeze(["contentReview", "kind", "source"]);
 const MANAGED_PATH_FIELDS = Object.freeze(["kind", "path", "resourceType", "root"]);
 const OBSERVATION_SELECTION_FIELDS = Object.freeze(["hostId", "kind", "recordId"]);
@@ -90,9 +71,6 @@ const KINDS_BY_SOURCE = Object.freeze({
     link: Object.freeze(["link"]),
     commit: Object.freeze(["commit"]),
 });
-function fail(reason, path, cause) {
-    throw new ManagedEvidenceSourceSelectionError(reason, path, cause === undefined ? undefined : { cause });
-}
 function compareText(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
 }

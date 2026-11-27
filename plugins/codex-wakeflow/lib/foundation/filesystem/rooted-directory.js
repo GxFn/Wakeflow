@@ -1,55 +1,26 @@
-import { types } from "node:util";
 import { constants as fileSystemConstants } from "node:fs";
 import { lstat, open as openFileHandle, realpath } from "node:fs/promises";
 import nodePath from "node:path";
 import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, sameFileNodeIdentity, } from "./file-node-snapshot.js";
 import { PortableResourcePathError, splitPortableResourcePath, } from "./portable-resource-path.js";
-const ERROR_MESSAGES = {
-    "root-input": "Rooted directory requires one normalized non-root absolute path.",
-    "unsupported-platform": "Rooted directory requires Node no-follow directory handles.",
-    "root-not-found": "Rooted directory does not exist.",
-    "root-symlink": "Rooted directory cannot be a symbolic link.",
-    "root-type": "Rooted directory root must be a directory.",
-    "root-alias": "Opened rooted directory path now resolves through a physical alias.",
-    "root-open-failure": "Rooted directory could not be opened safely.",
-    "root-changed": "Rooted directory path no longer names the opened root node.",
-    "resource-path": "Rooted resource path is not a valid portable resource path.",
-    "resource-not-found": "Rooted resource does not exist.",
-    "ancestor-symlink": "Rooted resource contains a symbolic-link ancestor.",
-    "ancestor-type": "Rooted resource ancestor is not a directory.",
-    "resource-alias": "Rooted resource resolves through a non-canonical path alias.",
-    "resource-changed": "Rooted resource changed while it was being inspected.",
-    "inspection-failure": "Rooted resource could not be inspected safely.",
-    closed: "Rooted directory is already closed.",
-    "close-failure": "Rooted directory handle could not be closed safely.",
-};
 /**
  * 根作用域文件系统失败的稳定错误。
  *
  * 错误只暴露能力代码、分类和调用方结构路径，不回显物理根目录、资源路径、系统调用、
  * Node.js 错误消息或底层原因。
  */
-export class RootedDirectoryError extends Error {
-    name = "RootedDirectoryError";
-    code = "wakeflow-rooted-directory";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class RootedDirectoryError extends ModuleError {
+    static code = "wakeflow-rooted-directory";
 }
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in paths
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 function normalizeErrorPath(value, fallback) {
     return typeof value === "string" && value.length > 0 ? value : fallback;
 }
-function fail(reason, path, cause) {
-    throw new RootedDirectoryError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(RootedDirectoryError);
 function normalizeRootPath(value, errorPath) {
     if (typeof value !== "string" ||
         value.length === 0 ||
@@ -335,6 +306,22 @@ export class RootedDirectory {
         }
     }
     /**
+     * 与 `inspectExistingResource` 相同的检查，只是资源不在时返回 `null`（1.4.5）："不在"恰好是那边抛出
+     * `resource-not-found` 的情形，不更宽：符号链接祖先、别名、检查失败等照旧抛出同样的错误。经由
+     * `inspectExistingResource` 本身检查，所以它仍是检查资源的唯一入口（测试与故障注入只拦它一处）。
+     */
+    async inspectResourceOrNull(resourcePath, errorPath) {
+        try {
+            return await this.inspectExistingResource(resourcePath, errorPath);
+        }
+        catch (error) {
+            if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
+                return null;
+            }
+            throw error;
+        }
+    }
+    /**
      * 只在检查失败之后调用：从根往下逐级看中间目录，第一处不对的按它的种类报出来。都对就返回，由调用方
      * 抛出原来的错误。
      */
@@ -371,14 +358,4 @@ export class RootedDirectory {
     async [Symbol.asyncDispose]() {
         await this.close();
     }
-}
-/**
- * 一个真的 RootedDirectory：对象、不是 Proxy、是本类的实例（open-items L4）。三十一个模块的 `assertRoot`
- * 此前各自内联这四项判断；它们现在各留一行，判断在这里。
- */
-export function isRootedDirectory(value) {
-    return (typeof value === "object" &&
-        value !== null &&
-        !types.isProxy(value) &&
-        value instanceof RootedDirectory);
 }

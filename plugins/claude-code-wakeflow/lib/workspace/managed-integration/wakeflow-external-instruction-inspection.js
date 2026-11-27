@@ -1,13 +1,9 @@
-import { computeWakeflowConfigDigest, parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
-import { isRootedDirectory, } from "../../foundation/filesystem/rooted-directory.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
-import { createWakeflowExternalInstructionBodyAuthority, listWakeflowExternalInstructionTargets, parseWakeflowExternalInstructionTarget, WakeflowExternalInstructionBodyAuthorityError, wakeflowExternalInstructionTargetKey, } from "./wakeflow-external-instruction-body-authority.js";
+import { createWakeflowExternalInstructionBodyAuthority, listWakeflowExternalInstructionTargets, WakeflowExternalInstructionBodyAuthorityError, wakeflowExternalInstructionTargetKey, } from "./wakeflow-external-instruction-body-authority.js";
 import { inspectWakeflowManagedBlockFile, WakeflowManagedBlockFileError, } from "./wakeflow-managed-block-file.js";
 import { historicalWakeflowManagedTextTargets, WAKEFLOW_EXTERNAL_INSTRUCTION_BODY_HISTORY, } from "./wakeflow-managed-text-history.js";
-import { isAbortSignal } from "../../foundation/node/abort-signal.js";
 /**
  * Wakeflow Workspace / Managed Integration：外部根托管块的只读文件检查。
  *
@@ -20,149 +16,34 @@ import { isAbortSignal } from "../../foundation/node/abort-signal.js";
  */
 const WAKEFLOW_EXTERNAL_INSTRUCTION_MAXIMUM_BYTES = parseByteCount(2 * 1024 * 1024, "$externalInstruction.maximumBytes");
 export const WAKEFLOW_EXTERNAL_INSTRUCTION_FILE_MODE = 0o644;
-const ERROR_MESSAGES = {
-    input: "Wakeflow external instruction inspection input is invalid.",
-    "unsupported-platform": "Wakeflow external instruction inspection requires POSIX ownership facts.",
-    authority: "Wakeflow external instruction content authority is invalid.",
-    source: "Wakeflow external instruction source cannot be read stably.",
-    "source-capacity": "Wakeflow external instruction source exceeds its byte budget.",
-    "source-policy": "Wakeflow external instruction source violates its node policy.",
-    envelope: "Wakeflow external instruction managed envelope is invalid.",
-    "unknown-managed-body": "Wakeflow external instruction managed body is not an admitted render.",
-    "target-capacity": "Wakeflow external instruction candidate exceeds its byte budget.",
-    aborted: "Wakeflow external instruction inspection was aborted.",
-};
 /** 外部指令只读检查失败的稳定、脱敏错误。 */
-export class WakeflowExternalInstructionInspectionError extends Error {
-    name = "WakeflowExternalInstructionInspectionError";
-    code = "wakeflow-external-instruction-inspection";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowExternalInstructionInspectionError extends ModuleError {
+    static code = "wakeflow-external-instruction-inspection";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowExternalInstructionInspectionError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function parseConfig(value, path) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("input", path, error);
-        throw error;
-    }
-}
+const fail = failWith(WakeflowExternalInstructionInspectionError);
 function hasTarget(config, target) {
     const key = wakeflowExternalInstructionTargetKey(target);
     return listWakeflowExternalInstructionTargets(config).some((candidate) => wakeflowExternalInstructionTargetKey(candidate) === key);
 }
-function parseRequestProfile(value) {
-    try {
-        return parseWakeflowWorkspaceHostResourceProfile(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("input", "$request.profile", error);
-        }
-        throw error;
-    }
-}
-function parseRequestTarget(value) {
-    try {
-        return parseWakeflowExternalInstructionTarget(value, "$request.target");
-    }
-    catch (error) {
-        if (error instanceof WakeflowExternalInstructionBodyAuthorityError) {
-            fail("input", error.path, error);
-        }
-        throw error;
-    }
-}
 /**
- * 当前配置与它的期望摘要成对出现：没有当前配置时摘要也必须是 null；有的话摘要要对得上，并且与期望配置
- * 是同一个 program。
+ * 把调用方已类型化的请求换成执行用的形状。唯一保留的检查是 current 与 desired 是同一个 program：
+ * reconfigure 的 desired Config 来自公共请求，current 来自盘上，这是两者第一次相遇的地方（A-spec R10）；
+ * 改了 programId 的 reconfigure 由此在预览时被阻塞，而不是在发布配置那一步才失败。
  */
-function parseCurrentConfigPair(record, desiredConfig) {
-    if (record.currentConfig === null) {
-        if (record.expectedCurrentConfigDigest !== null) {
-            fail("input", "$request.expectedCurrentConfigDigest");
-        }
-        return { currentConfig: null, currentConfigDigest: null };
-    }
-    const currentConfig = parseConfig(record.currentConfig, "$request.currentConfig");
-    const currentConfigDigest = parseDigest(record.expectedCurrentConfigDigest, "$request.expectedCurrentConfigDigest");
-    if (computeWakeflowConfigDigest(currentConfig) !== currentConfigDigest) {
-        fail("input", "$request.expectedCurrentConfigDigest");
-    }
-    if (currentConfig.program.programId !== desiredConfig.program.programId) {
+export function wakeflowExternalInstructionRequestModel(request, signal) {
+    if (request.currentConfig !== null &&
+        request.currentConfig.program.programId !== request.desiredConfig.program.programId) {
         fail("input", "$request.desiredConfig.program.programId");
     }
-    return { currentConfig, currentConfigDigest };
-}
-/** 快照并绑定 Host Profile、target 与 current/desired Config 摘要。 */
-export function parseWakeflowExternalInstructionInspectionRequest(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$request", error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    const requiredKeys = [
-        "currentConfig",
-        "desiredConfig",
-        "expectedCurrentConfigDigest",
-        "expectedDesiredConfigDigest",
-        "profile",
-        "target",
-    ];
-    const validKeys = record.signal === undefined ? requiredKeys : [...requiredKeys, "signal"].sort();
-    if (keys.length !== validKeys.length ||
-        keys.some((key, index) => key !== validKeys[index]) ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$request");
-    }
-    const profile = parseRequestProfile(record.profile);
-    const target = parseRequestTarget(record.target);
-    const desiredConfig = parseConfig(record.desiredConfig, "$request.desiredConfig");
-    const desiredConfigDigest = parseDigest(record.expectedDesiredConfigDigest, "$request.expectedDesiredConfigDigest");
-    if (computeWakeflowConfigDigest(desiredConfig) !== desiredConfigDigest) {
-        fail("input", "$request.expectedDesiredConfigDigest");
-    }
-    if (!hasTarget(desiredConfig, target))
-        fail("input", "$request.target");
-    const { currentConfig, currentConfigDigest } = parseCurrentConfigPair(record, desiredConfig);
     return Object.freeze({
-        profile,
-        target,
-        currentConfig,
-        currentConfigDigest,
-        desiredConfig,
-        desiredConfigDigest,
-        signal: record.signal,
+        profile: request.profile,
+        target: request.target,
+        currentConfig: request.currentConfig,
+        currentConfigDigest: request.expectedCurrentConfigDigest,
+        desiredConfig: request.desiredConfig,
+        desiredConfigDigest: request.expectedDesiredConfigDigest,
+        signal,
     });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
 }
 function createAuthority(config, request) {
     try {
@@ -225,22 +106,19 @@ function mapManagedBlockFileError(error) {
         case "envelope":
         case "unknown-managed-body":
         case "target-capacity":
-        case "aborted":
             return fail(error.reason, error.path);
         default:
             return fail("source", "$source");
     }
 }
 /** 稳定检查一个外部根里当前宿主的指令文件并生成零写入的 current 或重组候选。 */
-export async function inspectWakeflowExternalInstruction(rootValue, requestValue) {
-    assertRoot(rootValue);
-    const request = parseWakeflowExternalInstructionInspectionRequest(requestValue);
-    if (request.signal?.aborted === true)
-        fail("aborted", "$signal");
+export async function inspectWakeflowExternalInstruction(root, { signal, ...requestValue }) {
+    const request = wakeflowExternalInstructionRequestModel(requestValue, signal);
+    throwIfAborted(request.signal);
     const authorities = deriveWakeflowExternalInstructionAuthorities(request);
     let inspection;
     try {
-        inspection = await inspectWakeflowManagedBlockFile(rootValue, wakeflowExternalInstructionManagedBlockFileRequest(request, authorities, request.signal));
+        inspection = await inspectWakeflowManagedBlockFile(root, wakeflowExternalInstructionManagedBlockFileRequest(request, authorities, request.signal));
     }
     catch (error) {
         if (error instanceof WakeflowManagedBlockFileError)

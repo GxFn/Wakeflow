@@ -1,3 +1,4 @@
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：归约器状态模型与历史摘要版本。
  *
@@ -9,24 +10,10 @@ export const DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION = 1;
 export const DEMAND_EVENT_SOURCING_SUPPORTED_STATE_MODEL_VERSIONS = Object.freeze([
     DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION,
 ]);
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing state-model version is invalid.",
-    "unsupported-version": "Demand Event Sourcing state-model version is unsupported.",
-};
-export class DemandEventSourcingStateVersionError extends Error {
-    name = "DemandEventSourcingStateVersionError";
-    code = "wakeflow-demand-event-sourcing-state-version";
-    reason;
-    path;
-    constructor(reason, path) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingStateVersionError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-state-version";
 }
-function fail(reason, path) {
-    throw new DemandEventSourcingStateVersionError(reason, path);
-}
+const fail = failWith(DemandEventSourcingStateVersionError);
 export function parseDemandEventSourcingStateModelVersion(value, path = "$stateModelVersion") {
     if (!Number.isSafeInteger(value) || value < 1) {
         fail("input", path);

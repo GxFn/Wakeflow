@@ -3,6 +3,7 @@ import { LOADED_ARTIFACT_TREE_IDENTITY_LIMITS } from "../../foundation/artifact/
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { DurableDirectoryTreeCandidateError, parseDirectoryTreeCandidatePlan, planDirectoryTreeCandidateFromFileDescriptors, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
@@ -25,26 +26,11 @@ export const MANAGED_EVIDENCE_RECORD_TREE_PLAN_VERSION = 1;
 export const MANAGED_EVIDENCE_RECORD_DIRECTORY_MODE = 0o700;
 export const MANAGED_EVIDENCE_RECORD_FILE_MODE = 0o600;
 export const MANAGED_EVIDENCE_RECORD_EXECUTABLE_FILE_MODE = 0o700;
-const ERROR_MESSAGES = {
-    input: "Managed evidence record tree plan input is invalid.",
-    identifier: "Managed evidence record tree plan identity is invalid.",
-    manifest: "Managed evidence record tree plan Manifest is invalid.",
-    capacity: "Managed evidence record tree exceeds its admitted capacity.",
-    path: "Managed evidence record tree paths are invalid.",
-    plan: "Managed evidence record tree plan is inconsistent.",
-};
 /** Managed Evidence record tree无法形成关闭计划时的稳定错误。 */
-export class ManagedEvidenceRecordTreePlanError extends Error {
-    name = "ManagedEvidenceRecordTreePlanError";
-    code = "wakeflow-managed-evidence-record-tree-plan";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ManagedEvidenceRecordTreePlanError extends ModuleError {
+    static code = "wakeflow-managed-evidence-record-tree-plan";
 }
+const fail = failWith(ManagedEvidenceRecordTreePlanError);
 const PLAN_FIELDS = Object.freeze([
     "artifactKind",
     "candidateRootPath",
@@ -63,9 +49,6 @@ const RECORD_CAPACITY = Object.freeze({
     maximumFiles: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxFiles,
     maximumTotalBytes: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxTotalBytes,
 });
-function fail(reason, path, cause) {
-    throw new ManagedEvidenceRecordTreePlanError(reason, path, cause === undefined ? undefined : { cause });
-}
 function exactRecord(value) {
     let record;
     try {
@@ -222,8 +205,8 @@ export function parseManagedEvidenceRecordTreePlan(value) {
     return Object.freeze({ ...basis, planDigest });
 }
 /** 从完整Manifest编译一份零I/O、确定性的final record tree计划。 */
-export function planManagedEvidenceRecordTree(manifestValue) {
-    const basis = buildBasis(parseManifest(manifestValue));
+export function planManagedEvidenceRecordTree(manifest) {
+    const basis = buildBasis(manifest);
     return parseManagedEvidenceRecordTreePlan({
         ...basis,
         planDigest: computeCanonicalJsonSha256Digest(basis, "$plan"),

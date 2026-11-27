@@ -1,13 +1,11 @@
-import { types } from "node:util";
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
 import { sameFileNodeSnapshot } from "../../../foundation/filesystem/file-node-snapshot.js";
-import { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
-import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError, } from "../../ledger/ledger-authority-store.js";
 import { admitDemandAuthority, computeDemandAuthorityDigest, DemandAuthorityError, parseDemandAuthorityDocument, } from "../model/demand-authority.js";
 import { computeDemandIdentityDigest, DemandIdentityError, parseDemandIdentityDocument, } from "../model/demand-identity.js";
 import { DEMAND_EVENT_SOURCING_AUTHORITY_REF, DEMAND_EVENT_SOURCING_IDENTITY_REF, } from "./demand-event-sourcing-paths.js";
@@ -25,30 +23,10 @@ import { DemandFileEventStore, DemandFileEventStoreError } from "./demand-file-e
  */
 export const DEMAND_IDENTITY_MAXIMUM_BYTES = parseByteCount(512 * 1024);
 const AUTHORITY_MAXIMUM_BYTES = parseByteCount(1024 * 1024);
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing root authority input is invalid.",
-    inventory: "Demand Event Sourcing root inventory does not satisfy its requested phase.",
-    identity: "Demand Event Sourcing root identity is invalid.",
-    authority: "Demand Event Sourcing root authority record is invalid.",
-    ledger: "Demand Event Sourcing root authority cannot resolve its Ledger closure.",
-    stream: "Demand Event Sourcing root event stream is invalid.",
-    closure: "Demand Event Sourcing root records do not form one aggregate.",
-    aborted: "Demand Event Sourcing root authority load was aborted.",
-};
-export class DemandEventSourcingRootAuthorityError extends Error {
-    name = "DemandEventSourcingRootAuthorityError";
-    code = "wakeflow-demand-event-sourcing-root-authority";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingRootAuthorityError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-root-authority";
 }
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingRootAuthorityError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(DemandEventSourcingRootAuthorityError);
 function sameOptionalNode(left, right) {
     return left === undefined
         ? right === undefined
@@ -185,8 +163,6 @@ async function readRecord(root, ref, maximumBytes, expectedNode, signal, owner) 
     }
     catch (error) {
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope" ||
                 error.reason === "source-changed" ||
                 error.reason === "expectation-changed") {
@@ -200,42 +176,8 @@ async function readRecord(root, ref, maximumBytes, expectedNode, signal, owner) 
         throw error;
     }
 }
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "audit" && key !== "signal") ||
-        (record.audit !== undefined && typeof record.audit !== "boolean") ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        audit: record.audit === true,
-        signal: record.signal,
-    });
-}
-async function loadRootAuthority(root, ledgerStore, options, phase = "healthy") {
-    if (typeof root !== "object" ||
-        root === null ||
-        types.isProxy(root) ||
-        !(root instanceof RootedDirectory) ||
-        typeof ledgerStore !== "object" ||
-        ledgerStore === null ||
-        types.isProxy(ledgerStore) ||
-        !(ledgerStore instanceof LedgerAuthorityStore)) {
-        fail("input", "$input");
-    }
-    const { audit, signal } = parseOptions(options);
+async function loadRootAuthority(root, ledgerStore, options = {}, phase = "healthy") {
+    const { audit = false, signal } = options;
     let inventory;
     try {
         inventory = await inspectDemandEventSourcingRootInventory(root, {
@@ -245,8 +187,6 @@ async function loadRootAuthority(root, ledgerStore, options, phase = "healthy") 
     }
     catch (error) {
         if (error instanceof DemandEventSourcingRootInventoryError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("inventory", "$root", error);
         }
         throw error;
@@ -277,10 +217,6 @@ async function loadRootAuthority(root, ledgerStore, options, phase = "healthy") 
     }
     catch (error) {
         if (error instanceof DemandAuthorityError || error instanceof LedgerAuthorityStoreError) {
-            if ((error instanceof DemandAuthorityError && error.reason === "aborted") ||
-                (error instanceof LedgerAuthorityStoreError && error.reason === "aborted")) {
-                fail("aborted", "$signal", error);
-            }
             fail("ledger", "$authority", error);
         }
         throw error;
@@ -311,8 +247,6 @@ async function loadRootAuthority(root, ledgerStore, options, phase = "healthy") 
             throw error;
         if (error instanceof DemandEventSourcingRepositoryError ||
             error instanceof DemandFileEventStoreError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("stream", "$commits", error);
         }
         throw error;
@@ -323,8 +257,6 @@ async function loadRootAuthority(root, ledgerStore, options, phase = "healthy") 
     }
     catch (error) {
         if (error instanceof DemandFileEventStoreError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("stream", "$commits/0", error);
         }
         throw error;
@@ -368,8 +300,6 @@ async function loadRootAuthority(root, ledgerStore, options, phase = "healthy") 
     }
     catch (error) {
         if (error instanceof DemandEventSourcingRootInventoryError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("inventory", "$root", error);
         }
         throw error;

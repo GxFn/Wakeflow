@@ -1,40 +1,19 @@
 import { createHash } from "node:crypto";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { addByteCounts, ByteCountError, parseByteCount, } from "../numeric/byte-count.js";
 import { parseSha256Digest, SHA256_DIGEST_PREFIX, Sha256Error, } from "./sha256.js";
-const ERROR_MESSAGES = {
-    "initialization-failure": "The incremental SHA-256 operation could not be initialized.",
-    "input-type": "Incremental SHA-256 input must be a Uint8Array byte sequence.",
-    "byte-count-overflow": "Incremental SHA-256 byte count exceeds the safe integer range.",
-    "update-failure": "The incremental SHA-256 operation failed while consuming bytes.",
-    "digest-failure": "The incremental SHA-256 operation failed while producing its digest.",
-    "already-finalized": "The incremental SHA-256 operation has already been finalized.",
-    "failed-state": "The incremental SHA-256 operation is unusable after an earlier failure.",
-};
 /**
  * 增量 SHA-256 生命周期失败的稳定错误。
  *
  * 错误不回显数据分块、累计数量、摘要、Node.js/OpenSSL 消息、调用栈或原因链。
  */
-export class Sha256HasherError extends Error {
-    name = "Sha256HasherError";
-    code = "wakeflow-sha256-hasher";
-    reason;
-    path;
-    constructor(reason, path) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
-    }
+export class Sha256HasherError extends ModuleError {
+    static code = "wakeflow-sha256-hasher";
 }
 function normalizeErrorPath(path) {
     return typeof path === "string" && path.length > 0 ? path : "$bytes";
 }
-function fail(reason, path) {
-    throw new Sha256HasherError(reason, path);
-}
-function isUint8Array(value) {
-    return ArrayBuffer.isView(value) && value instanceof Uint8Array;
-}
+const fail = failWith(Sha256HasherError);
 /**
  * 按顺序消费字节分块的单次 SHA-256 累加器。
  *
@@ -57,8 +36,8 @@ export class Sha256Hasher {
     /**
      * 消费一个 `Uint8Array` 的精确可见区间，并返回当前实例以支持顺序链式调用。
      *
-     * 输入类型错误发生在任何状态改变之前。Node.js 更新失败或累计溢出会把实例永久
-     * 标记为失败，避免调用方继续使用结果不确定的部分摘要。
+     * Node.js 更新失败或累计溢出会把实例永久标记为失败，避免调用方继续使用结果不确定的
+     * 部分摘要。
      */
     update(bytes, errorPath) {
         const path = normalizeErrorPath(errorPath);
@@ -66,8 +45,6 @@ export class Sha256Hasher {
             fail("already-finalized", "$hasher");
         if (this.#state === "failed")
             fail("failed-state", "$hasher");
-        if (!isUint8Array(bytes))
-            fail("input-type", path);
         let nextByteCount;
         try {
             nextByteCount = addByteCounts(this.#byteCount, parseByteCount(bytes.byteLength), "$byteCount");

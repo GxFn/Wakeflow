@@ -8,11 +8,11 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../../foundation/time/utc-instant.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../../foundation/time/wall-clock.js";
-import { parseRequirementLineageReference, RequirementLineageError, } from "./requirement-lineage.js";
+import { parseRequirementLineageReference, RequirementLineageError, } from "../../ledger/requirement-lineage.js";
 /**
  * Wakeflow Governance / Demand Model：事件溯源聚合的不可变身份记录。
  *
@@ -22,27 +22,10 @@ import { parseRequirementLineageReference, RequirementLineageError, } from "./re
  */
 const DEMAND_IDENTITY_ARTIFACT_KIND = "wakeflow-demand-identity";
 const DEMAND_IDENTITY_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Demand identity input is invalid.",
-    json: "Demand identity is not passive JSON data.",
-    schema: "Demand identity does not satisfy its portable Schema.",
-    identifier: "Demand identity contains an invalid typed identity.",
-    time: "Demand identity contains an invalid creation time.",
-    text: "Demand identity contains non-canonical text.",
-    source: "Demand identity requirement lineage is invalid.",
-    representation: "Demand identity bytes are not its deterministic domain representation.",
-};
-export class DemandIdentityError extends Error {
-    name = "DemandIdentityError";
-    code = "wakeflow-demand-identity";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandIdentityError extends ModuleError {
+    static code = "wakeflow-demand-identity";
 }
+const fail = failWith(DemandIdentityError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_IDENTITY_SCHEMA, [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
     WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA,
@@ -52,20 +35,7 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_IDENTITY_S
 ]);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const DRAFT_FIELDS = Object.freeze([
-    "completionDefinition",
-    "demandId",
-    "demandType",
-    "goal",
-    "podId",
-    "programId",
-    "source",
-    "title",
-]);
 const DRAFT_VALIDATION_INSTANT = parseUtcInstant("1970-01-01T00:00:00.000Z", "$draftValidationInstant");
-function fail(reason, path, cause) {
-    throw new DemandIdentityError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseCanonicalText(value, path) {
     if (!value.isWellFormed() ||
         value.normalize("NFC") !== value ||
@@ -134,20 +104,8 @@ export function parseDemandIdentity(value) {
     return normalizeWire(result.value);
 }
 function readCreationTime(options) {
-    let record;
     try {
-        record = parsePlainRecord(options, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "clock")) {
-        fail("input", "$options");
-    }
-    try {
-        return readUtcWallClock(record.clock);
+        return readUtcWallClock(options.clock);
     }
     catch (error) {
         if (error instanceof UtcWallClockError)
@@ -155,42 +113,28 @@ function readCreationTime(options) {
         throw error;
     }
 }
-/** 从不含协议头和时间、字段集合严格受限的草稿创建 `DemandIdentity`。 */
+/** 从不含协议头和时间的草稿创建 `DemandIdentity`；草稿在读时钟之前经过一次完整解析。 */
 export function createDemandIdentity(draft, options = {}) {
-    let record;
-    try {
-        record = parsePlainRecord(draft, "$draft");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$draft", error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if (keys.length !== DRAFT_FIELDS.length ||
-        keys.some((key, index) => key !== DRAFT_FIELDS[index])) {
-        fail("input", "$draft");
-    }
     const admitted = parseDemandIdentity({
         artifactKind: DEMAND_IDENTITY_ARTIFACT_KIND,
         schemaVersion: DEMAND_IDENTITY_SCHEMA_VERSION,
-        programId: record.programId,
-        demandId: record.demandId,
+        programId: draft.programId,
+        demandId: draft.demandId,
         createdAt: DRAFT_VALIDATION_INSTANT,
-        title: record.title,
-        goal: record.goal,
-        completionDefinition: record.completionDefinition,
-        demandType: record.demandType,
-        source: record.source,
-        podId: record.podId,
+        title: draft.title,
+        goal: draft.goal,
+        completionDefinition: draft.completionDefinition,
+        demandType: draft.demandType,
+        source: draft.source,
+        podId: draft.podId,
     });
     return Object.freeze({
         ...admitted,
         createdAt: readCreationTime(options),
     });
 }
-export function renderDemandIdentity(value) {
-    return renderDeterministicJsonDocument(parseDemandIdentity(value), "$identity");
+export function renderDemandIdentity(identity) {
+    return renderDeterministicJsonDocument(identity, "$identity");
 }
 export function parseDemandIdentityDocument(text) {
     let json;
@@ -209,6 +153,6 @@ export function parseDemandIdentityDocument(text) {
     }
     return identity;
 }
-export function computeDemandIdentityDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseDemandIdentity(value));
+export function computeDemandIdentityDigest(identity) {
+    return computeCanonicalJsonSha256Digest(identity);
 }

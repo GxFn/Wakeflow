@@ -1,4 +1,5 @@
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
+import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
@@ -12,8 +13,8 @@ import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { advanceWakeflowMaintenanceExecutionIntent, computeWakeflowMaintenanceExecutionIntentDigest, createWakeflowMaintenanceIntentResourceDeclaration, parseWakeflowMaintenanceExecutionIntent, renderWakeflowMaintenanceExecutionIntent, WakeflowMaintenanceExecutionIntentError, } from "./wakeflow-maintenance-execution-intent.js";
 import { assertWakeflowMaintenanceGateContext, WakeflowMaintenanceGateError, } from "./wakeflow-maintenance-gate.js";
-import { parseWakeflowMaintenanceOperationId, WakeflowMaintenanceOperationIdError, wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
-import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "./wakeflow-maintenance-resource-catalog.js";
+import { wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
+import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
 import { parseWakeflowMaintenanceWriter, } from "./wakeflow-maintenance-writer.js";
 /**
  * Wakeflow Workspace / Maintenance：execution intent 的私有物理 store。
@@ -23,46 +24,12 @@ import { parseWakeflowMaintenanceWriter, } from "./wakeflow-maintenance-writer.j
  * 目录形状检查都只接受同operation的这一份（1.4 第 5 段 5a 的 C 行，ADR-0031；此前另有一份检查点日志）。
  */
 const WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_MAXIMUM_BYTES = parseByteCount(2 * 1024 * 1024, "$maintenanceIntent.maximumBytes");
-const ERROR_MESSAGES = {
-    input: "Wakeflow maintenance execution intent store input is invalid.",
-    gate: "Wakeflow maintenance execution intent store requires the active matching gate.",
-    "transactions-shape": "Wakeflow maintenance transaction resources have an invalid shape.",
-    source: "Wakeflow maintenance execution intent cannot be read stably.",
-    "source-policy": "Wakeflow maintenance execution intent violates its node policy.",
-    intent: "Wakeflow maintenance execution intent content is invalid.",
-    capacity: "Wakeflow maintenance execution intent exceeds its capacity.",
-    conflict: "Wakeflow maintenance execution intent changed before its exact effect.",
-    "recovery-required": "Wakeflow maintenance execution intent requires explicit recovery.",
-    "effect-failure": "Wakeflow maintenance execution intent effect failed safely.",
-    "commit-uncertain": "Wakeflow maintenance execution intent commit could not be proven.",
-};
 /** Maintenance execution intent store 失败的稳定、脱敏错误。 */
-export class WakeflowMaintenanceExecutionIntentStoreError extends Error {
-    name = "WakeflowMaintenanceExecutionIntentStoreError";
-    code = "wakeflow-maintenance-execution-intent-store";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowMaintenanceExecutionIntentStoreError extends ModuleError {
+    static code = "wakeflow-maintenance-execution-intent-store";
 }
+const fail = failWith(WakeflowMaintenanceExecutionIntentStoreError);
 const ISSUED_SOURCES = new WeakSet();
-function fail(reason, path, cause) {
-    throw new WakeflowMaintenanceExecutionIntentStoreError(reason, path, cause === undefined ? undefined : { cause });
-}
-function admittedOperationId(value) {
-    try {
-        return parseWakeflowMaintenanceOperationId(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceOperationIdError) {
-            fail("input", "$operationId", error);
-        }
-        throw error;
-    }
-}
 function admittedByteCount(bytes) {
     if (bytes.byteLength > WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_MAXIMUM_BYTES) {
         fail("capacity", "$intent");
@@ -70,26 +37,16 @@ function admittedByteCount(bytes) {
     return parseByteCount(bytes.byteLength, "$intent.byteCount");
 }
 /** 在任何bootstrap/gate效果前验证intent的确定性持久表示容量。 */
-export function assertWakeflowMaintenanceExecutionIntentCapacity(value) {
-    let bytes;
-    try {
-        bytes = encodeUtf8(renderWakeflowMaintenanceExecutionIntent(value));
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceExecutionIntentError) {
-            fail("input", "$intent", error);
-        }
-        throw error;
-    }
-    return admittedByteCount(bytes);
+export function assertWakeflowMaintenanceExecutionIntentCapacity(intent) {
+    return admittedByteCount(encodeUtf8(renderWakeflowMaintenanceExecutionIntent(intent)));
 }
 function currentUserId() {
     return requireCurrentUserId(() => fail("source-policy", "$intent"));
 }
+/** 只认本 store 签发的 source（ISSUED_SOURCES）。 */
 function assertSource(value) {
-    if (typeof value !== "object" || value === null || !ISSUED_SOURCES.has(value)) {
+    if (!ISSUED_SOURCES.has(value))
         fail("input", "$intentSource");
-    }
 }
 function admitOperation(operationId, recipe) {
     try {
@@ -143,12 +100,9 @@ async function assertIntentSourceCurrent(root, source) {
 }
 async function resourceNodeOrNull(root, resourcePath) {
     try {
-        return (await root.inspectExistingResource(resourcePath)).node;
+        return (await root.inspectResourceOrNull(resourcePath))?.node ?? null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return null;
-        }
         if (error instanceof RootedDirectoryError)
             fail("source", "$intent", error);
         throw error;
@@ -208,8 +162,7 @@ async function readIntentAtNode(root, operationId, node) {
     return source;
 }
 /** 读取并严格复验一个immutable execution intent。 */
-export async function readWakeflowMaintenanceExecutionIntent(root, operationIdValue) {
-    const operationId = admittedOperationId(operationIdValue);
+export async function readWakeflowMaintenanceExecutionIntent(root, operationId) {
     const node = await resourceNodeOrNull(root, wakeflowMaintenanceIntentRef(operationId));
     if (node === null)
         fail("source", "$intent");
@@ -246,13 +199,12 @@ export async function peekWakeflowMaintenanceIntentWriter(root, operationId) {
         return null;
     }
 }
-export async function readWakeflowMaintenanceExecutionIntentOrNull(root, operationIdValue) {
-    const operationId = admittedOperationId(operationIdValue);
+export async function readWakeflowMaintenanceExecutionIntentOrNull(root, operationId) {
     const node = await resourceNodeOrNull(root, wakeflowMaintenanceIntentRef(operationId));
     return node === null ? null : readIntentAtNode(root, operationId, node);
 }
 /** 在有效gate内absent-only发布并重读一份immutable intent。 */
-export async function publishWakeflowMaintenanceExecutionIntent(root, context, intentValue) {
+export async function publishWakeflowMaintenanceExecutionIntent(root, context, intent) {
     try {
         assertWakeflowMaintenanceGateContext(context, root);
     }
@@ -262,18 +214,8 @@ export async function publishWakeflowMaintenanceExecutionIntent(root, context, i
         }
         throw error;
     }
-    let intent;
-    let text;
-    try {
-        text = renderWakeflowMaintenanceExecutionIntent(intentValue);
-        intent = parseWakeflowMaintenanceExecutionIntent(parseDeterministicJsonDocument(text, "$intent"));
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceExecutionIntentError) {
-            fail("input", "$intent", error);
-        }
-        throw error;
-    }
+    // 意图是本编解码签发的类型化值（创建时已经构造即读回），不再复验；与门的操作标识的关系仍核对。
+    const text = renderWakeflowMaintenanceExecutionIntent(intent);
     if (intent.operationId !== context.operationId) {
         fail("input", "$/operationId");
     }
@@ -293,12 +235,8 @@ export async function publishWakeflowMaintenanceExecutionIntent(root, context, i
             if (error.reason === "stage-recovery-required") {
                 fail("recovery-required", "$intent", error);
             }
-            if (error.reason === "commit-uncertain" ||
-                error.reason === "durability-failure" ||
-                error.reason === "stage-cleanup-failure" ||
-                error.reason === "close-failure") {
+            if (error.commitUncertain)
                 fail("commit-uncertain", "$intent", error);
-            }
             fail("effect-failure", "$intent", error);
         }
         throw error;
@@ -374,12 +312,8 @@ export async function checkpointWakeflowMaintenanceExecutionIntent(root, context
             if (error.reason === "stage-recovery-required") {
                 fail("recovery-required", "$intent", error);
             }
-            if (error.reason === "commit-uncertain" ||
-                error.reason === "durability-failure" ||
-                error.reason === "stage-cleanup-failure" ||
-                error.reason === "close-failure") {
+            if (error.commitUncertain)
                 fail("commit-uncertain", "$intent", error);
-            }
             fail("effect-failure", "$intent", error);
         }
         throw error;
@@ -429,11 +363,8 @@ export async function retireWakeflowMaintenanceExecutionIntent(root, context, so
             if (error.reason === "source-changed" || error.reason === "source-not-found") {
                 fail("conflict", "$intent", error);
             }
-            if (error.reason === "commit-uncertain" ||
-                error.reason === "durability-failure" ||
-                error.reason === "close-failure") {
+            if (error.commitUncertain)
                 fail("commit-uncertain", "$intent", error);
-            }
             fail("effect-failure", "$intent", error);
         }
         throw error;

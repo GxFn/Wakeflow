@@ -1,13 +1,13 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { open as openFileHandle } from "node:fs/promises";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { createFileNodeSnapshot, sameFileNodeIdentity, } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
 import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "./portable-resource-path.js";
-import { isRootedDirectory, RootedDirectoryError, } from "./rooted-directory.js";
-import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
+import { RootedDirectoryError, } from "./rooted-directory.js";
+import { closeParentHandle, parentOpenRefusal, RootedResourceParentHandle, translateParentHandleError, } from "./rooted-resource-parent-handle.js";
 /**
  * Wakeflow Foundation / Filesystem：根作用域目录的持久化创建与逐级建立。
  *
@@ -50,79 +50,25 @@ const PRIVATE_DIRECTORY_MODE = 0o700;
 function birthMode(mode) {
     return (mode & PRIVATE_DIRECTORY_MODE) === PRIVATE_DIRECTORY_MODE ? mode : PRIVATE_DIRECTORY_MODE;
 }
-const ERROR_MESSAGES = {
-    input: "Durable directory materialization input is invalid.",
-    "root-scope": "Directory target could not establish its rooted scope.",
-    "parent-not-found": "Directory target parent does not exist.",
-    "parent-symlink": "Directory target parent chain cannot contain a symbolic link.",
-    "parent-not-directory": "Directory target parent must be a directory.",
-    "parent-open-failure": "Directory target parent could not be opened safely.",
-    "parent-changed": "Directory target parent changed during creation.",
-    "target-exists": "Atomic directory create target already exists.",
-    "target-symlink": "Directory materialization target cannot be a symbolic link.",
-    "target-not-directory": "Directory materialization target must be a directory.",
-    "target-inspection-failure": "Directory target could not be inspected safely.",
-    "create-failure": "Directory target could not be created exclusively.",
-    "commit-uncertain": "Created directory target could not be proven exact.",
-    "durability-failure": "Created directory and parent could not be synchronized.",
-    "path-changed": "Materialized directory path changed during final verification.",
-    aborted: "Directory materialization was aborted before the next mkdir.",
-    "close-failure": "A directory materialization handle could not be closed safely.",
-};
 /**
  * 根作用域目录创建与物化的稳定错误。
  *
  * 错误不回显物理根目录、资源引用、目录名称、权限位、节点元数据、取消原因、
  * 系统调用或底层原因链。`mkdir` 调用后的错误不得被解释为目标一定不存在。
  */
-export class DurableDirectoryMaterializationError extends Error {
-    name = "DurableDirectoryMaterializationError";
-    code = "wakeflow-durable-directory-materialization";
-    reason;
-    path;
+export class DurableDirectoryMaterializationError extends ModuleError {
+    static code = "wakeflow-durable-directory-materialization";
+    /** `mkdir` 之后的失败：目录可能已经建好，也可能没有。 */
+    commitUncertain;
     constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
+        super(reason, path, options);
+        this.commitUncertain =
+            reason === "commit-uncertain" ||
+                reason === "durability-failure" ||
+                reason === "close-failure";
     }
 }
-function fail(reason, path, cause) {
-    throw new DurableDirectoryMaterializationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseMode(value) {
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 0o777) {
-        fail("input", "$options.mode");
-    }
-    return value;
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const allowed = new Set(["mode", "signal"]);
-    if (!Object.hasOwn(record, "mode") || Object.keys(record).some((key) => !allowed.has(key))) {
-        fail("input", "$options");
-    }
-    const signal = record.signal;
-    if (signal !== undefined && !isAbortSignal(signal)) {
-        fail("input", "$options.signal");
-    }
-    return Object.freeze({ mode: parseMode(record.mode), signal });
-}
+const fail = failWith(DurableDirectoryMaterializationError);
 function requiredDirectoryOpenFlags() {
     const directory = fileSystemConstants.O_DIRECTORY;
     const noFollow = fileSystemConstants.O_NOFOLLOW;
@@ -146,81 +92,25 @@ function mapParentHandleError(error, operation, inspectReason) {
     if (operation === "inspect" && error.reason === "target-inspection-failure") {
         fail(inspectReason ?? "target-inspection-failure", "$resourcePath");
     }
-    if (operation === "open") {
-        if (error.reason === "input")
-            fail("input", "$resourcePath");
-        if (error.reason === "root-scope")
-            fail("root-scope", "$resourcePath");
-        if (error.reason === "parent-not-found") {
-            fail("parent-not-found", "$resourcePath");
-        }
-        if (error.reason === "parent-symlink") {
-            fail("parent-symlink", "$resourcePath");
-        }
-        if (error.reason === "parent-not-directory") {
-            fail("parent-not-directory", "$resourcePath");
-        }
-        if (error.reason === "parent-open-failure") {
-            fail("parent-open-failure", "$resourcePath");
-        }
-    }
+    const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
+    if (refusal !== undefined)
+        fail(refusal, "$resourcePath");
     fail("parent-changed", "$resourcePath");
 }
-async function openResourceParent(root, resourcePath) {
-    try {
-        return await RootedResourceParentHandle.open(root, resourcePath, "$resourcePath");
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "open");
-        }
-        throw error;
-    }
+function openResourceParent(root, resourcePath) {
+    return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, "$resourcePath"), (error) => mapParentHandleError(error, "open"));
 }
-async function assertParentCurrent(parent) {
-    try {
-        await parent.assertCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "current");
-        }
-        throw error;
-    }
+function assertParentCurrent(parent) {
+    return translateParentHandleError(() => parent.assertCurrent(), (error) => mapParentHandleError(error, "current"));
 }
-async function inspectParentTarget(parent, reason) {
-    try {
-        return await parent.inspectTarget();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "inspect", reason);
-        }
-        throw error;
-    }
+function inspectParentTarget(parent, reason) {
+    return translateParentHandleError(() => parent.inspectTarget(), (error) => mapParentHandleError(error, "inspect", reason));
 }
-async function syncParent(parent) {
-    try {
-        await parent.sync();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "sync");
-        }
-        throw error;
-    }
+function syncParent(parent) {
+    return translateParentHandleError(() => parent.sync(), (error) => mapParentHandleError(error, "sync"));
 }
-async function closeParent(parent) {
-    try {
-        await parent.close();
-        return undefined;
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            return new DurableDirectoryMaterializationError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath");
-        }
-        throw error;
-    }
+function closeParent(parent) {
+    return closeParentHandle(parent, (error) => new DurableDirectoryMaterializationError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath"));
 }
 async function closeHandle(handle) {
     try {
@@ -246,12 +136,12 @@ async function performAtomicCreate(root, resourcePath, options, parentEntry) {
     let primaryError;
     let result;
     try {
-        assertNotAborted(options.signal);
+        throwIfAborted(options.signal);
         await assertParentCurrent(parent);
         if ((await inspectParentTarget(parent, "target-inspection-failure")) !== null) {
             fail("target-exists", "$resourcePath");
         }
-        assertNotAborted(options.signal);
+        throwIfAborted(options.signal);
         try {
             await filesystemMutation.mkdir(parent.resourceAbsolutePath, {
                 mode: birthMode(options.mode),
@@ -418,10 +308,8 @@ function prefixPaths(resourcePath) {
  * 后失败时盲目执行 `rmdir`，因为其他写入者可能已经在已发布目录中建立事实。
  */
 export async function createDirectoryAtomically(root, resourcePath, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
-    return performAtomicCreate(root, resourcePath, parsed, "sync");
+    throwIfAborted(options.signal);
+    return performAtomicCreate(root, resourcePath, options, "sync");
 }
 /**
  * 与 `createDirectoryAtomically` 相同地创建并复验一个目录，但不发出任何同步。
@@ -430,10 +318,8 @@ export async function createDirectoryAtomically(root, resourcePath, options) {
  * 目录树在发布前不被当作权威事实；目录树之外的调用方应使用 `createDirectoryAtomically`。
  */
 export async function createTreeCandidateDirectoryAtomically(root, resourcePath, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
-    return performAtomicCreate(root, resourcePath, parsed, "deferred");
+    throwIfAborted(options.signal);
+    return performAtomicCreate(root, resourcePath, options, "deferred");
 }
 /**
  * 按顺序幂等物化一个根内目录路径。
@@ -442,13 +328,11 @@ export async function createTreeCandidateDirectoryAtomically(root, resourcePath,
  * 检查 identity，返回反映物化结束时的节点事实。失败不回滚已持久创建的前缀。
  */
 export async function materializeDirectoryPath(root, resourcePath, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
     const prefixes = prefixPaths(resourcePath);
-    assertNotAborted(parsed.signal);
+    throwIfAborted(options.signal);
     const observations = [];
     for (const prefix of prefixes) {
-        assertNotAborted(parsed.signal);
+        throwIfAborted(options.signal);
         const existing = await inspectExistingDirectoryOrNull(root, prefix);
         if (existing !== null) {
             observations.push(Object.freeze({
@@ -459,7 +343,7 @@ export async function materializeDirectoryPath(root, resourcePath, options) {
             continue;
         }
         try {
-            const created = await performAtomicCreate(root, prefix, parsed, "sync");
+            const created = await performAtomicCreate(root, prefix, options, "sync");
             observations.push(Object.freeze({
                 resourcePath: prefix,
                 disposition: created.disposition,

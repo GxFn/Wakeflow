@@ -1,7 +1,6 @@
-import { parseSha256Digest, Sha256Error } from "../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../foundation/resource/resource-processing-contract.js";
-import { findWakeflowWorkspaceStaticResourceByDeclarationId, parseWakeflowWorkspaceStaticResourceMatrix, WakeflowWorkspaceStaticResourceMatrixError, } from "./wakeflow-workspace-static-resource-matrix.js";
+import { findWakeflowWorkspaceStaticResourceByDeclarationId, } from "./wakeflow-workspace-static-resource-matrix.js";
 /**
  * Wakeflow Workspace：静态资源的一次机械操作上下文。
  *
@@ -10,78 +9,13 @@ import { findWakeflowWorkspaceStaticResourceByDeclarationId, parseWakeflowWorksp
  * 实例。领域 owner 仍须在自己的 I/O 边界重新验证 authority 与 source expectation。
  */
 export const WAKEFLOW_WORKSPACE_STATIC_RESOURCE_OPERATION_CONTEXT_KIND = "WakeflowWorkspaceStaticResourceOperationContext";
-const ERROR_MESSAGES = {
-    input: "Wakeflow static resource operation context input is invalid.",
-    matrix: "Wakeflow static resource operation context matrix is invalid.",
-    "matrix-changed": "Wakeflow static resource matrix differs from its expectation.",
-    "declaration-not-found": "Wakeflow static resource declaration does not exist.",
-    operation: "Wakeflow static resource operation is not admitted.",
-};
 /** 静态资源操作上下文准入失败的稳定、脱敏错误。 */
-export class WakeflowWorkspaceStaticResourceOperationContextError extends Error {
-    name = "WakeflowWorkspaceStaticResourceOperationContextError";
-    code = "wakeflow-workspace-static-resource-operation-context";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWorkspaceStaticResourceOperationContextError extends ModuleError {
+    static code = "wakeflow-workspace-static-resource-operation-context";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowWorkspaceStaticResourceOperationContextError(reason, path, cause === undefined ? undefined : { cause });
-}
-function plainRecord(value, path) {
-    try {
-        return parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function parseRequest(value) {
-    const record = plainRecord(value, "$request");
-    const keys = Object.keys(record).sort();
-    if (keys.length !== 3 ||
-        keys[0] !== "declarationId" ||
-        keys[1] !== "expectedMatrixDigest" ||
-        keys[2] !== "recipe" ||
-        typeof record.declarationId !== "string" ||
-        record.declarationId.length === 0) {
-        fail("input", "$request");
-    }
-    let expectedMatrixDigest;
-    try {
-        expectedMatrixDigest = parseSha256Digest(record.expectedMatrixDigest, "$request.expectedMatrixDigest");
-    }
-    catch (error) {
-        if (error instanceof Sha256Error) {
-            fail("input", "$request.expectedMatrixDigest", error);
-        }
-        throw error;
-    }
-    return Object.freeze({
-        expectedMatrixDigest,
-        declarationId: record.declarationId,
-        recipe: record.recipe,
-    });
-}
+const fail = failWith(WakeflowWorkspaceStaticResourceOperationContextError);
 /** 把一个静态矩阵声明与调用方选择的唯一 recipe 绑定为冻结上下文。 */
-export function createWakeflowWorkspaceStaticResourceOperationContext(matrixValue, requestValue) {
-    let matrix;
-    try {
-        matrix = parseWakeflowWorkspaceStaticResourceMatrix(matrixValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceStaticResourceMatrixError) {
-            fail("matrix", "$matrix", error);
-        }
-        throw error;
-    }
-    const request = parseRequest(requestValue);
+export function createWakeflowWorkspaceStaticResourceOperationContext(matrix, request) {
     if (request.expectedMatrixDigest !== matrix.matrixDigest) {
         fail("matrix-changed", "$request.expectedMatrixDigest");
     }

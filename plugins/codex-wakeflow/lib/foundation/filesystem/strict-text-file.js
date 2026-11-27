@@ -1,28 +1,11 @@
+import { failWith, ModuleError } from "../error/module-error.js";
 import { decodeUtf8, Utf8Error } from "../text/utf8.js";
-import { readStableFile, } from "./stable-file-read.js";
-const ERROR_MESSAGES = {
-    utf8: "Strict text file must contain valid fatal UTF-8.",
-    bom: "Strict text file cannot begin with a UTF-8 BOM.",
-    "line-endings": "Strict text file must use LF-only line endings.",
-    "final-newline": "Strict text file must end with exactly one LF.",
-    empty: "Strict text file must contain non-empty logical content.",
-    "unicode-normalization": "Strict text file source must use Unicode NFC.",
-};
+import { readStableFile, readStableFileOrNull, } from "./stable-file-read.js";
 /** 严格文本编码或固定文本形态失败时返回的稳定、脱敏错误。 */
-export class StrictTextFileError extends Error {
-    name = "StrictTextFileError";
-    code = "wakeflow-strict-text-file";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class StrictTextFileError extends ModuleError {
+    static code = "wakeflow-strict-text-file";
 }
-function fail(reason, path, cause) {
-    throw new StrictTextFileError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(StrictTextFileError);
 function decodeStrictUtf8(bytes) {
     try {
         return decodeUtf8(bytes, "$text");
@@ -58,7 +41,17 @@ function assertStrictText(text) {
 }
 /** 稳定读取并验证一种固定的 Wakeflow 文本格式。 */
 export async function readStrictTextFile(root, resourcePath, options) {
-    const stable = await readStableFile(root, resourcePath, options);
+    return strictTextResult(await readStableFile(root, resourcePath, options));
+}
+/**
+ * 与 `readStrictTextFile` 相同的读取，只是目标不在时返回 `null`（1.4.5）："不在"恰好是稳定读取抛出
+ * `not-found` 的情形；其余失败，包括文本形态失败，照旧抛出同样的错误。
+ */
+export async function readStrictTextFileOrNull(root, resourcePath, options) {
+    const stable = await readStableFileOrNull(root, resourcePath, options);
+    return stable === null ? null : strictTextResult(stable);
+}
+function strictTextResult(stable) {
     const text = decodeStrictUtf8(stable.bytes);
     assertStrictText(text);
     return Object.freeze({

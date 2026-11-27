@@ -1,8 +1,8 @@
-import { types } from "node:util";
 import { createWakeflowDurableId, } from "../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { createUuidV4, deriveUuidV4, UuidV4Error, } from "../foundation/identity/uuid-v4.js";
 import { computeWakeflowConfigDigest, parseWakeflowConfig, WAKEFLOW_CONFIG_KIND, WAKEFLOW_CONFIG_SCHEMA_ID, WAKEFLOW_CONFIG_SCHEMA_VERSION, WAKEFLOW_DEFAULT_PRESENTATION_LANGUAGE, WakeflowConfigError, } from "./wakeflow-config.js";
 /**
@@ -15,28 +15,11 @@ import { computeWakeflowConfigDigest, parseWakeflowConfig, WAKEFLOW_CONFIG_KIND,
  */
 const WAKEFLOW_FRESH_SELECTION_KEY_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u;
 const WAKEFLOW_FRESH_SELECTION_MAXIMUM_ENTITIES = 256;
-const ERROR_MESSAGES = {
-    input: "Wakeflow Fresh Config selection input is invalid.",
-    shape: "Wakeflow Fresh Config selection has an invalid shape.",
-    capacity: "Wakeflow Fresh Config selection exceeds its entity capacity.",
-    "selection-key": "Wakeflow Fresh Config selection key is invalid or duplicated.",
-    reference: "Wakeflow Fresh Config selection contains an unresolved logical reference.",
-    "id-source": "Wakeflow Fresh Config durable identity source failed.",
-    "id-collision": "Wakeflow Fresh Config generated duplicate UUID identities.",
-    config: "Wakeflow Fresh Config selection does not form a valid Config model.",
-};
 /** Fresh Config selection 编译失败的稳定、脱敏错误。 */
-export class WakeflowFreshConfigSelectionError extends Error {
-    name = "WakeflowFreshConfigSelectionError";
-    code = "wakeflow-fresh-config-selection";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowFreshConfigSelectionError extends ModuleError {
+    static code = "wakeflow-fresh-config-selection";
 }
+const fail = failWith(WakeflowFreshConfigSelectionError);
 const TOP_LEVEL_FIELDS = Object.freeze([
     "governance",
     "hosts",
@@ -45,9 +28,6 @@ const TOP_LEVEL_FIELDS = Object.freeze([
     "storage",
     "topology",
 ]);
-function fail(reason, path, cause) {
-    throw new WakeflowFreshConfigSelectionError(reason, path, cause === undefined ? undefined : { cause });
-}
 function record(value, path) {
     try {
         return parsePlainRecord(value, path);
@@ -88,20 +68,6 @@ function assertFields(value, required, optional, path) {
         fail("shape", path);
     }
 }
-function parseOptions(value) {
-    const parsed = record(value, "$options");
-    if (Object.keys(parsed).some((key) => key !== "uuidFactory" && key !== "workspaceRoot") ||
-        (parsed.uuidFactory !== undefined &&
-            (typeof parsed.uuidFactory !== "function" || types.isProxy(parsed.uuidFactory))) ||
-        (parsed.workspaceRoot !== undefined &&
-            (typeof parsed.workspaceRoot !== "string" || parsed.workspaceRoot.length === 0))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        uuidFactory: parsed.uuidFactory,
-        workspaceRoot: parsed.workspaceRoot,
-    });
-}
 function selectionKey(value, path, seen) {
     if (typeof value !== "string" ||
         !WAKEFLOW_FRESH_SELECTION_KEY_PATTERN.test(value) ||
@@ -121,13 +87,13 @@ const WAKEFLOW_PRIMARY_POD_NAME = "main";
  * 分配 typed ID。没有注入 factory 时，ID 由 selection 的规范摘要、种类与 selection key
  * 确定性派生：同一 selection 在 preview 与 apply 重算出同一 Config，摘要才可能相符。
  */
-function allocateId(kind, options, seenUuid, seed, key) {
+function allocateId(kind, uuidFactory, seenUuid, seed, key) {
     let uuid;
     try {
         uuid =
-            options.uuidFactory === undefined
+            uuidFactory === undefined
                 ? deriveUuidV4(FRESH_SELECTION_ID_NAMESPACE, seed, kind, key)
-                : createUuidV4(options.uuidFactory);
+                : createUuidV4(uuidFactory);
     }
     catch (error) {
         if (error instanceof UuidV4Error)
@@ -143,8 +109,7 @@ function sortedAllocations(values) {
     return Object.freeze([...values].sort((left, right) => left.selectionKey < right.selectionKey ? -1 : left.selectionKey > right.selectionKey ? 1 : 0));
 }
 /** 把闭合Fresh selection编译为完整typed Config和可审查ID allocation。 */
-export function compileWakeflowFreshConfigSelection(selectionValue, optionsValue = {}) {
-    const options = parseOptions(optionsValue);
+export function compileWakeflowFreshConfigSelection(selectionValue, { uuidFactory, workspaceRoot } = {}) {
     const selection = record(snapshotSelection(selectionValue), "$selection");
     if (Object.keys(selection).sort().join("\u0000") !== TOP_LEVEL_FIELDS.join("\u0000")) {
         fail("shape", "$selection");
@@ -218,14 +183,14 @@ export function compileWakeflowFreshConfigSelection(selectionValue, optionsValue
     const seenUuid = new Set();
     // 种子带工作区根（裁决 R2，复审 M5）：selection 字节相同的两个工作区不再得到相同的 program/window/pod id——
     // 助手按这些 id 认 tmux pane。preview 与 apply 在同一根上重算，确定性不受影响。
-    const seed = options.workspaceRoot === undefined
+    const seed = workspaceRoot === undefined
         ? computeCanonicalJsonSha256Digest(selection)
-        : computeCanonicalJsonSha256Digest(parseJsonValue({ selection, workspaceRoot: options.workspaceRoot }, "$seed"));
-    const programId = allocateId("program", options, seenUuid, seed, "program");
+        : computeCanonicalJsonSha256Digest(parseJsonValue({ selection, workspaceRoot }, "$seed"));
+    const programId = allocateId("program", uuidFactory, seenUuid, seed, "program");
     const repositoryByKey = new Map();
     const repositoryAllocations = [];
     const repositories = repositorySelections.map(({ key, value }) => {
-        const repositoryId = allocateId("repository", options, seenUuid, seed, key);
+        const repositoryId = allocateId("repository", uuidFactory, seenUuid, seed, key);
         repositoryByKey.set(key, repositoryId);
         repositoryAllocations.push(Object.freeze({
             selectionKey: key,
@@ -242,7 +207,7 @@ export function compileWakeflowFreshConfigSelection(selectionValue, optionsValue
     const surfaceByKey = new Map();
     const surfaceAllocations = [];
     const supportSurfaces = surfaceSelections.map(({ key, value }) => {
-        const surfaceId = allocateId("surface", options, seenUuid, seed, key);
+        const surfaceId = allocateId("surface", uuidFactory, seenUuid, seed, key);
         surfaceByKey.set(key, surfaceId);
         surfaceAllocations.push(Object.freeze({ selectionKey: key, id: surfaceId }));
         return {
@@ -257,7 +222,7 @@ export function compileWakeflowFreshConfigSelection(selectionValue, optionsValue
     });
     const windowAllocations = [];
     const windowDrafts = windowSelections.map(({ key, path, root, value }) => {
-        const windowId = allocateId("window", options, seenUuid, seed, key);
+        const windowId = allocateId("window", uuidFactory, seenUuid, seed, key);
         windowAllocations.push(Object.freeze({ selectionKey: key, id: windowId }));
         let resolvedRoot;
         if (root.kind === "program") {
@@ -285,7 +250,7 @@ export function compileWakeflowFreshConfigSelection(selectionValue, optionsValue
             root: resolvedRoot,
         };
     });
-    const mainPodId = allocateId("pod", options, seenUuid, seed, WAKEFLOW_PRIMARY_POD_NAME);
+    const mainPodId = allocateId("pod", uuidFactory, seenUuid, seed, WAKEFLOW_PRIMARY_POD_NAME);
     const windows = windowDrafts.map(({ windowId, role, displayName, root, ...rest }) => ({
         windowId,
         podId: mainPodId,

@@ -1,4 +1,5 @@
 import { PORTABLE_RESOURCE_PATH_PATTERN_SOURCE, } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 /**
  * Wakeflow Foundation / Filesystem：根目录内可移植资源路径的词法合同。
  *
@@ -10,33 +11,18 @@ import { PORTABLE_RESOURCE_PATH_PATTERN_SOURCE, } from "../../contracts/generate
  * 字符串而被本解析器接受或规范化。
  */
 const PORTABLE_RESOURCE_PATH_PATTERN = new RegExp(PORTABLE_RESOURCE_PATH_PATTERN_SOURCE, "u");
-const ERROR_MESSAGES = {
-    format: "Portable resource path must use one canonical root-relative slash-separated form.",
-    "unicode-well-formed": "Portable resource path must contain well-formed Unicode text.",
-    "unicode-normalization": "Portable resource path must already use Unicode NFC.",
-};
 /**
  * 可移植资源路径词法验证失败时返回的稳定错误。
  *
  * 错误只暴露能力代码、分类和调用方路径，不回显候选路径、分段或 Unicode 文本。
  */
-export class PortableResourcePathError extends Error {
-    name = "PortableResourcePathError";
-    code = "wakeflow-portable-resource-path";
-    reason;
-    path;
-    constructor(reason, path) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
-    }
+export class PortableResourcePathError extends ModuleError {
+    static code = "wakeflow-portable-resource-path";
 }
 function normalizeErrorPath(path) {
     return typeof path === "string" && path.length > 0 ? path : "$";
 }
-function fail(reason, path) {
-    throw new PortableResourcePathError(reason, path);
-}
+const fail = failWith(PortableResourcePathError);
 function parsePath(value, path) {
     if (typeof value !== "string")
         fail("format", path);

@@ -12,14 +12,15 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../
 import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { computeDemandEventSourcingCommandDigest, DemandEventSourcingDecisionError, decideDemandEventSourcingCommand, parseDemandEventSourcingCommand, } from "../event-sourcing/demand-event-sourcing-decider.js";
 import { computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, parseDemandEventStreamCommit, planDemandEventStreamCommit, } from "../event-sourcing/demand-event-stream-commit.js";
 import { computeDemandAuthorityDigest, DemandAuthorityError, parseDemandAuthority, } from "../model/demand-authority.js";
 import { computeDemandIdentityDigest, DemandIdentityError, parseDemandIdentity, } from "../model/demand-identity.js";
-import { demandFinalRootRef, demandPublicationStageRef } from "./demand-publication-paths.js";
+import { demandFinalRootRef } from "../../../kernel/layout.js";
+import { demandPublicationStageRef } from "./demand-publication-paths.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing Publication：跨资源恢复计划。
  *
@@ -29,31 +30,10 @@ import { demandFinalRootRef, demandPublicationStageRef } from "./demand-publicat
  */
 const DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_ARTIFACT_KIND = "wakeflow-demand-event-sourcing-publication-transaction";
 const DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing publication transaction input is invalid.",
-    json: "Demand Event Sourcing publication transaction is not passive JSON data.",
-    schema: "Demand Event Sourcing publication transaction does not satisfy its Schema.",
-    identifier: "Demand Event Sourcing publication transaction contains an invalid identity.",
-    path: "Demand Event Sourcing publication transaction contains an invalid path.",
-    digest: "Demand Event Sourcing publication transaction contains an invalid digest.",
-    identity: "Demand Event Sourcing publication transaction contains an invalid Demand identity.",
-    authority: "Demand Event Sourcing publication transaction contains invalid authority.",
-    command: "Demand Event Sourcing publication transaction contains an invalid initial command.",
-    commit: "Demand Event Sourcing publication transaction contains an invalid initial commit.",
-    relation: "Demand Event Sourcing publication transaction fields do not form one publication.",
-    representation: "Demand Event Sourcing publication transaction bytes are not deterministic.",
-};
-export class DemandEventSourcingPublicationTransactionError extends Error {
-    name = "DemandEventSourcingPublicationTransactionError";
-    code = "wakeflow-demand-event-sourcing-publication-transaction";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingPublicationTransactionError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-publication-transaction";
 }
+const fail = failWith(DemandEventSourcingPublicationTransactionError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_SCHEMA, [
     WAKEFLOW_DEMAND_AUTHORITY_SCHEMA,
     WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA,
@@ -65,17 +45,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_SOUR
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-const CREATE_FIELDS = Object.freeze([
-    "authority",
-    "commitId",
-    "eventId",
-    "expectedClaimStateDigest",
-    "identity",
-    "recordedAt",
-]);
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingPublicationTransactionError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseDigest(value, path) {
     try {
         return parseSha256Digest(value, path);
@@ -234,35 +203,15 @@ export function parseDemandEventSourcingPublicationTransaction(value) {
     });
 }
 /** 从已经确认的发布输入生成不含可变阶段的完整恢复计划。 */
-export function createDemandEventSourcingPublicationTransaction(value) {
-    let input;
-    try {
-        input = parsePlainRecord(value, "$input");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$input", error);
-        throw error;
-    }
-    const keys = Object.keys(input).sort();
-    if (keys.length !== CREATE_FIELDS.length ||
-        keys.some((key, index) => key !== CREATE_FIELDS[index])) {
-        fail("input", "$input");
-    }
-    let identity;
-    let authority;
+export function createDemandEventSourcingPublicationTransaction(input) {
+    const { identity, authority } = input;
     let commitId;
     try {
-        identity = parseDemandIdentity(input.identity);
-        authority = parseDemandAuthority(input.authority, identity);
         commitId = parseWakeflowDurableIdOfKind(input.commitId, "demand-event-commit", "$/commitId");
     }
     catch (error) {
-        if (error instanceof DemandIdentityError ||
-            error instanceof DemandAuthorityError ||
-            error instanceof WakeflowDurableIdError) {
+        if (error instanceof WakeflowDurableIdError)
             fail("input", "$input", error);
-        }
         throw error;
     }
     const identityDigest = computeDemandIdentityDigest(identity);
@@ -324,8 +273,8 @@ export function createDemandEventSourcingPublicationTransaction(value) {
         initialCommitDigest: computeDemandEventStreamCommitDigest(initialCommit),
     });
 }
-export function renderDemandEventSourcingPublicationTransaction(value) {
-    return renderDeterministicJsonDocument(parseDemandEventSourcingPublicationTransaction(value), "$transaction");
+export function renderDemandEventSourcingPublicationTransaction(transaction) {
+    return renderDeterministicJsonDocument(transaction, "$transaction");
 }
 export function parseDemandEventSourcingPublicationTransactionDocument(text) {
     let json;

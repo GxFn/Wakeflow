@@ -1,6 +1,6 @@
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { WakeflowError } from "../../kernel/error.js";
-import { listPodWorktreeReceiptsAnyHost } from "../../kernel/pod-worktree-receipts.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
+import { listPodWorktreeReceiptsAnyHost } from "../pod/pod-worktree-receipts.js";
 const ERROR_MESSAGES = {
     placement: "Managed evidence source root has no current Config placement.",
     "root-scope": "Managed evidence source root differs from its Config placement.",
@@ -41,7 +41,7 @@ async function listReceipts(workspaceRoot, podId, signal) {
         return await listPodWorktreeReceiptsAnyHost(workspaceRoot, podId, signal === undefined ? {} : { signal });
     }
     catch (error) {
-        if (error instanceof WakeflowError && error.reason === "aborted")
+        if (error instanceof OperationAbortedError)
             throw error;
         if (signal?.aborted === true)
             throw error;

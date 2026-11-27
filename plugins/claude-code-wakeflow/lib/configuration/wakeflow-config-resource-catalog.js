@@ -1,4 +1,4 @@
-import { parseWakeflowWorkspaceResourceDeclaration, } from "../workspace/workspace-resource-declaration.js";
+import { parseWakeflowWorkspaceResourceDeclaration, } from "../kernel/workspace-resource-declaration.js";
 import { WAKEFLOW_CONFIG_FILE_REF } from "./wakeflow-config-authority-snapshot.js";
 /**
  * Wakeflow Configuration：Config 职责所有者的稳定资源目录。

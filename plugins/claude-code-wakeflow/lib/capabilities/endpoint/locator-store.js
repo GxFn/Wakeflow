@@ -1,6 +1,6 @@
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
-import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
+import { readDeterministicJsonFileOrNull, } from "../../foundation/filesystem/deterministic-json-file.js";
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
@@ -11,7 +11,7 @@ import { deriveUuidV4 } from "../../foundation/identity/uuid-v4.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { fail } from "../../kernel/error.js";
+import { fail, failIo } from "../../kernel/error.js";
 import { hostWindowLocatorsRootRef } from "../../kernel/layout.js";
 /**
  * Wakeflow Capabilities / Endpoint：窗口定位器记录（能力卡 2.3，ADR-0025 D3；open-items L6）。
@@ -62,7 +62,7 @@ export function createWindowLocatorRecord(input, codecs) {
         bindingId: input.bindingId,
         provider: codec.provider,
         payload,
-        registeredAt: parseUtcInstant(input.registeredAt, "$locator.registeredAt"),
+        registeredAt: input.registeredAt,
     });
 }
 function text(value, path) {
@@ -94,7 +94,7 @@ function parseWindowLocatorRecord(value, hostId, codecs) {
         hostId,
         windowId,
         bindingId,
-        registeredAt: record.registeredAt,
+        registeredAt: parseUtcInstant(record.registeredAt, "$locator.registeredAt"),
         target: {
             provider: codec.provider,
             payload: plainObject(record[codec.provider], "$locator"),
@@ -123,21 +123,20 @@ function renderWindowLocatorRecord(record) {
 }
 async function readLocatorSource(root, hostId, windowId, codecs, signal) {
     try {
-        const read = await readDeterministicJsonFile(root, windowLocatorRef(hostId, windowId), {
+        const read = await readDeterministicJsonFileOrNull(root, windowLocatorRef(hostId, windowId), {
             maximumBytes: LOCATOR_MAXIMUM_BYTES,
             ...(signal === undefined ? {} : { signal }),
         });
+        if (read === null)
+            return null;
         return {
             record: parseWindowLocatorRecord(parseDeterministicJsonDocument(read.text, "$locator"), hostId, codecs),
             read,
         };
     }
     catch (error) {
-        if (error instanceof StableFileReadError && error.reason === "not-found")
-            return null;
-        if (error instanceof StableFileReadError) {
-            fail("io-failure", `locator-read-${error.reason}`, "$locator", { cause: error });
-        }
+        if (error instanceof StableFileReadError)
+            failIo("locator-read", "$locator", error);
         // 私有定位器文件损坏：归入记录形状失败，而不是让基础层错误以 unexpected 逃出。
         if (error instanceof DeterministicJsonDocumentError ||
             error instanceof UtcInstantError ||
@@ -170,9 +169,8 @@ export async function writeWindowLocator(root, record, codecs, signal) {
         });
     }
     catch (error) {
-        if (error instanceof DurableDirectoryMaterializationError) {
-            fail("io-failure", `locator-directory-${error.reason}`, "$locator", { cause: error });
-        }
+        if (error instanceof DurableDirectoryMaterializationError)
+            failIo("locator-directory", "$locator", error);
         throw error;
     }
     const bytes = encodeUtf8(renderWindowLocatorRecord(record), "$locator");
@@ -195,9 +193,8 @@ export async function writeWindowLocator(root, record, codecs, signal) {
         }
     }
     catch (error) {
-        if (error instanceof DurableAtomicFileWriteError) {
-            fail("io-failure", `locator-write-${error.reason}`, "$locator", { cause: error });
-        }
+        if (error instanceof DurableAtomicFileWriteError)
+            failIo("locator-write", "$locator", error);
         throw error;
     }
     return ref;
@@ -214,9 +211,8 @@ export async function retireWindowLocator(root, hostId, windowId, codecs, signal
         });
     }
     catch (error) {
-        if (error instanceof ExactRegularFileUnlinkError) {
-            fail("io-failure", `locator-retire-${error.reason}`, "$locator", { cause: error });
-        }
+        if (error instanceof ExactRegularFileUnlinkError)
+            failIo("locator-retire", "$locator", error);
         throw error;
     }
     return "retired";

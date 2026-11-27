@@ -6,21 +6,20 @@ import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
 import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, openDemandReadAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
-import { ManagedEvidenceCapturePlanningService, ManagedEvidenceCapturePlanningServiceError, } from "../../governance/evidence/managed-evidence-capture-planning-service.js";
-import { ManagedEvidencePublicationApplicationService, ManagedEvidencePublicationApplicationServiceError, } from "../../governance/evidence/managed-evidence-publication-application-service.js";
-import { computeManagedEvidencePublicationTransactionDigest, createManagedEvidencePublicationTransaction, ManagedEvidencePublicationTransactionError, } from "../../governance/evidence/managed-evidence-publication-transaction.js";
+import { ManagedEvidenceCapturePlanningService, ManagedEvidenceCapturePlanningServiceError, } from "../../governance/evidence-publication/managed-evidence-capture-planning-service.js";
+import { ManagedEvidencePublicationApplicationService, ManagedEvidencePublicationApplicationServiceError, } from "../../governance/evidence-publication/managed-evidence-publication-application-service.js";
+import { computeManagedEvidencePublicationTransactionDigest, createManagedEvidencePublicationTransaction, ManagedEvidencePublicationTransactionError, } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
 import { ManagedEvidenceRecordTreePlanError, planManagedEvidenceRecordTree, } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
-import { DemandResultReviewSnapshotError, readDemandResultReviewSnapshot, } from "../../governance/review/demand-result-review-snapshot.js";
-import { afterMutationRefresh } from "../../governance/observation/active-projection-refresh.js";
-import { fail } from "../../kernel/error.js";
-import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
+import { DemandResultReviewSnapshotError, readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
+import { fail, failIo } from "../../kernel/error.js";
+import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
 import { deriveNextProjection } from "../../kernel/next-projection.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { admitRecordEvidenceResult, parseRecordEvidenceRequest, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, } from "./contract.js";
 import { deriveDemandCapacityBlockers, MANAGED_EVIDENCE_RECORD_EVENT_OCCUPANCY, deriveEvidenceEventIdentity, deriveEvidencePlanDigest, evidencePlanSummary, evidencePreviewNext, } from "./decide.js";
-import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 function parseDemandId(value) {
     try {
@@ -63,8 +62,6 @@ async function openContext(root, options) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             failWakeflowConfigAuthority(error);
         }
         throw error;
@@ -85,7 +82,6 @@ function privateValues(context) {
  */
 const PLANNING_FAILURE_TABLE = Object.freeze({
     input: ["invalid-request", "selection", "$request.selection"],
-    aborted: ["io-failure", "aborted", "$signal"],
     config: ["precondition-failed", "config-authority", "$request.root"],
     demand: ["precondition-failed", "demand-authority", "$request.demandId"],
     "source-root": ["precondition-failed", "source-root", "$request.selection.source"],
@@ -111,7 +107,7 @@ function mapApplicationError(error) {
         const cause = { cause: error, details: { authority: error.publicationAuthority } };
         if (error.reason === "aborted")
             fail("io-failure", "aborted", "$signal", cause);
-        if (error.reason === "input" || error.reason === "transaction") {
+        if (error.reason === "transaction") {
             fail("unexpected", error.reason, "$plan", cause);
         }
         if (error.reason === "config") {
@@ -126,16 +122,12 @@ function mapApplicationError(error) {
 }
 function mapRepositoryError(error) {
     if (error instanceof DemandEventSourcingRepositoryError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("io-failure", "event-stream", "$request.demandId", { cause: error });
     }
     throw error;
 }
 function mapContextError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("precondition-failed", `demand-root-${error.reason}`, "$request.demandId", {
             cause: error,
         });
@@ -193,15 +185,13 @@ const DEMAND_TREE_CAPACITY_REASONS = new Set([
     "total-bytes",
 ]);
 function mapDemandTreeReadError(error) {
-    if (error.reason === "aborted")
-        fail("io-failure", "aborted", "$signal", { cause: error });
     if (error.reason === "source-changed") {
         fail("concurrency-conflict", "demand-root-read-source-changed", "$request.demandId", {
             cause: error,
             retryable: true,
         });
     }
-    fail("io-failure", `demand-root-read-${error.reason}`, "$request.demandId", { cause: error });
+    failIo("demand-root-read", "$request.demandId", error);
 }
 /** `resourcePath` 的祖先目录里当前树还没有的个数：记录会把它们一并建出来。 */
 function absentAncestorCount(resourcePath, present) {
@@ -386,24 +376,11 @@ async function applyEvidence(context, input, plan) {
  * 跟着 status 的 `demand-recovery` 调 recover 时，会把一次还在跑的记录接过去做完，原来那次调用随后以
  * 对不上的盘面失败（真实进程里量出来的，§13.293）。等不到锁是可重试的冲突：有一次记录或恢复正在进行。
  */
-async function withEvidencePublicationLock(context, operation) {
-    let entered = false;
-    try {
-        return await withWorkspaceLock(context.root, "evidence-publication", () => {
-            entered = true;
-            return operation();
-        }, signalOptions(context.options.signal));
-    }
-    catch (error) {
-        if (entered || !(error instanceof KernelFileLockError))
-            throw error;
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
-        fail("concurrency-conflict", `evidence-lock-${error.reason}`, "$request.demandId", {
-            cause: error,
-            retryable: error.reason === "timeout",
-        });
-    }
+function withEvidencePublicationLock(context, operation) {
+    return withWorkspaceLockOrRefuse(context.root, "evidence-publication", operation, (error) => fail("concurrency-conflict", `evidence-lock-${error.reason}`, "$request.demandId", {
+        cause: error,
+        retryable: error.reason === "timeout",
+    }), signalOptions(context.options.signal));
 }
 async function recoverEvidence(context, operationId) {
     const demandId = parseDemandId(operationId);
@@ -434,8 +411,6 @@ async function readSnapshotForNext(context, demand) {
     }
     catch (error) {
         if (error instanceof DemandResultReviewSnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
         }
         throw error;

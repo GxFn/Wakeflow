@@ -1,32 +1,16 @@
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { computeDemandAggregateStateDigest, DemandAggregateStateError, parseDemandAggregateState, } from "../model/demand-aggregate-state.js";
 import { assertSupportedDemandEventSourcingStateModelVersion, DemandEventSourcingStateVersionError, } from "./demand-event-sourcing-state-version.js";
 import { computeDemandEventSourcingStoredEventDigest, DemandEventSourcingStoredEventError, parseDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-stored-event.js";
 import { DemandEventSourcingUpcasterError, upcastDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-upcaster.js";
-import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "./demand-event-stream-position.js";
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing aggregate input is invalid.",
-    identifier: "Demand Event Sourcing aggregate contains an invalid identity.",
-    position: "Demand Event Sourcing aggregate contains an invalid cursor.",
-    digest: "Demand Event Sourcing aggregate contains an invalid digest.",
-    event: "Demand Event Sourcing aggregate contains an invalid tail event.",
-    version: "Demand Event Sourcing aggregate tail version is unsupported.",
-    state: "Demand Event Sourcing aggregate contains an invalid state.",
-    relation: "Demand Event Sourcing aggregate cursor, tail and state do not close.",
-};
-export class DemandEventSourcingAggregateError extends Error {
-    name = "DemandEventSourcingAggregateError";
-    code = "wakeflow-demand-event-sourcing-aggregate";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "../../../contracts/identity/demand-event-stream-position.js";
+export class DemandEventSourcingAggregateError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-aggregate";
 }
+const fail = failWith(DemandEventSourcingAggregateError);
 const FIELDS = Object.freeze([
     "commitSequence",
     "demandId",
@@ -37,9 +21,6 @@ const FIELDS = Object.freeze([
     "stateDigest",
     "streamRevision",
 ]);
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingAggregateError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseDigest(value, path) {
     try {
         return parseSha256Digest(value, path);

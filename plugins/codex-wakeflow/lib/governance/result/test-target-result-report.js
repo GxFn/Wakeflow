@@ -7,8 +7,8 @@ import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import { isTestFailureClassification, isTestFailureOwner, isTestStepVerdict, } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
@@ -34,28 +34,11 @@ const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/
 const MAXIMUM_EVIDENCE_LOCATORS = 64;
 const MAXIMUM_CONTRACT_STEPS = 20;
 const STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
-const ERROR_MESSAGES = {
-    input: "Test Target Result Report is not passive closed JSON data.",
-    schema: "Test Target Result Report does not satisfy its Schema.",
-    digest: "Test Target Result Report contains an invalid or inconsistent digest.",
-    path: "Test Target Result Report contains an invalid portable resource path.",
-    text: "Test Target Result Report contains invalid human text or token text.",
-    time: "Test Target Result Report contains an invalid time.",
-    relation: "Test Target Result Report facts are inconsistent.",
-    representation: "Test Target Result Report bytes are not deterministic.",
-};
-/** Test Report输入、关系或确定性表示失败时的稳定错误。 */
-export class TestTargetResultReportError extends Error {
-    name = "TestTargetResultReportError";
-    code = "wakeflow-test-target-result-report";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+/** Test Report输入或关系失败时的稳定错误。 */
+export class TestTargetResultReportError extends ModuleError {
+    static code = "wakeflow-test-target-result-report";
 }
+const fail = failWith(TestTargetResultReportError);
 const REPORT_SCHEMA_DEPENDENCIES = [
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
@@ -63,9 +46,6 @@ const REPORT_SCHEMA_DEPENDENCIES = [
 ];
 const validateLegacyWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
-function fail(reason, path, cause) {
-    throw new TestTargetResultReportError(reason, path, cause === undefined ? undefined : { cause });
-}
 function exactRecord(value, fields, path) {
     let json;
     try {
@@ -358,27 +338,4 @@ export function createTestTargetResultReport(contentValue, options = {}) {
         ...basis,
         reportDigest: computeCanonicalJsonSha256Digest(basis),
     });
-}
-export function testTargetResultReportContentDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseTestTargetResultReportContent(value));
-}
-export function renderTestTargetResultReport(value) {
-    return renderDeterministicJsonDocument(parseTestTargetResultReport(value), "$report");
-}
-export function parseTestTargetResultReportDocument(textValue) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(textValue, "$report");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", "$report", error);
-        }
-        throw error;
-    }
-    const report = parseTestTargetResultReport(json);
-    if (renderTestTargetResultReport(report) !== textValue) {
-        fail("representation", "$report");
-    }
-    return report;
 }

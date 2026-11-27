@@ -6,7 +6,7 @@ import { WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_REQUEST_SCHEMA, } from "../../
 import { WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js";
 import { WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-test-review-decision-request.generated.js";
 import { WAKEFLOW_TEST_REVIEW_DECISION_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-test-review-decision-result.generated.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator, } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 /**
@@ -31,18 +31,8 @@ const validateImplementationDecisionRequest = createRuntimeJsonSchemaValidator(W
 const validateImplementationDecisionResult = createRuntimeJsonSchemaValidator(WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA);
 const validateTestDecisionRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA);
 const validateTestDecisionResult = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_REVIEW_DECISION_RESULT_SCHEMA);
-function requestJson(value) {
-    try {
-        return parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("invalid-request", "not-json", error.path);
-        throw error;
-    }
-}
 function parseRequest(validate, value) {
-    const result = validate(requestJson(value));
+    const result = validate(value);
     if (!result.ok)
         fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
             details: { schema: result.detail },

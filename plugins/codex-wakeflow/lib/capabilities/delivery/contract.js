@@ -4,7 +4,7 @@ import { WAKEFLOW_REARM_DELIVERY_REQUEST_SCHEMA, } from "../../contracts/generat
 import { WAKEFLOW_REARM_DELIVERY_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-rearm-delivery-result.generated.js";
 import { WAKEFLOW_RECORD_DELIVERY_OUTCOME_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-record-delivery-outcome-request.generated.js";
 import { WAKEFLOW_RECORD_DELIVERY_OUTCOME_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-record-delivery-outcome-result.generated.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator, } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 /**
@@ -24,18 +24,8 @@ const validateOutcomeRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_RECORD_
 const validateOutcomeResult = createRuntimeJsonSchemaValidator(WAKEFLOW_RECORD_DELIVERY_OUTCOME_RESULT_SCHEMA);
 const validateRearmRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_REARM_DELIVERY_REQUEST_SCHEMA);
 const validateRearmResult = createRuntimeJsonSchemaValidator(WAKEFLOW_REARM_DELIVERY_RESULT_SCHEMA);
-function requestJson(value) {
-    try {
-        return parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("invalid-request", "not-json", error.path);
-        throw error;
-    }
-}
 function parseRequest(validate, value) {
-    const result = validate(requestJson(value));
+    const result = validate(value);
     if (!result.ok)
         fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
             details: { schema: result.detail },

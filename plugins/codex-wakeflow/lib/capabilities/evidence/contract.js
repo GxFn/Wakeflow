@@ -1,6 +1,6 @@
 import { WAKEFLOW_RECORD_EVIDENCE_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-record-evidence-request.generated.js";
 import { WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-record-evidence-result.generated.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 /**
@@ -14,18 +14,8 @@ export const WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME = "wakeflow_record_eviden
 export const WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION = 1;
 const validateRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_RECORD_EVIDENCE_REQUEST_SCHEMA);
 const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA);
-function requestJson(value) {
-    try {
-        return parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("invalid-request", "not-json", error.path);
-        throw error;
-    }
-}
 export function parseRecordEvidenceRequest(value) {
-    const result = validateRequest(requestJson(value));
+    const result = validateRequest(value);
     if (!result.ok)
         fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
             details: { schema: result.detail },

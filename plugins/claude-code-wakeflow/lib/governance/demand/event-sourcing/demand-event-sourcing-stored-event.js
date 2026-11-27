@@ -1,9 +1,8 @@
-import { computeDemandAggregateStateDigest, DemandAggregateStateError, parseDemandAggregateState, } from "../model/demand-aggregate-state.js";
-import { DemandEventSourcingEventError, parseDemandUncommittedEvent, } from "./demand-event-sourcing-event.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
+import { computeDemandAggregateStateDigest, } from "../model/demand-aggregate-state.js";
 import { encodeCurrentDemandEventVersion } from "./demand-event-sourcing-event-version-codec.js";
 import { computeDemandEventSourcingPersistedEventEnvelopeDigest, DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND, DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION, DemandEventSourcingPersistedEventEnvelopeError, parseDemandEventSourcingPersistedEventEnvelope, } from "./demand-event-sourcing-persisted-event-envelope.js";
 import { DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION } from "./demand-event-sourcing-state-version.js";
-import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "./demand-event-stream-position.js";
 /**
  * Demand 事件溯源持久化事件的兼容门面和当前版本写入器。
  *
@@ -13,30 +12,10 @@ import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from 
  */
 const DEMAND_EVENT_SOURCING_STORED_EVENT_ARTIFACT_KIND = DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND;
 const DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA_VERSION = DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION;
-const ERROR_MESSAGES = {
-    json: "Demand Event Sourcing stored event is not passive JSON data.",
-    schema: "Demand Event Sourcing stored event envelope is invalid.",
-    event: "Demand Event Sourcing current event is invalid.",
-    revision: "Demand Event Sourcing stored event revision is invalid.",
-    digest: "Demand Event Sourcing stored event digest is invalid.",
-    "state-version": "Demand Event Sourcing stored event state-model version is invalid.",
-    state: "Demand Event Sourcing stored event requires a valid resulting state.",
-    representation: "Demand Event Sourcing stored event bytes are not deterministic.",
-};
-export class DemandEventSourcingStoredEventError extends Error {
-    name = "DemandEventSourcingStoredEventError";
-    code = "wakeflow-demand-event-sourcing-stored-event";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingStoredEventError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-stored-event";
 }
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingStoredEventError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(DemandEventSourcingStoredEventError);
 function mapEnvelopeError(error) {
     if (error.reason === "json")
         fail("json", error.path);
@@ -46,8 +25,6 @@ function mapEnvelopeError(error) {
         fail("digest", error.path);
     if (error.reason === "state-version")
         fail("state-version", error.path);
-    if (error.reason === "representation")
-        fail("representation", error.path);
     fail("schema", error.path);
 }
 /** 只解析跨版本稳定的事件封装；载荷由事件升版注册表延迟解释。 */
@@ -63,38 +40,10 @@ export function parseDemandEventSourcingStoredEvent(value) {
     }
 }
 /** 根据当前事件和已经演进的状态编码最新持久化事件封装。 */
-export function createDemandEventSourcingStoredEvent(eventValue, streamRevisionValue, resultingStateValue) {
-    let event;
-    try {
-        event = parseDemandUncommittedEvent(eventValue);
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingEventError)
-            fail("event", "$event", error);
-        throw error;
-    }
-    let state;
-    try {
-        state = parseDemandAggregateState(resultingStateValue);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError)
-            fail("state", "$state", error);
-        throw error;
-    }
+export function createDemandEventSourcingStoredEvent(event, streamRevision, state) {
     if (state.demandId !== event.demandId)
         fail("state", "$state/demandId");
     const encoded = encodeCurrentDemandEventVersion(event);
-    let streamRevision;
-    try {
-        streamRevision = parseDemandEventStreamRevision(streamRevisionValue);
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamPositionError) {
-            fail("revision", "$streamRevision", error);
-        }
-        throw error;
-    }
     return parseDemandEventSourcingStoredEvent({
         artifactKind: DEMAND_EVENT_SOURCING_STORED_EVENT_ARTIFACT_KIND,
         schemaVersion: DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA_VERSION,
@@ -109,8 +58,6 @@ export function createDemandEventSourcingStoredEvent(eventValue, streamRevisionV
         resultingStateDigest: computeDemandAggregateStateDigest(state),
     });
 }
-export function computeDemandEventSourcingStoredEventDigest(value) {
-    // 门面先维持自己的稳定错误合同，再委托事件封装摘要计算。
-    const event = parseDemandEventSourcingStoredEvent(value);
+export function computeDemandEventSourcingStoredEventDigest(event) {
     return computeDemandEventSourcingPersistedEventEnvelopeDigest(event);
 }

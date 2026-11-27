@@ -5,7 +5,7 @@ import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { markdownSectionBodyDigest, normalizeMarkdownAnchor, parseMarkdownListItems, parseMarkdownSections, } from "../../kernel/markdown-sections.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
-import { parseAcceptanceCriteria } from "../../kernel/requirement-acceptance.js";
+import { parseAcceptanceCriteria } from "../../governance/ledger/requirement-acceptance.js";
 const SUMMARY_TEXT_MAXIMUM = 4000;
 const PRIVACY_BLOCKER_MAXIMUM = 32;
 /** 隐私命中（只有凭证类，ADR-0031）只报位置与类别，从不回显命中文本。 */

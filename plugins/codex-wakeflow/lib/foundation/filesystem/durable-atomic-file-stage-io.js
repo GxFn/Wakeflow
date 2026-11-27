@@ -1,10 +1,11 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { lstat } from "node:fs/promises";
 import nodePath from "node:path";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { DurableAtomicFileStageAddressError, issueDurableAtomicFileStageAddress, releaseDurableAtomicFileStageAddress, } from "./durable-atomic-file-stage-address.js";
 import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesMatchingTargets, } from "./durable-atomic-file-stage-recovery.js";
-import { assertDurableAtomicFileNotAborted, DurableAtomicFileWriteError, failDurableAtomicFileWrite as fail, } from "./durable-atomic-file-write-contract.js";
+import { DurableAtomicFileWriteError, failDurableAtomicFileWrite as fail, } from "./durable-atomic-file-write-contract.js";
 import { createFileNodeSnapshot, sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
 /**
@@ -67,8 +68,6 @@ export async function recoverDurableAtomicFileStagesBeforeWrite(root, resourcePa
         if (error instanceof DurableAtomicFileWriteError)
             throw error;
         if (error instanceof DurableAtomicFileStageRecoveryError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "input")
                 fail("input", "$resourcePath", error);
             if (error.reason === "root-scope")
@@ -84,13 +83,13 @@ export async function recoverDurableAtomicFileStagesBeforeWrite(root, resourcePa
 async function writeExactBytes(handle, bytes, signal) {
     let offset = 0;
     while (offset < bytes.byteLength) {
-        assertDurableAtomicFileNotAborted(signal);
+        throwIfAborted(signal);
         let bytesWritten;
         try {
             ({ bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset, offset));
         }
         catch (cause) {
-            assertDurableAtomicFileNotAborted(signal);
+            throwIfAborted(signal);
             fail("stage-write-failure", "$stage", cause);
         }
         if (bytesWritten <= 0 || bytesWritten > bytes.byteLength - offset) {
@@ -101,7 +100,7 @@ async function writeExactBytes(handle, bytes, signal) {
 }
 export async function prepareDurableAtomicFileStage(exclusive, input, mode, signal, syncContent) {
     await writeExactBytes(exclusive.handle, input.bytes, signal);
-    assertDurableAtomicFileNotAborted(signal);
+    throwIfAborted(signal);
     try {
         await exclusive.handle.chmod(mode);
     }

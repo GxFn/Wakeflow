@@ -1,4 +1,5 @@
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 /**
  * Wakeflow Foundation / Resource：资源处理角色与机械操作合同。
  *
@@ -42,26 +43,9 @@ export const WAKEFLOW_DIRECTORY_CONTAINER_RECIPES = Object.freeze([
     "materialize-directory",
     "exact-directory-publish",
 ]);
-const ERROR_MESSAGES = {
-    input: "Wakeflow resource processing input is not passive data.",
-    shape: "Wakeflow resource processing input has an invalid shape.",
-    kind: "Wakeflow resource processing kind is invalid.",
-    role: "Wakeflow resource processing role is invalid.",
-    recipe: "Wakeflow resource mutation recipe is invalid.",
-    recovery: "Wakeflow resource recovery strategy is invalid.",
-    operation: "Wakeflow resource operation is not admitted by its contract.",
-};
 /** 资源处理合同准入失败的稳定、脱敏错误。 */
-export class WakeflowResourceProcessingContractError extends Error {
-    name = "WakeflowResourceProcessingContractError";
-    code = "wakeflow-resource-processing-contract";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowResourceProcessingContractError extends ModuleError {
+    static code = "wakeflow-resource-processing-contract";
 }
 const ROLE_POLICIES = Object.freeze({
     "external-reference": Object.freeze({
@@ -121,9 +105,7 @@ const DIRECTORY_CONTAINER_FIELDS = new Set([
     "descendantAuthority",
     "recoveryStrategy",
 ]);
-function fail(reason, path, cause) {
-    throw new WakeflowResourceProcessingContractError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowResourceProcessingContractError);
 function propertyPath(key) {
     return `$/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 }
@@ -257,11 +239,11 @@ export function parseWakeflowResourceProcessingContract(value) {
 /**
  * 准入调用方已经明确选择的一项机械操作方案。
  *
- * 本函数不会替调用方选择操作方案，也不执行副作用。数组、复合字符串和资源合同
- * 未声明的方案都会被拒绝，从而保证一次操作只采用一种机械处理方式。
+ * 本函数不会替调用方选择操作方案，也不执行副作用。合同是声明编解码签发的类型化值，方案是
+ * 调用方写下的字面量，都不再复验；资源合同未声明的方案被拒绝，从而保证一次操作只采用一种
+ * 机械处理方式。
  */
-export function admitWakeflowResourceOperation(contractValue, recipeValue) {
-    const contract = parseWakeflowResourceProcessingContract(contractValue);
+export function admitWakeflowResourceOperation(contract, recipeValue) {
     if (contract.kind === "directory-container") {
         if (recipeValue !== contract.materializationRecipe) {
             fail("operation", "$/recipe");
@@ -278,7 +260,8 @@ export function admitWakeflowResourceOperation(contractValue, recipeValue) {
         });
     }
     const allowedRecipes = contract.allowedMutationRecipes;
-    if (typeof recipeValue !== "string" ||
+    if (recipeValue === "materialize-directory" ||
+        recipeValue === "exact-directory-publish" ||
         !allowedRecipes.includes(recipeValue)) {
         fail("operation", "$/recipe");
     }

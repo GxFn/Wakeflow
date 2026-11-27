@@ -7,15 +7,15 @@ import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from 
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import { sameFileNodeIdentity, } from "../../../foundation/filesystem/file-node-snapshot.js";
 import { parsePortableResourcePath, splitPortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
+import { isPrivateDirectory, isPrivateFile, } from "../../../foundation/filesystem/private-node-policy.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
-import { ownedByAnotherUser } from "../../../foundation/node/current-user.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
-import { assertActiveLayoutCurrent } from "../../../kernel/active-projection.js";
+import { assertActiveLayoutCurrent } from "../../../kernel/active-layout.js";
 import { WakeflowError } from "../../../kernel/error.js";
 import { createDemandEventSourcingResourceCatalog, WAKEFLOW_DEMAND_STATIC_RESOURCE_CATALOG, } from "../demand-resource-catalog.js";
 import { DEMAND_EVENT_SOURCING_TRANSACTIONS_ROOT_REF } from "../event-sourcing/demand-event-sourcing-paths.js";
@@ -44,8 +44,6 @@ export function admitDemandPublicationResourceOperation(transaction, ref, recipe
 }
 function mapPublicationReadError(error, path) {
     if (error instanceof StableFileReadError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
             fail("root-scope", "$root");
         }
@@ -58,25 +56,16 @@ function mapPublicationReadError(error, path) {
 }
 export async function publicationNodeOrNull(root, ref) {
     try {
-        return (await root.inspectExistingResource(ref)).node;
+        return (await root.inspectResourceOrNull(ref))?.node ?? null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return null;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root");
         throw error;
     }
 }
 export function assertPrivatePublicationNode(node, kind, path, admittedFileLinks = [1n]) {
-    if (node.kind !== kind ||
-        node.permissionBits !==
-            (kind === "file"
-                ? DEMAND_EVENT_SOURCING_PUBLICATION_FILE_MODE
-                : DEMAND_EVENT_SOURCING_PUBLICATION_DIRECTORY_MODE) ||
-        (kind === "file" && !admittedFileLinks.includes(node.linkCount)) ||
-        ownedByAnotherUser(node.userId)) {
+    if (kind === "file" ? !isPrivateFile(node, admittedFileLinks) : !isPrivateDirectory(node)) {
         fail("conflict", path);
     }
 }
@@ -132,9 +121,6 @@ async function markerPairedWithDeadStage(root, ref, node, signal) {
         });
     }
     catch (error) {
-        if (error instanceof StableDirectoryReadError && error.reason === "aborted") {
-            fail("aborted", "$signal");
-        }
         if (error instanceof StableDirectoryReadError || error instanceof DemandStageDirectoryError) {
             return false;
         }
@@ -186,17 +172,11 @@ export async function ensureExactPublicationTextFile(root, ref, text, maximumByt
                 node = await publicationNodeOrNull(root, ref);
             }
             else if (error instanceof DurableAtomicFileWriteError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal");
                 if (error.reason === "capacity")
                     fail("capacity", "$write");
                 if (error.reason === "root-scope")
                     fail("root-scope", "$root");
-                if (error.reason === "commit-uncertain" ||
-                    error.reason === "durability-failure" ||
-                    error.reason === "stage-cleanup-failure" ||
-                    error.reason === "stage-recovery-required" ||
-                    error.reason === "close-failure") {
+                if (error.commitUncertain || error.reason === "stage-recovery-required") {
                     fail("recovery-required", "$write");
                 }
                 fail("operation-failure", "$write", "unknown", error);
@@ -246,8 +226,6 @@ export async function retirePublicationFile(root, transaction, ref, node, signal
     }
     catch (error) {
         if (error instanceof ExactRegularFileUnlinkError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             fail("recovery-required", "$transaction");
         }
         throw error;
@@ -277,15 +255,11 @@ export async function initializePublicationStorage(root, signal) {
     }
     catch (error) {
         if (error instanceof WakeflowError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             if (error.reason === "active-layout-root-scope")
                 fail("root-scope", "$root");
             fail("conflict", "$activeLayout");
         }
         if (error instanceof DurableDirectoryMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             fail("operation-failure", "$initialize", "unknown", error);
         }
         throw error;
@@ -305,8 +279,6 @@ export async function recoverPublicationTransactionStages(root, transactionRef, 
     }
     catch (error) {
         if (error instanceof DurableAtomicFileStageRecoveryError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             fail("recovery-required", "$transaction/stage");
         }
         throw error;

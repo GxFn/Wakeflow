@@ -2,15 +2,14 @@ import { Buffer } from "node:buffer";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
-import { types } from "node:util";
 import { computeSha256Digest, Sha256Error } from "../crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { createFileCandidateDurably, DurableFileCandidateError, } from "../filesystem/durable-file-candidate.js";
 import { parsePortableResourcePath, } from "../filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError } from "../filesystem/rooted-directory.js";
 import { parseByteCount } from "../numeric/byte-count.js";
 import { GitIgnoreObservationError, observeGitIgnorePathsInWorkTree, } from "./git-ignore-observation.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 /**
  * Wakeflow Foundation / Git：尚未发布的 Gitignore 文件候选语义观察。
  *
@@ -24,66 +23,16 @@ import { isAbortSignal } from "../node/abort-signal.js";
 const GIT_IGNORE_CANDIDATE_MAXIMUM_BYTES = parseByteCount(2 * 1024 * 1024, "$candidateBytes");
 const GITIGNORE_RESOURCE_PATH = parsePortableResourcePath(".gitignore");
 const TEMPORARY_WORK_TREE_PREFIX = "wakeflow-git-ignore-candidate-";
-const ERROR_MESSAGES = {
-    input: "Git ignore candidate observation input is invalid.",
-    capacity: "Git ignore candidate exceeds its byte budget.",
-    "hash-failure": "Git ignore candidate bytes could not be hashed.",
-    "root-scope": "Git ignore candidate lost its repository root scope.",
-    "isolation-failure": "Git ignore candidate worktree could not be isolated.",
-    "observation-failure": "Git ignore candidate semantics could not be observed.",
-    "cleanup-failure": "Git ignore candidate worktree could not be removed exactly.",
-    aborted: "Git ignore candidate observation was aborted.",
-};
 /** Gitignore 候选隔离观察失败的稳定、脱敏错误。 */
-export class GitIgnoreCandidateObservationError extends Error {
-    name = "GitIgnoreCandidateObservationError";
-    code = "wakeflow-git-ignore-candidate-observation";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class GitIgnoreCandidateObservationError extends ModuleError {
+    static code = "wakeflow-git-ignore-candidate-observation";
 }
-function fail(reason, path, cause) {
-    throw new GitIgnoreCandidateObservationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof RootedDirectory)) {
-        fail("input", "$repositoryRoot");
-    }
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        signal: record.signal,
-    });
-}
+const fail = failWith(GitIgnoreCandidateObservationError);
+/**
+ * 候选字节的私有副本、容量与摘要：先复制再算摘要，调用方之后改它自己的数组不影响观察的内容。
+ * 字节类型由签名保证，不再复验。
+ */
 function snapshotCandidate(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !ArrayBuffer.isView(value) ||
-        !(value instanceof Uint8Array) ||
-        value.buffer instanceof SharedArrayBuffer) {
-        fail("input", "$candidateBytes");
-    }
     const byteCount = parseByteCount(value.byteLength, "$candidateBytes");
     if (byteCount > GIT_IGNORE_CANDIDATE_MAXIMUM_BYTES) {
         fail("capacity", "$candidateBytes");
@@ -109,10 +58,6 @@ function snapshotCandidate(value) {
         byteCount,
         digest,
     });
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$options.signal");
 }
 async function assertRepositoryRootCurrent(root) {
     try {
@@ -159,8 +104,6 @@ async function materializeCandidate(workTreeRoot, candidate, signal) {
     }
     catch (error) {
         if (error instanceof DurableFileCandidateError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$options.signal", error);
             fail("isolation-failure", "$candidateWorkTree", error);
         }
         throw error;
@@ -172,8 +115,6 @@ async function observeCandidate(repositoryRoot, workTreeRoot, probePaths, signal
     }
     catch (error) {
         if (error instanceof GitIgnoreObservationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$options.signal", error);
             if (error.reason === "input")
                 fail("input", error.path, error);
             if (error.reason === "root-scope" && error.path === "$repositoryRoot") {
@@ -187,13 +128,11 @@ async function observeCandidate(repositoryRoot, workTreeRoot, probePaths, signal
 /**
  * 在独立临时 worktree 中观察候选 `.gitignore`，并返回与候选摘要绑定的 Git 判定。
  */
-export async function observeGitIgnoreCandidate(repositoryRootValue, candidateBytesValue, probePathValues, optionsValue) {
-    assertRoot(repositoryRootValue);
-    const options = parseOptions(optionsValue);
-    assertNotAborted(options.signal);
+export async function observeGitIgnoreCandidate(repositoryRootValue, candidateBytesValue, probePathValues, options = {}) {
+    throwIfAborted(options.signal);
     const candidate = snapshotCandidate(candidateBytesValue);
     await assertRepositoryRootCurrent(repositoryRootValue);
-    assertNotAborted(options.signal);
+    throwIfAborted(options.signal);
     const temporary = await createTemporaryWorkTree();
     let operationError;
     let paths;

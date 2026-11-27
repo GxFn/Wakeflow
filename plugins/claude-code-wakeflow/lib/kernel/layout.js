@@ -1,4 +1,4 @@
-import { parseWakeflowDurableIdOfKind } from "../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../contracts/identity/wakeflow-durable-id.js";
 import { isWakeflowHostId } from "../contracts/vocabulary/wakeflow-host-id.js";
 import { parsePortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
 import { fail } from "./error.js";
@@ -47,6 +47,12 @@ function parseDemandIdText(value) {
     if (!DEMAND_ID_PATTERN.test(value))
         fail("invalid-request", "demand-id", "$demandId");
     return value;
+}
+function parseDemandId(value) {
+    return parseWakeflowDurableIdOfKind(value, "demand", "$demandId");
+}
+export function demandFinalRootRef(demandId) {
+    return parsePortableResourcePath(`${WAKEFLOW_ACTIVE_CURRENT_ROOT_REF}/${parseDemandId(demandId)}`);
 }
 /** 生命周期事务（完成、取消、续接）的步骤日志目录（0700）；活动根删除后日志仍可恢复。 */
 export const DEMAND_LIFECYCLE_JOURNALS_ROOT_REF = parsePortableResourcePath(`${WAKEFLOW_ACTIVE_CURRENT_ROOT_REF}/lifecycle`, "$layout");

@@ -1,19 +1,14 @@
-import { types } from "node:util";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
 import { DurableResourceEntrySettlementError, settleObservedResourceEntry, } from "../../../foundation/filesystem/durable-resource-entry-settlement.js";
 import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
-import { KernelFileLockError } from "../../../foundation/filesystem/kernel-file-lock.js";
-import { withWorkspaceLock } from "../../../kernel/workspace-locks.js";
-import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../ledger/ledger-authority-store.js";
+import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
+import { withWorkspaceLockOrRefuse } from "../../../kernel/workspace-locks.js";
+import { LedgerAuthorityStoreError, } from "../../ledger/ledger-authority-store.js";
 import { admitDemandAuthority, DemandAuthorityError } from "../model/demand-authority.js";
 import { assertNoActiveDemand } from "./demand-active-guard.js";
 import { DEMAND_EVENT_SOURCING_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS, DemandEventSourcingPublicationServiceError, failDemandEventSourcingPublication as fail, } from "./demand-event-sourcing-publication-contract.js";
 import { assertPendingPackage, claimPackageForDemandPublication, exactClaimedPackage, inspectPackageForDemandPublication, } from "./demand-event-sourcing-publication-package.js";
 import { loadFinalDemandPublication, materializeDemandPublicationStage, publishDemandStage, } from "./demand-event-sourcing-publication-stage.js";
 import { assertPrivatePublicationNode, initializePublicationStorage, publicationNodeOrNull, readPublicationTransactionAt, recoverPublicationTransactionStages, retirePublicationFile, samePublicationTransaction, } from "./demand-event-sourcing-publication-storage.js";
-import { createDemandEventSourcingPublicationTransaction, DemandEventSourcingPublicationTransactionError, } from "./demand-event-sourcing-publication-transaction.js";
 import { demandFinalPublicationMarkerRef, demandStagePublicationMarkerRef, } from "./demand-publication-paths.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing Publication：跨资源发布流程编排。
@@ -25,50 +20,6 @@ import { demandFinalPublicationMarkerRef, demandStagePublicationMarkerRef, } fro
  *（1.4 第 5 段 5a 的 B 行，ADR-0031）。被打断的创建由 `recover` 凭它续做；同一个创建请求再发一次时，
  * 调用方先读它、沿用它记下的时间，得到同一份事务，于是每一步都按"已经做过"重入。
  */
-function assertRoot(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof RootedDirectory)) {
-        fail("input", "$root", "unchanged");
-    }
-}
-function assertLedgerStore(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof LedgerAuthorityStore)) {
-        fail("input", "$ledgerStore", "unchanged");
-    }
-}
-function parseSignal(value) {
-    if (value === undefined)
-        return undefined;
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options");
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined &&
-            (types.isProxy(record.signal) || !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    return record.signal;
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-/** 幂等创建 Workspace 级发布流程目录。 */
-export async function initializeDemandEventSourcingPublication(root, options) {
-    assertRoot(root);
-    await initializePublicationStorage(root, parseSignal(options));
-}
 /**
  * Demand 根已经在它的最终位置、这一次没有做改名时，先把那次改名落盘再往下做（1.4.1 段 1b，“沿用之前先
  * 落盘”）：上一次可能死在 `stages/<id> → current/<id>` 的改名之后、同步两个父目录之前，不留别的痕迹；
@@ -87,8 +38,6 @@ async function settleReusedDemandRoot(root, transaction, finalNode, signal) {
     catch (error) {
         if (!(error instanceof DurableResourceEntrySettlementError))
             throw error;
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         if (error.reason === "observation-changed")
             fail("cas-mismatch", "$demandRoot");
         fail("recovery-required", "$demandRoot");
@@ -153,30 +102,17 @@ async function applyPublication(root, ledgerStore, transaction, signal) {
 function mapLockError(error) {
     if (error.reason === "timeout")
         fail("lock-timeout", "$lock");
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     fail("lock-unsafe", "$lock");
 }
 /**
  * 在 Demand 发布锁内执行。全部 Demand 共用一把（ADR-0033 决定 3）：两个 Demand 的发布先后进行；
  * 持有者死掉时内核收走它，没有要退役的残留。
  */
-async function runLocked(root, signal, operation) {
-    let entered = false;
-    try {
-        return await withWorkspaceLock(root, "demand-publication", () => {
-            entered = true;
-            return operation();
-        }, {
-            acquireTimeoutMilliseconds: DEMAND_EVENT_SOURCING_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS,
-            ...(signal === undefined ? {} : { signal }),
-        });
-    }
-    catch (error) {
-        if (!entered && error instanceof KernelFileLockError)
-            mapLockError(error);
-        throw error;
-    }
+function runLocked(root, signal, operation) {
+    return withWorkspaceLockOrRefuse(root, "demand-publication", operation, mapLockError, {
+        acquireTimeoutMilliseconds: DEMAND_EVENT_SOURCING_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS,
+        ...(signal === undefined ? {} : { signal }),
+    });
 }
 async function loadIdempotentResult(root, ledgerStore, transaction, signal) {
     if ((await publicationNodeOrNull(root, transaction.finalRootRef)) === null) {
@@ -228,31 +164,14 @@ async function classifyPublicationAuthority(root, ledgerStore, transaction, sign
     }
 }
 /** 根据已确认的身份/权威关系记录和看板上待认领的需求包，发布修订号 1 的 Demand。 */
-export async function publishDemandFromPackage(root, ledgerStore, inputValue, options) {
-    assertRoot(root);
-    assertLedgerStore(ledgerStore);
-    let signal;
-    let transaction;
+export async function publishDemandFromPackage(root, ledgerStore, transaction, options) {
+    const signal = options?.signal;
     try {
-        signal = parseSignal(options);
-        try {
-            transaction = createDemandEventSourcingPublicationTransaction(inputValue);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingPublicationTransactionError) {
-                fail("input", "$input");
-            }
-            throw error;
-        }
         try {
             await admitDemandAuthority(transaction.identity, transaction.authority, ledgerStore, signal === undefined ? undefined : { signal });
         }
         catch (error) {
             if (error instanceof DemandAuthorityError || error instanceof LedgerAuthorityStoreError) {
-                if ((error instanceof DemandAuthorityError && error.reason === "aborted") ||
-                    (error instanceof LedgerAuthorityStoreError && error.reason === "aborted")) {
-                    fail("aborted", "$signal");
-                }
                 fail("authority", "$authority");
             }
             throw error;
@@ -335,37 +254,23 @@ async function publicationResidueMayExist(root, demandId) {
     return false;
 }
 /** 只读：这个 Demand 有没有一次还没收尾的创建；有就交回它的事务（调用方据此沿用原来的时间）。 */
-export async function readPendingDemandPublication(root, demandIdValue, options) {
-    assertRoot(root);
-    let signal;
+export async function readPendingDemandPublication(root, demandId, options) {
+    const signal = options?.signal;
     try {
-        signal = parseSignal(options);
-        const demandId = parseWakeflowDurableIdOfKind(demandIdValue, "demand", "$demandId");
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         return (await readPendingPublication(root, demandId, signal, false))?.transaction ?? null;
     }
     catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("input", "$demandId", "unchanged");
-        }
         rethrowWithPublicationAuthority(error, "unknown");
     }
 }
 /** 根据暂存根或 Demand 根里自带的发布标记，前向完成已经开始的发布流程。 */
-export async function recoverDemandPublication(root, ledgerStore, demandIdValue, options) {
-    assertRoot(root);
-    assertLedgerStore(ledgerStore);
-    let signal;
-    let demandId;
+export async function recoverDemandPublication(root, ledgerStore, demandId, options) {
+    const signal = options?.signal;
     try {
-        signal = parseSignal(options);
-        demandId = parseWakeflowDurableIdOfKind(demandIdValue, "demand", "$demandId");
-        assertNotAborted(signal);
+        throwIfAborted(signal);
     }
     catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("input", "$demandId", "unchanged");
-        }
         rethrowWithPublicationAuthority(error, "unchanged");
     }
     let transaction = null;
@@ -397,4 +302,3 @@ export async function recoverDemandPublication(root, ledgerStore, demandIdValue,
         rethrowWithPublicationAuthority(error, publicationAuthority);
     }
 }
-export { DemandEventSourcingPublicationServiceError, } from "./demand-event-sourcing-publication-contract.js";

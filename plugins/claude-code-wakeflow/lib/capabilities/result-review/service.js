@@ -4,29 +4,28 @@ import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foun
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
-import { GitCommitObservationError } from "../../foundation/git/git-commit-observation.js";
 import { deriveUuidV4 } from "../../foundation/identity/uuid-v4.js";
-import { signalOptions } from "../../foundation/node/abort-signal.js";
+import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
-import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/delivery/delivery-permit-prompt-file.js";
+import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/demand/delivery-permit-prompt-file.js";
 import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, openDemandOperationAuthorityContext, openDemandReadAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { parseDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import { computeDemandEventStreamCommitDigest, } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
-import { parseDemandEventStreamRevision } from "../../governance/demand/event-sourcing/demand-event-stream-position.js";
+import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import { computeDemandAggregateStateDigest, decideTargetResultReviewInDemandAggregateState, } from "../../governance/demand/model/demand-aggregate-state.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
-import { recordManagedCommitEvidence } from "../../governance/evidence/managed-evidence-commit-recording.js";
+import { recordManagedCommitEvidence } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
 import { ManagedEvidenceConfiguredSourceRootError } from "../../governance/evidence/managed-evidence-configured-source-root.js";
 import { MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, MANAGED_EVIDENCE_PAYLOAD_LIMITS, } from "../../governance/evidence/managed-evidence-manifest.js";
 import { loadManagedEvidenceRecord, ManagedEvidenceRecordReaderError, readManagedEvidencePayloadMember, } from "../../governance/evidence/managed-evidence-record-reader.js";
 import { managedEvidenceRecordAddress } from "../../governance/evidence/managed-evidence-resource-paths.js";
-import { afterMutationRefresh } from "../../governance/observation/active-projection-refresh.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { createImplementationTargetResult, ImplementationTargetResultError, } from "../../governance/result/implementation-target-result.js";
 import { createImplementationTargetResultReport, ImplementationTargetResultReportError, } from "../../governance/result/implementation-target-result-report.js";
 import { targetResultIdForClaim, } from "../../governance/result/target-result.js";
@@ -38,14 +37,14 @@ import { ControllerImplementationReviewDecisionError, createControllerImplementa
 import { ControllerProductDefectRemediationAuthorizationError, createControllerProductDefectRemediationAuthorization, } from "../../governance/review/controller-product-defect-remediation-authorization.js";
 import { normalizeControllerReviewEscalation, normalizeControllerReviewResumption, normalizeControllerTestReviewEscalation, } from "../../governance/review/controller-review-decision-contract.js";
 import { ControllerTestReviewDecisionError, createControllerTestReviewDecision, } from "../../governance/review/controller-test-review-decision.js";
-import { buildDemandResultReviewSnapshotFromHistory, computeReportedReviewUnitDigest, readDemandResultReviewSnapshot, } from "../../governance/review/demand-result-review-snapshot.js";
+import { buildDemandResultReviewSnapshotFromHistory, computeReportedReviewUnitDigest, readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
 import { runAppendCommand, UNOBSERVED_STREAM_REVISION, } from "../../kernel/append-command.js";
 import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
-import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
+import { fail, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { listHelperNudgeRecords } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservationRecord, readHostHookObservations, } from "../../kernel/hook-observations.js";
 import { deriveNextProjection } from "../../kernel/next-projection.js";
-import { releaseWorkClaimIfHeld } from "../../kernel/work-claims.js";
+import { releaseWorkClaimIfHeld } from "../../governance/delivery/work-claims.js";
 import { selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
@@ -63,13 +62,10 @@ const HANDLER_ERROR_TABLE = Object.freeze({
     ],
     "idempotency-conflict": ["idempotency-mismatch", "request-digest", "$request.idempotencyKey"],
     "decision-rejected": ["precondition-failed", "decision-rejected", "$request"],
-    aborted: ["io-failure", "aborted", "$signal"],
     input: ["invalid-request", "command", "$request"],
 });
 function mapContextError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "root") {
             fail("root-invalid", "demand-root", "$request.demandId", { cause: error });
         }
@@ -90,8 +86,6 @@ function mapHandlerError(error) {
 }
 function mapRepositoryError(error) {
     if (error instanceof DemandEventSourcingRepositoryError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("io-failure", "event-stream", "$request.demandId", { cause: error });
     }
     throw error;
@@ -214,8 +208,6 @@ async function loadBindings(context) {
     }
     catch (error) {
         if (error instanceof WakeflowWindowHostBindingStoreError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("precondition-failed", "binding-store", "$request.demandId", { cause: error });
         }
         throw error;
@@ -269,8 +261,6 @@ async function windowRecords(context, windowId, since) {
     }
     catch (error) {
         if (error instanceof WakeflowWindowHostBindingStoreError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("precondition-failed", "binding-store", "$request.demandId", { cause: error });
         }
         throw error;
@@ -377,6 +367,10 @@ function deriveSupersedeBlockers(target, supersedes) {
     }
     return [];
 }
+/** 请求里的投递身份：Schema 已按领域文法核过，这里换成类型化身份（值进入的地方）。 */
+function requestDeliveryId(value) {
+    return parseWakeflowDurableIdOfKind(value, "target-delivery", "$request.deliveryId");
+}
 async function loadEnvelope(repository, deliveryId, signal) {
     try {
         const located = await repository.findDeliveryPreparedEvent(deliveryId, signalOptions(signal));
@@ -394,7 +388,7 @@ async function loadEnvelope(repository, deliveryId, signal) {
  */
 async function assertEarlierGenerationFence(repository, input, signal) {
     try {
-        const outcomes = await repository.findDeliveryOutcomeRecordedEvents(input.deliveryId, signalOptions(signal));
+        const outcomes = await repository.findDeliveryOutcomeRecordedEvents(requestDeliveryId(input.deliveryId), signalOptions(signal));
         const known = outcomes.some((entry) => entry.event.data.outcome.fence.claimDigest === input.claimDigest);
         if (known)
             return;
@@ -449,7 +443,9 @@ async function readEvidenceMember(root, plan, signal) {
         });
     }
     const record = await loadManagedEvidenceRecord(root, plan.evidenceId, signal);
-    const member = await readManagedEvidencePayloadMember(root, record, plan.memberRef, {
+    // 成员路径是报告原文：在这里解析，失败（PortableResourcePathError）归为定位符非法。
+    const memberRef = parsePortableResourcePath(plan.memberRef, "$memberRef");
+    const member = await readManagedEvidencePayloadMember(root, record, memberRef, {
         maximumBytes: PAYLOAD_READ_LIMIT,
         ...signal,
     });
@@ -465,8 +461,6 @@ function citationFailureOrRethrow(error) {
     if (error instanceof Sha256Error)
         return "evidence-digest-mismatch";
     if (error instanceof StableFileReadError || error instanceof ManagedEvidenceRecordReaderError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         if (error.reason === "member-not-found")
             return "evidence-member-missing";
         if (error.reason === "input")
@@ -629,9 +623,6 @@ async function reportedCommitKind(context, repositoryId, commitOid) {
         return await observeConfiguredRepositoryCommitKind(context.authority.config, { repositoryId, commitOid }, context.options.signal);
     }
     catch (error) {
-        if (error instanceof GitCommitObservationError) {
-            fail("io-failure", "aborted", "$signal", { cause: error });
-        }
         if (error instanceof ManagedEvidenceConfiguredSourceRootError)
             return null;
         throw error;
@@ -742,7 +733,7 @@ async function observeTargetSessionPrompts(context, repository, deliveryId, resu
     catch (error) {
         if (context.options.signal?.aborted === true)
             throw error;
-        if (isWakeflowError(error) && error.reason === "aborted")
+        if (error instanceof OperationAbortedError)
             throw error;
         return unobservedTargetSessionPrompts("records-unavailable", until);
     }
@@ -796,7 +787,7 @@ async function executeImport(context, input, binding) {
     if (privacyRules.length > 0) {
         rejectWith(privacyRules.map((rule) => `privacy:${rule}`), "$request.report");
     }
-    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
+    const envelope = await loadEnvelope(repository, requestDeliveryId(input.deliveryId), options.signal);
     if (envelope.workType !== input.report.workType) {
         fail("precondition-failed", "work-type", "$request.report.workType");
     }
@@ -807,7 +798,7 @@ async function executeImport(context, input, binding) {
     await assertReportedCommitsKnown(context, result);
     const now = nowFrom(options);
     const issued = await issueCallback(context, result, taskPackage, appendBinding.expectedStreamRevision + 1, now);
-    const sessionPrompts = await observeTargetSessionPrompts(context, repository, input.deliveryId, result);
+    const sessionPrompts = await observeTargetSessionPrompts(context, repository, envelope.deliveryId, result);
     const command = parseDemandEventSourcingCommand({
         commandType: "result.record-target-result",
         commandVersion: 1,
@@ -840,7 +831,7 @@ function importResult(envelope, outcome, nextProjection) {
             callbackId: callback.callbackId,
             permit: {
                 prompt: callback.portablePrompt,
-                promptRef: deliveryPermitPromptRef(envelope.demandId, "callback", callback.callbackId),
+                promptRef: deliveryPermitPromptRef(outcome.commandResult.aggregate.demandId, "callback", callback.callbackId),
                 promptDigest: callback.promptDigest,
                 hostAction: {
                     effect: "send-prompt-to-window",
@@ -1088,8 +1079,6 @@ async function recordedCommitSource(context, evidenceId, repositoryId) {
     catch (error) {
         if (!(error instanceof ManagedEvidenceRecordReaderError))
             throw error;
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         return null;
     }
 }

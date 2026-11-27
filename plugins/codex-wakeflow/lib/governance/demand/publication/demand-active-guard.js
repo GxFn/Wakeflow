@@ -3,20 +3,21 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../
 import { DurableAtomicFileStageAddressError, hasDurableAtomicFileStagePrefix, parseDurableAtomicFileStageFileName, readDurableAtomicFileStageOwnerState, } from "../../../foundation/filesystem/durable-atomic-file-stage-address.js";
 import { parsePortableResourcePath } from "../../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
-import { readStableResourceDirectory, StableDirectoryReadError, } from "../../../foundation/filesystem/stable-directory-read.js";
+import { readStableResourceDirectoryOrNull } from "../../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
+import { OperationAbortedError } from "../../../foundation/node/abort-signal.js";
 import { readStrictTextFile, StrictTextFileError, } from "../../../foundation/filesystem/strict-text-file.js";
 import { fail } from "../../../kernel/error.js";
-import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, } from "../../../kernel/layout.js";
-import { listRequirementClaimStates, } from "../../../kernel/requirement-board.js";
-import { locateLatestDemandArchive } from "../../observation/demand-archive-locator.js";
+import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, demandFinalRootRef, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, } from "../../../kernel/layout.js";
+import { listRequirementClaimStates, } from "../../ledger/requirement-board.js";
+import { locateLatestDemandArchive } from "../demand-archive-locator.js";
 import { closeDemandOperationRoot, DemandOperationAuthorityContextError, openDemandOperationRoot, } from "../demand-operation-authority-context.js";
 import { DEMAND_EVENT_SOURCING_IDENTITY_REF } from "../event-sourcing/demand-event-sourcing-paths.js";
-import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../event-sourcing/demand-event-sourcing-repository.js";
+import { DemandEventSourcingRepository } from "../event-sourcing/demand-event-sourcing-repository.js";
 import { DEMAND_IDENTITY_MAXIMUM_BYTES } from "../event-sourcing/demand-event-sourcing-root-authority.js";
 import { DemandIdentityError, parseDemandIdentityDocument } from "../model/demand-identity.js";
 import { publicationNodeOrNull, readPublicationTransactionAt, } from "./demand-event-sourcing-publication-storage.js";
-import { DEMAND_PUBLICATION_MARKER_REF, DEMAND_PUBLICATION_STAGES_ROOT_REF, demandFinalRootRef, } from "./demand-publication-paths.js";
+import { DEMAND_PUBLICATION_MARKER_REF, DEMAND_PUBLICATION_STAGES_ROOT_REF, } from "./demand-publication-paths.js";
 /**
  * Wakeflow Governance / Demand：活动 Demand 守卫（ADR-0011 D7，按 ADR-0010 D3 收窄到 pod）。
  *
@@ -26,13 +27,9 @@ import { DEMAND_PUBLICATION_MARKER_REF, DEMAND_PUBLICATION_STAGES_ROOT_REF, dema
  */
 async function resourceExists(root, ref) {
     try {
-        await root.inspectExistingResource(ref);
-        return true;
+        return (await root.inspectResourceOrNull(ref)) !== null;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return false;
-        }
         if (error instanceof RootedDirectoryError) {
             fail("io-failure", "demand-root-inspect", "$demandRoot", { cause: error });
         }
@@ -52,11 +49,8 @@ async function identityPodId(demandRoot, signal) {
         return parseDemandIdentityDocument(read.text).podId;
     }
     catch (error) {
-        if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                throw error;
+        if (error instanceof StableFileReadError)
             return null;
-        }
         if (error instanceof StrictTextFileError || error instanceof DemandIdentityError)
             return null;
         throw error;
@@ -101,11 +95,8 @@ async function demandIsActive(root, state, signal, podId = null) {
         }
     }
     catch (error) {
-        if ((error instanceof DemandEventSourcingRepositoryError ||
-            error instanceof StableFileReadError) &&
-            error.reason === "aborted") {
+        if (error instanceof OperationAbortedError)
             failure = error;
-        }
     }
     try {
         await closeDemandOperationRoot(demandRoot);
@@ -115,10 +106,6 @@ async function demandIsActive(root, state, signal, podId = null) {
             failure = error;
     }
     if (failure !== undefined) {
-        if (failure instanceof DemandEventSourcingRepositoryError ||
-            failure instanceof StableFileReadError) {
-            fail("io-failure", "aborted", "$signal", { cause: failure });
-        }
         if (failure instanceof DemandOperationAuthorityContextError) {
             fail("io-failure", "demand-root-close", "$demandRoot", { cause: failure });
         }
@@ -178,17 +165,11 @@ export async function readDemandPodId(root, demandId, signal) {
     }
 }
 async function pendingEntries(root, ref, signal) {
-    try {
-        return (await readStableResourceDirectory(root, parsePortableResourcePath(ref), {
-            maximumEntries: 4096,
-            ...(signal === undefined ? {} : { signal }),
-        })).entries;
-    }
-    catch (error) {
-        if (error instanceof StableDirectoryReadError && error.reason === "not-found")
-            return [];
-        throw error;
-    }
+    const listing = await readStableResourceDirectoryOrNull(root, parsePortableResourcePath(ref), {
+        maximumEntries: 4096,
+        ...(signal === undefined ? {} : { signal }),
+    });
+    return listing?.entries ?? [];
 }
 /**
  * 目录里 foundation 自己的原子暂存文件不是发布意图（§13.161 B3-2）：活着的写者正在落一个事务，

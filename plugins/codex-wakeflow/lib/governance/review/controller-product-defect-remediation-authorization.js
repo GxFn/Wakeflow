@@ -4,13 +4,13 @@ import { WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA } f
 import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createUuidV4, parseUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
-import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../demand/event-sourcing/demand-event-stream-position.js";
+import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
 import { ControllerTestReviewDecisionError, parseControllerTestReviewDecision, } from "./controller-test-review-decision.js";
 /**
  * Wakeflow Governance / Review：Controller对Test产品缺陷作出的产品返工授权。
@@ -25,34 +25,12 @@ const AUTHORIZATION_ID_PREFIX = "product-defect-remediation_";
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
-const ERROR_MESSAGES = {
-    json: "Controller Product Defect Remediation Authorization is not passive JSON data.",
-    schema: "Controller Product Defect Remediation Authorization does not satisfy its Schema.",
-    identifier: "Controller Product Defect Remediation Authorization contains an invalid identity.",
-    digest: "Controller Product Defect Remediation Authorization contains an invalid or inconsistent digest.",
-    position: "Controller Product Defect Remediation Authorization contains an invalid Event Stream position.",
-    time: "Controller Product Defect Remediation Authorization contains an invalid time.",
-    text: "Controller Product Defect Remediation Authorization contains invalid text.",
-    decision: "Controller Product Defect Remediation Authorization requires an exact escalate{product-defect} Test Decision.",
-    relation: "Controller Product Defect Remediation Authorization sources are inconsistent.",
-    representation: "Controller Product Defect Remediation Authorization bytes are not deterministic.",
-};
 /** 产品缺陷修复授权无法形成严格领域值时的稳定错误。 */
-export class ControllerProductDefectRemediationAuthorizationError extends Error {
-    name = "ControllerProductDefectRemediationAuthorizationError";
-    code = "wakeflow-controller-product-defect-remediation-authorization";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class ControllerProductDefectRemediationAuthorizationError extends ModuleError {
+    static code = "wakeflow-controller-product-defect-remediation-authorization";
 }
+const fail = failWith(ControllerProductDefectRemediationAuthorizationError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA]);
-function fail(reason, path, cause) {
-    throw new ControllerProductDefectRemediationAuthorizationError(reason, path, cause === undefined ? undefined : { cause });
-}
 function id(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
@@ -420,27 +398,6 @@ function uuidFromAuthorizationId(value) {
     return parseUuidV4(value.slice(AUTHORIZATION_ID_PREFIX.length));
 }
 /** 同一Authorization UUID在Demand Event命名空间中的确定性身份。 */
-export function productDefectRemediationAuthorizedEventId(value) {
-    const authorization = parseControllerProductDefectRemediationAuthorization(value);
+export function productDefectRemediationAuthorizedEventId(authorization) {
     return createWakeflowDurableId("demand-event", uuidFromAuthorizationId(authorization.productDefectRemediationId));
-}
-export function renderControllerProductDefectRemediationAuthorization(value) {
-    return renderDeterministicJsonDocument(parseControllerProductDefectRemediationAuthorization(value), "$authorization");
-}
-export function parseControllerProductDefectRemediationAuthorizationDocument(textValue) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(textValue, "$authorization");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", "$authorization", error);
-        }
-        throw error;
-    }
-    const authorization = parseControllerProductDefectRemediationAuthorization(json);
-    if (renderControllerProductDefectRemediationAuthorization(authorization) !== textValue) {
-        fail("representation", "$authorization");
-    }
-    return authorization;
 }

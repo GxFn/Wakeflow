@@ -7,13 +7,13 @@ import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governan
 import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
-import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../demand/event-sourcing/demand-event-stream-position.js";
+import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
 import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewEscalation, normalizeControllerReviewResumption, normalizeControllerReviewTargetCompletion, } from "./controller-review-decision-contract.js";
 /**
  * Wakeflow Governance / Review：Controller对单个implementation Target的审查决定。
@@ -28,29 +28,11 @@ const DECISION_SCHEMA_VERSION = 1;
 const CHECK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const ERROR_MESSAGES = {
-    json: "Controller Implementation Review Decision is not passive JSON data.",
-    schema: "Controller Implementation Review Decision does not satisfy its Schema.",
-    identifier: "Controller Implementation Review Decision contains an invalid identity.",
-    digest: "Controller Implementation Review Decision contains an invalid or inconsistent digest.",
-    position: "Controller Implementation Review Decision contains an invalid Event Stream position.",
-    time: "Controller Implementation Review Decision contains an invalid decision time.",
-    text: "Controller Implementation Review Decision contains invalid review text.",
-    relation: "Controller Implementation Review Decision facts are inconsistent.",
-    representation: "Controller Implementation Review Decision bytes are not deterministic.",
-};
-/** Controller审查决定准入、创建或确定性表示失败时的稳定错误。 */
-export class ControllerImplementationReviewDecisionError extends Error {
-    name = "ControllerImplementationReviewDecisionError";
-    code = "wakeflow-controller-implementation-review-decision";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+/** Controller审查决定准入或创建失败时的稳定错误。 */
+export class ControllerImplementationReviewDecisionError extends ModuleError {
+    static code = "wakeflow-controller-implementation-review-decision";
 }
+const fail = failWith(ControllerImplementationReviewDecisionError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_CONTROLLER_IMPLEMENTATION_REVIEW_DECISION_SCHEMA, [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
@@ -58,9 +40,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_CONTROLLER_IMPLEM
     WAKEFLOW_TASK_PACKAGE_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new ControllerImplementationReviewDecisionError(reason, path, cause === undefined ? undefined : { cause });
-}
 function id(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
@@ -323,24 +302,4 @@ export function createControllerImplementationReviewDecision(input, options = {}
         ...basis,
         decisionDigest: computeCanonicalJsonSha256Digest(basis),
     });
-}
-export function renderControllerImplementationReviewDecision(value) {
-    return renderDeterministicJsonDocument(parseControllerImplementationReviewDecision(value), "$decision");
-}
-export function parseControllerImplementationReviewDecisionDocument(text) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(text, "$decision");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", "$decision", error);
-        }
-        throw error;
-    }
-    const decision = parseControllerImplementationReviewDecision(json);
-    if (renderControllerImplementationReviewDecision(decision) !== text) {
-        fail("representation", "$decision");
-    }
-    return decision;
 }

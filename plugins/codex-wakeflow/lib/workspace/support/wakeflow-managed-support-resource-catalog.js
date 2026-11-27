@@ -1,7 +1,7 @@
-import { buildWakeflowConfigIndexes, computeWakeflowConfigDigest, parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
+import { buildWakeflowConfigIndexes, computeWakeflowConfigDigest, } from "../../configuration/wakeflow-config.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
-import { parseWakeflowWorkspaceResourceDeclaration, WakeflowWorkspaceResourceDeclarationError, } from "../workspace-resource-declaration.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { parseWakeflowWorkspaceResourceDeclaration, WakeflowWorkspaceResourceDeclarationError, } from "../../kernel/workspace-resource-declaration.js";
 /**
  * Wakeflow Workspace / Support：Config topology 驱动的受管 Support 资源目录。
  *
@@ -16,48 +16,12 @@ import { parseWakeflowWorkspaceResourceDeclaration, WakeflowWorkspaceResourceDec
  * memory 字节，也不把动态实例注册进全局静态 Matrix。
  */
 export const WAKEFLOW_MANAGED_SUPPORT_RESOURCE_CATALOG_KIND = "WakeflowManagedSupportResourceCatalog";
-const ERROR_MESSAGES = {
-    config: "Wakeflow managed support resource catalog config is invalid.",
-    profile: "Wakeflow managed support resource catalog host profile is invalid.",
-    topology: "Wakeflow managed support resource catalog topology is inconsistent.",
-    declaration: "Wakeflow managed support resource declaration is invalid.",
-};
 /** 受管 Support 动态资源目录构建失败的稳定、脱敏错误。 */
-export class WakeflowManagedSupportResourceCatalogError extends Error {
-    name = "WakeflowManagedSupportResourceCatalogError";
-    code = "wakeflow-managed-support-resource-catalog";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+class WakeflowManagedSupportResourceCatalogError extends ModuleError {
+    static code = "wakeflow-managed-support-resource-catalog";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowManagedSupportResourceCatalogError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseConfig(value) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", error.path, error);
-        throw error;
-    }
-}
-function parseProfile(value) {
-    try {
-        return parseWakeflowWorkspaceHostResourceProfile(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
-}
+const fail = failWith(WakeflowManagedSupportResourceCatalogError);
+/** 声明模型只由声明 codec 的 parse 构造（本目录拼出的字面量经它变成带类型路径的冻结模型）。 */
 function declaration(value) {
     try {
         return parseWakeflowWorkspaceResourceDeclaration(value);
@@ -137,9 +101,7 @@ function compareDeclarations(left, right) {
             : 0;
 }
 /** 从严格 Config 与当前 Host Profile 生成受管 Design/Test 动态资源目录。 */
-export function createWakeflowManagedSupportResourceCatalog(configValue, profileValue) {
-    const config = parseConfig(configValue);
-    const profile = parseProfile(profileValue);
+export function createWakeflowManagedSupportResourceCatalog(config, profile) {
     const indexes = buildWakeflowConfigIndexes(config);
     const declarations = [];
     for (const surface of config.topology.supportSurfaces) {

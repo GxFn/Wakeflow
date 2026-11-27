@@ -1,12 +1,11 @@
-import { types } from "node:util";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesForTargets, } from "../../foundation/filesystem/durable-atomic-file-stage-recovery.js";
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { currentUserIdOrNull } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { decodeUtf8, encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
@@ -22,95 +21,18 @@ import { planClaudeCodePortableSettingsRemovalTransition, planClaudeCodePortable
  */
 export const CLAUDE_CODE_SETTINGS_DIRECTORY_REF = parsePortableResourcePath(".claude");
 export const CLAUDE_CODE_PORTABLE_SETTINGS_REF = parsePortableResourcePath(".claude/settings.json");
-const ERROR_MESSAGES = {
-    input: "Claude Code portable settings publication input is invalid.",
-    "directory-policy": "Claude Code settings directory violates its node policy.",
-    "source-policy": "Claude Code portable settings source violates its node policy.",
-    "transition-blocked": "Claude Code portable settings transition is blocked.",
-    "source-changed": "Claude Code portable settings source changed before publication.",
-    "root-scope": "Claude Code portable settings publication lost root scope.",
-    aborted: "Claude Code portable settings publication was aborted.",
-    "recovery-required": "Claude Code portable settings publication requires recovery.",
-    "operation-failure": "Claude Code portable settings publication failed.",
-};
 /** Claude Code portable settings 发布失败的稳定、脱敏错误。 */
-export class ClaudeCodePortableSettingsPublicationError extends Error {
-    name = "ClaudeCodePortableSettingsPublicationError";
-    code = "wakeflow-claude-code-portable-settings-publication";
-    reason;
-    path;
+export class ClaudeCodePortableSettingsPublicationError extends ModuleError {
+    static code = "wakeflow-claude-code-portable-settings-publication";
     transitionReason;
     constructor(reason, path, transitionReason = null, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
+        super(reason, path, options);
         this.transitionReason = transitionReason;
     }
 }
 const MAXIMUM_SETTINGS_BYTES = parseByteCount(1024 * 1024);
-const PUBLICATION_OPTION_KEYS = Object.freeze([
-    "signal",
-    "rules",
-    "retiredRules",
-    "removedRules",
-]);
-const PUBLISH_OPTION_KEYS = Object.freeze([
-    ...PUBLICATION_OPTION_KEYS,
-    "expectedSourceDigest",
-]);
 function fail(reason, path, transitionReason = null, cause) {
     throw new ClaudeCodePortableSettingsPublicationError(reason, path, transitionReason, cause === undefined ? undefined : { cause });
-}
-function parseExpectedSourceDigest(value) {
-    if (value === undefined || value === null)
-        return value;
-    try {
-        return parseSha256Digest(value, "$options.expectedSourceDigest");
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("input", "$options.expectedSourceDigest");
-        throw error;
-    }
-}
-function isStringArrayOrAbsent(value) {
-    return (value === undefined ||
-        (Array.isArray(value) && value.every((entry) => typeof entry === "string")));
-}
-function stringArrayOrUndefined(value) {
-    return value === undefined ? undefined : Object.freeze([...value]);
-}
-function parseOptions(value, allowedKeys) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options");
-        throw error;
-    }
-    if (Object.keys(record).some((key) => !allowedKeys.includes(key)) ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal))) ||
-        !isStringArrayOrAbsent(record.rules) ||
-        !isStringArrayOrAbsent(record.retiredRules) ||
-        !isStringArrayOrAbsent(record.removedRules) ||
-        // 删除表与写入表互斥：一次发布要么写规则，要么删条目（ADR-0024）。
-        (record.removedRules !== undefined &&
-            (record.rules !== undefined || record.retiredRules !== undefined))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        signal: record.signal,
-        rules: stringArrayOrUndefined(record.rules),
-        retiredRules: stringArrayOrUndefined(record.retiredRules),
-        removedRules: stringArrayOrUndefined(record.removedRules),
-        expectedSourceDigest: parseExpectedSourceDigest(record.expectedSourceDigest),
-    });
 }
 function assertDirectoryNode(node) {
     if (node.kind !== "directory" ||
@@ -129,13 +51,13 @@ function assertSourceNode(node) {
 }
 async function directoryNodeOrNull(root) {
     try {
-        const resource = await root.inspectExistingResource(CLAUDE_CODE_SETTINGS_DIRECTORY_REF);
+        const resource = await root.inspectResourceOrNull(CLAUDE_CODE_SETTINGS_DIRECTORY_REF);
+        if (resource === null)
+            return null;
         assertDirectoryNode(resource.node);
         return resource.node;
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return null;
         if (error instanceof ClaudeCodePortableSettingsPublicationError)
             throw error;
         if (error instanceof RootedDirectoryError)
@@ -146,15 +68,15 @@ async function directoryNodeOrNull(root) {
 async function sourceOrNull(root, signal) {
     let resource;
     try {
-        resource = await root.inspectExistingResource(CLAUDE_CODE_PORTABLE_SETTINGS_REF);
+        resource = await root.inspectResourceOrNull(CLAUDE_CODE_PORTABLE_SETTINGS_REF);
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            return null;
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root");
         throw error;
     }
+    if (resource === null)
+        return null;
     assertSourceNode(resource.node);
     try {
         return await readStableFile(root, CLAUDE_CODE_PORTABLE_SETTINGS_REF, {
@@ -165,8 +87,6 @@ async function sourceOrNull(root, signal) {
     }
     catch (error) {
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             if (error.reason === "root-scope")
                 fail("root-scope", "$root");
             if (error.reason === "expectation-changed" ||
@@ -179,7 +99,7 @@ async function sourceOrNull(root, signal) {
         throw error;
     }
 }
-/** 写入路径按托管规则表规划，退出路径只按删除表规划（ADR-0024）；两者互斥由选项准入保证。 */
+/** 写入路径按托管规则表规划，退出路径只按删除表规划（ADR-0024）；两者互斥由选项类型保证。 */
 function planTransition(sourceText, options) {
     return options.removedRules === undefined
         ? planClaudeCodePortableSettingsTransition(sourceText, options.rules, options.retiredRules)
@@ -203,17 +123,9 @@ async function inspectSource(root, options) {
     return Object.freeze({ directoryNode, source, sourceText, transition });
 }
 /** 只读检查一个已授权根的 portable settings，不返回用户源文本或节点身份。 */
-export async function inspectClaudeCodePortableSettings(rootValue, optionsValue = {}) {
-    if (typeof rootValue !== "object" ||
-        rootValue === null ||
-        types.isProxy(rootValue) ||
-        !(rootValue instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    const options = parseOptions(optionsValue, PUBLICATION_OPTION_KEYS);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
-    const inspection = await inspectSource(rootValue, options);
+export async function inspectClaudeCodePortableSettings(root, options = {}) {
+    throwIfAborted(options.signal);
+    const inspection = await inspectSource(root, options);
     return Object.freeze({
         kind: "ClaudeCodePortableSettingsInspection",
         directoryStatus: inspection.directoryNode === null ? "absent" : "present",
@@ -235,8 +147,6 @@ async function ensureSettingsDirectory(root, inspection, signal) {
         if (error instanceof ClaudeCodePortableSettingsPublicationError)
             throw error;
         if (error instanceof DurableDirectoryMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             fail("operation-failure", "$settingsDirectory", null, error);
         }
         throw error;
@@ -288,8 +198,6 @@ async function publishTransition(root, inspection, signal) {
         if (error instanceof ClaudeCodePortableSettingsPublicationError)
             throw error;
         if (error instanceof DurableAtomicFileWriteError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             if (error.reason === "target-exists" ||
                 error.reason === "expectation-changed" ||
                 error.reason === "expectation-read-failure") {
@@ -308,17 +216,9 @@ async function publishTransition(root, inspection, signal) {
  * 带 `expectedSourceDigest` 时，发布器读到的 before 必须就是它，否则在建目录和写入之前以
  * `source-changed` 拒绝（W6）。
  */
-export async function publishClaudeCodePortableSettings(rootValue, optionsValue = {}) {
-    if (typeof rootValue !== "object" ||
-        rootValue === null ||
-        types.isProxy(rootValue) ||
-        !(rootValue instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    const options = parseOptions(optionsValue, PUBLISH_OPTION_KEYS);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
-    const before = await inspectSource(rootValue, options);
+export async function publishClaudeCodePortableSettings(root, options = {}) {
+    throwIfAborted(options.signal);
+    const before = await inspectSource(root, options);
     assertExpectedSource(before, options.expectedSourceDigest);
     if (before.transition.status === "blocked") {
         fail("transition-blocked", "$transition", before.transition.reason);
@@ -334,15 +234,15 @@ export async function publishClaudeCodePortableSettings(rootValue, optionsValue 
             transition: before.transition,
         });
     }
-    await ensureSettingsDirectory(rootValue, before, options.signal);
+    await ensureSettingsDirectory(root, before, options.signal);
     if (before.directoryNode === null) {
-        const afterDirectory = await inspectSource(rootValue, options);
+        const afterDirectory = await inspectSource(root, options);
         if (afterDirectory.source !== null || afterDirectory.transition.status !== "create") {
             fail("source-changed", "$settings");
         }
     }
-    await publishTransition(rootValue, before, options.signal);
-    const after = await inspectSource(rootValue, options);
+    await publishTransition(root, before, options.signal);
+    const after = await inspectSource(root, options);
     if (after.transition.status !== "current" ||
         before.transition.desiredDigest === null ||
         after.source?.digest !== before.transition.desiredDigest) {
@@ -356,18 +256,11 @@ export async function publishClaudeCodePortableSettings(rootValue, optionsValue 
     });
 }
 /** 只结算目标同父目录内属于 portable settings 的 inactive Foundation stage。 */
-export async function settleClaudeCodePortableSettingsPublicationStages(rootValue, optionsValue = {}) {
-    if (typeof rootValue !== "object" ||
-        rootValue === null ||
-        types.isProxy(rootValue) ||
-        !(rootValue instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    const options = parseOptions(optionsValue, PUBLICATION_OPTION_KEYS);
-    const directory = await directoryNodeOrNull(rootValue);
+export async function settleClaudeCodePortableSettingsPublicationStages(root, { signal } = {}) {
+    const directory = await directoryNodeOrNull(root);
     if (directory !== null) {
         try {
-            const recovery = await recoverDurableAtomicFileStagesForTargets(rootValue, [CLAUDE_CODE_PORTABLE_SETTINGS_REF], options.signal === undefined ? undefined : { signal: options.signal });
+            const recovery = await recoverDurableAtomicFileStagesForTargets(root, [CLAUDE_CODE_PORTABLE_SETTINGS_REF], signal === undefined ? undefined : { signal });
             if (recovery.activeStageCount !== 0 || recovery.unknownStageCount !== 0) {
                 fail("recovery-required", "$settingsStage");
             }
@@ -376,8 +269,6 @@ export async function settleClaudeCodePortableSettingsPublicationStages(rootValu
             if (error instanceof ClaudeCodePortableSettingsPublicationError)
                 throw error;
             if (error instanceof DurableAtomicFileStageRecoveryError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal");
                 if (error.reason === "root-scope")
                     fail("root-scope", "$root");
                 fail("recovery-required", "$settingsStage");

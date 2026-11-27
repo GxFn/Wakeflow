@@ -1,25 +1,23 @@
-import { types } from "node:util";
 import pLimit from "p-limit";
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
-import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesInDirectory, } from "../../../foundation/filesystem/durable-atomic-file-stage-recovery.js";
 import { createFileAtomically, DurableAtomicFileWriteError, } from "../../../foundation/filesystem/durable-atomic-file-write.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import { sameFileNodeSnapshot, } from "../../../foundation/filesystem/file-node-snapshot.js";
-import { isRootedDirectory, RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
+import { isPrivateDirectory, isPrivateFile, } from "../../../foundation/filesystem/private-node-policy.js";
+import { RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
-import { currentUserIdOrNull } from "../../../foundation/node/current-user.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import { createDemandEventSourcingSnapshotResourceDeclaration } from "../demand-resource-catalog.js";
 import { DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DemandEventSourcingPathError, demandEventSourcingSnapshotRef, parseDemandEventStreamCommitFileName, } from "./demand-event-sourcing-paths.js";
-import { computeDemandEventSourcingSnapshotDigest, DemandEventSourcingSnapshotError, parseDemandEventSourcingSnapshot, parseDemandEventSourcingSnapshotDocument, renderDemandEventSourcingSnapshot, } from "./demand-event-sourcing-snapshot.js";
-import { parseDemandEventCommitSequence, } from "./demand-event-stream-position.js";
-import { DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, } from "./demand-file-event-store.js";
+import { computeDemandEventSourcingSnapshotDigest, DemandEventSourcingSnapshotError, parseDemandEventSourcingSnapshotDocument, renderDemandEventSourcingSnapshot, } from "./demand-event-sourcing-snapshot.js";
+import { parseDemandEventCommitSequence, } from "../../../contracts/identity/demand-event-stream-position.js";
+import { DEMAND_FILE_EVENT_STORE_FILE_MODE } from "./demand-file-event-store.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：不可变快照文件存储。
  *
@@ -30,72 +28,10 @@ import { DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MO
 const DEMAND_FILE_EVENT_SNAPSHOT_MAXIMUM_FILES = 10_000;
 const DEMAND_FILE_EVENT_SNAPSHOT_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$demandEventSourcingSnapshot.maximumBytes");
 const SNAPSHOT_READ_CONCURRENCY = 4;
-const ERROR_MESSAGES = {
-    input: "Demand Event Sourcing Snapshot Store input is invalid.",
-    "root-scope": "Demand Event Sourcing Snapshot Store root changed.",
-    "not-initialized": "Demand Event Sourcing snapshots directory is not initialized.",
-    "node-policy": "Demand Event Sourcing snapshot resource violates private node policy.",
-    capacity: "Demand Event Sourcing snapshot inventory exceeds its capacity.",
-    inventory: "Demand Event Sourcing snapshot inventory contains an unknown resource.",
-    "stream-changed": "Demand Event Sourcing snapshot inventory changed during observation.",
-    conflict: "Demand Event Sourcing snapshot sequence already contains different bytes.",
-    "recovery-required": "Demand Event Sourcing snapshot publication stage requires recovery.",
-    aborted: "Demand Event Sourcing snapshot operation was aborted.",
-    "operation-failure": "Demand Event Sourcing snapshot operation failed.",
-};
-export class DemandFileEventSnapshotStoreError extends Error {
-    name = "DemandFileEventSnapshotStoreError";
-    code = "wakeflow-demand-file-event-snapshot-store";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandFileEventSnapshotStoreError extends ModuleError {
+    static code = "wakeflow-demand-file-event-snapshot-store";
 }
-function fail(reason, path, cause) {
-    throw new DemandFileEventSnapshotStoreError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({ signal: record.signal });
-}
-function assertPrivateDirectory(node) {
-    if (node.kind !== "directory" ||
-        node.permissionBits !== DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE ||
-        (currentUserIdOrNull() !== null && node.userId !== currentUserIdOrNull())) {
-        fail("node-policy", "$snapshots");
-    }
-}
-function assertPrivateFile(node, path) {
-    if (node.kind !== "file" ||
-        node.permissionBits !== DEMAND_FILE_EVENT_STORE_FILE_MODE ||
-        node.linkCount !== 1n ||
-        (currentUserIdOrNull() !== null && node.userId !== currentUserIdOrNull())) {
-        fail("node-policy", path);
-    }
-}
+const fail = failWith(DemandFileEventSnapshotStoreError);
 function sameDirectoryRead(left, right) {
     return (sameFileNodeSnapshot(left.directoryNode, right.directoryNode) &&
         left.entries.length === right.entries.length &&
@@ -114,7 +50,8 @@ async function readDirectory(root, signal, expectedNode) {
             ...(expectedNode === undefined ? {} : { expectedNode }),
             ...(signal === undefined ? {} : { signal }),
         });
-        assertPrivateDirectory(result.directoryNode);
+        if (!isPrivateDirectory(result.directoryNode))
+            fail("node-policy", "$snapshots");
         return result;
     }
     catch (error) {
@@ -125,8 +62,6 @@ async function readDirectory(root, signal, expectedNode) {
                 fail("not-initialized", "$snapshots", error);
             if (error.reason === "too-many-entries")
                 fail("capacity", "$snapshots", error);
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);
             fail("stream-changed", "$snapshots", error);
@@ -135,7 +70,8 @@ async function readDirectory(root, signal, expectedNode) {
     }
 }
 async function readSnapshotAt(root, resourcePath, sequence, node, signal) {
-    assertPrivateFile(node, "$snapshot");
+    if (!isPrivateFile(node))
+        fail("node-policy", "$snapshot");
     try {
         const read = await readDeterministicJsonFile(root, resourcePath, {
             maximumBytes: DEMAND_FILE_EVENT_SNAPSHOT_MAXIMUM_BYTES,
@@ -170,8 +106,6 @@ async function readSnapshotAt(root, resourcePath, sequence, node, signal) {
             });
         }
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
                 fail("root-scope", "$root", error);
             }
@@ -200,12 +134,11 @@ async function readSnapshotAt(root, resourcePath, sequence, node, signal) {
 export class DemandFileEventSnapshotStore {
     #root;
     constructor(root) {
-        assertRoot(root);
         this.#root = root;
     }
     /** 稳定读取所有快照观察结果，并按 `commitSequence` 升序返回。 */
-    async readSnapshots(options) {
-        const { signal } = parseOptions(options);
+    async readSnapshots(options = {}) {
+        const { signal } = options;
         const before = await readDirectory(this.#root, signal);
         const snapshotEntries = [];
         for (const [index, entry] of before.entries.entries()) {
@@ -243,30 +176,9 @@ export class DemandFileEventSnapshotStore {
             snapshots: Object.freeze(snapshots),
         });
     }
-    /** 显式恢复快照父目录中不再活动的原子发布暂存文件。 */
-    async recoverPublicationStages(options) {
-        const parsed = parseOptions(options);
-        try {
-            const receipt = await recoverDurableAtomicFileStagesInDirectory(this.#root, DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, parsed.signal === undefined ? undefined : { signal: parsed.signal });
-            if (receipt.activeStageCount !== 0 || receipt.unknownStageCount !== 0) {
-                fail("recovery-required", "$snapshots");
-            }
-            return receipt;
-        }
-        catch (error) {
-            if (error instanceof DemandFileEventSnapshotStoreError)
-                throw error;
-            if (error instanceof DurableAtomicFileStageRecoveryError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
-                fail("recovery-required", "$snapshots", error);
-            }
-            throw error;
-        }
-    }
     /** 直接退休一个序号的快照；不存在或失败返回 `false`，中止照常上抛。 */
-    async retireSnapshotAt(sequence, options) {
-        const { signal } = parseOptions(options);
+    async retireSnapshotAt(sequence, options = {}) {
+        const { signal } = options;
         if (!Number.isSafeInteger(sequence) || sequence < 1)
             return false;
         const ref = demandEventSourcingSnapshotRef(parseDemandEventCommitSequence(sequence, "$sequence"));
@@ -290,19 +202,16 @@ export class DemandFileEventSnapshotStore {
             return true;
         }
         catch (error) {
-            if (error instanceof ExactRegularFileUnlinkError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
+            if (error instanceof ExactRegularFileUnlinkError)
                 return false;
-            }
             throw error;
         }
     }
     /**
      * 退休序号小于 `keepFromSequence` 的快照；快照是可删除的检查点，退休失败只计数。
      */
-    async retireSnapshotsBefore(keepFromSequence, options) {
-        const { signal } = parseOptions(options);
+    async retireSnapshotsBefore(keepFromSequence, options = {}) {
+        const { signal } = options;
         if (!Number.isSafeInteger(keepFromSequence) || keepFromSequence < 1) {
             fail("input", "$keepFromSequence");
         }
@@ -312,8 +221,6 @@ export class DemandFileEventSnapshotStore {
         }
         catch (error) {
             if (error instanceof DemandFileEventSnapshotStoreError) {
-                if (error.reason === "aborted")
-                    throw error;
                 return Object.freeze({ retired: 0, failed: 0 });
             }
             throw error;
@@ -342,8 +249,6 @@ export class DemandFileEventSnapshotStore {
             }
             catch (error) {
                 if (error instanceof ExactRegularFileUnlinkError) {
-                    if (error.reason === "aborted")
-                        fail("aborted", "$signal", error);
                     failed += 1;
                     continue;
                 }
@@ -353,18 +258,8 @@ export class DemandFileEventSnapshotStore {
         return Object.freeze({ retired, failed });
     }
     /** 按 `commitSequence` 不替换目标地发布一个可重建快照。 */
-    async publish(snapshotValue, options) {
-        let snapshot;
-        try {
-            snapshot = parseDemandEventSourcingSnapshot(snapshotValue);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingSnapshotError) {
-                fail("input", "$snapshot", error);
-            }
-            throw error;
-        }
-        const { signal } = parseOptions(options);
+    async publish(snapshot, options = {}) {
+        const { signal } = options;
         const declaration = createDemandEventSourcingSnapshotResourceDeclaration(snapshot.demandId, snapshot.commitSequence);
         try {
             admitWakeflowResourceOperation(declaration.processing, "exclusive-create");
@@ -396,17 +291,11 @@ export class DemandFileEventSnapshotStore {
         catch (error) {
             if (!(error instanceof DurableAtomicFileWriteError))
                 throw error;
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "capacity")
                 fail("capacity", "$snapshot", error);
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);
-            if (error.reason === "commit-uncertain" ||
-                error.reason === "durability-failure" ||
-                error.reason === "stage-cleanup-failure" ||
-                error.reason === "stage-recovery-required" ||
-                error.reason === "close-failure") {
+            if (error.commitUncertain || error.reason === "stage-recovery-required") {
                 fail("recovery-required", "$snapshot", error);
             }
             if (error.reason !== "target-exists") {

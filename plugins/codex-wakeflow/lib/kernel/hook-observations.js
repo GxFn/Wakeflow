@@ -2,7 +2,7 @@ import pLimit from "p-limit";
 import { parseSha256Digest } from "../foundation/crypto/sha256.js";
 import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../foundation/data/json-value.js";
-import { readDeterministicJsonFile } from "../foundation/filesystem/deterministic-json-file.js";
+import { readDeterministicJsonFile, readDeterministicJsonFileOrNull, } from "../foundation/filesystem/deterministic-json-file.js";
 import { DurableAtomicFileStageAddressError, hasDurableAtomicFileStagePrefix, parseDurableAtomicFileStageFileName, readDurableAtomicFileStageOwnerState, } from "../foundation/filesystem/durable-atomic-file-stage-address.js";
 import { createFileAtomically, DurableAtomicFileWriteError, } from "../foundation/filesystem/durable-atomic-file-write.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../foundation/filesystem/durable-directory-materialization.js";
@@ -14,10 +14,11 @@ import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem
 import { StableDirectoryReadError, } from "../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../foundation/filesystem/stable-file-read.js";
 import { deriveUuidV4 } from "../foundation/identity/uuid-v4.js";
+import { OperationAbortedError } from "../foundation/node/abort-signal.js";
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { parseUtcInstant } from "../foundation/time/utc-instant.js";
-import { fail } from "./error.js";
+import { fail, failIo } from "./error.js";
 import { HOST_HOOK_FILE_NAME_PATTERN as FILE_NAME_PATTERN, partitionedHostHookRef, shardedHostHookRef, visitHostHookDirectory, } from "./hook-observation-directory.js";
 import { hostHookObservationsRootRef, parseWakeflowHostId } from "./layout.js";
 import { DELIVERY_PROMPT_MAXIMUM_CHARACTERS, isPromptPermitId, PROMPT_PERMIT_IDS_MAXIMUM, } from "./prompt-digest.js";
@@ -265,9 +266,6 @@ function deriveHostHookObservationId(input) {
 }
 /** 用宿主交回的事实创建一条记录；不合法的输入以 `invalid-request` 拒绝。 */
 export function createHostHookObservation(input) {
-    if (typeof input !== "object" || input === null) {
-        fail("invalid-request", "hook-input", "$observation");
-    }
     const hostId = parseWakeflowHostId(input.hostId, "$observation.hostId");
     if (!isHostHookEvent(input.event))
         fail("invalid-request", "hook-event", "$observation.event");
@@ -321,12 +319,12 @@ function parseHostHookObservation(value) {
         event: object.event,
         sessionId: object.sessionId,
         cwd: object.cwd,
-        recordedAt: object.recordedAt,
+        recordedAt: millisecondInstant(object.recordedAt, "$record.recordedAt"),
         turnId: object.turnId,
-        promptDigest: object.promptDigest,
-        lastAssistantMessageDigest: object.lastAssistantMessageDigest,
+        promptDigest: optionalDigest(object.promptDigest, "$record.promptDigest"),
+        lastAssistantMessageDigest: optionalDigest(object.lastAssistantMessageDigest, "$record.lastAssistantMessageDigest"),
         transcriptRef: object.transcriptRef,
-        artifactManifestDigest: optionalKey(object, "artifactManifestDigest"),
+        artifactManifestDigest: optionalDigest(optionalKey(object, "artifactManifestDigest"), "$record.artifactManifestDigest"),
         artifactVersion: optionalKey(object, "artifactVersion"),
         notificationType: optionalKey(object, "notificationType"),
         permissionMode: optionalKey(object, "permissionMode"),
@@ -369,23 +367,13 @@ function recordRefs(record) {
         legacyHostHookObservationRef(record),
     ];
 }
-function isAbortFailure(error) {
-    return (typeof error === "object" &&
-        error !== null &&
-        error.reason === "aborted");
-}
-/** 中止一律上抛为内核错误；其他失败交给调用方按自己的语义处理。 */
-function rethrowAbort(error) {
-    if (isAbortFailure(error))
-        fail("io-failure", "aborted", "$signal", { cause: error });
-}
 /** 紧凑形 `YYYYMMDDTHHMMSSmmmZ` 还原成 ISO 毫秒形；日期不自洽的合成文件名返回 `null`。 */
 function expandCompactInstant(value) {
     const iso = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}T${value.slice(9, 11)}:${value.slice(11, 13)}:${value.slice(13, 15)}.${value.slice(15, 18)}Z`;
     const milliseconds = Date.parse(iso);
     if (!Number.isFinite(milliseconds))
         return null;
-    return new Date(milliseconds).toISOString() === iso ? iso : null;
+    return new Date(milliseconds).toISOString() === iso ? parseUtcInstant(iso) : null;
 }
 /**
  * 早于"截止基准 - 保留期"的记录文件名前缀：与文件名同为定宽紧凑形，可直接比较。基准取
@@ -421,7 +409,8 @@ async function unlinkPrunedHostHookEntry(root, entry, signal) {
         });
     }
     catch (error) {
-        rethrowAbort(error);
+        if (error instanceof OperationAbortedError)
+            throw error;
     }
 }
 function recognizedRecordLocation(hostId, entry) {
@@ -470,7 +459,8 @@ async function removeEmptiedHookDirectory(root, entry, signal) {
         await removeEmptyDirectoryExactly(root, entry.resourcePath, entry.node, 0o700, signal.signal, "none");
     }
     catch (error) {
-        rethrowAbort(error);
+        if (error instanceof OperationAbortedError)
+            throw error;
     }
 }
 /**
@@ -532,7 +522,8 @@ async function pruneExpiredHostHookObservations(root, record, resourceRef, signa
             await removeEmptiedHookDirectory(root, entry, signal);
     }
     catch (error) {
-        rethrowAbort(error);
+        if (error instanceof OperationAbortedError)
+            throw error;
     }
 }
 async function materializeHostHookDirectory(root, resourceRef, signal) {
@@ -543,11 +534,8 @@ async function materializeHostHookDirectory(root, resourceRef, signal) {
         });
     }
     catch (error) {
-        if (error instanceof DurableDirectoryMaterializationError) {
-            fail("io-failure", `observation-directory-${error.reason}`, "$observation", {
-                cause: error,
-            });
-        }
+        if (error instanceof DurableDirectoryMaterializationError)
+            failIo("observation-directory", "$observation", error);
         throw error;
     }
 }
@@ -564,9 +552,8 @@ async function createHostHookObservationFile(root, resourceRef, document, signal
         if (error instanceof DurableAtomicFileWriteError && error.reason === "target-exists") {
             return false;
         }
-        if (error instanceof DurableAtomicFileWriteError) {
-            fail("io-failure", `observation-write-${error.reason}`, "$observation", { cause: error });
-        }
+        if (error instanceof DurableAtomicFileWriteError)
+            failIo("observation-write", "$observation", error);
         throw error;
     }
 }
@@ -576,14 +563,8 @@ async function earlierLayoutRecordRef(root, record) {
         legacyHostHookObservationRef(record),
         shardedHostHookRef(record.hostId, hostHookObservationFileName(record)),
     ]) {
-        try {
-            await root.inspectExistingResource(earlierRef, "$record");
+        if ((await root.inspectResourceOrNull(earlierRef, "$record")) !== null)
             return earlierRef;
-        }
-        catch (error) {
-            if (!(error instanceof RootedDirectoryError) || error.reason !== "resource-not-found")
-                throw error;
-        }
     }
     return null;
 }
@@ -598,18 +579,14 @@ export async function writeHostHookObservation(root, input, options = {}) {
     const document = renderHostHookObservation(record);
     const resourceRef = (await earlierLayoutRecordRef(root, record)) ??
         partitionedHostHookRef(record.hostId, hostHookObservationFileName(record));
-    try {
-        const existing = await readDeterministicJsonFile(root, resourceRef, {
-            maximumBytes: RECORD_MAXIMUM_BYTES,
-            ...signal,
-        });
-        if (!sameObservationDocument(existing.value, document))
+    const present = await readDeterministicJsonFileOrNull(root, resourceRef, {
+        maximumBytes: RECORD_MAXIMUM_BYTES,
+        ...signal,
+    });
+    if (present !== null) {
+        if (!sameObservationDocument(present.value, document))
             fail("precondition-failed", "observation-conflict", "$observation");
         return Object.freeze({ record, resourceRef, disposition: "current" });
-    }
-    catch (error) {
-        if (!(error instanceof StableFileReadError) || error.reason !== "not-found")
-            throw error;
     }
     await materializeHostHookDirectory(root, resourceRef, signal);
     let disposition = "created";
@@ -642,25 +619,20 @@ function namePrefilter(name, filter) {
 /** 列举后读取前已不存在的候选：不是证据通道的损坏，不计入 `skipped`（§13.97 D7c）。 */
 const VANISHED = Symbol("vanished");
 /**
- * 判定候选读取失败是否因为文件已经消失：`not-found` 直接成立；`expectation-changed` 再看一眼
- * 路径，节点已不在也成立（列举到读取之间被修剪）。中止一律上抛。
+ * 判定候选读取失败是否因为文件已经消失（`not-found` 不是失败，读取直接返回 `null`）：
+ * `expectation-changed` 再看一眼路径，节点已不在也成立（列举到读取之间被修剪）。中止一律上抛。
  */
 async function candidateVanished(root, candidate, error) {
-    rethrowAbort(error);
+    if (error instanceof OperationAbortedError)
+        throw error;
     if (!(error instanceof StableFileReadError))
         return false;
-    if (error.reason === "not-found")
-        return true;
     if (error.reason !== "expectation-changed")
         return false;
     try {
-        await root.inspectExistingResource(candidate.entry.resourcePath, "$candidate");
-        return false;
+        return (await root.inspectResourceOrNull(candidate.entry.resourcePath, "$candidate")) === null;
     }
-    catch (inspection) {
-        if (inspection instanceof RootedDirectoryError && inspection.reason === "resource-not-found") {
-            return true;
-        }
+    catch {
         return false;
     }
 }
@@ -673,17 +645,19 @@ async function readCandidateRecord(root, hostId, candidate, signal, readRoot = r
     try {
         // 在已经核对过的目录里读它列出来的记录：按句柄读，不再逐条核对路径（1.4.3，open-items B15）。
         const read = readRoot === root
-            ? await readDeterministicJsonFile(root, candidate.entry.resourcePath, {
+            ? await readDeterministicJsonFileOrNull(root, candidate.entry.resourcePath, {
                 maximumBytes: RECORD_MAXIMUM_BYTES,
                 expectedNode: candidate.entry.node,
                 ...signal,
             })
-            : await readDeterministicJsonFile(readRoot, parsePortableResourcePath(candidate.entry.name), {
+            : await readDeterministicJsonFileOrNull(readRoot, parsePortableResourcePath(candidate.entry.name), {
                 maximumBytes: RECORD_MAXIMUM_BYTES,
                 expectedNode: candidate.entry.node,
                 listed: true,
                 ...signal,
             });
+        if (read === null)
+            return VANISHED;
         record = parseHostHookObservation(parseDeterministicJsonDocument(read.text, "$record"));
     }
     catch (error) {
@@ -844,13 +818,10 @@ async function scanObservations(root, hostIdValue, filter, visit, options = {}, 
         await flush();
     }
     catch (error) {
-        rethrowAbort(error);
-        if (error instanceof RootedDirectoryError) {
-            fail("io-failure", `observation-scope-${error.reason}`, "$observations", { cause: error });
-        }
-        if (error instanceof StableDirectoryReadError) {
-            fail("io-failure", `observation-listing-${error.reason}`, "$observations", { cause: error });
-        }
+        if (error instanceof RootedDirectoryError)
+            failIo("observation-scope", "$observations", error);
+        if (error instanceof StableDirectoryReadError)
+            failIo("observation-listing", "$observations", error);
         throw error;
     }
     return Object.freeze({ ...counts });
@@ -918,13 +889,10 @@ export async function listHostHookStageResidue(root, hostIdValue, options = {}) 
         }, options.signal === undefined ? {} : { signal: options.signal });
     }
     catch (error) {
-        rethrowAbort(error);
-        if (error instanceof RootedDirectoryError) {
-            fail("io-failure", `observation-scope-${error.reason}`, "$observations", { cause: error });
-        }
-        if (error instanceof StableDirectoryReadError) {
-            fail("io-failure", `observation-listing-${error.reason}`, "$observations", { cause: error });
-        }
+        if (error instanceof RootedDirectoryError)
+            failIo("observation-scope", "$observations", error);
+        if (error instanceof StableDirectoryReadError)
+            failIo("observation-listing", "$observations", error);
         throw error;
     }
     return Object.freeze(entries.sort((left, right) => left.resourcePath.localeCompare(right.resourcePath)));
@@ -947,7 +915,8 @@ export async function retireHostHookStageResidue(root, entries, options = {}) {
             retired += 1;
         }
         catch (error) {
-            rethrowAbort(error);
+            if (error instanceof OperationAbortedError)
+                throw error;
         }
     }
     return retired;
@@ -978,10 +947,12 @@ export async function readHostHookObservationRecord(root, hostIdValue, recordId,
     const record = found;
     for (const ref of recordRefs(record)) {
         try {
-            const read = await readDeterministicJsonFile(root, ref, {
+            const read = await readDeterministicJsonFileOrNull(root, ref, {
                 maximumBytes: RECORD_MAXIMUM_BYTES,
                 ...signal,
             });
+            if (read === null)
+                continue;
             const parsed = parseHostHookObservation(parseDeterministicJsonDocument(read.text, "$record"));
             if (parsed.recordId !== recordId || parsed.hostId !== hostId)
                 return null;
@@ -992,9 +963,9 @@ export async function readHostHookObservationRecord(root, hostIdValue, recordId,
             });
         }
         catch (error) {
-            rethrowAbort(error);
-            if (!(error instanceof StableFileReadError) || error.reason !== "not-found")
-                return null;
+            if (error instanceof OperationAbortedError)
+                throw error;
+            return null;
         }
     }
     return null;

@@ -4,15 +4,16 @@ import { WAKEFLOW_CONFIG_SCHEMA } from "../../contracts/generated/configuration/
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_SCHEMA, } from "../../contracts/generated/workspace/maintenance-execution-intent.generated.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
+import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseWakeflowWorkspaceResourceDeclaration, } from "../workspace-resource-declaration.js";
+import { parseWakeflowWorkspaceResourceDeclaration, } from "../../kernel/workspace-resource-declaration.js";
 import { parseWakeflowHostMaintenanceContribution, WakeflowHostMaintenanceContributionError, } from "./wakeflow-host-maintenance-contribution.js";
-import { createWakeflowMaintenanceExecutionPlan, parseWakeflowMaintenanceExecutionPlan, WakeflowMaintenanceExecutionPlanError, } from "./wakeflow-maintenance-execution-plan.js";
+import { createWakeflowMaintenanceExecutionPlan, WakeflowMaintenanceExecutionPlanError, } from "./wakeflow-maintenance-execution-plan.js";
 import { parseWakeflowMaintenanceOperationId, WakeflowMaintenanceOperationIdError, wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
 import { parseWakeflowMaintenanceWriter, WakeflowMaintenanceWriterError, } from "./wakeflow-maintenance-writer.js";
-import { parseWakeflowStaticMaterializationPreview, parseWakeflowStaticMaterializationPreviewRequest, WakeflowStaticMaterializationPreviewError, wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
+import { parseWakeflowStaticMaterializationHostProfiles, parseWakeflowStaticMaterializationPreview, WakeflowStaticMaterializationPreviewError, wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
 /**
  * Wakeflow Workspace / Maintenance：可在进程重启后重建 exact execution 的意图，一次维护唯一落盘的记录。
  *
@@ -27,33 +28,12 @@ import { parseWakeflowStaticMaterializationPreview, parseWakeflowStaticMateriali
  */
 export const WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_ARTIFACT_KIND = "wakeflow-maintenance-execution-intent";
 export const WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Wakeflow maintenance execution intent input is invalid.",
-    json: "Wakeflow maintenance execution intent is not passive JSON data.",
-    schema: "Wakeflow maintenance execution intent does not satisfy its Schema.",
-    operation: "Wakeflow maintenance execution intent operation identity is invalid.",
-    config: "Wakeflow maintenance execution intent desired Config is invalid.",
-    request: "Wakeflow maintenance execution intent Host Profile request is invalid.",
-    plan: "Wakeflow maintenance execution intent plan sources are invalid.",
-    relation: "Wakeflow maintenance execution intent fields are inconsistent.",
-    representation: "Wakeflow maintenance execution intent representation is invalid.",
-};
 /** Maintenance execution intent 准入失败的稳定、脱敏错误。 */
-export class WakeflowMaintenanceExecutionIntentError extends Error {
-    name = "WakeflowMaintenanceExecutionIntentError";
-    code = "wakeflow-maintenance-execution-intent";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowMaintenanceExecutionIntentError extends ModuleError {
+    static code = "wakeflow-maintenance-execution-intent";
 }
+const fail = failWith(WakeflowMaintenanceExecutionIntentError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_SCHEMA, [WAKEFLOW_CONFIG_SCHEMA, WAKEFLOW_SHA256_DIGEST_SCHEMA]);
-function fail(reason, path, cause) {
-    throw new WakeflowMaintenanceExecutionIntentError(reason, path, cause === undefined ? undefined : { cause });
-}
 function normalizeConfig(value) {
     try {
         return parseWakeflowConfig(value);
@@ -109,17 +89,10 @@ function normalizeContribution(value) {
         throw error;
     }
 }
-function normalizedRequest(preview, desiredConfig, currentHostProfileValue, hostProfileValues) {
+/** 盘上读回的 profile 集合：逐个解析并核对集合关系（A-spec R9a：读盘边界保留的那一半）。 */
+function normalizedHostProfiles(currentHostProfileValue, hostProfileValues) {
     try {
-        return parseWakeflowStaticMaterializationPreviewRequest({
-            action: preview.action,
-            // reconcile 与 detach-workspace 的请求不带期望 Config（意图里存的是当前 Config）。
-            desiredConfig: wakeflowStaticMaterializationActionUsesCurrentConfig(preview.action)
-                ? null
-                : desiredConfig,
-            currentHostProfile: currentHostProfileValue,
-            hostProfiles: hostProfileValues,
-        });
+        return parseWakeflowStaticMaterializationHostProfiles(currentHostProfileValue, hostProfileValues);
     }
     catch (error) {
         if (error instanceof WakeflowStaticMaterializationPreviewError) {
@@ -142,9 +115,9 @@ function normalize(wire) {
     const desiredConfig = normalizeConfig(wire.desiredConfig);
     const sharedPreview = normalizePreview(wire.sharedPreview);
     const hostContribution = normalizeContribution(wire.hostContribution);
-    const request = normalizedRequest(sharedPreview, desiredConfig, wire.currentHostProfile, wire.hostProfiles);
-    const hostProfiles = sortedProfiles(request.hostProfiles);
-    const currentHostProfile = request.currentHostProfile;
+    const profiles = normalizedHostProfiles(wire.currentHostProfile, wire.hostProfiles);
+    const hostProfiles = sortedProfiles(profiles.hostProfiles);
+    const currentHostProfile = profiles.currentHostProfile;
     let plan;
     try {
         plan = createWakeflowMaintenanceExecutionPlan(sharedPreview, currentHostProfile, hostContribution);
@@ -213,31 +186,10 @@ export function parseWakeflowMaintenanceExecutionIntent(value) {
     return parseWakeflowMaintenanceExecutionIntentWithPlan(value).intent;
 }
 /**
- * 从已确认计划、原preview请求与resolved desired Config创建恢复意图；`writerValue` 是可选写者戳。
+ * 从已确认计划、原preview请求与resolved desired Config创建恢复意图；`writer` 是可选写者戳。参数都是
+ * 类型化的；三者的关系在这里核对，组好的记录再经本编解码的读取解析一次（构造即读回）。
  */
-export function createWakeflowMaintenanceExecutionIntent(operationIdValue, planValue, requestValue, desiredConfigValue, writerValue) {
-    const writer = normalizeWriter(writerValue, "$writer", "input");
-    let plan;
-    try {
-        plan = parseWakeflowMaintenanceExecutionPlan(planValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceExecutionPlanError) {
-            fail("plan", error.path, error);
-        }
-        throw error;
-    }
-    let request;
-    try {
-        request = parseWakeflowStaticMaterializationPreviewRequest(requestValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowStaticMaterializationPreviewError) {
-            fail("request", "$request", error);
-        }
-        throw error;
-    }
-    const desiredConfig = normalizeConfig(desiredConfigValue);
+export function createWakeflowMaintenanceExecutionIntent(operationId, plan, request, desiredConfig, writer = null) {
     if (request.action !== plan.sharedPreview.action ||
         request.currentHostProfile.hostId !== plan.hostId ||
         (request.action !== "reconcile" &&
@@ -249,7 +201,7 @@ export function createWakeflowMaintenanceExecutionIntent(operationIdValue, planV
     return parseWakeflowMaintenanceExecutionIntent({
         artifactKind: WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_ARTIFACT_KIND,
         schemaVersion: WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_SCHEMA_VERSION,
-        operationId: operationIdValue,
+        operationId,
         desiredConfig: createWakeflowConfigDocumentValue(desiredConfig),
         currentHostProfile: request.currentHostProfile,
         hostProfiles: sortedProfiles(request.hostProfiles),
@@ -260,24 +212,30 @@ export function createWakeflowMaintenanceExecutionIntent(operationIdValue, planV
         ...(writer === null ? {} : { writer }),
     });
 }
+/** 已准入意图的计划：由意图里的计划来源重算（意图读入时已核对过它的摘要）。 */
+function planOf(intent) {
+    try {
+        return createWakeflowMaintenanceExecutionPlan(intent.sharedPreview, intent.currentHostProfile, intent.hostContribution);
+    }
+    catch (error) {
+        if (error instanceof WakeflowMaintenanceExecutionPlanError) {
+            fail("plan", error.path, error);
+        }
+        throw error;
+    }
+}
 /**
  * 做完一步之后的意图：计数加一，其余一字不动。全部做完的意图没有后继。
  */
-export function advanceWakeflowMaintenanceExecutionIntent(value) {
-    const { intent, plan } = parseWakeflowMaintenanceExecutionIntentWithPlan(value);
-    if (intent.completedSteps >= plan.steps.length)
+export function advanceWakeflowMaintenanceExecutionIntent(intent) {
+    if (intent.completedSteps >= planOf(intent).steps.length)
         fail("relation", "$/completedSteps");
-    return parseWakeflowMaintenanceExecutionIntent({
-        ...intentRepresentation(intent),
-        completedSteps: intent.completedSteps + 1,
-    });
+    return Object.freeze({ ...intent, completedSteps: intent.completedSteps + 1 });
 }
-/** 一次准入并重建恢复执行所需的exact plan、无signal request与做到第几步。 */
-export function reconstructWakeflowMaintenanceExecutionFromIntent(value) {
-    const normalized = parseWakeflowMaintenanceExecutionIntentWithPlan(value);
-    const intent = normalized.intent;
+/** 从一份已准入的意图重建恢复执行所需的exact plan、无signal request与做到第几步。 */
+export function reconstructWakeflowMaintenanceExecutionFromIntent(intent) {
     return Object.freeze({
-        plan: normalized.plan,
+        plan: planOf(intent),
         completedSteps: intent.completedSteps,
         request: Object.freeze({
             action: intent.sharedPreview.action,
@@ -287,39 +245,21 @@ export function reconstructWakeflowMaintenanceExecutionFromIntent(value) {
                 : intent.desiredConfig,
             currentHostProfile: intent.currentHostProfile,
             hostProfiles: intent.hostProfiles,
+            signal: undefined,
         }),
     });
 }
 /** 意图里不变部分的语义摘要：计数不进摘要，所以一次维护从头到尾是同一个值。 */
-export function computeWakeflowMaintenanceExecutionIntentDigest(value) {
-    const { completedSteps: _completedSteps, ...immutable } = intentRepresentation(parseWakeflowMaintenanceExecutionIntent(value));
+export function computeWakeflowMaintenanceExecutionIntentDigest(intent) {
+    const { completedSteps: _completedSteps, ...immutable } = intentRepresentation(intent);
     return computeCanonicalJsonSha256Digest(immutable);
 }
 /** 渲染唯一确定性格式化JSON表示。 */
-export function renderWakeflowMaintenanceExecutionIntent(value) {
-    return renderDeterministicJsonDocument(intentRepresentation(parseWakeflowMaintenanceExecutionIntent(value)), "$intent");
-}
-/** 解析磁盘intent并拒绝任何表示漂移。 */
-export function parseWakeflowMaintenanceExecutionIntentDocument(text) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(text, "$intent");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", error.path, error);
-        }
-        throw error;
-    }
-    const intent = parseWakeflowMaintenanceExecutionIntent(json);
-    if (renderWakeflowMaintenanceExecutionIntent(intent) !== text) {
-        fail("representation", "$intent");
-    }
-    return intent;
+export function renderWakeflowMaintenanceExecutionIntent(intent) {
+    return renderDeterministicJsonDocument(intentRepresentation(intent), "$intent");
 }
 /** 为一个operation生成exact intent动态资源声明。 */
-export function createWakeflowMaintenanceIntentResourceDeclaration(operationIdValue) {
-    const operationId = parseWakeflowMaintenanceOperationId(operationIdValue);
+export function createWakeflowMaintenanceIntentResourceDeclaration(operationId) {
     return parseWakeflowWorkspaceResourceDeclaration({
         kind: "WakeflowWorkspaceResourceDeclaration",
         declarationId: `maintenance.transaction-intent.${operationId}`,

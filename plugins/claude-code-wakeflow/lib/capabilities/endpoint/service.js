@@ -14,25 +14,25 @@ import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
-import { afterMutationRefresh } from "../../governance/observation/active-projection-refresh.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
-import { fail } from "../../kernel/error.js";
+import { fail, failIo } from "../../kernel/error.js";
 import { isHelperObservationFileReference, readHelperObservationFile, } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservations, } from "../../kernel/hook-observations.js";
-import { hostRuntimeRootRef, parseWakeflowHostId } from "../../kernel/layout.js";
-import { admitPodWorktreeObservation, candidateWorktreePaths, createPodWorktreeReceipt, findPodWorktreeReceiptByPath, listPodWorktreeReceipts, writePodWorktreeReceipt, } from "../../kernel/pod-worktree-receipts.js";
-import { inspectWorkClaim, releaseWorkClaim, WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS, } from "../../kernel/work-claims.js";
+import { hostRuntimeRootRef } from "../../kernel/layout.js";
+import { admitPodWorktreeObservation, candidateWorktreePaths, createPodWorktreeReceipt, findPodWorktreeReceiptByPath, listPodWorktreeReceipts, writePodWorktreeReceipt, } from "../../governance/pod/pod-worktree-receipts.js";
+import { inspectWorkClaim, releaseWorkClaim, WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS, } from "../../governance/delivery/work-claims.js";
 import { selectWakeflowWindowTransportPort, selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { createWakeflowWindowHostBinding, renderWakeflowWindowHostBinding, } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
-import { createWakeflowWindowHostBindingId } from "../../workspace/window-runtime/wakeflow-window-host-binding-id.js";
+import { createWakeflowWindowHostBindingId } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { createWakeflowWindowHostBindingInStore, inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { parseWakeflowWindowHostHandle, parseWakeflowWindowHostIdentityProfile, WakeflowWindowHostIdentityProfileError, } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
+import { parseWakeflowWindowHostHandle, WakeflowWindowHostIdentityProfileError, } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { compileWakeflowWindowRuntimeDesiredTopology, } from "../../workspace/window-runtime/wakeflow-window-runtime-desired-topology.js";
-import { wakeflowWindowHostBindingRef, wakeflowWindowHostBindingRootRef, } from "../../workspace/window-runtime/wakeflow-window-runtime-paths.js";
+import { wakeflowWindowHostBindingRef, wakeflowWindowHostBindingRootRef, } from "../../workspace/wakeflow-window-runtime-paths.js";
 import { compileWakeflowWindowRuntimeRegisteredProjectionEntry } from "../../workspace/window-runtime/wakeflow-window-runtime-registered-projection.js";
 import { compileWakeflowWindowRuntimeUnregisteredProjectionSet, } from "../../workspace/window-runtime/wakeflow-window-runtime-unregistered-projection.js";
-import { parseWakeflowWorkspaceHostResourceProfile, wakeflowWorkspaceHostLocatorProvider, } from "../../workspace/workspace-host-resource-profile.js";
+import { wakeflowWorkspaceHostLocatorProvider, } from "../../workspace/workspace-host-resource-profile.js";
 import { admitWindowBindingResult, parseWindowBindingRequest, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, } from "./contract.js";
 import { decideEndpointCommand, rejectForeignHandleOwner, } from "./decide.js";
 import { createWindowLocatorRecord, readWindowLocator, retireWindowLocator, writeWindowLocator, } from "./locator-store.js";
@@ -42,37 +42,6 @@ export { WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS };
 const BINDING_MAXIMUM_BYTES = parseByteCount(64 * 1024, "$binding.maximumBytes");
 const BINDING_FILE_MODE = 0o600;
 const RECEIPT_DIRECTORY_MODE = 0o700;
-function admitFacade(facade) {
-    try {
-        const resourceProfile = parseWakeflowWorkspaceHostResourceProfile(facade.resourceProfile);
-        const identityProfile = parseWakeflowWindowHostIdentityProfile(facade.identityProfile);
-        const hostId = parseWakeflowHostId(facade.hostId, "$facade.hostId");
-        if (resourceProfile.hostId !== hostId ||
-            identityProfile.hostId !== hostId ||
-            !resourceProfile.surfaces.windowIdentity ||
-            typeof facade.renderLaunchInstructions !== "function") {
-            fail("unexpected", "host-facade", "$facade");
-        }
-        return Object.freeze({
-            hostId,
-            resourceProfile,
-            // 传输表随门面进来（ADR-0025 D1）：openContext 按配置从它选出本工作区的 profile 与端口。
-            ...(facade.transports === undefined ? {} : { transports: facade.transports }),
-            ...(facade.windowTransport === undefined ? {} : { windowTransport: facade.windowTransport }),
-            identityProfile,
-            renderLaunchInstructions: facade.renderLaunchInstructions,
-            ...(typeof facade.renderLaunchValues === "function"
-                ? { renderLaunchValues: facade.renderLaunchValues }
-                : {}),
-        });
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostIdentityProfileError) {
-            fail("unexpected", "host-facade", "$facade", { cause: error });
-        }
-        throw error;
-    }
-}
 /**
  * 按配置选出这个工作区的窗口传输端口（open-items L6）。门面没有给出端口，或端口的传输与选出的 profile
  * 推导出的定位子提供者（ADR-0025 D2）不是同一个，都是组合根的合同违背——两个值都来自宿主，这里只核对
@@ -100,9 +69,7 @@ function mapBindingStoreError(error) {
         if (error.reason === "recovery-required") {
             fail("recovery-required", "binding-store", "$request.windowId", { cause: error });
         }
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
-        fail("io-failure", `binding-${error.reason}`, "$request.windowId", { cause: error });
+        failIo("binding", "$request.windowId", error);
     }
     throw error;
 }
@@ -112,8 +79,6 @@ async function readConfigSnapshot(root, signal) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             failWakeflowConfigAuthority(error);
         }
         throw error;
@@ -611,7 +576,7 @@ async function refreshLocator(context, window, binding, observation) {
 async function refreshProjection(context, entry, binding) {
     const target = binding === null
         ? entry
-        : compileWakeflowWindowRuntimeRegisteredProjectionEntry(context.facade.resourceProfile, context.facade.identityProfile, entry.projection, binding);
+        : compileWakeflowWindowRuntimeRegisteredProjectionEntry(context.facade.resourceProfile, entry.projection, binding);
     return publishProjectionDocument(context.root, {
         resourceRef: target.resourceRef,
         document: target.document,
@@ -723,7 +688,7 @@ async function applyReplace(context, store, window, current, request, loaded) {
         ...launchFactsFor(context, observation),
     }, context.facade.identityProfile);
     try {
-        await replaceFileAtomically(context.root, bindingRef, encodeUtf8(renderWakeflowWindowHostBinding(replacement, context.facade.identityProfile), "$binding"), {
+        await replaceFileAtomically(context.root, bindingRef, encodeUtf8(renderWakeflowWindowHostBinding(replacement), "$binding"), {
             mode: BINDING_FILE_MODE,
             expected: {
                 resourcePath: source.resourcePath,
@@ -735,9 +700,8 @@ async function applyReplace(context, store, window, current, request, loaded) {
         });
     }
     catch (error) {
-        if (error instanceof DurableAtomicFileWriteError) {
-            fail("io-failure", `binding-replace-${error.reason}`, "$request.windowId", { cause: error });
-        }
+        if (error instanceof DurableAtomicFileWriteError)
+            failIo("binding-replace", "$request.windowId", error);
         throw error;
     }
     const summary = await recordWorktree(context, replacement, worktree, observation.observedAt);
@@ -759,9 +723,8 @@ async function applyDecommission(context, window, current) {
         });
     }
     catch (error) {
-        if (error instanceof ExactRegularFileUnlinkError) {
-            fail("io-failure", `binding-retire-${error.reason}`, "$request.windowId", { cause: error });
-        }
+        if (error instanceof ExactRegularFileUnlinkError)
+            failIo("binding-retire", "$request.windowId", error);
         throw error;
     }
     return Object.freeze({ disposition: "decommissioned", binding: null, worktree: null });
@@ -874,11 +837,8 @@ async function writeClaimReleaseReceipt(context, claim, loaded, request) {
         if (error instanceof DurableAtomicFileWriteError && error.reason === "target-exists")
             return;
         if (error instanceof DurableAtomicFileWriteError ||
-            error instanceof DurableDirectoryMaterializationError) {
-            fail("io-failure", `claim-release-receipt-${error.reason}`, "$request.windowId", {
-                cause: error,
-            });
-        }
+            error instanceof DurableDirectoryMaterializationError)
+            failIo("claim-release-receipt", "$request.windowId", error);
         throw error;
     }
 }
@@ -991,8 +951,7 @@ async function executeOperation(context, request) {
     });
 }
 /** 执行一次公共窗口绑定操作。 */
-export async function executeWindowBindingRequest(facadeValue, value, options = {}) {
-    const facade = admitFacade(facadeValue);
+export async function executeWindowBindingRequest(facade, value, options = {}) {
     return runCommandShell({
         scope: ({ input }) => (input.operation === "inspect" ? "read" : "shared"),
         tool: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,

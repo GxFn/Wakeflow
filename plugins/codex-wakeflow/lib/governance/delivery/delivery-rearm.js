@@ -8,9 +8,10 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../con
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { MAXIMUM_WORK_CLAIM_GENERATION } from "../../kernel/work-claims.js";
+import { MAXIMUM_WORK_CLAIM_GENERATION } from "./work-claims.js";
 /**
  * Wakeflow Governance / Delivery：同一信封在 rejected-before-send 之后的新代际。
  *
@@ -21,25 +22,10 @@ const REARM_KIND = "WakeflowDeliveryRearm";
 const REARM_SCHEMA_VERSION = 1;
 /** 同一信封允许的最多 rearm 次数；超过必须重新准备新信封。由内核的声明代际上限派生：代际 1 加三次 rearm。 */
 export const DELIVERY_REARM_LIMIT = MAXIMUM_WORK_CLAIM_GENERATION - 1;
-const ERROR_MESSAGES = {
-    json: "Delivery Rearm is not passive JSON data.",
-    schema: "Delivery Rearm does not satisfy its Schema.",
-    identifier: "Delivery Rearm contains an invalid identity.",
-    digest: "Delivery Rearm contains an invalid or inconsistent digest.",
-    time: "Delivery Rearm contains an invalid time.",
-    relation: "Delivery Rearm generations or fences are inconsistent.",
-};
-export class DeliveryRearmError extends Error {
-    name = "DeliveryRearmError";
-    code = "wakeflow-delivery-rearm";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DeliveryRearmError extends ModuleError {
+    static code = "wakeflow-delivery-rearm";
 }
+const fail = failWith(DeliveryRearmError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_REARM_SCHEMA, [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
@@ -47,9 +33,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_REARM_SC
     WAKEFLOW_TASK_PACKAGE_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new DeliveryRearmError(reason, path, cause === undefined ? undefined : { cause });
-}
 function id(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);

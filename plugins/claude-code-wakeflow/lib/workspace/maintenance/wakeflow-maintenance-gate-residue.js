@@ -1,10 +1,9 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
 import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesInDirectory, } from "../../foundation/filesystem/durable-atomic-file-stage-recovery.js";
-import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "./wakeflow-maintenance-resource-catalog.js";
+import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
 import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "./wakeflow-workspace-core-layout-inspection.js";
 const ERROR_MESSAGES = {
-    aborted: "Wakeflow maintenance gate residue retirement was aborted.",
     changed: "Wakeflow maintenance gate residue changed after it was observed.",
     unretired: "Wakeflow maintenance gate residue could not be retired.",
 };
@@ -28,8 +27,6 @@ async function observe(root, options) {
     catch (error) {
         if (!(error instanceof WakeflowWorkspaceCoreLayoutInspectionError))
             throw error;
-        if (error.reason === "aborted")
-            fail("aborted");
         // 读不出来不是证据：这份计划不出现，原有的预览照它自己的方式报告。
         return null;
     }
@@ -70,9 +67,8 @@ export async function retireWakeflowMaintenanceGateResidue(root, expected, optio
     catch (error) {
         if (error instanceof WakeflowMaintenanceGateResidueError)
             throw error;
-        if (error instanceof DurableAtomicFileStageRecoveryError) {
-            fail(error.reason === "aborted" ? "aborted" : "unretired");
-        }
+        if (error instanceof DurableAtomicFileStageRecoveryError)
+            fail("unretired");
         throw error;
     }
 }

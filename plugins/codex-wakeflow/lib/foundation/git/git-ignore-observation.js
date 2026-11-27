@@ -1,10 +1,8 @@
 import { Buffer } from "node:buffer";
-import { types } from "node:util";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../data/passive-own-data.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "../filesystem/portable-resource-path.js";
-import { RootedDirectory, RootedDirectoryError } from "../filesystem/rooted-directory.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { RootedDirectoryError } from "../filesystem/rooted-directory.js";
 import { decodeUtf8, Utf8Error } from "../text/utf8.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { GitReadOnlyProcessError, runGitReadOnly } from "./git-read-only-process.js";
 /**
  * Wakeflow Foundation / Git：根作用域 Git ignore 语义观察。
@@ -21,98 +19,26 @@ const GIT_IGNORE_OBSERVATION_LIMITS = Object.freeze({
     maximumProbePaths: 512,
     maximumInputBytes: 256 * 1024,
 });
-const ERROR_MESSAGES = {
-    input: "Git ignore observation input is invalid.",
-    "root-scope": "Git ignore observation could not establish its rooted scope.",
-    "git-unavailable": "Git ignore observation could not start Git.",
-    "query-failure": "Git ignore observation query failed.",
-    timeout: "Git ignore observation exceeded its execution deadline.",
-    "output-limit": "Git ignore observation exceeded its output budget.",
-    protocol: "Git ignore observation returned an invalid machine record.",
-    aborted: "Git ignore observation was aborted.",
-};
 /** Git ignore 观察失败的稳定、脱敏错误。 */
-export class GitIgnoreObservationError extends Error {
-    name = "GitIgnoreObservationError";
-    code = "wakeflow-git-ignore-observation";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class GitIgnoreObservationError extends ModuleError {
+    static code = "wakeflow-git-ignore-observation";
 }
-function fail(reason, path, cause) {
-    throw new GitIgnoreObservationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value, path) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof RootedDirectory)) {
-        fail("input", path);
-    }
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const keys = Object.keys(record);
-    if (keys.some((key) => key !== "signal") ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        signal: record.signal,
-    });
-}
-function parseProbePaths(value) {
-    let members;
-    try {
-        members = parseDenseArray(value, GIT_IGNORE_OBSERVATION_LIMITS.maximumProbePaths, "$probePaths");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$probePaths", error);
-        throw error;
-    }
-    if (members.length === 0)
+const fail = failWith(GitIgnoreObservationError);
+/**
+ * 路径条数与送进 Git 标准输入的总字节数有上限（容量，不是类型检查）；路径本身是类型化的资源路径，
+ * 不再逐个复验。
+ */
+function assertProbeCapacity(probePaths) {
+    if (probePaths.length > GIT_IGNORE_OBSERVATION_LIMITS.maximumProbePaths) {
         fail("input", "$probePaths");
-    const seen = new Set();
-    const paths = [];
+    }
     let inputBytes = 0;
-    for (const [index, member] of members.entries()) {
-        let path;
-        try {
-            path = parsePortableResourcePath(member, `$probePaths/${index}`);
-        }
-        catch (error) {
-            if (error instanceof PortableResourcePathError) {
-                fail("input", `$probePaths/${index}`, error);
-            }
-            throw error;
-        }
-        if (seen.has(path))
-            fail("input", `$probePaths/${index}`);
-        seen.add(path);
+    for (const path of probePaths) {
         inputBytes += Buffer.byteLength(path, "utf8") + 1;
         if (inputBytes > GIT_IGNORE_OBSERVATION_LIMITS.maximumInputBytes) {
             fail("input", "$probePaths");
         }
-        paths.push(path);
     }
-    return Object.freeze(paths);
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$options.signal");
 }
 async function assertRootCurrent(root, path) {
     try {
@@ -214,26 +140,23 @@ function parseOutput(result, probePaths) {
 /**
  * 以一次批量、只读 Git 调用观察全部路径，并返回与输入顺序一一对应的最终模式判定。
  */
-export async function observeGitIgnorePaths(rootValue, probePathValues, optionsValue) {
-    return observeGitIgnorePathsInWorkTreeInternal(rootValue, rootValue, probePathValues, optionsValue, "$root", "$root");
+export async function observeGitIgnorePaths(rootValue, probePaths, options = {}) {
+    return observeGitIgnorePathsInWorkTreeInternal(rootValue, rootValue, probePaths, options, "$root", "$root");
 }
-async function observeGitIgnorePathsInWorkTreeInternal(repositoryRootValue, workTreeRootValue, probePathValues, optionsValue, repositoryRootPath, workTreeRootPath) {
-    assertRoot(repositoryRootValue, repositoryRootPath);
-    assertRoot(workTreeRootValue, workTreeRootPath);
-    const options = parseOptions(optionsValue);
-    assertNotAborted(options.signal);
-    const probePaths = parseProbePaths(probePathValues);
+async function observeGitIgnorePathsInWorkTreeInternal(repositoryRootValue, workTreeRootValue, probePaths, options, repositoryRootPath, workTreeRootPath) {
+    throwIfAborted(options.signal);
+    assertProbeCapacity(probePaths);
     await assertRootCurrent(repositoryRootValue, repositoryRootPath);
     if (workTreeRootValue !== repositoryRootValue) {
         await assertRootCurrent(workTreeRootValue, workTreeRootPath);
     }
-    assertNotAborted(options.signal);
+    throwIfAborted(options.signal);
     const result = await runGitCheckIgnore(repositoryRootValue, workTreeRootValue, probePaths, options.signal);
     await assertRootCurrent(repositoryRootValue, repositoryRootPath);
     if (workTreeRootValue !== repositoryRootValue) {
         await assertRootCurrent(workTreeRootValue, workTreeRootPath);
     }
-    assertNotAborted(options.signal);
+    throwIfAborted(options.signal);
     return parseOutput(result, probePaths);
 }
 /**
@@ -242,6 +165,6 @@ async function observeGitIgnorePathsInWorkTreeInternal(repositoryRootValue, work
  * 该入口仍只执行 `check-ignore --no-index`。它用于验证尚未发布的 worktree 候选，
  * 不会把 workTreeRoot 注册为 Git worktree，也不读取或修改 index。
  */
-export async function observeGitIgnorePathsInWorkTree(repositoryRootValue, workTreeRootValue, probePathValues, optionsValue) {
-    return observeGitIgnorePathsInWorkTreeInternal(repositoryRootValue, workTreeRootValue, probePathValues, optionsValue, "$repositoryRoot", "$workTreeRoot");
+export async function observeGitIgnorePathsInWorkTree(repositoryRootValue, workTreeRootValue, probePaths, options = {}) {
+    return observeGitIgnorePathsInWorkTreeInternal(repositoryRootValue, workTreeRootValue, probePaths, options, "$repositoryRoot", "$workTreeRoot");
 }

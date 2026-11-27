@@ -5,10 +5,11 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../con
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "./wakeflow-window-host-binding-id.js";
-import { parseWakeflowWindowHostHandle, parseWakeflowWindowHostIdentityProfile, WakeflowWindowHostIdentityProfileError, } from "./wakeflow-window-host-identity-profile.js";
+import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
+import { parseWakeflowWindowHostHandle, WakeflowWindowHostIdentityProfileError, } from "./wakeflow-window-host-identity-profile.js";
 /**
  * Wakeflow Workspace / Window Runtime：私有 Window Host Binding 权威记录。
  *
@@ -22,30 +23,12 @@ import { parseWakeflowWindowHostHandle, parseWakeflowWindowHostIdentityProfile, 
  */
 const WAKEFLOW_WINDOW_HOST_BINDING_KIND = "WakeflowWindowHostBinding";
 const WAKEFLOW_WINDOW_HOST_BINDING_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Window Host Binding is not passive JSON data.",
-    schema: "Window Host Binding does not satisfy its portable Schema.",
-    profile: "Window Host Binding does not belong to the supplied Host Identity Profile.",
-    handle: "Window Host Binding contains an invalid current-host handle.",
-    time: "Window Host Binding contains an invalid UTC instant.",
-    representation: "Window Host Binding bytes are not deterministic.",
-};
 /** Window Host Binding 准入失败的稳定、脱敏错误。 */
-export class WakeflowWindowHostBindingError extends Error {
-    name = "WakeflowWindowHostBindingError";
-    code = "wakeflow-window-host-binding";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWindowHostBindingError extends ModuleError {
+    static code = "wakeflow-window-host-binding";
 }
+const fail = failWith(WakeflowWindowHostBindingError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA]);
-function fail(reason, path, cause) {
-    throw new WakeflowWindowHostBindingError(reason, path, cause === undefined ? undefined : { cause });
-}
 function typedId(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
@@ -99,17 +82,6 @@ function instant(value, path) {
         throw error;
     }
 }
-function identityProfile(value) {
-    try {
-        return parseWakeflowWindowHostIdentityProfile(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostIdentityProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
-}
 function opaqueHandle(profile, value) {
     try {
         return parseWakeflowWindowHostHandle(profile, value);
@@ -121,8 +93,11 @@ function opaqueHandle(profile, value) {
         throw error;
     }
 }
-/** 对任意值执行Schema、当前宿主handle、类型化身份和审计时间准入。 */
-export function parseWakeflowWindowHostBinding(value, identityProfileValue) {
+/**
+ * 对任意值执行Schema、当前宿主handle、类型化身份和审计时间准入。宿主画像是类型化的当前宿主常量；
+ * 记录里的宿主与它的关系在这里核对。
+ */
+export function parseWakeflowWindowHostBinding(value, profile) {
     let json;
     try {
         json = parseJsonValue(value, "$binding");
@@ -136,7 +111,6 @@ export function parseWakeflowWindowHostBinding(value, identityProfileValue) {
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
-    const profile = identityProfile(identityProfileValue);
     if (wire.hostId !== profile.hostId)
         fail("profile", "$/hostId");
     const observedAt = instant(wire.source.observedAt, "$/source/observedAt");
@@ -159,8 +133,8 @@ export function parseWakeflowWindowHostBinding(value, identityProfileValue) {
         registeredAt,
     });
 }
-/** 从已准入字段创建一份完整 Binding 记录。 */
-export function createWakeflowWindowHostBinding(input, identityProfileValue) {
+/** 从已准入字段创建一份完整 Binding 记录（编解码自己的一次构造解析）。 */
+export function createWakeflowWindowHostBinding(input, identityProfile) {
     return parseWakeflowWindowHostBinding({
         kind: WAKEFLOW_WINDOW_HOST_BINDING_KIND,
         schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_VERSION,
@@ -176,14 +150,17 @@ export function createWakeflowWindowHostBinding(input, identityProfileValue) {
         },
         ...(input.launch === undefined ? {} : { launch: input.launch }),
         registeredAt: input.registeredAt,
-    }, identityProfileValue);
+    }, identityProfile);
 }
-/** 渲染唯一确定性 JSON 文档；文件权限由 Binding store 固定为 0600。 */
-export function renderWakeflowWindowHostBinding(value, identityProfileValue) {
-    return renderDeterministicJsonDocument(parseWakeflowWindowHostBinding(value, identityProfileValue), "$windowHostBinding");
+/**
+ * 渲染唯一确定性 JSON 文档；文件权限由 Binding store 固定为 0600。记录是本编解码签发的类型化值，
+ * 不再复验；读回时文档解析做完整准入与往返核对。
+ */
+export function renderWakeflowWindowHostBinding(binding) {
+    return renderDeterministicJsonDocument(binding, "$windowHostBinding");
 }
 /** 解析确定性 JSON 文档并拒绝任何等价但非规范字节。 */
-export function parseWakeflowWindowHostBindingDocument(text, identityProfileValue) {
+export function parseWakeflowWindowHostBindingDocument(text, identityProfile) {
     let json;
     try {
         json = parseDeterministicJsonDocument(text, "$windowHostBinding");
@@ -194,7 +171,7 @@ export function parseWakeflowWindowHostBindingDocument(text, identityProfileValu
         }
         throw error;
     }
-    const binding = parseWakeflowWindowHostBinding(json, identityProfileValue);
+    const binding = parseWakeflowWindowHostBinding(json, identityProfile);
     if (renderDeterministicJsonDocument(binding, "$windowHostBinding") !== text) {
         fail("representation", "$windowHostBinding");
     }

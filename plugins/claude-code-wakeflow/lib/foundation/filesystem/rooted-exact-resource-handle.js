@@ -1,67 +1,21 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { open as openFileHandle } from "node:fs/promises";
-import { types } from "node:util";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
-import { RootedDirectoryError, isRootedDirectory, } from "./rooted-directory.js";
-const ERROR_MESSAGES = {
-    input: "Rooted exact resource handle input is invalid.",
-    "root-scope": "Rooted exact resource could not establish its root scope.",
-    "resource-not-found": "Rooted exact resource does not exist.",
-    "resource-symlink": "Rooted exact resource cannot be a symbolic link.",
-    "resource-kind": "Rooted exact resource has a disallowed node kind.",
-    "resource-open-failure": "Rooted exact resource could not be opened safely.",
-    "resource-changed": "Rooted exact resource no longer matches its admission.",
-    "sync-failure": "Rooted exact resource could not be synchronized safely.",
-    closed: "Rooted exact resource handle is already closed.",
-    "close-failure": "Rooted exact resource handle could not be closed safely.",
-};
+import { RootedDirectoryError, } from "./rooted-directory.js";
 /**
  * RootedExactResourceHandle 的稳定错误。
  *
  * 错误不回显根目录、资源、绝对路径、预期节点、当前节点、系统调用或原因链。
  */
-export class RootedExactResourceHandleError extends Error {
-    name = "RootedExactResourceHandleError";
-    code = "wakeflow-rooted-exact-resource-handle";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class RootedExactResourceHandleError extends ModuleError {
+    static code = "wakeflow-rooted-exact-resource-handle";
 }
 function normalizeErrorPath(value) {
     return typeof value === "string" && value.length > 0 ? value : "$resourcePath";
 }
-function fail(reason, path, cause) {
-    throw new RootedExactResourceHandleError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseExpectedNode(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value)) {
-        fail("input", "$expectedNode");
-    }
-    try {
-        if (!sameFileNodeSnapshot(value, value)) {
-            fail("input", "$expectedNode");
-        }
-    }
-    catch (error) {
-        if (error instanceof FileNodeSnapshotError) {
-            fail("input", "$expectedNode", error);
-        }
-        throw error;
-    }
-    return value;
-}
+const fail = failWith(RootedExactResourceHandleError);
 function admitResourceKind(node, admission, errorPath) {
     if (node.kind === "symbolic-link") {
         fail("resource-symlink", errorPath);
@@ -165,10 +119,9 @@ export class RootedExactResourceHandle {
         return RootedExactResourceHandle.#open(root, resourcePath, expectedNode, "file-or-directory", errorPath);
     }
     static async #open(root, resourcePath, expectedNode, admission, requestedErrorPath) {
-        assertRoot(root);
         const errorPath = normalizeErrorPath(requestedErrorPath);
-        const expected = parseExpectedNode(expectedNode);
-        const initial = await inspectInitialResource(root, resourcePath, expected, admission, errorPath);
+        // 预期按值与观察到的节点比较：调用方给的是本层签发的快照，形状不再复验。
+        const initial = await inspectInitialResource(root, resourcePath, expectedNode, admission, errorPath);
         const flags = requiredOpenFlags(initial.kind, errorPath);
         let handle;
         try {
@@ -290,5 +243,31 @@ export class RootedExactResourceHandle {
     }
     async [Symbol.asyncDispose]() {
         await this.close();
+    }
+}
+/** 调用一次指定资源句柄：本类的错误交给 `translate` 抛出调用方自己的错误，别的错误原样上抛。 */
+export async function translateExactResourceHandleError(run, translate) {
+    try {
+        return await run();
+    }
+    catch (error) {
+        if (error instanceof RootedExactResourceHandleError)
+            translate(error);
+        throw error;
+    }
+}
+/**
+ * 关闭指定资源句柄：成功返回 `undefined`；本类的错误由 `describe` 换成调用方自己的错误后返回，
+ * 是否成为主错误由调用方决定；别的错误原样上抛。
+ */
+export async function closeExactResourceHandle(resource, describe) {
+    try {
+        await resource.close();
+        return undefined;
+    }
+    catch (error) {
+        if (error instanceof RootedExactResourceHandleError)
+            return describe(error);
+        throw error;
     }
 }

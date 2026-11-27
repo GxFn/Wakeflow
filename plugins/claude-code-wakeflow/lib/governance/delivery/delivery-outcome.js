@@ -8,6 +8,7 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../con
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 /**
@@ -22,24 +23,10 @@ const OUTCOME_KIND = "WakeflowDeliveryOutcome";
 const OUTCOME_SCHEMA_VERSION = 1;
 /** ambiguous 静默阈值：签发后十分钟无落地记录即 silent（ADR-0012 未决数值，先作常量；status 的 policy 段原样报告）。 */
 export const DELIVERY_LANDING_SILENCE_MILLISECONDS = 10 * 60 * 1000;
-const ERROR_MESSAGES = {
-    json: "Delivery Outcome is not passive JSON data.",
-    schema: "Delivery Outcome does not satisfy its Schema.",
-    identifier: "Delivery Outcome contains an invalid identity.",
-    digest: "Delivery Outcome contains an invalid or inconsistent digest.",
-    time: "Delivery Outcome contains an invalid time.",
-};
-export class DeliveryOutcomeError extends Error {
-    name = "DeliveryOutcomeError";
-    code = "wakeflow-delivery-outcome";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DeliveryOutcomeError extends ModuleError {
+    static code = "wakeflow-delivery-outcome";
 }
+const fail = failWith(DeliveryOutcomeError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_OUTCOME_SCHEMA, [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
@@ -47,9 +34,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_OUTCOME_
     WAKEFLOW_TASK_PACKAGE_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new DeliveryOutcomeError(reason, path, cause === undefined ? undefined : { cause });
-}
 function id(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);

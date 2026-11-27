@@ -22,8 +22,6 @@ function mapStageError(error) {
         throw error;
     if (error instanceof DurableAtomicFileStageRecoveryError ||
         error instanceof DemandStageResidueError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         fail("recovery-required", "$stage");
     }
     if (error instanceof DemandFileEventStoreError ||
@@ -31,13 +29,9 @@ function mapStageError(error) {
         error instanceof DemandEventSourcingRepositoryError ||
         error instanceof DemandEventSourcingCommandHandlerError ||
         error instanceof DemandEventSourcingRootInventoryError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         fail("conflict", "$stage");
     }
     if (error instanceof DurableDirectoryMaterializationError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         fail("operation-failure", "$stage/directories", "unknown", error);
     }
     throw error;
@@ -151,26 +145,19 @@ export async function publishDemandStage(root, transaction, signal) {
     }
     catch (error) {
         if (error instanceof DurableResourceRenameError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
-            if (error.reason === "commit-uncertain" ||
-                error.reason === "durability-failure" ||
-                error.reason === "close-failure") {
+            if (error.commitUncertain)
                 fail("recovery-required", "$stage");
-            }
             fail("conflict", "$stage");
         }
         throw error;
     }
 }
-/** 读回 final 失败：本模块自己的错误原样抛；根权威读不出按中止与冲突归类；其余原样抛。 */
+/** 读回 final 失败：本模块自己的错误原样抛；根权威读不出归为冲突；其余原样抛。 */
 function rethrowFinalLoadError(error) {
     if (error instanceof DemandEventSourcingPublicationServiceError) {
         throw error;
     }
     if (error instanceof DemandEventSourcingRootAuthorityError) {
-        if (error.reason === "aborted")
-            fail("aborted", "$signal");
         fail("conflict", "$demandRoot");
     }
     throw error;

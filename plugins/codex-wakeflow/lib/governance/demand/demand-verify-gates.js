@@ -5,8 +5,9 @@ import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { inspectWorkClaim } from "../../kernel/work-claims.js";
+import { inspectWorkClaim } from "../delivery/work-claims.js";
 import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "../evidence/managed-evidence-manifest.js";
 import { managedEvidenceManifestRef, managedEvidencePayloadRootRef, } from "../evidence/managed-evidence-resource-paths.js";
 import { inspectLedgerAuthorityLayout } from "../ledger/ledger-authority-layout.js";
@@ -45,15 +46,15 @@ async function guarded(name, probe) {
         return await probe();
     }
     catch (error) {
+        // 中止不是门的失败：照常上抛，剩下的门也不再白跑。
+        if (error instanceof OperationAbortedError)
+            throw error;
         const reason = typeof error === "object" &&
             error !== null &&
             "reason" in error &&
             typeof error.reason === "string"
             ? error.reason
             : "error";
-        // 中止不是门的失败：照常上抛，剩下的门也不再白跑。
-        if (reason === "aborted")
-            throw error;
         return gate(name, "unavailable", reason);
     }
 }
@@ -111,9 +112,8 @@ async function payloadFileMismatch(input, evidenceId, payloadRoot, file) {
         })).bytes;
     }
     catch (error) {
-        if (error instanceof StableFileReadError && error.reason !== "aborted") {
+        if (error instanceof StableFileReadError)
             return `${evidenceId}:${file.ref}`;
-        }
         throw error;
     }
     const matches = bytes.byteLength === file.bytes && computeSha256Digest(bytes, "$evidence") === file.digest;

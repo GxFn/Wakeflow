@@ -1,13 +1,11 @@
-import { types } from "node:util";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { ownedByAnotherUser } from "../node/current-user.js";
 import { computeDurableAtomicFileStageTargetDigest, DurableAtomicFileStageAddressError, hasDurableAtomicFileStagePrefix, parseDurableAtomicFileStageFileName, readDurableAtomicFileStageOwnerState, } from "./durable-atomic-file-stage-address.js";
 import { DURABLE_ATOMIC_FILE_MAXIMUM_BYTES } from "./durable-atomic-file-write-contract.js";
 import { DurableRegularFileSettlementError, settleRegularFileDurability, } from "./durable-regular-file-settlement.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "./exact-regular-file-unlink.js";
 import { sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
-import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "./portable-resource-path.js";
-import { isRootedDirectory } from "./rooted-directory.js";
+import { parsePortableResourcePath, splitPortableResourcePath, } from "./portable-resource-path.js";
 import { readStableResourceDirectory, readStableRootDirectory, StableDirectoryReadError, } from "./stable-directory-read.js";
 import { readStableFileDigest, StableFileReadError } from "./stable-file-read.js";
 /**
@@ -20,58 +18,10 @@ import { readStableFileDigest, StableFileReadError } from "./stable-file-read.js
  */
 const DURABLE_ATOMIC_FILE_STAGE_MAXIMUM_ENTRIES = 100_000;
 const DURABLE_ATOMIC_FILE_STAGE_MAXIMUM_TARGET_SCOPE = 1_024;
-const ERROR_MESSAGES = {
-    input: "Durable atomic file stage recovery input is invalid.",
-    "root-scope": "Atomic file stage recovery lost its rooted scope.",
-    directory: "Atomic file stage recovery parent directory is unavailable.",
-    capacity: "Atomic file stage recovery inventory exceeds its bounded capacity.",
-    inventory: "Atomic file stage recovery found an invalid reserved stage name.",
-    "node-policy": "Atomic file stage recovery found an unsafe stage node.",
-    "target-scope": "Atomic file stage recovery found a stage outside its admitted targets.",
-    "target-conflict": "Atomic file stage recovery cannot prove its published target.",
-    busy: "Atomic file stage recovery inventory changed during observation.",
-    "cleanup-required": "Atomic file stage recovery could not retire an exact stage.",
-    aborted: "Atomic file stage recovery was aborted before its next mutation.",
-    "operation-failure": "Atomic file stage recovery failed.",
-};
-export class DurableAtomicFileStageRecoveryError extends Error {
-    name = "DurableAtomicFileStageRecoveryError";
-    code = "wakeflow-durable-atomic-file-stage-recovery";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DurableAtomicFileStageRecoveryError extends ModuleError {
+    static code = "wakeflow-durable-atomic-file-stage-recovery";
 }
-function fail(reason, path, cause) {
-    throw new DurableAtomicFileStageRecoveryError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({ signal: record.signal });
-}
+const fail = failWith(DurableAtomicFileStageRecoveryError);
 function assertCurrentOwner(node, path) {
     if (ownedByAnotherUser(node.userId)) {
         fail("node-policy", path);
@@ -88,50 +38,24 @@ function assertStageNode(stage, index) {
     }
     assertCurrentOwner(entry.node, `$stages/${index}`);
 }
-function parseDirectoryRef(value) {
-    if (value === null)
-        return null;
-    try {
-        return parsePortableResourcePath(value, "$directoryResourcePath");
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError) {
-            fail("input", "$directoryResourcePath", error);
-        }
-        throw error;
-    }
-}
 function parentDirectoryRef(resourcePath) {
     const segments = splitPortableResourcePath(resourcePath);
     return segments.length === 1 ? null : parsePortableResourcePath(segments.slice(0, -1).join("/"));
 }
-function parseTargetScope(value) {
-    let values;
-    try {
-        values = parseDenseArray(value, DURABLE_ATOMIC_FILE_STAGE_MAXIMUM_TARGET_SCOPE, "$targetResourcePaths");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            fail("input", "$targetResourcePaths", error);
-        }
-        throw error;
-    }
-    if (values.length === 0)
+/**
+ * 目标集合的范围：非空且有上限、不重复、同一个父目录——这几条是元素之间的关系，类型表达不了，
+ * 所以留着；目标摘要的计算拒绝占用暂存保留前缀的名字，路径与数组本身是类型化的。
+ */
+function targetScopeOf(resourcePaths) {
+    const [first] = resourcePaths;
+    if (first === undefined ||
+        resourcePaths.length > DURABLE_ATOMIC_FILE_STAGE_MAXIMUM_TARGET_SCOPE) {
         fail("input", "$targetResourcePaths");
+    }
     const paths = [];
     const seen = new Set();
     const targetDigests = new Set();
-    for (const [index, value] of values.entries()) {
-        let resourcePath;
-        try {
-            resourcePath = parsePortableResourcePath(value, `$targetResourcePaths/${index}`);
-        }
-        catch (error) {
-            if (error instanceof PortableResourcePathError) {
-                fail("input", `$targetResourcePaths/${index}`, error);
-            }
-            throw error;
-        }
+    for (const [index, resourcePath] of resourcePaths.entries()) {
         if (seen.has(resourcePath)) {
             fail("input", `$targetResourcePaths/${index}`);
         }
@@ -147,7 +71,7 @@ function parseTargetScope(value) {
             throw error;
         }
     }
-    const directoryResourcePath = parentDirectoryRef(paths[0]);
+    const directoryResourcePath = parentDirectoryRef(first);
     if (paths.some((path) => parentDirectoryRef(path) !== directoryResourcePath)) {
         fail("input", "$targetResourcePaths");
     }
@@ -168,8 +92,6 @@ async function readDirectory(root, directoryResourcePath, signal) {
     }
     catch (error) {
         if (error instanceof StableDirectoryReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "too-many-entries")
                 fail("capacity", "$directory", error);
             if (error.reason === "root-scope")
@@ -267,8 +189,6 @@ async function assertPublishedTarget(root, stage, target, signal) {
     }
     catch (error) {
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("target-conflict", "$target", error);
         }
         throw error;
@@ -284,8 +204,6 @@ async function assertPublishedTarget(root, stage, target, signal) {
     }
     catch (error) {
         if (error instanceof DurableRegularFileSettlementError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("target-conflict", "$target", error);
         }
         throw error;
@@ -300,8 +218,6 @@ async function retireStage(root, stage, signal) {
     }
     catch (error) {
         if (error instanceof ExactRegularFileUnlinkError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("cleanup-required", "$stage", error);
         }
         throw error;
@@ -356,27 +272,20 @@ async function recoverDirectoryStages(root, directoryResourcePath, signal, targe
     });
 }
 /** 清理指定父目录内所有安全且不再活动的自描述原子暂存文件。 */
-export async function recoverDurableAtomicFileStagesInDirectory(root, directoryResourcePathValue, options) {
-    assertRoot(root);
-    const directoryResourcePath = parseDirectoryRef(directoryResourcePathValue);
-    const { signal } = parseOptions(options);
-    return recoverDirectoryStages(root, directoryResourcePath, signal, null, "ignore");
+export async function recoverDurableAtomicFileStagesInDirectory(root, directoryResourcePath, options = {}) {
+    return recoverDirectoryStages(root, directoryResourcePath, options.signal, null, "ignore");
 }
 /**
  * 只在一组同父目录目标的闭合集合内恢复 stage；发现其他目标 stage 时不执行任何退休。
  */
-export async function recoverDurableAtomicFileStagesForTargets(root, targetResourcePathValues, options) {
-    assertRoot(root);
-    const scope = parseTargetScope(targetResourcePathValues);
-    const { signal } = parseOptions(options);
-    return recoverDirectoryStages(root, scope.directoryResourcePath, signal, scope.targetDigests, "reject");
+export async function recoverDurableAtomicFileStagesForTargets(root, targetResourcePaths, options = {}) {
+    const scope = targetScopeOf(targetResourcePaths);
+    return recoverDirectoryStages(root, scope.directoryResourcePath, options.signal, scope.targetDigests, "reject");
 }
 /**
  * 只恢复与目标集合匹配的 stage；同目录其他安全 stage 保持不变且不进入回执计数。
  */
-export async function recoverDurableAtomicFileStagesMatchingTargets(root, targetResourcePathValues, options) {
-    assertRoot(root);
-    const scope = parseTargetScope(targetResourcePathValues);
-    const { signal } = parseOptions(options);
-    return recoverDirectoryStages(root, scope.directoryResourcePath, signal, scope.targetDigests, "ignore", true);
+export async function recoverDurableAtomicFileStagesMatchingTargets(root, targetResourcePaths, options = {}) {
+    const scope = targetScopeOf(targetResourcePaths);
+    return recoverDirectoryStages(root, scope.directoryResourcePath, options.signal, scope.targetDigests, "ignore", true);
 }

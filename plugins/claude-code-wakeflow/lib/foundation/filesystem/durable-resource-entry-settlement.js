@@ -1,6 +1,6 @@
+import { throwIfAborted } from "../node/abort-signal.js";
 import { sameFileNodeIdentity } from "./file-node-snapshot.js";
 import { parsePortableResourcePath } from "./portable-resource-path.js";
-import { isRootedDirectory } from "./rooted-directory.js";
 import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
 const ERROR_MESSAGES = {
     input: "Durable resource entry settlement input is invalid.",
@@ -9,7 +9,6 @@ const ERROR_MESSAGES = {
     "observation-changed": "The resource entry is no longer what the caller observed.",
     "durability-failure": "Durable resource entry settlement could not sync the parent directory.",
     "close-failure": "Durable resource entry settlement could not close the parent directory.",
-    aborted: "Durable resource entry settlement was aborted.",
 };
 export class DurableResourceEntrySettlementError extends Error {
     name = "DurableResourceEntrySettlementError";
@@ -24,24 +23,15 @@ export class DurableResourceEntrySettlementError extends Error {
 function fail(reason, path, cause) {
     throw new DurableResourceEntrySettlementError(reason, path, cause);
 }
-function parseOptions(root, observed, value) {
-    if (!isRootedDirectory(root))
-        fail("input", "$root");
-    if (observed !== "present" && observed !== "absent")
-        fail("input", "$observed");
-    if (value !== undefined && (typeof value !== "object" || value === null)) {
-        fail("input", "$options");
-    }
-    const errorPath = value?.errorPath ?? "$resourcePath";
-    if (typeof errorPath !== "string" || errorPath.length === 0)
-        fail("input", "$options.errorPath");
-    const signal = value?.signal;
-    if (signal !== undefined && !(signal instanceof AbortSignal))
-        fail("input", "$options.signal");
-    const expectedNode = value?.expectedNode;
+/**
+ * 选项缺省值；`expectedNode` 只对 `present` 有意义——两个参数之间的这层关系留在运行时核对
+ * （签名被别的层调用，第一步不收紧它）。
+ */
+function settlementOptions(observed, options) {
+    const { expectedNode, signal, errorPath = "$resourcePath" } = options;
     if (expectedNode !== undefined && observed !== "present")
         fail("input", "$options.expectedNode");
-    return Object.freeze({ expectedNode, signal, errorPath });
+    return { expectedNode, signal, errorPath };
 }
 /** 目标此刻是否仍是调用方看到的样子；不是就报 `observation-changed`。 */
 async function assertObserved(parent, observed, options) {
@@ -63,10 +53,6 @@ async function assertObserved(parent, observed, options) {
     if (options.expectedNode !== undefined && !sameFileNodeIdentity(target, options.expectedNode)) {
         fail("observation-changed", options.errorPath);
     }
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
 }
 async function openParent(root, resourcePath, errorPath) {
     try {
@@ -101,9 +87,9 @@ function missingParentOf(resourcePath, error) {
  * 核对 `resourcePath` 在它的父目录里仍然"在"或"不在"，同步父目录，再核对一次。句柄恰好关闭一次；
  * 先发生的错误优先于关闭时的错误。"不在"的目标连父目录都不在时，对父目录的路径做同一件事（见文件头）。
  */
-export async function settleObservedResourceEntry(root, resourcePath, observed, options) {
-    const parsed = parseOptions(root, observed, options);
-    assertNotAborted(parsed.signal);
+export async function settleObservedResourceEntry(root, resourcePath, observed, options = {}) {
+    const parsed = settlementOptions(observed, options);
+    throwIfAborted(parsed.signal);
     let parent;
     try {
         parent = await openParent(root, resourcePath, parsed.errorPath);
@@ -121,7 +107,7 @@ export async function settleObservedResourceEntry(root, resourcePath, observed, 
     let failure;
     try {
         await assertObserved(parent, observed, parsed);
-        assertNotAborted(parsed.signal);
+        throwIfAborted(parsed.signal);
         await syncParent(parent, parsed.errorPath);
         await assertObserved(parent, observed, parsed);
     }

@@ -1,7 +1,7 @@
 import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { fail } from "../../kernel/error.js";
-import { acceptanceCriterionLabel, parseAcceptanceCriteria, } from "../../kernel/requirement-acceptance.js";
+import { acceptanceCriterionLabel, parseAcceptanceCriteria, } from "../ledger/requirement-acceptance.js";
 import { ledgerAuthorityMemberRef } from "../ledger/ledger-authority-paths.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
 import { DemandEventSourcingRepository } from "./event-sourcing/demand-event-sourcing-repository.js";

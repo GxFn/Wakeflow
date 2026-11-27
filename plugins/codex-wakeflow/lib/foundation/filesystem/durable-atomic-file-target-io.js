@@ -1,7 +1,7 @@
 import { snapshotDurableAtomicFileHandle, } from "./durable-atomic-file-stage-io.js";
 import { DurableAtomicFileWriteError, failDurableAtomicFileWrite as fail, } from "./durable-atomic-file-write-contract.js";
 import { sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
-import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
+import { closeParentHandle, parentOpenRefusal, RootedResourceParentHandle, translateParentHandleError, } from "./rooted-resource-parent-handle.js";
 import { readStableFileDigest, StableFileReadError } from "./stable-file-read.js";
 /** 耐久原子写入中，目标及父目录 I/O 与替换预期的精确复验。 */
 function mapParentHandleError(error, operation) {
@@ -11,58 +11,19 @@ function mapParentHandleError(error, operation) {
     if (operation === "inspect" && error.reason === "target-inspection-failure") {
         fail("target-inspection-failure", "$resourcePath");
     }
-    if (operation === "open") {
-        if (error.reason === "input")
-            fail("input", "$resourcePath");
-        if (error.reason === "root-scope")
-            fail("root-scope", "$resourcePath");
-        if (error.reason === "parent-not-found") {
-            fail("parent-not-found", "$resourcePath");
-        }
-        if (error.reason === "parent-symlink") {
-            fail("parent-symlink", "$resourcePath");
-        }
-        if (error.reason === "parent-not-directory") {
-            fail("parent-not-directory", "$resourcePath");
-        }
-        if (error.reason === "parent-open-failure") {
-            fail("parent-open-failure", "$resourcePath");
-        }
-    }
+    const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
+    if (refusal !== undefined)
+        fail(refusal, "$resourcePath");
     fail("parent-changed", "$resourcePath");
 }
-export async function openDurableAtomicFileTargetParent(root, resourcePath) {
-    try {
-        return await RootedResourceParentHandle.open(root, resourcePath, "$resourcePath");
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "open");
-        }
-        throw error;
-    }
+export function openDurableAtomicFileTargetParent(root, resourcePath) {
+    return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, "$resourcePath"), (error) => mapParentHandleError(error, "open"));
 }
 export async function assertDurableAtomicFileTargetParentCurrent(parent) {
-    try {
-        await parent.assertCurrent();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "current");
-        }
-        throw error;
-    }
+    await translateParentHandleError(() => parent.assertCurrent(), (error) => mapParentHandleError(error, "current"));
 }
-async function inspectDurableAtomicFileTarget(parent) {
-    try {
-        return await parent.inspectTarget();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "inspect");
-        }
-        throw error;
-    }
+function inspectDurableAtomicFileTarget(parent) {
+    return translateParentHandleError(() => parent.inspectTarget(), (error) => mapParentHandleError(error, "inspect"));
 }
 export async function assertDurableAtomicFileTargetAbsent(parent) {
     if ((await inspectDurableAtomicFileTarget(parent)) !== null) {
@@ -70,27 +31,10 @@ export async function assertDurableAtomicFileTargetAbsent(parent) {
     }
 }
 export async function syncDurableAtomicFileTargetParent(parent) {
-    try {
-        await parent.sync();
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            mapParentHandleError(error, "sync");
-        }
-        throw error;
-    }
+    await translateParentHandleError(() => parent.sync(), (error) => mapParentHandleError(error, "sync"));
 }
-export async function closeDurableAtomicFileTargetParent(parent) {
-    try {
-        await parent.close();
-        return undefined;
-    }
-    catch (error) {
-        if (error instanceof RootedResourceParentHandleError) {
-            return new DurableAtomicFileWriteError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath");
-        }
-        throw error;
-    }
+export function closeDurableAtomicFileTargetParent(parent) {
+    return closeParentHandle(parent, (error) => new DurableAtomicFileWriteError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath"));
 }
 export async function assertExpectedDurableAtomicFileTarget(root, resourcePath, expected, signal) {
     if (expected.resourcePath !== resourcePath) {
@@ -111,8 +55,6 @@ export async function assertExpectedDurableAtomicFileTarget(root, resourcePath, 
     }
     catch (error) {
         if (error instanceof StableFileReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "input")
                 fail("input", "$resourcePath", error);
             if (error.reason === "root-scope" || error.reason === "unsupported-platform") {

@@ -2,7 +2,8 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { parseWakeflowGitignoreHostProfileSet, renderWakeflowGitignoreRootRule, } from "./wakeflow-gitignore-body-authority.js";
+import { WAKEFLOW_HOST_IDS, } from "../../contracts/vocabulary/wakeflow-host-id.js";
+import { renderWakeflowGitignoreRootRule, } from "./wakeflow-gitignore-body-authority.js";
 /**
  * Wakeflow Workspace / Managed Integration：wakeflow-managed 支撑面根里 `.gitignore`
  * 托管块的正文权威。
@@ -21,7 +22,8 @@ export const WAKEFLOW_SUPPORT_GITIGNORE_BODY_AUTHORITY_SCHEMA_VERSION = 1;
  * 从完整宿主画像集合生成支撑面 `.gitignore` 托管块权威；没有宿主本机设置路径时返回 null。
  */
 export function createWakeflowSupportGitignoreBodyAuthority(profileValues) {
-    const profiles = parseWakeflowGitignoreHostProfileSet(profileValues);
+    // 摘要基础里的 hostIds 按协议宿主顺序，与调用方给出的次序无关。
+    const profiles = [...profileValues].sort((left, right) => WAKEFLOW_HOST_IDS.indexOf(left.hostId) - WAKEFLOW_HOST_IDS.indexOf(right.hostId));
     const rules = new Set();
     for (const profile of profiles) {
         const localPath = profile.surfaces.settingsIntegration?.localPath;

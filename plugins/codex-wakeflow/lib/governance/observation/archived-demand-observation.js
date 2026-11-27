@@ -1,8 +1,8 @@
 import path from "node:path";
 import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
-import { readArchivedDemandResultReviewSnapshot, } from "../review/demand-result-review-snapshot.js";
-import { locateLatestDemandArchive } from "./demand-archive-locator.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
+import { readArchivedDemandResultReviewSnapshot, } from "../demand/demand-result-review-snapshot.js";
+import { locateLatestDemandArchive } from "../demand/demand-archive-locator.js";
 /**
  * Wakeflow Governance / Observation：仍在配置里的 worktree pod 的已归档 Demand（gate-log §13.130）。
  *
@@ -49,16 +49,10 @@ const DEFAULT_SCAN_LIMITS = Object.freeze({
     manifests: ARCHIVED_DEMAND_MANIFEST_SCAN_MAXIMUM,
     snapshots: ARCHIVED_DEMAND_SCAN_MAXIMUM,
 });
-/** 带原因的错误计为读不出；中止上抛为 `io-failure/aborted`；没有原因的错误原样上抛。 */
+/** 带原因的错误计为读不出；中止与没有原因的错误原样上抛。 */
 function countUnreadable(error) {
-    const reason = reasonOf(error);
-    if (reason === null)
+    if (reasonOf(error) === null || error instanceof OperationAbortedError)
         throw error;
-    if (reason === "aborted") {
-        if (error instanceof WakeflowError)
-            throw error;
-        fail("io-failure", "aborted", "$signal", { cause: error });
-    }
 }
 /**
  * 读候选里属于 `worktreePodIds` 的终态 Demand 的评审快照。没有 worktree pod 时什么都不读。

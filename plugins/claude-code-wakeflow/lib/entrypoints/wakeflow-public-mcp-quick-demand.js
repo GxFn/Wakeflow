@@ -6,6 +6,7 @@ import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
+import { parsePublicRequestJson } from "../kernel/command-shell.js";
 import { fail, failWithBlockers, toWakeflowError, WakeflowError } from "../kernel/error.js";
 import { admitQuickDemandResult, parseQuickDemandRequest, WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME, } from "./wakeflow-public-mcp-quick-demand-contract.js";
 const CRITERION_MAXIMUM_CODE_POINTS = 500;
@@ -256,8 +257,6 @@ async function readSnapshot(root, context) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("io-failure", "aborted", "$signal", { cause: error });
             fail("precondition-failed", `config-${error.reason}`, "$request.root", { cause: error });
         }
         throw error;
@@ -499,7 +498,9 @@ async function apply(request, plan, executors, context) {
 /** 快速 Demand 的 executor：认领、规划与准备投递用组合根给的那三个，发布直接走需求切片。 */
 export function createQuickDemandExecutor(executors) {
     return async (value, context) => {
-        const request = parseQuickDemandRequest(value);
+        // 这个 executor 不经命令外壳：在自己的入口用外壳的同一个被动解析准入一次，
+        // 再跑一次请求 Schema（R13）。
+        const request = parseQuickDemandRequest(parsePublicRequestJson(value));
         const plan = planOf(await readSnapshot(request.root, context), request);
         if (request.mode === "apply")
             return apply(request, plan, executors, context);

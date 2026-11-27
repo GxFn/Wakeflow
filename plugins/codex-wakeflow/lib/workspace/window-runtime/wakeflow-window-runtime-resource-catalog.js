@@ -1,4 +1,4 @@
-import { parseWakeflowWorkspaceResourceDeclaration, } from "../workspace-resource-declaration.js";
+import { parseWakeflowWorkspaceResourceDeclaration, } from "../../kernel/workspace-resource-declaration.js";
 import { compileWakeflowWindowRuntimeUnregisteredProjectionSet } from "./wakeflow-window-runtime-unregistered-projection.js";
 /**
  * Wakeflow Workspace / Window Runtime：Config 中每个静态窗口的动态投影资源目录。
@@ -6,8 +6,8 @@ import { compileWakeflowWindowRuntimeUnregisteredProjectionSet } from "./wakeflo
  * 静态 Host Catalog 只登记 projection 根；本工厂按稳定 windowId 为真实文件补齐独立
  * 声明。它不登记 Binding、Foundation stage 或动态 Pod window。
  */
-export function createWakeflowWindowRuntimeProjectionResourceCatalog(configValue, profileValue) {
-    const set = compileWakeflowWindowRuntimeUnregisteredProjectionSet(configValue, profileValue);
+export function createWakeflowWindowRuntimeProjectionResourceCatalog(config, profile) {
+    const set = compileWakeflowWindowRuntimeUnregisteredProjectionSet(config, profile);
     return Object.freeze(set.entries.map((entry) => parseWakeflowWorkspaceResourceDeclaration({
         kind: "WakeflowWorkspaceResourceDeclaration",
         declarationId: `host-runtime.${set.hostId}.window-runtime.${entry.windowId}`,

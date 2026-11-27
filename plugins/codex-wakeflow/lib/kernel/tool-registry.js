@@ -1,5 +1,3 @@
-import { encodeCanonicalJson } from "../foundation/data/canonical-json.js";
-import { parseJsonValue } from "../foundation/data/json-value.js";
 import { fail } from "./error.js";
 const TOOL_NAME_PATTERN = /^wakeflow_[a-z][a-z0-9_]{2,62}$/u;
 const SLICE_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u;
@@ -123,11 +121,4 @@ export function publicToolDefinition(registration) {
         inputSchema: publicInputSchema(registration.requestSchema),
         annotations: registration.annotations,
     });
-}
-export function findWakeflowToolRegistration(catalog, name) {
-    return catalog.tools.find((tool) => tool.name === name) ?? null;
-}
-/** 公开目录的规范 JSON 字节数，作为 `tools/list` 体积预算的度量基准。 */
-export function measureWakeflowToolCatalogBytes(catalog) {
-    return encodeCanonicalJson(parseJsonValue(catalog.tools.map(publicToolDefinition), "$catalog"), "$catalog").byteLength;
 }

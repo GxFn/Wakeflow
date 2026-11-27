@@ -1,37 +1,13 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowWorkspaceHostResourceCatalog, hostProfileHasOperationSurface, } from "../workspace-host-resource-catalog.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
-const ERROR_MESSAGES = {
-    profile: "Host capability layout profile is invalid.",
-    catalog: "Host capability layout catalog is incomplete.",
-};
 /** Host capability layout authority 编译失败的稳定、脱敏错误。 */
-export class WakeflowHostCapabilityLayoutAuthorityError extends Error {
-    name = "WakeflowHostCapabilityLayoutAuthorityError";
-    code = "wakeflow-host-capability-layout-authority";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowHostCapabilityLayoutAuthorityError extends ModuleError {
+    static code = "wakeflow-host-capability-layout-authority";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowHostCapabilityLayoutAuthorityError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowHostCapabilityLayoutAuthorityError);
 /** 仅按 Profile capability 编译父目录声明；不按 hostId 分支。 */
-export function compileWakeflowHostCapabilityLayoutAuthority(profileValue) {
-    let profile;
-    try {
-        profile = parseWakeflowWorkspaceHostResourceProfile(profileValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
+export function compileWakeflowHostCapabilityLayoutAuthority(profile) {
     const prefix = `host-runtime.${profile.hostId}`;
     const declarationIds = [];
     if (profile.surfaces.podReceipts) {

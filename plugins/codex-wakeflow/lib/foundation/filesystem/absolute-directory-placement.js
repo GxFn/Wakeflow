@@ -1,37 +1,22 @@
 import { lstat } from "node:fs/promises";
 import nodePath from "node:path";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, } from "./file-node-snapshot.js";
 import { RootedDirectory, RootedDirectoryError } from "./rooted-directory.js";
-const ERROR_MESSAGES = {
-    input: "Absolute directory placement input is invalid.",
-    symlink: "Absolute directory placement contains a symbolic link.",
-    "not-directory": "Absolute directory placement contains a non-directory node.",
-    "inspection-failure": "Absolute directory placement could not be inspected safely.",
-};
 /** 绝对目录位置观察失败时返回的稳定、脱敏错误。 */
-export class AbsoluteDirectoryPlacementError extends Error {
-    name = "AbsoluteDirectoryPlacementError";
-    code = "wakeflow-absolute-directory-placement";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class AbsoluteDirectoryPlacementError extends ModuleError {
+    static code = "wakeflow-absolute-directory-placement";
 }
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in paths
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
-function fail(reason, path, cause) {
-    throw new AbsoluteDirectoryPlacementError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(AbsoluteDirectoryPlacementError);
 function normalizeErrorPath(value) {
     return typeof value === "string" && value.length > 0 ? value : "$directory";
 }
+/** 规范绝对目录位置的规则（位置来自配置文档，类型表达不了）。 */
 function parseAbsolutePath(value, path) {
-    if (typeof value !== "string" ||
-        value.length === 0 ||
+    if (value.length === 0 ||
         value !== value.trim() ||
         !value.isWellFormed() ||
         CONTROL_PATTERN.test(value) ||

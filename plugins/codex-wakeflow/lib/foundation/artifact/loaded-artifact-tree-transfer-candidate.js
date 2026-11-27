@@ -1,83 +1,16 @@
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { joinDirectoryTreeCandidatePath } from "../filesystem/directory-tree-candidate-plan.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../filesystem/durable-directory-materialization.js";
 import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "../filesystem/durable-directory-tree-candidate.js";
 import { copyFileToCandidateDurably, DurableFileCopyCandidateError, } from "../filesystem/durable-file-copy-candidate.js";
-import { RootedDirectory } from "../filesystem/rooted-directory.js";
 import { inspectLoadedArtifactTree, LoadedArtifactTreeIdentityError, } from "./loaded-artifact-tree-identity.js";
-import { LoadedArtifactTreeTransferPlanError, parseLoadedArtifactTreeTransferPlan, } from "./loaded-artifact-tree-transfer-plan.js";
-import { isAbortSignal } from "../node/abort-signal.js";
-const ERROR_MESSAGES = {
-    input: "Loaded artifact tree transfer candidate input is invalid.",
-    capacity: "Loaded artifact tree transfer exceeds its admitted capacity.",
-    "source-root-scope": "Loaded artifact tree transfer lost its source root scope.",
-    "source-changed": "Loaded artifact tree source differs from its transfer plan.",
-    "destination-root-scope": "Loaded artifact tree transfer lost its destination root scope.",
-    "candidate-conflict": "Loaded artifact tree candidate conflicts with its closed plan.",
-    "copy-failure": "Loaded artifact tree file could not be copied safely.",
-    "operation-failure": "Loaded artifact tree candidate could not be materialized safely.",
-    aborted: "Loaded artifact tree transfer candidate was aborted.",
-};
+import { throwIfAborted } from "../node/abort-signal.js";
 /** Loaded Artifact Tree candidate 物化失败的稳定、脱敏错误。 */
-export class LoadedArtifactTreeTransferCandidateError extends Error {
-    name = "LoadedArtifactTreeTransferCandidateError";
-    code = "wakeflow-loaded-artifact-tree-transfer-candidate";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class LoadedArtifactTreeTransferCandidateError extends ModuleError {
+    static code = "wakeflow-loaded-artifact-tree-transfer-candidate";
 }
-function fail(reason, path, cause) {
-    throw new LoadedArtifactTreeTransferCandidateError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value, path) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof RootedDirectory)) {
-        fail("input", path);
-    }
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({ signal: record.signal });
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function parsePlan(value) {
-    try {
-        return parseLoadedArtifactTreeTransferPlan(value);
-    }
-    catch (error) {
-        if (error instanceof LoadedArtifactTreeTransferPlanError) {
-            if (error.reason === "capacity")
-                fail("capacity", "$plan", error);
-            fail("input", "$plan", error);
-        }
-        throw error;
-    }
-}
+const fail = failWith(LoadedArtifactTreeTransferCandidateError);
 function mapSourceError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "root-scope")
         fail("source-root-scope", "$sourceRoot");
     if (error.reason === "entry-limit" ||
@@ -108,8 +41,6 @@ async function inspectSource(root, plan, signal) {
     return identity;
 }
 function mapDirectoryError(error, allowExistingRoot) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (allowExistingRoot && error.reason === "target-exists")
         return "existing";
     if (error.reason === "root-scope" || error.reason === "parent-changed") {
@@ -140,8 +71,6 @@ async function ensureCandidateRoot(root, plan, signal) {
     }
 }
 function mapCandidateInspectionError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "input")
         fail("input", error.path);
     if (error.reason === "capacity")
@@ -164,7 +93,7 @@ async function inspectProgress(root, plan, signal) {
 }
 async function materializeMissingDirectories(root, plan, missingDirectories, signal) {
     for (const directory of missingDirectories) {
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         try {
             await createDirectoryAtomically(root, joinDirectoryTreeCandidatePath(plan.candidateRootPath, directory), {
                 mode: plan.directoryPlan.directoryMode,
@@ -180,8 +109,6 @@ async function materializeMissingDirectories(root, plan, missingDirectories, sig
     }
 }
 function mapCopyError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "input")
         fail("input", error.path);
     if (error.reason === "capacity")
@@ -248,21 +175,19 @@ async function inspectCompleteCandidate(root, plan, signal) {
     }
 }
 /** 创建或精确补齐一棵 Loaded Artifact Tree candidate，并证明来源和候选均闭合。 */
-export async function materializeLoadedArtifactTreeTransferCandidate(sourceRootValue, destinationRootValue, planValue, optionsValue) {
-    assertRoot(sourceRootValue, "$sourceRoot");
-    assertRoot(destinationRootValue, "$destinationRoot");
-    const options = parseOptions(optionsValue);
-    assertNotAborted(options.signal);
-    const plan = parsePlan(planValue);
-    await inspectSource(sourceRootValue, plan, options.signal);
-    await ensureCandidateRoot(destinationRootValue, plan, options.signal);
-    let progress = await inspectProgress(destinationRootValue, plan, options.signal);
-    await materializeMissingDirectories(destinationRootValue, plan, progress.missingDirectories, options.signal);
-    progress = await inspectProgress(destinationRootValue, plan, options.signal);
-    const copiedFiles = await copyMissingFiles(sourceRootValue, destinationRootValue, plan, progress.missingFiles, options.signal);
-    const candidate = await inspectCompleteCandidate(destinationRootValue, plan, options.signal);
-    const sourceIdentity = await inspectSource(sourceRootValue, plan, options.signal);
-    assertNotAborted(options.signal);
+export async function materializeLoadedArtifactTreeTransferCandidate(sourceRoot, destinationRoot, plan, options = {}) {
+    // 计划由计划器编译（它在签发前自验一次），不再复验；来源树按计划的制品摘要重新观察。
+    const { signal } = options;
+    throwIfAborted(signal);
+    await inspectSource(sourceRoot, plan, signal);
+    await ensureCandidateRoot(destinationRoot, plan, signal);
+    let progress = await inspectProgress(destinationRoot, plan, signal);
+    await materializeMissingDirectories(destinationRoot, plan, progress.missingDirectories, signal);
+    progress = await inspectProgress(destinationRoot, plan, signal);
+    const copiedFiles = await copyMissingFiles(sourceRoot, destinationRoot, plan, progress.missingFiles, signal);
+    const candidate = await inspectCompleteCandidate(destinationRoot, plan, signal);
+    const sourceIdentity = await inspectSource(sourceRoot, plan, signal);
+    throwIfAborted(signal);
     return Object.freeze({
         plan,
         sourceIdentity,

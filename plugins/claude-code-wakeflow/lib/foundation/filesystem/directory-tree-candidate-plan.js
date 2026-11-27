@@ -1,9 +1,10 @@
 import { Buffer } from "node:buffer";
-import { types } from "node:util";
 import { computeCanonicalJsonSha256Digest } from "../crypto/canonical-json-sha256.js";
 import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../crypto/sha256.js";
 import { JsonValueError, parseJsonValue } from "../data/json-value.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { addByteCounts, ByteCountError, parseByteCount, } from "../numeric/byte-count.js";
 import { joinPortableResourcePath, PortableResourcePathError, parsePortableResourcePath, } from "./portable-resource-path.js";
 /** Wakeflow Foundation / Filesystem：目录树候选的精确清单计划与公共合同。 */
@@ -20,44 +21,9 @@ const DIRECTORY_TREE_CANDIDATE_V1_HARD_LIMITS = Object.freeze({
     maximumPathBytes: 1024,
     maximumTotalBytes: 256 * 1024 * 1024,
 });
-const ERROR_MESSAGES = {
-    input: "Directory tree candidate input is invalid.",
-    "file-order": "Directory tree candidate files are not in canonical order.",
-    "path-conflict": "Directory tree candidate paths do not form one closed tree.",
-    capacity: "Directory tree candidate exceeds its declared capacity.",
-    "target-exists": "Directory tree candidate target already exists.",
-    "tree-conflict": "Directory tree candidate does not match its closed plan.",
-    "source-changed": "Directory tree candidate changed during verification.",
-    "operation-failure": "Directory tree candidate could not be created durably.",
-    aborted: "Directory tree candidate operation was aborted.",
-};
-export class DurableDirectoryTreeCandidateError extends Error {
-    name = "DurableDirectoryTreeCandidateError";
-    code = "wakeflow-durable-directory-tree-candidate";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DurableDirectoryTreeCandidateError extends ModuleError {
+    static code = "wakeflow-durable-directory-tree-candidate";
 }
-const OPTION_FIELDS = Object.freeze([
-    "directoryMode",
-    "maximumDepth",
-    "maximumEntries",
-    "maximumFileBytes",
-    "maximumFiles",
-    "maximumTotalBytes",
-    "signal",
-]);
-const CAPACITY_FIELDS = Object.freeze([
-    "maximumDepth",
-    "maximumEntries",
-    "maximumFileBytes",
-    "maximumFiles",
-    "maximumTotalBytes",
-]);
 const PLAN_FIELDS = Object.freeze([
     "artifactKind",
     "directoryMode",
@@ -68,13 +34,10 @@ const PLAN_FIELDS = Object.freeze([
     "treeDigest",
 ]);
 const PLAN_FILE_FIELDS = Object.freeze(["byteCount", "digest", "mode", "path"]);
-const INPUT_FILE_FIELDS = Object.freeze(["bytes", "mode", "path"]);
 export function throwDirectoryTreeCandidateError(reason, path, cause) {
     return fail(reason, path, cause);
 }
-function fail(reason, path, cause) {
-    throw new DurableDirectoryTreeCandidateError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(DurableDirectoryTreeCandidateError);
 function compareText(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -126,12 +89,6 @@ function parseCandidateFileMode(value, path) {
         fail("input", path);
     return mode;
 }
-function parsePositiveCount(value, path) {
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-        fail("input", path);
-    }
-    return value;
-}
 function byteCount(value, path) {
     try {
         return parseByteCount(value, path);
@@ -142,61 +99,25 @@ function byteCount(value, path) {
         throw error;
     }
 }
-export function isDirectoryTreeCandidateAbortSignal(value) {
-    return (typeof value === "object" &&
-        value !== null &&
-        !types.isProxy(value) &&
-        value instanceof AbortSignal);
-}
-function parseCapacityFields(record, path) {
-    const capacity = Object.freeze({
-        maximumDepth: parsePositiveCount(record.maximumDepth, `${path}/maximumDepth`),
-        maximumEntries: parsePositiveCount(record.maximumEntries, `${path}/maximumEntries`),
-        maximumFileBytes: byteCount(record.maximumFileBytes, `${path}/maximumFileBytes`),
-        maximumFiles: parsePositiveCount(record.maximumFiles, `${path}/maximumFiles`),
-        maximumTotalBytes: byteCount(record.maximumTotalBytes, `${path}/maximumTotalBytes`),
-    });
+const CAPACITY_FIELDS = Object.freeze([
+    "maximumDepth",
+    "maximumEntries",
+    "maximumFileBytes",
+    "maximumFiles",
+    "maximumTotalBytes",
+]);
+/**
+ * 业务容量界定计划的大小与准备时的复制：它们是普通数字，类型表达不了范围，NaN 会让比较全部放行，
+ * 所以在消费它们的这里断言一次——正的安全整数、不超过 v1 硬上限（1.4.5 层次计划 A，R4）。
+ */
+function assertCapacity(capacity, path) {
     const ceilings = DIRECTORY_TREE_CANDIDATE_V1_HARD_LIMITS;
-    if (capacity.maximumDepth > ceilings.maximumDepth) {
-        fail("input", `${path}/maximumDepth`);
+    for (const field of CAPACITY_FIELDS) {
+        const value = capacity[field];
+        if (!Number.isSafeInteger(value) || value <= 0 || value > ceilings[field]) {
+            fail("input", `${path}/${field}`);
+        }
     }
-    if (capacity.maximumEntries > ceilings.maximumEntries) {
-        fail("input", `${path}/maximumEntries`);
-    }
-    if (capacity.maximumFileBytes > ceilings.maximumFileBytes) {
-        fail("input", `${path}/maximumFileBytes`);
-    }
-    if (capacity.maximumFiles > ceilings.maximumFiles) {
-        fail("input", `${path}/maximumFiles`);
-    }
-    if (capacity.maximumTotalBytes > ceilings.maximumTotalBytes) {
-        fail("input", `${path}/maximumTotalBytes`);
-    }
-    return capacity;
-}
-function parseCapacity(value) {
-    const record = plainRecord(value, "$capacity");
-    exactFields(record, CAPACITY_FIELDS, "$capacity");
-    return parseCapacityFields(record, "$capacity");
-}
-function parseOptions(value) {
-    const record = plainRecord(value, "$options");
-    const allowed = new Set(OPTION_FIELDS);
-    const missing = OPTION_FIELDS.filter((field) => field !== "signal").find((field) => !Object.hasOwn(record, field));
-    const unexpected = Object.keys(record).find((key) => !allowed.has(key));
-    if (missing !== undefined || unexpected !== undefined) {
-        fail("input", `$options/${unexpected ?? missing}`);
-    }
-    const signal = record.signal;
-    if (signal !== undefined && !isDirectoryTreeCandidateAbortSignal(signal)) {
-        fail("input", "$options/signal");
-    }
-    const capacity = parseCapacityFields(record, "$options");
-    return Object.freeze({
-        ...capacity,
-        directoryMode: parseCandidateDirectoryMode(record.directoryMode, "$options/directoryMode"),
-        signal,
-    });
 }
 export function parseDirectoryTreeCandidatePath(value, path) {
     try {
@@ -350,28 +271,22 @@ function assertPlanComponentsCapacity(directories, files, totalBytes, capacity, 
 function assertPlanCapacity(plan, capacity, path) {
     assertPlanComponentsCapacity(plan.directories, plan.files, plan.totalBytes, capacity, path);
 }
-export function prepareDirectoryTreeCandidate(filesValue, optionsValue) {
-    const options = parseOptions(optionsValue);
-    assertDirectoryTreeCandidateNotAborted(options.signal);
-    const values = denseArray(filesValue, options.maximumFiles, "$files");
-    if (values.length === 0)
-        fail("input", "$files");
-    const files = values.map((value, index) => {
-        const input = plainRecord(value, `$files/${index}`);
-        exactFields(input, INPUT_FILE_FIELDS, `$files/${index}`);
-        const inputBytes = input.bytes;
-        if (!ArrayBuffer.isView(inputBytes) ||
-            !(inputBytes instanceof Uint8Array) ||
-            types.isProxy(inputBytes) ||
-            inputBytes.buffer instanceof SharedArrayBuffer) {
-            fail("input", `$files/${index}/bytes`);
-        }
-        if (inputBytes.byteLength > options.maximumFileBytes) {
+/**
+ * 准备一棵目录树候选：复制每个文件的字节、核对容量、把文件路径解析成资源路径（成员路径可能来自
+ * 请求，路径规则只在这里）并生成计划。文件与选项的形状由类型保证，不再被动准入。
+ */
+export function prepareDirectoryTreeCandidate(inputs, options) {
+    assertCapacity(options, "$options");
+    throwIfAborted(options.signal);
+    if (inputs.length > options.maximumFiles)
+        fail("capacity", "$files");
+    const files = inputs.map((input, index) => {
+        if (input.bytes.byteLength > options.maximumFileBytes) {
             fail("capacity", `$files/${index}/bytes`);
         }
         let bytes;
         try {
-            bytes = new Uint8Array(inputBytes);
+            bytes = new Uint8Array(input.bytes);
         }
         catch (cause) {
             fail("capacity", `$files/${index}/bytes`, cause);
@@ -381,7 +296,7 @@ export function prepareDirectoryTreeCandidate(filesValue, optionsValue) {
             bytes,
             byteCount: parseByteCount(bytes.byteLength, `$files/${index}/bytes`),
             digest: computeSha256Digest(bytes, `$files/${index}/bytes`),
-            mode: parseCandidateFileMode(input.mode, `$files/${index}/mode`),
+            mode: input.mode,
         });
     });
     const planFiles = Object.freeze(files.map((file) => Object.freeze({
@@ -394,8 +309,8 @@ export function prepareDirectoryTreeCandidate(filesValue, optionsValue) {
     assertPlanCapacity(plan, options, "$files");
     return Object.freeze({ plan, files: Object.freeze(files), options });
 }
-export function planDirectoryTreeCandidate(filesValue, optionsValue) {
-    return prepareDirectoryTreeCandidate(filesValue, optionsValue).plan;
+export function planDirectoryTreeCandidate(files, options) {
+    return prepareDirectoryTreeCandidate(files, options).plan;
 }
 function parsePlanFile(value, index) {
     const path = `$/files/${index}`;
@@ -412,15 +327,20 @@ function parsePlanFile(value, index) {
  * 从已有内容摘要描述符生成与 bytes 入口完全相同的目录树候选计划。
  *
  * 本入口不读取文件或信任调用方摘要；上层必须把每个描述符交给真实 copy/verify
- * consumer。计划仍执行排序、路径闭包、总量、深度和 tree digest 的完整复验。
+ * consumer。计划仍执行排序、路径闭包、总量、深度和 tree digest 的完整复验。描述符是类型化的：
+ * 只复验资源路径（本层自己的路径规则与路径硬上限），字节数与摘要的品牌就是准入的证明。
  */
-export function planDirectoryTreeCandidateFromFileDescriptors(filesValue, optionsValue) {
-    const options = parseOptions(optionsValue);
-    assertDirectoryTreeCandidateNotAborted(options.signal);
-    const values = denseArray(filesValue, options.maximumFiles, "$files");
-    if (values.length === 0)
-        fail("input", "$files");
-    const files = Object.freeze(values.map(parsePlanFile));
+export function planDirectoryTreeCandidateFromFileDescriptors(descriptors, options) {
+    assertCapacity(options, "$options");
+    throwIfAborted(options.signal);
+    if (descriptors.length > options.maximumFiles)
+        fail("capacity", "$files");
+    const files = Object.freeze(descriptors.map((file, index) => Object.freeze({
+        path: parsePlanPath(file.path, `$/files/${index}/path`),
+        byteCount: file.byteCount,
+        digest: file.digest,
+        mode: file.mode,
+    })));
     const plan = buildPlan(options.directoryMode, files);
     assertPlanCapacity(plan, options, "$files");
     return plan;
@@ -431,8 +351,9 @@ export function planDirectoryTreeCandidateFromFileDescriptors(filesValue, option
  * v1始终执行Foundation硬上限；owner可提供更小容量，但不能借此放宽硬上限。容量
  * 不进入持久计划或tree digest，同一内容的身份不会因调用方准入政策而改变。
  */
-export function parseDirectoryTreeCandidatePlan(value, capacityValue) {
-    const capacity = capacityValue === undefined ? undefined : parseCapacity(capacityValue);
+export function parseDirectoryTreeCandidatePlan(value, capacity) {
+    if (capacity !== undefined)
+        assertCapacity(capacity, "$capacity");
     const record = plainRecord(value, "$plan");
     exactFields(record, PLAN_FIELDS, "$plan");
     if (record.artifactKind !== DIRECTORY_TREE_CANDIDATE_PLAN_ARTIFACT_KIND ||
@@ -457,8 +378,4 @@ export function parseDirectoryTreeCandidatePlan(value, capacityValue) {
 }
 export function joinDirectoryTreeCandidatePath(candidateRootPath, relativePath) {
     return joinPortableResourcePath(candidateRootPath, relativePath, "$candidatePath");
-}
-export function assertDirectoryTreeCandidateNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
 }

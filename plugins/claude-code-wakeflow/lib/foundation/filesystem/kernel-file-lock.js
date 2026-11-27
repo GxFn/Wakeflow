@@ -3,9 +3,8 @@ import { constants as fileSystemConstants } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { OperationAbortedError, throwIfAborted } from "../node/abort-signal.js";
 import { advisoryLockFlagsOrNull } from "../node/advisory-lock-flags.js";
 import { ownedByAnotherUser } from "../node/current-user.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
@@ -14,7 +13,6 @@ import { readMonotonicClock } from "../time/monotonic-clock.js";
 import { isMonotonicDeadlineReached, monotonicDeadlineAfter, } from "../time/monotonic-deadline.js";
 import { monotonicDurationFromMilliseconds } from "../time/monotonic-duration.js";
 import { PortableResourcePathError, splitPortableResourcePath, } from "./portable-resource-path.js";
-import { isRootedDirectory } from "./rooted-directory.js";
 /**
  * Wakeflow Foundation / Filesystem：根作用域内的内核咨询锁（ADR-0033）。
  *
@@ -38,66 +36,38 @@ const DEFAULT_RETRY_DELAY_MILLISECONDS = 25;
 const MAXIMUM_ACQUIRE_TIMEOUT_MILLISECONDS = 300_000;
 const MAXIMUM_RETRY_DELAY_MILLISECONDS = 1_000;
 const LOCK_FILE_MODE = 0o600;
-const ERROR_MESSAGES = {
-    input: "Kernel file lock input is invalid.",
-    aborted: "Kernel file lock acquisition was aborted.",
-    timeout: "Kernel file lock is held by another owner.",
-    unsupported: "This volume or platform does not provide kernel advisory locks.",
-    "unsafe-lock": "Kernel file lock path is not a regular file owned by the current user.",
-    parent: "Kernel file lock directory does not exist.",
-    reentered: "Kernel file lock is already held by this call chain.",
-    "operation-failure": "Kernel file lock operation failed.",
-};
 /** 内核咨询锁失败的稳定、脱敏错误。 */
-export class KernelFileLockError extends Error {
-    name = "KernelFileLockError";
-    code = "wakeflow-kernel-file-lock";
-    reason;
-    path;
+export class KernelFileLockError extends ModuleError {
+    static code = "wakeflow-kernel-file-lock";
     /** 只有等不到锁（`timeout`）才值得原样再试；没有被调用方说成自己的拒绝时，边界层据此报成并发冲突。 */
     retryable;
     constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
+        super(reason, path, options);
         this.retryable = reason === "timeout";
     }
 }
-function fail(reason, path, cause) {
-    throw new KernelFileLockError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(KernelFileLockError);
+/**
+ * 两个毫秒数界定等待与轮询：类型表达不了范围，NaN 会让等待永不到期，所以在消费它们的这里断言一次
+ * （1.4.5 层次计划 A，R4）。
+ */
 function boundedMilliseconds(value, fallback, maximum) {
     if (value === undefined)
         return fallback;
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0 || value > maximum) {
+    if (!Number.isSafeInteger(value) || value <= 0 || value > maximum) {
         fail("input", "$options");
     }
     return value;
 }
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value ?? {}, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const known = ["acquireTimeoutMilliseconds", "retryDelayMilliseconds", "signal"];
-    if (Object.keys(record).some((key) => !known.includes(key)))
-        fail("input", "$options");
-    if (record.signal !== undefined && !isAbortSignal(record.signal))
-        fail("input", "$options");
+function lockTiming(options = {}) {
+    const { acquireTimeoutMilliseconds, retryDelayMilliseconds, signal } = options;
     return {
-        acquireTimeoutMilliseconds: boundedMilliseconds(record.acquireTimeoutMilliseconds, DEFAULT_ACQUIRE_TIMEOUT_MILLISECONDS, MAXIMUM_ACQUIRE_TIMEOUT_MILLISECONDS),
-        retryDelayMilliseconds: boundedMilliseconds(record.retryDelayMilliseconds, DEFAULT_RETRY_DELAY_MILLISECONDS, MAXIMUM_RETRY_DELAY_MILLISECONDS),
-        signal: record.signal,
+        acquireTimeoutMilliseconds: boundedMilliseconds(acquireTimeoutMilliseconds, DEFAULT_ACQUIRE_TIMEOUT_MILLISECONDS, MAXIMUM_ACQUIRE_TIMEOUT_MILLISECONDS),
+        retryDelayMilliseconds: boundedMilliseconds(retryDelayMilliseconds, DEFAULT_RETRY_DELAY_MILLISECONDS, MAXIMUM_RETRY_DELAY_MILLISECONDS),
+        signal,
     };
 }
 function lockPathOf(root, lockRef) {
-    if (!isRootedDirectory(root))
-        fail("input", "$root");
     try {
         return joinPath(root.absolutePath, ...splitPortableResourcePath(lockRef));
     }
@@ -194,14 +164,13 @@ async function waitBeforeRetry(options, deadline) {
         await delay(options.retryDelayMilliseconds, undefined, options.signal === undefined ? {} : { signal: options.signal });
     }
     catch (error) {
-        fail("aborted", "$signal", error);
+        throw new OperationAbortedError({ cause: error });
     }
 }
 async function acquire(lockPath, mode, options) {
     const deadline = monotonicDeadlineAfter(readMonotonicClock(), monotonicDurationFromMilliseconds(options.acquireTimeoutMilliseconds));
     for (;;) {
-        if (options.signal?.aborted === true)
-            fail("aborted", "$signal");
+        throwIfAborted(options.signal);
         const handle = await tryOpenLocked(lockPath, mode, true);
         if (handle !== null) {
             let admitted = false;
@@ -234,10 +203,8 @@ async function acquireLease(lockPath, mode, options) {
  * 拿到 `lockRef` 这把锁并把它交给调用方，由调用方稍后 `release`。只给需要让一把锁活过另一把锁的临界区
  * 的组合用（读写作用域的"门"与"作用域"）；别处用 `withKernelFileLock`。不做重入检查。
  */
-export async function acquireKernelFileLock(root, lockRef, mode, optionsValue) {
-    if (mode !== "shared" && mode !== "exclusive")
-        fail("input", "$mode");
-    return acquireLease(lockPathOf(root, lockRef), mode, parseOptions(optionsValue));
+export async function acquireKernelFileLock(root, lockRef, mode, options) {
+    return acquireLease(lockPathOf(root, lockRef), mode, lockTiming(options));
 }
 /** 这条异步调用链此刻持有的锁文件路径。 */
 const HELD_IN_CHAIN = new AsyncLocalStorage();
@@ -247,11 +214,7 @@ const NOTHING_HELD = new Set();
  * 操作的结果或错误就是这次调用的结果；锁在操作结束时释放。
  */
 export async function withKernelFileLock(root, lockRef, mode, operation, optionsValue) {
-    if (mode !== "shared" && mode !== "exclusive")
-        fail("input", "$mode");
-    if (typeof operation !== "function" || types.isProxy(operation))
-        fail("input", "$operation");
-    const options = parseOptions(optionsValue);
+    const options = lockTiming(optionsValue);
     const lockPath = lockPathOf(root, lockRef);
     const chain = HELD_IN_CHAIN.getStore() ?? NOTHING_HELD;
     if (chain.has(lockPath))

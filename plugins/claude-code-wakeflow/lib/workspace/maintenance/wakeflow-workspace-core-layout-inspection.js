@@ -1,60 +1,21 @@
-import { types } from "node:util";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
-import { isRootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { ownedByAnotherUser, requireCurrentUserId } from "../../foundation/node/current-user.js";
-import { inspectActiveLayout } from "../../kernel/active-projection.js";
+import { inspectActiveLayout } from "../../kernel/active-layout.js";
 import { WakeflowError } from "../../kernel/error.js";
 import { isWorkspaceLockFileName, isWorkspaceLockHeld } from "../../kernel/workspace-locks.js";
 import { parseWakeflowMaintenanceOperationId, WakeflowMaintenanceOperationIdError, } from "./wakeflow-maintenance-operation-id.js";
-import { WAKEFLOW_LOCAL_ROOT_REF, WAKEFLOW_MAINTENANCE_ROOT_REF, WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF, WAKEFLOW_RUNTIME_ROOT_REF, } from "./wakeflow-maintenance-resource-catalog.js";
-const ERROR_MESSAGES = {
-    input: "Wakeflow workspace core layout inspection input is invalid.",
-    "root-scope": "Wakeflow workspace root changed during layout inspection.",
-    capacity: "Wakeflow workspace core layout exceeds its inspection budget.",
-    "source-changed": "Wakeflow workspace core layout changed during inspection.",
-    inspection: "Wakeflow workspace core layout could not be inspected safely.",
-    aborted: "Wakeflow workspace core layout inspection was aborted.",
-};
+import { WAKEFLOW_LOCAL_ROOT_REF, WAKEFLOW_MAINTENANCE_ROOT_REF, WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF, WAKEFLOW_RUNTIME_ROOT_REF, } from "../wakeflow-maintenance-resource-catalog.js";
 /** 核心私有布局检查失败的稳定、脱敏错误。 */
-export class WakeflowWorkspaceCoreLayoutInspectionError extends Error {
-    name = "WakeflowWorkspaceCoreLayoutInspectionError";
-    code = "wakeflow-workspace-core-layout-inspection";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWorkspaceCoreLayoutInspectionError extends ModuleError {
+    static code = "wakeflow-workspace-core-layout-inspection";
 }
+const fail = failWith(WakeflowWorkspaceCoreLayoutInspectionError);
 const MAXIMUM_PROTOCOL_ENTRIES = 4_096;
-function fail(reason, path, cause) {
-    throw new WakeflowWorkspaceCoreLayoutInspectionError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseSignal(value) {
-    if (value === undefined)
-        return undefined;
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof AbortSignal)) {
-        fail("input", "$options.signal");
-    }
-    return value;
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function currentUserId() {
-    return requireCurrentUserId(() => fail("inspection", "$root"));
-}
 function nodeDigest(node) {
     return computeCanonicalJsonSha256Digest({
         kind: node.kind,
@@ -81,16 +42,15 @@ function directoryDigest(read) {
     });
 }
 function validPrivateDirectory(node) {
-    return (node.kind === "directory" && node.permissionBits === 0o700 && node.userId === currentUserId());
+    return (node.kind === "directory" &&
+        node.permissionBits === 0o700 &&
+        node.userId === requireCurrentUserId(() => fail("inspection", "$root")));
 }
 async function optionalResource(root, resourcePath) {
     try {
-        return await root.inspectExistingResource(resourcePath, "$resourcePath");
+        return await root.inspectResourceOrNull(resourcePath, "$resourcePath");
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return null;
-        }
         if (error instanceof RootedDirectoryError)
             fail("root-scope", "$root", error);
         throw error;
@@ -105,8 +65,6 @@ async function readDirectory(root, resourcePath, signal) {
     }
     catch (error) {
         if (error instanceof StableDirectoryReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "too-many-entries")
                 fail("capacity", "$entries", error);
             if (error.reason === "source-changed") {
@@ -136,8 +94,6 @@ async function inspectActive(root, signal) {
     }
     catch (error) {
         if (error instanceof WakeflowError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "active-layout-root-scope")
                 fail("root-scope", "$root", error);
             fail("inspection", "$activeLayout", error);
@@ -367,23 +323,15 @@ async function inspectLocal(root, signal, issueCodes) {
     });
 }
 /** 稳定分类 Workspace 核心私有布局；不执行任何写入或恢复。 */
-export async function inspectWakeflowWorkspaceCoreLayout(rootValue, optionsValue = {}) {
-    assertRoot(rootValue);
-    if (typeof optionsValue !== "object" ||
-        optionsValue === null ||
-        types.isProxy(optionsValue) ||
-        Object.keys(optionsValue).some((key) => key !== "signal")) {
-        fail("input", "$options");
-    }
-    const signal = parseSignal(optionsValue.signal);
-    assertNotAborted(signal);
+export async function inspectWakeflowWorkspaceCoreLayout(root, { signal } = {}) {
+    throwIfAborted(signal);
     const issueCodes = [];
-    const active = await inspectActive(rootValue, signal);
+    const active = await inspectActive(root, signal);
     // `incomplete` 是维护可补齐的状态，不是 issue：gate 要求 issueCodes 为空才放行修复。
     if (active.status === "conflict")
         issueCodes.push("active-layout-node-policy");
-    const local = await inspectLocal(rootValue, signal, issueCodes);
-    assertNotAborted(signal);
+    const local = await inspectLocal(root, signal, issueCodes);
+    throwIfAborted(signal);
     const sortedIssues = Object.freeze([...new Set(issueCodes)].sort());
     const inspectionDigest = computeCanonicalJsonSha256Digest({
         kind: "WakeflowWorkspaceCoreLayoutInspectionDigestBasis",

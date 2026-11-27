@@ -9,6 +9,7 @@ import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
@@ -28,30 +29,11 @@ import { LedgerAuthorityStoreError, parseLedgerAuthorityMemberReference, } from 
  */
 const TASK_PACKAGE_ARTIFACT_KIND = "wakeflow-task-package";
 const TASK_PACKAGE_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Task package input is invalid.",
-    json: "Task package is not passive JSON data.",
-    schema: "Task package does not satisfy its portable Schema.",
-    identifier: "Task package contains an invalid typed identity.",
-    digest: "Task package contains an invalid authority digest.",
-    time: "Task package contains an invalid creation time.",
-    text: "Task package contains non-canonical text.",
-    reference: "Task package contains an invalid Ledger authority reference.",
-    relation: "Task package contains inconsistent local relationships.",
-    representation: "Task package bytes are not its deterministic domain representation.",
-};
 /** TaskPackage 准入或确定性表示失败时返回的稳定、脱敏错误。 */
-export class TaskPackageError extends Error {
-    name = "TaskPackageError";
-    code = "wakeflow-task-package";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class TaskPackageError extends ModuleError {
+    static code = "wakeflow-task-package";
 }
+const fail = failWith(TaskPackageError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TASK_PACKAGE_SCHEMA, [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
@@ -102,9 +84,6 @@ const TEST_DRAFT_FIELDS = Object.freeze([
     "workType",
 ]);
 const DRAFT_VALIDATION_INSTANT = parseUtcInstant("1970-01-01T00:00:00.000Z", "$draftValidationInstant");
-function fail(reason, path, cause) {
-    throw new TaskPackageError(reason, path, cause === undefined ? undefined : { cause });
-}
 function parseCanonicalText(value, path) {
     if (!value.isWellFormed() ||
         value.normalize("NFC") !== value ||
@@ -457,20 +436,8 @@ export function parseTaskPackage(value) {
     return normalizeWire(result.value);
 }
 function readCreationTime(options) {
-    let record;
     try {
-        record = parsePlainRecord(options, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "clock")) {
-        fail("input", "$options");
-    }
-    try {
-        return readUtcWallClock(record.clock);
+        return readUtcWallClock(options.clock);
     }
     catch (error) {
         // 时钟是注入的回调：它抛出的东西不留作 cause（测试钉住的净化约定），只说读时间失败。
@@ -540,8 +507,8 @@ export function createTaskPackage(draft, options = {}) {
     });
 }
 /** 渲染 TaskPackage 的唯一确定性 JSON 文档表示。 */
-export function renderTaskPackage(value) {
-    return renderDeterministicJsonDocument(parseTaskPackage(value), "$taskPackage");
+export function renderTaskPackage(taskPackage) {
+    return renderDeterministicJsonDocument(taskPackage, "$taskPackage");
 }
 /** 只接受与领域确定性表示逐字节相同的 TaskPackage 文档。 */
 export function parseTaskPackageDocument(text) {
@@ -562,6 +529,7 @@ export function parseTaskPackageDocument(text) {
     return taskPackage;
 }
 /** 计算 TaskPackage 领域值的 Canonical JSON SHA-256 摘要。 */
-export function computeTaskPackageDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseTaskPackage(value));
+/** 任务包是本编解码签发或读回的类型化值；规范 JSON 摘要自己做 JSON 准入。 */
+export function computeTaskPackageDigest(taskPackage) {
+    return computeCanonicalJsonSha256Digest(taskPackage);
 }

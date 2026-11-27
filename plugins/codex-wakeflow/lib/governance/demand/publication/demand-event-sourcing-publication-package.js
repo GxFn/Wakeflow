@@ -1,5 +1,5 @@
 import { WakeflowError } from "../../../kernel/error.js";
-import { claimRequirementPackage, computeRequirementClaimStateDigest, readRequirementClaimState, refreshRequirementBoardIndex, replaceRequirementClaimStateFile, } from "../../../kernel/requirement-board.js";
+import { claimRequirementPackage, computeRequirementClaimStateDigest, readRequirementClaimState, refreshRequirementBoardIndex, replaceRequirementClaimStateFile, } from "../../ledger/requirement-board.js";
 import { failDemandEventSourcingPublication as fail, } from "./demand-event-sourcing-publication-contract.js";
 /**
  * Demand 发布与需求包看板认领状态之间的精确前序状态和认领关系验证（ADR-0011 D7）。
@@ -11,8 +11,6 @@ import { failDemandEventSourcingPublication as fail, } from "./demand-event-sour
  */
 function mapBoardError(error, path) {
     if (error instanceof WakeflowError) {
-        if (error.reason.endsWith("-aborted"))
-            fail("aborted", "$signal");
         if (error.code === "concurrency-conflict")
             fail("cas-mismatch", path);
         if (error.code === "not-found")

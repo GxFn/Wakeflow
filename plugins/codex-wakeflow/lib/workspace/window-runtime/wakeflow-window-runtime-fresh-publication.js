@@ -1,53 +1,31 @@
-import { types } from "node:util";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
-import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesForTargets, } from "../../foundation/filesystem/durable-atomic-file-stage-recovery.js";
 import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { sameFileNodeIdentity, } from "../../foundation/filesystem/file-node-snapshot.js";
 import { splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { isPrivateDirectory, isPrivateFile, } from "../../foundation/filesystem/private-node-policy.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
 import { readStrictTextFile, StrictTextFileError, } from "../../foundation/filesystem/strict-text-file.js";
-import { currentUserIdOrNull } from "../../foundation/node/current-user.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { WAKEFLOW_RUNTIME_ROOT_REF } from "../maintenance/wakeflow-maintenance-resource-catalog.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
+import { settleStagesOfDeadWritersStrictly } from "../../kernel/workspace-locks.js";
+import { WAKEFLOW_RUNTIME_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
 import { WAKEFLOW_HOST_RUNTIME_PROFILES_ROOT_REF, wakeflowHostIdentityRootRef, wakeflowHostProjectionsRootRef, wakeflowHostRuntimeRootRef, } from "../workspace-host-runtime-paths.js";
 import { WakeflowWindowRuntimeDesiredTopologyError } from "./wakeflow-window-runtime-desired-topology.js";
 import { compileWakeflowFreshWindowRuntimeAuthority, WakeflowFreshWindowRuntimeAuthorityError, } from "./wakeflow-window-runtime-fresh-authority.js";
-import { wakeflowWindowHostBindingRootRef, wakeflowWindowRuntimeProjectionRootRef, } from "./wakeflow-window-runtime-paths.js";
+import { wakeflowWindowHostBindingRootRef, wakeflowWindowRuntimeProjectionRootRef, } from "../wakeflow-window-runtime-paths.js";
 import { WAKEFLOW_WINDOW_RUNTIME_PROJECTION_MAXIMUM_BYTES } from "./wakeflow-window-runtime-projection-document.js";
 import { parseWakeflowWindowRuntimeUnregisteredProjectionDocument, WakeflowWindowRuntimeUnregisteredProjectionRecordError, } from "./wakeflow-window-runtime-unregistered-projection.js";
-const ERROR_MESSAGES = {
-    input: "Fresh Window Runtime publication input is invalid.",
-    authority: "Fresh Window Runtime publication authority is invalid.",
-    "strict-absent": "Fresh Window Runtime host root already exists.",
-    "prefix-conflict": "Fresh Window Runtime recovery prefix is not exact.",
-    capacity: "Fresh Window Runtime projection exceeds its byte budget.",
-    "recovery-required": "Fresh Window Runtime projection stage requires recovery.",
-    "root-scope": "Fresh Window Runtime publication lost workspace scope.",
-    aborted: "Fresh Window Runtime publication was aborted.",
-    "operation-failure": "Fresh Window Runtime publication failed.",
-};
 /** Fresh Window Runtime 发布失败的稳定、脱敏错误。 */
-export class WakeflowFreshWindowRuntimePublicationError extends Error {
-    name = "WakeflowFreshWindowRuntimePublicationError";
-    code = "wakeflow-fresh-window-runtime-publication";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowFreshWindowRuntimePublicationError extends ModuleError {
+    static code = "wakeflow-fresh-window-runtime-publication";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowFreshWindowRuntimePublicationError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(WakeflowFreshWindowRuntimePublicationError);
 function admitAuthorityOperations(authority) {
     try {
         for (const declaration of authority.layoutDeclarations) {
@@ -64,36 +42,8 @@ function admitAuthorityOperations(authority) {
         throw error;
     }
 }
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (!Object.hasOwn(record, "recoveringFreshPublication") ||
-        Object.keys(record).some((key) => key !== "recoveringFreshPublication" && key !== "signal") ||
-        typeof record.recoveringFreshPublication !== "boolean" ||
-        (record.signal !== undefined &&
-            (typeof record.signal !== "object" ||
-                record.signal === null ||
-                types.isProxy(record.signal) ||
-                !(record.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        recoveringFreshPublication: record.recoveringFreshPublication,
-        signal: record.signal,
-    });
-}
 function assertPrivateNode(node, kind, path) {
-    if (node.kind !== kind ||
-        node.permissionBits !== (kind === "directory" ? 0o700 : 0o600) ||
-        (kind === "file" && node.linkCount !== 1n) ||
-        (currentUserIdOrNull() !== null && node.userId !== currentUserIdOrNull())) {
+    if (kind === "directory" ? !isPrivateDirectory(node) : !isPrivateFile(node)) {
         fail("prefix-conflict", path);
     }
 }
@@ -138,8 +88,6 @@ async function ensureDirectory(root, resourcePath, recovering, signal) {
             }
             catch (createError) {
                 if (createError instanceof DurableDirectoryMaterializationError) {
-                    if (createError.reason === "aborted")
-                        fail("aborted", "$signal", createError);
                     fail("operation-failure", `$layout/${resourcePath}`, error);
                 }
                 throw createError;
@@ -165,8 +113,6 @@ async function readPrivateDirectory(root, resourcePath, maximumEntries, signal) 
         if (error instanceof WakeflowFreshWindowRuntimePublicationError)
             throw error;
         if (error instanceof StableDirectoryReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);
             fail("prefix-conflict", `$inventory/${resourcePath}`, error);
@@ -190,26 +136,6 @@ async function assertExactDirectoryChildren(root, resourcePath, expectedNames, s
 }
 function expectedFileName(entry) {
     return splitPortableResourcePath(entry.resourceRef).at(-1) ?? "";
-}
-async function recoverProjectionStages(root, authority, signal) {
-    try {
-        const receipt = await recoverDurableAtomicFileStagesForTargets(root, authority.projectionSet.entries.map((entry) => entry.resourceRef), signal === undefined ? undefined : { signal });
-        if (receipt.activeStageCount !== 0 || receipt.unknownStageCount !== 0) {
-            fail("prefix-conflict", "$projectionStages");
-        }
-    }
-    catch (error) {
-        if (error instanceof WakeflowFreshWindowRuntimePublicationError)
-            throw error;
-        if (error instanceof DurableAtomicFileStageRecoveryError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
-            if (error.reason === "root-scope")
-                fail("root-scope", "$root", error);
-            fail("prefix-conflict", "$projectionStages", error);
-        }
-        throw error;
-    }
 }
 async function assertProjectionNamespaceNames(root, authority, signal) {
     const expected = new Set(authority.projectionSet.entries.map(expectedFileName));
@@ -246,8 +172,6 @@ async function inspectProjectionInventory(root, authority, signal) {
                 fail("prefix-conflict", `$projectionInventory/${directoryEntry.name}`, error);
             }
             if (error instanceof StableFileReadError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 if (error.reason === "root-scope")
                     fail("root-scope", "$root", error);
                 fail("prefix-conflict", `$projectionInventory/${directoryEntry.name}`, error);
@@ -279,17 +203,11 @@ async function createMissingProjections(root, authority, current, signal) {
         }
         catch (error) {
             if (error instanceof DurableAtomicFileWriteError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 if (error.reason === "capacity")
                     fail("capacity", "$projectionWrite", error);
                 if (error.reason === "root-scope")
                     fail("root-scope", "$root", error);
-                if (error.reason === "commit-uncertain" ||
-                    error.reason === "durability-failure" ||
-                    error.reason === "stage-cleanup-failure" ||
-                    error.reason === "stage-recovery-required" ||
-                    error.reason === "close-failure") {
+                if (error.commitUncertain || error.reason === "stage-recovery-required") {
                     fail("recovery-required", "$projectionWrite", error);
                 }
                 fail("operation-failure", "$projectionWrite", error);
@@ -299,32 +217,25 @@ async function createMissingProjections(root, authority, current, signal) {
     }
     return created;
 }
-/** 独占发布 Fresh host-local Window Runtime，或恢复同一 exact 未注册集合。 */
-export async function publishFreshWakeflowWindowRuntime(rootValue, configValue, profileValue, optionsValue) {
-    if (typeof rootValue !== "object" ||
-        rootValue === null ||
-        types.isProxy(rootValue) ||
-        !(rootValue instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-    const options = parseOptions(optionsValue);
-    if (options.signal?.aborted === true)
-        fail("aborted", "$signal");
+/**
+ * 独占发布 Fresh host-local Window Runtime，或恢复同一 exact 未注册集合。Config 与 Profile 是类型化的
+ * （目标配置由请求入口解析，Profile 是宿主常量）。
+ */
+export async function publishFreshWakeflowWindowRuntime(rootValue, config, profile, { recoveringFreshPublication, signal }) {
+    throwIfAborted(signal);
     let authority;
     try {
-        authority = compileWakeflowFreshWindowRuntimeAuthority(configValue, profileValue);
+        authority = compileWakeflowFreshWindowRuntimeAuthority(config, profile);
     }
     catch (error) {
         if (error instanceof WakeflowFreshWindowRuntimeAuthorityError ||
             error instanceof WakeflowWindowRuntimeDesiredTopologyError ||
-            error instanceof WakeflowWorkspaceHostResourceProfileError ||
             error instanceof WakeflowWindowRuntimeUnregisteredProjectionRecordError) {
             fail("authority", error.path, error);
         }
         throw error;
     }
     admitAuthorityOperations(authority);
-    const profile = parseWakeflowWorkspaceHostResourceProfile(profileValue);
     await assertRuntimeParent(rootValue);
     const directoryPaths = [
         WAKEFLOW_HOST_RUNTIME_PROFILES_ROOT_REF,
@@ -336,27 +247,29 @@ export async function publishFreshWakeflowWindowRuntime(rootValue, configValue, 
     ];
     const directoryEffects = [];
     for (const resourcePath of directoryPaths) {
-        directoryEffects.push(await ensureDirectory(rootValue, resourcePath, options.recoveringFreshPublication, options.signal));
+        directoryEffects.push(await ensureDirectory(rootValue, resourcePath, recoveringFreshPublication, signal));
     }
     const declaredLayoutPaths = authority.layoutDeclarations.map((entry) => entry.placement.relativePath);
     if (declaredLayoutPaths.length !== directoryPaths.length ||
         declaredLayoutPaths.some((resourcePath, index) => resourcePath !== directoryPaths[index])) {
         fail("authority", "$layoutDeclarations");
     }
-    await assertExactDirectoryChildren(rootValue, WAKEFLOW_HOST_RUNTIME_PROFILES_ROOT_REF, [profile.runtimeDirectoryName], options.signal);
-    await assertExactDirectoryChildren(rootValue, wakeflowHostRuntimeRootRef(profile), ["identity", "projections"], options.signal);
-    await assertExactDirectoryChildren(rootValue, wakeflowHostIdentityRootRef(profile), ["window-bindings"], options.signal);
-    await assertExactDirectoryChildren(rootValue, wakeflowHostProjectionsRootRef(profile), ["window-runtime"], options.signal);
-    const bindingNode = await assertBindingsEmpty(rootValue, wakeflowWindowHostBindingRootRef(profile), options.signal);
-    await assertProjectionNamespaceNames(rootValue, authority, options.signal);
-    await recoverProjectionStages(rootValue, authority, options.signal);
-    const before = await inspectProjectionInventory(rootValue, authority, options.signal);
-    const createdProjectionCount = await createMissingProjections(rootValue, authority, before.current, options.signal);
-    const after = await inspectProjectionInventory(rootValue, authority, options.signal);
+    await assertExactDirectoryChildren(rootValue, WAKEFLOW_HOST_RUNTIME_PROFILES_ROOT_REF, [profile.runtimeDirectoryName], signal);
+    await assertExactDirectoryChildren(rootValue, wakeflowHostRuntimeRootRef(profile), ["identity", "projections"], signal);
+    await assertExactDirectoryChildren(rootValue, wakeflowHostIdentityRootRef(profile), ["window-bindings"], signal);
+    await assertExactDirectoryChildren(rootValue, wakeflowHostProjectionsRootRef(profile), ["window-runtime"], signal);
+    const bindingNode = await assertBindingsEmpty(rootValue, wakeflowWindowHostBindingRootRef(profile), signal);
+    await assertProjectionNamespaceNames(rootValue, authority, signal);
+    await settleStagesOfDeadWritersStrictly(rootValue, authority.projectionSet.entries.map((entry) => entry.resourceRef), "closed", signal, (cause) => cause?.reason === "root-scope"
+        ? fail("root-scope", "$root", cause)
+        : fail("prefix-conflict", "$projectionStages", cause));
+    const before = await inspectProjectionInventory(rootValue, authority, signal);
+    const createdProjectionCount = await createMissingProjections(rootValue, authority, before.current, signal);
+    const after = await inspectProjectionInventory(rootValue, authority, signal);
     if (after.current.size !== authority.projectionSet.entries.length) {
         fail("operation-failure", "$projectionReadback");
     }
-    const finalBindingNode = await assertBindingsEmpty(rootValue, wakeflowWindowHostBindingRootRef(profile), options.signal);
+    const finalBindingNode = await assertBindingsEmpty(rootValue, wakeflowWindowHostBindingRootRef(profile), signal);
     if (!sameFileNodeIdentity(bindingNode, finalBindingNode)) {
         fail("prefix-conflict", "$bindingInventory");
     }

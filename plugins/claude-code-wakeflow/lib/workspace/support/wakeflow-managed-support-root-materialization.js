@@ -1,17 +1,12 @@
-import { types } from "node:util";
-import { computeWakeflowConfigDigest, parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
 import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "../../configuration/wakeflow-config-root-placement.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { AbsoluteDirectoryMaterializationError, materializeAbsoluteDirectoryPlacement, } from "../../foundation/filesystem/absolute-directory-materialization.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { isAbortSignal } from "../../foundation/node/abort-signal.js";
+import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../foundation/resource/resource-processing-contract.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
 import { createWakeflowManagedSupportResourceCatalog, } from "./wakeflow-managed-support-resource-catalog.js";
 /**
  * Wakeflow Workspace / Support：单个受管 Support 根目录的机械物化 owner。
@@ -27,104 +22,17 @@ import { createWakeflowManagedSupportResourceCatalog, } from "./wakeflow-managed
  * 已存在根。本 owner 的职责只是绑定摘要并执行一个可重试的机械目录效果。
  */
 export const WAKEFLOW_MANAGED_SUPPORT_ROOT_MODE = 0o755;
-const ERROR_MESSAGES = {
-    input: "Wakeflow managed support root materialization input is invalid.",
-    config: "Wakeflow managed support root config is invalid.",
-    profile: "Wakeflow managed support root host profile is invalid.",
-    catalog: "Wakeflow managed support root catalog expectation is invalid.",
-    surface: "Wakeflow managed support root surface is unavailable.",
-    placement: "Wakeflow managed support root placement is unsafe.",
-    "root-policy": "Wakeflow managed support root violates its node policy.",
-    aborted: "Wakeflow managed support root materialization was aborted.",
-    effect: "Wakeflow managed support root could not be materialized safely.",
-};
 /** 受管 Support 根物化失败的稳定、脱敏错误。 */
-export class WakeflowManagedSupportRootMaterializationError extends Error {
-    name = "WakeflowManagedSupportRootMaterializationError";
-    code = "wakeflow-managed-support-root-materialization";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowManagedSupportRootMaterializationError extends ModuleError {
+    static code = "wakeflow-managed-support-root-materialization";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowManagedSupportRootMaterializationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function parseRequest(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$request", error);
-        throw error;
-    }
-    const required = [
-        "config",
-        "expectedCatalogDigest",
-        "expectedConfigDigest",
-        "profile",
-        "surfaceId",
-    ];
-    const expected = record.signal === undefined ? required : [...required, "signal"].sort();
-    const keys = Object.keys(record).sort();
-    if (keys.length !== expected.length ||
-        keys.some((key, index) => key !== expected[index]) ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$request");
-    }
-    let config;
-    try {
-        config = parseWakeflowConfig(record.config);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", error.path, error);
-        throw error;
-    }
-    const configDigest = parseDigest(record.expectedConfigDigest, "$request.expectedConfigDigest");
-    if (computeWakeflowConfigDigest(config) !== configDigest) {
-        fail("config", "$request.expectedConfigDigest");
-    }
-    let profile;
-    try {
-        profile = parseWakeflowWorkspaceHostResourceProfile(record.profile);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            fail("profile", error.path, error);
-        }
-        throw error;
-    }
-    let surfaceId;
-    try {
-        surfaceId = parseWakeflowDurableIdOfKind(record.surfaceId, "surface", "$request.surfaceId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("input", "$request.surfaceId", error);
-        }
-        throw error;
-    }
+const fail = failWith(WakeflowManagedSupportRootMaterializationError);
+/**
+ * 已类型化的请求换成执行用的形状：由 Config 与 Profile 编出 Support 目录，再找到该 surface 的根声明。
+ * 找不到（surface 不是 wakeflow-managed）与声明不允许物化目录都不是类型问题，照旧失败。
+ */
+function requestModel({ config, expectedConfigDigest: configDigest, profile, expectedCatalogDigest: catalogDigest, surfaceId, signal, }) {
     const catalog = createWakeflowManagedSupportResourceCatalog(config, profile);
-    const catalogDigest = parseDigest(record.expectedCatalogDigest, "$request.expectedCatalogDigest");
-    if (catalog.catalogDigest !== catalogDigest) {
-        fail("catalog", "$request.expectedCatalogDigest");
-    }
     const rootDeclaration = catalog.declarations.find((entry) => entry.declarationId === `support.${surfaceId}.root`);
     if (rootDeclaration === undefined)
         fail("surface", "$request.surfaceId");
@@ -144,28 +52,21 @@ function parseRequest(value) {
         catalog,
         catalogDigest,
         surfaceId,
-        signal: record.signal,
+        signal,
     });
 }
 function currentUserId() {
     return requireCurrentUserId(() => fail("root-policy", "$root"));
 }
-function assertWorkspaceRoot(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !(value instanceof RootedDirectory)) {
-        fail("input", "$root");
-    }
-}
 /** 目录里属于该 surface 根下的 scaffold 目录声明，按相对路径排序。 */
 function scaffoldPaths(request) {
     return Object.freeze(request.catalog.declarations
-        .filter((entry) => entry.placement.root.kind === "support-surface" &&
-        entry.placement.root.surfaceId === request.surfaceId &&
-        entry.placement.relativePath !== null &&
-        entry.processing.kind === "directory-container")
-        .map((entry) => entry.placement.relativePath)
+        .flatMap(({ placement, processing }) => placement.root.kind === "support-surface" &&
+        placement.root.surfaceId === request.surfaceId &&
+        placement.relativePath !== null &&
+        processing.kind === "directory-container"
+        ? [placement.relativePath]
+        : [])
         .sort());
 }
 async function placementFor(workspaceRoot, request) {
@@ -226,7 +127,9 @@ async function withSupportRoot(workspaceRoot, absolutePath, action) {
 }
 async function observeScaffold(supportRoot, relativePath, expectedUserId) {
     try {
-        const resource = await supportRoot.inspectExistingResource(relativePath, `$supportRoot/${relativePath}`);
+        const resource = await supportRoot.inspectResourceOrNull(relativePath, `$supportRoot/${relativePath}`);
+        if (resource === null)
+            return Object.freeze({ relativePath, status: "absent" });
         return Object.freeze({
             relativePath,
             status: scaffoldDirectoryCurrent(resource.node, expectedUserId)
@@ -235,9 +138,6 @@ async function observeScaffold(supportRoot, relativePath, expectedUserId) {
         });
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found") {
-            return Object.freeze({ relativePath, status: "absent" });
-        }
         if (error instanceof RootedDirectoryError) {
             return Object.freeze({ relativePath, status: "conflict" });
         }
@@ -254,8 +154,6 @@ async function ensureScaffold(supportRoot, relativePath, expectedUserId, signal)
     }
     catch (error) {
         if (error instanceof DurableDirectoryMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("effect", `$supportRoot/${relativePath}`, error);
         }
         throw error;
@@ -272,10 +170,8 @@ async function ensureScaffold(supportRoot, relativePath, expectedUserId, signal)
 }
 /** 零写入检查一个 wakeflow-managed support 根与它的 scaffold 目录。 */
 export async function inspectWakeflowManagedSupportRoot(workspaceRootValue, requestValue) {
-    assertWorkspaceRoot(workspaceRootValue);
-    const request = parseRequest(requestValue);
-    if (request.signal?.aborted === true)
-        fail("aborted", "$signal");
+    const request = requestModel(requestValue);
+    throwIfAborted(request.signal);
     const placement = await placementFor(workspaceRootValue, request);
     const expectedUserId = currentUserId();
     const paths = scaffoldPaths(request);
@@ -329,10 +225,8 @@ export async function inspectWakeflowManagedSupportRoot(workspaceRootValue, requ
 }
 /** 物化一个已由 Config/Catalog 摘要绑定的 wakeflow-managed support 根及其 scaffold 目录。 */
 export async function materializeWakeflowManagedSupportRoot(workspaceRootValue, requestValue) {
-    assertWorkspaceRoot(workspaceRootValue);
-    const request = parseRequest(requestValue);
-    if (request.signal?.aborted === true)
-        fail("aborted", "$signal");
+    const request = requestModel(requestValue);
+    throwIfAborted(request.signal);
     const placement = await placementFor(workspaceRootValue, request);
     const key = `support.${request.surfaceId}.root`;
     let materialized;
@@ -344,8 +238,6 @@ export async function materializeWakeflowManagedSupportRoot(workspaceRootValue, 
     }
     catch (error) {
         if (error instanceof AbsoluteDirectoryMaterializationError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             if (error.reason === "symlink" ||
                 error.reason === "not-directory" ||
                 error.reason === "alias" ||

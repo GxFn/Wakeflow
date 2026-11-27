@@ -6,7 +6,7 @@ import { WAKEFLOW_DEMAND_CONTINUATION_REQUEST_SCHEMA, } from "../../contracts/ge
 import { WAKEFLOW_DEMAND_CONTINUATION_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-demand-continuation-result.generated.js";
 import { WAKEFLOW_DEMAND_PUBLICATION_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-demand-publication-request.generated.js";
 import { WAKEFLOW_DEMAND_PUBLICATION_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-demand-publication-result.generated.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator, } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 /**
@@ -21,19 +21,9 @@ export const WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME = "wakeflow_complete_de
 export const WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME = "wakeflow_cancel_demand";
 export const WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME = "wakeflow_continue_demand";
 export const WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION = 1;
-function requestJson(value) {
-    try {
-        return parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("invalid-request", "not-json", error.path);
-        throw error;
-    }
-}
 function requestParser(validate) {
     return (value) => {
-        const result = validate(requestJson(value));
+        const result = validate(value);
         if (!result.ok)
             fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
                 details: { schema: result.detail },

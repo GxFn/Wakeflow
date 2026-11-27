@@ -1,11 +1,9 @@
 import { Buffer } from "node:buffer";
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { parseByteCount } from "../numeric/byte-count.js";
-import { assertDirectoryTreeCandidateNotAborted, directoryTreeCandidateMaximumPathDepth, throwDirectoryTreeCandidateError as fail, isDirectoryTreeCandidateAbortSignal, parseDirectoryTreeCandidatePath, parseDirectoryTreeCandidatePlan, } from "./directory-tree-candidate-plan.js";
+import { directoryTreeCandidateMaximumPathDepth, throwDirectoryTreeCandidateError as fail, parseDirectoryTreeCandidatePath, } from "./directory-tree-candidate-plan.js";
 import { BoundedDirectoryTreeScanError, scanBoundedResourceDirectoryTree, } from "./bounded-directory-tree-scan.js";
-import { FileNodeSnapshotError, sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
-import { RootedDirectory } from "./rooted-directory.js";
+import { sameFileNodeIdentity } from "./file-node-snapshot.js";
 import { readStableFile, StableFileReadError } from "./stable-file-read.js";
 import { readStableResourceTree, StableResourceTreeReadError, } from "./stable-resource-tree-read.js";
 /**
@@ -40,43 +38,6 @@ function relativeFromCandidate(candidateRootPath, resourcePath) {
         fail("tree-conflict", "$candidate");
     return parseDirectoryTreeCandidatePath(resourcePath.slice(prefix.length), "$candidate/resourcePath");
 }
-function parseInspectionOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options");
-        throw error;
-    }
-    const unexpected = Object.keys(record).find((key) => key !== "expectedRootNode" && key !== "signal");
-    if (unexpected !== undefined)
-        fail("input", `$options/${unexpected}`);
-    const signal = record.signal;
-    if (signal !== undefined && !isDirectoryTreeCandidateAbortSignal(signal)) {
-        fail("input", "$options/signal");
-    }
-    const expectedRootNode = record.expectedRootNode;
-    if (expectedRootNode !== undefined) {
-        if (typeof expectedRootNode !== "object" ||
-            expectedRootNode === null ||
-            types.isProxy(expectedRootNode) ||
-            !Object.isFrozen(expectedRootNode)) {
-            fail("input", "$options/expectedRootNode");
-        }
-        try {
-            sameFileNodeSnapshot(expectedRootNode, expectedRootNode);
-        }
-        catch (error) {
-            if (error instanceof FileNodeSnapshotError) {
-                fail("input", "$options/expectedRootNode");
-            }
-            throw error;
-        }
-    }
-    return Object.freeze({ expectedRootNode, signal });
-}
 async function readCandidateTree(root, candidateRootPath, plan, expectedRootNode, signal) {
     try {
         return await readStableResourceTree(root, candidateRootPath, {
@@ -87,8 +48,6 @@ async function readCandidateTree(root, candidateRootPath, plan, expectedRootNode
     }
     catch (error) {
         if (error instanceof StableResourceTreeReadError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             if (error.reason === "source-changed") {
                 fail("source-changed", "$candidate");
             }
@@ -97,15 +56,15 @@ async function readCandidateTree(root, candidateRootPath, plan, expectedRootNode
         throw error;
     }
 }
-/** 稳定判断候选目录是计划的安全子集，还是已经达到清单闭合状态。 */
-export async function inspectDirectoryTreeCandidateProgress(root, candidateRootPathValue, planValue, optionsValue = {}) {
-    if (!(root instanceof RootedDirectory) || types.isProxy(root)) {
-        fail("input", "$root");
-    }
-    const candidateRootPath = parseDirectoryTreeCandidatePath(candidateRootPathValue, "$candidateRootPath");
-    const plan = parseDirectoryTreeCandidatePlan(planValue);
-    const { expectedRootNode, signal } = parseInspectionOptions(optionsValue);
-    assertDirectoryTreeCandidateNotAborted(signal);
+/**
+ * 稳定判断候选目录是计划的安全子集，还是已经达到清单闭合状态。
+ *
+ * 计划与候选根路径都是类型化的（由计划器生成，或由日志读取方从磁盘解析），不再复验；稳定读取
+ * 目录树时文件系统原语自己核对路径。
+ */
+export async function inspectDirectoryTreeCandidateProgress(root, candidateRootPath, plan, options = {}) {
+    const { expectedRootNode, signal } = options;
+    throwIfAborted(signal);
     const tree = await readCandidateTree(root, candidateRootPath, plan, expectedRootNode, signal);
     if (tree.treeRootNode.kind !== "directory" ||
         tree.treeRootNode.permissionBits !== plan.directoryMode) {
@@ -153,7 +112,7 @@ export async function inspectDirectoryTreeCandidateProgress(root, candidateRootP
             tree.totalFileBytes !== plan.totalBytes)) {
         fail("tree-conflict", "$candidate");
     }
-    assertDirectoryTreeCandidateNotAborted(signal);
+    throwIfAborted(signal);
     return Object.freeze({
         candidateRootPath,
         plan,
@@ -164,8 +123,8 @@ export async function inspectDirectoryTreeCandidateProgress(root, candidateRootP
     });
 }
 /** 稳定读取候选目录，并证明实际目录项与持久化计划完全一致。 */
-export async function inspectDirectoryTreeCandidate(root, candidateRootPathValue, planValue, optionsValue = {}) {
-    const progress = await inspectDirectoryTreeCandidateProgress(root, candidateRootPathValue, planValue, optionsValue);
+export async function inspectDirectoryTreeCandidate(root, candidateRootPath, plan, options = {}) {
+    const progress = await inspectDirectoryTreeCandidateProgress(root, candidateRootPath, plan, options);
     if (progress.status !== "complete")
         fail("tree-conflict", "$candidate");
     return Object.freeze({
@@ -192,8 +151,6 @@ export async function inspectCreatedDirectoryTreeCandidate(root, candidateRootPa
     }
     catch (error) {
         if (error instanceof BoundedDirectoryTreeScanError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal");
             if (error.reason === "source-changed")
                 fail("source-changed", "$candidate");
             fail("tree-conflict", "$candidate");
@@ -232,7 +189,7 @@ export async function inspectCreatedDirectoryTreeCandidate(root, candidateRootPa
             fail("tree-conflict", "$candidate");
         }
     }
-    assertDirectoryTreeCandidateNotAborted(signal);
+    throwIfAborted(signal);
     return Object.freeze({ candidateRootPath, plan, rootNode: tree.treeRootNode });
 }
 /** 写入前验证已有暂存目录是输入计划的安全子集，且现有文件字节完全一致。 */
@@ -256,8 +213,6 @@ export async function inspectPartialDirectoryTreeCandidate(root, candidateRootPa
         }
         catch (error) {
             if (error instanceof StableFileReadError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal");
                 if (error.reason === "source-changed") {
                     fail("source-changed", "$candidate");
                 }

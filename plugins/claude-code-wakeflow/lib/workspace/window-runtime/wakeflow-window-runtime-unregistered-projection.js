@@ -6,10 +6,11 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { compileWakeflowWindowRuntimeDesiredTopology, WakeflowWindowRuntimeDesiredTopologyError, } from "./wakeflow-window-runtime-desired-topology.js";
-import { wakeflowWindowRuntimeProjectionRef, wakeflowWindowRuntimeProjectionRootRef, } from "./wakeflow-window-runtime-paths.js";
+import { wakeflowWindowRuntimeProjectionRef, wakeflowWindowRuntimeProjectionRootRef, } from "../wakeflow-window-runtime-paths.js";
 /**
  * Wakeflow Workspace / Window Runtime：Fresh 初始化的未注册窗口投影集合。
  *
@@ -22,42 +23,19 @@ import { wakeflowWindowRuntimeProjectionRef, wakeflowWindowRuntimeProjectionRoot
 export const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_KIND = "WakeflowWindowRuntimeProjection";
 export const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_VERSION = 1;
 const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_SET_KIND = "WakeflowWindowRuntimeProjectionSet";
-const ERROR_MESSAGES = {
-    input: "Window Runtime unregistered projection input is invalid.",
-    schema: "Window Runtime unregistered projection does not satisfy its Schema.",
-    identity: "Window Runtime unregistered projection identity is invalid.",
-    placement: "Window Runtime unregistered projection placement is invalid.",
-    relation: "Window Runtime unregistered projection fields are inconsistent.",
-    digest: "Window Runtime unregistered projection digest is invalid.",
-    representation: "Window Runtime unregistered projection bytes are not deterministic.",
-};
 /** 未注册 Window Runtime 投影准入失败的稳定、脱敏错误。 */
-export class WakeflowWindowRuntimeUnregisteredProjectionRecordError extends Error {
-    name = "WakeflowWindowRuntimeUnregisteredProjectionRecordError";
-    code = "wakeflow-window-runtime-unregistered-projection-record";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowWindowRuntimeUnregisteredProjectionRecordError extends ModuleError {
+    static code = "wakeflow-window-runtime-unregistered-projection-record";
 }
+const failRecord = failWith(WakeflowWindowRuntimeUnregisteredProjectionRecordError);
 /** 由同一 Config/Host 编译出的纯 source 发生内部关系漂移。 */
-export class WakeflowWindowRuntimeUnregisteredProjectionError extends Error {
-    name = "WakeflowWindowRuntimeUnregisteredProjectionError";
-    code = "wakeflow-window-runtime-unregistered-projection";
-    reason = "source";
-    path;
+export class WakeflowWindowRuntimeUnregisteredProjectionError extends ModuleError {
+    static code = "wakeflow-window-runtime-unregistered-projection";
     constructor(path) {
-        super("Window Runtime unregistered projection source is invalid.");
-        this.path = path;
+        super("source", path);
     }
 }
 const validateProjectionWire = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_RUNTIME_UNREGISTERED_PROJECTION_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA]);
-function failRecord(reason, path, cause) {
-    throw new WakeflowWindowRuntimeUnregisteredProjectionRecordError(reason, path, cause === undefined ? undefined : { cause });
-}
 function typedId(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);
@@ -265,21 +243,21 @@ function projectionFor(programId, hostId, desiredTopologyDigest, window) {
         projectionDigest: computeCanonicalJsonSha256Digest(body),
     });
 }
-function entryFor(profileValue, projection) {
+function entryFor(profile, projection) {
     const document = renderDeterministicJsonDocument(projection, "$windowRuntimeProjection");
     return Object.freeze({
         windowId: projection.windowId,
-        resourceRef: wakeflowWindowRuntimeProjectionRef(profileValue, projection.windowId),
+        resourceRef: wakeflowWindowRuntimeProjectionRef(profile, projection.windowId),
         projection,
         document,
         documentDigest: computeSha256Digest(encodeUtf8(document, "$windowRuntimeProjection")),
     });
 }
 /** 从同一 Config/Host 的 desired topology 与空 identity source 生成全部未注册投影。 */
-export function compileWakeflowWindowRuntimeUnregisteredProjectionSet(configValue, profileValue) {
+export function compileWakeflowWindowRuntimeUnregisteredProjectionSet(config, profile) {
     let desired;
     try {
-        desired = compileWakeflowWindowRuntimeDesiredTopology(configValue, profileValue);
+        desired = compileWakeflowWindowRuntimeDesiredTopology(config, profile);
     }
     catch (error) {
         if (error instanceof WakeflowWindowRuntimeDesiredTopologyError) {
@@ -287,8 +265,8 @@ export function compileWakeflowWindowRuntimeUnregisteredProjectionSet(configValu
         }
         throw error;
     }
-    const projectionRootRef = wakeflowWindowRuntimeProjectionRootRef(profileValue);
-    const entries = Object.freeze(desired.windows.map((window) => entryFor(profileValue, projectionFor(desired.programId, desired.hostId, desired.desiredTopologyDigest, window))));
+    const projectionRootRef = wakeflowWindowRuntimeProjectionRootRef(profile);
+    const entries = Object.freeze(desired.windows.map((window) => entryFor(profile, projectionFor(desired.programId, desired.hostId, desired.desiredTopologyDigest, window))));
     const basis = {
         kind: WAKEFLOW_WINDOW_RUNTIME_PROJECTION_SET_KIND,
         schemaVersion: 1,

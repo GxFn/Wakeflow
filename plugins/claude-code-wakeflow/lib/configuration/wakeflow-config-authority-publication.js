@@ -1,71 +1,18 @@
-import { PassiveOwnDataError, parsePlainRecord } from "../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { createFileAtomically, DurableAtomicFileWriteError, } from "../foundation/filesystem/durable-atomic-file-write.js";
 import { sameFileNodeSnapshot } from "../foundation/filesystem/file-node-snapshot.js";
-import { isRootedDirectory, } from "../foundation/filesystem/rooted-directory.js";
-import { isAbortSignal } from "../foundation/node/abort-signal.js";
+import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../foundation/node/current-user.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
-import { computeWakeflowConfigDigest, parseWakeflowConfig, WakeflowConfigError, } from "./wakeflow-config.js";
+import { computeWakeflowConfigDigest } from "./wakeflow-config.js";
 import { readWakeflowConfigAuthoritySnapshot, WAKEFLOW_CONFIG_AUTHORITY_FILE_MODE, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_CONFIG_MAXIMUM_BYTES, } from "./wakeflow-config-authority-snapshot.js";
 import { renderWakeflowConfig } from "./wakeflow-config-document.js";
 import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "./wakeflow-config-root-placement.js";
-const ERROR_MESSAGES = {
-    input: "Wakeflow config authority publication input is invalid.",
-    "unsupported-platform": "Wakeflow config authority publication requires reliable local POSIX ownership semantics.",
-    "root-scope": "Wakeflow config authority publication lost its workspace root scope.",
-    "root-policy": "Wakeflow config authority publication requires a current-user workspace root.",
-    config: "Wakeflow config authority publication requires one strict model.",
-    capacity: "Wakeflow config authority publication exceeds its recoverable byte limit.",
-    placement: "Wakeflow config authority publication declares an unsafe root placement.",
-    "target-exists": "Wakeflow config authority already exists.",
-    aborted: "Wakeflow config authority publication was aborted before commit.",
-    "publication-failure": "Wakeflow config authority could not be published safely.",
-    "commit-uncertain": "Published Wakeflow config authority could not be proven exact.",
-};
 /** Config 首次发布失败时返回的稳定、脱敏错误。 */
-export class WakeflowConfigAuthorityPublicationError extends Error {
-    name = "WakeflowConfigAuthorityPublicationError";
-    code = "wakeflow-config-authority-publication";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class WakeflowConfigAuthorityPublicationError extends ModuleError {
+    static code = "wakeflow-config-authority-publication";
 }
-function fail(reason, path, cause) {
-    throw new WakeflowConfigAuthorityPublicationError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({
-        signal: record.signal,
-    });
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function currentEffectiveUserId() {
-    return requireCurrentUserId(() => fail("unsupported-platform", "$root"));
-}
+const fail = failWith(WakeflowConfigAuthorityPublicationError);
 async function assertCurrentUserRoot(root, expectedUserId) {
     try {
         const node = await root.assertCurrent("$root");
@@ -76,16 +23,6 @@ async function assertCurrentUserRoot(root, expectedUserId) {
         if (error instanceof WakeflowConfigAuthorityPublicationError)
             throw error;
         fail("root-scope", "$root", error);
-    }
-}
-function parseModel(value) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", error.path, error);
-        fail("config", "$config", error);
     }
 }
 function renderModelBytes(model) {
@@ -130,19 +67,13 @@ function mapAtomicWriteError(error) {
     }
     if (error.reason === "input")
         fail("input", error.path);
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "capacity")
         fail("capacity", "$config");
     if (error.reason === "root-scope" || error.reason === "parent-changed") {
         fail("root-scope", "$root");
     }
-    if (error.reason === "commit-uncertain" ||
-        error.reason === "durability-failure" ||
-        error.reason === "stage-cleanup-failure" ||
-        error.reason === "close-failure") {
+    if (error.commitUncertain)
         fail("commit-uncertain", "$resourcePath");
-    }
     fail("publication-failure", "$resourcePath");
 }
 async function publishBytes(root, bytes, signal) {
@@ -153,6 +84,8 @@ async function publishBytes(root, bytes, signal) {
         });
     }
     catch (error) {
+        if (error instanceof OperationAbortedError)
+            throw error;
         if (error instanceof DurableAtomicFileWriteError) {
             mapAtomicWriteError(error);
         }
@@ -186,22 +119,19 @@ function assertReadback(publication, authority, expectedConfigDigest, expectedUs
  *
  * 只有 Foundation 已同步文件与父目录，且 Config Snapshot 回读同一物理节点和语义
  * 权威事实后，函数才返回成功。任意现存目标一律拒绝；本入口不提供确保存在、替换
- * 或隐式修复语义。
+ * 或隐式修复语义。模型是调用方已解析的类型化值。
  */
-export async function publishWakeflowConfigAuthority(root, modelValue, options) {
-    assertRoot(root);
-    const parsed = parseOptions(options);
-    assertNotAborted(parsed.signal);
-    const expectedUserId = currentEffectiveUserId();
-    const model = parseModel(modelValue);
+export async function publishWakeflowConfigAuthority(root, model, { signal } = {}) {
+    throwIfAborted(signal);
+    const expectedUserId = requireCurrentUserId(() => fail("unsupported-platform", "$root"));
     const bytes = renderModelBytes(model);
     const expectedConfigDigest = computeModelDigest(model);
     await assertCurrentUserRoot(root, expectedUserId);
     await assertPlacements(root, model);
     // 位置检查可能触及多个同级根目录；提交前再次确认 Workspace 根目录所有者和当前状态。
     await assertCurrentUserRoot(root, expectedUserId);
-    assertNotAborted(parsed.signal);
-    const publication = await publishBytes(root, bytes, parsed.signal);
+    throwIfAborted(signal);
+    const publication = await publishBytes(root, bytes, signal);
     // 发布已经跨过不替换目标的提交点；此后的失败不能再表述为“提交前已取消”。
     const authority = await readBackCommittedAuthority(root);
     assertReadback(publication, authority, expectedConfigDigest, expectedUserId);

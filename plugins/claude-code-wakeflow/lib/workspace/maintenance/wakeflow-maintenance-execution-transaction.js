@@ -1,47 +1,25 @@
-import { types } from "node:util";
 import { computeWakeflowConfigDigest, } from "../../configuration/wakeflow-config.js";
 import { readWakeflowConfigAuthoritySnapshot, readWakeflowDetachedConfigRecord, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
-import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesForTargets, } from "../../foundation/filesystem/durable-atomic-file-stage-recovery.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
+import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
+import { settleStagesOfDeadWritersStrictly } from "../../kernel/workspace-locks.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
-import { assertWakeflowHostMaintenanceCapability, assertWakeflowHostMaintenanceContributionCapability, WakeflowHostMaintenanceCapabilityError, } from "./wakeflow-host-maintenance-capability.js";
+import { assertWakeflowHostMaintenanceContributionCapability, WakeflowHostMaintenanceCapabilityError, } from "./wakeflow-host-maintenance-capability.js";
 import { createWakeflowMaintenanceExecutionIntent, reconstructWakeflowMaintenanceExecutionFromIntent, WakeflowMaintenanceExecutionIntentError, } from "./wakeflow-maintenance-execution-intent.js";
 import { assertWakeflowMaintenanceExecutionIntentCapacity, assertWakeflowMaintenanceIntentIsOnlyTransaction, checkpointWakeflowMaintenanceExecutionIntent, peekWakeflowMaintenanceIntentWriter, publishWakeflowMaintenanceExecutionIntent, readWakeflowMaintenanceExecutionIntent, readWakeflowMaintenanceExecutionIntentOrNull, retireWakeflowMaintenanceExecutionIntent, WakeflowMaintenanceExecutionIntentStoreError, } from "./wakeflow-maintenance-execution-intent-store.js";
-import { parseWakeflowMaintenanceExecutionPlan, } from "./wakeflow-maintenance-execution-plan.js";
 import { previewWakeflowMaintenanceExecution, WakeflowMaintenanceExecutionPreviewError, } from "./wakeflow-maintenance-execution-preview.js";
 import { WakeflowMaintenanceGateError, withExistingWakeflowMaintenanceGate, withWakeflowMaintenanceGate, } from "./wakeflow-maintenance-gate.js";
-import { createWakeflowMaintenanceOperationId, parseWakeflowMaintenanceOperationId, WakeflowMaintenanceOperationIdError, wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
-import { parseWakeflowMaintenanceWriter, WakeflowMaintenanceWriterError, } from "./wakeflow-maintenance-writer.js";
-import { isWakeflowDetachAction, parseWakeflowStaticMaterializationPreviewRequest, wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
+import { createWakeflowMaintenanceOperationId, wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
+import { isWakeflowDetachAction, wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
 import { executeWakeflowStaticMaterializationStep, WakeflowStaticMaterializationStepExecutionError, } from "./wakeflow-static-materialization-step-executor.js";
-const ERROR_MESSAGES = {
-    input: "Wakeflow maintenance execution transaction input is invalid.",
-    "plan-blocked": "Wakeflow maintenance execution plan is blocked.",
-    "plan-stale": "Wakeflow maintenance execution plan is stale.",
-    "source-config": "Wakeflow maintenance execution source Config is invalid.",
-    capability: "Wakeflow maintenance execution host capability is invalid.",
-    gate: "Wakeflow maintenance execution gate failed.",
-    intent: "Wakeflow maintenance execution recovery intent failed.",
-    transaction: "Wakeflow maintenance execution transaction resources have an invalid shape.",
-    step: "Wakeflow maintenance execution step failed.",
-    "terminal-closure": "Wakeflow maintenance execution terminal closure failed.",
-    aborted: "Wakeflow maintenance execution was aborted.",
-    "recovery-required": "Wakeflow maintenance execution requires recovery.",
-    "artifact-mismatch": "Wakeflow maintenance execution was interrupted under another plugin build; recover it with that build.",
-};
 /** 聚合 maintenance transaction 失败的稳定、脱敏错误。 */
-export class WakeflowMaintenanceExecutionTransactionError extends Error {
-    name = "WakeflowMaintenanceExecutionTransactionError";
-    code = "wakeflow-maintenance-execution-transaction";
-    reason;
-    path;
+export class WakeflowMaintenanceExecutionTransactionError extends ModuleError {
+    static code = "wakeflow-maintenance-execution-transaction";
     operationId;
     /** `artifact-mismatch` 时写下被中断事务的那一版制品；其余原因为 null。 */
     writerVersion;
     constructor(reason, path, operationId, writerVersion = null) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-        this.path = path;
+        super(reason, path);
         this.operationId = operationId;
         this.writerVersion = writerVersion;
     }
@@ -58,33 +36,10 @@ function failIfWrittenByAnotherArtifact(written, running, operationId) {
         return;
     throw new WakeflowMaintenanceExecutionTransactionError("artifact-mismatch", "$intent", operationId, written.version);
 }
-function assertNotAborted(signal, operationId = null) {
+/** 事务登记之后的中止带上操作标识：Agent 只凭它调用 recover，所以这里不让中止原样穿出。 */
+function assertNotAborted(signal, operationId) {
     if (signal?.aborted === true)
         fail("aborted", "$signal", operationId);
-}
-function admittedOperationId(value) {
-    try {
-        return parseWakeflowMaintenanceOperationId(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceOperationIdError) {
-            fail("input", "$operationId");
-        }
-        throw error;
-    }
-}
-function createOperationId(factory) {
-    try {
-        return factory === undefined
-            ? createWakeflowMaintenanceOperationId()
-            : createWakeflowMaintenanceOperationId(factory);
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceOperationIdError) {
-            fail("input", "$options.uuidFactory");
-        }
-        throw error;
-    }
 }
 function effectiveSignal(requestSignal, optionSignal) {
     if (requestSignal !== undefined && optionSignal !== undefined && requestSignal !== optionSignal) {
@@ -92,6 +47,7 @@ function effectiveSignal(requestSignal, optionSignal) {
     }
     return optionSignal ?? requestSignal;
 }
+/** 请求换上本次执行的取消信号。 */
 function requestWithSignal(request, signal) {
     return Object.freeze({
         action: request.action,
@@ -99,59 +55,6 @@ function requestWithSignal(request, signal) {
         currentHostProfile: request.currentHostProfile,
         hostProfiles: request.hostProfiles,
         ...(signal === undefined ? {} : { signal }),
-    });
-}
-function positiveMilliseconds(value, path) {
-    if (value === undefined)
-        return undefined;
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0 || value > 300_000) {
-        fail("input", path);
-    }
-    return value;
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options");
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "acquireTimeoutMilliseconds" &&
-        key !== "retryDelayMilliseconds" &&
-        key !== "signal" &&
-        key !== "uuidFactory" &&
-        key !== "writer")) {
-        fail("input", "$options");
-    }
-    let writer;
-    try {
-        writer = parseWakeflowMaintenanceWriter(record.writer, "$options.writer");
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceWriterError)
-            fail("input", error.path);
-        throw error;
-    }
-    if (record.signal !== undefined &&
-        (typeof record.signal !== "object" ||
-            record.signal === null ||
-            types.isProxy(record.signal) ||
-            !(record.signal instanceof AbortSignal))) {
-        fail("input", "$options.signal");
-    }
-    if (record.uuidFactory !== undefined &&
-        (typeof record.uuidFactory !== "function" || types.isProxy(record.uuidFactory))) {
-        fail("input", "$options.uuidFactory");
-    }
-    return Object.freeze({
-        acquireTimeoutMilliseconds: positiveMilliseconds(record.acquireTimeoutMilliseconds, "$options.acquireTimeoutMilliseconds"),
-        retryDelayMilliseconds: positiveMilliseconds(record.retryDelayMilliseconds, "$options.retryDelayMilliseconds"),
-        signal: record.signal,
-        uuidFactory: record.uuidFactory,
-        writer,
     });
 }
 async function currentConfigSnapshot(root, signal, operationId = null) {
@@ -163,9 +66,6 @@ async function currentConfigSnapshot(root, signal, operationId = null) {
             return null;
         }
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted") {
-                fail("aborted", "$signal", operationId);
-            }
             fail("source-config", "$config", operationId);
         }
         throw error;
@@ -180,7 +80,6 @@ function parseCapability(plan, value) {
     if (value === undefined)
         fail("capability", "$capability");
     try {
-        assertWakeflowHostMaintenanceCapability(value, plan.hostId);
         assertWakeflowHostMaintenanceContributionCapability(value, plan.hostContribution);
     }
     catch (error) {
@@ -206,8 +105,6 @@ async function detachedConfigRecord(root, signal, operationId) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", operationId);
             fail("source-config", "$detached", operationId);
         }
         throw error;
@@ -254,13 +151,13 @@ function receipt(step, disposition, observationDigest) {
         observationDigest,
     });
 }
-async function executeStep(root, context, plan, requestValue, request, sourceConfig, capability, stepId, recoveringAffectedOperation, signal) {
+async function executeStep(root, context, plan, request, sourceConfig, capability, stepId, recoveringAffectedOperation, signal) {
     const step = plan.steps.find((entry) => entry.stepId === stepId);
     if (step === undefined)
         fail("step", `$step:${stepId}`, context.operationId);
     if (step.boundary === "shared-static") {
         try {
-            const executed = await executeWakeflowStaticMaterializationStep(root, context, plan.sharedPreview, requestValue, stepId, {
+            const executed = await executeWakeflowStaticMaterializationStep(root, context, plan.sharedPreview, request, stepId, {
                 sourceConfig,
                 recoveringAffectedStep: recoveringAffectedOperation,
                 ...(signal === undefined ? {} : { signal }),
@@ -268,10 +165,9 @@ async function executeStep(root, context, plan, requestValue, request, sourceCon
             return receipt(step, executed.disposition, executed.observationDigest);
         }
         catch (error) {
+            if (error instanceof OperationAbortedError)
+                fail("aborted", "$signal", context.operationId);
             if (error instanceof WakeflowStaticMaterializationStepExecutionError) {
-                if (error.reason === "aborted") {
-                    fail("aborted", "$signal", context.operationId);
-                }
                 fail("step", `$step:${stepId}`, context.operationId);
             }
             throw error;
@@ -312,7 +208,7 @@ async function executeStep(root, context, plan, requestValue, request, sourceCon
  * 从意图的计数接着把步骤做完：做一步、记一次。`recovery` 时计数指着的那一步可能已经开始，按
  * "可能只做了一半"重做；其后的步骤照常。
  */
-async function advanceIntent(root, context, sourceValue, plan, requestValue, request, sourceConfig, capability, recovery, signal) {
+async function advanceIntent(root, context, sourceValue, plan, request, sourceConfig, capability, recovery, signal) {
     let source = sourceValue;
     const receipts = [];
     let replayingAffected = recovery;
@@ -321,7 +217,7 @@ async function advanceIntent(root, context, sourceValue, plan, requestValue, req
         const stepId = plan.steps[source.intent.completedSteps]?.stepId;
         if (stepId === undefined)
             fail("intent", "$intent", context.operationId);
-        receipts.push(await executeStep(root, context, plan, requestValue, request, sourceConfig, capability, stepId, replayingAffected, signal));
+        receipts.push(await executeStep(root, context, plan, request, sourceConfig, capability, stepId, replayingAffected, signal));
         source = await checkpointWakeflowMaintenanceExecutionIntent(root, context, source);
         replayingAffected = false;
     }
@@ -333,22 +229,15 @@ async function advanceIntent(root, context, sourceValue, plan, requestValue, req
         receipts: Object.freeze(receipts),
     });
 }
-function gateOptions(options, signal = options.signal) {
+function gateOptions({ acquireTimeoutMilliseconds, retryDelayMilliseconds, }, signal) {
     return {
-        ...(options.acquireTimeoutMilliseconds === undefined
-            ? {}
-            : { acquireTimeoutMilliseconds: options.acquireTimeoutMilliseconds }),
-        ...(options.retryDelayMilliseconds === undefined
-            ? {}
-            : { retryDelayMilliseconds: options.retryDelayMilliseconds }),
+        ...(acquireTimeoutMilliseconds === undefined ? {} : { acquireTimeoutMilliseconds }),
+        ...(retryDelayMilliseconds === undefined ? {} : { retryDelayMilliseconds }),
         ...(signal === undefined ? {} : { signal }),
     };
 }
 function mapGateError(error, operationId, persistentTransaction = false) {
     const exposedOperationId = persistentTransaction ? operationId : null;
-    if (error.reason === "aborted") {
-        fail("aborted", "$signal", exposedOperationId);
-    }
     if (error.reason === "stale-preview") {
         fail("plan-stale", "$plan", null);
     }
@@ -364,26 +253,25 @@ function intentStoreFailureReason(error) {
         ? "recovery-required"
         : "intent";
 }
-/** 执行一份重新验证后的聚合维护计划；尚不暴露为公共 maintenance apply。 */
-export async function executeWakeflowMaintenanceExecutionTransaction(root, planValue, requestValue, capabilityValue, optionsValue = {}) {
-    const options = parseOptions(optionsValue);
-    const plan = parseWakeflowMaintenanceExecutionPlan(planValue);
-    const request = parseWakeflowStaticMaterializationPreviewRequest(requestValue);
-    const signal = effectiveSignal(request.signal, options.signal);
-    assertNotAborted(signal);
-    const executionRequestValue = requestWithSignal(request, signal);
+/**
+ * 执行一份重新验证后的聚合维护计划。计划与请求是类型化的（能力层由同一请求预览得到计划）；两者的
+ * 关系、请求与选项里的取消信号的关系在这里核对，计划在门前与门内各重推一次。
+ */
+export async function executeWakeflowMaintenanceExecutionTransaction(root, plan, requestValue, capabilityValue, options = {}) {
+    const { uuidFactory, writer = null } = options;
+    const signal = effectiveSignal(requestValue.signal, options.signal);
+    throwIfAborted(signal);
+    const request = requestWithSignal(requestValue, signal);
     assertRequestMatchesPlan(plan, request);
     if (plan.status !== "ready")
         fail("plan-blocked", "$plan");
     const capability = parseCapability(plan, capabilityValue);
     let rederived;
     try {
-        rederived = await previewWakeflowMaintenanceExecution(root, executionRequestValue, capability);
+        rederived = await previewWakeflowMaintenanceExecution(root, request, capability);
     }
     catch (error) {
         if (error instanceof WakeflowMaintenanceExecutionPreviewError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", null);
             fail("plan-stale", "$plan", null);
         }
         throw error;
@@ -407,10 +295,10 @@ export async function executeWakeflowMaintenanceExecutionTransaction(root, planV
         computeWakeflowConfigDigest(desiredConfig) !== plan.sharedPreview.desiredConfigDigest) {
         fail("source-config", "$config");
     }
-    const operationId = createOperationId(options.uuidFactory);
+    const operationId = createWakeflowMaintenanceOperationId(uuidFactory);
     let intent;
     try {
-        intent = createWakeflowMaintenanceExecutionIntent(operationId, plan, executionRequestValue, desiredConfig, options.writer);
+        intent = createWakeflowMaintenanceExecutionIntent(operationId, plan, request, desiredConfig, writer);
         assertWakeflowMaintenanceExecutionIntentCapacity(intent);
     }
     catch (error) {
@@ -422,8 +310,7 @@ export async function executeWakeflowMaintenanceExecutionTransaction(root, planV
     }
     const reconstructed = reconstructWakeflowMaintenanceExecutionFromIntent(intent);
     const intentPlan = reconstructed.plan;
-    const intentRequest = parseWakeflowStaticMaterializationPreviewRequest(reconstructed.request);
-    const intentRequestValue = requestWithSignal(intentRequest, signal);
+    const intentRequest = requestWithSignal(reconstructed.request, signal);
     try {
         return await withWakeflowMaintenanceGate(root, {
             expectedCoreLayoutInspectionDigest: plan.sharedPreview.coreLayoutInspectionDigest,
@@ -433,12 +320,10 @@ export async function executeWakeflowMaintenanceExecutionTransaction(root, planV
         }, async (context) => {
             let lockedPlan;
             try {
-                lockedPlan = await previewWakeflowMaintenanceExecution(root, executionRequestValue, capability, context);
+                lockedPlan = await previewWakeflowMaintenanceExecution(root, request, capability, context);
             }
             catch (error) {
                 if (error instanceof WakeflowMaintenanceExecutionPreviewError) {
-                    if (error.reason === "aborted")
-                        fail("aborted", "$signal", null);
                     fail("plan-stale", "$plan", null);
                 }
                 throw error;
@@ -447,7 +332,7 @@ export async function executeWakeflowMaintenanceExecutionTransaction(root, planV
                 fail("plan-stale", "$plan.planDigest", null);
             }
             const intentSource = await publishWakeflowMaintenanceExecutionIntent(root, context, intent);
-            const advanced = await advanceIntent(root, context, intentSource, intentPlan, intentRequestValue, intentRequest, current?.model ?? null, capability, false, signal);
+            const advanced = await advanceIntent(root, context, intentSource, intentPlan, intentRequest, current?.model ?? null, capability, false, signal);
             await assertTerminalConfig(root, intentPlan, operationId);
             await retireWakeflowMaintenanceExecutionIntent(root, context, advanced.terminalSource);
             return Object.freeze({
@@ -526,31 +411,16 @@ function assertRecoveryConfigState(plan, completedSteps, current, retired, opera
     }
     fail("source-config", "$config", operationId);
 }
-/** 回收这次操作的 intent 自己留下的、写者已经不在的原子写暂存；属主还活着或说不清的不动，恢复不往下走。 */
-async function recoverOperationStages(root, operationId) {
-    try {
-        const receipt = await recoverDurableAtomicFileStagesForTargets(root, Object.freeze([wakeflowMaintenanceIntentRef(operationId)]));
-        if (receipt.activeStageCount === 0 && receipt.unknownStageCount === 0)
-            return;
-    }
-    catch (error) {
-        if (!(error instanceof DurableAtomicFileStageRecoveryError))
-            throw error;
-    }
-    fail("recovery-required", "$transactions", operationId);
-}
 /**
- * 只凭operation ID、磁盘intent和固定宿主capability恢复同一事务。
+ * 只凭operation ID、磁盘intent和固定宿主capability恢复同一事务。operation ID 由请求入口解析。
  */
-export async function recoverWakeflowMaintenanceExecutionTransaction(root, operationIdValue, capabilityValue, optionsValue = {}) {
-    const options = parseOptions(optionsValue);
-    if (options.uuidFactory !== undefined)
-        fail("input", "$options.uuidFactory");
-    const operationId = admittedOperationId(operationIdValue);
-    assertNotAborted(options.signal, operationId);
+export async function recoverWakeflowMaintenanceExecutionTransaction(root, operationId, capabilityValue, options = {}) {
+    const { signal, writer = null } = options;
+    assertNotAborted(signal, operationId);
     try {
-        await recoverOperationStages(root, operationId);
-        assertNotAborted(options.signal, operationId);
+        // 先回收这次操作的 intent 自己留下的、写者已经不在的原子写暂存；属主还活着或说不清的不动，恢复不往下走。
+        await settleStagesOfDeadWritersStrictly(root, Object.freeze([wakeflowMaintenanceIntentRef(operationId)]), "closed", undefined, () => fail("recovery-required", "$transactions", operationId));
+        assertNotAborted(signal, operationId);
         const intentSource = await readWakeflowMaintenanceExecutionIntentOrNull(root, operationId);
         if (intentSource === null)
             fail("intent", "$intent", operationId);
@@ -562,18 +432,17 @@ export async function recoverWakeflowMaintenanceExecutionTransaction(root, opera
             if (!(error instanceof WakeflowMaintenanceExecutionIntentError))
                 throw error;
             // 意图读得进来，但本构建按它重算不出同一份计划：另一版制品写的就说出来，否则是意图本身坏了。
-            failIfWrittenByAnotherArtifact(intentSource.intent.writer ?? null, options.writer, operationId);
+            failIfWrittenByAnotherArtifact(intentSource.intent.writer ?? null, writer, operationId);
             fail("intent", "$intent", operationId);
         }
         const plan = reconstructed.plan;
-        const requestValue = reconstructed.request;
-        const request = parseWakeflowStaticMaterializationPreviewRequest(requestValue);
+        const request = reconstructed.request;
         assertRequestMatchesPlan(plan, request);
         const capability = parseCapability(plan, capabilityValue);
         await assertWakeflowMaintenanceIntentIsOnlyTransaction(root, intentSource);
-        const current = await currentConfigSnapshot(root, options.signal, operationId);
+        const current = await currentConfigSnapshot(root, signal, operationId);
         const retired = plan.sharedPreview.action === "detach-workspace"
-            ? await detachedConfigRecord(root, options.signal, operationId)
+            ? await detachedConfigRecord(root, signal, operationId)
             : null;
         const sourceConfig = assertRecoveryConfigState(plan, reconstructed.completedSteps, current, retired, operationId);
         return await withExistingWakeflowMaintenanceGate(root, operationId, async (context) => {
@@ -584,7 +453,7 @@ export async function recoverWakeflowMaintenanceExecutionTransaction(root, opera
                 currentIntent.node.inodeId !== intentSource.node.inodeId) {
                 fail("intent", "$intent", operationId);
             }
-            const advanced = await advanceIntent(root, context, currentIntent, plan, requestValue, request, sourceConfig, capability, true, options.signal);
+            const advanced = await advanceIntent(root, context, currentIntent, plan, request, sourceConfig, capability, true, signal);
             await assertTerminalConfig(root, plan, operationId);
             await retireWakeflowMaintenanceExecutionIntent(root, context, advanced.terminalSource);
             return Object.freeze({
@@ -593,11 +462,14 @@ export async function recoverWakeflowMaintenanceExecutionTransaction(root, opera
                 planDigest: plan.planDigest,
                 stepReceipts: advanced.receipts,
             });
-        }, gateOptions(options));
+        }, gateOptions(options, signal));
     }
     catch (error) {
         if (error instanceof WakeflowMaintenanceExecutionTransactionError)
             throw error;
+        // 恢复总有操作标识：中止带上它，Agent 才能再调一次 recover。
+        if (error instanceof OperationAbortedError)
+            fail("aborted", "$signal", operationId);
         if (error instanceof WakeflowMaintenanceGateError) {
             mapGateError(error, operationId, true);
         }
@@ -605,7 +477,7 @@ export async function recoverWakeflowMaintenanceExecutionTransaction(root, opera
             const reason = intentStoreFailureReason(error);
             if (reason === "intent") {
                 // 本构建解析不了这份意图：先看它是不是另一版制品写的。
-                failIfWrittenByAnotherArtifact(await peekWakeflowMaintenanceIntentWriter(root, operationId), options.writer, operationId);
+                failIfWrittenByAnotherArtifact(await peekWakeflowMaintenanceIntentWriter(root, operationId), writer, operationId);
             }
             fail(reason, reason === "transaction" ? "$transactions" : "$intent", operationId);
         }

@@ -4,10 +4,10 @@ import { KernelFileLockError } from "../foundation/filesystem/kernel-file-lock.j
 import { parsePortableResourcePath } from "../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
 import { withRootedReadWriteScope, RootedReadWriteScopeError, } from "../foundation/filesystem/rooted-read-write-scope.js";
-import { readStableResourceDirectory, StableDirectoryReadError, } from "../foundation/filesystem/stable-directory-read.js";
+import { readStableResourceDirectoryOrNull } from "../foundation/filesystem/stable-directory-read.js";
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
-import { fail, isWakeflowError } from "./error.js";
-import { StableFileReadError } from "../foundation/filesystem/stable-file-read.js";
+import { fail, failIo, isWakeflowError } from "./error.js";
+import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
 import { parsePlainRecord } from "../foundation/data/passive-own-data.js";
 import { WORKSPACE_MAINTENANCE_TRANSACTIONS_REF, WAKEFLOW_CONFIG_SCHEMA_VERSION, } from "./layout.js";
 import { isWorkspaceLockHeld, materializeWorkspaceLocksRoot, WORKSPACE_LOCKS_ROOT_REF, workspaceLockRef, } from "./workspace-locks.js";
@@ -25,10 +25,8 @@ async function assertWriterProtocol(root, signal) {
         }
     }
     catch (error) {
-        if (isWakeflowError(error))
+        if (isWakeflowError(error) || error instanceof OperationAbortedError)
             throw error;
-        if (error instanceof StableFileReadError && error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal");
         fail("precondition-failed", "config-authority", "$config", { cause: error });
     }
 }
@@ -42,23 +40,15 @@ async function assertNoMaintenanceReservation(root) {
         busy = await isWorkspaceLockHeld(root, "maintenance-gate");
     }
     catch (error) {
-        if (error instanceof KernelFileLockError) {
-            fail("io-failure", `maintenance-gate-${error.reason}`, "$workspace", { cause: error });
-        }
+        if (error instanceof KernelFileLockError)
+            failIo("maintenance-gate", "$workspace", error);
         throw error;
     }
     if (busy)
         fail("concurrency-conflict", "maintenance-busy", "$workspace", { retryable: true });
-    try {
-        const entries = await readStableResourceDirectory(root, WORKSPACE_MAINTENANCE_TRANSACTIONS_REF, { maximumEntries: 1024 });
-        if (entries.entries.length > 0)
-            fail("precondition-failed", "maintenance-recovery-required", "$workspace");
-    }
-    catch (error) {
-        if (error instanceof StableDirectoryReadError && error.reason === "not-found")
-            return;
-        throw error;
-    }
+    const entries = await readStableResourceDirectoryOrNull(root, WORKSPACE_MAINTENANCE_TRANSACTIONS_REF, { maximumEntries: 1024 });
+    if (entries !== null && entries.entries.length > 0)
+        fail("precondition-failed", "maintenance-recovery-required", "$workspace");
 }
 async function prepareScope(root, mode, options) {
     if (options.maintenanceGuard !== undefined) {
@@ -88,8 +78,6 @@ function assertBorrowable(current, root, mode) {
 }
 function mapScopeError(error) {
     if (error instanceof RootedReadWriteScopeError) {
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", { cause: error });
         fail("concurrency-conflict", `operation-scope-${error.reason}`, "$workspace", {
             cause: error,
             retryable: error.reason === "timeout",
@@ -99,8 +87,7 @@ function mapScopeError(error) {
 }
 /** Scope encloses context loading and settlement. Nested owners borrow; they cannot promote. */
 export async function withWorkspaceOperationScope(root, mode, operation, options = {}) {
-    if (options.signal?.aborted === true)
-        fail("io-failure", "aborted", "$signal");
+    throwIfAborted(options.signal);
     const current = scopes.getStore();
     if (current !== undefined) {
         // 维护 gate 只能由最外层作用域持有：借用的作用域没有执行过 guard（§13.161 F8）。

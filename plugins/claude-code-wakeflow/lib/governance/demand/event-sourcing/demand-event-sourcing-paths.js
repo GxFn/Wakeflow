@@ -1,7 +1,8 @@
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
 import { parseUuidV4, UuidV4Error } from "../../../foundation/identity/uuid-v4.js";
-import { DemandEventStreamPositionError, parseDemandEventCommitSequence, } from "./demand-event-stream-position.js";
+import { DemandEventStreamPositionError, parseDemandEventCommitSequence, } from "../../../contracts/identity/demand-event-stream-position.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：本地文件事件存储的路径词汇。
  *
@@ -21,28 +22,10 @@ export const DEMAND_EVENT_STREAM_INDEX_ROOT_REF = parsePortableResourcePath("eve
 const APPEND_CANDIDATE_PATTERN = /^(?<sequence>[0-9]{16})__(?<commitId>demand-event-commit_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})__(?<pid>[1-9][0-9]*)-(?<threadId>0|[1-9][0-9]*)-(?<token>[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
 const APPEND_OWNER_TOKEN_PATTERN = /^(?<pid>[1-9][0-9]*)-(?<threadId>0|[1-9][0-9]*)-(?<token>[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
 const COMMIT_FILE_PATTERN = /^(?<sequence>[0-9]{16})\.json$/u;
-const ERROR_MESSAGES = {
-    "commit-file-name": "Demand event commit filename is invalid.",
-    "append-candidate-file-name": "Demand append candidate filename is invalid.",
-    "append-owner-token": "Demand append candidate owner token is invalid.",
-    "commit-identity": "Demand append candidate commit identity is invalid.",
-    "permit-prompt-kind": "Demand permit prompt kind is invalid.",
-    "permit-prompt-file-name": "Demand permit prompt filename is invalid.",
-};
-export class DemandEventSourcingPathError extends Error {
-    name = "DemandEventSourcingPathError";
-    code = "wakeflow-demand-event-sourcing-path";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandEventSourcingPathError extends ModuleError {
+    static code = "wakeflow-demand-event-sourcing-path";
 }
-function fail(reason, path, cause) {
-    throw new DemandEventSourcingPathError(reason, path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(DemandEventSourcingPathError);
 function parseAppendOwnerToken(value) {
     if (typeof value !== "string")
         fail("append-owner-token", "$ownerToken");
@@ -180,12 +163,11 @@ export function parseDemandPermitPromptKind(value) {
 }
 /** 某一类许可 prompt 的目录。 */
 export function demandPermitPromptKindRootRef(kind) {
-    return parsePortableResourcePath(`${DEMAND_PERMIT_PROMPTS_ROOT_REF}/${parseDemandPermitPromptKind(kind)}`);
+    return parsePortableResourcePath(`${DEMAND_PERMIT_PROMPTS_ROOT_REF}/${kind}`);
 }
 /** 一个许可的 prompt 文件（相对 Demand 私有根）；身份必须是 target-delivery 这一类。 */
 export function demandPermitPromptRef(kind, permitId) {
-    const parsed = parseWakeflowDurableIdOfKind(permitId, "target-delivery", "$permitId");
-    return parsePortableResourcePath(`${demandPermitPromptKindRootRef(kind)}/${parsed}.txt`);
+    return parsePortableResourcePath(`${demandPermitPromptKindRootRef(kind)}/${permitId}.txt`);
 }
 /** 从严格文件名恢复许可身份；别的名字都不是许可 prompt。 */
 export function parseDemandPermitPromptFileName(value) {

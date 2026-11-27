@@ -1,6 +1,7 @@
 import { computeCanonicalJsonSha256Digest } from "../crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error } from "../crypto/sha256.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../data/passive-own-data.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { joinDirectoryTreeCandidatePath } from "../filesystem/directory-tree-candidate-plan.js";
 import { DurableDirectoryTreeCandidateError, parseDirectoryTreeCandidatePlan, planDirectoryTreeCandidateFromFileDescriptors, } from "../filesystem/durable-directory-tree-candidate.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../filesystem/portable-resource-path.js";
@@ -15,73 +16,21 @@ import { LOADED_ARTIFACT_TREE_IDENTITY_LIMITS, LoadedArtifactTreeIdentityError, 
  */
 export const LOADED_ARTIFACT_TREE_TRANSFER_PLAN_KIND = "wakeflow-loaded-artifact-tree-transfer-plan";
 export const LOADED_ARTIFACT_TREE_TRANSFER_PLAN_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Loaded artifact tree transfer plan input is invalid.",
-    manifest: "Loaded artifact tree transfer manifest is invalid.",
-    mode: "Loaded artifact tree transfer modes do not preserve executable semantics.",
-    capacity: "Loaded artifact tree transfer exceeds its admitted capacity.",
-    plan: "Loaded artifact tree transfer could not form one closed candidate plan.",
-};
 /** Loaded Artifact Tree transfer 计划失败的稳定、脱敏错误。 */
-export class LoadedArtifactTreeTransferPlanError extends Error {
-    name = "LoadedArtifactTreeTransferPlanError";
-    code = "wakeflow-loaded-artifact-tree-transfer-plan";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class LoadedArtifactTreeTransferPlanError extends ModuleError {
+    static code = "wakeflow-loaded-artifact-tree-transfer-plan";
 }
-function fail(reason, path, cause) {
-    throw new LoadedArtifactTreeTransferPlanError(reason, path, cause === undefined ? undefined : { cause });
-}
-function parseMode(value, path) {
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 0o777) {
-        fail("input", path);
-    }
-    return value;
-}
-function parseModes(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if (keys.length !== 3 ||
-        keys[0] !== "directoryMode" ||
-        keys[1] !== "executableFileMode" ||
-        keys[2] !== "regularFileMode") {
-        fail("input", "$options");
-    }
-    const modes = Object.freeze({
-        directoryMode: parseMode(record.directoryMode, "$options.directoryMode"),
-        executableFileMode: parseMode(record.executableFileMode, "$options.executableFileMode"),
-        regularFileMode: parseMode(record.regularFileMode, "$options.regularFileMode"),
-    });
+const fail = failWith(LoadedArtifactTreeTransferPlanError);
+/**
+ * 三个权限位之间的语义关系：可执行文件必须仍可执行、普通文件不得变成可执行、目录与文件对属主可用。
+ * 这是类型表达不了的规则，留着；选项的形状由类型保证，不再被动准入。
+ */
+function assertModes(modes) {
     if ((modes.directoryMode & 0o700) !== 0o700 ||
         (modes.regularFileMode & 0o400) !== 0o400 ||
         (modes.executableFileMode & 0o500) !== 0o500 ||
         (modes.regularFileMode & 0o111) !== 0) {
         fail("mode", "$options");
-    }
-    return modes;
-}
-function parseCandidateRootPath(value) {
-    try {
-        return parsePortableResourcePath(value, "$candidateRootPath");
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError) {
-            fail("input", "$candidateRootPath", error);
-        }
-        throw error;
     }
 }
 function parseManifest(value) {
@@ -170,6 +119,18 @@ function parseDirectoryPlan(value) {
         throw error;
     }
 }
+/** 只给计划文档的严格重验用；编译计划时调用方给的根路径是类型化的，不再复验。 */
+function parseCandidateRootPath(value) {
+    try {
+        return parsePortableResourcePath(value, "$candidateRootPath");
+    }
+    catch (error) {
+        if (error instanceof PortableResourcePathError) {
+            fail("input", "$candidateRootPath", error);
+        }
+        throw error;
+    }
+}
 function parseCopyPath(value, path) {
     try {
         return parsePortableResourcePath(value, path);
@@ -234,7 +195,7 @@ function assertCopiesFollowManifest(manifest, directoryPlan, copies, candidateRo
     }
 }
 /** 严格重验 transfer plan 的 manifest、目录计划、copy 映射和完整摘要。 */
-export function parseLoadedArtifactTreeTransferPlan(value) {
+function parseLoadedArtifactTreeTransferPlan(value) {
     let record;
     try {
         record = parsePlainRecord(value, "$plan");
@@ -284,10 +245,9 @@ export function parseLoadedArtifactTreeTransferPlan(value) {
 /**
  * 把一份严格 Loaded Artifact Tree manifest 编译为确定性目标 candidate 计划。
  */
-export function planLoadedArtifactTreeTransfer(manifestValue, candidateRootPathValue, optionsValue) {
+export function planLoadedArtifactTreeTransfer(manifestValue, candidateRootPath, modes) {
     const manifest = parseManifest(manifestValue);
-    const candidateRootPath = parseCandidateRootPath(candidateRootPathValue);
-    const modes = parseModes(optionsValue);
+    assertModes(modes);
     const files = planFiles(manifest, modes);
     const directoryPlan = createDirectoryPlan(files, modes);
     const copies = Object.freeze(manifest.files.map((file) => Object.freeze({

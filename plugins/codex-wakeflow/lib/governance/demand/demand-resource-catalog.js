@@ -1,10 +1,9 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { parseWakeflowWorkspaceResourceDeclaration, } from "../../workspace/workspace-resource-declaration.js";
+import { parseWakeflowWorkspaceResourceDeclaration, } from "../../kernel/workspace-resource-declaration.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF, taskPackageProjectionRef, } from "../tasking/task-package-projection-paths.js";
 import { DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, DEMAND_EVENT_SOURCING_ARTIFACTS_ROOT_REF, DEMAND_EVENT_SOURCING_AUTHORITY_REF, DEMAND_EVENT_SOURCING_IDENTITY_REF, DEMAND_EVENT_SOURCING_ROOT_REF, DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DEMAND_EVENT_SOURCING_TRANSACTIONS_ROOT_REF, DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, demandEventSourcingSnapshotRef, demandEventStreamCommitRef, } from "./event-sourcing/demand-event-sourcing-paths.js";
-import { parseDemandEventCommitSequence } from "./event-sourcing/demand-event-stream-position.js";
-import { DEMAND_PUBLICATION_ROOT_REF, DEMAND_PUBLICATION_STAGES_ROOT_REF, DEMAND_PUBLICATION_TRANSACTIONS_ROOT_REF, demandFinalPublicationMarkerRef, demandFinalRootRef, } from "./publication/demand-publication-paths.js";
+import { DEMAND_PUBLICATION_ROOT_REF, DEMAND_PUBLICATION_STAGES_ROOT_REF, DEMAND_PUBLICATION_TRANSACTIONS_ROOT_REF, demandFinalPublicationMarkerRef, } from "./publication/demand-publication-paths.js";
+import { demandFinalRootRef } from "../../kernel/layout.js";
 /**
  * Wakeflow Governance / Demand：Demand Event Sourcing 职责所有者的资源目录。
  *
@@ -69,9 +68,6 @@ function privateFileDeclaration(declarationId, ownerId, relativePath, processing
         processing,
     });
 }
-function parseDemandId(value) {
-    return parseWakeflowDurableIdOfKind(value, "demand", "$demandId");
-}
 function demandChildRef(demandId, localRef) {
     return parsePortableResourcePath(`${demandFinalRootRef(demandId)}/${localRef}`);
 }
@@ -123,8 +119,7 @@ export const WAKEFLOW_DEMAND_STATIC_RESOURCE_CATALOG = Object.freeze([
  * `stages/<demandId>`、append candidate 文件和 Foundation 原子暂存文件只属于具体操作，
  * 不会作为长期资源实例加入返回目录。
  */
-export function createDemandEventSourcingResourceCatalog(value) {
-    const demandId = parseDemandId(value);
+export function createDemandEventSourcingResourceCatalog(demandId) {
     const prefix = `demand.event-sourcing.${demandId}`;
     const rootRef = demandFinalRootRef(demandId);
     const immutableFactProcessing = {
@@ -155,9 +150,7 @@ export function createDemandEventSourcingResourceCatalog(value) {
     ]);
 }
 /** 为一个事件权威 TaskPackage 生成按 ID 不可覆盖的可重建投影声明。 */
-export function createTaskPackageProjectionResourceDeclaration(demandValue, taskPackageValue) {
-    const demandId = parseDemandId(demandValue);
-    const taskPackageId = parseWakeflowDurableIdOfKind(taskPackageValue, "task-package", "$taskPackageId");
+export function createTaskPackageProjectionResourceDeclaration(demandId, taskPackageId) {
     return privateFileDeclaration(`demand.tasking.${demandId}.task-package.${taskPackageId}`, DEMAND_TASKING_PROJECTION_OWNER_ID, demandChildRef(demandId, taskPackageProjectionRef(taskPackageId)), {
         kind: "resource",
         role: "derived-projection",
@@ -166,9 +159,7 @@ export function createTaskPackageProjectionResourceDeclaration(demandValue, task
     });
 }
 /** 为一个物理事件流槽位生成不可变权威提交声明。 */
-export function createDemandEventStreamCommitResourceDeclaration(demandValue, commitSequenceValue) {
-    const demandId = parseDemandId(demandValue);
-    const commitSequence = parseDemandEventCommitSequence(commitSequenceValue, "$commitSequence");
+export function createDemandEventStreamCommitResourceDeclaration(demandId, commitSequence) {
     return privateFileDeclaration(`demand.event-sourcing.${demandId}.commit-${commitSequence}`, DEMAND_EVENT_SOURCING_OWNER_ID, demandChildRef(demandId, demandEventStreamCommitRef(commitSequence)), {
         kind: "resource",
         role: "immutable-fact",
@@ -180,9 +171,7 @@ export function createDemandEventStreamCommitResourceDeclaration(demandValue, co
  * 为一个锚定提交槽位生成可重建检查点声明。
  * Snapshot 与权威 Commit 共用序号词汇，但不会取得事件事实角色或覆写能力。
  */
-export function createDemandEventSourcingSnapshotResourceDeclaration(demandValue, commitSequenceValue) {
-    const demandId = parseDemandId(demandValue);
-    const commitSequence = parseDemandEventCommitSequence(commitSequenceValue, "$commitSequence");
+export function createDemandEventSourcingSnapshotResourceDeclaration(demandId, commitSequence) {
     return privateFileDeclaration(`demand.event-sourcing.${demandId}.snapshot-${commitSequence}`, DEMAND_EVENT_SOURCING_OWNER_ID, demandChildRef(demandId, demandEventSourcingSnapshotRef(commitSequence)), {
         kind: "resource",
         role: "derived-checkpoint",

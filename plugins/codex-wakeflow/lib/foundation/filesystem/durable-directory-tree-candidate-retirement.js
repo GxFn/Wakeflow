@@ -1,152 +1,22 @@
-import { types } from "node:util";
-import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
-import { isAbortSignal } from "../node/abort-signal.js";
+import { failWith, ModuleError } from "../error/module-error.js";
+import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { directoryTreeCandidateMaximumPathDepth, joinDirectoryTreeCandidatePath, } from "./directory-tree-candidate-plan.js";
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, parseDirectoryTreeCandidatePlan, } from "./durable-directory-tree-candidate.js";
+import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "./durable-directory-tree-candidate.js";
 import { DurableResourceEntrySettlementError, settleObservedResourceEntry, } from "./durable-resource-entry-settlement.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "./exact-regular-file-unlink.js";
-import { FileNodeSnapshotError, sameFileNodeIdentity, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
+import { sameFileNodeIdentity } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "./portable-resource-path.js";
-import { isRootedDirectory, RootedDirectoryError, } from "./rooted-directory.js";
+import { RootedDirectoryError } from "./rooted-directory.js";
 import { RootedExactResourceHandle, RootedExactResourceHandleError, } from "./rooted-exact-resource-handle.js";
 import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
 import { readStableFileDigest, StableFileReadError, } from "./stable-file-read.js";
-const ERROR_MESSAGES = {
-    input: "Directory tree candidate retirement input is invalid.",
-    "root-scope": "Directory tree candidate retirement lost its root scope.",
-    "candidate-conflict": "Directory tree candidate retirement found a non-closed or unknown resource.",
-    "source-changed": "Directory tree candidate retirement source changed before removal.",
-    "retirement-failure": "Directory tree candidate retirement could not remove an exact member.",
-    "commit-uncertain": "Directory tree candidate retirement result could not be proven exact.",
-    "durability-failure": "Directory tree candidate retirement could not synchronize its directory entries.",
-    aborted: "Directory tree candidate retirement was aborted before a commit point.",
-    "close-failure": "Directory tree candidate retirement could not close an exact handle.",
-};
 /** 目录树candidate退休失败时的稳定、脱敏错误。 */
-export class DurableDirectoryTreeCandidateRetirementError extends Error {
-    name = "DurableDirectoryTreeCandidateRetirementError";
-    code = "wakeflow-durable-directory-tree-candidate-retirement";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DurableDirectoryTreeCandidateRetirementError extends ModuleError {
+    static code = "wakeflow-durable-directory-tree-candidate-retirement";
 }
-function fail(reason, path, cause) {
-    throw new DurableDirectoryTreeCandidateRetirementError(reason, path, cause === undefined ? undefined : { cause });
-}
-function assertRoot(value) {
-    if (!isRootedDirectory(value))
-        fail("input", "$root");
-}
-function parseOptions(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value === undefined ? {} : value, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(record).some((key) => key !== "signal") ||
-        (record.signal !== undefined && !isAbortSignal(record.signal))) {
-        fail("input", "$options");
-    }
-    return Object.freeze({ signal: record.signal });
-}
-function assertNotAborted(signal) {
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
-}
-function parsePath(value) {
-    try {
-        return parsePortableResourcePath(value, "$candidateRootPath");
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError) {
-            fail("input", "$candidateRootPath", error);
-        }
-        throw error;
-    }
-}
-function parseRootNode(value) {
-    if (typeof value !== "object" ||
-        value === null ||
-        types.isProxy(value) ||
-        !Object.isFrozen(value)) {
-        fail("input", "$candidate/rootNode");
-    }
-    try {
-        if (!sameFileNodeSnapshot(value, value)) {
-            fail("input", "$candidate/rootNode");
-        }
-    }
-    catch (error) {
-        if (error instanceof FileNodeSnapshotError) {
-            fail("input", "$candidate/rootNode", error);
-        }
-        throw error;
-    }
-    const node = value;
-    if (node.kind !== "directory")
-        fail("input", "$candidate/rootNode");
-    return node;
-}
-function parseCandidate(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$candidate");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$candidate", error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if (keys.length !== 3 ||
-        keys[0] !== "candidateRootPath" ||
-        keys[1] !== "plan" ||
-        keys[2] !== "rootNode") {
-        fail("input", "$candidate");
-    }
-    let plan;
-    try {
-        plan = parseDirectoryTreeCandidatePlan(record.plan);
-    }
-    catch (error) {
-        if (error instanceof DurableDirectoryTreeCandidateError) {
-            fail("input", "$candidate/plan", error);
-        }
-        throw error;
-    }
-    return Object.freeze({
-        candidateRootPath: parsePath(record.candidateRootPath),
-        plan,
-        rootNode: parseRootNode(record.rootNode),
-    });
-}
-function parseRecoveryInput(candidateRootPathValue, planValue) {
-    const candidateRootPath = parsePath(candidateRootPathValue);
-    let plan;
-    try {
-        plan = parseDirectoryTreeCandidatePlan(planValue);
-    }
-    catch (error) {
-        if (error instanceof DurableDirectoryTreeCandidateError) {
-            fail("input", "$plan", error);
-        }
-        throw error;
-    }
-    return Object.freeze({ candidateRootPath, plan });
-}
+const fail = failWith(DurableDirectoryTreeCandidateRetirementError);
 function mapCandidateError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "source-changed") {
         fail("source-changed", "$candidate");
     }
@@ -241,8 +111,6 @@ async function captureMembers(root, candidateRootPath, plan, signal) {
         }
         catch (error) {
             if (error instanceof StableFileReadError) {
-                if (error.reason === "aborted")
-                    fail("aborted", "$signal", error);
                 if (error.reason === "source-changed") {
                     fail("source-changed", "$candidate/file", error);
                 }
@@ -265,7 +133,7 @@ async function captureMembers(root, candidateRootPath, plan, signal) {
         confirmed.missingFiles.some((entry, index) => entry !== progress.missingFiles[index])) {
         fail("source-changed", "$candidate");
     }
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     return Object.freeze({
         rootNode: confirmed.rootNode,
         directories,
@@ -275,8 +143,6 @@ async function captureMembers(root, candidateRootPath, plan, signal) {
     });
 }
 function mapFileUnlinkError(error) {
-    if (error.reason === "aborted")
-        fail("aborted", "$signal");
     if (error.reason === "durability-failure") {
         fail("durability-failure", "$candidate/file");
     }
@@ -297,7 +163,7 @@ async function retireFiles(root, candidateRootPath, plan, files, signal) {
         const captured = files.get(file.path);
         if (captured === undefined)
             continue;
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         try {
             await unlinkRegularFileExactly(root, memberPath(candidateRootPath, file.path), {
                 expectedNode: captured.node,
@@ -379,7 +245,7 @@ export async function removeEmptyDirectoryExactly(root, resourcePath, expectedId
         }
         await parent.assertCurrent();
         await source.assertPathCurrent();
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         try {
             await filesystemMutation.rmdir(parent.resourceAbsolutePath);
         }
@@ -460,11 +326,11 @@ async function retireDirectories(root, candidateRootPath, plan, captured, signal
         const expected = captured.directories.get(directory);
         if (expected === undefined)
             continue;
-        assertNotAborted(signal);
+        throwIfAborted(signal);
         await removeEmptyDirectoryExactly(root, memberPath(candidateRootPath, directory), expected, plan.directoryMode, signal);
         retired += 1;
     }
-    assertNotAborted(signal);
+    throwIfAborted(signal);
     await removeEmptyDirectoryExactly(root, candidateRootPath, captured.rootNode, plan.directoryMode, signal);
     return retired + 1;
 }
@@ -479,8 +345,6 @@ async function settleAbsentCandidate(root, candidateRootPath, signal) {
     catch (error) {
         if (!(error instanceof DurableResourceEntrySettlementError))
             throw error;
-        if (error.reason === "aborted")
-            fail("aborted", "$signal", error);
         if (error.reason === "observation-changed")
             fail("source-changed", "$candidate", error);
         fail("durability-failure", "$candidate", error);
@@ -514,27 +378,25 @@ async function settleRetirement(root, candidateRootPath, plan, signal) {
     });
 }
 /**
- * 首次退休一棵完整candidate。缺失、部分或冲突candidate在任何删除前拒绝。
+ * 首次退休一棵完整candidate。缺失、部分或冲突candidate在任何删除前拒绝。候选是本层签发的结果，
+ * 不再复验：删除前按它的根节点与计划重新观察整棵树。
  */
-export async function retireDirectoryTreeCandidateDurably(rootValue, candidateValue, optionsValue = {}) {
-    assertRoot(rootValue);
-    const options = parseOptions(optionsValue);
-    assertNotAborted(options.signal);
-    const candidate = parseCandidate(candidateValue);
-    await inspectComplete(rootValue, candidate, options.signal);
-    const receipt = await settleRetirement(rootValue, candidate.candidateRootPath, candidate.plan, options.signal);
+export async function retireDirectoryTreeCandidateDurably(root, candidate, options = {}) {
+    const { signal } = options;
+    throwIfAborted(signal);
+    await inspectComplete(root, candidate, signal);
+    const receipt = await settleRetirement(root, candidate.candidateRootPath, candidate.plan, signal);
     if (receipt.disposition !== "retired") {
         fail("source-changed", "$candidate");
     }
     return receipt;
 }
 /**
- * 在领域journal授权下续接同一计划的部分退休；目标缺失只返回`absent`观察。
+ * 在领域journal授权下续接同一计划的部分退休；目标缺失只返回`absent`观察。计划来自日志读取方
+ * 对磁盘文档的解析，路径与计划都不再复验；候选根的物理检查在续接本身里。
  */
-export async function settleDirectoryTreeCandidateRetirement(rootValue, candidateRootPathValue, planValue, optionsValue = {}) {
-    assertRoot(rootValue);
-    const options = parseOptions(optionsValue);
-    assertNotAborted(options.signal);
-    const input = parseRecoveryInput(candidateRootPathValue, planValue);
-    return settleRetirement(rootValue, input.candidateRootPath, input.plan, options.signal);
+export async function settleDirectoryTreeCandidateRetirement(root, candidateRootPath, plan, options = {}) {
+    const { signal } = options;
+    throwIfAborted(signal);
+    return settleRetirement(root, candidateRootPath, plan, signal);
 }

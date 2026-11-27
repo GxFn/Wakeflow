@@ -1,4 +1,5 @@
 import { isWakeflowErrorCode, } from "../contracts/vocabulary/wakeflow-error-code.js";
+import { OperationAbortedError } from "../foundation/node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../foundation/node/node-system-error.js";
 import { LEGACY_ERROR_CODE_FAMILIES } from "./legacy-error-families.js";
 /**
@@ -140,6 +141,13 @@ export function fail(code, reason, path = "$", options = {}) {
     throw new WakeflowError(code, reason, path, options);
 }
 /**
+ * 把下层的 I/O 失败报成 `io-failure`：原因是固定标签接下层错误的 `reason`（`locator-read-not-found`），
+ * 下层错误留作 cause，不可重试，没有 details。这个拼法只写在这里（1.4.5 批 4）。
+ */
+export function failIo(label, path, error) {
+    fail("io-failure", `${label}-${error.reason}`, path, { cause: error });
+}
+/**
  * 以阻塞项拒绝：第一个阻塞项冒号前的阻塞码是原因，全部阻塞项按 `blocker`、`blocker2`… 进入公开
  * details（至多 8 个）。details 的值只能是短标识，所以带别的字符的阻塞项（例如 Unicode 章节锚点
  * `section-anchor-unknown:性能约束`）只留下阻塞码（§13.131 审查）。
@@ -210,12 +218,16 @@ export function translateLegacyError(error, path = "$") {
         : path, { retryable, cause: error, details });
 }
 /**
- * 把任意异常收敛为 `WakeflowError`：已是内核错误则原样返回，旧错误类按边界翻译，其余包成
- * `unexpected`，原始异常只作为 `cause` 保留，消息不复制。
+ * 把任意异常收敛为 `WakeflowError`：已是内核错误则原样返回，中止翻成 `io-failure` / `aborted` /
+ * `$signal`，旧错误类按边界翻译，其余包成 `unexpected`，原始异常只作为 `cause` 保留，消息不复制。
  */
 export function toWakeflowError(error, path = "$") {
     if (isWakeflowError(error))
         return error;
+    // 不带 cause：中止没有更深的原因可报，公开细节与此前内核预检抛出的字节相同（没有 causeReason）。
+    if (error instanceof OperationAbortedError) {
+        return new WakeflowError("io-failure", "aborted", "$signal");
+    }
     return (translateLegacyError(error, path) ??
         new WakeflowError("unexpected", "unhandled", path, { cause: error }));
 }

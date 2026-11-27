@@ -1,4 +1,3 @@
-import { types } from "node:util";
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_DEMAND_AUTHORITY_SCHEMA } from "../../../contracts/generated/governance/demand/demand-authority.generated.js";
@@ -8,11 +7,12 @@ import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/can
 import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
+import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import { LedgerAuthorityStore, LedgerAuthorityStoreError, parseLedgerAuthorityMemberReference, } from "../../ledger/ledger-authority-store.js";
-import { computeDemandIdentityDigest, parseDemandIdentity, } from "./demand-identity.js";
+import { LedgerAuthorityStoreError, parseLedgerAuthorityMemberReference, } from "../../ledger/ledger-authority-store.js";
+import { computeDemandIdentityDigest, } from "./demand-identity.js";
 /**
  * Wakeflow Governance / Demand Model：事件溯源聚合发布所需的必需权威关系验证。
  *
@@ -23,33 +23,10 @@ import { computeDemandIdentityDigest, parseDemandIdentity, } from "./demand-iden
  */
 const DEMAND_AUTHORITY_ARTIFACT_KIND = "wakeflow-demand-authority";
 const DEMAND_AUTHORITY_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    input: "Demand authority input is invalid.",
-    json: "Demand authority is not passive JSON data.",
-    schema: "Demand authority does not satisfy its portable Schema.",
-    identifier: "Demand authority contains an invalid Demand identity.",
-    digest: "Demand authority contains an invalid identity digest.",
-    text: "Demand authority contains non-canonical text.",
-    reference: "Demand authority contains an invalid Ledger member reference.",
-    ordering: "Demand authority references are not in canonical unique order.",
-    identity: "Demand authority does not bind its exact immutable identity.",
-    role: "Demand authority does not contain its required role closure.",
-    testing: "Demand authority testing decision is inconsistent.",
-    resolution: "Demand authority reference cannot be resolved exactly.",
-    aborted: "Demand authority admission was aborted.",
-    representation: "Demand authority bytes are not its deterministic domain representation.",
-};
-export class DemandAuthorityError extends Error {
-    name = "DemandAuthorityError";
-    code = "wakeflow-demand-authority";
-    reason;
-    path;
-    constructor(reason, path, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.path = path;
-    }
+export class DemandAuthorityError extends ModuleError {
+    static code = "wakeflow-demand-authority";
 }
+const fail = failWith(DemandAuthorityError);
 const PACKAGE_ROLES = Object.freeze(["requirement", "landing"]);
 /**
  * 真实环境Test执行的环境权威成员角色。Confirmation family 退役后，需求包的
@@ -65,15 +42,11 @@ const REQUIRED_ROLES = Object.freeze({
 });
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const DRAFT_FIELDS = Object.freeze(["authorityRefs", "testingDecision"]);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AUTHORITY_SCHEMA, [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
 ]);
-function fail(reason, path, cause) {
-    throw new DemandAuthorityError(reason, path, cause === undefined ? undefined : { cause });
-}
 function referenceLocationKey(reference) {
     return [
         reference.family,
@@ -169,7 +142,7 @@ function assertIdentityRelations(authority, identity) {
     }
 }
 /** 解析 Demand Authority；提供 Identity 时，同时验证摘要、角色、测试和位置关系。 */
-export function parseDemandAuthority(value, identityValue) {
+export function parseDemandAuthority(value, identity) {
     let json;
     try {
         json = parseJsonValue(value, "$authority");
@@ -208,50 +181,13 @@ export function parseDemandAuthority(value, identityValue) {
         authorityRefs: parseReferences(result.value.authorityRefs),
         testingDecision: parseTestingDecision(result.value.testingDecision),
     });
-    if (identityValue !== undefined) {
-        const identity = parseDemandIdentity(identityValue);
+    if (identity !== undefined)
         assertIdentityRelations(authority, identity);
-    }
     return authority;
 }
-/** 从 Identity 和字段集合严格受限的草稿创建强制 Authority，并规范化引用顺序。 */
-export function createDemandAuthority(identityValue, draft) {
-    const identity = parseDemandIdentity(identityValue);
-    let record;
-    try {
-        record = parsePlainRecord(draft, "$draft");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$draft", error);
-        throw error;
-    }
-    const keys = Object.keys(record).sort();
-    if (keys.length !== DRAFT_FIELDS.length ||
-        keys.some((key, index) => key !== DRAFT_FIELDS[index])) {
-        fail("input", "$draft");
-    }
-    let draftRefs;
-    try {
-        draftRefs = parseDenseArray(record.authorityRefs, 32, "$/authorityRefs");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$/authorityRefs", error);
-        throw error;
-    }
-    const parsedDraftRefs = draftRefs.map((value, index) => {
-        try {
-            return parseLedgerAuthorityMemberReference(value);
-        }
-        catch (error) {
-            if (error instanceof LedgerAuthorityStoreError) {
-                fail("reference", `$/authorityRefs/${index}`, error);
-            }
-            throw error;
-        }
-    });
-    const sortedRefs = [...parsedDraftRefs].sort((left, right) => {
+/** 从 Identity 和草稿创建强制 Authority，并规范化引用顺序。 */
+export function createDemandAuthority(identity, draft) {
+    const sortedRefs = [...draft.authorityRefs].sort((left, right) => {
         const leftKey = referenceLocationKey(left);
         const rightKey = referenceLocationKey(right);
         return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
@@ -262,39 +198,16 @@ export function createDemandAuthority(identityValue, draft) {
         demandId: identity.demandId,
         identityDigest: computeDemandIdentityDigest(identity),
         authorityRefs: sortedRefs,
-        testingDecision: record.testingDecision,
+        testingDecision: draft.testingDecision,
     }, identity);
 }
-/** 准入的选项只认一个 `signal`，并且必须是真的 AbortSignal。 */
-function parseAdmissionSignal(options) {
-    let optionRecord;
-    try {
-        optionRecord = parsePlainRecord(options === undefined ? {} : options, "$options");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$options", error);
-        throw error;
-    }
-    if (Object.keys(optionRecord).some((key) => key !== "signal") ||
-        (optionRecord.signal !== undefined &&
-            (typeof optionRecord.signal !== "object" ||
-                optionRecord.signal === null ||
-                types.isProxy(optionRecord.signal) ||
-                !(optionRecord.signal instanceof AbortSignal)))) {
-        fail("input", "$options");
-    }
-    return optionRecord.signal;
-}
-/** 向账本解析权威引用；账本自己的失败归成中止或解析失败。 */
+/** 向账本解析权威引用；账本自己的失败归成解析失败，中止原样上抛。 */
 async function resolveAuthorityReferences(ledgerStore, references, signal) {
     try {
         return await ledgerStore.resolveMemberReferences(references, signal === undefined ? undefined : { signal });
     }
     catch (error) {
         if (error instanceof LedgerAuthorityStoreError) {
-            if (error.reason === "aborted")
-                fail("aborted", "$signal", error);
             fail("resolution", "$/authorityRefs", error);
         }
         throw error;
@@ -304,18 +217,9 @@ async function resolveAuthorityReferences(ledgerStore, references, signal) {
  * 通过 `LedgerAuthorityStore` 解析每个成员，并证明每个成员都属于同一 Program；
  * 成员与身份需求包记录的绑定由解析时的身份关系检查保证。
  */
-export async function admitDemandAuthority(identityValue, authorityValue, ledgerStore, options) {
-    const identity = parseDemandIdentity(identityValue);
-    const authority = parseDemandAuthority(authorityValue, identity);
-    if (typeof ledgerStore !== "object" ||
-        ledgerStore === null ||
-        types.isProxy(ledgerStore) ||
-        !(ledgerStore instanceof LedgerAuthorityStore)) {
-        fail("input", "$ledgerStore");
-    }
-    const signal = parseAdmissionSignal(options);
-    if (signal?.aborted === true)
-        fail("aborted", "$signal");
+export async function admitDemandAuthority(identity, authority, ledgerStore, options = {}) {
+    const { signal } = options;
+    throwIfAborted(signal);
     const resolved = [];
     const ledgerResolutions = await resolveAuthorityReferences(ledgerStore, authority.authorityRefs, signal);
     for (const [index, resolution] of ledgerResolutions.entries()) {
@@ -334,10 +238,10 @@ export async function admitDemandAuthority(identityValue, authorityValue, ledger
         resolvedAuthority: Object.freeze(resolved),
     });
 }
-export function renderDemandAuthority(value) {
-    return renderDeterministicJsonDocument(parseDemandAuthority(value), "$authority");
+export function renderDemandAuthority(authority) {
+    return renderDeterministicJsonDocument(authority, "$authority");
 }
-export function parseDemandAuthorityDocument(text, identityValue) {
+export function parseDemandAuthorityDocument(text, identity) {
     let json;
     try {
         json = parseDeterministicJsonDocument(text, "$authority");
@@ -348,12 +252,12 @@ export function parseDemandAuthorityDocument(text, identityValue) {
         }
         throw error;
     }
-    const authority = parseDemandAuthority(json, identityValue);
+    const authority = parseDemandAuthority(json, identity);
     if (renderDemandAuthority(authority) !== text) {
         fail("representation", "$authority");
     }
     return authority;
 }
-export function computeDemandAuthorityDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseDemandAuthority(value));
+export function computeDemandAuthorityDigest(authority) {
+    return computeCanonicalJsonSha256Digest(authority);
 }

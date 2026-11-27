@@ -10,7 +10,7 @@
 
 - 实现目标交回结果时，报告里的 `repositoryChange.commits` 是目标自己申报的提交号。没有任何代码拿它去对仓库：`commitExpectation` 只核对申报的处置；`commit` 类证据只核格式与"仓库已配置"，记下的是 `{repositoryId, commitOid}` 的投影（`src/governance/evidence/managed-evidence-source-projection.ts`）。
 - "这个提交改了什么"因此靠 Controller：手工导出 diff 写成文件、预览、应用，再登记成 `diff` 类证据。1.3.1 的现场里，一条带一次返工的小 Demand 有 12 次记证据的调用；测试工作区 7 份归档的 102 个事件里 36 个是证据记录，每条是一次预览加一次应用。
-- "已接受的结果合并了没有"只能比分支尖端（`src/governance/observation/active-projection-facts.ts`："没有对象图不能判祖先"）。
+- "已接受的结果合并了没有"只能比分支尖端（`src/application/observation/active-projection-facts.ts`："没有对象图不能判祖先"）。
 - "Wakeflow 不启动 git"在多处文字里出现，但字面上并不成立：运行时已经在 `src/foundation/git/git-ignore-observation.ts` 里以固定的只读参数启动 `git check-ignore`，清掉 `GIT_*` 环境变量，限制输入、输出与 5 秒超时；文件头写明"未来 repository、worktree 与 status 观察应继续作为 `foundation/git` 下的独立能力"，并且只在出现第二个真实的进程协议消费者之后才提取共享的 runner。助手脚本也早就在跑 `git worktree`。
 - 业界的旁证：主流平台的记录权威是 git、PR 与 CI；代理自述"做完了"而实际没有，是有量化记录的常见偏差（见调研报告，未入库）。
 

@@ -40,7 +40,7 @@ export interface ChangeImpactReport {
   readonly since: string;
   readonly changed: number;
   readonly categories: Readonly<Record<ImpactCategory, readonly string[]>>;
-  /** 运行时按六层归 owner：foundation、contracts、kernel、capabilities/<slice>、governance、configuration、workspace、application。 */
+  /** 运行时按层归 owner：foundation、contracts、kernel、capabilities/<slice>、governance、configuration、workspace、application。 */
   readonly owners: Readonly<Record<string, readonly string[]>>;
   readonly schemaBuildRequired: boolean;
   readonly artifactsAffected: boolean;

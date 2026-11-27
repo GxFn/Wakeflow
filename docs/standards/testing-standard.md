@@ -10,7 +10,7 @@
 
 ## 1. 测试门的组成
 
-`npm test`（第 2 级，完整门）依次运行：`typecheck`、`check:architecture`（六层依赖方向）、`lint` 与 `format:check`（Biome）、`check:unused`（knip）、`test:typescript`（下表全部文件）、`schema:check`（生成合同无漂移）、`build:check`（已提交制品与新构建字节一致）。静态阶段合计约 16 秒，测试阶段是全部时间。`smoke:artifacts`（把制品搬到仓库外启动的五幕冒烟，加上 lab 的 dual-product 与 worktree 四个实验，`tests/tooling/lab/workflow-matrix.manual.ts`）与现场 L 系列核对不在门里，分别由第 1 级与现场计划触发；门里的 lab 矩阵只剩每宿主一个 single-product 实验。
+`npm test`（第 2 级，完整门）依次运行：`typecheck`、`check:architecture`（九层依赖方向与层内层级）、`lint` 与 `format:check`（Biome）、`check:unused`（knip）、`test:typescript`（下表全部文件）、`schema:check`（生成合同无漂移）、`build:check`（已提交制品与新构建字节一致）。静态阶段合计约 16 秒，测试阶段是全部时间。`smoke:artifacts`（把制品搬到仓库外启动的五幕冒烟，加上 lab 的 dual-product 与 worktree 四个实验，`tests/tooling/lab/workflow-matrix.manual.ts`）与现场 L 系列核对不在门里，分别由第 1 级与现场计划触发；门里的 lab 矩阵只剩每宿主一个 single-product 实验。
 
 测试阶段按行为分成六级（第 2 节），run-9xr332 的构成（317 个文件、1527 个用例，`wf test levels` 按第 2 节的规则算出）：
 
@@ -44,7 +44,7 @@
 
 ## 3. 放置与命名
 
-- `tests/` 镜像 `src/` 的六层与切片：`tests/<layer>/<slice>/<module>.test.ts` 测 `src/<layer>/<slice>/<module>.ts`。跨模块的切片效果测试以切片命名（`service.test.ts`、`decide.test.ts`），端到端在 `tests/scenarios/`，制品在 `tests/artifacts/`，工具链在 `tests/tooling/`。
+- `tests/` 镜像 `src/` 的九层与切片：`tests/<layer>/<slice>/<module>.test.ts` 测 `src/<layer>/<slice>/<module>.ts`。跨模块的切片效果测试以切片命名（`service.test.ts`、`decide.test.ts`），端到端在 `tests/scenarios/`，制品在 `tests/artifacts/`，工具链在 `tests/tooling/`。
 - 夹具 `*.fixture.ts` 放在它的消费者旁边；被三个以上目录共用的进 `tests/support/`。夹具不含 `test()`。
 - 一个测试文件只属于一级。混合时拆成两个文件：慢的或负载敏感的部分用 `.load.test.ts` 后缀（例如 `hook-observations.load.test.ts`），这样级别从文件名可见，`--focused` 也能只跑快的那一半。
 - 用例名用一句现在时的话说出合同：条件、动作、可观察的结果与错误码，`§13.x` 的出处可以带在末尾。一个文件内只用一种语言（中文或英文）；现有混用的文件不为此改写，新加的用例跟随该文件的多数。

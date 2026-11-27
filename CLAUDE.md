@@ -39,9 +39,14 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
 ## Source Ownership
 
 - `src/`, `tooling/` and `tests/` are the only hand-written code. `src/` is
-  the runtime in six layers — `foundation` → `contracts` → `kernel` →
-  `capabilities` / `governance` / `configuration` / `workspace` → `hosts` →
-  `entrypoints` — and `npm run check:architecture` enforces the direction.
+  the runtime in nine layers — `foundation` → `contracts` → `kernel` →
+  `configuration` → `governance` → `workspace` → `application` →
+  `capabilities` / `hosts` → `entrypoints` — with slice levels inside
+  `contracts`, `foundation`, `governance`, `workspace` and `application`
+  (tables in `tooling/architecture/layer-map.cjs`); shared code goes to the
+  lowest layer its dependencies allow, `kernel` holds only mechanism and the
+  data tables every layer reads, and `npm run check:architecture` enforces the
+  direction.
 - `plugins/codex-wakeflow/` and `plugins/claude-code-wakeflow/` are generated
   by `tooling/artifacts/build-plugin-artifacts.ts`. Never edit them by hand:
   change the source, run `npm run build:artifacts:committed`, and let

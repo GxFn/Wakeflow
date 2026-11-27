@@ -456,7 +456,7 @@ npm run --silent wf -- impact report
 npm run --silent wf -- impact report --since HEAD~1
 ```
 
-把 Git 变更集（相对 `--since`，缺省 HEAD，加未跟踪文件）按 CLAUDE.md 的所有权规则分类，并给出 `tier`（0/1/2 与理由，见第 1 节的分级）：Schema、运行时（按六层与切片归 owner）、宿主、入口、agent-text、发布元数据、tooling、测试、文档、CI、工具链输入、仓库文件；手改的 `plugins/` 与 `src/contracts/generated/` 单独列出并给出警告，分不进任何规则的路径点名。随后给出 `schemaBuildRequired`、`artifactsAffected`、受影响测试（复用 §14 的选择）与按顺序排好的建议命令，命令跟着 `tier` 走：先是 `schema:build`/`schema:check`（Schema 改动）与 `build:artifacts:committed`（触及制品）；第 2 级列完整门 `npm run locked -- npm test`，第 1 级列 `verify quick --changed`（有受影响测试时）；触及制品再列 `smoke:artifacts`；都以 `wf handoff` 收尾。§13.204 之前凡触及制品就列整门，那正是 20 到 30 分钟的门被反复触发的来源。它是开发建议，不替代完整门；静态图说明不了的影响仍由 `fullGateRecommended` 兜底。
+把 Git 变更集（相对 `--since`，缺省 HEAD，加未跟踪文件）按 CLAUDE.md 的所有权规则分类，并给出 `tier`（0/1/2 与理由，见第 1 节的分级）：Schema、运行时（按层与切片归 owner）、宿主、入口、agent-text、发布元数据、tooling、测试、文档、CI、工具链输入、仓库文件；手改的 `plugins/` 与 `src/contracts/generated/` 单独列出并给出警告，分不进任何规则的路径点名。随后给出 `schemaBuildRequired`、`artifactsAffected`、受影响测试（复用 §14 的选择）与按顺序排好的建议命令，命令跟着 `tier` 走：先是 `schema:build`/`schema:check`（Schema 改动）与 `build:artifacts:committed`（触及制品）；第 2 级列完整门 `npm run locked -- npm test`，第 1 级列 `verify quick --changed`（有受影响测试时）；触及制品再列 `smoke:artifacts`；都以 `wf handoff` 收尾。§13.204 之前凡触及制品就列整门，那正是 20 到 30 分钟的门被反复触发的来源。它是开发建议，不替代完整门；静态图说明不了的影响仍由 `fullGateRecommended` 兜底。
 
 ## 24. 脚手架：需求包草稿
 

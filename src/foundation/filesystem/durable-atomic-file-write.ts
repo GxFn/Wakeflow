@@ -336,6 +336,7 @@ export async function replaceFileAtomically(
   }
   const input = snapshotDurableAtomicFileInputBytes(bytes);
   throwIfAborted(signal);
+  // 替换永远按 `fsync` 请求，级别只由根收窄；这里没有可转发的逐次豁免。
   const result = await performWrite(
     root,
     resourcePath,
@@ -344,7 +345,6 @@ export async function replaceFileAtomically(
     signal,
     "replaced",
     expected,
-    // 替换永远按 `fsync` 请求，级别只由根收窄；这里没有可转发的逐次豁免。
     "fsync",
   );
   return Object.freeze({ ...result, previous: expected });

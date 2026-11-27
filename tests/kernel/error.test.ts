@@ -82,12 +82,19 @@ test("旧错误类按家族表翻成封闭码：retryable 为 concurrency-confli
       publicationAuthority: "recoverable",
     },
   });
-  // 表外的 wakeflow- 码落到 unexpected；不是旧错误形状的异常不翻译。
-  equal(
+  // 表外的 wakeflow- 码落到默认家族 precondition-failed；不是旧错误形状的异常不翻译。
+  deepEqual(
     translateLegacyError(
       Object.assign(new Error("x"), { code: "wakeflow-not-a-module", reason: "r" }),
-    )?.code,
-    "unexpected",
+    )?.toPublicDetails(),
+    {
+      code: "precondition-failed",
+      reason: "r",
+      path: "$",
+      retryable: false,
+      details: { legacyCode: "wakeflow-not-a-module" },
+      causeReason: "r",
+    },
   );
   equal(
     translateLegacyError(Object.assign(new Error("x"), { code: "legacy-conflict", reason: "r" })),

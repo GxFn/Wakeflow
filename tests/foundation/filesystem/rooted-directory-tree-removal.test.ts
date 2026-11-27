@@ -233,9 +233,9 @@ test("同步成功之后关闭失败报 durability-failure：树已删除、父�
     "durability-failure",
   );
   equal(failed.cause, closeFailure);
-  // 消息说出发生了什么：树已删除，父目录同步或关闭失败，而不是只说"无法同步"。
-  ok(failed.message.includes("removed"), failed.message);
-  ok(failed.message.includes("closed"), failed.message);
+  // 原因说出发生了什么：树已删除、父目录同步或关闭失败，不是删除本身失败（`removal-failure`）。
+  equal(failed.reason, "durability-failure");
+  equal(failed.path, "$directory");
   equal(syncs.mock.callCount(), 1);
   equal(closes.mock.callCount(), 1);
   equal(existsSync(path.join(directory, "tree")), false);

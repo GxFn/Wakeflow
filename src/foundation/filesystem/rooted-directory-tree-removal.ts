@@ -1,3 +1,4 @@
+import { type Fail, failWith, ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
 import type { PortableResourcePath } from "./portable-resource-path.js";
@@ -40,27 +41,8 @@ export type RootedDirectoryTreeRemovalErrorReason =
   | "removal-failure"
   | "durability-failure";
 
-const ERROR_MESSAGES = {
-  "not-found": "Rooted directory tree does not exist.",
-  "not-directory": "Rooted directory tree target is not a directory.",
-  "inspection-failure": "Rooted directory tree target could not be inspected.",
-  "parent-open-failure": "Rooted directory tree parent could not be opened.",
-  "removal-failure": "Rooted directory tree could not be removed.",
-  "durability-failure":
-    "Rooted directory tree was removed, but its parent could not be synchronized or closed.",
-} as const satisfies Readonly<Record<RootedDirectoryTreeRemovalErrorReason, string>>;
-
-export class RootedDirectoryTreeRemovalError extends Error {
-  override readonly name = "RootedDirectoryTreeRemovalError";
-  readonly code = "wakeflow-rooted-directory-tree-removal" as const;
-  readonly reason: RootedDirectoryTreeRemovalErrorReason;
-  readonly path: string;
-
-  constructor(reason: RootedDirectoryTreeRemovalErrorReason, path: string, cause?: unknown) {
-    super(ERROR_MESSAGES[reason], cause === undefined ? undefined : { cause });
-    this.reason = reason;
-    this.path = path;
-  }
+export class RootedDirectoryTreeRemovalError extends ModuleError<RootedDirectoryTreeRemovalErrorReason> {
+  static override readonly code = "wakeflow-rooted-directory-tree-removal";
 }
 
 export interface RootedDirectoryTreeRemovalOptions {
@@ -69,9 +51,7 @@ export interface RootedDirectoryTreeRemovalOptions {
   readonly signal?: AbortSignal;
 }
 
-function fail(reason: RootedDirectoryTreeRemovalErrorReason, path: string, cause?: unknown): never {
-  throw new RootedDirectoryTreeRemovalError(reason, path, cause);
-}
+const fail: Fail<RootedDirectoryTreeRemovalErrorReason> = failWith(RootedDirectoryTreeRemovalError);
 
 async function openRemovalParent(
   root: RootedDirectory,
@@ -96,13 +76,17 @@ async function settleRemovalParent(
     try {
       await parent.sync();
     } catch (error: unknown) {
-      primaryError = new RootedDirectoryTreeRemovalError("durability-failure", errorPath, error);
+      primaryError = new RootedDirectoryTreeRemovalError("durability-failure", errorPath, {
+        cause: error,
+      });
     }
   }
   try {
     await parent.close();
   } catch (error: unknown) {
-    primaryError ??= new RootedDirectoryTreeRemovalError("durability-failure", errorPath, error);
+    primaryError ??= new RootedDirectoryTreeRemovalError("durability-failure", errorPath, {
+      cause: error,
+    });
   }
   return primaryError;
 }
@@ -137,7 +121,9 @@ export async function removeRootedDirectoryTree(
   try {
     await filesystemMutation.removeTree(snapshot.physicalPath);
   } catch (error: unknown) {
-    primaryError = new RootedDirectoryTreeRemovalError("removal-failure", errorPath, error);
+    primaryError = new RootedDirectoryTreeRemovalError("removal-failure", errorPath, {
+      cause: error,
+    });
   }
   const parentError = await settleRemovalParent(parent, primaryError === undefined, errorPath);
   primaryError ??= parentError;

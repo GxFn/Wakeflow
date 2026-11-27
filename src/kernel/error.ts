@@ -4,7 +4,10 @@ import {
 } from "../contracts/vocabulary/wakeflow-error-code.js";
 import { OperationAbortedError } from "../foundation/node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../foundation/node/node-system-error.js";
-import { LEGACY_ERROR_CODE_FAMILIES } from "./legacy-error-families.js";
+import {
+  LEGACY_ERROR_CODE_FAMILIES,
+  LEGACY_ERROR_DEFAULT_FAMILY,
+} from "./legacy-error-families.js";
 
 /**
  * Wakeflow Kernel / Error：整个运行时唯一的错误类型（ADR-0013 决定 D）。
@@ -250,7 +253,8 @@ function ownStringProperty(value: object, key: string): string | null {
 
 /**
  * 旧错误类的边界翻译（ADR-0013 决定 D，§13.166 批次 1）：自带 `wakeflow-<module>` 码与 kebab
- * `reason` 的异常按 `LEGACY_ERROR_CODE_FAMILIES` 翻成封闭码；`retryable: true` 的一律是
+ * `reason` 的异常按 `LEGACY_ERROR_CODE_FAMILIES` 翻成封闭码，表外的码落到默认家族
+ * `LEGACY_ERROR_DEFAULT_FAMILY`（`precondition-failed`）；`retryable: true` 的一律是
  * `concurrency-conflict`；`reason` 与结构 `path` 只有通过词法核验才沿用，旧码进入
  * `details.legacyCode`，授权事实字段按短记号进入 `details`；原异常留在 `cause`（消息不复制，errno
  * 经 `causeCode` 投影）。不是旧错误形状时返回 null。
@@ -261,7 +265,7 @@ export function translateLegacyError(error: unknown, path = "$"): WakeflowError 
   const reason = ownStringProperty(error, "reason");
   if (code === null || reason === null || !LEGACY_CODE_PATTERN.test(code)) return null;
   const retryable = Object.getOwnPropertyDescriptor(error, "retryable")?.value === true;
-  const family = LEGACY_ERROR_CODE_FAMILIES[code] ?? "unexpected";
+  const family = LEGACY_ERROR_CODE_FAMILIES[code] ?? LEGACY_ERROR_DEFAULT_FAMILY;
   const legacyPath = ownStringProperty(error, "path");
   const details: Record<string, string> = { legacyCode: code };
   for (const field of LEGACY_DETAIL_FIELDS) {

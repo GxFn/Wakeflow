@@ -1,3 +1,4 @@
+import { ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { readMonotonicClock } from "../time/monotonic-clock.js";
 import {
@@ -45,21 +46,21 @@ export interface RootedReadWriteScopeOptions {
   readonly beforeEnter?: () => Promise<void>;
 }
 
-export class RootedReadWriteScopeError extends Error {
-  override readonly name = "RootedReadWriteScopeError";
-  readonly code = "rooted-read-write-scope";
-  readonly path = "$scope";
-  readonly reason: "input" | "unsafe" | "unsupported" | "timeout";
-  constructor(reason: RootedReadWriteScopeError["reason"], options?: ErrorOptions) {
-    super(`Read/write admission failed: ${reason}.`, options);
-    this.reason = reason;
-  }
+export type RootedReadWriteScopeErrorReason = "input" | "unsafe" | "unsupported" | "timeout";
+
+export class RootedReadWriteScopeError extends ModuleError<RootedReadWriteScopeErrorReason> {
+  static override readonly code = "wakeflow-rooted-read-write-scope";
 }
 
 const DEFAULT_ACQUIRE_TIMEOUT_MILLISECONDS = 30_000;
 
-function fail(reason: RootedReadWriteScopeError["reason"], cause?: unknown): never {
-  throw new RootedReadWriteScopeError(reason, cause === undefined ? undefined : { cause });
+/** 准入失败的位置总是 `$scope`。 */
+function fail(reason: RootedReadWriteScopeErrorReason, cause?: unknown): never {
+  throw new RootedReadWriteScopeError(
+    reason,
+    "$scope",
+    cause === undefined ? undefined : { cause },
+  );
 }
 
 /** 锁原语的失败说成作用域的失败；别的错误原样上抛。 */

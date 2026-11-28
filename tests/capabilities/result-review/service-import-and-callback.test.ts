@@ -125,6 +125,51 @@ test("报告的隐私口径（ADR-0031）：只有凭证让报告被拒；路由
   }
 });
 
+test("目标写坏的报告是 invalid-request/report：路径是请求里报告内容的那个成员，记录的规则在 causeReason（W，层次计划 §10.2）", async () => {
+  const fixture = await createDeliveryWorkspaceFixture();
+  try {
+    const delivered = await deliverFixtureTarget(fixture);
+    const evidence = await recordFixtureEvidence(fixture);
+    const taskPackage = await loadFixtureTaskPackage(
+      fixture,
+      delivered.envelope.target.taskPackageId,
+    );
+    const base = createImplementationTargetResultReportContentFixture(taskPackage, evidence);
+    const refusedAt = (path: string, causeReason: string) => (error: unknown) => {
+      if (!isWakeflowError(error)) return false;
+      equal(`${error.code}/${error.reason}/${error.path}`, `invalid-request/report/${path}`);
+      equal(error.toPublicDetails().causeReason, causeReason);
+      return true;
+    };
+    // 报告自己的规则：摘要不是规范的 NFC 文本（请求 Schema 不查这一条，报告记录查）。
+    await rejects(
+      importFixtureImplementationResult(fixture, delivered, {
+        idempotencyKey: "w-report-text",
+        evidence,
+        content: { ...base, summary: "Café 实现已完成。" },
+      }),
+      refusedAt("$request/report/content/summary", "text"),
+    );
+    // 报告与任务包的关系：仓库不是任务包指派的那一个（结果合成时查出，仍是目标写的字段）。
+    await rejects(
+      importFixtureImplementationResult(fixture, delivered, {
+        idempotencyKey: "w-report-other-repository",
+        evidence,
+        content: {
+          ...base,
+          repositoryChange: {
+            ...base.repositoryChange,
+            repositoryId: "repository_99999999-9999-4999-8999-999999999999",
+          },
+        },
+      }),
+      refusedAt("$request/report/content/repositoryChange/repositoryId", "relation"),
+    );
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(fixture);
+  }
+});
+
 test("import 重放幂等、已回报目标拒绝二次导入；回调只在静默后重发，重放幂等，第四代之后到顶", async () => {
   const fixture = await createControllerImplementationReviewDecisionServiceFixture();
   try {

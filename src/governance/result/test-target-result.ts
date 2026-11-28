@@ -59,8 +59,9 @@ export type TestTargetResultErrorReason =
   | "relation";
 
 /**
- * Test Result来源闭合失败时的稳定错误。位置是来源的名字（`$taskPackage`、`$envelope`、`$report`、
- * `$delivery`、`$result`），不是 `$/` 开头的记录内位置：结果评审的记录映射会把 `$/` 位置接到请求字段上。
+ * Test Result来源闭合失败时的稳定错误。位置一般是来源的名字（`$taskPackage`、`$envelope`、`$report`、
+ * `$delivery`、`$result`）。只有报告与测试合同对不上的 `relation` 用报告内的位置（`$/steps/1/stepId`）：那是
+ * 目标写的报告错了，结果评审把它报成请求里那个成员的 `invalid-request/report`。
  */
 export class TestTargetResultError extends ModuleError<TestTargetResultErrorReason> {
   static override readonly code = "wakeflow-test-target-result";
@@ -83,12 +84,14 @@ function assertReportMatchesContract(
       ? new Set(taskPackage.testContract.steps.map((step) => step.stepId))
       : new Set(scope);
   const seen = new Set<string>();
-  for (const step of report.steps) {
-    if (!scopedIds.has(step.stepId) || seen.has(step.stepId)) fail("relation", "$report");
+  for (const [index, step] of report.steps.entries()) {
+    if (!scopedIds.has(step.stepId) || seen.has(step.stepId)) {
+      fail("relation", `$/steps/${index}/stepId`);
+    }
     seen.add(step.stepId);
   }
   if (report.outcome === "completed" && seen.size !== scopedIds.size) {
-    fail("relation", "$report");
+    fail("relation", "$/steps");
   }
 }
 

@@ -15,19 +15,20 @@ import { pathToFileURL } from "node:url";
  * 扫描结果里时生成失败，所以注记不会比代码活得久。
  *
  * 不在这里的：维护与 pod 预览的 `blockerCodes`（它们是数据里的字符串，不是拒绝的 reason，各自在参考文档里
- * 讲）；`invalid-request` 的 reason（路径与 `details.schema` 已经点名字段）；`io-failure` 与 `unexpected`
- * （那是故障，不是拒绝）。
+ * 讲）；`invalid-request` 的 reason（路径点名字段，`details.schema` 或 `causeReason` 说明错在哪）；
+ * `io-failure` 与 `unexpected`（那是故障，不是拒绝）。
  */
 
 export const REFUSAL_REFERENCE_OUTPUT =
   "assets/agent-text/skills/wakeflow-controller/references/refusals.md";
 const SOURCE_ROOT = "src";
 
-/** 拒绝（不是故障）的六个 `code`，按参考里的顺序。 */
+/** 拒绝（不是故障）的七个 `code`，按参考里的顺序。 */
 const REFUSAL_CODES = [
   "concurrency-conflict",
   "idempotency-mismatch",
   "precondition-failed",
+  "root-invalid",
   "not-found",
   "capacity-exceeded",
   "recovery-required",
@@ -46,6 +47,10 @@ const CODE_GUIDANCE: Readonly<Record<RefusalCode, readonly [string, string]>> = 
   "precondition-failed": [
     "the workspace state does not allow this now",
     "The reason names the condition; `path` names the request field or the state it concerns, and `details.blocker`, `details.blocker2`... carry every blocker of a refused preview. Resolve the condition with the tool that owns it, then preview or call again. A stale digest or snapshot means read again, not retry; a refusal about a claim or a window in use means wait or read status - never release a live claim and never edit state by hand to make a refusal pass.",
+  ],
+  "root-invalid": [
+    "a directory Wakeflow must hold is not where or what it should be",
+    "With `path` `$request.root` the workspace root you passed is not a canonical real directory - the reason says why (`root-not-found`, `root-symlink`, `root-type`, `root-alias`, `root-changed`; `root-scope` from a maintenance preview). Pass the workspace's canonical absolute path, not a symlink or a subdirectory. `demand-root` (the Demand's own directory) and `claim-layout` (the work-claim store) are not fixed by retrying or by hand: run `wakeflow_verify` and tell the user what it reports.",
   ],
   "not-found": [
     "the identifier names nothing here",
@@ -91,8 +96,8 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "the creation of this Demand was cut short. With `details.tool`, recover with `wakeflow_create_demand` and the Demand id. Without it the create tool itself refused (apply or `mode: recover`): a writer of that creation may still be running - wait, then send the same request again.",
   "creation-abandoned":
     "this unfinished creation could never claim its requirement package (`details.packageStatus`: withdrawn, or claimed by another Demand), so its recover removed the unclaimed Demand root and the pod is free. Nothing is left to recover: do not retry - create from a package that is pending.",
-  "authority-<reason>":
-    "the Demand, or the configuration behind it, could not be opened for this call. With `demand-authority` the Demand may be stopped on an interrupted write: read `wakeflow_status` with its `demandId` before retrying - a `demand-recovery` route there names the recover call.",
+  "demand-authority":
+    "the Demand's stored authority could not be loaded for this call, so it may be stopped on an interrupted write: read `wakeflow_status` with its `demandId` before retrying - a `demand-recovery` route there names the recover call.",
   "authority-reference-unknown":
     "the task package cites a ledger member that the Demand's requirement packages do not contain. Use the member references the inspection of the requirement returned.",
 });
@@ -200,7 +205,8 @@ export function renderRefusalReference(scanned: Readonly<ScannedRefusals>): stri
     "",
     "A refusal is the tool telling you why it did nothing. Act on its `code` first; the",
     "`reason` narrows it and `path` names the field or the state concerned. `invalid-request`",
-    "is not listed: its `path` and `details.schema` already name the field to fix. `io-failure`",
+    "is not listed: its `path` names the field to fix, and `details.schema` (the request schema) or",
+    "`causeReason` (a rule of the record) says what is wrong. `io-failure`",
     "and `unexpected` are failures, not refusals - the skill's rule for them applies. Preview",
     "`blockerCodes` are explained where their tool is (`workspace-maintenance.md`, `windows-and-pods.md`,",
     "`planning-and-delivery.md`, `review-and-completion.md`). A reason written `<like-this>` carries a value in that place.",

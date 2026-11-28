@@ -4,6 +4,7 @@ import type { BoardInspectionResult } from "../capabilities/requirement/contract
 import { executeRequirementPublicationRequest } from "../capabilities/requirement/service.js";
 import type { TargetTaskPlanningResult } from "../capabilities/tasking/contract.js";
 import {
+  failWakeflowConfigAuthority,
   readWakeflowConfigAuthoritySnapshot,
   type WakeflowConfigAuthoritySnapshot,
   WakeflowConfigAuthoritySnapshotError,
@@ -360,9 +361,8 @@ async function readSnapshot(root: string, context: Context) {
   try {
     return await readWakeflowConfigAuthoritySnapshot(directory, { signal: context.signal });
   } catch (error: unknown) {
-    if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      fail("precondition-failed", `config-${error.reason}`, "$request.root", { cause: error });
-    }
+    // 与别的工具同一个回答：`config-authority`，配置比本构建新时是带版本的 `config-version-unsupported`。
+    if (error instanceof WakeflowConfigAuthoritySnapshotError) failWakeflowConfigAuthority(error);
     throw error;
   } finally {
     await directory.close();

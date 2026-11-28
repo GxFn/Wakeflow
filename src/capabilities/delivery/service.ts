@@ -31,13 +31,11 @@ import {
   computeDeliveryPromptDigest,
   createDeliveryEnvelope,
   type DeliveryEnvelope,
-  DeliveryEnvelopeError,
   deliveryTaskPackageRef,
 } from "../../governance/delivery/delivery-envelope.js";
 import {
   createDeliveryOutcome,
   type DeliveryOutcome,
-  DeliveryOutcomeError,
 } from "../../governance/delivery/delivery-outcome.js";
 import {
   deliveryPermitPromptRef,
@@ -46,20 +44,14 @@ import {
 import {
   createDeliveryRearm,
   type DeliveryRearm,
-  DeliveryRearmError,
 } from "../../governance/delivery/delivery-rearm.js";
-import {
-  createTargetDeliveryProductDefectRemediationContext,
-  TargetDeliveryProductDefectRemediationContextError,
-} from "../../governance/review/target-delivery-product-defect-remediation-context.js";
-import {
-  createTargetDeliveryReworkContext,
-  TargetDeliveryReworkContextError,
-} from "../../governance/review/target-delivery-rework-context.js";
+import { createTargetDeliveryProductDefectRemediationContext } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
+import { createTargetDeliveryReworkContext } from "../../governance/review/target-delivery-rework-context.js";
 import {
   closeDemandOperationAuthorityContext,
   type DemandOperationAuthorityContext,
   DemandOperationAuthorityContextError,
+  failDemandOperationContext,
   openDemandOperationAuthorityContext,
 } from "../../governance/demand/demand-operation-authority-context.js";
 import {
@@ -104,7 +96,6 @@ import {
   parseTargetResultCallbackReissue,
   TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
   TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
-  TargetResultCallbackError,
   type TargetResultCallbackReissue,
 } from "../../governance/result/target-result-callback.js";
 import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
@@ -118,7 +109,6 @@ import {
   createInitialTestExecutionAttempt,
   createRerunTestExecutionAttempt,
   type TestExecutionAttempt,
-  TestExecutionAttemptError,
 } from "../../governance/testing/test-execution-attempt.js";
 import {
   type AppendCommandBinding,
@@ -395,10 +385,7 @@ const HANDLER_ERROR_TABLE: Readonly<Record<string, readonly [WakeflowErrorCode, 
 
 function mapContextError(error: unknown): never {
   if (error instanceof DemandOperationAuthorityContextError) {
-    if (error.reason === "root") {
-      fail("root-invalid", "demand-root", "$request.demandId", { cause: error });
-    }
-    fail("precondition-failed", `authority-${error.reason}`, "$request", { cause: error });
+    failDemandOperationContext(error, "$request.demandId");
   }
   throw error;
 }
@@ -422,36 +409,26 @@ function mapRepositoryError(error: unknown): never {
   throw error;
 }
 
-/**
- * 记录自己说出的位置（`$/blockingReasons`、`$/anchorEvidence/0/evidenceIds`）接在请求里那份记录的位置之后，
- * 拒绝因此点名出错的字段（open-items G13）：`$request.decision` 加 `$/blockingReasons` 是
- * `$request/decision/blockingReasons`，与请求 Schema 拒绝的写法相同。记录没有说出更细的位置时仍是原来的路径。
- */
-function recordFieldPath(base: string, recordPath: unknown): string {
-  if (typeof recordPath !== "string" || !recordPath.startsWith("$/")) return base;
-  return `${base.replaceAll(".", "/")}${recordPath.slice(1)}`;
+/** 结局请求里由 Controller 报告、结局记录带着的成员（W，层次计划 §10.2）。 */
+const OUTCOME_MEMBERS: ReadonlySet<string> = new Set(["attempt", "readback", "observedAt"]);
+
+/** 存下来的或 Wakeflow 合成的记录（§10.3）：原因固定为 `record`，路径是指向那份状态的请求字段。 */
+function failRecord(error: unknown, path: string): never {
+  if (error instanceof ModuleError) fail("precondition-failed", "record", path, { cause: error });
+  throw error;
 }
 
-function mapRecordError(error: unknown, path: string): never {
-  if (
-    error instanceof DeliveryEnvelopeError ||
-    error instanceof DeliveryOutcomeError ||
-    error instanceof DeliveryRearmError ||
-    error instanceof TargetResultCallbackError ||
-    error instanceof TestExecutionAttemptError ||
-    error instanceof TargetDeliveryReworkContextError ||
-    error instanceof TargetDeliveryProductDefectRemediationContextError
-  ) {
-    fail(
-      "precondition-failed",
-      `record-${error.reason}`,
-      recordFieldPath(path, "path" in error ? error.path : null),
-      {
+/** Controller 在这次调用里报告的结局：它的成员是请求的 `invalid-request`，规则是 `causeReason`。 */
+function failOutcome(error: unknown): never {
+  if (error instanceof ModuleError && error.path.startsWith("$/")) {
+    const member = error.path.slice(2).split("/")[0] ?? "";
+    if (OUTCOME_MEMBERS.has(member)) {
+      fail("invalid-request", "delivery-outcome", `$request${error.path.slice(1)}`, {
         cause: error,
-      },
-    );
+      });
+    }
   }
-  throw error;
+  failRecord(error, "$request.deliveryId");
 }
 
 function nowFrom(options: ExecuteDeliveryOptions): UtcInstant {
@@ -1064,7 +1041,7 @@ async function testAttemptFor(
     try {
       return createInitialTestExecutionAttempt({ testAttemptId, taskPackage });
     } catch (error: unknown) {
-      mapRecordError(error, "$request.targetTaskId");
+      failRecord(error, "$request.targetTaskId");
     }
   }
   // rearm 用尽后换新信封：被拒的尝试从未到达会话，原样重发同一次尝试。
@@ -1101,7 +1078,7 @@ async function testAttemptFor(
       stepIds,
     });
   } catch (error: unknown) {
-    mapRecordError(error, "$request.targetTaskId");
+    failRecord(error, "$request.targetTaskId");
   }
 }
 
@@ -1443,8 +1420,9 @@ async function loadSupplementRecord(
       signalOptions(context.options.signal),
     );
   } catch (error: unknown) {
+    // 读需求包记录的是 Ledger 存储：它把读与解析的失败都报成自己的错误，这里只认它（读取者翻译一次）。
     if (!(error instanceof LedgerAuthorityStoreError)) throw error;
-    fail("precondition-failed", `requirement-record-${error.reason}`, "$ledger", { cause: error });
+    fail("precondition-failed", "requirement-record", "$ledger", { cause: error });
   }
   if (loaded.recordDigest !== lineage.recordDigest) {
     fail("precondition-failed", "requirement-record-drift", "$ledger");
@@ -1534,7 +1512,7 @@ async function prepareSources(
       ...basis,
     });
   } catch (error: unknown) {
-    mapRecordError(error, "$request.targetTaskId");
+    failRecord(error, "$request.targetTaskId");
   }
 }
 
@@ -1643,7 +1621,7 @@ function createEnvelope(
         : { productDefectRemediation: sources.prompt.remediation }),
     });
   } catch (error: unknown) {
-    mapRecordError(error, "$request.targetTaskId");
+    failRecord(error, "$request.targetTaskId");
   }
 }
 
@@ -2165,7 +2143,7 @@ function outcomeDraft(
       observedAt: input.observedAt,
     });
   } catch (error: unknown) {
-    mapRecordError(error, "$request.attempt");
+    failOutcome(error);
   }
 }
 
@@ -2651,7 +2629,7 @@ async function executeCallbackReissue(
       issuedAt: now,
     });
   } catch (error: unknown) {
-    mapRecordError(error, "$request.deliveryId");
+    failRecord(error, "$request.deliveryId");
   }
   const demandId = authority.loaded.identity.demandId;
   const command = parseDemandEventSourcingCommand({
@@ -2756,7 +2734,7 @@ async function executeRearm(
         rearmedAt: now,
       });
     } catch (error: unknown) {
-      mapRecordError(error, "$request.deliveryId");
+      failRecord(error, "$request.deliveryId");
     }
     const command = parseDemandEventSourcingCommand({
       commandType: "delivery.rearm-delivery",

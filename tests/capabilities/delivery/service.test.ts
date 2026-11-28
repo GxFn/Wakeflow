@@ -307,7 +307,7 @@ test("prepare_delivery 一次追加、取得声明并返回可移植许可；重
         {},
         { clock: () => parseUtcInstant("2026-08-29T12:09:30.000Z") },
       ),
-      rejectedWith("authority-demand-authority", "precondition-failed"),
+      rejectedWith("demand-authority", "precondition-failed"),
     );
     unlinkSync(stray);
     equal(replayed.event.eventId, prepared.event.eventId);

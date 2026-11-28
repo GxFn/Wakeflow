@@ -257,35 +257,43 @@ function parseReferenceDigest(value: unknown, path: string): Sha256Digest {
   }
 }
 
-/** 解析可持久化的 Ledger 成员引用，并验证引用字段之间的关系。 */
+/**
+ * 解析可持久化的 Ledger 成员引用，并验证引用字段之间的关系。调用方给出这条引用在它自己记录里的位置
+ * （`$/selectedAuthorityRefs/3`）时，每个拒绝都落在那个位置之下（`$/selectedAuthorityRefs/3/memberPath`）；
+ * 不给时位置是这份引用自己的（`$/memberPath`、整条引用是 `$reference`），与以前相同。
+ */
 export function parseLedgerAuthorityMemberReference(
   value: unknown,
+  errorPath?: string,
 ): Readonly<LedgerAuthorityMemberReference> {
+  const whole = errorPath ?? "$reference";
+  const at = (member: string): string =>
+    errorPath === undefined ? member : `${errorPath}${member.slice(1)}`;
   let json: JsonValue;
   try {
-    json = parseJsonValue(value, "$reference");
+    json = parseJsonValue(value, whole);
   } catch (error: unknown) {
     if (error instanceof JsonValueError) fail("input", error.path, error);
     throw error;
   }
   const result = validateMemberReference(json);
-  if (!result.ok) fail("input", result.path);
-  const recordRef = parseReferencePath(result.value.recordRef, "$/recordRef");
-  const recordDigest = parseReferenceDigest(result.value.recordDigest, "$/recordDigest");
-  const memberPath = parseReferencePath(result.value.memberPath, "$/memberPath");
+  if (!result.ok) fail("input", at(result.path));
+  const recordRef = parseReferencePath(result.value.recordRef, at("$/recordRef"));
+  const recordDigest = parseReferenceDigest(result.value.recordDigest, at("$/recordDigest"));
+  const memberPath = parseReferencePath(result.value.memberPath, at("$/memberPath"));
   if (
     memberPath.toLowerCase() === "record.json" ||
     memberPath.toLowerCase().startsWith("record.json/")
   ) {
-    fail("input", "$/memberPath");
+    fail("input", at("$/memberPath"));
   }
-  const memberRef = parseReferencePath(result.value.memberRef, "$/memberRef");
-  const memberDigest = parseReferenceDigest(result.value.memberDigest, "$/memberDigest");
+  const memberRef = parseReferencePath(result.value.memberRef, at("$/memberRef"));
+  const memberDigest = parseReferenceDigest(result.value.memberDigest, at("$/memberDigest"));
   let recordId: WakeflowDurableId<"requirement">;
   try {
-    recordId = parseWakeflowDurableIdOfKind(result.value.recordId, "requirement", "$/recordId");
+    recordId = parseWakeflowDurableIdOfKind(result.value.recordId, "requirement", at("$/recordId"));
   } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("input", "$/recordId", error);
+    if (error instanceof WakeflowDurableIdError) fail("input", at("$/recordId"), error);
     throw error;
   }
   const expectedRoot = requirementRootRef(recordId);
@@ -293,7 +301,7 @@ export function parseLedgerAuthorityMemberReference(
     recordRef !== `${expectedRoot}/record.json` ||
     memberRef !== `${expectedRoot}/${memberPath}`
   ) {
-    fail("input", "$reference");
+    fail("input", whole);
   }
   return Object.freeze({
     artifactKind: MEMBER_REFERENCE_ARTIFACT_KIND,

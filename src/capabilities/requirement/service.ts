@@ -43,6 +43,7 @@ import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-
 import {
   type CreateRequirementRecordInput,
   createRequirementRecord,
+  LedgerAuthorityRecordError,
   type RequirementRecord,
 } from "../../governance/ledger/ledger-authority-record.js";
 import {
@@ -628,18 +629,14 @@ async function planPublish(
     supersedes: input.supersedes ?? null,
   });
   // preview 就把记录过一遍编解码器：apply 写不进去的记录在这里就报阻塞。
-  try {
-    candidateRecord(plan);
-  } catch (error: unknown) {
-    if (error instanceof ModuleError) {
-      return Object.freeze({
-        status: "blocked",
-        blockers: Object.freeze([`record-invalid:${error.reason}`]),
-        plan: null,
-        digest: null,
-      });
-    }
-    throw error;
+  const recordBlocker = candidateRecordBlocker(plan);
+  if (recordBlocker !== null) {
+    return Object.freeze({
+      status: "blocked",
+      blockers: Object.freeze([recordBlocker]),
+      plan: null,
+      digest: null,
+    });
   }
   return Object.freeze({
     status: "ready",
@@ -647,6 +644,21 @@ async function planPublish(
     plan,
     digest: planDigestOf(plan),
   });
+}
+
+/**
+ * 记录编解码器不收这份计划时的阻塞项，收下为 null。阻塞项没有 path，后缀是唯一的定位：记录自己的原因
+ * 点名需求包的哪一部分（`document`、`section`）或哪条记录规则；值解析器的原因只是内层规则名，不进阻塞项。
+ */
+function candidateRecordBlocker(plan: PublishPlan): string | null {
+  try {
+    candidateRecord(plan);
+    return null;
+  } catch (error: unknown) {
+    if (error instanceof LedgerAuthorityRecordError) return `record-invalid:${error.reason}`;
+    if (error instanceof ModuleError) return "record-invalid";
+    throw error;
+  }
 }
 
 /** 记录字节由计划完全决定：`recordedAt` 取确认时间，重放与恢复都得到同一份记录。 */

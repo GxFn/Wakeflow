@@ -11,6 +11,7 @@ import {
   Sha256Error,
 } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import {
   PortableResourcePathError,
   parsePortableResourcePath,
@@ -39,6 +40,7 @@ import {
   closeDemandOperationAuthorityContext,
   type DemandOperationAuthorityContext,
   DemandOperationAuthorityContextError,
+  failDemandOperationContext,
   openDemandOperationAuthorityContext,
   openDemandReadAuthorityContext,
 } from "../../governance/demand/demand-operation-authority-context.js";
@@ -87,10 +89,7 @@ import {
   createImplementationTargetResult,
   ImplementationTargetResultError,
 } from "../../governance/result/implementation-target-result.js";
-import {
-  createImplementationTargetResultReport,
-  ImplementationTargetResultReportError,
-} from "../../governance/result/implementation-target-result-report.js";
+import { createImplementationTargetResultReport } from "../../governance/result/implementation-target-result-report.js";
 import {
   type TargetResult,
   targetResultIdForClaim,
@@ -106,7 +105,6 @@ import {
   deriveTargetResultCallbackStatus,
   parseTargetResultCallbackRecord,
   TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
-  TargetResultCallbackError,
   type TargetResultCallbackRecord,
   type TargetResultEvidenceResolution,
 } from "../../governance/result/target-result-callback.js";
@@ -114,31 +112,19 @@ import {
   createTestTargetResult,
   TestTargetResultError,
 } from "../../governance/result/test-target-result.js";
-import {
-  createTestTargetResultReport,
-  TestTargetResultReportError,
-} from "../../governance/result/test-target-result-report.js";
+import { createTestTargetResultReport } from "../../governance/result/test-target-result-report.js";
 import {
   type ControllerImplementationReviewDecision,
-  ControllerImplementationReviewDecisionError,
   type CreateControllerImplementationReviewDecisionInput,
   createControllerImplementationReviewDecision,
 } from "../../governance/review/controller-implementation-review-decision.js";
 import {
   type ControllerProductDefectRemediationAuthorization,
-  ControllerProductDefectRemediationAuthorizationError,
   createControllerProductDefectRemediationAuthorization,
 } from "../../governance/review/controller-product-defect-remediation-authorization.js";
 import type { ControllerReviewDecision } from "../../governance/review/controller-review-decision.js";
 import {
-  type ControllerReviewSharedErrorReason,
-  normalizeControllerReviewEscalation,
-  normalizeControllerReviewResumption,
-  normalizeControllerTestReviewEscalation,
-} from "../../governance/review/controller-review-decision-contract.js";
-import {
   type ControllerTestReviewDecision,
-  ControllerTestReviewDecisionError,
   createControllerTestReviewDecision,
 } from "../../governance/review/controller-test-review-decision.js";
 import {
@@ -148,7 +134,11 @@ import {
   type DemandTargetReviewHistoryEntry,
   readDemandResultReviewSnapshot,
 } from "../../governance/demand/demand-result-review-snapshot.js";
-import type { TaskPackage, TestTaskPackage } from "../../governance/tasking/task-package.js";
+import type {
+  ImplementationTaskPackage,
+  TaskPackage,
+  TestTaskPackage,
+} from "../../governance/tasking/task-package.js";
 import {
   type AppendCommandBinding,
   type AppendCommandEnvelope,
@@ -317,10 +307,7 @@ const HANDLER_ERROR_TABLE: Readonly<Record<string, readonly [WakeflowErrorCode, 
 
 function mapContextError(error: unknown): never {
   if (error instanceof DemandOperationAuthorityContextError) {
-    if (error.reason === "root") {
-      fail("root-invalid", "demand-root", "$request.demandId", { cause: error });
-    }
-    fail("precondition-failed", `authority-${error.reason}`, "$request", { cause: error });
+    failDemandOperationContext(error, "$request.demandId");
   }
   throw error;
 }
@@ -345,40 +332,78 @@ function mapRepositoryError(error: unknown): never {
 }
 
 /**
- * 记录自己说出的位置（`$/blockingReasons`、`$/anchorEvidence/0/evidenceIds`）接在请求里那份记录的位置之后，
- * 拒绝因此点名出错的字段（open-items G13）：`$request.decision` 加 `$/blockingReasons` 是
- * `$request/decision/blockingReasons`，与请求 Schema 拒绝的写法相同。记录没有说出更细的位置时仍是原来的路径。
+ * 决定请求里由 Controller 写、记录原样带着的成员（W，层次计划 §10.2）：记录在这些成员上的拒绝是请求的
+ * `invalid-request`，其余（Wakeflow 从结果与 hook 记录派生的部分）是记录的前置条件。
  */
-function recordFieldPath(base: string, recordPath: unknown): string {
-  if (typeof recordPath !== "string" || !recordPath.startsWith("$/")) return base;
-  return `${base.replaceAll(".", "/")}${recordPath.slice(1)}`;
+const IMPLEMENTATION_DECISION_MEMBERS: ReadonlySet<string> = new Set([
+  "decision",
+  "assessment",
+  "independentChecks",
+  "rationale",
+  "blockingReasons",
+  "residualRisks",
+  "escalation",
+  "resumption",
+  "anchorEvidence",
+]);
+const TEST_DECISION_MEMBERS: ReadonlySet<string> = new Set([
+  "decision",
+  "assessment",
+  "independentChecks",
+  "rationale",
+  "blockingReasons",
+  "residualRisks",
+  "escalation",
+  "resumption",
+  "stepIds",
+]);
+
+/** 记录内位置点名的请求成员（`$/blockingReasons/0` 是 `blockingReasons`）；不是记录内位置为 null。 */
+function recordMember(path: string): string | null {
+  return path.startsWith("$/") ? (path.slice(2).split("/")[0] ?? null) : null;
 }
 
-function mapRecordError(error: unknown, path: string): never {
-  if (
-    error instanceof ImplementationTargetResultReportError ||
-    error instanceof TestTargetResultReportError ||
-    error instanceof ImplementationTargetResultError ||
-    error instanceof TestTargetResultError ||
-    error instanceof TargetResultCallbackError ||
-    error instanceof ControllerImplementationReviewDecisionError ||
-    error instanceof ControllerTestReviewDecisionError ||
-    error instanceof ControllerProductDefectRemediationAuthorizationError
-  ) {
-    fail(
-      "precondition-failed",
-      `record-${error.reason}`,
-      recordFieldPath(path, "path" in error ? error.path : null),
-      {
-        cause: error,
-      },
-    );
-  }
+/** 存下来的或 Wakeflow 合成的记录（§10.3）：原因固定为 `record`，路径是指向那份状态的请求字段。 */
+function failRecord(error: unknown, path: string): never {
+  if (error instanceof ModuleError) fail("precondition-failed", "record", path, { cause: error });
   throw error;
 }
 
-function sharedFail(reason: ControllerReviewSharedErrorReason, path: string): never {
-  fail("invalid-request", reason, `$request${path.slice(1)}`);
+/** 目标在这次调用里写的报告内容（§10.2）：位置是请求里的那个成员，规则是 `causeReason`。 */
+function failReport(error: unknown): never {
+  if (error instanceof ModuleError && error.path.startsWith("$/")) {
+    fail("invalid-request", "report", `$request/report/content${error.path.slice(1)}`, {
+      cause: error,
+    });
+  }
+  failRecord(error, "$request.deliveryId");
+}
+
+/** 合成的结果：只有报告与任务包对不上（带报告内位置的 `relation`）是目标的事。 */
+function failResultComposition(error: unknown): never {
+  if (
+    (error instanceof ImplementationTargetResultError || error instanceof TestTargetResultError) &&
+    error.reason === "relation" &&
+    error.path.startsWith("$/")
+  ) {
+    fail("invalid-request", "report", `$request/report/content${error.path.slice(1)}`, {
+      cause: error,
+    });
+  }
+  failRecord(error, "$request.deliveryId");
+}
+
+/** Controller 写的决定：它自己的成员是 `invalid-request`，派生的其余部分是记录。 */
+function failDecision(error: unknown, members: ReadonlySet<string>): never {
+  if (error instanceof ModuleError) {
+    const member = recordMember(error.path);
+    if (member !== null && members.has(member)) {
+      fail("invalid-request", "review-decision", `$request${error.path.slice(1)}`, {
+        cause: error,
+      });
+    }
+  }
+  failRecord(error, "$request.targetResultId");
 }
 
 function nowFrom(options: ExecuteResultReviewOptions): UtcInstant {
@@ -983,45 +1008,66 @@ function buildResult(
     observedAt: outcome.observedAt,
   });
   const clock = options.clock === undefined ? {} : { clock: options.clock };
-  const supersedes =
-    input.supersedes === undefined
-      ? undefined
-      : parseWakeflowDurableIdOfKind(input.supersedes, "target-result", "$request.supersedes");
-  try {
-    if (input.report.workType === "test") {
-      if (taskPackage.workType !== "test") {
-        fail("precondition-failed", "work-type", "$request.report.workType");
-      }
-      const report = createTestTargetResultReport(input.report.content, clock);
-      return createTestTargetResult({
-        taskPackage,
-        envelope,
-        delivery,
-        report,
-        ...(supersedes === undefined ? {} : { supersedes }),
-      });
-    }
-    if (taskPackage.workType !== "implementation") {
+  const sources = Object.freeze({
+    envelope,
+    delivery,
+    ...(input.supersedes === undefined
+      ? {}
+      : {
+          supersedes: parseWakeflowDurableIdOfKind(
+            input.supersedes,
+            "target-result",
+            "$request.supersedes",
+          ),
+        }),
+  });
+  if (input.report.workType === "test") {
+    if (taskPackage.workType !== "test") {
       fail("precondition-failed", "work-type", "$request.report.workType");
     }
-    const report = createImplementationTargetResultReport(input.report.content, clock);
-    // 逐条锚点的结论与任务包不一致时点名是哪一条；结果的合成另有同一条不变量，这里先给出可操作的拒绝。
-    const anchorBlockers = deriveAnchorResultBlockers(
-      taskPackage.acceptanceAnchors.map((anchor) => anchor.anchorId),
-      (report.anchorResults ?? []).map((entry) => entry.anchorId),
-    );
-    if (anchorBlockers.length > 0) {
-      rejectWith(anchorBlockers, "$request.report.content.anchorResults");
+    let report: ReturnType<typeof createTestTargetResultReport>;
+    try {
+      report = createTestTargetResultReport(input.report.content, clock);
+    } catch (error: unknown) {
+      failReport(error);
     }
-    return createImplementationTargetResult({
-      taskPackage,
-      envelope,
-      delivery,
-      report,
-      ...(supersedes === undefined ? {} : { supersedes }),
-    });
+    try {
+      return createTestTargetResult({ ...sources, taskPackage, report });
+    } catch (error: unknown) {
+      failResultComposition(error);
+    }
+  }
+  if (taskPackage.workType !== "implementation") {
+    fail("precondition-failed", "work-type", "$request.report.workType");
+  }
+  return buildImplementationResult(input.report.content, taskPackage, sources, clock);
+}
+
+/** implementation 报告：先单独解析（目标写的内容），锚点结论逐条比对，再合成结果。 */
+function buildImplementationResult(
+  content: unknown,
+  taskPackage: Readonly<ImplementationTaskPackage>,
+  sources: Omit<Parameters<typeof createImplementationTargetResult>[0], "taskPackage" | "report">,
+  clock: Parameters<typeof createImplementationTargetResultReport>[1],
+): Readonly<TargetResult> {
+  let report: ReturnType<typeof createImplementationTargetResultReport>;
+  try {
+    report = createImplementationTargetResultReport(content, clock);
   } catch (error: unknown) {
-    mapRecordError(error, "$request.report");
+    failReport(error);
+  }
+  // 逐条锚点的结论与任务包不一致时点名是哪一条；结果的合成另有同一条不变量，这里先给出可操作的拒绝。
+  const anchorBlockers = deriveAnchorResultBlockers(
+    taskPackage.acceptanceAnchors.map((anchor) => anchor.anchorId),
+    (report.anchorResults ?? []).map((entry) => entry.anchorId),
+  );
+  if (anchorBlockers.length > 0) {
+    rejectWith(anchorBlockers, "$request.report.content.anchorResults");
+  }
+  try {
+    return createImplementationTargetResult({ ...sources, taskPackage, report });
+  } catch (error: unknown) {
+    failResultComposition(error);
   }
 }
 
@@ -1074,7 +1120,7 @@ async function issueCallback(
     });
     return Object.freeze({ callback, window });
   } catch (error: unknown) {
-    mapRecordError(error, "$request.deliveryId");
+    failRecord(error, "$request.deliveryId");
   }
 }
 
@@ -2246,14 +2292,8 @@ async function executeImplementationDecision(
         rationale: request.rationale,
         blockingReasons: request.blockingReasons,
         residualRisks: request.residualRisks,
-        escalation:
-          request.escalation === undefined
-            ? null
-            : normalizeControllerReviewEscalation(request.escalation, "$/escalation", sharedFail),
-        resumption:
-          request.resumption === undefined
-            ? null
-            : normalizeControllerReviewResumption(request.resumption, "$/resumption", sharedFail),
+        escalation: request.escalation ?? null,
+        resumption: request.resumption ?? null,
         callbackLanding: sources.evidence.callbackLanding,
         targetCompletion:
           sources.evidence.targetCompletion.status === "confirmed"
@@ -2268,7 +2308,7 @@ async function executeImplementationDecision(
       decisionOptions(options),
     );
   } catch (error: unknown) {
-    mapRecordError(error, "$request.decision");
+    failDecision(error, IMPLEMENTATION_DECISION_MEMBERS);
   }
   const command = parseDemandEventSourcingCommand({
     commandType: "review.decide-target-result",
@@ -2412,7 +2452,8 @@ function remediationAuthorization(
       { ...decisionOptions(options), uuidFactory: authorizationUuidFactory },
     );
   } catch (error: unknown) {
-    mapRecordError(error, "$request.escalation");
+    // Wakeflow 从决定与存下的结果合成授权：坏了是记录的前置条件，不是请求字段。
+    failRecord(error, "$request.targetResultId");
   }
 }
 
@@ -2463,18 +2504,8 @@ async function executeTestDecision(
         blockingReasons: request.blockingReasons,
         residualRisks: request.residualRisks,
         stepIds: stepIdTuple(request.stepIds),
-        escalation:
-          request.escalation === undefined
-            ? null
-            : normalizeControllerTestReviewEscalation(
-                request.escalation,
-                "$/escalation",
-                sharedFail,
-              ),
-        resumption:
-          request.resumption === undefined
-            ? null
-            : normalizeControllerReviewResumption(request.resumption, "$/resumption", sharedFail),
+        escalation: request.escalation ?? null,
+        resumption: request.resumption ?? null,
         callbackLanding: sources.evidence.callbackLanding,
         targetCompletion:
           sources.evidence.targetCompletion.status === "confirmed"
@@ -2488,7 +2519,7 @@ async function executeTestDecision(
       decisionOptions(options),
     );
   } catch (error: unknown) {
-    mapRecordError(error, "$request.decision");
+    failDecision(error, TEST_DECISION_MEMBERS);
   }
   const authorization = remediationAuthorization(sources, decision, options);
   const command = parseDemandEventSourcingCommand({

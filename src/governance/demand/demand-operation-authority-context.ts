@@ -4,6 +4,7 @@ import {
   WakeflowConfigAuthoritySnapshotError,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   sameFileNodeIdentity,
@@ -227,6 +228,30 @@ export async function assertDemandOperationConfigCurrent(
 }
 
 /**
+ * Demand 操作上下文打不开、保持不住或关不上时的公开回答（层次计划 §10.6，RC6a）：五个能力出口与下面
+ * pod 互斥区里的复验共用这一张表。Config 的失败指向 `$config`，另外两种指向调用方的 Demand
+ * （`$request.demandId` 或 `$demandRoot`）。
+ */
+const DEMAND_OPERATION_CONTEXT_REFUSALS = Object.freeze({
+  root: ["root-invalid", "demand-root"],
+  config: ["precondition-failed", "config-authority"],
+  "stale-config": ["precondition-failed", "config-stale"],
+  "demand-authority": ["precondition-failed", "demand-authority"],
+} as const satisfies Readonly<
+  Record<DemandOperationAuthorityContextErrorReason, readonly [WakeflowErrorCode, string]>
+>);
+
+export function failDemandOperationContext(
+  error: DemandOperationAuthorityContextError,
+  demandPath: string,
+): never {
+  const [code, reason] = DEMAND_OPERATION_CONTEXT_REFUSALS[error.reason];
+  const path =
+    error.reason === "config" || error.reason === "stale-config" ? "$config" : demandPath;
+  failWakeflow(code, reason, path, { cause: error });
+}
+
+/**
  * pod 互斥区内的同一复验，直接以内核错误拒绝（§13.161 B3-1）：Config 过期是前置条件失败，
  * 调用方要重新 preview；读不到 Config 按 Config 权威失败；中止按 io-failure/aborted。
  * 不再把上下文错误漏给命令壳当作 unexpected。
@@ -240,12 +265,7 @@ export async function assertDemandOperationConfigCurrentOrFail(
     await assertDemandOperationConfigCurrent(workspaceRoot, expected, signal);
   } catch (error: unknown) {
     if (error instanceof DemandOperationAuthorityContextError) {
-      failWakeflow(
-        "precondition-failed",
-        error.reason === "stale-config" ? "config-stale" : "config-authority",
-        "$config",
-        { cause: error },
-      );
+      failDemandOperationContext(error, "$config");
     }
     throw error;
   }

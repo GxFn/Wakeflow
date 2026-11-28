@@ -48,8 +48,10 @@ import {
   type ControllerReviewCallbackLanding,
   type ControllerReviewedTargetResult,
   type ControllerReviewResumption,
+  type ControllerReviewResumptionWire,
   type ControllerReviewTargetCompletion,
   type ControllerTestReviewEscalation,
+  type ControllerTestReviewEscalationWire,
   normalizeControllerReviewCallbackLanding,
   normalizeControllerReviewResumption,
   normalizeControllerReviewTargetCompletion,
@@ -118,10 +120,23 @@ export interface ControllerTestReviewDecision extends ControllerTestReviewJudgme
   readonly decisionDigest: Sha256Digest;
 }
 
+/**
+ * 升级与续接按请求带来的样子交进来，由这里用本记录的 `fail` 归一：Controller 写坏了它们，是这份决定
+ * 自己的错误，与别的成员一样（层次计划 §10.2）。
+ */
 export type CreateControllerTestReviewDecisionInput = Omit<
   ControllerTestReviewDecision,
-  "kind" | "schemaVersion" | "targetReviewDecisionId" | "decidedAt" | "decisionDigest"
->;
+  | "kind"
+  | "schemaVersion"
+  | "targetReviewDecisionId"
+  | "decidedAt"
+  | "decisionDigest"
+  | "escalation"
+  | "resumption"
+> & {
+  readonly escalation: Readonly<ControllerTestReviewEscalationWire> | null;
+  readonly resumption: Readonly<ControllerReviewResumptionWire> | null;
+};
 
 export interface CreateControllerTestReviewDecisionOptions {
   readonly clock?: UtcWallClock;
@@ -380,7 +395,6 @@ export function parseControllerTestReviewDecision(
   const targetCompletion = normalizeControllerReviewTargetCompletion(
     wire.targetCompletion,
     "$/targetCompletion",
-    fail,
   );
   const judgment: ControllerTestReviewJudgment = {
     decision: wire.decision,
@@ -422,7 +436,6 @@ export function parseControllerTestReviewDecision(
     callbackLanding: normalizeControllerReviewCallbackLanding(
       wire.callbackLanding,
       "$/callbackLanding",
-      fail,
     ),
     targetCompletion,
     decidedAt: instant(wire.decidedAt, "$/decidedAt"),
@@ -438,6 +451,15 @@ export function createControllerTestReviewDecision(
   input: Readonly<CreateControllerTestReviewDecisionInput>,
   options: CreateControllerTestReviewDecisionOptions = {},
 ): Readonly<ControllerTestReviewDecision> {
+  // 升级与续接先归一：写坏了时不消耗 UUID，也不读时钟。
+  const escalation =
+    input.escalation === null
+      ? null
+      : normalizeControllerTestReviewEscalation(input.escalation, "$/escalation", fail);
+  const resumption =
+    input.resumption === null
+      ? null
+      : normalizeControllerReviewResumption(input.resumption, "$/resumption", fail);
   let targetReviewDecisionId: WakeflowDurableId<"target-review-decision">;
   try {
     targetReviewDecisionId = createWakeflowDurableId(
@@ -474,8 +496,8 @@ export function createControllerTestReviewDecision(
     blockingReasons: input.blockingReasons,
     residualRisks: input.residualRisks,
     stepIds: input.stepIds,
-    escalation: input.escalation,
-    resumption: input.resumption,
+    escalation,
+    resumption,
     callbackLanding: input.callbackLanding,
     targetCompletion: input.targetCompletion,
     decidedAt,

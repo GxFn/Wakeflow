@@ -329,13 +329,13 @@ test("不该点名的情形：根是符号链接时原来的拒绝不变；不�
   writeFileSync(inRoot(scenario, "stray.txt"), "x", { mode: 0o600 });
   const unloadable = await refusalOf(continuePreview(scenario));
   equal(unloadable.code, "precondition-failed");
-  equal(unloadable.reason.startsWith("demand-authority-"), true, unloadable.reason);
+  equal(unloadable.reason, "demand-authority");
   rmSync(inRoot(scenario, "stray.txt"));
 
   const aside = `${inRoot(scenario)}.aside`;
   renameSync(inRoot(scenario), aside);
   symlinkSync(aside, inRoot(scenario));
   const symlinked = await refusalOf(completePreview(scenario));
-  equal(symlinked.code === "recovery-required", false, `${symlinked.code}/${symlinked.reason}`);
-  equal(symlinked.reason.startsWith("demand-root-"), true, symlinked.reason);
+  equal(symlinked.code, "root-invalid");
+  equal(symlinked.reason, "demand-root");
 });

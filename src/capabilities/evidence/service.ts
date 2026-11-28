@@ -27,6 +27,7 @@ import { buildDemandControllerRoute } from "../../governance/controller/demand-c
 import {
   closeDemandOperationAuthorityContext,
   DemandOperationAuthorityContextError,
+  failDemandOperationContext,
   openDemandReadAuthorityContext,
   type DemandOperationAuthorityContext,
 } from "../../governance/demand/demand-operation-authority-context.js";
@@ -57,7 +58,11 @@ import { afterMutationRefresh } from "../../application/observation/active-proje
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
-import { deriveNextProjection, type NextProjection } from "../../kernel/next-projection.js";
+import {
+  DEMAND_RECOVERY_TOOLS,
+  deriveNextProjection,
+  type NextProjection,
+} from "../../kernel/next-projection.js";
 import {
   runPublicationTransaction,
   type PublicationTransactionEnvelope,
@@ -223,20 +228,38 @@ function mapPlanningError(error: unknown): never {
   throw error;
 }
 
-function mapApplicationError(error: unknown): never {
+/**
+ * RC8（层次计划 §10.8）：应用服务的每个原因都有固定的公开回答，服务的原因是 `causeReason`。意思相同的
+ * 与计划表同一行；发布的各段（journal、stage、event-sourcing、final、closure）是同一个
+ * `evidence-publication` 前置条件，服务没交回结果是内部不变量（`unexpected`）。
+ */
+const APPLICATION_FAILURE_TABLE: Readonly<Partial<Record<string, FailureRoute>>> = Object.freeze({
+  transaction: ["unexpected", "transaction", "$plan"],
+  config: ["precondition-failed", "config-authority", "$request.root"],
+  demand: ["precondition-failed", "demand-authority", "$request.demandId"],
+  "source-root": ["precondition-failed", "source-root", "$request.selection.source"],
+  "operation-failure": ["unexpected", "evidence-publication", "$request.demandId"],
+});
+
+function mapApplicationError(error: unknown, mode: "apply" | "recover", demandId: string): never {
   if (error instanceof ManagedEvidencePublicationApplicationServiceError) {
-    const cause = { cause: error, details: { authority: error.publicationAuthority } };
-    if (error.reason === "aborted") fail("io-failure", "aborted", "$signal", cause);
-    if (error.reason === "transaction") {
-      fail("unexpected", error.reason, "$plan", cause);
+    const details = { authority: error.publicationAuthority };
+    if (error.reason === "aborted") {
+      fail("io-failure", "aborted", "$signal", { cause: error, details });
     }
-    if (error.reason === "config") {
-      fail("precondition-failed", "config-authority", "$request.root", cause);
+    // 记录撞上被打断的发布：点名接手的 recover；recover 自己撞上就不是再调 recover 能修的。
+    if (error.reason === "recovery-required" && mode === "apply") {
+      fail("recovery-required", "evidence-publication-pending", "$request.demandId", {
+        cause: error,
+        details: { ...details, tool: DEMAND_RECOVERY_TOOLS.evidence, demandId },
+      });
     }
-    if (error.reason === "demand") {
-      fail("precondition-failed", "demand-authority", "$request.demandId", cause);
-    }
-    fail("precondition-failed", error.reason, "$request", cause);
+    const [code, reason, path] = APPLICATION_FAILURE_TABLE[error.reason] ?? [
+      "precondition-failed",
+      "evidence-publication",
+      "$request.demandId",
+    ];
+    fail(code, reason, path, { cause: error, details });
   }
   throw error;
 }
@@ -251,9 +274,7 @@ function mapRepositoryError(error: unknown): never {
 
 function mapContextError(error: unknown): never {
   if (error instanceof DemandOperationAuthorityContextError) {
-    fail("precondition-failed", `demand-root-${error.reason}`, "$request.demandId", {
-      cause: error,
-    });
+    failDemandOperationContext(error, "$request.demandId");
   }
   throw error;
 }
@@ -532,7 +553,7 @@ async function applyEvidence(
       { ...signalOptions(context.options.signal), writer: context.options.writer ?? null },
     );
   } catch (error: unknown) {
-    mapApplicationError(error);
+    mapApplicationError(error, "apply", demandId);
   }
   return Object.freeze({
     disposition: "recorded" as const,
@@ -575,7 +596,7 @@ async function recoverEvidence(
       { ...signalOptions(context.options.signal), writer: context.options.writer ?? null },
     );
   } catch (error: unknown) {
-    mapApplicationError(error);
+    mapApplicationError(error, "recover", demandId);
   }
   if (recovered.disposition === "completed") {
     return Object.freeze({

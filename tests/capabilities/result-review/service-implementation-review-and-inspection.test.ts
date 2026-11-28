@@ -281,8 +281,8 @@ test("rework 之后再投递、再导入形成新的评审单元并保留历史�
       }),
       rejectedWith("rework-checks"),
     );
-    // rework 不带 blockingReasons（那是 blocked 的字段）：拒绝点名出错的字段，而不是只说 $request.decision
-    // （open-items G13——现场的 Controller 第一次被拒后只能猜是哪一项）。
+    // rework 不带 blockingReasons（那是 blocked 的字段）：Controller 自己写的决定成员错了是 invalid-request，
+    // 路径就是请求里的那个字段（open-items G13；W，层次计划 §10.2），记录的规则在 causeReason。
     await rejects(
       decideFixtureImplementation(fixture, {
         ...implementationReviewJudgmentWire("rework"),
@@ -291,9 +291,10 @@ test("rework 之后再投递、再导入形成新的评审单元并保留历史�
       }),
       (error: unknown) => {
         if (!isWakeflowError(error)) return false;
-        equal(error.code, "precondition-failed");
-        equal(error.reason, "record-schema");
-        equal(error.path, "$request/decision/blockingReasons");
+        equal(error.code, "invalid-request");
+        equal(error.reason, "review-decision");
+        equal(error.path, "$request/blockingReasons");
+        equal(error.toPublicDetails().causeReason, "schema");
         return true;
       },
     );
@@ -367,6 +368,32 @@ test("rework 之后再投递、再导入形成新的评审单元并保留历史�
     equal(completion.status, "confirmed");
     if (completion.status === "confirmed") equal(completion.event, "turn-complete");
     equal(allows(inspection.reviewUnit, "accept"), true);
+
+    // 升级是 Controller 写的决定成员：写坏了（这里是不规范的 NFC 文本）与别的成员一样是
+    // invalid-request/review-decision，路径是请求里的那个字段，规则在 causeReason。
+    const malformed = fixtureImplementationDecisionRequest(
+      fixture,
+      inspection,
+      reimported.event.streamRevision,
+      "escalate",
+      "fixture-decision-escalate-malformed",
+    );
+    if (malformed.escalation === undefined) throw new Error("escalate carries an escalation");
+    await rejects(
+      executeImplementationReviewDecisionRequest(
+        CODEX_REVIEW_FACADE,
+        { ...malformed, escalation: { ...malformed.escalation, issue: "Café checkout" } },
+        decisionOptions(at("12:22:30"), "e3e3e3e3-e3e3-4e3e-8e3e-e3e3e3e3e3e3"),
+      ),
+      (error: unknown) => {
+        if (!isWakeflowError(error)) return false;
+        equal(error.code, "invalid-request");
+        equal(error.reason, "review-decision");
+        equal(error.path, "$request/escalation/issue");
+        equal(error.toPublicDetails().causeReason, "text");
+        return true;
+      },
+    );
 
     const escalated = await executeImplementationReviewDecisionRequest(
       CODEX_REVIEW_FACADE,

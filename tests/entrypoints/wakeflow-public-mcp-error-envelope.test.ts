@@ -73,7 +73,7 @@ test("Workspace注册组只公开合同错误字段", async (t) => {
 test("Authority注册组返回稳定code、reason与path且不回显root", async (t) => {
   const client = await connectWakeflowMcpTestClient(t, {
     inspectStatus: async () => {
-      throw new WakeflowError("precondition-failed", "demand-authority-inventory", "$demandRoot");
+      throw new WakeflowError("precondition-failed", "demand-authority", "$demandRoot");
     },
   });
   const root = "/workspace/private-demand-route";
@@ -86,7 +86,7 @@ test("Authority注册组返回稳定code、reason与path且不回显root", async
     error: {
       code: "precondition-failed",
       path: "$demandRoot",
-      reason: "demand-authority-inventory",
+      reason: "demand-authority",
       retryable: false,
     },
     kind: "WakeflowMcpError",

@@ -21,6 +21,7 @@ import {
   closeDemandOperationAuthorityContext,
   type DemandOperationAuthorityContext,
   DemandOperationAuthorityContextError,
+  failDemandOperationContext,
   openDemandOperationAuthorityContext,
 } from "../../governance/demand/demand-operation-authority-context.js";
 import {
@@ -148,10 +149,7 @@ const REQUIREMENT_MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$membe
 
 function mapContextError(error: unknown): never {
   if (error instanceof DemandOperationAuthorityContextError) {
-    if (error.reason === "root") {
-      fail("root-invalid", "demand-root", "$request.demandId", { cause: error });
-    }
-    fail("precondition-failed", `authority-${error.reason}`, "$request", { cause: error });
+    failDemandOperationContext(error, "$request.demandId");
   }
   throw error;
 }
@@ -213,10 +211,9 @@ async function loadRequirementPackage(
       signalOptions(context.options.signal),
     );
   } catch (error: unknown) {
+    // 读需求包记录的是 Ledger 存储：它把读与解析的失败都报成自己的错误，这里只认它（读取者翻译一次）。
     if (error instanceof LedgerAuthorityStoreError) {
-      fail("precondition-failed", `requirement-record-${error.reason}`, "$ledger", {
-        cause: error,
-      });
+      fail("precondition-failed", "requirement-record", "$ledger", { cause: error });
     }
     throw error;
   }

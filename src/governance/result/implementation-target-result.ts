@@ -50,8 +50,9 @@ export type ImplementationTargetResultErrorReason =
   | "relation";
 
 /**
- * implementation来源闭合失败时的稳定错误。位置是来源的名字（`$taskPackage`、`$envelope`、`$report`、
- * `$delivery`、`$result`），不是 `$/` 开头的记录内位置：结果评审的记录映射会把 `$/` 位置接到请求字段上。
+ * implementation来源闭合失败时的稳定错误。位置一般是来源的名字（`$taskPackage`、`$envelope`、`$report`、
+ * `$delivery`、`$result`）。只有报告与任务包对不上的 `relation` 用报告内的位置（`$/anchorEvidence`）：那是
+ * 目标写的报告错了，结果评审把它报成请求里那个成员的 `invalid-request/report`。
  */
 export class ImplementationTargetResultError extends ModuleError<ImplementationTargetResultErrorReason> {
   static override readonly code = "wakeflow-implementation-target-result";
@@ -64,7 +65,7 @@ function assertReportMatchesTaskPackage(
   taskPackage: Readonly<ImplementationTaskPackage>,
 ): void {
   if (report.repositoryChange.repositoryId !== taskPackage.assignment.repositoryId) {
-    fail("relation", "$report");
+    fail("relation", "$/repositoryChange/repositoryId");
   }
   const expectedAnchors = taskPackage.acceptanceAnchors.map((anchor) => anchor.anchorId);
   // 记录版本 2：任务包里的每条验收锚点恰好一项结论，不多不少（ADR-0030 决定 2）。版本 1 的报告没有这一项。
@@ -74,7 +75,7 @@ function assertReportMatchesTaskPackage(
       answered.length !== expectedAnchors.length ||
       expectedAnchors.some((anchorId) => !answered.includes(anchorId))
     ) {
-      fail("relation", "$report");
+      fail("relation", "$/anchorResults");
     }
   }
   const actualAnchors = report.anchorEvidence.map((entry) => entry.anchorId);
@@ -82,7 +83,11 @@ function assertReportMatchesTaskPackage(
     actualAnchors.some((anchorId) => !expectedAnchors.includes(anchorId)) ||
     (report.outcome === "completed" &&
       (actualAnchors.length !== expectedAnchors.length ||
-        expectedAnchors.some((anchorId) => !actualAnchors.includes(anchorId)))) ||
+        expectedAnchors.some((anchorId) => !actualAnchors.includes(anchorId))))
+  ) {
+    fail("relation", "$/anchorEvidence");
+  }
+  if (
     (report.outcome === "completed" &&
       taskPackage.commitExpectation === "commit" &&
       report.repositoryChange.disposition !== "committed") ||
@@ -90,7 +95,7 @@ function assertReportMatchesTaskPackage(
       taskPackage.commitExpectation === "leave-uncommitted" &&
       report.repositoryChange.disposition === "committed")
   ) {
-    fail("relation", "$report");
+    fail("relation", "$/repositoryChange/disposition");
   }
 }
 

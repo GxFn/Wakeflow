@@ -586,7 +586,9 @@ async function refreshWindowProjectionsQuietly(context: PodSliceContext): Promis
       ...signalOptions(context.options.signal),
     });
   } catch (error: unknown) {
-    if (error instanceof WakeflowWindowRuntimeProjectionError) return;
+    if (error instanceof WakeflowWindowRuntimeProjectionError || error instanceof WakeflowError) {
+      return;
+    }
     throw error;
   }
 }

@@ -14,6 +14,7 @@ import {
   type JsonValue,
   parseJsonValue,
 } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { observeAbsoluteNode } from "../../foundation/filesystem/absolute-node-observation.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import {
@@ -98,7 +99,6 @@ import {
   parseWakeflowWindowHostHandle,
   type WakeflowWindowHostHandle,
   type WakeflowWindowHostIdentityProfile,
-  WakeflowWindowHostIdentityProfileError,
 } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
 import type {
   WakeflowWindowLaunchInstructionsRenderer,
@@ -696,7 +696,7 @@ function admitHandle(
   try {
     return parseWakeflowWindowHostHandle(context.facade.identityProfile, observation.handle);
   } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostIdentityProfileError) {
+    if (error instanceof ModuleError) {
       fail("invalid-request", "handle", "$request.observation.handle", { cause: error });
     }
     throw error;

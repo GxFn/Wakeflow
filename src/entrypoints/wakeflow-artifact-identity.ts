@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Sha256Digest } from "../foundation/crypto/sha256.js";
+import { ModuleError } from "../foundation/error/module-error.js";
 import {
-  DemandEventStreamCommitError,
   type DemandEventStreamCommitWriter,
   parseDemandEventStreamCommitWriter,
 } from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
@@ -96,7 +96,7 @@ export function wakeflowArtifactWriterOf(
       manifestDigest: identity.manifestDigest,
     });
   } catch (error: unknown) {
-    if (error instanceof DemandEventStreamCommitError) return null;
+    if (error instanceof ModuleError) return null;
     throw error;
   }
 }

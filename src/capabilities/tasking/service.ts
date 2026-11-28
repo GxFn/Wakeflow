@@ -1,5 +1,6 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import type {
@@ -56,13 +57,11 @@ import {
   computeTaskPackageDigest,
   createTaskPackage,
   type TaskPackage,
-  TaskPackageError,
   type TestTaskLineage,
 } from "../../governance/tasking/task-package.js";
 import {
   type TaskPackageProjectionMaterializationReceipt,
   TaskPackageProjectionStore,
-  TaskPackageProjectionStoreError,
 } from "../../governance/demand/task-package-projection-store.js";
 import {
   type AppendCommandBinding,
@@ -162,7 +161,7 @@ function mapContextError(error: unknown): never {
  * 测试契约有两步引用同一条验收标准，拒绝只说 `relation`，Controller 看不出是哪一步。
  */
 function mapPackageError(error: unknown): never {
-  if (error instanceof TaskPackageError) {
+  if (error instanceof ModuleError) {
     const inner = error.path.startsWith("$") ? error.path.slice(1) : "";
     fail("invalid-request", "task-package", `$request.taskPackage${inner}`, { cause: error });
   }
@@ -610,7 +609,8 @@ async function materialize(
       signalOptions(signal),
     );
   } catch (error: unknown) {
-    if (error instanceof TaskPackageProjectionStoreError) {
+    // 投影落不了盘：投影存储自己的错误或它下面任何模块的错误，都是同一个 I/O 失败。
+    if (error instanceof ModuleError) {
       fail("io-failure", "projection", "$request.demandId", { cause: error });
     }
     throw error;

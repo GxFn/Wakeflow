@@ -15,6 +15,7 @@ import type {
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
   parsePortableResourcePath,
@@ -42,7 +43,6 @@ import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-
 import {
   type CreateRequirementRecordInput,
   createRequirementRecord,
-  LedgerAuthorityRecordError,
   type RequirementRecord,
 } from "../../governance/ledger/ledger-authority-record.js";
 import {
@@ -631,7 +631,7 @@ async function planPublish(
   try {
     candidateRecord(plan);
   } catch (error: unknown) {
-    if (error instanceof LedgerAuthorityRecordError) {
+    if (error instanceof ModuleError) {
       return Object.freeze({
         status: "blocked",
         blockers: Object.freeze([`record-invalid:${error.reason}`]),

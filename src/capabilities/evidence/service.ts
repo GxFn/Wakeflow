@@ -11,6 +11,7 @@ import {
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest, Sha256Error } from "../../foundation/crypto/sha256.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import type {
   RootedDirectory,
   RootedDirectoryDurability,
@@ -29,10 +30,7 @@ import {
   openDemandReadAuthorityContext,
   type DemandOperationAuthorityContext,
 } from "../../governance/demand/demand-operation-authority-context.js";
-import {
-  DemandEventSourcingRepository,
-  DemandEventSourcingRepositoryError,
-} from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import type {
   DemandEventStreamCommit,
   DemandEventStreamCommitWriter,
@@ -52,16 +50,9 @@ import {
 import {
   computeManagedEvidencePublicationTransactionDigest,
   createManagedEvidencePublicationTransaction,
-  ManagedEvidencePublicationTransactionError,
 } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
-import {
-  ManagedEvidenceRecordTreePlanError,
-  planManagedEvidenceRecordTree,
-} from "../../governance/evidence/managed-evidence-record-tree-plan.js";
-import {
-  DemandResultReviewSnapshotError,
-  readDemandResultReviewSnapshot,
-} from "../../governance/demand/demand-result-review-snapshot.js";
+import { planManagedEvidenceRecordTree } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
+import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
@@ -250,8 +241,9 @@ function mapApplicationError(error: unknown): never {
   throw error;
 }
 
+/** 事件流读不出：仓库自己的错误或它下面任何模块的错误，都是同一个 I/O 失败。 */
 function mapRepositoryError(error: unknown): never {
-  if (error instanceof DemandEventSourcingRepositoryError) {
+  if (error instanceof ModuleError) {
     fail("io-failure", "event-stream", "$request.demandId", { cause: error });
   }
   throw error;
@@ -356,7 +348,7 @@ function plannedRecordOccupancy(
   try {
     record = planManagedEvidenceRecordTree(plan.manifest);
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceRecordTreePlanError) {
+    if (error instanceof ModuleError) {
       fail("unexpected", "record-tree-plan", "$plan", { cause: error });
     }
     throw error;
@@ -527,7 +519,7 @@ async function applyEvidence(
       commitId: identity.commitId,
     });
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationTransactionError) {
+    if (error instanceof ModuleError) {
       fail("unexpected", "transaction", "$plan", { cause: error });
     }
     throw error;
@@ -600,7 +592,10 @@ async function recoverEvidence(
   });
 }
 
-/** 提交后读取复核快照；快照错误映射为稳定的 Wakeflow 错误，而不是 unexpected。 */
+/**
+ * 提交后读取复核快照；快照读不出（快照自己的错误或它下面任何模块的错误）映射为稳定的 Wakeflow 错误，
+ * 而不是 unexpected。
+ */
 async function readSnapshotForNext(
   context: EvidenceSliceContext,
   demand: Readonly<DemandOperationAuthorityContext>,
@@ -611,7 +606,7 @@ async function readSnapshotForNext(
       signalOptions(context.options.signal),
     );
   } catch (error: unknown) {
-    if (error instanceof DemandResultReviewSnapshotError) {
+    if (error instanceof ModuleError) {
       fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
     }
     throw error;

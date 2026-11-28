@@ -13,6 +13,7 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import type {
   RootedDirectory,
   RootedDirectoryDurability,
@@ -106,14 +107,8 @@ import {
   TargetResultCallbackError,
   type TargetResultCallbackReissue,
 } from "../../governance/result/target-result-callback.js";
-import {
-  ControllerImplementationReviewDecisionError,
-  parseControllerImplementationReviewDecision,
-} from "../../governance/review/controller-implementation-review-decision.js";
-import {
-  DemandResultReviewSnapshotError,
-  readDemandResultReviewSnapshot,
-} from "../../governance/demand/demand-result-review-snapshot.js";
+import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
+import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import {
   computeTaskPackageDigest,
   type TaskPackage,
@@ -800,7 +795,10 @@ async function loadTaskPackage(
   }
 }
 
-/** 提交后读取复核快照；快照错误映射为稳定的 Wakeflow 错误，而不是 unexpected。 */
+/**
+ * 提交后读取复核快照；快照读不出（快照自己的错误或它下面任何模块的错误）映射为稳定的 Wakeflow 错误，
+ * 而不是 unexpected。
+ */
 async function readSnapshotForNext(
   context: SliceContext,
 ): ReturnType<typeof readDemandResultReviewSnapshot> {
@@ -810,7 +808,7 @@ async function readSnapshotForNext(
       signalOptions(context.options.signal),
     );
   } catch (error: unknown) {
-    if (error instanceof DemandResultReviewSnapshotError) {
+    if (error instanceof ModuleError) {
       fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
     }
     throw error;
@@ -992,7 +990,7 @@ async function loadReworkSourceById(
       previousResult: resultSource.result,
     });
   } catch (error: unknown) {
-    if (error instanceof ControllerImplementationReviewDecisionError) {
+    if (error instanceof ModuleError) {
       fail("precondition-failed", "rework-decision", "$request.targetTaskId", { cause: error });
     }
     throw error;

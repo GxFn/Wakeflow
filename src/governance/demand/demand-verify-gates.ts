@@ -72,7 +72,9 @@ function computeVerifyObservationDigest(gates: readonly VerifyGateOutcome[]): Sh
 }
 
 /** 本 Demand 曾派工的全部窗口，去重排序；工作声明按窗口检查与释放。 */
-export function demandWindowIds(state: Readonly<DemandAggregateState>): readonly string[] {
+export function demandWindowIds(
+  state: Readonly<DemandAggregateState>,
+): readonly WakeflowDurableId<"window">[] {
   return Object.freeze([...new Set(state.targetTasks.map((target) => target.windowId))].sort());
 }
 

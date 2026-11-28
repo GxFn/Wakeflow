@@ -88,6 +88,8 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "no hook record proves the session named in the observation started in that window. Launch or resume the window with the host procedure, then register again - never register a handle the host did not report.",
   "lifecycle-journal-pending":
     "a complete, cancel or continue of this Demand was cut short. `details.tool` names which one - it may not be the tool you called; recover with it before anything else on this Demand.",
+  "journal-invalid":
+    "the step journal of a complete, cancel or continue of this Demand cannot be used: it is damaged, or it belongs to another Demand or another plan (`path` names the place in it). No recover can replay it and Wakeflow will not overwrite it, so recovering or repeating the call refuses again. Stop work on this Demand and tell the user, naming the Demand; never edit or delete the journal yourself.",
   "append-candidates-pending":
     "an event append on this Demand was cut short. Preview and apply `reconcile`, then repeat the call - it may then name a second step.",
   "evidence-publication-pending":

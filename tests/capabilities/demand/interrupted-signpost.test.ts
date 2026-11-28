@@ -16,11 +16,10 @@ import {
 } from "../../../src/capabilities/demand/lifecycle.js";
 import { WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME } from "../../../src/capabilities/evidence/contract.js";
 import { WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME } from "../../../src/capabilities/workspace/maintain-workspace.js";
-import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
-import { DEMAND_LIFECYCLE_JOURNAL_KIND } from "../../../src/governance/demand/demand-interruption.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../../src/kernel/next-projection.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { journalTextAsWrittenBy144, sampleCompletion } from "./lifecycle-journal.fixture.js";
 import {
   applyCompletion,
   applyContinuation,
@@ -40,7 +39,7 @@ useDisposableDurability();
  * 每个用例经真实的服务造出一种中断状态（注入一次失败，或在根里手写一份恢复记录），断言完成、取消、续接
  * 的拒绝是 `recovery-required`、原因与 `details.tool` / `details.operationId` 相符，再按点名的那一个调用
  * 走一遍，确认它治得好。反过来的几条钉住不该点名的情形：没有恢复记录的终态根、终态事件没有提交的旧
- * 日志、读不出的日志、根自己不安全、不是这条出口能治的打不开。
+ * 日志、读不出的日志（预览不受影响，应用答 `journal-invalid`，B19）、根自己不安全、不是这条出口能治的打不开。
  */
 
 const CONTINUATION = { kind: "optimization", summary: "Tighten the focused checks." } as const;
@@ -277,29 +276,20 @@ function writeJournal(scenario: LifecycleOrderCase, text: string): void {
   writeFileSync(file, text, { mode: 0o600 });
 }
 
-function journalText(scenario: LifecycleOrderCase, action: string): string {
-  return renderDeterministicJsonDocument({
-    kind: DEMAND_LIFECYCLE_JOURNAL_KIND,
-    schemaVersion: 1,
-    plan: {
-      action,
-      demandId: scenario.demandId,
-      eventId: "demand-event_99999999-9999-4999-8999-999999999999",
-    },
-    planDigest: `sha256:${"9".repeat(64)}`,
-    verify: null,
-  });
-}
-
-test("不该点名的情形：终态事件没有提交的旧日志照常计划并被改写；读不出的日志不影响预览", async (t) => {
+test("不该点名的情形：终态事件没有提交的旧日志照常计划并被改写；读不出的日志不影响预览，但挡住应用", async (t) => {
   const scenario = await lifecycleOrderCase(t);
   writeJournal(scenario, "garbage\n");
   const withGarbage = await completePreview(scenario)();
   if (withGarbage.kind !== "WakeflowDemandCompletionPreview")
     throw new Error("Expected a preview.");
   equal(withGarbage.status, "ready", withGarbage.blockers.join(","));
+  // 读不出的日志不能用，写者也不改写它（B19）：应用拒绝，盘面不变。
+  const unusable = await refusalOf(completeApply(scenario));
+  equal(`${unusable.code}/${unusable.reason}`, "recovery-required/journal-invalid");
+  equal(unusable.path, "$journal");
 
-  writeJournal(scenario, journalText(scenario, "complete"));
+  // 一份完整的完成日志（1.4.4 的写法），计划里的终态事件不在流里：Demand 还是活动的，它只是没有生效的意图。
+  writeJournal(scenario, journalTextAsWrittenBy144(sampleCompletion(scenario.demandId)));
   const withStale = await cancelPreview(scenario)();
   if (withStale.kind !== "WakeflowDemandCancellationPreview")
     throw new Error("Expected a preview.");

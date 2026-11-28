@@ -21,9 +21,9 @@ import { parseSync } from "@swc/core";
  * 没有登记表：L22 开始时的 36 处强转已经全部改成类型流，所有者模块与生成代码之外一处也不许有。
  *
  * 看不见的（评审者自己看）：
- * - 目标是含品牌字段的聚合类型（`as unknown as Journal`——B19，生命周期日志没有 Schema；
- *   `wakeflow-config.ts` 的 `as unknown as WakeflowConfigModel`——配置编解码器在放置品牌的所有者模块里
- *   组装模型）：它们不点名品牌本身，这里不判；
+ * - 目标是含品牌字段的聚合类型（`wakeflow-config.ts` 的 `as unknown as WakeflowConfigModel`——配置编解码器
+ *   在放置品牌的所有者模块里组装模型；生命周期日志的那一处随 B19 的 Schema 去掉了）：它们不点名品牌本身，
+ *   这里不判；
  * - 展开一个生成的 Schema 常量再改它（`{ ...SCHEMA, $ref }`），类型里还带着原来的配对；
  * - 经改名导入以外的间接方式（命名空间导入、`typeof`）得到的品牌类型；
  * - 测试代码：测试可以为反例伪造品牌（裁定 9），合法值走 `tests/support/typed-fixture-values.ts`。

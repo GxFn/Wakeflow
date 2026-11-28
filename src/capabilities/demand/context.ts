@@ -4,11 +4,7 @@ import {
   WakeflowConfigAuthoritySnapshotError,
   type WakeflowConfigAuthoritySnapshot,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  WakeflowDurableIdError,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import {
   RootedDirectory,
   RootedDirectoryError,
@@ -115,23 +111,6 @@ export function publicationEnvelope(
     planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
     operationId: null,
   };
-}
-
-/**
- * 请求里的 demandId 已由 Schema 带上品牌，这里不再为它运行。剩下的调用复核从生命周期步骤日志重放的计划：
- * 日志读回时只查 `kind`（B19），有了日志的 Schema 之后这一步随之删除。
- */
-export function parseDemandId(
-  value: unknown,
-  path = "$request.demandId",
-): WakeflowDurableId<"demand"> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, "demand", path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError)
-      fail("invalid-request", "demand-id", path, { cause: error });
-    throw error;
-  }
 }
 
 export function now(context: DemandSliceContext): UtcInstant {

@@ -85,6 +85,7 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
         "pod-busy",
         "hook-evidence-missing",
         "lifecycle-journal-pending",
+        "journal-invalid",
         "append-candidates-pending",
         "evidence-publication-pending",
         "demand-publication",

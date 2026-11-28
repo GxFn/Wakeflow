@@ -256,11 +256,6 @@ function parseArchiveManifest(value: unknown, path = "$manifest"): DemandArchive
   return Object.freeze(result.value);
 }
 
-/** 清单里的路径回到品牌类型，供计划与回执使用；摘要由清单 Schema 带着品牌给出。 */
-export function manifestPath(value: string, path = "$manifest"): PortableResourcePath {
-  return parsePortableResourcePath(value, path);
-}
-
 export function createArchiveManifest(
   basis: Readonly<ArchiveManifestBasis>,
 ): DemandArchiveManifest {
@@ -519,10 +514,13 @@ export async function findLatestDemandArchive(
   return Object.freeze({ archiveRef, manifest });
 }
 
-/** 读回归档负载：路径相对负载根，每个文件带摘要。 */
+/**
+ * 读回归档负载：路径相对负载根，每个文件带摘要。归档引用可以是续接计划里 Schema 层的文本：拼上负载目录之后
+ * 解析的那一次连同它一起核对（NFC、结构），这里是它被用来寻址的地方。
+ */
 export async function readArchivePayload(
   ledgerRoot: RootedDirectory,
-  archiveRef: PortableResourcePath,
+  archiveRef: string,
   signal: AbortSignal | undefined,
 ): Promise<readonly PayloadFile[]> {
   const payloadRef = parsePortableResourcePath(

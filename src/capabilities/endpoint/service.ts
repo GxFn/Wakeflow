@@ -41,7 +41,7 @@ import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
-import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
+import { runCommandShell } from "../../kernel/command-shell.js";
 import { fail, failIo } from "../../kernel/error.js";
 import {
   isHelperObservationFileReference,
@@ -1565,6 +1565,6 @@ export async function executeWindowBindingRequest(
     () => {},
     async (context, binding) =>
       executeOperation(context, await resolveObservationFiles(context, binding.input)),
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

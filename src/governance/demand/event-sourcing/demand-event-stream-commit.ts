@@ -14,6 +14,7 @@ import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
+import type { WakeflowArtifactWriterStamp } from "../../../kernel/wakeflow-artifact-identity.js";
 import {
   computeDemandAggregateStateDigest,
   type DemandAggregateState,
@@ -70,18 +71,12 @@ export interface DemandEventStreamCommit {
   /** 客户端幂等键与它绑定的请求摘要；没有客户端键的提交省略。 */
   readonly idempotency?: Readonly<DemandEventStreamCommitIdempotency>;
   /** 追加这条提交的构建；旧流与没有 manifest 的构建写出的提交省略，读回按 `null` 处理。 */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter>;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp>;
 }
 
 export interface DemandEventStreamCommitIdempotency {
   readonly key: string;
   readonly requestDigest: Sha256Digest;
-}
-
-/** 写者戳：追加提交的构建在制品清单里的发布版本与清单字节摘要。 */
-export interface DemandEventStreamCommitWriter {
-  readonly version: string;
-  readonly manifestDigest: Sha256Digest;
 }
 
 const WRITER_VERSION_PATTERN =
@@ -95,7 +90,7 @@ const WRITER_VERSION_MAXIMUM_LENGTH = 64;
 export function parseDemandEventStreamCommitWriter(
   value: unknown,
   path = "$writer",
-): Readonly<DemandEventStreamCommitWriter> | null {
+): Readonly<WakeflowArtifactWriterStamp> | null {
   if (value === undefined || value === null) return null;
   const record = parsePlainRecord(value, path);
   const keys = Object.keys(record).sort();
@@ -270,7 +265,7 @@ export interface DemandEventStreamCommitDraft {
     ...Readonly<DemandUncommittedEvent>[],
   ];
   readonly idempotency?: Readonly<DemandEventStreamCommitIdempotency>;
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 /**

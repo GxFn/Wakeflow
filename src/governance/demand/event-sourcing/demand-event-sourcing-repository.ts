@@ -2,6 +2,7 @@ import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-dur
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
+import type { WakeflowArtifactWriterStamp } from "../../../kernel/wakeflow-artifact-identity.js";
 import { computeTaskPackageDigest, type TaskPackage } from "../../tasking/task-package.js";
 import type { DemandTargetTaskState } from "../model/demand-aggregate-state.js";
 import type { DemandEventSourcingAggregate } from "./demand-event-sourcing-aggregate.js";
@@ -30,7 +31,6 @@ import {
   applyDemandEventStreamCommit,
   computeDemandEventStreamCommitDigest,
   type DemandEventStreamCommit,
-  type DemandEventStreamCommitWriter,
   type PreparedDemandEventStreamCommit,
 } from "./demand-event-stream-commit.js";
 import type {
@@ -72,7 +72,7 @@ export interface AuditedDemandEventSourcingAggregate {
   readonly aggregate: Readonly<DemandEventSourcingAggregate>;
   readonly replayedCommitCount: number;
   /** 每条提交的写者戳，按 commitSequence 排列；盖戳之前的提交与没有 manifest 的构建写出的提交为 `null`。 */
-  readonly writers: readonly (Readonly<DemandEventStreamCommitWriter> | null)[];
+  readonly writers: readonly (Readonly<WakeflowArtifactWriterStamp> | null)[];
 }
 
 /** TargetResult消费者引用的一条已验证事件位置，不复制Commit或结果状态。 */
@@ -360,7 +360,7 @@ export class DemandEventSourcingRepository {
    */
   async readWriters(options?: {
     readonly signal?: AbortSignal;
-  }): Promise<readonly (Readonly<DemandEventStreamCommitWriter> | null)[]> {
+  }): Promise<readonly (Readonly<WakeflowArtifactWriterStamp> | null)[]> {
     const signal = options?.signal;
     let stream: Awaited<ReturnType<DemandFileEventStore["readCommits"]>>;
     try {

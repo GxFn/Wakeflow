@@ -59,10 +59,7 @@ import {
   DemandEventSourcingRepositoryError,
 } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
-import {
-  computeDemandEventStreamCommitDigest,
-  type DemandEventStreamCommitWriter,
-} from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import { computeDemandEventStreamCommitDigest } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import type {
   DemandCurrentDeliveryBase,
   DemandDeliveryOutcomeSummary,
@@ -102,11 +99,9 @@ import {
   runAppendCommand,
   UNOBSERVED_STREAM_REVISION,
 } from "../../kernel/append-command.js";
-import {
-  commandShellExecutionOptions,
-  parsePublicRequestJson,
-} from "../../kernel/command-shell.js";
+import { parsePublicRequestJson } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
   type HelperObservationFileReference,
   readHelperObservationFile,
@@ -190,7 +185,7 @@ export interface ExecuteDeliveryOptions {
   readonly clock?: UtcWallClock;
   readonly signal?: AbortSignal;
   /** 本进程的写者戳（C11），由组合根注入并盖在投递切片追加的提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 interface SliceContext {
@@ -1642,7 +1637,7 @@ export async function executePrepareDeliveryRequest(
       result: prepareResult,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }
 
@@ -2295,7 +2290,7 @@ export async function executeRecordDeliveryOutcomeRequest(
       result: outcomeResult,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }
 
@@ -2575,6 +2570,6 @@ export async function executeRearmDeliveryRequest(
       result: rearmResult,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

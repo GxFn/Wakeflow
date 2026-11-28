@@ -47,7 +47,7 @@ import {
   LedgerAuthorityStoreError,
   type LoadedLedgerAuthorityRecord,
 } from "../../governance/ledger/ledger-authority-store.js";
-import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
+import { runCommandShell } from "../../kernel/command-shell.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
@@ -1024,7 +1024,7 @@ export async function executeRequirementPublicationRequest(
       privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }
 
@@ -1139,6 +1139,6 @@ export async function executeBoardInspectionRequest(
     value,
     () => {},
     (context, binding) => inspectBoard(context, binding.input),
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

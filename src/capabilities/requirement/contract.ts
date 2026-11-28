@@ -17,7 +17,7 @@ import {
 import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
-import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
+import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Requirement：需求包的公共合同（能力卡 3，ADR-0011）。
@@ -98,7 +98,7 @@ export const REQUIREMENT_PUBLICATION_TOOL_REGISTRATION = Object.freeze({
     idempotentHint: true,
     openWorldHint: false,
   },
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 export const BOARD_INSPECTION_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
@@ -116,4 +116,4 @@ export const BOARD_INSPECTION_TOOL_REGISTRATION = Object.freeze({
     idempotentHint: true,
     openWorldHint: false,
   },
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;

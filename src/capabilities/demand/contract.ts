@@ -36,7 +36,7 @@ import {
   type RuntimeJsonSchemaValidator,
 } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
-import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
+import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Demand：Demand 生命周期的公共合同（能力卡 4 与 8，ADR-0012）。
@@ -128,7 +128,7 @@ export const DEMAND_CREATION_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_DEMAND_PUBLICATION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_DEMAND_PUBLICATION_RESULT_SCHEMA,
   annotations: EFFECT_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 export const DEMAND_COMPLETION_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
@@ -141,7 +141,7 @@ export const DEMAND_COMPLETION_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_DEMAND_COMPLETION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_DEMAND_COMPLETION_RESULT_SCHEMA,
   annotations: EFFECT_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 export const DEMAND_CANCELLATION_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
@@ -154,7 +154,7 @@ export const DEMAND_CANCELLATION_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_DEMAND_CANCELLATION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_DEMAND_CANCELLATION_RESULT_SCHEMA,
   annotations: EFFECT_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 export const DEMAND_CONTINUATION_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
@@ -167,4 +167,4 @@ export const DEMAND_CONTINUATION_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_DEMAND_CONTINUATION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_DEMAND_CONTINUATION_RESULT_SCHEMA,
   annotations: EFFECT_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;

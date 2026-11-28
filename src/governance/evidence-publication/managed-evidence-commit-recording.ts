@@ -1,7 +1,7 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import type { UtcWallClock } from "../../foundation/time/wall-clock.js";
-import type { DemandEventStreamCommitWriter } from "../demand/event-sourcing/demand-event-stream-commit.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import { ManagedEvidenceCapturePlanningService } from "./managed-evidence-capture-planning-service.js";
 import { deriveManagedEvidenceEventIdentity } from "../evidence/managed-evidence-event-identity.js";
 import { ManagedEvidencePublicationApplicationService } from "./managed-evidence-publication-application-service.js";
@@ -34,7 +34,7 @@ export type ManagedCommitEvidenceRecording =
 export interface ManagedCommitEvidenceRecordingOptions {
   readonly clock?: UtcWallClock;
   readonly signal?: AbortSignal;
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 export async function recordManagedCommitEvidence(

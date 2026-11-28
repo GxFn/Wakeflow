@@ -6,10 +6,10 @@ import { type TestContext, test } from "node:test";
 
 import type { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import { runCommandShell } from "../../src/kernel/command-shell.js";
-import { isWakeflowError } from "../../src/kernel/error.js";
+import { fail, isWakeflowError } from "../../src/kernel/error.js";
 
 /**
- * 三种调用形状共用的外壳：请求解析、去根摘要与隐私、根、上下文、结果脱敏、关闭。
+ * 三种调用形状共用的外壳：请求解析、去根摘要与隐私、范围与过期制品守卫、根、上下文、结果脱敏、关闭。
  * 用一个假切片规格验证每一步的结局，不触碰任何领域代码。
  */
 
@@ -170,6 +170,70 @@ test("持久化级别只由注入的执行选项决定，缺省是 fsync，请�
     { durability: "none" },
   );
   deepEqual(levels, ["fsync", "fsync", "none"]);
+});
+
+/**
+ * 裁定 X1：过期制品守卫只在外壳里、只凭准入过的请求判断一次。范围不是 `read` 就在打开根之前调用它；它的拒绝
+ * 原样上抛（这里用一个不存在的根证明根没有被打开）。只读范围与准入失败的请求从不调用它。
+ */
+test("变更范围在请求准入之后、打开根之前过一次过期守卫；只读范围与畸形请求从不过它", async (t) => {
+  const root = fixture(t);
+  const missing = path.join(root, "missing");
+  const outdated = (error: unknown) =>
+    isWakeflowError(error) &&
+    error.code === "precondition-failed" &&
+    error.reason === "runtime-artifact-outdated";
+  for (const mode of ["shared", "exclusive", "maintenance"] as const) {
+    const trace: string[] = [];
+    const scopes: string[][] = [];
+    await rejects(
+      runCommandShell<Envelope, string, Context, unknown>(
+        {
+          ...spec(trace),
+          scope: (request) => {
+            scopes.push(Object.keys(request).sort());
+            return mode;
+          },
+        },
+        { root: missing, note: "x" },
+        () => trace.push("admit"),
+        async () => ({}),
+        {
+          beforeMutation: () => {
+            trace.push("guard");
+            fail("precondition-failed", "runtime-artifact-outdated", "$runtime");
+          },
+        },
+      ),
+      outdated,
+      mode,
+    );
+    deepEqual(trace, ["parse", "guard"], mode);
+    deepEqual(scopes, [["envelope", "input"]], mode);
+  }
+  const guarded: string[] = [];
+  const guard = { beforeMutation: () => guarded.push("guard") };
+  await rejects(
+    runCommandShell<Envelope, string, Context, unknown>(
+      spec([]),
+      { root: missing, note: "x" },
+      () => {},
+      async () => ({}),
+      guard,
+    ),
+    (error: unknown) => isWakeflowError(error) && error.code === "root-invalid",
+  );
+  await rejects(
+    runCommandShell<Envelope, string, Context, unknown>(
+      { ...spec([]), scope: () => "shared" },
+      "not-json-object",
+      () => {},
+      async () => ({}),
+      guard,
+    ),
+    (error: unknown) => isWakeflowError(error) && error.code === "invalid-request",
+  );
+  deepEqual(guarded, []);
 });
 
 test("请求隐私扫描可按字段路径豁免（§13.128）：豁免字段里的根路径放行，别处的仍拒绝", async (t) => {

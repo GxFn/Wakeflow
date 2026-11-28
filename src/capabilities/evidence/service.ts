@@ -23,10 +23,7 @@ import {
   type DemandOperationAuthorityContext,
 } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
-import type {
-  DemandEventStreamCommit,
-  DemandEventStreamCommitWriter,
-} from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import type { DemandEventStreamCommit } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import type { DemandManagedEvidenceSummary } from "../../governance/demand/model/demand-aggregate-state.js";
 import type { ManagedEvidenceCapturePlan } from "../../governance/evidence/managed-evidence-capture-plan.js";
 import {
@@ -55,7 +52,7 @@ import {
   type PublicationTransactionPhase,
   type PublicationTransactionPlan,
 } from "../../kernel/publication-transaction.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
   admitRecordEvidenceResult,
   parseRecordEvidenceRequest,
@@ -93,7 +90,7 @@ export interface ExecuteEvidenceOptions {
   readonly clock?: UtcWallClock;
   readonly signal?: AbortSignal;
   /** 本进程的写者戳（C11），由组合根注入并盖在证据记录提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 interface EvidenceSliceContext {
@@ -665,6 +662,6 @@ export async function executeRecordEvidenceRequest(
       privateValues,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

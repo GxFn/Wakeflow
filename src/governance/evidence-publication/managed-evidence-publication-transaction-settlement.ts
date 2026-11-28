@@ -10,6 +10,7 @@ import {
   settleDirectoryTreeCandidateRetirement,
 } from "../../foundation/filesystem/durable-directory-tree-candidate-retirement.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
   DemandEventSourcingCommandHandlerError,
   type DemandEventSourcingCommandResult,
@@ -22,10 +23,7 @@ import {
   loadDemandEventSourcingRootAuthorityDuringManagedEvidencePublication,
 } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { upcastDemandEventSourcingStoredEvent } from "../demand/event-sourcing/demand-event-sourcing-upcaster.js";
-import type {
-  DemandEventStreamCommit,
-  DemandEventStreamCommitWriter,
-} from "../demand/event-sourcing/demand-event-stream-commit.js";
+import type { DemandEventStreamCommit } from "../demand/event-sourcing/demand-event-stream-commit.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
 import { renderManagedEvidenceManifest } from "../evidence/managed-evidence-manifest.js";
 import {
@@ -178,7 +176,7 @@ export async function appendManagedEvidencePublicationEvent(
   demandRoot: RootedDirectory,
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
   signal: AbortSignal | undefined,
-  writer: Readonly<DemandEventStreamCommitWriter> | null = null,
+  writer: Readonly<WakeflowArtifactWriterStamp> | null = null,
 ): Promise<Readonly<DemandEventSourcingCommandResult>> {
   try {
     const result = await executeDemandEventSourcingCommand(

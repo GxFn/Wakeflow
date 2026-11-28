@@ -64,7 +64,7 @@ import {
   type WorkspaceOverallStatus,
 } from "../../application/observation/workspace-observation.js";
 import type { ActiveProjectionTargetInspection } from "../../workspace/active-projection/active-projection.js";
-import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
+import { runCommandShell } from "../../kernel/command-shell.js";
 import { fail } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF } from "../../kernel/layout.js";
 import {
@@ -1423,7 +1423,7 @@ export async function executeStatusRequest(
     value,
     () => undefined,
     (context, binding) => assembleStatus(context, binding.input),
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }
 
@@ -1913,6 +1913,6 @@ export async function executeVerifyRequest(
     value,
     () => undefined,
     (context, binding) => assembleVerify(context, binding.input),
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

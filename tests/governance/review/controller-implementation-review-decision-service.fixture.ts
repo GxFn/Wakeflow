@@ -13,8 +13,8 @@ import {
   type ExecuteResultReviewOptions,
   executeImplementationReviewDecisionRequest,
   executeTargetResultImportRequest,
-  executeTargetResultReviewInspectionRequest,
 } from "../../../src/capabilities/result-review/service.js";
+import { INSPECT_TARGET_RESULT_REVIEW_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
@@ -277,7 +277,7 @@ export async function inspectFixtureReview(
   options: ExecuteResultReviewOptions = { clock: () => REVIEW_INSPECTED_AT },
   request: Partial<Pick<TargetResultReviewInspectionRequest, "detail">> = {},
 ): Promise<Readonly<TargetResultReviewInspectionResult>> {
-  return executeTargetResultReviewInspectionRequest(
+  return INSPECT_TARGET_RESULT_REVIEW_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { root: fixture.workspacePath, demandId: fixture.demandId, targetTaskId, ...request },
     { durability: DISPOSABLE_WORKSPACE_DURABILITY, ...options },

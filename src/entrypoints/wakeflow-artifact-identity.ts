@@ -4,15 +4,13 @@ import { fileURLToPath } from "node:url";
 
 import type { Sha256Digest } from "../foundation/crypto/sha256.js";
 import { ModuleError } from "../foundation/error/module-error.js";
-import {
-  type DemandEventStreamCommitWriter,
-  parseDemandEventStreamCommitWriter,
-} from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import { parseDemandEventStreamCommitWriter } from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { fail } from "../kernel/error.js";
 import {
   parseWakeflowArtifactManifestIdentity,
   WAKEFLOW_ARTIFACT_MANIFEST_FILE_NAME,
   type WakeflowArtifactManifestIdentity,
+  type WakeflowArtifactWriterStamp,
 } from "../kernel/wakeflow-artifact-identity.js";
 
 /**
@@ -88,7 +86,7 @@ export function resolveWakeflowArtifactIdentity(importMetaUrl: string): Wakeflow
  */
 export function wakeflowArtifactWriterOf(
   identity: Readonly<Pick<WakeflowArtifactIdentity, "version" | "manifestDigest">>,
-): Readonly<DemandEventStreamCommitWriter> | null {
+): Readonly<WakeflowArtifactWriterStamp> | null {
   if (identity.version === null || identity.manifestDigest === null) return null;
   try {
     return parseDemandEventStreamCommitWriter({

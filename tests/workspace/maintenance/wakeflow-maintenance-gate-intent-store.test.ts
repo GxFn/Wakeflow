@@ -11,6 +11,7 @@ import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
+import type { WakeflowArtifactWriterStamp } from "../../../src/kernel/wakeflow-artifact-identity.js";
 import { isWorkspaceLockHeld } from "../../../src/kernel/workspace-locks.js";
 import { createWakeflowMaintenanceExecutionIntent } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-intent.js";
 import {
@@ -31,7 +32,6 @@ import {
   parseWakeflowMaintenanceOperationId,
   wakeflowMaintenanceIntentRef,
 } from "../../../src/workspace/maintenance/wakeflow-maintenance-operation-id.js";
-import type { WakeflowMaintenanceWriter } from "../../../src/workspace/maintenance/wakeflow-maintenance-writer.js";
 import {
   computeWakeflowStaticMaterializationPreviewDigest,
   parseWakeflowStaticMaterializationPreview,
@@ -117,7 +117,7 @@ async function publishIntent(
   root: RootedDirectory,
   context: Readonly<WakeflowMaintenanceGateContext>,
   plan: ReturnType<typeof preview>,
-  writer?: Readonly<WakeflowMaintenanceWriter>,
+  writer?: Readonly<WakeflowArtifactWriterStamp>,
 ) {
   const intent = createWakeflowMaintenanceExecutionIntent(
     context.operationId,

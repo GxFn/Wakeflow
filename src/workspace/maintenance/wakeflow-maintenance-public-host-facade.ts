@@ -2,13 +2,13 @@ import type { RootedDirectory } from "../../foundation/filesystem/rooted-directo
 import type { WakeflowMaintenanceExecutionPlan } from "./wakeflow-maintenance-execution-plan.js";
 import type { WakeflowMaintenanceExecutionTransactionReceipt } from "./wakeflow-maintenance-execution-transaction.js";
 import type { WakeflowMaintenanceOperationId } from "./wakeflow-maintenance-operation-id.js";
-import type { WakeflowMaintenanceWriter } from "./wakeflow-maintenance-writer.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import type { WakeflowStaticMaterializationPreviewRequest } from "./wakeflow-static-materialization-preview-contract.js";
 
 /** 协调器交给 apply 与 recover 的执行选项：取消信号与本进程的写者戳（C11）。 */
 export interface WakeflowMaintenancePublicHostExecutionOptions {
   readonly signal?: AbortSignal;
-  readonly writer?: Readonly<WakeflowMaintenanceWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 /**

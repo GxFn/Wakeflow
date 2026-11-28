@@ -44,7 +44,6 @@ import { afterMutationRefresh } from "../../application/observation/active-proje
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
 import { demandArchiveRef } from "../../kernel/layout.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { DEMAND_RECOVERY_TOOLS, type NextProjection } from "../../kernel/next-projection.js";
 import {
   runPublicationTransaction,
@@ -1200,7 +1199,7 @@ async function executeTerminal<Request extends TerminalRequest, Result>(
       directApply: action === "complete",
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }
 
@@ -1747,6 +1746,6 @@ export async function executeDemandContinuationRequest(
       privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

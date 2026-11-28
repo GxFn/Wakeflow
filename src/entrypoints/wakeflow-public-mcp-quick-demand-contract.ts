@@ -9,7 +9,7 @@ import {
 import { type JsonValue, parseJsonValue } from "../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../foundation/schema/runtime-json-schema.js";
 import { fail } from "../kernel/error.js";
-import type { WakeflowToolRegistration } from "../kernel/tool-registry.js";
+import type { WakeflowToolCatalogEntry } from "../kernel/tool-registry.js";
 
 /**
  * Wakeflow Entrypoint / MCP：快速 Demand 的工具合同（ADR-0029 决定 9）——名字、登记项、请求的解析与结果的
@@ -39,7 +39,7 @@ export const QUICK_DEMAND_TOOL_REGISTRATION = Object.freeze({
     idempotentHint: true,
     openWorldHint: false,
   },
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 const validateRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_QUICK_DEMAND_REQUEST_SCHEMA);
 const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_QUICK_DEMAND_RESULT_SCHEMA);

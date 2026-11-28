@@ -11,12 +11,12 @@ import {
 import { canonicalizeJson } from "../foundation/data/canonical-json.js";
 import { type JsonValue, parseJsonValue } from "../foundation/data/json-value.js";
 import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
-import type { DemandEventStreamCommitWriter } from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { fail, toWakeflowError, type WakeflowError } from "../kernel/error.js";
 import { createIncidentId, recordIncident } from "../kernel/incident.js";
 import { assertCanonicalTextWithinLimit } from "../kernel/limits.js";
 import { assertPublicJson, createRedactionBoundary } from "../kernel/redaction.js";
 import { publicToolDefinition, type WakeflowToolCatalog } from "../kernel/tool-registry.js";
+import type { WakeflowArtifactWriterStamp } from "../kernel/wakeflow-artifact-identity.js";
 import type { WakeflowCallAuthorizer } from "./wakeflow-caller-role-gate.js";
 
 /**
@@ -39,7 +39,7 @@ const PROCESS_REDACTION_BOUNDARY = createRedactionBoundary([os.homedir()]);
  */
 export interface WakeflowPublicMcpExecutionContext {
   readonly signal: AbortSignal;
-  readonly writer: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 /**
@@ -262,7 +262,7 @@ export function registerWakeflowPublicMcpCatalog(
   catalog: Readonly<WakeflowToolCatalog>,
   executors: Readonly<Record<string, WakeflowPublicMcpExecutor<unknown>>>,
   beforeMutation?: () => void,
-  writer: Readonly<DemandEventStreamCommitWriter> | null = null,
+  writer: Readonly<WakeflowArtifactWriterStamp> | null = null,
   authorizeCall?: WakeflowCallAuthorizer,
   listedTools: readonly string[] | null = null,
 ): void {

@@ -9,7 +9,7 @@ import {
 import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
-import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
+import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Endpoint：`wakeflow_register_window_binding` 的公共合同（能力卡 2）。
@@ -69,4 +69,4 @@ export const WINDOW_BINDING_TOOL_REGISTRATION = Object.freeze({
     idempotentHint: true,
     openWorldHint: false,
   },
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;

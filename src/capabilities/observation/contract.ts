@@ -20,7 +20,7 @@ import {
   type RuntimeJsonSchemaValidator,
 } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
-import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
+import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Observation：只读面的公共合同（能力卡 9，gate-log §13.94）。
@@ -94,7 +94,7 @@ export const STATUS_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_STATUS_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_STATUS_RESULT_SCHEMA,
   annotations: READ_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 export const VERIFY_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME,
@@ -107,4 +107,4 @@ export const VERIFY_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_VERIFY_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_VERIFY_RESULT_SCHEMA,
   annotations: READ_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;

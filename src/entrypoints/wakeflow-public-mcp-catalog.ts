@@ -39,12 +39,12 @@ import {
   IMPLEMENTATION_REVIEW_DECISION_TOOL_REGISTRATION,
   type ImplementationReviewDecisionResult,
   TARGET_RESULT_IMPORT_TOOL_REGISTRATION,
-  TARGET_RESULT_REVIEW_INSPECTION_TOOL_REGISTRATION,
   type TargetResultImportResult,
   type TargetResultReviewInspectionResult,
   TEST_REVIEW_DECISION_TOOL_REGISTRATION,
   type TestReviewDecisionResult,
 } from "../capabilities/result-review/contract.js";
+import { INSPECT_TARGET_RESULT_REVIEW_TOOL } from "../capabilities/result-review/tool.js";
 import {
   TARGET_TASK_PLANNING_TOOL_REGISTRATION,
   type TargetTaskPlanningResult,
@@ -56,9 +56,10 @@ import {
 import { WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA } from "../contracts/generated/entrypoints/wakeflow-maintenance-public-request.generated.js";
 import { WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA } from "../contracts/generated/entrypoints/wakeflow-maintenance-public-result.generated.js";
 import {
+  annotationsOf,
   createWakeflowToolCatalog,
   type WakeflowToolCatalog,
-  type WakeflowToolRegistration,
+  type WakeflowToolCatalogEntry,
 } from "../kernel/tool-registry.js";
 import {
   QUICK_DEMAND_TOOL_REGISTRATION,
@@ -103,7 +104,7 @@ export interface WakeflowPublicMcpExecutors {
 export type WakeflowPublicMcpExecutorField = keyof WakeflowPublicMcpExecutors;
 
 type Registration = Readonly<
-  Omit<WakeflowToolRegistration, "executor"> & {
+  Omit<WakeflowToolCatalogEntry, "executor"> & {
     readonly executor: WakeflowPublicMcpExecutorField;
   }
 >;
@@ -140,7 +141,18 @@ const REGISTRATIONS: readonly Registration[] = Object.freeze([
   RECORD_DELIVERY_OUTCOME_TOOL_REGISTRATION satisfies Registration,
   REARM_DELIVERY_TOOL_REGISTRATION satisfies Registration,
   TARGET_RESULT_IMPORT_TOOL_REGISTRATION satisfies Registration,
-  TARGET_RESULT_REVIEW_INSPECTION_TOOL_REGISTRATION satisfies Registration,
+  // 已按批 R 登记在切片 tool.ts 里的工具：旧登记表要的数据由工具值投影（批 R 的收尾改由 tool.ts 汇总）。
+  {
+    name: INSPECT_TARGET_RESULT_REVIEW_TOOL.name,
+    slice: "result-review",
+    shape: INSPECT_TARGET_RESULT_REVIEW_TOOL.shape,
+    executor: "inspectTargetResultReview",
+    title: INSPECT_TARGET_RESULT_REVIEW_TOOL.title,
+    description: INSPECT_TARGET_RESULT_REVIEW_TOOL.description,
+    requestSchema: INSPECT_TARGET_RESULT_REVIEW_TOOL.requestSchema,
+    resultSchema: INSPECT_TARGET_RESULT_REVIEW_TOOL.resultSchema,
+    annotations: annotationsOf(INSPECT_TARGET_RESULT_REVIEW_TOOL),
+  },
   IMPLEMENTATION_REVIEW_DECISION_TOOL_REGISTRATION satisfies Registration,
   TEST_REVIEW_DECISION_TOOL_REGISTRATION satisfies Registration,
   POD_TOOL_REGISTRATION satisfies Registration,

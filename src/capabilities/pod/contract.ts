@@ -9,7 +9,7 @@ import {
 import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
-import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
+import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Pod：`wakeflow_pod` 的公共合同（ADR-0010 D6，gate-log §13.91）。
@@ -59,4 +59,4 @@ export const POD_TOOL_REGISTRATION = Object.freeze({
     idempotentHint: true,
     openWorldHint: false,
   },
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;

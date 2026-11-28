@@ -32,7 +32,6 @@ import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-
 import { assertNoActiveDemand } from "../../governance/demand/publication/demand-active-guard.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
 import type { NextProjection } from "../../kernel/next-projection.js";
 import {
@@ -985,6 +984,6 @@ export async function executePodRequest(
       privateValues,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

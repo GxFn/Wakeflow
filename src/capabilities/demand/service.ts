@@ -32,7 +32,6 @@ import {
 } from "../../governance/ledger/ledger-authority-store.js";
 import type { RequirementRecord } from "../../governance/ledger/ledger-authority-record.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import {
   runPublicationTransaction,
@@ -662,6 +661,6 @@ export async function executeDemandCreationRequest(
       privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

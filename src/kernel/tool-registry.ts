@@ -1,12 +1,21 @@
+import type { WakeflowToolName } from "../contracts/vocabulary/wakeflow-tool-names.js";
+import { type JsonValue, parseJsonValue } from "../foundation/data/json-value.js";
+import {
+  createRuntimeJsonSchemaValidator,
+  type RuntimeJsonSchema,
+} from "../foundation/schema/runtime-json-schema.js";
+import type { CommandExecution } from "./command-shell.js";
 import { fail } from "./error.js";
 
 /**
- * Wakeflow Kernel / Tool Registry：公共工具登记表（ADR-0013 决定 C、ADR-0004）。
+ * Wakeflow Kernel / Tool Registry：公共工具的记录（ADR-0013 决定 C、ADR-0004）。
  *
- * 登记表是纯数据：工具名、所属切片、调用形状、executor 绑定名、标题、一到两句
- * 描述、完整请求与结果 Schema、MCP 注解。组合根按登记表向宿主 SDK 注册工具；
+ * 一个工具是一个值：合同（名字、标题、一到两句描述、调用形状、是否破坏性、是否幂等、完整的请求与结果
+ * Schema、唯一一次请求解析与唯一一次结果准入）加一个 `run`。合同由 `wakeflowToolContract` 从生成的带类型
+ * Schema 常量建出，请求与结果的类型从常量推出（open-items L22 裁定 4），调用点不点名；`run` 由
+ * `application/command` 的工厂绑定（主题 C 批 R）。MCP 注解由合同推出，不再逐个工具手写。
  * 公共目录投影只带请求 Schema，结果 Schema 留给服务端校验（ADR-0004 选项 A 第 1 项）。
- * 本模块不认识 MCP SDK，也不持有任何 executor。
+ * 本模块不认识 MCP SDK，也不持有任何宿主。
  */
 
 type WakeflowToolShape = "read" | "append" | "effect";
@@ -18,7 +27,107 @@ interface WakeflowToolAnnotations {
   readonly openWorldHint: false;
 }
 
-export interface WakeflowToolRegistration {
+/** 一个公共工具的合同：数据加从同一对 Schema 编出的请求解析与结果准入。 */
+export interface WakeflowToolContract<Name extends WakeflowToolName, Request, Result> {
+  readonly name: Name;
+  readonly title: string;
+  readonly description: string;
+  readonly shape: WakeflowToolShape;
+  readonly destructive: boolean;
+  readonly idempotent: boolean;
+  readonly requestSchema: RuntimeJsonSchema<Request>;
+  readonly resultSchema: RuntimeJsonSchema<Result>;
+  /** 唯一一次请求 Schema：失败是 `invalid-request/schema`，`path` 指到请求里的成员，`details.schema` 是规则。 */
+  readonly parseRequest: (value: JsonValue) => Readonly<Request>;
+  /** 唯一一次结果准入：不是 JSON 或不合结果 Schema 即 `output-boundary/result-schema`。 */
+  readonly admitResult: (value: unknown) => Readonly<Result>;
+}
+
+/**
+ * 一个登记好的工具：合同加 `run`。`Host` 是组合根交给每次调用的宿主运行时；`run` 写成方法，参数按方法
+ * 双变检查，目录才能把各工具（带各自的执行扩展）收进同一张表。
+ */
+export interface WakeflowToolRegistration<
+  Host,
+  Name extends WakeflowToolName,
+  Request,
+  Result,
+  Execution extends CommandExecution = CommandExecution,
+> extends WakeflowToolContract<Name, Request, Result> {
+  run(
+    host: Readonly<Host>,
+    value: unknown,
+    execution?: Readonly<Execution>,
+  ): Promise<Readonly<Result>>;
+}
+
+/**
+ * 建一份工具合同：两个校验器各从生成的 Schema 常量编一次（首次使用时才编译），请求与结果的类型从常量推出，
+ * 不带类型实参。`idempotent` 缺省为真；只有维护（每次 apply 都是一次新事务）声明 `false`。
+ */
+export function wakeflowToolContract<const Name extends WakeflowToolName, Request, Result>(
+  fields: Readonly<{
+    name: Name;
+    title: string;
+    description: string;
+    shape: WakeflowToolShape;
+    destructive: boolean;
+    idempotent?: false;
+    requestSchema: RuntimeJsonSchema<Request>;
+    resultSchema: RuntimeJsonSchema<Result>;
+  }>,
+): Readonly<WakeflowToolContract<Name, Request, Result>> {
+  const validateRequest = createRuntimeJsonSchemaValidator(fields.requestSchema);
+  const validateResult = createRuntimeJsonSchemaValidator(fields.resultSchema);
+  return Object.freeze({
+    name: fields.name,
+    title: fields.title,
+    description: fields.description,
+    shape: fields.shape,
+    destructive: fields.destructive,
+    idempotent: fields.idempotent ?? true,
+    requestSchema: fields.requestSchema,
+    resultSchema: fields.resultSchema,
+    parseRequest: (value: JsonValue): Readonly<Request> => {
+      const result = validateRequest(value);
+      if (!result.ok)
+        fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
+          details: { schema: result.detail },
+        });
+      return result.value;
+    },
+    admitResult: (value: unknown): Readonly<Result> => {
+      const result = validateResult(parseJsonValue(value, "$result"));
+      if (!result.ok) fail("output-boundary", "result-schema", `$result${result.path.slice(1)}`);
+      return result.value;
+    },
+  });
+}
+
+/**
+ * 合同推出的 MCP 注解：读工具只读、不破坏、幂等；其余照合同的破坏性与幂等，从不只读。封闭世界。
+ * 推出的矩阵与此前 21 个手写的注解逐个相同（`tools/list` 的摘要钉住它）。
+ */
+export function annotationsOf(
+  tool: Readonly<
+    Pick<
+      WakeflowToolContract<WakeflowToolName, unknown, unknown>,
+      "shape" | "destructive" | "idempotent"
+    >
+  >,
+): Readonly<WakeflowToolAnnotations> {
+  return Object.freeze({
+    readOnlyHint: tool.shape === "read",
+    destructiveHint: tool.destructive,
+    idempotentHint: tool.idempotent,
+    openWorldHint: false as const,
+  });
+}
+
+// ---- 旧登记表（批 R 的收尾删除：目录改由切片的 tool.ts 汇总之后不再有读者） --------------------------
+
+/** 旧目录里的一条：数据加绑定名与手写的注解。 */
+export interface WakeflowToolCatalogEntry {
   readonly name: string;
   readonly slice: string;
   readonly shape: WakeflowToolShape;
@@ -32,7 +141,7 @@ export interface WakeflowToolRegistration {
 }
 
 export interface WakeflowToolCatalog {
-  readonly tools: readonly Readonly<WakeflowToolRegistration>[];
+  readonly tools: readonly Readonly<WakeflowToolCatalogEntry>[];
 }
 
 /** `tools/list` 里公开的一条定义；结果 Schema 有意不在其中。 */
@@ -71,11 +180,8 @@ function schemaStem(
   return match[1] as string;
 }
 
-function assertAnnotationsFitShape(
-  registration: Readonly<WakeflowToolRegistration>,
-  path: string,
-): void {
-  const { annotations, shape } = registration;
+function assertAnnotationsFitShape(entry: Readonly<WakeflowToolCatalogEntry>, path: string): void {
+  const { annotations, shape } = entry;
   if (
     typeof annotations !== "object" ||
     annotations === null ||
@@ -97,65 +203,63 @@ function assertAnnotationsFitShape(
 
 /** 准入一份登记表：名字、绑定名与 Schema 身份唯一，注解与调用形状一致。 */
 export function createWakeflowToolCatalog(
-  registrations: readonly Readonly<WakeflowToolRegistration>[],
+  entries: readonly Readonly<WakeflowToolCatalogEntry>[],
 ): Readonly<WakeflowToolCatalog> {
-  if (!Array.isArray(registrations)) {
+  if (!Array.isArray(entries)) {
     fail("unexpected", "tool-catalog-input", "$catalog");
   }
-  if (registrations.length > WAKEFLOW_TOOL_CATALOG_MAXIMUM_TOOLS) {
+  if (entries.length > WAKEFLOW_TOOL_CATALOG_MAXIMUM_TOOLS) {
     fail("unexpected", "tool-catalog-capacity", "$catalog");
   }
   const names = new Set<string>();
   const executors = new Set<string>();
   const stems = new Set<string>();
-  const tools = registrations.map((registration, index) => {
+  const tools = entries.map((entry, index) => {
     const path = `$catalog/${index}`;
     if (
-      typeof registration !== "object" ||
-      registration === null ||
-      !TOOL_NAME_PATTERN.test(registration.name) ||
-      !SLICE_PATTERN.test(registration.slice) ||
-      !EXECUTOR_PATTERN.test(registration.executor) ||
-      (registration.shape !== "read" &&
-        registration.shape !== "append" &&
-        registration.shape !== "effect") ||
-      typeof registration.title !== "string" ||
-      registration.title.length === 0 ||
-      registration.title.length > TITLE_MAXIMUM_LENGTH ||
-      typeof registration.description !== "string" ||
-      registration.description.length === 0 ||
-      Buffer.byteLength(registration.description, "utf8") > WAKEFLOW_TOOL_DESCRIPTION_MAXIMUM_BYTES
+      typeof entry !== "object" ||
+      entry === null ||
+      !TOOL_NAME_PATTERN.test(entry.name) ||
+      !SLICE_PATTERN.test(entry.slice) ||
+      !EXECUTOR_PATTERN.test(entry.executor) ||
+      (entry.shape !== "read" && entry.shape !== "append" && entry.shape !== "effect") ||
+      typeof entry.title !== "string" ||
+      entry.title.length === 0 ||
+      entry.title.length > TITLE_MAXIMUM_LENGTH ||
+      typeof entry.description !== "string" ||
+      entry.description.length === 0 ||
+      Buffer.byteLength(entry.description, "utf8") > WAKEFLOW_TOOL_DESCRIPTION_MAXIMUM_BYTES
     ) {
       fail("unexpected", "tool-catalog-registration", path);
     }
-    if (names.has(registration.name)) {
+    if (names.has(entry.name)) {
       fail("unexpected", "tool-catalog-duplicate-name", path);
     }
-    if (executors.has(registration.executor)) {
+    if (executors.has(entry.executor)) {
       fail("unexpected", "tool-catalog-duplicate-executor", path);
     }
-    const requestStem = schemaStem(registration.requestSchema, "request", path);
-    const resultStem = schemaStem(registration.resultSchema, "result", path);
+    const requestStem = schemaStem(entry.requestSchema, "request", path);
+    const resultStem = schemaStem(entry.resultSchema, "result", path);
     if (requestStem !== resultStem || stems.has(requestStem)) {
       fail("unexpected", "tool-catalog-schema-stem", path);
     }
-    assertAnnotationsFitShape(registration, path);
-    names.add(registration.name);
-    executors.add(registration.executor);
+    assertAnnotationsFitShape(entry, path);
+    names.add(entry.name);
+    executors.add(entry.executor);
     stems.add(requestStem);
     return Object.freeze({
-      name: registration.name,
-      slice: registration.slice,
-      shape: registration.shape,
-      executor: registration.executor,
-      title: registration.title,
-      description: registration.description,
-      requestSchema: registration.requestSchema,
-      resultSchema: registration.resultSchema,
+      name: entry.name,
+      slice: entry.slice,
+      shape: entry.shape,
+      executor: entry.executor,
+      title: entry.title,
+      description: entry.description,
+      requestSchema: entry.requestSchema,
+      resultSchema: entry.resultSchema,
       annotations: Object.freeze({
-        readOnlyHint: registration.annotations.readOnlyHint,
-        destructiveHint: registration.annotations.destructiveHint,
-        idempotentHint: registration.annotations.idempotentHint,
+        readOnlyHint: entry.annotations.readOnlyHint,
+        destructiveHint: entry.annotations.destructiveHint,
+        idempotentHint: entry.annotations.idempotentHint,
         openWorldHint: false as const,
       }),
     });
@@ -184,13 +288,13 @@ function publicInputSchema(
 
 /** 公开投影：只带请求 Schema；结果 Schema 由服务端校验，不进 `tools/list`。 */
 export function publicToolDefinition(
-  registration: Readonly<WakeflowToolRegistration>,
+  entry: Readonly<WakeflowToolCatalogEntry>,
 ): Readonly<WakeflowPublicToolDefinition> {
   return Object.freeze({
-    name: registration.name,
-    title: registration.title,
-    description: registration.description,
-    inputSchema: publicInputSchema(registration.requestSchema),
-    annotations: registration.annotations,
+    name: entry.name,
+    title: entry.title,
+    description: entry.description,
+    inputSchema: publicInputSchema(entry.requestSchema),
+    annotations: entry.annotations,
   });
 }

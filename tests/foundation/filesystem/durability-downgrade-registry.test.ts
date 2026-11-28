@@ -47,8 +47,8 @@ import { parseSync } from "@swc/core";
  * 不是降档本身，但降档的
  * 取值先算进变量再转发时，字面量规则看不见它。在 foundation 文件系统原语之外，这样的点按同样的四样
  * （取值一栏是转发的表达式）列在第二张表里；原语内部的转发是正常的管道，不列，那里改由第 6 条看住
- * 每一个字面量。各命令切片把组合根给的根级别传给 `commandShellExecutionOptions` 的那一种按被调者与
- * 实参整体豁免（见豁免表），换一个实参就不再豁免。
+ * 每一个字面量。豁免表按被调者与实参整体豁免一种转发，换一个实参就不再豁免；主题 C 批 R 起各命令切片把
+ * 组合根给的执行选项整个交给命令外壳（下面"仍然看不见的"第一条），表里现在没有条目。
  *
  * 导入守卫：放弃父目录项同步的两个目录树原语（`createTreeCandidateDirectoryAtomically`、
  * `createDirectoryTreeMemberFileDurably`）只许 durable-directory-tree-candidate.ts 导入；具名导入
@@ -236,14 +236,6 @@ function derivedRoot(file: string, scope: string, value: string, what: string): 
 const FORWARDED: readonly ForwardedRow[] = [
   {
     file: "src/kernel/command-shell.ts",
-    scope: "commandShellExecutionOptions",
-    context: "return",
-    value: "durability",
-    count: 1,
-    reason: "把切片给的根级别收进命令外壳的执行选项（缺省不传）；值来自组合根，生产永远是 fsync",
-  },
-  {
-    file: "src/kernel/command-shell.ts",
     scope: "rootOpenOptions",
     context: "return",
     value: "options.durability",
@@ -320,14 +312,8 @@ const FORWARDED: readonly ForwardedRow[] = [
   ),
 ];
 
-const FORWARDING_EXEMPTIONS: readonly ForwardingExemption[] = [
-  {
-    callee: "commandShellExecutionOptions",
-    argument: "options.durability",
-    reason:
-      "各命令切片把组合根给的根级别原样交给命令外壳的执行选项；生产组合根永远是 fsync，只有测试的一次性根取 none",
-  },
-];
+/** 现在没有豁免：切片把执行选项整个交给命令外壳，外壳打开根时的那一处转发列在上表（`rootOpenOptions`）。 */
+const FORWARDING_EXEMPTIONS: readonly ForwardingExemption[] = [];
 
 /** 测试从仓库根运行（与 tests/artifacts 读源码文本的方式相同）；编译后的文件在 .build 下，不能据它定位。 */
 const REPOSITORY_ROOT = process.cwd();
@@ -1379,7 +1365,14 @@ test("forwarded sites: positional non-literals, assignments, computed keys and t
     ],
   ]);
   const result = scanSources(sources);
-  deepEqual(forwardedKeys(result), [
+  const exemptions: readonly ForwardingExemption[] = [
+    {
+      callee: "commandShellExecutionOptions",
+      argument: "options.durability",
+      reason: "样例：按被调者与实参整体豁免",
+    },
+  ];
+  deepEqual(forwardedKeys(result, exemptions), [
     "src/capabilities/sample/service.ts | Opened | property durability | options.durability | 1",
     "src/capabilities/sample/service.ts | execute | assign options.durability | mode | 1",
     "src/capabilities/sample/service.ts | execute | call commandShellExecutionOptions | root.durability | 1",

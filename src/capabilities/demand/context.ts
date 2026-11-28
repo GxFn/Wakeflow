@@ -26,8 +26,8 @@ import {
   loadDemandEventSourcingRootAuthority,
   type LoadedDemandEventSourcingRootAuthority,
 } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
-import type { DemandEventStreamCommitWriter } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
   LedgerAuthorityStore,
   LedgerAuthorityStoreError,
@@ -60,7 +60,7 @@ export interface DemandServiceOptions {
   readonly clock?: UtcWallClock;
   readonly signal?: AbortSignal;
   /** 本进程的写者戳（C11），由组合根注入并盖在本切片追加的提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 export interface DemandHandle {
@@ -75,7 +75,7 @@ export interface DemandSliceContext {
   readonly store: LedgerAuthorityStore;
   readonly clock: UtcWallClock | undefined;
   readonly signal: AbortSignal | undefined;
-  readonly writer: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer: Readonly<WakeflowArtifactWriterStamp> | null;
   readonly holder: { handle: DemandHandle | null };
 }
 

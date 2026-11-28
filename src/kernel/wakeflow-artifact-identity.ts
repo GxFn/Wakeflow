@@ -54,6 +54,16 @@ export function newestWakeflowArtifactVersion(versions: Iterable<string | null>)
   return newest;
 }
 
+/**
+ * 写者戳（C11，计划 §3.6）：写出一条持久记录的构建在制品清单里的发布版本与清单字节摘要。组合根从本进程的
+ * 制品身份映射一次，随每次调用的执行选项交给持久写入；Demand 提交、维护意图与日志都盖同一种戳，读回各自
+ * 准入（读不出的记录按没有戳处理）。它不是签名，也不授权任何执行。
+ */
+export interface WakeflowArtifactWriterStamp {
+  readonly version: string;
+  readonly manifestDigest: Sha256Digest;
+}
+
 export interface WakeflowArtifactManifestIdentity {
   /** manifest 的 `version`；缺席、不是文本或形状不对为 null。 */
   readonly version: string | null;

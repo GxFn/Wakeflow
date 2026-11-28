@@ -36,7 +36,7 @@ import {
   type RuntimeJsonSchemaValidator,
 } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
-import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
+import { type WakeflowToolCatalogEntry, wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Result Review：结果导入、回调、评审投影与两类决定的公共合同
@@ -77,12 +77,6 @@ const validateImportRequest = createRuntimeJsonSchemaValidator(
 const validateImportResult = createRuntimeJsonSchemaValidator(
   WAKEFLOW_TARGET_RESULT_IMPORT_RESULT_SCHEMA,
 );
-const validateInspectionRequest = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_REQUEST_SCHEMA,
-);
-const validateInspectionResult = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_RESULT_SCHEMA,
-);
 const validateImplementationDecisionRequest = createRuntimeJsonSchemaValidator(
   WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA,
 );
@@ -122,18 +116,6 @@ export function admitTargetResultImportResult(value: unknown): TargetResultImpor
   return admitResult(validateImportResult, value);
 }
 
-export function parseTargetResultReviewInspectionRequest(
-  value: JsonValue,
-): TargetResultReviewInspectionRequest {
-  return parseRequest(validateInspectionRequest, value);
-}
-
-export function admitTargetResultReviewInspectionResult(
-  value: unknown,
-): TargetResultReviewInspectionResult {
-  return admitResult(validateInspectionResult, value);
-}
-
 export function parseImplementationReviewDecisionRequest(
   value: JsonValue,
 ): ImplementationReviewDecisionRequest {
@@ -154,12 +136,6 @@ export function admitTestReviewDecisionResult(value: unknown): TestReviewDecisio
   return admitResult(validateTestDecisionResult, value);
 }
 
-const READ_ONLY_ANNOTATIONS = Object.freeze({
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-});
 const APPEND_ANNOTATIONS = Object.freeze({
   readOnlyHint: false,
   destructiveHint: false,
@@ -167,7 +143,7 @@ const APPEND_ANNOTATIONS = Object.freeze({
   openWorldHint: false,
 });
 
-/** 本切片在公共工具登记表里的四条条目；目录只汇总。 */
+/** 本切片在公共工具登记表里的条目；目录只汇总。 */
 export const TARGET_RESULT_IMPORT_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
   slice: "result-review",
@@ -179,20 +155,19 @@ export const TARGET_RESULT_IMPORT_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_TARGET_RESULT_IMPORT_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_TARGET_RESULT_IMPORT_RESULT_SCHEMA,
   annotations: APPEND_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
-export const TARGET_RESULT_REVIEW_INSPECTION_TOOL_REGISTRATION = Object.freeze({
+/** 读工具的合同（批 R 的样板：登记在 `tool.ts`，请求与结果的类型从两份 Schema 推出）。 */
+export const INSPECT_TARGET_RESULT_REVIEW_CONTRACT = wakeflowToolContract({
   name: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
-  slice: "result-review",
-  shape: "read",
-  executor: "inspectTargetResultReview",
   title: "Inspect Wakeflow Target Result Review",
   description:
     "Read the current review unit of one reported, review-blocked, or escalated target: the complete task package and authority-enriched TargetResult, prior decisions, the callback landing status derived from the Controller session's hook records, the target session's completion evidence, the decisions the rules allow, and for test results the per-step record with approved baselines and the attempt scope. detail: summary replaces the task package with its identity, objective, acceptance anchors (id and claim) and test step ids; the default full embeds the complete package. Reads only: it runs no checks and records nothing.",
+  shape: "read",
+  destructive: false,
   requestSchema: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_RESULT_SCHEMA,
-  annotations: READ_ONLY_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+});
 
 export const IMPLEMENTATION_REVIEW_DECISION_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
@@ -205,7 +180,7 @@ export const IMPLEMENTATION_REVIEW_DECISION_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA,
   annotations: APPEND_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 export const TEST_REVIEW_DECISION_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
@@ -218,4 +193,4 @@ export const TEST_REVIEW_DECISION_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_TEST_REVIEW_DECISION_RESULT_SCHEMA,
   annotations: APPEND_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;

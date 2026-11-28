@@ -1,5 +1,5 @@
 import type { WakeflowNarrowedWindowRole } from "../contracts/vocabulary/wakeflow-role-tool-access.js";
-import type { DemandEventStreamCommitWriter } from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import type { WakeflowArtifactWriterStamp } from "../kernel/wakeflow-artifact-identity.js";
 import type { WakeflowCallAuthorizer } from "./wakeflow-caller-role-gate.js";
 import type { WakeflowPublicMcpExecutors } from "./wakeflow-public-mcp-catalog.js";
 
@@ -12,7 +12,7 @@ export interface CreateWakeflowPublicMcpServerOptions extends WakeflowPublicMcpE
    * 本进程的写者戳（C11）：组合根从制品身份映射，服务把它放进每次调用的执行上下文；省略或 null
    * 即不盖戳（测试构建没有 manifest）。严格准入归各持久写入。
    */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
   /**
    * 每次工具调用之前的调用方校验（ADR-0020 决定 3，open-items F1）：组合根给出按窗口角色的门；省略即不校验
    * （测试与没有窗口身份可认的构建）。

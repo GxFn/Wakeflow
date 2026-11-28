@@ -272,6 +272,50 @@ test("Codex与Claude Code composition root发布同一二十一工具集合", as
   deepEqual(listedNames[0], PUBLIC_TOOL_CATALOG.map((tool) => tool.name).sort());
 });
 
+// 主题 C 批 R 第 0 步：上面的摘要量的是目录投影；这里再钉两个宿主的服务实际列出的 tools/list（规范 JSON 的
+// 摘要）与三种收窄角色列出的工具名单（按列出的次序）。批 R 把登记搬进切片、两个根合成一个服务体，本意不碰
+// tools/list，这些值在开工前量出，证明它没碰。
+const LISTED_TOOLS_CANONICAL_DIGEST_BY_HOST = Object.freeze({
+  codex: "sha256:87314625f68f9b3653f4b266124df1c20c261e0a4afc4f232479a0d5d5f925e8",
+  "claude-code": "sha256:87314625f68f9b3653f4b266124df1c20c261e0a4afc4f232479a0d5d5f925e8",
+});
+const LISTED_TOOL_NAMES_BY_ROLE = Object.freeze({
+  design: ["wakeflow_publish_requirement", "wakeflow_inspect_board", "wakeflow_status"],
+  product: ["wakeflow_import_target_result", "wakeflow_status"],
+  test: ["wakeflow_record_evidence", "wakeflow_import_target_result", "wakeflow_status"],
+});
+
+test("两个宿主的服务列出的 tools/list 与按角色收窄的工具名单不变（批 R 第 0 步）", async () => {
+  const hosts = [
+    ["codex", createCodexWakeflowMcpServer],
+    ["claude-code", createClaudeCodeWakeflowMcpServer],
+  ] as const;
+  for (const [hostId, createServer] of hosts) {
+    for (const role of [null, "design", "product", "test"] as const) {
+      const { client, close } = await connectWakeflowMcpServerForTest(
+        createServer("1.0.0-test", role),
+      );
+      try {
+        const { tools } = await client.listTools();
+        if (role === null) {
+          // 内存传输交来的对象带着值为 undefined 的成员（例如 icons）；线上的字节是 JSON 文本，先按它还原。
+          const wire: unknown = JSON.parse(JSON.stringify(tools));
+          const listed = encodeCanonicalJson(parseJsonValue(wire, "$tools"), "$tools");
+          equal(computeSha256Digest(listed), LISTED_TOOLS_CANONICAL_DIGEST_BY_HOST[hostId], hostId);
+        } else {
+          deepEqual(
+            tools.map((tool) => tool.name),
+            LISTED_TOOL_NAMES_BY_ROLE[role],
+            `${hostId}: ${role}`,
+          );
+        }
+      } finally {
+        await close();
+      }
+    }
+  }
+});
+
 /** 持久化级别是注入值：它不属于线格式，任何公共工具的请求 Schema 都不得出现它（§13.99 同批确认）。 */
 test("公共工具的请求 Schema 里没有持久化级别字段", () => {
   for (const tool of WAKEFLOW_PUBLIC_TOOL_CATALOG.tools) {

@@ -90,6 +90,7 @@ import {
   compareWakeflowArtifactVersions,
   parseWakeflowArtifactManifestIdentity,
   WAKEFLOW_ARTIFACT_MANIFEST_FILE_NAME,
+  type WakeflowArtifactWriterStamp,
 } from "../../kernel/wakeflow-artifact-identity.js";
 import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-scope.js";
 import {
@@ -114,7 +115,6 @@ import {
 } from "../../workspace/maintenance/wakeflow-maintenance-gate-residue.js";
 import type { WakeflowMaintenanceOperationId } from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
 import type { WakeflowMaintenancePublicHostFacade } from "../../workspace/maintenance/wakeflow-maintenance-public-host-facade.js";
-import type { WakeflowMaintenanceWriter } from "../../workspace/maintenance/wakeflow-maintenance-writer.js";
 import {
   convergeWakeflowPrivateModes,
   inspectWakeflowPrivateModes,
@@ -178,7 +178,7 @@ type HostProfiles = Readonly<
 /** 公共维护请求的执行选项：取消信号，加组合根注入的本进程写者戳（C11，盖在 apply / recover 写出的意图与日志上）。 */
 export interface WakeflowMaintenancePublicRequestOptions {
   readonly signal?: AbortSignal;
-  readonly writer?: Readonly<WakeflowMaintenanceWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
   /** 读一个绝对路径所在卷的文件系统类型（B11）；缺省是真实探测，只供测试替换。 */
   readonly readFilesystemType?: (absolutePath: string) => Promise<string | null>;
 }
@@ -191,7 +191,7 @@ interface SliceContext {
   /** 只含取消信号：它会被原样铺进预览请求与各项只读检查的选项，写者戳不能混进去。 */
   readonly options: Readonly<{ readonly signal?: AbortSignal }>;
   /** 本进程的写者戳；preview 零写不用它，apply 与 recover 交给宿主事务。 */
-  readonly writer: Readonly<WakeflowMaintenanceWriter> | null;
+  readonly writer: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 interface MaterializationPlan {

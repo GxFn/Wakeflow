@@ -1,3 +1,4 @@
+import type { ReadToolSpec } from "../../application/command/tool-definition.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
@@ -49,10 +50,7 @@ import {
 } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import type { DemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-stored-event.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
-import {
-  computeDemandEventStreamCommitDigest,
-  type DemandEventStreamCommitWriter,
-} from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import { computeDemandEventStreamCommitDigest } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import {
   computeDemandAggregateStateDigest,
@@ -132,7 +130,7 @@ import {
   runAppendCommand,
   UNOBSERVED_STREAM_REVISION,
 } from "../../kernel/append-command.js";
-import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import { fail, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { listHelperNudgeRecords } from "../../kernel/helper-observation-file.js";
 import {
@@ -156,18 +154,15 @@ import {
 import {
   admitImplementationReviewDecisionResult,
   admitTargetResultImportResult,
-  admitTargetResultReviewInspectionResult,
   admitTestReviewDecisionResult,
   type ImplementationReviewDecisionRequest,
   type ImplementationReviewDecisionResult,
   parseImplementationReviewDecisionRequest,
   parseTargetResultImportRequest,
-  parseTargetResultReviewInspectionRequest,
   parseTestReviewDecisionRequest,
   type TargetResultImportRequest,
   type TargetResultImportResult,
   type TargetResultReviewInspectionRequest,
-  type TargetResultReviewInspectionResult,
   type TestReviewDecisionRequest,
   type TestReviewDecisionResult,
   WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
@@ -226,7 +221,7 @@ export interface ExecuteResultReviewOptions {
   readonly signal?: AbortSignal;
   readonly uuidFactory?: UuidV4Factory;
   /** 本进程的写者戳（C11），由组合根注入并盖在导入与评审决定的提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 interface SliceContext {
@@ -1377,7 +1372,7 @@ export async function executeTargetResultImportRequest(
       result: importResult,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }
 
@@ -1766,10 +1761,8 @@ function sessionPromptsOf(
   return source?.sessionPrompts ?? null;
 }
 
-async function inspectReview(
-  context: SliceContext,
-  request: TargetResultReviewInspectionRequest,
-): Promise<TargetResultReviewInspectionResult> {
+/** 组装评审投影；结果准入由登记它的读外壳做（`tool.ts`）。 */
+async function inspectReview(context: SliceContext, request: TargetResultReviewInspectionRequest) {
   const repository = new DemandEventSourcingRepository(context.authority.demandRoot);
   const history = await loadHistory(repository, context.options.signal);
   const snapshot = buildDemandResultReviewSnapshotFromHistory(history);
@@ -1810,7 +1803,7 @@ async function inspectReview(
   const sessionPrompts = sessionPromptsOf(history, unit.target.targetResult.targetResultId);
   // K5：Controller 规划时自己写过任务包，复审时常常只需要锚点；summary 把整个包换成身份、目标与锚点。
   const detail = request.detail ?? "full";
-  return admitTargetResultReviewInspectionResult({
+  return {
     kind: "WakeflowTargetResultReviewInspectionResult",
     schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
     tool: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
@@ -1876,7 +1869,7 @@ async function inspectReview(
       testSteps: testView === null ? null : testView.steps,
       attemptScope: testView === null ? null : testView.attemptScope,
     },
-  });
+  };
 }
 
 /** summary 档的任务包：身份、目标、锚点（id 与 claim）与测试合同的步骤 id；复审所需的引用都在，正文不重发。 */
@@ -1896,36 +1889,17 @@ function summarizeReviewTaskPackage(taskPackage: Readonly<TaskPackage>) {
   });
 }
 
-/** 执行一次 `wakeflow_inspect_target_result_review`。 */
-export async function executeTargetResultReviewInspectionRequest(
-  host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: ExecuteResultReviewOptions = {},
-): Promise<TargetResultReviewInspectionResult> {
-  return runCommandShell<
-    Pick<TargetResultReviewInspectionRequest, "root" | "demandId">,
-    TargetResultReviewInspectionRequest,
-    SliceContext,
-    TargetResultReviewInspectionResult
-  >(
-    {
-      scope: () => "read",
-      tool: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
-      parseRequest: (raw) => {
-        const request = parseTargetResultReviewInspectionRequest(raw);
-        return { envelope: { root: request.root, demandId: request.demandId }, input: request };
-      },
-      open: (workspaceRoot, envelope) =>
-        openContext(workspaceRoot, envelope.demandId, host, options, "read"),
-      close: closeContext,
-      privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-    },
-    value,
-    () => undefined,
-    (context, binding) => inspectReview(context, binding.input),
-    commandShellExecutionOptions(options.durability, options.signal),
-  );
-}
+/** `wakeflow_inspect_target_result_review` 的读规格；登记在本切片的 `tool.ts`。 */
+export const INSPECT_TARGET_RESULT_REVIEW_SPEC: ReadToolSpec<
+  TargetResultReviewInspectionRequest,
+  SliceContext
+> = {
+  open: (workspaceRoot, request, host, execution) =>
+    openContext(workspaceRoot, request.demandId, host, execution, "read"),
+  close: closeContext,
+  privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
+  body: inspectReview,
+};
 
 // ---- 决定 ---------------------------------------------------------------------------
 
@@ -2238,7 +2212,7 @@ export async function executeImplementationReviewDecisionRequest(
       result: implementationDecisionResult,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }
 
@@ -2455,6 +2429,6 @@ export async function executeTestReviewDecisionRequest(
       result: testDecisionResult,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

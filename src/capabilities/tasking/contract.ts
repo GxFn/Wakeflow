@@ -9,7 +9,7 @@ import {
 import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
-import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
+import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Tasking：任务规划的公共合同（能力卡 5，ADR-0012 D2 与 D5）。
@@ -64,4 +64,4 @@ export const TARGET_TASK_PLANNING_TOOL_REGISTRATION = Object.freeze({
     idempotentHint: true,
     openWorldHint: false,
   },
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;

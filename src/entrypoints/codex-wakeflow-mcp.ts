@@ -11,9 +11,9 @@ import { executePodRequest } from "../capabilities/pod/service.js";
 import {
   executeImplementationReviewDecisionRequest,
   executeTargetResultImportRequest,
-  executeTargetResultReviewInspectionRequest,
   executeTestReviewDecisionRequest,
 } from "../capabilities/result-review/service.js";
+import { INSPECT_TARGET_RESULT_REVIEW_TOOL } from "../capabilities/result-review/tool.js";
 import type { WakeflowConfigModel } from "../configuration/wakeflow-config.js";
 import type { WakeflowNarrowedWindowRole } from "../contracts/vocabulary/wakeflow-role-tool-access.js";
 import { CLAUDE_CODE_HOST_DATA } from "../hosts/claude-code/claude-code-host-data.js";
@@ -112,7 +112,7 @@ export function createCodexWakeflowMcpServer(
     rearmDelivery: (value, options) => executeRearmDeliveryRequest(host, value, options),
     importTargetResult: (value, options) => executeTargetResultImportRequest(host, value, options),
     inspectTargetResultReview: (value, options) =>
-      executeTargetResultReviewInspectionRequest(host, value, options),
+      INSPECT_TARGET_RESULT_REVIEW_TOOL.run(host, value, options),
     // 接受之后紧接着的一步（ADR-0029 决定 9、10）：accept 带着 thenPlan 就接着规划下一份，带着
     // thenComplete 就接着完成并归档。
     recordImplementationReviewDecision: withFollowUp(

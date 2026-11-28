@@ -17,6 +17,7 @@ import {
   RootedDirectoryError,
 } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import { settleStagesOfDeadWriters } from "../../kernel/workspace-locks.js";
 import {
   assertDemandOperationConfigCurrent,
@@ -28,10 +29,7 @@ import {
 } from "../demand/demand-operation-authority-context.js";
 import type { DemandEventSourcingAggregate } from "../demand/event-sourcing/demand-event-sourcing-aggregate.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
-import type {
-  DemandEventStreamCommit,
-  DemandEventStreamCommitWriter,
-} from "../demand/event-sourcing/demand-event-stream-commit.js";
+import type { DemandEventStreamCommit } from "../demand/event-sourcing/demand-event-stream-commit.js";
 import {
   ManagedEvidenceConfiguredSourceRootError,
   openConfiguredManagedEvidenceSourceRoot,
@@ -88,7 +86,7 @@ function stageManifestRef(evidenceId: WakeflowDurableId<"evidence">): PortableRe
 export interface ManagedEvidencePublicationApplicationOptions {
   readonly signal?: AbortSignal;
   /** 本进程的写者戳（C11），盖在证据记录的事件提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 export interface ManagedEvidencePublicationCompletionResult {

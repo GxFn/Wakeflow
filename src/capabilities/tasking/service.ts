@@ -35,10 +35,7 @@ import {
   DemandEventSourcingRepositoryError,
 } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
-import {
-  computeDemandEventStreamCommitDigest,
-  type DemandEventStreamCommitWriter,
-} from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import { computeDemandEventStreamCommitDigest } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { ledgerAuthorityMemberRef } from "../../governance/ledger/ledger-authority-paths.js";
 import type { RequirementRecord } from "../../governance/ledger/ledger-authority-record.js";
@@ -70,7 +67,7 @@ import {
   runAppendCommand,
   UNOBSERVED_STREAM_REVISION,
 } from "../../kernel/append-command.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import type { NextProjection } from "../../kernel/next-projection.js";
@@ -116,7 +113,7 @@ export interface ExecuteTargetTaskPlanningOptions {
   readonly clock?: UtcWallClock;
   readonly signal?: AbortSignal;
   /** 本进程的写者戳（C11），由组合根注入并盖在规划提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 type ImplementationRequest = Extract<
@@ -827,6 +824,6 @@ export async function executeTargetTaskPlanningPublicRequest(
       result: assembleResult,
     },
     value,
-    commandShellExecutionOptions(options.durability, options.signal),
+    options,
   );
 }

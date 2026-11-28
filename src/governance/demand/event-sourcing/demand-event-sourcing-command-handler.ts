@@ -2,6 +2,7 @@ import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-dur
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { OperationAbortedError, throwIfAborted } from "../../../foundation/node/abort-signal.js";
+import type { WakeflowArtifactWriterStamp } from "../../../kernel/wakeflow-artifact-identity.js";
 import type { DemandEventSourcingAggregate } from "./demand-event-sourcing-aggregate.js";
 import {
   computeDemandEventSourcingCommandDigest,
@@ -15,7 +16,6 @@ import {
 } from "./demand-event-sourcing-repository.js";
 import {
   type DemandEventStreamCommit,
-  type DemandEventStreamCommitWriter,
   prepareDemandEventStreamCommit,
 } from "./demand-event-stream-commit.js";
 import { DemandFileEventStoreError } from "./demand-file-event-store.js";
@@ -43,7 +43,7 @@ export interface ExecuteDemandEventSourcingCommandOptions {
    * 写者戳：本进程制品身份的发布版本与 manifest 摘要，由组合根注入并随提交持久化。
    * 省略或 `null` 即不盖戳（测试构建没有 manifest）；它不参与命令摘要、事件数据摘要与幂等判定。
    */
-  readonly writer?: Readonly<DemandEventStreamCommitWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
   readonly signal?: AbortSignal;
 }
 

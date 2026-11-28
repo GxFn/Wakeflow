@@ -2,8 +2,8 @@ import type { Sha256Digest } from "../foundation/crypto/sha256.js";
 import type { JsonValue } from "../foundation/data/json-value.js";
 import type { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
 import {
+  type CommandExecution,
   type CommandShellBinding,
-  type CommandShellExecutionOptions,
   runCommandShell,
 } from "./command-shell.js";
 import { fail } from "./error.js";
@@ -129,7 +129,7 @@ function admitEnvelope(
   }
 }
 
-/** 执行一个效果型公共命令；`options` 是注入的执行选项，不是请求的一部分。 */
+/** 执行一个效果型公共命令；`execution` 是注入的执行选项，不是请求的一部分。 */
 export async function runPublicationTransaction<
   Input,
   Context,
@@ -140,7 +140,7 @@ export async function runPublicationTransaction<
 >(
   spec: Readonly<PublicationTransactionSpec<Input, Context, Plan, Outcome, Result, OperationId>>,
   value: unknown,
-  options: Readonly<CommandShellExecutionOptions> = {},
+  execution: Readonly<CommandExecution> = {},
 ): Promise<Result> {
   return runCommandShell<PublicationTransactionEnvelope<OperationId>, Input, Context, Result>(
     {
@@ -155,7 +155,7 @@ export async function runPublicationTransaction<
       const next = spec.next === undefined ? NO_NEXT : await spec.next(context, phase);
       return spec.result(envelope, input, phase, next);
     },
-    options,
+    execution,
   );
 }
 

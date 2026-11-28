@@ -33,7 +33,7 @@ import {
   type WakeflowMaintenanceOperationId,
   wakeflowMaintenanceIntentRef,
 } from "./wakeflow-maintenance-operation-id.js";
-import type { WakeflowMaintenanceWriter } from "./wakeflow-maintenance-writer.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
   parseWakeflowStaticMaterializationHostProfiles,
   parseWakeflowStaticMaterializationPreview,
@@ -74,7 +74,7 @@ export interface WakeflowMaintenanceExecutionIntent {
   readonly planDigest: Sha256Digest;
   /** 计划里已经做完的前几步；下标等于它的那一步可能已经开始。 */
   readonly completedSteps: number;
-  readonly writer?: Readonly<WakeflowMaintenanceWriter>;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp>;
 }
 
 export type WakeflowMaintenanceExecutionIntentErrorReason = "schema" | "request" | "relation";
@@ -211,7 +211,7 @@ export function createWakeflowMaintenanceExecutionIntent(
   plan: Readonly<WakeflowMaintenanceExecutionPlan>,
   request: Readonly<WakeflowStaticMaterializationPreviewRequest>,
   desiredConfig: WakeflowConfigModel,
-  writer: Readonly<WakeflowMaintenanceWriter> | null = null,
+  writer: Readonly<WakeflowArtifactWriterStamp> | null = null,
 ): Readonly<WakeflowMaintenanceExecutionIntent> {
   if (
     request.action !== plan.sharedPreview.action ||

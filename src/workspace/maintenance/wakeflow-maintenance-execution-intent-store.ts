@@ -51,10 +51,8 @@ import {
   wakeflowMaintenanceIntentRef,
 } from "./wakeflow-maintenance-operation-id.js";
 import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
-import {
-  parseWakeflowMaintenanceWriter,
-  type WakeflowMaintenanceWriter,
-} from "./wakeflow-maintenance-writer.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
+import { parseWakeflowMaintenanceWriter } from "./wakeflow-maintenance-writer.js";
 
 /**
  * Wakeflow Workspace / Maintenance：execution intent 的私有物理 store。
@@ -291,7 +289,7 @@ export async function readWakeflowMaintenanceExecutionIntent(
 export async function peekWakeflowMaintenanceIntentWriter(
   root: RootedDirectory,
   operationId: WakeflowMaintenanceOperationId,
-): Promise<Readonly<WakeflowMaintenanceWriter> | null> {
+): Promise<Readonly<WakeflowArtifactWriterStamp> | null> {
   try {
     const resourcePath = wakeflowMaintenanceIntentRef(operationId);
     const node = await resourceNodeOrNull(root, resourcePath);

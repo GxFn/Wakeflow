@@ -57,7 +57,7 @@ import {
   type WakeflowMaintenanceOperationId,
   wakeflowMaintenanceIntentRef,
 } from "./wakeflow-maintenance-operation-id.js";
-import type { WakeflowMaintenanceWriter } from "./wakeflow-maintenance-writer.js";
+import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
   isWakeflowDetachAction,
   type WakeflowStaticMaterializationPreviewRequest,
@@ -89,7 +89,7 @@ export interface WakeflowMaintenanceExecutionTransactionOptions {
    * 写者戳：本进程制品身份的发布版本与 manifest 摘要，由组合根注入，盖在本次事务写出的
    * intent 上。省略或 `null` 即不盖戳（测试构建没有 manifest）。
    */
-  readonly writer?: Readonly<WakeflowMaintenanceWriter> | null;
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 export interface WakeflowMaintenanceExecutionStepReceipt {
@@ -183,8 +183,8 @@ function fail(
  * 说出那一版，让用户用它去恢复。写者戳相同（或两边都没有戳）时不是这种情况，照原来的原因失败。
  */
 function failIfWrittenByAnotherArtifact(
-  written: Readonly<WakeflowMaintenanceWriter> | null,
-  running: Readonly<WakeflowMaintenanceWriter> | null,
+  written: Readonly<WakeflowArtifactWriterStamp> | null,
+  running: Readonly<WakeflowArtifactWriterStamp> | null,
   operationId: WakeflowMaintenanceOperationId,
   cause?: unknown,
 ): void {

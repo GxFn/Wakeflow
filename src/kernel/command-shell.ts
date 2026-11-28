@@ -7,8 +7,11 @@ import {
   RootedDirectoryError,
   type RootedDirectoryOpenOptions,
 } from "../foundation/filesystem/rooted-directory.js";
+import type { UuidV4Factory } from "../foundation/identity/uuid-v4.js";
 import { currentUserHomeDirectory } from "../foundation/node/user-home-directory.js";
+import type { UtcWallClock } from "../foundation/time/wall-clock.js";
 import { fail, toWakeflowError } from "./error.js";
+import type { WakeflowArtifactWriterStamp } from "./wakeflow-artifact-identity.js";
 import { withWorkspaceOperationScope } from "./workspace-operation-scope.js";
 import { assertWithinByteLimit } from "./limits.js";
 import {
@@ -31,9 +34,12 @@ import {
 
 export interface CommandShellSpec<Envelope extends { readonly root: string }, Input, Context> {
   readonly tool: string;
-  /** Maintenance owns its gate; all other mutations enter before loading their context. */
+  /**
+   * 这次调用的工作区范围，只凭准入过的请求判断（不看根）：`read` 不写，其余都是变更。Maintenance owns its
+   * gate; all other mutations enter before loading their context.
+   */
   readonly scope: (
-    binding: Readonly<CommandShellBinding<Envelope, Input>>,
+    request: Readonly<Pick<CommandShellBinding<Envelope, Input>, "envelope" | "input">>,
   ) => "read" | "shared" | "exclusive" | "maintenance";
   /**
    * 用切片自己的 Schema 解析请求；返回信封与切片输入。拿到的是外壳已经被动解析过的 JSON，
@@ -56,38 +62,33 @@ export interface CommandShellSpec<Envelope extends { readonly root: string }, In
 }
 
 /**
- * 三种调用形状共用的注入执行选项。
+ * 一次调用的注入执行选项，三种调用形状与每个工具共用一份（主题 C 批 R）。
  *
- * 这些值与 `clock` 同类：只能由进程内的调用方注入，永远不来自请求、信封或任何
- * 线格式；公共请求里没有、也不会有 `durability` 字段。生产组合根一个都不传，
- * 因此工作区根始终是 `fsync`，工作区下派生出的根也一路继承同一档。
+ * 这些值只能由进程内的调用方注入，永远不来自请求、信封或任何线格式；公共请求里没有、也不会有
+ * `durability` 字段。组合根每次调用给的是取消信号、本进程的写者戳与过期制品守卫，其余只有测试注入：生产
+ * 不传 `durability`，因此工作区根始终是 `fsync`，工作区下派生出的根也一路继承同一档。外壳自己只读
+ * `durability`、`signal` 与 `beforeMutation`；其余原样留给切片。
  */
-export interface CommandShellExecutionOptions {
+export interface CommandExecution {
+  readonly signal?: AbortSignal;
   /** 工作区根这次打开的持久化级别；只有一次性测试工作区才会传 `none`。 */
   readonly durability?: RootedDirectoryDurability;
-  readonly signal?: AbortSignal;
+  readonly clock?: UtcWallClock;
+  /** 测试接缝：固定新生成的标识；生产不传。 */
+  readonly uuidFactory?: UuidV4Factory;
+  /** 本进程的写者戳（C11），盖在这次调用的持久写入上；省略或 null 即不盖戳（测试构建没有 manifest）。 */
+  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
+  /**
+   * 过期制品守卫（裁定 X1）：请求准入之后、打开根之前，范围不是 `read` 时调用一次；它的拒绝是
+   * `WakeflowError`，原样上抛。
+   */
+  readonly beforeMutation?: () => void;
 }
 
 function rootOpenOptions(
-  options: Readonly<CommandShellExecutionOptions>,
+  options: Readonly<CommandExecution>,
 ): Readonly<RootedDirectoryOpenOptions> | undefined {
   return options.durability === undefined ? undefined : { durability: options.durability };
-}
-
-/**
- * 切片把自己的执行选项收窄成调用形状接受的形状。
- *
- * 切片的执行选项还带 `clock`、`signal` 等与内核无关的注入值；这里只取出持久化级别，
- * 缺省就什么都不传，使外壳与生产组合根看到的是同一个"未指定"。
- */
-export function commandShellExecutionOptions(
-  durability: RootedDirectoryDurability | undefined,
-  signal?: AbortSignal,
-): Readonly<CommandShellExecutionOptions> {
-  return Object.freeze({
-    ...(durability === undefined ? {} : { durability }),
-    ...(signal === undefined ? {} : { signal }),
-  });
 }
 
 export interface CommandShellBinding<Envelope, Input> {
@@ -125,6 +126,9 @@ function payloadWithoutRoot(json: JsonValue): JsonValue {
 /**
  * 执行一个公共命令：`admit` 在打开上下文之前做形状特有的纯校验，`body` 在上下文里
  * 执行并返回组装好的公共结果。任何异常都收敛为 `WakeflowError`。
+ *
+ * "这次调用会不会写"只在这里判断一次（裁定 X1）：请求准入之后，`scope` 不是 `read` 就先过
+ * `execution.beforeMutation`，然后才打开工作区根。
  */
 export async function runCommandShell<
   Envelope extends { readonly root: string },
@@ -140,20 +144,22 @@ export async function runCommandShell<
     binding: Readonly<CommandShellBinding<Envelope, Input>>,
     boundary: Readonly<RedactionBoundary>,
   ) => Promise<Result>,
-  options: Readonly<CommandShellExecutionOptions> = {},
+  execution: Readonly<CommandExecution> = {},
 ): Promise<Result> {
   const json = parsePublicRequestJson(value);
   assertWithinByteLimit(json, "publicRequestBytes", "$request");
   const { envelope, input } = spec.parseRequest(json);
   const payload = payloadWithoutRoot(json);
   const requestDigest = computeCanonicalJsonSha256Digest(payload);
+  const mode = spec.scope({ envelope, input });
+  if (mode !== "read") execution.beforeMutation?.();
 
   let workspaceRoot: RootedDirectory;
   try {
     workspaceRoot = await RootedDirectory.open(
       envelope.root,
       "$request.root",
-      rootOpenOptions(options),
+      rootOpenOptions(execution),
     );
   } catch (error: unknown) {
     if (error instanceof RootedDirectoryError) {
@@ -215,14 +221,13 @@ export async function runCommandShell<
       }
       if (bodyFailure !== undefined) throw bodyFailure;
     };
-    const mode = spec.scope(binding);
     if (mode === "read" || mode === "maintenance") await execute();
     else
       await withWorkspaceOperationScope(
         workspaceRoot,
         mode,
         execute,
-        options.signal === undefined ? {} : { signal: options.signal },
+        execution.signal === undefined ? {} : { signal: execution.signal },
       );
   } catch (error: unknown) {
     failure = toWakeflowError(error, "$request");

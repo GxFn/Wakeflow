@@ -2,7 +2,7 @@ import type { WakeflowDurableId } from "../contracts/identity/wakeflow-durable-i
 import type { Sha256Digest } from "../foundation/crypto/sha256.js";
 import type { JsonValue } from "../foundation/data/json-value.js";
 import type { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
-import { runCommandShell, type CommandShellExecutionOptions } from "./command-shell.js";
+import { type CommandExecution, runCommandShell } from "./command-shell.js";
 import { fail } from "./error.js";
 import { deriveDemandCommitId, parseIdempotencyKey } from "./ids.js";
 import { NO_NEXT, type NextProjection } from "./next-projection.js";
@@ -84,11 +84,11 @@ export function bindAppendAtCurrentRevision(
     : binding;
 }
 
-/** 执行一个追加型公共命令；`options` 是注入的执行选项，不是请求的一部分。 */
+/** 执行一个追加型公共命令；`execution` 是注入的执行选项，不是请求的一部分。 */
 export async function runAppendCommand<Input, Context, Outcome, Result>(
   spec: Readonly<AppendCommandSpec<Input, Context, Outcome, Result>>,
   value: unknown,
-  options: Readonly<CommandShellExecutionOptions> = {},
+  execution: Readonly<CommandExecution> = {},
 ): Promise<Result> {
   return runCommandShell<AppendCommandEnvelope, Input, Context, Result>(
     { ...spec, scope: () => "shared" },
@@ -118,6 +118,6 @@ export async function runAppendCommand<Input, Context, Outcome, Result>(
       const next = spec.next === undefined ? NO_NEXT : await spec.next(context, outcome);
       return spec.result(envelope, outcome, next);
     },
-    options,
+    execution,
   );
 }

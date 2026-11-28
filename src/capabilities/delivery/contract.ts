@@ -28,7 +28,7 @@ import {
   type RuntimeJsonSchemaValidator,
 } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
-import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
+import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Delivery：投递切片的公共合同（能力卡 6，ADR-0009，ADR-0012 D1 D2）。
@@ -129,7 +129,7 @@ export const PREPARE_DELIVERY_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_PREPARE_DELIVERY_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_PREPARE_DELIVERY_RESULT_SCHEMA,
   annotations: APPEND_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 export const RECORD_DELIVERY_OUTCOME_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
@@ -147,7 +147,7 @@ export const RECORD_DELIVERY_OUTCOME_TOOL_REGISTRATION = Object.freeze({
     idempotentHint: true,
     openWorldHint: false,
   }),
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
 
 export const REARM_DELIVERY_TOOL_REGISTRATION = Object.freeze({
   name: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
@@ -160,4 +160,4 @@ export const REARM_DELIVERY_TOOL_REGISTRATION = Object.freeze({
   requestSchema: WAKEFLOW_REARM_DELIVERY_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_REARM_DELIVERY_RESULT_SCHEMA,
   annotations: APPEND_ANNOTATIONS,
-} as const) satisfies Readonly<WakeflowToolRegistration>;
+} as const) satisfies Readonly<WakeflowToolCatalogEntry>;

@@ -73,7 +73,7 @@ const SLICE_LEVELS = Object.freeze({
     ["maintenance"],
     ["host"],
   ],
-  application: [["observation"]],
+  application: [["observation"], ["command"]],
 });
 
 module.exports = { LAYER_IMPORTS, SLICE_LEVELS };

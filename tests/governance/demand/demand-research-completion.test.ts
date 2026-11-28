@@ -57,7 +57,7 @@ import { readDemandResultReviewSnapshot } from "../../../src/governance/demand/d
 import { createTaskPackage } from "../../../src/governance/tasking/task-package.js";
 import { deriveNextProjection } from "../../../src/kernel/next-projection.js";
 import { readRequirementClaimState } from "../../../src/governance/ledger/requirement-board.js";
-import { CODEX_OBSERVATION_FACADE } from "../../capabilities/observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { createPreparedWorkspaceStore } from "../../support/prepared-workspace.js";
 import { publishFixtureRequirement } from "../ledger/requirement-package.fixture.js";
@@ -605,7 +605,7 @@ test("research Demand 完成：有 document 证据即完成并归档，终态记
 
   // 同一规则在 status 的归档回执里：route 为 null，归档为 completed，next 同样到此为止。
   const status = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: fixture.root, demandId: fixture.demandId },
     CLOCK,
   );

@@ -2,27 +2,17 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
-import type { PodHostFacade } from "../../../src/capabilities/pod/service.js";
 import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { runGit } from "../../support/git-fixture.js";
 import { createPreparedWorkspaceStore } from "../../support/prepared-workspace.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
 
 /**
  * 退出路径（ADR-0024）的预备工作区：Workspace 旁边有两个产品仓库——ProductA 是 owner-managed，
  * ProductB 是 managed-block（fresh 在它的 `AGENTS.md` 里写了 Codex 的外部指令块）；两个仓库在 primary
- * pod 各有一个产品窗口。链在基线里跑一次，每个测试复制一份隔离副本。
+ * pod 各有一个产品窗口。链在基线里跑一次，每个测试复制一份隔离副本。pod 切片收到的是 Codex 测试宿主
+ * 运行时（`CODEX_TEST_HOST_RUNTIME`：本宿主 Codex 在首位，对端 Claude Code 的数据值随后）。
  */
-
-export const DETACH_POD_FACADE: PodHostFacade = {
-  hostId: "codex",
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  identityProfile: codexWindowHostIdentityProfile,
-  hosts: CODEX_OBSERVATION_FACADE.hosts,
-};
 
 export interface DetachConfigDocument {
   readonly topology: {

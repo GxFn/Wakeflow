@@ -17,7 +17,7 @@ import {
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
 import { startSyncCrashProcess } from "../../support/sync-crash-process.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 /**
  * 级别 2（能力），真实进程：证据记录的 apply 在各个落盘点被 SIGKILL（open-items L10，§13.293）。
@@ -59,7 +59,7 @@ async function settled(call: Promise<Outcome>): Promise<string> {
 async function followStatus(root: string, demandId: string): Promise<readonly string[]> {
   const route: string[] = [];
   for (let step = 0; step < 4; step += 1) {
-    const { next } = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root, demandId });
+    const { next } = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (next.frontier !== "demand-recovery") return route;
     route.push(`${next.suggestedTool}:${next.blockers.join(",")}`);
     if (next.suggestedTool === "wakeflow_maintain_workspace") {
@@ -132,7 +132,7 @@ test("证据 apply 在 Demand 根里的每一次落盘之后被杀：跟着 stat
       seen.push(`${occurrence}: ${route.join(" -> ") || "(nothing pending)"} => ${again}`);
       ok(["recorded", "already-recorded"].includes(again), seen.at(-1));
       // 夹具不是完整初始化的工作区（本地布局等门本来就不过），这里只看与证据和 Demand 根有关的门。
-      const verified = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
+      const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
       deepEqual(
         verified.gates
           .filter((gate) =>

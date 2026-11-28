@@ -16,18 +16,16 @@ import {
   executeStatusRequest,
   executeVerifyRequest,
 } from "../../../src/capabilities/observation/service.js";
-import { executePodRequest, type PodHostFacade } from "../../../src/capabilities/pod/service.js";
+import { executePodRequest } from "../../../src/capabilities/pod/service.js";
 import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { runGit } from "../../support/git-fixture.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -40,12 +38,6 @@ useDisposableDurability();
  */
 
 const CLOCK = { clock: () => parseUtcInstant("2026-09-25T12:00:00.000Z") };
-const CODEX_POD: PodHostFacade = {
-  hostId: "codex",
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  identityProfile: codexWindowHostIdentityProfile,
-  hosts: CODEX_OBSERVATION_FACADE.hosts,
-};
 const NEW_REPOSITORY_ID = "repository_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const NEW_WINDOW_ID = parseWakeflowDurableIdOfKind(
   "window_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -212,7 +204,7 @@ test("reconfigure 新增产品仓库与它的 primary pod 窗口：preview 零�
   );
 
   // 新窗口在 status 里是未登记的 primary pod 窗口，下一步指向它的登记；投影随事务写好，门全过。
-  const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
   const added = status.windows.find((window) => window.windowId === NEW_WINDOW_ID);
   equal(added?.identity, "unregistered");
   equal(added?.projection, "current");
@@ -223,7 +215,7 @@ test("reconfigure 新增产品仓库与它的 primary pod 窗口：preview 零�
     ),
     true,
   );
-  const verify = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+  const verify = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
   deepEqual(
     verify.gates
       .filter((gate) => gate.status !== "pass")
@@ -307,12 +299,16 @@ test("reconfigure 新增仓库的根必须在且是 Git 仓库；给已有仓库
 
   // 有 worktree pod 时：那个 pod 也要为新仓库带产品窗口与 worktree 意图，只给 primary pod 加不成立。
   const intent = { kind: "create", name: "feature-x", idempotencyKey: "pod-1" } as const;
-  const podPreview = await executePodRequest(CODEX_POD, { root, mode: "preview", intent }, CLOCK);
+  const podPreview = await executePodRequest(
+    CODEX_TEST_HOST_RUNTIME,
+    { root, mode: "preview", intent },
+    CLOCK,
+  );
   if (podPreview.kind !== "WakeflowPodPreview" || podPreview.planDigest === null) {
     throw new Error("Expected a ready pod preview.");
   }
   await executePodRequest(
-    CODEX_POD,
+    CODEX_TEST_HOST_RUNTIME,
     { root, mode: "apply", intent, planDigest: podPreview.planDigest },
     CLOCK,
   );
@@ -362,7 +358,7 @@ test("reconfigure 新增 managed-block 仓库：apply 把 Wakeflow 托管块写�
   equal(instruction.includes(REPOSITORY_BLOCK), true);
   equal(instruction.includes("## Wakeflow Repository Instructions"), true);
 
-  const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
   const existing = current.topology.windows.filter((window) => window.role === "product");
   equal(existing.length > 0, true);
   for (const window of existing) {

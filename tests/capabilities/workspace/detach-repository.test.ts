@@ -19,9 +19,9 @@ import {
   planFixtureTargetTask,
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import {
   createDetachFixture,
-  DETACH_POD_FACADE,
   type DetachFixture,
   readDetachConfig,
 } from "./detach-workspace.fixture.js";
@@ -199,7 +199,7 @@ test("detach-repository：正文未知的托管块阻塞 detach-unknown-managed-
 test("detach-repository 与 detach-workspace：含该仓库检出的 worktree pod 未关闭即 detach-pod-open:<podId>", async (t: TestContext) => {
   const fixture = await createDetachFixture(t);
   const podPreview = await executePodRequest(
-    DETACH_POD_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
       mode: "preview",
@@ -211,7 +211,7 @@ test("detach-repository 与 detach-workspace：含该仓库检出的 worktree po
     throw new Error("Expected a ready pod preview.");
   }
   const created = await executePodRequest(
-    DETACH_POD_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
       mode: "apply",

@@ -7,7 +7,7 @@ import { executeDemandCancellationRequest } from "../../../src/capabilities/dema
 import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import {
   applyCompletion,
   applyContinuation,
@@ -69,7 +69,7 @@ test("完成的 recover 等锁期间日志已被收尾、Demand 已续接：拿�
   equal(existsSync(path.join(scenario.workspace, scenario.journal)), false, "日志被写回来了");
   deepEqual(currentNames(scenario, ".retire-"), []);
   equal(await claimStatus(scenario), "claimed");
-  const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, {
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     demandId: scenario.demandId,
   });

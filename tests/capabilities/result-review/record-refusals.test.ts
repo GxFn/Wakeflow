@@ -15,7 +15,6 @@ import {
 } from "../../governance/delivery/test-delivery-workspace.fixture.js";
 import { createImplementationTargetResultReportContentFixture } from "../../governance/result/implementation-target-result-report.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   currentFixtureStreamRevision,
   loadFixtureTaskPackage,
   recordFixtureEvidence,
@@ -25,6 +24,7 @@ import {
   passingStep,
 } from "../../governance/review/controller-test-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 
 useDisposableDurability();
@@ -82,7 +82,7 @@ test("Wakeflow 合成的报告记录读不出时间（注入的时钟失败）�
     );
     await rejects(
       executeTargetResultImportRequest(
-        CODEX_REVIEW_FACADE,
+        CODEX_TEST_HOST_RUNTIME,
         {
           root: fixture.workspacePath,
           demandId: fixture.demandId,

@@ -1,22 +1,15 @@
 import path from "node:path";
-import type {
-  WakeflowConfigModel,
-  WakeflowPresentationLanguage,
-} from "../../configuration/wakeflow-config.js";
+import type { WakeflowPresentationLanguage } from "../../configuration/wakeflow-config.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
-import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
-import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
-import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import type {
   RootedDirectory,
   RootedDirectoryDurability,
 } from "../../foundation/filesystem/rooted-directory.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
-import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import {
   parseUtcInstant,
   type UtcInstant,
@@ -82,11 +75,7 @@ import {
   LedgerAuthorityStoreError,
 } from "../../governance/ledger/ledger-authority-store.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
-import {
-  type ObservationHostAssets,
-  observeHostAssetState,
-  selectObservationHostAssets,
-} from "../../application/observation/workspace-observation.js";
+import { observeHostAssetState } from "../../application/observation/workspace-observation.js";
 import type { TargetResult } from "../../governance/result/target-result.js";
 import {
   deriveTargetResultCallbackStatus,
@@ -122,17 +111,10 @@ import {
   type HelperObservationFileReference,
   readHelperObservationFile,
 } from "../../kernel/helper-observation-file.js";
-import {
-  HOST_HOOK_RECORDS_MAXIMUM,
-  readHostHookObservationRecord,
-  readHostHookObservations,
-} from "../../kernel/hook-observations.js";
+import { readHostHookObservationRecord } from "../../kernel/hook-observations.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import type { NextProjection } from "../../kernel/next-projection.js";
-import {
-  listPodWorktreeReceipts,
-  readPodWorktreeReceipt,
-} from "../../governance/pod/pod-worktree-receipts.js";
+import { listPodWorktreeReceipts } from "../../governance/pod/pod-worktree-receipts.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
 import { countPromptCharacters } from "../../kernel/prompt-digest.js";
 import {
@@ -145,22 +127,16 @@ import {
   type WorkClaim,
 } from "../../governance/delivery/work-claims.js";
 import {
-  configuredWakeflowWorkspaceHostTransport,
-  selectWakeflowWorkspaceHostResourceProfile,
-  type WakeflowWorkspaceHostTransportTable,
-} from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
-import type { WakeflowWindowHostBinding } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
+  resolveWakeflowHostView,
+  type WakeflowHostRuntime,
+  type WakeflowHostView,
+} from "../../workspace/host/wakeflow-host.js";
 import {
-  inspectWakeflowWindowHostBindingInventory,
-  WakeflowWindowHostBindingStoreError,
-} from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
-import type { WakeflowWindowHostIdentityProfile } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
-import {
-  compileWakeflowWindowLaunchIntents,
-  type WakeflowWindowLaunchIntent,
-} from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
-import type { WakeflowWorkspaceHostResourceProfile } from "../../workspace/workspace-host-resource-profile.js";
+  readWakeflowSessionRecords,
+  readWakeflowWindowBinding,
+  resolveWakeflowWindowRoute,
+  type WakeflowWindowRoute,
+} from "../../workspace/host/wakeflow-window-route.js";
 import {
   admitPrepareDeliveryResult,
   admitRearmDeliveryResult,
@@ -189,7 +165,6 @@ import {
   type HookLandingRecord,
   landingSilenceExceeded,
   prepareDependsOnRearm,
-  sendReturnProvesLanding,
 } from "./decide.js";
 import {
   type DeliveryPromptResolvedAuthorityMember,
@@ -209,31 +184,6 @@ import {
  * rearm：同信封新声明新代际。宿主效果始终由 Agent 执行；原始句柄只以摘要出现。
  */
 
-export interface DeliveryHostFacade {
-  readonly hostId: WakeflowHostId;
-  readonly resourceProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
-  /** 多传输宿主的 profile 表（ADR-0025 D1）；准入时按配置选出一份，之后只读选出的 profile。 */
-  readonly transports?: Readonly<WakeflowWorkspaceHostTransportTable> | undefined;
-  readonly identityProfile: Readonly<WakeflowWindowHostIdentityProfile>;
-  /** 本宿主已发布资产的期望（F1）；没有资产面的宿主为 null 或缺省；多传输宿主改用 `transportAssets`。 */
-  readonly assets?: Readonly<ObservationHostAssets> | null;
-  /** 多传输宿主按传输键的资产期望表（ADR-0025 D6），键与 `transports.profiles` 相同；准入时选出一份放进 `assets`。 */
-  readonly transportAssets?:
-    | Readonly<Record<string, Readonly<ObservationHostAssets> | null>>
-    | undefined;
-  /**
-   * 读某窗口当前绑定代际的桌面会话 id（X15）：只有桌面会话传输的定位器给出 `local_<uuid>`，其余为 null。
-   * 由组合根注入（端点切片的定位器存储），缺省即回传段不出 Controller 桌面会话这一行。名字里的 Controller 是
-   * 它最初的用途；许可的 hostAction 也用它读接收窗口自己的 id（X29）。
-   */
-  readonly readControllerDesktopSessionId?: (
-    root: RootedDirectory,
-    windowId: string,
-    bindingId: string,
-    signal: AbortSignal | undefined,
-  ) => Promise<string | null>;
-}
-
 export interface ExecuteDeliveryOptions {
   /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
   readonly durability?: RootedDirectoryDurability;
@@ -246,7 +196,8 @@ export interface ExecuteDeliveryOptions {
 interface SliceContext {
   readonly workspaceRoot: RootedDirectory;
   readonly authority: Readonly<DemandOperationAuthorityContext>;
-  readonly facade: Readonly<DeliveryHostFacade>;
+  /** 这个工作区对本宿主的看法（ADR-0025 D1）：打开上下文时按配置解析一次，之后只读它。 */
+  readonly host: Readonly<WakeflowHostView>;
   readonly options: ExecuteDeliveryOptions;
 }
 
@@ -255,22 +206,8 @@ type DeliveryBearingTarget = Exclude<
   { readonly phase: "planned" | "superseded" }
 >;
 
-interface WindowRoute {
-  readonly binding: Readonly<WakeflowWindowHostBinding>;
-  readonly bindingDigest: Sha256Digest;
-  readonly handleDigest: Sha256Digest;
-  /** 本工作区到达窗口的方式（X29）：选出的宿主画像的启动模板种类，许可的 hostAction 原样给出。 */
-  readonly transport: WakeflowWorkspaceHostResourceProfile["launch"]["kind"];
-  /** 这个窗口在桌面会话传输下的会话 id（X29）：许可的 hostAction 原样给出，其余传输为 null。 */
-  readonly desktopSessionId: string | null;
-  readonly displayTitle: string;
-  readonly configuredPlacement: string;
-  readonly podId: WakeflowDurableId<"pod">;
-  readonly podName: string;
-  readonly podPlacement: "primary" | "worktree";
-  /** worktree pod 产品窗口的检出 realpath（来自回执，只在内存里，从不进入 prompt 或结果）。 */
-  readonly worktreePath: string | null;
-}
+/** 投递切片的路由拒绝都指向点名目标的字段（公共字节自 1.3 起如此）。 */
+const ROUTE_ERROR_PATH = "$request.targetTaskId";
 
 interface CommandOutcome {
   readonly commandResult: Readonly<
@@ -280,7 +217,7 @@ interface CommandOutcome {
 
 interface PermitOutcome extends CommandOutcome {
   readonly envelope: Readonly<DeliveryEnvelope>;
-  readonly route: Readonly<WindowRoute>;
+  readonly route: Readonly<WakeflowWindowRoute>;
   readonly generation: number;
   readonly fence: Readonly<{
     readonly claimId: WakeflowDurableId<"work-claim">;
@@ -300,7 +237,7 @@ interface CallbackPermitOutcome extends CommandOutcome {
   readonly resultDigest: Sha256Digest;
   readonly prompt: string;
   readonly promptDigest: Sha256Digest;
-  readonly route: Readonly<WindowRoute>;
+  readonly route: Readonly<WakeflowWindowRoute>;
   readonly generation: number;
   readonly issuedAt: UtcInstant;
   readonly eventId: WakeflowDurableId<"demand-event">;
@@ -443,31 +380,10 @@ function parseInstant(value: string, path: string): UtcInstant {
 
 // ---- 上下文与路由 ---------------------------------------------------------------
 
-/**
- * ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile 与资产期望（D6）；此后本上下文只读选出的
- * 那份。单传输宿主原样通过。
- */
-function selectFacade(
-  facade: Readonly<DeliveryHostFacade>,
-  model: Readonly<WakeflowConfigModel>,
-): Readonly<DeliveryHostFacade> {
-  if (facade.transports === undefined) return facade;
-  const { transports: _transports, transportAssets, ...rest } = facade;
-  return Object.freeze({
-    ...rest,
-    resourceProfile: selectWakeflowWorkspaceHostResourceProfile(facade, model),
-    assets: selectObservationHostAssets(
-      configuredWakeflowWorkspaceHostTransport(facade, model),
-      facade.assets,
-      transportAssets,
-    ),
-  });
-}
-
 async function openContext(
   workspaceRoot: RootedDirectory,
   envelope: Readonly<AppendCommandEnvelope>,
-  facade: Readonly<DeliveryHostFacade>,
+  runtime: Readonly<WakeflowHostRuntime>,
   options: ExecuteDeliveryOptions,
 ): Promise<SliceContext> {
   try {
@@ -479,7 +395,8 @@ async function openContext(
     return Object.freeze({
       workspaceRoot,
       authority,
-      facade: selectFacade(facade, authority.config.model),
+      // ADR-0025 D1、D6：这个工作区配置的窗口传输决定 profile 与资产期望；此后本上下文只读这一份。
+      host: resolveWakeflowHostView(runtime.current, authority.config.model),
       options,
     });
   } catch (error: unknown) {
@@ -542,134 +459,54 @@ function deliveryTargetOf(
  * 解析出窗口根。配置位置可以是工作区的兄弟目录（`../ProductA`），只数段数会把它算成 `../..`，
  * 任务包与需求包路径就都解析到工作区之外（gate-log §13.134）。
  */
-function workspaceRootFromWindow(context: SliceContext, route: Readonly<WindowRoute>): string {
+function workspaceRootFromWindow(
+  context: SliceContext,
+  route: Readonly<WakeflowWindowRoute>,
+): string {
   const workspaceRoot = context.workspaceRoot.absolutePath;
-  const windowRoot = route.worktreePath ?? path.resolve(workspaceRoot, route.configuredPlacement);
+  const windowRoot =
+    route.worktreePath ?? path.resolve(workspaceRoot, route.intent.root.configuredPlacement);
   const relative = path.relative(windowRoot, workspaceRoot);
   return relative === "" ? "." : relative;
 }
 
-async function readBinding(
-  context: SliceContext,
-  windowId: string,
-): Promise<Readonly<WakeflowWindowHostBinding>> {
-  const binding = await findBinding(context, windowId);
-  if (binding === undefined)
-    fail("precondition-failed", "binding-missing", "$request.targetTaskId");
-  if (binding.hostId !== context.facade.hostId) {
-    fail("precondition-failed", "binding-host", "$request.targetTaskId");
-  }
-  return binding;
-}
-
-async function findBinding(
-  context: SliceContext,
-  windowId: string,
-): Promise<Readonly<WakeflowWindowHostBinding> | undefined> {
-  const { facade, authority } = context;
-  let bindings: readonly Readonly<WakeflowWindowHostBinding>[];
-  try {
-    const storeAuthority = compileWakeflowWindowHostBindingStoreAuthority(
-      authority.config.model,
-      facade.resourceProfile,
-      facade.identityProfile,
-    );
-    bindings = (
-      await inspectWakeflowWindowHostBindingInventory(
-        context.workspaceRoot,
-        storeAuthority,
-        signalOptions(context.options.signal),
-      )
-    ).bindings;
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingStoreError) {
-      fail("precondition-failed", "binding-store", "$request.targetTaskId", { cause: error });
-    }
-    throw error;
-  }
-  return bindings.find((entry) => entry.windowId === windowId);
-}
-
 /**
- * 接收窗口自己的桌面会话 id（X29）：只有本宿主的绑定、且组合根注入了读取端时才读；tmux 定位器读出 null。
- * 许可的 hostAction 带着它，Agent 发送时不必再去翻登记结果。
+ * 窗口的路由：worktree pod 的产品窗口要求 worktree 回执存在且与当前绑定同代（能力卡 6，ADR-0010）；接收
+ * 窗口自己的会话 id（X29）随路由给出，许可的 hostAction 带着它，Agent 发送时不必再去翻登记结果。
  */
-async function windowDesktopSessionIdFor(
+async function loadRoute(
   context: SliceContext,
-  binding: Readonly<WakeflowWindowHostBinding>,
-): Promise<string | null> {
-  const read = context.facade.readControllerDesktopSessionId;
-  if (read === undefined || binding.hostId !== context.facade.hostId) return null;
-  return read(context.workspaceRoot, binding.windowId, binding.bindingId, context.options.signal);
-}
-
-function digestBinding(binding: Readonly<WakeflowWindowHostBinding>): Sha256Digest {
-  return computeCanonicalJsonSha256Digest(parseJsonValue(binding, "$binding"));
-}
-
-async function loadRoute(context: SliceContext, windowId: string): Promise<WindowRoute> {
-  const { facade, authority } = context;
-  const binding = await readBinding(context, windowId);
-  const intent = compileWakeflowWindowLaunchIntents(
-    authority.config.model,
-    facade.resourceProfile,
-  ).intents.find((entry) => entry.windowId === windowId);
-  if (intent === undefined) fail("precondition-failed", "window-unknown", "$request.targetTaskId");
-  return Object.freeze({
-    binding,
-    bindingDigest: digestBinding(binding),
-    handleDigest: computeSha256Digest(encodeUtf8(binding.handle.value, "$handle"), "$handle"),
-    transport: facade.resourceProfile.launch.kind,
-    desktopSessionId: await windowDesktopSessionIdFor(context, binding),
-    displayTitle: intent.displayTitle,
-    configuredPlacement: intent.root.configuredPlacement,
-    podId: intent.podId,
-    podName: intent.podName,
-    podPlacement: intent.podPlacement,
-    worktreePath: await worktreePathFor(context, intent, binding),
-  });
-}
-
-/** worktree pod 的产品窗口：投递准备要求 worktree 回执存在且与当前绑定同代（能力卡 6，ADR-0010）。 */
-async function worktreePathFor(
-  context: SliceContext,
-  intent: Readonly<WakeflowWindowLaunchIntent>,
-  binding: Readonly<WakeflowWindowHostBinding>,
-): Promise<string | null> {
-  if (intent.worktree === null) return null;
-  const receipt = await readPodWorktreeReceipt(
+  windowId: WakeflowDurableId<"window">,
+): Promise<Readonly<WakeflowWindowRoute>> {
+  return resolveWakeflowWindowRoute(
     context.workspaceRoot,
-    context.facade.hostId,
-    intent.podId,
-    intent.worktree.repositoryId,
-    signalOptions(context.options.signal),
+    context.host,
+    context.authority.config.model,
+    windowId,
+    { errorPath: ROUTE_ERROR_PATH, worktree: "required", signal: context.options.signal },
   );
-  if (receipt === null) {
-    fail("precondition-failed", "worktree-receipt-missing", "$request.targetTaskId");
-  }
-  if (receipt.bindingId !== binding.bindingId) {
-    fail("precondition-failed", "worktree-receipt-stale", "$request.targetTaskId");
-  }
-  return receipt.path;
 }
 
 /** Test 窗口以附加目录方式读 pod 的 worktree：每仓库一条相对本窗口根的路径（ADR-0010 D4）。 */
 async function attachedWorktreesFor(
   context: SliceContext,
   taskPackage: Readonly<TaskPackage>,
-  route: Readonly<WindowRoute>,
+  route: Readonly<WakeflowWindowRoute>,
 ): Promise<
   readonly Readonly<{ readonly repositoryId: string; readonly pathFromWindow: string }>[]
 > {
-  if (taskPackage.workType !== "test" || route.podPlacement !== "worktree")
+  if (taskPackage.workType !== "test" || route.intent.podPlacement !== "worktree")
     return Object.freeze([]);
   const receipts = await listPodWorktreeReceipts(
     context.workspaceRoot,
-    context.facade.hostId,
-    route.podId,
+    context.host.hostId,
+    route.intent.podId,
     signalOptions(context.options.signal),
   );
-  const windowRoot = path.resolve(context.workspaceRoot.absolutePath, route.configuredPlacement);
+  const windowRoot = path.resolve(
+    context.workspaceRoot.absolutePath,
+    route.intent.root.configuredPlacement,
+  );
   return Object.freeze(
     receipts.map((receipt) =>
       Object.freeze({
@@ -787,7 +624,7 @@ interface TakenClaim {
 
 async function takeClaim(
   context: SliceContext,
-  route: Readonly<WindowRoute>,
+  route: Readonly<WakeflowWindowRoute>,
   holder: Readonly<{
     readonly demandId: WakeflowDurableId<"demand">;
     readonly targetTaskId: WakeflowDurableId<"target-task">;
@@ -821,7 +658,7 @@ async function takeClaim(
   }
   const claim = createWorkClaim({
     claimId,
-    hostId: context.facade.hostId,
+    hostId: context.host.hostId,
     windowId,
     bindingId: route.binding.bindingId,
     holder,
@@ -845,10 +682,16 @@ async function takeClaim(
 /** 声明与绑定存储各自加锁：取得声明后复核绑定摘要，窗口在检查与声明之间被重绑时拒绝。 */
 async function assertBindingUnchanged(
   context: SliceContext,
-  route: Readonly<WindowRoute>,
+  route: Readonly<WakeflowWindowRoute>,
 ): Promise<void> {
-  const current = await readBinding(context, route.binding.windowId);
-  if (digestBinding(current) !== route.bindingDigest) {
+  const current = await readWakeflowWindowBinding(
+    context.workspaceRoot,
+    context.host,
+    context.authority.config.model,
+    route.binding.windowId,
+    { errorPath: ROUTE_ERROR_PATH, signal: context.options.signal },
+  );
+  if (current.bindingDigest !== route.bindingDigest) {
     fail("precondition-failed", "binding-changed", "$request.targetTaskId");
   }
 }
@@ -1082,7 +925,7 @@ function testContractSection(
 
 interface PromptSources {
   readonly taskPackage: Readonly<TaskPackage>;
-  readonly route: Readonly<WindowRoute>;
+  readonly route: Readonly<WakeflowWindowRoute>;
   /** 阅读顺序里的需求文档：任务包选了 supplement 成员时是它选定的那些，否则是源需求的全部成员。 */
   readonly requirementMembers: readonly Readonly<DeliveryPromptResolvedAuthorityMember>[];
   readonly attachedWorktrees: readonly Readonly<{
@@ -1107,12 +950,12 @@ function renderPrompt(
   }>,
 ): string {
   const { taskPackage, route } = sources;
-  const instructionFile = context.facade.resourceProfile.instructionFileName;
+  const instructionFile = context.host.resourceProfile.instructionFileName;
   const repositoryId =
     taskPackage.workType === "implementation" ? taskPackage.assignment.repositoryId : null;
   return renderDeliveryPortablePrompt({
     language: input.language,
-    displayTitle: route.displayTitle,
+    displayTitle: route.intent.displayTitle,
     taskPackage,
     authored: {
       goal: input.authored.goal,
@@ -1121,7 +964,7 @@ function renderPrompt(
     },
     identity: {
       demandId: taskPackage.demandId,
-      podId: `${route.podName} (${route.podId})`,
+      podId: `${route.intent.podName} (${route.intent.podId})`,
       windowId: route.binding.windowId,
       repositoryId,
       bindingId: route.binding.bindingId,
@@ -1131,7 +974,7 @@ function renderPrompt(
         path.relative(
           context.workspaceRoot.absolutePath,
           route.worktreePath ??
-            path.resolve(context.workspaceRoot.absolutePath, route.configuredPlacement),
+            path.resolve(context.workspaceRoot.absolutePath, route.intent.root.configuredPlacement),
         ) || ".",
       workspaceRootFromWindow: workspaceRootFromWindow(context, route),
       attachedWorktrees: sources.attachedWorktrees,
@@ -1201,7 +1044,7 @@ async function rejectedTargetRoute(
   target: Readonly<DemandTargetTaskState>,
   workType: "implementation" | "test",
   taskPackage: Readonly<TaskPackage>,
-): Promise<Readonly<{ route: Readonly<WindowRoute> | null; bindingReplaced: boolean }>> {
+): Promise<Readonly<{ route: Readonly<WakeflowWindowRoute> | null; bindingReplaced: boolean }>> {
   if (
     !prepareDependsOnRearm(workType, target.phase) ||
     target.phase === "planned" ||
@@ -1219,9 +1062,9 @@ async function rejectedTargetRoute(
 /** 准入之后的路由：发送前被拒的目标在判断阻塞项时已经读过，别的阶段到这里才读。 */
 async function admittedRoute(
   context: SliceContext,
-  known: Readonly<WindowRoute> | null,
+  known: Readonly<WakeflowWindowRoute> | null,
   taskPackage: Readonly<TaskPackage>,
-): Promise<Readonly<WindowRoute>> {
+): Promise<Readonly<WakeflowWindowRoute>> {
   return known ?? loadRoute(context, taskPackage.assignment.windowId);
 }
 
@@ -1345,7 +1188,7 @@ async function executePrepare(
 
 /**
  * F1（ADR-0020 决定 1 的 B 类）：许可一经签发，Controller 就会免提示运行已发布的窗口传输助手去投递，所以
- * 签发前由服务器核对本宿主已发布资产的字节——准入时按配置的传输选出的那组期望（ADR-0025 D6：状态栏可选，
+ * 签发前由服务器核对本宿主已发布资产的字节——按配置的传输选出的那组期望（ADR-0025 D6：状态栏可选，
  * 伴随的助手必在）。字节不是制品的就拒绝——被改写的助手不该跑；对账会重新发布它。只核对投递窗口所在宿主
  * 就是本宿主的情形。
  *
@@ -1354,14 +1197,14 @@ async function executePrepare(
  */
 async function assertHostAssetsCurrent(
   context: SliceContext,
-  route: WindowRoute,
+  route: Readonly<WakeflowWindowRoute>,
   requestPath = "$request.targetTaskId",
 ): Promise<void> {
-  const assets = context.facade.assets ?? null;
-  if (assets === null || route.binding.hostId !== context.facade.hostId) return;
+  const assets = context.host.transport.assets;
+  if (assets === null || route.binding.hostId !== context.host.hostId) return;
   const observed = await observeHostAssetState(
     context.workspaceRoot,
-    context.facade.hostId,
+    context.host.hostId,
     assets,
     context.options.signal,
   );
@@ -1428,7 +1271,7 @@ async function prepareSources(
   repository: DemandEventSourcingRepository,
   target: Readonly<DemandTargetTaskState>,
   taskPackage: Readonly<TaskPackage>,
-  route: Readonly<WindowRoute>,
+  route: Readonly<WakeflowWindowRoute>,
   binding: Readonly<AppendCommandBinding>,
 ): Promise<PrepareSources> {
   const signal = context.options.signal;
@@ -1540,7 +1383,7 @@ function createEnvelope(
   facts: Readonly<{
     readonly deliveryId: WakeflowDurableId<"target-delivery">;
     readonly taskPackage: Readonly<TaskPackage>;
-    readonly route: Readonly<WindowRoute>;
+    readonly route: Readonly<WakeflowWindowRoute>;
     readonly portablePrompt: string;
     readonly expectedStreamRevision: number;
     readonly preparedAt: UtcInstant;
@@ -1640,7 +1483,7 @@ function permitBody(
         effect: "send-prompt-to-window",
         hostId: route.binding.hostId,
         windowId: route.binding.windowId,
-        displayTitle: route.displayTitle,
+        displayTitle: route.intent.displayTitle,
         bindingId: route.binding.bindingId,
         handleDigest: route.handleDigest,
         transport: route.transport,
@@ -1711,7 +1554,7 @@ function callbackPermitBody(
         effect: "send-prompt-to-window",
         hostId: route.binding.hostId,
         windowId: route.binding.windowId,
-        displayTitle: route.displayTitle,
+        displayTitle: route.intent.displayTitle,
         bindingId: route.binding.bindingId,
         handleDigest: route.handleDigest,
         transport: route.transport,
@@ -1765,7 +1608,7 @@ function rearmResult(
 
 /** 执行一次 `wakeflow_prepare_delivery`。 */
 export async function executePrepareDeliveryRequest(
-  facade: Readonly<DeliveryHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteDeliveryOptions = {},
 ): Promise<PrepareDeliveryResult> {
@@ -1788,7 +1631,7 @@ export async function executePrepareDeliveryRequest(
           }),
         });
       },
-      open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, facade, options),
+      open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, host, options),
       close: closeContext,
       privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
       execute: (context, input, binding) =>
@@ -1935,7 +1778,7 @@ async function resolveOutcomeObservation(
   const path = "$request.outcome";
   const content = await readHelperObservationFile(
     context.workspaceRoot,
-    context.facade.hostId,
+    context.host.hostId,
     observation.outcomeFile,
     path,
     context.options.signal,
@@ -1964,24 +1807,20 @@ async function resolveOutcomeObservation(
   return inlineOutcomeObservation(admitted, path);
 }
 
+/** 目标会话的落地记录：共享的会话读取（全量上限、读不出即证据作废），映射成投递要看的那几项。 */
 async function sessionRecords(
   context: SliceContext,
   sessionId: string,
   since: UtcInstant,
 ): Promise<readonly SessionLandingRecord[]> {
-  // A session's retained records easily exceed the default page: query the full bound, and
-  // let only unreadable record candidates (never foreign file names) void the evidence.
-  const query = { sessionId, since, limit: HOST_HOOK_RECORDS_MAXIMUM };
-  const inventory = await readHostHookObservations(
+  const records = await readWakeflowSessionRecords(
     context.workspaceRoot,
-    context.facade.hostId,
-    query,
-    signalOptions(context.options.signal),
+    context.host.hostId,
+    sessionId,
+    since,
+    context.options.signal,
   );
-  if (!inventory.complete) fail("io-failure", "observation-query-incomplete", "$observations");
-  if (inventory.unreadable > 0)
-    fail("io-failure", "observation-query-unavailable", "$observations");
-  return inventory.records.map((record) =>
+  return records.map((record) =>
     Object.freeze({
       recordId: record.recordId,
       promptDigest: record.promptDigest,
@@ -1996,10 +1835,10 @@ async function sessionRecords(
 
 /** 启动要求的模式：配置覆盖按选出 profile 的宿主键读取，再落到 profile 的启动模板（X4）。 */
 function expectedPermissionMode(context: SliceContext): string | null {
-  const launch = context.authority.config.model.hosts[context.facade.hostId]?.launch;
+  const launch = context.authority.config.model.hosts[context.host.hostId]?.launch;
   const configured =
     launch !== undefined && "permissionMode" in launch ? launch.permissionMode : undefined;
-  return expectedLaunchPermissionMode(context.facade.resourceProfile, configured);
+  return expectedLaunchPermissionMode(context.host.resourceProfile, configured);
 }
 
 /** 处置引用的落地记录若报告了与启动要求不同的模式，就在窗口上记一条阻塞（X4）；处置本身不变。 */
@@ -2047,7 +1886,7 @@ async function replayLandingFindings(
   try {
     read = await readHostHookObservationRecord(
       context.workspaceRoot,
-      context.facade.hostId,
+      context.host.hostId,
       hookRecordId,
       signalOptions(context.options.signal),
     );
@@ -2164,7 +2003,7 @@ function decideOutcome(
   const resolution = input.resolution;
   const landing = records.filter((record) => record.event === "user-prompt-submit");
   return deriveDeliveryDisposition({
-    sendReturnProvesLanding: sendReturnProvesLanding(context.facade.resourceProfile),
+    sendReturnProvesLanding: context.host.transport.landingEvidence === "send-return",
     attempt: {
       status: input.attempt.status,
       evidenceDigest: input.attempt.evidenceDigest ?? null,
@@ -2416,7 +2255,7 @@ function outcomeResult(
 
 /** 执行一次 `wakeflow_record_delivery_outcome`。 */
 export async function executeRecordDeliveryOutcomeRequest(
-  facade: Readonly<DeliveryHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteDeliveryOptions = {},
 ): Promise<RecordDeliveryOutcomeResult> {
@@ -2445,7 +2284,7 @@ export async function executeRecordDeliveryOutcomeRequest(
           }),
         });
       },
-      open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, facade, options),
+      open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, host, options),
       close: closeContext,
       privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
       execute: (context, input, binding) =>
@@ -2706,7 +2545,7 @@ async function executeRearm(
 
 /** 执行一次 `wakeflow_rearm_delivery`。 */
 export async function executeRearmDeliveryRequest(
-  facade: Readonly<DeliveryHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteDeliveryOptions = {},
 ): Promise<RearmDeliveryResult> {
@@ -2725,7 +2564,7 @@ export async function executeRearmDeliveryRequest(
           input: Object.freeze({ deliveryId: request.deliveryId }),
         });
       },
-      open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, facade, options),
+      open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, host, options),
       close: closeContext,
       privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
       execute: (context, input, binding) =>

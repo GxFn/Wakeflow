@@ -4,61 +4,38 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
-  type DeliveryHostFacade,
   executePrepareDeliveryRequest,
   executeRearmDeliveryRequest,
   executeRecordDeliveryOutcomeRequest,
 } from "../../../src/capabilities/delivery/service.js";
-import {
-  executeWindowBindingRequest,
-  type WindowBindingHostFacade,
-} from "../../../src/capabilities/endpoint/service.js";
-import {
-  executeStatusRequest,
-  type ObservationHostFacade,
-} from "../../../src/capabilities/observation/service.js";
+import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
+import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import type { PortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { computeDeliveryPromptDigest } from "../../../src/governance/delivery/delivery-envelope.js";
 import {
   CLAUDE_CODE_DESKTOP_ASSET_CONTENT,
-  CLAUDE_CODE_DESKTOP_ASSET_DIGEST,
   CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME,
   CLAUDE_CODE_DESKTOP_ASSET_REF,
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
+import { CLAUDE_CODE_HOST } from "../../../src/hosts/claude-code/claude-code-host.js";
 import {
   CLAUDE_CODE_STATUSLINE_ASSET_CONTENT,
-  CLAUDE_CODE_STATUSLINE_ASSET_DIGEST,
-  CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME,
   CLAUDE_CODE_STATUSLINE_ASSET_REF,
 } from "../../../src/hosts/claude-code/claude-code-statusline-asset.js";
 import {
-  CLAUDE_CODE_LOCAL_SETTINGS_REF,
-  CLAUDE_CODE_STATUSLINE_SETTINGS_KEY,
-  claudeCodeStatuslineEntryIsWakeflows,
-  claudeCodeStatuslineSettingsEntry,
-} from "../../../src/hosts/claude-code/claude-code-statusline-settings-operation.js";
-import {
   CLAUDE_CODE_TMUX_ASSET_CONTENT,
-  CLAUDE_CODE_TMUX_ASSET_DIGEST,
   CLAUDE_CODE_TMUX_ASSET_FILE_NAME,
   CLAUDE_CODE_TMUX_ASSET_REF,
 } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
-import { claudeCodeWindowHostIdentityProfile } from "../../../src/hosts/claude-code/claude-code-window-host-identity-profile.js";
-import {
-  renderClaudeCodeWindowLaunchInstructions,
-  renderClaudeCodeWindowLaunchValues,
-} from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
-import { claudeCodeWindowTransportTable } from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
-import {
-  claudeCodeWorkspaceHostResourceProfile,
-  claudeCodeWorkspaceHostTransportTable,
-} from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
+import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
+import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { workClaimRef } from "../../../src/kernel/layout.js";
 import { countPromptCharacters } from "../../../src/kernel/prompt-digest.js";
+import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
 import { compileWakeflowWindowLaunchIntents } from "../../../src/workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { publishFreshWakeflowWindowRuntime } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-fresh-publication.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
@@ -70,17 +47,22 @@ import {
   type TargetTaskPlanningWorkspaceFixture,
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import {
+  CLAUDE_CODE_TEST_HOST_RUNTIME,
+  withCurrentHost,
+  withCurrentTransport,
+} from "../../support/host-runtimes.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 
 useDisposableDurability();
 
 /**
- * delivery 切片的宿主资产前置（第 2 级，能力；能力卡 6 §6.2 F1，open-items W16）：Claude 宿主的
- * facade 带已发布资产的期望，许可一经签发 Controller 就会免提示运行窗口传输助手，所以每一条"发出许可"
+ * delivery 切片的宿主资产前置（第 2 级，能力；能力卡 6 §6.2 F1，open-items W16）：Claude 宿主值的每种
+ * 传输带已发布资产的期望，许可一经签发 Controller 就会免提示运行窗口传输助手，所以每一条"发出许可"
  * 的路径——新 prepare、prepare 的同键重放、rearm 换代、rearm 的同键重放——都在取得路由之后、追加或
  * 取声明之前核对状态栏资产与助手的字节；漂移即 `host-asset-drift[:<companion>]`，字节恢复后同一路径
  * 照常签发。结局记录不发出许可，不受资产状态影响。期望按配置的传输选出（ADR-0025 D6）：只有助手的期望
- * （桌面传输）不核对状态栏。Codex 没有资产面（facade 不带 assets），
+ * （桌面传输）不核对状态栏。Codex 没有资产面（它的传输条目 `assets` 为 null），
  * service.test.ts 里的 Codex 路径在没有任何资产的树上通过，就是它不受此前置约束的证明。
  *
  * 同一份 Claude 投递夹具也覆盖落地时的模式证据（open-items X4）：目标会话的 user-prompt-submit 记录报告的权限模式
@@ -88,78 +70,37 @@ useDisposableDurability();
  * `permission-mode-mismatch:<windowId>`，同键重放照报；模式相同或记录没带模式的判定在 decide.test.ts。
  */
 
-/** tmux 传输的资产期望：状态栏资产、它的设置条目与伴随的 tmux 助手（§13.117 D4）。 */
-const CLAUDE_TMUX_HOST_ASSETS = Object.freeze({
-  statusline: Object.freeze({
-    fileName: CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME,
-    digest: CLAUDE_CODE_STATUSLINE_ASSET_DIGEST,
-    settings: Object.freeze({
-      path: CLAUDE_CODE_LOCAL_SETTINGS_REF,
-      key: CLAUDE_CODE_STATUSLINE_SETTINGS_KEY,
-      expectedEntry: claudeCodeStatuslineSettingsEntry,
-      ownsEntry: claudeCodeStatuslineEntryIsWakeflows,
-    }),
-  }),
-  companions: Object.freeze([
-    Object.freeze({
-      fileName: CLAUDE_CODE_TMUX_ASSET_FILE_NAME,
-      digest: CLAUDE_CODE_TMUX_ASSET_DIGEST,
-    }),
-  ]),
-});
-
-/** 桌面传输的资产期望：只有桌面助手，没有状态栏与它的设置条目（ADR-0025 D6）。 */
-const CLAUDE_DESKTOP_HOST_ASSETS = Object.freeze({
-  statusline: null,
-  companions: Object.freeze([
-    Object.freeze({
-      fileName: CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME,
-      digest: CLAUDE_CODE_DESKTOP_ASSET_DIGEST,
-    }),
-  ]),
-});
+/**
+ * 与 Claude Code 组合根一致的宿主运行时：两种传输各带自己的资产期望（F1；ADR-0025 D1、D6），切片按工作区
+ * 配置解析出一种——夹具配置没有声明传输，解析出的是 tmux 的那种（状态栏资产、它的设置条目与 tmux 助手，
+ * §13.117 D4），许可签发前核对它的字节。
+ */
+const CLAUDE_DELIVERY_HOST = CLAUDE_CODE_TEST_HOST_RUNTIME;
 
 /**
- * 与 Claude Code 组合根一致的投递 facade：profile 表与按传输的资产期望表（F1；ADR-0025 D1、D6），切片准入时
- * 按工作区配置选出一份——夹具配置没有声明传输，选出的是 tmux 的那份，许可签发前核对它的字节。
+ * 解析出的期望只有助手、没有状态栏的运行时（桌面传输的资产形状，ADR-0025 D6）。共享代码只读解析出的传输
+ * 条目、不认识键的含义，所以这里把夹具配置解析出的缺省（tmux）条目的资产换成桌面传输的期望；配置按
+ * `windowTransport` 选传输的路径由观察与维护的测试（workspace-observation、maintain-workspace-window-transport）
+ * 覆盖。
  */
-const CLAUDE_DELIVERY_FACADE: Readonly<DeliveryHostFacade> & Readonly<WindowBindingHostFacade> =
-  Object.freeze({
-    hostId: "claude-code" as const,
-    resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-    transports: claudeCodeWindowTransportTable,
-    identityProfile: claudeCodeWindowHostIdentityProfile,
-    renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
-    transportAssets: Object.freeze({
-      tmux: CLAUDE_TMUX_HOST_ASSETS,
-      desktop: CLAUDE_DESKTOP_HOST_ASSETS,
-    }),
-  });
+const CLAUDE_HELPER_ONLY_DELIVERY_HOST = withCurrentTransport(
+  CLAUDE_CODE_TEST_HOST_RUNTIME,
+  "tmux",
+  {
+    assets: CLAUDE_CODE_HOST.transports.desktop.assets,
+  },
+);
 
 /**
- * 选出的期望只有助手、没有状态栏的门面（桌面传输的资产形状，ADR-0025 D6）。共享层只按传输键索引期望表、
- * 不认识键的含义，所以这里把夹具配置选中的缺省键映射到桌面传输的期望；配置按 `windowTransport` 选键的路径
- * 由观察与维护的测试（workspace-observation、maintain-workspace-window-transport）覆盖。
+ * 只读本宿主的观察运行时，带启动取值渲染器：status 能把会话报告的权限模式与启动要求的模式对照（X4）。没有
+ * 对端宿主，本宿主的条目不带资产期望（只看会话事实）。
  */
-const CLAUDE_HELPER_ONLY_DELIVERY_FACADE: Readonly<DeliveryHostFacade> = Object.freeze({
-  ...CLAUDE_DELIVERY_FACADE,
-  transportAssets: Object.freeze({
-    [claudeCodeWorkspaceHostTransportTable.defaultTransport]: CLAUDE_DESKTOP_HOST_ASSETS,
-  }),
-});
-
-/** 只读本宿主的观察门面，带启动取值渲染器：status 能把会话报告的权限模式与启动要求的模式对照（X4）。 */
-const CLAUDE_STATUS_FACADE: Readonly<ObservationHostFacade> = Object.freeze({
-  hostId: "claude-code" as const,
-  hosts: Object.freeze([
-    Object.freeze({
-      hostId: "claude-code" as const,
-      resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-      identityProfile: claudeCodeWindowHostIdentityProfile,
-      statuslineAsset: null,
-      renderLaunchValues: renderClaudeCodeWindowLaunchValues,
-    }),
-  ]),
+const CLAUDE_STATUS_HOST: Readonly<WakeflowHostRuntime> = Object.freeze({
+  ...withCurrentHost(
+    withCurrentTransport(CLAUDE_CODE_TEST_HOST_RUNTIME, "tmux", { assets: null }),
+    { renderLaunchValues: renderClaudeCodeWindowLaunchValues },
+  ),
+  peers: Object.freeze([]),
 });
 
 const CLAUDE_SESSION_ID = "c1a0dec0-de00-4000-8000-0000000000c1";
@@ -236,7 +177,7 @@ async function registerClaudeRoute(
     recordedAt: SESSION_STARTED_AT,
   });
   const registration = await executeWindowBindingRequest(
-    CLAUDE_DELIVERY_FACADE,
+    CLAUDE_DELIVERY_HOST,
     {
       root: fixture.workspacePath,
       operation: "register",
@@ -304,10 +245,10 @@ function claimPath(fixture: Readonly<ClaudeDeliveryFixture>): string {
 
 async function prepare(
   fixture: Readonly<ClaudeDeliveryFixture>,
-  facade: Readonly<DeliveryHostFacade> = CLAUDE_DELIVERY_FACADE,
+  host: Readonly<WakeflowHostRuntime> = CLAUDE_DELIVERY_HOST,
 ) {
   return executePrepareDeliveryRequest(
-    facade,
+    host,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
@@ -328,7 +269,7 @@ async function recordRejected(
   expectedStreamRevision: number,
 ) {
   return executeRecordDeliveryOutcomeRequest(
-    CLAUDE_DELIVERY_FACADE,
+    CLAUDE_DELIVERY_HOST,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
@@ -350,7 +291,7 @@ async function rearm(
   expectedStreamRevision: number,
 ) {
   return executeRearmDeliveryRequest(
-    CLAUDE_DELIVERY_FACADE,
+    CLAUDE_DELIVERY_HOST,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
@@ -451,7 +392,7 @@ test("只有助手的资产期望（桌面传输的形状，ADR-0025 D6）：许
   const fixture = await createClaudeDeliveryFixture();
   try {
     const helper = workspaceFile(fixture, CLAUDE_CODE_DESKTOP_ASSET_REF);
-    const helperOnly = CLAUDE_HELPER_ONLY_DELIVERY_FACADE;
+    const helperOnly = CLAUDE_HELPER_ONLY_DELIVERY_HOST;
     await rejects(
       prepare(fixture, helperOnly),
       rejectedByHostAsset(
@@ -482,24 +423,27 @@ test("只有助手的资产期望（桌面传输的形状，ADR-0025 D6）：许
   }
 });
 
-test("许可的 hostAction 带传输与接收窗口的桌面会话 id（open-items X29）：tmux 传输没有 id；组合根注入了定位器读取端时原样给出，重发的许可相同", async () => {
+test("许可的 hostAction 带传输与接收窗口的桌面会话 id（open-items X29）：tmux 传输没有 id；传输端口从接收窗口当前绑定代际的定位记录给出 id 时原样给出，重发的许可相同", async () => {
   const fixture = await createClaudeDeliveryFixture();
   try {
     materializeClaudeAssets(fixture);
     const desktopSessionId = "local_0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f";
     const asked: string[] = [];
-    const withReader: Readonly<DeliveryHostFacade> = Object.freeze({
-      ...CLAUDE_DELIVERY_FACADE,
-      readControllerDesktopSessionId: async (_root: unknown, windowId: string) => {
-        asked.push(windowId);
-        return windowId === fixture.windowId ? desktopSessionId : null;
-      },
+    const tmuxPort = CLAUDE_CODE_HOST.transports.tmux.port;
+    const withReader = withCurrentTransport(CLAUDE_DELIVERY_HOST, "tmux", {
+      port: Object.freeze({
+        ...tmuxPort,
+        sessionIdOf: (locator: Parameters<typeof tmuxPort.sessionIdOf>[0]) => {
+          asked.push(locator.windowId);
+          return locator.windowId === fixture.windowId ? desktopSessionId : null;
+        },
+      }),
     });
     const prepared = await prepare(fixture, withReader);
     equal(prepared.permit.hostAction.transport, "tmux-session");
     equal(prepared.permit.hostAction.desktopSessionId, desktopSessionId);
     equal(asked.includes(fixture.windowId), true, "the recipient window's locator was read");
-    // 没有读取端的门面（tmux 的常态）：同键重放，id 为 null，其余不变。
+    // tmux 传输自己的端口（定位是 pane 坐标，没有会话 id）：同键重放，id 为 null，其余不变。
     const replayed = await prepare(fixture);
     equal(replayed.status, "idempotent");
     equal(replayed.permit.hostAction.transport, "tmux-session");
@@ -526,7 +470,7 @@ test("落地记录报告的模式与选出 profile 要求的不同（open-items 
     });
     const record = () =>
       executeRecordDeliveryOutcomeRequest(
-        CLAUDE_DELIVERY_FACADE,
+        CLAUDE_DELIVERY_HOST,
         {
           root: fixture.workspacePath,
           demandId: fixture.demandId,
@@ -568,7 +512,7 @@ test("落地记录报告的模式与选出 profile 要求的不同（open-items 
 
     // 同一件事 status 也看得见（1.3.0 批 2）：窗口的会话事实给出两个模式，nextActions 列出这个窗口。
     const status = await executeStatusRequest(
-      CLAUDE_STATUS_FACADE,
+      CLAUDE_STATUS_HOST,
       { root: fixture.workspacePath },
       { durability: DISPOSABLE_WORKSPACE_DURABILITY, clock: () => OUTCOME_AT },
     );

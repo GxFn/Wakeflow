@@ -3,14 +3,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import {
-  executeWindowBindingRequest,
-  type WindowBindingHostFacade,
-} from "../../../src/capabilities/endpoint/service.js";
+import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
 import {
   executeStatusRequest,
   executeVerifyRequest,
-  type ObservationHostFacade,
 } from "../../../src/capabilities/observation/service.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../../src/configuration/wakeflow-config-document.js";
@@ -22,39 +18,21 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   CLAUDE_CODE_DESKTOP_ASSET_DIGEST,
-  CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME,
   CLAUDE_CODE_DESKTOP_ASSET_REF,
   WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
 import { WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
 import {
-  CLAUDE_CODE_STATUSLINE_ASSET_DIGEST,
-  CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME,
-} from "../../../src/hosts/claude-code/claude-code-statusline-asset.js";
-import {
   CLAUDE_CODE_LOCAL_SETTINGS_REF,
   CLAUDE_CODE_STATUSLINE_SETTINGS_KEY,
   claudeCodeStatuslineEntryIsWakeflows,
-  claudeCodeStatuslineSettingsEntry,
 } from "../../../src/hosts/claude-code/claude-code-statusline-settings-operation.js";
-import {
-  CLAUDE_CODE_TMUX_ASSET_DIGEST,
-  CLAUDE_CODE_TMUX_ASSET_FILE_NAME,
-  WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
-} from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
-import { claudeCodeWindowHostIdentityProfile } from "../../../src/hosts/claude-code/claude-code-window-host-identity-profile.js";
-import { renderClaudeCodeWindowLaunchInstructions } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
-import { claudeCodeTmuxWindowTransportPort } from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
-import {
-  claudeCodeWorkspaceHostResourceProfile,
-  claudeCodeWorkspaceHostTransportTable,
-} from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
+import { WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { runGit } from "../../support/git-fixture.js";
+import { CLAUDE_CODE_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { disposableRoot } from "../../support/temp-root.js";
 
 useDisposableDurability();
@@ -68,61 +46,11 @@ useDisposableDurability();
  * 之后的 reconcile 零步。活动 Demand 与未关闭的 worktree pod 以 `transport-change-*` 阻塞，与退出路径同形。
  */
 
-const CLAUDE_TMUX: WindowBindingHostFacade = {
-  hostId: "claude-code",
-  resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-  windowTransport: claudeCodeTmuxWindowTransportPort,
-  identityProfile: claudeCodeWindowHostIdentityProfile,
-  renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
-};
-
-/** 与 Claude Code 组合根一致的观察 facade：本宿主按传输给 profile 表与资产期望表。 */
-const CLAUDE_OBSERVATION_FACADE: Readonly<ObservationHostFacade> = Object.freeze({
-  hostId: "claude-code" as const,
-  hosts: Object.freeze([
-    Object.freeze({
-      hostId: "claude-code" as const,
-      resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-      transports: claudeCodeWorkspaceHostTransportTable,
-      identityProfile: claudeCodeWindowHostIdentityProfile,
-      transportAssets: Object.freeze({
-        tmux: Object.freeze({
-          statusline: Object.freeze({
-            fileName: CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME,
-            digest: CLAUDE_CODE_STATUSLINE_ASSET_DIGEST,
-            settings: Object.freeze({
-              path: CLAUDE_CODE_LOCAL_SETTINGS_REF,
-              key: CLAUDE_CODE_STATUSLINE_SETTINGS_KEY,
-              expectedEntry: claudeCodeStatuslineSettingsEntry,
-              ownsEntry: claudeCodeStatuslineEntryIsWakeflows,
-            }),
-          }),
-          companions: Object.freeze([
-            Object.freeze({
-              fileName: CLAUDE_CODE_TMUX_ASSET_FILE_NAME,
-              digest: CLAUDE_CODE_TMUX_ASSET_DIGEST,
-            }),
-          ]),
-        }),
-        desktop: Object.freeze({
-          statusline: null,
-          companions: Object.freeze([
-            Object.freeze({
-              fileName: CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME,
-              digest: CLAUDE_CODE_DESKTOP_ASSET_DIGEST,
-            }),
-          ]),
-        }),
-      }),
-    }),
-    Object.freeze({
-      hostId: "codex" as const,
-      resourceProfile: codexWorkspaceHostResourceProfile,
-      identityProfile: codexWindowHostIdentityProfile,
-      statuslineAsset: null,
-    }),
-  ]),
-});
+/**
+ * 与 Claude Code 组合根一致的宿主运行时：本宿主两种传输各带 profile 与资产期望，按工作区配置解析出一种——登记时
+ * 配置还是缺省的 tmux，换传输之后观察解析出桌面。
+ */
+const CLAUDE_HOST = CLAUDE_CODE_TEST_HOST_RUNTIME;
 
 const SESSION_ID = "5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a";
 
@@ -202,7 +130,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
     recordedAt: parseUtcInstant("2026-11-01T09:58:00.000Z"),
   });
   const registered = await executeWindowBindingRequest(
-    CLAUDE_TMUX,
+    CLAUDE_HOST,
     {
       root,
       operation: "register",
@@ -298,7 +226,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
   }
 
   // status：每个窗口未登记（由 Controller 按新助手开窗），宿主资产按桌面期望 current。
-  const status = await executeStatusRequest(CLAUDE_OBSERVATION_FACADE, { root });
+  const status = await executeStatusRequest(CLAUDE_HOST, { root });
   deepEqual(
     status.windows.map((window) => window.identity),
     ["unregistered", "unregistered", "unregistered", "unregistered"],
@@ -312,7 +240,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
   );
 
   // verify 按桌面期望读资产与本地布局：tmux 时期留在 `.wakeflow-local` 的助手与状态栏资产不算漂移。
-  const verified = await executeVerifyRequest(CLAUDE_OBSERVATION_FACADE, { root });
+  const verified = await executeVerifyRequest(CLAUDE_HOST, { root });
   const gateOf = (name: string) => verified.gates.find((gate) => gate.name === name);
   equal(
     gateOf("host-settings-assets")?.status,

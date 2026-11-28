@@ -13,7 +13,6 @@ import {
   type TmuxPaneObservation,
 } from "../../../src/hosts/claude-code/claude-code-tmux-pane-classification.js";
 import {
-  claudeCodeDesktopSessionIdOf,
   claudeCodeDesktopWindowTransportPort,
   claudeCodeTmuxWindowTransportPort,
 } from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
@@ -341,10 +340,11 @@ test("不是本传输的观察、另一种传输留下的定位、没有绑定�
   });
 });
 
-test("定位记录里的桌面会话 id：只有桌面记录给得出", () => {
-  equal(claudeCodeDesktopSessionIdOf(locator("desktop")), DESKTOP_SESSION_ID);
-  equal(claudeCodeDesktopSessionIdOf(locator("tmux")), null);
-  equal(claudeCodeDesktopSessionIdOf(null), null);
+test("定位记录里的会话 id：只有桌面端口从桌面记录给得出；tmux 端口从哪种记录都给不出", () => {
+  equal(DESKTOP.sessionIdOf(locator("desktop")), DESKTOP_SESSION_ID);
+  equal(DESKTOP.sessionIdOf(locator("tmux")), null);
+  equal(TMUX.sessionIdOf(locator("tmux")), null);
+  equal(TMUX.sessionIdOf(locator("desktop")), null);
 });
 
 test("tmux pane 分类按固定顺序判定，只有 live 可派发", () => {

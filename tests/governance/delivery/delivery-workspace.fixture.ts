@@ -5,7 +5,6 @@ import type {
   RecordDeliveryOutcomeResult,
 } from "../../../src/capabilities/delivery/contract.js";
 import {
-  type DeliveryHostFacade,
   type ExecuteDeliveryOptions,
   executePrepareDeliveryRequest,
   executeRecordDeliveryOutcomeRequest,
@@ -25,9 +24,6 @@ import {
 import type { DeliveryOutcome } from "../../../src/governance/delivery/delivery-outcome.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import { renderCodexWindowLaunchInstructions } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
-import { codexWindowTransportPort } from "../../../src/hosts/codex/codex-window-transport-port.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import {
   type WriteHostHookObservationReceipt,
@@ -41,6 +37,7 @@ import { compileWakeflowWindowLaunchIntents } from "../../../src/workspace/windo
 import { publishFreshWakeflowWindowRuntime } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-fresh-publication.js";
 import { wakeflowWindowHostBindingRootRef } from "../../../src/workspace/wakeflow-window-runtime-paths.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import {
   createPreparedWorkspaceStore,
   DISPOSABLE_ROOT_OPTIONS,
@@ -60,18 +57,9 @@ import {
 /**
  * 投递切片的工作区夹具：已规划目标 + 已登记的窗口绑定，再通过真实切片准备投递、
  * 落地一条 `user-prompt-submit` 记录并记录 accepted 结局。测试链在
- * `test-delivery-workspace.fixture.ts`，避免与评审链夹具互相引用。
+ * `test-delivery-workspace.fixture.ts`，避免与评审链夹具互相引用。登记与投递都用 Codex 测试宿主运行时
+ * （`CODEX_TEST_HOST_RUNTIME`：不带启动取值渲染器，登记出的绑定不带 `launch`）。
  */
-
-export const CODEX_DELIVERY_FACADE: Readonly<DeliveryHostFacade> & {
-  readonly renderLaunchInstructions: typeof renderCodexWindowLaunchInstructions;
-} = Object.freeze({
-  hostId: "codex" as const,
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  windowTransport: codexWindowTransportPort,
-  identityProfile: codexWindowHostIdentityProfile,
-  renderLaunchInstructions: renderCodexWindowLaunchInstructions,
-});
 
 const DELIVERY_PREPARED_AT = parseUtcInstant("2026-08-29T12:05:00.000Z");
 const DELIVERY_LANDED_AT = parseUtcInstant("2026-08-29T12:05:30.000Z");
@@ -190,7 +178,7 @@ export async function registerFixtureWindowRoute(
     recordedAt: handle.observedAt,
   });
   const registration = await executeWindowBindingRequest(
-    CODEX_DELIVERY_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       operation: "register",
@@ -241,7 +229,7 @@ export async function replaceFixtureWindowRoute(
     durability: DISPOSABLE_WORKSPACE_DURABILITY,
   };
   const inspected = await executeWindowBindingRequest(
-    CODEX_DELIVERY_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: fixture.workspacePath, operation: "inspect", windowId },
     options,
   );
@@ -259,7 +247,7 @@ export async function replaceFixtureWindowRoute(
     recordedAt: handle.observedAt,
   });
   const replaced = await executeWindowBindingRequest(
-    CODEX_DELIVERY_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       operation: "replace",
@@ -408,7 +396,7 @@ export async function prepareFixtureDelivery(
   options: ExecuteDeliveryOptions = { clock: () => DELIVERY_PREPARED_AT },
 ): Promise<PrepareDeliveryResult> {
   return executePrepareDeliveryRequest(
-    CODEX_DELIVERY_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
@@ -489,7 +477,7 @@ export async function recordFixtureDeliveryOutcome(
   options: ExecuteDeliveryOptions = { clock: () => DELIVERY_OUTCOME_AT },
 ): Promise<RecordDeliveryOutcomeResult> {
   return executeRecordDeliveryOutcomeRequest(
-    CODEX_DELIVERY_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,

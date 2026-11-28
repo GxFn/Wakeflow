@@ -4,18 +4,12 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import {
-  executeWindowBindingRequest,
-  type WindowBindingHostFacade,
-} from "../../../src/capabilities/endpoint/service.js";
+import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
 import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { claudeCodeWindowHostIdentityProfile } from "../../../src/hosts/claude-code/claude-code-window-host-identity-profile.js";
-import { renderClaudeCodeWindowLaunchInstructions } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
-import { claudeCodeTmuxWindowTransportPort } from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
-import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CLAUDE_CODE_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
 
 useDisposableDurability();
@@ -25,14 +19,6 @@ useDisposableDurability();
  * Profile 的缺省 auto 渲染 `--permission-mode auto`；配置显式声明的模式原样进入启动参数。
  * 账本在工作区之外时每个窗口都带 `--add-dir <workspace root>/<账本>`（§13.133 F11）。
  */
-
-const CLAUDE: WindowBindingHostFacade = {
-  hostId: "claude-code",
-  resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-  windowTransport: claudeCodeTmuxWindowTransportPort,
-  identityProfile: claudeCodeWindowHostIdentityProfile,
-  renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
-};
 
 /** 一次性工作区经 Fresh 初始化后 inspect 第一个窗口，返回它的启动参数。 */
 async function launchArguments(
@@ -73,7 +59,7 @@ async function launchArguments(
   const intent = (preview.launchIntents as unknown as readonly { windowId: string }[])[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
   const inspected = await executeWindowBindingRequest(
-    CLAUDE,
+    CLAUDE_CODE_TEST_HOST_RUNTIME,
     { root, operation: "inspect", windowId: intent.windowId },
     { clock: () => parseUtcInstant("2026-09-26T10:00:00.000Z") },
   );

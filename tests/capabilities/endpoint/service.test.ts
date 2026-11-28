@@ -15,7 +15,6 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 import {
   executeWindowBindingRequest,
-  type WindowBindingHostFacade,
   WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS,
 } from "../../../src/capabilities/endpoint/service.js";
 import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
@@ -27,21 +26,6 @@ import { acquireKernelFileLock } from "../../../src/foundation/filesystem/kernel
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { claudeCodeWindowHostIdentityProfile } from "../../../src/hosts/claude-code/claude-code-window-host-identity-profile.js";
-import { renderClaudeCodeWindowLaunchInstructions } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
-import {
-  claudeCodeDesktopWindowTransportPort,
-  claudeCodeTmuxWindowTransportPort,
-  claudeCodeWindowTransportTable,
-} from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
-import {
-  claudeCodeDesktopWorkspaceHostResourceProfile,
-  claudeCodeWorkspaceHostResourceProfile,
-} from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import { renderCodexWindowLaunchInstructions } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
-import { codexWindowTransportPort } from "../../../src/hosts/codex/codex-window-transport-port.js";
-import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { createWorkClaim, takeWorkClaim } from "../../../src/governance/delivery/work-claims.js";
@@ -49,6 +33,11 @@ import { workspaceLockRef } from "../../../src/kernel/workspace-locks.js";
 import { parseWakeflowWindowHostBindingId } from "../../../src/contracts/identity/wakeflow-window-host-binding-id.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import {
+  CLAUDE_CODE_TEST_HOST_RUNTIME,
+  CODEX_TEST_HOST_RUNTIME,
+  withCurrentHost,
+} from "../../support/host-runtimes.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
 
 useDisposableDurability();
@@ -59,28 +48,16 @@ useDisposableDurability();
  * `session-start` / `session-end` hook 记录提供。
  */
 
-const CODEX: WindowBindingHostFacade = {
-  hostId: "codex",
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  windowTransport: codexWindowTransportPort,
-  identityProfile: codexWindowHostIdentityProfile,
-  renderLaunchInstructions: renderCodexWindowLaunchInstructions,
-};
-const CLAUDE: WindowBindingHostFacade = {
-  hostId: "claude-code",
-  resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-  windowTransport: claudeCodeTmuxWindowTransportPort,
-  identityProfile: claudeCodeWindowHostIdentityProfile,
-  renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
-};
-/** 桌面传输直接作为门面的 profile（ADR-0025）：端点只读选出的 profile，与配置经传输表选出的结果同形。 */
-const CLAUDE_DESKTOP: WindowBindingHostFacade = {
-  hostId: "claude-code",
-  resourceProfile: claudeCodeDesktopWorkspaceHostResourceProfile,
-  windowTransport: claudeCodeDesktopWindowTransportPort,
-  identityProfile: claudeCodeWindowHostIdentityProfile,
-  renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
-};
+const CODEX = CODEX_TEST_HOST_RUNTIME;
+/** Claude Code 是本宿主；夹具配置没有声明传输，解析出 tmux。 */
+const CLAUDE = CLAUDE_CODE_TEST_HOST_RUNTIME;
+/**
+ * 桌面传输作为本宿主的缺省传输（ADR-0025）：夹具配置没有声明传输，端点解析出桌面的 profile 与端口——与配置
+ * 选出桌面的结果同形（那条路径见下面"经配置选择"的测试）。
+ */
+const CLAUDE_DESKTOP = withCurrentHost(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+  defaultTransport: "desktop",
+});
 const DIGEST = (fill: string) => `sha256:${fill.repeat(64)}` as Sha256Digest;
 
 interface Intent {
@@ -1646,10 +1623,7 @@ test("Claude Code 桌面传输经配置选择（ADR-0025 D1）：hosts.claude-co
   ) {
     return;
   }
-  const facade: WindowBindingHostFacade = {
-    ...CLAUDE,
-    transports: claudeCodeWindowTransportTable,
-  };
+  const facade = CLAUDE;
   const desktop = await fixture(t, executeClaudeCodeWakeflowMaintenance, {
     "claude-code": { windowTransport: "desktop" },
   });

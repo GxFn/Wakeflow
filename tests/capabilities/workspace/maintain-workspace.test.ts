@@ -15,7 +15,6 @@ import { type TestContext, test } from "node:test";
 
 import { executeWakeflowMaintenancePublicRequest } from "../../../src/capabilities/workspace/maintain-workspace.js";
 import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
-import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import {
   executeCodexMaintenanceExecution,
   previewCodexMaintenanceExecution,
@@ -24,14 +23,26 @@ import {
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import type { WakeflowMaintenancePublicHostFacade } from "../../../src/workspace/maintenance/wakeflow-maintenance-public-host-facade.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
+
+/** Codex 的三项维护执行，与 Codex 维护入口同一组。 */
+const CODEX_MAINTENANCE_EXECUTION: Readonly<WakeflowMaintenancePublicHostFacade> = Object.freeze({
+  preview: previewCodexMaintenanceExecution,
+  apply: executeCodexMaintenanceExecution,
+  recover: recoverCodexMaintenanceExecution,
+});
+
+/** Codex 测试宿主运行时换上给定的已装载制品根（维护的重叠护栏与过期守卫读它）。 */
+function codexHostAt(artifactRoot: string | null) {
+  return Object.freeze({ ...CODEX_TEST_HOST_RUNTIME, artifactRoot });
+}
 
 /**
  * 效果型切片的 given-when-then：preview 零写并给出摘要；apply 重算计划，摘要漂移拒绝，
@@ -178,19 +189,12 @@ test("maintain_workspace 在边界拒绝缺摘要的 apply、未知模式与含�
 
 test("maintain_workspace 拒绝包含已装载制品、位于制品之内或配置根与制品重叠的工作区（§13.124）", async (t) => {
   const root = await fixture(t);
-  const facadeWith = (artifactRoot: string | null) =>
-    Object.freeze({
-      hostId: "codex" as const,
-      artifactRoot,
-      currentHostProfile: codexWorkspaceHostResourceProfile,
-      hostProfiles: Object.freeze([
-        codexWorkspaceHostResourceProfile,
-        claudeCodeWorkspaceHostResourceProfile,
-      ]),
-      preview: previewCodexMaintenanceExecution,
-      apply: executeCodexMaintenanceExecution,
-      recover: recoverCodexMaintenanceExecution,
-    });
+  const maintainWith = (artifactRoot: string | null, value: unknown) =>
+    executeWakeflowMaintenancePublicRequest(
+      codexHostAt(artifactRoot),
+      CODEX_MAINTENANCE_EXECUTION,
+      value,
+    );
   const fresh = {
     root,
     action: "fresh-initialize",
@@ -203,16 +207,12 @@ test("maintain_workspace 拒绝包含已装载制品、位于制品之内或配�
   // 工作区根包含制品：把插件仓库当工作区的经典错误。
   const inside = path.join(root, "plugins", "codex-wakeflow");
   mkdirSync(inside, { recursive: true });
-  const contained = blockersOf(
-    await executeWakeflowMaintenancePublicRequest(facadeWith(inside), fresh),
-  );
+  const contained = blockersOf(await maintainWith(inside, fresh));
   equal(contained.status, "blocked");
   deepEqual(contained.next.blockers, ["workspace-root-overlaps-artifact"]);
   rmSync(path.join(root, "plugins"), { recursive: true, force: true });
   // 工作区位于制品之内。
-  const parent = blockersOf(
-    await executeWakeflowMaintenancePublicRequest(facadeWith(path.dirname(root)), fresh),
-  );
+  const parent = blockersOf(await maintainWith(path.dirname(root), fresh));
   equal(parent.status, "blocked");
   // 上级目录同时包含 ../ProductA 与 Ledger 等配置根，所以两条阻塞都在。
   deepEqual(parent.next.blockers, [
@@ -220,9 +220,7 @@ test("maintain_workspace 拒绝包含已装载制品、位于制品之内或配�
     "configured-root-overlaps-artifact",
   ]);
   // 配置根与制品重叠：制品就是待配置的 ledger 根目录。
-  const overlapping = blockersOf(
-    await executeWakeflowMaintenancePublicRequest(facadeWith(path.join(root, "Ledger")), fresh),
-  );
+  const overlapping = blockersOf(await maintainWith(path.join(root, "Ledger"), fresh));
   equal(overlapping.status, "blocked");
   deepEqual(overlapping.next.blockers, [
     "workspace-root-overlaps-artifact",
@@ -230,18 +228,10 @@ test("maintain_workspace 拒绝包含已装载制品、位于制品之内或配�
   ]);
   // 无关的制品根与未知制品根都不阻塞；reconcile 只查工作区根。
   const unrelated = path.join(realpathSync(os.tmpdir()), "wakeflow-unrelated-artifact-root");
-  equal(
-    blockersOf(await executeWakeflowMaintenancePublicRequest(facadeWith(unrelated), fresh)).status,
-    "ready",
-  );
-  equal(
-    blockersOf(await executeWakeflowMaintenancePublicRequest(facadeWith(null), fresh)).status,
-    "ready",
-  );
+  equal(blockersOf(await maintainWith(unrelated, fresh)).status, "ready");
+  equal(blockersOf(await maintainWith(null, fresh)).status, "ready");
   const reconcile = { root, action: "reconcile", mode: "preview", request: {} } as const;
-  const reconcileBlocked = blockersOf(
-    await executeWakeflowMaintenancePublicRequest(facadeWith(path.dirname(root)), reconcile),
-  );
+  const reconcileBlocked = blockersOf(await maintainWith(path.dirname(root), reconcile));
   equal(reconcileBlocked.status, "blocked");
   deepEqual(reconcileBlocked.next.blockers, ["workspace-root-overlaps-artifact"]);
 });
@@ -262,22 +252,13 @@ test("maintain_workspace 的过期进程守卫（§3.6 C6）：任一宿主的�
     manifest,
     JSON.stringify({ kind: "WakeflowPluginArtifactManifest", version: "1.2.0" }),
   );
-  const facadeWith = (artifact: string | null) =>
-    Object.freeze({
-      hostId: "codex" as const,
-      artifactRoot: artifact,
-      currentHostProfile: codexWorkspaceHostResourceProfile,
-      hostProfiles: Object.freeze([
-        codexWorkspaceHostResourceProfile,
-        claudeCodeWorkspaceHostResourceProfile,
-      ]),
-      preview: previewCodexMaintenanceExecution,
-      apply: executeCodexMaintenanceExecution,
-      recover: recoverCodexMaintenanceExecution,
-    });
   const reconcile = { root, action: "reconcile", mode: "preview", request: {} } as const;
   const previewWith = async (artifact: string | null) =>
-    (await executeWakeflowMaintenancePublicRequest(facadeWith(artifact), reconcile)) as {
+    (await executeWakeflowMaintenancePublicRequest(
+      codexHostAt(artifact),
+      CODEX_MAINTENANCE_EXECUTION,
+      reconcile,
+    )) as {
       readonly status: string;
       readonly planDigest: string | null;
       readonly next: { readonly blockers: readonly string[] };
@@ -311,11 +292,15 @@ test("maintain_workspace 的过期进程守卫（§3.6 C6）：任一宿主的�
   equal(blocked.status, "blocked");
   deepEqual(blocked.next.blockers, ["runtime-artifact-outdated:1.3.0"]);
   await rejects(
-    executeWakeflowMaintenancePublicRequest(facadeWith(artifactRoot), {
-      ...reconcile,
-      mode: "apply",
-      planDigest: `sha256:${"0".repeat(64)}`,
-    }),
+    executeWakeflowMaintenancePublicRequest(
+      codexHostAt(artifactRoot),
+      CODEX_MAINTENANCE_EXECUTION,
+      {
+        ...reconcile,
+        mode: "apply",
+        planDigest: `sha256:${"0".repeat(64)}`,
+      },
+    ),
     wakeflowFailure("precondition-failed", "plan-blocked", "$request.planDigest"),
   );
   // 同一会话更晚的启动记录回到 1.2.0（窗口在当前版本下重启）：最新的启动记录决定，不再阻塞。
@@ -343,13 +328,6 @@ test("maintain_workspace 把执行上下文带来的写者戳交给宿主 facade
   const seen: Array<readonly [string, unknown]> = [];
   // 先按端口类型写出字面量让 lambda 拿到参数类型，再冻结（与组合根的门面一样）。
   const recording: WakeflowMaintenancePublicHostFacade = {
-    hostId: "codex",
-    artifactRoot: null,
-    currentHostProfile: codexWorkspaceHostResourceProfile,
-    hostProfiles: Object.freeze([
-      codexWorkspaceHostResourceProfile,
-      claudeCodeWorkspaceHostResourceProfile,
-    ]),
     preview: previewCodexMaintenanceExecution,
     apply: (workspace, plan, request, options) => {
       seen.push(["apply", options?.writer]);
@@ -367,6 +345,7 @@ test("maintain_workspace 把执行上下文带来的写者戳交给宿主 facade
   });
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
   const preview = await executeWakeflowMaintenancePublicRequest(
+    CODEX_TEST_HOST_RUNTIME,
     facade,
     { ...fresh, mode: "preview" },
     { writer },
@@ -375,6 +354,7 @@ test("maintain_workspace 把执行上下文带来的写者戳交给宿主 facade
   const planDigest = preview.planDigest as string;
   deepEqual(seen, [], "preview never reaches apply or recover");
   const applied = await executeWakeflowMaintenancePublicRequest(
+    CODEX_TEST_HOST_RUNTIME,
     facade,
     { ...fresh, mode: "apply", planDigest },
     { writer },
@@ -384,7 +364,7 @@ test("maintain_workspace 把执行上下文带来的写者戳交给宿主 facade
   deepEqual(seen, [["apply", writer]]);
   // 已完成的操作没有事务可恢复，宿主事务照常拒绝；但戳已经交到了 facade（省略即 null）。
   await rejects(
-    executeWakeflowMaintenancePublicRequest(facade, {
+    executeWakeflowMaintenancePublicRequest(CODEX_TEST_HOST_RUNTIME, facade, {
       root,
       mode: "recover",
       operationId: applied.operationId,

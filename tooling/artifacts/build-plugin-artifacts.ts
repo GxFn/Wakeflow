@@ -141,9 +141,9 @@ export interface CandidateHostIsolationRule {
   readonly currentHostDirectory: string;
   readonly peerHostDirectory: string;
   /**
-   * 对端宿主目录里唯一准入的纯数据模块：资源 profile 与窗口宿主身份 profile。观察
-   * 读每个宿主的绑定与 hook 通道需要它们（§13.94 D1）；对端的执行内容（维护、
-   * 设置、状态栏资产）一律不进本宿主制品。
+   * 对端宿主目录里唯一准入的纯数据模块：资源 profile、窗口宿主身份 profile 与把两者按传输键收成一个值的
+   * 宿主数据模块（对端宿主的值只有数据）。观察与 pod 读每个宿主的绑定与 hook 通道需要它们（§13.94 D1）；
+   * 对端的执行内容（端口、维护、设置、状态栏资产）一律不进本宿主制品。
    */
   readonly admittedPeerModules: readonly string[];
 }
@@ -198,6 +198,7 @@ const CANDIDATES = Object.freeze([
     currentHostDirectory: "hosts/codex/",
     peerHostDirectory: "hosts/claude-code/",
     admittedPeerModules: Object.freeze([
+      "hosts/claude-code/claude-code-host-data.js",
       "hosts/claude-code/claude-code-window-host-identity-profile.js",
       "hosts/claude-code/wakeflow-workspace-host-resource-profile.js",
     ]),
@@ -232,6 +233,7 @@ const CANDIDATES = Object.freeze([
     currentHostDirectory: "hosts/claude-code/",
     peerHostDirectory: "hosts/codex/",
     admittedPeerModules: Object.freeze([
+      "hosts/codex/codex-host-data.js",
       "hosts/codex/codex-window-host-identity-profile.js",
       "hosts/codex/wakeflow-workspace-host-resource-profile.js",
     ]),

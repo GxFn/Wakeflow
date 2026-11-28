@@ -13,7 +13,6 @@ import { isWakeflowError } from "../../../src/kernel/error.js";
 import { deliverFixtureTarget } from "../../governance/delivery/delivery-workspace.fixture.js";
 import { implementationReviewJudgmentWire } from "../../governance/review/controller-implementation-review-decision.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   type ControllerImplementationReviewDecisionServiceFixture,
   cleanupControllerImplementationReviewDecisionServiceFixture,
   createControllerImplementationReviewDecisionServiceFixture,
@@ -25,6 +24,7 @@ import {
   landFixtureTargetCompletion,
 } from "../../governance/review/controller-implementation-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -118,7 +118,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
       "escalate",
     ]);
     const secondRework = await executeImplementationReviewDecisionRequest(
-      CODEX_REVIEW_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       fixtureImplementationDecisionRequest(
         fixture,
         second.inspection,
@@ -145,7 +145,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
     ]);
     await rejects(
       executeImplementationReviewDecisionRequest(
-        CODEX_REVIEW_FACADE,
+        CODEX_TEST_HOST_RUNTIME,
         fixtureImplementationDecisionRequest(
           fixture,
           third.inspection,
@@ -160,7 +160,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
 
     // Controller 改记 escalate：目标落 escalated，Demand 等用户；回答前任何决定都不能记录。
     const escalated = await executeImplementationReviewDecisionRequest(
-      CODEX_REVIEW_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       fixtureImplementationDecisionRequest(
         fixture,
         third.inspection,
@@ -230,7 +230,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
       "escalate",
     ]);
     const accepted = await executeImplementationReviewDecisionRequest(
-      CODEX_REVIEW_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       {
         ...fixtureImplementationDecisionRequest(
           fixture,

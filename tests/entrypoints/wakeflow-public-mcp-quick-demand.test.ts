@@ -11,14 +11,13 @@ import { executeBoardInspectionRequest } from "../../src/capabilities/requiremen
 import { executeTargetTaskPlanningPublicRequest } from "../../src/capabilities/tasking/service.js";
 import { createQuickDemandExecutor } from "../../src/entrypoints/wakeflow-public-mcp-quick-demand.js";
 import { isWakeflowError } from "../../src/kernel/error.js";
-import { CODEX_OBSERVATION_FACADE } from "../capabilities/observation/observation-facade.fixture.js";
-import { CODEX_DELIVERY_FACADE } from "../governance/delivery/delivery-workspace.fixture.js";
 import {
   cleanupAcceptedDemandCompletionWorkspaceFixture,
   createAcceptedDemandCompletionWorkspaceFixture,
 } from "../governance/lifecycle/demand-completion-service.fixture.js";
 import { PLANNING_REPOSITORY_ID } from "../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../support/host-runtimes.js";
 
 /** 公共结果是无原型的 JSON 快照：比较前落成普通对象。 */
 function plain(value: unknown): unknown {
@@ -41,7 +40,7 @@ const quickDemand = createQuickDemandExecutor({
   createDemand: executeDemandCreationRequest,
   planTargetTask: executeTargetTaskPlanningPublicRequest,
   prepareDelivery: (value, context) =>
-    executePrepareDeliveryRequest(CODEX_DELIVERY_FACADE, value, { signal: context.signal }),
+    executePrepareDeliveryRequest(CODEX_TEST_HOST_RUNTIME, value, { signal: context.signal }),
 });
 
 type Fixture = Awaited<ReturnType<typeof createAcceptedDemandCompletionWorkspaceFixture>>;
@@ -201,7 +200,7 @@ test("预览零写并给出生成的需求包；工作区正忙、仓库不在�
       preview.summary.requirement,
     );
     equal(readFileSync(path.join(packageRoot, "landing.md"), "utf8"), preview.summary.landing);
-    const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, {
+    const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       demandId: applied.demandId ?? "",
     });

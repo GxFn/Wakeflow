@@ -1,0 +1,183 @@
+import {
+  WAKEFLOW_HOST_IDS,
+  type WakeflowHostId,
+} from "../../contracts/vocabulary/wakeflow-host-id.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { fail } from "../../kernel/error.js";
+import type { WakeflowHostAssets } from "../host-runtime/wakeflow-host-assets.js";
+import type { WakeflowWindowTransportPort } from "../host-runtime/wakeflow-window-transport-port.js";
+import type { WakeflowHostMaintenanceCapability } from "../maintenance/wakeflow-host-maintenance-capability.js";
+import type { WakeflowWindowHostIdentityProfile } from "../window-runtime/wakeflow-window-host-identity-profile.js";
+import type {
+  WakeflowWindowLaunchInstructionsRenderer,
+  WakeflowWindowLaunchValuesRenderer,
+} from "../window-runtime/wakeflow-window-launch-instructions.js";
+import type { WakeflowWindowLaunchIntent } from "../window-runtime/wakeflow-window-launch-intent.js";
+import type { WakeflowWorkspaceHostResourceProfile } from "../workspace-host-resource-profile.js";
+
+/**
+ * Wakeflow Workspace / Host：一个宿主是一个值（ADR-0013 决定 C；ADR-0025 D1）。
+ *
+ * 宿主在 `src/hosts/<host>/` 里给出自己的值：对端制品只携带它的数据部分（`WakeflowHostData`：身份画像与每种
+ * 窗口传输的资源 profile），本宿主的制品携带数据加执行（`WakeflowHost`：每种传输的端口、资产期望与三条行为
+ * 事实，启动渲染器，执行位置，维护能力）。组合根把本宿主与对端的值连同本进程的制品身份交给切片
+ * （`WakeflowHostRuntime`）。
+ *
+ * 一个工作区看一个宿主只有一种看法：配置 `hosts.<host>.windowTransport` 选出的那种传输，没有声明时是宿主的
+ * 缺省键。每个切片在打开上下文时用 `resolveWakeflowHostView` 解析一次，之后只读视图。传输键的名字与含义归
+ * 宿主，这里只按键索引；`grep windowTransport` 在宿主、配置、本模块与 Schema 之外不得命中。
+ */
+
+/** 一种窗口传输的数据部分：资源 profile 摘进启动意图，字节不随这个值的形状变。 */
+export interface WakeflowHostTransportData {
+  readonly resourceProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
+}
+
+/** 宿主的数据部分：对端制品也携带它（构建器把两个宿主的数据模块列为准入的对端模块）。 */
+export interface WakeflowHostData<T extends WakeflowHostTransportData = WakeflowHostTransportData> {
+  readonly hostId: WakeflowHostId;
+  readonly identityProfile: Readonly<WakeflowWindowHostIdentityProfile>;
+  /** 配置未声明 `windowTransport` 时选用的键；只有一种传输的宿主就是它唯一的键。 */
+  readonly defaultTransport: string;
+  readonly transports: Readonly<Record<string, Readonly<T>>>;
+}
+
+/**
+ * 本宿主的一种传输：数据加执行。三条行为事实此前藏在 `launch.kind === "project-thread"` 的比较里，现在由宿主
+ * 按传输写明，共享代码只读事实、不认传输名。
+ */
+export interface WakeflowHostTransport extends WakeflowHostTransportData {
+  /** 窗口传输端口（open-items L6）：执行端点切片与窗口路由只经它到达传输。 */
+  readonly port: Readonly<WakeflowWindowTransportPort>;
+  /** 这种传输已发布资产的期望（F1）；没有资产面的传输为 null。 */
+  readonly assets: Readonly<WakeflowHostAssets> | null;
+  /** 端点按哪个根认 `session-start`：项目聊天从程序根启动，会话型窗口从窗口根启动。 */
+  readonly sessionRoot: "program-root" | "window-root";
+  /** worktree 产品窗口的执行根从哪来：观察里明确给出，或会话 `session-start` 的 cwd。 */
+  readonly worktreeExecutionRoot: "observed" | "session-cwd";
+  /** 投递落地由什么证明：宿主工具同步投递时发送返回即证据；否则只认目标会话的 hook 记录。 */
+  readonly landingEvidence: "send-return" | "session-hook";
+}
+
+/** 本宿主的值：数据、每种传输的执行，加与传输无关的渲染器、执行位置与维护能力。 */
+export interface WakeflowHost extends WakeflowHostData<WakeflowHostTransport> {
+  readonly renderLaunchInstructions: WakeflowWindowLaunchInstructionsRenderer;
+  /**
+   * 这个窗口解析后的启动取值（open-items G14）。给了它，登记与换代把握手时的取值记进绑定、status 逐项比较；
+   * 不给（测试宿主）则绑定不带 `launch`，status 退回整份意图摘要的比较。
+   */
+  readonly renderLaunchValues?: WakeflowWindowLaunchValuesRenderer | undefined;
+  /** 窗口的执行根（相对工作区根）：调用者角色门与启动时的工具子集按它认窗口。 */
+  readonly executionPlacement: (
+    intent: Pick<WakeflowWindowLaunchIntent, "root" | "worktree">,
+  ) => string;
+  readonly maintenance: Readonly<{
+    readonly capability: Readonly<WakeflowHostMaintenanceCapability>;
+    /**
+     * 只重装 Wakeflow 自己发布在私有运行时目录里的文件的宿主操作种类：一份 reconcile 计划的每一步都是这样的
+     * 操作时，应用它归 Controller（用户裁决 2026-11-15）。没有这类操作的宿主为空。
+     */
+    readonly privateAssetOperationKinds: readonly string[];
+  }>;
+}
+
+/** 一个工作区对一个宿主的看法：配置选出的那种传输，每次调用解析一次。 */
+export interface WakeflowHostView<T extends WakeflowHostTransportData = WakeflowHostTransport> {
+  readonly hostId: WakeflowHostId;
+  readonly identityProfile: Readonly<WakeflowWindowHostIdentityProfile>;
+  readonly transportKey: string;
+  readonly transport: Readonly<T>;
+  /** 即 `transport.resourceProfile`。 */
+  readonly resourceProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
+}
+
+/**
+ * 本进程的制品身份（§13.127；版本轴 §3.6 C6）：启动时的 manifest `version` 与摘要，"现在磁盘上是多少"的
+ * 读法，以及变更前的过期守卫。
+ */
+export interface WakeflowArtifactView {
+  readonly version: string | null;
+  readonly manifestDigest: Sha256Digest | null;
+  readonly readCurrentManifestDigest: () => Sha256Digest | null;
+  readonly assertUnchanged: () => void;
+}
+
+/** 组合根在装载时固定的宿主运行时：本宿主、对端宿主的数据与本进程的制品。 */
+export interface WakeflowHostRuntime {
+  readonly current: Readonly<WakeflowHost>;
+  readonly peers: readonly Readonly<WakeflowHostData>[];
+  /** 没有 manifest 的构建（测试）为 null：服务进程的制品状态一律 unknown。 */
+  readonly artifact: Readonly<WakeflowArtifactView> | null;
+  /** 已装载制品的根（realpath）；无法解析时为 null（维护的重叠护栏，§13.124）。 */
+  readonly artifactRoot: string | null;
+}
+
+/**
+ * 解析只读配置里 `hosts.<host>.windowTransport` 这一个键；其余配置形状与本模块无关。配置已由 Schema 准入，
+ * 这里把 `hosts` 当被动数据读：不是对象或没有该键就视为未声明。
+ */
+export interface WakeflowHostTransportModel {
+  readonly hosts?: unknown;
+}
+
+function configuredTransportValue(hosts: unknown, hostId: string): string | undefined {
+  if (typeof hosts !== "object" || hosts === null) return undefined;
+  const entry = (hosts as Readonly<Record<string, unknown>>)[hostId];
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const value = (entry as Readonly<Record<string, unknown>>).windowTransport;
+  return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * 这个工作区对这个宿主的看法：配置选的传输键，未声明时是宿主的缺省键。键不在宿主的传输表里是合同违背
+ * （配置 Schema 已限定枚举，宿主的表与它一致）。
+ */
+export function resolveWakeflowHostView<T extends WakeflowHostTransportData>(
+  host: Readonly<WakeflowHostData<T>>,
+  model: Readonly<WakeflowHostTransportModel>,
+): Readonly<WakeflowHostView<T>> {
+  const transportKey = configuredTransportValue(model.hosts, host.hostId) ?? host.defaultTransport;
+  const transport = Object.hasOwn(host.transports, transportKey)
+    ? host.transports[transportKey]
+    : undefined;
+  if (transport === undefined) {
+    fail("unexpected", "host-transport", `$config.hosts.${host.hostId}.windowTransport`);
+  }
+  return Object.freeze({
+    hostId: host.hostId,
+    identityProfile: host.identityProfile,
+    transportKey,
+    transport,
+    resourceProfile: transport.resourceProfile,
+  });
+}
+
+/** 本宿主与每个对端宿主的看法；`all` 里本宿主在首位，其后按组合根给出的对端顺序。 */
+export function resolveWakeflowHostViews(
+  runtime: Readonly<Pick<WakeflowHostRuntime, "current" | "peers">>,
+  model: Readonly<WakeflowHostTransportModel>,
+): Readonly<{
+  readonly current: Readonly<WakeflowHostView>;
+  readonly all: readonly Readonly<WakeflowHostView<WakeflowHostTransportData>>[];
+}> {
+  const current = resolveWakeflowHostView(runtime.current, model);
+  return Object.freeze({
+    current,
+    all: Object.freeze([
+      current,
+      ...runtime.peers.map((peer) => resolveWakeflowHostView(peer, model)),
+    ]),
+  });
+}
+
+/** 按 `WAKEFLOW_HOST_IDS` 的固定次序排列（维护的宿主 profile 集合与它的阻塞清单按这个次序）。 */
+export function byHostIdOrder<T extends { readonly hostId: WakeflowHostId }>(
+  views: readonly T[],
+): readonly T[] {
+  return Object.freeze(
+    [...views].sort(
+      (left, right) =>
+        WAKEFLOW_HOST_IDS.indexOf(left.hostId) - WAKEFLOW_HOST_IDS.indexOf(right.hostId),
+    ),
+  );
+}

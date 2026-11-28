@@ -93,11 +93,11 @@ import {
 } from "../../kernel/wakeflow-artifact-identity.js";
 import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-scope.js";
 import {
-  configuredWakeflowWorkspaceHostTransport,
-  selectWakeflowWorkspaceHostResourceProfile,
-  WakeflowWorkspaceHostTransportError,
-  type WakeflowWorkspaceHostTransportSource,
-} from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
+  byHostIdOrder,
+  resolveWakeflowHostView,
+  resolveWakeflowHostViews,
+  type WakeflowHostRuntime,
+} from "../../workspace/host/wakeflow-host.js";
 import type { WakeflowMaintenanceExecutionPlan } from "../../workspace/maintenance/wakeflow-maintenance-execution-plan.js";
 import { WakeflowMaintenanceExecutionPreviewError } from "../../workspace/maintenance/wakeflow-maintenance-execution-preview.js";
 import {
@@ -134,7 +134,6 @@ import {
   WakeflowWindowLaunchIntentError,
   type WakeflowWindowLaunchIntentSet,
 } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
-import type { WakeflowWorkspaceHostResourceProfile } from "../../workspace/workspace-host-resource-profile.js";
 
 /**
  * Wakeflow Capabilities / Workspace：`wakeflow_maintain_workspace` 切片（ADR-0013 试点）。
@@ -163,10 +162,18 @@ type SliceInput =
     }>
   | Readonly<{ readonly kind: "recover" }>;
 
-interface AdmittedHostProfiles {
-  readonly currentHostProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
-  readonly hostProfiles: readonly Readonly<WakeflowWorkspaceHostResourceProfile>[];
-}
+/**
+ * 维护读到的宿主运行时：本宿主的值、对端宿主的数据与已装载制品的根。维护不看本进程的制品身份（变更前的
+ * 过期守卫在服务端），所以只要这三项。
+ */
+export type WakeflowMaintenanceHostRuntime = Readonly<
+  Pick<WakeflowHostRuntime, "current" | "peers" | "artifactRoot">
+>;
+
+/** 一次请求交给共享预览的宿主 profile 集合：本宿主选出的那份，与按 `WAKEFLOW_HOST_IDS` 次序的全部宿主。 */
+type HostProfiles = Readonly<
+  Pick<WakeflowStaticMaterializationPreviewRequest, "currentHostProfile" | "hostProfiles">
+>;
 
 /** 公共维护请求的执行选项：取消信号，加组合根注入的本进程写者戳（C11，盖在 apply / recover 写出的意图与日志上）。 */
 export interface WakeflowMaintenancePublicRequestOptions {
@@ -178,9 +185,9 @@ export interface WakeflowMaintenancePublicRequestOptions {
 
 interface SliceContext {
   readonly root: RootedDirectory;
+  readonly host: WakeflowMaintenanceHostRuntime;
   readonly facade: Readonly<WakeflowMaintenancePublicHostFacade>;
   readonly readFilesystemType: (absolutePath: string) => Promise<string | null>;
-  readonly profiles: Readonly<AdmittedHostProfiles>;
   /** 只含取消信号：它会被原样铺进预览请求与各项只读检查的选项，写者戳不能混进去。 */
   readonly options: Readonly<{ readonly signal?: AbortSignal }>;
   /** 本进程的写者戳；preview 零写不用它，apply 与 recover 交给宿主事务。 */
@@ -327,68 +334,42 @@ function parseWakeflowMaintenancePublicRequest(json: JsonValue): WakeflowMainten
   return result.value;
 }
 
-/** 选择器眼中的本宿主：组合根的缺省 profile 加它的传输表（单传输宿主没有表，选择即缺省）。 */
-function transportSourceOf(
-  facade: Readonly<WakeflowMaintenancePublicHostFacade>,
-  admitted: Readonly<AdmittedHostProfiles>,
-): Readonly<WakeflowWorkspaceHostTransportSource> {
-  return Object.freeze({
-    hostId: facade.hostId,
-    resourceProfile: admitted.currentHostProfile,
-    transports: facade.transports,
-  });
-}
-
 /**
- * ADR-0025 D1：多传输宿主按配置选出本次请求的 profile 集合——fresh-initialize 按选择编译出的期望配置（当前
- * 配置还不存在），其余动作按当前配置；配置不可用（`null`）时沿用组合根的缺省，共享预览随后按它自己的规则阻塞。
- * 选出的 profile 同时替换 `hostProfiles` 里本宿主的那份：静态资源矩阵、意图与宿主贡献都从同一份 profile 出发。
+ * ADR-0025 D1：按给定配置解析本宿主与每个对端宿主的看法，得出本次请求的 profile 集合——fresh-initialize 按
+ * 选择编译出的期望配置（当前配置还不存在），其余动作按当前配置；配置不可用（`null`）时每个宿主取缺省传输，
+ * 共享预览随后按它自己的规则阻塞。静态资源矩阵、意图与宿主贡献都从本宿主选出的那份 profile 出发；全部宿主
+ * 按 `WAKEFLOW_HOST_IDS` 次序（两个制品交给预览的集合与阻塞清单的次序一致）。
  */
-function selectHostProfiles(
-  facade: Readonly<WakeflowMaintenancePublicHostFacade>,
-  admitted: Readonly<AdmittedHostProfiles>,
+function hostProfilesFor(
+  host: WakeflowMaintenanceHostRuntime,
   model: WakeflowConfigModel | null,
-): Readonly<AdmittedHostProfiles> {
-  if (model === null || facade.transports === undefined) return admitted;
-  let currentHostProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
-  try {
-    currentHostProfile = selectWakeflowWorkspaceHostResourceProfile(
-      transportSourceOf(facade, admitted),
-      model,
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWorkspaceHostTransportError) {
-      fail("unexpected", "host-facade", "$facade", { cause: error });
-    }
-    throw error;
-  }
-  if (currentHostProfile === admitted.currentHostProfile) return admitted;
+): HostProfiles {
+  const views = resolveWakeflowHostViews(host, model ?? {});
   return Object.freeze({
-    currentHostProfile,
-    hostProfiles: Object.freeze(
-      admitted.hostProfiles.map((profile) =>
-        profile.hostId === facade.hostId ? currentHostProfile : profile,
-      ),
-    ),
+    currentHostProfile: views.current.resourceProfile,
+    hostProfiles: Object.freeze(byHostIdOrder(views.all).map((view) => view.resourceProfile)),
   });
 }
 
-/** 期望配置选出的传输键与当前配置不同：只比较键是否相等，不认识键的含义；单传输宿主两边都没有键。 */
+/** 全部宿主的标识，按 `WAKEFLOW_HOST_IDS` 次序。 */
+function hostIdsOf(host: WakeflowMaintenanceHostRuntime) {
+  return byHostIdOrder([host.current, ...host.peers]).map((entry) => entry.hostId);
+}
+
+/** 期望配置选出的传输键与当前配置不同：只比较键是否相等，不认识键的含义；单传输宿主两边都是缺省键。 */
 function transportChanges(
-  facade: Readonly<WakeflowMaintenancePublicHostFacade>,
-  admitted: Readonly<AdmittedHostProfiles>,
+  host: WakeflowMaintenanceHostRuntime,
   currentModel: WakeflowConfigModel,
   desiredConfig: WakeflowConfigModel,
 ): boolean {
-  const source = transportSourceOf(facade, admitted);
   return (
-    configuredWakeflowWorkspaceHostTransport(source, currentModel) !==
-    configuredWakeflowWorkspaceHostTransport(source, desiredConfig)
+    resolveWakeflowHostView(host.current, currentModel).transportKey !==
+    resolveWakeflowHostView(host.current, desiredConfig).transportKey
   );
 }
 
 interface SelectedWriteProfiles {
-  readonly profiles: Readonly<AdmittedHostProfiles>;
+  readonly profiles: HostProfiles;
   readonly blockers: readonly string[];
   /** reconfigure 换了窗口传输（ADR-0025 K2）：结果带新传输的启动意图，窗口都要按新传输重开。 */
   readonly transportSwitch: boolean;
@@ -408,7 +389,7 @@ async function selectWriteProfiles(
 ): Promise<Readonly<SelectedWriteProfiles>> {
   if (action === "fresh-initialize") {
     return Object.freeze({
-      profiles: selectHostProfiles(context.facade, context.profiles, desiredConfig),
+      profiles: hostProfilesFor(context.host, desiredConfig),
       blockers: Object.freeze([]),
       transportSwitch: false,
     });
@@ -419,7 +400,7 @@ async function selectWriteProfiles(
     action === "reconfigure" &&
     snapshot !== null &&
     desiredConfig !== null &&
-    transportChanges(context.facade, context.profiles, snapshot.model, desiredConfig)
+    transportChanges(context.host, snapshot.model, desiredConfig)
   ) {
     const blockers = new Set<string>(
       occupancyPodBlockers(snapshot.model, null, TRANSPORT_CHANGE_BLOCKER_PREFIX),
@@ -432,13 +413,13 @@ async function selectWriteProfiles(
     );
     for (const code of demands) blockers.add(code);
     return Object.freeze({
-      profiles: selectHostProfiles(context.facade, context.profiles, desiredConfig),
+      profiles: hostProfilesFor(context.host, desiredConfig),
       blockers: Object.freeze([...blockers].sort()),
       transportSwitch: true,
     });
   }
   return Object.freeze({
-    profiles: selectHostProfiles(context.facade, context.profiles, currentModel),
+    profiles: hostProfilesFor(context.host, currentModel),
     blockers: Object.freeze([]),
     transportSwitch: false,
   });
@@ -564,7 +545,7 @@ function mapTransactionError(error: unknown): never {
 function expectedLaunchIntents(
   plan: Readonly<WakeflowMaintenanceExecutionPlan>,
   request: WakeflowStaticMaterializationPreviewRequest,
-  profiles: Readonly<AdmittedHostProfiles>,
+  profiles: HostProfiles,
   transportSwitch: boolean,
 ): Readonly<WakeflowWindowLaunchIntentSet> | null {
   if (
@@ -653,11 +634,11 @@ const ARTIFACT_MANIFEST_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$artifa
  * 制品根在工作区之外，所以单独开一个只读的根作用域；同路径覆盖由入口的 `assertUnchanged` 在 apply 前拒绝。
  */
 async function runningArtifactVersion(context: SliceContext): Promise<string | null> {
-  const artifactRoot = context.facade.artifactRoot;
+  const artifactRoot = context.host.artifactRoot;
   if (artifactRoot === null) return null;
   let rooted: RootedDirectory;
   try {
-    rooted = await RootedDirectory.open(artifactRoot, "$facade.artifactRoot");
+    rooted = await RootedDirectory.open(artifactRoot, "$host.artifactRoot");
   } catch (error: unknown) {
     if (error instanceof RootedDirectoryError) return null;
     throw error;
@@ -687,7 +668,7 @@ async function deriveRuntimeArtifactBlockers(context: SliceContext): Promise<rea
   if (version === null) return Object.freeze([]);
   const newest = await observeNewestSessionStartArtifactVersion(
     context.root,
-    context.profiles.hostProfiles.map((profile) => profile.hostId),
+    hostIdsOf(context.host),
     context.options.signal,
   );
   if (newest === null || compareWakeflowArtifactVersions(newest, version) <= 0) {
@@ -799,7 +780,7 @@ async function planHookStageResidue(
 ): Promise<Readonly<PublicationTransactionPlan<SlicePlan>> | null> {
   const entries: Readonly<HostHookStageResidueEntry>[] = [];
   const hosts: { hostId: string; retirable: number; kept: number }[] = [];
-  for (const hostId of context.profiles.hostProfiles.map((profile) => profile.hostId)) {
+  for (const hostId of hostIdsOf(context.host)) {
     const listed = await listHostHookStageResidue(context.root, hostId, context.options);
     if (listed.length === 0) continue;
     const retirable = listed.filter((entry) => entry.retirable);
@@ -1188,7 +1169,7 @@ async function planDetach(
   const overlap = deriveArtifactOverlapBlockers(
     context.root.absolutePath,
     null,
-    context.facade.artifactRoot,
+    context.host.artifactRoot,
   );
   if (overlap.length > 0) return blockedPlan(overlap);
   const outdated = await deriveRuntimeArtifactBlockers(context);
@@ -1200,7 +1181,7 @@ async function planDetach(
   if (occupancy.blockers.length > 0) return blockedPlan(occupancy.blockers);
   const desiredConfig = occupancy.desiredConfig;
   // 退出路径按当前配置选 profile（ADR-0025 D6）：要删的就是这个传输发布过的助手规则与条目。
-  const profiles = selectHostProfiles(context.facade, context.profiles, snapshot.model);
+  const profiles = hostProfilesFor(context.host, snapshot.model);
   const executionRequest: WakeflowStaticMaterializationPreviewRequest = Object.freeze({
     action: input.action,
     desiredConfig,
@@ -1241,7 +1222,7 @@ async function deriveEnvironmentBlockers(
   const overlap = deriveArtifactOverlapBlockers(
     context.root.absolutePath,
     desiredConfig,
-    context.facade.artifactRoot,
+    context.host.artifactRoot,
   );
   if (overlap.length > 0) return overlap;
   const filesystem = await deriveFilesystemBlockers(context, desiredConfig);
@@ -1458,7 +1439,7 @@ function previewResultOf(
 }
 
 function assembleResult(
-  facade: Readonly<WakeflowMaintenancePublicHostFacade>,
+  host: WakeflowMaintenanceHostRuntime,
   input: SliceInput,
   phase: PublicationTransactionPhase<SlicePlan, SliceOutcome>,
   next: Readonly<NextProjection>,
@@ -1466,7 +1447,7 @@ function assembleResult(
   const base = {
     schemaVersion: WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION,
     tool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-    hostId: facade.hostId,
+    hostId: host.current.hostId,
     next,
   };
   if (phase.mode === "preview") {
@@ -1538,16 +1519,16 @@ function parseRequest(value: JsonValue): Readonly<{
   });
 }
 
-/** 使用宿主 entrypoint 固定提供的 facade 执行一个公共 Maintenance 请求。 */
+/**
+ * 用宿主 entrypoint 固定提供的宿主运行时与维护执行执行一个公共 Maintenance 请求：每次计划按它对应的配置解析
+ * 宿主的看法（ADR-0025 D1）。
+ */
 export async function executeWakeflowMaintenancePublicRequest(
+  host: WakeflowMaintenanceHostRuntime,
   facade: Readonly<WakeflowMaintenancePublicHostFacade>,
   value: unknown,
   options: Readonly<WakeflowMaintenancePublicRequestOptions> = {},
 ): Promise<WakeflowMaintenancePublicResult> {
-  const profiles: Readonly<AdmittedHostProfiles> = Object.freeze({
-    currentHostProfile: facade.currentHostProfile,
-    hostProfiles: facade.hostProfiles,
-  });
   const signalOptions = options.signal === undefined ? {} : { signal: options.signal };
   const writer = options.writer ?? null;
   return runPublicationTransaction<
@@ -1565,9 +1546,9 @@ export async function executeWakeflowMaintenancePublicRequest(
       open: async (root) =>
         Object.freeze({
           root,
+          host,
           facade,
           readFilesystemType: options.readFilesystemType ?? readFilesystemTypeName,
-          profiles,
           options: signalOptions,
           writer,
         }),
@@ -1648,8 +1629,9 @@ export async function executeWakeflowMaintenancePublicRequest(
           mapTransactionError(error);
         }
       },
-      next: async (_context, phase) => deriveNext(phase, facade.privateAssetOperationKinds ?? []),
-      result: (_envelope, input, phase, next) => assembleResult(facade, input, phase, next),
+      next: async (_context, phase) =>
+        deriveNext(phase, host.current.maintenance.privateAssetOperationKinds),
+      result: (_envelope, input, phase, next) => assembleResult(host, input, phase, next),
     },
     value,
   );

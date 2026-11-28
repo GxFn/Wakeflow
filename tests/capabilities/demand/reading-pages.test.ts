@@ -13,7 +13,7 @@ import {
   createAcceptedDemandCompletionWorkspaceFixture,
 } from "../../governance/lifecycle/demand-completion-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -100,7 +100,7 @@ test("完成之后账本里有这个 Demand 的一页与历史索引；内容来
     );
 
     // 旁边多了一个文件，归档照样找得到：status 仍读回这份归档。
-    const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, {
+    const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       demandId,
     });

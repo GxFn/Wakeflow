@@ -14,7 +14,6 @@ import {
   executeImplementationReviewDecisionRequest,
   executeTargetResultImportRequest,
   executeTargetResultReviewInspectionRequest,
-  type ResultReviewHostFacade,
 } from "../../../src/capabilities/result-review/service.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -30,9 +29,8 @@ import {
   readDemandResultReviewSnapshot,
 } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import type { TaskPackage } from "../../../src/governance/tasking/task-package.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 import { fixtureRequest } from "../../support/typed-fixture-values.js";
 import {
@@ -55,14 +53,9 @@ import { implementationReviewJudgmentWire } from "./controller-implementation-re
  * 实现链的评审夹具（能力卡 7 修订，§13.87）：已规划目标 → 投递 accepted → 受管证据记录 →
  * 经 result-review 切片导入结果（附 wake-controller 回调许可）→ 目标会话 Stop 记录 → 评审
  * 检查投影 → 一份可直接提交的 accept 决定请求。Controller 窗口在这里登记绑定，回调落地
- * 由 `landFixtureCallback` 写入 Controller 会话记录。
+ * 由 `landFixtureCallback` 写入 Controller 会话记录。评审切片收到的是 Codex 测试宿主运行时
+ * （`CODEX_TEST_HOST_RUNTIME`）。
  */
-
-export const CODEX_REVIEW_FACADE: Readonly<ResultReviewHostFacade> = Object.freeze({
-  hostId: "codex" as const,
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  identityProfile: codexWindowHostIdentityProfile,
-});
 
 /** 最小配置里的 Controller 窗口；回调许可指向它。 */
 const REVIEW_CONTROLLER_WINDOW_ID = "window_55555555-5555-4555-8555-555555555555";
@@ -227,7 +220,7 @@ export async function importFixtureImplementationResult(
   const content =
     options.content ?? createImplementationTargetResultReportContentFixture(taskPackage, evidence);
   return executeTargetResultImportRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
@@ -285,7 +278,7 @@ export async function inspectFixtureReview(
   request: Partial<Pick<TargetResultReviewInspectionRequest, "detail">> = {},
 ): Promise<Readonly<TargetResultReviewInspectionResult>> {
   return executeTargetResultReviewInspectionRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: fixture.workspacePath, demandId: fixture.demandId, targetTaskId, ...request },
     { durability: DISPOSABLE_WORKSPACE_DURABILITY, ...options },
   );
@@ -322,7 +315,7 @@ export async function decideFixtureImplementation(
   },
 ): Promise<Readonly<ImplementationReviewDecisionResult>> {
   return executeImplementationReviewDecisionRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { ...fixture.decisionRequest, ...overrides },
     { durability: DISPOSABLE_WORKSPACE_DURABILITY, ...options },
   );

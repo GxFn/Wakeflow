@@ -20,7 +20,7 @@ import { isWakeflowError } from "../../../src/kernel/error.js";
 import { withWorkspaceLock } from "../../../src/kernel/workspace-locks.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 /**
  * 级别 2（能力）：没有操作可恢复的维护残留（open-items B9，§13.242；ADR-0033 之后只剩孤儿暂存这一种）。
@@ -97,7 +97,7 @@ async function applyReconcile(root: string, planDigest: string) {
 }
 
 async function protocolOf(root: string): Promise<string> {
-  return (await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root })).maintenance.protocol;
+  return (await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root })).maintenance.protocol;
 }
 
 test("只剩孤儿暂存、没有任何操作：reconcile 的第一份计划退役它，预览零写，计划过期被拒，之后回到 idle", {
@@ -215,7 +215,7 @@ test("不归这份计划管的两种状态：有一次维护在跑（门被持�
   const withOperation = await previewReconcile(root);
   equal(withOperation.plan, null);
   deepEqual(withOperation.blockerCodes, ["maintenance-protocol-recovery-required"]);
-  const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root });
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
   deepEqual(
     status.maintenance.residues.map((residue) => [residue.kind, residue.recoverable]),
     [["intent", true]],

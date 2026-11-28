@@ -1,18 +1,15 @@
 import {
   executeWakeflowMaintenancePublicRequest,
+  type WakeflowMaintenanceHostRuntime,
   type WakeflowMaintenancePublicRequestOptions,
 } from "../capabilities/workspace/maintain-workspace.js";
-import { CLAUDE_CODE_PRIVATE_ASSET_OPERATION_KINDS } from "../hosts/claude-code/claude-code-maintenance-capability.js";
+import { CLAUDE_CODE_HOST } from "../hosts/claude-code/claude-code-host.js";
 import {
   executeClaudeCodeMaintenanceExecution,
   previewClaudeCodeMaintenanceExecution,
   recoverClaudeCodeMaintenanceExecution,
 } from "../hosts/claude-code/claude-code-maintenance-execution.js";
-import {
-  claudeCodeWorkspaceHostResourceProfile,
-  claudeCodeWorkspaceHostTransportTable,
-} from "../hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
-import { codexWorkspaceHostResourceProfile } from "../hosts/codex/wakeflow-workspace-host-resource-profile.js";
+import { CODEX_HOST_DATA } from "../hosts/codex/codex-host-data.js";
 import type { WakeflowMaintenancePublicHostFacade } from "../workspace/maintenance/wakeflow-maintenance-public-host-facade.js";
 import { resolveWakeflowArtifactRoot } from "./wakeflow-artifact-identity.js";
 
@@ -20,24 +17,17 @@ import { resolveWakeflowArtifactRoot } from "./wakeflow-artifact-identity.js";
  * Wakeflow Entrypoint / Claude Code：Claude Code 制品的公共 Maintenance composition root。
  *
  * 本入口固定组合 Claude portable settings capability；共享协调器只看单宿主端口，
- * 不知道 `.claude` 文件、权限规则或宿主 operation 的含义。本宿主的 profile 按窗口传输给表（ADR-0025 D1）：
- * 协调器按请求对应的配置选出一份，缺省 tmux。
+ * 不知道 `.claude` 文件、权限规则或宿主 operation 的含义。本宿主的值带两种窗口传输（ADR-0025 D1）：
+ * 协调器按请求对应的配置解析出一种，缺省 tmux。
  */
-const CLAUDE_CODE_MAINTENANCE_HOST_PROFILES = Object.freeze([
-  codexWorkspaceHostResourceProfile,
-  claudeCodeWorkspaceHostResourceProfile,
-]);
+const CLAUDE_CODE_MAINTENANCE_HOST_RUNTIME = Object.freeze({
+  current: CLAUDE_CODE_HOST,
+  peers: Object.freeze([CODEX_HOST_DATA]),
+  // 制品根：lib/entrypoints/<this>.js 的上两级；测试构建里是 .build。
+  artifactRoot: resolveWakeflowArtifactRoot(import.meta.url),
+}) satisfies WakeflowMaintenanceHostRuntime;
 
-/** 制品根：lib/entrypoints/<this>.js 的上两级；测试构建里是 .build。 */
-const CLAUDE_CODE_ARTIFACT_ROOT: string | null = resolveWakeflowArtifactRoot(import.meta.url);
-
-const CLAUDE_CODE_MAINTENANCE_PUBLIC_HOST_FACADE = Object.freeze({
-  hostId: "claude-code",
-  artifactRoot: CLAUDE_CODE_ARTIFACT_ROOT,
-  currentHostProfile: claudeCodeWorkspaceHostResourceProfile,
-  transports: claudeCodeWorkspaceHostTransportTable,
-  hostProfiles: CLAUDE_CODE_MAINTENANCE_HOST_PROFILES,
-  privateAssetOperationKinds: CLAUDE_CODE_PRIVATE_ASSET_OPERATION_KINDS,
+const CLAUDE_CODE_MAINTENANCE_EXECUTION = Object.freeze({
   preview: previewClaudeCodeMaintenanceExecution,
   apply: executeClaudeCodeMaintenanceExecution,
   recover: recoverClaudeCodeMaintenanceExecution,
@@ -49,7 +39,8 @@ export async function executeClaudeCodeWakeflowMaintenance(
   options: WakeflowMaintenancePublicRequestOptions = {},
 ) {
   return executeWakeflowMaintenancePublicRequest(
-    CLAUDE_CODE_MAINTENANCE_PUBLIC_HOST_FACADE,
+    CLAUDE_CODE_MAINTENANCE_HOST_RUNTIME,
+    CLAUDE_CODE_MAINTENANCE_EXECUTION,
     value,
     options,
   );

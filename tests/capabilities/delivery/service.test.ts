@@ -31,7 +31,6 @@ import { hostHookObservationsRootRef, workClaimRef } from "../../../src/kernel/l
 import { countPromptCharacters } from "../../../src/kernel/prompt-digest.js";
 import { inspectWorkClaim } from "../../../src/governance/delivery/work-claims.js";
 import {
-  CODEX_DELIVERY_FACADE,
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
   DELIVERY_AUTHORED,
@@ -50,6 +49,7 @@ import {
   planFixtureTargetTask,
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
 
 useDisposableDurability();
@@ -181,7 +181,7 @@ test("准备投递、记结局与重发都可以不给流修订：按当前修�
     equal(rejected.event.streamRevision, 4);
 
     const rearmed = await executeRearmDeliveryRequest(
-      CODEX_DELIVERY_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       {
         root: fixture.workspacePath,
         demandId: fixture.demandId,
@@ -209,7 +209,7 @@ async function rearm(
   clock = parseUtcInstant("2026-08-29T12:20:00.000Z"),
 ) {
   return executeRearmDeliveryRequest(
-    CODEX_DELIVERY_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
@@ -1005,7 +1005,7 @@ test("结局按文件引用交回（ADR-0029 决定 4）：助手落盘的 attem
     };
     const request = (outcome: unknown, extra: Record<string, unknown> = {}) =>
       executeRecordDeliveryOutcomeRequest(
-        CODEX_DELIVERY_FACADE,
+        CODEX_TEST_HOST_RUNTIME,
         {
           root: fixture.workspacePath,
           demandId: fixture.demandId,

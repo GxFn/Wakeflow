@@ -14,6 +14,8 @@
     "claude-code-helper-asset-template.ts",
     "claude-code-hook-fragment.ts",
     "claude-code-host-asset-operation.ts",
+    "claude-code-host-data.ts",
+    "claude-code-host.ts",
     "claude-code-maintenance-capability.ts",
     "claude-code-maintenance-execution.ts",
     "claude-code-mcp-configuration.ts",

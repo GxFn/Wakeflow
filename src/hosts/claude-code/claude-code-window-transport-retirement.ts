@@ -23,7 +23,7 @@ import {
 } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { isWakeflowError } from "../../kernel/error.js";
-import { configuredWakeflowWorkspaceHostTransport } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
+import { resolveWakeflowHostView } from "../../workspace/host/wakeflow-host.js";
 import type {
   ExecuteWakeflowHostMaintenanceOperationRequest,
   PlanWakeflowHostMaintenanceContributionRequest,
@@ -47,11 +47,8 @@ import {
   type WakeflowWindowRuntimeProjectionExpectedEntry,
 } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { wakeflowHostWindowLocatorsRootRef } from "../../workspace/workspace-host-runtime-paths.js";
+import { CLAUDE_CODE_HOST_DATA } from "./claude-code-host-data.js";
 import { claudeCodeWindowHostIdentityProfile } from "./claude-code-window-host-identity-profile.js";
-import {
-  claudeCodeWorkspaceHostResourceProfile,
-  claudeCodeWorkspaceHostTransportTable,
-} from "./wakeflow-workspace-host-resource-profile.js";
 
 /**
  * Wakeflow Host / Claude Code：reconfigure 切换窗口传输时退役旧传输的窗口登记（ADR-0025 K2，桌面适配方案
@@ -65,10 +62,11 @@ import {
  * 一次做完三件事——在绑定 store 的锁内精确删除绑定文件与定位器文件，再把运行投影发布成 unregistered——之后
  * 由 Controller 用新传输的助手开窗、`register` 出新的绑定代际。
  *
- * 切换由宿主自己判定：当前 Config 选的传输键与期望 Config 的不同（只在 reconfigure）。传输键归本宿主，
- * 共享层只把期望 Config 与选出的 profile 交进来。阻塞（活动 Demand、未关闭的 worktree pod）由能力层在
- * 计划之前给出；工作声明不在这里看——没有活动 Demand 时它们是待释放的残留，由 status 报出。定位器文件名与
- * `src/capabilities/endpoint/locator-store.ts` 的 `<windowId>.json` 同一约定（宿主层不引用能力切片）。
+ * 切换由宿主自己判定：当前 Config 选的传输键与期望 Config 的不同（只在 reconfigure），两边都经共享的
+ * `resolveWakeflowHostView` 解析本宿主的数据值。传输键归本宿主，共享层只把期望 Config 与选出的 profile 交
+ * 进来。阻塞（活动 Demand、未关闭的 worktree pod）由能力层在计划之前给出；工作声明不在这里看——没有活动
+ * Demand 时它们是待释放的残留，由 status 报出。定位器文件名与
+ * `src/workspace/host-runtime/wakeflow-window-locator-store.ts` 的 `<windowId>.json` 同一约定。
  */
 
 export const CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND =
@@ -80,12 +78,6 @@ const OPERATION_ID_PREFIX = "window-host-retirement:" as const;
 /** 绑定 inventory 读不稳（锁在、stage 残留、清单外文件）时宿主贡献报出的 blocker。 */
 const CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_BLOCKER =
   "window-transport-retirement-unavailable" as const;
-
-const TRANSPORT_SOURCE = Object.freeze({
-  hostId: "claude-code",
-  resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-  transports: claudeCodeWorkspaceHostTransportTable,
-});
 
 export type ClaudeCodeWindowTransportRetirementErrorReason =
   | "operation"
@@ -208,8 +200,8 @@ async function transportSwitching(
     throw error;
   }
   return (
-    configuredWakeflowWorkspaceHostTransport(TRANSPORT_SOURCE, current) !==
-    configuredWakeflowWorkspaceHostTransport(TRANSPORT_SOURCE, request.config)
+    resolveWakeflowHostView(CLAUDE_CODE_HOST_DATA, current).transportKey !==
+    resolveWakeflowHostView(CLAUDE_CODE_HOST_DATA, request.config).transportKey
   );
 }
 

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import {
   applyCompletion,
   applyContinuation,
@@ -28,7 +28,7 @@ useDisposableDurability();
 async function assertActive(scenario: LifecycleOrderCase): Promise<void> {
   equal(existsSync(path.join(scenario.workspace, scenario.journal)), false);
   equal(existsSync(path.join(scenario.workspace, scenario.demandRoot)), true);
-  const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, {
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     demandId: scenario.demandId,
   });

@@ -18,7 +18,6 @@ import {
 } from "../../governance/delivery/delivery-workspace.fixture.js";
 import { createImplementationTargetResultReportContentFixture } from "../../governance/result/implementation-target-result-report.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   fixtureImplementationDecisionRequest,
   importFixtureImplementationResult,
   inspectFixtureReview,
@@ -30,6 +29,7 @@ import {
   registerFixtureControllerWindow,
 } from "../../governance/review/controller-implementation-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { plain, rejectedWith } from "./service.fixture.js";
 
 useDisposableDurability();
@@ -103,7 +103,7 @@ async function importReport(
   idempotencyKey: string,
 ) {
   return executeTargetResultImportRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
@@ -196,7 +196,7 @@ test("真实仓库里上报的提交：不存在的提交让导入被拒；真�
     deepEqual(inspection.reviewUnit.allowedDecisions, ["accept", "rework", "blocked", "escalate"]);
     const evidenceIds = reported.map((entry) => entry.evidenceId as string);
     const accepted = await executeImplementationReviewDecisionRequest(
-      CODEX_REVIEW_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       {
         ...fixtureImplementationDecisionRequest(fixture, again, again.eventStream.streamRevision),
         anchorEvidence: inspection.reviewUnit.taskPackage.acceptanceAnchors.map((anchor) => ({

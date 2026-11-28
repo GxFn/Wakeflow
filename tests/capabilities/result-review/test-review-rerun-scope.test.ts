@@ -18,7 +18,6 @@ import {
   type TestDeliveryWorkspaceFixture,
 } from "../../governance/delivery/test-delivery-workspace.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   inspectFixtureReview,
   landFixtureTargetCompletion,
 } from "../../governance/review/controller-implementation-review-decision-service.fixture.js";
@@ -33,6 +32,7 @@ import {
   type TestStepContent,
 } from "../../governance/review/controller-test-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -84,7 +84,7 @@ const RERUN_JUDGMENT: Pick<
 
 function decide(request: Readonly<TestReviewDecisionRequest>, uuid: string) {
   return executeTestReviewDecisionRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     request,
     decisionOptions(TEST_REVIEW_DECIDED_AT, uuid),
   );

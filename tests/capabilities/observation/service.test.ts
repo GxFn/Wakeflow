@@ -26,7 +26,6 @@ import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/
 import {
   executeStatusRequest,
   executeVerifyRequest,
-  type ObservationHostFacade,
 } from "../../../src/capabilities/observation/service.js";
 import { executeRequirementPublicationRequest } from "../../../src/capabilities/requirement/service.js";
 import {
@@ -66,16 +65,9 @@ import {
   TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
   TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
 } from "../../../src/governance/result/target-result-callback.js";
-import {
-  claudeCodeDesktopWorkspaceHostResourceProfile,
-  claudeCodeWorkspaceHostResourceProfile,
-} from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import {
-  renderCodexWindowLaunchInstructions,
-  renderCodexWindowLaunchValues,
-} from "../../../src/hosts/codex/codex-window-launch-instructions.js";
-import { codexWindowTransportPort } from "../../../src/hosts/codex/codex-window-transport-port.js";
+import { CLAUDE_CODE_HOST_DATA } from "../../../src/hosts/claude-code/claude-code-host-data.js";
+import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
+import { renderCodexWindowLaunchValues } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import {
@@ -93,6 +85,10 @@ import {
   MAXIMUM_WORK_CLAIM_GENERATION,
   WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS,
 } from "../../../src/governance/delivery/work-claims.js";
+import type {
+  WakeflowArtifactView,
+  WakeflowHostRuntime,
+} from "../../../src/workspace/host/wakeflow-host.js";
 import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../../../src/workspace/wakeflow-maintenance-resource-catalog.js";
 import { publishFreshWakeflowWindowRuntime } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-fresh-publication.js";
 import { wakeflowWindowHostBindingRootRef } from "../../../src/workspace/wakeflow-window-runtime-paths.js";
@@ -113,7 +109,6 @@ import {
 } from "../../governance/lifecycle/demand-completion-service.fixture.js";
 import { createImplementationTargetResultReportContentFixture } from "../../governance/result/implementation-target-result-report.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   currentFixtureStreamRevision,
   fixtureImplementationDecisionRequest,
   inspectFixtureReview,
@@ -135,7 +130,13 @@ import {
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { runGit } from "../../support/git-fixture.js";
-import { CODEX_OBSERVATION_FACADE } from "./observation-facade.fixture.js";
+import {
+  CLAUDE_CODE_TEST_HOST_RUNTIME,
+  CODEX_TEST_HOST_RUNTIME,
+  CODEX_TEST_OBSERVATION_HOSTS,
+  withCurrentHost,
+  withCurrentTransport,
+} from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -168,29 +169,34 @@ const GATE_NAMES = Object.freeze([
   "window-runtime-projection",
   "work-claims",
 ]);
-const CODEX_ENDPOINT_FACADE = Object.freeze({
-  hostId: "codex" as const,
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  windowTransport: codexWindowTransportPort,
-  identityProfile: codexWindowHostIdentityProfile,
-  renderLaunchInstructions: renderCodexWindowLaunchInstructions,
-  // 与组合根一致：握手时把窗口解析后的启动取值记进绑定（open-items G14）。
+/**
+ * 与组合根一致的宿主运行时：本宿主带启动取值渲染器——握手时把窗口解析后的启动取值记进绑定，status 按窗口
+ * 自己的启动事实比较（open-items G14）。`CODEX_TEST_HOST_RUNTIME` 不带渲染器，走的是退回整份意图摘要的那条路。
+ */
+const CODEX_HOST_WITH_LAUNCH_VALUES = withCurrentHost(CODEX_TEST_HOST_RUNTIME, {
   renderLaunchValues: renderCodexWindowLaunchValues,
 });
 /**
- * 与组合根一致的观察门面：本宿主的条目带启动取值渲染器，status 按窗口自己的启动事实比较。上面夹具里的
- * `CODEX_OBSERVATION_FACADE` 不带渲染器，走的是退回整份意图摘要的那条路。
+ * Claude Code 进程看这个（Codex 初始化的）工作区：本宿主不带资产期望——Claude 的资产不在场，观察只比制品身份与
+ * 会话事实。
  */
-const CODEX_OBSERVATION_FACADE_WITH_LAUNCH_VALUES = Object.freeze({
-  ...CODEX_OBSERVATION_FACADE,
-  hosts: Object.freeze(
-    CODEX_OBSERVATION_FACADE.hosts.map((host) =>
-      host.hostId === "codex"
-        ? Object.freeze({ ...host, renderLaunchValues: renderCodexWindowLaunchValues })
-        : host,
-    ),
-  ),
+const CLAUDE_HOST_WITHOUT_ASSETS = withCurrentTransport(CLAUDE_CODE_TEST_HOST_RUNTIME, "tmux", {
+  assets: null,
 });
+
+/** 测试里的制品身份：启动时的版本与 manifest 摘要，"现在磁盘上是多少"，以及不拦任何变更的过期守卫。 */
+function artifactView(
+  version: string | null,
+  manifestDigest: string,
+  onDisk: string | null,
+): Readonly<WakeflowArtifactView> {
+  return Object.freeze({
+    version,
+    manifestDigest: parseSha256Digest(manifestDigest),
+    readCurrentManifestDigest: () => (onDisk === null ? null : parseSha256Digest(onDisk)),
+    assertUnchanged: () => {},
+  });
+}
 const CONTROLLER_HOST_VERSION = "0.99.0 (codex test double)";
 const CLOCK = { clock: () => parseUtcInstant("2026-09-18T09:00:00.000Z") };
 
@@ -306,7 +312,7 @@ async function createHealthyWorkspace(): Promise<HealthyWorkspace> {
   });
   if (created.kind !== "WakeflowDemandCreationMutation") throw new Error("Expected a Demand.");
 
-  const inspection = await executeWindowBindingRequest(CODEX_ENDPOINT_FACADE, {
+  const inspection = await executeWindowBindingRequest(CODEX_HOST_WITH_LAUNCH_VALUES, {
     root,
     operation: "inspect",
     windowId: controllerWindow.windowId,
@@ -326,7 +332,7 @@ async function createHealthyWorkspace(): Promise<HealthyWorkspace> {
     await rooted.close();
   }
   const registered = await executeWindowBindingRequest(
-    CODEX_ENDPOINT_FACADE,
+    CODEX_HOST_WITH_LAUNCH_VALUES,
     {
       root,
       operation: "register",
@@ -378,11 +384,7 @@ function assertPrivate(value: unknown, root: string, secrets: readonly string[])
 test("status 不带 demandId：overall、看板计数、Demand、窗口身份、声明、pod、仓库指针、hook 通道、阈值与下一步全部来自同一次观察", {
   timeout: 120_000,
 }, async () => {
-  const status = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: healthy.root },
-    CLOCK,
-  );
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
   equal(status.kind, "WakeflowStatus");
   equal(status.observedAt, CLOCK.clock());
   equal(status.overall, "active");
@@ -577,7 +579,7 @@ test("status 的摘要档（open-items K5）：detail summary 只列需要处理
   const read = async (detail?: "full" | "summary") =>
     plain(
       await executeStatusRequest(
-        CODEX_OBSERVATION_FACADE,
+        CODEX_TEST_HOST_RUNTIME,
         { root: healthy.root, ...(detail === undefined ? {} : { detail }) },
         CLOCK,
       ),
@@ -643,7 +645,7 @@ test("status 的窗口 attention：绑定会话最近一条记录是 Notificatio
     };
     await write("notification", "2026-09-18T08:59:40.000Z", "permission_prompt");
     const needed = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: workspace.root },
       CLOCK,
     );
@@ -670,7 +672,7 @@ test("status 的窗口 attention：绑定会话最近一条记录是 Notificatio
     // I14：idle_prompt 只是空闲一分钟的通知，窗口没有在等人，attention 为 none。
     await write("notification", "2026-09-18T08:59:45.000Z", "idle_prompt");
     const idle = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: workspace.root },
       CLOCK,
     );
@@ -682,7 +684,7 @@ test("status 的窗口 attention：绑定会话最近一条记录是 Notificatio
     );
     await write("stop", "2026-09-18T08:59:50.000Z", null);
     const cleared = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: workspace.root },
       CLOCK,
     );
@@ -704,7 +706,7 @@ test("status 的窗口 launchIntent：reconfigure 改了窗口的启动参数（
   const workspace = await createHealthyWorkspace();
   try {
     const before = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: workspace.root },
       CLOCK,
     );
@@ -733,7 +735,7 @@ test("status 的窗口 launchIntent：reconfigure 改了窗口的启动参数（
       planDigest: preview.planDigest,
     });
     const after = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: workspace.root },
       CLOCK,
     );
@@ -749,7 +751,7 @@ test("status 的窗口 launchIntent：reconfigure 改了窗口的启动参数（
       false,
     );
     const verified = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: workspace.root },
       CLOCK,
     );
@@ -801,7 +803,7 @@ test("status 的窗口 launchIntent 按窗口自己的启动事实比较（open-
       }
       return { launchIntent: window.launchIntent, session: window.session, status };
     };
-    const before = await controller(CODEX_OBSERVATION_FACADE_WITH_LAUNCH_VALUES);
+    const before = await controller(CODEX_HOST_WITH_LAUNCH_VALUES);
     equal(before.launchIntent.status, "current");
     equal(before.launchIntent.comparison, "window");
     deepEqual(before.launchIntent.changes, []);
@@ -813,10 +815,10 @@ test("status 的窗口 launchIntent 按窗口自己的启动事实比较（open-
     await reconfigureCodexHost(workspace.root, {
       launch: { reasoningEffortByRole: { product: "xhigh" } },
     });
-    const otherRole = await controller(CODEX_OBSERVATION_FACADE_WITH_LAUNCH_VALUES);
+    const otherRole = await controller(CODEX_HOST_WITH_LAUNCH_VALUES);
     equal(otherRole.launchIntent.status, "current");
     notEqual(otherRole.launchIntent.currentDigest, otherRole.launchIntent.registeredDigest);
-    const legacy = await controller(CODEX_OBSERVATION_FACADE);
+    const legacy = await controller(CODEX_TEST_HOST_RUNTIME);
     equal(legacy.launchIntent.status, "drifted");
     equal(legacy.launchIntent.comparison, "config");
     deepEqual(legacy.launchIntent.changes, []);
@@ -828,7 +830,7 @@ test("status 的窗口 launchIntent 按窗口自己的启动事实比较（open-
         reasoningEffortByRole: { product: "xhigh" },
       },
     });
-    const ownModel = await controller(CODEX_OBSERVATION_FACADE_WITH_LAUNCH_VALUES);
+    const ownModel = await controller(CODEX_HOST_WITH_LAUNCH_VALUES);
     equal(ownModel.launchIntent.status, "drifted");
     // 结果是准入后的无原型对象：转成普通对象再逐字段比较。
     const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -867,7 +869,7 @@ test("status 的窗口 launchIntent 按窗口自己的启动事实比较（open-
     } finally {
       await rooted.close();
     }
-    const reported = await controller(CODEX_OBSERVATION_FACADE_WITH_LAUNCH_VALUES);
+    const reported = await controller(CODEX_HOST_WITH_LAUNCH_VALUES);
     deepEqual(plain(reported.session.model), {
       configured: "gpt-next",
       observed: "gpt-5-reported",
@@ -881,7 +883,7 @@ test("status 带 demandId：附当前 Route，next 来自 Route 且与 nextActio
   timeout: 120_000,
 }, async () => {
   const status = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: healthy.root, demandId: healthy.demandId },
     CLOCK,
   );
@@ -904,7 +906,7 @@ test("status 带 demandId：附当前 Route，next 来自 Route 且与 nextActio
 
   await rejects(
     executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root, demandId: UNKNOWN_DEMAND_ID },
       CLOCK,
     ),
@@ -919,7 +921,7 @@ test("verify：本地门通过而远端 runtime 未验证；hook 观察目录出
   timeout: 120_000,
 }, async () => {
   const verified = await executeVerifyRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: healthy.root },
     CLOCK,
   );
@@ -964,7 +966,7 @@ test("verify：本地门通过而远端 runtime 未验证；hook 观察目录出
   writeFileSync(stray, "{}\n", { mode: 0o600 });
   try {
     const broken = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -979,7 +981,7 @@ test("verify：本地门通过而远端 runtime 未验证；hook 观察目录出
     unlinkSync(stray);
   }
   const restored = await executeVerifyRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: healthy.root },
     CLOCK,
   );
@@ -995,7 +997,7 @@ test("verify：本地门通过而远端 runtime 未验证；hook 观察目录出
   writeFileSync(stage, "{}\n", { mode: 0o600 });
   try {
     const withStage = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1004,7 +1006,7 @@ test("verify：本地门通过而远端 runtime 未验证；hook 观察目录出
     equal(withStage.ok, true);
     equal(withStage.observationDigest, verified.observationDigest);
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1020,7 +1022,7 @@ test("verify：本地门通过而远端 runtime 未验证；hook 观察目录出
   }
 
   const withDemand = await executeVerifyRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: healthy.root, demandId: healthy.demandId },
     CLOCK,
   );
@@ -1078,7 +1080,7 @@ test("归档 Demand：完成即归档后带 demandId 的 status 给归档回执�
       throw new Error("Expected completion.");
 
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root, demandId: fixture.demandId },
       CLOCK,
     );
@@ -1128,7 +1130,7 @@ test("归档 Demand：完成即归档后带 demandId 的 status 给归档回执�
     assertPrivate(status, root, [fixture.route.rawHandle, fixture.bindingRootPath]);
 
     const verified = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root, demandId: fixture.demandId },
       CLOCK,
     );
@@ -1213,7 +1215,7 @@ async function acceptCommittedResult(): Promise<AcceptedCommittedResult> {
       },
     };
     const imported = await executeTargetResultImportRequest(
-      CODEX_REVIEW_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       {
         root,
         demandId: fixture.demandId,
@@ -1228,7 +1230,7 @@ async function acceptCommittedResult(): Promise<AcceptedCommittedResult> {
     await landFixtureTargetCompletion(fixture, fixture.route);
     const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId);
     const accepted = await executeImplementationReviewDecisionRequest(
-      CODEX_REVIEW_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       fixtureImplementationDecisionRequest(fixture, inspection, imported.event.streamRevision),
       { clock: () => REVIEW_DECIDED_AT, uuidFactory: () => REVIEW_DECISION_UUID },
     );
@@ -1287,7 +1289,7 @@ test("unmergedAccepted：已接受结果的分支仍在且尖端不等于 HEAD �
       acceptedAt: REVIEW_DECIDED_AT,
       source: "active",
     };
-    const unobserved = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const unobserved = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     equal(unobserved.repositories[0]?.status, "unavailable");
     deepEqual(plain(unobserved.unmergedAccepted), [{ ...expected, repositoryObserved: false }]);
 
@@ -1295,7 +1297,7 @@ test("unmergedAccepted：已接受结果的分支仍在且尖端不等于 HEAD �
     git(product, "init", "--quiet", "--initial-branch=main");
     git(product, "commit", "--quiet", "--allow-empty", "-m", "c1");
     git(product, "branch", "feature/result");
-    const merged = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const merged = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     equal(merged.repositories[0]?.status, "observed");
     deepEqual(merged.unmergedAccepted, []);
 
@@ -1303,13 +1305,13 @@ test("unmergedAccepted：已接受结果的分支仍在且尖端不等于 HEAD �
     git(product, "checkout", "--quiet", "feature/result");
     git(product, "commit", "--quiet", "--allow-empty", "-m", "c2");
     git(product, "checkout", "--quiet", "main");
-    const ahead = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const ahead = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     deepEqual(plain(ahead.unmergedAccepted), [{ ...expected, repositoryObserved: true }]);
     assertPrivate(ahead, root, [fixture.route.rawHandle]);
 
     // 正检出在该分支上：尖端自然等于 HEAD 尖端，但当前分支就是它，不能判已合并，仍列出。
     git(product, "checkout", "--quiet", "feature/result");
-    const checkedOut = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const checkedOut = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     equal(checkedOut.repositories[0]?.branch, "feature/result");
     deepEqual(plain(checkedOut.unmergedAccepted), [{ ...expected, repositoryObserved: true }]);
     git(product, "checkout", "--quiet", "main");
@@ -1321,7 +1323,7 @@ test("unmergedAccepted：已接受结果的分支仍在且尖端不等于 HEAD �
     const savedFeature = readFileSync(path.join(heads, "feature", "result"), "utf8");
     rmSync(heads, { recursive: true, force: true });
     writeFileSync(heads, "not a directory\n", { mode: 0o600 });
-    const unreadable = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const unreadable = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     equal(unreadable.repositories[0]?.status, "observed");
     equal(unreadable.repositories[0]?.issue, "branches-incomplete");
     equal(unreadable.repositories[0]?.branches, 0);
@@ -1332,13 +1334,13 @@ test("unmergedAccepted：已接受结果的分支仍在且尖端不等于 HEAD �
     mkdirSync(path.join(heads, "feature"), { recursive: true, mode: 0o700 });
     writeFileSync(path.join(heads, "main"), savedMain, { mode: 0o600 });
     writeFileSync(path.join(heads, "feature", "result"), savedFeature, { mode: 0o600 });
-    const restored = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const restored = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     equal(restored.repositories[0]?.issue, null);
     deepEqual(plain(restored.unmergedAccepted), [{ ...expected, repositoryObserved: true }]);
 
     // 分支删除：引用不在，不列出。
     git(product, "branch", "-D", "feature/result");
-    const deleted = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const deleted = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     deepEqual(deleted.unmergedAccepted, []);
   } finally {
     await cleanupTargetTaskPlanningWorkspaceFixture(planning);
@@ -1371,7 +1373,7 @@ test("claims 域读不出：status 用 domains.claims 报出 unavailable 与 iss
   writeFileSync(claimsPath, "");
   try {
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1385,7 +1387,7 @@ test("claims 域读不出：status 用 domains.claims 报出 unavailable 与 iss
     equal(status.overall, "degraded");
 
     const verify = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1407,7 +1409,7 @@ test("demands 域读不出：status{demandId} 是 precondition-failed/demands-un
   writeFileSync(currentPath, "");
   try {
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1419,7 +1421,7 @@ test("demands 域读不出：status{demandId} 是 precondition-failed/demands-un
 
     await rejects(
       executeStatusRequest(
-        CODEX_OBSERVATION_FACADE,
+        CODEX_TEST_HOST_RUNTIME,
         { root: healthy.root, demandId: healthy.demandId },
         CLOCK,
       ),
@@ -1430,7 +1432,7 @@ test("demands 域读不出：status{demandId} 是 precondition-failed/demands-un
     );
 
     const verify = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1466,7 +1468,7 @@ test("活动但读不出的 Demand：verify{demandId} 报 current、门为空、
   mkdirSync(fakeRoot, { recursive: true });
   try {
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1476,7 +1478,7 @@ test("活动但读不出的 Demand：verify{demandId} 报 current、门为空、
     notEqual(summary.issue, null);
 
     const verify = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root, demandId: FAKE_DEMAND_ID },
       CLOCK,
     );
@@ -1489,7 +1491,7 @@ test("活动但读不出的 Demand：verify{demandId} 报 current、门为空、
 
     // 归档定位仍然只服务真正不在活动集合里的 demandId。
     const unknown = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root, demandId: UNKNOWN_DEMAND_ID },
       CLOCK,
     );
@@ -1502,11 +1504,7 @@ test("活动但读不出的 Demand：verify{demandId} 报 current、门为空、
 test("pods 域读不出：status 用 domains.pods 报出 issue，未登记窗口不再被当成活动 pod 的登记动作，verify 的 pod-execution-location 是 unavailable", {
   timeout: 120_000,
 }, async () => {
-  const before = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: healthy.root },
-    CLOCK,
-  );
+  const before = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
   const podId = before.pods[0]?.podId;
   if (podId === undefined) throw new Error("the healthy workspace lost its pod");
   equal(
@@ -1522,7 +1520,7 @@ test("pods 域读不出：status 用 domains.pods 报出 issue，未登记窗口
   writeFileSync(worktreesPath, "");
   try {
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1537,7 +1535,7 @@ test("pods 域读不出：status 用 domains.pods 报出 issue，未登记窗口
     );
 
     const verify = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1557,7 +1555,7 @@ test("仓库指针的分支名按 git 的 ref 文法收：`release/2.0+hotfix` �
   git(healthy.product, "checkout", "--quiet", branch);
   try {
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1588,7 +1586,7 @@ test("仓库登记的 worktree 超过 wire 上限：截到 64 条并在 truncate
   }
   try {
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -1620,33 +1618,33 @@ test("verify 的加读阶段被中止：错误收敛为 io-failure/aborted，而
 }, async () => {
   const controller = new AbortController();
   let reads = 0;
-  // facade.hosts 第一次被读是建观察上下文；之后再被读已经是 verify 的工作区加读
-  // （local-layout），在那一刻中止就落在加读的 catch 分支上。
-  const facade: Readonly<ObservationHostFacade> = {
-    hostId: CODEX_OBSERVATION_FACADE.hostId,
-    get hosts() {
+  // 运行时的 artifact 第一次被读是建观察上下文；之后再被读已经是 verify 的工作区加读（门事实的制品状态，
+  // 紧接着是配置复读与 local-layout），在那一刻中止就落在加读的 catch 分支上。
+  const host = Object.freeze({
+    ...CODEX_TEST_HOST_RUNTIME,
+    get artifact() {
       reads += 1;
       if (reads > 1) controller.abort();
-      return CODEX_OBSERVATION_FACADE.hosts;
+      return null;
     },
-  };
+  });
   await rejects(
     executeVerifyRequest(
-      facade,
+      host,
       { root: healthy.root },
       { clock: CLOCK.clock, signal: controller.signal },
     ),
     (error: unknown) =>
       error instanceof WakeflowError && error.code === "io-failure" && error.reason === "aborted",
   );
-  equal(reads > 1, true, "the verify reads never reached the facade");
+  equal(reads > 1, true, "the verify reads never reached the host runtime");
 });
 
 test("制品身份（§13.127）：没有 manifest 的门面一律 unknown；hook 只能标识观察器，窗口运行始终未验证，磁盘上的 manifest 变了报 changed，verify 与 nextActions 都能看到", {
   timeout: 120_000,
 }, async () => {
   const plainStatus = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: healthy.root },
     CLOCK,
   );
@@ -1664,15 +1662,8 @@ test("制品身份（§13.127）：没有 manifest 的门面一律 unknown；hoo
   );
   const current = `sha256:${"d".repeat(64)}`;
   const other = `sha256:${"e".repeat(64)}`;
-  const facadeWith = (onDisk: string | null) =>
-    Object.freeze({
-      ...CODEX_OBSERVATION_FACADE,
-      artifact: Object.freeze({
-        version: null,
-        manifestDigest: current,
-        readCurrentManifestDigest: () => onDisk,
-      }),
-    }) as typeof CODEX_OBSERVATION_FACADE;
+  const facadeWith = (onDisk: string | null): Readonly<WakeflowHostRuntime> =>
+    Object.freeze({ ...CODEX_TEST_HOST_RUNTIME, artifact: artifactView(null, current, onDisk) });
   // 共享的 healthy 工作区：本测试新写的 session-start 记录在 finally 里删掉，不影响后续测试。
   const hooksDirectory = path.join(
     healthy.root,
@@ -1690,7 +1681,7 @@ test("制品身份（§13.127）：没有 manifest 的门面一律 unknown；hoo
 });
 
 async function assertArtifactIdentity(
-  facadeWith: (onDisk: string | null) => typeof CODEX_OBSERVATION_FACADE,
+  facadeWith: (onDisk: string | null) => Readonly<WakeflowHostRuntime>,
   current: string,
   other: string,
 ): Promise<void> {
@@ -1858,21 +1849,14 @@ test("R-ROOT-04 与版本轴（1.2 计划 §3.6 C6）：对端宿主的绑定窗
     }
   };
   // 两种进程看同一个工作区：Codex 进程与 Claude 进程，各自只给自己宿主的条目制品身份（对端为 null）。
-  const facadeFor = (hostId: "codex" | "claude-code", onDisk: string) => {
-    const artifact = Object.freeze({
-      version: "1.2.0",
-      manifestDigest: current as never,
-      readCurrentManifestDigest: () => onDisk as never,
+  const facadeFor = (
+    hostId: "codex" | "claude-code",
+    onDisk: string,
+  ): Readonly<WakeflowHostRuntime> =>
+    Object.freeze({
+      ...(hostId === "codex" ? CODEX_TEST_HOST_RUNTIME : CLAUDE_HOST_WITHOUT_ASSETS),
+      artifact: artifactView("1.2.0", current, onDisk),
     });
-    return Object.freeze({
-      ...CODEX_OBSERVATION_FACADE,
-      hostId,
-      artifact,
-      hosts: CODEX_OBSERVATION_FACADE.hosts.map((host) =>
-        Object.freeze({ ...host, artifact: host.hostId === hostId ? artifact : null }),
-      ),
-    }) as typeof CODEX_OBSERVATION_FACADE;
-  };
   const codexProcess = facadeFor("codex", current);
   const claudeProcess = facadeFor("claude-code", current);
   type Status = Awaited<ReturnType<typeof executeStatusRequest>>;
@@ -1972,18 +1956,13 @@ test("R-ROOT-04 与版本轴（1.2 计划 §3.6 C6）：对端宿主的绑定窗
   ]);
   // 宿主在窗口的下一回合自行换代的画像（桌面会话传输，`runtimeRefresh: host-next-turn`）：同一条旧启动记录仍报
   // stale，但 Controller 不重启它——门通过并报 windows-refresh-pending，status 不排过期窗口动作，next 不停在这里。
-  const hostNextTurn = Object.freeze({
+  // 对端 Claude 的缺省传输换成桌面：工作区配置没有声明传输，对端解析出桌面的画像。
+  const hostNextTurn: Readonly<WakeflowHostRuntime> = Object.freeze({
     ...codexProcess,
-    hosts: codexProcess.hosts.map((host) =>
-      host.hostId === "claude-code"
-        ? Object.freeze({
-            ...host,
-            transports: undefined,
-            resourceProfile: claudeCodeDesktopWorkspaceHostResourceProfile,
-          })
-        : host,
-    ),
-  }) as typeof CODEX_OBSERVATION_FACADE;
+    peers: Object.freeze([
+      Object.freeze({ ...CLAUDE_CODE_HOST_DATA, defaultTransport: "desktop" }),
+    ]),
+  });
   const pending = await executeStatusRequest(hostNextTurn, { root }, CLOCK);
   equal(designRuntime(pending).status, "stale");
   deepEqual(runtimeActions(pending), []);
@@ -2040,16 +2019,8 @@ test("观察零写且确定（旧实现 T08）：status 与 verify 前后工作�
   timeout: 120_000,
 }, async () => {
   const before = { root: snapshotTree(healthy.root), product: snapshotTree(healthy.product) };
-  const status = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: healthy.root },
-    CLOCK,
-  );
-  const verify = await executeVerifyRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: healthy.root },
-    CLOCK,
-  );
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
+  const verify = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
   deepEqual(snapshotTree(healthy.root), before.root, "status/verify wrote into the workspace");
   deepEqual(
     snapshotTree(healthy.product),
@@ -2057,12 +2028,12 @@ test("观察零写且确定（旧实现 T08）：status 与 verify 前后工作�
     "status/verify wrote into the product repository",
   );
   const statusAgain = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: healthy.root },
     CLOCK,
   );
   const verifyAgain = await executeVerifyRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: healthy.root },
     CLOCK,
   );
@@ -2080,16 +2051,8 @@ test("私有值不出结果（旧实现 T08）：配置里的 tmux 会话名与 
     true,
     "the fixture config must carry the tmux names for the assertion to mean anything",
   );
-  const status = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: healthy.root },
-    CLOCK,
-  );
-  const verify = await executeVerifyRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: healthy.root },
-    CLOCK,
-  );
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
+  const verify = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
   const secrets = [CONTROLLER_HANDLE, TMUX_SESSION_SECRET, TMUX_SOCKET_SECRET, healthy.base];
   assertPrivate(status, healthy.root, secrets);
   assertPrivate(verify, healthy.root, secrets);
@@ -2100,7 +2063,7 @@ test("不是工作区的目录（旧实现 T08）：status 是 precondition-fail
   try {
     const before = snapshotTree(empty);
     await rejects(
-      executeStatusRequest(CODEX_OBSERVATION_FACADE, { root: empty }, CLOCK),
+      executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: empty }, CLOCK),
       (error: unknown) =>
         error instanceof WakeflowError &&
         error.code === "precondition-failed" &&
@@ -2123,7 +2086,7 @@ test("配置版本不认识（open-items C7）：status 是 precondition-failed/
   writeFileSync(configPath, future, { mode: 0o600 });
   const before = snapshotTree(root);
   await rejects(
-    executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK),
+    executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK),
     (error: unknown) => {
       if (!(error instanceof WakeflowError)) return false;
       equal(error.code, "precondition-failed");
@@ -2158,11 +2121,7 @@ test("配置版本不认识（open-items C7）：status 是 precondition-failed/
 test("被打断的维护事务（旧实现 maintenance-gate，§13.129）：transactions 残留让 verify 的 local-layout 失败、status 记 maintenance 并指向维护；清掉后恢复", {
   timeout: 120_000,
 }, async () => {
-  const before = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: healthy.root },
-    CLOCK,
-  );
+  const before = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
   deepEqual(plain(before.maintenance), {
     status: "observed",
     protocol: "idle",
@@ -2181,7 +2140,7 @@ test("被打断的维护事务（旧实现 maintenance-gate，§13.129）：tran
   writeFileSync(residue, "{}\n", { mode: 0o600 });
   try {
     const status = await executeStatusRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -2203,7 +2162,7 @@ test("被打断的维护事务（旧实现 maintenance-gate，§13.129）：tran
     equal(status.next.frontier, "workspace-maintenance");
     equal(status.nextActions[0]?.reason, "workspace-maintenance");
     const verify = await executeVerifyRequest(
-      CODEX_OBSERVATION_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       { root: healthy.root },
       CLOCK,
     );
@@ -2214,7 +2173,7 @@ test("被打断的维护事务（旧实现 maintenance-gate，§13.129）：tran
   } finally {
     unlinkSync(residue);
   }
-  const after = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root: healthy.root }, CLOCK);
+  const after = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
   equal(after.overall, before.overall);
   deepEqual(plain(after.maintenance), {
     status: "observed",
@@ -2223,7 +2182,7 @@ test("被打断的维护事务（旧实现 maintenance-gate，§13.129）：tran
     residuesOmitted: 0,
   });
   const verified = await executeVerifyRequest(
-    CODEX_OBSERVATION_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { root: healthy.root },
     CLOCK,
   );
@@ -2258,7 +2217,7 @@ test("unmergedAccepted 跨过归档（§13.130）：worktree pod 的已归档 De
     });
 
     // 这个 Demand 在 primary pod：归档后它的已接受分支不再列出，归档域读得出且什么都没读。
-    const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     deepEqual(status.demands, []);
     deepEqual(status.unmergedAccepted, []);
     deepEqual(plain(status.domains.archives), { status: "observed", issue: null });
@@ -2289,8 +2248,8 @@ test("unmergedAccepted 跨过归档（§13.130）：worktree pod 的已归档 De
       // 合并：带着这份归档域的 full 观察把分支以 source archived 列出；投影事实不含它。
       const snapshot = await readWakeflowConfigAuthoritySnapshot(workspaceRoot);
       const observation = await observeWorkspace(workspaceRoot, snapshot, ledgerRoot, {
-        hosts: CODEX_OBSERVATION_FACADE.hosts,
-        currentHostId: CODEX_OBSERVATION_FACADE.hostId,
+        hosts: CODEX_TEST_OBSERVATION_HOSTS,
+        currentHostId: "codex",
         scope: "full",
       });
       const withArchive = Object.freeze({
@@ -2329,8 +2288,8 @@ test("unmergedAccepted 跨过归档（§13.130）：worktree pod 的已归档 De
       // 分支合并掉（当前分支尖端等于它的尖端）之后，归档里的这一条也不再列出。
       git(product, "merge", "--quiet", "--ff-only", "feature/result");
       const merged = await observeWorkspace(workspaceRoot, snapshot, ledgerRoot, {
-        hosts: CODEX_OBSERVATION_FACADE.hosts,
-        currentHostId: CODEX_OBSERVATION_FACADE.hostId,
+        hosts: CODEX_TEST_OBSERVATION_HOSTS,
+        currentHostId: "codex",
         scope: "full",
       });
       deepEqual(
@@ -2427,7 +2386,7 @@ test("unmergedAccepted 跨过取消（§13.130）：worktree pod 的 Demand 接�
     turnFixturePodIntoWorktree(root);
 
     // 端到端：配置里有活着的 worktree pod，取消归档的 Demand 的已接受分支经 schema 准入列出。
-    const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     deepEqual(status.demands, []);
     deepEqual(plain(status.unmergedAccepted), [
       {
@@ -2457,7 +2416,7 @@ test("unmergedAccepted 跨过取消（§13.130）：worktree pod 的 Demand 接�
         writeFileSync(full, "{");
       }
     }
-    const corrupt = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const corrupt = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     deepEqual(corrupt.unmergedAccepted, []);
     deepEqual(plain(corrupt.domains.archives), {
       status: "observed",
@@ -2500,20 +2459,11 @@ test("artifact-older-than-stream 门（C11 版本轴）：规划提交盖上更�
       await demandRoot.close();
     }
     const current = `sha256:${"d".repeat(64)}`;
-    const facadeAt = (version: string) => {
-      const artifact = Object.freeze({
-        version,
-        manifestDigest: current as never,
-        readCurrentManifestDigest: () => current as never,
+    const facadeAt = (version: string): Readonly<WakeflowHostRuntime> =>
+      Object.freeze({
+        ...CODEX_TEST_HOST_RUNTIME,
+        artifact: artifactView(version, current, current),
       });
-      return Object.freeze({
-        ...CODEX_OBSERVATION_FACADE,
-        artifact,
-        hosts: CODEX_OBSERVATION_FACADE.hosts.map((host) =>
-          Object.freeze({ ...host, artifact: host.hostId === "codex" ? artifact : null }),
-        ),
-      }) as typeof CODEX_OBSERVATION_FACADE;
-    };
     type Verify = Awaited<ReturnType<typeof executeVerifyRequest>>;
     const streamGate = (verify: Verify) => {
       const gate = verify.gates.find((entry) => entry.name === "artifact-older-than-stream");
@@ -2533,7 +2483,7 @@ test("artifact-older-than-stream 门（C11 版本轴）：规划提交盖上更�
       null,
     ]);
     // 源码调用没有制品身份：版本轴不可用，门 pass 并记 not-applicable。
-    deepEqual(streamGate(await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK)), [
+    deepEqual(streamGate(await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK)), [
       "pass",
       "not-applicable",
     ]);
@@ -2604,19 +2554,10 @@ test("启动来源（open-items B14）：窗口的运行时身份只取进程启
       await rooted.close();
     }
   };
-  const artifact = Object.freeze({
-    version: "1.2.0",
-    manifestDigest: installed as never,
-    readCurrentManifestDigest: () => installed as never,
+  const claudeProcess: Readonly<WakeflowHostRuntime> = Object.freeze({
+    ...CLAUDE_HOST_WITHOUT_ASSETS,
+    artifact: artifactView("1.2.0", installed, installed),
   });
-  const claudeProcess = Object.freeze({
-    ...CODEX_OBSERVATION_FACADE,
-    hostId: "claude-code",
-    artifact,
-    hosts: CODEX_OBSERVATION_FACADE.hosts.map((host) =>
-      Object.freeze({ ...host, artifact: host.hostId === "claude-code" ? artifact : null }),
-    ),
-  }) as typeof CODEX_OBSERVATION_FACADE;
   const runtimeStatus = async (): Promise<string | null> => {
     const status = await executeStatusRequest(claudeProcess, { root }, CLOCK);
     const design = status.windows.find((window) => window.windowId === designWindow.windowId);
@@ -2661,7 +2602,7 @@ test("暂存前缀的残留（open-items B13）：verify 在 host-hook-channel �
   mkdirSync(directory, { mode: 0o700 });
 
   const channelOf = async () => {
-    const verified = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root }, CLOCK);
+    const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
     const channel = verified.gates.find((gate) => gate.name === "host-hook-channel");
     return [channel?.status, channel?.code];
   };

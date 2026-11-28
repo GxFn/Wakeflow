@@ -15,7 +15,6 @@ import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakefl
 import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-config-document.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
-import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import {
   type JsonObject,
@@ -26,7 +25,6 @@ import { parsePortableResourcePath } from "../../foundation/filesystem/portable-
 import {
   RootedDirectory,
   type RootedDirectoryDurability,
-  RootedDirectoryError,
 } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableFile } from "../../foundation/filesystem/stable-file-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
@@ -51,23 +49,19 @@ import {
   type PublicationTransactionPlan,
   runPublicationTransaction,
 } from "../../kernel/publication-transaction.js";
-import type { WakeflowWindowHostBinding } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
 import {
-  inspectWakeflowWindowHostBindingInventory,
-  WakeflowWindowHostBindingStoreError,
-} from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
-import type { WakeflowWindowHostIdentityProfile } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
+  resolveWakeflowHostViews,
+  type WakeflowHostRuntime,
+  type WakeflowHostTransportData,
+  type WakeflowHostView,
+} from "../../workspace/host/wakeflow-host.js";
+import { readWakeflowWindowBindings } from "../../workspace/host/wakeflow-window-route.js";
+import type { WakeflowWindowHostBinding } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
 import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import {
   refreshWakeflowWindowRuntimeProjections,
   retireWakeflowWindowRuntimeProjections,
 } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
-import {
-  selectWakeflowWorkspaceHostResourceProfile,
-  type WakeflowWorkspaceHostTransportTable,
-} from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
-import type { WakeflowWorkspaceHostResourceProfile } from "../../workspace/workspace-host-resource-profile.js";
 import {
   admitPodResult,
   type PodRequest,
@@ -104,24 +98,6 @@ import { signalOptions } from "../../foundation/node/abort-signal.js";
  * 双宿主初始化的工作区里 pod 的窗口可以在任一宿主登记，尚未初始化的宿主运行时即空集。
  */
 
-/** 一个宿主的纯数据 profile：绑定登记表与窗口运行投影按它定位。 */
-export interface PodHost {
-  readonly hostId: WakeflowHostId;
-  readonly resourceProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
-  /** 多传输宿主的 profile 表（ADR-0025 D1）；准入时按配置选出一份，之后只读选出的 profile。 */
-  readonly transports?: Readonly<WakeflowWorkspaceHostTransportTable> | undefined;
-  readonly identityProfile: Readonly<WakeflowWindowHostIdentityProfile>;
-}
-
-export interface PodHostFacade extends PodHost {
-  /**
-   * 组合根固定提供的全部宿主（本宿主在首位，open-items W7）：绑定按每个宿主读、投影按每个宿主
-   * 退役；同一窗口在多个宿主都有绑定时取首个。本宿主自己的 profile 只给处置引导与配置事务后的
-   * 投影刷新。
-   */
-  readonly hosts: readonly Readonly<PodHost>[];
-}
-
 export interface ExecutePodOptions {
   /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
   readonly durability?: RootedDirectoryDurability;
@@ -131,7 +107,13 @@ export interface ExecutePodOptions {
 
 interface PodSliceContext {
   readonly root: RootedDirectory;
-  readonly facade: Readonly<PodHostFacade>;
+  /** 本宿主的看法：只给处置引导与配置事务后的投影刷新。 */
+  readonly host: Readonly<WakeflowHostView>;
+  /**
+   * 组合根固定提供的全部宿主的看法（本宿主在首位，open-items W7），都按这个工作区的配置解析：绑定按每个
+   * 宿主读、投影按每个宿主退役；同一窗口在多个宿主都有绑定时取首个。
+   */
+  readonly hosts: readonly Readonly<WakeflowHostView<WakeflowHostTransportData>>[];
   readonly snapshot: Readonly<WakeflowConfigAuthoritySnapshot>;
   readonly options: ExecutePodOptions;
 }
@@ -209,34 +191,18 @@ function envelopeOf(request: PodRequest): PublicationTransactionEnvelope<Wakeflo
   });
 }
 
-/** ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile；单传输宿主原样通过。 */
-function selectHost<Host extends Readonly<PodHost>>(
-  host: Host,
-  model: Readonly<WakeflowConfigModel>,
-): Host {
-  if (host.transports === undefined) return host;
-  const { transports: _transports, ...rest } = host;
-  return Object.freeze({
-    ...rest,
-    resourceProfile: selectWakeflowWorkspaceHostResourceProfile(host, model),
-  }) as Host;
-}
-
 async function openContext(
   root: RootedDirectory,
-  hostFacade: Readonly<PodHostFacade>,
+  runtime: Readonly<WakeflowHostRuntime>,
   options: ExecutePodOptions,
 ): Promise<PodSliceContext> {
   const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
     ledger: false,
     signal: options.signal,
   });
-  // 本宿主与组合根给出的每个宿主都按配置选出 profile；此后本上下文只读选出的那份。
-  const facade: Readonly<PodHostFacade> = Object.freeze({
-    ...selectHost(hostFacade, snapshot.model),
-    hosts: Object.freeze(hostFacade.hosts.map((host) => selectHost(host, snapshot.model))),
-  });
-  return Object.freeze({ root, facade, snapshot, options });
+  // ADR-0025 D1：本宿主与每个对端宿主都按这个工作区的配置解析一次；此后本上下文只读这些看法。
+  const views = resolveWakeflowHostViews(runtime, snapshot.model);
+  return Object.freeze({ root, host: views.current, hosts: views.all, snapshot, options });
 }
 
 function podOf(
@@ -260,47 +226,23 @@ function podWindowIds(
 
 // ---- 事实加载 ----------------------------------------------------------------------
 
-async function loadHostBindings(
-  context: PodSliceContext,
-  host: Readonly<PodHost>,
-): Promise<readonly Readonly<WakeflowWindowHostBinding>[]> {
-  try {
-    const authority = compileWakeflowWindowHostBindingStoreAuthority(
-      context.snapshot.model,
-      host.resourceProfile,
-      host.identityProfile,
-    );
-    // 宿主运行时尚未物化（该宿主的制品还没初始化过本工作区）：该宿主没有绑定，不是读失败。
-    if ((await context.root.inspectResourceOrNull(authority.bindingRootRef, "$bindings")) === null)
-      return Object.freeze([]);
-    return (
-      await inspectWakeflowWindowHostBindingInventory(
-        context.root,
-        authority,
-        signalOptions(context.options.signal),
-      )
-    ).bindings;
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingStoreError) {
-      fail("precondition-failed", "binding-store", "$request.root", { cause: error });
-    }
-    if (error instanceof RootedDirectoryError) {
-      fail("precondition-failed", "binding-store", "$request.root", { cause: error });
-    }
-    throw error;
-  }
-}
-
 /**
  * 全部宿主的绑定（open-items W7）：pod 的窗口可以在任一宿主登记，关闭完成前必须看到对端仍在的
- * 绑定，否则 Codex 关掉 Claude 还握着的 pod 会留下无工具可退的孤儿绑定。按 `facade.hosts` 顺序拼接。
+ * 绑定，否则 Codex 关掉 Claude 还握着的 pod 会留下无工具可退的孤儿绑定。按 `hosts` 顺序拼接；宿主运行时
+ * 尚未物化（该宿主的制品还没初始化过本工作区）即该宿主没有绑定，不是读失败。
  */
 async function loadBindings(
   context: PodSliceContext,
 ): Promise<readonly Readonly<WakeflowWindowHostBinding>[]> {
   const bindings: Readonly<WakeflowWindowHostBinding>[] = [];
-  for (const host of context.facade.hosts) {
-    bindings.push(...(await loadHostBindings(context, host)));
+  for (const host of context.hosts) {
+    bindings.push(
+      ...(await readWakeflowWindowBindings(context.root, host, context.snapshot.model, {
+        errorPath: "$request.root",
+        absentRuntime: "empty",
+        signal: context.options.signal,
+      })),
+    );
   }
   return Object.freeze(bindings);
 }
@@ -544,7 +486,7 @@ async function retireProjectionsQuietly(
   windowIds: readonly WakeflowDurableId<"window">[],
 ): Promise<void> {
   if (windowIds.length === 0) return;
-  for (const host of context.facade.hosts) {
+  for (const host of context.hosts) {
     try {
       await retireWakeflowWindowRuntimeProjections(context.root, {
         resourceProfile: host.resourceProfile,
@@ -565,8 +507,8 @@ async function retireProjectionsQuietly(
 async function refreshWindowProjectionsQuietly(context: PodSliceContext): Promise<void> {
   try {
     await refreshWakeflowWindowRuntimeProjections(context.root, {
-      resourceProfile: context.facade.resourceProfile,
-      identityProfile: context.facade.identityProfile,
+      resourceProfile: context.host.resourceProfile,
+      identityProfile: context.host.identityProfile,
       ...signalOptions(context.options.signal),
     });
   } catch (error: unknown) {
@@ -816,7 +758,7 @@ async function currentViews(
       disposal:
         pod.lifecycle === "closing" && entry?.checkout === "present"
           ? worktreeDisposalGuidance(
-              fresh.facade.resourceProfile.surfaces.worktree.launch,
+              fresh.host.resourceProfile.surfaces.worktree.launch,
               path.relative(fresh.root.absolutePath, entry.receipt.path) || ".",
               entry.receipt.locked,
             )
@@ -998,7 +940,7 @@ function privateValues(context: PodSliceContext): Iterable<string> {
 
 /** 执行一次 `wakeflow_pod`。 */
 export async function executePodRequest(
-  facade: Readonly<PodHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecutePodOptions = {},
 ): Promise<PodResult> {
@@ -1020,7 +962,7 @@ export async function executePodRequest(
         const request = parsePodRequest(raw);
         return { envelope: envelopeOf(request), input: request };
       },
-      open: (root) => openContext(root, facade, options),
+      open: (root) => openContext(root, host, options),
       close: async () => {},
       plan: planPod,
       apply: (context, input, plan) =>

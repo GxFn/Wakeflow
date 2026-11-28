@@ -14,7 +14,6 @@ import {
   type TestDeliveryWorkspaceFixture,
 } from "../../governance/delivery/test-delivery-workspace.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   currentFixtureStreamRevision,
   inspectFixtureReview,
   landFixtureTargetCompletion,
@@ -32,6 +31,7 @@ import {
   TEST_TARGET_STOPPED_AT,
 } from "../../governance/review/controller-test-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { at, decisionOptions, plain, rejectedWith } from "./service.fixture.js";
 
 useDisposableDurability();
@@ -156,7 +156,7 @@ test("测试评审：全部通过只允许 accept 与 escalate；needs-decision 
     });
     deepEqual(plain(answered.reviewUnit.allowedDecisions), ["accept", "escalate"]);
     const accepted = await executeTestReviewDecisionRequest(
-      CODEX_REVIEW_FACADE,
+      CODEX_TEST_HOST_RUNTIME,
       {
         ...fixtureTestDecisionRequest(
           fixture,
@@ -189,7 +189,7 @@ function contractSteps(fixture: Readonly<TestDeliveryWorkspaceFixture>): readonl
 
 function testDecision(request: Readonly<TestReviewDecisionRequest>, uuid: string) {
   return executeTestReviewDecisionRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     request,
     decisionOptions(TEST_REVIEW_DECIDED_AT, uuid),
   );

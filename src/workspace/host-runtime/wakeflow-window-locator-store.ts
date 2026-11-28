@@ -43,12 +43,13 @@ import type {
   WakeflowWindowLocator,
   WakeflowWindowLocatorCodec,
   WakeflowWindowLocatorTarget,
-} from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
+} from "./wakeflow-window-transport-port.js";
 
 /**
- * Wakeflow Capabilities / Endpoint：窗口定位器记录（能力卡 2.3，ADR-0025 D3；open-items L6）。
+ * Wakeflow Workspace / Host Runtime：窗口定位器记录（能力卡 2.3，ADR-0025 D3；open-items L6）。
  *
- * 定位器把一个绑定代际固定到窗口传输里的位置。它是私有权威（0600）；替换时随新绑定重写，退役时删除。
+ * 定位器把一个绑定代际固定到窗口传输里的位置。它是私有权威（0600）；替换时随新绑定重写（执行端点切片是
+ * 唯一的写者），退役时删除；窗口路由读当前绑定代际的那一份（`workspace/host`）。放在端口旁边，两边都看得见。
  * 没有定位子的宿主没有这份记录。
  *
  * 这里只管与传输无关的部分：记录的身份字段、读写与代际标识的核对。位置本身是一段载荷，形状归传输——

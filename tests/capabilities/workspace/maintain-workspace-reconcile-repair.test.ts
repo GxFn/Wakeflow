@@ -23,15 +23,11 @@ import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import { renderCodexWindowLaunchInstructions } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
-import { codexWindowTransportPort } from "../../../src/hosts/codex/codex-window-transport-port.js";
-import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -78,8 +74,8 @@ async function reconcilePreview(root: string) {
 
 /** 观察侧（G6）：status 里该窗口的投影新鲜度，verify 里 window-runtime-projection 门的 [status, code]。 */
 async function observeProjection(root: string, windowId: string) {
-  const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root });
-  const verify = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const verify = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
   const gate = verify.gates.find((entry) => entry.name === "window-runtime-projection");
   return {
     window: status.windows.find((entry) => entry.windowId === windowId)?.projection ?? null,
@@ -208,14 +204,6 @@ test("maintain_workspace reconcile repairs missing Wakeflow-owned static directo
   equal(readFileSync(drafts, "utf8"), "not a directory\n");
 });
 
-const CODEX_FACADE = {
-  hostId: "codex",
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  windowTransport: codexWindowTransportPort,
-  identityProfile: codexWindowHostIdentityProfile,
-  renderLaunchInstructions: renderCodexWindowLaunchInstructions,
-} as const;
-
 function projectionSteps(result: unknown): readonly string[] {
   const plan = (
     result as {
@@ -255,7 +243,7 @@ test("maintain_workspace reconcile rebuilds a missing or stale registered window
     recordedAt: parseUtcInstant("2026-09-21T09:58:00.000Z"),
   });
   const registered = await executeWindowBindingRequest(
-    CODEX_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root,
       operation: "register",
@@ -461,7 +449,7 @@ test("a zero-step reconcile rewrites a stale board index so an upgraded renderer
       .replace("board-projection:v2", "board-projection:v1")
       .replace("| Type | Testing | Parked | Published |", "| Type | Published |"),
   );
-  const stale = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
+  const stale = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
   const staleGate = stale.gates.find((entry) => entry.name === "board-consistency");
   deepEqual([staleGate?.status, staleGate?.code], ["fail", "index-stale"]);
   equal(stale.next.frontier, "workspace-maintenance");
@@ -483,7 +471,7 @@ test("a zero-step reconcile rewrites a stale board index so an upgraded renderer
   });
   equal(repaired.status, "no-op");
   equal(readFileSync(boardIndex, "utf8"), current);
-  const healthy = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
+  const healthy = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
   equal(healthy.gates.find((entry) => entry.name === "board-consistency")?.status, "pass");
 });
 
@@ -627,6 +615,6 @@ test("a reconcile apply backfills the ledger's reading pages for archives that h
   // 这份合成归档没有事件提交：页面照样出，并说出读不出的部分。
   equal(page.includes("The review history in this archive could not be read"), true);
   // 页面与索引不让校验变红：账本布局的门只看三个固定容器。
-  const verified = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
+  const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
   equal(verified.gates.find((entry) => entry.name === "ledger-layout")?.status, "pass");
 });

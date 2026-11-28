@@ -7,7 +7,6 @@ import { executeTargetTaskPlanningPublicRequest } from "../../src/capabilities/t
 import { withFollowUp } from "../../src/entrypoints/wakeflow-public-mcp-follow-up.js";
 import { isWakeflowError } from "../../src/kernel/error.js";
 import {
-  CODEX_REVIEW_FACADE,
   cleanupControllerImplementationReviewDecisionServiceFixture,
   createControllerImplementationReviewDecisionServiceFixture,
   currentFixtureStreamRevision,
@@ -15,6 +14,7 @@ import {
   REVIEW_DECISION_UUID,
 } from "../governance/review/controller-implementation-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -28,7 +28,7 @@ const CONTEXT = Object.freeze({ signal: new AbortController().signal, writer: nu
 
 const decideThenPlan = withFollowUp(
   (value, context) =>
-    executeImplementationReviewDecisionRequest(CODEX_REVIEW_FACADE, value, {
+    executeImplementationReviewDecisionRequest(CODEX_TEST_HOST_RUNTIME, value, {
       clock: () => REVIEW_DECIDED_AT,
       uuidFactory: () => REVIEW_DECISION_UUID,
       signal: context.signal,

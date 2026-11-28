@@ -9,8 +9,9 @@ import type { JsonObject } from "../../foundation/data/json-value.js";
  *
  * 执行端点切片要知道三件随传输变的事：创建观察里哪一段是定位、落盘的定位记录里那一段长什么样、一份存活
  * 观察对当前绑定说明了什么。这三件事此前写在切片里，按观察的种类与传输的名字分支——加一种传输就要改切片。
- * 这里把它们收成一个端口：宿主在 `src/hosts/<host>/` 里为自己的每一种传输实现一份，组合根随门面交给切片，
- * 切片只调用、不认名字。公共合同（观察的 wire 形状）不变，端口吃的就是合同里的观察。
+ * 这里把它们收成一个端口：宿主在 `src/hosts/<host>/` 里为自己的每一种传输实现一份，放在宿主值的传输条目里
+ * （`workspace/host`），切片经同一个视图取到它，只调用、不认名字。公共合同（观察的 wire 形状）不变，端口吃的
+ * 就是合同里的观察。
  *
  * 共享层在这个端口上只做两件与名字有关的事，并且都不分支：把 `provider` 原样写进定位记录，再按记录里的
  * `provider` 找到对应的编解码器。
@@ -97,6 +98,11 @@ export interface WakeflowWindowTransportPort {
   ): Readonly<WakeflowWindowLocatorTarget> | null;
   /** 这份存活观察对这个绑定与定位说明了什么。 */
   classifyLiveness(input: Readonly<WakeflowWindowLivenessInput>): Readonly<WakeflowWindowLiveness>;
+  /**
+   * 一条当前绑定代际的定位记录在这种传输下给出的会话 id（open-items X15、X29）：许可与回调的 hostAction 原样
+   * 带着它。只有以会话 id 为定位的传输给出值；记录属于别的传输、或传输没有这种 id 时为 null。
+   */
+  sessionIdOf(locator: Readonly<WakeflowWindowLocator>): string | null;
 }
 
 /**

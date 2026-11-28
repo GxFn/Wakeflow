@@ -2,7 +2,7 @@ import { executeRearmDeliveryRequest } from "../../../src/capabilities/delivery/
 import type { ExecuteResultReviewOptions } from "../../../src/capabilities/result-review/service.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
-import { CODEX_DELIVERY_FACADE } from "../../governance/delivery/delivery-workspace.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 /**
  * result-review 切片 service 三份测试（导入与回调、实现评审与检查、测试评审）共用的小助手：
@@ -44,7 +44,7 @@ export async function rearmCallback(
   clock: UtcInstant,
 ) {
   return executeRearmDeliveryRequest(
-    CODEX_DELIVERY_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,

@@ -71,6 +71,7 @@ const SLICE_LEVELS = Object.freeze({
     ["active-projection", "host-runtime", "managed-integration", "window-runtime"],
     ["support"],
     ["maintenance"],
+    ["host"],
   ],
   application: [["observation"]],
 });

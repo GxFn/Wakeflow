@@ -1,10 +1,6 @@
-import type { WakeflowConfigModel } from "../../configuration/wakeflow-config.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
-import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
-import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
-import { parseJsonValue } from "../../foundation/data/json-value.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import {
   PortableResourcePathError,
@@ -21,7 +17,6 @@ import {
 import { deriveUuidV4, type UuidV4Factory } from "../../foundation/identity/uuid-v4.js";
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
@@ -148,18 +143,16 @@ import {
 import type { NextProjection } from "../../kernel/next-projection.js";
 import { releaseWorkClaimIfHeld } from "../../governance/delivery/work-claims.js";
 import {
-  selectWakeflowWorkspaceHostResourceProfile,
-  type WakeflowWorkspaceHostTransportTable,
-} from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
-import type { WakeflowWindowHostBinding } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
+  resolveWakeflowHostView,
+  type WakeflowHostRuntime,
+  type WakeflowHostView,
+} from "../../workspace/host/wakeflow-host.js";
 import {
-  inspectWakeflowWindowHostBindingInventory,
-  WakeflowWindowHostBindingStoreError,
-} from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
-import type { WakeflowWindowHostIdentityProfile } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
-import { compileWakeflowWindowLaunchIntents } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
-import type { WakeflowWorkspaceHostResourceProfile } from "../../workspace/workspace-host-resource-profile.js";
+  readWakeflowSessionRecords,
+  readWakeflowWindowBindings,
+  resolveWakeflowWindowRoute,
+  type WakeflowWindowRoute,
+} from "../../workspace/host/wakeflow-window-route.js";
 import {
   admitImplementationReviewDecisionResult,
   admitTargetResultImportResult,
@@ -226,24 +219,6 @@ import { renderWakeControllerPrompt } from "./prompt.js";
  * 宿主效果始终由 Agent 执行；原始句柄只以摘要出现。
  */
 
-export interface ResultReviewHostFacade {
-  readonly hostId: WakeflowHostId;
-  readonly resourceProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
-  /** 多传输宿主的 profile 表（ADR-0025 D1）；准入时按配置选出一份，之后只读选出的 profile。 */
-  readonly transports?: Readonly<WakeflowWorkspaceHostTransportTable> | undefined;
-  readonly identityProfile: Readonly<WakeflowWindowHostIdentityProfile>;
-  /**
-   * 读某窗口当前绑定代际的桌面会话 id（X29）：与投递切片的门面同名同形，组合根把同一个读取端交给两边。
-   * 回调许可的 hostAction 用它给出 Controller 窗口的 id；缺省或 tmux 定位器即 null。
-   */
-  readonly readControllerDesktopSessionId?: (
-    root: RootedDirectory,
-    windowId: string,
-    bindingId: string,
-    signal: AbortSignal | undefined,
-  ) => Promise<string | null>;
-}
-
 export interface ExecuteResultReviewOptions {
   /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
   readonly durability?: RootedDirectoryDurability;
@@ -257,20 +232,13 @@ export interface ExecuteResultReviewOptions {
 interface SliceContext {
   readonly workspaceRoot: RootedDirectory;
   readonly authority: Readonly<DemandOperationAuthorityContext>;
-  readonly facade: Readonly<ResultReviewHostFacade>;
+  /** 这个工作区对本宿主的看法（ADR-0025 D1）：打开上下文时按配置解析一次，之后只读它。 */
+  readonly host: Readonly<WakeflowHostView>;
   readonly options: ExecuteResultReviewOptions;
 }
 
-interface WindowView {
-  readonly binding: Readonly<WakeflowWindowHostBinding>;
-  readonly bindingDigest: Sha256Digest;
-  readonly handleDigest: Sha256Digest;
-  /** 本工作区到达窗口的方式（X29）：选出的宿主画像的启动模板种类。 */
-  readonly transport: WakeflowWorkspaceHostResourceProfile["launch"]["kind"];
-  /** 这个窗口在桌面会话传输下的会话 id（X29）；其余传输为 null。 */
-  readonly desktopSessionId: string | null;
-  readonly displayTitle: string;
-}
+/** 评审切片的路由与绑定读取拒绝都指向请求的 Demand（公共字节自 1.3 起如此）。 */
+const WINDOW_ERROR_PATH = "$request.demandId";
 
 interface CommandOutcome {
   readonly commandResult: Readonly<
@@ -407,7 +375,7 @@ function nowFrom(options: ExecuteResultReviewOptions): UtcInstant {
 async function openContext(
   workspaceRoot: RootedDirectory,
   demandId: WakeflowDurableId<"demand">,
-  facade: Readonly<ResultReviewHostFacade>,
+  runtime: Readonly<WakeflowHostRuntime>,
   options: ExecuteResultReviewOptions,
   mode: "append" | "read",
 ): Promise<SliceContext> {
@@ -418,25 +386,13 @@ async function openContext(
     return Object.freeze({
       workspaceRoot,
       authority,
-      facade: selectFacade(facade, authority.config.model),
+      // ADR-0025 D1：这个工作区配置的窗口传输决定 profile；此后本上下文只读这一份。
+      host: resolveWakeflowHostView(runtime.current, authority.config.model),
       options,
     });
   } catch (error: unknown) {
     mapContextError(error);
   }
-}
-
-/** ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile；此后本上下文只读选出的那份。 */
-function selectFacade(
-  facade: Readonly<ResultReviewHostFacade>,
-  model: Readonly<WakeflowConfigModel>,
-): Readonly<ResultReviewHostFacade> {
-  if (facade.transports === undefined) return facade;
-  const { transports: _transports, ...rest } = facade;
-  return Object.freeze({
-    ...rest,
-    resourceProfile: selectWakeflowWorkspaceHostResourceProfile(facade, model),
-  });
 }
 
 async function closeContext(context: SliceContext): Promise<void> {
@@ -501,81 +457,43 @@ function assertWorktreeBranch(context: SliceContext, result: Readonly<TargetResu
   }
 }
 
-/** 本宿主在这个工作区登记的全部窗口绑定。 */
-async function loadBindings(
+/** Controller 窗口的路由：回调许可的 hostAction 按它给出窗口、到达方式与会话 id（X29）。 */
+async function loadWindow(
   context: SliceContext,
-): Promise<readonly Readonly<WakeflowWindowHostBinding>[]> {
-  const { facade, authority } = context;
-  let bindings: readonly Readonly<WakeflowWindowHostBinding>[];
-  try {
-    const storeAuthority = compileWakeflowWindowHostBindingStoreAuthority(
-      authority.config.model,
-      facade.resourceProfile,
-      facade.identityProfile,
-    );
-    bindings = (
-      await inspectWakeflowWindowHostBindingInventory(
-        context.workspaceRoot,
-        storeAuthority,
-        signalOptions(context.options.signal),
-      )
-    ).bindings;
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingStoreError) {
-      fail("precondition-failed", "binding-store", "$request.demandId", { cause: error });
-    }
-    throw error;
-  }
-  return bindings;
+  windowId: WakeflowDurableId<"window">,
+): Promise<Readonly<WakeflowWindowRoute>> {
+  return resolveWakeflowWindowRoute(
+    context.workspaceRoot,
+    context.host,
+    context.authority.config.model,
+    windowId,
+    { errorPath: WINDOW_ERROR_PATH, worktree: "ignore", signal: context.options.signal },
+  );
 }
 
-async function loadWindow(context: SliceContext, windowId: string): Promise<WindowView> {
-  const { facade, authority } = context;
-  const bindings = await loadBindings(context);
-  const binding = bindings.find((entry) => entry.windowId === windowId);
-  if (binding === undefined) fail("precondition-failed", "binding-missing", "$request.demandId");
-  if (binding.hostId !== facade.hostId) {
-    fail("precondition-failed", "binding-host", "$request.demandId");
-  }
-  const intent = compileWakeflowWindowLaunchIntents(
-    authority.config.model,
-    facade.resourceProfile,
-  ).intents.find((entry) => entry.windowId === windowId);
-  if (intent === undefined) fail("precondition-failed", "window-unknown", "$request.demandId");
-  return Object.freeze({
-    binding,
-    bindingDigest: computeCanonicalJsonSha256Digest(parseJsonValue(binding, "$binding")),
-    handleDigest: computeSha256Digest(encodeUtf8(binding.handle.value, "$handle"), "$handle"),
-    transport: facade.resourceProfile.launch.kind,
-    desktopSessionId:
-      (await facade.readControllerDesktopSessionId?.(
-        context.workspaceRoot,
-        binding.windowId,
-        binding.bindingId,
-        context.options.signal,
-      )) ?? null,
-    displayTitle: intent.displayTitle,
-  });
-}
-
-async function sessionRecords(
+/** 某窗口当前绑定会话的 hook 记录；窗口尚无绑定时视为没有记录。 */
+async function windowRecords(
   context: SliceContext,
-  sessionId: string,
+  windowId: WakeflowDurableId<"window">,
   since: UtcInstant,
 ): Promise<readonly Readonly<SessionRecordView>[]> {
-  // A session's retained records easily exceed the default page: query the full bound, and
-  // let only unreadable record candidates (never foreign file names) void the evidence.
-  const query = { sessionId, since, limit: HOST_HOOK_RECORDS_MAXIMUM };
-  const inventory = await readHostHookObservations(
+  const binding = (
+    await readWakeflowWindowBindings(
+      context.workspaceRoot,
+      context.host,
+      context.authority.config.model,
+      { errorPath: WINDOW_ERROR_PATH, signal: context.options.signal },
+    )
+  ).find((entry) => entry.windowId === windowId);
+  if (binding === undefined || binding.hostId !== context.host.hostId) return Object.freeze([]);
+  const records = await readWakeflowSessionRecords(
     context.workspaceRoot,
-    context.facade.hostId,
-    query,
-    signalOptions(context.options.signal),
+    context.host.hostId,
+    binding.handle.value,
+    since,
+    context.options.signal,
   );
-  if (!inventory.complete) fail("io-failure", "observation-query-incomplete", "$observations");
-  if (inventory.unreadable > 0)
-    fail("io-failure", "observation-query-unavailable", "$observations");
-  return inventory.records.map((record) =>
+  return records.map((record) =>
     Object.freeze({
       recordId: record.recordId,
       event: record.event,
@@ -584,36 +502,6 @@ async function sessionRecords(
       recordedAt: record.recordedAt,
     }),
   );
-}
-
-/** 某窗口当前绑定会话的 hook 记录；窗口尚无绑定时视为没有记录。 */
-async function windowRecords(
-  context: SliceContext,
-  windowId: string,
-  since: UtcInstant,
-): Promise<readonly Readonly<SessionRecordView>[]> {
-  const storeAuthority = compileWakeflowWindowHostBindingStoreAuthority(
-    context.authority.config.model,
-    context.facade.resourceProfile,
-    context.facade.identityProfile,
-  );
-  let binding: Readonly<WakeflowWindowHostBinding> | undefined;
-  try {
-    binding = (
-      await inspectWakeflowWindowHostBindingInventory(
-        context.workspaceRoot,
-        storeAuthority,
-        signalOptions(context.options.signal),
-      )
-    ).bindings.find((entry) => entry.windowId === windowId);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingStoreError) {
-      fail("precondition-failed", "binding-store", "$request.demandId", { cause: error });
-    }
-    throw error;
-  }
-  if (binding === undefined || binding.hostId !== context.facade.hostId) return Object.freeze([]);
-  return sessionRecords(context, binding.handle.value, since);
 }
 
 // ---- 事件流 -------------------------------------------------------------------
@@ -718,7 +606,7 @@ interface ImportInput {
 interface ImportOutcome extends CommandOutcome {
   readonly result: Readonly<TargetResult>;
   readonly callback: Readonly<TargetResultCallbackRecord>;
-  readonly window: Readonly<WindowView>;
+  readonly window: Readonly<WakeflowWindowRoute>;
 }
 
 /** 回调许可一经签发（含重放），prompt 就以文件落在 Demand 根下，目标侧助手按 `promptRef` 读取并核对摘要（K6）。 */
@@ -1051,7 +939,10 @@ async function issueCallback(
   streamRevision: number,
   now: UtcInstant,
 ): Promise<
-  Readonly<{ readonly callback: Readonly<TargetResultCallbackRecord>; readonly window: WindowView }>
+  Readonly<{
+    readonly callback: Readonly<TargetResultCallbackRecord>;
+    readonly window: Readonly<WakeflowWindowRoute>;
+  }>
 > {
   const scope = demandPodScope(context);
   const controllerWindowId = scope.controllerWindow.windowId;
@@ -1241,7 +1132,7 @@ async function observeTargetSessionPrompts(
 ): Promise<Readonly<TargetSessionPromptObservation>> {
   const until = result.report.reportedAt;
   const signal = signalOptions(context.options.signal);
-  const { workspaceRoot, facade } = context;
+  const { workspaceRoot, host } = context;
   try {
     const outcomes = await repository.findDeliveryOutcomeRecordedEvents(deliveryId, signal);
     const outcome = outcomes.find(
@@ -1253,7 +1144,7 @@ async function observeTargetSessionPrompts(
     }
     const landing = await readHostHookObservationRecord(
       workspaceRoot,
-      facade.hostId,
+      host.hostId,
       hookRecordId,
       signal,
     );
@@ -1263,7 +1154,7 @@ async function observeTargetSessionPrompts(
     const from = landing.record.recordedAt;
     const inventory = await readHostHookObservations(
       workspaceRoot,
-      facade.hostId,
+      host.hostId,
       {
         sessionId: landing.record.sessionId,
         event: "user-prompt-submit",
@@ -1275,7 +1166,7 @@ async function observeTargetSessionPrompts(
     if (!inventory.complete || inventory.unreadable > 0 || !intervalHolds(from, until)) {
       return unobservedTargetSessionPrompts("records-unavailable", until);
     }
-    const nudges = await listHelperNudgeRecords(workspaceRoot, facade.hostId, signal.signal);
+    const nudges = await listHelperNudgeRecords(workspaceRoot, host.hostId, signal.signal);
     return classifyTargetSessionPrompts({
       from,
       until,
@@ -1341,7 +1232,7 @@ async function executeImport(
     const blockers = deriveSupersedeBlockers(target, input.supersedes);
     if (blockers.length > 0) rejectWith(blockers, "$request.supersedes");
   }
-  if (target.currentDelivery.hostId !== context.facade.hostId) {
+  if (target.currentDelivery.hostId !== context.host.hostId) {
     fail("precondition-failed", "delivery-host", "$request.deliveryId");
   }
   if (target.currentDelivery.fence.claimDigest !== input.claimDigest) {
@@ -1427,7 +1318,7 @@ function importResult(
           effect: "send-prompt-to-window",
           hostId: window.binding.hostId,
           windowId: window.binding.windowId,
-          displayTitle: window.displayTitle,
+          displayTitle: window.intent.displayTitle,
           bindingId: callback.bindingId,
           handleDigest: window.handleDigest,
           transport: window.transport,
@@ -1444,7 +1335,7 @@ function importResult(
 
 /** 执行一次 `wakeflow_import_target_result`。 */
 export async function executeTargetResultImportRequest(
-  facade: Readonly<ResultReviewHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteResultReviewOptions = {},
 ): Promise<TargetResultImportResult> {
@@ -1470,7 +1361,7 @@ export async function executeTargetResultImportRequest(
         });
       },
       open: (workspaceRoot, envelope) =>
-        openContext(workspaceRoot, envelope.demandId, facade, options, "append"),
+        openContext(workspaceRoot, envelope.demandId, host, options, "append"),
       close: closeContext,
       privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
       execute: (context, input, binding) =>
@@ -2007,7 +1898,7 @@ function summarizeReviewTaskPackage(taskPackage: Readonly<TaskPackage>) {
 
 /** 执行一次 `wakeflow_inspect_target_result_review`。 */
 export async function executeTargetResultReviewInspectionRequest(
-  facade: Readonly<ResultReviewHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteResultReviewOptions = {},
 ): Promise<TargetResultReviewInspectionResult> {
@@ -2025,7 +1916,7 @@ export async function executeTargetResultReviewInspectionRequest(
         return { envelope: { root: request.root, demandId: request.demandId }, input: request };
       },
       open: (workspaceRoot, envelope) =>
-        openContext(workspaceRoot, envelope.demandId, facade, options, "read"),
+        openContext(workspaceRoot, envelope.demandId, host, options, "read"),
       close: closeContext,
       privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
     },
@@ -2311,7 +2202,7 @@ function implementationDecisionResult(
 
 /** 执行一次 `wakeflow_record_implementation_review_decision`。 */
 export async function executeImplementationReviewDecisionRequest(
-  facade: Readonly<ResultReviewHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteResultReviewOptions = {},
 ): Promise<ImplementationReviewDecisionResult> {
@@ -2336,7 +2227,7 @@ export async function executeImplementationReviewDecisionRequest(
         });
       },
       open: (workspaceRoot, envelope) =>
-        openContext(workspaceRoot, envelope.demandId, facade, options, "append"),
+        openContext(workspaceRoot, envelope.demandId, host, options, "append"),
       close: closeContext,
       privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
       execute: (context, input, binding) =>
@@ -2528,7 +2419,7 @@ function testDecisionResult(
 
 /** 执行一次 `wakeflow_record_test_review_decision`。 */
 export async function executeTestReviewDecisionRequest(
-  facade: Readonly<ResultReviewHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteResultReviewOptions = {},
 ): Promise<TestReviewDecisionResult> {
@@ -2553,7 +2444,7 @@ export async function executeTestReviewDecisionRequest(
         });
       },
       open: (workspaceRoot, envelope) =>
-        openContext(workspaceRoot, envelope.demandId, facade, options, "append"),
+        openContext(workspaceRoot, envelope.demandId, host, options, "append"),
       close: closeContext,
       privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
       execute: (context, input, binding) =>

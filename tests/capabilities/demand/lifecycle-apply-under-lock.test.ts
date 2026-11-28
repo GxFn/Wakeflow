@@ -7,7 +7,7 @@ import { executeDemandCancellationRequest } from "../../../src/capabilities/dema
 import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import {
   applyCompletion,
   applyContinuation,
@@ -66,7 +66,7 @@ async function applyCancellation(scenario: LifecycleOrderCase) {
 }
 
 function scopedStatus(scenario: LifecycleOrderCase) {
-  return executeStatusRequest(CODEX_OBSERVATION_FACADE, {
+  return executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     demandId: scenario.demandId,
   });

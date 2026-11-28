@@ -12,6 +12,7 @@ import {
 } from "../../../src/capabilities/result-review/service.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import type { DeliveryEnvelope } from "../../../src/governance/delivery/delivery-envelope.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 import { fixtureRequest } from "../../support/typed-fixture-values.js";
 import type { DeliveredTarget } from "../delivery/delivery-workspace.fixture.js";
@@ -23,7 +24,6 @@ import {
 } from "../delivery/test-delivery-workspace.fixture.js";
 import type { TestTaskPlanningWorkspaceFixtureOptions } from "../tasking/test-task-planning.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   currentFixtureStreamRevision,
   type FixtureEvidence,
   inspectFixtureReview,
@@ -142,7 +142,7 @@ export async function importFixtureTestResult(
   const steps =
     options.steps ?? fixture.testStepIds.map((stepId) => passingStep(stepId, fixture.evidence));
   return executeTargetResultImportRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
@@ -205,7 +205,7 @@ export async function decideFixtureTest(
   },
 ): Promise<Readonly<TestReviewDecisionResult>> {
   return executeTestReviewDecisionRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     { ...fixture.testDecisionRequest, ...overrides },
     { durability: DISPOSABLE_WORKSPACE_DURABILITY, ...options },
   );

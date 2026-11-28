@@ -11,7 +11,7 @@ import {
   retireWindowLocator,
   type WindowLocatorRecord,
   writeWindowLocator,
-} from "../../../src/capabilities/endpoint/locator-store.js";
+} from "../../../src/workspace/host-runtime/wakeflow-window-locator-store.js";
 import type { WakeflowHostId } from "../../../src/contracts/vocabulary/wakeflow-host-id.js";
 import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";

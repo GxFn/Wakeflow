@@ -52,7 +52,7 @@ import {
   PLANNING_WINDOW_ID,
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { damageCommitAfterNextAppend } from "./commit-damage.fixture.js";
 
 useDisposableDurability();
@@ -174,7 +174,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     const ledgerArchives = path.join(fixture.fixtureRoot, "wakeflow-ledger", "archives", demandId);
 
     await escalate(root, demandId, fixture.targetTaskId);
-    const awaiting = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root, demandId });
+    const awaiting = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (awaiting.route === null) throw new Error("Expected an active route.");
     equal(awaiting.route.disposition, "awaiting-decision");
     equal(awaiting.next.owner, "user");
@@ -286,7 +286,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(claim?.state.status, "archived");
     equal(claim?.state.archive?.demandId, demandId);
 
-    const archivedRoute = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root, demandId });
+    const archivedRoute = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (archivedRoute.archive === null) throw new Error("Expected an archived route.");
     equal(archivedRoute.archive.outcome, "completed");
     equal(archivedRoute.next.frontier, "demand-continuation");
@@ -325,7 +325,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(continued.package?.status, "claimed");
     equal(continued.next.frontier, "implementation-task-planning");
     equal(demandRootExists(root, demandId), true);
-    const reopened = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root, demandId });
+    const reopened = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (reopened.route === null) throw new Error("Expected an active route.");
     equal(reopened.route.lifecycle, "active");
     equal(reopened.route.disposition, "work-available");
@@ -459,7 +459,7 @@ test("记录决定提交之后结果审查快照重建不出：拒绝是 io-fail
     );
     restore();
     t.mock.restoreAll();
-    const decided = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root, demandId });
+    const decided = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (decided.route === null) throw new Error("Expected an active route.");
     equal(decided.route.disposition === "awaiting-decision", false);
     equal(decided.next.frontier, "demand-completion-preflight");

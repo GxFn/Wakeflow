@@ -28,7 +28,7 @@ import { recomposeWakeflowManagedTextEnvelope } from "../../../src/workspace/man
 import { WAKEFLOW_GITIGNORE_BODY_HISTORY } from "../../../src/workspace/managed-integration/wakeflow-managed-text-history.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 /**
  * 级别 2（能力）：从文件锁的版本（1.4.3 及之前）更新上来的工作区（ADR-0033 决定 10）。
@@ -133,12 +133,12 @@ test("文件锁版本留下的工作区：维护之前状态与拒绝都指向�
   const enterScope = () => withWorkspaceOperationScope(rooted, "shared", async () => "entered");
 
   // 只读的观察照常回答并指向维护；要进操作作用域的命令被拒绝，原因也指向维护。
-  const before = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root });
+  const before = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
   deepEqual(
     [before.maintenance.protocol, before.next.frontier, before.next.suggestedTool],
     ["bootstrap-prefix", "workspace-maintenance", "wakeflow_maintain_workspace"],
   );
-  const verified = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
+  const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
   deepEqual(
     verified.gates.filter((gate) => gate.status === "fail").map((gate) => [gate.name, gate.code]),
     [["local-layout", "local:blocked,step:materialize-local-protocol"]],
@@ -176,7 +176,7 @@ test("文件锁版本留下的工作区：维护之前状态与拒绝都指向�
   equal(git(root, "status", "--porcelain", "--", ".wakeflow-*").trim(), "");
   // 旧的托管块仍然满足今天的规则（多出四条忽略已经不存在的文件），所以不重写。
   equal(readFileSync(path.join(root, ".gitignore"), "utf8"), gitignoreBefore);
-  const after = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root });
+  const after = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
   equal(after.maintenance.protocol, "idle");
   equal(await enterScope(), "entered");
   // 清完之后再做一次对账：没有步骤。

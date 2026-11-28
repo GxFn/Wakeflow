@@ -60,7 +60,6 @@ import {
   type ObservedDomain,
   observeWorkspace,
   orphanWorkClaims,
-  selectObservationHostAssets,
   type WorkspaceObservation,
   type WorkspaceOverallStatus,
 } from "../../application/observation/workspace-observation.js";
@@ -82,10 +81,9 @@ import {
 } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
 import {
-  configuredWakeflowWorkspaceHostTransport,
-  selectWakeflowWorkspaceHostResourceProfile,
-  type WakeflowWorkspaceHostTransportModel,
-} from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
+  resolveWakeflowHostViews,
+  type WakeflowHostRuntime,
+} from "../../workspace/host/wakeflow-host.js";
 import { peekWakeflowMaintenanceIntentWriter } from "../../workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
 import {
   inspectWakeflowPrivateModes,
@@ -98,7 +96,6 @@ import {
   WakeflowWorkspaceCoreLayoutInspectionError,
 } from "../../workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
 import type { WakeflowWindowHostBindingLaunch } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
-import type { WakeflowWindowLaunchValuesRenderer } from "../../workspace/window-runtime/wakeflow-window-launch-instructions.js";
 import {
   compileWakeflowWindowLaunchIntents,
   computeWakeflowWindowLaunchExecutionDigest,
@@ -145,30 +142,6 @@ import {
  * 观察记录压成公共投影。status 与 verify 各自观察一次，不设跨调用令牌。verify 另做工作区级
  * 加读（配置复读、本地布局、ledger 布局、每个活动 Demand 的门），仍然零写。
  */
-
-/**
- * 观察门面里的一个宿主条目：治理层的观察输入，加上这个宿主的启动取值渲染器（open-items G14）。给了渲染器，
- * status 才能对 1.3.0 起的绑定逐项比较启动取值；不给则退回整份意图摘要的比较。
- */
-export type ObservationFacadeHost = ObservationHost & {
-  readonly renderLaunchValues?: WakeflowWindowLaunchValuesRenderer | undefined;
-};
-
-export interface ObservationHostFacade {
-  readonly hostId: WakeflowHostId;
-  /** 组合根固定提供的全部宿主：status 与 verify 读每个宿主的绑定、hook 通道与资产。 */
-  readonly hosts: readonly Readonly<ObservationFacadeHost>[];
-  /**
-   * 本进程的制品身份（§13.127；版本轴 §3.6 C6）：启动时的 manifest `version` 与摘要，加"现在磁盘上
-   * 是多少"的读法。缺省（测试、没有 manifest 的构建）时服务进程的制品状态一律 unknown，门记
-   * not-applicable。窗口的摘要比较不用它，用绑定宿主条目自己的 `artifact`（R-ROOT-04）。
-   */
-  readonly artifact?: Readonly<{
-    readonly version: string | null;
-    readonly manifestDigest: Sha256Digest | null;
-    readonly readCurrentManifestDigest: () => Sha256Digest | null;
-  }>;
-}
 
 export interface ExecuteObservationOptions {
   /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
@@ -232,7 +205,12 @@ interface SliceContext {
   /** 终态（ADR-0024）：配置文件不在而退役文件在，快照来自 `wakeflow.detached.json`。 */
   readonly detached: boolean;
   readonly ledgerRoot: RootedDirectory;
-  readonly facade: Readonly<ObservationHostFacade>;
+  /** 组合根固定的宿主运行时：本进程的制品身份从这里读。 */
+  readonly runtime: Readonly<WakeflowHostRuntime>;
+  /** 观察眼中的全部宿主（本宿主在首位），都按这个工作区的配置解析过。 */
+  readonly hosts: readonly Readonly<ObservationHost>[];
+  /** 其中本宿主的那一条。 */
+  readonly current: Readonly<ObservationHost>;
   readonly options: ExecuteObservationOptions;
   readonly observation: Readonly<WorkspaceObservation>;
   /** 投影目标的分类，从同一份观察派生（观察之后单独一步，见 active-projection-facts）。 */
@@ -281,33 +259,44 @@ async function observeMaintenance(
 }
 
 /**
- * ADR-0025 D1、D6：观察准入时每个宿主条目按工作区配置选出 profile 与资产期望，交给观察的条目不再带传输表；
- * 之后的观察与投影只读选出的值。没有传输表的条目原样通过。
+ * ADR-0025 D1、D6：观察眼中的宿主由宿主视图建出，profile 与资产期望都是这个工作区配置选出的那种传输的。本宿主
+ * 的条目带它选出传输的资产期望、本进程的制品身份与启动取值渲染器（open-items G14）；对端宿主是另一份安装，
+ * 本进程读不到它的资产与制品摘要，两项都为 null，它的窗口按整份意图摘要比（R-ROOT-04）。
  */
-function selectObservationHosts(
-  hosts: readonly Readonly<ObservationFacadeHost>[],
-  model: Readonly<WakeflowWorkspaceHostTransportModel>,
-): readonly Readonly<ObservationFacadeHost>[] {
-  return Object.freeze(
-    hosts.map((host) => {
-      if (host.transports === undefined) return host;
-      const { transports: _transports, transportAssets, ...rest } = host;
-      return Object.freeze({
-        ...rest,
-        resourceProfile: selectWakeflowWorkspaceHostResourceProfile(host, model),
-        statuslineAsset: selectObservationHostAssets(
-          configuredWakeflowWorkspaceHostTransport(host, model),
-          host.statuslineAsset,
-          transportAssets,
-        ),
-      });
-    }),
-  );
+function observationHostsOf(
+  runtime: Readonly<WakeflowHostRuntime>,
+  model: Readonly<WakeflowConfigAuthoritySnapshot["model"]>,
+): Readonly<{
+  readonly current: Readonly<ObservationHost>;
+  readonly all: readonly Readonly<ObservationHost>[];
+}> {
+  const views = resolveWakeflowHostViews(runtime, model);
+  const current: Readonly<ObservationHost> = Object.freeze({
+    hostId: views.current.hostId,
+    resourceProfile: views.current.resourceProfile,
+    identityProfile: views.current.identityProfile,
+    assets: views.current.transport.assets,
+    artifact: runtime.artifact,
+    renderLaunchValues: runtime.current.renderLaunchValues,
+  });
+  const peers = views.all
+    .filter((view) => view !== views.current)
+    .map(
+      (peer): Readonly<ObservationHost> =>
+        Object.freeze({
+          hostId: peer.hostId,
+          resourceProfile: peer.resourceProfile,
+          identityProfile: peer.identityProfile,
+          assets: null,
+          artifact: null,
+        }),
+    );
+  return Object.freeze({ current, all: Object.freeze([current, ...peers]) });
 }
 
 async function openContext(
   root: RootedDirectory,
-  hostFacade: Readonly<ObservationHostFacade>,
+  runtime: Readonly<WakeflowHostRuntime>,
   options: ExecuteObservationOptions,
 ): Promise<SliceContext> {
   // 配置文件不在而 `wakeflow.detached.json` 在时以退役文件为只读来源（ADR-0024 终态）。
@@ -318,14 +307,11 @@ async function openContext(
   });
   const { snapshot, detached, ledgerRoot } = authority;
   try {
-    // ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile 与资产期望；此后本上下文只读选出的那份。
-    const facade: Readonly<ObservationHostFacade> = Object.freeze({
-      ...hostFacade,
-      hosts: selectObservationHosts(hostFacade.hosts, snapshot.model),
-    });
+    // ADR-0025 D1：每个宿主按这个工作区配置的窗口传输解析一次；此后本上下文只读这些条目。
+    const hosts = observationHostsOf(runtime, snapshot.model);
     const observation = await observeWorkspace(root, snapshot, ledgerRoot, {
-      hosts: facade.hosts,
-      currentHostId: facade.hostId,
+      hosts: hosts.all,
+      currentHostId: hosts.current.hostId,
       scope: "full",
       ...signalOptions(options.signal),
       ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -337,7 +323,9 @@ async function openContext(
       snapshot,
       detached,
       ledgerRoot,
-      facade,
+      runtime,
+      hosts: hosts.all,
+      current: hosts.current,
       options,
       observation,
       projection,
@@ -608,9 +596,7 @@ function windowRuntimeOf(
   runtime: Readonly<RuntimeFacts>,
 ): Readonly<WindowRuntimeView> {
   const host =
-    binding === null
-      ? undefined
-      : context.facade.hosts.find((entry) => entry.hostId === binding.hostId);
+    binding === null ? undefined : context.hosts.find((entry) => entry.hostId === binding.hostId);
   const latest =
     binding === null
       ? undefined
@@ -654,12 +640,12 @@ function runtimeWindowIds(
  * 每个带身份的宿主条目读出的磁盘摘要，只有本进程所属的宿主带身份（R-ROOT-04）。
  */
 function readRuntime(context: SliceContext) {
-  const artifact = context.facade.artifact;
+  const artifact = context.runtime.artifact;
   const manifestDigest = artifact?.manifestDigest ?? null;
   const version = artifact?.version ?? null;
   const onDiskDigest = artifact?.readCurrentManifestDigest() ?? null;
   const installedByHost = new Map<WakeflowHostId, Sha256Digest | null>(
-    context.facade.hosts.map(
+    context.hosts.map(
       (host) => [host.hostId, host.artifact?.readCurrentManifestDigest() ?? null] as const,
     ),
   );
@@ -926,7 +912,7 @@ function currentLaunchOf(
   intents: Map<WakeflowHostId, ReadonlyMap<string, CurrentWindowLaunch> | null>,
 ): CurrentWindowLaunch | null {
   if (!intents.has(binding.hostId)) {
-    const host = context.facade.hosts.find((entry) => entry.hostId === binding.hostId);
+    const host = context.hosts.find((entry) => entry.hostId === binding.hostId);
     const profile = host?.resourceProfile;
     let compiled: ReadonlyMap<string, CurrentWindowLaunch> | null = null;
     if (profile !== undefined) {
@@ -1024,15 +1010,10 @@ function unmergedAcceptedViews(observation: Readonly<WorkspaceObservation>) {
   return capStatusList(all, STATUS_LIST_MAXIMUMS.unmergedAccepted);
 }
 
-/** 当前宿主 Profile 的 worktree 启动方式；组合根缺当前宿主时为 null（不给处置引导）。 */
-function currentWorktreeLaunch(facade: Readonly<ObservationHostFacade>) {
-  const current = facade.hosts.find((host) => host.hostId === facade.hostId);
-  return current?.resourceProfile.surfaces.worktree.launch ?? null;
-}
-
 function podViews(context: SliceContext) {
-  const { observation, root, facade } = context;
-  const worktreeLaunch = currentWorktreeLaunch(facade);
+  const { observation, root } = context;
+  // 处置引导按本宿主选出的 profile 的 worktree 启动方式给出。
+  const worktreeLaunch = context.current.resourceProfile.surfaces.worktree.launch;
   return (observation.pods.value ?? []).map((pod) => ({
     podId: pod.pod.podId,
     name: pod.pod.name,
@@ -1050,10 +1031,7 @@ function podViews(context: SliceContext) {
         repositoryId: worktree.repositoryId,
         receipt: receiptStateView(receipt?.checkout),
         disposal:
-          pod.pod.lifecycle === "closing" &&
-          present &&
-          receipt !== undefined &&
-          worktreeLaunch !== null
+          pod.pod.lifecycle === "closing" && present && receipt !== undefined
             ? disposalGuidance(
                 worktreeLaunch,
                 path.relative(root.absolutePath, receipt.receipt.path) || ".",
@@ -1178,7 +1156,7 @@ function nextActionInput(
     })),
     permissionModeMismatchWindows: permissionModeMismatchWindowIds(context),
     artifactServerUnavailable:
-      context.facade.artifact !== undefined &&
+      context.runtime.artifact !== null &&
       (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
     // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）。
     maintenance: overall === "maintenance" || projectionsNeedRepair(observation),
@@ -1426,7 +1404,7 @@ async function assembleStatus(
 
 /** 执行一次 `wakeflow_status`。 */
 export async function executeStatusRequest(
-  facade: Readonly<ObservationHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteObservationOptions = {},
 ): Promise<StatusResult> {
@@ -1438,7 +1416,7 @@ export async function executeStatusRequest(
         const request = parseStatusRequest(raw);
         return { envelope: request, input: request };
       },
-      open: (root) => openContext(root, facade, options),
+      open: (root) => openContext(root, host, options),
       close: closeWakeflowWorkspaceAuthority,
       privateValues,
     },
@@ -1504,19 +1482,12 @@ async function privateModeCodes(context: SliceContext): Promise<readonly string[
 async function localLayout(context: SliceContext): Promise<WorkspaceGateFacts["local"]> {
   const modes = await privateModeCodes(context);
   if (modes.length > 0) return Object.freeze({ status: "blocked" as const, codes: modes });
-  const current = context.facade.hosts.find((host) => host.hostId === context.facade.hostId);
-  if (current === undefined) {
-    return Object.freeze({
-      status: "unavailable" as const,
-      codes: Object.freeze(["current-host-profile"]),
-    });
-  }
   try {
     const preview = await previewWakeflowStaticMaterialization(context.root, {
       action: "reconcile",
       desiredConfig: null,
-      currentHostProfile: current.resourceProfile,
-      hostProfiles: Object.freeze(context.facade.hosts.map((host) => host.resourceProfile)),
+      currentHostProfile: context.current.resourceProfile,
+      hostProfiles: Object.freeze(context.hosts.map((host) => host.resourceProfile)),
       ...signalOptions(context.options.signal),
     });
     const ready = preview.status === "ready" && preview.steps.length === 0;
@@ -1685,7 +1656,7 @@ async function gateFacts(
   return Object.freeze({
     runtime: {
       server:
-        context.facade.artifact === undefined
+        context.runtime.artifact === null
           ? null
           : {
               version: runtime.version,
@@ -1894,18 +1865,18 @@ function staleWindowIdsByRefresh(
   const pending: string[] = [];
   for (const windowId of runtimeWindowIds(context, "stale")) {
     const hostId = windowBindingOf(context.observation, windowId)?.hostId;
-    const refresh = context.facade.hosts.find((host) => host.hostId === hostId)?.resourceProfile
-      .surfaces.runtimeRefresh;
+    const refresh = context.hosts.find((host) => host.hostId === hostId)?.resourceProfile.surfaces
+      .runtimeRefresh;
     (refresh === "controller-in-place" ? restart : pending).push(windowId);
   }
   return Object.freeze({ restart: Object.freeze(restart), pending: Object.freeze(pending) });
 }
 
-/** 过期服务进程由谁换代：本进程所属宿主画像的 `surfaces.runtimeRefresh`（C17）；画像缺席时保守地交给用户。 */
+/** 过期服务进程由谁换代：本进程所属宿主选出的画像的 `surfaces.runtimeRefresh`（C17）。 */
 function artifactServerRefreshOwnerOf(context: SliceContext): "controller" | "user" {
-  const refresh = context.facade.hosts.find((host) => host.hostId === context.facade.hostId)
-    ?.resourceProfile.surfaces.runtimeRefresh;
-  return refresh === "controller-in-place" ? "controller" : "user";
+  return context.current.resourceProfile.surfaces.runtimeRefresh === "controller-in-place"
+    ? "controller"
+    : "user";
 }
 
 function computeGatesDigest(
@@ -1923,7 +1894,7 @@ function computeGatesDigest(
 
 /** 执行一次 `wakeflow_verify`。 */
 export async function executeVerifyRequest(
-  facade: Readonly<ObservationHostFacade>,
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
   options: ExecuteObservationOptions = {},
 ): Promise<VerifyResult> {
@@ -1935,7 +1906,7 @@ export async function executeVerifyRequest(
         const request = parseVerifyRequest(raw);
         return { envelope: request, input: request };
       },
-      open: (root) => openContext(root, facade, options),
+      open: (root) => openContext(root, host, options),
       close: closeWakeflowWorkspaceAuthority,
       privateValues,
     },

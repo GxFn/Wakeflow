@@ -15,7 +15,7 @@ import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { createDetachFixture } from "../workspace/detach-workspace.fixture.js";
-import { CODEX_OBSERVATION_FACADE } from "./observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -54,11 +54,7 @@ test("status 与 verify 在分离后的工作区报 detached 而不是配置缺�
   });
   equal(existsSync(path.join(fixture.root, "wakeflow.config.json")), false);
 
-  const status = await executeStatusRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: fixture.root },
-    CLOCK,
-  );
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: fixture.root }, CLOCK);
   equal(status.overall, "detached");
   equal(status.config.configDigest, configDigest);
   equal(status.config.repositories, 2);
@@ -69,11 +65,7 @@ test("status 与 verify 在分离后的工作区报 detached 而不是配置缺�
   deepEqual([...status.nextActions], []);
   equal(JSON.stringify(status).includes(fixture.base), false);
 
-  const verify = await executeVerifyRequest(
-    CODEX_OBSERVATION_FACADE,
-    { root: fixture.root },
-    CLOCK,
-  );
+  const verify = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: fixture.root }, CLOCK);
   equal(verify.ok, true);
   deepEqual({ ...verify.summary }, { pass: 1, fail: 0, unavailable: 0 });
   equal(verify.gates.length, 1);

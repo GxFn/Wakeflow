@@ -6,7 +6,6 @@ import { executeDemandCreationRequest } from "../../../src/capabilities/demand/s
 import { executePodRequest } from "../../../src/capabilities/pod/service.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
-import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { listRequirementClaimStates } from "../../../src/governance/ledger/requirement-board.js";
@@ -19,16 +18,9 @@ import {
   publishPendingPackage,
 } from "../../governance/demand/demand-event-sourcing-publication-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
-
-const CODEX = {
-  hostId: "codex" as const,
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  identityProfile: codexWindowHostIdentityProfile,
-  hosts: CODEX_OBSERVATION_FACADE.hosts,
-};
 
 for (const scenario of ["same-pod", "different-pods", "close"] as const) {
   test(`${scenario}：在首个发布已取得锁但尚未提交时交错第二个公共请求`, {
@@ -60,9 +52,13 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
       let extraPod: string | undefined;
       if (scenario !== "same-pod") {
         const intent = { kind: "create", name: "parallel", idempotencyKey: "parallel-test" };
-        const preview = await executePodRequest(CODEX, { root, mode: "preview", intent });
+        const preview = await executePodRequest(CODEX_TEST_HOST_RUNTIME, {
+          root,
+          mode: "preview",
+          intent,
+        });
         if (preview.kind !== "WakeflowPodPreview") throw new Error("Expected pod preview.");
-        const result = await executePodRequest(CODEX, {
+        const result = await executePodRequest(CODEX_TEST_HOST_RUNTIME, {
           root,
           mode: "apply",
           intent,
@@ -95,7 +91,11 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
       const closeIntent = { kind: "close", podId: extraPod, branches: [] };
       const closePreview =
         scenario === "close"
-          ? await executePodRequest(CODEX, { root, mode: "preview", intent: closeIntent })
+          ? await executePodRequest(CODEX_TEST_HOST_RUNTIME, {
+              root,
+              mode: "preview",
+              intent: closeIntent,
+            })
           : null;
       // 取锁都经过这一个出口：首个请求拿到 Demand 发布锁之后停住（它外面还持有 pod 变更锁，并且在共享的
       // 操作作用域里）。第二个请求被拒就是它在等：创建去拿 pod 变更锁；关闭 pod 要独占的操作作用域。
@@ -138,7 +138,7 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
       secondArmed = true;
       const second = (
         scenario === "close"
-          ? executePodRequest(CODEX, {
+          ? executePodRequest(CODEX_TEST_HOST_RUNTIME, {
               root,
               mode: "apply",
               intent: closeIntent,

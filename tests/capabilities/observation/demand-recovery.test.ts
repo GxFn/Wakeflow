@@ -28,7 +28,7 @@ import {
   recoverCompletion,
   renamedTo,
 } from "../demand/lifecycle-order.fixture.js";
-import { CODEX_OBSERVATION_FACADE } from "./observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -43,14 +43,14 @@ useDisposableDurability();
  */
 
 function status(scenario: LifecycleOrderCase, scoped: boolean) {
-  return executeStatusRequest(CODEX_OBSERVATION_FACADE, {
+  return executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     ...(scoped ? { demandId: scenario.demandId } : {}),
   });
 }
 
 function verify(scenario: LifecycleOrderCase) {
-  return executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root: scenario.root });
+  return executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: scenario.root });
 }
 
 /** 结果里的对象没有原型；按字段比较。 */
@@ -233,7 +233,7 @@ test("维护占着工作区（留着维护的事务文件）：verify 的下一�
       "{}\n",
       { mode: 0o600 },
     );
-    const named = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
+    const named = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
     equal(named.next.frontier, "demand-recovery", JSON.stringify(named.next));
     equal(named.next.suggestedTool, "wakeflow_record_evidence");
     equal(named.next.blockers.includes(`demand-recovery:${demandId}`), true);
@@ -242,7 +242,7 @@ test("维护占着工作区（留着维护的事务文件）：verify 的下一�
     const transactions = path.join(root, ...WORKSPACE_MAINTENANCE_TRANSACTIONS_REF.split("/"));
     mkdirSync(transactions, { recursive: true, mode: 0o700 });
     writeFileSync(path.join(transactions, "left-behind"), "x", { mode: 0o600 });
-    const verified = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
+    const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
     equal(verified.ok, false);
     equal(verified.next.frontier, "workspace-maintenance", JSON.stringify(verified.next));
     equal(verified.next.suggestedTool, "wakeflow_maintain_workspace");
@@ -251,7 +251,7 @@ test("维护占着工作区（留着维护的事务文件）：verify 的下一�
       false,
       verified.next.blockers.join(","),
     );
-    const overview = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root });
+    const overview = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
     equal(overview.overall, "maintenance");
     equal(overview.maintenance.protocol, "recovery-required");
     deepEqual(plain(overview.nextActions.filter((action) => action.reason === "demand-recovery")), [

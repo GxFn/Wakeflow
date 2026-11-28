@@ -40,4 +40,6 @@ export const codexWindowTransportPort: Readonly<WakeflowWindowTransportPort> = O
     return null;
   },
   classifyLiveness: classifyCodexLiveness,
+  // 项目聊天没有定位记录，也就没有会话 id 可给。
+  sessionIdOf: () => null,
 });

@@ -548,10 +548,14 @@ test("双宿主插件制品由确定性的闭合文件清单生成：编译闭�
     doesNotMatch(launcherText, /^import\s/mu);
     doesNotMatch(launcherText, /^export\s/mu);
 
-    // 对端宿主目录只准入两份纯数据 profile（资源与窗口宿主身份）；状态栏资产、维护与
-    // 设置等对端执行内容不得进入本宿主闭包（§13.94 D1 与制品隔离规则）。
+    // 对端宿主目录只准入三份纯数据模块（资源 profile、窗口宿主身份 profile 与把两者收成对端宿主值的数据
+    // 模块）；端口、状态栏资产、维护与设置等对端执行内容不得进入本宿主闭包（§13.94 D1 与制品隔离规则）。
     const peerDirectory =
       artifact.hostId === "codex" ? "lib/hosts/claude-code/" : "lib/hosts/codex/";
+    const peerHostData =
+      artifact.hostId === "codex"
+        ? `${peerDirectory}claude-code-host-data.js`
+        : `${peerDirectory}codex-host-data.js`;
     const peerIdentityProfile =
       artifact.hostId === "codex"
         ? `${peerDirectory}claude-code-window-host-identity-profile.js`
@@ -560,11 +564,11 @@ test("双宿主插件制品由确定性的闭合文件清单生成：编译闭�
     const peerFiles = manifest.files.filter((file) => file.path.startsWith(peerDirectory));
     deepEqual(
       peerFiles.map((file) => file.path),
-      [peerIdentityProfile, peerResourceProfile],
+      [peerHostData, peerIdentityProfile, peerResourceProfile],
     );
     deepEqual(
       peerFiles.map((file) => file.scope),
-      ["peer-profile", "peer-profile"],
+      ["peer-profile", "peer-profile", "peer-profile"],
     );
     equal(
       manifest.files.some((file) => file.path.includes("statusline")),

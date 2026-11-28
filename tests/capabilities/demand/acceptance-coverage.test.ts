@@ -20,7 +20,7 @@ import {
   planFixtureTestTask,
 } from "../../governance/tasking/test-task-planning.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -49,7 +49,7 @@ test("真实环境：测试合同没有覆盖全部标准时在规划阶段就�
         error.details?.blocker === "test-contract-uncovered:ac-3",
     );
     // 没有写入：下一次规划仍从同一修订开始，Demand 仍可用完整合同继续。
-    const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, {
+    const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
     });
@@ -75,7 +75,7 @@ test("十条标准只接受 ac-1 不能完成；严格核验显示缺口，取�
     if (completion.kind !== "WakeflowDemandCompletionPreview") throw new Error("Expected preview.");
     equal(completion.status, "blocked");
     equal(completion.blockers.includes("verify:requirement-coverage:fail"), true);
-    const verification = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, {
+    const verification = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
     });

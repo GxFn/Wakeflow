@@ -13,32 +13,26 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import {
-  executeWindowBindingRequest,
-  type WindowBindingHostFacade,
-} from "../../../src/capabilities/endpoint/service.js";
+import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
 import { executeVerifyRequest } from "../../../src/capabilities/observation/service.js";
-import { executePodRequest, type PodHostFacade } from "../../../src/capabilities/pod/service.js";
+import { executePodRequest } from "../../../src/capabilities/pod/service.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
 import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { claudeCodeWindowHostIdentityProfile } from "../../../src/hosts/claude-code/claude-code-window-host-identity-profile.js";
-import { renderClaudeCodeWindowLaunchInstructions } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
-import { claudeCodeTmuxWindowTransportPort } from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
-import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
-import { renderCodexWindowLaunchInstructions } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
-import { codexWindowTransportPort } from "../../../src/hosts/codex/codex-window-transport-port.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { inspectWakeflowWindowRuntimeProjectionSet } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import {
+  CLAUDE_CODE_TEST_HOST_RUNTIME,
+  CODEX_TEST_HOST_RUNTIME,
+} from "../../support/host-runtimes.js";
 import { createPreparedWorkspaceStore } from "../../support/prepared-workspace.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
 
 useDisposableDurability();
 
@@ -50,25 +44,6 @@ useDisposableDurability();
  * hook 记录直接写入，worktree 用真实 `git worktree add` 造出。
  */
 
-/** 与 Codex 组合根一致的 pod facade：本宿主 Codex，两个宿主的 profile 都在（W7）。 */
-const CODEX: PodHostFacade & {
-  readonly renderLaunchInstructions: typeof renderCodexWindowLaunchInstructions;
-  readonly windowTransport: typeof codexWindowTransportPort;
-} = {
-  hostId: "codex",
-  resourceProfile: codexWorkspaceHostResourceProfile,
-  windowTransport: codexWindowTransportPort,
-  identityProfile: codexWindowHostIdentityProfile,
-  renderLaunchInstructions: renderCodexWindowLaunchInstructions,
-  hosts: CODEX_OBSERVATION_FACADE.hosts,
-};
-const CLAUDE: WindowBindingHostFacade = {
-  hostId: "claude-code",
-  resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-  windowTransport: claudeCodeTmuxWindowTransportPort,
-  identityProfile: claudeCodeWindowHostIdentityProfile,
-  renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
-};
 const CLAUDE_TMUX = { socketName: null, sessionName: "wakeflow", windowId: "@3", paneId: "%7" };
 const CLOCK = { clock: () => parseUtcInstant("2026-09-10T12:00:00.000Z") };
 
@@ -151,7 +126,7 @@ function readConfig(fixture: Fixture) {
 }
 
 async function pod(fixture: Fixture, request: Readonly<Record<string, unknown>>) {
-  return executePodRequest(CODEX, { root: fixture.root, ...request }, CLOCK);
+  return executePodRequest(CODEX_TEST_HOST_RUNTIME, { root: fixture.root, ...request }, CLOCK);
 }
 
 function failsWith(code: string, reason: string) {
@@ -160,7 +135,7 @@ function failsWith(code: string, reason: string) {
 }
 
 async function inspect(fixture: Fixture, windowId: string) {
-  const result = await executeWindowBindingRequest(CODEX, {
+  const result = await executeWindowBindingRequest(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     operation: "inspect",
     windowId,
@@ -185,7 +160,7 @@ async function register(
     recordedAt: parseUtcInstant("2026-09-10T11:59:00.000Z"),
   });
   const result = await executeWindowBindingRequest(
-    CODEX,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
       operation: "register",
@@ -211,7 +186,7 @@ async function decommission(
   binding: { readonly bindingId: string; readonly bindingDigest: string },
 ) {
   const result = await executeWindowBindingRequest(
-    CODEX,
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
       operation: "decommission",
@@ -265,7 +240,7 @@ async function registerOnClaude(
   sessionId: string,
   cwd: string,
 ) {
-  const inspection = await executeWindowBindingRequest(CLAUDE, {
+  const inspection = await executeWindowBindingRequest(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root: fixture.root,
     operation: "inspect",
     windowId,
@@ -280,7 +255,7 @@ async function registerOnClaude(
     recordedAt: parseUtcInstant("2026-09-10T11:59:00.000Z"),
   });
   const result = await executeWindowBindingRequest(
-    CLAUDE,
+    CLAUDE_CODE_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
       operation: "register",
@@ -324,7 +299,7 @@ async function decommissionOnClaude(
     },
   };
   const result = await executeWindowBindingRequest(
-    CLAUDE,
+    CLAUDE_CODE_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
       operation: "decommission",
@@ -549,7 +524,7 @@ test("生命周期：pod 窗口握手（产品窗口带 worktree 回执）到 re
   for (const extra of [{}, { executionRoot: "." }]) {
     await rejects(
       executeWindowBindingRequest(
-        CODEX,
+        CODEX_TEST_HOST_RUNTIME,
         {
           root: fx.root,
           operation: "register",
@@ -664,7 +639,7 @@ test("生命周期：pod 窗口握手（产品窗口带 worktree 回执）到 re
   equal(statSync(receiptFile).mode & 0o777, 0o600);
   equal(readFileSync(receiptFile, "utf8").includes(checkout), true);
   // 登记写了 worktree 回执，pod 的投影事实变了：绑定变更提交后活动投影必须已重算（§13.128）。
-  const verifiedAfterRegister = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, {
+  const verifiedAfterRegister = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, {
     root: fx.root,
   });
   equal(

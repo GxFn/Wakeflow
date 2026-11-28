@@ -27,7 +27,7 @@ import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/w
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
 import { startSyncCrashProcess } from "../../support/sync-crash-process.js";
-import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 /**
  * 级别 2（能力），真实进程：维护 apply 在各个落盘点被 SIGKILL（open-items B9）。
@@ -222,7 +222,7 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
   // 配置非旧即新，从不是半份。
   const current = displayNameOf(run.root);
   ok(current === run.before || current === run.after, `config at ${label}`);
-  const status = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root: run.root });
+  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: run.root });
   const residues = status.maintenance.residues as readonly {
     readonly operationId: string | null;
     readonly recoverable: boolean;
@@ -256,7 +256,7 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
     );
     route = "reconcile";
   }
-  const settled = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root: run.root });
+  const settled = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: run.root });
   equal(settled.maintenance.protocol, "idle", `protocol after ${route} at ${label}`);
   deepEqual(settled.maintenance.residues, [], `residues after ${route} at ${label}`);
   for (const directory of runtimeDirectories(run.root)) {
@@ -282,7 +282,7 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
     );
   }
   equal(displayNameOf(run.root), run.after, `config after redo at ${label}`);
-  const verified = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root: run.root });
+  const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: run.root });
   equal(
     verified.gates.find((gate) => gate.name === "local-layout")?.status,
     "pass",
@@ -379,7 +379,7 @@ test("首次初始化的 apply 死在协议根还没建好的那几步：什么�
       executeCodexWakeflowMaintenance({ ...fresh, mode: "apply", planDigest: freshDigest }),
     );
     equal(existsSync(path.join(root, "wakeflow.config.json")), true, label);
-    const settled = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root });
+    const settled = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
     equal(settled.maintenance.protocol, "idle", label);
   }
 });

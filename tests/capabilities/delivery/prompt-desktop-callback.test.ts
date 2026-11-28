@@ -9,19 +9,16 @@ import {
   type RenderDeliveryPromptInput,
   renderDeliveryPortablePrompt,
 } from "../../../src/capabilities/delivery/prompt.js";
-import {
-  createWindowLocatorRecord,
-  readBoundWindowLocator,
-  writeWindowLocator,
-} from "../../../src/capabilities/endpoint/locator-store.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createTaskPackage } from "../../../src/governance/tasking/task-package.js";
+import { claudeCodeDesktopWindowTransportPort } from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
 import {
-  claudeCodeDesktopSessionIdOf,
-  claudeCodeDesktopWindowTransportPort,
-} from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
+  createWindowLocatorRecord,
+  readBoundWindowLocator,
+  writeWindowLocator,
+} from "../../../src/workspace/host-runtime/wakeflow-window-locator-store.js";
 import type { WakeflowWindowLocatorTarget } from "../../../src/workspace/host-runtime/wakeflow-window-transport-port.js";
 import {
   TASKING_CREATED_AT,
@@ -33,7 +30,7 @@ useDisposableDurability();
 
 /**
  * 1 级（组件）：Controller 的桌面会话与投递 prompt（open-items X15）。Controller 窗口的定位器记录在一次性根上写入，
- * 组合根的读法（按当前绑定读定位器，再由宿主取出桌面会话 id）只在记录是桌面 provider 且绑定代际相同时给出
+ * 窗口路由的读法（按当前绑定读定位器，再由传输端口取出会话 id）只在记录是桌面 provider 且绑定代际相同时给出
  * `local_<uuid>`——回调许可的 `hostAction.desktopSessionId` 用的就是这个读法。投递 prompt 随 Demand 归档，
  * 所以渲染器不接收、也不渲染任何会话 id（1.4 第 3 段）：回传段在两种传输下是同样的字节。
  */
@@ -129,18 +126,18 @@ async function writeControllerLocator(
 /** Claude Code 认得的两种定位载荷（两份端口带的是同一组）。 */
 const CODECS = claudeCodeDesktopWindowTransportPort.locatorCodecs;
 
-/** 与 Claude Code 组合根同一个读法：按当前绑定读定位器，再由宿主取出桌面会话 id。 */
-const read = async (root: RootedDirectory) =>
-  claudeCodeDesktopSessionIdOf(
-    await readBoundWindowLocator(
-      root,
-      "claude-code",
-      CONTROLLER_WINDOW_ID,
-      CONTROLLER_BINDING_ID,
-      CODECS,
-      undefined,
-    ),
+/** 与窗口路由同一个读法：按当前绑定读定位器，再由选出传输（桌面）的端口取出会话 id。 */
+const read = async (root: RootedDirectory) => {
+  const locator = await readBoundWindowLocator(
+    root,
+    "claude-code",
+    CONTROLLER_WINDOW_ID,
+    CONTROLLER_BINDING_ID,
+    CODECS,
+    undefined,
   );
+  return locator === null ? null : claudeCodeDesktopWindowTransportPort.sessionIdOf(locator);
+};
 
 test("the Controller's desktop session is read only from a desktop locator of the same binding generation", async (t) => {
   const root = await rootedFixture(t);

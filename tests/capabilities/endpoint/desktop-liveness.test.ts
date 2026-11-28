@@ -5,21 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import {
-  executeWindowBindingRequest,
-  type WindowBindingHostFacade,
-} from "../../../src/capabilities/endpoint/service.js";
+import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
 import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { claudeCodeWindowHostIdentityProfile } from "../../../src/hosts/claude-code/claude-code-window-host-identity-profile.js";
-import { renderClaudeCodeWindowLaunchInstructions } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
-import { claudeCodeDesktopWindowTransportPort } from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
-import { claudeCodeDesktopWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CLAUDE_CODE_TEST_HOST_RUNTIME, withCurrentHost } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -30,13 +24,10 @@ useDisposableDurability();
  * 加上 session-end 记录即机器核实。
  */
 
-const CLAUDE_DESKTOP: WindowBindingHostFacade = {
-  hostId: "claude-code",
-  resourceProfile: claudeCodeDesktopWorkspaceHostResourceProfile,
-  windowTransport: claudeCodeDesktopWindowTransportPort,
-  identityProfile: claudeCodeWindowHostIdentityProfile,
-  renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
-};
+/** 桌面传输作为本宿主的缺省传输：夹具配置没有声明传输，端点解析出桌面的 profile 与端口。 */
+const CLAUDE_DESKTOP = withCurrentHost(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+  defaultTransport: "desktop",
+});
 const HANDLE = "3d3d3d3d-3d3d-4d3d-8d3d-3d3d3d3d3d3d";
 const DESKTOP_UUID = "a803a7ae-e8b8-4399-aa21-6c6536f77744";
 const DESKTOP_ID = `local_${DESKTOP_UUID}`;

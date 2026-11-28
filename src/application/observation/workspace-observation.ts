@@ -8,15 +8,8 @@ import {
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
-import {
-  type PortableResourcePath,
-  parsePortableResourcePath,
-} from "../../foundation/filesystem/portable-resource-path.js";
+import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
+import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
 import {
@@ -62,10 +55,15 @@ import {
   scanWakeflowLegacyResidue,
   type WakeflowLegacyResidueScan,
 } from "../../workspace/wakeflow-legacy-residue-scan.js";
+import type {
+  WakeflowHostAssets,
+  WakeflowHostStatuslineAsset,
+} from "../../workspace/host-runtime/wakeflow-host-assets.js";
 import type { WakeflowWindowHostBinding } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
 import { inspectWakeflowWindowHostBindingInventory } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
 import type { WakeflowWindowHostIdentityProfile } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
+import type { WakeflowWindowLaunchValuesRenderer } from "../../workspace/window-runtime/wakeflow-window-launch-instructions.js";
 import { inspectWakeflowWindowRuntimeProjectionSet } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import type { WakeflowWorkspaceHostResourceProfile } from "../../workspace/workspace-host-resource-profile.js";
 import {
@@ -109,85 +107,34 @@ import {
  * 仓库指针、状态栏资产、每个宿主的窗口运行投影与投影目标。观察不写任何东西。
  */
 
-/** 状态栏资产的期望字节摘要与本地设置里的期望条目（§13.94 D6）。 */
-export interface ObservationHostStatuslineAsset {
-  readonly fileName: string;
-  readonly digest: Sha256Digest;
-  readonly settings: Readonly<{
-    /** 本地设置文件（忽略的私有文件，0600）。 */
-    readonly path: PortableResourcePath;
-    readonly key: string;
-    /** 期望条目由工作区绝对根派生：命令行带 base64url 的根（§13.94 D6）。 */
-    readonly expectedEntry: (workspaceRoot: string) => JsonValue;
-    /** 条目是否是 Wakeflow 自己写的（复审 T31）：不是的就是用户自己的状态行，报 `custom`、不比较。 */
-    readonly ownsEntry: (entry: JsonValue) => boolean;
-  }>;
-}
-
 /**
- * 一个宿主已发布资产的期望（F1；ADR-0025 D6）：状态栏资产及其设置条目（没有状态栏的传输为 null），
- * 加同一资产目录里必须在场且字节精确的伴随资产（窗口传输助手）。维护按选出的 profile 发布的就是这一组，
- * verify 的 `host-settings-assets` 与投递许可前的核对读同一份期望。
+ * 观察眼中的一个宿主：观察切片打开上下文时从宿主视图建出（ADR-0025 D1、D6），资源 profile 与资产期望都是
+ * 按工作区配置选出的那种传输的；观察只读这些值，不认识传输。
  */
-export interface ObservationHostAssets {
-  readonly statusline: Readonly<ObservationHostStatuslineAsset> | null;
-  readonly companions: readonly Readonly<{
-    readonly fileName: string;
-    readonly digest: Sha256Digest;
-  }>[];
-}
-
 export interface ObservationHost {
   readonly hostId: WakeflowHostId;
   readonly resourceProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
-  /**
-   * 多传输宿主的 profile 表（ADR-0025 D1）：能力切片准入时按工作区配置选出 `resourceProfile` 与
-   * `statuslineAsset`，交给观察的条目不再带表（带表即组合根的合同违背）；单传输宿主缺省。形状与共享选择函数的
-   * 传输表相同；治理层只看它在不在，不导入选择函数（治理只取宿主 Profile 合同）。
-   */
-  readonly transports?:
-    | Readonly<{
-        readonly defaultTransport: string;
-        readonly profiles: Readonly<Record<string, Readonly<WakeflowWorkspaceHostResourceProfile>>>;
-      }>
-    | undefined;
   readonly identityProfile: Readonly<WakeflowWindowHostIdentityProfile>;
+  /**
+   * 本宿主已发布资产的期望（状态栏可选，伴随助手必在）：只有本进程所属的宿主条目带它，对端宿主的资产由
+   * 对端制品维护，没有资产面的宿主也为 null。
+   */
+  readonly assets: Readonly<WakeflowHostAssets> | null;
   /**
    * 本宿主制品的身份（§13.127；1.2 计划 §3.6 C6）：只有本进程所属的宿主条目带它——进程启动时的
    * `version` 与 manifest 摘要，加"现在磁盘上是多少"的读法；对端宿主的制品是另一份安装，本进程读
-   * 不到，条目为 null（或缺省）。摘要只在带身份的宿主上比（R-ROOT-04），版本可跨宿主比。
+   * 不到，条目为 null。摘要只在带身份的宿主上比（R-ROOT-04），版本可跨宿主比。
    */
-  readonly artifact?: Readonly<{
+  readonly artifact: Readonly<{
     readonly version: string | null;
     readonly manifestDigest: Sha256Digest | null;
     readonly readCurrentManifestDigest: () => Sha256Digest | null;
   }> | null;
   /**
-   * 本宿主已发布资产的期望（状态栏可选，伴随助手必在）；没有资产面的宿主为 null。单传输宿主直接给出；
-   * 多传输宿主在 `transportAssets` 里按传输键各给一份，准入时选出后放在这里。
+   * 这个宿主的启动取值渲染器（open-items G14）：只有本宿主的条目可能带它。给了渲染器，status 才能对 1.3.0
+   * 起的绑定逐项比较启动取值；对端宿主的渲染器不进本制品，它的窗口按整份意图摘要比。
    */
-  readonly statuslineAsset?: Readonly<ObservationHostAssets> | null;
-  /** 多传输宿主按传输键的资产期望表（ADR-0025 D6），键与 `transports.profiles` 相同。 */
-  readonly transportAssets?:
-    | Readonly<Record<string, Readonly<ObservationHostAssets> | null>>
-    | undefined;
-}
-
-/**
- * 按能力切片准入时选出的传输键取资产期望（ADR-0025 D6）：键为 null（没有传输表的宿主）用它唯一的一份；
- * 有表的宿主必须在 `transportAssets` 里给出每个传输的期望，缺键是组合根的合同违背。这里只按键索引，
- * 不认识键的含义；键由切片经共享选择函数从配置得出。
- */
-export function selectObservationHostAssets(
-  transport: string | null,
-  assets: Readonly<ObservationHostAssets> | null | undefined,
-  transportAssets: Readonly<Record<string, Readonly<ObservationHostAssets> | null>> | undefined,
-): Readonly<ObservationHostAssets> | null {
-  if (transport === null) return assets ?? null;
-  if (transportAssets === undefined || !Object.hasOwn(transportAssets, transport)) {
-    fail("unexpected", "host-facade", "$facade.transportAssets");
-  }
-  return transportAssets[transport] ?? null;
+  readonly renderLaunchValues?: WakeflowWindowLaunchValuesRenderer | undefined;
 }
 
 export interface ObservedDomain<Value> {
@@ -956,7 +903,7 @@ function settingsEntryOf(bytes: Uint8Array, key: string): unknown {
 function settingsEntryStatusOf(
   entry: ReturnType<typeof settingsEntryOf>,
   permissionBits: number,
-  settings: ObservationHostStatuslineAsset["settings"],
+  settings: WakeflowHostStatuslineAsset["settings"],
   workspaceRoot: string,
 ): SettingsEntryStatus {
   if (entry === SETTINGS_NOT_OBJECT) return "unreadable";
@@ -977,7 +924,7 @@ function settingsEntryStatusOf(
  */
 async function observeSettingsEntry(
   root: RootedDirectory,
-  settings: ObservationHostStatuslineAsset["settings"],
+  settings: WakeflowHostStatuslineAsset["settings"],
   signal: AbortSignal | undefined,
 ): Promise<SettingsEntryStatus> {
   try {
@@ -1007,19 +954,19 @@ async function observeSettingsEntry(
 export async function observeHostAssetState(
   root: RootedDirectory,
   hostId: WakeflowHostId,
-  assets: Readonly<ObservationHostAssets>,
+  assets: Readonly<WakeflowHostAssets>,
   signal: AbortSignal | undefined,
 ): Promise<Readonly<ObservedHostAsset>> {
-  return observeHostAsset(root, { hostId, statuslineAsset: assets }, hostId, signal);
+  return observeHostAsset(root, { hostId, assets }, hostId, signal);
 }
 
 async function observeHostAsset(
   root: RootedDirectory,
-  host: Readonly<Pick<ObservationHost, "hostId" | "statuslineAsset">>,
+  host: Readonly<Pick<ObservationHost, "hostId" | "assets">>,
   currentHostId: WakeflowHostId | null,
   signal: AbortSignal | undefined,
 ): Promise<Readonly<ObservedHostAsset>> {
-  const expected = host.statuslineAsset ?? null;
+  const expected = host.assets;
   if (expected === null || host.hostId !== currentHostId) {
     return Object.freeze({
       hostId: host.hostId,
@@ -1204,10 +1151,6 @@ export async function observeWorkspace(
   const projections: Readonly<ObservedHostProjections>[] = [];
   const assets: Readonly<ObservedHostAsset>[] = [];
   if (scope === "full") {
-    // 多传输宿主的 profile 与资产期望由能力切片准入时选出（ADR-0025 D1）；仍带传输表的条目是合同违背。
-    if (options.hosts.some((host) => host.transports !== undefined)) {
-      fail("unexpected", "host-facade", "$options.hosts");
-    }
     for (const host of options.hosts) {
       bindings.push(await observeHostBindings(root, snapshot, host, signal));
       hooks.push(

@@ -15,7 +15,7 @@ import {
 } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { disposableRoot } from "../../support/temp-root.js";
-import { CODEX_OBSERVATION_FACADE } from "./observation-facade.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -71,7 +71,7 @@ test("status 与 verify 在快照之后 Ledger 真实路径变了时以 ledger-r
   const status = createWorkspace(t);
   aliasLedgerOnNextOpen(t, status.outer);
   await rejects(
-    executeStatusRequest(CODEX_OBSERVATION_FACADE, { root: status.root }),
+    executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: status.root }),
     refusedAs("ledger-root-alias"),
   );
 
@@ -79,7 +79,7 @@ test("status 与 verify 在快照之后 Ledger 真实路径变了时以 ledger-r
   t.mock.restoreAll();
   aliasLedgerOnNextOpen(t, verify.outer);
   await rejects(
-    executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root: verify.root }),
+    executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: verify.root }),
     refusedAs("ledger-root-alias"),
   );
 
@@ -87,7 +87,7 @@ test("status 与 verify 在快照之后 Ledger 真实路径变了时以 ledger-r
   t.mock.restoreAll();
   renameSync(missing.outer, `${missing.outer}-moved`);
   await rejects(
-    executeStatusRequest(CODEX_OBSERVATION_FACADE, { root: missing.root }),
+    executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: missing.root }),
     refusedAs("ledger-root-missing"),
   );
 });

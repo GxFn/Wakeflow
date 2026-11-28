@@ -134,23 +134,6 @@ export type WakeflowWorkspaceHostLaunchTemplate =
     }
   | { readonly kind: "project-thread" };
 
-/** 窗口定位子的提供者由启动模板推导（ADR-0025 D2），共享代码不比较宿主 id 或传输名。 */
-export type WakeflowWorkspaceHostLocatorProvider = "tmux" | "desktop" | "none";
-
-export function wakeflowWorkspaceHostLocatorProvider(
-  profile: Readonly<Pick<WakeflowWorkspaceHostResourceProfile, "launch" | "surfaces">>,
-): WakeflowWorkspaceHostLocatorProvider {
-  if (!profile.surfaces.windowLocator) return "none";
-  switch (profile.launch.kind) {
-    case "tmux-session":
-      return "tmux";
-    case "desktop-session":
-      return "desktop";
-    default:
-      return "none";
-  }
-}
-
 export interface WakeflowWorkspaceHostResourceProfile {
   readonly kind: typeof WAKEFLOW_WORKSPACE_HOST_RESOURCE_PROFILE_KIND;
   readonly hostId: WakeflowHostId;

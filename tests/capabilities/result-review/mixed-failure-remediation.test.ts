@@ -28,7 +28,6 @@ import {
   type TestDeliveryWorkspaceFixture,
 } from "../../governance/delivery/test-delivery-workspace.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   currentFixtureStreamRevision,
   fixtureImplementationDecisionRequest,
   importFixtureImplementationResult,
@@ -46,6 +45,7 @@ import {
 } from "../../governance/review/controller-test-review-decision-service.fixture.js";
 import { planFixtureTestTask } from "../../governance/tasking/test-task-planning.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -112,7 +112,7 @@ async function retestMixedFailure(
     clock: () => at("13:03:00"),
   });
   const accepted = await executeImplementationReviewDecisionRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     fixtureImplementationDecisionRequest(
       fixture,
       inspection,
@@ -160,11 +160,11 @@ async function retestMixedFailure(
     "mixed-retest-decision",
   );
   await rejects(
-    executeTestReviewDecisionRequest(CODEX_REVIEW_FACADE, base, options("14:04:00", 3)),
+    executeTestReviewDecisionRequest(CODEX_TEST_HOST_RUNTIME, base, options("14:04:00", 3)),
     (error: unknown) => isWakeflowError(error) && error.reason === "verdict",
   );
   const rerun = await executeTestReviewDecisionRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     {
       ...base,
       decision: "request-another-attempt",
@@ -196,7 +196,7 @@ async function retestMixedFailure(
   });
   equal(finalReview.reviewUnit.testSteps?.[0]?.baseline?.attemptOrdinal, 1);
   const final = await executeTestReviewDecisionRequest(
-    CODEX_REVIEW_FACADE,
+    CODEX_TEST_HOST_RUNTIME,
     fixtureTestDecisionRequest(
       retest,
       finalReview,
@@ -269,13 +269,13 @@ for (const other of ["flaky"] as const) {
           },
         },
       };
-      const escalated = await executeTestReviewDecisionRequest(CODEX_REVIEW_FACADE, request, {
+      const escalated = await executeTestReviewDecisionRequest(CODEX_TEST_HOST_RUNTIME, request, {
         ...options("12:37:00", 1),
         clock: () => TEST_REVIEW_DECIDED_AT,
       });
       equal(escalated.target.phase, "test-product-defect");
       const replay = await executeTestReviewDecisionRequest(
-        CODEX_REVIEW_FACADE,
+        CODEX_TEST_HOST_RUNTIME,
         request,
         options("12:37:00", 1),
       );

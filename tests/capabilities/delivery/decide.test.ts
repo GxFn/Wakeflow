@@ -13,10 +13,11 @@ import {
   expectedLaunchPermissionMode,
   landingSilenceExceeded,
   prepareDependsOnRearm,
-  sendReturnProvesLanding,
 } from "../../../src/capabilities/delivery/decide.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import { CLAUDE_CODE_HOST } from "../../../src/hosts/claude-code/claude-code-host.js";
+import { CODEX_HOST } from "../../../src/hosts/codex/codex-host.js";
 import {
   claudeCodeDesktopWorkspaceHostResourceProfile,
   claudeCodeWorkspaceHostResourceProfile,
@@ -123,9 +124,10 @@ test("宿主线程型（Codex）的发送返回摘要是 accepted 证据；tmux 
   equal(codexWithoutReturn.accepted && codexWithoutReturn.disposition, "indeterminate");
 });
 
-test("发送返回能否证明落地由宿主 Profile 的启动方式给出（§13.131 审查）", () => {
-  equal(sendReturnProvesLanding(codexWorkspaceHostResourceProfile), true);
-  equal(sendReturnProvesLanding(claudeCodeWorkspaceHostResourceProfile), false);
+test("发送返回能否证明落地由宿主值里传输条目的 landingEvidence 给出（§13.131 审查）：Codex 的项目聊天是，Claude 的两种传输都不是", () => {
+  equal(CODEX_HOST.transports["project-thread"].landingEvidence, "send-return");
+  equal(CLAUDE_CODE_HOST.transports.tmux.landingEvidence, "session-hook");
+  equal(CLAUDE_CODE_HOST.transports.desktop.landingEvidence, "session-hook");
 });
 
 test("indeterminate 之后：再次无证据的记录被阻塞，显式解决只在此时允许且 accepted 需要真实记录", () => {

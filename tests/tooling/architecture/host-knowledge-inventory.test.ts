@@ -17,6 +17,11 @@ import { test } from "node:test";
  *
  * 1.4 第 3 段（gate-log §13.265）：投递 prompt 的渲染器出了清单——它唯一的一处是渲染 Controller 桌面会话号
  * 时的拒绝原因；prompt 不再带会话号（X15），渲染器里已没有任何宿主专属的词。清单降到 9 个文件。
+ *
+ * 1.4.5 theme C 批 H：一个宿主是一个值（`src/hosts/<host>/<host>-host-data.ts` 与 `<host>-host.ts`）。四个组合根
+ * （两个 MCP 根、两个维护入口）不再自己拼门面、资产期望表与桌面会话读取端，只引用宿主值，出了清单；宿主资源
+ * 画像合同里由启动模板推导定位子提供者的函数删掉了（端口与 profile 来自同一个传输条目，不会不一致），12 处
+ * 降到 8 处。清单降到 5 个文件、36 处（此前 64 处）。
  */
 
 const VOCABULARY =
@@ -28,16 +33,12 @@ const INVENTORY: Readonly<Record<string, readonly [count: number, why: string]>>
   "src/capabilities/endpoint/contract.ts": [3, "wire observation kinds"],
   // 配置文档的 hosts 段以宿主标识为键：配置合同。
   "src/configuration/wakeflow-config-document.ts": [13, "config keys under hosts"],
-  // 组合根：每个制品在这里固定自己的宿主，本来就该点名。
-  "src/entrypoints/claude-code-wakeflow-maintenance.ts": [1, "composition root"],
-  "src/entrypoints/claude-code-wakeflow-mcp.ts": [14, "composition root"],
-  "src/entrypoints/codex-wakeflow-maintenance.ts": [1, "composition root"],
-  "src/entrypoints/codex-wakeflow-mcp.ts": [8, "composition root"],
   // 两个宿主共用的观察器入口：`--host` 的取值，以及 Claude Code 的 prompt 外壳——它只属于那个宿主，但
   // 观察器的导入闭包按 D1 限于 foundation 与 kernel，搬不进宿主层（入口里的注释写着原委）。
   "src/entrypoints/wakeflow-hook-observer.ts": [11, "shared observer entry; closure rule D1"],
   "src/workspace/wakeflow-legacy-residue-scan.ts": [1, "0.9.x residue kinds"],
-  "src/workspace/workspace-host-resource-profile.ts": [12, "the host profile contract itself"],
+  // 启动模板的三种 kind 是公共词汇（三份结果 Schema 的 `hostAction.transport`），画像合同按它们解析启动模板。
+  "src/workspace/workspace-host-resource-profile.ts": [8, "the host profile contract itself"],
 });
 
 function sourceFiles(directory: string, out: string[] = []): string[] {

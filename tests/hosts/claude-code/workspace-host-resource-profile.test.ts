@@ -28,10 +28,10 @@ import {
   CLAUDE_CODE_WINDOW_TRANSPORTS,
   claudeCodeDesktopWorkspaceHostResourceProfile,
   claudeCodeWorkspaceHostResourceProfile,
-  claudeCodeWorkspaceHostTransportTable,
 } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
-import { selectWakeflowWorkspaceHostResourceProfile } from "../../../src/workspace/host-runtime/wakeflow-host-window-transport.js";
-import { wakeflowWorkspaceHostLocatorProvider } from "../../../src/workspace/workspace-host-resource-profile.js";
+import { CLAUDE_CODE_HOST } from "../../../src/hosts/claude-code/claude-code-host.js";
+import { CLAUDE_CODE_HOST_DATA } from "../../../src/hosts/claude-code/claude-code-host-data.js";
+import { resolveWakeflowHostView } from "../../../src/workspace/host/wakeflow-host.js";
 import { createWakeflowWorkspaceHostResourceCatalog } from "../../../src/workspace/workspace-host-resource-catalog.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 
@@ -124,11 +124,9 @@ test("桌面传输的 profile 与 tmux 共享表面，只换启动模板、助�
     },
   });
   assertDeepFrozen(claudeCodeDesktopWorkspaceHostResourceProfile);
-  equal(
-    wakeflowWorkspaceHostLocatorProvider(claudeCodeDesktopWorkspaceHostResourceProfile),
-    "desktop",
-  );
-  equal(wakeflowWorkspaceHostLocatorProvider(claudeCodeWorkspaceHostResourceProfile), "tmux");
+  // 端口与 profile 来自宿主值的同一个传输条目（ADR-0025 D2）：桌面条目的端口写桌面定位器，tmux 条目的写 tmux 的。
+  equal(CLAUDE_CODE_HOST.transports.desktop.port.provider, "desktop");
+  equal(CLAUDE_CODE_HOST.transports.tmux.port.provider, "tmux");
   const catalog = createWakeflowWorkspaceHostResourceCatalog(
     claudeCodeDesktopWorkspaceHostResourceProfile,
   );
@@ -142,13 +140,11 @@ test("桌面传输的 profile 与 tmux 共享表面，只换启动模板、助�
   );
 });
 
-test("传输表以 tmux 为缺省，两把键各指向自己的 profile；共享层按配置键选", () => {
+test("宿主数据以 tmux 为缺省，两把键各指向自己的 profile；共享层按配置键解析", () => {
   deepEqual(CLAUDE_CODE_WINDOW_TRANSPORTS, ["tmux", "desktop"]);
   equal(CLAUDE_CODE_DEFAULT_WINDOW_TRANSPORT, "tmux");
-  equal(
-    claudeCodeWorkspaceHostTransportTable.defaultTransport,
-    CLAUDE_CODE_DEFAULT_WINDOW_TRANSPORT,
-  );
+  equal(CLAUDE_CODE_HOST_DATA.defaultTransport, CLAUDE_CODE_DEFAULT_WINDOW_TRANSPORT);
+  deepEqual(Object.keys(CLAUDE_CODE_HOST_DATA.transports), [...CLAUDE_CODE_WINDOW_TRANSPORTS]);
   // 桌面助手的调用前缀与允许规则与 tmux 助手同形：只放行助手本身。
   equal(CLAUDE_CODE_DESKTOP_ASSET_COMMAND, `node ${CLAUDE_CODE_DESKTOP_ASSET_REF}`);
   equal(
@@ -156,27 +152,45 @@ test("传输表以 tmux 为缺省，两把键各指向自己的 profile；共享
     `Bash(${CLAUDE_CODE_DESKTOP_ASSET_COMMAND} *)`,
   );
   equal(
-    claudeCodeWorkspaceHostTransportTable.profiles.tmux,
+    CLAUDE_CODE_HOST_DATA.transports.tmux.resourceProfile,
     claudeCodeWorkspaceHostResourceProfile,
   );
   equal(
-    claudeCodeWorkspaceHostTransportTable.profiles.desktop,
+    CLAUDE_CODE_HOST_DATA.transports.desktop.resourceProfile,
     claudeCodeDesktopWorkspaceHostResourceProfile,
   );
-  const host = {
-    hostId: "claude-code",
-    resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-    transports: claudeCodeWorkspaceHostTransportTable,
-  };
   equal(
-    selectWakeflowWorkspaceHostResourceProfile(host, {}),
+    resolveWakeflowHostView(CLAUDE_CODE_HOST_DATA, {}).resourceProfile,
     claudeCodeWorkspaceHostResourceProfile,
   );
   equal(
-    selectWakeflowWorkspaceHostResourceProfile(host, {
+    resolveWakeflowHostView(CLAUDE_CODE_HOST_DATA, {
       hosts: { "claude-code": { windowTransport: "desktop" } },
-    }),
+    }).resourceProfile,
     claudeCodeDesktopWorkspaceHostResourceProfile,
+  );
+  // 本宿主的值在数据上只添执行：两种传输的 profile 与数据值里的是同一个对象，两种传输的三条行为事实相同。
+  for (const key of CLAUDE_CODE_WINDOW_TRANSPORTS) {
+    const transport = CLAUDE_CODE_HOST.transports[key];
+    equal(transport.resourceProfile, CLAUDE_CODE_HOST_DATA.transports[key].resourceProfile);
+    deepEqual(
+      [transport.sessionRoot, transport.worktreeExecutionRoot, transport.landingEvidence],
+      ["window-root", "session-cwd", "session-hook"],
+    );
+  }
+  // 只有 tmux 传输发布状态栏；两种传输都核对自己的助手。
+  equal(
+    CLAUDE_CODE_HOST.transports.tmux.assets.statusline?.fileName,
+    CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME,
+  );
+  deepEqual(
+    CLAUDE_CODE_HOST.transports.tmux.assets.companions.map((entry) => entry.fileName),
+    [CLAUDE_CODE_TMUX_ASSET_FILE_NAME],
+  );
+  equal(CLAUDE_CODE_HOST.transports.desktop.assets.statusline, null);
+  deepEqual(
+    CLAUDE_CODE_HOST.transports.desktop.assets.companions.map((entry) => entry.fileName),
+    [CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME],
   );
 });
 

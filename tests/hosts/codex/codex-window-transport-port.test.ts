@@ -47,6 +47,19 @@ test("没有定位子：创建观察的两种定位都不看，取不出定位�
   };
   equal(PORT.admitCreationLocator(observation), null);
   equal(PORT.locatorOf(observation), null);
+  // 没有定位记录也就没有会话 id：哪怕交来一条桌面记录也给不出。
+  equal(
+    PORT.sessionIdOf({
+      programId: "program-1",
+      hostId: "codex",
+      windowId: "window-1",
+      bindingId: BINDING.bindingId,
+      locatorId: "locator-1",
+      provider: "desktop",
+      payload: { sessionId: "local_9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a" },
+    }),
+    null,
+  );
 });
 
 test("存活只认线程状态：active 是还在，archived 是不在了，unknown 什么也证明不了；别的观察同样证明不了", () => {

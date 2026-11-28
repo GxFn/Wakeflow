@@ -31,7 +31,6 @@ import {
 import { createImplementationTargetResultReportContentFixture } from "../../governance/result/implementation-target-result-report.fixture.js";
 import { implementationReviewJudgmentWire } from "../../governance/review/controller-implementation-review-decision.fixture.js";
 import {
-  CODEX_REVIEW_FACADE,
   cleanupControllerImplementationReviewDecisionServiceFixture,
   createControllerImplementationReviewDecisionServiceFixture,
   currentFixtureStreamRevision,
@@ -45,6 +44,7 @@ import {
   registerFixtureControllerWindow,
 } from "../../governance/review/controller-implementation-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import {
   allows,
   at,
@@ -560,7 +560,7 @@ test("R5（§13.210）：评审前一次 supersedes 导入换新身份与新回�
       expectedStreamRevision: number,
     ) =>
       executeTargetResultImportRequest(
-        CODEX_REVIEW_FACADE,
+        CODEX_TEST_HOST_RUNTIME,
         {
           root: fixture.workspacePath,
           demandId: fixture.demandId,

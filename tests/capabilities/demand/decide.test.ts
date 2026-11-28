@@ -18,6 +18,7 @@ import {
 } from "../../../src/capabilities/demand/decide.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
@@ -658,10 +659,10 @@ test("续接：已完成状态回到 active 并要求先规划；活动状态不
           previousStreamRevision: 9,
         },
       }),
+    // 活动状态的续接由聚合状态模块拒绝；命令处理器把它报成 decision-rejected。
     (error: unknown) => {
-      ok(error instanceof DemandEventSourcingDecisionError);
+      ok(error instanceof ModuleError);
       equal(error.reason, "transition");
-      equal(error.path, "$state/lifecycle");
       return true;
     },
   );

@@ -262,13 +262,15 @@ test("pod 互斥区里的 Config 复验以内核错误拒绝：过期为 config-
   // 同样的字节换了一个文件节点：Preview 读到的物理节点不再是权威。
   writeFileSync(`${f.config}.next`, original, { mode: 0o644 });
   renameSync(`${f.config}.next`, f.config);
+  // 回答取自 Demand 上下文的那一张表（RC6a）：causeReason 是上下文的原因。
   await rejects(
     assertDemandOperationConfigCurrentOrFail(f.rooted, snapshot, undefined),
     (error: unknown) =>
       error instanceof WakeflowError &&
       error.code === "precondition-failed" &&
       error.reason === "config-stale" &&
-      error.path === "$config",
+      error.path === "$config" &&
+      error.toPublicDetails().causeReason === "stale-config",
   );
   // 多出一个换行不再是规范字节：按 Config 权威失败拒绝，而不是 unexpected。
   writeFileSync(f.config, `${original}\n`);
@@ -277,7 +279,9 @@ test("pod 互斥区里的 Config 复验以内核错误拒绝：过期为 config-
     (error: unknown) =>
       error instanceof WakeflowError &&
       error.code === "precondition-failed" &&
-      error.reason === "config-authority",
+      error.reason === "config-authority" &&
+      error.path === "$config" &&
+      error.toPublicDetails().causeReason === "config",
   );
   writeFileSync(f.config, original);
   await rejects(

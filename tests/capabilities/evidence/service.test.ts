@@ -7,7 +7,9 @@ import { test } from "node:test";
 import { deriveEvidenceEventIdentity } from "../../../src/capabilities/evidence/decide.js";
 import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence/service.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
+import { MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF } from "../../../src/governance/evidence/managed-evidence-resource-paths.js";
 import { readStableRootResourceTree } from "../../../src/foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../../src/foundation/numeric/byte-count.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -467,6 +469,105 @@ test("recover 结局：留下的可完成 journal 前向发布为 recovered 并�
     equal(retired.publication, null);
   } finally {
     await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(stale);
+  }
+});
+
+/** RC8 的拒绝：码、原因、路径、应用服务的原因（`causeReason`）与 `details.authority`。 */
+function applicationRefusal(
+  code: string,
+  reason: string,
+  causeReason: string,
+  authority: string,
+): (error: unknown) => boolean {
+  return (error: unknown) => {
+    if (!isWakeflowError(error)) return false;
+    equal(
+      `${error.code}/${error.reason}/${error.path}/${error.toPublicDetails().causeReason}`,
+      `${code}/${reason}/$request.demandId/${causeReason}`,
+    );
+    equal(error.details?.authority, authority);
+    return true;
+  };
+}
+
+test("RC8：记录时发布 journal 已经在（创建撞上已有的目标）：recovery-required/evidence-publication-pending，details 点名接手的 recover", async (t) => {
+  const fixture = await createManagedEvidenceCapturePlanningWorkspaceFixture();
+  try {
+    const original = filesystemMutation.link;
+    t.mock.method(filesystemMutation, "link", async (existing: string, target: string) => {
+      if (target.endsWith(`/${MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF}`)) {
+        throw Object.assign(new Error("injected existing journal"), { code: "EEXIST" });
+      }
+      return original.call(filesystemMutation, existing, target);
+    });
+    const pending = applicationRefusal(
+      "recovery-required",
+      "evidence-publication-pending",
+      "recovery-required",
+      "unchanged",
+    );
+    await rejects(
+      executeRecordEvidenceRequest(
+        request(fixture, {
+          mode: "apply",
+          selection: fileSelection("artifacts/test-run/logs/report.txt"),
+        }),
+        CLOCK,
+      ),
+      (error: unknown) => {
+        if (!pending(error) || !isWakeflowError(error)) return false;
+        equal(error.details?.tool, "wakeflow_record_evidence");
+        equal(error.details?.demandId, fixture.demandId);
+        return true;
+      },
+    );
+  } finally {
+    await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("RC8：recover 退休过期 journal 时删不掉它：precondition-failed/evidence-publication（再调 recover 修不好），服务的原因是 causeReason", async (t) => {
+  const fixture = await createManagedEvidenceCapturePlanningWorkspaceFixture();
+  try {
+    await leaveJournal(fixture, false);
+    const original = filesystemMutation.unlink;
+    t.mock.method(filesystemMutation, "unlink", async (target: string) => {
+      if (target.endsWith(`/${MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF}`)) {
+        throw Object.assign(new Error("injected unlink failure"), { code: "EIO" });
+      }
+      return original.call(filesystemMutation, target);
+    });
+    await rejects(
+      executeRecordEvidenceRequest(request(fixture, { mode: "recover" })),
+      applicationRefusal(
+        "precondition-failed",
+        "evidence-publication",
+        "recovery-required",
+        "recoverable",
+      ),
+    );
+  } finally {
+    await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("RC8：recover 读不下留下的 journal（内容不是一份事务）：precondition-failed/evidence-publication，服务的原因是 journal", async () => {
+  const fixture = await createManagedEvidenceCapturePlanningWorkspaceFixture();
+  try {
+    await leaveJournal(fixture, true);
+    writeFileSync(
+      path.join(
+        demandRootPath(fixture),
+        ...MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF.split("/"),
+      ),
+      "{}\n",
+    );
+    await rejects(
+      executeRecordEvidenceRequest(request(fixture, { mode: "recover" })),
+      applicationRefusal("precondition-failed", "evidence-publication", "journal", "unknown"),
+    );
+  } finally {
+    await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(fixture);
   }
 });
 

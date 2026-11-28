@@ -1,4 +1,6 @@
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
+import { readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import type { TargetResultReviewInspectionResult } from "../../../src/capabilities/result-review/contract.js";
 import { executeImplementationReviewDecisionRequest } from "../../../src/capabilities/result-review/service.js";
@@ -63,6 +65,16 @@ useDisposableDurability();
 
 const OTHER_DECISION_ID = "target-review-decision_11111111-1111-4111-8111-111111111111";
 const OTHER_EVENT_ID = "demand-event_22222222-2222-4222-8222-222222222222";
+
+/** 公开拒绝的四个记号：code、reason、path 与 causeReason。 */
+function refusedAs(code: string, reason: string, fieldPath: string, causeReason: string) {
+  return (error: unknown) => {
+    if (!isWakeflowError(error)) return false;
+    equal(`${error.code}/${error.reason}/${error.path}`, `${code}/${reason}/${fieldPath}`);
+    equal(error.toPublicDetails().causeReason, causeReason);
+    return true;
+  };
+}
 
 test("落地后的回调不再重发；过期基线被拒；blocked 之后只有带 condition-cleared resumption 的再决定回到同一结果", async () => {
   const fixture = await createControllerImplementationReviewDecisionServiceFixture();
@@ -242,6 +254,19 @@ test("ADR-0029 决定 3：检查之后记下的证据不让决定作废——不
     );
     // 不带流修订：凭第一次检查时的评审单元摘要直接落账，不必再检查一遍。
     const { expectedStreamRevision: _observed, ...request } = fixture.decisionRequest;
+    // Wakeflow 自己合成的那部分决定记录坏了（注入的 UUID 源交回的不是 UUIDv4）：不是 Controller 写的成员，
+    // 是记录的前置条件，路径是指向那份状态的 $request.targetResultId，原因是读 UUID 源那一层的。
+    await rejects(
+      executeImplementationReviewDecisionRequest(
+        CODEX_REVIEW_FACADE,
+        { ...request, idempotencyKey: "fixture-decision-bad-uuid-source" },
+        {
+          ...decisionOptions(at("12:14:00"), "c5c5c5c5-c5c5-4c5c-8c5c-c5c5c5c5c5c5"),
+          uuidFactory: () => "not-a-uuid",
+        },
+      ),
+      refusedAs("precondition-failed", "record", "$request.targetResultId", "factory-result"),
+    );
     const accepted = await executeImplementationReviewDecisionRequest(
       CODEX_REVIEW_FACADE,
       { ...request, idempotencyKey: "fixture-decision-after-evidence" },
@@ -263,6 +288,29 @@ test("ADR-0029 决定 3：检查之后记下的证据不让决定作废——不
     );
     equal(replay.status, "idempotent");
     equal(replay.decision.targetReviewDecisionId, accepted.decision.targetReviewDecisionId);
+
+    // Demand 上下文打不开时五个出口共用一张表（RC6a）：检查读到的 Config 不是规范字节是
+    // config-authority 于 $config；Demand 自己的目录换成符号链接是 root-invalid/demand-root。
+    const configPath = path.join(fixture.workspacePath, "wakeflow.config.json");
+    const configText = readFileSync(configPath, "utf8");
+    writeFileSync(configPath, `${configText}\n`);
+    await rejects(
+      inspectFixtureReview(fixture, fixture.targetTaskId),
+      refusedAs("precondition-failed", "config-authority", "$config", "config"),
+    );
+    writeFileSync(configPath, configText);
+    const demandRoot = path.join(
+      fixture.workspacePath,
+      ".wakeflow-active",
+      "current",
+      fixture.demandId,
+    );
+    renameSync(demandRoot, `${demandRoot}.aside`);
+    symlinkSync(`${demandRoot}.aside`, demandRoot);
+    await rejects(
+      inspectFixtureReview(fixture, fixture.targetTaskId),
+      refusedAs("root-invalid", "demand-root", "$request.demandId", "root"),
+    );
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
   }

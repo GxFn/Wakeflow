@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   DemandEventSourcingDecisionError,
@@ -24,7 +25,6 @@ import {
 import {
   computeDemandAggregateStateDigest,
   createInitialDemandAggregateState,
-  DemandAggregateStateError,
   parseDemandAggregateState,
   recordManagedEvidenceInDemandAggregateState,
 } from "../../../src/governance/demand/model/demand-aggregate-state.js";
@@ -32,6 +32,11 @@ import {
   createManagedEvidenceManifest,
   type ManagedEvidenceManifest,
 } from "../../../src/governance/evidence/managed-evidence-manifest.js";
+
+/** 聚合状态模块自己的拒绝：它的错误类不导出，按 code 认。 */
+function isAggregateStateError(error: unknown): error is ModuleError<string> {
+  return error instanceof ModuleError && error.code === "wakeflow-demand-aggregate-state";
+}
 
 const DEMAND_ID = parseWakeflowDurableIdOfKind(
   "demand_11111111-1111-4111-8111-111111111111",
@@ -186,7 +191,7 @@ test("Managed Evidence reducer按ID排序，并拒绝重复或错误Authority", 
 
   throws(
     () => recordManagedEvidenceInDemandAggregateState(second, earlier),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
   throws(
     () =>
@@ -197,7 +202,7 @@ test("Managed Evidence reducer按ID排序，并拒绝重复或错误Authority", 
           parseSha256Digest(`sha256:${"d".repeat(64)}`),
         ),
       ),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
   throws(
     () =>
@@ -205,7 +210,7 @@ test("Managed Evidence reducer按ID排序，并拒绝重复或错误Authority", 
         ...second,
         managedEvidence: [...(second.managedEvidence ?? [])].reverse(),
       }),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "relation",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "relation",
   );
 });
 

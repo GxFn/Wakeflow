@@ -1,7 +1,6 @@
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { LOADED_ARTIFACT_TREE_IDENTITY_LIMITS } from "../../foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
@@ -9,9 +8,8 @@ import {
   computeSha256Digest,
   parseSha256Digest,
   type Sha256Digest,
-  Sha256Error,
 } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type DirectoryTreeCandidatePlan,
@@ -22,14 +20,12 @@ import {
 } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import {
   type ManagedEvidenceManifest,
-  ManagedEvidenceManifestError,
   parseManagedEvidenceManifest,
   renderManagedEvidenceManifest,
 } from "./managed-evidence-manifest.js";
@@ -80,7 +76,7 @@ export type ManagedEvidenceRecordTreePlanErrorReason =
   | "plan";
 
 /** Managed Evidence record tree无法形成关闭计划时的稳定错误。 */
-export class ManagedEvidenceRecordTreePlanError extends ModuleError<ManagedEvidenceRecordTreePlanErrorReason> {
+class ManagedEvidenceRecordTreePlanError extends ModuleError<ManagedEvidenceRecordTreePlanErrorReason> {
   static override readonly code = "wakeflow-managed-evidence-record-tree-plan";
 }
 
@@ -118,61 +114,18 @@ const RECORD_CAPACITY = Object.freeze({
   maximumTotalBytes: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxTotalBytes,
 } as const);
 
+/**
+ * 字段集合不对报本模块的 `input`；普通记录、Manifest、身份、路径与摘要的解析错误原样上抛，带着同一个
+ * 位置——三个调用方（记录读取器、事务、证据出口）都把计划里的任何失败报成自己的一个原因。
+ */
 function exactRecord(value: unknown): Readonly<Record<string, unknown>> {
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(value, "$plan");
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("input", "$plan", error);
-    throw error;
-  }
+  const record = parsePlainRecord(value, "$plan");
   const actual = Object.keys(record).sort();
   const expected = [...PLAN_FIELDS].sort();
   if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
     fail("input", "$plan");
   }
   return record;
-}
-
-function parseManifest(value: unknown): Readonly<ManagedEvidenceManifest> {
-  try {
-    return parseManagedEvidenceManifest(value);
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceManifestError) {
-      if (error.reason === "capacity") fail("capacity", "$/manifest", error);
-      fail("manifest", "$/manifest", error);
-    }
-    throw error;
-  }
-}
-
-function parseEvidenceId(value: unknown): WakeflowDurableId<"evidence"> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, "evidence", "$/evidenceId");
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) {
-      fail("identifier", "$/evidenceId", error);
-    }
-    throw error;
-  }
-}
-
-function parsePath(value: unknown, path: string): PortableResourcePath {
-  try {
-    return parsePortableResourcePath(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) fail("path", path, error);
-    throw error;
-  }
-}
-
-function parseDigest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("plan", path, error);
-    throw error;
-  }
 }
 
 function parseDirectoryPlan(value: unknown): Readonly<DirectoryTreeCandidatePlan> {
@@ -258,16 +211,22 @@ export function parseManagedEvidenceRecordTreePlan(
   ) {
     fail("input", "$plan");
   }
-  const manifest = parseManifest(record.manifest);
-  const evidenceId = parseEvidenceId(record.evidenceId);
-  const manifestDocumentDigest = parseDigest(
+  const manifest = parseManagedEvidenceManifest(record.manifest);
+  const evidenceId = parseWakeflowDurableIdOfKind(record.evidenceId, "evidence", "$/evidenceId");
+  const manifestDocumentDigest = parseSha256Digest(
     record.manifestDocumentDigest,
     "$/manifestDocumentDigest",
   );
-  const candidateRootPath = parsePath(record.candidateRootPath, "$/candidateRootPath");
-  const destinationRootPath = parsePath(record.destinationRootPath, "$/destinationRootPath");
+  const candidateRootPath = parsePortableResourcePath(
+    record.candidateRootPath,
+    "$/candidateRootPath",
+  );
+  const destinationRootPath = parsePortableResourcePath(
+    record.destinationRootPath,
+    "$/destinationRootPath",
+  );
   const directoryPlan = parseDirectoryPlan(record.directoryPlan);
-  const planDigest = parseDigest(record.planDigest, "$/planDigest");
+  const planDigest = parseSha256Digest(record.planDigest, "$/planDigest");
   const expected = buildBasis(manifest);
   if (
     evidenceId !== expected.evidenceId ||

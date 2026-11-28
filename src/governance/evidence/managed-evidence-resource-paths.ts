@@ -1,7 +1,6 @@
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
@@ -55,7 +54,7 @@ export type ManagedEvidenceResourcePathErrorReason =
   | "stage-directory-name";
 
 /** Managed Evidence资源路径无法形成唯一映射时的稳定错误。 */
-export class ManagedEvidenceResourcePathError extends ModuleError<ManagedEvidenceResourcePathErrorReason> {
+class ManagedEvidenceResourcePathError extends ModuleError<ManagedEvidenceResourcePathErrorReason> {
   static override readonly code = "wakeflow-managed-evidence-resource-path";
 }
 
@@ -63,13 +62,9 @@ const fail: Fail<ManagedEvidenceResourcePathErrorReason> = failWith(
   ManagedEvidenceResourcePathError,
 );
 
+/** 身份解析的错误原样上抛，带着调用方给的位置；目录名的形状不对是本模块的原因。 */
 function evidenceId(value: unknown, path: string): WakeflowDurableId<"evidence"> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, "evidence", path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, "evidence", path);
 }
 
 function recordAddress(id: WakeflowDurableId<"evidence">): Readonly<ManagedEvidenceRecordAddress> {
@@ -123,16 +118,7 @@ export function parseManagedEvidenceRecordDirectoryName(
   if (text === undefined) {
     fail("record-directory-name", "$directoryName");
   }
-  let id: WakeflowDurableId<"evidence">;
-  try {
-    id = evidenceId(text, "$directoryName");
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceResourcePathError) {
-      fail("record-directory-name", "$directoryName", error);
-    }
-    throw error;
-  }
-  const address = recordAddress(id);
+  const address = recordAddress(evidenceId(text, "$directoryName"));
   if (address.directoryName !== value) {
     fail("record-directory-name", "$directoryName");
   }
@@ -150,15 +136,7 @@ export function parseManagedEvidenceStageDirectoryName(
   if (text === undefined) {
     fail("stage-directory-name", "$directoryName");
   }
-  let id: WakeflowDurableId<"evidence">;
-  try {
-    id = evidenceId(text, "$directoryName");
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceResourcePathError) {
-      fail("stage-directory-name", "$directoryName", error);
-    }
-    throw error;
-  }
+  const id = evidenceId(text, "$directoryName");
   const directoryName = `.${id}.wakeflow-stage`;
   if (directoryName !== value) {
     fail("stage-directory-name", "$directoryName");

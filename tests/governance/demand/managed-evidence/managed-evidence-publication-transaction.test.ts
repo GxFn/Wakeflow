@@ -2,6 +2,7 @@ import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
 import { computeCanonicalJsonSha256Digest } from "../../../../src/foundation/crypto/canonical-json-sha256.js";
+import { ModuleError } from "../../../../src/foundation/error/module-error.js";
 import {
   computeDemandEventSourcingCommandDigest,
   parseDemandEventSourcingCommand,
@@ -11,7 +12,6 @@ import {
   createManagedEvidencePublicationTransaction,
   deriveManagedEvidencePublicationEventSourcingCommand,
   deriveManagedEvidencePublicationRecordTreePlan,
-  ManagedEvidencePublicationTransactionError,
   type ManagedEvidencePublicationTransactionErrorReason,
   parseManagedEvidencePublicationTransaction,
   parseManagedEvidencePublicationTransactionDocument,
@@ -35,7 +35,9 @@ function expectTransactionError(
   throws(
     action,
     (error: unknown) =>
-      error instanceof ManagedEvidencePublicationTransactionError && error.reason === reason,
+      error instanceof ModuleError &&
+      error.code === "wakeflow-managed-evidence-publication-transaction" &&
+      error.reason === reason,
   );
 }
 
@@ -166,8 +168,9 @@ test("Publication transaction文档拒绝非确定性JSON表示", () => {
     eventId: IDS.event,
     commitId: IDS.commit,
   });
-  expectTransactionError(
+  // 确定性文档的解析错误原样上抛（读 journal 的一方报成自己的原因），位置是整份事务。
+  throws(
     () => parseManagedEvidencePublicationTransactionDocument(JSON.stringify(transaction)),
-    "representation",
+    (error: unknown) => error instanceof ModuleError && error.path === "$transaction",
   );
 });

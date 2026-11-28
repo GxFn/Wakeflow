@@ -6,7 +6,6 @@ import { WAKEFLOW_REQUIREMENT_RECORD_SCHEMA } from "../../contracts/generated/go
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import {
@@ -15,16 +14,11 @@ import {
   Sha256Error,
 } from "../../foundation/crypto/sha256.js";
 import {
-  DeterministicJsonDocumentError,
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
 } from "../../foundation/data/deterministic-json-document.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
@@ -33,16 +27,8 @@ import {
   splitPortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
-import {
-  readUtcWallClock,
-  type UtcWallClock,
-  UtcWallClockError,
-} from "../../foundation/time/wall-clock.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 
 /**
  * Wakeflow Governance / Ledger：需求包的不可变权威记录（ADR-0011 D1 D3 D4）。
@@ -195,28 +181,6 @@ function parseCanonicalText(value: string, path: string): string {
   return value;
 }
 
-function parseId<Kind extends "requirement" | "program" | "window">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
-function parseInstant(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", path, error);
-    throw error;
-  }
-}
-
 function parseDigest(
   value: unknown,
   reason: LedgerAuthorityRecordErrorReason,
@@ -365,14 +329,21 @@ function assertSectionRelations(
 }
 
 function normalizeRequirement(wire: Readonly<RequirementRecordWire>): Readonly<RequirementRecord> {
-  const requirementId = parseId(wire.requirementId, "requirement", "$/requirementId");
+  // 身份与时刻的值解析器错误原样上抛（读取者翻译成坏记录，发布预览报 `record-invalid`）。
+  const requirementId = parseWakeflowDurableIdOfKind(
+    wire.requirementId,
+    "requirement",
+    "$/requirementId",
+  );
   const supersedes =
-    wire.supersedes === null ? null : parseId(wire.supersedes, "requirement", "$/supersedes");
+    wire.supersedes === null
+      ? null
+      : parseWakeflowDurableIdOfKind(wire.supersedes, "requirement", "$/supersedes");
   if (supersedes === requirementId) fail("relation", "$/supersedes");
   const supplements =
     wire.supplements === undefined
       ? undefined
-      : parseId(wire.supplements, "requirement", "$/supplements");
+      : parseWakeflowDurableIdOfKind(wire.supplements, "requirement", "$/supplements");
   // 父需求只属于 supplement 包，也不能是它自己。
   if (
     supplements !== undefined &&
@@ -395,12 +366,12 @@ function normalizeRequirement(wire: Readonly<RequirementRecordWire>): Readonly<R
     artifactKind: REQUIREMENT_RECORD_ARTIFACT_KIND,
     schemaVersion: LEDGER_AUTHORITY_RECORD_SCHEMA_VERSION,
     requirementId,
-    programId: parseId(wire.programId, "program", "$/programId"),
-    recordedAt: parseInstant(wire.recordedAt, "$/recordedAt"),
+    programId: parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId"),
+    recordedAt: parseUtcInstant(wire.recordedAt, "$/recordedAt"),
     title: parseCanonicalText(wire.title, "$/title"),
     demandType: wire.demandType,
     priority: wire.priority,
-    originWindowId: parseId(wire.originWindowId, "window", "$/originWindowId"),
+    originWindowId: parseWakeflowDurableIdOfKind(wire.originWindowId, "window", "$/originWindowId"),
     testingDecision: Object.freeze({
       mode: wire.testingDecision.mode,
       summary: parseCanonicalText(wire.testingDecision.summary, "$/testingDecision/summary"),
@@ -415,7 +386,7 @@ function normalizeRequirement(wire: Readonly<RequirementRecordWire>): Readonly<R
             trigger: parseCanonicalText(wire.parked.trigger, "$/parked/trigger"),
           }),
     confirmation: Object.freeze({
-      confirmedAt: parseInstant(wire.confirmation.confirmedAt, "$/confirmation/confirmedAt"),
+      confirmedAt: parseUtcInstant(wire.confirmation.confirmedAt, "$/confirmation/confirmedAt"),
       sectionDigest: parseDigest(
         wire.confirmation.sectionDigest,
         "schema",
@@ -429,35 +400,14 @@ function normalizeRequirement(wire: Readonly<RequirementRecordWire>): Readonly<R
 
 /** 将任意 JSON 值解析为字段集合严格受限、关系已闭合的需求包记录。 */
 export function parseLedgerAuthorityRecord(value: unknown): Readonly<LedgerAuthorityRecord> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$record");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(json, "$record");
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("schema", "$record", error);
-    throw error;
-  }
+  const json = parseJsonValue(value, "$record");
+  const record = parsePlainRecord(json, "$record");
   if (record.artifactKind !== REQUIREMENT_RECORD_ARTIFACT_KIND) {
     fail("schema", "$/artifactKind");
   }
   const result = validateRequirementWire(json);
   if (!result.ok) fail("schema", result.path);
   return normalizeRequirement(result.value);
-}
-
-function recordTime(options: CreateLedgerAuthorityRecordOptions): UtcInstant {
-  try {
-    return readUtcWallClock(options.clock);
-  } catch (error: unknown) {
-    if (error instanceof UtcWallClockError) fail("time", "$options/clock", error);
-    throw error;
-  }
 }
 
 /**
@@ -489,7 +439,7 @@ export function createRequirementRecord(
     documents: draft.documents,
     sections: draft.sections,
   });
-  return Object.freeze({ ...admitted, recordedAt: recordTime(options) });
+  return Object.freeze({ ...admitted, recordedAt: readUtcWallClock(options.clock) });
 }
 
 /** 按唯一字段顺序渲染确定性格式化 JSON 文档。 */
@@ -499,16 +449,7 @@ export function renderLedgerAuthorityRecord(record: Readonly<LedgerAuthorityReco
 
 /** 解析磁盘文档，并拒绝格式化方式或领域字段顺序发生漂移。 */
 export function parseLedgerAuthorityRecordDocument(text: unknown): Readonly<LedgerAuthorityRecord> {
-  let json: JsonValue;
-  try {
-    json = parseDeterministicJsonDocument(text, "$record");
-  } catch (error: unknown) {
-    if (error instanceof DeterministicJsonDocumentError) {
-      fail("representation", error.path, error);
-    }
-    throw error;
-  }
-  const record = parseLedgerAuthorityRecord(json);
+  const record = parseLedgerAuthorityRecord(parseDeterministicJsonDocument(text, "$record"));
   if (renderLedgerAuthorityRecord(record) !== text) {
     fail("representation", "$record");
   }

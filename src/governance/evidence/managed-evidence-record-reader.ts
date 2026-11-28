@@ -27,7 +27,6 @@ import { type ByteCount, parseByteCount } from "../../foundation/numeric/byte-co
 import {
   MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES,
   type ManagedEvidenceManifest,
-  ManagedEvidenceManifestError,
   parseManagedEvidenceManifestDocument,
 } from "./managed-evidence-manifest.js";
 import {
@@ -35,7 +34,6 @@ import {
   MANAGED_EVIDENCE_RECORD_EXECUTABLE_FILE_MODE,
   MANAGED_EVIDENCE_RECORD_FILE_MODE,
   type ManagedEvidenceRecordTreePlan,
-  ManagedEvidenceRecordTreePlanError,
   planManagedEvidenceRecordTree,
 } from "./managed-evidence-record-tree-plan.js";
 import {
@@ -288,13 +286,13 @@ export async function loadManagedEvidenceRecord(
   } catch (error: unknown) {
     mapManifestReadError(error);
   }
+  // 读取者翻译一次：评审的证据引用按本类的原因分出缺成员、坏定位与读不出，所以解析里任何模块的
+  // 失败（Manifest 自己的，或它下面任何值解析的）都在这里成为本类的 manifest / record。
   let manifest: Readonly<ManagedEvidenceManifest>;
   try {
     manifest = parseManagedEvidenceManifestDocument(read.text);
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceManifestError) {
-      fail("manifest", "$record/manifest", error);
-    }
+    if (error instanceof ModuleError) fail("manifest", "$record/manifest", error);
     throw error;
   }
   if (manifest.evidenceId !== evidenceId) {
@@ -304,9 +302,7 @@ export async function loadManagedEvidenceRecord(
   try {
     recordTreePlan = planManagedEvidenceRecordTree(manifest);
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceRecordTreePlanError) {
-      fail("record", "$record/manifest", error);
-    }
+    if (error instanceof ModuleError) fail("record", "$record/manifest", error);
     throw error;
   }
   if (read.digest !== recordTreePlan.manifestDocumentDigest) {

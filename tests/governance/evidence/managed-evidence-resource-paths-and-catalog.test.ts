@@ -5,6 +5,7 @@ import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
 } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   admitWakeflowResourceOperation,
   WakeflowResourceProcessingContractError,
@@ -19,7 +20,6 @@ import {
 import {
   MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF,
   MANAGED_EVIDENCE_ROOT_REF,
-  ManagedEvidenceResourcePathError,
   type ManagedEvidenceResourcePathErrorReason,
   managedEvidenceManifestRef,
   managedEvidencePayloadRootRef,
@@ -50,7 +50,9 @@ function expectPathError(
   throws(
     action,
     (error: unknown) =>
-      error instanceof ManagedEvidenceResourcePathError && error.reason === reason,
+      error instanceof ModuleError &&
+      error.code === "wakeflow-managed-evidence-resource-path" &&
+      error.reason === reason,
   );
 }
 
@@ -103,7 +105,11 @@ test("Managed Evidence路径把final、payload、stage与Demand级journal明确�
 });
 
 test("Managed Evidence路径拒绝别名、其他ID类型和宽松stage后缀", () => {
-  expectPathError(() => managedEvidenceRecordAddress("evidence-not-a-uuid"), "identifier");
+  // 身份解析的错误原样上抛，位置是调用方给的 `$evidenceId`。
+  throws(
+    () => managedEvidenceRecordAddress("evidence-not-a-uuid"),
+    (error: unknown) => error instanceof ModuleError && error.path === "$evidenceId",
+  );
   for (const value of [
     `${EVIDENCE_ID}.json`,
     `.${EVIDENCE_ID}.wakeflow-stage`,

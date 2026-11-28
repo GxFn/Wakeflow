@@ -8,6 +8,7 @@ import {
 } from "../../../src/foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
@@ -22,7 +23,6 @@ import {
   MANAGED_EVIDENCE_RECORD_DIRECTORY_MODE,
   MANAGED_EVIDENCE_RECORD_EXECUTABLE_FILE_MODE,
   MANAGED_EVIDENCE_RECORD_FILE_MODE,
-  ManagedEvidenceRecordTreePlanError,
   type ManagedEvidenceRecordTreePlanErrorReason,
   parseManagedEvidenceRecordTreePlan,
   planManagedEvidenceRecordTree,
@@ -119,7 +119,8 @@ function expectPlanError(
   throws(
     action,
     (error: unknown) =>
-      error instanceof ManagedEvidenceRecordTreePlanError &&
+      error instanceof ModuleError &&
+      error.code === "wakeflow-managed-evidence-record-tree-plan" &&
       error.reason === reason &&
       error.path === path,
   );

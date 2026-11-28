@@ -5,22 +5,12 @@ import { WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA } from "../../contracts/generated/g
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
@@ -68,49 +58,25 @@ export function requirementLineageRecordRef(
   );
 }
 
-/** 解析字段关系严格受限、与 Ledger 布局一致的需求包谱系引用。 */
+/**
+ * 解析字段关系严格受限、与 Ledger 布局一致的需求包谱系引用。JSON、身份、路径与摘要的值解析器错误原样
+ * 上抛，带着同一个位置；谱系自己的规则（形状、记录引用与身份的关系）报本模块的原因。
+ */
 export function parseRequirementLineageReference(
   value: unknown,
 ): Readonly<RequirementLineageReference> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$lineage");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const result = validateWire(json);
+  const result = validateWire(parseJsonValue(value, "$lineage"));
   if (!result.ok) fail("schema", result.path);
-  let requirementId: WakeflowDurableId<"requirement">;
-  try {
-    requirementId = parseWakeflowDurableIdOfKind(
-      result.value.requirementId,
-      "requirement",
-      "$/requirementId",
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) {
-      fail("identifier", "$/requirementId", error);
-    }
-    throw error;
-  }
-  let recordRef: PortableResourcePath;
-  try {
-    recordRef = parsePortableResourcePath(result.value.recordRef, "$/recordRef");
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) fail("path", "$/recordRef", error);
-    throw error;
-  }
+  const requirementId = parseWakeflowDurableIdOfKind(
+    result.value.requirementId,
+    "requirement",
+    "$/requirementId",
+  );
+  const recordRef = parsePortableResourcePath(result.value.recordRef, "$/recordRef");
   if (recordRef !== requirementLineageRecordRef(requirementId)) {
     fail("path", "$/recordRef");
   }
-  let recordDigest: Sha256Digest;
-  try {
-    recordDigest = parseSha256Digest(result.value.recordDigest, "$/recordDigest");
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", "$/recordDigest", error);
-    throw error;
-  }
+  const recordDigest = parseSha256Digest(result.value.recordDigest, "$/recordDigest");
   return Object.freeze({
     artifactKind: REQUIREMENT_LINEAGE_ARTIFACT_KIND,
     schemaVersion: REQUIREMENT_LINEAGE_SCHEMA_VERSION,

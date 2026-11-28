@@ -8,50 +8,35 @@ import { WAKEFLOW_MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_SCHEMA } from "../../
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
+import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../../foundation/crypto/sha256.js";
-import {
-  DeterministicJsonDocumentError,
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
 } from "../../../foundation/data/deterministic-json-document.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import {
   computeDemandEventSourcingCommandDigest,
-  DemandEventSourcingDecisionError,
   parseDemandEventSourcingCommand,
   type RecordManagedEvidenceCommand,
 } from "../event-sourcing/demand-event-sourcing-decider.js";
 import {
-  DemandEventStreamPositionError,
   type DemandEventStreamRevision,
   parseDemandEventStreamRevision,
 } from "../../../contracts/identity/demand-event-stream-position.js";
 import {
   createManagedEvidenceCapturePlan,
   type ManagedEvidenceCapturePlan,
-  ManagedEvidenceCapturePlanError,
 } from "../../evidence/managed-evidence-capture-plan.js";
 import {
   type ManagedEvidenceManifest,
-  ManagedEvidenceManifestError,
   parseManagedEvidenceManifest,
 } from "../../evidence/managed-evidence-manifest.js";
 import {
   type ManagedEvidenceRecordTreePlan,
-  ManagedEvidenceRecordTreePlanError,
   planManagedEvidenceRecordTree,
 } from "../../evidence/managed-evidence-record-tree-plan.js";
 
@@ -104,7 +89,7 @@ export type ManagedEvidencePublicationTransactionErrorReason =
   | "representation";
 
 /** Publication transaction准入或关系重建失败时的稳定、脱敏错误。 */
-export class ManagedEvidencePublicationTransactionError extends ModuleError<ManagedEvidencePublicationTransactionErrorReason> {
+class ManagedEvidencePublicationTransactionError extends ModuleError<ManagedEvidencePublicationTransactionErrorReason> {
   static override readonly code = "wakeflow-managed-evidence-publication-transaction";
 }
 
@@ -123,52 +108,16 @@ const validateWire = createRuntimeJsonSchemaValidator<TransactionWire>(
   ],
 );
 
-function parseDigest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
-function parseId<K extends "demand-event" | "demand-event-commit">(
-  value: unknown,
-  kind: K,
-  path: string,
-): WakeflowDurableId<K> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
-function parseManifest(value: unknown): Readonly<ManagedEvidenceManifest> {
-  try {
-    return parseManagedEvidenceManifest(value);
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceManifestError) {
-      fail("manifest", "$/manifest", error);
-    }
-    throw error;
-  }
-}
-
+/*
+ * 值解析器（摘要、身份、流位置）、Manifest、事件命令、记录计划与捕获计划的错误原样上抛，带着各自的
+ * 位置；事务自己的规则（字段形状、流位置上限、三者的关系）报本模块的原因。读事务的 Store、建事务的证据
+ * 出口都把事务里的任何失败报成自己的一个原因。
+ */
 function parseStreamRevision(value: unknown): DemandEventStreamRevision {
-  let revision: DemandEventStreamRevision;
-  try {
-    revision = parseDemandEventStreamRevision(
-      value,
-      "$/demandEventSourcingAppend/expectedStreamRevision",
-    );
-  } catch (error: unknown) {
-    if (error instanceof DemandEventStreamPositionError) {
-      fail("position", "$/demandEventSourcingAppend/expectedStreamRevision", error);
-    }
-    throw error;
-  }
+  const revision = parseDemandEventStreamRevision(
+    value,
+    "$/demandEventSourcingAppend/expectedStreamRevision",
+  );
   if (revision >= Number.MAX_SAFE_INTEGER) {
     fail("position", "$/demandEventSourcingAppend/expectedStreamRevision");
   }
@@ -179,58 +128,31 @@ function buildEventSourcingCommand(
   manifest: Readonly<ManagedEvidenceManifest>,
   eventId: WakeflowDurableId<"demand-event">,
 ): Readonly<RecordManagedEvidenceCommand> {
-  try {
-    const command = parseDemandEventSourcingCommand({
-      commandType: "evidence.record-managed-evidence",
-      commandVersion: 1,
-      eventId,
-      manifest,
-    });
-    if (command.commandType !== "evidence.record-managed-evidence") {
-      fail("event-sourcing", "$/demandEventSourcingAppend");
-    }
-    return command;
-  } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingDecisionError) {
-      fail("event-sourcing", "$/demandEventSourcingAppend", error);
-    }
-    throw error;
+  const command = parseDemandEventSourcingCommand({
+    commandType: "evidence.record-managed-evidence",
+    commandVersion: 1,
+    eventId,
+    manifest,
+  });
+  if (command.commandType !== "evidence.record-managed-evidence") {
+    fail("event-sourcing", "$/demandEventSourcingAppend");
   }
-}
-
-function deriveRecordTreePlan(
-  manifest: Readonly<ManagedEvidenceManifest>,
-): Readonly<ManagedEvidenceRecordTreePlan> {
-  try {
-    return planManagedEvidenceRecordTree(manifest);
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceRecordTreePlanError) {
-      fail("record-plan", "$/manifest", error);
-    }
-    throw error;
-  }
+  return command;
 }
 
 function capturePlanFromTransaction(
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
 ): Readonly<ManagedEvidenceCapturePlan> {
-  try {
-    return createManagedEvidenceCapturePlan({
-      configDigest: transaction.manifest.recordedBy.configDigest,
-      expectedDemand: {
-        streamRevision: transaction.demandEventSourcingAppend.expectedStreamRevision,
-        stateDigest: transaction.demandEventSourcingAppend.expectedStateDigest,
-        lastEventId: transaction.demandEventSourcingAppend.expectedLastEventId,
-        lastEventDigest: transaction.demandEventSourcingAppend.expectedLastEventDigest,
-      },
-      manifest: transaction.manifest,
-    });
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceCapturePlanError) {
-      fail("relation", "$/capturePlanDigest", error);
-    }
-    throw error;
-  }
+  return createManagedEvidenceCapturePlan({
+    configDigest: transaction.manifest.recordedBy.configDigest,
+    expectedDemand: {
+      streamRevision: transaction.demandEventSourcingAppend.expectedStreamRevision,
+      stateDigest: transaction.demandEventSourcingAppend.expectedStateDigest,
+      lastEventId: transaction.demandEventSourcingAppend.expectedLastEventId,
+      lastEventDigest: transaction.demandEventSourcingAppend.expectedLastEventDigest,
+    },
+    manifest: transaction.manifest,
+  });
 }
 
 function normalizeAppend(
@@ -238,29 +160,40 @@ function normalizeAppend(
 ): Readonly<ManagedEvidencePublicationDemandEventSourcingAppend> {
   return Object.freeze({
     expectedStreamRevision: parseStreamRevision(wire.expectedStreamRevision),
-    expectedStateDigest: parseDigest(
+    expectedStateDigest: parseSha256Digest(
       wire.expectedStateDigest,
       "$/demandEventSourcingAppend/expectedStateDigest",
     ),
-    expectedLastEventId: parseId(
+    expectedLastEventId: parseWakeflowDurableIdOfKind(
       wire.expectedLastEventId,
       "demand-event",
       "$/demandEventSourcingAppend/expectedLastEventId",
     ),
-    expectedLastEventDigest: parseDigest(
+    expectedLastEventDigest: parseSha256Digest(
       wire.expectedLastEventDigest,
       "$/demandEventSourcingAppend/expectedLastEventDigest",
     ),
-    eventId: parseId(wire.eventId, "demand-event", "$/demandEventSourcingAppend/eventId"),
-    commandDigest: parseDigest(wire.commandDigest, "$/demandEventSourcingAppend/commandDigest"),
-    commitId: parseId(wire.commitId, "demand-event-commit", "$/demandEventSourcingAppend/commitId"),
+    eventId: parseWakeflowDurableIdOfKind(
+      wire.eventId,
+      "demand-event",
+      "$/demandEventSourcingAppend/eventId",
+    ),
+    commandDigest: parseSha256Digest(
+      wire.commandDigest,
+      "$/demandEventSourcingAppend/commandDigest",
+    ),
+    commitId: parseWakeflowDurableIdOfKind(
+      wire.commitId,
+      "demand-event-commit",
+      "$/demandEventSourcingAppend/commitId",
+    ),
   });
 }
 
 function assertRelations(transaction: Readonly<ManagedEvidencePublicationTransaction>): void {
   const append = transaction.demandEventSourcingAppend;
   const command = buildEventSourcingCommand(transaction.manifest, append.eventId);
-  const recordTreePlan = deriveRecordTreePlan(transaction.manifest);
+  const recordTreePlan = planManagedEvidenceRecordTree(transaction.manifest);
   const capturePlan = capturePlanFromTransaction(transaction);
   if (
     append.eventId === append.expectedLastEventId ||
@@ -276,22 +209,16 @@ function assertRelations(transaction: Readonly<ManagedEvidencePublicationTransac
 export function parseManagedEvidencePublicationTransaction(
   value: unknown,
 ): Readonly<ManagedEvidencePublicationTransaction> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$transaction");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
+  const json = parseJsonValue(value, "$transaction");
   const result = validateWire(json);
   if (!result.ok) fail("schema", result.path);
   const wire = result.value;
   const transaction = Object.freeze({
     artifactKind: MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_KIND,
     schemaVersion: MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_VERSION,
-    capturePlanDigest: parseDigest(wire.capturePlanDigest, "$/capturePlanDigest"),
-    manifest: parseManifest(wire.manifest),
-    recordTreePlanDigest: parseDigest(wire.recordTreePlanDigest, "$/recordTreePlanDigest"),
+    capturePlanDigest: parseSha256Digest(wire.capturePlanDigest, "$/capturePlanDigest"),
+    manifest: parseManagedEvidenceManifest(wire.manifest),
+    recordTreePlanDigest: parseSha256Digest(wire.recordTreePlanDigest, "$/recordTreePlanDigest"),
     demandEventSourcingAppend: normalizeAppend(wire.demandEventSourcingAppend),
   });
   assertRelations(transaction);
@@ -311,7 +238,7 @@ export function createManagedEvidencePublicationTransaction(
 ): Readonly<ManagedEvidencePublicationTransaction> {
   const { capturePlan, eventId, commitId } = draft;
   const command = buildEventSourcingCommand(capturePlan.manifest, eventId);
-  const recordTreePlan = deriveRecordTreePlan(capturePlan.manifest);
+  const recordTreePlan = planManagedEvidenceRecordTree(capturePlan.manifest);
   return parseManagedEvidencePublicationTransaction({
     artifactKind: MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_KIND,
     schemaVersion: MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_VERSION,
@@ -344,7 +271,7 @@ export function deriveManagedEvidencePublicationEventSourcingCommand(
 export function deriveManagedEvidencePublicationRecordTreePlan(
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
 ): Readonly<ManagedEvidenceRecordTreePlan> {
-  return deriveRecordTreePlan(transaction.manifest);
+  return planManagedEvidenceRecordTree(transaction.manifest);
 }
 
 export function renderManagedEvidencePublicationTransaction(
@@ -356,16 +283,9 @@ export function renderManagedEvidencePublicationTransaction(
 export function parseManagedEvidencePublicationTransactionDocument(
   text: unknown,
 ): Readonly<ManagedEvidencePublicationTransaction> {
-  let json: JsonValue;
-  try {
-    json = parseDeterministicJsonDocument(text, "$transaction");
-  } catch (error: unknown) {
-    if (error instanceof DeterministicJsonDocumentError) {
-      fail("representation", "$transaction", error);
-    }
-    throw error;
-  }
-  const transaction = parseManagedEvidencePublicationTransaction(json);
+  const transaction = parseManagedEvidencePublicationTransaction(
+    parseDeterministicJsonDocument(text, "$transaction"),
+  );
   if (renderManagedEvidencePublicationTransaction(transaction) !== text) {
     fail("representation", "$transaction");
   }

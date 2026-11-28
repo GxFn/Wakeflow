@@ -1,8 +1,9 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import {
@@ -116,9 +117,10 @@ test("requirement package record carries header, members and sections through th
     () => parseLedgerAuthorityRecord({ ...record, artifactKind: "wakeflow-todo-record" }),
     "schema",
   );
-  expectRecordError(
+  // 确定性文档的解析错误原样上抛（Ledger 读取者把它报成坏记录），位置是整份记录。
+  throws(
     () => parseLedgerAuthorityRecordDocument(text.replace("\n}\n", "\n}")),
-    "representation",
+    (error: unknown) => error instanceof ModuleError && error.path === "$record",
   );
 });
 
@@ -327,13 +329,14 @@ test("record drafts close their relations before reading the wall clock", () => 
   );
   equal(clockCalls, 0);
 
-  expectRecordError(
+  // 时钟的错误原样上抛（发布预览报 `record-invalid`）。
+  throws(
     () =>
       createRequirementRecord(requirementRecordDraft(), {
         clock: () => {
           throw new Error("private clock failure");
         },
       }),
-    "time",
+    (error: unknown) => error instanceof ModuleError,
   );
 });

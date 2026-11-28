@@ -1,30 +1,20 @@
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { type EvidenceKind, isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import {
   isWakeflowHostId,
   type WakeflowHostId,
 } from "../../contracts/vocabulary/wakeflow-host-id.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { HOST_HOOK_EVENTS, type HostHookEvent } from "../../kernel/hook-observations.js";
 
 /**
@@ -229,19 +219,17 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/**
+ * 字段集合不对报本模块的原因；值解析器（普通记录、身份、摘要、路径、时刻）的错误原样上抛，带着同一个
+ * 位置——捕获规划把选择里的任何失败报成 `input`，Manifest 的读取者把它报成坏 Manifest。
+ */
 function exactRecord(
   value: unknown,
   fields: readonly string[],
   path: string,
   reason: "input" | "source" | "record",
 ): Readonly<Record<string, unknown>> {
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail(reason, path, error);
-    throw error;
-  }
+  const record = parsePlainRecord(value, path);
   const keys = Object.keys(record).sort(compareText);
   if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
     fail(reason, path);
@@ -249,60 +237,40 @@ function exactRecord(
   return record;
 }
 
-function parseId<K extends "repository" | "surface" | "pod">(
-  value: unknown,
-  kind: K,
-  path: string,
-): WakeflowDurableId<K> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
-function parseDigest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
 function parseNullableDigest(value: unknown, path: string): Sha256Digest | null {
-  return value === null ? null : parseDigest(value, path);
+  return value === null ? null : parseSha256Digest(value, path);
 }
 
 function parseSourceRoot(value: unknown, path: string): ManagedEvidenceSourceRoot {
-  let base: Readonly<Record<string, unknown>>;
-  try {
-    base = parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("source", path, error);
-    throw error;
-  }
+  const base = parsePlainRecord(value, path);
   if (base.kind === "repository") {
     const record = exactRecord(base, REPOSITORY_ROOT_FIELDS, path, "source");
     return Object.freeze({
       kind: "repository" as const,
-      repositoryId: parseId(record.repositoryId, "repository", `${path}/repositoryId`),
+      repositoryId: parseWakeflowDurableIdOfKind(
+        record.repositoryId,
+        "repository",
+        `${path}/repositoryId`,
+      ),
     });
   }
   if (base.kind === "support-surface") {
     const record = exactRecord(base, SUPPORT_ROOT_FIELDS, path, "source");
     return Object.freeze({
       kind: "support-surface" as const,
-      surfaceId: parseId(record.surfaceId, "surface", `${path}/surfaceId`),
+      surfaceId: parseWakeflowDurableIdOfKind(record.surfaceId, "surface", `${path}/surfaceId`),
     });
   }
   if (base.kind === "pod-worktree") {
     const record = exactRecord(base, POD_WORKTREE_ROOT_FIELDS, path, "source");
     return Object.freeze({
       kind: "pod-worktree" as const,
-      podId: parseId(record.podId, "pod", `${path}/podId`),
-      repositoryId: parseId(record.repositoryId, "repository", `${path}/repositoryId`),
+      podId: parseWakeflowDurableIdOfKind(record.podId, "pod", `${path}/podId`),
+      repositoryId: parseWakeflowDurableIdOfKind(
+        record.repositoryId,
+        "repository",
+        `${path}/repositoryId`,
+      ),
     });
   }
   fail("source", `${path}/kind`);
@@ -313,13 +281,7 @@ function parseManagedPath(
   path: string,
 ): Readonly<ManagedEvidenceManagedPathSource> {
   const record = exactRecord(value, MANAGED_PATH_FIELDS, path, "source");
-  let resourcePath: PortableResourcePath;
-  try {
-    resourcePath = parsePortableResourcePath(record.path, `${path}/path`);
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) fail("path", `${path}/path`, error);
-    throw error;
-  }
+  const resourcePath = parsePortableResourcePath(record.path, `${path}/path`);
   const firstSegment = resourcePath.split("/", 1)[0]?.toLowerCase();
   if (firstSegment !== undefined && RESERVED_SOURCE_ROOT_SEGMENTS.has(firstSegment)) {
     fail("path", `${path}/path`);
@@ -369,13 +331,7 @@ function parseObservationSource(
   path: string,
 ): Readonly<ManagedEvidenceObservationSource> {
   const record = exactRecord(value, OBSERVATION_SOURCE_FIELDS, path, "record");
-  let recordedAt: UtcInstant;
-  try {
-    recordedAt = parseUtcInstant(record.recordedAt, `${path}/recordedAt`);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", `${path}/recordedAt`, error);
-    throw error;
-  }
+  const recordedAt = parseUtcInstant(record.recordedAt, `${path}/recordedAt`);
   if (
     record.turnId !== null &&
     (typeof record.turnId !== "string" || !TURN_ID_PATTERN.test(record.turnId))
@@ -398,7 +354,7 @@ function parseObservationSource(
       `${path}/lastAssistantMessageDigest`,
     ),
     transcript: record.transcript,
-    recordDigest: parseDigest(record.recordDigest, `${path}/recordDigest`),
+    recordDigest: parseSha256Digest(record.recordDigest, `${path}/recordDigest`),
   });
 }
 
@@ -510,7 +466,7 @@ function parseCommitObservation(
     changedPathsTruncated: record.changedPathsTruncated,
     changedPaths: Object.freeze(changedPaths),
     patch: Object.freeze({
-      digest: parseDigest(patch.digest, `${path}/patch/digest`),
+      digest: parseSha256Digest(patch.digest, `${path}/patch/digest`),
       bytes: parseCount(patch.bytes, `${path}/patch/bytes`),
     }),
   });
@@ -520,7 +476,11 @@ function parseCommit(value: unknown, path: string): Readonly<ManagedEvidenceComm
   const record = exactRecord(value, COMMIT_FIELDS, path, "source");
   return Object.freeze({
     kind: "commit" as const,
-    repositoryId: parseId(record.repositoryId, "repository", `${path}/repositoryId`),
+    repositoryId: parseWakeflowDurableIdOfKind(
+      record.repositoryId,
+      "repository",
+      `${path}/repositoryId`,
+    ),
     commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
   });
 }
@@ -531,20 +491,18 @@ function parseCommitSource(value: unknown, path: string): Readonly<ManagedEviden
   const record = exactRecord(value, COMMIT_OBSERVED_FIELDS, path, "source");
   return Object.freeze({
     kind: "commit" as const,
-    repositoryId: parseId(record.repositoryId, "repository", `${path}/repositoryId`),
+    repositoryId: parseWakeflowDurableIdOfKind(
+      record.repositoryId,
+      "repository",
+      `${path}/repositoryId`,
+    ),
     commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
     observation: parseCommitObservation(record.observation, `${path}/observation`),
   });
 }
 
 function sourceKindOf(value: unknown, path: string): string {
-  let base: Readonly<Record<string, unknown>>;
-  try {
-    base = parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("source", path, error);
-    throw error;
-  }
+  const base = parsePlainRecord(value, path);
   if (typeof base.kind !== "string") fail("source", `${path}/kind`);
   return base.kind;
 }

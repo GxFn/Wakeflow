@@ -1,6 +1,7 @@
 import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   assertManagedEvidenceKindMatchesSource,
   ManagedEvidenceSourceSelectionError,
@@ -42,6 +43,11 @@ function expectSelectionError(
       error.reason === reason &&
       error.path === path,
   );
+}
+
+/** 值解析器（普通记录、身份、路径）拒绝的输入：错误原样上抛，位置是选择里的那个字段。 */
+function expectRejectedAt(action: () => unknown, path: string): void {
+  throws(action, (error: unknown) => error instanceof ModuleError && error.path === path);
 }
 
 test("证据选择只保留种类、逻辑来源与内容审阅策略，四种来源各有稳定键", () => {
@@ -169,13 +175,12 @@ test("种类与来源绑定：transcript 只接引用带 transcript 的记录，
 });
 
 test("来源拒绝物理路径、保留段、坏标识、带凭证的 URL 与非法提交对象", () => {
-  expectSelectionError(
+  expectRejectedAt(
     () =>
       parseManagedEvidenceSourceSelection({
         ...selection(),
         source: { ...selection().source, path: "/private/result" },
       }),
-    "path",
     "$/source/path",
   );
   expectSelectionError(
@@ -196,7 +201,7 @@ test("来源拒绝物理路径、保留段、坏标识、带凭证的 URL 与非
     "source",
     "$/source",
   );
-  expectSelectionError(
+  expectRejectedAt(
     () =>
       parseManagedEvidenceSourceSelection({
         ...selection(),
@@ -205,7 +210,6 @@ test("来源拒绝物理路径、保留段、坏标识、带凭证的 URL 与非
           root: { kind: "repository", repositoryId: `surface_${SURFACE_ID.split("_")[1]}` },
         },
       }),
-    "identifier",
     "$/source/root/repositoryId",
   );
   expectSelectionError(
@@ -260,7 +264,7 @@ test("证据选择不执行 accessor 或 Proxy trap", () => {
       throw new Error("must not execute");
     },
   });
-  expectSelectionError(() => parseManagedEvidenceSourceSelection(accessor), "input", "$selection");
+  expectRejectedAt(() => parseManagedEvidenceSourceSelection(accessor), "$selection/source");
   let trapCalls = 0;
   const proxy = new Proxy(selection(), {
     ownKeys() {
@@ -268,6 +272,6 @@ test("证据选择不执行 accessor 或 Proxy trap", () => {
       return [];
     },
   });
-  expectSelectionError(() => parseManagedEvidenceSourceSelection(proxy), "input", "$selection");
+  expectRejectedAt(() => parseManagedEvidenceSourceSelection(proxy), "$selection");
   equal(trapCalls, 0);
 });

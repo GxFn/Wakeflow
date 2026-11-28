@@ -38,7 +38,6 @@ import {
 } from "../../evidence/managed-evidence-record-reader.js";
 import {
   MANAGED_EVIDENCE_ROOT_REF,
-  ManagedEvidenceResourcePathError,
   parseManagedEvidenceRecordDirectoryName,
   parseManagedEvidenceStageDirectoryName,
 } from "../../evidence/managed-evidence-resource-paths.js";
@@ -167,11 +166,18 @@ async function readContainer(
   }
 }
 
-function mapTransactionStoreError(error: ManagedEvidencePublicationTransactionStoreError): never {
-  if (error.reason === "root-scope") fail("root-scope", "$root");
-  if (error.reason === "capacity") fail("capacity", "$transaction");
-  if (error.reason === "conflict") fail("transaction", "$transaction");
-  fail("operation-failure", "$transaction", error);
+/**
+ * 读 journal 的失败：Store 的根作用域、容量与冲突按原因分；读出的字节不是一份事务（严格文本、确定性
+ * 文档、事务与它下面的值解析的错误原样从 Store 上抛）与冲突同为坏事务。
+ */
+function mapTransactionStoreError(error: ModuleError<string>): never {
+  if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
+    if (error.reason === "root-scope") fail("root-scope", "$root");
+    if (error.reason === "capacity") fail("capacity", "$transaction");
+    if (error.reason === "conflict") fail("transaction", "$transaction");
+    fail("operation-failure", "$transaction", error);
+  }
+  fail("transaction", "$transaction", error);
 }
 
 async function readTransaction(
@@ -186,9 +192,7 @@ async function readTransaction(
       signal === undefined ? undefined : { signal },
     );
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-      mapTransactionStoreError(error);
-    }
+    if (error instanceof ModuleError) mapTransactionStoreError(error);
     throw error;
   }
   if (stored === null || !sameFileNodeSnapshot(stored.source.node, expectedNode)) {
@@ -209,9 +213,7 @@ async function assertTransactionCurrent(
       signal === undefined ? undefined : { signal },
     );
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-      mapTransactionStoreError(error);
-    }
+    if (error instanceof ModuleError) mapTransactionStoreError(error);
     throw error;
   }
   if (
@@ -233,9 +235,8 @@ async function inspectRecord(
   try {
     address = parseManagedEvidenceRecordDirectoryName(entry.name);
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceResourcePathError) {
-      fail("tree-shape", "$managedEvidence", error);
-    }
+    // 纯计算：目录名或它里面的身份解析失败都是树形不对。
+    if (error instanceof ModuleError) fail("tree-shape", "$managedEvidence", error);
     throw error;
   }
   let loaded: Awaited<ReturnType<typeof loadManagedEvidenceRecord>>;
@@ -317,9 +318,7 @@ async function inspectStage(
   try {
     address = parseManagedEvidenceStageDirectoryName(entry.name);
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceResourcePathError) {
-      fail("tree-shape", "$managedEvidence", error);
-    }
+    if (error instanceof ModuleError) fail("tree-shape", "$managedEvidence", error);
     throw error;
   }
   if (address.evidenceId !== transaction.manifest.evidenceId) {
@@ -400,19 +399,18 @@ export async function inspectManagedEvidenceRecordSetInventory(
   const recordEntries: StableDirectoryEntry[] = [];
   let stageEntry: Readonly<StableDirectoryEntry> | undefined;
   for (const entry of before.entries) {
+    // 不是最终记录名（名字或它里面的身份解析不过）就当暂存名再试一次；两者都不是即树形不对。
     try {
       parseManagedEvidenceRecordDirectoryName(entry.name);
       recordEntries.push(entry);
       continue;
     } catch (error: unknown) {
-      if (!(error instanceof ManagedEvidenceResourcePathError)) throw error;
+      if (!(error instanceof ModuleError)) throw error;
     }
     try {
       parseManagedEvidenceStageDirectoryName(entry.name);
     } catch (error: unknown) {
-      if (error instanceof ManagedEvidenceResourcePathError) {
-        fail("tree-shape", "$managedEvidence", error);
-      }
+      if (error instanceof ModuleError) fail("tree-shape", "$managedEvidence", error);
       throw error;
     }
     if (stageEntry !== undefined) fail("tree-shape", "$managedEvidence");

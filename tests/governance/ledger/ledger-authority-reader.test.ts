@@ -1,9 +1,10 @@
-import { deepEqual, equal, rejects } from "node:assert/strict";
+import { deepEqual, equal, rejects, throws } from "node:assert/strict";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
@@ -202,6 +203,14 @@ test("member reference parsing enforces the schema and the ref relations", async
     Object.fromEntries(Object.entries(wire).filter(([key]) => key !== "role")),
   ];
   for (const value of schemaViolations) {
+    if (value === undefined || typeof value === "function") {
+      // 不是 JSON 值：值解析器的错误原样上抛，位置是整条引用。
+      throws(
+        () => parseLedgerAuthorityMemberReference(value),
+        (error: unknown) => error instanceof ModuleError && error.path === "$reference",
+      );
+      continue;
+    }
     await expectStoreError(() => parseLedgerAuthorityMemberReference(value), "input");
   }
   await expectStoreError(
@@ -268,16 +277,13 @@ test("member reference parsing enforces the schema and the ref relations", async
     "input",
     "$memberPath",
   );
-  await expectStoreError(
-    () => createLedgerAuthorityMemberReference(loaded, "../landing.md"),
-    "input",
-    "$memberPath",
-  );
-  await expectStoreError(
-    () => createLedgerAuthorityMemberReference(loaded, 42),
-    "input",
-    "$memberPath",
-  );
+  // 不是可移植路径：路径解析器的错误原样上抛，位置是 `$memberPath`。
+  for (const memberPath of ["../landing.md", 42]) {
+    throws(
+      () => createLedgerAuthorityMemberReference(loaded, memberPath),
+      (error: unknown) => error instanceof ModuleError && error.path === "$memberPath",
+    );
+  }
 });
 
 test("member resolution requires an exact match with the loaded record and the bytes on disk", async (t) => {

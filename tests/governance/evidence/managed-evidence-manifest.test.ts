@@ -7,6 +7,7 @@ import {
 } from "../../../src/foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   createManagedEvidenceManifest,
@@ -316,11 +317,11 @@ test("Manifest草稿在读取wall clock之前拒绝开放或行为输入", () =>
 });
 
 test("kind 与来源绑定，隐私命中必须指向 payload 成员且有序，确认处置与命中集合闭合", () => {
-  expectManifestError(
+  // 种类与来源的绑定由来源模块裁决，它的错误原样上抛，位置是清单的 `kind`。
+  throws(
     () =>
       createManagedEvidenceManifest({ ...treeDraft(), kind: "link" }, { clock: () => CAPTURED_AT }),
-    "kind",
-    "$/kind",
+    (error: unknown) => error instanceof ModuleError && error.path === "$/kind",
   );
   const reviewed = createManagedEvidenceManifest(
     {

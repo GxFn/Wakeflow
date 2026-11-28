@@ -1,5 +1,4 @@
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import {
   type DeterministicJsonFileResult,
@@ -24,7 +23,6 @@ import {
   RootedDirectoryError,
 } from "../../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
-import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
 import { admitWakeflowResourceOperation } from "../../../foundation/resource/resource-processing-contract.js";
@@ -33,7 +31,6 @@ import {
   computeManagedEvidencePublicationTransactionDigest,
   MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_MAXIMUM_BYTES,
   type ManagedEvidencePublicationTransaction,
-  ManagedEvidencePublicationTransactionError,
   parseManagedEvidencePublicationTransactionDocument,
   renderManagedEvidencePublicationTransaction,
 } from "./managed-evidence-publication-transaction.js";
@@ -117,15 +114,13 @@ async function journalNodeOrNull(
   }
 }
 
+/** 稳定读取的失败归类；读出的字节不是严格文本或确定性文档时原样上抛，由读 journal 的一方报成自己的原因。 */
 function mapReadError(error: unknown): never {
   if (error instanceof StableFileReadError) {
     if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
       fail("root-scope", "$root");
     }
     if (error.reason === "too-large") fail("capacity", "$transaction");
-    fail("conflict", "$transaction");
-  }
-  if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
     fail("conflict", "$transaction");
   }
   throw error;
@@ -147,15 +142,7 @@ async function readStoredAtNode(
   } catch (error: unknown) {
     mapReadError(error);
   }
-  let transaction: Readonly<ManagedEvidencePublicationTransaction>;
-  try {
-    transaction = parseManagedEvidencePublicationTransactionDocument(source.text);
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationTransactionError) {
-      fail("conflict", "$transaction", error);
-    }
-    throw error;
-  }
+  const transaction = parseManagedEvidencePublicationTransactionDocument(source.text);
   const stored = Object.freeze({
     transaction,
     transactionDigest: computeManagedEvidencePublicationTransactionDigest(transaction),

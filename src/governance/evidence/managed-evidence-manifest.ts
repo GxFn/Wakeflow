@@ -7,7 +7,6 @@ import { WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA } from "../../contracts/gener
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { type EvidenceKind, isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import {
@@ -17,26 +16,16 @@ import {
   validateLoadedArtifactTreeManifest,
 } from "../../foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  DeterministicJsonDocumentError,
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
 } from "../../foundation/data/deterministic-json-document.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
@@ -56,7 +45,6 @@ import { MANAGED_EVIDENCE_ROOT_REF } from "./managed-evidence-resource-paths.js"
 import {
   assertManagedEvidenceKindMatchesSource,
   type ManagedEvidenceSource,
-  ManagedEvidenceSourceSelectionError,
   parseManagedEvidenceSourceDescriptor,
 } from "./managed-evidence-source-selection.js";
 
@@ -207,28 +195,8 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function parseId<K extends "demand" | "evidence" | "program" | "repository" | "surface" | "window">(
-  value: unknown,
-  kind: K,
-  path: string,
-): WakeflowDurableId<K> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
-function parseDigest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
+// 身份、摘要、路径、来源与 JSON 的值解析器错误原样上抛，带着同一个位置；读取者（记录读取器、捕获规划、
+// 事件与命令解析）各自报自己的一个原因。捕获时刻与容量是本模块的原因，捕获规划按它们分出 `time`。
 function parseTime(value: unknown, path: string): UtcInstant {
   try {
     return parseUtcInstant(value, path);
@@ -262,14 +230,7 @@ function parsePrivacyFindings(
   return Object.freeze(
     value.map((finding, index) => {
       const path = `$/contentReview/privacyFindings/${index}`;
-      let ref: PortableResourcePath;
-      try {
-        ref = parsePortableResourcePath(finding.ref, `${path}/ref`);
-      } catch (error: unknown) {
-        if (error instanceof PortableResourcePathError)
-          fail("content-review", `${path}/ref`, error);
-        throw error;
-      }
+      const ref = parsePortableResourcePath(finding.ref, `${path}/ref`);
       if (!payloadRefs.has(ref)) fail("content-review", `${path}/ref`);
       const previous = value[index - 1];
       if (previous !== undefined && !findingFollows(previous, ref, finding)) {
@@ -304,7 +265,7 @@ function parsePayload(
     }
     throw error;
   }
-  const artifactDigest = parseDigest(value.artifactDigest, "$/payload/artifactDigest");
+  const artifactDigest = parseSha256Digest(value.artifactDigest, "$/payload/artifactDigest");
   if (computeCanonicalJsonSha256Digest(treeManifest, "$/payload/treeManifest") !== artifactDigest) {
     fail("payload", "$/payload/artifactDigest");
   }
@@ -317,15 +278,7 @@ function parseContentReview(
 ): Readonly<ManagedEvidenceContentReview> {
   const payloadRefs = new Set(payload.treeManifest.files.map((file) => file.ref));
   const opaqueFileRefs = value.opaqueFileRefs.map((entry, index) => {
-    let ref: PortableResourcePath;
-    try {
-      ref = parsePortableResourcePath(entry, `$/contentReview/opaqueFileRefs/${index}`);
-    } catch (error: unknown) {
-      if (error instanceof PortableResourcePathError) {
-        fail("content-review", `$/contentReview/opaqueFileRefs/${index}`, error);
-      }
-      throw error;
-    }
+    const ref = parsePortableResourcePath(entry, `$/contentReview/opaqueFileRefs/${index}`);
     if (!payloadRefs.has(ref)) {
       fail("content-review", `$/contentReview/opaqueFileRefs/${index}`);
     }
@@ -350,22 +303,9 @@ function parseContentReview(
 
 function manifestBasis(wire: Readonly<ManagedEvidenceManifestWire>): Readonly<ManifestBasis> {
   const payload = parsePayload(wire.payload);
-  let source: ManagedEvidenceSource;
-  try {
-    source = parseManagedEvidenceSourceDescriptor(wire.source);
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceSourceSelectionError) {
-      fail("source", error.path, error);
-    }
-    throw error;
-  }
+  const source = parseManagedEvidenceSourceDescriptor(wire.source);
   const kind = parseKind(wire.kind);
-  try {
-    assertManagedEvidenceKindMatchesSource(kind, source);
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceSourceSelectionError) fail("kind", "$/kind", error);
-    throw error;
-  }
+  assertManagedEvidenceKindMatchesSource(kind, source, "$/kind");
   // 目录树之外的来源（单文件与三种引用投影）都规范化为单一 `content` 成员。
   const singleContent = source.kind !== "managed-path" || source.resourceType === "file";
   if (
@@ -377,15 +317,19 @@ function manifestBasis(wire: Readonly<ManagedEvidenceManifestWire>): Readonly<Ma
   return Object.freeze({
     artifactKind: MANAGED_EVIDENCE_MANIFEST_KIND,
     schemaVersion: MANAGED_EVIDENCE_MANIFEST_VERSION,
-    evidenceId: parseId(wire.evidenceId, "evidence", "$/evidenceId"),
-    programId: parseId(wire.programId, "program", "$/programId"),
-    demandId: parseId(wire.demandId, "demand", "$/demandId"),
-    demandAuthorityDigest: parseDigest(wire.demandAuthorityDigest, "$/demandAuthorityDigest"),
+    evidenceId: parseWakeflowDurableIdOfKind(wire.evidenceId, "evidence", "$/evidenceId"),
+    programId: parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId"),
+    demandId: parseWakeflowDurableIdOfKind(wire.demandId, "demand", "$/demandId"),
+    demandAuthorityDigest: parseSha256Digest(wire.demandAuthorityDigest, "$/demandAuthorityDigest"),
     kind,
     capturedAt: parseTime(wire.capturedAt, "$/capturedAt"),
     recordedBy: Object.freeze({
-      windowId: parseId(wire.recordedBy.windowId, "window", "$/recordedBy/windowId"),
-      configDigest: parseDigest(wire.recordedBy.configDigest, "$/recordedBy/configDigest"),
+      windowId: parseWakeflowDurableIdOfKind(
+        wire.recordedBy.windowId,
+        "window",
+        "$/recordedBy/windowId",
+      ),
+      configDigest: parseSha256Digest(wire.recordedBy.configDigest, "$/recordedBy/configDigest"),
     }),
     source,
     payload,
@@ -395,13 +339,7 @@ function manifestBasis(wire: Readonly<ManagedEvidenceManifestWire>): Readonly<Ma
 
 /** 解析并递归冻结一份关系闭合的managed evidence manifest。 */
 export function parseManagedEvidenceManifest(value: unknown): Readonly<ManagedEvidenceManifest> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$manifest");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
+  const json = parseJsonValue(value, "$manifest");
   if (
     // 容量按实际写入的确定性文档（缩进渲染加换行）计量，而不是紧凑规范形式。
     encodeUtf8(renderDeterministicJsonDocument(json, "$manifest"), "$manifest").byteLength >
@@ -412,7 +350,7 @@ export function parseManagedEvidenceManifest(value: unknown): Readonly<ManagedEv
   const result = validateWire(json);
   if (!result.ok) fail("schema", result.path);
   const basis = manifestBasis(result.value);
-  const manifestDigest = parseDigest(result.value.manifestDigest, "$/manifestDigest");
+  const manifestDigest = parseSha256Digest(result.value.manifestDigest, "$/manifestDigest");
   if (computeCanonicalJsonSha256Digest(basis, "$manifest") !== manifestDigest) {
     fail("digest", "$/manifestDigest");
   }
@@ -486,16 +424,7 @@ export function renderManagedEvidenceManifest(manifest: Readonly<ManagedEvidence
 export function parseManagedEvidenceManifestDocument(
   text: unknown,
 ): Readonly<ManagedEvidenceManifest> {
-  let json: JsonValue;
-  try {
-    json = parseDeterministicJsonDocument(text, "$manifest");
-  } catch (error: unknown) {
-    if (error instanceof DeterministicJsonDocumentError) {
-      fail("representation", "$manifest", error);
-    }
-    throw error;
-  }
-  const manifest = parseManagedEvidenceManifest(json);
+  const manifest = parseManagedEvidenceManifest(parseDeterministicJsonDocument(text, "$manifest"));
   if (renderManagedEvidenceManifest(manifest) !== text) {
     fail("representation", "$manifest");
   }

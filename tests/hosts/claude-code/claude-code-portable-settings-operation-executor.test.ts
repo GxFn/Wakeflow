@@ -1,9 +1,9 @@
 /**
  * 2 级（能力）：confirmed portable settings 单 operation executor 在一次性根上的完整效果——一次执行、
  * 只有 affected 恢复接受已提交目标、恢复前结算 inactive stage、authority/operation/source 漂移在写前
- * 失败，以及 executor 自己的检查与发布器读取之间的漂移以 source-stale 拒绝且不写（open-items W6 / CR-H7）。
+ * 失败，以及 executor 自己的检查与发布器读取之间的漂移由发布器在写前拒绝且不写（open-items W6 / CR-H7）。
  */
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, rejects } from "node:assert/strict";
 import {
   existsSync,
   lstatSync,
@@ -19,6 +19,7 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   issueDurableAtomicFileStageAddress,
   releaseDurableAtomicFileStageAddress,
@@ -256,7 +257,7 @@ test("source, authority, and operation drift fail before mutation", async (t) =>
   equal(readFileSync(sourceFile, "utf8"), changedSource);
 });
 
-test("source drift between the executor's inspection and the publisher's read fails source-stale before mutation and the restored source still executes the same operation", async (t) => {
+test("source drift between the executor's inspection and the publisher's read is refused before mutation and the restored source still executes the same operation", async (t) => {
   const value = await fixture(t);
   const configValue = config();
   const sourceDirectory = path.join(value.absolutePath, ".claude");
@@ -284,13 +285,13 @@ test("source drift between the executor's inspection and the publisher's read fa
     }
     return inspect.call(value.root, resourcePath, errorPath);
   };
-  await expectExecutionError(
-    () =>
-      executeClaudeCodePortableSettingsOperation(
-        value.root,
-        executeRequest(configValue, operation, false),
-      ),
-    "source-stale",
+  // 拒绝来自发布器自己的 CAS（executor 不再改名；在维护事务里它记为 step 失败）。
+  await rejects(
+    executeClaudeCodePortableSettingsOperation(
+      value.root,
+      executeRequest(configValue, operation, false),
+    ),
+    (error: unknown) => error instanceof ModuleError,
   );
   // 发布器在自己的 before 读之后就停下：没有把漂移后的源当新基底合并写入，没有读回，目录里没有 stage 残留。
   equal(readFileSync(sourceFile, "utf8"), driftedSource);

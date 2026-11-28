@@ -9,10 +9,8 @@ import { createWakeflowHostMaintenanceContribution } from "../../workspace/maint
 import {
   assertWakeflowMaintenanceGateContext,
   type WakeflowMaintenanceGateContext,
-  WakeflowMaintenanceGateError,
 } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import { isWakeflowDetachAction } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
-import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import {
   executeWakeflowWindowRuntimeProjectionOperation,
   planWakeflowWindowRuntimeProjectionMaintenance,
@@ -61,21 +59,13 @@ export const codexMaintenanceCapability: Readonly<WakeflowHostMaintenanceCapabil
           operations: [],
         });
       }
-      let plan: Awaited<ReturnType<typeof planWakeflowWindowRuntimeProjectionMaintenance>>;
-      try {
-        plan = await planWakeflowWindowRuntimeProjectionMaintenance(root, {
-          action: request.action,
-          config: request.config,
-          resourceProfile: request.profile,
-          identityProfile: codexWindowHostIdentityProfile,
-          ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-      } catch (error: unknown) {
-        if (error instanceof WakeflowWindowRuntimeProjectionError) {
-          fail("owner", error.path, error);
-        }
-        throw error;
-      }
+      const plan = await planWakeflowWindowRuntimeProjectionMaintenance(root, {
+        action: request.action,
+        config: request.config,
+        resourceProfile: request.profile,
+        identityProfile: codexWindowHostIdentityProfile,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+      });
       return createWakeflowHostMaintenanceContribution({
         hostId: "codex",
         capabilityId: CODEX_MAINTENANCE_CAPABILITY_ID,
@@ -89,12 +79,7 @@ export const codexMaintenanceCapability: Readonly<WakeflowHostMaintenanceCapabil
       context: Readonly<WakeflowMaintenanceGateContext>,
       request: ExecuteWakeflowHostMaintenanceOperationRequest,
     ) => {
-      try {
-        assertWakeflowMaintenanceGateContext(context, root);
-      } catch (error: unknown) {
-        if (error instanceof WakeflowMaintenanceGateError) fail("gate", "$context", error);
-        throw error;
-      }
+      assertWakeflowMaintenanceGateContext(context, root);
       if (
         request.profile.hostId !== "codex" ||
         request.operation.operationKind !== WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND ||
@@ -102,21 +87,14 @@ export const codexMaintenanceCapability: Readonly<WakeflowHostMaintenanceCapabil
       ) {
         fail("operation", "$operation");
       }
-      try {
-        return await executeWakeflowWindowRuntimeProjectionOperation(root, {
-          config: request.config,
-          resourceProfile: request.profile,
-          identityProfile: codexWindowHostIdentityProfile,
-          operationId: request.operation.operationId,
-          targetKey: request.operation.targetKey,
-          targetDigest: request.operation.targetDigest,
-          ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-      } catch (error: unknown) {
-        if (error instanceof WakeflowWindowRuntimeProjectionError) {
-          fail("owner", error.path, error);
-        }
-        throw error;
-      }
+      return executeWakeflowWindowRuntimeProjectionOperation(root, {
+        config: request.config,
+        resourceProfile: request.profile,
+        identityProfile: codexWindowHostIdentityProfile,
+        operationId: request.operation.operationId,
+        targetKey: request.operation.targetKey,
+        targetDigest: request.operation.targetDigest,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+      });
     },
   });

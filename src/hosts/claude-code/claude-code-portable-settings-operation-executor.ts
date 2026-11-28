@@ -1,12 +1,8 @@
 import {
   parseWakeflowConfigPlacement,
-  WakeflowConfigError,
   type WakeflowConfigModel,
 } from "../../configuration/wakeflow-config.js";
-import {
-  validateWakeflowConfigRootPlacements,
-  WakeflowConfigRootPlacementError,
-} from "../../configuration/wakeflow-config-root-placement.js";
+import { validateWakeflowConfigRootPlacements } from "../../configuration/wakeflow-config-root-placement.js";
 import {
   parseWakeflowDurableIdOfKind,
   WakeflowDurableIdError,
@@ -32,7 +28,6 @@ import {
 } from "./claude-code-portable-settings-composition.js";
 import {
   CLAUDE_CODE_PORTABLE_SETTINGS_REF,
-  ClaudeCodePortableSettingsPublicationError,
   type ClaudeCodePortableSettingsRuleSelection,
   inspectClaudeCodePortableSettings,
   publishClaudeCodePortableSettings,
@@ -52,7 +47,7 @@ import {
  * 并只执行一个 source→target CAS。普通执行要求当前source精确匹配；只有明确的
  * affected-operation恢复才接受目标已提交或先结算同目标Foundation stage。
  * 已确认的 sourceDigest 同时作为发布器的 CAS 基底传入：executor 自己的检查与发布器读取之间的
- * 漂移在写前以 source-stale 拒绝，而不是把漂移后的源当新基底合并写入（open-items W6 / CR-H7）。
+ * 漂移由发布器在写前以 source-changed 拒绝，而不是把漂移后的源当新基底合并写入（open-items W6 / CR-H7）。
  * 退出路径的 `remove` 操作（ADR-0024）走同一条路，只是检查与发布都按删除表而不是托管规则表规划。
  */
 
@@ -155,18 +150,10 @@ function operationRoot(value: unknown): Readonly<ClaudeCodePortableSettingsRoot>
     }
     throw error;
   }
-  let configuredPlacement: ReturnType<typeof parseWakeflowConfigPlacement>;
-  try {
-    configuredPlacement = parseWakeflowConfigPlacement(
-      record.configuredPlacement,
-      "$operation.root.configuredPlacement",
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigError) {
-      fail("operation", "$operation.root.configuredPlacement", error);
-    }
-    throw error;
-  }
+  const configuredPlacement = parseWakeflowConfigPlacement(
+    record.configuredPlacement,
+    "$operation.root.configuredPlacement",
+  );
   if (record.role !== "design" && record.role !== "test") {
     fail("operation", "$operation.root.role");
   }
@@ -262,31 +249,16 @@ function transitionOptions(
 
 async function executeAtRoot(root: RootedDirectory, request: Readonly<ParsedRequest>) {
   if (request.recoveringAffectedOperation) {
-    try {
-      await settleClaudeCodePortableSettingsPublicationStages(
-        root,
-        request.signal === undefined ? {} : { signal: request.signal },
-      );
-    } catch (error: unknown) {
-      if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-        fail("owner", "$stageRecovery", error);
-      }
-      throw error;
-    }
+    await settleClaudeCodePortableSettingsPublicationStages(
+      root,
+      request.signal === undefined ? {} : { signal: request.signal },
+    );
   }
   const options = transitionOptions(request.operation, request.profile);
-  let inspection: Awaited<ReturnType<typeof inspectClaudeCodePortableSettings>>;
-  try {
-    inspection = await inspectClaudeCodePortableSettings(root, {
-      ...options,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-    });
-  } catch (error: unknown) {
-    if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-      fail("owner", "$inspection", error);
-    }
-    throw error;
-  }
+  const inspection = await inspectClaudeCodePortableSettings(root, {
+    ...options,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
   if (inspection.transition.status === "blocked") {
     fail("transition-blocked", "$transition");
   }
@@ -317,26 +289,12 @@ async function executeAtRoot(root: RootedDirectory, request: Readonly<ParsedRequ
   if (expected.operationDigest !== request.operation.operationDigest) {
     fail("source-stale", "$operation.operationDigest");
   }
-  let published: Awaited<ReturnType<typeof publishClaudeCodePortableSettings>>;
-  try {
-    published = await publishClaudeCodePortableSettings(root, {
-      ...options,
-      // 发布器的 CAS 基底是这里已确认的 source，不是它自己的二次读（W6）。
-      expectedSourceDigest: request.operation.sourceDigest,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-    });
-  } catch (error: unknown) {
-    if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-      if (error.reason === "transition-blocked") {
-        fail("transition-blocked", "$transition", error);
-      }
-      if (error.reason === "source-changed") {
-        fail("source-stale", "$operation.sourceDigest", error);
-      }
-      fail("owner", "$publication", error);
-    }
-    throw error;
-  }
+  const published = await publishClaudeCodePortableSettings(root, {
+    ...options,
+    // 发布器的 CAS 基底是这里已确认的 source，不是它自己的二次读（W6）。
+    expectedSourceDigest: request.operation.sourceDigest,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
   if (
     published.sourceDigest !== request.operation.sourceDigest ||
     published.targetDigest !== request.operation.targetDigest
@@ -372,15 +330,7 @@ export async function executeClaudeCodePortableSettingsOperation(
   let targetRoot = workspaceRoot;
   let closeTarget = false;
   if (authoritativeRoot.rootKind === "support-surface") {
-    let placements: Awaited<ReturnType<typeof validateWakeflowConfigRootPlacements>>;
-    try {
-      placements = await validateWakeflowConfigRootPlacements(workspaceRoot, request.config);
-    } catch (error: unknown) {
-      if (error instanceof WakeflowConfigRootPlacementError) {
-        fail("placement", error.path, error);
-      }
-      throw error;
-    }
+    const placements = await validateWakeflowConfigRootPlacements(workspaceRoot, request.config);
     const placement = placements.roots.find(
       (entry) => entry.key === `support.${authoritativeRoot.rootId}.root`,
     );

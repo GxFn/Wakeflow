@@ -14,10 +14,8 @@ import {
 import {
   assertWakeflowMaintenanceGateContext,
   type WakeflowMaintenanceGateContext,
-  WakeflowMaintenanceGateError,
 } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import { isWakeflowDetachAction } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
-import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import {
   executeWakeflowWindowRuntimeProjectionOperation,
   planWakeflowWindowRuntimeProjectionMaintenance,
@@ -38,10 +36,7 @@ import {
   claudeCodePortableSettingsRemovalTargetKey,
   planClaudeCodePortableSettingsComposition,
 } from "./claude-code-portable-settings-composition.js";
-import {
-  ClaudeCodePortableSettingsOperationExecutionError,
-  executeClaudeCodePortableSettingsOperation,
-} from "./claude-code-portable-settings-operation-executor.js";
+import { executeClaudeCodePortableSettingsOperation } from "./claude-code-portable-settings-operation-executor.js";
 import { CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME } from "./claude-code-statusline-asset.js";
 import {
   CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_KIND,
@@ -73,8 +68,6 @@ import { claudeCodeWindowHostIdentityProfile } from "./claude-code-window-host-i
 import {
   CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND,
   CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OWNER_ID,
-  ClaudeCodeWindowTransportRetirementError,
-  type ClaudeCodeWindowTransportRetirementPlan,
   executeClaudeCodeWindowTransportRetirement,
   planClaudeCodeWindowTransportRetirement,
 } from "./claude-code-window-transport-retirement.js";
@@ -215,9 +208,8 @@ async function planHostAsset(
       blocker: null,
     };
   } catch (error: unknown) {
-    if (error instanceof ClaudeCodeHostAssetOperationError) {
-      if (error.reason === "read") return { operation: null, blocker };
-      fail("owner", error.path, error);
+    if (error instanceof ClaudeCodeHostAssetOperationError && error.reason === "read") {
+      return { operation: null, blocker };
     }
     throw error;
   }
@@ -241,32 +233,26 @@ async function planStatuslineSettings(
       blockerCodes: surfaces.blockerCodes,
     };
   } catch (error: unknown) {
-    if (error instanceof ClaudeCodeStatuslineSettingsOperationError) {
-      if (error.reason === "settings-unreadable") {
-        return { operations: [], blockerCodes: [CLAUDE_CODE_STATUSLINE_SETTINGS_BLOCKER] };
-      }
-      fail("owner", error.path, error);
+    if (
+      error instanceof ClaudeCodeStatuslineSettingsOperationError &&
+      error.reason === "settings-unreadable"
+    ) {
+      return { operations: [], blockerCodes: [CLAUDE_CODE_STATUSLINE_SETTINGS_BLOCKER] };
     }
     throw error;
   }
 }
 
-/** 退出路径的状态行删除计划；读不出的根已在计划里记为 blocker，其余宿主错误按 owner 失败。 */
+/** 退出路径的状态行删除计划；读不出的根已在计划里记为 blocker，其余宿主错误原样上抛。 */
 async function planStatuslineRemoval(
   root: RootedDirectory,
   request: PlanWakeflowHostMaintenanceContributionRequest,
 ): Promise<StatuslineSettingsPlan> {
-  try {
-    return await planClaudeCodeStatuslineSettingsRemoval(root, {
-      action: request.action,
-      config: request.config,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-    });
-  } catch (error: unknown) {
-    if (error instanceof ClaudeCodeStatuslineSettingsOperationError)
-      fail("owner", error.path, error);
-    throw error;
-  }
+  return planClaudeCodeStatuslineSettingsRemoval(root, {
+    action: request.action,
+    config: request.config,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
 }
 
 /**
@@ -320,19 +306,6 @@ async function planStatuslineRetirement(
   return planStatuslineRemoval(root, { ...request, action: "detach-workspace" });
 }
 
-/** 换传输时旧登记的退役计划（K2）；宿主错误按 owner 失败。 */
-async function planWindowTransportRetirement(
-  root: RootedDirectory,
-  request: PlanWakeflowHostMaintenanceContributionRequest,
-): Promise<Readonly<ClaudeCodeWindowTransportRetirementPlan>> {
-  try {
-    return await planClaudeCodeWindowTransportRetirement(root, request);
-  } catch (error: unknown) {
-    if (error instanceof ClaudeCodeWindowTransportRetirementError) fail("owner", error.path, error);
-    throw error;
-  }
-}
-
 async function planContribution(
   root: RootedDirectory,
   request: PlanWakeflowHostMaintenanceContributionRequest,
@@ -362,7 +335,8 @@ async function planContribution(
   const settings: StatuslineSettingsPlan = statuslinePublished
     ? await planStatuslineSettings(root, request)
     : await planStatuslineRetirement(root, request);
-  const retirement = await planWindowTransportRetirement(root, request);
+  // 换传输时旧登记的退役计划（K2）。
+  const retirement = await planClaudeCodeWindowTransportRetirement(root, request);
   const projections = await planProjections(root, request);
   // 被退役的窗口由退役操作自己发布 unregistered 投影；按旧绑定算出的 registered 投影操作不再执行。
   const projectionOperations = projections.operations.filter(
@@ -406,42 +380,28 @@ async function planProjections(
   root: RootedDirectory,
   request: PlanWakeflowHostMaintenanceContributionRequest,
 ) {
-  try {
-    return await planWakeflowWindowRuntimeProjectionMaintenance(root, {
-      action: request.action,
-      config: request.config,
-      resourceProfile: request.profile,
-      identityProfile: claudeCodeWindowHostIdentityProfile,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowRuntimeProjectionError) {
-      fail("owner", error.path, error);
-    }
-    throw error;
-  }
+  return planWakeflowWindowRuntimeProjectionMaintenance(root, {
+    action: request.action,
+    config: request.config,
+    resourceProfile: request.profile,
+    identityProfile: claudeCodeWindowHostIdentityProfile,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
 }
 
 async function executeProjectionOperation(
   root: RootedDirectory,
   request: ExecuteWakeflowHostMaintenanceOperationRequest,
 ): Promise<Readonly<WakeflowHostMaintenanceOperationReceipt>> {
-  try {
-    return await executeWakeflowWindowRuntimeProjectionOperation(root, {
-      config: request.config,
-      resourceProfile: request.profile,
-      identityProfile: claudeCodeWindowHostIdentityProfile,
-      operationId: request.operation.operationId,
-      targetKey: request.operation.targetKey,
-      targetDigest: request.operation.targetDigest,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowRuntimeProjectionError) {
-      fail("owner", error.path, error);
-    }
-    throw error;
-  }
+  return executeWakeflowWindowRuntimeProjectionOperation(root, {
+    config: request.config,
+    resourceProfile: request.profile,
+    identityProfile: claudeCodeWindowHostIdentityProfile,
+    operationId: request.operation.operationId,
+    targetKey: request.operation.targetKey,
+    targetDigest: request.operation.targetDigest,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
 }
 
 async function executeHostAssetOperation(
@@ -449,27 +409,22 @@ async function executeHostAssetOperation(
   root: RootedDirectory,
   request: ExecuteWakeflowHostMaintenanceOperationRequest,
 ): Promise<Readonly<WakeflowHostMaintenanceOperationReceipt>> {
-  try {
-    const executed = await execute(root, {
-      operation: request.operation.payload,
-      recoveringAffectedOperation: request.recoveringAffectedOperation,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-    });
-    if (
-      executed.operationId !== request.operation.operationId ||
-      executed.targetDigest !== request.operation.targetDigest
-    ) {
-      fail("owner", "$operation");
-    }
-    return Object.freeze({
-      operationId: executed.operationId,
-      disposition: executed.disposition,
-      observationDigest: executed.targetDigest,
-    });
-  } catch (error: unknown) {
-    if (error instanceof ClaudeCodeHostAssetOperationError) fail("owner", error.path, error);
-    throw error;
+  const executed = await execute(root, {
+    operation: request.operation.payload,
+    recoveringAffectedOperation: request.recoveringAffectedOperation,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
+  if (
+    executed.operationId !== request.operation.operationId ||
+    executed.targetDigest !== request.operation.targetDigest
+  ) {
+    fail("owner", "$operation");
   }
+  return Object.freeze({
+    operationId: executed.operationId,
+    disposition: executed.disposition,
+    observationDigest: executed.targetDigest,
+  });
 }
 
 /** 安装与删除共用一条核对路：executor 由 operationKind 选定，负载形状由 executor 自己准入。 */
@@ -478,38 +433,20 @@ async function executeStatuslineSettingsOperation(
   request: ExecuteWakeflowHostMaintenanceOperationRequest,
   execute: typeof executeClaudeCodeStatuslineSettingsOperation,
 ): Promise<Readonly<WakeflowHostMaintenanceOperationReceipt>> {
-  try {
-    const executed = await execute(root, {
-      config: request.config,
-      operation: request.operation.payload,
-      sourceDigest: request.operation.sourceDigest,
-      targetDigest: request.operation.targetDigest,
-      recoveringAffectedOperation: request.recoveringAffectedOperation,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-    });
-    if (executed.operationId !== request.operation.operationId) fail("owner", "$operation");
-    return Object.freeze({
-      operationId: executed.operationId,
-      disposition: executed.disposition,
-      observationDigest: executed.targetDigest,
-    });
-  } catch (error: unknown) {
-    if (error instanceof ClaudeCodeStatuslineSettingsOperationError)
-      fail("owner", error.path, error);
-    throw error;
-  }
-}
-
-async function executeWindowTransportRetirement(
-  root: RootedDirectory,
-  request: ExecuteWakeflowHostMaintenanceOperationRequest,
-): Promise<Readonly<WakeflowHostMaintenanceOperationReceipt>> {
-  try {
-    return await executeClaudeCodeWindowTransportRetirement(root, request);
-  } catch (error: unknown) {
-    if (error instanceof ClaudeCodeWindowTransportRetirementError) fail("owner", error.path, error);
-    throw error;
-  }
+  const executed = await execute(root, {
+    config: request.config,
+    operation: request.operation.payload,
+    sourceDigest: request.operation.sourceDigest,
+    targetDigest: request.operation.targetDigest,
+    recoveringAffectedOperation: request.recoveringAffectedOperation,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
+  if (executed.operationId !== request.operation.operationId) fail("owner", "$operation");
+  return Object.freeze({
+    operationId: executed.operationId,
+    disposition: executed.disposition,
+    observationDigest: executed.targetDigest,
+  });
 }
 
 /** 退出路径的 portable settings 负载带 `action: "remove"`（ADR-0024）；只看这一个判别字段，完整准入在 executor。 */
@@ -523,14 +460,7 @@ async function executeOperation(
   context: Readonly<WakeflowMaintenanceGateContext>,
   request: ExecuteWakeflowHostMaintenanceOperationRequest,
 ): Promise<Readonly<WakeflowHostMaintenanceOperationReceipt>> {
-  try {
-    assertWakeflowMaintenanceGateContext(context, root);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceGateError) {
-      fail("gate", "$context", error);
-    }
-    throw error;
-  }
+  assertWakeflowMaintenanceGateContext(context, root);
   if (request.profile.hostId !== "claude-code") fail("operation", "$operation");
   if (
     request.operation.operationKind === CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_KIND &&
@@ -577,7 +507,7 @@ async function executeOperation(
     request.operation.operationKind === CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND &&
     request.operation.ownerId === CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OWNER_ID
   ) {
-    return executeWindowTransportRetirement(root, request);
+    return executeClaudeCodeWindowTransportRetirement(root, request);
   }
   // 写入与删除共用一个 executor；种类与负载的 action 不一致的操作在任何效果前拒绝。
   const removal =
@@ -589,21 +519,13 @@ async function executeOperation(
   ) {
     fail("operation", "$operation");
   }
-  let executed: Awaited<ReturnType<typeof executeClaudeCodePortableSettingsOperation>>;
-  try {
-    executed = await executeClaudeCodePortableSettingsOperation(root, {
-      config: request.config,
-      profile: request.profile,
-      operation: request.operation.payload,
-      recoveringAffectedOperation: request.recoveringAffectedOperation,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-    });
-  } catch (error: unknown) {
-    if (error instanceof ClaudeCodePortableSettingsOperationExecutionError) {
-      fail("owner", error.path, error);
-    }
-    throw error;
-  }
+  const executed = await executeClaudeCodePortableSettingsOperation(root, {
+    config: request.config,
+    profile: request.profile,
+    operation: request.operation.payload,
+    recoveringAffectedOperation: request.recoveringAffectedOperation,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
   if (
     executed.operationId !== request.operation.operationId ||
     executed.targetDigest !== request.operation.targetDigest

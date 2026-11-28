@@ -36,10 +36,7 @@ import {
   WakeflowWindowHostBindingStoreError,
   withWakeflowWindowHostBindingStore,
 } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import {
-  compileWakeflowWindowHostBindingStoreAuthority,
-  WakeflowWindowHostBindingStoreAuthorityError,
-} from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
+import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
 import { wakeflowWindowHostBindingRef } from "../../workspace/wakeflow-window-runtime-paths.js";
 import {
   inspectWakeflowWindowRuntimeProjectionDocument,
@@ -47,7 +44,6 @@ import {
 } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-document.js";
 import {
   compileWakeflowWindowRuntimeProjectionExpectedEntries,
-  WakeflowWindowRuntimeProjectionError,
   type WakeflowWindowRuntimeProjectionExpectedEntry,
 } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { wakeflowHostWindowLocatorsRootRef } from "../../workspace/workspace-host-runtime-paths.js";
@@ -97,8 +93,8 @@ export type ClaudeCodeWindowTransportRetirementErrorReason =
   | "source-stale"
   | "effect";
 
-/** 退役计划或执行失败的稳定、脱敏错误；维护 capability 把它映射成 owner 失败。 */
-export class ClaudeCodeWindowTransportRetirementError extends ModuleError<ClaudeCodeWindowTransportRetirementErrorReason> {
+/** 退役计划或执行失败的稳定、脱敏错误；执行时维护事务把它与别的宿主步失败一样记为 step 失败。 */
+class ClaudeCodeWindowTransportRetirementError extends ModuleError<ClaudeCodeWindowTransportRetirementErrorReason> {
   static override readonly code = "wakeflow-claude-code-window-transport-retirement";
 }
 
@@ -169,39 +165,28 @@ function unregisteredTargets(
   config: WakeflowConfigModel,
   profile: PlanWakeflowHostMaintenanceContributionRequest["profile"],
 ) {
-  try {
-    const inputs = {
-      config,
-      resourceProfile: profile,
-      identityProfile: claudeCodeWindowHostIdentityProfile,
-    };
-    // 按载荷里的字符串查找；值带着期望 Config 里的类型化 windowId。
-    return new Map<string, Readonly<WakeflowWindowRuntimeProjectionExpectedEntry>>(
-      compileWakeflowWindowRuntimeProjectionExpectedEntries(inputs, { bindings: [] }).map(
-        (entry) => [entry.windowId, entry] as const,
-      ),
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowRuntimeProjectionError) fail("plan", error.path, error);
-    throw error;
-  }
+  const inputs = {
+    config,
+    resourceProfile: profile,
+    identityProfile: claudeCodeWindowHostIdentityProfile,
+  };
+  // 按载荷里的字符串查找；值带着期望 Config 里的类型化 windowId。
+  return new Map<string, Readonly<WakeflowWindowRuntimeProjectionExpectedEntry>>(
+    compileWakeflowWindowRuntimeProjectionExpectedEntries(inputs, { bindings: [] }).map(
+      (entry) => [entry.windowId, entry] as const,
+    ),
+  );
 }
 
 function bindingStoreAuthority(
   config: WakeflowConfigModel,
   profile: PlanWakeflowHostMaintenanceContributionRequest["profile"],
 ) {
-  try {
-    return compileWakeflowWindowHostBindingStoreAuthority(
-      config,
-      profile,
-      claudeCodeWindowHostIdentityProfile,
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingStoreAuthorityError)
-      fail("plan", error.path, error);
-    throw error;
-  }
+  return compileWakeflowWindowHostBindingStoreAuthority(
+    config,
+    profile,
+    claudeCodeWindowHostIdentityProfile,
+  );
 }
 
 /** 当前 Config 是否选了另一种传输；读不出当前 Config 不算切换（共享预览自己报出配置问题）。 */
@@ -357,7 +342,6 @@ function admitOperation(request: ExecuteWakeflowHostMaintenanceOperationRequest)
 }
 
 function mapExecutionError(error: unknown): never {
-  if (error instanceof WakeflowWindowHostBindingStoreError) fail("effect", "$bindings");
   if (isWakeflowError(error)) fail("effect", "$projection");
   throw error;
 }

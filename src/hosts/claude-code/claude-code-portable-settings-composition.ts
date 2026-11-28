@@ -3,10 +3,7 @@ import {
   type WakeflowConfigModel,
   type WakeflowConfigPlacement,
 } from "../../configuration/wakeflow-config.js";
-import {
-  validateWakeflowConfigRootPlacements,
-  WakeflowConfigRootPlacementError,
-} from "../../configuration/wakeflow-config-root-placement.js";
+import { validateWakeflowConfigRootPlacements } from "../../configuration/wakeflow-config-root-placement.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
@@ -231,13 +228,13 @@ async function inspectRootSettings(
       transition: (await inspectClaudeCodePortableSettings(root, options)).transition,
     };
   } catch (error: unknown) {
-    if (!(error instanceof ClaudeCodePortableSettingsPublicationError)) {
-      throw error;
-    }
-    if (BLOCKING_PUBLICATION_REASONS.has(error.reason)) {
+    if (
+      error instanceof ClaudeCodePortableSettingsPublicationError &&
+      BLOCKING_PUBLICATION_REASONS.has(error.reason)
+    ) {
       return { blockedReason: error.reason };
     }
-    fail("inspection", "$settings", error);
+    throw error;
   }
 }
 
@@ -307,20 +304,6 @@ function rootEntry(
   transitionReason: ClaudeCodePortableSettingsTransitionReason | null,
 ): Readonly<ClaudeCodePortableSettingsRootPlanEntry> {
   return Object.freeze({ root, placementStatus, settingsStatus, transitionReason });
-}
-
-async function rootPlacements(
-  workspaceRoot: RootedDirectory,
-  model: WakeflowConfigModel,
-): Promise<RootPlacements> {
-  try {
-    return await validateWakeflowConfigRootPlacements(workspaceRoot, model);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigRootPlacementError) {
-      fail("placement", error.path, error);
-    }
-    throw error;
-  }
 }
 
 function supportPlacement(
@@ -479,7 +462,7 @@ export async function planClaudeCodePortableSettingsComposition(
     workspaceRoot,
     request,
     authority,
-    placements: await rootPlacements(workspaceRoot, request.config),
+    placements: await validateWakeflowConfigRootPlacements(workspaceRoot, request.config),
     plan,
   };
   const planRoot = isWakeflowDetachAction(request.action) ? planRemovalRoot : planPublicationRoot;

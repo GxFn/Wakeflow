@@ -54,7 +54,7 @@ const RETIREMENT_REASONS = [
 export type WakeflowConfigAuthorityRetirementErrorReason = (typeof RETIREMENT_REASONS)[number];
 
 /** Config 退役失败的稳定、脱敏错误。 */
-export class WakeflowConfigAuthorityRetirementError extends ModuleError<WakeflowConfigAuthorityRetirementErrorReason> {
+class WakeflowConfigAuthorityRetirementError extends ModuleError<WakeflowConfigAuthorityRetirementErrorReason> {
   static override readonly code = "wakeflow-config-authority-retirement";
 }
 

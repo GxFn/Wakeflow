@@ -4,10 +4,7 @@ import {
   type WakeflowConfigModel,
   type WakeflowConfigPlacement,
 } from "../../configuration/wakeflow-config.js";
-import {
-  validateWakeflowConfigRootPlacements,
-  WakeflowConfigRootPlacementError,
-} from "../../configuration/wakeflow-config-root-placement.js";
+import { validateWakeflowConfigRootPlacements } from "../../configuration/wakeflow-config-root-placement.js";
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
@@ -388,19 +385,13 @@ interface SurfacePlacement {
   readonly absolutePath: string;
 }
 
-/** 支撑面根的实际位置：缺失即 missing（fresh-initialize 与 reconcile 会先建它），别的准入失败即 `placement`。 */
+/** 支撑面根的实际位置：缺失即 missing（fresh-initialize 与 reconcile 会先建它），别的准入失败原样上抛。 */
 async function surfacePlacement(
   workspaceRoot: RootedDirectory,
   model: WakeflowConfigModel,
   surface: Readonly<ClaudeCodeStatuslineSettingsSurface>,
 ): Promise<Readonly<SurfacePlacement>> {
-  let placements: Awaited<ReturnType<typeof validateWakeflowConfigRootPlacements>>;
-  try {
-    placements = await validateWakeflowConfigRootPlacements(workspaceRoot, model);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigRootPlacementError) fail("placement", error.path, error);
-    throw error;
-  }
+  const placements = await validateWakeflowConfigRootPlacements(workspaceRoot, model);
   const placement = placements.roots.find(
     (entry) => entry.key === `support.${surface.surfaceId}.root`,
   );

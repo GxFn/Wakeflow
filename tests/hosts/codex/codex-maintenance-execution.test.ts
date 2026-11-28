@@ -1,3 +1,7 @@
+/**
+ * 2 级（能力）：Codex 宿主维护的固定组合在一次性 Git 工作区上的完整效果——fresh 的宿主贡献为空、两个
+ * detach 动作贡献显式空集，以及 capability 的执行入口先拒绝伪造的门上下文、在维护门内拒绝外来操作。
+ */
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -6,6 +10,7 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import {
@@ -137,7 +142,7 @@ test("Codex contributes an explicit empty set to both detach actions and refuses
   );
 });
 
-test("Codex maintenance capability maps a foreign gate context and a foreign operation to its own error", async (t) => {
+test("Codex maintenance capability refuses a foreign gate context before it checks the operation, and maps a foreign operation to its own error", async (t) => {
   const workspace = await fixture(t);
   const desired = desiredConfig();
   const plan = await previewCodexMaintenanceExecution(workspace.root, {
@@ -161,6 +166,8 @@ test("Codex maintenance capability maps a foreign gate context and a foreign ope
   const forgedContext = Object.freeze({
     operationId: "forged",
   }) as unknown as WakeflowMaintenanceGateContext;
+  // 门上下文的核对在操作检查之前：伪造的上下文由维护门自己拒绝（在维护事务里记为 step 失败），
+  // 不是本 capability 对外来操作的 operation 拒绝。
   await rejects(
     codexMaintenanceCapability.executeOperation(workspace.root, forgedContext, {
       config: desired,
@@ -168,7 +175,8 @@ test("Codex maintenance capability maps a foreign gate context and a foreign ope
       operation: foreignOperation,
       recoveringAffectedOperation: false,
     }),
-    failsWith("gate", "$context"),
+    (error: unknown) =>
+      error instanceof ModuleError && !(error instanceof CodexMaintenanceCapabilityError),
   );
   await withWakeflowMaintenanceGate(
     workspace.root,

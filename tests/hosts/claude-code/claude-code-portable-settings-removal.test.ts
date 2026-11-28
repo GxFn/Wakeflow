@@ -2,10 +2,10 @@
  * 2 级（能力）：退出路径的 portable settings（ADR-0024 `remove-portable-settings-rules`）在一次性根上的
  * 完整效果——detach-workspace 对程序根与托管支撑面计划精确删除（缺根无可删、读不出即
  * `detach-settings-unreadable:<targetKey>`、无条目即 current）、detach-repository 计划为空，以及 remove
- * 操作的 executor：只执行一次、只有 affected 恢复接受已删目标、两次读取之间的漂移在写前以 source-stale
- * 拒绝且不写、种类与负载不一致的伪造操作被拒绝。
+ * 操作的 executor：只执行一次、只有 affected 恢复接受已删目标、两次读取之间的漂移由发布器在写前拒绝
+ * 且不写、种类与负载不一致的伪造操作被拒绝。
  */
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, rejects } from "node:assert/strict";
 import {
   chmodSync,
   existsSync,
@@ -22,6 +22,7 @@ import { type TestContext, test } from "node:test";
 
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import {
@@ -367,7 +368,7 @@ test("a remove operation executes once at the program root and at a support root
   equal(after.status, "ready");
 });
 
-test("source drift between the executor's inspection and the publisher's read fails source-stale before any write, and a forged action is refused as an invalid operation", async (t) => {
+test("source drift between the executor's inspection and the publisher's read is refused before any write, and a forged action is refused as an invalid operation", async (t) => {
   const value = await fixture(t);
   const configValue = config();
   const programFile = writeSettings(value.absolutePath, PROGRAM_TEXT);
@@ -389,13 +390,13 @@ test("source drift between the executor's inspection and the publisher's read fa
     }
     return inspect.call(value.root, resourcePath, errorPath);
   };
-  await expectExecutionError(
-    () =>
-      executeClaudeCodePortableSettingsOperation(
-        value.root,
-        executeRequest(configValue, program, false),
-      ),
-    "source-stale",
+  // 拒绝来自发布器自己的 CAS（executor 不再改名；在维护事务里它记为 step 失败）。
+  await rejects(
+    executeClaudeCodePortableSettingsOperation(
+      value.root,
+      executeRequest(configValue, program, false),
+    ),
+    (error: unknown) => error instanceof ModuleError,
   );
   equal(readFileSync(programFile, "utf8"), driftedSource, "the drifted source is not merged");
   equal(directoryInspections, 2);

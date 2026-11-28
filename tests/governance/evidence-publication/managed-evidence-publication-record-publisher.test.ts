@@ -184,10 +184,8 @@ test("Record Publisher要求exact journal并拒绝内容漂移的既有final", a
   try {
     const { transaction } = createManagedEvidencePublicationTransactionFixture();
     const finalPath = materializeExactRecordTree(fixture, transaction, "final");
-    await expectPublisherError(
-      publishManagedEvidencePublicationRecord(fixture.root, transaction),
-      "journal",
-    );
+    // journal 的失败原样穿过发布器，由 Settlement 报成 final；这里只看没有 journal 就不接纳既有 final。
+    await rejects(publishManagedEvidencePublicationRecord(fixture.root, transaction));
     await createManagedEvidencePublicationTransactionJournal(fixture.root, transaction);
     equal(
       (await publishManagedEvidencePublicationRecord(fixture.root, transaction)).disposition,

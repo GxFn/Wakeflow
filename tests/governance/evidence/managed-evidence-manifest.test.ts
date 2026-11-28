@@ -281,13 +281,25 @@ test("Manifest草稿在读取wall clock之前拒绝开放或行为输入", () =>
   );
   equal(clockReads, 0);
 
+  // 带访问器的草稿由值解析器拒绝（它的错误原样上抛，由捕获规划报成 manifest）：访问器不执行，时钟不读。
+  let accessorReads = 0;
   const accessorDraft = Object.defineProperty({}, "payload", {
     enumerable: true,
     get() {
-      throw new Error("must not execute");
+      accessorReads += 1;
+      return {};
     },
   });
-  expectManifestError(() => createManagedEvidenceManifest(accessorDraft), "input", "$draft");
+  throws(() =>
+    createManagedEvidenceManifest(accessorDraft, {
+      clock: () => {
+        clockReads += 1;
+        return CAPTURED_AT;
+      },
+    }),
+  );
+  equal(accessorReads, 0);
+  equal(clockReads, 0);
 
   expectManifestError(
     () =>

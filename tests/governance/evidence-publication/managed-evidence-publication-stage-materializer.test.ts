@@ -291,30 +291,29 @@ test("Manifest marker提前出现的partial stage失败关闭且不会补写payl
   }
 });
 
+// journal 与 payload 的失败原样穿过物化器，由 Application 统一报成 stage；这里只看副作用。
 test("缺失journal或source漂移时不会发布Manifest", async () => {
   const fixture = await createMaterializerFixture();
   try {
     const sourceFile = createFileSource(fixture);
     const { transaction } = createManagedEvidencePublicationTransactionFixture();
-    await expectMaterializationError(
+    await rejects(
       materializeManagedEvidencePublicationStage(
         fixture.sourceRoot,
         fixture.demandRoot,
         transaction,
       ),
-      "journal",
     );
     equal(existsSync(physical(fixture.demandPath, MANAGED_EVIDENCE_ROOT_REF)), false);
 
     await createManagedEvidencePublicationTransactionJournal(fixture.demandRoot, transaction);
     writeFileSync(sourceFile, "drifted\n");
-    await expectMaterializationError(
+    await rejects(
       materializeManagedEvidencePublicationStage(
         fixture.sourceRoot,
         fixture.demandRoot,
         transaction,
       ),
-      "source-changed",
     );
     const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
     equal(

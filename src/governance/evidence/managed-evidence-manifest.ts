@@ -32,7 +32,7 @@ import {
   JsonValueError,
   parseJsonValue,
 } from "../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
@@ -420,13 +420,7 @@ export function parseManagedEvidenceManifest(value: unknown): Readonly<ManagedEv
 }
 
 function exactDraftRecord(value: unknown): Readonly<Record<string, unknown>> {
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(value, "$draft");
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("input", "$draft", error);
-    throw error;
-  }
+  const record = parsePlainRecord(value, "$draft");
   const keys = Object.keys(record).sort(compareText);
   if (
     keys.length !== DRAFT_FIELDS.length ||
@@ -455,13 +449,7 @@ function candidateManifest(
     payload: record.payload,
     contentReview: record.contentReview,
   };
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(basis, "$draft");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("input", error.path, error);
-    throw error;
-  }
+  const json = parseJsonValue(basis, "$draft");
   if (json === null || Array.isArray(json) || typeof json !== "object") {
     fail("input", "$draft");
   }

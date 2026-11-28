@@ -1,5 +1,6 @@
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { WakeflowConfigRootPlacementEntry } from "../../configuration/wakeflow-config-root-placement.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   RootedDirectory,
   RootedDirectoryError,
@@ -19,26 +20,14 @@ import type { ManagedEvidenceManagedPathSource } from "./managed-evidence-source
 
 export type ManagedEvidenceConfiguredSourceRootErrorReason = "placement" | "root-scope";
 
-const ERROR_MESSAGES = {
-  placement: "Managed evidence source root has no current Config placement.",
-  "root-scope": "Managed evidence source root differs from its Config placement.",
-} as const satisfies Readonly<Record<ManagedEvidenceConfiguredSourceRootErrorReason, string>>;
-
 /** 逻辑source root无法闭合到当前Config物理根时的稳定错误。 */
-export class ManagedEvidenceConfiguredSourceRootError extends Error {
-  override readonly name = "ManagedEvidenceConfiguredSourceRootError";
-  readonly code = "wakeflow-managed-evidence-configured-source-root" as const;
-  readonly reason: ManagedEvidenceConfiguredSourceRootErrorReason;
-
-  constructor(reason: ManagedEvidenceConfiguredSourceRootErrorReason) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-  }
+export class ManagedEvidenceConfiguredSourceRootError extends ModuleError<ManagedEvidenceConfiguredSourceRootErrorReason> {
+  static override readonly code = "wakeflow-managed-evidence-configured-source-root";
 }
 
-function fail(reason: ManagedEvidenceConfiguredSourceRootErrorReason): never {
-  throw new ManagedEvidenceConfiguredSourceRootError(reason);
-}
+const fail: Fail<ManagedEvidenceConfiguredSourceRootErrorReason> = failWith(
+  ManagedEvidenceConfiguredSourceRootError,
+);
 
 type ConfiguredRoot = Exclude<
   ManagedEvidenceManagedPathSource["root"],
@@ -63,10 +52,10 @@ function sourcePlacement(
     root.kind === "repository"
       ? config.indexes.repositoryById[root.repositoryId] !== undefined
       : config.indexes.surfaceById[root.surfaceId] !== undefined;
-  if (!entityExists) fail("placement");
+  if (!entityExists) fail("placement", "$sourceRoot");
   const placement = config.placements.roots.find((entry) => entry.key === selectedRootKey(root));
   if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-    fail("placement");
+    fail("placement", "$sourceRoot");
   }
   return placement;
 }
@@ -86,7 +75,7 @@ async function listReceipts(
   } catch (error: unknown) {
     if (error instanceof OperationAbortedError) throw error;
     if (signal?.aborted === true) throw error;
-    fail("placement");
+    fail("placement", "$sourceRoot", error);
   }
 }
 
@@ -102,16 +91,16 @@ async function openPodWorktreeRoot(
     pod === undefined ||
     !pod.worktrees.some((entry) => entry.repositoryId === root.repositoryId)
   ) {
-    fail("placement");
+    fail("placement", "$sourceRoot");
   }
   const receipt = (await listReceipts(workspaceRoot, root.podId, signal)).find(
     (entry) => entry.repositoryId === root.repositoryId,
   );
-  if (receipt === undefined) fail("placement");
+  if (receipt === undefined) fail("placement", "$sourceRoot");
   let opened: RootedDirectory | undefined;
   try {
     opened = await RootedDirectory.open(receipt.path, "$sourceRoot");
-    if (opened.absolutePath !== receipt.path) fail("root-scope");
+    if (opened.absolutePath !== receipt.path) fail("root-scope", "$sourceRoot");
     return opened;
   } catch (error: unknown) {
     if (opened !== undefined) {
@@ -122,7 +111,7 @@ async function openPodWorktreeRoot(
       }
     }
     if (error instanceof ManagedEvidenceConfiguredSourceRootError) throw error;
-    if (error instanceof RootedDirectoryError) fail("root-scope");
+    if (error instanceof RootedDirectoryError) fail("root-scope", "$sourceRoot", error);
     throw error;
   }
 }
@@ -136,7 +125,7 @@ export async function openConfiguredRepositoryRoot(
   let root: RootedDirectory | undefined;
   try {
     root = await RootedDirectory.open(placement.absolutePath, "$sourceRoot");
-    if (root.absolutePath !== placement.realPath) fail("root-scope");
+    if (root.absolutePath !== placement.realPath) fail("root-scope", "$sourceRoot");
     return root;
   } catch (error: unknown) {
     if (root !== undefined) {
@@ -147,7 +136,7 @@ export async function openConfiguredRepositoryRoot(
       }
     }
     if (error instanceof ManagedEvidenceConfiguredSourceRootError) throw error;
-    if (error instanceof RootedDirectoryError) fail("root-scope");
+    if (error instanceof RootedDirectoryError) fail("root-scope", "$sourceRoot", error);
     throw error;
   }
 }
@@ -166,7 +155,7 @@ export async function openConfiguredManagedEvidenceSourceRoot(
   let root: RootedDirectory | undefined;
   try {
     root = await RootedDirectory.open(placement.absolutePath, "$sourceRoot");
-    if (root.absolutePath !== placement.realPath) fail("root-scope");
+    if (root.absolutePath !== placement.realPath) fail("root-scope", "$sourceRoot");
     return root;
   } catch (error: unknown) {
     if (root !== undefined) {
@@ -177,7 +166,7 @@ export async function openConfiguredManagedEvidenceSourceRoot(
       }
     }
     if (error instanceof ManagedEvidenceConfiguredSourceRootError) throw error;
-    if (error instanceof RootedDirectoryError) fail("root-scope");
+    if (error instanceof RootedDirectoryError) fail("root-scope", "$sourceRoot", error);
     throw error;
   }
 }

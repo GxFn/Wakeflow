@@ -27,10 +27,7 @@ import { StableFileReadError } from "../../../foundation/filesystem/stable-file-
 import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
-import {
-  admitWakeflowResourceOperation,
-  WakeflowResourceProcessingContractError,
-} from "../../../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import {
   computeManagedEvidencePublicationTransactionDigest,
@@ -102,14 +99,7 @@ function admitMutation(
   const declaration = createManagedEvidencePublicationTransactionResourceDeclaration(
     transaction.manifest.demandId,
   );
-  try {
-    admitWakeflowResourceOperation(declaration.processing, recipe);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowResourceProcessingContractError) {
-      fail("operation-failure", "$catalog", error);
-    }
-    throw error;
-  }
+  admitWakeflowResourceOperation(declaration.processing, recipe);
 }
 
 async function journalNodeOrNull(
@@ -260,12 +250,10 @@ export async function createManagedEvidencePublicationTransactionJournal(
   }
   let stored: Readonly<StoredManagedEvidencePublicationTransaction>;
   try {
-    // journal已经提交后不再让取消遮蔽readback；失败统一要求显式恢复。
+    // journal已经提交后不再让取消遮蔽readback；失败（本Store的，或它下面任何模块的）统一要求显式恢复。
     stored = await readStoredAtNode(root, publication.node, undefined);
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-      fail("recovery-required", "$transaction", error);
-    }
+    if (error instanceof ModuleError) fail("recovery-required", "$transaction", error);
     throw error;
   }
   if (!sameTransaction(stored.transaction, transaction)) {
@@ -279,23 +267,6 @@ function assertStoredCapability(
   stored: Readonly<StoredManagedEvidencePublicationTransaction>,
 ): void {
   if (!ISSUED_STORED_TRANSACTIONS.has(stored)) fail("input", "$stored");
-}
-
-/** 退役之前按原节点重读日志：根作用域原样抛，其余读不出都是与当前状态冲突；中止原样上抛。 */
-async function readCurrentForRetirement(
-  root: RootedDirectory,
-  node: Readonly<FileNodeSnapshot>,
-  signal: AbortSignal | undefined,
-): Promise<Readonly<StoredManagedEvidencePublicationTransaction>> {
-  try {
-    return await readStoredAtNode(root, node, signal);
-  } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-      if (error.reason === "root-scope") throw error;
-      fail("conflict", "$transaction", error);
-    }
-    throw error;
-  }
 }
 
 /** 按节点精确删除日志文件；删不掉而又不是中止或根作用域的，一律需要恢复。 */
@@ -327,7 +298,8 @@ export async function retireManagedEvidencePublicationTransactionJournal(
   assertStoredCapability(storedValue);
   throwIfAborted(options.signal);
   admitMutation(storedValue.transaction, "exact-retire");
-  const current = await readCurrentForRetirement(root, storedValue.source.node, options.signal);
+  // 退役之前按原节点重读日志；读不出的原因原样上抛，由 Settlement 报成 journal。
+  const current = await readStoredAtNode(root, storedValue.source.node, options.signal);
   if (
     current.transactionDigest !== storedValue.transactionDigest ||
     !sameFileNodeSnapshot(current.source.node, storedValue.source.node) ||

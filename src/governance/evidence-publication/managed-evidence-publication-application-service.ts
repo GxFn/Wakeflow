@@ -5,7 +5,7 @@ import {
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import { ownString } from "../../foundation/data/own-string.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { DirectoryTreeCandidateRetirementReceipt } from "../../foundation/filesystem/durable-directory-tree-candidate-retirement.js";
 import {
   type PortableResourcePath,
@@ -138,43 +138,21 @@ export type ManagedEvidencePublicationApplicationServiceErrorReason =
   | "recovery-required"
   | "operation-failure";
 
-const ERROR_MESSAGES = {
-  transaction: "Managed evidence publication transaction is invalid.",
-  config: "Managed evidence publication Config no longer matches its plan.",
-  demand: "Managed evidence publication Demand no longer matches its plan.",
-  "source-root": "Managed evidence publication source root is invalid.",
-  journal: "Managed evidence publication journal is unavailable or conflicting.",
-  stage: "Managed evidence publication stage could not be completed safely.",
-  "event-sourcing": "Managed evidence publication Event append is invalid or conflicting.",
-  final: "Managed evidence publication final record could not be completed safely.",
-  closure: "Managed evidence publication could not prove its Demand root closure.",
-  aborted: "Managed evidence publication application was aborted.",
-  "recovery-required": "Managed evidence publication requires explicit recovery.",
-  "operation-failure": "Managed evidence publication application failed.",
-} as const satisfies Readonly<
-  Record<ManagedEvidencePublicationApplicationServiceErrorReason, string>
->;
-
-/** Application无法证明无副作用、可恢复或已完成状态时的稳定、脱敏错误。 */
-export class ManagedEvidencePublicationApplicationServiceError extends Error {
-  override readonly name = "ManagedEvidencePublicationApplicationServiceError";
-  readonly code = "wakeflow-managed-evidence-publication-application-service" as const;
-  readonly reason: ManagedEvidencePublicationApplicationServiceErrorReason;
-  readonly causeCode: string | null;
-  readonly causeReason: string | null;
+/**
+ * Application无法证明无副作用、可恢复或已完成状态时的稳定、脱敏错误。`publicationAuthority`
+ * 是发布效果的权威（公开为 `details.authority`），在模块错误的公共字段之后单独记。
+ */
+export class ManagedEvidencePublicationApplicationServiceError extends ModuleError<ManagedEvidencePublicationApplicationServiceErrorReason> {
+  static override readonly code = "wakeflow-managed-evidence-publication-application-service";
   readonly publicationAuthority: ManagedEvidencePublicationEffectAuthority;
 
   constructor(
     reason: ManagedEvidencePublicationApplicationServiceErrorReason,
-    causeCode: string | null = null,
-    causeReason: string | null = null,
-    publicationAuthority: ManagedEvidencePublicationEffectAuthority = "unknown",
+    path: string,
     options?: ErrorOptions,
+    publicationAuthority: ManagedEvidencePublicationEffectAuthority = "unknown",
   ) {
-    super(ERROR_MESSAGES[reason], options);
-    this.reason = reason;
-    this.causeCode = causeCode;
-    this.causeReason = causeReason;
+    super(reason, path, options);
     this.publicationAuthority = publicationAuthority;
   }
 }
@@ -185,21 +163,12 @@ interface RecoveryRoots {
   readonly ledgerRoot: RootedDirectory;
 }
 
-function fail(
-  reason: ManagedEvidencePublicationApplicationServiceErrorReason,
-  cause?: unknown,
-): never {
-  throw new ManagedEvidencePublicationApplicationServiceError(
-    reason,
-    ownString(cause, "code"),
-    ownString(cause, "reason"),
-    "unknown",
-    cause === undefined ? undefined : { cause },
-  );
-}
+const fail: Fail<ManagedEvidencePublicationApplicationServiceErrorReason> = failWith(
+  ManagedEvidencePublicationApplicationServiceError,
+);
 
 function assertNotAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted === true) fail("aborted");
+  if (signal?.aborted === true) fail("aborted", "$signal");
 }
 
 function sameExpectedAggregate(
@@ -231,7 +200,7 @@ function assertConfigRelation(
   config: Readonly<WakeflowConfigAuthoritySnapshot>,
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
 ): void {
-  if (!sameConfigRelation(config, transaction)) fail("config");
+  if (!sameConfigRelation(config, transaction)) fail("config", "$config");
 }
 
 function assertHealthyBaseline(
@@ -247,33 +216,37 @@ function assertHealthyBaseline(
     context.loaded.aggregate.state.lifecycle !== "active" ||
     !sameExpectedAggregate(context.loaded.aggregate, transaction)
   ) {
-    fail("demand");
+    fail("demand", "$demand");
   }
 }
 
 function mapContextError(error: DemandOperationAuthorityContextError): never {
   if (error.reason === "config" || error.reason === "stale-config") {
-    fail("config", error);
+    fail("config", "$config", error);
   }
-  fail("demand", error);
+  fail("demand", "$demand", error);
 }
 
-function mapStoreError(error: ManagedEvidencePublicationTransactionStoreError): never {
-  if (error.reason === "transaction-exists") fail("recovery-required", error);
-  if (error.reason === "recovery-required") {
-    fail("recovery-required", error);
+/**
+ * journal 的创建或读取失败：已有 journal 与提交不确定要求显式恢复；其余失败（Store 自己的，或它下面
+ * 任何模块的）都是 journal 不可用。
+ */
+function mapStoreError(error: ModuleError<string>): never {
+  if (
+    error instanceof ManagedEvidencePublicationTransactionStoreError &&
+    (error.reason === "transaction-exists" || error.reason === "recovery-required")
+  ) {
+    fail("recovery-required", "$journal", error);
   }
-  fail("journal", error);
+  fail("journal", "$journal", error);
 }
 
 function settlementFailure(
   error: ManagedEvidencePublicationTransactionSettlementError,
 ): ManagedEvidencePublicationApplicationServiceError {
-  return new ManagedEvidencePublicationApplicationServiceError(
-    error.reason,
-    error.code,
-    error.reason,
-  );
+  return new ManagedEvidencePublicationApplicationServiceError(error.reason, error.path, {
+    cause: error,
+  });
 }
 
 /** 中止也在这里带上发布效果的权威（unchanged / recoverable / current），调用方据此决定是否 recover。 */
@@ -285,13 +258,15 @@ function contextualizeFailure(
     error instanceof ManagedEvidencePublicationTransactionSettlementError
       ? settlementFailure(error)
       : error instanceof OperationAbortedError
-        ? new ManagedEvidencePublicationApplicationServiceError("aborted", null, error.reason)
+        ? new ManagedEvidencePublicationApplicationServiceError("aborted", "$signal", {
+            cause: error,
+          })
         : error;
   if (mapped instanceof ManagedEvidencePublicationApplicationServiceError) {
     return new ManagedEvidencePublicationApplicationServiceError(
       mapped.reason,
-      mapped.causeCode,
-      mapped.causeReason,
+      mapped.path,
+      mapped.cause === undefined ? undefined : { cause: mapped.cause },
       publicationAuthority,
     );
   }
@@ -331,7 +306,7 @@ async function openSourceRoot(
     );
   } catch (error: unknown) {
     if (error instanceof ManagedEvidenceConfiguredSourceRootError) {
-      fail("source-root", error);
+      fail("source-root", "$sourceRoot", error);
     }
     throw error;
   }
@@ -341,11 +316,15 @@ async function closeSourceRoot(root: RootedDirectory): Promise<void> {
   try {
     await root.close();
   } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) fail("source-root", error);
+    if (error instanceof RootedDirectoryError) fail("source-root", "$sourceRoot", error);
     throw error;
   }
 }
 
+/**
+ * 暂存树物化失败：物化器报的恢复需求原样是恢复需求；其余失败（物化器自己的，或它下面 journal、
+ * payload、资源合同等任何模块的）都是暂存树没能安全完成。
+ */
 async function materializeStage(
   sourceRoot: RootedDirectory | null,
   demandRoot: RootedDirectory,
@@ -360,12 +339,13 @@ async function materializeStage(
       signal === undefined ? undefined : { signal },
     );
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationStageMaterializationError) {
-      if (error.reason === "recovery-required") {
-        fail("recovery-required", error);
-      }
-      fail("stage", error);
+    if (
+      error instanceof ManagedEvidencePublicationStageMaterializationError &&
+      error.reason === "recovery-required"
+    ) {
+      fail("recovery-required", "$stage", error);
     }
+    if (error instanceof ModuleError) fail("stage", "$stage", error);
     throw error;
   }
 }
@@ -381,7 +361,7 @@ async function readConfig(
     );
   } catch (error: unknown) {
     if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      fail("config", error);
+      fail("config", "$config", error);
     }
     throw error;
   }
@@ -397,7 +377,7 @@ async function openRecoveryRoots(
   let demandRoot: RootedDirectory | undefined;
   try {
     ledgerRoot = await RootedDirectory.open(config.ledgerRoot, "$ledgerRoot");
-    if (ledgerRoot.absolutePath !== config.ledgerRoot) fail("config");
+    if (ledgerRoot.absolutePath !== config.ledgerRoot) fail("config", "$ledgerRoot");
     demandRoot = await openDemandOperationRoot(workspaceRoot, demandId);
     return Object.freeze({ config, demandRoot, ledgerRoot });
   } catch (error: unknown) {
@@ -421,7 +401,7 @@ async function openRecoveryRoots(
     if (error instanceof DemandOperationAuthorityContextError) {
       mapContextError(error);
     }
-    if (error instanceof RootedDirectoryError) fail("demand", error);
+    if (error instanceof RootedDirectoryError) fail("demand", "$demandRoot", error);
     throw error;
   }
 }
@@ -438,7 +418,7 @@ async function closeRecoveryRoots(roots: Readonly<RecoveryRoots>): Promise<void>
   } catch (error: unknown) {
     if (failure === undefined) failure = error;
   }
-  if (failure !== undefined) fail("demand", failure);
+  if (failure !== undefined) fail("demand", "$demandRoot", failure);
 }
 
 export class ManagedEvidencePublicationApplicationService {
@@ -459,7 +439,7 @@ export class ManagedEvidencePublicationApplicationService {
   ): Promise<Readonly<ManagedEvidencePublicationCompletionResult>> {
     assertNotAborted(options.signal);
     if (computeManagedEvidencePublicationTransactionDigest(transaction) !== transactionDigest) {
-      fail("transaction");
+      fail("transaction", "$transaction");
     }
     let context: Readonly<DemandOperationAuthorityContext> | undefined;
     let sourceRoot: RootedDirectory | null | undefined;
@@ -520,13 +500,11 @@ export class ManagedEvidencePublicationApplicationService {
             options.signal === undefined ? undefined : { signal: options.signal },
           );
         } catch (error: unknown) {
-          if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-            mapStoreError(error);
-          }
+          if (error instanceof ModuleError) mapStoreError(error);
           throw error;
         }
         publicationAuthority = "recoverable";
-        if (stored.transactionDigest !== transactionDigest) fail("transaction");
+        if (stored.transactionDigest !== transactionDigest) fail("transaction", "$transaction");
         await materializeStage(sourceRoot, context.demandRoot, transaction, options.signal);
         if (sourceRoot !== null) await closeSourceRoot(sourceRoot);
         sourceRoot = undefined;
@@ -572,8 +550,8 @@ export class ManagedEvidencePublicationApplicationService {
             error instanceof DemandOperationAuthorityContextError
               ? new ManagedEvidencePublicationApplicationServiceError(
                   "demand",
-                  error.code,
-                  error.reason,
+                  "$demand",
+                  { cause: error },
                   publicationAuthority,
                 )
               : error;
@@ -581,7 +559,7 @@ export class ManagedEvidencePublicationApplicationService {
       }
     }
     if (failure !== undefined) throw failure;
-    if (result === undefined) fail("operation-failure");
+    if (result === undefined) fail("operation-failure", "$result");
     return result;
   }
 
@@ -614,9 +592,7 @@ export class ManagedEvidencePublicationApplicationService {
           options.signal === undefined ? undefined : { signal: options.signal },
         );
       } catch (error: unknown) {
-        if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-          mapStoreError(error);
-        }
+        if (error instanceof ModuleError) mapStoreError(error);
         throw error;
       }
       if (stored !== null) {
@@ -640,7 +616,7 @@ export class ManagedEvidencePublicationApplicationService {
         publicationAuthority = "current";
       } else {
         publicationAuthority = "recoverable";
-        if (stored.transaction.manifest.demandId !== demandId) fail("journal");
+        if (stored.transaction.manifest.demandId !== demandId) fail("journal", "$journal");
         const authority = await loadManagedEvidencePublicationTransactionAuthority(
           roots.demandRoot,
           roots.ledgerRoot,
@@ -650,7 +626,7 @@ export class ManagedEvidencePublicationApplicationService {
           authority.inventory.managedEvidence.publication?.transactionDigest !==
           stored.transactionDigest
         ) {
-          fail("closure");
+          fail("closure", "$demandRoot");
         }
         await assertConfigCurrent(this.#workspaceRoot, roots.config, options.signal);
         const existing = await findManagedEvidencePublicationCommit(
@@ -664,7 +640,7 @@ export class ManagedEvidencePublicationApplicationService {
         const physicalState = authority.inventory.managedEvidence.publication?.physicalState;
         if (existing === null && targetSelector !== undefined) {
           // Event selector存在却找不到Transaction绑定的Commit，不能把stage当作可回滚事实。
-          fail("recovery-required");
+          fail("recovery-required", "$event");
         }
         if (existing !== null) {
           const completion = await completeManagedEvidencePublicationTransaction(
@@ -760,7 +736,7 @@ export class ManagedEvidencePublicationApplicationService {
       }
     }
     if (failure !== undefined) throw failure;
-    if (result === undefined) fail("operation-failure");
+    if (result === undefined) fail("operation-failure", "$result");
     return result;
   }
 }

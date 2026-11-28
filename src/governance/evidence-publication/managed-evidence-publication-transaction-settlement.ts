@@ -1,4 +1,5 @@
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   DurableDirectoryTreeCandidateError,
   inspectDirectoryTreeCandidate,
@@ -14,20 +15,13 @@ import {
   type DemandEventSourcingCommandResult,
   executeDemandEventSourcingCommand,
 } from "../demand/event-sourcing/demand-event-sourcing-command-handler.js";
+import { DemandEventSourcingRepository } from "../demand/event-sourcing/demand-event-sourcing-repository.js";
 import {
-  DemandEventSourcingRepository,
-  DemandEventSourcingRepositoryError,
-} from "../demand/event-sourcing/demand-event-sourcing-repository.js";
-import {
-  DemandEventSourcingRootAuthorityError,
   type LoadedDemandEventSourcingRootAuthority,
   loadDemandEventSourcingRootAuthority,
   loadDemandEventSourcingRootAuthorityDuringManagedEvidencePublication,
 } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
-import {
-  DemandEventSourcingUpcasterError,
-  upcastDemandEventSourcingStoredEvent,
-} from "../demand/event-sourcing/demand-event-sourcing-upcaster.js";
+import { upcastDemandEventSourcingStoredEvent } from "../demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import type {
   DemandEventStreamCommit,
   DemandEventStreamCommitWriter,
@@ -51,7 +45,6 @@ import {
   retireManagedEvidencePublicationTransactionJournal,
   type StoredManagedEvidencePublicationTransaction,
 } from "../demand/managed-evidence/managed-evidence-publication-transaction-store.js";
-import { ownString } from "../../foundation/data/own-string.js";
 
 /**
  * Wakeflow Governance / Evidence Publication：已耐久Publication Transaction的不可逆边界结算。
@@ -80,46 +73,14 @@ export type ManagedEvidencePublicationTransactionSettlementErrorReason =
   | "closure"
   | "recovery-required";
 
-const ERROR_MESSAGES = {
-  journal: "Managed evidence publication settlement journal is unavailable or conflicting.",
-  "event-sourcing": "Managed evidence publication settlement Event is invalid or conflicting.",
-  final: "Managed evidence publication settlement final record is invalid or conflicting.",
-  closure: "Managed evidence publication settlement cannot prove its Demand root closure.",
-  "recovery-required": "Managed evidence publication settlement requires explicit recovery.",
-} as const satisfies Readonly<
-  Record<ManagedEvidencePublicationTransactionSettlementErrorReason, string>
->;
-
 /** Event/final/journal结算无法安全确定时的稳定、脱敏错误。 */
-export class ManagedEvidencePublicationTransactionSettlementError extends Error {
-  override readonly name = "ManagedEvidencePublicationTransactionSettlementError";
-  readonly code = "wakeflow-managed-evidence-publication-transaction-settlement" as const;
-  readonly reason: ManagedEvidencePublicationTransactionSettlementErrorReason;
-  readonly causeCode: string | null;
-  readonly causeReason: string | null;
-
-  constructor(
-    reason: ManagedEvidencePublicationTransactionSettlementErrorReason,
-    causeCode: string | null = null,
-    causeReason: string | null = null,
-  ) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-    this.causeCode = causeCode;
-    this.causeReason = causeReason;
-  }
+export class ManagedEvidencePublicationTransactionSettlementError extends ModuleError<ManagedEvidencePublicationTransactionSettlementErrorReason> {
+  static override readonly code = "wakeflow-managed-evidence-publication-transaction-settlement";
 }
 
-function fail(
-  reason: ManagedEvidencePublicationTransactionSettlementErrorReason,
-  cause?: unknown,
-): never {
-  throw new ManagedEvidencePublicationTransactionSettlementError(
-    reason,
-    ownString(cause, "code"),
-    ownString(cause, "reason"),
-  );
-}
+const fail: Fail<ManagedEvidencePublicationTransactionSettlementErrorReason> = failWith(
+  ManagedEvidencePublicationTransactionSettlementError,
+);
 
 function assertCommitRelation(
   commit: Readonly<DemandEventStreamCommit>,
@@ -138,34 +99,33 @@ function assertCommitRelation(
     storedEvent === undefined ||
     storedEvent.eventId !== expected.eventId
   ) {
-    fail("event-sourcing");
+    fail("event-sourcing", "$event");
   }
-  try {
-    const event = upcastDemandEventSourcingStoredEvent(storedEvent);
-    if (
-      event.eventType !== "evidence.managed-evidence-recorded" ||
-      renderManagedEvidenceManifest(event.data.manifest) !==
-        renderManagedEvidenceManifest(transaction.manifest)
-    ) {
-      fail("event-sourcing");
-    }
-  } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingUpcasterError) {
-      fail("event-sourcing", error);
-    }
-    throw error;
+  // 升级失败原样上抛：两个调用方的结算把它和事件存储的其他失败一样报成 event-sourcing。
+  const event = upcastDemandEventSourcingStoredEvent(storedEvent);
+  if (
+    event.eventType !== "evidence.managed-evidence-recorded" ||
+    renderManagedEvidenceManifest(event.data.manifest) !==
+      renderManagedEvidenceManifest(transaction.manifest)
+  ) {
+    fail("event-sourcing", "$event");
   }
 }
 
-function mapRootAuthorityError(error: DemandEventSourcingRootAuthorityError): never {
-  fail("closure", error);
+/** 加载 Demand 根权威失败（权威自己的，或它下面任何模块的）：闭包无法证明。 */
+function mapRootAuthorityError(error: ModuleError<string>): never {
+  fail("closure", "$demandRoot", error);
 }
 
-function mapStoreError(error: ManagedEvidencePublicationTransactionStoreError): never {
-  if (error.reason === "recovery-required") {
-    fail("recovery-required", error);
+/** journal 退休失败：Store 报的恢复需求原样是恢复需求；其余失败（含 Store 下面任何模块的）是 journal。 */
+function mapStoreError(error: ModuleError<string>): never {
+  if (
+    error instanceof ManagedEvidencePublicationTransactionStoreError &&
+    error.reason === "recovery-required"
+  ) {
+    fail("recovery-required", "$journal", error);
   }
-  fail("journal", error);
+  fail("journal", "$journal", error);
 }
 
 /** 读取journal仍存在时的完整Demand事务期Authority。 */
@@ -184,9 +144,7 @@ export async function loadManagedEvidencePublicationTransactionAuthority(
       },
     );
   } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingRootAuthorityError) {
-      mapRootAuthorityError(error);
-    }
+    if (error instanceof ModuleError) mapRootAuthorityError(error);
     throw error;
   }
 }
@@ -207,9 +165,7 @@ export async function loadManagedEvidencePublicationHealthyAuthority(
       },
     );
   } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingRootAuthorityError) {
-      mapRootAuthorityError(error);
-    }
+    if (error instanceof ModuleError) mapRootAuthorityError(error);
     throw error;
   }
 }
@@ -241,12 +197,14 @@ export async function appendManagedEvidencePublicationEvent(
     if (error instanceof ManagedEvidencePublicationTransactionSettlementError) {
       throw error;
     }
-    if (error instanceof DemandEventSourcingCommandHandlerError) {
-      if (error.reason === "concurrency-conflict") {
-        fail("recovery-required", error);
-      }
-      fail("event-sourcing", error);
+    if (
+      error instanceof DemandEventSourcingCommandHandlerError &&
+      error.reason === "concurrency-conflict"
+    ) {
+      fail("recovery-required", "$event", error);
     }
+    // 追加或升级读回失败（命令处理器自己的，或它下面任何模块的）：Event 无效或冲突。
+    if (error instanceof ModuleError) fail("event-sourcing", "$event", error);
     throw error;
   }
 }
@@ -268,9 +226,8 @@ export async function findManagedEvidencePublicationCommit(
     if (error instanceof ManagedEvidencePublicationTransactionSettlementError) {
       throw error;
     }
-    if (error instanceof DemandEventSourcingRepositoryError) {
-      fail("event-sourcing", error);
-    }
+    // 查找或升级读回失败（仓库自己的，或它下面任何模块的）：Event 无效或冲突。
+    if (error instanceof ModuleError) fail("event-sourcing", "$event", error);
     throw error;
   }
 }
@@ -287,12 +244,14 @@ async function publishFinal(
       signal === undefined ? undefined : { signal },
     );
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationRecordPublisherError) {
-      if (error.reason === "commit-uncertain" || error.reason === "durability-failure") {
-        fail("recovery-required", error);
-      }
-      fail("final", error);
+    if (
+      error instanceof ManagedEvidencePublicationRecordPublisherError &&
+      (error.reason === "commit-uncertain" || error.reason === "durability-failure")
+    ) {
+      fail("recovery-required", "$final", error);
     }
+    // 发布失败（发布器自己的，或它下面 journal、资源合同等任何模块的）：final 无法安全完成。
+    if (error instanceof ModuleError) fail("final", "$final", error);
     throw error;
   }
 }
@@ -315,9 +274,7 @@ async function retireJournal(
       signal === undefined ? undefined : { signal },
     );
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-      mapStoreError(error);
-    }
+    if (error instanceof ModuleError) mapStoreError(error);
     throw error;
   }
 }
@@ -332,7 +289,7 @@ export async function completeManagedEvidencePublicationTransaction(
 ): Promise<Readonly<ManagedEvidencePublicationTransactionCompletion>> {
   const transaction = stored.transaction;
   const commit = await findManagedEvidencePublicationCommit(demandRoot, transaction, signal);
-  if (commit === null) fail("recovery-required");
+  if (commit === null) fail("recovery-required", "$event");
   const beforeFinal = await loadManagedEvidencePublicationTransactionAuthority(
     demandRoot,
     ledgerRoot,
@@ -342,7 +299,7 @@ export async function completeManagedEvidencePublicationTransaction(
     beforeFinal.inventory.managedEvidence.publication?.transactionDigest !==
     stored.transactionDigest
   ) {
-    fail("closure");
+    fail("closure", "$demandRoot");
   }
   const record = await publishFinal(demandRoot, transaction, signal);
   const finalAuthority = await loadManagedEvidencePublicationTransactionAuthority(
@@ -355,7 +312,7 @@ export async function completeManagedEvidencePublicationTransaction(
     finalAuthority.inventory.managedEvidence.publication.transactionDigest !==
       stored.transactionDigest
   ) {
-    fail("closure");
+    fail("closure", "$demandRoot");
   }
   await retireJournal(demandRoot, stored, signal);
   const loaded = await loadManagedEvidencePublicationHealthyAuthority(
@@ -392,7 +349,7 @@ export async function retireStaleManagedEvidencePublicationTransaction(
     targetSelector !== undefined ||
     (await findManagedEvidencePublicationCommit(demandRoot, stored.transaction, signal)) !== null
   ) {
-    fail("recovery-required");
+    fail("recovery-required", "$event");
   }
   const plan = deriveManagedEvidencePublicationRecordTreePlan(stored.transaction);
   let candidateRetirement: Readonly<DirectoryTreeCandidateRetirementReceipt>;
@@ -405,7 +362,7 @@ export async function retireStaleManagedEvidencePublicationTransaction(
     );
   } catch (error: unknown) {
     if (error instanceof DurableDirectoryTreeCandidateRetirementError) {
-      fail("recovery-required", error);
+      fail("recovery-required", "$stage", error);
     }
     throw error;
   }
@@ -415,7 +372,7 @@ export async function retireStaleManagedEvidencePublicationTransaction(
     signal,
   );
   if (current.inventory.managedEvidence.publication?.physicalState !== "absent") {
-    fail("closure");
+    fail("closure", "$demandRoot");
   }
   await retireJournal(demandRoot, stored, signal);
   const loaded = await loadManagedEvidencePublicationHealthyAuthority(
@@ -437,7 +394,7 @@ export async function loadCurrentManagedEvidencePublicationTransaction(
   signal: AbortSignal | undefined,
 ): Promise<Readonly<ManagedEvidencePublicationTransactionCompletion>> {
   if (computeManagedEvidencePublicationTransactionDigest(transaction) !== transactionDigest) {
-    fail("event-sourcing");
+    fail("event-sourcing", "$transaction");
   }
   const loaded = await loadManagedEvidencePublicationHealthyAuthority(
     demandRoot,
@@ -463,7 +420,7 @@ export async function loadCurrentManagedEvidencePublicationTransaction(
     loaded.identity.programId !== manifest.programId ||
     loaded.authorityDigest !== manifest.demandAuthorityDigest
   ) {
-    fail("closure");
+    fail("closure", "$demandRoot");
   }
   const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
   let finalRecord: Awaited<ReturnType<typeof inspectDirectoryTreeCandidate>>;
@@ -479,7 +436,7 @@ export async function loadCurrentManagedEvidencePublicationTransaction(
     );
   } catch (error: unknown) {
     if (error instanceof DurableDirectoryTreeCandidateError) {
-      fail("closure", error);
+      fail("closure", "$final", error);
     }
     throw error;
   }

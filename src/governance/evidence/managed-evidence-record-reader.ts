@@ -41,7 +41,6 @@ import {
 import {
   MANAGED_EVIDENCE_MANIFEST_FILE_NAME,
   MANAGED_EVIDENCE_PAYLOAD_DIRECTORY_NAME,
-  ManagedEvidenceResourcePathError,
   managedEvidenceRecordAddress,
 } from "./managed-evidence-resource-paths.js";
 
@@ -268,9 +267,8 @@ export async function loadManagedEvidenceRecord(
   try {
     address = managedEvidenceRecordAddress(evidenceId);
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceResourcePathError) {
-      fail("input", "$evidenceId", error);
-    }
+    // 纯计算：地址或它下面任何身份解析的失败都是同一个输入错误。
+    if (error instanceof ModuleError) fail("input", "$evidenceId", error);
     throw error;
   }
   const before = await readRecordRoot(

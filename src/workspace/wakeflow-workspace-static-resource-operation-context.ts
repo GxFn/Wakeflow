@@ -4,7 +4,6 @@ import {
   admitWakeflowResourceOperation,
   type WakeflowResourceOperation,
   type WakeflowResourceOperationRecipe,
-  WakeflowResourceProcessingContractError,
 } from "../foundation/resource/resource-processing-contract.js";
 import {
   findWakeflowWorkspaceStaticResourceByDeclarationId,
@@ -67,15 +66,7 @@ export function createWakeflowWorkspaceStaticResourceOperationContext(
   if (selected === null) {
     fail("declaration-not-found", "$request.declarationId");
   }
-  let operation: Readonly<WakeflowResourceOperation>;
-  try {
-    operation = admitWakeflowResourceOperation(selected.processing, request.recipe);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowResourceProcessingContractError) {
-      fail("operation", "$request.recipe", error);
-    }
-    throw error;
-  }
+  const operation = admitWakeflowResourceOperation(selected.processing, request.recipe);
   return Object.freeze({
     kind: WAKEFLOW_WORKSPACE_STATIC_RESOURCE_OPERATION_CONTEXT_KIND,
     hostId: matrix.hostId,

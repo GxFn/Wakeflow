@@ -250,9 +250,8 @@ export async function recomposeWakeflowWorkspaceGitignore(
   }
 }
 
-export {
-  WakeflowGitignoreRecompositionError,
-  type WakeflowGitignoreRecompositionOptions,
-  type WakeflowGitignoreRecompositionReceipt,
-  type WakeflowGitignoreRecompositionRequest,
+export type {
+  WakeflowGitignoreRecompositionOptions,
+  WakeflowGitignoreRecompositionReceipt,
+  WakeflowGitignoreRecompositionRequest,
 } from "./wakeflow-gitignore-recomposition-contract.js";

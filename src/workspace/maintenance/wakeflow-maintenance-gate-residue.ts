@@ -1,5 +1,6 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
 import {
   DurableAtomicFileStageRecoveryError,
@@ -37,25 +38,13 @@ export interface WakeflowMaintenanceGateResidueRetirement {
 
 export type WakeflowMaintenanceGateResidueErrorReason = "changed" | "unretired";
 
-const ERROR_MESSAGES = {
-  changed: "Wakeflow maintenance gate residue changed after it was observed.",
-  unretired: "Wakeflow maintenance gate residue could not be retired.",
-} as const satisfies Readonly<Record<WakeflowMaintenanceGateResidueErrorReason, string>>;
-
-export class WakeflowMaintenanceGateResidueError extends Error {
-  override readonly name = "WakeflowMaintenanceGateResidueError";
-  readonly code = "wakeflow-maintenance-gate-residue" as const;
-  readonly reason: WakeflowMaintenanceGateResidueErrorReason;
-
-  constructor(reason: WakeflowMaintenanceGateResidueErrorReason) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-  }
+export class WakeflowMaintenanceGateResidueError extends ModuleError<WakeflowMaintenanceGateResidueErrorReason> {
+  static override readonly code = "wakeflow-maintenance-gate-residue";
 }
 
-function fail(reason: WakeflowMaintenanceGateResidueErrorReason): never {
-  throw new WakeflowMaintenanceGateResidueError(reason);
-}
+const fail: Fail<WakeflowMaintenanceGateResidueErrorReason> = failWith(
+  WakeflowMaintenanceGateResidueError,
+);
 
 interface Options {
   readonly signal?: AbortSignal;
@@ -107,18 +96,22 @@ export async function retireWakeflowMaintenanceGateResidue(
   options: Options = {},
 ): Promise<Readonly<WakeflowMaintenanceGateResidueRetirement>> {
   const current = await observe(root, options);
-  if (current === null || current.digest !== expected.digest) fail("changed");
+  if (current === null || current.digest !== expected.digest) fail("changed", "$residue");
   try {
     const receipt = await recoverDurableAtomicFileStagesInDirectory(
       root,
       WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF,
       options,
     );
-    if (receipt.activeStageCount !== 0 || receipt.unknownStageCount !== 0) fail("unretired");
+    if (receipt.activeStageCount !== 0 || receipt.unknownStageCount !== 0) {
+      fail("unretired", "$transactions");
+    }
     return Object.freeze({ stagesRetired: receipt.retiredStageCount });
   } catch (error: unknown) {
     if (error instanceof WakeflowMaintenanceGateResidueError) throw error;
-    if (error instanceof DurableAtomicFileStageRecoveryError) fail("unretired");
+    if (error instanceof DurableAtomicFileStageRecoveryError) {
+      fail("unretired", "$transactions", error);
+    }
     throw error;
   }
 }

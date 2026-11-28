@@ -432,16 +432,18 @@ export async function ensureWakeflowWindowRuntimeSkeleton(
       if (inspection.status !== "missing") continue;
       // A registration may publish after the missing observation. Skeleton repair only
       // creates: it must never reinterpret the new document as stale and replace it.
-      await createFileAtomically(rootValue, target.resourceRef, encodeUtf8(target.document), {
-        mode: WAKEFLOW_WINDOW_RUNTIME_PROJECTION_FILE_MODE,
-        ...(signal === undefined ? {} : { signal }),
-      });
+      await createFileAtomically(
+        rootValue,
+        target.resourceRef,
+        encodeUtf8(target.document, "$projection"),
+        {
+          mode: WAKEFLOW_WINDOW_RUNTIME_PROJECTION_FILE_MODE,
+          ...(signal === undefined ? {} : { signal }),
+        },
+      );
     } catch (error: unknown) {
       if (error instanceof DurableAtomicFileWriteError) {
         if (error.reason === "target-exists") continue;
-        failWindowRuntimeProjection("effect", "$projection", error);
-      }
-      if (isWakeflowError(error)) {
         failWindowRuntimeProjection("effect", "$projection", error);
       }
       throw error;

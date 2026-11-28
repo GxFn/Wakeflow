@@ -11,10 +11,7 @@ import {
   RootedDirectoryError,
 } from "../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../foundation/node/abort-signal.js";
-import {
-  admitWakeflowResourceOperation,
-  WakeflowResourceProcessingContractError,
-} from "../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../foundation/resource/resource-processing-contract.js";
 import { WORK_CLAIMS_ROOT_REF } from "../kernel/layout.js";
 import {
   privateWorkspaceDirectoryDeclaration,
@@ -149,9 +146,6 @@ async function materializeDeclaredDirectory(
     const target = result.segments.find((entry) => entry.resourcePath === ref);
     return target?.disposition === "created";
   } catch (error: unknown) {
-    if (error instanceof WakeflowResourceProcessingContractError) {
-      fail("authority", "$declarations", error);
-    }
     if (error instanceof DurableDirectoryMaterializationError) {
       if (error.reason === "root-scope") fail("root-scope", "$root", error);
       fail("operation-failure", `$layout/${ref}`, error);

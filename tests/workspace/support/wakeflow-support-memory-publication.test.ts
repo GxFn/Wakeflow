@@ -1,4 +1,4 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, rejects } from "node:assert/strict";
 import {
   mkdirSync,
   mkdtempSync,
@@ -19,16 +19,13 @@ import {
 } from "../../../src/configuration/wakeflow-config.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { createWakeflowManagedSupportResourceCatalog } from "../../../src/workspace/support/wakeflow-managed-support-resource-catalog.js";
 import { materializeWakeflowManagedSupportRoot } from "../../../src/workspace/support/wakeflow-managed-support-root-materialization.js";
 import { createWakeflowSupportMemoryAuthority } from "../../../src/workspace/support/wakeflow-support-memory-authority.js";
-import {
-  publishWakeflowSupportMemory,
-  WakeflowSupportMemoryPublicationError,
-} from "../../../src/workspace/support/wakeflow-support-memory-publication.js";
-import type { WakeflowSupportMemoryPublicationErrorReason } from "../../../src/workspace/support/wakeflow-support-memory-publication-contract.js";
+import { publishWakeflowSupportMemory } from "../../../src/workspace/support/wakeflow-support-memory-publication.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
@@ -100,25 +97,6 @@ function request(
   });
 }
 
-async function expectPublicationError(
-  action: () => Promise<unknown>,
-  reason: WakeflowSupportMemoryPublicationErrorReason,
-  pathValue: string,
-): Promise<void> {
-  let caught: unknown;
-  try {
-    await action();
-  } catch (error: unknown) {
-    caught = error;
-  }
-  equal(caught instanceof WakeflowSupportMemoryPublicationError, true);
-  if (caught instanceof WakeflowSupportMemoryPublicationError) {
-    equal(caught.code, "wakeflow-support-memory-publication");
-    equal(caught.reason, reason);
-    equal(caught.path, pathValue);
-  }
-}
-
 test("Support memory publication atomically creates once and stays current", async (t) => {
   const workspace = await fixture(t);
   const desired = config("en");
@@ -176,15 +154,16 @@ test("Support memory publication preserves unknown whole-file bytes", async (t) 
   const desired = config("en");
   const unknown = Buffer.from("# User-owned unknown file\n");
   writeFileSync(workspace.memoryPath, unknown, { mode: 0o644 });
-  await expectPublicationError(
+  // 提交之前的检查失败原样穿出（检查自己的原因由检查的测试钉住）；执行它的维护步骤把任何模块失败
+  // 当作这一步失败。这里要的是：拒绝了，而且一个字节都没动。
+  await rejects(
     () =>
       publishWakeflowSupportMemory(
         workspace.workspaceRoot,
         workspace.supportRoot,
         request(desired, desired),
       ),
-    "source-invalid",
-    "$source",
+    (error: unknown) => error instanceof ModuleError,
   );
   deepEqual(readFileSync(workspace.memoryPath), unknown);
   equal(

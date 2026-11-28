@@ -11,10 +11,7 @@ import {
   parsePlainRecord,
 } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
-import {
-  createWakeflowGitignoreBodyAuthority,
-  WakeflowGitignoreBodyAuthorityError,
-} from "../managed-integration/wakeflow-gitignore-body-authority.js";
+import { createWakeflowGitignoreBodyAuthority } from "../managed-integration/wakeflow-gitignore-body-authority.js";
 import {
   createWakeflowWorkspaceStaticResourceMatrix,
   WakeflowWorkspaceStaticResourceMatrixError,
@@ -22,7 +19,6 @@ import {
 import {
   parseWakeflowWorkspaceHostResourceProfile,
   type WakeflowWorkspaceHostResourceProfile,
-  WakeflowWorkspaceHostResourceProfileError,
 } from "../workspace-host-resource-profile.js";
 
 /** 静态物化 preview 的闭合词汇、请求准入与稳定错误合同。 */
@@ -147,40 +143,11 @@ export function parseWakeflowStaticMaterializationHostProfiles(
 ): Readonly<
   Pick<WakeflowStaticMaterializationPreviewRequest, "currentHostProfile" | "hostProfiles">
 > {
-  let currentHostProfile: Readonly<WakeflowWorkspaceHostResourceProfile>;
-  try {
-    currentHostProfile = parseWakeflowWorkspaceHostResourceProfile(currentHostProfileValue);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-      failWakeflowStaticMaterializationPreview("profile", "$request.currentHostProfile", error);
-    }
-    throw error;
-  }
-  const parsedProfiles = hostProfileValues.map((profile, index) => {
-    try {
-      return parseWakeflowWorkspaceHostResourceProfile(profile);
-    } catch (error: unknown) {
-      if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-        failWakeflowStaticMaterializationPreview(
-          "profile",
-          `$request.hostProfiles/${index}`,
-          error,
-        );
-      }
-      throw error;
-    }
-  });
-  try {
-    createWakeflowGitignoreBodyAuthority(parsedProfiles);
-  } catch (error: unknown) {
-    if (
-      error instanceof WakeflowGitignoreBodyAuthorityError ||
-      error instanceof WakeflowWorkspaceStaticResourceMatrixError
-    ) {
-      failWakeflowStaticMaterializationPreview("profile", "$request.hostProfiles", error);
-    }
-    throw error;
-  }
+  const currentHostProfile = parseWakeflowWorkspaceHostResourceProfile(currentHostProfileValue);
+  const parsedProfiles = hostProfileValues.map((profile) =>
+    parseWakeflowWorkspaceHostResourceProfile(profile),
+  );
+  createWakeflowGitignoreBodyAuthority(parsedProfiles);
   const matching = parsedProfiles.find((profile) => profile.hostId === currentHostProfile.hostId);
   if (matching === undefined || !sameStaticResourceMatrix(matching, currentHostProfile)) {
     failWakeflowStaticMaterializationPreview("profile", "$request.currentHostProfile");

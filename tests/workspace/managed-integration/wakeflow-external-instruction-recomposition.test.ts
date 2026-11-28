@@ -20,6 +20,7 @@ import {
   parseWakeflowConfig,
 } from "../../../src/configuration/wakeflow-config.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
@@ -32,11 +33,7 @@ import {
   WakeflowExternalInstructionInspectionError,
   type WakeflowExternalInstructionInspectionErrorReason,
 } from "../../../src/workspace/managed-integration/wakeflow-external-instruction-inspection.js";
-import {
-  recomposeWakeflowExternalInstruction,
-  WakeflowExternalInstructionRecompositionError,
-  type WakeflowExternalInstructionRecompositionErrorReason,
-} from "../../../src/workspace/managed-integration/wakeflow-external-instruction-recomposition.js";
+import { recomposeWakeflowExternalInstruction } from "../../../src/workspace/managed-integration/wakeflow-external-instruction-recomposition.js";
 import { recomposeWakeflowManagedTextEnvelope } from "../../../src/workspace/managed-integration/wakeflow-managed-text-envelope.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -100,23 +97,12 @@ function request(
   });
 }
 
-async function expectRecompositionError(
-  action: () => Promise<unknown>,
-  reason: WakeflowExternalInstructionRecompositionErrorReason,
-  pathValue: string,
-): Promise<void> {
-  let caught: unknown;
-  try {
-    await action();
-  } catch (error: unknown) {
-    caught = error;
-  }
-  equal(caught instanceof WakeflowExternalInstructionRecompositionError, true);
-  if (caught instanceof WakeflowExternalInstructionRecompositionError) {
-    equal(caught.code, "wakeflow-external-instruction-recomposition");
-    equal(caught.reason, reason);
-    equal(caught.path, pathValue);
-  }
+/**
+ * 重组把请求、正文权威与通用托管块文件 owner 的失败原样穿出，不再改名；执行它的维护步骤把任何模块失败
+ * 当作这一步失败（带操作标识）。这里只断言它拒绝了，原因由检查（`expectInspectionError`）钉住。
+ */
+async function expectRecompositionRefused(action: () => Promise<unknown>): Promise<void> {
+  await rejects(action, (error: unknown) => error instanceof ModuleError);
 }
 
 async function expectInspectionError(
@@ -226,10 +212,8 @@ test("external instruction recomposition replaces only an admitted render and ne
   const workspace = await fixture(t, source);
 
   // 没有可准入的前序渲染时，现有托管正文是未知正文。
-  await expectRecompositionError(
-    () => recomposeWakeflowExternalInstruction(workspace.root, request(null, desired)),
-    "source-invalid",
-    "$source",
+  await expectRecompositionRefused(() =>
+    recomposeWakeflowExternalInstruction(workspace.root, request(null, desired)),
   );
   await expectInspectionError(
     () => inspectWakeflowExternalInstruction(workspace.root, request(null, desired)),
@@ -240,10 +224,8 @@ test("external instruction recomposition replaces only an admitted render and ne
 
   // owner-managed 的前序 Config 同样没有前序渲染。
   const ownerManaged = parseWakeflowConfig(createMinimalWakeflowConfig());
-  await expectRecompositionError(
-    () => recomposeWakeflowExternalInstruction(workspace.root, request(ownerManaged, desired)),
-    "source-invalid",
-    "$source",
+  await expectRecompositionRefused(() =>
+    recomposeWakeflowExternalInstruction(workspace.root, request(ownerManaged, desired)),
   );
 
   const replaced = await recomposeWakeflowExternalInstruction(
@@ -259,10 +241,8 @@ test("external instruction recomposition replaces only an admitted render and ne
   // 受管区域内的原地改动破坏 envelope 摘要：按 envelope 拒绝，绝不覆盖。
   const tampered = finalBytes.toString("utf8").replace("### 安全边界", "### 安全边界（用户改动）");
   writeFileSync(workspace.instructionPath, tampered);
-  await expectRecompositionError(
-    () => recomposeWakeflowExternalInstruction(workspace.root, request(desired, desired)),
-    "source-invalid",
-    "$source",
+  await expectRecompositionRefused(() =>
+    recomposeWakeflowExternalInstruction(workspace.root, request(desired, desired)),
   );
   await expectInspectionError(
     () => inspectWakeflowExternalInstruction(workspace.root, request(desired, desired)),
@@ -288,10 +268,8 @@ test("external instruction recomposition replaces only an admitted render and ne
     "unknown-managed-body",
     "$source",
   );
-  await expectRecompositionError(
-    () => recomposeWakeflowExternalInstruction(workspace.root, request(desired, desired)),
-    "source-invalid",
-    "$source",
+  await expectRecompositionRefused(() =>
+    recomposeWakeflowExternalInstruction(workspace.root, request(desired, desired)),
   );
 });
 
@@ -300,10 +278,8 @@ test("external instruction recomposition rejects unsafe sources, foreign targets
   const linked = await fixture(t);
   writeFileSync(path.join(linked.absolutePath, "real.md"), "# Elsewhere\n");
   symlinkSync("real.md", linked.instructionPath);
-  await expectRecompositionError(
-    () => recomposeWakeflowExternalInstruction(linked.root, request(null, desired)),
-    "source-invalid",
-    "$source",
+  await expectRecompositionRefused(() =>
+    recomposeWakeflowExternalInstruction(linked.root, request(null, desired)),
   );
   await expectInspectionError(
     () => inspectWakeflowExternalInstruction(linked.root, request(null, desired)),
@@ -313,22 +289,17 @@ test("external instruction recomposition rejects unsafe sources, foreign targets
 
   const directory = await fixture(t);
   mkdirSync(directory.instructionPath);
-  await expectRecompositionError(
-    () => recomposeWakeflowExternalInstruction(directory.root, request(null, desired)),
-    "source-invalid",
-    "$source",
+  await expectRecompositionRefused(() =>
+    recomposeWakeflowExternalInstruction(directory.root, request(null, desired)),
   );
 
   // 不在托管块政策里的 target 由正文权威拒绝（请求层的 target 关系检查已删，A-spec R9）。
   const plain = await fixture(t);
-  await expectRecompositionError(
-    () =>
-      recomposeWakeflowExternalInstruction(
-        plain.root,
-        request(null, parseWakeflowConfig(createMinimalWakeflowConfig())),
-      ),
-    "input",
-    "$target.repositoryId",
+  await expectRecompositionRefused(() =>
+    recomposeWakeflowExternalInstruction(
+      plain.root,
+      request(null, parseWakeflowConfig(createMinimalWakeflowConfig())),
+    ),
   );
   const controller = new AbortController();
   controller.abort();

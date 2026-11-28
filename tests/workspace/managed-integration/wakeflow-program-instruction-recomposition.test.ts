@@ -19,6 +19,7 @@ import {
   parseWakeflowConfig,
 } from "../../../src/configuration/wakeflow-config.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   issueDurableAtomicFileStageAddress,
   releaseDurableAtomicFileStageAddress,
@@ -33,10 +34,7 @@ import {
 } from "../../../src/kernel/workspace-locks.js";
 import { recomposeWakeflowManagedTextEnvelope } from "../../../src/workspace/managed-integration/wakeflow-managed-text-envelope.js";
 import { createWakeflowProgramInstructionBodyAuthority } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-body-authority.js";
-import {
-  recomposeWakeflowProgramInstruction,
-  WakeflowProgramInstructionRecompositionError,
-} from "../../../src/workspace/managed-integration/wakeflow-program-instruction-recomposition.js";
+import { recomposeWakeflowProgramInstruction } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-recomposition.js";
 import type { WakeflowProgramInstructionRecompositionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-recomposition-contract.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../../../src/workspace/wakeflow-workspace-static-resource-matrix.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
@@ -105,8 +103,8 @@ async function expectRecompositionError(
   } catch (error: unknown) {
     caught = error;
   }
-  equal(caught instanceof WakeflowProgramInstructionRecompositionError, true);
-  if (caught instanceof WakeflowProgramInstructionRecompositionError) {
+  equal(caught instanceof ModuleError, true);
+  if (caught instanceof ModuleError) {
     equal(caught.code, "wakeflow-program-instruction-recomposition");
     equal(caught.reason, reason);
     equal(caught.path, pathValue);

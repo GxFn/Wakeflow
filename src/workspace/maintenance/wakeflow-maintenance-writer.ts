@@ -1,9 +1,5 @@
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 
 /**
@@ -19,8 +15,8 @@ export interface WakeflowMaintenanceWriter {
   readonly manifestDigest: Sha256Digest;
 }
 
-/** 写者戳准入失败的稳定、脱敏错误；消费者映射成自己的 `input`。 */
-export class WakeflowMaintenanceWriterError extends ModuleError<"input"> {
+/** 写者戳准入失败的稳定、脱敏错误；意图解析原样穿出，读戳的 store 把任何失败当作没有戳。 */
+class WakeflowMaintenanceWriterError extends ModuleError<"input"> {
   static override readonly code = "wakeflow-maintenance-writer";
 
   constructor(path: string) {
@@ -38,13 +34,7 @@ export function parseWakeflowMaintenanceWriter(
   path = "$writer",
 ): Readonly<WakeflowMaintenanceWriter> | null {
   if (value === undefined || value === null) return null;
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) throw new WakeflowMaintenanceWriterError(path);
-    throw error;
-  }
+  const record = parsePlainRecord(value, path);
   const keys = Object.keys(record).sort();
   if (
     keys.length !== 2 ||
@@ -56,14 +46,6 @@ export function parseWakeflowMaintenanceWriter(
   ) {
     throw new WakeflowMaintenanceWriterError(path);
   }
-  let manifestDigest: Sha256Digest;
-  try {
-    manifestDigest = parseSha256Digest(record.manifestDigest, `${path}.manifestDigest`);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) {
-      throw new WakeflowMaintenanceWriterError(`${path}.manifestDigest`);
-    }
-    throw error;
-  }
+  const manifestDigest = parseSha256Digest(record.manifestDigest, `${path}.manifestDigest`);
   return Object.freeze({ version: record.version, manifestDigest });
 }

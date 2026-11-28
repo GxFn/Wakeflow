@@ -1,6 +1,5 @@
 import {
   parseWakeflowConfigPlacement,
-  WakeflowConfigError,
   type WakeflowConfigModel,
 } from "../../configuration/wakeflow-config.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
@@ -11,25 +10,18 @@ import {
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import {
   computeSha256Digest,
   parseSha256Digest,
   type Sha256Digest,
-  Sha256Error,
 } from "../../foundation/crypto/sha256.js";
 import {
-  DeterministicJsonDocumentError,
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
 } from "../../foundation/data/deterministic-json-document.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
@@ -143,35 +135,17 @@ const validateProjectionWire = createRuntimeJsonSchemaValidator<WindowRuntimePro
   [WAKEFLOW_SHA256_DIGEST_SCHEMA],
 );
 
-function typedId<Kind extends "program" | "window" | "surface" | "repository">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) failRecord("identity", path, error);
-    throw error;
-  }
-}
-
-function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) failRecord("digest", path, error);
-    throw error;
-  }
-}
-
 function logicalRoot(
   value: WindowRuntimeProjectionWire["logicalRoot"],
   role: WindowRuntimeProjectionWire["role"],
   programId: WakeflowDurableId<"program">,
 ): WakeflowWindowRuntimeLogicalRoot {
   if (value.kind === "program") {
-    const rootProgramId = typedId(value.programId, "program", "$/logicalRoot/programId");
+    const rootProgramId = parseWakeflowDurableIdOfKind(
+      value.programId,
+      "program",
+      "$/logicalRoot/programId",
+    );
     if (role !== "controller" || rootProgramId !== programId) {
       failRecord("relation", "$/logicalRoot");
     }
@@ -183,13 +157,21 @@ function logicalRoot(
     }
     return Object.freeze({
       kind: "support-surface",
-      surfaceId: typedId(value.surfaceId, "surface", "$/logicalRoot/surfaceId"),
+      surfaceId: parseWakeflowDurableIdOfKind(
+        value.surfaceId,
+        "surface",
+        "$/logicalRoot/surfaceId",
+      ),
     });
   }
   if (role !== "product") failRecord("relation", "$/logicalRoot");
   return Object.freeze({
     kind: "repository",
-    repositoryId: typedId(value.repositoryId, "repository", "$/logicalRoot/repositoryId"),
+    repositoryId: parseWakeflowDurableIdOfKind(
+      value.repositoryId,
+      "repository",
+      "$/logicalRoot/repositoryId",
+    ),
   });
 }
 
@@ -199,14 +181,7 @@ function configuredPlacement(value: string, role: WindowRuntimeProjectionWire["r
     return value;
   }
   if (role === "controller") failRecord("relation", "$/configuredPlacement");
-  try {
-    return parseWakeflowConfigPlacement(value, "$/configuredPlacement");
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigError) {
-      failRecord("placement", "$/configuredPlacement", error);
-    }
-    throw error;
-  }
+  return parseWakeflowConfigPlacement(value, "$/configuredPlacement");
 }
 
 function unregisteredPreflight(): WakeflowWindowRuntimeUnregisteredProjection["preflight"] {
@@ -261,35 +236,28 @@ function projectionBasis(
 export function parseWakeflowWindowRuntimeUnregisteredProjection(
   value: unknown,
 ): Readonly<WakeflowWindowRuntimeUnregisteredProjection> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$projection");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) failRecord("input", error.path, error);
-    throw error;
-  }
-  const validated = validateProjectionWire(json);
+  const validated = validateProjectionWire(parseJsonValue(value, "$projection"));
   if (!validated.ok) failRecord("schema", validated.path);
   const wire = validated.value;
-  const programId = typedId(wire.programId, "program", "$/programId");
-  const windowId = typedId(wire.windowId, "window", "$/windowId");
+  const programId = parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId");
+  const windowId = parseWakeflowDurableIdOfKind(wire.windowId, "window", "$/windowId");
   const root = logicalRoot(wire.logicalRoot, wire.role, programId);
   const placement = configuredPlacement(wire.configuredPlacement, wire.role);
   const expectedObservation = rootObservation(root, placement);
-  const actualObservationDigest = digest(
+  const actualObservationDigest = parseSha256Digest(
     wire.rootObservation.observationDigest,
     "$/rootObservation/observationDigest",
   );
   const sourceFingerprints = Object.freeze({
-    desiredTopologyDigest: digest(
+    desiredTopologyDigest: parseSha256Digest(
       wire.sourceFingerprints.desiredTopologyDigest,
       "$/sourceFingerprints/desiredTopologyDigest",
     ),
-    windowTopologyDigest: digest(
+    windowTopologyDigest: parseSha256Digest(
       wire.sourceFingerprints.windowTopologyDigest,
       "$/sourceFingerprints/windowTopologyDigest",
     ),
-    rootObservationDigest: digest(
+    rootObservationDigest: parseSha256Digest(
       wire.sourceFingerprints.rootObservationDigest,
       "$/sourceFingerprints/rootObservationDigest",
     ),
@@ -321,7 +289,7 @@ export function parseWakeflowWindowRuntimeUnregisteredProjection(
     preflight: unregisteredPreflight(),
     sourceFingerprints,
   } satisfies Omit<WakeflowWindowRuntimeUnregisteredProjection, "projectionDigest">;
-  const suppliedProjectionDigest = digest(wire.projectionDigest, "$/projectionDigest");
+  const suppliedProjectionDigest = parseSha256Digest(wire.projectionDigest, "$/projectionDigest");
   const expectedProjectionDigest = computeCanonicalJsonSha256Digest(projectionBasis(normalized));
   if (suppliedProjectionDigest !== expectedProjectionDigest) {
     failRecord("digest", "$/projectionDigest");
@@ -336,16 +304,9 @@ export function parseWakeflowWindowRuntimeUnregisteredProjection(
 export function parseWakeflowWindowRuntimeUnregisteredProjectionDocument(
   text: unknown,
 ): Readonly<WakeflowWindowRuntimeUnregisteredProjection> {
-  let value: JsonValue;
-  try {
-    value = parseDeterministicJsonDocument(text, "$windowRuntimeProjection");
-  } catch (error: unknown) {
-    if (error instanceof DeterministicJsonDocumentError) {
-      failRecord("representation", error.path, error);
-    }
-    throw error;
-  }
-  const projection = parseWakeflowWindowRuntimeUnregisteredProjection(value);
+  const projection = parseWakeflowWindowRuntimeUnregisteredProjection(
+    parseDeterministicJsonDocument(text, "$windowRuntimeProjection"),
+  );
   if (renderDeterministicJsonDocument(projection, "$windowRuntimeProjection") !== text) {
     failRecord("representation", "$windowRuntimeProjection");
   }

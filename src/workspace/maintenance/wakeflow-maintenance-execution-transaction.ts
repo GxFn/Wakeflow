@@ -14,6 +14,7 @@ import { ModuleError } from "../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import type { UuidV4Factory } from "../../foundation/identity/uuid-v4.js";
 import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
+import { WakeflowError } from "../../kernel/error.js";
 import { settleStagesOfDeadWritersStrictly } from "../../kernel/workspace-locks.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
 import {
@@ -24,7 +25,6 @@ import {
 import {
   createWakeflowMaintenanceExecutionIntent,
   reconstructWakeflowMaintenanceExecutionFromIntent,
-  WakeflowMaintenanceExecutionIntentError,
 } from "./wakeflow-maintenance-execution-intent.js";
 import {
   assertWakeflowMaintenanceExecutionIntentCapacity,
@@ -63,10 +63,8 @@ import {
   type WakeflowStaticMaterializationPreviewRequest,
   wakeflowStaticMaterializationActionUsesCurrentConfig,
 } from "./wakeflow-static-materialization-preview-contract.js";
-import {
-  executeWakeflowStaticMaterializationStep,
-  WakeflowStaticMaterializationStepExecutionError,
-} from "./wakeflow-static-materialization-step-executor.js";
+import { executeWakeflowStaticMaterializationStep } from "./wakeflow-static-materialization-step-executor.js";
+import { WakeflowWorkspaceCoreLayoutInspectionError } from "./wakeflow-workspace-core-layout-inspection.js";
 
 /**
  * Wakeflow Workspace / Maintenance：唯一 maintenance execution transaction。
@@ -381,7 +379,8 @@ async function executeStep(
       return receipt(step, executed.disposition, executed.observationDigest);
     } catch (error: unknown) {
       if (error instanceof OperationAbortedError) fail("aborted", "$signal", context.operationId);
-      if (error instanceof WakeflowStaticMaterializationStepExecutionError) {
+      // 步骤里的任何模块失败（以及步骤内 owner 抛出的公共错误）都是这一步失败，带上恢复要用的操作标识。
+      if (error instanceof ModuleError || error instanceof WakeflowError) {
         fail("step", `$step:${stepId}`, context.operationId);
       }
       throw error;
@@ -486,7 +485,7 @@ function gateOptions(
 }
 
 function mapGateError(
-  error: WakeflowMaintenanceGateError,
+  error: WakeflowMaintenanceGateError | WakeflowWorkspaceCoreLayoutInspectionError,
   operationId: WakeflowMaintenanceOperationId,
   persistentTransaction: boolean = false,
 ): never {
@@ -569,12 +568,7 @@ export async function executeWakeflowMaintenanceExecutionTransaction(
     );
     assertWakeflowMaintenanceExecutionIntentCapacity(intent);
   } catch (error: unknown) {
-    if (
-      error instanceof WakeflowMaintenanceExecutionIntentError ||
-      error instanceof WakeflowMaintenanceExecutionIntentStoreError
-    ) {
-      fail("intent", "$intent", null);
-    }
+    if (error instanceof ModuleError) fail("intent", "$intent", null);
     throw error;
   }
   const reconstructed = reconstructWakeflowMaintenanceExecutionFromIntent(intent);
@@ -631,7 +625,11 @@ export async function executeWakeflowMaintenanceExecutionTransaction(
     );
   } catch (error: unknown) {
     if (error instanceof WakeflowMaintenanceExecutionTransactionError) throw error;
-    if (error instanceof WakeflowMaintenanceGateError) {
+    // 门前与取得门之后的核心布局检查失败都是门失败（与门自己的 bootstrap-conflict 相同）。
+    if (
+      error instanceof WakeflowMaintenanceGateError ||
+      error instanceof WakeflowWorkspaceCoreLayoutInspectionError
+    ) {
       mapGateError(error, operationId);
     }
     if (error instanceof WakeflowMaintenanceExecutionIntentStoreError) {
@@ -749,7 +747,7 @@ export async function recoverWakeflowMaintenanceExecutionTransaction(
     try {
       reconstructed = reconstructWakeflowMaintenanceExecutionFromIntent(intentSource.intent);
     } catch (error: unknown) {
-      if (!(error instanceof WakeflowMaintenanceExecutionIntentError)) throw error;
+      if (!(error instanceof ModuleError)) throw error;
       // 意图读得进来，但本构建按它重算不出同一份计划：另一版制品写的就说出来，否则是意图本身坏了。
       failIfWrittenByAnotherArtifact(intentSource.intent.writer ?? null, writer, operationId);
       fail("intent", "$intent", operationId);

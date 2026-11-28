@@ -1,7 +1,6 @@
 import {
   computeWakeflowConfigDigest,
   parseWakeflowConfig,
-  WakeflowConfigError,
   type WakeflowConfigModel,
 } from "../../configuration/wakeflow-config.js";
 import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-config-document.js";
@@ -14,11 +13,7 @@ import {
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import type { WakeflowWorkspaceHostResourceProfile } from "../workspace-host-resource-profile.js";
@@ -29,29 +24,24 @@ import {
 import {
   parseWakeflowHostMaintenanceContribution,
   type WakeflowHostMaintenanceContribution,
-  WakeflowHostMaintenanceContributionError,
 } from "./wakeflow-host-maintenance-contribution.js";
 import {
   createWakeflowMaintenanceExecutionPlan,
   type WakeflowMaintenanceExecutionPlan,
-  WakeflowMaintenanceExecutionPlanError,
 } from "./wakeflow-maintenance-execution-plan.js";
 import {
   parseWakeflowMaintenanceOperationId,
   type WakeflowMaintenanceOperationId,
-  WakeflowMaintenanceOperationIdError,
   wakeflowMaintenanceIntentRef,
 } from "./wakeflow-maintenance-operation-id.js";
 import {
   parseWakeflowMaintenanceWriter,
   type WakeflowMaintenanceWriter,
-  WakeflowMaintenanceWriterError,
 } from "./wakeflow-maintenance-writer.js";
 import {
   parseWakeflowStaticMaterializationHostProfiles,
   parseWakeflowStaticMaterializationPreview,
   type WakeflowStaticMaterializationPreview,
-  WakeflowStaticMaterializationPreviewError,
   type WakeflowStaticMaterializationPreviewRequest,
   wakeflowStaticMaterializationActionUsesCurrentConfig,
 } from "./wakeflow-static-materialization-preview-contract.js";
@@ -114,82 +104,6 @@ const validateWire = createRuntimeJsonSchemaValidator<WakeflowMaintenanceExecuti
   [WAKEFLOW_CONFIG_SCHEMA, WAKEFLOW_SHA256_DIGEST_SCHEMA],
 );
 
-function normalizeConfig(value: unknown): WakeflowConfigModel {
-  try {
-    return parseWakeflowConfig(value);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigError) fail("config", error.path, error);
-    throw error;
-  }
-}
-
-function normalizeOperationId(value: unknown): WakeflowMaintenanceOperationId {
-  try {
-    return parseWakeflowMaintenanceOperationId(value, "$/operationId");
-  } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceOperationIdError) {
-      fail("operation", "$/operationId", error);
-    }
-    throw error;
-  }
-}
-
-function normalizePreview(value: unknown): Readonly<WakeflowStaticMaterializationPreview> {
-  try {
-    return parseWakeflowStaticMaterializationPreview(value);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowStaticMaterializationPreviewError) {
-      fail("plan", error.path, error);
-    }
-    throw error;
-  }
-}
-
-function normalizeWriter(
-  value: unknown,
-  path: string,
-  reason: WakeflowMaintenanceExecutionIntentErrorReason,
-): Readonly<WakeflowMaintenanceWriter> | null {
-  try {
-    return parseWakeflowMaintenanceWriter(value, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceWriterError) fail(reason, error.path, error);
-    throw error;
-  }
-}
-
-function normalizeContribution(
-  value: unknown,
-): Readonly<WakeflowHostMaintenanceContribution> | null {
-  if (value === null) return null;
-  try {
-    return parseWakeflowHostMaintenanceContribution(value);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowHostMaintenanceContributionError) {
-      fail("plan", "$/hostContribution", error);
-    }
-    throw error;
-  }
-}
-
-/** 盘上读回的 profile 集合：逐个解析并核对集合关系（A-spec R9a：读盘边界保留的那一半）。 */
-function normalizedHostProfiles(
-  currentHostProfileValue: unknown,
-  hostProfileValues: readonly unknown[],
-) {
-  try {
-    return parseWakeflowStaticMaterializationHostProfiles(
-      currentHostProfileValue,
-      hostProfileValues,
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowStaticMaterializationPreviewError) {
-      fail("request", "$/hostProfiles", error);
-    }
-    throw error;
-  }
-}
-
 function sortedProfiles(
   values: readonly Readonly<WakeflowWorkspaceHostResourceProfile>[],
 ): readonly [
@@ -214,27 +128,27 @@ interface NormalizedWakeflowMaintenanceExecutionIntent {
 function normalize(
   wire: Readonly<WakeflowMaintenanceExecutionIntentWire>,
 ): Readonly<NormalizedWakeflowMaintenanceExecutionIntent> {
-  const operationId = normalizeOperationId(wire.operationId);
-  const writer = normalizeWriter(wire.writer, "$/writer", "schema");
-  const desiredConfig = normalizeConfig(wire.desiredConfig);
-  const sharedPreview = normalizePreview(wire.sharedPreview);
-  const hostContribution = normalizeContribution(wire.hostContribution);
-  const profiles = normalizedHostProfiles(wire.currentHostProfile, wire.hostProfiles);
+  // 嵌套的记录与值解析器的失败原样穿出：读盘的 store 与创建意图的事务各自把它说一次。
+  const operationId = parseWakeflowMaintenanceOperationId(wire.operationId, "$/operationId");
+  const writer = parseWakeflowMaintenanceWriter(wire.writer, "$/writer");
+  const desiredConfig = parseWakeflowConfig(wire.desiredConfig);
+  const sharedPreview = parseWakeflowStaticMaterializationPreview(wire.sharedPreview);
+  const hostContribution =
+    wire.hostContribution === null
+      ? null
+      : parseWakeflowHostMaintenanceContribution(wire.hostContribution);
+  // 盘上读回的 profile 集合：逐个解析并核对集合关系（A-spec R9a：读盘边界保留的那一半）。
+  const profiles = parseWakeflowStaticMaterializationHostProfiles(
+    wire.currentHostProfile,
+    wire.hostProfiles,
+  );
   const hostProfiles = sortedProfiles(profiles.hostProfiles);
   const currentHostProfile = profiles.currentHostProfile;
-  let plan: Readonly<WakeflowMaintenanceExecutionPlan>;
-  try {
-    plan = createWakeflowMaintenanceExecutionPlan(
-      sharedPreview,
-      currentHostProfile,
-      hostContribution,
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceExecutionPlanError) {
-      fail("plan", error.path, error);
-    }
-    throw error;
-  }
+  const plan = createWakeflowMaintenanceExecutionPlan(
+    sharedPreview,
+    currentHostProfile,
+    hostContribution,
+  );
   if (
     plan.status !== "ready" ||
     plan.steps.length === 0 ||
@@ -283,14 +197,7 @@ function intentRepresentation(intent: Readonly<WakeflowMaintenanceExecutionInten
 function parseWakeflowMaintenanceExecutionIntentWithPlan(
   value: unknown,
 ): Readonly<NormalizedWakeflowMaintenanceExecutionIntent> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$intent");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
+  const validated = validateWire(parseJsonValue(value, "$intent"));
   if (!validated.ok) fail("schema", validated.path);
   return normalize(validated.value);
 }
@@ -342,18 +249,11 @@ export function createWakeflowMaintenanceExecutionIntent(
 function planOf(
   intent: Readonly<WakeflowMaintenanceExecutionIntent>,
 ): Readonly<WakeflowMaintenanceExecutionPlan> {
-  try {
-    return createWakeflowMaintenanceExecutionPlan(
-      intent.sharedPreview,
-      intent.currentHostProfile,
-      intent.hostContribution,
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceExecutionPlanError) {
-      fail("plan", error.path, error);
-    }
-    throw error;
-  }
+  return createWakeflowMaintenanceExecutionPlan(
+    intent.sharedPreview,
+    intent.currentHostProfile,
+    intent.hostContribution,
+  );
 }
 
 /**

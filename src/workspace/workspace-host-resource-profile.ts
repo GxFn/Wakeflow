@@ -6,11 +6,10 @@ import {
   WAKEFLOW_WORKSPACE_HOST_WORKTREE_LAUNCHES,
   type WakeflowWorkspaceHostWorktreeLaunch,
 } from "../contracts/vocabulary/wakeflow-host-worktree-launch.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../foundation/data/passive-own-data.js";
+import { parsePlainRecord } from "../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
   splitPortableResourcePath,
 } from "../foundation/filesystem/portable-resource-path.js";
@@ -228,15 +227,6 @@ function assertExactFields(
   if (unknown !== undefined) fail("shape", propertyPath(path, unknown));
 }
 
-function plainRecord(value: unknown, path: string): Readonly<Record<string, unknown>> {
-  try {
-    return parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("input", error.path, error);
-    throw error;
-  }
-}
-
 function parseHostId(value: unknown): WakeflowHostId {
   if (typeof value !== "string" || !HOST_ID_SET.has(value)) {
     fail("host", "$/hostId");
@@ -245,39 +235,28 @@ function parseHostId(value: unknown): WakeflowHostId {
 }
 
 function parseComponent(value: unknown, path: string): WakeflowWorkspaceHostResourceComponent {
-  try {
-    const resourcePath = parsePortableResourcePath(value, path);
-    if (splitPortableResourcePath(resourcePath, path).length !== 1) {
-      fail("component", path);
-    }
-    return resourcePath as WakeflowWorkspaceHostResourceComponent;
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) fail("component", path, error);
-    throw error;
+  const resourcePath = parsePortableResourcePath(value, path);
+  if (splitPortableResourcePath(resourcePath, path).length !== 1) {
+    fail("component", path);
   }
-}
-
-function parseResourcePath(value: unknown, path: string): PortableResourcePath {
-  try {
-    return parsePortableResourcePath(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) fail("path", path, error);
-    throw error;
-  }
+  return resourcePath as WakeflowWorkspaceHostResourceComponent;
 }
 
 function parseSettingsIntegration(
   value: unknown,
 ): Readonly<WakeflowWorkspaceHostSettingsIntegration> | null {
   if (value === null) return null;
-  const record = plainRecord(value, "$/surfaces/settingsIntegration");
+  const record = parsePlainRecord(value, "$/surfaces/settingsIntegration");
   assertExactFields(record, SETTINGS_INTEGRATION_FIELDS, "$/surfaces/settingsIntegration");
   return Object.freeze({
-    portablePath: parseResourcePath(
+    portablePath: parsePortableResourcePath(
       record.portablePath,
       "$/surfaces/settingsIntegration/portablePath",
     ),
-    localPath: parseResourcePath(record.localPath, "$/surfaces/settingsIntegration/localPath"),
+    localPath: parsePortableResourcePath(
+      record.localPath,
+      "$/surfaces/settingsIntegration/localPath",
+    ),
   });
 }
 
@@ -285,7 +264,7 @@ function parseStatuslineAsset(
   value: unknown,
 ): Readonly<WakeflowWorkspaceHostStatuslineAsset> | null {
   if (value === null) return null;
-  const record = plainRecord(value, "$/surfaces/statuslineAsset");
+  const record = parsePlainRecord(value, "$/surfaces/statuslineAsset");
   assertExactFields(record, STATUSLINE_ASSET_FIELDS, "$/surfaces/statuslineAsset");
   return Object.freeze({
     fileName: parseComponent(record.fileName, "$/surfaces/statuslineAsset/fileName"),
@@ -294,7 +273,7 @@ function parseStatuslineAsset(
 
 function parseHelperAsset(value: unknown): Readonly<WakeflowWorkspaceHostHelperAsset> | null {
   if (value === null) return null;
-  const record = plainRecord(value, "$/surfaces/helperAsset");
+  const record = parsePlainRecord(value, "$/surfaces/helperAsset");
   assertExactFields(record, STATUSLINE_ASSET_FIELDS, "$/surfaces/helperAsset");
   return Object.freeze({
     fileName: parseComponent(record.fileName, "$/surfaces/helperAsset/fileName"),
@@ -302,7 +281,7 @@ function parseHelperAsset(value: unknown): Readonly<WakeflowWorkspaceHostHelperA
 }
 
 function parseWorktreeTemplate(value: unknown): Readonly<WakeflowWorkspaceHostWorktreeTemplate> {
-  const record = plainRecord(value, "$/surfaces/worktree");
+  const record = parsePlainRecord(value, "$/surfaces/worktree");
   assertExactFields(record, WORKTREE_FIELDS, "$/surfaces/worktree");
   const { launch, attachedDirectories } = record;
   if (typeof launch !== "string" || !WORKTREE_LAUNCH_SET.has(launch)) {
@@ -326,7 +305,7 @@ function surfaceBoolean(value: unknown, name: WakeflowWorkspaceHostResourceSurfa
 }
 
 function parseSurfaces(value: unknown): Readonly<WakeflowWorkspaceHostResourceSurfaces> {
-  const record = plainRecord(value, "$/surfaces");
+  const record = parsePlainRecord(value, "$/surfaces");
   assertExactFields(record, SURFACE_FIELDS, "$/surfaces");
   const settingsIntegration = parseSettingsIntegration(record.settingsIntegration);
   const statuslineAsset = parseStatuslineAsset(record.statuslineAsset);
@@ -380,7 +359,7 @@ function launchValue(value: unknown, path: string): string {
 }
 
 function parseLaunchTemplate(value: unknown): Readonly<WakeflowWorkspaceHostLaunchTemplate> {
-  const record = plainRecord(value, "$/launch");
+  const record = parsePlainRecord(value, "$/launch");
   if (record.kind === "project-thread") {
     assertExactFields(record, THREAD_LAUNCH_FIELDS, "$/launch");
     return Object.freeze({ kind: "project-thread" as const });
@@ -409,7 +388,7 @@ function parseLaunchTemplate(value: unknown): Readonly<WakeflowWorkspaceHostLaun
 export function parseWakeflowWorkspaceHostResourceProfile(
   value: unknown,
 ): Readonly<WakeflowWorkspaceHostResourceProfile> {
-  const record = plainRecord(value, "$");
+  const record = parsePlainRecord(value, "$");
   assertExactFields(record, PROFILE_FIELDS, "$");
   if (record.kind !== WAKEFLOW_WORKSPACE_HOST_RESOURCE_PROFILE_KIND) {
     fail("shape", "$/kind");

@@ -37,10 +37,7 @@ import {
   StrictTextFileError,
 } from "../../foundation/filesystem/strict-text-file.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
-import {
-  admitWakeflowResourceOperation,
-  WakeflowResourceProcessingContractError,
-} from "../../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { settleStagesOfDeadWritersStrictly } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_RUNTIME_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
@@ -51,11 +48,9 @@ import {
   wakeflowHostProjectionsRootRef,
   wakeflowHostRuntimeRootRef,
 } from "../workspace-host-runtime-paths.js";
-import { WakeflowWindowRuntimeDesiredTopologyError } from "./wakeflow-window-runtime-desired-topology.js";
 import {
   compileWakeflowFreshWindowRuntimeAuthority,
   type WakeflowFreshWindowRuntimeAuthority,
-  WakeflowFreshWindowRuntimeAuthorityError,
 } from "./wakeflow-window-runtime-fresh-authority.js";
 import {
   wakeflowWindowHostBindingRootRef,
@@ -65,7 +60,6 @@ import { WAKEFLOW_WINDOW_RUNTIME_PROJECTION_MAXIMUM_BYTES } from "./wakeflow-win
 import {
   parseWakeflowWindowRuntimeUnregisteredProjectionDocument,
   type WakeflowWindowRuntimeUnregisteredProjectionEntry,
-  WakeflowWindowRuntimeUnregisteredProjectionRecordError,
 } from "./wakeflow-window-runtime-unregistered-projection.js";
 
 /**
@@ -115,18 +109,11 @@ interface DirectoryEffect {
 }
 
 function admitAuthorityOperations(authority: Readonly<WakeflowFreshWindowRuntimeAuthority>): void {
-  try {
-    for (const declaration of authority.layoutDeclarations) {
-      admitWakeflowResourceOperation(declaration.processing, "materialize-directory");
-    }
-    for (const declaration of authority.projectionDeclarations) {
-      admitWakeflowResourceOperation(declaration.processing, "deterministic-rewrite");
-    }
-  } catch (error: unknown) {
-    if (error instanceof WakeflowResourceProcessingContractError) {
-      fail("authority", "$resourceDeclarations", error);
-    }
-    throw error;
+  for (const declaration of authority.layoutDeclarations) {
+    admitWakeflowResourceOperation(declaration.processing, "materialize-directory");
+  }
+  for (const declaration of authority.projectionDeclarations) {
+    admitWakeflowResourceOperation(declaration.processing, "deterministic-rewrite");
   }
 }
 
@@ -297,9 +284,6 @@ async function inspectProjectionInventory(
       });
       parseWakeflowWindowRuntimeUnregisteredProjectionDocument(source.text);
     } catch (error: unknown) {
-      if (error instanceof WakeflowWindowRuntimeUnregisteredProjectionRecordError) {
-        fail("prefix-conflict", `$projectionInventory/${directoryEntry.name}`, error);
-      }
       if (error instanceof StrictTextFileError) {
         fail("prefix-conflict", `$projectionInventory/${directoryEntry.name}`, error);
       }
@@ -362,19 +346,7 @@ export async function publishFreshWakeflowWindowRuntime(
   { recoveringFreshPublication, signal }: WakeflowFreshWindowRuntimePublicationOptions,
 ): Promise<Readonly<WakeflowFreshWindowRuntimePublicationResult>> {
   throwIfAborted(signal);
-  let authority: Readonly<WakeflowFreshWindowRuntimeAuthority>;
-  try {
-    authority = compileWakeflowFreshWindowRuntimeAuthority(config, profile);
-  } catch (error: unknown) {
-    if (
-      error instanceof WakeflowFreshWindowRuntimeAuthorityError ||
-      error instanceof WakeflowWindowRuntimeDesiredTopologyError ||
-      error instanceof WakeflowWindowRuntimeUnregisteredProjectionRecordError
-    ) {
-      fail("authority", error.path, error);
-    }
-    throw error;
-  }
+  const authority = compileWakeflowFreshWindowRuntimeAuthority(config, profile);
   admitAuthorityOperations(authority);
   await assertRuntimeParent(rootValue);
   const directoryPaths = [

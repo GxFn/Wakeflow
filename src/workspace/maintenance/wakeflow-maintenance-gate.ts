@@ -19,7 +19,6 @@ import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintena
 import {
   inspectWakeflowWorkspaceCoreLayout,
   type WakeflowWorkspaceCoreLayoutInspection,
-  WakeflowWorkspaceCoreLayoutInspectionError,
 } from "./wakeflow-workspace-core-layout-inspection.js";
 
 /**
@@ -229,15 +228,10 @@ async function admitLockedCoreInspection(
   before: Readonly<WakeflowWorkspaceCoreLayoutInspection>,
   signal: AbortSignal | undefined,
 ): Promise<Readonly<WakeflowWorkspaceCoreLayoutInspection>> {
-  let after: Readonly<WakeflowWorkspaceCoreLayoutInspection>;
-  try {
-    after = await inspectWakeflowWorkspaceCoreLayout(root, signal === undefined ? {} : { signal });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
-      fail("bootstrap-conflict", "$bootstrap", error);
-    }
-    throw error;
-  }
+  const after = await inspectWakeflowWorkspaceCoreLayout(
+    root,
+    signal === undefined ? {} : { signal },
+  );
   if (
     after.active.status !== before.active.status ||
     after.active.nodeDigest !== before.active.nodeDigest
@@ -275,18 +269,10 @@ export async function withWakeflowMaintenanceGate<Result>(
 ): Promise<Result> {
   throwIfAborted(signal);
   const operationId = reusedOperationId ?? createWakeflowMaintenanceOperationId(uuidFactory);
-  let inspection: Readonly<WakeflowWorkspaceCoreLayoutInspection>;
-  try {
-    inspection = await inspectWakeflowWorkspaceCoreLayout(
-      root,
-      signal === undefined ? {} : { signal },
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
-      fail("bootstrap-conflict", "$bootstrap", error);
-    }
-    throw error;
-  }
+  const inspection = await inspectWakeflowWorkspaceCoreLayout(
+    root,
+    signal === undefined ? {} : { signal },
+  );
   if (inspection.inspectionDigest !== expectedCoreLayoutInspectionDigest) {
     fail("stale-preview", "$options.expectedCoreLayoutInspectionDigest");
   }

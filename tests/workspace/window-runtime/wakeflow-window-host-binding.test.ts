@@ -2,6 +2,7 @@ import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { claudeCodeWindowHostIdentityProfile } from "../../../src/hosts/claude-code/claude-code-window-host-identity-profile.js";
 import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
@@ -102,6 +103,8 @@ test("Window Host Binding 保存私有 handle 并形成唯一确定性文档", (
       error instanceof WakeflowWindowHostBindingError && error.reason === "profile",
   );
 
+  // 另一宿主的 handle 由 handle 解析器拒绝；Binding store 把记录解析里的任何模块失败说成自己的
+  // `inventory`（读回）或 `write`（创建）。
   throws(
     () =>
       parseWakeflowWindowHostBinding(
@@ -111,8 +114,7 @@ test("Window Host Binding 保存私有 handle 并形成唯一确定性文档", (
         },
         codexWindowHostIdentityProfile,
       ),
-    (error: unknown) =>
-      error instanceof WakeflowWindowHostBindingError && error.reason === "handle",
+    (error: unknown) => error instanceof ModuleError,
   );
 });
 

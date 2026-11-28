@@ -1,13 +1,9 @@
-import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import {
   deriveWakeflowExternalInstructionAuthorities,
-  type ParsedWakeflowExternalInstructionInspectionRequest,
   WAKEFLOW_EXTERNAL_INSTRUCTION_FILE_MODE,
-  type WakeflowExternalInstructionAuthorities,
   type WakeflowExternalInstructionInspection,
-  WakeflowExternalInstructionInspectionError,
   type WakeflowExternalInstructionInspectionRequest,
   wakeflowExternalInstructionInspectionOf,
   wakeflowExternalInstructionManagedBlockFileRequest,
@@ -16,8 +12,6 @@ import {
 import {
   recomposeWakeflowManagedBlockFile,
   type WakeflowManagedBlockFileEffect,
-  WakeflowManagedBlockFileError,
-  type WakeflowManagedBlockFileReceipt,
 } from "./wakeflow-managed-block-file.js";
 
 /**
@@ -47,78 +41,9 @@ export interface WakeflowExternalInstructionRecompositionReceipt {
   readonly inspection: Readonly<WakeflowExternalInstructionInspection>;
 }
 
-export type WakeflowExternalInstructionRecompositionErrorReason =
-  | "input"
-  | "unsupported-platform"
-  | "root-scope"
-  | "root-policy"
-  | "source-invalid"
-  | "capacity"
-  | "conflict"
-  | "recovery-required"
-  | "effect-failure"
-  | "commit-uncertain";
-
-/** 外部指令重组失败的稳定、脱敏错误。 */
-export class WakeflowExternalInstructionRecompositionError extends ModuleError<WakeflowExternalInstructionRecompositionErrorReason> {
-  static override readonly code = "wakeflow-external-instruction-recomposition";
-}
-
-const fail: Fail<WakeflowExternalInstructionRecompositionErrorReason> = failWith(
-  WakeflowExternalInstructionRecompositionError,
-);
-
-function requestModel(
-  value: WakeflowExternalInstructionRecompositionRequest,
-  signal: AbortSignal | undefined,
-): Readonly<ParsedWakeflowExternalInstructionInspectionRequest> {
-  try {
-    return wakeflowExternalInstructionRequestModel(value, signal);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowExternalInstructionInspectionError) {
-      fail("input", error.path, error);
-    }
-    throw error;
-  }
-}
-
-function deriveAuthorities(
-  request: Readonly<ParsedWakeflowExternalInstructionInspectionRequest>,
-): Readonly<WakeflowExternalInstructionAuthorities> {
-  try {
-    return deriveWakeflowExternalInstructionAuthorities(request);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowExternalInstructionInspectionError) {
-      fail("input", error.path, error);
-    }
-    throw error;
-  }
-}
-
-/** 通用 owner 的失败映射回外部指令重组的词汇：读取类问题统一为 source-invalid，容量统一为 capacity。 */
-function mapManagedBlockFileError(error: WakeflowManagedBlockFileError): never {
-  switch (error.reason) {
-    case "input":
-      return fail("input", error.path);
-    case "unsupported-platform":
-    case "root-scope":
-    case "root-policy":
-    case "conflict":
-    case "recovery-required":
-    case "effect-failure":
-    case "commit-uncertain":
-      return fail(error.reason, error.path);
-    case "source-capacity":
-      return fail("capacity", "$source");
-    case "target-capacity":
-      return fail("capacity", "$target");
-    default:
-      return fail("source-invalid", "$source");
-  }
-}
-
 /**
- * 在调用方持有的维护事务内重推导并幂等创建或 CAS 替换外部根里的 Wakeflow 托管块。
+ * 在调用方持有的维护事务内重推导并幂等创建或 CAS 替换外部根里的 Wakeflow 托管块。请求、正文权威与
+ * 通用托管块文件 owner 的失败原样穿出：执行它的维护步骤把任何模块失败当作这一步失败。
  */
 export async function recomposeWakeflowExternalInstruction(
   root: RootedDirectory,
@@ -126,19 +51,13 @@ export async function recomposeWakeflowExternalInstruction(
   { signal }: WakeflowExternalInstructionRecompositionOptions = {},
 ): Promise<Readonly<WakeflowExternalInstructionRecompositionReceipt>> {
   throwIfAborted(signal);
-  const request = requestModel(requestValue, signal);
-  const authorities = deriveAuthorities(request);
-  let receipt: Readonly<WakeflowManagedBlockFileReceipt>;
-  try {
-    receipt = await recomposeWakeflowManagedBlockFile(
-      root,
-      wakeflowExternalInstructionManagedBlockFileRequest(request, authorities, signal),
-      { createMode: WAKEFLOW_EXTERNAL_INSTRUCTION_FILE_MODE },
-    );
-  } catch (error: unknown) {
-    if (error instanceof WakeflowManagedBlockFileError) mapManagedBlockFileError(error);
-    throw error;
-  }
+  const request = wakeflowExternalInstructionRequestModel(requestValue, signal);
+  const authorities = deriveWakeflowExternalInstructionAuthorities(request);
+  const receipt = await recomposeWakeflowManagedBlockFile(
+    root,
+    wakeflowExternalInstructionManagedBlockFileRequest(request, authorities, signal),
+    { createMode: WAKEFLOW_EXTERNAL_INSTRUCTION_FILE_MODE },
+  );
   return Object.freeze({
     disposition: receipt.disposition,
     effect: receipt.effect,

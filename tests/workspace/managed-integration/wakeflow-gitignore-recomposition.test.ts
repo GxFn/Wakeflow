@@ -15,6 +15,7 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   issueDurableAtomicFileStageAddress,
   releaseDurableAtomicFileStageAddress,
@@ -29,10 +30,7 @@ import {
   workspaceLockRef,
 } from "../../../src/kernel/workspace-locks.js";
 import { createWakeflowGitignoreBodyAuthority } from "../../../src/workspace/managed-integration/wakeflow-gitignore-body-authority.js";
-import {
-  recomposeWakeflowWorkspaceGitignore,
-  WakeflowGitignoreRecompositionError,
-} from "../../../src/workspace/managed-integration/wakeflow-gitignore-recomposition.js";
+import { recomposeWakeflowWorkspaceGitignore } from "../../../src/workspace/managed-integration/wakeflow-gitignore-recomposition.js";
 import type { WakeflowGitignoreRecompositionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-gitignore-recomposition-contract.js";
 import { WAKEFLOW_GITIGNORE_REF } from "../../../src/workspace/wakeflow-managed-integration-resource-catalog.js";
 import { inspectWakeflowManagedTextEnvelope } from "../../../src/workspace/managed-integration/wakeflow-managed-text-envelope.js";
@@ -105,8 +103,8 @@ async function expectRecompositionError(
   } catch (error: unknown) {
     caught = error;
   }
-  equal(caught instanceof WakeflowGitignoreRecompositionError, true);
-  if (caught instanceof WakeflowGitignoreRecompositionError) {
+  equal(caught instanceof ModuleError, true);
+  if (caught instanceof ModuleError) {
     equal(caught.code, "wakeflow-gitignore-recomposition");
     equal(caught.reason, reason);
     equal(caught.path, pathValue);

@@ -1,6 +1,7 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../src/foundation/error/module-error.js";
 import {
   parseWakeflowWorkspaceHostResourceProfile,
   WAKEFLOW_WORKSPACE_HOST_RESOURCE_SURFACE_NAMES,
@@ -198,17 +199,17 @@ test("host resource profile rejects open or behavioral data and unsafe paths", (
     "component",
     "$/instructionFileName",
   );
-  expectHostResourceProfileError(
+  // 不可移植的路径由路径解析器拒绝，原样穿出（读回意图的 store 把它说成自己的 `intent`）。
+  throws(
     () =>
       parseWakeflowWorkspaceHostResourceProfile(
         codexProfile({
           runtimeDirectoryName: "../codex",
         }),
       ),
-    "component",
-    "$/runtimeDirectoryName",
+    (error: unknown) => error instanceof ModuleError,
   );
-  expectHostResourceProfileError(
+  throws(
     () =>
       parseWakeflowWorkspaceHostResourceProfile(
         codexProfile({
@@ -232,8 +233,7 @@ test("host resource profile rejects open or behavioral data and unsafe paths", (
           launch: { kind: "project-thread" },
         }),
       ),
-    "path",
-    "$/surfaces/settingsIntegration/portablePath",
+    (error: unknown) => error instanceof ModuleError,
   );
   expectHostResourceProfileError(
     () =>
@@ -313,10 +313,10 @@ test("host resource profile rejects open or behavioral data and unsafe paths", (
       return [];
     },
   });
-  expectHostResourceProfileError(
+  // 被动数据解析器拒绝代理对象而不触发陷阱，原样穿出。
+  throws(
     () => parseWakeflowWorkspaceHostResourceProfile(proxy),
-    "input",
-    "$",
+    (error: unknown) => error instanceof ModuleError,
   );
   equal(trapCalls, 0);
 });

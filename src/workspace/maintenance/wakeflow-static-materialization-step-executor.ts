@@ -2,28 +2,16 @@ import {
   computeWakeflowConfigDigest,
   type WakeflowConfigModel,
 } from "../../configuration/wakeflow-config.js";
-import {
-  publishWakeflowConfigAuthority,
-  WakeflowConfigAuthorityPublicationError,
-} from "../../configuration/wakeflow-config-authority-publication.js";
-import {
-  replaceWakeflowConfigAuthority,
-  WakeflowConfigAuthorityReplacementError,
-} from "../../configuration/wakeflow-config-authority-replacement.js";
-import {
-  retireWakeflowConfigAuthority,
-  WakeflowConfigAuthorityRetirementError,
-} from "../../configuration/wakeflow-config-authority-retirement.js";
+import { publishWakeflowConfigAuthority } from "../../configuration/wakeflow-config-authority-publication.js";
+import { replaceWakeflowConfigAuthority } from "../../configuration/wakeflow-config-authority-replacement.js";
+import { retireWakeflowConfigAuthority } from "../../configuration/wakeflow-config-authority-retirement.js";
 import {
   readWakeflowConfigAuthoritySnapshot,
   type WakeflowConfigAuthoritySnapshot,
   WakeflowConfigAuthoritySnapshotError,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { wakeflowDetachedWindowIds } from "../../configuration/wakeflow-config-detach.js";
-import {
-  validateWakeflowConfigRootPlacements,
-  WakeflowConfigRootPlacementError,
-} from "../../configuration/wakeflow-config-root-placement.js";
+import { validateWakeflowConfigRootPlacements } from "../../configuration/wakeflow-config-root-placement.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
@@ -39,13 +27,9 @@ import {
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { LEDGER_AUTHORITY_LAYOUT_DIGEST } from "../../governance/ledger/ledger-authority-layout.js";
 import { LEDGER_DURABLE_DIRECTORY_MODE } from "../../governance/ledger/ledger-authority-storage-policy.js";
-import {
-  LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
-} from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { materializeActiveLayout } from "../../kernel/active-layout.js";
 import { publishActiveProjection } from "../active-projection/active-projection.js";
-import { isWakeflowError, WakeflowError } from "../../kernel/error.js";
 import { REQUIREMENT_BOARD_ROOT_REF } from "../../kernel/layout.js";
 import {
   listRequirementClaimStates,
@@ -57,28 +41,19 @@ import { compileWakeflowHostCapabilityLayoutAuthority } from "../host-runtime/wa
 import {
   ensureWakeflowHostCapabilityLayout,
   materializeWakeflowHostCapabilityLayout,
-  WakeflowHostCapabilityLayoutMaterializationError,
 } from "../host-runtime/wakeflow-host-capability-layout-materialization.js";
 import {
   createWakeflowExternalInstructionBodyAuthority,
   listWakeflowExternalInstructionTargets,
-  WakeflowExternalInstructionBodyAuthorityError,
   wakeflowExternalInstructionPlacementKey,
   wakeflowExternalInstructionTargetKey,
 } from "../managed-integration/wakeflow-external-instruction-body-authority.js";
-import {
-  recomposeWakeflowExternalInstruction,
-  WakeflowExternalInstructionRecompositionError,
-} from "../managed-integration/wakeflow-external-instruction-recomposition.js";
+import { recomposeWakeflowExternalInstruction } from "../managed-integration/wakeflow-external-instruction-recomposition.js";
 import { createWakeflowGitignoreBodyAuthority } from "../managed-integration/wakeflow-gitignore-body-authority.js";
-import {
-  recomposeWakeflowWorkspaceGitignore,
-  WakeflowGitignoreRecompositionError,
-} from "../managed-integration/wakeflow-gitignore-recomposition.js";
+import { recomposeWakeflowWorkspaceGitignore } from "../managed-integration/wakeflow-gitignore-recomposition.js";
 import {
   recomposeWakeflowManagedBlockFile,
   removeWakeflowManagedBlockFile,
-  WakeflowManagedBlockFileError,
 } from "../managed-integration/wakeflow-managed-block-file.js";
 import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource-catalog.js";
 import type { WakeflowManagedTextEnvelopeTarget } from "../managed-integration/wakeflow-managed-text-envelope.js";
@@ -90,38 +65,24 @@ import {
   WAKEFLOW_SUPPORT_GITIGNORE_BODY_HISTORY,
 } from "../managed-integration/wakeflow-managed-text-history.js";
 import { createWakeflowProgramInstructionBodyAuthority } from "../managed-integration/wakeflow-program-instruction-body-authority.js";
-import {
-  recomposeWakeflowProgramInstruction,
-  WakeflowProgramInstructionRecompositionError,
-} from "../managed-integration/wakeflow-program-instruction-recomposition.js";
+import { recomposeWakeflowProgramInstruction } from "../managed-integration/wakeflow-program-instruction-recomposition.js";
 import {
   createWakeflowSupportGitignoreBodyAuthority,
   WAKEFLOW_SUPPORT_GITIGNORE_FILE_NAME,
 } from "../managed-integration/wakeflow-support-gitignore-body-authority.js";
 import { createWakeflowManagedSupportResourceCatalog } from "../support/wakeflow-managed-support-resource-catalog.js";
-import {
-  materializeWakeflowManagedSupportRoot,
-  WakeflowManagedSupportRootMaterializationError,
-} from "../support/wakeflow-managed-support-root-materialization.js";
+import { materializeWakeflowManagedSupportRoot } from "../support/wakeflow-managed-support-root-materialization.js";
 import { createWakeflowSupportMemoryAuthority } from "../support/wakeflow-support-memory-authority.js";
-import {
-  publishWakeflowSupportMemory,
-  WakeflowSupportMemoryPublicationError,
-} from "../support/wakeflow-support-memory-publication.js";
+import { publishWakeflowSupportMemory } from "../support/wakeflow-support-memory-publication.js";
 import { renderWakeflowFreshActiveProjection } from "../active-projection/wakeflow-active-fresh-projection.js";
 import { WAKEFLOW_ACTIVE_LAYOUT_AUTHORITY_DIGEST } from "../wakeflow-active-static-resource-catalog.js";
 import {
   materializeWakeflowSharedCoordinationLayout,
   WAKEFLOW_SHARED_COORDINATION_LAYOUT_AUTHORITY_DIGEST,
-  WakeflowSharedCoordinationLayoutError,
 } from "../wakeflow-shared-coordination-layout.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
 import { compileWakeflowFreshWindowRuntimeAuthority } from "../window-runtime/wakeflow-window-runtime-fresh-authority.js";
-import {
-  publishFreshWakeflowWindowRuntime,
-  WakeflowFreshWindowRuntimePublicationError,
-} from "../window-runtime/wakeflow-window-runtime-fresh-publication.js";
-import { WakeflowWindowRuntimeProjectionError } from "../window-runtime/wakeflow-window-runtime-projection-inspection.js";
+import { publishFreshWakeflowWindowRuntime } from "../window-runtime/wakeflow-window-runtime-fresh-publication.js";
 import {
   ensureWakeflowWindowRuntimeSkeleton,
   retireWakeflowWindowRuntimeProjections,
@@ -135,7 +96,6 @@ import {
 import {
   assertWakeflowMaintenanceGateContext,
   type WakeflowMaintenanceGateContext,
-  WakeflowMaintenanceGateError,
 } from "./wakeflow-maintenance-gate.js";
 import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "../wakeflow-maintenance-resource-catalog.js";
 import {
@@ -145,11 +105,7 @@ import {
   type WakeflowStaticMaterializationStep,
   wakeflowStaticMaterializationActionUsesCurrentConfig,
 } from "./wakeflow-static-materialization-preview-contract.js";
-import {
-  inspectWakeflowWorkspaceCoreLayout,
-  type WakeflowWorkspaceCoreLayoutInspection,
-  WakeflowWorkspaceCoreLayoutInspectionError,
-} from "./wakeflow-workspace-core-layout-inspection.js";
+import { inspectWakeflowWorkspaceCoreLayout } from "./wakeflow-workspace-core-layout-inspection.js";
 
 /**
  * Wakeflow Workspace / Maintenance：静态物化计划的闭合 step dispatcher。
@@ -185,7 +141,7 @@ export type WakeflowStaticMaterializationStepExecutionErrorReason =
   | "root-scope";
 
 /** 静态物化 step 执行失败的稳定、脱敏错误。 */
-export class WakeflowStaticMaterializationStepExecutionError extends ModuleError<WakeflowStaticMaterializationStepExecutionErrorReason> {
+class WakeflowStaticMaterializationStepExecutionError extends ModuleError<WakeflowStaticMaterializationStepExecutionErrorReason> {
   static override readonly code = "wakeflow-static-materialization-step-execution";
 }
 
@@ -243,9 +199,6 @@ async function optionalConfigSnapshot(
     if (error instanceof WakeflowConfigAuthoritySnapshotError && error.reason === "source") {
       return null;
     }
-    if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      fail("owner", "$config", error);
-    }
     throw error;
   }
 }
@@ -256,16 +209,10 @@ async function executeLocalProtocol(
   signal: AbortSignal | undefined,
 ) {
   assertStepTarget(step, authorityDigest(WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG));
-  let core: Readonly<WakeflowWorkspaceCoreLayoutInspection>;
-  try {
-    core = await inspectWakeflowWorkspaceCoreLayout(root, signal === undefined ? {} : { signal });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
-      if (error.reason === "root-scope") fail("root-scope", "$root", error);
-      fail("owner", "$coreLayout.local", error);
-    }
-    throw error;
-  }
+  const core = await inspectWakeflowWorkspaceCoreLayout(
+    root,
+    signal === undefined ? {} : { signal },
+  );
   if (!core.local.protocolComplete || core.local.status !== "busy") {
     fail("owner", "$coreLayout.local");
   }
@@ -282,30 +229,19 @@ async function executeActiveLayout(
   signal: AbortSignal | undefined,
 ) {
   assertStepTarget(step, WAKEFLOW_ACTIVE_LAYOUT_AUTHORITY_DIGEST);
-  try {
-    const result = await materializeActiveLayout(root, {
-      recovering,
-      ...(signal === undefined ? {} : { signal }),
-    });
-    return receipt(step.stepId, result.disposition, {
-      authorityDigest: WAKEFLOW_ACTIVE_LAYOUT_AUTHORITY_DIGEST,
-      entries: result.entries.map((entry) => ({
-        resourcePath: entry.resourcePath,
-        disposition: entry.disposition,
-        inodeId: entry.node.inodeId.toString(),
-        mode: entry.node.permissionBits,
-      })),
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowError) {
-      if (error.reason === "active-layout-exists") {
-        fail("strict-absent", "$activeLayout", error);
-      }
-      if (error.reason === "active-layout-root-scope") fail("root-scope", "$root", error);
-      fail("owner", "$activeLayout", error);
-    }
-    throw error;
-  }
+  const result = await materializeActiveLayout(root, {
+    recovering,
+    ...(signal === undefined ? {} : { signal }),
+  });
+  return receipt(step.stepId, result.disposition, {
+    authorityDigest: WAKEFLOW_ACTIVE_LAYOUT_AUTHORITY_DIGEST,
+    entries: result.entries.map((entry) => ({
+      resourcePath: entry.resourcePath,
+      disposition: entry.disposition,
+      inodeId: entry.node.inodeId.toString(),
+      mode: entry.node.permissionBits,
+    })),
+  });
 }
 
 async function executeSharedCoordinationLayout(
@@ -316,26 +252,15 @@ async function executeSharedCoordinationLayout(
   signal: AbortSignal | undefined,
 ) {
   assertStepTarget(step, WAKEFLOW_SHARED_COORDINATION_LAYOUT_AUTHORITY_DIGEST);
-  try {
-    const result = await materializeWakeflowSharedCoordinationLayout(root, {
-      mode: action === "fresh-initialize" ? (recovering ? "recover" : "fresh") : "ensure",
-      ...(signal === undefined ? {} : { signal }),
-    });
-    return receipt(step.stepId, result.disposition, {
-      authorityDigest: result.authorityDigest,
-      createdDirectoryCount: result.createdDirectoryCount,
-      observationDigest: result.observationDigest,
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowSharedCoordinationLayoutError) {
-      if (error.reason === "strict-absent") {
-        fail("strict-absent", "$sharedCoordinationLayout", error);
-      }
-      if (error.reason === "root-scope") fail("root-scope", "$root", error);
-      fail("owner", "$sharedCoordinationLayout", error);
-    }
-    throw error;
-  }
+  const result = await materializeWakeflowSharedCoordinationLayout(root, {
+    mode: action === "fresh-initialize" ? (recovering ? "recover" : "fresh") : "ensure",
+    ...(signal === undefined ? {} : { signal }),
+  });
+  return receipt(step.stepId, result.disposition, {
+    authorityDigest: result.authorityDigest,
+    createdDirectoryCount: result.createdDirectoryCount,
+    observationDigest: result.observationDigest,
+  });
 }
 
 async function requirementBoardRootExists(root: RootedDirectory): Promise<boolean> {
@@ -362,29 +287,18 @@ async function executeRequirementBoardInitialization(
   // 非 fresh 动作只在预览观察到看板缺失时才计划本步；apply 时看板已出现即为漂移。
   const existed = await requirementBoardRootExists(root);
   if (existed && !recovering) fail("strict-absent", "$board");
-  try {
-    if (existed) {
-      const listing = await listRequirementClaimStates(root, signal);
-      if (listing.states.length !== 0 || listing.skipped !== 0) {
-        fail("owner", "$board");
-      }
+  if (existed) {
+    const listing = await listRequirementClaimStates(root, signal);
+    if (listing.states.length !== 0 || listing.skipped !== 0) {
+      fail("owner", "$board");
     }
-    await materializeRequirementBoardRoot(root, signal);
-    const indexDigest = await publishRequirementBoardIndex(root, [], signal);
-    return receipt(step.stepId, existed ? "current" : "created", {
-      authorityDigest: REQUIREMENT_BOARD_INITIALIZATION_AUTHORITY_DIGEST,
-      indexDigest,
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowStaticMaterializationStepExecutionError) {
-      throw error;
-    }
-    if (isWakeflowError(error)) {
-      if (error.reason.endsWith("-root-scope")) fail("root-scope", "$root", error);
-      fail("owner", "$board", error);
-    }
-    throw error;
   }
+  await materializeRequirementBoardRoot(root, signal);
+  const indexDigest = await publishRequirementBoardIndex(root, [], signal);
+  return receipt(step.stepId, existed ? "current" : "created", {
+    authorityDigest: REQUIREMENT_BOARD_INITIALIZATION_AUTHORITY_DIGEST,
+    indexDigest,
+  });
 }
 
 async function executeActiveWorkspaceProjection(
@@ -395,29 +309,21 @@ async function executeActiveWorkspaceProjection(
 ) {
   const projection = renderWakeflowFreshActiveProjection(desired);
   assertStepTarget(step, projection.authorityDigest);
-  try {
-    const result = await publishActiveProjection(
-      root,
-      projection.files,
-      signal === undefined ? {} : { signal },
-    );
-    // fresh 工作区里的目标只能是缺失或本 owner 写过的；任何 unsafe 都是 owner 失败。
-    if (result.disposition === "unsafe") fail("owner", "$projection");
-    return receipt(step.stepId, result.disposition, {
-      authorityDigest: projection.authorityDigest,
-      observationDigest: result.observationDigest,
-      files: result.targets.map((entry) => ({
-        resourcePath: entry.resourcePath,
-        digest: entry.currentDigest,
-      })),
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowError) {
-      if (error.reason === "projection-root-scope") fail("root-scope", "$root", error);
-      fail("owner", "$projection", error);
-    }
-    throw error;
-  }
+  const result = await publishActiveProjection(
+    root,
+    projection.files,
+    signal === undefined ? {} : { signal },
+  );
+  // fresh 工作区里的目标只能是缺失或本 owner 写过的；任何 unsafe 都是 owner 失败。
+  if (result.disposition === "unsafe") fail("owner", "$projection");
+  return receipt(step.stepId, result.disposition, {
+    authorityDigest: projection.authorityDigest,
+    observationDigest: result.observationDigest,
+    files: result.targets.map((entry) => ({
+      resourcePath: entry.resourcePath,
+      digest: entry.currentDigest,
+    })),
+  });
 }
 
 async function executeLedgerLayout(
@@ -432,15 +338,7 @@ async function executeLedgerLayout(
   assertStepTarget(step, LEDGER_AUTHORITY_LAYOUT_DIGEST);
   // fresh 要求根严格不存在；reconcile/reconfigure 的修复接受已有根并只补齐缺失容器。
   const ensure = recovering || request.action !== "fresh-initialize";
-  let placements: Awaited<ReturnType<typeof validateWakeflowConfigRootPlacements>>;
-  try {
-    placements = await validateWakeflowConfigRootPlacements(root, desired);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigRootPlacementError) {
-      fail("root-scope", "$ledgerRoot", error);
-    }
-    throw error;
-  }
+  const placements = await validateWakeflowConfigRootPlacements(root, desired);
   const placement = placements.roots.find((entry) => entry.key === "ledger.root");
   if (placement === undefined) fail("plan", "$ledgerRoot");
 
@@ -493,12 +391,7 @@ async function executeLedgerLayout(
   } catch (error: unknown) {
     closeError = error;
   }
-  if (primaryError !== undefined) {
-    if (primaryError instanceof LedgerAuthorityStoreError) {
-      fail("owner", "$ledgerLayout");
-    }
-    throw primaryError;
-  }
+  if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || inspection?.status !== "current") {
     fail("owner", "$ledgerLayout");
   }
@@ -524,49 +417,31 @@ async function executeUnregisteredWindowRuntime(
   assertStepTarget(step, authority.authorityDigest);
   if (request.action !== "fresh-initialize") {
     // 对账 / 重配置：只补齐缺失的目录骨架与未登记投影，已有投影不动（§13.114 D2）。
-    try {
-      const ensured = await ensureWakeflowWindowRuntimeSkeleton(root, {
-        config: desired,
-        resourceProfile: request.currentHostProfile,
-        ...(signal === undefined ? {} : { signal }),
-      });
-      return receipt(step.stepId, ensured.created ? "created" : "current", {
-        authorityDigest: authority.authorityDigest,
-        directoriesCreated: ensured.directoriesCreated,
-        projectionsPublished: ensured.projectionsPublished,
-      });
-    } catch (error: unknown) {
-      if (error instanceof WakeflowWindowRuntimeProjectionError) {
-        fail("owner", "$windowRuntime", error);
-      }
-      throw error;
-    }
-  }
-  try {
-    const result = await publishFreshWakeflowWindowRuntime(
-      root,
-      desired,
-      request.currentHostProfile,
-      {
-        recoveringFreshPublication: recovering,
-        ...(signal === undefined ? {} : { signal }),
-      },
-    );
-    return receipt(step.stepId, result.disposition, {
-      authorityDigest: result.authorityDigest,
-      projectionSetDigest: result.projectionSetDigest,
-      observationDigest: result.observationDigest,
+    const ensured = await ensureWakeflowWindowRuntimeSkeleton(root, {
+      config: desired,
+      resourceProfile: request.currentHostProfile,
+      ...(signal === undefined ? {} : { signal }),
     });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowFreshWindowRuntimePublicationError) {
-      if (error.reason === "strict-absent") {
-        fail("strict-absent", "$windowRuntime", error);
-      }
-      if (error.reason === "root-scope") fail("root-scope", "$root", error);
-      fail("owner", "$windowRuntime", error);
-    }
-    throw error;
+    return receipt(step.stepId, ensured.created ? "created" : "current", {
+      authorityDigest: authority.authorityDigest,
+      directoriesCreated: ensured.directoriesCreated,
+      projectionsPublished: ensured.projectionsPublished,
+    });
   }
+  const result = await publishFreshWakeflowWindowRuntime(
+    root,
+    desired,
+    request.currentHostProfile,
+    {
+      recoveringFreshPublication: recovering,
+      ...(signal === undefined ? {} : { signal }),
+    },
+  );
+  return receipt(step.stepId, result.disposition, {
+    authorityDigest: result.authorityDigest,
+    projectionSetDigest: result.projectionSetDigest,
+    observationDigest: result.observationDigest,
+  });
 }
 
 async function executeHostCapabilityLayout(
@@ -581,35 +456,24 @@ async function executeHostCapabilityLayout(
   }
   const authority = compileWakeflowHostCapabilityLayoutAuthority(request.currentHostProfile);
   assertStepTarget(step, authority.authorityDigest);
-  try {
-    // fresh 要求全部目标不存在（恢复时接受 exact 空前缀）；reconcile/reconfigure 的修复只补齐
-    // 缺失目录、不枚举运行中的内容。
-    const result =
-      request.action === "fresh-initialize"
-        ? await materializeWakeflowHostCapabilityLayout(root, request.currentHostProfile, {
-            recoveringFreshLayout: recovering,
-            ...(signal === undefined ? {} : { signal }),
-          })
-        : await ensureWakeflowHostCapabilityLayout(
-            root,
-            request.currentHostProfile,
-            signal === undefined ? {} : { signal },
-          );
-    return receipt(step.stepId, result.disposition, {
-      authorityDigest: result.authorityDigest,
-      createdDirectoryCount: result.createdDirectoryCount,
-      observationDigest: result.observationDigest,
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowHostCapabilityLayoutMaterializationError) {
-      if (error.reason === "strict-absent") {
-        fail("strict-absent", "$hostCapabilityLayout", error);
-      }
-      if (error.reason === "root-scope") fail("root-scope", "$root", error);
-      fail("owner", "$hostCapabilityLayout", error);
-    }
-    throw error;
-  }
+  // fresh 要求全部目标不存在（恢复时接受 exact 空前缀）；reconcile/reconfigure 的修复只补齐
+  // 缺失目录、不枚举运行中的内容。
+  const result =
+    request.action === "fresh-initialize"
+      ? await materializeWakeflowHostCapabilityLayout(root, request.currentHostProfile, {
+          recoveringFreshLayout: recovering,
+          ...(signal === undefined ? {} : { signal }),
+        })
+      : await ensureWakeflowHostCapabilityLayout(
+          root,
+          request.currentHostProfile,
+          signal === undefined ? {} : { signal },
+        );
+  return receipt(step.stepId, result.disposition, {
+    authorityDigest: result.authorityDigest,
+    createdDirectoryCount: result.createdDirectoryCount,
+    observationDigest: result.observationDigest,
+  });
 }
 
 async function executeSupportRoot(
@@ -628,38 +492,28 @@ async function executeSupportRoot(
     fail("plan", "$step.targetKey");
   }
   assertStepTarget(step, authorityDigest(declaration));
-  try {
-    const result = await materializeWakeflowManagedSupportRoot(root, {
-      config: desired,
-      expectedConfigDigest: computeWakeflowConfigDigest(desired),
-      profile: request.currentHostProfile,
-      expectedCatalogDigest: catalog.catalogDigest,
-      // 步骤的 targetKey 来自（可能读自盘上的）计划：取目录里对上号的那份声明的类型化 surfaceId。
-      surfaceId: declaration.placement.root.surfaceId,
-      ...(signal === undefined ? {} : { signal }),
-    });
-    // fresh 要求根严格不存在；reconcile/reconfigure 的修复接受已有根并只补齐 scaffold。
-    if (
-      result.rootDisposition === "existing" &&
-      !recovering &&
-      request.action === "fresh-initialize"
-    ) {
-      fail("strict-absent", "$supportRoot");
-    }
-    return receipt(step.stepId, result.disposition === "created" ? "created" : "current", {
-      surfaceId: result.surfaceId,
-      inodeId: result.node.inodeId.toString(),
-      mode: result.node.permissionBits,
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowStaticMaterializationStepExecutionError) {
-      throw error;
-    }
-    if (error instanceof WakeflowManagedSupportRootMaterializationError) {
-      fail("owner", "$supportRoot", error);
-    }
-    throw error;
+  const result = await materializeWakeflowManagedSupportRoot(root, {
+    config: desired,
+    expectedConfigDigest: computeWakeflowConfigDigest(desired),
+    profile: request.currentHostProfile,
+    expectedCatalogDigest: catalog.catalogDigest,
+    // 步骤的 targetKey 来自（可能读自盘上的）计划：取目录里对上号的那份声明的类型化 surfaceId。
+    surfaceId: declaration.placement.root.surfaceId,
+    ...(signal === undefined ? {} : { signal }),
+  });
+  // fresh 要求根严格不存在；reconcile/reconfigure 的修复接受已有根并只补齐 scaffold。
+  if (
+    result.rootDisposition === "existing" &&
+    !recovering &&
+    request.action === "fresh-initialize"
+  ) {
+    fail("strict-absent", "$supportRoot");
   }
+  return receipt(step.stepId, result.disposition === "created" ? "created" : "current", {
+    surfaceId: result.surfaceId,
+    inodeId: result.node.inodeId.toString(),
+    mode: result.node.permissionBits,
+  });
 }
 
 async function executeGitignore(
@@ -671,26 +525,19 @@ async function executeGitignore(
   const authority = createWakeflowGitignoreBodyAuthority(request.hostProfiles);
   assertStepTarget(step, authority.authorityDigest);
   const matrix = createWakeflowWorkspaceStaticResourceMatrix(request.currentHostProfile);
-  try {
-    const result = await recomposeWakeflowWorkspaceGitignore(
-      root,
-      {
-        matrix,
-        expectedMatrixDigest: matrix.matrixDigest,
-        hostProfiles: request.hostProfiles,
-      },
-      signal === undefined ? undefined : { signal },
-    );
-    return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
-      authorityDigest: result.inspection.authority.authorityDigest,
-      sourceDigest: result.inspection.source?.digest ?? null,
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowGitignoreRecompositionError) {
-      fail("owner", "$gitignore", error);
-    }
-    throw error;
-  }
+  const result = await recomposeWakeflowWorkspaceGitignore(
+    root,
+    {
+      matrix,
+      expectedMatrixDigest: matrix.matrixDigest,
+      hostProfiles: request.hostProfiles,
+    },
+    signal === undefined ? undefined : { signal },
+  );
+  return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
+    authorityDigest: result.inspection.authority.authorityDigest,
+    sourceDigest: result.inspection.source?.digest ?? null,
+  });
 }
 
 /** 步骤 targetKey 点名的宿主：当前宿主或制品携带的对等宿主 profile（§13.120 D2）。 */
@@ -715,31 +562,24 @@ async function executeProgramInstruction(
   const authority = createWakeflowProgramInstructionBodyAuthority(desired, profile);
   assertStepTarget(step, authority.authorityDigest);
   const matrix = createWakeflowWorkspaceStaticResourceMatrix(profile);
-  try {
-    const result = await recomposeWakeflowProgramInstruction(
-      root,
-      {
-        matrix,
-        expectedMatrixDigest: matrix.matrixDigest,
-        profile,
-        currentConfig: sourceConfig,
-        expectedCurrentConfigDigest:
-          sourceConfig === null ? null : computeWakeflowConfigDigest(sourceConfig),
-        desiredConfig: desired,
-        expectedDesiredConfigDigest: computeWakeflowConfigDigest(desired),
-      },
-      signal === undefined ? undefined : { signal },
-    );
-    return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
-      authorityDigest: result.inspection.desiredAuthority.authorityDigest,
-      sourceDigest: result.inspection.source?.digest ?? null,
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowProgramInstructionRecompositionError) {
-      fail("owner", "$program", error);
-    }
-    throw error;
-  }
+  const result = await recomposeWakeflowProgramInstruction(
+    root,
+    {
+      matrix,
+      expectedMatrixDigest: matrix.matrixDigest,
+      profile,
+      currentConfig: sourceConfig,
+      expectedCurrentConfigDigest:
+        sourceConfig === null ? null : computeWakeflowConfigDigest(sourceConfig),
+      desiredConfig: desired,
+      expectedDesiredConfigDigest: computeWakeflowConfigDigest(desired),
+    },
+    signal === undefined ? undefined : { signal },
+  );
+  return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
+    authorityDigest: result.inspection.desiredAuthority.authorityDigest,
+    sourceDigest: result.inspection.source?.digest ?? null,
+  });
 }
 
 async function executeExternalInstruction(
@@ -766,29 +606,13 @@ async function executeExternalInstruction(
     profile = hostProfileFor(request, step.targetKey.slice(separator + 1));
   }
   if (target === undefined) fail("plan", "$step.targetKey");
-  let authorityDigest: Sha256Digest;
-  try {
-    authorityDigest = createWakeflowExternalInstructionBodyAuthority(
-      desired,
-      profile,
-      target,
-    ).authorityDigest;
-  } catch (error: unknown) {
-    if (error instanceof WakeflowExternalInstructionBodyAuthorityError) {
-      fail("owner", "$externalInstruction", error);
-    }
-    throw error;
-  }
+  const authorityDigest = createWakeflowExternalInstructionBodyAuthority(
+    desired,
+    profile,
+    target,
+  ).authorityDigest;
   assertStepTarget(step, authorityDigest);
-  let placements: Awaited<ReturnType<typeof validateWakeflowConfigRootPlacements>>;
-  try {
-    placements = await validateWakeflowConfigRootPlacements(root, desired);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigRootPlacementError) {
-      fail("root-scope", "$externalRoot", error);
-    }
-    throw error;
-  }
+  const placements = await validateWakeflowConfigRootPlacements(root, desired);
   const placement = placements.roots.find(
     (entry) => entry.key === wakeflowExternalInstructionPlacementKey(target),
   );
@@ -829,12 +653,7 @@ async function executeExternalInstruction(
   } catch (error: unknown) {
     closeError = error;
   }
-  if (primaryError !== undefined) {
-    if (primaryError instanceof WakeflowExternalInstructionRecompositionError) {
-      fail("owner", "$externalInstruction");
-    }
-    throw primaryError;
-  }
+  if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || result === undefined) {
     fail("owner", "$externalRoot");
   }
@@ -858,15 +677,7 @@ async function executeSupportGitignore(
     (entry) => entry.surfaceId === step.targetKey && entry.ownership === "wakeflow-managed",
   );
   if (surface === undefined) fail("plan", "$step.targetKey");
-  let placements: Awaited<ReturnType<typeof validateWakeflowConfigRootPlacements>>;
-  try {
-    placements = await validateWakeflowConfigRootPlacements(root, desired);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigRootPlacementError) {
-      fail("root-scope", "$supportRoot", error);
-    }
-    throw error;
-  }
+  const placements = await validateWakeflowConfigRootPlacements(root, desired);
   const placement = placements.roots.find(
     (entry) => entry.key === `support.${surface.surfaceId}.root`,
   );
@@ -911,12 +722,7 @@ async function executeSupportGitignore(
   } catch (error: unknown) {
     closeError = error;
   }
-  if (primaryError !== undefined) {
-    if (primaryError instanceof WakeflowManagedBlockFileError) {
-      fail("owner", "$supportGitignore");
-    }
-    throw primaryError;
-  }
+  if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || result === undefined) {
     fail("owner", "$supportRoot");
   }
@@ -945,15 +751,7 @@ async function executeSupportMemory(
   const profile = hostProfileFor(request, step.targetKey.slice(separator + 1));
   const authority = createWakeflowSupportMemoryAuthority(desired, profile, surfaceId);
   assertStepTarget(step, authority.authorityDigest);
-  let placements: Awaited<ReturnType<typeof validateWakeflowConfigRootPlacements>>;
-  try {
-    placements = await validateWakeflowConfigRootPlacements(root, desired);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigRootPlacementError) {
-      fail("root-scope", "$supportRoot", error);
-    }
-    throw error;
-  }
+  const placements = await validateWakeflowConfigRootPlacements(root, desired);
   const placement = placements.roots.find((entry) => entry.key === `support.${surfaceId}.root`);
   if (placement?.state !== "present") fail("root-scope", "$supportRoot");
   let supportRoot: RootedDirectory;
@@ -995,12 +793,7 @@ async function executeSupportMemory(
   } catch (error: unknown) {
     closeError = error;
   }
-  if (primaryError !== undefined) {
-    if (primaryError instanceof WakeflowSupportMemoryPublicationError) {
-      fail("owner", "$supportMemory");
-    }
-    throw primaryError;
-  }
+  if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || result === undefined) {
     fail("owner", "$supportRoot");
   }
@@ -1026,60 +819,31 @@ async function executeConfig(
       sourceDigest: current.source.digest,
     });
   }
-  try {
-    if (preview.currentConfigDigest === null) {
-      if (current !== null) fail("source-config", "$config");
-      const result = await publishWakeflowConfigAuthority(
-        root,
-        desired,
-        signal === undefined ? undefined : { signal },
-      );
-      return receipt(step.stepId, "created", {
-        configDigest: result.authority.configDigest,
-        sourceDigest: result.authority.source.digest,
-      });
-    }
-    if (current === null || current.configDigest !== preview.currentConfigDigest) {
-      fail("source-config", "$config");
-    }
-    const result = await replaceWakeflowConfigAuthority(
+  if (preview.currentConfigDigest === null) {
+    if (current !== null) fail("source-config", "$config");
+    const result = await publishWakeflowConfigAuthority(
       root,
       desired,
-      current,
       signal === undefined ? undefined : { signal },
     );
-    return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
+    return receipt(step.stepId, "created", {
       configDigest: result.authority.configDigest,
       sourceDigest: result.authority.source.digest,
     });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowStaticMaterializationStepExecutionError) {
-      throw error;
-    }
-    if (
-      error instanceof WakeflowConfigAuthorityPublicationError ||
-      error instanceof WakeflowConfigAuthorityReplacementError
-    ) {
-      if (error.reason === "root-scope") fail("root-scope", "$root", error);
-      fail("owner", "$config", error);
-    }
-    throw error;
   }
-}
-
-/** 门的运行时活性：context 必须仍在同一根的门回调里。 */
-function assertGateContext(
-  gateContext: Readonly<WakeflowMaintenanceGateContext>,
-  root: RootedDirectory,
-): void {
-  try {
-    assertWakeflowMaintenanceGateContext(gateContext, root);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceGateError) {
-      fail("gate", "$gateContext", error);
-    }
-    throw error;
+  if (current === null || current.configDigest !== preview.currentConfigDigest) {
+    fail("source-config", "$config");
   }
+  const result = await replaceWakeflowConfigAuthority(
+    root,
+    desired,
+    current,
+    signal === undefined ? undefined : { signal },
+  );
+  return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
+    configDigest: result.authority.configDigest,
+    sourceDigest: result.authority.source.digest,
+  });
 }
 
 /**
@@ -1098,7 +862,8 @@ export async function executeWakeflowStaticMaterializationStep(
     signal,
   }: WakeflowStaticMaterializationStepExecutionOptions,
 ): Promise<Readonly<WakeflowStaticMaterializationStepExecutionReceipt>> {
-  assertGateContext(gateContext, root);
+  // 门的运行时活性：context 必须仍在同一根的门回调里。
+  assertWakeflowMaintenanceGateContext(gateContext, root);
   throwIfAborted(signal);
   const step = preview.steps.find((entry) => entry.stepId === stepId);
   if (step === undefined) fail("plan", "$stepId");
@@ -1231,14 +996,7 @@ async function externalRootPathOrNull(
   config: WakeflowConfigModel,
   target: ReturnType<typeof listWakeflowExternalInstructionTargets>[number],
 ): Promise<string | null> {
-  let placements: Awaited<ReturnType<typeof validateWakeflowConfigRootPlacements>>;
-  try {
-    placements = await validateWakeflowConfigRootPlacements(root, config);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigRootPlacementError)
-      fail("root-scope", "$externalRoot", error);
-    throw error;
-  }
+  const placements = await validateWakeflowConfigRootPlacements(root, config);
   const placement = placements.roots.find(
     (entry) => entry.key === wakeflowExternalInstructionPlacementKey(target),
   );
@@ -1271,66 +1029,60 @@ function resolveManagedBlockRemovalSpec(
   config: WakeflowConfigModel,
   targetKey: string,
 ): Readonly<ManagedBlockRemovalSpec> {
-  try {
-    if (targetKey === WORKSPACE_IGNORE_TARGET_KEY) {
-      const ignore = createWakeflowGitignoreBodyAuthority(request.hostProfiles);
-      return Object.freeze({
-        scope: Object.freeze({ kind: "workspace" as const }),
-        resourcePath: WAKEFLOW_GITIGNORE_REF,
-        admittedTargets: [
-          ignore.envelopeTarget,
-          ...historicalWakeflowManagedTextTargets(
-            WAKEFLOW_GITIGNORE_BODY_HISTORY,
-            ignore.envelopeTarget,
-            request.hostProfiles,
-          ),
-        ],
-      });
-    }
-    if (
-      targetKey === PROGRAM_INSTRUCTION_TARGET_KEY ||
-      targetKey.startsWith(`${PROGRAM_INSTRUCTION_TARGET_KEY}:`)
-    ) {
-      const profile =
-        targetKey === PROGRAM_INSTRUCTION_TARGET_KEY
-          ? request.currentHostProfile
-          : hostProfileFor(request, targetKey.slice(PROGRAM_INSTRUCTION_TARGET_KEY.length + 1));
-      const authority = createWakeflowProgramInstructionBodyAuthority(config, profile);
-      return Object.freeze({
-        scope: Object.freeze({ kind: "workspace" as const }),
-        resourcePath: authority.instructionFileName,
-        admittedTargets: [
-          authority.envelopeTarget,
-          ...historicalWakeflowManagedTextTargets(
-            WAKEFLOW_PROGRAM_INSTRUCTION_BODY_HISTORY,
-            authority.envelopeTarget,
-            config,
-            profile,
-          ),
-        ],
-      });
-    }
-    const { target, profile } = resolveExternalInstructionStepTarget(request, config, targetKey);
-    const authority = createWakeflowExternalInstructionBodyAuthority(config, profile, target);
+  if (targetKey === WORKSPACE_IGNORE_TARGET_KEY) {
+    const ignore = createWakeflowGitignoreBodyAuthority(request.hostProfiles);
     return Object.freeze({
-      scope: Object.freeze({ kind: "external" as const, target }),
+      scope: Object.freeze({ kind: "workspace" as const }),
+      resourcePath: WAKEFLOW_GITIGNORE_REF,
+      admittedTargets: [
+        ignore.envelopeTarget,
+        ...historicalWakeflowManagedTextTargets(
+          WAKEFLOW_GITIGNORE_BODY_HISTORY,
+          ignore.envelopeTarget,
+          request.hostProfiles,
+        ),
+      ],
+    });
+  }
+  if (
+    targetKey === PROGRAM_INSTRUCTION_TARGET_KEY ||
+    targetKey.startsWith(`${PROGRAM_INSTRUCTION_TARGET_KEY}:`)
+  ) {
+    const profile =
+      targetKey === PROGRAM_INSTRUCTION_TARGET_KEY
+        ? request.currentHostProfile
+        : hostProfileFor(request, targetKey.slice(PROGRAM_INSTRUCTION_TARGET_KEY.length + 1));
+    const authority = createWakeflowProgramInstructionBodyAuthority(config, profile);
+    return Object.freeze({
+      scope: Object.freeze({ kind: "workspace" as const }),
       resourcePath: authority.instructionFileName,
       admittedTargets: [
         authority.envelopeTarget,
         ...historicalWakeflowManagedTextTargets(
-          WAKEFLOW_EXTERNAL_INSTRUCTION_BODY_HISTORY,
+          WAKEFLOW_PROGRAM_INSTRUCTION_BODY_HISTORY,
           authority.envelopeTarget,
           config,
           profile,
-          target,
         ),
       ],
     });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowStaticMaterializationStepExecutionError) throw error;
-    if (error instanceof Error && "reason" in error) fail("owner", "$managedBlock", error);
-    throw error;
   }
+  const { target, profile } = resolveExternalInstructionStepTarget(request, config, targetKey);
+  const authority = createWakeflowExternalInstructionBodyAuthority(config, profile, target);
+  return Object.freeze({
+    scope: Object.freeze({ kind: "external" as const, target }),
+    resourcePath: authority.instructionFileName,
+    admittedTargets: [
+      authority.envelopeTarget,
+      ...historicalWakeflowManagedTextTargets(
+        WAKEFLOW_EXTERNAL_INSTRUCTION_BODY_HISTORY,
+        authority.envelopeTarget,
+        config,
+        profile,
+        target,
+      ),
+    ],
+  });
 }
 
 /**
@@ -1382,13 +1134,7 @@ async function executeRemoveManagedBlock(
       closeError = error;
     }
   }
-  if (primaryError !== undefined) {
-    if (primaryError instanceof WakeflowManagedBlockFileError) {
-      if (primaryError.reason === "root-scope") fail("root-scope", "$managedBlockRoot");
-      fail("owner", "$managedBlock");
-    }
-    throw primaryError;
-  }
+  if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || result === undefined) fail("owner", "$managedBlockRoot");
   return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
     disposition: result.disposition,
@@ -1417,20 +1163,13 @@ async function executeRetireWindowProjections(
   let retired = 0;
   let absent = 0;
   for (const profile of request.hostProfiles) {
-    try {
-      const result = await retireWakeflowWindowRuntimeProjections(root, {
-        resourceProfile: profile,
-        windowIds,
-        ...(signal === undefined ? {} : { signal }),
-      });
-      retired += result.retired;
-      absent += result.absent;
-    } catch (error: unknown) {
-      if (error instanceof WakeflowWindowRuntimeProjectionError) {
-        fail("owner", "$windowProjections", error);
-      }
-      throw error;
-    }
+    const result = await retireWakeflowWindowRuntimeProjections(root, {
+      resourceProfile: profile,
+      windowIds,
+      ...(signal === undefined ? {} : { signal }),
+    });
+    retired += result.retired;
+    absent += result.absent;
   }
   return receipt(step.stepId, retired > 0 ? "updated" : "current", {
     windowIds,
@@ -1449,21 +1188,13 @@ async function executeRetireConfig(
   const expected = preview.currentConfigDigest;
   if (expected === null) fail("plan", "$preview.currentConfigDigest");
   assertStepTarget(step, wakeflowConfigRetirementAuthorityDigest(expected));
-  try {
-    const result = await retireWakeflowConfigAuthority(
-      root,
-      expected,
-      signal === undefined ? undefined : { signal },
-    );
-    return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
-      configDigest: result.configDigest,
-      sourceDigest: result.detached.source.digest,
-    });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigAuthorityRetirementError) {
-      if (error.reason === "root-scope") fail("root-scope", "$root", error);
-      fail("owner", "$config", error);
-    }
-    throw error;
-  }
+  const result = await retireWakeflowConfigAuthority(
+    root,
+    expected,
+    signal === undefined ? undefined : { signal },
+  );
+  return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
+    configDigest: result.configDigest,
+    sourceDigest: result.detached.source.digest,
+  });
 }

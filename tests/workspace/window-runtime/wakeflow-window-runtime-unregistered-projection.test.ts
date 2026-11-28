@@ -1,7 +1,8 @@
-import { deepEqual, equal, notEqual } from "node:assert/strict";
+import { deepEqual, equal, notEqual, throws } from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { compileWakeflowFreshWindowRuntimeAuthority } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-fresh-authority.js";
@@ -192,9 +193,10 @@ test("persisted unregistered projection rejects relation, digest, and representa
   unknownField.handle = "forbidden";
   expectRecordError(() => parseWakeflowWindowRuntimeUnregisteredProjection(unknownField), "schema");
 
-  expectRecordError(
+  // 非确定性字节由文档解析器拒绝，原样穿出；读盘的发布把它当作这一步失败。
+  throws(
     () =>
       parseWakeflowWindowRuntimeUnregisteredProjectionDocument(JSON.stringify(entry.projection)),
-    "representation",
+    (error: unknown) => error instanceof ModuleError,
   );
 });

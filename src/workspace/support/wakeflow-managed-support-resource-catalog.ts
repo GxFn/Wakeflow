@@ -12,7 +12,6 @@ import type { WakeflowWorkspaceHostResourceProfile } from "../workspace-host-res
 import {
   parseWakeflowWorkspaceResourceDeclaration,
   type WakeflowWorkspaceResourceDeclaration,
-  WakeflowWorkspaceResourceDeclarationError,
 } from "../../kernel/workspace-resource-declaration.js";
 
 /**
@@ -53,14 +52,7 @@ const fail: Fail<WakeflowManagedSupportResourceCatalogErrorReason> = failWith(
 
 /** 声明模型只由声明 codec 的 parse 构造（本目录拼出的字面量经它变成带类型路径的冻结模型）。 */
 function declaration(value: unknown): Readonly<WakeflowWorkspaceResourceDeclaration> {
-  try {
-    return parseWakeflowWorkspaceResourceDeclaration(value);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWorkspaceResourceDeclarationError) {
-      fail("declaration", error.path, error);
-    }
-    throw error;
-  }
+  return parseWakeflowWorkspaceResourceDeclaration(value);
 }
 
 /** 每个角色在自己的 surface 根下拥有的 scaffold 目录；内容归角色，Wakeflow 只保证目录存在。 */

@@ -26,6 +26,7 @@ import {
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
+import { WakeflowResourceProcessingContractError } from "../../foundation/resource/resource-processing-contract.js";
 import { decodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
 import type { WakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
 import {
@@ -396,7 +397,10 @@ export async function inspectWakeflowWorkspaceGitignore(
       recipe: "exact-source-recompose",
     });
   } catch (error: unknown) {
-    if (error instanceof WakeflowWorkspaceStaticResourceOperationContextError) {
+    if (
+      error instanceof WakeflowWorkspaceStaticResourceOperationContextError ||
+      error instanceof WakeflowResourceProcessingContractError
+    ) {
       fail("context", "$context", error);
     }
     throw error;

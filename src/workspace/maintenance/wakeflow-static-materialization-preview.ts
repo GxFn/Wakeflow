@@ -124,7 +124,6 @@ import {
 } from "./wakeflow-detach-step-authority.js";
 import {
   type WakeflowMaintenanceGateContext,
-  WakeflowMaintenanceGateError,
   wakeflowMaintenanceCoreInspectionForGateContext,
 } from "./wakeflow-maintenance-gate.js";
 import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "../wakeflow-maintenance-resource-catalog.js";
@@ -1079,30 +1078,20 @@ async function previewCoreInspection(
   request: PreviewWorkingSet["request"],
   optionsValue: WakeflowStaticMaterializationPreviewOptions,
 ): Promise<Readonly<WakeflowWorkspaceCoreLayoutInspection>> {
-  let core: Readonly<WakeflowWorkspaceCoreLayoutInspection>;
-  if (optionsValue.gateContext === undefined) {
-    try {
-      core = await inspectWakeflowWorkspaceCoreLayout(
-        rootValue,
-        request.signal === undefined ? {} : { signal: request.signal },
-      );
-    } catch (error: unknown) {
-      if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
-        fail("inspection", "$coreLayout", error);
-      }
-      throw error;
-    }
-  } else {
-    try {
-      core = wakeflowMaintenanceCoreInspectionForGateContext(optionsValue.gateContext, rootValue);
-    } catch (error: unknown) {
-      if (error instanceof WakeflowMaintenanceGateError) {
-        fail("input", "$options.gateContext", error);
-      }
-      throw error;
-    }
+  if (optionsValue.gateContext !== undefined) {
+    return wakeflowMaintenanceCoreInspectionForGateContext(optionsValue.gateContext, rootValue);
   }
-  return core;
+  try {
+    return await inspectWakeflowWorkspaceCoreLayout(
+      rootValue,
+      request.signal === undefined ? {} : { signal: request.signal },
+    );
+  } catch (error: unknown) {
+    if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
+      fail("inspection", "$coreLayout", error);
+    }
+    throw error;
+  }
 }
 
 /** fresh-initialize 的准入：根里还不能有配置、活动布局、维护协议之外的本地内容或旧插件的残留。 */

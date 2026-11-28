@@ -20,7 +20,10 @@ import {
   createWakeflowMaintenanceExecutionPlan,
   type WakeflowMaintenanceExecutionPlan,
 } from "./wakeflow-maintenance-execution-plan.js";
-import type { WakeflowMaintenanceGateContext } from "./wakeflow-maintenance-gate.js";
+import {
+  type WakeflowMaintenanceGateContext,
+  WakeflowMaintenanceGateError,
+} from "./wakeflow-maintenance-gate.js";
 import { previewWakeflowStaticMaterialization } from "./wakeflow-static-materialization-preview.js";
 import {
   isWakeflowDetachAction,
@@ -114,7 +117,11 @@ export async function previewWakeflowMaintenanceExecution(
       gateContext === undefined ? {} : { gateContext },
     );
   } catch (error: unknown) {
-    if (error instanceof WakeflowStaticMaterializationPreviewError) {
+    // 门内重推时门上下文已失效也是共享预览失败（只有聚合事务带门上下文来）。
+    if (
+      error instanceof WakeflowStaticMaterializationPreviewError ||
+      error instanceof WakeflowMaintenanceGateError
+    ) {
       fail("shared-preview", error.path, error);
     }
     throw error;

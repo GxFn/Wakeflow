@@ -35,23 +35,6 @@ type SupportMemoryRequest = ReturnType<typeof wakeflowSupportMemoryPublicationRe
  * 验证节点、摘要、Config/Catalog authority 与 whole-file transition 全部收敛。
  */
 
-function mapInspectionError(
-  error: WakeflowSupportMemoryInspectionError,
-  afterCommit: boolean,
-): never {
-  if (afterCommit) fail("commit-uncertain", "$resourcePath");
-  if (error.reason === "capacity") fail("capacity", "$target");
-  if (
-    error.reason === "config" ||
-    error.reason === "catalog" ||
-    error.reason === "surface" ||
-    error.reason === "authority"
-  ) {
-    fail("input", error.path);
-  }
-  fail("source-invalid", "$source");
-}
-
 async function inspectCurrent(
   workspaceRoot: RootedDirectory,
   supportRoot: RootedDirectory,
@@ -72,7 +55,9 @@ async function inspectCurrent(
       throw error;
     }
     if (error instanceof WakeflowSupportMemoryInspectionError) {
-      mapInspectionError(error, afterCommit);
+      // 提交之后的检查失败是提交结果不确定；提交之前的原样穿出。
+      if (afterCommit) fail("commit-uncertain", "$resourcePath");
+      throw error;
     }
     fail(afterCommit ? "commit-uncertain" : "source-invalid", "$source", error);
   }
@@ -211,9 +196,8 @@ export async function publishWakeflowSupportMemory(
   });
 }
 
-export {
-  WakeflowSupportMemoryPublicationError,
-  type WakeflowSupportMemoryPublicationOptions,
-  type WakeflowSupportMemoryPublicationReceipt,
-  type WakeflowSupportMemoryPublicationRequest,
+export type {
+  WakeflowSupportMemoryPublicationOptions,
+  WakeflowSupportMemoryPublicationReceipt,
+  WakeflowSupportMemoryPublicationRequest,
 } from "./wakeflow-support-memory-publication-contract.js";

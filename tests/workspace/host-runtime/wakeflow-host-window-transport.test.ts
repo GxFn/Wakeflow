@@ -125,7 +125,7 @@ test("没有传输表的宿主原样返回它唯一的 profile，配置值不被
   );
 });
 
-test("表里没有的传输键是合同违背：抛出带键名的稳定错误", () => {
+test("表里没有的传输键是合同违背：抛出指向该宿主传输键的稳定错误", () => {
   throws(
     () =>
       selectWakeflowWorkspaceHostResourceProfile(host, {
@@ -135,6 +135,6 @@ test("表里没有的传输键是合同违背：抛出带键名的稳定错误",
       error instanceof WakeflowWorkspaceHostTransportError &&
       error.code === "wakeflow-workspace-host-transport" &&
       error.reason === "unknown-transport" &&
-      error.transport === "screen",
+      error.path === "$config.hosts.claude-code.windowTransport",
   );
 });

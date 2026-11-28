@@ -6,7 +6,6 @@ import type {
 import {
   type ParsedWakeflowSupportMemoryInspectionRequest,
   type WakeflowSupportMemoryInspection,
-  WakeflowSupportMemoryInspectionError,
   type WakeflowSupportMemoryInspectionRequest,
   wakeflowSupportMemoryRequestModel,
 } from "./wakeflow-support-memory-inspection.js";
@@ -49,18 +48,11 @@ export class WakeflowSupportMemoryPublicationError extends ModuleError<WakeflowS
 export const failWakeflowSupportMemoryPublication: Fail<WakeflowSupportMemoryPublicationErrorReason> =
   failWith(WakeflowSupportMemoryPublicationError);
 
-/** 已类型化的发布请求换成执行用的形状；program 一致性与 surface 检查失败归为本模块的 `input`。 */
+/** 已类型化的发布请求换成执行用的形状；program 一致性与 surface 检查的失败原样穿出。 */
 export function wakeflowSupportMemoryPublicationRequestModel(
   value: WakeflowSupportMemoryPublicationRequest,
 ): Readonly<ParsedWakeflowSupportMemoryInspectionRequest> {
-  try {
-    return wakeflowSupportMemoryRequestModel(value, undefined);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowSupportMemoryInspectionError) {
-      failWakeflowSupportMemoryPublication("input", error.path, error);
-    }
-    throw error;
-  }
+  return wakeflowSupportMemoryRequestModel(value, undefined);
 }
 
 export function wakeflowSupportMemoryInspectionRequest(

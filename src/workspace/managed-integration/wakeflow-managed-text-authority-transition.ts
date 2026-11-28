@@ -4,7 +4,6 @@ import { encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
 import {
   inspectWakeflowManagedTextEnvelope,
   recomposeWakeflowManagedTextEnvelope,
-  WakeflowManagedTextEnvelopeError,
   type WakeflowManagedTextEnvelopeInspection,
   type WakeflowManagedTextEnvelopeTarget,
   type WakeflowManagedTextRecompositionResult,
@@ -69,17 +68,6 @@ function withBodyDigest(
   return Object.freeze({ target, bodyDigest });
 }
 
-function inspectSource(value: Uint8Array): Readonly<WakeflowManagedTextEnvelopeInspection> {
-  try {
-    return inspectWakeflowManagedTextEnvelope(value);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowManagedTextEnvelopeError) {
-      fail("envelope", "$source", error);
-    }
-    throw error;
-  }
-}
-
 function sameManagedBody(
   envelope: Readonly<WakeflowManagedTextEnvelopeInspection>,
   target: Readonly<ParsedTarget>,
@@ -102,7 +90,7 @@ export function planWakeflowManagedTextAuthorityTransition(
   const currentTargets = requestValue.currentTargets.map((target, index) =>
     withBodyDigest(target, `$request.currentTargets/${index}`),
   );
-  const sourceEnvelope = inspectSource(sourceValue);
+  const sourceEnvelope = inspectWakeflowManagedTextEnvelope(sourceValue);
   if (
     sourceEnvelope.kind === "managed" &&
     (sourceEnvelope.component !== desired.target.component ||
@@ -121,15 +109,7 @@ export function planWakeflowManagedTextAuthorityTransition(
     const admitted = currentTargets.some((target) => sameManagedBody(sourceEnvelope, target));
     if (!admitted) fail("unadmitted-source", "$source");
   }
-  let target: Readonly<WakeflowManagedTextRecompositionResult>;
-  try {
-    target = recomposeWakeflowManagedTextEnvelope(sourceValue, desired.target);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowManagedTextEnvelopeError) {
-      fail("envelope", "$source", error);
-    }
-    throw error;
-  }
+  const target = recomposeWakeflowManagedTextEnvelope(sourceValue, desired.target);
   if (target.disposition === "current") fail("envelope", "$source");
   return Object.freeze({
     disposition: "recompose-required",

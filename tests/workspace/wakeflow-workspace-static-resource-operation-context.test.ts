@@ -1,6 +1,7 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../src/foundation/error/module-error.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import {
@@ -113,25 +114,22 @@ test("Static Resource Operation Context rejects stale, forged, or illegal admiss
     "declaration-not-found",
     "$request.declarationId",
   );
-  expectContextError(
+  // 声明不允许的 recipe 由资源处理合同拒绝；绑定上下文的检查把它与上下文失败一起说成自己的 `context`。
+  for (const illegal of [
     () =>
       createWakeflowWorkspaceStaticResourceOperationContext(codex, {
         ...instructionRequest,
         recipe: "exact-source-replace",
       }),
-    "operation",
-    "$request.recipe",
-  );
-  expectContextError(
     () =>
       createWakeflowWorkspaceStaticResourceOperationContext(claude, {
         expectedMatrixDigest: claude.matrixDigest,
         declarationId: "host-runtime.claude-code.statusline-asset",
         recipe: "exact-source-recompose",
       }),
-    "operation",
-    "$request.recipe",
-  );
+  ]) {
+    throws(illegal, (error: unknown) => error instanceof ModuleError);
+  }
 });
 
 test("Static Resource Operation Context binds the shared .gitignore consumer", () => {

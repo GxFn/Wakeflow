@@ -14,7 +14,6 @@ import type { WakeflowWorkspaceHostResourceComponent } from "../workspace-host-r
 import {
   type ParsedWakeflowProgramInstructionInspectionRequest,
   type WakeflowProgramInstructionInspection,
-  WakeflowProgramInstructionInspectionError,
   type WakeflowProgramInstructionInspectionRequest,
   wakeflowProgramInstructionRequestModel,
 } from "./wakeflow-program-instruction-inspection.js";
@@ -71,18 +70,11 @@ export class WakeflowProgramInstructionRecompositionError extends ModuleError<Wa
 export const failWakeflowProgramInstructionRecomposition: Fail<WakeflowProgramInstructionRecompositionErrorReason> =
   failWith(WakeflowProgramInstructionRecompositionError);
 
-/** 已类型化的重组请求换成执行用的形状；program 一致性检查失败归为本模块的 `input`。 */
+/** 已类型化的重组请求换成执行用的形状；program 一致性检查的失败原样穿出。 */
 export function wakeflowProgramInstructionRecompositionRequestModel(
   value: WakeflowProgramInstructionRecompositionRequest,
 ): Readonly<ParsedWakeflowProgramInstructionInspectionRequest> {
-  try {
-    return wakeflowProgramInstructionRequestModel(value, undefined);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowProgramInstructionInspectionError) {
-      failWakeflowProgramInstructionRecomposition("input", error.path, error);
-    }
-    throw error;
-  }
+  return wakeflowProgramInstructionRequestModel(value, undefined);
 }
 
 export function currentWakeflowProgramInstructionRecompositionUserId(): bigint {

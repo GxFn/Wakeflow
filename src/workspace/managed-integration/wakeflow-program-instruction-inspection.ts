@@ -11,6 +11,7 @@ import {
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
+import { WakeflowResourceProcessingContractError } from "../../foundation/resource/resource-processing-contract.js";
 import type { WakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
 import {
   createWakeflowWorkspaceStaticResourceOperationContext,
@@ -23,6 +24,7 @@ import {
   type WakeflowManagedTextAuthorityTransition,
   WakeflowManagedTextAuthorityTransitionError,
 } from "./wakeflow-managed-text-authority-transition.js";
+import { WakeflowManagedTextEnvelopeError } from "./wakeflow-managed-text-envelope.js";
 import {
   historicalWakeflowManagedTextTargets,
   WAKEFLOW_PROGRAM_INSTRUCTION_BODY_HISTORY,
@@ -243,7 +245,10 @@ export async function inspectWakeflowProgramInstruction(
       recipe: "exact-source-recompose",
     });
   } catch (error: unknown) {
-    if (error instanceof WakeflowWorkspaceStaticResourceOperationContextError) {
+    if (
+      error instanceof WakeflowWorkspaceStaticResourceOperationContextError ||
+      error instanceof WakeflowResourceProcessingContractError
+    ) {
       fail("context", "$context", error);
     }
     throw error;
@@ -271,6 +276,7 @@ export async function inspectWakeflowProgramInstruction(
       desiredTarget: desiredAuthority.envelopeTarget,
     });
   } catch (error: unknown) {
+    if (error instanceof WakeflowManagedTextEnvelopeError) fail("envelope", "$source", error);
     if (error instanceof WakeflowManagedTextAuthorityTransitionError) {
       if (error.reason === "unadmitted-source") {
         fail("unknown-managed-body", "$source", error);

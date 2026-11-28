@@ -40,7 +40,6 @@ import {
   parseWakeflowMaintenanceExecutionIntent,
   renderWakeflowMaintenanceExecutionIntent,
   type WakeflowMaintenanceExecutionIntent,
-  WakeflowMaintenanceExecutionIntentError,
 } from "./wakeflow-maintenance-execution-intent.js";
 import {
   assertWakeflowMaintenanceGateContext,
@@ -247,17 +246,16 @@ async function readIntentAtNode(
     }
     throw error;
   }
+  // 读出的字节由本 store 一次说成 `intent`：意图解析器与它嵌套的记录和值解析器的失败都在这里。
   let intent: ReturnType<typeof parseWakeflowMaintenanceExecutionIntent>;
   try {
     intent = parseWakeflowMaintenanceExecutionIntent(read.value);
-    if (renderWakeflowMaintenanceExecutionIntent(intent) !== read.text) {
-      fail("intent", "$intent");
-    }
   } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceExecutionIntentError) {
-      fail("intent", error.path, error);
-    }
+    if (error instanceof ModuleError) fail("intent", error.path, error);
     throw error;
+  }
+  if (renderWakeflowMaintenanceExecutionIntent(intent) !== read.text) {
+    fail("intent", "$intent");
   }
   if (intent.operationId !== operationId) fail("intent", "$/operationId");
   const intentDigest = computeWakeflowMaintenanceExecutionIntentDigest(intent);
@@ -416,9 +414,7 @@ export async function checkpointWakeflowMaintenanceExecutionIntent(
   try {
     advanced = advanceWakeflowMaintenanceExecutionIntent(source.intent);
   } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceExecutionIntentError) {
-      fail("input", "$intentSource", error);
-    }
+    if (error instanceof ModuleError) fail("input", "$intentSource", error);
     throw error;
   }
   admitOperation(context.operationId, "exact-source-replace");

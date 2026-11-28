@@ -9,16 +9,15 @@ import {
   parseWakeflowConfig,
   type WakeflowConfigModel,
 } from "../../../src/configuration/wakeflow-config.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
+import { WakeflowError } from "../../../src/kernel/error.js";
 import { withWakeflowMaintenanceGate } from "../../../src/workspace/maintenance/wakeflow-maintenance-gate.js";
 import { previewWakeflowStaticMaterialization } from "../../../src/workspace/maintenance/wakeflow-static-materialization-preview.js";
-import {
-  executeWakeflowStaticMaterializationStep,
-  WakeflowStaticMaterializationStepExecutionError,
-} from "../../../src/workspace/maintenance/wakeflow-static-materialization-step-executor.js";
+import { executeWakeflowStaticMaterializationStep } from "../../../src/workspace/maintenance/wakeflow-static-materialization-step-executor.js";
 import { inspectWakeflowWorkspaceCoreLayout } from "../../../src/workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -191,10 +190,8 @@ test("whole-owned root accepts existing only while replaying an affected step", 
       } catch (error: unknown) {
         normalError = error;
       }
-      equal(normalError instanceof WakeflowStaticMaterializationStepExecutionError, true);
-      if (normalError instanceof WakeflowStaticMaterializationStepExecutionError) {
-        equal(normalError.reason, "strict-absent");
-      }
+      // 普通执行拒绝已存在的根：owner 的失败原样穿出，聚合事务把它当作这一步失败（带操作标识）。
+      equal(normalError instanceof WakeflowError || normalError instanceof ModuleError, true);
 
       const recovered = await executeWakeflowStaticMaterializationStep(
         workspace.root,

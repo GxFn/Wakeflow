@@ -255,9 +255,8 @@ export async function recomposeWakeflowProgramInstruction(
   }
 }
 
-export {
-  WakeflowProgramInstructionRecompositionError,
-  type WakeflowProgramInstructionRecompositionOptions,
-  type WakeflowProgramInstructionRecompositionReceipt,
-  type WakeflowProgramInstructionRecompositionRequest,
+export type {
+  WakeflowProgramInstructionRecompositionOptions,
+  WakeflowProgramInstructionRecompositionReceipt,
+  WakeflowProgramInstructionRecompositionRequest,
 } from "./wakeflow-program-instruction-recomposition-contract.js";

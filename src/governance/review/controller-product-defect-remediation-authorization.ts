@@ -6,46 +6,26 @@ import {
   createWakeflowDurableId,
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   createUuidV4,
   parseUuidV4,
-  UuidV4Error,
   type UuidV4Factory,
 } from "../../foundation/identity/uuid-v4.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
-import {
-  readUtcWallClock,
-  type UtcWallClock,
-  UtcWallClockError,
-} from "../../foundation/time/wall-clock.js";
-import {
-  DemandEventStreamPositionError,
   type DemandEventStreamRevision,
   parseDemandEventStreamRevision,
 } from "../../contracts/identity/demand-event-stream-position.js";
 import type { TestImplementationBaseline } from "../tasking/task-package.js";
 import {
   type ControllerTestReviewDecision,
-  ControllerTestReviewDecisionError,
   parseControllerTestReviewDecision,
 } from "./controller-test-review-decision.js";
 
@@ -181,41 +161,11 @@ function id<
     | "task-package"
     | "repository",
 >(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
-function instant(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", path, error);
-    throw error;
-  }
-}
-
-function streamRevision(value: unknown, path: string): DemandEventStreamRevision {
-  try {
-    return parseDemandEventStreamRevision(value, path);
-  } catch (error: unknown) {
-    if (error instanceof DemandEventStreamPositionError) {
-      fail("position", path, error);
-    }
-    throw error;
-  }
+  return parseSha256Digest(value, path);
 }
 
 function text(value: unknown, path: string): string {
@@ -324,7 +274,7 @@ function parseSource(
   return Object.freeze({
     reviewSnapshotDigest: digest(value.reviewSnapshotDigest, "$/source/reviewSnapshotDigest"),
     stateDigest: digest(value.stateDigest, "$/source/stateDigest"),
-    streamRevision: streamRevision(value.streamRevision, "$/source/streamRevision"),
+    streamRevision: parseDemandEventStreamRevision(value.streamRevision, "$/source/streamRevision"),
     testTargetTaskId: id(value.testTargetTaskId, "target-task", "$/source/testTargetTaskId"),
     testTaskPackage: Object.freeze({
       taskPackageId: id(
@@ -356,7 +306,7 @@ function parseSource(
         value.testReviewDecision.decisionDigest,
         "$/source/testReviewDecision/decisionDigest",
       ),
-      decidedAt: instant(
+      decidedAt: parseUtcInstant(
         value.testReviewDecision.decidedAt,
         "$/source/testReviewDecision/decidedAt",
       ),
@@ -433,14 +383,7 @@ function authorizationBasis(
 export function parseControllerProductDefectRemediationAuthorization(
   value: unknown,
 ): Readonly<ControllerProductDefectRemediationAuthorization> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$authorization");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
+  const validated = validateWire(parseJsonValue(value, "$authorization"));
   if (!validated.ok) fail("schema", validated.path);
   const wire = validated.value;
   const source = parseSource(wire.source);
@@ -452,7 +395,7 @@ export function parseControllerProductDefectRemediationAuthorization(
   if (firstTarget === undefined) fail("relation", "$/affectedTargets");
   const admittedTargets: ControllerProductDefectRemediationAuthorization["affectedTargets"] =
     Object.freeze([firstTarget, ...targets.slice(1)]);
-  const authorizedAt = instant(wire.authorizedAt, "$/authorizedAt");
+  const authorizedAt = parseUtcInstant(wire.authorizedAt, "$/authorizedAt");
   assertRelations(source, failedSteps, admittedTargets);
   const basis = authorizationBasis({
     kind: AUTHORIZATION_KIND,
@@ -488,7 +431,10 @@ function normalizeRouteSource(
       "$input/routeSource/reviewSnapshotDigest",
     ),
     stateDigest: digest(value.stateDigest, "$input/routeSource/stateDigest"),
-    streamRevision: streamRevision(value.streamRevision, "$input/routeSource/streamRevision"),
+    streamRevision: parseDemandEventStreamRevision(
+      value.streamRevision,
+      "$input/routeSource/streamRevision",
+    ),
   });
 }
 
@@ -547,15 +493,7 @@ export function createControllerProductDefectRemediationAuthorization(
   input: Readonly<CreateControllerProductDefectRemediationAuthorizationInput>,
   options: CreateControllerProductDefectRemediationAuthorizationOptions = {},
 ): Readonly<ControllerProductDefectRemediationAuthorization> {
-  let decision: Readonly<ControllerTestReviewDecision>;
-  try {
-    decision = parseControllerTestReviewDecision(input.decision);
-  } catch (error: unknown) {
-    if (error instanceof ControllerTestReviewDecisionError) {
-      fail("decision", "$input/decision", error);
-    }
-    throw error;
-  }
+  const decision = parseControllerTestReviewDecision(input.decision);
   if (
     decision.decision !== "escalate" ||
     decision.escalation?.classification !== "product-defect"
@@ -604,26 +542,12 @@ export function createControllerProductDefectRemediationAuthorization(
   assertRelations(source, failedSteps, admittedTargets);
   const authorizationRationale = decision.escalation.remediation.authorizationRationale;
 
-  let productDefectRemediationId: WakeflowDurableId<"product-defect-remediation">;
-  try {
-    productDefectRemediationId = createWakeflowDurableId(
-      "product-defect-remediation",
-      createUuidV4(options.uuidFactory),
-    );
-  } catch (error: unknown) {
-    if (error instanceof UuidV4Error || error instanceof WakeflowDurableIdError) {
-      fail("identifier", "$uuidFactory", error);
-    }
-    throw error;
-  }
-  let authorizedAt: UtcInstant;
-  try {
-    authorizedAt =
-      options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
-  } catch (error: unknown) {
-    if (error instanceof UtcWallClockError) fail("time", "$clock", error);
-    throw error;
-  }
+  const productDefectRemediationId = createWakeflowDurableId(
+    "product-defect-remediation",
+    createUuidV4(options.uuidFactory),
+  );
+  const authorizedAt =
+    options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
   const basis = authorizationBasis({
     kind: AUTHORIZATION_KIND,
     schemaVersion: AUTHORIZATION_SCHEMA_VERSION,

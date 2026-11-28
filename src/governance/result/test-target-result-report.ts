@@ -15,34 +15,16 @@ import {
   type TestStepVerdict,
 } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonObject,
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { type JsonObject, parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
-import {
-  readUtcWallClock,
-  type UtcWallClock,
-  UtcWallClockError,
-} from "../../foundation/time/wall-clock.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import {
   parseTargetResultOutsideInstructions,
   type TargetResultOutsideInstruction,
@@ -157,13 +139,7 @@ function exactRecord(
   fields: readonly string[],
   path: string,
 ): Readonly<JsonObject> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, path);
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("input", error.path, error);
-    throw error;
-  }
+  const json = parseJsonValue(value, path);
   if (json === null || Array.isArray(json) || typeof json !== "object") {
     fail("input", path);
   }
@@ -190,33 +166,6 @@ function humanText(value: unknown, path: string): string {
   return value;
 }
 
-function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
-function resourcePath(value: unknown, path: string): PortableResourcePath {
-  try {
-    return parsePortableResourcePath(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) fail("path", path, error);
-    throw error;
-  }
-}
-
-function instant(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", path, error);
-    throw error;
-  }
-}
-
 function textList(value: unknown, path: string): readonly string[] {
   if (!Array.isArray(value) || value.length > 64) fail("input", path);
   const values = value.map((entry, index) => humanText(entry, `${path}/${index}`));
@@ -234,8 +183,8 @@ function evidenceLocators(value: unknown): readonly Readonly<TargetResultEvidenc
     if (!isEvidenceKind(record.kind)) fail("text", `${path}/kind`);
     return Object.freeze({
       kind: record.kind,
-      ref: resourcePath(record.ref, `${path}/ref`),
-      digest: digest(record.digest, `${path}/digest`),
+      ref: parsePortableResourcePath(record.ref, `${path}/ref`),
+      digest: parseSha256Digest(record.digest, `${path}/digest`),
     });
   });
   const refs = locators.map((entry) => entry.ref);
@@ -295,8 +244,8 @@ function parseSteps(
     if ((record.verdict === "pass") === hasFailure) fail("relation", `${path}/failure`);
     const evidence = exactRecord(record.evidence, ["digest", "ref"], `${path}/evidence`);
     const admittedEvidence = Object.freeze({
-      ref: resourcePath(evidence.ref, `${path}/evidence/ref`),
-      digest: digest(evidence.digest, `${path}/evidence/digest`),
+      ref: parsePortableResourcePath(evidence.ref, `${path}/evidence/ref`),
+      digest: parseSha256Digest(evidence.digest, `${path}/evidence/digest`),
     });
     if (!locatorTuples.has(`${admittedEvidence.ref}\0${admittedEvidence.digest}`)) {
       fail("relation", `${path}/evidence`);
@@ -396,13 +345,7 @@ function reportBasis(
 
 /** 严格解析并复验self-excluding digest的Test Report。 */
 export function parseTestTargetResultReport(value: unknown): Readonly<TestTargetResultReport> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$report");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("input", error.path, error);
-    throw error;
-  }
+  const json = parseJsonValue(value, "$report");
   const legacy =
     json !== null &&
     typeof json === "object" &&
@@ -434,9 +377,9 @@ export function parseTestTargetResultReport(value: unknown): Readonly<TestTarget
     kind: REPORT_KIND,
     ...content,
     verdict: wire.verdict,
-    reportedAt: instant(wire.reportedAt, "$/reportedAt"),
+    reportedAt: parseUtcInstant(wire.reportedAt, "$/reportedAt"),
   });
-  const reportDigest = digest(wire.reportDigest, "$/reportDigest");
+  const reportDigest = parseSha256Digest(wire.reportDigest, "$/reportDigest");
   if (computeCanonicalJsonSha256Digest(basis) !== reportDigest) {
     fail("digest", "$/reportDigest");
   }
@@ -449,13 +392,7 @@ export function createTestTargetResultReport(
   options: CreateTestTargetResultReportOptions = {},
 ): Readonly<TestTargetResultReport> {
   const content = parseTestTargetResultReportContent(contentValue);
-  let reportedAt: UtcInstant;
-  try {
-    reportedAt = readUtcWallClock(options.clock);
-  } catch (error: unknown) {
-    if (error instanceof UtcWallClockError) fail("time", "$clock", error);
-    throw error;
-  }
+  const reportedAt = readUtcWallClock(options.clock);
   const basis = reportBasis({
     kind: REPORT_KIND,
     schemaVersion: REPORT_SCHEMA_VERSION,

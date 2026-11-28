@@ -1,7 +1,6 @@
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
@@ -37,15 +36,6 @@ export class TaskPackageProjectionPathError extends ModuleError<TaskPackageProje
 
 const fail: Fail<TaskPackageProjectionPathErrorReason> = failWith(TaskPackageProjectionPathError);
 
-function parseTaskPackageId(value: unknown, path: string): WakeflowDurableId<"task-package"> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, "task-package", path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
 /** 从 TaskPackage 身份派生唯一投影引用。 */
 export function taskPackageProjectionRef(
   taskPackageId: WakeflowDurableId<"task-package">,
@@ -60,15 +50,11 @@ export function parseTaskPackageProjectionFileName(
   if (typeof value !== "string") fail("file-name", "$fileName");
   const taskPackageIdText = TASK_PACKAGE_PROJECTION_FILE_PATTERN.exec(value)?.groups?.taskPackageId;
   if (taskPackageIdText === undefined) fail("file-name", "$fileName");
-  let taskPackageId: WakeflowDurableId<"task-package">;
-  try {
-    taskPackageId = parseTaskPackageId(taskPackageIdText, "$fileName");
-  } catch (error: unknown) {
-    if (error instanceof TaskPackageProjectionPathError) {
-      fail("file-name", "$fileName", error);
-    }
-    throw error;
-  }
+  const taskPackageId = parseWakeflowDurableIdOfKind(
+    taskPackageIdText,
+    "task-package",
+    "$fileName",
+  );
   const fileName = `${taskPackageId}.json`;
   if (fileName !== value) fail("file-name", "$fileName");
   return Object.freeze({

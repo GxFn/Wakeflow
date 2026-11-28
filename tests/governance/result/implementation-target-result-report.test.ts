@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   createImplementationTargetResultReport,
@@ -126,7 +127,6 @@ test("记录版本 2（ADR-0030）：逐条锚点的结论与任务包之外收�
     ["duplicate anchor", { anchorResults: [first, first] }],
     ["unknown status", { anchorResults: [{ ...first, status: "ok" }, ...rest] }],
     ["empty observation", { anchorResults: [{ ...first, observed: "" }, ...rest] }],
-    ["missing member", { anchorResults: undefined }],
     [
       "unknown handling",
       { outsideInstructions: [{ source: "user", summary: "x", handling: "ignored" }] },
@@ -142,6 +142,15 @@ test("记录版本 2（ADR-0030）：逐条锚点的结论与任务包之外收�
       label,
     );
   }
+  // 成员是 undefined 就不是 JSON：JSON 值解析自己拒绝，报告不再另起一层名字（一次翻译）。
+  throws(
+    () => createImplementationTargetResultReport({ ...content, anchorResults: undefined }),
+    (error: unknown) =>
+      error instanceof ModuleError &&
+      error.code === "wakeflow-json-value" &&
+      error.path === "$content/anchorResults",
+    "missing member",
+  );
 });
 
 test("记录版本 1 原样读入（ADR-0030 决定 4）：1.4 之前写下的报告没有这两项，读作未记录；它的摘要仍是在原来的字节上算的", () => {

@@ -2,17 +2,15 @@ import {
   createWakeflowDurableId,
   type WakeflowDurableId,
 } from "../../contracts/identity/wakeflow-durable-id.js";
-import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parseUuidV4 } from "../../foundation/identity/uuid-v4.js";
 import {
   type ControllerImplementationReviewDecision,
-  ControllerImplementationReviewDecisionError,
   parseControllerImplementationReviewDecision,
 } from "./controller-implementation-review-decision.js";
 import {
   type ControllerTestReviewDecision,
-  ControllerTestReviewDecisionError,
   parseControllerTestReviewDecision,
 } from "./controller-test-review-decision.js";
 
@@ -26,39 +24,23 @@ export type ControllerReviewDecision =
 
 export type ControllerReviewDecisionErrorReason = "json" | "decision";
 
-export class ControllerReviewDecisionError extends ModuleError<ControllerReviewDecisionErrorReason> {
+class ControllerReviewDecisionError extends ModuleError<ControllerReviewDecisionErrorReason> {
   static override readonly code = "wakeflow-controller-review-decision";
 }
 
 const fail: Fail<ControllerReviewDecisionErrorReason> = failWith(ControllerReviewDecisionError);
 
 export function parseControllerReviewDecision(value: unknown): Readonly<ControllerReviewDecision> {
-  let json: ReturnType<typeof parseJsonValue>;
-  try {
-    json = parseJsonValue(value, "$decision");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", "$decision", error);
-    throw error;
-  }
+  const json = parseJsonValue(value, "$decision");
   if (json === null || Array.isArray(json) || typeof json !== "object") {
     fail("decision", "$decision");
   }
   const kind = "kind" in json ? json.kind : undefined;
-  try {
-    if (kind === "WakeflowControllerImplementationReviewDecision") {
-      return parseControllerImplementationReviewDecision(json);
-    }
-    if (kind === "WakeflowControllerTestReviewDecision") {
-      return parseControllerTestReviewDecision(json);
-    }
-  } catch (error: unknown) {
-    if (
-      error instanceof ControllerImplementationReviewDecisionError ||
-      error instanceof ControllerTestReviewDecisionError
-    ) {
-      fail("decision", "$decision", error);
-    }
-    throw error;
+  if (kind === "WakeflowControllerImplementationReviewDecision") {
+    return parseControllerImplementationReviewDecision(json);
+  }
+  if (kind === "WakeflowControllerTestReviewDecision") {
+    return parseControllerTestReviewDecision(json);
   }
   fail("decision", "$decision/kind");
 }

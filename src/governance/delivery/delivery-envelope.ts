@@ -14,37 +14,19 @@ import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA } from "../../contracts/generated/w
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
-import {
-  PassiveOwnDataError,
-  parseDenseArray,
-  parsePlainRecord,
-} from "../../foundation/data/passive-own-data.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { parseDenseArray, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import {
   computePromptDigest,
   DELIVERY_PROMPT_MAXIMUM_CHARACTERS,
@@ -52,22 +34,15 @@ import {
 import {
   parseWakeflowWindowHostBindingId,
   type WakeflowWindowHostBindingId,
-  WakeflowWindowHostBindingIdError,
 } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { WAKEFLOW_HOST_IDS } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
-import {
-  computeTaskPackageDigest,
-  parseTaskPackage,
-  type TaskPackage,
-  TaskPackageError,
-} from "../tasking/task-package.js";
+import { computeTaskPackageDigest, parseTaskPackage } from "../tasking/task-package.js";
 import { taskPackageProjectionRef } from "../tasking/task-package-projection-paths.js";
 import {
   parseTestExecutionAttempt,
   type TestExecutionAttempt,
-  TestExecutionAttemptError,
 } from "../testing/test-execution-attempt.js";
 
 /**
@@ -226,12 +201,7 @@ function parseId<
     | "window"
     | "work-claim",
 >(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function exactRecord(
@@ -239,13 +209,7 @@ function exactRecord(
   fields: readonly string[],
   path: string,
 ): Readonly<Record<string, unknown>> {
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("rework", path, error);
-    throw error;
-  }
+  const record = parsePlainRecord(value, path);
   const keys = Object.keys(record).sort();
   const expected = [...fields].sort();
   if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
@@ -295,19 +259,11 @@ function parseTargetDeliveryReworkContext(
     ["targetResultId", "resultDigest"],
     `${path}/previousResult`,
   );
-  let correctionValues: readonly unknown[];
-  try {
-    correctionValues = parseDenseArray(
-      record.requiredCorrections,
-      32,
-      `${path}/requiredCorrections`,
-    );
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) {
-      fail("rework", `${path}/requiredCorrections`, error);
-    }
-    throw error;
-  }
+  const correctionValues = parseDenseArray(
+    record.requiredCorrections,
+    32,
+    `${path}/requiredCorrections`,
+  );
   if (correctionValues.length === 0) {
     fail("rework", `${path}/requiredCorrections`);
   }
@@ -412,15 +368,7 @@ function remediationRecord(
   fields: readonly string[],
   path: string,
 ): Readonly<Record<string, unknown>> {
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) {
-      fail("product-defect-remediation", path, error);
-    }
-    throw error;
-  }
+  const record = parsePlainRecord(value, path);
   const keys = Object.keys(record).sort();
   const expected = [...fields].sort();
   if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
@@ -485,19 +433,11 @@ function parseTargetDeliveryProductDefectRemediationContext(
     ["targetResultId", "resultDigest"],
     `${path}/previousResult`,
   );
-  let correctionValues: readonly unknown[];
-  try {
-    correctionValues = parseDenseArray(
-      record.requiredCorrections,
-      20,
-      `${path}/requiredCorrections`,
-    );
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) {
-      fail("product-defect-remediation", `${path}/requiredCorrections`, error);
-    }
-    throw error;
-  }
+  const correctionValues = parseDenseArray(
+    record.requiredCorrections,
+    20,
+    `${path}/requiredCorrections`,
+  );
   if (correctionValues.length === 0) {
     fail("product-defect-remediation", `${path}/requiredCorrections`);
   }
@@ -608,12 +548,7 @@ export function projectTargetDeliveryProductDefectRemediationContext(
 }
 
 function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
+  return parseSha256Digest(value, path);
 }
 
 /** 任务包投影在工作区里的可移植路径：Demand 活动根加任务包投影引用。 */
@@ -621,16 +556,10 @@ export function deliveryTaskPackageRef(
   demandId: WakeflowDurableId<"demand">,
   taskPackageId: WakeflowDurableId<"task-package">,
 ): PortableResourcePath {
-  try {
-    return parsePortableResourcePath(
-      `${demandFinalRootRef(demandId)}/${taskPackageProjectionRef(taskPackageId)}`,
-    );
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) {
-      fail("path", "$/target/taskPackageRef", error);
-    }
-    throw error;
-  }
+  return parsePortableResourcePath(
+    `${demandFinalRootRef(demandId)}/${taskPackageProjectionRef(taskPackageId)}`,
+    "$/target/taskPackageRef",
+  );
 }
 
 export interface DeliveryFenceReference {
@@ -745,47 +674,18 @@ function envelopeBasis(value: EnvelopeBasis): EnvelopeBasis {
   });
 }
 
-function parseTime(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", path, error);
-    throw error;
-  }
-}
-
 /** 严格解析一份信封；信封摘要必须等于其余字段的规范 JSON 摘要。 */
 export function parseDeliveryEnvelope(value: unknown): Readonly<DeliveryEnvelope> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$envelope");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
+  const validated = validateWire(parseJsonValue(value, "$envelope"));
   if (!validated.ok) fail("schema", validated.path);
   const wire = validated.value;
   if (!HOST_IDS.has(wire.route.hostId)) fail("host", "$/route/hostId");
   if (!LANGUAGES.has(wire.language)) fail("language", "$/language");
-  let bindingId: WakeflowWindowHostBindingId;
-  try {
-    bindingId = parseWakeflowWindowHostBindingId(wire.route.bindingId, "$/route/bindingId");
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingIdError)
-      fail("identifier", "$/route/bindingId", error);
-    throw error;
-  }
-  let taskPackageRef: PortableResourcePath;
-  try {
-    taskPackageRef = parsePortableResourcePath(
-      wire.target.taskPackageRef,
-      "$/target/taskPackageRef",
-    );
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) fail("path", "$/target/taskPackageRef", error);
-    throw error;
-  }
+  const bindingId = parseWakeflowWindowHostBindingId(wire.route.bindingId, "$/route/bindingId");
+  const taskPackageRef = parsePortableResourcePath(
+    wire.target.taskPackageRef,
+    "$/target/taskPackageRef",
+  );
   const shared = {
     kind: "WakeflowDeliveryEnvelope" as const,
     schemaVersion: 1 as const,
@@ -813,20 +713,14 @@ export function parseDeliveryEnvelope(value: unknown): Readonly<DeliveryEnvelope
       claimDigest: digest(wire.fence.claimDigest, "$/fence/claimDigest"),
       expectedStreamRevision: wire.fence.expectedStreamRevision,
     },
-    preparedAt: parseTime(wire.preparedAt, "$/preparedAt"),
+    preparedAt: parseUtcInstant(wire.preparedAt, "$/preparedAt"),
   };
   if (computePromptDigest(shared.portablePrompt) !== shared.promptDigest)
     fail("digest", "$/promptDigest");
   let basis: EnvelopeBasis;
   if (wire.workType === "test") {
     if (wire.attempt === undefined) fail("schema", "$/workType");
-    let attempt: Readonly<TestExecutionAttempt>;
-    try {
-      attempt = parseTestExecutionAttempt(wire.attempt);
-    } catch (error: unknown) {
-      if (error instanceof TestExecutionAttemptError) fail("attempt", "$/attempt", error);
-      throw error;
-    }
+    const attempt = parseTestExecutionAttempt(wire.attempt, "$/attempt");
     if (
       attempt.targetTaskId !== shared.target.targetTaskId ||
       attempt.contract.taskPackageId !== shared.target.taskPackageId ||
@@ -888,10 +782,13 @@ export function deliveryPurpose(envelope: Readonly<DeliveryEnvelope>): DeliveryP
       : "initial";
 }
 
-/** prompt 摘要：内核 `computePromptDigest` 的同一规则；空或超限在信封侧是错误（观察脚本记 null）。 */
-export function computeDeliveryPromptDigest(prompt: string): Sha256Digest {
+/**
+ * prompt 摘要：内核 `computePromptDigest` 的同一规则；空或超限在信封侧是错误（观察脚本记 null）。
+ * `errorPath` 是 prompt 在调用方记录里的位置（回调记录的 `portablePrompt`）。
+ */
+export function computeDeliveryPromptDigest(prompt: string, errorPath = "$prompt"): Sha256Digest {
   const digest = computePromptDigest(prompt);
-  if (digest === null) fail("prompt", "$prompt");
+  if (digest === null) fail("prompt", errorPath);
   return digest;
 }
 
@@ -901,13 +798,7 @@ export function assertDeliveryEnvelopeMatchesTaskPackage(
   taskPackageValue: unknown,
 ): void {
   const envelope = parseDeliveryEnvelope(envelopeValue);
-  let taskPackage: Readonly<TaskPackage>;
-  try {
-    taskPackage = parseTaskPackage(taskPackageValue);
-  } catch (error: unknown) {
-    if (error instanceof TaskPackageError) fail("task-package", "$taskPackage", error);
-    throw error;
-  }
+  const taskPackage = parseTaskPackage(taskPackageValue);
   if (
     envelope.workType !== taskPackage.workType ||
     envelope.programId !== taskPackage.programId ||

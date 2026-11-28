@@ -4,17 +4,11 @@ import { type Fail, failWith, ModuleError } from "../../foundation/error/module-
 import {
   assertDeliveryEnvelopeMatchesTaskPackage,
   type DeliveryEnvelope,
-  DeliveryEnvelopeError,
   parseDeliveryEnvelope,
 } from "../delivery/delivery-envelope.js";
-import {
-  type ImplementationTaskPackage,
-  parseTaskPackage,
-  TaskPackageError,
-} from "../tasking/task-package.js";
+import { type ImplementationTaskPackage, parseTaskPackage } from "../tasking/task-package.js";
 import {
   type ImplementationTargetResultReport,
-  ImplementationTargetResultReportError,
   parseImplementationTargetResultReport,
 } from "./implementation-target-result-report.js";
 import {
@@ -22,7 +16,6 @@ import {
   parseTargetResult,
   type TargetResultBasis,
   type TargetResultDeliveryBinding,
-  TargetResultError,
   targetResultIdentityForClaim,
 } from "./target-result.js";
 
@@ -50,9 +43,10 @@ export type ImplementationTargetResultErrorReason =
   | "relation";
 
 /**
- * implementation来源闭合失败时的稳定错误。位置一般是来源的名字（`$taskPackage`、`$envelope`、`$report`、
- * `$delivery`、`$result`）。只有报告与任务包对不上的 `relation` 用报告内的位置（`$/anchorEvidence`）：那是
- * 目标写的报告错了，结果评审把它报成请求里那个成员的 `invalid-request/report`。
+ * implementation来源闭合失败时的稳定错误。位置一般是来源的名字（`$taskPackage`、`$envelope`、`$delivery`、
+ * `$result`）；来源自己解析不过时，抛出的是来源模块自己的错误。只有报告与任务包对不上的 `relation` 用报告内
+ * 的位置（`$/anchorEvidence`）：那是目标写的报告错了，结果评审把它报成请求里那个成员的
+ * `invalid-request/report`。
  */
 export class ImplementationTargetResultError extends ModuleError<ImplementationTargetResultErrorReason> {
   static override readonly code = "wakeflow-implementation-target-result";
@@ -123,30 +117,12 @@ export function assertDeliveryBindingFollowsEnvelope(
 export function createImplementationTargetResult(
   input: Readonly<CreateImplementationTargetResultInput>,
 ): Readonly<ImplementationTargetResult> {
-  let taskPackage: ReturnType<typeof parseTaskPackage>;
-  let envelope: ReturnType<typeof parseDeliveryEnvelope>;
-  let report: ReturnType<typeof parseImplementationTargetResultReport>;
-  try {
-    taskPackage = parseTaskPackage(input.taskPackage);
-  } catch (error: unknown) {
-    if (error instanceof TaskPackageError) fail("task-package", "$taskPackage", error);
-    throw error;
-  }
+  const taskPackage = parseTaskPackage(input.taskPackage);
   if (taskPackage.workType !== "implementation") fail("task-package", "$taskPackage");
-  try {
-    envelope = parseDeliveryEnvelope(input.envelope);
-    assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
-  } catch (error: unknown) {
-    if (error instanceof DeliveryEnvelopeError) fail("envelope", "$envelope", error);
-    throw error;
-  }
+  const envelope = parseDeliveryEnvelope(input.envelope);
+  assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
   if (envelope.workType !== "implementation") fail("envelope", "$envelope");
-  try {
-    report = parseImplementationTargetResultReport(input.report);
-  } catch (error: unknown) {
-    if (error instanceof ImplementationTargetResultReportError) fail("report", "$report", error);
-    throw error;
-  }
+  const report = parseImplementationTargetResultReport(input.report);
   assertDeliveryBindingFollowsEnvelope(envelope, input.delivery);
   assertReportMatchesTaskPackage(report, taskPackage);
   const basis = {
@@ -177,16 +153,10 @@ export function createImplementationTargetResult(
     }),
     report,
   } satisfies Readonly<TargetResultBasis>;
-  let result: ReturnType<typeof parseTargetResult>;
-  try {
-    result = parseTargetResult({
-      ...basis,
-      resultDigest: computeCanonicalJsonSha256Digest(basis),
-    });
-  } catch (error: unknown) {
-    if (error instanceof TargetResultError) fail("relation", "$result", error);
-    throw error;
-  }
+  const result = parseTargetResult({
+    ...basis,
+    resultDigest: computeCanonicalJsonSha256Digest(basis),
+  });
   if (result.workType !== "implementation") fail("relation", "$result");
   return result;
 }

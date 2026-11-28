@@ -10,26 +10,13 @@ import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governan
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import type { DeliveryFenceReference } from "./delivery-envelope.js";
 
 /**
@@ -100,7 +87,7 @@ export type DeliveryOutcomeDraft = Omit<
 
 export type DeliveryOutcomeErrorReason = "json" | "schema" | "identifier" | "digest" | "time";
 
-export class DeliveryOutcomeError extends ModuleError<DeliveryOutcomeErrorReason> {
+class DeliveryOutcomeError extends ModuleError<DeliveryOutcomeErrorReason> {
   static override readonly code = "wakeflow-delivery-outcome";
 }
 
@@ -117,39 +104,8 @@ const validateWire = createRuntimeJsonSchemaValidator<DeliveryOutcomeWire>(
   ],
 );
 
-function id<Kind extends "target-delivery" | "work-claim">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
-function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
 function optionalDigest(value: unknown, path: string): Sha256Digest | null {
-  return value === null ? null : digest(value, path);
-}
-
-function instant(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", path, error);
-    throw error;
-  }
+  return value === null ? null : parseSha256Digest(value, path);
 }
 
 /** 处置对声明的处理是派生事实：只有 rejected-before-send 释放声明。 */
@@ -195,24 +151,17 @@ function outcomeBasis(
 }
 
 export function parseDeliveryOutcome(value: unknown): Readonly<DeliveryOutcome> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$outcome");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
+  const validated = validateWire(parseJsonValue(value, "$outcome"));
   if (!validated.ok) fail("schema", validated.path);
   const wire = validated.value;
   const basis = outcomeBasis({
     kind: OUTCOME_KIND,
     schemaVersion: OUTCOME_SCHEMA_VERSION,
-    deliveryId: id(wire.deliveryId, "target-delivery", "$/deliveryId"),
+    deliveryId: parseWakeflowDurableIdOfKind(wire.deliveryId, "target-delivery", "$/deliveryId"),
     generation: wire.generation,
     fence: {
-      claimId: id(wire.fence.claimId, "work-claim", "$/fence/claimId"),
-      claimDigest: digest(wire.fence.claimDigest, "$/fence/claimDigest"),
+      claimId: parseWakeflowDurableIdOfKind(wire.fence.claimId, "work-claim", "$/fence/claimId"),
+      claimDigest: parseSha256Digest(wire.fence.claimDigest, "$/fence/claimDigest"),
     },
     disposition: wire.disposition,
     attempt: {
@@ -232,9 +181,9 @@ export function parseDeliveryOutcome(value: unknown): Readonly<DeliveryOutcome> 
       rationale: wire.evidence.rationale,
     },
     claimHandling: wire.claimHandling,
-    observedAt: instant(wire.observedAt, "$/observedAt"),
+    observedAt: parseUtcInstant(wire.observedAt, "$/observedAt"),
   });
-  const outcomeDigest = digest(wire.outcomeDigest, "$/outcomeDigest");
+  const outcomeDigest = parseSha256Digest(wire.outcomeDigest, "$/outcomeDigest");
   if (computeCanonicalJsonSha256Digest(basis) !== outcomeDigest) fail("digest", "$/outcomeDigest");
   return Object.freeze({ ...basis, outcomeDigest });
 }

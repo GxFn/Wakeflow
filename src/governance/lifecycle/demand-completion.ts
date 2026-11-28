@@ -6,32 +6,15 @@ import { WAKEFLOW_DEMAND_COMPLETION_SCHEMA } from "../../contracts/generated/gov
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
-import {
-  readUtcWallClock,
-  type UtcWallClock,
-  UtcWallClockError,
-} from "../../foundation/time/wall-clock.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import {
   parseRequirementLineageReference,
   RequirementLineageError,
@@ -117,7 +100,7 @@ export type DemandCompletionErrorReason =
   | "package";
 
 /** Demand成功终态记录准入、创建或来源闭合失败时的稳定错误。 */
-export class DemandCompletionError extends ModuleError<DemandCompletionErrorReason> {
+class DemandCompletionError extends ModuleError<DemandCompletionErrorReason> {
   static override readonly code = "wakeflow-demand-completion";
 }
 
@@ -137,21 +120,11 @@ function id<Kind extends "program" | "demand" | "window" | "demand-event">(
   kind: Kind,
   path: string,
 ): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
+  return parseSha256Digest(value, path);
 }
 
 function completionBasis(
@@ -173,7 +146,10 @@ function completionBasis(
   };
 }
 
-/** 完成记录里的需求包来源：按需求谱系引用的合同解析，错误路径改写到 `$/packageSource` 之下。 */
+/**
+ * 完成记录里的需求包来源：按需求谱系引用的合同解析，错误路径改写到 `$/packageSource` 之下（谱系引用的
+ * 解析不收外层位置，改写只能在这里做）。
+ */
 function parsePackageSourceLineage(
   source: Readonly<{ requirementId: unknown; recordRef: unknown; recordDigest: unknown }>,
 ): ReturnType<typeof parseRequirementLineageReference> {
@@ -197,25 +173,9 @@ function parsePackageSourceLineage(
   }
 }
 
-function parseCompletedAt(value: unknown): UtcInstant {
-  try {
-    return parseUtcInstant(value, "$/completedAt");
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", "$/completedAt", error);
-    throw error;
-  }
-}
-
 /** 严格解析并复验self-excluding digest的Demand Completion。 */
 export function parseDemandCompletion(value: unknown): Readonly<DemandCompletion> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$completion");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
+  const validated = validateWire(parseJsonValue(value, "$completion"));
   if (!validated.ok) fail("schema", validated.path);
   const wire = validated.value;
   const lineage = parsePackageSourceLineage(wire.packageSource);
@@ -227,7 +187,7 @@ export function parseDemandCompletion(value: unknown): Readonly<DemandCompletion
   ) {
     fail("position", "$completion");
   }
-  const completedAt = parseCompletedAt(wire.completedAt);
+  const completedAt = parseUtcInstant(wire.completedAt, "$/completedAt");
   const basis = completionBasis({
     kind: COMPLETION_KIND,
     schemaVersion: COMPLETION_SCHEMA_VERSION,
@@ -281,14 +241,8 @@ export function createDemandCompletion(
   if (input.routeSource.status !== "completion-preflight") {
     fail("route", "$routeSource");
   }
-  let completedAt: UtcInstant;
-  try {
-    completedAt =
-      options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
-  } catch (error: unknown) {
-    if (error instanceof UtcWallClockError) fail("time", "$clock", error);
-    throw error;
-  }
+  const completedAt =
+    options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
   const basis = completionBasis({
     kind: COMPLETION_KIND,
     schemaVersion: COMPLETION_SCHEMA_VERSION,

@@ -1,4 +1,5 @@
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import {
   implementationReportAnchorResults,
@@ -17,7 +18,6 @@ import type {
 import {
   parseTargetSessionPromptObservation,
   type TargetSessionPromptObservation,
-  TargetSessionPromptObservationError,
 } from "../result/target-session-prompts.js";
 import type { TaskPackage } from "../tasking/task-package.js";
 import type {
@@ -973,7 +973,7 @@ export function demandArchiveSessionPromptsOf(
     try {
       observations.set(resultId, parseTargetSessionPromptObservation(event.data.sessionPrompts));
     } catch (error: unknown) {
-      if (!(error instanceof TargetSessionPromptObservationError)) throw error;
+      if (!(error instanceof ModuleError)) throw error;
     }
   }
   return observations;

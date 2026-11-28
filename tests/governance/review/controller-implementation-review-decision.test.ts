@@ -2,6 +2,7 @@ import { equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   ControllerImplementationReviewDecisionError,
   createControllerImplementationReviewDecision,
@@ -193,8 +194,11 @@ test("Controller Implementation Review Decision拒绝重复check、非法时间�
         clock: () => "not-a-utc-instant" as never,
         uuidFactory: () => CONTROLLER_REVIEW_DECISION_UUID,
       }),
+    // 时钟的错误原样上抛：墙上时钟自己说清是结果不合法，决定不再另起一层名字。
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError && error.reason === "time",
+      error instanceof ModuleError &&
+      error.code === "wakeflow-utc-wall-clock" &&
+      error.reason === "clock-result",
   );
   throws(
     () => createDecision({ ...base, rationale: "Café" }),

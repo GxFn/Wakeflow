@@ -9,41 +9,16 @@ import {
   createWakeflowDurableId,
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
-import {
-  createUuidV4,
-  UuidV4Error,
-  type UuidV4Factory,
-} from "../../foundation/identity/uuid-v4.js";
+import { createUuidV4, type UuidV4Factory } from "../../foundation/identity/uuid-v4.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
-import {
-  readUtcWallClock,
-  type UtcWallClock,
-  UtcWallClockError,
-} from "../../foundation/time/wall-clock.js";
-import {
-  DemandEventStreamPositionError,
-  type DemandEventStreamRevision,
-  parseDemandEventStreamRevision,
-} from "../../contracts/identity/demand-event-stream-position.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
+import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import {
   type ControllerIndependentReviewCheck,
   type ControllerReviewCallbackLanding,
@@ -198,41 +173,11 @@ function id<
     | "target-result"
     | "evidence",
 >(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
-function streamRevision(value: unknown, path: string): DemandEventStreamRevision {
-  try {
-    return parseDemandEventStreamRevision(value, path);
-  } catch (error: unknown) {
-    if (error instanceof DemandEventStreamPositionError) {
-      fail("position", path, error);
-    }
-    throw error;
-  }
-}
-
-function instant(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", path, error);
-    throw error;
-  }
+  return parseSha256Digest(value, path);
 }
 
 function humanText(value: unknown, path: string): string {
@@ -349,13 +294,16 @@ function reviewedOf(wire: DecisionWire["reviewed"]): Readonly<ControllerReviewed
     snapshotDigest: digest(wire.snapshotDigest, "$/reviewed/snapshotDigest"),
     reviewUnitDigest: digest(wire.reviewUnitDigest, "$/reviewed/reviewUnitDigest"),
     stateDigest: digest(wire.stateDigest, "$/reviewed/stateDigest"),
-    streamRevision: streamRevision(wire.streamRevision, "$/reviewed/streamRevision"),
+    streamRevision: parseDemandEventStreamRevision(
+      wire.streamRevision,
+      "$/reviewed/streamRevision",
+    ),
     taskPackageId: id(wire.taskPackageId, "task-package", "$/reviewed/taskPackageId"),
     taskPackageDigest: digest(wire.taskPackageDigest, "$/reviewed/taskPackageDigest"),
     targetResultId: id(wire.targetResultId, "target-result", "$/reviewed/targetResultId"),
     targetResultDigest: digest(wire.targetResultDigest, "$/reviewed/targetResultDigest"),
     targetResultOutcome: wire.targetResultOutcome,
-    targetResultReportedAt: instant(
+    targetResultReportedAt: parseUtcInstant(
       wire.targetResultReportedAt,
       "$/reviewed/targetResultReportedAt",
     ),
@@ -366,14 +314,7 @@ function reviewedOf(wire: DecisionWire["reviewed"]): Readonly<ControllerReviewed
 export function parseControllerImplementationReviewDecision(
   value: unknown,
 ): Readonly<ControllerImplementationReviewDecision> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$decision");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
+  const validated = validateWire(parseJsonValue(value, "$decision"));
   if (!validated.ok) fail("schema", validated.path);
   const wire = validated.value;
   const checks = wire.independentChecks.map((check, index) =>
@@ -434,7 +375,7 @@ export function parseControllerImplementationReviewDecision(
     ),
     targetCompletion,
     anchorEvidence,
-    decidedAt: instant(wire.decidedAt, "$/decidedAt"),
+    decidedAt: parseUtcInstant(wire.decidedAt, "$/decidedAt"),
   });
   // 锚点绑定只属于 accept；needs-review 结果的 accept 没有绑定就没有依据（§13.121 D7）。
   if (
@@ -466,25 +407,12 @@ export function createControllerImplementationReviewDecision(
     input.resumption === null
       ? null
       : normalizeControllerReviewResumption(input.resumption, "$/resumption", fail);
-  let targetReviewDecisionId: WakeflowDurableId<"target-review-decision">;
-  try {
-    targetReviewDecisionId = createWakeflowDurableId(
-      "target-review-decision",
-      createUuidV4(options.uuidFactory),
-    );
-  } catch (error: unknown) {
-    if (error instanceof UuidV4Error || error instanceof WakeflowDurableIdError) {
-      fail("identifier", "$uuidFactory", error);
-    }
-    throw error;
-  }
-  let decidedAt: UtcInstant;
-  try {
-    decidedAt = options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
-  } catch (error: unknown) {
-    if (error instanceof UtcWallClockError) fail("time", "$clock", error);
-    throw error;
-  }
+  const targetReviewDecisionId = createWakeflowDurableId(
+    "target-review-decision",
+    createUuidV4(options.uuidFactory),
+  );
+  const decidedAt =
+    options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
   const basis = decisionBasis({
     kind: DECISION_KIND,
     schemaVersion: DECISION_SCHEMA_VERSION,

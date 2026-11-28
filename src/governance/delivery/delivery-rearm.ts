@@ -10,26 +10,13 @@ import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governan
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { MAXIMUM_WORK_CLAIM_GENERATION } from "./work-claims.js";
 import type { DeliveryFence, DeliveryFenceReference } from "./delivery-envelope.js";
 
@@ -69,7 +56,7 @@ export type DeliveryRearmErrorReason =
   | "time"
   | "relation";
 
-export class DeliveryRearmError extends ModuleError<DeliveryRearmErrorReason> {
+class DeliveryRearmError extends ModuleError<DeliveryRearmErrorReason> {
   static override readonly code = "wakeflow-delivery-rearm";
 }
 
@@ -91,21 +78,11 @@ function id<Kind extends "target-delivery" | "work-claim">(
   kind: Kind,
   path: string,
 ): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
+  return parseSha256Digest(value, path);
 }
 
 function rearmBasis(value: Omit<DeliveryRearm, "rearmDigest">): Omit<DeliveryRearm, "rearmDigest"> {
@@ -130,23 +107,10 @@ function rearmBasis(value: Omit<DeliveryRearm, "rearmDigest">): Omit<DeliveryRea
 }
 
 export function parseDeliveryRearm(value: unknown): Readonly<DeliveryRearm> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$rearm");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
+  const validated = validateWire(parseJsonValue(value, "$rearm"));
   if (!validated.ok) fail("schema", validated.path);
   const wire = validated.value;
-  let rearmedAt: UtcInstant;
-  try {
-    rearmedAt = parseUtcInstant(wire.rearmedAt, "$/rearmedAt");
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", "$/rearmedAt", error);
-    throw error;
-  }
+  const rearmedAt = parseUtcInstant(wire.rearmedAt, "$/rearmedAt");
   const basis = rearmBasis({
     kind: REARM_KIND,
     schemaVersion: REARM_SCHEMA_VERSION,

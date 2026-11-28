@@ -1,6 +1,7 @@
 import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   computeTaskPackageDigest,
   createTaskPackage,
@@ -46,6 +47,28 @@ function expectTaskPackageError(
   return caught;
 }
 
+/** 任务包下层模块自己的错误原样上抛（一次翻译）：按 code、原因与位置断言。 */
+function expectModuleError(
+  action: () => unknown,
+  code: string,
+  reason: string,
+  path: string,
+): ModuleError<string> {
+  let caught: unknown;
+  try {
+    action();
+  } catch (error: unknown) {
+    caught = error;
+  }
+  if (!(caught instanceof ModuleError)) {
+    throw new Error("Expected a module error.");
+  }
+  equal(caught.code, code);
+  equal(caught.reason, reason);
+  equal(caught.path, path);
+  return caught;
+}
+
 test("implementation TaskPackage freezes one exact target assignment and authority selection", () => {
   const taskPackage = createTaskPackageFixture();
 
@@ -81,9 +104,11 @@ test("TaskPackage has one deterministic document representation and digest", () 
     computeTaskPackageDigest(parseTaskPackage(JSON.parse(document))),
     computeTaskPackageDigest(taskPackage),
   );
-  expectTaskPackageError(
+  // 不是确定性表示的文档由文档解析自己拒绝，任务包不再另起一层名字。
+  expectModuleError(
     () => parseTaskPackageDocument(JSON.stringify(taskPackage, null, 2)),
-    "representation",
+    "wakeflow-deterministic-json-document",
+    "non-deterministic",
     "$taskPackage",
   );
 });
@@ -294,16 +319,18 @@ test("TaskPackage requires canonical text and validates the closed draft before 
   );
   equal(clockCalls, 0);
 
+  // 注入的时钟抛出的东西不进错误：墙上时钟只说读时间失败，不留 cause。
   const privateFailure = new Error("private clock failure");
-  const timeError = expectTaskPackageError(
+  const timeError = expectModuleError(
     () =>
       createTaskPackage(taskPackageDraft(), {
         clock: () => {
           throw privateFailure;
         },
       }),
-    "time",
-    "$options/clock",
+    "wakeflow-utc-wall-clock",
+    "clock-failure",
+    "$clock",
   );
   equal(timeError.message.includes(privateFailure.message), false);
   equal("cause" in timeError, false);

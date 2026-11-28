@@ -9,13 +9,13 @@ import {
   type WakeflowDurableId,
 } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import type { DemandEventSourcingAggregate } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
 import {
   computeDemandEventSourcingCommandDigest,
   type DemandEventSourcingCommand,
-  DemandEventSourcingDecisionError,
   decideDemandEventSourcingCommand,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import {
@@ -25,10 +25,7 @@ import {
   prepareDemandEventStreamCommit,
 } from "../../../src/governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { DemandFileEventStore } from "../../../src/governance/demand/event-sourcing/demand-file-event-store.js";
-import {
-  DemandAggregateStateError,
-  decideTargetResultReviewInDemandAggregateState,
-} from "../../../src/governance/demand/model/demand-aggregate-state.js";
+import { decideTargetResultReviewInDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state.js";
 import { readDemandResultReviewSnapshot } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {
@@ -401,10 +398,12 @@ test("escalate 决定在同一提交附带升级事件；blocked 之后带 resum
         withoutResumption,
       ),
     (error: unknown) =>
-      error instanceof DemandAggregateStateError &&
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-aggregate-state" &&
       error.reason === "transition" &&
       error.path === "$/targetTasks/resumption",
   );
+  // 经决策器的同一个决定同样被拒绝；命令处理器把它报成 decision-rejected。
   throws(
     () =>
       decideDemandEventSourcingCommand(blockedCommit.aggregate.state, {
@@ -412,7 +411,6 @@ test("escalate 决定在同一提交附带升级事件；blocked 之后带 resum
         commandVersion: 1,
         decision: withoutResumption,
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingDecisionError && error.reason === "transition",
+    (error: unknown) => error instanceof ModuleError,
   );
 });

@@ -4,24 +4,14 @@ import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../contracts/generate
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import {
   computeTaskPackageDigest,
   parseTaskPackage,
-  TaskPackageError,
   type TestSetupPolicy,
   type TestTaskPackage,
 } from "../tasking/task-package.js";
@@ -127,21 +117,7 @@ function id<
     | "target-result"
     | "target-review-decision",
 >(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
-function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function setupDirective(
@@ -154,37 +130,39 @@ function setupDirective(
 }
 
 function testPackage(value: unknown): Readonly<TestTaskPackage> {
-  let taskPackage: ReturnType<typeof parseTaskPackage>;
-  try {
-    taskPackage = parseTaskPackage(value);
-  } catch (error: unknown) {
-    if (error instanceof TaskPackageError) fail("task-package", "$taskPackage", error);
-    throw error;
-  }
+  const taskPackage = parseTaskPackage(value);
   if (taskPackage.workType !== "test") fail("task-package", "$taskPackage");
   return taskPackage;
 }
 
-/** 解析并冻结Test execution attempt。 */
-export function parseTestExecutionAttempt(value: unknown): Readonly<TestExecutionAttempt> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$attempt");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
-  if (!validated.ok) fail("schema", validated.path);
+/**
+ * 解析并冻结Test execution attempt。`errorPath` 是这份尝试在外层记录里的位置（信封的 `$/attempt`）：
+ * 给出时，尝试内的位置接在它后面。
+ */
+export function parseTestExecutionAttempt(
+  value: unknown,
+  errorPath?: string,
+): Readonly<TestExecutionAttempt> {
+  const at = (member: string): string =>
+    errorPath === undefined ? member : `${errorPath}${member.slice(1)}`;
+  const validated = validateWire(parseJsonValue(value, errorPath ?? "$attempt"));
+  if (!validated.ok) fail("schema", at(validated.path));
   const wire = validated.value;
   const common = {
     kind: ATTEMPT_KIND,
     schemaVersion: ATTEMPT_SCHEMA_VERSION,
-    testAttemptId: id(wire.testAttemptId, "test-attempt", "$/testAttemptId"),
-    targetTaskId: id(wire.targetTaskId, "target-task", "$/targetTaskId"),
+    testAttemptId: id(wire.testAttemptId, "test-attempt", at("$/testAttemptId")),
+    targetTaskId: id(wire.targetTaskId, "target-task", at("$/targetTaskId")),
     contract: Object.freeze({
-      taskPackageId: id(wire.contract.taskPackageId, "task-package", "$/contract/taskPackageId"),
-      taskPackageDigest: digest(wire.contract.taskPackageDigest, "$/contract/taskPackageDigest"),
+      taskPackageId: id(
+        wire.contract.taskPackageId,
+        "task-package",
+        at("$/contract/taskPackageId"),
+      ),
+      taskPackageDigest: parseSha256Digest(
+        wire.contract.taskPackageDigest,
+        at("$/contract/taskPackageDigest"),
+      ),
     }),
     environmentSetup: Object.freeze({
       policy: wire.environmentSetup.policy,
@@ -198,7 +176,7 @@ export function parseTestExecutionAttempt(value: unknown): Readonly<TestExecutio
       mode: "initial" as const,
     });
   }
-  if (wire.rerunSource === undefined) fail("schema", "$/rerunSource");
+  if (wire.rerunSource === undefined) fail("schema", at("$/rerunSource"));
   const scopedStepIds =
     wire.rerunSource.stepIds === null ? null : Object.freeze([...wire.rerunSource.stepIds]);
   const rerunSource = Object.freeze({
@@ -206,33 +184,33 @@ export function parseTestExecutionAttempt(value: unknown): Readonly<TestExecutio
     previousAttemptId: id(
       wire.rerunSource.previousAttemptId,
       "test-attempt",
-      "$/rerunSource/previousAttemptId",
+      at("$/rerunSource/previousAttemptId"),
     ),
     previousResult: Object.freeze({
       targetResultId: id(
         wire.rerunSource.previousResult.targetResultId,
         "target-result",
-        "$/rerunSource/previousResult/targetResultId",
+        at("$/rerunSource/previousResult/targetResultId"),
       ),
-      resultDigest: digest(
+      resultDigest: parseSha256Digest(
         wire.rerunSource.previousResult.resultDigest,
-        "$/rerunSource/previousResult/resultDigest",
+        at("$/rerunSource/previousResult/resultDigest"),
       ),
     }),
     reviewDecision: Object.freeze({
       targetReviewDecisionId: id(
         wire.rerunSource.reviewDecision.targetReviewDecisionId,
         "target-review-decision",
-        "$/rerunSource/reviewDecision/targetReviewDecisionId",
+        at("$/rerunSource/reviewDecision/targetReviewDecisionId"),
       ),
-      decisionDigest: digest(
+      decisionDigest: parseSha256Digest(
         wire.rerunSource.reviewDecision.decisionDigest,
-        "$/rerunSource/reviewDecision/decisionDigest",
+        at("$/rerunSource/reviewDecision/decisionDigest"),
       ),
     }),
   });
   if (rerunSource.previousAttemptId === common.testAttemptId) {
-    fail("relation", "$/rerunSource/previousAttemptId");
+    fail("relation", at("$/rerunSource/previousAttemptId"));
   }
   return Object.freeze({
     ...common,

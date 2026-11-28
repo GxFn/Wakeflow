@@ -14,31 +14,17 @@ import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA } from "../../contracts/generated/w
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { derivedIdFromWorkClaim } from "../delivery/work-claims.js";
 import type { DeliveryReadbackStatus } from "../delivery/delivery-outcome.js";
@@ -169,39 +155,11 @@ function id<
     | "test-attempt"
     | "work-claim",
 >(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
-function resourcePath(value: unknown, path: string): PortableResourcePath {
-  try {
-    return parsePortableResourcePath(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PortableResourcePathError) fail("path", path, error);
-    throw error;
-  }
-}
-
-function instant(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", path, error);
-    throw error;
-  }
+  return parseSha256Digest(value, path);
 }
 
 export type TargetResultBasis =
@@ -244,14 +202,7 @@ function resultBasis(value: Readonly<TargetResultBasis>): Readonly<TargetResultB
 }
 
 export function parseTargetResult(value: unknown): Readonly<TargetResult> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$result");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
-  const validated = validateWire(json);
+  const validated = validateWire(parseJsonValue(value, "$result"));
   if (!validated.ok) fail("schema", validated.path);
   const wire = validated.value;
   const common = {
@@ -272,7 +223,7 @@ export function parseTargetResult(value: unknown): Readonly<TargetResult> {
         "task-package",
         "$/taskPackage/taskPackageId",
       ),
-      ref: resourcePath(wire.taskPackage.ref, "$/taskPackage/ref"),
+      ref: parsePortableResourcePath(wire.taskPackage.ref, "$/taskPackage/ref"),
       digest: digest(wire.taskPackage.digest, "$/taskPackage/digest"),
     }),
     delivery: Object.freeze({
@@ -284,7 +235,7 @@ export function parseTargetResult(value: unknown): Readonly<TargetResult> {
       outcomeDigest: digest(wire.delivery.outcomeDigest, "$/delivery/outcomeDigest"),
       disposition: wire.delivery.disposition,
       readbackStatus: wire.delivery.readbackStatus,
-      observedAt: instant(wire.delivery.observedAt, "$/delivery/observedAt"),
+      observedAt: parseUtcInstant(wire.delivery.observedAt, "$/delivery/observedAt"),
     }),
   } as const;
   let basis: Readonly<TargetResultBasis>;

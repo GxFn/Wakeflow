@@ -1,6 +1,7 @@
 import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   classifyTargetSessionPrompts,
@@ -116,7 +117,14 @@ test("未观察不是零条：带原因、没有起点、计数全为零；两�
   refused({ ...unobserved, reason: "because" });
   // 观察到了却带着原因、没有起点，或时刻的个数与条数对不上。
   refused({ ...observed, reason: "landing-record-absent" });
-  refused({ ...observed, from: null });
+  // 起点不是时刻：时刻解析自己拒绝，观察不再另起一层名字（一次翻译）。
+  throws(
+    () => parseTargetSessionPromptObservation({ ...observed, from: null }),
+    (error: unknown) =>
+      error instanceof ModuleError &&
+      error.code === "wakeflow-utc-instant" &&
+      error.path === "$sessionPrompts/from",
+  );
   refused({ ...observed, outsideAt: [] });
   refused({ ...observed, outsidePrompts: 2 });
   // 起点晚于终点、成员多了或少了、计数不是非负整数。

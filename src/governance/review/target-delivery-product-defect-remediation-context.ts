@@ -1,12 +1,7 @@
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
-import {
-  parseTargetResult,
-  type TargetResult,
-  TargetResultError,
-} from "../result/target-result.js";
+import { parseTargetResult, type TargetResult } from "../result/target-result.js";
 import {
   type ControllerProductDefectRemediationAuthorization,
-  ControllerProductDefectRemediationAuthorizationError,
   parseControllerProductDefectRemediationAuthorization,
 } from "./controller-product-defect-remediation-authorization.js";
 import {
@@ -33,10 +28,9 @@ export type TargetDeliveryProductDefectRemediationContextErrorReason =
   | "relation";
 
 /**
- * 位置是来源的名字（`$authorization`、`$previousResult`），不是 `$/` 开头的记录内位置：投递切片的
- * 记录映射会把 `$/` 位置接到请求字段上。
+ * 授权与上一份产品结果对不上（位置 `$authorization`）。来源自己解析不过时，抛出的是来源模块自己的错误。
  */
-export class TargetDeliveryProductDefectRemediationContextError extends ModuleError<TargetDeliveryProductDefectRemediationContextErrorReason> {
+class TargetDeliveryProductDefectRemediationContextError extends ModuleError<TargetDeliveryProductDefectRemediationContextErrorReason> {
   static override readonly code = "wakeflow-target-delivery-product-defect-remediation-context";
 }
 
@@ -48,22 +42,8 @@ const fail: Fail<TargetDeliveryProductDefectRemediationContextErrorReason> = fai
 export function createTargetDeliveryProductDefectRemediationContext(
   input: Readonly<CreateTargetDeliveryProductDefectRemediationContextInput>,
 ): Readonly<TargetDeliveryProductDefectRemediationContext> {
-  let authorization: Readonly<ControllerProductDefectRemediationAuthorization>;
-  let previousResult: Readonly<TargetResult>;
-  try {
-    authorization = parseControllerProductDefectRemediationAuthorization(input.authorization);
-  } catch (error: unknown) {
-    if (error instanceof ControllerProductDefectRemediationAuthorizationError) {
-      fail("authorization", "$authorization", error);
-    }
-    throw error;
-  }
-  try {
-    previousResult = parseTargetResult(input.previousResult);
-  } catch (error: unknown) {
-    if (error instanceof TargetResultError) fail("result", "$previousResult", error);
-    throw error;
-  }
+  const authorization = parseControllerProductDefectRemediationAuthorization(input.authorization);
+  const previousResult = parseTargetResult(input.previousResult);
   const affected = authorization.affectedTargets.find(
     (target) => target.baseline.targetTaskId === previousResult.targetTaskId,
   );

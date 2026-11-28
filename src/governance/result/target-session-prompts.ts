@@ -1,9 +1,5 @@
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 
 /**
  * Wakeflow Governance / Result：目标会话里的越级 prompt 的观察（open-items H13，1.4 第 4 段）。
@@ -66,15 +62,6 @@ function count(value: unknown, path: string): number {
   return value;
 }
 
-function instant(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("input", path, error);
-    throw error;
-  }
-}
-
 const FIELDS = Object.freeze([
   "from",
   "nudgePrompts",
@@ -112,7 +99,7 @@ export function parseTargetSessionPromptObservation(
   path = "$sessionPrompts",
 ): Readonly<TargetSessionPromptObservation> {
   const record = plainRecord(value, path);
-  const until = instant(record.until, `${path}/until`);
+  const until = parseUtcInstant(record.until, `${path}/until`);
   if (record.status === "unobserved") {
     const reason = unobservedReason(record.reason, `${path}/reason`);
     const empty =
@@ -126,11 +113,11 @@ export function parseTargetSessionPromptObservation(
     return unobservedTargetSessionPrompts(reason, until);
   }
   if (record.status !== "observed" || record.reason !== null) fail("input", `${path}/status`);
-  const from = instant(record.from, `${path}/from`);
+  const from = parseUtcInstant(record.from, `${path}/from`);
   const outsidePrompts = count(record.outsidePrompts, `${path}/outsidePrompts`);
   if (!Array.isArray(record.outsideAt)) fail("input", `${path}/outsideAt`);
   const outsideAt = record.outsideAt.map((entry, index) =>
-    instant(entry, `${path}/outsideAt/${index}`),
+    parseUtcInstant(entry, `${path}/outsideAt/${index}`),
   );
   const expected = Math.min(outsidePrompts, TARGET_SESSION_OUTSIDE_PROMPT_TIMES_MAXIMUM);
   if (outsideAt.length !== expected || Date.parse(from) > Date.parse(until)) fail("input", path);

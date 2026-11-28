@@ -1,12 +1,7 @@
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
-import {
-  parseTargetResult,
-  type TargetResult,
-  TargetResultError,
-} from "../result/target-result.js";
+import { parseTargetResult, type TargetResult } from "../result/target-result.js";
 import {
   type ControllerImplementationReviewDecision,
-  ControllerImplementationReviewDecisionError,
   parseControllerImplementationReviewDecision,
 } from "./controller-implementation-review-decision.js";
 import {
@@ -35,10 +30,10 @@ type ReworkCorrectionSource =
 export type TargetDeliveryReworkContextErrorReason = "decision" | "result" | "relation";
 
 /**
- * 完整返工来源无法形成一致投递投影时的稳定错误。位置是来源的名字（`$decision`、`$previousResult`），
- * 不是 `$/` 开头的记录内位置：投递切片的记录映射会把 `$/` 位置接到请求字段上。
+ * 完整返工来源无法形成一致投递投影时的稳定错误：决定与上一份结果对不上（位置 `$decision`）。来源自己
+ * 解析不过时，抛出的是来源模块自己的错误。
  */
-export class TargetDeliveryReworkContextError extends ModuleError<TargetDeliveryReworkContextErrorReason> {
+class TargetDeliveryReworkContextError extends ModuleError<TargetDeliveryReworkContextErrorReason> {
   static override readonly code = "wakeflow-target-delivery-rework-context";
 }
 
@@ -50,22 +45,8 @@ const fail: Fail<TargetDeliveryReworkContextErrorReason> = failWith(
 export function createTargetDeliveryReworkContext(
   input: Readonly<CreateTargetDeliveryReworkContextInput>,
 ): Readonly<TargetDeliveryReworkContext> {
-  let decision: Readonly<ControllerImplementationReviewDecision>;
-  let previousResult: Readonly<TargetResult>;
-  try {
-    decision = parseControllerImplementationReviewDecision(input.decision);
-  } catch (error: unknown) {
-    if (error instanceof ControllerImplementationReviewDecisionError) {
-      fail("decision", "$decision", error);
-    }
-    throw error;
-  }
-  try {
-    previousResult = parseTargetResult(input.previousResult);
-  } catch (error: unknown) {
-    if (error instanceof TargetResultError) fail("result", "$previousResult", error);
-    throw error;
-  }
+  const decision = parseControllerImplementationReviewDecision(input.decision);
+  const previousResult = parseTargetResult(input.previousResult);
   const requiredCorrections = decision.independentChecks.filter(
     (check): check is ReworkCorrectionSource => check.outcome !== "passed",
   );

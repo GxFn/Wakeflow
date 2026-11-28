@@ -1,36 +1,22 @@
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { findPromptLanding } from "../../kernel/prompt-digest.js";
 import {
   parseWakeflowWindowHostBindingId,
   type WakeflowWindowHostBindingId,
-  WakeflowWindowHostBindingIdError,
 } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
-import {
-  computeDeliveryPromptDigest,
-  DeliveryEnvelopeError,
-} from "../delivery/delivery-envelope.js";
+import { computeDeliveryPromptDigest } from "../delivery/delivery-envelope.js";
 
 /**
  * Wakeflow Governance / Result：结果导入随附的 wake-controller 回调记录（§13.87 D1）。
@@ -85,7 +71,7 @@ export type TargetResultCallbackErrorReason =
   | "text"
   | "relation";
 
-export class TargetResultCallbackError extends ModuleError<TargetResultCallbackErrorReason> {
+class TargetResultCallbackError extends ModuleError<TargetResultCallbackErrorReason> {
   static override readonly code = "wakeflow-target-result-callback";
 }
 
@@ -120,13 +106,7 @@ function exactRecord(
   fields: readonly string[],
   path: string,
 ): Readonly<Record<string, unknown>> {
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("input", path, error);
-    throw error;
-  }
+  const record = parsePlainRecord(value, path);
   const keys = Object.keys(record).sort();
   if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
     fail("input", path);
@@ -139,39 +119,7 @@ function id<Kind extends "target-delivery" | "target-result" | "window" | "evide
   kind: Kind,
   path: string,
 ): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
-function digest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
-function instant(value: unknown, path: string): UtcInstant {
-  try {
-    return parseUtcInstant(value, path);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", path, error);
-    throw error;
-  }
-}
-
-function bindingId(value: unknown, path: string): WakeflowWindowHostBindingId {
-  try {
-    return parseWakeflowWindowHostBindingId(value, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function generation(value: unknown, minimum: number, path: string): number {
@@ -191,12 +139,7 @@ export function computeTargetResultCallbackPromptDigest(
   prompt: string,
   path = "$callback/portablePrompt",
 ): Sha256Digest {
-  try {
-    return computeDeliveryPromptDigest(prompt);
-  } catch (error: unknown) {
-    if (error instanceof DeliveryEnvelopeError) fail("text", path, error);
-    throw error;
-  }
+  return computeDeliveryPromptDigest(prompt, path);
 }
 
 /** 回调身份由结果身份派生：一份结果只有一条回调，重发只换代际。 */
@@ -212,7 +155,7 @@ export function parseTargetResultCallbackRecord(
 ): Readonly<TargetResultCallbackRecord> {
   const record = exactRecord(value, CALLBACK_FIELDS, path);
   if (typeof record.portablePrompt !== "string") fail("text", `${path}/portablePrompt`);
-  const promptDigest = digest(record.promptDigest, `${path}/promptDigest`);
+  const promptDigest = parseSha256Digest(record.promptDigest, `${path}/promptDigest`);
   if (
     computeTargetResultCallbackPromptDigest(record.portablePrompt, `${path}/portablePrompt`) !==
     promptDigest
@@ -223,12 +166,12 @@ export function parseTargetResultCallbackRecord(
   return Object.freeze({
     callbackId: id(record.callbackId, "target-delivery", `${path}/callbackId`),
     controllerWindowId: id(record.controllerWindowId, "window", `${path}/controllerWindowId`),
-    bindingId: bindingId(record.bindingId, `${path}/bindingId`),
-    bindingDigest: digest(record.bindingDigest, `${path}/bindingDigest`),
+    bindingId: parseWakeflowWindowHostBindingId(record.bindingId, `${path}/bindingId`),
+    bindingDigest: parseSha256Digest(record.bindingDigest, `${path}/bindingDigest`),
     portablePrompt: record.portablePrompt,
     promptDigest,
     generation: 1 as const,
-    issuedAt: instant(record.issuedAt, `${path}/issuedAt`),
+    issuedAt: parseUtcInstant(record.issuedAt, `${path}/issuedAt`),
   });
 }
 
@@ -246,10 +189,10 @@ export function parseTargetResultCallbackReissue(
     previousGeneration,
     generation: nextGeneration,
     controllerWindowId: id(record.controllerWindowId, "window", `${path}/controllerWindowId`),
-    bindingId: bindingId(record.bindingId, `${path}/bindingId`),
-    bindingDigest: digest(record.bindingDigest, `${path}/bindingDigest`),
-    promptDigest: digest(record.promptDigest, `${path}/promptDigest`),
-    issuedAt: instant(record.issuedAt, `${path}/issuedAt`),
+    bindingId: parseWakeflowWindowHostBindingId(record.bindingId, `${path}/bindingId`),
+    bindingDigest: parseSha256Digest(record.bindingDigest, `${path}/bindingDigest`),
+    promptDigest: parseSha256Digest(record.promptDigest, `${path}/promptDigest`),
+    issuedAt: parseUtcInstant(record.issuedAt, `${path}/issuedAt`),
   });
 }
 
@@ -262,13 +205,7 @@ export function parseTargetResultEvidenceResolutions(
   const resolutions = value.map((entry, index) => {
     const entryPath = `${path}/${index}`;
     const record = exactRecord(entry, RESOLUTION_FIELDS, entryPath);
-    let ref: PortableResourcePath;
-    try {
-      ref = parsePortableResourcePath(record.ref, `${entryPath}/ref`);
-    } catch (error: unknown) {
-      if (error instanceof PortableResourcePathError) fail("path", `${entryPath}/ref`, error);
-      throw error;
-    }
+    const ref = parsePortableResourcePath(record.ref, `${entryPath}/ref`);
     if (refs.has(ref)) fail("relation", `${entryPath}/ref`);
     refs.add(ref);
     if (
@@ -280,7 +217,7 @@ export function parseTargetResultEvidenceResolutions(
     }
     return Object.freeze({
       ref,
-      digest: digest(record.digest, `${entryPath}/digest`),
+      digest: parseSha256Digest(record.digest, `${entryPath}/digest`),
       evidenceId: id(record.evidenceId, "evidence", `${entryPath}/evidenceId`),
       bytes: record.bytes,
     });

@@ -16,6 +16,7 @@ import {
 import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
+import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue, type JsonValue } from "../../foundation/data/json-value.js";
@@ -42,6 +43,7 @@ import {
 import { readDemandResultReviewSnapshotAt } from "../../governance/demand/demand-result-review-snapshot.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
 import { demandArchiveRef } from "../../kernel/layout.js";
 import { DEMAND_RECOVERY_TOOLS, type NextProjection } from "../../kernel/next-projection.js";
@@ -51,6 +53,8 @@ import {
   type PublicationTransactionPhase,
   type PublicationTransactionPlan,
 } from "../../kernel/publication-transaction.js";
+import type { WakeflowToolContract } from "../../kernel/tool-registry.js";
+import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
 import {
   archiveRequirementClaim,
   claimRequirementPackage,
@@ -91,19 +95,12 @@ import {
   releaseDemandHandle,
   signalOptions,
   type DemandHandle,
-  type DemandServiceOptions,
   type DemandSliceContext,
 } from "./context.js";
 import {
-  admitDemandCancellationResult,
-  admitDemandCompletionResult,
-  admitDemandContinuationResult,
-  parseDemandCancellationRequest,
-  parseDemandCompletionRequest,
-  parseDemandContinuationRequest,
-  WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
+  CANCEL_DEMAND_CONTRACT,
+  COMPLETE_DEMAND_CONTRACT,
+  CONTINUE_DEMAND_CONTRACT,
   WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
   type DemandCancellationRequest,
   type DemandCancellationResult,
@@ -1099,9 +1096,7 @@ function assembleTerminalResult(
   const complete = action === "complete";
   const base = {
     schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-    tool: complete
-      ? WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME
-      : WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
+    tool: complete ? COMPLETE_DEMAND_CONTRACT.name : CANCEL_DEMAND_CONTRACT.name,
     next,
   };
   if (phase.mode === "preview") {
@@ -1140,28 +1135,26 @@ function assembleTerminalResult(
   );
 }
 
-async function executeTerminal<Request extends TerminalRequest, Result>(
+async function executeTerminal<Result>(
   action: "complete" | "cancel",
-  tool: string,
-  parse: (value: JsonValue) => Request,
-  admit: (value: unknown) => Result,
+  contract: Readonly<WakeflowToolContract<WakeflowToolName, TerminalRequest, Result>>,
   value: unknown,
-  options: DemandServiceOptions,
-): Promise<Result> {
+  options: Readonly<CommandExecution>,
+): Promise<Readonly<Result>> {
   const facts: TerminalFacts = { verify: null, archiveRef: null };
   return runPublicationTransaction<
-    Request,
+    TerminalRequest,
     DemandSliceContext,
     TerminalPlan,
     TerminalOutcome,
-    Result,
+    Readonly<Result>,
     WakeflowDurableId<"demand">
   >(
     {
       mutationScope: "shared",
-      tool,
+      tool: contract.name,
       parseRequest: (raw) => {
-        const request = parse(raw);
+        const request = contract.parseRequest(raw);
         return { envelope: publicationEnvelope(request), input: request };
       },
       open: (root) => openSliceContext(root, options),
@@ -1192,7 +1185,7 @@ async function executeTerminal<Request extends TerminalRequest, Result>(
           ? previewNext(`demand-${action}-apply`, phase.planned)
           : nextAfterMutation(context, phase.outcome.demandId),
       result: (envelope, input, phase, next) =>
-        admit(assembleTerminalResult(action, envelope, input, phase, next, facts)),
+        contract.admitResult(assembleTerminalResult(action, envelope, input, phase, next, facts)),
       privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
       // 完成可以一次调用（1.4 第 5 段 5b；用户 2026-11-16：归档之前不另作确认）：应用不带 planDigest 时就地
       // 推导计划、过完成的门，门不过什么都不写、以 preview 的形状交回阻塞项。取消是使用者的决定，照旧先预览。
@@ -1205,32 +1198,20 @@ async function executeTerminal<Request extends TerminalRequest, Result>(
 
 /** 执行一次 `wakeflow_complete_demand`。 */
 export async function executeDemandCompletionRequest(
+  _host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: DemandServiceOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<DemandCompletionResult> {
-  return executeTerminal(
-    "complete",
-    WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
-    parseDemandCompletionRequest,
-    admitDemandCompletionResult,
-    value,
-    options,
-  );
+  return executeTerminal("complete", COMPLETE_DEMAND_CONTRACT, value, options);
 }
 
 /** 执行一次 `wakeflow_cancel_demand`。 */
 export async function executeDemandCancellationRequest(
+  _host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: DemandServiceOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<DemandCancellationResult> {
-  return executeTerminal(
-    "cancel",
-    WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
-    parseDemandCancellationRequest,
-    admitDemandCancellationResult,
-    value,
-    options,
-  );
+  return executeTerminal("cancel", CANCEL_DEMAND_CONTRACT, value, options);
 }
 
 // ---- 续接与记录决定 ----------------------------------------------------------
@@ -1672,12 +1653,12 @@ function assembleContinuationResult(
 ): DemandContinuationResult {
   const base = {
     schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
+    tool: CONTINUE_DEMAND_CONTRACT.name,
     next,
   };
   if (phase.mode === "preview") {
     if (input.mode === "recover") fail("unexpected", "preview-mode", "$request.mode");
-    return admitDemandContinuationResult({
+    return CONTINUE_DEMAND_CONTRACT.admitResult({
       ...base,
       kind: "WakeflowDemandContinuationPreview",
       mode: "preview",
@@ -1688,7 +1669,7 @@ function assembleContinuationResult(
       demandId: input.demandId,
     });
   }
-  return admitDemandContinuationResult({
+  return CONTINUE_DEMAND_CONTRACT.admitResult({
     ...base,
     kind: "WakeflowDemandContinuationMutation",
     mode: envelope.mode,
@@ -1703,8 +1684,9 @@ function assembleContinuationResult(
 
 /** 执行一次 `wakeflow_continue_demand`。 */
 export async function executeDemandContinuationRequest(
+  _host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: DemandServiceOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<DemandContinuationResult> {
   return runPublicationTransaction<
     DemandContinuationRequest,
@@ -1716,9 +1698,9 @@ export async function executeDemandContinuationRequest(
   >(
     {
       mutationScope: "shared",
-      tool: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
+      tool: CONTINUE_DEMAND_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseDemandContinuationRequest(raw);
+        const request = CONTINUE_DEMAND_CONTRACT.parseRequest(raw);
         return { envelope: publicationEnvelope(request), input: request };
       },
       open: (root) => openSliceContext(root, options),

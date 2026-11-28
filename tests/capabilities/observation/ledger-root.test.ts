@@ -3,10 +3,7 @@ import { chmodSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "no
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
@@ -71,7 +68,7 @@ test("status 与 verify 在快照之后 Ledger 真实路径变了时以 ledger-r
   const status = createWorkspace(t);
   aliasLedgerOnNextOpen(t, status.outer);
   await rejects(
-    executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: status.root }),
+    STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: status.root }),
     refusedAs("ledger-root-alias"),
   );
 
@@ -79,7 +76,7 @@ test("status 与 verify 在快照之后 Ledger 真实路径变了时以 ledger-r
   t.mock.restoreAll();
   aliasLedgerOnNextOpen(t, verify.outer);
   await rejects(
-    executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: verify.root }),
+    VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: verify.root }),
     refusedAs("ledger-root-alias"),
   );
 
@@ -87,7 +84,7 @@ test("status 与 verify 在快照之后 Ledger 真实路径变了时以 ledger-r
   t.mock.restoreAll();
   renameSync(missing.outer, `${missing.outer}-moved`);
   await rejects(
-    executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: missing.root }),
+    STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: missing.root }),
     refusedAs("ledger-root-missing"),
   );
 });

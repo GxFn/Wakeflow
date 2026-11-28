@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { executeDemandCancellationRequest } from "../../../src/capabilities/demand/lifecycle.js";
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
+import { CANCEL_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
@@ -52,10 +52,13 @@ const CANCEL_REASON = "The work is no longer wanted.";
 
 async function applyCancellation(scenario: LifecycleOrderCase) {
   const request = { root: scenario.root, demandId: scenario.demandId, reason: CANCEL_REASON };
-  const preview = await executeDemandCancellationRequest({ ...request, mode: "preview" });
+  const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.kind !== "WakeflowDemandCancellationPreview") throw new Error("Expected a preview.");
   if (preview.planDigest === null) throw new Error(preview.blockers.join(","));
-  const cancelled = await executeDemandCancellationRequest({
+  const cancelled = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...request,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -66,7 +69,7 @@ async function applyCancellation(scenario: LifecycleOrderCase) {
 }
 
 function scopedStatus(scenario: LifecycleOrderCase) {
-  return executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
+  return STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     demandId: scenario.demandId,
   });
@@ -100,12 +103,19 @@ test("过期的取消：等锁期间 Demand 已完成，拿到锁后被拒绝，
 }, async (t) => {
   const scenario = await lifecycleOrderCase(t);
   const request = { root: scenario.root, demandId: scenario.demandId, reason: CANCEL_REASON };
-  const preview = await executeDemandCancellationRequest({ ...request, mode: "preview" });
+  const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.kind !== "WakeflowDemandCancellationPreview") throw new Error("Expected a preview.");
   if (preview.planDigest === null) throw new Error(preview.blockers.join(","));
   const held = holdNextPodLock(t);
   const staleSettled = settled(
-    executeDemandCancellationRequest({ ...request, mode: "apply", planDigest: preview.planDigest }),
+    CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...request,
+      mode: "apply",
+      planDigest: preview.planDigest,
+    }),
   );
   await held.reached;
 

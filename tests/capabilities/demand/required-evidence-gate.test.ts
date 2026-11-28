@@ -1,7 +1,7 @@
 import { equal, ok } from "node:assert/strict";
 import { test } from "node:test";
-import { executeDemandCompletionRequest } from "../../../src/capabilities/demand/lifecycle.js";
-import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence/service.js";
+import { COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { RECORD_EVIDENCE_TOOL } from "../../../src/capabilities/evidence/tool.js";
 import {
   cleanupTargetTaskPlanningWorkspaceFixture,
   createTargetTaskPlanningWorkspaceFixture,
@@ -10,6 +10,7 @@ import {
   planFixtureTargetTask,
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -22,7 +23,8 @@ useDisposableDurability();
 const OPTIONS = { clock: () => PLANNING_RECORDED_AT, durability: "none" as const };
 
 async function completionBlockers(root: string, demandId: string): Promise<readonly string[]> {
-  const preview = await executeDemandCompletionRequest(
+  const preview = await COMPLETE_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { root, demandId, mode: "preview" },
     OPTIONS,
   );
@@ -58,14 +60,16 @@ test("声明 commit 证据的实现包让完成预览报 required-evidence 失�
       source: { kind: "commit", repositoryId: PLANNING_REPOSITORY_ID, commitOid: "b".repeat(40) },
       contentReview: "reject",
     } as const;
-    const previewed = await executeRecordEvidenceRequest(
+    const previewed = await RECORD_EVIDENCE_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { root, demandId, selection, mode: "preview" },
       OPTIONS,
     );
     if (previewed.kind !== "WakeflowRecordEvidencePreview" || previewed.planDigest === null) {
       throw new Error(`Expected a ready evidence plan: ${JSON.stringify(previewed)}`);
     }
-    const recorded = await executeRecordEvidenceRequest(
+    const recorded = await RECORD_EVIDENCE_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { root, demandId, selection, mode: "apply", planDigest: previewed.planDigest },
       OPTIONS,
     );

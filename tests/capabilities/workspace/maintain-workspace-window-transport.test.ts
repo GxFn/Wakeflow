@@ -3,14 +3,10 @@ import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } 
 import path from "node:path";
 import { test } from "node:test";
 
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { createWakeflowConfigDocumentValue } from "../../../src/configuration/wakeflow-config-document.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { computeSha256Digest, parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -24,9 +20,10 @@ import { CLAUDE_CODE_STATUSLINE_ASSET_REF } from "../../../src/hosts/claude-code
 import { CLAUDE_CODE_LOCAL_SETTINGS_REF } from "../../../src/hosts/claude-code/claude-code-statusline-settings-operation.js";
 import { CLAUDE_CODE_TMUX_ASSET_REF } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
-import { previewCodexMaintenanceExecution } from "../../../src/hosts/codex/codex-maintenance-execution.js";
+import { codexMaintenanceCapability } from "../../../src/hosts/codex/codex-maintenance-capability.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
+import { previewWakeflowMaintenanceExecution } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-preview.js";
 import {
   parseWakeflowMaintenanceOperationId,
   wakeflowMaintenanceIntentRef,
@@ -34,7 +31,10 @@ import {
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { runGit } from "../../support/git-fixture.js";
-import { CLAUDE_CODE_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
+import {
+  CLAUDE_CODE_TEST_HOST_RUNTIME,
+  CODEX_TEST_HOST_RUNTIME,
+} from "../../support/host-runtimes.js";
 import { disposableRoot } from "../../support/temp-root.js";
 
 useDisposableDurability();
@@ -88,7 +88,10 @@ test("desktop transport through the public maintenance request: fresh publishes 
     request: { selection: desktopSelection() },
   } as const;
 
-  const preview = await executeClaudeCodeWakeflowMaintenance({ ...fresh, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
   equal(preview.mode, "preview");
   equal(preview.status, "ready");
   deepEqual([...preview.blockerCodes], []);
@@ -100,7 +103,7 @@ test("desktop transport through the public maintenance request: fresh publishes 
     "portable-settings",
   ]);
   equal(preview.launchIntents.length, 4);
-  const applied = await executeClaudeCodeWakeflowMaintenance({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -126,7 +129,7 @@ test("desktop transport through the public maintenance request: fresh publishes 
   deepEqual(config.hosts["claude-code"], { windowTransport: "desktop" });
 
   // reconcile 按当前配置选出同一传输：零步、no-op，不会按缺省的 tmux 再发布状态栏与 tmux 助手。
-  const reconcile = await executeClaudeCodeWakeflowMaintenance({
+  const reconcile = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",
@@ -134,7 +137,7 @@ test("desktop transport through the public maintenance request: fresh publishes 
   });
   equal(reconcile.status, "ready");
   deepEqual([...reconcile.blockerCodes], []);
-  const reconciled = await executeClaudeCodeWakeflowMaintenance({
+  const reconciled = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -148,7 +151,7 @@ test("desktop transport through the public maintenance request: fresh publishes 
 
   // K2 起 reconfigure 可以换传输（裁定 4）：期望配置改回 tmux 时按 tmux 的资产集合计划并带四条启动意图（只预览，
   // 下面的 status 与 verify 仍读桌面期望）；不改传输的 reconfigure 没有启动意图。
-  const switching = await executeClaudeCodeWakeflowMaintenance({
+  const switching = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconfigure",
     mode: "preview",
@@ -167,7 +170,7 @@ test("desktop transport through the public maintenance request: fresh publishes 
   }
   equal(switchingKinds.includes("desktop-asset"), false);
   equal(switching.launchIntents.length, 4);
-  const same = await executeClaudeCodeWakeflowMaintenance({
+  const same = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconfigure",
     mode: "preview",
@@ -177,7 +180,7 @@ test("desktop transport through the public maintenance request: fresh publishes 
   equal(same.launchIntents.length, 0);
 
   // status 与 verify 按桌面期望读资产：助手 current、设置条目不适用，门通过且不点名；本地布局按桌面 profile 对账。
-  const status = await executeStatusRequest(CLAUDE_HOST, { root });
+  const status = await STATUS_TOOL.run(CLAUDE_HOST, { root });
   deepEqual(
     status.hostAssets.map((asset) => ({ ...asset })),
     [
@@ -185,7 +188,7 @@ test("desktop transport through the public maintenance request: fresh publishes 
       { hostId: "codex", status: "not-applicable", settings: "not-applicable", companion: null },
     ],
   );
-  const verified = await executeVerifyRequest(CLAUDE_HOST, { root });
+  const verified = await VERIFY_TOOL.run(CLAUDE_HOST, { root });
   const gateOf = (name: string) => verified.gates.find((gate) => gate.name === name);
   equal(gateOf("host-settings-assets")?.status, "pass");
   equal(gateOf("host-settings-assets")?.code, null);
@@ -216,9 +219,10 @@ const THIS_BUILD = {
 async function reconcilePlanAs144(root: string) {
   const rooted = await RootedDirectory.open(root);
   try {
-    return await previewCodexMaintenanceExecution(
+    return await previewWakeflowMaintenanceExecution(
       rooted,
       Object.freeze({ action: "reconcile" as const, desiredConfig: null, ...PROFILES_AS_1_4_4 }),
+      codexMaintenanceCapability,
     );
   } finally {
     await rooted.close();
@@ -275,9 +279,12 @@ test("Codex on a desktop-transport workspace: an intent 1.4.4 wrote with the tmu
     action: "fresh-initialize",
     request: { selection: desktopSelection() },
   } as const;
-  const freshPreview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
+  const freshPreview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
   if (freshPreview.planDigest === null) throw new Error("Expected a ready fresh plan.");
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: freshPreview.planDigest,
@@ -298,7 +305,7 @@ test("Codex on a desktop-transport workspace: an intent 1.4.4 wrote with the tmu
     rmSync(supportIgnoreFile);
     const plan = await reconcilePlanAs144(root);
     // 本构建的公共预览按配置给对端桌面 profile，1.4.4 的组合给 tmux：两者是同一份计划。
-    const preview = await executeCodexWakeflowMaintenance({
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       action: "reconcile",
       mode: "preview",
@@ -316,7 +323,8 @@ test("Codex on a desktop-transport workspace: an intent 1.4.4 wrote with the tmu
     const operationId = `maintenance_operation_44444444-4444-4444-8444-44444444444${completedSteps}`;
     writeIntentAs144(root, operationId, plan, completedSteps);
 
-    const recovered = await executeCodexWakeflowMaintenance(
+    const recovered = await MAINTAIN_WORKSPACE_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { root, mode: "recover", operationId },
       { writer: THIS_BUILD },
     );
@@ -336,7 +344,7 @@ test("Codex on a desktop-transport workspace: an intent 1.4.4 wrote with the tmu
 
   // 本构建写下的意图：同样的漂移，公共 apply 在第一步失败（根目录只读），意图里记的是配置选出的桌面 profile。
   rmSync(ignoreFile);
-  const pending = await executeCodexWakeflowMaintenance({
+  const pending = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",
@@ -347,7 +355,8 @@ test("Codex on a desktop-transport workspace: an intent 1.4.4 wrote with the tmu
   chmodSync(root, 0o555);
   let failure: unknown;
   try {
-    await executeCodexWakeflowMaintenance(
+    await MAINTAIN_WORKSPACE_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { root, action: "reconcile", mode: "apply", request: {}, planDigest: pendingDigest },
       { writer: THIS_BUILD },
     );
@@ -380,7 +389,8 @@ test("Codex on a desktop-transport workspace: an intent 1.4.4 wrote with the tmu
       2,
     )}\n`,
   );
-  const refused = await executeCodexWakeflowMaintenance(
+  const refused = await MAINTAIN_WORKSPACE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { root, mode: "recover", operationId },
     { writer: THIS_BUILD },
   ).then(
@@ -394,7 +404,8 @@ test("Codex on a desktop-transport workspace: an intent 1.4.4 wrote with the tmu
 
   // 改回之后照常恢复：做完记下的那一步。
   writeFileSync(configFile, configBytes);
-  const recovered = await executeCodexWakeflowMaintenance(
+  const recovered = await MAINTAIN_WORKSPACE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { root, mode: "recover", operationId },
     { writer: THIS_BUILD },
   );

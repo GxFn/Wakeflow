@@ -3,12 +3,11 @@ import { test } from "node:test";
 
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 
-import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
-import {
-  registerWakeflowPublicMcpCatalog,
-  type WakeflowPublicMcpExecutor,
-} from "../../src/entrypoints/wakeflow-public-mcp-tool.js";
+import type { WakeflowTool } from "../../src/application/command/tool-definition.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { registerWakeflowPublicMcpCatalog } from "../../src/entrypoints/wakeflow-public-mcp-tool.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -19,7 +18,7 @@ interface CapturedRegistration {
   readonly configuration: Readonly<Record<string, unknown>>;
 }
 
-test("登记表把二十一个工具绑定到同名executor，且只公开请求Schema", async () => {
+test("目录把二十一个工具各登记一次，只公开请求Schema；每次调用以组合根的宿主运行时、取消信号与写者戳跑同名工具", async () => {
   const signal = new AbortController().signal;
   const captured = new Map<string, CapturedRegistration>();
   const server = new McpServer({ name: "catalog-binding-test", version: "1" });
@@ -36,25 +35,27 @@ test("登记表把二十一个工具绑定到同名executor，且只公开请求
     return Object.freeze({}) as never;
   }) as typeof server.registerTool;
 
-  const calls: Array<Readonly<{ field: string; request: unknown }>> = [];
-  const executors: Record<string, WakeflowPublicMcpExecutor<unknown>> = {};
-  for (const { executor: field } of WAKEFLOW_PUBLIC_TOOL_CATALOG.tools) {
-    executors[field] = async (request, context): Promise<never> => {
-      equal(context.signal, signal);
-      // 没有组合根提供写者戳时，执行上下文的 writer 固定为 null（C11）。
-      equal(context.writer, null);
-      calls.push(Object.freeze({ field, request }));
-      throw new Error(`sentinel:${field}`);
-    };
-  }
-  registerWakeflowPublicMcpCatalog(server, WAKEFLOW_PUBLIC_TOOL_CATALOG, executors);
+  const calls: Array<Readonly<{ name: string; request: unknown }>> = [];
+  const tools: readonly WakeflowTool[] = WAKEFLOW_PUBLIC_TOOLS.map((tool) =>
+    Object.freeze({
+      ...tool,
+      run: async (host: unknown, request: unknown, execution: unknown): Promise<never> => {
+        equal(host, CODEX_TEST_HOST_RUNTIME);
+        // 没有制品身份的运行时：写者戳固定为 null（C11），也不给过期制品守卫。
+        deepEqual(execution, { signal, writer: null });
+        calls.push(Object.freeze({ name: tool.name, request }));
+        throw new Error(`sentinel:${tool.name}`);
+      },
+    }),
+  );
+  registerWakeflowPublicMcpCatalog(server, tools, CODEX_TEST_HOST_RUNTIME, { listedTools: null });
 
-  equal(WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.length, 21);
+  equal(WAKEFLOW_PUBLIC_TOOLS.length, 21);
   deepEqual(
     [...captured.keys()],
-    WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.map((tool) => tool.name),
+    WAKEFLOW_PUBLIC_TOOLS.map((tool) => tool.name),
   );
-  for (const tool of WAKEFLOW_PUBLIC_TOOL_CATALOG.tools) {
+  for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
     const registration = captured.get(tool.name);
     if (registration === undefined) throw new Error(`Missing ${tool.name}.`);
     equal(registration.configuration.title, tool.title);
@@ -64,11 +65,11 @@ test("登记表把二十一个工具绑定到同名executor，且只公开请求
     const request = Object.freeze({ tool: tool.name });
     const result = await registration.handler(request);
     equal(result.isError, true);
-    deepEqual(calls.at(-1), { field: tool.executor, request });
+    deepEqual(calls.at(-1), { name: tool.name, request });
     const envelope = JSON.parse((result.content[0] as { readonly text: string }).text) as {
       readonly error: { readonly code: string };
     };
     equal(envelope.error.code, "unexpected");
   }
-  equal(calls.length, WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.length);
+  equal(calls.length, WAKEFLOW_PUBLIC_TOOLS.length);
 });

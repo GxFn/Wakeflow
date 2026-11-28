@@ -14,12 +14,9 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -64,7 +61,7 @@ function stepKinds(result: unknown): readonly string[] {
 }
 
 async function reconcilePreview(root: string) {
-  return executeCodexWakeflowMaintenance({
+  return MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",
@@ -74,8 +71,8 @@ async function reconcilePreview(root: string) {
 
 /** 观察侧（G6）：status 里该窗口的投影新鲜度，verify 里 window-runtime-projection 门的 [status, code]。 */
 async function observeProjection(root: string, windowId: string) {
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
-  const verify = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
+  const verify = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
   const gate = verify.gates.find((entry) => entry.name === "window-runtime-projection");
   return {
     window: status.windows.find((entry) => entry.windowId === windowId)?.projection ?? null,
@@ -90,9 +87,12 @@ async function observeProjection(root: string, windowId: string) {
 test("maintain_workspace reconcile repairs missing Wakeflow-owned static directories and stays no-op afterwards", async (t) => {
   const root = await fixture(t);
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
   equal(preview.status, "ready");
-  const applied = await executeCodexWakeflowMaintenance({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -147,7 +147,7 @@ test("maintain_workspace reconcile repairs missing Wakeflow-owned static directo
   equal(existsSync(drafts), false, "preview must not write");
   equal(existsSync(designIgnore), false, "preview must not write");
 
-  const repaired = await executeCodexWakeflowMaintenance({
+  const repaired = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -173,7 +173,7 @@ test("maintain_workspace reconcile repairs missing Wakeflow-owned static directo
   const again = await reconcilePreview(root);
   equal(again.status, "ready");
   deepEqual(stepKinds(again), []);
-  const noop = await executeCodexWakeflowMaintenance({
+  const noop = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -218,8 +218,11 @@ function projectionSteps(result: unknown): readonly string[] {
 test("maintain_workspace reconcile rebuilds a missing or stale registered window projection and only reports an unsafe one", async (t) => {
   const root = await fixture(t);
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
-  await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -242,7 +245,7 @@ test("maintain_workspace reconcile rebuilds a missing or stale registered window
     cwd: root,
     recordedAt: parseUtcInstant("2026-09-21T09:58:00.000Z"),
   });
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root,
@@ -293,7 +296,7 @@ test("maintain_workspace reconcile rebuilds a missing or stale registered window
     maintenanceNext: true,
     gate: ["fail", `codex:${intent.windowId}:missing`],
   });
-  const restored = await executeCodexWakeflowMaintenance({
+  const restored = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -308,7 +311,7 @@ test("maintain_workspace reconcile rebuilds a missing or stale registered window
   writeFileSync(projectionPath, registeredDocument.replace('"registered"', '"unregistered"'));
   const stale = await reconcilePreview(root);
   deepEqual(projectionSteps(stale), [intent.windowId]);
-  const refreshed = await executeCodexWakeflowMaintenance({
+  const refreshed = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -339,8 +342,11 @@ test("maintain_workspace reconcile rebuilds a missing or stale registered window
 test("maintain_workspace reconcile rebuilds a missing ledger root, a missing host runtime root, a missing maintenance protocol root and a deleted .wakeflow-local", async (t) => {
   const root = await fixture(t);
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
-  await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -350,7 +356,7 @@ test("maintain_workspace reconcile rebuilds a missing ledger root, a missing hos
   const missingLedger = await reconcilePreview(root);
   equal(missingLedger.status, "ready");
   deepEqual(stepKinds(missingLedger), ["materialize-ledger-layout"]);
-  const rebuilt = await executeCodexWakeflowMaintenance({
+  const rebuilt = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -372,7 +378,7 @@ test("maintain_workspace reconcile rebuilds a missing ledger root, a missing hos
     "materialize-host-capability-layout",
   ]);
   equal(existsSync(hostsRoot), false, "preview must not write");
-  const runtimeRebuilt = await executeCodexWakeflowMaintenance({
+  const runtimeRebuilt = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -395,7 +401,7 @@ test("maintain_workspace reconcile rebuilds a missing ledger root, a missing hos
   const missingProtocol = await reconcilePreview(root);
   equal(missingProtocol.status, "ready", JSON.stringify(missingProtocol.next.blockers));
   deepEqual(stepKinds(missingProtocol), ["materialize-local-protocol"]);
-  const protocolRebuilt = await executeCodexWakeflowMaintenance({
+  const protocolRebuilt = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -417,7 +423,7 @@ test("maintain_workspace reconcile rebuilds a missing ledger root, a missing hos
   ]) {
     equal(stepKinds(missingLocal).includes(kind), true, `${kind} missing from the plan`);
   }
-  const localRebuilt = await executeCodexWakeflowMaintenance({
+  const localRebuilt = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -433,8 +439,11 @@ test("maintain_workspace reconcile rebuilds a missing ledger root, a missing hos
 test("a zero-step reconcile rewrites a stale board index so an upgraded renderer never leaves board-consistency red（G11，§13.209）", async (t) => {
   const root = await fixture(t);
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
-  const applied = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -449,7 +458,7 @@ test("a zero-step reconcile rewrites a stale board index so an upgraded renderer
       .replace("board-projection:v2", "board-projection:v1")
       .replace("| Type | Testing | Parked | Published |", "| Type | Published |"),
   );
-  const stale = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const stale = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
   const staleGate = stale.gates.find((entry) => entry.name === "board-consistency");
   deepEqual([staleGate?.status, staleGate?.code], ["fail", "index-stale"]);
   equal(stale.next.frontier, "workspace-maintenance");
@@ -462,7 +471,7 @@ test("a zero-step reconcile rewrites a stale board index so an upgraded renderer
     true,
     "preview writes nothing",
   );
-  const repaired = await executeCodexWakeflowMaintenance({
+  const repaired = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -471,15 +480,18 @@ test("a zero-step reconcile rewrites a stale board index so an upgraded renderer
   });
   equal(repaired.status, "no-op");
   equal(readFileSync(boardIndex, "utf8"), current);
-  const healthy = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const healthy = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
   equal(healthy.gates.find((entry) => entry.name === "board-consistency")?.status, "pass");
 });
 
 test("the board refresh after an apply swallows only contention: a contended refresh still completes the apply, any other refresh failure fails it after its effects are written (A6)", async (t) => {
   const root = await fixture(t);
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
-  await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -494,7 +506,7 @@ test("the board refresh after an apply swallows only contention: a contended ref
     const planned = await reconcilePreview(root);
     deepEqual(stepKinds(planned), ["materialize-support-root"]);
     return () =>
-      executeCodexWakeflowMaintenance({
+      MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
         root,
         action: "reconcile",
         mode: "apply",
@@ -544,7 +556,7 @@ test("the board refresh after an apply swallows only contention: a contended ref
   equal(statSync(drafts).isDirectory(), true);
   equal(readFileSync(boardIndex, "utf8"), stale);
   t.mock.restoreAll();
-  const repaired = await executeCodexWakeflowMaintenance({
+  const repaired = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -558,8 +570,11 @@ test("the board refresh after an apply swallows only contention: a contended ref
 test("a reconcile apply backfills the ledger's reading pages for archives that have none (I22, 1.4 stage 3): the history index and the page beside the archive", async (t) => {
   const root = await fixture(t);
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
-  await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -595,7 +610,7 @@ test("a reconcile apply backfills the ledger's reading pages for archives that h
 
   const reconcile = await reconcilePreview(root);
   equal(existsSync(path.join(ledger, "history.md")), false, "preview writes nothing");
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -615,6 +630,6 @@ test("a reconcile apply backfills the ledger's reading pages for archives that h
   // 这份合成归档没有事件提交：页面照样出，并说出读不出的部分。
   equal(page.includes("The review history in this archive could not be read"), true);
   // 页面与索引不让校验变红：账本布局的门只看三个固定容器。
-  const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const verified = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
   equal(verified.gates.find((entry) => entry.name === "ledger-layout")?.status, "pass");
 });

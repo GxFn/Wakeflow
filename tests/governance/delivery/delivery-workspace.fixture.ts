@@ -5,11 +5,10 @@ import type {
   RecordDeliveryOutcomeResult,
 } from "../../../src/capabilities/delivery/contract.js";
 import {
-  type ExecuteDeliveryOptions,
-  executePrepareDeliveryRequest,
-  executeRecordDeliveryOutcomeRequest,
-} from "../../../src/capabilities/delivery/service.js";
-import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
+  PREPARE_DELIVERY_TOOL,
+  RECORD_DELIVERY_OUTCOME_TOOL,
+} from "../../../src/capabilities/delivery/tool.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -23,6 +22,7 @@ import {
 } from "../../../src/governance/delivery/delivery-envelope.js";
 import type { DeliveryOutcome } from "../../../src/governance/delivery/delivery-outcome.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import {
@@ -177,7 +177,7 @@ export async function registerFixtureWindowRoute(
     cwd: fixture.workspacePath,
     recordedAt: handle.observedAt,
   });
-  const registration = await executeWindowBindingRequest(
+  const registration = await WINDOW_BINDING_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
@@ -228,7 +228,7 @@ export async function replaceFixtureWindowRoute(
     clock: () => handle.registeredAt,
     durability: DISPOSABLE_WORKSPACE_DURABILITY,
   };
-  const inspected = await executeWindowBindingRequest(
+  const inspected = await WINDOW_BINDING_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { root: fixture.workspacePath, operation: "inspect", windowId },
     options,
@@ -246,7 +246,7 @@ export async function replaceFixtureWindowRoute(
     cwd: fixture.workspacePath,
     recordedAt: handle.observedAt,
   });
-  const replaced = await executeWindowBindingRequest(
+  const replaced = await WINDOW_BINDING_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
@@ -393,9 +393,9 @@ export async function prepareFixtureDelivery(
     readonly targetTaskId: string;
   }>,
   overrides: PrepareFixtureDeliveryOverrides = {},
-  options: ExecuteDeliveryOptions = { clock: () => DELIVERY_PREPARED_AT },
+  options: CommandExecution = { clock: () => DELIVERY_PREPARED_AT },
 ): Promise<PrepareDeliveryResult> {
-  return executePrepareDeliveryRequest(
+  return PREPARE_DELIVERY_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
@@ -474,9 +474,9 @@ export async function recordFixtureDeliveryOutcome(
   fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
   prepared: Readonly<PrepareDeliveryResult>,
   overrides: RecordFixtureOutcomeOverrides = {},
-  options: ExecuteDeliveryOptions = { clock: () => DELIVERY_OUTCOME_AT },
+  options: CommandExecution = { clock: () => DELIVERY_OUTCOME_AT },
 ): Promise<RecordDeliveryOutcomeResult> {
-  return executeRecordDeliveryOutcomeRequest(
+  return RECORD_DELIVERY_OUTCOME_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,

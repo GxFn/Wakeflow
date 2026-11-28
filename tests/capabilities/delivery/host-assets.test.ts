@@ -4,12 +4,12 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
-  executePrepareDeliveryRequest,
-  executeRearmDeliveryRequest,
-  executeRecordDeliveryOutcomeRequest,
-} from "../../../src/capabilities/delivery/service.js";
-import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
+  PREPARE_DELIVERY_TOOL,
+  REARM_DELIVERY_TOOL,
+  RECORD_DELIVERY_OUTCOME_TOOL,
+} from "../../../src/capabilities/delivery/tool.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import type { PortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -176,7 +176,7 @@ async function registerClaudeRoute(
     cwd: path.resolve(fixture.workspacePath, intent.root.configuredPlacement),
     recordedAt: SESSION_STARTED_AT,
   });
-  const registration = await executeWindowBindingRequest(
+  const registration = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DELIVERY_HOST,
     {
       root: fixture.workspacePath,
@@ -247,7 +247,7 @@ async function prepare(
   fixture: Readonly<ClaudeDeliveryFixture>,
   host: Readonly<WakeflowHostRuntime> = CLAUDE_DELIVERY_HOST,
 ) {
-  return executePrepareDeliveryRequest(
+  return PREPARE_DELIVERY_TOOL.run(
     host,
     {
       root: fixture.workspacePath,
@@ -268,7 +268,7 @@ async function recordRejected(
   claimDigest: string,
   expectedStreamRevision: number,
 ) {
-  return executeRecordDeliveryOutcomeRequest(
+  return RECORD_DELIVERY_OUTCOME_TOOL.run(
     CLAUDE_DELIVERY_HOST,
     {
       root: fixture.workspacePath,
@@ -290,7 +290,7 @@ async function rearm(
   deliveryId: string,
   expectedStreamRevision: number,
 ) {
-  return executeRearmDeliveryRequest(
+  return REARM_DELIVERY_TOOL.run(
     CLAUDE_DELIVERY_HOST,
     {
       root: fixture.workspacePath,
@@ -469,7 +469,7 @@ test("落地记录报告的模式与选出 profile 要求的不同（open-items 
       permissionMode: "default",
     });
     const record = () =>
-      executeRecordDeliveryOutcomeRequest(
+      RECORD_DELIVERY_OUTCOME_TOOL.run(
         CLAUDE_DELIVERY_HOST,
         {
           root: fixture.workspacePath,
@@ -511,7 +511,7 @@ test("落地记录报告的模式与选出 profile 要求的不同（open-items 
     equal(replayed.next.blockers.includes(mismatch), true, "the replay rereads the same record");
 
     // 同一件事 status 也看得见（1.3.0 批 2）：窗口的会话事实给出两个模式，nextActions 列出这个窗口。
-    const status = await executeStatusRequest(
+    const status = await STATUS_TOOL.run(
       CLAUDE_STATUS_HOST,
       { root: fixture.workspacePath },
       { durability: DISPOSABLE_WORKSPACE_DURABILITY, clock: () => OUTCOME_AT },

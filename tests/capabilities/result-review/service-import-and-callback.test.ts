@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { executeTargetResultImportRequest } from "../../../src/capabilities/result-review/service.js";
+import { IMPORT_TARGET_RESULT_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -559,7 +559,7 @@ test("R5（§13.210）：评审前一次 supersedes 导入换新身份与新回�
       supersedes: string,
       expectedStreamRevision: number,
     ) =>
-      executeTargetResultImportRequest(
+      IMPORT_TARGET_RESULT_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         {
           root: fixture.workspacePath,

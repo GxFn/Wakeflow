@@ -3,7 +3,7 @@ import { existsSync, readdirSync, realpathSync, rmSync, utimesSync } from "node:
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executeDemandCompletionRequest } from "../../../src/capabilities/demand/lifecycle.js";
+import { COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -16,6 +16,7 @@ import {
   createAcceptedDemandCompletionWorkspaceFixture,
 } from "../../governance/lifecycle/demand-completion-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -199,7 +200,7 @@ function isDemandRootRemoveFailure(error: unknown): boolean {
 /** 完成应用以 io-failure `demand-root-remove` 失败：根已离开自己的名字，日志留给 recover。 */
 async function applyFailingRootRemoval(scenario: TerminalCase): Promise<void> {
   await rejects(
-    executeDemandCompletionRequest({
+    COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: scenario.fixture.workspacePath,
       mode: "apply",
       demandId: scenario.fixture.demandId,
@@ -217,7 +218,7 @@ async function applyFailingRootRemoval(scenario: TerminalCase): Promise<void> {
 /** recover 成功之后：日志已删、没有退役根留下；返回这一次 recover 期间的事件。 */
 async function recoverCompletion(scenario: TerminalCase): Promise<readonly string[]> {
   const start = scenario.recorded.events.length;
-  const recovered = await executeDemandCompletionRequest({
+  const recovered = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.fixture.workspacePath,
     mode: "recover",
     operationId: scenario.fixture.demandId,
@@ -255,7 +256,7 @@ test("完成应用：根先改名为退役根并同步 current，再删退役根
   const scenario = await terminalCase(t);
   const { events } = scenario.recorded;
 
-  const completed = await executeDemandCompletionRequest({
+  const completed = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.fixture.workspacePath,
     mode: "apply",
     demandId: scenario.fixture.demandId,
@@ -303,7 +304,7 @@ test("根的顶层在快照之后变过：改名之前拒绝为可重试的 dema
   const scenario = await terminalCase(t);
   scenario.recorded.touchRootOnClose(true);
   await rejects(
-    executeDemandCompletionRequest({
+    COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: scenario.fixture.workspacePath,
       mode: "apply",
       demandId: scenario.fixture.demandId,

@@ -1,9 +1,9 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 
-import { executeDemandContinuationRequest } from "../../../src/capabilities/demand/lifecycle.js";
+import { CONTINUE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import type { TestReviewDecisionRequest } from "../../../src/capabilities/result-review/contract.js";
-import { executeTestReviewDecisionRequest } from "../../../src/capabilities/result-review/service.js";
+import { TEST_REVIEW_DECISION_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { withFixtureDemandRoot } from "../../governance/delivery/delivery-workspace.fixture.js";
@@ -124,7 +124,7 @@ test("测试评审：全部通过只允许 accept 与 escalate；needs-decision 
     });
 
     const decision = { text: "按当前结果接受。", chosenOption: "按当前结果接受。" };
-    const preview = await executeDemandContinuationRequest({
+    const preview = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       mode: "preview",
       demandId: fixture.demandId,
@@ -134,7 +134,7 @@ test("测试评审：全部通过只允许 accept 与 escalate；needs-decision 
     if (preview.kind !== "WakeflowDemandContinuationPreview" || preview.planDigest === null) {
       throw new Error("Expected a ready decision plan.");
     }
-    const recorded = await executeDemandContinuationRequest({
+    const recorded = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       mode: "apply",
       demandId: fixture.demandId,
@@ -155,7 +155,7 @@ test("测试评审：全部通过只允许 accept 与 escalate；needs-decision 
       answered: true,
     });
     deepEqual(plain(answered.reviewUnit.allowedDecisions), ["accept", "escalate"]);
-    const accepted = await executeTestReviewDecisionRequest(
+    const accepted = await TEST_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       {
         ...fixtureTestDecisionRequest(
@@ -188,7 +188,7 @@ function contractSteps(fixture: Readonly<TestDeliveryWorkspaceFixture>): readonl
 }
 
 function testDecision(request: Readonly<TestReviewDecisionRequest>, uuid: string) {
-  return executeTestReviewDecisionRequest(
+  return TEST_REVIEW_DECISION_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     request,
     decisionOptions(TEST_REVIEW_DECIDED_AT, uuid),

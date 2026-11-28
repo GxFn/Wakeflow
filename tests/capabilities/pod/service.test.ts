@@ -13,12 +13,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
-import { executeVerifyRequest } from "../../../src/capabilities/observation/service.js";
-import { executePodRequest } from "../../../src/capabilities/pod/service.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { POD_TOOL } from "../../../src/capabilities/pod/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
@@ -89,7 +88,7 @@ const podWorkspaceStore = createPreparedWorkspaceStore<undefined, null>({
     git(product, "commit", "--quiet", "--allow-empty", "-m", "init");
     const selection = createMinimalWakeflowFreshConfigSelection();
     (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
-    const preview = await executeCodexWakeflowMaintenance({
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       action: "fresh-initialize",
       mode: "preview",
@@ -98,7 +97,7 @@ const podWorkspaceStore = createPreparedWorkspaceStore<undefined, null>({
     if (preview.mode !== "preview" || preview.planDigest === null) {
       throw new Error("Expected a ready Fresh plan.");
     }
-    await executeCodexWakeflowMaintenance({
+    await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       action: "fresh-initialize",
       mode: "apply",
@@ -126,7 +125,7 @@ function readConfig(fixture: Fixture) {
 }
 
 async function pod(fixture: Fixture, request: Readonly<Record<string, unknown>>) {
-  return executePodRequest(CODEX_TEST_HOST_RUNTIME, { root: fixture.root, ...request }, CLOCK);
+  return POD_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: fixture.root, ...request }, CLOCK);
 }
 
 function failsWith(code: string, reason: string) {
@@ -135,7 +134,7 @@ function failsWith(code: string, reason: string) {
 }
 
 async function inspect(fixture: Fixture, windowId: string) {
-  const result = await executeWindowBindingRequest(CODEX_TEST_HOST_RUNTIME, {
+  const result = await WINDOW_BINDING_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     operation: "inspect",
     windowId,
@@ -159,7 +158,7 @@ async function register(
     cwd: fixture.root,
     recordedAt: parseUtcInstant("2026-09-10T11:59:00.000Z"),
   });
-  const result = await executeWindowBindingRequest(
+  const result = await WINDOW_BINDING_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
@@ -185,7 +184,7 @@ async function decommission(
   windowId: string,
   binding: { readonly bindingId: string; readonly bindingDigest: string },
 ) {
-  const result = await executeWindowBindingRequest(
+  const result = await WINDOW_BINDING_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
@@ -207,7 +206,7 @@ async function decommission(
 
 /** 把 Claude 宿主也初始化到同一个工作区：reconcile 补齐它的运行时根、投影与资产（双宿主工作区）。 */
 async function initializeClaudeHost(fixture: Fixture): Promise<void> {
-  const preview = await executeClaudeCodeWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root: fixture.root,
     action: "reconcile",
     mode: "preview",
@@ -216,7 +215,7 @@ async function initializeClaudeHost(fixture: Fixture): Promise<void> {
   if (preview.mode !== "preview" || preview.planDigest === null) {
     throw new Error("Expected a ready Claude reconcile plan.");
   }
-  await executeClaudeCodeWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root: fixture.root,
     action: "reconcile",
     mode: "apply",
@@ -240,7 +239,7 @@ async function registerOnClaude(
   sessionId: string,
   cwd: string,
 ) {
-  const inspection = await executeWindowBindingRequest(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+  const inspection = await WINDOW_BINDING_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root: fixture.root,
     operation: "inspect",
     windowId,
@@ -254,7 +253,7 @@ async function registerOnClaude(
     cwd,
     recordedAt: parseUtcInstant("2026-09-10T11:59:00.000Z"),
   });
-  const result = await executeWindowBindingRequest(
+  const result = await WINDOW_BINDING_TOOL.run(
     CLAUDE_CODE_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
@@ -298,7 +297,7 @@ async function decommissionOnClaude(
       locatorId: locator.locatorId,
     },
   };
-  const result = await executeWindowBindingRequest(
+  const result = await WINDOW_BINDING_TOOL.run(
     CLAUDE_CODE_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
@@ -523,7 +522,7 @@ test("生命周期：pod 窗口握手（产品窗口带 worktree 回执）到 re
   });
   for (const extra of [{}, { executionRoot: "." }]) {
     await rejects(
-      executeWindowBindingRequest(
+      WINDOW_BINDING_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         {
           root: fx.root,
@@ -639,7 +638,7 @@ test("生命周期：pod 窗口握手（产品窗口带 worktree 回执）到 re
   equal(statSync(receiptFile).mode & 0o777, 0o600);
   equal(readFileSync(receiptFile, "utf8").includes(checkout), true);
   // 登记写了 worktree 回执，pod 的投影事实变了：绑定变更提交后活动投影必须已重算（§13.128）。
-  const verifiedAfterRegister = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, {
+  const verifiedAfterRegister = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fx.root,
   });
   equal(

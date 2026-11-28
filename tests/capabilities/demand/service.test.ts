@@ -15,12 +15,12 @@ import {
   deriveCancellationWithdrawalReason,
 } from "../../../src/capabilities/demand/decide.js";
 import {
-  executeDemandCancellationRequest,
-  executeDemandCompletionRequest,
-  executeDemandContinuationRequest,
-} from "../../../src/capabilities/demand/lifecycle.js";
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
-import { executeTargetTaskPlanningPublicRequest } from "../../../src/capabilities/tasking/service.js";
+  CANCEL_DEMAND_TOOL,
+  COMPLETE_DEMAND_TOOL,
+  CONTINUE_DEMAND_TOOL,
+} from "../../../src/capabilities/demand/tool.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { PLAN_TARGET_TASK_TOOL } from "../../../src/capabilities/tasking/tool.js";
 import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -174,13 +174,13 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     const ledgerArchives = path.join(fixture.fixtureRoot, "wakeflow-ledger", "archives", demandId);
 
     await escalate(root, demandId, fixture.targetTaskId);
-    const awaiting = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
+    const awaiting = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (awaiting.route === null) throw new Error("Expected an active route.");
     equal(awaiting.route.disposition, "awaiting-decision");
     equal(awaiting.next.owner, "user");
     equal(awaiting.next.suggestedTool, "wakeflow_continue_demand");
 
-    const blockedCompletion = await executeDemandCompletionRequest({
+    const blockedCompletion = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "preview",
       demandId,
@@ -190,7 +190,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(blockedCompletion.status, "blocked");
     equal(blockedCompletion.blockers.includes("awaiting-decision"), true);
 
-    const decisionPreview = await executeDemandContinuationRequest({
+    const decisionPreview = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "preview",
       demandId,
@@ -202,7 +202,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
       decisionPreview.planDigest === null
     )
       throw new Error("Expected a ready decision plan.");
-    const decided = await executeDemandContinuationRequest({
+    const decided = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "apply",
       demandId,
@@ -220,7 +220,11 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     const payloadFile = firstEvidencePayloadFile(root);
     const original = readFileSync(payloadFile);
     writeFileSync(payloadFile, Buffer.concat([original, Buffer.from("x")]));
-    const tampered = await executeDemandCompletionRequest({ root, mode: "preview", demandId });
+    const tampered = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "preview",
+      demandId,
+    });
     if (tampered.kind !== "WakeflowDemandCompletionPreview") throw new Error("Expected a preview.");
     const integrity = tampered.verify?.gates.find((gate) => gate.gate === "evidence-integrity");
     equal(integrity?.status, "fail");
@@ -229,7 +233,11 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
 
     const ledgerRoot = path.join(fixture.fixtureRoot, "wakeflow-ledger");
     const beforeApply = [snapshotTree(root), snapshotTree(ledgerRoot)];
-    const preview = await executeDemandCompletionRequest({ root, mode: "preview", demandId });
+    const preview = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "preview",
+      demandId,
+    });
     if (preview.kind !== "WakeflowDemandCompletionPreview") throw new Error("Expected a preview.");
     if (preview.planDigest === null) throw new Error(preview.blockers.join(","));
     equal(
@@ -240,7 +248,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(existsSync(ledgerArchives), false);
 
     await rejects(
-      executeDemandCompletionRequest({
+      COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
         root,
         mode: "apply",
         demandId,
@@ -248,7 +256,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
       }),
       (error: unknown) => error instanceof WakeflowError && error.reason === "plan-drift",
     );
-    const completed = await executeDemandCompletionRequest({
+    const completed = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "apply",
       demandId,
@@ -286,12 +294,12 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(claim?.state.status, "archived");
     equal(claim?.state.archive?.demandId, demandId);
 
-    const archivedRoute = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
+    const archivedRoute = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (archivedRoute.archive === null) throw new Error("Expected an archived route.");
     equal(archivedRoute.archive.outcome, "completed");
     equal(archivedRoute.next.frontier, "demand-continuation");
 
-    const recovered = await executeDemandCompletionRequest({
+    const recovered = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "recover",
       operationId: demandId,
@@ -301,7 +309,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(recovered.disposition, "recovered");
     equal(recovered.terminalEvent.eventId, completed.terminalEvent.eventId);
 
-    const continuePreview = await executeDemandContinuationRequest({
+    const continuePreview = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "preview",
       demandId,
@@ -311,7 +319,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     if (continuePreview.kind !== "WakeflowDemandContinuationPreview")
       throw new Error("Expected a preview.");
     if (continuePreview.planDigest === null) throw new Error(continuePreview.blockers.join(","));
-    const continued = await executeDemandContinuationRequest({
+    const continued = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "apply",
       demandId,
@@ -325,12 +333,12 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(continued.package?.status, "claimed");
     equal(continued.next.frontier, "implementation-task-planning");
     equal(demandRootExists(root, demandId), true);
-    const reopened = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
+    const reopened = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (reopened.route === null) throw new Error("Expected an active route.");
     equal(reopened.route.lifecycle, "active");
     equal(reopened.route.disposition, "work-available");
 
-    const planned = await executeTargetTaskPlanningPublicRequest({
+    const planned = await PLAN_TARGET_TASK_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       demandId,
       idempotencyKey: "continue-plan-1",
@@ -370,7 +378,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(planned.status, "committed");
     equal(planned.next.frontier, "implementation-delivery-planning");
 
-    const cancelPreview = await executeDemandCancellationRequest({
+    const cancelPreview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "preview",
       demandId,
@@ -379,7 +387,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     if (cancelPreview.kind !== "WakeflowDemandCancellationPreview")
       throw new Error("Expected a preview.");
     if (cancelPreview.planDigest === null) throw new Error(cancelPreview.blockers.join(","));
-    const cancelled = await executeDemandCancellationRequest({
+    const cancelled = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "apply",
       demandId,
@@ -403,7 +411,7 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(demandRootExists(root, demandId), false);
     equal(archiveRevisions(ledgerArchives).length, 2);
 
-    const afterCancel = await executeDemandContinuationRequest({
+    const afterCancel = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "preview",
       demandId,
@@ -431,7 +439,10 @@ test("记录决定提交之后结果审查快照重建不出：拒绝是 io-fail
       action: "record-decision",
       decision: { text: "Wait for the window.", chosenOption: "Wait for the window" },
     } as const;
-    const preview = await executeDemandContinuationRequest({ ...decision, mode: "preview" });
+    const preview = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...decision,
+      mode: "preview",
+    });
     if (preview.kind !== "WakeflowDemandContinuationPreview" || preview.planDigest === null)
       throw new Error("Expected a ready decision plan.");
     const snapshotRefused = (error: unknown) => {
@@ -446,7 +457,7 @@ test("记录决定提交之后结果审查快照重建不出：拒绝是 io-fail
     // 决定的提交链接进流之后第 2 条提交坏了：重开 Demand 根只读快照、锚点与第 1 条，`next` 从第 1 条起重读。
     const restore = damageCommitAfterNextAppend(t, 2);
     await rejects(
-      executeDemandContinuationRequest({
+      CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
         ...decision,
         mode: "apply",
         planDigest: preview.planDigest,
@@ -454,12 +465,12 @@ test("记录决定提交之后结果审查快照重建不出：拒绝是 io-fail
       snapshotRefused,
     );
     await rejects(
-      executeDemandCompletionRequest({ root, mode: "preview", demandId }),
+      COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, mode: "preview", demandId }),
       snapshotRefused,
     );
     restore();
     t.mock.restoreAll();
-    const decided = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
+    const decided = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (decided.route === null) throw new Error("Expected an active route.");
     equal(decided.route.disposition === "awaiting-decision", false);
     equal(decided.next.frontier, "demand-completion-preflight");
@@ -471,7 +482,7 @@ test("记录决定提交之后结果审查快照重建不出：拒绝是 io-fail
 test("未接受的目标让完成在 preview 阻塞；取消释放本 Demand 的窗口工作声明", async () => {
   const planning = await createTargetTaskPlanningWorkspaceFixture();
   try {
-    const blocked = await executeDemandCompletionRequest({
+    const blocked = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: planning.workspacePath,
       mode: "preview",
       demandId: planning.request.demandId,
@@ -494,7 +505,7 @@ test("未接受的目标让完成在 preview 阻塞；取消释放本 Demand 的
     equal(existsSync(claimPath), true);
 
     const reason = "Cancelled while the window still holds the claim.";
-    const preview = await executeDemandCancellationRequest({
+    const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "preview",
       demandId,
@@ -507,7 +518,7 @@ test("未接受的目标让完成在 preview 阻塞；取消释放本 Demand 的
       preview.verify?.gates.find((gate) => gate.gate === "work-claims-released")?.status,
       "fail",
     );
-    const cancelled = await executeDemandCancellationRequest({
+    const cancelled = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "apply",
       demandId,
@@ -554,21 +565,31 @@ async function interruptAndRecover(
     const demandId = fixture.demandId;
     const journal = path.join(root, ...demandLifecycleJournalRef(demandId).split("/"));
     const archives = path.join(fixture.fixtureRoot, "wakeflow-ledger", "archives");
-    const execute =
-      action === "complete" ? executeDemandCompletionRequest : executeDemandCancellationRequest;
+    const tool = action === "complete" ? COMPLETE_DEMAND_TOOL : CANCEL_DEMAND_TOOL;
     const reason = action === "cancel" ? { reason: "Interrupted cancellation." } : {};
     if (awaitingDecision) await escalate(root, demandId, fixture.targetTaskId);
     const commitsRoot = path.join(root, demandFinalRootRef(demandId), "event-sourcing", "commits");
     const originalCommits = readdirSync(commitsRoot).map(
       (name) => [name, readFileSync(path.join(commitsRoot, name), "utf8")] as const,
     );
-    const preview = await execute({ root, mode: "preview", demandId, ...reason });
+    const preview = await tool.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "preview",
+      demandId,
+      ...reason,
+    });
     if (!("planDigest" in preview) || preview.planDigest === null)
       throw new Error("Expected a plan.");
     const occupied = path.join(archives, demandId);
     const placeholders = occupyArchiveNames(archives, demandId);
     await rejects(
-      execute({ root, mode: "apply", demandId, ...reason, planDigest: preview.planDigest }),
+      tool.run(CODEX_TEST_HOST_RUNTIME, {
+        root,
+        mode: "apply",
+        demandId,
+        ...reason,
+        planDigest: preview.planDigest,
+      }),
     );
     equal(existsSync(journal), true, "journal missing after the interrupted apply");
     const interruptedRoot = await RootedDirectory.open(
@@ -599,7 +620,11 @@ async function interruptAndRecover(
     await assertNoActiveDemand(fixture.workspaceRoot, undefined, demandId, OWNER_POD_ID);
     for (const placeholder of placeholders) rmSync(placeholder);
 
-    const recovered = await execute({ root, mode: "recover", operationId: demandId });
+    const recovered = await tool.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "recover",
+      operationId: demandId,
+    });
     if (!("archive" in recovered)) throw new Error("Expected a mutation.");
     equal(recovered.disposition, "recovered");
     equal(archiveRevisions(occupied).length, 1);
@@ -618,7 +643,11 @@ test("完成可以一次调用（1.4 第 5 段 5b）：应用不带 planDigest �
     const root = planning.workspacePath;
     const demandId = planning.request.demandId;
     const before = snapshotTree(path.join(root, ...demandFinalRootRef(demandId).split("/")));
-    const blocked = await executeDemandCompletionRequest({ root, mode: "apply", demandId });
+    const blocked = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "apply",
+      demandId,
+    });
     if (blocked.kind !== "WakeflowDemandCompletionPreview")
       throw new Error("Expected the blocked preview.");
     equal(blocked.status, "blocked");
@@ -627,7 +656,12 @@ test("完成可以一次调用（1.4 第 5 段 5b）：应用不带 planDigest �
     deepEqual(snapshotTree(path.join(root, ...demandFinalRootRef(demandId).split("/"))), before);
     // 取消是使用者的决定：不带 planDigest 的应用照旧被拒。
     await rejects(
-      executeDemandCancellationRequest({ root, mode: "apply", demandId, reason: "No preview." }),
+      CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+        root,
+        mode: "apply",
+        demandId,
+        reason: "No preview.",
+      }),
       (error: unknown) => error instanceof WakeflowError && error.reason === "plan-digest-required",
     );
     equal(demandRootExists(root, demandId), true);
@@ -639,7 +673,11 @@ test("完成可以一次调用（1.4 第 5 段 5b）：应用不带 planDigest �
   try {
     const root = fixture.workspacePath;
     const demandId = fixture.demandId;
-    const completed = await executeDemandCompletionRequest({ root, mode: "apply", demandId });
+    const completed = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "apply",
+      demandId,
+    });
     if (completed.kind !== "WakeflowDemandCompletionMutation")
       throw new Error("Expected the completion.");
     equal(completed.disposition, "completed");
@@ -685,13 +723,18 @@ test("取消理由在 4096 码点边界恰为 emoji：撤回理由按码点截�
     ]);
     // 公开请求里的 lone surrogate 在 codec 就被拒绝，到不了计划。
     await rejects(
-      executeDemandCancellationRequest({ root, mode: "preview", demandId, reason: "x\ud83d" }),
+      CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+        root,
+        mode: "preview",
+        demandId,
+        reason: "x\ud83d",
+      }),
       (error: unknown) =>
         error instanceof WakeflowError &&
         error.code === "invalid-request" &&
         error.reason === "not-json",
     );
-    const preview = await executeDemandCancellationRequest({
+    const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "preview",
       demandId,
@@ -700,7 +743,7 @@ test("取消理由在 4096 码点边界恰为 emoji：撤回理由按码点截�
     if (preview.kind !== "WakeflowDemandCancellationPreview")
       throw new Error("Expected a preview.");
     if (preview.planDigest === null) throw new Error(preview.blockers.join(","));
-    const cancelled = await executeDemandCancellationRequest({
+    const cancelled = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "apply",
       demandId,
@@ -721,7 +764,7 @@ test("取消理由在 4096 码点边界恰为 emoji：撤回理由按码点截�
     equal(recorded.startsWith(prefix), true);
     equal(recorded.endsWith("\u{1F600}"), true);
     equal(recorded, deriveCancellationWithdrawalReason(demandId, reason));
-    const recovered = await executeDemandCancellationRequest({
+    const recovered = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "recover",
       operationId: demandId,
@@ -755,7 +798,10 @@ test("等待决定时取消在追加前中断：恢复读取原日志并完成�
       demandId,
       reason: "Cancel instead of answering the pending escalation.",
     };
-    const preview = await executeDemandCancellationRequest({ ...request, mode: "preview" });
+    const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...request,
+      mode: "preview",
+    });
     if (preview.kind !== "WakeflowDemandCancellationPreview" || preview.planDigest === null)
       throw new Error("Expected cancellation plan");
     const mock = t.mock.method(
@@ -767,7 +813,7 @@ test("等待决定时取消在追加前中断：恢复读取原日志并完成�
     );
     try {
       await rejects(
-        executeDemandCancellationRequest({
+        CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
           ...request,
           mode: "apply",
           planDigest: preview.planDigest,
@@ -789,7 +835,7 @@ test("等待决定时取消在追加前中断：恢复读取原日志并完成�
     } finally {
       await demandRoot.close();
     }
-    const recovered = await executeDemandCancellationRequest({
+    const recovered = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "recover",
       operationId: demandId,
@@ -800,7 +846,7 @@ test("等待决定时取消在追加前中断：恢复读取原日志并完成�
     equal(recovered.package.status, "withdrawn");
     equal(existsSync(journal), false);
     equal(demandRootExists(root, demandId), false);
-    const again = await executeDemandCancellationRequest({
+    const again = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       mode: "recover",
       operationId: demandId,

@@ -1,20 +1,19 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence/service.js";
+import { RECORD_EVIDENCE_TOOL } from "../../../src/capabilities/evidence/tool.js";
 import {
+  IMPLEMENTATION_REVIEW_DECISION_CONTRACT,
   type ImplementationReviewDecisionRequest,
   type ImplementationReviewDecisionResult,
-  parseImplementationReviewDecisionRequest,
   type TargetResultImportResult,
   type TargetResultReviewInspectionRequest,
-  type TargetResultReviewInspectionResult,
 } from "../../../src/capabilities/result-review/contract.js";
+import type { WakeflowTargetResultReviewInspectionResultV1 as TargetResultReviewInspectionResult } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js";
 import {
-  type ExecuteResultReviewOptions,
-  executeImplementationReviewDecisionRequest,
-  executeTargetResultImportRequest,
-} from "../../../src/capabilities/result-review/service.js";
-import { INSPECT_TARGET_RESULT_REVIEW_TOOL } from "../../../src/capabilities/result-review/tool.js";
+  IMPLEMENTATION_REVIEW_DECISION_TOOL,
+  IMPORT_TARGET_RESULT_TOOL,
+  INSPECT_TARGET_RESULT_REVIEW_TOOL,
+} from "../../../src/capabilities/result-review/tool.js";
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
@@ -29,6 +28,7 @@ import {
   readDemandResultReviewSnapshot,
 } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import type { TaskPackage } from "../../../src/governance/tasking/task-package.js";
+import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
@@ -161,7 +161,8 @@ export async function recordFixtureEvidence(
     },
     contentReview: "reject",
   } as const;
-  const preview = await executeRecordEvidenceRequest(
+  const preview = await RECORD_EVIDENCE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { root: fixture.workspacePath, mode: "preview", demandId: fixture.demandId, selection },
     { clock: () => capturedAt, durability: DISPOSABLE_WORKSPACE_DURABILITY },
   );
@@ -170,7 +171,8 @@ export async function recordFixtureEvidence(
       `Expected a ready evidence plan: ${preview.kind === "WakeflowRecordEvidencePreview" ? preview.blockers.join(",") : preview.kind}`,
     );
   }
-  const applied = await executeRecordEvidenceRequest(
+  const applied = await RECORD_EVIDENCE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       mode: "apply",
@@ -219,7 +221,7 @@ export async function importFixtureImplementationResult(
   );
   const content =
     options.content ?? createImplementationTargetResultReportContentFixture(taskPackage, evidence);
-  return executeTargetResultImportRequest(
+  return IMPORT_TARGET_RESULT_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
@@ -274,7 +276,7 @@ export async function inspectFixtureReview(
     readonly demandId: WakeflowDurableId<"demand">;
   }>,
   targetTaskId: string,
-  options: ExecuteResultReviewOptions = { clock: () => REVIEW_INSPECTED_AT },
+  options: CommandExecution = { clock: () => REVIEW_INSPECTED_AT },
   request: Partial<Pick<TargetResultReviewInspectionRequest, "detail">> = {},
 ): Promise<Readonly<TargetResultReviewInspectionResult>> {
   return INSPECT_TARGET_RESULT_REVIEW_TOOL.run(
@@ -295,7 +297,7 @@ export function fixtureImplementationDecisionRequest(
   decision: "accept" | "rework" | "blocked" | "escalate" = "accept",
   idempotencyKey = "fixture-decision-1",
 ): Readonly<ImplementationReviewDecisionRequest> {
-  return fixtureRequest(parseImplementationReviewDecisionRequest, {
+  return fixtureRequest(IMPLEMENTATION_REVIEW_DECISION_CONTRACT.parseRequest, {
     root: fixture.workspacePath,
     demandId: fixture.demandId,
     idempotencyKey,
@@ -309,12 +311,12 @@ export function fixtureImplementationDecisionRequest(
 export async function decideFixtureImplementation(
   fixture: Readonly<ControllerImplementationReviewDecisionServiceFixture>,
   overrides: Partial<ImplementationReviewDecisionRequest> = {},
-  options: ExecuteResultReviewOptions = {
+  options: CommandExecution = {
     clock: () => REVIEW_DECIDED_AT,
     uuidFactory: () => REVIEW_DECISION_UUID,
   },
 ): Promise<Readonly<ImplementationReviewDecisionResult>> {
-  return executeImplementationReviewDecisionRequest(
+  return IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { ...fixture.decisionRequest, ...overrides },
     { durability: DISPOSABLE_WORKSPACE_DURABILITY, ...options },

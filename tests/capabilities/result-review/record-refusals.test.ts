@@ -1,7 +1,7 @@
 import { equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 
-import { executeTargetResultImportRequest } from "../../../src/capabilities/result-review/service.js";
+import { IMPORT_TARGET_RESULT_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
   cleanupDeliveryWorkspaceFixture,
@@ -81,7 +81,7 @@ test("Wakeflow 合成的报告记录读不出时间（注入的时钟失败）�
       delivered.envelope.target.taskPackageId,
     );
     await rejects(
-      executeTargetResultImportRequest(
+      IMPORT_TARGET_RESULT_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         {
           root: fixture.workspacePath,

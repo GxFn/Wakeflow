@@ -25,10 +25,6 @@ import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { claudeCodeMaintenanceCapability } from "../../../src/hosts/claude-code/claude-code-maintenance-capability.js";
 import {
-  executeClaudeCodeMaintenanceExecution,
-  previewClaudeCodeMaintenanceExecution,
-} from "../../../src/hosts/claude-code/claude-code-maintenance-execution.js";
-import {
   CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_BLOCKER,
   CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_OPERATION_KIND,
 } from "../../../src/hosts/claude-code/claude-code-portable-settings-composition.js";
@@ -56,7 +52,14 @@ import {
 } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import type { WakeflowHostMaintenanceOperation } from "../../../src/workspace/maintenance/wakeflow-host-maintenance-contribution.js";
+import type { WakeflowMaintenanceExecutionPlan } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-plan.js";
+import { previewWakeflowMaintenanceExecution } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-preview.js";
+import {
+  executeWakeflowMaintenanceExecutionTransaction,
+  type WakeflowMaintenanceExecutionTransactionOptions,
+} from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-transaction.js";
 import { withWakeflowMaintenanceGate } from "../../../src/workspace/maintenance/wakeflow-maintenance-gate.js";
+import type { WakeflowStaticMaterializationPreviewRequest } from "../../../src/workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
@@ -67,6 +70,29 @@ const PROFILES = Object.freeze([
   claudeCodeWorkspaceHostResourceProfile,
 ]);
 const UUID = "11111111-1111-4111-8111-111111111111";
+
+/** 共享维护执行带上 Claude 的维护能力：维护切片对 Claude 宿主做的就是这两件事。 */
+function previewClaudeCodeMaintenanceExecution(
+  root: RootedDirectory,
+  request: WakeflowStaticMaterializationPreviewRequest,
+) {
+  return previewWakeflowMaintenanceExecution(root, request, claudeCodeMaintenanceCapability);
+}
+
+function executeClaudeCodeMaintenanceExecution(
+  root: RootedDirectory,
+  plan: Readonly<WakeflowMaintenanceExecutionPlan>,
+  request: WakeflowStaticMaterializationPreviewRequest,
+  options: WakeflowMaintenanceExecutionTransactionOptions = {},
+) {
+  return executeWakeflowMaintenanceExecutionTransaction(
+    root,
+    plan,
+    request,
+    claudeCodeMaintenanceCapability,
+    options,
+  );
+}
 
 async function fixture(t: TestContext) {
   const absolutePath = realpathSync(

@@ -5,8 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
@@ -45,10 +45,13 @@ async function fixture(t: TestContext) {
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
   const request = { root, action: "fresh-initialize", request: { selection } } as const;
-  const preview = await executeClaudeCodeWakeflowMaintenance({ ...request, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.mode !== "preview" || preview.planDigest === null)
     throw new Error("Expected a ready Fresh plan.");
-  await executeClaudeCodeWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     ...request,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -79,7 +82,7 @@ test("list_sessions 行：界面建的会话按桌面 id 匹配，空闲退出�
   const cwd = path.resolve(root, intent.root.configuredPlacement);
   const clock = () => parseUtcInstant("2026-11-01T10:00:00.000Z");
   // 意图摘要按门面选出的桌面 profile 重算：取 inspect 的结果，不取 fresh 预览（按配置的缺省传输）里的。
-  const inspected = await executeWindowBindingRequest(
+  const inspected = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DESKTOP,
     { root, operation: "inspect", windowId: intent.windowId },
     { clock },
@@ -93,7 +96,7 @@ test("list_sessions 行：界面建的会话按桌面 id 匹配，空闲退出�
     cwd,
     recordedAt: parseUtcInstant("2026-11-01T09:58:00.000Z"),
   });
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DESKTOP,
     {
       root,
@@ -111,7 +114,7 @@ test("list_sessions 行：界面建的会话按桌面 id 匹配，空闲退出�
   if (registered.kind !== "WakeflowWindowBindingMutation" || registered.binding === null)
     throw new Error("Expected a mutation.");
   const decommission = (postClose: unknown) =>
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE_DESKTOP,
       {
         root,

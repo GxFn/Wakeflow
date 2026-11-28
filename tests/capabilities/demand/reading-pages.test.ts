@@ -3,8 +3,8 @@ import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { executeDemandCompletionRequest } from "../../../src/capabilities/demand/lifecycle.js";
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
+import { COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { refreshLedgerReadingPagesAfterMaintenance } from "../../../src/application/observation/active-projection-refresh.js";
 import { refreshLedgerReadingPages } from "../../../src/governance/observation/ledger-reading-pages.js";
@@ -26,10 +26,13 @@ useDisposableDurability();
 
 async function complete(root: string, demandId: string): Promise<void> {
   const request = { root, demandId, mode: "preview" as const };
-  const preview = await executeDemandCompletionRequest(request, { durability: "none" });
+  const preview = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, {
+    durability: "none",
+  });
   if (preview.kind !== "WakeflowDemandCompletionPreview") throw new Error("Expected a preview.");
   equal(preview.status, "ready");
-  const completed = await executeDemandCompletionRequest(
+  const completed = await COMPLETE_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...request, mode: "apply", planDigest: preview.planDigest },
     { durability: "none" },
   );
@@ -100,7 +103,7 @@ test("完成之后账本里有这个 Demand 的一页与历史索引；内容来
     );
 
     // 旁边多了一个文件，归档照样找得到：status 仍读回这份归档。
-    const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
+    const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       demandId,
     });

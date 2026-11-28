@@ -124,147 +124,13 @@ export function annotationsOf(
   });
 }
 
-// ---- 旧登记表（批 R 的收尾删除：目录改由切片的 tool.ts 汇总之后不再有读者） --------------------------
-
-/** 旧目录里的一条：数据加绑定名与手写的注解。 */
-export interface WakeflowToolCatalogEntry {
-  readonly name: string;
-  readonly slice: string;
-  readonly shape: WakeflowToolShape;
-  /** 组合根 executor 集合里的绑定名。 */
-  readonly executor: string;
-  readonly title: string;
-  readonly description: string;
-  readonly requestSchema: Readonly<Record<string, unknown>>;
-  readonly resultSchema: Readonly<Record<string, unknown>>;
-  readonly annotations: WakeflowToolAnnotations;
-}
-
-export interface WakeflowToolCatalog {
-  readonly tools: readonly Readonly<WakeflowToolCatalogEntry>[];
-}
-
 /** `tools/list` 里公开的一条定义；结果 Schema 有意不在其中。 */
 export interface WakeflowPublicToolDefinition {
-  readonly name: string;
+  readonly name: WakeflowToolName;
   readonly title: string;
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly annotations: WakeflowToolAnnotations;
-}
-
-const TOOL_NAME_PATTERN = /^wakeflow_[a-z][a-z0-9_]{2,62}$/u;
-const SLICE_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u;
-const EXECUTOR_PATTERN = /^[a-z][A-Za-z0-9]{0,63}$/u;
-const SCHEMA_ID_PATTERN = /^urn:wakeflow:entrypoints:([a-z0-9-]+)-(request|result):v1$/u;
-const TITLE_MAXIMUM_LENGTH = 80;
-/**
- * 一个工具的描述的上限。原来是 640 字节（ADR-0004：描述压到一到两句），放不下的话被挤进请求 Schema 的根
- * 描述与 `$comment`，同一件事分三处说、改一处漏两处（gate-log §13.263 余项 ⑧）。1.4 第 3 段起对 Agent
- * 说话的只留这一层，上限相应提到 1,024 字节（用户 2026-11-18：预算可以酌情放宽，避免压缩导致语义问题）；
- * 目录的总预算没有放宽，那两层不再发布之后总量是下降的。
- */
-export const WAKEFLOW_TOOL_DESCRIPTION_MAXIMUM_BYTES = 1024;
-const WAKEFLOW_TOOL_CATALOG_MAXIMUM_TOOLS = 32;
-
-function schemaStem(
-  schema: Readonly<Record<string, unknown>>,
-  kind: "request" | "result",
-  path: string,
-): string {
-  const id = schema.$id;
-  const match = typeof id === "string" ? SCHEMA_ID_PATTERN.exec(id) : null;
-  if (match === null || match[2] !== kind || typeof schema.type !== "string") {
-    fail("unexpected", `tool-catalog-${kind}-schema`, path);
-  }
-  return match[1] as string;
-}
-
-function assertAnnotationsFitShape(entry: Readonly<WakeflowToolCatalogEntry>, path: string): void {
-  const { annotations, shape } = entry;
-  if (
-    typeof annotations !== "object" ||
-    annotations === null ||
-    annotations.openWorldHint !== false ||
-    typeof annotations.readOnlyHint !== "boolean" ||
-    typeof annotations.destructiveHint !== "boolean" ||
-    typeof annotations.idempotentHint !== "boolean"
-  ) {
-    fail("unexpected", "tool-catalog-annotations", path);
-  }
-  const consistent =
-    shape === "read"
-      ? annotations.readOnlyHint && !annotations.destructiveHint && annotations.idempotentHint
-      : shape === "append"
-        ? !annotations.readOnlyHint && annotations.idempotentHint
-        : !annotations.readOnlyHint;
-  if (!consistent) fail("unexpected", "tool-catalog-shape", path);
-}
-
-/** 准入一份登记表：名字、绑定名与 Schema 身份唯一，注解与调用形状一致。 */
-export function createWakeflowToolCatalog(
-  entries: readonly Readonly<WakeflowToolCatalogEntry>[],
-): Readonly<WakeflowToolCatalog> {
-  if (!Array.isArray(entries)) {
-    fail("unexpected", "tool-catalog-input", "$catalog");
-  }
-  if (entries.length > WAKEFLOW_TOOL_CATALOG_MAXIMUM_TOOLS) {
-    fail("unexpected", "tool-catalog-capacity", "$catalog");
-  }
-  const names = new Set<string>();
-  const executors = new Set<string>();
-  const stems = new Set<string>();
-  const tools = entries.map((entry, index) => {
-    const path = `$catalog/${index}`;
-    if (
-      typeof entry !== "object" ||
-      entry === null ||
-      !TOOL_NAME_PATTERN.test(entry.name) ||
-      !SLICE_PATTERN.test(entry.slice) ||
-      !EXECUTOR_PATTERN.test(entry.executor) ||
-      (entry.shape !== "read" && entry.shape !== "append" && entry.shape !== "effect") ||
-      typeof entry.title !== "string" ||
-      entry.title.length === 0 ||
-      entry.title.length > TITLE_MAXIMUM_LENGTH ||
-      typeof entry.description !== "string" ||
-      entry.description.length === 0 ||
-      Buffer.byteLength(entry.description, "utf8") > WAKEFLOW_TOOL_DESCRIPTION_MAXIMUM_BYTES
-    ) {
-      fail("unexpected", "tool-catalog-registration", path);
-    }
-    if (names.has(entry.name)) {
-      fail("unexpected", "tool-catalog-duplicate-name", path);
-    }
-    if (executors.has(entry.executor)) {
-      fail("unexpected", "tool-catalog-duplicate-executor", path);
-    }
-    const requestStem = schemaStem(entry.requestSchema, "request", path);
-    const resultStem = schemaStem(entry.resultSchema, "result", path);
-    if (requestStem !== resultStem || stems.has(requestStem)) {
-      fail("unexpected", "tool-catalog-schema-stem", path);
-    }
-    assertAnnotationsFitShape(entry, path);
-    names.add(entry.name);
-    executors.add(entry.executor);
-    stems.add(requestStem);
-    return Object.freeze({
-      name: entry.name,
-      slice: entry.slice,
-      shape: entry.shape,
-      executor: entry.executor,
-      title: entry.title,
-      description: entry.description,
-      requestSchema: entry.requestSchema,
-      resultSchema: entry.resultSchema,
-      annotations: Object.freeze({
-        readOnlyHint: entry.annotations.readOnlyHint,
-        destructiveHint: entry.annotations.destructiveHint,
-        idempotentHint: entry.annotations.idempotentHint,
-        openWorldHint: false as const,
-      }),
-    });
-  });
-  return Object.freeze({ tools: Object.freeze(tools) });
 }
 
 /**
@@ -286,15 +152,23 @@ function publicInputSchema(
   return Object.freeze(published);
 }
 
-/** 公开投影：只带请求 Schema；结果 Schema 由服务端校验，不进 `tools/list`。 */
+/**
+ * 公开投影：只带请求 Schema，注解由合同推出；结果 Schema 由服务端校验，不进 `tools/list`。键的次序与字节
+ * 和此前从旧登记表投影出的一样（目录摘要钉住它）。
+ */
 export function publicToolDefinition(
-  entry: Readonly<WakeflowToolCatalogEntry>,
+  tool: Readonly<
+    Pick<
+      WakeflowToolContract<WakeflowToolName, unknown, unknown>,
+      "name" | "title" | "description" | "requestSchema" | "shape" | "destructive" | "idempotent"
+    >
+  >,
 ): Readonly<WakeflowPublicToolDefinition> {
   return Object.freeze({
-    name: entry.name,
-    title: entry.title,
-    description: entry.description,
-    inputSchema: publicInputSchema(entry.requestSchema),
-    annotations: entry.annotations,
+    name: tool.name,
+    title: tool.title,
+    description: tool.description,
+    inputSchema: publicInputSchema(tool.requestSchema),
+    annotations: annotationsOf(tool),
   });
 }

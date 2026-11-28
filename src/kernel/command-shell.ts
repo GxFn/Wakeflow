@@ -102,7 +102,7 @@ export interface CommandShellBinding<Envelope, Input> {
 
 /**
  * 公共请求唯一的被动 JSON 解析（R13）：失败即 `invalid-request/not-json`，路径指到第一个不是 JSON 的成员。
- * 外壳对每个请求调用它一次；不经外壳的入口（快速 Demand 的 executor）在自己的入口调用同一个函数，
+ * 外壳对每个请求调用它一次；不经外壳的入口（快速 Demand 工具的运行）在自己的入口调用同一个函数，
  * 切片合同的请求解析只接 `JsonValue`，从不再解析一遍。
  */
 export function parsePublicRequestJson(value: unknown): JsonValue {
@@ -201,7 +201,7 @@ export async function runCommandShell<
         }
         const assembled = await body(context, binding, boundary);
         // 这道结果检查只有外壳做得了：边界里的工作区实路径、ledger 根与宿主句柄只在上下文里；快速
-        // Demand 与续接一步的内部调用、直接调用 executor 的工具也都不经 MCP 入口。入口那道进程边界
+        // Demand 与续接一步的内部调用、测试里直接调用的工具也都不经 MCP 入口。入口那道进程边界
         // 另管不经外壳的组合结果，两道互不替代。`Result` 是切片的类型，扫描与度量要 JSON 值，所以先解析。
         const assembledJson = parseJsonValue(assembled, "$result");
         assertPublicJson(assembledJson, boundary, "$result");

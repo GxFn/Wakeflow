@@ -1,8 +1,9 @@
+import { defineTool } from "../application/command/tool-definition.js";
 import type { PrepareDeliveryResult } from "../capabilities/delivery/contract.js";
-import type { DemandCreationResult } from "../capabilities/demand/contract.js";
-import type { BoardInspectionResult } from "../capabilities/requirement/contract.js";
-import { executeRequirementPublicationRequest } from "../capabilities/requirement/service.js";
-import type { TargetTaskPlanningResult } from "../capabilities/tasking/contract.js";
+import { PREPARE_DELIVERY_TOOL } from "../capabilities/delivery/tool.js";
+import { CREATE_DEMAND_TOOL } from "../capabilities/demand/tool.js";
+import { INSPECT_BOARD_TOOL, PUBLISH_REQUIREMENT_TOOL } from "../capabilities/requirement/tool.js";
+import { PLAN_TARGET_TASK_TOOL } from "../capabilities/tasking/tool.js";
 import {
   failWakeflowConfigAuthority,
   readWakeflowConfigAuthoritySnapshot,
@@ -18,20 +19,15 @@ import {
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
-import { parsePublicRequestJson } from "../kernel/command-shell.js";
+import { type CommandExecution, parsePublicRequestJson } from "../kernel/command-shell.js";
 import { fail, failWithBlockers, toWakeflowError, WakeflowError } from "../kernel/error.js";
 import { type NextProjection, nextAt } from "../kernel/next-projection.js";
+import type { WakeflowHostRuntime } from "../workspace/host/wakeflow-host.js";
 import {
-  admitQuickDemandResult,
-  parseQuickDemandRequest,
+  QUICK_DEMAND_CONTRACT,
   type QuickDemandRequest,
   type QuickDemandResult,
-  WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME,
 } from "./wakeflow-public-mcp-quick-demand-contract.js";
-import type {
-  WakeflowPublicMcpExecutionContext,
-  WakeflowPublicMcpExecutor,
-} from "./wakeflow-public-mcp-tool.js";
 
 /**
  * Wakeflow Entrypoint / MCP：快速 Demand（ADR-0029 决定 9，open-items K9，1.4 第 4 段）。
@@ -307,7 +303,21 @@ function packageOf(plan: Readonly<QuickPlan>, confirmedAt: string | null) {
   };
 }
 
-type Context = Readonly<WakeflowPublicMcpExecutionContext>;
+/**
+ * 内层每一步共用的那次调用：组合根的宿主运行时与同一份执行选项。每一步都是一个现成工具的 `run`，所以过期
+ * 制品守卫在每次内层变更之前各过一次（裁定 X2）：两步之间制品被换掉时，下一个变更的步骤被拒，`runSteps`
+ * 把它记成停下的那一步。
+ */
+interface Context {
+  readonly host: Readonly<WakeflowHostRuntime>;
+  readonly execution: Readonly<CommandExecution>;
+}
+
+/** 只带取消信号的读选项（只读检查不需要执行选项的其余成员）。 */
+function signalOptions(context: Context): Readonly<{ readonly signal?: AbortSignal }> {
+  const { signal } = context.execution;
+  return signal === undefined ? {} : { signal };
+}
 
 function publish(
   root: string,
@@ -316,10 +326,11 @@ function publish(
   confirmedAt: string | null,
   context: Context,
 ) {
-  return executeRequirementPublicationRequest(
+  return PUBLISH_REQUIREMENT_TOOL.run(
+    context.host,
     { root, action: "publish", package: packageOf(plan, confirmedAt), ...body },
     {
-      signal: context.signal,
+      ...context.execution,
       inlineDocuments: { requirement: plan.requirement, landing: plan.landing },
     },
   );
@@ -337,7 +348,7 @@ async function idleBlockers(root: string, podId: string | null, context: Context
     throw error;
   }
   try {
-    await assertNoActiveDemand(directory, context.signal, null, podId);
+    await assertNoActiveDemand(directory, context.execution.signal, null, podId);
     return Object.freeze([]);
   } catch (error: unknown) {
     if (!(error instanceof WakeflowError) || error.code !== "precondition-failed") throw error;
@@ -359,7 +370,7 @@ async function readSnapshot(root: string, context: Context) {
     throw error;
   }
   try {
-    return await readWakeflowConfigAuthoritySnapshot(directory, { signal: context.signal });
+    return await readWakeflowConfigAuthoritySnapshot(directory, signalOptions(context));
   } catch (error: unknown) {
     // 与别的工具同一个回答：`config-authority`，配置比本构建新时是带版本的 `config-version-unsupported`。
     if (error instanceof WakeflowConfigAuthoritySnapshotError) failWakeflowConfigAuthority(error);
@@ -406,10 +417,10 @@ function previewResult(
   blockers: readonly string[],
 ): Readonly<QuickDemandResult> {
   const ready = blockers.length === 0;
-  return admitQuickDemandResult({
+  return QUICK_DEMAND_CONTRACT.admitResult({
     kind: "WakeflowQuickDemandPreview" as const,
     schemaVersion: 1 as const,
-    tool: WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME,
+    tool: QUICK_DEMAND_CONTRACT.name,
     mode: "preview" as const,
     status: ready ? ("ready" as const) : ("blocked" as const),
     blockers: [...blockers],
@@ -465,13 +476,6 @@ function taskPackageOf(plan: Readonly<QuickPlan>, requirementId: string, recordD
   };
 }
 
-export interface QuickDemandExecutors {
-  readonly inspectBoard: WakeflowPublicMcpExecutor<BoardInspectionResult>;
-  readonly createDemand: WakeflowPublicMcpExecutor<DemandCreationResult>;
-  readonly planTargetTask: WakeflowPublicMcpExecutor<TargetTaskPlanningResult>;
-  readonly prepareDelivery: WakeflowPublicMcpExecutor<PrepareDeliveryResult>;
-}
-
 interface Progress {
   requirementId: string | null;
   demandId: string | null;
@@ -488,11 +492,14 @@ const CLAIM_STREAM_REVISION = 1;
 async function claimingDemandOf(
   root: string,
   requirementId: string,
-  executors: Readonly<QuickDemandExecutors>,
   context: Context,
 ): Promise<string | null> {
   try {
-    const board = await executors.inspectBoard({ root, view: "package", requirementId }, context);
+    const board = await INSPECT_BOARD_TOOL.run(
+      context.host,
+      { root, view: "package", requirementId },
+      context.execution,
+    );
     return "package" in board ? (board.package.claim?.demandId ?? null) : null;
   } catch (error: unknown) {
     if (error instanceof WakeflowError && error.code === "not-found") return null;
@@ -508,15 +515,12 @@ async function assertIdleOrOwn(
   request: QuickDemandRequest,
   plan: Readonly<QuickPlan>,
   requirementId: string | null,
-  executors: Readonly<QuickDemandExecutors>,
   context: Context,
 ): Promise<void> {
   const busy = await idleBlockers(request.root, plan.podId, context);
   if (busy.length === 0) return;
   const own =
-    requirementId === null
-      ? null
-      : await claimingDemandOf(request.root, requirementId, executors, context);
+    requirementId === null ? null : await claimingDemandOf(request.root, requirementId, context);
   if (own !== null && busy.includes(`pod-busy:${own}`)) return;
   failWithBlockers(busy, "$request");
 }
@@ -529,17 +533,17 @@ async function claim(
   request: QuickDemandRequest,
   plan: Readonly<QuickPlan>,
   requirementId: string,
-  executors: Readonly<QuickDemandExecutors>,
   context: Context,
   progress: Progress,
 ): Promise<string> {
-  const existing = await claimingDemandOf(request.root, requirementId, executors, context);
+  const existing = await claimingDemandOf(request.root, requirementId, context);
   if (existing !== null) {
     progress.demandId = existing;
     progress.steps.push({ step: "claim", status: "current" });
     return existing;
   }
-  const created = await executors.createDemand(
+  const created = await CREATE_DEMAND_TOOL.run(
+    context.host,
     {
       root: request.root,
       mode: "apply",
@@ -550,7 +554,7 @@ async function claim(
         completionDefinition: TEXT[plan.language].completionBody,
       },
     },
-    context,
+    context.execution,
   );
   if (created.kind !== "WakeflowDemandCreationMutation") {
     failWithBlockers(created.blockers, "$request");
@@ -566,7 +570,6 @@ async function runSteps(
   request: QuickDemandRequest,
   plan: Readonly<QuickPlan>,
   planDigest: Sha256Digest,
-  executors: Readonly<QuickDemandExecutors>,
   context: Context,
   progress: Progress,
 ): Promise<void> {
@@ -578,7 +581,7 @@ async function runSteps(
       "$request",
     );
   }
-  await assertIdleOrOwn(request, plan, preview.requirementId, executors, context);
+  await assertIdleOrOwn(request, plan, preview.requirementId, context);
   const published = await publish(
     request.root,
     plan,
@@ -593,16 +596,10 @@ async function runSteps(
   progress.next = published.next;
   progress.steps.push({ step: "publish", status: published.disposition });
 
-  const demandId = await claim(
-    request,
-    plan,
-    published.package.requirementId,
-    executors,
-    context,
-    progress,
-  );
+  const demandId = await claim(request, plan, published.package.requirementId, context, progress);
 
-  const planned = await executors.planTargetTask(
+  const planned = await PLAN_TARGET_TASK_TOOL.run(
+    context.host,
     {
       root: request.root,
       demandId,
@@ -615,13 +612,14 @@ async function runSteps(
         published.package.recordDigest,
       ),
     },
-    context,
+    context.execution,
   );
   progress.targetTaskId = planned.targetTask.targetTaskId;
   progress.next = planned.next;
   progress.steps.push({ step: "plan", status: planned.status });
 
-  const prepared = await executors.prepareDelivery(
+  const prepared = await PREPARE_DELIVERY_TOOL.run(
+    context.host,
     {
       root: request.root,
       demandId,
@@ -635,7 +633,7 @@ async function runSteps(
       },
       language: plan.language,
     },
-    context,
+    context.execution,
   );
   progress.delivery = prepared;
   progress.next = prepared.next;
@@ -643,10 +641,10 @@ async function runSteps(
 }
 
 function mutationResult(progress: Progress, stoppedAt: Step | null): Readonly<QuickDemandResult> {
-  return admitQuickDemandResult({
+  return QUICK_DEMAND_CONTRACT.admitResult({
     kind: "WakeflowQuickDemandMutation" as const,
     schemaVersion: 1 as const,
-    tool: WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME,
+    tool: QUICK_DEMAND_CONTRACT.name,
     mode: "apply" as const,
     status: stoppedAt === null ? ("prepared" as const) : ("stopped" as const),
     stoppedAt,
@@ -662,7 +660,6 @@ function mutationResult(progress: Progress, stoppedAt: Step | null): Readonly<Qu
 async function apply(
   request: QuickDemandRequest,
   plan: Readonly<QuickPlan>,
-  executors: Readonly<QuickDemandExecutors>,
   context: Context,
 ): Promise<Readonly<QuickDemandResult>> {
   if (plan.blockers.length > 0) failWithBlockers(plan.blockers, "$request.repositoryId");
@@ -679,10 +676,10 @@ async function apply(
     steps: [],
   };
   try {
-    await runSteps(request, plan, planDigest, executors, context, progress);
+    await runSteps(request, plan, planDigest, context, progress);
     return mutationResult(progress, null);
   } catch (error: unknown) {
-    if (context.signal.aborted) throw error;
+    if (context.execution.signal?.aborted === true) throw error;
     const failure = toWakeflowError(error, "$request");
     // 没人认领的错误是编程错误的出口；什么都还没落账时原样拒绝，调用方看到的就是那一步的拒绝。
     if (failure.code === "unexpected" || progress.steps.length === 0) throw error;
@@ -692,16 +689,22 @@ async function apply(
   }
 }
 
-/** 快速 Demand 的 executor：认领、规划与准备投递用组合根给的那三个，发布直接走需求切片。 */
-export function createQuickDemandExecutor(
-  executors: Readonly<QuickDemandExecutors>,
-): WakeflowPublicMcpExecutor<QuickDemandResult> {
-  return async (value, context) => {
-    // 这个 executor 不经命令外壳：在自己的入口用外壳的同一个被动解析准入一次，
-    // 再跑一次请求 Schema（R13）。
-    const request = parseQuickDemandRequest(parsePublicRequestJson(value));
-    const plan = planOf(await readSnapshot(request.root, context), request);
-    if (request.mode === "apply") return apply(request, plan, executors, context);
-    return previewResult(plan, await previewBlockers(request.root, plan, context));
-  };
+/**
+ * 快速 Demand 的运行：发布、认领、规划与准备投递都是切片 `tool.ts` 里的现成工具，宿主与执行选项原样交下去。
+ * 它不经命令外壳：在自己的入口用外壳的同一个被动解析准入一次，再跑一次请求 Schema（R13）；apply 在请求准入
+ * 之后、读任何东西之前先过一次过期制品守卫（与外壳同一个位置，裁定 X1），之后每次内层变更各再过一次（X2）。
+ */
+async function runQuickDemand(
+  host: Readonly<WakeflowHostRuntime>,
+  value: unknown,
+  execution: Readonly<CommandExecution> = {},
+): Promise<Readonly<QuickDemandResult>> {
+  const request = QUICK_DEMAND_CONTRACT.parseRequest(parsePublicRequestJson(value));
+  if (request.mode !== "preview") execution.beforeMutation?.();
+  const context: Context = Object.freeze({ host, execution });
+  const plan = planOf(await readSnapshot(request.root, context), request);
+  if (request.mode === "apply") return apply(request, plan, context);
+  return previewResult(plan, await previewBlockers(request.root, plan, context));
 }
+
+export const QUICK_DEMAND_TOOL = defineTool(QUICK_DEMAND_CONTRACT, runQuickDemand);

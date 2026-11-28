@@ -1,4 +1,4 @@
-import { parseTargetResultImportRequest } from "../../../src/capabilities/result-review/contract.js";
+import { IMPORT_TARGET_RESULT_CONTRACT } from "../../../src/capabilities/result-review/contract.js";
 import type { ImplementationTargetResultReportContentInput } from "../../../src/governance/result/implementation-target-result-report.js";
 import type { TestTargetResultReportContentInput } from "../../../src/governance/result/test-target-result-report.js";
 import { fixtureRequest } from "../../support/typed-fixture-values.js";
@@ -9,7 +9,7 @@ import { fixtureRequest } from "../../support/typed-fixture-values.js";
  * 根、Demand、投递与围栏只是让请求成形的占位值，不指向任何工作区。
  */
 function admitReport(report: unknown) {
-  return fixtureRequest(parseTargetResultImportRequest, {
+  return fixtureRequest(IMPORT_TARGET_RESULT_CONTRACT.parseRequest, {
     root: "/wakeflow-report-content-fixture",
     demandId: "demand_11111111-1111-4111-8111-111111111111",
     idempotencyKey: "fixture-report-content",

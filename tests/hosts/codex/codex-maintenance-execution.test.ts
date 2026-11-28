@@ -1,6 +1,6 @@
 /**
- * 2 级（能力）：Codex 宿主维护的固定组合在一次性 Git 工作区上的完整效果——fresh 的宿主贡献为空、两个
- * detach 动作贡献显式空集，以及 capability 的执行入口先拒绝伪造的门上下文、在维护门内拒绝外来操作。
+ * 2 级（能力）：Codex 宿主的维护能力交给共享维护执行时在一次性 Git 工作区上的完整效果——fresh 的宿主贡献为空、
+ * 两个 detach 动作贡献显式空集，以及 capability 的执行入口先拒绝伪造的门上下文、在维护门内拒绝外来操作。
  */
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,12 +14,10 @@ import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexMaintenanceCapability } from "../../../src/hosts/codex/codex-maintenance-capability.js";
-import {
-  executeCodexMaintenanceExecution,
-  previewCodexMaintenanceExecution,
-} from "../../../src/hosts/codex/codex-maintenance-execution.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import type { WakeflowHostMaintenanceOperation } from "../../../src/workspace/maintenance/wakeflow-host-maintenance-contribution.js";
+import { previewWakeflowMaintenanceExecution } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-preview.js";
+import { executeWakeflowMaintenanceExecutionTransaction } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-transaction.js";
 import {
   type WakeflowMaintenanceGateContext,
   withWakeflowMaintenanceGate,
@@ -68,7 +66,11 @@ test("Codex fixed composition executes shared maintenance with an empty projecti
     currentHostProfile: codexWorkspaceHostResourceProfile,
     hostProfiles: PROFILES,
   });
-  const plan = await previewCodexMaintenanceExecution(workspace.root, request);
+  const plan = await previewWakeflowMaintenanceExecution(
+    workspace.root,
+    request,
+    codexMaintenanceCapability,
+  );
 
   equal(plan.status, "ready");
   // Codex 的唯一宿主贡献是对账时重建窗口运行投影；fresh 由共享步骤发布投影，贡献为空。
@@ -81,9 +83,13 @@ test("Codex fixed composition executes shared maintenance with an empty projecti
     false,
   );
 
-  const receipt = await executeCodexMaintenanceExecution(workspace.root, plan, request, {
-    uuidFactory: () => "11111111-1111-4111-8111-111111111111",
-  });
+  const receipt = await executeWakeflowMaintenanceExecutionTransaction(
+    workspace.root,
+    plan,
+    request,
+    codexMaintenanceCapability,
+    { uuidFactory: () => "11111111-1111-4111-8111-111111111111" },
+  );
   equal(receipt.status, "completed");
   equal(existsSync(path.join(workspace.absolutePath, "wakeflow.config.json")), true);
 });
@@ -102,12 +108,16 @@ test("Codex contributes an explicit empty set to both detach actions and refuses
     deepEqual([...contribution.blockerCodes], []);
     deepEqual([...contribution.operations], [], `${action} has no Codex host step`);
   }
-  const plan = await previewCodexMaintenanceExecution(workspace.root, {
-    action: "fresh-initialize" as const,
-    desiredConfig: desired,
-    currentHostProfile: codexWorkspaceHostResourceProfile,
-    hostProfiles: PROFILES,
-  });
+  const plan = await previewWakeflowMaintenanceExecution(
+    workspace.root,
+    {
+      action: "fresh-initialize" as const,
+      desiredConfig: desired,
+      currentHostProfile: codexWorkspaceHostResourceProfile,
+      hostProfiles: PROFILES,
+    },
+    codexMaintenanceCapability,
+  );
   await withWakeflowMaintenanceGate(
     workspace.root,
     { expectedCoreLayoutInspectionDigest: plan.sharedPreview.coreLayoutInspectionDigest },
@@ -143,12 +153,16 @@ test("Codex contributes an explicit empty set to both detach actions and refuses
 test("Codex maintenance capability refuses a foreign gate context before it checks the operation, and maps a foreign operation to its own error", async (t) => {
   const workspace = await fixture(t);
   const desired = desiredConfig();
-  const plan = await previewCodexMaintenanceExecution(workspace.root, {
-    action: "fresh-initialize" as const,
-    desiredConfig: desired,
-    currentHostProfile: codexWorkspaceHostResourceProfile,
-    hostProfiles: PROFILES,
-  });
+  const plan = await previewWakeflowMaintenanceExecution(
+    workspace.root,
+    {
+      action: "fresh-initialize" as const,
+      desiredConfig: desired,
+      currentHostProfile: codexWorkspaceHostResourceProfile,
+      hostProfiles: PROFILES,
+    },
+    codexMaintenanceCapability,
+  );
   const foreignOperation = Object.freeze({
     operationId: "claude-portable-settings:foreign",
     operationKind: "foreign-kind",

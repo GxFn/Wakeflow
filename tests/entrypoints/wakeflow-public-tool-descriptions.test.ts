@@ -4,11 +4,21 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../src/contracts/generated/governance/result/test-target-result-report-v2.generated.js";
-import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
-import { WAKEFLOW_TOOL_DESCRIPTION_MAXIMUM_BYTES } from "../../src/kernel/tool-registry.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { annotationsOf } from "../../src/kernel/tool-registry.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
 
 useDisposableDurability();
+
+/**
+ * 一个工具的描述的上限。原来是 640 字节（ADR-0004：描述压到一到两句），放不下的话被挤进请求 Schema 的根
+ * 描述与 `$comment`，同一件事分三处说、改一处漏两处（gate-log §13.263 余项 ⑧）。1.4 第 3 段起对 Agent
+ * 说话的只留这一层，上限相应提到 1,024 字节（用户 2026-11-18：预算可以酌情放宽，避免压缩导致语义问题）；
+ * 目录的总预算没有放宽，那两层不再发布之后总量是下降的。
+ */
+const WAKEFLOW_TOOL_DESCRIPTION_MAXIMUM_BYTES = 1024;
+/** 目录的容量：公共工具最多这么多个。 */
+const WAKEFLOW_TOOL_CATALOG_MAXIMUM_TOOLS = 32;
 
 /**
  * 公共工具描述与技能词汇的静态门（gate-log §13.130，收 §13.122 与 §13.129 的残留）。
@@ -139,7 +149,7 @@ const EXPECTED_DISCRIMINATORS: Readonly<Record<string, readonly string[]>> = Obj
 
 test("每个公共工具的描述逐字点名其请求判别枚举的每一个值（§13.130：verify 门数门的推广）", () => {
   const observed: Record<string, readonly string[]> = {};
-  for (const tool of WAKEFLOW_PUBLIC_TOOL_CATALOG.tools) {
+  for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
     const values = discriminatorValues(tool.requestSchema);
     if (values.size > 0) observed[tool.name] = [...values.keys()].sort();
     for (const [key, bucket] of values) {
@@ -154,9 +164,10 @@ test("每个公共工具的描述逐字点名其请求判别枚举的每一个�
   deepEqual(observed, EXPECTED_DISCRIMINATORS);
 });
 
-test("每个公共工具的描述不超过上限（§13.130：目录构造已拒绝，这里让上限在测试里可见）", () => {
-  equal(WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.length, 21);
-  for (const tool of WAKEFLOW_PUBLIC_TOOL_CATALOG.tools) {
+test("每个公共工具的描述不超过上限，工具数不超过目录容量（§13.130；目录由切片的 tool.ts 汇总，上限只在这里守）", () => {
+  equal(WAKEFLOW_PUBLIC_TOOLS.length, 21);
+  ok(WAKEFLOW_PUBLIC_TOOLS.length <= WAKEFLOW_TOOL_CATALOG_MAXIMUM_TOOLS);
+  for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
     const bytes = Buffer.byteLength(tool.description, "utf8");
     ok(
       bytes <= WAKEFLOW_TOOL_DESCRIPTION_MAXIMUM_BYTES,
@@ -198,8 +209,8 @@ const EXPECTED_WRITE_EFFECTS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 test("只读注解与描述措辞一致：readOnlyHint 为真必说 Reads only，为假必说它写什么（§13.130）", () => {
-  for (const tool of WAKEFLOW_PUBLIC_TOOL_CATALOG.tools) {
-    if (tool.annotations.readOnlyHint) {
+  for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
+    if (annotationsOf(tool).readOnlyHint) {
       ok(
         READS_ONLY_PATTERN.test(tool.description),
         `${tool.name}: read tool must say "Reads only"`,
@@ -219,8 +230,7 @@ test("只读注解与描述措辞一致：readOnlyHint 为真必说 Reads only�
     );
   }
   deepEqual(
-    WAKEFLOW_PUBLIC_TOOL_CATALOG.tools
-      .filter((tool) => !tool.annotations.readOnlyHint)
+    WAKEFLOW_PUBLIC_TOOLS.filter((tool) => !annotationsOf(tool).readOnlyHint)
       .map((tool) => tool.name)
       .sort(),
     Object.keys(EXPECTED_WRITE_EFFECTS).sort(),
@@ -331,7 +341,7 @@ const GATE_COUNT_WORDS_ZH: Readonly<Record<string, string>> = Object.freeze({
 });
 
 test("根 README 的 verify 门数与公共描述一致：工作区门的数词相同，Demand 门按 demandId 另述（W33）", () => {
-  const verify = WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.find((tool) => tool.name === "wakeflow_verify");
+  const verify = WAKEFLOW_PUBLIC_TOOLS.find((tool) => tool.name === "wakeflow_verify");
   ok(verify !== undefined, "wakeflow_verify is missing from the catalog");
   const description = verify?.description ?? "";
   const word = Object.keys(GATE_COUNT_WORDS_ZH).find((candidate) =>

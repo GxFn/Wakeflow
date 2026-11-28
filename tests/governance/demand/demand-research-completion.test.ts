@@ -13,12 +13,12 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import {
-  executeDemandCancellationRequest,
-  executeDemandCompletionRequest,
-} from "../../../src/capabilities/demand/lifecycle.js";
-import { executeDemandCreationRequest } from "../../../src/capabilities/demand/service.js";
-import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence/service.js";
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
+  CANCEL_DEMAND_TOOL,
+  COMPLETE_DEMAND_TOOL,
+  CREATE_DEMAND_TOOL,
+} from "../../../src/capabilities/demand/tool.js";
+import { RECORD_EVIDENCE_TOOL } from "../../../src/capabilities/evidence/tool.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
@@ -189,11 +189,16 @@ async function authorResearchDemand(
       completionDefinition: "一份 document 类受管证据记录结论",
     },
   };
-  const preview = await executeDemandCreationRequest({ ...request, mode: "preview" }, CLOCK);
+  const preview = await CREATE_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    { ...request, mode: "preview" },
+    CLOCK,
+  );
   if (preview.kind !== "WakeflowDemandCreationPreview" || preview.planDigest === null) {
     throw new Error(`Expected a ready research Demand plan: ${JSON.stringify(preview)}`);
   }
-  const created = await executeDemandCreationRequest(
+  const created = await CREATE_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...request, mode: "apply", planDigest: preview.planDigest },
     CLOCK,
   );
@@ -306,11 +311,16 @@ async function recordDocumentEvidenceAt(root: string, demandId: string) {
     contentReview: "reject",
   };
   const base = { root, demandId, selection };
-  const previewed = await executeRecordEvidenceRequest({ ...base, mode: "preview" }, CLOCK);
+  const previewed = await RECORD_EVIDENCE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    { ...base, mode: "preview" },
+    CLOCK,
+  );
   if (previewed.kind !== "WakeflowRecordEvidencePreview" || previewed.planDigest === null) {
     throw new Error(`Expected a ready evidence plan: ${JSON.stringify(previewed)}`);
   }
-  const recorded = await executeRecordEvidenceRequest(
+  const recorded = await RECORD_EVIDENCE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...base, mode: "apply", planDigest: previewed.planDigest },
     CLOCK,
   );
@@ -368,7 +378,7 @@ async function readVerifyGates(
 }
 
 async function previewCompletion(fixture: ResearchDemandFixture) {
-  const preview = await executeDemandCompletionRequest({
+  const preview = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     mode: "preview",
     demandId: fixture.demandId,
@@ -579,7 +589,7 @@ test("research Demand 完成：有 document 证据即完成并归档，终态记
   const preview = await previewCompletion(fixture);
   if (preview.planDigest === null) throw new Error(preview.blockers.join(","));
 
-  const completed = await executeDemandCompletionRequest({
+  const completed = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     mode: "apply",
     demandId: fixture.demandId,
@@ -604,7 +614,7 @@ test("research Demand 完成：有 document 证据即完成并归档，终态记
   equal(claim?.state.archive?.demandId, fixture.demandId);
 
   // 同一规则在 status 的归档回执里：route 为 null，归档为 completed，next 同样到此为止。
-  const status = await executeStatusRequest(
+  const status = await STATUS_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { root: fixture.root, demandId: fixture.demandId },
     CLOCK,
@@ -737,18 +747,27 @@ test("research 没有 document 证据时完成仍阻塞，取消可归档并撤�
 }, async (t) => {
   const fixture = await createResearchDemandFixture(t);
   const request = { root: fixture.root, demandId: fixture.demandId };
-  const completion = await executeDemandCompletionRequest({ ...request, mode: "preview" }, CLOCK);
+  const completion = await COMPLETE_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    { ...request, mode: "preview" },
+    CLOCK,
+  );
   if (completion.kind !== "WakeflowDemandCompletionPreview")
     throw new Error("Expected completion preview");
   equal(completion.status, "blocked");
   equal(completion.blockers.includes("verify:research-evidence:fail"), true);
   const cancel = { ...request, reason: "Stop research before producing an accepted document." };
-  const preview = await executeDemandCancellationRequest({ ...cancel, mode: "preview" }, CLOCK);
+  const preview = await CANCEL_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    { ...cancel, mode: "preview" },
+    CLOCK,
+  );
   if (preview.kind !== "WakeflowDemandCancellationPreview" || preview.planDigest === null)
     throw new Error(JSON.stringify(preview));
   equal(preview.status, "ready");
   equal(preview.verify?.gates.find((gate) => gate.gate === "research-evidence")?.status, "fail");
-  const applied = await executeDemandCancellationRequest(
+  const applied = await CANCEL_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...cancel, mode: "apply", planDigest: preview.planDigest },
     CLOCK,
   );
@@ -757,7 +776,8 @@ test("research 没有 document 证据时完成仍阻塞，取消可归档并撤�
   equal(applied.disposition, "cancelled");
   equal(applied.package.status, "withdrawn");
   equal(existsSync(path.join(fixture.root, demandFinalRootRef(fixture.demandId))), false);
-  const recovered = await executeDemandCancellationRequest(
+  const recovered = await CANCEL_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { root: fixture.root, mode: "recover", operationId: fixture.demandId },
     CLOCK,
   );

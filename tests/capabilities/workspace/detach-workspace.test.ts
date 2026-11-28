@@ -3,13 +3,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { wakeflowWindowRuntimeProjectionRef } from "../../../src/workspace/wakeflow-window-runtime-paths.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { createDetachFixture, type DetachFixture } from "./detach-workspace.fixture.js";
 
 useDisposableDurability();
@@ -46,7 +47,7 @@ function projectionPaths(fixture: DetachFixture): readonly string[] {
 }
 
 async function previewDetach(root: string) {
-  const result = await executeCodexWakeflowMaintenance({
+  const result = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "detach-workspace",
     mode: "preview",
@@ -73,7 +74,7 @@ async function detachFixtureWorkspace(fixture: DetachFixture) {
   const configBytes = readFileSync(path.join(fixture.root, "wakeflow.config.json"));
   const previewed = await previewDetach(fixture.root);
   if (previewed.planDigest === null) throw new Error(previewed.blockerCodes.join(","));
-  const applied = await executeCodexWakeflowMaintenance({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     action: "detach-workspace",
     mode: "apply",
@@ -195,7 +196,7 @@ test("detach-workspace：终态之后 reconcile / reconfigure / detach 阻塞 wo
     { action: "detach-workspace", request: {} },
     { action: "detach-repository", request: { repositoryId: fixture.repositoryB } },
   ] as const) {
-    const previewed = await executeCodexWakeflowMaintenance({
+    const previewed = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.root,
       mode: "preview",
       ...request,
@@ -208,7 +209,7 @@ test("detach-workspace：终态之后 reconcile / reconfigure / detach 阻塞 wo
   // 退役文件在，fresh 的 preview 以 detached-file-present 阻塞：用户先把它移走，再重新启用。
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
-  const fresh = await executeCodexWakeflowMaintenance({
+  const fresh = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     action: "fresh-initialize",
     mode: "preview",
@@ -225,7 +226,7 @@ test("detach-workspace：终态之后 reconcile / reconfigure / detach 阻塞 wo
 test("detach-workspace 带 repositoryId 的请求在边界拒绝；再 apply 旧摘要是 plan-blocked", async (t: TestContext) => {
   const fixture = await createDetachFixture(t);
   await rejects(
-    executeCodexWakeflowMaintenance({
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.root,
       action: "detach-workspace",
       mode: "preview",
@@ -235,7 +236,7 @@ test("detach-workspace 带 repositoryId 的请求在边界拒绝；再 apply 旧
   );
   const { previewed } = await detachFixtureWorkspace(fixture);
   await rejects(
-    executeCodexWakeflowMaintenance({
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.root,
       action: "detach-workspace",
       mode: "apply",

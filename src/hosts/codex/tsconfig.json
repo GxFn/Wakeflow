@@ -12,7 +12,6 @@
     "codex-host-data.ts",
     "codex-host.ts",
     "codex-maintenance-capability.ts",
-    "codex-maintenance-execution.ts",
     "codex-process-launch-profile.ts",
     "codex-window-host-identity-profile.ts",
     "codex-window-transport-port.ts",

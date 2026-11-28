@@ -3,15 +3,12 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import {
   computeWakeflowConfigDigest,
   parseWakeflowConfig,
 } from "../../../src/configuration/wakeflow-config.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { createDetachFixture } from "../workspace/detach-workspace.fixture.js";
@@ -34,7 +31,7 @@ test("status 与 verify 在分离后的工作区报 detached 而不是配置缺�
       JSON.parse(readFileSync(path.join(fixture.root, "wakeflow.config.json"), "utf8")),
     ),
   );
-  const previewed = await executeCodexWakeflowMaintenance({
+  const previewed = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     action: "detach-workspace",
     mode: "preview",
@@ -45,7 +42,7 @@ test("status 与 verify 在分离后的工作区报 detached 而不是配置缺�
       `Expected a ready detach plan: ${previewed.mode === "preview" ? previewed.blockerCodes.join(",") : previewed.mode}`,
     );
   }
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     action: "detach-workspace",
     mode: "apply",
@@ -54,7 +51,7 @@ test("status 与 verify 在分离后的工作区报 detached 而不是配置缺�
   });
   equal(existsSync(path.join(fixture.root, "wakeflow.config.json")), false);
 
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: fixture.root }, CLOCK);
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: fixture.root }, CLOCK);
   equal(status.overall, "detached");
   equal(status.config.configDigest, configDigest);
   equal(status.config.repositories, 2);
@@ -65,7 +62,7 @@ test("status 与 verify 在分离后的工作区报 detached 而不是配置缺�
   deepEqual([...status.nextActions], []);
   equal(JSON.stringify(status).includes(fixture.base), false);
 
-  const verify = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: fixture.root }, CLOCK);
+  const verify = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: fixture.root }, CLOCK);
   equal(verify.ok, true);
   deepEqual({ ...verify.summary }, { pass: 1, fail: 0, unavailable: 0 });
   equal(verify.gates.length, 1);

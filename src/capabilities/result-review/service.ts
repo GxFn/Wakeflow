@@ -7,10 +7,7 @@ import {
   PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
-import type {
-  RootedDirectory,
-  RootedDirectoryDurability,
-} from "../../foundation/filesystem/rooted-directory.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import {
   readStableFile,
   StableFileReadError,
@@ -19,7 +16,7 @@ import { deriveUuidV4, type UuidV4Factory } from "../../foundation/identity/uuid
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
-import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import type { DeliveryEnvelope } from "../../governance/delivery/delivery-envelope.js";
 import {
@@ -130,7 +127,7 @@ import {
   runAppendCommand,
   UNOBSERVED_STREAM_REVISION,
 } from "../../kernel/append-command.js";
-import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { listHelperNudgeRecords } from "../../kernel/helper-observation-file.js";
 import {
@@ -152,24 +149,18 @@ import {
   type WakeflowWindowRoute,
 } from "../../workspace/host/wakeflow-window-route.js";
 import {
-  admitImplementationReviewDecisionResult,
-  admitTargetResultImportResult,
-  admitTestReviewDecisionResult,
+  IMPLEMENTATION_REVIEW_DECISION_CONTRACT,
+  IMPORT_TARGET_RESULT_CONTRACT,
+  INSPECT_TARGET_RESULT_REVIEW_CONTRACT,
   type ImplementationReviewDecisionRequest,
   type ImplementationReviewDecisionResult,
-  parseImplementationReviewDecisionRequest,
-  parseTargetResultImportRequest,
-  parseTestReviewDecisionRequest,
+  TEST_REVIEW_DECISION_CONTRACT,
   type TargetResultImportRequest,
   type TargetResultImportResult,
   type TargetResultReviewInspectionRequest,
   type TestReviewDecisionRequest,
   type TestReviewDecisionResult,
-  WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
   WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-  WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
 } from "./contract.js";
 import {
   collectEvidenceReferences,
@@ -214,22 +205,12 @@ import { renderWakeControllerPrompt } from "./prompt.js";
  * 宿主效果始终由 Agent 执行；原始句柄只以摘要出现。
  */
 
-export interface ExecuteResultReviewOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  readonly signal?: AbortSignal;
-  readonly uuidFactory?: UuidV4Factory;
-  /** 本进程的写者戳（C11），由组合根注入并盖在导入与评审决定的提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
-}
-
 interface SliceContext {
   readonly workspaceRoot: RootedDirectory;
   readonly authority: Readonly<DemandOperationAuthorityContext>;
   /** 这个工作区对本宿主的看法（ADR-0025 D1）：打开上下文时按配置解析一次，之后只读它。 */
   readonly host: Readonly<WakeflowHostView>;
-  readonly options: ExecuteResultReviewOptions;
+  readonly options: Readonly<CommandExecution>;
 }
 
 /** 评审切片的路由与绑定读取拒绝都指向请求的 Demand（公共字节自 1.3 起如此）。 */
@@ -361,7 +342,7 @@ function failDecision(error: unknown, members: ReadonlySet<string>): never {
   failRecord(error, "$request.targetResultId");
 }
 
-function nowFrom(options: ExecuteResultReviewOptions): UtcInstant {
+function nowFrom(options: Readonly<CommandExecution>): UtcInstant {
   return readUtcWallClock(options.clock);
 }
 
@@ -371,7 +352,7 @@ async function openContext(
   workspaceRoot: RootedDirectory,
   demandId: WakeflowDurableId<"demand">,
   runtime: Readonly<WakeflowHostRuntime>,
-  options: ExecuteResultReviewOptions,
+  options: Readonly<CommandExecution>,
   mode: "append" | "read",
 ): Promise<SliceContext> {
   try {
@@ -535,7 +516,7 @@ async function appendCommand(
   repository: DemandEventSourcingRepository,
   command: Readonly<DemandEventSourcingCommand>,
   binding: Readonly<AppendCommandBinding>,
-  options: Readonly<Pick<ExecuteResultReviewOptions, "signal" | "writer">>,
+  options: Readonly<Pick<CommandExecution, "signal" | "writer">>,
 ): Promise<Readonly<DemandEventSourcingCommandResult>> {
   try {
     return await executeDemandEventSourcingCommand(repository, command, {
@@ -848,7 +829,7 @@ function buildResult(
   target: Readonly<DeliveryBearingTarget>,
   envelope: Readonly<DeliveryEnvelope>,
   taskPackage: Readonly<TaskPackage>,
-  options: ExecuteResultReviewOptions,
+  options: Readonly<CommandExecution>,
 ): Readonly<TargetResult> {
   if (!("outcome" in target.currentDelivery)) {
     fail("precondition-failed", "outcome-missing", "$request.deliveryId");
@@ -1292,10 +1273,10 @@ function importResult(
   nextProjection: Readonly<NextProjection>,
 ): TargetResultImportResult {
   const { callback, window } = outcome;
-  return admitTargetResultImportResult({
+  return IMPORT_TARGET_RESULT_CONTRACT.admitResult({
     kind: "WakeflowTargetResultImportResult",
     schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    tool: IMPORT_TARGET_RESULT_CONTRACT.name,
     status: outcome.commandResult.disposition,
     demandId: envelope.demandId,
     result: outcome.result,
@@ -1332,13 +1313,13 @@ function importResult(
 export async function executeTargetResultImportRequest(
   host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecuteResultReviewOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<TargetResultImportResult> {
   return runAppendCommand<ImportInput, SliceContext, ImportOutcome, TargetResultImportResult>(
     {
-      tool: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+      tool: IMPORT_TARGET_RESULT_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseTargetResultImportRequest(raw);
+        const request = IMPORT_TARGET_RESULT_CONTRACT.parseRequest(raw);
         return Object.freeze({
           envelope: Object.freeze({
             root: request.root,
@@ -1806,7 +1787,7 @@ async function inspectReview(context: SliceContext, request: TargetResultReviewI
   return {
     kind: "WakeflowTargetResultReviewInspectionResult",
     schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
+    tool: INSPECT_TARGET_RESULT_REVIEW_CONTRACT.name,
     status: "current",
     detail,
     demand: snapshot.demand,
@@ -1983,7 +1964,7 @@ function reviewedOf(sources: DecisionSources, request: DecisionBaseline) {
   });
 }
 
-function decisionOptions(options: ExecuteResultReviewOptions) {
+function decisionOptions(options: Readonly<CommandExecution>) {
   return {
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.uuidFactory === undefined ? {} : { uuidFactory: options.uuidFactory }),
@@ -2157,10 +2138,10 @@ function implementationDecisionResult(
   // 相位取自记录下的决定本身，重放时目标可能已前进（如返工投递已准备），当前相位不可用；
   // reworkCount 反映当前聚合状态。
   const phase = implementationPhaseForDecision(decision.decision);
-  return admitImplementationReviewDecisionResult({
+  return IMPLEMENTATION_REVIEW_DECISION_CONTRACT.admitResult({
     kind: "WakeflowImplementationReviewDecisionResult",
     schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    tool: IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     status: outcome.commandResult.disposition,
     demandId: envelope.demandId,
     ...decisionReceiptBody(outcome),
@@ -2178,7 +2159,7 @@ function implementationDecisionResult(
 export async function executeImplementationReviewDecisionRequest(
   host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecuteResultReviewOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<ImplementationReviewDecisionResult> {
   return runAppendCommand<
     ImplementationDecisionInput,
@@ -2187,9 +2168,9 @@ export async function executeImplementationReviewDecisionRequest(
     ImplementationReviewDecisionResult
   >(
     {
-      tool: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      tool: IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseImplementationReviewDecisionRequest(raw);
+        const request = IMPLEMENTATION_REVIEW_DECISION_CONTRACT.parseRequest(raw);
         return Object.freeze({
           envelope: Object.freeze({
             root: request.root,
@@ -2236,7 +2217,7 @@ function stepIdTuple(values: readonly string[] | undefined): readonly [string, .
 function remediationAuthorization(
   sources: DecisionSources,
   decision: Readonly<ControllerTestReviewDecision>,
-  options: ExecuteResultReviewOptions,
+  options: Readonly<CommandExecution>,
 ): Readonly<ControllerProductDefectRemediationAuthorization> | undefined {
   if (decision.escalation?.classification !== "product-defect") return undefined;
   const { target } = sources.unit;
@@ -2374,10 +2355,10 @@ function testDecisionResult(
     decision.decision,
     decision.escalation?.classification ?? null,
   );
-  return admitTestReviewDecisionResult({
+  return TEST_REVIEW_DECISION_CONTRACT.admitResult({
     kind: "WakeflowTestReviewDecisionResult",
     schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    tool: TEST_REVIEW_DECISION_CONTRACT.name,
     status: outcome.commandResult.disposition,
     demandId: envelope.demandId,
     ...decisionReceiptBody(outcome),
@@ -2395,7 +2376,7 @@ function testDecisionResult(
 export async function executeTestReviewDecisionRequest(
   host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecuteResultReviewOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<TestReviewDecisionResult> {
   return runAppendCommand<
     TestDecisionInput,
@@ -2404,9 +2385,9 @@ export async function executeTestReviewDecisionRequest(
     TestReviewDecisionResult
   >(
     {
-      tool: WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      tool: TEST_REVIEW_DECISION_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseTestReviewDecisionRequest(raw);
+        const request = TEST_REVIEW_DECISION_CONTRACT.parseRequest(raw);
         return Object.freeze({
           envelope: Object.freeze({
             root: request.root,

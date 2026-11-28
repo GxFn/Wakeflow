@@ -6,10 +6,7 @@ import {
   WAKEFLOW_TARGET_TASK_PLANNING_RESULT_SCHEMA,
   type WakeflowTargetTaskPlanningResultV1,
 } from "../../contracts/generated/entrypoints/wakeflow-target-task-planning-result.generated.js";
-import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
-import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { fail } from "../../kernel/error.js";
-import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
+import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Tasking：任务规划的公共合同（能力卡 5，ADR-0012 D2 与 D5）。
@@ -19,49 +16,19 @@ import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
  * test 任务包携带测试合同（每步引用一条验收标准），环境、窗口与实现基线由 Wakeflow 派生。
  */
 
-export const WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME = "wakeflow_plan_target_task" as const;
 export const WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION = 1 as const;
 
 export type TargetTaskPlanningRequest = Readonly<WakeflowTargetTaskPlanningRequestV1>;
 export type TargetTaskPlanningResult = Readonly<WakeflowTargetTaskPlanningResultV1>;
 
-const validateRequest = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_TARGET_TASK_PLANNING_REQUEST_SCHEMA,
-);
-const validateResult = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_TARGET_TASK_PLANNING_RESULT_SCHEMA,
-);
-
-export function parseTargetTaskPlanningRequest(value: JsonValue): TargetTaskPlanningRequest {
-  const result = validateRequest(value);
-  if (!result.ok)
-    fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
-      details: { schema: result.detail },
-    });
-  return result.value;
-}
-
-export function admitTargetTaskPlanningResult(value: unknown): TargetTaskPlanningResult {
-  const result = validateResult(parseJsonValue(value, "$result"));
-  if (!result.ok) fail("output-boundary", "result-schema", `$result${result.path.slice(1)}`);
-  return result.value;
-}
-
-/** 本切片在公共工具登记表里的条目；目录只汇总。 */
-export const TARGET_TASK_PLANNING_TOOL_REGISTRATION = Object.freeze({
-  name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
-  slice: "tasking",
-  shape: "append",
-  executor: "planTargetTask",
+/** 本切片唯一工具的合同；登记在 `tool.ts`，请求与结果的类型从两份 Schema 推出。 */
+export const PLAN_TARGET_TASK_CONTRACT = wakeflowToolContract({
+  name: "wakeflow_plan_target_task",
   title: "Plan Wakeflow Target Task",
   description:
     "Append one immutable task package to a Demand under an idempotency key: same key and body replays the first result; a reused key with another body is rejected, and so is a stale expectedStreamRevision when one is given. selectedAuthorityMemberRefs are full ledger memberRefs like requirements/<requirementId>/landing.md, not bare file names. Implementation packages name the repository - leave assignment.windowId out, Wakeflow takes this pod's product window rooted at that repository - bind acceptance anchors to acceptance-criteria items and declare lineage when the repository has a target. Test packages carry the Controller-authored test contract and lineage=retest in remediation; Wakeflow derives window, environment and baselines. Never delivers.",
+  shape: "append",
+  destructive: false,
   requestSchema: WAKEFLOW_TARGET_TASK_PLANNING_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_TARGET_TASK_PLANNING_RESULT_SCHEMA,
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false,
-  },
-} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
+});

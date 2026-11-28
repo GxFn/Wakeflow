@@ -1,7 +1,7 @@
 import { equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 
-import { executeDemandCreationRequest } from "../../../src/capabilities/demand/service.js";
+import { CREATE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
   cleanupDemandEventSourcingPublicationWorkspaceFixture,
@@ -9,6 +9,7 @@ import {
   demandEventSourcingPublicationAuthoredDemand,
 } from "../../governance/demand/demand-event-sourcing-publication-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -34,9 +35,12 @@ test("标题不是规范的 NFC 文本：预览与应用都以 invalid-request/d
     equal(error.toPublicDetails().causeReason, "text");
     return true;
   };
-  await rejects(executeDemandCreationRequest({ ...request, mode: "preview" }), refused);
   await rejects(
-    executeDemandCreationRequest({
+    CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, { ...request, mode: "preview" }),
+    refused,
+  );
+  await rejects(
+    CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       ...request,
       mode: "apply",
       planDigest: `sha256:${"0".repeat(64)}`,

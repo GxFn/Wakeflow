@@ -7,7 +7,6 @@ import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durabl
 import {
   type RootedDirectory,
   RootedDirectoryError,
-  type RootedDirectoryDurability,
 } from "../../foundation/filesystem/rooted-directory.js";
 import {
   readUtcWallClock,
@@ -26,6 +25,7 @@ import {
   loadDemandEventSourcingRootAuthority,
   type LoadedDemandEventSourcingRootAuthority,
 } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
@@ -53,15 +53,6 @@ import { deriveContinueBlockers } from "./decide.js";
  * 配置快照与 Ledger 根在打开时就绪；Demand 根按需打开，根不存在不是错误（完成后
  * 活动根已删除，recover 与 continue 都要在没有根的情况下工作）。
  */
-
-export interface DemandServiceOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  readonly signal?: AbortSignal;
-  /** 本进程的写者戳（C11），由组合根注入并盖在本切片追加的提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
-}
 
 export interface DemandHandle {
   readonly demandRoot: RootedDirectory;
@@ -122,7 +113,7 @@ export function now(context: DemandSliceContext): UtcInstant {
 
 export async function openSliceContext(
   root: RootedDirectory,
-  options: DemandServiceOptions,
+  options: Readonly<CommandExecution>,
 ): Promise<DemandSliceContext> {
   const { snapshot, ledgerRoot } = await openWakeflowWorkspaceAuthority(root, {
     ledger: true,

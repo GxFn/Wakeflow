@@ -3,15 +3,15 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import {
-  WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
-  WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+  PREPARE_DELIVERY_CONTRACT,
+  RECORD_DELIVERY_OUTCOME_CONTRACT,
 } from "../../src/capabilities/delivery/contract.js";
-import { WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME } from "../../src/capabilities/demand/contract.js";
-import { WAKEFLOW_STATUS_PUBLIC_TOOL_NAME } from "../../src/capabilities/observation/contract.js";
+import { COMPLETE_DEMAND_CONTRACT } from "../../src/capabilities/demand/contract.js";
+import { STATUS_CONTRACT } from "../../src/capabilities/observation/contract.js";
 import {
-  WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
+  IMPLEMENTATION_REVIEW_DECISION_CONTRACT,
+  IMPORT_TARGET_RESULT_CONTRACT,
+  INSPECT_TARGET_RESULT_REVIEW_CONTRACT,
 } from "../../src/capabilities/result-review/contract.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -83,7 +83,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
   const { client, close } = await connectWakeflowMcpServerForTest(server);
   try {
     const before = await client.callTool({
-      name: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
+      name: STATUS_CONTRACT.name,
       arguments: { root: fixture.workspacePath, demandId: fixture.demandId },
     });
     equal(before.isError, undefined);
@@ -103,7 +103,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
       language: "en",
     } as const;
     const preparedCall = await client.callTool({
-      name: WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
+      name: PREPARE_DELIVERY_CONTRACT.name,
       arguments: prepareRequest,
     });
     equal(preparedCall.isError, undefined, textContent(preparedCall));
@@ -139,7 +139,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     equal(existsSync(claimPath), true);
 
     const after = await client.callTool({
-      name: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
+      name: STATUS_CONTRACT.name,
       arguments: { root: fixture.workspacePath, demandId: fixture.demandId },
     });
     equal(after.isError, undefined);
@@ -150,7 +150,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     );
 
     const replayedCall = await client.callTool({
-      name: WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
+      name: PREPARE_DELIVERY_CONTRACT.name,
       arguments: prepareRequest,
     });
     equal(replayedCall.isError, undefined, textContent(replayedCall));
@@ -185,7 +185,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
       ).toISOString(),
     };
     const outcomeCall = await client.callTool({
-      name: WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+      name: RECORD_DELIVERY_OUTCOME_CONTRACT.name,
       arguments: outcomeRequest,
     });
     equal(outcomeCall.isError, undefined, textContent(outcomeCall));
@@ -209,7 +209,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     equal(textContent(outcomeCall).includes(fixture.route.rawHandle), false);
 
     const afterOutcome = await client.callTool({
-      name: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
+      name: STATUS_CONTRACT.name,
       arguments: { root: fixture.workspacePath, demandId: fixture.demandId },
     });
     equal(afterOutcome.isError, undefined);
@@ -220,7 +220,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     );
 
     const replayedOutcomeCall = await client.callTool({
-      name: WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+      name: RECORD_DELIVERY_OUTCOME_CONTRACT.name,
       arguments: outcomeRequest,
     });
     equal(replayedOutcomeCall.isError, undefined, textContent(replayedOutcomeCall));
@@ -253,7 +253,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
       },
     };
     const importedCall = await client.callTool({
-      name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+      name: IMPORT_TARGET_RESULT_CONTRACT.name,
       arguments: resultRequest,
     });
     equal(importedCall.isError, undefined, textContent(importedCall));
@@ -296,7 +296,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     equal(textContent(importedCall).includes(fixture.route.rawHandle), false);
 
     const afterResult = await client.callTool({
-      name: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
+      name: STATUS_CONTRACT.name,
       arguments: { root: fixture.workspacePath, demandId: fixture.demandId },
     });
     equal(afterResult.isError, undefined);
@@ -310,7 +310,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     );
 
     const replayedResultCall = await client.callTool({
-      name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+      name: IMPORT_TARGET_RESULT_CONTRACT.name,
       arguments: resultRequest,
     });
     equal(replayedResultCall.isError, undefined, textContent(replayedResultCall));
@@ -343,7 +343,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
       targetTaskId: fixture.targetTaskId,
     };
     const inspectionCall = await client.callTool({
-      name: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
+      name: INSPECT_TARGET_RESULT_REVIEW_CONTRACT.name,
       arguments: inspectionRequest,
     });
     equal(inspectionCall.isError, undefined, textContent(inspectionCall));
@@ -380,7 +380,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
       ...implementationReviewJudgmentWire("accept"),
     };
     const decisionCall = await client.callTool({
-      name: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      name: IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
       arguments: decisionRequest,
     });
     equal(decisionCall.isError, undefined, textContent(decisionCall));
@@ -405,7 +405,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     equal(textContent(decisionCall).includes(fixture.route.rawHandle), false);
 
     const afterDecision = await client.callTool({
-      name: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
+      name: STATUS_CONTRACT.name,
       arguments: {
         root: fixture.workspacePath,
         demandId: fixture.demandId,
@@ -422,7 +422,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     );
 
     const replayedDecisionCall = await client.callTool({
-      name: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      name: IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
       arguments: decisionRequest,
     });
     equal(replayedDecisionCall.isError, undefined, textContent(replayedDecisionCall));
@@ -439,7 +439,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     equal(replayedDecision.event.eventId, decision.event.eventId);
 
     const completionPreviewCall = await client.callTool({
-      name: WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
+      name: COMPLETE_DEMAND_CONTRACT.name,
       arguments: {
         root: fixture.workspacePath,
         mode: "preview",
@@ -466,7 +466,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     equal(textContent(completionPreviewCall).includes(fixture.route.rawHandle), false);
 
     const completionCall = await client.callTool({
-      name: WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
+      name: COMPLETE_DEMAND_CONTRACT.name,
       arguments: {
         root: fixture.workspacePath,
         mode: "apply",
@@ -496,7 +496,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     );
 
     const terminalRouteCall = await client.callTool({
-      name: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
+      name: STATUS_CONTRACT.name,
       arguments: {
         root: fixture.workspacePath,
         demandId: fixture.demandId,
@@ -513,7 +513,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     equal(terminalRoute.archive.archiveRef, completion.archive.archiveRef);
 
     const recoveredCall = await client.callTool({
-      name: WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
+      name: COMPLETE_DEMAND_CONTRACT.name,
       arguments: {
         root: fixture.workspacePath,
         mode: "recover",

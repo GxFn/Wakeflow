@@ -10,14 +10,15 @@ import {
   McpServer,
 } from "@modelcontextprotocol/server";
 
-import { WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME } from "../../src/capabilities/workspace/maintain-workspace.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../src/entrypoints/claude-code-wakeflow-maintenance.js";
+import { MAINTAIN_WORKSPACE_CONTRACT } from "../../src/capabilities/workspace/contract.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../src/capabilities/workspace/tool.js";
 import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
-import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import { type JsonValue, parseJsonValue } from "../../src/foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../src/foundation/schema/runtime-json-schema.js";
 import { publicToolDefinition } from "../../src/kernel/tool-registry.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
+import { CLAUDE_CODE_TEST_HOST_RUNTIME } from "../support/host-runtimes.js";
 import { disposableRoot } from "../support/temp-root.js";
 import { jsonValueSchema } from "../support/typed-fixture-values.js";
 import {
@@ -92,8 +93,8 @@ const VALIDATING_PROVIDER: jsonSchemaValidator = Object.freeze({
 
 test("tools/list publishes byte-identical tools whether or not the SDK validates the request", async (t) => {
   const reference = new McpServer({ name: "reference", version: "1.0.0-test" });
-  for (const registration of WAKEFLOW_PUBLIC_TOOL_CATALOG.tools) {
-    const definition = publicToolDefinition(registration);
+  for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
+    const definition = publicToolDefinition(tool);
     reference.registerTool(
       definition.name,
       {
@@ -113,7 +114,7 @@ test("tools/list publishes byte-identical tools whether or not the SDK validates
   const production = await connectClaudeCode(t);
   const expected = (await validated.client.listTools()).tools;
   const listed = (await production.listTools()).tools;
-  equal(listed.length, WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.length);
+  equal(listed.length, WAKEFLOW_PUBLIC_TOOLS.length);
   equal(JSON.stringify(listed), JSON.stringify(expected));
 });
 
@@ -163,7 +164,7 @@ test("wakeflow_maintain_workspace through the SDK: a valid preview is answered; 
   const root = disposableRoot(t, "wakeflow-request-admission-");
   const client = await connectClaudeCode(t);
   const call = (args: Record<string, unknown>) =>
-    client.callTool({ name: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME, arguments: args });
+    client.callTool({ name: MAINTAIN_WORKSPACE_CONTRACT.name, arguments: args });
   const reconcile = { root, mode: "preview", action: "reconcile", request: {} };
 
   const preview = (await call(reconcile)) as CallToolResult;
@@ -188,7 +189,7 @@ test("wakeflow_maintain_workspace through the SDK: a valid preview is answered; 
       kind: "WakeflowMcpError",
       schemaVersion: 1,
       status: "error",
-      tool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
+      tool: MAINTAIN_WORKSPACE_CONTRACT.name,
     },
   );
   deepEqual(
@@ -227,9 +228,7 @@ test("every wakeflow_maintain_workspace action refuses a body that belongs to an
   const root = disposableRoot(t, "wakeflow-request-admission-");
   const client = await connectClaudeCode(t);
   const refusal = async (args: Record<string, unknown>) =>
-    refusalOf(
-      await client.callTool({ name: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME, arguments: args }),
-    );
+    refusalOf(await client.callTool({ name: MAINTAIN_WORKSPACE_CONTRACT.name, arguments: args }));
   const preview = (action: string, request: Record<string, unknown>) => ({
     root,
     mode: "preview",
@@ -357,26 +356,44 @@ test("non-JSON requests to the append shape and to the entry-level quick Demand 
   }
 });
 
-test("the stale-artifact gate is decided at the entry before admission: a Schema-invalid preview never reaches it, a Schema-invalid apply passes it and is then refused by the Schema", async (t) => {
+test("the stale-artifact gate runs in the shell after admission (ruling X1): Schema-invalid previews and applies never reach it, an admitted apply does", async (t) => {
   const root = disposableRoot(t, "wakeflow-request-admission-");
   let guarded = 0;
-  const client = await connectWakeflowMcpTestClient(t, {
-    executeMaintenance: executeClaudeCodeWakeflowMaintenance,
-    beforeMutation: () => {
-      guarded += 1;
+  const client = await connectWakeflowMcpTestClient(
+    t,
+    { wakeflow_maintain_workspace: MAINTAIN_WORKSPACE_TOOL.run },
+    {
+      runtime: Object.freeze({
+        ...CLAUDE_CODE_TEST_HOST_RUNTIME,
+        artifact: Object.freeze({
+          version: null,
+          manifestDigest: null,
+          readCurrentManifestDigest: () => null,
+          assertUnchanged: () => {
+            guarded += 1;
+          },
+        }),
+      }),
     },
-  });
+  );
   const mismatched = { root, action: "reconcile", request: { desiredConfig: {} } };
+  const planDigest = `sha256:${"1".repeat(64)}`;
   const preview = await client.callTool({
-    name: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
+    name: MAINTAIN_WORKSPACE_CONTRACT.name,
     arguments: { ...mismatched, mode: "preview" },
   });
   deepEqual(refusalOf(preview), schemaRefusal("$request/request", "maxProperties"));
   equal(guarded, 0);
   const apply = await client.callTool({
-    name: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-    arguments: { ...mismatched, mode: "apply", planDigest: `sha256:${"1".repeat(64)}` },
+    name: MAINTAIN_WORKSPACE_CONTRACT.name,
+    arguments: { ...mismatched, mode: "apply", planDigest },
   });
-  equal((refusalOf(apply) as { reason: string }).reason, "schema");
-  equal(guarded, 1);
+  const refused = refusalOf(apply) as { readonly code: string; readonly reason: string };
+  deepEqual([refused.code, refused.reason], ["invalid-request", "schema"]);
+  equal(guarded, 0, "a request the Schema refuses is never treated as a mutation");
+  await client.callTool({
+    name: MAINTAIN_WORKSPACE_CONTRACT.name,
+    arguments: { root, action: "reconcile", request: {}, mode: "apply", planDigest },
+  });
+  equal(guarded, 1, "an admitted apply passes the gate before the root opens");
 });

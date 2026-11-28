@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { deriveEvidenceEventIdentity } from "../../../src/capabilities/evidence/decide.js";
-import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence/service.js";
+import { RECORD_EVIDENCE_TOOL } from "../../../src/capabilities/evidence/tool.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -33,6 +33,7 @@ import {
   readyCapturePlan,
 } from "../../governance/evidence-publication/managed-evidence-capture-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -70,7 +71,8 @@ async function preview(
   fixture: Readonly<ManagedEvidenceCapturePlanningWorkspaceFixture>,
   selection: unknown,
 ) {
-  const result = await executeRecordEvidenceRequest(
+  const result = await RECORD_EVIDENCE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     request(fixture, { mode: "preview", selection }),
     CLOCK,
   );
@@ -84,7 +86,8 @@ async function apply(
   planDigest: string,
   clock = EVIDENCE_CAPTURED_AT,
 ) {
-  const result = await executeRecordEvidenceRequest(
+  const result = await RECORD_EVIDENCE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     request(fixture, { mode: "apply", selection, planDigest }),
     { clock: () => clock },
   );
@@ -163,7 +166,10 @@ test("preview 零写返回计划投影与摘要；apply 重算计划落账；同
     equal(second.disposition, "recorded");
     equal(second.publication?.event.streamRevision, 3);
 
-    const healthy = await executeRecordEvidenceRequest(request(fixture, { mode: "recover" }));
+    const healthy = await RECORD_EVIDENCE_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      request(fixture, { mode: "recover" }),
+    );
     if (healthy.kind !== "WakeflowRecordEvidenceMutation") throw new Error("Expected a mutation.");
     equal(healthy.mode, "recover");
     equal(healthy.disposition, "healthy");
@@ -177,7 +183,11 @@ test("一次调用即记下（ADR-0029 决定 2）：不带 planDigest 的 apply
   const fixture = await createManagedEvidenceCapturePlanningWorkspaceFixture();
   try {
     const direct = (selection: unknown) =>
-      executeRecordEvidenceRequest(request(fixture, { mode: "apply", selection }), CLOCK);
+      RECORD_EVIDENCE_TOOL.run(
+        CODEX_TEST_HOST_RUNTIME,
+        request(fixture, { mode: "apply", selection }),
+        CLOCK,
+      );
     const file = fileSelection("artifacts/test-run/logs/report.txt");
     const recorded = await direct(file);
     if (recorded.kind !== "WakeflowRecordEvidenceMutation") throw new Error("Expected a mutation.");
@@ -233,7 +243,8 @@ test("内容阻塞：opaque 与非凭证命中在 reject 下阻塞、确认后�
     equal(blocked.next.frontier, null);
     deepEqual(blocked.next.blockers, blocked.blockers);
     await rejects(
-      executeRecordEvidenceRequest(
+      RECORD_EVIDENCE_TOOL.run(
+        CODEX_TEST_HOST_RUNTIME,
         request(fixture, {
           mode: "apply",
           selection: tree("reject"),
@@ -444,7 +455,10 @@ const STALE_COMMIT_ID = parseWakeflowDurableIdOfKind(
 );
 
 async function recoverResult(fixture: Readonly<ManagedEvidenceCapturePlanningWorkspaceFixture>) {
-  const result = await executeRecordEvidenceRequest(request(fixture, { mode: "recover" }));
+  const result = await RECORD_EVIDENCE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    request(fixture, { mode: "recover" }),
+  );
   if (result.kind !== "WakeflowRecordEvidenceMutation") throw new Error("Expected a mutation.");
   equal(result.mode, "recover");
   return result;
@@ -507,7 +521,8 @@ test("RC8：记录时发布 journal 已经在（创建撞上已有的目标）�
       "unchanged",
     );
     await rejects(
-      executeRecordEvidenceRequest(
+      RECORD_EVIDENCE_TOOL.run(
+        CODEX_TEST_HOST_RUNTIME,
         request(fixture, {
           mode: "apply",
           selection: fileSelection("artifacts/test-run/logs/report.txt"),
@@ -538,7 +553,7 @@ test("RC8：recover 退休过期 journal 时删不掉它：precondition-failed/e
       return original.call(filesystemMutation, target);
     });
     await rejects(
-      executeRecordEvidenceRequest(request(fixture, { mode: "recover" })),
+      RECORD_EVIDENCE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request(fixture, { mode: "recover" })),
       applicationRefusal(
         "precondition-failed",
         "evidence-publication",
@@ -563,7 +578,7 @@ test("RC8：recover 读不下留下的 journal（内容不是一份事务）：p
       "{}\n",
     );
     await rejects(
-      executeRecordEvidenceRequest(request(fixture, { mode: "recover" })),
+      RECORD_EVIDENCE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request(fixture, { mode: "recover" })),
       applicationRefusal("precondition-failed", "evidence-publication", "journal", "unknown"),
     );
   } finally {
@@ -601,7 +616,8 @@ test("证据提交之后才中止：apply 以 io-failure/aborted 于 $signal 失
     const previewed = await preview(fixture, selection);
     const signal = abortAfterPublicationSignal(demandRootPath(fixture));
     await rejects(
-      executeRecordEvidenceRequest(
+      RECORD_EVIDENCE_TOOL.run(
+        CODEX_TEST_HOST_RUNTIME,
         request(fixture, { mode: "apply", selection, planDigest: previewed.planDigest }),
         { ...CLOCK, signal },
       ),
@@ -627,7 +643,8 @@ test("选择里 kind 与来源不配（文件来源配 transcript、link、hook-
     for (const kind of ["transcript", "link", "hook-observation", "commit"]) {
       for (const mode of ["preview", "apply"] as const) {
         await rejects(
-          executeRecordEvidenceRequest(
+          RECORD_EVIDENCE_TOOL.run(
+            CODEX_TEST_HOST_RUNTIME,
             request(fixture, {
               mode,
               selection: { ...file, kind },

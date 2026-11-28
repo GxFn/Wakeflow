@@ -31,7 +31,9 @@ import {
   type LoadedLedgerAuthorityRecord,
 } from "../../governance/ledger/ledger-authority-store.js";
 import type { RequirementRecord } from "../../governance/ledger/ledger-authority-record.js";
+import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import {
   runPublicationTransaction,
@@ -52,14 +54,11 @@ import {
   previewNext,
   publicationEnvelope,
   signalOptions,
-  type DemandServiceOptions,
   type DemandSliceContext,
 } from "./context.js";
 import { retireDemandRoot } from "./archive.js";
 import {
-  admitDemandCreationResult,
-  parseDemandCreationRequest,
-  WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME,
+  CREATE_DEMAND_CONTRACT,
   WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
   type DemandCreationRequest,
   type DemandCreationResult,
@@ -73,8 +72,6 @@ import { deriveCreationBlockers, deriveDemandCreationIds } from "./decide.js";
  * 随机与时间；身份与权威在 apply 取钟后创建，根先建后认领（ADR-0011 D7），
  * 根发布与看板 CAS 由治理层的发布服务在 sidecar 里保证幂等。
  */
-
-export type { DemandServiceOptions } from "./context.js";
 
 type CreateRequest = Extract<DemandCreationRequest, { readonly mode: "preview" | "apply" }>;
 
@@ -593,12 +590,12 @@ function assembleCreateResult(
 ): DemandCreationResult {
   const base = {
     schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME,
+    tool: CREATE_DEMAND_CONTRACT.name,
     next,
   };
   if (phase.mode === "preview") {
     if (input.mode === "recover") fail("unexpected", "preview-mode", "$request.mode");
-    return admitDemandCreationResult({
+    return CREATE_DEMAND_CONTRACT.admitResult({
       ...base,
       kind: "WakeflowDemandCreationPreview",
       mode: "preview",
@@ -609,7 +606,7 @@ function assembleCreateResult(
       requirementId: input.requirementId,
     });
   }
-  return admitDemandCreationResult({
+  return CREATE_DEMAND_CONTRACT.admitResult({
     ...base,
     kind: "WakeflowDemandCreationMutation",
     mode: envelope.mode,
@@ -620,8 +617,9 @@ function assembleCreateResult(
 
 /** 执行一次 `wakeflow_create_demand`。 */
 export async function executeDemandCreationRequest(
+  _host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: DemandServiceOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<DemandCreationResult> {
   const facts: CreateFacts = { demandId: null };
   return runPublicationTransaction<
@@ -635,9 +633,9 @@ export async function executeDemandCreationRequest(
     {
       mutationScope: "shared",
       directApply: true,
-      tool: WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME,
+      tool: CREATE_DEMAND_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseDemandCreationRequest(raw);
+        const request = CREATE_DEMAND_CONTRACT.parseRequest(raw);
         return { envelope: publicationEnvelope(request), input: request };
       },
       open: (root) => openSliceContext(root, options),

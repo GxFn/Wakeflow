@@ -329,26 +329,6 @@
         "causeReason": {
           "type": "string",
           "maxLength": 256
-        },
-        "operationId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "bindingAuthority": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "claimAuthority": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "eventAuthority": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "publicationAuthority": {
-          "type": "string",
-          "maxLength": 32
         }
       }
     },

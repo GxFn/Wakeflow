@@ -13,13 +13,9 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import {
-  executeWindowBindingRequest,
-  WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS,
-} from "../../../src/capabilities/endpoint/service.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { computeSha256Digest, type Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { acquireKernelFileLock } from "../../../src/foundation/filesystem/kernel-file-lock.js";
@@ -28,8 +24,13 @@ import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
-import { createWorkClaim, takeWorkClaim } from "../../../src/governance/delivery/work-claims.js";
+import {
+  createWorkClaim,
+  takeWorkClaim,
+  WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS,
+} from "../../../src/governance/delivery/work-claims.js";
 import { workspaceLockRef } from "../../../src/kernel/workspace-locks.js";
+import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
 import { parseWakeflowWindowHostBindingId } from "../../../src/contracts/identity/wakeflow-window-host-binding-id.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -68,7 +69,7 @@ interface Intent {
 
 async function fixture(
   t: TestContext,
-  execute: typeof executeCodexWakeflowMaintenance,
+  maintenanceHost: Readonly<WakeflowHostRuntime>,
   hosts?: Record<string, unknown>,
 ): Promise<{
   readonly root: string;
@@ -86,7 +87,7 @@ async function fixture(
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
   if (hosts !== undefined) (selection as Record<string, unknown>).hosts = hosts;
-  const preview = await execute({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(maintenanceHost, {
     root,
     action: "fresh-initialize",
     mode: "preview",
@@ -94,7 +95,7 @@ async function fixture(
   });
   if (preview.mode !== "preview" || preview.planDigest === null)
     throw new Error("Expected a ready Fresh plan.");
-  await execute({
+  await MAINTAIN_WORKSPACE_TOOL.run(maintenanceHost, {
     root,
     action: "fresh-initialize",
     mode: "apply",
@@ -153,9 +154,9 @@ async function expectFailure(
 test("项目聊天：所有角色在同一程序根启动，角色目录仅用于执行，子目录会话不能冒充项目聊天", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeCodexWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CODEX);
   for (const [index, intent] of intents.entries()) {
-    const inspected = await executeWindowBindingRequest(CODEX, {
+    const inspected = await WINDOW_BINDING_TOOL.run(CODEX, {
       root,
       operation: "inspect",
       windowId: intent.windowId,
@@ -192,7 +193,7 @@ test("项目聊天：所有角色在同一程序根启动，角色目录仅用�
         recordedAt: parseUtcInstant("2026-09-04T09:59:00.000Z"),
       });
       await expectFailure(
-        executeWindowBindingRequest(CODEX, request),
+        WINDOW_BINDING_TOOL.run(CODEX, request),
         "precondition-failed",
         "hook-evidence-missing",
       );
@@ -204,7 +205,7 @@ test("项目聊天：所有角色在同一程序根启动，角色目录仅用�
       ".",
       parseUtcInstant("2026-09-04T10:00:00.000Z"),
     );
-    const registered = await executeWindowBindingRequest(CODEX, request);
+    const registered = await WINDOW_BINDING_TOOL.run(CODEX, request);
     if (registered.kind !== "WakeflowWindowBindingMutation")
       throw new Error("Expected registration.");
     equal(registered.disposition, "registered");
@@ -214,12 +215,12 @@ test("项目聊天：所有角色在同一程序根启动，角色目录仅用�
 test("Codex：inspect 给出启动意图与执行参数，register 需要 hook 证据，重放幂等，异句柄冲突", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeCodexWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CODEX);
   const intent = intents[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
   const clock = () => parseUtcInstant("2026-09-04T10:00:00.000Z");
 
-  const inspected = await executeWindowBindingRequest(
+  const inspected = await WINDOW_BINDING_TOOL.run(
     CODEX,
     { root, operation: "inspect", windowId: intent.windowId },
     { clock },
@@ -244,7 +245,7 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
     observedAt: "2026-09-04T09:59:00.000Z",
   };
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       { root, operation: "register", windowId: intent.windowId, observation },
       { clock },
@@ -259,7 +260,7 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
     intent.root.configuredPlacement,
     parseUtcInstant("2026-09-04T09:58:00.000Z"),
   );
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CODEX,
     { root, operation: "register", windowId: intent.windowId, observation },
     { clock, uuidFactory: () => "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
@@ -285,7 +286,7 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
   match(readFileSync(projectionFile, "utf8"), /"status": "registered"/u);
   equal(readFileSync(projectionFile, "utf8").includes(handle.value), false);
 
-  const replayed = await executeWindowBindingRequest(
+  const replayed = await WINDOW_BINDING_TOOL.run(
     CODEX,
     { root, operation: "register", windowId: intent.windowId, observation },
     { clock },
@@ -303,7 +304,7 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
     parseUtcInstant("2026-09-04T09:58:30.000Z"),
   );
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -317,7 +318,7 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
     "handle-conflict",
   );
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -331,7 +332,7 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
     "launch-intent-drift",
   );
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       { root, operation: "inspect", windowId: "window_00000000-0000-4000-8000-000000000000" },
       { clock },
@@ -340,7 +341,7 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
     "window-unknown",
   );
 
-  const after = await executeWindowBindingRequest(
+  const after = await WINDOW_BINDING_TOOL.run(
     CODEX,
     { root, operation: "inspect", windowId: intent.windowId },
     { clock },
@@ -355,7 +356,7 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
 test("Codex：登记锁正被别人持有时，只读的 inspect 照常回答（ADR-0033）", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeCodexWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CODEX);
   const intent = intents[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
   // 只读的调用不拿登记锁：一次登记正在进行时，它读到的是登记之前的那份登记表。
@@ -365,7 +366,7 @@ test("Codex：登记锁正被别人持有时，只读的 inspect 照常回答（
     "exclusive",
   );
   try {
-    const inspected = await executeWindowBindingRequest(CODEX, {
+    const inspected = await WINDOW_BINDING_TOOL.run(CODEX, {
       root,
       operation: "inspect",
       windowId: intent.windowId,
@@ -381,7 +382,7 @@ test("Codex：登记锁正被别人持有时，只读的 inspect 照常回答（
 test("Codex：两个窗口以同一句柄交错登记——都在锁外看到无人持有，锁内复验让后进锁的以 handle-conflict 拒绝，登记表仍可读（open-items W1）", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeCodexWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CODEX);
   const [firstIntent, secondIntent] = intents;
   if (firstIntent === undefined || secondIntent === undefined)
     throw new Error("Expected two launch intents.");
@@ -419,7 +420,7 @@ test("Codex：两个窗口以同一句柄交错登记——都在锁外看到无
     },
   );
   const register = (lane: Lane, intent: Intent) =>
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -483,7 +484,7 @@ test("Codex：两个窗口以同一句柄交错登记——都在锁外看到无
     [firstIntent, "registered"],
     [secondIntent, "unregistered"],
   ] as const) {
-    const inspected = await executeWindowBindingRequest(
+    const inspected = await WINDOW_BINDING_TOOL.run(
       CODEX,
       { root, operation: "inspect", windowId: intent.windowId },
       { clock },
@@ -497,7 +498,7 @@ test("Codex：两个窗口以同一句柄交错登记——都在锁外看到无
 test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明持有时都被拒绝并可强制释放", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeCodexWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CODEX);
   const intent = intents[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
   let now = parseUtcInstant("2026-09-04T10:00:00.000Z");
@@ -518,7 +519,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     launchIntentDigest: intent.intentDigest,
     observedAt: "2026-09-04T09:59:00.000Z",
   };
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CODEX,
     { root, operation: "register", windowId: intent.windowId, observation },
     { clock },
@@ -531,7 +532,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
   };
 
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -547,7 +548,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     "binding-drift",
   );
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       { root, operation: "replace", windowId: intent.windowId, observation, ...expectation },
       { clock },
@@ -573,7 +574,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
   });
   await takeWorkClaim(rooted, claim);
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -587,7 +588,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     "precondition-failed",
     "claim-held",
   );
-  const held = await executeWindowBindingRequest(
+  const held = await WINDOW_BINDING_TOOL.run(
     CODEX,
     { root, operation: "inspect", windowId: intent.windowId },
     { clock },
@@ -602,7 +603,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     ).toISOString(),
   );
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -617,7 +618,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     "claim-active",
   );
   now = parseUtcInstant("2026-09-04T12:01:00.000Z");
-  const expired = await executeWindowBindingRequest(
+  const expired = await WINDOW_BINDING_TOOL.run(
     CODEX,
     { root, operation: "inspect", windowId: intent.windowId },
     { clock },
@@ -627,7 +628,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
   equal(expired.claim.expired, true);
   equal(expired.next.frontier, "work-claim-recovery");
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -641,7 +642,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     "precondition-failed",
     "claim-drift",
   );
-  const released = await executeWindowBindingRequest(
+  const released = await WINDOW_BINDING_TOOL.run(
     CODEX,
     {
       root,
@@ -666,7 +667,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     true,
   );
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -681,7 +682,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     "claim-absent",
   );
 
-  const replaced = await executeWindowBindingRequest(
+  const replaced = await WINDOW_BINDING_TOOL.run(
     CODEX,
     {
       root,
@@ -705,7 +706,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
   equal(readFileSync(bindingFile, "utf8").includes(second.value), true);
   equal(readFileSync(bindingFile, "utf8").includes(first.value), false);
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -728,7 +729,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     expectedBindingDigest: replaced.binding.bindingDigest,
   };
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CODEX,
       {
         root,
@@ -746,7 +747,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     "precondition-failed",
     "closure-blocked",
   );
-  const decommissioned = await executeWindowBindingRequest(
+  const decommissioned = await WINDOW_BINDING_TOOL.run(
     CODEX,
     {
       root,
@@ -779,7 +780,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
 test("Claude Code：register 需要 tmux 坐标并写定位器，decommission 凭 pane 与 session-end 证据机器核实", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeClaudeCodeWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CLAUDE);
   const intent = intents[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
   const clock = () => parseUtcInstant("2026-09-04T10:00:00.000Z");
@@ -798,7 +799,7 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
     parseUtcInstant("2026-09-04T09:58:00.000Z"),
   );
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE,
       { root, operation: "register", windowId: intent.windowId, observation: base },
       { clock },
@@ -809,7 +810,7 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
   // tmux 传输的观察带了桌面会话 id：另一种传输的定位子，拒绝并指向多余的字段（ADR-0025 D3）。
   const tmux = { socketName: null, sessionName: "wakeflow", windowId: "@3", paneId: "%7" };
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE,
       {
         root,
@@ -822,7 +823,7 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
     "invalid-request",
     "locator-kind-mismatch",
   );
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     { root, operation: "register", windowId: intent.windowId, observation: { ...base, tmux } },
     { clock },
@@ -843,7 +844,7 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
   };
   equal(locator.bindingId, registered.binding.bindingId);
   deepEqual(locator.tmux, tmux);
-  const inspected = await executeWindowBindingRequest(
+  const inspected = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     { root, operation: "inspect", windowId: intent.windowId },
     { clock },
@@ -872,7 +873,7 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
     expectedBindingDigest: registered.binding.bindingDigest,
   };
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE,
       {
         root,
@@ -890,7 +891,7 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
     "precondition-failed",
     "closure-blocked",
   );
-  const manual = await executeWindowBindingRequest(
+  const manual = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     {
       root,
@@ -910,7 +911,7 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
   equal(manual.verification, "manual-host-gate", "no session-end record yet");
   equal(existsSync(locatorFile), false);
 
-  const again = await executeWindowBindingRequest(
+  const again = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     { root, operation: "register", windowId: intent.windowId, observation: { ...base, tmux } },
     { clock },
@@ -924,7 +925,7 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
     cwd: path.resolve(root, intent.root.configuredPlacement),
     recordedAt: parseUtcInstant("2026-09-04T10:05:00.000Z"),
   });
-  const verified = await executeWindowBindingRequest(
+  const verified = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     {
       root,
@@ -978,7 +979,7 @@ function observationFile(
 test("观察按引用（open-items K2）：register 与 decommission 接受助手落盘的观察文件，按引用读入后与内联完全同一条准入；摘要不符、文件缺失、别的宿主目录、内容不合 Schema、文件里再套引用都有稳定的拒绝码", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeClaudeCodeWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CLAUDE);
   const intent = intents[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
   const clock = () => parseUtcInstant("2026-09-04T10:00:00.000Z");
@@ -999,7 +1000,7 @@ test("观察按引用（open-items K2）：register 与 decommission 接受助�
     parseUtcInstant("2026-09-04T09:58:00.000Z"),
   );
   const register = (reference: { file: string; digest: string }) =>
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE,
       { root, operation: "register", windowId: intent.windowId, observation: reference },
       { clock },
@@ -1073,7 +1074,7 @@ test("观察按引用（open-items K2）：register 与 decommission 接受助�
   // 同一份文件重放：幂等。
   equal(((await register(good)) as { disposition: string }).disposition, "replayed");
   // 内联的同一份观察也是重放：两种写法是同一个请求。
-  const inline = await executeWindowBindingRequest(
+  const inline = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     { root, operation: "register", windowId: intent.windowId, observation },
     { clock },
@@ -1099,7 +1100,7 @@ test("观察按引用（open-items K2）：register 与 decommission 接受助�
     closeResult: { status: "closed" },
     postClose: { kind: "tmux-panes", panes: [] },
   });
-  const decommissioned = await executeWindowBindingRequest(
+  const decommissioned = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     {
       root,
@@ -1120,7 +1121,7 @@ test("观察按引用（open-items K2）：register 与 decommission 接受助�
 test("Claude Code：relocate 保留绑定、换定位器代际，句柄变了被拒（Codex 的 locator-provider 拒绝由 decide 测试覆盖，§13.125）", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeClaudeCodeWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CLAUDE);
   const intent = intents[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
   const clock = () => parseUtcInstant("2026-09-24T10:00:00.000Z");
@@ -1139,7 +1140,7 @@ test("Claude Code：relocate 保留绑定、换定位器代际，句柄变了被
     parseUtcInstant("2026-09-24T09:58:00.000Z"),
   );
   const tmux = { socketName: null, sessionName: "wakeflow", windowId: "@3", paneId: "%7" };
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     { root, operation: "register", windowId: intent.windowId, observation: { ...base, tmux } },
     { clock },
@@ -1156,7 +1157,7 @@ test("Claude Code：relocate 保留绑定、换定位器代际，句柄变了被
     bindingId: string;
   };
   const moved = { ...tmux, windowId: "@9", paneId: "%21" };
-  const relocated = await executeWindowBindingRequest(
+  const relocated = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     {
       root,
@@ -1186,7 +1187,7 @@ test("Claude Code：relocate 保留绑定、换定位器代际，句柄变了被
     "the locator generation changes with the pane",
   );
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE,
       {
         root,
@@ -1210,7 +1211,7 @@ test("Claude Code：relocate 保留绑定、换定位器代际，句柄变了被
 test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之后旧的 end 不再给 release-claim 开恢复门，晚于最新 start 的 end 才算会话已结束（open-items W4）", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeClaudeCodeWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CLAUDE);
   const intent = intents[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
   const clock = () => parseUtcInstant("2026-09-04T10:10:00.000Z");
@@ -1223,7 +1224,7 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
     placement,
     parseUtcInstant("2026-09-04T09:58:00.000Z"),
   );
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     {
       root,
@@ -1279,7 +1280,7 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
   };
   // 旧的 end 记录不是"持有窗口已消失"：活声明不能被它释放。
   await expectFailure(
-    executeWindowBindingRequest(CLAUDE, release, { clock }),
+    WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock }),
     "precondition-failed",
     "claim-active",
   );
@@ -1291,7 +1292,7 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
     placement,
     parseUtcInstant("2026-09-04T10:08:00.000Z"),
   );
-  const released = await executeWindowBindingRequest(CLAUDE, release, { clock });
+  const released = await WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock });
   if (released.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected a mutation.");
   equal(released.disposition, "claim-released");
   equal(released.claim?.claimId, claim.claimId);
@@ -1315,11 +1316,11 @@ interface LocatorFile {
 test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id 并写桌面定位器，tmux 坐标报 locator-kind-mismatch，relocate 不适用，decommission 凭 desktop-sessions 清单与 session-end 证据机器核实", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeClaudeCodeWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CLAUDE);
   const windowId = intents[0]?.windowId;
   if (windowId === undefined) throw new Error("Expected a launch intent.");
   const clock = () => parseUtcInstant("2026-10-30T10:00:00.000Z");
-  const inspected = await executeWindowBindingRequest(
+  const inspected = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DESKTOP,
     { root, operation: "inspect", windowId },
     { clock },
@@ -1348,7 +1349,7 @@ test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id �
     parseUtcInstant("2026-10-30T09:58:00.000Z"),
   );
   const register = (observation: Record<string, unknown>) =>
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE_DESKTOP,
       { root, operation: "register", windowId, observation },
       { clock },
@@ -1380,7 +1381,7 @@ test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id �
   deepEqual(locator.desktop, desktop);
   equal("tmux" in locator, false);
   equal(locator.bindingId, registered.binding.bindingId);
-  const present = await executeWindowBindingRequest(
+  const present = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DESKTOP,
     { root, operation: "inspect", windowId },
     { clock },
@@ -1394,7 +1395,7 @@ test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id �
   equal(replayed.disposition, "replayed");
 
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE_DESKTOP,
       {
         root,
@@ -1416,7 +1417,7 @@ test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id �
   };
   const row = { sessionId, status: "idle", cwd: null, name: "Controller", pid: 4242 };
   const decommission = (preClose: unknown, postClose: unknown, expected = expectation) =>
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE_DESKTOP,
       {
         root,
@@ -1517,12 +1518,12 @@ test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id �
 test("Claude Code 桌面传输：replace 以新会话与新桌面 id 换代并整体重写桌面定位器，缺桌面 id 的 replace 被拒", {
   timeout: 60_000,
 }, async (t) => {
-  const { root, rooted, intents } = await fixture(t, executeClaudeCodeWakeflowMaintenance);
+  const { root, rooted, intents } = await fixture(t, CLAUDE);
   const windowId = intents[0]?.windowId;
   if (windowId === undefined) throw new Error("Expected a launch intent.");
   let now = parseUtcInstant("2026-10-30T10:00:00.000Z");
   const clock = () => now;
-  const inspected = await executeWindowBindingRequest(
+  const inspected = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DESKTOP,
     { root, operation: "inspect", windowId },
     { clock },
@@ -1547,7 +1548,7 @@ test("Claude Code 桌面传输：replace 以新会话与新桌面 id 换代并�
     observedAt: "2026-10-30T09:59:00.000Z",
     desktop: { sessionId: `local_${first}` },
   };
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DESKTOP,
     { root, operation: "register", windowId, observation },
     { clock },
@@ -1566,7 +1567,7 @@ test("Claude Code 桌面传输：replace 以新会话与新桌面 id 换代并�
   };
   const { desktop: _desktop, ...withoutDesktop } = observation;
   await expectFailure(
-    executeWindowBindingRequest(
+    WINDOW_BINDING_TOOL.run(
       CLAUDE_DESKTOP,
       {
         root,
@@ -1581,7 +1582,7 @@ test("Claude Code 桌面传输：replace 以新会话与新桌面 id 换代并�
     "desktop-session-required",
   );
   now = parseUtcInstant("2026-10-30T10:01:00.000Z");
-  const replaced = await executeWindowBindingRequest(
+  const replaced = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DESKTOP,
     {
       root,
@@ -1624,12 +1625,12 @@ test("Claude Code 桌面传输经配置选择（ADR-0025 D1）：hosts.claude-co
     return;
   }
   const facade = CLAUDE;
-  const desktop = await fixture(t, executeClaudeCodeWakeflowMaintenance, {
+  const desktop = await fixture(t, CLAUDE, {
     "claude-code": { windowTransport: "desktop" },
   });
   const desktopIntent = desktop.intents[0];
   if (desktopIntent === undefined) throw new Error("Expected a launch intent.");
-  const inspectedDesktop = await executeWindowBindingRequest(facade, {
+  const inspectedDesktop = await WINDOW_BINDING_TOOL.run(facade, {
     root: desktop.root,
     operation: "inspect",
     windowId: desktopIntent.windowId,
@@ -1642,10 +1643,10 @@ test("Claude Code 桌面传输经配置选择（ADR-0025 D1）：hosts.claude-co
     desktopIntent.intentDigest,
     "the Fresh preview and the endpoint compile the intent from the same selected profile",
   );
-  const tmux = await fixture(t, executeClaudeCodeWakeflowMaintenance);
+  const tmux = await fixture(t, CLAUDE);
   const tmuxIntent = tmux.intents[0];
   if (tmuxIntent === undefined) throw new Error("Expected a launch intent.");
-  const inspectedTmux = await executeWindowBindingRequest(facade, {
+  const inspectedTmux = await WINDOW_BINDING_TOOL.run(facade, {
     root: tmux.root,
     operation: "inspect",
     windowId: tmuxIntent.windowId,

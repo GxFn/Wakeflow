@@ -13,14 +13,14 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import { executeDemandCreationRequest } from "../../../src/capabilities/demand/service.js";
+import { CREATE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import {
-  executeBoardInspectionRequest,
-  executeRequirementPublicationRequest,
-} from "../../../src/capabilities/requirement/service.js";
+  INSPECT_BOARD_TOOL,
+  PUBLISH_REQUIREMENT_TOOL,
+} from "../../../src/capabilities/requirement/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { REQUIREMENT_SUMMARY_ANCHORS } from "../../../src/contracts/vocabulary/requirement-sections.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
@@ -29,6 +29,7 @@ import {
   FIXTURE_REQUIREMENT_MARKDOWN,
 } from "../../governance/ledger/requirement-package.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { createPreparedWorkspaceStore } from "../../support/prepared-workspace.js";
 
 useDisposableDurability();
@@ -74,7 +75,7 @@ const requirementWorkspaceStore = createPreparedWorkspaceStore<
     const selection = createMinimalWakeflowFreshConfigSelection();
     (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
     (selection.presentation as Record<string, unknown>).language = language;
-    const preview = await executeCodexWakeflowMaintenance({
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixtureRoot,
       action: "fresh-initialize",
       mode: "preview",
@@ -82,7 +83,7 @@ const requirementWorkspaceStore = createPreparedWorkspaceStore<
     });
     if (preview.mode !== "preview" || preview.planDigest === null)
       throw new Error("Expected a ready Fresh plan.");
-    await executeCodexWakeflowMaintenance({
+    await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixtureRoot,
       action: "fresh-initialize",
       mode: "apply",
@@ -165,7 +166,8 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
   const workspace = await fixture(t);
   const root = workspace.root;
   writeDrafts(workspace);
-  const blocked = await executeRequirementPublicationRequest(
+  const blocked = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { root, mode: "preview", action: "publish", package: packageInput(workspace) },
     { clock },
   );
@@ -186,14 +188,15 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
     action: "publish",
     package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
   };
-  const ready = await executeRequirementPublicationRequest(request, { clock });
+  const ready = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
   if (ready.kind !== "WakeflowRequirementPublicationPreview" || ready.planDigest === null)
     throw new Error("Expected a ready preview.");
   equal(ready.status, "ready");
   equal(ready.next.frontier, "requirement-publication-apply");
   equal(ready.requirementId?.startsWith("requirement_"), true);
 
-  const applied = await executeRequirementPublicationRequest(
+  const applied = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...request, mode: "apply", planDigest: ready.planDigest },
     { clock },
   );
@@ -234,7 +237,8 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
     true,
   );
 
-  const again = await executeRequirementPublicationRequest(
+  const again = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...request, mode: "apply", planDigest: ready.planDigest },
     { clock: () => parseUtcInstant("2026-09-04T11:00:00.000Z") },
   );
@@ -244,7 +248,8 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
   equal(again.package.stateDigest, applied.package.stateDigest);
 
   await expectFailure(
-    executeRequirementPublicationRequest(
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { ...request, mode: "apply", planDigest: `sha256:${"0".repeat(64)}` },
       { clock },
     ),
@@ -252,12 +257,12 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
     "plan-drift",
   );
 
-  const list = await executeBoardInspectionRequest({ root, view: "list" });
+  const list = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, view: "list" });
   if (list.kind !== "WakeflowBoardList") throw new Error("Expected a list.");
   deepEqual({ ...list.counts }, { pending: 1, parked: 0, claimed: 0, withdrawn: 0, archived: 0 });
   equal(list.packages[0]?.requirementId, applied.package.requirementId);
   equal(list.truncated, false);
-  const view = await executeBoardInspectionRequest({
+  const view = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "package",
     requirementId: applied.package.requirementId,
@@ -275,7 +280,8 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
     "package view leaked the ledger path",
   );
 
-  const recovered = await executeRequirementPublicationRequest(
+  const recovered = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { root, mode: "recover", operationId: applied.package.requirementId },
     { clock },
   );
@@ -297,7 +303,7 @@ test("发布被打断在暂存阶段：recover 没有可恢复的记录，同一
     action: "publish",
     package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
   };
-  const ready = await executeRequirementPublicationRequest(request, { clock });
+  const ready = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
   if (
     ready.kind !== "WakeflowRequirementPublicationPreview" ||
     ready.planDigest === null ||
@@ -313,14 +319,16 @@ test("发布被打断在暂存阶段：recover 没有可恢复的记录，同一
 
   // recover 只把已经生效的记录后面的收尾做完；记录没有生效就没有东西可恢复。
   await expectFailure(
-    executeRequirementPublicationRequest(
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { root, mode: "recover", operationId: ready.requirementId },
       { clock },
     ),
     "not-found",
     "record-absent",
   );
-  const applied = await executeRequirementPublicationRequest(
+  const applied = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...request, mode: "apply", planDigest: ready.planDigest },
     { clock },
   );
@@ -350,10 +358,13 @@ test("创建被打断在认领之前：同一个请求再发一次沿用标记�
     action: "publish",
     package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
   };
-  const ready = await executeRequirementPublicationRequest(publishRequest, { clock });
+  const ready = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, publishRequest, {
+    clock,
+  });
   if (ready.kind !== "WakeflowRequirementPublicationPreview" || ready.planDigest === null)
     throw new Error("Expected a ready preview.");
-  const published = await executeRequirementPublicationRequest(
+  const published = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...publishRequest, mode: "apply", planDigest: ready.planDigest },
     { clock },
   );
@@ -375,11 +386,13 @@ test("创建被打断在认领之前：同一个请求再发一次沿用标记�
   chmodSync(boardPath, 0o500);
   const firstAt = parseUtcInstant("2026-09-04T12:00:00.000Z");
   try {
-    await rejects(executeDemandCreationRequest(createRequest, { clock: () => firstAt }));
+    await rejects(
+      CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, createRequest, { clock: () => firstAt }),
+    );
   } finally {
     chmodSync(boardPath, 0o700);
   }
-  const stillPending = await executeBoardInspectionRequest({
+  const stillPending = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "package",
     requirementId: published.package.requirementId,
@@ -388,7 +401,7 @@ test("创建被打断在认领之前：同一个请求再发一次沿用标记�
   equal(stillPending.package.status, "pending");
 
   // 时钟已经往前走了。重发的请求读到标记、沿用它记下的时间，得到同一份事务，各步按"已经做过"重入。
-  const replayed = await executeDemandCreationRequest(createRequest, {
+  const replayed = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, createRequest, {
     clock: () => parseUtcInstant("2026-09-04T12:30:00.000Z"),
   });
   if (replayed.kind !== "WakeflowDemandCreationMutation") throw new Error("Expected a mutation.");
@@ -414,10 +427,13 @@ test("创建被打断在认领之前、需求包随后被撤回：recover 退役
     action: "publish",
     package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
   };
-  const ready = await executeRequirementPublicationRequest(publishRequest, { clock });
+  const ready = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, publishRequest, {
+    clock,
+  });
   if (ready.kind !== "WakeflowRequirementPublicationPreview" || ready.planDigest === null)
     throw new Error("Expected a ready preview.");
-  const published = await executeRequirementPublicationRequest(
+  const published = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...publishRequest, mode: "apply", planDigest: ready.planDigest },
     { clock },
   );
@@ -432,7 +448,7 @@ test("创建被打断在认领之前、需求包随后被撤回：recover 退役
   const boardPath = path.join(root, ".wakeflow-active/current/board");
   chmodSync(boardPath, 0o500);
   try {
-    await rejects(executeDemandCreationRequest(createRequest, { clock }));
+    await rejects(CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, createRequest, { clock }));
   } finally {
     chmodSync(boardPath, 0o700);
   }
@@ -448,20 +464,29 @@ test("创建被打断在认领之前、需求包随后被撤回：recover 退役
     expectedStateDigest: published.package.stateDigest,
     reason: "不做了",
   };
-  const withdrawPreview = await executeRequirementPublicationRequest(withdrawRequest, { clock });
+  const withdrawPreview = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    withdrawRequest,
+    { clock },
+  );
   if (
     withdrawPreview.kind !== "WakeflowRequirementPublicationPreview" ||
     withdrawPreview.planDigest === null
   )
     throw new Error("Expected a ready withdrawal.");
-  await executeRequirementPublicationRequest(
+  await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...withdrawRequest, mode: "apply", planDigest: withdrawPreview.planDigest },
     { clock },
   );
 
   // 这次创建再也认领不了：recover 把根退役并说明，不再一直报认领冲突。
   await rejects(
-    executeDemandCreationRequest({ root, mode: "recover", operationId: demandId }, { clock }),
+    CREATE_DEMAND_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      { root, mode: "recover", operationId: demandId },
+      { clock },
+    ),
     (error: unknown) =>
       error instanceof WakeflowError &&
       error.code === "precondition-failed" &&
@@ -477,7 +502,7 @@ test("创建被打断在认领之前、需求包随后被撤回：recover 退役
   );
 
   // pod 放开了：原请求只剩"包已撤回"这一条阻塞，不再有 pod-busy。
-  const again = await executeDemandCreationRequest(createRequest, { clock });
+  const again = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, createRequest, { clock });
   if (again.kind !== "WakeflowDemandCreationPreview") throw new Error("Expected a preview.");
   deepEqual(again.blockers, ["package-claim:withdrawn"]);
 });
@@ -492,7 +517,8 @@ test("阻塞：缺章、隐私命中、测试决策与类型不符；未知窗�
     `${FIXTURE_REQUIREMENT_MARKDOWN}\n## 附注\n\n密钥 sk-ant-abcdefghijklmnopqrstuvwxyz0123456789\n`,
     "## 已核实的代码事实\n\nx\n",
   );
-  const preview = await executeRequirementPublicationRequest(
+  const preview = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     {
       root,
       mode: "preview",
@@ -516,7 +542,8 @@ test("阻塞：缺章、隐私命中、测试决策与类型不符；未知窗�
   equal(preview.blockers.includes("testing-decision-mode"), true);
   equal(JSON.stringify(preview).includes("sk-ant-"), false, "preview echoed a credential");
   await expectFailure(
-    executeRequirementPublicationRequest(
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       {
         root,
         mode: "preview",
@@ -531,7 +558,8 @@ test("阻塞：缺章、隐私命中、测试决策与类型不符；未知窗�
     "origin-window",
   );
   await expectFailure(
-    executeRequirementPublicationRequest(
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       {
         root,
         mode: "preview",
@@ -562,13 +590,16 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
       parked: { trigger: "等待接口冻结" },
     }),
   };
-  const parkedPreview = await executeRequirementPublicationRequest(parkedRequest, { clock });
+  const parkedPreview = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, parkedRequest, {
+    clock,
+  });
   if (
     parkedPreview.kind !== "WakeflowRequirementPublicationPreview" ||
     parkedPreview.planDigest === null
   )
     throw new Error("Expected ready.");
-  const parked = await executeRequirementPublicationRequest(
+  const parked = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...parkedRequest, mode: "apply", planDigest: parkedPreview.planDigest },
     { clock },
   );
@@ -583,13 +614,18 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
     requirementId: parked.package.requirementId,
     expectedStateDigest: parked.package.stateDigest,
   };
-  const activatePreview = await executeRequirementPublicationRequest(activateRequest, { clock });
+  const activatePreview = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    activateRequest,
+    { clock },
+  );
   if (
     activatePreview.kind !== "WakeflowRequirementPublicationPreview" ||
     activatePreview.planDigest === null
   )
     throw new Error("Expected ready.");
-  const activated = await executeRequirementPublicationRequest(
+  const activated = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...activateRequest, mode: "apply", planDigest: activatePreview.planDigest },
     { clock },
   );
@@ -599,7 +635,8 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
   equal(activated.package.status, "pending");
   equal(activated.package.revision, 2);
 
-  const stale = await executeRequirementPublicationRequest(
+  const stale = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...activateRequest, action: "withdraw", reason: "过时" },
     { clock },
   );
@@ -624,14 +661,19 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
       supersedes: parked.package.requirementId,
     }),
   };
-  const successorPreview = await executeRequirementPublicationRequest(successorRequest, { clock });
+  const successorPreview = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    successorRequest,
+    { clock },
+  );
   if (
     successorPreview.kind !== "WakeflowRequirementPublicationPreview" ||
     successorPreview.planDigest === null
   )
     throw new Error("Expected ready.");
   equal(successorPreview.requirementId === parked.package.requirementId, false);
-  const successor = await executeRequirementPublicationRequest(
+  const successor = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...successorRequest, mode: "apply", planDigest: successorPreview.planDigest },
     { clock: () => parseUtcInstant("2026-09-04T12:00:00.000Z") },
   );
@@ -640,7 +682,7 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
   equal(successor.disposition, "published");
   equal(successor.superseded?.status, "withdrawn");
   equal(successor.superseded?.requirementId, parked.package.requirementId);
-  const list = await executeBoardInspectionRequest({
+  const list = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "list",
     filter: { statuses: ["pending"] },
@@ -660,13 +702,18 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
     expectedStateDigest: successor.package.stateDigest,
     reason: "范围合并",
   };
-  const withdrawPreview = await executeRequirementPublicationRequest(withdrawRequest, { clock });
+  const withdrawPreview = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    withdrawRequest,
+    { clock },
+  );
   if (
     withdrawPreview.kind !== "WakeflowRequirementPublicationPreview" ||
     withdrawPreview.planDigest === null
   )
     throw new Error("Expected ready.");
-  const withdrawn = await executeRequirementPublicationRequest(
+  const withdrawn = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...withdrawRequest, mode: "apply", planDigest: withdrawPreview.planDigest },
     { clock },
   );
@@ -675,7 +722,7 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
   equal(withdrawn.disposition, "withdrawn");
   equal(withdrawn.next.frontier, null);
   // 看板视图带撤回原因：被替代包是 superseded-by:<后继>，用户撤回的是请求里的原因（§13.126）。
-  const supersededView = await executeBoardInspectionRequest({
+  const supersededView = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "package",
     requirementId: parked.package.requirementId,
@@ -688,7 +735,7 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
       withdrawnAt: "2026-09-04T12:00:00.000Z",
     },
   );
-  const withdrawnView = await executeBoardInspectionRequest({
+  const withdrawnView = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "package",
     requirementId: successor.package.requirementId,
@@ -712,11 +759,12 @@ test("同一份需求包的两次应用同时到达：账本记录锁让它们�
     action: "publish",
     package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
   };
-  const ready = await executeRequirementPublicationRequest(request, { clock });
+  const ready = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
   if (ready.kind !== "WakeflowRequirementPublicationPreview" || ready.planDigest === null)
     throw new Error("Expected a ready preview.");
   const apply = () =>
-    executeRequirementPublicationRequest(
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { ...request, mode: "apply", planDigest: ready.planDigest },
       { clock },
     );
@@ -745,10 +793,11 @@ test("看板索引被删之后认领：重建出来的索引是配置的语言�
     action: "publish",
     package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
   };
-  const preview = await executeRequirementPublicationRequest(request, { clock });
+  const preview = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
   if (preview.kind !== "WakeflowRequirementPublicationPreview" || preview.planDigest === null)
     throw new Error("Expected ready.");
-  const published = await executeRequirementPublicationRequest(
+  const published = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...request, mode: "apply", planDigest: preview.planDigest },
     { clock },
   );
@@ -758,7 +807,7 @@ test("看板索引被删之后认领：重建出来的索引是配置的语言�
   equal(readFileSync(indexPath, "utf8").includes("# 需求看板"), true);
   rmSync(indexPath);
 
-  const applied = await executeDemandCreationRequest({
+  const applied = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     mode: "apply",
     requirementId: published.package.requirementId,
@@ -789,13 +838,16 @@ test("parked 包激活后被认领：create_demand 根先建后 CAS 认领，回
       parked: { trigger: "等待接口冻结" },
     }),
   };
-  const parkedPreview = await executeRequirementPublicationRequest(parkedRequest, { clock });
+  const parkedPreview = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, parkedRequest, {
+    clock,
+  });
   if (
     parkedPreview.kind !== "WakeflowRequirementPublicationPreview" ||
     parkedPreview.planDigest === null
   )
     throw new Error("Expected ready.");
-  const parked = await executeRequirementPublicationRequest(
+  const parked = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...parkedRequest, mode: "apply", planDigest: parkedPreview.planDigest },
     { clock },
   );
@@ -808,13 +860,18 @@ test("parked 包激活后被认领：create_demand 根先建后 CAS 认领，回
     requirementId: parked.package.requirementId,
     expectedStateDigest: parked.package.stateDigest,
   };
-  const activatePreview = await executeRequirementPublicationRequest(activateRequest, { clock });
+  const activatePreview = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    activateRequest,
+    { clock },
+  );
   if (
     activatePreview.kind !== "WakeflowRequirementPublicationPreview" ||
     activatePreview.planDigest === null
   )
     throw new Error("Expected ready.");
-  await executeRequirementPublicationRequest(
+  await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...activateRequest, mode: "apply", planDigest: activatePreview.planDigest },
     { clock },
   );
@@ -825,7 +882,7 @@ test("parked 包激活后被认领：create_demand 根先建后 CAS 认领，回
     completionDefinition: "回执带修订 3。",
   };
   // 认领一次调用即应用（ADR-0029 决定 2）：不带 planDigest 的 apply 就地推导计划并认领。
-  const applied = await executeDemandCreationRequest({
+  const applied = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     mode: "apply",
     requirementId: parked.package.requirementId,
@@ -834,7 +891,7 @@ test("parked 包激活后被认领：create_demand 根先建后 CAS 认领，回
   if (applied.kind !== "WakeflowDemandCreationMutation") throw new Error("Expected a mutation.");
   equal(applied.publication.claim.requirementId, parked.package.requirementId);
   equal(applied.publication.claim.stateRevision, 3);
-  const view = await executeBoardInspectionRequest({
+  const view = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "package",
     requirementId: parked.package.requirementId,
@@ -855,19 +912,22 @@ test("parked 包激活后被认领：create_demand 根先建后 CAS 认领，回
     action: "publish",
     package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
   };
-  const secondPreview = await executeRequirementPublicationRequest(secondRequest, { clock });
+  const secondPreview = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, secondRequest, {
+    clock,
+  });
   if (
     secondPreview.kind !== "WakeflowRequirementPublicationPreview" ||
     secondPreview.planDigest === null
   )
     throw new Error("Expected ready.");
-  const second = await executeRequirementPublicationRequest(
+  const second = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { ...secondRequest, mode: "apply", planDigest: secondPreview.planDigest },
     { clock },
   );
   if (second.kind !== "WakeflowRequirementPublicationMutation")
     throw new Error("Expected a mutation.");
-  const secondDemandPreview = await executeDemandCreationRequest({
+  const secondDemandPreview = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     mode: "preview",
     requirementId: second.package.requirementId,
@@ -882,7 +942,7 @@ test("parked 包激活后被认领：create_demand 根先建后 CAS 认领，回
     secondDemandPreview.blockers.join(","),
   );
   // 被阻塞的一次调用认领什么都不写：结果就是那份 preview，包仍然待领。
-  const blockedClaim = await executeDemandCreationRequest({
+  const blockedClaim = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     mode: "apply",
     requirementId: second.package.requirementId,
@@ -891,7 +951,7 @@ test("parked 包激活后被认领：create_demand 根先建后 CAS 认领，回
   if (blockedClaim.kind !== "WakeflowDemandCreationPreview")
     throw new Error("Expected the blocked plan back.");
   deepEqual(blockedClaim.blockers, secondDemandPreview.blockers);
-  const stillPending = await executeBoardInspectionRequest({
+  const stillPending = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "package",
     requirementId: second.package.requirementId,
@@ -907,7 +967,8 @@ test("预览边界：日历上不存在的确认时刻是请求错误；头部�
   const root = workspace.root;
   writeDrafts(workspace);
   await expectFailure(
-    executeRequirementPublicationRequest(
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       {
         root,
         mode: "preview",
@@ -923,7 +984,8 @@ test("预览边界：日历上不存在的确认时刻是请求错误；头部�
   );
 
   const secret = "sk-ant-abcdefghijklmnopqrstuvwxyz0123456789";
-  const leaked = await executeRequirementPublicationRequest(
+  const leaked = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     {
       root,
       mode: "preview",
@@ -949,7 +1011,8 @@ test("预览边界：日历上不存在的确认时刻是请求错误；头部�
       mode: 0o644,
     },
   );
-  const long = await executeRequirementPublicationRequest(
+  const long = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     {
       root,
       mode: "preview",
@@ -1011,7 +1074,8 @@ test("privacy suppression survives truncated diagnostics across document and hea
         (sample.requirement ?? FIXTURE_REQUIREMENT_MARKDOWN) + duplicates,
         sample.landing ?? FIXTURE_LANDING_MARKDOWN,
       );
-      const preview = await executeRequirementPublicationRequest(
+      const preview = await PUBLISH_REQUIREMENT_TOOL.run(
+        CODEX_TEST_HOST_RUNTIME,
         {
           root: workspace.root,
           mode: "preview",
@@ -1033,7 +1097,8 @@ test("privacy suppression survives truncated diagnostics across document and hea
   }
   // A saturated diagnostic list alone must not suppress a clean, useful summary.
   writeDrafts(workspace, FIXTURE_REQUIREMENT_MARKDOWN + duplicates);
-  const clean = await executeRequirementPublicationRequest(
+  const clean = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: workspace.root,
       mode: "preview",
@@ -1081,7 +1146,8 @@ test("段落、表格或缺失的验收条目在发布前阻止，旧 v1 章节�
       `${body}\n\n## 用户确认`,
     );
     writeDrafts(workspace, requirement);
-    const result = await executeRequirementPublicationRequest(
+    const result = await PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       {
         root: workspace.root,
         mode: "preview",
@@ -1136,11 +1202,12 @@ test("supplement 包发布时说出父需求（Q7 裁决）：没说、父需求
         ...overrides,
       }),
     };
-    const preview = await executeRequirementPublicationRequest(request, { clock });
+    const preview = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
     if (preview.kind !== "WakeflowRequirementPublicationPreview")
       throw new Error("Expected a preview.");
     if (preview.planDigest === null) return { blockers: preview.blockers, requirementId: null };
-    const applied = await executeRequirementPublicationRequest(
+    const applied = await PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { ...request, mode: "apply", planDigest: preview.planDigest },
       { clock },
     );
@@ -1193,7 +1260,7 @@ test("supplement 包发布时说出父需求（Q7 裁决）：没说、父需求
     ["supplements-parent-type:supplement"],
   );
 
-  const view = await executeBoardInspectionRequest({
+  const view = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "package",
     requirementId: published.requirementId,
@@ -1202,7 +1269,7 @@ test("supplement 包发布时说出父需求（Q7 裁决）：没说、父需求
   equal(view.package.supplements, parent.requirementId);
   equal(view.package.status, "pending");
   // 父需求自己的看板状态与视图里没有这一项。
-  const parentView = await executeBoardInspectionRequest({
+  const parentView = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     view: "package",
     requirementId: parent.requirementId,

@@ -13,11 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
@@ -81,11 +78,14 @@ async function initializedWorkspace(t: TestContext): Promise<string> {
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
   const request = { root, action: "fresh-initialize", request: { selection } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...request, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.mode !== "preview" || preview.planDigest === null) {
     throw new Error("Expected a ready fresh plan.");
   }
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...request,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -133,12 +133,12 @@ test("文件锁版本留下的工作区：维护之前状态与拒绝都指向�
   const enterScope = () => withWorkspaceOperationScope(rooted, "shared", async () => "entered");
 
   // 只读的观察照常回答并指向维护；要进操作作用域的命令被拒绝，原因也指向维护。
-  const before = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const before = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
   deepEqual(
     [before.maintenance.protocol, before.next.frontier, before.next.suggestedTool],
     ["bootstrap-prefix", "workspace-maintenance", "wakeflow_maintain_workspace"],
   );
-  const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const verified = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
   deepEqual(
     verified.gates.filter((gate) => gate.status === "fail").map((gate) => [gate.name, gate.code]),
     [["local-layout", "local:blocked,step:materialize-local-protocol"]],
@@ -148,7 +148,7 @@ test("文件锁版本留下的工作区：维护之前状态与拒绝都指向�
     (error: unknown) => isWakeflowError(error) && error.reason === "operation-scope-missing",
   );
 
-  const preview = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",
@@ -161,7 +161,7 @@ test("文件锁版本留下的工作区：维护之前状态与拒绝都指向�
   deepEqual(stepIds(preview), ["core:local-protocol"]);
   equal(preview.next.owner, "controller");
   equal(existsSync(path.join(root, ".wakeflow-local", "runtime", "locks")), false);
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -176,11 +176,11 @@ test("文件锁版本留下的工作区：维护之前状态与拒绝都指向�
   equal(git(root, "status", "--porcelain", "--", ".wakeflow-*").trim(), "");
   // 旧的托管块仍然满足今天的规则（多出四条忽略已经不存在的文件），所以不重写。
   equal(readFileSync(path.join(root, ".gitignore"), "utf8"), gitignoreBefore);
-  const after = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const after = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
   equal(after.maintenance.protocol, "idle");
   equal(await enterScope(), "entered");
   // 清完之后再做一次对账：没有步骤。
-  const again = await executeCodexWakeflowMaintenance({
+  const again = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",

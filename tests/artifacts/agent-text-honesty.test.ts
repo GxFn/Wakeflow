@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { DELIVERY_REQUIRED_SKILLS } from "../../src/capabilities/delivery/decide.js";
 import { WAKEFLOW_ROLE_TOOL_ACCESS } from "../../src/contracts/vocabulary/wakeflow-role-tool-access.js";
-import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import {
   CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS,
   renderClaudeCodeAgentText,
@@ -108,7 +108,7 @@ const HOST_VALUE_TEXTS: readonly string[] = Object.freeze(
 );
 
 const CATALOG_TOOL_NAMES: readonly string[] = Object.freeze(
-  WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.map((tool) => tool.name),
+  WAKEFLOW_PUBLIC_TOOLS.map((tool) => tool.name),
 );
 
 function toolTokens(text: string): readonly string[] {

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
@@ -28,7 +28,7 @@ useDisposableDurability();
 async function assertActive(scenario: LifecycleOrderCase): Promise<void> {
   equal(existsSync(path.join(scenario.workspace, scenario.journal)), false);
   equal(existsSync(path.join(scenario.workspace, scenario.demandRoot)), true);
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     demandId: scenario.demandId,
   });

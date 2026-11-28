@@ -3,7 +3,7 @@ import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
   CLAUDE_CODE_TMUX_ASSET_CONTENT,
@@ -14,6 +14,7 @@ import { CLAUDE_CODE_TMUX_ASSET_OPERATION_ID } from "../../../src/hosts/claude-c
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { runGit } from "../../support/git-fixture.js";
+import { CLAUDE_CODE_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { disposableRoot } from "../../support/temp-root.js";
 
 useDisposableDurability();
@@ -39,8 +40,11 @@ async function initialized(t: TestContext) {
   const root = disposableRoot(t, "wakeflow-claude-reconcile-");
   runGit(root, "init", "--quiet");
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
-  const preview = await executeClaudeCodeWakeflowMaintenance({ ...fresh, mode: "preview" });
-  const applied = await executeClaudeCodeWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -63,7 +67,7 @@ function outdate(asset: string, index: string): Readonly<{ assetDigest: string; 
 }
 
 function reconcile(root: string, planDigest?: string) {
-  return executeClaudeCodeWakeflowMaintenance({
+  return MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     request: {},

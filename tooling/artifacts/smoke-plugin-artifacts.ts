@@ -339,13 +339,17 @@ async function expectedToolNames(artifactRoot: string): Promise<readonly string[
   const namespace: unknown = await import(
     pathToFileURL(path.join(artifactRoot, CATALOG_MODULE)).href
   );
-  const catalog = isPlainRecord(namespace) ? namespace.WAKEFLOW_PUBLIC_TOOL_CATALOG : undefined;
-  if (!isPlainRecord(catalog) || !Array.isArray(catalog.tools)) {
+  const tools: unknown = isPlainRecord(namespace) ? namespace.WAKEFLOW_PUBLIC_TOOLS : undefined;
+  if (!Array.isArray(tools)) {
     fail("wakeflow-smoke-catalog", "the artifact exposes no public tool catalog");
   }
-  return catalog.tools
-    .map((tool: unknown) => (isPlainRecord(tool) && typeof tool.name === "string" ? tool.name : ""))
-    .sort(compareCodeUnits);
+  const names = tools.map((tool: unknown) =>
+    isPlainRecord(tool) && typeof tool.name === "string" ? tool.name : null,
+  );
+  if (names.some((name) => name === null)) {
+    fail("wakeflow-smoke-catalog", "the artifact's public tool catalog has an unnamed tool");
+  }
+  return names.filter((name): name is string => name !== null).sort(compareCodeUnits);
 }
 
 async function hookObservationsDirectory(

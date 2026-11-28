@@ -1,17 +1,17 @@
 import {
-  parseTestReviewDecisionRequest,
+  TEST_REVIEW_DECISION_CONTRACT,
   type TargetResultImportResult,
-  type TargetResultReviewInspectionResult,
   type TestReviewDecisionRequest,
   type TestReviewDecisionResult,
 } from "../../../src/capabilities/result-review/contract.js";
+import type { WakeflowTargetResultReviewInspectionResultV1 as TargetResultReviewInspectionResult } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js";
 import {
-  type ExecuteResultReviewOptions,
-  executeTargetResultImportRequest,
-  executeTestReviewDecisionRequest,
-} from "../../../src/capabilities/result-review/service.js";
+  IMPORT_TARGET_RESULT_TOOL,
+  TEST_REVIEW_DECISION_TOOL,
+} from "../../../src/capabilities/result-review/tool.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import type { DeliveryEnvelope } from "../../../src/governance/delivery/delivery-envelope.js";
+import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 import { fixtureRequest } from "../../support/typed-fixture-values.js";
@@ -141,7 +141,7 @@ export async function importFixtureTestResult(
 ): Promise<Readonly<TargetResultImportResult>> {
   const steps =
     options.steps ?? fixture.testStepIds.map((stepId) => passingStep(stepId, fixture.evidence));
-  return executeTargetResultImportRequest(
+  return IMPORT_TARGET_RESULT_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
@@ -170,7 +170,7 @@ export function fixtureTestDecisionRequest(
   expectedStreamRevision: number,
   idempotencyKey = "fixture-test-decision-1",
 ): Readonly<TestReviewDecisionRequest> {
-  return fixtureRequest(parseTestReviewDecisionRequest, {
+  return fixtureRequest(TEST_REVIEW_DECISION_CONTRACT.parseRequest, {
     root: fixture.workspacePath,
     demandId: fixture.demandId,
     idempotencyKey,
@@ -199,12 +199,12 @@ export function fixtureTestDecisionRequest(
 export async function decideFixtureTest(
   fixture: Readonly<ControllerTestReviewDecisionServiceFixture>,
   overrides: Partial<TestReviewDecisionRequest> = {},
-  options: ExecuteResultReviewOptions = {
+  options: CommandExecution = {
     clock: () => TEST_REVIEW_DECIDED_AT,
     uuidFactory: () => TEST_REVIEW_DECISION_UUID,
   },
 ): Promise<Readonly<TestReviewDecisionResult>> {
-  return executeTestReviewDecisionRequest(
+  return TEST_REVIEW_DECISION_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { ...fixture.testDecisionRequest, ...overrides },
     { durability: DISPOSABLE_WORKSPACE_DURABILITY, ...options },

@@ -18,11 +18,8 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
@@ -83,11 +80,14 @@ async function baselineWorkspace(t: TestContext): Promise<string> {
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
   const request = { root, action: "fresh-initialize", request: { selection } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...request, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.mode !== "preview" || preview.planDigest === null) {
     throw new Error("Expected a ready fresh plan.");
   }
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...request,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -165,7 +165,10 @@ async function killAt(
   };
   desired.program.displayName = `Renamed at ${label}`;
   const request = { root, action: "reconfigure", request: { desiredConfig: desired } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...request, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.mode !== "preview" || preview.planDigest === null) {
     throw new Error("Expected a ready reconfigure plan.");
   }
@@ -222,7 +225,7 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
   // 配置非旧即新，从不是半份。
   const current = displayNameOf(run.root);
   ok(current === run.before || current === run.after, `config at ${label}`);
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: run.root });
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: run.root });
   const residues = status.maintenance.residues as readonly {
     readonly operationId: string | null;
     readonly recoverable: boolean;
@@ -232,7 +235,11 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
   if (recoverable?.operationId != null) {
     const operationId = recoverable.operationId;
     const recovered = await step(`recover at ${label}`, () =>
-      executeCodexWakeflowMaintenance({ root: run.root, mode: "recover", operationId }),
+      MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+        root: run.root,
+        mode: "recover",
+        operationId,
+      }),
     );
     equal(recovered.mode, "recover", `recover at ${label}`);
     route = "recover";
@@ -240,7 +247,7 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
     equal(status.next.frontier, "workspace-maintenance", `status at ${label}`);
     const reconcile = { root: run.root, action: "reconcile", request: {} } as const;
     const plan = await step(`reconcile preview at ${label}`, () =>
-      executeCodexWakeflowMaintenance({ ...reconcile, mode: "preview" }),
+      MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, { ...reconcile, mode: "preview" }),
     );
     if (plan.mode !== "preview" || plan.planDigest === null) {
       throw new Error(`reconcile at ${label} is blocked: ${JSON.stringify(plan)}`);
@@ -252,11 +259,15 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
     );
     const planDigest = plan.planDigest;
     await step(`reconcile apply at ${label}`, () =>
-      executeCodexWakeflowMaintenance({ ...reconcile, mode: "apply", planDigest }),
+      MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+        ...reconcile,
+        mode: "apply",
+        planDigest,
+      }),
     );
     route = "reconcile";
   }
-  const settled = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root: run.root });
+  const settled = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: run.root });
   equal(settled.maintenance.protocol, "idle", `protocol after ${route} at ${label}`);
   deepEqual(settled.maintenance.residues, [], `residues after ${route} at ${label}`);
   for (const directory of runtimeDirectories(run.root)) {
@@ -269,7 +280,7 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
   // 原来的请求能再预览出一份就绪的计划；每条收场的路各把它真的再做一遍并做一次严格读（local-layout 门与
   // 上面逐点断言的协议状态出自同一份核心布局检查）。
   const again = await step(`re-preview at ${label}`, () =>
-    executeCodexWakeflowMaintenance({ ...run.request, mode: "preview" }),
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, { ...run.request, mode: "preview" }),
   );
   if (again.mode !== "preview") throw new Error("Expected a preview.");
   equal(again.status, "ready", `re-preview at ${label}: ${again.blockerCodes.join(",")}`);
@@ -278,11 +289,15 @@ async function closeOut(run: Readonly<KilledRun>, label: string): Promise<string
   if (again.planDigest !== null) {
     const planDigest = again.planDigest;
     await step(`re-apply at ${label}`, () =>
-      executeCodexWakeflowMaintenance({ ...run.request, mode: "apply", planDigest }),
+      MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+        ...run.request,
+        mode: "apply",
+        planDigest,
+      }),
     );
   }
   equal(displayNameOf(run.root), run.after, `config after redo at ${label}`);
-  const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root: run.root });
+  const verified = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: run.root });
   equal(
     verified.gates.find((gate) => gate.name === "local-layout")?.status,
     "pass",
@@ -343,7 +358,10 @@ test("首次初始化的 apply 死在协议根还没建好的那几步：什么�
     const selection = createMinimalWakeflowFreshConfigSelection();
     (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
     const fresh = { root, action: "fresh-initialize", request: { selection } } as const;
-    const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...fresh,
+      mode: "preview",
+    });
     if (preview.mode !== "preview" || preview.planDigest === null) {
       throw new Error("Expected a ready fresh plan.");
     }
@@ -369,17 +387,21 @@ test("首次初始化的 apply 死在协议根还没建好的那几步：什么�
     // 什么权威内容都还没写下：没有配置，事务目录里没有 intent，也没有要退役的门。
     equal(existsSync(path.join(root, "wakeflow.config.json")), false, label);
     const again = await step(`fresh re-preview at ${label}`, () =>
-      executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" }),
+      MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, { ...fresh, mode: "preview" }),
     );
     if (again.mode !== "preview" || again.planDigest === null) {
       throw new Error(`fresh-initialize at ${label} is blocked: ${JSON.stringify(again)}`);
     }
     const freshDigest = again.planDigest;
     await step(`fresh re-apply at ${label}`, () =>
-      executeCodexWakeflowMaintenance({ ...fresh, mode: "apply", planDigest: freshDigest }),
+      MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+        ...fresh,
+        mode: "apply",
+        planDigest: freshDigest,
+      }),
     );
     equal(existsSync(path.join(root, "wakeflow.config.json")), true, label);
-    const settled = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
+    const settled = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
     equal(settled.maintenance.protocol, "idle", label);
   }
 });

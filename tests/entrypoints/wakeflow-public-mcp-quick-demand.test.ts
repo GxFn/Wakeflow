@@ -3,14 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { executePrepareDeliveryRequest } from "../../src/capabilities/delivery/service.js";
-import { executeDemandCompletionRequest } from "../../src/capabilities/demand/lifecycle.js";
-import { executeDemandCreationRequest } from "../../src/capabilities/demand/service.js";
-import { executeStatusRequest } from "../../src/capabilities/observation/service.js";
-import { executeBoardInspectionRequest } from "../../src/capabilities/requirement/service.js";
-import { executeTargetTaskPlanningPublicRequest } from "../../src/capabilities/tasking/service.js";
-import { createQuickDemandExecutor } from "../../src/entrypoints/wakeflow-public-mcp-quick-demand.js";
-import { isWakeflowError } from "../../src/kernel/error.js";
+import { COMPLETE_DEMAND_TOOL } from "../../src/capabilities/demand/tool.js";
+import { STATUS_TOOL } from "../../src/capabilities/observation/tool.js";
+import { QUICK_DEMAND_TOOL } from "../../src/entrypoints/wakeflow-public-mcp-quick-demand.js";
+import type { CommandExecution } from "../../src/kernel/command-shell.js";
+import { fail, isWakeflowError } from "../../src/kernel/error.js";
 import {
   cleanupAcceptedDemandCompletionWorkspaceFixture,
   createAcceptedDemandCompletionWorkspaceFixture,
@@ -30,29 +27,43 @@ useDisposableDurability();
  * 2 级（能力，入口层的组合）：快速 Demand（ADR-0029 决定 9，open-items K9，1.4 第 4 段）。一句话加一个仓库：
  * 预览零写并给出生成的两份文档；确认之后一次调用走完发布、认领、规划、准备投递，回来的是可以直接发送的
  * 投递许可。限制是结构性的（工作区空闲、仓库在配置里）；计划与确认的内容不符被拒；原样重放不产生第二份。
+ * 过期制品守卫（裁定 X1、X2）：apply 在请求准入之后整次过一次，之后每一次内层变更之前各过一次。
  */
 
 const CONTEXT = Object.freeze({ signal: new AbortController().signal, writer: null });
 const CONFIRMED_AT = "2026-11-18T08:00:00.000Z";
 
-const quickDemand = createQuickDemandExecutor({
-  inspectBoard: executeBoardInspectionRequest,
-  createDemand: executeDemandCreationRequest,
-  planTargetTask: executeTargetTaskPlanningPublicRequest,
-  prepareDelivery: (value, context) =>
-    executePrepareDeliveryRequest(CODEX_TEST_HOST_RUNTIME, value, { signal: context.signal }),
-});
+function quickDemand(value: unknown, execution: Readonly<CommandExecution> = CONTEXT) {
+  return QUICK_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, value, execution);
+}
+
+/** 第 `after` 次之后开始拒绝的守卫：前几次照常放行，像制品在两步之间被换掉。 */
+function guardFailingAfter(after: number) {
+  const counter = { calls: 0 };
+  const execution: Readonly<CommandExecution> = Object.freeze({
+    ...CONTEXT,
+    beforeMutation: () => {
+      counter.calls += 1;
+      if (counter.calls > after)
+        fail("precondition-failed", "runtime-artifact-outdated", "$runtime");
+    },
+  });
+  return { counter, execution };
+}
 
 type Fixture = Awaited<ReturnType<typeof createAcceptedDemandCompletionWorkspaceFixture>>;
 
 /** 把夹具里那个已接受的 Demand 完成并归档：留下一个窗口都已登记、此刻空闲的工作区。 */
 async function archiveFixtureDemand(fixture: Fixture): Promise<void> {
   const request = { root: fixture.workspacePath, demandId: fixture.demandId };
-  const preview = await executeDemandCompletionRequest({ ...request, mode: "preview" });
+  const preview = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.kind !== "WakeflowDemandCompletionPreview" || preview.planDigest === null) {
     throw new Error("Expected a ready completion preview.");
   }
-  await executeDemandCompletionRequest({
+  await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...request,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -150,6 +161,26 @@ test("预览零写并给出生成的需求包；工作区正忙、仓库不在�
       planDigest: preview.planDigest,
       confirmation: { confirmedAt: CONFIRMED_AT },
     });
+    // 裁定 X1：过期的进程照样预览；apply 先准入请求（缺确认仍是 invalid-request），准入之后整次被守卫拒绝，
+    // 什么都不写。
+    const stale = guardFailingAfter(0);
+    const stalePreview = await quickDemand(quickRequest(fixture), stale.execution);
+    equal(stalePreview.kind, "WakeflowQuickDemandPreview");
+    await rejects(
+      quickDemand(
+        quickRequest(fixture, { mode: "apply", planDigest: preview.planDigest }),
+        stale.execution,
+      ),
+      (error: unknown) => isWakeflowError(error) && error.code === "invalid-request",
+    );
+    equal(stale.counter.calls, 0);
+    await rejects(
+      quickDemand(apply, stale.execution),
+      (error: unknown) => isWakeflowError(error) && error.reason === "runtime-artifact-outdated",
+    );
+    equal(stale.counter.calls, 1);
+    deepEqual(readdirSync(ledger).sort(), packagesBefore);
+
     const applied = await quickDemand(apply, CONTEXT);
     if (applied.kind !== "WakeflowQuickDemandMutation") throw new Error("Expected a mutation.");
     equal(applied.status, "prepared", JSON.stringify(applied.steps));
@@ -200,7 +231,7 @@ test("预览零写并给出生成的需求包；工作区正忙、仓库不在�
       preview.summary.requirement,
     );
     equal(readFileSync(path.join(packageRoot, "landing.md"), "utf8"), preview.summary.landing);
-    const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
+    const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       demandId: applied.demandId ?? "",
     });
@@ -219,6 +250,24 @@ test("预览零写并给出生成的需求包；工作区正忙、仓库不在�
       replayed.steps.map((entry) => entry.status),
       ["current", "current", "idempotent", "idempotent"],
     );
+
+    // 裁定 X2：整次调用与发布（重放）过了守卫，之后制品被换掉。认领沿用已有的 Demand、不写；规划是下一次内层
+    // 变更，被守卫拒绝：停在规划，那一步的拒绝随结果交回，之前的各步照旧。
+    const swapped = guardFailingAfter(2);
+    const stopped = await quickDemand(apply, swapped.execution);
+    if (stopped.kind !== "WakeflowQuickDemandMutation") throw new Error("Expected a mutation.");
+    equal(swapped.counter.calls, 3);
+    equal(stopped.status, "stopped");
+    equal(stopped.stoppedAt, "plan");
+    deepEqual(
+      stopped.steps.map((entry) => [entry.step, entry.status, entry.error?.reason ?? null]),
+      [
+        ["publish", "current", null],
+        ["claim", "current", null],
+        ["plan", "refused", "runtime-artifact-outdated"],
+      ],
+    );
+    equal(stopped.demandId, applied.demandId);
   } finally {
     await cleanupAcceptedDemandCompletionWorkspaceFixture(fixture);
   }

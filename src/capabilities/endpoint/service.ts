@@ -29,10 +29,7 @@ import {
   type PortableResourcePath,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
-import type {
-  RootedDirectory,
-  RootedDirectoryDurability,
-} from "../../foundation/filesystem/rooted-directory.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
 import type { UuidV4Factory } from "../../foundation/identity/uuid-v4.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
@@ -40,8 +37,8 @@ import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
-import { runCommandShell } from "../../kernel/command-shell.js";
+import type { OperationToolSpec } from "../../application/command/tool-definition.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo } from "../../kernel/error.js";
 import {
   isHelperObservationFileReference,
@@ -121,13 +118,9 @@ import {
   type WakeflowWindowRuntimeUnregisteredProjectionEntry,
 } from "../../workspace/window-runtime/wakeflow-window-runtime-unregistered-projection.js";
 import {
-  admitWindowBindingResult,
-  parseWindowBindingRequest,
   WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION,
-  WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
-  type WindowBindingOperation,
+  WINDOW_BINDING_CONTRACT,
   type WindowBindingRequest,
-  type WindowBindingResult,
 } from "./contract.js";
 import {
   type ClosureLiveness,
@@ -158,18 +151,6 @@ import {
  * 的 worktree（相对工作区根的路径）。宿主差异（会话从哪个根启动、worktree 执行根从哪来）是宿主值里选出
  * 传输的行为事实，传输本身只经它的端口到达。
  */
-
-export interface ExecuteWindowBindingOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  /** 测试接缝：固定新绑定的标识；生产不传。 */
-  readonly uuidFactory?: UuidV4Factory;
-  readonly signal?: AbortSignal;
-}
-
-/** 工作声明的恢复门阈值：固定两小时，只作强制释放的门槛，不自动清理（能力卡 2 Q5）。 */
-export { WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS };
 
 const BINDING_MAXIMUM_BYTES = parseByteCount(64 * 1024, "$binding.maximumBytes");
 const BINDING_FILE_MODE = 0o600;
@@ -217,12 +198,6 @@ type MutationDecision = Extract<
   }
 >;
 type MutationDisposition = "registered" | "replayed" | "replaced" | "relocated" | "decommissioned";
-
-interface Envelope {
-  readonly root: string;
-  readonly operation: WindowBindingOperation;
-  readonly windowId: string;
-}
 
 interface EndpointContext {
   readonly root: RootedDirectory;
@@ -315,8 +290,8 @@ function mapBindingStoreError(error: unknown): never {
 async function openContext(
   root: RootedDirectory,
   runtime: Readonly<WakeflowHostRuntime>,
-  envelope: Readonly<Envelope>,
-  options: ExecuteWindowBindingOptions,
+  envelope: Readonly<Pick<WindowBindingRequest, "windowId">>,
+  options: Readonly<CommandExecution>,
 ): Promise<EndpointContext> {
   const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
     ledger: false,
@@ -867,14 +842,14 @@ function claimSummary(claim: Readonly<WorkClaim> | null, expired: boolean) {
   };
 }
 
-function inspectionResult(context: EndpointContext, loaded: LoadedState): WindowBindingResult {
+function inspectionResult(context: EndpointContext, loaded: LoadedState) {
   if (context.window === null || context.intent === null) {
     fail("not-found", "window-unknown", "$request.windowId");
   }
-  return admitWindowBindingResult({
+  return {
     kind: "WakeflowWindowBindingInspection",
     schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
+    tool: WINDOW_BINDING_CONTRACT.name,
     hostId: context.host.hostId,
     windowId: context.window.windowId,
     role: context.window.role,
@@ -910,7 +885,7 @@ function inspectionResult(context: EndpointContext, loaded: LoadedState): Window
       loaded.claim,
       loaded.claimExpired,
     ),
-  });
+  };
 }
 
 async function readBindingSource(context: EndpointContext, ref: PortableResourcePath) {
@@ -1403,11 +1378,11 @@ function mutationResult(
   context: EndpointContext,
   request: Exclude<ResolvedWindowBindingRequest, { readonly operation: "inspect" }>,
   outcome: Readonly<MutationResultInput>,
-): WindowBindingResult {
-  return admitWindowBindingResult({
+) {
+  return {
     kind: "WakeflowWindowBindingMutation",
     schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
+    tool: WINDOW_BINDING_CONTRACT.name,
     hostId: context.host.hostId,
     windowId: request.windowId,
     operation: request.operation,
@@ -1418,7 +1393,7 @@ function mutationResult(
     claim: outcome.claim,
     projection: outcome.projection,
     next: outcome.next,
-  });
+  };
 }
 
 function isObservationFileReference(value: unknown): value is ObservationFileReference {
@@ -1476,17 +1451,14 @@ async function resolveObservationFiles(
     context.signal,
   );
   // 文件里不许再是一个引用：内联之后重新准入的请求必须已经没有引用。
-  const resolved = parseWindowBindingRequest(slot.inline(content));
+  const resolved = WINDOW_BINDING_CONTRACT.parseRequest(slot.inline(content));
   if (observationFileSlot(resolved) !== null) {
     fail("precondition-failed", "observation-file-content", `${slot.path}.file`);
   }
   return resolved as ResolvedWindowBindingRequest;
 }
 
-async function executeOperation(
-  context: EndpointContext,
-  request: ResolvedWindowBindingRequest,
-): Promise<WindowBindingResult> {
+async function executeOperation(context: EndpointContext, request: ResolvedWindowBindingRequest) {
   const loaded = await loadState(
     context,
     request.operation === "register" ||
@@ -1503,10 +1475,7 @@ async function executeOperation(
   );
   if (!decision.accepted) fail(decision.code, decision.reason, decision.path);
   if (decision.operation === "release-claim") {
-    // 声明释放与绑定变更都改变活动投影的事实（pod 的 worktree 回执、窗口身份），提交后重算投影（§13.128）。
-    const claim = await afterMutationRefresh(context.root, context.signal, () =>
-      releaseClaim(context, loaded, request as ReleaseClaimRequest),
-    );
+    const claim = await releaseClaim(context, loaded, request as ReleaseClaimRequest);
     return mutationResult(context, request, {
       disposition: "claim-released",
       binding: loaded.binding,
@@ -1517,9 +1486,7 @@ async function executeOperation(
       next: nextFor(context, loaded.bindings, loaded.binding !== null, null, false),
     });
   }
-  const outcome = await afterMutationRefresh(context.root, context.signal, () =>
-    mutateBinding(context, loaded, request as MutationRequest, decision),
-  );
+  const outcome = await mutateBinding(context, loaded, request as MutationRequest, decision);
   return mutationResult(context, request, {
     disposition: outcome.disposition,
     binding: outcome.binding,
@@ -1537,34 +1504,17 @@ async function executeOperation(
   });
 }
 
-/** 执行一次公共窗口绑定操作。 */
-export async function executeWindowBindingRequest(
-  host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: ExecuteWindowBindingOptions = {},
-): Promise<WindowBindingResult> {
-  return runCommandShell<Envelope, WindowBindingRequest, EndpointContext, WindowBindingResult>(
-    {
-      scope: ({ input }) => (input.operation === "inspect" ? "read" : "shared"),
-      tool: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
-      parseRequest: (raw) => {
-        const parsed = parseWindowBindingRequest(raw);
-        return {
-          envelope: { root: parsed.root, operation: parsed.operation, windowId: parsed.windowId },
-          input: parsed,
-        };
-      },
-      open: (root, envelope) => openContext(root, host, envelope, options),
-      close: async () => {},
-      privateValues: (context) => [context.snapshot.ledgerRoot],
-      // worktree 观察是 git 原文，检出路径必然在工作区根或 home 之下；内核准入要原文，
-      // 回执是私有的，公共结果只回 head / branch / locked（§13.128）。
-      requestPrivacyExemptPaths: ["observation.worktree"],
-    },
-    value,
-    () => {},
-    async (context, binding) =>
-      executeOperation(context, await resolveObservationFiles(context, binding.input)),
-    options,
-  );
-}
+/**
+ * `wakeflow_register_window_binding` 的操作规格；登记在本切片的 `tool.ts`。声明释放与绑定变更都改变活动投影的
+ * 事实（pod 的 worktree 回执、窗口身份），操作工具在提交后重算投影（§13.128）；inspect 只读。
+ */
+export const WINDOW_BINDING_SPEC: OperationToolSpec<WindowBindingRequest, EndpointContext> = {
+  scope: (request) => (request.operation === "inspect" ? "read" : "shared"),
+  // worktree 观察是 git 原文，检出路径必然在工作区根或 home 之下；内核准入要原文，
+  // 回执是私有的，公共结果只回 head / branch / locked（§13.128）。
+  requestPrivacyExemptPaths: ["observation.worktree"],
+  open: (root, request, host, execution) => openContext(root, host, request, execution),
+  privateValues: (context) => [context.snapshot.ledgerRoot],
+  body: async (context, request) =>
+    executeOperation(context, await resolveObservationFiles(context, request)),
+};

@@ -3,17 +3,13 @@ import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-wor
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
-import type {
-  RootedDirectory,
-  RootedDirectoryDurability,
-} from "../../foundation/filesystem/rooted-directory.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import {
   readStableRootResourceTree,
   StableResourceTreeReadError,
   type StableResourceTreeReadResult,
 } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import type { UtcWallClock } from "../../foundation/time/wall-clock.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import {
   closeDemandOperationAuthorityContext,
@@ -42,6 +38,7 @@ import {
 } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
 import { planManagedEvidenceRecordTree } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
@@ -52,12 +49,10 @@ import {
   type PublicationTransactionPhase,
   type PublicationTransactionPlan,
 } from "../../kernel/publication-transaction.js";
-import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
+import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
 import {
-  admitRecordEvidenceResult,
-  parseRecordEvidenceRequest,
+  RECORD_EVIDENCE_CONTRACT,
   WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION,
-  WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME,
   type RecordEvidenceRequest,
   type RecordEvidenceResult,
 } from "./contract.js";
@@ -84,19 +79,10 @@ import { signalOptions } from "../../foundation/node/abort-signal.js";
  * 走同一条路，不另设检查。
  */
 
-export interface ExecuteEvidenceOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  readonly signal?: AbortSignal;
-  /** 本进程的写者戳（C11），由组合根注入并盖在证据记录提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
-}
-
 interface EvidenceSliceContext {
   readonly root: RootedDirectory;
   readonly snapshot: Readonly<WakeflowConfigAuthoritySnapshot>;
-  readonly options: ExecuteEvidenceOptions;
+  readonly options: Readonly<CommandExecution>;
 }
 
 interface EvidencePlan {
@@ -144,7 +130,7 @@ function envelopeOf(
 
 async function openContext(
   root: RootedDirectory,
-  options: ExecuteEvidenceOptions,
+  options: Readonly<CommandExecution>,
 ): Promise<EvidenceSliceContext> {
   const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
     ledger: false,
@@ -596,12 +582,12 @@ function assembleResult(
 ): RecordEvidenceResult {
   const base = {
     schemaVersion: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME,
+    tool: RECORD_EVIDENCE_CONTRACT.name,
     next,
   };
   if (phase.mode === "preview") {
     const plan = phase.planned.plan;
-    return admitRecordEvidenceResult({
+    return RECORD_EVIDENCE_CONTRACT.admitResult({
       kind: "WakeflowRecordEvidencePreview",
       ...base,
       mode: "preview",
@@ -612,7 +598,7 @@ function assembleResult(
       plan: plan === null ? null : evidencePlanSummary(plan.capturePlan, plan.recorded !== null),
     });
   }
-  return admitRecordEvidenceResult({
+  return RECORD_EVIDENCE_CONTRACT.admitResult({
     kind: "WakeflowRecordEvidenceMutation",
     ...base,
     mode: phase.mode,
@@ -624,8 +610,9 @@ function assembleResult(
 
 /** 执行一次 `wakeflow_record_evidence`。 */
 export async function executeRecordEvidenceRequest(
+  _host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecuteEvidenceOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<RecordEvidenceResult> {
   return runPublicationTransaction<
     RecordEvidenceRequest,
@@ -638,9 +625,9 @@ export async function executeRecordEvidenceRequest(
     {
       mutationScope: "shared",
       directApply: true,
-      tool: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME,
+      tool: RECORD_EVIDENCE_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseRecordEvidenceRequest(raw);
+        const request = RECORD_EVIDENCE_CONTRACT.parseRequest(raw);
         return { envelope: envelopeOf(request), input: request };
       },
       open: (root) => openContext(root, options),

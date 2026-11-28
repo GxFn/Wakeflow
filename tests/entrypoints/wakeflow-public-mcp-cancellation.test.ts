@@ -1,9 +1,14 @@
 import { equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
-import { executeClaudeCodeWakeflowMaintenance } from "../../src/entrypoints/claude-code-wakeflow-maintenance.js";
-import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
-import { executeCodexWakeflowMaintenance } from "../../src/entrypoints/codex-wakeflow-maintenance.js";
-import { createCodexWakeflowMcpServer } from "../../src/entrypoints/codex-wakeflow-mcp.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../src/capabilities/workspace/tool.js";
+import {
+  CLAUDE_CODE_HOST_RUNTIME,
+  createClaudeCodeWakeflowMcpServer,
+} from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
+import {
+  CODEX_HOST_RUNTIME,
+  createCodexWakeflowMcpServer,
+} from "../../src/entrypoints/codex-wakeflow-mcp.js";
 import { filesystemMutation } from "../../src/foundation/filesystem/filesystem-mutation.js";
 import {
   acquireKernelFileLock,
@@ -25,9 +30,9 @@ import { connectWakeflowMcpServerForTest } from "./wakeflow-public-mcp-server.fi
 
 useDisposableDurability();
 
-for (const [host, createServer, maintain] of [
-  ["codex", createCodexWakeflowMcpServer, executeCodexWakeflowMaintenance],
-  ["claude-code", createClaudeCodeWakeflowMcpServer, executeClaudeCodeWakeflowMaintenance],
+for (const [host, createServer, runtime] of [
+  ["codex", createCodexWakeflowMcpServer, CODEX_HOST_RUNTIME],
+  ["claude-code", createClaudeCodeWakeflowMcpServer, CLAUDE_CODE_HOST_RUNTIME],
 ] as const) {
   test(`${host} MCP 的真实取消通知中止 claim 锁等待，释放锁后也不提交`, {
     timeout: 20_000,
@@ -104,7 +109,8 @@ for (const [host, createServer, maintain] of [
       equal(state?.state.revision, 1);
       equal(state?.digest, fixture.initialClaimStateDigest);
       await rejects(
-        maintain(
+        MAINTAIN_WORKSPACE_TOOL.run(
+          runtime,
           {
             root: fixture.workspacePath,
             mode: "preview",

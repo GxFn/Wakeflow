@@ -1,6 +1,6 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
-import { VERIFY_TOOL_REGISTRATION } from "../../../src/capabilities/observation/contract.js";
+import { VERIFY_CONTRACT } from "../../../src/capabilities/observation/contract.js";
 import {
   capStatusList,
   type DemandRecoveryAction,
@@ -1735,7 +1735,7 @@ test("verify 的公共描述与门集合同步：门数的数词与每个门的�
   const gates = deriveWorkspaceGates(healthyFacts());
   const word = GATE_COUNT_WORDS[gates.length];
   equal(typeof word, "string", `no number word for ${gates.length} gates`);
-  const description = VERIFY_TOOL_REGISTRATION.description;
+  const description = VERIFY_CONTRACT.description;
   equal(description.includes(`${word} gates`), true, description);
   // 门名是 kebab-case，描述用自然语言：逐门核对其词干都出现（config authority、runtime artifact …）。
   for (const gate of gates) {

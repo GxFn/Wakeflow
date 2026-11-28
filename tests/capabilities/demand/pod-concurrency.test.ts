@@ -2,8 +2,8 @@ import { equal } from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { executeDemandCreationRequest } from "../../../src/capabilities/demand/service.js";
-import { executePodRequest } from "../../../src/capabilities/pod/service.js";
+import { CREATE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { POD_TOOL } from "../../../src/capabilities/pod/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
@@ -33,7 +33,7 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
     const waiting = Promise.withResolvers<void>();
     let secondArmed = false;
     let firstPaused = false;
-    let first: ReturnType<typeof executeDemandCreationRequest> | undefined;
+    let first: ReturnType<typeof CREATE_DEMAND_TOOL.run> | undefined;
     try {
       await publishPendingPackage(
         fixture.workspaceRoot,
@@ -52,13 +52,13 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
       let extraPod: string | undefined;
       if (scenario !== "same-pod") {
         const intent = { kind: "create", name: "parallel", idempotencyKey: "parallel-test" };
-        const preview = await executePodRequest(CODEX_TEST_HOST_RUNTIME, {
+        const preview = await POD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
           root,
           mode: "preview",
           intent,
         });
         if (preview.kind !== "WakeflowPodPreview") throw new Error("Expected pod preview.");
-        const result = await executePodRequest(CODEX_TEST_HOST_RUNTIME, {
+        const result = await POD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
           root,
           mode: "apply",
           intent,
@@ -75,7 +75,7 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
         demand: demandEventSourcingPublicationAuthoredDemand(),
         ...(scenario === "close" ? { podId: extraPod } : {}),
       };
-      const firstPreview = await executeDemandCreationRequest(firstRequest);
+      const firstPreview = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, firstRequest);
       if (firstPreview.kind !== "WakeflowDemandCreationPreview")
         throw new Error("Expected creation preview.");
       const secondRequest = {
@@ -85,13 +85,13 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
         demand: demandEventSourcingPublicationAuthoredDemand(),
         ...(scenario === "different-pods" ? { podId: extraPod } : {}),
       };
-      const secondPreview = await executeDemandCreationRequest(secondRequest);
+      const secondPreview = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, secondRequest);
       if (secondPreview.kind !== "WakeflowDemandCreationPreview")
         throw new Error("Expected second preview.");
       const closeIntent = { kind: "close", podId: extraPod, branches: [] };
       const closePreview =
         scenario === "close"
-          ? await executePodRequest(CODEX_TEST_HOST_RUNTIME, {
+          ? await POD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
               root,
               mode: "preview",
               intent: closeIntent,
@@ -124,7 +124,7 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
           return handle;
         },
       );
-      first = executeDemandCreationRequest({
+      first = CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
         ...firstRequest,
         mode: "apply",
         planDigest: firstPreview.planDigest,
@@ -138,14 +138,14 @@ for (const scenario of ["same-pod", "different-pods", "close"] as const) {
       secondArmed = true;
       const second = (
         scenario === "close"
-          ? executePodRequest(CODEX_TEST_HOST_RUNTIME, {
+          ? POD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
               root,
               mode: "apply",
               intent: closeIntent,
               planDigest:
                 closePreview?.kind === "WakeflowPodPreview" ? closePreview.planDigest : null,
             })
-          : executeDemandCreationRequest({
+          : CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
               ...secondRequest,
               mode: "apply",
               planDigest: secondPreview.planDigest,

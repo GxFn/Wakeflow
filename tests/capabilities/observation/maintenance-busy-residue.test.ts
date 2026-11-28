@@ -5,8 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { withWorkspaceLock } from "../../../src/kernel/workspace-locks.js";
@@ -36,7 +36,7 @@ async function initializedWorkspace(t: TestContext): Promise<string> {
   }
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
-  const preview = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "preview",
@@ -45,7 +45,7 @@ async function initializedWorkspace(t: TestContext): Promise<string> {
   if (preview.mode !== "preview" || preview.planDigest === null) {
     throw new Error("Expected a ready Fresh plan.");
   }
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "apply",
@@ -56,7 +56,7 @@ async function initializedWorkspace(t: TestContext): Promise<string> {
 }
 
 async function residuesOf(root: string) {
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
   return {
     protocol: status.maintenance.protocol,
     residues: status.maintenance.residues.map((residue) => ({ ...residue })),

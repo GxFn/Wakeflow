@@ -4,8 +4,8 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -41,7 +41,7 @@ async function launchArguments(
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = ledgerRoot;
   (selection as Record<string, unknown>).hosts = hosts;
-  const preview = await executeClaudeCodeWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "preview",
@@ -49,7 +49,7 @@ async function launchArguments(
   });
   if (preview.mode !== "preview" || preview.planDigest === null)
     throw new Error("Expected a ready Fresh plan.");
-  await executeClaudeCodeWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "apply",
@@ -58,7 +58,7 @@ async function launchArguments(
   });
   const intent = (preview.launchIntents as unknown as readonly { windowId: string }[])[0];
   if (intent === undefined) throw new Error("Expected a launch intent.");
-  const inspected = await executeWindowBindingRequest(
+  const inspected = await WINDOW_BINDING_TOOL.run(
     CLAUDE_CODE_TEST_HOST_RUNTIME,
     { root, operation: "inspect", windowId: intent.windowId },
     { clock: () => parseUtcInstant("2026-09-26T10:00:00.000Z") },

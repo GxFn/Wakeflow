@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { executeDemandCancellationRequest } from "../../../src/capabilities/demand/lifecycle.js";
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
+import { CANCEL_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
@@ -69,7 +69,7 @@ test("完成的 recover 等锁期间日志已被收尾、Demand 已续接：拿�
   equal(existsSync(path.join(scenario.workspace, scenario.journal)), false, "日志被写回来了");
   deepEqual(currentNames(scenario, ".retire-"), []);
   equal(await claimStatus(scenario), "claimed");
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     demandId: scenario.demandId,
   });
@@ -95,7 +95,7 @@ test("续接的 recover 等锁期间日志已被收尾、Demand 又被取消：�
 
   await recoverContinuation(scenario);
   const reason = "The continuation is no longer wanted.";
-  const preview = await executeDemandCancellationRequest({
+  const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "preview",
     demandId: scenario.demandId,
@@ -103,7 +103,7 @@ test("续接的 recover 等锁期间日志已被收尾、Demand 又被取消：�
   });
   if (preview.kind !== "WakeflowDemandCancellationPreview") throw new Error("Expected a preview.");
   if (preview.planDigest === null) throw new Error(preview.blockers.join(","));
-  const cancelled = await executeDemandCancellationRequest({
+  const cancelled = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "apply",
     demandId: scenario.demandId,

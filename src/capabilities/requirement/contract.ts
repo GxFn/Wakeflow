@@ -2,10 +2,7 @@ import {
   WAKEFLOW_BOARD_INSPECTION_REQUEST_SCHEMA,
   type WakeflowBoardInspectionRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-board-inspection-request.generated.js";
-import {
-  WAKEFLOW_BOARD_INSPECTION_RESULT_SCHEMA,
-  type WakeflowBoardInspectionResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-board-inspection-result.generated.js";
+import { WAKEFLOW_BOARD_INSPECTION_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-board-inspection-result.generated.js";
 import {
   WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA,
   type WakeflowRequirementPublicationRequestV1,
@@ -14,10 +11,7 @@ import {
   WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA,
   type WakeflowRequirementPublicationResultV1,
 } from "../../contracts/generated/entrypoints/wakeflow-requirement-publication-result.generated.js";
-import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
-import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { fail } from "../../kernel/error.js";
-import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
+import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
  * Wakeflow Capabilities / Requirement：需求包的公共合同（能力卡 3，ADR-0011）。
@@ -26,94 +20,31 @@ import type { WakeflowToolCatalogEntry } from "../../kernel/tool-registry.js";
  * preview、apply、recover）与 `wakeflow_inspect_board`（读：list、package）。
  */
 
-export const WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME =
-  "wakeflow_publish_requirement" as const;
-export const WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME = "wakeflow_inspect_board" as const;
 export const WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION = 1 as const;
 
 export type RequirementPublicationRequest = Readonly<WakeflowRequirementPublicationRequestV1>;
 export type RequirementPublicationResult = Readonly<WakeflowRequirementPublicationResultV1>;
 export type BoardInspectionRequest = Readonly<WakeflowBoardInspectionRequestV1>;
-export type BoardInspectionResult = Readonly<WakeflowBoardInspectionResultV1>;
 
-const validatePublicationRequest = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA,
-);
-const validatePublicationResult = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA,
-);
-const validateBoardRequest = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_BOARD_INSPECTION_REQUEST_SCHEMA,
-);
-const validateBoardResult = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_BOARD_INSPECTION_RESULT_SCHEMA,
-);
-
-export function parseRequirementPublicationRequest(
-  value: JsonValue,
-): RequirementPublicationRequest {
-  const result = validatePublicationRequest(value);
-  if (!result.ok)
-    fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
-      details: { schema: result.detail },
-    });
-  return result.value;
-}
-
-export function admitRequirementPublicationResult(value: unknown): RequirementPublicationResult {
-  const result = validatePublicationResult(parseJsonValue(value, "$result"));
-  if (!result.ok) fail("output-boundary", "result-schema", `$result${result.path.slice(1)}`);
-  return result.value;
-}
-
-export function parseBoardInspectionRequest(value: JsonValue): BoardInspectionRequest {
-  const result = validateBoardRequest(value);
-  if (!result.ok)
-    fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
-      details: { schema: result.detail },
-    });
-  return result.value;
-}
-
-export function admitBoardInspectionResult(value: unknown): BoardInspectionResult {
-  const result = validateBoardResult(parseJsonValue(value, "$result"));
-  if (!result.ok) fail("output-boundary", "result-schema", `$result${result.path.slice(1)}`);
-  return result.value;
-}
-
-/** 本切片在公共工具登记表里的两个条目；目录只汇总。 */
-export const REQUIREMENT_PUBLICATION_TOOL_REGISTRATION = Object.freeze({
-  name: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-  slice: "requirement",
-  shape: "effect",
-  executor: "publishRequirement",
+/** 本切片两个工具的合同；登记在 `tool.ts`，请求与结果的类型从两份 Schema 推出。 */
+export const PUBLISH_REQUIREMENT_CONTRACT = wakeflowToolContract({
+  name: "wakeflow_publish_requirement",
   title: "Publish Wakeflow Requirement Package",
   description:
     "Publish one requirement package as the single handoff. publish: preview reads requirement.md, landing.md, and text attachments from the Design surface, checks the required sections for the demand type, scans privacy, and returns the one-page summary the user confirms (confirmation point 1); apply writes the immutable ledger record and puts a pending or parked row on the board in one call; recover re-derives the board row from that record by operationId (the requirementId). activate and withdraw move a package on the board with CAS. Wakeflow never creates a Demand here.",
+  shape: "effect",
+  destructive: true,
   requestSchema: WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA,
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: true,
-    idempotentHint: true,
-    openWorldHint: false,
-  },
-} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
+});
 
-export const BOARD_INSPECTION_TOOL_REGISTRATION = Object.freeze({
-  name: WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
-  slice: "requirement",
-  shape: "read",
-  executor: "inspectBoard",
+export const INSPECT_BOARD_CONTRACT = wakeflowToolContract({
+  name: "wakeflow_inspect_board",
   title: "Inspect Wakeflow Requirement Board",
   description:
     "Read the requirement board: list returns published packages sorted by priority, publish time, and id with their claim status and counts per status; package returns one package's claim state plus its record header, member digests, and section anchors for planning references. Reads only; never claims.",
+  shape: "read",
+  destructive: false,
   requestSchema: WAKEFLOW_BOARD_INSPECTION_REQUEST_SCHEMA,
   resultSchema: WAKEFLOW_BOARD_INSPECTION_RESULT_SCHEMA,
-  annotations: {
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false,
-  },
-} as const) satisfies Readonly<WakeflowToolCatalogEntry>;
+});

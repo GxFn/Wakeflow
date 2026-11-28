@@ -1,15 +1,11 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 
-import type {
-  TargetResultReviewInspectionResult,
-  TestReviewDecisionRequest,
-} from "../../../src/capabilities/result-review/contract.js";
-import {
-  type ExecuteResultReviewOptions,
-  executeTestReviewDecisionRequest,
-} from "../../../src/capabilities/result-review/service.js";
+import type { TestReviewDecisionRequest } from "../../../src/capabilities/result-review/contract.js";
+import { TEST_REVIEW_DECISION_TOOL } from "../../../src/capabilities/result-review/tool.js";
+import type { WakeflowTargetResultReviewInspectionResultV1 as TargetResultReviewInspectionResult } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
   cleanupTestDeliveryWorkspaceFixture,
@@ -56,7 +52,7 @@ function at(time: string): UtcInstant {
   return parseUtcInstant(`2026-08-29T${time}.000Z`);
 }
 
-function decisionOptions(clock: UtcInstant, uuid: string): ExecuteResultReviewOptions {
+function decisionOptions(clock: UtcInstant, uuid: string): CommandExecution {
   return { clock: () => clock, uuidFactory: () => uuid };
 }
 
@@ -83,7 +79,7 @@ const RERUN_JUDGMENT: Pick<
 };
 
 function decide(request: Readonly<TestReviewDecisionRequest>, uuid: string) {
-  return executeTestReviewDecisionRequest(
+  return TEST_REVIEW_DECISION_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     request,
     decisionOptions(TEST_REVIEW_DECIDED_AT, uuid),

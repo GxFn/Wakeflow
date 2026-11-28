@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME } from "../../src/capabilities/delivery/contract.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME } from "../../src/capabilities/workspace/maintain-workspace.js";
+import { PREPARE_DELIVERY_CONTRACT } from "../../src/capabilities/delivery/contract.js";
+import { MAINTAIN_WORKSPACE_CONTRACT } from "../../src/capabilities/workspace/contract.js";
 import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../src/configuration/wakeflow-config-document.js";
 import { WAKEFLOW_ROLE_TOOL_ACCESS } from "../../src/contracts/vocabulary/wakeflow-role-tool-access.js";
@@ -15,13 +15,14 @@ import {
   resolveWakeflowListedRole,
   type WakeflowWindowExecutionRoot,
 } from "../../src/entrypoints/wakeflow-caller-role-gate.js";
-import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import { claudeCodeWindowExecutionPlacement } from "../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWindowExecutionPlacement } from "../../src/hosts/codex/codex-window-launch-instructions.js";
 import { fail, isWakeflowError } from "../../src/kernel/error.js";
 import { compileWakeflowWindowLaunchIntents } from "../../src/workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { createMinimalWakeflowConfig } from "../configuration/wakeflow-config.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../support/host-runtimes.js";
 import {
   connectWakeflowMcpServerForTest,
   connectWakeflowMcpTestClient,
@@ -36,7 +37,7 @@ import {
  * 的配置与一个目录多种角色都照常放行——以及它在公共 MCP 入口里的位置：先于任何执行器与 beforeMutation。
  */
 
-const TOOLS = WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.map((tool) => tool.name);
+const TOOLS = WAKEFLOW_PUBLIC_TOOLS.map((tool) => tool.name);
 
 interface Fixture {
   readonly parent: string;
@@ -112,13 +113,13 @@ test("每个角色的执行根只拿得到归属表里的工具：产品、Desig
       role,
     );
     await rejects(
-      gate(WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME, { root: current.root }),
+      gate(PREPARE_DELIVERY_CONTRACT.name, { root: current.root }),
       (error: unknown) => {
         if (!isWakeflowError(error)) return false;
         equal(error.code, "precondition-failed");
         equal(error.reason, "tool-not-for-role");
         equal(error.path, "$caller");
-        deepEqual(error.details, { role, tool: WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME });
+        deepEqual(error.details, { role, tool: PREPARE_DELIVERY_CONTRACT.name });
         return true;
       },
     );
@@ -146,13 +147,13 @@ test("认不出就不收窄：工作区根、无关目录、读不出的配置�
     executionRoots: claudeExecutionRoots,
   });
   // 请求没有根、根不是绝对路径、根不存在、根里没有配置：那是工具自己要报的错，门不抢着拒绝。
-  await product(WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME, {});
-  await product(WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME, null);
-  await product(WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME, { root: "workspace" });
-  await product(WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME, {
+  await product(PREPARE_DELIVERY_CONTRACT.name, {});
+  await product(PREPARE_DELIVERY_CONTRACT.name, null);
+  await product(PREPARE_DELIVERY_CONTRACT.name, { root: "workspace" });
+  await product(PREPARE_DELIVERY_CONTRACT.name, {
     root: path.join(current.parent, "missing"),
   });
-  await product(WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME, { root: current.elsewhere });
+  await product(PREPARE_DELIVERY_CONTRACT.name, { root: current.elsewhere });
   // 宿主给不出执行根（抛错）时同样不收窄。
   const broken = createWakeflowCallerRoleGate({
     cwd: current.product,
@@ -234,25 +235,39 @@ test("公共 MCP 入口先过这道门：被拒的调用拿到带角色与工具
   let executed = 0;
   let guarded = 0;
   const seen: string[] = [];
-  const client = await connectWakeflowMcpTestClient(t, {
-    executeMaintenance: async () => {
-      executed += 1;
-      throw new Error("the maintenance executor must not run for a refused call");
+  const client = await connectWakeflowMcpTestClient(
+    t,
+    {
+      wakeflow_maintain_workspace: async () => {
+        executed += 1;
+        throw new Error("the maintenance tool must not run for a refused call");
+      },
     },
-    beforeMutation: () => {
-      guarded += 1;
+    {
+      // 过期制品守卫随执行选项交给工具；被拒的调用连工具都到不了。
+      runtime: Object.freeze({
+        ...CODEX_TEST_HOST_RUNTIME,
+        artifact: Object.freeze({
+          version: null,
+          manifestDigest: null,
+          readCurrentManifestDigest: () => null,
+          assertUnchanged: () => {
+            guarded += 1;
+          },
+        }),
+      }),
+      // 测试替身：把每次调用当作产品窗口发来的，按同一张归属表、同一个错误形状拒绝。
+      authorizeCall: async (tool, request) => {
+        seen.push(`${tool}:${(request as { root: string }).root}`);
+        if (WAKEFLOW_ROLE_TOOL_ACCESS.product.some((name) => name === tool)) return;
+        fail("precondition-failed", "tool-not-for-role", "$caller", {
+          details: { role: "product", tool },
+        });
+      },
     },
-    // 测试替身：把每次调用当作产品窗口发来的，按同一张归属表、同一个错误形状拒绝。
-    authorizeCall: async (tool, request) => {
-      seen.push(`${tool}:${(request as { root: string }).root}`);
-      if (WAKEFLOW_ROLE_TOOL_ACCESS.product.some((name) => name === tool)) return;
-      fail("precondition-failed", "tool-not-for-role", "$caller", {
-        details: { role: "product", tool },
-      });
-    },
-  });
+  );
   const refused = await client.callTool({
-    name: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
+    name: MAINTAIN_WORKSPACE_CONTRACT.name,
     arguments: {
       root: "/workspace/private-gate",
       action: "reconcile",
@@ -264,7 +279,7 @@ test("公共 MCP 入口先过这道门：被拒的调用拿到带角色与工具
   deepEqual(JSON.parse(wakeflowMcpTextContent(refused)), {
     error: {
       code: "precondition-failed",
-      details: { role: "product", tool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME },
+      details: { role: "product", tool: MAINTAIN_WORKSPACE_CONTRACT.name },
       path: "$caller",
       reason: "tool-not-for-role",
       retryable: false,
@@ -272,11 +287,11 @@ test("公共 MCP 入口先过这道门：被拒的调用拿到带角色与工具
     kind: "WakeflowMcpError",
     schemaVersion: 1,
     status: "error",
-    tool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
+    tool: MAINTAIN_WORKSPACE_CONTRACT.name,
   });
   equal(executed, 0);
   equal(guarded, 0, "a refused call never reaches beforeMutation");
-  deepEqual(seen, [`${WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME}:/workspace/private-gate`]);
+  deepEqual(seen, [`${MAINTAIN_WORKSPACE_CONTRACT.name}:/workspace/private-gate`]);
 });
 
 test("按角色的工具子集（ADR-0029）：启动时从工作目录认出角色，产品、Design、Test 窗口的目录只列归属表里的工具；工作区根、无关目录、Codex 的根启动与两个工作区说法不一都列全部", async (t) => {

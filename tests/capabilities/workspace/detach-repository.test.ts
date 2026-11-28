@@ -3,9 +3,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executePodRequest } from "../../../src/capabilities/pod/service.js";
+import { POD_TOOL } from "../../../src/capabilities/pod/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
@@ -68,7 +68,7 @@ function projectionPath(fixture: DetachFixture, windowId: string): string {
 }
 
 async function preview(root: string, repositoryId: string) {
-  const result = await executeCodexWakeflowMaintenance({
+  const result = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "detach-repository",
     mode: "preview",
@@ -121,7 +121,7 @@ test("detach-repository：preview 零写给出三类步骤，apply 删块、退�
   deepEqual(readFileSync(agents), agentsBefore, "preview must not write");
   equal(JSON.stringify(previewed).includes(fixture.base), false);
 
-  const applied = await executeCodexWakeflowMaintenance({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     action: "detach-repository",
     mode: "apply",
@@ -152,7 +152,7 @@ test("detach-repository：preview 零写给出三类步骤，apply 删块、退�
 
   // 同一摘要不再可用；已离开配置的仓库是 unknown；最后一个仓库不能单独分离。
   await rejects(
-    executeCodexWakeflowMaintenance({
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.root,
       action: "detach-repository",
       mode: "apply",
@@ -198,7 +198,7 @@ test("detach-repository：正文未知的托管块阻塞 detach-unknown-managed-
 
 test("detach-repository 与 detach-workspace：含该仓库检出的 worktree pod 未关闭即 detach-pod-open:<podId>", async (t: TestContext) => {
   const fixture = await createDetachFixture(t);
-  const podPreview = await executePodRequest(
+  const podPreview = await POD_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
@@ -210,7 +210,7 @@ test("detach-repository 与 detach-workspace：含该仓库检出的 worktree po
   if (podPreview.kind !== "WakeflowPodPreview" || podPreview.planDigest === null) {
     throw new Error("Expected a ready pod preview.");
   }
-  const created = await executePodRequest(
+  const created = await POD_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.root,
@@ -226,7 +226,7 @@ test("detach-repository 与 detach-workspace：含该仓库检出的 worktree po
   const repository = await preview(fixture.root, fixture.repositoryA);
   equal(repository.status, "blocked");
   deepEqual([...repository.blockerCodes], [blocker]);
-  const workspace = await executeCodexWakeflowMaintenance({
+  const workspace = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: fixture.root,
     action: "detach-workspace",
     mode: "preview",
@@ -245,7 +245,7 @@ test("detach-repository 与 detach-workspace：有该仓库目标的活动 Deman
     const repository = await preview(fixture.workspacePath, PLANNING_REPOSITORY_ID);
     equal(repository.status, "blocked");
     equal(repository.blockerCodes.includes(blocker), true, repository.blockerCodes.join(","));
-    const workspace = await executeCodexWakeflowMaintenance({
+    const workspace = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       action: "detach-workspace",
       mode: "preview",
@@ -261,7 +261,7 @@ test("detach-repository 与 detach-workspace：有该仓库目标的活动 Deman
 test("detach-repository 的请求体缺 repositoryId 在边界拒绝", async (t: TestContext) => {
   const fixture = await createDetachFixture(t);
   await rejects(
-    executeCodexWakeflowMaintenance({
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.root,
       action: "detach-repository",
       mode: "preview",
@@ -270,7 +270,7 @@ test("detach-repository 的请求体缺 repositoryId 在边界拒绝", async (t:
     wakeflowFailure("invalid-request", "repository-id-required", "$request.request.repositoryId"),
   );
   await rejects(
-    executeCodexWakeflowMaintenance({
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.root,
       action: "detach-repository",
       mode: "preview",

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { executeDemandCreationRequest } from "../../../src/capabilities/demand/service.js";
+import { CREATE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
@@ -16,6 +16,7 @@ import {
   PUBLICATION_RECORDED_AT,
   PUBLICATION_REQUIREMENT_ID,
 } from "../demand/demand-event-sourcing-publication-service.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 export const EVIDENCE_REPOSITORY_ID = parseWakeflowDurableIdOfKind(
   "repository_22222222-2222-4222-8222-222222222222",
@@ -54,14 +55,16 @@ export async function createManagedEvidenceCapturePlanningWorkspaceFixture(): Pr
       requirementId: PUBLICATION_REQUIREMENT_ID,
       demand: demandEventSourcingPublicationAuthoredDemand(),
     };
-    const preview = await executeDemandCreationRequest(
+    const preview = await CREATE_DEMAND_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { ...demandRequest, mode: "preview" },
       { clock: () => PUBLICATION_RECORDED_AT },
     );
     if (preview.kind !== "WakeflowDemandCreationPreview" || preview.planDigest === null) {
       throw new Error("Expected a ready Demand creation plan.");
     }
-    const created = await executeDemandCreationRequest(
+    const created = await CREATE_DEMAND_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { ...demandRequest, mode: "apply", planDigest: preview.planDigest },
       { clock: () => PUBLICATION_RECORDED_AT },
     );

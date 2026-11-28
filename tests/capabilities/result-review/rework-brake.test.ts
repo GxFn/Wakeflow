@@ -1,14 +1,12 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 
-import { executeDemandContinuationRequest } from "../../../src/capabilities/demand/lifecycle.js";
-import type { TargetResultReviewInspectionResult } from "../../../src/capabilities/result-review/contract.js";
-import {
-  type ExecuteResultReviewOptions,
-  executeImplementationReviewDecisionRequest,
-} from "../../../src/capabilities/result-review/service.js";
+import { CONTINUE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import type { WakeflowTargetResultReviewInspectionResultV1 } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js";
+import { IMPLEMENTATION_REVIEW_DECISION_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { DEMAND_REWORK_ESCALATION_THRESHOLD } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { deliverFixtureTarget } from "../../governance/delivery/delivery-workspace.fixture.js";
 import { implementationReviewJudgmentWire } from "../../governance/review/controller-implementation-review-decision.fixture.js";
@@ -48,7 +46,7 @@ function at(time: string): UtcInstant {
   return parseUtcInstant(`2026-08-29T${time}.000Z`);
 }
 
-function decisionOptions(clock: UtcInstant, uuid: string): ExecuteResultReviewOptions {
+function decisionOptions(clock: UtcInstant, uuid: string): CommandExecution {
   return { clock: () => clock, uuidFactory: () => uuid };
 }
 
@@ -59,7 +57,10 @@ async function reworkRound(
   expectedStreamRevision: number,
   times: Readonly<{ reportedAt: string; stoppedAt: string; inspectedAt: string }>,
 ): Promise<
-  Readonly<{ inspection: Readonly<TargetResultReviewInspectionResult>; streamRevision: number }>
+  Readonly<{
+    inspection: Readonly<WakeflowTargetResultReviewInspectionResultV1>;
+    streamRevision: number;
+  }>
 > {
   const redelivered = await deliverFixtureTarget(
     fixture,
@@ -117,7 +118,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
       "blocked",
       "escalate",
     ]);
-    const secondRework = await executeImplementationReviewDecisionRequest(
+    const secondRework = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       fixtureImplementationDecisionRequest(
         fixture,
@@ -144,7 +145,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
       "escalate",
     ]);
     await rejects(
-      executeImplementationReviewDecisionRequest(
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         fixtureImplementationDecisionRequest(
           fixture,
@@ -159,7 +160,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
     );
 
     // Controller 改记 escalate：目标落 escalated，Demand 等用户；回答前任何决定都不能记录。
-    const escalated = await executeImplementationReviewDecisionRequest(
+    const escalated = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       fixtureImplementationDecisionRequest(
         fixture,
@@ -192,7 +193,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
       text: "Accept the current result with the recorded residual risks.",
       chosenOption: "Accept the current result with the recorded residual risks.",
     };
-    const preview = await executeDemandContinuationRequest({
+    const preview = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       mode: "preview",
       demandId: fixture.demandId,
@@ -202,7 +203,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
     if (preview.kind !== "WakeflowDemandContinuationPreview" || preview.planDigest === null) {
       throw new Error("Expected a ready decision plan.");
     }
-    const recorded = await executeDemandContinuationRequest({
+    const recorded = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       mode: "apply",
       demandId: fixture.demandId,
@@ -229,7 +230,7 @@ test("第三次 rework 被 rework-brake 拒绝，允许集去掉 rework；Contro
       "blocked",
       "escalate",
     ]);
-    const accepted = await executeImplementationReviewDecisionRequest(
+    const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       {
         ...fixtureImplementationDecisionRequest(

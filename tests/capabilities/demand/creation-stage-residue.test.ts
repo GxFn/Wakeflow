@@ -3,7 +3,7 @@ import { existsSync, linkSync, readdirSync, realpathSync, writeFileSync } from "
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executeDemandCreationRequest } from "../../../src/capabilities/demand/service.js";
+import { CREATE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
@@ -25,6 +25,7 @@ import {
   demandEventSourcingPublicationAuthoredDemand,
 } from "../../governance/demand/demand-event-sourcing-publication-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -63,7 +64,10 @@ async function creationCase(t: TestContext): Promise<CreationCase> {
     requirementId: fixture.requirementId,
     demand: demandEventSourcingPublicationAuthoredDemand(),
   };
-  const preview = await executeDemandCreationRequest({ ...request, mode: "preview" });
+  const preview = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (
     preview.kind !== "WakeflowDemandCreationPreview" ||
     preview.planDigest === null ||
@@ -81,7 +85,7 @@ async function creationCase(t: TestContext): Promise<CreationCase> {
 }
 
 function apply(scenario: CreationCase) {
-  return executeDemandCreationRequest({
+  return CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...scenario.request,
     mode: "apply",
     planDigest: scenario.planDigest,
@@ -89,7 +93,7 @@ function apply(scenario: CreationCase) {
 }
 
 function recover(scenario: CreationCase) {
-  return executeDemandCreationRequest({
+  return CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.request.root,
     mode: "recover",
     operationId: scenario.demandId,

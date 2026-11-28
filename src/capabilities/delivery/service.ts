@@ -5,17 +5,14 @@ import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-erro
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
-import type {
-  RootedDirectory,
-  RootedDirectoryDurability,
-} from "../../foundation/filesystem/rooted-directory.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import {
   parseUtcInstant,
   type UtcInstant,
   UtcInstantError,
 } from "../../foundation/time/utc-instant.js";
-import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import {
   computeDeliveryPromptDigest,
@@ -99,9 +96,8 @@ import {
   runAppendCommand,
   UNOBSERVED_STREAM_REVISION,
 } from "../../kernel/append-command.js";
-import { parsePublicRequestJson } from "../../kernel/command-shell.js";
+import { type CommandExecution, parsePublicRequestJson } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
-import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
   type HelperObservationFileReference,
   readHelperObservationFile,
@@ -133,22 +129,16 @@ import {
   type WakeflowWindowRoute,
 } from "../../workspace/host/wakeflow-window-route.js";
 import {
-  admitPrepareDeliveryResult,
-  admitRearmDeliveryResult,
-  admitRecordDeliveryOutcomeResult,
+  PREPARE_DELIVERY_CONTRACT,
   type PrepareDeliveryRequest,
   type PrepareDeliveryResult,
-  parsePrepareDeliveryRequest,
-  parseRearmDeliveryRequest,
-  parseRecordDeliveryOutcomeRequest,
+  REARM_DELIVERY_CONTRACT,
+  RECORD_DELIVERY_OUTCOME_CONTRACT,
   type RearmDeliveryRequest,
   type RearmDeliveryResult,
   type RecordDeliveryOutcomeRequest,
   type RecordDeliveryOutcomeResult,
   WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,
-  WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
-  WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
-  WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
 } from "./contract.js";
 import {
   deriveClaimBlocker,
@@ -179,21 +169,12 @@ import {
  * rearm：同信封新声明新代际。宿主效果始终由 Agent 执行；原始句柄只以摘要出现。
  */
 
-export interface ExecuteDeliveryOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  readonly signal?: AbortSignal;
-  /** 本进程的写者戳（C11），由组合根注入并盖在投递切片追加的提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
-}
-
 interface SliceContext {
   readonly workspaceRoot: RootedDirectory;
   readonly authority: Readonly<DemandOperationAuthorityContext>;
   /** 这个工作区对本宿主的看法（ADR-0025 D1）：打开上下文时按配置解析一次，之后只读它。 */
   readonly host: Readonly<WakeflowHostView>;
-  readonly options: ExecuteDeliveryOptions;
+  readonly options: Readonly<CommandExecution>;
 }
 
 type DeliveryBearingTarget = Exclude<
@@ -360,7 +341,7 @@ function failOutcome(error: unknown): never {
   failRecord(error, "$request.deliveryId");
 }
 
-function nowFrom(options: ExecuteDeliveryOptions): UtcInstant {
+function nowFrom(options: Readonly<CommandExecution>): UtcInstant {
   return readUtcWallClock(options.clock);
 }
 
@@ -379,7 +360,7 @@ async function openContext(
   workspaceRoot: RootedDirectory,
   envelope: Readonly<AppendCommandEnvelope>,
   runtime: Readonly<WakeflowHostRuntime>,
-  options: ExecuteDeliveryOptions,
+  options: Readonly<CommandExecution>,
 ): Promise<SliceContext> {
   try {
     const authority = await openDemandOperationAuthorityContext(
@@ -533,7 +514,7 @@ async function appendCommand(
   repository: DemandEventSourcingRepository,
   command: Readonly<DemandEventSourcingCommand>,
   binding: Readonly<AppendCommandBinding>,
-  options: Readonly<Pick<ExecuteDeliveryOptions, "signal" | "writer">>,
+  options: Readonly<Pick<CommandExecution, "signal" | "writer">>,
 ): Promise<Readonly<DemandEventSourcingCommandResult>> {
   try {
     return await executeDemandEventSourcingCommand(repository, command, {
@@ -1507,9 +1488,9 @@ function prepareResult(
   outcome: PermitOutcome,
   nextProjection: Readonly<NextProjection>,
 ): PrepareDeliveryResult {
-  return admitPrepareDeliveryResult({
+  return PREPARE_DELIVERY_CONTRACT.admitResult({
     kind: "WakeflowPrepareDeliveryResult",
-    tool: WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
+    tool: PREPARE_DELIVERY_CONTRACT.name,
     status: outcome.commandResult.disposition,
     ...permitBody(envelope, outcome, nextProjection),
   });
@@ -1576,9 +1557,9 @@ function rearmResult(
 ): RearmDeliveryResult {
   const status = outcome.commandResult.disposition === "committed" ? "rearmed" : "idempotent";
   if (isCallbackPermit(outcome)) {
-    return admitRearmDeliveryResult({
+    return REARM_DELIVERY_CONTRACT.admitResult({
       kind: "WakeflowRearmDeliveryResult",
-      tool: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
+      tool: REARM_DELIVERY_CONTRACT.name,
       status,
       rearm: {
         kind: "callback",
@@ -1588,9 +1569,9 @@ function rearmResult(
       ...callbackPermitBody(envelope, outcome, nextProjection),
     });
   }
-  return admitRearmDeliveryResult({
+  return REARM_DELIVERY_CONTRACT.admitResult({
     kind: "WakeflowRearmDeliveryResult",
-    tool: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
+    tool: REARM_DELIVERY_CONTRACT.name,
     status,
     rearm: {
       kind: "target",
@@ -1605,13 +1586,13 @@ function rearmResult(
 export async function executePrepareDeliveryRequest(
   host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecuteDeliveryOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<PrepareDeliveryResult> {
   return runAppendCommand<PrepareInput, SliceContext, PermitOutcome, PrepareDeliveryResult>(
     {
-      tool: WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
+      tool: PREPARE_DELIVERY_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parsePrepareDeliveryRequest(raw);
+        const request = PREPARE_DELIVERY_CONTRACT.parseRequest(raw);
         return Object.freeze({
           envelope: Object.freeze({
             root: request.root,
@@ -1790,7 +1771,7 @@ async function resolveOutcomeObservation(
   try {
     // 拼成的是一份新的请求值（已准入的其余成员加文件内容）：按公共请求再准入一次，
     // 同一个被动解析、同一份 Schema。
-    admitted = parseRecordDeliveryOutcomeRequest(
+    admitted = RECORD_DELIVERY_OUTCOME_CONTRACT.parseRequest(
       parsePublicRequestJson({ ...observation.rest, ...content }),
     );
   } catch (error: unknown) {
@@ -2219,10 +2200,10 @@ function outcomeResult(
   const blockers = [...nextProjection.blockers];
   if (outcome.outcome.disposition === "indeterminate") blockers.push("landing-evidence-missing");
   blockers.push(...outcome.windowBlockers);
-  return admitRecordDeliveryOutcomeResult({
+  return RECORD_DELIVERY_OUTCOME_CONTRACT.admitResult({
     kind: "WakeflowRecordDeliveryOutcomeResult",
     schemaVersion: WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+    tool: RECORD_DELIVERY_OUTCOME_CONTRACT.name,
     status: commandResult.disposition === "committed" ? "recorded" : "idempotent",
     demandId: envelope.demandId,
     outcome: {
@@ -2252,7 +2233,7 @@ function outcomeResult(
 export async function executeRecordDeliveryOutcomeRequest(
   host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecuteDeliveryOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<RecordDeliveryOutcomeResult> {
   return runAppendCommand<
     OutcomeRequestInput,
@@ -2261,9 +2242,9 @@ export async function executeRecordDeliveryOutcomeRequest(
     RecordDeliveryOutcomeResult
   >(
     {
-      tool: WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+      tool: RECORD_DELIVERY_OUTCOME_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseRecordDeliveryOutcomeRequest(raw);
+        const request = RECORD_DELIVERY_OUTCOME_CONTRACT.parseRequest(raw);
         return Object.freeze({
           envelope: Object.freeze({
             root: request.root,
@@ -2542,13 +2523,13 @@ async function executeRearm(
 export async function executeRearmDeliveryRequest(
   host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecuteDeliveryOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<RearmDeliveryResult> {
   return runAppendCommand<RearmInput, SliceContext, RearmOutcome, RearmDeliveryResult>(
     {
-      tool: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
+      tool: REARM_DELIVERY_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseRearmDeliveryRequest(raw);
+        const request = REARM_DELIVERY_CONTRACT.parseRequest(raw);
         return Object.freeze({
           envelope: Object.freeze({
             root: request.root,

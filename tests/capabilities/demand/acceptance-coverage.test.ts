@@ -1,13 +1,7 @@
 import { equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
-import {
-  executeDemandCancellationRequest,
-  executeDemandCompletionRequest,
-} from "../../../src/capabilities/demand/lifecycle.js";
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
+import { CANCEL_DEMAND_TOOL, COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { FIXTURE_REQUIREMENT_MARKDOWN } from "../../governance/ledger/requirement-package.fixture.js";
 import {
@@ -49,7 +43,7 @@ test("真实环境：测试合同没有覆盖全部标准时在规划阶段就�
         error.details?.blocker === "test-contract-uncovered:ac-3",
     );
     // 没有写入：下一次规划仍从同一修订开始，Demand 仍可用完整合同继续。
-    const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, {
+    const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
     });
@@ -71,18 +65,20 @@ test("十条标准只接受 ac-1 不能完成；严格核验显示缺口，取�
   });
   try {
     const request = { root: fixture.workspacePath, demandId: fixture.demandId, mode: "preview" };
-    const completion = await executeDemandCompletionRequest(request, { durability: "none" });
+    const completion = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, {
+      durability: "none",
+    });
     if (completion.kind !== "WakeflowDemandCompletionPreview") throw new Error("Expected preview.");
     equal(completion.status, "blocked");
     equal(completion.blockers.includes("verify:requirement-coverage:fail"), true);
-    const verification = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, {
+    const verification = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       demandId: fixture.demandId,
     });
     const wire = JSON.stringify(verification);
     equal(wire.includes("requirement-coverage"), true);
     equal(wire.includes("uncovered:9:ac-2,ac-3,ac-4,ac-5,ac-6,ac-7,ac-8,ac-9,ac-10"), true);
-    const cancellation = await executeDemandCancellationRequest({
+    const cancellation = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       ...request,
       reason: "Withdraw incomplete test requirement",
     });
@@ -101,10 +97,13 @@ test("逐条接受全部标准后仍能完成并归档，未改变历史事件�
   });
   try {
     const request = { root: fixture.workspacePath, demandId: fixture.demandId, mode: "preview" };
-    const preview = await executeDemandCompletionRequest(request, { durability: "none" });
+    const preview = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, {
+      durability: "none",
+    });
     if (preview.kind !== "WakeflowDemandCompletionPreview") throw new Error("Expected preview.");
     equal(preview.status, "ready");
-    const completed = await executeDemandCompletionRequest(
+    const completed = await COMPLETE_DEMAND_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       {
         ...request,
         mode: "apply",

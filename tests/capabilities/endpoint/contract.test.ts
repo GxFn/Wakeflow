@@ -1,7 +1,7 @@
 import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseWindowBindingRequest } from "../../../src/capabilities/endpoint/contract.js";
+import { WINDOW_BINDING_CONTRACT } from "../../../src/capabilities/endpoint/contract.js";
 import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 
@@ -31,7 +31,7 @@ const DESKTOP_OBSERVATION = Object.freeze({
 
 /** 请求先过命令外壳做的那次被动 JSON 解析，合同只接 JSON 值（R13）。 */
 function parse(request: unknown) {
-  return parseWindowBindingRequest(parseJsonValue(request, "$request"));
+  return WINDOW_BINDING_CONTRACT.parseRequest(parseJsonValue(request, "$request"));
 }
 
 /** 拒绝的 `code/reason`、路径与 Schema 令牌。 */

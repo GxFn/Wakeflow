@@ -12,20 +12,20 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
-import { executePodRequest } from "../../../src/capabilities/pod/service.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { POD_TOOL } from "../../../src/capabilities/pod/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
+import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { runGit } from "../../support/git-fixture.js";
-import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
+import {
+  CLAUDE_CODE_TEST_HOST_RUNTIME,
+  CODEX_TEST_HOST_RUNTIME,
+} from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -64,7 +64,7 @@ interface Fixture {
 /** 已初始化的工作区与兄弟目录：ProductA 在配置里，ProductB 是还不在配置里的 Git 仓库，另有一个普通目录。 */
 async function fixture(
   t: TestContext,
-  maintain: typeof executeCodexWakeflowMaintenance = executeCodexWakeflowMaintenance,
+  host: Readonly<WakeflowHostRuntime> = CODEX_TEST_HOST_RUNTIME,
 ): Promise<Fixture> {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-reconfigure-add-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -80,7 +80,7 @@ async function fixture(
   git(root, "init", "--quiet");
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
-  const preview = await maintain({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(host, {
     root,
     action: "fresh-initialize",
     mode: "preview",
@@ -89,7 +89,7 @@ async function fixture(
   if (preview.mode !== "preview" || preview.planDigest === null) {
     throw new Error("Expected a ready Fresh plan.");
   }
-  await maintain({
+  await MAINTAIN_WORKSPACE_TOOL.run(host, {
     root,
     action: "fresh-initialize",
     mode: "apply",
@@ -144,9 +144,9 @@ function withAddedRepository(
 async function previewReconfigure(
   root: string,
   desiredConfig: ConfigDocument,
-  maintain: typeof executeCodexWakeflowMaintenance = executeCodexWakeflowMaintenance,
+  host: Readonly<WakeflowHostRuntime> = CODEX_TEST_HOST_RUNTIME,
 ) {
-  const preview = await maintain({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(host, {
     root,
     action: "reconfigure",
     mode: "preview",
@@ -185,7 +185,7 @@ test("reconfigure 新增产品仓库与它的 primary pod 窗口：preview 零�
   equal(configText(root), beforeConfig);
   equal(JSON.stringify(preview).includes(base), false);
 
-  const applied = await executeCodexWakeflowMaintenance({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconfigure",
     mode: "apply",
@@ -204,7 +204,7 @@ test("reconfigure 新增产品仓库与它的 primary pod 窗口：preview 零�
   );
 
   // 新窗口在 status 里是未登记的 primary pod 窗口，下一步指向它的登记；投影随事务写好，门全过。
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
   const added = status.windows.find((window) => window.windowId === NEW_WINDOW_ID);
   equal(added?.identity, "unregistered");
   equal(added?.projection, "current");
@@ -215,7 +215,7 @@ test("reconfigure 新增产品仓库与它的 primary pod 窗口：preview 零�
     ),
     true,
   );
-  const verify = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
+  const verify = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
   deepEqual(
     verify.gates
       .filter((gate) => gate.status !== "pass")
@@ -224,7 +224,7 @@ test("reconfigure 新增产品仓库与它的 primary pod 窗口：preview 零�
   );
 
   // 事务之后没有漂移：reconcile 的 preview 就绪且零步骤。
-  const reconcile = await executeCodexWakeflowMaintenance({
+  const reconcile = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",
@@ -299,7 +299,7 @@ test("reconfigure 新增仓库的根必须在且是 Git 仓库；给已有仓库
 
   // 有 worktree pod 时：那个 pod 也要为新仓库带产品窗口与 worktree 意图，只给 primary pod 加不成立。
   const intent = { kind: "create", name: "feature-x", idempotencyKey: "pod-1" } as const;
-  const podPreview = await executePodRequest(
+  const podPreview = await POD_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { root, mode: "preview", intent },
     CLOCK,
@@ -307,7 +307,7 @@ test("reconfigure 新增仓库的根必须在且是 Git 仓库；给已有仓库
   if (podPreview.kind !== "WakeflowPodPreview" || podPreview.planDigest === null) {
     throw new Error("Expected a ready pod preview.");
   }
-  await executePodRequest(
+  await POD_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { root, mode: "apply", intent, planDigest: podPreview.planDigest },
     CLOCK,
@@ -333,11 +333,11 @@ const REPOSITORY_BLOCK =
 async function applyReconfigure(
   root: string,
   desiredConfig: ConfigDocument,
-  maintain: typeof executeCodexWakeflowMaintenance = executeCodexWakeflowMaintenance,
+  host: Readonly<WakeflowHostRuntime> = CODEX_TEST_HOST_RUNTIME,
 ): Promise<string> {
-  const preview = await previewReconfigure(root, desiredConfig, maintain);
+  const preview = await previewReconfigure(root, desiredConfig, host);
   equal(preview.status, "ready", JSON.stringify(preview.blockerCodes));
-  const applied = await maintain({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(host, {
     root,
     action: "reconfigure",
     mode: "apply",
@@ -358,7 +358,7 @@ test("reconfigure 新增 managed-block 仓库：apply 把 Wakeflow 托管块写�
   equal(instruction.includes(REPOSITORY_BLOCK), true);
   equal(instruction.includes("## Wakeflow Repository Instructions"), true);
 
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root }, CLOCK);
   const existing = current.topology.windows.filter((window) => window.role === "product");
   equal(existing.length > 0, true);
   for (const window of existing) {
@@ -370,10 +370,10 @@ test("reconfigure 新增 managed-block 仓库：apply 把 Wakeflow 托管块写�
 test("reconfigure 新增 managed-block 仓库在 Claude Code 宿主：托管块写进新仓库的 CLAUDE.md（§13.130）", {
   timeout: 180_000,
 }, async (t) => {
-  const maintain = executeClaudeCodeWakeflowMaintenance;
-  const { base, root } = await fixture(t, maintain);
+  const host = CLAUDE_CODE_TEST_HOST_RUNTIME;
+  const { base, root } = await fixture(t, host);
   const desired = withAddedRepository(readConfig(root), { instructionManagement: "managed-block" });
-  equal(await applyReconfigure(root, desired, maintain), "completed");
+  equal(await applyReconfigure(root, desired, host), "completed");
   const instruction = readFileSync(path.join(base, "ProductB", "CLAUDE.md"), "utf8");
   equal(instruction.includes(REPOSITORY_BLOCK), true);
 });

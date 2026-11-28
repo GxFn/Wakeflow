@@ -14,20 +14,22 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { MAINTAIN_WORKSPACE_TOOL } from "../../src/capabilities/workspace/tool.js";
 import { compileWakeflowFreshConfigSelection } from "../../src/configuration/wakeflow-fresh-config-selection.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../src/entrypoints/claude-code-wakeflow-maintenance.js";
-import { executeCodexWakeflowMaintenance } from "../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { CLAUDE_CODE_HOST_RUNTIME } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
+import { CODEX_HOST_RUNTIME } from "../../src/entrypoints/codex-wakeflow-mcp.js";
 import { parseSha256Digest } from "../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import { CLAUDE_CODE_STATUSLINE_ASSET_REF } from "../../src/hosts/claude-code/claude-code-statusline-asset.js";
 import { CLAUDE_CODE_TMUX_ASSET_REF } from "../../src/hosts/claude-code/claude-code-tmux-asset.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
-import { previewCodexMaintenanceExecution } from "../../src/hosts/codex/codex-maintenance-execution.js";
+import { codexMaintenanceCapability } from "../../src/hosts/codex/codex-maintenance-capability.js";
 import { codexWorkspaceHostResourceProfile } from "../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../src/kernel/error.js";
 import { WORK_CLAIMS_ROOT_REF } from "../../src/kernel/layout.js";
 import { createWakeflowMaintenanceExecutionIntent } from "../../src/workspace/maintenance/wakeflow-maintenance-execution-intent.js";
 import { publishWakeflowMaintenanceExecutionIntent } from "../../src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
+import { previewWakeflowMaintenanceExecution } from "../../src/workspace/maintenance/wakeflow-maintenance-execution-preview.js";
 import { withWakeflowMaintenanceGate } from "../../src/workspace/maintenance/wakeflow-maintenance-gate.js";
 import { parseWakeflowMaintenanceOperationId } from "../../src/workspace/maintenance/wakeflow-maintenance-operation-id.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../configuration/wakeflow-fresh-config-selection.fixture.js";
@@ -66,7 +68,7 @@ async function codexFreshExecutionPlan(
 ) {
   const rooted = await RootedDirectory.open(absoluteRoot);
   try {
-    return await previewCodexMaintenanceExecution(
+    return await previewWakeflowMaintenanceExecution(
       rooted,
       Object.freeze({
         action: "fresh-initialize" as const,
@@ -79,6 +81,7 @@ async function codexFreshExecutionPlan(
           claudeCodeWorkspaceHostResourceProfile,
         ]),
       }),
+      codexMaintenanceCapability,
     );
   } finally {
     await rooted.close();
@@ -94,7 +97,7 @@ test("Codex public entrypoint completes Fresh preview/apply and a no-op reconcil
   const before = readdirSync(root).sort();
   // apply 必须重发同一请求：同一 selection 才能重算出同一计划摘要。
   const selected = selection();
-  const preview = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "preview",
@@ -114,7 +117,7 @@ test("Codex public entrypoint completes Fresh preview/apply and a no-op reconcil
     throw new Error("Expected a ready public plan digest.");
   }
 
-  const applied = await executeCodexWakeflowMaintenance({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "apply",
@@ -134,7 +137,7 @@ test("Codex public entrypoint completes Fresh preview/apply and a no-op reconcil
   equal(statSync(claimRoot).mode & 0o777, 0o700);
   equal(JSON.stringify(applied).includes(root), false);
 
-  const reconcile = await executeCodexWakeflowMaintenance({
+  const reconcile = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",
@@ -146,7 +149,7 @@ test("Codex public entrypoint completes Fresh preview/apply and a no-op reconcil
   if (reconcile.planDigest === null) {
     throw new Error("Expected a ready reconcile plan digest.");
   }
-  const reconciled = await executeCodexWakeflowMaintenance({
+  const reconciled = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -163,7 +166,7 @@ test("Codex public entrypoint completes Fresh preview/apply and a no-op reconcil
 test("Claude entrypoint contributes settings and its plan digest is rejected by Codex", async (t) => {
   const root = await fixture(t, "claude");
   const selected = selection();
-  const preview = await executeClaudeCodeWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "preview",
@@ -192,7 +195,7 @@ test("Claude entrypoint contributes settings and its plan digest is rejected by 
 
   let caught: unknown;
   try {
-    await executeCodexWakeflowMaintenance({
+    await MAINTAIN_WORKSPACE_TOOL.run(CODEX_HOST_RUNTIME, {
       root,
       action: "fresh-initialize",
       mode: "apply",
@@ -214,7 +217,7 @@ test("Claude entrypoint contributes settings and its plan digest is rejected by 
 test("没有步骤或只重装私有资产的 reconcile 归 Controller 自己应用；计划里还有用户文件的步骤时仍由用户确认（1.3.0 终验，用户裁决 2026-11-15；零步的一条 2026-11-25）", async (t) => {
   const root = await fixture(t, "claude-assets");
   const selected = selection();
-  const fresh = await executeClaudeCodeWakeflowMaintenance({
+  const fresh = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "preview",
@@ -223,7 +226,7 @@ test("没有步骤或只重装私有资产的 reconcile 归 Controller 自己应
   // 首次初始化改的是用户的目录：用户确认。
   equal(fresh.next.owner, "user");
   if (fresh.planDigest === null) throw new Error("Expected a ready fresh plan.");
-  await executeClaudeCodeWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_HOST_RUNTIME, {
     root,
     action: "fresh-initialize",
     mode: "apply",
@@ -231,7 +234,7 @@ test("没有步骤或只重装私有资产的 reconcile 归 Controller 自己应
     planDigest: fresh.planDigest,
   });
   const previewReconcile = async () => {
-    const preview = await executeClaudeCodeWakeflowMaintenance({
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_HOST_RUNTIME, {
       root,
       action: "reconcile",
       mode: "preview",
@@ -286,7 +289,7 @@ test("没有步骤或只重装私有资产的 reconcile 归 Controller 自己应
 test("Public recovery consumes only an operation ID and its private intent", async (t) => {
   const absoluteRoot = await fixture(t, "recover");
   const selected = selection();
-  const preview = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_HOST_RUNTIME, {
     root: absoluteRoot,
     action: "fresh-initialize",
     mode: "preview",
@@ -341,7 +344,7 @@ test("Public recovery consumes only an operation ID and its private intent", asy
     await rooted.close();
   }
 
-  const recovered = await executeCodexWakeflowMaintenance({
+  const recovered = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_HOST_RUNTIME, {
     root: absoluteRoot,
     mode: "recover",
     operationId: RECOVERY_OPERATION_ID,
@@ -358,7 +361,7 @@ test("Public recovery consumes only an operation ID and its private intent", asy
 test("被中断的维护事务是另一版制品写的（open-items B8）：本构建读不了它的意图时，恢复以 maintenance-recovery-artifact-mismatch 说出那一版；写者戳相同或没有戳时仍是 intent", async (t) => {
   const absoluteRoot = await fixture(t, "recover-other-build");
   const selected = selection();
-  const preview = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_HOST_RUNTIME, {
     root: absoluteRoot,
     action: "fresh-initialize",
     mode: "preview",
@@ -441,7 +444,8 @@ test("被中断的维护事务是另一版制品写的（open-items B8）：本�
   };
   const recover = async (writer: typeof thisBuild | null) => {
     try {
-      await executeCodexWakeflowMaintenance(
+      await MAINTAIN_WORKSPACE_TOOL.run(
+        CODEX_HOST_RUNTIME,
         { root: absoluteRoot, mode: "recover", operationId: RECOVERY_OPERATION_ID },
         { writer },
       );

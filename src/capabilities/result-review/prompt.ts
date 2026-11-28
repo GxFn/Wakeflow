@@ -3,7 +3,7 @@ import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { renderMarkdownJsonStringLiteral } from "../../foundation/text/markdown-json-string-literal.js";
 import { fail } from "../../kernel/error.js";
 import { renderPromptPermitIdLine } from "../../kernel/prompt-digest.js";
-import { WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME } from "./contract.js";
+import { INSPECT_TARGET_RESULT_REVIEW_CONTRACT } from "./contract.js";
 
 /**
  * Wakeflow Capabilities / Result Review：wake-controller 回调 prompt（ADR-0012 D1，§13.87 D1）。
@@ -181,7 +181,7 @@ export function renderWakeControllerPrompt(input: Readonly<WakeControllerPromptI
     ]),
     ...section(labels.next, [
       labels.nextInstruction,
-      `- tool: ${WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME}`,
+      `- tool: ${INSPECT_TARGET_RESULT_REVIEW_CONTRACT.name}`,
       `- demandId: ${input.demandId}`,
       `- targetTaskId: ${target.targetTaskId}`,
       renderPromptPermitIdLine(input.callbackId),

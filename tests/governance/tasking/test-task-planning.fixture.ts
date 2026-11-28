@@ -1,11 +1,10 @@
 import type { TargetTaskPlanningResult } from "../../../src/capabilities/tasking/contract.js";
-import {
-  type ExecuteTargetTaskPlanningOptions,
-  executeTargetTaskPlanningPublicRequest,
-} from "../../../src/capabilities/tasking/service.js";
+import { PLAN_TARGET_TASK_TOOL } from "../../../src/capabilities/tasking/tool.js";
 import type { WakeflowTargetTaskPlanningRequestV1 } from "../../../src/contracts/generated/entrypoints/wakeflow-target-task-planning-request.generated.js";
 import type { Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import type { CommandExecution } from "../../../src/kernel/command-shell.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 import {
   type AcceptedDemandCompletionWorkspaceFixture,
@@ -136,9 +135,10 @@ export async function planFixtureTestTask(
     readonly idempotencyKey?: string;
     readonly taskPackage?: Partial<TestTaskPackageRequest>;
   }> = {},
-  options: ExecuteTargetTaskPlanningOptions = { clock: () => TEST_TASK_PACKAGE_CREATED_AT },
+  options: CommandExecution = { clock: () => TEST_TASK_PACKAGE_CREATED_AT },
 ): Promise<TargetTaskPlanningResult> {
-  return executeTargetTaskPlanningPublicRequest(
+  return PLAN_TARGET_TASK_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.testTaskRequest.demandId,

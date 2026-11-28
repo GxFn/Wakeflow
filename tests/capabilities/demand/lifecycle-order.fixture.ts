@@ -4,9 +4,9 @@ import path from "node:path";
 import type { TestContext } from "node:test";
 
 import {
-  executeDemandCompletionRequest,
-  executeDemandContinuationRequest,
-} from "../../../src/capabilities/demand/lifecycle.js";
+  COMPLETE_DEMAND_TOOL,
+  CONTINUE_DEMAND_TOOL,
+} from "../../../src/capabilities/demand/tool.js";
 import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedResourceParentHandle } from "../../../src/foundation/filesystem/rooted-resource-parent-handle.js";
@@ -22,6 +22,7 @@ import {
   createAcceptedDemandCompletionWorkspaceFixture,
 } from "../../governance/lifecycle/demand-completion-service.fixture.js";
 import { PLANNING_REQUIREMENT_ID } from "../../governance/tasking/target-task-planning-service.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 /**
  * 生命周期事务的顺序记录（1.4.1 段 1b 的"沿用之前先落盘"各测试共用）：按发生的先后记下改名、删树、
@@ -262,7 +263,7 @@ export function currentNames(scenario: LifecycleOrderCase, prefix: string): read
 }
 
 export async function applyCompletion(scenario: LifecycleOrderCase) {
-  const completed = await executeDemandCompletionRequest({
+  const completed = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "apply",
     demandId: scenario.demandId,
@@ -275,7 +276,7 @@ export async function applyCompletion(scenario: LifecycleOrderCase) {
 /** complete recover；返回这一次 recover 期间的事件。 */
 export async function recoverCompletion(scenario: LifecycleOrderCase): Promise<readonly string[]> {
   const start = scenario.events.length;
-  const recovered = await executeDemandCompletionRequest({
+  const recovered = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "recover",
     operationId: scenario.demandId,
@@ -296,10 +297,13 @@ export async function applyContinuation(scenario: LifecycleOrderCase) {
     action: "continue",
     continuation: CONTINUATION,
   } as const;
-  const preview = await executeDemandContinuationRequest({ ...request, mode: "preview" });
+  const preview = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.kind !== "WakeflowDemandContinuationPreview") throw new Error("Expected a preview.");
   if (preview.planDigest === null) throw new Error(preview.blockers.join(","));
-  const continued = await executeDemandContinuationRequest({
+  const continued = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...request,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -314,7 +318,7 @@ export async function recoverContinuation(
   scenario: LifecycleOrderCase,
 ): Promise<readonly string[]> {
   const start = scenario.events.length;
-  const recovered = await executeDemandContinuationRequest({
+  const recovered = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "recover",
     operationId: scenario.demandId,

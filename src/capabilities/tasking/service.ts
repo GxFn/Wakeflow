@@ -3,10 +3,7 @@ import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-erro
 import { ModuleError } from "../../foundation/error/module-error.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
-import type {
-  RootedDirectory,
-  RootedDirectoryDurability,
-} from "../../foundation/filesystem/rooted-directory.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
@@ -15,7 +12,6 @@ import {
   type UtcInstant,
   UtcInstantError,
 } from "../../foundation/time/utc-instant.js";
-import type { UtcWallClock } from "../../foundation/time/wall-clock.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import {
   closeDemandOperationAuthorityContext,
@@ -67,17 +63,16 @@ import {
   runAppendCommand,
   UNOBSERVED_STREAM_REVISION,
 } from "../../kernel/append-command.js";
-import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import type { NextProjection } from "../../kernel/next-projection.js";
+import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
 import {
-  admitTargetTaskPlanningResult,
-  parseTargetTaskPlanningRequest,
+  PLAN_TARGET_TASK_CONTRACT,
   type TargetTaskPlanningRequest,
   type TargetTaskPlanningResult,
   WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION,
-  WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
 } from "./contract.js";
 import {
   deriveAnchorReferenceBlockers,
@@ -107,15 +102,6 @@ import {
  * 派生测试窗口、环境成员、实现基线与 retest 谱系的授权身份（能力卡 5 修订 5.2）。
  */
 
-export interface ExecuteTargetTaskPlanningOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  readonly signal?: AbortSignal;
-  /** 本进程的写者戳（C11），由组合根注入并盖在规划提交上；省略或 null 即不盖戳。 */
-  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
-}
-
 type ImplementationRequest = Extract<
   TargetTaskPlanningRequest["taskPackage"],
   { readonly workType: "implementation" }
@@ -130,7 +116,7 @@ interface SliceInput {
 interface SliceContext {
   readonly workspaceRoot: RootedDirectory;
   readonly authority: Readonly<DemandOperationAuthorityContext>;
-  readonly options: ExecuteTargetTaskPlanningOptions;
+  readonly options: Readonly<CommandExecution>;
 }
 
 interface SliceOutcome {
@@ -732,10 +718,10 @@ function assembleResult(
   const projectionRef: PortableResourcePath = parsePortableResourcePath(
     `${demandFinalRootRef(taskPackage.demandId)}/${projection.projection.source.resourcePath}`,
   );
-  return admitTargetTaskPlanningResult({
+  return PLAN_TARGET_TASK_CONTRACT.admitResult({
     kind: "WakeflowTargetTaskPlanningResult",
     schemaVersion: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    tool: PLAN_TARGET_TASK_CONTRACT.name,
     status: commandResult.disposition,
     demandId: envelope.demandId,
     event: {
@@ -773,16 +759,17 @@ function planReviewConfirmedAt(request: TargetTaskPlanningRequest): UtcInstant |
   }
 }
 
-/** 执行一次 `wakeflow_plan_target_task`。 */
+/** 执行一次 `wakeflow_plan_target_task`；规划不需要宿主，参数只为与每个登记的运行同形。 */
 export async function executeTargetTaskPlanningPublicRequest(
+  _host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecuteTargetTaskPlanningOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<TargetTaskPlanningResult> {
   return runAppendCommand<SliceInput, SliceContext, SliceOutcome, TargetTaskPlanningResult>(
     {
-      tool: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+      tool: PLAN_TARGET_TASK_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseTargetTaskPlanningRequest(raw);
+        const request = PLAN_TARGET_TASK_CONTRACT.parseRequest(raw);
         return Object.freeze({
           envelope: Object.freeze({
             root: request.root,

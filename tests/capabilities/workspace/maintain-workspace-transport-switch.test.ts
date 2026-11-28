@@ -3,15 +3,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../../src/configuration/wakeflow-config-document.js";
 import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
-import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import type { JsonValue } from "../../../src/foundation/data/json-value.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -76,11 +73,14 @@ async function tmuxWorkspace(t: TestContext): Promise<{
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
   const fresh = { root, action: "fresh-initialize", request: { selection } } as const;
-  const preview = await executeClaudeCodeWakeflowMaintenance({ ...fresh, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
   if (preview.mode !== "preview" || preview.planDigest === null) {
     throw new Error("Expected a ready Fresh plan.");
   }
-  await executeClaudeCodeWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -129,7 +129,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
     cwd: root,
     recordedAt: parseUtcInstant("2026-11-01T09:58:00.000Z"),
   });
-  const registered = await executeWindowBindingRequest(
+  const registered = await WINDOW_BINDING_TOOL.run(
     CLAUDE_HOST,
     {
       root,
@@ -174,7 +174,10 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
     action: "reconfigure",
     request: { desiredConfig: desktopConfig(configOf(root)) },
   } as const;
-  const preview = await executeClaudeCodeWakeflowMaintenance({ ...switching, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+    ...switching,
+    mode: "preview",
+  });
   if (preview.mode !== "preview") throw new Error("Expected a preview result.");
   equal(preview.status, "ready", JSON.stringify(preview.blockerCodes));
   const kinds = operationKindsOf(preview.plan);
@@ -188,7 +191,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
   }
   equal(preview.launchIntents.length, 4);
 
-  const applied = await executeClaudeCodeWakeflowMaintenance({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     ...switching,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -226,7 +229,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
   }
 
   // status：每个窗口未登记（由 Controller 按新助手开窗），宿主资产按桌面期望 current。
-  const status = await executeStatusRequest(CLAUDE_HOST, { root });
+  const status = await STATUS_TOOL.run(CLAUDE_HOST, { root });
   deepEqual(
     status.windows.map((window) => window.identity),
     ["unregistered", "unregistered", "unregistered", "unregistered"],
@@ -240,7 +243,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
   );
 
   // verify 按桌面期望读资产与本地布局：tmux 时期留在 `.wakeflow-local` 的助手与状态栏资产不算漂移。
-  const verified = await executeVerifyRequest(CLAUDE_HOST, { root });
+  const verified = await VERIFY_TOOL.run(CLAUDE_HOST, { root });
   const gateOf = (name: string) => verified.gates.find((gate) => gate.name === name);
   equal(
     gateOf("host-settings-assets")?.status,
@@ -255,7 +258,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
   );
 
   // 收敛：同一传输上的 reconcile 零步。
-  const reconcile = await executeClaudeCodeWakeflowMaintenance({
+  const reconcile = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",
@@ -263,7 +266,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
   });
   if (reconcile.mode !== "preview") throw new Error("Expected a preview result.");
   equal(reconcile.status, "ready", JSON.stringify(reconcile.blockerCodes));
-  const reconciled = await executeClaudeCodeWakeflowMaintenance({
+  const reconciled = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -319,7 +322,7 @@ test("reconfigure cannot switch the window transport while a Demand is active or
     renderWakeflowConfig(parseWakeflowConfig(config)),
   );
 
-  const preview = await executeClaudeCodeWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconfigure",
     mode: "preview",
@@ -333,7 +336,7 @@ test("reconfigure cannot switch the window transport while a Demand is active or
   );
   equal(preview.planDigest, null);
   // 不换传输的 reconfigure 不看这些占用。
-  const same = await executeClaudeCodeWakeflowMaintenance({
+  const same = await MAINTAIN_WORKSPACE_TOOL.run(CLAUDE_CODE_TEST_HOST_RUNTIME, {
     root,
     action: "reconfigure",
     mode: "preview",

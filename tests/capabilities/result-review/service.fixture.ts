@@ -1,6 +1,6 @@
-import { executeRearmDeliveryRequest } from "../../../src/capabilities/delivery/service.js";
-import type { ExecuteResultReviewOptions } from "../../../src/capabilities/result-review/service.js";
+import { REARM_DELIVERY_TOOL } from "../../../src/capabilities/delivery/tool.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
@@ -31,7 +31,7 @@ export function at(time: string): UtcInstant {
   return parseUtcInstant(`2026-08-29T${time}.000Z`);
 }
 
-export function decisionOptions(clock: UtcInstant, uuid: string): ExecuteResultReviewOptions {
+export function decisionOptions(clock: UtcInstant, uuid: string): CommandExecution {
   return { clock: () => clock, uuidFactory: () => uuid };
 }
 
@@ -43,7 +43,7 @@ export async function rearmCallback(
   expectedStreamRevision: number,
   clock: UtcInstant,
 ) {
-  return executeRearmDeliveryRequest(
+  return REARM_DELIVERY_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,

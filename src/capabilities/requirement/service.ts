@@ -1,3 +1,4 @@
+import type { ReadToolSpec } from "../../application/command/tool-definition.js";
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import {
   closeWakeflowWorkspaceAuthority,
@@ -18,7 +19,6 @@ import {
 } from "../../foundation/filesystem/portable-resource-path.js";
 import {
   RootedDirectory,
-  type RootedDirectoryDurability,
   RootedDirectoryError,
 } from "../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
@@ -47,7 +47,7 @@ import {
   LedgerAuthorityStoreError,
   type LoadedLedgerAuthorityRecord,
 } from "../../governance/ledger/ledger-authority-store.js";
-import { runCommandShell } from "../../kernel/command-shell.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
@@ -73,18 +73,14 @@ import {
   replaceRequirementClaimStateFile,
   withdrawRequirementClaim,
 } from "../../governance/ledger/requirement-board.js";
+import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
 import {
-  admitBoardInspectionResult,
-  admitRequirementPublicationResult,
   type BoardInspectionRequest,
-  type BoardInspectionResult,
-  parseBoardInspectionRequest,
-  parseRequirementPublicationRequest,
+  INSPECT_BOARD_CONTRACT,
+  PUBLISH_REQUIREMENT_CONTRACT,
   type RequirementPublicationRequest,
   type RequirementPublicationResult,
-  WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
   WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION,
-  WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
 } from "./contract.js";
 import {
   analyzePackageDocuments,
@@ -114,11 +110,8 @@ import {
  * 看板补齐。activate 与 withdraw 是看板状态的 CAS 替换。看板查询是读外壳。
  */
 
-export interface RequirementServiceOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  readonly signal?: AbortSignal;
+/** 需求发布的执行选项：命令外壳的那一份，加快速 Demand 给的两份文档。 */
+export interface RequirementExecution extends CommandExecution {
   /**
    * 快速 Demand（ADR-0029 决定 9）：需求与落地两份文档由入口层生成、在这里直接给出，不经设计面里的
    * 文件——预览因此零写，发布走的仍是同一个事务与同一套检查（章节、验收标准、隐私、用户确认）。
@@ -139,7 +132,7 @@ interface RequirementContext {
   readonly store: LedgerAuthorityStore;
   readonly clock: UtcWallClock | undefined;
   readonly signal: AbortSignal | undefined;
-  readonly inlineDocuments: RequirementServiceOptions["inlineDocuments"];
+  readonly inlineDocuments: RequirementExecution["inlineDocuments"];
 }
 
 interface PublishPlan {
@@ -227,7 +220,7 @@ function mapStoreError(error: unknown): never {
 
 async function openContext(
   root: RootedDirectory,
-  options: RequirementServiceOptions,
+  options: Readonly<RequirementExecution>,
 ): Promise<RequirementContext> {
   const { snapshot, ledgerRoot } = await openWakeflowWorkspaceAuthority(root, {
     ledger: true,
@@ -318,7 +311,7 @@ function inlineDocument(
 }
 
 function inlinePackageDocuments(
-  documents: NonNullable<RequirementServiceOptions["inlineDocuments"]>,
+  documents: NonNullable<RequirementExecution["inlineDocuments"]>,
 ): readonly PackageDocumentText[] {
   return Object.freeze([
     inlineDocument("requirement", documents.requirement, "$request.package.requirementPath"),
@@ -928,12 +921,12 @@ function assembleResult(
 ): RequirementPublicationResult {
   const base = {
     schemaVersion: WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
+    tool: PUBLISH_REQUIREMENT_CONTRACT.name,
     next,
   };
   if (phase.mode === "preview") {
     if (input.mode === "recover") fail("unexpected", "preview-mode", "$request.mode");
-    return admitRequirementPublicationResult({
+    return PUBLISH_REQUIREMENT_CONTRACT.admitResult({
       ...base,
       kind: "WakeflowRequirementPublicationPreview",
       mode: "preview",
@@ -946,7 +939,7 @@ function assembleResult(
     });
   }
   const action = input.mode === "recover" ? "publish" : input.action;
-  return admitRequirementPublicationResult({
+  return PUBLISH_REQUIREMENT_CONTRACT.admitResult({
     ...base,
     kind: "WakeflowRequirementPublicationMutation",
     mode: envelope.mode,
@@ -959,8 +952,9 @@ function assembleResult(
 
 /** 执行一次 `wakeflow_publish_requirement`。 */
 export async function executeRequirementPublicationRequest(
+  _host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: RequirementServiceOptions = {},
+  options: Readonly<RequirementExecution> = {},
 ): Promise<RequirementPublicationResult> {
   const facts = {
     current: Object.freeze({
@@ -979,9 +973,9 @@ export async function executeRequirementPublicationRequest(
   >(
     {
       mutationScope: "shared",
-      tool: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
+      tool: PUBLISH_REQUIREMENT_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parseRequirementPublicationRequest(raw);
+        const request = PUBLISH_REQUIREMENT_CONTRACT.parseRequest(raw);
         if (request.mode === "recover") {
           return {
             envelope: {
@@ -1059,10 +1053,8 @@ function recordView(loaded: Readonly<LoadedLedgerAuthorityRecord<RequirementReco
   };
 }
 
-async function inspectBoard(
-  context: BoardContext,
-  request: BoardInspectionRequest,
-): Promise<BoardInspectionResult> {
+/** 组装看板视图；结果准入由登记它的读外壳做（`tool.ts`）。 */
+async function inspectBoard(context: BoardContext, request: BoardInspectionRequest) {
   const listing = await listRequirementClaimStates(context.root, context.signal);
   const counts = boardCounts(listing.states);
   const next = deriveRequirementNext({
@@ -1072,13 +1064,13 @@ async function inspectBoard(
   });
   const base = {
     schemaVersion: WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
+    tool: INSPECT_BOARD_CONTRACT.name,
     next,
   };
   if (request.view === "list") {
     const limit = request.limit ?? 50;
     const selected = selectBoardEntries(listing.states, request.filter ?? {}, limit);
-    return admitBoardInspectionResult({
+    return {
       ...base,
       kind: "WakeflowBoardList",
       view: "list",
@@ -1086,7 +1078,7 @@ async function inspectBoard(
       totalMatched: selected.totalMatched,
       truncated: selected.totalMatched > selected.entries.length || listing.skipped > 0,
       packages: selected.entries,
-    });
+    };
   }
   const source = await readRequirementClaimState(
     context.root,
@@ -1096,49 +1088,28 @@ async function inspectBoard(
   if (source === null) fail("not-found", "package-unknown", "$request.requirementId");
   const loaded = await loadExistingRecord(context, request.requirementId);
   if (loaded === null) fail("not-found", "record-absent", "$request.requirementId");
-  return admitBoardInspectionResult({
+  return {
     ...base,
     kind: "WakeflowBoardPackage",
     view: "package",
     package: toBoardEntry(source.state, source.digest),
     record: recordView(loaded),
-  });
+  };
 }
 
-/** 执行一次 `wakeflow_inspect_board`。 */
-export async function executeBoardInspectionRequest(
-  value: unknown,
-  options: RequirementServiceOptions = {},
-): Promise<BoardInspectionResult> {
-  return runCommandShell<
-    { readonly root: string },
-    BoardInspectionRequest,
-    BoardContext,
-    BoardInspectionResult
-  >(
-    {
-      scope: () => "read",
-      tool: WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
-      parseRequest: (raw) => {
-        const request = parseBoardInspectionRequest(raw);
-        return { envelope: { root: request.root }, input: request };
-      },
-      open: async (root) => {
-        const context = await openContext(root, options);
-        return Object.freeze({
-          root: context.root,
-          snapshot: context.snapshot,
-          ledgerRoot: context.ledgerRoot,
-          store: context.store,
-          signal: context.signal,
-        });
-      },
-      close: closeWakeflowWorkspaceAuthority,
-      privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
-    },
-    value,
-    () => {},
-    (context, binding) => inspectBoard(context, binding.input),
-    options,
-  );
-}
+/** `wakeflow_inspect_board` 的读规格；登记在本切片的 `tool.ts`。 */
+export const INSPECT_BOARD_SPEC: ReadToolSpec<BoardInspectionRequest, BoardContext> = {
+  open: async (root, _request, _host, execution) => {
+    const context = await openContext(root, execution);
+    return Object.freeze({
+      root: context.root,
+      snapshot: context.snapshot,
+      ledgerRoot: context.ledgerRoot,
+      store: context.store,
+      signal: context.signal,
+    });
+  },
+  close: closeWakeflowWorkspaceAuthority,
+  privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+  body: inspectBoard,
+};

@@ -22,16 +22,14 @@ import {
   parseJsonValue,
 } from "../../foundation/data/json-value.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
-import {
-  RootedDirectory,
-  type RootedDirectoryDurability,
-} from "../../foundation/filesystem/rooted-directory.js";
+import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableFile } from "../../foundation/filesystem/stable-file-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { assertNoActiveDemand } from "../../governance/demand/publication/demand-active-guard.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
 import type { NextProjection } from "../../kernel/next-projection.js";
 import {
@@ -62,12 +60,10 @@ import {
   retireWakeflowWindowRuntimeProjections,
 } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import {
-  admitPodResult,
+  POD_CONTRACT,
   type PodRequest,
   type PodResult,
-  parsePodRequest,
   WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION,
-  WAKEFLOW_POD_PUBLIC_TOOL_NAME,
 } from "./contract.js";
 import {
   type DerivedPodWindow,
@@ -97,13 +93,6 @@ import { signalOptions } from "../../foundation/node/abort-signal.js";
  * 双宿主初始化的工作区里 pod 的窗口可以在任一宿主登记，尚未初始化的宿主运行时即空集。
  */
 
-export interface ExecutePodOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  readonly signal?: AbortSignal;
-}
-
 interface PodSliceContext {
   readonly root: RootedDirectory;
   /** 本宿主的看法：只给处置引导与配置事务后的投影刷新。 */
@@ -114,7 +103,7 @@ interface PodSliceContext {
    */
   readonly hosts: readonly Readonly<WakeflowHostView<WakeflowHostTransportData>>[];
   readonly snapshot: Readonly<WakeflowConfigAuthoritySnapshot>;
-  readonly options: ExecutePodOptions;
+  readonly options: Readonly<CommandExecution>;
 }
 
 type EffectRequest = Extract<PodRequest, { readonly mode: "preview" | "apply" }>;
@@ -193,7 +182,7 @@ function envelopeOf(request: PodRequest): PublicationTransactionEnvelope<Wakeflo
 async function openContext(
   root: RootedDirectory,
   runtime: Readonly<WakeflowHostRuntime>,
-  options: ExecutePodOptions,
+  options: Readonly<CommandExecution>,
 ): Promise<PodSliceContext> {
   const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
     ledger: false,
@@ -895,12 +884,12 @@ async function assembleResult(
 ): Promise<Readonly<{ result: PodResult; next: Readonly<NextProjection> }>> {
   const base = {
     schemaVersion: WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,
+    tool: POD_CONTRACT.name,
   };
   if (phase.mode === "preview") {
     const kind: PodPlanKind = phase.planned.plan?.kind ?? "create";
     const next = podPreviewNext(kind, phase.planned);
-    const result = admitPodResult({
+    const result = POD_CONTRACT.admitResult({
       kind: "WakeflowPodPreview",
       ...base,
       mode: "preview",
@@ -914,7 +903,7 @@ async function assembleResult(
     return { result, next };
   }
   const views = await currentViews(context, phase.outcome.podId);
-  const result = admitPodResult({
+  const result = POD_CONTRACT.admitResult({
     kind: "WakeflowPodMutation",
     ...base,
     mode: phase.mode,
@@ -941,7 +930,7 @@ function privateValues(context: PodSliceContext): Iterable<string> {
 export async function executePodRequest(
   host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: ExecutePodOptions = {},
+  options: Readonly<CommandExecution> = {},
 ): Promise<PodResult> {
   // 结果组装要读当前事实（绑定、回执、检出），是异步的；内核的 result 钩子同步，所以在
   // next 钩子里算好并缓存，result 只取出来。
@@ -956,9 +945,9 @@ export async function executePodRequest(
   >(
     {
       mutationScope: "exclusive",
-      tool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,
+      tool: POD_CONTRACT.name,
       parseRequest: (raw) => {
-        const request = parsePodRequest(raw);
+        const request = POD_CONTRACT.parseRequest(raw);
         return { envelope: envelopeOf(request), input: request };
       },
       open: (root) => openContext(root, host, options),

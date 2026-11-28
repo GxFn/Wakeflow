@@ -2,8 +2,8 @@ import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import { readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import type { TargetResultReviewInspectionResult } from "../../../src/capabilities/result-review/contract.js";
-import { executeImplementationReviewDecisionRequest } from "../../../src/capabilities/result-review/service.js";
+import type { WakeflowTargetResultReviewInspectionResultV1 as TargetResultReviewInspectionResult } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js";
+import { IMPLEMENTATION_REVIEW_DECISION_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import {
   createWakeflowDurableId,
   parseWakeflowDurableIdOfKind,
@@ -168,11 +168,11 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
     );
     const options = decisionOptions(at("12:17:00"), "a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2");
     await rejects(
-      executeImplementationReviewDecisionRequest(CODEX_TEST_HOST_RUNTIME, base, options),
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(CODEX_TEST_HOST_RUNTIME, base, options),
       rejectedWith("resumption-missing"),
     );
     await rejects(
-      executeImplementationReviewDecisionRequest(
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         {
           ...base,
@@ -187,7 +187,7 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
       rejectedWith("resumption-previous-decision"),
     );
     await rejects(
-      executeImplementationReviewDecisionRequest(
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         {
           ...base,
@@ -206,7 +206,7 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
       basis: { kind: "condition-cleared" as const },
       summary: "外部依赖已恢复，可以继续评审。",
     };
-    const accepted = await executeImplementationReviewDecisionRequest(
+    const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       { ...base, resumption },
       options,
@@ -216,7 +216,7 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
     equal(accepted.decision.decision, "accept");
     // 该夹具的 Demand 没有测试阶段：实现接受后直接进入完成预检。
     equal(accepted.next.frontier, "demand-completion-preflight");
-    const replay = await executeImplementationReviewDecisionRequest(
+    const replay = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       { ...base, resumption },
       options,
@@ -226,7 +226,7 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
     equal(replay.event.eventId, accepted.event.eventId);
     // 接受后的再决定：修订对得上，但目标已经不在待评审的 phase。
     await rejects(
-      executeImplementationReviewDecisionRequest(
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         {
           ...base,
@@ -267,7 +267,7 @@ test("ADR-0029 决定 3：检查之后记下的证据不让决定作废——不
     // Wakeflow 自己合成的那部分决定记录坏了（注入的 UUID 源交回的不是 UUIDv4）：不是 Controller 写的成员，
     // 是记录的前置条件，路径是指向那份状态的 $request.targetResultId，原因是读 UUID 源那一层的。
     await rejects(
-      executeImplementationReviewDecisionRequest(
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         { ...request, idempotencyKey: "fixture-decision-bad-uuid-source" },
         {
@@ -277,7 +277,7 @@ test("ADR-0029 决定 3：检查之后记下的证据不让决定作废——不
       ),
       refusedAs("precondition-failed", "record", "$request.targetResultId", "factory-result"),
     );
-    const accepted = await executeImplementationReviewDecisionRequest(
+    const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       { ...request, idempotencyKey: "fixture-decision-after-evidence" },
       decisionOptions(at("12:15:00"), "c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c4c4"),
@@ -291,7 +291,7 @@ test("ADR-0029 决定 3：检查之后记下的证据不让决定作废——不
       streamRevision: accepted.event.streamRevision,
     });
     // 同一个键与同一份请求体重放得到同一条记录。
-    const replay = await executeImplementationReviewDecisionRequest(
+    const replay = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       { ...request, idempotencyKey: "fixture-decision-after-evidence" },
       decisionOptions(at("12:15:00"), "c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c4c4"),
@@ -470,7 +470,7 @@ test("rework 之后再投递、再导入形成新的评审单元并保留历史�
     );
     if (malformed.escalation === undefined) throw new Error("escalate carries an escalation");
     await rejects(
-      executeImplementationReviewDecisionRequest(
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         { ...malformed, escalation: { ...malformed.escalation, issue: "Café checkout" } },
         decisionOptions(at("12:22:30"), "e3e3e3e3-e3e3-4e3e-8e3e-e3e3e3e3e3e3"),
@@ -485,7 +485,7 @@ test("rework 之后再投递、再导入形成新的评审单元并保留历史�
       },
     );
 
-    const escalated = await executeImplementationReviewDecisionRequest(
+    const escalated = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       fixtureImplementationDecisionRequest(
         fixture,
@@ -512,7 +512,7 @@ test("rework 之后再投递、再导入形成新的评审单元并保留历史�
     });
     deepEqual(plain(awaiting.reviewUnit.allowedDecisions), []);
     await rejects(
-      executeImplementationReviewDecisionRequest(
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         {
           ...fixtureImplementationDecisionRequest(

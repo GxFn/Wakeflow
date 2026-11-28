@@ -18,14 +18,10 @@ import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id
 import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import type {
-  RootedDirectory,
-  RootedDirectoryDurability,
-} from "../../foundation/filesystem/rooted-directory.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
-import type { UtcWallClock } from "../../foundation/time/wall-clock.js";
 import {
   type DemandRootReading,
   demandRecoveryReason,
@@ -64,7 +60,8 @@ import {
   type WorkspaceOverallStatus,
 } from "../../application/observation/workspace-observation.js";
 import type { ActiveProjectionTargetInspection } from "../../workspace/active-projection/active-projection.js";
-import { runCommandShell } from "../../kernel/command-shell.js";
+import type { ReadToolSpec } from "../../application/command/tool-definition.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF } from "../../kernel/layout.js";
 import {
@@ -101,17 +98,11 @@ import {
   computeWakeflowWindowLaunchExecutionDigest,
 } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import {
-  admitStatusResult,
-  admitVerifyResult,
-  parseStatusRequest,
-  parseVerifyRequest,
+  STATUS_CONTRACT,
   type StatusRequest,
-  type StatusResult,
+  VERIFY_CONTRACT,
   type VerifyRequest,
-  type VerifyResult,
   WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION,
-  WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
-  WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME,
 } from "./contract.js";
 import {
   capStatusList,
@@ -142,13 +133,6 @@ import {
  * 观察记录压成公共投影。status 与 verify 各自观察一次，不设跨调用令牌。verify 另做工作区级
  * 加读（配置复读、本地布局、ledger 布局、每个活动 Demand 的门），仍然零写。
  */
-
-export interface ExecuteObservationOptions {
-  /** 本次调用打开工作区根用的持久化级别；与 `clock` 同类的注入值，生产不传。 */
-  readonly durability?: RootedDirectoryDurability;
-  readonly clock?: UtcWallClock;
-  readonly signal?: AbortSignal;
-}
 
 /**
  * 维护协议的状态（§13.129，旧实现的 maintenance 域与 maintenance-gate 门）：与维护工具的预览
@@ -211,14 +195,12 @@ interface SliceContext {
   readonly hosts: readonly Readonly<ObservationHost>[];
   /** 其中本宿主的那一条。 */
   readonly current: Readonly<ObservationHost>;
-  readonly options: ExecuteObservationOptions;
+  readonly options: Readonly<CommandExecution>;
   readonly observation: Readonly<WorkspaceObservation>;
   /** 投影目标的分类，从同一份观察派生（观察之后单独一步，见 active-projection-facts）。 */
   readonly projection: ObservedDomain<readonly Readonly<ActiveProjectionTargetInspection>[]>;
   readonly maintenance: Readonly<MaintenanceObservation>;
 }
-
-type Envelope = Readonly<{ readonly root: string; readonly demandId?: string }>;
 
 const PENDING_PACKAGES_MAXIMUM = 64;
 const PRIORITY_ORDER: Readonly<Record<string, number>> = Object.freeze({
@@ -297,7 +279,7 @@ function observationHostsOf(
 async function openContext(
   root: RootedDirectory,
   runtime: Readonly<WakeflowHostRuntime>,
-  options: ExecuteObservationOptions,
+  options: Readonly<CommandExecution>,
 ): Promise<SliceContext> {
   // 配置文件不在而 `wakeflow.detached.json` 在时以退役文件为只读来源（ADR-0024 终态）。
   const authority = await openWakeflowWorkspaceAuthority(root, {
@@ -1316,10 +1298,7 @@ function legacyResidueView(observation: Readonly<WorkspaceObservation>) {
   };
 }
 
-async function assembleStatus(
-  context: SliceContext,
-  request: StatusRequest,
-): Promise<StatusResult> {
+async function assembleStatus(context: SliceContext, request: StatusRequest) {
   const { observation, snapshot } = context;
   const runtime = readRuntime(context);
   // 终态没有下一步动作：工作区已停用，next 无 owner（ADR-0024）。
@@ -1345,10 +1324,10 @@ async function assembleStatus(
   const listedWindows = summary ? everyWindow.filter(windowNeedsHandling) : everyWindow;
   const windows = capStatusList(listedWindows, STATUS_LIST_MAXIMUMS.windows);
   const pods = capStatusList(podViews(context), STATUS_LIST_MAXIMUMS.pods);
-  return admitStatusResult({
+  return {
     kind: "WakeflowStatus",
     schemaVersion: WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
+    tool: STATUS_CONTRACT.name,
     observedAt: observation.observedAt,
     overall: overallOf(context),
     config: {
@@ -1399,33 +1378,16 @@ async function assembleStatus(
     archive: section.archive,
     next: section.next ?? (context.detached ? DETACHED_WORKSPACE_NEXT : nextFromActions(actions)),
     nextActions: actions,
-  });
+  };
 }
 
-/** 执行一次 `wakeflow_status`。 */
-export async function executeStatusRequest(
-  host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: ExecuteObservationOptions = {},
-): Promise<StatusResult> {
-  return runCommandShell<Envelope, StatusRequest, SliceContext, StatusResult>(
-    {
-      scope: () => "read",
-      tool: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
-      parseRequest: (raw) => {
-        const request = parseStatusRequest(raw);
-        return { envelope: request, input: request };
-      },
-      open: (root) => openContext(root, host, options),
-      close: closeWakeflowWorkspaceAuthority,
-      privateValues,
-    },
-    value,
-    () => undefined,
-    (context, binding) => assembleStatus(context, binding.input),
-    options,
-  );
-}
+/** `wakeflow_status` 的读规格；登记在本切片的 `tool.ts`。status 与 verify 各自观察一次。 */
+export const STATUS_SPEC: ReadToolSpec<StatusRequest, SliceContext> = {
+  open: (root, _request, host, execution) => openContext(root, host, execution),
+  close: closeWakeflowWorkspaceAuthority,
+  privateValues,
+  body: assembleStatus,
+};
 
 // ---- verify ----------------------------------------------------------------------
 
@@ -1812,10 +1774,7 @@ async function verifyDemandSection(
   };
 }
 
-async function assembleVerify(
-  context: SliceContext,
-  request: VerifyRequest,
-): Promise<VerifyResult> {
+async function assembleVerify(context: SliceContext, request: VerifyRequest) {
   const demands = context.observation.demands.value ?? [];
   const readings = new Map<string, Readonly<DemandVerifyReading>>();
   for (const demand of demands)
@@ -1835,10 +1794,10 @@ async function assembleVerify(
   const namedRecoveries = maintenanceReservesWorkspace(context.maintenance)
     ? []
     : recoveryActions(recoveries);
-  return admitVerifyResult({
+  return {
     kind: "WakeflowVerification",
     schemaVersion: WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME,
+    tool: VERIFY_CONTRACT.name,
     observedAt: context.observation.observedAt,
     configDigest: context.snapshot.configDigest,
     ok,
@@ -1850,7 +1809,7 @@ async function assembleVerify(
     next: context.detached
       ? DETACHED_WORKSPACE_NEXT
       : verifyNext(gates, artifactServerRefreshOwnerOf(context), namedRecoveries),
-  });
+  };
 }
 
 /**
@@ -1892,27 +1851,10 @@ function computeGatesDigest(
   });
 }
 
-/** 执行一次 `wakeflow_verify`。 */
-export async function executeVerifyRequest(
-  host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: ExecuteObservationOptions = {},
-): Promise<VerifyResult> {
-  return runCommandShell<Envelope, VerifyRequest, SliceContext, VerifyResult>(
-    {
-      scope: () => "read",
-      tool: WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME,
-      parseRequest: (raw) => {
-        const request = parseVerifyRequest(raw);
-        return { envelope: request, input: request };
-      },
-      open: (root) => openContext(root, host, options),
-      close: closeWakeflowWorkspaceAuthority,
-      privateValues,
-    },
-    value,
-    () => undefined,
-    (context, binding) => assembleVerify(context, binding.input),
-    options,
-  );
-}
+/** `wakeflow_verify` 的读规格；登记在本切片的 `tool.ts`。 */
+export const VERIFY_SPEC: ReadToolSpec<VerifyRequest, SliceContext> = {
+  open: (root, _request, host, execution) => openContext(root, host, execution),
+  close: closeWakeflowWorkspaceAuthority,
+  privateValues,
+  body: assembleVerify,
+};

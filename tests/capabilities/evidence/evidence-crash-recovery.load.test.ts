@@ -2,12 +2,9 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 
-import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence/service.js";
-import {
-  executeStatusRequest,
-  executeVerifyRequest,
-} from "../../../src/capabilities/observation/service.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { RECORD_EVIDENCE_TOOL } from "../../../src/capabilities/evidence/tool.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
   cleanupManagedEvidenceCapturePlanningWorkspaceFixture,
@@ -39,7 +36,7 @@ useDisposableDurability();
 const SELECTION = fileSelection("artifacts/test-run/logs/report.txt");
 const MAXIMUM_POINTS = 64;
 
-type Outcome = Awaited<ReturnType<typeof executeRecordEvidenceRequest>>;
+type Outcome = Awaited<ReturnType<typeof RECORD_EVIDENCE_TOOL.run>>;
 
 /** 调用的结局：成功时是处置，被拒时是 `code/reason`（可重试的带 `!`）。 */
 async function settled(call: Promise<Outcome>): Promise<string> {
@@ -59,16 +56,19 @@ async function settled(call: Promise<Outcome>): Promise<string> {
 async function followStatus(root: string, demandId: string): Promise<readonly string[]> {
   const route: string[] = [];
   for (let step = 0; step < 4; step += 1) {
-    const { next } = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root, demandId });
+    const { next } = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (next.frontier !== "demand-recovery") return route;
     route.push(`${next.suggestedTool}:${next.blockers.join(",")}`);
     if (next.suggestedTool === "wakeflow_maintain_workspace") {
       const request = { root, action: "reconcile", request: {} } as const;
-      const preview = await executeCodexWakeflowMaintenance({ ...request, mode: "preview" });
+      const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+        ...request,
+        mode: "preview",
+      });
       if (preview.mode !== "preview" || preview.planDigest === null) {
         throw new Error("Expected a ready recovery plan from reconcile.");
       }
-      await executeCodexWakeflowMaintenance({
+      await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
         ...request,
         mode: "apply",
         planDigest: preview.planDigest,
@@ -76,7 +76,7 @@ async function followStatus(root: string, demandId: string): Promise<readonly st
     } else {
       equal(next.suggestedTool, "wakeflow_record_evidence");
       const recovered = await settled(
-        executeRecordEvidenceRequest({ root, demandId, mode: "recover" }),
+        RECORD_EVIDENCE_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, demandId, mode: "recover" }),
       );
       ok(["healthy", "recovered", "retired"].includes(recovered), recovered);
     }
@@ -116,7 +116,7 @@ test("证据 apply 在 Demand 根里的每一次落盘之后被杀：跟着 stat
       // recover 要么被锁挡住，要么（记录已经出了锁、只剩刷新页面）发现没有东西要恢复；绝不接管。
       if (occurrence % 4 === 2) {
         const whileRunning = await settled(
-          executeRecordEvidenceRequest({ ...request, mode: "recover" }),
+          RECORD_EVIDENCE_TOOL.run(CODEX_TEST_HOST_RUNTIME, { ...request, mode: "recover" }),
         );
         ok(
           ["concurrency-conflict/evidence-lock-timeout!", "healthy"].includes(whileRunning),
@@ -127,12 +127,16 @@ test("证据 apply 在 Demand 根里的每一次落盘之后被杀：跟着 stat
       child.crash();
       const route = await followStatus(root, fixture.demandId);
       const again = await settled(
-        executeRecordEvidenceRequest({ ...request, mode: "apply", selection: SELECTION }),
+        RECORD_EVIDENCE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+          ...request,
+          mode: "apply",
+          selection: SELECTION,
+        }),
       );
       seen.push(`${occurrence}: ${route.join(" -> ") || "(nothing pending)"} => ${again}`);
       ok(["recorded", "already-recorded"].includes(again), seen.at(-1));
       // 夹具不是完整初始化的工作区（本地布局等门本来就不过），这里只看与证据和 Demand 根有关的门。
-      const verified = await executeVerifyRequest(CODEX_TEST_HOST_RUNTIME, { root });
+      const verified = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
       deepEqual(
         verified.gates
           .filter((gate) =>

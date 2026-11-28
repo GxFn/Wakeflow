@@ -32,11 +32,6 @@ import {
   claudeCodeMaintenanceCapability,
 } from "../../../src/hosts/claude-code/claude-code-maintenance-capability.js";
 import {
-  executeClaudeCodeMaintenanceExecution,
-  previewClaudeCodeMaintenanceExecution,
-  recoverClaudeCodeMaintenanceExecution,
-} from "../../../src/hosts/claude-code/claude-code-maintenance-execution.js";
-import {
   claudeCodePortableSettingsRulesFor,
   WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
@@ -67,9 +62,20 @@ import {
   checkpointWakeflowMaintenanceExecutionIntent,
   publishWakeflowMaintenanceExecutionIntent,
 } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
-import { WakeflowMaintenanceExecutionTransactionError } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-transaction.js";
+import type { WakeflowMaintenanceExecutionPlan } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-plan.js";
+import { previewWakeflowMaintenanceExecution } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-preview.js";
+import {
+  executeWakeflowMaintenanceExecutionTransaction,
+  recoverWakeflowMaintenanceExecutionTransaction,
+  WakeflowMaintenanceExecutionTransactionError,
+  type WakeflowMaintenanceExecutionTransactionOptions,
+} from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-transaction.js";
 import { withWakeflowMaintenanceGate } from "../../../src/workspace/maintenance/wakeflow-maintenance-gate.js";
-import { parseWakeflowMaintenanceOperationId } from "../../../src/workspace/maintenance/wakeflow-maintenance-operation-id.js";
+import {
+  parseWakeflowMaintenanceOperationId,
+  type WakeflowMaintenanceOperationId,
+} from "../../../src/workspace/maintenance/wakeflow-maintenance-operation-id.js";
+import type { WakeflowStaticMaterializationPreviewRequest } from "../../../src/workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import { executeWakeflowStaticMaterializationStep } from "../../../src/workspace/maintenance/wakeflow-static-materialization-step-executor.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -97,6 +103,40 @@ const DESKTOP_PROFILES = Object.freeze([
 const UUID = "11111111-1111-4111-8111-111111111111";
 const RECONCILE_UUID = "22222222-2222-4222-8222-222222222222";
 const OPERATION_ID = parseWakeflowMaintenanceOperationId(`maintenance_operation_${UUID}`);
+
+/** 共享维护执行带上 Claude 的维护能力：维护切片对 Claude 宿主做的就是这三件事。 */
+function previewClaudeCodeMaintenanceExecution(
+  root: RootedDirectory,
+  request: WakeflowStaticMaterializationPreviewRequest,
+) {
+  return previewWakeflowMaintenanceExecution(root, request, claudeCodeMaintenanceCapability);
+}
+
+function executeClaudeCodeMaintenanceExecution(
+  root: RootedDirectory,
+  plan: Readonly<WakeflowMaintenanceExecutionPlan>,
+  request: WakeflowStaticMaterializationPreviewRequest,
+  options: WakeflowMaintenanceExecutionTransactionOptions = {},
+) {
+  return executeWakeflowMaintenanceExecutionTransaction(
+    root,
+    plan,
+    request,
+    claudeCodeMaintenanceCapability,
+    options,
+  );
+}
+
+function recoverClaudeCodeMaintenanceExecution(
+  root: RootedDirectory,
+  operationId: WakeflowMaintenanceOperationId,
+) {
+  return recoverWakeflowMaintenanceExecutionTransaction(
+    root,
+    operationId,
+    claudeCodeMaintenanceCapability,
+  );
+}
 
 async function fixture(t: TestContext) {
   const absolutePath = realpathSync(

@@ -1,38 +1,8 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { test } from "node:test";
-import {
-  WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
-  WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
-  WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
-} from "../../src/capabilities/delivery/contract.js";
-import {
-  WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME,
-} from "../../src/capabilities/demand/contract.js";
-import { WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME } from "../../src/capabilities/endpoint/contract.js";
-import { WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME } from "../../src/capabilities/evidence/contract.js";
-import {
-  WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
-  WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME,
-} from "../../src/capabilities/observation/contract.js";
-import { WAKEFLOW_POD_PUBLIC_TOOL_NAME } from "../../src/capabilities/pod/contract.js";
-import {
-  WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-} from "../../src/capabilities/requirement/contract.js";
-import {
-  WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-} from "../../src/capabilities/result-review/contract.js";
-import { WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME } from "../../src/capabilities/tasking/contract.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME } from "../../src/capabilities/workspace/maintain-workspace.js";
 import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
 import { createCodexWakeflowMcpServer } from "../../src/entrypoints/codex-wakeflow-mcp.js";
-import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
 import { encodeCanonicalJson } from "../../src/foundation/data/canonical-json.js";
 import { parseJsonValue } from "../../src/foundation/data/json-value.js";
@@ -42,15 +12,14 @@ import {
   connectWakeflowMcpServerForTest,
   connectWakeflowMcpTestClient,
 } from "./wakeflow-public-mcp-server.fixture.js";
-import { WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME } from "../../src/entrypoints/wakeflow-public-mcp-quick-demand-contract.js";
 
 useDisposableDurability();
 
 /**
  * Public MCP catalog是组合根的横切合同，不承载任何领域成功样例。
  *
- * 真实调用、恢复、错误信封与业务状态转换留在各owner测试；本文件只证明固定executor
- * 配置、工具Schema/annotations和Codex/Claude集合一致，避免新增工具时运行全部生命周期纵切。
+ * 真实调用、恢复、错误信封与业务状态转换留在各owner测试；本文件只证明目录的结构事实（名字、Schema 身份、
+ * 标题、次序）、工具Schema/annotations和Codex/Claude集合一致，避免新增工具时运行全部生命周期纵切。
  */
 
 interface ExpectedPublicTool {
@@ -105,76 +74,74 @@ const DESTRUCTIVE = Object.freeze({
 });
 
 const PUBLIC_TOOL_CATALOG = Object.freeze([
-  expectedTool(WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME, "prepare-delivery", ADDITIVE, [
+  expectedTool("wakeflow_prepare_delivery", "prepare-delivery", ADDITIVE, [
     "takes the window work claim",
     "Sending is the Agent host effect",
   ]),
-  expectedTool(WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, "demand-completion", DESTRUCTIVE, [
+  expectedTool("wakeflow_complete_demand", "demand-completion", DESTRUCTIVE, [
     "seals the archive package",
     "deletes the active root",
   ]),
-  expectedTool(WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, "demand-publication", DESTRUCTIVE, [
+  expectedTool("wakeflow_create_demand", "demand-publication", DESTRUCTIVE, [
     "Only one active Demand per pod (podId defaults to the primary pod)",
   ]),
   // 快速 Demand（ADR-0029 决定 9）：入口层的组合，四条现有命令按顺序走。
-  expectedTool(WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME, "quick-demand", DESTRUCTIVE, [
+  expectedTool("wakeflow_quick_demand", "quick-demand", DESTRUCTIVE, [
     "preview writes nothing",
     "publishes the package, claims it, plans one implementation target and prepares its delivery",
     "Limits are structural",
   ]),
-  expectedTool(WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, "demand-cancellation", DESTRUCTIVE, [
+  expectedTool("wakeflow_cancel_demand", "demand-cancellation", DESTRUCTIVE, [
     "withdraws the requirement package",
   ]),
-  expectedTool(WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, "demand-continuation", DESTRUCTIVE, [
+  expectedTool("wakeflow_continue_demand", "demand-continuation", DESTRUCTIVE, [
     "re-opens a completed Demand from its archive",
     "record-decision answers an escalation",
   ]),
-  expectedTool(
-    WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-    "requirement-publication",
-    DESTRUCTIVE,
-    ["confirmation point 1", "never creates a Demand"],
-  ),
-  expectedTool(WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, "board-inspection", READ_ONLY, [
+  expectedTool("wakeflow_publish_requirement", "requirement-publication", DESTRUCTIVE, [
+    "confirmation point 1",
+    "never creates a Demand",
+  ]),
+  expectedTool("wakeflow_inspect_board", "board-inspection", READ_ONLY, [
     "sorted by priority",
     "never claims",
   ]),
-  expectedTool(WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME, "target-result-import", ADDITIVE, [
+  expectedTool("wakeflow_import_target_result", "target-result-import", ADDITIVE, [
     "managed evidence records",
     "wake-controller callback permit",
     "never acceptance",
   ]),
-  expectedTool(WAKEFLOW_STATUS_PUBLIC_TOOL_NAME, "status", READ_ONLY),
-  expectedTool(WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME, "verify", READ_ONLY),
+  expectedTool("wakeflow_status", "status", READ_ONLY),
+  expectedTool("wakeflow_verify", "verify", READ_ONLY),
   expectedTool(
-    WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
+    "wakeflow_inspect_target_result_review",
     "target-result-review-inspection",
     READ_ONLY,
     ["decisions the rules allow", "records nothing"],
   ),
-  expectedTool(WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME, "maintenance-public", {
+  expectedTool("wakeflow_maintain_workspace", "maintenance-public", {
     readOnlyHint: false,
     destructiveHint: true,
     idempotentHint: false,
   }),
-  expectedTool(WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, "target-task-planning", ADDITIVE, [
+  expectedTool("wakeflow_plan_target_task", "target-task-planning", ADDITIVE, [
     "full ledger memberRefs like requirements/<requirementId>/landing.md",
   ]),
-  expectedTool(WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME, "rearm-delivery", ADDITIVE, [
+  expectedTool("wakeflow_rearm_delivery", "rearm-delivery", ADDITIVE, [
     "at most three rearms per envelope",
     "Never performs the host effect",
   ]),
   expectedTool(
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    "wakeflow_record_implementation_review_decision",
     "implementation-review-decision",
     ADDITIVE,
     ["completion record", "carries resumption"],
   ),
-  expectedTool(WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME, "test-review-decision", ADDITIVE, [
+  expectedTool("wakeflow_record_test_review_decision", "test-review-decision", ADDITIVE, [
     "step failure classifications gate the decision",
     "remediation authorization",
   ]),
-  expectedTool(WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, "record-evidence", ADDITIVE, [
+  expectedTool("wakeflow_record_evidence", "record-evidence", ADDITIVE, [
     "closed vocabulary",
     "managed-path takes test-output, diff or document",
     "observation takes hook-observation or transcript",
@@ -182,18 +149,16 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
     "recordedBy is the recording authority",
     "Credential findings always block",
   ]),
-  expectedTool(WAKEFLOW_POD_PUBLIC_TOOL_NAME, "pod", DESTRUCTIVE, [
+  expectedTool("wakeflow_pod", "pod", DESTRUCTIVE, [
     "one config transaction",
     "close is two-phase",
   ]),
+  expectedTool("wakeflow_record_delivery_outcome", "record-delivery-outcome", DESTRUCTIVE, [
+    "user-prompt-submit hook record",
+    "everything else stays indeterminate",
+  ]),
   expectedTool(
-    WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
-    "record-delivery-outcome",
-    DESTRUCTIVE,
-    ["user-prompt-submit hook record", "everything else stays indeterminate"],
-  ),
-  expectedTool(
-    WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
+    "wakeflow_register_window_binding",
     "window-host-binding-registration",
     DESTRUCTIVE,
     ["never creates, inspects, or closes host windows", "raw handles never leave"],
@@ -219,7 +184,7 @@ test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   equal(typeof instructions, "string");
   equal(Buffer.byteLength(instructions ?? "", "utf8") <= 1_024, true);
   equal(instructions?.includes("never performs Agent host effects"), true);
-  equal(instructions?.includes(WAKEFLOW_STATUS_PUBLIC_TOOL_NAME), true);
+  equal(instructions?.includes("Call wakeflow_status (with demandId"), true);
   const listed = await client.listTools();
   const actualByName = new Map(listed.tools.map((tool) => [tool.name, tool] as const));
   deepEqual([...actualByName.keys()].sort(), PUBLIC_TOOL_CATALOG.map((tool) => tool.name).sort());
@@ -235,8 +200,7 @@ test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
     // ADR-0004 选项 A：结果 Schema 只在服务端校验，不进 tools/list。
     equal(actual?.outputSchema, undefined);
     equal(
-      WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.find((tool) => tool.name === expected.name)?.resultSchema
-        .$id,
+      WAKEFLOW_PUBLIC_TOOLS.find((tool) => tool.name === expected.name)?.resultSchema.$id,
       expected.outputId,
     );
     deepEqual(actual?.annotations, expected.annotations);
@@ -250,7 +214,7 @@ test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   equal(listBytes <= WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES, true);
   // 同一预算也量公开目录的规范 JSON 字节。
   const catalog = encodeCanonicalJson(
-    parseJsonValue(WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.map(publicToolDefinition), "$catalog"),
+    parseJsonValue(WAKEFLOW_PUBLIC_TOOLS.map(publicToolDefinition), "$catalog"),
     "$catalog",
   );
   equal(catalog.byteLength <= WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES, true);
@@ -270,6 +234,41 @@ test("Codex与Claude Code composition root发布同一二十一工具集合", as
   }
   deepEqual(listedNames[0], listedNames[1]);
   deepEqual(listedNames[0], PUBLIC_TOOL_CATALOG.map((tool) => tool.name).sort());
+});
+
+const TOOL_NAME_PATTERN = /^wakeflow_[a-z][a-z0-9_]{2,62}$/u;
+const SCHEMA_ID_PATTERN = /^urn:wakeflow:entrypoints:([a-z0-9-]+)-(request|result):v1$/u;
+const TITLE_MAXIMUM_LENGTH = 80;
+
+/** 请求或结果 Schema 的词干；`$id` 不合 `urn:wakeflow:entrypoints:<stem>-<kind>:v1` 或根没有类型即 null。 */
+function schemaStem(schema: Readonly<Record<string, unknown>>, kind: "request" | "result") {
+  const id = schema.$id;
+  const match = typeof id === "string" ? SCHEMA_ID_PATTERN.exec(id) : null;
+  return match === null || match[2] !== kind || typeof schema.type !== "string"
+    ? null
+    : (match[1] ?? null);
+}
+
+// 目录不再在运行时准入登记表（主题 C 批 R）：映射类型保证名字恰好是闭合清单里的二十一个，其余结构事实在这里断言。
+test("目录的结构事实：名字合规且唯一，请求与结果 Schema 的词干成对且唯一，标题有界，次序即 tools/list 的次序", async (t) => {
+  const names = WAKEFLOW_PUBLIC_TOOLS.map((tool) => tool.name);
+  equal(new Set(names).size, names.length);
+  const stems = new Set<string>();
+  for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
+    ok(TOOL_NAME_PATTERN.test(tool.name), tool.name);
+    ok(tool.title.length > 0 && tool.title.length <= TITLE_MAXIMUM_LENGTH, tool.name);
+    ok(tool.description.length > 0, tool.name);
+    const request = schemaStem(tool.requestSchema, "request");
+    ok(request !== null, `${tool.name}: request Schema id`);
+    equal(schemaStem(tool.resultSchema, "result"), request, `${tool.name}: result Schema id`);
+    ok(!stems.has(request), `${tool.name}: Schema stem ${request} is taken`);
+    stems.add(request);
+  }
+  const client = await connectWakeflowMcpTestClient(t);
+  deepEqual(
+    (await client.listTools()).tools.map((tool) => tool.name),
+    names,
+  );
 });
 
 // 主题 C 批 R 第 0 步：上面的摘要量的是目录投影；这里再钉两个宿主的服务实际列出的 tools/list（规范 JSON 的
@@ -318,7 +317,7 @@ test("两个宿主的服务列出的 tools/list 与按角色收窄的工具名�
 
 /** 持久化级别是注入值：它不属于线格式，任何公共工具的请求 Schema 都不得出现它（§13.99 同批确认）。 */
 test("公共工具的请求 Schema 里没有持久化级别字段", () => {
-  for (const tool of WAKEFLOW_PUBLIC_TOOL_CATALOG.tools) {
+  for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
     equal(
       JSON.stringify(tool.requestSchema).includes("durability"),
       false,

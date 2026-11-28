@@ -66,7 +66,7 @@ test("旧错误类按家族表翻成封闭码：retryable 为 concurrency-confli
       path: "/Users/someone/not-a-structural-path",
       publicationAuthority: "recoverable",
       operationId: "maintenance_operation_11111111-1111-4111-8111-111111111111",
-      eventAuthority: "/Users/someone/leak",
+      bindingAuthority: "/Users/someone/leak",
     }),
     "$request",
   );

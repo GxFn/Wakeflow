@@ -4,21 +4,22 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
-  WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME,
+  CANCEL_DEMAND_CONTRACT,
+  COMPLETE_DEMAND_CONTRACT,
+  CONTINUE_DEMAND_CONTRACT,
+  CREATE_DEMAND_CONTRACT,
 } from "../../../src/capabilities/demand/contract.js";
 import {
-  executeDemandCancellationRequest,
-  executeDemandCompletionRequest,
-  executeDemandContinuationRequest,
-} from "../../../src/capabilities/demand/lifecycle.js";
-import { WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME } from "../../../src/capabilities/evidence/contract.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME } from "../../../src/capabilities/workspace/maintain-workspace.js";
+  CANCEL_DEMAND_TOOL,
+  COMPLETE_DEMAND_TOOL,
+  CONTINUE_DEMAND_TOOL,
+} from "../../../src/capabilities/demand/tool.js";
+import { RECORD_EVIDENCE_CONTRACT } from "../../../src/capabilities/evidence/contract.js";
+import { MAINTAIN_WORKSPACE_CONTRACT } from "../../../src/capabilities/workspace/contract.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../../src/kernel/next-projection.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { journalTextAsWrittenBy144, sampleCompletion } from "./lifecycle-journal.fixture.js";
 import {
   applyCompletion,
@@ -75,21 +76,21 @@ function assertSignpost(
 }
 
 const completePreview = (scenario: LifecycleOrderCase) => () =>
-  executeDemandCompletionRequest({
+  COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "preview",
     demandId: scenario.demandId,
   });
 const completeApply = (scenario: LifecycleOrderCase) => () => applyCompletion(scenario);
 const cancelPreview = (scenario: LifecycleOrderCase) => () =>
-  executeDemandCancellationRequest({
+  CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "preview",
     demandId: scenario.demandId,
     reason: "No longer wanted.",
   });
 const continuePreview = (scenario: LifecycleOrderCase) => () =>
-  executeDemandContinuationRequest({
+  CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "preview",
     demandId: scenario.demandId,
@@ -97,7 +98,7 @@ const continuePreview = (scenario: LifecycleOrderCase) => () =>
     continuation: CONTINUATION,
   });
 const decisionPreview = (scenario: LifecycleOrderCase) => () =>
-  executeDemandContinuationRequest({
+  CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "preview",
     demandId: scenario.demandId,
@@ -129,12 +130,12 @@ async function assertCompletionHealed(scenario: LifecycleOrderCase): Promise<voi
 
 test("恢复出口的工具名与各切片导出的工具名相等", () => {
   deepEqual(DEMAND_RECOVERY_TOOLS, {
-    publication: WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME,
-    evidence: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME,
-    "append-candidates": WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-    complete: WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
-    cancel: WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
-    continue: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
+    publication: CREATE_DEMAND_CONTRACT.name,
+    evidence: RECORD_EVIDENCE_CONTRACT.name,
+    "append-candidates": MAINTAIN_WORKSPACE_CONTRACT.name,
+    complete: COMPLETE_DEMAND_CONTRACT.name,
+    cancel: CANCEL_DEMAND_CONTRACT.name,
+    continue: CONTINUE_DEMAND_CONTRACT.name,
   });
 });
 

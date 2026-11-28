@@ -1,59 +1,54 @@
 import type { TestContext } from "node:test";
 
 import { type CallToolResult, Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 
-import { createWakeflowPublicMcpServer } from "../../src/entrypoints/wakeflow-public-mcp-server.js";
+import type { WakeflowTool } from "../../src/application/command/tool-definition.js";
+import type { WakeflowToolName } from "../../src/contracts/vocabulary/wakeflow-tool-names.js";
+import type { WakeflowCallAuthorizer } from "../../src/entrypoints/wakeflow-caller-role-gate.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { createWakeflowMcpServer } from "../../src/entrypoints/wakeflow-public-mcp-server.js";
+import { registerWakeflowPublicMcpCatalog } from "../../src/entrypoints/wakeflow-public-mcp-tool.js";
+import type { WakeflowHostRuntime } from "../../src/workspace/host/wakeflow-host.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../support/host-runtimes.js";
 
-type WakeflowPublicMcpServer = ReturnType<typeof createWakeflowPublicMcpServer>;
-type WakeflowPublicMcpServerOptions = Parameters<typeof createWakeflowPublicMcpServer>[0];
-type WakeflowMcpExecutorSet = Omit<WakeflowPublicMcpServerOptions, "serverName" | "serverVersion">;
-
-export type WakeflowMcpExecutorOverrides = Readonly<Partial<WakeflowMcpExecutorSet>>;
+/** 按工具名换上的运行；没有换的工具一律拒绝执行。 */
+export type WakeflowMcpRunOverrides = Readonly<
+  Partial<Record<WakeflowToolName, WakeflowTool["run"]>>
+>;
 
 export interface ConnectedWakeflowMcpTestClient {
   readonly client: Client;
   readonly close: () => Promise<void>;
 }
 
-function unexpectedMcpExecutor(capability: keyof WakeflowMcpExecutorSet): never {
-  throw new Error(`${capability} executor was not expected in this test.`);
+/** 测试连接的选项：宿主运行时（缺省 Codex 测试宿主）与替换角色门的调用方校验。 */
+export interface WakeflowMcpTestServerOptions {
+  readonly runtime?: Readonly<WakeflowHostRuntime>;
+  readonly authorizeCall?: WakeflowCallAuthorizer;
+}
+
+function unexpectedRun(name: WakeflowToolName): WakeflowTool["run"] {
+  return async () => {
+    throw new Error(`${name} was not expected to run in this test.`);
+  };
 }
 
 /**
- * 为单能力协议测试提供完整但默认拒绝执行的组合根依赖。
- *
- * 测试必须显式覆盖准备调用的能力；意外跨工具调用会立即失败。
+ * 全部公共工具，合同与目录原样，只有运行按名字换掉：测试显式覆盖准备调用的工具，意外跨工具调用立即失败。
+ * 目录、请求 Schema 与注解都是真的，所以 `tools/list` 与生产一致。
  */
-export function defaultMcpExecutors(): WakeflowMcpExecutorSet {
-  return {
-    cancelDemand: async () => unexpectedMcpExecutor("cancelDemand"),
-    completeDemand: async () => unexpectedMcpExecutor("completeDemand"),
-    continueDemand: async () => unexpectedMcpExecutor("continueDemand"),
-    createDemand: async () => unexpectedMcpExecutor("createDemand"),
-    recordEvidence: async () => unexpectedMcpExecutor("recordEvidence"),
-    managePod: async () => unexpectedMcpExecutor("managePod"),
-    publishRequirement: async () => unexpectedMcpExecutor("publishRequirement"),
-    quickDemand: async () => unexpectedMcpExecutor("quickDemand"),
-    executeMaintenance: async () => unexpectedMcpExecutor("executeMaintenance"),
-    importTargetResult: async () => unexpectedMcpExecutor("importTargetResult"),
-    inspectStatus: async () => unexpectedMcpExecutor("inspectStatus"),
-    verifyWorkspace: async () => unexpectedMcpExecutor("verifyWorkspace"),
-    inspectTargetResultReview: async () => unexpectedMcpExecutor("inspectTargetResultReview"),
-    inspectBoard: async () => unexpectedMcpExecutor("inspectBoard"),
-    planTargetTask: async () => unexpectedMcpExecutor("planTargetTask"),
-    prepareDelivery: async () => unexpectedMcpExecutor("prepareDelivery"),
-    rearmDelivery: async () => unexpectedMcpExecutor("rearmDelivery"),
-    recordImplementationReviewDecision: async () =>
-      unexpectedMcpExecutor("recordImplementationReviewDecision"),
-    recordTestReviewDecision: async () => unexpectedMcpExecutor("recordTestReviewDecision"),
-    recordDeliveryOutcome: async () => unexpectedMcpExecutor("recordDeliveryOutcome"),
-    registerWindowHostBinding: async () => unexpectedMcpExecutor("registerWindowHostBinding"),
-  };
+function wakeflowToolsWithRuns(overrides: WakeflowMcpRunOverrides = {}): readonly WakeflowTool[] {
+  return Object.freeze(
+    WAKEFLOW_PUBLIC_TOOLS.map((tool) =>
+      Object.freeze({ ...tool, run: overrides[tool.name] ?? unexpectedRun(tool.name) }),
+    ),
+  );
 }
 
 /** 使用官方内存Transport连接一个已装配的Wakeflow MCP server。 */
 export async function connectWakeflowMcpServerForTest(
-  server: WakeflowPublicMcpServer,
+  server: McpServer,
 ): Promise<Readonly<ConnectedWakeflowMcpTestClient>> {
   const client = new Client({
     name: "wakeflow-mcp-focused-client",
@@ -79,18 +74,26 @@ export async function connectWakeflowMcpServerForTest(
 }
 
 /**
- * 创建只覆盖当前用例目标能力的共享MCP测试连接，并交由node:test清理。
+ * 创建只覆盖当前用例目标工具的共享MCP测试连接，并交由node:test清理。缺省是生产的服务体（含按工作目录认角色
+ * 的门）；给了 `authorizeCall` 就直接登记目录、换上这道门（角色门测试用）。
  */
 export async function connectWakeflowMcpTestClient(
   t: TestContext,
-  overrides: WakeflowMcpExecutorOverrides = {},
+  overrides: WakeflowMcpRunOverrides = {},
+  options: Readonly<WakeflowMcpTestServerOptions> = {},
 ): Promise<Client> {
-  const server = createWakeflowPublicMcpServer({
-    serverName: "wakeflow-mcp-focused-test",
-    serverVersion: "1.0.0-test",
-    ...defaultMcpExecutors(),
-    ...overrides,
-  });
+  const runtime = options.runtime ?? CODEX_TEST_HOST_RUNTIME;
+  const tools = wakeflowToolsWithRuns(overrides);
+  let server: McpServer;
+  if (options.authorizeCall === undefined) {
+    server = createWakeflowMcpServer(runtime, "1.0.0-test", null, tools);
+  } else {
+    server = new McpServer({ name: "wakeflow-mcp-focused-test", version: "1.0.0-test" });
+    registerWakeflowPublicMcpCatalog(server, tools, runtime, {
+      authorizeCall: options.authorizeCall,
+      listedTools: null,
+    });
+  }
   const connection = await connectWakeflowMcpServerForTest(server);
   t.after(connection.close);
   return connection.client;

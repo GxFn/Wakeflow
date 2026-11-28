@@ -5,9 +5,9 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
-  executeImplementationReviewDecisionRequest,
-  executeTargetResultImportRequest,
-} from "../../../src/capabilities/result-review/service.js";
+  IMPLEMENTATION_REVIEW_DECISION_TOOL,
+  IMPORT_TARGET_RESULT_TOOL,
+} from "../../../src/capabilities/result-review/tool.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import type { DeliveredTarget } from "../../governance/delivery/delivery-workspace.fixture.js";
 import {
@@ -102,7 +102,7 @@ async function importReport(
   content: unknown,
   idempotencyKey: string,
 ) {
-  return executeTargetResultImportRequest(
+  return IMPORT_TARGET_RESULT_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
@@ -195,7 +195,7 @@ test("真实仓库里上报的提交：不存在的提交让导入被拒；真�
     // Controller 被唤醒时证据已经在：needs-review 的结果按锚点绑定这两条提交证据即可接受。
     deepEqual(inspection.reviewUnit.allowedDecisions, ["accept", "rework", "blocked", "escalate"]);
     const evidenceIds = reported.map((entry) => entry.evidenceId as string);
-    const accepted = await executeImplementationReviewDecisionRequest(
+    const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       {
         ...fixtureImplementationDecisionRequest(fixture, again, again.eventStream.streamRevision),

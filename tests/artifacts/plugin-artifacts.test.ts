@@ -27,7 +27,7 @@ import {
   WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,
   WAKEFLOW_HOOK_OBSERVER_MARKER,
 } from "../../src/entrypoints/wakeflow-hook-observer.js";
-import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import {
   CLAUDE_CODE_HOOK_FRAGMENT_DIGEST,
   renderClaudeCodeHooksJson,
@@ -642,7 +642,7 @@ test("制品搬到仓库之外后，两个 MCP 入口仍经官方 stdio Client �
 }, async (t) => {
   const output = OUTPUT_ROOT;
   const built = await sharedBuild();
-  const expectedTools = WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.map((tool) => tool.name).sort();
+  const expectedTools = WAKEFLOW_PUBLIC_TOOLS.map((tool) => tool.name).sort();
 
   for (const artifact of built.artifacts) {
     const installed = outsideRepositoryCopy(t, path.join(output, artifact.outputDirectory));
@@ -823,10 +823,7 @@ test("宿主中立闭包守卫拒绝任何 hosts/ 模块：本宿主模块与对
   );
   // 对端未准入的执行模块先被隔离规则拦下，错误码因此不同。
   throws(
-    () =>
-      assertSharedClosure(CODEX_ISOLATION_RULE, [
-        "hosts/claude-code/claude-code-maintenance-execution.js",
-      ]),
+    () => assertSharedClosure(CODEX_ISOLATION_RULE, ["hosts/claude-code/claude-code-host.js"]),
     expectArtifactErrorCode("wakeflow-artifact-host-isolation"),
   );
 });

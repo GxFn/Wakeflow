@@ -1,11 +1,12 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 
-import { executeDemandCompletionRequest } from "../../src/capabilities/demand/lifecycle.js";
-import { executeImplementationReviewDecisionRequest } from "../../src/capabilities/result-review/service.js";
-import { executeTargetTaskPlanningPublicRequest } from "../../src/capabilities/tasking/service.js";
+import { COMPLETE_DEMAND_TOOL } from "../../src/capabilities/demand/tool.js";
+import { IMPLEMENTATION_REVIEW_DECISION_TOOL } from "../../src/capabilities/result-review/tool.js";
+import { PLAN_TARGET_TASK_TOOL } from "../../src/capabilities/tasking/tool.js";
 import { withFollowUp } from "../../src/entrypoints/wakeflow-public-mcp-follow-up.js";
-import { isWakeflowError } from "../../src/kernel/error.js";
+import type { CommandExecution } from "../../src/kernel/command-shell.js";
+import { fail, isWakeflowError } from "../../src/kernel/error.js";
 import {
   cleanupControllerImplementationReviewDecisionServiceFixture,
   createControllerImplementationReviewDecisionServiceFixture,
@@ -21,20 +22,30 @@ useDisposableDurability();
 /**
  * 2 级（能力，入口层的组合）：接受上一份并续接下一份，一次调用（ADR-0029 决定 10，1.4 第 4 段）。accept 的
  * 请求带着 `thenPlan` 时，决定落账之后接着规划下一个目标；整次调用可以原样重放；规划被拒时 accept 仍然
- * 成立、拒绝随结果交回；别的决定带 `thenPlan` 在记下任何东西之前就被拒。谱系规则由规划自己把关。
+ * 成立、拒绝随结果交回；别的决定带 `thenPlan` 在记下任何东西之前就被拒。谱系规则由规划自己把关。每一步带同一份
+ * 执行选项：两步之间制品被换掉时，规划以 `runtime-artifact-outdated` 被拒并随结果交回（裁定 X2）。
  */
 
 const CONTEXT = Object.freeze({ signal: new AbortController().signal, writer: null });
 
-const decideThenPlan = withFollowUp(
-  (value, context) =>
-    executeImplementationReviewDecisionRequest(CODEX_TEST_HOST_RUNTIME, value, {
+/** 决定这一步固定时钟与标识（夹具的决定 id 由它们决定）；规划与完成照常。 */
+const decision: typeof IMPLEMENTATION_REVIEW_DECISION_TOOL = {
+  ...IMPLEMENTATION_REVIEW_DECISION_TOOL,
+  run: (host, value, execution) =>
+    IMPLEMENTATION_REVIEW_DECISION_TOOL.run(host, value, {
+      ...execution,
       clock: () => REVIEW_DECIDED_AT,
       uuidFactory: () => REVIEW_DECISION_UUID,
-      signal: context.signal,
     }),
-  { plan: executeTargetTaskPlanningPublicRequest, complete: executeDemandCompletionRequest },
-);
+};
+const followUp = withFollowUp(decision, {
+  plan: PLAN_TARGET_TASK_TOOL,
+  complete: COMPLETE_DEMAND_TOOL,
+});
+
+function decideThenPlan(value: unknown, execution: Readonly<CommandExecution> = CONTEXT) {
+  return followUp.run(CODEX_TEST_HOST_RUNTIME, value, execution);
+}
 
 type Fixture = Awaited<
   ReturnType<typeof createControllerImplementationReviewDecisionServiceFixture>
@@ -92,6 +103,26 @@ test("accept 带着 thenPlan：决定落账，下一个目标随即规划好，n
     const replayedPlanning = replayed.thenPlan?.planning as { readonly status: string } | undefined;
     equal(replayedPlanning?.status, "idempotent");
     equal(await currentFixtureStreamRevision(fixture), after);
+
+    // 裁定 X2：决定之后制品在进程脚下换掉了。每一次内层变更之前都过守卫：决定（这里是重放）过了，规划被拒，
+    // 拒绝随结果交回，流不前进。
+    let guarded = 0;
+    const stale = await decideThenPlan(request, {
+      ...CONTEXT,
+      beforeMutation: () => {
+        guarded += 1;
+        if (guarded > 1) fail("precondition-failed", "runtime-artifact-outdated", "$runtime");
+      },
+    });
+    equal(guarded, 2);
+    equal(stale.status, "idempotent");
+    equal(stale.thenPlan?.status, "refused");
+    const refused = stale.thenPlan?.error;
+    deepEqual(
+      [refused?.code, refused?.reason, refused?.path],
+      ["precondition-failed", "runtime-artifact-outdated", "$runtime"],
+    );
+    equal(await currentFixtureStreamRevision(fixture), after);
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
   }
@@ -131,7 +162,8 @@ test("别的决定带 thenPlan 在记账之前被拒；规划被拒时 accept �
     equal(decided.next.subject?.streamRevision, await currentFixtureStreamRevision(fixture));
 
     // 改好任务包后走规划工具本身。
-    const planned = await executeTargetTaskPlanningPublicRequest(
+    const planned = await PLAN_TARGET_TASK_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       {
         root: fixture.workspacePath,
         demandId: fixture.demandId,

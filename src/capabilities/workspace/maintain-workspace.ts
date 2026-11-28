@@ -17,14 +17,7 @@ import {
   type WakeflowFreshConfigCompilation,
   WakeflowFreshConfigSelectionError,
 } from "../../configuration/wakeflow-fresh-config-selection.js";
-import {
-  WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA,
-  type WakeflowMaintenancePublicRequestV1,
-} from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-request.generated.js";
-import {
-  WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA,
-  type WakeflowMaintenancePublicResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-result.generated.js";
+import type { WakeflowMaintenancePublicResultV1 } from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-result.generated.js";
 import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
@@ -52,7 +45,6 @@ import {
   readFilesystemTypeName,
 } from "../../foundation/node/filesystem-type.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import {
   closeDemandOperationRoot,
   DemandOperationAuthorityContextError,
@@ -71,6 +63,7 @@ import {
   refreshLedgerReadingPagesAfterMaintenance,
 } from "../../application/observation/active-projection-refresh.js";
 import { observeNewestSessionStartArtifactVersion } from "../../application/observation/workspace-observation.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail } from "../../kernel/error.js";
 import {
   type HostHookStageResidueEntry,
@@ -99,9 +92,15 @@ import {
   resolveWakeflowHostViews,
   type WakeflowHostRuntime,
 } from "../../workspace/host/wakeflow-host.js";
+import type { WakeflowHostMaintenanceCapability } from "../../workspace/maintenance/wakeflow-host-maintenance-capability.js";
 import type { WakeflowMaintenanceExecutionPlan } from "../../workspace/maintenance/wakeflow-maintenance-execution-plan.js";
-import { WakeflowMaintenanceExecutionPreviewError } from "../../workspace/maintenance/wakeflow-maintenance-execution-preview.js";
 import {
+  previewWakeflowMaintenanceExecution,
+  WakeflowMaintenanceExecutionPreviewError,
+} from "../../workspace/maintenance/wakeflow-maintenance-execution-preview.js";
+import {
+  executeWakeflowMaintenanceExecutionTransaction,
+  recoverWakeflowMaintenanceExecutionTransaction,
   WakeflowMaintenanceExecutionTransactionError,
   type WakeflowMaintenanceExecutionTransactionErrorReason,
   type WakeflowMaintenanceExecutionTransactionReceipt,
@@ -114,7 +113,6 @@ import {
   type WakeflowMaintenanceGateResidueRetirement,
 } from "../../workspace/maintenance/wakeflow-maintenance-gate-residue.js";
 import type { WakeflowMaintenanceOperationId } from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
-import type { WakeflowMaintenancePublicHostFacade } from "../../workspace/maintenance/wakeflow-maintenance-public-host-facade.js";
 import {
   convergeWakeflowPrivateModes,
   inspectWakeflowPrivateModes,
@@ -134,25 +132,19 @@ import {
   WakeflowWindowLaunchIntentError,
   type WakeflowWindowLaunchIntentSet,
 } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
+import { MAINTAIN_WORKSPACE_CONTRACT } from "./contract.js";
 
 /**
  * Wakeflow Capabilities / Workspace：`wakeflow_maintain_workspace` 切片（ADR-0013 试点）。
  *
  * 效果型调用：preview 零写推导维护计划并返回 `planDigest` 与窗口启动意图；apply 带
- * 同一请求与 `planDigest` 回来，Wakeflow 重算计划、比对摘要，再交给宿主固定的维护
- * 事务执行；recover 只凭操作标识完成被中断的事务。每个结果带 `next`。
+ * 同一请求与 `planDigest` 回来，Wakeflow 重算计划、比对摘要，再交给本宿主的维护能力
+ * 执行事务；recover 只凭操作标识完成被中断的事务。每个结果带 `next`。
  */
 
-export const WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME = "wakeflow_maintain_workspace" as const;
 const WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION = 1 as const;
 
-type WakeflowMaintenancePublicRequest = Readonly<WakeflowMaintenancePublicRequestV1>;
-export type WakeflowMaintenancePublicResult = Readonly<WakeflowMaintenancePublicResultV1>;
-
-const validateRequest = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA,
-);
-const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA);
+type WakeflowMaintenancePublicResult = Readonly<WakeflowMaintenancePublicResultV1>;
 
 type SliceInput =
   | Readonly<{
@@ -162,31 +154,25 @@ type SliceInput =
     }>
   | Readonly<{ readonly kind: "recover" }>;
 
-/**
- * 维护读到的宿主运行时：本宿主的值、对端宿主的数据与已装载制品的根。维护不看本进程的制品身份（变更前的
- * 过期守卫在服务端），所以只要这三项。
- */
-export type WakeflowMaintenanceHostRuntime = Readonly<
-  Pick<WakeflowHostRuntime, "current" | "peers" | "artifactRoot">
->;
-
 /** 一次请求交给共享预览的宿主 profile 集合：本宿主选出的那份，与按 `WAKEFLOW_HOST_IDS` 次序的全部宿主。 */
 type HostProfiles = Readonly<
   Pick<WakeflowStaticMaterializationPreviewRequest, "currentHostProfile" | "hostProfiles">
 >;
 
-/** 公共维护请求的执行选项：取消信号，加组合根注入的本进程写者戳（C11，盖在 apply / recover 写出的意图与日志上）。 */
-export interface WakeflowMaintenancePublicRequestOptions {
-  readonly signal?: AbortSignal;
-  readonly writer?: Readonly<WakeflowArtifactWriterStamp> | null;
+/**
+ * 维护的执行选项：每个工具共用的那份（取消信号、组合根注入的本进程写者戳——C11，盖在 apply / recover 写出的
+ * 意图与日志上——与过期制品守卫），加一个只供测试替换的探测。
+ */
+export interface MaintenanceExecution extends CommandExecution {
   /** 读一个绝对路径所在卷的文件系统类型（B11）；缺省是真实探测，只供测试替换。 */
   readonly readFilesystemType?: (absolutePath: string) => Promise<string | null>;
 }
 
 interface SliceContext {
   readonly root: RootedDirectory;
-  readonly host: WakeflowMaintenanceHostRuntime;
-  readonly facade: Readonly<WakeflowMaintenancePublicHostFacade>;
+  readonly host: Readonly<WakeflowHostRuntime>;
+  /** 本宿主固定的维护能力：预览、事务执行与恢复都交给共享协调器连同它一起跑。 */
+  readonly capability: Readonly<WakeflowHostMaintenanceCapability>;
   readonly readFilesystemType: (absolutePath: string) => Promise<string | null>;
   /** 只含取消信号：它会被原样铺进预览请求与各项只读检查的选项，写者戳不能混进去。 */
   readonly options: Readonly<{ readonly signal?: AbortSignal }>;
@@ -321,27 +307,13 @@ type SliceOutcome =
     }>;
 
 /**
- * 公共 Maintenance 请求由 wire Schema 解析；失败以 `invalid-request` 报出。拿到的是命令外壳已被动解析过的
- * JSON（R13），这里只跑 Schema。
- */
-function parseWakeflowMaintenancePublicRequest(json: JsonValue): WakeflowMaintenancePublicRequest {
-  const result = validateRequest(json);
-  if (!result.ok) {
-    fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
-      details: { schema: result.detail },
-    });
-  }
-  return result.value;
-}
-
-/**
  * ADR-0025 D1：按给定配置解析本宿主与每个对端宿主的看法，得出本次请求的 profile 集合——fresh-initialize 按
  * 选择编译出的期望配置（当前配置还不存在），其余动作按当前配置；配置不可用（`null`）时每个宿主取缺省传输，
  * 共享预览随后按它自己的规则阻塞。静态资源矩阵、意图与宿主贡献都从本宿主选出的那份 profile 出发；全部宿主
  * 按 `WAKEFLOW_HOST_IDS` 次序（两个制品交给预览的集合与阻塞清单的次序一致）。
  */
 function hostProfilesFor(
-  host: WakeflowMaintenanceHostRuntime,
+  host: Readonly<WakeflowHostRuntime>,
   model: WakeflowConfigModel | null,
 ): HostProfiles {
   const views = resolveWakeflowHostViews(host, model ?? {});
@@ -352,13 +324,13 @@ function hostProfilesFor(
 }
 
 /** 全部宿主的标识，按 `WAKEFLOW_HOST_IDS` 次序。 */
-function hostIdsOf(host: WakeflowMaintenanceHostRuntime) {
+function hostIdsOf(host: Readonly<WakeflowHostRuntime>) {
   return byHostIdOrder([host.current, ...host.peers]).map((entry) => entry.hostId);
 }
 
 /** 期望配置选出的传输键与当前配置不同：只比较键是否相等，不认识键的含义；单传输宿主两边都是缺省键。 */
 function transportChanges(
-  host: WakeflowMaintenanceHostRuntime,
+  host: Readonly<WakeflowHostRuntime>,
   currentModel: WakeflowConfigModel,
   desiredConfig: WakeflowConfigModel,
 ): boolean {
@@ -1191,7 +1163,11 @@ async function planDetach(
   });
   let executionPlan: Readonly<WakeflowMaintenanceExecutionPlan>;
   try {
-    executionPlan = await context.facade.preview(context.root, executionRequest);
+    executionPlan = await previewWakeflowMaintenanceExecution(
+      context.root,
+      executionRequest,
+      context.capability,
+    );
   } catch (error: unknown) {
     mapPreviewError(error);
   }
@@ -1276,7 +1252,11 @@ async function planMaintenance(
   let executionPlan: Readonly<WakeflowMaintenanceExecutionPlan>;
   let launchIntentSet: Readonly<WakeflowWindowLaunchIntentSet> | null;
   try {
-    executionPlan = await context.facade.preview(context.root, executionRequest);
+    executionPlan = await previewWakeflowMaintenanceExecution(
+      context.root,
+      executionRequest,
+      context.capability,
+    );
     launchIntentSet = expectedLaunchIntents(
       executionPlan,
       executionRequest,
@@ -1371,14 +1351,6 @@ function freshCompilationView(compilation: Readonly<WakeflowFreshConfigCompilati
       });
 }
 
-function publicResult(value: unknown): WakeflowMaintenancePublicResult {
-  const result = validateResult(parseJsonValue(value, "$result"));
-  if (!result.ok) {
-    fail("output-boundary", "result-schema", `$result${result.path.slice(1)}`);
-  }
-  return result.value;
-}
-
 function materializationOf(plan: SlicePlan | null): Readonly<MaterializationPlan> | null {
   return plan?.kind === "materialization" ? plan : null;
 }
@@ -1423,7 +1395,7 @@ function previewResultOf(
 ): WakeflowMaintenancePublicResult {
   const materialization = materializationOf(planned.plan);
   const launchIntentSet = materialization?.launchIntentSet ?? null;
-  return publicResult({
+  return MAINTAIN_WORKSPACE_CONTRACT.admitResult({
     kind: "WakeflowMaintenancePublicPreviewResult",
     ...base,
     mode: "preview",
@@ -1439,14 +1411,14 @@ function previewResultOf(
 }
 
 function assembleResult(
-  host: WakeflowMaintenanceHostRuntime,
+  host: Readonly<WakeflowHostRuntime>,
   input: SliceInput,
   phase: PublicationTransactionPhase<SlicePlan, SliceOutcome>,
   next: Readonly<NextProjection>,
 ): WakeflowMaintenancePublicResult {
   const base = {
     schemaVersion: WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION,
-    tool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
+    tool: MAINTAIN_WORKSPACE_CONTRACT.name,
     hostId: host.current.hostId,
     next,
   };
@@ -1459,7 +1431,7 @@ function assembleResult(
     const materialization = materializationOf(phase.plan);
     const launchIntentSet = materialization?.launchIntentSet ?? null;
     const leftBehind = materialization?.leftBehind ?? null;
-    return publicResult({
+    return MAINTAIN_WORKSPACE_CONTRACT.admitResult({
       kind: "WakeflowMaintenancePublicMutationResult",
       ...base,
       mode: "apply",
@@ -1474,7 +1446,7 @@ function assembleResult(
       ...(leftBehind === null ? {} : { leftBehind }),
     });
   }
-  return publicResult({
+  return MAINTAIN_WORKSPACE_CONTRACT.admitResult({
     kind: "WakeflowMaintenancePublicMutationResult",
     ...base,
     mode: "recover",
@@ -1492,7 +1464,7 @@ function parseRequest(value: JsonValue): Readonly<{
   readonly envelope: PublicationTransactionEnvelope<WakeflowMaintenanceOperationId>;
   readonly input: SliceInput;
 }> {
-  const request = parseWakeflowMaintenancePublicRequest(value);
+  const request = MAINTAIN_WORKSPACE_CONTRACT.parseRequest(value);
   if (request.mode === "recover") {
     return Object.freeze({
       envelope: Object.freeze({
@@ -1520,17 +1492,16 @@ function parseRequest(value: JsonValue): Readonly<{
 }
 
 /**
- * 用宿主 entrypoint 固定提供的宿主运行时与维护执行执行一个公共 Maintenance 请求：每次计划按它对应的配置解析
- * 宿主的看法（ADR-0025 D1）。
+ * 用组合根固定的宿主运行时执行一个公共 Maintenance 请求：每次计划按它对应的配置解析宿主的看法（ADR-0025
+ * D1），预览、事务与恢复都带本宿主的维护能力。过期制品守卫随 `execution` 交给外壳，只拦 apply 与 recover。
  */
-export async function executeWakeflowMaintenancePublicRequest(
-  host: WakeflowMaintenanceHostRuntime,
-  facade: Readonly<WakeflowMaintenancePublicHostFacade>,
+export async function runMaintenance(
+  host: Readonly<WakeflowHostRuntime>,
   value: unknown,
-  options: Readonly<WakeflowMaintenancePublicRequestOptions> = {},
+  execution: Readonly<MaintenanceExecution> = {},
 ): Promise<WakeflowMaintenancePublicResult> {
-  const signalOptions = options.signal === undefined ? {} : { signal: options.signal };
-  const writer = options.writer ?? null;
+  const signalOptions = execution.signal === undefined ? {} : { signal: execution.signal };
+  const writer = execution.writer ?? null;
   return runPublicationTransaction<
     SliceInput,
     SliceContext,
@@ -1541,14 +1512,14 @@ export async function executeWakeflowMaintenancePublicRequest(
   >(
     {
       mutationScope: "maintenance",
-      tool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
+      tool: MAINTAIN_WORKSPACE_CONTRACT.name,
       parseRequest,
       open: async (root) =>
         Object.freeze({
           root,
           host,
-          facade,
-          readFilesystemType: options.readFilesystemType ?? readFilesystemTypeName,
+          capability: host.current.maintenance.capability,
+          readFilesystemType: execution.readFilesystemType ?? readFilesystemTypeName,
           options: signalOptions,
           writer,
         }),
@@ -1595,11 +1566,14 @@ export async function executeWakeflowMaintenancePublicRequest(
         }
         try {
           // 维护 apply 之后刷新一次活动投影：reconfigure 换语言或配置摘要、reconcile 重建派生文件（§13.94 D5）。
-          const applied = await afterMutationRefresh(context.root, options.signal, () =>
-            context.facade.apply(context.root, plan.executionPlan, plan.executionRequest, {
-              ...signalOptions,
-              writer: context.writer,
-            }),
+          const applied = await afterMutationRefresh(context.root, execution.signal, () =>
+            executeWakeflowMaintenanceExecutionTransaction(
+              context.root,
+              plan.executionPlan,
+              plan.executionRequest,
+              context.capability,
+              { ...signalOptions, writer: context.writer },
+            ),
           );
           // 看板索引是认领状态的投影：渲染器升级后现存工作区的索引陈旧（board-consistency 报 index-stale），
           // 任何一次维护 apply——含零步的 reconcile——之后按当前渲染重写一次（G11，§13.209）。语言取 apply
@@ -1611,7 +1585,7 @@ export async function executeWakeflowMaintenancePublicRequest(
             (await currentSnapshotOrNull(context))?.model.presentation.language,
           );
           // 账本里的人读页面同理（1.4 第 3 段）：升级后第一次维护把旧归档的页面与历史索引补齐。
-          await refreshLedgerReadingPagesAfterMaintenance(context.root, options.signal);
+          await refreshLedgerReadingPagesAfterMaintenance(context.root, execution.signal);
           return applied;
         } catch (error: unknown) {
           mapTransactionError(error);
@@ -1619,11 +1593,13 @@ export async function executeWakeflowMaintenancePublicRequest(
       },
       recover: async (context, operationId) => {
         try {
-          return await afterMutationRefresh(context.root, options.signal, () =>
-            context.facade.recover(context.root, operationId, {
-              ...signalOptions,
-              writer: context.writer,
-            }),
+          return await afterMutationRefresh(context.root, execution.signal, () =>
+            recoverWakeflowMaintenanceExecutionTransaction(
+              context.root,
+              operationId,
+              context.capability,
+              { ...signalOptions, writer: context.writer },
+            ),
           );
         } catch (error: unknown) {
           mapTransactionError(error);
@@ -1634,5 +1610,6 @@ export async function executeWakeflowMaintenancePublicRequest(
       result: (_envelope, input, phase, next) => assembleResult(host, input, phase, next),
     },
     value,
+    execution,
   );
 }

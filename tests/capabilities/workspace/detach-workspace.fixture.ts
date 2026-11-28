@@ -2,9 +2,10 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { runGit } from "../../support/git-fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { createPreparedWorkspaceStore } from "../../support/prepared-workspace.js";
 
 /**
@@ -65,7 +66,7 @@ const detachWorkspaceStore = createPreparedWorkspaceStore<undefined, null>({
       displayName: "Product B",
       root: { kind: "repository", selectionKey: "repository-2" },
     });
-    const preview = await executeCodexWakeflowMaintenance({
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       action: "fresh-initialize",
       mode: "preview",
@@ -74,7 +75,7 @@ const detachWorkspaceStore = createPreparedWorkspaceStore<undefined, null>({
     if (preview.mode !== "preview" || preview.planDigest === null) {
       throw new Error("Expected a ready Fresh plan.");
     }
-    await executeCodexWakeflowMaintenance({
+    await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       action: "fresh-initialize",
       mode: "apply",

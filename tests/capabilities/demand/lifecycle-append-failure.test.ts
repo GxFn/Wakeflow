@@ -1,7 +1,7 @@
 import { equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 
-import { executeDemandCancellationRequest } from "../../../src/capabilities/demand/lifecycle.js";
+import { CANCEL_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
@@ -9,6 +9,7 @@ import {
   createAcceptedDemandCompletionWorkspaceFixture,
 } from "../../governance/lifecycle/demand-completion-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -26,7 +27,10 @@ test("取消的终态事件写不进事件流：io-failure/event-stream 于 $dem
       demandId: fixture.demandId,
       reason: "Append failure.",
     };
-    const preview = await executeDemandCancellationRequest({ ...request, mode: "preview" });
+    const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...request,
+      mode: "preview",
+    });
     if (!("planDigest" in preview) || preview.planDigest === null) {
       throw new Error("Expected a cancellation plan.");
     }
@@ -38,7 +42,7 @@ test("取消的终态事件写不进事件流：io-failure/event-stream 于 $dem
       return original.call(filesystemMutation, existing, target);
     });
     await rejects(
-      executeDemandCancellationRequest({
+      CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
         ...request,
         mode: "apply",
         planDigest: preview.planDigest,

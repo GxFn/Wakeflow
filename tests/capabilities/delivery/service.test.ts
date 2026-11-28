@@ -12,9 +12,9 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
-  executeRearmDeliveryRequest,
-  executeRecordDeliveryOutcomeRequest,
-} from "../../../src/capabilities/delivery/service.js";
+  REARM_DELIVERY_TOOL,
+  RECORD_DELIVERY_OUTCOME_TOOL,
+} from "../../../src/capabilities/delivery/tool.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
@@ -180,7 +180,7 @@ test("准备投递、记结局与重发都可以不给流修订：按当前修�
     equal(rejected.outcome.disposition, "rejected-before-send");
     equal(rejected.event.streamRevision, 4);
 
-    const rearmed = await executeRearmDeliveryRequest(
+    const rearmed = await REARM_DELIVERY_TOOL.run(
       CODEX_TEST_HOST_RUNTIME,
       {
         root: fixture.workspacePath,
@@ -208,7 +208,7 @@ async function rearm(
   expectedStreamRevision: number,
   clock = parseUtcInstant("2026-08-29T12:20:00.000Z"),
 ) {
-  return executeRearmDeliveryRequest(
+  return REARM_DELIVERY_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
@@ -1004,7 +1004,7 @@ test("结局按文件引用交回（ADR-0029 决定 4）：助手落盘的 attem
       return { file, digest: computeSha256Digest(Buffer.from(text, "utf8")) };
     };
     const request = (outcome: unknown, extra: Record<string, unknown> = {}) =>
-      executeRecordDeliveryOutcomeRequest(
+      RECORD_DELIVERY_OUTCOME_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         {
           root: fixture.workspacePath,

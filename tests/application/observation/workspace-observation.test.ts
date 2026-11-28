@@ -11,7 +11,7 @@ import {
   createWakeflowDurableId,
   parseWakeflowDurableIdOfKind,
 } from "../../../src/contracts/identity/wakeflow-durable-id.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
@@ -41,7 +41,10 @@ import { createWakeflowWindowHostBindingId } from "../../../src/contracts/identi
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { runGit } from "../../support/git-fixture.js";
-import { CODEX_TEST_OBSERVATION_HOSTS } from "../../support/host-runtimes.js";
+import {
+  CODEX_TEST_HOST_RUNTIME,
+  CODEX_TEST_OBSERVATION_HOSTS,
+} from "../../support/host-runtimes.js";
 import { createPreparedWorkspaceStore } from "../../support/prepared-workspace.js";
 import {
   cleanupDeliveryWorkspaceFixture,
@@ -106,7 +109,7 @@ const observationWorkspaceStore = createPreparedWorkspaceStore<
     git(product, "commit", "--quiet", "--allow-empty", "-m", "init");
     const selection = createMinimalWakeflowFreshConfigSelection();
     (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
-    const preview = await executeCodexWakeflowMaintenance({
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       action: "fresh-initialize",
       mode: "preview",
@@ -115,7 +118,7 @@ const observationWorkspaceStore = createPreparedWorkspaceStore<
     if (preview.mode !== "preview" || preview.planDigest === null) {
       throw new Error("Expected a ready Fresh plan.");
     }
-    await executeCodexWakeflowMaintenance({
+    await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
       action: "fresh-initialize",
       mode: "apply",

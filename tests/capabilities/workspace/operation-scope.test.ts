@@ -14,8 +14,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { readWakeflowConfigAuthoritySnapshot } from "../../../src/configuration/wakeflow-config-authority-snapshot.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
 import { assertDemandOperationConfigCurrentOrFail } from "../../../src/governance/demand/demand-operation-authority-context.js";
@@ -25,6 +25,7 @@ import { WORKSPACE_MAINTENANCE_TRANSACTIONS_REF } from "../../../src/kernel/layo
 import { isWorkspaceLockHeld, withWorkspaceLock } from "../../../src/kernel/workspace-locks.js";
 import { withWorkspaceOperationScope } from "../../../src/kernel/workspace-operation-scope.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 async function prepareFixture(signal: AbortSignal) {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-operation-scope-")));
@@ -35,10 +36,11 @@ async function prepareFixture(signal: AbortSignal) {
     const selection = createMinimalWakeflowFreshConfigSelection();
     (selection.storage as { ledgerRoot: string }).ledgerRoot = "Ledger";
     const request = { root, action: "fresh-initialize", mode: "preview", request: { selection } };
-    const preview = await executeCodexWakeflowMaintenance(request, { signal });
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { signal });
     if (preview.mode !== "preview" || preview.planDigest === null)
       throw new Error("Expected fresh preview.");
-    await executeCodexWakeflowMaintenance(
+    await MAINTAIN_WORKSPACE_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       {
         ...request,
         mode: "apply",
@@ -117,10 +119,10 @@ test("maintenance waits for an in-flight projection before activating a new conf
       mode: "preview",
       request: { desiredConfig: desired },
     };
-    const preview = await executeCodexWakeflowMaintenance(request);
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (preview.mode !== "preview" || preview.planDigest === null)
       throw new Error("Expected reconfigure preview.");
-    mutation = executeCodexWakeflowMaintenance({
+    mutation = MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       ...request,
       mode: "apply",
       planDigest: preview.planDigest,
@@ -161,7 +163,7 @@ test("unsupported config cannot enter a writer scope or be silently upgraded", {
   const f = fixture();
   const desired = JSON.parse(readFileSync(f.config, "utf8")) as Record<string, unknown>;
   await rejects(
-    executeCodexWakeflowMaintenance({
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: f.root,
       action: "reconfigure",
       mode: "preview",
@@ -176,7 +178,7 @@ test("unsupported config cannot enter a writer scope or be silently upgraded", {
     (error: unknown) =>
       error instanceof WakeflowError && error.reason === "writer-protocol-unsupported",
   );
-  const preview = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: f.root,
     action: "reconfigure",
     mode: "preview",
@@ -199,7 +201,7 @@ test("an interrupted reconfigure reserves all writers until public recovery comp
     mode: "preview",
     request: { desiredConfig: desired },
   };
-  const preview = await executeCodexWakeflowMaintenance(request);
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
   if (preview.mode !== "preview" || preview.planDigest === null)
     throw new Error("Expected reconfigure preview.");
   const abort = new AbortController();
@@ -226,7 +228,8 @@ test("an interrupted reconfigure reserves all writers until public recovery comp
     },
   );
   await rejects(
-    executeCodexWakeflowMaintenance(
+    MAINTAIN_WORKSPACE_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
       { ...request, mode: "apply", planDigest: preview.planDigest },
       { signal: abort.signal },
     ),
@@ -242,7 +245,7 @@ test("an interrupted reconfigure reserves all writers until public recovery comp
     .map((name) => name.match(/maintenance_operation_[0-9a-f-]+/u)?.[0])
     .find((value) => value !== undefined);
   if (operationId === undefined) throw new Error("Missing durable maintenance operation.");
-  const recovered = await executeCodexWakeflowMaintenance({
+  const recovered = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: f.root,
     mode: "recover",
     operationId,

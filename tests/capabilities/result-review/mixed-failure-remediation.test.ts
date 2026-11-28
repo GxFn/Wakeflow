@@ -1,14 +1,14 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
-import { executeDemandCompletionRequest } from "../../../src/capabilities/demand/lifecycle.js";
+import { COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import {
   deriveStepViews,
   deriveUnionVerdict,
 } from "../../../src/capabilities/result-review/decide.js";
 import {
-  executeImplementationReviewDecisionRequest,
-  executeTestReviewDecisionRequest,
-} from "../../../src/capabilities/result-review/service.js";
+  IMPLEMENTATION_REVIEW_DECISION_TOOL,
+  TEST_REVIEW_DECISION_TOOL,
+} from "../../../src/capabilities/result-review/tool.js";
 import { parseUuidV4 } from "../../../src/foundation/identity/uuid-v4.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
@@ -111,7 +111,7 @@ async function retestMixedFailure(
   const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId, {
     clock: () => at("13:03:00"),
   });
-  const accepted = await executeImplementationReviewDecisionRequest(
+  const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     fixtureImplementationDecisionRequest(
       fixture,
@@ -160,10 +160,10 @@ async function retestMixedFailure(
     "mixed-retest-decision",
   );
   await rejects(
-    executeTestReviewDecisionRequest(CODEX_TEST_HOST_RUNTIME, base, options("14:04:00", 3)),
+    TEST_REVIEW_DECISION_TOOL.run(CODEX_TEST_HOST_RUNTIME, base, options("14:04:00", 3)),
     (error: unknown) => isWakeflowError(error) && error.reason === "verdict",
   );
-  const rerun = await executeTestReviewDecisionRequest(
+  const rerun = await TEST_REVIEW_DECISION_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     {
       ...base,
@@ -195,7 +195,7 @@ async function retestMixedFailure(
     clock: () => at("15:03:00"),
   });
   equal(finalReview.reviewUnit.testSteps?.[0]?.baseline?.attemptOrdinal, 1);
-  const final = await executeTestReviewDecisionRequest(
+  const final = await TEST_REVIEW_DECISION_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     fixtureTestDecisionRequest(
       retest,
@@ -206,7 +206,8 @@ async function retestMixedFailure(
     options("15:04:00", 4),
   );
   equal(final.target.phase, "test-accepted");
-  const complete = await executeDemandCompletionRequest(
+  const complete = await COMPLETE_DEMAND_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     { root: fixture.workspacePath, demandId: fixture.demandId, mode: "preview" },
     { clock: () => at("15:05:00"), durability: "none" },
   );
@@ -269,12 +270,12 @@ for (const other of ["flaky"] as const) {
           },
         },
       };
-      const escalated = await executeTestReviewDecisionRequest(CODEX_TEST_HOST_RUNTIME, request, {
+      const escalated = await TEST_REVIEW_DECISION_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, {
         ...options("12:37:00", 1),
         clock: () => TEST_REVIEW_DECIDED_AT,
       });
       equal(escalated.target.phase, "test-product-defect");
-      const replay = await executeTestReviewDecisionRequest(
+      const replay = await TEST_REVIEW_DECISION_TOOL.run(
         CODEX_TEST_HOST_RUNTIME,
         request,
         options("12:37:00", 1),

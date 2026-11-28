@@ -13,8 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { withWorkspaceLock } from "../../../src/kernel/workspace-locks.js";
@@ -45,11 +45,14 @@ async function initializedWorkspace(t: TestContext): Promise<string> {
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
   const request = { root, action: "fresh-initialize", request: { selection } } as const;
-  const preview = await executeCodexWakeflowMaintenance({ ...request, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.mode !== "preview" || preview.planDigest === null) {
     throw new Error("Expected a ready fresh plan.");
   }
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...request,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -76,7 +79,7 @@ function leaveOrphanStage(root: string, pid: number, seed = "6"): string {
 }
 
 async function previewReconcile(root: string) {
-  const preview = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "preview",
@@ -87,7 +90,7 @@ async function previewReconcile(root: string) {
 }
 
 async function applyReconcile(root: string, planDigest: string) {
-  return executeCodexWakeflowMaintenance({
+  return MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",
     mode: "apply",
@@ -97,7 +100,7 @@ async function applyReconcile(root: string, planDigest: string) {
 }
 
 async function protocolOf(root: string): Promise<string> {
-  return (await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root })).maintenance.protocol;
+  return (await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root })).maintenance.protocol;
 }
 
 test("只剩孤儿暂存、没有任何操作：reconcile 的第一份计划退役它，预览零写，计划过期被拒，之后回到 idle", {
@@ -215,7 +218,7 @@ test("不归这份计划管的两种状态：有一次维护在跑（门被持�
   const withOperation = await previewReconcile(root);
   equal(withOperation.plan, null);
   deepEqual(withOperation.blockerCodes, ["maintenance-protocol-recovery-required"]);
-  const status = await executeStatusRequest(CODEX_TEST_HOST_RUNTIME, { root });
+  const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
   deepEqual(
     status.maintenance.residues.map((residue) => [residue.kind, residue.recoverable]),
     [["intent", true]],

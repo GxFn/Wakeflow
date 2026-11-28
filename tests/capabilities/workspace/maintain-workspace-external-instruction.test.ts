@@ -14,9 +14,10 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
@@ -94,7 +95,10 @@ test("maintain_workspace writes managed blocks into managed-block repositories a
     request: { selection: selection() },
   } as const;
 
-  const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
   equal(preview.status, "ready");
   const kinds = stepKinds(preview);
   equal(kinds.filter((kind) => kind === "recompose-external-instruction").length, 2);
@@ -111,7 +115,7 @@ test("maintain_workspace writes managed blocks into managed-block repositories a
   equal(existsSync(roots.designInstruction), false, "preview must not write");
   equal(JSON.stringify(preview).includes(roots.parent), false);
 
-  const applied = await executeCodexWakeflowMaintenance({
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...fresh,
     mode: "apply",
     planDigest: preview.planDigest as string,
@@ -132,7 +136,7 @@ test("maintain_workspace writes managed blocks into managed-block repositories a
   equal(existsSync(path.join(roots.parent, "ProductDesign", "drafts")), false);
   equal(existsSync(path.join(roots.workspace, "Test", "AGENTS.md")), true);
 
-  const reconcile = await executeCodexWakeflowMaintenance({
+  const reconcile = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: roots.workspace,
     action: "reconcile",
     mode: "preview",
@@ -140,7 +144,7 @@ test("maintain_workspace writes managed blocks into managed-block repositories a
   });
   equal(reconcile.status, "ready");
   deepEqual(stepKinds(reconcile), []);
-  const reconciled = await executeCodexWakeflowMaintenance({
+  const reconciled = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: roots.workspace,
     action: "reconcile",
     mode: "apply",
@@ -151,7 +155,7 @@ test("maintain_workspace writes managed blocks into managed-block repositories a
 
   // 托管文件被删除：reconcile 只重建这一个托管块。
   rmSync(roots.designInstruction);
-  const repair = await executeCodexWakeflowMaintenance({
+  const repair = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: roots.workspace,
     action: "reconcile",
     mode: "preview",
@@ -159,7 +163,7 @@ test("maintain_workspace writes managed blocks into managed-block repositories a
   });
   equal(repair.status, "ready");
   deepEqual(stepKinds(repair), ["recompose-external-instruction"]);
-  const repaired = await executeCodexWakeflowMaintenance({
+  const repaired = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: roots.workspace,
     action: "reconcile",
     mode: "apply",
@@ -176,7 +180,7 @@ test("maintain_workspace writes managed blocks into managed-block repositories a
     "### Safety boundary (edited by the owner)",
   );
   writeFileSync(roots.repositoryInstruction, tampered);
-  const blocked = await executeCodexWakeflowMaintenance({
+  const blocked = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: roots.workspace,
     action: "reconcile",
     mode: "preview",
@@ -190,7 +194,7 @@ test("maintain_workspace writes managed blocks into managed-block repositories a
 test("maintain_workspace blocks a managed-block repository whose root does not exist yet", async (t) => {
   const roots = await fixture(t);
   rmSync(path.join(roots.parent, "ProductA"), { recursive: true, force: true });
-  const preview = await executeCodexWakeflowMaintenance({
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: roots.workspace,
     action: "fresh-initialize",
     mode: "preview",

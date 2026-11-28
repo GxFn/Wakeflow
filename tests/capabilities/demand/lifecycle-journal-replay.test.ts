@@ -3,12 +3,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import {
-  executeDemandCancellationRequest,
-  executeDemandCompletionRequest,
-} from "../../../src/capabilities/demand/lifecycle.js";
+import { CANCEL_DEMAND_TOOL, COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { type JournalFields, journalTextAsWrittenBy144 } from "./lifecycle-journal.fixture.js";
 import {
   applyCompletion,
@@ -76,20 +74,23 @@ test("取消停在认领状态置终态之后：带理由的取消日志与 1.4.
     demandId: scenario.demandId,
     reason: "No longer wanted.",
   } as const;
-  const preview = await executeDemandCancellationRequest({ ...request, mode: "preview" });
+  const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
   if (preview.kind !== "WakeflowDemandCancellationPreview" || preview.planDigest === null)
     throw new Error("Expected a ready cancellation preview.");
   const planDigest = preview.planDigest;
   scenario.failAfterRename(renamedTo(scenario.claimState));
   await rejects(
-    executeDemandCancellationRequest({ ...request, mode: "apply", planDigest }),
+    CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, { ...request, mode: "apply", planDigest }),
     (error: unknown) => error instanceof WakeflowError,
   );
   const { text, fields, rebuilt } = journalAndRebuild(scenario);
   equal(fields.plan.action, "cancel");
   equal(rebuilt, text);
   writeFileSync(journalFile(scenario), rebuilt, { mode: 0o600 });
-  const recovered = await executeDemandCancellationRequest({
+  const recovered = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root: scenario.root,
     mode: "recover",
     operationId: scenario.demandId,
@@ -168,7 +169,7 @@ test("日志坏了：recover 拒绝为 journal-invalid，path 指到日志里；
   for (const [label, corrupted, expectedPath] of corruptions) {
     writeFileSync(journalFile(scenario), corrupted, { mode: 0o600 });
     const refusal = await refusalOf(() =>
-      executeDemandCompletionRequest({
+      COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
         root: scenario.root,
         mode: "recover",
         operationId: scenario.demandId,

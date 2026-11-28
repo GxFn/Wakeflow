@@ -13,8 +13,8 @@ import {
 import path from "node:path";
 import { test } from "node:test";
 import { threadId } from "node:worker_threads";
+import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
-import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
   issueDurableAtomicFileStageAddress,
@@ -31,15 +31,16 @@ import {
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { startAppendCrashProcess } from "../../support/append-crash-process.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
 
 async function preparePrivateModes(root: string) {
   const request = { root, mode: "preview", action: "reconcile", request: {} };
-  const preview = await executeCodexWakeflowMaintenance(request);
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
   if (preview.mode !== "preview" || preview.planDigest === null)
     throw new Error("Expected fixture mode convergence.");
-  await executeCodexWakeflowMaintenance({
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     ...request,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -82,7 +83,7 @@ for (const point of ["candidate", "linked"] as const) {
         action: "reconcile",
         request: {},
       };
-      const busy = await executeCodexWakeflowMaintenance(request);
+      const busy = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
       if (busy.mode !== "preview") throw new Error("Expected preview.");
       equal(busy.status, "blocked");
       equal(
@@ -92,13 +93,13 @@ for (const point of ["candidate", "linked"] as const) {
       deepEqual(readdirSync(candidates), candidateNames);
       server.crash();
       await interrupted;
-      const preview = await executeCodexWakeflowMaintenance(request);
+      const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
       if (preview.mode !== "preview" || preview.planDigest === null)
         throw new Error("Expected recovery preview.");
       equal(preview.status, "ready");
       deepEqual(readdirSync(candidates), candidateNames);
       equal(JSON.stringify(preview).includes(fixture.fixtureRoot), false);
-      const recovered = await executeCodexWakeflowMaintenance({
+      const recovered = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
         ...request,
         mode: "apply",
         planDigest: preview.planDigest,
@@ -126,7 +127,7 @@ test("reconcile 不删除无法归属的候选条目", async () => {
   );
   try {
     writeFileSync(stray, "preserve me\n", { mode: 0o600 });
-    const result = await executeCodexWakeflowMaintenance({
+    const result = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root: fixture.workspacePath,
       mode: "preview",
       action: "reconcile",
@@ -169,11 +170,11 @@ test("reconcile 沿用身份合同的字节预算，恢复合法大身份下的�
       action: "reconcile",
       request: {},
     };
-    const preview = await executeCodexWakeflowMaintenance(request);
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (preview.mode !== "preview" || preview.planDigest === null)
       throw new Error("Expected recovery preview.");
     equal(preview.status, "ready");
-    await executeCodexWakeflowMaintenance({
+    await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       ...request,
       mode: "apply",
       planDigest: preview.planDigest,
@@ -243,7 +244,7 @@ test("reconcile 清掉 index、snapshots 与 task-packages 里死写者留下的
     );
 
     // 写者（本进程签发的地址）都还活着：预览被挡住，什么都不删。
-    const busy = await executeCodexWakeflowMaintenance(request);
+    const busy = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (busy.mode !== "preview") throw new Error("Expected preview.");
     equal(busy.status, "blocked");
     deepEqual(busy.blockerCodes, [`demand-stage-residue-busy:${demandId}`]);
@@ -251,7 +252,7 @@ test("reconcile 清掉 index、snapshots 与 task-packages 里死写者留下的
       releaseDurableAtomicFileStageAddress(entry.address);
     }
 
-    const preview = await executeCodexWakeflowMaintenance(request);
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (preview.mode !== "preview" || preview.planDigest === null)
       throw new Error("Expected recovery preview.");
     equal(preview.status, "ready");
@@ -259,7 +260,7 @@ test("reconcile 清掉 index、snapshots 与 task-packages 里死写者留下的
     equal(JSON.stringify(preview).includes(fixture.fixtureRoot), false);
     for (const entry of [...planted, pairedPackage]) equal(existsSync(entry.stage), true);
 
-    const applied = await executeCodexWakeflowMaintenance({
+    const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       ...request,
       mode: "apply",
       planDigest: preview.planDigest,
@@ -276,7 +277,7 @@ test("reconcile 清掉 index、snapshots 与 task-packages 里死写者留下的
 
     // 手摆的那个任务包不是这个 Demand 的，拿掉之后原来的请求照常继续。
     rmSync(pairedPackage.member);
-    const settled = await executeCodexWakeflowMaintenance(request);
+    const settled = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (settled.mode !== "preview") throw new Error("Expected preview.");
     equal(
       settled.blockerCodes.some((code) => code.startsWith("demand-")),
@@ -298,14 +299,14 @@ test("reconcile 遇到没有候选目录的残根：生命周期日志在时跳�
   const request = { root: fixture.workspacePath, ...RECONCILE_PREVIEW };
   try {
     rmdirSync(path.join(demandRoot, "event-sourcing/append-candidates"));
-    const blocked = await executeCodexWakeflowMaintenance(request);
+    const blocked = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (blocked.mode !== "preview") throw new Error("Expected preview.");
     equal(blocked.status, "blocked");
     deepEqual(blocked.blockerCodes, ["demand-recovery-not-initialized"]);
 
     mkdirSync(path.dirname(journal), { recursive: true, mode: 0o700 });
     writeFileSync(journal, "{}\n", { mode: 0o600 });
-    const skipped = await executeCodexWakeflowMaintenance(request);
+    const skipped = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (skipped.mode !== "preview") throw new Error("Expected preview.");
     equal(skipped.blockerCodes.includes("demand-recovery-not-initialized"), false);
   } finally {
@@ -345,7 +346,7 @@ test("写者已死却清不掉的暂存（成对的任务包内容对不上）�
     releaseDurableAtomicFileStageAddress(mismatched.address);
     releaseDurableAtomicFileStageAddress(lone.address);
 
-    const leftOut = await executeCodexWakeflowMaintenance(request);
+    const leftOut = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (leftOut.mode !== "preview") throw new Error("Expected preview.");
     equal(hasStageResidueBlocker(leftOut.blockerCodes), false, leftOut.blockerCodes.join(","));
     equal(JSON.stringify(leftOut.plan).includes('"stageResidueCount"'), false);
@@ -362,13 +363,13 @@ test("写者已死却清不掉的暂存（成对的任务包内容对不上）�
       ),
     );
     writeFileSync(candidate, "{partial\n", { mode: 0o600 });
-    const preview = await executeCodexWakeflowMaintenance(request);
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (preview.mode !== "preview" || preview.planDigest === null)
       throw new Error(`Expected recovery preview: ${JSON.stringify(preview).slice(0, 400)}`);
     equal(preview.status, "ready");
     equal(JSON.stringify(preview.plan).includes('"stageResidueCount":0'), true);
     // 以前预览放行而应用严格：这里的应用每次都以计划漂移失败，整个工作区的 reconcile 停住。
-    const applied = await executeCodexWakeflowMaintenance({
+    const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       ...request,
       mode: "apply",
       planDigest: preview.planDigest,
@@ -402,7 +403,7 @@ test("只有暂存残留的根读不出身份、或三个目录之一自己不�
     const identity = path.join(demandRoot, "identity.json");
     const identityBytes = readFileSync(identity);
     writeFileSync(identity, "not json\n");
-    const unreadable = await executeCodexWakeflowMaintenance(request);
+    const unreadable = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (unreadable.mode !== "preview") throw new Error("Expected preview.");
     equal(hasStageResidueBlocker(unreadable.blockerCodes), false);
     equal(JSON.stringify(unreadable.plan).includes('"stageResidueCount"'), false);
@@ -412,7 +413,7 @@ test("只有暂存残留的根读不出身份、或三个目录之一自己不�
     const snapshots = path.join(demandRoot, "event-sourcing/snapshots");
     rmSync(snapshots, { recursive: true });
     writeFileSync(snapshots, "x", { mode: 0o600 });
-    const malformed = await executeCodexWakeflowMaintenance(request);
+    const malformed = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (malformed.mode !== "preview") throw new Error("Expected preview.");
     equal(hasStageResidueBlocker(malformed.blockerCodes), false, malformed.blockerCodes.join(","));
     equal(JSON.stringify(malformed.plan).includes('"stageResidueCount"'), false);
@@ -445,7 +446,7 @@ test("判断不出写者死活的暂存残留：不进计划，也不挡这个�
     equal(unknownOwner === planted.stage, false);
     writeFileSync(unknownOwner, "{trunc", { mode: 0o600 });
 
-    const preview = await executeCodexWakeflowMaintenance(request);
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
     if (preview.mode !== "preview") throw new Error("Expected preview.");
     equal(hasStageResidueBlocker(preview.blockerCodes), false, preview.blockerCodes.join(","));
     equal(JSON.stringify(preview.plan).includes('"stageResidueCount"'), false);

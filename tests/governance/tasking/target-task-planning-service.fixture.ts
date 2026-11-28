@@ -1,10 +1,7 @@
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { TargetTaskPlanningResult } from "../../../src/capabilities/tasking/contract.js";
-import {
-  type ExecuteTargetTaskPlanningOptions,
-  executeTargetTaskPlanningPublicRequest,
-} from "../../../src/capabilities/tasking/service.js";
+import { PLAN_TARGET_TASK_TOOL } from "../../../src/capabilities/tasking/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../../src/configuration/wakeflow-config-document.js";
 import type { WakeflowTargetTaskPlanningRequestV1 } from "../../../src/contracts/generated/entrypoints/wakeflow-target-task-planning-request.generated.js";
@@ -28,6 +25,7 @@ import {
   createDemandIdentity,
   renderDemandIdentity,
 } from "../../../src/governance/demand/model/demand-identity.js";
+import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import {
   createLedgerAuthorityMemberReference,
@@ -36,6 +34,7 @@ import {
 import { materializeActiveLayout } from "../../../src/kernel/active-layout.js";
 import { parseAcceptanceCriteria } from "../../../src/governance/ledger/requirement-acceptance.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import {
   createPreparedWorkspaceStore,
   DISPOSABLE_ROOT_OPTIONS,
@@ -380,9 +379,10 @@ export async function planFixtureTargetTask(
     readonly taskPackage?: WakeflowTargetTaskPlanningRequestV1["taskPackage"];
     readonly planReview?: { readonly confirmedAt: string };
   }> = {},
-  options: ExecuteTargetTaskPlanningOptions = { clock: () => PLANNING_RECORDED_AT },
+  options: CommandExecution = { clock: () => PLANNING_RECORDED_AT },
 ): Promise<TargetTaskPlanningResult> {
-  return executeTargetTaskPlanningPublicRequest(
+  return PLAN_TARGET_TASK_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
     {
       root: fixture.workspacePath,
       demandId: fixture.request.demandId,

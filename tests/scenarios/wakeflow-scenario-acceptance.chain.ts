@@ -7,35 +7,32 @@ import { after, before, describe, test } from "node:test";
 
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import {
-  WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
-  WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
-  WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+  PREPARE_DELIVERY_CONTRACT,
+  REARM_DELIVERY_CONTRACT,
+  RECORD_DELIVERY_OUTCOME_CONTRACT,
 } from "../../src/capabilities/delivery/contract.js";
 import {
-  WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME,
+  CANCEL_DEMAND_CONTRACT,
+  COMPLETE_DEMAND_CONTRACT,
+  CONTINUE_DEMAND_CONTRACT,
+  CREATE_DEMAND_CONTRACT,
 } from "../../src/capabilities/demand/contract.js";
-import { WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME } from "../../src/capabilities/endpoint/contract.js";
-import { WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME } from "../../src/capabilities/evidence/contract.js";
+import { WINDOW_BINDING_CONTRACT } from "../../src/capabilities/endpoint/contract.js";
+import { RECORD_EVIDENCE_CONTRACT } from "../../src/capabilities/evidence/contract.js";
+import { STATUS_CONTRACT, VERIFY_CONTRACT } from "../../src/capabilities/observation/contract.js";
+import { POD_CONTRACT } from "../../src/capabilities/pod/contract.js";
 import {
-  WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
-  WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME,
-} from "../../src/capabilities/observation/contract.js";
-import { WAKEFLOW_POD_PUBLIC_TOOL_NAME } from "../../src/capabilities/pod/contract.js";
-import {
-  WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
+  INSPECT_BOARD_CONTRACT,
+  PUBLISH_REQUIREMENT_CONTRACT,
 } from "../../src/capabilities/requirement/contract.js";
 import {
-  WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+  IMPLEMENTATION_REVIEW_DECISION_CONTRACT,
+  IMPORT_TARGET_RESULT_CONTRACT,
+  INSPECT_TARGET_RESULT_REVIEW_CONTRACT,
+  TEST_REVIEW_DECISION_CONTRACT,
 } from "../../src/capabilities/result-review/contract.js";
-import { WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME } from "../../src/capabilities/tasking/contract.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME } from "../../src/capabilities/workspace/maintain-workspace.js";
+import { PLAN_TARGET_TASK_CONTRACT } from "../../src/capabilities/tasking/contract.js";
+import { MAINTAIN_WORKSPACE_CONTRACT } from "../../src/capabilities/workspace/contract.js";
 import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
 import { parseWakeflowDurableIdOfKind } from "../../src/contracts/identity/wakeflow-durable-id.js";
 import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
@@ -498,7 +495,7 @@ async function scenarioFreshInitialize(context: ScenarioContext): Promise<string
   const root = context.workspace.workspacePath;
   const selection = scenarioFreshSelection(context);
   const before = readdirSync(root).sort();
-  const preview = await call(context, WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, MAINTAIN_WORKSPACE_CONTRACT.name, {
     root,
     action: "fresh-initialize",
     mode: "preview",
@@ -514,7 +511,7 @@ async function scenarioFreshInitialize(context: ScenarioContext): Promise<string
   equal(previewed.status, "ready");
   equal(previewed.next.frontier, "workspace-maintenance-apply");
   equal(readdirSync(root).sort().join(","), before.join(","), "preview wrote");
-  const applied = await call(context, WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, MAINTAIN_WORKSPACE_CONTRACT.name, {
     root,
     action: "fresh-initialize",
     mode: "apply",
@@ -596,7 +593,7 @@ async function maintain(
   context: ScenarioContext,
   request: Readonly<Record<string, unknown>>,
 ): Promise<CallToolResult> {
-  return await call(context, WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME, {
+  return await call(context, MAINTAIN_WORKSPACE_CONTRACT.name, {
     root: context.workspace.workspacePath,
     ...request,
   });
@@ -851,7 +848,7 @@ async function expectBindingRefusal(
   code: string,
 ): Promise<string> {
   const refused = await context.connection.client.callTool({
-    name: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
+    name: WINDOW_BINDING_CONTRACT.name,
     arguments: args,
   });
   equal(refused.isError, true, `${String(args.operation)} must be refused with ${code}`);
@@ -895,7 +892,7 @@ async function scenarioWindowHandshake(context: ScenarioContext): Promise<string
   const root = context.workspace.workspacePath;
   if (!context.productWindowId)
     throw new Error("scenario ordering: fresh-initialize must run first");
-  const inspected = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const inspected = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "inspect",
     windowId: context.productWindowId,
@@ -930,7 +927,7 @@ async function scenarioWindowHandshake(context: ScenarioContext): Promise<string
     ...locatorObservation(handle.value),
   };
   const refusals = `; refused=${await assertDesktopLocatorRefusals(context, context.productWindowId, observation)}`;
-  const registered = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const registered = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "register",
     windowId: context.productWindowId,
@@ -945,7 +942,7 @@ async function scenarioWindowHandshake(context: ScenarioContext): Promise<string
     "raw handle leaked",
   );
   if (mutation.binding === null) throw new Error("registered binding missing");
-  const replayed = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const replayed = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "register",
     windowId: context.productWindowId,
@@ -973,7 +970,7 @@ async function scenarioWindowReplace(context: ScenarioContext): Promise<string> 
   if (!context.productWindowId || !context.productBinding) {
     throw new Error("scenario ordering: window-handshake must run first");
   }
-  const inspected = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const inspected = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "inspect",
     windowId: context.productWindowId,
@@ -987,7 +984,7 @@ async function scenarioWindowReplace(context: ScenarioContext): Promise<string> 
   const handle = { kind: context.driver.handleKind, value: context.driver.handle("scenario-2") };
   await recordSessionStart(context, handle.value, context.productWindowId);
   const stale = await context.connection.client.callTool({
-    name: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
+    name: WINDOW_BINDING_CONTRACT.name,
     arguments: {
       root,
       operation: "replace",
@@ -1004,7 +1001,7 @@ async function scenarioWindowReplace(context: ScenarioContext): Promise<string> 
   });
   equal(stale.isError, true, "stale binding expectation must be rejected");
   equal(scenarioToolText(stale).includes("binding-drift"), true, scenarioToolText(stale));
-  const replaced = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const replaced = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "replace",
     windowId: context.productWindowId,
@@ -1108,7 +1105,7 @@ async function scenarioRequirementPackage(context: ScenarioContext): Promise<str
     requirementPath: "drafts/requirement.md",
     landingPath: "drafts/landing.md",
   };
-  const blocked = await call(context, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, {
+  const blocked = await call(context, PUBLISH_REQUIREMENT_CONTRACT.name, {
     root,
     mode: "preview",
     action: "publish",
@@ -1122,7 +1119,7 @@ async function scenarioRequirementPackage(context: ScenarioContext): Promise<str
   equal((blockedPreview.summary?.sections.length ?? 0) > 0, true, "preview summary is empty");
   const confirmed = { ...packageInput, confirmation: { confirmedAt: new Date().toISOString() } };
   const before = workspaceBytes(root);
-  const ready = await call(context, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, {
+  const ready = await call(context, PUBLISH_REQUIREMENT_CONTRACT.name, {
     root,
     mode: "preview",
     action: "publish",
@@ -1132,7 +1129,7 @@ async function scenarioRequirementPackage(context: ScenarioContext): Promise<str
   equal(readyPreview.status, "ready");
   if (readyPreview.planDigest === null) throw new Error("ready preview lacks a plan digest");
   deepEqual(changedWorkspacePaths(before, workspaceBytes(root)), [], "preview wrote");
-  const applied = await call(context, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, PUBLISH_REQUIREMENT_CONTRACT.name, {
     root,
     mode: "apply",
     action: "publish",
@@ -1152,7 +1149,7 @@ async function scenarioRequirementPackage(context: ScenarioContext): Promise<str
   equal(mutation.disposition, "published");
   equal(mutation.package.status, "pending");
   equal(mutation.next.frontier, "requirement-claim");
-  const board = await call(context, WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, {
+  const board = await call(context, INSPECT_BOARD_CONTRACT.name, {
     root,
     view: "list",
   });
@@ -1187,7 +1184,7 @@ async function scenarioCreateDemand(context: ScenarioContext): Promise<string> {
       completionDefinition: "The confirmed implementation and focused checks are accepted.",
     },
   };
-  const demandPreview = await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+  const demandPreview = await call(context, CREATE_DEMAND_CONTRACT.name, {
     ...demandRequest,
     mode: "preview",
   });
@@ -1197,7 +1194,7 @@ async function scenarioCreateDemand(context: ScenarioContext): Promise<string> {
     readonly demandId: string;
   };
   equal(demandPlan.status, "ready");
-  const demandApplied = await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+  const demandApplied = await call(context, CREATE_DEMAND_CONTRACT.name, {
     ...demandRequest,
     mode: "apply",
     planDigest: demandPlan.planDigest,
@@ -1212,7 +1209,7 @@ async function scenarioCreateDemand(context: ScenarioContext): Promise<string> {
   context.demandId = demand.publication.demandId;
   equal(demand.publication.claim.requirementId, context.requirementId);
   equal(demand.publication.claim.stateRevision, 2);
-  const board = await call(context, WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, {
+  const board = await call(context, INSPECT_BOARD_CONTRACT.name, {
     root,
     view: "package",
     requirementId: context.requirementId,
@@ -1239,7 +1236,7 @@ async function scenarioCreateDemand(context: ScenarioContext): Promise<string> {
 }
 
 async function routeFrontiers(context: ScenarioContext) {
-  const routeCall = await call(context, WAKEFLOW_STATUS_PUBLIC_TOOL_NAME, {
+  const routeCall = await call(context, STATUS_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
   });
@@ -1307,7 +1304,7 @@ async function scenarioPlanImplementationTask(context: ScenarioContext): Promise
     },
   };
   const invented = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    name: PLAN_TARGET_TASK_CONTRACT.name,
     arguments: {
       ...request,
       idempotencyKey: "scenario-plan-invented",
@@ -1331,7 +1328,7 @@ async function scenarioPlanImplementationTask(context: ScenarioContext): Promise
     true,
     scenarioToolText(invented),
   );
-  const committed = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, request);
+  const committed = await call(context, PLAN_TARGET_TASK_CONTRACT.name, request);
   assertNoPrivatePath(context, committed);
   const result = committed.structuredContent as {
     readonly status: string;
@@ -1356,11 +1353,7 @@ async function scenarioPlanImplementationTask(context: ScenarioContext): Promise
       lineage: { kind: "replacement", replacesTargetTaskId: result.targetTask.targetTaskId },
     },
   };
-  const replaced = await call(
-    context,
-    WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
-    replacementRequest,
-  );
+  const replaced = await call(context, PLAN_TARGET_TASK_CONTRACT.name, replacementRequest);
   assertNoPrivatePath(context, replaced);
   const replacement = replaced.structuredContent as typeof result & {
     readonly targetTask: { readonly lineage: { readonly replacesTargetTaskId?: string } | null };
@@ -1371,11 +1364,7 @@ async function scenarioPlanImplementationTask(context: ScenarioContext): Promise
   context.targetTaskId = replacement.targetTask.targetTaskId;
   context.taskPackageId = replacement.targetTask.taskPackageId;
   const afterCommit = readdirSync(demandRoot, { recursive: true }).length;
-  const replayed = await call(
-    context,
-    WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
-    replacementRequest,
-  );
+  const replayed = await call(context, PLAN_TARGET_TASK_CONTRACT.name, replacementRequest);
   const replay = replayed.structuredContent as { readonly status: string };
   equal(replay.status, "idempotent");
   equal(readdirSync(demandRoot, { recursive: true }).length, afterCommit, "replay wrote");
@@ -1396,7 +1385,7 @@ interface RouteInspection {
 }
 
 async function inspectRoute(context: ScenarioContext): Promise<RouteInspection> {
-  const call_ = await call(context, WAKEFLOW_STATUS_PUBLIC_TOOL_NAME, {
+  const call_ = await call(context, STATUS_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
   });
@@ -1405,7 +1394,7 @@ async function inspectRoute(context: ScenarioContext): Promise<RouteInspection> 
 }
 
 async function boardPackageStatus(context: ScenarioContext): Promise<string> {
-  const board = await call(context, WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, {
+  const board = await call(context, INSPECT_BOARD_CONTRACT.name, {
     root: context.workspace.workspacePath,
     view: "package",
     requirementId: context.requirementId,
@@ -1455,7 +1444,7 @@ async function prepareDelivery(
 ): Promise<{ readonly status: string; readonly permit: DeliveryPermit }> {
   const prepared = await call(
     context,
-    WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
+    PREPARE_DELIVERY_CONTRACT.name,
     prepareDeliveryRequest(context, idempotencyKey, expectedStreamRevision, targetTaskId),
   );
   assertNoPrivatePath(context, prepared);
@@ -1517,7 +1506,7 @@ async function recordSessionEvent(
 
 /** 窗口按配置声明的根：宿主会话的 cwd 在没有 worktree 检出时就是它。 */
 async function windowPlacementPath(context: ScenarioContext, windowId: string): Promise<string> {
-  const inspected = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const inspected = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root: context.workspace.workspacePath,
     operation: "inspect",
     windowId,
@@ -1548,7 +1537,7 @@ async function recordOutcome(
   attempt: { readonly status: "sent" | "failed-before-send" } = { status: "sent" },
 ): Promise<OutcomeResult> {
   if (!context.demandId) throw new Error("scenario ordering: create-demand must run first");
-  const recorded = await call(context, WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME, {
+  const recorded = await call(context, RECORD_DELIVERY_OUTCOME_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
     idempotencyKey,
@@ -1594,7 +1583,7 @@ async function rearmDelivery(
   idempotencyKey: string,
   expectedStreamRevision: number,
 ): Promise<RearmResult> {
-  const rearmed = await call(context, WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME, {
+  const rearmed = await call(context, REARM_DELIVERY_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
     idempotencyKey,
@@ -1684,7 +1673,7 @@ async function registerWindow(
   handleValue: string,
 ): Promise<void> {
   const root = context.workspace.workspacePath;
-  const inspected = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const inspected = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "inspect",
     windowId,
@@ -1697,7 +1686,7 @@ async function registerWindow(
   };
   const handle = { kind: context.driver.handleKind, value: handleValue };
   await recordSessionStart(context, handle.value, windowId);
-  const registered = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const registered = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "register",
     windowId,
@@ -1746,7 +1735,7 @@ async function recordEvidenceSelection(
 ): Promise<EvidenceRecording> {
   const root = context.workspace.workspacePath;
   if (!context.demandId) throw new Error("scenario ordering: create-demand must run first");
-  const preview = await call(context, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, RECORD_EVIDENCE_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: context.demandId,
@@ -1762,7 +1751,7 @@ async function recordEvidenceSelection(
   if (previewed.planDigest === null || previewed.plan === null) {
     throw new Error(`evidence preview is not ready: ${previewed.blockers.join(",")}`);
   }
-  const applied = await call(context, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, RECORD_EVIDENCE_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: context.demandId,
@@ -1788,7 +1777,7 @@ async function previewEvidenceBlockers(
   context: ScenarioContext,
   selection: Readonly<Record<string, unknown>>,
 ): Promise<readonly string[]> {
-  const preview = await call(context, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, RECORD_EVIDENCE_CONTRACT.name, {
     root: context.workspace.workspacePath,
     mode: "preview",
     demandId: context.demandId,
@@ -1884,7 +1873,7 @@ async function inspectReview(
   targetTaskId: string,
   detail?: "full" | "summary",
 ): Promise<ReviewInspection> {
-  const inspected = await call(context, WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME, {
+  const inspected = await call(context, INSPECT_TARGET_RESULT_REVIEW_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
     targetTaskId,
@@ -2013,7 +2002,7 @@ async function scenarioRecordEvidence(context: ScenarioContext): Promise<string>
   // 没有的提交号在 preview 被拦下。
   gitInProduct(context, "commit", "--quiet", "--allow-empty", "-m", "evidence baseline");
   const commitOid = gitInProduct(context, "rev-parse", "HEAD").trim();
-  const unknownCommit = await call(context, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, {
+  const unknownCommit = await call(context, RECORD_EVIDENCE_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: context.demandId,
@@ -2028,7 +2017,7 @@ async function scenarioRecordEvidence(context: ScenarioContext): Promise<string>
     [`commit-unknown:${"c".repeat(40)}`],
   );
   // 一次调用即记下（ADR-0029 决定 2）：真实的提交经公共工具不带 planDigest 直接 apply。
-  const commitApplied = await call(context, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, {
+  const commitApplied = await call(context, RECORD_EVIDENCE_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: context.demandId,
@@ -2045,7 +2034,7 @@ async function scenarioRecordEvidence(context: ScenarioContext): Promise<string>
   };
   equal(commit.kind, "WakeflowRecordEvidenceMutation");
   equal(commit.disposition, "recorded");
-  const recovered = await call(context, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, {
+  const recovered = await call(context, RECORD_EVIDENCE_CONTRACT.name, {
     root,
     mode: "recover",
     demandId: context.demandId,
@@ -2080,7 +2069,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
   const revision = await currentStreamRevision(context);
 
   const wrongDigest = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    name: IMPORT_TARGET_RESULT_CONTRACT.name,
     arguments: importRequest(
       context,
       permit,
@@ -2099,7 +2088,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
     true,
   );
   const leaking = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    name: IMPORT_TARGET_RESULT_CONTRACT.name,
     arguments: importRequest(context, permit, "scenario-import-credential", revision, {
       ...content,
       // 假凭证在运行时拼出，源码里不留凭证形态的字面量。
@@ -2111,7 +2100,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
   if (context.documentEvidence !== undefined) {
     // 定位符种类必须等于记录种类（切片 8 D5）：把 document 记录当 test-output 引用被拒。
     const mismatched = await context.connection.client.callTool({
-      name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+      name: IMPORT_TARGET_RESULT_CONTRACT.name,
       arguments: importRequest(context, permit, "scenario-import-kind-mismatch", revision, {
         ...content,
         evidenceLocators: [
@@ -2139,7 +2128,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
 
   const imported = await call(
     context,
-    WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    IMPORT_TARGET_RESULT_CONTRACT.name,
     importRequest(context, permit, "scenario-import-1", revision, content),
   );
   assertNoPrivatePath(context, imported);
@@ -2161,9 +2150,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
     computeDeliveryPromptDigest(importResult.callback.permit.prompt),
   );
   equal(
-    importResult.callback.permit.prompt.includes(
-      WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
-    ),
+    importResult.callback.permit.prompt.includes(INSPECT_TARGET_RESULT_REVIEW_CONTRACT.name),
     true,
     "the callback prompt must point the Controller at the review inspection tool",
   );
@@ -2172,7 +2159,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
   equal(existsSync(path.join(root, ...workClaimRef(context.productWindowId).split("/"))), false);
   const replayed = await call(
     context,
-    WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    IMPORT_TARGET_RESULT_CONTRACT.name,
     importRequest(context, permit, "scenario-import-1", revision, content),
   );
   const replay = replayed.structuredContent as ImportResult;
@@ -2183,7 +2170,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
   // R5（§13.210）：评审前一次更正——目标以 supersedes 点名第一份结果再导入一次：新身份、新回调（代际 1）、
   // 检视里 supersededResults 列出被取代的那份；点错对象或第二次取代被拒；决定之后只有返工（见能力测试）。
   const wrongSupersede = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    name: IMPORT_TARGET_RESULT_CONTRACT.name,
     arguments: {
       ...importRequest(
         context,
@@ -2197,7 +2184,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
   });
   equal(wrongSupersede.isError, true, "a supersede must name the current result");
   equal(scenarioToolText(wrongSupersede).includes("supersede-result-mismatch"), true);
-  const superseded = await call(context, WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME, {
+  const superseded = await call(context, IMPORT_TARGET_RESULT_CONTRACT.name, {
     ...importRequest(
       context,
       permit,
@@ -2218,7 +2205,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
   equal(supersedeResult.callback.callbackId === importResult.callback.callbackId, false);
   equal(supersedeResult.callback.permit.generation, 1);
   const exhausted = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    name: IMPORT_TARGET_RESULT_CONTRACT.name,
     arguments: {
       ...importRequest(
         context,
@@ -2246,7 +2233,7 @@ async function scenarioImportAndReview(context: ScenarioContext): Promise<string
   equal(pending.reviewUnit.allowedDecisions.includes("accept"), false);
   equal(pending.reviewUnit.allowedDecisions.includes("rework"), true);
   const premature = await context.connection.client.callTool({
-    name: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    name: IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     arguments: implementationDecisionRequest(
       context,
       pending,
@@ -2308,7 +2295,7 @@ async function scenarioWakeController(context: ScenarioContext): Promise<string>
     deliveryId: context.callback?.callbackId,
   });
   const early = await context.connection.client.callTool({
-    name: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
+    name: REARM_DELIVERY_CONTRACT.name,
     arguments: rearmRequest("scenario-callback-rearm-early", await currentStreamRevision(context)),
   });
   equal(early.isError, true, "a callback that is not silent yet must not be re-issued");
@@ -2326,7 +2313,7 @@ async function scenarioWakeController(context: ScenarioContext): Promise<string>
   ok(landed.reviewUnit.callback.callbackId.startsWith("target-delivery_"));
   equal(landed.reviewUnit.callback.generation, 1);
   const afterLanding = await context.connection.client.callTool({
-    name: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
+    name: REARM_DELIVERY_CONTRACT.name,
     arguments: rearmRequest("scenario-callback-rearm-landed", await currentStreamRevision(context)),
   });
   equal(afterLanding.isError, true, "a landed callback must not be re-issued");
@@ -2353,7 +2340,7 @@ async function scenarioEscalateAndResume(context: ScenarioContext): Promise<stri
   );
   const escalatedCall = await call(
     context,
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     escalateRequest,
   );
   assertNoPrivatePath(context, escalatedCall);
@@ -2366,7 +2353,7 @@ async function scenarioEscalateAndResume(context: ScenarioContext): Promise<stri
   if (escalationEventId === null) throw new Error("escalate must attach the escalation event");
   const replayed = await call(
     context,
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     escalateRequest,
   );
   const replay = replayed.structuredContent as DecisionResult;
@@ -2388,7 +2375,7 @@ async function scenarioEscalateAndResume(context: ScenarioContext): Promise<stri
     text: "按当前实现接受，需求补充由设计侧另行提交。",
     chosenOption: ESCALATION_OPTIONS[0].option,
   };
-  const decisionPreview = await call(context, WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, {
+  const decisionPreview = await call(context, CONTINUE_DEMAND_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: context.demandId,
@@ -2401,7 +2388,7 @@ async function scenarioEscalateAndResume(context: ScenarioContext): Promise<stri
     readonly planDigest: string | null;
   };
   equal(previewed.status, "ready", previewed.blockers.join(","));
-  const recorded = await call(context, WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, {
+  const recorded = await call(context, CONTINUE_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: context.demandId,
@@ -2421,7 +2408,7 @@ async function scenarioEscalateAndResume(context: ScenarioContext): Promise<stri
   equal(answered.reviewUnit.resumptionBasis?.answered, true);
   equal(answered.reviewUnit.allowedDecisions.includes("accept"), true);
   const withoutResumption = await context.connection.client.callTool({
-    name: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    name: IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     arguments: implementationDecisionRequest(
       context,
       answered,
@@ -2432,24 +2419,20 @@ async function scenarioEscalateAndResume(context: ScenarioContext): Promise<stri
   });
   equal(withoutResumption.isError, true, "re-deciding an escalated unit needs a resumption");
   equal(scenarioToolText(withoutResumption).includes("resumption-missing"), true);
-  const acceptedCall = await call(
-    context,
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-    {
-      ...implementationDecisionRequest(
-        context,
-        answered,
-        "accept",
-        "scenario-decision-accept",
-        await currentStreamRevision(context),
-      ),
-      resumption: {
-        previousDecisionId: escalated.decision.targetReviewDecisionId,
-        basis: { kind: "decision-recorded", escalationEventId },
-        summary: "用户已回答升级问题：按当前实现接受。",
-      },
+  const acceptedCall = await call(context, IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name, {
+    ...implementationDecisionRequest(
+      context,
+      answered,
+      "accept",
+      "scenario-decision-accept",
+      await currentStreamRevision(context),
+    ),
+    resumption: {
+      previousDecisionId: escalated.decision.targetReviewDecisionId,
+      basis: { kind: "decision-recorded", escalationEventId },
+      summary: "用户已回答升级问题：按当前实现接受。",
     },
-  );
+  });
   assertNoPrivatePath(context, acceptedCall);
   const accepted = acceptedCall.structuredContent as DecisionResult;
   equal(accepted.status, "committed");
@@ -2540,7 +2523,7 @@ async function importAndAcceptTest(
     evidence: { ref: evidence.ref, digest: evidence.digest },
     verdict: "pass",
   }));
-  const imported = await call(context, WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME, {
+  const imported = await call(context, IMPORT_TARGET_RESULT_CONTRACT.name, {
     root,
     demandId: context.demandId,
     idempotencyKey: `scenario-test-import-${keySuffix}`,
@@ -2576,7 +2559,7 @@ async function importAndAcceptTest(
   equal(inspection.reviewUnit.workType, "test");
   equal(inspection.reviewUnit.testSteps?.length, 2);
   equal(inspection.reviewUnit.allowedDecisions.includes("accept"), true);
-  const decided = await call(context, WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME, {
+  const decided = await call(context, TEST_REVIEW_DECISION_CONTRACT.name, {
     root,
     demandId: context.demandId,
     idempotencyKey: `scenario-test-decision-${keySuffix}`,
@@ -2634,7 +2617,7 @@ async function scenarioTestContract(context: ScenarioContext): Promise<string> {
     taskPackage: realEnvironmentTestTaskPackage(context),
   };
   const invented = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    name: PLAN_TARGET_TASK_CONTRACT.name,
     arguments: {
       ...request,
       idempotencyKey: "scenario-test-plan-invented",
@@ -2658,7 +2641,7 @@ async function scenarioTestContract(context: ScenarioContext): Promise<string> {
     "a test step bound to an invented acceptance item must be rejected",
   );
   equal(scenarioToolText(invented).includes("step-item-unknown"), true, scenarioToolText(invented));
-  const committed = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, request);
+  const committed = await call(context, PLAN_TARGET_TASK_CONTRACT.name, request);
   assertNoPrivatePath(context, committed);
   const planned = committed.structuredContent as {
     readonly status: string;
@@ -2680,7 +2663,7 @@ async function scenarioTestContract(context: ScenarioContext): Promise<string> {
   equal(planned.next.frontier, "test-delivery-planning");
   context.testTargetTaskId = planned.targetTask.targetTaskId;
   const second = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    name: PLAN_TARGET_TASK_CONTRACT.name,
     arguments: {
       ...request,
       idempotencyKey: "scenario-test-plan-2",
@@ -2726,7 +2709,7 @@ async function scenarioCompleteAndArchive(context: ScenarioContext): Promise<str
   const beforeCompletion = await inspectRoute(context);
   equal(beforeCompletion.route?.frontiers[0]?.kind, "demand-completion-preflight");
   const before = workspaceBytes(root);
-  const preview = await call(context, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, COMPLETE_DEMAND_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: context.demandId,
@@ -2744,7 +2727,7 @@ async function scenarioCompleteAndArchive(context: ScenarioContext): Promise<str
     true,
   );
   deepEqual(changedWorkspacePaths(before, workspaceBytes(root)), [], "preview wrote");
-  const applied = await call(context, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, COMPLETE_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: context.demandId,
@@ -2792,7 +2775,7 @@ async function scenarioCompleteAndArchive(context: ScenarioContext): Promise<str
   const archived = await inspectRoute(context);
   equal(archived.route, null);
   equal(archived.archive?.outcome, "completed");
-  const recovered = await call(context, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, {
+  const recovered = await call(context, COMPLETE_DEMAND_CONTRACT.name, {
     root,
     mode: "recover",
     operationId: context.demandId,
@@ -2819,7 +2802,7 @@ async function planContinuationImplementation(
   if (!context.memberRefs || !context.recordDigest || !context.targetTaskId) {
     throw new Error("scenario ordering: plan-implementation must run first");
   }
-  const planned = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, {
+  const planned = await call(context, PLAN_TARGET_TASK_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
     idempotencyKey: "scenario-continuation-plan-1",
@@ -2885,7 +2868,7 @@ async function acceptContinuationImplementation(
   const taskPackage = await loadTaskPackage(context, target.taskPackageId);
   const imported = await call(
     context,
-    WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    IMPORT_TARGET_RESULT_CONTRACT.name,
     importRequest(
       context,
       prepared.permit,
@@ -2900,7 +2883,7 @@ async function acceptContinuationImplementation(
   equal(inspection.reviewUnit.allowedDecisions.includes("accept"), true);
   const decided = await call(
     context,
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     implementationDecisionRequest(
       context,
       inspection,
@@ -2928,7 +2911,7 @@ async function continueDemand(
   }>,
 ): Promise<string> {
   const root = context.workspace.workspacePath;
-  const preview = await call(context, WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, CONTINUE_DEMAND_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: context.demandId,
@@ -2941,7 +2924,7 @@ async function continueDemand(
     readonly planDigest: string | null;
   };
   equal(previewed.status, "ready", previewed.blockers.join(","));
-  const applied = await call(context, WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, CONTINUE_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: context.demandId,
@@ -2968,7 +2951,7 @@ async function continueDemand(
 /** 完成预检通过后 apply：Demand 归档，下一步是续接。 */
 async function completeDemand(context: ScenarioContext): Promise<string> {
   const root = context.workspace.workspacePath;
-  const preview = await call(context, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, COMPLETE_DEMAND_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: context.demandId,
@@ -2979,7 +2962,7 @@ async function completeDemand(context: ScenarioContext): Promise<string> {
     readonly planDigest: string | null;
   };
   equal(previewed.status, "ready", previewed.blockers.join(","));
-  const applied = await call(context, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, COMPLETE_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: context.demandId,
@@ -3002,7 +2985,7 @@ async function completeDemand(context: ScenarioContext): Promise<string> {
 async function runContinuedGeneration(context: ScenarioContext): Promise<string> {
   const target = await planContinuationImplementation(context);
   const implementation = await acceptContinuationImplementation(context, target);
-  const planned = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, {
+  const planned = await call(context, PLAN_TARGET_TASK_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
     idempotencyKey: "scenario-continuation-test-plan-1",
@@ -3053,7 +3036,7 @@ async function scenarioCompleteAndContinue(context: ScenarioContext): Promise<st
   const reopened = await inspectRoute(context);
 
   const reason = "Scenario acceptance cancels the continued Demand.";
-  const cancelPreview = await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  const cancelPreview = await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: context.demandId,
@@ -3065,7 +3048,7 @@ async function scenarioCompleteAndContinue(context: ScenarioContext): Promise<st
     readonly planDigest: string | null;
   };
   equal(cancelPlanned.status, "ready", cancelPlanned.blockers.join(","));
-  const cancelled = await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  const cancelled = await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: context.demandId,
@@ -3087,7 +3070,7 @@ async function scenarioCompleteAndContinue(context: ScenarioContext): Promise<st
     "active root survived cancellation",
   );
   const afterCancel = await context.connection.client.callTool({
-    name: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
+    name: CONTINUE_DEMAND_CONTRACT.name,
     arguments: {
       root,
       mode: "preview",
@@ -3139,7 +3122,7 @@ async function boardPackage(
   context: ScenarioContext,
   requirementId: string,
 ): Promise<BoardPackageView["package"]> {
-  const board = await call(context, WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, {
+  const board = await call(context, INSPECT_BOARD_CONTRACT.name, {
     root: context.workspace.workspacePath,
     view: "package",
     requirementId,
@@ -3151,7 +3134,7 @@ async function previewContinuation(
   context: ScenarioContext,
   continuation: Readonly<Record<string, unknown>>,
 ): Promise<{ readonly status: string; readonly blockers: readonly string[] }> {
-  const preview = await call(context, WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, CONTINUE_DEMAND_CONTRACT.name, {
     root: context.workspace.workspacePath,
     mode: "preview",
     demandId: context.demandId,
@@ -3193,7 +3176,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
     demandType: "supplement",
     requirementPath: "drafts/supplement.md",
   };
-  const orphan = await call(context, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, {
+  const orphan = await call(context, PUBLISH_REQUIREMENT_CONTRACT.name, {
     root,
     mode: "preview",
     action: "publish",
@@ -3220,8 +3203,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
   const pendingView = await boardPackage(context, supplement.requirementId);
   equal(pendingView.status, "pending");
   equal(pendingView.supplements, parent.requirementId);
-  const overview = (await call(context, WAKEFLOW_STATUS_PUBLIC_TOOL_NAME, { root }))
-    .structuredContent as {
+  const overview = (await call(context, STATUS_CONTRACT.name, { root })).structuredContent as {
     readonly board: {
       readonly pending: readonly {
         readonly requirementId: string;
@@ -3245,7 +3227,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
     overview.nextActions
       .filter((action) => action.subject === supplement.requirementId)
       .map((action) => [action.tool, action.reason]),
-    [[WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, "supplement-attach"]],
+    [[CONTINUE_DEMAND_CONTRACT.name, "supplement-attach"]],
   );
 
   // 它不单独认领；续接的谱系与包必须相配。
@@ -3326,7 +3308,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
     },
   });
   const invented = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    name: PLAN_TARGET_TASK_CONTRACT.name,
     arguments: {
       ...supplementPlan("ac-2", "scenario-supplement-plan-invented"),
       expectedStreamRevision: await currentStreamRevision(context),
@@ -3336,7 +3318,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
   const inventedText = scenarioToolText(invented);
   ok(inventedText.includes("anchor-item-unknown"), inventedText);
   ok(inventedText.includes(`acceptance-items:${supplement.requirementId}:1`), inventedText);
-  const planned = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, {
+  const planned = await call(context, PLAN_TARGET_TASK_CONTRACT.name, {
     ...supplementPlan("ac-1", "scenario-supplement-plan-2"),
     expectedStreamRevision: await currentStreamRevision(context),
   });
@@ -3349,7 +3331,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
   ).targetTask;
 
   // 完成门的验收全集含 supplement 包的条目：接受之前它还没被覆盖。
-  const early = await call(context, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, {
+  const early = await call(context, COMPLETE_DEMAND_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: parent.demandId,
@@ -3409,9 +3391,8 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
     [[supplement.requirementId, supplement.recordDigest]],
   );
   // 一个 Demand 一条归档候选：并入的包不让它在 status 里出现两次。
-  const archived = (
-    await call(context, WAKEFLOW_STATUS_PUBLIC_TOOL_NAME, { root, demandId: parent.demandId })
-  ).structuredContent as RouteInspection;
+  const archived = (await call(context, STATUS_CONTRACT.name, { root, demandId: parent.demandId }))
+    .structuredContent as RouteInspection;
   equal(archived.archive?.outcome, "completed");
   equal(archived.next.frontier, "demand-continuation");
 
@@ -3420,7 +3401,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
   equal((await boardPackage(context, supplement.requirementId)).status, "claimed");
   const reason = "Scenario acceptance cancels the supplemented Demand.";
   const cancelPreview = (
-    await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+    await call(context, CANCEL_DEMAND_CONTRACT.name, {
       root,
       mode: "preview",
       demandId: parent.demandId,
@@ -3432,7 +3413,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
     readonly planDigest: string | null;
   };
   equal(cancelPreview.status, "ready", cancelPreview.blockers.join(","));
-  await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: parent.demandId,
@@ -3511,7 +3492,7 @@ async function scenarioResearchDemand(context: ScenarioContext): Promise<string>
     },
   };
   const preview = (
-    await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+    await call(context, CREATE_DEMAND_CONTRACT.name, {
       ...demandRequest,
       mode: "preview",
     })
@@ -3521,7 +3502,7 @@ async function scenarioResearchDemand(context: ScenarioContext): Promise<string>
     readonly planDigest: string | null;
   };
   equal(preview.status, "ready", preview.blockers.join(","));
-  const created = await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+  const created = await call(context, CREATE_DEMAND_CONTRACT.name, {
     ...demandRequest,
     mode: "apply",
     planDigest: preview.planDigest,
@@ -3536,7 +3517,7 @@ async function scenarioResearchDemand(context: ScenarioContext): Promise<string>
   equal(waiting.route?.frontiers[0]?.kind, "research-completion-required");
   equal(waiting.route?.disposition, "blocked");
   const refused = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    name: PLAN_TARGET_TASK_CONTRACT.name,
     arguments: {
       root,
       demandId,
@@ -3575,7 +3556,7 @@ async function scenarioResearchDemand(context: ScenarioContext): Promise<string>
     scenarioToolText(refused),
   );
   const completion = (mode: "preview" | "apply", planDigest?: string | null) =>
-    call(context, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, {
+    call(context, COMPLETE_DEMAND_CONTRACT.name, {
       root,
       mode,
       demandId,
@@ -3611,7 +3592,7 @@ async function scenarioResearchDemand(context: ScenarioContext): Promise<string>
   equal(answer.disposition, "recorded");
   const ready = await inspectRoute(context);
   equal(ready.route?.disposition, "work-available");
-  equal(ready.next.suggestedTool, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME);
+  equal(ready.next.suggestedTool, COMPLETE_DEMAND_CONTRACT.name);
 
   const planned = (await completion("preview")).structuredContent as {
     readonly status: string;
@@ -3693,7 +3674,7 @@ async function scenarioIndeterminateResolution(context: ScenarioContext): Promis
     resolution?: Readonly<Record<string, unknown>>,
   ): Promise<string> => {
     const refused = await context.connection.client.callTool({
-      name: WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+      name: RECORD_DELIVERY_OUTCOME_CONTRACT.name,
       arguments: await outcomeRequest(permit, idempotencyKey, resolution),
     });
     equal(refused.isError, true, scenarioToolText(refused));
@@ -3724,7 +3705,7 @@ async function scenarioIndeterminateResolution(context: ScenarioContext): Promis
   const rejected = (
     await call(
       context,
-      WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+      RECORD_DELIVERY_OUTCOME_CONTRACT.name,
       await outcomeRequest(prepared.permit, "scenario-resolution-reject", {
         disposition: "rejected-before-send",
         rationale: "The target pane was gone; the prompt is not in the session.",
@@ -3734,7 +3715,7 @@ async function scenarioIndeterminateResolution(context: ScenarioContext): Promis
   equal(rejected.outcome.disposition, "rejected-before-send");
   equal(rejected.outcome.evidenceKind, "controller-resolution");
   equal(rejected.outcome.claimHandling, "release-authorized");
-  equal(rejected.next.suggestedTool, WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME);
+  equal(rejected.next.suggestedTool, REARM_DELIVERY_CONTRACT.name);
 
   // 唯一合法的再发送是 rearm：同一个信封、同一个 prompt、新围栏。
   const rearmed = await rearmDelivery(
@@ -3772,7 +3753,7 @@ async function scenarioIndeterminateResolution(context: ScenarioContext): Promis
   const accepted = (
     await call(
       context,
-      WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
+      RECORD_DELIVERY_OUTCOME_CONTRACT.name,
       await outcomeRequest(second, "scenario-resolution-accept", {
         disposition: "accepted",
         hookRecordId: landed[0],
@@ -3797,7 +3778,7 @@ async function scenarioIndeterminateResolution(context: ScenarioContext): Promis
   // 收尾：取消这个 Demand，primary pod 留给后面的场景。
   const reason = "Scenario acceptance cancels the resolution Demand.";
   const cancelPreview = (
-    await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+    await call(context, CANCEL_DEMAND_CONTRACT.name, {
       root,
       mode: "preview",
       demandId: branch.demandId,
@@ -3809,7 +3790,7 @@ async function scenarioIndeterminateResolution(context: ScenarioContext): Promis
     readonly planDigest: string | null;
   };
   equal(cancelPreview.status, "ready", cancelPreview.blockers.join(","));
-  await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: branch.demandId,
@@ -3901,7 +3882,7 @@ async function scenarioBugAttemptCapacity(context: ScenarioContext): Promise<str
   equal(inspection.reviewUnit.allowedDecisions.includes("accept"), false);
   const revision = await currentStreamRevision(context);
   const overBudget = await context.connection.client.callTool({
-    name: WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    name: TEST_REVIEW_DECISION_CONTRACT.name,
     arguments: testDecisionRequest(context, inspection, "scenario-bug-rerun", revision, {
       decision: "request-another-attempt",
       assessment: { conclusion: "inconclusive", evidenceSufficiency: "insufficient" },
@@ -3918,7 +3899,7 @@ async function scenarioBugAttemptCapacity(context: ScenarioContext): Promise<str
   const escalated = (
     await call(
       context,
-      WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      TEST_REVIEW_DECISION_CONTRACT.name,
       testDecisionRequest(context, inspection, "scenario-bug-escalate", revision, {
         decision: "escalate",
         assessment: { conclusion: "inconclusive", evidenceSufficiency: "insufficient" },
@@ -3946,7 +3927,7 @@ async function scenarioBugAttemptCapacity(context: ScenarioContext): Promise<str
 
   const reason = "The user chose to cancel after the test budget ran out.";
   const cancelPreview = (
-    await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+    await call(context, CANCEL_DEMAND_CONTRACT.name, {
       root,
       mode: "preview",
       demandId: branch.demandId,
@@ -3958,7 +3939,7 @@ async function scenarioBugAttemptCapacity(context: ScenarioContext): Promise<str
     readonly planDigest: string | null;
   };
   equal(cancelPreview.status, "ready", cancelPreview.blockers.join(","));
-  await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: branch.demandId,
@@ -4015,7 +3996,7 @@ function gitAt(cwd: string, ...args: readonly string[]): string {
 }
 
 async function podPreview(context: ScenarioContext, intent: Readonly<Record<string, unknown>>) {
-  const result = await call(context, WAKEFLOW_POD_PUBLIC_TOOL_NAME, {
+  const result = await call(context, POD_CONTRACT.name, {
     root: context.workspace.workspacePath,
     mode: "preview",
     intent,
@@ -4029,7 +4010,7 @@ async function podApply(context: ScenarioContext, intent: Readonly<Record<string
   if (previewed.planDigest === null) {
     throw new Error(`pod preview is not ready: ${previewed.blockers.join(",")}`);
   }
-  const result = await call(context, WAKEFLOW_POD_PUBLIC_TOOL_NAME, {
+  const result = await call(context, POD_CONTRACT.name, {
     root: context.workspace.workspacePath,
     mode: "apply",
     intent,
@@ -4075,7 +4056,7 @@ async function publishScenarioPackage(
     confirmation: { confirmedAt: new Date().toISOString() },
     ...overrides,
   };
-  const ready = await call(context, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, {
+  const ready = await call(context, PUBLISH_REQUIREMENT_CONTRACT.name, {
     root,
     mode: "preview",
     action: "publish",
@@ -4085,7 +4066,7 @@ async function publishScenarioPackage(
   if (readyPreview.planDigest === null) {
     throw new Error(`package preview is not ready: ${readyPreview.blockers.join(",")}`);
   }
-  const applied = await call(context, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, PUBLISH_REQUIREMENT_CONTRACT.name, {
     root,
     mode: "apply",
     action: "publish",
@@ -4095,7 +4076,7 @@ async function publishScenarioPackage(
   const mutation = applied.structuredContent as {
     readonly package: { readonly requirementId: string };
   };
-  const board = await call(context, WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, {
+  const board = await call(context, INSPECT_BOARD_CONTRACT.name, {
     root,
     view: "package",
     requirementId: mutation.package.requirementId,
@@ -4113,7 +4094,7 @@ async function publishScenarioPackage(
 }
 
 async function previewDemandOn(context: ScenarioContext, requirementId: string, podId?: string) {
-  const preview = await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, CREATE_DEMAND_CONTRACT.name, {
     root: context.workspace.workspacePath,
     mode: "preview",
     requirementId,
@@ -4141,7 +4122,7 @@ async function registerPodWindow(
   worktree?: { readonly porcelain: string; readonly commonDir: string },
 ) {
   const root = context.workspace.workspacePath;
-  const inspected = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const inspected = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "inspect",
     windowId,
@@ -4159,7 +4140,7 @@ async function registerPodWindow(
   // 与另外两个辅助函数同一条路：session-start 由观察入口按宿主 payload 落地，不绕开入口直接写内核
   // （§13.97 D9）。会话直接在窗口根或检出里启动。
   await observeHostHook(context, "SessionStart", { sessionId: handleValue, cwd });
-  const registered = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const registered = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root,
     operation: "register",
     windowId,
@@ -4204,7 +4185,7 @@ async function decommissionPodWindow(
   windowId: string,
   binding: { readonly bindingId: string; readonly bindingDigest: string },
 ) {
-  const result = await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+  const result = await call(context, WINDOW_BINDING_CONTRACT.name, {
     root: context.workspace.workspacePath,
     operation: "decommission",
     windowId,
@@ -4270,7 +4251,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
   );
   // 用真实意图摘要，让拒绝落在 worktree 检查而不是意图漂移上（worktree 检查先于会话检查）。
   const productInspection = (
-    await call(context, WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME, {
+    await call(context, WINDOW_BINDING_CONTRACT.name, {
       root,
       operation: "inspect",
       windowId: windowOf("product"),
@@ -4283,7 +4264,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
     cwd: context.workspace.productPath,
   });
   const missingWorktree = await context.connection.client.callTool({
-    name: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
+    name: WINDOW_BINDING_CONTRACT.name,
     arguments: {
       root,
       operation: "register",
@@ -4318,7 +4299,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
     worktree,
   );
   equal(productBinding.worktree?.branch, podBranch);
-  const readyState = await call(context, WAKEFLOW_POD_PUBLIC_TOOL_NAME, {
+  const readyState = await call(context, POD_CONTRACT.name, {
     root,
     mode: "recover",
     podId,
@@ -4334,7 +4315,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
   const second = await publishScenarioPackage(context, "Pod scenario second requirement");
   const demandPreview = await previewDemandOn(context, first.requirementId, podId);
   equal(demandPreview.status, "ready", demandPreview.blockers.join(","));
-  const demandApplied = await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+  const demandApplied = await call(context, CREATE_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     requirementId: first.requirementId,
@@ -4389,7 +4370,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
     },
   };
   const mismatched = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    name: PLAN_TARGET_TASK_CONTRACT.name,
     arguments: {
       ...planRequest,
       idempotencyKey: "scenario-pod-plan-mismatch",
@@ -4405,7 +4386,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
     true,
     `pod mismatch rejection: ${scenarioToolText(mismatched).slice(0, 180)}`,
   );
-  const planned = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, planRequest);
+  const planned = await call(context, PLAN_TARGET_TASK_CONTRACT.name, planRequest);
   const plannedResult = planned.structuredContent as {
     readonly targetTask: { readonly targetTaskId: string; readonly taskPackageId: string };
   };
@@ -4464,7 +4445,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
   const content = createImplementationTargetResultReportContentFixture(taskPackage, evidence);
   const revision = await currentStreamRevision(context);
   const detached = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    name: IMPORT_TARGET_RESULT_CONTRACT.name,
     arguments: importRequest(
       context,
       prepared.permit,
@@ -4481,7 +4462,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
   );
   const imported = await call(
     context,
-    WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    IMPORT_TARGET_RESULT_CONTRACT.name,
     importRequest(context, prepared.permit, "scenario-pod-import-1", revision, {
       ...content,
       repositoryChange: { ...content.repositoryChange, branch: podBranch },
@@ -4501,7 +4482,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
   equal(pendingReview.reviewUnit.allowedDecisions.includes("rework"), true, "rework allowed");
   const reworked = await call(
     context,
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     implementationDecisionRequest(
       context,
       pendingReview,
@@ -4518,7 +4499,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
   equal(active.status, "blocked");
   equal(active.blockers.includes(`demand-active:${podDemandId}`), true, active.blockers.join(","));
   const reason = "Pod scenario cancels its Demand before closing the pod.";
-  const cancelPreview = await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  const cancelPreview = await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: podDemandId,
@@ -4530,7 +4511,7 @@ async function scenarioPodLifecycle(context: ScenarioContext): Promise<string> {
     readonly planDigest: string | null;
   };
   equal(cancelPlanned.status, "ready", cancelPlanned.blockers.join(","));
-  const cancelled = await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  const cancelled = await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: podDemandId,
@@ -4750,7 +4731,7 @@ async function readStatus(
   context: ScenarioContext,
   demandId?: string,
 ): Promise<{ readonly view: StatusView; readonly json: string }> {
-  const result = await call(context, WAKEFLOW_STATUS_PUBLIC_TOOL_NAME, {
+  const result = await call(context, STATUS_CONTRACT.name, {
     root: context.workspace.workspacePath,
     ...(demandId === undefined ? {} : { demandId }),
   });
@@ -4762,7 +4743,7 @@ async function readStatus(
 }
 
 async function readVerify(context: ScenarioContext, demandId?: string): Promise<VerifyView> {
-  const result = await call(context, WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME, {
+  const result = await call(context, VERIFY_CONTRACT.name, {
     root: context.workspace.workspacePath,
     ...(demandId === undefined ? {} : { demandId }),
   });
@@ -4854,7 +4835,7 @@ async function createReadyPod(
     porcelain: gitInProduct(context, "-C", checkout, "worktree", "list", "--porcelain"),
     commonDir: gitInProduct(context, "-C", checkout, "rev-parse", "--git-common-dir").trim(),
   });
-  const recovered = await call(context, WAKEFLOW_POD_PUBLIC_TOOL_NAME, {
+  const recovered = await call(context, POD_CONTRACT.name, {
     root,
     mode: "recover",
     podId,
@@ -4885,7 +4866,7 @@ async function createObserveDemand(
   const requirement = await publishScenarioPackage(context, "Observation scenario requirement");
   const preview = await previewDemandOn(context, requirement.requirementId, pod.podId);
   equal(preview.status, "ready", preview.blockers.join(","));
-  const applied = await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, CREATE_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     requirementId: requirement.requirementId,
@@ -4901,7 +4882,7 @@ async function createObserveDemand(
     applied.structuredContent as { readonly publication: { readonly demandId: string } }
   ).publication.demandId;
   context.demandId = demandId;
-  const planned = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, {
+  const planned = await call(context, PLAN_TARGET_TASK_CONTRACT.name, {
     root,
     demandId,
     idempotencyKey: "scenario-observe-plan-1",
@@ -5035,7 +5016,7 @@ function assertStatusPolicyAndPrivacy(
 
 /** 看板计数与待认领列表和 `wakeflow_inspect_board` 的 list 视图一致。 */
 async function assertStatusBoard(context: ScenarioContext, view: StatusView): Promise<void> {
-  const listed = await call(context, WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, {
+  const listed = await call(context, INSPECT_BOARD_CONTRACT.name, {
     root: context.workspace.workspacePath,
     view: "list",
   });
@@ -5431,7 +5412,7 @@ async function createPrimaryDemand(
         "The implementation result is accepted and the testing decision is closed.",
     },
   };
-  const preview = await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+  const preview = await call(context, CREATE_DEMAND_CONTRACT.name, {
     ...demandRequest,
     mode: "preview",
   });
@@ -5441,7 +5422,7 @@ async function createPrimaryDemand(
     readonly planDigest: string | null;
   };
   equal(plan.status, "ready", plan.blockers.join(","));
-  const applied = await call(context, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, {
+  const applied = await call(context, CREATE_DEMAND_CONTRACT.name, {
     ...demandRequest,
     mode: "apply",
     planDigest: plan.planDigest,
@@ -5451,7 +5432,7 @@ async function createPrimaryDemand(
     applied.structuredContent as { readonly publication: { readonly demandId: string } }
   ).publication.demandId;
   context.demandId = demandId;
-  const planned = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, {
+  const planned = await call(context, PLAN_TARGET_TASK_CONTRACT.name, {
     root,
     demandId,
     idempotencyKey: `${options.keyPrefix}-plan-1`,
@@ -5542,7 +5523,7 @@ async function acceptImplementation(
   const imported = (
     await call(
       context,
-      WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+      IMPORT_TARGET_RESULT_CONTRACT.name,
       importRequest(
         context,
         prepared.permit,
@@ -5565,7 +5546,7 @@ async function acceptImplementation(
   const accepted = (
     await call(
       context,
-      WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
       implementationDecisionRequest(
         context,
         inspection,
@@ -5600,7 +5581,7 @@ async function planTestContract(
     }>;
   }> = {},
 ): Promise<PlannedTestTarget> {
-  const planned = await call(context, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, {
+  const planned = await call(context, PLAN_TARGET_TASK_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
     idempotencyKey,
@@ -5662,7 +5643,7 @@ async function importTestResult(
   evidence: ScenarioEvidence,
   steps: readonly Readonly<Record<string, unknown>>[],
 ): Promise<ImportResult> {
-  const imported = await call(context, WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME, {
+  const imported = await call(context, IMPORT_TARGET_RESULT_CONTRACT.name, {
     root: context.workspace.workspacePath,
     demandId: context.demandId,
     idempotencyKey,
@@ -5795,7 +5776,7 @@ async function scenarioTestRerun(context: ScenarioContext): Promise<string> {
     code: string,
   ) => {
     const result = await context.connection.client.callTool({
-      name: WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      name: TEST_REVIEW_DECISION_CONTRACT.name,
       arguments: request,
     });
     equal(result.isError, true, label);
@@ -5830,7 +5811,7 @@ async function scenarioTestRerun(context: ScenarioContext): Promise<string> {
   );
   const rerunCall = await call(
     context,
-    WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    TEST_REVIEW_DECISION_CONTRACT.name,
     testDecisionRequest(context, inspection, "scenario-rerun-decision", revision, {
       ...rerunJudgment,
       stepIds: ["ts-2"],
@@ -5868,7 +5849,7 @@ async function scenarioTestRerun(context: ScenarioContext): Promise<string> {
   const accepted = (
     await call(
       context,
-      WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      TEST_REVIEW_DECISION_CONTRACT.name,
       testDecisionRequest(context, second, "scenario-rerun-accept", secondRevision, {
         decision: "accept",
         assessment: { conclusion: "satisfied", evidenceSufficiency: "sufficient" },
@@ -5918,7 +5899,7 @@ async function scenarioProductDefectRemediation(context: ScenarioContext): Promi
     code: string,
   ) => {
     const result = await context.connection.client.callTool({
-      name: WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      name: TEST_REVIEW_DECISION_CONTRACT.name,
       arguments: request,
     });
     equal(result.isError, true, label);
@@ -5975,11 +5956,7 @@ async function scenarioProductDefectRemediation(context: ScenarioContext): Promi
       escalation: remediation(["ts-2"]),
     },
   );
-  const escalatedCall = await call(
-    context,
-    WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-    escalateRequest,
-  );
+  const escalatedCall = await call(context, TEST_REVIEW_DECISION_CONTRACT.name, escalateRequest);
   assertNoPrivatePath(context, escalatedCall);
   const escalated = escalatedCall.structuredContent as DecisionResult;
   equal(escalated.status, "committed");
@@ -5988,9 +5965,8 @@ async function scenarioProductDefectRemediation(context: ScenarioContext): Promi
   const remediationId = escalated.attached.productDefectRemediationId;
   if (typeof remediationId !== "string") throw new Error("escalate must attach the remediation");
   equal(escalated.next.frontier, "implementation-delivery-planning");
-  const replay = (
-    await call(context, WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME, escalateRequest)
-  ).structuredContent as DecisionResult;
+  const replay = (await call(context, TEST_REVIEW_DECISION_CONTRACT.name, escalateRequest))
+    .structuredContent as DecisionResult;
   equal(replay.status, "idempotent");
   equal(replay.attached.productDefectRemediationId, remediationId);
   const route = await inspectRoute(context);
@@ -6008,7 +5984,7 @@ async function scenarioProductDefectRemediation(context: ScenarioContext): Promi
   });
   equal((await inspectRoute(context)).route?.frontiers[0]?.kind, "test-task-planning");
   const noLineage = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    name: PLAN_TARGET_TASK_CONTRACT.name,
     arguments: {
       root: context.workspace.workspacePath,
       demandId: context.demandId,
@@ -6028,7 +6004,7 @@ async function scenarioProductDefectRemediation(context: ScenarioContext): Promi
     scenarioToolText(noLineage),
   );
   const wrongLineage = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
+    name: PLAN_TARGET_TASK_CONTRACT.name,
     arguments: {
       root: context.workspace.workspacePath,
       demandId: context.demandId,
@@ -6066,7 +6042,7 @@ async function scenarioProductDefectRemediation(context: ScenarioContext): Promi
   const accepted = (
     await call(
       context,
-      WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      TEST_REVIEW_DECISION_CONTRACT.name,
       testDecisionRequest(
         context,
         retestInspection,
@@ -6114,12 +6090,12 @@ async function scenarioRejectedBeforeSendRearm(context: ScenarioContext): Promis
   equal(rejected.outcome.claimHandling, "release-authorized");
   equal(rejected.target.phase, "host-effect-rejected");
   equal(rejected.next.frontier, "implementation-host-effect-rearm");
-  equal(rejected.next.suggestedTool, WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME);
+  equal(rejected.next.suggestedTool, REARM_DELIVERY_CONTRACT.name);
   equal(existsSync(claimPath), false, "a rejected outcome must release the claim");
   const route = await inspectRoute(context);
   equal(route.route?.frontiers[0]?.kind, "implementation-host-effect-rearm");
   const reprepared = await context.connection.client.callTool({
-    name: WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
+    name: PREPARE_DELIVERY_CONTRACT.name,
     arguments: prepareDeliveryRequest(
       context,
       "scenario-branch-prepare-while-rearmable",
@@ -6196,7 +6172,7 @@ async function scenarioReworkLoop(context: ScenarioContext): Promise<string> {
   const content = createImplementationTargetResultReportContentFixture(taskPackage, evidence);
   const revision = await currentStreamRevision(context);
   const stranger = await context.connection.client.callTool({
-    name: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    name: IMPORT_TARGET_RESULT_CONTRACT.name,
     arguments: importRequest(
       context,
       { ...branch.delivery, claimDigest: `sha256:${"e".repeat(64)}` },
@@ -6209,7 +6185,7 @@ async function scenarioReworkLoop(context: ScenarioContext): Promise<string> {
   equal(scenarioToolText(stranger).includes("fence-mismatch"), true, scenarioToolText(stranger));
   const imported = await call(
     context,
-    WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    IMPORT_TARGET_RESULT_CONTRACT.name,
     importRequest(
       context,
       { ...branch.delivery, claimDigest: branch.firstClaimDigest },
@@ -6249,7 +6225,7 @@ async function scenarioReworkLoop(context: ScenarioContext): Promise<string> {
   );
   const reworkedCall = await call(
     context,
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     reworkRequest,
   );
   assertNoPrivatePath(context, reworkedCall);
@@ -6262,7 +6238,7 @@ async function scenarioReworkLoop(context: ScenarioContext): Promise<string> {
   equal(reworked.attached.escalationEventId, null);
   equal(reworked.next.frontier, "implementation-delivery-planning");
   const replayed = (
-    await call(context, WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME, reworkRequest)
+    await call(context, IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name, reworkRequest)
   ).structuredContent as DecisionResult;
   equal(replayed.status, "idempotent");
   equal(replayed.decision.targetReviewDecisionId, reworked.decision.targetReviewDecisionId);
@@ -6303,7 +6279,7 @@ async function scenarioReworkLoop(context: ScenarioContext): Promise<string> {
   equal(landed.outcome.disposition, "accepted");
   const secondCall = await call(
     context,
-    WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+    IMPORT_TARGET_RESULT_CONTRACT.name,
     importRequest(
       context,
       reprepared.permit,
@@ -6364,7 +6340,7 @@ async function scenarioBlockedAndResume(context: ScenarioContext): Promise<strin
     code: string,
   ): Promise<void> => {
     const result = await context.connection.client.callTool({
-      name: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+      name: IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
       arguments: request,
     });
     equal(result.isError, true, label);
@@ -6395,7 +6371,7 @@ async function scenarioBlockedAndResume(context: ScenarioContext): Promise<strin
 
   const blockedCall = await call(
     context,
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
+    IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
     implementationDecisionRequest(
       context,
       reported,
@@ -6461,18 +6437,14 @@ async function scenarioBlockedAndResume(context: ScenarioContext): Promise<strin
     },
     "resumption-basis",
   );
-  const acceptedCall = await call(
-    context,
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-    {
-      ...base,
-      resumption: {
-        previousDecisionId: blocked.decision.targetReviewDecisionId,
-        basis: { kind: "condition-cleared" },
-        summary: "外部依赖已恢复，可以继续评审。",
-      },
+  const acceptedCall = await call(context, IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name, {
+    ...base,
+    resumption: {
+      previousDecisionId: blocked.decision.targetReviewDecisionId,
+      basis: { kind: "condition-cleared" },
+      summary: "外部依赖已恢复，可以继续评审。",
     },
-  );
+  });
   assertNoPrivatePath(context, acceptedCall);
   const accepted = acceptedCall.structuredContent as DecisionResult;
   equal(accepted.status, "committed");
@@ -6586,7 +6558,7 @@ async function scenarioQuickDemand(context: ScenarioContext): Promise<string> {
   const imported = (
     await call(
       context,
-      WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
+      IMPORT_TARGET_RESULT_CONTRACT.name,
       importRequest(
         context,
         permit,
@@ -6634,7 +6606,7 @@ async function scenarioQuickDemand(context: ScenarioContext): Promise<string> {
   equal(inspection.reviewUnit.allowedDecisions.includes("accept"), true);
 
   const accepted = (
-    await call(context, WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME, {
+    await call(context, IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name, {
       ...implementationDecisionRequest(
         context,
         inspection,
@@ -6852,7 +6824,7 @@ async function assertDetachPreconditionBlockers(
   }
   // detach-workspace 不接受 repositoryId（ADR-0024：在代码里准入）。
   const misdirected = await context.connection.client.callTool({
-    name: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
+    name: MAINTAIN_WORKSPACE_CONTRACT.name,
     arguments: {
       root,
       action: "detach-workspace",
@@ -6871,7 +6843,7 @@ async function closeObservePod(
   const root = context.workspace.workspacePath;
   if (!context.repositoryId) throw new Error("scenario ordering: fresh-initialize must run first");
   const reason = "Detach scenario cancels the observation Demand before closing its pod.";
-  const cancelPreview = await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  const cancelPreview = await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "preview",
     demandId: state.demandId,
@@ -6883,7 +6855,7 @@ async function closeObservePod(
     readonly planDigest: string | null;
   };
   equal(cancelPlanned.status, "ready", cancelPlanned.blockers.join(","));
-  const cancelled = await call(context, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, {
+  const cancelled = await call(context, CANCEL_DEMAND_CONTRACT.name, {
     root,
     mode: "apply",
     demandId: state.demandId,

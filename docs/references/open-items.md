@@ -271,6 +271,7 @@
   - 没有核实：`kind` 对而内容残缺、或由别的构建写下的日志，recover 会走到哪里、报什么；没有测试走到。
   - 状态：不在 1.4.5 计划里（计划第 2 节：四套日志及其磁盘格式不动）。r5 的意见是只登记：补一份 Schema 是新行为，不顺手塞进别的批次。
   - 2026-11-28：改为在 1.4.5 里做，紧接着带品牌的请求类型（计划第 12 节第 6 条）：那一批之后它是唯一剩下的无校验读盘。条件是新的 Schema 接受 1.4.4 写下的日志。
+  - 2026-11-28（§13.310）：代码位置现在是 `capabilities/demand/lifecycle.ts` 的 `readJournal`。它拦着的检查共七处调用：`context.ts` 的 `parseDemandId` 在日志重放路径上的三处，与 `commitIdOf` 的四处；补上 Schema 之后这七处与那一处强转一起去掉。日志里的 `demandId` 坏了时今天报的是 `invalid-request/demand-id`、路径指向请求，而那个值是从磁盘读的，一并改对。
 - **B20** [中 / 待查] 同一份需求包的两次应用同时到达时，一方读认领状态可能得到 `io-failure` 而不是可重试的冲突（2026-11-28，§13.309 执行中看到一次）
   - 事实：`tests/capabilities/requirement/service.test.ts` 里那条并发用例在八个工作进程加别的测试同时跑的负载下失败过一次：`io-failure/claim-state-read`，底层是 `StableFileReadError(source-changed)`，出自 `src/governance/ledger/requirement-board.ts` 的 `readSource`；单独重跑 19/19 通过。稳定读取在读的过程中发现文件被原子替换就报 `source-changed`，这里被映射成了 I/O 失败。
   - 没有核实：是不是只在这条测试的负载下出现；读认领状态这一步为什么不在认领状态的锁里；并发的另一方本该得到什么（重放、`concurrency-conflict`，还是重读一次）。
@@ -968,6 +969,7 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
 - **L22** [中 / 债务] 能力层有 28 处把请求字段强转成带品牌的标识（2026-11-27，主题 A 收尾批的清点，§13.305）
   - 事实：生成的请求类型把标识与摘要声明成 `string`，切片拿到后写 `as WakeflowDurableId<…>`。证明其实存在（请求 Schema 的模式与领域规则相等，由 `tests/contracts/wakeflow-request-schema-id-patterns.test.ts` 固定），只是写成了强转：编译器看不到这条证明，也拦不住以后新加的字段漏掉模式。另有 6 处在生命周期与需求发布的计划类型里，标识来自内部派生却声明成 `string`。
   - 状态：未开始。做法是让 Schema 生成器给指向标识定义的字段生成带品牌的类型，强转随之删除；排在分层搬家之后。
+  - 2026-11-28（§13.310）：第一批完成。强转实际是 36 处（标题里的 28 只数了请求字段的一部分），现已归零；生成的类型按模式带上词法品牌，校验器绑定到生成的 Schema 常量，一条静态测试守住“品牌的强转只在拥有它的模块与生成的代码里”。第二批（编解码里对已由持久文档 Schema 证明的值的重复解析，361 处）进行中；做完后关闭。
 - **L23** [中 / 待决] 维护预览的阻塞项记号由内层错误的原因拼成，预览出口的码与别处不一致（2026-11-28，§13.308；逐处清单在工作区那一块第二轮的报告里，按读它的公开面分组）
   - 事实：`gitignore-<原因>`、`program-instruction-<原因>`、`external-instruction-<原因>`、`support-memory-<原因>`、`support-gitignore-<原因>`、`window-runtime-<原因>` 及其 `peer-` 变体出现在维护预览的 `blockerCodes` 与 `wakeflow_status` 里，后缀是检查模块错误的原因；因此工作区层有 28 处改名不能删（删了阻塞项会变成预览失败，或记号的文字会变）。另有 10 处喂给预览出口的 `precondition-failed/<source-config|shared-preview|contribution>`：其中一处删掉会让预览里的 `root-scope` 报成 `root-invalid`、`inspection` 报成 `io-failure`，码反而与别的出口一致。
   - 状态：未开始。要先定阻塞项记号的形状（哪些后缀是 Agent 按它行事的、哪些只是规则名），那是对外文本与技能指引的变化。

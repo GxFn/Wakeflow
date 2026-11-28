@@ -270,6 +270,11 @@
   - 事实：完成、取消、继续写的步骤日志 `.wakeflow-active/current/lifecycle/<demandId>.json` 由 `capabilities/demand/lifecycle.ts:308-326` 读回：顶层是对象且 `kind` 等于 `WakeflowDemandLifecycleJournal` 就 `value as unknown as Journal`（`:325`），否则 `recovery-required/journal-invalid`；`plan`、`planDigest`、`verify` 不校验。另外三种日志（证据、Demand 创建、维护）都有 JSON Schema。这份日志在三个工具的 recover 里被重放。
   - 没有核实：`kind` 对而内容残缺、或由别的构建写下的日志，recover 会走到哪里、报什么；没有测试走到。
   - 状态：不在 1.4.5 计划里（计划第 2 节：四套日志及其磁盘格式不动）。r5 的意见是只登记：补一份 Schema 是新行为，不顺手塞进别的批次。
+  - 2026-11-28：改为在 1.4.5 里做，紧接着带品牌的请求类型（计划第 12 节第 6 条）：那一批之后它是唯一剩下的无校验读盘。条件是新的 Schema 接受 1.4.4 写下的日志。
+- **B20** [中 / 待查] 同一份需求包的两次应用同时到达时，一方读认领状态可能得到 `io-failure` 而不是可重试的冲突（2026-11-28，§13.309 执行中看到一次）
+  - 事实：`tests/capabilities/requirement/service.test.ts` 里那条并发用例在八个工作进程加别的测试同时跑的负载下失败过一次：`io-failure/claim-state-read`，底层是 `StableFileReadError(source-changed)`，出自 `src/governance/ledger/requirement-board.ts` 的 `readSource`；单独重跑 19/19 通过。稳定读取在读的过程中发现文件被原子替换就报 `source-changed`，这里被映射成了 I/O 失败。
+  - 没有核实：是不是只在这条测试的负载下出现；读认领状态这一步为什么不在认领状态的锁里；并发的另一方本该得到什么（重放、`concurrency-conflict`，还是重读一次）。
+  - 状态：未开始。先复现（重复跑这条用例并加压），再定是重读一次还是报成可重试的冲突；整门时留意它。
 
 ## C. 持久格式演进、版本与发布：1.0.0 还没发布，但不兼容已经在累积
 

@@ -1,3 +1,4 @@
+import type { PublicationToolSpec } from "../../application/command/publication-tool.js";
 import { assertDemandOperationConfigCurrentOrFail } from "../../governance/demand/demand-operation-authority-context.js";
 import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import path from "node:path";
@@ -27,7 +28,6 @@ import { readStableFile } from "../../foundation/filesystem/stable-file-read.js"
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { assertNoActiveDemand } from "../../governance/demand/publication/demand-active-guard.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
@@ -40,12 +40,7 @@ import {
   observeWorktreeCheckout,
   type WorktreeCheckoutObservation,
 } from "../../governance/pod/pod-worktree-receipts.js";
-import {
-  type PublicationTransactionEnvelope,
-  type PublicationTransactionPhase,
-  type PublicationTransactionPlan,
-  runPublicationTransaction,
-} from "../../kernel/publication-transaction.js";
+import type { EffectOf, PublicationPlan } from "../../kernel/publication-transaction.js";
 import {
   resolveWakeflowHostViews,
   type WakeflowHostRuntime,
@@ -59,12 +54,7 @@ import {
   refreshWakeflowWindowRuntimeProjections,
   retireWakeflowWindowRuntimeProjections,
 } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
-import {
-  POD_CONTRACT,
-  type PodRequest,
-  type PodResult,
-  WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION,
-} from "./contract.js";
+import { type PodRequest, WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION } from "./contract.js";
 import {
   type DerivedPodWindow,
   type DerivedPodWorktree,
@@ -76,10 +66,10 @@ import {
   derivePodWindows,
   derivePodWorktrees,
   deriveRelativePathDependencyAdvisory,
-  type PodPlanKind,
+  POD_NEXT_BLOCKERS_MAXIMUM,
+  POD_PLAN_FRONTIER,
   type PodState,
   podMutationNext,
-  podPreviewNext,
 } from "./decide.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 
@@ -106,7 +96,7 @@ interface PodSliceContext {
   readonly options: Readonly<CommandExecution>;
 }
 
-type EffectRequest = Extract<PodRequest, { readonly mode: "preview" | "apply" }>;
+type EffectRequest = Readonly<EffectOf<PodRequest>>;
 
 interface PodFacts {
   readonly pod: Readonly<WakeflowConfigPod>;
@@ -160,24 +150,7 @@ interface PodOutcome {
   readonly retiredReceipts: number;
 }
 
-// ---- 请求与上下文 ------------------------------------------------------------------
-
-function envelopeOf(request: PodRequest): PublicationTransactionEnvelope<WakeflowDurableId<"pod">> {
-  if (request.mode === "recover") {
-    return Object.freeze({
-      root: request.root,
-      mode: "recover" as const,
-      planDigest: null,
-      operationId: request.podId,
-    });
-  }
-  return Object.freeze({
-    root: request.root,
-    mode: request.mode,
-    planDigest: request.planDigest ?? null,
-    operationId: null,
-  });
-}
+// ---- 上下文 ------------------------------------------------------------------------
 
 async function openContext(
   root: RootedDirectory,
@@ -303,23 +276,26 @@ async function activeDemandOnPod(context: PodSliceContext, podId: string): Promi
 
 // ---- 计划 --------------------------------------------------------------------------
 
-function blocked(blockers: readonly string[]): PublicationTransactionPlan<PodPlan> {
-  return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
+type PodPublicationPlan = Readonly<PublicationPlan<PodPlan, null>>;
+
+function blocked(blockers: readonly string[]): PodPublicationPlan {
+  return Object.freeze({ status: "blocked", blockers, plan: null, digest: null, facts: null });
 }
 
-function ready(plan: PodPlan): PublicationTransactionPlan<PodPlan> {
+function ready(plan: PodPlan): PodPublicationPlan {
   return Object.freeze({
     status: "ready",
     blockers: Object.freeze([]),
     plan,
     digest: computeCanonicalJsonSha256Digest(parseJsonValue(plan, "$plan")),
+    facts: null,
   });
 }
 
 function planCreate(
   context: PodSliceContext,
   intent: Extract<EffectRequest["intent"], { readonly kind: "create" }>,
-): PublicationTransactionPlan<PodPlan> {
+): PodPublicationPlan {
   const model = context.snapshot.model;
   const podId = derivePodId(model.program.programId, intent.idempotencyKey);
   const existing = podOf(context, podId);
@@ -358,7 +334,7 @@ function planCreate(
 async function planClose(
   context: PodSliceContext,
   intent: Extract<EffectRequest["intent"], { readonly kind: "close" }>,
-): Promise<PublicationTransactionPlan<PodPlan>> {
+): Promise<PodPublicationPlan> {
   const pod = podOf(context, intent.podId);
   if (pod === null) return blocked([`pod-unknown:${intent.podId}`]);
   const facts = await loadPodFacts(context, pod);
@@ -410,12 +386,11 @@ async function planClose(
 
 async function planPod(
   context: PodSliceContext,
-  input: PodRequest,
-): Promise<PublicationTransactionPlan<PodPlan>> {
-  if (input.mode === "recover") fail("unexpected", "plan-mode", "$request.mode");
-  return input.intent.kind === "create"
-    ? planCreate(context, input.intent)
-    : planClose(context, input.intent);
+  request: EffectRequest,
+): Promise<PodPublicationPlan> {
+  return request.intent.kind === "create"
+    ? planCreate(context, request.intent)
+    : planClose(context, request.intent);
 }
 
 // ---- 配置事务 ----------------------------------------------------------------------
@@ -611,7 +586,7 @@ async function applyCloseComplete(
 
 async function applyPod(
   context: PodSliceContext,
-  input: PodRequest,
+  input: EffectRequest,
   plan: PodPlan,
 ): Promise<PodOutcome> {
   return withPodMutation(
@@ -779,7 +754,7 @@ async function currentViews(
 
 async function previewViews(
   context: PodSliceContext,
-  planned: PublicationTransactionPlan<PodPlan>,
+  planned: PodPublicationPlan,
 ): Promise<JsonObject | null> {
   const plan = planned.plan;
   if (plan === null) return null;
@@ -877,46 +852,6 @@ async function advisoriesMember(context: PodSliceContext): Promise<JsonObject> {
   return advisories.length === 0 ? {} : { advisories };
 }
 
-/** 组装结果与它的 next；变更结果只读一次当前事实，next 与视图出自同一份观察。 */
-async function assembleResult(
-  context: PodSliceContext,
-  phase: PublicationTransactionPhase<PodPlan, PodOutcome>,
-): Promise<Readonly<{ result: PodResult; next: Readonly<NextProjection> }>> {
-  const base = {
-    schemaVersion: WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION,
-    tool: POD_CONTRACT.name,
-  };
-  if (phase.mode === "preview") {
-    const kind: PodPlanKind = phase.planned.plan?.kind ?? "create";
-    const next = podPreviewNext(kind, phase.planned);
-    const result = POD_CONTRACT.admitResult({
-      kind: "WakeflowPodPreview",
-      ...base,
-      mode: "preview",
-      status: phase.planned.status,
-      blockers: phase.planned.blockers,
-      planDigest: phase.planned.digest,
-      plan: await previewViews(context, phase.planned),
-      ...(phase.planned.plan?.kind === "create" ? await advisoriesMember(context) : {}),
-      next,
-    });
-    return { result, next };
-  }
-  const views = await currentViews(context, phase.outcome.podId);
-  const result = POD_CONTRACT.admitResult({
-    kind: "WakeflowPodMutation",
-    ...base,
-    mode: phase.mode,
-    disposition: phase.outcome.disposition,
-    pod: views.pod,
-    windows: views.windows,
-    worktrees: views.worktrees,
-    retiredReceipts: phase.outcome.retiredReceipts,
-    next: views.next,
-  });
-  return { result, next: views.next };
-}
-
 function privateValues(context: PodSliceContext): Iterable<string> {
   const values = new Set<string>([context.snapshot.ledgerRoot]);
   for (const entry of context.snapshot.placements.roots) {
@@ -926,53 +861,46 @@ function privateValues(context: PodSliceContext): Iterable<string> {
   return values;
 }
 
-/** 执行一次 `wakeflow_pod`。 */
-export async function executePodRequest(
-  host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: Readonly<CommandExecution> = {},
-): Promise<PodResult> {
-  // 结果组装要读当前事实（绑定、回执、检出），是异步的；内核的 result 钩子同步，所以在
-  // next 钩子里算好并缓存，result 只取出来。
-  let assembled: PodResult | null = null;
-  return runPublicationTransaction<
-    PodRequest,
-    PodSliceContext,
-    PodPlan,
-    PodOutcome,
-    PodResult,
-    WakeflowDurableId<"pod">
-  >(
-    {
-      mutationScope: "exclusive",
-      tool: POD_CONTRACT.name,
-      parseRequest: (raw) => {
-        const request = POD_CONTRACT.parseRequest(raw);
-        return { envelope: envelopeOf(request), input: request };
-      },
-      open: (root) => openContext(root, host, options),
-      close: async () => {},
-      plan: planPod,
-      apply: (context, input, plan) =>
-        afterMutationRefresh(context.root, context.options.signal, () =>
-          applyPod(context, input, plan),
-        ),
-      recover: (context, operationId) =>
-        afterMutationRefresh(context.root, context.options.signal, () =>
-          recoverPod(context, operationId),
-        ),
-      next: async (context, phase) => {
-        const { result, next } = await assembleResult(context, phase);
-        assembled = result;
-        return next;
-      },
-      result: () => {
-        if (assembled === null) fail("unexpected", "result-not-assembled", "$result");
-        return assembled;
-      },
-      privateValues,
+/** `wakeflow_pod` 的规格：create 与两段 close 都是一次配置事务；变更结果只读一次当前事实，next 与视图同出。 */
+export const POD_SPEC: PublicationToolSpec<
+  PodRequest,
+  "podId",
+  PodSliceContext,
+  PodPlan,
+  null,
+  PodOutcome
+> = {
+  scope: "exclusive",
+  operationIdField: "podId",
+  open: (root, _request, host, execution) => openContext(root, host, execution),
+  privateValues,
+  plan: planPod,
+  apply: applyPod,
+  recover: recoverPod,
+  previewNext: {
+    ready: (plan) => POD_PLAN_FRONTIER[plan.kind],
+    cap: POD_NEXT_BLOCKERS_MAXIMUM,
+  },
+  result: {
+    previewKind: "WakeflowPodPreview",
+    mutationKind: "WakeflowPodMutation",
+    schemaVersion: WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION,
+    previewBody: async (context, _request, planned) => ({
+      plan: await previewViews(context, planned),
+      ...(planned.plan?.kind === "create" ? await advisoriesMember(context) : {}),
+    }),
+    mutation: async (context, { outcome }) => {
+      const views = await currentViews(context, outcome.podId);
+      return {
+        body: {
+          disposition: outcome.disposition,
+          pod: views.pod,
+          windows: views.windows,
+          worktrees: views.worktrees,
+          retiredReceipts: outcome.retiredReceipts,
+        },
+        next: views.next,
+      };
     },
-    value,
-    options,
-  );
-}
+  },
+};

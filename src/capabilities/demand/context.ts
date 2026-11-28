@@ -32,16 +32,8 @@ import {
   LedgerAuthorityStore,
   LedgerAuthorityStoreError,
 } from "../../governance/ledger/ledger-authority-store.js";
-import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { fail, failIo } from "../../kernel/error.js";
-import type { PublicationTransactionEnvelope } from "../../kernel/publication-transaction.js";
-import {
-  blockedNext,
-  NO_NEXT,
-  nextAt,
-  type NextProjection,
-  type WakeflowFrontier,
-} from "../../kernel/next-projection.js";
+import { NO_NEXT, nextAt, type NextProjection } from "../../kernel/next-projection.js";
 import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import { findLatestDemandArchive, type LocatedArchive, signalOptions } from "./archive.js";
@@ -71,36 +63,6 @@ export interface DemandSliceContext {
 }
 
 export { signalOptions };
-
-/** 三种 Demand 事务请求共用的发布事务信封：recover 带 operationId，apply 带 planDigest。 */
-export function publicationEnvelope(
-  request:
-    | Readonly<{
-        readonly root: string;
-        readonly mode: "recover";
-        readonly operationId: WakeflowDurableId<"demand">;
-      }>
-    | Readonly<{
-        readonly root: string;
-        readonly mode: "preview" | "apply";
-        readonly planDigest?: Sha256Digest;
-      }>,
-): PublicationTransactionEnvelope<WakeflowDurableId<"demand">> {
-  if (request.mode === "recover") {
-    return {
-      root: request.root,
-      mode: "recover",
-      planDigest: null,
-      operationId: request.operationId,
-    };
-  }
-  return {
-    root: request.root,
-    mode: request.mode,
-    planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
-    operationId: null,
-  };
-}
 
 export function now(context: DemandSliceContext): UtcInstant {
   try {
@@ -272,12 +234,4 @@ export async function nextAfterMutation(
     demandId,
     await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal),
   );
-}
-
-/** preview 的 `next`：就绪指向表里这一步的 apply，阻塞时列出阻塞项。 */
-export function previewNext(
-  frontier: WakeflowFrontier,
-  planned: Readonly<{ readonly status: "ready" | "blocked"; readonly blockers: readonly string[] }>,
-): Readonly<NextProjection> {
-  return planned.status === "ready" ? nextAt(frontier) : blockedNext(planned.blockers);
 }

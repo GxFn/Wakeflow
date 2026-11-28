@@ -7,7 +7,6 @@ import {
   MANAGED_EVIDENCE_RECORD_EVENT_OCCUPANCY,
   deriveEvidencePlanDigest,
   evidencePlanSummary,
-  evidencePreviewNext,
 } from "../../../src/capabilities/evidence/decide.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -96,7 +95,7 @@ test("Event 与 Commit 身份从 Evidence 身份派生且稳定", () => {
   );
 });
 
-test("计划投影只带摘要与计数；preview 的 next 就绪指向 apply、阻塞列出阻塞项", () => {
+test("计划投影只带摘要与计数，不回显整棵 tree manifest", () => {
   const plan = createManagedEvidenceCapturePlanFixture();
   const summary = evidencePlanSummary(plan, false);
   deepEqual(summary, {
@@ -112,18 +111,6 @@ test("计划投影只带摘要与计数；preview 的 next 就绪指向 apply、
     recorded: false,
   });
   equal(JSON.stringify(summary).includes("treeManifest"), false);
-  deepEqual(evidencePreviewNext({ status: "ready", blockers: [] }), {
-    frontier: "evidence-record-apply",
-    owner: "controller",
-    suggestedTool: "wakeflow_record_evidence",
-    blockers: [],
-  });
-  deepEqual(evidencePreviewNext({ status: "blocked", blockers: ["opaque-content:x.bin"] }), {
-    frontier: null,
-    owner: "controller",
-    suggestedTool: null,
-    blockers: ["opaque-content:x.bin"],
-  });
 });
 
 test("内容阻塞项：凭证类永远阻塞，opaque 成员只在 reject 下阻塞", () => {

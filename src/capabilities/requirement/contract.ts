@@ -7,10 +7,7 @@ import {
   WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA,
   type WakeflowRequirementPublicationRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-requirement-publication-request.generated.js";
-import {
-  WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA,
-  type WakeflowRequirementPublicationResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-requirement-publication-result.generated.js";
+import { WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-requirement-publication-result.generated.js";
 import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
@@ -23,7 +20,6 @@ import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 export const WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION = 1 as const;
 
 export type RequirementPublicationRequest = Readonly<WakeflowRequirementPublicationRequestV1>;
-export type RequirementPublicationResult = Readonly<WakeflowRequirementPublicationResultV1>;
 export type BoardInspectionRequest = Readonly<WakeflowBoardInspectionRequestV1>;
 
 /** 本切片两个工具的合同；登记在 `tool.ts`，请求与结果的类型从两份 Schema 推出。 */

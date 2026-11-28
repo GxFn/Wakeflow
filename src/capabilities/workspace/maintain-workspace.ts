@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { PublicationToolSpec } from "../../application/command/publication-tool.js";
 import {
   parseWakeflowConfig,
   WakeflowConfigError,
@@ -17,7 +18,7 @@ import {
   type WakeflowFreshConfigCompilation,
   WakeflowFreshConfigSelectionError,
 } from "../../configuration/wakeflow-fresh-config-selection.js";
-import type { WakeflowMaintenancePublicResultV1 } from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-result.generated.js";
+import type { WakeflowMaintenancePublicRequestV1 } from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-request.generated.js";
 import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
@@ -58,10 +59,7 @@ import {
 import { loadDemandEventSourcingRootAuthority } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { DemandFileEventStoreError } from "../../governance/demand/event-sourcing/demand-file-event-store.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
-import {
-  afterMutationRefresh,
-  refreshLedgerReadingPagesAfterMaintenance,
-} from "../../application/observation/active-projection-refresh.js";
+import { refreshLedgerReadingPagesAfterMaintenance } from "../../application/observation/active-projection-refresh.js";
 import { observeNewestSessionStartArtifactVersion } from "../../application/observation/workspace-observation.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail } from "../../kernel/error.js";
@@ -72,11 +70,11 @@ import {
 } from "../../kernel/hook-observations.js";
 import { WAKEFLOW_ACTIVE_CURRENT_ROOT_REF } from "../../kernel/layout.js";
 import { NO_NEXT, nextAt, type NextProjection } from "../../kernel/next-projection.js";
-import {
-  type PublicationTransactionEnvelope,
-  type PublicationTransactionPhase,
-  type PublicationTransactionPlan,
-  runPublicationTransaction,
+import type {
+  EffectOf,
+  PublicationMutationPhase,
+  PublicationPhase,
+  PublicationPlan,
 } from "../../kernel/publication-transaction.js";
 import { refreshRequirementBoardIndexQuietly } from "../../governance/ledger/requirement-board.js";
 import {
@@ -112,7 +110,6 @@ import {
   WakeflowMaintenanceGateResidueError,
   type WakeflowMaintenanceGateResidueRetirement,
 } from "../../workspace/maintenance/wakeflow-maintenance-gate-residue.js";
-import type { WakeflowMaintenanceOperationId } from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
 import {
   convergeWakeflowPrivateModes,
   inspectWakeflowPrivateModes,
@@ -144,15 +141,20 @@ import { MAINTAIN_WORKSPACE_CONTRACT } from "./contract.js";
 
 const WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION = 1 as const;
 
-type WakeflowMaintenancePublicResult = Readonly<WakeflowMaintenancePublicResultV1>;
+type MaintenanceRequest = Readonly<WakeflowMaintenancePublicRequestV1>;
 
-type SliceInput =
-  | Readonly<{
-      readonly kind: "effect";
-      readonly action: WakeflowStaticMaterializationAction;
-      readonly body: Readonly<Record<string, JsonValue>>;
-    }>
-  | Readonly<{ readonly kind: "recover" }>;
+/** preview 与 apply 的请求在计划里的样子：动作与它的请求体。 */
+type EffectInput = Readonly<{
+  readonly action: WakeflowStaticMaterializationAction;
+  readonly body: Readonly<Record<string, JsonValue>>;
+}>;
+
+function effectInputOf(request: Readonly<EffectOf<MaintenanceRequest>>): EffectInput {
+  return Object.freeze({
+    action: request.action,
+    body: request.request as Readonly<Record<string, JsonValue>>,
+  });
+}
 
 /** 一次请求交给共享预览的宿主 profile 集合：本宿主选出的那份，与按 `WAKEFLOW_HOST_IDS` 次序的全部宿主。 */
 type HostProfiles = Readonly<
@@ -398,7 +400,7 @@ async function selectWriteProfiles(
 }
 
 function desiredConfigFor(
-  input: Extract<SliceInput, { readonly kind: "effect" }>,
+  input: EffectInput,
   workspaceRoot: string,
 ): Readonly<{
   readonly desiredConfig: WakeflowConfigModel | null;
@@ -649,12 +651,15 @@ async function deriveRuntimeArtifactBlockers(context: SliceContext): Promise<rea
   return Object.freeze([`runtime-artifact-outdated:${newest}`]);
 }
 
-function blockedPlan(blockers: readonly string[]): Readonly<PublicationTransactionPlan<SlicePlan>> {
+type MaintenancePlan = Readonly<PublicationPlan<SlicePlan, null>>;
+
+function blockedPlan(blockers: readonly string[]): MaintenancePlan {
   return Object.freeze({
     status: "blocked",
     blockers: Object.freeze(blockers),
     plan: null,
     digest: null,
+    facts: null,
   });
 }
 
@@ -675,7 +680,7 @@ function mapCensusError(error: unknown): never {
 async function privateModePlan(
   context: SliceContext,
   action: WakeflowStaticMaterializationAction,
-): Promise<Readonly<PublicationTransactionPlan<SlicePlan>> | null> {
+): Promise<MaintenancePlan | null> {
   let census: Readonly<WakeflowPrivateModeCensus>;
   try {
     census = await inspectWakeflowPrivateModes(context.root, context.options);
@@ -704,6 +709,7 @@ async function privateModePlan(
     blockers: Object.freeze([]),
     plan: Object.freeze({ kind: "private-mode-convergence" as const, census, view }),
     digest: census.censusDigest,
+    facts: null,
   });
 }
 
@@ -747,9 +753,7 @@ async function hasRecoveryConfig(context: SliceContext): Promise<boolean> {
  * reconcile 在静态物化之前先退役 hook 目录里暂存前缀的残留（B13）。没有可退役的条目就没有这份计划：留下的
  * 目录、链接与活着的暂存仍由 verify 点名，那是用户自己的事。
  */
-async function planHookStageResidue(
-  context: SliceContext,
-): Promise<Readonly<PublicationTransactionPlan<SlicePlan>> | null> {
+async function planHookStageResidue(context: SliceContext): Promise<MaintenancePlan | null> {
   const entries: Readonly<HostHookStageResidueEntry>[] = [];
   const hosts: { hostId: string; retirable: number; kept: number }[] = [];
   for (const hostId of hostIdsOf(context.host)) {
@@ -775,6 +779,7 @@ async function planHookStageResidue(
     status: "ready",
     blockers: Object.freeze([]),
     digest,
+    facts: null,
     plan: Object.freeze({
       kind: "hook-stage-residue" as const,
       entries: Object.freeze(entries),
@@ -792,9 +797,7 @@ async function planHookStageResidue(
  * reconcile 最先看维护门自己：没有操作可恢复的残留（B9）挡着每一次维护预览，所以它排在别的计划之前。
  * 有 intent 的残留不在这里——那是按 operation ID 的 recover。
  */
-async function planGateResidue(
-  context: SliceContext,
-): Promise<Readonly<PublicationTransactionPlan<SlicePlan>> | null> {
+async function planGateResidue(context: SliceContext): Promise<MaintenancePlan | null> {
   let residue: Readonly<WakeflowMaintenanceGateResidue> | null;
   try {
     residue = await inspectWakeflowMaintenanceGateResidue(context.root, context.options);
@@ -806,6 +809,7 @@ async function planGateResidue(
     status: "ready",
     blockers: Object.freeze([]),
     digest: residue.digest,
+    facts: null,
     plan: Object.freeze({
       kind: "gate-residue" as const,
       residue,
@@ -850,9 +854,7 @@ async function retireGateResidue(context: SliceContext, plan: Readonly<GateResid
 }
 
 /** reconcile 先结算已知 Demand 候选，再在下一轮做静态物化；preview 始终零写。 */
-async function planRuntimeRecovery(
-  context: SliceContext,
-): Promise<Readonly<PublicationTransactionPlan<SlicePlan>> | null> {
+async function planRuntimeRecovery(context: SliceContext): Promise<MaintenancePlan | null> {
   if (!(await hasRecoveryConfig(context))) return null;
   try {
     const recovery = await inspectDemandRuntimeRecovery(context.root, context.options);
@@ -862,6 +864,7 @@ async function planRuntimeRecovery(
       status: "ready",
       blockers: Object.freeze([]),
       digest: recovery.digest,
+      facts: null,
       plan: Object.freeze({
         kind: "runtime-recovery",
         recovery,
@@ -889,8 +892,6 @@ async function planRuntimeRecovery(
 }
 
 // ---- 退出路径（ADR-0024）------------------------------------------------------------------------
-
-type EffectInput = Extract<SliceInput, { readonly kind: "effect" }>;
 
 const DEMAND_DIRECTORY_PATTERN =
   /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -1133,10 +1134,7 @@ async function detachOccupancy(
  * 退出路径的计划（ADR-0024）：先算前提阻塞，再让共享预览按精确准入算出步骤。阻塞让 preview 为
  * blocked、planDigest 为 null，apply 重算同路得 plan-blocked。
  */
-async function planDetach(
-  context: SliceContext,
-  input: EffectInput,
-): Promise<Readonly<PublicationTransactionPlan<SlicePlan>>> {
+async function planDetach(context: SliceContext, input: EffectInput): Promise<MaintenancePlan> {
   const repositoryId = detachRepositoryIdOf(input);
   const overlap = deriveArtifactOverlapBlockers(
     context.root.absolutePath,
@@ -1187,6 +1185,7 @@ async function planDetach(
         })
       : null,
     digest: ready ? executionPlan.planDigest : null,
+    facts: null,
   });
 }
 
@@ -1210,9 +1209,7 @@ async function deriveEnvironmentBlockers(
  * reconcile 在静态物化之前的恢复计划，一次只出一份、按这个顺序：维护门自己的残留（它挡着后面所有预览）、
  * 已知 Demand 的候选残留、hook 目录的暂存残留。都没有就是平常的布局维护。
  */
-async function planReconcileRecovery(
-  context: SliceContext,
-): Promise<Readonly<PublicationTransactionPlan<SlicePlan>> | null> {
+async function planReconcileRecovery(context: SliceContext): Promise<MaintenancePlan | null> {
   return (
     (await planGateResidue(context)) ??
     (await planRuntimeRecovery(context)) ??
@@ -1222,11 +1219,8 @@ async function planReconcileRecovery(
 
 async function planMaintenance(
   context: SliceContext,
-  input: SliceInput,
-): Promise<Readonly<PublicationTransactionPlan<SlicePlan>>> {
-  if (input.kind !== "effect") {
-    fail("invalid-request", "mode", "$request.mode");
-  }
+  input: EffectInput,
+): Promise<MaintenancePlan> {
   const detached = await detachedBlockers(context, input.action);
   if (detached.length > 0) return blockedPlan(detached);
   if (isWakeflowDetachAction(input.action)) return planDetach(context, input);
@@ -1281,6 +1275,7 @@ async function planMaintenance(
         })
       : null,
     digest: ready ? executionPlan.planDigest : null,
+    facts: null,
   });
 }
 
@@ -1304,10 +1299,9 @@ function nextAfterLaunchIntents(
  * 决定 10）——同样是"插件更新之后的那次对账"。其余计划改动的是用户的目录，由用户确认。
  */
 function applyOwnerOf(
-  plan: SlicePlan | null,
+  plan: SlicePlan,
   privateAssetOperationKinds: readonly string[],
 ): "controller" | "user" {
-  if (plan === null) return "user";
   if (plan.kind === "private-mode-convergence") return "controller";
   if (plan.kind !== "materialization" || plan.executionRequest.action !== "reconcile")
     return "user";
@@ -1321,24 +1315,13 @@ function applyOwnerOf(
     : "user";
 }
 
-function deriveNext(
-  phase: PublicationTransactionPhase<SlicePlan, SliceOutcome>,
-  privateAssetOperationKinds: readonly string[],
+function mutationNext(
+  phase: PublicationMutationPhase<MaintenanceRequest, SlicePlan, SliceOutcome>,
 ): Readonly<NextProjection> {
-  if (phase.mode === "preview") {
-    if (phase.planned.status === "ready") {
-      return nextAt("workspace-maintenance-apply", {
-        owner: applyOwnerOf(phase.planned.plan, privateAssetOperationKinds),
-      });
-    }
-    return nextAt("workspace-maintenance-blocked", { blockers: phase.planned.blockers, cap: 32 });
-  }
-  if (phase.mode === "apply") {
-    // 模式收回之后布局检查才看得见其余问题：再预览一次 reconcile。
-    if (phase.plan.kind !== "materialization") return nextAt("workspace-maintenance");
-    return nextAfterLaunchIntents(phase.plan.launchIntentSet);
-  }
-  return nextAfterLaunchIntents(null);
+  if (phase.mode === "recover") return NO_NEXT;
+  // 模式收回之后布局检查才看得见其余问题：再预览一次 reconcile。
+  if (phase.plan.kind !== "materialization") return nextAt("workspace-maintenance");
+  return nextAfterLaunchIntents(phase.plan.launchIntentSet);
 }
 
 function freshCompilationView(compilation: Readonly<WakeflowFreshConfigCompilation> | null) {
@@ -1391,11 +1374,11 @@ function publicPlanOf(plan: SlicePlan | null) {
 function previewResultOf(
   base: Readonly<Record<string, unknown>>,
   action: WakeflowStaticMaterializationAction,
-  planned: Readonly<PublicationTransactionPlan<SlicePlan>>,
-): WakeflowMaintenancePublicResult {
+  planned: MaintenancePlan,
+) {
   const materialization = materializationOf(planned.plan);
   const launchIntentSet = materialization?.launchIntentSet ?? null;
-  return MAINTAIN_WORKSPACE_CONTRACT.admitResult({
+  return {
     kind: "WakeflowMaintenancePublicPreviewResult",
     ...base,
     mode: "preview",
@@ -1407,35 +1390,30 @@ function previewResultOf(
     freshConfigCompilation: freshCompilationView(materialization?.compilation ?? null),
     launchIntents: launchIntentSet?.intents ?? [],
     launchSetDigest: launchIntentSet?.launchSetDigest ?? null,
-  });
+  };
 }
 
 function assembleResult(
-  host: Readonly<WakeflowHostRuntime>,
-  input: SliceInput,
-  phase: PublicationTransactionPhase<SlicePlan, SliceOutcome>,
+  context: SliceContext,
+  phase: PublicationPhase<MaintenanceRequest, SlicePlan, null, SliceOutcome>,
   next: Readonly<NextProjection>,
-): WakeflowMaintenancePublicResult {
+) {
   const base = {
     schemaVersion: WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION,
     tool: MAINTAIN_WORKSPACE_CONTRACT.name,
-    hostId: host.current.hostId,
+    hostId: context.host.current.hostId,
     next,
   };
-  if (phase.mode === "preview") {
-    if (input.kind !== "effect") fail("unexpected", "phase-input", "$request");
-    return previewResultOf(base, input.action, phase.planned);
-  }
+  if (phase.mode === "preview") return previewResultOf(base, phase.request.action, phase.planned);
   if (phase.mode === "apply") {
-    if (input.kind !== "effect") fail("unexpected", "phase-input", "$request");
     const materialization = materializationOf(phase.plan);
     const launchIntentSet = materialization?.launchIntentSet ?? null;
     const leftBehind = materialization?.leftBehind ?? null;
-    return MAINTAIN_WORKSPACE_CONTRACT.admitResult({
+    return {
       kind: "WakeflowMaintenancePublicMutationResult",
       ...base,
       mode: "apply",
-      action: input.action,
+      action: phase.request.action,
       status: phase.outcome.status,
       operationId: phase.outcome.operationId,
       planDigest: phase.outcome.planDigest,
@@ -1444,9 +1422,9 @@ function assembleResult(
       launchSetDigest: launchIntentSet?.launchSetDigest ?? null,
       // detach-workspace 的结果列出不碰的东西（ADR-0024）；其余动作没有这一项。
       ...(leftBehind === null ? {} : { leftBehind }),
-    });
+    };
   }
-  return MAINTAIN_WORKSPACE_CONTRACT.admitResult({
+  return {
     kind: "WakeflowMaintenancePublicMutationResult",
     ...base,
     mode: "recover",
@@ -1457,159 +1435,115 @@ function assembleResult(
     stepReceipts: phase.outcome.stepReceipts,
     launchIntents: [],
     launchSetDigest: null,
-  });
+  };
 }
 
-function parseRequest(value: JsonValue): Readonly<{
-  readonly envelope: PublicationTransactionEnvelope<WakeflowMaintenanceOperationId>;
-  readonly input: SliceInput;
-}> {
-  const request = MAINTAIN_WORKSPACE_CONTRACT.parseRequest(value);
-  if (request.mode === "recover") {
+async function applyMaintenance(context: SliceContext, plan: SlicePlan): Promise<SliceOutcome> {
+  if (plan.kind === "private-mode-convergence") return convergePrivateModes(context, plan);
+  if (plan.kind === "gate-residue") return retireGateResidue(context, plan);
+  if (plan.kind === "hook-stage-residue") {
+    const retired = await retireHostHookStageResidue(context.root, plan.entries, context.options);
     return Object.freeze({
-      envelope: Object.freeze({
-        root: request.root,
-        mode: "recover" as const,
-        planDigest: null,
-        operationId: request.operationId,
-      }),
-      input: Object.freeze({ kind: "recover" as const }),
+      status: "completed" as const,
+      operationId: null,
+      planDigest: plan.digest,
+      stepReceipts: Object.freeze([
+        Object.freeze({
+          kind: "WakeflowHookStageResidueReceipt" as const,
+          retired,
+          // 列出之后节点变了或已经不在的：没有删，下一次预览再看。
+          skipped: plan.entries.length - retired,
+        }),
+      ]),
     });
   }
-  return Object.freeze({
-    envelope: Object.freeze({
-      root: request.root,
-      mode: request.mode,
-      planDigest: request.mode === "apply" ? request.planDigest : null,
+  if (plan.kind === "runtime-recovery") {
+    const demands = await withWorkspaceOperationScope(
+      context.root,
+      "exclusive",
+      () => applyDemandRuntimeRecovery(context.root, plan.recovery, context.options),
+      context.options,
+    );
+    return Object.freeze({
+      status: "completed" as const,
       operationId: null,
-    }),
-    input: Object.freeze({
-      kind: "effect" as const,
-      action: request.action,
-      body: request.request as Readonly<Record<string, JsonValue>>,
-    }),
-  });
+      planDigest: plan.recovery.digest,
+      stepReceipts: Object.freeze([
+        Object.freeze({ kind: "WakeflowDemandRuntimeRecoveryReceipt" as const, demands }),
+      ]),
+    });
+  }
+  try {
+    const applied = await executeWakeflowMaintenanceExecutionTransaction(
+      context.root,
+      plan.executionPlan,
+      plan.executionRequest,
+      context.capability,
+      { ...context.options, writer: context.writer },
+    );
+    // 看板索引是认领状态的投影：渲染器升级后现存工作区的索引陈旧（board-consistency 报 index-stale），
+    // 任何一次维护 apply——含零步的 reconcile——之后按当前渲染重写一次（G11，§13.209）。语言取 apply
+    // 之后的配置（reconfigure 可能刚换了语言），读不出时索引沿用它自己的。与并发刷新争用留给下一次
+    // 刷新；别的失败与中止在效果已经写下之后让这次调用失败。
+    await refreshRequirementBoardIndexQuietly(
+      context.root,
+      context.options.signal,
+      (await currentSnapshotOrNull(context))?.model.presentation.language,
+    );
+    // 账本里的人读页面同理（1.4 第 3 段）：升级后第一次维护把旧归档的页面与历史索引补齐。
+    await refreshLedgerReadingPagesAfterMaintenance(context.root, context.options.signal);
+    return applied;
+  } catch (error: unknown) {
+    mapTransactionError(error);
+  }
 }
 
 /**
- * 用组合根固定的宿主运行时执行一个公共 Maintenance 请求：每次计划按它对应的配置解析宿主的看法（ADR-0025
- * D1），预览、事务与恢复都带本宿主的维护能力。过期制品守卫随 `execution` 交给外壳，只拦 apply 与 recover。
+ * `wakeflow_maintain_workspace` 的规格：用组合根固定的宿主运行时执行一个公共 Maintenance 请求，每次计划按它
+ * 对应的配置解析宿主的看法（ADR-0025 D1），预览、事务与恢复都带本宿主的维护能力。维护自己持有它的门；每次
+ * apply 与 recover 之后刷新活动投影（绑定里一次：reconfigure 换语言或配置摘要、reconcile 重建派生文件、模式
+ * 收回与残留退役之后状态页也跟着变，§13.94 D5）。结果的形状由这里组装。
  */
-export async function runMaintenance(
-  host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  execution: Readonly<MaintenanceExecution> = {},
-): Promise<WakeflowMaintenancePublicResult> {
-  const signalOptions = execution.signal === undefined ? {} : { signal: execution.signal };
-  const writer = execution.writer ?? null;
-  return runPublicationTransaction<
-    SliceInput,
-    SliceContext,
-    SlicePlan,
-    SliceOutcome,
-    WakeflowMaintenancePublicResult,
-    WakeflowMaintenanceOperationId
-  >(
-    {
-      mutationScope: "maintenance",
-      tool: MAINTAIN_WORKSPACE_CONTRACT.name,
-      parseRequest,
-      open: async (root) =>
-        Object.freeze({
-          root,
-          host,
-          capability: host.current.maintenance.capability,
-          readFilesystemType: execution.readFilesystemType ?? readFilesystemTypeName,
-          options: signalOptions,
-          writer,
-        }),
-      close: async () => {},
-      plan: planMaintenance,
-      apply: async (context, _input, plan) => {
-        if (plan.kind === "private-mode-convergence") return convergePrivateModes(context, plan);
-        if (plan.kind === "gate-residue") return retireGateResidue(context, plan);
-        if (plan.kind === "hook-stage-residue") {
-          const retired = await retireHostHookStageResidue(
-            context.root,
-            plan.entries,
-            context.options,
-          );
-          return Object.freeze({
-            status: "completed" as const,
-            operationId: null,
-            planDigest: plan.digest,
-            stepReceipts: Object.freeze([
-              Object.freeze({
-                kind: "WakeflowHookStageResidueReceipt" as const,
-                retired,
-                // 列出之后节点变了或已经不在的：没有删，下一次预览再看。
-                skipped: plan.entries.length - retired,
-              }),
-            ]),
-          });
-        }
-        if (plan.kind === "runtime-recovery") {
-          const demands = await withWorkspaceOperationScope(
-            context.root,
-            "exclusive",
-            () => applyDemandRuntimeRecovery(context.root, plan.recovery, context.options),
-            context.options,
-          );
-          return Object.freeze({
-            status: "completed" as const,
-            operationId: null,
-            planDigest: plan.recovery.digest,
-            stepReceipts: Object.freeze([
-              Object.freeze({ kind: "WakeflowDemandRuntimeRecoveryReceipt" as const, demands }),
-            ]),
-          });
-        }
-        try {
-          // 维护 apply 之后刷新一次活动投影：reconfigure 换语言或配置摘要、reconcile 重建派生文件（§13.94 D5）。
-          const applied = await afterMutationRefresh(context.root, execution.signal, () =>
-            executeWakeflowMaintenanceExecutionTransaction(
-              context.root,
-              plan.executionPlan,
-              plan.executionRequest,
-              context.capability,
-              { ...signalOptions, writer: context.writer },
-            ),
-          );
-          // 看板索引是认领状态的投影：渲染器升级后现存工作区的索引陈旧（board-consistency 报 index-stale），
-          // 任何一次维护 apply——含零步的 reconcile——之后按当前渲染重写一次（G11，§13.209）。语言取 apply
-          // 之后的配置（reconfigure 可能刚换了语言），读不出时索引沿用它自己的。与并发刷新争用留给下一次
-          // 刷新；别的失败与中止在效果已经写下之后让这次调用失败。
-          await refreshRequirementBoardIndexQuietly(
-            context.root,
-            context.options.signal,
-            (await currentSnapshotOrNull(context))?.model.presentation.language,
-          );
-          // 账本里的人读页面同理（1.4 第 3 段）：升级后第一次维护把旧归档的页面与历史索引补齐。
-          await refreshLedgerReadingPagesAfterMaintenance(context.root, execution.signal);
-          return applied;
-        } catch (error: unknown) {
-          mapTransactionError(error);
-        }
-      },
-      recover: async (context, operationId) => {
-        try {
-          return await afterMutationRefresh(context.root, execution.signal, () =>
-            recoverWakeflowMaintenanceExecutionTransaction(
-              context.root,
-              operationId,
-              context.capability,
-              { ...signalOptions, writer: context.writer },
-            ),
-          );
-        } catch (error: unknown) {
-          mapTransactionError(error);
-        }
-      },
-      next: async (_context, phase) =>
-        deriveNext(phase, host.current.maintenance.privateAssetOperationKinds),
-      result: (_envelope, input, phase, next) => assembleResult(host, input, phase, next),
-    },
-    value,
-    execution,
-  );
-}
+export const MAINTAIN_WORKSPACE_SPEC: PublicationToolSpec<
+  MaintenanceRequest,
+  "operationId",
+  SliceContext,
+  SlicePlan,
+  null,
+  SliceOutcome,
+  MaintenanceExecution
+> = {
+  scope: "maintenance",
+  operationIdField: "operationId",
+  open: async (root, _request, host, execution) =>
+    Object.freeze({
+      root,
+      host,
+      capability: host.current.maintenance.capability,
+      readFilesystemType: execution.readFilesystemType ?? readFilesystemTypeName,
+      options: execution.signal === undefined ? {} : { signal: execution.signal },
+      writer: execution.writer ?? null,
+    }),
+  plan: (context, request) => planMaintenance(context, effectInputOf(request)),
+  apply: (context, _request, plan) => applyMaintenance(context, plan),
+  recover: async (context, operationId) => {
+    try {
+      return await recoverWakeflowMaintenanceExecutionTransaction(
+        context.root,
+        operationId,
+        context.capability,
+        { ...context.options, writer: context.writer },
+      );
+    } catch (error: unknown) {
+      mapTransactionError(error);
+    }
+  },
+  previewNext: {
+    ready: "workspace-maintenance-apply",
+    readyOwner: (plan, context) =>
+      applyOwnerOf(plan, context.host.current.maintenance.privateAssetOperationKinds),
+    blocked: "workspace-maintenance-blocked",
+    cap: 32,
+  },
+  result: { mutationNext: (_context, phase) => mutationNext(phase), assemble: assembleResult },
+};

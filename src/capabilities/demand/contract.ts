@@ -2,10 +2,7 @@ import {
   WAKEFLOW_DEMAND_CANCELLATION_REQUEST_SCHEMA,
   type WakeflowDemandCancellationRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-demand-cancellation-request.generated.js";
-import {
-  WAKEFLOW_DEMAND_CANCELLATION_RESULT_SCHEMA,
-  type WakeflowDemandCancellationResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-demand-cancellation-result.generated.js";
+import { WAKEFLOW_DEMAND_CANCELLATION_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-demand-cancellation-result.generated.js";
 import {
   WAKEFLOW_DEMAND_COMPLETION_REQUEST_SCHEMA,
   type WakeflowDemandCompletionRequestV1,
@@ -18,18 +15,12 @@ import {
   WAKEFLOW_DEMAND_CONTINUATION_REQUEST_SCHEMA,
   type WakeflowDemandContinuationRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-demand-continuation-request.generated.js";
-import {
-  WAKEFLOW_DEMAND_CONTINUATION_RESULT_SCHEMA,
-  type WakeflowDemandContinuationResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-demand-continuation-result.generated.js";
+import { WAKEFLOW_DEMAND_CONTINUATION_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-demand-continuation-result.generated.js";
 import {
   WAKEFLOW_DEMAND_PUBLICATION_REQUEST_SCHEMA,
   type WakeflowDemandPublicationRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-demand-publication-request.generated.js";
-import {
-  WAKEFLOW_DEMAND_PUBLICATION_RESULT_SCHEMA,
-  type WakeflowDemandPublicationResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-demand-publication-result.generated.js";
+import { WAKEFLOW_DEMAND_PUBLICATION_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-demand-publication-result.generated.js";
 import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
@@ -43,13 +34,10 @@ import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 export const WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION = 1 as const;
 
 export type DemandCreationRequest = Readonly<WakeflowDemandPublicationRequestV1>;
-export type DemandCreationResult = Readonly<WakeflowDemandPublicationResultV1>;
 export type DemandCompletionRequest = Readonly<WakeflowDemandCompletionRequestV1>;
 export type DemandCompletionResult = Readonly<WakeflowDemandCompletionResultV1>;
 export type DemandCancellationRequest = Readonly<WakeflowDemandCancellationRequestV1>;
-export type DemandCancellationResult = Readonly<WakeflowDemandCancellationResultV1>;
 export type DemandContinuationRequest = Readonly<WakeflowDemandContinuationRequestV1>;
-export type DemandContinuationResult = Readonly<WakeflowDemandContinuationResultV1>;
 
 /** 本切片四个工具的合同；登记在 `tool.ts`，请求与结果的类型从两份 Schema 推出。 */
 export const CREATE_DEMAND_CONTRACT = wakeflowToolContract({

@@ -1,3 +1,4 @@
+import type { PublicationToolSpec } from "../../application/command/publication-tool.js";
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
@@ -15,7 +16,7 @@ import {
   closeDemandOperationAuthorityContext,
   DemandOperationAuthorityContextError,
   failDemandOperationContext,
-  openDemandReadAuthorityContext,
+  openDemandOperationAuthorityContext,
   type DemandOperationAuthorityContext,
 } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
@@ -37,24 +38,15 @@ import {
   createManagedEvidencePublicationTransaction,
 } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
 import { planManagedEvidenceRecordTree } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
 import { DEMAND_RECOVERY_TOOLS, type NextProjection } from "../../kernel/next-projection.js";
+import type { EffectOf, PublicationPlan } from "../../kernel/publication-transaction.js";
 import {
-  runPublicationTransaction,
-  type PublicationTransactionEnvelope,
-  type PublicationTransactionPhase,
-  type PublicationTransactionPlan,
-} from "../../kernel/publication-transaction.js";
-import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
-import {
-  RECORD_EVIDENCE_CONTRACT,
   WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION,
   type RecordEvidenceRequest,
-  type RecordEvidenceResult,
 } from "./contract.js";
 import {
   type DemandTreeOccupancy,
@@ -63,7 +55,6 @@ import {
   deriveEvidenceEventIdentity,
   deriveEvidencePlanDigest,
   evidencePlanSummary,
-  evidencePreviewNext,
 } from "./decide.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 
@@ -109,24 +100,7 @@ interface EvidenceOutcome {
   readonly publication: Readonly<EvidencePublication> | null;
 }
 
-function envelopeOf(
-  request: RecordEvidenceRequest,
-): PublicationTransactionEnvelope<WakeflowDurableId<"demand">> {
-  if (request.mode === "recover") {
-    return Object.freeze({
-      root: request.root,
-      mode: "recover" as const,
-      planDigest: null,
-      operationId: request.demandId,
-    });
-  }
-  return Object.freeze({
-    root: request.root,
-    mode: request.mode,
-    planDigest: request.planDigest ?? null,
-    operationId: null,
-  });
-}
+type EffectRequest = Readonly<EffectOf<RecordEvidenceRequest>>;
 
 async function openContext(
   root: RootedDirectory,
@@ -236,7 +210,11 @@ async function withDemandContext<Result>(
 ): Promise<Result> {
   let demand: Readonly<DemandOperationAuthorityContext>;
   try {
-    demand = await openDemandReadAuthorityContext(context.root, demandId, context.options.signal);
+    demand = await openDemandOperationAuthorityContext(
+      context.root,
+      demandId,
+      context.options.signal,
+    );
   } catch (error: unknown) {
     mapContextError(error);
   }
@@ -372,15 +350,14 @@ async function deriveDemandCapacityBlockersFor(
 
 async function planEvidence(
   context: EvidenceSliceContext,
-  input: RecordEvidenceRequest,
-): Promise<Readonly<PublicationTransactionPlan<EvidencePlan>>> {
-  if (input.mode === "recover") fail("unexpected", "plan-mode", "$request.mode");
-  const demandId = input.demandId;
+  request: EffectRequest,
+): Promise<Readonly<PublicationPlan<EvidencePlan, null>>> {
+  const demandId = request.demandId;
   let preview: Awaited<ReturnType<ManagedEvidenceCapturePlanningService["preview"]>>;
   try {
     preview = await new ManagedEvidenceCapturePlanningService(context.root).preview(
       demandId,
-      input.selection,
+      request.selection,
       {
         ...(context.options.clock === undefined ? {} : { clock: context.options.clock }),
         ...signalOptions(context.options.signal),
@@ -395,12 +372,19 @@ async function planEvidence(
       blockers: preview.blockers,
       plan: null,
       digest: null,
+      facts: null,
     });
   }
   if (preview.existing === null) {
     const blockers = await deriveDemandCapacityBlockersFor(context, demandId, preview.plan);
     if (blockers.length > 0) {
-      return Object.freeze({ status: "blocked" as const, blockers, plan: null, digest: null });
+      return Object.freeze({
+        status: "blocked" as const,
+        blockers,
+        plan: null,
+        digest: null,
+        facts: null,
+      });
     }
   }
   return Object.freeze({
@@ -408,6 +392,7 @@ async function planEvidence(
     blockers: Object.freeze([]),
     plan: Object.freeze({ capturePlan: preview.plan, recorded: preview.existing }),
     digest: deriveEvidencePlanDigest(preview.plan),
+    facts: null,
   });
 }
 
@@ -476,10 +461,9 @@ async function replayRecorded(
 
 async function applyEvidence(
   context: EvidenceSliceContext,
-  input: RecordEvidenceRequest,
+  demandId: WakeflowDurableId<"demand">,
   plan: EvidencePlan,
 ): Promise<EvidenceOutcome> {
-  const demandId = input.demandId;
   if (plan.recorded !== null) return replayRecorded(context, demandId, plan.recorded);
   const identity = deriveEvidenceEventIdentity(plan.capturePlan.manifest.evidenceId);
   let transaction: ReturnType<typeof createManagedEvidencePublicationTransaction>;
@@ -575,80 +559,41 @@ async function nextAfterMutation(
   );
 }
 
-function assembleResult(
-  input: RecordEvidenceRequest,
-  phase: PublicationTransactionPhase<EvidencePlan, EvidenceOutcome>,
-  next: Readonly<NextProjection>,
-): RecordEvidenceResult {
-  const base = {
+/** `wakeflow_record_evidence` 的规格：一次调用即应用；记录与恢复都在证据发布锁里。 */
+export const RECORD_EVIDENCE_SPEC: PublicationToolSpec<
+  RecordEvidenceRequest,
+  "demandId",
+  EvidenceSliceContext,
+  EvidencePlan,
+  null,
+  EvidenceOutcome
+> = {
+  scope: "shared",
+  directApply: true,
+  operationIdField: "demandId",
+  open: (root, _request, _host, execution) => openContext(root, execution),
+  privateValues,
+  plan: planEvidence,
+  apply: (context, request, plan) =>
+    withEvidencePublicationLock(context, () => applyEvidence(context, request.demandId, plan)),
+  recover: (context, demandId) =>
+    withEvidencePublicationLock(context, () => recoverEvidence(context, demandId)),
+  previewNext: { ready: "evidence-record-apply" },
+  result: {
+    previewKind: "WakeflowRecordEvidencePreview",
+    mutationKind: "WakeflowRecordEvidenceMutation",
     schemaVersion: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION,
-    tool: RECORD_EVIDENCE_CONTRACT.name,
-    next,
-  };
-  if (phase.mode === "preview") {
-    const plan = phase.planned.plan;
-    return RECORD_EVIDENCE_CONTRACT.admitResult({
-      kind: "WakeflowRecordEvidencePreview",
-      ...base,
-      mode: "preview",
-      status: phase.planned.status,
-      blockers: phase.planned.blockers,
-      planDigest: phase.planned.digest,
-      demandId: input.demandId,
+    previewBody: (_context, request, { plan }) => ({
+      demandId: request.demandId,
       plan: plan === null ? null : evidencePlanSummary(plan.capturePlan, plan.recorded !== null),
-    });
-  }
-  return RECORD_EVIDENCE_CONTRACT.admitResult({
-    kind: "WakeflowRecordEvidenceMutation",
-    ...base,
-    mode: phase.mode,
-    disposition: phase.outcome.disposition,
-    demandId: phase.outcome.demandId,
-    publication: phase.outcome.publication,
-  });
-}
-
-/** 执行一次 `wakeflow_record_evidence`。 */
-export async function executeRecordEvidenceRequest(
-  _host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: Readonly<CommandExecution> = {},
-): Promise<RecordEvidenceResult> {
-  return runPublicationTransaction<
-    RecordEvidenceRequest,
-    EvidenceSliceContext,
-    EvidencePlan,
-    EvidenceOutcome,
-    RecordEvidenceResult,
-    WakeflowDurableId<"demand">
-  >(
-    {
-      mutationScope: "shared",
-      directApply: true,
-      tool: RECORD_EVIDENCE_CONTRACT.name,
-      parseRequest: (raw) => {
-        const request = RECORD_EVIDENCE_CONTRACT.parseRequest(raw);
-        return { envelope: envelopeOf(request), input: request };
+    }),
+    mutation: async (context, { outcome }) => ({
+      body: {
+        disposition: outcome.disposition,
+        demandId: outcome.demandId,
+        publication: outcome.publication,
       },
-      open: (root) => openContext(root, options),
-      close: async () => {},
-      plan: planEvidence,
-      apply: (context, input, plan) =>
-        afterMutationRefresh(context.root, context.options.signal, () =>
-          withEvidencePublicationLock(context, () => applyEvidence(context, input, plan)),
-        ),
-      recover: (context, operationId) =>
-        afterMutationRefresh(context.root, context.options.signal, () =>
-          withEvidencePublicationLock(context, () => recoverEvidence(context, operationId)),
-        ),
-      next: async (context, phase) =>
-        phase.mode === "preview"
-          ? evidencePreviewNext(phase.planned)
-          : nextAfterMutation(context, phase.outcome.demandId),
-      result: (_envelope, input, phase, next) => assembleResult(input, phase, next),
-      privateValues,
-    },
-    value,
-    options,
-  );
-}
+      next: await nextAfterMutation(context, outcome.demandId),
+    }),
+  },
+};

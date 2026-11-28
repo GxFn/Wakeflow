@@ -1,3 +1,4 @@
+import type { PublicationToolSpec } from "../../application/command/publication-tool.js";
 import type { ReadToolSpec } from "../../application/command/tool-definition.js";
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import {
@@ -52,13 +53,7 @@ import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import { LEDGER_RECORD_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS } from "../../governance/ledger/ledger-authority-storage-policy.js";
-import type { NextProjection } from "../../kernel/next-projection.js";
-import {
-  type PublicationTransactionEnvelope,
-  type PublicationTransactionPhase,
-  type PublicationTransactionPlan,
-  runPublicationTransaction,
-} from "../../kernel/publication-transaction.js";
+import type { PublicationPlan } from "../../kernel/publication-transaction.js";
 import {
   activateRequirementClaim,
   createRequirementClaimState,
@@ -73,13 +68,10 @@ import {
   replaceRequirementClaimStateFile,
   withdrawRequirementClaim,
 } from "../../governance/ledger/requirement-board.js";
-import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
 import {
   type BoardInspectionRequest,
   INSPECT_BOARD_CONTRACT,
-  PUBLISH_REQUIREMENT_CONTRACT,
   type RequirementPublicationRequest,
-  type RequirementPublicationResult,
   WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION,
 } from "./contract.js";
 import {
@@ -152,6 +144,9 @@ interface ClaimPlan {
 
 type RequirementPlan = PublishPlan | ClaimPlan;
 
+/** apply 收到的发布计划：摘要覆盖的计划，加上 apply 重读设计面要用的请求包（不进摘要）。 */
+type PlannedPublish = PublishPlan & Readonly<{ readonly package: PackageInput }>;
+
 interface PackageReceipt {
   readonly requirementId: WakeflowDurableId<"requirement">;
   readonly recordRef: PortableResourcePath;
@@ -168,6 +163,7 @@ interface Outcome {
   readonly pending: Readonly<PendingRequirementWork>;
 }
 
+/** preview 正文与它的 `next` 用的事实：摘要、推得出时的 requirementId、确认是否缺失。 */
 interface PreviewFacts {
   readonly summary: {
     readonly title: string;
@@ -180,6 +176,17 @@ interface PreviewFacts {
   readonly requirementId: string | null;
   readonly confirmationMissing: boolean;
 }
+
+/** activate 与 withdraw 没有摘要可回显。 */
+const NO_PREVIEW_FACTS: PreviewFacts = Object.freeze({
+  summary: null,
+  requirementId: null,
+  confirmationMissing: false,
+});
+
+type RequirementPublicationPlan = Readonly<
+  PublicationPlan<PlannedPublish | ClaimPlan, PreviewFacts>
+>;
 
 const MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$member.maximumBytes");
 const MEDIA_TYPES: Readonly<Record<string, string>> = Object.freeze({
@@ -501,11 +508,14 @@ function parseConfirmedAt(confirmedAt: string): UtcInstant {
   }
 }
 
+function blocked(blockers: readonly string[], facts: PreviewFacts): RequirementPublicationPlan {
+  return Object.freeze({ status: "blocked", blockers, plan: null, digest: null, facts });
+}
+
 async function planPublish(
   context: RequirementContext,
   request: PublishRequest,
-  facts: { current: PreviewFacts },
-): Promise<Readonly<PublicationTransactionPlan<RequirementPlan>>> {
+): Promise<RequirementPublicationPlan> {
   const input = request.package;
   assertOriginWindow(context, input);
   const documents = await readPackageDocuments(context, input);
@@ -528,7 +538,7 @@ async function planPublish(
     ],
   });
   // 隐私命中时不回显任何章节正文：阻塞项只说位置与类别。
-  facts.current = Object.freeze({
+  const assessed: PreviewFacts = Object.freeze({
     // 命中可能在标题或测试决策摘要里：整份摘要都不回显。
     summary: privacyHit
       ? null
@@ -545,7 +555,7 @@ async function planPublish(
     confirmationMissing: confirmedAt === null || analysis.confirmationSectionDigest === null,
   });
   if (blockers.length > 0 || analysis.confirmationSectionDigest === null || confirmedAt === null) {
-    return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
+    return blocked(blockers, assessed);
   }
   const confirmedInstant = parseConfirmedAt(confirmedAt);
   const requirementId = deriveRequirementId({
@@ -565,14 +575,9 @@ async function planPublish(
     confirmationSectionDigest: analysis.confirmationSectionDigest,
   });
   if (input.supersedes === requirementId) {
-    return Object.freeze({
-      status: "blocked",
-      blockers: Object.freeze(["supersedes-self"]),
-      plan: null,
-      digest: null,
-    });
+    return blocked(Object.freeze(["supersedes-self"]), assessed);
   }
-  facts.current = Object.freeze({ ...facts.current, requirementId });
+  const facts: PreviewFacts = Object.freeze({ ...assessed, requirementId });
   const plan: PublishPlan = Object.freeze({
     action: "publish",
     requirementId,
@@ -588,19 +593,13 @@ async function planPublish(
   });
   // preview 就把记录过一遍编解码器：apply 写不进去的记录在这里就报阻塞。
   const recordBlocker = candidateRecordBlocker(plan);
-  if (recordBlocker !== null) {
-    return Object.freeze({
-      status: "blocked",
-      blockers: Object.freeze([recordBlocker]),
-      plan: null,
-      digest: null,
-    });
-  }
+  if (recordBlocker !== null) return blocked(Object.freeze([recordBlocker]), facts);
   return Object.freeze({
     status: "ready",
     blockers: Object.freeze([]),
-    plan,
+    plan: Object.freeze({ ...plan, package: input }),
     digest: planDigestOf(plan),
+    facts,
   });
 }
 
@@ -630,7 +629,7 @@ function candidateRecord(plan: PublishPlan): Readonly<RequirementRecord> {
 async function planClaimTransition(
   context: RequirementContext,
   request: ActivateRequest | WithdrawRequest,
-): Promise<Readonly<PublicationTransactionPlan<RequirementPlan>>> {
+): Promise<RequirementPublicationPlan> {
   const source = await readRequirementClaimState(
     context.root,
     request.requirementId,
@@ -640,14 +639,7 @@ async function planClaimTransition(
     ...deriveClaimTransitionBlockers(request.action, source, request.expectedStateDigest),
     ...(request.action === "withdraw" ? privacyBlockers("reason", request.reason) : []),
   ];
-  if (blockers.length > 0) {
-    return Object.freeze({
-      status: "blocked",
-      blockers: Object.freeze(blockers),
-      plan: null,
-      digest: null,
-    });
-  }
+  if (blockers.length > 0) return blocked(Object.freeze(blockers), NO_PREVIEW_FACTS);
   const plan: ClaimPlan = Object.freeze({
     action: request.action,
     requirementId: request.requirementId,
@@ -659,6 +651,7 @@ async function planClaimTransition(
     blockers: Object.freeze([]),
     plan,
     digest: planDigestOf(plan),
+    facts: NO_PREVIEW_FACTS,
   });
 }
 
@@ -684,7 +677,7 @@ function contentDigest(record: Readonly<RequirementRecord>): Sha256Digest {
 
 async function ensureRecord(
   context: RequirementContext,
-  plan: PublishPlan,
+  plan: PlannedPublish,
 ): Promise<
   Readonly<{ loaded: Readonly<LoadedLedgerAuthorityRecord<RequirementRecord>>; wrote: boolean }>
 > {
@@ -719,10 +712,9 @@ async function ensureRecord(
 /** apply 时重读设计面成员；计划摘要已由内核比对，这里再核每个成员摘要。 */
 async function memberBytes(
   context: RequirementContext,
-  plan: PublishPlan,
+  plan: PlannedPublish,
 ): Promise<readonly Readonly<{ readonly path: string; readonly bytes: Uint8Array }>[]> {
-  const input = requestPackageOf(context);
-  const documents = await readPackageDocuments(context, input);
+  const documents = await readPackageDocuments(context, plan.package);
   return sortedByPath(documents).map((document) => {
     const declared = plan.draft.documents.find((entry) => entry.path === document.path);
     if (declared === undefined || declared.digest !== document.digest) {
@@ -730,14 +722,6 @@ async function memberBytes(
     }
     return Object.freeze({ path: document.path, bytes: encodeUtf8(document.text, "$member") });
   });
-}
-
-const requestPackages = new WeakMap<RequirementContext, PackageInput>();
-
-function requestPackageOf(context: RequirementContext): PackageInput {
-  const input = requestPackages.get(context);
-  if (input === undefined) fail("unexpected", "package-input", "$request.package");
-  return input;
 }
 
 /** 看板状态由记录补齐：搁置条件在记录头部，发布时间取当下；已存在即沿用。 */
@@ -803,7 +787,7 @@ async function pendingWork(context: RequirementContext): Promise<Readonly<Pendin
   return pendingRequirementWork(listing.states);
 }
 
-async function applyPublish(context: RequirementContext, plan: PublishPlan): Promise<Outcome> {
+async function applyPublish(context: RequirementContext, plan: PlannedPublish): Promise<Outcome> {
   const { loaded, wrote } = await ensureRecord(context, plan);
   const source = await ensureClaimState(context, loaded);
   const superseded = await withdrawSuperseded(
@@ -894,133 +878,61 @@ const NO_PENDING_WORK: Readonly<PendingRequirementWork> = Object.freeze({
   attachable: 0,
 });
 
-function nextOf(
-  phase: PublicationTransactionPhase<RequirementPlan, Outcome>,
-  facts: PreviewFacts,
-): Readonly<NextProjection> {
-  if (phase.mode === "preview") {
-    return deriveRequirementNext({
-      confirmationMissing: phase.planned.status === "blocked" && facts.confirmationMissing,
-      awaitingApply: phase.planned.status === "ready",
+/**
+ * `wakeflow_publish_requirement` 的规格。apply 与 recover 之后刷新活动投影（与其余效果工具一致；此前不刷新，
+ * 状态页里的需求看板一直旧到下一次别的变更）。
+ */
+export const PUBLISH_REQUIREMENT_SPEC: PublicationToolSpec<
+  RequirementPublicationRequest,
+  "operationId",
+  RequirementContext,
+  PlannedPublish | ClaimPlan,
+  PreviewFacts,
+  Outcome,
+  RequirementExecution
+> = {
+  scope: "shared",
+  operationIdField: "operationId",
+  open: (root, _request, _host, execution) => openContext(root, execution),
+  close: closeWakeflowWorkspaceAuthority,
+  privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+  plan: (context, request) =>
+    request.action === "publish"
+      ? planPublish(context, request)
+      : planClaimTransition(context, request),
+  apply: (context, _request, plan) =>
+    plan.action === "publish" ? applyPublish(context, plan) : applyClaimTransition(context, plan),
+  recover: recoverPublish,
+  previewNext: ({ status, facts }) =>
+    deriveRequirementNext({
+      confirmationMissing: status === "blocked" && facts.confirmationMissing,
+      awaitingApply: status === "ready",
       pending: NO_PENDING_WORK,
-    });
-  }
-  return deriveRequirementNext({
-    confirmationMissing: false,
-    awaitingApply: false,
-    pending: phase.outcome.pending,
-  });
-}
-
-function assembleResult(
-  envelope: Readonly<PublicationTransactionEnvelope>,
-  input: RequirementPublicationRequest,
-  phase: PublicationTransactionPhase<RequirementPlan, Outcome>,
-  next: Readonly<NextProjection>,
-  facts: PreviewFacts,
-): RequirementPublicationResult {
-  const base = {
+    }),
+  result: {
+    previewKind: "WakeflowRequirementPublicationPreview",
+    mutationKind: "WakeflowRequirementPublicationMutation",
     schemaVersion: WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION,
-    tool: PUBLISH_REQUIREMENT_CONTRACT.name,
-    next,
-  };
-  if (phase.mode === "preview") {
-    if (input.mode === "recover") fail("unexpected", "preview-mode", "$request.mode");
-    return PUBLISH_REQUIREMENT_CONTRACT.admitResult({
-      ...base,
-      kind: "WakeflowRequirementPublicationPreview",
-      mode: "preview",
-      action: input.action,
-      status: phase.planned.status,
-      blockers: phase.planned.blockers,
-      planDigest: phase.planned.digest,
+    previewBody: (_context, request, { facts }) => ({
+      action: request.action,
       requirementId: facts.requirementId,
       summary: facts.summary,
-    });
-  }
-  const action = input.mode === "recover" ? "publish" : input.action;
-  return PUBLISH_REQUIREMENT_CONTRACT.admitResult({
-    ...base,
-    kind: "WakeflowRequirementPublicationMutation",
-    mode: envelope.mode,
-    action,
-    disposition: phase.outcome.disposition,
-    package: phase.outcome.package,
-    superseded: phase.outcome.superseded,
-  });
-}
-
-/** 执行一次 `wakeflow_publish_requirement`。 */
-export async function executeRequirementPublicationRequest(
-  _host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: Readonly<RequirementExecution> = {},
-): Promise<RequirementPublicationResult> {
-  const facts = {
-    current: Object.freeze({
-      summary: null,
-      requirementId: null,
-      confirmationMissing: false,
-    }) as PreviewFacts,
-  };
-  return runPublicationTransaction<
-    RequirementPublicationRequest,
-    RequirementContext,
-    RequirementPlan,
-    Outcome,
-    RequirementPublicationResult,
-    WakeflowDurableId<"requirement">
-  >(
-    {
-      mutationScope: "shared",
-      tool: PUBLISH_REQUIREMENT_CONTRACT.name,
-      parseRequest: (raw) => {
-        const request = PUBLISH_REQUIREMENT_CONTRACT.parseRequest(raw);
-        if (request.mode === "recover") {
-          return {
-            envelope: {
-              root: request.root,
-              mode: "recover",
-              planDigest: null,
-              operationId: request.operationId,
-            },
-            input: request,
-          };
-        }
-        return {
-          envelope: {
-            root: request.root,
-            mode: request.mode,
-            planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
-            operationId: null,
-          },
-          input: request,
-        };
+    }),
+    mutation: async (_context, phase) => ({
+      body: {
+        action: phase.mode === "recover" ? "publish" : phase.request.action,
+        disposition: phase.outcome.disposition,
+        package: phase.outcome.package,
+        superseded: phase.outcome.superseded,
       },
-      open: (root) => openContext(root, options),
-      close: closeWakeflowWorkspaceAuthority,
-      plan: async (context, input) => {
-        if (input.mode === "recover") fail("unexpected", "plan-mode", "$request.mode");
-        if (input.action === "publish") {
-          requestPackages.set(context, input.package);
-          return planPublish(context, input, facts);
-        }
-        return planClaimTransition(context, input);
-      },
-      apply: (context, _input, plan) =>
-        plan.action === "publish"
-          ? applyPublish(context, plan)
-          : applyClaimTransition(context, plan),
-      recover: (context, operationId) => recoverPublish(context, operationId),
-      next: async (_context, phase) => nextOf(phase, facts.current),
-      result: (envelope, input, phase, next) =>
-        assembleResult(envelope, input, phase, next, facts.current),
-      privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
-    },
-    value,
-    options,
-  );
-}
+      next: deriveRequirementNext({
+        confirmationMissing: false,
+        awaitingApply: false,
+        pending: phase.outcome.pending,
+      }),
+    }),
+  },
+};
 
 interface BoardContext {
   readonly root: RootedDirectory;

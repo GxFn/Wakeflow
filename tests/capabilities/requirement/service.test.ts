@@ -23,6 +23,7 @@ import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.
 import { REQUIREMENT_SUMMARY_ANCHORS } from "../../../src/contracts/vocabulary/requirement-sections.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
+import { WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF } from "../../../src/kernel/layout.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import {
   FIXTURE_LANDING_MARKDOWN,
@@ -160,11 +161,14 @@ async function expectFailure(
   });
 }
 
-test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录并上板，同内容重发为 current", {
+test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录并上板，同内容重发为 current；apply 与 recover 刷新活动投影，preview 不刷新（A5）", {
   timeout: 60_000,
 }, async (t) => {
   const workspace = await fixture(t);
   const root = workspace.root;
+  // 活动投影刷新与否看工作区导航页：调用之前删掉它，刷新会把它写回来。
+  const projectionIndex = path.join(root, WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF);
+  rmSync(projectionIndex);
   writeDrafts(workspace);
   const blocked = await PUBLISH_REQUIREMENT_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
@@ -194,6 +198,7 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
   equal(ready.status, "ready");
   equal(ready.next.frontier, "requirement-publication-apply");
   equal(ready.requirementId?.startsWith("requirement_"), true);
+  equal(existsSync(projectionIndex), false, "preview does not refresh the projection");
 
   const applied = await PUBLISH_REQUIREMENT_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
@@ -208,6 +213,7 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
   equal(applied.package.revision, 1);
   equal(applied.next.frontier, "requirement-claim");
   equal(applied.next.suggestedTool, "wakeflow_create_demand");
+  equal(existsSync(projectionIndex), true, "apply refreshes the active projection");
   const recordDir = path.join(root, "Ledger", "requirements", applied.package.requirementId);
   equal(existsSync(path.join(recordDir, "record.json")), true);
   equal(existsSync(path.join(recordDir, "requirement.md")), true);
@@ -280,6 +286,7 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
     "package view leaked the ledger path",
   );
 
+  rmSync(projectionIndex);
   const recovered = await PUBLISH_REQUIREMENT_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { root, mode: "recover", operationId: applied.package.requirementId },
@@ -289,6 +296,7 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
     throw new Error("Expected a mutation.");
   equal(recovered.disposition, "recovered");
   equal(recovered.package.stateDigest, applied.package.stateDigest);
+  equal(existsSync(projectionIndex), true, "recover refreshes the active projection");
 });
 
 test("发布被打断在暂存阶段：recover 没有可恢复的记录，同一个请求再发一次把它做完（ADR-0031，5a 的 A 行）", {

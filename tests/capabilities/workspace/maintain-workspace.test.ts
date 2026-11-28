@@ -1,6 +1,7 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -19,6 +20,7 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
+import { WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF } from "../../../src/kernel/layout.js";
 import type { WakeflowHostMaintenanceCapability } from "../../../src/workspace/maintenance/wakeflow-host-maintenance-capability.js";
 import { peekWakeflowMaintenanceIntentWriter } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
@@ -153,6 +155,43 @@ test("maintain_workspace preview 零写给出摘要，apply 重算比对，漂�
     { ...reconciled.next },
     { frontier: null, owner: "none", suggestedTool: null, blockers: [] },
   );
+});
+
+test("maintain_workspace 的每次 apply 之后都刷新活动投影（A10）：私有树权限收回不进维护事务，apply 之后导航页照样重写", async (t) => {
+  const root = await fixture(t);
+  const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "apply",
+    planDigest: preview.planDigest as string,
+  });
+  // 私有树只有安全漂移：reconcile 的计划就是收回权限本身（§13.124 D8）。
+  chmodSync(path.join(root, ".wakeflow-local"), 0o755);
+  const reconcile = { root, action: "reconcile", request: {} } as const;
+  const planned = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...reconcile,
+    mode: "preview",
+  });
+  if (planned.mode !== "preview" || planned.planDigest === null) {
+    throw new Error("Expected a ready convergence plan.");
+  }
+  equal(planned.plan?.kind, "WakeflowPrivateModeConvergencePlan");
+  equal(planned.next.owner, "controller");
+  const projectionIndex = path.join(root, WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF);
+  rmSync(projectionIndex);
+  const converged = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...reconcile,
+    mode: "apply",
+    planDigest: planned.planDigest,
+  });
+  if (converged.mode !== "apply") throw new Error("Expected an apply result.");
+  equal(converged.stepReceipts[0]?.kind, "WakeflowPrivateModeConvergenceReceipt");
+  equal(converged.next.frontier, "workspace-maintenance");
+  equal(existsSync(projectionIndex), true, "the convergence apply refreshes the projection");
 });
 
 test("maintain_workspace 在边界拒绝缺摘要的 apply、未知模式与含私有路径的请求", async (t) => {

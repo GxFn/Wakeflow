@@ -2,10 +2,7 @@ import {
   WAKEFLOW_RECORD_EVIDENCE_REQUEST_SCHEMA,
   type WakeflowRecordEvidenceRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-record-evidence-request.generated.js";
-import {
-  WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA,
-  type WakeflowRecordEvidenceResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-record-evidence-result.generated.js";
+import { WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-record-evidence-result.generated.js";
 import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
@@ -19,7 +16,6 @@ import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 export const WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION = 1 as const;
 
 export type RecordEvidenceRequest = Readonly<WakeflowRecordEvidenceRequestV1>;
-export type RecordEvidenceResult = Readonly<WakeflowRecordEvidenceResultV1>;
 
 /** 本切片唯一工具的合同；登记在 `tool.ts`，请求与结果的类型从两份 Schema 推出。 */
 export const RECORD_EVIDENCE_CONTRACT = wakeflowToolContract({

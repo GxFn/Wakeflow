@@ -10,8 +10,8 @@ import {
   derivePodWindows,
   derivePodWorktrees,
   deriveRelativePathDependencyAdvisory,
+  POD_PLAN_FRONTIER,
   podMutationNext,
-  podPreviewNext,
 } from "../../../src/capabilities/pod/decide.js";
 import {
   buildWakeflowConfigIndexes,
@@ -252,20 +252,11 @@ test("两段关闭的阻塞项与 next：primary 不可关，活动 Demand 与�
     }),
     ["window-bound:w1", `worktree-present:${REPOSITORY_ID}`],
   );
-  equal(podPreviewNext("create", { status: "ready", blockers: [] }).frontier, "pod-create-apply");
-  equal(
-    podPreviewNext("close-request", { status: "ready", blockers: [] }).frontier,
-    "pod-close-apply",
-  );
-  deepEqual(
-    podPreviewNext("close-complete", { status: "blocked", blockers: ["window-bound:w1"] }),
-    {
-      frontier: null,
-      owner: "controller",
-      suggestedTool: null,
-      blockers: ["window-bound:w1"],
-    },
-  );
+  deepEqual(POD_PLAN_FRONTIER, {
+    create: "pod-create-apply",
+    "close-request": "pod-close-apply",
+    "close-complete": "pod-close-apply",
+  });
   const creating = podMutationNext({
     state: "creating",
     unboundWindowIds: ["w2"],

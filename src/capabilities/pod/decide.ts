@@ -6,7 +6,6 @@ import type {
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import {
-  blockedNext,
   NO_NEXT,
   nextAt,
   type NextProjection,
@@ -183,26 +182,17 @@ export function deriveCloseCompleteBlockers(
   ]);
 }
 
-export type PodPlanKind = "create" | "close-request" | "close-complete";
-
-const PLAN_FRONTIER: Readonly<Record<PodPlanKind, WakeflowFrontier>> = Object.freeze({
+/** preview 就绪时指向的 apply 前沿：create 与两段 close 各回到自己的那一步。 */
+export const POD_PLAN_FRONTIER: Readonly<
+  Record<"create" | "close-request" | "close-complete", WakeflowFrontier>
+> = Object.freeze({
   create: "pod-create-apply",
   "close-request": "pod-close-apply",
   "close-complete": "pod-close-apply",
 });
 
 /** pod 结果 Schema 里 `next.blockers` 的上限。 */
-const NEXT_BLOCKERS_MAXIMUM = 32;
-
-/** preview 的 next：就绪指向 apply，阻塞列出阻塞项。 */
-export function podPreviewNext(
-  kind: PodPlanKind,
-  planned: Readonly<{ readonly status: "ready" | "blocked"; readonly blockers: readonly string[] }>,
-): Readonly<NextProjection> {
-  return planned.status === "blocked"
-    ? blockedNext(planned.blockers, "controller", NEXT_BLOCKERS_MAXIMUM)
-    : nextAt(PLAN_FRONTIER[kind]);
-}
+export const POD_NEXT_BLOCKERS_MAXIMUM = 32;
 
 export interface PodNextInput {
   readonly state: PodState | null;
@@ -224,19 +214,19 @@ export function podMutationNext(input: Readonly<PodNextInput>): Readonly<NextPro
         ...input.unboundWindowIds.map((id) => `window-unbound:${id}`),
         ...input.missingReceiptRepositoryIds.map((id) => `worktree-receipt-missing:${id}`),
       ],
-      cap: NEXT_BLOCKERS_MAXIMUM,
+      cap: POD_NEXT_BLOCKERS_MAXIMUM,
     });
   }
   if (input.boundWindowIds.length > 0) {
     return nextAt("pod-window-decommission", {
       blockers: input.boundWindowIds.map((id) => `window-bound:${id}`),
-      cap: NEXT_BLOCKERS_MAXIMUM,
+      cap: POD_NEXT_BLOCKERS_MAXIMUM,
     });
   }
   if (input.presentCheckoutRepositoryIds.length > 0) {
     return nextAt("pod-worktree-disposal", {
       blockers: input.presentCheckoutRepositoryIds.map((id) => `worktree-present:${id}`),
-      cap: NEXT_BLOCKERS_MAXIMUM,
+      cap: POD_NEXT_BLOCKERS_MAXIMUM,
     });
   }
   const unknown = input.unknownCheckoutRepositoryIds ?? [];
@@ -245,7 +235,7 @@ export function podMutationNext(input: Readonly<PodNextInput>): Readonly<NextPro
     return nextAt("pod-worktree-disposal", {
       owner: "user",
       blockers: unknown.map((id) => `worktree-checkout-unknown:${id}`),
-      cap: NEXT_BLOCKERS_MAXIMUM,
+      cap: POD_NEXT_BLOCKERS_MAXIMUM,
     });
   }
   return nextAt("pod-close-apply");

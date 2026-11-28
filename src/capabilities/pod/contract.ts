@@ -2,10 +2,7 @@ import {
   WAKEFLOW_POD_REQUEST_SCHEMA,
   type WakeflowPodRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-pod-request.generated.js";
-import {
-  WAKEFLOW_POD_RESULT_SCHEMA,
-  type WakeflowPodResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-pod-result.generated.js";
+import { WAKEFLOW_POD_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-pod-result.generated.js";
 import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
@@ -18,7 +15,6 @@ import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 export const WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION = 1 as const;
 
 export type PodRequest = Readonly<WakeflowPodRequestV1>;
-export type PodResult = Readonly<WakeflowPodResultV1>;
 
 /** 本切片唯一工具的合同；登记在 `tool.ts`。 */
 export const POD_CONTRACT = wakeflowToolContract({

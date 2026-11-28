@@ -1,4 +1,4 @@
-import type { NextProjection } from "../../kernel/next-projection.js";
+import type { PublicationToolSpec } from "../../application/command/publication-tool.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
@@ -31,16 +31,8 @@ import {
   type LoadedLedgerAuthorityRecord,
 } from "../../governance/ledger/ledger-authority-store.js";
 import type { RequirementRecord } from "../../governance/ledger/ledger-authority-record.js";
-import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
-import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
-import {
-  runPublicationTransaction,
-  type PublicationTransactionEnvelope,
-  type PublicationTransactionPhase,
-  type PublicationTransactionPlan,
-} from "../../kernel/publication-transaction.js";
+import type { EffectOf, PublicationPlan } from "../../kernel/publication-transaction.js";
 import {
   readRequirementClaimState,
   refreshRequirementBoardIndexQuietly,
@@ -51,18 +43,11 @@ import {
   nextAfterMutation,
   now,
   openSliceContext,
-  previewNext,
-  publicationEnvelope,
   signalOptions,
   type DemandSliceContext,
 } from "./context.js";
 import { retireDemandRoot } from "./archive.js";
-import {
-  CREATE_DEMAND_CONTRACT,
-  WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-  type DemandCreationRequest,
-  type DemandCreationResult,
-} from "./contract.js";
+import { WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, type DemandCreationRequest } from "./contract.js";
 import { deriveCreationBlockers, deriveDemandCreationIds } from "./decide.js";
 
 /**
@@ -73,7 +58,7 @@ import { deriveCreationBlockers, deriveDemandCreationIds } from "./decide.js";
  * 根发布与看板 CAS 由治理层的发布服务在 sidecar 里保证幂等。
  */
 
-type CreateRequest = Extract<DemandCreationRequest, { readonly mode: "preview" | "apply" }>;
+type CreateRequest = Readonly<EffectOf<DemandCreationRequest>>;
 
 interface CreatePlan {
   readonly action: "create";
@@ -117,9 +102,12 @@ interface CreateOutcome {
   readonly publication: PublicationReceipt;
 }
 
+/** preview 正文里的 demandId：需求包与它的看板状态都读得到时才推得出。 */
 interface CreateFacts {
-  demandId: string | null;
+  readonly demandId: WakeflowDurableId<"demand"> | null;
 }
+
+type CreatePublicationPlan = Readonly<PublicationPlan<CreatePlan, CreateFacts>>;
 
 /** 预演身份与权威关系用的固定时间；不发布。 */
 const DRAFT_INSTANT = parseUtcInstant("2000-01-01T00:00:00.000Z");
@@ -230,8 +218,8 @@ function buildIdentityAndAuthority(
   }
 }
 
-function blocked(blockers: readonly string[]): PublicationTransactionPlan<CreatePlan> {
-  return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
+function blocked(blockers: readonly string[], facts: CreateFacts): CreatePublicationPlan {
+  return Object.freeze({ status: "blocked", blockers, plan: null, digest: null, facts });
 }
 
 /**
@@ -266,8 +254,7 @@ async function foreignDemandRootExists(
 async function planCreate(
   context: DemandSliceContext,
   input: CreateRequest,
-  facts: CreateFacts,
-): Promise<PublicationTransactionPlan<CreatePlan>> {
+): Promise<CreatePublicationPlan> {
   const claim = await readRequirementClaimState(context.root, input.requirementId, context.signal);
   const loaded = claim === null ? null : await loadPackage(context, input.requirementId);
   const programId = context.snapshot.model.program.programId;
@@ -295,8 +282,10 @@ async function planCreate(
       requestedPodId,
     }),
   ];
-  if (claim === null || loaded === null || ids === null) return blocked(blockers);
-  facts.demandId = ids.demandId;
+  if (claim === null || loaded === null || ids === null) {
+    return blocked(blockers, Object.freeze({ demandId: null }));
+  }
+  const facts: CreateFacts = Object.freeze({ demandId: ids.demandId });
   const demand = Object.freeze({
     title: input.demand.title,
     goal: input.demand.goal,
@@ -313,7 +302,7 @@ async function planCreate(
   if (await foreignDemandRootExists(context, ids.demandId, ownPendingDemandId)) {
     blockers.push("demand-root-exists");
   }
-  if (blockers.length > 0) return blocked(Object.freeze(blockers));
+  if (blockers.length > 0) return blocked(Object.freeze(blockers), facts);
   const plan: CreatePlan = Object.freeze({
     action: "create",
     requirementId: input.requirementId,
@@ -331,6 +320,7 @@ async function planCreate(
     blockers: Object.freeze([]),
     plan,
     digest: computeCanonicalJsonSha256Digest(parseJsonValue(plan, "$plan")),
+    facts,
   });
 }
 
@@ -581,84 +571,36 @@ async function recoverCreateLocked(
   });
 }
 
-function assembleCreateResult(
-  envelope: Readonly<PublicationTransactionEnvelope>,
-  input: DemandCreationRequest,
-  phase: PublicationTransactionPhase<CreatePlan, CreateOutcome>,
-  next: NextProjection,
-  facts: CreateFacts,
-): DemandCreationResult {
-  const base = {
+/** `wakeflow_create_demand` 的规格：认领即创建，一次调用即应用。 */
+export const CREATE_DEMAND_SPEC: PublicationToolSpec<
+  DemandCreationRequest,
+  "operationId",
+  DemandSliceContext,
+  CreatePlan,
+  CreateFacts,
+  CreateOutcome
+> = {
+  scope: "shared",
+  directApply: true,
+  operationIdField: "operationId",
+  open: (root, _request, _host, execution) => openSliceContext(root, execution),
+  close: closeSliceContext,
+  privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+  plan: planCreate,
+  apply: (context, _request, plan) => applyCreate(context, plan),
+  recover: recoverCreate,
+  previewNext: { ready: "demand-creation-apply" },
+  result: {
+    previewKind: "WakeflowDemandCreationPreview",
+    mutationKind: "WakeflowDemandCreationMutation",
     schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-    tool: CREATE_DEMAND_CONTRACT.name,
-    next,
-  };
-  if (phase.mode === "preview") {
-    if (input.mode === "recover") fail("unexpected", "preview-mode", "$request.mode");
-    return CREATE_DEMAND_CONTRACT.admitResult({
-      ...base,
-      kind: "WakeflowDemandCreationPreview",
-      mode: "preview",
-      status: phase.planned.status,
-      blockers: phase.planned.blockers,
-      planDigest: phase.planned.digest,
+    previewBody: (_context, request, { facts }) => ({
       demandId: facts.demandId,
-      requirementId: input.requirementId,
-    });
-  }
-  return CREATE_DEMAND_CONTRACT.admitResult({
-    ...base,
-    kind: "WakeflowDemandCreationMutation",
-    mode: envelope.mode,
-    disposition: phase.outcome.disposition,
-    publication: phase.outcome.publication,
-  });
-}
-
-/** 执行一次 `wakeflow_create_demand`。 */
-export async function executeDemandCreationRequest(
-  _host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: Readonly<CommandExecution> = {},
-): Promise<DemandCreationResult> {
-  const facts: CreateFacts = { demandId: null };
-  return runPublicationTransaction<
-    DemandCreationRequest,
-    DemandSliceContext,
-    CreatePlan,
-    CreateOutcome,
-    DemandCreationResult,
-    WakeflowDurableId<"demand">
-  >(
-    {
-      mutationScope: "shared",
-      directApply: true,
-      tool: CREATE_DEMAND_CONTRACT.name,
-      parseRequest: (raw) => {
-        const request = CREATE_DEMAND_CONTRACT.parseRequest(raw);
-        return { envelope: publicationEnvelope(request), input: request };
-      },
-      open: (root) => openSliceContext(root, options),
-      close: closeSliceContext,
-      plan: (context, input) => {
-        if (input.mode === "recover") fail("unexpected", "plan-mode", "$request.mode");
-        return planCreate(context, input, facts);
-      },
-      apply: (context, _input, plan) =>
-        afterMutationRefresh(context.root, context.signal, () => applyCreate(context, plan)),
-      recover: (context, operationId) =>
-        afterMutationRefresh(context.root, context.signal, () =>
-          recoverCreate(context, operationId),
-        ),
-      next: async (context, phase) =>
-        phase.mode === "preview"
-          ? previewNext("demand-creation-apply", phase.planned)
-          : nextAfterMutation(context, phase.outcome.demandId),
-      result: (envelope, input, phase, next) =>
-        assembleCreateResult(envelope, input, phase, next, facts),
-      privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
-    },
-    value,
-    options,
-  );
-}
+      requirementId: request.requirementId,
+    }),
+    mutation: async (context, { outcome }) => ({
+      body: { disposition: outcome.disposition, publication: outcome.publication },
+      next: await nextAfterMutation(context, outcome.demandId),
+    }),
+  },
+};

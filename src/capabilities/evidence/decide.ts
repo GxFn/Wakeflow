@@ -8,7 +8,6 @@ import {
   type ManagedEvidenceManifest,
 } from "../../governance/evidence/managed-evidence-manifest.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
-import { blockedNext, type NextProjection, nextAt } from "../../kernel/next-projection.js";
 
 /**
  * Wakeflow Capabilities / Evidence：记录证据的纯决定（gate-log §13.89 D1）。
@@ -123,13 +122,4 @@ export function deriveDemandCapacityBlockers(
     blockers.push("demand-capacity:total-bytes");
   }
   return Object.freeze(blockers);
-}
-
-/** preview 的 `next`：就绪指向 apply，阻塞时列出阻塞项。 */
-export function evidencePreviewNext(
-  planned: Readonly<{ readonly status: "ready" | "blocked"; readonly blockers: readonly string[] }>,
-): Readonly<NextProjection> {
-  return planned.status === "ready"
-    ? nextAt("evidence-record-apply")
-    : blockedNext(planned.blockers);
 }

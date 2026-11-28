@@ -1,3 +1,4 @@
+import type { PublicationToolSpec } from "../../application/command/publication-tool.js";
 import type {
   ContinuePlan,
   PlannedPackage,
@@ -16,10 +17,9 @@ import {
 import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
-import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import { parseJsonValue, type JsonValue } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { settleObservedResourceEntry } from "../../foundation/filesystem/durable-resource-entry-settlement.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
@@ -41,20 +41,11 @@ import {
   DemandPostAcceptanceRouteError,
 } from "../../governance/demand/demand-post-acceptance-route.js";
 import { readDemandResultReviewSnapshotAt } from "../../governance/demand/demand-result-review-snapshot.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
-import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
 import { demandArchiveRef } from "../../kernel/layout.js";
-import { DEMAND_RECOVERY_TOOLS, type NextProjection } from "../../kernel/next-projection.js";
-import {
-  runPublicationTransaction,
-  type PublicationTransactionEnvelope,
-  type PublicationTransactionPhase,
-  type PublicationTransactionPlan,
-} from "../../kernel/publication-transaction.js";
-import type { WakeflowToolContract } from "../../kernel/tool-registry.js";
-import type { WakeflowHostRuntime } from "../../workspace/host/wakeflow-host.js";
+import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
+import type { PublicationPlan } from "../../kernel/publication-transaction.js";
 import {
   archiveRequirementClaim,
   claimRequirementPackage,
@@ -90,24 +81,16 @@ import {
   now,
   openDemandHandle,
   openSliceContext,
-  previewNext,
-  publicationEnvelope,
   releaseDemandHandle,
   signalOptions,
   type DemandHandle,
   type DemandSliceContext,
 } from "./context.js";
 import {
-  CANCEL_DEMAND_CONTRACT,
-  COMPLETE_DEMAND_CONTRACT,
-  CONTINUE_DEMAND_CONTRACT,
   WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
   type DemandCancellationRequest,
-  type DemandCancellationResult,
   type DemandCompletionRequest,
-  type DemandCompletionResult,
   type DemandContinuationRequest,
-  type DemandContinuationResult,
 } from "./contract.js";
 import {
   cancellationReasonBlockers,
@@ -124,6 +107,7 @@ import {
 } from "./decide.js";
 import {
   deleteLifecycleJournal,
+  type LifecycleJournalEntry,
   readLifecycleJournal,
   writeLifecycleJournal,
 } from "./lifecycle-journal.js";
@@ -174,28 +158,37 @@ interface TerminalOutcome {
   readonly releasedClaims: number;
 }
 
+/**
+ * 完成与取消就绪时交给 apply 的：写进日志的计划连同计划时的 verify 报告，与日志写下的那一份同一个配对
+ * （`LifecycleJournalEntry`）。摘要只覆盖计划；报告不进计划，也不进摘要。
+ */
+type TerminalJournalEntry = Extract<LifecycleJournalEntry, { readonly verify: VerifyReport }>;
+
+/** preview 正文里的 verify 与归档位置：门跑过才有，Demand 根不在时没有。 */
 interface TerminalFacts {
-  verify: VerifyReport | null;
-  archiveRef: PortableResourcePath | null;
+  readonly verify: VerifyReport | null;
+  readonly archiveRef: PortableResourcePath | null;
 }
+
+const NO_TERMINAL_FACTS: TerminalFacts = Object.freeze({ verify: null, archiveRef: null });
 
 function planDigest(plan: Readonly<TerminalPlan | ContinuationPlan>): Sha256Digest {
   return computeCanonicalJsonSha256Digest(plan, "$plan");
 }
 
-function blockedPlan<Plan>(blockers: readonly string[]): PublicationTransactionPlan<Plan> {
-  return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
+function blockedPlan<Plan, Facts>(
+  blockers: readonly string[],
+  facts: Facts,
+): Readonly<PublicationPlan<Plan, Facts>> {
+  return Object.freeze({ status: "blocked", blockers, plan: null, digest: null, facts });
 }
 
-function readyPlan<Plan extends TerminalPlan | ContinuationPlan>(
+function readyPlan<Plan, Facts>(
   plan: Plan,
-): PublicationTransactionPlan<Plan> {
-  return Object.freeze({
-    status: "ready",
-    blockers: Object.freeze([]),
-    plan,
-    digest: planDigest(plan),
-  });
+  digest: Sha256Digest,
+  facts: Facts,
+): Readonly<PublicationPlan<Plan, Facts>> {
+  return Object.freeze({ status: "ready", blockers: Object.freeze([]), plan, digest, facts });
 }
 
 async function readClaim(
@@ -420,14 +413,17 @@ async function openDemandHandleOrSignpost(
   }
 }
 
+type TerminalPublicationPlan = Readonly<PublicationPlan<TerminalJournalEntry, TerminalFacts>>;
+
 async function terminalBlockedWithoutRoot(
   context: DemandSliceContext,
   demandId: WakeflowDurableId<"demand">,
-): Promise<PublicationTransactionPlan<TerminalPlan>> {
+): Promise<TerminalPublicationPlan> {
   await failIfDemandInterrupted(context, demandId, { root: "absent" });
   const archive = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
   return blockedPlan(
     archive === null ? ["demand-root-absent"] : [`already-archived:${archive.manifest.outcome}`],
+    NO_TERMINAL_FACTS,
   );
 }
 
@@ -440,8 +436,7 @@ interface TerminalRequestInput {
 async function planTerminal(
   context: DemandSliceContext,
   input: TerminalRequestInput,
-  facts: TerminalFacts,
-): Promise<PublicationTransactionPlan<TerminalPlan>> {
+): Promise<TerminalPublicationPlan> {
   const demandId = input.demandId;
   const handle = await openDemandHandleOrSignpost(context, demandId);
   if (handle === null) return terminalBlockedWithoutRoot(context, demandId);
@@ -472,9 +467,8 @@ async function planTerminal(
     payloadBlockers,
     signal: context.signal,
   });
-  facts.verify = verify;
   const archiveRef = demandArchiveRef(demandId, loaded.aggregate.streamRevision + 1);
-  facts.archiveRef = archiveRef;
+  const facts: TerminalFacts = Object.freeze({ verify, archiveRef });
   const existingArchive = await findLatestDemandArchive(
     context.ledgerRoot,
     demandId,
@@ -510,53 +504,52 @@ async function planTerminal(
     if (state.lifecycle === "active") {
       await failIfDemandInterrupted(context, demandId, { root: "loads", lifecycle: "active" });
     }
-    return blockedPlan(blockers);
+    return blockedPlan(blockers, facts);
   }
   const ids = deriveLifecycleIds(demandId, input.action, loaded.aggregate.streamRevision);
-  return readyPlan<TerminalPlan>(
-    Object.freeze({
-      action: input.action,
-      demandId,
-      expectedStreamRevision: loaded.aggregate.streamRevision,
-      expectedStateDigest: loaded.aggregate.stateDigest,
-      eventId: ids.eventId,
-      commitId: ids.commitId,
-      reason: input.reason,
-      completion: input.action === "complete" ? completionOf(route) : null,
-      package: Object.freeze({
-        requirementId: claim.state.requirementId,
-        expectedClaimStateDigest: claim.digest,
-        claimStateRevision: claim.state.revision,
-        recordRef: loaded.identity.source.recordRef,
-        recordDigest: loaded.identity.source.recordDigest,
-      }),
-      ...(supplements.length === 0
-        ? {}
-        : {
-            // 看板上没有它的包上面已经是阻塞项，走不到这里。
-            supplements: supplements.flatMap(({ lineage, claim: attached }) =>
-              attached === null
-                ? []
-                : [
-                    Object.freeze({
-                      requirementId: lineage.requirementId,
-                      expectedClaimStateDigest: attached.digest,
-                      claimStateRevision: attached.state.revision,
-                      recordRef: lineage.recordRef,
-                      recordDigest: lineage.recordDigest,
-                    }),
-                  ],
-            ),
-          }),
-      verify: Object.freeze({ observationDigest: verify.observationDigest }),
-      archive: Object.freeze({
-        archiveRef,
-        sourcePayloadTreeDigest: rootSnapshot.payloadTreeDigest,
-      }),
-      windowIds: [...windowIds],
-      configDigest: context.snapshot.configDigest,
+  const plan: TerminalPlan = Object.freeze({
+    action: input.action,
+    demandId,
+    expectedStreamRevision: loaded.aggregate.streamRevision,
+    expectedStateDigest: loaded.aggregate.stateDigest,
+    eventId: ids.eventId,
+    commitId: ids.commitId,
+    reason: input.reason,
+    completion: input.action === "complete" ? completionOf(route) : null,
+    package: Object.freeze({
+      requirementId: claim.state.requirementId,
+      expectedClaimStateDigest: claim.digest,
+      claimStateRevision: claim.state.revision,
+      recordRef: loaded.identity.source.recordRef,
+      recordDigest: loaded.identity.source.recordDigest,
     }),
-  );
+    ...(supplements.length === 0
+      ? {}
+      : {
+          // 看板上没有它的包上面已经是阻塞项，走不到这里。
+          supplements: supplements.flatMap(({ lineage, claim: attached }) =>
+            attached === null
+              ? []
+              : [
+                  Object.freeze({
+                    requirementId: lineage.requirementId,
+                    expectedClaimStateDigest: attached.digest,
+                    claimStateRevision: attached.state.revision,
+                    recordRef: lineage.recordRef,
+                    recordDigest: lineage.recordDigest,
+                  }),
+                ],
+          ),
+        }),
+    verify: Object.freeze({ observationDigest: verify.observationDigest }),
+    archive: Object.freeze({
+      archiveRef,
+      sourcePayloadTreeDigest: rootSnapshot.payloadTreeDigest,
+    }),
+    windowIds: [...windowIds],
+    configDigest: context.snapshot.configDigest,
+  });
+  return readyPlan(Object.freeze({ plan, verify }), planDigest(plan), facts);
 }
 
 // ---- 完成与取消：应用 -------------------------------------------------------
@@ -1085,134 +1078,77 @@ async function recoverTerminal(
 
 type TerminalRequest = DemandCompletionRequest | DemandCancellationRequest;
 
-function assembleTerminalResult(
+/** 完成与取消共用一份规格，只差动作、两个结果种类与是否一次调用即应用。 */
+function terminalSpec(
   action: "complete" | "cancel",
-  envelope: Readonly<PublicationTransactionEnvelope>,
-  input: TerminalRequest,
-  phase: PublicationTransactionPhase<TerminalPlan, TerminalOutcome>,
-  next: NextProjection,
-  facts: TerminalFacts,
-): JsonValue {
-  const complete = action === "complete";
-  const base = {
-    schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-    tool: complete ? COMPLETE_DEMAND_CONTRACT.name : CANCEL_DEMAND_CONTRACT.name,
-    next,
-  };
-  if (phase.mode === "preview") {
-    if (input.mode === "recover") fail("unexpected", "preview-mode", "$request.mode");
-    return parseJsonValue(
-      {
-        ...base,
-        kind: complete ? "WakeflowDemandCompletionPreview" : "WakeflowDemandCancellationPreview",
-        mode: "preview",
-        status: phase.planned.status,
-        blockers: phase.planned.blockers,
-        planDigest: phase.planned.digest,
-        demandId: input.demandId,
+  kinds: Readonly<{ readonly preview: string; readonly mutation: string }>,
+): PublicationToolSpec<
+  TerminalRequest,
+  "operationId",
+  DemandSliceContext,
+  TerminalJournalEntry,
+  TerminalFacts,
+  TerminalOutcome
+> {
+  return {
+    scope: "shared",
+    // 完成可以一次调用（1.4 第 5 段 5b；用户 2026-11-16：归档之前不另作确认）：应用不带 planDigest 时就地
+    // 推导计划、过完成的门，门不过什么都不写、以 preview 的形状交回阻塞项。取消是使用者的决定，照旧先预览。
+    directApply: action === "complete",
+    operationIdField: "operationId",
+    open: (root, _request, _host, execution) => openSliceContext(root, execution),
+    close: closeSliceContext,
+    privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+    plan: (context, request) =>
+      planTerminal(context, {
+        action,
+        demandId: request.demandId,
+        reason: "reason" in request ? request.reason : null,
+      }),
+    apply: (context, _request, entry) =>
+      withDemandPodMutation(context, entry.plan.demandId, () =>
+        applyTerminalLocked(context, entry.plan, entry.verify, "apply"),
+      ),
+    recover: (context, demandId) => recoverTerminal(context, action, demandId),
+    previewNext: { ready: `demand-${action}-apply` },
+    result: {
+      previewKind: kinds.preview,
+      mutationKind: kinds.mutation,
+      schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
+      previewBody: (_context, request, { facts }) => ({
+        demandId: request.demandId,
         verify:
           facts.verify === null
             ? null
             : { observationDigest: facts.verify.observationDigest, gates: facts.verify.gates },
         archiveRef: facts.archiveRef,
-      },
-      "$result",
-    );
-  }
-  return parseJsonValue(
-    {
-      ...base,
-      kind: complete ? "WakeflowDemandCompletionMutation" : "WakeflowDemandCancellationMutation",
-      mode: envelope.mode,
-      disposition: phase.outcome.disposition,
-      demandId: phase.outcome.demandId,
-      terminalEvent: phase.outcome.terminalEvent,
-      archive: phase.outcome.archive,
-      package: phase.outcome.package,
-      releasedClaims: phase.outcome.releasedClaims,
+      }),
+      mutation: async (context, { outcome }) => ({
+        body: {
+          disposition: outcome.disposition,
+          demandId: outcome.demandId,
+          terminalEvent: outcome.terminalEvent,
+          archive: outcome.archive,
+          package: outcome.package,
+          releasedClaims: outcome.releasedClaims,
+        },
+        next: await nextAfterMutation(context, outcome.demandId),
+      }),
     },
-    "$result",
-  );
+  };
 }
 
-async function executeTerminal<Result>(
-  action: "complete" | "cancel",
-  contract: Readonly<WakeflowToolContract<WakeflowToolName, TerminalRequest, Result>>,
-  value: unknown,
-  options: Readonly<CommandExecution>,
-): Promise<Readonly<Result>> {
-  const facts: TerminalFacts = { verify: null, archiveRef: null };
-  return runPublicationTransaction<
-    TerminalRequest,
-    DemandSliceContext,
-    TerminalPlan,
-    TerminalOutcome,
-    Readonly<Result>,
-    WakeflowDurableId<"demand">
-  >(
-    {
-      mutationScope: "shared",
-      tool: contract.name,
-      parseRequest: (raw) => {
-        const request = contract.parseRequest(raw);
-        return { envelope: publicationEnvelope(request), input: request };
-      },
-      open: (root) => openSliceContext(root, options),
-      close: closeSliceContext,
-      plan: (context, input) => {
-        if (input.mode === "recover") fail("unexpected", "plan-mode", "$request.mode");
-        return planTerminal(
-          context,
-          { action, demandId: input.demandId, reason: "reason" in input ? input.reason : null },
-          facts,
-        );
-      },
-      apply: (context, _input, plan) => {
-        if (facts.verify === null) fail("unexpected", "verify-missing", "$plan");
-        const verify = facts.verify;
-        return afterMutationRefresh(context.root, context.signal, () =>
-          withDemandPodMutation(context, plan.demandId, () =>
-            applyTerminalLocked(context, plan, verify, "apply"),
-          ),
-        );
-      },
-      recover: (context, operationId) =>
-        afterMutationRefresh(context.root, context.signal, () =>
-          recoverTerminal(context, action, operationId),
-        ),
-      next: async (context, phase) =>
-        phase.mode === "preview"
-          ? previewNext(`demand-${action}-apply`, phase.planned)
-          : nextAfterMutation(context, phase.outcome.demandId),
-      result: (envelope, input, phase, next) =>
-        contract.admitResult(assembleTerminalResult(action, envelope, input, phase, next, facts)),
-      privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
-      // 完成可以一次调用（1.4 第 5 段 5b；用户 2026-11-16：归档之前不另作确认）：应用不带 planDigest 时就地
-      // 推导计划、过完成的门，门不过什么都不写、以 preview 的形状交回阻塞项。取消是使用者的决定，照旧先预览。
-      directApply: action === "complete",
-    },
-    value,
-    options,
-  );
-}
+/** `wakeflow_complete_demand` 的规格。 */
+export const COMPLETE_DEMAND_SPEC = terminalSpec("complete", {
+  preview: "WakeflowDemandCompletionPreview",
+  mutation: "WakeflowDemandCompletionMutation",
+});
 
-/** 执行一次 `wakeflow_complete_demand`。 */
-export async function executeDemandCompletionRequest(
-  _host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: Readonly<CommandExecution> = {},
-): Promise<DemandCompletionResult> {
-  return executeTerminal("complete", COMPLETE_DEMAND_CONTRACT, value, options);
-}
-
-/** 执行一次 `wakeflow_cancel_demand`。 */
-export async function executeDemandCancellationRequest(
-  _host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: Readonly<CommandExecution> = {},
-): Promise<DemandCancellationResult> {
-  return executeTerminal("cancel", CANCEL_DEMAND_CONTRACT, value, options);
-}
+/** `wakeflow_cancel_demand` 的规格。 */
+export const CANCEL_DEMAND_SPEC = terminalSpec("cancel", {
+  preview: "WakeflowDemandCancellationPreview",
+  mutation: "WakeflowDemandCancellationMutation",
+});
 
 // ---- 续接与记录决定 ----------------------------------------------------------
 
@@ -1229,6 +1165,12 @@ interface DecisionPlan {
 }
 
 type ContinuationPlan = ContinuePlan | DecisionPlan;
+
+type ContinuationPublicationPlan = Readonly<PublicationPlan<ContinuationPlan, null>>;
+
+function readyContinuation(plan: ContinuationPlan): ContinuationPublicationPlan {
+  return readyPlan(plan, planDigest(plan), null);
+}
 
 interface ContinuationOutcome {
   readonly disposition: "continued" | "decision-recorded" | "current" | "recovered";
@@ -1251,7 +1193,7 @@ function configuredPod(context: DemandSliceContext, podId: WakeflowDurableId<"po
 async function planContinue(
   context: DemandSliceContext,
   input: Extract<DemandContinuationRequest, { readonly action: "continue" }>,
-): Promise<PublicationTransactionPlan<ContinuationPlan>> {
+): Promise<ContinuationPublicationPlan> {
   const demandId = input.demandId;
   const handle = await openDemandHandleOrSignpost(context, demandId);
   // 根在时续接本来就被挡住；它若停在被打断的事务上，点名出口。根不在时不问：续接可以接手“根已退役、
@@ -1293,13 +1235,13 @@ async function planContinue(
     pod: archive === null ? null : configuredPod(context, archive.manifest.podId),
     textBlockers: textPrivacyBlockers("summary", input.continuation.summary),
   });
-  if (blockers.length > 0 || archive === null || claim === null) return blockedPlan(blockers);
+  if (blockers.length > 0 || archive === null || claim === null) return blockedPlan(blockers, null);
   const ids = deriveLifecycleIds(
     demandId,
     "continue",
     archive.manifest.terminalEvent.streamRevision,
   );
-  return readyPlan<ContinuationPlan>(
+  return readyContinuation(
     Object.freeze({
       action: "continue",
       demandId,
@@ -1399,7 +1341,7 @@ function plannedAttached(
 async function planDecision(
   context: DemandSliceContext,
   input: Extract<DemandContinuationRequest, { readonly action: "record-decision" }>,
-): Promise<PublicationTransactionPlan<ContinuationPlan>> {
+): Promise<ContinuationPublicationPlan> {
   const demandId = input.demandId;
   const handle = await openDemandHandleOrSignpost(context, demandId);
   const state = handle?.loaded.aggregate.state;
@@ -1415,13 +1357,13 @@ async function planDecision(
     textBlockers: textPrivacyBlockers("decision", input.decision.text),
   });
   if (blockers.length > 0 || handle === null || state?.awaitingDecision === undefined)
-    return blockedPlan(blockers);
+    return blockedPlan(blockers, null);
   const ids = deriveLifecycleIds(
     demandId,
     "record-decision",
     handle.loaded.aggregate.streamRevision,
   );
-  return readyPlan<ContinuationPlan>(
+  return readyContinuation(
     Object.freeze({
       action: "record-decision",
       demandId,
@@ -1645,89 +1587,41 @@ async function recoverContinuation(
   });
 }
 
-function assembleContinuationResult(
-  envelope: Readonly<PublicationTransactionEnvelope>,
-  input: DemandContinuationRequest,
-  phase: PublicationTransactionPhase<ContinuationPlan, ContinuationOutcome>,
-  next: NextProjection,
-): DemandContinuationResult {
-  const base = {
+/** `wakeflow_continue_demand` 的规格：续接与记录决定共用一个工具；recover 只接手续接。 */
+export const CONTINUE_DEMAND_SPEC: PublicationToolSpec<
+  DemandContinuationRequest,
+  "operationId",
+  DemandSliceContext,
+  ContinuationPlan,
+  null,
+  ContinuationOutcome
+> = {
+  scope: "shared",
+  operationIdField: "operationId",
+  open: (root, _request, _host, execution) => openSliceContext(root, execution),
+  close: closeSliceContext,
+  privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+  plan: (context, request) =>
+    request.action === "continue" ? planContinue(context, request) : planDecision(context, request),
+  apply: (context, _request, plan) =>
+    plan.action === "continue" ? applyContinue(context, plan) : applyDecision(context, plan),
+  recover: recoverContinuation,
+  previewNext: { ready: "demand-continuation-apply" },
+  result: {
+    previewKind: "WakeflowDemandContinuationPreview",
+    mutationKind: "WakeflowDemandContinuationMutation",
     schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-    tool: CONTINUE_DEMAND_CONTRACT.name,
-    next,
-  };
-  if (phase.mode === "preview") {
-    if (input.mode === "recover") fail("unexpected", "preview-mode", "$request.mode");
-    return CONTINUE_DEMAND_CONTRACT.admitResult({
-      ...base,
-      kind: "WakeflowDemandContinuationPreview",
-      mode: "preview",
-      action: input.action,
-      status: phase.planned.status,
-      blockers: phase.planned.blockers,
-      planDigest: phase.planned.digest,
-      demandId: input.demandId,
-    });
-  }
-  return CONTINUE_DEMAND_CONTRACT.admitResult({
-    ...base,
-    kind: "WakeflowDemandContinuationMutation",
-    mode: envelope.mode,
-    action: phase.outcome.action,
-    disposition: phase.outcome.disposition,
-    demandId: phase.outcome.demandId,
-    event: phase.outcome.event,
-    package: phase.outcome.package,
-    ...(phase.outcome.supplement === undefined ? {} : { supplement: phase.outcome.supplement }),
-  });
-}
-
-/** 执行一次 `wakeflow_continue_demand`。 */
-export async function executeDemandContinuationRequest(
-  _host: Readonly<WakeflowHostRuntime>,
-  value: unknown,
-  options: Readonly<CommandExecution> = {},
-): Promise<DemandContinuationResult> {
-  return runPublicationTransaction<
-    DemandContinuationRequest,
-    DemandSliceContext,
-    ContinuationPlan,
-    ContinuationOutcome,
-    DemandContinuationResult,
-    WakeflowDurableId<"demand">
-  >(
-    {
-      mutationScope: "shared",
-      tool: CONTINUE_DEMAND_CONTRACT.name,
-      parseRequest: (raw) => {
-        const request = CONTINUE_DEMAND_CONTRACT.parseRequest(raw);
-        return { envelope: publicationEnvelope(request), input: request };
+    previewBody: (_context, request) => ({ action: request.action, demandId: request.demandId }),
+    mutation: async (context, { outcome }) => ({
+      body: {
+        action: outcome.action,
+        disposition: outcome.disposition,
+        demandId: outcome.demandId,
+        event: outcome.event,
+        package: outcome.package,
+        ...(outcome.supplement === undefined ? {} : { supplement: outcome.supplement }),
       },
-      open: (root) => openSliceContext(root, options),
-      close: closeSliceContext,
-      plan: (context, input) => {
-        if (input.mode === "recover") fail("unexpected", "plan-mode", "$request.mode");
-        return input.action === "continue"
-          ? planContinue(context, input)
-          : planDecision(context, input);
-      },
-      apply: (context, _input, plan) =>
-        afterMutationRefresh(context.root, context.signal, () =>
-          plan.action === "continue" ? applyContinue(context, plan) : applyDecision(context, plan),
-        ),
-      recover: (context, operationId) =>
-        afterMutationRefresh(context.root, context.signal, () =>
-          recoverContinuation(context, operationId),
-        ),
-      next: async (context, phase) =>
-        phase.mode === "preview"
-          ? previewNext("demand-continuation-apply", phase.planned)
-          : nextAfterMutation(context, phase.outcome.demandId),
-      result: (envelope, input, phase, next) =>
-        assembleContinuationResult(envelope, input, phase, next),
-      privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
-    },
-    value,
-    options,
-  );
-}
+      next: await nextAfterMutation(context, outcome.demandId),
+    }),
+  },
+};

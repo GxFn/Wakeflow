@@ -152,8 +152,8 @@ async function closeParent(parent) {
         await parent.close();
         return undefined;
     }
-    catch {
-        return new DurableFileCandidateError("close-failure", "$candidate");
+    catch (error) {
+        return new DurableFileCandidateError("close-failure", "$candidate", { cause: error });
     }
 }
 /** 直接创建并同步一个具名、非权威文件候选资源。 */
@@ -279,16 +279,18 @@ async function performCreate(root, resourcePath, input, options, profile) {
             primaryError =
                 error instanceof DurableFileCandidateError
                     ? error
-                    : new DurableFileCandidateError("cleanup-failure", "$candidate");
+                    : new DurableFileCandidateError("cleanup-failure", "$candidate", { cause: error });
         }
     }
     if (handle !== undefined) {
         try {
             await handle.close();
         }
-        catch {
+        catch (error) {
             if (primaryError === undefined) {
-                primaryError = new DurableFileCandidateError("close-failure", "$candidate");
+                primaryError = new DurableFileCandidateError("close-failure", "$candidate", {
+                    cause: error,
+                });
             }
         }
     }

@@ -42,9 +42,9 @@ function compareText(left, right) {
 }
 function mapDirectoryReadError(error, limitReason) {
     if (error.reason === "too-many-entries") {
-        fail(limitReason, limitReason === "entry-limit" ? "$tree.entries" : "$tree.depth");
+        fail(limitReason, limitReason === "entry-limit" ? "$tree.entries" : "$tree.depth", error);
     }
-    fail(LOWER_REASON_MAP[error.reason], error.path);
+    fail(LOWER_REASON_MAP[error.reason], error.path, error);
 }
 function directoryReadOptions(maximumEntries, expectedNode, signal) {
     return {

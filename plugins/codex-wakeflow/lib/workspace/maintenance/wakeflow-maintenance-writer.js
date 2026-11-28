@@ -1,7 +1,10 @@
 import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
-/** 写者戳准入失败的稳定、脱敏错误；意图解析原样穿出，读戳的 store 把任何失败当作没有戳。 */
+/**
+ * 写者戳准入失败的稳定、脱敏错误。意图的完整读取由意图 Schema 证明戳的文法，不经过这里；只读戳的 store
+ * 把任何失败当作没有戳。
+ */
 class WakeflowMaintenanceWriterError extends ModuleError {
     static code = "wakeflow-maintenance-writer";
     constructor(path) {

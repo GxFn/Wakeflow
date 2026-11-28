@@ -3,7 +3,7 @@ import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/can
 import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
-import { deriveUuidV4, parseUuidV4 } from "../../../foundation/identity/uuid-v4.js";
+import { deriveUuidV4 } from "../../../foundation/identity/uuid-v4.js";
 import { parseUtcInstant } from "../../../foundation/time/utc-instant.js";
 import { assertDeliveryEnvelopeMatchesTaskPackage, parseDeliveryEnvelope, } from "../../delivery/delivery-envelope.js";
 import { parseDeliveryOutcome } from "../../delivery/delivery-outcome.js";
@@ -834,7 +834,7 @@ function reviewEscalation(decided, decision, decidedEvent) {
     return escalationEvent;
 }
 function derivedEventId(namespace, decisionEventId) {
-    return createWakeflowDurableId("demand-event", parseUuidV4(deriveUuidV4(namespace, decisionEventId), "$eventId"));
+    return createWakeflowDurableId("demand-event", deriveUuidV4(namespace, decisionEventId));
 }
 function applyManagedEvidenceRecorded(state, event) {
     return recordManagedEvidenceInDemandAggregateState(state, event.data.manifest);

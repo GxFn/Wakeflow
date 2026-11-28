@@ -3,7 +3,6 @@ import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foun
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-stored-event.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-stream-commit.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
@@ -53,24 +52,6 @@ export function parseDemandEventStreamCommitWriter(value, path = "$writer") {
         manifestDigest: parseSha256Digest(record.manifestDigest, `${path}/manifestDigest`),
     });
 }
-const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
-function parseIdempotency(value, path) {
-    if (value === undefined)
-        return undefined;
-    const record = parsePlainRecord(value, path);
-    const keys = Object.keys(record).sort();
-    if (keys.length !== 2 ||
-        keys[0] !== "key" ||
-        keys[1] !== "requestDigest" ||
-        typeof record.key !== "string" ||
-        !IDEMPOTENCY_KEY_PATTERN.test(record.key)) {
-        fail("input", path);
-    }
-    return Object.freeze({
-        key: record.key,
-        requestDigest: parseSha256Digest(record.requestDigest, `${path}/requestDigest`),
-    });
-}
 export class DemandEventStreamCommitError extends ModuleError {
     static code = "wakeflow-demand-event-stream-commit";
 }
@@ -101,9 +82,7 @@ export function parseDemandEventStreamCommit(value) {
     const commitSequence = parseDemandEventCommitSequence(wire.commitSequence, "$/commitSequence");
     const firstStreamRevision = parseDemandEventStreamRevision(wire.firstStreamRevision, "$/firstStreamRevision");
     const lastStreamRevision = parseDemandEventStreamRevision(wire.lastStreamRevision, "$/lastStreamRevision");
-    const demandId = parseWakeflowDurableIdOfKind(wire.demandId, "demand", "$/demandId");
-    const idempotency = parseIdempotency(wire.idempotency, "$/idempotency");
-    const writer = parseDemandEventStreamCommitWriter(wire.writer, "$/writer");
+    const { demandId, idempotency, writer } = wire;
     const events = [];
     const eventIds = new Set();
     for (const [index, eventValue] of wire.events.entries()) {
@@ -130,19 +109,32 @@ export function parseDemandEventStreamCommit(value) {
     return Object.freeze({
         artifactKind: DEMAND_EVENT_STREAM_COMMIT_ARTIFACT_KIND,
         schemaVersion: DEMAND_EVENT_STREAM_COMMIT_SCHEMA_VERSION,
-        commitId: parseWakeflowDurableIdOfKind(wire.commitId, "demand-event-commit", "$/commitId"),
+        commitId: wire.commitId,
         demandId,
         commitSequence,
-        commandDigest: parseSha256Digest(wire.commandDigest, "$/commandDigest"),
+        commandDigest: wire.commandDigest,
         expectedStreamRevision,
         firstStreamRevision,
         lastStreamRevision,
-        previousCommitDigest: wire.previousCommitDigest === null
-            ? null
-            : parseSha256Digest(wire.previousCommitDigest, "$/previousCommitDigest"),
+        previousCommitDigest: wire.previousCommitDigest,
         events: Object.freeze(frozenEvents),
-        ...(idempotency === undefined ? {} : { idempotency }),
-        ...(writer === null ? {} : { writer }),
+        // Schema 已证明两个可选对象的每个字段；这里只按领域顺序重建，渲染出的字节不随输入键序变。
+        ...(idempotency === undefined
+            ? {}
+            : {
+                idempotency: Object.freeze({
+                    key: idempotency.key,
+                    requestDigest: idempotency.requestDigest,
+                }),
+            }),
+        ...(writer === undefined
+            ? {}
+            : {
+                writer: Object.freeze({
+                    version: writer.version,
+                    manifestDigest: writer.manifestDigest,
+                }),
+            }),
     });
 }
 export function renderDemandEventStreamCommit(commit) {

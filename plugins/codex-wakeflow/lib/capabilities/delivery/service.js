@@ -1,5 +1,4 @@
 import path from "node:path";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
@@ -322,10 +321,6 @@ function committedEvent(commandResult, eventType) {
         fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
     }
     return Object.freeze({ stored, event });
-}
-/** 请求里的投递身份：Schema 已按领域文法核过，这里换成类型化身份（值进入的地方）。 */
-function requestDeliveryId(value) {
-    return parseWakeflowDurableIdOfKind(value, "target-delivery", "$request.deliveryId");
 }
 async function loadEnvelope(repository, deliveryId, signal) {
     try {
@@ -1137,7 +1132,7 @@ function normalizeOutcomeAttempt(attempt) {
     }
     catch (error) {
         if (error instanceof CanonicalJsonError) {
-            rejectWith(["send-return-invalid"], "$request.attempt.sendReturn");
+            rejectWith(["send-return-invalid"], "$request.attempt.sendReturn", error);
         }
         throw error;
     }
@@ -1297,7 +1292,7 @@ function outcomeDraft(input, target, decision) {
             },
             readback: {
                 status: readback.status,
-                evidenceDigest: (readback.evidenceDigest ?? null),
+                evidenceDigest: readback.evidenceDigest ?? null,
             },
             evidence: {
                 kind: decision.evidenceKind,
@@ -1353,11 +1348,11 @@ function decideOutcome(context, input, envelope, records, currentlyIndeterminate
         sendReturnProvesLanding: sendReturnProvesLanding(context.facade.resourceProfile),
         attempt: {
             status: input.attempt.status,
-            evidenceDigest: (input.attempt.evidenceDigest ?? null),
+            evidenceDigest: input.attempt.evidenceDigest ?? null,
         },
         readback: {
             status: input.readback?.status ?? "unavailable",
-            evidenceDigest: (input.readback?.evidenceDigest ?? null),
+            evidenceDigest: input.readback?.evidenceDigest ?? null,
         },
         landingRecords: landing,
         expectedPromptDigest: envelope.promptDigest,
@@ -1405,7 +1400,7 @@ async function executeOutcome(context, requested, requestedBinding) {
     const bound = await boundCommit(repository, binding, options.signal);
     if (bound !== null) {
         // 重放不要求投递仍是当前投递：目标可能已换到更新的信封，身份从被重放投递的信封取。
-        const replayedEnvelope = await loadEnvelope(repository, requestDeliveryId(requested.deliveryId), options.signal);
+        const replayedEnvelope = await loadEnvelope(repository, requested.deliveryId, options.signal);
         const recorded = replayOutcome(context, replayedEnvelope, bound, binding);
         const replayed = Object.freeze({
             ...recorded,
@@ -1427,7 +1422,7 @@ async function executeOutcome(context, requested, requestedBinding) {
     const target = deliveryTargetOf(context, input.deliveryId);
     assertFreshRevision(context, binding);
     const currentlyIndeterminate = assertOutcomeRecordable(target, input.claimDigest);
-    const envelope = await loadEnvelope(repository, requestDeliveryId(input.deliveryId), options.signal);
+    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
     const route = await loadRoute(context, envelope.route.windowId);
     // 窗口已被换代就不能用新会话的记录给旧信封定处置（复审 D27，与 rearm 同一条规则）。
     if (route.binding.bindingId !== envelope.route.bindingId) {
@@ -1715,7 +1710,7 @@ async function executeRearm(context, input, requestedBinding) {
     }
     const currentOutcome = target.currentDelivery.outcome;
     const current = target.currentDelivery;
-    const envelope = await loadEnvelope(repository, requestDeliveryId(input.deliveryId), options.signal);
+    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
     const route = await loadRoute(context, envelope.route.windowId);
     // 与 prepare 同一前置：换代也是发出许可，取声明之前先核对本宿主资产（W16）。
     await assertHostAssetsCurrent(context, route, "$request.deliveryId");

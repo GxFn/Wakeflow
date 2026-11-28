@@ -2,9 +2,7 @@ import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../../contracts/gener
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_DEMAND_AUTHORITY_SCHEMA } from "../../../contracts/generated/governance/demand/demand-authority.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
@@ -138,8 +136,8 @@ export function parseDemandAuthority(value, identity, errorPath) {
     const authority = Object.freeze({
         artifactKind: DEMAND_AUTHORITY_ARTIFACT_KIND,
         schemaVersion: DEMAND_AUTHORITY_SCHEMA_VERSION,
-        demandId: parseWakeflowDurableIdOfKind(result.value.demandId, "demand", `${base}/demandId`),
-        identityDigest: parseSha256Digest(result.value.identityDigest, `${base}/identityDigest`),
+        demandId: result.value.demandId,
+        identityDigest: result.value.identityDigest,
         authorityRefs: parseReferences(result.value.authorityRefs, base),
         testingDecision: parseTestingDecision(result.value.testingDecision, base),
     });

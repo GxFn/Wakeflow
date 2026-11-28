@@ -1,5 +1,5 @@
 import path from "node:path";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, parseWakeflowDurableIdOfKindOrNull, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { WAKEFLOW_HOST_IDS, } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
@@ -268,18 +268,6 @@ function parseId(value, kind, path) {
         throw error;
     }
 }
-/** 目录项名是否为该种类的持久标识；杂散项（`notes.json`、`pod_old`）跳过而不是抛出。 */
-function isDurableIdOfKind(value, kind) {
-    try {
-        parseWakeflowDurableIdOfKind(value, kind, "$receipt");
-        return true;
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            return false;
-        throw error;
-    }
-}
 function receiptBasis(draft) {
     if (!BINDING_ID_PATTERN.test(draft.bindingId)) {
         fail("invalid-request", "receipt-binding", "$receipt/bindingId");
@@ -341,7 +329,7 @@ function parsePodWorktreeReceipt(value, path = "$receipt") {
     }
     catch (error) {
         if (error instanceof UtcInstantError) {
-            fail("invalid-request", "receipt-time", `${path}/observedAt`);
+            fail("invalid-request", "receipt-time", `${path}/observedAt`, { cause: error });
         }
         throw error;
     }
@@ -351,7 +339,7 @@ function parsePodWorktreeReceipt(value, path = "$receipt") {
     }
     catch (error) {
         if (error instanceof Sha256Error) {
-            fail("invalid-request", "receipt-digest", `${path}/receiptDigest`);
+            fail("invalid-request", "receipt-digest", `${path}/receiptDigest`, { cause: error });
         }
         throw error;
     }
@@ -486,8 +474,9 @@ export async function listPodWorktreeReceipts(root, hostId, podId, options = {})
     for (const entry of listing.entries) {
         if (!entry.name.endsWith(".json"))
             continue;
-        const repositoryId = entry.name.slice(0, -".json".length);
-        if (!isDurableIdOfKind(repositoryId, "repository"))
+        // 文件名没有 Schema 证明：这是它唯一的一次解析；杂散项（`notes.json`）跳过而不是抛出。
+        const repositoryId = parseWakeflowDurableIdOfKindOrNull(entry.name.slice(0, -".json".length), "repository");
+        if (repositoryId === null)
             continue;
         const receipt = await readPodWorktreeReceipt(root, hostId, podId, repositoryId, options);
         if (receipt !== null)
@@ -547,8 +536,13 @@ export async function listPodReceiptDirectories(root, hostId, options = {}) {
         if (listing === null)
             return Object.freeze([]);
         return Object.freeze(listing.entries
-            .filter((entry) => entry.node.kind === "directory" && isDurableIdOfKind(entry.name, "pod"))
-            .map((entry) => entry.name)
+            .flatMap((entry) => {
+            // 目录名唯一的一次解析；杂散项（`pod_old`）跳过。
+            const podId = entry.node.kind === "directory"
+                ? parseWakeflowDurableIdOfKindOrNull(entry.name, "pod")
+                : null;
+            return podId === null ? [] : [podId];
+        })
             .sort());
     }
     catch (error) {

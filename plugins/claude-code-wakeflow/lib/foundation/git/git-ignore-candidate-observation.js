@@ -154,9 +154,9 @@ export async function observeGitIgnoreCandidate(repositoryRootValue, candidateBy
     try {
         await temporary.root.close();
     }
-    catch {
+    catch (error) {
         if (operationError === undefined) {
-            operationError = new GitIgnoreCandidateObservationError("isolation-failure", "$candidateWorkTree");
+            operationError = new GitIgnoreCandidateObservationError("isolation-failure", "$candidateWorkTree", { cause: error });
         }
     }
     if (!safeToRemove)

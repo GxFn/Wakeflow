@@ -26,7 +26,7 @@ function admittedJsonValue(value, path) {
     }
     catch (error) {
         if (error instanceof JsonValueError) {
-            fail(error.reason, error.path);
+            fail(error.reason, error.path, error);
         }
         throw error;
     }
@@ -55,7 +55,7 @@ function encodeCanonicalText(text, path) {
     }
     catch (error) {
         if (error instanceof Utf8Error)
-            fail("canonicalizer-failure", path);
+            fail("canonicalizer-failure", path, error);
         throw error;
     }
 }

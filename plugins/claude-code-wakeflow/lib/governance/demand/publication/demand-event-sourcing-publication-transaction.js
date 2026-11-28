@@ -8,8 +8,6 @@ import { WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA } from "../../../contracts/g
 import { WAKEFLOW_DEMAND_IDENTITY_SCHEMA } from "../../../contracts/generated/governance/demand/demand-identity.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA } from "../../../contracts/generated/governance/ledger/requirement-lineage.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
@@ -54,8 +52,7 @@ export function parseDemandEventSourcingPublicationTransaction(value) {
     if (!result.ok)
         fail("schema", result.path);
     const wire = result.value;
-    const demandId = parseWakeflowDurableIdOfKind(wire.demandId, "demand", "$/demandId");
-    const requirementId = parseWakeflowDurableIdOfKind(wire.requirementId, "requirement", "$/requirementId");
+    const { demandId, requirementId, identityDigest, authorityDigest, initialCommandDigest, initialCommitDigest, expectedClaimStateDigest, } = wire;
     // 嵌套记录各自的解析器说出失败；读出事务的模块翻译一次。
     const identity = parseDemandIdentity(wire.identity);
     const authority = parseDemandAuthority(wire.authority, identity, "$/authority");
@@ -65,11 +62,6 @@ export function parseDemandEventSourcingPublicationTransaction(value) {
     }
     const initialCommand = command;
     const initialCommit = parseDemandEventStreamCommit(wire.initialCommit);
-    const identityDigest = parseSha256Digest(wire.identityDigest, "$/identityDigest");
-    const authorityDigest = parseSha256Digest(wire.authorityDigest, "$/authorityDigest");
-    const initialCommandDigest = parseSha256Digest(wire.initialCommandDigest, "$/initialCommandDigest");
-    const initialCommitDigest = parseSha256Digest(wire.initialCommitDigest, "$/initialCommitDigest");
-    const expectedClaimStateDigest = parseSha256Digest(wire.expectedClaimStateDigest, "$/expectedClaimStateDigest");
     const stageRef = parsePortableResourcePath(wire.stageRef, "$/stageRef");
     const finalRootRef = parsePortableResourcePath(wire.finalRootRef, "$/finalRootRef");
     const recomputed = planDemandEventStreamCommit(null, {
@@ -115,11 +107,9 @@ export function parseDemandEventSourcingPublicationTransaction(value) {
 }
 /** 从已经确认的发布输入生成不含可变阶段的完整恢复计划。 */
 export function createDemandEventSourcingPublicationTransaction(input) {
-    const { identity, authority } = input;
-    const commitId = parseWakeflowDurableIdOfKind(input.commitId, "demand-event-commit", "$input");
+    const { identity, authority, commitId, expectedClaimStateDigest } = input;
     const identityDigest = computeDemandIdentityDigest(identity);
     const authorityDigest = computeDemandAuthorityDigest(authority);
-    const expectedClaimStateDigest = parseSha256Digest(input.expectedClaimStateDigest, "$/expectedClaimStateDigest");
     const parsed = parseDemandEventSourcingCommand({
         commandType: "publication.publish-demand",
         commandVersion: 1,

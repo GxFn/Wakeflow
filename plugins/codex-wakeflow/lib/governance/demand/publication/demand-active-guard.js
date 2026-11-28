@@ -1,5 +1,5 @@
 import { readWakeflowConfigAuthoritySnapshot } from "../../../configuration/wakeflow-config-authority-snapshot.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { DurableAtomicFileStageAddressError, hasDurableAtomicFileStagePrefix, parseDurableAtomicFileStageFileName, readDurableAtomicFileStageOwnerState, } from "../../../foundation/filesystem/durable-atomic-file-stage-address.js";
 import { parsePortableResourcePath } from "../../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
@@ -60,16 +60,7 @@ async function identityPodId(demandRoot, signal) {
 async function demandIsActive(root, state, signal, podId = null) {
     if (state.claim === null)
         return false;
-    let demandId;
-    try {
-        demandId = parseWakeflowDurableIdOfKind(state.claim.demandId, "demand");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("precondition-failed", "claim-demand-id", "$board", { cause: error });
-        }
-        throw error;
-    }
+    const { demandId } = state.claim;
     if (!(await resourceExists(root, demandFinalRootRef(demandId))))
         return false;
     let demandRoot;
@@ -136,12 +127,12 @@ export async function assertNoActiveDemand(root, signal, excluding = null, podId
 /**
  * 活动根或最近归档中的 pod 身份；旧或损坏数据无法定位时返回 null，守卫保持保守。
  * 活动根在而身份记录读不出时同样落到归档（open-items W19）：终态事务删根中断留下的残根不是权威，
- * 它的 Demand 属于归档清单记下的 pod。
+ * 它的 Demand 属于归档清单记下的 pod。两条路上的 pod 都带品牌：身份记录由它的 Schema 证明，归档清单是手读的，
+ * 由 `locateLatestDemandArchive` 在读它的地方解析一次。
  */
 export async function readDemandPodId(root, demandId, signal) {
-    const id = parseWakeflowDurableIdOfKind(demandId, "demand");
-    if (await resourceExists(root, demandFinalRootRef(id))) {
-        const demandRoot = await openDemandOperationRoot(root, id);
+    if (await resourceExists(root, demandFinalRootRef(demandId))) {
+        const demandRoot = await openDemandOperationRoot(root, demandId);
         let podId;
         try {
             podId = await identityPodId(demandRoot, signal);

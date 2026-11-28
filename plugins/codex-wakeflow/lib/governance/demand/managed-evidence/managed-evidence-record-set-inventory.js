@@ -31,25 +31,25 @@ const fail = failWith(ManagedEvidenceRecordSetInventoryError);
 const RECORD_INSPECTION_CONCURRENCY = 4;
 function mapDirectoryError(error) {
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "too-many-entries") {
-        fail("capacity", "$managedEvidence");
+        fail("capacity", "$managedEvidence", error);
     }
     if (error.reason === "source-changed" || error.reason === "expectation-changed") {
-        fail("source-changed", "$managedEvidence");
+        fail("source-changed", "$managedEvidence", error);
     }
     if (error.reason === "not-found" ||
         error.reason === "symlink" ||
         error.reason === "not-directory") {
-        fail("tree-shape", "$managedEvidence");
+        fail("tree-shape", "$managedEvidence", error);
     }
     fail("operation-failure", "$managedEvidence", error);
 }
 function mapCandidateError(error, owner) {
     if (error.reason === "source-changed") {
-        fail("source-changed", owner === "record" ? "$record" : "$stage");
+        fail("source-changed", owner === "record" ? "$record" : "$stage", error);
     }
-    fail(owner, owner === "record" ? "$record" : "$stage");
+    fail(owner, owner === "record" ? "$record" : "$stage", error);
 }
 async function readContainer(root, expectedNode, signal) {
     try {
@@ -72,11 +72,11 @@ async function readContainer(root, expectedNode, signal) {
 function mapTransactionStoreError(error) {
     if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
         if (error.reason === "root-scope")
-            fail("root-scope", "$root");
+            fail("root-scope", "$root", error);
         if (error.reason === "capacity")
-            fail("capacity", "$transaction");
+            fail("capacity", "$transaction", error);
         if (error.reason === "conflict")
-            fail("transaction", "$transaction");
+            fail("transaction", "$transaction", error);
         fail("operation-failure", "$transaction", error);
     }
     fail("transaction", "$transaction", error);

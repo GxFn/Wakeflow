@@ -1,8 +1,6 @@
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA } from "../../contracts/generated/governance/ledger/requirement-lineage.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
@@ -21,14 +19,18 @@ class RequirementLineageError extends ModuleError {
     static code = "wakeflow-requirement-lineage";
 }
 const fail = failWith(RequirementLineageError);
-const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA, [WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA, WAKEFLOW_SHA256_DIGEST_SCHEMA]);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA, [
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+]);
 /** 需求包记录在 Ledger 根内的固定引用：`requirements/<requirementId>/record.json`。 */
 export function requirementLineageRecordRef(requirementId) {
     return parsePortableResourcePath(`${requirementRootRef(requirementId)}/record.json`, "$recordRef");
 }
 /**
- * 解析字段关系严格受限、与 Ledger 布局一致的需求包谱系引用。JSON、身份、路径与摘要的值解析器错误原样
- * 上抛，带着同一个位置；谱系自己的规则（形状、记录引用与身份的关系）报本模块的原因。`errorPath` 是这份
+ * 解析字段关系严格受限、与 Ledger 布局一致的需求包谱系引用。身份与摘要由 Schema 证明（坏值报 `schema`）；
+ * JSON 与路径的值解析器错误原样上抛，带着同一个位置；谱系自己的规则（形状、记录引用与身份的关系）报本
+ * 模块的原因。`errorPath` 是这份
  * 引用在外层记录里的位置（`$/packageSource`）时，每个拒绝都落在它之下（`$/packageSource/recordRef`）；
  * 不给时位置是引用自己的（`$/recordRef`、整份是 `$lineage`），与以前相同。
  */
@@ -37,12 +39,11 @@ export function parseRequirementLineageReference(value, errorPath) {
     const result = validateWire(parseJsonValue(value, errorPath ?? "$lineage"));
     if (!result.ok)
         fail("schema", at(result.path));
-    const requirementId = parseWakeflowDurableIdOfKind(result.value.requirementId, "requirement", at("$/requirementId"));
+    const { requirementId, recordDigest } = result.value;
     const recordRef = parsePortableResourcePath(result.value.recordRef, at("$/recordRef"));
     if (recordRef !== requirementLineageRecordRef(requirementId)) {
         fail("path", at("$/recordRef"));
     }
-    const recordDigest = parseSha256Digest(result.value.recordDigest, at("$/recordDigest"));
     return Object.freeze({
         artifactKind: REQUIREMENT_LINEAGE_ARTIFACT_KIND,
         schemaVersion: REQUIREMENT_LINEAGE_SCHEMA_VERSION,

@@ -35,6 +35,7 @@ export async function runPublicationTransaction(spec, value, options = {}) {
 }
 async function runPhase(spec, context, envelope, input) {
     if (envelope.mode === "recover") {
+        // 准入（`admitEnvelope`）已保证 recover 带着操作标识；这里只去掉 null。
         const operationId = envelope.operationId;
         const outcome = await spec.recover(context, operationId);
         return Object.freeze({ mode: "recover", operationId, outcome });

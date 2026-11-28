@@ -2,7 +2,8 @@ import { failWith, ModuleError } from "../error/module-error.js";
 /**
  * Wakeflow Foundation / Time：单调时长的无损纳秒表示。
  *
- * 本模块把协议使用的非负整数毫秒无损转换为纳秒时长。它不读取时钟。
+ * 本模块把协议使用的非负整数毫秒无损转换为纳秒时长，并给出同一来源两个读数之间的非负时长；
+ * `MonotonicDuration` 只在这里构造。它不读取时钟。
  *
  * 单调时长不得转换为 UTC 时间或持久化。截止时刻与剩余等待由 monotonic-deadline 提供；
  * 舍入、休眠和超时策略由领域职责所有者决定。
@@ -27,4 +28,12 @@ export function monotonicDurationFromMilliseconds(milliseconds) {
         fail("milliseconds", "$milliseconds");
     }
     return (BigInt(milliseconds) * NANOSECONDS_PER_MILLISECOND);
+}
+/**
+ * 同一单调来源上 `from` 到 `to` 的精确纳秒时长；`to` 不晚于 `from` 时固定为零，所以结果总是非负。
+ *
+ * 两个读数来自同一来源由调用方保证（`bigint` 证明不了），本函数不读取时钟。
+ */
+export function monotonicDurationBetween(from, to) {
+    return (to <= from ? 0n : to - from);
 }

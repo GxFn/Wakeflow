@@ -2,7 +2,7 @@ import nodePath from "node:path";
 import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { AbsoluteDirectoryPlacementError, inspectAbsoluteDirectoryPlacement, } from "../foundation/filesystem/absolute-directory-placement.js";
 import { RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
-import { WAKEFLOW_ACTIVE_ROOT, WAKEFLOW_LOCAL_ROOT, } from "./wakeflow-config.js";
+import { parseWakeflowConfigPlacement, WAKEFLOW_ACTIVE_ROOT, WAKEFLOW_LOCAL_ROOT, } from "./wakeflow-config.js";
 /** 配置根目录位置准入失败时返回的稳定、脱敏错误。 */
 export class WakeflowConfigRootPlacementError extends ModuleError {
     static code = "wakeflow-config-root-placement";
@@ -11,14 +11,13 @@ const fail = failWith(WakeflowConfigRootPlacementError);
 function portableComparisonPath(value) {
     return nodePath.normalize(value).normalize("NFC").toLowerCase();
 }
-function asPlacement(value) {
-    // 固定协议根由本模块常量提供；配置字段已由 WakeflowConfigModel parser 授予品牌。
-    return value;
-}
+// 固定协议根经配置 placement 的属主解析器准入一次；配置字段已由 WakeflowConfigModel parser 授予品牌。
+const ACTIVE_ROOT_PLACEMENT = parseWakeflowConfigPlacement(WAKEFLOW_ACTIVE_ROOT, "$activeRoot");
+const LOCAL_ROOT_PLACEMENT = parseWakeflowConfigPlacement(WAKEFLOW_LOCAL_ROOT, "$localRoot");
 function planRoots(workspaceRoot, model) {
     const values = [
-        { key: "active.root", configuredPath: asPlacement(WAKEFLOW_ACTIVE_ROOT) },
-        { key: "local.root", configuredPath: asPlacement(WAKEFLOW_LOCAL_ROOT) },
+        { key: "active.root", configuredPath: ACTIVE_ROOT_PLACEMENT },
+        { key: "local.root", configuredPath: LOCAL_ROOT_PLACEMENT },
         { key: "ledger.root", configuredPath: model.storage.ledgerRoot },
         ...model.topology.supportSurfaces.map((surface) => ({
             key: `support.${surface.surfaceId}.root`,
@@ -64,12 +63,12 @@ function assertNoOverlap(roots, pathOf, reason, indexOf = (_entry, position) => 
 }
 function mapInspectionError(error, path) {
     if (error.reason === "symlink")
-        fail("symlink", path);
+        fail("symlink", path, error);
     if (error.reason === "not-directory")
-        fail("not-directory", path);
+        fail("not-directory", path, error);
     if (error.reason === "input")
-        fail("input", path);
-    fail("inspection-failure", path);
+        fail("input", path, error);
+    fail("inspection-failure", path, error);
 }
 async function observeRoot(planned, index) {
     const path = `$placements/${index}`;

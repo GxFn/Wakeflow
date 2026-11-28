@@ -222,7 +222,7 @@ function admitOperation(request) {
 }
 function mapExecutionError(error) {
     if (isWakeflowError(error))
-        fail("effect", "$projection");
+        fail("effect", "$projection", error);
     throw error;
 }
 /** 锁内的一条退役：读出绑定、定位器与投影的现状，目标已成立即 current，否则核对来源后删除并发布。 */

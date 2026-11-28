@@ -2,9 +2,7 @@ import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generate
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_REQUIREMENT_RECORD_SCHEMA } from "../../contracts/generated/governance/ledger/requirement-record.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
@@ -52,16 +50,6 @@ function parseCanonicalText(value, path) {
     }
     return value;
 }
-function parseDigest(value, reason, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail(reason, path, error);
-        throw error;
-    }
-}
 function parseMemberPath(value, reason, path) {
     let memberPath;
     try {
@@ -96,7 +84,7 @@ function parseDocument(wire, index) {
         role: wire.role,
         path: memberPath,
         mediaType: parseCanonicalText(wire.mediaType, `${path}/mediaType`),
-        digest: parseDigest(wire.digest, "document", `${path}/digest`),
+        digest: wire.digest,
     });
 }
 /**
@@ -151,7 +139,7 @@ function parseSection(wire, index) {
         anchor: parseCanonicalText(wire.anchor, `${path}/anchor`),
         heading: parseCanonicalText(wire.heading, `${path}/heading`),
         line: wire.line,
-        bodyDigest: parseDigest(wire.bodyDigest, "section", `${path}/bodyDigest`),
+        bodyDigest: wire.bodyDigest,
     });
 }
 /** 章节只能指向成员文档，且同一文档内锚点唯一。 */
@@ -172,16 +160,13 @@ function assertSectionRelations(documents, sections) {
     }
 }
 function normalizeRequirement(wire) {
-    // 身份与时刻的值解析器错误原样上抛（读取者翻译成坏记录，发布预览报 `record-invalid`）。
-    const requirementId = parseWakeflowDurableIdOfKind(wire.requirementId, "requirement", "$/requirementId");
-    const supersedes = wire.supersedes === null
-        ? null
-        : parseWakeflowDurableIdOfKind(wire.supersedes, "requirement", "$/supersedes");
+    // 身份与摘要由 Schema 证明（生成类型带品牌）；时刻的值解析器错误原样上抛（读取者翻译成坏记录，发布预览报
+    // `record-invalid`）。
+    const requirementId = wire.requirementId;
+    const supersedes = wire.supersedes;
     if (supersedes === requirementId)
         fail("relation", "$/supersedes");
-    const supplements = wire.supplements === undefined
-        ? undefined
-        : parseWakeflowDurableIdOfKind(wire.supplements, "requirement", "$/supplements");
+    const supplements = wire.supplements;
     // 父需求只属于 supplement 包，也不能是它自己。
     if (supplements !== undefined &&
         (wire.demandType !== "supplement" || supplements === requirementId)) {
@@ -198,12 +183,12 @@ function normalizeRequirement(wire) {
         artifactKind: REQUIREMENT_RECORD_ARTIFACT_KIND,
         schemaVersion: LEDGER_AUTHORITY_RECORD_SCHEMA_VERSION,
         requirementId,
-        programId: parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId"),
+        programId: wire.programId,
         recordedAt: parseUtcInstant(wire.recordedAt, "$/recordedAt"),
         title: parseCanonicalText(wire.title, "$/title"),
         demandType: wire.demandType,
         priority: wire.priority,
-        originWindowId: parseWakeflowDurableIdOfKind(wire.originWindowId, "window", "$/originWindowId"),
+        originWindowId: wire.originWindowId,
         testingDecision: Object.freeze({
             mode: wire.testingDecision.mode,
             summary: parseCanonicalText(wire.testingDecision.summary, "$/testingDecision/summary"),
@@ -218,7 +203,7 @@ function normalizeRequirement(wire) {
             }),
         confirmation: Object.freeze({
             confirmedAt: parseUtcInstant(wire.confirmation.confirmedAt, "$/confirmation/confirmedAt"),
-            sectionDigest: parseDigest(wire.confirmation.sectionDigest, "schema", "$/confirmation/sectionDigest"),
+            sectionDigest: wire.confirmation.sectionDigest,
         }),
         documents,
         sections,

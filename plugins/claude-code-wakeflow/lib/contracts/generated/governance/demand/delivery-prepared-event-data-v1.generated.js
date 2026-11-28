@@ -19,5 +19,5 @@ function restoreGeneratedSchema(serialized) {
     }
     return freezeGeneratedSchema(value);
 }
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
 export const WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:delivery-prepared-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowDeliveryPreparedEventDataV1\",\"description\":\"`delivery.delivery-prepared` 事件的数据：一份投递信封。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"envelope\"],\"properties\":{\"envelope\":{\"$ref\":\"urn:wakeflow:governance:delivery:delivery-envelope:v1\"}}}");

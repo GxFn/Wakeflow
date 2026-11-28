@@ -5,9 +5,7 @@ import { WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA } from "../../../contracts/gener
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-snapshot.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
@@ -39,16 +37,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_SOUR
     WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
 export function parseDemandEventSourcingSnapshot(value) {
     let json;
     try {
@@ -63,18 +51,7 @@ export function parseDemandEventSourcingSnapshot(value) {
     if (!result.ok)
         fail("schema", result.path);
     const wire = result.value;
-    let demandId;
-    let lastEventId;
-    try {
-        demandId = parseWakeflowDurableIdOfKind(wire.demandId, "demand", "$/demandId");
-        lastEventId = parseWakeflowDurableIdOfKind(wire.lastEventId, "demand-event", "$/lastEventId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("identifier", error.path, error);
-        }
-        throw error;
-    }
+    const { demandId, stateDigest, versionCompatibilityDigest } = wire;
     let state;
     try {
         state = parseDemandAggregateState(wire.state);
@@ -84,8 +61,6 @@ export function parseDemandEventSourcingSnapshot(value) {
             fail("state", "$/state", error);
         throw error;
     }
-    const stateDigest = parseDigest(wire.stateDigest, "$/stateDigest");
-    const versionCompatibilityDigest = parseDigest(wire.versionCompatibilityDigest, "$/versionCompatibilityDigest");
     let commitSequence;
     let streamRevision;
     try {
@@ -111,9 +86,9 @@ export function parseDemandEventSourcingSnapshot(value) {
         demandId,
         commitSequence,
         streamRevision,
-        lastCommitDigest: parseDigest(wire.lastCommitDigest, "$/lastCommitDigest"),
-        lastEventId,
-        lastEventDigest: parseDigest(wire.lastEventDigest, "$/lastEventDigest"),
+        lastCommitDigest: wire.lastCommitDigest,
+        lastEventId: wire.lastEventId,
+        lastEventDigest: wire.lastEventDigest,
         state,
         stateDigest,
     });

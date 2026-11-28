@@ -35,23 +35,23 @@ async function inspectCurrent(root, request, signal, afterCommit) {
 }
 function mapAtomicError(error) {
     if (error.reason === "input")
-        fail("input", error.path);
+        fail("input", error.path, error);
     if (error.reason === "capacity")
-        fail("capacity", "$target");
+        fail("capacity", "$target", error);
     if (error.reason === "target-exists" ||
         error.reason === "expectation-changed" ||
         error.reason === "expectation-read-failure") {
-        fail("conflict", "$source");
+        fail("conflict", "$source", error);
     }
     if (error.reason === "root-scope" || error.reason === "parent-changed") {
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     }
     if (error.reason === "stage-recovery-required") {
-        fail("recovery-required", "$resourcePath");
+        fail("recovery-required", "$resourcePath", error);
     }
     if (error.commitUncertain)
-        fail("commit-uncertain", "$resourcePath");
-    fail("effect-failure", "$resourcePath");
+        fail("commit-uncertain", "$resourcePath", error);
+    fail("effect-failure", "$resourcePath", error);
 }
 async function publishTarget(root, request, inspection, signal) {
     const target = inspection.transition.target;

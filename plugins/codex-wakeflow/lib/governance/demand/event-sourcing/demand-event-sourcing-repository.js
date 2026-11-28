@@ -65,7 +65,7 @@ function mapStoreError(error) {
             error.reason === "stream-changed" ||
             error.reason === "node-policy" ||
             error.reason === "capacity") {
-            fail("stream", "$commits");
+            fail("stream", "$commits", error);
         }
         fail("operation-failure", "$eventStore", error);
     }

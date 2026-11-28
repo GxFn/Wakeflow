@@ -1,5 +1,6 @@
 import path from "node:path";
 import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, readWakeflowDetachedConfigSnapshot, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
@@ -23,7 +24,6 @@ import { readRequirementClaimState, supplementAttachTarget, } from "../../govern
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
 import { configuredWakeflowWorkspaceHostTransport, selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { peekWakeflowMaintenanceIntentWriter } from "../../workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
-import { parseWakeflowMaintenanceOperationId } from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
 import { inspectWakeflowPrivateModes, wakeflowPrivateModeAreas, } from "../../workspace/maintenance/wakeflow-private-mode-census.js";
 import { previewWakeflowStaticMaterialization } from "../../workspace/maintenance/wakeflow-static-materialization-preview.js";
 import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "../../workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
@@ -69,7 +69,6 @@ const PRIORITY_ORDER = Object.freeze({
     P3: 3,
 });
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
-const JOURNAL_FILE_PATTERN = /^(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
 /** verify 的加读把"域读不出"降级成 unavailable，但中止不是域故障：原样上抛，由命令边界翻译。 */
 function failIfAborted(error) {
     if (error instanceof OperationAbortedError)
@@ -282,8 +281,13 @@ async function journalDemandIds(context) {
         if (listing === null)
             return [];
         return listing.entries
-            .map((entry) => JOURNAL_FILE_PATTERN.exec(entry.name)?.[1])
-            .filter((demandId) => demandId !== undefined)
+            .flatMap((entry) => {
+            // 文件名 `<demandId>.json` 没有 Schema 证明：这是它唯一的一次解析，别的名字不是日志。
+            const demandId = entry.name.endsWith(".json")
+                ? parseWakeflowDurableIdOfKindOrNull(entry.name.slice(0, -".json".length), "demand")
+                : null;
+            return demandId === null ? [] : [demandId];
+        })
             .sort();
     }
     catch (error) {
@@ -1248,9 +1252,9 @@ async function maintenanceWriterFacts(context) {
         return UNREADABLE_WRITER;
     const versions = [];
     for (const residue of context.maintenance.residues) {
-        if (residue.kind !== "intent" || residue.operationId === null)
+        if (residue.kind !== "intent")
             continue;
-        const writer = await peekWakeflowMaintenanceIntentWriter(context.root, parseWakeflowMaintenanceOperationId(residue.operationId));
+        const writer = await peekWakeflowMaintenanceIntentWriter(context.root, residue.operationId);
         versions.push(writer?.version ?? null);
     }
     return Object.freeze({

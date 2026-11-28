@@ -39,8 +39,8 @@ async function settleReusedDemandRoot(root, transaction, finalNode, signal) {
         if (!(error instanceof DurableResourceEntrySettlementError))
             throw error;
         if (error.reason === "observation-changed")
-            fail("cas-mismatch", "$demandRoot");
-        fail("recovery-required", "$demandRoot");
+            fail("cas-mismatch", "$demandRoot", error);
+        fail("recovery-required", "$demandRoot", error);
     }
 }
 async function applyPublication(root, ledgerStore, transaction, signal) {
@@ -101,8 +101,8 @@ async function applyPublication(root, ledgerStore, transaction, signal) {
 }
 function mapLockError(error) {
     if (error.reason === "timeout")
-        fail("lock-timeout", "$lock");
-    fail("lock-unsafe", "$lock");
+        fail("lock-timeout", "$lock", error);
+    fail("lock-unsafe", "$lock", error);
 }
 /**
  * 在 Demand 发布锁内执行。全部 Demand 共用一把（ADR-0033 决定 3）：两个 Demand 的发布先后进行；
@@ -142,7 +142,7 @@ export async function publishDemandFromPackage(root, ledgerStore, transaction, o
     }
     catch (error) {
         if (error instanceof DemandAuthorityError || error instanceof LedgerAuthorityStoreError) {
-            fail("authority", "$authority");
+            fail("authority", "$authority", error);
         }
         throw error;
     }

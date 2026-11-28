@@ -3,17 +3,14 @@ import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundat
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA } from "../../contracts/generated/governance/result/test-target-result-report.generated.js";
 import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../contracts/generated/governance/result/test-target-result-report-v2.generated.js";
-import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
-import { isTestFailureClassification, isTestFailureOwner, isTestStepVerdict, } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
-import { parseTargetResultOutsideInstructions, } from "./target-result-outside-instructions.js";
+import { admitTargetResultOutsideInstructions, } from "./target-result-outside-instructions.js";
 /**
  * Wakeflow Governance / Result：Test Agent提交的逐步执行结果陈述。
  *
@@ -29,11 +26,6 @@ const REPORT_KIND = "WakeflowTestTargetResultReport";
  */
 const LEGACY_REPORT_SCHEMA_VERSION = 1;
 const REPORT_SCHEMA_VERSION = 2;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const MAXIMUM_EVIDENCE_LOCATORS = 64;
-const MAXIMUM_CONTRACT_STEPS = 20;
-const STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
 /** Test Report输入或关系失败时的稳定错误。 */
 export class TestTargetResultReportError extends ModuleError {
     static code = "wakeflow-test-target-result-report";
@@ -46,53 +38,28 @@ const REPORT_SCHEMA_DEPENDENCIES = [
 ];
 const validateLegacyWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
-function exactRecord(value, fields, path) {
-    const json = parseJsonValue(value, path);
-    if (json === null || Array.isArray(json) || typeof json !== "object") {
-        fail("input", path);
-    }
-    const keys = Object.keys(json).sort();
-    const expected = [...fields].sort();
-    if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
-        fail("input", path);
-    }
-    return json;
-}
+/**
+ * 报告内容在到这里之前已经过一次 Schema：新报告是导入请求的（`report.content`），读回的是它记录版本的。
+ * 字段集、词汇、长度、首尾空白与控制字符、步骤号的词法、pass 与失败分类互斥、completed 至少一步、各列表
+ * 不重复、摘要的词法都已由它证明（生成类型带品牌，L22）；孤立代理项在 JSON 值的准入就被拒。这里只查 Schema
+ * 说不出的，按原来的先后：资源路径（NFC 与唯一结构，路径解析器）、定位符的资源路径不重复、步骤的证据在
+ * 定位符里、文本是 NFC、步骤号不重复、blocked 不含 fail（导入请求的 Schema 不查这一条，记录版本的查）。
+ * 先后决定先报哪一处，不要调换。
+ */
 function humanText(value, path) {
-    if (typeof value !== "string" ||
-        value.length === 0 ||
-        Array.from(value).length > 8192 ||
-        !value.isWellFormed() ||
-        value.normalize("NFC") !== value ||
-        value.trim() !== value ||
-        CONTROL_EXCEPT_LF_PATTERN.test(value)) {
+    if (value.normalize("NFC") !== value)
         fail("text", path);
-    }
     return value;
 }
 function textList(value, path) {
-    if (!Array.isArray(value) || value.length > 64)
-        fail("input", path);
-    const values = value.map((entry, index) => humanText(entry, `${path}/${index}`));
-    if (new Set(values).size !== values.length)
-        fail("relation", path);
-    return Object.freeze(values);
+    return Object.freeze(value.map((entry, index) => humanText(entry, `${path}/${index}`)));
 }
 function evidenceLocators(value) {
-    if (!Array.isArray(value) || value.length > MAXIMUM_EVIDENCE_LOCATORS) {
-        fail("input", "$/evidenceLocators");
-    }
-    const locators = value.map((entry, index) => {
-        const path = `$/evidenceLocators/${index}`;
-        const record = exactRecord(entry, ["digest", "kind", "ref"], path);
-        if (!isEvidenceKind(record.kind))
-            fail("text", `${path}/kind`);
-        return Object.freeze({
-            kind: record.kind,
-            ref: parsePortableResourcePath(record.ref, `${path}/ref`),
-            digest: parseSha256Digest(record.digest, `${path}/digest`),
-        });
-    });
+    const locators = value.map((entry, index) => Object.freeze({
+        kind: entry.kind,
+        ref: parsePortableResourcePath(entry.ref, `$/evidenceLocators/${index}/ref`),
+        digest: entry.digest,
+    }));
     const refs = locators.map((entry) => entry.ref);
     if (new Set(refs).size !== refs.length) {
         fail("relation", "$/evidenceLocators");
@@ -112,50 +79,31 @@ export function deriveTestVerdict(steps) {
     return "pass";
 }
 function stepFailure(value, path) {
-    const record = exactRecord(value, ["classification", "likelyOwner", "recommendedAction"], path);
-    if (!isTestFailureClassification(record.classification)) {
-        fail("input", `${path}/classification`);
-    }
-    if (!isTestFailureOwner(record.likelyOwner))
-        fail("input", `${path}/likelyOwner`);
     return Object.freeze({
-        classification: record.classification,
-        likelyOwner: record.likelyOwner,
-        recommendedAction: humanText(record.recommendedAction, `${path}/recommendedAction`),
+        classification: value.classification,
+        likelyOwner: value.likelyOwner,
+        recommendedAction: humanText(value.recommendedAction, `${path}/recommendedAction`),
     });
 }
 function parseSteps(value, locators) {
-    if (!Array.isArray(value) || value.length > MAXIMUM_CONTRACT_STEPS) {
-        fail("input", "$/steps");
-    }
     const locatorTuples = new Set(locators.map((entry) => `${entry.ref}\0${entry.digest}`));
     const steps = value.map((entry, index) => {
         const path = `$/steps/${index}`;
-        const hasFailure = typeof entry === "object" && entry !== null && Object.hasOwn(entry, "failure");
-        const record = exactRecord(entry, hasFailure
-            ? ["evidence", "failure", "observed", "stepId", "verdict"]
-            : ["evidence", "observed", "stepId", "verdict"], path);
-        if (typeof record.stepId !== "string" || !STEP_ID_PATTERN.test(record.stepId)) {
-            fail("input", `${path}/stepId`);
-        }
-        if (!isTestStepVerdict(record.verdict))
-            fail("input", `${path}/verdict`);
-        if ((record.verdict === "pass") === hasFailure)
-            fail("relation", `${path}/failure`);
-        const evidence = exactRecord(record.evidence, ["digest", "ref"], `${path}/evidence`);
         const admittedEvidence = Object.freeze({
-            ref: parsePortableResourcePath(evidence.ref, `${path}/evidence/ref`),
-            digest: parseSha256Digest(evidence.digest, `${path}/evidence/digest`),
+            ref: parsePortableResourcePath(entry.evidence.ref, `${path}/evidence/ref`),
+            digest: entry.evidence.digest,
         });
         if (!locatorTuples.has(`${admittedEvidence.ref}\0${admittedEvidence.digest}`)) {
             fail("relation", `${path}/evidence`);
         }
         return Object.freeze({
-            stepId: record.stepId,
-            observed: humanText(record.observed, `${path}/observed`),
+            stepId: entry.stepId,
+            observed: humanText(entry.observed, `${path}/observed`),
             evidence: admittedEvidence,
-            verdict: record.verdict,
-            ...(hasFailure ? { failure: stepFailure(record.failure, `${path}/failure`) } : {}),
+            verdict: entry.verdict,
+            ...(entry.failure === undefined
+                ? {}
+                : { failure: stepFailure(entry.failure, `${path}/failure`) }),
         });
     });
     if (new Set(steps.map((entry) => entry.stepId)).size !== steps.length) {
@@ -163,43 +111,28 @@ function parseSteps(value, locators) {
     }
     return Object.freeze(steps);
 }
-const COMMON_CONTENT_FIELDS = Object.freeze([
-    "evidenceLocators",
-    "outcome",
-    "risks",
-    "steps",
-    "summary",
-    "verification",
-]);
 /** 准入不含时钟和摘要的Test Agent业务陈述（记录版本 2：共有的六项加任务包之外收到的指示）。 */
 export function parseTestTargetResultReportContent(value) {
-    const record = exactRecord(value, [...COMMON_CONTENT_FIELDS, "outsideInstructions"], "$content");
-    const { outsideInstructions, ...common } = record;
+    const { outsideInstructions, ...common } = value;
     return Object.freeze({
         ...parseCommonContent(common),
-        outsideInstructions: parseTargetResultOutsideInstructions(outsideInstructions, "$/outsideInstructions", { record: exactRecord, text: humanText, fail: (path) => fail("input", path) }),
+        outsideInstructions: admitTargetResultOutsideInstructions(outsideInstructions, "$/outsideInstructions", humanText),
     });
 }
 function parseCommonContent(value) {
-    const record = exactRecord(value, COMMON_CONTENT_FIELDS, "$content");
-    if (record.outcome !== "completed" &&
-        record.outcome !== "blocked" &&
-        record.outcome !== "needs-review") {
-        fail("input", "$/outcome");
-    }
-    const locators = evidenceLocators(record.evidenceLocators);
-    const steps = parseSteps(record.steps, locators);
-    // completed 至少一步；blocked 不能同时含 fail（失败不是阻断）。覆盖范围由 TargetResult owner 对照合同核对。
-    if ((record.outcome === "completed" && steps.length === 0) ||
-        (record.outcome === "blocked" && steps.some((step) => step.verdict === "fail"))) {
+    const locators = evidenceLocators(value.evidenceLocators);
+    const steps = parseSteps(value.steps, locators);
+    // blocked 不能同时含 fail（失败不是阻断）；completed 至少一步由 Schema 查。覆盖范围由 TargetResult owner
+    // 对照合同核对。
+    if (value.outcome === "blocked" && steps.some((step) => step.verdict === "fail")) {
         fail("relation", "$/steps");
     }
     return Object.freeze({
-        outcome: record.outcome,
-        summary: humanText(record.summary, "$/summary"),
+        outcome: value.outcome,
+        summary: humanText(value.summary, "$/summary"),
         evidenceLocators: locators,
-        verification: textList(record.verification, "$/verification"),
-        risks: textList(record.risks, "$/risks"),
+        verification: textList(value.verification, "$/verification"),
+        risks: textList(value.risks, "$/risks"),
         steps,
     });
 }
@@ -263,7 +196,7 @@ export function parseTestTargetResultReport(value) {
         verdict: wire.verdict,
         reportedAt: parseUtcInstant(wire.reportedAt, "$/reportedAt"),
     });
-    const reportDigest = parseSha256Digest(wire.reportDigest, "$/reportDigest");
+    const reportDigest = wire.reportDigest;
     if (computeCanonicalJsonSha256Digest(basis) !== reportDigest) {
         fail("digest", "$/reportDigest");
     }

@@ -58,12 +58,12 @@ async function inspectOnePath(physicalPath, errorPath) {
 }
 function mapRootError(error, path) {
     if (error.reason === "root-input")
-        fail("input", path);
+        fail("input", path, error);
     if (error.reason === "root-symlink")
-        fail("symlink", path);
+        fail("symlink", path, error);
     if (error.reason === "root-type")
-        fail("not-directory", path);
-    fail("inspection-failure", path);
+        fail("not-directory", path, error);
+    fail("inspection-failure", path, error);
 }
 /**
  * 通过已打开目录句柄固定最终节点，并在关闭前复验路径名仍指向同一节点。
@@ -103,7 +103,7 @@ async function inspectStablePresentDirectory(absolutePath, path) {
         throw primaryError;
     }
     if (closeError !== undefined || node === undefined) {
-        fail("inspection-failure", path);
+        fail("inspection-failure", path, closeError);
     }
     return Object.freeze({ realPath: root.absolutePath, node });
 }

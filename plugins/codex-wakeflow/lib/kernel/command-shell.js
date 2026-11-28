@@ -32,7 +32,7 @@ export function parsePublicRequestJson(value) {
     }
     catch (error) {
         if (error instanceof JsonValueError) {
-            fail("invalid-request", "not-json", error.path);
+            fail("invalid-request", "not-json", error.path, { cause: error });
         }
         throw error;
     }

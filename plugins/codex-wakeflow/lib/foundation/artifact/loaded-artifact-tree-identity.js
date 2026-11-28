@@ -262,24 +262,24 @@ export function validateLoadedArtifactTreeManifest(value, options = {}) {
 }
 function mapStableTreeReadError(error) {
     if (error.reason === "entry-limit")
-        fail("entry-limit", "$tree");
+        fail("entry-limit", "$tree", error);
     if (error.reason === "depth-limit")
-        fail("depth-limit", "$tree");
+        fail("depth-limit", "$tree", error);
     if (error.reason === "file-count")
-        fail("file-count", "$tree.files");
+        fail("file-count", "$tree.files", error);
     if (error.reason === "file-bytes")
-        fail("file-bytes", "$tree.files");
+        fail("file-bytes", "$tree.files", error);
     if (error.reason === "total-bytes")
-        fail("total-bytes", "$tree.totalBytes");
+        fail("total-bytes", "$tree.totalBytes", error);
     if (error.reason === "symlink")
-        fail("symlink", "$tree");
+        fail("symlink", "$tree", error);
     if (error.reason === "source-changed")
-        fail("source-changed", "$tree");
+        fail("source-changed", "$tree", error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "input")
-        fail("input", error.path);
-    fail("inspection-failure", "$tree");
+        fail("input", error.path, error);
+    fail("inspection-failure", "$tree", error);
 }
 async function readArtifactTree(root, options) {
     try {

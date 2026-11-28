@@ -18,7 +18,7 @@ function admitJsonValue(value, path) {
     }
     catch (error) {
         if (error instanceof JsonValueError)
-            fail(error.reason, error.path);
+            fail(error.reason, error.path, error);
         throw error;
     }
 }

@@ -26,19 +26,19 @@ export class ExactRegularFileUnlinkError extends ModuleError {
 const fail = failWith(ExactRegularFileUnlinkError);
 function mapParentHandleError(error, operation) {
     if (operation === "sync" && error.reason === "sync-failure") {
-        fail("durability-failure", "$resourcePath");
+        fail("durability-failure", "$resourcePath", error);
     }
     if (operation === "inspect" && error.reason === "target-inspection-failure") {
-        fail("commit-uncertain", "$resourcePath");
+        fail("commit-uncertain", "$resourcePath", error);
     }
     // inspect 与 sync 只在 unlink 提交之后使用：此后的父目录漂移不能读作路径仍存在。
     if (operation === "inspect" || operation === "sync") {
-        fail("commit-uncertain", "$resourcePath");
+        fail("commit-uncertain", "$resourcePath", error);
     }
     const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
     if (refusal !== undefined)
-        fail(refusal, "$resourcePath");
-    fail("parent-changed", "$resourcePath");
+        fail(refusal, "$resourcePath", error);
+    fail("parent-changed", "$resourcePath", error);
 }
 function openResourceParent(root, resourcePath) {
     return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, "$resourcePath"), (error) => mapParentHandleError(error, "open"));
@@ -53,31 +53,31 @@ function syncParent(parent) {
     return translateParentHandleError(() => parent.sync(), (error) => mapParentHandleError(error, "sync"));
 }
 function closeParent(parent) {
-    return closeParentHandle(parent, (error) => new ExactRegularFileUnlinkError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath"));
+    return closeParentHandle(parent, (error) => new ExactRegularFileUnlinkError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath", { cause: error }));
 }
 function mapExactSourceError(error, operation) {
     if (operation === "inspect-after-commit") {
-        fail("commit-uncertain", "$resourcePath");
+        fail("commit-uncertain", "$resourcePath", error);
     }
     if (operation === "current")
-        fail("source-changed", "$resourcePath");
+        fail("source-changed", "$resourcePath", error);
     if (error.reason === "input")
-        fail("input", "$resourcePath");
+        fail("input", "$resourcePath", error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$resourcePath");
+        fail("root-scope", "$resourcePath", error);
     if (error.reason === "resource-not-found") {
-        fail("source-not-found", "$resourcePath");
+        fail("source-not-found", "$resourcePath", error);
     }
     if (error.reason === "resource-symlink") {
-        fail("source-symlink", "$resourcePath");
+        fail("source-symlink", "$resourcePath", error);
     }
     if (error.reason === "resource-kind") {
-        fail("source-not-file", "$resourcePath");
+        fail("source-not-file", "$resourcePath", error);
     }
     if (error.reason === "resource-open-failure") {
-        fail("source-open-failure", "$resourcePath");
+        fail("source-open-failure", "$resourcePath", error);
     }
-    fail("source-changed", "$resourcePath");
+    fail("source-changed", "$resourcePath", error);
 }
 function openExactSource(root, resourcePath, expectedNode) {
     return translateExactResourceHandleError(() => RootedExactResourceHandle.openRegularFile(root, resourcePath, expectedNode, "$resourcePath"), (error) => mapExactSourceError(error, "open"));
@@ -89,7 +89,7 @@ function inspectCommittedSource(source) {
     return translateExactResourceHandleError(() => source.inspectOpenedNode(), (error) => mapExactSourceError(error, "inspect-after-commit"));
 }
 function closeSource(source) {
-    return closeExactResourceHandle(source, () => new ExactRegularFileUnlinkError("close-failure", "$resourcePath"));
+    return closeExactResourceHandle(source, (error) => new ExactRegularFileUnlinkError("close-failure", "$resourcePath", { cause: error }));
 }
 async function observeSettlement(parent, retiredNode, settlement) {
     const current = await inspectParentTarget(parent);

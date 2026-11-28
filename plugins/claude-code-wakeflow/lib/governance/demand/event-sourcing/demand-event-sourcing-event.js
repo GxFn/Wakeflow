@@ -195,9 +195,7 @@ function parseDemandContinuedEvent(record, { eventId, demandId, recordedAt }) {
             continuation: Object.freeze(parsed.continuation),
             ...(historical === undefined
                 ? {}
-                : {
-                    historicalTestTargetIds: Object.freeze(historical.map((id, index) => parseId(id, "target-task", `$/data/historicalTestTargetIds/${index}`))),
-                }),
+                : { historicalTestTargetIds: Object.freeze([...historical]) }),
         }),
     });
 }

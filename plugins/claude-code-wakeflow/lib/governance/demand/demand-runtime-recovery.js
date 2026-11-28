@@ -1,5 +1,5 @@
 import { readWakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
@@ -181,7 +181,7 @@ export async function applyDemandRuntimeRecovery(workspaceRoot, expected, option
     }
     const recovered = [];
     for (const demand of expected.demands) {
-        const demandId = parseWakeflowDurableIdOfKind(demand.demandId, "demand");
+        const { demandId } = demand;
         // 与发布服务同一把 Demand 发布锁（ADR-0033）：逐个 Demand 拿、做完就放。
         await withWorkspaceLock(workspaceRoot, "demand-publication", async () => {
             const fresh = await inspectDemandRuntimeRecovery(workspaceRoot, options);

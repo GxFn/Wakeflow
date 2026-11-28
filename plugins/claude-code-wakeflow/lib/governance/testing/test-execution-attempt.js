@@ -1,7 +1,5 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
@@ -21,10 +19,9 @@ class TestExecutionAttemptError extends ModuleError {
     static code = "wakeflow-test-execution-attempt";
 }
 const fail = failWith(TestExecutionAttemptError);
-const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA]);
-function id(value, kind, path) {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-}
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA, [
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+]);
 function setupDirective(policy, mode) {
     return policy === "reuse-existing" || (policy === "fresh-once" && mode === "rerun")
         ? "reuse-confirmed-environment"
@@ -49,11 +46,11 @@ export function parseTestExecutionAttempt(value, errorPath) {
     const common = {
         kind: ATTEMPT_KIND,
         schemaVersion: ATTEMPT_SCHEMA_VERSION,
-        testAttemptId: id(wire.testAttemptId, "test-attempt", at("$/testAttemptId")),
-        targetTaskId: id(wire.targetTaskId, "target-task", at("$/targetTaskId")),
+        testAttemptId: wire.testAttemptId,
+        targetTaskId: wire.targetTaskId,
         contract: Object.freeze({
-            taskPackageId: id(wire.contract.taskPackageId, "task-package", at("$/contract/taskPackageId")),
-            taskPackageDigest: parseSha256Digest(wire.contract.taskPackageDigest, at("$/contract/taskPackageDigest")),
+            taskPackageId: wire.contract.taskPackageId,
+            taskPackageDigest: wire.contract.taskPackageDigest,
         }),
         environmentSetup: Object.freeze({
             policy: wire.environmentSetup.policy,
@@ -72,14 +69,14 @@ export function parseTestExecutionAttempt(value, errorPath) {
     const scopedStepIds = wire.rerunSource.stepIds === null ? null : Object.freeze([...wire.rerunSource.stepIds]);
     const rerunSource = Object.freeze({
         stepIds: scopedStepIds,
-        previousAttemptId: id(wire.rerunSource.previousAttemptId, "test-attempt", at("$/rerunSource/previousAttemptId")),
+        previousAttemptId: wire.rerunSource.previousAttemptId,
         previousResult: Object.freeze({
-            targetResultId: id(wire.rerunSource.previousResult.targetResultId, "target-result", at("$/rerunSource/previousResult/targetResultId")),
-            resultDigest: parseSha256Digest(wire.rerunSource.previousResult.resultDigest, at("$/rerunSource/previousResult/resultDigest")),
+            targetResultId: wire.rerunSource.previousResult.targetResultId,
+            resultDigest: wire.rerunSource.previousResult.resultDigest,
         }),
         reviewDecision: Object.freeze({
-            targetReviewDecisionId: id(wire.rerunSource.reviewDecision.targetReviewDecisionId, "target-review-decision", at("$/rerunSource/reviewDecision/targetReviewDecisionId")),
-            decisionDigest: parseSha256Digest(wire.rerunSource.reviewDecision.decisionDigest, at("$/rerunSource/reviewDecision/decisionDigest")),
+            targetReviewDecisionId: wire.rerunSource.reviewDecision.targetReviewDecisionId,
+            decisionDigest: wire.rerunSource.reviewDecision.decisionDigest,
         }),
     });
     if (rerunSource.previousAttemptId === common.testAttemptId) {

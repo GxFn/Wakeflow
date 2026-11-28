@@ -28,22 +28,22 @@ const { parseResourcePath, openResourceParent, assertParentCurrent, inspectParen
 const fail = failWith(DurableResourceRenameError);
 function mapExactSourceOpenError(error) {
     if (error.reason === "input")
-        fail("input", "$sourceResourcePath");
+        fail("input", "$sourceResourcePath", error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$sourceResourcePath");
+        fail("root-scope", "$sourceResourcePath", error);
     if (error.reason === "resource-not-found") {
-        fail("source-not-found", "$sourceResourcePath");
+        fail("source-not-found", "$sourceResourcePath", error);
     }
     if (error.reason === "resource-symlink") {
-        fail("source-symlink", "$sourceResourcePath");
+        fail("source-symlink", "$sourceResourcePath", error);
     }
     if (error.reason === "resource-kind") {
-        fail("source-not-supported", "$sourceResourcePath");
+        fail("source-not-supported", "$sourceResourcePath", error);
     }
     if (error.reason === "resource-open-failure") {
-        fail("source-open-failure", "$sourceResourcePath");
+        fail("source-open-failure", "$sourceResourcePath", error);
     }
-    fail("source-changed", "$sourceResourcePath");
+    fail("source-changed", "$sourceResourcePath", error);
 }
 function openExactSource(root, resourcePath, expected) {
     return translateExactResourceHandleError(() => RootedExactResourceHandle.openFileOrDirectory(root, resourcePath, expected, "$sourceResourcePath"), mapExactSourceOpenError);

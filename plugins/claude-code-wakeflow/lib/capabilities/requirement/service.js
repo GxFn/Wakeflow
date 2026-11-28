@@ -1,5 +1,4 @@
 import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
@@ -211,8 +210,7 @@ async function readPackageDocuments(context, input) {
     }
 }
 function assertOriginWindow(context, input) {
-    if (context.snapshot.indexes.windowById[input.originWindowId] ===
-        undefined) {
+    if (context.snapshot.indexes.windowById[input.originWindowId] === undefined) {
         fail("not-found", "origin-window", "$request.package.originWindowId");
     }
 }
@@ -232,10 +230,8 @@ function recordDraft(context, input, documents, analysis, confirmedAt, confirmat
         originWindowId: input.originWindowId,
         testingDecision: { mode: input.testingDecision.mode, summary: input.testingDecision.summary },
         taskPlanReview: input.taskPlanReview ?? "controller",
-        supersedes: (input.supersedes ?? null),
-        ...(input.supplements === undefined
-            ? {}
-            : { supplements: input.supplements }),
+        supersedes: input.supersedes ?? null,
+        ...(input.supplements === undefined ? {} : { supplements: input.supplements }),
         parked: input.parked === undefined ? null : { trigger: input.parked.trigger },
         confirmation: {
             confirmedAt,
@@ -252,8 +248,7 @@ function recordDraft(context, input, documents, analysis, confirmedAt, confirmat
 }
 async function loadExistingRecord(context, requirementId) {
     try {
-        // 请求与计划里的需求身份是字符串：换成类型化身份在这里做一次（此前 Ledger 门面自己做）。
-        return await context.store.loadRequirement(parseWakeflowDurableIdOfKind(requirementId, "requirement", "$requirementId"), signalOptions(context.signal));
+        return await context.store.loadRequirement(requirementId, signalOptions(context.signal));
     }
     catch (error) {
         if (error instanceof LedgerAuthorityStoreError && error.reason === "not-found")
@@ -688,9 +683,7 @@ export async function executeRequirementPublicationRequest(value, options = {}) 
                 envelope: {
                     root: request.root,
                     mode: request.mode,
-                    planDigest: request.mode === "apply"
-                        ? (request.planDigest ?? null)
-                        : null,
+                    planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
                     operationId: null,
                 },
                 input: request,

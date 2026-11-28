@@ -17,20 +17,20 @@ export function sourceTransitionSteps(Failure) {
     }
     function mapParentHandleError(error, operation, errorPath, inspectionReason) {
         if (operation === "sync" && error.reason === "sync-failure") {
-            fail("durability-failure", errorPath);
+            fail("durability-failure", errorPath, error);
         }
         if (operation === "inspect" && error.reason === "target-inspection-failure") {
-            fail(inspectionReason ?? "destination-inspection-failure", errorPath);
+            fail(inspectionReason ?? "destination-inspection-failure", errorPath, error);
         }
         const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
         if (refusal !== undefined)
-            fail(refusal, errorPath);
+            fail(refusal, errorPath, error);
         // 提交后的 inspect 与 sync 遇到父目录漂移时，不能读作干净的提交前拒绝。
         if ((operation === "inspect" && inspectionReason === "commit-uncertain") ||
             operation === "sync") {
-            fail("commit-uncertain", errorPath);
+            fail("commit-uncertain", errorPath, error);
         }
-        fail("parent-changed", errorPath);
+        fail("parent-changed", errorPath, error);
     }
     function openResourceParent(root, resourcePath, errorPath) {
         return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, errorPath), (error) => mapParentHandleError(error, "open", errorPath));
@@ -49,16 +49,16 @@ export function sourceTransitionSteps(Failure) {
         return translateParentHandleError(() => parent.sync(), (error) => mapParentHandleError(error, "sync", errorPath));
     }
     function closeParent(parent, errorPath) {
-        return closeParentHandle(parent, (error) => new Failure(error.reason === "close-failure" ? "close-failure" : "parent-changed", errorPath));
+        return closeParentHandle(parent, (error) => new Failure(error.reason === "close-failure" ? "close-failure" : "parent-changed", errorPath, { cause: error }));
     }
     function assertSourceCurrent(source) {
-        return translateExactResourceHandleError(() => source.assertPathCurrent(), () => fail("source-changed", "$sourceResourcePath"));
+        return translateExactResourceHandleError(() => source.assertPathCurrent(), (error) => fail("source-changed", "$sourceResourcePath", error));
     }
     function inspectCommittedSource(source) {
-        return translateExactResourceHandleError(() => source.inspectOpenedNode(), () => fail("commit-uncertain", "$destinationResourcePath"));
+        return translateExactResourceHandleError(() => source.inspectOpenedNode(), (error) => fail("commit-uncertain", "$destinationResourcePath", error));
     }
     function closeSource(source) {
-        return closeExactResourceHandle(source, () => new Failure("close-failure", "$sourceResourcePath"));
+        return closeExactResourceHandle(source, (error) => new Failure("close-failure", "$sourceResourcePath", { cause: error }));
     }
     return Object.freeze({
         parseResourcePath,

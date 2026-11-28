@@ -45,8 +45,8 @@ export async function readHelperObservationFile(root, hostId, reference, path, s
     try {
         return parseJsonValue(JSON.parse(decodeUtf8(read.bytes, path)), path);
     }
-    catch {
-        fail("precondition-failed", "observation-file-content", `${path}.file`);
+    catch (error) {
+        fail("precondition-failed", "observation-file-content", `${path}.file`, { cause: error });
     }
 }
 const NUDGE_FILE_NAME_PATTERN = /^[0-9A-Za-z]{1,32}-nudge-[0-9a-f-]{36}\.json$/u;

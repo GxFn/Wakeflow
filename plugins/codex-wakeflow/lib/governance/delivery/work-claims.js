@@ -123,7 +123,7 @@ function parseWorkClaim(value, path = "$claim") {
     }
     catch (error) {
         if (error instanceof UtcInstantError)
-            fail("invalid-request", "claim-time", `${path}/claimedAt`);
+            fail("invalid-request", "claim-time", `${path}/claimedAt`, { cause: error });
         throw error;
     }
     let claimDigest;
@@ -132,7 +132,7 @@ function parseWorkClaim(value, path = "$claim") {
     }
     catch (error) {
         if (error instanceof Sha256Error)
-            fail("invalid-request", "claim-digest", `${path}/claimDigest`);
+            fail("invalid-request", "claim-digest", `${path}/claimDigest`, { cause: error });
         throw error;
     }
     const basis = claimBasis({

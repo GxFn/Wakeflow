@@ -19,5 +19,5 @@ function restoreGeneratedSchema(serialized) {
     }
     return freezeGeneratedSchema(value);
 }
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
 export const WAKEFLOW_PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:product-defect-remediation-authorized-event-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowProductDefectRemediationAuthorizedEventDataV1\",\"description\":\"review.product-defect-remediation-authorized.v1 的严格事件数据。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"authorization\"],\"properties\":{\"authorization\":{\"$ref\":\"urn:wakeflow:governance:review:controller-product-defect-remediation-authorization:v1\"}}}");

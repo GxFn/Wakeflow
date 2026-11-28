@@ -1,14 +1,11 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA, } from "../../contracts/generated/workspace/window-host-binding.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { parseWakeflowWindowHostHandle, } from "./wakeflow-window-host-identity-profile.js";
 /**
  * Wakeflow Workspace / Window Runtime：私有 Window Host Binding 权威记录。
@@ -28,25 +25,17 @@ export class WakeflowWindowHostBindingError extends ModuleError {
     static code = "wakeflow-window-host-binding";
 }
 const fail = failWith(WakeflowWindowHostBindingError);
-const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA]);
-function bindingId(value) {
-    try {
-        return parseWakeflowWindowHostBindingId(value, "$/bindingId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingIdError) {
-            fail("schema", "$/bindingId", error);
-        }
-        throw error;
-    }
-}
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA, [
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 /** 取值表按名字排序后冻结：同一组取值只有一种写法，记录的字节才确定。 */
 function launchFacts(wire) {
     const values = {};
     for (const name of Object.keys(wire.values).sort())
         values[name] = wire.values[name] ?? null;
     return Object.freeze({
-        executionDigest: parseSha256Digest(wire.executionDigest, "$/launch/executionDigest"),
+        executionDigest: wire.executionDigest,
         values: Object.freeze(values),
         hostVersion: wire.hostVersion,
     });
@@ -77,14 +66,14 @@ export function parseWakeflowWindowHostBinding(value, profile) {
     return Object.freeze({
         kind: WAKEFLOW_WINDOW_HOST_BINDING_KIND,
         schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_VERSION,
-        programId: parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId"),
+        programId: wire.programId,
         hostId: wire.hostId,
-        windowId: parseWakeflowDurableIdOfKind(wire.windowId, "window", "$/windowId"),
-        bindingId: bindingId(wire.bindingId),
+        windowId: wire.windowId,
+        bindingId: wire.bindingId,
         handle: parseWakeflowWindowHostHandle(profile, wire.handle),
         source: Object.freeze({
             kind: "agent-host-create-result",
-            launchIntentDigest: parseSha256Digest(wire.source.launchIntentDigest, "$/source/launchIntentDigest"),
+            launchIntentDigest: wire.source.launchIntentDigest,
             observedAt,
         }),
         // 没有这一项的旧记录不补 null：文件里没有的键，解析后也没有，确定性字节才对得上。

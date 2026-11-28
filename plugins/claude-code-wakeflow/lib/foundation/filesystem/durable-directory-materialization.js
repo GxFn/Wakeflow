@@ -87,15 +87,15 @@ async function snapshotHandle(handle, reason, path) {
 }
 function mapParentHandleError(error, operation, inspectReason) {
     if (operation === "sync" && error.reason === "sync-failure") {
-        fail("durability-failure", "$resourcePath");
+        fail("durability-failure", "$resourcePath", error);
     }
     if (operation === "inspect" && error.reason === "target-inspection-failure") {
-        fail(inspectReason ?? "target-inspection-failure", "$resourcePath");
+        fail(inspectReason ?? "target-inspection-failure", "$resourcePath", error);
     }
     const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
     if (refusal !== undefined)
-        fail(refusal, "$resourcePath");
-    fail("parent-changed", "$resourcePath");
+        fail(refusal, "$resourcePath", error);
+    fail("parent-changed", "$resourcePath", error);
 }
 function openResourceParent(root, resourcePath) {
     return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, "$resourcePath"), (error) => mapParentHandleError(error, "open"));
@@ -110,15 +110,17 @@ function syncParent(parent) {
     return translateParentHandleError(() => parent.sync(), (error) => mapParentHandleError(error, "sync"));
 }
 function closeParent(parent) {
-    return closeParentHandle(parent, (error) => new DurableDirectoryMaterializationError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath"));
+    return closeParentHandle(parent, (error) => new DurableDirectoryMaterializationError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath", { cause: error }));
 }
 async function closeHandle(handle) {
     try {
         await handle.close();
         return undefined;
     }
-    catch {
-        return new DurableDirectoryMaterializationError("close-failure", "$resourcePath");
+    catch (error) {
+        return new DurableDirectoryMaterializationError("close-failure", "$resourcePath", {
+            cause: error,
+        });
     }
 }
 function sameDirectoryFacts(left, right) {

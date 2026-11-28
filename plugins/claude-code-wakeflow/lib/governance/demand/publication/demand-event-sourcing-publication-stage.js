@@ -23,14 +23,14 @@ function mapStageError(error) {
     if (error instanceof DurableAtomicFileStageRecoveryError ||
         error instanceof DemandStageResidueError ||
         error instanceof DemandStageDirectoryError) {
-        fail("recovery-required", "$stage");
+        fail("recovery-required", "$stage", error);
     }
     if (error instanceof DemandFileEventStoreError ||
         error instanceof DemandFileEventSnapshotStoreError ||
         error instanceof DemandEventSourcingRepositoryError ||
         error instanceof DemandEventSourcingCommandHandlerError ||
         error instanceof DemandEventSourcingRootInventoryError) {
-        fail("conflict", "$stage");
+        fail("conflict", "$stage", error);
     }
     if (error instanceof DurableDirectoryMaterializationError) {
         fail("operation-failure", "$stage/directories", error);
@@ -147,8 +147,8 @@ export async function publishDemandStage(root, transaction, signal) {
     catch (error) {
         if (error instanceof DurableResourceRenameError) {
             if (error.commitUncertain)
-                fail("recovery-required", "$stage");
-            fail("conflict", "$stage");
+                fail("recovery-required", "$stage", error);
+            fail("conflict", "$stage", error);
         }
         throw error;
     }
@@ -159,7 +159,7 @@ function rethrowFinalLoadError(error) {
         throw error;
     }
     if (error instanceof DemandEventSourcingRootAuthorityError) {
-        fail("conflict", "$demandRoot");
+        fail("conflict", "$demandRoot", error);
     }
     throw error;
 }

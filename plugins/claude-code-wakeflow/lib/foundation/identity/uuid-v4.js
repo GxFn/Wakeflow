@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { UUID_V4_PATTERN_SOURCE } from "../../contracts/generated/foundation/uuid-v4.generated.js";
 import { computeSha256Hex } from "../crypto/sha256.js";
 import { failWith, ModuleError } from "../error/module-error.js";
 import { encodeUtf8 } from "../text/utf8.js";
@@ -11,10 +12,15 @@ import { encodeUtf8 } from "../text/utf8.js";
  * 存在性或业务权限。
  *
  * RFC 允许解析器接受大小写差异；Wakeflow 在持久化协议中主动收窄为小写形式，
- * 避免同一 UUID 出现多个文本别名。
+ * 避免同一 UUID 出现多个文本别名。词法规则只有一份：`uuid-v4.schema.json`，本模块用它生成的正则源，
+ * Schema 生成器凭同一条规则给 `^<uuid v4>$` 与 `^<prefix>_<uuid v4>$` 节点品牌类型（open-items L22）。
  */
 const UUID_V4_TEXT_LENGTH = 36;
-const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const UUID_V4_PATTERN = new RegExp(UUID_V4_PATTERN_SOURCE, "u");
+/** 由前缀与一个已准入的 UUIDv4 组成带前缀的身份；前缀的词汇与所有者由调用方负责。 */
+export function prefixUuidV4(prefix, uuid) {
+    return `${prefix}_${uuid}`;
+}
 /**
  * UUIDv4 词法与生成失败的稳定错误。
  *

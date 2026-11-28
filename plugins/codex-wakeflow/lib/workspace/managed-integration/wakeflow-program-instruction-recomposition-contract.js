@@ -63,13 +63,13 @@ export function wakeflowProgramInstructionLockOptions({ acquireTimeoutMillisecon
 /** 程序指令重组锁（ADR-0033）的失败：已经提交之后的任何失败都是提交结果不确定。 */
 export function mapWakeflowProgramInstructionLockError(error, committed) {
     if (committed) {
-        failWakeflowProgramInstructionRecomposition("commit-uncertain", "$resourcePath");
+        failWakeflowProgramInstructionRecomposition("commit-uncertain", "$resourcePath", error);
     }
     if (error.reason === "input") {
-        failWakeflowProgramInstructionRecomposition("input", error.path);
+        failWakeflowProgramInstructionRecomposition("input", error.path, error);
     }
     if (error.reason === "timeout") {
-        failWakeflowProgramInstructionRecomposition("lock-timeout", "$lock");
+        failWakeflowProgramInstructionRecomposition("lock-timeout", "$lock", error);
     }
-    failWakeflowProgramInstructionRecomposition("lock-unsafe", "$lock");
+    failWakeflowProgramInstructionRecomposition("lock-unsafe", "$lock", error);
 }

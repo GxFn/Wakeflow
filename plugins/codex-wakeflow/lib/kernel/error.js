@@ -1,3 +1,4 @@
+import { types } from "node:util";
 import { isWakeflowErrorCode, } from "../contracts/vocabulary/wakeflow-error-code.js";
 import { OperationAbortedError } from "../foundation/node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../foundation/node/node-system-error.js";
@@ -55,8 +56,19 @@ function assertPath(path) {
     }
     return path;
 }
-const CAUSE_CHAIN_MAXIMUM_DEPTH = 8;
+/** cause 链最多读的层数（公共投影与事故记录共用）：只为挡住环，深到能装下最深的翻译链。 */
+export const CAUSE_CHAIN_MAXIMUM_DEPTH = 16;
+/**
+ * 一个被抛出的值能不能读它的属性：对象，且不是 Proxy。Proxy 上的任何反射都会执行陷阱里的代码、可能抛错，
+ * 所以公共投影、边界翻译与事故记录读 cause 链上的一层之前都先问这里（r5 R5-4）；Proxy 那一层什么也不读，
+ * 链照常经它的 `cause` 往下走。与 `readNodeSystemErrorCode` 先排除 Proxy 是同一道护栏。
+ */
+export function isInspectableErrorValue(value) {
+    return typeof value === "object" && value !== null && !types.isProxy(value);
+}
 function ownReasonToken(value) {
+    if (!isInspectableErrorValue(value))
+        return null;
     const descriptor = Object.getOwnPropertyDescriptor(value, "reason");
     const reason = descriptor !== undefined && Object.hasOwn(descriptor, "value") ? descriptor.value : null;
     return typeof reason === "string" &&
@@ -67,7 +79,7 @@ function ownReasonToken(value) {
         : null;
 }
 /**
- * 沿 cause 链（最多 8 层）取第一个 Node 系统错误码与第一个内层 `reason` 记号；两者都按词法核验，
+ * 沿 cause 链（最多 16 层）取第一个 Node 系统错误码与第一个内层 `reason` 记号；两者都按词法核验，
  * 既不复制消息，也不读取访问器或原型字段。
  */
 function causeChain(cause) {
@@ -152,7 +164,7 @@ export function failIo(label, path, error) {
  * details（至多 8 个）。details 的值只能是短标识，所以带别的字符的阻塞项（例如 Unicode 章节锚点
  * `section-anchor-unknown:性能约束`）只留下阻塞码（§13.131 审查）。
  */
-export function failWithBlockers(blockers, path) {
+export function failWithBlockers(blockers, path, cause) {
     const first = blockers[0];
     if (first === undefined)
         fail("unexpected", "empty-blockers", path);
@@ -163,6 +175,7 @@ export function failWithBlockers(blockers, path) {
         return DETAIL_VALUE_PATTERN.test(code) ? code : "blocker";
     };
     fail("precondition-failed", first.split(":")[0] ?? first, path, {
+        ...(cause === undefined ? {} : { cause }),
         details: Object.fromEntries(blockers
             .slice(0, DETAIL_MAXIMUM_ENTRIES)
             .map((blocker, index) => [
@@ -194,10 +207,10 @@ function ownStringProperty(value, key) {
  * `LEGACY_ERROR_DEFAULT_FAMILY`（`precondition-failed`）；`retryable: true` 的一律是
  * `concurrency-conflict`；`reason` 与结构 `path` 只有通过词法核验才沿用，旧码进入
  * `details.legacyCode`，授权事实字段按短记号进入 `details`；原异常留在 `cause`（消息不复制，errno
- * 经 `causeCode` 投影）。不是旧错误形状时返回 null。
+ * 经 `causeCode` 投影）。不是旧错误形状时返回 null；Proxy 不读（`isInspectableErrorValue`），也返回 null。
  */
 export function translateLegacyError(error, path = "$") {
-    if (typeof error !== "object" || error === null)
+    if (!isInspectableErrorValue(error))
         return null;
     const code = ownStringProperty(error, "code");
     const reason = ownStringProperty(error, "reason");

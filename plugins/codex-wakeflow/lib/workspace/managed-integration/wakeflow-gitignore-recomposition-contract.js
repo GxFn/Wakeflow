@@ -51,13 +51,13 @@ export function wakeflowGitignoreRecompositionLockOptions({ acquireTimeoutMillis
 /** `.gitignore` 重组锁（ADR-0033）的失败：已经提交之后的任何失败都是提交结果不确定。 */
 export function mapWakeflowGitignoreRecompositionLockError(error, committed) {
     if (committed) {
-        failWakeflowGitignoreRecomposition("commit-uncertain", "$resourcePath");
+        failWakeflowGitignoreRecomposition("commit-uncertain", "$resourcePath", error);
     }
     if (error.reason === "input") {
-        failWakeflowGitignoreRecomposition("input", error.path);
+        failWakeflowGitignoreRecomposition("input", error.path, error);
     }
     if (error.reason === "timeout") {
-        failWakeflowGitignoreRecomposition("lock-timeout", "$lock");
+        failWakeflowGitignoreRecomposition("lock-timeout", "$lock", error);
     }
-    failWakeflowGitignoreRecomposition("lock-unsafe", "$lock");
+    failWakeflowGitignoreRecomposition("lock-unsafe", "$lock", error);
 }

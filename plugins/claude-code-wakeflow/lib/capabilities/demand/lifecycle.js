@@ -1,18 +1,11 @@
-import { DEMAND_LIFECYCLE_JOURNAL_KIND, DEMAND_LIFECYCLE_JOURNAL_MAXIMUM_BYTES, inspectDemandRecoveryRoute, } from "../../governance/demand/demand-interruption.js";
+import { inspectDemandRecoveryRoute, } from "../../governance/demand/demand-interruption.js";
 import { assertDemandOperationConfigCurrentOrFail } from "../../governance/demand/demand-operation-authority-context.js";
 import { assertNoActiveDemand, readDemandPodId, } from "../../governance/demand/publication/demand-active-guard.js";
 import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
-import { readDeterministicJsonFile, readDeterministicJsonFileOrNull, } from "../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
-import { materializeDirectoryPath } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { settleObservedResourceEntry } from "../../foundation/filesystem/durable-resource-entry-settlement.js";
-import { unlinkRegularFileExactly } from "../../foundation/filesystem/exact-regular-file-unlink.js";
-import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { listPodWorktreeReceiptsAnyHost } from "../../governance/pod/pod-worktree-receipts.js";
 import { inspectWorkClaim, releaseWorkClaim } from "../../governance/delivery/work-claims.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
@@ -23,27 +16,18 @@ import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-r
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
-import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, demandArchiveRef, demandLifecycleJournalRef, } from "../../kernel/layout.js";
+import { demandArchiveRef } from "../../kernel/layout.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
 import { archiveRequirementClaim, claimRequirementPackage, readRequirementClaimState, reclaimRequirementPackage, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
-import { createArchiveManifest, findLatestDemandArchive, manifestDigest, manifestPath, mapFoundationError, readArchivePayload, readDemandRootSnapshot, readPayloadFiles, restoreDemandRoot, retireDemandRoot, sealDemandArchive, settleSealedArchive, payloadTexts, } from "./archive.js";
-import { closeSliceContext, demandRootExists, nextAfterMutation, now, openDemandHandle, openSliceContext, parseDemandId, previewNext, publicationEnvelope, releaseDemandHandle, signalOptions, } from "./context.js";
+import { createArchiveManifest, findLatestDemandArchive, mapFoundationError, readArchivePayload, readDemandRootSnapshot, readPayloadFiles, restoreDemandRoot, retireDemandRoot, sealDemandArchive, settleSealedArchive, payloadTexts, } from "./archive.js";
+import { closeSliceContext, demandRootExists, nextAfterMutation, now, openDemandHandle, openSliceContext, previewNext, publicationEnvelope, releaseDemandHandle, signalOptions, } from "./context.js";
 import { admitDemandCancellationResult, admitDemandCompletionResult, admitDemandContinuationResult, parseDemandCancellationRequest, parseDemandCompletionRequest, parseDemandContinuationRequest, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { cancellationReasonBlockers, computePayloadTreeDigest, demandWindowIds, deriveCancellationWithdrawalReason, deriveContinueBlockers, deriveDecisionBlockers, deriveLifecycleIds, deriveTerminalBlockers, payloadPrivacyBlockers, pendingReviewTargets, textPrivacyBlockers, } from "./decide.js";
+import { deleteLifecycleJournal, readLifecycleJournal, writeLifecycleJournal, } from "./lifecycle-journal.js";
 import { activeDemandOnPod, loadPackage, refreshBoardIndexQuietly } from "./service.js";
 import { evaluateVerifyGates } from "./verify.js";
-/**
- * Wakeflow Capabilities / Demand：完成即归档、取消、续接与记录决定（ADR-0012 D3、D5）。
- *
- * 完成与取消是同一个五步事务：终态事件 → 封归档包 → 需求包置终态 → （取消）释放
- * 工作声明 → 删活动根。每步幂等，步骤日志在活动根之外，recover 按日志向前重放。
- */
-const JOURNAL_FILE_MODE = 0o600;
-const JOURNAL_DIRECTORY_MODE = 0o700;
-const JOURNAL_MAXIMUM_BYTES = DEMAND_LIFECYCLE_JOURNAL_MAXIMUM_BYTES;
-const JOURNAL_KIND = DEMAND_LIFECYCLE_JOURNAL_KIND;
 function planDigest(plan) {
     return computeCanonicalJsonSha256Digest(plan, "$plan");
 }
@@ -88,92 +72,7 @@ async function settleReusedClaimState(context, source) {
         mapFoundationError(error, "claim-settle", "$board");
     }
 }
-// ---- 步骤日志 ------------------------------------------------------------
-async function readJournal(context, demandId) {
-    try {
-        const read = await readDeterministicJsonFileOrNull(context.root, demandLifecycleJournalRef(demandId), {
-            maximumBytes: JOURNAL_MAXIMUM_BYTES,
-            ...signalOptions(context.signal),
-        });
-        if (read === null)
-            return null;
-        const value = read.value;
-        const kind = value !== null && typeof value === "object" && !Array.isArray(value)
-            ? value.kind
-            : undefined;
-        if (kind !== JOURNAL_KIND)
-            fail("recovery-required", "journal-invalid", "$journal");
-        return value;
-    }
-    catch (error) {
-        mapFoundationError(error, "journal-read", "$journal");
-    }
-}
-async function writeJournal(context, journal) {
-    const ref = demandLifecycleJournalRef(journal.plan.demandId);
-    const bytes = encodeUtf8(renderDeterministicJsonDocument(parseJsonValue(journal, "$journal"), "$journal"), "$journal");
-    try {
-        await materializeDirectoryPath(context.root, DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, {
-            mode: JOURNAL_DIRECTORY_MODE,
-            ...signalOptions(context.signal),
-        });
-        const existing = await readJournal(context, journal.plan.demandId);
-        if (existing === null) {
-            await createFileAtomically(context.root, ref, bytes, {
-                mode: JOURNAL_FILE_MODE,
-                ...signalOptions(context.signal),
-            });
-        }
-        else if (existing.planDigest !== journal.planDigest) {
-            const current = await readDeterministicJsonFile(context.root, ref, {
-                maximumBytes: JOURNAL_MAXIMUM_BYTES,
-                ...signalOptions(context.signal),
-            });
-            await replaceFileAtomically(context.root, ref, bytes, {
-                mode: JOURNAL_FILE_MODE,
-                expected: {
-                    resourcePath: current.resourcePath,
-                    node: current.node,
-                    byteCount: current.byteCount,
-                    digest: current.digest,
-                },
-                ...signalOptions(context.signal),
-            });
-        }
-    }
-    catch (error) {
-        mapFoundationError(error, "journal-write", "$journal");
-    }
-}
-async function deleteJournal(context, demandId) {
-    const ref = demandLifecycleJournalRef(demandId);
-    try {
-        const current = await readDeterministicJsonFileOrNull(context.root, ref, {
-            maximumBytes: JOURNAL_MAXIMUM_BYTES,
-            ...signalOptions(context.signal),
-        });
-        if (current === null)
-            return;
-        await unlinkRegularFileExactly(context.root, ref, {
-            expectedNode: current.node,
-            ...signalOptions(context.signal),
-        });
-    }
-    catch (error) {
-        mapFoundationError(error, "journal-delete", "$journal");
-    }
-}
 // ---- 事件追加 ------------------------------------------------------------
-function commitIdOf(value) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "demand-event-commit", "$plan.commitId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("unexpected", "commit-id", "$plan.commitId", { cause: error });
-        throw error;
-    }
-}
 /**
  * 别的切片在用的命令处理表（层次计划 §10.6，RC6b），路径换成本切片的：生命周期命令由 Wakeflow 从计划
  * 构造、不来自请求成员，所以 `input` 仍是前置条件而不是 `invalid-request`；`stream` 是别的切片报的
@@ -207,7 +106,7 @@ function mapCommandError(error) {
 async function appendLifecycleEvent(context, handle, command, commitId, expectedStreamRevision) {
     try {
         const result = await executeDemandEventSourcingCommand(new DemandEventSourcingRepository(handle.demandRoot), command, {
-            commitId: commitIdOf(commitId),
+            commitId,
             expectedStreamRevision,
             writer: context.writer,
             ...signalOptions(context.signal),
@@ -272,26 +171,30 @@ function completionOf(route) {
  * 这里只把回答写成拒绝；只在本来就要拒绝或挡住的路径上调用，recover 自己的路径不经过这里，所以一个
  * recover 不会点名自己。
  */
-async function failIfDemandInterrupted(context, demandId, reading) {
+async function failIfDemandInterrupted(context, demandId, reading, cause) {
     const route = await inspectDemandRecoveryRoute(context.root, context.ledgerRoot, demandId, reading, signalOptions(context.signal));
     if (route === null)
         return;
     if (route.kind === "publication") {
         fail("recovery-required", "demand-publication", "$demandRoot", {
+            ...(cause === undefined ? {} : { cause }),
             details: { tool: DEMAND_RECOVERY_TOOLS.publication, operationId: demandId },
         });
     }
     if (route.kind === "evidence") {
         fail("recovery-required", "evidence-publication-pending", "$demandRoot", {
+            ...(cause === undefined ? {} : { cause }),
             details: { tool: DEMAND_RECOVERY_TOOLS.evidence, demandId },
         });
     }
     if (route.kind === "append-candidates") {
         fail("recovery-required", "append-candidates-pending", "$demandRoot", {
+            ...(cause === undefined ? {} : { cause }),
             details: { tool: DEMAND_RECOVERY_TOOLS["append-candidates"] },
         });
     }
     fail("recovery-required", "lifecycle-journal-pending", "$journal", {
+        ...(cause === undefined ? {} : { cause }),
         details: { tool: DEMAND_RECOVERY_TOOLS[route.action], operationId: demandId },
     });
 }
@@ -307,7 +210,7 @@ async function openDemandHandleOrSignpost(context, demandId) {
         if (error instanceof WakeflowError &&
             error.code === "precondition-failed" &&
             error.reason === "demand-authority") {
-            await failIfDemandInterrupted(context, demandId, { root: "unloadable" });
+            await failIfDemandInterrupted(context, demandId, { root: "unloadable" }, error);
         }
         throw error;
     }
@@ -318,7 +221,7 @@ async function terminalBlockedWithoutRoot(context, demandId) {
     return blockedPlan(archive === null ? ["demand-root-absent"] : [`already-archived:${archive.manifest.outcome}`]);
 }
 async function planTerminal(context, input, facts) {
-    const demandId = parseDemandId(input.demandId);
+    const demandId = input.demandId;
     const handle = await openDemandHandleOrSignpost(context, demandId);
     if (handle === null)
         return terminalBlockedWithoutRoot(context, demandId);
@@ -401,7 +304,7 @@ async function planTerminal(context, input, facts) {
             ? {}
             : {
                 // 看板上没有它的包上面已经是阻塞项，走不到这里。
-                supplements: Object.freeze(supplements.flatMap(({ lineage, claim: attached }) => attached === null
+                supplements: supplements.flatMap(({ lineage, claim: attached }) => attached === null
                     ? []
                     : [
                         Object.freeze({
@@ -411,14 +314,14 @@ async function planTerminal(context, input, facts) {
                             recordRef: lineage.recordRef,
                             recordDigest: lineage.recordDigest,
                         }),
-                    ])),
+                    ]),
             }),
         verify: Object.freeze({ observationDigest: verify.observationDigest }),
         archive: Object.freeze({
             archiveRef,
             sourcePayloadTreeDigest: rootSnapshot.payloadTreeDigest,
         }),
-        windowIds,
+        windowIds: [...windowIds],
         configDigest: context.snapshot.configDigest,
     }));
 }
@@ -482,7 +385,7 @@ function cancellationCommand(plan, at) {
 async function terminalEvent(context, handle, plan, claim) {
     if (handle.loaded.aggregate.state.lifecycle !== "active") {
         return Object.freeze({
-            receipt: await findEventReceipt(context, handle, commitIdOf(plan.commitId)),
+            receipt: await findEventReceipt(context, handle, plan.commitId),
             committed: false,
         });
     }
@@ -565,10 +468,10 @@ async function sealArchive(context, handle, plan, receipt, verify) {
 function archiveReceipt(archiveRef, manifest) {
     return Object.freeze({
         archiveRef,
-        payloadTreeDigest: manifestDigest(manifest.payload.treeDigest, "$manifest.payload.treeDigest"),
+        payloadTreeDigest: manifest.payload.treeDigest,
         fileCount: manifest.payload.fileCount,
         totalBytes: manifest.payload.totalBytes,
-        manifestDigest: manifestDigest(manifest.manifestDigest, "$manifest.manifestDigest"),
+        manifestDigest: manifest.manifestDigest,
     });
 }
 function manifestPackage(member) {
@@ -587,8 +490,8 @@ function manifestSupplements(plan) {
 }
 function manifestLineage(manifest) {
     return Object.freeze({
-        recordRef: manifestPath(manifest.package.recordRef, "$manifest.package.recordRef"),
-        recordDigest: manifestDigest(manifest.package.recordDigest, "$manifest.package.recordDigest"),
+        recordRef: manifest.package.recordRef,
+        recordDigest: manifest.package.recordDigest,
     });
 }
 /**
@@ -642,14 +545,14 @@ async function withDemandPodMutation(context, demandId, operation) {
     const podId = await readDemandPodId(context.root, demandId, context.signal);
     if (podId === null)
         fail("precondition-failed", "pod-unknown", "$demandRoot");
-    return withPodMutation(context.root, podId, async () => {
+    return withPodMutation(context.root, async () => {
         await assertDemandOperationConfigCurrentOrFail(context.root, context.snapshot, context.signal);
         return operation(podId);
     }, context.signal);
 }
 /** 这份计划是不是已经记在日志里：是的话它已经被接受过一次，重入照做。 */
 async function journalHoldsPlan(context, demandId, digest) {
-    return (await readJournal(context, demandId))?.planDigest === digest;
+    return ((await readLifecycleJournal(context.root, demandId, context.signal))?.planDigest === digest);
 }
 /** 锁外算的计划进锁之后已经过期：让调用方重新读 status，从它点名的那一步接着做。 */
 function failPlanStale() {
@@ -665,7 +568,7 @@ function failPlanStale() {
 async function assertTerminalPlanCurrent(context, plan) {
     if (await journalHoldsPlan(context, plan.demandId, planDigest(plan)))
         return;
-    const handle = await openDemandHandle(context, parseDemandId(plan.demandId), { reload: true });
+    const handle = await openDemandHandle(context, plan.demandId, { reload: true });
     const aggregate = handle?.loaded.aggregate;
     if (aggregate === undefined ||
         aggregate.state.lifecycle !== "active" ||
@@ -675,16 +578,9 @@ async function assertTerminalPlanCurrent(context, plan) {
     }
 }
 async function applyTerminalLocked(context, plan, verify, disposition) {
-    const demandId = parseDemandId(plan.demandId);
     if (disposition === "apply")
         await assertTerminalPlanCurrent(context, plan);
-    await writeJournal(context, {
-        kind: JOURNAL_KIND,
-        schemaVersion: 1,
-        plan,
-        planDigest: planDigest(plan),
-        verify,
-    });
+    await writeLifecycleJournal(context.root, { plan, verify }, context.signal);
     const settled = await settleTerminalAndArchive(context, plan, verify);
     const packageState = await settlePackage(context, plan, plan.package);
     for (const supplement of plan.supplements ?? []) {
@@ -693,7 +589,7 @@ async function applyTerminalLocked(context, plan, verify, disposition) {
     const releasedClaims = await releaseClaims(context, plan);
     await releaseDemandHandle(context);
     await retireDemandRoot(context.root, plan.demandId, settled.archive.payloadTreeDigest, context.signal, { residual: settled.residual });
-    await deleteJournal(context, plan.demandId);
+    await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
     await refreshBoardIndexQuietly(context);
     // 账本里的人读页面（历史索引与这个 Demand 的一页，1.4 第 3 段）也是自愈的投影：归档已封，写不成不报失败。
     await refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
@@ -709,7 +605,7 @@ async function applyTerminalLocked(context, plan, verify, disposition) {
                     ? "completed"
                     : "cancelled"
                 : "current",
-        demandId,
+        demandId: plan.demandId,
         terminalEvent: settled.terminal,
         archive: settled.archive,
         package: packageState,
@@ -722,7 +618,6 @@ async function applyTerminalLocked(context, plan, verify, disposition) {
  * 名字落盘（`settleSealedArchive`）：后面的步骤删活动根、删日志，都以归档还在为前提。
  */
 async function settleTerminalAndArchive(context, plan, verify) {
-    const demandId = parseDemandId(plan.demandId);
     const sealed = await sealedArchiveOfPlan(context, plan);
     if (sealed !== null) {
         await settleSealedArchive(context.ledgerRoot, plan.demandId, sealed.archiveRef, context.signal);
@@ -733,9 +628,9 @@ async function settleTerminalAndArchive(context, plan, verify) {
             residual: true,
         });
     }
-    let handle = await openDemandHandle(context, demandId, { reload: true });
+    let handle = await openDemandHandle(context, plan.demandId, { reload: true });
     if (handle === null) {
-        const located = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
+        const located = await findLatestDemandArchive(context.ledgerRoot, plan.demandId, context.signal);
         if (located === null)
             fail("recovery-required", "demand-root-and-archive-absent", "$demandRoot");
         await settleSealedArchive(context.ledgerRoot, plan.demandId, located.archiveRef, context.signal);
@@ -750,7 +645,7 @@ async function settleTerminalAndArchive(context, plan, verify) {
     if (claim === null)
         fail("recovery-required", "claim-state-vanished", "$board");
     const appended = await terminalEvent(context, handle, plan, claim);
-    handle = await openDemandHandle(context, demandId, { reload: true });
+    handle = await openDemandHandle(context, plan.demandId, { reload: true });
     if (handle === null)
         fail("recovery-required", "demand-root-vanished", "$demandRoot");
     const archive = await sealArchive(context, handle, plan, appended.receipt, verify);
@@ -780,24 +675,21 @@ async function sealedArchiveOfPlan(context, plan) {
  * recover 按日志重放：重放哪一份，以拿到 pod 锁之后读到的为准（1.4.1 段 1b）。锁外读到的只是“有日志”
  * 这条线索：等锁期间别的调用可能已经把那一份收尾并删掉，甚至已经续接了这个 Demand；拿着锁外的旧副本
  * 重放，会把日志重新写回去、把续接之后还活着的根当残根删掉。锁内日志已不在时返回 null，由调用方按
- * 无日志的情形回答。
+ * 无日志的情形回答。日志的两支只差在 `verify`（Schema）：它为 null 的是续接日志，动作对不上。
  */
 async function replayTerminalJournal(context, action, demandId) {
     return withDemandPodMutation(context, demandId, async () => {
-        const journal = await readJournal(context, demandId);
+        const journal = await readLifecycleJournal(context.root, demandId, context.signal);
         if (journal === null)
             return null;
-        if (journal.plan.action !== action)
+        if (journal.verify === null || journal.plan.action !== action)
             fail("precondition-failed", `journal-action:${journal.plan.action}`, "$journal");
-        if (journal.verify === null)
-            fail("recovery-required", "journal-verify-missing", "$journal");
         return applyTerminalLocked(context, journal.plan, journal.verify, "recover");
     });
 }
 /** recover：有日志按日志重放；无日志而归档已在，说明事务已经收尾。 */
-async function recoverTerminal(context, action, operationId) {
-    const demandId = parseDemandId(operationId, "$request.operationId");
-    if ((await readJournal(context, demandId)) !== null) {
+async function recoverTerminal(context, action, demandId) {
+    if ((await readLifecycleJournal(context.root, demandId, context.signal)) !== null) {
         const replayed = await replayTerminalJournal(context, action, demandId);
         if (replayed !== null)
             return replayed;
@@ -911,7 +803,7 @@ function configuredPod(context, podId) {
     return pod === undefined ? null : Object.freeze({ podId: pod.podId, lifecycle: pod.lifecycle });
 }
 async function planContinue(context, input) {
-    const demandId = parseDemandId(input.demandId);
+    const demandId = input.demandId;
     const handle = await openDemandHandleOrSignpost(context, demandId);
     // 根在时续接本来就被挡住；它若停在被打断的事务上，点名出口。根不在时不问：续接可以接手“根已退役、
     // 终态日志还在”的状态，自己改写那份日志。
@@ -954,8 +846,8 @@ async function planContinue(context, input) {
         action: "continue",
         demandId,
         archiveRef: archive.archiveRef,
-        archiveManifestDigest: manifestDigest(archive.manifest.manifestDigest, "$manifest.manifestDigest"),
-        payloadTreeDigest: manifestDigest(archive.manifest.payload.treeDigest, "$manifest.payload.treeDigest"),
+        archiveManifestDigest: archive.manifest.manifestDigest,
+        payloadTreeDigest: archive.manifest.payload.treeDigest,
         expectedStreamRevision: archive.manifest.terminalEvent.streamRevision,
         eventId: ids.eventId,
         commitId: ids.commitId,
@@ -1011,14 +903,14 @@ function plannedAttached(attached) {
             Object.freeze({
                 requirementId: member.requirementId,
                 expectedClaimStateDigest: claim.digest,
-                recordRef: manifestPath(member.recordRef, "$manifest.supplements.recordRef"),
-                recordDigest: manifestDigest(member.recordDigest, "$manifest.supplements.recordDigest"),
+                recordRef: member.recordRef,
+                recordDigest: member.recordDigest,
             }),
         ]);
-    return planned.length === 0 ? {} : { attached: Object.freeze(planned) };
+    return planned.length === 0 ? {} : { attached: planned };
 }
 async function planDecision(context, input) {
-    const demandId = parseDemandId(input.demandId);
+    const demandId = input.demandId;
     const handle = await openDemandHandleOrSignpost(context, demandId);
     const state = handle?.loaded.aggregate.state;
     if (state === undefined) {
@@ -1107,16 +999,10 @@ async function assertContinuePlanCurrent(context, plan) {
     }
 }
 async function applyContinueLocked(context, plan, disposition) {
-    const demandId = parseDemandId(plan.demandId);
+    const demandId = plan.demandId;
     if (disposition === "apply")
         await assertContinuePlanCurrent(context, plan);
-    await writeJournal(context, {
-        kind: JOURNAL_KIND,
-        schemaVersion: 1,
-        plan,
-        planDigest: planDigest(plan),
-        verify: null,
-    });
+    await writeLifecycleJournal(context.root, { plan, verify: null }, context.signal);
     await releaseDemandHandle(context);
     await restoreDemandRoot(context.root, plan.demandId, await restoredPayload(context, plan), context.signal);
     const handle = await openDemandHandle(context, demandId, { reload: true });
@@ -1152,7 +1038,7 @@ async function applyContinueLocked(context, plan, disposition) {
         committed = appended.committed;
     }
     else {
-        event = await findEventReceipt(context, handle, commitIdOf(plan.commitId));
+        event = await findEventReceipt(context, handle, plan.commitId);
     }
     const packageState = await claimPackageForDemand(context, plan, plan.package, "reclaim");
     for (const member of plan.attached ?? []) {
@@ -1161,7 +1047,7 @@ async function applyContinueLocked(context, plan, disposition) {
     const supplementState = plan.supplement === undefined
         ? null
         : await claimPackageForDemand(context, plan, plan.supplement, "claim");
-    await deleteJournal(context, plan.demandId);
+    await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
     await refreshBoardIndexQuietly(context);
     return Object.freeze({
         disposition: disposition === "recover" ? "recovered" : committed ? "continued" : "current",
@@ -1173,7 +1059,7 @@ async function applyContinueLocked(context, plan, disposition) {
     });
 }
 async function applyDecision(context, plan) {
-    const demandId = parseDemandId(plan.demandId);
+    const demandId = plan.demandId;
     const handle = await openDemandHandle(context, demandId, { reload: true });
     if (handle === null)
         fail("precondition-failed", "demand-root-absent", "$demandRoot");
@@ -1197,16 +1083,15 @@ async function applyDecision(context, plan) {
         package: null,
     });
 }
-async function recoverContinuation(context, operationId) {
-    const demandId = parseDemandId(operationId, "$request.operationId");
-    const observed = await readJournal(context, demandId);
+async function recoverContinuation(context, demandId) {
+    const observed = await readLifecycleJournal(context.root, demandId, context.signal);
     if (observed === null || observed.plan.action !== "continue") {
         fail("not-found", "journal-absent", "$request.operationId");
     }
     // 重放哪一份以锁内读到的为准，理由见 `replayTerminalJournal`：拿锁外的旧副本重放，会把更早的归档
     // 盖回到一个之后又完成过的 Demand 上。
     return withDemandPodMutation(context, demandId, async (podId) => {
-        const journal = await readJournal(context, demandId);
+        const journal = await readLifecycleJournal(context.root, demandId, context.signal);
         if (journal === null || journal.plan.action !== "continue") {
             fail("not-found", "journal-absent", "$request.operationId");
         }

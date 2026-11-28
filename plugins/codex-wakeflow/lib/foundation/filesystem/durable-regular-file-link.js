@@ -19,22 +19,22 @@ const { parseResourcePath, openResourceParent, assertParentCurrent, inspectParen
 const fail = failWith(DurableRegularFileLinkError);
 function mapExactSourceOpenError(error) {
     if (error.reason === "input")
-        fail("input", "$sourceResourcePath");
+        fail("input", "$sourceResourcePath", error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$sourceResourcePath");
+        fail("root-scope", "$sourceResourcePath", error);
     if (error.reason === "resource-not-found") {
-        fail("source-not-found", "$sourceResourcePath");
+        fail("source-not-found", "$sourceResourcePath", error);
     }
     if (error.reason === "resource-symlink") {
-        fail("source-symlink", "$sourceResourcePath");
+        fail("source-symlink", "$sourceResourcePath", error);
     }
     if (error.reason === "resource-kind") {
-        fail("source-not-file", "$sourceResourcePath");
+        fail("source-not-file", "$sourceResourcePath", error);
     }
     if (error.reason === "resource-open-failure") {
-        fail("source-open-failure", "$sourceResourcePath");
+        fail("source-open-failure", "$sourceResourcePath", error);
     }
-    fail("source-changed", "$sourceResourcePath");
+    fail("source-changed", "$sourceResourcePath", error);
 }
 function openExactSource(root, resourcePath, expected) {
     return translateExactResourceHandleError(() => RootedExactResourceHandle.openRegularFile(root, resourcePath, expected, "$sourceResourcePath"), mapExactSourceOpenError);

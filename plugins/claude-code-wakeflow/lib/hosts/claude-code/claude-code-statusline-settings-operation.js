@@ -265,7 +265,7 @@ async function withSurfaceRoot(absolutePath, run) {
     if (result === undefined)
         throw primaryError;
     if (closeError !== undefined)
-        fail("close-failure", "$supportRoot");
+        fail("close-failure", "$supportRoot", closeError);
     return result.value;
 }
 /** 一个支撑面：面根不在时 fresh-initialize 与 reconcile 当作缺文件（维护先重建根），reconfigure 不计划；读不出即带 surfaceId 的 blocker。 */

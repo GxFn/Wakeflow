@@ -119,7 +119,7 @@ async function inspectPresentRoot(absolutePath, options) {
     if (primaryError !== undefined)
         throw primaryError;
     if (closeError !== undefined)
-        fail("close-failure", "$configuredRoot");
+        fail("close-failure", "$configuredRoot", closeError);
     if (inspection === undefined)
         fail("inspection", "$settings");
     return inspection;

@@ -59,16 +59,16 @@ function assertPrivateFile(node, mode, path) {
 }
 function mapDirectoryError(error) {
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "not-found")
-        fail("not-found", "$record");
+        fail("not-found", "$record", error);
     if (error.reason === "source-changed" || error.reason === "expectation-changed") {
-        fail("source-changed", "$record");
+        fail("source-changed", "$record", error);
     }
     if (error.reason === "symlink" ||
         error.reason === "not-directory" ||
         error.reason === "too-many-entries") {
-        fail("record", "$record");
+        fail("record", "$record", error);
     }
     fail("operation-failure", "$record", error);
 }
@@ -115,14 +115,14 @@ function sameDirectoryRead(left, right) {
 function mapManifestReadError(error) {
     if (error instanceof StableFileReadError) {
         if (error.reason === "root-scope")
-            fail("root-scope", "$root");
+            fail("root-scope", "$root", error);
         if (error.reason === "source-changed" || error.reason === "expectation-changed") {
-            fail("source-changed", "$record/manifest");
+            fail("source-changed", "$record/manifest", error);
         }
-        fail("manifest", "$record/manifest");
+        fail("manifest", "$record/manifest", error);
     }
     if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
-        fail("manifest", "$record/manifest");
+        fail("manifest", "$record/manifest", error);
     }
     throw error;
 }
@@ -146,16 +146,7 @@ function sameRecord(left, right) {
 /** 稳定加载一份final record的Manifest与顶层节点；payload内容保持deferred。 */
 export async function loadManagedEvidenceRecord(rootValue, evidenceId, options = {}) {
     throwIfAborted(options.signal);
-    let address;
-    try {
-        address = managedEvidenceRecordAddress(evidenceId);
-    }
-    catch (error) {
-        // 纯计算：地址或它下面任何身份解析的失败都是同一个输入错误。
-        if (error instanceof ModuleError)
-            fail("input", "$evidenceId", error);
-        throw error;
-    }
+    const address = managedEvidenceRecordAddress(evidenceId);
     const before = await readRecordRoot(rootValue, address.recordRootRef, options.expectedRootNode, options.signal);
     const topLevel = exactRecordRoot(before);
     let read;
@@ -225,14 +216,14 @@ function memberDescriptor(record, memberRef) {
 }
 function mapMemberReadError(error) {
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "too-large")
-        fail("capacity", "$member");
+        fail("capacity", "$member", error);
     if (error.reason === "source-changed" || error.reason === "expectation-changed") {
-        fail("source-changed", "$member");
+        fail("source-changed", "$member", error);
     }
     if (error.reason === "not-found" || error.reason === "symlink" || error.reason === "not-file") {
-        fail("content-mismatch", "$member");
+        fail("content-mismatch", "$member", error);
     }
     fail("operation-failure", "$member", error);
 }

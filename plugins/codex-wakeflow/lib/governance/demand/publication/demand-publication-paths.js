@@ -1,4 +1,3 @@
-import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
 import { demandFinalRootRef } from "../../../kernel/layout.js";
 /**
@@ -8,15 +7,9 @@ import { demandFinalRootRef } from "../../../kernel/layout.js";
 export const DEMAND_PUBLICATION_ROOT_REF = parsePortableResourcePath(".wakeflow-active/current/demand-publication");
 export const DEMAND_PUBLICATION_STAGES_ROOT_REF = parsePortableResourcePath(".wakeflow-active/current/demand-publication/stages");
 export const DEMAND_PUBLICATION_TRANSACTIONS_ROOT_REF = parsePortableResourcePath(".wakeflow-active/current/demand-publication/transactions");
-/**
- * Demand 身份在能力层的请求、计划与结果里一路是字符串（Schema 已按领域文法核过）；这些路径
- * 词汇是它们换成类型化身份的地方，所以这一次解析留在这里。
- */
-function parseDemandId(value) {
-    return parseWakeflowDurableIdOfKind(value, "demand", "$demandId");
-}
+/** Demand 身份由 Schema 运行或领域构造器带上品牌，路径词汇不再重解析（open-items L22）。 */
 export function demandPublicationStageRef(demandId) {
-    return parsePortableResourcePath(`${DEMAND_PUBLICATION_STAGES_ROOT_REF}/${parseDemandId(demandId)}`);
+    return parsePortableResourcePath(`${DEMAND_PUBLICATION_STAGES_ROOT_REF}/${demandId}`);
 }
 /** Demand 根目录内用于阻断正常事件溯源加载的发布标记。 */
 export const DEMAND_PUBLICATION_MARKER_REF = parsePortableResourcePath("transactions/publication.json");

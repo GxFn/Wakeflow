@@ -1,3 +1,4 @@
+import { parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
@@ -36,7 +37,6 @@ const ACTIVE_PROJECTION_FILE_MODE = 0o600;
 const ACTIVE_PROJECTION_MAXIMUM_BYTES = parseByteCount(8 * 1024 * 1024, "$activeProjection.maximumBytes");
 const LOCK_TIMEOUT_MILLISECONDS = 10_000;
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
-const DEMAND_DIRECTORY_PATTERN = /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const MARKER_PATTERN = /<!-- wakeflow:(active|demand)-projection:v1:(sha256:[0-9a-f]{64}) -->/u;
 const INLINE_MAXIMUM_LENGTH = 200;
 function signalOptions(signal) {
@@ -599,8 +599,13 @@ async function listDemandProjectionDirectories(root, signal) {
         if (listing === null)
             return Object.freeze([]);
         return Object.freeze(listing.entries
-            .filter((entry) => entry.node.kind === "directory" && DEMAND_DIRECTORY_PATTERN.test(entry.name))
-            .map((entry) => entry.name)
+            .flatMap((entry) => {
+            // 目录名没有 Schema 证明：这是它唯一的一次解析，别的名字不是 Demand 页面目录。
+            const demandId = entry.node.kind === "directory"
+                ? parseWakeflowDurableIdOfKindOrNull(entry.name, "demand")
+                : null;
+            return demandId === null ? [] : [demandId];
+        })
             .sort());
     }
     catch (error) {

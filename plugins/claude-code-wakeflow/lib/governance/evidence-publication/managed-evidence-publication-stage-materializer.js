@@ -35,16 +35,16 @@ function mapDirectoryError(error, path) {
     if (error.reason === "target-exists")
         return "existing";
     if (error.reason === "root-scope" || error.reason === "parent-changed") {
-        fail("destination-root-scope", "$demandRoot");
+        fail("destination-root-scope", "$demandRoot", error);
     }
     if (error.reason === "target-symlink" ||
         error.reason === "target-not-directory" ||
         error.reason === "parent-symlink" ||
         error.reason === "parent-not-directory") {
-        fail("stage-conflict", path);
+        fail("stage-conflict", path, error);
     }
     if (error.commitUncertain)
-        fail("recovery-required", path);
+        fail("recovery-required", path, error);
     fail("operation-failure", path, error);
 }
 async function ensureEvidenceRoot(demandRoot, transaction, signal) {
@@ -80,16 +80,16 @@ async function ensureDirectory(demandRoot, ref, path, signal) {
 }
 function mapCandidateError(error) {
     if (error.reason === "capacity")
-        fail("capacity", "$stage");
+        fail("capacity", "$stage", error);
     if (error.reason === "tree-conflict" ||
         error.reason === "source-changed" ||
         error.reason === "path-conflict" ||
         error.reason === "target-exists" ||
         error.reason === "file-order") {
-        fail("stage-conflict", "$stage");
+        fail("stage-conflict", "$stage", error);
     }
     if (error.reason === "input")
-        fail("input", error.path);
+        fail("input", error.path, error);
     fail("operation-failure", "$stage", error);
 }
 async function inspectProgress(demandRoot, plan, signal) {
@@ -123,7 +123,7 @@ function assertManifestIsLast(progress) {
 /** payload 报的恢复需求是暂存树的恢复需求；其余失败原样上抛，由 Application 报成 stage。 */
 function mapPayloadError(error) {
     if (error.reason === "recovery-required") {
-        fail("recovery-required", "$stage");
+        fail("recovery-required", "$stage", error);
     }
     throw error;
 }
@@ -139,12 +139,12 @@ function assertOnlyManifestMissing(progress) {
 }
 function mapManifestWriteError(error) {
     if (error.reason === "capacity")
-        fail("capacity", "$manifest");
+        fail("capacity", "$manifest", error);
     if (error.reason === "root-scope") {
-        fail("destination-root-scope", "$demandRoot");
+        fail("destination-root-scope", "$demandRoot", error);
     }
     if (error.commitUncertain || error.reason === "stage-recovery-required") {
-        fail("recovery-required", "$manifest");
+        fail("recovery-required", "$manifest", error);
     }
     fail("operation-failure", "$manifest", error);
 }

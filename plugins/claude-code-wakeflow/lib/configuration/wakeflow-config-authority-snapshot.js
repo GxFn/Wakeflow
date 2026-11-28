@@ -36,8 +36,8 @@ export class WakeflowConfigAuthoritySnapshotError extends ModuleError {
     static code = "wakeflow-config-authority-snapshot";
     /** `config-version` 时文件里写的 schemaVersion；其余原因为 null。 */
     schemaVersion;
-    constructor(reason, path, schemaVersion = null) {
-        super(reason, path);
+    constructor(reason, path, schemaVersion = null, options) {
+        super(reason, path, options);
         this.schemaVersion = schemaVersion;
     }
 }
@@ -58,31 +58,31 @@ export function failWakeflowConfigAuthority(error, path = "$request.root") {
     }
     failWakeflow("precondition-failed", "config-authority", path, { cause: error });
 }
-function fail(reason, path) {
-    throw new WakeflowConfigAuthoritySnapshotError(reason, path);
+function fail(reason, path, cause) {
+    throw new WakeflowConfigAuthoritySnapshotError(reason, path, null, cause === undefined ? undefined : { cause });
 }
 function mapStableReadError(error) {
     if (error.reason === "input")
-        fail("input", error.path);
+        fail("input", error.path, error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "source-changed")
-        fail("source-changed", "$source");
-    fail("source", "$source");
+        fail("source-changed", "$source", error);
+    fail("source", "$source", error);
 }
 function mapStrictTextError(error) {
     if (error.reason === "utf8" || error.reason === "bom") {
-        fail("encoding", "$source");
+        fail("encoding", "$source", error);
     }
-    fail("representation", "$source");
+    fail("representation", "$source", error);
 }
 function mapDeterministicJsonError(error) {
     if (error.reason === "json-syntax")
-        fail("json", "$document");
+        fail("json", "$document", error);
     if (error.reason === "non-deterministic") {
-        fail("representation", "$document");
+        fail("representation", "$document", error);
     }
-    fail("config", error.path);
+    fail("config", error.path, error);
 }
 async function readConfigSource(root, resourcePath, signal) {
     const options = {
@@ -123,7 +123,7 @@ async function resourceExists(root, resourcePath) {
     }
     catch (error) {
         if (error instanceof RootedDirectoryError)
-            fail("root-scope", "$root");
+            fail("root-scope", "$root", error);
         throw error;
     }
 }
@@ -133,8 +133,8 @@ function assertSourcePolicy(node) {
         try {
             currentUserId = BigInt(process.geteuid());
         }
-        catch {
-            fail("source-policy", "$source");
+        catch (error) {
+            fail("source-policy", "$source", error);
         }
     }
     if (node.linkCount !== 1n ||
@@ -150,9 +150,9 @@ function parseConfigModel(value) {
     catch (error) {
         if (error instanceof WakeflowConfigError) {
             if (error.reason === "version") {
-                throw new WakeflowConfigAuthoritySnapshotError("config-version", error.path, error.schemaVersion);
+                throw new WakeflowConfigAuthoritySnapshotError("config-version", error.path, error.schemaVersion, { cause: error });
             }
-            fail("config", error.path);
+            fail("config", error.path, error);
         }
         throw error;
     }
@@ -164,8 +164,8 @@ async function validatePlacements(root, model) {
     catch (error) {
         if (error instanceof WakeflowConfigRootPlacementError) {
             if (error.reason === "root-scope")
-                fail("root-scope", "$root");
-            fail("placement", error.path);
+                fail("root-scope", "$root", error);
+            fail("placement", error.path, error);
         }
         throw error;
     }
@@ -211,7 +211,9 @@ function mapLoadFailure(error) {
     if (error instanceof WakeflowConfigAuthoritySnapshotError ||
         error instanceof OperationAbortedError)
         throw error;
-    throw new WakeflowConfigAuthoritySnapshotError("load-failure", "$snapshot");
+    throw new WakeflowConfigAuthoritySnapshotError("load-failure", "$snapshot", null, {
+        cause: error,
+    });
 }
 /** 从已经打开的 Workspace 根目录读取并构造完整的 配置权威快照。 */
 export async function readWakeflowConfigAuthoritySnapshot(root, { signal } = {}) {

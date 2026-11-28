@@ -1,5 +1,5 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { createUuidV4, parseUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
+import { createUuidV4, parseUuidV4, prefixUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
 import { WAKEFLOW_DURABLE_ID_KINDS, } from "../generated/identity/wakeflow-durable-id-kind.generated.js";
 /** 对外转交 Schema 派生词汇；本模块不保存第二份类别清单。 */
 export { WAKEFLOW_DURABLE_ID_KINDS };
@@ -31,7 +31,7 @@ function parseUuidComponent(value, path) {
     }
     catch (error) {
         if (error instanceof UuidV4Error)
-            fail("uuid-format", path);
+            fail("uuid-format", path, error);
         throw error;
     }
 }
@@ -44,12 +44,11 @@ function parseDurableId(value, path) {
     }
     const kind = parseWakeflowDurableIdKind(value.slice(0, separatorIndex), path);
     const uuid = parseUuidComponent(value.slice(separatorIndex + 1), path);
-    const typedValue = value;
     // 记录只携带已验证的字符串事实；冻结后调用方无法改写 kind 与 value 的关联。
     return Object.freeze({
         kind,
         uuid,
-        value: typedValue,
+        value: prefixUuidV4(kind, uuid),
     });
 }
 /**
@@ -60,9 +59,9 @@ function parseDurableId(value, path) {
  * `UuidV4`，本层不重复暴露 UUID 工厂。
  */
 export function createWakeflowDurableId(kind, uuid) {
-    const admittedKind = parseWakeflowDurableIdKind(kind, "$kind");
+    parseWakeflowDurableIdKind(kind, "$kind");
     const admittedUuid = uuid === undefined ? createUuidV4() : parseUuidComponent(uuid, "$uuid");
-    return `${admittedKind}_${admittedUuid}`;
+    return prefixUuidV4(kind, admittedUuid);
 }
 /**
  * 解析任意已知类别的 Wakeflow 持久标识，返回冻结的判别词法事实。
@@ -85,5 +84,19 @@ export function parseWakeflowDurableIdOfKind(value, expectedKind, errorPath) {
     const parsed = parseDurableId(value, path);
     if (parsed.kind !== admittedExpectedKind)
         fail("kind-mismatch", path);
-    return parsed.value;
+    return prefixUuidV4(expectedKind, parsed.uuid);
+}
+/**
+ * 同 `parseWakeflowDurableIdOfKind`，词法不合时返回 null 而不是抛出。给没有 Schema 证明、杂项本应跳过的
+ * 来源：目录名、文件名、逐项手读的清单字段。品牌在这一次解析处取得，之后的路径与比较都收带品牌的值（L22）。
+ */
+export function parseWakeflowDurableIdOfKindOrNull(value, expectedKind) {
+    try {
+        return parseWakeflowDurableIdOfKind(value, expectedKind);
+    }
+    catch (error) {
+        if (error instanceof WakeflowDurableIdError)
+            return null;
+        throw error;
+    }
 }

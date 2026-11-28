@@ -26,19 +26,19 @@ import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./
  */
 function mapDirectoryError(error, target) {
     if (error.reason === "target-exists") {
-        fail(target === "candidate-root" ? "target-exists" : "tree-conflict", "$candidateRootPath");
+        fail(target === "candidate-root" ? "target-exists" : "tree-conflict", "$candidateRootPath", error);
     }
     if (error.reason === "target-symlink" ||
         error.reason === "target-not-directory" ||
         error.reason === "parent-symlink" ||
         error.reason === "parent-not-directory") {
-        fail("tree-conflict", "$candidateRootPath");
+        fail("tree-conflict", "$candidateRootPath", error);
     }
     fail("operation-failure", "$candidateRootPath", error);
 }
 function mapFileError(error) {
     if (error.reason === "target-exists") {
-        fail("tree-conflict", "$candidateRootPath");
+        fail("tree-conflict", "$candidateRootPath", error);
     }
     fail("operation-failure", "$candidateRootPath", error);
 }

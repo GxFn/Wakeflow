@@ -48,21 +48,21 @@ function relativeResourcePath(ancestor, target) {
 }
 function mapMaterializationError(error) {
     if (error.reason === "input")
-        fail("input", error.path);
+        fail("input", error.path, error);
     if (error.reason === "target-symlink" || error.reason === "parent-symlink") {
-        fail("symlink", "$absolutePath");
+        fail("symlink", "$absolutePath", error);
     }
     if (error.reason === "target-not-directory" || error.reason === "parent-not-directory") {
-        fail("not-directory", "$absolutePath");
+        fail("not-directory", "$absolutePath", error);
     }
     if (error.reason === "close-failure")
-        fail("close-failure", "$root");
+        fail("close-failure", "$root", error);
     if (error.reason === "root-scope" ||
         error.reason === "parent-changed" ||
         error.reason === "path-changed") {
-        fail("path-changed", "$absolutePath");
+        fail("path-changed", "$absolutePath", error);
     }
-    fail("materialization", "$absolutePath");
+    fail("materialization", "$absolutePath", error);
 }
 /**
  * 在最近的已有祖先下把目录路径建出来：打开祖先的句柄、物化、关闭句柄。物化的错误先于关闭的错误报告；
@@ -103,7 +103,7 @@ async function materializeUnderAncestor(ancestor, resourcePath, options) {
         throw primaryError;
     }
     if (closeError !== undefined)
-        fail("close-failure", "$root");
+        fail("close-failure", "$root", closeError);
     if (materialized === undefined)
         fail("materialization", "$absolutePath");
     return materialized;

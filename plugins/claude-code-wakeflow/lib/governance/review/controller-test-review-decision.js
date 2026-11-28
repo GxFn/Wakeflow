@@ -4,9 +4,8 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundatio
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_CONTROLLER_TEST_REVIEW_DECISION_SCHEMA } from "../../contracts/generated/governance/review/controller-test-review-decision.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
-import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { createWakeflowDurableId, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createUuidV4 } from "../../foundation/identity/uuid-v4.js";
@@ -39,12 +38,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_CONTROLLER_TEST_R
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function id(value, kind, path) {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-}
-function digest(value, path) {
-    return parseSha256Digest(value, path);
-}
 function humanText(value, path) {
     if (typeof value !== "string" ||
         value.length === 0 ||
@@ -145,14 +138,14 @@ function decisionBasis(value) {
 }
 function reviewedOf(wire) {
     return Object.freeze({
-        snapshotDigest: digest(wire.snapshotDigest, "$/reviewed/snapshotDigest"),
-        reviewUnitDigest: digest(wire.reviewUnitDigest, "$/reviewed/reviewUnitDigest"),
-        stateDigest: digest(wire.stateDigest, "$/reviewed/stateDigest"),
+        snapshotDigest: wire.snapshotDigest,
+        reviewUnitDigest: wire.reviewUnitDigest,
+        stateDigest: wire.stateDigest,
         streamRevision: parseDemandEventStreamRevision(wire.streamRevision, "$/reviewed/streamRevision"),
-        taskPackageId: id(wire.taskPackageId, "task-package", "$/reviewed/taskPackageId"),
-        taskPackageDigest: digest(wire.taskPackageDigest, "$/reviewed/taskPackageDigest"),
-        targetResultId: id(wire.targetResultId, "target-result", "$/reviewed/targetResultId"),
-        targetResultDigest: digest(wire.targetResultDigest, "$/reviewed/targetResultDigest"),
+        taskPackageId: wire.taskPackageId,
+        taskPackageDigest: wire.taskPackageDigest,
+        targetResultId: wire.targetResultId,
+        targetResultDigest: wire.targetResultDigest,
         targetResultOutcome: wire.targetResultOutcome,
         targetResultReportedAt: parseUtcInstant(wire.targetResultReportedAt, "$/reviewed/targetResultReportedAt"),
     });
@@ -175,9 +168,7 @@ export function parseControllerTestReviewDecision(value) {
     if (firstCheck === undefined)
         fail("schema", "$/independentChecks");
     const reviewed = reviewedOf(wire.reviewed);
-    const testExecution = Object.freeze({
-        testAttemptId: id(wire.testExecution.testAttemptId, "test-attempt", "$/testExecution/testAttemptId"),
-    });
+    const testExecution = Object.freeze({ testAttemptId: wire.testExecution.testAttemptId });
     const targetCompletion = normalizeControllerReviewTargetCompletion(wire.targetCompletion, "$/targetCompletion");
     const judgment = {
         decision: wire.decision,
@@ -202,11 +193,11 @@ export function parseControllerTestReviewDecision(value) {
     const basis = decisionBasis({
         kind: DECISION_KIND,
         schemaVersion: DECISION_SCHEMA_VERSION,
-        targetReviewDecisionId: id(wire.targetReviewDecisionId, "target-review-decision", "$/targetReviewDecisionId"),
-        programId: id(wire.programId, "program", "$/programId"),
-        demandId: id(wire.demandId, "demand", "$/demandId"),
-        targetTaskId: id(wire.targetTaskId, "target-task", "$/targetTaskId"),
-        controllerWindowId: id(wire.controllerWindowId, "window", "$/controllerWindowId"),
+        targetReviewDecisionId: wire.targetReviewDecisionId,
+        programId: wire.programId,
+        demandId: wire.demandId,
+        targetTaskId: wire.targetTaskId,
+        controllerWindowId: wire.controllerWindowId,
         reviewed,
         testExecution,
         ...judgment,
@@ -214,7 +205,7 @@ export function parseControllerTestReviewDecision(value) {
         targetCompletion,
         decidedAt: parseUtcInstant(wire.decidedAt, "$/decidedAt"),
     });
-    const decisionDigest = digest(wire.decisionDigest, "$/decisionDigest");
+    const decisionDigest = wire.decisionDigest;
     if (computeCanonicalJsonSha256Digest(basis) !== decisionDigest) {
         fail("digest", "$/decisionDigest");
     }

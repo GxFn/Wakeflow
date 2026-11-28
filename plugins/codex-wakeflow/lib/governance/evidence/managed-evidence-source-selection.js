@@ -1,67 +1,12 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
-import { isWakeflowHostId, } from "../../contracts/vocabulary/wakeflow-host-id.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
-import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
-import { HOST_HOOK_EVENTS } from "../../kernel/hook-observations.js";
 /** 清单里保留的改动路径条数上限。 */
 export const MANAGED_EVIDENCE_COMMIT_CHANGED_PATHS_MAXIMUM = 500;
 export class ManagedEvidenceSourceSelectionError extends ModuleError {
     static code = "wakeflow-managed-evidence-source-selection";
 }
 const fail = failWith(ManagedEvidenceSourceSelectionError);
-const SELECTION_FIELDS = Object.freeze(["contentReview", "kind", "source"]);
-const MANAGED_PATH_FIELDS = Object.freeze(["kind", "path", "resourceType", "root"]);
-const OBSERVATION_SELECTION_FIELDS = Object.freeze(["hostId", "kind", "recordId"]);
-const OBSERVATION_SOURCE_FIELDS = Object.freeze([
-    "event",
-    "hostId",
-    "kind",
-    "lastAssistantMessageDigest",
-    "promptDigest",
-    "recordDigest",
-    "recordId",
-    "recordedAt",
-    "transcript",
-    "turnId",
-]);
-const LINK_SELECTION_FIELDS = Object.freeze(["kind", "url"]);
-const LINK_SOURCE_FIELDS = Object.freeze(["digest", "kind", "url"]);
-const COMMIT_FIELDS = Object.freeze(["commitOid", "kind", "repositoryId"]);
-const COMMIT_OBSERVED_FIELDS = Object.freeze([
-    "commitOid",
-    "kind",
-    "observation",
-    "repositoryId",
-]);
-const COMMIT_OBSERVATION_FIELDS = Object.freeze([
-    "changedPathCount",
-    "changedPaths",
-    "changedPathsTruncated",
-    "parents",
-    "patch",
-    "treeOid",
-]);
-const CHANGED_PATH_FIELDS = Object.freeze(["path", "status"]);
-const PATCH_FIELDS = Object.freeze(["bytes", "digest"]);
-const CHANGED_PATH_STATUSES = Object.freeze([
-    "added",
-    "modified",
-    "deleted",
-    "type-changed",
-    "other",
-]);
-const COMMIT_PARENTS_MAXIMUM = 64;
-const CHANGED_PATH_MAXIMUM_LENGTH = 4096;
-const REPOSITORY_ROOT_FIELDS = Object.freeze(["kind", "repositoryId"]);
-const SUPPORT_ROOT_FIELDS = Object.freeze(["kind", "surfaceId"]);
-const POD_WORKTREE_ROOT_FIELDS = Object.freeze(["kind", "podId", "repositoryId"]);
-const RECORD_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const TURN_ID_PATTERN = /^[A-Za-z0-9._:-]{1,256}$/u;
-const COMMIT_OID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const URL_MAXIMUM_LENGTH = 2048;
 const RESERVED_SOURCE_ROOT_SEGMENTS = new Set([".git", ".wakeflow-active", ".wakeflow-local"]);
 /** 种类与来源的固定关系：`transcript` 只能引用带 transcript 的 hook 记录（Q3）。 */
@@ -71,112 +16,66 @@ const KINDS_BY_SOURCE = Object.freeze({
     link: Object.freeze(["link"]),
     commit: Object.freeze(["commit"]),
 });
-function compareText(left, right) {
-    return left < right ? -1 : left > right ? 1 : 0;
-}
-/**
- * 字段集合不对报本模块的原因；值解析器（普通记录、身份、摘要、路径、时刻）的错误原样上抛，带着同一个
- * 位置——捕获规划把选择里的任何失败报成 `input`，Manifest 的读取者把它报成坏 Manifest。
+/*
+ * 两条进来的路都先过了一次 Schema：调用方的选择是记录证据请求的 `selection`（Wakeflow 自己登记提交证据时
+ * 构造同形的值，取自导入请求证明过的结果），Manifest 的来源是 Manifest Schema 运行过的 `source`（读回与新建
+ * 都经 `parseManagedEvidenceManifest` 的那一次 Schema 运行）。字段集合、种类与内容审阅的闭集、来源种类、
+ * 根的形状、宿主与 hook 事件的闭集、记录号、轮次号、提交号、改动路径的状态与长度、各列表的条数，都已由它
+ * 证明；JSON 值的准入（请求边界与 Manifest 解析的 `parseJsonValue`）已排除 accessor 与 Proxy。这里只查
+ * Schema 说不出的：资源路径（NFC 与唯一结构，路径解析器）与保留段、URL 的凭证与主机、时刻（日历）、数字
+ * 是安全整数、提交观察里"截断"与条数的关系，以及种类与来源的关系。键序照记录重建（确定性 JSON 按插入
+ * 顺序写字节）。
  */
-function exactRecord(value, fields, path, reason) {
-    const record = parsePlainRecord(value, path);
-    const keys = Object.keys(record).sort(compareText);
-    if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
-        fail(reason, path);
+function parseSourceRoot(value) {
+    switch (value.kind) {
+        case "repository":
+            return Object.freeze({ kind: "repository", repositoryId: value.repositoryId });
+        case "support-surface":
+            return Object.freeze({ kind: "support-surface", surfaceId: value.surfaceId });
+        case "pod-worktree":
+            return Object.freeze({
+                kind: "pod-worktree",
+                podId: value.podId,
+                repositoryId: value.repositoryId,
+            });
+        default: {
+            const exhaustive = value;
+            return exhaustive;
+        }
     }
-    return record;
-}
-function parseNullableDigest(value, path) {
-    return value === null ? null : parseSha256Digest(value, path);
-}
-function parseSourceRoot(value, path) {
-    const base = parsePlainRecord(value, path);
-    if (base.kind === "repository") {
-        const record = exactRecord(base, REPOSITORY_ROOT_FIELDS, path, "source");
-        return Object.freeze({
-            kind: "repository",
-            repositoryId: parseWakeflowDurableIdOfKind(record.repositoryId, "repository", `${path}/repositoryId`),
-        });
-    }
-    if (base.kind === "support-surface") {
-        const record = exactRecord(base, SUPPORT_ROOT_FIELDS, path, "source");
-        return Object.freeze({
-            kind: "support-surface",
-            surfaceId: parseWakeflowDurableIdOfKind(record.surfaceId, "surface", `${path}/surfaceId`),
-        });
-    }
-    if (base.kind === "pod-worktree") {
-        const record = exactRecord(base, POD_WORKTREE_ROOT_FIELDS, path, "source");
-        return Object.freeze({
-            kind: "pod-worktree",
-            podId: parseWakeflowDurableIdOfKind(record.podId, "pod", `${path}/podId`),
-            repositoryId: parseWakeflowDurableIdOfKind(record.repositoryId, "repository", `${path}/repositoryId`),
-        });
-    }
-    fail("source", `${path}/kind`);
 }
 function parseManagedPath(value, path) {
-    const record = exactRecord(value, MANAGED_PATH_FIELDS, path, "source");
-    const resourcePath = parsePortableResourcePath(record.path, `${path}/path`);
+    const resourcePath = parsePortableResourcePath(value.path, `${path}/path`);
     const firstSegment = resourcePath.split("/", 1)[0]?.toLowerCase();
     if (firstSegment !== undefined && RESERVED_SOURCE_ROOT_SEGMENTS.has(firstSegment)) {
         fail("path", `${path}/path`);
     }
-    if (record.resourceType !== "file" && record.resourceType !== "tree") {
-        fail("source", `${path}/resourceType`);
-    }
     return Object.freeze({
         kind: "managed-path",
-        root: parseSourceRoot(record.root, `${path}/root`),
+        root: parseSourceRoot(value.root),
         path: resourcePath,
-        resourceType: record.resourceType,
+        resourceType: value.resourceType,
     });
 }
-function parseHostId(value, path) {
-    if (!isWakeflowHostId(value))
-        fail("source", path);
-    return value;
-}
-function parseRecordId(value, path) {
-    if (typeof value !== "string" || !RECORD_ID_PATTERN.test(value))
-        fail("record", path);
-    return value;
-}
-function parseObservationSelection(value, path) {
-    const record = exactRecord(value, OBSERVATION_SELECTION_FIELDS, path, "source");
+function parseObservationSelection(value) {
     return Object.freeze({
         kind: "observation",
-        hostId: parseHostId(record.hostId, `${path}/hostId`),
-        recordId: parseRecordId(record.recordId, `${path}/recordId`),
+        hostId: value.hostId,
+        recordId: value.recordId,
     });
-}
-function parseHookEvent(value, path) {
-    if (typeof value !== "string" || !HOST_HOOK_EVENTS.includes(value)) {
-        fail("record", path);
-    }
-    return value;
 }
 function parseObservationSource(value, path) {
-    const record = exactRecord(value, OBSERVATION_SOURCE_FIELDS, path, "record");
-    const recordedAt = parseUtcInstant(record.recordedAt, `${path}/recordedAt`);
-    if (record.turnId !== null &&
-        (typeof record.turnId !== "string" || !TURN_ID_PATTERN.test(record.turnId))) {
-        fail("record", `${path}/turnId`);
-    }
-    if (record.transcript !== "present" && record.transcript !== "absent") {
-        fail("record", `${path}/transcript`);
-    }
     return Object.freeze({
         kind: "observation",
-        hostId: parseHostId(record.hostId, `${path}/hostId`),
-        recordId: parseRecordId(record.recordId, `${path}/recordId`),
-        event: parseHookEvent(record.event, `${path}/event`),
-        recordedAt,
-        turnId: record.turnId,
-        promptDigest: parseNullableDigest(record.promptDigest, `${path}/promptDigest`),
-        lastAssistantMessageDigest: parseNullableDigest(record.lastAssistantMessageDigest, `${path}/lastAssistantMessageDigest`),
-        transcript: record.transcript,
-        recordDigest: parseSha256Digest(record.recordDigest, `${path}/recordDigest`),
+        hostId: value.hostId,
+        recordId: value.recordId,
+        event: value.event,
+        recordedAt: parseUtcInstant(value.recordedAt, `${path}/recordedAt`),
+        turnId: value.turnId,
+        promptDigest: value.promptDigest,
+        lastAssistantMessageDigest: value.lastAssistantMessageDigest,
+        transcript: value.transcript,
+        recordDigest: value.recordDigest,
     });
 }
 /** 只接受不带凭证、不含空白与引号的 https URL；不做规范化，记录调用方给出的原文。 */
@@ -202,125 +101,87 @@ export function parseManagedEvidenceLinkUrl(value, path = "$/source/url") {
     }
     return value;
 }
-function parseLink(value, path, fields) {
-    const record = exactRecord(value, fields, path, "source");
+function parseLink(value, path) {
     return Object.freeze({
         kind: "link",
-        url: parseManagedEvidenceLinkUrl(record.url, `${path}/url`),
-        digest: Object.hasOwn(record, "digest")
-            ? parseNullableDigest(record.digest, `${path}/digest`)
-            : null,
+        url: parseManagedEvidenceLinkUrl(value.url, `${path}/url`),
+        digest: value.digest ?? null,
     });
 }
-function parseObjectId(value, path) {
-    if (typeof value !== "string" || !COMMIT_OID_PATTERN.test(value))
-        fail("commit", path);
-    return value;
-}
+/** 数字不由 Schema 证明（L22 裁定 7）：条数与字节数必须是非负的安全整数。 */
 function parseCount(value, path) {
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-        fail("commit", path);
-    }
-    return value;
-}
-function parseList(value, maximum, path) {
-    if (!Array.isArray(value) || value.length > maximum)
+    if (!Number.isSafeInteger(value) || value < 0)
         fail("commit", path);
     return value;
-}
-function parseChangedPath(value, path) {
-    const record = exactRecord(value, CHANGED_PATH_FIELDS, path, "source");
-    if (typeof record.status !== "string" ||
-        !CHANGED_PATH_STATUSES.includes(record.status) ||
-        typeof record.path !== "string" ||
-        record.path.length === 0 ||
-        record.path.length > CHANGED_PATH_MAXIMUM_LENGTH) {
-        fail("commit", path);
-    }
-    return Object.freeze({
-        status: record.status,
-        path: record.path,
-    });
 }
 function parseCommitObservation(value, path) {
-    const record = exactRecord(value, COMMIT_OBSERVATION_FIELDS, path, "source");
-    const patch = exactRecord(record.patch, PATCH_FIELDS, `${path}/patch`, "source");
-    const changedPaths = parseList(record.changedPaths, MANAGED_EVIDENCE_COMMIT_CHANGED_PATHS_MAXIMUM, `${path}/changedPaths`).map((entry, index) => parseChangedPath(entry, `${path}/changedPaths/${index}`));
-    const changedPathCount = parseCount(record.changedPathCount, `${path}/changedPathCount`);
-    if (typeof record.changedPathsTruncated !== "boolean" ||
-        record.changedPathsTruncated !== changedPathCount > changedPaths.length) {
+    const changedPathCount = parseCount(value.changedPathCount, `${path}/changedPathCount`);
+    if (value.changedPathsTruncated !== changedPathCount > value.changedPaths.length) {
         fail("commit", `${path}/changedPathsTruncated`);
     }
     return Object.freeze({
-        treeOid: parseObjectId(record.treeOid, `${path}/treeOid`),
-        parents: Object.freeze(parseList(record.parents, COMMIT_PARENTS_MAXIMUM, `${path}/parents`).map((parent, index) => parseObjectId(parent, `${path}/parents/${index}`))),
+        treeOid: value.treeOid,
+        parents: Object.freeze([...value.parents]),
         changedPathCount,
-        changedPathsTruncated: record.changedPathsTruncated,
-        changedPaths: Object.freeze(changedPaths),
+        changedPathsTruncated: value.changedPathsTruncated,
+        changedPaths: Object.freeze(value.changedPaths.map((entry) => Object.freeze({ status: entry.status, path: entry.path }))),
         patch: Object.freeze({
-            digest: parseSha256Digest(patch.digest, `${path}/patch/digest`),
-            bytes: parseCount(patch.bytes, `${path}/patch/bytes`),
+            digest: value.patch.digest,
+            bytes: parseCount(value.patch.bytes, `${path}/patch/bytes`),
         }),
     });
 }
-function parseCommit(value, path) {
-    const record = exactRecord(value, COMMIT_FIELDS, path, "source");
+function parseCommit(value) {
     return Object.freeze({
         kind: "commit",
-        repositoryId: parseWakeflowDurableIdOfKind(record.repositoryId, "repository", `${path}/repositoryId`),
-        commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
+        repositoryId: value.repositoryId,
+        commitOid: value.commitOid,
     });
 }
 /** 清单里的提交来源：`observation` 可以没有（拿不到结论时登记的记录，以及 1.4 之前的记录）。 */
 function parseCommitSource(value, path) {
-    if (!Object.hasOwn(value, "observation"))
-        return parseCommit(value, path);
-    const record = exactRecord(value, COMMIT_OBSERVED_FIELDS, path, "source");
+    const { observation } = value;
+    if (observation === undefined)
+        return parseCommit(value);
     return Object.freeze({
         kind: "commit",
-        repositoryId: parseWakeflowDurableIdOfKind(record.repositoryId, "repository", `${path}/repositoryId`),
-        commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
-        observation: parseCommitObservation(record.observation, `${path}/observation`),
+        repositoryId: value.repositoryId,
+        commitOid: value.commitOid,
+        observation: parseCommitObservation(observation, `${path}/observation`),
     });
-}
-function sourceKindOf(value, path) {
-    const base = parsePlainRecord(value, path);
-    if (typeof base.kind !== "string")
-        fail("source", `${path}/kind`);
-    return base.kind;
 }
 /** 解析调用方选择里的来源：observation 只带记录身份，link 的摘要可省略。 */
 function parseManagedEvidenceSelectionSource(value, path = "$/source") {
-    switch (sourceKindOf(value, path)) {
+    switch (value.kind) {
         case "managed-path":
             return parseManagedPath(value, path);
         case "observation":
-            return parseObservationSelection(value, path);
-        case "link": {
-            const kind = Object.hasOwn(value, "digest")
-                ? LINK_SOURCE_FIELDS
-                : LINK_SELECTION_FIELDS;
-            return parseLink(value, path, kind);
-        }
+            return parseObservationSelection(value);
+        case "link":
+            return parseLink(value, path);
         case "commit":
-            return parseCommit(value, path);
-        default:
-            fail("source", `${path}/kind`);
+            return parseCommit(value);
+        default: {
+            const exhaustive = value;
+            return exhaustive;
+        }
     }
 }
 /** 解析 Manifest 与规划共用的来源投影：observation 带完整脱敏字段，link 的摘要必须显式。 */
 export function parseManagedEvidenceSourceDescriptor(value, path = "$/source") {
-    switch (sourceKindOf(value, path)) {
+    switch (value.kind) {
         case "managed-path":
             return parseManagedPath(value, path);
         case "observation":
             return parseObservationSource(value, path);
         case "link":
-            return parseLink(value, path, LINK_SOURCE_FIELDS);
+            return parseLink(value, path);
         case "commit":
             return parseCommitSource(value, path);
-        default:
-            fail("source", `${path}/kind`);
+        default: {
+            const exhaustive = value;
+            return exhaustive;
+        }
     }
 }
 /** 种类必须属于来源允许的集合；`transcript` 还要求记录带 transcript。 */
@@ -336,15 +197,9 @@ export function assertManagedEvidenceKindMatchesSource(kind, source, path = "$/k
 }
 /** 解析公共层之下仍只包含调用方意图的证据选择。 */
 export function parseManagedEvidenceSourceSelection(value) {
-    const record = exactRecord(value, SELECTION_FIELDS, "$selection", "input");
-    if (!isEvidenceKind(record.kind))
-        fail("kind", "$/kind");
-    if (record.contentReview !== "reject" && record.contentReview !== "controller-confirmed") {
-        fail("content-review", "$/contentReview");
-    }
-    const source = parseManagedEvidenceSelectionSource(record.source);
-    assertManagedEvidenceKindMatchesSource(record.kind, source);
-    return Object.freeze({ kind: record.kind, source, contentReview: record.contentReview });
+    const source = parseManagedEvidenceSelectionSource(value.source);
+    assertManagedEvidenceKindMatchesSource(value.kind, source);
+    return Object.freeze({ kind: value.kind, source, contentReview: value.contentReview });
 }
 function sourceRootKey(root) {
     switch (root.kind) {

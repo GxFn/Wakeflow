@@ -39,11 +39,11 @@ function assertFileLimit(maximumFiles) {
 }
 function mapTreeScanError(error, phase) {
     if (error.reason === "input")
-        fail("input", error.path);
+        fail("input", error.path, error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "source-changed")
-        fail("source-changed", "$tree");
+        fail("source-changed", "$tree", error);
     if (phase === "after") {
         if (error.reason === "not-found" ||
             error.reason === "symlink" ||
@@ -51,40 +51,40 @@ function mapTreeScanError(error, phase) {
             error.reason === "entry-limit" ||
             error.reason === "depth-limit" ||
             error.reason === "entry-path") {
-            fail("source-changed", "$tree");
+            fail("source-changed", "$tree", error);
         }
-        fail("io-failure", "$tree");
+        fail("io-failure", "$tree", error);
     }
     if (error.reason === "not-found")
-        fail("not-found", "$tree");
+        fail("not-found", "$tree", error);
     if (error.reason === "symlink")
-        fail("symlink", "$tree");
+        fail("symlink", "$tree", error);
     if (error.reason === "not-directory")
-        fail("not-directory", "$tree");
+        fail("not-directory", "$tree", error);
     if (error.reason === "entry-limit")
-        fail("entry-limit", "$tree.entries");
+        fail("entry-limit", "$tree.entries", error);
     if (error.reason === "depth-limit")
-        fail("depth-limit", "$tree.depth");
+        fail("depth-limit", "$tree.depth", error);
     if (error.reason === "entry-path")
-        fail("entry-path", "$tree.entries");
-    fail("io-failure", "$tree");
+        fail("entry-path", "$tree.entries", error);
+    fail("io-failure", "$tree", error);
 }
 function mapStableFileReadError(error) {
     if (error.reason === "input")
-        fail("input", error.path);
+        fail("input", error.path, error);
     if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     }
     if (error.reason === "too-large")
-        fail("io-failure", "$tree.files");
+        fail("io-failure", "$tree.files", error);
     if (error.reason === "not-found" ||
         error.reason === "symlink" ||
         error.reason === "not-file" ||
         error.reason === "expectation-changed" ||
         error.reason === "source-changed") {
-        fail("source-changed", "$tree.files");
+        fail("source-changed", "$tree.files", error);
     }
-    fail("io-failure", "$tree.files");
+    fail("io-failure", "$tree.files", error);
 }
 function scanOptions(options, expectedNode) {
     return {

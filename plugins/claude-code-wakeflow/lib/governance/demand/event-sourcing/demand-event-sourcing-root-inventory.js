@@ -48,33 +48,33 @@ function assertFile(node, path) {
 }
 function mapReadError(error, path) {
     if (error.reason === "too-many-entries")
-        fail("capacity", path);
+        fail("capacity", path, error);
     if (error.reason === "source-changed")
-        fail("source-changed", path);
+        fail("source-changed", path, error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "not-found" ||
         error.reason === "symlink" ||
         error.reason === "not-directory") {
-        fail("tree-shape", path);
+        fail("tree-shape", path, error);
     }
     fail("operation-failure", path, error);
 }
 function mapManagedEvidenceError(error) {
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "capacity")
-        fail("capacity", "$managed-evidence");
+        fail("capacity", "$managed-evidence", error);
     if (error.reason === "source-changed") {
-        fail("source-changed", "$managed-evidence");
+        fail("source-changed", "$managed-evidence", error);
     }
     if (error.reason === "node-policy") {
-        fail("node-policy", "$managed-evidence");
+        fail("node-policy", "$managed-evidence", error);
     }
     if (error.reason === "tree-shape" ||
         error.reason === "transaction" ||
         error.reason === "record") {
-        fail("tree-shape", "$managed-evidence");
+        fail("tree-shape", "$managed-evidence", error);
     }
     fail("operation-failure", "$managed-evidence", error);
 }

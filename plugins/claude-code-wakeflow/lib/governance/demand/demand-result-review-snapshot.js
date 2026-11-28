@@ -211,9 +211,9 @@ export async function readDemandResultReviewSnapshot(root, options) {
     catch (error) {
         if (error instanceof DemandEventSourcingRepositoryError) {
             if (error.reason === "input")
-                fail("input", "$eventStream");
+                fail("input", "$eventStream", error);
             if (error.reason === "stream" || error.reason === "not-found") {
-                fail("stream", "$eventStream");
+                fail("stream", "$eventStream", error);
             }
             fail("operation-failure", "$eventStream", error);
         }

@@ -10,7 +10,7 @@ function snapshotJson(value, path, reason = "codec") {
     }
     catch (error) {
         if (error instanceof JsonValueError)
-            fail(reason, path);
+            fail(reason, path, error);
         throw error;
     }
 }
@@ -91,8 +91,8 @@ export class EventSourcingVersionEvolutionRegistry {
         try {
             parsed = codec.parse(data);
         }
-        catch {
-            fail("codec", "$data");
+        catch (error) {
+            fail("codec", "$data", error);
         }
         data = snapshotJson(parsed, "$data");
         for (let version = sourceVersion; version < this.#currentVersion; version += 1) {
@@ -103,8 +103,8 @@ export class EventSourcingVersionEvolutionRegistry {
             try {
                 upcasted = step.upcast(data);
             }
-            catch {
-                fail("upcast", `$/steps/${version}`);
+            catch (error) {
+                fail("upcast", `$/steps/${version}`, error);
             }
             codec = this.#codecs.get(step.toVersion);
             if (codec === undefined) {
@@ -114,8 +114,8 @@ export class EventSourcingVersionEvolutionRegistry {
             try {
                 parsed = codec.parse(intermediate);
             }
-            catch {
-                fail("codec", `$/codecs/${step.toVersion}`);
+            catch (error) {
+                fail("codec", `$/codecs/${step.toVersion}`, error);
             }
             data = snapshotJson(parsed, `$/codecs/${step.toVersion}`);
         }

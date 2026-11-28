@@ -19,5 +19,5 @@ function restoreGeneratedSchema(serialized) {
     }
     return freezeGeneratedSchema(value);
 }
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
 export const WAKEFLOW_DEMAND_CANCELLED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:demand-cancelled-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DEMAND_CANCELLED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowDemandCancelledEventDataV1\",\"description\":\"lifecycle.demand-cancelled persisted event v1 的严格 payload。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"reason\"],\"properties\":{\"reason\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":8192,\"pattern\":\"^(?!\\\\s)[\\\\s\\\\S]*\\\\S$\"}}}");

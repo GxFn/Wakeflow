@@ -242,7 +242,7 @@ export async function executeClaudeCodePortableSettingsOperation(workspaceRoot, 
     if (primaryError !== undefined)
         throw primaryError;
     if (closeError !== undefined)
-        fail("close-failure", "$supportRoot");
+        fail("close-failure", "$supportRoot", closeError);
     if (executed === undefined)
         fail("owner", "$execution");
     return Object.freeze({

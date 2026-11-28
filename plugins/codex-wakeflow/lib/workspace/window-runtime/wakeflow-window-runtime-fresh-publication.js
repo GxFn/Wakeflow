@@ -79,7 +79,7 @@ async function ensureDirectory(root, resourcePath, recovering, signal) {
             }
             catch (createError) {
                 if (createError instanceof DurableDirectoryMaterializationError) {
-                    fail("operation-failure", `$layout/${resourcePath}`, error);
+                    fail("operation-failure", `$layout/${resourcePath}`, createError);
                 }
                 throw createError;
             }

@@ -6,15 +6,15 @@ import { readStableFileDigest, StableFileReadError } from "./stable-file-read.js
 /** 耐久原子写入中，目标及父目录 I/O 与替换预期的精确复验。 */
 function mapParentHandleError(error, operation) {
     if (operation === "sync" && error.reason === "sync-failure") {
-        fail("durability-failure", "$resourcePath");
+        fail("durability-failure", "$resourcePath", error);
     }
     if (operation === "inspect" && error.reason === "target-inspection-failure") {
-        fail("target-inspection-failure", "$resourcePath");
+        fail("target-inspection-failure", "$resourcePath", error);
     }
     const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
     if (refusal !== undefined)
-        fail(refusal, "$resourcePath");
-    fail("parent-changed", "$resourcePath");
+        fail(refusal, "$resourcePath", error);
+    fail("parent-changed", "$resourcePath", error);
 }
 export function openDurableAtomicFileTargetParent(root, resourcePath) {
     return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, "$resourcePath"), (error) => mapParentHandleError(error, "open"));
@@ -34,7 +34,7 @@ export async function syncDurableAtomicFileTargetParent(parent) {
     await translateParentHandleError(() => parent.sync(), (error) => mapParentHandleError(error, "sync"));
 }
 export function closeDurableAtomicFileTargetParent(parent) {
-    return closeParentHandle(parent, (error) => new DurableAtomicFileWriteError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath"));
+    return closeParentHandle(parent, (error) => new DurableAtomicFileWriteError(error.reason === "close-failure" ? "close-failure" : "parent-changed", "$resourcePath", { cause: error }));
 }
 export async function assertExpectedDurableAtomicFileTarget(root, resourcePath, expected, signal) {
     if (expected.resourcePath !== resourcePath) {

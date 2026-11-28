@@ -1,9 +1,8 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA } from "../../contracts/generated/governance/review/controller-product-defect-remediation-authorization.generated.js";
-import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { createWakeflowDurableId, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createUuidV4, parseUuidV4, } from "../../foundation/identity/uuid-v4.js";
@@ -31,12 +30,6 @@ class ControllerProductDefectRemediationAuthorizationError extends ModuleError {
 }
 const fail = failWith(ControllerProductDefectRemediationAuthorizationError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA]);
-function id(value, kind, path) {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-}
-function digest(value, path) {
-    return parseSha256Digest(value, path);
-}
 function text(value, path) {
     if (typeof value !== "string" ||
         value.length === 0 ||
@@ -75,22 +68,23 @@ function admitStepIds(values, path) {
     });
     return Object.freeze([first, ...stepIds.slice(1)]);
 }
-function parseBaseline(value, path) {
+/** 基线的身份与摘要已带品牌（授权 Schema 或读侧派生的类型化基线），这里只复制成独立冻结快照。 */
+function copyBaseline(value) {
     return Object.freeze({
-        targetTaskId: id(value.targetTaskId, "target-task", `${path}/targetTaskId`),
-        taskPackageId: id(value.taskPackageId, "task-package", `${path}/taskPackageId`),
-        taskPackageDigest: digest(value.taskPackageDigest, `${path}/taskPackageDigest`),
-        repositoryId: id(value.repositoryId, "repository", `${path}/repositoryId`),
-        windowId: id(value.windowId, "window", `${path}/windowId`),
-        targetResultId: id(value.targetResultId, "target-result", `${path}/targetResultId`),
-        resultDigest: digest(value.resultDigest, `${path}/resultDigest`),
-        targetReviewDecisionId: id(value.targetReviewDecisionId, "target-review-decision", `${path}/targetReviewDecisionId`),
-        decisionDigest: digest(value.decisionDigest, `${path}/decisionDigest`),
+        targetTaskId: value.targetTaskId,
+        taskPackageId: value.taskPackageId,
+        taskPackageDigest: value.taskPackageDigest,
+        repositoryId: value.repositoryId,
+        windowId: value.windowId,
+        targetResultId: value.targetResultId,
+        resultDigest: value.resultDigest,
+        targetReviewDecisionId: value.targetReviewDecisionId,
+        decisionDigest: value.decisionDigest,
     });
 }
 function parseAffectedTarget(value, path) {
     return Object.freeze({
-        baseline: parseBaseline(value.baseline, `${path}/baseline`),
+        baseline: copyBaseline(value.baseline),
         failedStepIds: admitStepIds(value.failedStepIds, `${path}/failedStepIds`),
         correctionObjective: text(value.correctionObjective, `${path}/correctionObjective`),
     });
@@ -113,22 +107,22 @@ function parseFailedSteps(values, path) {
 }
 function parseSource(value) {
     return Object.freeze({
-        reviewSnapshotDigest: digest(value.reviewSnapshotDigest, "$/source/reviewSnapshotDigest"),
-        stateDigest: digest(value.stateDigest, "$/source/stateDigest"),
+        reviewSnapshotDigest: value.reviewSnapshotDigest,
+        stateDigest: value.stateDigest,
         streamRevision: parseDemandEventStreamRevision(value.streamRevision, "$/source/streamRevision"),
-        testTargetTaskId: id(value.testTargetTaskId, "target-task", "$/source/testTargetTaskId"),
+        testTargetTaskId: value.testTargetTaskId,
         testTaskPackage: Object.freeze({
-            taskPackageId: id(value.testTaskPackage.taskPackageId, "task-package", "$/source/testTaskPackage/taskPackageId"),
-            taskPackageDigest: digest(value.testTaskPackage.taskPackageDigest, "$/source/testTaskPackage/taskPackageDigest"),
+            taskPackageId: value.testTaskPackage.taskPackageId,
+            taskPackageDigest: value.testTaskPackage.taskPackageDigest,
         }),
-        testAttemptId: id(value.testAttemptId, "test-attempt", "$/source/testAttemptId"),
+        testAttemptId: value.testAttemptId,
         targetResult: Object.freeze({
-            targetResultId: id(value.targetResult.targetResultId, "target-result", "$/source/targetResult/targetResultId"),
-            resultDigest: digest(value.targetResult.resultDigest, "$/source/targetResult/resultDigest"),
+            targetResultId: value.targetResult.targetResultId,
+            resultDigest: value.targetResult.resultDigest,
         }),
         testReviewDecision: Object.freeze({
-            targetReviewDecisionId: id(value.testReviewDecision.targetReviewDecisionId, "target-review-decision", "$/source/testReviewDecision/targetReviewDecisionId"),
-            decisionDigest: digest(value.testReviewDecision.decisionDigest, "$/source/testReviewDecision/decisionDigest"),
+            targetReviewDecisionId: value.testReviewDecision.targetReviewDecisionId,
+            decisionDigest: value.testReviewDecision.decisionDigest,
             decidedAt: parseUtcInstant(value.testReviewDecision.decidedAt, "$/source/testReviewDecision/decidedAt"),
         }),
     });
@@ -207,10 +201,10 @@ export function parseControllerProductDefectRemediationAuthorization(value) {
     const basis = authorizationBasis({
         kind: AUTHORIZATION_KIND,
         schemaVersion: AUTHORIZATION_SCHEMA_VERSION,
-        productDefectRemediationId: id(wire.productDefectRemediationId, "product-defect-remediation", "$/productDefectRemediationId"),
-        programId: id(wire.programId, "program", "$/programId"),
-        demandId: id(wire.demandId, "demand", "$/demandId"),
-        controllerWindowId: id(wire.controllerWindowId, "window", "$/controllerWindowId"),
+        productDefectRemediationId: wire.productDefectRemediationId,
+        programId: wire.programId,
+        demandId: wire.demandId,
+        controllerWindowId: wire.controllerWindowId,
         source,
         failedSteps,
         affectedTargets: admittedTargets,
@@ -218,7 +212,7 @@ export function parseControllerProductDefectRemediationAuthorization(value) {
         authorizationRationale: text(wire.authorizationRationale, "$/authorizationRationale"),
         authorizedAt,
     });
-    const authorizationDigest = digest(wire.authorizationDigest, "$/authorizationDigest");
+    const authorizationDigest = wire.authorizationDigest;
     if (computeCanonicalJsonSha256Digest(basis) !== authorizationDigest) {
         fail("digest", "$/authorizationDigest");
     }
@@ -226,15 +220,15 @@ export function parseControllerProductDefectRemediationAuthorization(value) {
 }
 function normalizeRouteSource(value) {
     return Object.freeze({
-        reviewSnapshotDigest: digest(value.reviewSnapshotDigest, "$input/routeSource/reviewSnapshotDigest"),
-        stateDigest: digest(value.stateDigest, "$input/routeSource/stateDigest"),
+        reviewSnapshotDigest: value.reviewSnapshotDigest,
+        stateDigest: value.stateDigest,
         streamRevision: parseDemandEventStreamRevision(value.streamRevision, "$input/routeSource/streamRevision"),
     });
 }
 function normalizeBaselines(values) {
     const baselines = new Map();
     values.forEach((value, index) => {
-        const baseline = parseBaseline(value, `$input/baselines/${index}`);
+        const baseline = copyBaseline(value);
         if (baselines.has(baseline.targetTaskId)) {
             fail("relation", `$input/baselines/${index}/targetTaskId`);
         }
@@ -286,8 +280,8 @@ export function createControllerProductDefectRemediationAuthorization(input, opt
         ...routeSource,
         testTargetTaskId: decision.targetTaskId,
         testTaskPackage: Object.freeze({
-            taskPackageId: id(input.testTaskPackage.taskPackageId, "task-package", "$input/testTaskPackage/taskPackageId"),
-            taskPackageDigest: digest(input.testTaskPackage.taskPackageDigest, "$input/testTaskPackage/taskPackageDigest"),
+            taskPackageId: input.testTaskPackage.taskPackageId,
+            taskPackageDigest: input.testTaskPackage.taskPackageDigest,
         }),
         testAttemptId: decision.testExecution.testAttemptId,
         targetResult: Object.freeze({

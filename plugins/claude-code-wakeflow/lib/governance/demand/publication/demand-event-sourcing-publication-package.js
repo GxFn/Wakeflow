@@ -11,10 +11,10 @@ import { failDemandEventSourcingPublication as fail, } from "./demand-event-sour
 function mapBoardError(error, path) {
     if (error instanceof WakeflowError) {
         if (error.code === "concurrency-conflict")
-            fail("cas-mismatch", path);
+            fail("cas-mismatch", path, error);
         if (error.code === "not-found")
-            fail("package-not-found", path);
-        fail("conflict", path);
+            fail("package-not-found", path, error);
+        fail("conflict", path, error);
     }
     throw error;
 }

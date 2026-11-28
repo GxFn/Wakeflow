@@ -40,12 +40,12 @@ async function readDetached(root, signal) {
 }
 function mapRenameError(error) {
     if (error.reason === "destination-exists")
-        fail("destination-exists", "$detached");
+        fail("destination-exists", "$detached", error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "commit-uncertain")
-        fail("commit-uncertain", "$detached");
-    fail("retirement-failure", "$config");
+        fail("commit-uncertain", "$detached", error);
+    fail("retirement-failure", "$config", error);
 }
 async function renameConfigToDetached(root, current, signal) {
     try {
@@ -117,9 +117,9 @@ function mapRetirementFailure(error, committed) {
         error instanceof OperationAbortedError)
         throw error;
     if (error instanceof KernelFileLockError) {
-        fail(committed ? "commit-uncertain" : "lock", "$lock");
+        fail(committed ? "commit-uncertain" : "lock", "$lock", error);
     }
-    fail(committed ? "commit-uncertain" : "retirement-failure", "$config");
+    fail(committed ? "commit-uncertain" : "retirement-failure", "$config", error);
 }
 /**
  * 在 Config 专属短锁内把带期望摘要的配置文件改名为退役文件；已退役即幂等 current。期望摘要是

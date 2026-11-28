@@ -1,5 +1,5 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
-import { WAKEFLOW_WINDOW_RUNTIME_REGISTERED_PROJECTION_SCHEMA, } from "../../contracts/generated/workspace/window-runtime-registered-projection.generated.js";
+import { WAKEFLOW_WINDOW_RUNTIME_REGISTERED_PROJECTION_SCHEMA } from "../../contracts/generated/workspace/window-runtime-registered-projection.generated.js";
 import { WAKEFLOW_WINDOW_RUNTIME_UNREGISTERED_PROJECTION_SCHEMA } from "../../contracts/generated/workspace/window-runtime-unregistered-projection.generated.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";

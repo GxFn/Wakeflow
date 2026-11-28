@@ -64,7 +64,7 @@ async function prepareScope(root, mode, options) {
     }
     catch (error) {
         if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            fail("precondition-failed", "operation-scope-missing", "$workspace");
+            fail("precondition-failed", "operation-scope-missing", "$workspace", { cause: error });
         throw error;
     }
 }

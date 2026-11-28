@@ -46,18 +46,18 @@ function assertProgressRelation(progress, plan) {
 }
 function mapDirectoryError(error) {
     if (error.reason === "target-exists")
-        fail("stage-conflict", "$payload");
+        fail("stage-conflict", "$payload", error);
     if (error.reason === "root-scope" || error.reason === "parent-changed") {
-        fail("destination-root-scope", "$demandRoot");
+        fail("destination-root-scope", "$demandRoot", error);
     }
     if (error.reason === "target-symlink" ||
         error.reason === "target-not-directory" ||
         error.reason === "parent-symlink" ||
         error.reason === "parent-not-directory") {
-        fail("stage-conflict", "$payload");
+        fail("stage-conflict", "$payload", error);
     }
     if (error.commitUncertain)
-        fail("recovery-required", "$payload");
+        fail("recovery-required", "$payload", error);
     fail("operation-failure", "$payload", error);
 }
 async function ensurePayloadRoot(demandRoot, plan, progress, signal) {
@@ -80,25 +80,25 @@ async function ensurePayloadRoot(demandRoot, plan, progress, signal) {
 }
 function mapCopyError(error) {
     if (error.reason === "capacity")
-        fail("capacity", "$source");
+        fail("capacity", "$source", error);
     if (error.reason === "source-root-scope") {
-        fail("source-root-scope", "$sourceRoot");
+        fail("source-root-scope", "$sourceRoot", error);
     }
     if (error.reason === "source-not-found" ||
         error.reason === "source-symlink" ||
         error.reason === "source-not-file" ||
         error.reason === "source-changed" ||
         error.reason === "source-mismatch") {
-        fail("source-changed", "$source");
+        fail("source-changed", "$source", error);
     }
     if (error.reason === "destination-root-scope") {
-        fail("destination-root-scope", "$demandRoot");
+        fail("destination-root-scope", "$demandRoot", error);
     }
     if (error.reason === "destination-parent" ||
         error.reason === "target-exists" ||
         error.reason === "candidate-changed" ||
         error.reason === "cleanup-failure") {
-        fail("stage-conflict", "$payload");
+        fail("stage-conflict", "$payload", error);
     }
     fail("operation-failure", "$payload", error);
 }
@@ -137,13 +137,13 @@ async function materializeFilePayload(sourceRoot, demandRoot, transaction, plan,
 }
 function mapProjectionWriteError(error) {
     if (error.reason === "capacity")
-        fail("capacity", "$payload");
+        fail("capacity", "$payload", error);
     if (error.reason === "root-scope")
-        fail("destination-root-scope", "$demandRoot");
+        fail("destination-root-scope", "$demandRoot", error);
     if (error.reason === "target-exists")
-        fail("stage-conflict", "$payload");
+        fail("stage-conflict", "$payload", error);
     if (error.commitUncertain || error.reason === "stage-recovery-required") {
-        fail("recovery-required", "$payload");
+        fail("recovery-required", "$payload", error);
     }
     fail("operation-failure", "$payload", error);
 }
@@ -230,17 +230,17 @@ async function openTreeSource(sourceRoot, transaction) {
 }
 function mapTransferError(error) {
     if (error.reason === "capacity")
-        fail("capacity", "$source");
+        fail("capacity", "$source", error);
     if (error.reason === "source-root-scope") {
-        fail("source-root-scope", "$sourceRoot");
+        fail("source-root-scope", "$sourceRoot", error);
     }
     if (error.reason === "source-changed")
-        fail("source-changed", "$source");
+        fail("source-changed", "$source", error);
     if (error.reason === "destination-root-scope") {
-        fail("destination-root-scope", "$demandRoot");
+        fail("destination-root-scope", "$demandRoot", error);
     }
     if (error.reason === "candidate-conflict") {
-        fail("stage-conflict", "$payload");
+        fail("stage-conflict", "$payload", error);
     }
     fail("operation-failure", "$payload", error);
 }
@@ -285,7 +285,7 @@ async function materializeTreePayload(sourceRoot, demandRoot, transaction, plan,
     }
     if (failure !== undefined) {
         if (failure instanceof RootedDirectoryError) {
-            fail("source-root-scope", "$sourceRoot");
+            fail("source-root-scope", "$sourceRoot", failure);
         }
         throw failure;
     }

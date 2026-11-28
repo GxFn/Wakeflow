@@ -1,3 +1,4 @@
+import { parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
@@ -17,13 +18,11 @@ const COMMIT_NAME_PATTERN = /^[0-9]{16}$/u;
 const MAXIMUM_COMMITS = 8192;
 const MAXIMUM_EVIDENCE_ENTRIES = 4096;
 const PAYLOAD_JSON_MAXIMUM_BYTES = parseByteCount(16 * 1024 * 1024, "$archive.payload.maximumBytes");
-const DEMAND_ID_PATTERN = /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const REQUIREMENT_ID_PATTERN = /^requirement_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const MAXIMUM_ARCHIVED_DEMANDS = 4096;
 const TITLE_MAXIMUM_CHARACTERS = 256;
 const GOAL_MAXIMUM_CHARACTERS = 512;
 const SUMMARY_MAXIMUM_CHARACTERS = 280;
-const POD_ID_PATTERN = /^pod_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const MAXIMUM_ARCHIVES_PER_DEMAND = 4096;
 const MANIFEST_MAXIMUM_BYTES = parseByteCount(16 * 1024 * 1024, "$manifest.maximumBytes");
 const EVENT_ID_PATTERN = /^demand-event_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -74,9 +73,8 @@ function summarize(demandId, archiveRef, value) {
             streamRevision: terminal.streamRevision,
         }),
         manifestDigest,
-        podId: typeof manifest.podId === "string" && POD_ID_PATTERN.test(manifest.podId)
-            ? manifest.podId
-            : null,
+        // 清单在这里逐项手读，没有 Schema 证明 pod：这是它唯一的一次解析，品牌从这里带下去（L22）。
+        podId: parseWakeflowDurableIdOfKindOrNull(manifest.podId, "pod"),
         verify: verify !== null && isCount(verify.gateCount) && isCount(verify.failedCount)
             ? Object.freeze({ gateCount: verify.gateCount, failedCount: verify.failedCount })
             : null,
@@ -251,8 +249,12 @@ export async function listArchivedDemandIds(ledgerRoot, signal) {
         if (listing === null)
             return Object.freeze([]);
         return Object.freeze(listing.entries
-            .filter((entry) => entry.node.kind === "directory" && DEMAND_ID_PATTERN.test(entry.name))
-            .map((entry) => entry.name)
+            .flatMap((entry) => {
+            const demandId = entry.node.kind === "directory"
+                ? parseWakeflowDurableIdOfKindOrNull(entry.name, "demand")
+                : null;
+            return demandId === null ? [] : [demandId];
+        })
             .sort());
     }
     catch (error) {

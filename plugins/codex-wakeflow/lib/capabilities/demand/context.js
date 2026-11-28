@@ -1,5 +1,4 @@
 import { readWakeflowConfigAuthoritySnapshot, failWakeflowConfigAuthority, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
 import { closeDemandOperationRoot, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
@@ -31,16 +30,6 @@ export function publicationEnvelope(request) {
         planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
         operationId: null,
     };
-}
-export function parseDemandId(value, path = "$request.demandId") {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "demand", path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("invalid-request", "demand-id", path, { cause: error });
-        throw error;
-    }
 }
 export function now(context) {
     try {

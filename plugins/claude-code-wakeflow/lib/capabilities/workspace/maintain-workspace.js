@@ -12,7 +12,6 @@ import { parsePortableResourcePath, } from "../../foundation/filesystem/portable
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
-import { UuidV4Error } from "../../foundation/identity/uuid-v4.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { isLocalFilesystemType, readFilesystemTypeName, } from "../../foundation/node/filesystem-type.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
@@ -35,7 +34,6 @@ import { configuredWakeflowWorkspaceHostTransport, selectWakeflowWorkspaceHostRe
 import { WakeflowMaintenanceExecutionPreviewError } from "../../workspace/maintenance/wakeflow-maintenance-execution-preview.js";
 import { WakeflowMaintenanceExecutionTransactionError, } from "../../workspace/maintenance/wakeflow-maintenance-execution-transaction.js";
 import { inspectWakeflowMaintenanceGateResidue, retireWakeflowMaintenanceGateResidue, WakeflowMaintenanceGateResidueError, } from "../../workspace/maintenance/wakeflow-maintenance-gate-residue.js";
-import { parseWakeflowMaintenanceOperationId, WakeflowMaintenanceOperationIdError, } from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
 import { convergeWakeflowPrivateModes, inspectWakeflowPrivateModes, WakeflowPrivateModeCensusError, wakeflowPrivateModeAreas, } from "../../workspace/maintenance/wakeflow-private-mode-census.js";
 import { isWakeflowDetachAction, WakeflowStaticMaterializationPreviewError, } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import { compileWakeflowWindowLaunchIntents, WakeflowWindowLaunchIntentError, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
@@ -232,11 +230,6 @@ function mapTransactionError(error) {
             retryable: code === "concurrency-conflict",
             ...details,
         });
-    }
-    // 只列这两个类，不用 ModuleError：apply 与 recover 的调用处在同一个 try 里跑整个维护事务。
-    // `UuidV4Error` 是操作标识解析器自己的改名删掉之后它抛出的。
-    if (error instanceof WakeflowMaintenanceOperationIdError || error instanceof UuidV4Error) {
-        fail("invalid-request", "operation-id", "$request.operationId", { cause: error });
     }
     throw error;
 }
@@ -1069,29 +1062,21 @@ function assembleResult(facade, input, phase, next) {
 function parseRequest(value) {
     const request = parseWakeflowMaintenancePublicRequest(value);
     if (request.mode === "recover") {
-        let operationId;
-        try {
-            operationId = parseWakeflowMaintenanceOperationId(request.operationId, "$request.operationId");
-        }
-        catch (error) {
-            mapTransactionError(error);
-        }
         return Object.freeze({
             envelope: Object.freeze({
                 root: request.root,
                 mode: "recover",
                 planDigest: null,
-                operationId,
+                operationId: request.operationId,
             }),
             input: Object.freeze({ kind: "recover" }),
         });
     }
-    const planDigest = request.mode === "apply" ? request.planDigest : null;
     return Object.freeze({
         envelope: Object.freeze({
             root: request.root,
             mode: request.mode,
-            planDigest,
+            planDigest: request.mode === "apply" ? request.planDigest : null,
             operationId: null,
         }),
         input: Object.freeze({
@@ -1188,7 +1173,10 @@ export async function executeWakeflowMaintenancePublicRequest(facade, value, opt
         },
         recover: async (context, operationId) => {
             try {
-                return await afterMutationRefresh(context.root, options.signal, () => context.facade.recover(context.root, parseWakeflowMaintenanceOperationId(operationId, "$request.operationId"), { ...signalOptions, writer: context.writer }));
+                return await afterMutationRefresh(context.root, options.signal, () => context.facade.recover(context.root, operationId, {
+                    ...signalOptions,
+                    writer: context.writer,
+                }));
             }
             catch (error) {
                 mapTransactionError(error);

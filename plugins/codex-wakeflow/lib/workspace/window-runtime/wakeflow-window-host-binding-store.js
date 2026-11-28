@@ -1,5 +1,3 @@
-import { WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { Sha256Error } from "../../foundation/crypto/sha256.js";
 import { canonicalizeJson } from "../../foundation/data/canonical-json.js";
 import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError } from "../../foundation/data/json-value.js";
@@ -25,14 +23,14 @@ import { wakeflowWindowHostBindingRef } from "../wakeflow-window-runtime-paths.j
 export class WakeflowWindowHostBindingStoreError extends ModuleError {
     static code = "wakeflow-window-host-binding-store";
     bindingAuthority;
-    constructor(reason, path, bindingAuthority = "unchanged") {
-        super(reason, path);
+    constructor(reason, path, bindingAuthority = "unchanged", options) {
+        super(reason, path, options);
         this.bindingAuthority = bindingAuthority;
     }
 }
 const MAXIMUM_BINDING_BYTES = parseByteCount(64 * 1024);
-function fail(reason, path, bindingAuthority = "unchanged") {
-    throw new WakeflowWindowHostBindingStoreError(reason, path, bindingAuthority);
+function fail(reason, path, bindingAuthority = "unchanged", cause) {
+    throw new WakeflowWindowHostBindingStoreError(reason, path, bindingAuthority, cause === undefined ? undefined : { cause });
 }
 async function readInventory(root, authority, signal) {
     let directory;
@@ -45,7 +43,7 @@ async function readInventory(root, authority, signal) {
     }
     catch (error) {
         if (error instanceof StableDirectoryReadError) {
-            fail("layout", "$bindingRoot");
+            fail("layout", "$bindingRoot", "unchanged", error);
         }
         throw error;
     }
@@ -77,7 +75,7 @@ async function readInventory(root, authority, signal) {
             if (error instanceof StableFileReadError ||
                 error instanceof StrictTextFileError ||
                 error instanceof DeterministicJsonDocumentError) {
-                fail("inventory", "$inventory");
+                fail("inventory", "$inventory", "unchanged", error);
             }
             throw error;
         }
@@ -87,7 +85,7 @@ async function readInventory(root, authority, signal) {
         }
         catch (error) {
             if (error instanceof ModuleError)
-                fail("inventory", "$inventory");
+                fail("inventory", "$inventory", "unchanged", error);
             throw error;
         }
         if (binding.programId !== authority.programId ||
@@ -147,14 +145,14 @@ export async function withWakeflowWindowHostBindingStore(root, authoritySource, 
             current.resourceProfile.hostId !== authority.resourceProfile.hostId) {
             fail("input", "$authority");
         }
-        await settleStagesOfDeadWritersStrictly(root, current.bindingRefs, "closed", signal, () => fail("recovery-required", "$stages"));
+        await settleStagesOfDeadWritersStrictly(root, current.bindingRefs, "closed", signal, (cause) => fail("recovery-required", "$stages", "unchanged", cause));
         return operation(Object.freeze({
             inventory: await readInventory(root, current, signal),
             uuidFactory,
             wallClock,
             signal,
         }));
-    }, () => fail("lock", "$lock"), {
+    }, (error) => fail("lock", "$lock", "unchanged", error), {
         ...(acquireTimeoutMilliseconds === undefined ? {} : { acquireTimeoutMilliseconds }),
         ...(signal === undefined ? {} : { signal }),
     });
@@ -168,7 +166,7 @@ export async function createWakeflowWindowHostBindingInStore(root, authority, co
     }
     catch (error) {
         if (error instanceof UtcWallClockError)
-            fail("time", "$clock");
+            fail("time", "$clock", "unchanged", error);
         throw error;
     }
     let binding;
@@ -191,19 +189,17 @@ export async function createWakeflowWindowHostBindingInStore(root, authority, co
     }
     catch (error) {
         if (error instanceof WakeflowWindowHostBindingIdError) {
-            fail("binding-id", "$bindingId");
+            fail("binding-id", "$bindingId", "unchanged", error);
         }
         if (error instanceof WakeflowWindowHostBindingError && error.reason === "time") {
-            fail("time", "$binding");
+            fail("time", "$binding", "unchanged", error);
         }
         // 记录构造（编解码的一次构造解析）里任何一层的值失败都是写不出这份记录。
         if (error instanceof WakeflowWindowHostBindingError ||
-            error instanceof WakeflowDurableIdError ||
-            error instanceof Sha256Error ||
             error instanceof JsonValueError ||
             error instanceof WakeflowWindowHostIdentityProfileError ||
             error instanceof PassiveOwnDataError) {
-            fail("write", "$binding");
+            fail("write", "$binding", "unchanged", error);
         }
         throw error;
     }
@@ -216,12 +212,12 @@ export async function createWakeflowWindowHostBindingInStore(root, authority, co
     catch (error) {
         if (error instanceof DurableAtomicFileWriteError) {
             if (error.reason === "stage-recovery-required") {
-                fail("recovery-required", "$binding");
+                fail("recovery-required", "$binding", "unchanged", error);
             }
             if (error.reason === "target-exists" || error.commitUncertain) {
-                fail("write", "$binding", "unknown");
+                fail("write", "$binding", "unknown", error);
             }
-            fail("write", "$binding");
+            fail("write", "$binding", "unchanged", error);
         }
         throw error;
     }

@@ -98,7 +98,7 @@ export function wakeflowExternalInstructionInspectionOf(request, authorities, in
 function mapManagedBlockFileError(error) {
     switch (error.reason) {
         case "input":
-            return fail("input", error.path);
+            return fail("input", error.path, error);
         case "unsupported-platform":
         case "source":
         case "source-capacity":
@@ -106,9 +106,9 @@ function mapManagedBlockFileError(error) {
         case "envelope":
         case "unknown-managed-body":
         case "target-capacity":
-            return fail(error.reason, error.path);
+            return fail(error.reason, error.path, error);
         default:
-            return fail("source", "$source");
+            return fail("source", "$source", error);
     }
 }
 /** 稳定检查一个外部根里当前宿主的指令文件并生成零写入的 current 或重组候选。 */

@@ -1,5 +1,5 @@
 import { WAKEFLOW_CONFIG_SCHEMA, } from "../contracts/generated/configuration/wakeflow-config.generated.js";
-import { parseWakeflowDurableId, parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableId, WakeflowDurableIdError, } from "../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
 import { ModuleError } from "../foundation/error/module-error.js";
@@ -34,16 +34,16 @@ export class WakeflowConfigError extends ModuleError {
     static code = "wakeflow-config";
     /** `version` 时文件里写的 schemaVersion；其余原因为 null。 */
     schemaVersion;
-    constructor(reason, path, schemaVersion = null) {
-        super(reason, path);
+    constructor(reason, path, schemaVersion = null, options) {
+        super(reason, path, options);
         this.schemaVersion = schemaVersion;
     }
 }
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in config text
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:/u;
-function fail(reason, path) {
-    throw new WakeflowConfigError(reason, path);
+function fail(reason, path, cause) {
+    throw new WakeflowConfigError(reason, path, null, cause === undefined ? undefined : { cause });
 }
 const validateWireConfig = createRuntimeJsonSchemaValidator(WAKEFLOW_CONFIG_SCHEMA);
 /** 兄弟根放置至多一个前导 `..`：hook 观察脚本按"祖先或祖先的直接子目录"找回工作区（§13.97 D2e）。 */
@@ -76,25 +76,15 @@ export function parseWakeflowConfigPlacement(value, path = "$placement") {
         fail("placement", path);
     return parsePlacement(value, path);
 }
-function parseIdentity(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path);
-        throw error;
-    }
-}
-function registerIdentity(value, kind, path, uuids) {
-    parseIdentity(value, kind, path);
+/** 身份的词法与 kind 已由 Schema 证明（字段是生成的品牌类型）；这里只取 UUID 做跨 kind 的冲突检查。 */
+function registerIdentity(value, path, uuids) {
     let uuid;
     try {
         uuid = parseWakeflowDurableId(value, path).uuid;
     }
     catch (error) {
         if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path);
+            fail("identifier", path, error);
         throw error;
     }
     if (uuids.has(uuid))
@@ -112,29 +102,28 @@ function validatePlacements(model) {
 }
 function validateTopology(model) {
     const uuids = new Set();
-    registerIdentity(model.program.programId, "program", "$/program/programId", uuids);
+    registerIdentity(model.program.programId, "$/program/programId", uuids);
     const repositories = new Map();
     for (const [index, repository] of model.topology.repositories.entries()) {
         const at = `$/topology/repositories/${index}/repositoryId`;
-        registerIdentity(repository.repositoryId, "repository", at, uuids);
+        registerIdentity(repository.repositoryId, at, uuids);
         repositories.set(repository.repositoryId, repository);
     }
     const surfaces = new Map();
     for (const [index, surface] of model.topology.supportSurfaces.entries()) {
         const at = `$/topology/supportSurfaces/${index}/surfaceId`;
-        registerIdentity(surface.surfaceId, "surface", at, uuids);
+        registerIdentity(surface.surfaceId, at, uuids);
         surfaces.set(surface.surfaceId, surface);
     }
     const pods = validatePodRecords(model, uuids);
     for (const [index, window] of model.topology.windows.entries()) {
-        registerIdentity(window.windowId, "window", `$/topology/windows/${index}/windowId`, uuids);
+        registerIdentity(window.windowId, `$/topology/windows/${index}/windowId`, uuids);
         const podAt = `$/topology/windows/${index}/podId`;
-        if (!pods.has(parseIdentity(window.podId, "pod", podAt)))
+        if (!pods.has(window.podId))
             fail("reference", podAt);
         if (window.role === "design" || window.role === "test") {
             const at = `$/topology/windows/${index}/root/surfaceId`;
-            const ref = parseIdentity(window.root.surfaceId, "surface", at);
-            const surface = surfaces.get(ref);
+            const surface = surfaces.get(window.root.surfaceId);
             if (surface === undefined)
                 fail("reference", at);
             if (surface.capability !== window.role)
@@ -142,8 +131,7 @@ function validateTopology(model) {
         }
         else if (window.role === "product") {
             const at = `$/topology/windows/${index}/root/repositoryId`;
-            const ref = parseIdentity(window.root.repositoryId, "repository", at);
-            if (!repositories.has(ref))
+            if (!repositories.has(window.root.repositoryId))
                 fail("reference", at);
         }
     }
@@ -157,7 +145,7 @@ function validatePodRecords(model, uuids) {
     let primaryCount = 0;
     for (const [index, pod] of model.pods.entries()) {
         const at = `$/pods/${index}`;
-        registerIdentity(pod.podId, "pod", `${at}/podId`, uuids);
+        registerIdentity(pod.podId, `${at}/podId`, uuids);
         pods.add(pod.podId);
         if (names.has(pod.name))
             fail("identifier-collision", `${at}/name`);
@@ -270,7 +258,7 @@ export function parseWakeflowConfig(value) {
     }
     catch (error) {
         if (error instanceof JsonValueError)
-            fail("json-value", error.path);
+            fail("json-value", error.path, error);
         throw error;
     }
     // 是 Wakeflow 的配置、只是版本不是本制品读的那一版（open-items C7）：单独说出来，不混在 schema 失败里。

@@ -122,7 +122,7 @@ async function withSupportRoot(workspaceRoot, absolutePath, action) {
     if (primaryError !== undefined)
         throw primaryError;
     if (closeError !== undefined || result === undefined)
-        fail("effect", "$root");
+        fail("effect", "$root", closeError);
     return result;
 }
 async function observeScaffold(supportRoot, relativePath, expectedUserId) {

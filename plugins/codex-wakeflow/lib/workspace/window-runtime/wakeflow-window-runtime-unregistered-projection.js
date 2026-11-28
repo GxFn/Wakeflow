@@ -1,9 +1,8 @@
 import { parseWakeflowConfigPlacement, } from "../../configuration/wakeflow-config.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_WINDOW_RUNTIME_UNREGISTERED_PROJECTION_SCHEMA, } from "../../contracts/generated/workspace/window-runtime-unregistered-projection.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest, parseSha256Digest, } from "../../foundation/crypto/sha256.js";
+import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
@@ -31,34 +30,27 @@ const failRecord = failWith(WakeflowWindowRuntimeUnregisteredProjectionRecordErr
 /** 由同一 Config/Host 编译出的纯 source 发生内部关系漂移。 */
 export class WakeflowWindowRuntimeUnregisteredProjectionError extends ModuleError {
     static code = "wakeflow-window-runtime-unregistered-projection";
-    constructor(path) {
-        super("source", path);
+    constructor(path, options) {
+        super("source", path, options);
     }
 }
 const validateProjectionWire = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_RUNTIME_UNREGISTERED_PROJECTION_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA]);
 function logicalRoot(value, role, programId) {
     if (value.kind === "program") {
-        const rootProgramId = parseWakeflowDurableIdOfKind(value.programId, "program", "$/logicalRoot/programId");
-        if (role !== "controller" || rootProgramId !== programId) {
+        if (role !== "controller" || value.programId !== programId) {
             failRecord("relation", "$/logicalRoot");
         }
-        return Object.freeze({ kind: "program", programId: rootProgramId });
+        return Object.freeze({ kind: "program", programId: value.programId });
     }
     if (value.kind === "support-surface") {
         if (role !== "design" && role !== "test") {
             failRecord("relation", "$/logicalRoot");
         }
-        return Object.freeze({
-            kind: "support-surface",
-            surfaceId: parseWakeflowDurableIdOfKind(value.surfaceId, "surface", "$/logicalRoot/surfaceId"),
-        });
+        return Object.freeze({ kind: "support-surface", surfaceId: value.surfaceId });
     }
     if (role !== "product")
         failRecord("relation", "$/logicalRoot");
-    return Object.freeze({
-        kind: "repository",
-        repositoryId: parseWakeflowDurableIdOfKind(value.repositoryId, "repository", "$/logicalRoot/repositoryId"),
-    });
+    return Object.freeze({ kind: "repository", repositoryId: value.repositoryId });
 }
 function configuredPlacement(value, role) {
     if (value === ".") {
@@ -116,16 +108,14 @@ export function parseWakeflowWindowRuntimeUnregisteredProjection(value) {
     if (!validated.ok)
         failRecord("schema", validated.path);
     const wire = validated.value;
-    const programId = parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId");
-    const windowId = parseWakeflowDurableIdOfKind(wire.windowId, "window", "$/windowId");
+    const { programId, windowId } = wire;
     const root = logicalRoot(wire.logicalRoot, wire.role, programId);
     const placement = configuredPlacement(wire.configuredPlacement, wire.role);
     const expectedObservation = rootObservation(root, placement);
-    const actualObservationDigest = parseSha256Digest(wire.rootObservation.observationDigest, "$/rootObservation/observationDigest");
     const sourceFingerprints = Object.freeze({
-        desiredTopologyDigest: parseSha256Digest(wire.sourceFingerprints.desiredTopologyDigest, "$/sourceFingerprints/desiredTopologyDigest"),
-        windowTopologyDigest: parseSha256Digest(wire.sourceFingerprints.windowTopologyDigest, "$/sourceFingerprints/windowTopologyDigest"),
-        rootObservationDigest: parseSha256Digest(wire.sourceFingerprints.rootObservationDigest, "$/sourceFingerprints/rootObservationDigest"),
+        desiredTopologyDigest: wire.sourceFingerprints.desiredTopologyDigest,
+        windowTopologyDigest: wire.sourceFingerprints.windowTopologyDigest,
+        rootObservationDigest: wire.sourceFingerprints.rootObservationDigest,
     });
     const expectedWindowTopologyDigest = computeCanonicalJsonSha256Digest({
         windowId,
@@ -133,7 +123,7 @@ export function parseWakeflowWindowRuntimeUnregisteredProjection(value) {
         logicalRoot: root,
         configuredPlacement: placement,
     });
-    if (actualObservationDigest !== expectedObservation.observationDigest ||
+    if (wire.rootObservation.observationDigest !== expectedObservation.observationDigest ||
         sourceFingerprints.rootObservationDigest !== expectedObservation.observationDigest ||
         sourceFingerprints.windowTopologyDigest !== expectedWindowTopologyDigest) {
         failRecord("relation", "$/sourceFingerprints");
@@ -152,9 +142,8 @@ export function parseWakeflowWindowRuntimeUnregisteredProjection(value) {
         preflight: unregisteredPreflight(),
         sourceFingerprints,
     };
-    const suppliedProjectionDigest = parseSha256Digest(wire.projectionDigest, "$/projectionDigest");
     const expectedProjectionDigest = computeCanonicalJsonSha256Digest(projectionBasis(normalized));
-    if (suppliedProjectionDigest !== expectedProjectionDigest) {
+    if (wire.projectionDigest !== expectedProjectionDigest) {
         failRecord("digest", "$/projectionDigest");
     }
     return Object.freeze({
@@ -214,7 +203,7 @@ export function compileWakeflowWindowRuntimeUnregisteredProjectionSet(config, pr
     }
     catch (error) {
         if (error instanceof WakeflowWindowRuntimeDesiredTopologyError) {
-            throw new WakeflowWindowRuntimeUnregisteredProjectionError(error.path);
+            throw new WakeflowWindowRuntimeUnregisteredProjectionError(error.path, { cause: error });
         }
         throw error;
     }

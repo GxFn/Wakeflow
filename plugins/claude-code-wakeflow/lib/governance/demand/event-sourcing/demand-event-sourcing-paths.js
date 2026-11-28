@@ -69,9 +69,8 @@ export function demandEventStreamCommitRef(sequence) {
 /** 一次追加尝试所使用的私有、非权威候选资源引用。 */
 export function demandEventAppendCandidateRef(sequence, commitId, ownerToken) {
     const admittedSequence = parseDemandEventCommitSequence(sequence);
-    const admittedCommitId = parseWakeflowDurableIdOfKind(commitId, "demand-event-commit", "$commitId");
     const owner = parseAppendOwnerToken(ownerToken);
-    return parsePortableResourcePath(`${DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF}/${String(admittedSequence).padStart(16, "0")}__${admittedCommitId}__${owner.token}.json`);
+    return parsePortableResourcePath(`${DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF}/${String(admittedSequence).padStart(16, "0")}__${commitId}__${owner.token}.json`);
 }
 /** 解析候选资源名称中的事件流槽位和保守进程持有者身份。 */
 export function parseDemandEventAppendCandidateFileName(value) {

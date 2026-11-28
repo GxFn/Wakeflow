@@ -55,8 +55,8 @@ async function runGitCheckIgnore(repositoryRoot, workTreeRoot, probePaths, signa
     try {
         input = Buffer.from(`${probePaths.join("\u0000")}\u0000`, "utf8");
     }
-    catch {
-        throw new GitIgnoreObservationError("query-failure", "$git");
+    catch (error) {
+        throw new GitIgnoreObservationError("query-failure", "$git", { cause: error });
     }
     try {
         const result = await runGitReadOnly({

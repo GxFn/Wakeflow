@@ -1,4 +1,3 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
@@ -22,7 +21,7 @@ import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
 import { readRequirementClaimState, refreshRequirementBoardIndex, } from "../../governance/ledger/requirement-board.js";
-import { closeSliceContext, demandRootExists, nextAfterMutation, now, openSliceContext, parseDemandId, previewNext, publicationEnvelope, signalOptions, } from "./context.js";
+import { closeSliceContext, demandRootExists, nextAfterMutation, now, openSliceContext, previewNext, publicationEnvelope, signalOptions, } from "./context.js";
 import { retireDemandRoot } from "./archive.js";
 import { admitDemandCreationResult, parseDemandCreationRequest, WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { deriveCreationBlockers, deriveDemandCreationIds } from "./decide.js";
@@ -30,8 +29,7 @@ import { deriveCreationBlockers, deriveDemandCreationIds } from "./decide.js";
 const DRAFT_INSTANT = parseUtcInstant("2000-01-01T00:00:00.000Z");
 export async function loadPackage(context, requirementId) {
     try {
-        // 请求与计划里的需求身份是字符串：换成类型化身份在这里做一次（此前 Ledger 门面自己做）。
-        return await context.store.loadRequirement(parseWakeflowDurableIdOfKind(requirementId, "requirement", "$requirementId"), signalOptions(context.signal));
+        return await context.store.loadRequirement(requirementId, signalOptions(context.signal));
     }
     catch (error) {
         if (error instanceof LedgerAuthorityStoreError) {
@@ -260,7 +258,7 @@ function publicationReceipt(publication) {
     });
 }
 async function applyCreate(context, plan) {
-    return withPodMutation(context.root, plan.podId, async () => {
+    return withPodMutation(context.root, async () => {
         await assertDemandOperationConfigCurrentOrFail(context.root, context.snapshot, context.signal);
         return applyCreateLocked(context, plan);
     }, context.signal);
@@ -321,7 +319,7 @@ export async function refreshBoardIndexQuietly(context) {
 /** 这个 Demand 有没有一次还没收尾的创建（暂存根或 Demand 根里的发布标记）。 */
 async function pendingPublicationOf(context, demandId) {
     try {
-        return await readPendingDemandPublication(context.root, parseDemandId(demandId, "$plan.demandId"), signalOptions(context.signal));
+        return await readPendingDemandPublication(context.root, demandId, signalOptions(context.signal));
     }
     catch (error) {
         mapPublicationError(error);
@@ -356,20 +354,18 @@ async function abandonUnclaimableCreation(context, pending) {
         },
     });
 }
-async function recoverCreate(context, operationId) {
-    const demandId = parseDemandId(operationId, "$request.operationId");
+async function recoverCreate(context, demandId) {
     const pending = await pendingPublicationOf(context, demandId);
     if (pending === null)
-        return recoverCreateLocked(context, operationId);
-    return withPodMutation(context.root, pending.identity.podId, async () => {
+        return recoverCreateLocked(context, demandId);
+    return withPodMutation(context.root, async () => {
         await assertDemandOperationConfigCurrentOrFail(context.root, context.snapshot, context.signal);
         await assertNoActiveDemand(context.root, context.signal, demandId, pending.identity.podId);
         await abandonUnclaimableCreation(context, pending);
-        return recoverCreateLocked(context, operationId);
+        return recoverCreateLocked(context, demandId);
     }, context.signal);
 }
-async function recoverCreateLocked(context, operationId) {
-    const demandId = parseDemandId(operationId, "$request.operationId");
+async function recoverCreateLocked(context, demandId) {
     let publication;
     try {
         publication = await recoverDemandPublication(context.root, context.store, demandId, signalOptions(context.signal));

@@ -4,7 +4,6 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/founda
 import { WAKEFLOW_DEMAND_IDENTITY_SCHEMA } from "../../../contracts/generated/governance/demand/demand-identity.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA } from "../../../contracts/generated/governance/ledger/requirement-lineage.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
@@ -44,16 +43,6 @@ function parseCanonicalText(value, path) {
     }
     return value;
 }
-function parseId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
-}
 function normalizeWire(wire) {
     let source;
     try {
@@ -76,15 +65,15 @@ function normalizeWire(wire) {
     return Object.freeze({
         artifactKind: DEMAND_IDENTITY_ARTIFACT_KIND,
         schemaVersion: DEMAND_IDENTITY_SCHEMA_VERSION,
-        programId: parseId(wire.programId, "program", "$/programId"),
-        demandId: parseId(wire.demandId, "demand", "$/demandId"),
+        programId: wire.programId,
+        demandId: wire.demandId,
         createdAt,
         title: parseCanonicalText(wire.title, "$/title"),
         goal: parseCanonicalText(wire.goal, "$/goal"),
         completionDefinition: parseCanonicalText(wire.completionDefinition, "$/completionDefinition"),
         demandType: wire.demandType,
         source,
-        podId: parseId(wire.podId, "pod", "$/podId"),
+        podId: wire.podId,
     });
 }
 /** 把任意内存值解析为不可变 `DemandIdentity`。 */

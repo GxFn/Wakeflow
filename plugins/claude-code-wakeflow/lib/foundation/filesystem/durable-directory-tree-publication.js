@@ -16,32 +16,32 @@ export class DurableDirectoryTreePublicationError extends ModuleError {
 const fail = failWith(DurableDirectoryTreePublicationError);
 function mapCandidateError(error, afterCommit) {
     if (afterCommit)
-        fail("commit-uncertain", "$destinationResourcePath");
+        fail("commit-uncertain", "$destinationResourcePath", error);
     if (error.reason === "source-changed") {
-        fail("source-changed", "$sourceResourcePath");
+        fail("source-changed", "$sourceResourcePath", error);
     }
-    fail("source-conflict", "$sourceResourcePath");
+    fail("source-conflict", "$sourceResourcePath", error);
 }
 function mapRenameError(error) {
     if (error.reason === "destination-exists") {
-        fail("destination-exists", "$destinationResourcePath");
+        fail("destination-exists", "$destinationResourcePath", error);
     }
     if (error.reason === "cross-device") {
-        fail("cross-device", "$destinationResourcePath");
+        fail("cross-device", "$destinationResourcePath", error);
     }
     if (error.reason === "source-not-found" || error.reason === "source-changed") {
-        fail("source-changed", "$sourceResourcePath");
+        fail("source-changed", "$sourceResourcePath", error);
     }
     if (error.reason === "source-symlink" || error.reason === "source-not-supported") {
-        fail("source-conflict", "$sourceResourcePath");
+        fail("source-conflict", "$sourceResourcePath", error);
     }
     if (error.reason === "durability-failure") {
-        fail("durability-failure", "$destinationResourcePath");
+        fail("durability-failure", "$destinationResourcePath", error);
     }
     if (error.reason === "commit-uncertain" ||
         error.reason === "rename-failure" ||
         error.reason === "close-failure") {
-        fail("commit-uncertain", "$destinationResourcePath");
+        fail("commit-uncertain", "$destinationResourcePath", error);
     }
     fail("operation-failure", "$destinationResourcePath", error);
 }

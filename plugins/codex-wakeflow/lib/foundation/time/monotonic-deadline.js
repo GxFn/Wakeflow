@@ -1,3 +1,4 @@
+import { monotonicDurationBetween } from "./monotonic-duration.js";
 /**
  * 从 `start` 和 `duration` 构造精确截止时刻。
  *
@@ -17,5 +18,5 @@ export function isMonotonicDeadlineReached(deadline, now) {
  * 归零只表达“无需继续等待”，不决定调用方应报错、重试还是执行下一动作。
  */
 export function monotonicDeadlineRemaining(deadline, now) {
-    return (now >= deadline ? 0n : deadline - now);
+    return monotonicDurationBetween(now, deadline);
 }

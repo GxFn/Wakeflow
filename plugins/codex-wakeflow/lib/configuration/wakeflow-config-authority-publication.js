@@ -27,18 +27,18 @@ function renderModelBytes(model) {
 }
 function mapAtomicWriteError(error) {
     if (error.reason === "target-exists") {
-        fail("target-exists", "$resourcePath");
+        fail("target-exists", "$resourcePath", error);
     }
     if (error.reason === "input")
-        fail("input", error.path);
+        fail("input", error.path, error);
     if (error.reason === "capacity")
-        fail("capacity", "$config");
+        fail("capacity", "$config", error);
     if (error.reason === "root-scope" || error.reason === "parent-changed") {
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     }
     if (error.commitUncertain)
-        fail("commit-uncertain", "$resourcePath");
-    fail("publication-failure", "$resourcePath");
+        fail("commit-uncertain", "$resourcePath", error);
+    fail("publication-failure", "$resourcePath", error);
 }
 async function publishBytes(root, bytes, signal) {
     try {

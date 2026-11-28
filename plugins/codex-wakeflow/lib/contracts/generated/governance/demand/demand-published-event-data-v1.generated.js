@@ -19,5 +19,5 @@ function restoreGeneratedSchema(serialized) {
     }
     return freezeGeneratedSchema(value);
 }
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
 export const WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:demand-published-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowDemandPublishedEventDataV1\",\"description\":\"publication.demand-published persisted event v1 的严格 payload。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"identityRef\",\"identityDigest\",\"authorityRef\",\"authorityDigest\"],\"properties\":{\"identityRef\":{\"const\":\"identity.json\"},\"identityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"authorityRef\":{\"const\":\"authority.json\"},\"authorityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"}}}");

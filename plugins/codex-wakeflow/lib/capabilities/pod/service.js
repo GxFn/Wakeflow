@@ -6,7 +6,6 @@ import { replaceWakeflowConfigAuthority, WakeflowConfigAuthorityReplacementError
 import { readWakeflowConfigAuthoritySnapshot, failWakeflowConfigAuthority, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-config-document.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue, } from "../../foundation/data/json-value.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
@@ -38,19 +37,12 @@ function envelopeOf(request) {
             operationId: request.podId,
         });
     }
-    let planDigest = null;
-    if (request.planDigest !== undefined) {
-        try {
-            planDigest = parseSha256Digest(request.planDigest, "$request.planDigest");
-        }
-        catch (error) {
-            if (error instanceof Sha256Error) {
-                fail("invalid-request", "plan-digest", "$request.planDigest", { cause: error });
-            }
-            throw error;
-        }
-    }
-    return Object.freeze({ root: request.root, mode: request.mode, planDigest, operationId: null });
+    return Object.freeze({
+        root: request.root,
+        mode: request.mode,
+        planDigest: request.planDigest ?? null,
+        operationId: null,
+    });
 }
 /** ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile；单传输宿主原样通过。 */
 function selectHost(host, model) {
@@ -435,7 +427,7 @@ async function applyCloseComplete(context, plan) {
     return Object.freeze({ disposition: "closed", podId: plan.podId, retiredReceipts: receiptCount });
 }
 async function applyPod(context, input, plan) {
-    return withPodMutation(context.root, plan.podId, async () => {
+    return withPodMutation(context.root, async () => {
         await assertDemandOperationConfigCurrentOrFail(context.root, context.snapshot, context.options.signal);
         const current = await planPod(context, input);
         if (current.status !== "ready" ||
@@ -460,8 +452,7 @@ async function applyPodLocked(context, plan) {
     }
 }
 /** recover 只做回执对账：退休与绑定不同代或检出已不存在的回执；配置里没有的 pod 只清孤儿目录。 */
-async function recoverPod(context, operationId) {
-    const podId = operationId;
+async function recoverPod(context, podId) {
     const pod = podOf(context, podId);
     if (pod === null) {
         // 孤儿目录可能留在任一宿主下（W7）：计数是删掉的宿主目录数。

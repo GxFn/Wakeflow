@@ -145,13 +145,13 @@ export function wakeflowConfigAuthorityLockOptions({ acquireTimeoutMilliseconds 
 /** 配置权威锁（ADR-0033）的失败：已经提交之后的任何失败都是提交结果不确定。 */
 export function mapWakeflowConfigAuthorityLockError(error, committed) {
     if (committed) {
-        failWakeflowConfigAuthorityReplacement("commit-uncertain", "$resourcePath");
+        failWakeflowConfigAuthorityReplacement("commit-uncertain", "$resourcePath", error);
     }
     if (error.reason === "input") {
-        failWakeflowConfigAuthorityReplacement("input", error.path);
+        failWakeflowConfigAuthorityReplacement("input", error.path, error);
     }
     if (error.reason === "timeout") {
-        failWakeflowConfigAuthorityReplacement("lock-timeout", "$lock");
+        failWakeflowConfigAuthorityReplacement("lock-timeout", "$lock", error);
     }
-    failWakeflowConfigAuthorityReplacement("lock-unsafe", "$lock");
+    failWakeflowConfigAuthorityReplacement("lock-unsafe", "$lock", error);
 }

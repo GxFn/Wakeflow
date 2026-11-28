@@ -1,4 +1,3 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 /**
  * Wakeflow Governance / Ledger：需求包记录与它的发布暂存、逐记录锁的固定可移植路径词汇。
@@ -12,8 +11,7 @@ export const LEDGER_TRANSACTIONS_ROOT_REF = parsePortableResourcePath("transacti
 export const LEDGER_ARCHIVES_ROOT_REF = parsePortableResourcePath("archives");
 export const LEDGER_AUTHORITY_FAMILY = "requirement";
 export function requirementRootRef(requirementId) {
-    const id = parseWakeflowDurableIdOfKind(requirementId, "requirement", "$requirementId");
-    return parsePortableResourcePath(`${LEDGER_REQUIREMENTS_ROOT_REF}/${id}`);
+    return parsePortableResourcePath(`${LEDGER_REQUIREMENTS_ROOT_REF}/${requirementId}`);
 }
 export function ledgerAuthorityRootRef(record) {
     return requirementRootRef(record.requirementId);

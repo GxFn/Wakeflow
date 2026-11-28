@@ -245,7 +245,7 @@ function testEnvironmentOf(context) {
     }
     catch (error) {
         if (error instanceof DemandPostAcceptanceRouteError) {
-            rejectWith(["test-environment-authority"], "$request.taskPackage");
+            rejectWith(["test-environment-authority"], "$request.taskPackage", error);
         }
         throw error;
     }

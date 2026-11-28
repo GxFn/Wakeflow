@@ -10,12 +10,12 @@ export class DurableRegularFileSettlementError extends ModuleError {
 const fail = failWith(DurableRegularFileSettlementError);
 function mapParentError(error, operation) {
     if (operation === "sync" && error.reason === "sync-failure") {
-        fail("durability-failure", "$resourcePath");
+        fail("durability-failure", "$resourcePath", error);
     }
     const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
     if (refusal !== undefined)
-        fail(refusal, refusal === "root-scope" ? "$root" : "$resourcePath");
-    fail("parent-changed", "$resourcePath");
+        fail(refusal, refusal === "root-scope" ? "$root" : "$resourcePath", error);
+    fail("parent-changed", "$resourcePath", error);
 }
 function openParent(root, resourcePath) {
     return translateParentHandleError(() => RootedResourceParentHandle.open(root, resourcePath, "$resourcePath"), (error) => mapParentError(error, "open"));
@@ -27,34 +27,34 @@ function syncParent(parent) {
     return translateParentHandleError(() => parent.sync(), (error) => mapParentError(error, "sync"));
 }
 function closeParent(parent) {
-    return closeParentHandle(parent, () => new DurableRegularFileSettlementError("close-failure", "$resourcePath"));
+    return closeParentHandle(parent, (error) => new DurableRegularFileSettlementError("close-failure", "$resourcePath", { cause: error }));
 }
 function mapResourceError(error, operation) {
     if (operation === "sync" && error.reason === "sync-failure") {
-        fail("durability-failure", "$resourcePath");
+        fail("durability-failure", "$resourcePath", error);
     }
     if (operation === "settled" || operation === "sync") {
-        fail("commit-uncertain", "$resourcePath");
+        fail("commit-uncertain", "$resourcePath", error);
     }
     if (operation === "current")
-        fail("resource-changed", "$resourcePath");
+        fail("resource-changed", "$resourcePath", error);
     if (error.reason === "input")
-        fail("input", "$resourcePath");
+        fail("input", "$resourcePath", error);
     if (error.reason === "root-scope")
-        fail("root-scope", "$root");
+        fail("root-scope", "$root", error);
     if (error.reason === "resource-not-found") {
-        fail("resource-not-found", "$resourcePath");
+        fail("resource-not-found", "$resourcePath", error);
     }
     if (error.reason === "resource-symlink") {
-        fail("resource-symlink", "$resourcePath");
+        fail("resource-symlink", "$resourcePath", error);
     }
     if (error.reason === "resource-kind") {
-        fail("resource-not-file", "$resourcePath");
+        fail("resource-not-file", "$resourcePath", error);
     }
     if (error.reason === "resource-open-failure") {
-        fail("resource-open-failure", "$resourcePath");
+        fail("resource-open-failure", "$resourcePath", error);
     }
-    fail("resource-changed", "$resourcePath");
+    fail("resource-changed", "$resourcePath", error);
 }
 function openResource(root, resourcePath, expectedNode) {
     return translateExactResourceHandleError(() => RootedExactResourceHandle.openRegularFile(root, resourcePath, expectedNode, "$resourcePath"), (error) => mapResourceError(error, "open"));
@@ -66,7 +66,7 @@ function syncResource(resource) {
     return translateExactResourceHandleError(() => resource.syncOpenedNode(), (error) => mapResourceError(error, "sync"));
 }
 function closeResource(resource) {
-    return closeExactResourceHandle(resource, () => new DurableRegularFileSettlementError("close-failure", "$resourcePath"));
+    return closeExactResourceHandle(resource, (error) => new DurableRegularFileSettlementError("close-failure", "$resourcePath", { cause: error }));
 }
 /**
  * 为已经存在且仍与指定预期一致的普通文件补做持久性结算。

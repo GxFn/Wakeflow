@@ -7,9 +7,7 @@ import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contrac
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA } from "../../contracts/generated/workspace/window-host-binding.generated.js";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { parseDenseArray, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
@@ -18,7 +16,6 @@ import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtim
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { computePromptDigest, DELIVERY_PROMPT_MAXIMUM_CHARACTERS, } from "../../kernel/prompt-digest.js";
-import { parseWakeflowWindowHostBindingId, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { WAKEFLOW_HOST_IDS } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { computeTaskPackageDigest, parseTaskPackage } from "../tasking/task-package.js";
@@ -49,9 +46,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_ENVELOPE
     WAKEFLOW_UTC_INSTANT_SCHEMA,
     WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
 ]);
-function parseId(value, kind, path) {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-}
 function exactRecord(value, fields, path) {
     const record = parsePlainRecord(value, path);
     const keys = Object.keys(record).sort();
@@ -81,8 +75,9 @@ function reworkCheckId(value, path) {
 /** 严格解析一份有界返工投影，不读取完整Decision或TargetResult。 */
 function parseTargetDeliveryReworkContext(value, path = "$rework") {
     const record = exactRecord(value, ["decision", "previousResult", "rationaleSummary", "requiredCorrections"], path);
-    const decision = exactRecord(record.decision, ["targetReviewDecisionId", "decisionDigest"], `${path}/decision`);
-    const previousResult = exactRecord(record.previousResult, ["targetResultId", "resultDigest"], `${path}/previousResult`);
+    const { decision, previousResult } = value;
+    exactRecord(decision, ["targetReviewDecisionId", "decisionDigest"], `${path}/decision`);
+    exactRecord(previousResult, ["targetResultId", "resultDigest"], `${path}/previousResult`);
     const correctionValues = parseDenseArray(record.requiredCorrections, 32, `${path}/requiredCorrections`);
     if (correctionValues.length === 0) {
         fail("rework", `${path}/requiredCorrections`);
@@ -113,12 +108,12 @@ function parseTargetDeliveryReworkContext(value, path = "$rework") {
     ]);
     return Object.freeze({
         decision: Object.freeze({
-            targetReviewDecisionId: parseId(decision.targetReviewDecisionId, "target-review-decision", `${path}/decision/targetReviewDecisionId`),
-            decisionDigest: digest(decision.decisionDigest, `${path}/decision/decisionDigest`),
+            targetReviewDecisionId: decision.targetReviewDecisionId,
+            decisionDigest: decision.decisionDigest,
         }),
         previousResult: Object.freeze({
-            targetResultId: parseId(previousResult.targetResultId, "target-result", `${path}/previousResult/targetResultId`),
-            resultDigest: digest(previousResult.resultDigest, `${path}/previousResult/resultDigest`),
+            targetResultId: previousResult.targetResultId,
+            resultDigest: previousResult.resultDigest,
         }),
         rationaleSummary: reworkText(record.rationaleSummary, MAXIMUM_REWORK_RATIONALE_CODE_POINTS, `${path}/rationaleSummary`),
         requiredCorrections,
@@ -186,9 +181,10 @@ function parseTargetDeliveryProductDefectRemediationContext(value, path = "$prod
         "correctionObjectiveSummary",
         "requiredCorrections",
     ], path);
-    const authorization = remediationRecord(record.authorization, ["productDefectRemediationId", "authorizationDigest"], `${path}/authorization`);
-    const testReviewDecision = remediationRecord(record.testReviewDecision, ["targetReviewDecisionId", "decisionDigest"], `${path}/testReviewDecision`);
-    const previousResult = remediationRecord(record.previousResult, ["targetResultId", "resultDigest"], `${path}/previousResult`);
+    const { authorization, testReviewDecision, previousResult } = value;
+    remediationRecord(authorization, ["productDefectRemediationId", "authorizationDigest"], `${path}/authorization`);
+    remediationRecord(testReviewDecision, ["targetReviewDecisionId", "decisionDigest"], `${path}/testReviewDecision`);
+    remediationRecord(previousResult, ["targetResultId", "resultDigest"], `${path}/previousResult`);
     const correctionValues = parseDenseArray(record.requiredCorrections, 20, `${path}/requiredCorrections`);
     if (correctionValues.length === 0) {
         fail("product-defect-remediation", `${path}/requiredCorrections`);
@@ -211,16 +207,16 @@ function parseTargetDeliveryProductDefectRemediationContext(value, path = "$prod
     const requiredCorrections = Object.freeze([first, ...corrections.slice(1)]);
     return Object.freeze({
         authorization: Object.freeze({
-            productDefectRemediationId: parseId(authorization.productDefectRemediationId, "product-defect-remediation", `${path}/authorization/productDefectRemediationId`),
-            authorizationDigest: digest(authorization.authorizationDigest, `${path}/authorization/authorizationDigest`),
+            productDefectRemediationId: authorization.productDefectRemediationId,
+            authorizationDigest: authorization.authorizationDigest,
         }),
         testReviewDecision: Object.freeze({
-            targetReviewDecisionId: parseId(testReviewDecision.targetReviewDecisionId, "target-review-decision", `${path}/testReviewDecision/targetReviewDecisionId`),
-            decisionDigest: digest(testReviewDecision.decisionDigest, `${path}/testReviewDecision/decisionDigest`),
+            targetReviewDecisionId: testReviewDecision.targetReviewDecisionId,
+            decisionDigest: testReviewDecision.decisionDigest,
         }),
         previousResult: Object.freeze({
-            targetResultId: parseId(previousResult.targetResultId, "target-result", `${path}/previousResult/targetResultId`),
-            resultDigest: digest(previousResult.resultDigest, `${path}/previousResult/resultDigest`),
+            targetResultId: previousResult.targetResultId,
+            resultDigest: previousResult.resultDigest,
         }),
         authorizationRationaleSummary: remediationText(record.authorizationRationaleSummary, MAXIMUM_REWORK_RATIONALE_CODE_POINTS, `${path}/authorizationRationaleSummary`),
         correctionObjectiveSummary: remediationText(record.correctionObjectiveSummary, MAXIMUM_REWORK_RATIONALE_CODE_POINTS, `${path}/correctionObjectiveSummary`),
@@ -251,9 +247,6 @@ export function projectTargetDeliveryProductDefectRemediationContext(input) {
             observedSummary: summarizeRemediationText(correction.observed, MAXIMUM_REWORK_OBSERVATION_CODE_POINTS),
         })),
     });
-}
-function digest(value, path) {
-    return parseSha256Digest(value, path);
 }
 /** 任务包投影在工作区里的可移植路径：Demand 活动根加任务包投影引用。 */
 export function deliveryTaskPackageRef(demandId, taskPackageId) {
@@ -315,33 +308,32 @@ export function parseDeliveryEnvelope(value) {
         fail("host", "$/route/hostId");
     if (!LANGUAGES.has(wire.language))
         fail("language", "$/language");
-    const bindingId = parseWakeflowWindowHostBindingId(wire.route.bindingId, "$/route/bindingId");
     const taskPackageRef = parsePortableResourcePath(wire.target.taskPackageRef, "$/target/taskPackageRef");
     const shared = {
         kind: "WakeflowDeliveryEnvelope",
         schemaVersion: 1,
-        deliveryId: parseId(wire.deliveryId, "target-delivery", "$/deliveryId"),
-        programId: parseId(wire.programId, "program", "$/programId"),
-        configDigest: digest(wire.configDigest, "$/configDigest"),
-        demandId: parseId(wire.demandId, "demand", "$/demandId"),
+        deliveryId: wire.deliveryId,
+        programId: wire.programId,
+        configDigest: wire.configDigest,
+        demandId: wire.demandId,
         target: {
-            targetTaskId: parseId(wire.target.targetTaskId, "target-task", "$/target/targetTaskId"),
-            taskPackageId: parseId(wire.target.taskPackageId, "task-package", "$/target/taskPackageId"),
+            targetTaskId: wire.target.targetTaskId,
+            taskPackageId: wire.target.taskPackageId,
             taskPackageRef,
-            taskPackageDigest: digest(wire.target.taskPackageDigest, "$/target/taskPackageDigest"),
+            taskPackageDigest: wire.target.taskPackageDigest,
         },
         route: {
             hostId: wire.route.hostId,
-            windowId: parseId(wire.route.windowId, "window", "$/route/windowId"),
-            bindingId,
-            bindingDigest: digest(wire.route.bindingDigest, "$/route/bindingDigest"),
+            windowId: wire.route.windowId,
+            bindingId: wire.route.bindingId,
+            bindingDigest: wire.route.bindingDigest,
         },
         language: wire.language,
         portablePrompt: wire.portablePrompt,
-        promptDigest: digest(wire.promptDigest, "$/promptDigest"),
+        promptDigest: wire.promptDigest,
         fence: {
-            claimId: parseId(wire.fence.claimId, "work-claim", "$/fence/claimId"),
-            claimDigest: digest(wire.fence.claimDigest, "$/fence/claimDigest"),
+            claimId: wire.fence.claimId,
+            claimDigest: wire.fence.claimDigest,
             expectedStreamRevision: wire.fence.expectedStreamRevision,
         },
         preparedAt: parseUtcInstant(wire.preparedAt, "$/preparedAt"),
@@ -377,7 +369,7 @@ export function parseDeliveryEnvelope(value) {
             ...(productDefectRemediation === undefined ? {} : { productDefectRemediation }),
         });
     }
-    const envelopeDigest = digest(wire.envelopeDigest, "$/envelopeDigest");
+    const envelopeDigest = wire.envelopeDigest;
     if (computeCanonicalJsonSha256Digest(basis) !== envelopeDigest)
         fail("digest", "$/envelopeDigest");
     return Object.freeze({ ...basis, envelopeDigest });

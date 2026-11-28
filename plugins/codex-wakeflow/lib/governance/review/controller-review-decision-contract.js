@@ -1,5 +1,3 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
@@ -26,27 +24,23 @@ export function normalizeControllerReviewEscalation(wire, path, fail) {
     const admittedOptions = Object.freeze([first, ...rest]);
     return Object.freeze({
         issue: reviewText(wire.issue, `${path}/issue`, fail),
-        requirementRefs: Object.freeze(wire.requirementRefs.map((reference, index) => Object.freeze({
-            recordDigest: parseSha256Digest(reference.recordDigest, `${path}/requirementRefs/${index}/recordDigest`),
+        requirementRefs: Object.freeze(wire.requirementRefs.map((reference) => Object.freeze({
+            recordDigest: reference.recordDigest,
             sectionAnchor: reference.sectionAnchor,
         }))),
-        evidence: Object.freeze(wire.evidence.map((entry, index) => Object.freeze({
-            kind: entry.kind,
-            id: entry.id,
-            digest: parseSha256Digest(entry.digest, `${path}/evidence/${index}/digest`),
-        }))),
+        evidence: Object.freeze(wire.evidence.map((entry) => Object.freeze({ kind: entry.kind, id: entry.id, digest: entry.digest }))),
         options: admittedOptions,
         recommendation: reviewText(wire.recommendation, `${path}/recommendation`, fail, 4096),
     });
 }
 export function normalizeControllerReviewResumption(wire, path, fail) {
     return Object.freeze({
-        previousDecisionId: parseWakeflowDurableIdOfKind(wire.previousDecisionId, "target-review-decision", `${path}/previousDecisionId`),
+        previousDecisionId: wire.previousDecisionId,
         basis: wire.basis.kind === "condition-cleared"
             ? Object.freeze({ kind: "condition-cleared" })
             : Object.freeze({
                 kind: "decision-recorded",
-                escalationEventId: parseWakeflowDurableIdOfKind(wire.basis.escalationEventId, "demand-event", `${path}/basis/escalationEventId`),
+                escalationEventId: wire.basis.escalationEventId,
             }),
         summary: reviewText(wire.summary, `${path}/summary`, fail),
     });
@@ -89,7 +83,7 @@ export function normalizeControllerTestReviewEscalation(wire, path, fail) {
             fail("text", `${targetPath}/failedStepIds`);
         const failedStepIds = Object.freeze([firstStep, ...otherSteps]);
         return Object.freeze({
-            targetTaskId: parseWakeflowDurableIdOfKind(target.targetTaskId, "target-task", `${targetPath}/targetTaskId`),
+            targetTaskId: target.targetTaskId,
             failedStepIds,
             correctionObjective: reviewText(target.correctionObjective, `${targetPath}/correctionObjective`, fail),
         });

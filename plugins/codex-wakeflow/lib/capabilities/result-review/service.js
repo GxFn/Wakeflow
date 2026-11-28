@@ -1,6 +1,5 @@
-import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
+import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
@@ -404,10 +403,6 @@ function deriveSupersedeBlockers(target, supersedes) {
     }
     return [];
 }
-/** 请求里的投递身份：Schema 已按领域文法核过，这里换成类型化身份（值进入的地方）。 */
-function requestDeliveryId(value) {
-    return parseWakeflowDurableIdOfKind(value, "target-delivery", "$request.deliveryId");
-}
 async function loadEnvelope(repository, deliveryId, signal) {
     try {
         const located = await repository.findDeliveryPreparedEvent(deliveryId, signalOptions(signal));
@@ -425,7 +420,7 @@ async function loadEnvelope(repository, deliveryId, signal) {
  */
 async function assertEarlierGenerationFence(repository, input, signal) {
     try {
-        const outcomes = await repository.findDeliveryOutcomeRecordedEvents(requestDeliveryId(input.deliveryId), signalOptions(signal));
+        const outcomes = await repository.findDeliveryOutcomeRecordedEvents(input.deliveryId, signalOptions(signal));
         const known = outcomes.some((entry) => entry.event.data.outcome.fence.claimDigest === input.claimDigest);
         if (known)
             return;
@@ -495,8 +490,6 @@ async function readEvidenceMember(root, plan, signal) {
 function citationFailureOrRethrow(error) {
     if (error instanceof PortableResourcePathError)
         return "evidence-locator-invalid";
-    if (error instanceof Sha256Error)
-        return "evidence-digest-mismatch";
     if (error instanceof StableFileReadError || error instanceof ManagedEvidenceRecordReaderError) {
         if (error.reason === "member-not-found")
             return "evidence-member-missing";
@@ -514,7 +507,7 @@ async function resolveEvidenceReference(context, reference, recorded) {
         return "evidence-unknown";
     try {
         const ref = parsePortableResourcePath(reference.ref, "$ref");
-        const digest = parseSha256Digest(reference.digest, "$digest");
+        const { digest } = reference;
         const signal = signalOptions(context.options.signal);
         const facts = await readEvidenceMember(context.authority.demandRoot, plan, signal);
         if (facts.digest !== digest)
@@ -555,11 +548,7 @@ function buildResult(input, target, envelope, taskPackage, options) {
     const sources = Object.freeze({
         envelope,
         delivery,
-        ...(input.supersedes === undefined
-            ? {}
-            : {
-                supersedes: parseWakeflowDurableIdOfKind(input.supersedes, "target-result", "$request.supersedes"),
-            }),
+        ...(input.supersedes === undefined ? {} : { supersedes: input.supersedes }),
     });
     if (input.report.workType === "test") {
         if (taskPackage.workType !== "test") {
@@ -584,7 +573,10 @@ function buildResult(input, target, envelope, taskPackage, options) {
     }
     return buildImplementationResult(input.report.content, taskPackage, sources, clock);
 }
-/** implementation 报告：先单独解析（目标写的内容），锚点结论逐条比对，再合成结果。 */
+/**
+ * implementation 报告：先单独解析（目标写的内容，导入请求 Schema 已运行过，类型是生成的报告内容），锚点
+ * 结论逐条比对，再合成结果。
+ */
 function buildImplementationResult(content, taskPackage, sources, clock) {
     let report;
     try {
@@ -839,7 +831,7 @@ async function executeImport(context, input, binding) {
     if (privacyRules.length > 0) {
         rejectWith(privacyRules.map((rule) => `privacy:${rule}`), "$request.report");
     }
-    const envelope = await loadEnvelope(repository, requestDeliveryId(input.deliveryId), options.signal);
+    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
     if (envelope.workType !== input.report.workType) {
         fail("precondition-failed", "work-type", "$request.report.workType");
     }
@@ -1179,16 +1171,6 @@ function implementationAdmissionView(unit, targetCompletion, managedEvidenceIds)
         escalationAnswered: unit.status === "escalated" && unit.escalationAnswered,
     };
 }
-function anchorEvidenceInputOf(value) {
-    if (value === undefined)
-        return null;
-    return value.map((entry) => {
-        const [first, ...rest] = entry.evidenceIds.map((evidenceId) => evidenceId);
-        if (first === undefined)
-            fail("invalid-request", "anchor-evidence", "$request.anchorEvidence");
-        return { anchorId: entry.anchorId, evidenceIds: [first, ...rest] };
-    });
-}
 /** H13：导入那一刻的越级观察随结果事件落盘，评审单元原样带出；1.4 之前的结果没有，为 null。 */
 function sessionPromptsOf(history, targetResultId) {
     const source = history.targetResults.find((entry) => entry.result.targetResultId === targetResultId);
@@ -1480,7 +1462,7 @@ async function executeImplementationDecision(context, input, binding) {
                     observedAt: sources.evidence.targetCompletion.observedAt,
                 }
                 : null,
-            anchorEvidence: anchorEvidenceInputOf(request.anchorEvidence),
+            anchorEvidence: request.anchorEvidence ?? null,
         }, decisionOptions(options));
     }
     catch (error) {

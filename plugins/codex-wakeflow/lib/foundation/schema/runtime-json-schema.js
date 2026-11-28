@@ -14,7 +14,7 @@ function schemaObject(value, path, reason) {
     }
     catch (error) {
         if (error instanceof JsonValueError)
-            fail(reason, error.path);
+            fail(reason, error.path, error);
         throw error;
     }
     if (admitted === null || Array.isArray(admitted) || typeof admitted !== "object") {
@@ -30,7 +30,7 @@ function dependencySchemas(value) {
     }
     catch (error) {
         if (error instanceof PassiveOwnDataError) {
-            fail("schema-dependency", error.path);
+            fail("schema-dependency", error.path, error);
         }
         throw error;
     }
@@ -347,7 +347,7 @@ function uniqueJsonItems(enabled, value) {
  * Schema 目录的形状与 `$id` 在调用时立即准入；Ajv 实例与编译推迟到第一次校验，
  * 因此在模块初始化时创建校验器不再产生编译成本，未被使用的校验器永远不编译。
  * 每个校验器拥有独立的 Ajv 实例，避免不同领域 Schema 目录的 `$id`、格式或错误
- * 状态相互污染；编译失败在第一次校验时以 `schema-compile` 报出。
+ * 状态相互污染；编译失败在第一次校验时以 `schema-compile` 报出。值的类型从 `rootSchema` 推出。
  */
 export function createRuntimeJsonSchemaValidator(rootSchema, dependencies = []) {
     const root = schemaObject(rootSchema, "$schema", "schema-input");
@@ -399,8 +399,8 @@ function compileRuntimeJsonSchemaValidator(root, admittedDependencies) {
         }
         validate = ajv.compile(root);
     }
-    catch {
-        fail("schema-compile", "$schema");
+    catch (error) {
+        fail("schema-compile", "$schema", error);
     }
     const rootId = typeof root.$id === "string" ? root.$id : null;
     const explainUnion = createUnionExplainer(root, (pointer) => {

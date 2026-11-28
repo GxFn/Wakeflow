@@ -1,6 +1,4 @@
 import { readWakeflowConfigAuthoritySnapshot, failWakeflowConfigAuthority, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error } from "../../foundation/crypto/sha256.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { readStableRootResourceTree, StableResourceTreeReadError, } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
@@ -22,39 +20,21 @@ import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { admitRecordEvidenceResult, parseRecordEvidenceRequest, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, } from "./contract.js";
 import { deriveDemandCapacityBlockers, MANAGED_EVIDENCE_RECORD_EVENT_OCCUPANCY, deriveEvidenceEventIdentity, deriveEvidencePlanDigest, evidencePlanSummary, evidencePreviewNext, } from "./decide.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
-function parseDemandId(value) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "demand", "$request.demandId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("invalid-request", "demand-id", "$request.demandId", { cause: error });
-        }
-        throw error;
-    }
-}
 function envelopeOf(request) {
     if (request.mode === "recover") {
         return Object.freeze({
             root: request.root,
             mode: "recover",
             planDigest: null,
-            operationId: parseDemandId(request.demandId),
+            operationId: request.demandId,
         });
     }
-    let planDigest = null;
-    if (request.planDigest !== undefined) {
-        try {
-            planDigest = parseSha256Digest(request.planDigest, "$request.planDigest");
-        }
-        catch (error) {
-            if (error instanceof Sha256Error) {
-                fail("invalid-request", "plan-digest", "$request.planDigest", { cause: error });
-            }
-            throw error;
-        }
-    }
-    return Object.freeze({ root: request.root, mode: request.mode, planDigest, operationId: null });
+    return Object.freeze({
+        root: request.root,
+        mode: request.mode,
+        planDigest: request.planDigest ?? null,
+        operationId: null,
+    });
 }
 async function openContext(root, options) {
     try {
@@ -275,7 +255,7 @@ async function deriveDemandCapacityBlockersFor(context, demandId, plan) {
 async function planEvidence(context, input) {
     if (input.mode === "recover")
         fail("unexpected", "plan-mode", "$request.mode");
-    const demandId = parseDemandId(input.demandId);
+    const demandId = input.demandId;
     let preview;
     try {
         preview = await new ManagedEvidenceCapturePlanningService(context.root).preview(demandId, input.selection, {
@@ -356,7 +336,7 @@ async function replayRecorded(context, demandId, recorded) {
     });
 }
 async function applyEvidence(context, input, plan) {
-    const demandId = parseDemandId(input.demandId);
+    const demandId = input.demandId;
     if (plan.recorded !== null)
         return replayRecorded(context, demandId, plan.recorded);
     const identity = deriveEvidenceEventIdentity(plan.capturePlan.manifest.evidenceId);
@@ -398,8 +378,7 @@ function withEvidencePublicationLock(context, operation) {
         retryable: error.reason === "timeout",
     }), signalOptions(context.options.signal));
 }
-async function recoverEvidence(context, operationId) {
-    const demandId = parseDemandId(operationId);
+async function recoverEvidence(context, demandId) {
     let recovered;
     try {
         recovered = await new ManagedEvidencePublicationApplicationService(context.root).recover(demandId, { ...signalOptions(context.options.signal), writer: context.options.writer ?? null });

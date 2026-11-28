@@ -4,7 +4,6 @@ import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundat
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_ARCHIVE_MANIFEST_SCHEMA, } from "../../contracts/generated/governance/archive/demand-archive-manifest.generated.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { readDeterministicJsonFileOrNull } from "../../foundation/filesystem/deterministic-json-file.js";
@@ -159,13 +158,6 @@ function parseArchiveManifest(value, path = "$manifest") {
     }
     return Object.freeze(result.value);
 }
-/** 清单里的摘要与路径回到品牌类型，供计划与回执使用。 */
-export function manifestDigest(value, path = "$manifest") {
-    return parseSha256Digest(value, path);
-}
-export function manifestPath(value, path = "$manifest") {
-    return parsePortableResourcePath(value, path);
-}
 export function createArchiveManifest(basis) {
     const body = {
         kind: "WakeflowDemandArchiveManifest",
@@ -297,7 +289,10 @@ export async function sealDemandArchive(ledgerRoot, input, signal) {
             await retireDirectoryTreeCandidateDurably(ledgerRoot, candidate, signalOptions(signal));
             const raced = await existingArchive(ledgerRoot, input.demandId, archiveRef, payloadDigest, signal);
             if (raced === null)
-                fail("concurrency-conflict", "archive-raced", "$archive", { retryable: true });
+                fail("concurrency-conflict", "archive-raced", "$archive", {
+                    cause: error,
+                    retryable: true,
+                });
             return raced;
         }
     }
@@ -333,7 +328,10 @@ export async function findLatestDemandArchive(ledgerRoot, demandId, signal) {
         fail("precondition-failed", "archive-manifest-missing", "$archive");
     return Object.freeze({ archiveRef, manifest });
 }
-/** 读回归档负载：路径相对负载根，每个文件带摘要。 */
+/**
+ * 读回归档负载：路径相对负载根，每个文件带摘要。归档引用可以是续接计划里 Schema 层的文本：拼上负载目录之后
+ * 解析的那一次连同它一起核对（NFC、结构），这里是它被用来寻址的地方。
+ */
 export async function readArchivePayload(ledgerRoot, archiveRef, signal) {
     const payloadRef = parsePortableResourcePath(`${archiveRef}/${PAYLOAD_DIRECTORY_NAME}`, "$archive");
     const prefix = `${payloadRef}/`;

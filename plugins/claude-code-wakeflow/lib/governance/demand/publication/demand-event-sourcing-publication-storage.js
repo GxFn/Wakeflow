@@ -35,12 +35,12 @@ export function admitDemandPublicationResourceOperation(transaction, ref, recipe
 function mapPublicationReadError(error, path) {
     if (error instanceof StableFileReadError) {
         if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
-            fail("root-scope", "$root");
+            fail("root-scope", "$root", error);
         }
-        fail("conflict", path);
+        fail("conflict", path, error);
     }
     if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
-        fail("conflict", path);
+        fail("conflict", path, error);
     }
     throw error;
 }
@@ -50,7 +50,7 @@ export async function publicationNodeOrNull(root, ref) {
     }
     catch (error) {
         if (error instanceof RootedDirectoryError)
-            fail("root-scope", "$root");
+            fail("root-scope", "$root", error);
         throw error;
     }
 }
@@ -137,7 +137,7 @@ export async function readPublicationTransactionAt(root, ref, node, signal) {
     }
     catch (error) {
         if (error instanceof ModuleError)
-            fail("conflict", "$transaction");
+            fail("conflict", "$transaction", error);
         throw error;
     }
     return Object.freeze({ transaction, source: read });
@@ -162,11 +162,11 @@ export async function ensureExactPublicationTextFile(root, ref, text, maximumByt
             }
             else if (error instanceof DurableAtomicFileWriteError) {
                 if (error.reason === "capacity")
-                    fail("capacity", "$write");
+                    fail("capacity", "$write", error);
                 if (error.reason === "root-scope")
-                    fail("root-scope", "$root");
+                    fail("root-scope", "$root", error);
                 if (error.commitUncertain || error.reason === "stage-recovery-required") {
-                    fail("recovery-required", "$write");
+                    fail("recovery-required", "$write", error);
                 }
                 fail("operation-failure", "$write", error);
             }
@@ -215,7 +215,7 @@ export async function retirePublicationFile(root, transaction, ref, node, signal
     }
     catch (error) {
         if (error instanceof ExactRegularFileUnlinkError) {
-            fail("recovery-required", "$transaction");
+            fail("recovery-required", "$transaction", error);
         }
         throw error;
     }
@@ -245,8 +245,8 @@ export async function initializePublicationStorage(root, signal) {
     catch (error) {
         if (error instanceof WakeflowError) {
             if (error.reason === "active-layout-root-scope")
-                fail("root-scope", "$root");
-            fail("conflict", "$activeLayout");
+                fail("root-scope", "$root", error);
+            fail("conflict", "$activeLayout", error);
         }
         if (error instanceof DurableDirectoryMaterializationError) {
             fail("operation-failure", "$initialize", error);
@@ -268,7 +268,7 @@ export async function recoverPublicationTransactionStages(root, transactionRef, 
     }
     catch (error) {
         if (error instanceof DurableAtomicFileStageRecoveryError) {
-            fail("recovery-required", "$transaction/stage");
+            fail("recovery-required", "$transaction/stage", error);
         }
         throw error;
     }
@@ -299,7 +299,7 @@ export async function openDemandPublicationRoot(workspaceRoot, ref, expectedNode
             throw error;
         }
         if (error instanceof RootedDirectoryError) {
-            fail("conflict", "$demandRoot");
+            fail("conflict", "$demandRoot", error);
         }
         throw error;
     }

@@ -44,6 +44,7 @@ import {
   DemandFileEventStoreError,
 } from "../event-sourcing/demand-file-event-store.js";
 import {
+  DemandStageDirectoryError,
   DemandStageResidueError,
   retireDemandCacheStageResidue,
 } from "../event-sourcing/demand-stage-residue.js";
@@ -72,7 +73,8 @@ function mapStageError(error: unknown): never {
   if (error instanceof DemandEventSourcingPublicationServiceError) throw error;
   if (
     error instanceof DurableAtomicFileStageRecoveryError ||
-    error instanceof DemandStageResidueError
+    error instanceof DemandStageResidueError ||
+    error instanceof DemandStageDirectoryError
   ) {
     fail("recovery-required", "$stage");
   }

@@ -6,7 +6,6 @@ import type { DemandEventSourcingAggregate } from "./demand-event-sourcing-aggre
 import {
   computeDemandEventSourcingCommandDigest,
   type DemandEventSourcingCommand,
-  DemandEventSourcingDecisionError,
   decideDemandEventSourcingCommand,
   parseDemandEventSourcingCommand,
 } from "./demand-event-sourcing-decider.js";
@@ -16,7 +15,6 @@ import {
 } from "./demand-event-sourcing-repository.js";
 import {
   type DemandEventStreamCommit,
-  DemandEventStreamCommitError,
   type DemandEventStreamCommitWriter,
   prepareDemandEventStreamCommit,
 } from "./demand-event-stream-commit.js";
@@ -155,9 +153,7 @@ export async function executeDemandEventSourcingCommand(
   try {
     command = parseDemandEventSourcingCommand(commandValue);
   } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingDecisionError) {
-      fail("input", "$command", error);
-    }
+    if (error instanceof ModuleError) fail("input", "$command", error);
     throw error;
   }
   const commandDigest = computeDemandEventSourcingCommandDigest(command);
@@ -221,9 +217,7 @@ export async function executeDemandEventSourcingCommand(
   try {
     events = decideDemandEventSourcingCommand(current?.state ?? null, command);
   } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingDecisionError) {
-      fail("decision-rejected", "$command", error);
-    }
+    if (error instanceof ModuleError) fail("decision-rejected", "$command", error);
     throw error;
   }
   let prepared: ReturnType<typeof prepareDemandEventStreamCommit>;
@@ -238,9 +232,7 @@ export async function executeDemandEventSourcingCommand(
         : { writer: options.writer }),
     });
   } catch (error: unknown) {
-    if (error instanceof DemandEventStreamCommitError) {
-      fail("decision-rejected", "$command", error);
-    }
+    if (error instanceof ModuleError) fail("decision-rejected", "$command", error);
     throw error;
   }
   let receipt: Awaited<ReturnType<DemandEventSourcingRepository["appendPreparedCommit"]>>;

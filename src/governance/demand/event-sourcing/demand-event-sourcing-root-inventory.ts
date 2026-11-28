@@ -295,10 +295,11 @@ function stageDirectoryMembers(
   path: string,
 ) {
   try {
-    return classifyDemandStageDirectory(read.entries, DEMAND_FILE_EVENT_STORE_FILE_MODE).members;
+    return classifyDemandStageDirectory(read.entries, DEMAND_FILE_EVENT_STORE_FILE_MODE, path)
+      .members;
   } catch (error: unknown) {
     if (error instanceof DemandStageDirectoryError) {
-      fail(error.reason, `${path}/${error.index}`, error);
+      fail(error.reason, error.path, error);
     }
     throw error;
   }

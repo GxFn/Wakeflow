@@ -41,7 +41,6 @@ import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import { createDemandEventSourcingSnapshotResourceDeclaration } from "../demand-resource-catalog.js";
 import {
   DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF,
-  DemandEventSourcingPathError,
   demandEventSourcingSnapshotRef,
   parseDemandEventStreamCommitFileName,
 } from "./demand-event-sourcing-paths.js";
@@ -259,9 +258,7 @@ export class DemandFileEventSnapshotStore {
       try {
         parsed = parseDemandEventStreamCommitFileName(entry.name);
       } catch (error: unknown) {
-        if (error instanceof DemandEventSourcingPathError) {
-          fail("inventory", `$snapshots/${index}`, error);
-        }
+        if (error instanceof ModuleError) fail("inventory", `$snapshots/${index}`, error);
         throw error;
       }
       snapshotEntries.push(
@@ -353,7 +350,7 @@ export class DemandFileEventSnapshotStore {
       try {
         sequence = parseDemandEventStreamCommitFileName(entry.name).commitSequence;
       } catch (error: unknown) {
-        if (error instanceof DemandEventSourcingPathError) continue;
+        if (error instanceof ModuleError) continue;
         throw error;
       }
       if (sequence >= keepFromSequence || entry.node.kind !== "file") continue;

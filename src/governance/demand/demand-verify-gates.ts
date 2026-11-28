@@ -5,6 +5,7 @@ import {
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
@@ -16,10 +17,7 @@ import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import type { RequirementClaimStateSource } from "../ledger/requirement-board.js";
 import { inspectWorkClaim } from "../delivery/work-claims.js";
-import {
-  ManagedEvidenceManifestError,
-  parseManagedEvidenceManifest,
-} from "../evidence/managed-evidence-manifest.js";
+import { parseManagedEvidenceManifest } from "../evidence/managed-evidence-manifest.js";
 import {
   managedEvidenceManifestRef,
   managedEvidencePayloadRootRef,
@@ -206,7 +204,7 @@ async function evidencePayloadMismatch(
   try {
     manifest = parseManagedEvidenceManifest(value);
   } catch (error: unknown) {
-    if (error instanceof ManagedEvidenceManifestError) return `${evidenceId}:manifest`;
+    if (error instanceof ModuleError) return `${evidenceId}:manifest`;
     throw error;
   }
   const payloadRoot = managedEvidencePayloadRootRef(evidenceId);

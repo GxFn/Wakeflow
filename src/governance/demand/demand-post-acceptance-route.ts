@@ -2,6 +2,7 @@ import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durabl
 import { WAKEFLOW_TEST_TARGET_PHASE_RULES } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "./event-sourcing/demand-event-sourcing-root-authority.js";
 import {
   currentTestTargetsOf,
@@ -207,25 +208,12 @@ export interface DemandPostAcceptanceRoute {
 
 export type DemandPostAcceptanceRouteErrorReason = "relation";
 
-const ERROR_MESSAGES = {
-  relation: "Demand post-acceptance route sources are inconsistent.",
-} as const satisfies Readonly<Record<DemandPostAcceptanceRouteErrorReason, string>>;
-
 /** Accepted后路由无法由当前Authority与Review事实安全重建时的稳定错误。 */
-export class DemandPostAcceptanceRouteError extends Error {
-  override readonly name = "DemandPostAcceptanceRouteError";
-  readonly code = "wakeflow-demand-post-acceptance-route" as const;
-  readonly reason: DemandPostAcceptanceRouteErrorReason;
-
-  constructor(reason: DemandPostAcceptanceRouteErrorReason) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-  }
+export class DemandPostAcceptanceRouteError extends ModuleError<DemandPostAcceptanceRouteErrorReason> {
+  static override readonly code = "wakeflow-demand-post-acceptance-route";
 }
 
-function fail(reason: DemandPostAcceptanceRouteErrorReason): never {
-  throw new DemandPostAcceptanceRouteError(reason);
-}
+const fail: Fail<DemandPostAcceptanceRouteErrorReason> = failWith(DemandPostAcceptanceRouteError);
 
 function targetPhase(target: Readonly<DemandResultReviewTarget>): DemandTargetTaskState["phase"] {
   return target.status === "reported"
@@ -294,7 +282,7 @@ export function resolveDemandTestEnvironmentAuthority(
       source.record.documents.find((document) => document.memberRef === source.reference.memberRef)
         ?.digest
   ) {
-    fail("relation");
+    fail("relation", "$authority/testingDecision");
   }
   return source.reference;
 }
@@ -342,7 +330,7 @@ function nextStage(
   );
   if (loaded.authority.testingDecision.mode === "controller-only") {
     if (testTargets.length > 0 || state.pendingTestRetest !== undefined) {
-      fail("relation");
+      fail("relation", "$state/targetTasks");
     }
     return Object.freeze({
       status: "completion-preflight" as const,
@@ -351,7 +339,7 @@ function nextStage(
   }
   // 同一时间只有一个未终结的 test 目标；历史代际只能停在 test-product-defect。
   const openTestTargets = testTargets.filter((target) => target.phase !== "test-product-defect");
-  if (openTestTargets.length > 1) fail("relation");
+  if (openTestTargets.length > 1) fail("relation", "$state/targetTasks");
   const testTarget = openTestTargets[0];
   if (testTarget === undefined) {
     return closedTestStage(loaded, testTargets);
@@ -401,7 +389,7 @@ function closedTestStage(
 ): Readonly<DemandPostAcceptanceNextStage> {
   const pendingTestRetest = loaded.aggregate.state.pendingTestRetest;
   if (pendingTestRetest === undefined && testTargets.length !== 0) {
-    fail("relation");
+    fail("relation", "$state/pendingTestRetest");
   }
   return Object.freeze({
     status: "test-task-planning" as const,
@@ -531,7 +519,7 @@ function openTestStage(
       });
     case "test-product-defect":
       // 缺陷代际不是未终结目标；调用方已按 phase 过滤。
-      fail("relation");
+      fail("relation", "$state/targetTasks");
   }
 }
 
@@ -554,7 +542,7 @@ function routeBasis(
       (target, index) => target.targetTaskId !== snapshot.targets[index]?.targetTaskId,
     )
   ) {
-    fail("relation");
+    fail("relation", "$snapshot");
   }
   const acceptedTargets: Readonly<DemandPostAcceptanceAcceptedTarget>[] = [];
   const blockingTargets: Readonly<DemandPostAcceptanceBlockingTarget>[] = [];

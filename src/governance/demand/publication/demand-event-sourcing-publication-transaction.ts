@@ -20,7 +20,6 @@ import {
   Sha256Error,
 } from "../../../foundation/crypto/sha256.js";
 import {
-  DeterministicJsonDocumentError,
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
 } from "../../../foundation/data/deterministic-json-document.js";
@@ -389,15 +388,7 @@ export function renderDemandEventSourcingPublicationTransaction(
 export function parseDemandEventSourcingPublicationTransactionDocument(
   text: unknown,
 ): Readonly<DemandEventSourcingPublicationTransaction> {
-  let json: JsonValue;
-  try {
-    json = parseDeterministicJsonDocument(text, "$transaction");
-  } catch (error: unknown) {
-    if (error instanceof DeterministicJsonDocumentError) {
-      fail("representation", "$transaction", error);
-    }
-    throw error;
-  }
+  const json = parseDeterministicJsonDocument(text, "$transaction");
   const transaction = parseDemandEventSourcingPublicationTransaction(json);
   if (renderDemandEventSourcingPublicationTransaction(transaction) !== text) {
     fail("representation", "$transaction");

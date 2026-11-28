@@ -34,6 +34,7 @@ import {
   readStableFileDigest,
   StableFileReadError,
 } from "../../../foundation/filesystem/stable-file-read.js";
+import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { ownedByAnotherUser } from "../../../foundation/node/current-user.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../../tasking/task-package-projection-paths.js";
 import {
@@ -59,20 +60,9 @@ import {
 
 export type DemandStageDirectoryIssue = "tree-shape" | "node-policy" | "source-changed";
 
-/** 分类失败：`index` 是出问题的那一条在目录读取结果里的位置。 */
-export class DemandStageDirectoryError extends Error {
-  override readonly name = "DemandStageDirectoryError";
-  readonly reason: DemandStageDirectoryIssue;
-  readonly index: number;
-
-  constructor(reason: DemandStageDirectoryIssue, index: number, cause?: unknown) {
-    super(
-      "Demand stage directory holds an entry that is not a member or provable stage residue.",
-      cause === undefined ? undefined : { cause },
-    );
-    this.reason = reason;
-    this.index = index;
-  }
+/** 分类失败：位置是调用方给的目录位置加上出问题的那一条在目录读取结果里的下标。 */
+export class DemandStageDirectoryError extends ModuleError<DemandStageDirectoryIssue> {
+  static override readonly code = "wakeflow-demand-stage-directory";
 }
 
 export interface DemandStageResidueEntry {
@@ -89,9 +79,7 @@ export interface DemandStageDirectoryClassification {
   readonly residue: readonly Readonly<DemandStageResidueEntry>[];
 }
 
-function refuse(reason: DemandStageDirectoryIssue, index: number, cause?: unknown): never {
-  throw new DemandStageDirectoryError(reason, index, cause);
-}
+const refuse: Fail<DemandStageDirectoryIssue> = failWith(DemandStageDirectoryError);
 
 function privateFile(node: Readonly<FileNodeSnapshot>, fileMode: number): boolean {
   return (
@@ -110,21 +98,23 @@ function classifyStage(
   entry: Readonly<StableDirectoryEntry>,
   index: number,
   fileMode: number,
+  path: string,
 ): PendingResidue {
+  const entryPath = `${path}/${index}`;
   let address: Readonly<DurableAtomicFileStageAddress>;
   try {
     address = parseDurableAtomicFileStageFileName(entry.name);
   } catch (error: unknown) {
-    if (error instanceof DurableAtomicFileStageAddressError) refuse("tree-shape", index, error);
+    if (error instanceof DurableAtomicFileStageAddressError) refuse("tree-shape", entryPath, error);
     throw error;
   }
   const links = entry.node.linkCount;
   const linksAllowed = links === 1n || (links === 2n && address.operation === "create");
-  if (!privateFile(entry.node, fileMode) || !linksAllowed) refuse("node-policy", index);
+  if (!privateFile(entry.node, fileMode) || !linksAllowed) refuse("node-policy", entryPath);
   const owner = readDurableAtomicFileStageOwnerState(address, entry.node);
   // 写者还活着：一次写入正在落盘，稍后重来；所有者判断不出来的不放行。
-  if (owner === "active") refuse("source-changed", index);
-  if (owner === "unknown") refuse("tree-shape", index);
+  if (owner === "active") refuse("source-changed", entryPath);
+  if (owner === "unknown") refuse("tree-shape", entryPath);
   return { entry, index, address, member: null };
 }
 
@@ -153,31 +143,33 @@ function pairedStage(
  * - 成员：一个链接的照旧；两个链接的只在恰好有一个死的 `create` 暂存与它同节点、暂存名里的目标摘要
  *   与模式都对得上时放行。
  * - 两个链接的暂存在本目录里找不到它的成员，是 `node-policy`。
- * `entries` 的路径相对 Demand 根：写者与清点用的是同一个根，暂存名里的目标摘要才对得上。
+ * `entries` 的路径相对 Demand 根：写者与清点用的是同一个根，暂存名里的目标摘要才对得上。拒绝的位置是
+ * `path` 加上出问题的那一条的下标。
  */
 export function classifyDemandStageDirectory(
   entries: readonly Readonly<StableDirectoryEntry>[],
   fileMode: number,
+  path: string,
 ): Readonly<DemandStageDirectoryClassification> {
   const residue: PendingResidue[] = [];
   const members: { entry: Readonly<StableDirectoryEntry>; index: number }[] = [];
   entries.forEach((entry, index) => {
     if (hasDurableAtomicFileStagePrefix(entry.name)) {
-      residue.push(classifyStage(entry, index, fileMode));
+      residue.push(classifyStage(entry, index, fileMode, path));
     } else {
       members.push({ entry, index });
     }
   });
   for (const { entry, index } of members) {
-    if (!privateFile(entry.node, fileMode)) refuse("node-policy", index);
+    if (!privateFile(entry.node, fileMode)) refuse("node-policy", `${path}/${index}`);
     if (entry.node.linkCount === 1n) continue;
     const stage = entry.node.linkCount === 2n ? pairedStage(entry, residue) : null;
-    if (stage === null || stage.member !== null) refuse("node-policy", index);
+    if (stage === null || stage.member !== null) refuse("node-policy", `${path}/${index}`);
     stage.member = entry;
   }
   for (const stage of residue) {
     if (stage.entry.node.linkCount === 2n && stage.member === null) {
-      refuse("node-policy", stage.index);
+      refuse("node-policy", `${path}/${stage.index}`);
     }
   }
   return Object.freeze({
@@ -202,17 +194,15 @@ const DIRECTORY_MAXIMUM_ENTRIES = 16_384;
 
 export type DemandStageResidueErrorReason = "busy" | "directory" | "cleanup-required";
 
-export class DemandStageResidueError extends Error {
-  override readonly name = "DemandStageResidueError";
-  readonly reason: DemandStageResidueErrorReason;
+export class DemandStageResidueError extends ModuleError<DemandStageResidueErrorReason> {
+  static override readonly code = "wakeflow-demand-stage-residue";
+}
 
-  constructor(reason: DemandStageResidueErrorReason, cause?: unknown) {
-    super(
-      "Demand stage residue could not be inspected or retired.",
-      cause === undefined ? undefined : { cause },
-    );
-    this.reason = reason;
-  }
+const fail: Fail<DemandStageResidueErrorReason> = failWith(DemandStageResidueError);
+
+/** 暂存目录或其中一个资源在 Demand 根里的位置。 */
+function residuePath(ref: PortableResourcePath): string {
+  return `$demandRoot/${ref}`;
 }
 
 export interface DemandStageResidueObservation {
@@ -253,10 +243,7 @@ async function entriesOf(
     return listing?.entries ?? [];
   } catch (error: unknown) {
     if (error instanceof StableDirectoryReadError) {
-      throw new DemandStageResidueError(
-        error.reason === "source-changed" ? "busy" : "directory",
-        error,
-      );
+      fail(error.reason === "source-changed" ? "busy" : "directory", residuePath(directory), error);
     }
     throw error;
   }
@@ -336,7 +323,7 @@ async function inspectDirectoryResidue(
   // 链接）它就不动手。
   let classified: Readonly<DemandStageDirectoryClassification>;
   try {
-    classified = classifyDemandStageDirectory(listed, fileMode);
+    classified = classifyDemandStageDirectory(listed, fileMode, residuePath(directory));
   } catch (error: unknown) {
     if (!(error instanceof DemandStageDirectoryError)) throw error;
     return { entries, busy: error.reason === "source-changed", retirable: false };
@@ -382,7 +369,7 @@ async function unlinkExactly(
     await unlinkRegularFileExactly(root, ref, { expectedNode, ...signalOptions(signal) });
   } catch (error: unknown) {
     if (error instanceof ExactRegularFileUnlinkError) {
-      throw new DemandStageResidueError("cleanup-required", error);
+      fail("cleanup-required", residuePath(ref), error);
     }
     throw error;
   }
@@ -396,12 +383,12 @@ async function stageNodeAfterMemberUnlink(
   try {
     const current = (await root.inspectExistingResource(stage.entry.resourcePath, "$stage")).node;
     if (!sameFileNodeIdentity(current, stage.entry.node) || current.linkCount !== 1n) {
-      throw new DemandStageResidueError("cleanup-required");
+      fail("cleanup-required", residuePath(stage.entry.resourcePath));
     }
     return current;
   } catch (error: unknown) {
     if (error instanceof RootedDirectoryError) {
-      throw new DemandStageResidueError("cleanup-required", error);
+      fail("cleanup-required", residuePath(stage.entry.resourcePath), error);
     }
     throw error;
   }
@@ -418,15 +405,11 @@ async function retireCacheStageResidue(
   fileMode: number,
   signal: AbortSignal | undefined,
 ): Promise<number> {
-  let classified: Readonly<DemandStageDirectoryClassification>;
-  try {
-    classified = classifyDemandStageDirectory(await entriesOf(root, directory, signal), fileMode);
-  } catch (error: unknown) {
-    if (error instanceof DemandStageDirectoryError) {
-      throw new DemandStageResidueError("cleanup-required", error);
-    }
-    throw error;
-  }
+  const classified = classifyDemandStageDirectory(
+    await entriesOf(root, directory, signal),
+    fileMode,
+    residuePath(directory),
+  );
   for (const stage of classified.residue) {
     let stageNode = stage.entry.node;
     if (stage.member !== null) {
@@ -451,12 +434,12 @@ async function retireTaskPackageStageResidue(
       signalOptions(signal),
     );
     if (receipt.activeStageCount > 0 || receipt.unknownStageCount > 0) {
-      throw new DemandStageResidueError("cleanup-required");
+      fail("cleanup-required", residuePath(TASK_PACKAGE_PROJECTIONS_ROOT_REF));
     }
     return receipt.retiredStageCount;
   } catch (error: unknown) {
     if (error instanceof DurableAtomicFileStageRecoveryError) {
-      throw new DemandStageResidueError("cleanup-required", error);
+      fail("cleanup-required", residuePath(TASK_PACKAGE_PROJECTIONS_ROOT_REF), error);
     }
     throw error;
   }

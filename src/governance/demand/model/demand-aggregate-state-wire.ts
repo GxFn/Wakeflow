@@ -422,13 +422,14 @@ export function compareText(left: string, right: string): number {
 
 function parseManagedEvidenceSummaries(
   values: readonly NonNullable<DemandAggregateStateWire["managedEvidence"]>[number][],
+  base: string,
 ): readonly Readonly<DemandManagedEvidenceSummary>[] {
   const result: Readonly<DemandManagedEvidenceSummary>[] = [];
   let previousEvidenceId: string | undefined;
   for (let index = 0; index < values.length; index += 1) {
     const value = values[index];
-    if (value === undefined) fail("schema", `$/managedEvidence/${index}`);
-    const path = `$/managedEvidence/${index}`;
+    if (value === undefined) fail("schema", `${base}/managedEvidence/${index}`);
+    const path = `${base}/managedEvidence/${index}`;
     const evidenceId = parseId(value.evidenceId, "evidence", `${path}/evidenceId`);
     if (previousEvidenceId !== undefined && compareText(previousEvidenceId, evidenceId) >= 0) {
       fail("relation", path);
@@ -453,8 +454,9 @@ function parseManagedEvidenceSummaries(
 /** 待消费的复测记录只引用聚合内的历史 test 目标、其审查决定与缺陷修复授权。 */
 function parsePendingTestRetest(
   value: NonNullable<DemandAggregateStateWire["pendingTestRetest"]>,
+  base: string,
 ): Readonly<DemandPendingTestRetest> {
-  const path = "$/pendingTestRetest";
+  const path = `${base}/pendingTestRetest`;
   return Object.freeze({
     kind: "product-defect-retest" as const,
     previousTestTarget: Object.freeze({
@@ -1100,6 +1102,7 @@ function parseProductTargetTask(
 
 function parseTargetTasks(
   values: readonly TargetTaskWire[],
+  base: string,
 ): readonly Readonly<DemandTargetTaskState>[] {
   const result: Readonly<DemandTargetTaskState>[] = [];
   const packageIds = new Set<string>();
@@ -1108,8 +1111,8 @@ function parseTargetTasks(
   let previousTargetTaskId: string | undefined;
   for (let index = 0; index < values.length; index += 1) {
     const value = values[index];
-    if (value === undefined) fail("schema", `$/targetTasks/${index}`);
-    const path = `$/targetTasks/${index}`;
+    if (value === undefined) fail("schema", `${base}/targetTasks/${index}`);
+    const path = `${base}/targetTasks/${index}`;
     const targetTaskId = parseId(value.targetTaskId, "target-task", `${path}/targetTaskId`);
     const taskPackageId = parseId(value.taskPackageId, "task-package", `${path}/taskPackageId`);
     if (
@@ -1171,6 +1174,7 @@ function assertTargetRelations(
   targetTasks: readonly Readonly<DemandTargetTaskState>[],
   continuation: Readonly<DemandContinuationState> | undefined,
   pendingTestRetest: Readonly<DemandPendingTestRetest> | undefined,
+  base: string,
 ): void {
   const implementationTargets = targetTasks.filter((target) => target.workType !== "test");
   const liveImplementationTargets = implementationTargets.filter(
@@ -1186,14 +1190,14 @@ function assertTargetRelations(
       (liveImplementationTargets.length === 0 ||
         liveImplementationTargets.some((target) => target.phase !== "accepted")))
   ) {
-    fail("relation", "$/targetTasks");
+    fail("relation", `${base}/targetTasks`);
   }
   if (
     pendingTestRetest !== undefined &&
     (openTestTargets.length !== 0 ||
       !testTargets.some((target) => isRetestSource(target, pendingTestRetest)))
   ) {
-    fail("relation", "$/pendingTestRetest");
+    fail("relation", `${base}/pendingTestRetest`);
   }
   if (
     lifecycle === "completed" &&
@@ -1203,36 +1207,40 @@ function assertTargetRelations(
       (testTargets.length > 0 &&
         (openTestTargets.length !== 1 || openTestTargets[0]?.phase !== "test-accepted")))
   ) {
-    fail("relation", "$/lifecycle");
+    fail("relation", `${base}/lifecycle`);
   }
 }
 
-function normalizeState(wire: Readonly<DemandAggregateStateWire>): Readonly<DemandAggregateState> {
-  const targetTasks = parseTargetTasks(wire.targetTasks);
+/** `base` 是状态在外层记录里的位置（单独解析时是 `$`）；每个拒绝的位置都接在它后面。 */
+function normalizeState(
+  wire: Readonly<DemandAggregateStateWire>,
+  base: string,
+): Readonly<DemandAggregateState> {
+  const targetTasks = parseTargetTasks(wire.targetTasks, base);
   const managedEvidence =
     wire.managedEvidence === undefined
       ? undefined
-      : parseManagedEvidenceSummaries(wire.managedEvidence);
+      : parseManagedEvidenceSummaries(wire.managedEvidence, base);
   const pendingTestRetest =
     wire.pendingTestRetest === undefined
       ? undefined
-      : parsePendingTestRetest(wire.pendingTestRetest);
+      : parsePendingTestRetest(wire.pendingTestRetest, base);
   const awaitingDecision =
     wire.awaitingDecision === undefined
       ? undefined
-      : parseAwaitingDecision(wire.awaitingDecision, wire.lifecycle);
+      : parseAwaitingDecision(wire.awaitingDecision, wire.lifecycle, base);
   const continuation =
     wire.continuation === undefined
       ? undefined
-      : parseContinuationState(wire.continuation, targetTasks);
+      : parseContinuationState(wire.continuation, targetTasks, base);
   const supplements =
-    wire.supplements === undefined ? undefined : parseSupplementPackages(wire.supplements);
-  assertTargetRelations(wire.lifecycle, targetTasks, continuation, pendingTestRetest);
+    wire.supplements === undefined ? undefined : parseSupplementPackages(wire.supplements, base);
+  assertTargetRelations(wire.lifecycle, targetTasks, continuation, pendingTestRetest, base);
   return Object.freeze({
     artifactKind: DEMAND_AGGREGATE_STATE_ARTIFACT_KIND,
     schemaVersion: DEMAND_AGGREGATE_STATE_SCHEMA_VERSION,
-    demandId: parseId(wire.demandId, "demand", "$/demandId"),
-    authorityDigest: parseDigest(wire.authorityDigest, "$/authorityDigest"),
+    demandId: parseId(wire.demandId, "demand", `${base}/demandId`),
+    authorityDigest: parseDigest(wire.authorityDigest, `${base}/authorityDigest`),
     lifecycle: wire.lifecycle,
     targetTasks,
     ...(managedEvidence === undefined ? {} : { managedEvidence }),
@@ -1246,6 +1254,7 @@ function normalizeState(wire: Readonly<DemandAggregateStateWire>): Readonly<Dema
 /** 并入的 supplement 包不重复：同一个包、同一份记录只并入一次。 */
 function parseSupplementPackages(
   value: NonNullable<DemandAggregateStateWire["supplements"]>,
+  base: string,
 ): readonly Readonly<DemandSupplementPackage>[] {
   const parsed = value.map((entry, index) => {
     try {
@@ -1261,7 +1270,7 @@ function parseSupplementPackages(
       });
     } catch (error: unknown) {
       if (error instanceof RequirementLineageError)
-        fail("relation", `$/supplements/${index}`, error);
+        fail("relation", `${base}/supplements/${index}`, error);
       throw error;
     }
   });
@@ -1269,7 +1278,7 @@ function parseSupplementPackages(
     new Set(parsed.map((entry) => entry.requirementId)).size !== parsed.length ||
     new Set(parsed.map((entry) => entry.recordDigest)).size !== parsed.length
   ) {
-    fail("relation", "$/supplements");
+    fail("relation", `${base}/supplements`);
   }
   return Object.freeze(parsed);
 }
@@ -1278,14 +1287,16 @@ function parseSupplementPackages(
 function parseAwaitingDecision(
   value: NonNullable<DemandAggregateStateWire["awaitingDecision"]>,
   lifecycle: DemandLifecycle,
+  base: string,
 ): Readonly<DemandAwaitingDecision> {
-  if (lifecycle !== "active") fail("relation", "$/awaitingDecision");
+  const path = `${base}/awaitingDecision`;
+  if (lifecycle !== "active") fail("relation", path);
   const escalationEventId = parseId(
     value.escalationEventId,
     "demand-event",
-    "$/awaitingDecision/escalationEventId",
+    `${path}/escalationEventId`,
   );
-  parseId(value.source.targetTaskId, "target-task", "$/awaitingDecision/source/targetTaskId");
+  parseId(value.source.targetTaskId, "target-task", `${path}/source/targetTaskId`);
   return Object.freeze({
     escalationEventId,
     issue: value.issue,
@@ -1297,7 +1308,9 @@ function parseAwaitingDecision(
 function parseContinuationState(
   value: NonNullable<DemandAggregateStateWire["continuation"]>,
   targetTasks: readonly Readonly<DemandTargetTaskState>[],
+  base: string,
 ): Readonly<DemandContinuationState> {
+  const path = `${base}/continuation`;
   const historical = value.historicalTestTargetIds;
   if (
     historical?.some((targetTaskId) => {
@@ -1308,10 +1321,10 @@ function parseContinuationState(
       );
     })
   ) {
-    fail("relation", "$/continuation/historicalTestTargetIds");
+    fail("relation", `${path}/historicalTestTargetIds`);
   }
   return Object.freeze({
-    eventId: parseId(value.eventId, "demand-event", "$/continuation/eventId"),
+    eventId: parseId(value.eventId, "demand-event", `${path}/eventId`),
     kind: value.kind,
     planningRequired: value.planningRequired,
     ...(historical === undefined
@@ -1319,28 +1332,32 @@ function parseContinuationState(
       : {
           historicalTestTargetIds: Object.freeze(
             historical.map((targetTaskId, index) =>
-              parseId(
-                targetTaskId,
-                "target-task",
-                `$/continuation/historicalTestTargetIds/${index}`,
-              ),
+              parseId(targetTaskId, "target-task", `${path}/historicalTestTargetIds/${index}`),
             ),
           ),
         }),
   });
 }
 
-export function parseDemandAggregateState(value: unknown): Readonly<DemandAggregateState> {
+/**
+ * `errorPath` 是状态在外层记录里的位置（聚合里的 `$/state`）：拒绝的位置都接在它后面。单独解析时不给，
+ * 位置照旧相对状态本身（JSON 准入的根是 `$state`）。
+ */
+export function parseDemandAggregateState(
+  value: unknown,
+  errorPath?: string,
+): Readonly<DemandAggregateState> {
   let json: JsonValue;
   try {
-    json = parseJsonValue(value, "$state");
+    json = parseJsonValue(value, errorPath ?? "$state");
   } catch (error: unknown) {
     if (error instanceof JsonValueError) fail("json", error.path, error);
     throw error;
   }
+  const base = errorPath ?? "$";
   const result = validateWire(json);
-  if (!result.ok) fail("schema", result.path);
-  return normalizeState(result.value);
+  if (!result.ok) fail("schema", `${base}${result.path.slice(1)}`);
+  return normalizeState(result.value, base);
 }
 
 /** `publication.demand-published.v1` 唯一允许创建的初始业务状态。 */

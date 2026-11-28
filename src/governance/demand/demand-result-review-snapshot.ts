@@ -1,6 +1,7 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import {
   type AuditedDemandTargetResultHistory,
@@ -142,28 +143,12 @@ export type DemandResultReviewSnapshotErrorReason =
   | "relation"
   | "operation-failure";
 
-const ERROR_MESSAGES = {
-  input: "Demand Result Review Snapshot input is invalid.",
-  stream: "Demand Result Review Snapshot event stream is invalid.",
-  relation: "Demand Result Review Snapshot sources are inconsistent.",
-  "operation-failure": "Demand Result Review Snapshot failed.",
-} as const satisfies Readonly<Record<DemandResultReviewSnapshotErrorReason, string>>;
-
 /** 结果审查读模型无法由当前Event Stream安全重建时的稳定错误。 */
-export class DemandResultReviewSnapshotError extends Error {
-  override readonly name = "DemandResultReviewSnapshotError";
-  readonly code = "wakeflow-demand-result-review-snapshot" as const;
-  readonly reason: DemandResultReviewSnapshotErrorReason;
-
-  constructor(reason: DemandResultReviewSnapshotErrorReason, options?: ErrorOptions) {
-    super(ERROR_MESSAGES[reason], options);
-    this.reason = reason;
-  }
+export class DemandResultReviewSnapshotError extends ModuleError<DemandResultReviewSnapshotErrorReason> {
+  static override readonly code = "wakeflow-demand-result-review-snapshot";
 }
 
-function fail(reason: DemandResultReviewSnapshotErrorReason, cause?: unknown): never {
-  throw new DemandResultReviewSnapshotError(reason, cause === undefined ? undefined : { cause });
-}
+const fail: Fail<DemandResultReviewSnapshotErrorReason> = failWith(DemandResultReviewSnapshotError);
 
 function lexicalCompare(left: string, right: string): -1 | 0 | 1 {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -256,7 +241,7 @@ function reproduceDecidedReviewUnitDigest(
         entry.decision.anchorEvidence !== null,
     )
   ) {
-    fail("relation");
+    fail("relation", "$targets");
   }
   const preAnchorEvidenceBasis = {
     ...basis,
@@ -271,7 +256,7 @@ function reproduceDecidedReviewUnitDigest(
     })),
   };
   if (computeCanonicalJsonSha256Digest(preAnchorEvidenceBasis) !== stored) {
-    fail("relation");
+    fail("relation", "$targets");
   }
   return stored;
 }
@@ -352,7 +337,7 @@ function buildTargets(
           taskPackageSource.taskPackage.assignment.repositoryId !== target.repositoryId)) ||
       (taskPackageSource.taskPackage.workType === "test" && target.workType !== "test")
     ) {
-      fail("relation");
+      fail("relation", "$targets");
     }
     if (!isResultBearingTarget(target)) {
       return Object.freeze({
@@ -379,7 +364,7 @@ function buildTargets(
       targetResultSource.result.taskPackage.digest !== target.taskPackageDigest ||
       targetResultSource.result.resultDigest !== target.currentDelivery.targetResult.resultDigest
     ) {
-      fail("relation");
+      fail("relation", "$targets");
     }
     if (target.phase === "result-reported" || target.phase === "test-result-reported") {
       const reportedBasis = reportedTargetBasis(
@@ -409,7 +394,7 @@ function buildTargets(
       decisionSource.decision.decisionDigest !==
         target.currentDelivery.reviewDecision.decisionDigest
     ) {
-      fail("relation");
+      fail("relation", "$targets");
     }
     const reportedBasis = reportedTargetBasis(
       target.targetTaskId,
@@ -486,11 +471,11 @@ export async function readDemandResultReviewSnapshot(
     );
   } catch (error: unknown) {
     if (error instanceof DemandEventSourcingRepositoryError) {
-      if (error.reason === "input") fail("input");
+      if (error.reason === "input") fail("input", "$eventStream");
       if (error.reason === "stream" || error.reason === "not-found") {
-        fail("stream");
+        fail("stream", "$eventStream");
       }
-      fail("operation-failure", error);
+      fail("operation-failure", "$eventStream", error);
     }
     throw error;
   }
@@ -521,13 +506,15 @@ export async function readArchivedDemandResultReviewSnapshot(
     sources = DemandEventSourcingRepository.auditTargetResultHistoryOfCommits(read.commits);
   } catch (error: unknown) {
     if (error instanceof DemandFileEventStoreError) {
-      if (error.reason === "input") fail("input");
-      if (ARCHIVED_STREAM_FAILURES.has(error.reason)) fail("stream");
-      fail("operation-failure", error);
+      if (error.reason === "input") fail("input", "$eventStream");
+      if (ARCHIVED_STREAM_FAILURES.has(error.reason)) fail("stream", "$eventStream");
+      fail("operation-failure", "$eventStream", error);
     }
     if (error instanceof DemandEventSourcingRepositoryError) {
-      if (error.reason === "stream" || error.reason === "not-found") fail("stream");
-      fail("operation-failure", error);
+      if (error.reason === "stream" || error.reason === "not-found") {
+        fail("stream", "$eventStream");
+      }
+      fail("operation-failure", "$eventStream", error);
     }
     throw error;
   }

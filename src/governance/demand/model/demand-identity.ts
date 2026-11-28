@@ -36,7 +36,6 @@ import {
 } from "../../../foundation/time/wall-clock.js";
 import {
   parseRequirementLineageReference,
-  RequirementLineageError,
   type RequirementLineageReference,
 } from "../../ledger/requirement-lineage.js";
 
@@ -147,7 +146,7 @@ function normalizeWire(wire: Readonly<DemandIdentityWire>): Readonly<DemandIdent
   try {
     source = parseRequirementLineageReference(wire.source);
   } catch (error: unknown) {
-    if (error instanceof RequirementLineageError) fail("source", "$/source", error);
+    if (error instanceof ModuleError) fail("source", "$/source", error);
     throw error;
   }
   let createdAt: UtcInstant;

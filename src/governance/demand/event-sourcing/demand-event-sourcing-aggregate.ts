@@ -1,41 +1,24 @@
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../../contracts/identity/wakeflow-durable-id.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../../foundation/crypto/sha256.js";
-import {
-  PassiveOwnDataError,
-  parsePlainRecord,
-} from "../../../foundation/data/passive-own-data.js";
+import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
+import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import {
   computeDemandAggregateStateDigest,
   type DemandAggregateState,
-  DemandAggregateStateError,
   parseDemandAggregateState,
 } from "../model/demand-aggregate-state.js";
-import {
-  assertSupportedDemandEventSourcingStateModelVersion,
-  DemandEventSourcingStateVersionError,
-} from "./demand-event-sourcing-state-version.js";
+import { assertSupportedDemandEventSourcingStateModelVersion } from "./demand-event-sourcing-state-version.js";
 import {
   computeDemandEventSourcingStoredEventDigest,
   type DemandEventSourcingStoredEvent,
-  DemandEventSourcingStoredEventError,
   parseDemandEventSourcingStoredEvent,
 } from "./demand-event-sourcing-stored-event.js";
-import {
-  DemandEventSourcingUpcasterError,
-  upcastDemandEventSourcingStoredEvent,
-} from "./demand-event-sourcing-upcaster.js";
+import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
 import {
   type DemandEventCommitSequence,
-  DemandEventStreamPositionError,
   type DemandEventStreamRevision,
   parseDemandEventCommitSequence,
   parseDemandEventStreamRevision,
@@ -69,7 +52,7 @@ export type DemandEventSourcingAggregateErrorReason =
   | "state"
   | "relation";
 
-export class DemandEventSourcingAggregateError extends ModuleError<DemandEventSourcingAggregateErrorReason> {
+class DemandEventSourcingAggregateError extends ModuleError<DemandEventSourcingAggregateErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-aggregate";
 }
 
@@ -88,107 +71,36 @@ const FIELDS = Object.freeze([
   "streamRevision",
 ] as const);
 
-function parseDigest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
-}
-
-function parseAggregateDemandId(value: unknown): WakeflowDurableId<"demand"> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, "demand", "$/demandId");
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) {
-      fail("identifier", "$/demandId", error);
-    }
-    throw error;
-  }
-}
-
-/** 聚合的最后一个事件：先按存储形状解析，再确认它的状态模型版本受支持、事件本身升级得上来。 */
+/**
+ * 聚合的最后一个事件：先按存储形状解析，再确认它的状态模型版本受支持、事件本身升级得上来。各下层错误
+ * 自己说出位置；存储形状的位置接在 `$/lastEvent` 之后。
+ */
 function parseAggregateLastEvent(value: unknown): Readonly<DemandEventSourcingStoredEvent> {
-  let lastEvent: Readonly<DemandEventSourcingStoredEvent>;
-  try {
-    lastEvent = parseDemandEventSourcingStoredEvent(value);
-  } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingStoredEventError) {
-      fail("event", "$/lastEvent", error);
-    }
-    throw error;
-  }
-  try {
-    assertSupportedDemandEventSourcingStateModelVersion(
-      lastEvent.resultingStateModelVersion,
-      "$/lastEvent/resultingStateModelVersion",
-    );
-    upcastDemandEventSourcingStoredEvent(lastEvent);
-  } catch (error: unknown) {
-    if (
-      error instanceof DemandEventSourcingStateVersionError ||
-      error instanceof DemandEventSourcingUpcasterError
-    ) {
-      fail("version", "$/lastEvent", error);
-    }
-    throw error;
-  }
+  const lastEvent = parseDemandEventSourcingStoredEvent(value, "$/lastEvent");
+  assertSupportedDemandEventSourcingStateModelVersion(
+    lastEvent.resultingStateModelVersion,
+    "$/lastEvent/resultingStateModelVersion",
+  );
+  upcastDemandEventSourcingStoredEvent(lastEvent);
   return lastEvent;
-}
-
-function parseAggregateState(value: unknown): Readonly<DemandAggregateState> {
-  try {
-    return parseDemandAggregateState(value);
-  } catch (error: unknown) {
-    if (error instanceof DemandAggregateStateError) fail("state", "$/state", error);
-    throw error;
-  }
-}
-
-function parseAggregatePosition(record: Readonly<Record<string, unknown>>): Readonly<{
-  streamRevision: DemandEventStreamRevision;
-  commitSequence: DemandEventCommitSequence;
-}> {
-  try {
-    const streamRevision = parseDemandEventStreamRevision(
-      record.streamRevision,
-      "$/streamRevision",
-    );
-    const commitSequence = parseDemandEventCommitSequence(
-      record.commitSequence,
-      "$/commitSequence",
-    );
-    return { streamRevision, commitSequence };
-  } catch (error: unknown) {
-    if (error instanceof DemandEventStreamPositionError) {
-      fail("position", error.path, error);
-    }
-    throw error;
-  }
 }
 
 /** 对进程内聚合游标和状态事实执行完整的防御性复验。 */
 export function parseDemandEventSourcingAggregate(
   value: unknown,
 ): Readonly<DemandEventSourcingAggregate> {
-  let record: Readonly<Record<string, unknown>>;
-  try {
-    record = parsePlainRecord(value, "$aggregate");
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("input", "$aggregate", error);
-    throw error;
-  }
+  const record = parsePlainRecord(value, "$aggregate");
   const keys = Object.keys(record).sort();
   if (keys.length !== FIELDS.length || keys.some((key, index) => key !== FIELDS[index])) {
     fail("input", "$aggregate");
   }
-  const demandId = parseAggregateDemandId(record.demandId);
+  const demandId = parseWakeflowDurableIdOfKind(record.demandId, "demand", "$/demandId");
   const lastEvent = parseAggregateLastEvent(record.lastEvent);
-  const state = parseAggregateState(record.state);
-  const { streamRevision, commitSequence } = parseAggregatePosition(record);
-  const lastEventDigest = parseDigest(record.lastEventDigest, "$/lastEventDigest");
-  const stateDigest = parseDigest(record.stateDigest, "$/stateDigest");
+  const state = parseDemandAggregateState(record.state, "$/state");
+  const streamRevision = parseDemandEventStreamRevision(record.streamRevision, "$/streamRevision");
+  const commitSequence = parseDemandEventCommitSequence(record.commitSequence, "$/commitSequence");
+  const lastEventDigest = parseSha256Digest(record.lastEventDigest, "$/lastEventDigest");
+  const stateDigest = parseSha256Digest(record.stateDigest, "$/stateDigest");
   if (
     commitSequence > streamRevision ||
     lastEvent.demandId !== demandId ||
@@ -204,7 +116,7 @@ export function parseDemandEventSourcingAggregate(
     demandId,
     commitSequence,
     streamRevision,
-    lastCommitDigest: parseDigest(record.lastCommitDigest, "$/lastCommitDigest"),
+    lastCommitDigest: parseSha256Digest(record.lastCommitDigest, "$/lastCommitDigest"),
     lastEvent,
     lastEventDigest,
     state,

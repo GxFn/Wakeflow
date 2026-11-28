@@ -383,9 +383,10 @@ export class TaskPackageProjectionStore {
         signal,
       );
     } catch (error: unknown) {
+      // 刚写出的投影读不回来，不论哪一层失败，写入是否落定都不确定。
       if (
         disposition === "created" &&
-        (error instanceof TaskPackageProjectionStoreError || error instanceof OperationAbortedError)
+        (error instanceof ModuleError || error instanceof OperationAbortedError)
       ) {
         fail("commit-uncertain", "$projection", error);
       }

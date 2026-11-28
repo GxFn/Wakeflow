@@ -32,12 +32,10 @@ import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/run
 import {
   computeDemandAggregateStateDigest,
   type DemandAggregateState,
-  DemandAggregateStateError,
   parseDemandAggregateState,
 } from "../model/demand-aggregate-state.js";
 import {
   type DemandEventSourcingAggregate,
-  DemandEventSourcingAggregateError,
   parseDemandEventSourcingAggregate,
 } from "./demand-event-sourcing-aggregate.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
@@ -147,7 +145,7 @@ export function parseDemandEventSourcingSnapshot(
   try {
     state = parseDemandAggregateState(wire.state);
   } catch (error: unknown) {
-    if (error instanceof DemandAggregateStateError) fail("state", "$/state", error);
+    if (error instanceof ModuleError) fail("state", "$/state", error);
     throw error;
   }
   const stateDigest = parseDigest(wire.stateDigest, "$/stateDigest");
@@ -237,9 +235,7 @@ export function restoreDemandEventSourcingSnapshot(
       stateDigest: snapshot.stateDigest,
     });
   } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingAggregateError) {
-      fail("mismatch", "$snapshot", error);
-    }
+    if (error instanceof ModuleError) fail("mismatch", "$snapshot", error);
     throw error;
   }
 }

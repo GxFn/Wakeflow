@@ -1,5 +1,6 @@
 import nodePath from "node:path";
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
+import { ModuleError } from "../../../foundation/error/module-error.js";
 import {
   type DeterministicJsonFileResult,
   readDeterministicJsonFile,
@@ -71,7 +72,6 @@ import {
 } from "./demand-event-sourcing-publication-contract.js";
 import {
   type DemandEventSourcingPublicationTransaction,
-  DemandEventSourcingPublicationTransactionError,
   parseDemandEventSourcingPublicationTransactionDocument,
   renderDemandEventSourcingPublicationTransaction,
 } from "./demand-event-sourcing-publication-transaction.js";
@@ -206,6 +206,7 @@ async function markerPairedWithDeadStage(
       const { residue } = classifyDemandStageDirectory(
         listing.entries,
         DEMAND_EVENT_SOURCING_PUBLICATION_FILE_MODE,
+        "$transactions",
       );
       return residue.some(
         (stage) =>
@@ -244,9 +245,7 @@ export async function readPublicationTransactionAt(
   try {
     transaction = parseDemandEventSourcingPublicationTransactionDocument(read.text);
   } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingPublicationTransactionError) {
-      fail("conflict", "$transaction");
-    }
+    if (error instanceof ModuleError) fail("conflict", "$transaction");
     throw error;
   }
   return Object.freeze({ transaction, source: read });

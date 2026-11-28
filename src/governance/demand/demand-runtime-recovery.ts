@@ -25,6 +25,7 @@ import {
   DemandFileEventStoreError,
 } from "./event-sourcing/demand-file-event-store.js";
 import {
+  DemandStageDirectoryError,
   DemandStageResidueError,
   inspectDemandStageResidue,
   retireDemandStageResidue,
@@ -242,7 +243,9 @@ async function retireStageResidue(
   try {
     return await retireDemandStageResidue(root, DEMAND_FILE_EVENT_STORE_FILE_MODE, options);
   } catch (error: unknown) {
-    if (!(error instanceof DemandStageResidueError)) throw error;
+    if (!(error instanceof DemandStageResidueError || error instanceof DemandStageDirectoryError)) {
+      throw error;
+    }
     fail("precondition-failed", "recovery-plan-drift", "$planDigest", { cause: error });
   }
 }

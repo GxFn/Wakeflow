@@ -4,7 +4,7 @@ import {
   WakeflowConfigAuthoritySnapshotError,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
-import { ownString } from "../../foundation/data/own-string.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   sameFileNodeIdentity,
   sameFileNodeSnapshot,
@@ -15,12 +15,8 @@ import {
   RootedDirectoryError,
 } from "../../foundation/filesystem/rooted-directory.js";
 import { fail as failWakeflow } from "../../kernel/error.js";
+import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
 import {
-  LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
-} from "../ledger/ledger-authority-store.js";
-import {
-  DemandEventSourcingRootAuthorityError,
   type LoadedDemandEventSourcingRootAuthority,
   loadDemandEventSourcingRootAuthority,
 } from "./event-sourcing/demand-event-sourcing-root-authority.js";
@@ -48,40 +44,14 @@ export type DemandOperationAuthorityContextErrorReason =
   | "demand-authority"
   | "stale-config";
 
-const ERROR_MESSAGES = {
-  root: "Demand operation root could not be held safely.",
-  config: "Demand operation Config authority is invalid.",
-  "demand-authority": "Demand operation authority is invalid.",
-  "stale-config": "Demand operation Config authority changed.",
-} as const satisfies Readonly<Record<DemandOperationAuthorityContextErrorReason, string>>;
-
 /** 通用Demand操作上下文无法安全打开、保持或关闭时的稳定错误。 */
-export class DemandOperationAuthorityContextError extends Error {
-  override readonly name = "DemandOperationAuthorityContextError";
-  readonly code = "wakeflow-demand-operation-authority-context" as const;
-  readonly reason: DemandOperationAuthorityContextErrorReason;
-  readonly causeCode: string | null;
-  readonly causeReason: string | null;
-
-  constructor(
-    reason: DemandOperationAuthorityContextErrorReason,
-    causeCode: string | null = null,
-    causeReason: string | null = null,
-  ) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-    this.causeCode = causeCode;
-    this.causeReason = causeReason;
-  }
+export class DemandOperationAuthorityContextError extends ModuleError<DemandOperationAuthorityContextErrorReason> {
+  static override readonly code = "wakeflow-demand-operation-authority-context";
 }
 
-function fail(reason: DemandOperationAuthorityContextErrorReason, cause?: unknown): never {
-  throw new DemandOperationAuthorityContextError(
-    reason,
-    ownString(cause, "code"),
-    ownString(cause, "reason"),
-  );
-}
+const fail: Fail<DemandOperationAuthorityContextErrorReason> = failWith(
+  DemandOperationAuthorityContextError,
+);
 
 /** 从Workspace root安全打开一个已发布Demand的私有根目录。 */
 export async function openDemandOperationRoot(
@@ -95,10 +65,10 @@ export async function openDemandOperationRoot(
       "$demandRoot",
     );
   } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) fail("root", error);
+    if (error instanceof RootedDirectoryError) fail("root", "$demandRoot", error);
     throw error;
   }
-  if (!isPrivateDirectory(observation.node)) fail("root");
+  if (!isPrivateDirectory(observation.node)) fail("root", "$demandRoot");
   let demandRoot: RootedDirectory | undefined;
   try {
     demandRoot = await RootedDirectory.open(
@@ -108,7 +78,7 @@ export async function openDemandOperationRoot(
       { durability: workspaceRoot.durability },
     );
     const current = await demandRoot.assertCurrent("$demandRoot");
-    if (!sameFileNodeIdentity(observation.node, current)) fail("root");
+    if (!sameFileNodeIdentity(observation.node, current)) fail("root", "$demandRoot");
     return demandRoot;
   } catch (error: unknown) {
     if (demandRoot !== undefined) {
@@ -119,7 +89,7 @@ export async function openDemandOperationRoot(
       }
     }
     if (error instanceof DemandOperationAuthorityContextError) throw error;
-    if (error instanceof RootedDirectoryError) fail("root", error);
+    if (error instanceof RootedDirectoryError) fail("root", "$demandRoot", error);
     throw error;
   }
 }
@@ -129,7 +99,7 @@ export async function closeDemandOperationRoot(root: RootedDirectory): Promise<v
   try {
     await root.close();
   } catch (error: unknown) {
-    fail("root", error);
+    fail("root", "$demandRoot", error);
   }
 }
 
@@ -146,7 +116,7 @@ async function openDemandAuthorityContext(
     );
   } catch (error: unknown) {
     if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      fail("config", error);
+      fail("config", "$config", error);
     }
     throw error;
   }
@@ -180,13 +150,9 @@ async function openDemandAuthorityContext(
       }
     }
     if (error instanceof DemandOperationAuthorityContextError) throw error;
-    if (error instanceof RootedDirectoryError) fail("root", error);
-    if (
-      error instanceof DemandEventSourcingRootAuthorityError ||
-      error instanceof LedgerAuthorityStoreError
-    ) {
-      fail("demand-authority", error);
-    }
+    if (error instanceof RootedDirectoryError) fail("root", error.path, error);
+    // 其余模块失败都出自加载这个 Demand 的权威（清点、身份、权威、Ledger、事件流），对调用方是同一件事。
+    if (error instanceof ModuleError) fail("demand-authority", "$demandRoot", error);
     throw error;
   }
 }
@@ -219,18 +185,18 @@ export async function openDemandReadAuthorityContext(
 export async function closeDemandOperationAuthorityContext(
   context: Readonly<DemandOperationAuthorityContext>,
 ): Promise<void> {
-  let failure: unknown;
+  let failure: { readonly path: string; readonly error: unknown } | undefined;
   try {
     await context.demandRoot.close();
   } catch (error: unknown) {
-    failure = error;
+    failure = { path: "$demandRoot", error };
   }
   try {
     await context.ledgerRoot.close();
   } catch (error: unknown) {
-    if (failure === undefined) failure = error;
+    if (failure === undefined) failure = { path: "$ledgerRoot", error };
   }
-  if (failure !== undefined) fail("root", failure);
+  if (failure !== undefined) fail("root", failure.path, failure.error);
 }
 
 /** Apply提交前复验同一Config字节与物理节点仍是Preview读取的权威。 */
@@ -247,7 +213,7 @@ export async function assertDemandOperationConfigCurrent(
     );
   } catch (error: unknown) {
     if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      fail("config", error);
+      fail("config", "$config", error);
     }
     throw error;
   }
@@ -256,7 +222,7 @@ export async function assertDemandOperationConfigCurrent(
     current.source.digest !== expected.source.digest ||
     !sameFileNodeSnapshot(current.source.node, expected.source.node)
   ) {
-    fail("stale-config");
+    fail("stale-config", "$config");
   }
 }
 

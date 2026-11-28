@@ -1,3 +1,4 @@
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   parseTargetResult,
   type TargetResult,
@@ -31,31 +32,17 @@ export type TargetDeliveryProductDefectRemediationContextErrorReason =
   | "result"
   | "relation";
 
-const ERROR_MESSAGES = {
-  authorization:
-    "Target Delivery product-defect remediation context requires a valid Controller Authorization.",
-  result:
-    "Target Delivery product-defect remediation context requires a valid previous product TargetResult.",
-  relation:
-    "Target Delivery product-defect remediation Authorization and previous Result are inconsistent.",
-} as const satisfies Readonly<
-  Record<TargetDeliveryProductDefectRemediationContextErrorReason, string>
->;
-
-export class TargetDeliveryProductDefectRemediationContextError extends Error {
-  override readonly name = "TargetDeliveryProductDefectRemediationContextError";
-  readonly code = "wakeflow-target-delivery-product-defect-remediation-context" as const;
-  readonly reason: TargetDeliveryProductDefectRemediationContextErrorReason;
-
-  constructor(reason: TargetDeliveryProductDefectRemediationContextErrorReason) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-  }
+/**
+ * 位置是来源的名字（`$authorization`、`$previousResult`），不是 `$/` 开头的记录内位置：投递切片的
+ * 记录映射会把 `$/` 位置接到请求字段上。
+ */
+export class TargetDeliveryProductDefectRemediationContextError extends ModuleError<TargetDeliveryProductDefectRemediationContextErrorReason> {
+  static override readonly code = "wakeflow-target-delivery-product-defect-remediation-context";
 }
 
-function fail(reason: TargetDeliveryProductDefectRemediationContextErrorReason): never {
-  throw new TargetDeliveryProductDefectRemediationContextError(reason);
-}
+const fail: Fail<TargetDeliveryProductDefectRemediationContextErrorReason> = failWith(
+  TargetDeliveryProductDefectRemediationContextError,
+);
 
 /** 从完整Authorization与产品Result创建最小产品缺陷修复投影。 */
 export function createTargetDeliveryProductDefectRemediationContext(
@@ -67,14 +54,14 @@ export function createTargetDeliveryProductDefectRemediationContext(
     authorization = parseControllerProductDefectRemediationAuthorization(input.authorization);
   } catch (error: unknown) {
     if (error instanceof ControllerProductDefectRemediationAuthorizationError) {
-      fail("authorization");
+      fail("authorization", "$authorization", error);
     }
     throw error;
   }
   try {
     previousResult = parseTargetResult(input.previousResult);
   } catch (error: unknown) {
-    if (error instanceof TargetResultError) fail("result");
+    if (error instanceof TargetResultError) fail("result", "$previousResult", error);
     throw error;
   }
   const affected = authorization.affectedTargets.find(
@@ -92,14 +79,14 @@ export function createTargetDeliveryProductDefectRemediationContext(
     affected.baseline.targetResultId !== previousResult.targetResultId ||
     affected.baseline.resultDigest !== previousResult.resultDigest
   ) {
-    fail("relation");
+    fail("relation", "$authorization");
   }
   const failedStepById = new Map(
     authorization.failedSteps.map((step) => [step.stepId, step] as const),
   );
   const requiredCorrections = affected.failedStepIds.map((stepId) => {
     const step = failedStepById.get(stepId);
-    if (step === undefined) fail("relation");
+    if (step === undefined) fail("relation", "$authorization");
     return Object.freeze({ stepId: step.stepId, observed: step.observed });
   });
   return projectTargetDeliveryProductDefectRemediationContext({

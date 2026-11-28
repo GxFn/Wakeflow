@@ -3,6 +3,7 @@ import {
   type WakeflowDurableId,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parseUuidV4 } from "../../foundation/identity/uuid-v4.js";
 import {
   type ControllerImplementationReviewDecision,
@@ -25,36 +26,22 @@ export type ControllerReviewDecision =
 
 export type ControllerReviewDecisionErrorReason = "json" | "decision";
 
-const ERROR_MESSAGES = {
-  json: "Controller Review Decision is not passive JSON data.",
-  decision: "Controller Review Decision variant is invalid.",
-} as const satisfies Readonly<Record<ControllerReviewDecisionErrorReason, string>>;
-
-export class ControllerReviewDecisionError extends Error {
-  override readonly name = "ControllerReviewDecisionError";
-  readonly code = "wakeflow-controller-review-decision" as const;
-  readonly reason: ControllerReviewDecisionErrorReason;
-
-  constructor(reason: ControllerReviewDecisionErrorReason) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-  }
+export class ControllerReviewDecisionError extends ModuleError<ControllerReviewDecisionErrorReason> {
+  static override readonly code = "wakeflow-controller-review-decision";
 }
 
-function fail(reason: ControllerReviewDecisionErrorReason): never {
-  throw new ControllerReviewDecisionError(reason);
-}
+const fail: Fail<ControllerReviewDecisionErrorReason> = failWith(ControllerReviewDecisionError);
 
 export function parseControllerReviewDecision(value: unknown): Readonly<ControllerReviewDecision> {
   let json: ReturnType<typeof parseJsonValue>;
   try {
     json = parseJsonValue(value, "$decision");
   } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json");
+    if (error instanceof JsonValueError) fail("json", "$decision", error);
     throw error;
   }
   if (json === null || Array.isArray(json) || typeof json !== "object") {
-    fail("decision");
+    fail("decision", "$decision");
   }
   const kind = "kind" in json ? json.kind : undefined;
   try {
@@ -69,11 +56,11 @@ export function parseControllerReviewDecision(value: unknown): Readonly<Controll
       error instanceof ControllerImplementationReviewDecisionError ||
       error instanceof ControllerTestReviewDecisionError
     ) {
-      fail("decision");
+      fail("decision", "$decision", error);
     }
     throw error;
   }
-  fail("decision");
+  fail("decision", "$decision/kind");
 }
 
 function decisionUuid(value: unknown) {

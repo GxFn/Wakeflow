@@ -1,5 +1,6 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   assertDeliveryEnvelopeMatchesTaskPackage,
   type DeliveryEnvelope,
@@ -48,37 +49,22 @@ export type ImplementationTargetResultErrorReason =
   | "report"
   | "relation";
 
-const ERROR_MESSAGES = {
-  "task-package": "Implementation Target Result requires a valid implementation TaskPackage.",
-  envelope: "Implementation Target Result requires a valid Delivery Envelope.",
-  delivery:
-    "Implementation Target Result requires an accepted or indeterminate delivery generation.",
-  report: "Implementation Target Result requires a valid implementation Report.",
-  relation: "Implementation Target Result sources are inconsistent.",
-} as const satisfies Readonly<Record<ImplementationTargetResultErrorReason, string>>;
-
-/** implementation来源闭合失败时的稳定错误。 */
-export class ImplementationTargetResultError extends Error {
-  override readonly name = "ImplementationTargetResultError";
-  readonly code = "wakeflow-implementation-target-result" as const;
-  readonly reason: ImplementationTargetResultErrorReason;
-
-  constructor(reason: ImplementationTargetResultErrorReason) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-  }
+/**
+ * implementation来源闭合失败时的稳定错误。位置是来源的名字（`$taskPackage`、`$envelope`、`$report`、
+ * `$delivery`、`$result`），不是 `$/` 开头的记录内位置：结果评审的记录映射会把 `$/` 位置接到请求字段上。
+ */
+export class ImplementationTargetResultError extends ModuleError<ImplementationTargetResultErrorReason> {
+  static override readonly code = "wakeflow-implementation-target-result";
 }
 
-function fail(reason: ImplementationTargetResultErrorReason): never {
-  throw new ImplementationTargetResultError(reason);
-}
+const fail: Fail<ImplementationTargetResultErrorReason> = failWith(ImplementationTargetResultError);
 
 function assertReportMatchesTaskPackage(
   report: Readonly<ImplementationTargetResultReport>,
   taskPackage: Readonly<ImplementationTaskPackage>,
 ): void {
   if (report.repositoryChange.repositoryId !== taskPackage.assignment.repositoryId) {
-    fail("relation");
+    fail("relation", "$report");
   }
   const expectedAnchors = taskPackage.acceptanceAnchors.map((anchor) => anchor.anchorId);
   // 记录版本 2：任务包里的每条验收锚点恰好一项结论，不多不少（ADR-0030 决定 2）。版本 1 的报告没有这一项。
@@ -88,7 +74,7 @@ function assertReportMatchesTaskPackage(
       answered.length !== expectedAnchors.length ||
       expectedAnchors.some((anchorId) => !answered.includes(anchorId))
     ) {
-      fail("relation");
+      fail("relation", "$report");
     }
   }
   const actualAnchors = report.anchorEvidence.map((entry) => entry.anchorId);
@@ -104,7 +90,7 @@ function assertReportMatchesTaskPackage(
       taskPackage.commitExpectation === "leave-uncommitted" &&
       report.repositoryChange.disposition === "committed")
   ) {
-    fail("relation");
+    fail("relation", "$report");
   }
 }
 
@@ -125,7 +111,7 @@ export function assertDeliveryBindingFollowsEnvelope(
       (delivery.fence.claimId !== envelope.fence.claimId ||
         delivery.fence.claimDigest !== envelope.fence.claimDigest))
   ) {
-    fail("delivery");
+    fail("delivery", "$delivery");
   }
 }
 
@@ -138,22 +124,22 @@ export function createImplementationTargetResult(
   try {
     taskPackage = parseTaskPackage(input.taskPackage);
   } catch (error: unknown) {
-    if (error instanceof TaskPackageError) fail("task-package");
+    if (error instanceof TaskPackageError) fail("task-package", "$taskPackage", error);
     throw error;
   }
-  if (taskPackage.workType !== "implementation") fail("task-package");
+  if (taskPackage.workType !== "implementation") fail("task-package", "$taskPackage");
   try {
     envelope = parseDeliveryEnvelope(input.envelope);
     assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
   } catch (error: unknown) {
-    if (error instanceof DeliveryEnvelopeError) fail("envelope");
+    if (error instanceof DeliveryEnvelopeError) fail("envelope", "$envelope", error);
     throw error;
   }
-  if (envelope.workType !== "implementation") fail("envelope");
+  if (envelope.workType !== "implementation") fail("envelope", "$envelope");
   try {
     report = parseImplementationTargetResultReport(input.report);
   } catch (error: unknown) {
-    if (error instanceof ImplementationTargetResultReportError) fail("report");
+    if (error instanceof ImplementationTargetResultReportError) fail("report", "$report", error);
     throw error;
   }
   assertDeliveryBindingFollowsEnvelope(envelope, input.delivery);
@@ -193,9 +179,9 @@ export function createImplementationTargetResult(
       resultDigest: computeCanonicalJsonSha256Digest(basis),
     });
   } catch (error: unknown) {
-    if (error instanceof TargetResultError) fail("relation");
+    if (error instanceof TargetResultError) fail("relation", "$result", error);
     throw error;
   }
-  if (result.workType !== "implementation") fail("relation");
+  if (result.workType !== "implementation") fail("relation", "$result");
   return result;
 }

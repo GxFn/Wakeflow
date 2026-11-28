@@ -107,7 +107,8 @@ test("未观察不是零条：带原因、没有起点、计数全为零；两�
   const refused = (value: unknown) =>
     throws(
       () => parseTargetSessionPromptObservation(value),
-      (error: unknown) => error instanceof TargetSessionPromptObservationError,
+      (error: unknown) =>
+        error instanceof TargetSessionPromptObservationError && error.reason === "input",
     );
   // 未观察却带着起点或计数。
   refused({ ...unobserved, from: FROM });

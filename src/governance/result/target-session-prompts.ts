@@ -1,3 +1,4 @@
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   parseUtcInstant,
   type UtcInstant,
@@ -48,23 +49,20 @@ export interface TargetSessionPromptObservation {
   readonly outsideAt: readonly UtcInstant[];
 }
 
-export class TargetSessionPromptObservationError extends Error {
-  override readonly name = "TargetSessionPromptObservationError";
-  readonly path: string;
+/** 观察只有一种失败：成员不合法；位置点名是哪一个成员。 */
+export type TargetSessionPromptObservationErrorReason = "input";
 
-  constructor(path: string, options?: ErrorOptions) {
-    super("Target session prompt observation is invalid.", options);
-    this.path = path;
-  }
+export class TargetSessionPromptObservationError extends ModuleError<TargetSessionPromptObservationErrorReason> {
+  static override readonly code = "wakeflow-target-session-prompt-observation";
 }
 
-function fail(path: string, cause?: unknown): never {
-  throw new TargetSessionPromptObservationError(path, cause === undefined ? undefined : { cause });
-}
+const fail: Fail<TargetSessionPromptObservationErrorReason> = failWith(
+  TargetSessionPromptObservationError,
+);
 
 function count(value: unknown, path: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) fail(path);
-  if (value > COUNT_MAXIMUM) fail(path);
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) fail("input", path);
+  if (value > COUNT_MAXIMUM) fail("input", path);
   return value;
 }
 
@@ -72,7 +70,7 @@ function instant(value: unknown, path: string): UtcInstant {
   try {
     return parseUtcInstant(value, path);
   } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail(path, error);
+    if (error instanceof UtcInstantError) fail("input", path, error);
     throw error;
   }
 }
@@ -89,11 +87,11 @@ const FIELDS = Object.freeze([
 ] as const);
 
 function plainRecord(value: unknown, path: string): Readonly<Record<string, unknown>> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) fail(path);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) fail("input", path);
   const record = value as Readonly<Record<string, unknown>>;
   const keys = Object.keys(record).sort();
   if (keys.length !== FIELDS.length || keys.some((key, index) => key !== FIELDS[index])) {
-    fail(path);
+    fail("input", path);
   }
   return record;
 }
@@ -103,7 +101,7 @@ function unobservedReason(value: unknown, path: string): TargetSessionPromptUnob
     typeof value !== "string" ||
     !(TARGET_SESSION_PROMPT_UNOBSERVED_REASONS as readonly string[]).includes(value)
   ) {
-    fail(path);
+    fail("input", path);
   }
   return value as TargetSessionPromptUnobservedReason;
 }
@@ -124,18 +122,18 @@ export function parseTargetSessionPromptObservation(
       record.outsidePrompts === 0 &&
       Array.isArray(record.outsideAt) &&
       record.outsideAt.length === 0;
-    if (!empty) fail(path);
+    if (!empty) fail("input", path);
     return unobservedTargetSessionPrompts(reason, until);
   }
-  if (record.status !== "observed" || record.reason !== null) fail(`${path}/status`);
+  if (record.status !== "observed" || record.reason !== null) fail("input", `${path}/status`);
   const from = instant(record.from, `${path}/from`);
   const outsidePrompts = count(record.outsidePrompts, `${path}/outsidePrompts`);
-  if (!Array.isArray(record.outsideAt)) fail(`${path}/outsideAt`);
+  if (!Array.isArray(record.outsideAt)) fail("input", `${path}/outsideAt`);
   const outsideAt = record.outsideAt.map((entry, index) =>
     instant(entry, `${path}/outsideAt/${index}`),
   );
   const expected = Math.min(outsidePrompts, TARGET_SESSION_OUTSIDE_PROMPT_TIMES_MAXIMUM);
-  if (outsideAt.length !== expected || Date.parse(from) > Date.parse(until)) fail(path);
+  if (outsideAt.length !== expected || Date.parse(from) > Date.parse(until)) fail("input", path);
   return Object.freeze({
     status: "observed" as const,
     reason: null,

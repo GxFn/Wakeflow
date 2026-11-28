@@ -1,5 +1,6 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   assertDeliveryEnvelopeMatchesTaskPackage,
   type DeliveryEnvelope,
@@ -57,29 +58,15 @@ export type TestTargetResultErrorReason =
   | "report"
   | "relation";
 
-const ERROR_MESSAGES = {
-  "task-package": "Test Target Result requires a valid Test TaskPackage.",
-  envelope: "Test Target Result requires a valid test Delivery Envelope.",
-  delivery: "Test Target Result requires an accepted or indeterminate delivery generation.",
-  report: "Test Target Result requires a valid Test Report.",
-  relation: "Test Target Result sources are inconsistent.",
-} as const satisfies Readonly<Record<TestTargetResultErrorReason, string>>;
-
-/** Test Result来源闭合失败时的稳定错误。 */
-export class TestTargetResultError extends Error {
-  override readonly name = "TestTargetResultError";
-  readonly code = "wakeflow-test-target-result" as const;
-  readonly reason: TestTargetResultErrorReason;
-
-  constructor(reason: TestTargetResultErrorReason) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-  }
+/**
+ * Test Result来源闭合失败时的稳定错误。位置是来源的名字（`$taskPackage`、`$envelope`、`$report`、
+ * `$delivery`、`$result`），不是 `$/` 开头的记录内位置：结果评审的记录映射会把 `$/` 位置接到请求字段上。
+ */
+export class TestTargetResultError extends ModuleError<TestTargetResultErrorReason> {
+  static override readonly code = "wakeflow-test-target-result";
 }
 
-function fail(reason: TestTargetResultErrorReason): never {
-  throw new TestTargetResultError(reason);
-}
+const fail: Fail<TestTargetResultErrorReason> = failWith(TestTargetResultError);
 
 /**
  * Report 的每一步都属于合同并落在本次尝试的范围内（重跑可只跑失败子集）；
@@ -97,11 +84,11 @@ function assertReportMatchesContract(
       : new Set(scope);
   const seen = new Set<string>();
   for (const step of report.steps) {
-    if (!scopedIds.has(step.stepId) || seen.has(step.stepId)) fail("relation");
+    if (!scopedIds.has(step.stepId) || seen.has(step.stepId)) fail("relation", "$report");
     seen.add(step.stepId);
   }
   if (report.outcome === "completed" && seen.size !== scopedIds.size) {
-    fail("relation");
+    fail("relation", "$report");
   }
 }
 
@@ -115,22 +102,22 @@ function parseTestPackageAndEnvelope(input: Readonly<CreateTestTargetResultInput
   try {
     taskPackage = parseTaskPackage(input.taskPackage);
   } catch (error: unknown) {
-    if (error instanceof TaskPackageError) fail("task-package");
+    if (error instanceof TaskPackageError) fail("task-package", "$taskPackage", error);
     throw error;
   }
-  if (taskPackage.workType !== "test") fail("task-package");
+  if (taskPackage.workType !== "test") fail("task-package", "$taskPackage");
   try {
     envelope = parseDeliveryEnvelope(input.envelope);
     assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
   } catch (error: unknown) {
-    if (error instanceof DeliveryEnvelopeError) fail("envelope");
+    if (error instanceof DeliveryEnvelopeError) fail("envelope", "$envelope", error);
     throw error;
   }
-  if (envelope.workType !== "test") fail("envelope");
+  if (envelope.workType !== "test") fail("envelope", "$envelope");
   try {
     assertTestExecutionAttemptMatchesPackage(envelope.attempt, taskPackage);
   } catch (error: unknown) {
-    if (error instanceof TestExecutionAttemptError) fail("envelope");
+    if (error instanceof TestExecutionAttemptError) fail("envelope", "$envelope", error);
     throw error;
   }
   return { taskPackage, envelope };
@@ -144,14 +131,14 @@ export function createTestTargetResult(
   try {
     report = parseTestTargetResultReport(input.report);
   } catch (error: unknown) {
-    if (error instanceof TestTargetResultReportError) fail("report");
+    if (error instanceof TestTargetResultReportError) fail("report", "$report", error);
     throw error;
   }
   try {
     assertDeliveryBindingFollowsEnvelope(envelope, input.delivery);
   } catch (error: unknown) {
     if (error instanceof ImplementationTargetResultError && error.reason === "delivery") {
-      fail("delivery");
+      fail("delivery", "$delivery", error);
     }
     throw error;
   }
@@ -198,9 +185,9 @@ export function createTestTargetResult(
       resultDigest: computeCanonicalJsonSha256Digest(basis),
     });
   } catch (error: unknown) {
-    if (error instanceof TargetResultError) fail("relation");
+    if (error instanceof TargetResultError) fail("relation", "$result", error);
     throw error;
   }
-  if (result.workType !== "test") fail("relation");
+  if (result.workType !== "test") fail("relation", "$result");
   return result;
 }

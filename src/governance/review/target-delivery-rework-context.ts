@@ -1,3 +1,4 @@
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   parseTargetResult,
   type TargetResult,
@@ -33,27 +34,17 @@ type ReworkCorrectionSource =
 
 export type TargetDeliveryReworkContextErrorReason = "decision" | "result" | "relation";
 
-const ERROR_MESSAGES = {
-  decision: "Target Delivery rework context requires a valid Controller Decision.",
-  result: "Target Delivery rework context requires a valid previous TargetResult.",
-  relation: "Target Delivery rework Decision and previous Result are inconsistent.",
-} as const satisfies Readonly<Record<TargetDeliveryReworkContextErrorReason, string>>;
-
-/** 完整返工来源无法形成一致投递投影时的稳定错误。 */
-export class TargetDeliveryReworkContextError extends Error {
-  override readonly name = "TargetDeliveryReworkContextError";
-  readonly code = "wakeflow-target-delivery-rework-context" as const;
-  readonly reason: TargetDeliveryReworkContextErrorReason;
-
-  constructor(reason: TargetDeliveryReworkContextErrorReason) {
-    super(ERROR_MESSAGES[reason]);
-    this.reason = reason;
-  }
+/**
+ * 完整返工来源无法形成一致投递投影时的稳定错误。位置是来源的名字（`$decision`、`$previousResult`），
+ * 不是 `$/` 开头的记录内位置：投递切片的记录映射会把 `$/` 位置接到请求字段上。
+ */
+export class TargetDeliveryReworkContextError extends ModuleError<TargetDeliveryReworkContextErrorReason> {
+  static override readonly code = "wakeflow-target-delivery-rework-context";
 }
 
-function fail(reason: TargetDeliveryReworkContextErrorReason): never {
-  throw new TargetDeliveryReworkContextError(reason);
-}
+const fail: Fail<TargetDeliveryReworkContextErrorReason> = failWith(
+  TargetDeliveryReworkContextError,
+);
 
 /** 从一份精确rework Decision和它审查的TargetResult创建最小执行投影。 */
 export function createTargetDeliveryReworkContext(
@@ -65,14 +56,14 @@ export function createTargetDeliveryReworkContext(
     decision = parseControllerImplementationReviewDecision(input.decision);
   } catch (error: unknown) {
     if (error instanceof ControllerImplementationReviewDecisionError) {
-      fail("decision");
+      fail("decision", "$decision", error);
     }
     throw error;
   }
   try {
     previousResult = parseTargetResult(input.previousResult);
   } catch (error: unknown) {
-    if (error instanceof TargetResultError) fail("result");
+    if (error instanceof TargetResultError) fail("result", "$previousResult", error);
     throw error;
   }
   const requiredCorrections = decision.independentChecks.filter(
@@ -92,7 +83,7 @@ export function createTargetDeliveryReworkContext(
     requiredCorrections.length === 0 ||
     !requiredCorrections.some((check) => check.outcome === "failed")
   ) {
-    fail("relation");
+    fail("relation", "$decision");
   }
   return projectTargetDeliveryReworkContext({
     decision: Object.freeze({

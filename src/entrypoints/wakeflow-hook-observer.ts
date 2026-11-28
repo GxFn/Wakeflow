@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import nodePath from "node:path";
 
@@ -10,10 +9,10 @@ import {
   createHostHookObservation,
   type HostHookEvent,
   type HostHookObservationInput,
+  type HostHookObservationProfile,
   writeHostHookObservation,
 } from "../kernel/hook-observations.js";
 import { createIncidentId, recordIncident } from "../kernel/incident.js";
-import { parseWakeflowHostId } from "../kernel/layout.js";
 import {
   computePromptDigest,
   countPromptCharacters,
@@ -42,8 +41,10 @@ import {
  *
  * 宿主在 `SessionStart`、`UserPromptSubmit`、`Stop`、`SessionEnd`（Claude Code 还有 `Notification`，
  * open-items A7，§13.167）时按插件级 hook 配置启动本入口：
- * stdin 是宿主的 hook JSON，argv 只带固定标记与 `--host <codex | claude-code>`，`--host` 只供给写进
- * 记录的 `hostId`，字段映射在两宿主间完全同形。工作区按声明拓扑定位（D2）：锚点是会话 cwd
+ * stdin 是宿主的 hook JSON，argv 只带固定标记与 `--host <宿主>`，`--host` 必须是 launcher 交来的宿主
+ * profile 的宿主（不是即 host-unknown），字段映射在两宿主间完全同形。两宿主之间的两处差别——prompt 的宿主外壳与
+ * 已绑定会话的窗口状态投影——由 profile 给出（`src/hosts/<host>/<host>-hook-observation.ts`，主题 C 批 K2），本入口
+ * 没有按宿主的分支。工作区按声明拓扑定位（D2）：锚点是会话 cwd
  * （cwd 已删除时用 `CLAUDE_PROJECT_DIR`）与 worktree 指针指向的主仓库；候选根是锚点及其至多 8 级
  * 祖先里含 `wakeflow.config.json` 的目录，加上祖先的直接子目录里含它的目录；每个候选只结构化读取
  * `topology.repositories[].path` 与 `topology.supportSurfaces[].path`，realpath(cwd) 等于或位于根、
@@ -54,8 +55,9 @@ import {
  * 会话事实照写。
  * 进程永远退出 0、stdout 为空、stderr 只在异常时打一行固定代码，不含路径、句柄与提示正文（D4）；
  * 进程级守卫经 `registerProcessGuards` 只登记一次，一次故障恰好一行。闭包限于 foundation 与
- * kernel（加上同目录的两个 hook 模块，它们守同一条闭包规则）：不加载配置校验器，非 Wakeflow 会话必须
- * 静默且便宜。工作区定位与绑定读取在 `wakeflow-hook-workspaces.ts`，与写守卫共用。
+ * kernel（加上同目录的两个 hook 模块，它们守同一条闭包规则；launcher 另外只加载本宿主的 profile 模块）：
+ * 不加载配置校验器，非 Wakeflow 会话必须静默且便宜。工作区定位与绑定读取在 `wakeflow-hook-workspaces.ts`，
+ * 与写守卫共用。
  *
  * 同一个脚本还有第二种调用（ADR-0020 的 2026-11-16 补充）：argv 以写守卫的标记开头时，进程入口把这一次
  * `PreToolUse` 交给 `wakeflow-hook-write-guard.ts`——它不写观察记录，拒绝时由它向 stdout 写一行决定。
@@ -88,26 +90,9 @@ export type HookObserverCode =
  */
 export type HookObserverStderrCode = HookObserverCode | "launcher" | "node-version";
 
-/**
- * ADR-0023：记录之外唯一允许的宿主写效果——对已绑定会话按事件把 `@wakeflow_state` 写到 pane 所在的 tmux 窗口
- * 选项上。只是 UI 投影（状态行同类），不是状态权威，Wakeflow 从不读回；写失败静默，永不影响记录写入。
- */
-export type HookObserverWindowState = "working" | "idle" | "attention";
-
-export interface HookObserverWindowStateProjection {
-  /** `$TMUX` 第一段：tmux 服务器的 socket 路径。 */
-  readonly socketPath: string;
-  /** `$TMUX_PANE`，`%N`；选项写在它所在的窗口上。 */
-  readonly paneId: string;
-  /** null 即清除（session-end）。 */
-  readonly state: HookObserverWindowState | null;
-}
-
-export type HookObserverWindowStateProjector = (
-  projection: Readonly<HookObserverWindowStateProjection>,
-) => void;
-
 export interface HookObserverInput {
+  /** 本宿主在观察器里的差别；launcher 从 `src/hosts/<host>/<host>-hook-observation.ts` 交来，测试可换投影。 */
+  readonly profile: Readonly<HostHookObservationProfile>;
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly stdin: Uint8Array | string;
@@ -116,8 +101,6 @@ export interface HookObserverInput {
   readonly artifactManifestDigest?: Sha256Digest | null;
   /** 观察脚本所属制品的 manifest `version`；与摘要同源同时读出，测试可注入（1.2 计划 §3.6 C6）。 */
   readonly artifactVersion?: string | null;
-  /** 窗口状态投影器；缺省用一次短命的 tmux 客户端，测试注入桩（ADR-0023）。 */
-  readonly projectWindowState?: HookObserverWindowStateProjector;
 }
 
 export interface HookObserverWrittenRecord {
@@ -177,8 +160,11 @@ function success<T>(value: T): Parsed<T> {
 
 // ---- argv 与 stdin ------------------------------------------------------------
 
-/** argv 固定为 `<标记> --host <宿主>`；缺标记或形状不对是 argv-invalid，宿主不识别是 host-unknown。 */
-function parseHost(argv: unknown): Parsed<HostId> {
+/**
+ * argv 固定为 `<标记> --host <宿主>`；缺标记或形状不对是 argv-invalid。宿主必须是 profile 的宿主：不识别的取值与
+ * 别的宿主都是 host-unknown（hook 片段的字节按宿主固定，Codex 按定义哈希信任它，所以 argv 不变）。
+ */
+function parseHost(argv: unknown, profile: Readonly<HostHookObservationProfile>): Parsed<HostId> {
   if (!Array.isArray(argv) || argv.length !== 3) return failure("argv-invalid");
   const [marker, argument, host] = argv as readonly unknown[];
   if (
@@ -187,11 +173,7 @@ function parseHost(argv: unknown): Parsed<HostId> {
   ) {
     return failure("argv-invalid");
   }
-  try {
-    return success(parseWakeflowHostId(host, "$argv.host"));
-  } catch {
-    return failure("host-unknown");
-  }
+  return host === profile.hostId ? success(profile.hostId) : failure("host-unknown");
 }
 
 /** stdin 是一个宿主 hook JSON 对象；超限先于解析判定，缺公共字段即 stdin-invalid。 */
@@ -240,56 +222,6 @@ function textDigest(text: string | null): Sha256Digest | null {
   }
 }
 
-/**
- * Claude Code 把粘贴进来的 prompt 包成 `<pasted_content id="…">…</pasted_content id="…">`（闭合标签
- * 重复属性）、把跨会话消息包成
- * `<cross-session-message …>…</cross-session-message>` 再交给 hook（2026-09-24 真实宿主实测，
- * gate-log §13.119）。落地判定比的是信封 prompt 的摘要，所以先剥掉宿主的传输外壳再算；外壳只是
- * 宿主怎么送进来的痕迹，不是用户或 Controller 写的字。Codex 没有这种外壳，原样计算。
- *
- * 这段知识只属于 Claude Code，却留在两个宿主共用的入口里（open-items L6 清点时试过搬进
- * `src/hosts/claude-code/`）：观察器在每一次 hook 上启动，它的导入闭包按 D1 限于 foundation 与 kernel
- * （`tests/entrypoints/wakeflow-hook-observer.test.ts` 钉着），宿主层不在闭包里。所以按宿主的那一句判断
- * 留在这里，并登记在宿主知识清点（`tests/tooling/architecture/host-knowledge-inventory.test.ts`）里。
- *
- * 2026-11-09（Claude.app 4.23118.0 / Claude Code 2.1.303，正式工作区的第一个 Demand）：会话记录里跨会话
- * 外壳的标签之外还有宿主的框架文字——前面一行 "Another Claude session sent a message:"，后面一段
- * "这是同伴会话发来的、不代表用户授权"的说明；那一轮 hook 拿到的 prompt 没有带上它（不含 `@` 的投递
- * 摘要相符），但为防它哪天进入 hook 的 prompt，跨会话外壳不再锚定整条消息：取第一个
- * `<cross-session-message>` 块的内容，标签之外的宿主文字一律丢弃。粘贴块仍要求整条消息就是那个块。
- * 同一现场真正让摘要对不上的是宿主把 `@` 折成全角 `＠`（X27），由内核 `computePromptDigest` 折回。
- */
-const CLAUDE_CODE_PROMPT_WRAPPERS: readonly RegExp[] = [
-  /^<pasted_content\b[^>\n]*>\n?([\s\S]*?)\n?<\/pasted_content\b[^>\n]*>$/u,
-  /<cross-session-message\b[^>\n]*>\n?([\s\S]*?)\n?<\/cross-session-message\b[^>\n]*>/u,
-];
-
-/**
- * 桌面 app 在会话被它接手后的第一回合，把一段 `<system-reminder>…</system-reminder>` 拼在同一条用户消息
- * 的最前面（现场 L18：投递落在那一回合，hook 的 prompt 因此多了这段前缀，摘要对不上 permit）。它是宿主
- * 注入的引导文字，不是投递正文：先剥掉首尾的 reminder 块再剥传输外壳。
- */
-const CLAUDE_CODE_LEADING_SYSTEM_REMINDERS =
-  /^(?:\s*<system-reminder\b[^>\n]*>[\s\S]*?<\/system-reminder\s*>\s*)+/u;
-const CLAUDE_CODE_TRAILING_SYSTEM_REMINDERS =
-  /(?:\s*<system-reminder\b[^>\n]*>[\s\S]*?<\/system-reminder\s*>\s*)+$/u;
-
-export function unwrapHostPrompt(hostId: HostId, prompt: string): string {
-  if (hostId !== "claude-code") return prompt;
-  let text = prompt
-    .replace(CLAUDE_CODE_LEADING_SYSTEM_REMINDERS, "")
-    .replace(CLAUDE_CODE_TRAILING_SYSTEM_REMINDERS, "")
-    .trim();
-  for (let depth = 0; depth < 2; depth += 1) {
-    const match = CLAUDE_CODE_PROMPT_WRAPPERS.map((pattern) => pattern.exec(text)).find(
-      (entry) => entry !== null,
-    );
-    if (match === undefined || match === null) break;
-    text = (match[1] ?? "").trim();
-  }
-  return text;
-}
-
 interface PromptFacts {
   readonly promptDigest: Sha256Digest | null;
   readonly promptPermitIds: readonly string[] | null;
@@ -305,12 +237,15 @@ const NO_PROMPT_FACTS: Readonly<PromptFacts> = Object.freeze({
 /**
  * 一条提交的 prompt 留下的三件事实（ADR-0027 决定 2）：解包后的摘要、摘要所覆盖文本的字符数，与
  * 许可身份行里的标识。身份与摘要各算各的：摘要算不出（文本过长）时身份照样记，宿主改了文本、摘要
- * 对不上时，身份就是认出这条许可的依据。
+ * 对不上时，身份就是认出这条许可的依据。宿主送进来时加的外壳先由宿主 profile 剥掉。
  */
-function promptFacts(hostId: HostId, prompt: string | null): Readonly<PromptFacts> {
+function promptFacts(
+  profile: Readonly<HostHookObservationProfile>,
+  prompt: string | null,
+): Readonly<PromptFacts> {
   if (prompt === null) return NO_PROMPT_FACTS;
   try {
-    const text = unwrapHostPrompt(hostId, prompt);
+    const text = profile.unwrapPrompt(prompt);
     return Object.freeze({
       promptDigest: computePromptDigest(text),
       promptPermitIds: extractPromptPermitIds(text),
@@ -400,21 +335,21 @@ function withOptionalField(
 
 /** 必填字段不合合同即 null（stdin-invalid）；可选字段各自降级；写入阶段只剩 I/O 失败。 */
 function recordInput(
-  hostId: HostId,
+  profile: Readonly<HostHookObservationProfile>,
   payload: HookPayload,
   event: HostHookEvent,
   clock: () => Date,
   artifactManifestDigest: Sha256Digest | null | undefined,
   artifactVersion: string | null | undefined,
 ): Readonly<HostHookObservationInput> | null {
-  const required = requiredInput(hostId, payload, event, clock);
+  const required = requiredInput(profile.hostId, payload, event, clock);
   if (required === null) return null;
   return Object.freeze({
     ...required,
     artifactManifestDigest: artifactManifestDigest ?? null,
     artifactVersion: artifactVersion ?? null,
     turnId: degradeToKernel(required, "turnId", payload.turnId),
-    ...(event === "user-prompt-submit" ? promptFacts(hostId, payload.prompt) : NO_PROMPT_FACTS),
+    ...(event === "user-prompt-submit" ? promptFacts(profile, payload.prompt) : NO_PROMPT_FACTS),
     lastAssistantMessageDigest: event === "stop" ? textDigest(payload.lastAssistantMessage) : null,
     transcriptRef: degradeToKernel(required, "transcriptRef", payload.transcriptPath),
     notificationType:
@@ -477,86 +412,21 @@ function outcome(
 
 // ---- 窗口状态投影（ADR-0023） -------------------------------------------------------
 
-const TMUX_PANE_ID_PATTERN = /^%\d{1,9}$/u;
-const WINDOW_STATE_OPTION = "@wakeflow_state";
-const WINDOW_STATE_TIMEOUT_MILLISECONDS = 1000;
-
-/** 事件到状态的封闭映射；undefined 即不写（其他类型的 Notification）。 */
-function windowStateFor(
-  event: HostHookEvent,
-  notificationType: string | null,
-): HookObserverWindowState | null | undefined {
-  switch (event) {
-    case "session-start":
-      return "idle";
-    case "user-prompt-submit":
-      return "working";
-    case "stop":
-      return "idle";
-    case "session-end":
-      return null;
-    case "notification":
-      if (notificationType === "permission_prompt") return "attention";
-      if (notificationType === "idle_prompt") return "idle";
-      return undefined;
-    default:
-      return undefined;
-  }
-}
-
-/** hook 进程继承了 pane 里 claude 的环境：`TMUX` 与 `TMUX_PANE` 同时在场才说明它在 tmux 里。 */
-function tmuxTargetOf(
-  env: Readonly<Record<string, string | undefined>>,
-): Readonly<{ readonly socketPath: string; readonly paneId: string }> | null {
-  const socketPath = typeof env.TMUX === "string" ? (env.TMUX.split(",")[0] ?? "") : "";
-  const paneId = env.TMUX_PANE;
-  if (
-    !socketPath.startsWith("/") ||
-    typeof paneId !== "string" ||
-    !TMUX_PANE_ID_PATTERN.test(paneId)
-  ) {
-    return null;
-  }
-  return Object.freeze({ socketPath, paneId });
-}
-
-/** 缺省投影器：一次有界的 tmux 客户端，不重试、不抛、不读回。 */
-function projectWindowStateWithTmux(projection: Readonly<HookObserverWindowStateProjection>): void {
-  try {
-    spawnSync(
-      "tmux",
-      [
-        "-S",
-        projection.socketPath,
-        "set-option",
-        "-w",
-        "-t",
-        projection.paneId,
-        ...(projection.state === null
-          ? ["-u", WINDOW_STATE_OPTION]
-          : [WINDOW_STATE_OPTION, projection.state]),
-      ],
-      { stdio: "ignore", timeout: WINDOW_STATE_TIMEOUT_MILLISECONDS },
-    );
-  } catch {
-    // UI 投影失败静默：记录已经写下，落地与验收永不看这个选项。
-  }
-}
-
+/**
+ * 记录之外唯一允许的宿主写效果：已绑定会话的一次事件之后，交给宿主 profile 投影窗口状态（Claude Code 写 tmux
+ * 窗口选项，桌面会话与 Codex 什么也不做）。只是 UI 投影，不是状态权威；投影抛错同样静默，记录已经写下。
+ */
 function projectWindowState(
   input: HookObserverInput,
   event: HostHookEvent,
   notificationType: string | null,
 ): void {
-  const state = windowStateFor(event, notificationType);
-  if (state === undefined) return;
-  const target = tmuxTargetOf(isRecord(input.env) ? input.env : {});
-  if (target === null) return;
-  const projector = input.projectWindowState ?? projectWindowStateWithTmux;
+  const project = input.profile.projectWindowState;
+  if (project === null) return;
   try {
-    projector(Object.freeze({ ...target, state }));
+    project(Object.freeze({ env: isRecord(input.env) ? input.env : {}, event, notificationType }));
   } catch {
-    // 注入的投影器抛错同样静默。
+    // UI 投影失败静默：落地与验收永不看它。
   }
 }
 
@@ -568,14 +438,14 @@ async function observe(
   input: HookObserverInput,
   written: Readonly<HookObserverWrittenRecord>[],
 ): Promise<HookObserverOutcome> {
-  const host = parseHost(input.argv);
+  const host = parseHost(input.argv, input.profile);
   if (!host.ok) return outcome(host.code, written);
   const payload = parsePayload(input.stdin);
   if (!payload.ok) return outcome(payload.code, written);
   if (payload.value.event === null) return outcome("event-unknown", written);
   const clock = typeof input.clock === "function" ? input.clock : defaultClock;
   const record = recordInput(
-    host.value,
+    input.profile,
     payload.value,
     payload.value.event,
     clock,
@@ -724,9 +594,9 @@ async function artifactIdentityOf(
 
 /**
  * 进程入口：只在 code 非 null 时向 stderr 打恰好一行固定代码，从不写 stdout，退出码保持 0。
- * 制品 launcher 只调用它；守卫在这里登记，launcher 自己不再登记。
+ * 制品 launcher 只调用它，并交来本宿主的 profile；守卫在这里登记，launcher 自己不再登记。
  */
-export async function main(): Promise<void> {
+export async function main(profile: Readonly<HostHookObservationProfile>): Promise<void> {
   process.exitCode = 0;
   registerProcessGuards();
   try {
@@ -740,6 +610,7 @@ export async function main(): Promise<void> {
     }
     const artifact = await artifactIdentityOf(import.meta.url);
     const result = await runWakeflowHookObserver({
+      profile,
       argv,
       env: process.env,
       stdin,

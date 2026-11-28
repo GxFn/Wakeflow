@@ -1,28 +1,36 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import nodePath from "node:path";
+import { parseSync } from "@swc/core";
 
 /**
  * 执行 Wakeflow 新项目的 `dependency-cruiser` 架构边界检查。
  *
  * TypeScript 7.0 尚未公开编译器 API，因此 `dependency-cruiser` 显式使用 SWC 解析器。
  * 本入口不仅检查规则违例，还要求实际扫描到非零 TypeScript 模块和依赖，防止缺少
- * 兼容解析器时把“0 个模块”误报为成功。
+ * 兼容解析器时把“0 个模块”误报为成功。SWC 解析器不给导入标 `type-only`，规则里的
+ * `dependencyTypesNot: ["type-only"]` 由本入口落实（`typeOnlyEdge`）。
  */
 
 interface DependencyCruiseSummary {
-  readonly error: number;
-  readonly warn: number;
   readonly totalCruised: number;
   readonly totalDependenciesCruised: number;
   readonly violations: readonly unknown[];
   readonly optionsUsed: Readonly<Record<string, unknown>>;
 }
 
+interface DependencyCruiseDependency {
+  /** 源文件里写的说明符。 */
+  readonly module: string;
+  readonly resolved: string;
+  readonly dynamic: boolean;
+}
+
 interface DependencyCruiseModule {
   readonly source: string;
   readonly dependents: readonly string[];
+  readonly dependencies: readonly DependencyCruiseDependency[];
 }
 
 interface DependencyCruiseReport {
@@ -49,10 +57,13 @@ const ADMITTED_PRODUCTION_ROOTS: ReadonlySet<string> = new Set([
   "src/hosts/claude-code/assets/tmux.mjs",
   "src/hosts/claude-code/claude-code-agent-text-profile.ts",
   "src/hosts/claude-code/claude-code-hook-fragment.ts",
+  // 两个宿主的 hook 观察 profile：制品的 hook launcher 加载它们并交给观察器，没有源码导入（主题 C 批 K2）。
+  "src/hosts/claude-code/claude-code-hook-observation.ts",
   // 制品构建器动态读取的宿主 MCP 配置；不是运行时内部依赖。
   "src/hosts/claude-code/claude-code-mcp-configuration.ts",
   "src/hosts/codex/codex-agent-text-profile.ts",
   "src/hosts/codex/codex-hook-fragment.ts",
+  "src/hosts/codex/codex-hook-observation.ts",
 ]);
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -67,18 +78,35 @@ function readNonNegativeInteger(record: Readonly<Record<string, unknown>>, field
   return value;
 }
 
+function parseDependency(value: unknown): DependencyCruiseDependency {
+  if (
+    !isRecord(value) ||
+    typeof value.module !== "string" ||
+    typeof value.resolved !== "string" ||
+    typeof value.dynamic !== "boolean"
+  ) {
+    throw new Error("dependency-cruiser returned an invalid dependency");
+  }
+  return { module: value.module, resolved: value.resolved, dynamic: value.dynamic };
+}
+
 function parseModule(value: unknown): DependencyCruiseModule {
   if (
     !isRecord(value) ||
     typeof value.source !== "string" ||
     !Array.isArray(value.dependents) ||
-    value.dependents.some((entry) => typeof entry !== "string")
+    !Array.isArray(value.dependencies)
   ) {
     throw new Error("dependency-cruiser returned an invalid module");
   }
+  const dependents = value.dependents.map((entry) => {
+    if (typeof entry !== "string") throw new Error("dependency-cruiser returned an invalid module");
+    return entry;
+  });
   return {
     source: value.source,
-    dependents: value.dependents as readonly string[],
+    dependents,
+    dependencies: value.dependencies.map(parseDependency),
   };
 }
 
@@ -93,8 +121,6 @@ function parseReport(value: unknown): DependencyCruiseReport {
   return {
     modules: value.modules.map(parseModule),
     summary: {
-      error: readNonNegativeInteger(summary, "error"),
-      warn: readNonNegativeInteger(summary, "warn"),
       totalCruised: readNonNegativeInteger(summary, "totalCruised"),
       totalDependenciesCruised: readNonNegativeInteger(summary, "totalDependenciesCruised"),
       violations: summary.violations,
@@ -183,6 +209,113 @@ function layerMapCoverage(repositoryRoot: string): number {
   return slices;
 }
 
+/** 配置里声明 `dependencyTypesNot: ["type-only"]` 的规则名：只禁运行时依赖。 */
+function runtimeOnlyRuleNames(repositoryRoot: string): ReadonlySet<string> {
+  const require = createRequire(import.meta.url);
+  const config: unknown = require(nodePath.join(repositoryRoot, ".dependency-cruiser.cjs"));
+  if (!isRecord(config) || !Array.isArray(config.forbidden)) {
+    fail(".dependency-cruiser.cjs has no forbidden rules");
+  }
+  const names = new Set<string>();
+  for (const rule of config.forbidden) {
+    if (!isRecord(rule) || typeof rule.name !== "string" || !isRecord(rule.to)) continue;
+    const excluded = rule.to.dependencyTypesNot;
+    if (Array.isArray(excluded) && excluded.includes("type-only")) names.add(rule.name);
+  }
+  return names;
+}
+
+/** 源模块里引入 `specifiers` 的每一处：静态导入与再导出带着是否 `type` 声明，`import()` 与 `require()` 总是运行时。 */
+function importSitesOf(
+  ast: unknown,
+  specifiers: ReadonlySet<string>,
+): readonly Readonly<{ typeOnly: boolean }>[] {
+  const sites: Readonly<{ typeOnly: boolean }>[] = [];
+  const stringArgument = (call: Readonly<Record<string, unknown>>): string | null => {
+    const first = Array.isArray(call.arguments) ? call.arguments[0] : undefined;
+    const expression = isRecord(first) ? first.expression : undefined;
+    return isRecord(expression) &&
+      expression.type === "StringLiteral" &&
+      typeof expression.value === "string"
+      ? expression.value
+      : null;
+  };
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const entry of node) visit(entry);
+      return;
+    }
+    if (!isRecord(node)) return;
+    const source = isRecord(node.source) ? node.source.value : undefined;
+    if (
+      (node.type === "ImportDeclaration" ||
+        node.type === "ExportNamedDeclaration" ||
+        node.type === "ExportAllDeclaration") &&
+      typeof source === "string" &&
+      specifiers.has(source)
+    ) {
+      sites.push({ typeOnly: node.typeOnly === true });
+    }
+    if (node.type === "CallExpression" && isRecord(node.callee)) {
+      const callee = node.callee;
+      const dynamicImport = callee.type === "Import";
+      const required = callee.type === "Identifier" && callee.value === "require";
+      const argument = stringArgument(node);
+      if ((dynamicImport || required) && argument !== null && specifiers.has(argument)) {
+        sites.push({ typeOnly: false });
+      }
+    }
+    for (const [key, value] of Object.entries(node)) if (key !== "span") visit(value);
+  };
+  visit(ast);
+  return sites;
+}
+
+/**
+ * 一条边只由 `import type` / `export type` 构成：`verbatimModuleSyntax` 下只有这两种声明在编译后消失
+ * （`import { type A }` 仍留下一条 `import {} from`）。至少要找到一处，找不到就按运行时依赖算。
+ */
+function typeOnlyEdge(
+  repositoryRoot: string,
+  modules: ReadonlyMap<string, DependencyCruiseModule>,
+  from: string,
+  to: string,
+): boolean {
+  const edges = (modules.get(from)?.dependencies ?? []).filter((edge) => edge.resolved === to);
+  if (edges.length === 0 || edges.some((edge) => edge.dynamic)) return false;
+  const text = readFileSync(nodePath.join(repositoryRoot, from), "utf8");
+  const ast: unknown = parseSync(text, { syntax: "typescript", target: "es2024" });
+  const sites = importSitesOf(ast, new Set(edges.map((edge) => edge.module)));
+  return sites.length > 0 && sites.every((site) => site.typeOnly);
+}
+
+/** 去掉只禁运行时依赖的规则对只引类型的边报出的违例；其余违例原样留下。 */
+function enforcedViolations(
+  repositoryRoot: string,
+  report: DependencyCruiseReport,
+): Readonly<{ violations: readonly unknown[]; typeOnlyEdges: number }> {
+  const runtimeOnly = runtimeOnlyRuleNames(repositoryRoot);
+  const modules = new Map(report.modules.map((module) => [module.source, module]));
+  let typeOnlyEdges = 0;
+  const violations = report.summary.violations.filter((violation) => {
+    if (
+      !isRecord(violation) ||
+      violation.type !== "dependency" ||
+      typeof violation.from !== "string" ||
+      typeof violation.to !== "string" ||
+      !isRecord(violation.rule) ||
+      typeof violation.rule.name !== "string" ||
+      !runtimeOnly.has(violation.rule.name)
+    ) {
+      return true;
+    }
+    if (!typeOnlyEdge(repositoryRoot, modules, violation.from, violation.to)) return true;
+    typeOnlyEdges += 1;
+    return false;
+  });
+  return { violations, typeOnlyEdges };
+}
+
 function fail(message: string): never {
   throw new Error(`Wakeflow dependency architecture check failed: ${message}`);
 }
@@ -235,13 +368,17 @@ function run(): void {
   ) {
     fail("no TypeScript modules or dependencies were actually scanned");
   }
-  if (
-    result.status !== 0 ||
-    report.summary.error > 0 ||
-    report.summary.warn > 0 ||
-    report.summary.violations.length > 0
-  ) {
-    fail("one or more dependency rules were violated");
+  const { violations, typeOnlyEdges } = enforcedViolations(repositoryRoot, report);
+  if (result.status !== 0 || violations.length > 0) {
+    const named = violations
+      .slice(0, 20)
+      .map((violation) =>
+        isRecord(violation) && isRecord(violation.rule)
+          ? `${String(violation.rule.name)}: ${String(violation.from)} -> ${String(violation.to)}`
+          : "unreadable violation",
+      );
+    const listed = named.length > 0 ? `: ${named.join("; ")}` : "";
+    fail(`one or more dependency rules were violated${listed}`);
   }
   const productionRoots = admittedProductionRootCount(report.modules);
   const levelledSlices = layerMapCoverage(repositoryRoot);
@@ -254,6 +391,7 @@ function run(): void {
       dependencies: report.summary.totalDependenciesCruised,
       productionRoots,
       levelledSlices,
+      typeOnlyEdges,
     })}\n`,
   );
 }

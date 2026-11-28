@@ -1,6 +1,7 @@
 import type { JsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import type {
   ExecuteWakeflowHostMaintenanceOperationRequest,
   PlanWakeflowHostMaintenanceContributionRequest,
@@ -17,33 +18,23 @@ import {
 } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import { isWakeflowDetachAction } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import {
-  executeWakeflowWindowRuntimeProjectionOperation,
-  planWakeflowWindowRuntimeProjectionMaintenance,
-  WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND,
-  WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID,
+  executeWakeflowHostWindowRuntimeProjectionOperation,
+  isWakeflowWindowRuntimeProjectionOperation,
+  planWakeflowHostWindowRuntimeProjections,
 } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
-import { CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME } from "./claude-code-desktop-asset.js";
 import {
-  CLAUDE_CODE_DESKTOP_ASSET_BLOCKER,
-  CLAUDE_CODE_DESKTOP_ASSET_OPERATION_KIND,
-  CLAUDE_CODE_DESKTOP_ASSET_OWNER_ID,
-  executeClaudeCodeDesktopAssetOperation,
-  planClaudeCodeDesktopAssetOperation,
-} from "./claude-code-desktop-asset-operation.js";
-import { ClaudeCodeHostAssetOperationError } from "./claude-code-host-asset-operation.js";
+  CLAUDE_CODE_HOST_ASSETS,
+  type ClaudeCodeHostAssetDescriptor,
+  ClaudeCodeHostAssetOperationError,
+  executeClaudeCodeHostAssetOperation,
+  planClaudeCodeHostAssetOperation,
+} from "./claude-code-host-asset-operation.js";
 import {
   CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_OPERATION_KIND,
   claudeCodePortableSettingsRemovalTargetKey,
   planClaudeCodePortableSettingsComposition,
 } from "./claude-code-portable-settings-composition.js";
 import { executeClaudeCodePortableSettingsOperation } from "./claude-code-portable-settings-operation-executor.js";
-import { CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME } from "./claude-code-statusline-asset.js";
-import {
-  CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_KIND,
-  CLAUDE_CODE_STATUSLINE_ASSET_OWNER_ID,
-  executeClaudeCodeStatuslineAssetOperation,
-  planClaudeCodeStatuslineAssetOperation,
-} from "./claude-code-statusline-asset-operation.js";
 import {
   CLAUDE_CODE_STATUSLINE_REMOVAL_OPERATION_KIND,
   CLAUDE_CODE_STATUSLINE_SETTINGS_BLOCKER,
@@ -56,14 +47,6 @@ import {
   planClaudeCodeStatuslineSettingsRemoval,
   planClaudeCodeStatuslineSettingsSurfaceOperations,
 } from "./claude-code-statusline-settings-operation.js";
-import { CLAUDE_CODE_TMUX_ASSET_FILE_NAME } from "./claude-code-tmux-asset.js";
-import {
-  CLAUDE_CODE_TMUX_ASSET_BLOCKER,
-  CLAUDE_CODE_TMUX_ASSET_OPERATION_KIND,
-  CLAUDE_CODE_TMUX_ASSET_OWNER_ID,
-  executeClaudeCodeTmuxAssetOperation,
-  planClaudeCodeTmuxAssetOperation,
-} from "./claude-code-tmux-asset-operation.js";
 import { claudeCodeWindowHostIdentityProfile } from "./claude-code-window-host-identity-profile.js";
 import {
   CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND,
@@ -77,8 +60,8 @@ import {
  *
  * 它把 portable settings 的多根只读计划、选出传输的宿主资产的字节核对与本地设置里状态栏条目的核对
  * 转换成共享 contribution，并在唯一 Maintenance Gate 内以闭合分派执行 exact operation。宿主资产集合随
- * 请求里选出的 profile（ADR-0025 D6）：窗口传输助手按 `surfaces.helperAsset.fileName` 查本模块的助手表
- * （tmux 助手或桌面助手，各自的操作模块）；状态栏资产与它在本地设置里的条目只在 `surfaces.statuslineAsset`
+ * 请求里选出的 profile（ADR-0025 D6）：窗口传输助手按 `surfaces.helperAsset.fileName` 在宿主资产表的两个
+ * 助手（tmux 助手或桌面助手）里查；状态栏资产与它在本地设置里的条目只在 `surfaces.statuslineAsset`
  * 非空时计划（tmux 传输有，桌面传输没有）。共享层不依赖本模块；每种 operationKind 都在这里显式分派，
  * 不注册动态 handler。资产字节或本地设置读不稳时贡献 blocked 并带稳定 blocker，不把未分类的宿主错误抛给
  * 维护预览：读不出的宿主制品不能让整个工作区无法维护。
@@ -110,72 +93,28 @@ const fail: Fail<ClaudeCodeMaintenanceCapabilityErrorReason> = failWith(
   ClaudeCodeMaintenanceCapabilityError,
 );
 
-/** 资产读不出（目录、符号链接、超过 256 KiB、权限不足）时宿主贡献报出的 blocker。 */
-export const CLAUDE_CODE_STATUSLINE_ASSET_BLOCKER = "claude-statusline-asset-unreadable" as const;
-
 interface HostAssetPlan {
-  readonly operation: Awaited<ReturnType<typeof planClaudeCodeStatuslineAssetOperation>>;
+  readonly operation: WakeflowHostMaintenanceOperationInput | null;
   readonly blocker: string | null;
 }
 
-/** 一种窗口传输助手资产的维护操作：只读计划、执行与它的稳定 blocker；分派键是 operationKind 与 ownerId。 */
-interface HelperAssetOperations {
-  readonly operationKind: string;
-  readonly ownerId: string;
-  readonly blocker: string;
-  readonly plan: typeof planClaudeCodeStatuslineAssetOperation;
-  readonly execute: typeof executeClaudeCodeStatuslineAssetOperation;
-}
-
 /**
- * 两种窗口传输的助手资产，按 profile 的助手文件名查表（ADR-0025 D6）：这是本宿主维护里唯一认识
- * "哪个文件名由哪个操作模块发布"的地方；共享层只传选出的 profile。
+ * 两种窗口传输的助手资产（ADR-0025 D6）：选出的 profile 按助手文件名在其中取一份；共享层只传 profile，
+ * 状态栏资产不是助手。
  */
-const HELPER_ASSET_OPERATIONS_BY_FILE_NAME: ReadonlyMap<
-  string,
-  Readonly<HelperAssetOperations>
-> = new Map<string, Readonly<HelperAssetOperations>>([
-  [
-    CLAUDE_CODE_TMUX_ASSET_FILE_NAME,
-    Object.freeze({
-      operationKind: CLAUDE_CODE_TMUX_ASSET_OPERATION_KIND,
-      ownerId: CLAUDE_CODE_TMUX_ASSET_OWNER_ID,
-      blocker: CLAUDE_CODE_TMUX_ASSET_BLOCKER,
-      plan: planClaudeCodeTmuxAssetOperation,
-      execute: executeClaudeCodeTmuxAssetOperation,
-    }),
-  ],
-  [
-    CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME,
-    Object.freeze({
-      operationKind: CLAUDE_CODE_DESKTOP_ASSET_OPERATION_KIND,
-      ownerId: CLAUDE_CODE_DESKTOP_ASSET_OWNER_ID,
-      blocker: CLAUDE_CODE_DESKTOP_ASSET_BLOCKER,
-      plan: planClaudeCodeDesktopAssetOperation,
-      execute: executeClaudeCodeDesktopAssetOperation,
-    }),
-  ],
+const HELPER_ASSETS: readonly Readonly<ClaudeCodeHostAssetDescriptor>[] = Object.freeze([
+  CLAUDE_CODE_HOST_ASSETS.tmux,
+  CLAUDE_CODE_HOST_ASSETS.desktop,
 ]);
 
-/**
- * 只重装 Wakeflow 自己发布在私有运行时目录里的文件的操作种类：状态栏脚本与两种传输的助手。它们写的都是
- * `.wakeflow-local` 下的资产文件，内容是制品里的字节；本地设置条目（`settings.local.json`）不在其中——那是
- * 用户的文件。公共协调器据此把只含这些操作的 reconcile 计划交给 Controller 自己应用。
- */
-export const CLAUDE_CODE_PRIVATE_ASSET_OPERATION_KINDS: readonly string[] = Object.freeze([
-  CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_KIND,
-  ...[...HELPER_ASSET_OPERATIONS_BY_FILE_NAME.values()].map((helper) => helper.operationKind),
-]);
-
-/** 选出的 profile 要发布的助手资产操作；没有助手或文件名不在表里的 profile 不是本宿主的传输。 */
-function helperAssetOperationsOf(
+/** 选出的 profile 要发布的助手资产；没有助手或文件名不在表里的 profile 不是本宿主的传输。 */
+function helperAssetOf(
   profile: PlanWakeflowHostMaintenanceContributionRequest["profile"],
-): Readonly<HelperAssetOperations> {
+): Readonly<ClaudeCodeHostAssetDescriptor> {
   const fileName = profile.surfaces.helperAsset?.fileName;
-  const operations =
-    fileName === undefined ? undefined : HELPER_ASSET_OPERATIONS_BY_FILE_NAME.get(fileName);
-  if (operations === undefined) fail("profile", "$profile/surfaces/helperAsset");
-  return operations;
+  const asset = HELPER_ASSETS.find((candidate) => candidate.fileName === fileName);
+  if (asset === undefined) fail("profile", "$profile/surfaces/helperAsset");
+  return asset;
 }
 
 /** 选出的 profile 是否发布状态栏（tmux 传输）；声明了别的状态栏文件名的 profile 不是本宿主的传输。 */
@@ -184,7 +123,7 @@ function publishesStatusline(
 ): boolean {
   const statusline = profile.surfaces.statuslineAsset;
   if (statusline === null) return false;
-  if (statusline.fileName !== CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME) {
+  if (statusline.fileName !== CLAUDE_CODE_HOST_ASSETS.statusline.fileName) {
     fail("profile", "$profile/surfaces/statuslineAsset");
   }
   return true;
@@ -198,18 +137,18 @@ interface StatuslineSettingsPlan {
 
 /** 资产字节读不稳时不猜：整份贡献 blocked，不带该操作，而不是抛出未分类的宿主错误。 */
 async function planHostAsset(
-  plan: (options: { readonly signal?: AbortSignal }) => Promise<HostAssetPlan["operation"]>,
-  blocker: string,
+  root: RootedDirectory,
+  asset: Readonly<ClaudeCodeHostAssetDescriptor>,
   signal: AbortSignal | undefined,
 ): Promise<HostAssetPlan> {
   try {
     return {
-      operation: await plan(signal === undefined ? {} : { signal }),
+      operation: await planClaudeCodeHostAssetOperation(root, asset, signalOptions(signal)),
       blocker: null,
     };
   } catch (error: unknown) {
     if (error instanceof ClaudeCodeHostAssetOperationError && error.reason === "read") {
-      return { operation: null, blocker };
+      return { operation: null, blocker: asset.blocker };
     }
     throw error;
   }
@@ -312,7 +251,7 @@ async function planContribution(
 ) {
   if (isWakeflowDetachAction(request.action)) return planDetachContribution(root, request);
   // 宿主资产集合随选出的 profile（ADR-0025 D6）：助手按文件名查表；状态栏只在 profile 声明它时发布。
-  const helper = helperAssetOperationsOf(request.profile);
+  const helper = helperAssetOf(request.profile);
   const statuslinePublished = publishesStatusline(request.profile);
   const composition = await planClaudeCodePortableSettingsComposition(root, {
     action: request.action,
@@ -321,23 +260,20 @@ async function planContribution(
     ...(request.signal === undefined ? {} : { signal: request.signal }),
   });
   const statusline: HostAssetPlan = statuslinePublished
-    ? await planHostAsset(
-        (options) => planClaudeCodeStatuslineAssetOperation(root, options),
-        CLAUDE_CODE_STATUSLINE_ASSET_BLOCKER,
-        request.signal,
-      )
+    ? await planHostAsset(root, CLAUDE_CODE_HOST_ASSETS.statusline, request.signal)
     : { operation: null, blocker: null };
-  const helperAsset = await planHostAsset(
-    (options) => helper.plan(root, options),
-    helper.blocker,
-    request.signal,
-  );
+  const helperAsset = await planHostAsset(root, helper, request.signal);
   const settings: StatuslineSettingsPlan = statuslinePublished
     ? await planStatuslineSettings(root, request)
     : await planStatuslineRetirement(root, request);
   // 换传输时旧登记的退役计划（K2）。
   const retirement = await planClaudeCodeWindowTransportRetirement(root, request);
-  const projections = await planProjections(root, request);
+  // 对账时缺失或过期的窗口运行投影：与 Codex 共用同一 workspace owner，只换 identity profile。
+  const projections = await planWakeflowHostWindowRuntimeProjections(
+    root,
+    request,
+    claudeCodeWindowHostIdentityProfile,
+  );
   // 被退役的窗口由退役操作自己发布 unregistered 投影；按旧绑定算出的 registered 投影操作不再执行。
   const projectionOperations = projections.operations.filter(
     (operation) => !retirement.retiredWindowIds.includes(operation.targetKey),
@@ -375,41 +311,12 @@ async function planContribution(
   });
 }
 
-/** 对账时缺失或过期的窗口运行投影：与 Codex 共用同一 workspace owner，只换 identity profile。 */
-async function planProjections(
-  root: RootedDirectory,
-  request: PlanWakeflowHostMaintenanceContributionRequest,
-) {
-  return planWakeflowWindowRuntimeProjectionMaintenance(root, {
-    action: request.action,
-    config: request.config,
-    resourceProfile: request.profile,
-    identityProfile: claudeCodeWindowHostIdentityProfile,
-    ...(request.signal === undefined ? {} : { signal: request.signal }),
-  });
-}
-
-async function executeProjectionOperation(
-  root: RootedDirectory,
-  request: ExecuteWakeflowHostMaintenanceOperationRequest,
-): Promise<Readonly<WakeflowHostMaintenanceOperationReceipt>> {
-  return executeWakeflowWindowRuntimeProjectionOperation(root, {
-    config: request.config,
-    resourceProfile: request.profile,
-    identityProfile: claudeCodeWindowHostIdentityProfile,
-    operationId: request.operation.operationId,
-    targetKey: request.operation.targetKey,
-    targetDigest: request.operation.targetDigest,
-    ...(request.signal === undefined ? {} : { signal: request.signal }),
-  });
-}
-
 async function executeHostAssetOperation(
-  execute: typeof executeClaudeCodeStatuslineAssetOperation,
   root: RootedDirectory,
+  asset: Readonly<ClaudeCodeHostAssetDescriptor>,
   request: ExecuteWakeflowHostMaintenanceOperationRequest,
 ): Promise<Readonly<WakeflowHostMaintenanceOperationReceipt>> {
-  const executed = await execute(root, {
+  const executed = await executeClaudeCodeHostAssetOperation(root, asset, {
     operation: request.operation.payload,
     recoveringAffectedOperation: request.recoveringAffectedOperation,
     ...(request.signal === undefined ? {} : { signal: request.signal }),
@@ -462,19 +369,13 @@ async function executeOperation(
 ): Promise<Readonly<WakeflowHostMaintenanceOperationReceipt>> {
   assertWakeflowMaintenanceGateContext(context, root);
   if (request.profile.hostId !== "claude-code") fail("operation", "$operation");
-  if (
-    request.operation.operationKind === CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_KIND &&
-    request.operation.ownerId === CLAUDE_CODE_STATUSLINE_ASSET_OWNER_ID
-  ) {
-    return executeHostAssetOperation(executeClaudeCodeStatuslineAssetOperation, root, request);
-  }
-  // 两种传输的助手资产各有自己的种类与 owner；计划里只会有选出传输的那一份，执行按它分派。
-  for (const helper of HELPER_ASSET_OPERATIONS_BY_FILE_NAME.values()) {
+  // 三份资产各有自己的种类与 owner；计划里只会有选出传输的那几份（状态栏与一个助手），执行按它分派。
+  for (const asset of Object.values(CLAUDE_CODE_HOST_ASSETS)) {
     if (
-      request.operation.operationKind === helper.operationKind &&
-      request.operation.ownerId === helper.ownerId
+      request.operation.operationKind === asset.operationKind &&
+      request.operation.ownerId === asset.ownerId
     ) {
-      return executeHostAssetOperation(helper.execute, root, request);
+      return executeHostAssetOperation(root, asset, request);
     }
   }
   if (
@@ -497,11 +398,12 @@ async function executeOperation(
       executeClaudeCodeStatuslineSettingsRemoval,
     );
   }
-  if (
-    request.operation.operationKind === WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND &&
-    request.operation.ownerId === WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID
-  ) {
-    return executeProjectionOperation(root, request);
+  if (isWakeflowWindowRuntimeProjectionOperation(request.operation)) {
+    return executeWakeflowHostWindowRuntimeProjectionOperation(
+      root,
+      request,
+      claudeCodeWindowHostIdentityProfile,
+    );
   }
   if (
     request.operation.operationKind === CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND &&

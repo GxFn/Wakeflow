@@ -28,9 +28,13 @@ import { publishFreshWakeflowWindowRuntime } from "../../../src/workspace/window
 import { wakeflowWindowHostBindingRef } from "../../../src/workspace/wakeflow-window-runtime-paths.js";
 import { publishWakeflowWindowRuntimeProjectionDocument } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-projection-document.js";
 import { WakeflowWindowRuntimeProjectionError } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
+import { createWakeflowHostMaintenanceContribution } from "../../../src/workspace/maintenance/wakeflow-host-maintenance-contribution.js";
 import {
   ensureWakeflowWindowRuntimeSkeleton,
+  executeWakeflowHostWindowRuntimeProjectionOperation,
   executeWakeflowWindowRuntimeProjectionOperation,
+  isWakeflowWindowRuntimeProjectionOperation,
+  planWakeflowHostWindowRuntimeProjections,
   planWakeflowWindowRuntimeProjectionMaintenance,
   refreshWakeflowWindowRuntimeProjections,
 } from "../../../src/workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
@@ -48,7 +52,8 @@ useDisposableDurability();
 /**
  * 对账时的窗口运行投影：健康零操作；缺失或过期（合法 JSON、内容不同）各出一条操作，执行后
  * 逐字节复原；读不出的投影只报告 `window-runtime-projection-unsafe`；宿主运行时根未发布或
- * fresh 动作不出操作；执行时目标摘要与计划不符即拒绝。
+ * fresh 动作不出操作；执行时目标摘要与计划不符即拒绝。两个宿主的维护 capability 经同一组贡献函数
+ * 进入（theme C 批 K1），只各自给出 identity profile。
  */
 
 const CONTROLLER_WINDOW_ID = "window_55555555-5555-4555-8555-555555555555";
@@ -279,6 +284,52 @@ for (const [resourceProfile, identityProfile] of [
   [codexWorkspaceHostResourceProfile, codexWindowHostIdentityProfile],
   [claudeCodeWorkspaceHostResourceProfile, claudeCodeWindowHostIdentityProfile],
 ] as const) {
+  test(`${resourceProfile.hostId} capability repairs a missing projection through the shared host contribution functions`, async (t) => {
+    const workspace = await fixture(t);
+    const model = config();
+    await publishFreshWakeflowWindowRuntime(workspace.root, model, resourceProfile, {
+      recoveringFreshPublication: false,
+    });
+    const source = compileWakeflowWindowRuntimeUnregisteredProjectionSet(model, resourceProfile)
+      .entries[0];
+    if (source === undefined) throw new Error("Expected a window.");
+    const projectionPath = path.join(workspace.absolutePath, source.resourceRef);
+    rmSync(projectionPath);
+    const plan = await planWakeflowHostWindowRuntimeProjections(
+      workspace.root,
+      { action: "reconcile", config: model, profile: resourceProfile },
+      identityProfile,
+    );
+    deepEqual(plan.blockerCodes, []);
+    // 宿主把计划放进自己的贡献；共享边界给每条操作补上负载摘要。
+    const operation = createWakeflowHostMaintenanceContribution({
+      hostId: resourceProfile.hostId,
+      capabilityId: "test-maintenance",
+      status: "ready",
+      blockerCodes: [],
+      operations: plan.operations,
+    }).operations[0];
+    if (operation === undefined) throw new Error("Expected one projection operation.");
+    equal(operation.operationId, `window-runtime-projection:${source.windowId}`);
+    equal(isWakeflowWindowRuntimeProjectionOperation(operation), true);
+    equal(isWakeflowWindowRuntimeProjectionOperation({ ...operation, ownerId: "other" }), false);
+    equal(
+      isWakeflowWindowRuntimeProjectionOperation({ ...operation, operationKind: "other" }),
+      false,
+    );
+    const receipt = await executeWakeflowHostWindowRuntimeProjectionOperation(
+      workspace.root,
+      { config: model, profile: resourceProfile, operation, recoveringAffectedOperation: false },
+      identityProfile,
+    );
+    deepEqual(receipt, {
+      operationId: operation.operationId,
+      disposition: "created",
+      observationDigest: operation.targetDigest,
+    });
+    equal(readFileSync(projectionPath, "utf8"), source.document);
+  });
+
   for (const operation of ["refresh", "execute", "skeleton"] as const) {
     test(`${resourceProfile.hostId} projection ${operation} cannot overwrite a concurrent registration`, {
       timeout: 15_000,

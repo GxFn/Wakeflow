@@ -1,12 +1,6 @@
-import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
-import {
-  type PortableResourcePath,
-  parsePortableResourcePath,
-} from "../../foundation/filesystem/portable-resource-path.js";
-import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { hostRuntimeRootRef } from "../../kernel/layout.js";
 import {
   CLAUDE_CODE_HELPER_BUILD_VALUES,
+  claudeCodePublishedAsset,
   renderClaudeCodeHelperAsset,
 } from "./claude-code-helper-asset-template.js";
 import {
@@ -65,11 +59,28 @@ import {
  * 请求要求的 git worktree 原文事实，以及 `sessions` 里桌面会话自报的 cwd（登记合同允许观察携带它）。
  */
 
-export const CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME = "desktop.mjs" as const;
-
-export const CLAUDE_CODE_DESKTOP_ASSET_REF: PortableResourcePath = parsePortableResourcePath(
-  `${hostRuntimeRootRef("claude-code")}/operations/assets/${CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME}`,
-  "$asset",
+/**
+ * 资产的文件名、引用、精确字节与摘要：维护事务写入的就是这份字节，verify 按它核对。
+ *
+ * 脚本的源文件是 `assets/desktop.mjs` 与它导入的 `assets/shared/` 片段，由 `npm run helpers:build` 装配成
+ * 生成模块里的模板；这里只把模板里的构建期记号换成运行时常量的字面量。
+ */
+export const {
+  fileName: CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME,
+  ref: CLAUDE_CODE_DESKTOP_ASSET_REF,
+  content: CLAUDE_CODE_DESKTOP_ASSET_CONTENT,
+  digest: CLAUDE_CODE_DESKTOP_ASSET_DIGEST,
+} = claudeCodePublishedAsset(
+  "desktop.mjs",
+  renderClaudeCodeHelperAsset(
+    CLAUDE_CODE_DESKTOP_HELPER_TEMPLATE,
+    CLAUDE_CODE_DESKTOP_HELPER_TOKENS,
+    {
+      ...CLAUDE_CODE_HELPER_BUILD_VALUES,
+      // 宿主命令的时间上限只供测试经这个环境变量缩短；两个助手各用自己的名字。
+      __WAKEFLOW_COMMAND_TIMEOUT_VARIABLE__: JSON.stringify("WAKEFLOW_DESKTOP_COMMAND_TIMEOUT_MS"),
+    },
+  ),
 );
 
 /** Agent 从工作区根调用桌面助手的命令前缀；技能文本与权限规则都引用它。 */
@@ -78,24 +89,3 @@ export const CLAUDE_CODE_DESKTOP_ASSET_COMMAND = `node ${CLAUDE_CODE_DESKTOP_ASS
 /** 工作区根 `.claude/settings.json` 里精确到这一条调用的 allow 规则（与 tmux 助手规则同形）。 */
 export const WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE =
   `Bash(${CLAUDE_CODE_DESKTOP_ASSET_COMMAND} *)` as const;
-
-/**
- * 资产的精确字节：维护事务写入的就是这一份，verify 按它核对。
- *
- * 脚本的源文件是 `assets/desktop.mjs` 与它导入的 `assets/shared/` 片段，由 `npm run helpers:build` 装配成
- * 生成模块里的模板；这里只把模板里的构建期记号换成运行时常量的字面量。
- */
-export const CLAUDE_CODE_DESKTOP_ASSET_CONTENT: string = renderClaudeCodeHelperAsset(
-  CLAUDE_CODE_DESKTOP_HELPER_TEMPLATE,
-  CLAUDE_CODE_DESKTOP_HELPER_TOKENS,
-  {
-    ...CLAUDE_CODE_HELPER_BUILD_VALUES,
-    // 宿主命令的时间上限只供测试经这个环境变量缩短；两个助手各用自己的名字。
-    __WAKEFLOW_COMMAND_TIMEOUT_VARIABLE__: JSON.stringify("WAKEFLOW_DESKTOP_COMMAND_TIMEOUT_MS"),
-  },
-);
-
-export const CLAUDE_CODE_DESKTOP_ASSET_DIGEST: Sha256Digest = computeSha256Digest(
-  encodeUtf8(CLAUDE_CODE_DESKTOP_ASSET_CONTENT, "$asset"),
-  "$asset",
-);

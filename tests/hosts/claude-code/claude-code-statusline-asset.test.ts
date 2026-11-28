@@ -19,6 +19,11 @@ import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import {
+  CLAUDE_CODE_HOST_ASSETS,
+  executeClaudeCodeHostAssetOperation,
+  planClaudeCodeHostAssetOperation,
+} from "../../../src/hosts/claude-code/claude-code-host-asset-operation.js";
+import {
   CLAUDE_CODE_STATUSLINE_ASSET_CONTENT,
   CLAUDE_CODE_STATUSLINE_ASSET_DIGEST,
   CLAUDE_CODE_STATUSLINE_ASSET_REF,
@@ -26,11 +31,6 @@ import {
   CLAUDE_CODE_STATUSLINE_ROOT_ARGUMENT,
   claudeCodeStatuslineCommand,
 } from "../../../src/hosts/claude-code/claude-code-statusline-asset.js";
-import {
-  CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_ID,
-  executeClaudeCodeStatuslineAssetOperation,
-  planClaudeCodeStatuslineAssetOperation,
-} from "../../../src/hosts/claude-code/claude-code-statusline-asset-operation.js";
 import {
   CLAUDE_CODE_LOCAL_SETTINGS_REF,
   CLAUDE_CODE_STATUSLINE_SETTINGS_OPERATION_ID,
@@ -362,13 +362,18 @@ test("状态栏资产维护操作：缺失创建 0600、当前零写、字节与
     await root.close();
   });
   const assetPath = path.join(workspace, ...CLAUDE_CODE_STATUSLINE_ASSET_REF.split("/"));
+  const asset = CLAUDE_CODE_HOST_ASSETS.statusline;
   const execute = (operation: unknown, recoveringAffectedOperation = false) =>
-    executeClaudeCodeStatuslineAssetOperation(root, { operation, recoveringAffectedOperation });
+    executeClaudeCodeHostAssetOperation(root, asset, { operation, recoveringAffectedOperation });
+  const plan = () => planClaudeCodeHostAssetOperation(root, asset);
 
-  const planned = await planClaudeCodeStatuslineAssetOperation(root);
+  const planned = await plan();
   ok(planned !== null, "missing asset must plan one operation");
-  equal(planned.operationId, CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_ID);
+  equal(planned.operationId, "claude-statusline-asset:install");
   equal(planned.operationKind, "statusline-asset");
+  equal(planned.ownerId, "claude-code-statusline-asset");
+  equal(planned.targetKey, "asset:claude-code:statusline");
+  equal(asset.blocker, "claude-statusline-asset-unreadable");
   equal(planned.sourceDigest, null);
   equal(planned.targetDigest, CLAUDE_CODE_STATUSLINE_ASSET_DIGEST);
 
@@ -380,12 +385,12 @@ test("状态栏资产维护操作：缺失创建 0600、当前零写、字节与
   equal(computeSha256Digest(readFileSync(assetPath)), CLAUDE_CODE_STATUSLINE_ASSET_DIGEST);
 
   // 已是期望字节与模式：计划为空，重复执行报 current。
-  equal(await planClaudeCodeStatuslineAssetOperation(root), null);
+  equal(await plan(), null);
   equal((await execute(planned.payload)).disposition, "current");
 
   // 字节漂移：计划带当前摘要，执行 CAS 替换回期望字节。
   writeFileSync(assetPath, `${CLAUDE_CODE_STATUSLINE_ASSET_CONTENT}// drift\n`, { mode: 0o600 });
-  const driftedBytes = await planClaudeCodeStatuslineAssetOperation(root);
+  const driftedBytes = await plan();
   ok(driftedBytes !== null, "byte drift must plan one operation");
   equal(driftedBytes.sourceDigest, computeSha256Digest(readFileSync(assetPath)));
   equal(driftedBytes.targetDigest, CLAUDE_CODE_STATUSLINE_ASSET_DIGEST);
@@ -395,7 +400,7 @@ test("状态栏资产维护操作：缺失创建 0600、当前零写、字节与
 
   // 模式漂移：字节相同也不算 current，替换后回到 0600。
   chmodSync(assetPath, 0o644);
-  const driftedMode = await planClaudeCodeStatuslineAssetOperation(root);
+  const driftedMode = await plan();
   ok(driftedMode !== null, "mode drift must plan one operation");
   equal(driftedMode.sourceDigest, CLAUDE_CODE_STATUSLINE_ASSET_DIGEST);
   equal((await execute(driftedMode.payload)).disposition, "updated");
@@ -405,7 +410,7 @@ test("状态栏资产维护操作：缺失创建 0600、当前零写、字节与
   const before = statSync(assetPath);
   equal((await execute(planned.payload, true)).disposition, "current");
   equal(statSync(assetPath).ino, before.ino);
-  equal(await planClaudeCodeStatuslineAssetOperation(root), null);
+  equal(await plan(), null);
 });
 
 /** 支撑面用例的配置：账本放进工作区（兄弟账本会被当成遗留，§13.181），其余取最小配置。 */

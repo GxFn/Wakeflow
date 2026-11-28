@@ -298,7 +298,6 @@
     "tests/hosts/codex/codex-window-transport-port.test.ts": 7,
     "tests/hosts/codex/workspace-host-resource-profile.test.ts": 7,
     "tests/kernel/active-layout.test.ts": 87,
-    "tests/kernel/append-command.test.ts": 87,
     "tests/kernel/command-shell.test.ts": 56,
     "tests/kernel/error.test.ts": 28,
     "tests/kernel/helper-nudge-records.test.ts": 55,

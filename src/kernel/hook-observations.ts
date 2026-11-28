@@ -186,6 +186,29 @@ export interface HostHookObservationInput {
   readonly promptCharacters?: number | null;
 }
 
+/** 一次窗口状态投影看到的：hook 进程的环境、事件，与 Notification 的类型（别的事件为 null）。 */
+export interface HostHookWindowStateInput {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly event: HostHookEvent;
+  readonly notificationType: string | null;
+}
+
+/**
+ * 一个宿主在钩子观察器里的差别（主题 C 批 K2）。观察器两宿主共用，宿主专属的行为只在
+ * `src/hosts/<host>/<host>-hook-observation.ts`，由制品的 launcher 把本宿主的这一份交给观察器。类型放在内核：
+ * 观察器与宿主模块都在每个 hook 上加载，闭包只到 foundation、contracts 与 kernel。
+ */
+export interface HostHookObservationProfile {
+  readonly hostId: WakeflowHostId;
+  /** 宿主送进 hook 之前给 prompt 加的外壳剥掉之后的文本，落地摘要按它算；没有外壳的宿主原样返回。 */
+  readonly unwrapPrompt: (prompt: string) => string;
+  /**
+   * 已绑定会话一次事件之后对宿主窗口的 UI 投影（ADR-0023）；不投影的宿主为 null。只是投影，不是状态权威：
+   * 不读回、失败静默、不影响记录。
+   */
+  readonly projectWindowState: ((input: Readonly<HostHookWindowStateInput>) => void) | null;
+}
+
 export interface HostHookObservationFilter {
   readonly event?: HostHookEvent;
   readonly sessionId?: string;

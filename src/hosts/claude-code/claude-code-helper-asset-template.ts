@@ -5,7 +5,13 @@ import {
   parseWakeflowNodeEngineBounds,
   WAKEFLOW_NODE_ENGINES,
 } from "../../contracts/vocabulary/wakeflow-runtime-engines.js";
-import { WAKEFLOW_CONFIG_SCHEMA_VERSION } from "../../kernel/layout.js";
+import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import {
+  type PortableResourcePath,
+  parsePortableResourcePath,
+} from "../../foundation/filesystem/portable-resource-path.js";
+import { encodeUtf8 } from "../../foundation/text/utf8.js";
+import { hostRuntimeRootRef, WAKEFLOW_CONFIG_SCHEMA_VERSION } from "../../kernel/layout.js";
 import { claudeCodeMcpPermissionRulesFor } from "./claude-code-mcp-permission-rules.js";
 import { CLAUDE_CODE_POD_WINDOW_TITLE_SEPARATOR } from "./claude-code-window-launch-instructions.js";
 
@@ -15,8 +21,37 @@ import { CLAUDE_CODE_POD_WINDOW_TITLE_SEPARATOR } from "./claude-code-window-lau
  * 助手（tmux、桌面）的源文件在 `assets/` 下，`npm run helpers:build` 把每个入口连同它导入的片段装配成
  * `generated/` 里的一份模板：自包含的脚本，只剩构建期记号（`__WAKEFLOW_…__`）没有填。记号的取值是
  * 运行时自己的常量，在模块加载时填入，所以改许可规则或 Node 引擎范围不需要重新生成，发布字节与摘要
- * 随常量变化。每个取值都是一段 JavaScript 字面量的源文本。
+ * 随常量变化。每个取值都是一段 JavaScript 字面量的源文本。三份发布资产（两个助手与状态栏脚本）的
+ * 引用与摘要也只在这里推导（`claudeCodePublishedAsset`）。
  */
+
+/** 三份资产所在的私有运行时目录（0700）：维护操作在这里建目录、写 0600 文件。 */
+export const CLAUDE_CODE_ASSETS_DIRECTORY_REF: PortableResourcePath = parsePortableResourcePath(
+  `${hostRuntimeRootRef("claude-code")}/operations/assets`,
+  "$asset",
+);
+
+/** 一份发布资产：资产目录里的文件名与引用、精确字节与摘要。 */
+export interface ClaudeCodePublishedAsset<FileName extends string = string> {
+  readonly fileName: FileName;
+  readonly ref: PortableResourcePath;
+  /** 资产的精确字节：维护事务写入的就是这一份，verify 按它核对。 */
+  readonly content: string;
+  readonly digest: Sha256Digest;
+}
+
+/** 资产目录里一份资产的引用与摘要，由文件名与装配好的字节推导。 */
+export function claudeCodePublishedAsset<const FileName extends string>(
+  fileName: FileName,
+  content: string,
+): Readonly<ClaudeCodePublishedAsset<FileName>> {
+  return Object.freeze({
+    fileName,
+    ref: parsePortableResourcePath(`${CLAUDE_CODE_ASSETS_DIRECTORY_REF}/${fileName}`, "$asset"),
+    content,
+    digest: computeSha256Digest(encodeUtf8(content, "$asset"), "$asset"),
+  });
+}
 
 /**
  * 受管路径的写拒绝（ADR-0020 决定 6，open-items F1）：Controller 之外每个角色的会话在启动与续上时带的 deny

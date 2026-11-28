@@ -105,7 +105,11 @@ export async function closeDemandOperationRoot(root: RootedDirectory): Promise<v
   }
 }
 
-async function openDemandAuthorityContext(
+/**
+ * 打开当前Config、Ledger与Demand组合上下文；按 ADR-0005 默认走快照加尾部，
+ * 校验类入口应直接用仓储的 `audit` 从 Commit 1 完整审计。
+ */
+export async function openDemandOperationAuthorityContext(
   workspaceRoot: RootedDirectory,
   demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
@@ -155,30 +159,6 @@ async function openDemandAuthorityContext(
     if (error instanceof ModuleError) fail("demand-authority", "$demandRoot", error);
     throw error;
   }
-}
-
-/**
- * 打开当前Config、Ledger与Demand组合上下文；按 ADR-0005 默认走快照加尾部，
- * 校验类入口应直接用仓储的 `audit` 从 Commit 1 完整审计。
- */
-export async function openDemandOperationAuthorityContext(
-  workspaceRoot: RootedDirectory,
-  demandId: WakeflowDurableId<"demand">,
-  signal: AbortSignal | undefined,
-): Promise<Readonly<DemandOperationAuthorityContext>> {
-  return openDemandAuthorityContext(workspaceRoot, demandId, signal);
-}
-
-/**
- * 打开适合只读消费的Demand组合上下文；允许Root Authority使用Snapshot + tail，
- * 仍执行完整Inventory、Identity、Authority、Ledger、revision 1与当前Aggregate闭包。
- */
-export async function openDemandReadAuthorityContext(
-  workspaceRoot: RootedDirectory,
-  demandId: WakeflowDurableId<"demand">,
-  signal: AbortSignal | undefined,
-): Promise<Readonly<DemandOperationAuthorityContext>> {
-  return openDemandAuthorityContext(workspaceRoot, demandId, signal);
 }
 
 /** 关闭组合上下文持有的Demand与Ledger根，首个关闭失败优先。 */

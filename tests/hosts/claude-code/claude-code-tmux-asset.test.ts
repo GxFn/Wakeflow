@@ -25,17 +25,17 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { createRuntimeJsonSchemaValidator } from "../../../src/foundation/schema/runtime-json-schema.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import {
+  CLAUDE_CODE_HOST_ASSETS,
+  executeClaudeCodeHostAssetOperation,
+  planClaudeCodeHostAssetOperation,
+} from "../../../src/hosts/claude-code/claude-code-host-asset-operation.js";
+import {
   CLAUDE_CODE_TMUX_ASSET_COMMAND,
   CLAUDE_CODE_TMUX_ASSET_CONTENT,
   CLAUDE_CODE_TMUX_ASSET_DIGEST,
   CLAUDE_CODE_TMUX_ASSET_REF,
   WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
-import {
-  CLAUDE_CODE_TMUX_ASSET_OPERATION_ID,
-  executeClaudeCodeTmuxAssetOperation,
-  planClaudeCodeTmuxAssetOperation,
-} from "../../../src/hosts/claude-code/claude-code-tmux-asset-operation.js";
 import { claudeCodeTmuxWindowNameFor } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import { listHelperNudgeRecords } from "../../../src/kernel/helper-observation-file.js";
 import { hostWindowLocatorsRootRef } from "../../../src/kernel/layout.js";
@@ -201,9 +201,9 @@ async function fixture(t: TestContext, prefix = "wakeflow-tmux-asset-"): Promise
   writeFileSync(log, "");
   const rooted = await RootedDirectory.open(root);
   try {
-    const planned = await planClaudeCodeTmuxAssetOperation(rooted);
+    const planned = await planClaudeCodeHostAssetOperation(rooted, CLAUDE_CODE_HOST_ASSETS.tmux);
     ok(planned !== null, "missing asset must plan one operation");
-    await executeClaudeCodeTmuxAssetOperation(rooted, {
+    await executeClaudeCodeHostAssetOperation(rooted, CLAUDE_CODE_HOST_ASSETS.tmux, {
       operation: planned.payload,
       recoveringAffectedOperation: false,
     });
@@ -484,19 +484,26 @@ test("tmux asset is a fixed 0600 file whose command and permission rule agree an
   equal(WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE, `Bash(${CLAUDE_CODE_TMUX_ASSET_COMMAND} *)`);
   const rooted = await RootedDirectory.open(current.root);
   try {
-    equal(await planClaudeCodeTmuxAssetOperation(rooted), null);
+    equal(await planClaudeCodeHostAssetOperation(rooted, CLAUDE_CODE_HOST_ASSETS.tmux), null);
     writeFileSync(current.assetPath, `${CLAUDE_CODE_TMUX_ASSET_CONTENT}// drift\n`, {
       mode: 0o600,
     });
-    const drifted = await planClaudeCodeTmuxAssetOperation(rooted);
+    const drifted = await planClaudeCodeHostAssetOperation(rooted, CLAUDE_CODE_HOST_ASSETS.tmux);
     ok(drifted !== null, "byte drift must plan one operation");
-    equal(drifted.operationId, CLAUDE_CODE_TMUX_ASSET_OPERATION_ID);
+    equal(drifted.operationId, "claude-tmux-asset:install");
     equal(drifted.operationKind, "tmux-asset");
+    equal(drifted.ownerId, "claude-code-tmux-asset");
+    equal(drifted.targetKey, "asset:claude-code:tmux");
+    equal(CLAUDE_CODE_HOST_ASSETS.tmux.blocker, "claude-tmux-asset-unreadable");
     equal(drifted.sourceDigest, computeSha256Digest(readFileSync(current.assetPath)));
-    const updated = await executeClaudeCodeTmuxAssetOperation(rooted, {
-      operation: drifted.payload,
-      recoveringAffectedOperation: false,
-    });
+    const updated = await executeClaudeCodeHostAssetOperation(
+      rooted,
+      CLAUDE_CODE_HOST_ASSETS.tmux,
+      {
+        operation: drifted.payload,
+        recoveringAffectedOperation: false,
+      },
+    );
     equal(updated.disposition, "updated");
     equal(computeSha256Digest(readFileSync(current.assetPath)), CLAUDE_CODE_TMUX_ASSET_DIGEST);
   } finally {

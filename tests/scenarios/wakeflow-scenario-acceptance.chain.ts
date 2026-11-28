@@ -58,6 +58,7 @@ import {
   CLAUDE_CODE_DESKTOP_ASSET_REF,
   WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
 } from "../../src/hosts/claude-code/claude-code-desktop-asset.js";
+import { CLAUDE_CODE_HOOK_OBSERVATION } from "../../src/hosts/claude-code/claude-code-hook-observation.js";
 import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import {
   CLAUDE_CODE_STATUSLINE_ASSET_REF,
@@ -358,6 +359,8 @@ const SCENARIO_HOST_DRIVER = Object.freeze({
   /** 组合的名字：出现在测试名与报告表的表头里。 */
   driverId: "claude-code-desktop",
   hostId: "claude-code",
+  /** 制品的 hook launcher 交给观察器的那一份宿主 profile（主题 C 批 K2）。 */
+  hookObservation: CLAUDE_CODE_HOOK_OBSERVATION,
   instructionFile: "CLAUDE.md",
   handleKind: "claude-session",
   createServer: () => createClaudeCodeWakeflowMcpServer("1.0.0-scenario"),
@@ -812,6 +815,7 @@ async function observeHostHook(
   payload: { readonly sessionId: string; readonly cwd: string; readonly prompt?: string },
 ): Promise<void> {
   const outcome = await runWakeflowHookObserver({
+    profile: context.driver.hookObservation,
     argv: [
       WAKEFLOW_HOOK_OBSERVER_MARKER,
       WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,

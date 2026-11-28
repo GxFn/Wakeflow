@@ -23,14 +23,8 @@ import {
   CLAUDE_CODE_DESKTOP_ASSET_REF,
   WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
-import {
-  CLAUDE_CODE_DESKTOP_ASSET_BLOCKER,
-  CLAUDE_CODE_DESKTOP_ASSET_OPERATION_ID,
-} from "../../../src/hosts/claude-code/claude-code-desktop-asset-operation.js";
-import {
-  CLAUDE_CODE_STATUSLINE_ASSET_BLOCKER,
-  claudeCodeMaintenanceCapability,
-} from "../../../src/hosts/claude-code/claude-code-maintenance-capability.js";
+import { CLAUDE_CODE_HOST_ASSETS } from "../../../src/hosts/claude-code/claude-code-host-asset-operation.js";
+import { claudeCodeMaintenanceCapability } from "../../../src/hosts/claude-code/claude-code-maintenance-capability.js";
 import {
   claudeCodePortableSettingsRulesFor,
   WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
@@ -40,7 +34,6 @@ import {
   CLAUDE_CODE_STATUSLINE_ASSET_REF,
   claudeCodeStatuslineCommand,
 } from "../../../src/hosts/claude-code/claude-code-statusline-asset.js";
-import { CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_ID } from "../../../src/hosts/claude-code/claude-code-statusline-asset-operation.js";
 import {
   CLAUDE_CODE_LOCAL_SETTINGS_REF,
   CLAUDE_CODE_STATUSLINE_SETTINGS_OPERATION_ID,
@@ -51,7 +44,6 @@ import {
   CLAUDE_CODE_TMUX_ASSET_REF,
   WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
-import { CLAUDE_CODE_TMUX_ASSET_OPERATION_ID } from "../../../src/hosts/claude-code/claude-code-tmux-asset-operation.js";
 import {
   claudeCodeDesktopWorkspaceHostResourceProfile,
   claudeCodeWorkspaceHostResourceProfile,
@@ -242,10 +234,10 @@ test("Claude aggregate transaction publishes three portable settings, the two as
     equal(entry?.operationKind, "statusline-settings");
     equal(entry?.sourceDigest, null, "a surface that does not exist yet plans a create");
   }
-  equal(statusline?.operationId, CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_ID);
+  equal(statusline?.operationId, CLAUDE_CODE_HOST_ASSETS.statusline.operationId);
   equal(statusline?.operationKind, "statusline-asset");
   equal(statusline?.targetDigest, CLAUDE_CODE_STATUSLINE_ASSET_DIGEST);
-  equal(tmuxAsset?.operationId, CLAUDE_CODE_TMUX_ASSET_OPERATION_ID);
+  equal(tmuxAsset?.operationId, CLAUDE_CODE_HOST_ASSETS.tmux.operationId);
   equal(tmuxAsset?.operationKind, "tmux-asset");
   equal(tmuxAsset?.targetDigest, CLAUDE_CODE_TMUX_ASSET_DIGEST);
   equal(plan.steps.at(-1)?.stepId, "authority:config");
@@ -555,12 +547,12 @@ test("状态栏资产不是常规文件时贡献 blocked 并带稳定 blocker，
   equal(plan.hostContribution?.status, "blocked");
   deepEqual(
     plan.hostContribution?.blockerCodes,
-    [CLAUDE_CODE_STATUSLINE_ASSET_BLOCKER],
+    [CLAUDE_CODE_HOST_ASSETS.statusline.blocker],
     "读不出的资产只报一条稳定 blocker",
   );
   equal(
     plan.blockerCodes.includes(
-      `host:claude-code:claude-code-maintenance:${CLAUDE_CODE_STATUSLINE_ASSET_BLOCKER}`,
+      `host:claude-code:claude-code-maintenance:${CLAUDE_CODE_HOST_ASSETS.statusline.blocker}`,
     ),
     true,
     "宿主 blocker 以贡献身份前缀进入计划",
@@ -596,7 +588,7 @@ test("桌面传输（ADR-0025 D6）：fresh 只发布桌面助手与三条便携
     "portable-settings",
   ]);
   const desktopAsset = operations.find(
-    (entry) => entry.operationId === CLAUDE_CODE_DESKTOP_ASSET_OPERATION_ID,
+    (entry) => entry.operationId === CLAUDE_CODE_HOST_ASSETS.desktop.operationId,
   );
   equal(desktopAsset?.operationKind, "desktop-asset");
   equal(desktopAsset?.sourceDigest, null);
@@ -669,10 +661,10 @@ test("桌面助手资产不是常规文件时贡献 blocked 并带桌面助手�
     desktopRequest(desktopConfig()),
   );
   equal(plan.status, "blocked");
-  deepEqual(plan.hostContribution?.blockerCodes, [CLAUDE_CODE_DESKTOP_ASSET_BLOCKER]);
+  deepEqual(plan.hostContribution?.blockerCodes, [CLAUDE_CODE_HOST_ASSETS.desktop.blocker]);
   equal(
     plan.blockerCodes.includes(
-      `host:claude-code:claude-code-maintenance:${CLAUDE_CODE_DESKTOP_ASSET_BLOCKER}`,
+      `host:claude-code:claude-code-maintenance:${CLAUDE_CODE_HOST_ASSETS.desktop.blocker}`,
     ),
     true,
   );

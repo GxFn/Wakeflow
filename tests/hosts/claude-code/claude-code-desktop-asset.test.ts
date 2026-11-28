@@ -31,13 +31,10 @@ import {
   WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
 import {
-  CLAUDE_CODE_DESKTOP_ASSET_BLOCKER,
-  CLAUDE_CODE_DESKTOP_ASSET_OPERATION_ID,
-  CLAUDE_CODE_DESKTOP_ASSET_OPERATION_KIND,
-  CLAUDE_CODE_DESKTOP_ASSET_OWNER_ID,
-  executeClaudeCodeDesktopAssetOperation,
-  planClaudeCodeDesktopAssetOperation,
-} from "../../../src/hosts/claude-code/claude-code-desktop-asset-operation.js";
+  CLAUDE_CODE_HOST_ASSETS,
+  executeClaudeCodeHostAssetOperation,
+  planClaudeCodeHostAssetOperation,
+} from "../../../src/hosts/claude-code/claude-code-host-asset-operation.js";
 import { claudeCodeMcpPermissionRulesFor } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import { hostWindowLocatorsRootRef } from "../../../src/kernel/layout.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
@@ -244,9 +241,9 @@ async function fixture(t: TestContext, prefix = "wakeflow-desktop-asset-"): Prom
   writeFileSync(log, "");
   const rooted = await RootedDirectory.open(root);
   try {
-    const planned = await planClaudeCodeDesktopAssetOperation(rooted);
+    const planned = await planClaudeCodeHostAssetOperation(rooted, CLAUDE_CODE_HOST_ASSETS.desktop);
     ok(planned !== null, "missing asset must plan one operation");
-    await executeClaudeCodeDesktopAssetOperation(rooted, {
+    await executeClaudeCodeHostAssetOperation(rooted, CLAUDE_CODE_HOST_ASSETS.desktop, {
       operation: planned.payload,
       recoveringAffectedOperation: false,
     });
@@ -497,20 +494,21 @@ test("desktop asset is a fixed 0600 file whose command and permission rule agree
     WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
     `Bash(${CLAUDE_CODE_DESKTOP_ASSET_COMMAND} *)`,
   );
-  equal(CLAUDE_CODE_DESKTOP_ASSET_OPERATION_KIND, "desktop-asset");
-  equal(CLAUDE_CODE_DESKTOP_ASSET_OWNER_ID, "claude-code-desktop-asset");
-  equal(CLAUDE_CODE_DESKTOP_ASSET_BLOCKER, "claude-desktop-asset-unreadable");
+  const asset = CLAUDE_CODE_HOST_ASSETS.desktop;
+  equal(asset.operationKind, "desktop-asset");
+  equal(asset.ownerId, "claude-code-desktop-asset");
+  equal(asset.blocker, "claude-desktop-asset-unreadable");
   const rooted = await RootedDirectory.open(current.root);
   try {
-    equal(await planClaudeCodeDesktopAssetOperation(rooted), null);
+    equal(await planClaudeCodeHostAssetOperation(rooted, asset), null);
     writeFileSync(current.assetPath, `${CLAUDE_CODE_DESKTOP_ASSET_CONTENT}// drift\n`, {
       mode: 0o600,
     });
-    const drifted = await planClaudeCodeDesktopAssetOperation(rooted);
+    const drifted = await planClaudeCodeHostAssetOperation(rooted, asset);
     ok(drifted !== null, "byte drift must plan one operation");
-    equal(drifted.operationId, CLAUDE_CODE_DESKTOP_ASSET_OPERATION_ID);
-    equal(drifted.operationKind, CLAUDE_CODE_DESKTOP_ASSET_OPERATION_KIND);
-    equal(drifted.ownerId, CLAUDE_CODE_DESKTOP_ASSET_OWNER_ID);
+    equal(drifted.operationId, "claude-desktop-asset:install");
+    equal(drifted.operationKind, asset.operationKind);
+    equal(drifted.ownerId, asset.ownerId);
     equal(drifted.targetKey, "asset:claude-code:desktop");
     equal(drifted.sourceDigest, computeSha256Digest(readFileSync(current.assetPath)));
     equal(drifted.targetDigest, CLAUDE_CODE_DESKTOP_ASSET_DIGEST);
@@ -518,19 +516,19 @@ test("desktop asset is a fixed 0600 file whose command and permission rule agree
       fileName: "desktop.mjs",
       digest: CLAUDE_CODE_DESKTOP_ASSET_DIGEST,
     });
-    const updated = await executeClaudeCodeDesktopAssetOperation(rooted, {
+    const updated = await executeClaudeCodeHostAssetOperation(rooted, asset, {
       operation: drifted.payload,
       recoveringAffectedOperation: false,
     });
     deepEqual(updated, {
-      operationId: CLAUDE_CODE_DESKTOP_ASSET_OPERATION_ID,
+      operationId: "claude-desktop-asset:install",
       disposition: "updated",
       targetDigest: CLAUDE_CODE_DESKTOP_ASSET_DIGEST,
     });
     equal(computeSha256Digest(readFileSync(current.assetPath)), CLAUDE_CODE_DESKTOP_ASSET_DIGEST);
     equal(statSync(current.assetPath).mode & 0o777, 0o600);
     // affected 恢复：目标已是期望字节即 current，不再写。
-    const recovered = await executeClaudeCodeDesktopAssetOperation(rooted, {
+    const recovered = await executeClaudeCodeHostAssetOperation(rooted, asset, {
       operation: drifted.payload,
       recoveringAffectedOperation: true,
     });

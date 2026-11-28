@@ -1,6 +1,6 @@
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../foundation/crypto/sha256.js";
-import { type JsonValue, JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
+import { type JsonValue, parseJsonValue } from "../foundation/data/json-value.js";
 import {
   RootedDirectory,
   type RootedDirectoryDurability,
@@ -14,6 +14,7 @@ import { fail, toWakeflowError } from "./error.js";
 import type { WakeflowArtifactWriterStamp } from "./wakeflow-artifact-identity.js";
 import { withWorkspaceOperationScope } from "./workspace-operation-scope.js";
 import { assertWithinByteLimit } from "./limits.js";
+import { parsePublicRequestJson } from "./public-request.js";
 import {
   assertPublicJson,
   assertRequestFreeOfPrivateText,
@@ -98,22 +99,6 @@ export interface CommandShellBinding<Envelope, Input> {
   readonly payload: JsonValue;
   readonly requestDigest: Sha256Digest;
   readonly workspaceRoot: RootedDirectory;
-}
-
-/**
- * 公共请求唯一的被动 JSON 解析（R13）：失败即 `invalid-request/not-json`，路径指到第一个不是 JSON 的成员。
- * 外壳对每个请求调用它一次；不经外壳的入口（快速 Demand 工具的运行）在自己的入口调用同一个函数，
- * 切片合同的请求解析只接 `JsonValue`，从不再解析一遍。
- */
-export function parsePublicRequestJson(value: unknown): JsonValue {
-  try {
-    return parseJsonValue(value, "$request");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) {
-      fail("invalid-request", "not-json", error.path, { cause: error });
-    }
-    throw error;
-  }
 }
 
 function payloadWithoutRoot(json: JsonValue): JsonValue {

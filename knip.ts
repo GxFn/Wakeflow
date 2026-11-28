@@ -14,6 +14,9 @@ export default ({ production }: { readonly production?: boolean }): KnipConfig =
         "src/entrypoints/codex-wakeflow-mcp.ts!",
         "src/entrypoints/claude-code-wakeflow-mcp.ts!",
         "src/entrypoints/wakeflow-hook-observer.ts!",
+        // 两个宿主的 hook 观察 profile：没有源码导入它们，制品的 hook launcher 加载并交给观察器（主题 C 批 K2）。
+        "src/hosts/codex/codex-hook-observation.ts!",
+        "src/hosts/claude-code/claude-code-hook-observation.ts!",
         "src/hosts/codex/codex-hook-fragment.ts!",
         "src/hosts/codex/codex-process-launch-profile.ts!",
         "src/hosts/claude-code/claude-code-hook-fragment.ts!",

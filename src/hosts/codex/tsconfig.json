@@ -9,6 +9,7 @@
     "codex-window-launch-instructions.ts",
     "codex-agent-text-profile.ts",
     "codex-hook-fragment.ts",
+    "codex-hook-observation.ts",
     "codex-host-data.ts",
     "codex-host.ts",
     "codex-maintenance-capability.ts",

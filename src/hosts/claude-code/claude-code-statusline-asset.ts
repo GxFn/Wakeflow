@@ -2,14 +2,10 @@ import {
   WAKEFLOW_CONFIG_KIND,
   WAKEFLOW_CONFIG_SCHEMA_VERSION,
 } from "../../contracts/vocabulary/wakeflow-config-identity.js";
-import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import {
-  type PortableResourcePath,
-  parsePortableResourcePath,
-} from "../../foundation/filesystem/portable-resource-path.js";
-import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { hostRuntimeRootRef } from "../../kernel/layout.js";
-import { renderClaudeCodeHelperAsset } from "./claude-code-helper-asset-template.js";
+  claudeCodePublishedAsset,
+  renderClaudeCodeHelperAsset,
+} from "./claude-code-helper-asset-template.js";
 import {
   CLAUDE_CODE_STATUSLINE_SCRIPT_TEMPLATE,
   CLAUDE_CODE_STATUSLINE_SCRIPT_TOKENS,
@@ -28,31 +24,29 @@ import {
  * §13.96 记下落地机制），单键、CAS 与 0600 规则见 claude-code-statusline-settings-operation.ts。
  */
 
-export const CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME = "statusline.mjs" as const;
 export const CLAUDE_CODE_STATUSLINE_MARKER = "--wakeflow-statusline-v1" as const;
 export const CLAUDE_CODE_STATUSLINE_ROOT_ARGUMENT = "--workspace-root-base64" as const;
 
-export const CLAUDE_CODE_STATUSLINE_ASSET_REF: PortableResourcePath = parsePortableResourcePath(
-  `${hostRuntimeRootRef("claude-code")}/operations/assets/${CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME}`,
-  "$asset",
-);
-
 /**
- * 资产的精确字节：维护事务写入的就是这一份，verify 按它核对。脚本的源文件是 `assets/statusline.mjs`，由 `npm run helpers:build` 装配成生成模块里的模板；
- * 这里只把模板里的两个构建期记号（配置的 kind 与 schemaVersion）换成字面量。
+ * 资产的文件名、引用、精确字节与摘要：维护事务写入的就是这份字节，verify 按它核对。脚本的源文件是
+ * `assets/statusline.mjs`，由 `npm run helpers:build` 装配成生成模块里的模板；这里只把模板里的两个构建期
+ * 记号（配置的 kind 与 schemaVersion）换成字面量。
  */
-export const CLAUDE_CODE_STATUSLINE_ASSET_CONTENT: string = renderClaudeCodeHelperAsset(
-  CLAUDE_CODE_STATUSLINE_SCRIPT_TEMPLATE,
-  CLAUDE_CODE_STATUSLINE_SCRIPT_TOKENS,
-  {
-    __WAKEFLOW_CONFIG_KIND__: JSON.stringify(WAKEFLOW_CONFIG_KIND),
-    __WAKEFLOW_CONFIG_SCHEMA_VERSION__: String(WAKEFLOW_CONFIG_SCHEMA_VERSION),
-  },
-);
-
-export const CLAUDE_CODE_STATUSLINE_ASSET_DIGEST: Sha256Digest = computeSha256Digest(
-  encodeUtf8(CLAUDE_CODE_STATUSLINE_ASSET_CONTENT, "$asset"),
-  "$asset",
+export const {
+  fileName: CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME,
+  ref: CLAUDE_CODE_STATUSLINE_ASSET_REF,
+  content: CLAUDE_CODE_STATUSLINE_ASSET_CONTENT,
+  digest: CLAUDE_CODE_STATUSLINE_ASSET_DIGEST,
+} = claudeCodePublishedAsset(
+  "statusline.mjs",
+  renderClaudeCodeHelperAsset(
+    CLAUDE_CODE_STATUSLINE_SCRIPT_TEMPLATE,
+    CLAUDE_CODE_STATUSLINE_SCRIPT_TOKENS,
+    {
+      __WAKEFLOW_CONFIG_KIND__: JSON.stringify(WAKEFLOW_CONFIG_KIND),
+      __WAKEFLOW_CONFIG_SCHEMA_VERSION__: String(WAKEFLOW_CONFIG_SCHEMA_VERSION),
+    },
+  ),
 );
 
 function shellQuote(value: string): string {

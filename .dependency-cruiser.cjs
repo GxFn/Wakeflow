@@ -6,6 +6,10 @@
  * `tooling/architecture/layer-map.cjs` 的表生成；contracts、foundation、governance、workspace、application
  * 内部再按层级表排序。共用的代码放在它的依赖允许的最低一层：内核只放机制与各层都读的数据表，
  * 领域代码放进拥有那个概念的最低切片。切片之间、宿主之间互不引用；tests 与 tooling 不进入运行时。
+ *
+ * SWC 解析器不区分只引类型的导入（`import type`），所以 `dependencyTypesNot: ["type-only"]` 由
+ * `tooling/architecture/check-dependencies.ts` 落实：这类规则报出的边，若源模块指向目标的每条静态导入与再导出
+ * 都是 `import type` / `export type`，就不算违例（`verbatimModuleSyntax` 下只有它们在编译后消失）。
  */
 
 const { LAYER_IMPORTS, SLICE_LEVELS } = require("./tooling/architecture/layer-map.cjs");
@@ -127,6 +131,34 @@ module.exports = {
       to: { path: "^src/hosts/(?!$1/)[^/]+/" },
     },
     ...sliceLevelRules(),
+
+    // ---- 工具登记（ADR-0013 决定 B 与 C；主题 C 裁定 X8）----------------------------
+    {
+      name: "capabilities-use-application-tool-shells",
+      severity: "error",
+      comment:
+        "能力切片只经 application/command 的工厂到达命令外壳与发布事务；外壳与事务的类型（执行选项、发布计划）可以引用。",
+      from: { path: "^src/capabilities/" },
+      to: {
+        path: "^src/kernel/(?:command-shell|publication-transaction)\\.ts$",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "registration-lives-in-tool-file",
+      severity: "error",
+      comment:
+        "只有切片的 tool.ts 调用 application/command 的工厂；规格所在的模块只引用工厂的类型（ADR-0013 决定 B 的切片解剖）。",
+      from: { path: "^src/capabilities/[^/]+/(?!tool\\.ts$)[^/]+$" },
+      to: { path: "^src/application/command/", dependencyTypesNot: ["type-only"] },
+    },
+    {
+      name: "entrypoints-take-tools-from-tool-files",
+      severity: "error",
+      comment: "入口只经切片的 tool.ts 取工具、经 contract.ts 取结果类型，不读切片的其余模块。",
+      from: { path: "^src/entrypoints/" },
+      to: { path: "^src/capabilities/[^/]+/(?!(?:tool|contract)\\.ts$)[^/]+$" },
+    },
     {
       name: "domain-effects-use-foundation",
       severity: "error",
@@ -141,10 +173,21 @@ module.exports = {
       name: "hook-observer-closure-stays-in-kernel",
       severity: "error",
       comment:
-        "钩子观察器在每个宿主钩子事件上运行（gate-log §13.97 D1）：它的闭包只到 foundation、contracts 与 kernel；prompt-digest、hook-observations、incident 与制品身份因此留在内核。",
+        "钩子观察器在每个宿主钩子事件上运行（gate-log §13.97 D1）：它的闭包只到 foundation、contracts 与 kernel；prompt-digest、hook-observations、incident 与制品身份因此留在内核。宿主的差别由 launcher 交来的宿主 profile 给出，观察器不引用宿主层。",
       from: { path: "^src/entrypoints/wakeflow-hook-observer\\.ts$" },
       to: {
         path: "^src/(?:configuration|governance|workspace|application|capabilities|hosts)/",
+        reachable: true,
+      },
+    },
+    {
+      name: "host-hook-observation-stays-in-kernel",
+      severity: "error",
+      comment:
+        "宿主的 hook 观察 profile 随观察器在每个钩子事件上加载（主题 C 批 K2）：它的闭包同样只到 foundation、contracts 与 kernel，不带本宿主的其余模块。",
+      from: { path: "^src/hosts/[^/]+/[^/]+-hook-observation\\.ts$" },
+      to: {
+        path: "^src/(?:configuration|governance|workspace|application|capabilities|hosts|entrypoints)/",
         reachable: true,
       },
     },

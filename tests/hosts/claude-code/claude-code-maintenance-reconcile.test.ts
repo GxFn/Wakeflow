@@ -5,12 +5,12 @@ import { type TestContext, test } from "node:test";
 
 import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { CLAUDE_CODE_HOST_ASSETS } from "../../../src/hosts/claude-code/claude-code-host-asset-operation.js";
 import {
   CLAUDE_CODE_TMUX_ASSET_CONTENT,
   CLAUDE_CODE_TMUX_ASSET_DIGEST,
   CLAUDE_CODE_TMUX_ASSET_REF,
 } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
-import { CLAUDE_CODE_TMUX_ASSET_OPERATION_ID } from "../../../src/hosts/claude-code/claude-code-tmux-asset-operation.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { runGit } from "../../support/git-fixture.js";
@@ -28,6 +28,7 @@ useDisposableDurability();
  */
 
 const BOARD_INDEX = [".wakeflow-active", "current", "board", "index.md"] as const;
+const CLAUDE_CODE_TMUX_ASSET_OPERATION_ID = CLAUDE_CODE_HOST_ASSETS.tmux.operationId;
 
 function selection() {
   const value = createMinimalWakeflowFreshConfigSelection();

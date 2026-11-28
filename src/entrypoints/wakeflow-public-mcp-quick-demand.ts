@@ -19,9 +19,10 @@ import {
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
-import { type CommandExecution, parsePublicRequestJson } from "../kernel/command-shell.js";
+import type { CommandExecution } from "../kernel/command-shell.js";
 import { fail, failWithBlockers, toWakeflowError, WakeflowError } from "../kernel/error.js";
 import { type NextProjection, nextAt } from "../kernel/next-projection.js";
+import { parsePublicRequestJson } from "../kernel/public-request.js";
 import type { WakeflowHostRuntime } from "../workspace/host/wakeflow-host.js";
 import {
   QUICK_DEMAND_CONTRACT,

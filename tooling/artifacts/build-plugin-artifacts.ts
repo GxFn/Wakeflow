@@ -146,6 +146,11 @@ export interface CandidateHostIsolationRule {
    * 对端的执行内容（端口、维护、设置、状态栏资产）一律不进本宿主制品。
    */
   readonly admittedPeerModules: readonly string[];
+  /**
+   * 本宿主的 hook 观察 profile（主题 C 批 K2）：hook launcher 加载 `module`，把 `exportName` 交给观察器的 `main`。
+   * 它是观察器闭包里唯一准入的宿主模块，必须在本宿主目录下。
+   */
+  readonly hookObservation: Readonly<{ readonly module: string; readonly exportName: string }>;
 }
 
 interface CandidateDefinition extends CandidateHostIsolationRule {
@@ -202,6 +207,10 @@ const CANDIDATES = Object.freeze([
       "hosts/claude-code/claude-code-window-host-identity-profile.js",
       "hosts/claude-code/wakeflow-workspace-host-resource-profile.js",
     ]),
+    hookObservation: Object.freeze({
+      module: "hosts/codex/codex-hook-observation.js",
+      exportName: "CODEX_HOOK_OBSERVATION",
+    }),
   }),
   Object.freeze({
     hostId: "claude-code",
@@ -237,6 +246,10 @@ const CANDIDATES = Object.freeze([
       "hosts/codex/codex-window-host-identity-profile.js",
       "hosts/codex/wakeflow-workspace-host-resource-profile.js",
     ]),
+    hookObservation: Object.freeze({
+      module: "hosts/claude-code/claude-code-hook-observation.js",
+      exportName: "CLAUDE_CODE_HOOK_OBSERVATION",
+    }),
   }),
 ] as const satisfies readonly Readonly<CandidateDefinition>[]);
 
@@ -458,16 +471,19 @@ function compiledFileScope(
 }
 
 /**
- * hook 观察脚本的闭包不得含任何宿主目录的模块（§13.97 D1）——包括对端准入的纯数据
- * profile——否则一份宿主中立的脚本会带着宿主实现进制品。本检查不强制层级上限（不限于
- * foundation 与 kernel）。只读文件列表，导出供回归测试用手搭的闭包核对稳定错误码。
+ * hook 观察脚本的闭包除本宿主的 hook 观察 profile 之外不得含任何宿主目录的模块（§13.97 D1；主题 C 批 K2）——
+ * 包括对端准入的纯数据 profile 与本宿主的其余模块——否则宿主中立的观察器会带着宿主实现进制品。准入的
+ * profile 也必须真在本宿主目录下。本检查不强制层级上限（不限于 foundation 与 kernel）。只读文件列表，导出供
+ * 回归测试用手搭的闭包核对稳定错误码。
  */
 export function assertSharedClosure(
   rule: Readonly<CandidateHostIsolationRule>,
   files: readonly string[],
 ): void {
   for (const relative of files) {
-    if (compiledFileScope(rule, relative) !== "shared") {
+    const scope = compiledFileScope(rule, relative);
+    if (scope === "current-host" && relative === rule.hookObservation.module) continue;
+    if (scope !== "shared") {
       fail(
         "wakeflow-artifact-hook-observer-scope",
         `${rule.hostId} hook observer closure reached a host module`,
@@ -596,10 +612,15 @@ function mcpLauncherBytes(launcher: Readonly<LauncherDefinition>, version: strin
  * 给用户，所以不用它。入口的 `main()` 登记自己的进程守卫，launcher 只在调用它之前卸下自己的
  * 守卫：任一时刻恰好一组守卫在位。报告固定代码之后守卫仍留着，`reported` 标志压掉第二行，所以
  * 同一次运行的后续故障什么也不打（"一次故障恰好一行"，D4），也永远落不到 Node 默认处理器
- * （那会打出带路径的堆栈并以非 0 退出）。
+ * （那会打出带路径的堆栈并以非 0 退出）。观察器两宿主共用；launcher 随后加载本宿主的 hook 观察 profile，
+ * 把它交给 `main`（主题 C 批 K2），所以两个制品的 launcher 只在这一处不同。
  */
-function hookObserverLauncherBytes(launcher: Readonly<LauncherDefinition>): Buffer {
+function hookObserverLauncherBytes(
+  launcher: Readonly<LauncherDefinition>,
+  observation: Readonly<CandidateHostIsolationRule["hookObservation"]>,
+): Buffer {
   const runExport = launcher.runExport;
+  const profileExport = observation.exportName;
   return Buffer.from(
     [
       "#!/usr/bin/env node",
@@ -634,8 +655,10 @@ function hookObserverLauncherBytes(launcher: Readonly<LauncherDefinition>): Buff
       "  try {",
       `    const observer = await import(${JSON.stringify(`../lib/${launcher.entrypoint}`)});`,
       `    if (typeof observer.${runExport} !== "function") throw new TypeError(${JSON.stringify(runExport)});`,
+      `    const host = await import(${JSON.stringify(`../lib/${observation.module}`)});`,
+      `    if (typeof host.${profileExport} !== "object" || host.${profileExport} === null) throw new TypeError(${JSON.stringify(profileExport)});`,
       "    removeLauncherGuards();",
-      `    await observer.${runExport}();`,
+      `    await observer.${runExport}(host.${profileExport});`,
       "  } catch {",
       '    reportFixedCode("launcher");',
       "  }",
@@ -647,10 +670,26 @@ function hookObserverLauncherBytes(launcher: Readonly<LauncherDefinition>): Buff
   );
 }
 
-function launcherBytes(launcher: Readonly<LauncherDefinition>, version: string): Buffer {
-  return launcher.kind === "mcp"
-    ? mcpLauncherBytes(launcher, version)
-    : hookObserverLauncherBytes(launcher);
+/**
+ * 构建时核对 launcher 要交给观察器的那一份 profile：编译后的模块导出它，宿主就是本制品的宿主。launcher 是生成的
+ * JavaScript，没有类型边，所以这一道核对替代类型检查（主题 C 批 K2）。
+ */
+async function assertHookObservationProfile(
+  compiledRoot: string,
+  definition: Readonly<CandidateDefinition>,
+): Promise<void> {
+  const namespace = await importCompiledHostModule(
+    compiledRoot,
+    definition.hookObservation.module,
+    "wakeflow-artifact-hook-observation",
+  );
+  const profile = namespace[definition.hookObservation.exportName];
+  if (!isPlainRecord(profile) || profile.hostId !== definition.hostId) {
+    fail(
+      "wakeflow-artifact-hook-observation",
+      "hook observation module lacks this host's profile export",
+    );
+  }
 }
 
 function isModuleNamespace(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -1016,13 +1055,19 @@ interface ManifestAgentTextEntry {
   readonly sha256: string;
 }
 
-/** 两个 launcher 各自的闭包：hook 观察脚本的闭包必须全是 shared 范围，随后取并集写入。 */
+/**
+ * 两个 launcher 各自的闭包：hook launcher 从观察器与本宿主的 profile 两个根出发，闭包除那个 profile 外必须全是
+ * shared 范围，随后取并集写入。
+ */
 function candidateClosure(
   compiledRoot: string,
   definition: Readonly<CandidateDefinition>,
 ): Readonly<CompiledClosure> {
   const [mcp, hookObserver] = definition.launchers;
-  const hookObserverClosure = compiledModuleClosure(compiledRoot, [hookObserver.entrypoint]);
+  const hookObserverClosure = compiledModuleClosure(compiledRoot, [
+    hookObserver.entrypoint,
+    definition.hookObservation.module,
+  ]);
   assertSharedClosure(definition, hookObserverClosure.files);
   return mergeClosures([
     compiledModuleClosure(compiledRoot, [mcp.entrypoint]),
@@ -1106,7 +1151,7 @@ function renderedFiles(
   return Object.freeze([
     Object.freeze({
       path: mcpLauncher.runtimeEntrypoint,
-      bytes: launcherBytes(mcpLauncher, version),
+      bytes: mcpLauncherBytes(mcpLauncher, version),
       mode: 0o755 as const,
       scope: "entrypoint" as const,
     }),
@@ -1115,7 +1160,7 @@ function renderedFiles(
     // shared 由 `assertSharedClosure` 断言，那是 `lib/` 下文件的范围，不是这份生成文件的范围。
     Object.freeze({
       path: hookObserverLauncher.runtimeEntrypoint,
-      bytes: launcherBytes(hookObserverLauncher, version),
+      bytes: hookObserverLauncherBytes(hookObserverLauncher, definition.hookObservation),
       mode: 0o755 as const,
       scope: "entrypoint" as const,
     }),
@@ -1168,6 +1213,7 @@ async function assembleCandidate(
   const closure = candidateClosure(compiledRoot, definition);
   const packages = resolveRuntimeDependencyClosure(repositoryRoot, closure.externalPackages);
   const dependencies = directDependencyVersions(closure, packages);
+  await assertHookObservationProfile(compiledRoot, definition);
   const hooksJson = await hooksJsonBytes(compiledRoot, definition);
   const mcpJson = await mcpConfigurationBytes(compiledRoot, definition);
   const candidateRoot = path.join(stageRoot, definition.directoryName);

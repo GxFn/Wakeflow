@@ -22,6 +22,11 @@ import { test } from "node:test";
  * （两个 MCP 根、两个维护入口）不再自己拼门面、资产期望表与桌面会话读取端，只引用宿主值，出了清单；宿主资源
  * 画像合同里由启动模板推导定位子提供者的函数删掉了（端口与 profile 来自同一个传输条目，不会不一致），12 处
  * 降到 8 处。清单降到 5 个文件、36 处（此前 64 处）。
+ *
+ * 1.4.5 theme C 批 K2：钩子观察器里最后一处按宿主的分支搬进宿主层——Claude Code 的 prompt 外壳与 tmux 窗口状态
+ * 投影在 `src/hosts/claude-code/claude-code-hook-observation.ts`，Codex 的一份在 `src/hosts/codex/`，制品的 hook
+ * launcher 把本宿主的 profile 交给共用的观察器（它的闭包仍只到 foundation、contracts 与 kernel，外加那一个模块）。
+ * 观察器出了清单：4 个文件、25 处。
  */
 
 const VOCABULARY =
@@ -33,9 +38,6 @@ const INVENTORY: Readonly<Record<string, readonly [count: number, why: string]>>
   "src/capabilities/endpoint/contract.ts": [3, "wire observation kinds"],
   // 配置文档的 hosts 段以宿主标识为键：配置合同。
   "src/configuration/wakeflow-config-document.ts": [13, "config keys under hosts"],
-  // 两个宿主共用的观察器入口：`--host` 的取值，以及 Claude Code 的 prompt 外壳——它只属于那个宿主，但
-  // 观察器的导入闭包按 D1 限于 foundation 与 kernel，搬不进宿主层（入口里的注释写着原委）。
-  "src/entrypoints/wakeflow-hook-observer.ts": [11, "shared observer entry; closure rule D1"],
   "src/workspace/wakeflow-legacy-residue-scan.ts": [1, "0.9.x residue kinds"],
   // 启动模板的三种 kind 是公共词汇（三份结果 Schema 的 `hostAction.transport`），画像合同按它们解析启动模板。
   "src/workspace/workspace-host-resource-profile.ts": [8, "the host profile contract itself"],

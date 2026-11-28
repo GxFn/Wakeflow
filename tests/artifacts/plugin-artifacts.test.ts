@@ -112,6 +112,21 @@ const CODEX_ISOLATION_RULE: Readonly<CandidateHostIsolationRule> = Object.freeze
   admittedPeerModules: Object.freeze([
     "hosts/claude-code/wakeflow-workspace-host-resource-profile.js",
   ]),
+  hookObservation: Object.freeze({
+    module: "hosts/codex/codex-hook-observation.js",
+    exportName: "CODEX_HOOK_OBSERVATION",
+  }),
+});
+
+/** 每个制品的 hook launcher 加载并交给观察器的那一份宿主 profile：编译根下的模块与导出名（K2）。 */
+const HOOK_OBSERVATION_PROFILES: Readonly<
+  Record<"codex" | "claude-code", readonly [module: string, exportName: string]>
+> = Object.freeze({
+  codex: ["hosts/codex/codex-hook-observation.js", "CODEX_HOOK_OBSERVATION"],
+  "claude-code": [
+    "hosts/claude-code/claude-code-hook-observation.js",
+    "CLAUDE_CODE_HOOK_OBSERVATION",
+  ],
 });
 
 /** 稳定工具错误：只暴露 name 与 code，测试按 code 断言而不按消息。 */
@@ -541,6 +556,15 @@ test("双宿主插件制品由确定性的闭合文件清单生成：编译闭�
     const launcherText = readFileSync(path.join(artifactRoot, HOOK_OBSERVER_LAUNCHER), "utf8");
     ok(launcherText.startsWith("#!/usr/bin/env node\n"));
     ok(launcherText.includes('await import("../lib/entrypoints/wakeflow-hook-observer.js")'));
+    // K2：随后加载本宿主的 hook 观察 profile，把它交给 main；两个制品的 launcher 只在这里不同。
+    const [profileModule, profileExport] = HOOK_OBSERVATION_PROFILES[artifact.hostId];
+    ok(launcherText.includes(`await import("../lib/${profileModule}")`));
+    ok(launcherText.includes(`await observer.main(host.${profileExport});`));
+    ok(
+      launcherText.indexOf("wakeflow-hook-observer.js") < launcherText.indexOf(profileModule),
+      "the shared observer is imported first",
+    );
+    equal(byPath.get(`lib/${profileModule}`)?.scope, "current-host");
     ok(launcherText.includes('"uncaughtException"'));
     ok(launcherText.includes('"unhandledRejection"'));
     ok(launcherText.includes('reportFixedCode("node-version")'));
@@ -795,14 +819,23 @@ test("hooks.json 的渲染字节必须等于片段模块自己声明的摘要：
   );
 });
 
-test("宿主中立闭包守卫拒绝任何 hosts/ 模块：本宿主模块与对端准入 profile 都以稳定错误码失败，纯 foundation/kernel 闭包通过", () => {
-  // D1/D8：观察脚本的闭包只许 foundation 与 kernel。
+test("宿主中立闭包守卫只准入本宿主的 hook 观察 profile：本宿主的其他模块、对端的 profile 与对端准入的数据模块都以稳定错误码失败，纯 foundation/kernel 闭包通过", () => {
+  // D1/D8：观察脚本的闭包只许 foundation 与 kernel，加上 launcher 交给它的本宿主 profile（K2）。
   assertSharedClosure(CODEX_ISOLATION_RULE, [
     "entrypoints/wakeflow-hook-observer.js",
     "foundation/crypto/sha256.js",
+    "hosts/codex/codex-hook-observation.js",
     "kernel/hook-observations.js",
     "kernel/layout.js",
   ]);
+  // 对端宿主的 hook 观察 profile 不是本制品准入的那一个：先被隔离规则拦下。
+  throws(
+    () =>
+      assertSharedClosure(CODEX_ISOLATION_RULE, [
+        "hosts/claude-code/claude-code-hook-observation.js",
+      ]),
+    expectArtifactErrorCode("wakeflow-artifact-host-isolation"),
+  );
 
   // 本宿主的实现模块混进来：一份宿主中立的脚本会带着宿主实现进制品。
   throws(

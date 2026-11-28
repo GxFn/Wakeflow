@@ -536,6 +536,7 @@
   - 证据：ADR-0013 D：唯一的 WakeflowError 加封闭 code 表，“301 个错误类删除”；src 里仍有 188-192 个 `extends Error` 类、182 个不同的旧 readonly code；wakeflow-public-mcp-tool.ts:80-93 legacyErrorDetails 投影任何带 code 和 reason 的对象，注释说 L1 后退役；gate-log L2416 计划在 L1 末尾一次完成，但没有做；typed instanceof 转换 1,918 处，`reason === "aborted"` 333 处分布在 109 个文件；双重转换的例子：managed-evidence-capture-planning-service.ts:166/225-289 → capabilities/evidence/service.ts:129-240；Node errno 没有自己的 reason，于是变成 unexpected；kernel/error.ts:66-81 的 assertReason/assertPath 会在失败路径上抛 TypeError（§13.131 blocker 机制），336 个 fail() 用模板拼 reason/path；带 home 路径的已知错误会退回固定的 unexpected（error-envelope.test.ts:217-235）；公开信封没有 JSON Schema；约 185-192 个局部 fail* helper 不接受 cause，重新映射时就断了链
   - 建议：在边界完成 ADR-0013 D：旧错误映射到封闭 code（文件系统和 git 类映射为 io-failure，损坏的私有记录映射为 invalid-request，等等），旧 code 和 reason 放进 causeCode/causeReason；给信封加 JSON Schema 并测试。让 WakeflowError 在失败路径上的构造不抛异常（清洗，或者退回 reason malformed-error 并保留原始 cause）。底层从 foundation/filesystem 和 abort 路径开始直接抛 WakeflowError。局部 fail helper 加可选的 cause 参数。加一个测试：把每个导出的错误 reason 送进 capability 映射，出现 unexpected 就失败。
   - 2026-11-27（`.build/research/reports/2026-11-27-layering/r1-error-classes.md`，不含生成目录的脚本计数）：ADR-0013 决定 D 仍未执行，批次 7 只做了阶段表那一项（§13.174）。现状：200 个模块错误类加 `WakeflowError`，定义 8,172 行，其中消息表 1,941 行，只有事故记录读它；1,998 处 `instanceof`，做映射的 1,648 处里 89% 不读原因、整类照搬，翻译分支 4,448 行；从基础层错误到公开拒绝最长 12 跳，信封只露第一个内层原因（`causeReason`），`precondition-failed` 不写事故记录，中间各层的名字都丢掉。41 个类不经翻译直达边界、由家族表定码；没有 `code` 的五个类与码不带 `wakeflow-` 前缀的 `RootedReadWriteScopeError` 要是逃出去，是不带 `legacyCode` 的 `unexpected/unhandled`。计划主题 B 换了目标：错误类留着、只留一处定义，链上只翻一次；这要给 ADR-0013 决定 D 写修订并关闭本项，等用户（计划第 5 节第 2 项）。
+  - 状态：已关闭（2026-11-28，§13.308）。模块错误是一个形状（§13.303），一条链只翻一次：翻译 1,931 处变 1,417 处，三跳以上的链 288 条变 26 条；未登记的 `wakeflow-*` 码走默认家族 `precondition-failed`，没有码或码不带前缀的类都补上了；公开原因每个出口一个，规则在 `causeReason`。余下的方向各自登记：L23、L24、L26。
 - **G3** [中 / 缺口] errno 从不暴露，尽管信封已经有 causeCode 字段，foundation 也已经有安全的 errno 读取器（计划阶段 4；状态：部分（§13.165 批次 0）：`WakeflowError.toPublicDetails` 沿 cause 链（至多 8 层）投影第一个 Node errno 为 `causeCode`、第一个内层 kebab reason 为 `causeReason`，公开信封随之携带；四份技能写明 `causeCode` 的 E* 是要转告用户的操作系统错误；137 处不带 cause 的 operation-failure 映射未补）（**2026-11-09 收敛：1.3.0 批 6**——不带 cause 的 operation-failure 映射补 cause）（**已做 1.3.0 批 6，§13.243**：规则是"在处理一个捕到的错误时抛出的失败，把那个错误留作 cause"。登记时数的 137 处只是 reason 为 `operation-failure` 的映射；真正丢掉系统错误码的是叶子上的空 `catch`，以及各层 catch 里所有不带 cause 的 `fail`。按规则用脚本改写：约 1,600 处调用把捕到的错误传下去，84 处空 `catch` 补上绑定，152 个模块的 fail 辅助函数与错误类接受可选的 cause。一条端到端测试钉住：写不进的目录给出的失败，公开细节的 `causeCode` 是 `EACCES`。**不改的**：解析与净化类模块（foundation 的 data、text、time、identity、crypto、schema、event-sourcing，contracts 的身份解析）与任务包读时钟的那一处——它们捕到的是注入的回调或不可信输入抛出的东西，测试钉住了"不保留"。**余项**：规则没有静态检查守住，新写的 catch 可能漏传；9 处签名不规则的辅助函数没有改）
   - 说明：EACCES、ENOSPC 这样的 errno 是符合 details 值格式的短 token，不含路径也不含用户文本，暴露出来没有隐私代价。有了它，io-failure/demand-root-remove 就能变成用户可处理的信息：权限问题、磁盘满，或者文件被编辑器占用。
   - 证据：wakeflow-public-mcp-tool.ts:41-42 声明了 causeCode/causeReason，但 WakeflowError.toPublicDetails（error.ts:116-124）从不填写；demand/archive.ts:659-663：rm 失败变成 io-failure/demand-root-remove，EACCES、EBUSY、ENOTEMPTY 看起来完全一样；pod-worktree-receipts.ts:791-795 也是这样；`"operation-failure"` 有 137 处，例如 loaded-artifact-tree-transfer-publication.ts:290 不带 cause；node-system-error.ts:44 readNodeSystemErrorCode 已有约 20 个文件在用
@@ -588,6 +589,7 @@
   - 说明：§13.135 现场 Controller 第一次记 rework 被拒后猜是 `blockingReasons` 所致（Schema 的 rework 分支要求 `maxItems: 0`、`requirementAlignment: aligned`）；re-arm 后担心导入会因旧围栏被拒（导入按设计接受同一投递更早一代的围栏）；按文字选 replacement 被拒为 `lineage-continuation-required`。
   - 证据：`controller-implementation-review-decision.schema.json` 的 if/then 分支；`result-review/service.ts` 的 `assertEarlierGenerationFence`；`tasking/decide.ts` 的 `deriveLineageBlockers`。
   - 建议：（文字已补）决定记录的 Schema 拒绝在 path 里点名出错的字段（例如 `$request.decision.blockingReasons`）。
+  - 2026-11-28（§13.308）：第一条已修。带 `blockingReasons` 的 rework 现在是 `invalid-request/review-decision`，`path` 是 `$request/blockingReasons`，违反的规则在 `causeReason`；技能里的那句指引同步改写。
 - **G14** [中 / 设计] 启动意图摘要把整个 `hosts` 块加账本根算进每个窗口（`launchConfigDigest`）：reconfigure 改一个角色的模型或思考档，8 个窗口全显示 `launchIntent: drifted`（只是信息，但误导人去重开；正式工作区 2026-11-09 分析所得，§13.232）。修法：按窗口角色解析后的启动参数（模型、思考档、权限模式、传输、tmux 名）算摘要；reconcile 对"公式变了但启动命令没变"的绑定一次性迁移已登记摘要，避免升级后全部 drifted。1.2.2。（**2026-11-09 改判，不进 1.2.2**：只换摘要公式帮不到已登记的窗口——旧绑定只存旧公式的摘要，升级后要么全部 drifted，要么靠双公式比较维持原样，都要等窗口重新握手才受益。改为在 1.3"宿主漂移可诊断"里让绑定在握手时记录解析后的启动参数取值（模型、思考档、权限模式、传输），漂移按字段比较并说出哪一项变了；没有取值的旧绑定退回摘要比较。）（**2026-11-09 收敛：1.3.0 批 2**——绑定记录解析后的启动参数取值，漂移按字段说话）（**已修 1.3.0 批 2，§13.239**：绑定记录握手时这个窗口解析后的启动取值与它自己的启动摘要；status 按窗口比较并在 `changes` 里逐项列出，旧绑定与对端宿主的窗口退回整份意图摘要、标 `comparison: "config"`）
 - **G15** [低 / 行为] Controller 自产的核对日志（npm / tsc 输出带绝对路径）两次触发 `record_evidence` 的隐私扫描，改写后通过（正式工作区首个 Demand，§13.232）。evidence 参考已要求先替换为 `<workspace root>`；考虑给 `record_evidence` 加按工作区根脱敏的选项。1.2.2 评估。（**2026-11-09：不加工具选项**——脱敏会改变证据字节，是新的能力面；Controller 被拒一次后都自己改对了，evidence 参考的规则已在。保留观察。）（**2026-11-09 收敛：宿主约束或观察，不计入开放**）
 - **G16** [低 / 行为] 完成前的严格校验把 Finder 在受管私有目录里留下的 `.DS_Store`（0644）判为 `local-layout` 失败；Controller 用 reconcile 收回权限位后通过（正式工作区首个 Demand，§13.232）。修复路径成立；考虑让布局检查忽略 `.DS_Store`，或在文本里点名这个成因。（**已修 1.2.2**，§13.234：私有树的模式普查不再把安全漂移的 `.DS_Store` 普通文件算作漂移；同名目录、符号链接与 unsafe 节点照常报告。）
@@ -595,10 +597,12 @@
   - 事实：变更结果的 `next` 由提交之后读 `readDemandResultReviewSnapshot` 再算路由得出。投递与证据把 `DemandResultReviewSnapshotError` 映射成 `io-failure/result-review-snapshot`（`capabilities/delivery/service.ts:792-806`、`capabilities/evidence/service.ts:612-627`）；规划与结果评审不捕获（`capabilities/tasking/service.ts:694-704`、`capabilities/result-review/service.ts:661-674`），错误经边界的家族表成为 `precondition-failed`（`kernel/legacy-error-families.ts:184`），原因是快照自己的 reason，带 `details.legacyCode`，不写事故记录。按 Controller 技能的规则，`precondition-failed` 是拒绝而不是失败（G4），可这时命令已经提交。
   - 与报告不符：r4 与计划第 5 节第 3 项说另两个工具里"漏成 `unexpected`"（会写事故记录）；按 `kernel/error.ts:258-281` 的翻译与家族表，出来的是 `precondition-failed`。
   - 状态：计划主题 C"`next` 由一张表给出"（路由的 `next` 只写一个函数，r4 第 3 条）顺带统一；统一成 `io-failure` 是计划第 5 节第 3 项的建议，等用户。
+  - 2026-11-28（§13.308）：事实不变，引用更新。`DemandResultReviewSnapshotError` 不再导出；投递与证据在各自的 `readSnapshotForNext` 里接住任何模块错误，仍报 `io-failure/result-review-snapshot`；规划与结果审查仍不接，出来的 `precondition-failed` 现在来自默认家族（家族表不再有这一行），`path` 是这个类自己的。统一留给主题 C。
 
 - **G18** [低 / 缺陷] 一个基础层错误类的码没有 `wakeflow-` 前缀，走到公开边界会报成 `unexpected`（2026-11-27，1.4.5 续篇第二波，§13.303）
   - 事实：`RootedReadWriteScopeError`（`src/foundation/filesystem/rooted-read-write-scope.ts`）的码是 `rooted-read-write-scope`。旧错误家族表与它的静态扫描只认 `wakeflow-` 开头的码，所以这个类既不在表里、也不会被扫描发现缺失；它未经翻译走到边界时落进 `unexpected` / `unhandled`，超时也就不再可重试。今天唯一的调用方（操作范围）自己把它翻成了 `operation-scope-<原因>`，所以现场没有表现
   - 状态：没有修。主题 B 的"链上只翻一次"会碰到这个类，届时把码改对并登记进表
+  - 状态：已关闭（2026-11-28，§13.308，`0e4b15d4`）。码改为 `wakeflow-rooted-read-write-scope`，家族 `io-failure`；家族表的静态测试新增一条“每个声明的模块错误码都以 `wakeflow-` 开头”，这类缺陷不会再漏过去。
 
 ## H. Demand 流程中的死角与产品语义缺口
 
@@ -926,6 +930,7 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
 - **L15** [低 / 债务] 旧错误家族表要每个新的 `wakeflow-*` 码手工登记，漏登已让完整门失败六次（2026-11-27，`.build/research/reports/2026-11-27-layering/r1-error-classes.md`；门日志逐节核对过）
   - 事实：`src/kernel/legacy-error-families.ts` 有 193 项，`tests/kernel/legacy-error-families.test.ts` 要求与源码里的错误码逐一相等；配置、工作区、治理、宿主四层的码除 `wakeflow-maintenance-writer` 之外都登记为 `precondition-failed`。漏登或被格式器折行藏起的码让完整门失败过：§13.171（格式器折行）、§13.215（`wakeflow-maintenance-writer`）、§13.222（`wakeflow-workspace-host-transport`）、§13.225、§13.242、§13.261。r1 数的是五次，没有算 §13.222。§13.242 记着这类按路径清点 `src` 的测试只在完整门里跑到。
   - 状态：计划主题 B 第 3 条（中间层默认一个码，表只留基础层与少数例外，约减 133 行，登记这一步随之没有）。
+  - 状态：已关闭（2026-11-28，§13.308，`0e4b15d4`）。未登记的 `wakeflow-*` 码走默认家族，表只列基础层、contracts 与一个例外（191 行变 62 行），逐类登记这一步没有了。
 
 - **L16** [低 / 债务] 暂存残留的分类在基础层之上又写了三份（2026-11-27，`.build/research/reports/2026-11-27-layering/r5-journal-recovery.md`；没有运行）
   - 事实：解析暂存名、判断写者死活、判断是否与目标成对，基础层有一份（`foundation/filesystem/durable-atomic-file-stage-recovery.ts:298-363`），之上还有 Demand 暂存残留（`demand-stage-residue.ts:110-160`）、hook 观察（`kernel/hook-observations.ts`，约 115 行）与活动守卫（`demand-active-guard.ts:220-243`）三份，合计约 664 行。列目录时跳过暂存名的有六处，看板那一处写死前缀、没有用 `hasDurableAtomicFileStagePrefix`（`governance/ledger/requirement-board.ts:134`）。`DemandFileEventSnapshotStore.recoverPublicationStages`（`demand-file-event-snapshot-store.ts:374-396`）只有一条测试调用。
@@ -958,6 +963,18 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
 - **L22** [中 / 债务] 能力层有 28 处把请求字段强转成带品牌的标识（2026-11-27，主题 A 收尾批的清点，§13.305）
   - 事实：生成的请求类型把标识与摘要声明成 `string`，切片拿到后写 `as WakeflowDurableId<…>`。证明其实存在（请求 Schema 的模式与领域规则相等，由 `tests/contracts/wakeflow-request-schema-id-patterns.test.ts` 固定），只是写成了强转：编译器看不到这条证明，也拦不住以后新加的字段漏掉模式。另有 6 处在生命周期与需求发布的计划类型里，标识来自内部派生却声明成 `string`。
   - 状态：未开始。做法是让 Schema 生成器给指向标识定义的字段生成带品牌的类型，强转随之删除；排在分层搬家之后。
+- **L23** [中 / 待决] 维护预览的阻塞项记号由内层错误的原因拼成，预览出口的码与别处不一致（2026-11-28，§13.308；逐处清单在工作区那一块第二轮的报告里，按读它的公开面分组）
+  - 事实：`gitignore-<原因>`、`program-instruction-<原因>`、`external-instruction-<原因>`、`support-memory-<原因>`、`support-gitignore-<原因>`、`window-runtime-<原因>` 及其 `peer-` 变体出现在维护预览的 `blockerCodes` 与 `wakeflow_status` 里，后缀是检查模块错误的原因；因此工作区层有 28 处改名不能删（删了阻塞项会变成预览失败，或记号的文字会变）。另有 10 处喂给预览出口的 `precondition-failed/<source-config|shared-preview|contribution>`：其中一处删掉会让预览里的 `root-scope` 报成 `root-invalid`、`inspection` 报成 `io-failure`，码反而与别的出口一致。
+  - 状态：未开始。要先定阻塞项记号的形状（哪些后缀是 Agent 按它行事的、哪些只是规则名），那是对外文本与技能指引的变化。
+- **L24** [低 / 待决] 还有几类公开原因是“标签加内层原因”，两处同类失败的码不一致（2026-11-28，计划第 10 节第 7、9 条）
+  - 事实：锁的复合原因 `evidence-lock-<原因>`、`pod-lock-<原因>`、`claim-state-lock-<原因>`、`operation-scope-<原因>`；`observation-file-<原因>`（测试钉着具体记号）；55 处 `failIo` 的 `io-failure/<标签>-<原因>`。Demand 创建事务的失败是 `precondition-failed/transaction`，证据把同类失败报成 `unexpected`。
+  - 状态：未开始；各是一条单独的规则。
+- **L25** [低 / 债务] 公开结果的 Schema 里声明着两个没有任何类携带的细节字段（2026-11-28，§13.308 收尾的清点）
+  - 事实：`claimAuthority`、`eventAuthority` 在 `LEGACY_DETAIL_FIELDS`、`WakeflowPublicMcpErrorDetails` 以及两个工具结果 Schema 的 `refusal` 定义里，源码里没有类带这两个字段。`operationId`、`bindingAuthority`、`publicationAuthority` 各只有一个类携带，而且它们的出口都自己翻译，这张表对它们只是没被翻译就逃出来时的兜底。
+  - 状态：未开始。删它们会改两个工具的结果 Schema，放进主题 C“一个工具一次登记”那一批。
+- **L26** [低 / 待决] 基础层内部还有约 185 处组合原语之间的改名（2026-11-28，计划第 9 节第 1 条）
+  - 事实：树读取建在目录扫描之上、目录树发布建在改名之上，上层原语把下层的错误换成自己的类。那是调用方在分支的词汇，直接删会把更底层的类名推给每个调用方。现在最长的链 5 跳，三跳的残余多在托管文本一族（摘要 / UTF-8 / 字面量 → 信封或权威 → 检查）。
+  - 状态：未开始。要的是另一条规则：原因的分组只算一次，像 `commitUncertain` 那样做成错误自己的标记。
 
 ## M. 文档权威与残留跟踪：已知问题会从汇总里掉出去
 

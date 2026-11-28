@@ -7163,3 +7163,25 @@ T1+T2 的门绿（§13.206）后按计划 §4 开始 1.2。`npm run wf -- releas
 - **累计。** `src` 净减 15,331 行（注释挪动不改变行数）。
 
 **结论：主题 A 与主题 E 有了整门的证据。接着做"链上只翻一次"：先在搬家后的树上重算逐块清单，再五块并行。**
+
+### 13.308 1.4.5 续篇第六波：错误在一条链上只翻一次，每个出口一个固定的公开原因，`src` 净减 4,700 行，整门 2,017/2,017（2026-11-28）
+
+- **裁决。** 计划第 9 节（规格的十条）与第 10 节（公开复合原因的九条）。基础层内部的改名、会改变公开码的翻译这一步不动；复合原因并进同一轮，对外的变化集中在一个提交里。
+- **做法。** 先在搬家后的树上重算逐块清单（六块互不相交，618 处候选），再分五段：0b 家族表的默认家族；第一轮六块并行（块内的删除、不规则错误类的转换、承接处）；出口改写一个代理单独做；第二轮五块并行删跨块的，第六块补边界测试；最后一个代理串行收尾。每一段都等全部交回，在安静的树上跑一次第 0 档再提交。
+- **提交。** `0e4b15d4`（0b）；`f0ef5855`、`6b043b79`、`777fc181`、`1046882a`、`00063de5`、`a2674852`（第一轮）；`1f993ef7`（出口）；`d2c72c68`、`4a19b6ed`、`9aa9a7c6`、`e3c76d88`、`a2a30e51`、`0f714e9b`（第二轮与边界测试）；`404fc7e6`（收尾）；`23791839`（制品）。
+- **数字。** 错误翻译 1,931 处变 1,417 处；三跳以上的链 288 条变 26 条，最长的从 12 跳变 5 跳。清单里约 490 处删除、约 130 处保留。家族表 191 行变 62 行。21 个不规则错误类改成一行声明，两个再没有抛出点的类删除。182 个再没人产生的原因字面量离开 54 个联合（把 1,348 个字面量逐个换成不可能的类型过编译来证明），30 个错误类去掉只有测试在用的导出。
+- **保留的三种理由（清单的扫描漏掉了第一种，各块逐处读调用路径补上）。** ① 原因会进入公开的记号或决定码：维护预览的阻塞项（`gitignore-<原因>` 等，工作区层 53 处里的大半）、`wakeflow_status` 的问题记号、结果审查的引用记号。② 读取字节的模块最上面的一层：出口不再列类名（打开 Demand 的出口照清单要列 52 个），只认读取者的那一个类；公开原因仍然固定，`causeReason` 带出是哪一份子记录。③ 它带着内层错误带不了的位置。
+- **对外变化（集中在 `1f993ef7`）。**
+  - Agent 自己写的记录出错是 `invalid-request`：报告 `report`（`path` 如 `$request/report/content/summary`）、审查决定 `review-decision`（如 `$request/blockingReasons`，升级与恢复两个成员也并进来，原先是 `invalid-request/text|digest|identifier`）、投递结局 `delivery-outcome`、Demand 的标题与目标 `demand`（创建预览里也直接拒绝，不再列成阻塞项）。违反的规则在 `causeReason`。此前这些是 `precondition-failed/record-<原因>`，路径在五种请求基底里有三种是错的。
+  - 其余出口各一个固定原因：`record`、`config`、`demand-authority`、`transaction`、`completion`、`requirement-record`、`publication`、`package-authority`（创建 Demand 时原来的 `authority-<原因>`）。
+  - Demand 上下文打不开，五个出口一张表：`authority-config` / `authority-stale-config`（`$request`）变成 `config-authority` / `config-stale`（`$config`）；`authority-demand-authority` 变成 `demand-authority`（`$request.demandId`）。
+  - 码变了的三处：Demand 目录本身不安全时证据与打开 Demand 两个出口也报 `root-invalid/demand-root`（另三个出口本来如此）；生命周期里事件流的失败是 `io-failure/event-stream`（原 `precondition-failed/command-stream` 与 `io-failure/repository-<原因>`）；证据在日志中断时应用一侧是 `recovery-required/evidence-publication-pending` 并带 `details.tool`（原先挂在 `precondition-failed` 下，原因也不在参考里），恢复一侧与其余阶段失败是 `precondition-failed/evidence-publication`，内部不变量是 `unexpected/evidence-publication`。
+  - 生命周期的 `command-idempotency-conflict` 变成 `idempotency-mismatch/request-digest`，`command-decision-rejected` 变成 `decision-rejected`，`command-input` 变成 `command`；快速 Demand 的 `config-<原因>` 变成 `config-authority` 或 `config-version-unsupported`。
+  - 拒绝参考：186 个原因变 189 个，这些出口不再有模板条目；新增 `root-invalid` 一节（这个码此前完全没有说明，而已有三个出口在发它）；`invalid-request` 的说明补上 `causeReason`；技能里一句指引随之改写。
+- **别的提交里的对外变化。** 需求发布预览的阻塞项在值解析失败时由 `record-invalid:identifier|time|json|schema` 变成 `record-invalid`（指明是包里哪一部分的 `document`、`section` 保留）。任务包里成员引用的公开路径更细（`…/selectedAuthorityRefs/<i>/<成员>`）；任务包出口拼路径的缺陷修掉（`$clock` 曾拼出 `$request.taskPackageclock`）。维护事务的一步里逃出来的任何模块错误现在都是带 `operationId` 的 `io-failure/step`。维护预览时宿主规划因非阻塞原因失败，`reason` 与 `details.legacyCode` 是内层错误自己的。`causeReason` 普遍变成更里层的规则；原因链不再被中间重建的错误切断的地方多出 `causeCode`（上下文错误、Demand 发布的写入失败）。状态损坏时才会出现的一处：验收后路线不一致，`wakeflow_status` 的问题记号由 `post-acceptance-route` 变 `relation`。
+- **测试。** 新的对外形状在公开边界各有用例，固定码、原因、路径与 `causeReason`（记录的两类、上下文表、证据恢复的三行、生命周期事件流、创建请求的成员）。没有覆盖、原因都是从公开工具走不到的：存下来的记录重解析失败（坏文档先被事件流或 Demand 权威的检查拦下）、完成记录的两种拒绝、投递结局成员的拒绝、证据答复表里与已固定那行同答复或只有竞态能到的几行。钉在被删内部原因上的测试改为断言保留下来的结果。
+- **验证。** 第 0 档五次，都在安静的树上、`passed`、`inputsUnchanged`：0b 1,317/1,317，第一轮 1,072/1,072，出口 922/922，第二轮 1,041/1,041，收尾 1,363/1,363。重建之后 `tests/artifacts` 53/53、`smoke:artifacts` 4/4、`wf handoff` 全绿。整门（第 2 档）：`npm run gate:sandbox` 在 `23791839` 的一次性检出里 2,017/2,017，`passed`、`inputsUnchanged`，回执在 `.build/sandbox-gate/237918390809/`，本会话启动；本机的门，不是远端的运行，分支没有推送。门之后只写回了时长表（第 0 档通过，不选中测试）。
+- **登记。** G2、G18、L15 关闭；G13 第一条、G17 的引用更新；新增 L23（预览阻塞项与预览出口）、L24（锁与观察文件的复合原因、`failIo` 的 55 处、两处码不一致）、L25（公开 Schema 里没人携带的两个细节字段）、L26（基础层内部的改名）。
+- **累计。** `src` 净减 20,031 行。
+
+**结论：主题 B 的"只翻一次"完成并有整门的证据。接着是保留下来的翻译里补上丢掉的 `cause`、带品牌的请求类型（L22）、主题 C。**

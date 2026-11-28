@@ -62,7 +62,6 @@ export interface ManagedEvidencePublicationRecordResult {
 }
 
 export type ManagedEvidencePublicationRecordPublisherErrorReason =
-  | "journal"
   | "root-scope"
   | "stage-missing"
   | "stage-conflict"

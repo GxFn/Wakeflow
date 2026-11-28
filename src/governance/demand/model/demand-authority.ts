@@ -77,12 +77,8 @@ export interface AdmittedDemandAuthority {
 }
 
 export type DemandAuthorityErrorReason =
-  | "json"
   | "schema"
-  | "identifier"
-  | "digest"
   | "text"
-  | "reference"
   | "ordering"
   | "identity"
   | "role"

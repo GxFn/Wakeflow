@@ -149,12 +149,9 @@ export interface CreateImplementationTargetResultReportOptions {
 export type ImplementationTargetResultReportErrorReason =
   | "input"
   | "schema"
-  | "identifier"
   | "digest"
-  | "path"
   | "git-object-id"
   | "text"
-  | "time"
   | "relation";
 
 export class ImplementationTargetResultReportError extends ModuleError<ImplementationTargetResultReportErrorReason> {

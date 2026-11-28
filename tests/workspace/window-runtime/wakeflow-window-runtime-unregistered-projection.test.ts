@@ -11,25 +11,22 @@ import {
   compileWakeflowWindowRuntimeUnregisteredProjectionSet,
   parseWakeflowWindowRuntimeUnregisteredProjection,
   parseWakeflowWindowRuntimeUnregisteredProjectionDocument,
-  WakeflowWindowRuntimeUnregisteredProjectionRecordError,
 } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-unregistered-projection.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();
 
-function expectRecordError(
-  action: () => unknown,
-  reason: WakeflowWindowRuntimeUnregisteredProjectionRecordError["reason"],
-): void {
+function expectRecordError(action: () => unknown, reason: string): void {
   let caught: unknown;
   try {
     action();
   } catch (error: unknown) {
     caught = error;
   }
-  equal(caught instanceof WakeflowWindowRuntimeUnregisteredProjectionRecordError, true);
-  if (caught instanceof WakeflowWindowRuntimeUnregisteredProjectionRecordError) {
+  equal(caught instanceof ModuleError, true);
+  if (caught instanceof ModuleError) {
+    equal(caught.code, "wakeflow-window-runtime-unregistered-projection-record");
     equal(caught.reason, reason);
   }
 }

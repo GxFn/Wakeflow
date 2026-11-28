@@ -27,7 +27,7 @@ type ReworkCorrectionSource =
     readonly outcome: "failed" | "inconclusive";
   };
 
-export type TargetDeliveryReworkContextErrorReason = "decision" | "result" | "relation";
+export type TargetDeliveryReworkContextErrorReason = "relation";
 
 /**
  * 完整返工来源无法形成一致投递投影时的稳定错误：决定与上一份结果对不上（位置 `$decision`）。来源自己

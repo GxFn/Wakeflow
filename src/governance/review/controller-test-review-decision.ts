@@ -119,17 +119,9 @@ export interface CreateControllerTestReviewDecisionOptions {
   readonly uuidFactory?: UuidV4Factory;
 }
 
-export type ControllerTestReviewDecisionErrorReason =
-  | "json"
-  | "schema"
-  | "identifier"
-  | "digest"
-  | "position"
-  | "time"
-  | "text"
-  | "relation";
+export type ControllerTestReviewDecisionErrorReason = "schema" | "digest" | "text" | "relation";
 
-export class ControllerTestReviewDecisionError extends ModuleError<ControllerTestReviewDecisionErrorReason> {
+class ControllerTestReviewDecisionError extends ModuleError<ControllerTestReviewDecisionErrorReason> {
   static override readonly code = "wakeflow-controller-test-review-decision";
 }
 

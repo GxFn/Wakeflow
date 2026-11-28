@@ -157,15 +157,9 @@ export interface PreparedDemandEventStreamCommit {
 
 export type DemandEventStreamCommitErrorReason =
   | "input"
-  | "json"
   | "schema"
-  | "identifier"
   | "position"
-  | "digest"
-  | "event"
   | "relation"
-  | "event-version"
-  | "state-version"
   | "transition"
   | "representation";
 

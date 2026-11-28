@@ -94,7 +94,7 @@ type WakeflowFreshWindowRuntimePublicationErrorReason =
   | "operation-failure";
 
 /** Fresh Window Runtime 发布失败的稳定、脱敏错误。 */
-export class WakeflowFreshWindowRuntimePublicationError extends ModuleError<WakeflowFreshWindowRuntimePublicationErrorReason> {
+class WakeflowFreshWindowRuntimePublicationError extends ModuleError<WakeflowFreshWindowRuntimePublicationErrorReason> {
   static override readonly code = "wakeflow-fresh-window-runtime-publication";
 }
 

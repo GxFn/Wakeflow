@@ -140,23 +140,17 @@ export type DeliveryPurpose =
   | "product-defect-remediation";
 
 export type DeliveryEnvelopeErrorReason =
-  | "json"
   | "schema"
-  | "identifier"
   | "digest"
-  | "path"
   | "host"
   | "language"
   | "prompt"
   | "rework"
   | "product-defect-remediation"
-  | "time"
-  | "task-package"
-  | "attempt"
   | "relation";
 
 /** 投递信封准入、创建或来源闭合失败时的稳定错误。 */
-export class DeliveryEnvelopeError extends ModuleError<DeliveryEnvelopeErrorReason> {
+class DeliveryEnvelopeError extends ModuleError<DeliveryEnvelopeErrorReason> {
   static override readonly code = "wakeflow-delivery-envelope";
 }
 

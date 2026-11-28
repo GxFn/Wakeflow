@@ -42,18 +42,10 @@ import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource
  * 本 owner 不删除用户正文、不把 user-owned 满足状态改写为 managed 状态；不确定的提交原样报告。
  */
 
-/** 提交之前的检查失败：按检查错误的原因归类；不是检查错误的一律算观察失败。 */
+/** 提交之前的检查失败：检查错误原样上行（读字节的模块已经翻译过）；不是检查错误的一律算观察失败。 */
 function failInspectionBeforeCommit(error: unknown): never {
-  if (error instanceof OperationAbortedError) throw error;
-  if (error instanceof WakeflowGitignoreInspectionError) {
-    if (error.reason === "target-capacity") fail("capacity", "$target", error);
-    if (error.reason === "context" || error.reason === "authority") {
-      fail("input", error.path, error);
-    }
-    if (error.reason === "git" || error.reason === "git-repository") {
-      fail("observation-failure", "$git", error);
-    }
-    fail("source-invalid", "$source", error);
+  if (error instanceof OperationAbortedError || error instanceof WakeflowGitignoreInspectionError) {
+    throw error;
   }
   fail("observation-failure", "$git", error);
 }
@@ -240,6 +232,7 @@ export async function recomposeWakeflowWorkspaceGitignore(
   } catch (error: unknown) {
     if (
       error instanceof WakeflowGitignoreRecompositionError ||
+      error instanceof WakeflowGitignoreInspectionError ||
       error instanceof OperationAbortedError
     )
       throw error;

@@ -1,9 +1,9 @@
 import { equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   type MonotonicClock,
-  MonotonicClockError,
   type MonotonicClockErrorReason,
   type MonotonicMoment,
   readMonotonicClock,
@@ -13,7 +13,7 @@ function expectMonotonicClockError(
   action: () => unknown,
   reason: MonotonicClockErrorReason,
   expectedPath: string,
-): MonotonicClockError {
+): ModuleError<MonotonicClockErrorReason> {
   let caught: unknown;
   try {
     action();
@@ -21,7 +21,7 @@ function expectMonotonicClockError(
     caught = error;
   }
 
-  if (!(caught instanceof MonotonicClockError)) {
+  if (!(caught instanceof ModuleError)) {
     throw new Error("Expected MonotonicClockError.");
   }
   equal(caught.name, "MonotonicClockError");

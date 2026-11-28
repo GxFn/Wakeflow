@@ -81,7 +81,7 @@ export type ClaudeCodePortableSettingsOperationExecutionErrorReason =
   | "close-failure";
 
 /** Claude portable settings 单 operation 执行失败的稳定、脱敏错误。 */
-export class ClaudeCodePortableSettingsOperationExecutionError extends ModuleError<ClaudeCodePortableSettingsOperationExecutionErrorReason> {
+class ClaudeCodePortableSettingsOperationExecutionError extends ModuleError<ClaudeCodePortableSettingsOperationExecutionErrorReason> {
   static override readonly code = "wakeflow-claude-code-portable-settings-operation-execution";
 }
 

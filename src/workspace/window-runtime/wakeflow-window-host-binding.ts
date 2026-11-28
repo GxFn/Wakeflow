@@ -88,13 +88,7 @@ interface CreateWakeflowWindowHostBindingInput {
   readonly launch?: Readonly<WakeflowWindowHostBindingLaunch>;
 }
 
-type WakeflowWindowHostBindingErrorReason =
-  | "input"
-  | "schema"
-  | "profile"
-  | "handle"
-  | "time"
-  | "representation";
+type WakeflowWindowHostBindingErrorReason = "schema" | "profile" | "time" | "representation";
 
 /** Window Host Binding 准入失败的稳定、脱敏错误。 */
 export class WakeflowWindowHostBindingError extends ModuleError<WakeflowWindowHostBindingErrorReason> {

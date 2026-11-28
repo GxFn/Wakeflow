@@ -355,7 +355,6 @@ test("publication recovery 回收标记自己留下的 inactive 原子暂存，�
     equal(caught instanceof DemandEventSourcingPublicationServiceError, true);
     if (caught instanceof DemandEventSourcingPublicationServiceError) {
       equal(caught.reason, "not-found");
-      equal(caught.publicationAuthority, "unknown");
     }
     equal(existsSync(workspaceFile(value, stageRef)), false);
   } finally {
@@ -375,7 +374,6 @@ test("recovery without publication storage performs no initialization effects", 
     equal(caught instanceof DemandEventSourcingPublicationServiceError, true);
     if (caught instanceof DemandEventSourcingPublicationServiceError) {
       equal(caught.reason, "not-found");
-      equal(caught.publicationAuthority, "unknown");
     }
     equal(
       existsSync(path.join(value.workspacePath, ".wakeflow-active/current/demand-publication")),
@@ -465,7 +463,7 @@ test("publication recovery first settles an interrupted package claim", async ()
     }
     equal(publishError instanceof DemandEventSourcingPublicationServiceError, true);
     if (publishError instanceof DemandEventSourcingPublicationServiceError) {
-      equal(publishError.publicationAuthority, "recoverable");
+      equal(publishError.reason, "conflict");
     }
     const claimed = await readRequirementClaimState(value.workspaceRoot, FIXTURE_REQUIREMENT_ID);
     equal(claimed?.state.status, "claimed");
@@ -506,7 +504,6 @@ test("publication refuses a claim state that drifted from the plan", async () =>
     equal(caught instanceof DemandEventSourcingPublicationServiceError, true);
     if (caught instanceof DemandEventSourcingPublicationServiceError) {
       equal(caught.reason, "cas-mismatch");
-      equal(caught.publicationAuthority, "unchanged");
     }
 
     rmSync(workspaceFile(value, requirementClaimStateRef(FIXTURE_REQUIREMENT_ID)));
@@ -519,7 +516,6 @@ test("publication refuses a claim state that drifted from the plan", async () =>
     equal(missing instanceof DemandEventSourcingPublicationServiceError, true);
     if (missing instanceof DemandEventSourcingPublicationServiceError) {
       equal(missing.reason, "package-not-found");
-      equal(missing.publicationAuthority, "unchanged");
     }
     equal(
       existsSync(path.join(value.workspacePath, ".wakeflow-active/current/demand-publication")),
@@ -558,7 +554,6 @@ test("unresolved Authority has no publication effects", async () => {
     }
     equal(caught instanceof DemandEventSourcingPublicationServiceError, true);
     if (caught instanceof DemandEventSourcingPublicationServiceError) {
-      equal(caught.publicationAuthority, "unchanged");
       equal(caught.reason, "authority");
     }
     equal(

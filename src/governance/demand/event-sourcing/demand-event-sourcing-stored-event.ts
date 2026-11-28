@@ -30,13 +30,7 @@ const DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA_VERSION =
 
 export type DemandEventSourcingStoredEvent = DemandEventSourcingPersistedEventEnvelope;
 
-export type DemandEventSourcingStoredEventErrorReason =
-  | "json"
-  | "schema"
-  | "revision"
-  | "digest"
-  | "state-version"
-  | "state";
+export type DemandEventSourcingStoredEventErrorReason = "state";
 
 class DemandEventSourcingStoredEventError extends ModuleError<DemandEventSourcingStoredEventErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-stored-event";

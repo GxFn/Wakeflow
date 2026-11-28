@@ -85,7 +85,7 @@ export type DeliveryOutcomeDraft = Omit<
   "kind" | "schemaVersion" | "claimHandling" | "outcomeDigest"
 >;
 
-export type DeliveryOutcomeErrorReason = "json" | "schema" | "identifier" | "digest" | "time";
+export type DeliveryOutcomeErrorReason = "schema" | "digest";
 
 class DeliveryOutcomeError extends ModuleError<DeliveryOutcomeErrorReason> {
   static override readonly code = "wakeflow-delivery-outcome";

@@ -3,13 +3,13 @@ import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { canonicalizeJson } from "../../../src/foundation/data/canonical-json.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createDemandAuthority } from "../../../src/governance/demand/model/demand-authority.js";
 import { createDemandIdentity } from "../../../src/governance/demand/model/demand-identity.js";
 import { parseRequirementLineageReference } from "../../../src/governance/ledger/requirement-lineage.js";
 import {
   createDemandEventSourcingPublicationTransaction,
-  DemandEventSourcingPublicationTransactionError,
   parseDemandEventSourcingPublicationTransaction,
   parseDemandEventSourcingPublicationTransactionDocument,
   renderDemandEventSourcingPublicationTransaction,
@@ -122,7 +122,8 @@ test("Demand Event Sourcing publication transaction 自包含 initial command �
         requirementId: "requirement_99999999-9999-4999-8999-999999999999",
       }),
     (error: unknown) =>
-      error instanceof DemandEventSourcingPublicationTransactionError &&
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-event-sourcing-publication-transaction" &&
       error.reason === "relation",
   );
 });

@@ -255,25 +255,12 @@ export type DemandUncommittedEvent =
 
 export type DemandEventSourcingEventErrorReason =
   | "input"
-  | "identifier"
-  | "time"
-  | "digest"
   | "event-type"
   | "text"
-  | "task-package"
-  | "delivery-envelope"
-  | "delivery-outcome"
-  | "delivery-rearm"
-  | "target-result"
-  | "target-result-callback"
-  | "controller-review-decision"
-  | "controller-product-defect-remediation-authorization"
-  | "demand-completion"
   | "lifecycle-data"
-  | "managed-evidence-manifest"
   | "relation";
 
-export class DemandEventSourcingEventError extends ModuleError<DemandEventSourcingEventErrorReason> {
+class DemandEventSourcingEventError extends ModuleError<DemandEventSourcingEventErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-event";
 }
 

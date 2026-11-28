@@ -457,6 +457,31 @@ test("controller-only 的 Demand 不能规划 test 任务包（testing-mode）",
   }
 });
 
+test("任务包的具名位置（`$clock`）不接在请求路径后面：拒绝落在 $request.taskPackage 本身", async () => {
+  const fixture = await createTargetTaskPlanningWorkspaceFixture();
+  try {
+    await rejects(
+      planFixtureTargetTask(
+        fixture,
+        {},
+        {
+          clock: () => {
+            throw new Error("clock unavailable");
+          },
+        },
+      ),
+      (error: unknown) =>
+        isWakeflowError(error) &&
+        error.code === "invalid-request" &&
+        error.reason === "task-package" &&
+        error.path === "$request.taskPackage",
+    );
+    equal(await commitCount(fixture), 1);
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
 test("plan_target_task 把注入的写者戳盖在规划提交上（C11）：audit().writers 按提交序列给出戳，夹具的发布提交没有戳；省略即不盖", async () => {
   const fixture = await createTargetTaskPlanningWorkspaceFixture();
   try {

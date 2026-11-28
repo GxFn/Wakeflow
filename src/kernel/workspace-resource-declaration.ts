@@ -184,7 +184,7 @@ export type WakeflowWorkspaceResourceDeclarationErrorReason =
   | "compatibility";
 
 /** Workspace 资源声明准入失败的稳定、脱敏错误。 */
-export class WakeflowWorkspaceResourceDeclarationError extends ModuleError<WakeflowWorkspaceResourceDeclarationErrorReason> {
+class WakeflowWorkspaceResourceDeclarationError extends ModuleError<WakeflowWorkspaceResourceDeclarationErrorReason> {
   static override readonly code = "wakeflow-workspace-resource-declaration";
 }
 
@@ -465,8 +465,9 @@ function parseNodePolicy(value: unknown): Readonly<WakeflowWorkspaceResourceNode
   fail("node-policy", "$/nodePolicy/kind");
 }
 
+/** 只有记录内位置（`$/…`）接得上；整份（`$`）或具名位置报 `processing` 成员本身。 */
 function rebaseProcessingPath(path: string): string {
-  return path === "$" ? "$/processing" : `$/processing${path.slice(1)}`;
+  return path.startsWith("$/") ? `$/processing${path.slice(1)}` : "$/processing";
 }
 
 function parseProcessing(value: unknown): Readonly<WakeflowResourceProcessingContract> {

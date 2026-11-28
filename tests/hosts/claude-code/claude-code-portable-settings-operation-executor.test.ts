@@ -29,7 +29,6 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { planClaudeCodePortableSettingsComposition } from "../../../src/hosts/claude-code/claude-code-portable-settings-composition.js";
 import {
-  ClaudeCodePortableSettingsOperationExecutionError,
   type ClaudeCodePortableSettingsOperationExecutionErrorReason,
   executeClaudeCodePortableSettingsOperation,
 } from "../../../src/hosts/claude-code/claude-code-portable-settings-operation-executor.js";
@@ -100,8 +99,9 @@ async function expectExecutionError(
   } catch (error: unknown) {
     caught = error;
   }
-  equal(caught instanceof ClaudeCodePortableSettingsOperationExecutionError, true);
-  if (caught instanceof ClaudeCodePortableSettingsOperationExecutionError) {
+  equal(caught instanceof ModuleError, true);
+  if (caught instanceof ModuleError) {
+    equal(caught.code, "wakeflow-claude-code-portable-settings-operation-execution");
     equal(caught.reason, reason);
   }
 }

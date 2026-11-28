@@ -77,13 +77,8 @@ export interface ManagedEvidencePublicationTransaction {
 }
 
 export type ManagedEvidencePublicationTransactionErrorReason =
-  | "json"
   | "schema"
-  | "identifier"
   | "position"
-  | "digest"
-  | "manifest"
-  | "record-plan"
   | "event-sourcing"
   | "relation"
   | "representation";

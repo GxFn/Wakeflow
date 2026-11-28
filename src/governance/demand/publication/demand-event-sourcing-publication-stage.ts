@@ -88,7 +88,7 @@ function mapStageError(error: unknown): never {
     fail("conflict", "$stage");
   }
   if (error instanceof DurableDirectoryMaterializationError) {
-    fail("operation-failure", "$stage/directories", "unknown", error);
+    fail("operation-failure", "$stage/directories", error);
   }
   throw error;
 }
@@ -218,7 +218,7 @@ export async function materializeDemandPublicationStage(
     closeError = error;
   }
   if (operationError !== undefined) mapStageError(operationError);
-  if (closeError !== undefined) fail("operation-failure", "$stage/close", "unknown", closeError);
+  if (closeError !== undefined) fail("operation-failure", "$stage/close", closeError);
 }
 
 export async function publishDemandStage(
@@ -299,9 +299,7 @@ export async function loadFinalDemandPublication(
     closeError = error;
   }
   if (operationError !== undefined) rethrowFinalLoadError(operationError);
-  if (closeError !== undefined) {
-    fail("operation-failure", "$demandRoot/close", "unknown", closeError);
-  }
+  if (closeError !== undefined) fail("operation-failure", "$demandRoot/close", closeError);
   if (loaded === undefined) fail("operation-failure", "$demandRoot");
   return loaded;
 }

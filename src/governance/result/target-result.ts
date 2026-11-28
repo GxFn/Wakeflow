@@ -108,17 +108,9 @@ export interface TestTargetResult extends TargetResultBase {
 
 export type TargetResult = ImplementationTargetResult | TestTargetResult;
 
-export type TargetResultErrorReason =
-  | "json"
-  | "schema"
-  | "identifier"
-  | "digest"
-  | "path"
-  | "time"
-  | "report"
-  | "relation";
+export type TargetResultErrorReason = "schema" | "digest" | "report" | "relation";
 
-export class TargetResultError extends ModuleError<TargetResultErrorReason> {
+class TargetResultError extends ModuleError<TargetResultErrorReason> {
   static override readonly code = "wakeflow-target-result";
 }
 

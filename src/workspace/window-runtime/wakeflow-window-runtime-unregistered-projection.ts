@@ -54,16 +54,13 @@ export const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_VERSION = 1 as const;
 const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_SET_KIND = "WakeflowWindowRuntimeProjectionSet" as const;
 
 type WakeflowWindowRuntimeUnregisteredProjectionErrorReason =
-  | "input"
   | "schema"
-  | "identity"
-  | "placement"
   | "relation"
   | "digest"
   | "representation";
 
 /** 未注册 Window Runtime 投影准入失败的稳定、脱敏错误。 */
-export class WakeflowWindowRuntimeUnregisteredProjectionRecordError extends ModuleError<WakeflowWindowRuntimeUnregisteredProjectionErrorReason> {
+class WakeflowWindowRuntimeUnregisteredProjectionRecordError extends ModuleError<WakeflowWindowRuntimeUnregisteredProjectionErrorReason> {
   static override readonly code = "wakeflow-window-runtime-unregistered-projection-record";
 }
 

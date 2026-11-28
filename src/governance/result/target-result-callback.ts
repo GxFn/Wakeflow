@@ -62,14 +62,7 @@ export interface TargetResultEvidenceResolution {
   readonly bytes: number;
 }
 
-export type TargetResultCallbackErrorReason =
-  | "input"
-  | "identifier"
-  | "digest"
-  | "path"
-  | "time"
-  | "text"
-  | "relation";
+export type TargetResultCallbackErrorReason = "input" | "text" | "relation";
 
 class TargetResultCallbackError extends ModuleError<TargetResultCallbackErrorReason> {
   static override readonly code = "wakeflow-target-result-callback";

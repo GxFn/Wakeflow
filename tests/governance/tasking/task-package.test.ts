@@ -8,7 +8,6 @@ import {
   parseTaskPackage,
   parseTaskPackageDocument,
   renderTaskPackage,
-  TaskPackageError,
   type TaskPackageErrorReason,
 } from "../../../src/governance/tasking/task-package.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -31,14 +30,14 @@ function expectTaskPackageError(
   action: () => unknown,
   reason: TaskPackageErrorReason,
   path: string,
-): TaskPackageError {
+): ModuleError<TaskPackageErrorReason> {
   let caught: unknown;
   try {
     action();
   } catch (error: unknown) {
     caught = error;
   }
-  if (!(caught instanceof TaskPackageError)) {
+  if (!(caught instanceof ModuleError)) {
     throw new Error("Expected TaskPackageError.");
   }
   equal(caught.code, "wakeflow-task-package");
@@ -345,7 +344,7 @@ test("TaskPackage keeps repository and window inside the explicit assignment rel
         ...taskPackage,
         repositoryId: TASKING_REPOSITORY_ID,
       }),
-    TaskPackageError,
+    (error: unknown) => error instanceof ModuleError && error.code === "wakeflow-task-package",
   );
   expectTaskPackageError(
     () =>

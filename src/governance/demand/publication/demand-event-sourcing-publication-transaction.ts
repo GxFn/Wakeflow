@@ -81,20 +81,12 @@ export interface DemandEventSourcingPublicationTransaction {
 }
 
 export type DemandEventSourcingPublicationTransactionErrorReason =
-  | "input"
-  | "json"
   | "schema"
-  | "identifier"
-  | "path"
-  | "digest"
-  | "identity"
-  | "authority"
   | "command"
-  | "commit"
   | "relation"
   | "representation";
 
-export class DemandEventSourcingPublicationTransactionError extends ModuleError<DemandEventSourcingPublicationTransactionErrorReason> {
+class DemandEventSourcingPublicationTransactionError extends ModuleError<DemandEventSourcingPublicationTransactionErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-publication-transaction";
 }
 

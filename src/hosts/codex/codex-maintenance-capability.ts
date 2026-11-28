@@ -30,10 +30,10 @@ import { codexWindowHostIdentityProfile } from "./codex-window-host-identity-pro
 
 const CODEX_MAINTENANCE_CAPABILITY_ID = "codex-maintenance" as const;
 
-export type CodexMaintenanceCapabilityErrorReason = "gate" | "operation" | "owner";
+export type CodexMaintenanceCapabilityErrorReason = "operation";
 
 /** Codex maintenance capability 失败的稳定、脱敏错误。 */
-export class CodexMaintenanceCapabilityError extends ModuleError<CodexMaintenanceCapabilityErrorReason> {
+class CodexMaintenanceCapabilityError extends ModuleError<CodexMaintenanceCapabilityErrorReason> {
   static override readonly code = "wakeflow-codex-maintenance-capability";
 }
 

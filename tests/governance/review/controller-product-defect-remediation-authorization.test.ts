@@ -6,10 +6,10 @@ import {
   parseWakeflowDurableIdOfKind,
 } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { parseDemandEventStreamRevision } from "../../../src/contracts/identity/demand-event-stream-position.js";
 import {
-  ControllerProductDefectRemediationAuthorizationError,
   type CreateControllerProductDefectRemediationAuthorizationInput,
   createControllerProductDefectRemediationAuthorization,
   parseControllerProductDefectRemediationAuthorization,
@@ -151,6 +151,13 @@ function createAuthorization(
   });
 }
 
+function isAuthorizationError(error: unknown): error is ModuleError<string> {
+  return (
+    error instanceof ModuleError &&
+    error.code === "wakeflow-controller-product-defect-remediation-authorization"
+  );
+}
+
 test("产品缺陷修复授权从决定的 remediation 与读侧基线派生失败步骤映射", () => {
   const authorization = createAuthorization();
   equal(authorization.kind, "WakeflowControllerProductDefectRemediationAuthorization");
@@ -209,9 +216,7 @@ test("修复授权在分配身份与时间前拒绝错误Decision、缺失基线
         { ...valid, decision: acceptDecision },
         options,
       ),
-    (error: unknown) =>
-      error instanceof ControllerProductDefectRemediationAuthorizationError &&
-      error.reason === "decision",
+    (error: unknown) => isAuthorizationError(error) && error.reason === "decision",
   );
   throws(
     () =>
@@ -219,9 +224,7 @@ test("修复授权在分配身份与时间前拒绝错误Decision、缺失基线
         { ...valid, baselines: [baseline("a")] },
         options,
       ),
-    (error: unknown) =>
-      error instanceof ControllerProductDefectRemediationAuthorizationError &&
-      error.reason === "relation",
+    (error: unknown) => isAuthorizationError(error) && error.reason === "relation",
   );
   throws(
     () =>
@@ -229,9 +232,7 @@ test("修复授权在分配身份与时间前拒绝错误Decision、缺失基线
         { ...valid, failedSteps: [fixtureMember(valid.failedSteps, 1)] },
         options,
       ),
-    (error: unknown) =>
-      error instanceof ControllerProductDefectRemediationAuthorizationError &&
-      error.reason === "relation",
+    (error: unknown) => isAuthorizationError(error) && error.reason === "relation",
   );
   throws(
     () =>
@@ -242,9 +243,7 @@ test("修复授权在分配身份与时间前拒绝错误Decision、缺失基线
         },
         options,
       ),
-    (error: unknown) =>
-      error instanceof ControllerProductDefectRemediationAuthorizationError &&
-      error.reason === "relation",
+    (error: unknown) => isAuthorizationError(error) && error.reason === "relation",
   );
   equal(uuidReads, 0);
   equal(clockReads, 0);
@@ -258,9 +257,7 @@ test("修复授权拒绝顺序漂移与摘要篡改", () => {
         ...authorization,
         affectedTargets: [...authorization.affectedTargets].reverse(),
       }),
-    (error: unknown) =>
-      error instanceof ControllerProductDefectRemediationAuthorizationError &&
-      error.reason === "relation",
+    (error: unknown) => isAuthorizationError(error) && error.reason === "relation",
   );
   throws(
     () =>
@@ -268,9 +265,7 @@ test("修复授权拒绝顺序漂移与摘要篡改", () => {
         ...authorization,
         failedSteps: [...authorization.failedSteps].reverse(),
       }),
-    (error: unknown) =>
-      error instanceof ControllerProductDefectRemediationAuthorizationError &&
-      error.reason === "relation",
+    (error: unknown) => isAuthorizationError(error) && error.reason === "relation",
   );
   throws(
     () =>
@@ -278,8 +273,6 @@ test("修复授权拒绝顺序漂移与摘要篡改", () => {
         ...authorization,
         authorizationDigest: `sha256:${"0".repeat(64)}`,
       }),
-    (error: unknown) =>
-      error instanceof ControllerProductDefectRemediationAuthorizationError &&
-      error.reason === "digest",
+    (error: unknown) => isAuthorizationError(error) && error.reason === "digest",
   );
 });

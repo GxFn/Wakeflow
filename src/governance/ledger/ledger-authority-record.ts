@@ -137,10 +137,7 @@ export interface CreateLedgerAuthorityRecordOptions {
 }
 
 export type LedgerAuthorityRecordErrorReason =
-  | "json"
   | "schema"
-  | "identifier"
-  | "time"
   | "text"
   | "document"
   | "section"

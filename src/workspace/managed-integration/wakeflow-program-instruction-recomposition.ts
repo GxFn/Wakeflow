@@ -45,18 +45,13 @@ type ProgramInstructionRequest = Readonly<ParsedWakeflowProgramInstructionInspec
  * 摘要和 Matrix 摘要全部闭合才返回成功；不确定的提交原样报告。
  */
 
-/** 提交之前的检查失败：按检查错误的原因归类；认不出的一律是来源无效。 */
+/** 提交之前的检查失败：检查错误原样上行（读字节的模块已经翻译过）；认不出的一律是来源无效。 */
 function failInspectionBeforeCommit(error: unknown): never {
-  if (error instanceof OperationAbortedError) throw error;
-  if (error instanceof WakeflowProgramInstructionInspectionError) {
-    if (error.reason === "unsupported-platform") {
-      fail("unsupported-platform", "$root", error);
-    }
-    if (error.reason === "target-capacity") fail("capacity", "$target", error);
-    if (error.reason === "source-capacity") fail("capacity", "$source", error);
-    if (error.reason === "input" || error.reason === "context" || error.reason === "authority") {
-      fail("input", error.path, error);
-    }
+  if (
+    error instanceof OperationAbortedError ||
+    error instanceof WakeflowProgramInstructionInspectionError
+  ) {
+    throw error;
   }
   fail("source-invalid", "$source", error);
 }
@@ -244,6 +239,7 @@ export async function recomposeWakeflowProgramInstruction(
   } catch (error: unknown) {
     if (
       error instanceof WakeflowProgramInstructionRecompositionError ||
+      error instanceof WakeflowProgramInstructionInspectionError ||
       error instanceof OperationAbortedError
     ) {
       throw error;

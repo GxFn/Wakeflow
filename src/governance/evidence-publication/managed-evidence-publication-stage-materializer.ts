@@ -80,9 +80,6 @@ export interface ManagedEvidencePublicationStageMaterializationResult {
 
 export type ManagedEvidencePublicationStageMaterializationErrorReason =
   | "input"
-  | "journal"
-  | "source-root-scope"
-  | "source-changed"
   | "destination-root-scope"
   | "stage-conflict"
   | "capacity"

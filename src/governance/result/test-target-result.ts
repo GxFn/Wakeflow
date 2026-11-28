@@ -38,12 +38,7 @@ export interface CreateTestTargetResultInput {
   readonly report: Readonly<TestTargetResultReport>;
 }
 
-export type TestTargetResultErrorReason =
-  | "task-package"
-  | "envelope"
-  | "delivery"
-  | "report"
-  | "relation";
+export type TestTargetResultErrorReason = "task-package" | "envelope" | "relation";
 
 /**
  * Test Result来源闭合失败时的稳定错误。位置一般是来源的名字（`$taskPackage`、`$envelope`、`$result`）；

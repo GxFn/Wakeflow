@@ -15,10 +15,7 @@ import type { PortableResourcePath } from "../../foundation/filesystem/portable-
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
-import {
-  parseRequirementLineageReference,
-  RequirementLineageError,
-} from "../ledger/requirement-lineage.js";
+import { parseRequirementLineageReference } from "../ledger/requirement-lineage.js";
 
 /**
  * Wakeflow Governance / Lifecycle：Demand成功终态的不可变事件载荷。
@@ -88,16 +85,7 @@ export interface CreateDemandCompletionOptions {
   readonly clock?: UtcWallClock;
 }
 
-export type DemandCompletionErrorReason =
-  | "json"
-  | "schema"
-  | "identifier"
-  | "digest"
-  | "path"
-  | "position"
-  | "time"
-  | "route"
-  | "package";
+export type DemandCompletionErrorReason = "schema" | "digest" | "position" | "route";
 
 /** Demand成功终态记录准入、创建或来源闭合失败时的稳定错误。 */
 class DemandCompletionError extends ModuleError<DemandCompletionErrorReason> {
@@ -147,30 +135,22 @@ function completionBasis(
 }
 
 /**
- * 完成记录里的需求包来源：按需求谱系引用的合同解析，错误路径改写到 `$/packageSource` 之下（谱系引用的
- * 解析不收外层位置，改写只能在这里做）。
+ * 完成记录里的需求包来源：按需求谱系引用的合同解析，拒绝落在 `$/packageSource` 之下（位置交给谱系解析，
+ * 它的错误原样上行）。
  */
 function parsePackageSourceLineage(
   source: Readonly<{ requirementId: unknown; recordRef: unknown; recordDigest: unknown }>,
 ): ReturnType<typeof parseRequirementLineageReference> {
-  try {
-    return parseRequirementLineageReference({
+  return parseRequirementLineageReference(
+    {
       artifactKind: "wakeflow-requirement-lineage",
       schemaVersion: 1,
       requirementId: source.requirementId,
       recordRef: source.recordRef,
       recordDigest: source.recordDigest,
-    });
-  } catch (error: unknown) {
-    if (error instanceof RequirementLineageError) {
-      fail(
-        error.reason === "path" ? "path" : "package",
-        `$/packageSource${error.path.slice(1)}`,
-        error,
-      );
-    }
-    throw error;
-  }
+    },
+    "$/packageSource",
+  );
 }
 
 /** 严格解析并复验self-excluding digest的Demand Completion。 */

@@ -68,7 +68,7 @@ export interface WakeflowMaintenanceExecutionPlan {
 export type WakeflowMaintenanceExecutionPlanErrorReason = "host-contribution" | "matrix" | "order";
 
 /** 聚合维护执行计划准入失败的稳定、脱敏错误。 */
-export class WakeflowMaintenanceExecutionPlanError extends ModuleError<WakeflowMaintenanceExecutionPlanErrorReason> {
+class WakeflowMaintenanceExecutionPlanError extends ModuleError<WakeflowMaintenanceExecutionPlanErrorReason> {
   static override readonly code = "wakeflow-maintenance-execution-plan";
 }
 

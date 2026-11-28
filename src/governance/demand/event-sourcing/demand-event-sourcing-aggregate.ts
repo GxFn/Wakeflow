@@ -42,15 +42,7 @@ export interface DemandEventSourcingAggregate {
   readonly stateDigest: Sha256Digest;
 }
 
-export type DemandEventSourcingAggregateErrorReason =
-  | "input"
-  | "identifier"
-  | "position"
-  | "digest"
-  | "event"
-  | "version"
-  | "state"
-  | "relation";
+export type DemandEventSourcingAggregateErrorReason = "input" | "relation";
 
 class DemandEventSourcingAggregateError extends ModuleError<DemandEventSourcingAggregateErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-aggregate";

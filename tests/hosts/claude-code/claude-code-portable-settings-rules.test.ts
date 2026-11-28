@@ -1,12 +1,12 @@
 import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   CLAUDE_CODE_DESKTOP_ASSET_COMMAND,
   WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
 import {
-  ClaudeCodePortableSettingsTransitionError,
   claudeCodePortableSettingsPublicationOwnerOf,
   claudeCodePortableSettingsRemovedRulesFor,
   claudeCodePortableSettingsRetiredRulesFor,
@@ -33,6 +33,13 @@ import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wake
 
 function allowOf(text: string | null): string[] {
   return (JSON.parse(text ?? "null") as { permissions: { allow: string[] } }).permissions.allow;
+}
+
+function isTransitionError(error: unknown): error is ModuleError<string> {
+  return (
+    error instanceof ModuleError &&
+    error.code === "wakeflow-claude-code-portable-settings-transition"
+  );
 }
 
 /** 工作区根在 tmux 传输下的写入归属；现有用例都从它出发。 */
@@ -102,9 +109,7 @@ test("the program root's helper rule follows the selected profile: tmux publishe
         { rootKind: "program" },
         codexWorkspaceHostResourceProfile,
       ),
-    (error: unknown) =>
-      error instanceof ClaudeCodePortableSettingsTransitionError &&
-      error.path === "$profile/surfaces/helperAsset",
+    (error: unknown) => isTransitionError(error) && error.path === "$profile/surfaces/helperAsset",
   );
   throws(
     () =>
@@ -117,9 +122,7 @@ test("the program root's helper rule follows the selected profile: tmux publishe
           },
         },
       ),
-    (error: unknown) =>
-      error instanceof ClaudeCodePortableSettingsTransitionError &&
-      error.path === "$profile/surfaces/helperAsset",
+    (error: unknown) => isTransitionError(error) && error.path === "$profile/surfaces/helperAsset",
   );
   // 桌面传输的工作区根从零建出两条规则；已有 tmux 规则的根切到桌面时精确换掉它。
   const created = planClaudeCodePortableSettingsTransition(

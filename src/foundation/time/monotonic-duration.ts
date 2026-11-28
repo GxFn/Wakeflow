@@ -26,7 +26,7 @@ export type MonotonicDurationErrorReason = "milliseconds";
  *
  * 错误只暴露能力代码、失败分类和参数路径，不回显时刻、时长或毫秒值。
  */
-export class MonotonicDurationError extends ModuleError<MonotonicDurationErrorReason> {
+class MonotonicDurationError extends ModuleError<MonotonicDurationErrorReason> {
   static override readonly code = "wakeflow-monotonic-duration";
 }
 

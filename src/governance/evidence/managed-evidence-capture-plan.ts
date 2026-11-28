@@ -42,13 +42,7 @@ export interface ManagedEvidenceCapturePlan {
   readonly planDigest: Sha256Digest;
 }
 
-export type ManagedEvidenceCapturePlanErrorReason =
-  | "input"
-  | "identifier"
-  | "position"
-  | "digest"
-  | "manifest"
-  | "relation";
+export type ManagedEvidenceCapturePlanErrorReason = "input" | "relation";
 
 /** Capture plan无法形成单一零写preview时的稳定错误。 */
 class ManagedEvidenceCapturePlanError extends ModuleError<ManagedEvidenceCapturePlanErrorReason> {

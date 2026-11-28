@@ -431,13 +431,7 @@ export interface DemandPendingTestRetest {
   }>;
 }
 
-export type DemandAggregateStateErrorReason =
-  | "json"
-  | "schema"
-  | "identifier"
-  | "digest"
-  | "relation"
-  | "transition";
+export type DemandAggregateStateErrorReason = "schema" | "relation" | "transition";
 
 class DemandAggregateStateError extends ModuleError<DemandAggregateStateErrorReason> {
   static override readonly code = "wakeflow-demand-aggregate-state";

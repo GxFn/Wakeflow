@@ -1,9 +1,9 @@
 import { equal, throws } from "node:assert/strict";
 import { test } from "node:test";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { readMonotonicClock } from "../../../src/foundation/time/monotonic-clock.js";
 import {
   type MonotonicDuration,
-  MonotonicDurationError,
   type MonotonicDurationErrorReason,
   monotonicDurationFromMilliseconds,
 } from "../../../src/foundation/time/monotonic-duration.js";
@@ -12,7 +12,7 @@ function expectMonotonicDurationError(
   action: () => unknown,
   reason: MonotonicDurationErrorReason,
   expectedPath: string,
-): MonotonicDurationError {
+): ModuleError<MonotonicDurationErrorReason> {
   let caught: unknown;
   try {
     action();
@@ -20,7 +20,7 @@ function expectMonotonicDurationError(
     caught = error;
   }
 
-  if (!(caught instanceof MonotonicDurationError)) {
+  if (!(caught instanceof ModuleError)) {
     throw new Error("Expected MonotonicDurationError.");
   }
   equal(caught.name, "MonotonicDurationError");

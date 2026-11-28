@@ -22,10 +22,7 @@ export interface CreateTargetDeliveryProductDefectRemediationContextInput {
   readonly previousResult: Readonly<TargetResult>;
 }
 
-export type TargetDeliveryProductDefectRemediationContextErrorReason =
-  | "authorization"
-  | "result"
-  | "relation";
+export type TargetDeliveryProductDefectRemediationContextErrorReason = "relation";
 
 /**
  * 授权与上一份产品结果对不上（位置 `$authorization`）。来源自己解析不过时，抛出的是来源模块自己的错误。

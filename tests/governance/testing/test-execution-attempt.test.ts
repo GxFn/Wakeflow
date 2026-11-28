@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   parseTaskPackage,
   type TestSetupPolicy,
@@ -13,7 +14,6 @@ import {
   createInitialTestExecutionAttempt,
   createRerunTestExecutionAttempt,
   parseTestExecutionAttempt,
-  TestExecutionAttemptError,
 } from "../../../src/governance/testing/test-execution-attempt.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {
@@ -128,7 +128,10 @@ const EXPECTED_DIRECTIVES: Readonly<Record<TestSetupPolicy, readonly [string, st
 };
 
 function isReason(reason: string) {
-  return (error: unknown) => error instanceof TestExecutionAttemptError && error.reason === reason;
+  return (error: unknown) =>
+    error instanceof ModuleError &&
+    error.code === "wakeflow-test-execution-attempt" &&
+    error.reason === reason;
 }
 
 test("each setup policy maps initial and rerun attempts to a pinned directive", () => {

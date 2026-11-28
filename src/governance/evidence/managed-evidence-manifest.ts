@@ -148,14 +148,10 @@ export interface CreateManagedEvidenceManifestOptions {
 
 export type ManagedEvidenceManifestErrorReason =
   | "input"
-  | "json"
   | "capacity"
   | "schema"
-  | "identifier"
   | "digest"
   | "time"
-  | "source"
-  | "kind"
   | "payload"
   | "content-review"
   | "ordering"

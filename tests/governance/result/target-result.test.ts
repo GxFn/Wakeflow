@@ -1,5 +1,6 @@
 import { equal, notEqual, throws } from "node:assert/strict";
 import { test } from "node:test";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   createImplementationTargetResult,
   ImplementationTargetResultError,
@@ -8,7 +9,6 @@ import { createImplementationTargetResultReport } from "../../../src/governance/
 import {
   parseTargetResult,
   type TargetResultDeliveryBinding,
-  TargetResultError,
   targetResultIdForClaim,
   targetResultRecordedEventIdFromResult,
 } from "../../../src/governance/result/target-result.js";
@@ -196,7 +196,9 @@ test("R5（§13.210）：取代的结果由同一声明的第二序号派生身�
   );
   equal(parseTargetResult(JSON.parse(JSON.stringify(second))).supersedes, first.targetResultId);
   const relation = (error: unknown) =>
-    error instanceof TargetResultError && error.reason === "relation";
+    error instanceof ModuleError &&
+    error.code === "wakeflow-target-result" &&
+    error.reason === "relation";
   throws(() => parseTargetResult({ ...first, supersedes: first.targetResultId }), relation);
   const { supersedes: _dropped, ...withoutSupersedes } = second;
   throws(() => parseTargetResult(withoutSupersedes), relation);

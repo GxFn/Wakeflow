@@ -86,10 +86,8 @@ export interface TaskPackageProjectionMaterializationReceipt {
 }
 
 export type TaskPackageProjectionStoreErrorReason =
-  | "input"
   | "projection-not-found"
   | "authority-not-found"
-  | "authority"
   | "conflict"
   | "node-policy"
   | "capacity"
@@ -126,7 +124,7 @@ async function loadCurrentProjection(
   return loadProjection(root, taskPackageId, taskPackageDigest, signal);
 }
 
-export class TaskPackageProjectionStoreError extends ModuleError<TaskPackageProjectionStoreErrorReason> {
+class TaskPackageProjectionStoreError extends ModuleError<TaskPackageProjectionStoreErrorReason> {
   static override readonly code = "wakeflow-task-package-projection-store";
 }
 

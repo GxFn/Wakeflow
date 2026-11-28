@@ -2,9 +2,9 @@ import { equal } from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   createRuntimeJsonSchemaValidator,
-  RuntimeJsonSchemaError,
   type RuntimeJsonSchemaErrorReason,
 } from "../../../src/foundation/schema/runtime-json-schema.js";
 
@@ -19,7 +19,7 @@ function expectSchemaError(
   } catch (error: unknown) {
     caught = error;
   }
-  if (!(caught instanceof RuntimeJsonSchemaError)) {
+  if (!(caught instanceof ModuleError)) {
     throw new Error("Expected RuntimeJsonSchemaError.");
   }
   equal(caught.name, "RuntimeJsonSchemaError");

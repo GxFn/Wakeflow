@@ -48,7 +48,7 @@ export interface TargetSessionPromptObservation {
 /** 观察只有一种失败：成员不合法；位置点名是哪一个成员。 */
 export type TargetSessionPromptObservationErrorReason = "input";
 
-export class TargetSessionPromptObservationError extends ModuleError<TargetSessionPromptObservationErrorReason> {
+class TargetSessionPromptObservationError extends ModuleError<TargetSessionPromptObservationErrorReason> {
   static override readonly code = "wakeflow-target-session-prompt-observation";
 }
 

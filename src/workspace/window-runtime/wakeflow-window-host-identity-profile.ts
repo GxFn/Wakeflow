@@ -42,7 +42,6 @@ export interface WakeflowWindowHostIdentityProfile {
 }
 
 type WakeflowWindowHostIdentityProfileErrorReason =
-  | "input"
   | "shape"
   | "host"
   | "kind"

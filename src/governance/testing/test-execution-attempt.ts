@@ -89,16 +89,10 @@ export interface CreateRerunTestExecutionAttemptInput {
   readonly stepIds: readonly string[] | null;
 }
 
-export type TestExecutionAttemptErrorReason =
-  | "json"
-  | "schema"
-  | "identifier"
-  | "digest"
-  | "task-package"
-  | "relation";
+export type TestExecutionAttemptErrorReason = "schema" | "task-package" | "relation";
 
 /** Test execution attempt准入或来源闭合失败时的稳定错误。 */
-export class TestExecutionAttemptError extends ModuleError<TestExecutionAttemptErrorReason> {
+class TestExecutionAttemptError extends ModuleError<TestExecutionAttemptErrorReason> {
   static override readonly code = "wakeflow-test-execution-attempt";
 }
 

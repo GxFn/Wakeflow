@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, type Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import type { DemandEventSourcingAggregate } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
@@ -23,7 +24,6 @@ import { DemandFileEventStore } from "../../../src/governance/demand/event-sourc
 import {
   computeReportedReviewUnitDigest,
   type DemandResultReviewDecidedTarget,
-  DemandResultReviewSnapshotError,
   readDemandResultReviewSnapshot,
 } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -272,6 +272,8 @@ test("两种形状都不复现的评审单元摘要仍是 relation", async () =>
   await rejects(
     readAfterResumedAccept(() => parseSha256Digest(`sha256:${"e".repeat(64)}`)),
     (error: unknown) =>
-      error instanceof DemandResultReviewSnapshotError && error.reason === "relation",
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-result-review-snapshot" &&
+      error.reason === "relation",
   );
 });

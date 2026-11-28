@@ -35,9 +35,9 @@ export interface RequirementLineageReference {
   readonly recordDigest: Sha256Digest;
 }
 
-type RequirementLineageErrorReason = "json" | "schema" | "identifier" | "path" | "digest";
+type RequirementLineageErrorReason = "schema" | "path";
 
-export class RequirementLineageError extends ModuleError<RequirementLineageErrorReason> {
+class RequirementLineageError extends ModuleError<RequirementLineageErrorReason> {
   static override readonly code = "wakeflow-requirement-lineage";
 }
 
@@ -60,23 +60,28 @@ export function requirementLineageRecordRef(
 
 /**
  * 解析字段关系严格受限、与 Ledger 布局一致的需求包谱系引用。JSON、身份、路径与摘要的值解析器错误原样
- * 上抛，带着同一个位置；谱系自己的规则（形状、记录引用与身份的关系）报本模块的原因。
+ * 上抛，带着同一个位置；谱系自己的规则（形状、记录引用与身份的关系）报本模块的原因。`errorPath` 是这份
+ * 引用在外层记录里的位置（`$/packageSource`）时，每个拒绝都落在它之下（`$/packageSource/recordRef`）；
+ * 不给时位置是引用自己的（`$/recordRef`、整份是 `$lineage`），与以前相同。
  */
 export function parseRequirementLineageReference(
   value: unknown,
+  errorPath?: string,
 ): Readonly<RequirementLineageReference> {
-  const result = validateWire(parseJsonValue(value, "$lineage"));
-  if (!result.ok) fail("schema", result.path);
+  const at = (member: string): string =>
+    errorPath === undefined ? member : `${errorPath}${member.slice(1)}`;
+  const result = validateWire(parseJsonValue(value, errorPath ?? "$lineage"));
+  if (!result.ok) fail("schema", at(result.path));
   const requirementId = parseWakeflowDurableIdOfKind(
     result.value.requirementId,
     "requirement",
-    "$/requirementId",
+    at("$/requirementId"),
   );
-  const recordRef = parsePortableResourcePath(result.value.recordRef, "$/recordRef");
+  const recordRef = parsePortableResourcePath(result.value.recordRef, at("$/recordRef"));
   if (recordRef !== requirementLineageRecordRef(requirementId)) {
-    fail("path", "$/recordRef");
+    fail("path", at("$/recordRef"));
   }
-  const recordDigest = parseSha256Digest(result.value.recordDigest, "$/recordDigest");
+  const recordDigest = parseSha256Digest(result.value.recordDigest, at("$/recordDigest"));
   return Object.freeze({
     artifactKind: REQUIREMENT_LINEAGE_ARTIFACT_KIND,
     schemaVersion: REQUIREMENT_LINEAGE_SCHEMA_VERSION,

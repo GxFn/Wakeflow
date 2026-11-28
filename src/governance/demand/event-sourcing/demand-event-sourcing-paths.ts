@@ -45,7 +45,6 @@ export type DemandEventSourcingPathErrorReason =
   | "commit-file-name"
   | "append-candidate-file-name"
   | "append-owner-token"
-  | "commit-identity"
   | "permit-prompt-kind"
   | "permit-prompt-file-name";
 

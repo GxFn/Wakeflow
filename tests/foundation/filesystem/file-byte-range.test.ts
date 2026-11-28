@@ -1,9 +1,9 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   createFileByteRange,
-  FileByteRangeError,
   type FileByteRangeErrorReason,
   parseFileByteOffset,
 } from "../../../src/foundation/filesystem/file-byte-range.js";
@@ -13,14 +13,14 @@ function expectRangeError(
   action: () => unknown,
   reason: FileByteRangeErrorReason,
   expectedPath: string,
-): FileByteRangeError {
+): ModuleError<FileByteRangeErrorReason> {
   let caught: unknown;
   try {
     action();
   } catch (error: unknown) {
     caught = error;
   }
-  if (!(caught instanceof FileByteRangeError)) {
+  if (!(caught instanceof ModuleError)) {
     throw new Error("Expected FileByteRangeError.");
   }
   equal(caught.name, "FileByteRangeError");

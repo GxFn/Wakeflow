@@ -1,10 +1,10 @@
 import { equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { controllerReviewDecisionEventId } from "../../../src/governance/review/controller-review-decision.js";
 import {
-  ControllerTestReviewDecisionError,
   type CreateControllerTestReviewDecisionInput,
   createControllerTestReviewDecision,
 } from "../../../src/governance/review/controller-test-review-decision.js";
@@ -30,6 +30,10 @@ function createDecision(input: CreateControllerTestReviewDecisionInput) {
   });
 }
 
+function isDecisionError(error: unknown): error is ModuleError<string> {
+  return error instanceof ModuleError && error.code === "wakeflow-controller-test-review-decision";
+}
+
 test("ControllerTestReviewDecision接受完整Evidence与完成证据但不自动完成Demand", () => {
   const decision = createDecision(testReviewDecisionBaseInput());
   equal(decision.kind, "WakeflowControllerTestReviewDecision");
@@ -42,8 +46,7 @@ test("ControllerTestReviewDecision接受完整Evidence与完成证据但不自�
   throws(
     () => createDecision({ ...testReviewDecisionBaseInput(), targetCompletion: null }),
     (error: unknown) =>
-      error instanceof ControllerTestReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
 });
 
@@ -71,8 +74,7 @@ test("ControllerTestReviewDecision区分带范围的另一次attempt、产品缺
   throws(
     () => createDecision({ ...base, decision: "accept", stepIds: ["ts-1"] }),
     (error: unknown) =>
-      error instanceof ControllerTestReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
 
   const productDefect = createDecision({
@@ -152,8 +154,7 @@ test("ControllerTestReviewDecision拒绝矛盾结论、无升级的 escalate 并
         independentChecks: [{ ...base.independentChecks[0], outcome: "failed" }],
       }),
     (error: unknown) =>
-      error instanceof ControllerTestReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   throws(
     () =>
@@ -164,8 +165,7 @@ test("ControllerTestReviewDecision拒绝矛盾结论、无升级的 escalate 并
         targetCompletion: null,
       }),
     (error: unknown) =>
-      error instanceof ControllerTestReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   const equalTime = createControllerTestReviewDecision(base, {
     clock: () => REPORTED_AT,
@@ -189,7 +189,6 @@ test("ControllerTestReviewDecision拒绝矛盾结论、无升级的 escalate 并
         targetCompletion: null,
       }),
     (error: unknown) =>
-      error instanceof ControllerTestReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
 });

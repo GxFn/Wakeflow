@@ -48,15 +48,13 @@ export type WakeflowConfigAuthorityPublicationErrorReason =
   | "unsupported-platform"
   | "root-scope"
   | "root-policy"
-  | "config"
   | "capacity"
-  | "placement"
   | "target-exists"
   | "publication-failure"
   | "commit-uncertain";
 
 /** Config 首次发布失败时返回的稳定、脱敏错误。 */
-export class WakeflowConfigAuthorityPublicationError extends ModuleError<WakeflowConfigAuthorityPublicationErrorReason> {
+class WakeflowConfigAuthorityPublicationError extends ModuleError<WakeflowConfigAuthorityPublicationErrorReason> {
   static override readonly code = "wakeflow-config-authority-publication";
 }
 

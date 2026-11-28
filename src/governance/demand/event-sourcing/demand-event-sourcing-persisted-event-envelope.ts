@@ -50,14 +50,7 @@ export interface DemandEventSourcingPersistedEventEnvelope {
   readonly resultingStateDigest: Sha256Digest;
 }
 
-export type DemandEventSourcingPersistedEventEnvelopeErrorReason =
-  | "json"
-  | "schema"
-  | "identifier"
-  | "time"
-  | "revision"
-  | "digest"
-  | "state-version";
+export type DemandEventSourcingPersistedEventEnvelopeErrorReason = "schema";
 
 class DemandEventSourcingPersistedEventEnvelopeError extends ModuleError<DemandEventSourcingPersistedEventEnvelopeErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-persisted-event-envelope";

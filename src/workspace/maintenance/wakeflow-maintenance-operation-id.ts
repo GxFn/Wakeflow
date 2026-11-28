@@ -25,7 +25,7 @@ export type WakeflowMaintenanceOperationId = string & {
   readonly [MAINTENANCE_OPERATION_ID_BRAND]: "WakeflowMaintenanceOperationId";
 };
 
-export type WakeflowMaintenanceOperationIdErrorReason = "format" | "factory";
+export type WakeflowMaintenanceOperationIdErrorReason = "format";
 
 /** Maintenance operation ID 解析或创建失败的稳定、脱敏错误。 */
 export class WakeflowMaintenanceOperationIdError extends ModuleError<WakeflowMaintenanceOperationIdErrorReason> {

@@ -49,7 +49,7 @@ export type RuntimeJsonSchemaValidator<Value> = (
 export type RuntimeJsonSchemaErrorReason = "schema-input" | "schema-dependency" | "schema-compile";
 
 /** 运行时 Schema 目录构建或编译失败时返回的稳定、脱敏错误。 */
-export class RuntimeJsonSchemaError extends ModuleError<RuntimeJsonSchemaErrorReason> {
+class RuntimeJsonSchemaError extends ModuleError<RuntimeJsonSchemaErrorReason> {
   static override readonly code = "wakeflow-runtime-json-schema";
 }
 

@@ -67,13 +67,7 @@ export interface ManagedEvidenceRecordTreePlan {
   readonly planDigest: Sha256Digest;
 }
 
-export type ManagedEvidenceRecordTreePlanErrorReason =
-  | "input"
-  | "identifier"
-  | "manifest"
-  | "capacity"
-  | "path"
-  | "plan";
+export type ManagedEvidenceRecordTreePlanErrorReason = "input" | "capacity" | "plan";
 
 /** Managed Evidence record tree无法形成关闭计划时的稳定错误。 */
 class ManagedEvidenceRecordTreePlanError extends ModuleError<ManagedEvidenceRecordTreePlanErrorReason> {

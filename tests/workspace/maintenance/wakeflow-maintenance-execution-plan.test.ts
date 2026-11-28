@@ -2,6 +2,7 @@ import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import {
@@ -9,10 +10,7 @@ import {
   parseWakeflowHostMaintenanceContribution,
   WakeflowHostMaintenanceContributionError,
 } from "../../../src/workspace/maintenance/wakeflow-host-maintenance-contribution.js";
-import {
-  createWakeflowMaintenanceExecutionPlan,
-  WakeflowMaintenanceExecutionPlanError,
-} from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-plan.js";
+import { createWakeflowMaintenanceExecutionPlan } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-plan.js";
 import {
   computeWakeflowStaticMaterializationPreviewDigest,
   parseWakeflowStaticMaterializationPreview,
@@ -194,8 +192,9 @@ test("aggregate plan rejects a profile whose host matrix differs", () => {
   } catch (error: unknown) {
     caught = error;
   }
-  equal(caught instanceof WakeflowMaintenanceExecutionPlanError, true);
-  if (caught instanceof WakeflowMaintenanceExecutionPlanError) {
+  equal(caught instanceof ModuleError, true);
+  if (caught instanceof ModuleError) {
+    equal(caught.code, "wakeflow-maintenance-execution-plan");
     equal(caught.reason, "matrix");
   }
 });

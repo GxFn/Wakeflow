@@ -38,10 +38,7 @@ import {
  */
 
 export type WakeflowConfigAuthorityRetirementErrorReason =
-  | "input"
-  | "unsupported-platform"
   | "root-scope"
-  | "root-policy"
   | "source"
   | "conflict"
   | "destination-exists"

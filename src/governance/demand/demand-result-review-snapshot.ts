@@ -143,7 +143,7 @@ export type DemandResultReviewSnapshotErrorReason =
   | "operation-failure";
 
 /** 结果审查读模型无法由当前Event Stream安全重建时的稳定错误。 */
-export class DemandResultReviewSnapshotError extends ModuleError<DemandResultReviewSnapshotErrorReason> {
+class DemandResultReviewSnapshotError extends ModuleError<DemandResultReviewSnapshotErrorReason> {
   static override readonly code = "wakeflow-demand-result-review-snapshot";
 }
 

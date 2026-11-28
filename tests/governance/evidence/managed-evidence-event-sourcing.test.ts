@@ -7,15 +7,11 @@ import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
-  DemandEventSourcingDecisionError,
   decideDemandEventSourcingCommand,
   evolveDemandEventSourcingState,
   parseDemandEventSourcingCommand,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
-import {
-  DemandEventSourcingEventError,
-  parseDemandUncommittedEvent,
-} from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event.js";
+import { parseDemandUncommittedEvent } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event.js";
 import { encodeCurrentDemandEventVersion } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event-version-codec.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import {
@@ -262,7 +258,9 @@ test("Event与Command严格闭合Manifest的Demand、时间和字段集合", () 
         data: { manifest },
       }),
     (error: unknown) =>
-      error instanceof DemandEventSourcingEventError && error.reason === "relation",
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-event-sourcing-event" &&
+      error.reason === "relation",
   );
   throws(
     () =>
@@ -274,6 +272,8 @@ test("Event与Command严格闭合Manifest的Demand、时间和字段集合", () 
         expectedStateDigest: computeDemandAggregateStateDigest(initial),
       }),
     (error: unknown) =>
-      error instanceof DemandEventSourcingDecisionError && error.reason === "input",
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-event-sourcing-decision" &&
+      error.reason === "input",
   );
 });

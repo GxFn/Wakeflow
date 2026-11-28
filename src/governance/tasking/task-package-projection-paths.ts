@@ -28,7 +28,7 @@ export interface TaskPackageProjectionAddress {
   readonly resourcePath: PortableResourcePath;
 }
 
-export type TaskPackageProjectionPathErrorReason = "identifier" | "file-name";
+export type TaskPackageProjectionPathErrorReason = "file-name";
 
 export class TaskPackageProjectionPathError extends ModuleError<TaskPackageProjectionPathErrorReason> {
   static override readonly code = "wakeflow-task-package-projection-path";

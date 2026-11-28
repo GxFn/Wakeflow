@@ -34,6 +34,7 @@ import {
 } from "../../../src/kernel/workspace-locks.js";
 import { recomposeWakeflowManagedTextEnvelope } from "../../../src/workspace/managed-integration/wakeflow-managed-text-envelope.js";
 import { createWakeflowProgramInstructionBodyAuthority } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-body-authority.js";
+import type { WakeflowProgramInstructionInspectionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-inspection.js";
 import { recomposeWakeflowProgramInstruction } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-recomposition.js";
 import type { WakeflowProgramInstructionRecompositionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-recomposition-contract.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../../../src/workspace/wakeflow-workspace-static-resource-matrix.js";
@@ -92,9 +93,10 @@ function request(
   });
 }
 
-async function expectRecompositionError(
+async function expectModuleError(
   action: () => Promise<unknown>,
-  reason: WakeflowProgramInstructionRecompositionErrorReason,
+  code: string,
+  reason: string,
   pathValue: string,
 ): Promise<void> {
   let caught: unknown;
@@ -105,10 +107,27 @@ async function expectRecompositionError(
   }
   equal(caught instanceof ModuleError, true);
   if (caught instanceof ModuleError) {
-    equal(caught.code, "wakeflow-program-instruction-recomposition");
+    equal(caught.code, code);
     equal(caught.reason, reason);
     equal(caught.path, pathValue);
   }
+}
+
+function expectRecompositionError(
+  action: () => Promise<unknown>,
+  reason: WakeflowProgramInstructionRecompositionErrorReason,
+  pathValue: string,
+): Promise<void> {
+  return expectModuleError(action, "wakeflow-program-instruction-recomposition", reason, pathValue);
+}
+
+/** 提交前的检查失败原样上行：读字节的检查模块是这条链上唯一的翻译。 */
+function expectInspectionError(
+  action: () => Promise<unknown>,
+  reason: WakeflowProgramInstructionInspectionErrorReason,
+  pathValue: string,
+): Promise<void> {
+  return expectModuleError(action, "wakeflow-program-instruction-inspection", reason, pathValue);
 }
 
 test("Program Instruction recomposition atomically creates once and stays current", async (t) => {
@@ -193,9 +212,9 @@ test("Program Instruction recomposition rejects unsafe source and bounded lock c
   const desired = config("en");
   const unsafe = await fixture(t, "# User section\n");
   chmodSync(unsafe.instructionPath, 0o600);
-  await expectRecompositionError(
+  await expectInspectionError(
     () => recomposeWakeflowProgramInstruction(unsafe.root, request(null, desired)),
-    "source-invalid",
+    "source-policy",
     "$source",
   );
 

@@ -49,7 +49,6 @@ export interface ManagedEvidenceStageAddress {
 }
 
 export type ManagedEvidenceResourcePathErrorReason =
-  | "identifier"
   | "record-directory-name"
   | "stage-directory-name";
 

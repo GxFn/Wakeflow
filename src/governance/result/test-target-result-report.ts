@@ -104,14 +104,7 @@ export interface CreateTestTargetResultReportOptions {
   readonly clock?: UtcWallClock;
 }
 
-export type TestTargetResultReportErrorReason =
-  | "input"
-  | "schema"
-  | "digest"
-  | "path"
-  | "text"
-  | "time"
-  | "relation";
+export type TestTargetResultReportErrorReason = "input" | "schema" | "digest" | "text" | "relation";
 
 /** Test Report输入或关系失败时的稳定错误。 */
 export class TestTargetResultReportError extends ModuleError<TestTargetResultReportErrorReason> {

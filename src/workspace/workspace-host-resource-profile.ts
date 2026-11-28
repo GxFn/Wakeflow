@@ -161,16 +161,14 @@ export interface WakeflowWorkspaceHostResourceProfile {
 }
 
 export type WakeflowWorkspaceHostResourceProfileErrorReason =
-  | "input"
   | "shape"
   | "host"
   | "component"
-  | "path"
   | "surface"
   | "contradiction";
 
 /** Host Resource Profile 准入失败的稳定、脱敏错误。 */
-export class WakeflowWorkspaceHostResourceProfileError extends ModuleError<WakeflowWorkspaceHostResourceProfileErrorReason> {
+class WakeflowWorkspaceHostResourceProfileError extends ModuleError<WakeflowWorkspaceHostResourceProfileErrorReason> {
   static override readonly code = "wakeflow-workspace-host-resource-profile";
 }
 

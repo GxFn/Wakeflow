@@ -80,7 +80,7 @@ export interface WakeflowWindowRuntimeRegisteredProjectionEntry {
 type WakeflowWindowRuntimeRegisteredProjectionErrorReason = "schema" | "source";
 
 /** Registered projection 编译或准入失败的稳定、脱敏错误。 */
-export class WakeflowWindowRuntimeRegisteredProjectionError extends ModuleError<WakeflowWindowRuntimeRegisteredProjectionErrorReason> {
+class WakeflowWindowRuntimeRegisteredProjectionError extends ModuleError<WakeflowWindowRuntimeRegisteredProjectionErrorReason> {
   static override readonly code = "wakeflow-window-runtime-registered-projection";
 }
 

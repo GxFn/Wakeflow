@@ -20,7 +20,7 @@ export type DemandEventSourcingStateModelVersion = number & {
 
 export type DemandEventSourcingStateVersionErrorReason = "input" | "unsupported-version";
 
-export class DemandEventSourcingStateVersionError extends ModuleError<DemandEventSourcingStateVersionErrorReason> {
+class DemandEventSourcingStateVersionError extends ModuleError<DemandEventSourcingStateVersionErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-state-version";
 }
 

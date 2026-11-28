@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
@@ -21,7 +22,6 @@ import {
 } from "../../../src/governance/demand/model/demand-identity.js";
 import {
   parseRequirementLineageReference,
-  RequirementLineageError,
   type RequirementLineageReference,
 } from "../../../src/governance/ledger/requirement-lineage.js";
 import {
@@ -258,6 +258,14 @@ test("real-environment testing no longer binds a Ledger environment member", asy
   }
 });
 
+function isLineageError(error: unknown, reason: string): error is ModuleError<string> {
+  return (
+    error instanceof ModuleError &&
+    error.code === "wakeflow-requirement-lineage" &&
+    error.reason === reason
+  );
+}
+
 test("Requirement lineage is a closed JSON reference bound to the Ledger layout", () => {
   equal(REQUIREMENT_LINEAGE.recordRef, parsePortableResourcePath(REQUIREMENT_LINEAGE.recordRef));
   throws(
@@ -266,7 +274,7 @@ test("Requirement lineage is a closed JSON reference bound to the Ledger layout"
         ...REQUIREMENT_LINEAGE,
         boardRef: ".wakeflow-active/current/board/index.md",
       }),
-    (error: unknown) => error instanceof RequirementLineageError && error.reason === "schema",
+    (error: unknown) => isLineageError(error, "schema"),
   );
   throws(
     () =>
@@ -274,6 +282,24 @@ test("Requirement lineage is a closed JSON reference bound to the Ledger layout"
         ...REQUIREMENT_LINEAGE,
         recordRef: `requirements/${REQUIREMENT_ID}/requirement.md`,
       }),
-    (error: unknown) => error instanceof RequirementLineageError && error.reason === "path",
+    (error: unknown) => isLineageError(error, "path"),
+  );
+  // 外层记录给出位置时，谱系自己的规则与值解析器的拒绝都落在它之下。
+  throws(
+    () =>
+      parseRequirementLineageReference(
+        { ...REQUIREMENT_LINEAGE, recordRef: `requirements/${REQUIREMENT_ID}/requirement.md` },
+        "$/packageSource",
+      ),
+    (error: unknown) => isLineageError(error, "path") && error.path === "$/packageSource/recordRef",
+  );
+  throws(
+    () =>
+      parseRequirementLineageReference(
+        { ...REQUIREMENT_LINEAGE, recordDigest: "sha256:short" },
+        "$/packageSource",
+      ),
+    (error: unknown) =>
+      error instanceof ModuleError && error.path === "$/packageSource/recordDigest",
   );
 });

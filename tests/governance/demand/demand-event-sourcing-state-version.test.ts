@@ -1,12 +1,14 @@
 import { equal, throws } from "node:assert/strict";
 import { test } from "node:test";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { DEMAND_EVENT_SOURCING_EVENT_TYPES } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event-version-codec.js";
 import {
   assertSupportedDemandEventSourcingStateModelVersion,
   DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION,
-  DemandEventSourcingStateVersionError,
   parseDemandEventSourcingStateModelVersion,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-state-version.js";
+
+const STATE_VERSION_CODE = "wakeflow-demand-event-sourcing-state-version";
 
 test("Demand Event Sourcing state-model version 独立于 event version", () => {
   equal(
@@ -36,8 +38,12 @@ test("Demand Event Sourcing state-model version 独立于 event version", () => 
   throws(
     () => assertSupportedDemandEventSourcingStateModelVersion(2),
     (error: unknown) =>
-      error instanceof DemandEventSourcingStateVersionError &&
+      error instanceof ModuleError &&
+      error.code === STATE_VERSION_CODE &&
       error.reason === "unsupported-version",
   );
-  throws(() => parseDemandEventSourcingStateModelVersion(0), DemandEventSourcingStateVersionError);
+  throws(
+    () => parseDemandEventSourcingStateModelVersion(0),
+    (error: unknown) => error instanceof ModuleError && error.code === STATE_VERSION_CODE,
+  );
 });

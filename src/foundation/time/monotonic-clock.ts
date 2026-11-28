@@ -33,7 +33,7 @@ export type MonotonicClockErrorReason = "clock-failure" | "clock-result";
  * 错误不会透传注入函数的消息、调用栈、原因链或返回值，也不会把任意原点
  * 数值写入诊断文本。
  */
-export class MonotonicClockError extends ModuleError<MonotonicClockErrorReason> {
+class MonotonicClockError extends ModuleError<MonotonicClockErrorReason> {
   static override readonly code = "wakeflow-monotonic-clock";
 }
 

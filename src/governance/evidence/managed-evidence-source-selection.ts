@@ -135,15 +135,12 @@ export interface ManagedEvidenceSourceSelection {
 
 export type ManagedEvidenceSourceSelectionErrorReason =
   | "input"
-  | "identifier"
   | "path"
   | "kind"
   | "source"
   | "record"
   | "url"
   | "commit"
-  | "digest"
-  | "time"
   | "content-review";
 
 export class ManagedEvidenceSourceSelectionError extends ModuleError<ManagedEvidenceSourceSelectionErrorReason> {

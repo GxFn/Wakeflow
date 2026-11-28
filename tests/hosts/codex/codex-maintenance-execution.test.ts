@@ -13,10 +13,7 @@ import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
-import {
-  CodexMaintenanceCapabilityError,
-  codexMaintenanceCapability,
-} from "../../../src/hosts/codex/codex-maintenance-capability.js";
+import { codexMaintenanceCapability } from "../../../src/hosts/codex/codex-maintenance-capability.js";
 import {
   executeCodexMaintenanceExecution,
   previewCodexMaintenanceExecution,
@@ -133,7 +130,8 @@ test("Codex contributes an explicit empty set to both detach actions and refuses
             recoveringAffectedOperation: false,
           }),
           (error: unknown) =>
-            error instanceof CodexMaintenanceCapabilityError &&
+            error instanceof ModuleError &&
+            error.code === "wakeflow-codex-maintenance-capability" &&
             error.reason === "operation" &&
             error.path === "$operation",
         );
@@ -159,7 +157,7 @@ test("Codex maintenance capability refuses a foreign gate context before it chec
     targetDigest: `sha256:${"0".repeat(64)}`,
   }) as unknown as WakeflowHostMaintenanceOperation;
   const failsWith = (reason: string, errorPath: string) => (error: unknown) =>
-    error instanceof CodexMaintenanceCapabilityError &&
+    error instanceof ModuleError &&
     error.code === "wakeflow-codex-maintenance-capability" &&
     error.reason === reason &&
     error.path === errorPath;
@@ -176,7 +174,7 @@ test("Codex maintenance capability refuses a foreign gate context before it chec
       recoveringAffectedOperation: false,
     }),
     (error: unknown) =>
-      error instanceof ModuleError && !(error instanceof CodexMaintenanceCapabilityError),
+      error instanceof ModuleError && error.code !== "wakeflow-codex-maintenance-capability",
   );
   await withWakeflowMaintenanceGate(
     workspace.root,

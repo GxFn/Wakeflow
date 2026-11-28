@@ -2,10 +2,8 @@ import { deepEqual, equal, notEqual, throws } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import {
-  computeDeliveryPromptDigest,
-  DeliveryEnvelopeError,
-} from "../../src/governance/delivery/delivery-envelope.js";
+import { ModuleError } from "../../src/foundation/error/module-error.js";
+import { computeDeliveryPromptDigest } from "../../src/governance/delivery/delivery-envelope.js";
 import { deriveDurableId } from "../../src/kernel/ids.js";
 import {
   computePromptDigest,
@@ -56,7 +54,10 @@ test("提示摘要：空、只有空白、去空白后超过 65,536 字符为 nu
     equal(computePromptDigest(prompt), null);
     throws(
       () => computeDeliveryPromptDigest(prompt),
-      (error: unknown) => error instanceof DeliveryEnvelopeError && error.reason === "prompt",
+      (error: unknown) =>
+        error instanceof ModuleError &&
+        error.code === "wakeflow-delivery-envelope" &&
+        error.reason === "prompt",
     );
   }
 });

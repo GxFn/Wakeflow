@@ -20,9 +20,7 @@ import { admitDemandAuthority, DemandAuthorityError } from "../model/demand-auth
 import { assertNoActiveDemand } from "./demand-active-guard.js";
 import {
   DEMAND_EVENT_SOURCING_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS,
-  type DemandEventSourcingPublicationEffectAuthority,
   type DemandEventSourcingPublicationResult,
-  DemandEventSourcingPublicationServiceError,
   failDemandEventSourcingPublication as fail,
   type StoredDemandEventSourcingPublicationTransaction,
 } from "./demand-event-sourcing-publication-contract.js";
@@ -201,55 +199,6 @@ async function loadIdempotentResult(
   });
 }
 
-function rethrowWithPublicationAuthority(
-  error: unknown,
-  publicationAuthority: DemandEventSourcingPublicationEffectAuthority,
-): never {
-  if (error instanceof DemandEventSourcingPublicationServiceError) {
-    throw new DemandEventSourcingPublicationServiceError(
-      error.reason,
-      error.path,
-      error.publicationAuthority === "unknown" ? publicationAuthority : error.publicationAuthority,
-    );
-  }
-  throw error;
-}
-
-/** 失败后只读观察exact transaction，不把残留、冲突或观察失败猜成成功。 */
-async function classifyPublicationAuthority(
-  root: RootedDirectory,
-  ledgerStore: LedgerAuthorityStore,
-  transaction: Readonly<DemandEventSourcingPublicationTransaction>,
-  signal: AbortSignal | undefined,
-): Promise<DemandEventSourcingPublicationEffectAuthority> {
-  try {
-    const pending = await readPendingPublication(root, transaction.demandId, signal, false);
-    if (pending !== null) {
-      return samePublicationTransaction(pending.transaction, transaction)
-        ? "recoverable"
-        : "unknown";
-    }
-
-    if ((await loadIdempotentResult(root, ledgerStore, transaction, signal)) !== null) {
-      return "current";
-    }
-
-    if (
-      (await publicationNodeOrNull(root, transaction.finalRootRef)) !== null ||
-      (await publicationNodeOrNull(root, transaction.stageRef)) !== null
-    ) {
-      return "unknown";
-    }
-    assertPendingPackage(
-      await inspectPackageForDemandPublication(root, transaction, signal),
-      transaction,
-    );
-    return "unchanged";
-  } catch {
-    return "unknown";
-  }
-}
-
 /** 根据已确认的身份/权威关系记录和看板上待认领的需求包，发布修订号 1 的 Demand。 */
 export async function publishDemandFromPackage(
   root: RootedDirectory,
@@ -259,62 +208,43 @@ export async function publishDemandFromPackage(
 ): Promise<Readonly<DemandEventSourcingPublicationResult>> {
   const signal = options?.signal;
   try {
-    try {
-      await admitDemandAuthority(
-        transaction.identity,
-        transaction.authority,
-        ledgerStore,
-        signal === undefined ? undefined : { signal },
-      );
-    } catch (error: unknown) {
-      if (error instanceof DemandAuthorityError || error instanceof LedgerAuthorityStoreError) {
-        fail("authority", "$authority");
-      }
-      throw error;
-    }
-    // Authority 和看板准入完成前，不创建任何发布基础目录或文件。
-    const initialPackage = await inspectPackageForDemandPublication(root, transaction, signal);
-    if (exactClaimedPackage(initialPackage, transaction) === null) {
-      assertPendingPackage(initialPackage, transaction);
-      // 公共 create 的 apply 已持有 pod 临界区；排除自己的未完成发布，保留其他意图的占用。
-      await assertNoActiveDemand(root, signal, transaction.demandId, transaction.identity.podId);
-    }
+    await admitDemandAuthority(
+      transaction.identity,
+      transaction.authority,
+      ledgerStore,
+      signal === undefined ? undefined : { signal },
+    );
   } catch (error: unknown) {
-    rethrowWithPublicationAuthority(error, "unchanged");
+    if (error instanceof DemandAuthorityError || error instanceof LedgerAuthorityStoreError) {
+      fail("authority", "$authority");
+    }
+    throw error;
+  }
+  // Authority 和看板准入完成前，不创建任何发布基础目录或文件。
+  const initialPackage = await inspectPackageForDemandPublication(root, transaction, signal);
+  if (exactClaimedPackage(initialPackage, transaction) === null) {
+    assertPendingPackage(initialPackage, transaction);
+    // 公共 create 的 apply 已持有 pod 临界区；排除自己的未完成发布，保留其他意图的占用。
+    await assertNoActiveDemand(root, signal, transaction.demandId, transaction.identity.podId);
   }
 
-  let publicationIntentWriteAttempted = false;
-  try {
-    await initializePublicationStorage(root, signal);
-    return await runLocked(root, signal, async () => {
-      const idempotent = await loadIdempotentResult(root, ledgerStore, transaction, signal);
-      if (idempotent !== null) return idempotent;
-      // 上一次被打断留下的标记必须就是这一份事务：调用方沿用了它的时间才会相同；不同就是另一次创建。
-      const pending = await readPendingPublication(root, transaction.demandId, signal, true);
-      if (pending !== null && !samePublicationTransaction(pending.transaction, transaction)) {
-        fail("conflict", "$transaction");
-      }
-      if (pending === null) {
-        assertPendingPackage(
-          await inspectPackageForDemandPublication(root, transaction, signal),
-          transaction,
-        );
-      }
-      publicationIntentWriteAttempted = true;
-      return applyPublication(root, ledgerStore, transaction, signal);
-    });
-  } catch (error: unknown) {
-    let publicationAuthority = await classifyPublicationAuthority(
-      root,
-      ledgerStore,
-      transaction,
-      signal,
-    );
-    if (publicationIntentWriteAttempted && publicationAuthority === "unchanged") {
-      publicationAuthority = "unknown";
+  await initializePublicationStorage(root, signal);
+  return runLocked(root, signal, async () => {
+    const idempotent = await loadIdempotentResult(root, ledgerStore, transaction, signal);
+    if (idempotent !== null) return idempotent;
+    // 上一次被打断留下的标记必须就是这一份事务：调用方沿用了它的时间才会相同；不同就是另一次创建。
+    const pending = await readPendingPublication(root, transaction.demandId, signal, true);
+    if (pending !== null && !samePublicationTransaction(pending.transaction, transaction)) {
+      fail("conflict", "$transaction");
     }
-    rethrowWithPublicationAuthority(error, publicationAuthority);
-  }
+    if (pending === null) {
+      assertPendingPackage(
+        await inspectPackageForDemandPublication(root, transaction, signal),
+        transaction,
+      );
+    }
+    return applyPublication(root, ledgerStore, transaction, signal);
+  });
 }
 
 function parentOf(ref: PortableResourcePath): PortableResourcePath {
@@ -369,12 +299,8 @@ export async function readPendingDemandPublication(
   options?: { readonly signal?: AbortSignal },
 ): Promise<Readonly<DemandEventSourcingPublicationTransaction> | null> {
   const signal = options?.signal;
-  try {
-    throwIfAborted(signal);
-    return (await readPendingPublication(root, demandId, signal, false))?.transaction ?? null;
-  } catch (error: unknown) {
-    rethrowWithPublicationAuthority(error, "unknown");
-  }
+  throwIfAborted(signal);
+  return (await readPendingPublication(root, demandId, signal, false))?.transaction ?? null;
 }
 
 /** 根据暂存根或 Demand 根里自带的发布标记，前向完成已经开始的发布流程。 */
@@ -385,41 +311,22 @@ export async function recoverDemandPublication(
   options?: { readonly signal?: AbortSignal },
 ): Promise<Readonly<DemandEventSourcingPublicationResult>> {
   const signal = options?.signal;
-  try {
-    throwIfAborted(signal);
-  } catch (error: unknown) {
-    rethrowWithPublicationAuthority(error, "unchanged");
+  throwIfAborted(signal);
+  // 锁外只读：回收标记自己的暂存要在发布锁里做（那把锁的持有者才可以动这个事务的文件）。没有标记、
+  // 也没有可能留着标记暂存的 `transactions/` 目录时，没有可恢复的创建，什么都不建、不拿锁。
+  const observed = await readPendingPublication(root, demandId, signal, false);
+  if (observed === null && !(await publicationResidueMayExist(root, demandId))) {
+    fail("not-found", "$transaction");
   }
-
-  let transaction: Readonly<DemandEventSourcingPublicationTransaction> | null = null;
-  try {
-    // 锁外只读：回收标记自己的暂存要在发布锁里做（那把锁的持有者才可以动这个事务的文件）。没有标记、
-    // 也没有可能留着标记暂存的 `transactions/` 目录时，没有可恢复的创建，什么都不建、不拿锁。
-    const observed = await readPendingPublication(root, demandId, signal, false);
-    if (observed === null && !(await publicationResidueMayExist(root, demandId))) {
-      fail("not-found", "$transaction");
+  await initializePublicationStorage(root, signal);
+  return runLocked(root, signal, async () => {
+    const fresh = await readPendingPublication(root, demandId, signal, true);
+    if (fresh === null) fail("not-found", "$transaction");
+    if (observed !== null && !samePublicationTransaction(fresh.transaction, observed.transaction)) {
+      fail("conflict", "$transaction");
     }
-    transaction = observed?.transaction ?? null;
-    await initializePublicationStorage(root, signal);
-    return await runLocked(root, signal, async () => {
-      const fresh = await readPendingPublication(root, demandId, signal, true);
-      if (fresh === null) fail("not-found", "$transaction");
-      if (
-        observed !== null &&
-        !samePublicationTransaction(fresh.transaction, observed.transaction)
-      ) {
-        fail("conflict", "$transaction");
-      }
-      transaction = fresh.transaction;
-      return applyPublication(root, ledgerStore, fresh.transaction, signal);
-    });
-  } catch (error: unknown) {
-    const publicationAuthority =
-      transaction === null
-        ? "unknown"
-        : await classifyPublicationAuthority(root, ledgerStore, transaction, signal);
-    rethrowWithPublicationAuthority(error, publicationAuthority);
-  }
+    return applyPublication(root, ledgerStore, fresh.transaction, signal);
+  });
 }
 
 export type { DemandEventSourcingPublicationResult } from "./demand-event-sourcing-publication-contract.js";

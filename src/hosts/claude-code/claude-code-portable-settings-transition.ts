@@ -170,7 +170,7 @@ export interface ClaudeCodePortableSettingsTransition {
 export type ClaudeCodePortableSettingsTransitionErrorReason = "input";
 
 /** Claude Code portable settings transition 输入失败的稳定、脱敏错误。 */
-export class ClaudeCodePortableSettingsTransitionError extends ModuleError<ClaudeCodePortableSettingsTransitionErrorReason> {
+class ClaudeCodePortableSettingsTransitionError extends ModuleError<ClaudeCodePortableSettingsTransitionErrorReason> {
   static override readonly code = "wakeflow-claude-code-portable-settings-transition";
 
   constructor(path: string) {

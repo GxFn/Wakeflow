@@ -7,7 +7,6 @@ import {
   classifyTargetSessionPrompts,
   parseTargetSessionPromptObservation,
   TARGET_SESSION_OUTSIDE_PROMPT_TIMES_MAXIMUM,
-  TargetSessionPromptObservationError,
   unobservedTargetSessionPrompts,
 } from "../../../src/governance/result/target-session-prompts.js";
 
@@ -109,7 +108,9 @@ test("未观察不是零条：带原因、没有起点、计数全为零；两�
     throws(
       () => parseTargetSessionPromptObservation(value),
       (error: unknown) =>
-        error instanceof TargetSessionPromptObservationError && error.reason === "input",
+        error instanceof ModuleError &&
+        error.code === "wakeflow-target-session-prompt-observation" &&
+        error.reason === "input",
     );
   // 未观察却带着起点或计数。
   refused({ ...unobserved, from: FROM });

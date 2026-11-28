@@ -124,18 +124,14 @@ export interface CreateControllerProductDefectRemediationAuthorizationOptions {
 }
 
 export type ControllerProductDefectRemediationAuthorizationErrorReason =
-  | "json"
   | "schema"
-  | "identifier"
   | "digest"
-  | "position"
-  | "time"
   | "text"
   | "decision"
   | "relation";
 
 /** 产品缺陷修复授权无法形成严格领域值时的稳定错误。 */
-export class ControllerProductDefectRemediationAuthorizationError extends ModuleError<ControllerProductDefectRemediationAuthorizationErrorReason> {
+class ControllerProductDefectRemediationAuthorizationError extends ModuleError<ControllerProductDefectRemediationAuthorizationErrorReason> {
   static override readonly code = "wakeflow-controller-product-defect-remediation-authorization";
 }
 

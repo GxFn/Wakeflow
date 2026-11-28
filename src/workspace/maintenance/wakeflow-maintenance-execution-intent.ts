@@ -81,17 +81,10 @@ export interface WakeflowMaintenanceExecutionIntent {
   readonly writer?: Readonly<WakeflowMaintenanceWriter>;
 }
 
-export type WakeflowMaintenanceExecutionIntentErrorReason =
-  | "json"
-  | "schema"
-  | "operation"
-  | "config"
-  | "request"
-  | "plan"
-  | "relation";
+export type WakeflowMaintenanceExecutionIntentErrorReason = "schema" | "request" | "relation";
 
 /** Maintenance execution intent 准入失败的稳定、脱敏错误。 */
-export class WakeflowMaintenanceExecutionIntentError extends ModuleError<WakeflowMaintenanceExecutionIntentErrorReason> {
+class WakeflowMaintenanceExecutionIntentError extends ModuleError<WakeflowMaintenanceExecutionIntentErrorReason> {
   static override readonly code = "wakeflow-maintenance-execution-intent";
 }
 

@@ -22,7 +22,7 @@ export type ControllerReviewDecision =
   | ControllerImplementationReviewDecision
   | ControllerTestReviewDecision;
 
-export type ControllerReviewDecisionErrorReason = "json" | "decision";
+export type ControllerReviewDecisionErrorReason = "decision";
 
 class ControllerReviewDecisionError extends ModuleError<ControllerReviewDecisionErrorReason> {
   static override readonly code = "wakeflow-controller-review-decision";

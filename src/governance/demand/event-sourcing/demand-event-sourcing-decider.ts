@@ -245,31 +245,17 @@ export type DemandEventSourcingCommand =
 
 export type DemandEventSourcingDecisionErrorReason =
   | "input"
-  | "identifier"
-  | "time"
-  | "digest"
   | "text"
-  | "task-package"
-  | "demand-authority"
   | "demand-completion"
   | "lifecycle-data"
-  | "managed-evidence-manifest"
-  | "delivery-envelope"
   | "target-delivery-rework-context"
   | "target-delivery-product-defect-remediation-context"
-  | "delivery-outcome"
-  | "delivery-rearm"
-  | "target-result"
-  | "target-result-callback"
-  | "controller-implementation-review-decision"
-  | "controller-review-decision"
   | "controller-product-defect-remediation-authorization"
-  | "state"
   | "identity"
   | "transition"
   | "event";
 
-export class DemandEventSourcingDecisionError extends ModuleError<DemandEventSourcingDecisionErrorReason> {
+class DemandEventSourcingDecisionError extends ModuleError<DemandEventSourcingDecisionErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-decision";
 }
 

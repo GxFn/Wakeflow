@@ -48,13 +48,7 @@ export interface DeliveryRearm {
 
 export type DeliveryRearmDraft = Omit<DeliveryRearm, "kind" | "schemaVersion" | "rearmDigest">;
 
-export type DeliveryRearmErrorReason =
-  | "json"
-  | "schema"
-  | "identifier"
-  | "digest"
-  | "time"
-  | "relation";
+export type DeliveryRearmErrorReason = "schema" | "digest" | "relation";
 
 class DeliveryRearmError extends ModuleError<DeliveryRearmErrorReason> {
   static override readonly code = "wakeflow-delivery-rearm";

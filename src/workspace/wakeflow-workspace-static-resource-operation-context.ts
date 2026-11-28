@@ -33,8 +33,7 @@ export interface WakeflowWorkspaceStaticResourceOperationContext {
 
 export type WakeflowWorkspaceStaticResourceOperationContextErrorReason =
   | "matrix-changed"
-  | "declaration-not-found"
-  | "operation";
+  | "declaration-not-found";
 
 /** 静态资源操作上下文准入失败的稳定、脱敏错误。 */
 export class WakeflowWorkspaceStaticResourceOperationContextError extends ModuleError<WakeflowWorkspaceStaticResourceOperationContextErrorReason> {

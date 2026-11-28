@@ -14,12 +14,10 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
-import {
-  publishFreshWakeflowWindowRuntime,
-  WakeflowFreshWindowRuntimePublicationError,
-} from "../../../src/workspace/window-runtime/wakeflow-window-runtime-fresh-publication.js";
+import { publishFreshWakeflowWindowRuntime } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-fresh-publication.js";
 import { parseWakeflowWindowRuntimeUnregisteredProjectionDocument } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-unregistered-projection.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -44,7 +42,7 @@ async function fixture(t: TestContext) {
 
 async function expectPublicationError(
   action: () => Promise<unknown>,
-  reason: WakeflowFreshWindowRuntimePublicationError["reason"],
+  reason: string,
 ): Promise<void> {
   let caught: unknown;
   try {
@@ -52,8 +50,9 @@ async function expectPublicationError(
   } catch (error: unknown) {
     caught = error;
   }
-  equal(caught instanceof WakeflowFreshWindowRuntimePublicationError, true);
-  if (caught instanceof WakeflowFreshWindowRuntimePublicationError) {
+  equal(caught instanceof ModuleError, true);
+  if (caught instanceof ModuleError) {
+    equal(caught.code, "wakeflow-fresh-window-runtime-publication");
     equal(caught.reason, reason);
   }
 }

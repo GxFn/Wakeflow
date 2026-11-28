@@ -192,20 +192,10 @@ export interface CreateTaskPackageOptions {
   readonly clock?: UtcWallClock;
 }
 
-export type TaskPackageErrorReason =
-  | "input"
-  | "json"
-  | "schema"
-  | "identifier"
-  | "digest"
-  | "time"
-  | "text"
-  | "reference"
-  | "relation"
-  | "representation";
+export type TaskPackageErrorReason = "input" | "schema" | "text" | "relation" | "representation";
 
 /** TaskPackage 准入或确定性表示失败时返回的稳定、脱敏错误。 */
-export class TaskPackageError extends ModuleError<TaskPackageErrorReason> {
+class TaskPackageError extends ModuleError<TaskPackageErrorReason> {
   static override readonly code = "wakeflow-task-package";
 }
 

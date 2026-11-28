@@ -15,6 +15,7 @@ import { test } from "node:test";
 
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { executeDemandEventSourcingCommand } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
@@ -26,10 +27,7 @@ import {
   renderTaskPackage,
 } from "../../../src/governance/tasking/task-package.js";
 import { taskPackageProjectionRef } from "../../../src/governance/tasking/task-package-projection-paths.js";
-import {
-  TaskPackageProjectionStore,
-  TaskPackageProjectionStoreError,
-} from "../../../src/governance/demand/task-package-projection-store.js";
+import { TaskPackageProjectionStore } from "../../../src/governance/demand/task-package-projection-store.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {
   createTaskPackageFixture,
@@ -58,6 +56,14 @@ const PLANNED_COMMIT_ID = parseWakeflowDurableIdOfKind(
   "demand-event-commit",
 );
 const IDENTITY_DIGEST = parseSha256Digest(`sha256:${"d".repeat(64)}`);
+
+function isStoreError(error: unknown, reason: string): boolean {
+  return (
+    error instanceof ModuleError &&
+    error.code === "wakeflow-task-package-projection-store" &&
+    error.reason === reason
+  );
+}
 
 async function appendPublication(repository: DemandEventSourcingRepository): Promise<void> {
   await executeDemandEventSourcingCommand(
@@ -105,10 +111,8 @@ test("TaskPackage projection is event-backed, idempotent, repairable, and never 
     const projections = new TaskPackageProjectionStore(root);
     await appendPublication(repository);
 
-    await rejects(
-      projections.materialize(TASK_PACKAGE_ID),
-      (error: unknown) =>
-        error instanceof TaskPackageProjectionStoreError && error.reason === "authority-not-found",
+    await rejects(projections.materialize(TASK_PACKAGE_ID), (error: unknown) =>
+      isStoreError(error, "authority-not-found"),
     );
     equal(existsSync(path.join(fixtureRoot, "artifacts")), false);
 
@@ -132,11 +136,7 @@ test("TaskPackage projection is event-backed, idempotent, repairable, and never 
     );
     for (const entry of concurrent) {
       if (entry.status === "fulfilled") continue;
-      equal(
-        entry.reason instanceof TaskPackageProjectionStoreError &&
-          entry.reason.reason === "recovery-required",
-        true,
-      );
+      equal(isStoreError(entry.reason, "recovery-required"), true);
     }
     for (const result of results) {
       equal(result.sourceEvent.eventId, PLANNED_EVENT_ID);
@@ -157,8 +157,7 @@ test("TaskPackage projection is event-backed, idempotent, repairable, and never 
       projections.load(TASK_PACKAGE_ID, {
         expectedTaskPackageDigest: parseSha256Digest(`sha256:${"e".repeat(64)}`),
       }),
-      (error: unknown) =>
-        error instanceof TaskPackageProjectionStoreError && error.reason === "conflict",
+      (error: unknown) => isStoreError(error, "conflict"),
     );
 
     deepEqual(readdirSync(path.dirname(projectionPath)), [`${TASK_PACKAGE_ID}.json`]);
@@ -168,8 +167,7 @@ test("TaskPackage projection is event-backed, idempotent, repairable, and never 
       projections.load(TASK_PACKAGE_ID, {
         expectedTaskPackageDigest: taskPackageDigest,
       }),
-      (error: unknown) =>
-        error instanceof TaskPackageProjectionStoreError && error.reason === "projection-not-found",
+      (error: unknown) => isStoreError(error, "projection-not-found"),
     );
     equal((await projections.materialize(TASK_PACKAGE_ID)).disposition, "created");
 
@@ -179,10 +177,8 @@ test("TaskPackage projection is event-backed, idempotent, repairable, and never 
     });
     const conflictingText = renderTaskPackage(conflicting);
     writeFileSync(projectionPath, conflictingText, { mode: 0o600 });
-    await rejects(
-      projections.materialize(TASK_PACKAGE_ID),
-      (error: unknown) =>
-        error instanceof TaskPackageProjectionStoreError && error.reason === "conflict",
+    await rejects(projections.materialize(TASK_PACKAGE_ID), (error: unknown) =>
+      isStoreError(error, "conflict"),
     );
     equal(readFileSync(projectionPath, "utf8"), conflictingText);
   } finally {

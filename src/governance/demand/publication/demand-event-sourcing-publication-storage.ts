@@ -160,7 +160,6 @@ async function withMarkerContainer<Result>(
       error: new DemandEventSourcingPublicationServiceError(
         "operation-failure",
         "$demandRoot/close",
-        "unknown",
         { cause: error },
       ),
     };
@@ -263,7 +262,7 @@ export async function ensureExactPublicationTextFile(
         if (error.commitUncertain || error.reason === "stage-recovery-required") {
           fail("recovery-required", "$write");
         }
-        fail("operation-failure", "$write", "unknown", error);
+        fail("operation-failure", "$write", error);
       } else {
         throw error;
       }
@@ -365,7 +364,7 @@ export async function initializePublicationStorage(
       fail("conflict", "$activeLayout");
     }
     if (error instanceof DurableDirectoryMaterializationError) {
-      fail("operation-failure", "$initialize", "unknown", error);
+      fail("operation-failure", "$initialize", error);
     }
     throw error;
   }

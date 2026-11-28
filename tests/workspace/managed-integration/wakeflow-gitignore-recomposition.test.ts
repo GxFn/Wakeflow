@@ -30,6 +30,7 @@ import {
   workspaceLockRef,
 } from "../../../src/kernel/workspace-locks.js";
 import { createWakeflowGitignoreBodyAuthority } from "../../../src/workspace/managed-integration/wakeflow-gitignore-body-authority.js";
+import type { WakeflowGitignoreInspectionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-gitignore-inspection.js";
 import { recomposeWakeflowWorkspaceGitignore } from "../../../src/workspace/managed-integration/wakeflow-gitignore-recomposition.js";
 import type { WakeflowGitignoreRecompositionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-gitignore-recomposition-contract.js";
 import { WAKEFLOW_GITIGNORE_REF } from "../../../src/workspace/wakeflow-managed-integration-resource-catalog.js";
@@ -92,9 +93,10 @@ function request() {
   });
 }
 
-async function expectRecompositionError(
+async function expectModuleError(
   action: () => Promise<unknown>,
-  reason: WakeflowGitignoreRecompositionErrorReason,
+  code: string,
+  reason: string,
   pathValue: string,
 ): Promise<void> {
   let caught: unknown;
@@ -105,10 +107,27 @@ async function expectRecompositionError(
   }
   equal(caught instanceof ModuleError, true);
   if (caught instanceof ModuleError) {
-    equal(caught.code, "wakeflow-gitignore-recomposition");
+    equal(caught.code, code);
     equal(caught.reason, reason);
     equal(caught.path, pathValue);
   }
+}
+
+function expectRecompositionError(
+  action: () => Promise<unknown>,
+  reason: WakeflowGitignoreRecompositionErrorReason,
+  pathValue: string,
+): Promise<void> {
+  return expectModuleError(action, "wakeflow-gitignore-recomposition", reason, pathValue);
+}
+
+/** 提交前的检查失败原样上行：读字节的检查模块是这条链上唯一的翻译。 */
+function expectInspectionError(
+  action: () => Promise<unknown>,
+  reason: WakeflowGitignoreInspectionErrorReason,
+  pathValue: string,
+): Promise<void> {
+  return expectModuleError(action, "wakeflow-gitignore-inspection", reason, pathValue);
 }
 
 test("Gitignore recomposition atomically creates once and then remains current", async (t) => {
@@ -200,18 +219,18 @@ test("Gitignore recomposition rejects unsafe sources and bounded lock contention
   await t.test("wrong source mode", async (subtest) => {
     const current = await fixture(subtest, "node_modules/\n");
     chmodSync(current.gitignorePath, 0o600);
-    await expectRecompositionError(
+    await expectInspectionError(
       () => recomposeWakeflowWorkspaceGitignore(current.root, request()),
-      "source-invalid",
+      "source-policy",
       "$source",
     );
   });
 
   await t.test("non Git repository", async (subtest) => {
     const current = await fixture(subtest, undefined, false);
-    await expectRecompositionError(
+    await expectInspectionError(
       () => recomposeWakeflowWorkspaceGitignore(current.root, request()),
-      "observation-failure",
+      "git-repository",
       "$git",
     );
   });

@@ -1,10 +1,10 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ModuleError } from "../../src/foundation/error/module-error.js";
 import {
   parseWakeflowWorkspaceResourceDeclaration,
   WAKEFLOW_WORKSPACE_RESOURCE_FAMILIES,
-  WakeflowWorkspaceResourceDeclarationError,
   type WakeflowWorkspaceResourceDeclarationErrorReason,
 } from "../../src/kernel/workspace-resource-declaration.js";
 
@@ -18,14 +18,14 @@ function expectWorkspaceResourceDeclarationError(
   action: () => unknown,
   reason: WakeflowWorkspaceResourceDeclarationErrorReason,
   path: string,
-): WakeflowWorkspaceResourceDeclarationError {
+): ModuleError<WakeflowWorkspaceResourceDeclarationErrorReason> {
   let caught: unknown;
   try {
     action();
   } catch (error: unknown) {
     caught = error;
   }
-  if (!(caught instanceof WakeflowWorkspaceResourceDeclarationError)) {
+  if (!(caught instanceof ModuleError)) {
     throw new Error("Expected WakeflowWorkspaceResourceDeclarationError.");
   }
   equal(caught.code, "wakeflow-workspace-resource-declaration");

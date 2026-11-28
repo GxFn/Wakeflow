@@ -34,7 +34,7 @@ export type FileByteRangeErrorReason = "offset-range" | "end-overflow";
  *
  * 错误只暴露分类与结构路径，不回显偏移量、长度或结束位置。
  */
-export class FileByteRangeError extends ModuleError<FileByteRangeErrorReason> {
+class FileByteRangeError extends ModuleError<FileByteRangeErrorReason> {
   static override readonly code = "wakeflow-file-byte-range";
 }
 

@@ -6,7 +6,6 @@ import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createTargetDeliveryReworkContext } from "../../../src/governance/review/target-delivery-rework-context.js";
 import {
-  DemandEventSourcingDecisionError,
   decideDemandEventSourcingCommand,
   evolveDemandEventSourcingState,
   parseDemandEventSourcingCommand,
@@ -206,7 +205,8 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
         taskPackage,
       }),
     (error: unknown) =>
-      error instanceof DemandEventSourcingDecisionError &&
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-event-sourcing-decision" &&
       error.reason === "target-delivery-rework-context",
   );
   throws(

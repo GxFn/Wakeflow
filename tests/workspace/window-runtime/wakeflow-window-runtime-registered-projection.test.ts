@@ -1,6 +1,7 @@
 import { equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
@@ -10,10 +11,7 @@ import { parseWakeflowWindowHostBindingId } from "../../../src/contracts/identit
 import { createWakeflowWindowHostBindingResourceCatalog } from "../../../src/workspace/window-runtime/wakeflow-window-host-binding-resource-catalog.js";
 import { parseWakeflowWindowHostHandle } from "../../../src/workspace/window-runtime/wakeflow-window-host-identity-profile.js";
 import { compileWakeflowWindowLaunchIntents } from "../../../src/workspace/window-runtime/wakeflow-window-launch-intent.js";
-import {
-  compileWakeflowWindowRuntimeRegisteredProjectionEntry,
-  WakeflowWindowRuntimeRegisteredProjectionError,
-} from "../../../src/workspace/window-runtime/wakeflow-window-runtime-registered-projection.js";
+import { compileWakeflowWindowRuntimeRegisteredProjectionEntry } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-registered-projection.js";
 import { compileWakeflowWindowRuntimeUnregisteredProjectionSet } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-unregistered-projection.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -71,7 +69,9 @@ test("registered projection只公开Binding引用与代际ID并保留root blocke
         binding,
       ),
     (error: unknown) =>
-      error instanceof WakeflowWindowRuntimeRegisteredProjectionError && error.reason === "source",
+      error instanceof ModuleError &&
+      error.code === "wakeflow-window-runtime-registered-projection" &&
+      error.reason === "source",
   );
   const catalog = createWakeflowWindowHostBindingResourceCatalog(
     config,

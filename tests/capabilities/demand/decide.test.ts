@@ -23,7 +23,6 @@ import { parsePortableResourcePath } from "../../../src/foundation/filesystem/po
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   DEMAND_REWORK_ESCALATION_THRESHOLD,
-  DemandEventSourcingDecisionError,
   decideDemandEventSourcingCommand,
   evolveDemandEventSourcingState,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
@@ -529,7 +528,9 @@ test("第三次 rework 刹车：阈值前照常记录；达到阈值的 rework �
         ),
       ),
     (error: unknown) =>
-      error instanceof DemandEventSourcingDecisionError && error.reason === "transition",
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-event-sourcing-decision" &&
+      error.reason === "transition",
   );
 
   // Controller 改记 escalate：同一提交附带 review-decision 来源的升级事件，Demand 等待用户。

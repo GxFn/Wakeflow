@@ -4,9 +4,9 @@ import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   computeDeliveryPromptDigest,
-  DeliveryEnvelopeError,
   parseDeliveryEnvelope,
   projectTargetDeliveryProductDefectRemediationContext,
   projectTargetDeliveryReworkContext,
@@ -33,7 +33,8 @@ test("promptDigest 与 portablePrompt 不符时即使 envelopeDigest 重算也�
   throws(
     () => parseDeliveryEnvelope(tampered),
     (error: unknown) =>
-      error instanceof DeliveryEnvelopeError &&
+      error instanceof ModuleError &&
+      error.code === "wakeflow-delivery-envelope" &&
       error.reason === "digest" &&
       error.path === "$/promptDigest",
   );

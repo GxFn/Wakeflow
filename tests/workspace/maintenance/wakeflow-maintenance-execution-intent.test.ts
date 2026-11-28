@@ -6,6 +6,7 @@ import {
   parseWakeflowConfig,
 } from "../../../src/configuration/wakeflow-config.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { createWakeflowHostMaintenanceContribution } from "../../../src/workspace/maintenance/wakeflow-host-maintenance-contribution.js";
@@ -17,7 +18,6 @@ import {
   parseWakeflowMaintenanceExecutionIntent,
   reconstructWakeflowMaintenanceExecutionFromIntent,
   renderWakeflowMaintenanceExecutionIntent,
-  WakeflowMaintenanceExecutionIntentError,
 } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-intent.js";
 import {
   assertWakeflowMaintenanceExecutionIntentCapacity,
@@ -34,6 +34,10 @@ import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();
+
+function isExecutionIntentError(error: unknown): error is ModuleError<string> {
+  return error instanceof ModuleError && error.code === "wakeflow-maintenance-execution-intent";
+}
 
 const OPERATION_ID = parseWakeflowMaintenanceOperationId(
   "maintenance_operation_11111111-1111-4111-8111-111111111111",
@@ -154,7 +158,7 @@ test("the completed-steps counter starts at zero, advances by one, stays outside
 
   // 计划只有一步：做完之后没有后继；超过计划长度的计数、缺了计数的旧文件都不被准入。
   const isIntentError = (reason: string) => (error: unknown) =>
-    error instanceof WakeflowMaintenanceExecutionIntentError && error.reason === reason;
+    isExecutionIntentError(error) && error.reason === reason;
   throws(() => advanceWakeflowMaintenanceExecutionIntent(advanced), isIntentError("relation"));
   const wire = JSON.parse(renderWakeflowMaintenanceExecutionIntent(intent)) as Record<
     string,
@@ -192,8 +196,8 @@ test("intent rejects desired Config or plan relation drift", () => {
     } catch (error: unknown) {
       caught = error;
     }
-    equal(caught instanceof WakeflowMaintenanceExecutionIntentError, true);
-    if (caught instanceof WakeflowMaintenanceExecutionIntentError) {
+    equal(isExecutionIntentError(caught), true);
+    if (isExecutionIntentError(caught)) {
       equal(caught.reason, "relation");
     }
   }
@@ -331,13 +335,11 @@ test("intent carries the optional writer stamp, round-trips it and reconstructs 
   ]) {
     throws(
       () => parseWakeflowMaintenanceExecutionIntent({ ...JSON.parse(text), writer }),
-      (error: unknown) =>
-        error instanceof WakeflowMaintenanceExecutionIntentError && error.reason === "schema",
+      (error: unknown) => isExecutionIntentError(error) && error.reason === "schema",
     );
   }
   throws(
     () => parseWakeflowMaintenanceExecutionIntent({ ...intent, writer: null }),
-    (error: unknown) =>
-      error instanceof WakeflowMaintenanceExecutionIntentError && error.reason === "schema",
+    (error: unknown) => isExecutionIntentError(error) && error.reason === "schema",
   );
 });

@@ -11,7 +11,6 @@ import {
   computeDemandEventSourcingPersistedEventEnvelopeDigest,
   DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND,
   DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION,
-  type DemandEventSourcingPersistedEventEnvelopeErrorReason,
   parseDemandEventSourcingPersistedEventEnvelope,
 } from "../../../../src/governance/demand/event-sourcing/demand-event-sourcing-persisted-event-envelope.js";
 import { prepareDemandEventStreamCommit } from "../../../../src/governance/demand/event-sourcing/demand-event-stream-commit.js";
@@ -62,11 +61,7 @@ function wireOf(): Record<string, unknown> {
  * 封装自己只报形状（`schema`）；字段的值（JSON、身份、时间、摘要、修订号、状态模型版本）由各自的值解析器
  * 报出，位置是封装交给它们的那一个。其余原因只断言被拒绝与位置。
  */
-function expectEnvelopeError(
-  action: () => unknown,
-  reason: DemandEventSourcingPersistedEventEnvelopeErrorReason,
-  errorPath?: string,
-): void {
+function expectEnvelopeError(action: () => unknown, reason: string, errorPath?: string): void {
   throws(action, (error: unknown) => {
     if (!(error instanceof ModuleError)) return false;
     if (reason === "schema") {

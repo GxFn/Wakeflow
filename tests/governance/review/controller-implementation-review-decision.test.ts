@@ -4,7 +4,6 @@ import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
-  ControllerImplementationReviewDecisionError,
   createControllerImplementationReviewDecision,
   parseControllerImplementationReviewDecision,
 } from "../../../src/governance/review/controller-implementation-review-decision.js";
@@ -25,6 +24,13 @@ function createDecision(input = controllerImplementationReviewDecisionInput()) {
     clock: () => CONTROLLER_REVIEW_DECIDED_AT,
     uuidFactory: () => CONTROLLER_REVIEW_DECISION_UUID,
   });
+}
+
+function isDecisionError(error: unknown): error is ModuleError<string> {
+  return (
+    error instanceof ModuleError &&
+    error.code === "wakeflow-controller-implementation-review-decision"
+  );
 }
 
 test("Controller Implementation Review Decision保存独立审查事实、完成证据并派生稳定Event身份", () => {
@@ -66,8 +72,7 @@ test("四类Controller决定：accept 要求完成证据，escalate 当且仅当
   throws(
     () => createDecision(needsReviewInput),
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   const bound = createDecision({
     ...needsReviewInput,
@@ -83,8 +88,7 @@ test("四类Controller决定：accept 要求完成证据，escalate 当且仅当
       }),
     // The Schema itself now requires anchorEvidence null outside accept; the codec relation check backs it.
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   // rework 的实现质量是 Controller 的判断：改动没问题只是报告要重做记 satisfactory，无法核实记 unverified（§13.120 D6）。
   for (const quality of ["satisfactory", "unverified", "defective"] as const) {
@@ -101,8 +105,7 @@ test("四类Controller决定：accept 要求完成证据，escalate 当且仅当
         targetCompletion: null,
       }),
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   throws(
     () =>
@@ -111,8 +114,7 @@ test("四类Controller决定：accept 要求完成证据，escalate 当且仅当
         assessment: { requirementAlignment: "aligned", implementationQuality: "defective" },
       }),
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   throws(
     () =>
@@ -121,8 +123,7 @@ test("四类Controller决定：accept 要求完成证据，escalate 当且仅当
         escalation: controllerReviewEscalationFixture(),
       }),
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   throws(
     () =>
@@ -131,8 +132,7 @@ test("四类Controller决定：accept 要求完成证据，escalate 当且仅当
         escalation: null,
       }),
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   throws(
     () =>
@@ -141,8 +141,7 @@ test("四类Controller决定：accept 要求完成证据，escalate 当且仅当
         blockingReasons: [],
       }),
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
 });
 
@@ -178,8 +177,7 @@ test("Controller Implementation Review Decision拒绝重复check、非法时间�
         independentChecks: [base.independentChecks[0], base.independentChecks[0]],
       }),
     (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      isDecisionError(error) && (error.reason === "schema" || error.reason === "relation"),
   );
   equal(
     createControllerImplementationReviewDecision(base, {
@@ -202,8 +200,7 @@ test("Controller Implementation Review Decision拒绝重复check、非法时间�
   );
   throws(
     () => createDecision({ ...base, rationale: "Café" }),
-    (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError && error.reason === "text",
+    (error: unknown) => isDecisionError(error) && error.reason === "text",
   );
   const decision = createDecision(base);
   throws(
@@ -212,7 +209,6 @@ test("Controller Implementation Review Decision拒绝重复check、非法时间�
         ...decision,
         decisionDigest: `sha256:${"0".repeat(64)}`,
       }),
-    (error: unknown) =>
-      error instanceof ControllerImplementationReviewDecisionError && error.reason === "digest",
+    (error: unknown) => isDecisionError(error) && error.reason === "digest",
   );
 });

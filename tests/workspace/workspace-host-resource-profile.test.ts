@@ -5,7 +5,6 @@ import { ModuleError } from "../../src/foundation/error/module-error.js";
 import {
   parseWakeflowWorkspaceHostResourceProfile,
   WAKEFLOW_WORKSPACE_HOST_RESOURCE_SURFACE_NAMES,
-  WakeflowWorkspaceHostResourceProfileError,
   type WakeflowWorkspaceHostResourceProfileErrorReason,
 } from "../../src/workspace/workspace-host-resource-profile.js";
 
@@ -19,14 +18,14 @@ function expectHostResourceProfileError(
   action: () => unknown,
   reason: WakeflowWorkspaceHostResourceProfileErrorReason,
   path: string,
-): WakeflowWorkspaceHostResourceProfileError {
+): ModuleError<WakeflowWorkspaceHostResourceProfileErrorReason> {
   let caught: unknown;
   try {
     action();
   } catch (error: unknown) {
     caught = error;
   }
-  if (!(caught instanceof WakeflowWorkspaceHostResourceProfileError)) {
+  if (!(caught instanceof ModuleError)) {
     throw new Error("Expected WakeflowWorkspaceHostResourceProfileError.");
   }
   equal(caught.code, "wakeflow-workspace-host-resource-profile");

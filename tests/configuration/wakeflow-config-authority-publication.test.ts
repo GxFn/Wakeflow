@@ -24,7 +24,6 @@ import {
 } from "../../src/configuration/wakeflow-config.js";
 import {
   publishWakeflowConfigAuthority,
-  WakeflowConfigAuthorityPublicationError,
   type WakeflowConfigAuthorityPublicationErrorReason,
 } from "../../src/configuration/wakeflow-config-authority-publication.js";
 import { renderWakeflowConfig } from "../../src/configuration/wakeflow-config-document.js";
@@ -68,8 +67,8 @@ async function expectPublicationError(
   } catch (error: unknown) {
     caught = error;
   }
-  if (!(caught instanceof WakeflowConfigAuthorityPublicationError)) {
-    throw new Error("Expected WakeflowConfigAuthorityPublicationError.");
+  if (!(caught instanceof ModuleError)) {
+    throw new Error("Expected a module error.");
   }
   equal(caught.code, "wakeflow-config-authority-publication");
   equal(caught.reason, reason);

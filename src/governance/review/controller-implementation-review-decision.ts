@@ -133,17 +133,13 @@ export interface CreateControllerImplementationReviewDecisionOptions {
 }
 
 export type ControllerImplementationReviewDecisionErrorReason =
-  | "json"
   | "schema"
-  | "identifier"
   | "digest"
-  | "position"
-  | "time"
   | "text"
   | "relation";
 
 /** Controller审查决定准入或创建失败时的稳定错误。 */
-export class ControllerImplementationReviewDecisionError extends ModuleError<ControllerImplementationReviewDecisionErrorReason> {
+class ControllerImplementationReviewDecisionError extends ModuleError<ControllerImplementationReviewDecisionErrorReason> {
   static override readonly code = "wakeflow-controller-implementation-review-decision";
 }
 

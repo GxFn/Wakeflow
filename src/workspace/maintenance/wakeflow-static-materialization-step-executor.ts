@@ -132,7 +132,6 @@ export interface WakeflowStaticMaterializationStepExecutionReceipt {
 }
 
 export type WakeflowStaticMaterializationStepExecutionErrorReason =
-  | "gate"
   | "plan"
   | "source-config"
   | "target-authority"

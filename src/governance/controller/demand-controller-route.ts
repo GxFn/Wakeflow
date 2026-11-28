@@ -183,7 +183,7 @@ export interface DemandControllerRoute {
   readonly routeDigest: Sha256Digest;
 }
 
-export type DemandControllerRouteErrorReason = "post-acceptance-route" | "relation";
+export type DemandControllerRouteErrorReason = "relation";
 
 class DemandControllerRouteError extends ModuleError<DemandControllerRouteErrorReason> {
   static override readonly code = "wakeflow-demand-controller-route";

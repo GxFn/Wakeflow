@@ -99,7 +99,7 @@ const CLAUDE_CODE_MAINTENANCE_CAPABILITY_ID = "claude-code-maintenance" as const
 const PORTABLE_SETTINGS_OPERATION_KIND = "portable-settings" as const;
 const PORTABLE_SETTINGS_OWNER_ID = "claude-code-portable-settings" as const;
 
-export type ClaudeCodeMaintenanceCapabilityErrorReason = "gate" | "operation" | "owner" | "profile";
+export type ClaudeCodeMaintenanceCapabilityErrorReason = "operation" | "owner" | "profile";
 
 /** Claude Code maintenance capability 失败的稳定、脱敏错误。 */
 class ClaudeCodeMaintenanceCapabilityError extends ModuleError<ClaudeCodeMaintenanceCapabilityErrorReason> {

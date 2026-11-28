@@ -64,7 +64,7 @@ function schemaObject(
   try {
     admitted = parseJsonValue(value, path);
   } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail(reason, error.path);
+    if (error instanceof JsonValueError) fail(reason, error.path, error);
     throw error;
   }
   if (admitted === null || Array.isArray(admitted) || typeof admitted !== "object") {
@@ -80,7 +80,7 @@ function dependencySchemas(value: unknown): readonly JsonObject[] {
     dependencies = parseDenseArray(value, 64, "$dependencies");
   } catch (error: unknown) {
     if (error instanceof PassiveOwnDataError) {
-      fail("schema-dependency", error.path);
+      fail("schema-dependency", error.path, error);
     }
     throw error;
   }
@@ -531,8 +531,8 @@ function compileRuntimeJsonSchemaValidator<Value>(
       ajv.addSchema(dependency, dependency.$id as string);
     }
     validate = ajv.compile<Value>(root as unknown as object);
-  } catch {
-    fail("schema-compile", "$schema");
+  } catch (error: unknown) {
+    fail("schema-compile", "$schema", error);
   }
 
   const rootId = typeof root.$id === "string" ? root.$id : null;

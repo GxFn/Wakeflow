@@ -387,8 +387,8 @@ async function closeHandle(
   try {
     await handle.close();
     return undefined;
-  } catch {
-    return new DurableFileCopyCandidateError("close-failure", path);
+  } catch (error: unknown) {
+    return new DurableFileCopyCandidateError("close-failure", path, { cause: error });
   }
 }
 
@@ -399,8 +399,8 @@ async function closeParent(
   try {
     await parent.close();
     return undefined;
-  } catch {
-    return new DurableFileCopyCandidateError("close-failure", "$candidate");
+  } catch (error: unknown) {
+    return new DurableFileCopyCandidateError("close-failure", "$candidate", { cause: error });
   }
 }
 
@@ -572,7 +572,7 @@ export async function copyFileToCandidateDurably(
       primaryError =
         error instanceof DurableFileCopyCandidateError
           ? error
-          : new DurableFileCopyCandidateError("cleanup-failure", "$candidate");
+          : new DurableFileCopyCandidateError("cleanup-failure", "$candidate", { cause: error });
     }
   }
 

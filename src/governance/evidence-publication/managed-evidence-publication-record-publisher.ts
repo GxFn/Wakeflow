@@ -140,7 +140,7 @@ async function inspectTree(
     });
   } catch (error: unknown) {
     if (error instanceof DurableDirectoryTreeCandidateError) {
-      fail(owner === "stage" ? "stage-conflict" : "final-conflict", `$${owner}`);
+      fail(owner === "stage" ? "stage-conflict" : "final-conflict", `$${owner}`, error);
     }
     throw error;
   }
@@ -171,7 +171,9 @@ async function syncFinalParent(
     failure ??= error;
   }
   if (failure === undefined) return;
-  if (failure instanceof RootedResourceParentHandleError) fail("durability-failure", "$final");
+  if (failure instanceof RootedResourceParentHandleError) {
+    fail("durability-failure", "$final", failure);
+  }
   throw failure;
 }
 
@@ -185,17 +187,17 @@ function admitFinalPublish(transaction: Readonly<ManagedEvidencePublicationTrans
 
 function mapPublicationError(error: DurableDirectoryTreePublicationError): never {
   if (error.reason === "destination-exists") {
-    fail("destination-exists", "$final");
+    fail("destination-exists", "$final", error);
   }
-  if (error.reason === "cross-device") fail("cross-device", "$final");
+  if (error.reason === "cross-device") fail("cross-device", "$final", error);
   if (error.reason === "durability-failure") {
-    fail("durability-failure", "$final");
+    fail("durability-failure", "$final", error);
   }
   if (error.reason === "commit-uncertain") {
-    fail("commit-uncertain", "$final");
+    fail("commit-uncertain", "$final", error);
   }
   if (error.reason === "source-changed" || error.reason === "source-conflict") {
-    fail("stage-conflict", "$stage");
+    fail("stage-conflict", "$stage", error);
   }
   fail("operation-failure", "$final", error);
 }

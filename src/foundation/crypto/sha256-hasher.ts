@@ -99,7 +99,7 @@ export class Sha256Hasher {
     } catch (error: unknown) {
       if (error instanceof ByteCountError) {
         this.#state = "failed";
-        fail("byte-count-overflow", "$byteCount");
+        fail("byte-count-overflow", "$byteCount", error);
       }
       throw error;
     }
@@ -138,7 +138,7 @@ export class Sha256Hasher {
     } catch (error: unknown) {
       if (error instanceof Sha256Error) {
         this.#state = "failed";
-        fail("digest-failure", "$hasher");
+        fail("digest-failure", "$hasher", error);
       }
       throw error;
     }

@@ -81,8 +81,8 @@ export async function readHelperObservationFile(
   }
   try {
     return parseJsonValue(JSON.parse(decodeUtf8(read.bytes, path)), path);
-  } catch {
-    fail("precondition-failed", "observation-file-content", `${path}.file`);
+  } catch (error: unknown) {
+    fail("precondition-failed", "observation-file-content", `${path}.file`, { cause: error });
   }
 }
 

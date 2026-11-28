@@ -100,10 +100,10 @@ async function readDetached(
 }
 
 function mapRenameError(error: DurableResourceRenameError): never {
-  if (error.reason === "destination-exists") fail("destination-exists", "$detached");
-  if (error.reason === "root-scope") fail("root-scope", "$root");
-  if (error.reason === "commit-uncertain") fail("commit-uncertain", "$detached");
-  fail("retirement-failure", "$config");
+  if (error.reason === "destination-exists") fail("destination-exists", "$detached", error);
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
+  if (error.reason === "commit-uncertain") fail("commit-uncertain", "$detached", error);
+  fail("retirement-failure", "$config", error);
 }
 
 async function renameConfigToDetached(
@@ -202,9 +202,9 @@ function mapRetirementFailure(error: unknown, committed: boolean): never {
   )
     throw error;
   if (error instanceof KernelFileLockError) {
-    fail(committed ? "commit-uncertain" : "lock", "$lock");
+    fail(committed ? "commit-uncertain" : "lock", "$lock", error);
   }
-  fail(committed ? "commit-uncertain" : "retirement-failure", "$config");
+  fail(committed ? "commit-uncertain" : "retirement-failure", "$config", error);
 }
 
 /**

@@ -78,19 +78,20 @@ const fail: Fail<DemandEventSourcingCommandHandlerErrorReason> = failWith(
 
 function mapRepositoryError(error: unknown): never {
   if (error instanceof DemandEventSourcingRepositoryError) {
-    fail("stream", "$repository");
+    fail("stream", "$repository", error);
   }
   if (error instanceof DemandFileEventStoreError) {
     if (error.reason === "concurrency-conflict") {
-      fail("concurrency-conflict", "$commit");
+      fail("concurrency-conflict", "$commit", error);
     }
     if (error.reason === "append-identity-conflict") {
       fail(
         "idempotency-conflict",
         error.path === "$commit/commitId" ? "$/commitId" : "$command/eventId",
+        error,
       );
     }
-    fail("stream", "$eventStore");
+    fail("stream", "$eventStore", error);
   }
   throw error;
 }

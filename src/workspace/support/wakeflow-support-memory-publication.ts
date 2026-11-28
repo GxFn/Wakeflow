@@ -51,12 +51,12 @@ async function inspectCurrent(
   } catch (error: unknown) {
     if (error instanceof OperationAbortedError) {
       // 提交之后的中止照旧是提交结果不确定。
-      if (afterCommit) fail("commit-uncertain", "$resourcePath");
+      if (afterCommit) fail("commit-uncertain", "$resourcePath", error);
       throw error;
     }
     if (error instanceof WakeflowSupportMemoryInspectionError) {
       // 提交之后的检查失败是提交结果不确定；提交之前的原样穿出。
-      if (afterCommit) fail("commit-uncertain", "$resourcePath");
+      if (afterCommit) fail("commit-uncertain", "$resourcePath", error);
       throw error;
     }
     fail(afterCommit ? "commit-uncertain" : "source-invalid", "$source", error);
@@ -64,20 +64,20 @@ async function inspectCurrent(
 }
 
 function mapAtomicError(error: DurableAtomicFileWriteError): never {
-  if (error.reason === "input") fail("input", error.path);
-  if (error.reason === "capacity") fail("capacity", "$target");
+  if (error.reason === "input") fail("input", error.path, error);
+  if (error.reason === "capacity") fail("capacity", "$target", error);
   if (
     error.reason === "target-exists" ||
     error.reason === "expectation-changed" ||
     error.reason === "expectation-read-failure"
   ) {
-    fail("conflict", "$source");
+    fail("conflict", "$source", error);
   }
   if (error.reason === "stage-recovery-required") {
-    fail("recovery-required", "$resourcePath");
+    fail("recovery-required", "$resourcePath", error);
   }
-  if (error.commitUncertain) fail("commit-uncertain", "$resourcePath");
-  fail("effect-failure", "$resourcePath");
+  if (error.commitUncertain) fail("commit-uncertain", "$resourcePath", error);
+  fail("effect-failure", "$resourcePath", error);
 }
 
 async function publishTarget(

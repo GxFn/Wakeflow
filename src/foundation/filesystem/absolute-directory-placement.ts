@@ -108,10 +108,10 @@ async function inspectOnePath(
 }
 
 function mapRootError(error: RootedDirectoryError, path: string): never {
-  if (error.reason === "root-input") fail("input", path);
-  if (error.reason === "root-symlink") fail("symlink", path);
-  if (error.reason === "root-type") fail("not-directory", path);
-  fail("inspection-failure", path);
+  if (error.reason === "root-input") fail("input", path, error);
+  if (error.reason === "root-symlink") fail("symlink", path, error);
+  if (error.reason === "root-type") fail("not-directory", path, error);
+  fail("inspection-failure", path, error);
 }
 
 /**
@@ -158,7 +158,7 @@ async function inspectStablePresentDirectory(
     throw primaryError;
   }
   if (closeError !== undefined || node === undefined) {
-    fail("inspection-failure", path);
+    fail("inspection-failure", path, closeError);
   }
   return Object.freeze({ realPath: root.absolutePath, node });
 }

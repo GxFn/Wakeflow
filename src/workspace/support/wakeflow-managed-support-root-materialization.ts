@@ -233,7 +233,7 @@ async function withSupportRoot<T>(
     closeError = error;
   }
   if (primaryError !== undefined) throw primaryError;
-  if (closeError !== undefined || result === undefined) fail("effect", "$root");
+  if (closeError !== undefined || result === undefined) fail("effect", "$root", closeError);
   return result;
 }
 

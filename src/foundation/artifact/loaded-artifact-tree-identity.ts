@@ -395,16 +395,16 @@ export function validateLoadedArtifactTreeManifest(
 }
 
 function mapStableTreeReadError(error: StableResourceTreeReadError): never {
-  if (error.reason === "entry-limit") fail("entry-limit", "$tree");
-  if (error.reason === "depth-limit") fail("depth-limit", "$tree");
-  if (error.reason === "file-count") fail("file-count", "$tree.files");
-  if (error.reason === "file-bytes") fail("file-bytes", "$tree.files");
-  if (error.reason === "total-bytes") fail("total-bytes", "$tree.totalBytes");
-  if (error.reason === "symlink") fail("symlink", "$tree");
-  if (error.reason === "source-changed") fail("source-changed", "$tree");
-  if (error.reason === "root-scope") fail("root-scope", "$root");
-  if (error.reason === "input") fail("input", error.path);
-  fail("inspection-failure", "$tree");
+  if (error.reason === "entry-limit") fail("entry-limit", "$tree", error);
+  if (error.reason === "depth-limit") fail("depth-limit", "$tree", error);
+  if (error.reason === "file-count") fail("file-count", "$tree.files", error);
+  if (error.reason === "file-bytes") fail("file-bytes", "$tree.files", error);
+  if (error.reason === "total-bytes") fail("total-bytes", "$tree.totalBytes", error);
+  if (error.reason === "symlink") fail("symlink", "$tree", error);
+  if (error.reason === "source-changed") fail("source-changed", "$tree", error);
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
+  if (error.reason === "input") fail("input", error.path, error);
+  fail("inspection-failure", "$tree", error);
 }
 
 async function readArtifactTree(root: RootedDirectory, options: Readonly<ParsedIdentityOptions>) {

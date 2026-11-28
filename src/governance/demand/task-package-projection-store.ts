@@ -159,17 +159,17 @@ async function projectionNodeOrNull(
 function mapProjectionReadError(error: unknown): never {
   if (error instanceof StableFileReadError) {
     if (error.reason === "not-found") {
-      fail("projection-not-found", "$projection");
+      fail("projection-not-found", "$projection", error);
     }
     if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
-      fail("root-scope", "$root");
+      fail("root-scope", "$root", error);
     }
     if (error.reason === "expectation-changed" || error.reason === "source-changed") {
-      fail("conflict", "$projection");
+      fail("conflict", "$projection", error);
     }
-    if (error.reason === "too-large") fail("capacity", "$projection");
+    if (error.reason === "too-large") fail("capacity", "$projection", error);
     if (error.reason === "symlink" || error.reason === "not-file") {
-      fail("node-policy", "$projection");
+      fail("node-policy", "$projection", error);
     }
     fail("operation-failure", "$projection", error);
   }
@@ -235,24 +235,24 @@ function mapDirectoryError(error: DurableDirectoryMaterializationError): never {
     error.reason === "parent-changed" ||
     error.reason === "path-changed"
   ) {
-    fail("root-scope", "$root");
+    fail("root-scope", "$root", error);
   }
   if (error.reason === "target-symlink" || error.reason === "target-not-directory") {
-    fail("node-policy", "$projectionRoot");
+    fail("node-policy", "$projectionRoot", error);
   }
-  if (error.commitUncertain) fail("commit-uncertain", "$projectionRoot");
+  if (error.commitUncertain) fail("commit-uncertain", "$projectionRoot", error);
   fail("operation-failure", "$projectionRoot", error);
 }
 
 function mapAtomicWriteError(error: DurableAtomicFileWriteError): never {
   if (error.reason === "root-scope" || error.reason === "parent-changed") {
-    fail("root-scope", "$root");
+    fail("root-scope", "$root", error);
   }
-  if (error.reason === "capacity") fail("capacity", "$projection");
+  if (error.reason === "capacity") fail("capacity", "$projection", error);
   if (error.reason === "stage-recovery-required") {
-    fail("recovery-required", "$projection");
+    fail("recovery-required", "$projection", error);
   }
-  if (error.commitUncertain) fail("commit-uncertain", "$projection");
+  if (error.commitUncertain) fail("commit-uncertain", "$projection", error);
   fail("operation-failure", "$projection", error);
 }
 

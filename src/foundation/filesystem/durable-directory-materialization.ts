@@ -174,14 +174,14 @@ function mapParentHandleError(
   inspectReason?: "target-inspection-failure" | "commit-uncertain",
 ): never {
   if (operation === "sync" && error.reason === "sync-failure") {
-    fail("durability-failure", "$resourcePath");
+    fail("durability-failure", "$resourcePath", error);
   }
   if (operation === "inspect" && error.reason === "target-inspection-failure") {
-    fail(inspectReason ?? "target-inspection-failure", "$resourcePath");
+    fail(inspectReason ?? "target-inspection-failure", "$resourcePath", error);
   }
   const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
-  if (refusal !== undefined) fail(refusal, "$resourcePath");
-  fail("parent-changed", "$resourcePath");
+  if (refusal !== undefined) fail(refusal, "$resourcePath", error);
+  fail("parent-changed", "$resourcePath", error);
 }
 
 function openResourceParent(
@@ -229,6 +229,7 @@ function closeParent(
       new DurableDirectoryMaterializationError(
         error.reason === "close-failure" ? "close-failure" : "parent-changed",
         "$resourcePath",
+        { cause: error },
       ),
   );
 }
@@ -239,8 +240,10 @@ async function closeHandle(
   try {
     await handle.close();
     return undefined;
-  } catch {
-    return new DurableDirectoryMaterializationError("close-failure", "$resourcePath");
+  } catch (error: unknown) {
+    return new DurableDirectoryMaterializationError("close-failure", "$resourcePath", {
+      cause: error,
+    });
   }
 }
 

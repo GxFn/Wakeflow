@@ -93,10 +93,10 @@ const fail: Fail<DurableDirectoryTreeCandidateRetirementErrorReason> = failWith(
 
 function mapCandidateError(error: DurableDirectoryTreeCandidateError): never {
   if (error.reason === "source-changed") {
-    fail("source-changed", "$candidate");
+    fail("source-changed", "$candidate", error);
   }
-  if (error.reason === "input") fail("input", error.path);
-  fail("candidate-conflict", "$candidate");
+  if (error.reason === "input") fail("input", error.path, error);
+  fail("candidate-conflict", "$candidate", error);
 }
 
 async function candidateExists(
@@ -250,18 +250,18 @@ async function captureMembers(
 
 function mapFileUnlinkError(error: ExactRegularFileUnlinkError): never {
   if (error.reason === "durability-failure") {
-    fail("durability-failure", "$candidate/file");
+    fail("durability-failure", "$candidate/file", error);
   }
   if (error.reason === "commit-uncertain" || error.reason === "close-failure") {
-    fail("commit-uncertain", "$candidate/file");
+    fail("commit-uncertain", "$candidate/file", error);
   }
   if (error.reason === "source-changed" || error.reason === "source-not-found") {
-    fail("source-changed", "$candidate/file");
+    fail("source-changed", "$candidate/file", error);
   }
   if (error.reason === "root-scope" || error.reason === "parent-changed") {
-    fail("root-scope", "$root");
+    fail("root-scope", "$root", error);
   }
-  fail("candidate-conflict", "$candidate/file");
+  fail("candidate-conflict", "$candidate/file", error);
 }
 
 async function retireFiles(
@@ -294,15 +294,15 @@ async function retireFiles(
 
 function mapParentError(error: RootedResourceParentHandleError, afterCommit: boolean): never {
   if (error.reason === "sync-failure") {
-    fail("durability-failure", "$candidate/directory");
+    fail("durability-failure", "$candidate/directory", error);
   }
   if (afterCommit || error.reason === "close-failure") {
-    fail("commit-uncertain", "$candidate/directory");
+    fail("commit-uncertain", "$candidate/directory", error);
   }
   if (error.reason === "root-scope" || error.reason === "parent-changed") {
-    fail("root-scope", "$root");
+    fail("root-scope", "$root", error);
   }
-  fail("candidate-conflict", "$candidate/directory");
+  fail("candidate-conflict", "$candidate/directory", error);
 }
 
 function mapDirectoryHandleError(
@@ -310,13 +310,13 @@ function mapDirectoryHandleError(
   afterCommit: boolean,
 ): never {
   if (afterCommit || error.reason === "close-failure") {
-    fail("commit-uncertain", "$candidate/directory");
+    fail("commit-uncertain", "$candidate/directory", error);
   }
-  if (error.reason === "root-scope") fail("root-scope", "$root");
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
   if (error.reason === "resource-changed") {
-    fail("source-changed", "$candidate/directory");
+    fail("source-changed", "$candidate/directory", error);
   }
-  fail("candidate-conflict", "$candidate/directory");
+  fail("candidate-conflict", "$candidate/directory", error);
 }
 
 /**
@@ -415,6 +415,7 @@ export async function removeEmptyDirectoryExactly(
             ? new DurableDirectoryTreeCandidateRetirementError(
                 committed ? "commit-uncertain" : "close-failure",
                 "$candidate/directory",
+                { cause: error },
               )
             : error;
       }
@@ -429,6 +430,7 @@ export async function removeEmptyDirectoryExactly(
           ? new DurableDirectoryTreeCandidateRetirementError(
               committed ? "commit-uncertain" : "close-failure",
               "$candidate/directory",
+              { cause: error },
             )
           : error;
     }

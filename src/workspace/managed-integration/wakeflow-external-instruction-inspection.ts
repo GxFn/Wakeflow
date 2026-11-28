@@ -213,7 +213,7 @@ export function wakeflowExternalInstructionInspectionOf(
 function mapManagedBlockFileError(error: WakeflowManagedBlockFileError): never {
   switch (error.reason) {
     case "input":
-      return fail("input", error.path);
+      return fail("input", error.path, error);
     case "unsupported-platform":
     case "source":
     case "source-capacity":
@@ -221,9 +221,9 @@ function mapManagedBlockFileError(error: WakeflowManagedBlockFileError): never {
     case "envelope":
     case "unknown-managed-body":
     case "target-capacity":
-      return fail(error.reason, error.path);
+      return fail(error.reason, error.path, error);
     default:
-      return fail("source", "$source");
+      return fail("source", "$source", error);
   }
 }
 

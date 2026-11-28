@@ -211,7 +211,7 @@ function parseWorkClaim(value: unknown, path = "$claim"): Readonly<WorkClaim> {
     claimedAt = parseUtcInstant(record.claimedAt, `${path}/claimedAt`);
   } catch (error: unknown) {
     if (error instanceof UtcInstantError)
-      fail("invalid-request", "claim-time", `${path}/claimedAt`);
+      fail("invalid-request", "claim-time", `${path}/claimedAt`, { cause: error });
     throw error;
   }
   let claimDigest: Sha256Digest;
@@ -219,7 +219,7 @@ function parseWorkClaim(value: unknown, path = "$claim"): Readonly<WorkClaim> {
     claimDigest = parseSha256Digest(record.claimDigest, `${path}/claimDigest`);
   } catch (error: unknown) {
     if (error instanceof Sha256Error)
-      fail("invalid-request", "claim-digest", `${path}/claimDigest`);
+      fail("invalid-request", "claim-digest", `${path}/claimDigest`, { cause: error });
     throw error;
   }
   const basis = claimBasis({

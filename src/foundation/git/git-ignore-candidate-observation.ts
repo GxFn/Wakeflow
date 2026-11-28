@@ -217,11 +217,12 @@ export async function observeGitIgnoreCandidate(
   }
   try {
     await temporary.root.close();
-  } catch {
+  } catch (error: unknown) {
     if (operationError === undefined) {
       operationError = new GitIgnoreCandidateObservationError(
         "isolation-failure",
         "$candidateWorkTree",
+        { cause: error },
       );
     }
   }

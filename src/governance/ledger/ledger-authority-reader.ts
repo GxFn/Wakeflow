@@ -110,7 +110,7 @@ function expectedResourcePaths(
 }
 
 function mapTreeError(error: StableResourceTreeReadError): never {
-  if (error.reason === "not-found") fail("not-found", "$record");
+  if (error.reason === "not-found") fail("not-found", "$record", error);
   if (
     error.reason === "entry-limit" ||
     error.reason === "depth-limit" ||
@@ -118,10 +118,10 @@ function mapTreeError(error: StableResourceTreeReadError): never {
     error.reason === "file-bytes" ||
     error.reason === "total-bytes"
   ) {
-    fail("capacity", "$record");
+    fail("capacity", "$record", error);
   }
-  if (error.reason === "root-scope") fail("root-scope", "$root");
-  fail("conflict", "$record");
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
+  fail("conflict", "$record", error);
 }
 
 /** 稳定读取失败的归类：根作用域、超过容量；其余读不出都是与预期节点冲突。 */

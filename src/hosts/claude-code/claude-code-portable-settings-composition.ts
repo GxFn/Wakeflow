@@ -263,7 +263,7 @@ async function inspectPresentRoot(
     closeError = error;
   }
   if (primaryError !== undefined) throw primaryError;
-  if (closeError !== undefined) fail("close-failure", "$configuredRoot");
+  if (closeError !== undefined) fail("close-failure", "$configuredRoot", closeError);
   if (inspection === undefined) fail("inspection", "$settings");
   return inspection;
 }

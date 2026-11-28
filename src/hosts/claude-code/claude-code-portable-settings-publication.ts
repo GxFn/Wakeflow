@@ -179,7 +179,7 @@ async function directoryNodeOrNull(
     return resource.node;
   } catch (error: unknown) {
     if (error instanceof ClaudeCodePortableSettingsPublicationError) throw error;
-    if (error instanceof RootedDirectoryError) fail("root-scope", "$root");
+    if (error instanceof RootedDirectoryError) fail("root-scope", "$root", null, error);
     throw error;
   }
 }
@@ -192,7 +192,7 @@ async function sourceOrNull(
   try {
     resource = await root.inspectResourceOrNull(CLAUDE_CODE_PORTABLE_SETTINGS_REF);
   } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) fail("root-scope", "$root");
+    if (error instanceof RootedDirectoryError) fail("root-scope", "$root", null, error);
     throw error;
   }
   if (resource === null) return null;
@@ -205,15 +205,15 @@ async function sourceOrNull(
     });
   } catch (error: unknown) {
     if (error instanceof StableFileReadError) {
-      if (error.reason === "root-scope") fail("root-scope", "$root");
+      if (error.reason === "root-scope") fail("root-scope", "$root", null, error);
       if (
         error.reason === "expectation-changed" ||
         error.reason === "source-changed" ||
         error.reason === "not-found"
       ) {
-        fail("source-changed", "$settings");
+        fail("source-changed", "$settings", null, error);
       }
-      fail("source-policy", "$settings");
+      fail("source-policy", "$settings", null, error);
     }
     throw error;
   }
@@ -240,7 +240,7 @@ async function inspectSource(
     try {
       sourceText = decodeUtf8(source.bytes, "$settings");
     } catch (error: unknown) {
-      if (error instanceof Utf8Error) fail("source-policy", "$settings");
+      if (error instanceof Utf8Error) fail("source-policy", "$settings", null, error);
       throw error;
     }
   }
@@ -347,10 +347,10 @@ async function publishTransition(
         error.reason === "expectation-changed" ||
         error.reason === "expectation-read-failure"
       ) {
-        fail("source-changed", "$settings");
+        fail("source-changed", "$settings", null, error);
       }
       if (error.reason === "stage-recovery-required") {
-        fail("recovery-required", "$settingsStage");
+        fail("recovery-required", "$settingsStage", null, error);
       }
       fail("operation-failure", "$settings", null, error);
     }
@@ -427,8 +427,8 @@ export async function settleClaudeCodePortableSettingsPublicationStages(
     } catch (error: unknown) {
       if (error instanceof ClaudeCodePortableSettingsPublicationError) throw error;
       if (error instanceof DurableAtomicFileStageRecoveryError) {
-        if (error.reason === "root-scope") fail("root-scope", "$root");
-        fail("recovery-required", "$settingsStage");
+        if (error.reason === "root-scope") fail("root-scope", "$root", null, error);
+        fail("recovery-required", "$settingsStage", null, error);
       }
       throw error;
     }

@@ -392,7 +392,7 @@ async function executeLedgerLayout(
   }
   if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || inspection?.status !== "current") {
-    fail("owner", "$ledgerLayout");
+    fail("owner", "$ledgerLayout", closeError);
   }
   return receipt(step.stepId, finalSegment.disposition === "created" ? "created" : "current", {
     absolutePlacementState: placement.state,
@@ -654,7 +654,7 @@ async function executeExternalInstruction(
   }
   if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || result === undefined) {
-    fail("owner", "$externalRoot");
+    fail("owner", "$externalRoot", closeError);
   }
   return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
     authorityDigest: result.inspection.desiredAuthority.authorityDigest,
@@ -723,7 +723,7 @@ async function executeSupportGitignore(
   }
   if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || result === undefined) {
-    fail("owner", "$supportRoot");
+    fail("owner", "$supportRoot", closeError);
   }
   return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
     authorityDigest: authority.authorityDigest,
@@ -794,7 +794,7 @@ async function executeSupportMemory(
   }
   if (primaryError !== undefined) throw primaryError;
   if (closeError !== undefined || result === undefined) {
-    fail("owner", "$supportRoot");
+    fail("owner", "$supportRoot", closeError);
   }
   return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
     authorityDigest: result.inspection.desiredAuthority.authorityDigest,
@@ -1134,7 +1134,9 @@ async function executeRemoveManagedBlock(
     }
   }
   if (primaryError !== undefined) throw primaryError;
-  if (closeError !== undefined || result === undefined) fail("owner", "$managedBlockRoot");
+  if (closeError !== undefined || result === undefined) {
+    fail("owner", "$managedBlockRoot", closeError);
+  }
   return receipt(step.stepId, result.disposition === "current" ? "current" : "updated", {
     disposition: result.disposition,
     sourceDigest: result.inspection.source?.digest ?? null,

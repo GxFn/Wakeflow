@@ -83,9 +83,9 @@ async function readCandidateTree(
   } catch (error: unknown) {
     if (error instanceof StableResourceTreeReadError) {
       if (error.reason === "source-changed") {
-        fail("source-changed", "$candidate");
+        fail("source-changed", "$candidate", error);
       }
-      fail("tree-conflict", "$candidate");
+      fail("tree-conflict", "$candidate", error);
     }
     throw error;
   }
@@ -219,8 +219,8 @@ export async function inspectCreatedDirectoryTreeCandidate(
     });
   } catch (error: unknown) {
     if (error instanceof BoundedDirectoryTreeScanError) {
-      if (error.reason === "source-changed") fail("source-changed", "$candidate");
-      fail("tree-conflict", "$candidate");
+      if (error.reason === "source-changed") fail("source-changed", "$candidate", error);
+      fail("tree-conflict", "$candidate", error);
     }
     throw error;
   }
@@ -305,9 +305,9 @@ export async function inspectPartialDirectoryTreeCandidate(
     } catch (error: unknown) {
       if (error instanceof StableFileReadError) {
         if (error.reason === "source-changed") {
-          fail("source-changed", "$candidate");
+          fail("source-changed", "$candidate", error);
         }
-        fail("tree-conflict", "$candidate");
+        fail("tree-conflict", "$candidate", error);
       }
       throw error;
     }

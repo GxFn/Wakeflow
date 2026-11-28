@@ -257,23 +257,23 @@ export async function inspectWakeflowManagedBlockFile(
 }
 
 function mapAtomicError(error: DurableAtomicFileWriteError): never {
-  if (error.reason === "input") fail("input", error.path);
-  if (error.reason === "capacity") fail("target-capacity", "$target");
+  if (error.reason === "input") fail("input", error.path, error);
+  if (error.reason === "capacity") fail("target-capacity", "$target", error);
   if (
     error.reason === "target-exists" ||
     error.reason === "expectation-changed" ||
     error.reason === "expectation-read-failure"
   ) {
-    fail("conflict", "$source");
+    fail("conflict", "$source", error);
   }
   if (error.reason === "root-scope" || error.reason === "parent-changed") {
-    fail("root-scope", "$root");
+    fail("root-scope", "$root", error);
   }
   if (error.reason === "stage-recovery-required") {
-    fail("recovery-required", "$resourcePath");
+    fail("recovery-required", "$resourcePath", error);
   }
-  if (error.commitUncertain) fail("commit-uncertain", "$resourcePath");
-  fail("effect-failure", "$resourcePath");
+  if (error.commitUncertain) fail("commit-uncertain", "$resourcePath", error);
+  fail("effect-failure", "$resourcePath", error);
 }
 
 async function publishTarget(
@@ -513,15 +513,15 @@ export async function inspectWakeflowManagedBlockRemoval(
 }
 
 function mapUnlinkError(error: ExactRegularFileUnlinkError): never {
-  if (error.reason === "input") fail("input", error.path);
+  if (error.reason === "input") fail("input", error.path, error);
   if (error.reason === "root-scope" || error.reason === "parent-changed") {
-    fail("root-scope", "$root");
+    fail("root-scope", "$root", error);
   }
   if (error.reason === "source-changed" || error.reason === "source-not-found") {
-    fail("conflict", "$source");
+    fail("conflict", "$source", error);
   }
-  if (error.commitUncertain) fail("commit-uncertain", "$resourcePath");
-  fail("effect-failure", "$resourcePath");
+  if (error.commitUncertain) fail("commit-uncertain", "$resourcePath", error);
+  fail("effect-failure", "$resourcePath", error);
 }
 
 async function publishRemoval(

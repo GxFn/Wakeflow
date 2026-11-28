@@ -519,6 +519,7 @@ async function failIfDemandInterrupted(
   context: DemandSliceContext,
   demandId: string,
   reading: Readonly<DemandRootReading>,
+  cause?: unknown,
 ): Promise<void> {
   const route = await inspectDemandRecoveryRoute(
     context.root,
@@ -530,20 +531,24 @@ async function failIfDemandInterrupted(
   if (route === null) return;
   if (route.kind === "publication") {
     fail("recovery-required", "demand-publication", "$demandRoot", {
+      ...(cause === undefined ? {} : { cause }),
       details: { tool: DEMAND_RECOVERY_TOOLS.publication, operationId: demandId },
     });
   }
   if (route.kind === "evidence") {
     fail("recovery-required", "evidence-publication-pending", "$demandRoot", {
+      ...(cause === undefined ? {} : { cause }),
       details: { tool: DEMAND_RECOVERY_TOOLS.evidence, demandId },
     });
   }
   if (route.kind === "append-candidates") {
     fail("recovery-required", "append-candidates-pending", "$demandRoot", {
+      ...(cause === undefined ? {} : { cause }),
       details: { tool: DEMAND_RECOVERY_TOOLS["append-candidates"] },
     });
   }
   fail("recovery-required", "lifecycle-journal-pending", "$journal", {
+    ...(cause === undefined ? {} : { cause }),
     details: { tool: DEMAND_RECOVERY_TOOLS[route.action], operationId: demandId },
   });
 }
@@ -564,7 +569,7 @@ async function openDemandHandleOrSignpost(
       error.code === "precondition-failed" &&
       error.reason === "demand-authority"
     ) {
-      await failIfDemandInterrupted(context, demandId, { root: "unloadable" });
+      await failIfDemandInterrupted(context, demandId, { root: "unloadable" }, error);
     }
     throw error;
   }

@@ -122,8 +122,8 @@ export interface WakeflowWindowRuntimeUnregisteredProjectionSet {
 export class WakeflowWindowRuntimeUnregisteredProjectionError extends ModuleError<"source"> {
   static override readonly code = "wakeflow-window-runtime-unregistered-projection";
 
-  constructor(path: string) {
-    super("source", path);
+  constructor(path: string, options?: ErrorOptions) {
+    super("source", path, options);
   }
 }
 
@@ -366,7 +366,7 @@ export function compileWakeflowWindowRuntimeUnregisteredProjectionSet(
     desired = compileWakeflowWindowRuntimeDesiredTopology(config, profile);
   } catch (error: unknown) {
     if (error instanceof WakeflowWindowRuntimeDesiredTopologyError) {
-      throw new WakeflowWindowRuntimeUnregisteredProjectionError(error.path);
+      throw new WakeflowWindowRuntimeUnregisteredProjectionError(error.path, { cause: error });
     }
     throw error;
   }

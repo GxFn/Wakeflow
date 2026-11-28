@@ -67,7 +67,7 @@ const fail: Fail<LoadedArtifactTreeTransferCandidateErrorReason> = failWith(
 );
 
 function mapSourceError(error: LoadedArtifactTreeIdentityError): never {
-  if (error.reason === "root-scope") fail("source-root-scope", "$sourceRoot");
+  if (error.reason === "root-scope") fail("source-root-scope", "$sourceRoot", error);
   if (
     error.reason === "entry-limit" ||
     error.reason === "depth-limit" ||
@@ -76,10 +76,10 @@ function mapSourceError(error: LoadedArtifactTreeIdentityError): never {
     error.reason === "total-bytes" ||
     error.reason === "ref-bytes"
   ) {
-    fail("capacity", "$source");
+    fail("capacity", "$source", error);
   }
-  if (error.reason === "input") fail("input", error.path);
-  fail("source-changed", "$source");
+  if (error.reason === "input") fail("input", error.path, error);
+  fail("source-changed", "$source", error);
 }
 
 async function inspectSource(
@@ -106,7 +106,7 @@ function mapDirectoryError(
 ): "existing" | never {
   if (allowExistingRoot && error.reason === "target-exists") return "existing";
   if (error.reason === "root-scope" || error.reason === "parent-changed") {
-    fail("destination-root-scope", "$destinationRoot");
+    fail("destination-root-scope", "$destinationRoot", error);
   }
   if (
     error.reason === "target-symlink" ||
@@ -115,7 +115,7 @@ function mapDirectoryError(
     error.reason === "parent-not-directory" ||
     error.reason === "target-exists"
   ) {
-    fail("candidate-conflict", "$candidate");
+    fail("candidate-conflict", "$candidate", error);
   }
   fail("operation-failure", "$candidate", error);
 }
@@ -139,10 +139,10 @@ async function ensureCandidateRoot(
 }
 
 function mapCandidateInspectionError(error: DurableDirectoryTreeCandidateError): never {
-  if (error.reason === "input") fail("input", error.path);
-  if (error.reason === "capacity") fail("capacity", "$candidate");
+  if (error.reason === "input") fail("input", error.path, error);
+  if (error.reason === "capacity") fail("capacity", "$candidate", error);
   if (error.reason === "tree-conflict" || error.reason === "source-changed") {
-    fail("candidate-conflict", "$candidate");
+    fail("candidate-conflict", "$candidate", error);
   }
   fail("operation-failure", "$candidate", error);
 }
@@ -194,10 +194,10 @@ async function materializeMissingDirectories(
 }
 
 function mapCopyError(error: DurableFileCopyCandidateError): never {
-  if (error.reason === "input") fail("input", error.path);
-  if (error.reason === "capacity") fail("capacity", "$source");
+  if (error.reason === "input") fail("input", error.path, error);
+  if (error.reason === "capacity") fail("capacity", "$source", error);
   if (error.reason === "source-root-scope") {
-    fail("source-root-scope", "$sourceRoot");
+    fail("source-root-scope", "$sourceRoot", error);
   }
   if (
     error.reason === "source-not-found" ||
@@ -206,10 +206,10 @@ function mapCopyError(error: DurableFileCopyCandidateError): never {
     error.reason === "source-changed" ||
     error.reason === "source-mismatch"
   ) {
-    fail("source-changed", "$source");
+    fail("source-changed", "$source", error);
   }
   if (error.reason === "destination-root-scope") {
-    fail("destination-root-scope", "$destinationRoot");
+    fail("destination-root-scope", "$destinationRoot", error);
   }
   if (
     error.reason === "destination-parent" ||
@@ -217,9 +217,9 @@ function mapCopyError(error: DurableFileCopyCandidateError): never {
     error.reason === "candidate-changed" ||
     error.reason === "cleanup-failure"
   ) {
-    fail("candidate-conflict", "$candidate");
+    fail("candidate-conflict", "$candidate", error);
   }
-  fail("copy-failure", "$candidate");
+  fail("copy-failure", "$candidate", error);
 }
 
 async function copyMissingFiles(

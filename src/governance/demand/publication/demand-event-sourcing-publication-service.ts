@@ -82,8 +82,8 @@ async function settleReusedDemandRoot(
     });
   } catch (error: unknown) {
     if (!(error instanceof DurableResourceEntrySettlementError)) throw error;
-    if (error.reason === "observation-changed") fail("cas-mismatch", "$demandRoot");
-    fail("recovery-required", "$demandRoot");
+    if (error.reason === "observation-changed") fail("cas-mismatch", "$demandRoot", error);
+    fail("recovery-required", "$demandRoot", error);
   }
 }
 
@@ -150,8 +150,8 @@ async function applyPublication(
 }
 
 function mapLockError(error: KernelFileLockError): never {
-  if (error.reason === "timeout") fail("lock-timeout", "$lock");
-  fail("lock-unsafe", "$lock");
+  if (error.reason === "timeout") fail("lock-timeout", "$lock", error);
+  fail("lock-unsafe", "$lock", error);
 }
 
 /**
@@ -216,7 +216,7 @@ export async function publishDemandFromPackage(
     );
   } catch (error: unknown) {
     if (error instanceof DemandAuthorityError || error instanceof LedgerAuthorityStoreError) {
-      fail("authority", "$authority");
+      fail("authority", "$authority", error);
     }
     throw error;
   }

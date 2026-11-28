@@ -109,7 +109,7 @@ export function parsePublicRequestJson(value: unknown): JsonValue {
     return parseJsonValue(value, "$request");
   } catch (error: unknown) {
     if (error instanceof JsonValueError) {
-      fail("invalid-request", "not-json", error.path);
+      fail("invalid-request", "not-json", error.path, { cause: error });
     }
     throw error;
   }

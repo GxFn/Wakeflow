@@ -76,7 +76,7 @@ function mapStageError(error: unknown): never {
     error instanceof DemandStageResidueError ||
     error instanceof DemandStageDirectoryError
   ) {
-    fail("recovery-required", "$stage");
+    fail("recovery-required", "$stage", error);
   }
   if (
     error instanceof DemandFileEventStoreError ||
@@ -85,7 +85,7 @@ function mapStageError(error: unknown): never {
     error instanceof DemandEventSourcingCommandHandlerError ||
     error instanceof DemandEventSourcingRootInventoryError
   ) {
-    fail("conflict", "$stage");
+    fail("conflict", "$stage", error);
   }
   if (error instanceof DurableDirectoryMaterializationError) {
     fail("operation-failure", "$stage/directories", error);
@@ -241,8 +241,8 @@ export async function publishDemandStage(
     });
   } catch (error: unknown) {
     if (error instanceof DurableResourceRenameError) {
-      if (error.commitUncertain) fail("recovery-required", "$stage");
-      fail("conflict", "$stage");
+      if (error.commitUncertain) fail("recovery-required", "$stage", error);
+      fail("conflict", "$stage", error);
     }
     throw error;
   }
@@ -254,7 +254,7 @@ function rethrowFinalLoadError(error: unknown): never {
     throw error;
   }
   if (error instanceof DemandEventSourcingRootAuthorityError) {
-    fail("conflict", "$demandRoot");
+    fail("conflict", "$demandRoot", error);
   }
   throw error;
 }

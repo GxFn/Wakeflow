@@ -140,10 +140,10 @@ function assertNoOverlap<Entry>(
 }
 
 function mapInspectionError(error: AbsoluteDirectoryPlacementError, path: string): never {
-  if (error.reason === "symlink") fail("symlink", path);
-  if (error.reason === "not-directory") fail("not-directory", path);
-  if (error.reason === "input") fail("input", path);
-  fail("inspection-failure", path);
+  if (error.reason === "symlink") fail("symlink", path, error);
+  if (error.reason === "not-directory") fail("not-directory", path, error);
+  if (error.reason === "input") fail("input", path, error);
+  fail("inspection-failure", path, error);
 }
 
 async function observeRoot(

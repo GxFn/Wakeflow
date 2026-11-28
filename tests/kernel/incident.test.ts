@@ -260,4 +260,32 @@ test("未初始化的根不写；计数按来源与宿主过滤、坏文件跳�
   deepEqual(describeIncidentChain(Object.assign(new Error(""), { path: "/Users/someone/file" })), [
     { name: "Error" },
   ]);
+  // 与公共投影同一个上限（r5 R5-3）：自引用的链记 16 层。
+  const loop: { cause?: unknown } = {};
+  loop.cause = loop;
+  equal(describeIncidentChain(loop).length, 16);
+  // 链上的 Proxy 什么也不读、不让记录建不成（r5 R5-4）：它只记作一层 `object`，链经它的 cause 往下走。
+  const trap = () => {
+    throw new Error("trap at /Users/someone");
+  };
+  const hostile = new Proxy(new Error("hidden"), {
+    get: trap,
+    getOwnPropertyDescriptor: trap,
+    getPrototypeOf: trap,
+  });
+  const failure = (cause: unknown) =>
+    Object.assign(new Error("outer"), { reason: "outer-reason", cause });
+  deepEqual(describeIncidentChain(failure(hostile)), [
+    { name: "Error", reason: "outer-reason", message: "outer" },
+    { name: "object" },
+  ]);
+  const passing = new Proxy(
+    { cause: Object.assign(new Error("inner"), { reason: "inner-reason" }) },
+    { getOwnPropertyDescriptor: trap },
+  );
+  deepEqual(describeIncidentChain(failure(passing)), [
+    { name: "Error", reason: "outer-reason", message: "outer" },
+    { name: "object" },
+    { name: "Error", reason: "inner-reason", message: "inner" },
+  ]);
 });

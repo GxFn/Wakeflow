@@ -207,7 +207,7 @@ test("公共细节沿 cause 链投影第一个 Node errno 与第一个内层 rea
   const loud = Object.assign(new Error("x"), { reason: "Not A Token /Users/someone" });
   equal(Object.hasOwn(toWakeflowError(loud).toPublicDetails(), "causeReason"), false);
   equal(Object.hasOwn(new WakeflowError("unexpected", "x").toPublicDetails(), "causeCode"), false);
-  // 内核错误套内核错误：内层 reason 进入 causeReason；自引用的链在 8 层处停止。
+  // 内核错误套内核错误：内层 reason 进入 causeReason；自引用的链在 16 层处停止。
   const inner = new WakeflowError("concurrency-conflict", "lock-held", "$lock");
   equal(
     new WakeflowError("io-failure", "wrapped", "$", { cause: inner }).toPublicDetails().causeReason,
@@ -221,6 +221,63 @@ test("公共细节沿 cause 链投影第一个 Node errno 与第一个内层 rea
     path: "$",
     retryable: false,
   });
+  // 上限是 16 层（r5 R5-3）：第 16 层的 errno 与 reason 还投影，第 17 层的不再读。
+  const chainEndingAt = (depth: number): object => {
+    let node: object = Object.assign(new Error("deepest"), { code: "ENOENT", reason: "deepest" });
+    for (let level = 1; level < depth; level += 1) node = { cause: node };
+    return node;
+  };
+  deepEqual(
+    new WakeflowError("unexpected", "x", "$", { cause: chainEndingAt(16) }).toPublicDetails(),
+    {
+      code: "unexpected",
+      reason: "x",
+      path: "$",
+      retryable: false,
+      causeCode: "ENOENT",
+      causeReason: "deepest",
+    },
+  );
+  deepEqual(
+    new WakeflowError("unexpected", "x", "$", { cause: chainEndingAt(17) }).toPublicDetails(),
+    { code: "unexpected", reason: "x", path: "$", retryable: false },
+  );
+});
+
+test("cause 链上的 Proxy 不投影 reason，也不让公共细节抛错（r5 R5-4）", () => {
+  const { proxy: revoked, revoke } = Proxy.revocable({ reason: "revoked-reason" }, {});
+  revoke();
+  const trapping = new Proxy(
+    { reason: "trapped-reason" },
+    {
+      getOwnPropertyDescriptor() {
+        throw new Error("trap at /Users/someone");
+      },
+    },
+  );
+  const transparent = new Proxy({ reason: "proxied-reason" }, {});
+  for (const proxy of [revoked, trapping, transparent]) {
+    deepEqual(new WakeflowError("unexpected", "x", "$", { cause: proxy }).toPublicDetails(), {
+      code: "unexpected",
+      reason: "x",
+      path: "$",
+      retryable: false,
+    });
+  }
+  // Proxy 只是被跳过：它后面的真实错误照样投影。
+  const behind = new Proxy(
+    { reason: "trapped-reason", cause: new WakeflowError("concurrency-conflict", "lock-held") },
+    {
+      getOwnPropertyDescriptor() {
+        throw new Error("trap");
+      },
+    },
+  );
+  equal(
+    new WakeflowError("io-failure", "wrapped", "$", { cause: behind }).toPublicDetails()
+      .causeReason,
+    "lock-held",
+  );
 });
 
 test("WakeflowError details 只接受少量短标识并进入公共细节", () => {
@@ -274,5 +331,14 @@ test("failWithBlockers：阻塞码是原因，details 至多 8 项，非标识�
   throws(
     () => failWithBlockers([], "$"),
     (error: unknown) => isWakeflowError(error) && error.reason === "empty-blockers",
+  );
+  // 翻译来的阻塞拒绝带上它接住的错误（r5 R5-5）：内层 reason 投影为 causeReason。
+  const caught = new WakeflowError("precondition-failed", "relation", "$route");
+  throws(
+    () => failWithBlockers(["test-environment-authority"], "$request.taskPackage", caught),
+    (error: unknown) =>
+      isWakeflowError(error) &&
+      error.cause === caught &&
+      error.toPublicDetails().causeReason === "relation",
   );
 });

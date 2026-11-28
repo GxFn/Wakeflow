@@ -118,9 +118,9 @@ function assertProgressRelation(
 }
 
 function mapDirectoryError(error: DurableDirectoryMaterializationError): never {
-  if (error.reason === "target-exists") fail("stage-conflict", "$payload");
+  if (error.reason === "target-exists") fail("stage-conflict", "$payload", error);
   if (error.reason === "root-scope" || error.reason === "parent-changed") {
-    fail("destination-root-scope", "$demandRoot");
+    fail("destination-root-scope", "$demandRoot", error);
   }
   if (
     error.reason === "target-symlink" ||
@@ -128,9 +128,9 @@ function mapDirectoryError(error: DurableDirectoryMaterializationError): never {
     error.reason === "parent-symlink" ||
     error.reason === "parent-not-directory"
   ) {
-    fail("stage-conflict", "$payload");
+    fail("stage-conflict", "$payload", error);
   }
-  if (error.commitUncertain) fail("recovery-required", "$payload");
+  if (error.commitUncertain) fail("recovery-required", "$payload", error);
   fail("operation-failure", "$payload", error);
 }
 
@@ -157,9 +157,9 @@ async function ensurePayloadRoot(
 }
 
 function mapCopyError(error: DurableFileCopyCandidateError): never {
-  if (error.reason === "capacity") fail("capacity", "$source");
+  if (error.reason === "capacity") fail("capacity", "$source", error);
   if (error.reason === "source-root-scope") {
-    fail("source-root-scope", "$sourceRoot");
+    fail("source-root-scope", "$sourceRoot", error);
   }
   if (
     error.reason === "source-not-found" ||
@@ -168,10 +168,10 @@ function mapCopyError(error: DurableFileCopyCandidateError): never {
     error.reason === "source-changed" ||
     error.reason === "source-mismatch"
   ) {
-    fail("source-changed", "$source");
+    fail("source-changed", "$source", error);
   }
   if (error.reason === "destination-root-scope") {
-    fail("destination-root-scope", "$demandRoot");
+    fail("destination-root-scope", "$demandRoot", error);
   }
   if (
     error.reason === "destination-parent" ||
@@ -179,7 +179,7 @@ function mapCopyError(error: DurableFileCopyCandidateError): never {
     error.reason === "candidate-changed" ||
     error.reason === "cleanup-failure"
   ) {
-    fail("stage-conflict", "$payload");
+    fail("stage-conflict", "$payload", error);
   }
   fail("operation-failure", "$payload", error);
 }
@@ -232,11 +232,11 @@ async function materializeFilePayload(
 }
 
 function mapProjectionWriteError(error: DurableAtomicFileWriteError): never {
-  if (error.reason === "capacity") fail("capacity", "$payload");
-  if (error.reason === "root-scope") fail("destination-root-scope", "$demandRoot");
-  if (error.reason === "target-exists") fail("stage-conflict", "$payload");
+  if (error.reason === "capacity") fail("capacity", "$payload", error);
+  if (error.reason === "root-scope") fail("destination-root-scope", "$demandRoot", error);
+  if (error.reason === "target-exists") fail("stage-conflict", "$payload", error);
   if (error.commitUncertain || error.reason === "stage-recovery-required") {
-    fail("recovery-required", "$payload");
+    fail("recovery-required", "$payload", error);
   }
   fail("operation-failure", "$payload", error);
 }
@@ -336,16 +336,16 @@ async function openTreeSource(
 }
 
 function mapTransferError(error: LoadedArtifactTreeTransferCandidateError): never {
-  if (error.reason === "capacity") fail("capacity", "$source");
+  if (error.reason === "capacity") fail("capacity", "$source", error);
   if (error.reason === "source-root-scope") {
-    fail("source-root-scope", "$sourceRoot");
+    fail("source-root-scope", "$sourceRoot", error);
   }
-  if (error.reason === "source-changed") fail("source-changed", "$source");
+  if (error.reason === "source-changed") fail("source-changed", "$source", error);
   if (error.reason === "destination-root-scope") {
-    fail("destination-root-scope", "$demandRoot");
+    fail("destination-root-scope", "$demandRoot", error);
   }
   if (error.reason === "candidate-conflict") {
-    fail("stage-conflict", "$payload");
+    fail("stage-conflict", "$payload", error);
   }
   fail("operation-failure", "$payload", error);
 }
@@ -403,7 +403,7 @@ async function materializeTreePayload(
   }
   if (failure !== undefined) {
     if (failure instanceof RootedDirectoryError) {
-      fail("source-root-scope", "$sourceRoot");
+      fail("source-root-scope", "$sourceRoot", failure);
     }
     throw failure;
   }

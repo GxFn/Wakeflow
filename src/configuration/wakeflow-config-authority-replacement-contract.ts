@@ -252,13 +252,13 @@ export function mapWakeflowConfigAuthorityLockError(
   committed: boolean,
 ): never {
   if (committed) {
-    failWakeflowConfigAuthorityReplacement("commit-uncertain", "$resourcePath");
+    failWakeflowConfigAuthorityReplacement("commit-uncertain", "$resourcePath", error);
   }
   if (error.reason === "input") {
-    failWakeflowConfigAuthorityReplacement("input", error.path);
+    failWakeflowConfigAuthorityReplacement("input", error.path, error);
   }
   if (error.reason === "timeout") {
-    failWakeflowConfigAuthorityReplacement("lock-timeout", "$lock");
+    failWakeflowConfigAuthorityReplacement("lock-timeout", "$lock", error);
   }
-  failWakeflowConfigAuthorityReplacement("lock-unsafe", "$lock");
+  failWakeflowConfigAuthorityReplacement("lock-unsafe", "$lock", error);
 }

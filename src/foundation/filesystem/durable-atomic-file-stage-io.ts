@@ -282,8 +282,8 @@ export async function closeDurableAtomicFileStageHandle(
   try {
     await handle.close();
     return undefined;
-  } catch {
-    return new DurableAtomicFileWriteError("close-failure", "$resourcePath");
+  } catch (error: unknown) {
+    return new DurableAtomicFileWriteError("close-failure", "$resourcePath", { cause: error });
   }
 }
 
@@ -295,7 +295,7 @@ export function releaseDurableAtomicFileStage(
     return undefined;
   } catch (error: unknown) {
     if (error instanceof DurableAtomicFileStageAddressError) {
-      return new DurableAtomicFileWriteError("stage-cleanup-failure", "$stage");
+      return new DurableAtomicFileWriteError("stage-cleanup-failure", "$stage", { cause: error });
     }
     throw error;
   }

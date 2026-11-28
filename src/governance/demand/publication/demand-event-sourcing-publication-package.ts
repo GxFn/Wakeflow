@@ -24,9 +24,9 @@ import type { DemandEventSourcingPublicationTransaction } from "./demand-event-s
 
 function mapBoardError(error: unknown, path: string): never {
   if (error instanceof WakeflowError) {
-    if (error.code === "concurrency-conflict") fail("cas-mismatch", path);
-    if (error.code === "not-found") fail("package-not-found", path);
-    fail("conflict", path);
+    if (error.code === "concurrency-conflict") fail("cas-mismatch", path, error);
+    if (error.code === "not-found") fail("package-not-found", path, error);
+    fail("conflict", path, error);
   }
   throw error;
 }

@@ -129,8 +129,9 @@ export class WakeflowWindowHostBindingStoreError extends ModuleError<WakeflowWin
     reason: WakeflowWindowHostBindingStoreErrorReason,
     path: string,
     bindingAuthority: "unchanged" | "unknown" = "unchanged",
+    options?: ErrorOptions,
   ) {
-    super(reason, path);
+    super(reason, path, options);
     this.bindingAuthority = bindingAuthority;
   }
 }
@@ -141,8 +142,14 @@ function fail(
   reason: WakeflowWindowHostBindingStoreErrorReason,
   path: string,
   bindingAuthority: "unchanged" | "unknown" = "unchanged",
+  cause?: unknown,
 ): never {
-  throw new WakeflowWindowHostBindingStoreError(reason, path, bindingAuthority);
+  throw new WakeflowWindowHostBindingStoreError(
+    reason,
+    path,
+    bindingAuthority,
+    cause === undefined ? undefined : { cause },
+  );
 }
 
 async function readInventory(
@@ -159,7 +166,7 @@ async function readInventory(
     });
   } catch (error: unknown) {
     if (error instanceof StableDirectoryReadError) {
-      fail("layout", "$bindingRoot");
+      fail("layout", "$bindingRoot", "unchanged", error);
     }
     throw error;
   }
@@ -187,7 +194,7 @@ async function readInventory(
         error instanceof StrictTextFileError ||
         error instanceof DeterministicJsonDocumentError
       ) {
-        fail("inventory", "$inventory");
+        fail("inventory", "$inventory", "unchanged", error);
       }
       throw error;
     }
@@ -195,7 +202,7 @@ async function readInventory(
     try {
       binding = parseWakeflowWindowHostBindingDocument(read.text, authority.identityProfile);
     } catch (error: unknown) {
-      if (error instanceof ModuleError) fail("inventory", "$inventory");
+      if (error instanceof ModuleError) fail("inventory", "$inventory", "unchanged", error);
       throw error;
     }
     if (
@@ -286,8 +293,12 @@ export async function withWakeflowWindowHostBindingStore<Result>(
       ) {
         fail("input", "$authority");
       }
-      await settleStagesOfDeadWritersStrictly(root, current.bindingRefs, "closed", signal, () =>
-        fail("recovery-required", "$stages"),
+      await settleStagesOfDeadWritersStrictly(
+        root,
+        current.bindingRefs,
+        "closed",
+        signal,
+        (cause) => fail("recovery-required", "$stages", "unchanged", cause),
       );
       return operation(
         Object.freeze({
@@ -298,7 +309,7 @@ export async function withWakeflowWindowHostBindingStore<Result>(
         }),
       );
     },
-    () => fail("lock", "$lock"),
+    (error) => fail("lock", "$lock", "unchanged", error),
     {
       ...(acquireTimeoutMilliseconds === undefined ? {} : { acquireTimeoutMilliseconds }),
       ...(signal === undefined ? {} : { signal }),
@@ -317,7 +328,7 @@ export async function createWakeflowWindowHostBindingInStore(
     registeredAt =
       context.wallClock === undefined ? readUtcWallClock() : readUtcWallClock(context.wallClock);
   } catch (error: unknown) {
-    if (error instanceof UtcWallClockError) fail("time", "$clock");
+    if (error instanceof UtcWallClockError) fail("time", "$clock", "unchanged", error);
     throw error;
   }
   let binding: Readonly<WakeflowWindowHostBinding>;
@@ -342,10 +353,10 @@ export async function createWakeflowWindowHostBindingInStore(
     );
   } catch (error: unknown) {
     if (error instanceof WakeflowWindowHostBindingIdError) {
-      fail("binding-id", "$bindingId");
+      fail("binding-id", "$bindingId", "unchanged", error);
     }
     if (error instanceof WakeflowWindowHostBindingError && error.reason === "time") {
-      fail("time", "$binding");
+      fail("time", "$binding", "unchanged", error);
     }
     // 记录构造（编解码的一次构造解析）里任何一层的值失败都是写不出这份记录。
     if (
@@ -356,7 +367,7 @@ export async function createWakeflowWindowHostBindingInStore(
       error instanceof WakeflowWindowHostIdentityProfileError ||
       error instanceof PassiveOwnDataError
     ) {
-      fail("write", "$binding");
+      fail("write", "$binding", "unchanged", error);
     }
     throw error;
   }
@@ -373,12 +384,12 @@ export async function createWakeflowWindowHostBindingInStore(
   } catch (error: unknown) {
     if (error instanceof DurableAtomicFileWriteError) {
       if (error.reason === "stage-recovery-required") {
-        fail("recovery-required", "$binding");
+        fail("recovery-required", "$binding", "unchanged", error);
       }
       if (error.reason === "target-exists" || error.commitUncertain) {
-        fail("write", "$binding", "unknown");
+        fail("write", "$binding", "unknown", error);
       }
-      fail("write", "$binding");
+      fail("write", "$binding", "unchanged", error);
     }
     throw error;
   }

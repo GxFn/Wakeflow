@@ -280,8 +280,9 @@ export class WakeflowConfigError extends ModuleError<WakeflowConfigErrorReason> 
     reason: WakeflowConfigErrorReason,
     path: string,
     schemaVersion: number | null = null,
+    options?: ErrorOptions,
   ) {
-    super(reason, path);
+    super(reason, path, options);
     this.schemaVersion = schemaVersion;
   }
 }
@@ -290,8 +291,8 @@ export class WakeflowConfigError extends ModuleError<WakeflowConfigErrorReason> 
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:/u;
 
-function fail(reason: WakeflowConfigErrorReason, path: string): never {
-  throw new WakeflowConfigError(reason, path);
+function fail(reason: WakeflowConfigErrorReason, path: string, cause?: unknown): never {
+  throw new WakeflowConfigError(reason, path, null, cause === undefined ? undefined : { cause });
 }
 
 const validateWireConfig =
@@ -351,7 +352,7 @@ function parseIdentity<K extends ConfigIdentityKind>(
   try {
     return parseWakeflowDurableIdOfKind(value, kind, path);
   } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path);
+    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
     throw error;
   }
 }
@@ -367,7 +368,7 @@ function registerIdentity(
   try {
     uuid = parseWakeflowDurableId(value, path).uuid;
   } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path);
+    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
     throw error;
   }
   if (uuids.has(uuid)) fail("identifier-collision", path);
@@ -554,7 +555,7 @@ export function parseWakeflowConfig(value: unknown): WakeflowConfigModel {
   try {
     json = parseJsonValue(value, "$config");
   } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json-value", error.path);
+    if (error instanceof JsonValueError) fail("json-value", error.path, error);
     throw error;
   }
   // 是 Wakeflow 的配置、只是版本不是本制品读的那一版（open-items C7）：单独说出来，不混在 schema 失败里。

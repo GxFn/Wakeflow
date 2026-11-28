@@ -51,7 +51,7 @@ function admittedJsonValue(value: unknown, path: string): JsonValue {
     return parseJsonValue(value, path);
   } catch (error: unknown) {
     if (error instanceof JsonValueError) {
-      fail(error.reason, error.path);
+      fail(error.reason, error.path, error);
     }
     throw error;
   }
@@ -77,7 +77,7 @@ function encodeCanonicalText(text: string, path: string): Uint8Array {
   try {
     return encodeUtf8(text, path);
   } catch (error: unknown) {
-    if (error instanceof Utf8Error) fail("canonicalizer-failure", path);
+    if (error instanceof Utf8Error) fail("canonicalizer-failure", path, error);
     throw error;
   }
 }

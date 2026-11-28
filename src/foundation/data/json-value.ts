@@ -99,7 +99,7 @@ function readPassiveSnapshot<Result>(operation: () => Result): Result {
   } catch (error: unknown) {
     if (error instanceof PassiveOwnDataError) {
       const reason = PASSIVE_REASON_MAP[error.reason];
-      if (reason !== undefined) fail(reason, error.path);
+      if (reason !== undefined) fail(reason, error.path, error);
     }
     throw error;
   }

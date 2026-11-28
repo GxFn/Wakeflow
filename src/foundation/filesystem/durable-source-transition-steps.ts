@@ -69,21 +69,21 @@ export function sourceTransitionSteps<E extends Error>(
     inspectionReason?: "destination-inspection-failure" | "commit-uncertain",
   ): never {
     if (operation === "sync" && error.reason === "sync-failure") {
-      fail("durability-failure", errorPath);
+      fail("durability-failure", errorPath, error);
     }
     if (operation === "inspect" && error.reason === "target-inspection-failure") {
-      fail(inspectionReason ?? "destination-inspection-failure", errorPath);
+      fail(inspectionReason ?? "destination-inspection-failure", errorPath, error);
     }
     const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
-    if (refusal !== undefined) fail(refusal, errorPath);
+    if (refusal !== undefined) fail(refusal, errorPath, error);
     // 提交后的 inspect 与 sync 遇到父目录漂移时，不能读作干净的提交前拒绝。
     if (
       (operation === "inspect" && inspectionReason === "commit-uncertain") ||
       operation === "sync"
     ) {
-      fail("commit-uncertain", errorPath);
+      fail("commit-uncertain", errorPath, error);
     }
-    fail("parent-changed", errorPath);
+    fail("parent-changed", errorPath, error);
   }
 
   function openResourceParent(
@@ -142,6 +142,7 @@ export function sourceTransitionSteps<E extends Error>(
         new Failure(
           error.reason === "close-failure" ? "close-failure" : "parent-changed",
           errorPath,
+          { cause: error },
         ),
     );
   }
@@ -151,7 +152,7 @@ export function sourceTransitionSteps<E extends Error>(
   ): Promise<Readonly<FileNodeSnapshot>> {
     return translateExactResourceHandleError(
       () => source.assertPathCurrent(),
-      () => fail("source-changed", "$sourceResourcePath"),
+      (error) => fail("source-changed", "$sourceResourcePath", error),
     );
   }
 
@@ -160,14 +161,14 @@ export function sourceTransitionSteps<E extends Error>(
   ): Promise<Readonly<FileNodeSnapshot>> {
     return translateExactResourceHandleError(
       () => source.inspectOpenedNode(),
-      () => fail("commit-uncertain", "$destinationResourcePath"),
+      (error) => fail("commit-uncertain", "$destinationResourcePath", error),
     );
   }
 
   function closeSource(source: RootedExactResourceHandle): Promise<E | undefined> {
     return closeExactResourceHandle(
       source,
-      () => new Failure("close-failure", "$sourceResourcePath"),
+      (error) => new Failure("close-failure", "$sourceResourcePath", { cause: error }),
     );
   }
 

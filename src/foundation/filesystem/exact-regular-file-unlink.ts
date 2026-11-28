@@ -103,18 +103,18 @@ function mapParentHandleError(
   operation: "open" | "current" | "inspect" | "sync",
 ): never {
   if (operation === "sync" && error.reason === "sync-failure") {
-    fail("durability-failure", "$resourcePath");
+    fail("durability-failure", "$resourcePath", error);
   }
   if (operation === "inspect" && error.reason === "target-inspection-failure") {
-    fail("commit-uncertain", "$resourcePath");
+    fail("commit-uncertain", "$resourcePath", error);
   }
   // inspect 与 sync 只在 unlink 提交之后使用：此后的父目录漂移不能读作路径仍存在。
   if (operation === "inspect" || operation === "sync") {
-    fail("commit-uncertain", "$resourcePath");
+    fail("commit-uncertain", "$resourcePath", error);
   }
   const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
-  if (refusal !== undefined) fail(refusal, "$resourcePath");
-  fail("parent-changed", "$resourcePath");
+  if (refusal !== undefined) fail(refusal, "$resourcePath", error);
+  fail("parent-changed", "$resourcePath", error);
 }
 
 function openResourceParent(
@@ -161,6 +161,7 @@ function closeParent(
       new ExactRegularFileUnlinkError(
         error.reason === "close-failure" ? "close-failure" : "parent-changed",
         "$resourcePath",
+        { cause: error },
       ),
   );
 }
@@ -170,24 +171,24 @@ function mapExactSourceError(
   operation: "open" | "current" | "inspect-after-commit",
 ): never {
   if (operation === "inspect-after-commit") {
-    fail("commit-uncertain", "$resourcePath");
+    fail("commit-uncertain", "$resourcePath", error);
   }
-  if (operation === "current") fail("source-changed", "$resourcePath");
-  if (error.reason === "input") fail("input", "$resourcePath");
-  if (error.reason === "root-scope") fail("root-scope", "$resourcePath");
+  if (operation === "current") fail("source-changed", "$resourcePath", error);
+  if (error.reason === "input") fail("input", "$resourcePath", error);
+  if (error.reason === "root-scope") fail("root-scope", "$resourcePath", error);
   if (error.reason === "resource-not-found") {
-    fail("source-not-found", "$resourcePath");
+    fail("source-not-found", "$resourcePath", error);
   }
   if (error.reason === "resource-symlink") {
-    fail("source-symlink", "$resourcePath");
+    fail("source-symlink", "$resourcePath", error);
   }
   if (error.reason === "resource-kind") {
-    fail("source-not-file", "$resourcePath");
+    fail("source-not-file", "$resourcePath", error);
   }
   if (error.reason === "resource-open-failure") {
-    fail("source-open-failure", "$resourcePath");
+    fail("source-open-failure", "$resourcePath", error);
   }
-  fail("source-changed", "$resourcePath");
+  fail("source-changed", "$resourcePath", error);
 }
 
 function openExactSource(
@@ -225,7 +226,7 @@ function closeSource(
 ): Promise<ExactRegularFileUnlinkError | undefined> {
   return closeExactResourceHandle(
     source,
-    () => new ExactRegularFileUnlinkError("close-failure", "$resourcePath"),
+    (error) => new ExactRegularFileUnlinkError("close-failure", "$resourcePath", { cause: error }),
   );
 }
 

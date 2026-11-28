@@ -65,11 +65,12 @@ function mapParentError(
   operation: "open" | "current" | "sync",
 ): never {
   if (operation === "sync" && error.reason === "sync-failure") {
-    fail("durability-failure", "$resourcePath");
+    fail("durability-failure", "$resourcePath", error);
   }
   const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
-  if (refusal !== undefined) fail(refusal, refusal === "root-scope" ? "$root" : "$resourcePath");
-  fail("parent-changed", "$resourcePath");
+  if (refusal !== undefined)
+    fail(refusal, refusal === "root-scope" ? "$root" : "$resourcePath", error);
+  fail("parent-changed", "$resourcePath", error);
 }
 
 function openParent(
@@ -103,7 +104,8 @@ function closeParent(
 ): Promise<DurableRegularFileSettlementError | undefined> {
   return closeParentHandle(
     parent,
-    () => new DurableRegularFileSettlementError("close-failure", "$resourcePath"),
+    (error) =>
+      new DurableRegularFileSettlementError("close-failure", "$resourcePath", { cause: error }),
   );
 }
 
@@ -112,27 +114,27 @@ function mapResourceError(
   operation: "open" | "current" | "settled" | "sync",
 ): never {
   if (operation === "sync" && error.reason === "sync-failure") {
-    fail("durability-failure", "$resourcePath");
+    fail("durability-failure", "$resourcePath", error);
   }
   if (operation === "settled" || operation === "sync") {
-    fail("commit-uncertain", "$resourcePath");
+    fail("commit-uncertain", "$resourcePath", error);
   }
-  if (operation === "current") fail("resource-changed", "$resourcePath");
-  if (error.reason === "input") fail("input", "$resourcePath");
-  if (error.reason === "root-scope") fail("root-scope", "$root");
+  if (operation === "current") fail("resource-changed", "$resourcePath", error);
+  if (error.reason === "input") fail("input", "$resourcePath", error);
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
   if (error.reason === "resource-not-found") {
-    fail("resource-not-found", "$resourcePath");
+    fail("resource-not-found", "$resourcePath", error);
   }
   if (error.reason === "resource-symlink") {
-    fail("resource-symlink", "$resourcePath");
+    fail("resource-symlink", "$resourcePath", error);
   }
   if (error.reason === "resource-kind") {
-    fail("resource-not-file", "$resourcePath");
+    fail("resource-not-file", "$resourcePath", error);
   }
   if (error.reason === "resource-open-failure") {
-    fail("resource-open-failure", "$resourcePath");
+    fail("resource-open-failure", "$resourcePath", error);
   }
-  fail("resource-changed", "$resourcePath");
+  fail("resource-changed", "$resourcePath", error);
 }
 
 function openResource(
@@ -169,7 +171,8 @@ function closeResource(
 ): Promise<DurableRegularFileSettlementError | undefined> {
   return closeExactResourceHandle(
     resource,
-    () => new DurableRegularFileSettlementError("close-failure", "$resourcePath"),
+    (error) =>
+      new DurableRegularFileSettlementError("close-failure", "$resourcePath", { cause: error }),
   );
 }
 

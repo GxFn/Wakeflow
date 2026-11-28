@@ -360,7 +360,7 @@ export async function executeClaudeCodePortableSettingsOperation(
     }
   }
   if (primaryError !== undefined) throw primaryError;
-  if (closeError !== undefined) fail("close-failure", "$supportRoot");
+  if (closeError !== undefined) fail("close-failure", "$supportRoot", closeError);
   if (executed === undefined) fail("owner", "$execution");
   return Object.freeze({
     kind: "ClaudeCodePortableSettingsOperationExecutionResult",

@@ -443,7 +443,7 @@ function testEnvironmentOf(context: SliceContext) {
     return resolveDemandTestEnvironmentAuthority(context.authority.loaded);
   } catch (error: unknown) {
     if (error instanceof DemandPostAcceptanceRouteError) {
-      rejectWith(["test-environment-authority"], "$request.taskPackage");
+      rejectWith(["test-environment-authority"], "$request.taskPackage", error);
     }
     throw error;
   }

@@ -31,14 +31,14 @@ function mapParentHandleError(
   operation: "open" | "current" | "inspect" | "sync",
 ): never {
   if (operation === "sync" && error.reason === "sync-failure") {
-    fail("durability-failure", "$resourcePath");
+    fail("durability-failure", "$resourcePath", error);
   }
   if (operation === "inspect" && error.reason === "target-inspection-failure") {
-    fail("target-inspection-failure", "$resourcePath");
+    fail("target-inspection-failure", "$resourcePath", error);
   }
   const refusal = operation === "open" ? parentOpenRefusal(error) : undefined;
-  if (refusal !== undefined) fail(refusal, "$resourcePath");
-  fail("parent-changed", "$resourcePath");
+  if (refusal !== undefined) fail(refusal, "$resourcePath", error);
+  fail("parent-changed", "$resourcePath", error);
 }
 
 export function openDurableAtomicFileTargetParent(
@@ -95,6 +95,7 @@ export function closeDurableAtomicFileTargetParent(
       new DurableAtomicFileWriteError(
         error.reason === "close-failure" ? "close-failure" : "parent-changed",
         "$resourcePath",
+        { cause: error },
       ),
   );
 }

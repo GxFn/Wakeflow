@@ -124,13 +124,13 @@ export function mapWakeflowGitignoreRecompositionLockError(
   committed: boolean,
 ): never {
   if (committed) {
-    failWakeflowGitignoreRecomposition("commit-uncertain", "$resourcePath");
+    failWakeflowGitignoreRecomposition("commit-uncertain", "$resourcePath", error);
   }
   if (error.reason === "input") {
-    failWakeflowGitignoreRecomposition("input", error.path);
+    failWakeflowGitignoreRecomposition("input", error.path, error);
   }
   if (error.reason === "timeout") {
-    failWakeflowGitignoreRecomposition("lock-timeout", "$lock");
+    failWakeflowGitignoreRecomposition("lock-timeout", "$lock", error);
   }
-  failWakeflowGitignoreRecomposition("lock-unsafe", "$lock");
+  failWakeflowGitignoreRecomposition("lock-unsafe", "$lock", error);
 }

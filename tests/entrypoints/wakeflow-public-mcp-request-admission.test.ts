@@ -64,8 +64,9 @@ function schemaRefusal(path: string, schema: string) {
   return { code: "invalid-request", details: { schema }, path, reason: "schema", retryable: false };
 }
 
-function notJsonRefusal(path: string) {
-  return { code: "invalid-request", path, reason: "not-json", retryable: false };
+/** 被动解析失败的拒绝：`causeReason` 是解析器自己的原因（孤立代理项、非有限数）。 */
+function notJsonRefusal(path: string, causeReason: "lone-surrogate" | "non-finite-number") {
+  return { causeReason, code: "invalid-request", path, reason: "not-json", retryable: false };
 }
 
 /** 改动之前的注册方式：SDK 经这个提供者在回调之前跑请求 Schema（2026-11-27 之前的入口）。 */
@@ -122,6 +123,7 @@ test("wakeflow_status through the SDK: a valid call reaches the slice; Schema-in
 
   // A valid request is admitted and answered by the slice: an empty directory has no config.
   deepEqual(refusalOf(await call({ root })), {
+    causeCode: "ENOENT",
     causeReason: "source",
     code: "precondition-failed",
     path: "$request.root",
@@ -147,9 +149,12 @@ test("wakeflow_status through the SDK: a valid call reaches the slice; Schema-in
   // through the in-memory transport, which hands objects over by reference.
   deepEqual(
     refusalOf(await call({ root: `${root}${LONE_SURROGATE}` })),
-    notJsonRefusal("$request/root"),
+    notJsonRefusal("$request/root", "lone-surrogate"),
   );
-  deepEqual(refusalOf(await call({ root, detail: Number.NaN })), notJsonRefusal("$request/detail"));
+  deepEqual(
+    refusalOf(await call({ root, detail: Number.NaN })),
+    notJsonRefusal("$request/detail", "non-finite-number"),
+  );
 });
 
 test("wakeflow_maintain_workspace through the SDK: a valid preview is answered; Schema-invalid, extra-field, mismatched-body and non-JSON calls get the structured invalid-request refusal", async (t) => {
@@ -201,11 +206,11 @@ test("wakeflow_maintain_workspace through the SDK: a valid preview is answered; 
         request: { desiredConfig: { x: Number.NaN } },
       }),
     ),
-    notJsonRefusal("$request/request/desiredConfig/x"),
+    notJsonRefusal("$request/request/desiredConfig/x", "non-finite-number"),
   );
   deepEqual(
     refusalOf(await call({ ...reconcile, root: `${root}${LONE_SURROGATE}` })),
-    notJsonRefusal("$request/root"),
+    notJsonRefusal("$request/root", "lone-surrogate"),
   );
 });
 
@@ -330,14 +335,18 @@ test("non-JSON requests to the append shape and to the entry-level quick Demand 
         idempotencyKey: "admission-1",
         expectedStreamRevision: Number.NaN,
       },
-      notJsonRefusal("$request/expectedStreamRevision"),
+      notJsonRefusal("$request/expectedStreamRevision", "non-finite-number"),
     ],
     [
       "wakeflow_quick_demand",
       { root: `${root}${LONE_SURROGATE}`, mode: "preview" },
-      notJsonRefusal("$request/root"),
+      notJsonRefusal("$request/root", "lone-surrogate"),
     ],
-    ["wakeflow_quick_demand", { root, mode: Number.NaN }, notJsonRefusal("$request/mode")],
+    [
+      "wakeflow_quick_demand",
+      { root, mode: Number.NaN },
+      notJsonRefusal("$request/mode", "non-finite-number"),
+    ],
   ] as const;
   for (const [name, args, expected] of cases) {
     const envelope = envelopeOf(await client.callTool({ name, arguments: args }));

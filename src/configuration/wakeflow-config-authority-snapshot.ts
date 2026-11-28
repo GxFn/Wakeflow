@@ -106,8 +106,9 @@ export class WakeflowConfigAuthoritySnapshotError extends ModuleError<WakeflowCo
     reason: WakeflowConfigAuthoritySnapshotErrorReason,
     path: string,
     schemaVersion: number | null = null,
+    options?: ErrorOptions,
   ) {
-    super(reason, path);
+    super(reason, path, options);
     this.schemaVersion = schemaVersion;
   }
 }
@@ -133,30 +134,39 @@ export function failWakeflowConfigAuthority(
   failWakeflow("precondition-failed", "config-authority", path, { cause: error });
 }
 
-function fail(reason: WakeflowConfigAuthoritySnapshotErrorReason, path: string): never {
-  throw new WakeflowConfigAuthoritySnapshotError(reason, path);
+function fail(
+  reason: WakeflowConfigAuthoritySnapshotErrorReason,
+  path: string,
+  cause?: unknown,
+): never {
+  throw new WakeflowConfigAuthoritySnapshotError(
+    reason,
+    path,
+    null,
+    cause === undefined ? undefined : { cause },
+  );
 }
 
 function mapStableReadError(error: StableFileReadError): never {
-  if (error.reason === "input") fail("input", error.path);
-  if (error.reason === "root-scope") fail("root-scope", "$root");
-  if (error.reason === "source-changed") fail("source-changed", "$source");
-  fail("source", "$source");
+  if (error.reason === "input") fail("input", error.path, error);
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
+  if (error.reason === "source-changed") fail("source-changed", "$source", error);
+  fail("source", "$source", error);
 }
 
 function mapStrictTextError(error: StrictTextFileError): never {
   if (error.reason === "utf8" || error.reason === "bom") {
-    fail("encoding", "$source");
+    fail("encoding", "$source", error);
   }
-  fail("representation", "$source");
+  fail("representation", "$source", error);
 }
 
 function mapDeterministicJsonError(error: DeterministicJsonDocumentError): never {
-  if (error.reason === "json-syntax") fail("json", "$document");
+  if (error.reason === "json-syntax") fail("json", "$document", error);
   if (error.reason === "non-deterministic") {
-    fail("representation", "$document");
+    fail("representation", "$document", error);
   }
-  fail("config", error.path);
+  fail("config", error.path, error);
 }
 
 async function readConfigSource(
@@ -207,7 +217,7 @@ async function resourceExists(
   try {
     return (await root.inspectResourceOrNull(resourcePath, "$source")) !== null;
   } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) fail("root-scope", "$root");
+    if (error instanceof RootedDirectoryError) fail("root-scope", "$root", error);
     throw error;
   }
 }
@@ -217,8 +227,8 @@ function assertSourcePolicy(node: Readonly<FileNodeSnapshot>): void {
   if (typeof process.geteuid === "function") {
     try {
       currentUserId = BigInt(process.geteuid());
-    } catch {
-      fail("source-policy", "$source");
+    } catch (error: unknown) {
+      fail("source-policy", "$source", error);
     }
   }
   if (
@@ -240,9 +250,10 @@ function parseConfigModel(value: unknown): WakeflowConfigModel {
           "config-version",
           error.path,
           error.schemaVersion,
+          { cause: error },
         );
       }
-      fail("config", error.path);
+      fail("config", error.path, error);
     }
     throw error;
   }
@@ -256,8 +267,8 @@ async function validatePlacements(
     return await validateWakeflowConfigRootPlacements(root, model);
   } catch (error: unknown) {
     if (error instanceof WakeflowConfigRootPlacementError) {
-      if (error.reason === "root-scope") fail("root-scope", "$root");
-      fail("placement", error.path);
+      if (error.reason === "root-scope") fail("root-scope", "$root", error);
+      fail("placement", error.path, error);
     }
     throw error;
   }
@@ -314,7 +325,9 @@ function mapLoadFailure(error: unknown): never {
     error instanceof OperationAbortedError
   )
     throw error;
-  throw new WakeflowConfigAuthoritySnapshotError("load-failure", "$snapshot");
+  throw new WakeflowConfigAuthoritySnapshotError("load-failure", "$snapshot", null, {
+    cause: error,
+  });
 }
 
 /** 从已经打开的 Workspace 根目录读取并构造完整的 配置权威快照。 */

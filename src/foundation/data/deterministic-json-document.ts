@@ -47,7 +47,7 @@ function admitJsonValue(value: unknown, path: string): JsonValue {
   try {
     return parseJsonValue(value, path);
   } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail(error.reason, error.path);
+    if (error instanceof JsonValueError) fail(error.reason, error.path, error);
     throw error;
   }
 }

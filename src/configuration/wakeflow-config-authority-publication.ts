@@ -77,15 +77,15 @@ function renderModelBytes(model: WakeflowConfigModel): Uint8Array {
 
 function mapAtomicWriteError(error: DurableAtomicFileWriteError): never {
   if (error.reason === "target-exists") {
-    fail("target-exists", "$resourcePath");
+    fail("target-exists", "$resourcePath", error);
   }
-  if (error.reason === "input") fail("input", error.path);
-  if (error.reason === "capacity") fail("capacity", "$config");
+  if (error.reason === "input") fail("input", error.path, error);
+  if (error.reason === "capacity") fail("capacity", "$config", error);
   if (error.reason === "root-scope" || error.reason === "parent-changed") {
-    fail("root-scope", "$root");
+    fail("root-scope", "$root", error);
   }
-  if (error.commitUncertain) fail("commit-uncertain", "$resourcePath");
-  fail("publication-failure", "$resourcePath");
+  if (error.commitUncertain) fail("commit-uncertain", "$resourcePath", error);
+  fail("publication-failure", "$resourcePath", error);
 }
 
 async function publishBytes(

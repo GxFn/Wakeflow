@@ -428,7 +428,7 @@ async function withSurfaceRoot<T>(
     closeError = error;
   }
   if (result === undefined) throw primaryError;
-  if (closeError !== undefined) fail("close-failure", "$supportRoot");
+  if (closeError !== undefined) fail("close-failure", "$supportRoot", closeError);
   return result.value;
 }
 

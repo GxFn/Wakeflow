@@ -141,17 +141,17 @@ function assertPrivateFile(node: Readonly<FileNodeSnapshot>, mode: number, path:
 }
 
 function mapDirectoryError(error: StableDirectoryReadError): never {
-  if (error.reason === "root-scope") fail("root-scope", "$root");
-  if (error.reason === "not-found") fail("not-found", "$record");
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
+  if (error.reason === "not-found") fail("not-found", "$record", error);
   if (error.reason === "source-changed" || error.reason === "expectation-changed") {
-    fail("source-changed", "$record");
+    fail("source-changed", "$record", error);
   }
   if (
     error.reason === "symlink" ||
     error.reason === "not-directory" ||
     error.reason === "too-many-entries"
   ) {
-    fail("record", "$record");
+    fail("record", "$record", error);
   }
   fail("operation-failure", "$record", error);
 }
@@ -218,14 +218,14 @@ function sameDirectoryRead(
 
 function mapManifestReadError(error: unknown): never {
   if (error instanceof StableFileReadError) {
-    if (error.reason === "root-scope") fail("root-scope", "$root");
+    if (error.reason === "root-scope") fail("root-scope", "$root", error);
     if (error.reason === "source-changed" || error.reason === "expectation-changed") {
-      fail("source-changed", "$record/manifest");
+      fail("source-changed", "$record/manifest", error);
     }
-    fail("manifest", "$record/manifest");
+    fail("manifest", "$record/manifest", error);
   }
   if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
-    fail("manifest", "$record/manifest");
+    fail("manifest", "$record/manifest", error);
   }
   throw error;
 }
@@ -352,13 +352,13 @@ function memberDescriptor(
 }
 
 function mapMemberReadError(error: StableFileReadError): never {
-  if (error.reason === "root-scope") fail("root-scope", "$root");
-  if (error.reason === "too-large") fail("capacity", "$member");
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
+  if (error.reason === "too-large") fail("capacity", "$member", error);
   if (error.reason === "source-changed" || error.reason === "expectation-changed") {
-    fail("source-changed", "$member");
+    fail("source-changed", "$member", error);
   }
   if (error.reason === "not-found" || error.reason === "symlink" || error.reason === "not-file") {
-    fail("content-mismatch", "$member");
+    fail("content-mismatch", "$member", error);
   }
   fail("operation-failure", "$member", error);
 }

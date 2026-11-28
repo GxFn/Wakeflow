@@ -100,22 +100,22 @@ function relativeResourcePath(ancestor: string, target: string) {
 }
 
 function mapMaterializationError(error: DurableDirectoryMaterializationError): never {
-  if (error.reason === "input") fail("input", error.path);
+  if (error.reason === "input") fail("input", error.path, error);
   if (error.reason === "target-symlink" || error.reason === "parent-symlink") {
-    fail("symlink", "$absolutePath");
+    fail("symlink", "$absolutePath", error);
   }
   if (error.reason === "target-not-directory" || error.reason === "parent-not-directory") {
-    fail("not-directory", "$absolutePath");
+    fail("not-directory", "$absolutePath", error);
   }
-  if (error.reason === "close-failure") fail("close-failure", "$root");
+  if (error.reason === "close-failure") fail("close-failure", "$root", error);
   if (
     error.reason === "root-scope" ||
     error.reason === "parent-changed" ||
     error.reason === "path-changed"
   ) {
-    fail("path-changed", "$absolutePath");
+    fail("path-changed", "$absolutePath", error);
   }
-  fail("materialization", "$absolutePath");
+  fail("materialization", "$absolutePath", error);
 }
 
 /**
@@ -156,7 +156,7 @@ async function materializeUnderAncestor(
     }
     throw primaryError;
   }
-  if (closeError !== undefined) fail("close-failure", "$root");
+  if (closeError !== undefined) fail("close-failure", "$root", closeError);
   if (materialized === undefined) fail("materialization", "$absolutePath");
   return materialized;
 }

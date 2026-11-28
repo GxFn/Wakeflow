@@ -480,7 +480,10 @@ export async function sealDemandArchive(
         signal,
       );
       if (raced === null)
-        fail("concurrency-conflict", "archive-raced", "$archive", { retryable: true });
+        fail("concurrency-conflict", "archive-raced", "$archive", {
+          cause: error,
+          retryable: true,
+        });
       return raced;
     }
   } catch (error: unknown) {

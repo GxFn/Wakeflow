@@ -118,10 +118,10 @@ async function journalNodeOrNull(
 function mapReadError(error: unknown): never {
   if (error instanceof StableFileReadError) {
     if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
-      fail("root-scope", "$root");
+      fail("root-scope", "$root", error);
     }
-    if (error.reason === "too-large") fail("capacity", "$transaction");
-    fail("conflict", "$transaction");
+    if (error.reason === "too-large") fail("capacity", "$transaction", error);
+    fail("conflict", "$transaction", error);
   }
   throw error;
 }
@@ -196,13 +196,13 @@ export async function requireCurrentManagedEvidencePublicationTransaction(
 }
 
 function mapCreateError(error: DurableAtomicFileWriteError): never {
-  if (error.reason === "root-scope") fail("root-scope", "$root");
-  if (error.reason === "capacity") fail("capacity", "$transaction");
+  if (error.reason === "root-scope") fail("root-scope", "$root", error);
+  if (error.reason === "capacity") fail("capacity", "$transaction", error);
   if (error.reason === "target-exists") {
-    fail("transaction-exists", "$transaction");
+    fail("transaction-exists", "$transaction", error);
   }
   if (error.commitUncertain || error.reason === "stage-recovery-required") {
-    fail("recovery-required", "$transaction");
+    fail("recovery-required", "$transaction", error);
   }
   fail("operation-failure", "$transaction", error);
 }

@@ -13,7 +13,12 @@ import { readNodeSystemErrorCode } from "../foundation/node/node-system-error.js
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { decodeUtf8 } from "../foundation/text/utf8.js";
-import { isWakeflowError, type WakeflowErrorPublicDetails } from "./error.js";
+import {
+  CAUSE_CHAIN_MAXIMUM_DEPTH,
+  isInspectableErrorValue,
+  isWakeflowError,
+  type WakeflowErrorPublicDetails,
+} from "./error.js";
 import { WAKEFLOW_INCIDENTS_ROOT_REF, WAKEFLOW_LOCAL_RUNTIME_ROOT_REF } from "./layout.js";
 
 /**
@@ -75,7 +80,6 @@ export interface WakeflowIncidentOptions {
 
 /** 目录里最多保留的记录数；超出时按文件名（UTC 时间前缀）退役最旧的。 */
 export const WAKEFLOW_INCIDENT_RETENTION = 50;
-const CHAIN_MAXIMUM_DEPTH = 8;
 const RECORD_MAXIMUM_BYTES = 64 * 1024;
 const LISTING_MAXIMUM_ENTRIES = 1024;
 const TOKEN_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/u;
@@ -183,10 +187,10 @@ function innermostFrames(error: unknown): readonly string[] {
   let current: unknown = error;
   for (
     let depth = 0;
-    depth < CHAIN_MAXIMUM_DEPTH && typeof current === "object" && current !== null;
+    depth < CAUSE_CHAIN_MAXIMUM_DEPTH && typeof current === "object" && current !== null;
     depth += 1
   ) {
-    const stack = ownText(current, "stack");
+    const stack = isInspectableErrorValue(current) ? ownText(current, "stack") : undefined;
     if (stack !== undefined) {
       const described = describeIncidentFrames(stack);
       if (described.length > 0) frames = described;
@@ -203,6 +207,8 @@ function present<Key extends string>(key: Key, value: string | undefined | null)
 
 /** 链上一层的事实：错误名、短记号形式的 code 与 reason、errno、错误自己说出的位置，以及脱敏后的消息。 */
 function describeLink(current: object): Readonly<WakeflowIncidentCauseLink> {
+  // Proxy 那一层什么也不读（读它会执行陷阱，可能抛错，记录就写不成了）：只记下这里有一层。
+  if (!isInspectableErrorValue(current)) return Object.freeze({ name: "object" });
   const name = ownToken(current, "name") ?? (current instanceof Error ? current.name : "object");
   const path = ownText(current, "path");
   return Object.freeze({
@@ -224,13 +230,17 @@ function causeOf(current: object): unknown {
   }
 }
 
-/** cause 链上每一层的事实（至多八层）；原始消息与栈从不进入。 */
+/** cause 链上每一层的事实（至多十六层）；原始消息与栈从不进入。 */
 export function describeIncidentChain(
   error: unknown,
 ): readonly Readonly<WakeflowIncidentCauseLink>[] {
   const chain: Readonly<WakeflowIncidentCauseLink>[] = [];
   let current: unknown = error;
-  while (chain.length < CHAIN_MAXIMUM_DEPTH && typeof current === "object" && current !== null) {
+  while (
+    chain.length < CAUSE_CHAIN_MAXIMUM_DEPTH &&
+    typeof current === "object" &&
+    current !== null
+  ) {
     chain.push(describeLink(current));
     current = causeOf(current);
   }

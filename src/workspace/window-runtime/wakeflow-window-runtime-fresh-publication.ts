@@ -168,7 +168,7 @@ async function ensureDirectory(
         });
       } catch (createError: unknown) {
         if (createError instanceof DurableDirectoryMaterializationError) {
-          fail("operation-failure", `$layout/${resourcePath}`, error);
+          fail("operation-failure", `$layout/${resourcePath}`, createError);
         }
         throw createError;
       }

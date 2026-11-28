@@ -92,7 +92,7 @@ function parseUuidComponent(value: unknown, path: string): UuidV4 {
   try {
     return parseUuidV4(value, path);
   } catch (error: unknown) {
-    if (error instanceof UuidV4Error) fail("uuid-format", path);
+    if (error instanceof UuidV4Error) fail("uuid-format", path, error);
     throw error;
   }
 }

@@ -342,7 +342,7 @@ function admitOperation(request: ExecuteWakeflowHostMaintenanceOperationRequest)
 }
 
 function mapExecutionError(error: unknown): never {
-  if (isWakeflowError(error)) fail("effect", "$projection");
+  if (isWakeflowError(error)) fail("effect", "$projection", error);
   throw error;
 }
 

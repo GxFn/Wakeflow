@@ -1888,7 +1888,7 @@ function normalizeOutcomeAttempt(attempt: OutcomeAttempt): OutcomeAttempt {
     bytes = encodeCanonicalJson(attempt.sendReturn, "$request.attempt.sendReturn");
   } catch (error: unknown) {
     if (error instanceof CanonicalJsonError) {
-      rejectWith(["send-return-invalid"], "$request.attempt.sendReturn");
+      rejectWith(["send-return-invalid"], "$request.attempt.sendReturn", error);
     }
     throw error;
   }

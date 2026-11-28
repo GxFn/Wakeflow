@@ -271,8 +271,8 @@ async function closeParent(
   try {
     await parent.close();
     return undefined;
-  } catch {
-    return new DurableFileCandidateError("close-failure", "$candidate");
+  } catch (error: unknown) {
+    return new DurableFileCandidateError("close-failure", "$candidate", { cause: error });
   }
 }
 
@@ -430,15 +430,17 @@ async function performCreate(
       primaryError =
         error instanceof DurableFileCandidateError
           ? error
-          : new DurableFileCandidateError("cleanup-failure", "$candidate");
+          : new DurableFileCandidateError("cleanup-failure", "$candidate", { cause: error });
     }
   }
   if (handle !== undefined) {
     try {
       await handle.close();
-    } catch {
+    } catch (error: unknown) {
       if (primaryError === undefined) {
-        primaryError = new DurableFileCandidateError("close-failure", "$candidate");
+        primaryError = new DurableFileCandidateError("close-failure", "$candidate", {
+          cause: error,
+        });
       }
     }
   }

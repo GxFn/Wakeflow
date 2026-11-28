@@ -507,7 +507,7 @@ function parsePodWorktreeReceipt(value: unknown, path = "$receipt"): Readonly<Po
     observedAt = parseUtcInstant(record.observedAt, `${path}/observedAt`);
   } catch (error: unknown) {
     if (error instanceof UtcInstantError) {
-      fail("invalid-request", "receipt-time", `${path}/observedAt`);
+      fail("invalid-request", "receipt-time", `${path}/observedAt`, { cause: error });
     }
     throw error;
   }
@@ -516,7 +516,7 @@ function parsePodWorktreeReceipt(value: unknown, path = "$receipt"): Readonly<Po
     receiptDigest = parseSha256Digest(record.receiptDigest, `${path}/receiptDigest`);
   } catch (error: unknown) {
     if (error instanceof Sha256Error) {
-      fail("invalid-request", "receipt-digest", `${path}/receiptDigest`);
+      fail("invalid-request", "receipt-digest", `${path}/receiptDigest`, { cause: error });
     }
     throw error;
   }

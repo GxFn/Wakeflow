@@ -470,9 +470,9 @@ export async function readDemandResultReviewSnapshot(
     );
   } catch (error: unknown) {
     if (error instanceof DemandEventSourcingRepositoryError) {
-      if (error.reason === "input") fail("input", "$eventStream");
+      if (error.reason === "input") fail("input", "$eventStream", error);
       if (error.reason === "stream" || error.reason === "not-found") {
-        fail("stream", "$eventStream");
+        fail("stream", "$eventStream", error);
       }
       fail("operation-failure", "$eventStream", error);
     }

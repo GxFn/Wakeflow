@@ -1,3 +1,8 @@
+/**
+ * 1 级（组件）：Config 权威记录的首次发布模块在一次性根上的真实读写——0644 原子创建并由 Snapshot 回读闭合、
+ * 只在目标不存在时创建、位置不合或超限或取消时零效果。只调用单个模块，不经维护事务，所以低于 configuration
+ * 目录缺省的 2 级。
+ */
 import { equal, rejects } from "node:assert/strict";
 import {
   existsSync,
@@ -23,6 +28,7 @@ import {
   type WakeflowConfigAuthorityPublicationErrorReason,
 } from "../../src/configuration/wakeflow-config-authority-publication.js";
 import { renderWakeflowConfig } from "../../src/configuration/wakeflow-config-document.js";
+import { ModuleError } from "../../src/foundation/error/module-error.js";
 import { sameFileNodeSnapshot } from "../../src/foundation/filesystem/file-node-snapshot.js";
 import { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../src/foundation/node/abort-signal.js";
@@ -147,9 +153,10 @@ test("Config authority publication 在位置不合、超限或取消时保持零
   try {
     const value = createMinimalWakeflowConfig();
     (value.storage as Record<string, unknown>).ledgerRoot = ".wakeflow-active";
-    await expectPublicationError(
+    // 位置准入由根位置模块自己拒绝（发布模块不再改名；在维护事务里它记为 step 失败），发布之前停下。
+    await rejects(
       () => publishWakeflowConfigAuthority(placementRoot, parseWakeflowConfig(value)),
-      "placement",
+      (error: unknown) => error instanceof ModuleError,
     );
     equal(existsSync(placementFixture.configPath), false);
   } finally {

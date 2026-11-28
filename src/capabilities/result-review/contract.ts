@@ -10,10 +10,7 @@ import {
   WAKEFLOW_TARGET_RESULT_IMPORT_REQUEST_SCHEMA,
   type WakeflowTargetResultImportRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-target-result-import-request.generated.js";
-import {
-  WAKEFLOW_TARGET_RESULT_IMPORT_RESULT_SCHEMA,
-  type WakeflowTargetResultImportResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-target-result-import-result.generated.js";
+import { WAKEFLOW_TARGET_RESULT_IMPORT_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-target-result-import-result.generated.js";
 import {
   WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_REQUEST_SCHEMA,
   type WakeflowTargetResultReviewInspectionRequestV1,
@@ -23,10 +20,7 @@ import {
   WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA,
   type WakeflowTestReviewDecisionRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-test-review-decision-request.generated.js";
-import {
-  WAKEFLOW_TEST_REVIEW_DECISION_RESULT_SCHEMA,
-  type WakeflowTestReviewDecisionResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-test-review-decision-result.generated.js";
+import { WAKEFLOW_TEST_REVIEW_DECISION_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-test-review-decision-result.generated.js";
 import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
@@ -42,7 +36,6 @@ import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 export const WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION = 1 as const;
 
 export type TargetResultImportRequest = Readonly<WakeflowTargetResultImportRequestV1>;
-export type TargetResultImportResult = Readonly<WakeflowTargetResultImportResultV1>;
 export type TargetResultReviewInspectionRequest =
   Readonly<WakeflowTargetResultReviewInspectionRequestV1>;
 export type ImplementationReviewDecisionRequest =
@@ -50,7 +43,6 @@ export type ImplementationReviewDecisionRequest =
 export type ImplementationReviewDecisionResult =
   Readonly<WakeflowImplementationReviewDecisionResultV1>;
 export type TestReviewDecisionRequest = Readonly<WakeflowTestReviewDecisionRequestV1>;
-export type TestReviewDecisionResult = Readonly<WakeflowTestReviewDecisionResultV1>;
 
 /** 本切片四个工具的合同；登记在 `tool.ts`，请求与结果的类型从两份 Schema 推出。 */
 export const IMPORT_TARGET_RESULT_CONTRACT = wakeflowToolContract({

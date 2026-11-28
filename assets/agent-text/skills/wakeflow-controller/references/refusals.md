@@ -14,26 +14,21 @@ and `unexpected` are failures, not refusals - the skill's rule for them applies.
 
 A revision, a claim, a binding or a lock is no longer what the request assumed. Do not resend the same call. Read again - `wakeflow_status` (with the Demand id), or the tool's own inspect or preview - take the new revision, digest or generation from that result, and decide whether the call is still wanted. `retryable: true` marks the transient ones (a writer or a lock was busy): after reading status once, the same call may be repeated.
 
-- **delivery**: `stream-revision`
 - **demand**: `archive-raced`, `payload-changed`, `publication`, `stream-advanced`, `stream-revision`
 - **endpoint**: `binding-changed`, `binding-lock`, `claim-changed`
 - **evidence**: `demand-root-read-source-changed`, `evidence-lock-<reason>`
-- **governance**: `claim-state-changed`, `claim-state-exists`, `claim-state-lock-<reason>`, `pod-lock-<reason>`
+- **governance**: `claim-state-changed`, `claim-state-exists`, `claim-state-lock-<reason>`, `pod-lock-<reason>`, `stream-revision`
 - **kernel**: `maintenance-busy`, `operation-scope-<reason>`
 - **pod**: `config`
 - **requirement**: `claim-state-drift`, `ledger-lock`
-- **result-review**: `stream-revision`
-- **tasking**: `stream-revision`
 - **workspace**: `maintenance-gate`
 
 ## `idempotency-mismatch` - this idempotency key already belongs to a different request
 
 If you are retrying a call whose response was lost, resend the original request unchanged with the same key - it replays the stored outcome and writes nothing. If you rebuilt the request from memory and a field differs, do not repair it with a new key: a new key is a second write. Read the stored outcome first (status, or the tool's inspect) and use a new key only for an operation that is new.
 
-- **delivery**: `request-digest`
 - **demand**: `request-digest`
-- **result-review**: `request-digest`
-- **tasking**: `request-digest`
+- **governance**: `request-digest`
 
 ## `precondition-failed` - the workspace state does not allow this now
 
@@ -41,18 +36,18 @@ The reason names the condition; `path` names the request field or the state it c
 
 - **application**: `board-unavailable`
 - **configuration**: `config-authority`, `config-version-unsupported`, `ledger-root`, `ledger-root-alias`, `ledger-root-missing`
-- **delivery**: `binding-changed`, `callback-phase`, `commit-empty`, `commit-kind`, `decision-rejected`, `fence-mismatch`, `observation-file-content`, `outcome-missing`, `record`, `remediation-history`, `remediation-phase`, `requirement-record`, `requirement-record-drift`, `rerun-decision`, `rerun-history`, `rerun-phase`, `result-missing`, `rework-decision`, `rework-history`, `rework-phase`, `target-work-type`, `task-package-missing`
+- **delivery**: `binding-changed`, `callback-phase`, `fence-mismatch`, `observation-file-content`, `outcome-missing`, `record`, `remediation-history`, `remediation-phase`, `requirement-record`, `requirement-record-drift`, `rerun-decision`, `rerun-history`, `rerun-phase`, `result-missing`, `rework-decision`, `rework-history`, `rework-phase`, `target-work-type`, `task-package-missing`
 - **demand**: `archive-conflict`, `archive-manifest-digest`, `archive-manifest-missing`, `archive-manifest-schema`, `archive-outcome:<outcome>`, `archive-payload-drift`, `command`, `completion`, `completion-route`, `creation-abandoned`, `decision-rejected`, `demand-authority`, `demand-root-absent`, `demand-root-drift`, `demand-root-not-directory`, `demand-root-special-node`, `journal-action:<action>`, `package-authority`, `package-claim:<status>`, `package-record-absent`, `pod-unknown`, `publication`, `terminal-commit-mismatch`, `transaction`
 - **endpoint**: `binding-drift`, `claim-active`, `claim-drift`, `claim-held`, `closure-blocked`, `handle-changed`, `handle-conflict`, `handle-unchanged`, `hook-evidence-missing`, `launch-intent-drift`, `locator-provider`, `observation-file-content`, `registered-at-not-monotonic`, `relocate-not-applicable`, `worktree-occupied`, `worktree-outside-workspace`, `worktree-repository-unavailable`
 - **entrypoints**: `plan-drift`, `runtime-artifact-outdated`, `runtime-artifact-unavailable`, `tool-not-for-role`
 - **evidence**: `capacity`, `config-authority`, `demand-authority`, `evidence-commit-missing`, `evidence-publication`, `source-changed`, `source-missing`, `source-root`, `source-type`
-- **governance**: `archive-manifest`, `claim-<transition>-from-<status>`, `claim-archive-without-claim`, `claim-drift`, `claim-reclaim-other-demand`, `claim-state-chain`, `commit-id-conflict`, `config-authority`, `config-stale`, `coverage-reference-drift`, `coverage-task-package-missing`, `demand-authority`, `event-id-conflict`, `idempotency-key-conflict`, `index-anchor`, `pod-busy`, `pod-lifecycle-residue`, `pod-publication-residue`, `recovery-demand-identity`, `recovery-plan-drift`, `requirement-member-drift`, `requirement-member-missing`, `requirement-record-drift`, `window-claimed`, `worktree-receipt`
+- **governance**: `archive-manifest`, `claim-<transition>-from-<status>`, `claim-archive-without-claim`, `claim-drift`, `claim-reclaim-other-demand`, `claim-state-chain`, `commit-id-conflict`, `commit-kind`, `config-authority`, `config-stale`, `coverage-reference-drift`, `coverage-task-package-missing`, `decision-rejected`, `demand-authority`, `event-id-conflict`, `idempotency-key-conflict`, `index-anchor`, `pod-busy`, `pod-lifecycle-residue`, `pod-publication-residue`, `recovery-demand-identity`, `recovery-plan-drift`, `requirement-member-drift`, `requirement-member-missing`, `requirement-record-drift`, `window-claimed`, `worktree-receipt`
 - **kernel**: `active-layout-exists`, `active-layout-node-policy`, `active-layout-not-current`, `config-authority`, `maintenance-recovery-required`, `observation-conflict`, `observation-file-<reason>`, `observation-file-content`, `observation-file-digest`, `operation-scope-expired`, `operation-scope-missing`, `operation-scope-promotion`, `operation-scope-root-mismatch`, `plan-blocked`, `plan-drift`, `writer-protocol-unsupported`
 - **observation**: `demand-<issue>`, `demands-unavailable`
 - **pod**: `config`, `plan-drift`
 - **requirement**: `design-surface-alias`, `design-surface-root`, `plan-drift`, `record-conflict`
-- **result-review**: `binding-changed`, `commit-empty`, `commit-kind`, `controller-authority`, `decision-rejected`, `delivery-host`, `fence-mismatch`, `lifecycle-<lifecycle>`, `outcome-missing`, `outcome-rejected`, `pod-unknown`, `record`, `review-unit-stale`, `task-package-missing`, `work-type`, `worktree-branch-required`
-- **tasking**: `authority-reference-unknown`, `commit-not-planning`, `decision-rejected`, `requirement-member-drift`, `requirement-member-missing`, `requirement-record`, `requirement-record-drift`, `research-demand-has-no-implementation`
+- **result-review**: `binding-changed`, `commit-kind`, `controller-authority`, `delivery-host`, `fence-mismatch`, `lifecycle-<lifecycle>`, `outcome-missing`, `outcome-rejected`, `pod-unknown`, `record`, `review-unit-stale`, `task-package-missing`, `work-type`, `worktree-branch-required`
+- **tasking**: `authority-reference-unknown`, `requirement-member-drift`, `requirement-member-missing`, `requirement-record`, `requirement-record-drift`, `research-demand-has-no-implementation`
 - **workspace**: `binding-host`, `binding-missing`, `binding-store`, `launch-intent`, `plan-stale`, `window-unknown`, `worktree-receipt-missing`, `worktree-receipt-stale`
 
 ## `root-invalid` - a directory Wakeflow must hold is not where or what it should be

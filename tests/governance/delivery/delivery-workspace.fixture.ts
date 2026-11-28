@@ -1,9 +1,7 @@
 import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
-import type {
-  PrepareDeliveryResult,
-  RecordDeliveryOutcomeResult,
-} from "../../../src/capabilities/delivery/contract.js";
+import type { PrepareDeliveryResult } from "../../../src/capabilities/delivery/contract.js";
+import type { WakeflowRecordDeliveryOutcomeResultV1 as RecordDeliveryOutcomeResult } from "../../../src/contracts/generated/entrypoints/wakeflow-record-delivery-outcome-result.generated.js";
 import {
   PREPARE_DELIVERY_TOOL,
   RECORD_DELIVERY_OUTCOME_TOOL,

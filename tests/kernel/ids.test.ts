@@ -6,7 +6,6 @@ import {
   deriveDemandCommitId,
   deriveDurableId,
   deterministicUuidV4,
-  parseIdempotencyKey,
 } from "../../src/kernel/ids.js";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -40,18 +39,4 @@ test("typed durable id 与 commitId 由种类、命名空间和片段派生", ()
   equal(commitId.startsWith("demand-event-commit_"), true);
   equal(commitId, deriveDemandCommitId("demand-x", "key-1"));
   notEqual(commitId, deriveDemandCommitId("demand-x", "key-2"));
-});
-
-test("幂等键只接受短的 URL 安全标识", () => {
-  equal(parseIdempotencyKey("plan-1"), "plan-1");
-  equal(parseIdempotencyKey("a.b:c_d"), "a.b:c_d");
-  for (const bad of ["", "bad key", "x".repeat(129), 42, null, "汉字"]) {
-    throws(
-      () => parseIdempotencyKey(bad, "$request.idempotencyKey"),
-      (error: unknown) =>
-        isWakeflowError(error) &&
-        error.code === "invalid-request" &&
-        error.path === "$request.idempotencyKey",
-    );
-  }
 });

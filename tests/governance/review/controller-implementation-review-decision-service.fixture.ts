@@ -5,9 +5,9 @@ import {
   IMPLEMENTATION_REVIEW_DECISION_CONTRACT,
   type ImplementationReviewDecisionRequest,
   type ImplementationReviewDecisionResult,
-  type TargetResultImportResult,
   type TargetResultReviewInspectionRequest,
 } from "../../../src/capabilities/result-review/contract.js";
+import type { WakeflowTargetResultImportResultV1 as TargetResultImportResult } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-import-result.generated.js";
 import type { WakeflowTargetResultReviewInspectionResultV1 as TargetResultReviewInspectionResult } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js";
 import {
   IMPLEMENTATION_REVIEW_DECISION_TOOL,

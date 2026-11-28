@@ -10,18 +10,12 @@ import {
   WAKEFLOW_REARM_DELIVERY_REQUEST_SCHEMA,
   type WakeflowRearmDeliveryRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-rearm-delivery-request.generated.js";
-import {
-  WAKEFLOW_REARM_DELIVERY_RESULT_SCHEMA,
-  type WakeflowRearmDeliveryResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-rearm-delivery-result.generated.js";
+import { WAKEFLOW_REARM_DELIVERY_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-rearm-delivery-result.generated.js";
 import {
   WAKEFLOW_RECORD_DELIVERY_OUTCOME_REQUEST_SCHEMA,
   type WakeflowRecordDeliveryOutcomeRequestV1,
 } from "../../contracts/generated/entrypoints/wakeflow-record-delivery-outcome-request.generated.js";
-import {
-  WAKEFLOW_RECORD_DELIVERY_OUTCOME_RESULT_SCHEMA,
-  type WakeflowRecordDeliveryOutcomeResultV1,
-} from "../../contracts/generated/entrypoints/wakeflow-record-delivery-outcome-result.generated.js";
+import { WAKEFLOW_RECORD_DELIVERY_OUTCOME_RESULT_SCHEMA } from "../../contracts/generated/entrypoints/wakeflow-record-delivery-outcome-result.generated.js";
 import { wakeflowToolContract } from "../../kernel/tool-registry.js";
 
 /**
@@ -37,9 +31,7 @@ export const WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION = 1 as const;
 export type PrepareDeliveryRequest = Readonly<WakeflowPrepareDeliveryRequestV1>;
 export type PrepareDeliveryResult = Readonly<WakeflowPrepareDeliveryResultV1>;
 export type RecordDeliveryOutcomeRequest = Readonly<WakeflowRecordDeliveryOutcomeRequestV1>;
-export type RecordDeliveryOutcomeResult = Readonly<WakeflowRecordDeliveryOutcomeResultV1>;
 export type RearmDeliveryRequest = Readonly<WakeflowRearmDeliveryRequestV1>;
-export type RearmDeliveryResult = Readonly<WakeflowRearmDeliveryResultV1>;
 
 /** 本切片三个工具的合同；登记在 `tool.ts`，请求与结果的类型从两份 Schema 推出。 */
 export const PREPARE_DELIVERY_CONTRACT = wakeflowToolContract({

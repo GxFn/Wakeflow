@@ -1,10 +1,10 @@
 import {
   TEST_REVIEW_DECISION_CONTRACT,
-  type TargetResultImportResult,
   type TestReviewDecisionRequest,
-  type TestReviewDecisionResult,
 } from "../../../src/capabilities/result-review/contract.js";
+import type { WakeflowTargetResultImportResultV1 as TargetResultImportResult } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-import-result.generated.js";
 import type { WakeflowTargetResultReviewInspectionResultV1 as TargetResultReviewInspectionResult } from "../../../src/contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js";
+import type { WakeflowTestReviewDecisionResultV1 as TestReviewDecisionResult } from "../../../src/contracts/generated/entrypoints/wakeflow-test-review-decision-result.generated.js";
 import {
   IMPORT_TARGET_RESULT_TOOL,
   TEST_REVIEW_DECISION_TOOL,

@@ -22,6 +22,7 @@ import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { computeDeliveryPromptDigest } from "../../../src/governance/delivery/delivery-envelope.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
+import { deriveDurableId } from "../../../src/kernel/ids.js";
 import {
   createHostHookObservation,
   HOST_HOOK_RECORDS_MAXIMUM,
@@ -147,6 +148,11 @@ function rejectedWith(reason: string, code = "precondition-failed") {
     isWakeflowError(error) && error.code === code && error.reason === reason;
 }
 
+/** 公开拒绝的 `code/reason/path` 三元组正是 `expected`。 */
+function refusedAs(error: unknown, expected: string): boolean {
+  return isWakeflowError(error) && `${error.code}/${error.reason}/${error.path}` === expected;
+}
+
 test("准备投递、记结局与重发都可以不给流修订：按当前修订追加；给了过期的照旧拒绝（1.4 第 5 段 5b，ADR-0031）", async () => {
   const fixture = await createDeliveryWorkspaceFixture();
   try {
@@ -168,6 +174,25 @@ test("准备投递、记结局与重发都可以不给流修订：按当前修�
     const replayed = await prepareFixtureDelivery(fixture, unobserved);
     equal(replayed.delivery.deliveryId, prepared.delivery.deliveryId);
     equal(replayed.event.streamRevision, 3);
+    // X3：给了过期修订就先于其余核对拒绝——点名一个不存在的投递也是 stream-revision，带着观察到的修订。
+    await rejects(
+      recordFixtureDeliveryOutcome(
+        fixture,
+        {
+          ...prepared,
+          delivery: {
+            ...prepared.delivery,
+            deliveryId: deriveDurableId("target-delivery", "outcome-test", "unknown"),
+          },
+        },
+        { idempotencyKey: "fixture-outcome-stale", expectedStreamRevision: 9 },
+      ),
+      (error: unknown) =>
+        isWakeflowError(error) &&
+        `${error.code}/${error.reason}/${error.path}` ===
+          "concurrency-conflict/stream-revision/$request.expectedStreamRevision" &&
+        error.toPublicDetails().details?.observed === "3",
+    );
 
     const rejected = await recordFixtureDeliveryOutcome(fixture, prepared, {
       expectedStreamRevision: null,
@@ -370,6 +395,25 @@ test("record_delivery_outcome：围栏不符被拒；无落地证据为 indeterm
     const replayed = await recordFixtureDeliveryOutcome(fixture, prepared);
     equal(replayed.status, "idempotent");
     equal(replayed.outcome.outcomeDigest, indeterminate.outcome.outcomeDigest);
+    // 双重故障（主题 C 批 A）：键已绑着另一份请求体，又点名一个不存在的投递——幂等键先于投递查找，
+    // 回答是 idempotency-mismatch（此前是 not-found/envelope-unknown）。换一把新键，单是投递不存在仍是 delivery-unknown。
+    const unknownDelivery = {
+      ...prepared,
+      delivery: {
+        ...prepared.delivery,
+        deliveryId: deriveDurableId("target-delivery", "outcome-test", "unknown"),
+      },
+    };
+    await rejects(recordFixtureDeliveryOutcome(fixture, unknownDelivery), (error: unknown) =>
+      refusedAs(error, "idempotency-mismatch/request-digest/$request.idempotencyKey"),
+    );
+    await rejects(
+      recordFixtureDeliveryOutcome(fixture, unknownDelivery, {
+        idempotencyKey: "fixture-outcome-unknown-delivery",
+        expectedStreamRevision: indeterminate.event.streamRevision,
+      }),
+      (error: unknown) => refusedAs(error, "not-found/delivery-unknown/$request.deliveryId"),
+    );
 
     // 十分钟后仍无证据：不再追加事件，而是把静默超时作为阻塞交给 Controller 决断。
     await rejects(

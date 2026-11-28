@@ -2,13 +2,16 @@ import { deepEqual, equal, rejects } from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
+import { executeDemandEventSourcingCommand } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { inspectDemandEventSourcingRootInventory } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-root-inventory.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import { TaskPackageProjectionStore } from "../../../src/governance/demand/task-package-projection-store.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
+import { deriveDemandCommitId, deriveDurableId } from "../../../src/kernel/ids.js";
 import {
   cleanupTargetTaskPlanningWorkspaceFixture,
   createTargetTaskPlanningWorkspaceFixture,
@@ -140,9 +143,11 @@ test("plan_target_task 一次调用追加规划事件并返回 next；重放、�
     // 任务包内部对不上的地方连同它在包里的位置一起交回（1.4.3 的 tmux 一轮）。
     const firstAnchor = draft.acceptanceAnchors[0];
     if (firstAnchor === undefined) throw new Error("the fixture draft has no anchor");
+    // 给当前修订：过期修订先于任务包校验被拒（A1）。
     await rejects(
       planFixtureTargetTask(fixture, {
         idempotencyKey: "plan-duplicate-anchor",
+        expectedStreamRevision: before + 1,
         taskPackage: { ...draft, acceptanceAnchors: [firstAnchor, firstAnchor] },
       }),
       (error: unknown) =>
@@ -152,6 +157,111 @@ test("plan_target_task 一次调用追加规划事件并返回 next；重放、�
         error.path === "$request.taskPackage/acceptanceAnchors/1/anchorId",
     );
     equal(await commitCount(fixture), before + 1);
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
+/** 绕过工具直接追加一次升级：它推进事件流，也可以把一个幂等键绑在一条不是规划的提交上。 */
+async function escalateBehind(
+  fixture: Readonly<TargetTaskPlanningWorkspaceFixture>,
+  targetTaskId: string,
+  idempotency: Readonly<{ key: string; request: Readonly<Record<string, unknown>> }>,
+): Promise<void> {
+  const demandId = fixture.request.demandId;
+  await withDemandRoot(fixture, async (root) => {
+    const repository = new DemandEventSourcingRepository(root);
+    const loaded = await repository.load();
+    if (loaded === null) throw new Error("Expected a loaded aggregate.");
+    await executeDemandEventSourcingCommand(
+      repository,
+      {
+        commandType: "lifecycle.escalate-demand",
+        commandVersion: 1,
+        demandId,
+        eventId: deriveDurableId("demand-event", "tasking-test-escalation", demandId),
+        recordedAt: PLANNING_RECORDED_AT,
+        escalation: {
+          issue: "The planned target leaves an open question.",
+          requirementRefs: [],
+          evidence: [],
+          options: [
+            { option: "Plan it as is", impact: "One target." },
+            { option: "Split it", impact: "Two targets." },
+          ],
+          recommendation: "Plan it as is.",
+          source: {
+            kind: "review-decision",
+            targetTaskId,
+            targetReviewDecisionId: `target-review-decision_${"1".repeat(8)}-1111-4111-8111-${"1".repeat(12)}`,
+            decisionDigest: `sha256:${"1".repeat(64)}`,
+          },
+        },
+      },
+      {
+        commitId: deriveDemandCommitId(demandId, idempotency.key),
+        expectedStreamRevision: loaded.aggregate.streamRevision,
+        idempotency: {
+          key: idempotency.key,
+          requestDigest: computeCanonicalJsonSha256Digest(idempotency.request),
+        },
+      },
+    );
+  });
+}
+
+test("追加外壳（主题 C 批 A）：过期修订先于任务包校验、说出观察到的修订（A1）；流前进之后的重放报被重放提交的状态摘要（A2）；键绑在别种提交上是 commit-kind（A3）", async () => {
+  const fixture = await createTargetTaskPlanningWorkspaceFixture();
+  try {
+    const draft = implementationDraft(fixture);
+    const firstAnchor = draft.acceptanceAnchors[0];
+    if (firstAnchor === undefined) throw new Error("the fixture draft has no anchor");
+    // A1：任务包本身也不合法，回答的仍是过期修订；它来自外壳的核对，不是命令处理器（没有 causeReason）。
+    await rejects(
+      planFixtureTargetTask(fixture, {
+        idempotencyKey: "plan-stale-invalid",
+        expectedStreamRevision: 2,
+        taskPackage: { ...draft, acceptanceAnchors: [firstAnchor, firstAnchor] },
+      }),
+      (error: unknown) => {
+        if (!isWakeflowError(error)) return false;
+        const details = error.toPublicDetails();
+        equal(
+          `${details.code}/${details.reason}/${details.path}`,
+          "concurrency-conflict/stream-revision/$request.expectedStreamRevision",
+        );
+        deepEqual(details.details, { observed: "1" });
+        equal(details.causeReason, undefined);
+        return true;
+      },
+    );
+
+    const committed = await planFixtureTargetTask(fixture);
+    // A3 的请求：同一个键与同一份请求体（不带修订），键下却是一条升级提交。
+    const boundElsewhere = {
+      demandId: fixture.request.demandId,
+      idempotencyKey: "plan-bound-elsewhere",
+      taskPackage: fixture.request.taskPackage,
+    };
+    await escalateBehind(fixture, committed.targetTask.targetTaskId, {
+      key: boundElsewhere.idempotencyKey,
+      request: boundElsewhere,
+    });
+    // A2：流已经前进；重放的状态摘要仍是规划那次提交的，不是当前聚合的。
+    const replayed = await planFixtureTargetTask(fixture);
+    equal(replayed.status, "idempotent");
+    deepEqual(replayed.commit, committed.commit);
+    equal(replayed.stateDigest, committed.stateDigest);
+    await rejects(
+      planFixtureTargetTask(fixture, {
+        idempotencyKey: boundElsewhere.idempotencyKey,
+        expectedStreamRevision: null,
+      }),
+      (error: unknown) =>
+        isWakeflowError(error) &&
+        `${error.code}/${error.reason}/${error.path}` ===
+          "precondition-failed/commit-kind/$request.idempotencyKey",
+    );
   } finally {
     await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
   }

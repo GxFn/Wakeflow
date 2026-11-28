@@ -57,6 +57,7 @@ import {
   claimRequirementPackage,
   readRequirementClaimState,
   reclaimRequirementPackage,
+  refreshRequirementBoardIndexQuietly,
   replaceRequirementClaimStateFile,
   withdrawRequirementClaim,
   type RequirementClaimState,
@@ -130,7 +131,7 @@ import {
   readLifecycleJournal,
   writeLifecycleJournal,
 } from "./lifecycle-journal.js";
-import { activeDemandOnPod, loadPackage, refreshBoardIndexQuietly } from "./service.js";
+import { activeDemandOnPod, loadPackage } from "./service.js";
 import { evaluateVerifyGates, type VerifyReport } from "./verify.js";
 
 /**
@@ -919,7 +920,11 @@ async function applyTerminalLocked(
     { residual: settled.residual },
   );
   await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
-  await refreshBoardIndexQuietly(context);
+  await refreshRequirementBoardIndexQuietly(
+    context.root,
+    context.signal,
+    context.snapshot.model.presentation.language,
+  );
   // 账本里的人读页面（历史索引与这个 Demand 的一页，1.4 第 3 段）也是自愈的投影：归档已封，写不成不报失败。
   await refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
     language: context.snapshot.model.presentation.language,
@@ -1591,7 +1596,11 @@ async function applyContinueLocked(
       ? null
       : await claimPackageForDemand(context, plan, plan.supplement, "claim");
   await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
-  await refreshBoardIndexQuietly(context);
+  await refreshRequirementBoardIndexQuietly(
+    context.root,
+    context.signal,
+    context.snapshot.model.presentation.language,
+  );
   return Object.freeze({
     disposition: disposition === "recover" ? "recovered" : committed ? "continued" : "current",
     action: "continue",

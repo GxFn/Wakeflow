@@ -53,6 +53,7 @@ import {
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_OBSERVATION_FACADE } from "../observation/observation-facade.fixture.js";
+import { damageCommitAfterNextAppend } from "./commit-damage.fixture.js";
 
 useDisposableDurability();
 
@@ -67,7 +68,8 @@ function archiveRevisions(directory: string): readonly string[] {
  * demand 切片效果：升级后路由 awaiting-decision 且完成被阻塞；记录决定后完成即归档
  * （终态事件、归档包、需求包 archived、活动根删除、日志清理、recover）；continue 从归档
  * 重开并要求先规划；取消释放声明并撤回需求包；取消后不能再 continue；删根中断留下的残根
- * 由 recover 按日志与已封归档清除（W19）；取消理由按码点截断进看板（W20）。级别 2（能力）。
+ * 由 recover 按日志与已封归档清除（W19）；取消理由按码点截断进看板（W20）；提交之后与计划时快照重建
+ * 不出的公开回答（G17）。级别 2（能力）。
  */
 
 const OWNER_POD_ID = "pod_99999999-9999-4999-8999-999999999999";
@@ -412,6 +414,55 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
       throw new Error("Expected a preview.");
     equal(afterCancel.status, "blocked");
     equal(afterCancel.blockers.includes("archive-outcome:cancelled"), true);
+  } finally {
+    await cleanupAcceptedDemandCompletionWorkspaceFixture(fixture);
+  }
+});
+
+test("记录决定提交之后结果审查快照重建不出：拒绝是 io-failure/result-review-snapshot 于 $demandRoot、快照的原因在 causeReason，决定已经落下；完成预检在计划时读快照，回答相同（G17，主题 C 批 N）", async (t) => {
+  const fixture = await createAcceptedDemandCompletionWorkspaceFixture();
+  try {
+    const root = fixture.workspacePath;
+    const demandId = fixture.demandId;
+    await escalate(root, demandId, fixture.targetTaskId);
+    const decision = {
+      root,
+      demandId,
+      action: "record-decision",
+      decision: { text: "Wait for the window.", chosenOption: "Wait for the window" },
+    } as const;
+    const preview = await executeDemandContinuationRequest({ ...decision, mode: "preview" });
+    if (preview.kind !== "WakeflowDemandContinuationPreview" || preview.planDigest === null)
+      throw new Error("Expected a ready decision plan.");
+    const snapshotRefused = (error: unknown) => {
+      if (!(error instanceof WakeflowError)) return false;
+      equal(
+        `${error.code}/${error.reason}/${error.path}`,
+        "io-failure/result-review-snapshot/$demandRoot",
+      );
+      equal(error.toPublicDetails().causeReason, "stream");
+      return true;
+    };
+    // 决定的提交链接进流之后第 2 条提交坏了：重开 Demand 根只读快照、锚点与第 1 条，`next` 从第 1 条起重读。
+    const restore = damageCommitAfterNextAppend(t, 2);
+    await rejects(
+      executeDemandContinuationRequest({
+        ...decision,
+        mode: "apply",
+        planDigest: preview.planDigest,
+      }),
+      snapshotRefused,
+    );
+    await rejects(
+      executeDemandCompletionRequest({ root, mode: "preview", demandId }),
+      snapshotRefused,
+    );
+    restore();
+    t.mock.restoreAll();
+    const decided = await executeStatusRequest(CODEX_OBSERVATION_FACADE, { root, demandId });
+    if (decided.route === null) throw new Error("Expected an active route.");
+    equal(decided.route.disposition === "awaiting-decision", false);
+    equal(decided.next.frontier, "demand-completion-preflight");
   } finally {
     await cleanupAcceptedDemandCompletionWorkspaceFixture(fixture);
   }

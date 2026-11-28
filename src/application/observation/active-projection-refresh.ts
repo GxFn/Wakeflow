@@ -1,19 +1,16 @@
+import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import {
-  readWakeflowConfigAuthoritySnapshot,
-  type WakeflowConfigAuthoritySnapshot,
-  WakeflowConfigAuthoritySnapshotError,
-} from "../../configuration/wakeflow-config-authority-snapshot.js";
-import {
-  RootedDirectory,
-  RootedDirectoryError,
-} from "../../foundation/filesystem/rooted-directory.js";
+  closeWakeflowWorkspaceAuthority,
+  openWakeflowWorkspaceAuthority,
+} from "../../configuration/wakeflow-workspace-authority.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import {
   type ActiveProjectionPublicationReceipt,
   type ActiveProjectionRendering,
   publishActiveProjection,
   renderActiveProjectionFiles,
 } from "../../workspace/active-projection/active-projection.js";
-import { fail, failIo, WakeflowError } from "../../kernel/error.js";
+import { WakeflowError } from "../../kernel/error.js";
 import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-scope.js";
 import { buildActiveProjectionFacts } from "./active-projection-facts.js";
 import {
@@ -43,39 +40,6 @@ export interface RefreshActiveProjectionOptions {
   readonly signal?: AbortSignal;
   /** 取投影锁的预算，透传给内核；缺省是内核的 10 秒。测试用它把争用变成快速可观察的失败。 */
   readonly acquireTimeoutMilliseconds?: number;
-}
-
-async function openLedgerRoot(
-  root: RootedDirectory,
-  snapshot: Readonly<WakeflowConfigAuthoritySnapshot>,
-): Promise<RootedDirectory> {
-  const placement = snapshot.placements.roots.find((entry) => entry.key === "ledger.root");
-  if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-    fail("precondition-failed", "ledger-root-missing", "$request.root");
-  }
-  try {
-    return await RootedDirectory.open(placement.absolutePath, "$ledgerRoot", {
-      durability: root.durability,
-    });
-  } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) {
-      fail("io-failure", "ledger-root", "$request.root", { cause: error });
-    }
-    throw error;
-  }
-}
-
-async function readSnapshot(
-  root: RootedDirectory,
-  signal: AbortSignal | undefined,
-): Promise<Readonly<WakeflowConfigAuthoritySnapshot>> {
-  try {
-    return await readWakeflowConfigAuthoritySnapshot(root, signalOptions(signal));
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigAuthoritySnapshotError)
-      failIo("config", "$request.root", error);
-    throw error;
-  }
 }
 
 /** 锁内的一轮：观察、压成事实、渲染；退休证据与文件同出这一轮观察。 */
@@ -114,12 +78,19 @@ export async function refreshActiveProjection(
       publishActiveProjection(
         root,
         async () => {
-          const snapshot = await readSnapshot(root, options.signal);
-          const ledgerRoot = await openLedgerRoot(root, snapshot);
+          const authority = await openWakeflowWorkspaceAuthority(root, {
+            ledger: true,
+            signal: options.signal,
+          });
           try {
-            return await renderRound(root, snapshot, ledgerRoot, options.signal);
+            return await renderRound(
+              root,
+              authority.snapshot,
+              authority.ledgerRoot,
+              options.signal,
+            );
           } finally {
-            await ledgerRoot.close();
+            await closeWakeflowWorkspaceAuthority(authority);
           }
         },
         {
@@ -181,16 +152,15 @@ export async function refreshLedgerReadingPagesAfterMaintenance(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   try {
-    const snapshot = await readSnapshot(root, signal);
-    const ledgerRoot = await openLedgerRoot(root, snapshot);
+    const authority = await openWakeflowWorkspaceAuthority(root, { ledger: true, signal });
     try {
-      await refreshLedgerReadingPagesQuietly(ledgerRoot, {
-        language: snapshot.model.presentation.language,
+      await refreshLedgerReadingPagesQuietly(authority.ledgerRoot, {
+        language: authority.snapshot.model.presentation.language,
         renderLimit: LEDGER_READING_PAGES_MAINTENANCE_RENDER_LIMIT,
         ...signalOptions(signal),
       });
     } finally {
-      await ledgerRoot.close();
+      await closeWakeflowWorkspaceAuthority(authority);
     }
   } catch (error: unknown) {
     if (error instanceof OperationAbortedError) return;

@@ -1,14 +1,15 @@
 import path from "node:path";
 
 import {
-  failWakeflowConfigAuthority,
   readWakeflowConfigAuthoritySnapshot,
-  readWakeflowDetachedConfigSnapshot,
   WAKEFLOW_CONFIG_FILE_REF,
   WAKEFLOW_DETACHED_CONFIG_FILE_REF,
   type WakeflowConfigAuthoritySnapshot,
-  WakeflowConfigAuthoritySnapshotError,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import {
+  closeWakeflowWorkspaceAuthority,
+  openWakeflowWorkspaceAuthority,
+} from "../../configuration/wakeflow-workspace-authority.js";
 import {
   parseWakeflowDurableIdOfKindOrNull,
   type WakeflowDurableId,
@@ -17,10 +18,9 @@ import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id
 import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import {
+import type {
   RootedDirectory,
-  type RootedDirectoryDurability,
-  RootedDirectoryError,
+  RootedDirectoryDurability,
 } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
@@ -258,61 +258,6 @@ function failIfAborted(error: unknown): void {
 
 // ---- 上下文 ----------------------------------------------------------------------
 
-/**
- * 配置快照；配置文件不在而 `wakeflow.detached.json` 在时以退役文件为只读来源（ADR-0024 终态），
- * 这样 status / verify 说得出"这里曾是 Wakeflow 工作区"，而不是报配置缺失。
- */
-/** 退役快照：配置文件不在而退役文件可读才有；不在或读不出为 null，中止照常收敛。 */
-async function detachedSnapshotOrNull(
-  root: RootedDirectory,
-  signal: AbortSignal | undefined,
-): Promise<Readonly<WakeflowConfigAuthoritySnapshot> | null> {
-  if ((await root.inspectResourceOrNull(WAKEFLOW_CONFIG_FILE_REF, "$config")) !== null) return null;
-  try {
-    return await readWakeflowDetachedConfigSnapshot(root, signalOptions(signal));
-  } catch (error: unknown) {
-    if (!(error instanceof WakeflowConfigAuthoritySnapshotError)) throw error;
-    return null;
-  }
-}
-
-async function readSnapshot(
-  root: RootedDirectory,
-  signal: AbortSignal | undefined,
-): Promise<Readonly<{ snapshot: Readonly<WakeflowConfigAuthoritySnapshot>; detached: boolean }>> {
-  try {
-    return {
-      snapshot: await readWakeflowConfigAuthoritySnapshot(root, signalOptions(signal)),
-      detached: false,
-    };
-  } catch (error: unknown) {
-    if (!(error instanceof WakeflowConfigAuthoritySnapshotError)) throw error;
-    const detached = error.reason === "source" ? await detachedSnapshotOrNull(root, signal) : null;
-    if (detached !== null) return { snapshot: detached, detached: true };
-    failWakeflowConfigAuthority(error);
-  }
-}
-
-async function openLedgerRoot(
-  root: RootedDirectory,
-  snapshot: Readonly<WakeflowConfigAuthoritySnapshot>,
-): Promise<RootedDirectory> {
-  const placement = snapshot.placements.roots.find((entry) => entry.key === "ledger.root");
-  if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-    fail("precondition-failed", "ledger-root-missing", "$request.root");
-  }
-  try {
-    return await RootedDirectory.open(placement.absolutePath, "$ledgerRoot", {
-      durability: root.durability,
-    });
-  } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) {
-      fail("precondition-failed", "ledger-root", "$request.root", { cause: error });
-    }
-    throw error;
-  }
-}
-
 /** 检查读不出即 unavailable（不猜 idle），中止照常上抛；检查本身零写。 */
 async function observeMaintenance(
   root: RootedDirectory,
@@ -365,14 +310,19 @@ async function openContext(
   hostFacade: Readonly<ObservationHostFacade>,
   options: ExecuteObservationOptions,
 ): Promise<SliceContext> {
-  const { snapshot, detached } = await readSnapshot(root, options.signal);
-  // ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile 与资产期望；此后本上下文只读选出的那份。
-  const facade: Readonly<ObservationHostFacade> = Object.freeze({
-    ...hostFacade,
-    hosts: selectObservationHosts(hostFacade.hosts, snapshot.model),
+  // 配置文件不在而 `wakeflow.detached.json` 在时以退役文件为只读来源（ADR-0024 终态）。
+  const authority = await openWakeflowWorkspaceAuthority(root, {
+    ledger: true,
+    detachedFallback: true,
+    signal: options.signal,
   });
-  const ledgerRoot = await openLedgerRoot(root, snapshot);
+  const { snapshot, detached, ledgerRoot } = authority;
   try {
+    // ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile 与资产期望；此后本上下文只读选出的那份。
+    const facade: Readonly<ObservationHostFacade> = Object.freeze({
+      ...hostFacade,
+      hosts: selectObservationHosts(hostFacade.hosts, snapshot.model),
+    });
     const observation = await observeWorkspace(root, snapshot, ledgerRoot, {
       hosts: facade.hosts,
       currentHostId: facade.hostId,
@@ -394,7 +344,7 @@ async function openContext(
       maintenance,
     });
   } catch (error: unknown) {
-    await ledgerRoot.close();
+    await closeWakeflowWorkspaceAuthority(authority);
     throw error;
   }
 }
@@ -423,10 +373,6 @@ function overallOf(context: SliceContext): StatusOverall {
   return maintenancePending(context.maintenance)
     ? "maintenance"
     : deriveOverallStatus(context.observation);
-}
-
-async function closeContext(context: SliceContext): Promise<void> {
-  await context.ledgerRoot.close();
 }
 
 /** 观察里出现过的每个私有值都进脱敏边界：句柄、hook 会话、worktree 路径、放置根。 */
@@ -1493,7 +1439,7 @@ export async function executeStatusRequest(
         return { envelope: request, input: request };
       },
       open: (root) => openContext(root, facade, options),
-      close: closeContext,
+      close: closeWakeflowWorkspaceAuthority,
       privateValues,
     },
     value,
@@ -1990,7 +1936,7 @@ export async function executeVerifyRequest(
         return { envelope: request, input: request };
       },
       open: (root) => openContext(root, facade, options),
-      close: closeContext,
+      close: closeWakeflowWorkspaceAuthority,
       privateValues,
     },
     value,

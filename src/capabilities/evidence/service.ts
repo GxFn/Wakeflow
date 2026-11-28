@@ -1,9 +1,5 @@
-import {
-  readWakeflowConfigAuthoritySnapshot,
-  failWakeflowConfigAuthority,
-  WakeflowConfigAuthoritySnapshotError,
-  type WakeflowConfigAuthoritySnapshot,
-} from "../../configuration/wakeflow-config-authority-snapshot.js";
+import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
@@ -153,15 +149,11 @@ async function openContext(
   root: RootedDirectory,
   options: ExecuteEvidenceOptions,
 ): Promise<EvidenceSliceContext> {
-  try {
-    const snapshot = await readWakeflowConfigAuthoritySnapshot(root, signalOptions(options.signal));
-    return Object.freeze({ root, snapshot, options });
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      failWakeflowConfigAuthority(error);
-    }
-    throw error;
-  }
+  const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
+    ledger: false,
+    signal: options.signal,
+  });
+  return Object.freeze({ root, snapshot, options });
 }
 
 function privateValues(context: EvidenceSliceContext): Iterable<string> {

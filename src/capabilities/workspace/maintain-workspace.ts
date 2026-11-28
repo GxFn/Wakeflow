@@ -71,7 +71,7 @@ import {
   refreshLedgerReadingPagesAfterMaintenance,
 } from "../../application/observation/active-projection-refresh.js";
 import { observeNewestSessionStartArtifactVersion } from "../../application/observation/workspace-observation.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
+import { fail } from "../../kernel/error.js";
 import {
   type HostHookStageResidueEntry,
   listHostHookStageResidue,
@@ -85,7 +85,7 @@ import {
   type PublicationTransactionPlan,
   runPublicationTransaction,
 } from "../../kernel/publication-transaction.js";
-import { refreshRequirementBoardIndex } from "../../governance/ledger/requirement-board.js";
+import { refreshRequirementBoardIndexQuietly } from "../../governance/ledger/requirement-board.js";
 import {
   compareWakeflowArtifactVersions,
   parseWakeflowArtifactManifestIdentity,
@@ -1539,19 +1539,6 @@ function parseRequest(value: JsonValue): Readonly<{
 }
 
 /** 使用宿主 entrypoint 固定提供的 facade 执行一个公共 Maintenance 请求。 */
-/**
- * 看板索引重写失败不让维护失败：索引是投影，陈旧由 verify 的 board-consistency 报出（G11）。语言取 apply
- * 之后的配置（reconfigure 可能刚换了语言）；配置读不出时不给语言，索引沿用它自己的。
- */
-async function refreshRequirementBoardIndexQuietly(context: SliceContext): Promise<void> {
-  try {
-    const language = (await currentSnapshotOrNull(context))?.model.presentation.language;
-    await refreshRequirementBoardIndex(context.root, context.options.signal, language);
-  } catch (error: unknown) {
-    if (!(error instanceof WakeflowError) && !(error instanceof OperationAbortedError)) throw error;
-  }
-}
-
 export async function executeWakeflowMaintenancePublicRequest(
   facade: Readonly<WakeflowMaintenancePublicHostFacade>,
   value: unknown,
@@ -1634,8 +1621,14 @@ export async function executeWakeflowMaintenancePublicRequest(
             }),
           );
           // 看板索引是认领状态的投影：渲染器升级后现存工作区的索引陈旧（board-consistency 报 index-stale），
-          // 任何一次维护 apply——含零步的 reconcile——之后按当前渲染重写一次；写不动留给 verify（G11，§13.209）。
-          await refreshRequirementBoardIndexQuietly(context);
+          // 任何一次维护 apply——含零步的 reconcile——之后按当前渲染重写一次（G11，§13.209）。语言取 apply
+          // 之后的配置（reconfigure 可能刚换了语言），读不出时索引沿用它自己的。与并发刷新争用留给下一次
+          // 刷新；别的失败与中止在效果已经写下之后让这次调用失败。
+          await refreshRequirementBoardIndexQuietly(
+            context.root,
+            context.options.signal,
+            (await currentSnapshotOrNull(context))?.model.presentation.language,
+          );
           // 账本里的人读页面同理（1.4 第 3 段）：升级后第一次维护把旧归档的页面与历史索引补齐。
           await refreshLedgerReadingPagesAfterMaintenance(context.root, options.signal);
           return applied;

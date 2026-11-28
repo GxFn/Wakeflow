@@ -1,11 +1,7 @@
 import path from "node:path";
 import type { WakeflowConfigPod } from "../../configuration/wakeflow-config.js";
-import {
-  failWakeflowConfigAuthority,
-  readWakeflowConfigAuthoritySnapshot,
-  type WakeflowConfigAuthoritySnapshot,
-  WakeflowConfigAuthoritySnapshotError,
-} from "../../configuration/wakeflow-config-authority-snapshot.js";
+import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
@@ -360,27 +356,16 @@ function mapBindingStoreError(error: unknown): never {
   throw error;
 }
 
-async function readConfigSnapshot(
-  root: RootedDirectory,
-  signal: AbortSignal | undefined,
-): Promise<Readonly<WakeflowConfigAuthoritySnapshot>> {
-  try {
-    return await readWakeflowConfigAuthoritySnapshot(root, signalOptions(signal));
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      failWakeflowConfigAuthority(error);
-    }
-    throw error;
-  }
-}
-
 async function openContext(
   root: RootedDirectory,
   hostFacade: Readonly<WindowBindingHostFacade>,
   envelope: Readonly<Envelope>,
   options: ExecuteWindowBindingOptions,
 ): Promise<EndpointContext> {
-  const snapshot = await readConfigSnapshot(root, options.signal);
+  const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
+    ledger: false,
+    signal: options.signal,
+  });
   // ADR-0025 D1：按这个工作区配置的窗口传输选出 profile；此后本上下文只读选出的那一份。
   const resourceProfile = selectWakeflowWorkspaceHostResourceProfile(hostFacade, snapshot.model);
   const facade: Readonly<WindowBindingHostFacade> =

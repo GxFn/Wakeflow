@@ -771,6 +771,22 @@ export async function refreshRequirementBoardIndex(
   );
 }
 
+/**
+ * 变更状态的调用方在提交之后的那一次刷新：索引是投影，权威状态已经提交，只有与并发刷新的争用
+ * （`board-index-contended`，下一次刷新补齐）不让这次调用报失败；别的失败与中止照常上抛。
+ */
+export async function refreshRequirementBoardIndexQuietly(
+  root: RootedDirectory,
+  signal?: AbortSignal,
+  language?: RequirementBoardIndexLanguage,
+): Promise<void> {
+  try {
+    await refreshRequirementBoardIndex(root, signal, language);
+  } catch (error: unknown) {
+    if (!(error instanceof WakeflowError) || error.reason !== "board-index-contended") throw error;
+  }
+}
+
 /** 索引锁内的一步：列举当前状态并发布它们的投影；与锁外写者相撞就重列重写。 */
 async function publishCurrentRequirementBoardIndex(
   root: RootedDirectory,

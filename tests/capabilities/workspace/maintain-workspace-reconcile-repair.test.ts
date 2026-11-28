@@ -1,6 +1,7 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -19,12 +20,14 @@ import {
   executeVerifyRequest,
 } from "../../../src/capabilities/observation/service.js";
 import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
+import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
 import { renderCodexWindowLaunchInstructions } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
 import { codexWindowTransportPort } from "../../../src/hosts/codex/codex-window-transport-port.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
+import { isWakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -482,6 +485,86 @@ test("a zero-step reconcile rewrites a stale board index so an upgraded renderer
   equal(readFileSync(boardIndex, "utf8"), current);
   const healthy = await executeVerifyRequest(CODEX_OBSERVATION_FACADE, { root });
   equal(healthy.gates.find((entry) => entry.name === "board-consistency")?.status, "pass");
+});
+
+test("the board refresh after an apply swallows only contention: a contended refresh still completes the apply, any other refresh failure fails it after its effects are written (A6)", async (t) => {
+  const root = await fixture(t);
+  const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
+  const preview = await executeCodexWakeflowMaintenance({ ...fresh, mode: "preview" });
+  await executeCodexWakeflowMaintenance({
+    ...fresh,
+    mode: "apply",
+    planDigest: preview.planDigest as string,
+  });
+  const boardIndex = path.join(root, ".wakeflow-active", "current", "board", "index.md");
+  const current = readFileSync(boardIndex, "utf8");
+  const stale = current.replace("board-projection:v2", "board-projection:v1");
+  const drafts = path.join(root, "Design", "drafts");
+  const reconcileWithOneStep = async () => {
+    writeFileSync(boardIndex, stale);
+    rmSync(drafts, { recursive: true });
+    const planned = await reconcilePreview(root);
+    deepEqual(stepKinds(planned), ["materialize-support-root"]);
+    return () =>
+      executeCodexWakeflowMaintenance({
+        root,
+        action: "reconcile",
+        mode: "apply",
+        request: {},
+        planDigest: planned.planDigest as string,
+      });
+  };
+
+  // 争用（取不到看板的锁，刷新报 board-index-contended）：留给下一次刷新，apply 照常完成，索引还是旧的。
+  // 只拦上锁的那一次打开（非阻塞）；维护的门在引导时只建锁文件、不上锁。
+  const contended = await reconcileWithOneStep();
+  const openLockFile = filesystemMutation.openLockFile;
+  t.mock.method(
+    filesystemMutation,
+    "openLockFile",
+    async (target: string, flags: number, mode: number) => {
+      if (
+        target.endsWith(`${path.sep}requirement-board.lock`) &&
+        (flags & constants.O_NONBLOCK) !== 0
+      ) {
+        throw Object.assign(new Error("injected lock failure"), { code: "EIO" });
+      }
+      return openLockFile.call(filesystemMutation, target, flags, mode);
+    },
+  );
+  equal((await contended()).status, "completed");
+  equal(statSync(drafts).isDirectory(), true);
+  equal(readFileSync(boardIndex, "utf8"), stale);
+  t.mock.restoreAll();
+
+  // 别的失败（写不进索引）：效果已经写下，这次调用以刷新的失败结束；索引仍是旧的，下一次维护补齐。
+  const failing = await reconcileWithOneStep();
+  const rename = filesystemMutation.rename;
+  t.mock.method(filesystemMutation, "rename", async (from: string, to: string) => {
+    if (to === boardIndex)
+      throw Object.assign(new Error("injected write failure"), { code: "EIO" });
+    return rename.call(filesystemMutation, from, to);
+  });
+  await rejects(failing(), (error: unknown) => {
+    if (!isWakeflowError(error)) return false;
+    equal(
+      `${error.code}/${error.reason}/${error.path}`,
+      "io-failure/board-index-write-publish-failure/$boardIndex",
+    );
+    return true;
+  });
+  equal(statSync(drafts).isDirectory(), true);
+  equal(readFileSync(boardIndex, "utf8"), stale);
+  t.mock.restoreAll();
+  const repaired = await executeCodexWakeflowMaintenance({
+    root,
+    action: "reconcile",
+    mode: "apply",
+    request: {},
+    planDigest: (await reconcilePreview(root)).planDigest as string,
+  });
+  equal(repaired.status, "no-op");
+  equal(readFileSync(boardIndex, "utf8"), current);
 });
 
 test("a reconcile apply backfills the ledger's reading pages for archives that have none (I22, 1.4 stage 3): the history index and the page beside the archive", async (t) => {

@@ -3,6 +3,7 @@ import {
   type WakeflowConfigAuthoritySnapshot,
   WakeflowConfigAuthoritySnapshotError,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowLedgerRoot } from "../../configuration/wakeflow-workspace-authority.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
@@ -124,10 +125,8 @@ async function openDemandAuthorityContext(
   let ledgerRoot: RootedDirectory | undefined;
   let demandRoot: RootedDirectory | undefined;
   try {
-    ledgerRoot = await RootedDirectory.open(config.ledgerRoot, "$ledgerRoot", {
-      // Ledger 根同样由工作区根派生，级别随来源根走。
-      durability: workspaceRoot.durability,
-    });
+    // 与各工具同一个打开法；它的拒绝已是公开回答（`$request.root`），下面的翻译认不出它，原样上行。
+    ledgerRoot = await openWakeflowLedgerRoot(workspaceRoot, config);
     demandRoot = await openDemandOperationRoot(workspaceRoot, demandId);
     const loaded = await loadDemandEventSourcingRootAuthority(
       demandRoot,

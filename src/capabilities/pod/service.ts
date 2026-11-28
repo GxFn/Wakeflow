@@ -11,12 +11,8 @@ import {
   replaceWakeflowConfigAuthority,
   WakeflowConfigAuthorityReplacementError,
 } from "../../configuration/wakeflow-config-authority-replacement.js";
-import {
-  readWakeflowConfigAuthoritySnapshot,
-  type WakeflowConfigAuthoritySnapshot,
-  failWakeflowConfigAuthority,
-  WakeflowConfigAuthoritySnapshotError,
-} from "../../configuration/wakeflow-config-authority-snapshot.js";
+import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-config-document.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
@@ -231,28 +227,16 @@ async function openContext(
   hostFacade: Readonly<PodHostFacade>,
   options: ExecutePodOptions,
 ): Promise<PodSliceContext> {
-  const snapshot = await readSnapshot(root, options.signal);
+  const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
+    ledger: false,
+    signal: options.signal,
+  });
   // 本宿主与组合根给出的每个宿主都按配置选出 profile；此后本上下文只读选出的那份。
   const facade: Readonly<PodHostFacade> = Object.freeze({
     ...selectHost(hostFacade, snapshot.model),
     hosts: Object.freeze(hostFacade.hosts.map((host) => selectHost(host, snapshot.model))),
   });
   return Object.freeze({ root, facade, snapshot, options });
-}
-
-/** 读配置权威快照，并把它的错误映射成工具错误（中止为 io-failure，其余为 config-authority）。 */
-async function readSnapshot(
-  root: RootedDirectory,
-  signal: AbortSignal | undefined,
-): Promise<PodSliceContext["snapshot"]> {
-  try {
-    return await readWakeflowConfigAuthoritySnapshot(root, signalOptions(signal));
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      failWakeflowConfigAuthority(error);
-    }
-    throw error;
-  }
 }
 
 function podOf(
@@ -790,7 +774,10 @@ async function currentViews(
   context: PodSliceContext,
   podId: WakeflowDurableId<"pod">,
 ): Promise<PodViews> {
-  const snapshot = await readSnapshot(context.root, context.options.signal);
+  const { snapshot } = await openWakeflowWorkspaceAuthority(context.root, {
+    ledger: false,
+    signal: context.options.signal,
+  });
   const fresh: PodSliceContext = Object.freeze({ ...context, snapshot });
   const pod = podOf(fresh, podId);
   if (pod === null) {

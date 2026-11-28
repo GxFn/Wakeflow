@@ -1,5 +1,5 @@
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
-import { readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { TargetResultReviewInspectionResult } from "../../../src/capabilities/result-review/contract.js";
@@ -9,6 +9,7 @@ import {
   parseWakeflowDurableIdOfKind,
 } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
@@ -242,7 +243,7 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
   }
 });
 
-test("ADR-0029 决定 3：检查之后记下的证据不让决定作废——不带流修订的决定凭评审单元摘要按当前修订落账；给了过期修订仍被拒", async () => {
+test("ADR-0029 决定 3：检查之后记下的证据不让决定作废——不带流修订的决定凭评审单元摘要按当前修订落账；给了过期修订仍被拒", async (t) => {
   const fixture = await createControllerImplementationReviewDecisionServiceFixture();
   try {
     // 检查之后 Controller 又记了一条自己的核对输出：流前进了，整条 Demand 的快照摘要变了，评审单元一个字没变。
@@ -319,6 +320,38 @@ test("ADR-0029 决定 3：检查之后记下的证据不让决定作废——不
     await rejects(
       inspectFixtureReview(fixture, fixture.targetTaskId),
       refusedAs("root-invalid", "demand-root", "$request.demandId", "root"),
+    );
+    unlinkSync(demandRoot);
+    renameSync(`${demandRoot}.aside`, demandRoot);
+
+    // Ledger 根经各工具共用的打开法（主题 C 批 W，X6）：放置不在是 ledger-root-missing，打不开是
+    // ledger-root（打开的错误在 causeReason），都在 $request.root——不再把 Agent 引去查 Demand 目录。
+    const ledgerPath = path.join(fixture.fixtureRoot, "wakeflow-ledger");
+    renameSync(ledgerPath, `${ledgerPath}.aside`);
+    await rejects(inspectFixtureReview(fixture, fixture.targetTaskId), (error: unknown) => {
+      if (!isWakeflowError(error)) return false;
+      equal(
+        `${error.code}/${error.reason}/${error.path}`,
+        "precondition-failed/ledger-root-missing/$request.root",
+      );
+      return true;
+    });
+    renameSync(`${ledgerPath}.aside`, ledgerPath);
+    // 配置快照读到的是目录；打开 Ledger 根之前它被换成了符号链接（两步之间没有别的文件操作，
+    // 所以由打开它的那一次 `RootedDirectory.open` 之前的改名造出来）。
+    const open = RootedDirectory.open;
+    let armed = true;
+    t.mock.method(RootedDirectory, "open", async (...args: Parameters<typeof open>) => {
+      if (armed && args[1] === "$ledgerRoot") {
+        armed = false;
+        renameSync(ledgerPath, `${ledgerPath}.aside`);
+        symlinkSync(`${ledgerPath}.aside`, ledgerPath);
+      }
+      return open.apply(RootedDirectory, args);
+    });
+    await rejects(
+      inspectFixtureReview(fixture, fixture.targetTaskId),
+      refusedAs("precondition-failed", "ledger-root", "$request.root", "root-symlink"),
     );
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);

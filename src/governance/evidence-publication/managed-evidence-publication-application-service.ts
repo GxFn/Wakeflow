@@ -3,6 +3,7 @@ import {
   type WakeflowConfigAuthoritySnapshot,
   WakeflowConfigAuthoritySnapshotError,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowLedgerRoot } from "../../configuration/wakeflow-workspace-authority.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
@@ -12,7 +13,7 @@ import {
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import {
-  RootedDirectory,
+  type RootedDirectory,
   RootedDirectoryError,
 } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
@@ -376,8 +377,8 @@ async function openRecoveryRoots(
   let ledgerRoot: RootedDirectory | undefined;
   let demandRoot: RootedDirectory | undefined;
   try {
-    ledgerRoot = await RootedDirectory.open(config.ledgerRoot, "$ledgerRoot");
-    if (ledgerRoot.absolutePath !== config.ledgerRoot) fail("config", "$ledgerRoot");
+    // 与 Demand 操作上下文同一个打开法；它的拒绝已是公开回答，下面的翻译认不出它，原样上行。
+    ledgerRoot = await openWakeflowLedgerRoot(workspaceRoot, config);
     demandRoot = await openDemandOperationRoot(workspaceRoot, demandId);
     return Object.freeze({ config, demandRoot, ledgerRoot });
   } catch (error: unknown) {
@@ -395,13 +396,9 @@ async function openRecoveryRoots(
         // 首个根关系错误优先。
       }
     }
-    if (error instanceof ManagedEvidencePublicationApplicationServiceError) {
-      throw error;
-    }
     if (error instanceof DemandOperationAuthorityContextError) {
       mapContextError(error);
     }
-    if (error instanceof RootedDirectoryError) fail("demand", "$demandRoot", error);
     throw error;
   }
 }

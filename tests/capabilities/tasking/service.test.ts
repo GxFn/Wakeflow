@@ -25,11 +25,13 @@ import {
   planFixtureTestTask,
 } from "../../governance/tasking/test-task-planning.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { damageCommitAfterNextAppend } from "../demand/commit-damage.fixture.js";
 
 useDisposableDurability();
 
 /**
- * tasking 切片效果：一次追加、同键重放、同键异请求、过期修订、私有路径、非法键；
+ * tasking 切片效果：一次追加、同键重放、同键异请求、过期修订、私有路径、非法键；提交之后快照重建不出
+ * 时的公开回答（G17）；
  * 发明的锚点、错误的记录摘要、未知章节锚点与错误拓扑被拒；replacement 让旧目标
  * superseded；需求包要求用户审阅时缺确认被拒、带确认写入包；test 任务包由测试合同
  * 与派生的窗口、环境、基线构成，第二个未终结测试目标与错误谱系被拒。
@@ -173,6 +175,32 @@ test("不给流修订就按当前修订追加，原样重放命中同一条提�
       planFixtureTargetTask(fixture, { idempotencyKey: "plan-zero", expectedStreamRevision: 0 }),
       (error: unknown) => isWakeflowError(error) && error.code === "invalid-request",
     );
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("提交之后结果审查快照重建不出：plan_target_task 以 io-failure/result-review-snapshot 于 $request.demandId 拒绝、快照的原因在 causeReason，提交已经落下，原样重放命中它（G17，主题 C 批 N）", async (t) => {
+  const fixture = await createTargetTaskPlanningWorkspaceFixture();
+  try {
+    const before = await commitCount(fixture);
+    // 规划的提交链接进流之后第 1 条提交坏了：追加与它的回读都已过去，`next` 从第 1 条起重读快照。
+    const restore = damageCommitAfterNextAppend(t, 1);
+    await rejects(planFixtureTargetTask(fixture), (error: unknown) => {
+      if (!isWakeflowError(error)) return false;
+      equal(
+        `${error.code}/${error.reason}/${error.path}`,
+        "io-failure/result-review-snapshot/$request.demandId",
+      );
+      equal(error.toPublicDetails().causeReason, "stream");
+      return true;
+    });
+    restore();
+    t.mock.restoreAll();
+    equal(await commitCount(fixture), before + 1);
+    const replayed = await planFixtureTargetTask(fixture);
+    equal(replayed.status, "idempotent");
+    equal(replayed.event.streamRevision, before + 1);
   } finally {
     await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
   }

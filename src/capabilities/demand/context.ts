@@ -1,12 +1,11 @@
+import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import {
-  readWakeflowConfigAuthoritySnapshot,
-  failWakeflowConfigAuthority,
-  WakeflowConfigAuthoritySnapshotError,
-  type WakeflowConfigAuthoritySnapshot,
-} from "../../configuration/wakeflow-config-authority-snapshot.js";
+  closeWakeflowWorkspaceAuthority,
+  openWakeflowWorkspaceAuthority,
+} from "../../configuration/wakeflow-workspace-authority.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import {
-  RootedDirectory,
+  type RootedDirectory,
   RootedDirectoryError,
   type RootedDirectoryDurability,
 } from "../../foundation/filesystem/rooted-directory.js";
@@ -125,34 +124,10 @@ export async function openSliceContext(
   root: RootedDirectory,
   options: DemandServiceOptions,
 ): Promise<DemandSliceContext> {
-  let snapshot: Readonly<WakeflowConfigAuthoritySnapshot>;
-  try {
-    snapshot = await readWakeflowConfigAuthoritySnapshot(root, signalOptions(options.signal));
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      failWakeflowConfigAuthority(error);
-    }
-    throw error;
-  }
-  const placement = snapshot.placements.roots.find((entry) => entry.key === "ledger.root");
-  if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-    fail("precondition-failed", "ledger-root-missing", "$request.root");
-  }
-  let ledgerRoot: RootedDirectory;
-  try {
-    ledgerRoot = await RootedDirectory.open(placement.absolutePath, "$ledgerRoot", {
-      durability: root.durability,
-    });
-  } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) {
-      fail("precondition-failed", "ledger-root", "$request.root", { cause: error });
-    }
-    throw error;
-  }
-  if (ledgerRoot.absolutePath !== placement.realPath) {
-    await ledgerRoot.close();
-    fail("precondition-failed", "ledger-root-alias", "$request.root");
-  }
+  const { snapshot, ledgerRoot } = await openWakeflowWorkspaceAuthority(root, {
+    ledger: true,
+    signal: options.signal,
+  });
   return Object.freeze({
     root,
     snapshot,
@@ -187,7 +162,7 @@ export async function closeSliceContext(context: DemandSliceContext): Promise<vo
     failure = error;
   }
   try {
-    await context.ledgerRoot.close();
+    await closeWakeflowWorkspaceAuthority(context);
   } catch (error: unknown) {
     if (failure === undefined) failure = error;
   }

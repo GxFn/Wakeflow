@@ -1,9 +1,8 @@
+import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import {
-  failWakeflowConfigAuthority,
-  readWakeflowConfigAuthoritySnapshot,
-  type WakeflowConfigAuthoritySnapshot,
-  WakeflowConfigAuthoritySnapshotError,
-} from "../../configuration/wakeflow-config-authority-snapshot.js";
+  closeWakeflowWorkspaceAuthority,
+  openWakeflowWorkspaceAuthority,
+} from "../../configuration/wakeflow-workspace-authority.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type {
   RequirementDemandType,
@@ -49,7 +48,7 @@ import {
   type LoadedLedgerAuthorityRecord,
 } from "../../governance/ledger/ledger-authority-store.js";
 import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
-import { fail, failIo, WakeflowError } from "../../kernel/error.js";
+import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import { LEDGER_RECORD_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS } from "../../governance/ledger/ledger-authority-storage-policy.js";
@@ -70,7 +69,7 @@ import {
   type RequirementClaimState,
   type RequirementClaimStateSource,
   readRequirementClaimState,
-  refreshRequirementBoardIndex,
+  refreshRequirementBoardIndexQuietly,
   replaceRequirementClaimStateFile,
   withdrawRequirementClaim,
 } from "../../governance/ledger/requirement-board.js";
@@ -230,32 +229,10 @@ async function openContext(
   root: RootedDirectory,
   options: RequirementServiceOptions,
 ): Promise<RequirementContext> {
-  let snapshot: Readonly<WakeflowConfigAuthoritySnapshot>;
-  try {
-    snapshot = await readWakeflowConfigAuthoritySnapshot(root, signalOptions(options.signal));
-  } catch (error: unknown) {
-    if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-      failWakeflowConfigAuthority(error);
-    }
-    throw error;
-  }
-  const placement = snapshot.placements.roots.find((entry) => entry.key === "ledger.root");
-  if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-    fail("precondition-failed", "ledger-root-missing", "$request.root");
-  }
-  let ledgerRoot: RootedDirectory;
-  try {
-    ledgerRoot = await RootedDirectory.open(placement.absolutePath, "$ledgerRoot");
-  } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) {
-      fail("precondition-failed", "ledger-root", "$request.root", { cause: error });
-    }
-    throw error;
-  }
-  if (ledgerRoot.absolutePath !== placement.realPath) {
-    await ledgerRoot.close();
-    fail("precondition-failed", "ledger-root-alias", "$request.root");
-  }
+  const { snapshot, ledgerRoot } = await openWakeflowWorkspaceAuthority(root, {
+    ledger: true,
+    signal: options.signal,
+  });
   return Object.freeze({
     root,
     snapshot,
@@ -833,19 +810,6 @@ async function pendingWork(context: RequirementContext): Promise<Readonly<Pendin
   return pendingRequirementWork(listing.states);
 }
 
-/** 索引是自愈的投影：权威状态已提交，与并发写者的争用不能让本次调用报失败。 */
-async function refreshBoardIndexQuietly(context: RequirementContext): Promise<void> {
-  try {
-    await refreshRequirementBoardIndex(
-      context.root,
-      context.signal,
-      context.snapshot.model.presentation.language,
-    );
-  } catch (error: unknown) {
-    if (!(error instanceof WakeflowError) || error.reason !== "board-index-contended") throw error;
-  }
-}
-
 async function applyPublish(context: RequirementContext, plan: PublishPlan): Promise<Outcome> {
   const { loaded, wrote } = await ensureRecord(context, plan);
   const source = await ensureClaimState(context, loaded);
@@ -855,7 +819,11 @@ async function applyPublish(context: RequirementContext, plan: PublishPlan): Pro
     plan.requirementId,
     parseUtcInstant(source.state.publishedAt, "$claimState.publishedAt"),
   );
-  await refreshBoardIndexQuietly(context);
+  await refreshRequirementBoardIndexQuietly(
+    context.root,
+    context.signal,
+    context.snapshot.model.presentation.language,
+  );
   return Object.freeze({
     disposition: wrote ? "published" : "current",
     package: receiptOf(loaded, source),
@@ -881,7 +849,11 @@ async function applyClaimTransition(
       ? activateRequirementClaim(source.state, at)
       : withdrawRequirementClaim(source.state, plan.reason ?? "withdrawn", at);
   await replaceRequirementClaimStateFile(context.root, source, next, context.signal);
-  await refreshBoardIndexQuietly(context);
+  await refreshRequirementBoardIndexQuietly(
+    context.root,
+    context.signal,
+    context.snapshot.model.presentation.language,
+  );
   const reread = await readRequirementClaimState(context.root, plan.requirementId, context.signal);
   if (reread === null) fail("recovery-required", "claim-state-vanished", "$board");
   const loaded = await loadExistingRecord(context, plan.requirementId);
@@ -911,7 +883,11 @@ async function recoverPublish(
     requirementId,
     parseUtcInstant(source.state.publishedAt, "$claimState.publishedAt"),
   );
-  await refreshBoardIndexQuietly(context);
+  await refreshRequirementBoardIndexQuietly(
+    context.root,
+    context.signal,
+    context.snapshot.model.presentation.language,
+  );
   return Object.freeze({
     disposition: "recovered",
     package: receiptOf(loaded, source),
@@ -1028,9 +1004,7 @@ export async function executeRequirementPublicationRequest(
         };
       },
       open: (root) => openContext(root, options),
-      close: async (context) => {
-        await context.ledgerRoot.close();
-      },
+      close: closeWakeflowWorkspaceAuthority,
       plan: async (context, input) => {
         if (input.mode === "recover") fail("unexpected", "plan-mode", "$request.mode");
         if (input.action === "publish") {
@@ -1159,9 +1133,7 @@ export async function executeBoardInspectionRequest(
           signal: context.signal,
         });
       },
-      close: async (context) => {
-        await context.ledgerRoot.close();
-      },
+      close: closeWakeflowWorkspaceAuthority,
       privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
     },
     value,

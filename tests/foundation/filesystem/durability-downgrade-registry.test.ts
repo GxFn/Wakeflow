@@ -251,28 +251,16 @@ const FORWARDED: readonly ForwardedRow[] = [
     reason: "把组合根给的根级别原样传给打开工作区根的选项；生产组合根永远是 fsync",
   },
   derivedRoot(
-    "src/capabilities/demand/context.ts",
-    "openSliceContext",
+    "src/configuration/wakeflow-workspace-authority.ts",
+    "openWakeflowLedgerRoot",
     "root.durability",
-    "账本根",
-  ),
-  derivedRoot(
-    "src/capabilities/observation/service.ts",
-    "openLedgerRoot",
-    "root.durability",
-    "账本根",
+    "账本根（各工具、Demand 权威上下文与证据发布恢复共用的打开法）",
   ),
   derivedRoot(
     "src/capabilities/workspace/maintain-workspace.ts",
     "occupancyDemandBlockers",
     "context.root.durability",
     "维护清点占用时的账本根",
-  ),
-  derivedRoot(
-    "src/governance/demand/demand-operation-authority-context.ts",
-    "openDemandAuthorityContext",
-    "workspaceRoot.durability",
-    "Demand 权威上下文的账本根",
   ),
   derivedRoot(
     "src/governance/demand/demand-operation-authority-context.ts",
@@ -291,12 +279,6 @@ const FORWARDED: readonly ForwardedRow[] = [
     "openDemandPublicationRoot",
     "workspaceRoot.durability",
     "Demand 发布根",
-  ),
-  derivedRoot(
-    "src/application/observation/active-projection-refresh.ts",
-    "openLedgerRoot",
-    "root.durability",
-    "投影刷新的账本根",
   ),
   derivedRoot(
     "src/governance/observation/archived-demand-observation.ts",

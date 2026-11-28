@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import {
@@ -33,7 +34,10 @@ useDisposableDurability();
  * 工具名的表在 kernel；它与各切片自己导出的工具名相等由 demand 切片的测试钉住。
  */
 
-const DEMAND_ID = "demand_11111111-1111-4111-8111-111111111111";
+const DEMAND_ID = parseWakeflowDurableIdOfKind(
+  "demand_11111111-1111-4111-8111-111111111111",
+  "demand",
+);
 const OTHER_DEMAND_ID = "demand_22222222-2222-4222-8222-222222222222";
 const EVENT_ID = "demand-event_33333333-3333-4333-8333-333333333333";
 const OTHER_EVENT_ID = "demand-event_44444444-4444-4444-8444-444444444444";

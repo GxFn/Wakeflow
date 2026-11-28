@@ -19,7 +19,10 @@ import {
 import { executeDemandCreationRequest } from "../../../src/capabilities/demand/service.js";
 import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence/service.js";
 import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
-import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -158,7 +161,7 @@ interface ResearchDemandFixture {
   readonly root: string;
   readonly ledgerPath: string;
   readonly workspaceRoot: RootedDirectory;
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
 }
 
 /** 一份 research 类需求包（testingDecision not-applicable）经公共 create_demand 认领成 Demand。 */
@@ -269,7 +272,8 @@ async function openResearchDemandFixture(
     root,
     ledgerPath: path.join(prepared.fixtureRoot, "wakeflow-ledger"),
     workspaceRoot,
-    demandId: prepared.facts.demandId,
+    // 预备基线的事实经 JSON 存放：Demand 标识在这里解析一次。
+    demandId: parseWakeflowDurableIdOfKind(prepared.facts.demandId, "demand"),
   });
 }
 

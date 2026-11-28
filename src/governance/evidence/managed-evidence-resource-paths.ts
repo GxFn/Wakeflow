@@ -61,11 +61,6 @@ const fail: Fail<ManagedEvidenceResourcePathErrorReason> = failWith(
   ManagedEvidenceResourcePathError,
 );
 
-/** 身份解析的错误原样上抛，带着调用方给的位置；目录名的形状不对是本模块的原因。 */
-function evidenceId(value: unknown, path: string): WakeflowDurableId<"evidence"> {
-  return parseWakeflowDurableIdOfKind(value, "evidence", path);
-}
-
 function recordAddress(id: WakeflowDurableId<"evidence">): Readonly<ManagedEvidenceRecordAddress> {
   const recordRootRef = parsePortableResourcePath(`${MANAGED_EVIDENCE_ROOT_REF}/${id}`);
   return Object.freeze({
@@ -100,12 +95,10 @@ export function managedEvidenceManifestRef(
   return recordAddress(id).manifestRef;
 }
 
-/**
- * payload 根引用。它唯一的调用方（`demand-verify-gates` 的 `evidencePayloadMismatch`）把带品牌的
- * 身份放宽成了 `string`，所以这里仍解析一次。
- */
-export function managedEvidencePayloadRootRef(value: unknown): PortableResourcePath {
-  return recordAddress(evidenceId(value, "$evidenceId")).payloadRootRef;
+export function managedEvidencePayloadRootRef(
+  id: WakeflowDurableId<"evidence">,
+): PortableResourcePath {
+  return recordAddress(id).payloadRootRef;
 }
 
 /** 从Evidence身份派生唯一未发布stage引用。 */
@@ -126,7 +119,8 @@ export function parseManagedEvidenceRecordDirectoryName(
   if (text === undefined) {
     fail("record-directory-name", "$directoryName");
   }
-  const address = recordAddress(evidenceId(text, "$directoryName"));
+  // 目录名没有 Schema 证明：这是它唯一的一次解析；身份解析的错误原样上抛，形状不对是本模块的原因。
+  const address = recordAddress(parseWakeflowDurableIdOfKind(text, "evidence", "$directoryName"));
   if (address.directoryName !== value) {
     fail("record-directory-name", "$directoryName");
   }
@@ -144,7 +138,7 @@ export function parseManagedEvidenceStageDirectoryName(
   if (text === undefined) {
     fail("stage-directory-name", "$directoryName");
   }
-  const id = evidenceId(text, "$directoryName");
+  const id = parseWakeflowDurableIdOfKind(text, "evidence", "$directoryName");
   const directoryName = `.${id}.wakeflow-stage`;
   if (directoryName !== value) {
     fail("stage-directory-name", "$directoryName");

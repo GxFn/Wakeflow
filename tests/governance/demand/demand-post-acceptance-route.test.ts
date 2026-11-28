@@ -1,7 +1,10 @@
 import { deepEqual, equal } from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -40,7 +43,10 @@ async function acceptCurrentTarget(
   );
 }
 
-async function inspectDemandInventory(workspacePath: string, demandId: string) {
+async function inspectDemandInventory(
+  workspacePath: string,
+  demandId: WakeflowDurableId<"demand">,
+) {
   const root = await RootedDirectory.open(
     path.join(workspacePath, ...demandFinalRootRef(demandId).split("/")),
   );

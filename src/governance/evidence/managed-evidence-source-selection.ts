@@ -11,20 +11,16 @@ import type {
   Source as SourceDescriptorWire,
 } from "../../contracts/generated/governance/evidence/managed-evidence-manifest.generated.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
-import { type EvidenceKind, isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
-import {
-  isWakeflowHostId,
-  type WakeflowHostId,
-} from "../../contracts/vocabulary/wakeflow-host-id.js";
+import type { EvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
+import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
-import { HOST_HOOK_EVENTS, type HostHookEvent } from "../../kernel/hook-observations.js";
+import type { HostHookEvent } from "../../kernel/hook-observations.js";
 
 /**
  * Wakeflow Governance / Evidence：调用方可选择的证据来源与 Manifest 里的来源投影（能力卡 8 Q2、Q3）。
@@ -143,8 +139,9 @@ export interface ManagedEvidenceSourceSelection {
 }
 
 /**
- * 解析前的证据选择：记录证据请求 Schema 运行过的 `selection` 子对象（Wakeflow 自己登记提交证据时按同一
- * 形状构造）。标识与摘要因此已带品牌；种类与来源的关系、保留段、URL 与提交号的规则由本模块核对。
+ * 解析前的证据选择：记录证据请求 Schema 运行过的 `selection` 子对象。Wakeflow 自己登记提交证据时按同一
+ * 形状构造（`managed-evidence-commit-recording.ts`），仓库标识与提交号取自已落账的结果，导入请求的 Schema
+ * 证明过它们（提交号的 40/64 位十六进制正是那里 Git 对象号的模式）。
  */
 export type ManagedEvidenceSourceSelectionInput = Readonly<SelectionWire>;
 
@@ -154,15 +151,7 @@ type LinkSourceInput = Readonly<{
   readonly digest?: Sha256Digest | null;
 }>;
 
-export type ManagedEvidenceSourceSelectionErrorReason =
-  | "input"
-  | "path"
-  | "kind"
-  | "source"
-  | "record"
-  | "url"
-  | "commit"
-  | "content-review";
+export type ManagedEvidenceSourceSelectionErrorReason = "path" | "kind" | "url" | "commit";
 
 export class ManagedEvidenceSourceSelectionError extends ModuleError<ManagedEvidenceSourceSelectionErrorReason> {
   static override readonly code = "wakeflow-managed-evidence-source-selection";
@@ -172,55 +161,6 @@ const fail: Fail<ManagedEvidenceSourceSelectionErrorReason> = failWith(
   ManagedEvidenceSourceSelectionError,
 );
 
-const SELECTION_FIELDS = Object.freeze(["contentReview", "kind", "source"] as const);
-const MANAGED_PATH_FIELDS = Object.freeze(["kind", "path", "resourceType", "root"] as const);
-const OBSERVATION_SELECTION_FIELDS = Object.freeze(["hostId", "kind", "recordId"] as const);
-const OBSERVATION_SOURCE_FIELDS = Object.freeze([
-  "event",
-  "hostId",
-  "kind",
-  "lastAssistantMessageDigest",
-  "promptDigest",
-  "recordDigest",
-  "recordId",
-  "recordedAt",
-  "transcript",
-  "turnId",
-] as const);
-const LINK_SELECTION_FIELDS = Object.freeze(["kind", "url"] as const);
-const LINK_SOURCE_FIELDS = Object.freeze(["digest", "kind", "url"] as const);
-const COMMIT_FIELDS = Object.freeze(["commitOid", "kind", "repositoryId"] as const);
-const COMMIT_OBSERVED_FIELDS = Object.freeze([
-  "commitOid",
-  "kind",
-  "observation",
-  "repositoryId",
-] as const);
-const COMMIT_OBSERVATION_FIELDS = Object.freeze([
-  "changedPathCount",
-  "changedPaths",
-  "changedPathsTruncated",
-  "parents",
-  "patch",
-  "treeOid",
-] as const);
-const CHANGED_PATH_FIELDS = Object.freeze(["path", "status"] as const);
-const PATCH_FIELDS = Object.freeze(["bytes", "digest"] as const);
-const CHANGED_PATH_STATUSES: readonly string[] = Object.freeze([
-  "added",
-  "modified",
-  "deleted",
-  "type-changed",
-  "other",
-]);
-const COMMIT_PARENTS_MAXIMUM = 64;
-const CHANGED_PATH_MAXIMUM_LENGTH = 4096;
-const REPOSITORY_ROOT_FIELDS = Object.freeze(["kind", "repositoryId"] as const);
-const SUPPORT_ROOT_FIELDS = Object.freeze(["kind", "surfaceId"] as const);
-const POD_WORKTREE_ROOT_FIELDS = Object.freeze(["kind", "podId", "repositoryId"] as const);
-const RECORD_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const TURN_ID_PATTERN = /^[A-Za-z0-9._:-]{1,256}$/u;
-const COMMIT_OID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const URL_MAXIMUM_LENGTH = 2048;
 const RESERVED_SOURCE_ROOT_SEGMENTS = new Set([".git", ".wakeflow-active", ".wakeflow-local"]);
 
@@ -233,128 +173,77 @@ const KINDS_BY_SOURCE: Readonly<Record<ManagedEvidenceSource["kind"], readonly E
     commit: Object.freeze(["commit"] as const),
   });
 
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-/**
- * 字段集合不对报本模块的原因；值解析器（普通记录、路径、时刻）的错误原样上抛，带着同一个位置——捕获
- * 规划把选择里的任何失败报成 `input`，Manifest 的读取者把它报成坏 Manifest。标识与摘要由输入所经的
- * Schema 运行证明（生成类型带品牌），这里不再解析。
+/*
+ * 两条进来的路都先过了一次 Schema：调用方的选择是记录证据请求的 `selection`（Wakeflow 自己登记提交证据时
+ * 构造同形的值，取自导入请求证明过的结果），Manifest 的来源是 Manifest Schema 运行过的 `source`（读回与新建
+ * 都经 `parseManagedEvidenceManifest` 的那一次 Schema 运行）。字段集合、种类与内容审阅的闭集、来源种类、
+ * 根的形状、宿主与 hook 事件的闭集、记录号、轮次号、提交号、改动路径的状态与长度、各列表的条数，都已由它
+ * 证明；JSON 值的准入（请求边界与 Manifest 解析的 `parseJsonValue`）已排除 accessor 与 Proxy。这里只查
+ * Schema 说不出的：资源路径（NFC 与唯一结构，路径解析器）与保留段、URL 的凭证与主机、时刻（日历）、数字
+ * 是安全整数、提交观察里"截断"与条数的关系，以及种类与来源的关系。键序照记录重建（确定性 JSON 按插入
+ * 顺序写字节）。
  */
-function exactRecord(
-  value: unknown,
-  fields: readonly string[],
-  path: string,
-  reason: "input" | "source" | "record",
-): Readonly<Record<string, unknown>> {
-  const record = parsePlainRecord(value, path);
-  const keys = Object.keys(record).sort(compareText);
-  if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
-    fail(reason, path);
-  }
-  return record;
-}
 
-function parseSourceRoot(
-  value: ManagedPathSourceWire["root"],
-  path: string,
-): ManagedEvidenceSourceRoot {
-  const base = parsePlainRecord(value, path);
-  if (value.kind === "repository") {
-    exactRecord(base, REPOSITORY_ROOT_FIELDS, path, "source");
-    return Object.freeze({ kind: "repository" as const, repositoryId: value.repositoryId });
+function parseSourceRoot(value: ManagedPathSourceWire["root"]): ManagedEvidenceSourceRoot {
+  switch (value.kind) {
+    case "repository":
+      return Object.freeze({ kind: "repository" as const, repositoryId: value.repositoryId });
+    case "support-surface":
+      return Object.freeze({ kind: "support-surface" as const, surfaceId: value.surfaceId });
+    case "pod-worktree":
+      return Object.freeze({
+        kind: "pod-worktree" as const,
+        podId: value.podId,
+        repositoryId: value.repositoryId,
+      });
+    default: {
+      const exhaustive: never = value;
+      return exhaustive;
+    }
   }
-  if (value.kind === "support-surface") {
-    exactRecord(base, SUPPORT_ROOT_FIELDS, path, "source");
-    return Object.freeze({ kind: "support-surface" as const, surfaceId: value.surfaceId });
-  }
-  if (value.kind === "pod-worktree") {
-    exactRecord(base, POD_WORKTREE_ROOT_FIELDS, path, "source");
-    return Object.freeze({
-      kind: "pod-worktree" as const,
-      podId: value.podId,
-      repositoryId: value.repositoryId,
-    });
-  }
-  fail("source", `${path}/kind`);
 }
 
 function parseManagedPath(
   value: Readonly<ManagedPathSourceWire>,
   path: string,
 ): Readonly<ManagedEvidenceManagedPathSource> {
-  const record = exactRecord(value, MANAGED_PATH_FIELDS, path, "source");
-  const resourcePath = parsePortableResourcePath(record.path, `${path}/path`);
+  const resourcePath = parsePortableResourcePath(value.path, `${path}/path`);
   const firstSegment = resourcePath.split("/", 1)[0]?.toLowerCase();
   if (firstSegment !== undefined && RESERVED_SOURCE_ROOT_SEGMENTS.has(firstSegment)) {
     fail("path", `${path}/path`);
   }
-  if (record.resourceType !== "file" && record.resourceType !== "tree") {
-    fail("source", `${path}/resourceType`);
-  }
   return Object.freeze({
     kind: "managed-path" as const,
-    root: parseSourceRoot(value.root, `${path}/root`),
+    root: parseSourceRoot(value.root),
     path: resourcePath,
-    resourceType: record.resourceType,
+    resourceType: value.resourceType,
   });
-}
-
-function parseHostId(value: unknown, path: string): WakeflowHostId {
-  if (!isWakeflowHostId(value)) fail("source", path);
-  return value;
-}
-
-function parseRecordId(value: unknown, path: string): string {
-  if (typeof value !== "string" || !RECORD_ID_PATTERN.test(value)) fail("record", path);
-  return value;
 }
 
 function parseObservationSelection(
   value: Readonly<ObservationSelectionWire>,
-  path: string,
 ): Readonly<ManagedEvidenceObservationSelection> {
-  const record = exactRecord(value, OBSERVATION_SELECTION_FIELDS, path, "source");
   return Object.freeze({
     kind: "observation" as const,
-    hostId: parseHostId(record.hostId, `${path}/hostId`),
-    recordId: parseRecordId(record.recordId, `${path}/recordId`),
+    hostId: value.hostId,
+    recordId: value.recordId,
   });
-}
-
-function parseHookEvent(value: unknown, path: string): HostHookEvent {
-  if (typeof value !== "string" || !(HOST_HOOK_EVENTS as readonly string[]).includes(value)) {
-    fail("record", path);
-  }
-  return value as HostHookEvent;
 }
 
 function parseObservationSource(
   value: Readonly<ObservationSourceWire>,
   path: string,
 ): Readonly<ManagedEvidenceObservationSource> {
-  const record = exactRecord(value, OBSERVATION_SOURCE_FIELDS, path, "record");
-  const recordedAt = parseUtcInstant(record.recordedAt, `${path}/recordedAt`);
-  if (
-    record.turnId !== null &&
-    (typeof record.turnId !== "string" || !TURN_ID_PATTERN.test(record.turnId))
-  ) {
-    fail("record", `${path}/turnId`);
-  }
-  if (record.transcript !== "present" && record.transcript !== "absent") {
-    fail("record", `${path}/transcript`);
-  }
   return Object.freeze({
     kind: "observation" as const,
-    hostId: parseHostId(record.hostId, `${path}/hostId`),
-    recordId: parseRecordId(record.recordId, `${path}/recordId`),
-    event: parseHookEvent(record.event, `${path}/event`),
-    recordedAt,
-    turnId: record.turnId as string | null,
+    hostId: value.hostId,
+    recordId: value.recordId,
+    event: value.event,
+    recordedAt: parseUtcInstant(value.recordedAt, `${path}/recordedAt`),
+    turnId: value.turnId,
     promptDigest: value.promptDigest,
     lastAssistantMessageDigest: value.lastAssistantMessageDigest,
-    transcript: record.transcript,
+    transcript: value.transcript,
     recordDigest: value.recordDigest,
   });
 }
@@ -386,100 +275,50 @@ export function parseManagedEvidenceLinkUrl(value: unknown, path = "$/source/url
   return value;
 }
 
-function parseLink(
-  value: LinkSourceInput,
-  path: string,
-  fields: readonly string[],
-): Readonly<ManagedEvidenceLinkSource> {
-  const record = exactRecord(value, fields, path, "source");
+function parseLink(value: LinkSourceInput, path: string): Readonly<ManagedEvidenceLinkSource> {
   return Object.freeze({
     kind: "link" as const,
-    url: parseManagedEvidenceLinkUrl(record.url, `${path}/url`),
+    url: parseManagedEvidenceLinkUrl(value.url, `${path}/url`),
     digest: value.digest ?? null,
   });
 }
 
-function parseObjectId(value: unknown, path: string): string {
-  if (typeof value !== "string" || !COMMIT_OID_PATTERN.test(value)) fail("commit", path);
+/** 数字不由 Schema 证明（L22 裁定 7）：条数与字节数必须是非负的安全整数。 */
+function parseCount(value: number, path: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) fail("commit", path);
   return value;
-}
-
-function parseCount(value: unknown, path: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    fail("commit", path);
-  }
-  return value;
-}
-
-function parseList(value: unknown, maximum: number, path: string): readonly unknown[] {
-  if (!Array.isArray(value) || value.length > maximum) fail("commit", path);
-  return value as readonly unknown[];
-}
-
-function parseChangedPath(
-  value: unknown,
-  path: string,
-): ManagedEvidenceCommitObservation["changedPaths"][number] {
-  const record = exactRecord(value, CHANGED_PATH_FIELDS, path, "source");
-  if (
-    typeof record.status !== "string" ||
-    !CHANGED_PATH_STATUSES.includes(record.status) ||
-    typeof record.path !== "string" ||
-    record.path.length === 0 ||
-    record.path.length > CHANGED_PATH_MAXIMUM_LENGTH
-  ) {
-    fail("commit", path);
-  }
-  return Object.freeze({
-    status: record.status as ManagedEvidenceChangedPathStatus,
-    path: record.path,
-  });
 }
 
 function parseCommitObservation(
   value: Readonly<CommitObservationWire>,
   path: string,
 ): Readonly<ManagedEvidenceCommitObservation> {
-  const record = exactRecord(value, COMMIT_OBSERVATION_FIELDS, path, "source");
-  const patch = exactRecord(value.patch, PATCH_FIELDS, `${path}/patch`, "source");
-  const changedPaths = parseList(
-    record.changedPaths,
-    MANAGED_EVIDENCE_COMMIT_CHANGED_PATHS_MAXIMUM,
-    `${path}/changedPaths`,
-  ).map((entry, index) => parseChangedPath(entry, `${path}/changedPaths/${index}`));
-  const changedPathCount = parseCount(record.changedPathCount, `${path}/changedPathCount`);
-  if (
-    typeof record.changedPathsTruncated !== "boolean" ||
-    record.changedPathsTruncated !== changedPathCount > changedPaths.length
-  ) {
+  const changedPathCount = parseCount(value.changedPathCount, `${path}/changedPathCount`);
+  if (value.changedPathsTruncated !== changedPathCount > value.changedPaths.length) {
     fail("commit", `${path}/changedPathsTruncated`);
   }
   return Object.freeze({
-    treeOid: parseObjectId(record.treeOid, `${path}/treeOid`),
-    parents: Object.freeze(
-      parseList(record.parents, COMMIT_PARENTS_MAXIMUM, `${path}/parents`).map((parent, index) =>
-        parseObjectId(parent, `${path}/parents/${index}`),
-      ),
-    ),
+    treeOid: value.treeOid,
+    parents: Object.freeze([...value.parents]),
     changedPathCount,
-    changedPathsTruncated: record.changedPathsTruncated,
-    changedPaths: Object.freeze(changedPaths),
+    changedPathsTruncated: value.changedPathsTruncated,
+    changedPaths: Object.freeze(
+      value.changedPaths.map((entry) => Object.freeze({ status: entry.status, path: entry.path })),
+    ),
     patch: Object.freeze({
       digest: value.patch.digest,
-      bytes: parseCount(patch.bytes, `${path}/patch/bytes`),
+      bytes: parseCount(value.patch.bytes, `${path}/patch/bytes`),
     }),
   });
 }
 
 function parseCommit(
   value: Readonly<CommitSelectionWire>,
-  path: string,
 ): Readonly<ManagedEvidenceCommitSelection> {
-  const record = exactRecord(value, COMMIT_FIELDS, path, "source");
   return Object.freeze({
     kind: "commit" as const,
     repositoryId: value.repositoryId,
-    commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
+    commitOid: value.commitOid,
   });
 }
 
@@ -489,20 +328,13 @@ function parseCommitSource(
   path: string,
 ): Readonly<ManagedEvidenceCommitSource> {
   const { observation } = value;
-  if (observation === undefined) return parseCommit(value, path);
-  const record = exactRecord(value, COMMIT_OBSERVED_FIELDS, path, "source");
+  if (observation === undefined) return parseCommit(value);
   return Object.freeze({
     kind: "commit" as const,
     repositoryId: value.repositoryId,
-    commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
+    commitOid: value.commitOid,
     observation: parseCommitObservation(observation, `${path}/observation`),
   });
-}
-
-/** 来源是普通记录且带文本 `kind`；分派按带类型的 `kind` 走。 */
-function assertSourceKind(value: unknown, path: string): void {
-  const base = parsePlainRecord(value, path);
-  if (typeof base.kind !== "string") fail("source", `${path}/kind`);
 }
 
 /** 解析调用方选择里的来源：observation 只带记录身份，link 的摘要可省略。 */
@@ -510,22 +342,19 @@ function parseManagedEvidenceSelectionSource(
   value: ManagedEvidenceSourceSelectionInput["source"],
   path = "$/source",
 ): ManagedEvidenceSelectionSource {
-  assertSourceKind(value, path);
   switch (value.kind) {
     case "managed-path":
       return parseManagedPath(value, path);
     case "observation":
-      return parseObservationSelection(value, path);
+      return parseObservationSelection(value);
     case "link":
-      return parseLink(
-        value,
-        path,
-        Object.hasOwn(value, "digest") ? LINK_SOURCE_FIELDS : LINK_SELECTION_FIELDS,
-      );
+      return parseLink(value, path);
     case "commit":
-      return parseCommit(value, path);
-    default:
-      fail("source", `${path}/kind`);
+      return parseCommit(value);
+    default: {
+      const exhaustive: never = value;
+      return exhaustive;
+    }
   }
 }
 
@@ -534,18 +363,19 @@ export function parseManagedEvidenceSourceDescriptor(
   value: Readonly<SourceDescriptorWire>,
   path = "$/source",
 ): ManagedEvidenceSource {
-  assertSourceKind(value, path);
   switch (value.kind) {
     case "managed-path":
       return parseManagedPath(value, path);
     case "observation":
       return parseObservationSource(value, path);
     case "link":
-      return parseLink(value, path, LINK_SOURCE_FIELDS);
+      return parseLink(value, path);
     case "commit":
       return parseCommitSource(value, path);
-    default:
-      fail("source", `${path}/kind`);
+    default: {
+      const exhaustive: never = value;
+      return exhaustive;
+    }
   }
 }
 
@@ -570,14 +400,9 @@ export function assertManagedEvidenceKindMatchesSource(
 export function parseManagedEvidenceSourceSelection(
   value: ManagedEvidenceSourceSelectionInput,
 ): Readonly<ManagedEvidenceSourceSelection> {
-  const record = exactRecord(value, SELECTION_FIELDS, "$selection", "input");
-  if (!isEvidenceKind(record.kind)) fail("kind", "$/kind");
-  if (record.contentReview !== "reject" && record.contentReview !== "controller-confirmed") {
-    fail("content-review", "$/contentReview");
-  }
   const source = parseManagedEvidenceSelectionSource(value.source);
-  assertManagedEvidenceKindMatchesSource(record.kind, source);
-  return Object.freeze({ kind: record.kind, source, contentReview: record.contentReview });
+  assertManagedEvidenceKindMatchesSource(value.kind, source);
+  return Object.freeze({ kind: value.kind, source, contentReview: value.contentReview });
 }
 
 function sourceRootKey(root: ManagedEvidenceSourceRoot): string {

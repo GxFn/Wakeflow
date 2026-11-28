@@ -1,4 +1,3 @@
-import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
@@ -16,15 +15,14 @@ function mapLockError(error: unknown): never {
 
 /**
  * pod 占用与关闭的短临界区；不持有宿主/Agent 等待，不保存业务权威。全部 pod 共用一把锁（ADR-0033
- * 决定 3）：两个 pod 的占用变化先后进行。`podIdValue` 只用来核对调用方给的是一个 pod 标识。
+ * 决定 3）：两个 pod 的占用变化先后进行，所以这里不收 pod 标识（它以前只用来复核一次词法，调用方手里的
+ * 标识都已带品牌，L22）。
  */
 export async function withPodMutation<Result>(
   root: RootedDirectory,
-  podIdValue: string,
   operation: () => Promise<Result>,
   signal?: AbortSignal,
 ): Promise<Result> {
-  parseWakeflowDurableIdOfKind(podIdValue, "pod");
   throwIfAborted(signal);
   try {
     return await withWorkspaceLock(root, "pod-mutation", operation, {

@@ -8,8 +8,10 @@ import {
   parseTestTargetResultReport,
   TestTargetResultReportError,
 } from "../../../src/governance/result/test-target-result-report.js";
+import { isWakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { fixtureMember } from "../../support/fixture-member.js";
+import { admitTestReportContent } from "./target-result-report-content.fixture.js";
 
 useDisposableDurability();
 
@@ -53,9 +55,21 @@ function failedStep(stepId: string) {
   };
 }
 
+/** 内容经导入请求的解析器取得类型（L22），再交给报告记录。 */
+function createReport(content: unknown) {
+  return createTestTargetResultReport(admitTestReportContent(content), {
+    clock: () => REPORTED_AT,
+  });
+}
+
+/** Schema 说得出的毛病在导入请求的解析器那里就被拒：报告记录收到的内容都已过它。 */
+function refusedByRequestSchema(error: unknown): boolean {
+  return isWakeflowError(error) && error.code === "invalid-request" && error.reason === "schema";
+}
+
 test("TestTargetResultReport保存逐步记录并由Wakeflow派生整体判定", () => {
   const content = completedContent();
-  const report = createTestTargetResultReport(content, { clock: () => REPORTED_AT });
+  const report = createReport(content);
   equal(report.kind, "WakeflowTestTargetResultReport");
   equal(report.outcome, "completed");
   equal(report.verdict, "pass");
@@ -65,10 +79,10 @@ test("TestTargetResultReport保存逐步记录并由Wakeflow派生整体判定",
   equal(Object.hasOwn(report, "repositoryChange"), false);
   equal(Object.hasOwn(report, "stepEvidence"), false);
   equal(Object.isFrozen(report.steps), true);
-  const failed = createTestTargetResultReport(
-    { ...content, steps: [fixtureMember(content.steps, 0), failedStep("ts-2")] },
-    { clock: () => REPORTED_AT },
-  );
+  const failed = createReport({
+    ...content,
+    steps: [fixtureMember(content.steps, 0), failedStep("ts-2")],
+  });
   equal(failed.verdict, "fail");
   equal(failed.steps[1]?.failure?.classification, "product-defect");
   equal(deriveTestVerdict([]), "cannot-conclude");
@@ -81,42 +95,38 @@ test("TestTargetResultReport保存逐步记录并由Wakeflow派生整体判定",
   );
 });
 
-test("TestTargetResultReport拒绝悬空Evidence、重复stepId、缺失或多余的failure与篡改的verdict", () => {
+test("TestTargetResultReport拒绝悬空Evidence与重复stepId；缺失或多余的failure由请求Schema拒绝；篡改的verdict读回被拒", () => {
   const content = completedContent();
   const firstStep = fixtureMember(content.steps, 0);
   throws(
     () =>
-      createTestTargetResultReport({
+      createReport({
         ...content,
         steps: [{ ...firstStep, evidence: { ...firstStep.evidence, digest: SECOND_DIGEST } }],
       }),
-    (error: unknown) => error instanceof TestTargetResultReportError && error.reason === "relation",
+    (error: unknown) =>
+      error instanceof TestTargetResultReportError &&
+      error.reason === "relation" &&
+      error.path === "$/steps/0/evidence",
   );
   throws(
-    () => createTestTargetResultReport({ ...content, steps: [firstStep, firstStep] }),
-    (error: unknown) => error instanceof TestTargetResultReportError && error.reason === "relation",
+    () => createReport({ ...content, steps: [firstStep, firstStep] }),
+    (error: unknown) =>
+      error instanceof TestTargetResultReportError &&
+      error.reason === "relation" &&
+      error.path === "$/steps",
+  );
+  // pass 与失败分类互斥是请求与记录 Schema 里的 if/then/else，报告记录不再另查。
+  throws(
+    () => admitTestReportContent({ ...content, steps: [{ ...firstStep, verdict: "fail" }] }),
+    refusedByRequestSchema,
   );
   throws(
     () =>
-      createTestTargetResultReport({
-        ...content,
-        steps: [{ ...firstStep, verdict: "fail" }],
-      }),
-    (error: unknown) =>
-      error instanceof TestTargetResultReportError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      admitTestReportContent({ ...content, steps: [{ ...failedStep("ts-1"), verdict: "pass" }] }),
+    refusedByRequestSchema,
   );
-  throws(
-    () =>
-      createTestTargetResultReport({
-        ...content,
-        steps: [{ ...failedStep("ts-1"), verdict: "pass" }],
-      }),
-    (error: unknown) =>
-      error instanceof TestTargetResultReportError &&
-      (error.reason === "schema" || error.reason === "relation"),
-  );
-  const report = createTestTargetResultReport(content, { clock: () => REPORTED_AT });
+  const report = createReport(content);
   throws(
     () => parseTestTargetResultReport({ ...report, verdict: "fail" }),
     (error: unknown) =>
@@ -126,18 +136,15 @@ test("TestTargetResultReport拒绝悬空Evidence、重复stepId、缺失或多�
 });
 
 test("TestTargetResultReport允许blocked部分结果但拒绝空completed结果与含fail的blocked", () => {
-  const blocked = createTestTargetResultReport(
-    {
-      outcome: "blocked",
-      summary: "环境与冻结测试合同不一致，未执行合同步骤。",
-      evidenceLocators: [],
-      verification: [],
-      risks: ["需要Controller确认环境事实。"],
-      steps: [],
-      outsideInstructions: [],
-    },
-    { clock: () => REPORTED_AT },
-  );
+  const blocked = createReport({
+    outcome: "blocked",
+    summary: "环境与冻结测试合同不一致，未执行合同步骤。",
+    evidenceLocators: [],
+    verification: [],
+    risks: ["需要Controller确认环境事实。"],
+    steps: [],
+    outsideInstructions: [],
+  });
   equal(blocked.steps.length, 0);
   equal(blocked.verdict, "cannot-conclude");
   throws(
@@ -151,14 +158,17 @@ test("TestTargetResultReport允许blocked部分结果但拒绝空completed结果
       error instanceof TestTargetResultReportError &&
       (error.reason === "schema" || error.reason === "digest"),
   );
+  // completed 至少一步：请求 Schema 就拒。
   throws(
-    () =>
-      createTestTargetResultReport(
-        { ...completedContent(), outcome: "blocked", steps: [failedStep("ts-1")] },
-        { clock: () => REPORTED_AT },
-      ),
+    () => admitTestReportContent({ ...completedContent(), steps: [] }),
+    refusedByRequestSchema,
+  );
+  // blocked 不含 fail：导入请求的 Schema 不查这一条（记录版本的查），报告记录拒绝。
+  throws(
+    () => createReport({ ...completedContent(), outcome: "blocked", steps: [failedStep("ts-1")] }),
     (error: unknown) =>
       error instanceof TestTargetResultReportError &&
-      (error.reason === "schema" || error.reason === "relation"),
+      error.reason === "relation" &&
+      error.path === "$/steps",
   );
 });

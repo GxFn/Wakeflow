@@ -94,7 +94,7 @@ export interface DeliveryWindowRoute {
 }
 
 export interface DeliveryWorkspaceFixture extends TargetTaskPlanningWorkspaceFixture {
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly targetTaskId: WakeflowDurableId<"target-task">;
   readonly taskPackageId: string;
   readonly route: Readonly<DeliveryWindowRoute>;
@@ -109,7 +109,10 @@ export interface DeliveredTarget {
 }
 
 export async function withFixtureDemandRoot<Result>(
-  fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
+  fixture: Readonly<{
+    readonly workspacePath: string;
+    readonly demandId: WakeflowDurableId<"demand">;
+  }>,
   use: (root: RootedDirectory) => Promise<Result>,
 ): Promise<Result> {
   const root = await RootedDirectory.open(
@@ -126,7 +129,10 @@ export async function withFixtureDemandRoot<Result>(
 
 /** 从事件流回读某次投递的最新结局记录。 */
 export async function loadFixtureDeliveryOutcome(
-  fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
+  fixture: Readonly<{
+    readonly workspacePath: string;
+    readonly demandId: WakeflowDurableId<"demand">;
+  }>,
   deliveryId: string,
 ): Promise<Readonly<DeliveryOutcome>> {
   return withFixtureDemandRoot(fixture, async (root) => {
@@ -141,7 +147,10 @@ export async function loadFixtureDeliveryOutcome(
 
 /** 从事件流回读一份已准备的信封。 */
 export async function loadFixtureDeliveryEnvelope(
-  fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
+  fixture: Readonly<{
+    readonly workspacePath: string;
+    readonly demandId: WakeflowDurableId<"demand">;
+  }>,
   deliveryId: string,
 ): Promise<Readonly<DeliveryEnvelope>> {
   return withFixtureDemandRoot(fixture, async (root) => {

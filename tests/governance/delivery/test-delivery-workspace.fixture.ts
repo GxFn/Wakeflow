@@ -30,7 +30,7 @@ const TEST_BINDING_UUID = "a4a4a4a4-a4a4-44a4-84a4-a4a4a4a4a4a4";
 const TEST_RAW_HANDLE = "codex-host-thread:test-delivery-fixture";
 
 export interface TestDeliveryWorkspaceFixture extends TestTaskPlanningWorkspaceFixture {
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly testTargetTaskId: WakeflowDurableId<"target-task">;
   readonly testTaskPackageId: string;
   readonly testRoute: Readonly<DeliveryWindowRoute>;

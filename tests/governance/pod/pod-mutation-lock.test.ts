@@ -11,8 +11,6 @@ import { useDisposableDurability } from "../../support/disposable-durability.js"
 
 useDisposableDurability();
 
-const POD_ID = "pod_99999999-9999-4999-8999-999999999999";
-
 async function fixture(t: TestContext) {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-pod-lock-")));
   const root = await RootedDirectory.open(base, "$root", { durability: "none" });
@@ -26,13 +24,13 @@ async function fixture(t: TestContext) {
 test("pod 互斥区：正常进入并释放；锁的路径上不是普通文件时按不可重试冲突拒绝（§13.161 F6）", async (t) => {
   const f = await fixture(t);
   let entered = 0;
-  equal(await withPodMutation(f.root, POD_ID, async () => ++entered), 1);
+  equal(await withPodMutation(f.root, async () => ++entered), 1);
   equal(entered, 1);
   const lockPath = path.join(f.base, ".wakeflow-local", "runtime", "locks", "pod-mutation.lock");
   rmSync(lockPath);
   mkdirSync(lockPath, { mode: 0o700 });
   await rejects(
-    withPodMutation(f.root, POD_ID, async () => ++entered),
+    withPodMutation(f.root, async () => ++entered),
     (error: unknown) =>
       error instanceof WakeflowError &&
       error.code === "concurrency-conflict" &&
@@ -42,7 +40,7 @@ test("pod 互斥区：正常进入并释放；锁的路径上不是普通文件�
   equal(entered, 1);
   // 中止在进入之前被观察到：是中止，而不是冲突。
   await rejects(
-    withPodMutation(f.root, POD_ID, async () => ++entered, AbortSignal.abort()),
+    withPodMutation(f.root, async () => ++entered, AbortSignal.abort()),
     OperationAbortedError,
   );
   equal(entered, 1);

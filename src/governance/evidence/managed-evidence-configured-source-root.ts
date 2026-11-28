@@ -1,5 +1,6 @@
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { WakeflowConfigRootPlacementEntry } from "../../configuration/wakeflow-config-root-placement.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   RootedDirectory,
@@ -63,7 +64,7 @@ function sourcePlacement(
 /** 回执读取失败归为placement；取消以内核 aborted 错误原样浮出，由调用方映射。 */
 async function listReceipts(
   workspaceRoot: RootedDirectory,
-  podId: string,
+  podId: WakeflowDurableId<"pod">,
   signal: AbortSignal | undefined,
 ): ReturnType<typeof listPodWorktreeReceiptsAnyHost> {
   try {

@@ -4,6 +4,7 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { executeDemandCompletionRequest } from "../../../src/capabilities/demand/lifecycle.js";
+import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { RootedResourceParentHandle } from "../../../src/foundation/filesystem/rooted-resource-parent-handle.js";
@@ -53,7 +54,7 @@ const RETIRED_ROOT_SUFFIX = /(\.retire-demand_[0-9a-f-]{36})-[0-9a-f-]{36}$/u;
 function recordTerminalEvents(
   t: TestContext,
   workspace: string,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): RecordedTerminalEvents {
   const relative = (absolute: string) =>
     path

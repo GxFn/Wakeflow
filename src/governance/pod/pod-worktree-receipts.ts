@@ -2,6 +2,7 @@ import path from "node:path";
 
 import {
   parseWakeflowDurableIdOfKind,
+  parseWakeflowDurableIdOfKindOrNull,
   type WakeflowDurableId,
   WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
@@ -430,17 +431,6 @@ function parseId<Kind extends "pod" | "window" | "repository">(
   }
 }
 
-/** 目录项名是否为该种类的持久标识；杂散项（`notes.json`、`pod_old`）跳过而不是抛出。 */
-function isDurableIdOfKind(value: string, kind: "pod" | "repository"): boolean {
-  try {
-    parseWakeflowDurableIdOfKind(value, kind, "$receipt");
-    return true;
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) return false;
-    throw error;
-  }
-}
-
 function receiptBasis(
   draft: Readonly<PodWorktreeReceiptDraft>,
 ): Omit<PodWorktreeReceipt, "receiptDigest"> {
@@ -638,8 +628,8 @@ async function readReceiptSource(root: RootedDirectory, ref: PortableResourcePat
 export async function readPodWorktreeReceipt(
   root: RootedDirectory,
   hostId: WakeflowHostId,
-  podId: string,
-  repositoryId: string,
+  podId: WakeflowDurableId<"pod">,
+  repositoryId: WakeflowDurableId<"repository">,
   options: Signal = {},
 ): Promise<Readonly<PodWorktreeReceipt> | null> {
   const ref = podWorktreeReceiptRef(hostId, podId, repositoryId);
@@ -661,7 +651,7 @@ export async function readPodWorktreeReceipt(
 export async function listPodWorktreeReceipts(
   root: RootedDirectory,
   hostId: WakeflowHostId,
-  podId: string,
+  podId: WakeflowDurableId<"pod">,
   options: Signal = {},
 ): Promise<readonly Readonly<PodWorktreeReceipt>[]> {
   const directory = parsePortableResourcePath(
@@ -682,8 +672,12 @@ export async function listPodWorktreeReceipts(
   const receipts: Readonly<PodWorktreeReceipt>[] = [];
   for (const entry of listing.entries) {
     if (!entry.name.endsWith(".json")) continue;
-    const repositoryId = entry.name.slice(0, -".json".length);
-    if (!isDurableIdOfKind(repositoryId, "repository")) continue;
+    // 文件名没有 Schema 证明：这是它唯一的一次解析；杂散项（`notes.json`）跳过而不是抛出。
+    const repositoryId = parseWakeflowDurableIdOfKindOrNull(
+      entry.name.slice(0, -".json".length),
+      "repository",
+    );
+    if (repositoryId === null) continue;
     const receipt = await readPodWorktreeReceipt(root, hostId, podId, repositoryId, options);
     if (receipt !== null) receipts.push(receipt);
   }
@@ -702,7 +696,7 @@ export async function listPodWorktreeReceipts(
  */
 export async function listPodWorktreeReceiptsAnyHost(
   root: RootedDirectory,
-  podId: string,
+  podId: WakeflowDurableId<"pod">,
   options: Signal = {},
 ): Promise<readonly Readonly<PodWorktreeReceipt>[]> {
   const byRepositoryId = new Map<string, Readonly<PodWorktreeReceipt>>();
@@ -755,7 +749,7 @@ export async function listPodReceiptDirectories(
   root: RootedDirectory,
   hostId: WakeflowHostId,
   options: Signal = {},
-): Promise<readonly string[]> {
+): Promise<readonly WakeflowDurableId<"pod">[]> {
   try {
     const listing = await readStableResourceDirectoryOrNull(root, hostPodReceiptsRootRef(hostId), {
       maximumEntries: DIRECTORY_MAXIMUM_ENTRIES,
@@ -764,8 +758,14 @@ export async function listPodReceiptDirectories(
     if (listing === null) return Object.freeze([]);
     return Object.freeze(
       listing.entries
-        .filter((entry) => entry.node.kind === "directory" && isDurableIdOfKind(entry.name, "pod"))
-        .map((entry) => entry.name)
+        .flatMap((entry) => {
+          // 目录名唯一的一次解析；杂散项（`pod_old`）跳过。
+          const podId =
+            entry.node.kind === "directory"
+              ? parseWakeflowDurableIdOfKindOrNull(entry.name, "pod")
+              : null;
+          return podId === null ? [] : [podId];
+        })
         .sort(),
     );
   } catch (error: unknown) {
@@ -778,8 +778,8 @@ export async function listPodReceiptDirectories(
 export async function retirePodWorktreeReceipt(
   root: RootedDirectory,
   hostId: WakeflowHostId,
-  podId: string,
-  repositoryId: string,
+  podId: WakeflowDurableId<"pod">,
+  repositoryId: WakeflowDurableId<"repository">,
   options: Signal = {},
 ): Promise<boolean> {
   const ref = podWorktreeReceiptRef(hostId, podId, repositoryId);
@@ -803,7 +803,7 @@ export async function retirePodWorktreeReceipt(
  */
 export async function retirePodReceiptsAllHosts(
   root: RootedDirectory,
-  podId: string,
+  podId: WakeflowDurableId<"pod">,
 ): Promise<number> {
   let removed = 0;
   for (const hostId of WAKEFLOW_HOST_IDS) {
@@ -829,7 +829,7 @@ export async function retirePodReceiptsAllHosts(
 export async function retirePodReceipts(
   root: RootedDirectory,
   hostId: WakeflowHostId,
-  podId: string,
+  podId: WakeflowDurableId<"pod">,
 ): Promise<boolean> {
   const ref = podReceiptRootRef(hostId, podId);
   try {

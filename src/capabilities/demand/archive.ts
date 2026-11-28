@@ -6,6 +6,7 @@ import {
   WAKEFLOW_DEMAND_ARCHIVE_MANIFEST_SCHEMA,
   type WakeflowDemandArchiveManifest,
 } from "../../contracts/generated/governance/archive/demand-archive-manifest.generated.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
@@ -279,7 +280,7 @@ function renderJson(value: unknown, path: string): Uint8Array {
 }
 
 export interface ArchiveInput {
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly streamRevision: number;
   readonly payload: readonly PayloadFile[];
   readonly verifyReport: JsonValue;
@@ -357,7 +358,7 @@ function archiveFiles(
  */
 export async function settleSealedArchive(
   ledgerRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   archiveRef: PortableResourcePath,
   signal: AbortSignal | undefined,
 ): Promise<void> {
@@ -378,7 +379,7 @@ export async function settleSealedArchive(
 /** 同修订号的归档已在：负载一致即沿用（先把它的名字落盘），不一致拒绝。 */
 async function existingArchive(
   ledgerRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   archiveRef: PortableResourcePath,
   payloadTreeDigest: Sha256Digest,
   signal: AbortSignal | undefined,
@@ -493,7 +494,7 @@ export interface LocatedArchive {
 /** 一个 Demand 最近的归档包（修订号最大者）；没有归档为 `null`。 */
 export async function findLatestDemandArchive(
   ledgerRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
 ): Promise<LocatedArchive | null> {
   let listing: Awaited<ReturnType<typeof readStableResourceDirectoryOrNull>>;
@@ -561,7 +562,7 @@ export async function readArchivePayload(
 
 async function demandRootExists(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<boolean> {
   try {
     return (
@@ -627,7 +628,7 @@ async function materializeRebuildableDirectories(
  */
 export async function restoreDemandRoot(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   payload: readonly PayloadFile[],
   signal: AbortSignal | undefined,
 ): Promise<"restored" | "current"> {
@@ -788,7 +789,7 @@ async function listCurrentDirectory(
  */
 async function removeRetiredDemandRoots(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
   ownerOf: (name: string) => string | null = retiredDemandRootOwner,
 ): Promise<number> {
@@ -820,7 +821,7 @@ async function removeRetiredDemandRoots(
  */
 async function settleRetiredDemandRoot(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
 ): Promise<void> {
   await removeRetiredDemandRoots(workspaceRoot, demandId, signal);
@@ -841,7 +842,7 @@ async function settleRetiredDemandRoot(
 /** 把活动根改名为退役根并同步 `current/` 一次；根的顶层在快照之后变过就按漂移拒绝。 */
 async function renameToRetiredDemandRoot(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   expectedSourceNode: Parameters<typeof renameResourceDurably>[3]["expectedSourceNode"],
   signal: AbortSignal | undefined,
 ): Promise<PortableResourcePath> {
@@ -886,7 +887,7 @@ async function renameToRetiredDemandRoot(
  */
 export async function retireDemandRoot(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   expectedPayloadTreeDigest: Sha256Digest,
   signal: AbortSignal | undefined,
   options: Readonly<RetireDemandRootOptions> = {},

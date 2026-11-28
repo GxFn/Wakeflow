@@ -18,8 +18,8 @@ import {
 
 /**
  * 0 级（纯）：选择与来源投影的输入是 Schema 运行过的值（记录证据请求的 `selection`、Manifest 的 `source`）：标识与摘要
- * 带品牌，字段集合与枚举由 Schema 证明。这里测的是 Schema 表达不了的规则：种类与来源的关系、保留段、
- * 路径与 URL、提交号，以及普通记录准入（accessor、Proxy）。
+ * 带品牌，字段集合、枚举、提交号与条数上限由 Schema 证明，accessor 与 Proxy 由 JSON 值的准入排除。这里测的是
+ * Schema 表达不了的规则：种类与来源的关系、路径与保留段、URL、提交观察里的安全整数与"截断"关系。
  */
 
 const REPOSITORY_ID = parseWakeflowDurableIdOfKind(
@@ -170,7 +170,7 @@ test("种类与来源绑定：transcript 只接引用带 transcript 的记录，
   );
 });
 
-test("来源拒绝物理路径、保留段、带凭证的 URL 与非法提交对象", () => {
+test("来源拒绝物理路径、保留段与带凭证的 URL", () => {
   expectRejectedAt(
     () =>
       parseManagedEvidenceSourceSelection({
@@ -197,33 +197,54 @@ test("来源拒绝物理路径、保留段、带凭证的 URL 与非法提交对
   ]) {
     expectSelectionError(() => parseManagedEvidenceLinkUrl(url), "url", "$/source/url");
   }
+  // Manifest 里的 link 来源同样过 URL 规则（Manifest Schema 只有字符模式，说不出凭证与主机）。
   expectSelectionError(
     () =>
-      parseManagedEvidenceSourceSelection({
-        kind: "commit",
-        source: { kind: "commit", repositoryId: REPOSITORY_ID, commitOid: "not-an-oid" },
-        contentReview: "reject",
+      parseManagedEvidenceSourceDescriptor({
+        kind: "link",
+        url: "https://user:secret@example.com/x",
+        digest: null,
       }),
-    "commit",
-    "$/source/commitOid",
+    "url",
+    "$/source/url",
   );
 });
 
-test("证据选择不执行 accessor 或 Proxy trap", () => {
-  const accessor = Object.defineProperty(selection(), "source", {
-    enumerable: true,
-    get() {
-      throw new Error("must not execute");
-    },
-  });
-  expectRejectedAt(() => parseManagedEvidenceSourceSelection(accessor), "$selection/source");
-  let trapCalls = 0;
-  const proxy = new Proxy(selection(), {
-    ownKeys() {
-      trapCalls += 1;
-      return [];
-    },
-  });
-  expectRejectedAt(() => parseManagedEvidenceSourceSelection(proxy), "$selection");
-  equal(trapCalls, 0);
+test("提交观察：条数与字节数必须是安全整数，截断标记与条数一致；改动路径按记录的键序重建", () => {
+  const observation = {
+    treeOid: "b".repeat(40),
+    parents: ["c".repeat(40)],
+    changedPathCount: 2,
+    changedPathsTruncated: true,
+    changedPaths: [{ path: "src/a.ts", status: "modified" as const }],
+    patch: { bytes: 120, digest: DIGEST },
+  };
+  const descriptor = (value: typeof observation) =>
+    parseManagedEvidenceSourceDescriptor({
+      kind: "commit",
+      repositoryId: REPOSITORY_ID,
+      commitOid: "a".repeat(40),
+      observation: value,
+    });
+  const parsed = descriptor(observation);
+  if (parsed.kind !== "commit" || parsed.observation === undefined) {
+    throw new Error("Expected an observed commit source.");
+  }
+  deepEqual(Object.keys(parsed.observation.changedPaths[0] ?? {}), ["status", "path"]);
+  deepEqual(Object.keys(parsed.observation.patch), ["digest", "bytes"]);
+  expectSelectionError(
+    () => descriptor({ ...observation, changedPathsTruncated: false }),
+    "commit",
+    "$/source/observation/changedPathsTruncated",
+  );
+  expectSelectionError(
+    () => descriptor({ ...observation, changedPathCount: Number.MAX_SAFE_INTEGER + 1 }),
+    "commit",
+    "$/source/observation/changedPathCount",
+  );
+  expectSelectionError(
+    () => descriptor({ ...observation, patch: { ...observation.patch, bytes: 2 ** 60 } }),
+    "commit",
+    "$/source/observation/patch/bytes",
+  );
 });

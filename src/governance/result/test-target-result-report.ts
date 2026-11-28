@@ -1,19 +1,19 @@
+import type {
+  Step as TestReportStepWire,
+  TestReportContent as TestReportContentWire,
+} from "../../contracts/generated/entrypoints/wakeflow-target-result-import-request.generated.js";
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA } from "../../contracts/generated/governance/result/test-target-result-report.generated.js";
 import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../contracts/generated/governance/result/test-target-result-report-v2.generated.js";
-import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
-import {
-  isTestFailureClassification,
-  isTestFailureOwner,
-  isTestStepVerdict,
-  type TestFailureClassification,
-  type TestFailureOwner,
-  type TestStepVerdict,
+import type {
+  TestFailureClassification,
+  TestFailureOwner,
+  TestStepVerdict,
 } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type JsonObject, parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
@@ -24,7 +24,7 @@ import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtim
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import {
-  parseTargetResultOutsideInstructions,
+  admitTargetResultOutsideInstructions,
   type TargetResultOutsideInstruction,
 } from "./target-result-outside-instructions.js";
 import type {
@@ -48,11 +48,17 @@ const REPORT_KIND = "WakeflowTestTargetResultReport" as const;
  */
 const LEGACY_REPORT_SCHEMA_VERSION = 1 as const;
 const REPORT_SCHEMA_VERSION = 2 as const;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const MAXIMUM_EVIDENCE_LOCATORS = 64;
-const MAXIMUM_CONTRACT_STEPS = 20;
-const STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
+
+/**
+ * 解析前的报告内容：导入请求 Schema 运行过的 `report.content`（生成类型，摘要已带品牌，L22）。读回一份记录时，
+ * 它记录版本的 Schema 证明同一个形状，读回路径把那份线上值交到同一个解析器。
+ */
+export type TestTargetResultReportContentInput = Readonly<TestReportContentWire>;
+type TestTargetResultReportCommonInput = Omit<
+  TestTargetResultReportContentInput,
+  "outsideInstructions"
+>;
+type TestTargetResultStepInput = Readonly<TestReportStepWire>;
 
 export interface TestTargetResultStepFailure {
   readonly classification: TestFailureClassification;
@@ -102,7 +108,7 @@ export interface CreateTestTargetResultReportOptions {
   readonly clock?: UtcWallClock;
 }
 
-export type TestTargetResultReportErrorReason = "input" | "schema" | "digest" | "text" | "relation";
+export type TestTargetResultReportErrorReason = "schema" | "digest" | "text" | "relation";
 
 /** Test Report输入或关系失败时的稳定错误。 */
 export class TestTargetResultReportError extends ModuleError<TestTargetResultReportErrorReason> {
@@ -125,59 +131,33 @@ const validateWire = createRuntimeJsonSchemaValidator(
   REPORT_SCHEMA_DEPENDENCIES,
 );
 
-function exactRecord(
-  value: unknown,
-  fields: readonly string[],
-  path: string,
-): Readonly<JsonObject> {
-  const json = parseJsonValue(value, path);
-  if (json === null || Array.isArray(json) || typeof json !== "object") {
-    fail("input", path);
-  }
-  const keys = Object.keys(json).sort();
-  const expected = [...fields].sort();
-  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
-    fail("input", path);
-  }
-  return json as JsonObject;
-}
-
-function humanText(value: unknown, path: string): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    Array.from(value).length > 8192 ||
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    value.trim() !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", path);
-  }
+/**
+ * 报告内容在到这里之前已经过一次 Schema：新报告是导入请求的（`report.content`），读回的是它记录版本的。
+ * 字段集、词汇、长度、首尾空白与控制字符、步骤号的词法、pass 与失败分类互斥、completed 至少一步、各列表
+ * 不重复、摘要的词法都已由它证明（生成类型带品牌，L22）；孤立代理项在 JSON 值的准入就被拒。这里只查 Schema
+ * 说不出的，按原来的先后：资源路径（NFC 与唯一结构，路径解析器）、定位符的资源路径不重复、步骤的证据在
+ * 定位符里、文本是 NFC、步骤号不重复、blocked 不含 fail（导入请求的 Schema 不查这一条，记录版本的查）。
+ * 先后决定先报哪一处，不要调换。
+ */
+function humanText(value: string, path: string): string {
+  if (value.normalize("NFC") !== value) fail("text", path);
   return value;
 }
 
-function textList(value: unknown, path: string): readonly string[] {
-  if (!Array.isArray(value) || value.length > 64) fail("input", path);
-  const values = value.map((entry, index) => humanText(entry, `${path}/${index}`));
-  if (new Set(values).size !== values.length) fail("relation", path);
-  return Object.freeze(values);
+function textList(value: readonly string[], path: string): readonly string[] {
+  return Object.freeze(value.map((entry, index) => humanText(entry, `${path}/${index}`)));
 }
 
-function evidenceLocators(value: unknown): readonly Readonly<TargetResultEvidenceLocator>[] {
-  if (!Array.isArray(value) || value.length > MAXIMUM_EVIDENCE_LOCATORS) {
-    fail("input", "$/evidenceLocators");
-  }
-  const locators = value.map((entry, index) => {
-    const path = `$/evidenceLocators/${index}`;
-    const record = exactRecord(entry, ["digest", "kind", "ref"], path);
-    if (!isEvidenceKind(record.kind)) fail("text", `${path}/kind`);
-    return Object.freeze({
-      kind: record.kind,
-      ref: parsePortableResourcePath(record.ref, `${path}/ref`),
-      digest: parseSha256Digest(record.digest, `${path}/digest`),
-    });
-  });
+function evidenceLocators(
+  value: TestTargetResultReportCommonInput["evidenceLocators"],
+): readonly Readonly<TargetResultEvidenceLocator>[] {
+  const locators = value.map((entry, index) =>
+    Object.freeze({
+      kind: entry.kind,
+      ref: parsePortableResourcePath(entry.ref, `$/evidenceLocators/${index}/ref`),
+      digest: entry.digest,
+    }),
+  );
   const refs = locators.map((entry) => entry.ref);
   if (new Set(refs).size !== refs.length) {
     fail("relation", "$/evidenceLocators");
@@ -196,57 +176,39 @@ export function deriveTestVerdict(
   return "pass";
 }
 
-function stepFailure(value: unknown, path: string): Readonly<TestTargetResultStepFailure> {
-  const record = exactRecord(value, ["classification", "likelyOwner", "recommendedAction"], path);
-  if (!isTestFailureClassification(record.classification)) {
-    fail("input", `${path}/classification`);
-  }
-  if (!isTestFailureOwner(record.likelyOwner)) fail("input", `${path}/likelyOwner`);
+function stepFailure(
+  value: NonNullable<TestTargetResultStepInput["failure"]>,
+  path: string,
+): Readonly<TestTargetResultStepFailure> {
   return Object.freeze({
-    classification: record.classification,
-    likelyOwner: record.likelyOwner,
-    recommendedAction: humanText(record.recommendedAction, `${path}/recommendedAction`),
+    classification: value.classification,
+    likelyOwner: value.likelyOwner,
+    recommendedAction: humanText(value.recommendedAction, `${path}/recommendedAction`),
   });
 }
 
 function parseSteps(
-  value: unknown,
+  value: TestTargetResultReportCommonInput["steps"],
   locators: readonly Readonly<TargetResultEvidenceLocator>[],
 ): readonly Readonly<TestTargetResultStep>[] {
-  if (!Array.isArray(value) || value.length > MAXIMUM_CONTRACT_STEPS) {
-    fail("input", "$/steps");
-  }
   const locatorTuples = new Set(locators.map((entry) => `${entry.ref}\0${entry.digest}`));
-  const steps = value.map((entry, index) => {
+  const steps = value.map((entry: TestTargetResultStepInput, index) => {
     const path = `$/steps/${index}`;
-    const hasFailure =
-      typeof entry === "object" && entry !== null && Object.hasOwn(entry, "failure");
-    const record = exactRecord(
-      entry,
-      hasFailure
-        ? ["evidence", "failure", "observed", "stepId", "verdict"]
-        : ["evidence", "observed", "stepId", "verdict"],
-      path,
-    );
-    if (typeof record.stepId !== "string" || !STEP_ID_PATTERN.test(record.stepId)) {
-      fail("input", `${path}/stepId`);
-    }
-    if (!isTestStepVerdict(record.verdict)) fail("input", `${path}/verdict`);
-    if ((record.verdict === "pass") === hasFailure) fail("relation", `${path}/failure`);
-    const evidence = exactRecord(record.evidence, ["digest", "ref"], `${path}/evidence`);
     const admittedEvidence = Object.freeze({
-      ref: parsePortableResourcePath(evidence.ref, `${path}/evidence/ref`),
-      digest: parseSha256Digest(evidence.digest, `${path}/evidence/digest`),
+      ref: parsePortableResourcePath(entry.evidence.ref, `${path}/evidence/ref`),
+      digest: entry.evidence.digest,
     });
     if (!locatorTuples.has(`${admittedEvidence.ref}\0${admittedEvidence.digest}`)) {
       fail("relation", `${path}/evidence`);
     }
     return Object.freeze({
-      stepId: record.stepId,
-      observed: humanText(record.observed, `${path}/observed`),
+      stepId: entry.stepId,
+      observed: humanText(entry.observed, `${path}/observed`),
       evidence: admittedEvidence,
-      verdict: record.verdict,
-      ...(hasFailure ? { failure: stepFailure(record.failure, `${path}/failure`) } : {}),
+      verdict: entry.verdict,
+      ...(entry.failure === undefined
+        ? {}
+        : { failure: stepFailure(entry.failure, `${path}/failure`) }),
     });
   });
   if (new Set(steps.map((entry) => entry.stepId)).size !== steps.length) {
@@ -255,55 +217,37 @@ function parseSteps(
   return Object.freeze(steps);
 }
 
-const COMMON_CONTENT_FIELDS = Object.freeze([
-  "evidenceLocators",
-  "outcome",
-  "risks",
-  "steps",
-  "summary",
-  "verification",
-]);
-
 /** 准入不含时钟和摘要的Test Agent业务陈述（记录版本 2：共有的六项加任务包之外收到的指示）。 */
 export function parseTestTargetResultReportContent(
-  value: unknown,
+  value: TestTargetResultReportContentInput,
 ): Readonly<TestTargetResultReportContent> {
-  const record = exactRecord(value, [...COMMON_CONTENT_FIELDS, "outsideInstructions"], "$content");
-  const { outsideInstructions, ...common } = record;
+  const { outsideInstructions, ...common } = value;
   return Object.freeze({
     ...parseCommonContent(common),
-    outsideInstructions: parseTargetResultOutsideInstructions(
+    outsideInstructions: admitTargetResultOutsideInstructions(
       outsideInstructions,
       "$/outsideInstructions",
-      { record: exactRecord, text: humanText, fail: (path) => fail("input", path) },
+      humanText,
     ),
   });
 }
 
-function parseCommonContent(value: unknown): Readonly<TestTargetResultReportCommonContent> {
-  const record = exactRecord(value, COMMON_CONTENT_FIELDS, "$content");
-  if (
-    record.outcome !== "completed" &&
-    record.outcome !== "blocked" &&
-    record.outcome !== "needs-review"
-  ) {
-    fail("input", "$/outcome");
-  }
-  const locators = evidenceLocators(record.evidenceLocators);
-  const steps = parseSteps(record.steps, locators);
-  // completed 至少一步；blocked 不能同时含 fail（失败不是阻断）。覆盖范围由 TargetResult owner 对照合同核对。
-  if (
-    (record.outcome === "completed" && steps.length === 0) ||
-    (record.outcome === "blocked" && steps.some((step) => step.verdict === "fail"))
-  ) {
+function parseCommonContent(
+  value: TestTargetResultReportCommonInput,
+): Readonly<TestTargetResultReportCommonContent> {
+  const locators = evidenceLocators(value.evidenceLocators);
+  const steps = parseSteps(value.steps, locators);
+  // blocked 不能同时含 fail（失败不是阻断）；completed 至少一步由 Schema 查。覆盖范围由 TargetResult owner
+  // 对照合同核对。
+  if (value.outcome === "blocked" && steps.some((step) => step.verdict === "fail")) {
     fail("relation", "$/steps");
   }
   return Object.freeze({
-    outcome: record.outcome,
-    summary: humanText(record.summary, "$/summary"),
+    outcome: value.outcome,
+    summary: humanText(value.summary, "$/summary"),
     evidenceLocators: locators,
-    verification: textList(record.verification, "$/verification"),
-    risks: textList(record.risks, "$/risks"),
+    verification: textList(value.verification, "$/verification"),
+    risks: textList(value.risks, "$/risks"),
     steps,
   });
 }
@@ -379,7 +323,7 @@ export function parseTestTargetResultReport(value: unknown): Readonly<TestTarget
 
 /** 使用当前时钟创建一份Test Agent执行结果陈述。 */
 export function createTestTargetResultReport(
-  contentValue: unknown,
+  contentValue: TestTargetResultReportContentInput,
   options: CreateTestTargetResultReportOptions = {},
 ): Readonly<TestTargetResultReport> {
   const content = parseTestTargetResultReportContent(contentValue);

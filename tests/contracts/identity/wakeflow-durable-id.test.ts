@@ -6,6 +6,7 @@ import {
   type ParsedWakeflowDurableId,
   parseWakeflowDurableId,
   parseWakeflowDurableIdOfKind,
+  parseWakeflowDurableIdOfKindOrNull,
   WAKEFLOW_DURABLE_ID_KINDS,
   type WakeflowDurableId,
   WakeflowDurableIdError,
@@ -128,6 +129,26 @@ test("kind-specific parsing returns the requested branded scalar", () => {
     "kind-mismatch",
     "$.windowId",
   );
+});
+
+test("the null-returning kind parser brands a valid name and skips every lexical failure", () => {
+  const value = `demand_${FIXED_UUID_TEXT}`;
+  const demandId: WakeflowDurableId<"demand"> | null = parseWakeflowDurableIdOfKindOrNull(
+    value,
+    "demand",
+  );
+
+  equal(demandId, value);
+  for (const rejected of [
+    `pod_${FIXED_UUID_TEXT}`,
+    `demand_${FIXED_UUID_TEXT}.json`,
+    `demand_${FIXED_UUID_TEXT.toUpperCase()}`,
+    "notes",
+    42,
+    null,
+  ]) {
+    equal(parseWakeflowDurableIdOfKindOrNull(rejected, "demand"), null);
+  }
 });
 
 test("parsing rejects malformed, unknown, non-durable, and invalid UUID values", () => {

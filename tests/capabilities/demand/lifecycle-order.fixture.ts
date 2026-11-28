@@ -7,6 +7,7 @@ import {
   executeDemandCompletionRequest,
   executeDemandContinuationRequest,
 } from "../../../src/capabilities/demand/lifecycle.js";
+import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedResourceParentHandle } from "../../../src/foundation/filesystem/rooted-resource-parent-handle.js";
 import {
@@ -37,7 +38,7 @@ type CompletionFixture = Awaited<ReturnType<typeof createAcceptedDemandCompletio
 export interface LifecycleOrderCase {
   readonly fixture: CompletionFixture;
   readonly root: string;
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly workspace: string;
   readonly ledger: string;
   /** `.wakeflow-active/current`。 */

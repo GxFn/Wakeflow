@@ -12,6 +12,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import {
   RootedDirectory,
   RootedDirectoryError,
@@ -48,9 +49,12 @@ useDisposableDurability();
  * 宿主由测试代替：真实 `git worktree add` 造出检出。
  */
 
-const POD_ID = "pod_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const POD_ID = parseWakeflowDurableIdOfKind("pod_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "pod");
 const WINDOW_ID = "window_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const REPOSITORY_ID = "repository_cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const REPOSITORY_ID = parseWakeflowDurableIdOfKind(
+  "repository_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "repository",
+);
 const BINDING_ID = "window_binding_dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const OBSERVED_AT = parseUtcInstant("2026-09-10T10:00:00.000Z");
 

@@ -1,6 +1,9 @@
 import { readWakeflowConfigAuthoritySnapshot } from "../../../configuration/wakeflow-config-authority-snapshot.js";
 import type { PidOwnedNodeEvidence } from "../../../foundation/node/process-instance.js";
-import { parseWakeflowDurableIdOfKind } from "../../../contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../contracts/identity/wakeflow-durable-id.js";
 import {
   type DurableAtomicFileStageAddress,
   DurableAtomicFileStageAddressError,
@@ -78,7 +81,7 @@ async function resourceExists(
 async function identityPodId(
   demandRoot: RootedDirectory,
   signal: AbortSignal | undefined,
-): Promise<string | null> {
+): Promise<WakeflowDurableId<"pod"> | null> {
   try {
     const read = await readStrictTextFile(demandRoot, DEMAND_EVENT_SOURCING_IDENTITY_REF, {
       maximumBytes: DEMAND_IDENTITY_MAXIMUM_BYTES,
@@ -167,17 +170,17 @@ export async function assertNoActiveDemand(
 /**
  * 活动根或最近归档中的 pod 身份；旧或损坏数据无法定位时返回 null，守卫保持保守。
  * 活动根在而身份记录读不出时同样落到归档（open-items W19）：终态事务删根中断留下的残根不是权威，
- * 它的 Demand 属于归档清单记下的 pod。
+ * 它的 Demand 属于归档清单记下的 pod。两条路上的 pod 都带品牌：身份记录由它的 Schema 证明，归档清单是手读的，
+ * 由 `locateLatestDemandArchive` 在读它的地方解析一次。
  */
 export async function readDemandPodId(
   root: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   signal?: AbortSignal,
-): Promise<string | null> {
-  const id = parseWakeflowDurableIdOfKind(demandId, "demand");
-  if (await resourceExists(root, demandFinalRootRef(id))) {
-    const demandRoot = await openDemandOperationRoot(root, id);
-    let podId: string | null;
+): Promise<WakeflowDurableId<"pod"> | null> {
+  if (await resourceExists(root, demandFinalRootRef(demandId))) {
+    const demandRoot = await openDemandOperationRoot(root, demandId);
+    let podId: WakeflowDurableId<"pod"> | null;
     try {
       podId = await identityPodId(demandRoot, signal);
     } finally {

@@ -1,3 +1,7 @@
+import {
+  parseWakeflowDurableIdOfKindOrNull,
+  type WakeflowDurableId,
+} from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import type { JsonValue } from "../../foundation/data/json-value.js";
@@ -82,8 +86,6 @@ const ACTIVE_PROJECTION_MAXIMUM_BYTES = parseByteCount(
 );
 const LOCK_TIMEOUT_MILLISECONDS = 10_000;
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
-const DEMAND_DIRECTORY_PATTERN =
-  /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const MARKER_PATTERN = /<!-- wakeflow:(active|demand)-projection:v1:(sha256:[0-9a-f]{64}) -->/u;
 const INLINE_MAXIMUM_LENGTH = 200;
 
@@ -147,7 +149,7 @@ export interface ActiveProjectionProgressFacts {
 }
 
 export interface ActiveProjectionDemandFacts {
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly title: string;
   readonly demandType: string;
   readonly podId: string;
@@ -189,7 +191,7 @@ export interface ActiveProjectionDemandEvidence {
   /** demands 域被观察到，且其中每个 Demand 都读得出（任一读不出为 false）。 */
   readonly observed: boolean;
   /** 观察到的活动 Demand id，含那些读得出但渲染不出的。 */
-  readonly activeDemandIds: readonly string[];
+  readonly activeDemandIds: readonly WakeflowDurableId<"demand">[];
 }
 
 /** 渲染投影所需的全部事实；纯数据，不含路径、句柄或摘要之外的私有值。 */
@@ -216,7 +218,7 @@ export type ActiveProjectionDemandCoverage = "complete" | "incomplete" | "unobse
 export interface ActiveProjectionFile {
   readonly resourcePath: PortableResourcePath;
   readonly kind: "workspace" | "demand";
-  readonly demandId: string | null;
+  readonly demandId: WakeflowDurableId<"demand"> | null;
   readonly fingerprint: Sha256Digest;
   readonly content: string;
   readonly bytes: Uint8Array;
@@ -648,7 +650,7 @@ function renderDemandProgress(
 function file(
   resourcePath: PortableResourcePath,
   kind: ActiveProjectionFile["kind"],
-  demandId: string | null,
+  demandId: WakeflowDurableId<"demand"> | null,
   fingerprint: Sha256Digest,
   content: string,
 ): Readonly<ActiveProjectionFile> {
@@ -880,7 +882,7 @@ export async function inspectActiveProjectionTargets(
 }
 
 export interface ActiveProjectionRetiredDirectory {
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly disposition: "retired" | "unsafe";
 }
 
@@ -988,7 +990,7 @@ async function writeTarget(
 async function listDemandProjectionDirectories(
   root: RootedDirectory,
   signal: AbortSignal | undefined,
-): Promise<readonly string[]> {
+): Promise<readonly WakeflowDurableId<"demand">[]> {
   try {
     const listing = await readStableResourceDirectoryOrNull(
       root,
@@ -998,10 +1000,14 @@ async function listDemandProjectionDirectories(
     if (listing === null) return Object.freeze([]);
     return Object.freeze(
       listing.entries
-        .filter(
-          (entry) => entry.node.kind === "directory" && DEMAND_DIRECTORY_PATTERN.test(entry.name),
-        )
-        .map((entry) => entry.name)
+        .flatMap((entry) => {
+          // 目录名没有 Schema 证明：这是它唯一的一次解析，别的名字不是 Demand 页面目录。
+          const demandId =
+            entry.node.kind === "directory"
+              ? parseWakeflowDurableIdOfKindOrNull(entry.name, "demand")
+              : null;
+          return demandId === null ? [] : [demandId];
+        })
         .sort(),
     );
   } catch (error: unknown) {
@@ -1082,7 +1088,7 @@ async function unlinkMember(
 /** 退休一个已不活动的 Demand 页面目录：每个成员都必须是带标记的普通文件，否则整个目录留下。 */
 async function retireDemandProjection(
   root: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
 ): Promise<Readonly<ActiveProjectionRetiredDirectory>> {
   const directory = demandProjectionRootRef(demandId);

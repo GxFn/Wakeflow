@@ -163,3 +163,19 @@ export function parseWakeflowDurableIdOfKind<K extends WakeflowDurableIdKind>(
 
   return prefixUuidV4(expectedKind, parsed.uuid);
 }
+
+/**
+ * 同 `parseWakeflowDurableIdOfKind`，词法不合时返回 null 而不是抛出。给没有 Schema 证明、杂项本应跳过的
+ * 来源：目录名、文件名、逐项手读的清单字段。品牌在这一次解析处取得，之后的路径与比较都收带品牌的值（L22）。
+ */
+export function parseWakeflowDurableIdOfKindOrNull<K extends WakeflowDurableIdKind>(
+  value: unknown,
+  expectedKind: K,
+): WakeflowDurableId<K> | null {
+  try {
+    return parseWakeflowDurableIdOfKind(value, expectedKind);
+  } catch (error: unknown) {
+    if (error instanceof WakeflowDurableIdError) return null;
+    throw error;
+  }
+}

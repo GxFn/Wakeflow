@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -30,13 +31,16 @@ useDisposableDurability();
 
 const REPORTED_AT = parseUtcInstant("2026-08-29T12:10:00.000Z");
 
-async function openDemandRoot(workspacePath: string, demandId: string): Promise<RootedDirectory> {
+async function openDemandRoot(
+  workspacePath: string,
+  demandId: WakeflowDurableId<"demand">,
+): Promise<RootedDirectory> {
   return RootedDirectory.open(path.join(workspacePath, ...demandFinalRootRef(demandId).split("/")));
 }
 
 async function withDemandRoot<Result>(
   workspacePath: string,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   use: (root: RootedDirectory) => Promise<Result>,
 ): Promise<Result> {
   const root = await openDemandRoot(workspacePath, demandId);

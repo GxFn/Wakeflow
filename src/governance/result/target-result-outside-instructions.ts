@@ -54,6 +54,27 @@ function member<Value extends string>(
   return value as Value;
 }
 
+/**
+ * 已经过一次 Schema 的指示（导入请求的，或读回时报告记录版本的）：来源、处理方式、条数与文本的形状都已证明，
+ * 只剩摘要的文本规则（NFC）由调用方的文本解析器查。键序照记录重建。
+ */
+export function admitTargetResultOutsideInstructions(
+  value: readonly Readonly<TargetResultOutsideInstruction>[],
+  path: string,
+  text: (value: string, path: string) => string,
+): readonly Readonly<TargetResultOutsideInstruction>[] {
+  return Object.freeze(
+    value.map((entry, index) =>
+      Object.freeze({
+        source: entry.source,
+        summary: text(entry.summary, `${path}/${index}/summary`),
+        handling: entry.handling,
+      }),
+    ),
+  );
+}
+
+/** 手读的指示（归档页从负载里读的，没有 Schema 运行过）：形状与文本都在这里查。 */
 export function parseTargetResultOutsideInstructions(
   value: unknown,
   path: string,

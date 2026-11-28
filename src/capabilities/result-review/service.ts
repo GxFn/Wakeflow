@@ -1018,9 +1018,12 @@ function buildResult(
   return buildImplementationResult(input.report.content, taskPackage, sources, clock);
 }
 
-/** implementation 报告：先单独解析（目标写的内容），锚点结论逐条比对，再合成结果。 */
+/**
+ * implementation 报告：先单独解析（目标写的内容，导入请求 Schema 已运行过，类型是生成的报告内容），锚点
+ * 结论逐条比对，再合成结果。
+ */
 function buildImplementationResult(
-  content: unknown,
+  content: Extract<ImportInput["report"], { readonly workType: "implementation" }>["content"],
   taskPackage: Readonly<ImplementationTaskPackage>,
   sources: Omit<Parameters<typeof createImplementationTargetResult>[0], "taskPackage" | "report">,
   clock: Parameters<typeof createImplementationTargetResultReport>[1],

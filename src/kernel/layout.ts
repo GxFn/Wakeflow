@@ -1,7 +1,4 @@
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../contracts/identity/wakeflow-durable-id.js";
 import { isWakeflowHostId, type WakeflowHostId } from "../contracts/vocabulary/wakeflow-host-id.js";
 import {
   type PortableResourcePath,
@@ -69,18 +66,24 @@ export const WAKEFLOW_ACTIVE_PROJECTIONS_ROOT_REF = parsePortableResourcePath(
   "$layout",
 );
 
-export function demandProjectionRootRef(demandId: string): PortableResourcePath {
+export function demandProjectionRootRef(
+  demandId: WakeflowDurableId<"demand">,
+): PortableResourcePath {
   return parsePortableResourcePath(
-    `${WAKEFLOW_ACTIVE_PROJECTIONS_ROOT_REF}/${parseDemandIdText(demandId)}`,
+    `${WAKEFLOW_ACTIVE_PROJECTIONS_ROOT_REF}/${demandId}`,
     "$layout",
   );
 }
 
-export function demandProjectionIndexRef(demandId: string): PortableResourcePath {
+export function demandProjectionIndexRef(
+  demandId: WakeflowDurableId<"demand">,
+): PortableResourcePath {
   return parsePortableResourcePath(`${demandProjectionRootRef(demandId)}/index.md`, "$layout");
 }
 
-export function demandProjectionProgressRef(demandId: string): PortableResourcePath {
+export function demandProjectionProgressRef(
+  demandId: WakeflowDurableId<"demand">,
+): PortableResourcePath {
   return parsePortableResourcePath(
     `${demandProjectionRootRef(demandId)}/developer-progress.md`,
     "$layout",
@@ -99,22 +102,12 @@ export const REQUIREMENT_BOARD_INDEX_REF = parsePortableResourcePath(
   "$layout",
 );
 
-const DEMAND_ID_PATTERN =
-  /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-
-function parseDemandIdText(value: string): string {
-  if (!DEMAND_ID_PATTERN.test(value)) fail("invalid-request", "demand-id", "$demandId");
-  return value;
-}
-
-function parseDemandId(value: string): WakeflowDurableId<"demand"> {
-  return parseWakeflowDurableIdOfKind(value, "demand", "$demandId");
-}
-
-export function demandFinalRootRef(demandId: string): PortableResourcePath {
-  return parsePortableResourcePath(
-    `${WAKEFLOW_ACTIVE_CURRENT_ROOT_REF}/${parseDemandId(demandId)}`,
-  );
+/**
+ * 一个 Demand 的活动根：`.wakeflow-active/current/<demandId>`。本节的路径构造器只收带品牌的标识，
+ * 标识在被证明的地方（请求或持久文档的 Schema、品牌构造器、目录名上的那一次解析）取得品牌（L22）。
+ */
+export function demandFinalRootRef(demandId: WakeflowDurableId<"demand">): PortableResourcePath {
+  return parsePortableResourcePath(`${WAKEFLOW_ACTIVE_CURRENT_ROOT_REF}/${demandId}`);
 }
 
 /** 生命周期事务（完成、取消、续接）的步骤日志目录（0700）；活动根删除后日志仍可恢复。 */
@@ -124,9 +117,11 @@ export const DEMAND_LIFECYCLE_JOURNALS_ROOT_REF = parsePortableResourcePath(
 );
 
 /** 一个 Demand 的生命周期事务日志：`.wakeflow-active/current/lifecycle/<demandId>.json`。 */
-export function demandLifecycleJournalRef(demandId: string): PortableResourcePath {
+export function demandLifecycleJournalRef(
+  demandId: WakeflowDurableId<"demand">,
+): PortableResourcePath {
   return parsePortableResourcePath(
-    `${DEMAND_LIFECYCLE_JOURNALS_ROOT_REF}/${parseDemandIdText(demandId)}.json`,
+    `${DEMAND_LIFECYCLE_JOURNALS_ROOT_REF}/${demandId}.json`,
     "$layout",
   );
 }
@@ -135,12 +130,15 @@ export function demandLifecycleJournalRef(demandId: string): PortableResourcePat
 const LEDGER_ARCHIVES_ROOT_REF = parsePortableResourcePath("archives", "$layout");
 
 /** 一个 Demand 归档包：`<ledger>/archives/<demandId>/<终态事件流修订号，十位>/`。 */
-export function demandArchiveRef(demandId: string, streamRevision: number): PortableResourcePath {
+export function demandArchiveRef(
+  demandId: WakeflowDurableId<"demand">,
+  streamRevision: number,
+): PortableResourcePath {
   if (!Number.isSafeInteger(streamRevision) || streamRevision < 2) {
     fail("invalid-request", "archive-stream-revision", "$streamRevision");
   }
   return parsePortableResourcePath(
-    `${LEDGER_ARCHIVES_ROOT_REF}/${parseDemandIdText(demandId)}/${String(streamRevision).padStart(10, "0")}`,
+    `${LEDGER_ARCHIVES_ROOT_REF}/${demandId}/${String(streamRevision).padStart(10, "0")}`,
     "$layout",
   );
 }
@@ -157,11 +155,8 @@ export function demandArchivePageRef(archiveRef: PortableResourcePath): Portable
 export const LEDGER_HISTORY_INDEX_REF = parsePortableResourcePath("history.md", "$layout");
 
 /** 一个 Demand 的全部归档包所在目录。 */
-export function demandArchivesRootRef(demandId: string): PortableResourcePath {
-  return parsePortableResourcePath(
-    `${LEDGER_ARCHIVES_ROOT_REF}/${parseDemandIdText(demandId)}`,
-    "$layout",
-  );
+export function demandArchivesRootRef(demandId: WakeflowDurableId<"demand">): PortableResourcePath {
+  return parsePortableResourcePath(`${LEDGER_ARCHIVES_ROOT_REF}/${demandId}`, "$layout");
 }
 
 /** 一个需求包的认领状态文件：`.wakeflow-active/current/board/<requirementId>.json`。 */
@@ -223,22 +218,21 @@ export function hostPodReceiptsRootRef(hostId: WakeflowHostId): PortableResource
 }
 
 /** 一个 pod 的回执目录：`.wakeflow-local/runtime/hosts/<host>/pods/<podId>`。 */
-export function podReceiptRootRef(hostId: WakeflowHostId, podId: string): PortableResourcePath {
-  return parsePortableResourcePath(
-    `${hostPodReceiptsRootRef(hostId)}/${parseWakeflowDurableIdOfKind(podId, "pod", "$podId")}`,
-    "$layout",
-  );
+export function podReceiptRootRef(
+  hostId: WakeflowHostId,
+  podId: WakeflowDurableId<"pod">,
+): PortableResourcePath {
+  return parsePortableResourcePath(`${hostPodReceiptsRootRef(hostId)}/${podId}`, "$layout");
 }
 
 /** 一个 pod 内某仓库的 worktree 回执：`.../pods/<podId>/worktrees/<repositoryId>.json`。 */
 export function podWorktreeReceiptRef(
   hostId: WakeflowHostId,
-  podId: string,
-  repositoryId: string,
+  podId: WakeflowDurableId<"pod">,
+  repositoryId: WakeflowDurableId<"repository">,
 ): PortableResourcePath {
-  const repository = parseWakeflowDurableIdOfKind(repositoryId, "repository", "$repositoryId");
   return parsePortableResourcePath(
-    `${podReceiptRootRef(hostId, podId)}/worktrees/${repository}.json`,
+    `${podReceiptRootRef(hostId, podId)}/worktrees/${repositoryId}.json`,
     "$layout",
   );
 }

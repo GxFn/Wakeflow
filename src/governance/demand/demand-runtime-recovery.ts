@@ -66,7 +66,7 @@ function nodeValue(node: object) {
 
 async function lifecycleJournalExists(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<boolean> {
   try {
     await workspaceRoot.inspectExistingResource(demandLifecycleJournalRef(demandId), "$journal");
@@ -87,7 +87,7 @@ async function lifecycleJournalExists(
 async function observeDemandRuntimeResidue(
   workspaceRoot: RootedDirectory,
   root: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   options: Readonly<{ readonly signal?: AbortSignal }>,
 ) {
   let candidates: Awaited<ReturnType<DemandFileEventStore["inspectAppendCandidates"]>>;
@@ -115,7 +115,7 @@ type RecoveryConfig = Awaited<ReturnType<typeof readWakeflowConfigAuthoritySnaps
  */
 async function readRecoveryIdentity(
   root: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   config: RecoveryConfig,
   residueOnly: boolean,
   options: Readonly<{ readonly signal?: AbortSignal }>,

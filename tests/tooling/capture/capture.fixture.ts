@@ -33,6 +33,10 @@ import {
 } from "../../governance/result/implementation-target-result-report.fixture.js";
 import { createTargetResultFixture } from "../../governance/result/target-result.fixture.js";
 import {
+  admitImplementationReportContent,
+  admitTestReportContent,
+} from "../../governance/result/target-result-report-content.fixture.js";
+import {
   createTaskPackageFixture,
   SELECTED_AUTHORITY_REF,
 } from "../../governance/tasking/task-package.fixture.js";
@@ -101,7 +105,7 @@ export function captureFixture(t: TestContext, worktree = false) {
   });
   if (implPackage.workType !== "implementation") throw new Error("Expected implementation fixture");
   const report = createImplementationTargetResultReport(
-    {
+    admitImplementationReportContent({
       ...createImplementationTargetResultReportContentFixture(),
       repositoryChange: {
         repositoryId: implPackage.assignment.repositoryId,
@@ -109,7 +113,7 @@ export function captureFixture(t: TestContext, worktree = false) {
         branch,
         commits: [{ algorithm: "sha1", value: commit }],
       },
-    },
+    }),
     { clock: () => parseUtcInstant("2026-08-29T10:10:00.000Z") },
   );
   const { resultDigest: _oldResultDigest, ...oldResult } = createTargetResultFixture();
@@ -365,7 +369,7 @@ export function captureFixture(t: TestContext, worktree = false) {
 export function rerunFixture(f: ReturnType<typeof captureFixture>) {
   const evidence = { ...TARGET_RESULT_EVIDENCE_REF };
   const report = createTestTargetResultReport(
-    {
+    admitTestReportContent({
       outcome: "completed",
       summary: "One passed step and one harness failure",
       evidenceLocators: [{ kind: "test-output", ...evidence }],
@@ -386,7 +390,7 @@ export function rerunFixture(f: ReturnType<typeof captureFixture>) {
         },
       ],
       outsideInstructions: [],
-    },
+    }),
     { clock: () => parseUtcInstant("2026-08-29T11:00:00.000Z") },
   );
   const previous = createTestTargetResult({

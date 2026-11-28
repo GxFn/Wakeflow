@@ -8,7 +8,10 @@ import {
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../../src/configuration/wakeflow-config-document.js";
 import type { WakeflowTargetTaskPlanningRequestV1 } from "../../../src/contracts/generated/entrypoints/wakeflow-target-task-planning-request.generated.js";
-import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -87,7 +90,7 @@ export const PLANNING_RECORDED_AT = parseUtcInstant("2026-08-29T12:00:00.000Z");
 
 /** 切片请求里 Controller 拥有的部分：Demand 与任务包草稿；根、幂等键与修订由 `planFixtureTargetTask` 补。 */
 export interface TargetTaskPlanningFixtureRequest {
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly taskPackage: WakeflowTargetTaskPlanningRequestV1["taskPackage"];
 }
 

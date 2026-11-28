@@ -2,6 +2,7 @@ import {
   readWakeflowConfigAuthoritySnapshot,
   type WakeflowConfigAuthoritySnapshot,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
@@ -173,7 +174,7 @@ async function workClaimGate(input: VerifyInput): Promise<VerifyGateOutcome> {
  */
 async function payloadFileMismatch(
   input: VerifyInput,
-  evidenceId: string,
+  evidenceId: WakeflowDurableId<"evidence">,
   payloadRoot: string,
   file: Readonly<{ readonly ref: string; readonly bytes: number; readonly digest: string }>,
 ): Promise<string | null> {
@@ -197,7 +198,7 @@ async function payloadFileMismatch(
 
 async function evidencePayloadMismatch(
   input: VerifyInput,
-  evidenceId: string,
+  evidenceId: WakeflowDurableId<"evidence">,
   value: unknown,
 ): Promise<string | null> {
   let manifest: ReturnType<typeof parseManagedEvidenceManifest>;

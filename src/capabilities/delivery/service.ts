@@ -266,7 +266,7 @@ interface WindowRoute {
   readonly desktopSessionId: string | null;
   readonly displayTitle: string;
   readonly configuredPlacement: string;
-  readonly podId: string;
+  readonly podId: WakeflowDurableId<"pod">;
   readonly podName: string;
   readonly podPlacement: "primary" | "worktree";
   /** worktree pod 产品窗口的检出 realpath（来自回执，只在内存里，从不进入 prompt 或结果）。 */

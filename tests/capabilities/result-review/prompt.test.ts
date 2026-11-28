@@ -12,6 +12,7 @@ import {
   TARGET_RESULT_REPORTED_AT,
 } from "../../governance/result/implementation-target-result-report.fixture.js";
 import { createTargetResultFixture } from "../../governance/result/target-result.fixture.js";
+import { admitImplementationReportContent } from "../../governance/result/target-result-report-content.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();
@@ -24,7 +25,7 @@ test("admitted non-empty Git identities survive callback summarization and rende
     const input = createImplementationTargetResultReportContentFixture();
     const value = "a".repeat(length);
     const report = createImplementationTargetResultReport(
-      {
+      admitImplementationReportContent({
         ...input,
         outcome: "needs-review",
         repositoryChange: {
@@ -33,7 +34,7 @@ test("admitted non-empty Git identities survive callback summarization and rende
           branch: "review/topic",
           commits: [{ algorithm, value }],
         },
-      },
+      }),
       { clock: () => TARGET_RESULT_REPORTED_AT },
     );
     const result = createTargetResultFixture({ report });

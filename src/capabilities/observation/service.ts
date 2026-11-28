@@ -9,6 +9,10 @@ import {
   type WakeflowConfigAuthoritySnapshot,
   WakeflowConfigAuthoritySnapshotError,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import {
+  parseWakeflowDurableIdOfKindOrNull,
+  type WakeflowDurableId,
+} from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
@@ -243,8 +247,6 @@ const PRIORITY_ORDER: Readonly<Record<string, number>> = Object.freeze({
   P3: 3,
 });
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
-const JOURNAL_FILE_PATTERN =
-  /^(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
 
 /** verify 的加读把"域读不出"降级成 unavailable，但中止不是域故障：原样上抛，由命令边界翻译。 */
 function failIfAborted(error: unknown): void {
@@ -488,7 +490,9 @@ type DemandRecoveries = ReadonlyMap<string, Readonly<DemandRecovery>>;
 const NO_DEMAND_RECOVERIES: DemandRecoveries = new Map();
 
 /** 生命周期日志目录里每一份日志的 Demand；目录不在是空，读不出为 null。 */
-async function journalDemandIds(context: SliceContext): Promise<readonly string[] | null> {
+async function journalDemandIds(
+  context: SliceContext,
+): Promise<readonly WakeflowDurableId<"demand">[] | null> {
   try {
     const listing = await readStableResourceDirectoryOrNull(
       context.root,
@@ -500,8 +504,13 @@ async function journalDemandIds(context: SliceContext): Promise<readonly string[
     );
     if (listing === null) return [];
     return listing.entries
-      .map((entry) => JOURNAL_FILE_PATTERN.exec(entry.name)?.[1])
-      .filter((demandId): demandId is string => demandId !== undefined)
+      .flatMap((entry) => {
+        // 文件名 `<demandId>.json` 没有 Schema 证明：这是它唯一的一次解析，别的名字不是日志。
+        const demandId = entry.name.endsWith(".json")
+          ? parseWakeflowDurableIdOfKindOrNull(entry.name.slice(0, -".json".length), "demand")
+          : null;
+        return demandId === null ? [] : [demandId];
+      })
       .sort();
   } catch (error: unknown) {
     failIfAborted(error);
@@ -517,7 +526,7 @@ async function journalDemandIds(context: SliceContext): Promise<readonly string[
  */
 async function demandRecoveries(
   context: SliceContext,
-  journals: readonly string[] | null,
+  journals: readonly WakeflowDurableId<"demand">[] | null,
 ): Promise<DemandRecoveries> {
   const domain = context.observation.demands;
   if (context.detached || domain.status !== "observed") return NO_DEMAND_RECOVERIES;
@@ -525,7 +534,7 @@ async function demandRecoveries(
   const journalIds = new Set(journals ?? []);
   const recoveries = new Map<string, Readonly<DemandRecovery>>();
   const ask = async (
-    demandId: string,
+    demandId: WakeflowDurableId<"demand">,
     reading: Readonly<DemandRootReading>,
     streamRevision: number | null,
   ) => {
@@ -1283,7 +1292,7 @@ function archivedNext(
 
 async function routeSection(
   context: SliceContext,
-  demandId: string | undefined,
+  demandId: WakeflowDurableId<"demand"> | undefined,
   recoveries: DemandRecoveries,
 ): Promise<Readonly<{ route: unknown; archive: unknown; next: Readonly<NextProjection> | null }>> {
   if (demandId === undefined) return Object.freeze({ route: null, archive: null, next: null });
@@ -1869,7 +1878,7 @@ async function gateFacts(
 /** 带 demandId 的 verify 附该 Demand 的门：活动即 current，归档即 archived，都不是即 unknown。 */
 async function verifyDemandSection(
   context: SliceContext,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   readings: ReadonlyMap<string, Readonly<DemandVerifyReading>>,
 ): Promise<unknown> {
   // 活动集合本身读不出时不能替这个 Demand 下结论：它可能活着，只是这轮看不见（与 status 同一裁决）。

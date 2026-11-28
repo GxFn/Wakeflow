@@ -1,16 +1,13 @@
+import type { ImplementationReportContent as ImplementationReportContentWire } from "../../contracts/generated/entrypoints/wakeflow-target-result-import-request.generated.js";
 import { WAKEFLOW_GIT_OBJECT_ID_SCHEMA } from "../../contracts/generated/foundation/git-object-id.generated.js";
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA } from "../../contracts/generated/governance/result/implementation-target-result-report.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../contracts/generated/governance/result/implementation-target-result-report-v2.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
-import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type JsonObject, parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
@@ -26,7 +23,7 @@ import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtim
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import {
-  parseTargetResultOutsideInstructions,
+  admitTargetResultOutsideInstructions,
   type TargetResultOutsideInstruction,
 } from "./target-result-outside-instructions.js";
 import type {
@@ -68,11 +65,6 @@ export interface ImplementationTargetResultAnchorResult {
   readonly status: ImplementationAnchorResultStatus;
   readonly observed: string;
 }
-const TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$/u;
-
 export type ImplementationTargetResultRepositoryDisposition =
   | "committed"
   | "left-uncommitted"
@@ -102,6 +94,17 @@ interface ImplementationTargetResultReportCommonContent {
   readonly risks: readonly string[];
   readonly anchorEvidence: readonly Readonly<ImplementationTargetResultAnchorEvidence>[];
 }
+
+/**
+ * 解析前的报告内容：导入请求 Schema 运行过的 `report.content`（生成类型，标识与摘要已带品牌，L22）。读回
+ * 一份记录时，它记录版本的 Schema 证明同一个形状，读回路径把那份线上值交到同一个解析器。
+ */
+export type ImplementationTargetResultReportContentInput =
+  Readonly<ImplementationReportContentWire>;
+type ImplementationTargetResultReportCommonInput = Omit<
+  ImplementationTargetResultReportContentInput,
+  "anchorResults" | "outsideInstructions"
+>;
 
 /** 一份新报告的内容（记录版本 2）：目标提交的就是这个形状。 */
 export interface ImplementationTargetResultReportContent
@@ -145,7 +148,6 @@ export interface CreateImplementationTargetResultReportOptions {
 }
 
 export type ImplementationTargetResultReportErrorReason =
-  | "input"
   | "schema"
   | "digest"
   | "git-object-id"
@@ -175,46 +177,29 @@ const validateWire = createRuntimeJsonSchemaValidator(
   REPORT_SCHEMA_DEPENDENCIES,
 );
 
-function jsonRecord(value: unknown, fields: readonly string[], path: string): Readonly<JsonObject> {
-  const json = parseJsonValue(value, path);
-  if (json === null || Array.isArray(json) || typeof json !== "object") {
-    fail("input", path);
-  }
-  const keys = Object.keys(json).sort();
-  const expected = [...fields].sort();
-  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
-    fail("input", path);
-  }
-  return json as JsonObject;
-}
-
-function text(value: unknown, path: string): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    Array.from(value).length > 8192 ||
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    value.trim() !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", path);
-  }
+/**
+ * 报告内容在到这里之前已经过一次 Schema：新报告是导入请求的（`report.content`），读回的是它记录版本的。
+ * 字段集、词汇、长度、首尾空白与控制字符、分支名与提交号的词法、"已提交"与"有提交"同真同假、各列表不重复、
+ * 标识与摘要的词法都已由它证明（生成类型带品牌，L22）；孤立代理项在 JSON 值的准入就被拒（请求边界与读回的
+ * `parseJsonValue`）。这里只查 Schema 说不出的，按原来的先后：资源路径（NFC 与唯一结构，路径解析器）、文本是
+ * NFC、锚点标识不重复、锚点引用的证据在定位符里。先后决定一份有几处毛病的报告先报哪一处，所以不要调换。
+ */
+function text(value: string, path: string): string {
+  if (value.normalize("NFC") !== value) fail("text", path);
   return value;
 }
 
-function token(value: unknown, path: string): string {
-  if (typeof value !== "string" || !TOKEN_PATTERN.test(value)) {
-    fail("text", path);
-  }
-  return value;
+function textList(value: readonly string[], path: string): readonly string[] {
+  return Object.freeze(value.map((entry, index) => text(entry, `${path}/${index}`)));
 }
 
 /**
  * Git object ID 的 Schema 拒绝带的是 ID 自己内部的位置（`$/value`），不是报告里的位置：这里改写成调用方给的
- * 报告内位置，结果导入才能点名报告的哪一项。
+ * 报告内位置（B3-091）。导入请求与两个记录版本的 Schema 都含同一份 Git object ID 规则，所以公开调用走不到
+ * 这里的拒绝（坏提交号在请求 Schema 就以 `invalid-request/schema` 被拒）；它留着是因为它仍是这份记录的
+ * 解析器，键序也由它重建。
  */
-function gitObjectId(value: unknown, path: string): Readonly<GitObjectId> {
+function gitObjectId(value: Readonly<GitObjectId>, path: string): Readonly<GitObjectId> {
   try {
     return parseGitObjectId(value, path);
   } catch (error: unknown) {
@@ -223,98 +208,19 @@ function gitObjectId(value: unknown, path: string): Readonly<GitObjectId> {
   }
 }
 
-function stringArray(value: unknown, path: string, maximumItems = 64): readonly string[] {
-  if (!Array.isArray(value) || value.length > maximumItems) {
-    fail("input", path);
-  }
-  const result = value.map((entry, index) => text(entry, `${path}/${index}`));
-  if (new Set(result).size !== result.length) fail("relation", path);
-  return Object.freeze(result);
-}
-
-/**
- * 报告里的仓库变更：分支、处置与提交各自合法，并且"已提交"与"有提交"同真同假。仓库标识原样交回——它在
- * 内容的其余部分都核对之后才解析，错误的先后不变。
- */
-function parseRepositoryChangeFields(value: unknown): Readonly<{
-  repositoryIdValue: unknown;
-  disposition: ImplementationTargetResultRepositoryDisposition;
-  branch: string | null;
-  commits: readonly Readonly<GitObjectId>[];
-}> {
-  const repository = jsonRecord(
-    value,
-    ["branch", "commits", "disposition", "repositoryId"],
-    "$/repositoryChange",
-  );
-  if (
-    repository.branch !== null &&
-    (typeof repository.branch !== "string" || !BRANCH_PATTERN.test(repository.branch))
-  ) {
-    fail("text", "$/repositoryChange/branch");
-  }
-  if (
-    repository.disposition !== "committed" &&
-    repository.disposition !== "left-uncommitted" &&
-    repository.disposition !== "no-changes"
-  ) {
-    fail("input", "$/repositoryChange/disposition");
-  }
-  if (!Array.isArray(repository.commits) || repository.commits.length > 64) {
-    fail("input", "$/repositoryChange/commits");
-  }
-  const commits = repository.commits.map((entry, index) =>
-    gitObjectId(entry, `$/repositoryChange/commits/${index}`),
-  );
-  const commitKeys = commits.map((entry) => `${entry.algorithm}:${entry.value}`);
-  if (
-    new Set(commitKeys).size !== commitKeys.length ||
-    (repository.disposition === "committed") !== commits.length > 0
-  ) {
-    fail("relation", "$/repositoryChange/commits");
-  }
-  return {
-    repositoryIdValue: repository.repositoryId,
-    disposition: repository.disposition,
-    branch: repository.branch,
-    commits,
-  };
-}
-
-/** 准入不含时钟和摘要的Agent业务陈述，并返回独立冻结快照。 */
-const COMMON_CONTENT_FIELDS = Object.freeze([
-  "anchorEvidence",
-  "evidenceLocators",
-  "outcome",
-  "repositoryChange",
-  "risks",
-  "summary",
-  "verification",
-]);
-
 function parseAnchorResults(
-  value: unknown,
+  value: ImplementationTargetResultReportContentInput["anchorResults"],
 ): readonly Readonly<ImplementationTargetResultAnchorResult>[] {
-  if (!Array.isArray(value) || value.length > 32) fail("input", "$/anchorResults");
   const seen = new Set<string>();
   return Object.freeze(
     value.map((entry, index) => {
       const path = `$/anchorResults/${index}`;
-      const record = jsonRecord(entry, ["anchorId", "observed", "status"], path);
-      const anchorId = token(record.anchorId, `${path}/anchorId`);
-      if (seen.has(anchorId)) fail("relation", `${path}/anchorId`);
-      seen.add(anchorId);
-      const status = record.status;
-      if (
-        typeof status !== "string" ||
-        !(IMPLEMENTATION_ANCHOR_RESULT_STATUSES as readonly string[]).includes(status)
-      ) {
-        fail("input", `${path}/status`);
-      }
+      if (seen.has(entry.anchorId)) fail("relation", `${path}/anchorId`);
+      seen.add(entry.anchorId);
       return Object.freeze({
-        anchorId,
-        status: status as ImplementationAnchorResultStatus,
-        observed: text(record.observed, `${path}/observed`),
+        anchorId: entry.anchorId,
+        status: entry.status,
+        observed: text(entry.observed, `${path}/observed`),
       });
     }),
   );
@@ -322,113 +228,68 @@ function parseAnchorResults(
 
 /** 一份新报告的内容（记录版本 2）：共有的七项，加上逐条锚点的结论与任务包之外收到的指示。 */
 function parseImplementationTargetResultReportContent(
-  value: unknown,
+  value: ImplementationTargetResultReportContentInput,
 ): Readonly<ImplementationTargetResultReportContent> {
-  const record = jsonRecord(
-    value,
-    [...COMMON_CONTENT_FIELDS, "anchorResults", "outsideInstructions"],
-    "$content",
-  );
-  const { anchorResults, outsideInstructions, ...common } = record;
+  const { anchorResults, outsideInstructions, ...common } = value;
   return Object.freeze({
     ...parseCommonContent(common),
     anchorResults: parseAnchorResults(anchorResults),
-    outsideInstructions: parseTargetResultOutsideInstructions(
+    outsideInstructions: admitTargetResultOutsideInstructions(
       outsideInstructions,
       "$/outsideInstructions",
-      {
-        record: jsonRecord,
-        text,
-        fail: (path) => fail("input", path),
-      },
+      text,
     ),
   });
 }
 
 function parseCommonContent(
-  value: unknown,
+  value: ImplementationTargetResultReportCommonInput,
 ): Readonly<ImplementationTargetResultReportCommonContent> {
-  const record = jsonRecord(value, COMMON_CONTENT_FIELDS, "$content");
-  if (
-    record.outcome !== "completed" &&
-    record.outcome !== "blocked" &&
-    record.outcome !== "needs-review"
-  ) {
-    fail("input", "$/outcome");
-  }
-  const change = parseRepositoryChangeFields(record.repositoryChange);
-  if (!Array.isArray(record.evidenceLocators) || record.evidenceLocators.length > 64) {
-    fail("input", "$/evidenceLocators");
-  }
-  const locators = record.evidenceLocators.map((entry, index) => {
-    const path = `$/evidenceLocators/${index}`;
-    const locator = jsonRecord(entry, ["digest", "kind", "ref"], path);
-    if (!isEvidenceKind(locator.kind)) fail("text", `${path}/kind`);
-    return Object.freeze({
+  const change = value.repositoryChange;
+  const commits = change.commits.map((entry, index) =>
+    gitObjectId(entry, `$/repositoryChange/commits/${index}`),
+  );
+  const locators = value.evidenceLocators.map((locator, index) =>
+    Object.freeze({
       kind: locator.kind,
-      ref: parsePortableResourcePath(locator.ref, `${path}/ref`),
-      digest: parseSha256Digest(locator.digest, `${path}/digest`),
-    });
-  });
-  const locatorKeys = locators.map((entry) => `${entry.kind}\0${entry.ref}\0${entry.digest}`);
-  if (new Set(locatorKeys).size !== locatorKeys.length) {
-    fail("relation", "$/evidenceLocators");
-  }
-  if (!Array.isArray(record.anchorEvidence) || record.anchorEvidence.length > 32) {
-    fail("input", "$/anchorEvidence");
-  }
+      ref: parsePortableResourcePath(locator.ref, `$/evidenceLocators/${index}/ref`),
+      digest: locator.digest,
+    }),
+  );
   const locatorRefs = new Set(locators.map((entry) => `${entry.ref}\0${entry.digest}`));
   const anchorIds = new Set<string>();
-  const anchorEvidence = record.anchorEvidence.map((entry, index) => {
+  const anchorEvidence = value.anchorEvidence.map((anchor, index) => {
     const path = `$/anchorEvidence/${index}`;
-    const anchor = jsonRecord(entry, ["anchorId", "evidenceRefs"], path);
-    const anchorId = token(anchor.anchorId, `${path}/anchorId`);
-    if (anchorIds.has(anchorId)) fail("relation", `${path}/anchorId`);
-    anchorIds.add(anchorId);
-    if (
-      !Array.isArray(anchor.evidenceRefs) ||
-      anchor.evidenceRefs.length === 0 ||
-      anchor.evidenceRefs.length > 32
-    ) {
-      fail("input", `${path}/evidenceRefs`);
-    }
-    const references = anchor.evidenceRefs.map((referenceValue, refIndex) => {
+    if (anchorIds.has(anchor.anchorId)) fail("relation", `${path}/anchorId`);
+    anchorIds.add(anchor.anchorId);
+    const references = anchor.evidenceRefs.map((reference, refIndex) => {
       const refPath = `${path}/evidenceRefs/${refIndex}`;
-      const reference = jsonRecord(referenceValue, ["digest", "ref"], refPath);
       const admitted = Object.freeze({
         ref: parsePortableResourcePath(reference.ref, `${refPath}/ref`),
-        digest: parseSha256Digest(reference.digest, `${refPath}/digest`),
+        digest: reference.digest,
       });
       if (!locatorRefs.has(`${admitted.ref}\0${admitted.digest}`)) {
         fail("relation", refPath);
       }
       return admitted;
     });
-    const referenceKeys = references.map((reference) => `${reference.ref}\0${reference.digest}`);
-    if (new Set(referenceKeys).size !== referenceKeys.length) {
-      fail("relation", `${path}/evidenceRefs`);
-    }
     return Object.freeze({
-      anchorId,
+      anchorId: anchor.anchorId,
       evidenceRefs: Object.freeze(references),
     });
   });
   return Object.freeze({
-    outcome: record.outcome,
-    summary: text(record.summary, "$/summary"),
+    outcome: value.outcome,
+    summary: text(value.summary, "$/summary"),
     repositoryChange: Object.freeze({
-      repositoryId: parseWakeflowDurableIdOfKind(
-        change.repositoryIdValue,
-        "repository",
-        "$/repositoryChange/repositoryId",
-      ),
+      repositoryId: change.repositoryId,
       disposition: change.disposition,
       branch: change.branch,
-      commits: Object.freeze(change.commits),
+      commits: Object.freeze(commits),
     }),
     evidenceLocators: Object.freeze(locators),
-    verification: stringArray(record.verification, "$/verification"),
-    risks: stringArray(record.risks, "$/risks"),
+    verification: textList(value.verification, "$/verification"),
+    risks: textList(value.risks, "$/risks"),
     anchorEvidence: Object.freeze(anchorEvidence),
   });
 }
@@ -513,7 +374,7 @@ export function parseImplementationTargetResultReport(
 }
 
 export function createImplementationTargetResultReport(
-  contentValue: unknown,
+  contentValue: ImplementationTargetResultReportContentInput,
   options: CreateImplementationTargetResultReportOptions = {},
 ): Readonly<ImplementationTargetResultReport> {
   const content = parseImplementationTargetResultReportContent(contentValue);

@@ -309,7 +309,10 @@ async function settleReusedClaimState(
  * 读回只查 `kind`（B19）：计划的类型由这里的强转给出，重放路径上的 `parseDemandId(plan.demandId)` 与
  * `commitIdOf(plan.commitId)` 是这些标识唯一的复核，日志有了 Schema 之后一起删除。
  */
-async function readJournal(context: DemandSliceContext, demandId: string): Promise<Journal | null> {
+async function readJournal(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+): Promise<Journal | null> {
   try {
     const read = await readDeterministicJsonFileOrNull(
       context.root,
@@ -370,7 +373,10 @@ async function writeJournal(context: DemandSliceContext, journal: Journal): Prom
   }
 }
 
-async function deleteJournal(context: DemandSliceContext, demandId: string): Promise<void> {
+async function deleteJournal(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+): Promise<void> {
   const ref = demandLifecycleJournalRef(demandId);
   try {
     const current = await readDeterministicJsonFileOrNull(context.root, ref, {
@@ -520,7 +526,7 @@ function completionOf(route: ReturnType<typeof buildDemandPostAcceptanceRoute> |
  */
 async function failIfDemandInterrupted(
   context: DemandSliceContext,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   reading: Readonly<DemandRootReading>,
   cause?: unknown,
 ): Promise<void> {
@@ -580,7 +586,7 @@ async function openDemandHandleOrSignpost(
 
 async function terminalBlockedWithoutRoot(
   context: DemandSliceContext,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<PublicationTransactionPlan<TerminalPlan>> {
   await failIfDemandInterrupted(context, demandId, { root: "absent" });
   const archive = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
@@ -1007,7 +1013,6 @@ async function withDemandPodMutation<Result>(
   if (podId === null) fail("precondition-failed", "pod-unknown", "$demandRoot");
   return withPodMutation(
     context.root,
-    podId,
     async () => {
       await assertDemandOperationConfigCurrentOrFail(
         context.root,
@@ -1023,7 +1028,7 @@ async function withDemandPodMutation<Result>(
 /** 这份计划是不是已经记在日志里：是的话它已经被接受过一次，重入照做。 */
 async function journalHoldsPlan(
   context: DemandSliceContext,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   digest: Sha256Digest,
 ): Promise<boolean> {
   return (await readJournal(context, demandId))?.planDigest === digest;

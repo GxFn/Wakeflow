@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import {
@@ -26,13 +27,13 @@ const ARCHIVED_DEMAND_MANIFEST_SCAN_MAXIMUM = 1024;
 
 /** 看板上一条终态（归档或因取消撤回）的需求包指向的 Demand 与终态时间（排序用）。 */
 export interface ArchivedDemandCandidate {
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly archivedAt: string;
 }
 
 export interface ObservedArchivedDemand {
-  readonly demandId: string;
-  readonly podId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
+  readonly podId: WakeflowDurableId<"pod">;
   readonly reviewSnapshot: Readonly<DemandResultReviewSnapshot>;
 }
 

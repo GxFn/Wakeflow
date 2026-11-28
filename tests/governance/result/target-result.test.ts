@@ -27,6 +27,7 @@ import {
   TARGET_RESULT_REPORTED_AT,
 } from "./implementation-target-result-report.fixture.js";
 import { createTargetResultFixture, deliveryBindingFromOutcome } from "./target-result.fixture.js";
+import { admitImplementationReportContent } from "./target-result-report-content.fixture.js";
 
 useDisposableDurability();
 
@@ -74,10 +75,10 @@ test("completed TargetResult要求完整anchor mapping与TaskPackage commit poli
         envelope,
         delivery,
         report: createImplementationTargetResultReport(
-          {
+          admitImplementationReportContent({
             ...createImplementationTargetResultReportContentFixture(),
             anchorEvidence: [],
-          },
+          }),
           { clock: () => TARGET_RESULT_REPORTED_AT },
         ),
       }),
@@ -91,7 +92,7 @@ test("completed TargetResult要求完整anchor mapping与TaskPackage commit poli
         envelope,
         delivery,
         report: createImplementationTargetResultReport(
-          {
+          admitImplementationReportContent({
             ...createImplementationTargetResultReportContentFixture(),
             repositoryChange: {
               repositoryId: taskPackage.assignment.repositoryId,
@@ -99,7 +100,7 @@ test("completed TargetResult要求完整anchor mapping与TaskPackage commit poli
               branch: null,
               commits: [{ algorithm: "sha1", value: "a".repeat(40) }],
             },
-          },
+          }),
           { clock: () => TARGET_RESULT_REPORTED_AT },
         ),
       }),
@@ -146,12 +147,12 @@ test("blocked TargetResult允许部分或空anchor evidence且仍不是acceptanc
   const claim = createWorkClaimFixture();
   const envelope = createDeliveryEnvelopeFixture({ claim });
   const report = createImplementationTargetResultReport(
-    {
+    admitImplementationReportContent({
       ...createImplementationTargetResultReportContentFixture(),
       outcome: "blocked",
       summary: "缺少外部授权，当前任务无法继续。",
       anchorEvidence: [],
-    },
+    }),
     { clock: () => TARGET_RESULT_REPORTED_AT },
   );
   const result = createImplementationTargetResult({

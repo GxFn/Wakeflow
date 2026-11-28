@@ -468,6 +468,54 @@ test("制品 manifest 摘要是后加的可选键：旧记录没有它读成 nul
   );
 });
 
+test("存下的记录里三个摘要中任一个不是合法 SHA-256 摘要时读回被拒：不进清单、计 unreadable，按标识读回为 null；换成另一个合法摘要则照常读出（摘要不参与标识）", async (t) => {
+  const { root, path: workspace } = await fixture(t);
+  const digest = parseSha256Digest(`sha256:${"d".repeat(64)}`, "$fixture");
+  const other = `sha256:${"e".repeat(64)}`;
+  const cases = [
+    ["promptDigest", "user-prompt-submit", AT(1)],
+    ["lastAssistantMessageDigest", "stop", AT(2)],
+    ["artifactManifestDigest", "session-start", AT(3)],
+  ] as const;
+  for (const [key, event, recordedAt] of cases) {
+    const written = await writeHostHookObservation(
+      root,
+      observation(workspace, recordedAt, { event, [key]: digest }),
+    );
+    const file = path.join(workspace, written.resourceRef);
+    const rendered = readFileSync(file, "utf8");
+    // 只改这一个摘要的值，文件仍是确定性 JSON；记录标识不含摘要，所以拒绝只能来自摘要的读回检查。
+    const tamper = (value: string) => {
+      const parsed = JSON.parse(rendered) as Record<string, unknown>;
+      parsed[key] = value;
+      writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`);
+    };
+    for (const malformed of [`sha256:${"D".repeat(64)}`, `sha256:${"d".repeat(63)}`, "md5:abc"]) {
+      tamper(malformed);
+      const inventory = await readHostHookObservations(root, "claude-code");
+      equal(
+        inventory.records.some((record) => record.recordId === written.record.recordId),
+        false,
+        `${key}: ${malformed}`,
+      );
+      equal(inventory.unreadable, 1, `${key}: ${malformed}`);
+      equal(
+        await readHostHookObservationRecord(root, "claude-code", written.record.recordId),
+        null,
+        `${key}: ${malformed}`,
+      );
+    }
+    tamper(other);
+    const reread = await readHostHookObservationRecord(
+      root,
+      "claude-code",
+      written.record.recordId,
+    );
+    equal(reread?.record[key], other, key);
+    equal((await readHostHookObservations(root, "claude-code")).unreadable, 0, key);
+  }
+});
+
 test("制品 version 是后加的可选键（1.2 计划 §3.6 C6）：合法版本原样往返、不参与标识，旧记录没有它读成 null 且重试仍是 current，不合文法的版本以 invalid-request 拒绝", async (t) => {
   const { root, path: workspace } = await fixture(t);
   const written = await writeHostHookObservation(

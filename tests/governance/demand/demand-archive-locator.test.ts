@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory } from "../../../src/foundation/filesystem/stable-directory-read.js";
@@ -25,7 +26,10 @@ useDisposableDurability();
  * 读回的 title/goal/summary 按码点截断：上限处恰为 emoji 时不切开代理对（Codex 审阅 R-ROOT-05）。
  */
 
-const DEMAND_ID = "demand_11111111-1111-4111-8111-111111111111";
+const DEMAND_ID = parseWakeflowDurableIdOfKind(
+  "demand_11111111-1111-4111-8111-111111111111",
+  "demand",
+);
 const ARCHIVE_REVISION = "0000000007";
 const MAXIMUM_ARCHIVES_PER_DEMAND = 4096;
 /** 读回文本的码点上限，与 demand-archive-locator 的常量一致。 */

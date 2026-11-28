@@ -47,7 +47,10 @@ useDisposableDurability();
 const CREATED_AT = parseUtcInstant("2026-08-26T10:00:00.000Z");
 const OWNER_POD_ID = "pod_99999999-9999-4999-8999-999999999999";
 const OTHER_POD_ID = "pod_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const ACTIVE_DEMAND_ID = "demand_22222222-2222-4222-8222-222222222222";
+const ACTIVE_DEMAND_ID = parseWakeflowDurableIdOfKind(
+  "demand_22222222-2222-4222-8222-222222222222",
+  "demand",
+);
 
 /**
  * 看板上一个已认领、未到终态、属于 OWNER_POD_ID 的 Demand。工作区带最小配置，账本根指向 `../ledger`，
@@ -77,7 +80,7 @@ async function activeDemandWorkspace() {
         "program_11111111-1111-4111-8111-111111111111",
         "program",
       ),
-      demandId: parseWakeflowDurableIdOfKind(ACTIVE_DEMAND_ID, "demand"),
+      demandId: ACTIVE_DEMAND_ID,
       title: "Active Guard",
       goal: "占用一个 pod",
       completionDefinition: "保持活动",

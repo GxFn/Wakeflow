@@ -105,11 +105,6 @@ test("Managed Evidence路径把final、payload、stage与Demand级journal明确�
 });
 
 test("Managed Evidence路径拒绝别名、其他ID类型和宽松stage后缀", () => {
-  // 只有 payload 根引用仍接受未带品牌的身份：解析的错误原样上抛，位置是 `$evidenceId`。
-  throws(
-    () => managedEvidencePayloadRootRef("evidence-not-a-uuid"),
-    (error: unknown) => error instanceof ModuleError && error.path === "$evidenceId",
-  );
   for (const value of [
     `${EVIDENCE_ID}.json`,
     `.${EVIDENCE_ID}.wakeflow-stage`,

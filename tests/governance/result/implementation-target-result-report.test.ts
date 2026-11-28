@@ -3,7 +3,6 @@ import { test } from "node:test";
 
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
-import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   createImplementationTargetResultReport,
@@ -12,26 +11,35 @@ import {
   implementationReportOutsideInstructions,
   parseImplementationTargetResultReport,
 } from "../../../src/governance/result/implementation-target-result-report.js";
+import { isWakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {
   createImplementationTargetResultReportContentFixture,
   createImplementationTargetResultReportFixture,
 } from "./implementation-target-result-report.fixture.js";
+import { admitImplementationReportContent } from "./target-result-report-content.fixture.js";
 
 useDisposableDurability();
+
+/** Schema 说得出的毛病在导入请求的解析器那里就被拒（L22）：报告记录收到的内容都已过它。 */
+function refusedByRequestSchema(error: unknown): boolean {
+  return isWakeflowError(error) && error.code === "invalid-request" && error.reason === "schema";
+}
 
 test("ImplementationTargetResultReport只保存Agent业务陈述并使用显式Git object format", () => {
   const content = createImplementationTargetResultReportContentFixture();
   const report = createImplementationTargetResultReportFixture();
   equal(report.outcome, "completed");
-  const committed = createImplementationTargetResultReport({
-    ...content,
-    repositoryChange: {
-      ...content.repositoryChange,
-      disposition: "committed",
-      commits: [{ algorithm: "sha1", value: "a".repeat(40) }],
-    },
-  });
+  const committed = createImplementationTargetResultReport(
+    admitImplementationReportContent({
+      ...content,
+      repositoryChange: {
+        ...content.repositoryChange,
+        disposition: "committed",
+        commits: [{ algorithm: "sha1", value: "a".repeat(40) }],
+      },
+    }),
+  );
   equal(committed.repositoryChange.commits[0]?.algorithm, "sha1");
   equal(report.anchorEvidence.length > 0, true);
   equal(Object.hasOwn(report, "transport"), false);
@@ -44,38 +52,39 @@ test("ImplementationTargetResultReport只保存Agent业务陈述并使用显式G
   notEqual(later.reportDigest, report.reportDigest);
 });
 
-test("ImplementationTargetResultReport拒绝无Locator的anchor evidence与repository矛盾", () => {
+test("ImplementationTargetResultReport拒绝无Locator的anchor evidence；repository矛盾由请求Schema拒绝", () => {
   const content = createImplementationTargetResultReportContentFixture();
   throws(
     () =>
-      createImplementationTargetResultReport({
-        ...content,
-        anchorEvidence: [
-          {
-            ...content.anchorEvidence[0],
-            evidenceRefs: [
-              {
-                ref: "reports/missing.json",
-                digest: parseSha256Digest(`sha256:${"c".repeat(64)}`),
-              },
-            ],
-          },
-        ],
-      }),
+      createImplementationTargetResultReport(
+        admitImplementationReportContent({
+          ...content,
+          anchorEvidence: [
+            {
+              ...content.anchorEvidence[0],
+              evidenceRefs: [
+                {
+                  ref: "reports/missing.json",
+                  digest: parseSha256Digest(`sha256:${"c".repeat(64)}`),
+                },
+              ],
+            },
+          ],
+        }),
+      ),
     (error: unknown) =>
-      error instanceof ImplementationTargetResultReportError && error.reason === "relation",
+      error instanceof ImplementationTargetResultReportError &&
+      error.reason === "relation" &&
+      error.path === "$/anchorEvidence/0/evidenceRefs/0",
   );
+  // "已提交"却没有提交：请求与记录的 Schema 都有这条 if/then，报告记录不再另查。
   throws(
     () =>
-      createImplementationTargetResultReport({
+      admitImplementationReportContent({
         ...content,
-        repositoryChange: {
-          ...content.repositoryChange,
-          disposition: "committed",
-        },
+        repositoryChange: { ...content.repositoryChange, disposition: "committed" },
       }),
-    (error: unknown) =>
-      error instanceof ImplementationTargetResultReportError && error.reason === "relation",
+    refusedByRequestSchema,
   );
 });
 
@@ -92,14 +101,16 @@ test("ImplementationTargetResultReport拒绝摘要漂移", () => {
   );
 });
 
-test("记录版本 2（ADR-0030）：逐条锚点的结论与任务包之外收到的指示进报告并进摘要；重复的锚点、未知的状态与指示里的未知词被拒", () => {
+test("记录版本 2（ADR-0030）：逐条锚点的结论与任务包之外收到的指示进报告并进摘要；重复的锚点被报告拒，未知的状态与指示里的未知词被请求 Schema 拒", () => {
   const content = createImplementationTargetResultReportContentFixture();
-  const report = createImplementationTargetResultReport({
-    ...content,
-    outsideInstructions: [
-      { source: "user", summary: "顺手把 README 的标题也改了。", handling: "declined" },
-    ],
-  });
+  const report = createImplementationTargetResultReport(
+    admitImplementationReportContent({
+      ...content,
+      outsideInstructions: [
+        { source: "user", summary: "顺手把 README 的标题也改了。", handling: "declined" },
+      ],
+    }),
+  );
   equal(report.schemaVersion, 2);
   deepEqual(
     implementationReportAnchorResults(report)?.map((entry) => entry.status),
@@ -113,44 +124,49 @@ test("记录版本 2（ADR-0030）：逐条锚点的结论与任务包之外收�
   if (first === undefined) throw new Error("fixture has no anchors");
   const clock = () => parseUtcInstant("2026-08-29T12:10:00.000Z");
   const changed = createImplementationTargetResultReport(
-    {
+    admitImplementationReportContent({
       ...content,
       anchorResults: [{ ...first, status: "not-run", observed: "没有核对这一条。" }, ...rest],
-    },
+    }),
     { clock },
   );
   notEqual(
     createImplementationTargetResultReport(content, { clock }).reportDigest,
     changed.reportDigest,
   );
+  // 锚点标识不重复是成员之间的关系，Schema 说不出：报告记录拒绝，路径是重复的那一项。
+  throws(
+    () =>
+      createImplementationTargetResultReport(
+        admitImplementationReportContent({ ...content, anchorResults: [first, first] }),
+      ),
+    (error: unknown) =>
+      error instanceof ImplementationTargetResultReportError &&
+      error.reason === "relation" &&
+      error.path === "$/anchorResults/1/anchorId",
+  );
+  const { anchorResults: _anchorResults, ...withoutAnchorResults } = content;
   for (const [label, broken] of [
-    ["duplicate anchor", { anchorResults: [first, first] }],
-    ["unknown status", { anchorResults: [{ ...first, status: "ok" }, ...rest] }],
-    ["empty observation", { anchorResults: [{ ...first, observed: "" }, ...rest] }],
+    ["unknown status", { ...content, anchorResults: [{ ...first, status: "ok" }, ...rest] }],
+    ["empty observation", { ...content, anchorResults: [{ ...first, observed: "" }, ...rest] }],
     [
       "unknown handling",
-      { outsideInstructions: [{ source: "user", summary: "x", handling: "ignored" }] },
+      {
+        ...content,
+        outsideInstructions: [{ source: "user", summary: "x", handling: "ignored" }],
+      },
     ],
     [
       "unknown source",
-      { outsideInstructions: [{ source: "controller", summary: "x", handling: "followed" }] },
+      {
+        ...content,
+        outsideInstructions: [{ source: "controller", summary: "x", handling: "followed" }],
+      },
     ],
+    ["missing member", withoutAnchorResults],
   ] as const) {
-    throws(
-      () => createImplementationTargetResultReport({ ...content, ...broken }),
-      (error: unknown) => error instanceof ImplementationTargetResultReportError,
-      label,
-    );
+    throws(() => admitImplementationReportContent(broken), refusedByRequestSchema, label);
   }
-  // 成员是 undefined 就不是 JSON：JSON 值解析自己拒绝，报告不再另起一层名字（一次翻译）。
-  throws(
-    () => createImplementationTargetResultReport({ ...content, anchorResults: undefined }),
-    (error: unknown) =>
-      error instanceof ModuleError &&
-      error.code === "wakeflow-json-value" &&
-      error.path === "$content/anchorResults",
-    "missing member",
-  );
 });
 
 test("记录版本 1 原样读入（ADR-0030 决定 4）：1.4 之前写下的报告没有这两项，读作未记录；它的摘要仍是在原来的字节上算的", () => {

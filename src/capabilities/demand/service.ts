@@ -261,7 +261,7 @@ function creationIdsOf(
 /** Demand 根已经在、而它不是这份计划自己没做完的那一次创建。 */
 async function foreignDemandRootExists(
   context: DemandSliceContext,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   ownPendingDemandId: string | null,
 ): Promise<boolean> {
   return ownPendingDemandId === null && (await demandRootExists(context.root, demandId));
@@ -403,7 +403,6 @@ function publicationReceipt(
 async function applyCreate(context: DemandSliceContext, plan: CreatePlan): Promise<CreateOutcome> {
   return withPodMutation(
     context.root,
-    plan.podId,
     async () => {
       await assertDemandOperationConfigCurrentOrFail(
         context.root,
@@ -550,7 +549,6 @@ async function recoverCreate(
   if (pending === null) return recoverCreateLocked(context, demandId);
   return withPodMutation(
     context.root,
-    pending.identity.podId,
     async () => {
       await assertDemandOperationConfigCurrentOrFail(
         context.root,

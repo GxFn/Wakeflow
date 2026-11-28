@@ -28,6 +28,7 @@ import {
 } from "../review/controller-test-review-decision-service.fixture.js";
 import { readPostAcceptanceRoute } from "../demand/demand-post-acceptance-route.fixture.js";
 import { deliveryBindingFromOutcome } from "./target-result.fixture.js";
+import { admitTestReportContent } from "./target-result-report-content.fixture.js";
 
 useDisposableDurability();
 
@@ -49,7 +50,7 @@ test("TestTargetResult闭合测试合同、attempt与投递结局并携带派生
     });
 
     const steps = fixture.testStepIds.map((stepId) => passingStep(stepId, fixture.evidence));
-    const reportContent = testResultReportContent(steps, fixture.evidence);
+    const reportContent = admitTestReportContent(testResultReportContent(steps, fixture.evidence));
     const report = createTestTargetResultReport(reportContent, {
       clock: () => TEST_RESULT_REPORTED_AT,
     });
@@ -69,7 +70,7 @@ test("TestTargetResult闭合测试合同、attempt与投递结局并携带派生
     equal(parseTargetResult(JSON.parse(JSON.stringify(result))).resultDigest, result.resultDigest);
 
     const incompleteReport = createTestTargetResultReport(
-      {
+      admitTestReportContent({
         outcome: "completed",
         summary: "只返回第一步，不能形成完整Test Result。",
         evidenceLocators: reportContent.evidenceLocators,
@@ -77,7 +78,7 @@ test("TestTargetResult闭合测试合同、attempt与投递结局并携带派生
         risks: ["合同步骤尚未全部执行。"],
         steps: steps.slice(0, 1),
         outsideInstructions: [],
-      },
+      }),
       { clock: () => TEST_RESULT_REPORTED_AT },
     );
     throws(

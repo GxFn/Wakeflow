@@ -13,7 +13,10 @@ import {
   WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
   WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
 } from "../../src/capabilities/result-review/contract.js";
-import { parseWakeflowDurableIdOfKind } from "../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../src/contracts/identity/wakeflow-durable-id.js";
 import { createCodexWakeflowMcpServer } from "../../src/entrypoints/codex-wakeflow-mcp.js";
 import { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../src/foundation/time/utc-instant.js";
@@ -51,7 +54,7 @@ useDisposableDurability();
 
 async function taskPackageForDelivery(
   workspacePath: string,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   deliveryId: string,
 ): Promise<Readonly<TaskPackage>> {
   const demandRoot = await RootedDirectory.open(

@@ -16,6 +16,10 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
@@ -57,8 +61,14 @@ useDisposableDurability();
  * 每个成员都带标记时退休。两级容器的检查与物化在 `tests/kernel/active-layout.test.ts`。
  */
 
-const DEMAND_A = "demand_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const DEMAND_B = "demand_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const DEMAND_A = parseWakeflowDurableIdOfKind(
+  "demand_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "demand",
+);
+const DEMAND_B = parseWakeflowDurableIdOfKind(
+  "demand_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "demand",
+);
 const POD_ID = "pod_99999999-9999-4999-8999-999999999999";
 const REPOSITORY_ID = "repository_22222222-2222-4222-8222-222222222222";
 const MARKER = /^<!-- wakeflow:(active|demand)-projection:v1:(sha256:[0-9a-f]{64}) -->$/mu;
@@ -78,7 +88,7 @@ async function fixture(t: TestContext): Promise<RootedDirectory> {
 }
 
 function demandFacts(
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   overrides: Partial<ActiveProjectionDemandFacts> = {},
 ): ActiveProjectionDemandFacts {
   return {
@@ -157,7 +167,9 @@ function facts(
 }
 
 /** 看全了活动 Demand 的一轮：退休遍历只在带着这份证据时进行。 */
-function observedDemands(...activeDemandIds: readonly string[]): ActiveProjectionDemandEvidence {
+function observedDemands(
+  ...activeDemandIds: readonly WakeflowDurableId<"demand">[]
+): ActiveProjectionDemandEvidence {
   return { observed: true, activeDemandIds };
 }
 

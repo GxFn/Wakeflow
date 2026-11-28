@@ -101,7 +101,10 @@ export interface ControllerImplementationReviewDecisionServiceFixture
 
 /** 当前 Demand 事件流修订：追加请求的期望修订由此读取，不写常量。 */
 export async function currentFixtureStreamRevision(
-  fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
+  fixture: Readonly<{
+    readonly workspacePath: string;
+    readonly demandId: WakeflowDurableId<"demand">;
+  }>,
 ): Promise<number> {
   return withFixtureDemandRoot(
     fixture,
@@ -111,7 +114,10 @@ export async function currentFixtureStreamRevision(
 }
 
 export async function loadFixtureTaskPackage(
-  fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
+  fixture: Readonly<{
+    readonly workspacePath: string;
+    readonly demandId: WakeflowDurableId<"demand">;
+  }>,
   taskPackageId: string,
 ): Promise<Readonly<TaskPackage>> {
   return withFixtureDemandRoot(fixture, async (root) => {
@@ -208,7 +214,7 @@ export async function importFixtureImplementationResult(
   fixture: Readonly<{
     readonly fixtureRoot: string;
     readonly workspacePath: string;
-    readonly demandId: string;
+    readonly demandId: WakeflowDurableId<"demand">;
   }>,
   delivered: Readonly<DeliveredTarget>,
   options: ImportFixtureImplementationOptions = {},
@@ -270,7 +276,10 @@ export async function landFixtureCallback(
 }
 
 export async function inspectFixtureReview(
-  fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
+  fixture: Readonly<{
+    readonly workspacePath: string;
+    readonly demandId: WakeflowDurableId<"demand">;
+  }>,
   targetTaskId: string,
   options: ExecuteResultReviewOptions = { clock: () => REVIEW_INSPECTED_AT },
   request: Partial<Pick<TargetResultReviewInspectionRequest, "detail">> = {},
@@ -284,7 +293,10 @@ export async function inspectFixtureReview(
 
 /** 从检查投影组装一份实现决定请求；判断字段来自决定夹具。 */
 export function fixtureImplementationDecisionRequest(
-  fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
+  fixture: Readonly<{
+    readonly workspacePath: string;
+    readonly demandId: WakeflowDurableId<"demand">;
+  }>,
   inspection: Readonly<TargetResultReviewInspectionResult>,
   expectedStreamRevision: number,
   decision: "accept" | "rework" | "blocked" | "escalate" = "accept",
@@ -317,7 +329,10 @@ export async function decideFixtureImplementation(
 }
 
 export async function readControllerImplementationReviewDecisionServiceSnapshot(
-  fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
+  fixture: Readonly<{
+    readonly workspacePath: string;
+    readonly demandId: WakeflowDurableId<"demand">;
+  }>,
 ): Promise<Readonly<DemandResultReviewSnapshot>> {
   return withFixtureDemandRoot(fixture, readDemandResultReviewSnapshot);
 }

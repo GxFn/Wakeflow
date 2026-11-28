@@ -2346,7 +2346,10 @@ test("unmergedAccepted 跨过归档（§13.130）：worktree pod 的已归档 De
       // 扫描上限（§13.130）：候选按终态时间新到旧；清单上限截掉较旧的候选并计入 skipped，
       // 找不到归档的候选不算读不出。
       const newer = [1, 2].map((index) => ({
-        demandId: `demand_${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`,
+        demandId: parseWakeflowDurableIdOfKind(
+          `demand_${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`,
+          "demand",
+        ),
         archivedAt: `2026-09-2${5 + index}T00:00:00.000Z`,
       }));
       const worktreeIds = new Set([PLANNING_POD_ID]);

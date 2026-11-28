@@ -1,4 +1,8 @@
 import {
+  parseWakeflowDurableIdOfKindOrNull,
+  type WakeflowDurableId,
+} from "../../contracts/identity/wakeflow-durable-id.js";
+import {
   parseSha256Digest,
   type Sha256Digest,
   Sha256Error,
@@ -39,14 +43,14 @@ import { signalOptions } from "../../foundation/node/abort-signal.js";
  */
 
 export interface LocatedDemandArchiveSummary {
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly archiveRef: PortableResourcePath;
   readonly outcome: "completed" | "cancelled";
   readonly archivedAt: UtcInstant;
   readonly terminalEvent: Readonly<{ readonly eventId: string; readonly streamRevision: number }>;
   readonly manifestDigest: Sha256Digest;
   /** 归档时 Demand 所在的 pod（§13.130）；清单里没有合法值时为 null。 */
-  readonly podId: string | null;
+  readonly podId: WakeflowDurableId<"pod"> | null;
   /** 封档时 verify 报告的门数与失败数（清单 `verify`）；清单里没有合法值时为 null。 */
   readonly verify: Readonly<{ readonly gateCount: number; readonly failedCount: number }> | null;
 }
@@ -81,15 +85,12 @@ const PAYLOAD_JSON_MAXIMUM_BYTES = parseByteCount(
   16 * 1024 * 1024,
   "$archive.payload.maximumBytes",
 );
-const DEMAND_ID_PATTERN =
-  /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const REQUIREMENT_ID_PATTERN =
   /^requirement_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const MAXIMUM_ARCHIVED_DEMANDS = 4096;
 const TITLE_MAXIMUM_CHARACTERS = 256;
 const GOAL_MAXIMUM_CHARACTERS = 512;
 const SUMMARY_MAXIMUM_CHARACTERS = 280;
-const POD_ID_PATTERN = /^pod_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const MAXIMUM_ARCHIVES_PER_DEMAND = 4096;
 const MANIFEST_MAXIMUM_BYTES = parseByteCount(16 * 1024 * 1024, "$manifest.maximumBytes");
 const EVENT_ID_PATTERN =
@@ -109,7 +110,7 @@ function recordOrNull(value: unknown): Readonly<Record<string, unknown>> | null 
 }
 
 function summarize(
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   archiveRef: PortableResourcePath,
   value: unknown,
 ): Readonly<LocatedDemandArchiveSummary> {
@@ -151,10 +152,8 @@ function summarize(
       streamRevision: terminal.streamRevision as number,
     }),
     manifestDigest,
-    podId:
-      typeof manifest.podId === "string" && POD_ID_PATTERN.test(manifest.podId)
-        ? manifest.podId
-        : null,
+    // 清单在这里逐项手读，没有 Schema 证明 pod：这是它唯一的一次解析，品牌从这里带下去（L22）。
+    podId: parseWakeflowDurableIdOfKindOrNull(manifest.podId, "pod"),
     verify:
       verify !== null && isCount(verify.gateCount) && isCount(verify.failedCount)
         ? Object.freeze({ gateCount: verify.gateCount, failedCount: verify.failedCount })
@@ -414,7 +413,7 @@ export async function readDemandArchiveIdentity(
 export async function listArchivedDemandIds(
   ledgerRoot: RootedDirectory,
   signal: AbortSignal | undefined,
-): Promise<readonly string[]> {
+): Promise<readonly WakeflowDurableId<"demand">[]> {
   try {
     const listing = await readStableResourceDirectoryOrNull(ledgerRoot, LEDGER_ARCHIVES_ROOT_REF, {
       maximumEntries: MAXIMUM_ARCHIVED_DEMANDS,
@@ -423,8 +422,13 @@ export async function listArchivedDemandIds(
     if (listing === null) return Object.freeze([]);
     return Object.freeze(
       listing.entries
-        .filter((entry) => entry.node.kind === "directory" && DEMAND_ID_PATTERN.test(entry.name))
-        .map((entry) => entry.name)
+        .flatMap((entry) => {
+          const demandId =
+            entry.node.kind === "directory"
+              ? parseWakeflowDurableIdOfKindOrNull(entry.name, "demand")
+              : null;
+          return demandId === null ? [] : [demandId];
+        })
         .sort(),
     );
   } catch (error: unknown) {
@@ -512,7 +516,7 @@ async function readManifest(
 /** 一个 Demand 最近的归档包（修订号最大者）的回执摘要；没有归档为 null。 */
 export async function locateLatestDemandArchive(
   ledgerRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
 ): Promise<Readonly<LocatedDemandArchiveSummary> | null> {
   let listing: Awaited<ReturnType<typeof readStableResourceDirectoryOrNull>>;

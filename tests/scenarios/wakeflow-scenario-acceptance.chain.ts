@@ -1834,13 +1834,21 @@ async function recordEvidence(context: ScenarioContext): Promise<ScenarioEvidenc
   };
 }
 
+/** MCP 结果是线上的 JSON：Demand 标识在这里解析一次，再交给只收带品牌标识的路径构造器（L22）。 */
+function scenarioDemandRootRef(demandId: string): string {
+  return demandFinalRootRef(parseWakeflowDurableIdOfKind(demandId, "demand"));
+}
+
 async function loadTaskPackage(
   context: ScenarioContext,
   taskPackageId: string,
 ): Promise<TaskPackage> {
   if (!context.demandId) throw new Error("scenario ordering: create-demand must run first");
   const demandRoot = await RootedDirectory.open(
-    path.join(context.workspace.workspacePath, ...demandFinalRootRef(context.demandId).split("/")),
+    path.join(
+      context.workspace.workspacePath,
+      ...scenarioDemandRootRef(context.demandId).split("/"),
+    ),
   );
   try {
     const planned = await new DemandEventSourcingRepository(demandRoot).findTargetTaskPlannedEvent(
@@ -2755,7 +2763,7 @@ async function scenarioCompleteAndArchive(context: ScenarioContext): Promise<str
   equal(completed.next.frontier, "demand-continuation");
   if (!context.demandId) throw new Error("demand missing");
   equal(
-    existsSync(path.join(root, ...demandFinalRootRef(context.demandId).split("/"))),
+    existsSync(path.join(root, ...scenarioDemandRootRef(context.demandId).split("/"))),
     false,
     "active root survived completion",
   );
@@ -3074,7 +3082,7 @@ async function scenarioCompleteAndContinue(context: ScenarioContext): Promise<st
   equal(cancellation.package.status, "withdrawn");
   equal(await boardPackageStatus(context), "withdrawn");
   equal(
-    existsSync(path.join(root, ...demandFinalRootRef(context.demandId).split("/"))),
+    existsSync(path.join(root, ...scenarioDemandRootRef(context.demandId).split("/"))),
     false,
     "active root survived cancellation",
   );
@@ -5230,8 +5238,9 @@ interface ProjectionTarget {
 
 function projectionTargetsOf(
   context: ScenarioContext,
-  demandId: string,
+  demandIdText: string,
 ): readonly ProjectionTarget[] {
+  const demandId = parseWakeflowDurableIdOfKind(demandIdText, "demand");
   const refs: readonly { readonly ref: string; readonly kind: ProjectionTarget["kind"] }[] = [
     { ref: WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF, kind: "active" },
     { ref: WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF, kind: "active" },
@@ -6652,7 +6661,7 @@ async function scenarioQuickDemand(context: ScenarioContext): Promise<string> {
   // 接受即归档：需求包已归档，活动根已删，归档旁边有这个 Demand 的一页。
   equal((await boardPackage(context, quick.requirementId)).status, "archived");
   equal(
-    existsSync(path.join(root, ...demandFinalRootRef(quick.demandId).split("/"))),
+    existsSync(path.join(root, ...scenarioDemandRootRef(quick.demandId).split("/"))),
     false,
     "active root survived the accept",
   );

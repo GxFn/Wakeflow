@@ -21,6 +21,7 @@ import {
 } from "../../../src/capabilities/demand/lifecycle.js";
 import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
 import { executeTargetTaskPlanningPublicRequest } from "../../../src/capabilities/tasking/service.js";
+import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { executeDemandEventSourcingCommand } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
@@ -89,11 +90,15 @@ function snapshotTree(root: string): Record<string, string> {
 
 const ESCALATED_AT = parseUtcInstant("2026-08-29T12:30:00.000Z");
 
-function demandRootExists(workspacePath: string, demandId: string): boolean {
+function demandRootExists(workspacePath: string, demandId: WakeflowDurableId<"demand">): boolean {
   return existsSync(path.join(workspacePath, ...demandFinalRootRef(demandId).split("/")));
 }
 
-async function escalate(workspacePath: string, demandId: string, targetTaskId: string) {
+async function escalate(
+  workspacePath: string,
+  demandId: WakeflowDurableId<"demand">,
+  targetTaskId: string,
+) {
   const demandRoot = await RootedDirectory.open(
     path.join(workspacePath, ...demandFinalRootRef(demandId).split("/")),
   );

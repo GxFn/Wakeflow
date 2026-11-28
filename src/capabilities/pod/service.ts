@@ -702,7 +702,6 @@ async function applyPod(
 ): Promise<PodOutcome> {
   return withPodMutation(
     context.root,
-    plan.podId,
     async () => {
       await assertDemandOperationConfigCurrentOrFail(
         context.root,

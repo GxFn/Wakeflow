@@ -10,6 +10,7 @@ import {
   retiredDemandRootOwner,
 } from "../../../src/capabilities/demand/archive.js";
 import { payloadPrivacyBlockers } from "../../../src/capabilities/demand/decide.js";
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -51,7 +52,10 @@ test("归档负载里夹着二进制字节的文件仍按宽松解码做凭证�
   ]);
 });
 
-const RESIDUAL_DEMAND_ID = "demand_22222222-2222-4222-8222-222222222222";
+const RESIDUAL_DEMAND_ID = parseWakeflowDurableIdOfKind(
+  "demand_22222222-2222-4222-8222-222222222222",
+  "demand",
+);
 
 /** 一个删根中断留下的残根：身份记录已删，权威记录与一条提交还在。 */
 function writeResidualRoot(demandRoot: string): void {

@@ -1,3 +1,4 @@
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import {
   type PortableResourcePath,
@@ -107,13 +108,16 @@ async function nodeKind(
   }
 }
 
-function inDemandRoot(demandId: string, ref: PortableResourcePath): PortableResourcePath {
+function inDemandRoot(
+  demandId: WakeflowDurableId<"demand">,
+  ref: PortableResourcePath,
+): PortableResourcePath {
   return parsePortableResourcePath(`${demandFinalRootRef(demandId)}/${ref}`, "$demandRoot");
 }
 
 async function hasAppendCandidates(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
 ): Promise<boolean> {
   try {
@@ -146,7 +150,7 @@ function record(value: unknown): Readonly<Record<string, unknown>> | null {
 /** 这个 Demand 名下的生命周期日志；不在、读不出、不是这个 Demand 的或动作不认识，都是 null。 */
 async function readPendingJournal(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
 ): Promise<PendingJournal | null> {
   let value: unknown;
@@ -176,7 +180,7 @@ async function readPendingJournal(
 /** 最近的归档是这份终态计划封的：结局相符，终态事件就是计划里的那一个。 */
 async function latestArchiveBound(
   ledgerRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   journal: PendingJournal,
   signal: AbortSignal | undefined,
 ): Promise<boolean> {
@@ -196,7 +200,7 @@ async function latestArchiveBound(
 
 async function rebuildableDirectoryMissing(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<boolean> {
   for (const directory of DEMAND_REBUILDABLE_DIRECTORY_REFS) {
     if ((await nodeKind(workspaceRoot, inDemandRoot(demandId, directory))) === null) return true;
@@ -215,7 +219,7 @@ async function rebuildableDirectoryMissing(
  */
 async function continueJournalApplies(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   reading: Readonly<DemandRootReading>,
 ): Promise<boolean> {
   if (reading.root === "absent") return true;
@@ -225,7 +229,7 @@ async function continueJournalApplies(
 
 async function terminalJournalApplies(
   ledgerRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   journal: PendingJournal,
   reading: Readonly<DemandRootReading>,
   signal: AbortSignal | undefined,
@@ -239,7 +243,7 @@ async function terminalJournalApplies(
 async function lifecycleRoute(
   workspaceRoot: RootedDirectory,
   ledgerRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   reading: Readonly<DemandRootReading>,
   signal: AbortSignal | undefined,
 ): Promise<Readonly<DemandRecoveryRoute> | null> {
@@ -256,7 +260,7 @@ async function lifecycleRoute(
 export async function inspectDemandRecoveryRoute(
   workspaceRoot: RootedDirectory,
   ledgerRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   reading: Readonly<DemandRootReading>,
   options: Readonly<{ readonly signal?: AbortSignal }> = {},
 ): Promise<Readonly<DemandRecoveryRoute> | null> {

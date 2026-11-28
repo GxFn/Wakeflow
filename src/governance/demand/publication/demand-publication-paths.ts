@@ -32,7 +32,9 @@ export const DEMAND_PUBLICATION_MARKER_REF = parsePortableResourcePath(
   "transactions/publication.json",
 );
 
-export function demandFinalPublicationMarkerRef(demandId: string): PortableResourcePath {
+export function demandFinalPublicationMarkerRef(
+  demandId: WakeflowDurableId<"demand">,
+): PortableResourcePath {
   return parsePortableResourcePath(
     `${demandFinalRootRef(demandId)}/${DEMAND_PUBLICATION_MARKER_REF}`,
   );

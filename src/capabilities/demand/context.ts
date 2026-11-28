@@ -217,7 +217,10 @@ export async function closeSliceContext(context: DemandSliceContext): Promise<vo
 }
 
 /** Demand 活动根是否存在；不存在以外的检查失败是 io-failure。 */
-export async function demandRootExists(root: RootedDirectory, demandId: string): Promise<boolean> {
+export async function demandRootExists(
+  root: RootedDirectory,
+  demandId: WakeflowDurableId<"demand">,
+): Promise<boolean> {
   try {
     return (await root.inspectResourceOrNull(demandFinalRootRef(demandId), "$demandRoot")) !== null;
   } catch (error: unknown) {

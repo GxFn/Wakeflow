@@ -23,7 +23,7 @@ import {
   UtcInstantError,
 } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
+import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import {
   computeDeliveryPromptDigest,
   createDeliveryEnvelope,
@@ -96,7 +96,6 @@ import {
   type TargetResultCallbackReissue,
 } from "../../governance/result/target-result-callback.js";
 import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import {
   computeTaskPackageDigest,
   type TaskPackage,
@@ -129,7 +128,7 @@ import {
   readHostHookObservations,
 } from "../../kernel/hook-observations.js";
 import { deriveDurableId } from "../../kernel/ids.js";
-import { deriveNextProjection, type NextProjection } from "../../kernel/next-projection.js";
+import type { NextProjection } from "../../kernel/next-projection.js";
 import {
   listPodWorktreeReceipts,
   readPodWorktreeReceipt,
@@ -765,33 +764,12 @@ async function loadTaskPackage(
   }
 }
 
-/**
- * 提交后读取复核快照；快照读不出（快照自己的错误或它下面任何模块的错误）映射为稳定的 Wakeflow 错误，
- * 而不是 unexpected。
- */
-async function readSnapshotForNext(
-  context: SliceContext,
-): ReturnType<typeof readDemandResultReviewSnapshot> {
-  try {
-    return await readDemandResultReviewSnapshot(
-      context.authority.demandRoot,
-      signalOptions(context.options.signal),
-    );
-  } catch (error: unknown) {
-    if (error instanceof ModuleError) {
-      fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
-    }
-    throw error;
-  }
-}
-
-async function next(context: SliceContext, outcome: CommandOutcome): Promise<NextProjection> {
-  const snapshot = await readSnapshotForNext(context);
-  const route = buildDemandControllerRoute(
+function next(context: SliceContext, outcome: CommandOutcome): Promise<Readonly<NextProjection>> {
+  return deriveDemandRouteNext(
+    context.authority.demandRoot,
     { ...context.authority.loaded, aggregate: outcome.commandResult.aggregate },
-    snapshot,
+    { errorPath: "$request.demandId", signal: context.options.signal },
   );
-  return deriveNextProjection(route);
 }
 
 // ---- 声明 ---------------------------------------------------------------------
@@ -1682,13 +1660,7 @@ function permitBody(
       commitDigest: computeDemandEventStreamCommitDigest(commandResult.commit),
     },
     stateDigest: commandResult.aggregate.stateDigest,
-    next: {
-      frontier: nextProjection.frontier,
-      owner: nextProjection.owner,
-      suggestedTool: nextProjection.suggestedTool,
-      blockers: [...nextProjection.blockers],
-      ...(nextProjection.subject === undefined ? {} : { subject: nextProjection.subject }),
-    },
+    next: nextProjection,
   };
 }
 
@@ -1755,13 +1727,7 @@ function callbackPermitBody(
       commitDigest: computeDemandEventStreamCommitDigest(commandResult.commit),
     },
     stateDigest: commandResult.aggregate.stateDigest,
-    next: {
-      frontier: nextProjection.frontier,
-      owner: nextProjection.owner,
-      suggestedTool: nextProjection.suggestedTool,
-      blockers: [...nextProjection.blockers],
-      ...(nextProjection.subject === undefined ? {} : { subject: nextProjection.subject }),
-    },
+    next: nextProjection,
   };
 }
 
@@ -2444,13 +2410,7 @@ function outcomeResult(
       commitDigest: computeDemandEventStreamCommitDigest(commandResult.commit),
     },
     stateDigest: commandResult.aggregate.stateDigest,
-    next: {
-      frontier: nextProjection.frontier,
-      owner: nextProjection.owner,
-      suggestedTool: nextProjection.suggestedTool,
-      blockers,
-      ...(nextProjection.subject === undefined ? {} : { subject: nextProjection.subject }),
-    },
+    next: { ...nextProjection, blockers },
   });
 }
 

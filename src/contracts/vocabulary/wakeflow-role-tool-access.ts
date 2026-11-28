@@ -1,3 +1,5 @@
+import type { WakeflowToolName } from "./wakeflow-tool-names.js";
+
 /**
  * Wakeflow Contracts / Vocabulary：按窗口角色的工具归属（ADR-0020 决定 3，open-items F2，§13.168）。
  *
@@ -15,22 +17,24 @@ export type WakeflowWindowRole = (typeof WAKEFLOW_WINDOW_ROLES)[number];
 export type WakeflowNarrowedWindowRole = Exclude<WakeflowWindowRole, "controller">;
 
 export const WAKEFLOW_ROLE_TOOL_ACCESS: Readonly<
-  Record<WakeflowNarrowedWindowRole, readonly string[]>
+  Record<WakeflowNarrowedWindowRole, readonly WakeflowToolName[]>
 > = Object.freeze({
   design: Object.freeze([
     "wakeflow_inspect_board",
     "wakeflow_publish_requirement",
     "wakeflow_status",
-  ]),
-  product: Object.freeze(["wakeflow_import_target_result", "wakeflow_status"]),
+  ] as const),
+  product: Object.freeze(["wakeflow_import_target_result", "wakeflow_status"] as const),
   test: Object.freeze([
     "wakeflow_import_target_result",
     "wakeflow_record_evidence",
     "wakeflow_status",
-  ]),
+  ] as const),
 });
 
 /** 该角色可用的工具名；Controller 为 null（不收窄）。 */
-export function wakeflowRoleToolAccess(role: WakeflowWindowRole): readonly string[] | null {
+export function wakeflowRoleToolAccess(
+  role: WakeflowWindowRole,
+): readonly WakeflowToolName[] | null {
   return role === "controller" ? null : WAKEFLOW_ROLE_TOOL_ACCESS[role];
 }

@@ -1,11 +1,15 @@
+import type { WakeflowToolName } from "../contracts/vocabulary/wakeflow-tool-names.js";
+
 /**
  * Wakeflow Kernel / Next Projection：从 Controller 路由派生"下一步是谁、用哪个工具"
  * （ADR-0012 决定 D2）。每个变更结果都带这份投影，Controller 不必再单独查路由。
  *
- * 输入只用路由的结构形状，不依赖治理层类型；前沿到工具的映射是一张数据表。
+ * 输入只用路由的结构形状，不依赖治理层类型；前沿到工具的映射是一张数据表。手写的 `next` 也从这张表
+ * 取（`nextAt`、`blockedNext`、`suggestNext`、`NO_NEXT`，主题 C 批 N）：工具名是闭合的联合类型，
+ * 一个前沿的责任方与工具只写在表里一处；调用处只写它有意偏离表的那一项。
  */
 
-type NextOwner = "controller" | "target" | "test" | "user" | "none";
+export type NextOwner = "controller" | "target" | "test" | "user" | "none";
 
 /**
  * 建议的那一次调用要用的标识（ADR-0029 决定 6）：Demand、当前流修订，以及前沿指向的目标与投递。有了它，
@@ -21,7 +25,7 @@ export interface NextProjectionSubject {
 export interface NextProjection {
   readonly frontier: string | null;
   readonly owner: NextOwner;
-  readonly suggestedTool: string | null;
+  readonly suggestedTool: WakeflowToolName | null;
   readonly blockers: readonly string[];
   /** 路由来自一个 Demand 且还有前沿时给出；终态、没有前沿与非 Demand 的路由没有。 */
   readonly subject?: Readonly<NextProjectionSubject>;
@@ -39,13 +43,11 @@ export interface NextProjectionRouteShape {
   readonly observedEventStream?: Readonly<{ readonly streamRevision: number }>;
 }
 
-interface FrontierRoute {
-  readonly owner: NextOwner;
-  readonly tool: string | null;
-}
-
-/** 前沿种类 → 责任方与建议工具；未列出的种类归 Controller 且不建议工具。 */
-export const NEXT_FRONTIER_TABLE: Readonly<Record<string, FrontierRoute>> = Object.freeze({
+/**
+ * 前沿种类 → 责任方与建议工具。前一段是 Controller 路由推出的前沿，路由里未列出的种类归 Controller 且
+ * 不建议工具；后一段是各工具自己的 `next` 点名的前沿（预览之后的 apply、窗口与维护、制品与恢复）。
+ */
+export const NEXT_FRONTIER_TABLE = Object.freeze({
   "requirement-confirmation": {
     owner: "user",
     tool: "wakeflow_publish_requirement",
@@ -134,14 +136,45 @@ export const NEXT_FRONTIER_TABLE: Readonly<Record<string, FrontierRoute>> = Obje
   "pod-close-apply": { owner: "controller", tool: "wakeflow_pod" },
   "pod-window-decommission": { owner: "controller", tool: "wakeflow_register_window_binding" },
   "pod-worktree-disposal": { owner: "controller", tool: null },
-});
+  // 以下是工具自己的 `next` 点名的前沿，路由不会推出它们。
+  "requirement-publication-apply": { owner: "user", tool: "wakeflow_publish_requirement" },
+  // supplement 包不认领，并入完成了父需求的 Demand（Q7 裁决）。
+  "supplement-attach": { owner: "controller", tool: "wakeflow_continue_demand" },
+  "demand-creation-apply": { owner: "controller", tool: "wakeflow_create_demand" },
+  "demand-complete-apply": { owner: "controller", tool: "wakeflow_complete_demand" },
+  "demand-cancel-apply": { owner: "controller", tool: "wakeflow_cancel_demand" },
+  "demand-continuation-apply": { owner: "controller", tool: "wakeflow_continue_demand" },
+  "evidence-record-apply": { owner: "controller", tool: "wakeflow_record_evidence" },
+  // 开窗与登记是 Controller（首跑时是引导会话）自己用宿主手段做的步骤（现场 L22）。
+  "window-registration": { owner: "controller", tool: "wakeflow_register_window_binding" },
+  "work-claim-recovery": { owner: "controller", tool: "wakeflow_register_window_binding" },
+  "window-launch": { owner: "controller", tool: "wakeflow_register_window_binding" },
+  "workspace-maintenance-apply": { owner: "user", tool: "wakeflow_maintain_workspace" },
+  "workspace-maintenance-blocked": { owner: "user", tool: null },
+  "workspace-maintenance": { owner: "controller", tool: "wakeflow_maintain_workspace" },
+  // 已停用的工作区（ADR-0024）：没有人要做什么。
+  "workspace-detached": { owner: "none", tool: null },
+  "runtime-artifact-unavailable": { owner: "user", tool: null },
+  "runtime-artifact-outdated": { owner: "user", tool: null },
+  "window-artifact-stale": { owner: "controller", tool: null },
+  // 接手的工具随记录的种类而变，由调用处从 `DEMAND_RECOVERY_TOOLS` 取。
+  "demand-recovery": { owner: "controller", tool: null },
+} as const satisfies Readonly<
+  Record<string, Readonly<{ owner: NextOwner; tool: WakeflowToolName | null }>>
+>);
+
+export type WakeflowFrontier = keyof typeof NEXT_FRONTIER_TABLE;
+
+function isWakeflowFrontier(kind: string): kind is WakeflowFrontier {
+  return Object.hasOwn(NEXT_FRONTIER_TABLE, kind);
+}
 
 /**
- * 一个 Demand 停在被打断的事务上时的前沿与出口（1.4.1 段 1b）。前沿不在上面的表里：它不是路线推出来的，
- * 是盘面上留着的恢复记录点出来的；哪一类记录由哪个工具的 recover 接手写在这里，demand 切片的拒绝与
+ * 一个 Demand 停在被打断的事务上时的前沿与出口（1.4.1 段 1b）。前沿不是路线推出来的，是盘面上留着的
+ * 恢复记录点出来的；哪一类记录由哪个工具的 recover 接手写在这里，demand 切片的拒绝与
  * observation 切片的 status、verify 用同一张表，不互相引用。工具名与各切片自己导出的常量相等，由测试钉住。
  */
-export const DEMAND_RECOVERY_FRONTIER = "demand-recovery" as const;
+export const DEMAND_RECOVERY_FRONTIER = "demand-recovery" as const satisfies WakeflowFrontier;
 export const DEMAND_RECOVERY_TOOLS = Object.freeze({
   publication: "wakeflow_create_demand",
   evidence: "wakeflow_record_evidence",
@@ -149,7 +182,68 @@ export const DEMAND_RECOVERY_TOOLS = Object.freeze({
   complete: "wakeflow_complete_demand",
   cancel: "wakeflow_cancel_demand",
   continue: "wakeflow_continue_demand",
-} as const);
+} as const satisfies Readonly<Record<string, WakeflowToolName>>);
+
+/** 没有下一步：无前沿、无责任方、无工具、无阻塞。 */
+export const NO_NEXT: Readonly<NextProjection> = Object.freeze({
+  frontier: null,
+  owner: "none",
+  suggestedTool: null,
+  blockers: Object.freeze([]),
+});
+
+function cappedBlockers(blockers: readonly string[], cap: number | undefined): readonly string[] {
+  return Object.freeze(cap === undefined ? [...blockers] : blockers.slice(0, cap));
+}
+
+/**
+ * 表里一个前沿的 `next`：责任方与工具取自那一行，`extra` 只写调用处有意的偏离；`cap` 按结果 Schema 的
+ * 上限截断阻塞项。
+ */
+export function nextAt(
+  frontier: WakeflowFrontier,
+  extra: Readonly<{
+    owner?: NextOwner;
+    tool?: WakeflowToolName | null;
+    blockers?: readonly string[];
+    subject?: Readonly<NextProjectionSubject>;
+    cap?: number;
+  }> = {},
+): Readonly<NextProjection> {
+  const row: Readonly<{ owner: NextOwner; tool: WakeflowToolName | null }> =
+    NEXT_FRONTIER_TABLE[frontier];
+  return Object.freeze({
+    frontier,
+    owner: extra.owner ?? row.owner,
+    suggestedTool: extra.tool === undefined ? row.tool : extra.tool,
+    blockers: cappedBlockers(extra.blockers ?? [], extra.cap),
+    ...(extra.subject === undefined ? {} : { subject: extra.subject }),
+  });
+}
+
+/** 阻塞、没有前沿的 `next`：列出阻塞项，不建议工具。 */
+export function blockedNext(
+  blockers: readonly string[],
+  owner: NextOwner = "controller",
+  cap?: number,
+): Readonly<NextProjection> {
+  return Object.freeze({
+    frontier: null,
+    owner,
+    suggestedTool: null,
+    blockers: cappedBlockers(blockers, cap),
+  });
+}
+
+/** 没有前沿也没有责任方、只建议一个工具的 `next`（例如回去看看板）。 */
+export function suggestNext(tool: WakeflowToolName): Readonly<NextProjection> {
+  return Object.freeze({
+    frontier: null,
+    owner: "none",
+    suggestedTool: tool,
+    blockers: Object.freeze([]),
+  });
+}
 
 function subjectOf(
   route: Readonly<NextProjectionRouteShape>,
@@ -179,7 +273,7 @@ export function deriveNextProjection(
       blockers,
     });
   }
-  const mapped = NEXT_FRONTIER_TABLE[first.kind];
+  const mapped = isWakeflowFrontier(first.kind) ? NEXT_FRONTIER_TABLE[first.kind] : undefined;
   const subject = subjectOf(route, first);
   if (route.disposition === "awaiting-decision") {
     return Object.freeze({

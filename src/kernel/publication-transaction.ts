@@ -7,7 +7,7 @@ import {
   runCommandShell,
 } from "./command-shell.js";
 import { fail } from "./error.js";
-import type { NextProjection } from "./next-projection.js";
+import { NO_NEXT, type NextProjection } from "./next-projection.js";
 
 /**
  * Wakeflow Kernel / Publication Transaction：效果型调用形状的唯一外壳
@@ -109,13 +109,6 @@ export interface PublicationTransactionSpec<
   /** `apply` 不带 `planDigest` 时就地推导并执行；阻塞时返回 preview 形状的结果。缺省不允许。 */
   readonly directApply?: boolean;
 }
-
-const NO_NEXT: Readonly<NextProjection> = Object.freeze({
-  frontier: null,
-  owner: "none",
-  suggestedTool: null,
-  blockers: Object.freeze([]),
-});
 
 function admitEnvelope(
   binding: Readonly<CommandShellBinding<PublicationTransactionEnvelope, unknown>>,

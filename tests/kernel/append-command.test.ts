@@ -14,6 +14,11 @@ import { isWakeflowError } from "../../src/kernel/error.js";
 import { deriveDemandCommitId } from "../../src/kernel/ids.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
 
+/**
+ * 级别 1（组件）：内核追加命令的外壳在一次性根上由幂等键派生 commitId、把切片的 `next` 交给结果，并在
+ * 打开根之前拒绝非法的幂等键与修订（ADR-0013 决定 C）。
+ */
+
 useDisposableDurability();
 
 function fixture(t: TestContext): string {
@@ -61,7 +66,7 @@ function spec(seen: AppendCommandBinding[], opened: string[] = []) {
     next: async () => ({
       frontier: "next-step",
       owner: "controller" as const,
-      suggestedTool: "wakeflow_next",
+      suggestedTool: "wakeflow_status" as const,
       blockers: [],
     }),
     result: (envelope: AppendCommandEnvelope, outcome: { appended: string }, next: unknown) => ({
@@ -89,7 +94,7 @@ test("append command 由幂等键派生 commitId 并把 next 交给结果", asyn
     next: {
       frontier: "next-step",
       owner: "controller",
-      suggestedTool: "wakeflow_next",
+      suggestedTool: "wakeflow_status",
       blockers: [],
     },
   });

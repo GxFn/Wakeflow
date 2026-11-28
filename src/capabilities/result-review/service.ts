@@ -24,7 +24,7 @@ import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
+import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import type { DeliveryEnvelope } from "../../governance/delivery/delivery-envelope.js";
 import {
   deliveryPermitPromptRef,
@@ -125,7 +125,6 @@ import {
   computeReportedReviewUnitDigest,
   type DemandResultReviewTarget,
   type DemandTargetReviewHistoryEntry,
-  readDemandResultReviewSnapshot,
 } from "../../governance/demand/demand-result-review-snapshot.js";
 import type {
   ImplementationTaskPackage,
@@ -146,7 +145,7 @@ import {
   readHostHookObservationRecord,
   readHostHookObservations,
 } from "../../kernel/hook-observations.js";
-import { deriveNextProjection, type NextProjection } from "../../kernel/next-projection.js";
+import type { NextProjection } from "../../kernel/next-projection.js";
 import { releaseWorkClaimIfHeld } from "../../governance/delivery/work-claims.js";
 import {
   selectWakeflowWorkspaceHostResourceProfile,
@@ -672,19 +671,15 @@ function upcast(stored: Readonly<DemandEventSourcingStoredEvent>) {
   return upcastDemandEventSourcingStoredEvent(stored);
 }
 
-async function next(context: SliceContext, outcome: CommandOutcome): Promise<NextProjection> {
-  const snapshot = await readDemandResultReviewSnapshot(
+function next(context: SliceContext, outcome: CommandOutcome): Promise<Readonly<NextProjection>> {
+  return deriveDemandRouteNext(
     context.authority.demandRoot,
-    signalOptions(context.options.signal),
-  );
-  const route = buildDemandControllerRoute(
     {
       ...context.authority.loaded,
       aggregate: outcome.currentAggregate ?? outcome.commandResult.aggregate,
     },
-    snapshot,
+    { errorPath: "$request.demandId", signal: context.options.signal },
   );
-  return deriveNextProjection(route);
 }
 
 function receipts(commandResult: CommandOutcome["commandResult"]) {

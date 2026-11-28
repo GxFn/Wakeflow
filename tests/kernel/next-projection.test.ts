@@ -1,7 +1,20 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
-import { deriveNextProjection, NEXT_FRONTIER_TABLE } from "../../src/kernel/next-projection.js";
+import {
+  blockedNext,
+  deriveNextProjection,
+  NEXT_FRONTIER_TABLE,
+  NO_NEXT,
+  nextAt,
+  suggestNext,
+} from "../../src/kernel/next-projection.js";
+
+/**
+ * 级别 0（纯逻辑）：`next` 从一张前沿表来（ADR-0012 决定 D2，主题 C 批 N）。路由的前沿按表派生责任方与
+ * 工具；手写的 `next` 经 `nextAt`、`blockedNext`、`suggestNext`、`NO_NEXT` 取同一张表，调用处只写偏离，
+ * 阻塞项按结果 Schema 的上限截断。
+ */
 
 test("next projection 按路由第一前沿派生责任方与建议工具", () => {
   deepEqual(
@@ -61,6 +74,15 @@ test("next projection 按路由第一前沿派生责任方与建议工具", () =
     }).owner,
     "user",
   );
+  // 表只认自己的键：原型上的名字不是前沿。
+  deepEqual(
+    deriveNextProjection({
+      disposition: "advancing",
+      frontiers: [{ kind: "toString" }],
+      blockers: [],
+    }),
+    { frontier: "toString", owner: "controller", suggestedTool: null, blockers: [] },
+  );
   // 终态或没有前沿：无前沿、无责任方。
   deepEqual(
     deriveNextProjection({
@@ -90,6 +112,85 @@ test("next frontier 表只指向登记的公共工具名或 null", () => {
     equal(route.tool === null || /^wakeflow_[a-z0-9_]+$/u.test(route.tool), true, kind);
     equal(["controller", "target", "test", "user", "none"].includes(route.owner), true, kind);
   }
+  // 工具自己的 `next` 点名的前沿也在表里：每一行的责任方与工具只写在这里。
+  deepEqual(NEXT_FRONTIER_TABLE["requirement-publication-apply"], {
+    owner: "user",
+    tool: "wakeflow_publish_requirement",
+  });
+  deepEqual(NEXT_FRONTIER_TABLE["workspace-maintenance-apply"], {
+    owner: "user",
+    tool: "wakeflow_maintain_workspace",
+  });
+  deepEqual(NEXT_FRONTIER_TABLE["window-launch"], {
+    owner: "controller",
+    tool: "wakeflow_register_window_binding",
+  });
+  deepEqual(NEXT_FRONTIER_TABLE["workspace-detached"], { owner: "none", tool: null });
+  deepEqual(NEXT_FRONTIER_TABLE["demand-recovery"], { owner: "controller", tool: null });
+});
+
+test("nextAt 取表里那一行，调用处只写偏离；blockedNext、suggestNext 与 NO_NEXT 是另外三种形状；cap 按 Schema 上限截断阻塞项", () => {
+  const ready = nextAt("evidence-record-apply");
+  deepEqual(ready, {
+    frontier: "evidence-record-apply",
+    owner: "controller",
+    suggestedTool: "wakeflow_record_evidence",
+    blockers: [],
+  });
+  equal(Object.isFrozen(ready), true);
+  equal(Object.isFrozen(ready.blockers), true);
+  equal("subject" in ready, false);
+  // 偏离：责任方、工具（显式的 null 也算偏离）、阻塞项与 subject。
+  deepEqual(
+    nextAt("requirement-confirmation", { owner: "controller", tool: null, blockers: ["a"] }),
+    {
+      frontier: "requirement-confirmation",
+      owner: "controller",
+      suggestedTool: null,
+      blockers: ["a"],
+    },
+  );
+  deepEqual(
+    nextAt("demand-recovery", {
+      tool: "wakeflow_complete_demand",
+      blockers: ["demand-lifecycle-pending"],
+      subject: { demandId: "demand_11111111-1111-4111-8111-111111111111", streamRevision: 4 },
+    }),
+    {
+      frontier: "demand-recovery",
+      owner: "controller",
+      suggestedTool: "wakeflow_complete_demand",
+      blockers: ["demand-lifecycle-pending"],
+      subject: { demandId: "demand_11111111-1111-4111-8111-111111111111", streamRevision: 4 },
+    },
+  );
+  // 阻塞项是拷贝：调用方之后改自己的数组不影响结果。
+  const blockers = ["window-unbound:a", "window-unbound:b", "window-unbound:c"];
+  const capped = nextAt("pod-window-registration", { blockers, cap: 2 });
+  blockers.push("window-unbound:d");
+  deepEqual(capped.blockers, ["window-unbound:a", "window-unbound:b"]);
+  deepEqual(nextAt("pod-window-registration", { blockers }).blockers, blockers);
+
+  deepEqual(blockedNext(["x", "y"]), {
+    frontier: null,
+    owner: "controller",
+    suggestedTool: null,
+    blockers: ["x", "y"],
+  });
+  deepEqual(blockedNext(["x", "y", "z"], "user", 1), {
+    frontier: null,
+    owner: "user",
+    suggestedTool: null,
+    blockers: ["x"],
+  });
+  deepEqual(suggestNext("wakeflow_inspect_board"), {
+    frontier: null,
+    owner: "none",
+    suggestedTool: "wakeflow_inspect_board",
+    blockers: [],
+  });
+  deepEqual(NO_NEXT, { frontier: null, owner: "none", suggestedTool: null, blockers: [] });
+  equal(Object.isFrozen(NO_NEXT), true);
 });
 
 test("next 带上后续调用要用的标识（ADR-0029 决定 6）：Demand 路由给出 demandId 与流修订，目标前沿加上目标与投递；终态与非 Demand 路由没有", () => {

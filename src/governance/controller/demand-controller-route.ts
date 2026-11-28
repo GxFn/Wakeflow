@@ -6,6 +6,8 @@ import {
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
+import { deriveNextProjection, type NextProjection } from "../../kernel/next-projection.js";
 import { DELIVERY_REARM_LIMIT } from "../delivery/delivery-rearm.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import type { DemandTargetTaskState } from "../demand/model/demand-aggregate-state.js";
@@ -14,7 +16,10 @@ import {
   type DemandPostAcceptanceNextStage,
   type DemandPostAcceptanceRoute,
 } from "../demand/demand-post-acceptance-route.js";
-import type { DemandResultReviewSnapshot } from "../demand/demand-result-review-snapshot.js";
+import {
+  type DemandResultReviewSnapshot,
+  readDemandResultReviewSnapshotAt,
+} from "../demand/demand-result-review-snapshot.js";
 
 /**
  * Wakeflow Governance / Controller：从现有领域读模型组合出的当前责任前沿。
@@ -604,4 +609,21 @@ export function buildDemandControllerRoute(
     ...basis,
     routeDigest: computeCanonicalJsonSha256Digest(basis),
   });
+}
+
+/**
+ * 工具的 `next` 从当前路由来的唯一写法：读快照（重建不出时是 `io-failure/result-review-snapshot`，位置
+ * 是 `errorPath`）、建路由、投影。`loaded` 的 Aggregate 由调用方换成本次提交之后的那一份。
+ */
+export async function deriveDemandRouteNext(
+  demandRoot: RootedDirectory,
+  loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
+  options: Readonly<{ errorPath: string; signal?: AbortSignal | undefined }>,
+): Promise<Readonly<NextProjection>> {
+  const snapshot = await readDemandResultReviewSnapshotAt(
+    demandRoot,
+    options.errorPath,
+    options.signal,
+  );
+  return deriveNextProjection(buildDemandControllerRoute(loaded, snapshot));
 }

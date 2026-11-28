@@ -573,7 +573,7 @@ test("RC8：recover 读不下留下的 journal（内容不是一份事务）：p
 
 /**
  * 证据发布之后才报告 aborted 的信号：只有提交目录多了一份提交、且读取发生在变更后的复核快照
- * 读取（`readSnapshotForNext`）之内时才中止，模拟调用方恰在证据提交之后取消。
+ * 读取（`readDemandResultReviewSnapshotAt`）之内时才中止，模拟调用方恰在证据提交之后取消。
  */
 function abortAfterPublicationSignal(demandRoot: string): AbortSignal {
   const controller = new AbortController();
@@ -584,7 +584,7 @@ function abortAfterPublicationSignal(demandRoot: string): AbortSignal {
     get: () => {
       if (
         readdirSync(commitsPath).length > committedBefore &&
-        new Error().stack?.includes("readSnapshotForNext") === true
+        new Error().stack?.includes("readDemandResultReviewSnapshotAt") === true
       ) {
         controller.abort();
       }

@@ -39,7 +39,7 @@ import {
   buildDemandPostAcceptanceRoute,
   DemandPostAcceptanceRouteError,
 } from "../../governance/demand/demand-post-acceptance-route.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
+import { readDemandResultReviewSnapshotAt } from "../../governance/demand/demand-result-review-snapshot.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
@@ -336,12 +336,12 @@ async function postAcceptanceStage(
   handle: DemandHandle,
   signal: AbortSignal | undefined,
 ): Promise<ReturnType<typeof buildDemandPostAcceptanceRoute> | null> {
+  const snapshot = await readDemandResultReviewSnapshotAt(handle.demandRoot, "$demandRoot", signal);
   try {
-    const snapshot = await readDemandResultReviewSnapshot(handle.demandRoot, signalOptions(signal));
     return buildDemandPostAcceptanceRoute(handle.loaded, snapshot);
   } catch (error: unknown) {
     if (error instanceof DemandPostAcceptanceRouteError) return null;
-    mapFoundationError(error, "review-snapshot", "$demandRoot");
+    throw error;
   }
 }
 
@@ -1185,7 +1185,7 @@ async function executeTerminal<Request extends TerminalRequest, Result>(
         ),
       next: async (context, phase) =>
         phase.mode === "preview"
-          ? previewNext(tool, `demand-${action}-apply`, phase.planned)
+          ? previewNext(`demand-${action}-apply`, phase.planned)
           : nextAfterMutation(context, phase.outcome.demandId),
       result: (envelope, input, phase, next) =>
         admit(assembleTerminalResult(action, envelope, input, phase, next, facts)),
@@ -1731,11 +1731,7 @@ export async function executeDemandContinuationRequest(
         ),
       next: async (context, phase) =>
         phase.mode === "preview"
-          ? previewNext(
-              WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
-              "demand-continuation-apply",
-              phase.planned,
-            )
+          ? previewNext("demand-continuation-apply", phase.planned)
           : nextAfterMutation(context, phase.outcome.demandId),
       result: (envelope, input, phase, next) =>
         assembleContinuationResult(envelope, input, phase, next),

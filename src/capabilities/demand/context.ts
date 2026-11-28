@@ -36,17 +36,16 @@ import {
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { fail, failIo } from "../../kernel/error.js";
 import type { PublicationTransactionEnvelope } from "../../kernel/publication-transaction.js";
-import { deriveNextProjection, type NextProjection } from "../../kernel/next-projection.js";
-import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
 import {
-  findLatestDemandArchive,
-  type LocatedArchive,
-  mapFoundationError,
-  signalOptions,
-} from "./archive.js";
-import { WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME } from "./contract.js";
+  blockedNext,
+  NO_NEXT,
+  nextAt,
+  type NextProjection,
+  type WakeflowFrontier,
+} from "../../kernel/next-projection.js";
+import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
+import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
+import { findLatestDemandArchive, type LocatedArchive, signalOptions } from "./archive.js";
 import { deriveContinueBlockers } from "./decide.js";
 
 /**
@@ -261,20 +260,6 @@ export async function openDemandHandle(
   }
 }
 
-/** 活动 Demand 的 `next` 直接来自当前路由；只读同源重算。 */
-async function activeNext(
-  handle: DemandHandle,
-  signal: AbortSignal | undefined,
-): Promise<NextProjection> {
-  let snapshot: Awaited<ReturnType<typeof readDemandResultReviewSnapshot>>;
-  try {
-    snapshot = await readDemandResultReviewSnapshot(handle.demandRoot, signalOptions(signal));
-  } catch (error: unknown) {
-    mapFoundationError(error, "review-snapshot", "$demandRoot");
-  }
-  return deriveNextProjection(buildDemandControllerRoute(handle.loaded, snapshot));
-}
-
 /**
  * 已归档 Demand 的 `next`：能 continue 才指向续接，否则到此为止。能不能 continue 只由
  * `deriveContinueBlockers` 判——完成、需求包仍由本 Demand 归档且不是 research（W34：research 的完成
@@ -301,29 +286,21 @@ async function archivedNext(
     claim: claim?.state ?? null,
     otherActiveDemandId: null,
   });
-  if (blockers.length === 0) {
-    return Object.freeze({
-      frontier: "demand-continuation",
-      owner: "controller",
-      suggestedTool: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
-      blockers: Object.freeze([]),
-    });
-  }
-  return Object.freeze({
-    frontier: null,
-    owner: "none",
-    suggestedTool: null,
-    blockers: Object.freeze([]),
-  });
+  return blockers.length === 0 ? nextAt("demand-continuation") : NO_NEXT;
 }
 
-/** 变更后的 `next`：根仍在读路由，根已删读归档与它指向的认领状态。 */
+/** 变更后的 `next`：根仍在读路由（只读同源重算），根已删读归档与它指向的认领状态。 */
 export async function nextAfterMutation(
   context: DemandSliceContext,
   demandId: WakeflowDurableId<"demand">,
-): Promise<NextProjection> {
+): Promise<Readonly<NextProjection>> {
   const handle = await openDemandHandle(context, demandId, { reload: true });
-  if (handle !== null) return activeNext(handle, context.signal);
+  if (handle !== null) {
+    return deriveDemandRouteNext(handle.demandRoot, handle.loaded, {
+      errorPath: "$demandRoot",
+      signal: context.signal,
+    });
+  }
   return archivedNext(
     context,
     demandId,
@@ -331,22 +308,10 @@ export async function nextAfterMutation(
   );
 }
 
+/** preview 的 `next`：就绪指向表里这一步的 apply，阻塞时列出阻塞项。 */
 export function previewNext(
-  tool: string,
-  frontier: string,
+  frontier: WakeflowFrontier,
   planned: Readonly<{ readonly status: "ready" | "blocked"; readonly blockers: readonly string[] }>,
-): NextProjection {
-  return planned.status === "ready"
-    ? Object.freeze({
-        frontier,
-        owner: "controller",
-        suggestedTool: tool,
-        blockers: Object.freeze([]),
-      })
-    : Object.freeze({
-        frontier: null,
-        owner: "controller",
-        suggestedTool: null,
-        blockers: planned.blockers,
-      });
+): Readonly<NextProjection> {
+  return planned.status === "ready" ? nextAt(frontier) : blockedNext(planned.blockers);
 }

@@ -662,11 +662,7 @@ export async function executeDemandCreationRequest(
         ),
       next: async (context, phase) =>
         phase.mode === "preview"
-          ? previewNext(
-              WAKEFLOW_DEMAND_CREATION_PUBLIC_TOOL_NAME,
-              "demand-creation-apply",
-              phase.planned,
-            )
+          ? previewNext("demand-creation-apply", phase.planned)
           : nextAfterMutation(context, phase.outcome.demandId),
       result: (envelope, input, phase, next) =>
         assembleCreateResult(envelope, input, phase, next, facts),

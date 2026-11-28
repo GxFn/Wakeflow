@@ -245,7 +245,7 @@ test("公共 MCP 入口先过这道门：被拒的调用拿到带角色与工具
     // 测试替身：把每次调用当作产品窗口发来的，按同一张归属表、同一个错误形状拒绝。
     authorizeCall: async (tool, request) => {
       seen.push(`${tool}:${(request as { root: string }).root}`);
-      if (WAKEFLOW_ROLE_TOOL_ACCESS.product.includes(tool)) return;
+      if (WAKEFLOW_ROLE_TOOL_ACCESS.product.some((name) => name === tool)) return;
       fail("precondition-failed", "tool-not-for-role", "$caller", {
         details: { role: "product", tool },
       });

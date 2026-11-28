@@ -14,6 +14,7 @@ import {
   type WakeflowDurableId,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
+import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import {
@@ -70,6 +71,8 @@ import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF } from "../../kernel/layout.js";
 import {
   DEMAND_RECOVERY_FRONTIER,
   deriveNextProjection,
+  NO_NEXT,
+  nextAt,
   type NextProjection,
 } from "../../kernel/next-projection.js";
 import type { WorktreeCheckoutObservation } from "../../governance/pod/pod-worktree-receipts.js";
@@ -480,7 +483,7 @@ function boardView(observation: Readonly<WorkspaceObservation>) {
 /** 一个停在被打断的事务上的 Demand：接手的工具、拒绝会给的原因，以及根读得出时的流修订号。 */
 interface DemandRecovery {
   readonly demandId: string;
-  readonly tool: string;
+  readonly tool: WakeflowToolName;
   readonly reason: string;
   readonly streamRevision: number | null;
 }
@@ -582,11 +585,9 @@ function recoveryActions(recoveries: DemandRecoveries): readonly Readonly<Demand
 
 /** status 带 demandId 时的下一步：这个 Demand 的恢复出口；根读得出才带 subject。 */
 function recoveryNext(recovery: Readonly<DemandRecovery>): Readonly<NextProjection> {
-  return Object.freeze({
-    frontier: DEMAND_RECOVERY_FRONTIER,
-    owner: "controller" as const,
-    suggestedTool: recovery.tool,
-    blockers: Object.freeze([recovery.reason]),
+  return nextAt(DEMAND_RECOVERY_FRONTIER, {
+    tool: recovery.tool,
+    blockers: [recovery.reason],
     ...(recovery.streamRevision === null
       ? {}
       : {
@@ -601,9 +602,7 @@ function recoveryNext(recovery: Readonly<DemandRecovery>): Readonly<NextProjecti
 function demandView(demand: Readonly<ObservedDemand>, recovery?: Readonly<DemandRecovery>) {
   const routed = demand.route === null ? null : deriveNextProjection(demand.route);
   const next =
-    recovery === undefined
-      ? routed
-      : { frontier: DEMAND_RECOVERY_FRONTIER, owner: "controller", suggestedTool: recovery.tool };
+    recovery === undefined ? routed : nextAt(DEMAND_RECOVERY_FRONTIER, { tool: recovery.tool });
   return {
     demandId: demand.demandId,
     status: demand.status,
@@ -1275,19 +1274,7 @@ function archivedNext(
   continuable: boolean,
 ): Readonly<NextProjection> {
   if (recovery !== undefined) return recoveryNext(recovery);
-  return continuable
-    ? Object.freeze({
-        frontier: "demand-continuation",
-        owner: "controller" as const,
-        suggestedTool: "wakeflow_continue_demand",
-        blockers: Object.freeze([]),
-      })
-    : Object.freeze({
-        frontier: null,
-        owner: "none" as const,
-        suggestedTool: null,
-        blockers: Object.freeze([]),
-      });
+  return continuable ? nextAt("demand-continuation") : NO_NEXT;
 }
 
 async function routeSection(

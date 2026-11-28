@@ -18,7 +18,7 @@ import {
 } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import type { UtcWallClock } from "../../foundation/time/wall-clock.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
+import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import {
   closeDemandOperationAuthorityContext,
   DemandOperationAuthorityContextError,
@@ -48,16 +48,11 @@ import {
   createManagedEvidencePublicationTransaction,
 } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
 import { planManagedEvidenceRecordTree } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
-import {
-  DEMAND_RECOVERY_TOOLS,
-  deriveNextProjection,
-  type NextProjection,
-} from "../../kernel/next-projection.js";
+import { DEMAND_RECOVERY_TOOLS, type NextProjection } from "../../kernel/next-projection.js";
 import {
   runPublicationTransaction,
   type PublicationTransactionEnvelope,
@@ -592,36 +587,17 @@ async function recoverEvidence(
   });
 }
 
-/**
- * 提交后读取复核快照；快照读不出（快照自己的错误或它下面任何模块的错误）映射为稳定的 Wakeflow 错误，
- * 而不是 unexpected。
- */
-async function readSnapshotForNext(
-  context: EvidenceSliceContext,
-  demand: Readonly<DemandOperationAuthorityContext>,
-): ReturnType<typeof readDemandResultReviewSnapshot> {
-  try {
-    return await readDemandResultReviewSnapshot(
-      demand.demandRoot,
-      signalOptions(context.options.signal),
-    );
-  } catch (error: unknown) {
-    if (error instanceof ModuleError) {
-      fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
-    }
-    throw error;
-  }
-}
-
 /** 变更后的 `next` 直接来自当前 Controller 路由；证据记录本身不改变前沿。 */
 async function nextAfterMutation(
   context: EvidenceSliceContext,
   demandId: WakeflowDurableId<"demand">,
-): Promise<NextProjection> {
-  return withDemandContext(context, demandId, async (demand) => {
-    const snapshot = await readSnapshotForNext(context, demand);
-    return deriveNextProjection(buildDemandControllerRoute(demand.loaded, snapshot));
-  });
+): Promise<Readonly<NextProjection>> {
+  return withDemandContext(context, demandId, (demand) =>
+    deriveDemandRouteNext(demand.demandRoot, demand.loaded, {
+      errorPath: "$request.demandId",
+      signal: context.options.signal,
+    }),
+  );
 }
 
 function assembleResult(

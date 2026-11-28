@@ -1,4 +1,4 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, rejects } from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
@@ -8,6 +8,7 @@ import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   buildDemandControllerRoute,
   type DemandControllerRoute,
+  deriveDemandRouteNext,
 } from "../../../src/governance/controller/demand-controller-route.js";
 import {
   closeDemandOperationAuthorityContext,
@@ -15,9 +16,12 @@ import {
 } from "../../../src/governance/demand/demand-operation-authority-context.js";
 import { executeDemandEventSourcingCommand } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import { isWakeflowError } from "../../../src/kernel/error.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
+import { deriveNextProjection } from "../../../src/kernel/next-projection.js";
 import { readDemandResultReviewSnapshot } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { disposableRoot } from "../../support/temp-root.js";
 import {
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
@@ -45,6 +49,11 @@ import {
   createTestTaskPlanningWorkspaceFixture,
   planFixtureTestTask,
 } from "../tasking/test-task-planning.fixture.js";
+
+/**
+ * 级别 1（组件）：Controller 路由从已验证的 Authority 与结果审查快照组合当前责任前沿；
+ * `deriveDemandRouteNext` 是工具的 `next` 从路由来的唯一写法（主题 C 批 N）。
+ */
 
 useDisposableDurability();
 
@@ -124,6 +133,49 @@ test("Controller Route从空Demand进入Task Planning并跟随planned Target", a
     equal(terminal.disposition, "terminal");
     deepEqual(terminal.frontiers, []);
     deepEqual(terminal.blockers, []);
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("deriveDemandRouteNext 读快照、建路由、投影；快照读不出时是 io-failure/result-review-snapshot，位置是调用方给的 errorPath（G17）", async (t) => {
+  const fixture = await createTargetTaskPlanningWorkspaceFixture();
+  try {
+    const context = await openDemandOperationAuthorityContext(
+      fixture.workspaceRoot,
+      parseWakeflowDurableIdOfKind(fixture.request.demandId, "demand"),
+      undefined,
+    );
+    const empty = await RootedDirectory.open(disposableRoot(t, "wakeflow-route-next-empty-"));
+    try {
+      const next = await deriveDemandRouteNext(context.demandRoot, context.loaded, {
+        errorPath: "$request.demandId",
+      });
+      deepEqual(
+        next,
+        deriveNextProjection(
+          buildDemandControllerRoute(
+            context.loaded,
+            await readDemandResultReviewSnapshot(context.demandRoot),
+          ),
+        ),
+      );
+      equal(next.suggestedTool, "wakeflow_plan_target_task");
+      // 同一份 Authority 配一个没有事件流的根：快照读不出，路径照调用方给的报。
+      for (const errorPath of ["$request.demandId", "$demandRoot"]) {
+        await rejects(
+          deriveDemandRouteNext(empty, context.loaded, { errorPath }),
+          (error: unknown) =>
+            isWakeflowError(error) &&
+            error.code === "io-failure" &&
+            error.reason === "result-review-snapshot" &&
+            error.path === errorPath,
+        );
+      }
+    } finally {
+      await empty.close();
+      await closeDemandOperationAuthorityContext(context);
+    }
   } finally {
     await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
   }

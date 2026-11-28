@@ -3,6 +3,7 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
+import { fail as failWakeflow } from "../../kernel/error.js";
 import {
   type AuditedDemandTargetResultHistory,
   DemandEventSourcingRepository,
@@ -479,6 +480,29 @@ export async function readDemandResultReviewSnapshot(
     throw error;
   }
   return buildDemandResultReviewSnapshotFromHistory(sources);
+}
+
+/**
+ * 工具读快照的唯一入口：快照重建不出时（快照自己的错误或它下面任何模块的错误）只有一个公开回答，
+ * `io-failure/result-review-snapshot`，位置是调用方给的 `path`，快照的原因作为 cause 带出
+ * （`causeReason`，open-items G17）。中止与非模块错误照原样上抛。
+ */
+export async function readDemandResultReviewSnapshotAt(
+  root: RootedDirectory,
+  path: string,
+  signal?: AbortSignal,
+): Promise<Readonly<DemandResultReviewSnapshot>> {
+  try {
+    return await readDemandResultReviewSnapshot(
+      root,
+      signal === undefined ? undefined : { signal },
+    );
+  } catch (error: unknown) {
+    if (error instanceof ModuleError) {
+      failWakeflow("io-failure", "result-review-snapshot", path, { cause: error });
+    }
+    throw error;
+  }
 }
 
 /**

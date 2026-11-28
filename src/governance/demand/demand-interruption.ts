@@ -1,4 +1,5 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import {
   type PortableResourcePath,
@@ -82,7 +83,7 @@ export const DEMAND_REBUILDABLE_DIRECTORY_REFS: readonly PortableResourcePath[] 
 const APPEND_CANDIDATES_MAXIMUM_ENTRIES = 4096;
 
 /** 接手这条恢复路径的公共工具。 */
-export function demandRecoveryTool(route: Readonly<DemandRecoveryRoute>): string {
+export function demandRecoveryTool(route: Readonly<DemandRecoveryRoute>): WakeflowToolName {
   return route.kind === "lifecycle"
     ? DEMAND_RECOVERY_TOOLS[route.action]
     : DEMAND_RECOVERY_TOOLS[route.kind];

@@ -5,7 +5,7 @@ import type { RootedDirectory } from "../foundation/filesystem/rooted-directory.
 import { runCommandShell, type CommandShellExecutionOptions } from "./command-shell.js";
 import { fail } from "./error.js";
 import { deriveDemandCommitId, parseIdempotencyKey } from "./ids.js";
-import type { NextProjection } from "./next-projection.js";
+import { NO_NEXT, type NextProjection } from "./next-projection.js";
 
 /**
  * Wakeflow Kernel / Append Command：追加型调用形状的唯一外壳
@@ -63,13 +63,6 @@ export interface AppendCommandSpec<Input, Context, Outcome, Result> {
   /** 除工作区根与 home 之外还必须脱敏的值，例如 ledger 根与宿主句柄。 */
   readonly privateValues?: (context: Context) => Iterable<string>;
 }
-
-const NO_NEXT: Readonly<NextProjection> = Object.freeze({
-  frontier: null,
-  owner: "none",
-  suggestedTool: null,
-  blockers: Object.freeze([]),
-});
 
 /**
  * 请求没有给观察到的流修订时，切片在信封里放的值。已发布的 Demand 流修订从 1 起，0 不可能是一次真实的

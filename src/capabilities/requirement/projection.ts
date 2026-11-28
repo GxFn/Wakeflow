@@ -1,5 +1,5 @@
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import type { NextProjection } from "../../kernel/next-projection.js";
+import { type NextProjection, nextAt, suggestNext } from "../../kernel/next-projection.js";
 import {
   compareRequirementClaimStates,
   computeRequirementClaimStateDigest,
@@ -7,10 +7,6 @@ import {
   type RequirementClaimState,
   type RequirementClaimStatus,
 } from "../../governance/ledger/requirement-board.js";
-import {
-  WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
-  WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-} from "./contract.js";
 
 /**
  * Wakeflow Capabilities / Requirement：看板视图与 `next` 的纯投影。
@@ -121,41 +117,10 @@ export function deriveRequirementNext(
   input: Readonly<RequirementNextInput>,
 ): Readonly<NextProjection> {
   if (input.confirmationMissing) {
-    return Object.freeze({
-      frontier: "requirement-confirmation",
-      owner: "user",
-      suggestedTool: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-      blockers: Object.freeze(["user-confirmation-missing"]),
-    });
+    return nextAt("requirement-confirmation", { blockers: ["user-confirmation-missing"] });
   }
-  if (input.awaitingApply) {
-    return Object.freeze({
-      frontier: "requirement-publication-apply",
-      owner: "user",
-      suggestedTool: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-      blockers: Object.freeze([]),
-    });
-  }
-  if (input.pending.claimable > 0) {
-    return Object.freeze({
-      frontier: "requirement-claim",
-      owner: "controller",
-      suggestedTool: "wakeflow_create_demand",
-      blockers: Object.freeze([]),
-    });
-  }
-  if (input.pending.attachable > 0) {
-    return Object.freeze({
-      frontier: "supplement-attach",
-      owner: "controller",
-      suggestedTool: "wakeflow_continue_demand",
-      blockers: Object.freeze([]),
-    });
-  }
-  return Object.freeze({
-    frontier: null,
-    owner: "none",
-    suggestedTool: WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
-    blockers: Object.freeze([]),
-  });
+  if (input.awaitingApply) return nextAt("requirement-publication-apply");
+  if (input.pending.claimable > 0) return nextAt("requirement-claim");
+  if (input.pending.attachable > 0) return nextAt("supplement-attach");
+  return suggestNext("wakeflow_inspect_board");
 }

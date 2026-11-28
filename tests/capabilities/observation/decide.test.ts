@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { VERIFY_TOOL_REGISTRATION } from "../../../src/capabilities/observation/contract.js";
 import {
   capStatusList,
+  type DemandRecoveryAction,
   deriveNextActions,
   deriveServerRuntime,
   deriveWindowRuntime,
@@ -31,7 +32,7 @@ import {
 } from "../../../src/kernel/layout.js";
 
 /**
- * 观察切片的纯决定（gate-log §13.94 D1、D3、D10）：下一步的排序、去重与上限；十六道工作区门
+ * 级别 0（纯逻辑）：观察切片的纯决定（gate-log §13.94 D1、D3、D10）：下一步的排序、去重与上限；十六道工作区门
  * 按名字排序，每门只看纯事实；汇总里 unavailable 算不通过但分开计数；verify 的 next 指向维护
  * （制品过期先指向用户或 resume）；投影新鲜度取最坏目标。
  */
@@ -489,7 +490,7 @@ test("deriveNextActions：被打断的 Demand 事务各出一条 demand-recovery
     disposition: "work-available",
     frontier: "implementation-delivery-planning",
     owner: "controller" as const,
-    suggestedTool: "wakeflow_prepare_delivery",
+    suggestedTool: "wakeflow_prepare_delivery" as const,
   });
   const actions = deriveNextActions(
     nextInput({
@@ -543,7 +544,7 @@ test("verifyNext：有 Demand 停在被打断的事务上时，排在制品之�
     code,
     evidence: [],
   });
-  const recoveries = [
+  const recoveries: readonly DemandRecoveryAction[] = [
     { demandId: DEMAND_A, tool: "wakeflow_complete_demand" },
     { demandId: DEMAND_B, tool: "wakeflow_maintain_workspace" },
   ];
@@ -585,10 +586,13 @@ test("verifyNext：blockers 不超过结果 Schema 的 64 条；门的条目在�
     code: null,
     evidence: [],
   };
-  const recoveries = Array.from({ length: 70 }, (_, index) => ({
-    demandId: `demand_${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`,
-    tool: index === 0 ? "wakeflow_cancel_demand" : "wakeflow_complete_demand",
-  }));
+  const recoveries = Array.from(
+    { length: 70 },
+    (_, index): DemandRecoveryAction => ({
+      demandId: `demand_${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`,
+      tool: index === 0 ? "wakeflow_cancel_demand" : "wakeflow_complete_demand",
+    }),
+  );
   const next = verifyNext([gate], "user", recoveries);
   equal(next.suggestedTool, "wakeflow_cancel_demand");
   equal(next.blockers.length, 64);

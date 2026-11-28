@@ -16,7 +16,7 @@ import {
   UtcInstantError,
 } from "../../foundation/time/utc-instant.js";
 import type { UtcWallClock } from "../../foundation/time/wall-clock.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
+import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
 import {
   closeDemandOperationAuthorityContext,
   type DemandOperationAuthorityContext,
@@ -53,7 +53,6 @@ import {
   DemandPostAcceptanceRouteError,
   resolveDemandTestEnvironmentAuthority,
 } from "../../governance/demand/demand-post-acceptance-route.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import {
   computeTaskPackageDigest,
   createTaskPackage,
@@ -74,7 +73,7 @@ import {
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
-import { deriveNextProjection, type NextProjection } from "../../kernel/next-projection.js";
+import type { NextProjection } from "../../kernel/next-projection.js";
 import {
   admitTargetTaskPlanningResult,
   parseTargetTaskPlanningRequest,
@@ -692,16 +691,12 @@ async function execute(
   });
 }
 
-async function next(context: SliceContext, outcome: SliceOutcome): Promise<NextProjection> {
-  const snapshot = await readDemandResultReviewSnapshot(
+function next(context: SliceContext, outcome: SliceOutcome): Promise<Readonly<NextProjection>> {
+  return deriveDemandRouteNext(
     context.authority.demandRoot,
-    signalOptions(context.options.signal),
-  );
-  const route = buildDemandControllerRoute(
     { ...context.authority.loaded, aggregate: outcome.commandResult.aggregate },
-    snapshot,
+    { errorPath: "$request.demandId", signal: context.options.signal },
   );
-  return deriveNextProjection(route);
 }
 
 function targetTaskOf(taskPackage: Readonly<TaskPackage>) {
@@ -763,13 +758,7 @@ function assembleResult(
       taskPackageDigest: computeTaskPackageDigest(taskPackage),
       documentDigest: projection.projection.source.digest,
     },
-    next: {
-      frontier: nextProjection.frontier,
-      owner: nextProjection.owner,
-      suggestedTool: nextProjection.suggestedTool,
-      blockers: [...nextProjection.blockers],
-      ...(nextProjection.subject === undefined ? {} : { subject: nextProjection.subject }),
-    },
+    next: nextProjection,
   });
 }
 

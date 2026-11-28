@@ -78,7 +78,7 @@ import {
   retireHostHookStageResidue,
 } from "../../kernel/hook-observations.js";
 import { WAKEFLOW_ACTIVE_CURRENT_ROOT_REF } from "../../kernel/layout.js";
-import type { NextProjection } from "../../kernel/next-projection.js";
+import { NO_NEXT, nextAt, type NextProjection } from "../../kernel/next-projection.js";
 import {
   type PublicationTransactionEnvelope,
   type PublicationTransactionPhase,
@@ -1326,22 +1326,10 @@ async function planMaintenance(
 function nextAfterLaunchIntents(
   launchIntentSet: Readonly<WakeflowWindowLaunchIntentSet> | null,
 ): Readonly<NextProjection> {
-  if (launchIntentSet === null || launchIntentSet.intents.length === 0) {
-    return Object.freeze({
-      frontier: null,
-      owner: "none",
-      suggestedTool: null,
-      blockers: Object.freeze([]),
-    });
-  }
-  return Object.freeze({
-    frontier: "window-launch",
-    // 开窗是执行维护的会话（Controller 或首跑的引导会话）自己用宿主手段做的下一步，不是用户的动作（现场 L22）。
-    owner: "controller",
-    // 切片之间不互相引用；公共工具名是词汇，不是依赖。
-    suggestedTool: "wakeflow_register_window_binding",
-    blockers: Object.freeze([]),
-  });
+  // 开窗是执行维护的会话（Controller 或首跑的引导会话）自己用宿主手段做的下一步，不是用户的动作（现场 L22）。
+  return launchIntentSet === null || launchIntentSet.intents.length === 0
+    ? NO_NEXT
+    : nextAt("window-launch");
 }
 
 /**
@@ -1378,30 +1366,15 @@ function deriveNext(
 ): Readonly<NextProjection> {
   if (phase.mode === "preview") {
     if (phase.planned.status === "ready") {
-      return Object.freeze({
-        frontier: "workspace-maintenance-apply",
+      return nextAt("workspace-maintenance-apply", {
         owner: applyOwnerOf(phase.planned.plan, privateAssetOperationKinds),
-        suggestedTool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-        blockers: Object.freeze([]),
       });
     }
-    return Object.freeze({
-      frontier: "workspace-maintenance-blocked",
-      owner: "user",
-      suggestedTool: null,
-      blockers: Object.freeze([...phase.planned.blockers].slice(0, 32)),
-    });
+    return nextAt("workspace-maintenance-blocked", { blockers: phase.planned.blockers, cap: 32 });
   }
   if (phase.mode === "apply") {
-    if (phase.plan.kind !== "materialization") {
-      // 模式收回之后布局检查才看得见其余问题：再预览一次 reconcile。
-      return Object.freeze({
-        frontier: "workspace-maintenance",
-        owner: "controller",
-        suggestedTool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-        blockers: Object.freeze([]),
-      });
-    }
+    // 模式收回之后布局检查才看得见其余问题：再预览一次 reconcile。
+    if (phase.plan.kind !== "materialization") return nextAt("workspace-maintenance");
     return nextAfterLaunchIntents(phase.plan.launchIntentSet);
   }
   return nextAfterLaunchIntents(null);

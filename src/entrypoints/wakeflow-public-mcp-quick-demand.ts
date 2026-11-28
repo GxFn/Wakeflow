@@ -20,7 +20,7 @@ import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
 import { parsePublicRequestJson } from "../kernel/command-shell.js";
 import { fail, failWithBlockers, toWakeflowError, WakeflowError } from "../kernel/error.js";
-import type { NextProjection } from "../kernel/next-projection.js";
+import { type NextProjection, nextAt } from "../kernel/next-projection.js";
 import {
   admitQuickDemandResult,
   parseQuickDemandRequest,
@@ -393,11 +393,11 @@ const STEPS = Object.freeze(["publish", "claim", "plan", "prepare"] as const);
 type Step = (typeof STEPS)[number];
 
 function waitingNext(blockers: readonly string[]): Readonly<NextProjection> {
-  return Object.freeze({
-    frontier: "requirement-confirmation",
-    owner: blockers.length === 0 ? ("user" as const) : ("controller" as const),
-    suggestedTool: blockers.length === 0 ? WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME : null,
-    blockers: Object.freeze([...blockers]),
+  const ready = blockers.length === 0;
+  return nextAt("requirement-confirmation", {
+    owner: ready ? "user" : "controller",
+    tool: ready ? "wakeflow_quick_demand" : null,
+    blockers,
   });
 }
 
@@ -476,7 +476,8 @@ interface Progress {
   requirementId: string | null;
   demandId: string | null;
   targetTaskId: string | null;
-  next: Readonly<NextProjection>;
+  /** 等待确认时是本工具的 `next`，否则原样取自最近一步的结果（结果类型里的工具名是字符串）。 */
+  next: Readonly<NextProjection> | QuickDemandResult["next"];
   delivery: Readonly<PrepareDeliveryResult> | null;
   readonly steps: { step: Step; status: string; error?: Readonly<Record<string, unknown>> }[];
 }

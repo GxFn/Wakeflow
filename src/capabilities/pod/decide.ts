@@ -5,9 +5,14 @@ import type {
 } from "../../configuration/wakeflow-config.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { deriveDurableId } from "../../kernel/ids.js";
-import type { NextProjection } from "../../kernel/next-projection.js";
+import {
+  blockedNext,
+  NO_NEXT,
+  nextAt,
+  type NextProjection,
+  type WakeflowFrontier,
+} from "../../kernel/next-projection.js";
 import type { PodState } from "../../governance/pod/pod-state.js";
-import { WAKEFLOW_POD_PUBLIC_TOOL_NAME } from "./contract.js";
 
 /**
  * Wakeflow Capabilities / Pod：纯决定（ADR-0010 D1、D2、D6；gate-log §13.91 D1 到 D3、D6）。
@@ -180,31 +185,23 @@ export function deriveCloseCompleteBlockers(
 
 export type PodPlanKind = "create" | "close-request" | "close-complete";
 
-const PLAN_FRONTIER: Readonly<Record<PodPlanKind, string>> = Object.freeze({
+const PLAN_FRONTIER: Readonly<Record<PodPlanKind, WakeflowFrontier>> = Object.freeze({
   create: "pod-create-apply",
   "close-request": "pod-close-apply",
   "close-complete": "pod-close-apply",
 });
+
+/** pod 结果 Schema 里 `next.blockers` 的上限。 */
+const NEXT_BLOCKERS_MAXIMUM = 32;
 
 /** preview 的 next：就绪指向 apply，阻塞列出阻塞项。 */
 export function podPreviewNext(
   kind: PodPlanKind,
   planned: Readonly<{ readonly status: "ready" | "blocked"; readonly blockers: readonly string[] }>,
 ): Readonly<NextProjection> {
-  if (planned.status === "blocked") {
-    return Object.freeze({
-      frontier: null,
-      owner: "controller",
-      suggestedTool: null,
-      blockers: Object.freeze([...planned.blockers].slice(0, 32)),
-    });
-  }
-  return Object.freeze({
-    frontier: PLAN_FRONTIER[kind],
-    owner: "controller",
-    suggestedTool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,
-    blockers: Object.freeze([]),
-  });
+  return planned.status === "blocked"
+    ? blockedNext(planned.blockers, "controller", NEXT_BLOCKERS_MAXIMUM)
+    : nextAt(PLAN_FRONTIER[kind]);
 }
 
 export interface PodNextInput {
@@ -219,61 +216,39 @@ export interface PodNextInput {
 
 /** 变更后的 next：创建后登记窗口，closing 先退役窗口再处置检出，都清了回到 close。 */
 export function podMutationNext(input: Readonly<PodNextInput>): Readonly<NextProjection> {
-  const done = Object.freeze({
-    frontier: null,
-    owner: "none" as const,
-    suggestedTool: null,
-    blockers: Object.freeze([]),
-  });
   // "closed" 时 pod 仍在配置里，等待第二段 close apply；已移除的 pod 以 null 到达。
-  if (input.state === null || input.state === "ready") return done;
+  if (input.state === null || input.state === "ready") return NO_NEXT;
   if (input.state === "creating") {
-    return Object.freeze({
-      frontier: "pod-window-registration",
-      owner: "controller",
-      suggestedTool: "wakeflow_register_window_binding",
-      blockers: Object.freeze(
-        [
-          ...input.unboundWindowIds.map((id) => `window-unbound:${id}`),
-          ...input.missingReceiptRepositoryIds.map((id) => `worktree-receipt-missing:${id}`),
-        ].slice(0, 32),
-      ),
+    return nextAt("pod-window-registration", {
+      blockers: [
+        ...input.unboundWindowIds.map((id) => `window-unbound:${id}`),
+        ...input.missingReceiptRepositoryIds.map((id) => `worktree-receipt-missing:${id}`),
+      ],
+      cap: NEXT_BLOCKERS_MAXIMUM,
     });
   }
   if (input.boundWindowIds.length > 0) {
-    return Object.freeze({
-      frontier: "pod-window-decommission",
-      owner: "controller",
-      suggestedTool: "wakeflow_register_window_binding",
-      blockers: Object.freeze(input.boundWindowIds.map((id) => `window-bound:${id}`).slice(0, 32)),
+    return nextAt("pod-window-decommission", {
+      blockers: input.boundWindowIds.map((id) => `window-bound:${id}`),
+      cap: NEXT_BLOCKERS_MAXIMUM,
     });
   }
   if (input.presentCheckoutRepositoryIds.length > 0) {
-    return Object.freeze({
-      frontier: "pod-worktree-disposal",
-      owner: "controller",
-      suggestedTool: null,
-      blockers: Object.freeze(
-        input.presentCheckoutRepositoryIds.map((id) => `worktree-present:${id}`).slice(0, 32),
-      ),
+    return nextAt("pod-worktree-disposal", {
+      blockers: input.presentCheckoutRepositoryIds.map((id) => `worktree-present:${id}`),
+      cap: NEXT_BLOCKERS_MAXIMUM,
     });
   }
   const unknown = input.unknownCheckoutRepositoryIds ?? [];
   if (unknown.length > 0) {
     // 无法观察的检出（G7）：用户先让它可读（权限、挂载、TCC），Controller 才能继续关闭。
-    return Object.freeze({
-      frontier: "pod-worktree-disposal",
+    return nextAt("pod-worktree-disposal", {
       owner: "user",
-      suggestedTool: null,
-      blockers: Object.freeze(unknown.map((id) => `worktree-checkout-unknown:${id}`).slice(0, 32)),
+      blockers: unknown.map((id) => `worktree-checkout-unknown:${id}`),
+      cap: NEXT_BLOCKERS_MAXIMUM,
     });
   }
-  return Object.freeze({
-    frontier: "pod-close-apply",
-    owner: "controller",
-    suggestedTool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,
-    blockers: Object.freeze([]),
-  });
+  return nextAt("pod-close-apply");
 }
 
 // ---- 相对路径依赖的提醒（open-items D12） -------------------------------------------------

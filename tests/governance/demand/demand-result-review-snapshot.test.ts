@@ -14,9 +14,13 @@ import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import {
   readArchivedDemandResultReviewSnapshot,
   readDemandResultReviewSnapshot,
+  readDemandResultReviewSnapshotAt,
 } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import { TaskPackageProjectionStore } from "../../../src/governance/demand/task-package-projection-store.js";
+import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
+import { isWakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { disposableRoot } from "../../support/temp-root.js";
 import {
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
@@ -26,6 +30,11 @@ import {
   importFixtureImplementationResult,
   registerFixtureControllerWindow,
 } from "../review/controller-implementation-review-decision-service.fixture.js";
+
+/**
+ * 级别 1（组件）：结果审查快照从同一条事件流零写重建；工具读快照的入口 `readDemandResultReviewSnapshotAt`
+ * 在重建不出时只给一个公开回答 `io-failure/result-review-snapshot`（open-items G17，主题 C 批 N）。
+ */
 
 useDisposableDurability();
 
@@ -119,6 +128,41 @@ test("Demand Result Review Snapshot从同一Event Stream零写重建当前审查
     deepEqual(after, before);
   } finally {
     await cleanupDeliveryWorkspaceFixture(fixture);
+  }
+});
+
+test("快照重建不出时工具入口只给 io-failure/result-review-snapshot，位置是调用方给的路径，快照的原因是 causeReason；中止照原样上抛（G17）", async (t) => {
+  const root = await RootedDirectory.open(disposableRoot(t, "wakeflow-review-snapshot-at-"));
+  try {
+    // 没有事件流的根：快照读不出流，快照自己的错误留作 cause。
+    const refusal = await readDemandResultReviewSnapshotAt(root, "$request.demandId").then(
+      () => null,
+      (error: unknown) => error,
+    );
+    if (!isWakeflowError(refusal)) throw new Error("Expected a Wakeflow refusal.");
+    const cause = refusal.cause;
+    if (!(cause instanceof ModuleError)) throw new Error("Expected the snapshot error as cause.");
+    equal(cause.code, "wakeflow-demand-result-review-snapshot");
+    const details = refusal.toPublicDetails();
+    deepEqual(
+      [details.code, details.reason, details.path, details.causeReason],
+      ["io-failure", "result-review-snapshot", "$request.demandId", cause.reason],
+    );
+    equal(
+      await readDemandResultReviewSnapshotAt(root, "$demandRoot").then(
+        () => null,
+        (error: unknown) => (isWakeflowError(error) ? error.path : null),
+      ),
+      "$demandRoot",
+    );
+    const aborted = new AbortController();
+    aborted.abort();
+    await rejects(
+      readDemandResultReviewSnapshotAt(root, "$request.demandId", aborted.signal),
+      (error: unknown) => error instanceof OperationAbortedError,
+    );
+  } finally {
+    await root.close();
   }
 });
 

@@ -12,7 +12,10 @@ import {
 } from "../../../src/capabilities/delivery/service.js";
 import { executeWindowBindingRequest } from "../../../src/capabilities/endpoint/service.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
-import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
@@ -92,7 +95,7 @@ export interface DeliveryWindowRoute {
 
 export interface DeliveryWorkspaceFixture extends TargetTaskPlanningWorkspaceFixture {
   readonly demandId: string;
-  readonly targetTaskId: string;
+  readonly targetTaskId: WakeflowDurableId<"target-task">;
   readonly taskPackageId: string;
   readonly route: Readonly<DeliveryWindowRoute>;
   readonly bindingRootPath: string;
@@ -274,7 +277,7 @@ export async function replaceFixtureWindowRoute(
 
 /** 基线事实：规划事实加上这一档基线里已规划目标的身份值。 */
 interface DeliveryWorkspaceFacts extends TargetTaskPlanningWorkspaceFacts {
-  readonly targetTaskId: string;
+  readonly targetTaskId: WakeflowDurableId<"target-task">;
   readonly taskPackageId: string;
   readonly windowId: string;
 }

@@ -25,12 +25,8 @@ export const WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION = 1 as const;
 export type RecordEvidenceRequest = Readonly<WakeflowRecordEvidenceRequestV1>;
 export type RecordEvidenceResult = Readonly<WakeflowRecordEvidenceResultV1>;
 
-const validateRequest = createRuntimeJsonSchemaValidator<WakeflowRecordEvidenceRequestV1>(
-  WAKEFLOW_RECORD_EVIDENCE_REQUEST_SCHEMA,
-);
-const validateResult = createRuntimeJsonSchemaValidator<WakeflowRecordEvidenceResultV1>(
-  WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA,
-);
+const validateRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_RECORD_EVIDENCE_REQUEST_SCHEMA);
+const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA);
 
 export function parseRecordEvidenceRequest(value: JsonValue): RecordEvidenceRequest {
   const result = validateRequest(value);

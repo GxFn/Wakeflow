@@ -22,7 +22,10 @@ import { WAKEFLOW_NODE_ENGINES } from "../../../src/contracts/vocabulary/wakeflo
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
-import { createRuntimeJsonSchemaValidator } from "../../../src/foundation/schema/runtime-json-schema.js";
+import {
+  createRuntimeJsonSchemaValidator,
+  jsonValueSchema,
+} from "../../../src/foundation/schema/runtime-json-schema.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import {
   CLAUDE_CODE_TMUX_ASSET_COMMAND,
@@ -505,15 +508,14 @@ test("tmux asset is a fixed 0600 file whose command and permission rule agree an
 
 test("the launch intent fixture is the public launchIntent the server emits, role included（§13.182 F-L1-8）", () => {
   // 现场 F-L1-8：夹具带 role、服务端结果不带，助手测试全绿而真实开窗被拒。夹具从此按公共 Schema 校验。
-  const schema = WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA as {
-    readonly $id: string;
-  };
-  const validate = createRuntimeJsonSchemaValidator<unknown>(
-    {
+  const schemaId = WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA.$id;
+  if (typeof schemaId !== "string") throw new Error("Expected the result Schema $id.");
+  const validate = createRuntimeJsonSchemaValidator(
+    jsonValueSchema({
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "urn:wakeflow:test:tmux-asset:launch-intent",
-      $ref: `${schema.$id}#/$defs/inspectionResult/properties/launchIntent`,
-    },
+      $ref: `${schemaId}#/$defs/inspectionResult/properties/launchIntent`,
+    }),
     [WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA],
   );
   for (const intent of [

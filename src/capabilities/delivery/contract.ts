@@ -51,26 +51,22 @@ export type RecordDeliveryOutcomeResult = Readonly<WakeflowRecordDeliveryOutcome
 export type RearmDeliveryRequest = Readonly<WakeflowRearmDeliveryRequestV1>;
 export type RearmDeliveryResult = Readonly<WakeflowRearmDeliveryResultV1>;
 
-const validatePrepareRequest = createRuntimeJsonSchemaValidator<WakeflowPrepareDeliveryRequestV1>(
+const validatePrepareRequest = createRuntimeJsonSchemaValidator(
   WAKEFLOW_PREPARE_DELIVERY_REQUEST_SCHEMA,
 );
-const validatePrepareResult = createRuntimeJsonSchemaValidator<WakeflowPrepareDeliveryResultV1>(
+const validatePrepareResult = createRuntimeJsonSchemaValidator(
   WAKEFLOW_PREPARE_DELIVERY_RESULT_SCHEMA,
 );
-const validateOutcomeRequest =
-  createRuntimeJsonSchemaValidator<WakeflowRecordDeliveryOutcomeRequestV1>(
-    WAKEFLOW_RECORD_DELIVERY_OUTCOME_REQUEST_SCHEMA,
-  );
-const validateOutcomeResult =
-  createRuntimeJsonSchemaValidator<WakeflowRecordDeliveryOutcomeResultV1>(
-    WAKEFLOW_RECORD_DELIVERY_OUTCOME_RESULT_SCHEMA,
-  );
-const validateRearmRequest = createRuntimeJsonSchemaValidator<WakeflowRearmDeliveryRequestV1>(
+const validateOutcomeRequest = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_RECORD_DELIVERY_OUTCOME_REQUEST_SCHEMA,
+);
+const validateOutcomeResult = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_RECORD_DELIVERY_OUTCOME_RESULT_SCHEMA,
+);
+const validateRearmRequest = createRuntimeJsonSchemaValidator(
   WAKEFLOW_REARM_DELIVERY_REQUEST_SCHEMA,
 );
-const validateRearmResult = createRuntimeJsonSchemaValidator<WakeflowRearmDeliveryResultV1>(
-  WAKEFLOW_REARM_DELIVERY_RESULT_SCHEMA,
-);
+const validateRearmResult = createRuntimeJsonSchemaValidator(WAKEFLOW_REARM_DELIVERY_RESULT_SCHEMA);
 
 function parseRequest<Request>(
   validate: RuntimeJsonSchemaValidator<Request>,

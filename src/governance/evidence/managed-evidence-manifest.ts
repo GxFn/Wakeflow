@@ -177,15 +177,12 @@ const DRAFT_FIELDS = Object.freeze([
   "source",
 ] as const);
 
-const validateWire = createRuntimeJsonSchemaValidator<ManagedEvidenceManifestWire>(
-  WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA,
-  [
-    WAKEFLOW_LOADED_ARTIFACT_TREE_MANIFEST_SCHEMA,
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-  ],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA, [
+  WAKEFLOW_LOADED_ARTIFACT_TREE_MANIFEST_SCHEMA,
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 
 function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;

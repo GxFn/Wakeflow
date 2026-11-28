@@ -1,5 +1,4 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
-import type { WakeflowTestExecutionAttempt as TestExecutionAttemptWire } from "../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -98,10 +97,9 @@ class TestExecutionAttemptError extends ModuleError<TestExecutionAttemptErrorRea
 
 const fail: Fail<TestExecutionAttemptErrorReason> = failWith(TestExecutionAttemptError);
 
-const validateWire = createRuntimeJsonSchemaValidator<TestExecutionAttemptWire>(
-  WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
-  [WAKEFLOW_SHA256_DIGEST_SCHEMA],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA, [
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+]);
 
 function id<
   Kind extends

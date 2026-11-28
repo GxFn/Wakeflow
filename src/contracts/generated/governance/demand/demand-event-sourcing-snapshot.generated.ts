@@ -3,19 +3,23 @@
  * Source: src/contracts/schemas/governance/demand/demand-event-sourcing-snapshot.schema.json
  */
 
+import type { Sha256Digest as WakeflowBrandSha256Digest } from "../../../../foundation/crypto/sha256.js";
+import type { PrefixedUuidV4 as WakeflowBrandPrefixedUuidV4 } from "../../../../foundation/identity/uuid-v4.js";
+import type { RuntimeJsonSchema } from "../../../../foundation/schema/runtime-json-schema.js";
+
 /**
  * Wakeflow portable records 使用的完整 lowercase SHA-256 digest 文本；算法前缀和 256-bit hexadecimal payload 都属于词法合同。
  */
-export type WakeflowSha256DigestText = string
-export type DemandId = string
-export type EventId = string
+export type WakeflowSha256DigestText = WakeflowBrandSha256Digest
+export type DemandId = WakeflowBrandPrefixedUuidV4<"demand">
+export type EventId = WakeflowBrandPrefixedUuidV4<"demand-event">
 /**
  * 由 Demand domain event reducer 唯一生成的最小业务 Aggregate state。
  */
 export type WakeflowDemandAggregateState = ({
 artifactKind: "wakeflow-demand-aggregate-state"
 schemaVersion: 1
-demandId: string
+demandId: WakeflowBrandPrefixedUuidV4<"demand">
 authorityDigest: WakeflowSha256DigestText
 lifecycle: ("active" | "cancelled" | "completed")
 /**
@@ -29,16 +33,16 @@ targetTasks: TargetTask[]
 managedEvidence?: [ManagedEvidenceSummary, ...(ManagedEvidenceSummary)[]]
 pendingTestRetest?: PendingTestRetest
 awaitingDecision?: {
-escalationEventId: string
+escalationEventId: WakeflowBrandPrefixedUuidV4<"demand-event">
 issue: string
 source: ({
 kind: "rework-brake"
-targetTaskId: string
+targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
 reworkCount: number
 } | {
 kind: "review-decision"
-targetTaskId: string
-targetReviewDecisionId: string
+targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
+targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 })
 }
@@ -48,16 +52,16 @@ decisionDigest: WakeflowSha256DigestText
  * @minItems 1
  */
 supplements?: [{
-requirementId: string
+requirementId: WakeflowBrandPrefixedUuidV4<"requirement">
 recordRef: WakeflowPortableResourcePathText
 recordDigest: WakeflowSha256DigestText
 }, ...({
-requirementId: string
+requirementId: WakeflowBrandPrefixedUuidV4<"requirement">
 recordRef: WakeflowPortableResourcePathText
 recordDigest: WakeflowSha256DigestText
 })[]]
 continuation?: {
-eventId: string
+eventId: WakeflowBrandPrefixedUuidV4<"demand-event">
 kind: ("optimization" | "requirement-supplement" | "verified-bug")
 planningRequired: boolean
 /**
@@ -65,16 +69,16 @@ planningRequired: boolean
  *
  * @minItems 1
  */
-historicalTestTargetIds?: [string, ...(string)[]]
+historicalTestTargetIds?: [WakeflowBrandPrefixedUuidV4<"target-task">, ...(WakeflowBrandPrefixedUuidV4<"target-task">)[]]
 }
 })
 export type TargetTask = ({
-targetTaskId: string
-taskPackageId: string
+targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
+taskPackageId: WakeflowBrandPrefixedUuidV4<"task-package">
 taskPackageDigest: WakeflowSha256DigestText
 workType?: "test"
-repositoryId?: string
-windowId: string
+repositoryId?: WakeflowBrandPrefixedUuidV4<"repository">
+windowId: WakeflowBrandPrefixedUuidV4<"window">
 commitExpectation?: ("commit" | "leave-uncommitted")
 /**
  * @minItems 1
@@ -90,11 +94,11 @@ currentDelivery?: (CurrentDelivery | TestCurrentDelivery | TestObservedCurrentDe
 testAttempts?: [TestAttemptState]|[TestAttemptState, TestAttemptState]|[TestAttemptState, TestAttemptState, TestAttemptState]|[TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState]|[TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState]|[TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState]|[TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState]|[TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState]|[TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState]|[TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState, TestAttemptState]
 productDefectRemediation?: ProductDefectRemediation
 reworkCount?: number
-supersededByTargetTaskId?: string
+supersededByTargetTaskId?: WakeflowBrandPrefixedUuidV4<"target-task">
 /**
  * @maxItems 32
  */
-supersededTargetResultIds?: string[]
+supersededTargetResultIds?: WakeflowBrandPrefixedUuidV4<"target-result">[]
 })
 /**
  * Wakeflow 持久记录与事件使用的严格 UTC instant 文本：四位年份、大写 T/Z，并允许省略小数秒或保留 1 至 9 位小数秒。
@@ -106,8 +110,8 @@ export type WakeflowUtcInstantText = string
 export type WakeflowTestExecutionAttempt = ({
 kind: "WakeflowTestExecutionAttempt"
 schemaVersion: 1
-testAttemptId: string
-targetTaskId: string
+testAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
+targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
 ordinal: number
 mode: ("initial" | "rerun")
 environmentSetup: EnvironmentSetup
@@ -136,19 +140,19 @@ state: WakeflowDemandAggregateState
 stateDigest: WakeflowSha256DigestText
 }
 export interface CurrentDelivery {
-deliveryId: string
+deliveryId: WakeflowBrandPrefixedUuidV4<"target-delivery">
 envelopeDigest: WakeflowSha256DigestText
 promptDigest: WakeflowSha256DigestText
 generation: number
 hostId: ("codex" | "claude-code")
-bindingId: string
+bindingId: WakeflowBrandPrefixedUuidV4<"window_binding">
 fence: Fence
 outcome?: Outcome
 targetResult?: TargetResult
 reviewDecision?: ReviewDecision
 }
 export interface Fence {
-claimId: string
+claimId: WakeflowBrandPrefixedUuidV4<"work-claim">
 claimDigest: WakeflowSha256DigestText
 streamRevision: number
 }
@@ -161,78 +165,78 @@ claimHandling: ("retain" | "release-authorized")
 observedAt: WakeflowUtcInstantText
 }
 export interface TargetResult {
-targetResultId: string
+targetResultId: WakeflowBrandPrefixedUuidV4<"target-result">
 resultDigest: WakeflowSha256DigestText
 outcome: ("completed" | "blocked" | "needs-review")
 reportedAt: WakeflowUtcInstantText
 claimHandling: "release-authorized"
 callback: {
-callbackId: string
+callbackId: WakeflowBrandPrefixedUuidV4<"target-delivery">
 generation: number
 promptDigest: WakeflowSha256DigestText
 issuedAt: WakeflowUtcInstantText
-controllerWindowId: string
-bindingId: string
+controllerWindowId: WakeflowBrandPrefixedUuidV4<"window">
+bindingId: WakeflowBrandPrefixedUuidV4<"window_binding">
 }
 }
 export interface ReviewDecision {
-targetReviewDecisionId: string
+targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 decision: ("accept" | "rework" | "blocked" | "escalate")
-controllerWindowId: string
+controllerWindowId: WakeflowBrandPrefixedUuidV4<"window">
 decidedAt: WakeflowUtcInstantText
 }
 export interface TestCurrentDelivery {
-deliveryId: string
+deliveryId: WakeflowBrandPrefixedUuidV4<"target-delivery">
 envelopeDigest: WakeflowSha256DigestText
 promptDigest: WakeflowSha256DigestText
 generation: number
 hostId: ("codex" | "claude-code")
-bindingId: string
+bindingId: WakeflowBrandPrefixedUuidV4<"window_binding">
 fence: Fence
-testAttemptId: string
+testAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
 }
 export interface TestObservedCurrentDelivery {
-deliveryId: string
+deliveryId: WakeflowBrandPrefixedUuidV4<"target-delivery">
 envelopeDigest: WakeflowSha256DigestText
 promptDigest: WakeflowSha256DigestText
 generation: number
 hostId: ("codex" | "claude-code")
-bindingId: string
+bindingId: WakeflowBrandPrefixedUuidV4<"window_binding">
 fence: Fence
-testAttemptId: string
+testAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
 outcome: Outcome
 }
 export interface TestResultCurrentDelivery {
-deliveryId: string
+deliveryId: WakeflowBrandPrefixedUuidV4<"target-delivery">
 envelopeDigest: WakeflowSha256DigestText
 promptDigest: WakeflowSha256DigestText
 generation: number
 hostId: ("codex" | "claude-code")
-bindingId: string
+bindingId: WakeflowBrandPrefixedUuidV4<"window_binding">
 fence: Fence
-testAttemptId: string
+testAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
 outcome: Outcome
 targetResult: TargetResult
 }
 export interface TestReviewedCurrentDelivery {
-deliveryId: string
+deliveryId: WakeflowBrandPrefixedUuidV4<"target-delivery">
 envelopeDigest: WakeflowSha256DigestText
 promptDigest: WakeflowSha256DigestText
 generation: number
 hostId: ("codex" | "claude-code")
-bindingId: string
+bindingId: WakeflowBrandPrefixedUuidV4<"window_binding">
 fence: Fence
-testAttemptId: string
+testAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
 outcome: Outcome
 targetResult: TargetResult
 reviewDecision: TestReviewDecision
 }
 export interface TestReviewDecision {
-targetReviewDecisionId: string
+targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 decision: ("accept" | "request-another-attempt" | "blocked" | "escalate")
-controllerWindowId: string
+controllerWindowId: WakeflowBrandPrefixedUuidV4<"window">
 decidedAt: WakeflowUtcInstantText
 }
 export interface TestAttemptState {
@@ -244,30 +248,30 @@ policy: ("fresh-once" | "fresh-per-attempt" | "reuse-existing")
 directive: ("prepare-fresh-environment" | "reuse-confirmed-environment")
 }
 export interface RerunSource {
-previousAttemptId: string
+previousAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
 previousResult: {
-targetResultId: string
+targetResultId: WakeflowBrandPrefixedUuidV4<"target-result">
 resultDigest: WakeflowSha256DigestText
 }
 reviewDecision: {
-targetReviewDecisionId: string
+targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 }
 stepIds: (null | [string]|[string, string]|[string, string, string]|[string, string, string, string]|[string, string, string, string, string]|[string, string, string, string, string, string]|[string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string])
 }
 export interface Contract {
-taskPackageId: string
+taskPackageId: WakeflowBrandPrefixedUuidV4<"task-package">
 taskPackageDigest: WakeflowSha256DigestText
 }
 export interface TestAttemptDelivery {
-deliveryId: string
+deliveryId: WakeflowBrandPrefixedUuidV4<"target-delivery">
 envelopeDigest: WakeflowSha256DigestText
 preparedAt: WakeflowUtcInstantText
 }
 export interface ProductDefectRemediation {
-productDefectRemediationId: string
+productDefectRemediationId: WakeflowBrandPrefixedUuidV4<"product-defect-remediation">
 authorizationDigest: WakeflowSha256DigestText
-testReviewDecisionId: string
+testReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 testReviewDecisionDigest: WakeflowSha256DigestText
 /**
  * @minItems 1
@@ -278,7 +282,7 @@ correctionObjective: string
 authorizedAt: WakeflowUtcInstantText
 }
 export interface ManagedEvidenceSummary {
-evidenceId: string
+evidenceId: WakeflowBrandPrefixedUuidV4<"evidence">
 kind: ("hook-observation" | "transcript" | "test-output" | "diff" | "document" | "link" | "commit")
 manifestDigest: WakeflowSha256DigestText
 payloadArtifactDigest: WakeflowSha256DigestText
@@ -286,16 +290,16 @@ payloadArtifactDigest: WakeflowSha256DigestText
 export interface PendingTestRetest {
 kind: "product-defect-retest"
 testReviewDecision: {
-targetReviewDecisionId: string
+targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 }
 productDefectRemediation: {
-productDefectRemediationId: string
+productDefectRemediationId: WakeflowBrandPrefixedUuidV4<"product-defect-remediation">
 authorizationDigest: WakeflowSha256DigestText
 }
 previousTestTarget: {
-targetTaskId: string
-taskPackageId: string
+targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
+taskPackageId: WakeflowBrandPrefixedUuidV4<"task-package">
 taskPackageDigest: WakeflowSha256DigestText
 }
 }
@@ -320,5 +324,5 @@ function restoreGeneratedSchema(
   return freezeGeneratedSchema(value as Record<string, unknown>);
 }
 
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
-export const WAKEFLOW_DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing-snapshot:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA\",\"title\":\"WakeflowDemandEventSourcingSnapshot\",\"description\":\"Demand Event Stream 某一 immutable commit boundary 的可删除 Aggregate checkpoint。\",\"$comment\":\"正常 load 从最新兼容 snapshot 加载并只 replay 后续 commits；full audit 仍从 commit 1 验证完整 authority。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"artifactKind\",\"schemaVersion\",\"versionCompatibilityDigest\",\"demandId\",\"commitSequence\",\"streamRevision\",\"lastCommitDigest\",\"lastEventId\",\"lastEventDigest\",\"state\",\"stateDigest\"],\"properties\":{\"artifactKind\":{\"const\":\"wakeflow-demand-event-sourcing-snapshot\"},\"schemaVersion\":{\"const\":1},\"versionCompatibilityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"demandId\":{\"$ref\":\"#/$defs/demandId\"},\"commitSequence\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9007199254740991},\"streamRevision\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9007199254740991},\"lastCommitDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"lastEventId\":{\"$ref\":\"#/$defs/eventId\"},\"lastEventDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"state\":{\"$ref\":\"urn:wakeflow:governance:demand:aggregate-state:v1\"},\"stateDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"}},\"$defs\":{\"demandId\":{\"type\":\"string\",\"pattern\":\"^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"eventId\":{\"type\":\"string\",\"pattern\":\"^demand-event_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"}}}");
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
+export const WAKEFLOW_DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing-snapshot:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA\",\"title\":\"WakeflowDemandEventSourcingSnapshot\",\"description\":\"Demand Event Stream 某一 immutable commit boundary 的可删除 Aggregate checkpoint。\",\"$comment\":\"正常 load 从最新兼容 snapshot 加载并只 replay 后续 commits；full audit 仍从 commit 1 验证完整 authority。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"artifactKind\",\"schemaVersion\",\"versionCompatibilityDigest\",\"demandId\",\"commitSequence\",\"streamRevision\",\"lastCommitDigest\",\"lastEventId\",\"lastEventDigest\",\"state\",\"stateDigest\"],\"properties\":{\"artifactKind\":{\"const\":\"wakeflow-demand-event-sourcing-snapshot\"},\"schemaVersion\":{\"const\":1},\"versionCompatibilityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"demandId\":{\"$ref\":\"#/$defs/demandId\"},\"commitSequence\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9007199254740991},\"streamRevision\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9007199254740991},\"lastCommitDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"lastEventId\":{\"$ref\":\"#/$defs/eventId\"},\"lastEventDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"state\":{\"$ref\":\"urn:wakeflow:governance:demand:aggregate-state:v1\"},\"stateDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"}},\"$defs\":{\"demandId\":{\"type\":\"string\",\"pattern\":\"^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"eventId\":{\"type\":\"string\",\"pattern\":\"^demand-event_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"}}}") as RuntimeJsonSchema<WakeflowDemandEventSourcingSnapshot>;

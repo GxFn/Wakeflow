@@ -1,3 +1,4 @@
+import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   cleanupTestTaskPlanningWorkspaceFixture,
@@ -30,7 +31,7 @@ const TEST_RAW_HANDLE = "codex-host-thread:test-delivery-fixture";
 
 export interface TestDeliveryWorkspaceFixture extends TestTaskPlanningWorkspaceFixture {
   readonly demandId: string;
-  readonly testTargetTaskId: string;
+  readonly testTargetTaskId: WakeflowDurableId<"target-task">;
   readonly testTaskPackageId: string;
   readonly testRoute: Readonly<DeliveryWindowRoute>;
 }

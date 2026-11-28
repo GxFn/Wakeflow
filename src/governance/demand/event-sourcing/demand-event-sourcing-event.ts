@@ -293,16 +293,15 @@ const LIFECYCLE_DATA_REFERENCES = Object.freeze([
   WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-const validateEscalatedData = createRuntimeJsonSchemaValidator<WakeflowDemandEscalatedEventDataV1>(
+const validateEscalatedData = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_ESCALATED_EVENT_DATA_V1_SCHEMA,
   LIFECYCLE_DATA_REFERENCES,
 );
-const validateDecisionRecordedData =
-  createRuntimeJsonSchemaValidator<WakeflowDecisionRecordedEventDataV1>(
-    WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA,
-    LIFECYCLE_DATA_REFERENCES,
-  );
-const validateContinuedData = createRuntimeJsonSchemaValidator<WakeflowDemandContinuedEventDataV1>(
+const validateDecisionRecordedData = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA,
+  LIFECYCLE_DATA_REFERENCES,
+);
+const validateContinuedData = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA,
   LIFECYCLE_DATA_REFERENCES,
 );

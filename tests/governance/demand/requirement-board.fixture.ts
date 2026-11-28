@@ -1,3 +1,4 @@
+import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import type { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -55,7 +56,7 @@ export async function placePendingClaimState(
 export async function claimFixtureRequirement(
   workspaceRoot: RootedDirectory,
   requirementId: string,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   at: UtcInstant,
 ): Promise<Readonly<RequirementClaimStateFixture>> {
   const source = await readRequirementClaimState(workspaceRoot, requirementId);

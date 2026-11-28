@@ -64,8 +64,36 @@ const SHA256_DIGEST_SCHEMA_ID = "urn:wakeflow:foundation:crypto:sha256-digest:v1
 const SHA256_DIGEST_SCHEMA_TITLE = "WakeflowSha256DigestText";
 const SHA256_DIGEST_PATTERN_EXPORT = "SHA256_DIGEST_PATTERN_SOURCE";
 
+const UUID_V4_SCHEMA_ID = "urn:wakeflow:foundation:identity:uuid-v4:v1";
+const UUID_V4_SCHEMA_TITLE = "WakeflowUuidV4Text";
+const UUID_V4_PATTERN_EXPORT = "UUID_V4_PATTERN_SOURCE";
+
 const RUNTIME_SCHEMA_EXPORT_KEY = "x-wakeflow-runtime-export";
 const RUNTIME_SCHEMA_EXPORT_PATTERN = /^[A-Z][A-Z0-9_]*_SCHEMA$/u;
+
+/**
+ * 生成模块从 foundation 取的类型（仓库相对路径）。生成代码只引用 foundation：contracts 的生成切片在
+ * identity 之下（`tooling/architecture/layer-map.cjs`），所以品牌族与 Schema–类型对都放在 foundation。
+ */
+const UUID_V4_MODULE = "src/foundation/identity/uuid-v4.ts";
+const SHA256_MODULE = "src/foundation/crypto/sha256.ts";
+const RUNTIME_JSON_SCHEMA_MODULE = "src/foundation/schema/runtime-json-schema.ts";
+
+/** 品牌类型在生成模块里的本地别名前缀：保留给导入，生成的声明不得使用（否则 `type X = X`）。 */
+const BRAND_ALIAS_PREFIX = "WakeflowBrand";
+
+/** `^<prefix>_<uuid v4>$` 里的前缀：小写词，可以带 `-`，几个词之间用 `_`；正则元字符不在其中。 */
+const UUID_PREFIX_PATTERN = /^[a-z][a-z-]*(?:_[a-z][a-z-]*)*$/u;
+
+/** 只装数据、不装 Schema 的关键字：推断不往里走。`not` 与 `if` 只做判定，不描述值的类型。 */
+const BRAND_WALK_SKIPPED_KEYWORDS: ReadonlySet<string> = new Set([
+  "const",
+  "default",
+  "enum",
+  "examples",
+  "if",
+  "not",
+]);
 
 /** `JSON.parse` 后仅供 Schema 目录和第三方生成器使用的普通对象。 */
 type JsonObject = Record<string, unknown>;
@@ -561,10 +589,23 @@ function runtimeSchemaExportName(record: SchemaCatalogRecord): string | null {
   return value;
 }
 
-/** 为已经登记运行时使用者的 Schema 生成递归冻结常量。 */
-function runtimeSchemaModuleLines(record: SchemaCatalogRecord): readonly string[] {
+/**
+ * 为已经登记运行时使用者的 Schema 生成递归冻结常量，并把它与 `valueType`（同一份 JSON 生成的根类型）
+ * 配成 `RuntimeJsonSchema<valueType>`：校验器从常量推出值的类型，唯一被信任的一步因此只在这里
+ * （open-items L22，裁定 4）。
+ */
+function runtimeSchemaModuleLines(
+  record: SchemaCatalogRecord,
+  valueType: string,
+  imports: Map<string, GeneratedTypeImport>,
+): readonly string[] {
   const exportName = runtimeSchemaExportName(record);
   if (exportName === null) return [];
+  imports.set("RuntimeJsonSchema", {
+    module: RUNTIME_JSON_SCHEMA_MODULE,
+    exportName: "RuntimeJsonSchema",
+    localName: "RuntimeJsonSchema",
+  });
   const runtimeSchemaJson = JSON.stringify(record.schema);
   if (runtimeSchemaJson === undefined) {
     fail(
@@ -595,21 +636,71 @@ function runtimeSchemaModuleLines(record: SchemaCatalogRecord): readonly string[
     "  return freezeGeneratedSchema(value as Record<string, unknown>);",
     "}",
     "",
-    "/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */",
-    `export const ${exportName} = restoreGeneratedSchema(${serializedSchema});`,
+    "/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */",
+    `export const ${exportName} = restoreGeneratedSchema(${serializedSchema}) as RuntimeJsonSchema<${valueType}>;`,
     "",
   ];
+}
+
+/** 生成模块从 foundation 引入的一个类型：模块是仓库相对路径，本地名是生成代码里用的名字。 */
+interface GeneratedTypeImport {
+  readonly module: string;
+  readonly exportName: string;
+  readonly localName: string;
+}
+
+/**
+ * 横幅之后的 `import type` 行：只留生成正文真用到的名字，按模块、再按名字排序。相对路径按提交型
+ * 生成目录算，所以 `.build` 下的检查输出与提交的字节相同。生成的声明与引入的本地名同名时失败。
+ */
+function withTypeImports(
+  bannerComment: string,
+  body: string,
+  outputPath: string,
+  imports: ReadonlyMap<string, GeneratedTypeImport>,
+): string {
+  const used = [...imports.values()].filter((entry) =>
+    new RegExp(`\\b${entry.localName}\\b`, "u").test(body),
+  );
+  for (const entry of used) {
+    if (
+      new RegExp(`\\b(?:interface|type|const|function|class) ${entry.localName}\\b`, "u").test(body)
+    ) {
+      fail("wakeflow-schema-brand", `${outputPath} declares the reserved name ${entry.localName}`);
+    }
+  }
+  if (used.length === 0) return `${bannerComment}\n${body}`;
+  const byModule = new Map<string, string[]>();
+  for (const entry of used) {
+    const names = byModule.get(entry.module) ?? [];
+    names.push(
+      entry.exportName === entry.localName
+        ? entry.exportName
+        : `${entry.exportName} as ${entry.localName}`,
+    );
+    byModule.set(entry.module, names);
+  }
+  const fromDirectory = path.posix.dirname(`${GENERATED_ROOT}/${outputPath}`);
+  const lines = [...byModule.entries()]
+    .sort(([left], [right]) => compareCodeUnits(left, right))
+    .map(([module, names]) => {
+      const relative = path.posix.relative(fromDirectory, module).replace(/\.ts$/u, ".js");
+      const specifier = relative.startsWith(".") ? relative : `./${relative}`;
+      return `import type { ${names.sort(compareCodeUnits).join(", ")} } from "${specifier}";`;
+    });
+  return `${bannerComment}\n\n${lines.join("\n")}\n${body}`;
 }
 
 /** 为持久标识类别同时生成冻结运行时元组和由该元组派生的联合类型。 */
 function generateDurableIdKindVocabulary(
   record: SchemaCatalogRecord,
   bannerComment: string,
+  outputPath: string,
 ): string {
   const kinds = parseDurableIdKinds(record);
   const values = JSON.stringify(kinds, null, 2);
-  return [
-    bannerComment,
+  const imports = new Map<string, GeneratedTypeImport>();
+  const body = [
     "",
     "/** Wakeflow 持久类型化身份的 Schema 派生运行时词汇。 */",
     `export const ${DURABLE_ID_KINDS_EXPORT} = Object.freeze(${values} as const);`,
@@ -617,9 +708,10 @@ function generateDurableIdKindVocabulary(
     "/** 从同一 Schema 枚举派生的持久标识类别联合类型。 */",
     "export type WakeflowDurableIdKind =",
     `  (typeof ${DURABLE_ID_KINDS_EXPORT})[number];`,
-    ...runtimeSchemaModuleLines(record),
+    ...runtimeSchemaModuleLines(record, "WakeflowDurableIdKind", imports),
     "",
   ].join("\n");
+  return withTypeImports(bannerComment, body, outputPath, imports);
 }
 
 /**
@@ -658,18 +750,23 @@ function parseStringPatternSchema(
  * 为 UTC 时刻生成运行时正则源和对应的持久化字符串类型；不在工具层解释日期、
  * 时区或纳秒语义。
  */
-function generateUtcInstantContract(record: SchemaCatalogRecord, bannerComment: string): string {
+function generateUtcInstantContract(
+  record: SchemaCatalogRecord,
+  bannerComment: string,
+  outputPath: string,
+): string {
   const pattern = parseStringPatternSchema(record, UTC_INSTANT_SCHEMA_TITLE, "UTC instant");
-  return [
-    bannerComment,
+  const imports = new Map<string, GeneratedTypeImport>();
+  const body = [
     "",
     "/** Wakeflow strict UTC instant profile 的 Schema 派生正则源。 */",
     `export const ${UTC_INSTANT_PATTERN_EXPORT} = ${JSON.stringify(pattern)} as const;`,
     "",
     "/** Schema 层的 UTC 时刻文本；运行时解析后再授予品牌类型。 */",
     "export type WakeflowUtcInstantText = string;",
-    ...runtimeSchemaModuleLines(record),
+    ...runtimeSchemaModuleLines(record, UTC_INSTANT_SCHEMA_TITLE, imports),
   ].join("\n");
+  return withTypeImports(bannerComment, body, outputPath, imports);
 }
 
 /**
@@ -679,37 +776,175 @@ function generateUtcInstantContract(record: SchemaCatalogRecord, bannerComment: 
 function generatePortableResourcePathContract(
   record: SchemaCatalogRecord,
   bannerComment: string,
+  outputPath: string,
 ): string {
   const pattern = parseStringPatternSchema(
     record,
     PORTABLE_RESOURCE_PATH_SCHEMA_TITLE,
     "portable resource path",
   );
-  return [
-    bannerComment,
+  const imports = new Map<string, GeneratedTypeImport>();
+  const body = [
     "",
     "/** Wakeflow 可移植资源路径的 Schema 派生正则源。 */",
     `export const ${PORTABLE_RESOURCE_PATH_PATTERN_EXPORT} = ${JSON.stringify(pattern)} as const;`,
     "",
     "/** Schema 层的可移植资源路径文本；运行时解析后再授予品牌类型。 */",
     "export type WakeflowPortableResourcePathText = string;",
-    ...runtimeSchemaModuleLines(record),
+    ...runtimeSchemaModuleLines(record, PORTABLE_RESOURCE_PATH_SCHEMA_TITLE, imports),
   ].join("\n");
+  return withTypeImports(bannerComment, body, outputPath, imports);
 }
 
 /** SHA-256 摘要的前缀、长度和小写词法由 Schema 单向投影。 */
-function generateSha256DigestContract(record: SchemaCatalogRecord, bannerComment: string): string {
+function generateSha256DigestContract(
+  record: SchemaCatalogRecord,
+  bannerComment: string,
+  outputPath: string,
+): string {
   const pattern = parseStringPatternSchema(record, SHA256_DIGEST_SCHEMA_TITLE, "SHA-256 digest");
-  return [
-    bannerComment,
+  const imports = new Map<string, GeneratedTypeImport>();
+  const body = [
     "",
     "/** Wakeflow SHA-256 摘要的 Schema 派生正则源。 */",
     `export const ${SHA256_DIGEST_PATTERN_EXPORT} = ${JSON.stringify(pattern)} as const;`,
     "",
     "/** Schema 层的完整 SHA-256 摘要文本；运行时解析后再授予品牌类型。 */",
     "export type WakeflowSha256DigestText = string;",
-    ...runtimeSchemaModuleLines(record),
+    ...runtimeSchemaModuleLines(record, SHA256_DIGEST_SCHEMA_TITLE, imports),
   ].join("\n");
+  return withTypeImports(bannerComment, body, outputPath, imports);
+}
+
+/**
+ * UUID v4 的版本位、变体位与小写词法由 Schema 单向投影；`foundation/identity/uuid-v4` 用这个正则源解析，
+ * 品牌推断用它认出 `^<uuid v4>$` 与 `^<prefix>_<uuid v4>$`。
+ */
+function generateUuidV4Contract(
+  record: SchemaCatalogRecord,
+  bannerComment: string,
+  outputPath: string,
+): string {
+  const pattern = parseStringPatternSchema(record, UUID_V4_SCHEMA_TITLE, "UUID v4");
+  const imports = new Map<string, GeneratedTypeImport>();
+  const body = [
+    "",
+    "/** Wakeflow 规范小写 UUID v4 的 Schema 派生正则源。 */",
+    `export const ${UUID_V4_PATTERN_EXPORT} = ${JSON.stringify(pattern)} as const;`,
+    "",
+    "/** Schema 层的 UUID v4 文本；`foundation/identity/uuid-v4` 解析后授予品牌类型。 */",
+    "export type WakeflowUuidV4Text = string;",
+    ...runtimeSchemaModuleLines(record, UUID_V4_SCHEMA_TITLE, imports),
+    "",
+  ].join("\n");
+  return withTypeImports(bannerComment, body, outputPath, imports);
+}
+
+/**
+ * Schema 校验本身就是完整证明的词法品牌（open-items L22，裁定 1-3、7）：一个字符串节点的 `pattern` 恰好是
+ * SHA-256 摘要的规则、UUID v4 的规则，或 `^<prefix>_<uuid v4>$`，它的类型就是 `Sha256Digest`、`UuidV4`
+ * 或 `PrefixedUuidV4<"prefix">`。规则只从目录里的权威 Schema 取，生成器不带自己的词汇；前缀就是品牌参数，
+ * 不分 Wakeflow 的还是宿主的。时刻（日历）、路径（NFC）与数字（含义）的规则说不全，永不推断。
+ */
+interface LexicalBrandRules {
+  /** 目录里没有那份权威 Schema 时为 null：没有规则就不推断，需要品牌的用处随之编译失败，不会静默错型。 */
+  readonly sha256Digest: string | null;
+  readonly uuidV4: string | null;
+}
+
+function lexicalBrandRules(catalog: readonly SchemaCatalogRecord[]): LexicalBrandRules {
+  const authority = (id: string, title: string, label: string): string | null => {
+    const record = catalog.find((candidate) => candidate.id === id);
+    return record === undefined ? null : parseStringPatternSchema(record, title, label);
+  };
+  const uuidV4 = authority(UUID_V4_SCHEMA_ID, UUID_V4_SCHEMA_TITLE, "UUID v4");
+  if (uuidV4 !== null && (!uuidV4.startsWith("^") || !uuidV4.endsWith("$"))) {
+    fail("wakeflow-schema-brand", "the UUID v4 authority pattern must be anchored at both ends");
+  }
+  return Object.freeze({
+    sha256Digest: authority(SHA256_DIGEST_SCHEMA_ID, SHA256_DIGEST_SCHEMA_TITLE, "SHA-256 digest"),
+    uuidV4,
+  });
+}
+
+/** 一条 pattern 对应的品牌：生成代码里的类型文本与它要引入的名字；不是词法品牌返回 null。 */
+function brandOfPattern(
+  pattern: string,
+  rules: LexicalBrandRules,
+): Readonly<{ typeText: string; import: GeneratedTypeImport }> | null {
+  const brand = (module: string, exportName: string, argument?: string) => {
+    const localName = `${BRAND_ALIAS_PREFIX}${exportName}`;
+    return {
+      typeText: argument === undefined ? localName : `${localName}<${JSON.stringify(argument)}>`,
+      import: { module, exportName, localName },
+    };
+  };
+  if (pattern === rules.sha256Digest) return brand(SHA256_MODULE, "Sha256Digest");
+  if (rules.uuidV4 === null) return null;
+  if (pattern === rules.uuidV4) return brand(UUID_V4_MODULE, "UuidV4");
+  // `^<prefix>_` 加上 UUID v4 规则去掉首部锚点的部分。
+  const suffix = `_${rules.uuidV4.slice(1)}`;
+  if (!pattern.startsWith("^") || !pattern.endsWith(suffix)) return null;
+  const prefix = pattern.slice(1, -suffix.length);
+  return UUID_PREFIX_PATTERN.test(prefix) ? brand(UUID_V4_MODULE, "PrefixedUuidV4", prefix) : null;
+}
+
+/**
+ * 在交给 `json-schema-to-typescript` 的副本上给词法品牌节点加 `tsType`；Schema JSON、运行时常量与 Ajv
+ * 看到的都是原件。带品牌 pattern 的节点必须是 `type: "string"`：只有 pattern 的节点也接受非字符串。
+ */
+function applyLexicalBrands(
+  value: unknown,
+  rules: LexicalBrandRules,
+  imports: Map<string, GeneratedTypeImport>,
+  where: string,
+): void {
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => {
+      applyLexicalBrands(entry, rules, imports, `${where}/${index}`);
+    });
+    return;
+  }
+  if (!isPlainObject(value)) return;
+  if (typeof value.pattern === "string") {
+    const brand = brandOfPattern(value.pattern, rules);
+    if (brand !== null) {
+      if (value.type !== "string") {
+        fail("wakeflow-schema-brand", `${where} carries a branded pattern without type string`);
+      }
+      value.tsType = brand.typeText;
+      imports.set(brand.import.localName, brand.import);
+    }
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "pattern" || BRAND_WALK_SKIPPED_KEYWORDS.has(key)) continue;
+    applyLexicalBrands(entry, rules, imports, `${where}/${key}`);
+  }
+}
+
+/**
+ * 根类型的名字：`json-schema-to-typescript` 用标题命名根类型，标题不是标识符时去掉分隔、各词首字母大写
+ * （`Wakeflow Config` → `WakeflowConfig`）。生成正文里没有这个声明就失败，不猜。
+ */
+function rootTypeName(record: SchemaCatalogRecord, generated: string, fallback: string): string {
+  const title =
+    typeof record.schema.title === "string" && record.schema.title.length > 0
+      ? record.schema.title
+      : fallback;
+  const name = /^[A-Za-z_$][\w$]*$/u.test(title)
+    ? title
+    : title
+        .split(/[^A-Za-z0-9_$]+/u)
+        .filter((word) => word.length > 0)
+        .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+        .join("");
+  if (!new RegExp(`^export (?:interface|type) ${name}\\b`, "mu").test(generated)) {
+    fail(
+      "wakeflow-schema-runtime-export",
+      `${record.relativePath} generated no root type ${name} to pair with its runtime Schema`,
+    );
+  }
+  return name;
 }
 
 /**
@@ -721,23 +956,31 @@ async function generateSchemaModule(
   schemaRoot: string,
   byId: ReadonlyMap<string, JsonObject>,
   bannerComment: string,
+  outputPath: string,
+  rules: LexicalBrandRules,
 ): Promise<string> {
   if (record.id === DURABLE_ID_KIND_SCHEMA_ID) {
-    return generateDurableIdKindVocabulary(record, bannerComment);
+    return generateDurableIdKindVocabulary(record, bannerComment, outputPath);
   }
   if (record.id === UTC_INSTANT_SCHEMA_ID) {
-    return generateUtcInstantContract(record, bannerComment);
+    return generateUtcInstantContract(record, bannerComment, outputPath);
   }
   if (record.id === PORTABLE_RESOURCE_PATH_SCHEMA_ID) {
-    return generatePortableResourcePathContract(record, bannerComment);
+    return generatePortableResourcePathContract(record, bannerComment, outputPath);
   }
   if (record.id === SHA256_DIGEST_SCHEMA_ID) {
-    return generateSha256DigestContract(record, bannerComment);
+    return generateSha256DigestContract(record, bannerComment, outputPath);
+  }
+  if (record.id === UUID_V4_SCHEMA_ID) {
+    return generateUuidV4Contract(record, bannerComment, outputPath);
   }
 
   const fallbackName = path.basename(record.relativePath, ".schema.json");
+  const imports = new Map<string, GeneratedTypeImport>();
+  const branded = structuredClone(record.schema);
+  applyLexicalBrands(branded, rules, imports, record.relativePath);
   const generated = await compile(
-    structuredClone(record.schema) as Parameters<typeof compile>[0],
+    branded as Parameters<typeof compile>[0],
     typeof record.schema.title === "string" && record.schema.title.length > 0
       ? record.schema.title
       : fallbackName,
@@ -758,7 +1001,9 @@ async function generateSchemaModule(
               if (schema === undefined) {
                 fail("wakeflow-schema-resolver", `unknown Wakeflow schema reference ${url}`);
               }
-              return structuredClone(schema);
+              const external = structuredClone(schema);
+              applyLexicalBrands(external, rules, imports, url);
+              return external;
             },
           },
         },
@@ -772,11 +1017,21 @@ async function generateSchemaModule(
       .join("\n")
       .trimEnd(),
   );
-  const runtimeLines = runtimeSchemaModuleLines(record);
-  if (runtimeLines.length > 0) {
-    return `${[normalizedGenerated, ...runtimeLines].join("\n").trimEnd()}\n`;
+  // 生成器把横幅与正文用一个空行隔开；引入行插在两者之间，所以这里只取横幅后一个换行之后的正文。
+  if (!normalizedGenerated.startsWith(`${bannerComment}\n\n`)) {
+    fail("wakeflow-schema-generated-shape", `${record.relativePath} lost its banner comment`);
   }
-  return `${normalizedGenerated}\n`;
+  const generatedBody = normalizedGenerated.slice(bannerComment.length + 1);
+  const runtimeLines = runtimeSchemaModuleLines(
+    record,
+    rootTypeName(record, generatedBody, fallbackName),
+    imports,
+  );
+  const body =
+    runtimeLines.length > 0
+      ? `${[generatedBody, ...runtimeLines].join("\n").trimEnd()}\n`
+      : `${generatedBody}\n`;
+  return withTypeImports(bannerComment, body, outputPath, imports);
 }
 
 /**
@@ -815,6 +1070,7 @@ async function generateOnce(repoRoot: string, outputRoot: string): Promise<Schem
   mkdirSync(stage, { mode: 0o755 });
 
   const generatedPaths: string[] = [];
+  const rules = lexicalBrandRules(catalog);
   try {
     for (const record of catalog) {
       const outputPath = generatedRelativePath(record.relativePath);
@@ -824,7 +1080,14 @@ async function generateOnce(repoRoot: string, outputRoot: string): Promise<Schem
         ` * Source: ${SCHEMA_ROOT}/${record.relativePath}`,
         " */",
       ].join("\n");
-      const generated = await generateSchemaModule(record, schemaRoot, byId, bannerComment);
+      const generated = await generateSchemaModule(
+        record,
+        schemaRoot,
+        byId,
+        bannerComment,
+        outputPath,
+        rules,
+      );
       const destination = path.join(stage, outputPath);
       mkdirSync(path.dirname(destination), { recursive: true, mode: 0o755 });
       writeFileSync(destination, generated, {

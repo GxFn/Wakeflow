@@ -4,7 +4,11 @@ import path from "node:path";
 import { test } from "node:test";
 import type { TargetResultReviewInspectionResult } from "../../../src/capabilities/result-review/contract.js";
 import { executeImplementationReviewDecisionRequest } from "../../../src/capabilities/result-review/service.js";
-import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  createWakeflowDurableId,
+  parseWakeflowDurableIdOfKind,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
@@ -63,7 +67,10 @@ useDisposableDurability();
  * service.fixture.ts。
  */
 
-const OTHER_DECISION_ID = "target-review-decision_11111111-1111-4111-8111-111111111111";
+const OTHER_DECISION_ID = parseWakeflowDurableIdOfKind(
+  "target-review-decision_11111111-1111-4111-8111-111111111111",
+  "target-review-decision",
+);
 const OTHER_EVENT_ID = "demand-event_22222222-2222-4222-8222-222222222222";
 
 /** 公开拒绝的四个记号：code、reason、path 与 causeReason。 */
@@ -107,7 +114,9 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
     equal(landed.reviewUnit.currentDecision, null);
 
     await rejects(
-      decideFixtureImplementation(fixture, { reviewUnitDigest: `sha256:${"0".repeat(64)}` }),
+      decideFixtureImplementation(fixture, {
+        reviewUnitDigest: parseSha256Digest(`sha256:${"0".repeat(64)}`),
+      }),
       rejectedWith("review-unit-stale"),
     );
     await rejects(
@@ -562,10 +571,10 @@ test("needs-review 结果在 Controller 把每个锚点绑到本 Demand 托管�
     const accepted = await decideFixtureImplementation(fixture, {
       idempotencyKey: "fixture-accept-needs-review-bound",
       anchorEvidence: [
-        { anchorId: firstAnchor, evidenceIds: [evidence.evidenceId] as [string] },
+        { anchorId: firstAnchor, evidenceIds: [evidence.evidenceId] },
         ...restAnchors.map((anchorId) => ({
           anchorId,
-          evidenceIds: [evidence.evidenceId] as [string],
+          evidenceIds: [evidence.evidenceId] as [typeof evidence.evidenceId],
         })),
       ],
     });

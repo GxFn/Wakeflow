@@ -33,6 +33,7 @@ import { WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME } from "../../src/capabilities/wo
 import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
 import { createCodexWakeflowMcpServer } from "../../src/entrypoints/codex-wakeflow-mcp.js";
 import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
 import { encodeCanonicalJson } from "../../src/foundation/data/canonical-json.js";
 import { parseJsonValue } from "../../src/foundation/data/json-value.js";
 import { publicToolDefinition } from "../../src/kernel/tool-registry.js";
@@ -207,6 +208,11 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
 // 预算从 104 KiB 提到 105 KiB（约 0.9 KiB 余量），实测 106,597 B。
 const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 105 * 1024;
 
+// L22：预算只挡住变大，挡不住变了。公开目录规范 JSON 的确切摘要钉在这里：本意不碰 tools/list 的改动（生成器
+// 给类型加品牌）在这里证明它没碰；本意要改它的改动（描述、Schema）同一批把这个摘要一起改掉，并在门日志里写明。
+const WAKEFLOW_PUBLIC_TOOL_LIST_CANONICAL_DIGEST =
+  "sha256:87314625f68f9b3653f4b266124df1c20c261e0a4afc4f232479a0d5d5f925e8";
+
 test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   const client = await connectWakeflowMcpTestClient(t);
   const instructions = client.getInstructions();
@@ -243,11 +249,12 @@ test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   const listBytes = Buffer.byteLength(JSON.stringify(listed.tools), "utf8");
   equal(listBytes <= WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES, true);
   // 同一预算也量公开目录的规范 JSON 字节。
-  const catalogBytes = encodeCanonicalJson(
+  const catalog = encodeCanonicalJson(
     parseJsonValue(WAKEFLOW_PUBLIC_TOOL_CATALOG.tools.map(publicToolDefinition), "$catalog"),
     "$catalog",
-  ).byteLength;
-  equal(catalogBytes <= WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES, true);
+  );
+  equal(catalog.byteLength <= WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES, true);
+  equal(computeSha256Digest(catalog), WAKEFLOW_PUBLIC_TOOL_LIST_CANONICAL_DIGEST);
 });
 
 test("Codex与Claude Code composition root发布同一二十一工具集合", async () => {

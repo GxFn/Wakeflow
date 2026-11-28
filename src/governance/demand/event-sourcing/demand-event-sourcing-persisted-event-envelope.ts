@@ -1,6 +1,5 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/foundation/utc-instant.generated.js";
-import type { WakeflowDemandEventSourcingStoredEvent as PersistedEventWire } from "../../../contracts/generated/governance/demand/demand-event-sourcing-stored-event.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-stored-event.generated.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -60,7 +59,7 @@ const fail: Fail<DemandEventSourcingPersistedEventEnvelopeErrorReason> = failWit
   DemandEventSourcingPersistedEventEnvelopeError,
 );
 
-const validateWire = createRuntimeJsonSchemaValidator<PersistedEventWire>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA,
   [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA],
 );

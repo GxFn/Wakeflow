@@ -71,36 +71,30 @@ export type ImplementationReviewDecisionResult =
 export type TestReviewDecisionRequest = Readonly<WakeflowTestReviewDecisionRequestV1>;
 export type TestReviewDecisionResult = Readonly<WakeflowTestReviewDecisionResultV1>;
 
-const validateImportRequest = createRuntimeJsonSchemaValidator<WakeflowTargetResultImportRequestV1>(
+const validateImportRequest = createRuntimeJsonSchemaValidator(
   WAKEFLOW_TARGET_RESULT_IMPORT_REQUEST_SCHEMA,
 );
-const validateImportResult = createRuntimeJsonSchemaValidator<WakeflowTargetResultImportResultV1>(
+const validateImportResult = createRuntimeJsonSchemaValidator(
   WAKEFLOW_TARGET_RESULT_IMPORT_RESULT_SCHEMA,
 );
-const validateInspectionRequest =
-  createRuntimeJsonSchemaValidator<WakeflowTargetResultReviewInspectionRequestV1>(
-    WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_REQUEST_SCHEMA,
-  );
-const validateInspectionResult =
-  createRuntimeJsonSchemaValidator<WakeflowTargetResultReviewInspectionResultV1>(
-    WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_RESULT_SCHEMA,
-  );
-const validateImplementationDecisionRequest =
-  createRuntimeJsonSchemaValidator<WakeflowImplementationReviewDecisionRequestV1>(
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA,
-  );
-const validateImplementationDecisionResult =
-  createRuntimeJsonSchemaValidator<WakeflowImplementationReviewDecisionResultV1>(
-    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA,
-  );
-const validateTestDecisionRequest =
-  createRuntimeJsonSchemaValidator<WakeflowTestReviewDecisionRequestV1>(
-    WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA,
-  );
-const validateTestDecisionResult =
-  createRuntimeJsonSchemaValidator<WakeflowTestReviewDecisionResultV1>(
-    WAKEFLOW_TEST_REVIEW_DECISION_RESULT_SCHEMA,
-  );
+const validateInspectionRequest = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_REQUEST_SCHEMA,
+);
+const validateInspectionResult = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_RESULT_SCHEMA,
+);
+const validateImplementationDecisionRequest = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA,
+);
+const validateImplementationDecisionResult = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA,
+);
+const validateTestDecisionRequest = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA,
+);
+const validateTestDecisionResult = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_TEST_REVIEW_DECISION_RESULT_SCHEMA,
+);
 
 function parseRequest<Request>(
   validate: RuntimeJsonSchemaValidator<Request>,

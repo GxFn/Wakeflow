@@ -100,16 +100,13 @@ export class DemandIdentityError extends ModuleError<DemandIdentityErrorReason> 
 
 const fail: Fail<DemandIdentityErrorReason> = failWith(DemandIdentityError);
 
-const validateWire = createRuntimeJsonSchemaValidator<DemandIdentityWire>(
-  WAKEFLOW_DEMAND_IDENTITY_SCHEMA,
-  [
-    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-    WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA,
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-  ],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_IDENTITY_SCHEMA, [
+  WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+  WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA,
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const DRAFT_VALIDATION_INSTANT = parseUtcInstant(

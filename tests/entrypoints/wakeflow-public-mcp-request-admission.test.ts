@@ -15,7 +15,10 @@ import { executeClaudeCodeWakeflowMaintenance } from "../../src/entrypoints/clau
 import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
 import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import { type JsonValue, parseJsonValue } from "../../src/foundation/data/json-value.js";
-import { createRuntimeJsonSchemaValidator } from "../../src/foundation/schema/runtime-json-schema.js";
+import {
+  createRuntimeJsonSchemaValidator,
+  jsonValueSchema,
+} from "../../src/foundation/schema/runtime-json-schema.js";
 import { publicToolDefinition } from "../../src/kernel/tool-registry.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
 import { disposableRoot } from "../support/temp-root.js";
@@ -72,7 +75,7 @@ function notJsonRefusal(path: string, causeReason: "lone-surrogate" | "non-finit
 /** 改动之前的注册方式：SDK 经这个提供者在回调之前跑请求 Schema（2026-11-27 之前的入口）。 */
 const VALIDATING_PROVIDER: jsonSchemaValidator = Object.freeze({
   getValidator<T>(schema: JsonSchemaType): JsonSchemaValidator<T> {
-    const validate = createRuntimeJsonSchemaValidator<T>(schema);
+    const validate = createRuntimeJsonSchemaValidator(jsonValueSchema(schema));
     return (input: unknown) => {
       let json: JsonValue;
       try {
@@ -82,7 +85,8 @@ const VALIDATING_PROVIDER: jsonSchemaValidator = Object.freeze({
       }
       const result = validate(json);
       return result.ok
-        ? { valid: true, data: result.value, errorMessage: undefined }
+        ? // SDK 的这个接口让调用方任选 `T`：Schema 与 `T` 之间没有配对，旧入口也只能这样交出 Ajv 认过的值。
+          { valid: true, data: result.value as T, errorMessage: undefined }
         : { valid: false, data: undefined, errorMessage: result.detail };
     };
   },

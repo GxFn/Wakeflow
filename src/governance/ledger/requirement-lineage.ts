@@ -1,6 +1,5 @@
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
-import type { WakeflowRequirementLineageReference as RequirementLineageWire } from "../../contracts/generated/governance/ledger/requirement-lineage.generated.js";
 import { WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA } from "../../contracts/generated/governance/ledger/requirement-lineage.generated.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -43,10 +42,10 @@ class RequirementLineageError extends ModuleError<RequirementLineageErrorReason>
 
 const fail: Fail<RequirementLineageErrorReason> = failWith(RequirementLineageError);
 
-const validateWire = createRuntimeJsonSchemaValidator<RequirementLineageWire>(
-  WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA,
-  [WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA, WAKEFLOW_SHA256_DIGEST_SCHEMA],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA, [
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+]);
 
 /** 需求包记录在 Ledger 根内的固定引用：`requirements/<requirementId>/record.json`。 */
 export function requirementLineageRecordRef(

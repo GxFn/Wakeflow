@@ -92,7 +92,7 @@ const fail: Fail<ManagedEvidencePublicationTransactionErrorReason> = failWith(
   ManagedEvidencePublicationTransactionError,
 );
 
-const validateWire = createRuntimeJsonSchemaValidator<TransactionWire>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_SCHEMA,
   [
     WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA,

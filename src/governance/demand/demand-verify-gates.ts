@@ -48,7 +48,7 @@ export interface VerifyReport {
   readonly schemaVersion: 1;
   readonly demandId: string;
   readonly gates: readonly VerifyGateOutcome[];
-  readonly observationDigest: string;
+  readonly observationDigest: Sha256Digest;
 }
 
 export interface VerifyInput {

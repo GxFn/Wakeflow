@@ -3,10 +3,14 @@
  * Source: src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json
  */
 
+import type { Sha256Digest as WakeflowBrandSha256Digest } from "../../../../foundation/crypto/sha256.js";
+import type { PrefixedUuidV4 as WakeflowBrandPrefixedUuidV4, UuidV4 as WakeflowBrandUuidV4 } from "../../../../foundation/identity/uuid-v4.js";
+import type { RuntimeJsonSchema } from "../../../../foundation/schema/runtime-json-schema.js";
+
 /**
  * Wakeflow portable records 使用的完整 lowercase SHA-256 digest 文本；算法前缀和 256-bit hexadecimal payload 都属于词法合同。
  */
-export type WakeflowSha256DigestText = string
+export type WakeflowSha256DigestText = WakeflowBrandSha256Digest
 /**
  * Wakeflow 持久记录与事件使用的严格 UTC instant 文本：四位年份、大写 T/Z，并允许省略小数秒或保留 1 至 9 位小数秒。
  */
@@ -42,9 +46,9 @@ manifest: WakeflowManagedEvidenceManifest
 export interface WakeflowManagedEvidenceManifest {
 artifactKind: "wakeflow-managed-evidence-manifest"
 schemaVersion: 1
-evidenceId: string
-programId: string
-demandId: string
+evidenceId: WakeflowBrandPrefixedUuidV4<"evidence">
+programId: WakeflowBrandPrefixedUuidV4<"program">
+demandId: WakeflowBrandPrefixedUuidV4<"demand">
 demandAuthorityDigest: WakeflowSha256DigestText
 /**
  * 闭集种类；未知种类不得被消费者解释为权限、充分性或验收策略。
@@ -61,7 +65,7 @@ manifestDigest: WakeflowSha256DigestText
  * 记录权威：恒为记录时配置的 Controller 窗口与配置摘要。MCP 服务不知道调用方是哪个窗口，发布按 Controller 窗口核对本字段；它不是采集来源的窗口，来源由 source 表达（gate-log §13.134）。
  */
 export interface RecordedBy {
-windowId: string
+windowId: WakeflowBrandPrefixedUuidV4<"window">
 configDigest: WakeflowSha256DigestText
 }
 export interface ManagedPathSource {
@@ -72,19 +76,19 @@ resourceType: ("file" | "tree")
 }
 export interface RepositoryRoot {
 kind: "repository"
-repositoryId: string
+repositoryId: WakeflowBrandPrefixedUuidV4<"repository">
 }
 export interface SupportSurfaceRoot {
 kind: "support-surface"
-surfaceId: string
+surfaceId: WakeflowBrandPrefixedUuidV4<"surface">
 }
 /**
  * The git worktree checkout a worktree pod's product window registered for one repository; resolved through the pod's worktree receipt.
  */
 export interface PodWorktreeRoot {
 kind: "pod-worktree"
-podId: string
-repositoryId: string
+podId: WakeflowBrandPrefixedUuidV4<"pod">
+repositoryId: WakeflowBrandPrefixedUuidV4<"repository">
 }
 /**
  * 宿主 hook 观察记录的脱敏投影：不含原始会话句柄与工作目录；transcript 只记有无。
@@ -92,7 +96,7 @@ repositoryId: string
 export interface ObservationSource {
 kind: "observation"
 hostId: ("codex" | "claude-code")
-recordId: string
+recordId: WakeflowBrandUuidV4
 event: ("session-start" | "user-prompt-submit" | "stop" | "session-end" | "turn-complete" | "notification")
 recordedAt: WakeflowUtcInstantText
 turnId: (null | string)
@@ -108,7 +112,7 @@ digest: (null | WakeflowSha256DigestText)
 }
 export interface CommitSource {
 kind: "commit"
-repositoryId: string
+repositoryId: WakeflowBrandPrefixedUuidV4<"repository">
 commitOid: string
 observation?: CommitObservation
 }
@@ -185,5 +189,5 @@ function restoreGeneratedSchema(
   return freezeGeneratedSchema(value as Record<string, unknown>);
 }
 
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
-export const WAKEFLOW_MANAGED_EVIDENCE_RECORDED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:managed-evidence-recorded-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_MANAGED_EVIDENCE_RECORDED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowManagedEvidenceRecordedEventDataV1\",\"description\":\"evidence.managed-evidence-recorded persisted event v1 的严格payload。\",\"$comment\":\"完整Manifest是已经捕获并记录的不可变Evidence事实；Aggregate只投影稳定selector，后续同ID文件是可重建资源投影。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"manifest\"],\"properties\":{\"manifest\":{\"$ref\":\"urn:wakeflow:governance:evidence:managed-evidence-manifest:v1\"}}}");
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
+export const WAKEFLOW_MANAGED_EVIDENCE_RECORDED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:managed-evidence-recorded-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_MANAGED_EVIDENCE_RECORDED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowManagedEvidenceRecordedEventDataV1\",\"description\":\"evidence.managed-evidence-recorded persisted event v1 的严格payload。\",\"$comment\":\"完整Manifest是已经捕获并记录的不可变Evidence事实；Aggregate只投影稳定selector，后续同ID文件是可重建资源投影。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"manifest\"],\"properties\":{\"manifest\":{\"$ref\":\"urn:wakeflow:governance:evidence:managed-evidence-manifest:v1\"}}}") as RuntimeJsonSchema<WakeflowManagedEvidenceRecordedEventDataV1>;

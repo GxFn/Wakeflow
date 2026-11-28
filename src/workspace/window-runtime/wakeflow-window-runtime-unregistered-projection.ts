@@ -127,7 +127,7 @@ export class WakeflowWindowRuntimeUnregisteredProjectionError extends ModuleErro
   }
 }
 
-const validateProjectionWire = createRuntimeJsonSchemaValidator<WindowRuntimeProjectionWire>(
+const validateProjectionWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_WINDOW_RUNTIME_UNREGISTERED_PROJECTION_SCHEMA,
   [WAKEFLOW_SHA256_DIGEST_SCHEMA],
 );

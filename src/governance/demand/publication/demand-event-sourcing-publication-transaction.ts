@@ -2,7 +2,6 @@ import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../../contracts/gener
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_AUTHORITY_SCHEMA } from "../../../contracts/generated/governance/demand/demand-authority.generated.js";
-import type { WakeflowDemandEventSourcingPublicationTransaction as TransactionWire } from "../../../contracts/generated/governance/demand/demand-event-sourcing-publication-transaction.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-publication-transaction.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-stored-event.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-stream-commit.generated.js";
@@ -94,7 +93,7 @@ const fail: Fail<DemandEventSourcingPublicationTransactionErrorReason> = failWit
   DemandEventSourcingPublicationTransactionError,
 );
 
-const validateWire = createRuntimeJsonSchemaValidator<TransactionWire>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_SCHEMA,
   [
     WAKEFLOW_DEMAND_AUTHORITY_SCHEMA,

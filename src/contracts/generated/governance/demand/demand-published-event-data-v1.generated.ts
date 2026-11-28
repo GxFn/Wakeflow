@@ -3,10 +3,13 @@
  * Source: src/contracts/schemas/governance/demand/demand-published-event-data-v1.schema.json
  */
 
+import type { Sha256Digest as WakeflowBrandSha256Digest } from "../../../../foundation/crypto/sha256.js";
+import type { RuntimeJsonSchema } from "../../../../foundation/schema/runtime-json-schema.js";
+
 /**
  * Wakeflow portable records 使用的完整 lowercase SHA-256 digest 文本；算法前缀和 256-bit hexadecimal payload 都属于词法合同。
  */
-export type WakeflowSha256DigestText = string
+export type WakeflowSha256DigestText = WakeflowBrandSha256Digest
 
 /**
  * publication.demand-published persisted event v1 的严格 payload。
@@ -38,5 +41,5 @@ function restoreGeneratedSchema(
   return freezeGeneratedSchema(value as Record<string, unknown>);
 }
 
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
-export const WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:demand-published-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowDemandPublishedEventDataV1\",\"description\":\"publication.demand-published persisted event v1 的严格 payload。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"identityRef\",\"identityDigest\",\"authorityRef\",\"authorityDigest\"],\"properties\":{\"identityRef\":{\"const\":\"identity.json\"},\"identityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"authorityRef\":{\"const\":\"authority.json\"},\"authorityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"}}}");
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
+export const WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:demand-published-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowDemandPublishedEventDataV1\",\"description\":\"publication.demand-published persisted event v1 的严格 payload。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"identityRef\",\"identityDigest\",\"authorityRef\",\"authorityDigest\"],\"properties\":{\"identityRef\":{\"const\":\"identity.json\"},\"identityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"authorityRef\":{\"const\":\"authority.json\"},\"authorityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"}}}") as RuntimeJsonSchema<WakeflowDemandPublishedEventDataV1>;

@@ -2,9 +2,7 @@ import { WAKEFLOW_GIT_OBJECT_ID_SCHEMA } from "../../contracts/generated/foundat
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
-import type { WakeflowImplementationTargetResultReport as ReportWire } from "../../contracts/generated/governance/result/implementation-target-result-report.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA } from "../../contracts/generated/governance/result/implementation-target-result-report.generated.js";
-import type { WakeflowImplementationTargetResultReportV2 as ReportWireV2 } from "../../contracts/generated/governance/result/implementation-target-result-report-v2.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../contracts/generated/governance/result/implementation-target-result-report-v2.generated.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -168,11 +166,11 @@ const REPORT_SCHEMA_DEPENDENCIES = [
   WAKEFLOW_SHA256_DIGEST_SCHEMA,
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ];
-const validateLegacyWire = createRuntimeJsonSchemaValidator<ReportWire>(
+const validateLegacyWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA,
   REPORT_SCHEMA_DEPENDENCIES,
 );
-const validateWire = createRuntimeJsonSchemaValidator<ReportWireV2>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_V2_SCHEMA,
   REPORT_SCHEMA_DEPENDENCIES,
 );

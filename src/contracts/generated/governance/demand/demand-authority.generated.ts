@@ -3,11 +3,15 @@
  * Source: src/contracts/schemas/governance/demand/demand-authority.schema.json
  */
 
-export type DemandId = string
+import type { Sha256Digest as WakeflowBrandSha256Digest } from "../../../../foundation/crypto/sha256.js";
+import type { PrefixedUuidV4 as WakeflowBrandPrefixedUuidV4 } from "../../../../foundation/identity/uuid-v4.js";
+import type { RuntimeJsonSchema } from "../../../../foundation/schema/runtime-json-schema.js";
+
+export type DemandId = WakeflowBrandPrefixedUuidV4<"demand">
 /**
  * Wakeflow portable records 使用的完整 lowercase SHA-256 digest 文本；算法前缀和 256-bit hexadecimal payload 都属于词法合同。
  */
-export type WakeflowSha256DigestText = string
+export type WakeflowSha256DigestText = WakeflowBrandSha256Digest
 /**
  * Wakeflow 持久协议使用的根内逻辑资源路径：以正斜杠分段、非空、相对且已经处于唯一结构形式。
  */
@@ -36,7 +40,7 @@ export interface WakeflowLedgerAuthorityMemberReference {
 artifactKind: "wakeflow-ledger-authority-member-reference"
 schemaVersion: 1
 family: "requirement"
-recordId: string
+recordId: WakeflowBrandPrefixedUuidV4<"requirement">
 recordRef: WakeflowPortableResourcePathText
 recordDigest: WakeflowSha256DigestText
 memberPath: WakeflowPortableResourcePathText
@@ -71,5 +75,5 @@ function restoreGeneratedSchema(
   return freezeGeneratedSchema(value as Record<string, unknown>);
 }
 
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
-export const WAKEFLOW_DEMAND_AUTHORITY_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:authority:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DEMAND_AUTHORITY_SCHEMA\",\"title\":\"WakeflowDemandAuthority\",\"description\":\"Demand publication 时必须存在并永久冻结的 Ledger authority closure。\",\"$comment\":\"Demand type role completeness、identity digest、requirement lineage binding、Ledger resolution 和 testing relations 由 Demand authority codec 继续校验。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"artifactKind\",\"schemaVersion\",\"demandId\",\"identityDigest\",\"authorityRefs\",\"testingDecision\"],\"properties\":{\"artifactKind\":{\"const\":\"wakeflow-demand-authority\"},\"schemaVersion\":{\"const\":1},\"demandId\":{\"$ref\":\"#/$defs/demandId\"},\"identityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"authorityRefs\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":32,\"items\":{\"$ref\":\"urn:wakeflow:governance:ledger:authority-member-reference:v1\"}},\"testingDecision\":{\"$ref\":\"#/$defs/testingDecision\"}},\"$defs\":{\"demandId\":{\"type\":\"string\",\"pattern\":\"^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"nonEmptyText\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":8192,\"pattern\":\"^(?!\\\\s)[\\\\s\\\\S]*\\\\S$\"},\"testingDecision\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"mode\",\"summary\",\"environmentMemberRef\"],\"properties\":{\"mode\":{\"enum\":[\"controller-only\",\"real-environment\",\"not-applicable\"]},\"summary\":{\"$ref\":\"#/$defs/nonEmptyText\"},\"environmentMemberRef\":{\"oneOf\":[{\"type\":\"null\"},{\"$ref\":\"urn:wakeflow:foundation:filesystem:portable-resource-path:v1\"}]}}}}}");
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
+export const WAKEFLOW_DEMAND_AUTHORITY_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:authority:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DEMAND_AUTHORITY_SCHEMA\",\"title\":\"WakeflowDemandAuthority\",\"description\":\"Demand publication 时必须存在并永久冻结的 Ledger authority closure。\",\"$comment\":\"Demand type role completeness、identity digest、requirement lineage binding、Ledger resolution 和 testing relations 由 Demand authority codec 继续校验。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"artifactKind\",\"schemaVersion\",\"demandId\",\"identityDigest\",\"authorityRefs\",\"testingDecision\"],\"properties\":{\"artifactKind\":{\"const\":\"wakeflow-demand-authority\"},\"schemaVersion\":{\"const\":1},\"demandId\":{\"$ref\":\"#/$defs/demandId\"},\"identityDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"authorityRefs\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":32,\"items\":{\"$ref\":\"urn:wakeflow:governance:ledger:authority-member-reference:v1\"}},\"testingDecision\":{\"$ref\":\"#/$defs/testingDecision\"}},\"$defs\":{\"demandId\":{\"type\":\"string\",\"pattern\":\"^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"nonEmptyText\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":8192,\"pattern\":\"^(?!\\\\s)[\\\\s\\\\S]*\\\\S$\"},\"testingDecision\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"mode\",\"summary\",\"environmentMemberRef\"],\"properties\":{\"mode\":{\"enum\":[\"controller-only\",\"real-environment\",\"not-applicable\"]},\"summary\":{\"$ref\":\"#/$defs/nonEmptyText\"},\"environmentMemberRef\":{\"oneOf\":[{\"type\":\"null\"},{\"$ref\":\"urn:wakeflow:foundation:filesystem:portable-resource-path:v1\"}]}}}}}") as RuntimeJsonSchema<WakeflowDemandAuthority>;

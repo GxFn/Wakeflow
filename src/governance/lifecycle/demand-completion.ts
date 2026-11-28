@@ -1,7 +1,6 @@
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
-import type { WakeflowDemandCompletion as DemandCompletionWire } from "../../contracts/generated/governance/lifecycle/demand-completion.generated.js";
 import { WAKEFLOW_DEMAND_COMPLETION_SCHEMA } from "../../contracts/generated/governance/lifecycle/demand-completion.generated.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -94,14 +93,11 @@ class DemandCompletionError extends ModuleError<DemandCompletionErrorReason> {
 
 const fail: Fail<DemandCompletionErrorReason> = failWith(DemandCompletionError);
 
-const validateWire = createRuntimeJsonSchemaValidator<DemandCompletionWire>(
-  WAKEFLOW_DEMAND_COMPLETION_SCHEMA,
-  [
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-  ],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_COMPLETION_SCHEMA, [
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 
 function id<Kind extends "program" | "demand" | "window" | "demand-event">(
   value: unknown,

@@ -3,27 +3,31 @@
  * Source: src/contracts/schemas/governance/demand/delivery-prepared-event-data-v1.schema.json
  */
 
+import type { Sha256Digest as WakeflowBrandSha256Digest } from "../../../../foundation/crypto/sha256.js";
+import type { PrefixedUuidV4 as WakeflowBrandPrefixedUuidV4 } from "../../../../foundation/identity/uuid-v4.js";
+import type { RuntimeJsonSchema } from "../../../../foundation/schema/runtime-json-schema.js";
+
 /**
  * 一次投递的不可变信封：任务包入口、当前绑定代际、可移植 prompt 及其摘要、围栏令牌；实现与 test 两类任务共用。
  */
 export type WakeflowDeliveryEnvelope = ({
 kind: "WakeflowDeliveryEnvelope"
 schemaVersion: 1
-deliveryId: string
-programId: string
+deliveryId: WakeflowBrandPrefixedUuidV4<"target-delivery">
+programId: WakeflowBrandPrefixedUuidV4<"program">
 configDigest: WakeflowSha256DigestText
-demandId: string
+demandId: WakeflowBrandPrefixedUuidV4<"demand">
 workType: ("implementation" | "test")
 target: {
-targetTaskId: string
-taskPackageId: string
+targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
+taskPackageId: WakeflowBrandPrefixedUuidV4<"task-package">
 taskPackageRef: WakeflowPortableResourcePathText
 taskPackageDigest: WakeflowSha256DigestText
 }
 route: {
 hostId: ("codex" | "claude-code")
-windowId: string
-bindingId: string
+windowId: WakeflowBrandPrefixedUuidV4<"window">
+bindingId: WakeflowBrandPrefixedUuidV4<"window_binding">
 bindingDigest: WakeflowSha256DigestText
 }
 language: ("en" | "zh-Hans")
@@ -39,7 +43,7 @@ envelopeDigest: WakeflowSha256DigestText
 /**
  * Wakeflow portable records 使用的完整 lowercase SHA-256 digest 文本；算法前缀和 256-bit hexadecimal payload 都属于词法合同。
  */
-export type WakeflowSha256DigestText = string
+export type WakeflowSha256DigestText = WakeflowBrandSha256Digest
 /**
  * Wakeflow 持久协议使用的根内逻辑资源路径：以正斜杠分段、非空、相对且已经处于唯一结构形式。
  */
@@ -50,8 +54,8 @@ export type WakeflowPortableResourcePathText = string
 export type WakeflowTestExecutionAttempt = ({
 kind: "WakeflowTestExecutionAttempt"
 schemaVersion: 1
-testAttemptId: string
-targetTaskId: string
+testAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
+targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
 ordinal: number
 mode: ("initial" | "rerun")
 environmentSetup: EnvironmentSetup
@@ -70,17 +74,17 @@ export interface WakeflowDeliveryPreparedEventDataV1 {
 envelope: WakeflowDeliveryEnvelope
 }
 export interface Fence {
-claimId: string
+claimId: WakeflowBrandPrefixedUuidV4<"work-claim">
 claimDigest: WakeflowSha256DigestText
 expectedStreamRevision: number
 }
 export interface Rework {
 decision: {
-targetReviewDecisionId: string
+targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 }
 previousResult: {
-targetResultId: string
+targetResultId: WakeflowBrandPrefixedUuidV4<"target-result">
 resultDigest: WakeflowSha256DigestText
 }
 rationaleSummary: string
@@ -98,15 +102,15 @@ observationSummary: string
 }
 export interface ProductDefectRemediation {
 authorization: {
-productDefectRemediationId: string
+productDefectRemediationId: WakeflowBrandPrefixedUuidV4<"product-defect-remediation">
 authorizationDigest: WakeflowSha256DigestText
 }
 testReviewDecision: {
-targetReviewDecisionId: string
+targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 }
 previousResult: {
-targetResultId: string
+targetResultId: WakeflowBrandPrefixedUuidV4<"target-result">
 resultDigest: WakeflowSha256DigestText
 }
 authorizationRationaleSummary: string
@@ -126,19 +130,19 @@ policy: ("fresh-once" | "fresh-per-attempt" | "reuse-existing")
 directive: ("prepare-fresh-environment" | "reuse-confirmed-environment")
 }
 export interface RerunSource {
-previousAttemptId: string
+previousAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
 previousResult: {
-targetResultId: string
+targetResultId: WakeflowBrandPrefixedUuidV4<"target-result">
 resultDigest: WakeflowSha256DigestText
 }
 reviewDecision: {
-targetReviewDecisionId: string
+targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 }
 stepIds: (null | [string]|[string, string]|[string, string, string]|[string, string, string, string]|[string, string, string, string, string]|[string, string, string, string, string, string]|[string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string])
 }
 export interface Contract {
-taskPackageId: string
+taskPackageId: WakeflowBrandPrefixedUuidV4<"task-package">
 taskPackageDigest: WakeflowSha256DigestText
 }
 
@@ -162,5 +166,5 @@ function restoreGeneratedSchema(
   return freezeGeneratedSchema(value as Record<string, unknown>);
 }
 
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
-export const WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:delivery-prepared-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowDeliveryPreparedEventDataV1\",\"description\":\"`delivery.delivery-prepared` 事件的数据：一份投递信封。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"envelope\"],\"properties\":{\"envelope\":{\"$ref\":\"urn:wakeflow:governance:delivery:delivery-envelope:v1\"}}}");
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
+export const WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:delivery-prepared-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowDeliveryPreparedEventDataV1\",\"description\":\"`delivery.delivery-prepared` 事件的数据：一份投递信封。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"envelope\"],\"properties\":{\"envelope\":{\"$ref\":\"urn:wakeflow:governance:delivery:delivery-envelope:v1\"}}}") as RuntimeJsonSchema<WakeflowDeliveryPreparedEventDataV1>;

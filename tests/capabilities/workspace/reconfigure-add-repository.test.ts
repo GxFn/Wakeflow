@@ -18,6 +18,7 @@ import {
 } from "../../../src/capabilities/observation/service.js";
 import { executePodRequest, type PodHostFacade } from "../../../src/capabilities/pod/service.js";
 import { executeClaudeCodeWakeflowMaintenance } from "../../../src/entrypoints/claude-code-wakeflow-maintenance.js";
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
@@ -46,7 +47,10 @@ const CODEX_POD: PodHostFacade = {
   hosts: CODEX_OBSERVATION_FACADE.hosts,
 };
 const NEW_REPOSITORY_ID = "repository_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const NEW_WINDOW_ID = "window_cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const NEW_WINDOW_ID = parseWakeflowDurableIdOfKind(
+  "window_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "window",
+);
 
 type ConfigDocument = Record<string, unknown> & {
   topology: {

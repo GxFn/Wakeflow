@@ -88,14 +88,11 @@ const DEMAND_TREE_CAPACITY = Object.freeze({
   ),
 });
 
-const validateManifest = createRuntimeJsonSchemaValidator<WakeflowDemandArchiveManifest>(
-  WAKEFLOW_DEMAND_ARCHIVE_MANIFEST_SCHEMA,
-  [
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-  ],
-);
+const validateManifest = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_ARCHIVE_MANIFEST_SCHEMA, [
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 
 function reasonOf(error: unknown): string | null {
   return typeof error === "object" &&

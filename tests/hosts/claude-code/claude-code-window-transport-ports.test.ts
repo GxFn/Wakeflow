@@ -5,6 +5,7 @@ import type {
   CreationObservation,
   LivenessObservation,
 } from "../../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js";
+import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { classifyDesktopSessions } from "../../../src/hosts/claude-code/claude-code-desktop-session-classification.js";
 import {
   classifyTmuxPanes,
@@ -20,6 +21,7 @@ import type {
   WakeflowWindowLivenessInput,
   WakeflowWindowLocator,
 } from "../../../src/workspace/host-runtime/wakeflow-window-transport-port.js";
+import { fixturePrefixedId } from "../../support/typed-fixture-values.js";
 
 /**
  * 级别 0（纯逻辑）：Claude Code 两种窗口传输的端口（open-items L6；ADR-0025 D2、D3）。
@@ -34,7 +36,7 @@ const BINDING = {
   bindingId: "window_binding_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   handleValue: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f",
 };
-const DESKTOP_SESSION_ID = "local_9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a";
+const DESKTOP_SESSION_ID = fixturePrefixedId("local", "local_9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a");
 const TMUX = claudeCodeTmuxWindowTransportPort;
 const DESKTOP = claudeCodeDesktopWindowTransportPort;
 
@@ -43,7 +45,7 @@ function creation(
 ): CreationObservation {
   return {
     handle: { kind: "claude-session", value: BINDING.handleValue },
-    launchIntentDigest: `sha256:${"1".repeat(64)}`,
+    launchIntentDigest: parseSha256Digest(`sha256:${"1".repeat(64)}`),
     observedAt: "2026-11-16T00:00:00.000Z",
     ...parts,
   };

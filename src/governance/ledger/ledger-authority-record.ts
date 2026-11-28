@@ -151,7 +151,7 @@ export class LedgerAuthorityRecordError extends ModuleError<LedgerAuthorityRecor
 
 const fail: Fail<LedgerAuthorityRecordErrorReason> = failWith(LedgerAuthorityRecordError);
 
-const validateRequirementWire = createRuntimeJsonSchemaValidator<RequirementRecordWire>(
+const validateRequirementWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_REQUIREMENT_RECORD_SCHEMA,
   [
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,

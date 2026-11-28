@@ -1,7 +1,9 @@
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   createUuidV4,
+  type PrefixedUuidV4,
   parseUuidV4,
+  prefixUuidV4,
   type UuidV4,
   UuidV4Error,
 } from "../../foundation/identity/uuid-v4.js";
@@ -28,18 +30,15 @@ export { WAKEFLOW_DURABLE_ID_KINDS };
 
 const WAKEFLOW_DURABLE_ID_KIND_SET: ReadonlySet<string> = new Set(WAKEFLOW_DURABLE_ID_KINDS);
 
-declare const WAKEFLOW_DURABLE_ID_BRAND: unique symbol;
-
 /**
  * 已生成或严格解析的 Wakeflow 持久身份。
  *
- * 泛型参数保留标识类别；例如 Program ID 不能赋给 Window ID。模板字符串类型让
- * 编辑器保留可读的 `<kind>_<uuid>` 外形，品牌类型阻止普通字符串绕过解析。
+ * 泛型参数保留标识类别；例如 Program ID 不能赋给 Window ID。它是 foundation 前缀 UUID 品牌族的别名
+ * （open-items L22）：生成代码从 Schema 的 `^<kind>_<uuid v4>$` 推出同一个类型，所以入口 Schema 校验
+ * 过的请求字段不经解析、也不经强转就是这个类型。
  */
 export type WakeflowDurableId<K extends WakeflowDurableIdKind = WakeflowDurableIdKind> =
-  `${K}_${string}` & {
-    readonly [WAKEFLOW_DURABLE_ID_BRAND]: K;
-  };
+  PrefixedUuidV4<K>;
 
 /**
  * 一个持久身份的冻结词法事实。
@@ -107,13 +106,12 @@ function parseDurableId(value: unknown, path: string): ParsedWakeflowDurableId {
 
   const kind = parseWakeflowDurableIdKind(value.slice(0, separatorIndex), path);
   const uuid = parseUuidComponent(value.slice(separatorIndex + 1), path);
-  const typedValue = value as WakeflowDurableId<typeof kind>;
 
   // 记录只携带已验证的字符串事实；冻结后调用方无法改写 kind 与 value 的关联。
   return Object.freeze({
     kind,
     uuid,
-    value: typedValue,
+    value: prefixUuidV4(kind, uuid),
   }) as ParsedWakeflowDurableId;
 }
 
@@ -128,10 +126,10 @@ export function createWakeflowDurableId<K extends WakeflowDurableIdKind>(
   kind: K,
   uuid?: UuidV4,
 ): WakeflowDurableId<K> {
-  const admittedKind = parseWakeflowDurableIdKind(kind, "$kind");
+  parseWakeflowDurableIdKind(kind, "$kind");
   const admittedUuid = uuid === undefined ? createUuidV4() : parseUuidComponent(uuid, "$uuid");
 
-  return `${admittedKind}_${admittedUuid}` as WakeflowDurableId<K>;
+  return prefixUuidV4(kind, admittedUuid);
 }
 
 /**
@@ -163,5 +161,5 @@ export function parseWakeflowDurableIdOfKind<K extends WakeflowDurableIdKind>(
   const parsed = parseDurableId(value, path);
   if (parsed.kind !== admittedExpectedKind) fail("kind-mismatch", path);
 
-  return parsed.value as WakeflowDurableId<K>;
+  return prefixUuidV4(expectedKind, parsed.uuid);
 }

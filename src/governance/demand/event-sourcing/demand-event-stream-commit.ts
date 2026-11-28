@@ -2,7 +2,6 @@ import { types } from "node:util";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-stored-event.generated.js";
-import type { WakeflowDemandEventStreamCommit as CommitWire } from "../../../contracts/generated/governance/demand/demand-event-stream-commit.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-stream-commit.generated.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -169,14 +168,11 @@ export class DemandEventStreamCommitError extends ModuleError<DemandEventStreamC
 
 const fail: Fail<DemandEventStreamCommitErrorReason> = failWith(DemandEventStreamCommitError);
 
-const validateWire = createRuntimeJsonSchemaValidator<CommitWire>(
-  WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA,
-  [
-    WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-  ],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA, [
+  WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 const ISSUED_PREPARED_COMMITS = new WeakSet<object>();
 
 function parseExpectedRevision(value: unknown, path: string): number {

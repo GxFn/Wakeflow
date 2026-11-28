@@ -155,12 +155,10 @@ const WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION = 1 as const;
 type WakeflowMaintenancePublicRequest = Readonly<WakeflowMaintenancePublicRequestV1>;
 export type WakeflowMaintenancePublicResult = Readonly<WakeflowMaintenancePublicResultV1>;
 
-const validateRequest = createRuntimeJsonSchemaValidator<WakeflowMaintenancePublicRequestV1>(
+const validateRequest = createRuntimeJsonSchemaValidator(
   WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA,
 );
-const validateResult = createRuntimeJsonSchemaValidator<WakeflowMaintenancePublicResultV1>(
-  WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA,
-);
+const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA);
 
 type SliceInput =
   | Readonly<{

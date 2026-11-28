@@ -4,6 +4,7 @@ import {
   executeTargetTaskPlanningPublicRequest,
 } from "../../../src/capabilities/tasking/service.js";
 import type { WakeflowTargetTaskPlanningRequestV1 } from "../../../src/contracts/generated/entrypoints/wakeflow-target-task-planning-request.generated.js";
+import type { Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 import {
@@ -41,7 +42,7 @@ export interface TestTaskPlanningWorkspaceFixtureOptions {
 }
 
 export function createTestContractRequestFixture(
-  recordDigest: string,
+  recordDigest: Sha256Digest,
   options: TestTaskPlanningWorkspaceFixtureOptions = {},
 ): TestTaskPackageRequest["testContract"] {
   const requirementRef = (itemId: string) => ({
@@ -77,7 +78,7 @@ export function createTestContractRequestFixture(
 
 export function createTestTaskPackageRequestFixture(
   fixture: Readonly<{
-    readonly recordDigest: string;
+    readonly recordDigest: Sha256Digest;
     readonly request: Readonly<{
       readonly taskPackage: Readonly<{ readonly selectedAuthorityMemberRefs: readonly string[] }>;
     }>;

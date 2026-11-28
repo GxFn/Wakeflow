@@ -3,6 +3,10 @@
  * Source: src/contracts/schemas/governance/demand/target-result-recorded-event-data-v1.schema.json
  */
 
+import type { Sha256Digest as WakeflowBrandSha256Digest } from "../../../../foundation/crypto/sha256.js";
+import type { PrefixedUuidV4 as WakeflowBrandPrefixedUuidV4 } from "../../../../foundation/identity/uuid-v4.js";
+import type { RuntimeJsonSchema } from "../../../../foundation/schema/runtime-json-schema.js";
+
 /**
  * Wakeflow 从当前任务包与投递处置事件权威补齐的不可变 implementation 或 Test TargetResult。
  */
@@ -10,11 +14,11 @@ export type WakeflowTargetResult = ({
 kind: "WakeflowTargetResult"
 schemaVersion: 1
 workType: ("implementation" | "test")
-targetResultId: string
-programId: string
-demandId: string
-targetTaskId: string
-deliveryId: string
+targetResultId: WakeflowBrandPrefixedUuidV4<"target-result">
+programId: WakeflowBrandPrefixedUuidV4<"program">
+demandId: WakeflowBrandPrefixedUuidV4<"demand">
+targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
+deliveryId: WakeflowBrandPrefixedUuidV4<"target-delivery">
 taskPackage: TaskPackage
 assignment: (ImplementationAssignment | TestAssignment)
 delivery: Delivery
@@ -24,7 +28,7 @@ resultDigest: WakeflowSha256DigestText
 /**
  * 评审前被这份结果取代的上一份结果（同一投递、同一声明，R5）；没有取代时缺席。
  */
-supersedes?: string
+supersedes?: WakeflowBrandPrefixedUuidV4<"target-result">
 })
 /**
  * Wakeflow 持久协议使用的根内逻辑资源路径：以正斜杠分段、非空、相对且已经处于唯一结构形式。
@@ -33,13 +37,13 @@ export type WakeflowPortableResourcePathText = string
 /**
  * Wakeflow portable records 使用的完整 lowercase SHA-256 digest 文本；算法前缀和 256-bit hexadecimal payload 都属于词法合同。
  */
-export type WakeflowSha256DigestText = string
+export type WakeflowSha256DigestText = WakeflowBrandSha256Digest
 /**
  * Wakeflow 持久记录与事件使用的严格 UTC instant 文本：四位年份、大写 T/Z，并允许省略小数秒或保留 1 至 9 位小数秒。
  */
 export type WakeflowUtcInstantText = string
 export type RepositoryChange = ({
-repositoryId: string
+repositoryId: WakeflowBrandPrefixedUuidV4<"repository">
 disposition: ("committed" | "left-uncommitted" | "no-changes")
 /**
  * @maxItems 64
@@ -207,9 +211,9 @@ failure?: Failure
 export interface WakeflowTargetResultRecordedEventDataV1 {
 result: WakeflowTargetResult
 callback: {
-callbackId: string
-controllerWindowId: string
-bindingId: string
+callbackId: WakeflowBrandPrefixedUuidV4<"target-delivery">
+controllerWindowId: WakeflowBrandPrefixedUuidV4<"window">
+bindingId: WakeflowBrandPrefixedUuidV4<"window_binding">
 bindingDigest: WakeflowSha256DigestText
 portablePrompt: string
 promptDigest: WakeflowSha256DigestText
@@ -222,26 +226,26 @@ issuedAt: WakeflowUtcInstantText
 evidenceResolution: {
 ref: WakeflowPortableResourcePathText
 digest: WakeflowSha256DigestText
-evidenceId: string
+evidenceId: WakeflowBrandPrefixedUuidV4<"evidence">
 bytes: number
 }[]
 }
 export interface TaskPackage {
-taskPackageId: string
+taskPackageId: WakeflowBrandPrefixedUuidV4<"task-package">
 ref: WakeflowPortableResourcePathText
 digest: WakeflowSha256DigestText
 }
 export interface ImplementationAssignment {
-repositoryId: string
-windowId: string
+repositoryId: WakeflowBrandPrefixedUuidV4<"repository">
+windowId: WakeflowBrandPrefixedUuidV4<"window">
 }
 export interface TestAssignment {
-windowId: string
+windowId: WakeflowBrandPrefixedUuidV4<"window">
 }
 export interface Delivery {
 generation: number
 fence: {
-claimId: string
+claimId: WakeflowBrandPrefixedUuidV4<"work-claim">
 claimDigest: WakeflowSha256DigestText
 }
 outcomeDigest: WakeflowSha256DigestText
@@ -317,7 +321,7 @@ likelyOwner: ("implementation" | "test" | "environment" | "user")
 recommendedAction: string
 }
 export interface TestExecution {
-testAttemptId: string
+testAttemptId: WakeflowBrandPrefixedUuidV4<"test-attempt">
 ordinal: number
 stepIds: (null | [string]|[string, string]|[string, string, string]|[string, string, string, string]|[string, string, string, string, string]|[string, string, string, string, string, string]|[string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string])
 }
@@ -342,5 +346,5 @@ function restoreGeneratedSchema(
   return freezeGeneratedSchema(value as Record<string, unknown>);
 }
 
-/** Ajv 严格校验器使用的 Schema 派生运行时权威；不得手工修改。 */
-export const WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:target-result-recorded-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowTargetResultRecordedEventDataV1\",\"description\":\"result.target-result-recorded persisted event v1 的严格 payload。\",\"$comment\":\"完整TargetResult是目标窗口陈述与Wakeflow authority闭合后的review输入；事件不表示Controller已经接受结果。callback 是 Wakeflow 渲染的 wake-controller 回调记录（落地由 Controller 会话的 user-prompt-submit 记录证明）；evidenceResolution 是导入时对证据定位符的解析收据。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"result\",\"callback\",\"evidenceResolution\"],\"properties\":{\"result\":{\"$ref\":\"urn:wakeflow:governance:result:target-result:v1\"},\"callback\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"callbackId\",\"controllerWindowId\",\"bindingId\",\"bindingDigest\",\"portablePrompt\",\"promptDigest\",\"generation\",\"issuedAt\"],\"properties\":{\"callbackId\":{\"type\":\"string\",\"pattern\":\"^target-delivery_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"controllerWindowId\":{\"type\":\"string\",\"pattern\":\"^window_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"bindingId\":{\"type\":\"string\",\"pattern\":\"^window_binding_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"bindingDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"portablePrompt\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":65536},\"promptDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"generation\":{\"const\":1},\"issuedAt\":{\"$ref\":\"urn:wakeflow:foundation:time:utc-instant:v1\"}}},\"evidenceResolution\":{\"type\":\"array\",\"maxItems\":64,\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"ref\",\"digest\",\"evidenceId\",\"bytes\"],\"properties\":{\"ref\":{\"$ref\":\"urn:wakeflow:foundation:filesystem:portable-resource-path:v1\"},\"digest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"evidenceId\":{\"type\":\"string\",\"pattern\":\"^evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"bytes\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991}}}}}}");
+/** Ajv 严格校验器使用的 Schema 派生运行时权威，与同一 Schema 生成的值类型成对；不得手工修改。 */
+export const WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V1_SCHEMA = restoreGeneratedSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"$id\":\"urn:wakeflow:governance:demand:event-sourcing:target-result-recorded-data:v1\",\"x-wakeflow-runtime-export\":\"WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V1_SCHEMA\",\"title\":\"WakeflowTargetResultRecordedEventDataV1\",\"description\":\"result.target-result-recorded persisted event v1 的严格 payload。\",\"$comment\":\"完整TargetResult是目标窗口陈述与Wakeflow authority闭合后的review输入；事件不表示Controller已经接受结果。callback 是 Wakeflow 渲染的 wake-controller 回调记录（落地由 Controller 会话的 user-prompt-submit 记录证明）；evidenceResolution 是导入时对证据定位符的解析收据。\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"result\",\"callback\",\"evidenceResolution\"],\"properties\":{\"result\":{\"$ref\":\"urn:wakeflow:governance:result:target-result:v1\"},\"callback\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"callbackId\",\"controllerWindowId\",\"bindingId\",\"bindingDigest\",\"portablePrompt\",\"promptDigest\",\"generation\",\"issuedAt\"],\"properties\":{\"callbackId\":{\"type\":\"string\",\"pattern\":\"^target-delivery_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"controllerWindowId\":{\"type\":\"string\",\"pattern\":\"^window_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"bindingId\":{\"type\":\"string\",\"pattern\":\"^window_binding_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"bindingDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"portablePrompt\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":65536},\"promptDigest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"generation\":{\"const\":1},\"issuedAt\":{\"$ref\":\"urn:wakeflow:foundation:time:utc-instant:v1\"}}},\"evidenceResolution\":{\"type\":\"array\",\"maxItems\":64,\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"ref\",\"digest\",\"evidenceId\",\"bytes\"],\"properties\":{\"ref\":{\"$ref\":\"urn:wakeflow:foundation:filesystem:portable-resource-path:v1\"},\"digest\":{\"$ref\":\"urn:wakeflow:foundation:crypto:sha256-digest:v1\"},\"evidenceId\":{\"type\":\"string\",\"pattern\":\"^evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"},\"bytes\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991}}}}}}") as RuntimeJsonSchema<WakeflowTargetResultRecordedEventDataV1>;

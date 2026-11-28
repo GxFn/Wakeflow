@@ -10,12 +10,14 @@ import {
   rejectForeignHandleOwner,
 } from "../../../src/capabilities/endpoint/decide.js";
 import type { CreationObservation } from "../../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js";
+import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
   claudeCodeDesktopWindowTransportPort,
   claudeCodeTmuxWindowTransportPort,
 } from "../../../src/hosts/claude-code/claude-code-window-transport-ports.js";
 import { codexWindowTransportPort } from "../../../src/hosts/codex/codex-window-transport-port.js";
 import type { WakeflowWindowTransportPort } from "../../../src/workspace/host-runtime/wakeflow-window-transport-port.js";
+import { fixturePrefixedId } from "../../support/typed-fixture-values.js";
 
 /**
  * 端点纯决定（第 0 级，纯逻辑；能力卡 2 §2.2–2.4，open-items W1 与 W4，ADR-0025 D3）：register / replace /
@@ -96,21 +98,23 @@ function livenessOf(liveness: TestLiveness): ClosureLiveness {
   return { ...liveness, presence: PRESENCE[`${liveness.kind}:${liveness.status}`] ?? "unknown" };
 }
 
+const DESKTOP_SESSION_ID = "local_0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f";
+
 function observationOf(
   port: Readonly<WakeflowWindowTransportPort>,
   observation: TestObservation,
 ): Extract<EndpointCommand, { readonly operation: "register" }>["observation"] {
-  const wire = {
+  const wire: CreationObservation = {
     handle: { kind: "claude-session", value: observation.handleValue },
-    launchIntentDigest: observation.launchIntentDigest,
+    launchIntentDigest: parseSha256Digest(observation.launchIntentDigest),
     observedAt: "2026-11-16T00:00:00.000Z",
     ...(observation.hasTmuxCoordinates
       ? { tmux: { socketName: null, sessionName: "wakeflow", windowId: "@1", paneId: "%1" } }
       : {}),
     ...(observation.hasDesktopSession
-      ? { desktop: { sessionId: "local_0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f" } }
+      ? { desktop: { sessionId: fixturePrefixedId("local", DESKTOP_SESSION_ID) } }
       : {}),
-  } as CreationObservation;
+  };
   return {
     handleValue: observation.handleValue,
     launchIntentDigest: observation.launchIntentDigest,

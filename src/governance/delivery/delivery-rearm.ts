@@ -1,10 +1,7 @@
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
-import {
-  type WakeflowDeliveryRearm as DeliveryRearmWire,
-  WAKEFLOW_DELIVERY_REARM_SCHEMA,
-} from "../../contracts/generated/governance/delivery/delivery-rearm.generated.js";
+import { WAKEFLOW_DELIVERY_REARM_SCHEMA } from "../../contracts/generated/governance/delivery/delivery-rearm.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
 import {
@@ -56,16 +53,13 @@ class DeliveryRearmError extends ModuleError<DeliveryRearmErrorReason> {
 
 const fail: Fail<DeliveryRearmErrorReason> = failWith(DeliveryRearmError);
 
-const validateWire = createRuntimeJsonSchemaValidator<DeliveryRearmWire>(
-  WAKEFLOW_DELIVERY_REARM_SCHEMA,
-  [
-    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_TASK_PACKAGE_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-  ],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_REARM_SCHEMA, [
+  WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_TASK_PACKAGE_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 
 function id<Kind extends "target-delivery" | "work-claim">(
   value: unknown,

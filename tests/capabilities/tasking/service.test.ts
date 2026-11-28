@@ -203,7 +203,10 @@ test("发明的锚点、错误的记录摘要、未知章节锚点、错误拓�
           acceptanceAnchors: [
             {
               ...first,
-              requirementRef: { ...first.requirementRef, recordDigest: `sha256:${"f".repeat(64)}` },
+              requirementRef: {
+                ...first.requirementRef,
+                recordDigest: parseSha256Digest(`sha256:${"f".repeat(64)}`),
+              },
             },
           ],
         },
@@ -222,7 +225,10 @@ test("发明的锚点、错误的记录摘要、未知章节锚点、错误拓�
           ...draft,
           assignment: {
             ...draft.assignment,
-            windowId: "window_00000000-0000-4000-8000-000000000000",
+            windowId: parseWakeflowDurableIdOfKind(
+              "window_00000000-0000-4000-8000-000000000000",
+              "window",
+            ),
           },
         },
       }),
@@ -233,7 +239,12 @@ test("发明的锚点、错误的记录摘要、未知章节锚点、错误拓�
       planFixtureTargetTask(fixture, {
         taskPackage: {
           ...draft,
-          assignment: { repositoryId: "repository_00000000-0000-4000-8000-000000000000" },
+          assignment: {
+            repositoryId: parseWakeflowDurableIdOfKind(
+              "repository_00000000-0000-4000-8000-000000000000",
+              "repository",
+            ),
+          },
         },
       }),
       rejectedWith("repository-unknown"),

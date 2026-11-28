@@ -18,6 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import {
@@ -62,7 +63,10 @@ const AT = parseUtcInstant("2026-09-04T10:00:00.000Z");
 const LATER = parseUtcInstant("2026-09-04T11:00:00.000Z");
 const REQUIREMENT = "requirement_77777777-7777-4777-8777-777777777777";
 const OTHER = "requirement_88888888-8888-4888-8888-888888888888";
-const DEMAND = "demand_99999999-9999-4999-8999-999999999999";
+const DEMAND = parseWakeflowDurableIdOfKind(
+  "demand_99999999-9999-4999-8999-999999999999",
+  "demand",
+);
 function indexPath(root: RootedDirectory): string {
   return path.join(root.absolutePath, ...REQUIREMENT_BOARD_INDEX_REF.split("/"));
 }
@@ -405,7 +409,10 @@ test("并发：两个 Demand 凭同一快照认领恰有一个成功，同一状
   deepEqual([...creations].sort(), ["created", "current"]);
   const source = await readRequirementClaimState(root, REQUIREMENT);
   if (source === null) throw new Error("expected a state");
-  const rival = "demand_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const rival = parseWakeflowDurableIdOfKind(
+    "demand_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "demand",
+  );
   const outcomes = await Promise.allSettled([
     replaceRequirementClaimStateFile(
       root,
@@ -425,7 +432,8 @@ test("并发：两个 Demand 凭同一快照认领恰有一个成功，同一状
   const after = await readRequirementClaimState(root, REQUIREMENT);
   equal(after?.state.status, "claimed");
   equal(after?.state.revision, 2);
-  equal([DEMAND, rival].includes(after?.state.claim?.demandId ?? ""), true);
+  const winner = after?.state.claim?.demandId;
+  equal(winner === DEMAND || winner === rival, true);
   // 输者重读后看到的是赢者的认领，不能再凭旧快照认领。
   await rejects(
     replaceRequirementClaimStateFile(

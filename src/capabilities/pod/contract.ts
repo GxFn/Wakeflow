@@ -24,12 +24,8 @@ export const WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION = 1 as const;
 export type PodRequest = Readonly<WakeflowPodRequestV1>;
 export type PodResult = Readonly<WakeflowPodResultV1>;
 
-const validateRequest = createRuntimeJsonSchemaValidator<WakeflowPodRequestV1>(
-  WAKEFLOW_POD_REQUEST_SCHEMA,
-);
-const validateResult = createRuntimeJsonSchemaValidator<WakeflowPodResultV1>(
-  WAKEFLOW_POD_RESULT_SCHEMA,
-);
+const validateRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_POD_REQUEST_SCHEMA);
+const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_POD_RESULT_SCHEMA);
 
 export function parsePodRequest(value: JsonValue): PodRequest {
   const result = validateRequest(value);

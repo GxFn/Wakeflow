@@ -77,16 +77,13 @@ import { parseRequirementLineageReference } from "../../ledger/requirement-linea
  * 文件，它只转出别处在用的公开名字。
  */
 
-const validateWire = createRuntimeJsonSchemaValidator<DemandAggregateStateWire>(
-  WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA,
-  [
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-    WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-  ],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA, [
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+  WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 
 /** 一个测试目标的尝试上限，对应 test-execution-attempt Schema 的序号最大值。 */
 export const TEST_ATTEMPT_LIMIT = 10;

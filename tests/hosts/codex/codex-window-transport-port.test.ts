@@ -5,7 +5,9 @@ import type {
   CreationObservation,
   LivenessObservation,
 } from "../../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js";
+import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { codexWindowTransportPort } from "../../../src/hosts/codex/codex-window-transport-port.js";
+import { fixturePrefixedId } from "../../support/typed-fixture-values.js";
 
 /**
  * 级别 0（纯逻辑）：Codex 项目聊天的窗口传输端口（open-items L6）。
@@ -34,13 +36,15 @@ test("没有定位子：创建观察的两种定位都不看，取不出定位�
   equal(PORT.hasLocator, false);
   equal(PORT.relocation, "unavailable");
   deepEqual(PORT.locatorCodecs, []);
-  const observation = {
+  const observation: CreationObservation = {
     handle: { kind: "codex-thread", value: "t" },
-    launchIntentDigest: `sha256:${"1".repeat(64)}`,
+    launchIntentDigest: parseSha256Digest(`sha256:${"1".repeat(64)}`),
     observedAt: "2026-11-16T00:00:00.000Z",
     tmux: { socketName: null, sessionName: "wakeflow", windowId: "@1", paneId: "%1" },
-    desktop: { sessionId: "local_x" },
-  } as CreationObservation;
+    desktop: {
+      sessionId: fixturePrefixedId("local", "local_9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a"),
+    },
+  };
   equal(PORT.admitCreationLocator(observation), null);
   equal(PORT.locatorOf(observation), null);
 });

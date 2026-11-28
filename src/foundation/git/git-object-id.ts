@@ -1,4 +1,3 @@
-import type { WakeflowGitObjectId as GitObjectIdWire } from "../../contracts/generated/foundation/git-object-id.generated.js";
 import { WAKEFLOW_GIT_OBJECT_ID_SCHEMA } from "../../contracts/generated/foundation/git-object-id.generated.js";
 import { JsonValueError, parseJsonValue } from "../data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../error/module-error.js";
@@ -22,9 +21,7 @@ export class GitObjectIdError extends ModuleError<GitObjectIdErrorReason> {
   static override readonly code = "wakeflow-git-object-id";
 }
 
-const validateWire = createRuntimeJsonSchemaValidator<GitObjectIdWire>(
-  WAKEFLOW_GIT_OBJECT_ID_SCHEMA,
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_GIT_OBJECT_ID_SCHEMA);
 
 const fail: Fail<GitObjectIdErrorReason> = failWith(GitObjectIdError);
 

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wakeflow:foundation:identity:uuid-v4:v1",
+  "title": "WakeflowUuidV4Text",
+  "description": "Wakeflow 持久协议使用的规范小写 UUID 版本 4 文本：版本半字节为 4，变体高位为 RFC 10xx。",
+  "$comment": "本 Schema 是 UUID v4 词法的唯一权威：foundation/identity/uuid-v4 用它生成的正则源解析，Schema 生成器凭它认出 `^<uuid v4>$` 与 `^<prefix>_<uuid v4>$` 两种 pattern 并给出品牌类型（open-items L22）。生成方式、集合唯一性和前缀所属的实体不属于本 Schema。",
+  "type": "string",
+  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+  "examples": ["0f8fad5b-d9cb-469f-a165-70867728950e"]
+}

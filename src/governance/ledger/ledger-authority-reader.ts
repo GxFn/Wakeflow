@@ -1,6 +1,5 @@
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
-import type { WakeflowLedgerAuthorityMemberReference as MemberReferenceWire } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import {
   parseWakeflowDurableIdOfKind,
@@ -72,7 +71,7 @@ import {
 const MEMBER_REFERENCE_ARTIFACT_KIND = "wakeflow-ledger-authority-member-reference" as const;
 const MEMBER_REFERENCE_SCHEMA_VERSION = 1 as const;
 
-const validateMemberReference = createRuntimeJsonSchemaValidator<MemberReferenceWire>(
+const validateMemberReference = createRuntimeJsonSchemaValidator(
   WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
   [WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA, WAKEFLOW_SHA256_DIGEST_SCHEMA],
 );

@@ -97,10 +97,10 @@ export class WakeflowWindowHostBindingError extends ModuleError<WakeflowWindowHo
 
 const fail: Fail<WakeflowWindowHostBindingErrorReason> = failWith(WakeflowWindowHostBindingError);
 
-const validateWire = createRuntimeJsonSchemaValidator<WindowHostBindingWire>(
-  WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
-  [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA, [
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 
 function bindingId(value: unknown): WakeflowWindowHostBindingId {
   try {

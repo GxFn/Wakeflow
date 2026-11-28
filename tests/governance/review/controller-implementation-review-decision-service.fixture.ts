@@ -1,12 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence/service.js";
-import type {
-  ImplementationReviewDecisionRequest,
-  ImplementationReviewDecisionResult,
-  TargetResultImportResult,
-  TargetResultReviewInspectionRequest,
-  TargetResultReviewInspectionResult,
+import {
+  type ImplementationReviewDecisionRequest,
+  type ImplementationReviewDecisionResult,
+  parseImplementationReviewDecisionRequest,
+  type TargetResultImportResult,
+  type TargetResultReviewInspectionRequest,
+  type TargetResultReviewInspectionResult,
 } from "../../../src/capabilities/result-review/contract.js";
 import {
   type ExecuteResultReviewOptions,
@@ -15,7 +16,10 @@ import {
   executeTargetResultReviewInspectionRequest,
   type ResultReviewHostFacade,
 } from "../../../src/capabilities/result-review/service.js";
-import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -30,6 +34,7 @@ import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-w
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
+import { fixtureRequest } from "../../support/typed-fixture-values.js";
 import {
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
@@ -75,7 +80,7 @@ const CONTROLLER_BINDING_OBSERVED_AT = parseUtcInstant("2026-08-29T12:01:00.000Z
 const CONTROLLER_BINDING_REGISTERED_AT = parseUtcInstant("2026-08-29T12:00:30.000Z");
 
 export interface FixtureEvidence {
-  readonly evidenceId: string;
+  readonly evidenceId: WakeflowDurableId<"evidence">;
   /** 报告里可引用的可移植定位符：受管证据记录 payload 里的 `content` 成员。 */
   readonly ref: string;
   readonly digest: string;
@@ -285,7 +290,7 @@ export function fixtureImplementationDecisionRequest(
   decision: "accept" | "rework" | "blocked" | "escalate" = "accept",
   idempotencyKey = "fixture-decision-1",
 ): Readonly<ImplementationReviewDecisionRequest> {
-  return Object.freeze({
+  return fixtureRequest(parseImplementationReviewDecisionRequest, {
     root: fixture.workspacePath,
     demandId: fixture.demandId,
     idempotencyKey,

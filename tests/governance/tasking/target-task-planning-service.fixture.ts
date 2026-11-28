@@ -9,6 +9,7 @@ import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.
 import { renderWakeflowConfig } from "../../../src/configuration/wakeflow-config-document.js";
 import type { WakeflowTargetTaskPlanningRequestV1 } from "../../../src/contracts/generated/entrypoints/wakeflow-target-task-planning-request.generated.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import type { Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { executeDemandEventSourcingCommand } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
@@ -95,7 +96,7 @@ export interface TargetTaskPlanningWorkspaceFixture {
   readonly workspacePath: string;
   readonly workspaceRoot: RootedDirectory;
   /** 需求包记录摘要：验收锚点的 requirementRef 指向它。 */
-  readonly recordDigest: string;
+  readonly recordDigest: Sha256Digest;
   readonly request: Readonly<TargetTaskPlanningFixtureRequest>;
 }
 
@@ -121,7 +122,7 @@ export interface TargetTaskPlanningWorkspaceFixtureOptions {
 
 /** 基线里与路径无关的事实：同一档基线的所有副本共享同一份身份值与记录摘要。 */
 export interface TargetTaskPlanningWorkspaceFacts {
-  readonly recordDigest: string;
+  readonly recordDigest: Sha256Digest;
   readonly taskPackage: WakeflowTargetTaskPlanningRequestV1["taskPackage"];
 }
 

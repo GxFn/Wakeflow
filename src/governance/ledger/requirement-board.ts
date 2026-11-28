@@ -5,6 +5,7 @@ import {
   WAKEFLOW_REQUIREMENT_CLAIM_STATE_SCHEMA,
   type WakeflowRequirementClaimState,
 } from "../../contracts/generated/governance/board/requirement-claim-state.generated.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import {
@@ -184,14 +185,11 @@ function withIndexLock<Result>(
   );
 }
 
-const validateState = createRuntimeJsonSchemaValidator<WakeflowRequirementClaimState>(
-  WAKEFLOW_REQUIREMENT_CLAIM_STATE_SCHEMA,
-  [
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-  ],
-);
+const validateState = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIREMENT_CLAIM_STATE_SCHEMA, [
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+]);
 
 function assertRelations(state: WakeflowRequirementClaimState): void {
   const path = "$claimState";
@@ -336,7 +334,7 @@ export function withdrawRequirementClaim(
 /** pending → claimed：认领即创建 Demand，根先建后认领（ADR-0011 D7）。 */
 export function claimRequirementPackage(
   current: RequirementClaimState,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   at: UtcInstant,
 ): RequirementClaimState {
   requireStatus(current, ["pending"], "claim");
@@ -363,7 +361,7 @@ export function archiveRequirementClaim(
 /** archived → claimed：continue 从归档重开同一个 Demand，只允许归档时的那个 Demand。 */
 export function reclaimRequirementPackage(
   current: RequirementClaimState,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   at: UtcInstant,
 ): RequirementClaimState {
   requireStatus(current, ["archived"], "reclaim");

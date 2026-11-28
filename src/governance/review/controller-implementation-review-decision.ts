@@ -147,7 +147,7 @@ const fail: Fail<ControllerImplementationReviewDecisionErrorReason> = failWith(
   ControllerImplementationReviewDecisionError,
 );
 
-const validateWire = createRuntimeJsonSchemaValidator<DecisionWire>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_CONTROLLER_IMPLEMENTATION_REVIEW_DECISION_SCHEMA,
   [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,

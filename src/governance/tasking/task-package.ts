@@ -201,15 +201,12 @@ class TaskPackageError extends ModuleError<TaskPackageErrorReason> {
 
 const fail: Fail<TaskPackageErrorReason> = failWith(TaskPackageError);
 
-const validateWire = createRuntimeJsonSchemaValidator<TaskPackageWire>(
-  WAKEFLOW_TASK_PACKAGE_SCHEMA,
-  [
-    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-  ],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TASK_PACKAGE_SCHEMA, [
+  WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+]);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 /** 两种草稿都可带的可选字段；`dependsOn` 只有实现包可带（Schema 的 else 分支禁止）。 */

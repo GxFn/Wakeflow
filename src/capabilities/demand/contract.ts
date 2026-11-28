@@ -85,44 +85,28 @@ function resultAdmitter<Result>(
 }
 
 export const parseDemandCreationRequest = requestParser(
-  createRuntimeJsonSchemaValidator<WakeflowDemandPublicationRequestV1>(
-    WAKEFLOW_DEMAND_PUBLICATION_REQUEST_SCHEMA,
-  ),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_PUBLICATION_REQUEST_SCHEMA),
 );
 export const admitDemandCreationResult = resultAdmitter(
-  createRuntimeJsonSchemaValidator<WakeflowDemandPublicationResultV1>(
-    WAKEFLOW_DEMAND_PUBLICATION_RESULT_SCHEMA,
-  ),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_PUBLICATION_RESULT_SCHEMA),
 );
 export const parseDemandCompletionRequest = requestParser(
-  createRuntimeJsonSchemaValidator<WakeflowDemandCompletionRequestV1>(
-    WAKEFLOW_DEMAND_COMPLETION_REQUEST_SCHEMA,
-  ),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_COMPLETION_REQUEST_SCHEMA),
 );
 export const admitDemandCompletionResult = resultAdmitter(
-  createRuntimeJsonSchemaValidator<WakeflowDemandCompletionResultV1>(
-    WAKEFLOW_DEMAND_COMPLETION_RESULT_SCHEMA,
-  ),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_COMPLETION_RESULT_SCHEMA),
 );
 export const parseDemandCancellationRequest = requestParser(
-  createRuntimeJsonSchemaValidator<WakeflowDemandCancellationRequestV1>(
-    WAKEFLOW_DEMAND_CANCELLATION_REQUEST_SCHEMA,
-  ),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_CANCELLATION_REQUEST_SCHEMA),
 );
 export const admitDemandCancellationResult = resultAdmitter(
-  createRuntimeJsonSchemaValidator<WakeflowDemandCancellationResultV1>(
-    WAKEFLOW_DEMAND_CANCELLATION_RESULT_SCHEMA,
-  ),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_CANCELLATION_RESULT_SCHEMA),
 );
 export const parseDemandContinuationRequest = requestParser(
-  createRuntimeJsonSchemaValidator<WakeflowDemandContinuationRequestV1>(
-    WAKEFLOW_DEMAND_CONTINUATION_REQUEST_SCHEMA,
-  ),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_CONTINUATION_REQUEST_SCHEMA),
 );
 export const admitDemandContinuationResult = resultAdmitter(
-  createRuntimeJsonSchemaValidator<WakeflowDemandContinuationResultV1>(
-    WAKEFLOW_DEMAND_CONTINUATION_RESULT_SCHEMA,
-  ),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_CONTINUATION_RESULT_SCHEMA),
 );
 
 const EFFECT_ANNOTATIONS = Object.freeze({

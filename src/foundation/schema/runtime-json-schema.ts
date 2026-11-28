@@ -46,6 +46,27 @@ export type RuntimeJsonSchemaValidator<Value> = (
   value: JsonValue,
 ) => RuntimeJsonSchemaValidation<Value>;
 
+declare const RUNTIME_JSON_SCHEMA_VALUE: unique symbol;
+
+/**
+ * 一份运行时 Schema 与它接受的值的类型配成的对（open-items L22，裁定 4）。生成器从同一份 JSON 同时给出
+ * Schema 常量与类型，并在生成代码里把两者配好；校验器从常量推出值的类型，调用点不再自己点名。Ajv 接受
+ * 之后把值当作 `Value` 用，是整个运行时唯一被信任的一步，它只在这里与生成代码里。符号键只在类型里。
+ */
+export type RuntimeJsonSchema<Value> = Readonly<Record<string, unknown>> & {
+  readonly [RUNTIME_JSON_SCHEMA_VALUE]: Value;
+};
+
+/**
+ * 不对应任何生成类型的 Schema（从生成 Schema 摘出的一支、测试里临时写的）：Ajv 接受的值至少是 JSON 值，
+ * 所以把它配成 `JsonValue` 总是对的。Schema 的形状照旧在创建校验器时准入。
+ */
+export function jsonValueSchema(
+  schema: Readonly<Record<string, unknown>>,
+): RuntimeJsonSchema<JsonValue> {
+  return schema as RuntimeJsonSchema<JsonValue>;
+}
+
 export type RuntimeJsonSchemaErrorReason = "schema-input" | "schema-dependency" | "schema-compile";
 
 /** 运行时 Schema 目录构建或编译失败时返回的稳定、脱敏错误。 */
@@ -473,11 +494,11 @@ function uniqueJsonItems(enabled: boolean, value: unknown): boolean {
  * Schema 目录的形状与 `$id` 在调用时立即准入；Ajv 实例与编译推迟到第一次校验，
  * 因此在模块初始化时创建校验器不再产生编译成本，未被使用的校验器永远不编译。
  * 每个校验器拥有独立的 Ajv 实例，避免不同领域 Schema 目录的 `$id`、格式或错误
- * 状态相互污染；编译失败在第一次校验时以 `schema-compile` 报出。
+ * 状态相互污染；编译失败在第一次校验时以 `schema-compile` 报出。值的类型从 `rootSchema` 推出。
  */
 export function createRuntimeJsonSchemaValidator<Value>(
-  rootSchema: unknown,
-  dependencies: readonly unknown[] = [],
+  rootSchema: RuntimeJsonSchema<Value>,
+  dependencies: readonly RuntimeJsonSchema<unknown>[] = [],
 ): RuntimeJsonSchemaValidator<Value> {
   const root = schemaObject(rootSchema, "$schema", "schema-input");
   const admittedDependencies = dependencySchemas(dependencies);

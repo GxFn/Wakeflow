@@ -139,7 +139,7 @@ const fail: Fail<ControllerProductDefectRemediationAuthorizationErrorReason> = f
   ControllerProductDefectRemediationAuthorizationError,
 );
 
-const validateWire = createRuntimeJsonSchemaValidator<AuthorizationWire>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA,
   [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA],
 );

@@ -63,16 +63,16 @@ function resultAdmitter<Result>(
 }
 
 export const parseStatusRequest = requestParser(
-  createRuntimeJsonSchemaValidator<WakeflowStatusRequestV1>(WAKEFLOW_STATUS_REQUEST_SCHEMA),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_STATUS_REQUEST_SCHEMA),
 );
 export const admitStatusResult = resultAdmitter(
-  createRuntimeJsonSchemaValidator<WakeflowStatusResultV2>(WAKEFLOW_STATUS_RESULT_SCHEMA),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_STATUS_RESULT_SCHEMA),
 );
 export const parseVerifyRequest = requestParser(
-  createRuntimeJsonSchemaValidator<WakeflowVerifyRequestV1>(WAKEFLOW_VERIFY_REQUEST_SCHEMA),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_VERIFY_REQUEST_SCHEMA),
 );
 export const admitVerifyResult = resultAdmitter(
-  createRuntimeJsonSchemaValidator<WakeflowVerifyResultV2>(WAKEFLOW_VERIFY_RESULT_SCHEMA),
+  createRuntimeJsonSchemaValidator(WAKEFLOW_VERIFY_RESULT_SCHEMA),
 );
 
 const READ_ANNOTATIONS = Object.freeze({

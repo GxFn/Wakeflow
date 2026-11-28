@@ -5,7 +5,6 @@ import {
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
-import type { WakeflowDeliveryEnvelope as DeliveryEnvelopeWire } from "../../contracts/generated/governance/delivery/delivery-envelope.generated.js";
 import { WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA } from "../../contracts/generated/governance/delivery/delivery-envelope.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
@@ -169,18 +168,15 @@ const LANGUAGES = new Set<string>(WAKEFLOW_PRESENTATION_LANGUAGES);
 /** 投递 prompt 的字符上限：规则住在内核 `prompt-digest`（§13.97 D3），这里再导出给渲染侧。 */
 export { DELIVERY_PROMPT_MAXIMUM_CHARACTERS };
 
-const validateWire = createRuntimeJsonSchemaValidator<DeliveryEnvelopeWire>(
-  WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA,
-  [
-    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-    WAKEFLOW_SHA256_DIGEST_SCHEMA,
-    WAKEFLOW_TASK_PACKAGE_SCHEMA,
-    WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
-    WAKEFLOW_UTC_INSTANT_SCHEMA,
-    WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
-  ],
-);
+const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA, [
+  WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
+  WAKEFLOW_TASK_PACKAGE_SCHEMA,
+  WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
+  WAKEFLOW_UTC_INSTANT_SCHEMA,
+  WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
+]);
 
 function parseId<
   Kind extends

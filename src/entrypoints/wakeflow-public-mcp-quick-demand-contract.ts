@@ -41,12 +41,8 @@ export const QUICK_DEMAND_TOOL_REGISTRATION = Object.freeze({
   },
 } as const) satisfies Readonly<WakeflowToolRegistration>;
 
-const validateRequest = createRuntimeJsonSchemaValidator<WakeflowQuickDemandRequestV1>(
-  WAKEFLOW_QUICK_DEMAND_REQUEST_SCHEMA,
-);
-const validateResult = createRuntimeJsonSchemaValidator<WakeflowQuickDemandResultV1>(
-  WAKEFLOW_QUICK_DEMAND_RESULT_SCHEMA,
-);
+const validateRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_QUICK_DEMAND_REQUEST_SCHEMA);
+const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_QUICK_DEMAND_RESULT_SCHEMA);
 
 /** 请求 Schema 唯一的一次运行；被动 JSON 解析在 executor 的入口，用命令外壳的同一个函数。 */
 export function parseQuickDemandRequest(json: JsonValue): QuickDemandRequest {

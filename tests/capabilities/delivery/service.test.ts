@@ -343,7 +343,10 @@ test("record_delivery_outcome：围栏不符被拒；无落地证据为 indeterm
         ...prepared,
         permit: {
           ...prepared.permit,
-          fence: { ...prepared.permit.fence, claimDigest: `sha256:${"f".repeat(64)}` },
+          fence: {
+            ...prepared.permit.fence,
+            claimDigest: parseSha256Digest(`sha256:${"f".repeat(64)}`),
+          },
         },
       }),
       rejectedWith("fence-mismatch"),

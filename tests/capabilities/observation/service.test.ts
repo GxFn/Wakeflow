@@ -36,6 +36,7 @@ import {
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { readWakeflowConfigAuthoritySnapshot } from "../../../src/configuration/wakeflow-config-authority-snapshot.js";
 import { renderWakeflowConfig } from "../../../src/configuration/wakeflow-config-document.js";
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { executeCodexWakeflowMaintenance } from "../../../src/entrypoints/codex-wakeflow-maintenance.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -1344,7 +1345,10 @@ test("unmergedAccepted：已接受结果的分支仍在且尖端不等于 HEAD �
   }
 });
 
-const FAKE_DEMAND_ID = "demand_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const FAKE_DEMAND_ID = parseWakeflowDurableIdOfKind(
+  "demand_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+  "demand",
+);
 
 function gateOf(gates: readonly Readonly<{ readonly name: string }>[], name: string) {
   const found = gates.find((gate) => gate.name === name);

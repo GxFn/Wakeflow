@@ -184,7 +184,7 @@ interface ArchiveReceipt {
 
 /** 计划里的一个需求包：看板状态的 CAS 预期与 Ledger 记录的谱系。 */
 interface PlannedPackage {
-  readonly requirementId: string;
+  readonly requirementId: WakeflowDurableId<"requirement">;
   readonly expectedClaimStateDigest: Sha256Digest;
   readonly recordRef: PortableResourcePath;
   readonly recordDigest: Sha256Digest;
@@ -1391,7 +1391,7 @@ export async function executeDemandCancellationRequest(
 
 interface ContinuePlan {
   readonly action: "continue";
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly archiveRef: PortableResourcePath;
   readonly archiveManifestDigest: Sha256Digest;
   readonly payloadTreeDigest: Sha256Digest;
@@ -1416,7 +1416,7 @@ interface DecisionPlan {
   readonly expectedStreamRevision: number;
   readonly eventId: string;
   readonly commitId: string;
-  readonly escalationEventId: string;
+  readonly escalationEventId: WakeflowDurableId<"demand-event">;
   readonly decision: Readonly<{ readonly text: string; readonly chosenOption: string | null }>;
   readonly configDigest: Sha256Digest;
 }
@@ -1558,7 +1558,10 @@ async function supplementCandidate(
 }
 
 /** 计划的 `supplement`：请求里给了包才有这一项；走到这里时阻塞项已经保证它 pending 且记录与看板一致。 */
-function plannedSupplement(requirementId: string | null, candidate: SupplementCandidate | null) {
+function plannedSupplement(
+  requirementId: WakeflowDurableId<"requirement"> | null,
+  candidate: SupplementCandidate | null,
+) {
   if (requirementId === null || candidate?.claim == null || candidate.record === null) return {};
   return {
     supplement: Object.freeze({

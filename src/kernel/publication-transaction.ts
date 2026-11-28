@@ -27,13 +27,17 @@ import type { NextProjection } from "./next-projection.js";
 
 type PublicationTransactionMode = "preview" | "apply" | "recover";
 
-export interface PublicationTransactionEnvelope {
+/**
+ * `OperationId` 是切片的操作标识类型：请求 Schema 认过的字段带着品牌（`WakeflowDurableId<"pod">`、
+ * 维护操作 id），`recover` 拿到的就是它，不再解析或强转（open-items L22）。
+ */
+export interface PublicationTransactionEnvelope<OperationId extends string = string> {
   readonly root: string;
   readonly mode: PublicationTransactionMode;
   /** `apply` 必带：preview 返回的计划摘要。 */
   readonly planDigest: Sha256Digest | null;
   /** `recover` 必带：被中断事务的操作标识，已由切片解析。 */
-  readonly operationId: string | null;
+  readonly operationId: OperationId | null;
 }
 
 export interface PublicationTransactionPlan<Plan> {
@@ -45,7 +49,7 @@ export interface PublicationTransactionPlan<Plan> {
   readonly digest: Sha256Digest | null;
 }
 
-export type PublicationTransactionPhase<Plan, Outcome> =
+export type PublicationTransactionPhase<Plan, Outcome, OperationId extends string = string> =
   | Readonly<{
       readonly mode: "preview";
       readonly planned: Readonly<PublicationTransactionPlan<Plan>>;
@@ -58,21 +62,28 @@ export type PublicationTransactionPhase<Plan, Outcome> =
     }>
   | Readonly<{
       readonly mode: "recover";
-      readonly operationId: string;
+      readonly operationId: OperationId;
       readonly outcome: Outcome;
     }>;
 
-export interface PublicationTransactionSpec<Input, Context, Plan, Outcome, Result> {
+export interface PublicationTransactionSpec<
+  Input,
+  Context,
+  Plan,
+  Outcome,
+  Result,
+  OperationId extends string = string,
+> {
   readonly tool: string;
   readonly mutationScope: "shared" | "exclusive" | "maintenance";
   /** 用切片自己的 Schema 解析外壳已被动解析过的请求；返回信封与切片输入。 */
   readonly parseRequest: (value: JsonValue) => Readonly<{
-    readonly envelope: PublicationTransactionEnvelope;
+    readonly envelope: PublicationTransactionEnvelope<OperationId>;
     readonly input: Input;
   }>;
   readonly open: (
     workspaceRoot: RootedDirectory,
-    envelope: Readonly<PublicationTransactionEnvelope>,
+    envelope: Readonly<PublicationTransactionEnvelope<OperationId>>,
   ) => Promise<Context>;
   readonly close: (context: Context) => Promise<void>;
   /** 零写推导计划；preview 与 apply 共用同一函数，apply 靠它重算并比对摘要。 */
@@ -82,16 +93,16 @@ export interface PublicationTransactionSpec<Input, Context, Plan, Outcome, Resul
   ) => Promise<Readonly<PublicationTransactionPlan<Plan>>>;
   /** 执行已重算且摘要相符的计划；事务内部仍可再次验证。 */
   readonly apply: (context: Context, input: Input, plan: Plan) => Promise<Outcome>;
-  readonly recover: (context: Context, operationId: string) => Promise<Outcome>;
+  readonly recover: (context: Context, operationId: OperationId) => Promise<Outcome>;
   /** 从本次结局派生下一责任；缺省为无前沿。 */
   readonly next?: (
     context: Context,
-    phase: PublicationTransactionPhase<Plan, Outcome>,
+    phase: PublicationTransactionPhase<Plan, Outcome, OperationId>,
   ) => Promise<Readonly<NextProjection>>;
   readonly result: (
-    envelope: Readonly<PublicationTransactionEnvelope>,
+    envelope: Readonly<PublicationTransactionEnvelope<OperationId>>,
     input: Input,
-    phase: PublicationTransactionPhase<Plan, Outcome>,
+    phase: PublicationTransactionPhase<Plan, Outcome, OperationId>,
     next: Readonly<NextProjection>,
   ) => Result;
   readonly privateValues?: (context: Context) => Iterable<string>;
@@ -126,12 +137,19 @@ function admitEnvelope(
 }
 
 /** 执行一个效果型公共命令；`options` 是注入的执行选项，不是请求的一部分。 */
-export async function runPublicationTransaction<Input, Context, Plan, Outcome, Result>(
-  spec: Readonly<PublicationTransactionSpec<Input, Context, Plan, Outcome, Result>>,
+export async function runPublicationTransaction<
+  Input,
+  Context,
+  Plan,
+  Outcome,
+  Result,
+  OperationId extends string = string,
+>(
+  spec: Readonly<PublicationTransactionSpec<Input, Context, Plan, Outcome, Result, OperationId>>,
   value: unknown,
   options: Readonly<CommandShellExecutionOptions> = {},
 ): Promise<Result> {
-  return runCommandShell<PublicationTransactionEnvelope, Input, Context, Result>(
+  return runCommandShell<PublicationTransactionEnvelope<OperationId>, Input, Context, Result>(
     {
       ...spec,
       scope: ({ envelope }) => (envelope.mode === "preview" ? "read" : spec.mutationScope),
@@ -148,14 +166,15 @@ export async function runPublicationTransaction<Input, Context, Plan, Outcome, R
   );
 }
 
-async function runPhase<Input, Context, Plan, Outcome, Result>(
-  spec: Readonly<PublicationTransactionSpec<Input, Context, Plan, Outcome, Result>>,
+async function runPhase<Input, Context, Plan, Outcome, Result, OperationId extends string>(
+  spec: Readonly<PublicationTransactionSpec<Input, Context, Plan, Outcome, Result, OperationId>>,
   context: Context,
-  envelope: Readonly<PublicationTransactionEnvelope>,
+  envelope: Readonly<PublicationTransactionEnvelope<OperationId>>,
   input: Input,
-): Promise<PublicationTransactionPhase<Plan, Outcome>> {
+): Promise<PublicationTransactionPhase<Plan, Outcome, OperationId>> {
   if (envelope.mode === "recover") {
-    const operationId = envelope.operationId as string;
+    // 准入（`admitEnvelope`）已保证 recover 带着操作标识；这里只去掉 null。
+    const operationId = envelope.operationId as OperationId;
     const outcome = await spec.recover(context, operationId);
     return Object.freeze({ mode: "recover" as const, operationId, outcome });
   }

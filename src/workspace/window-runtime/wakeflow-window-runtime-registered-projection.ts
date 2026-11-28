@@ -1,8 +1,5 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
-import {
-  type WakeflowWindowRuntimeRegisteredProjection as RegisteredProjectionWire,
-  WAKEFLOW_WINDOW_RUNTIME_REGISTERED_PROJECTION_SCHEMA,
-} from "../../contracts/generated/workspace/window-runtime-registered-projection.generated.js";
+import { WAKEFLOW_WINDOW_RUNTIME_REGISTERED_PROJECTION_SCHEMA } from "../../contracts/generated/workspace/window-runtime-registered-projection.generated.js";
 import { WAKEFLOW_WINDOW_RUNTIME_UNREGISTERED_PROJECTION_SCHEMA } from "../../contracts/generated/workspace/window-runtime-unregistered-projection.generated.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
@@ -88,7 +85,7 @@ const fail: Fail<WakeflowWindowRuntimeRegisteredProjectionErrorReason> = failWit
   WakeflowWindowRuntimeRegisteredProjectionError,
 );
 
-const validateWire = createRuntimeJsonSchemaValidator<RegisteredProjectionWire>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_WINDOW_RUNTIME_REGISTERED_PROJECTION_SCHEMA,
   [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_WINDOW_RUNTIME_UNREGISTERED_PROJECTION_SCHEMA],
 );

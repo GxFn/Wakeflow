@@ -1,12 +1,25 @@
 import { equal } from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
+import { type JsonValue, parseJsonValue } from "../../../src/foundation/data/json-value.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   createRuntimeJsonSchemaValidator,
+  jsonValueSchema,
+  type RuntimeJsonSchema,
   type RuntimeJsonSchemaErrorReason,
 } from "../../../src/foundation/schema/runtime-json-schema.js";
+
+/** 这里临时写的 Schema 不对应生成类型：值类型配成 JsonValue（生产的 Schema 由生成器与类型配对）。 */
+function validatorOf(
+  schema: Readonly<Record<string, unknown>>,
+  dependencies: readonly Readonly<Record<string, unknown>>[] = [],
+) {
+  return createRuntimeJsonSchemaValidator(
+    jsonValueSchema(schema),
+    dependencies.map((dependency) => jsonValueSchema(dependency)),
+  );
+}
 
 function expectSchemaError(
   action: () => unknown,
@@ -44,13 +57,12 @@ test("one compiled validator owns local refs, annotations, and regex format", ()
     required: ["pattern"],
     properties: { pattern: { $ref: dependency.$id } },
   });
-  const validate = createRuntimeJsonSchemaValidator<{
-    readonly pattern: string;
-  }>(root, [dependency]);
+  const validate = validatorOf(root, [dependency]);
 
-  const accepted = validate(parseJsonValue({ pattern: "^[a-z]+$" }));
+  const input = parseJsonValue({ pattern: "^[a-z]+$" });
+  const accepted = validate(input);
   equal(accepted.ok, true);
-  if (accepted.ok) equal(accepted.value.pattern, "^[a-z]+$");
+  if (accepted.ok) equal(accepted.value, input);
 
   const rejected = validate(parseJsonValue({ pattern: "[" }));
   equal(rejected.ok, false);
@@ -58,7 +70,7 @@ test("one compiled validator owns local refs, annotations, and regex format", ()
 });
 
 test("validation is non-mutating and exposes only a frozen stable result", () => {
-  const validate = createRuntimeJsonSchemaValidator<{ readonly value: number }>({
+  const validate = validatorOf({
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "urn:wakeflow:test:number",
     type: "object",
@@ -86,11 +98,7 @@ test("validation is non-mutating and exposes only a frozen stable result", () =>
 });
 
 test("对象uniqueItems可校验null原型JsonValue且不替换原始快照", () => {
-  const validate = createRuntimeJsonSchemaValidator<
-    readonly Readonly<{
-      readonly value: number;
-    }>[]
-  >({
+  const validate = validatorOf({
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "urn:wakeflow:test:unique-object-array",
     type: "array",
@@ -137,11 +145,7 @@ test("Schema and dependency admission execute no accessors", () => {
       return ".*";
     },
   });
-  expectSchemaError(
-    () => createRuntimeJsonSchemaValidator(hostileRoot),
-    "schema-input",
-    "$schema/pattern",
-  );
+  expectSchemaError(() => validatorOf(hostileRoot), "schema-input", "$schema/pattern");
 
   const hostileDependency = {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -157,7 +161,7 @@ test("Schema and dependency admission execute no accessors", () => {
   });
   expectSchemaError(
     () =>
-      createRuntimeJsonSchemaValidator(
+      validatorOf(
         {
           $schema: "https://json-schema.org/draft/2020-12/schema",
           $id: "urn:wakeflow:test:dependency-root",
@@ -173,7 +177,7 @@ test("Schema and dependency admission execute no accessors", () => {
 
 test("unresolved, duplicate, and malformed Schema catalogs fail closed", () => {
   // 编译推迟到第一次校验；未解析的引用在那一刻以 schema-compile 报出。
-  const unresolved = createRuntimeJsonSchemaValidator({
+  const unresolved = validatorOf({
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "urn:wakeflow:test:missing-ref",
     $ref: "urn:wakeflow:test:missing",
@@ -185,19 +189,17 @@ test("unresolved, duplicate, and malformed Schema catalogs fail closed", () => {
     type: "string",
   };
   expectSchemaError(
-    () =>
-      createRuntimeJsonSchemaValidator({ ...dependency, $id: "urn:wakeflow:test:root" }, [
-        dependency,
-        dependency,
-      ]),
+    () => validatorOf({ ...dependency, $id: "urn:wakeflow:test:root" }, [dependency, dependency]),
     "schema-dependency",
     "$dependencies/1/$id",
   );
-  expectSchemaError(() => createRuntimeJsonSchemaValidator(null), "schema-input", "$schema");
+  // 反例：不是对象的 Schema 只能伪造成配对类型才送得进来；创建时的准入照旧拒绝它（裁定 9 允许测试为反例伪造）。
+  const notASchema = null as unknown as RuntimeJsonSchema<JsonValue>;
+  expectSchemaError(() => createRuntimeJsonSchemaValidator(notASchema), "schema-input", "$schema");
 });
 
 test("a rejection carries a token-shaped detail: the failing keyword plus the property or type it names（§13.181 F-L1-1）", () => {
-  const validate = createRuntimeJsonSchemaValidator<unknown>({
+  const validate = validatorOf({
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "urn:wakeflow:test:detail:v1",
     type: "object",
@@ -224,7 +226,7 @@ test("a rejection carries a token-shaped detail: the failing keyword plus the pr
 });
 
 test("判别联合的拒绝说的是实例选中的那一支（ADR-0029）：按取值固定的成员认出那一支，报它的规则；哪一支都不认时说出区分成员该取什么", () => {
-  const validate = createRuntimeJsonSchemaValidator<unknown>({
+  const validate = validatorOf({
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "urn:wakeflow:test:union:v1",
     oneOf: [{ $ref: "#/$defs/effect" }, { $ref: "#/$defs/recover" }],
@@ -299,7 +301,7 @@ test("判别联合的拒绝说的是实例选中的那一支（ADR-0029）：按
 });
 
 test("判别成员是本文档内的 `$ref` 时，联合的解释器跟到定义里取它固定的取值：选中的那一支照样认得出；只有一支固定的成员不参与认支", () => {
-  const validate = createRuntimeJsonSchemaValidator<unknown>({
+  const validate = validatorOf({
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "urn:wakeflow:test:union-ref:v1",
     oneOf: [
@@ -399,7 +401,7 @@ test("判别成员是本文档内的 `$ref` 时，联合的解释器跟到定义
   equal(validate(parseJsonValue({ action: "detach-one", host: "codex", request: {} })).ok, true);
 
   // 两个区分成员：`action` 哪一支都不认时，列出的是与实例 `mode` 相同的各支的取值（含 `$ref` 里的）。
-  const twoMembers = createRuntimeJsonSchemaValidator<unknown>({
+  const twoMembers = validatorOf({
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "urn:wakeflow:test:union-two-members:v1",
     oneOf: [

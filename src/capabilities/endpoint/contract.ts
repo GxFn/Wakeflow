@@ -11,7 +11,10 @@ import {
   type JsonValue,
   parseJsonValue,
 } from "../../foundation/data/json-value.js";
-import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
+import {
+  createRuntimeJsonSchemaValidator,
+  jsonValueSchema,
+} from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
 
@@ -30,10 +33,9 @@ export type WindowBindingRequest = Readonly<WakeflowWindowHostBindingRegistratio
 export type WindowBindingResult = Readonly<WakeflowWindowHostBindingRegistrationResultV1>;
 export type WindowBindingOperation = WindowBindingRequest["operation"];
 
-const validateRequest =
-  createRuntimeJsonSchemaValidator<WakeflowWindowHostBindingRegistrationRequestV1>(
-    WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA,
-  );
+const validateRequest = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA,
+);
 /**
  * 每种操作各一个校验器（open-items W39）：顶层 oneOf 不匹配时 Ajv 报的是第一个分支（inspect）的
  * 错误——replace 缺 expectedBindingId 被报成 `additional:observation`。请求点名了一个已知操作时
@@ -52,20 +54,19 @@ const validateOperationRequest = new Map(
   Object.entries(OPERATION_REQUEST_DEFINITIONS).map(([operation, definition]) => {
     const { oneOf: _branches, ...schema } =
       WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA as Readonly<Record<string, unknown>>;
+    // 这一支的校验只用来报拒绝，通过的值不被使用，所以它的值类型是 JsonValue。
     return [
       operation,
-      createRuntimeJsonSchemaValidator<WakeflowWindowHostBindingRegistrationRequestV1>({
-        ...schema,
-        $ref: `#/$defs/${definition}`,
-      }),
+      createRuntimeJsonSchemaValidator(
+        jsonValueSchema({ ...schema, $ref: `#/$defs/${definition}` }),
+      ),
     ] as const;
   }),
 );
 
-const validateResult =
-  createRuntimeJsonSchemaValidator<WakeflowWindowHostBindingRegistrationResultV1>(
-    WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA,
-  );
+const validateResult = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA,
+);
 
 export function parseWindowBindingRequest(json: JsonValue): WindowBindingRequest {
   const result = validateRequest(json);

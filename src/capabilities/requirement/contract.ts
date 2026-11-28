@@ -36,18 +36,16 @@ export type RequirementPublicationResult = Readonly<WakeflowRequirementPublicati
 export type BoardInspectionRequest = Readonly<WakeflowBoardInspectionRequestV1>;
 export type BoardInspectionResult = Readonly<WakeflowBoardInspectionResultV1>;
 
-const validatePublicationRequest =
-  createRuntimeJsonSchemaValidator<WakeflowRequirementPublicationRequestV1>(
-    WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA,
-  );
-const validatePublicationResult =
-  createRuntimeJsonSchemaValidator<WakeflowRequirementPublicationResultV1>(
-    WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA,
-  );
-const validateBoardRequest = createRuntimeJsonSchemaValidator<WakeflowBoardInspectionRequestV1>(
+const validatePublicationRequest = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA,
+);
+const validatePublicationResult = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_REQUIREMENT_PUBLICATION_RESULT_SCHEMA,
+);
+const validateBoardRequest = createRuntimeJsonSchemaValidator(
   WAKEFLOW_BOARD_INSPECTION_REQUEST_SCHEMA,
 );
-const validateBoardResult = createRuntimeJsonSchemaValidator<WakeflowBoardInspectionResultV1>(
+const validateBoardResult = createRuntimeJsonSchemaValidator(
   WAKEFLOW_BOARD_INSPECTION_RESULT_SCHEMA,
 );
 

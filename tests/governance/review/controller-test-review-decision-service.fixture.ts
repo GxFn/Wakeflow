@@ -1,8 +1,9 @@
-import type {
-  TargetResultImportResult,
-  TargetResultReviewInspectionResult,
-  TestReviewDecisionRequest,
-  TestReviewDecisionResult,
+import {
+  parseTestReviewDecisionRequest,
+  type TargetResultImportResult,
+  type TargetResultReviewInspectionResult,
+  type TestReviewDecisionRequest,
+  type TestReviewDecisionResult,
 } from "../../../src/capabilities/result-review/contract.js";
 import {
   type ExecuteResultReviewOptions,
@@ -12,6 +13,7 @@ import {
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import type { DeliveryEnvelope } from "../../../src/governance/delivery/delivery-envelope.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
+import { fixtureRequest } from "../../support/typed-fixture-values.js";
 import type { DeliveredTarget } from "../delivery/delivery-workspace.fixture.js";
 import {
   cleanupTestDeliveryWorkspaceFixture,
@@ -161,14 +163,14 @@ export async function importFixtureTestResult(
   );
 }
 
-/** 测试决定请求：accept 判断；调用方按需覆盖决定、范围与升级。 */
+/** 测试决定请求：accept 判断；调用方按需覆盖决定、范围与升级。经工具自己的请求解析器得到（带品牌）。 */
 export function fixtureTestDecisionRequest(
   fixture: Readonly<{ readonly workspacePath: string; readonly demandId: string }>,
   inspection: Readonly<TargetResultReviewInspectionResult>,
   expectedStreamRevision: number,
   idempotencyKey = "fixture-test-decision-1",
 ): Readonly<TestReviewDecisionRequest> {
-  return {
+  return fixtureRequest(parseTestReviewDecisionRequest, {
     root: fixture.workspacePath,
     demandId: fixture.demandId,
     idempotencyKey,
@@ -191,7 +193,7 @@ export function fixtureTestDecisionRequest(
     rationale: "Controller独立检查已关闭当前真实环境风险。",
     blockingReasons: [],
     residualRisks: ["该决定不替代后续Demand completion检查。"],
-  };
+  });
 }
 
 export async function decideFixtureTest(

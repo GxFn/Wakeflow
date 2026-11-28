@@ -25,10 +25,10 @@ export const WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION = 1 as const;
 export type TargetTaskPlanningRequest = Readonly<WakeflowTargetTaskPlanningRequestV1>;
 export type TargetTaskPlanningResult = Readonly<WakeflowTargetTaskPlanningResultV1>;
 
-const validateRequest = createRuntimeJsonSchemaValidator<WakeflowTargetTaskPlanningRequestV1>(
+const validateRequest = createRuntimeJsonSchemaValidator(
   WAKEFLOW_TARGET_TASK_PLANNING_REQUEST_SCHEMA,
 );
-const validateResult = createRuntimeJsonSchemaValidator<WakeflowTargetTaskPlanningResultV1>(
+const validateResult = createRuntimeJsonSchemaValidator(
   WAKEFLOW_TARGET_TASK_PLANNING_RESULT_SCHEMA,
 );
 

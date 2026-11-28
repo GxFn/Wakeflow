@@ -92,7 +92,7 @@ const fail: Fail<WakeflowMaintenanceExecutionIntentErrorReason> = failWith(
   WakeflowMaintenanceExecutionIntentError,
 );
 
-const validateWire = createRuntimeJsonSchemaValidator<WakeflowMaintenanceExecutionIntentWire>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_SCHEMA,
   [WAKEFLOW_CONFIG_SCHEMA, WAKEFLOW_SHA256_DIGEST_SCHEMA],
 );

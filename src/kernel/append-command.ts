@@ -1,3 +1,4 @@
+import type { WakeflowDurableId } from "../contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../foundation/crypto/sha256.js";
 import type { JsonValue } from "../foundation/data/json-value.js";
 import type { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
@@ -17,7 +18,8 @@ import type { NextProjection } from "./next-projection.js";
 
 export interface AppendCommandEnvelope {
   readonly root: string;
-  readonly demandId: string;
+  /** 请求 Schema 认过的 Demand 标识：生成类型就带品牌，切片不再解析或强转（open-items L22）。 */
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly idempotencyKey: string;
   readonly expectedStreamRevision: number;
 }

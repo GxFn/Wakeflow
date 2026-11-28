@@ -6,37 +6,21 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/founda
 import { WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA } from "../../../contracts/generated/governance/delivery/delivery-envelope.generated.js";
 import { WAKEFLOW_DELIVERY_OUTCOME_SCHEMA } from "../../../contracts/generated/governance/delivery/delivery-outcome.generated.js";
 import { WAKEFLOW_DELIVERY_REARM_SCHEMA } from "../../../contracts/generated/governance/delivery/delivery-rearm.generated.js";
-import type { WakeflowCallbackReissuedEventDataV1 } from "../../../contracts/generated/governance/demand/callback-reissued-event-data-v1.generated.js";
 import { WAKEFLOW_CALLBACK_REISSUED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/callback-reissued-event-data-v1.generated.js";
-import type { WakeflowControllerTargetReviewDecidedEventDataV1 } from "../../../contracts/generated/governance/demand/controller-target-review-decided-event-data-v1.generated.js";
 import { WAKEFLOW_CONTROLLER_TARGET_REVIEW_DECIDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/controller-target-review-decided-event-data-v1.generated.js";
-import type { WakeflowDecisionRecordedEventDataV1 } from "../../../contracts/generated/governance/demand/decision-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/decision-recorded-event-data-v1.generated.js";
-import type { WakeflowDeliveryOutcomeRecordedEventDataV1 } from "../../../contracts/generated/governance/demand/delivery-outcome-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_DELIVERY_OUTCOME_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/delivery-outcome-recorded-event-data-v1.generated.js";
-import type { WakeflowDeliveryPreparedEventDataV1 } from "../../../contracts/generated/governance/demand/delivery-prepared-event-data-v1.generated.js";
 import { WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/delivery-prepared-event-data-v1.generated.js";
-import type { WakeflowDeliveryRearmedEventDataV1 } from "../../../contracts/generated/governance/demand/delivery-rearmed-event-data-v1.generated.js";
 import { WAKEFLOW_DELIVERY_REARMED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/delivery-rearmed-event-data-v1.generated.js";
-import type { WakeflowDemandCancelledEventDataV1 } from "../../../contracts/generated/governance/demand/demand-cancelled-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_CANCELLED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-cancelled-event-data-v1.generated.js";
-import type { WakeflowDemandCompletedEventDataV1 } from "../../../contracts/generated/governance/demand/demand-completed-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_COMPLETED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-completed-event-data-v1.generated.js";
-import type { WakeflowDemandContinuedEventDataV1 } from "../../../contracts/generated/governance/demand/demand-continued-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-continued-event-data-v1.generated.js";
-import type { WakeflowDemandEscalatedEventDataV1 } from "../../../contracts/generated/governance/demand/demand-escalated-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_ESCALATED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-escalated-event-data-v1.generated.js";
-import type { WakeflowDemandPublishedEventDataV1 } from "../../../contracts/generated/governance/demand/demand-published-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-published-event-data-v1.generated.js";
-import type { WakeflowManagedEvidenceRecordedEventDataV1 } from "../../../contracts/generated/governance/demand/managed-evidence-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_MANAGED_EVIDENCE_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/managed-evidence-recorded-event-data-v1.generated.js";
-import type { WakeflowProductDefectRemediationAuthorizedEventDataV1 } from "../../../contracts/generated/governance/demand/product-defect-remediation-authorized-event-data-v1.generated.js";
 import { WAKEFLOW_PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/product-defect-remediation-authorized-event-data-v1.generated.js";
-import type { WakeflowTargetResultRecordedEventDataV1 } from "../../../contracts/generated/governance/demand/target-result-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/target-result-recorded-event-data-v1.generated.js";
-import type { WakeflowTargetResultRecordedEventDataV2 } from "../../../contracts/generated/governance/demand/target-result-recorded-event-data-v2.generated.js";
 import { WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V2_SCHEMA } from "../../../contracts/generated/governance/demand/target-result-recorded-event-data-v2.generated.js";
-import type { WakeflowTargetTaskPlannedEventDataV1 } from "../../../contracts/generated/governance/demand/target-task-planned-event-data-v1.generated.js";
 import { WAKEFLOW_TARGET_TASK_PLANNED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/target-task-planned-event-data-v1.generated.js";
 import { WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA } from "../../../contracts/generated/governance/evidence/managed-evidence-manifest.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
@@ -120,25 +104,24 @@ interface EncodedCurrentDemandEventVersion {
   readonly data: Readonly<JsonObject>;
 }
 
-const validatePublishedV1 = createRuntimeJsonSchemaValidator<WakeflowDemandPublishedEventDataV1>(
+const validatePublishedV1 = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA,
   [WAKEFLOW_SHA256_DIGEST_SCHEMA],
 );
-const validateManagedEvidenceRecordedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowManagedEvidenceRecordedEventDataV1>(
-    WAKEFLOW_MANAGED_EVIDENCE_RECORDED_EVENT_DATA_V1_SCHEMA,
-    [
-      WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA,
-      WAKEFLOW_LOADED_ARTIFACT_TREE_MANIFEST_SCHEMA,
-      WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-    ],
-  );
-const validateCancelledV1 = createRuntimeJsonSchemaValidator<WakeflowDemandCancelledEventDataV1>(
+const validateManagedEvidenceRecordedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_MANAGED_EVIDENCE_RECORDED_EVENT_DATA_V1_SCHEMA,
+  [
+    WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA,
+    WAKEFLOW_LOADED_ARTIFACT_TREE_MANIFEST_SCHEMA,
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+  ],
+);
+const validateCancelledV1 = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_CANCELLED_EVENT_DATA_V1_SCHEMA,
 );
-const validateCompletedV1 = createRuntimeJsonSchemaValidator<WakeflowDemandCompletedEventDataV1>(
+const validateCompletedV1 = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_COMPLETED_EVENT_DATA_V1_SCHEMA,
   [
     WAKEFLOW_DEMAND_COMPLETION_SCHEMA,
@@ -152,121 +135,112 @@ const LIFECYCLE_REFERENCES = [
   WAKEFLOW_SHA256_DIGEST_SCHEMA,
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ];
-const validateEscalatedV1 = createRuntimeJsonSchemaValidator<WakeflowDemandEscalatedEventDataV1>(
+const validateEscalatedV1 = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_ESCALATED_EVENT_DATA_V1_SCHEMA,
   LIFECYCLE_REFERENCES,
 );
-const validateDecisionRecordedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowDecisionRecordedEventDataV1>(
-    WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA,
-    LIFECYCLE_REFERENCES,
-  );
-const validateContinuedV1 = createRuntimeJsonSchemaValidator<WakeflowDemandContinuedEventDataV1>(
+const validateDecisionRecordedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA,
+  LIFECYCLE_REFERENCES,
+);
+const validateContinuedV1 = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA,
   LIFECYCLE_REFERENCES,
 );
-const validateTargetTaskPlannedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowTargetTaskPlannedEventDataV1>(
-    WAKEFLOW_TARGET_TASK_PLANNED_EVENT_DATA_V1_SCHEMA,
-    [
-      WAKEFLOW_TASK_PACKAGE_SCHEMA,
-      WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-      WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-    ],
-  );
-const validateDeliveryPreparedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowDeliveryPreparedEventDataV1>(
-    WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA,
-    [
-      WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA,
-      WAKEFLOW_DELIVERY_OUTCOME_SCHEMA,
-      WAKEFLOW_DELIVERY_REARM_SCHEMA,
-      WAKEFLOW_TASK_PACKAGE_SCHEMA,
-      WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
-      WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-      WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-      WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
-    ],
-  );
-const validateDeliveryOutcomeRecordedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowDeliveryOutcomeRecordedEventDataV1>(
-    WAKEFLOW_DELIVERY_OUTCOME_RECORDED_EVENT_DATA_V1_SCHEMA,
-    [
-      WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA,
-      WAKEFLOW_DELIVERY_OUTCOME_SCHEMA,
-      WAKEFLOW_DELIVERY_REARM_SCHEMA,
-      WAKEFLOW_TASK_PACKAGE_SCHEMA,
-      WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
-      WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-      WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-      WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
-    ],
-  );
-const validateDeliveryRearmedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowDeliveryRearmedEventDataV1>(
-    WAKEFLOW_DELIVERY_REARMED_EVENT_DATA_V1_SCHEMA,
-    [
-      WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA,
-      WAKEFLOW_DELIVERY_OUTCOME_SCHEMA,
-      WAKEFLOW_DELIVERY_REARM_SCHEMA,
-      WAKEFLOW_TASK_PACKAGE_SCHEMA,
-      WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
-      WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-      WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-      WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
-    ],
-  );
-const validateTargetResultRecordedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowTargetResultRecordedEventDataV1>(
-    WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V1_SCHEMA,
-    [
-      WAKEFLOW_TARGET_RESULT_SCHEMA,
-      WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA,
-      WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA,
-      WAKEFLOW_GIT_OBJECT_ID_SCHEMA,
-      WAKEFLOW_TASK_PACKAGE_SCHEMA,
-      WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-      WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-      WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
-    ],
-  );
-const validateControllerTargetReviewDecidedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowControllerTargetReviewDecidedEventDataV1>(
-    WAKEFLOW_CONTROLLER_TARGET_REVIEW_DECIDED_EVENT_DATA_V1_SCHEMA,
-    [
-      WAKEFLOW_CONTROLLER_IMPLEMENTATION_REVIEW_DECISION_SCHEMA,
-      WAKEFLOW_CONTROLLER_TEST_REVIEW_DECISION_SCHEMA,
-      WAKEFLOW_TASK_PACKAGE_SCHEMA,
-      WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-      WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-    ],
-  );
-const validateCallbackReissuedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowCallbackReissuedEventDataV1>(
-    WAKEFLOW_CALLBACK_REISSUED_EVENT_DATA_V1_SCHEMA,
-    [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA],
-  );
-const validateProductDefectRemediationAuthorizedV1 =
-  createRuntimeJsonSchemaValidator<WakeflowProductDefectRemediationAuthorizedEventDataV1>(
-    WAKEFLOW_PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_EVENT_DATA_V1_SCHEMA,
-    [
-      WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-    ],
-  );
+const validateTargetTaskPlannedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_TARGET_TASK_PLANNED_EVENT_DATA_V1_SCHEMA,
+  [
+    WAKEFLOW_TASK_PACKAGE_SCHEMA,
+    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+  ],
+);
+const validateDeliveryPreparedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA,
+  [
+    WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA,
+    WAKEFLOW_DELIVERY_OUTCOME_SCHEMA,
+    WAKEFLOW_DELIVERY_REARM_SCHEMA,
+    WAKEFLOW_TASK_PACKAGE_SCHEMA,
+    WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
+    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+    WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
+  ],
+);
+const validateDeliveryOutcomeRecordedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_DELIVERY_OUTCOME_RECORDED_EVENT_DATA_V1_SCHEMA,
+  [
+    WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA,
+    WAKEFLOW_DELIVERY_OUTCOME_SCHEMA,
+    WAKEFLOW_DELIVERY_REARM_SCHEMA,
+    WAKEFLOW_TASK_PACKAGE_SCHEMA,
+    WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
+    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+    WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
+  ],
+);
+const validateDeliveryRearmedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_DELIVERY_REARMED_EVENT_DATA_V1_SCHEMA,
+  [
+    WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA,
+    WAKEFLOW_DELIVERY_OUTCOME_SCHEMA,
+    WAKEFLOW_DELIVERY_REARM_SCHEMA,
+    WAKEFLOW_TASK_PACKAGE_SCHEMA,
+    WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA,
+    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+    WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
+  ],
+);
+const validateTargetResultRecordedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V1_SCHEMA,
+  [
+    WAKEFLOW_TARGET_RESULT_SCHEMA,
+    WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA,
+    WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA,
+    WAKEFLOW_GIT_OBJECT_ID_SCHEMA,
+    WAKEFLOW_TASK_PACKAGE_SCHEMA,
+    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+    WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
+  ],
+);
+const validateControllerTargetReviewDecidedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_CONTROLLER_TARGET_REVIEW_DECIDED_EVENT_DATA_V1_SCHEMA,
+  [
+    WAKEFLOW_CONTROLLER_IMPLEMENTATION_REVIEW_DECISION_SCHEMA,
+    WAKEFLOW_CONTROLLER_TEST_REVIEW_DECISION_SCHEMA,
+    WAKEFLOW_TASK_PACKAGE_SCHEMA,
+    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+  ],
+);
+const validateCallbackReissuedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_CALLBACK_REISSUED_EVENT_DATA_V1_SCHEMA,
+  [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA],
+);
+const validateProductDefectRemediationAuthorizedV1 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_EVENT_DATA_V1_SCHEMA,
+  [
+    WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+  ],
+);
 
 function parsePublishedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
   const result = validatePublishedV1(value);
@@ -346,24 +320,23 @@ function parseTargetResultRecordedV1(value: Readonly<JsonValue>): Readonly<JsonV
   return parseJsonValue(result.value, "$data");
 }
 
-const validateTargetResultRecordedV2 =
-  createRuntimeJsonSchemaValidator<WakeflowTargetResultRecordedEventDataV2>(
-    WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V2_SCHEMA,
-    [
-      WAKEFLOW_TARGET_RESULT_V2_SCHEMA,
-      WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA,
-      WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_V2_SCHEMA,
-      WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA,
-      WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA,
-      WAKEFLOW_GIT_OBJECT_ID_SCHEMA,
-      WAKEFLOW_TASK_PACKAGE_SCHEMA,
-      WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
-      WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-      WAKEFLOW_SHA256_DIGEST_SCHEMA,
-      WAKEFLOW_UTC_INSTANT_SCHEMA,
-      WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
-    ],
-  );
+const validateTargetResultRecordedV2 = createRuntimeJsonSchemaValidator(
+  WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V2_SCHEMA,
+  [
+    WAKEFLOW_TARGET_RESULT_V2_SCHEMA,
+    WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA,
+    WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_V2_SCHEMA,
+    WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA,
+    WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA,
+    WAKEFLOW_GIT_OBJECT_ID_SCHEMA,
+    WAKEFLOW_TASK_PACKAGE_SCHEMA,
+    WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
+    WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+    WAKEFLOW_SHA256_DIGEST_SCHEMA,
+    WAKEFLOW_UTC_INSTANT_SCHEMA,
+    WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
+  ],
+);
 
 function parseTargetResultRecordedV2(value: Readonly<JsonValue>): Readonly<JsonValue> {
   const result = validateTargetResultRecordedV2(value);

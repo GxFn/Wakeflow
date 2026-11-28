@@ -212,7 +212,7 @@ test("Schema catalog uses strict source semantics and closed references", async 
       "utf8",
     );
     const restoreCall = generated.match(
-      /export const WAKEFLOW_TEST_PROTO_SCHEMA = restoreGeneratedSchema\((.+)\);/u,
+      /export const WAKEFLOW_TEST_PROTO_SCHEMA = restoreGeneratedSchema\((.+)\) as RuntimeJsonSchema<WakeflowPrototypeRecord>;/u,
     );
     if (restoreCall?.[1] === undefined) {
       throw new Error("Expected serialized runtime Schema restore call.");
@@ -313,6 +313,103 @@ test("Schema check cannot use the committed generated directory as scratch", asy
         error instanceof SchemaCodegenError && error.code === "wakeflow-schema-output-scope",
     );
     equal(readFileSync(generated, "utf8"), before);
+  } finally {
+    rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("lexical brands are inferred from the canonical patterns on the copy handed to the type generator; the runtime Schema stays the source JSON（L22）", async () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "wakeflow-schema-brands-"));
+  const schemas = path.join(fixtureRoot, "src/contracts/schemas");
+  mkdirSync(path.join(schemas, "foundation"), { recursive: true });
+  for (const name of ["uuid-v4", "sha256-digest", "utc-instant"]) {
+    const relative = `foundation/${name}.schema.json`;
+    writeFileSync(
+      path.join(schemas, relative),
+      readFileSync(path.join(repoRoot, "src/contracts/schemas", relative)),
+    );
+  }
+  const v4 = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+  const probeText = `${JSON.stringify(
+    {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      $id: "urn:wakeflow:test:lexical-probe",
+      title: "WakeflowLexicalProbe",
+      "x-wakeflow-runtime-export": "WAKEFLOW_LEXICAL_PROBE_SCHEMA",
+      type: "object",
+      additionalProperties: false,
+      required: ["demandId", "sessionId", "recordId", "digest", "at", "anyVersion"],
+      properties: {
+        demandId: { $ref: "#/$defs/demandId" },
+        sessionId: { oneOf: [{ type: "null" }, { type: "string", pattern: `^local_${v4}$` }] },
+        recordId: { type: "string", pattern: `^${v4}$` },
+        digest: { $ref: "urn:wakeflow:foundation:crypto:sha256-digest:v1" },
+        at: { $ref: "urn:wakeflow:foundation:time:utc-instant:v1" },
+        anyVersion: {
+          type: "string",
+          pattern: "^local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        },
+      },
+      $defs: { demandId: { type: "string", pattern: `^demand_${v4}$` } },
+    },
+    null,
+    2,
+  )}\n`;
+  writeFileSync(path.join(schemas, "lexical-probe.schema.json"), probeText);
+  try {
+    await buildSchemaTypes(fixtureRoot);
+    const generated = readFileSync(
+      path.join(fixtureRoot, "src/contracts/generated/lexical-probe.generated.ts"),
+      "utf8",
+    );
+    match(
+      generated,
+      /^import type \{ Sha256Digest as WakeflowBrandSha256Digest \} from "\.\.\/\.\.\/foundation\/crypto\/sha256\.js";$/mu,
+    );
+    match(
+      generated,
+      /^import type \{ PrefixedUuidV4 as WakeflowBrandPrefixedUuidV4, UuidV4 as WakeflowBrandUuidV4 \} from "\.\.\/\.\.\/foundation\/identity\/uuid-v4\.js";$/mu,
+    );
+    match(generated, /^export type DemandId = WakeflowBrandPrefixedUuidV4<"demand">$/mu);
+    match(generated, /^sessionId: \(null \| WakeflowBrandPrefixedUuidV4<"local">\)$/mu);
+    match(generated, /^recordId: WakeflowBrandUuidV4$/mu);
+    match(generated, /^export type WakeflowSha256DigestText = WakeflowBrandSha256Digest$/mu);
+    // 时刻（日历）说不全，不推断；不是 v4 的 UUID 形状不是规范规则，留成 string。
+    match(generated, /^export type WakeflowUtcInstantText = string$/mu);
+    match(generated, /^anyVersion: string$/mu);
+    const restore = generated.match(
+      /^export const WAKEFLOW_LEXICAL_PROBE_SCHEMA = restoreGeneratedSchema\((.+)\) as RuntimeJsonSchema<WakeflowLexicalProbe>;$/mu,
+    );
+    if (restore?.[1] === undefined) throw new Error("Expected the typed runtime Schema export.");
+    equal(JSON.parse(restore[1]), JSON.stringify(JSON.parse(probeText)));
+    equal(generated.includes("tsType"), false);
+
+    const uuidGenerated = readFileSync(
+      path.join(fixtureRoot, "src/contracts/generated/foundation/uuid-v4.generated.ts"),
+      "utf8",
+    );
+    equal(
+      uuidGenerated.includes(`UUID_V4_PATTERN_SOURCE = ${JSON.stringify(`^${v4}$`)} as const;`),
+      true,
+    );
+
+    // 品牌落在节点自己的类型上：带品牌 pattern 的节点不是 `type: "string"`（这里类型写在外层，严格
+    // 模式的 Ajv 认，生成器却给不了这个节点品牌）就让构建失败，不静默留成 string。
+    writeFileSync(
+      path.join(schemas, "lexical-probe.schema.json"),
+      `${JSON.stringify({
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        $id: "urn:wakeflow:test:lexical-probe",
+        title: "WakeflowLexicalProbe",
+        type: "object",
+        properties: { demandId: { type: "string", allOf: [{ pattern: `^demand_${v4}$` }] } },
+      })}\n`,
+    );
+    await rejects(
+      buildSchemaTypes(fixtureRoot),
+      (error: unknown) =>
+        error instanceof SchemaCodegenError && error.code === "wakeflow-schema-brand",
+    );
   } finally {
     rmSync(fixtureRoot, { recursive: true, force: true });
   }

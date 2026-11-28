@@ -2,7 +2,6 @@ import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../../contracts/gener
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA } from "../../../contracts/generated/governance/demand/demand-aggregate-state.generated.js";
-import type { WakeflowDemandEventSourcingSnapshot as SnapshotWire } from "../../../contracts/generated/governance/demand/demand-event-sourcing-snapshot.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-snapshot.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
@@ -96,7 +95,7 @@ const fail: Fail<DemandEventSourcingSnapshotErrorReason> = failWith(
   DemandEventSourcingSnapshotError,
 );
 
-const validateWire = createRuntimeJsonSchemaValidator<SnapshotWire>(
+const validateWire = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_EVENT_SOURCING_SNAPSHOT_SCHEMA,
   [
     WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA,

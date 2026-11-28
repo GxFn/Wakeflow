@@ -5,29 +5,17 @@ import { isPrivateDirectory } from "../../foundation/filesystem/private-node-pol
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "../../foundation/filesystem/rooted-resource-parent-handle.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
-import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../../foundation/resource/resource-processing-contract.js";
 import { deriveManagedEvidencePublicationRecordTreePlan, } from "../demand/managed-evidence/managed-evidence-publication-transaction.js";
-import { ManagedEvidencePublicationTransactionStoreError, requireCurrentManagedEvidencePublicationTransaction, } from "../demand/managed-evidence/managed-evidence-publication-transaction-store.js";
+import { requireCurrentManagedEvidencePublicationTransaction, } from "../demand/managed-evidence/managed-evidence-publication-transaction-store.js";
 import { createManagedEvidenceRecordResourceDeclaration } from "../evidence/managed-evidence-resource-catalog.js";
 export class ManagedEvidencePublicationRecordPublisherError extends ModuleError {
     static code = "wakeflow-managed-evidence-publication-record-publisher";
 }
 const fail = failWith(ManagedEvidencePublicationRecordPublisherError);
-function mapStoreError(error) {
-    if (error.reason === "root-scope")
-        fail("root-scope", "$demandRoot");
-    fail("journal", "$journal");
-}
-async function requireJournal(root, transaction, signal, expectedNode) {
-    try {
-        return await requireCurrentManagedEvidencePublicationTransaction(root, transaction, expectedNode, signal === undefined ? undefined : { signal });
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-            mapStoreError(error);
-        }
-        throw error;
-    }
+/** journal 的失败原样上抛：Settlement 把它与发布的其他失败一起报成 final（读回时是 commit-uncertain）。 */
+function requireJournal(root, transaction, signal, expectedNode) {
+    return requireCurrentManagedEvidencePublicationTransaction(root, transaction, expectedNode, signal === undefined ? undefined : { signal });
 }
 async function nodeOrNull(root, resourcePath) {
     try {
@@ -94,15 +82,7 @@ async function syncFinalParent(root, plan) {
 }
 function admitFinalPublish(transaction) {
     const declaration = createManagedEvidenceRecordResourceDeclaration(transaction.manifest.demandId, transaction.manifest.evidenceId);
-    try {
-        admitWakeflowResourceOperation(declaration.processing, "tree-publish-or-move");
-    }
-    catch (error) {
-        if (error instanceof WakeflowResourceProcessingContractError) {
-            fail("operation-failure", "$catalog", error);
-        }
-        throw error;
-    }
+    admitWakeflowResourceOperation(declaration.processing, "tree-publish-or-move");
 }
 function mapPublicationError(error) {
     if (error.reason === "destination-exists") {
@@ -149,8 +129,8 @@ async function concurrentFinalAfter(error, root, transaction, plan, journalNode)
     return null;
 }
 /**
- * 发布之后把 final 读回来并复核日志：rename 已经发生，这里的任何核对失败都不能说"没发布"，一律是
- * commit-uncertain。
+ * 发布之后把 final 读回来并复核日志：rename 已经发生，这里的任何核对失败（本模块的，或 journal 等
+ * 下面任何模块的）都不能说"没发布"，一律是 commit-uncertain。
  */
 async function readPublishedFinal(root, transaction, plan, journalNode) {
     try {
@@ -162,9 +142,8 @@ async function readPublishedFinal(root, transaction, plan, journalNode) {
         return finalRecord;
     }
     catch (error) {
-        if (error instanceof ManagedEvidencePublicationRecordPublisherError) {
+        if (error instanceof ModuleError)
             fail("commit-uncertain", "$final", error);
-        }
         throw error;
     }
 }

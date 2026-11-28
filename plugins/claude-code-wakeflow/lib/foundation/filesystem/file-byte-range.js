@@ -5,7 +5,7 @@ import { MAX_SAFE_BYTE_COUNT } from "../numeric/byte-count.js";
  *
  * 错误只暴露分类与结构路径，不回显偏移量、长度或结束位置。
  */
-export class FileByteRangeError extends ModuleError {
+class FileByteRangeError extends ModuleError {
     static code = "wakeflow-file-byte-range";
 }
 function normalizeErrorPath(value, fallback) {

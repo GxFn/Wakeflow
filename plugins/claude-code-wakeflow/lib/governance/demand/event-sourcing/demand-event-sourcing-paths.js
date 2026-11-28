@@ -1,8 +1,8 @@
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
-import { parseUuidV4, UuidV4Error } from "../../../foundation/identity/uuid-v4.js";
-import { DemandEventStreamPositionError, parseDemandEventCommitSequence, } from "../../../contracts/identity/demand-event-stream-position.js";
+import { parseUuidV4 } from "../../../foundation/identity/uuid-v4.js";
+import { parseDemandEventCommitSequence, } from "../../../contracts/identity/demand-event-stream-position.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：本地文件事件存储的路径词汇。
  *
@@ -41,15 +41,7 @@ function parseAppendOwnerToken(value) {
         uuid === undefined) {
         fail("append-owner-token", "$ownerToken");
     }
-    try {
-        parseUuidV4(uuid, "$ownerToken");
-    }
-    catch (error) {
-        if (error instanceof UuidV4Error) {
-            fail("append-owner-token", "$ownerToken", error);
-        }
-        throw error;
-    }
+    parseUuidV4(uuid, "$ownerToken");
     return Object.freeze({ pid, threadId, uuid, token: value });
 }
 /** `commitSequence`对应的固定宽度文件名。 */
@@ -64,16 +56,7 @@ export function parseDemandEventStreamCommitFileName(value) {
     const sequenceText = COMMIT_FILE_PATTERN.exec(value)?.groups?.sequence;
     if (sequenceText === undefined)
         fail("commit-file-name", "$fileName");
-    let commitSequence;
-    try {
-        commitSequence = parseDemandEventCommitSequence(Number(sequenceText), "$fileName");
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamPositionError) {
-            fail("commit-file-name", "$fileName", error);
-        }
-        throw error;
-    }
+    const commitSequence = parseDemandEventCommitSequence(Number(sequenceText), "$fileName");
     if (formatDemandEventStreamCommitFileName(commitSequence) !== value) {
         fail("commit-file-name", "$fileName");
     }
@@ -86,16 +69,7 @@ export function demandEventStreamCommitRef(sequence) {
 /** 一次追加尝试所使用的私有、非权威候选资源引用。 */
 export function demandEventAppendCandidateRef(sequence, commitId, ownerToken) {
     const admittedSequence = parseDemandEventCommitSequence(sequence);
-    let admittedCommitId;
-    try {
-        admittedCommitId = parseWakeflowDurableIdOfKind(commitId, "demand-event-commit", "$commitId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("commit-identity", "$commitId", error);
-        }
-        throw error;
-    }
+    const admittedCommitId = parseWakeflowDurableIdOfKind(commitId, "demand-event-commit", "$commitId");
     const owner = parseAppendOwnerToken(ownerToken);
     return parsePortableResourcePath(`${DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF}/${String(admittedSequence).padStart(16, "0")}__${admittedCommitId}__${owner.token}.json`);
 }
@@ -116,22 +90,9 @@ export function parseDemandEventAppendCandidateFileName(value) {
         groups.token === undefined) {
         fail("append-candidate-file-name", "$fileName");
     }
-    let commitId;
-    let commitSequence;
-    let owner;
-    try {
-        commitId = parseWakeflowDurableIdOfKind(groups.commitId, "demand-event-commit");
-        commitSequence = parseDemandEventCommitSequence(Number(groups.sequence));
-        owner = parseAppendOwnerToken(`${groups.pid}-${groups.threadId}-${groups.token}`);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError ||
-            error instanceof DemandEventStreamPositionError ||
-            error instanceof DemandEventSourcingPathError) {
-            fail("append-candidate-file-name", "$fileName", error);
-        }
-        throw error;
-    }
+    const commitId = parseWakeflowDurableIdOfKind(groups.commitId, "demand-event-commit", "$fileName");
+    const commitSequence = parseDemandEventCommitSequence(Number(groups.sequence), "$fileName");
+    const owner = parseAppendOwnerToken(`${groups.pid}-${groups.threadId}-${groups.token}`);
     const canonical = `${String(commitSequence).padStart(16, "0")}__${commitId}__${owner.token}.json`;
     if (canonical !== value)
         fail("append-candidate-file-name", "$fileName");

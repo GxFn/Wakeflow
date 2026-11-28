@@ -1,8 +1,8 @@
 import { WAKEFLOW_HOST_IDS, } from "../contracts/vocabulary/wakeflow-host-id.js";
 import { WAKEFLOW_WORKSPACE_HOST_WORKTREE_LAUNCHES, } from "../contracts/vocabulary/wakeflow-host-worktree-launch.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../foundation/data/passive-own-data.js";
+import { parsePlainRecord } from "../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../foundation/error/module-error.js";
-import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath, splitPortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
 /**
  * Wakeflow Workspace：会改变资源矩阵形状的宿主静态画像。
  *
@@ -42,7 +42,7 @@ export function wakeflowWorkspaceHostLocatorProvider(profile) {
     }
 }
 /** Host Resource Profile 准入失败的稳定、脱敏错误。 */
-export class WakeflowWorkspaceHostResourceProfileError extends ModuleError {
+class WakeflowWorkspaceHostResourceProfileError extends ModuleError {
     static code = "wakeflow-workspace-host-resource-profile";
 }
 const fail = failWith(WakeflowWorkspaceHostResourceProfileError);
@@ -87,16 +87,6 @@ function assertExactFields(record, allowed, path) {
     if (unknown !== undefined)
         fail("shape", propertyPath(path, unknown));
 }
-function plainRecord(value, path) {
-    try {
-        return parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", error.path, error);
-        throw error;
-    }
-}
 function parseHostId(value) {
     if (typeof value !== "string" || !HOST_ID_SET.has(value)) {
         fail("host", "$/hostId");
@@ -104,43 +94,26 @@ function parseHostId(value) {
     return value;
 }
 function parseComponent(value, path) {
-    try {
-        const resourcePath = parsePortableResourcePath(value, path);
-        if (splitPortableResourcePath(resourcePath, path).length !== 1) {
-            fail("component", path);
-        }
-        return resourcePath;
+    const resourcePath = parsePortableResourcePath(value, path);
+    if (splitPortableResourcePath(resourcePath, path).length !== 1) {
+        fail("component", path);
     }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("component", path, error);
-        throw error;
-    }
-}
-function parseResourcePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("path", path, error);
-        throw error;
-    }
+    return resourcePath;
 }
 function parseSettingsIntegration(value) {
     if (value === null)
         return null;
-    const record = plainRecord(value, "$/surfaces/settingsIntegration");
+    const record = parsePlainRecord(value, "$/surfaces/settingsIntegration");
     assertExactFields(record, SETTINGS_INTEGRATION_FIELDS, "$/surfaces/settingsIntegration");
     return Object.freeze({
-        portablePath: parseResourcePath(record.portablePath, "$/surfaces/settingsIntegration/portablePath"),
-        localPath: parseResourcePath(record.localPath, "$/surfaces/settingsIntegration/localPath"),
+        portablePath: parsePortableResourcePath(record.portablePath, "$/surfaces/settingsIntegration/portablePath"),
+        localPath: parsePortableResourcePath(record.localPath, "$/surfaces/settingsIntegration/localPath"),
     });
 }
 function parseStatuslineAsset(value) {
     if (value === null)
         return null;
-    const record = plainRecord(value, "$/surfaces/statuslineAsset");
+    const record = parsePlainRecord(value, "$/surfaces/statuslineAsset");
     assertExactFields(record, STATUSLINE_ASSET_FIELDS, "$/surfaces/statuslineAsset");
     return Object.freeze({
         fileName: parseComponent(record.fileName, "$/surfaces/statuslineAsset/fileName"),
@@ -149,14 +122,14 @@ function parseStatuslineAsset(value) {
 function parseHelperAsset(value) {
     if (value === null)
         return null;
-    const record = plainRecord(value, "$/surfaces/helperAsset");
+    const record = parsePlainRecord(value, "$/surfaces/helperAsset");
     assertExactFields(record, STATUSLINE_ASSET_FIELDS, "$/surfaces/helperAsset");
     return Object.freeze({
         fileName: parseComponent(record.fileName, "$/surfaces/helperAsset/fileName"),
     });
 }
 function parseWorktreeTemplate(value) {
-    const record = plainRecord(value, "$/surfaces/worktree");
+    const record = parsePlainRecord(value, "$/surfaces/worktree");
     assertExactFields(record, WORKTREE_FIELDS, "$/surfaces/worktree");
     const { launch, attachedDirectories } = record;
     if (typeof launch !== "string" || !WORKTREE_LAUNCH_SET.has(launch)) {
@@ -177,7 +150,7 @@ function surfaceBoolean(value, name) {
     return value;
 }
 function parseSurfaces(value) {
-    const record = plainRecord(value, "$/surfaces");
+    const record = parsePlainRecord(value, "$/surfaces");
     assertExactFields(record, SURFACE_FIELDS, "$/surfaces");
     const settingsIntegration = parseSettingsIntegration(record.settingsIntegration);
     const statuslineAsset = parseStatuslineAsset(record.statuslineAsset);
@@ -220,7 +193,7 @@ function launchValue(value, path) {
     return value;
 }
 function parseLaunchTemplate(value) {
-    const record = plainRecord(value, "$/launch");
+    const record = parsePlainRecord(value, "$/launch");
     if (record.kind === "project-thread") {
         assertExactFields(record, THREAD_LAUNCH_FIELDS, "$/launch");
         return Object.freeze({ kind: "project-thread" });
@@ -247,7 +220,7 @@ function parseLaunchTemplate(value) {
 }
 /** 把任意输入准入为解除别名、递归冻结的宿主资源画像。 */
 export function parseWakeflowWorkspaceHostResourceProfile(value) {
-    const record = plainRecord(value, "$");
+    const record = parsePlainRecord(value, "$");
     assertExactFields(record, PROFILE_FIELDS, "$");
     if (record.kind !== WAKEFLOW_WORKSPACE_HOST_RESOURCE_PROFILE_KIND) {
         fail("shape", "$/kind");

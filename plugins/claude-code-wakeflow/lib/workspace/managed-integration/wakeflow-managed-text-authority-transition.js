@@ -1,7 +1,7 @@
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
-import { inspectWakeflowManagedTextEnvelope, recomposeWakeflowManagedTextEnvelope, WakeflowManagedTextEnvelopeError, } from "./wakeflow-managed-text-envelope.js";
+import { inspectWakeflowManagedTextEnvelope, recomposeWakeflowManagedTextEnvelope, } from "./wakeflow-managed-text-envelope.js";
 /** Managed Text 权威转换失败的稳定、脱敏错误。 */
 export class WakeflowManagedTextAuthorityTransitionError extends ModuleError {
     static code = "wakeflow-managed-text-authority-transition";
@@ -19,17 +19,6 @@ function withBodyDigest(target, path) {
     }
     return Object.freeze({ target, bodyDigest });
 }
-function inspectSource(value) {
-    try {
-        return inspectWakeflowManagedTextEnvelope(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowManagedTextEnvelopeError) {
-            fail("envelope", "$source", error);
-        }
-        throw error;
-    }
-}
 function sameManagedBody(envelope, target) {
     return (envelope.kind === "managed" &&
         envelope.bodyDigest === target.bodyDigest &&
@@ -41,7 +30,7 @@ function sameManagedBody(envelope, target) {
 export function planWakeflowManagedTextAuthorityTransition(sourceValue, requestValue) {
     const desired = withBodyDigest(requestValue.desiredTarget, "$request.desiredTarget");
     const currentTargets = requestValue.currentTargets.map((target, index) => withBodyDigest(target, `$request.currentTargets/${index}`));
-    const sourceEnvelope = inspectSource(sourceValue);
+    const sourceEnvelope = inspectWakeflowManagedTextEnvelope(sourceValue);
     if (sourceEnvelope.kind === "managed" &&
         (sourceEnvelope.component !== desired.target.component ||
             sourceEnvelope.owner !== desired.target.owner)) {
@@ -59,16 +48,7 @@ export function planWakeflowManagedTextAuthorityTransition(sourceValue, requestV
         if (!admitted)
             fail("unadmitted-source", "$source");
     }
-    let target;
-    try {
-        target = recomposeWakeflowManagedTextEnvelope(sourceValue, desired.target);
-    }
-    catch (error) {
-        if (error instanceof WakeflowManagedTextEnvelopeError) {
-            fail("envelope", "$source", error);
-        }
-        throw error;
-    }
+    const target = recomposeWakeflowManagedTextEnvelope(sourceValue, desired.target);
     if (target.disposition === "current")
         fail("envelope", "$source");
     return Object.freeze({

@@ -21,7 +21,7 @@
  */
 export { prepareDeliveryInDemandAggregateState, rearmDeliveryInDemandAggregateState, recordDeliveryOutcomeInDemandAggregateState, } from "./demand-aggregate-state-delivery.js";
 export { cancelDemandAggregateState, completeDemandAggregateState, continueDemandAggregateState, escalateDemandAggregateState, historicalTestTargetIdsAtContinuation, planTargetTaskInDemandAggregateState, REPLACEABLE_PHASES, recordDecisionInDemandAggregateState, recordManagedEvidenceInDemandAggregateState, } from "./demand-aggregate-state-lifecycle.js";
-export { currentTestTargetsOf, DemandAggregateStateError } from "./demand-aggregate-state-model.js";
+export { currentTestTargetsOf } from "./demand-aggregate-state-model.js";
 export { recordTargetResultInDemandAggregateState, reissueCallbackInDemandAggregateState, } from "./demand-aggregate-state-result.js";
 export { authorizeProductDefectRemediationInDemandAggregateState, decideTargetResultReviewInDemandAggregateState, } from "./demand-aggregate-state-review.js";
 export { computeDemandAggregateStateDigest, createInitialDemandAggregateState, parseDemandAggregateState, } from "./demand-aggregate-state-wire.js";

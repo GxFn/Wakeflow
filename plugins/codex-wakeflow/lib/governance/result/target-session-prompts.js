@@ -1,4 +1,5 @@
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 /**
  * Wakeflow Governance / Result：目标会话里的越级 prompt 的观察（open-items H13，1.4 第 4 段）。
  *
@@ -22,33 +23,16 @@ export const TARGET_SESSION_PROMPT_UNOBSERVED_REASONS = Object.freeze([
 /** 任务包之外的 prompt 至多列出这么多个时刻（最早的那些）；条数照实给。 */
 export const TARGET_SESSION_OUTSIDE_PROMPT_TIMES_MAXIMUM = 16;
 const COUNT_MAXIMUM = 16_384;
-export class TargetSessionPromptObservationError extends Error {
-    name = "TargetSessionPromptObservationError";
-    path;
-    constructor(path, options) {
-        super("Target session prompt observation is invalid.", options);
-        this.path = path;
-    }
+class TargetSessionPromptObservationError extends ModuleError {
+    static code = "wakeflow-target-session-prompt-observation";
 }
-function fail(path, cause) {
-    throw new TargetSessionPromptObservationError(path, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(TargetSessionPromptObservationError);
 function count(value, path) {
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
-        fail(path);
+        fail("input", path);
     if (value > COUNT_MAXIMUM)
-        fail(path);
+        fail("input", path);
     return value;
-}
-function instant(value, path) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail(path, error);
-        throw error;
-    }
 }
 const FIELDS = Object.freeze([
     "from",
@@ -62,25 +46,25 @@ const FIELDS = Object.freeze([
 ]);
 function plainRecord(value, path) {
     if (typeof value !== "object" || value === null || Array.isArray(value))
-        fail(path);
+        fail("input", path);
     const record = value;
     const keys = Object.keys(record).sort();
     if (keys.length !== FIELDS.length || keys.some((key, index) => key !== FIELDS[index])) {
-        fail(path);
+        fail("input", path);
     }
     return record;
 }
 function unobservedReason(value, path) {
     if (typeof value !== "string" ||
         !TARGET_SESSION_PROMPT_UNOBSERVED_REASONS.includes(value)) {
-        fail(path);
+        fail("input", path);
     }
     return value;
 }
 /** 严格解析：成员齐全、计数与时刻合法，并且两种状态各自自洽。 */
 export function parseTargetSessionPromptObservation(value, path = "$sessionPrompts") {
     const record = plainRecord(value, path);
-    const until = instant(record.until, `${path}/until`);
+    const until = parseUtcInstant(record.until, `${path}/until`);
     if (record.status === "unobserved") {
         const reason = unobservedReason(record.reason, `${path}/reason`);
         const empty = record.from === null &&
@@ -90,19 +74,19 @@ export function parseTargetSessionPromptObservation(value, path = "$sessionPromp
             Array.isArray(record.outsideAt) &&
             record.outsideAt.length === 0;
         if (!empty)
-            fail(path);
+            fail("input", path);
         return unobservedTargetSessionPrompts(reason, until);
     }
     if (record.status !== "observed" || record.reason !== null)
-        fail(`${path}/status`);
-    const from = instant(record.from, `${path}/from`);
+        fail("input", `${path}/status`);
+    const from = parseUtcInstant(record.from, `${path}/from`);
     const outsidePrompts = count(record.outsidePrompts, `${path}/outsidePrompts`);
     if (!Array.isArray(record.outsideAt))
-        fail(`${path}/outsideAt`);
-    const outsideAt = record.outsideAt.map((entry, index) => instant(entry, `${path}/outsideAt/${index}`));
+        fail("input", `${path}/outsideAt`);
+    const outsideAt = record.outsideAt.map((entry, index) => parseUtcInstant(entry, `${path}/outsideAt/${index}`));
     const expected = Math.min(outsidePrompts, TARGET_SESSION_OUTSIDE_PROMPT_TIMES_MAXIMUM);
     if (outsideAt.length !== expected || Date.parse(from) > Date.parse(until))
-        fail(path);
+        fail("input", path);
     return Object.freeze({
         status: "observed",
         reason: null,

@@ -6,8 +6,7 @@ import { failDemandEventSourcingPublication as fail, } from "./demand-event-sour
  *
  * 认领是一次带期望节点的整文件 CAS 替换，没有集合锁与日志：前序必须是计划里
  * 记录的 `pending` 摘要；已经以同一 Demand 认领过的状态直接视为当前，恢复只需
- * 重跑同一认领。内核错误在这里收敛为发布错误词汇，保持 publicationAuthority 的
- * 分类不变。
+ * 重跑同一认领。内核错误在这里收敛为发布错误词汇：发布出口按这些原因决定公开码。
  */
 function mapBoardError(error, path) {
     if (error instanceof WakeflowError) {

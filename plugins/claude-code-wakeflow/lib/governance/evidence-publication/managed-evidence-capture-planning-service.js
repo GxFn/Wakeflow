@@ -2,7 +2,7 @@ import pLimit from "p-limit";
 import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import { inspectLoadedArtifactTree, LoadedArtifactTreeIdentityError, validateLoadedArtifactTreeManifest, } from "../../foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { ownString } from "../../foundation/data/own-string.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { sameFileNodeIdentity, } from "../../foundation/filesystem/file-node-snapshot.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
@@ -15,63 +15,41 @@ import { readHostHookObservationRecord } from "../../kernel/hook-observations.js
 import { deriveDurableId } from "../../kernel/ids.js";
 import { scanPrivacy, scanPrivacyText } from "../../kernel/privacy-scan.js";
 import { assertDemandOperationConfigCurrent, closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, openDemandOperationAuthorityContext, } from "../demand/demand-operation-authority-context.js";
-import { DemandEventSourcingRootAuthorityError, loadDemandEventSourcingRootAuthority, } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
+import { loadDemandEventSourcingRootAuthority } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
-import { createManagedEvidenceCapturePlan, ManagedEvidenceCapturePlanError, } from "../evidence/managed-evidence-capture-plan.js";
+import { createManagedEvidenceCapturePlan, } from "../evidence/managed-evidence-capture-plan.js";
 import { managedEvidenceCommitObservationOf, observeConfiguredRepositoryCommit, } from "../evidence/managed-evidence-commit-observation.js";
 import { ManagedEvidenceConfiguredSourceRootError, openConfiguredManagedEvidenceSourceRoot, } from "../evidence/managed-evidence-configured-source-root.js";
 import { createManagedEvidenceManifest, MANAGED_EVIDENCE_PAYLOAD_LIMITS, ManagedEvidenceManifestError, } from "../evidence/managed-evidence-manifest.js";
 import { encodeManagedEvidenceSourceProjection } from "../evidence/managed-evidence-source-projection.js";
 import { assertManagedEvidenceKindMatchesSource, ManagedEvidenceSourceSelectionError, managedEvidenceSourceKey, parseManagedEvidenceSourceSelection, } from "../evidence/managed-evidence-source-selection.js";
-const ERROR_MESSAGES = {
-    input: "Managed evidence capture planning input is invalid.",
-    config: "Managed evidence capture planning Config is invalid.",
-    demand: "Managed evidence capture planning Demand authority is invalid.",
-    "source-root": "Managed evidence capture planning source root is invalid.",
-    source: "Managed evidence capture planning source is unavailable or unsafe.",
-    "source-type": "Managed evidence capture planning source type is inconsistent.",
-    "source-changed": "Managed evidence capture planning source changed during observation.",
-    kind: "Managed evidence capture planning kind does not match its source.",
-    capacity: "Managed evidence capture planning source exceeds its capacity.",
-    time: "Managed evidence capture planning capture time failed.",
-    manifest: "Managed evidence capture planning manifest is invalid.",
-    "operation-failure": "Managed evidence capture planning failed.",
-};
-export class ManagedEvidenceCapturePlanningServiceError extends Error {
-    name = "ManagedEvidenceCapturePlanningServiceError";
-    code = "wakeflow-managed-evidence-capture-planning-service";
-    reason;
-    causeCode;
-    causeReason;
-    constructor(reason, causeCode = null, causeReason = null, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.causeCode = causeCode;
-        this.causeReason = causeReason;
-    }
+export class ManagedEvidenceCapturePlanningServiceError extends ModuleError {
+    static code = "wakeflow-managed-evidence-capture-planning-service";
 }
 const CONTENT_CLASSIFICATION_CONCURRENCY = 4;
 const MAXIMUM_FILE_BYTES = parseByteCount(MANAGED_EVIDENCE_PAYLOAD_LIMITS.maxFileBytes);
 const CAPTURED_FILE_REF = parsePortableResourcePath("content");
 const BLOCKER_LIMIT = 16;
-function fail(reason, cause) {
-    throw new ManagedEvidenceCapturePlanningServiceError(reason, ownString(cause, "code"), ownString(cause, "reason"), cause === undefined ? undefined : { cause });
-}
+const fail = failWith(ManagedEvidenceCapturePlanningServiceError);
 /**
  * 选择里 kind 与来源种类不配（例如文件来源配 `transcript`）单独报 `kind`，与观察到的 hook 记录
  * 不带 transcript 同一原因，调用方据此改 kind 而不是猜整份选择（gate-log §13.134，收 §13.133 G12）。
  * 闭集之外的 kind 不是"不配"而是选择本身坏了，仍报 `input`：解析器对两者都给 `kind`，
  * 但只有在选择已通过普通记录准入之后才会走到 kind 检查，所以这里读 `kind` 字段是安全的。
+ * 选择解析是纯计算：它下面任何值解析的失败都是 `input`。
  */
 function parseSelection(value) {
     try {
         return parseManagedEvidenceSourceSelection(value);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceSourceSelectionError) {
-            const mismatch = error.reason === "kind" && isEvidenceKind(value.kind);
-            fail(mismatch ? "kind" : "input", error);
+        if (error instanceof ManagedEvidenceSourceSelectionError &&
+            error.reason === "kind" &&
+            isEvidenceKind(value.kind)) {
+            fail("kind", "$selection", error);
         }
+        if (error instanceof ModuleError)
+            fail("input", "$selection", error);
         throw error;
     }
 }
@@ -79,12 +57,13 @@ function rethrowPlanningError(error) {
     if (error instanceof ManagedEvidenceCapturePlanningServiceError)
         throw error;
     if (error instanceof DemandOperationAuthorityContextError) {
-        if (error.reason === "config" || error.reason === "stale-config")
-            fail("config", error);
-        fail("demand", error);
+        if (error.reason === "config" || error.reason === "stale-config") {
+            fail("config", "$config", error);
+        }
+        fail("demand", "$demand", error);
     }
     if (error instanceof RootedDirectoryError)
-        fail("source-root", error);
+        fail("source-root", "$sourceRoot", error);
     if (error instanceof StableFileReadError)
         mapStableFileError(error);
     if (error instanceof LoadedArtifactTreeIdentityError)
@@ -100,20 +79,20 @@ async function readKernelSource(read, signal) {
         if (error instanceof WakeflowError) {
             if (signal?.aborted === true)
                 throw new OperationAbortedError({ cause: error });
-            fail("source", error);
+            fail("source", "$source", error);
         }
         throw error;
     }
 }
 function mapStableFileError(error) {
     if (error.reason === "too-large")
-        fail("capacity", error);
+        fail("capacity", "$source", error);
     if (error.reason === "source-changed" || error.reason === "expectation-changed") {
-        fail("source-changed", error);
+        fail("source-changed", "$source", error);
     }
     if (error.reason === "not-file")
-        fail("source-type", error);
-    fail("source", error);
+        fail("source-type", "$source", error);
+    fail("source", "$source", error);
 }
 function mapArtifactError(error) {
     if (error.reason === "entry-limit" ||
@@ -122,11 +101,11 @@ function mapArtifactError(error) {
         error.reason === "file-bytes" ||
         error.reason === "total-bytes" ||
         error.reason === "ref-bytes") {
-        fail("capacity", error);
+        fail("capacity", "$source", error);
     }
     if (error.reason === "source-changed")
-        fail("source-changed", error);
-    fail("source", error);
+        fail("source-changed", "$source", error);
+    fail("source", "$source", error);
 }
 /**
  * Every decodable member is scanned, including opaque text; findings retain source lines.
@@ -237,19 +216,19 @@ async function openSelectedTreeRoot(sourceRoot, source, expectedNode) {
     }
     catch (error) {
         if (error instanceof RootedDirectoryError)
-            fail("source", error);
+            fail("source", "$source", error);
         throw error;
     }
     if (observation.node.kind !== "directory" ||
         !sameFileNodeIdentity(observation.node, expectedNode)) {
-        fail("source-type");
+        fail("source-type", "$source");
     }
     let treeRoot;
     try {
         treeRoot = await RootedDirectory.open(observation.physicalPath, "$source");
         const current = await treeRoot.assertCurrent("$source");
         if (!sameFileNodeIdentity(expectedNode, current))
-            fail("source-changed");
+            fail("source-changed", "$source");
         return treeRoot;
     }
     catch (error) {
@@ -264,7 +243,7 @@ async function openSelectedTreeRoot(sourceRoot, source, expectedNode) {
         if (error instanceof ManagedEvidenceCapturePlanningServiceError)
             throw error;
         if (error instanceof RootedDirectoryError)
-            fail("source", error);
+            fail("source", "$source", error);
         throw error;
     }
 }
@@ -297,7 +276,7 @@ async function classifyTreeFiles(treeRoot, identity, signal) {
             throw error;
         }
         if (Number(read.byteCount) !== file.bytes || read.digest !== file.digest) {
-            fail("source-changed");
+            fail("source-changed", "$source");
         }
         return Object.freeze({
             ref: file.ref,
@@ -319,7 +298,7 @@ async function captureTree(sourceRoot, source, expectedNode, signal) {
         const review = await classifyTreeFiles(treeRoot, first, signal);
         const current = await inspectTreeIdentity(treeRoot, signal);
         if (current.artifactDigest !== first.artifactDigest)
-            fail("source-changed");
+            fail("source-changed", "$source");
         result = Object.freeze({ identity: current, source, review });
     }
     catch (error) {
@@ -335,7 +314,7 @@ async function captureTree(sourceRoot, source, expectedNode, signal) {
     if (failure !== undefined)
         throw failure;
     if (result === undefined)
-        fail("operation-failure");
+        fail("operation-failure", "$source");
     return result;
 }
 async function captureManagedPath(workspaceRoot, config, source, signal) {
@@ -344,8 +323,9 @@ async function captureManagedPath(workspaceRoot, config, source, signal) {
         sourceRoot = await openConfiguredManagedEvidenceSourceRoot(workspaceRoot, config, source, signal === undefined ? {} : { signal });
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceConfiguredSourceRootError)
-            fail("source-root", error);
+        if (error instanceof ManagedEvidenceConfiguredSourceRootError) {
+            fail("source-root", "$sourceRoot", error);
+        }
         throw error;
     }
     let result;
@@ -357,14 +337,14 @@ async function captureManagedPath(workspaceRoot, config, source, signal) {
         }
         catch (error) {
             if (error instanceof RootedDirectoryError)
-                fail("source", error);
+                fail("source", "$source", error);
             throw error;
         }
         if (observation.node.kind === "symbolic-link")
-            fail("source");
+            fail("source", "$source");
         const expectedKind = source.resourceType === "file" ? "file" : "directory";
         if (observation.node.kind !== expectedKind)
-            fail("source-type");
+            fail("source-type", "$source");
         result =
             source.resourceType === "file"
                 ? await captureFile(sourceRoot, source, observation.node, signal)
@@ -383,7 +363,7 @@ async function captureManagedPath(workspaceRoot, config, source, signal) {
     if (failure !== undefined)
         throw failure;
     if (result === undefined)
-        fail("operation-failure");
+        fail("operation-failure", "$source");
     return result;
 }
 /**
@@ -407,8 +387,9 @@ async function observeCommit(config, source, signal) {
         return await observeConfiguredRepositoryCommit(config, source, signal);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceConfiguredSourceRootError)
-            fail("source-root", error);
+        if (error instanceof ManagedEvidenceConfiguredSourceRootError) {
+            fail("source-root", "$sourceRoot", error);
+        }
         throw error;
     }
 }
@@ -417,8 +398,9 @@ async function observeCommit(config, source, signal) {
  * 投影（由清单的来源字段完整重建）。
  */
 async function captureCommit(config, source, signal) {
-    if (config.indexes.repositoryById[source.repositoryId] === undefined)
-        fail("source-root");
+    if (config.indexes.repositoryById[source.repositoryId] === undefined) {
+        fail("source-root", "$sourceRoot");
+    }
     const observed = await observeCommit(config, source, signal);
     if (observed === null)
         return captureProjection(source);
@@ -433,7 +415,7 @@ async function captureCommit(config, source, signal) {
 async function captureObservation(workspaceRoot, selection, source, signal) {
     const read = await readKernelSource(() => readHostHookObservationRecord(workspaceRoot, source.hostId, source.recordId, signal === undefined ? {} : { signal }), signal);
     if (read === null)
-        fail("source");
+        fail("source", "$source");
     const record = read.record;
     const projected = Object.freeze({
         kind: "observation",
@@ -452,7 +434,7 @@ async function captureObservation(workspaceRoot, selection, source, signal) {
     }
     catch (error) {
         if (error instanceof ManagedEvidenceSourceSelectionError)
-            fail("kind", error);
+            fail("kind", "$selection", error);
         throw error;
     }
     return captureProjection(projected);
@@ -491,7 +473,7 @@ async function assertAuthorityCurrent(workspaceRoot, context, expected, signal) 
             current.aggregate.stateDigest !== expected.stateDigest ||
             current.aggregate.lastEvent.eventId !== expected.lastEventId ||
             current.aggregate.lastEventDigest !== expected.lastEventDigest) {
-            fail("demand");
+            fail("demand", "$demand");
         }
     }
     catch (error) {
@@ -499,12 +481,12 @@ async function assertAuthorityCurrent(workspaceRoot, context, expected, signal) 
             throw error;
         if (error instanceof DemandOperationAuthorityContextError) {
             if (error.reason === "stale-config")
-                fail("config", error);
-            fail("demand", error);
+                fail("config", "$config", error);
+            fail("demand", "$demand", error);
         }
-        if (error instanceof DemandEventSourcingRootAuthorityError) {
-            fail("demand", error);
-        }
+        // 重读 Demand 权威时任何模块的失败都是同一件事：权威没能重新证明。
+        if (error instanceof ModuleError)
+            fail("demand", "$demand", error);
         throw error;
     }
 }
@@ -539,11 +521,12 @@ function createManifest(context, demandId, selection, captured, clock) {
         }, clock === undefined ? {} : { clock });
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceManifestError) {
-            if (error.reason === "time")
-                fail("time", error);
-            fail("manifest", error);
+        if (error instanceof ManagedEvidenceManifestError && error.reason === "time") {
+            fail("time", "$manifest", error);
         }
+        // 纯计算：Manifest 自己或它下面任何值解析的失败都是同一件事。
+        if (error instanceof ModuleError)
+            fail("manifest", "$manifest", error);
         throw error;
     }
 }
@@ -567,7 +550,7 @@ export class ManagedEvidenceCapturePlanningService {
             context = await openDemandOperationAuthorityContext(this.#workspaceRoot, demandId, options.signal);
             if (context.loaded.aggregate.state.lifecycle !== "active" ||
                 context.loaded.identity.programId !== context.config.model.program.programId) {
-                fail("demand");
+                fail("demand", "$demand");
             }
             const expectedDemand = demandExpectation(context);
             const captured = await captureSelectedSource(this.#workspaceRoot, context.config, selection, options.signal);
@@ -594,8 +577,9 @@ export class ManagedEvidenceCapturePlanningService {
                     });
                 }
                 catch (error) {
-                    if (error instanceof ManagedEvidenceCapturePlanError)
-                        fail("operation-failure", error);
+                    // 纯计算：计划自己或它下面任何值解析的失败都是同一件事。
+                    if (error instanceof ModuleError)
+                        fail("operation-failure", "$plan", error);
                     throw error;
                 }
             }
@@ -615,7 +599,7 @@ export class ManagedEvidenceCapturePlanningService {
         if (failure !== undefined)
             rethrowPlanningError(failure);
         if (result === undefined)
-            fail("operation-failure");
+            fail("operation-failure", "$plan");
         return result;
     }
 }

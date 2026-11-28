@@ -12,6 +12,7 @@ import { parsePortableResourcePath, } from "../../foundation/filesystem/portable
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
+import { UuidV4Error } from "../../foundation/identity/uuid-v4.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { isLocalFilesystemType, readFilesystemTypeName, } from "../../foundation/node/filesystem-type.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
@@ -232,7 +233,9 @@ function mapTransactionError(error) {
             ...details,
         });
     }
-    if (error instanceof WakeflowMaintenanceOperationIdError) {
+    // 只列这两个类，不用 ModuleError：apply 与 recover 的调用处在同一个 try 里跑整个维护事务。
+    // `UuidV4Error` 是操作标识解析器自己的改名删掉之后它抛出的。
+    if (error instanceof WakeflowMaintenanceOperationIdError || error instanceof UuidV4Error) {
         fail("invalid-request", "operation-id", "$request.operationId", { cause: error });
     }
     throw error;

@@ -16,7 +16,7 @@ export function currentTestTargetsOf(state) {
     const historical = state.continuation?.historicalTestTargetIds ?? [];
     return state.targetTasks.filter((target) => target.workType === "test" && !historical.includes(target.targetTaskId));
 }
-export class DemandAggregateStateError extends ModuleError {
+class DemandAggregateStateError extends ModuleError {
     static code = "wakeflow-demand-aggregate-state";
 }
 export const fail = failWith(DemandAggregateStateError);

@@ -4,25 +4,25 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/founda
 import { WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/decision-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-continued-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_ESCALATED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-escalated-event-data-v1.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error } from "../../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../../foundation/data/json-value.js";
+import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator, } from "../../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../../foundation/time/utc-instant.js";
-import { DeliveryEnvelopeError, parseDeliveryEnvelope, } from "../../delivery/delivery-envelope.js";
-import { DeliveryOutcomeError, parseDeliveryOutcome, } from "../../delivery/delivery-outcome.js";
-import { DeliveryRearmError, parseDeliveryRearm, } from "../../delivery/delivery-rearm.js";
-import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "../../evidence/managed-evidence-manifest.js";
-import { DemandCompletionError, parseDemandCompletion, } from "../../lifecycle/demand-completion.js";
-import { parseTargetResult, TargetResultError, targetResultRecordedEventIdFromResult, } from "../../result/target-result.js";
-import { deriveTargetResultCallbackId, parseTargetResultCallbackRecord, parseTargetResultCallbackReissue, parseTargetResultEvidenceResolutions, TargetResultCallbackError, } from "../../result/target-result-callback.js";
-import { parseTargetSessionPromptObservation, TargetSessionPromptObservationError, } from "../../result/target-session-prompts.js";
-import { ControllerProductDefectRemediationAuthorizationError, parseControllerProductDefectRemediationAuthorization, productDefectRemediationAuthorizedEventId, } from "../../review/controller-product-defect-remediation-authorization.js";
-import { ControllerReviewDecisionError, controllerReviewDecisionEventId, parseControllerReviewDecision, } from "../../review/controller-review-decision.js";
-import { parseTaskPackage, TaskPackageError, } from "../../tasking/task-package.js";
-export class DemandEventSourcingEventError extends ModuleError {
+import { parseUtcInstant } from "../../../foundation/time/utc-instant.js";
+import { parseDeliveryEnvelope } from "../../delivery/delivery-envelope.js";
+import { parseDeliveryOutcome } from "../../delivery/delivery-outcome.js";
+import { parseDeliveryRearm } from "../../delivery/delivery-rearm.js";
+import { parseManagedEvidenceManifest, } from "../../evidence/managed-evidence-manifest.js";
+import { parseDemandCompletion } from "../../lifecycle/demand-completion.js";
+import { parseTargetResult, targetResultRecordedEventIdFromResult, } from "../../result/target-result.js";
+import { deriveTargetResultCallbackId, parseTargetResultCallbackRecord, parseTargetResultCallbackReissue, parseTargetResultEvidenceResolutions, } from "../../result/target-result-callback.js";
+import { parseTargetSessionPromptObservation, } from "../../result/target-session-prompts.js";
+import { parseControllerProductDefectRemediationAuthorization, productDefectRemediationAuthorizedEventId, } from "../../review/controller-product-defect-remediation-authorization.js";
+import { controllerReviewDecisionEventId, parseControllerReviewDecision, } from "../../review/controller-review-decision.js";
+import { parseTaskPackage } from "../../tasking/task-package.js";
+class DemandEventSourcingEventError extends ModuleError {
     static code = "wakeflow-demand-event-sourcing-event";
 }
 const fail = failWith(DemandEventSourcingEventError);
@@ -58,15 +58,7 @@ const validateDecisionRecordedData = createRuntimeJsonSchemaValidator(WAKEFLOW_D
 const validateContinuedData = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA, LIFECYCLE_DATA_REFERENCES);
 /** 生命周期事件的数据只有 Schema 形状，没有独立领域编解码器；这里按 Schema 严格准入。 */
 function lifecycleData(validate, value, path) {
-    let json;
-    try {
-        json = parseJsonValue(value, path);
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("lifecycle-data", path, error);
-        throw error;
-    }
+    const json = parseJsonValue(value, path);
     const result = validate(json);
     if (!result.ok)
         fail("lifecycle-data", path);
@@ -95,15 +87,7 @@ const PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_DATA_FIELDS = Object.freeze(["author
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 function exactRecord(value, fields, path) {
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", path, error);
-        throw error;
-    }
+    const record = parsePlainRecord(value, path);
     const keys = Object.keys(record).sort();
     if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
         fail("input", path);
@@ -111,34 +95,13 @@ function exactRecord(value, fields, path) {
     return record;
 }
 function parseId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function parseTime(value) {
-    try {
-        return parseUtcInstant(value, "$/recordedAt");
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", "$/recordedAt", error);
-        throw error;
-    }
+    return parseUtcInstant(value, "$/recordedAt");
 }
 function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
+    return parseSha256Digest(value, path);
 }
 function parseCanonicalReason(value) {
     if (typeof value !== "string" ||
@@ -182,16 +145,7 @@ function parseDemandCancelledEvent(record, { eventId, demandId, recordedAt }) {
 }
 function parseDemandCompletedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, COMPLETED_DATA_FIELDS, "$/data");
-    let completion;
-    try {
-        completion = parseDemandCompletion(data.completion);
-    }
-    catch (error) {
-        if (error instanceof DemandCompletionError) {
-            fail("demand-completion", "$/data/completion", error);
-        }
-        throw error;
-    }
+    const completion = parseDemandCompletion(data.completion);
     if (completion.demandId !== demandId || completion.completedAt !== recordedAt) {
         fail("relation", "$event");
     }
@@ -249,16 +203,7 @@ function parseDemandContinuedEvent(record, { eventId, demandId, recordedAt }) {
 }
 function parseManagedEvidenceRecordedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, MANAGED_EVIDENCE_RECORDED_DATA_FIELDS, "$/data");
-    let manifest;
-    try {
-        manifest = parseManagedEvidenceManifest(data.manifest);
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidenceManifestError) {
-            fail("managed-evidence-manifest", "$/data/manifest", error);
-        }
-        throw error;
-    }
+    const manifest = parseManagedEvidenceManifest(data.manifest);
     if (manifest.demandId !== demandId || manifest.capturedAt !== recordedAt) {
         fail("relation", "$event");
     }
@@ -272,16 +217,7 @@ function parseManagedEvidenceRecordedEvent(record, { eventId, demandId, recorded
 }
 function parseTargetTaskPlannedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, TARGET_TASK_PLANNED_DATA_FIELDS, "$/data");
-    let taskPackage;
-    try {
-        taskPackage = parseTaskPackage(data.taskPackage);
-    }
-    catch (error) {
-        if (error instanceof TaskPackageError) {
-            fail("task-package", "$/data/taskPackage", error);
-        }
-        throw error;
-    }
+    const taskPackage = parseTaskPackage(data.taskPackage);
     if (taskPackage.demandId !== demandId || taskPackage.createdAt !== recordedAt) {
         fail("relation", "$event");
     }
@@ -295,16 +231,7 @@ function parseTargetTaskPlannedEvent(record, { eventId, demandId, recordedAt }) 
 }
 function parseDeliveryPreparedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, DELIVERY_PREPARED_DATA_FIELDS, "$/data");
-    let envelope;
-    try {
-        envelope = parseDeliveryEnvelope(data.envelope);
-    }
-    catch (error) {
-        if (error instanceof DeliveryEnvelopeError) {
-            fail("delivery-envelope", "$/data/envelope", error);
-        }
-        throw error;
-    }
+    const envelope = parseDeliveryEnvelope(data.envelope);
     if (envelope.demandId !== demandId || envelope.preparedAt !== recordedAt) {
         fail("relation", "$event");
     }
@@ -318,16 +245,7 @@ function parseDeliveryPreparedEvent(record, { eventId, demandId, recordedAt }) {
 }
 function parseDeliveryOutcomeRecordedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, DELIVERY_OUTCOME_RECORDED_DATA_FIELDS, "$/data");
-    let outcome;
-    try {
-        outcome = parseDeliveryOutcome(data.outcome);
-    }
-    catch (error) {
-        if (error instanceof DeliveryOutcomeError) {
-            fail("delivery-outcome", "$/data/outcome", error);
-        }
-        throw error;
-    }
+    const outcome = parseDeliveryOutcome(data.outcome);
     if (outcome.observedAt !== recordedAt)
         fail("relation", "$event");
     return Object.freeze({
@@ -340,15 +258,7 @@ function parseDeliveryOutcomeRecordedEvent(record, { eventId, demandId, recorded
 }
 function parseDeliveryRearmedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, DELIVERY_REARMED_DATA_FIELDS, "$/data");
-    let rearm;
-    try {
-        rearm = parseDeliveryRearm(data.rearm);
-    }
-    catch (error) {
-        if (error instanceof DeliveryRearmError)
-            fail("delivery-rearm", "$/data/rearm", error);
-        throw error;
-    }
+    const rearm = parseDeliveryRearm(data.rearm);
     if (rearm.rearmedAt !== recordedAt)
         fail("relation", "$event");
     return Object.freeze({
@@ -362,31 +272,13 @@ function parseDeliveryRearmedEvent(record, { eventId, demandId, recordedAt }) {
 function parseTargetResultRecordedEvent(record, { eventId, demandId, recordedAt }) {
     const observed = hasOwnMember(record.data, "sessionPrompts");
     const data = exactRecord(record.data, observed ? TARGET_RESULT_RECORDED_OBSERVED_DATA_FIELDS : TARGET_RESULT_RECORDED_DATA_FIELDS, "$/data");
+    // 越级观察的终点必须就是结果导入的时刻，由下面的关系检查保证。
     const sessionPrompts = observed
-        ? parseSessionPrompts(data.sessionPrompts, "$/data/sessionPrompts")
+        ? parseTargetSessionPromptObservation(data.sessionPrompts, "$/data/sessionPrompts")
         : undefined;
-    let result;
-    try {
-        result = parseTargetResult(data.result);
-    }
-    catch (error) {
-        if (error instanceof TargetResultError) {
-            fail("target-result", "$/data/result", error);
-        }
-        throw error;
-    }
-    let callback;
-    let evidenceResolution;
-    try {
-        callback = parseTargetResultCallbackRecord(data.callback, "$/data/callback");
-        evidenceResolution = parseTargetResultEvidenceResolutions(data.evidenceResolution, "$/data/evidenceResolution");
-    }
-    catch (error) {
-        if (error instanceof TargetResultCallbackError) {
-            fail("target-result-callback", error.path, error);
-        }
-        throw error;
-    }
+    const result = parseTargetResult(data.result);
+    const callback = parseTargetResultCallbackRecord(data.callback, "$/data/callback");
+    const evidenceResolution = parseTargetResultEvidenceResolutions(data.evidenceResolution, "$/data/evidenceResolution");
     if (result.demandId !== demandId ||
         result.report.reportedAt !== recordedAt ||
         (sessionPrompts !== undefined && sessionPrompts.until !== recordedAt) ||
@@ -410,29 +302,9 @@ function parseTargetResultRecordedEvent(record, { eventId, demandId, recordedAt 
 function hasOwnMember(value, key) {
     return typeof value === "object" && value !== null && Object.hasOwn(value, key);
 }
-/** 越级观察的严格解析；它的终点必须就是结果导入的时刻，由调用处的关系检查保证。 */
-function parseSessionPrompts(value, path) {
-    try {
-        return parseTargetSessionPromptObservation(value, path);
-    }
-    catch (error) {
-        if (error instanceof TargetSessionPromptObservationError)
-            fail("input", error.path, error);
-        throw error;
-    }
-}
 function parseCallbackReissuedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, CALLBACK_REISSUED_DATA_FIELDS, "$/data");
-    let reissue;
-    try {
-        reissue = parseTargetResultCallbackReissue(data.reissue, "$/data/reissue");
-    }
-    catch (error) {
-        if (error instanceof TargetResultCallbackError) {
-            fail("target-result-callback", error.path, error);
-        }
-        throw error;
-    }
+    const reissue = parseTargetResultCallbackReissue(data.reissue, "$/data/reissue");
     if (reissue.issuedAt !== recordedAt ||
         reissue.callbackId !== deriveTargetResultCallbackId(reissue.targetResultId)) {
         fail("relation", "$event");
@@ -447,16 +319,7 @@ function parseCallbackReissuedEvent(record, { eventId, demandId, recordedAt }) {
 }
 function parseTargetResultDecidedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, CONTROLLER_TARGET_REVIEW_DECIDED_DATA_FIELDS, "$/data");
-    let decision;
-    try {
-        decision = parseControllerReviewDecision(data.decision);
-    }
-    catch (error) {
-        if (error instanceof ControllerReviewDecisionError) {
-            fail("controller-review-decision", "$/data/decision", error);
-        }
-        throw error;
-    }
+    const decision = parseControllerReviewDecision(data.decision);
     if (decision.demandId !== demandId ||
         decision.decidedAt !== recordedAt ||
         controllerReviewDecisionEventId(decision) !== eventId) {
@@ -472,16 +335,7 @@ function parseTargetResultDecidedEvent(record, { eventId, demandId, recordedAt }
 }
 function parseProductDefectRemediationAuthorizedEvent(record, { eventId, demandId, recordedAt }) {
     const data = exactRecord(record.data, PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_DATA_FIELDS, "$/data");
-    let authorization;
-    try {
-        authorization = parseControllerProductDefectRemediationAuthorization(data.authorization);
-    }
-    catch (error) {
-        if (error instanceof ControllerProductDefectRemediationAuthorizationError) {
-            fail("controller-product-defect-remediation-authorization", "$/data/authorization", error);
-        }
-        throw error;
-    }
+    const authorization = parseControllerProductDefectRemediationAuthorization(data.authorization);
     if (authorization.demandId !== demandId ||
         authorization.authorizedAt !== recordedAt ||
         productDefectRemediationAuthorizedEventId(authorization) !== eventId) {

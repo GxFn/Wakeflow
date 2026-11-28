@@ -1,5 +1,6 @@
 import { WAKEFLOW_TEST_TARGET_PHASE_RULES } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { currentTestTargetsOf, } from "./model/demand-aggregate-state.js";
 import { TEST_ENVIRONMENT_AUTHORITY_ROLE, } from "./model/demand-authority.js";
 /**
@@ -13,22 +14,11 @@ import { TEST_ENVIRONMENT_AUTHORITY_ROLE, } from "./model/demand-authority.js";
  */
 const ROUTE_KIND = "WakeflowDemandPostAcceptanceRoute";
 const ROUTE_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    relation: "Demand post-acceptance route sources are inconsistent.",
-};
 /** Accepted后路由无法由当前Authority与Review事实安全重建时的稳定错误。 */
-export class DemandPostAcceptanceRouteError extends Error {
-    name = "DemandPostAcceptanceRouteError";
-    code = "wakeflow-demand-post-acceptance-route";
-    reason;
-    constructor(reason) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-    }
+export class DemandPostAcceptanceRouteError extends ModuleError {
+    static code = "wakeflow-demand-post-acceptance-route";
 }
-function fail(reason) {
-    throw new DemandPostAcceptanceRouteError(reason);
-}
+const fail = failWith(DemandPostAcceptanceRouteError);
 function targetPhase(target) {
     return target.status === "reported"
         ? target.taskPackage.workType === "test"
@@ -79,7 +69,7 @@ export function resolveDemandTestEnvironmentAuthority(loaded) {
         source.reference.memberDigest !==
             source.record.documents.find((document) => document.memberRef === source.reference.memberRef)
                 ?.digest) {
-        fail("relation");
+        fail("relation", "$authority/testingDecision");
     }
     return source.reference;
 }
@@ -120,7 +110,7 @@ function nextStage(loaded, snapshot, blockingTargets) {
     const testTargets = currentTestTargetsOf(state).filter((target) => target.workType === "test");
     if (loaded.authority.testingDecision.mode === "controller-only") {
         if (testTargets.length > 0 || state.pendingTestRetest !== undefined) {
-            fail("relation");
+            fail("relation", "$state/targetTasks");
         }
         return Object.freeze({
             status: "completion-preflight",
@@ -130,7 +120,7 @@ function nextStage(loaded, snapshot, blockingTargets) {
     // 同一时间只有一个未终结的 test 目标；历史代际只能停在 test-product-defect。
     const openTestTargets = testTargets.filter((target) => target.phase !== "test-product-defect");
     if (openTestTargets.length > 1)
-        fail("relation");
+        fail("relation", "$state/targetTasks");
     const testTarget = openTestTargets[0];
     if (testTarget === undefined) {
         return closedTestStage(loaded, testTargets);
@@ -170,7 +160,7 @@ function researchStage(loaded, blockingTargets) {
 function closedTestStage(loaded, testTargets) {
     const pendingTestRetest = loaded.aggregate.state.pendingTestRetest;
     if (pendingTestRetest === undefined && testTargets.length !== 0) {
-        fail("relation");
+        fail("relation", "$state/pendingTestRetest");
     }
     return Object.freeze({
         status: "test-task-planning",
@@ -290,7 +280,7 @@ function openTestStage(testTarget) {
             });
         case "test-product-defect":
             // 缺陷代际不是未终结目标；调用方已按 phase 过滤。
-            fail("relation");
+            fail("relation", "$state/targetTasks");
     }
 }
 function routeBasis(loaded, snapshot) {
@@ -305,7 +295,7 @@ function routeBasis(loaded, snapshot) {
         loaded.aggregate.lastEventDigest !== snapshot.eventStream.lastEventDigest ||
         loaded.aggregate.state.targetTasks.length !== snapshot.targets.length ||
         loaded.aggregate.state.targetTasks.some((target, index) => target.targetTaskId !== snapshot.targets[index]?.targetTaskId)) {
-        fail("relation");
+        fail("relation", "$snapshot");
     }
     const acceptedTargets = [];
     const blockingTargets = [];

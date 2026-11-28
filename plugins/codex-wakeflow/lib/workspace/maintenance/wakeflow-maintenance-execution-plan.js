@@ -2,7 +2,7 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
 /** 聚合维护执行计划准入失败的稳定、脱敏错误。 */
-export class WakeflowMaintenanceExecutionPlanError extends ModuleError {
+class WakeflowMaintenanceExecutionPlanError extends ModuleError {
     static code = "wakeflow-maintenance-execution-plan";
 }
 const fail = failWith(WakeflowMaintenanceExecutionPlanError);

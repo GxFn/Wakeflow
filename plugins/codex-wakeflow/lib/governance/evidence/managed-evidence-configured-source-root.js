@@ -1,23 +1,12 @@
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { listPodWorktreeReceiptsAnyHost } from "../pod/pod-worktree-receipts.js";
-const ERROR_MESSAGES = {
-    placement: "Managed evidence source root has no current Config placement.",
-    "root-scope": "Managed evidence source root differs from its Config placement.",
-};
 /** 逻辑source root无法闭合到当前Config物理根时的稳定错误。 */
-export class ManagedEvidenceConfiguredSourceRootError extends Error {
-    name = "ManagedEvidenceConfiguredSourceRootError";
-    code = "wakeflow-managed-evidence-configured-source-root";
-    reason;
-    constructor(reason) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-    }
+export class ManagedEvidenceConfiguredSourceRootError extends ModuleError {
+    static code = "wakeflow-managed-evidence-configured-source-root";
 }
-function fail(reason) {
-    throw new ManagedEvidenceConfiguredSourceRootError(reason);
-}
+const fail = failWith(ManagedEvidenceConfiguredSourceRootError);
 function selectedRootKey(root) {
     return root.kind === "repository"
         ? `repository.${root.repositoryId}.root`
@@ -28,10 +17,10 @@ function sourcePlacement(config, root) {
         ? config.indexes.repositoryById[root.repositoryId] !== undefined
         : config.indexes.surfaceById[root.surfaceId] !== undefined;
     if (!entityExists)
-        fail("placement");
+        fail("placement", "$sourceRoot");
     const placement = config.placements.roots.find((entry) => entry.key === selectedRootKey(root));
     if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-        fail("placement");
+        fail("placement", "$sourceRoot");
     }
     return placement;
 }
@@ -45,7 +34,7 @@ async function listReceipts(workspaceRoot, podId, signal) {
             throw error;
         if (signal?.aborted === true)
             throw error;
-        fail("placement");
+        fail("placement", "$sourceRoot", error);
     }
 }
 /** worktree 检出：pod 与仓库都在配置里，回执存在，且打开后的根等于回执路径。 */
@@ -53,16 +42,16 @@ async function openPodWorktreeRoot(workspaceRoot, config, root, signal) {
     const pod = config.indexes.podById[root.podId];
     if (pod === undefined ||
         !pod.worktrees.some((entry) => entry.repositoryId === root.repositoryId)) {
-        fail("placement");
+        fail("placement", "$sourceRoot");
     }
     const receipt = (await listReceipts(workspaceRoot, root.podId, signal)).find((entry) => entry.repositoryId === root.repositoryId);
     if (receipt === undefined)
-        fail("placement");
+        fail("placement", "$sourceRoot");
     let opened;
     try {
         opened = await RootedDirectory.open(receipt.path, "$sourceRoot");
         if (opened.absolutePath !== receipt.path)
-            fail("root-scope");
+            fail("root-scope", "$sourceRoot");
         return opened;
     }
     catch (error) {
@@ -77,7 +66,7 @@ async function openPodWorktreeRoot(workspaceRoot, config, root, signal) {
         if (error instanceof ManagedEvidenceConfiguredSourceRootError)
             throw error;
         if (error instanceof RootedDirectoryError)
-            fail("root-scope");
+            fail("root-scope", "$sourceRoot", error);
         throw error;
     }
 }
@@ -88,7 +77,7 @@ export async function openConfiguredRepositoryRoot(config, repositoryId) {
     try {
         root = await RootedDirectory.open(placement.absolutePath, "$sourceRoot");
         if (root.absolutePath !== placement.realPath)
-            fail("root-scope");
+            fail("root-scope", "$sourceRoot");
         return root;
     }
     catch (error) {
@@ -103,7 +92,7 @@ export async function openConfiguredRepositoryRoot(config, repositoryId) {
         if (error instanceof ManagedEvidenceConfiguredSourceRootError)
             throw error;
         if (error instanceof RootedDirectoryError)
-            fail("root-scope");
+            fail("root-scope", "$sourceRoot", error);
         throw error;
     }
 }
@@ -117,7 +106,7 @@ export async function openConfiguredManagedEvidenceSourceRoot(workspaceRoot, con
     try {
         root = await RootedDirectory.open(placement.absolutePath, "$sourceRoot");
         if (root.absolutePath !== placement.realPath)
-            fail("root-scope");
+            fail("root-scope", "$sourceRoot");
         return root;
     }
     catch (error) {
@@ -132,7 +121,7 @@ export async function openConfiguredManagedEvidenceSourceRoot(workspaceRoot, con
         if (error instanceof ManagedEvidenceConfiguredSourceRootError)
             throw error;
         if (error instanceof RootedDirectoryError)
-            fail("root-scope");
+            fail("root-scope", "$sourceRoot", error);
         throw error;
     }
 }

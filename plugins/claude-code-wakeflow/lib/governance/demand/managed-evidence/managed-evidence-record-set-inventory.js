@@ -8,7 +8,7 @@ import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { deriveManagedEvidencePublicationRecordTreePlan, } from "./managed-evidence-publication-transaction.js";
 import { loadManagedEvidencePublicationTransaction, ManagedEvidencePublicationTransactionStoreError, } from "./managed-evidence-publication-transaction-store.js";
 import { loadManagedEvidenceRecord, ManagedEvidenceRecordReaderError, } from "../../evidence/managed-evidence-record-reader.js";
-import { MANAGED_EVIDENCE_ROOT_REF, ManagedEvidenceResourcePathError, parseManagedEvidenceRecordDirectoryName, parseManagedEvidenceStageDirectoryName, } from "../../evidence/managed-evidence-resource-paths.js";
+import { MANAGED_EVIDENCE_ROOT_REF, parseManagedEvidenceRecordDirectoryName, parseManagedEvidenceStageDirectoryName, } from "../../evidence/managed-evidence-resource-paths.js";
 /**
  * Wakeflow Governance / Demand Managed Evidence：Demand根内Managed Evidence记录集合的稳定只读清单。
  *
@@ -65,14 +65,21 @@ async function readContainer(root, expectedNode, signal) {
         throw error;
     }
 }
+/**
+ * 读 journal 的失败：Store 的根作用域、容量与冲突按原因分；读出的字节不是一份事务（严格文本、确定性
+ * 文档、事务与它下面的值解析的错误原样从 Store 上抛）与冲突同为坏事务。
+ */
 function mapTransactionStoreError(error) {
-    if (error.reason === "root-scope")
-        fail("root-scope", "$root");
-    if (error.reason === "capacity")
-        fail("capacity", "$transaction");
-    if (error.reason === "conflict")
-        fail("transaction", "$transaction");
-    fail("operation-failure", "$transaction", error);
+    if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
+        if (error.reason === "root-scope")
+            fail("root-scope", "$root");
+        if (error.reason === "capacity")
+            fail("capacity", "$transaction");
+        if (error.reason === "conflict")
+            fail("transaction", "$transaction");
+        fail("operation-failure", "$transaction", error);
+    }
+    fail("transaction", "$transaction", error);
 }
 async function readTransaction(root, expectedNode, signal) {
     let stored;
@@ -80,9 +87,8 @@ async function readTransaction(root, expectedNode, signal) {
         stored = await loadManagedEvidencePublicationTransaction(root, signal === undefined ? undefined : { signal });
     }
     catch (error) {
-        if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
+        if (error instanceof ModuleError)
             mapTransactionStoreError(error);
-        }
         throw error;
     }
     if (stored === null || !sameFileNodeSnapshot(stored.source.node, expectedNode)) {
@@ -96,9 +102,8 @@ async function assertTransactionCurrent(root, expected, signal) {
         current = await loadManagedEvidencePublicationTransaction(root, signal === undefined ? undefined : { signal });
     }
     catch (error) {
-        if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
+        if (error instanceof ModuleError)
             mapTransactionStoreError(error);
-        }
         throw error;
     }
     if (current === null ||
@@ -114,9 +119,9 @@ async function inspectRecord(root, entry, signal) {
         address = parseManagedEvidenceRecordDirectoryName(entry.name);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceResourcePathError) {
+        // 纯计算：目录名或它里面的身份解析失败都是树形不对。
+        if (error instanceof ModuleError)
             fail("tree-shape", "$managedEvidence", error);
-        }
         throw error;
     }
     let loaded;
@@ -183,9 +188,8 @@ async function inspectStage(root, entry, transaction, signal) {
         address = parseManagedEvidenceStageDirectoryName(entry.name);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceResourcePathError) {
+        if (error instanceof ModuleError)
             fail("tree-shape", "$managedEvidence", error);
-        }
         throw error;
     }
     if (address.evidenceId !== transaction.manifest.evidenceId) {
@@ -252,22 +256,22 @@ export async function inspectManagedEvidenceRecordSetInventory(root, options = {
     const recordEntries = [];
     let stageEntry;
     for (const entry of before.entries) {
+        // 不是最终记录名（名字或它里面的身份解析不过）就当暂存名再试一次；两者都不是即树形不对。
         try {
             parseManagedEvidenceRecordDirectoryName(entry.name);
             recordEntries.push(entry);
             continue;
         }
         catch (error) {
-            if (!(error instanceof ManagedEvidenceResourcePathError))
+            if (!(error instanceof ModuleError))
                 throw error;
         }
         try {
             parseManagedEvidenceStageDirectoryName(entry.name);
         }
         catch (error) {
-            if (error instanceof ManagedEvidenceResourcePathError) {
+            if (error instanceof ModuleError)
                 fail("tree-shape", "$managedEvidence", error);
-            }
             throw error;
         }
         if (stageEntry !== undefined)

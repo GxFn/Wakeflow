@@ -164,40 +164,26 @@ export async function refreshWakeflowWindowRuntimeProjections(rootValue, request
             identityProfile: request.identityProfile,
         });
     };
-    try {
-        return await withWorkspaceOperationScope(rootValue, "shared", () => withCurrentProjectionEntries(rootValue, loadInputs, request.signal, async (expected) => {
-            if (expected.kind !== "entries") {
-                return Object.freeze({ status: expected.kind, published: 0, unsafe: 0 });
+    // 操作域与投影发布抛出的公共错误原样穿出：唯一的调用方（pod 的安静刷新）把它与投影错误一样吞下。
+    return withWorkspaceOperationScope(rootValue, "shared", () => withCurrentProjectionEntries(rootValue, loadInputs, request.signal, async (expected) => {
+        if (expected.kind !== "entries") {
+            return Object.freeze({ status: expected.kind, published: 0, unsafe: 0 });
+        }
+        const inspected = await inspectWakeflowWindowRuntimeProjectionEntries(rootValue, expected.entries, request.signal);
+        let published = 0;
+        let unsafe = 0;
+        for (const item of inspected) {
+            if (item.status === "current")
+                continue;
+            if (item.status === "unsafe") {
+                unsafe += 1;
+                continue;
             }
-            const inspected = await inspectWakeflowWindowRuntimeProjectionEntries(rootValue, expected.entries, request.signal);
-            let published = 0;
-            let unsafe = 0;
-            for (const item of inspected) {
-                if (item.status === "current")
-                    continue;
-                if (item.status === "unsafe") {
-                    unsafe += 1;
-                    continue;
-                }
-                try {
-                    await publishWakeflowWindowRuntimeProjectionDocument(rootValue, item.entry.target, request.signal);
-                }
-                catch (error) {
-                    if (isWakeflowError(error)) {
-                        failWindowRuntimeProjection("effect", "$projection", error);
-                    }
-                    throw error;
-                }
-                published += 1;
-            }
-            return Object.freeze({ status: "refreshed", published, unsafe });
-        }), request.signal === undefined ? {} : { signal: request.signal });
-    }
-    catch (error) {
-        if (isWakeflowError(error))
-            failWindowRuntimeProjection(error.reason === "config-authority" ? "input" : "effect", "$projection", error);
-        throw error;
-    }
+            await publishWakeflowWindowRuntimeProjectionDocument(rootValue, item.entry.target, request.signal);
+            published += 1;
+        }
+        return Object.freeze({ status: "refreshed", published, unsafe });
+    }), request.signal === undefined ? {} : { signal: request.signal });
 }
 /**
  * 对账 / 重配置补齐本宿主运行时的目录骨架（与 fresh 同一组六个 0700 目录）与缺失的未登记
@@ -265,7 +251,7 @@ export async function ensureWakeflowWindowRuntimeSkeleton(rootValue, request) {
                 continue;
             // A registration may publish after the missing observation. Skeleton repair only
             // creates: it must never reinterpret the new document as stale and replace it.
-            await createFileAtomically(rootValue, target.resourceRef, encodeUtf8(target.document), {
+            await createFileAtomically(rootValue, target.resourceRef, encodeUtf8(target.document, "$projection"), {
                 mode: WAKEFLOW_WINDOW_RUNTIME_PROJECTION_FILE_MODE,
                 ...(signal === undefined ? {} : { signal }),
             });
@@ -274,9 +260,6 @@ export async function ensureWakeflowWindowRuntimeSkeleton(rootValue, request) {
             if (error instanceof DurableAtomicFileWriteError) {
                 if (error.reason === "target-exists")
                     continue;
-                failWindowRuntimeProjection("effect", "$projection", error);
-            }
-            if (isWakeflowError(error)) {
                 failWindowRuntimeProjection("effect", "$projection", error);
             }
             throw error;

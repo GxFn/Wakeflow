@@ -2,15 +2,15 @@ import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generate
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_COMPLETION_SCHEMA } from "../../contracts/generated/governance/lifecycle/demand-completion.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
-import { parseRequirementLineageReference, RequirementLineageError, } from "../ledger/requirement-lineage.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
+import { parseRequirementLineageReference } from "../ledger/requirement-lineage.js";
 /**
  * Wakeflow Governance / Lifecycle：Demand成功终态的不可变事件载荷。
  *
@@ -21,7 +21,7 @@ import { parseRequirementLineageReference, RequirementLineageError, } from "../l
 const COMPLETION_KIND = "WakeflowDemandCompletion";
 const COMPLETION_SCHEMA_VERSION = 1;
 /** Demand成功终态记录准入、创建或来源闭合失败时的稳定错误。 */
-export class DemandCompletionError extends ModuleError {
+class DemandCompletionError extends ModuleError {
     static code = "wakeflow-demand-completion";
 }
 const fail = failWith(DemandCompletionError);
@@ -31,24 +31,10 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_COMPLETION
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
 function id(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
+    return parseSha256Digest(value, path);
 }
 function completionBasis(value) {
     return {
@@ -66,46 +52,22 @@ function completionBasis(value) {
         completedAt: value.completedAt,
     };
 }
-/** 完成记录里的需求包来源：按需求谱系引用的合同解析，错误路径改写到 `$/packageSource` 之下。 */
+/**
+ * 完成记录里的需求包来源：按需求谱系引用的合同解析，拒绝落在 `$/packageSource` 之下（位置交给谱系解析，
+ * 它的错误原样上行）。
+ */
 function parsePackageSourceLineage(source) {
-    try {
-        return parseRequirementLineageReference({
-            artifactKind: "wakeflow-requirement-lineage",
-            schemaVersion: 1,
-            requirementId: source.requirementId,
-            recordRef: source.recordRef,
-            recordDigest: source.recordDigest,
-        });
-    }
-    catch (error) {
-        if (error instanceof RequirementLineageError) {
-            fail(error.reason === "path" ? "path" : "package", `$/packageSource${error.path.slice(1)}`, error);
-        }
-        throw error;
-    }
-}
-function parseCompletedAt(value) {
-    try {
-        return parseUtcInstant(value, "$/completedAt");
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", "$/completedAt", error);
-        throw error;
-    }
+    return parseRequirementLineageReference({
+        artifactKind: "wakeflow-requirement-lineage",
+        schemaVersion: 1,
+        requirementId: source.requirementId,
+        recordRef: source.recordRef,
+        recordDigest: source.recordDigest,
+    }, "$/packageSource");
 }
 /** 严格解析并复验self-excluding digest的Demand Completion。 */
 export function parseDemandCompletion(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$completion");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$completion"));
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
@@ -116,7 +78,7 @@ export function parseDemandCompletion(value) {
         wire.packageSource.claimStateRevision < 2) {
         fail("position", "$completion");
     }
-    const completedAt = parseCompletedAt(wire.completedAt);
+    const completedAt = parseUtcInstant(wire.completedAt, "$/completedAt");
     const basis = completionBasis({
         kind: COMPLETION_KIND,
         schemaVersion: COMPLETION_SCHEMA_VERSION,
@@ -153,16 +115,7 @@ export function createDemandCompletion(input, options = {}) {
     if (input.routeSource.status !== "completion-preflight") {
         fail("route", "$routeSource");
     }
-    let completedAt;
-    try {
-        completedAt =
-            options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
-    }
-    catch (error) {
-        if (error instanceof UtcWallClockError)
-            fail("time", "$clock", error);
-        throw error;
-    }
+    const completedAt = options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
     const basis = completionBasis({
         kind: COMPLETION_KIND,
         schemaVersion: COMPLETION_SCHEMA_VERSION,

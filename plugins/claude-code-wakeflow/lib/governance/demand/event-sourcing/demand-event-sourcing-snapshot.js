@@ -12,8 +12,8 @@ import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderD
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import { computeDemandAggregateStateDigest, DemandAggregateStateError, parseDemandAggregateState, } from "../model/demand-aggregate-state.js";
-import { DemandEventSourcingAggregateError, parseDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
+import { computeDemandAggregateStateDigest, parseDemandAggregateState, } from "../model/demand-aggregate-state.js";
+import { parseDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
 import { computeDemandEventSourcingVersionCompatibilityDigest } from "./demand-event-sourcing-version-compatibility.js";
 import { computeDemandEventStreamCommitDigest, } from "./demand-event-stream-commit.js";
@@ -80,7 +80,7 @@ export function parseDemandEventSourcingSnapshot(value) {
         state = parseDemandAggregateState(wire.state);
     }
     catch (error) {
-        if (error instanceof DemandAggregateStateError)
+        if (error instanceof ModuleError)
             fail("state", "$/state", error);
         throw error;
     }
@@ -159,9 +159,8 @@ export function restoreDemandEventSourcingSnapshot(snapshot, anchor) {
         });
     }
     catch (error) {
-        if (error instanceof DemandEventSourcingAggregateError) {
+        if (error instanceof ModuleError)
             fail("mismatch", "$snapshot", error);
-        }
         throw error;
     }
 }

@@ -3,17 +3,17 @@ import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundat
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
-import { LedgerAuthorityStoreError, parseLedgerAuthorityMemberReference, } from "../ledger/ledger-authority-store.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
+import { parseLedgerAuthorityMemberReference, } from "../ledger/ledger-authority-store.js";
 /**
  * Wakeflow Governance / Tasking：一个 implementation Target Task 的不可变执行合同。
  *
@@ -30,7 +30,7 @@ import { LedgerAuthorityStoreError, parseLedgerAuthorityMemberReference, } from 
 const TASK_PACKAGE_ARTIFACT_KIND = "wakeflow-task-package";
 const TASK_PACKAGE_SCHEMA_VERSION = 1;
 /** TaskPackage 准入或确定性表示失败时返回的稳定、脱敏错误。 */
-export class TaskPackageError extends ModuleError {
+class TaskPackageError extends ModuleError {
     static code = "wakeflow-task-package";
 }
 const fail = failWith(TaskPackageError);
@@ -93,34 +93,7 @@ function parseCanonicalText(value, path) {
     return value;
 }
 function parseId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
-}
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
-function parseCreationTime(value) {
-    try {
-        return parseUtcInstant(value, "$/createdAt");
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", "$/createdAt", error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function parseTextList(values, path) {
     const parsed = [];
@@ -145,16 +118,7 @@ function parseSelectedAuthorityRefs(values) {
     const parsed = [];
     const memberRefs = new Set();
     for (let index = 0; index < values.length; index += 1) {
-        let reference;
-        try {
-            reference = parseLedgerAuthorityMemberReference(values[index]);
-        }
-        catch (error) {
-            if (error instanceof LedgerAuthorityStoreError) {
-                fail("reference", `$/selectedAuthorityRefs/${index}`, error);
-            }
-            throw error;
-        }
+        const reference = parseLedgerAuthorityMemberReference(values[index], `$/selectedAuthorityRefs/${index}`);
         if (memberRefs.has(reference.memberRef)) {
             fail("relation", `$/selectedAuthorityRefs/${index}`);
         }
@@ -208,15 +172,7 @@ function parsePlanReview(value) {
     if (value.reviewer === "controller") {
         return Object.freeze({ reviewer: "controller" });
     }
-    let confirmedAt;
-    try {
-        confirmedAt = parseUtcInstant(value.confirmedAt, "$/planReview/confirmedAt");
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", "$/planReview/confirmedAt", error);
-        throw error;
-    }
+    const confirmedAt = parseUtcInstant(value.confirmedAt, "$/planReview/confirmedAt");
     return Object.freeze({ reviewer: "user", confirmedAt });
 }
 function parseSectionAnchors(value) {
@@ -233,7 +189,7 @@ function parseSectionAnchors(value) {
 const STEP_ID_PREFIX = "ts-";
 function parseRequirementRef(value, path) {
     return Object.freeze({
-        recordDigest: parseDigest(value.recordDigest, `${path}/recordDigest`),
+        recordDigest: parseSha256Digest(value.recordDigest, `${path}/recordDigest`),
         sectionAnchor: value.sectionAnchor,
         itemId: value.itemId,
     });
@@ -268,15 +224,7 @@ function parseTestContract(value) {
     if (firstStep === undefined)
         fail("schema", "$/testContract/steps");
     const stepTuple = Object.freeze([firstStep, ...steps.slice(1)]);
-    let environment;
-    try {
-        environment = parseLedgerAuthorityMemberReference(value.environment);
-    }
-    catch (error) {
-        if (error instanceof LedgerAuthorityStoreError)
-            fail("reference", "$/testContract/environment", error);
-        throw error;
-    }
+    const environment = parseLedgerAuthorityMemberReference(value.environment, "$/testContract/environment");
     const stopConditions = parseNonEmptyTextList(value.stopConditions, "$/testContract/stopConditions");
     const skills = new Set();
     for (const [index, skill] of value.allowedSkills.entries()) {
@@ -309,13 +257,13 @@ function parseImplementationBaselines(value) {
         parsed.push(Object.freeze({
             targetTaskId,
             taskPackageId: parseId(baseline.taskPackageId, "task-package", `${path}/taskPackageId`),
-            taskPackageDigest: parseDigest(baseline.taskPackageDigest, `${path}/taskPackageDigest`),
+            taskPackageDigest: parseSha256Digest(baseline.taskPackageDigest, `${path}/taskPackageDigest`),
             repositoryId: parseId(baseline.repositoryId, "repository", `${path}/repositoryId`),
             windowId: parseId(baseline.windowId, "window", `${path}/windowId`),
             targetResultId: parseId(baseline.targetResultId, "target-result", `${path}/targetResultId`),
-            resultDigest: parseDigest(baseline.resultDigest, `${path}/resultDigest`),
+            resultDigest: parseSha256Digest(baseline.resultDigest, `${path}/resultDigest`),
             targetReviewDecisionId: parseId(baseline.targetReviewDecisionId, "target-review-decision", `${path}/targetReviewDecisionId`),
-            decisionDigest: parseDigest(baseline.decisionDigest, `${path}/decisionDigest`),
+            decisionDigest: parseSha256Digest(baseline.decisionDigest, `${path}/decisionDigest`),
         }));
     }
     const first = parsed[0];
@@ -335,7 +283,7 @@ function parseTestLineage(value, targetTaskId) {
         kind: "retest",
         retestsTargetTaskId,
         productDefectRemediationId: parseId(value.productDefectRemediationId, "product-defect-remediation", "$/lineage/productDefectRemediationId"),
-        authorizationDigest: parseDigest(value.authorizationDigest, "$/lineage/authorizationDigest"),
+        authorizationDigest: parseSha256Digest(value.authorizationDigest, "$/lineage/authorizationDigest"),
     });
 }
 function normalizeWire(wire) {
@@ -346,12 +294,12 @@ function normalizeWire(wire) {
         artifactKind: TASK_PACKAGE_ARTIFACT_KIND,
         schemaVersion: TASK_PACKAGE_SCHEMA_VERSION,
         programId: parseId(wire.programId, "program", "$/programId"),
-        configDigest: parseDigest(wire.configDigest, "$/configDigest"),
+        configDigest: parseSha256Digest(wire.configDigest, "$/configDigest"),
         demandId: parseId(wire.demandId, "demand", "$/demandId"),
-        demandAuthorityDigest: parseDigest(wire.demandAuthorityDigest, "$/demandAuthorityDigest"),
+        demandAuthorityDigest: parseSha256Digest(wire.demandAuthorityDigest, "$/demandAuthorityDigest"),
         taskPackageId: parseId(wire.taskPackageId, "task-package", "$/taskPackageId"),
         targetTaskId: parseId(wire.targetTaskId, "target-task", "$/targetTaskId"),
-        createdAt: parseCreationTime(wire.createdAt),
+        createdAt: parseUtcInstant(wire.createdAt, "$/createdAt"),
         objective: parseCanonicalText(wire.objective, "$/objective"),
         confirmedContext,
         selectedAuthorityRefs: parseSelectedAuthorityRefs(wire.selectedAuthorityRefs),
@@ -421,42 +369,14 @@ function normalizeWire(wire) {
 }
 /** 把任意进程内值解析为递归冻结、局部关系一致的 TaskPackage。 */
 export function parseTaskPackage(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$taskPackage");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const result = validateWire(json);
+    const result = validateWire(parseJsonValue(value, "$taskPackage"));
     if (!result.ok)
         fail("schema", result.path);
     return normalizeWire(result.value);
 }
-function readCreationTime(options) {
-    try {
-        return readUtcWallClock(options.clock);
-    }
-    catch (error) {
-        // 时钟是注入的回调：它抛出的东西不留作 cause（测试钉住的净化约定），只说读时间失败。
-        if (error instanceof UtcWallClockError)
-            fail("time", "$options/clock");
-        throw error;
-    }
-}
 /** 从不含协议头和创建时间、字段集合严格受限的草稿创建 TaskPackage。 */
 export function createTaskPackage(draft, options = {}) {
-    let record;
-    try {
-        record = parsePlainRecord(draft, "$draft");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$draft", error);
-        throw error;
-    }
+    const record = parsePlainRecord(draft, "$draft");
     const keys = Object.keys(record).sort();
     const expectedFields = record.workType === "test" ? TEST_DRAFT_FIELDS : DRAFT_FIELDS;
     const optional = OPTIONAL_DRAFT_FIELDS;
@@ -501,9 +421,10 @@ export function createTaskPackage(draft, options = {}) {
                 ...("dependsOn" in record ? { dependsOn: record.dependsOn } : {}),
             }),
     });
+    // 时钟是注入的回调：墙上时钟自己不留它抛出的东西作 cause，只说读时间失败。
     return Object.freeze({
         ...admitted,
-        createdAt: readCreationTime(options),
+        createdAt: readUtcWallClock(options.clock),
     });
 }
 /** 渲染 TaskPackage 的唯一确定性 JSON 文档表示。 */
@@ -512,17 +433,7 @@ export function renderTaskPackage(taskPackage) {
 }
 /** 只接受与领域确定性表示逐字节相同的 TaskPackage 文档。 */
 export function parseTaskPackageDocument(text) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(text, "$taskPackage");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", error.path, error);
-        }
-        throw error;
-    }
-    const taskPackage = parseTaskPackage(json);
+    const taskPackage = parseTaskPackage(parseDeterministicJsonDocument(text, "$taskPackage"));
     if (renderTaskPackage(taskPackage) !== text) {
         fail("representation", "$taskPackage");
     }

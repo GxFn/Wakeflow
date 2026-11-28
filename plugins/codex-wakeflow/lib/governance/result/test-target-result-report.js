@@ -6,13 +6,13 @@ import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../contracts/ge
 import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import { isTestFailureClassification, isTestFailureOwner, isTestStepVerdict, } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { parseTargetResultOutsideInstructions, } from "./target-result-outside-instructions.js";
 /**
  * Wakeflow Governance / Result：Test Agent提交的逐步执行结果陈述。
@@ -47,15 +47,7 @@ const REPORT_SCHEMA_DEPENDENCIES = [
 const validateLegacyWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
 function exactRecord(value, fields, path) {
-    let json;
-    try {
-        json = parseJsonValue(value, path);
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("input", error.path, error);
-        throw error;
-    }
+    const json = parseJsonValue(value, path);
     if (json === null || Array.isArray(json) || typeof json !== "object") {
         fail("input", path);
     }
@@ -78,36 +70,6 @@ function humanText(value, path) {
     }
     return value;
 }
-function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
-function resourcePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("path", path, error);
-        throw error;
-    }
-}
-function instant(value, path) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", path, error);
-        throw error;
-    }
-}
 function textList(value, path) {
     if (!Array.isArray(value) || value.length > 64)
         fail("input", path);
@@ -127,8 +89,8 @@ function evidenceLocators(value) {
             fail("text", `${path}/kind`);
         return Object.freeze({
             kind: record.kind,
-            ref: resourcePath(record.ref, `${path}/ref`),
-            digest: digest(record.digest, `${path}/digest`),
+            ref: parsePortableResourcePath(record.ref, `${path}/ref`),
+            digest: parseSha256Digest(record.digest, `${path}/digest`),
         });
     });
     const refs = locators.map((entry) => entry.ref);
@@ -182,8 +144,8 @@ function parseSteps(value, locators) {
             fail("relation", `${path}/failure`);
         const evidence = exactRecord(record.evidence, ["digest", "ref"], `${path}/evidence`);
         const admittedEvidence = Object.freeze({
-            ref: resourcePath(evidence.ref, `${path}/evidence/ref`),
-            digest: digest(evidence.digest, `${path}/evidence/digest`),
+            ref: parsePortableResourcePath(evidence.ref, `${path}/evidence/ref`),
+            digest: parseSha256Digest(evidence.digest, `${path}/evidence/digest`),
         });
         if (!locatorTuples.has(`${admittedEvidence.ref}\0${admittedEvidence.digest}`)) {
             fail("relation", `${path}/evidence`);
@@ -267,15 +229,7 @@ function reportBasis(value) {
 }
 /** 严格解析并复验self-excluding digest的Test Report。 */
 export function parseTestTargetResultReport(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$report");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("input", error.path, error);
-        throw error;
-    }
+    const json = parseJsonValue(value, "$report");
     const legacy = json !== null &&
         typeof json === "object" &&
         !Array.isArray(json) &&
@@ -307,9 +261,9 @@ export function parseTestTargetResultReport(value) {
         kind: REPORT_KIND,
         ...content,
         verdict: wire.verdict,
-        reportedAt: instant(wire.reportedAt, "$/reportedAt"),
+        reportedAt: parseUtcInstant(wire.reportedAt, "$/reportedAt"),
     });
-    const reportDigest = digest(wire.reportDigest, "$/reportDigest");
+    const reportDigest = parseSha256Digest(wire.reportDigest, "$/reportDigest");
     if (computeCanonicalJsonSha256Digest(basis) !== reportDigest) {
         fail("digest", "$/reportDigest");
     }
@@ -318,15 +272,7 @@ export function parseTestTargetResultReport(value) {
 /** 使用当前时钟创建一份Test Agent执行结果陈述。 */
 export function createTestTargetResultReport(contentValue, options = {}) {
     const content = parseTestTargetResultReportContent(contentValue);
-    let reportedAt;
-    try {
-        reportedAt = readUtcWallClock(options.clock);
-    }
-    catch (error) {
-        if (error instanceof UtcWallClockError)
-            fail("time", "$clock", error);
-        throw error;
-    }
+    const reportedAt = readUtcWallClock(options.clock);
     const basis = reportBasis({
         kind: REPORT_KIND,
         schemaVersion: REPORT_SCHEMA_VERSION,

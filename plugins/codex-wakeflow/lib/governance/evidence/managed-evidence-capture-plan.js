@@ -1,10 +1,10 @@
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
-import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "./managed-evidence-manifest.js";
+import { parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
+import { parseManagedEvidenceManifest, } from "./managed-evidence-manifest.js";
 /**
  * Wakeflow Governance / Evidence：零写capture结果的纯计划合同。
  *
@@ -15,7 +15,7 @@ import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "./m
 export const MANAGED_EVIDENCE_CAPTURE_PLAN_KIND = "WakeflowManagedEvidenceCapturePlan";
 export const MANAGED_EVIDENCE_CAPTURE_PLAN_VERSION = 1;
 /** Capture plan无法形成单一零写preview时的稳定错误。 */
-export class ManagedEvidenceCapturePlanError extends ModuleError {
+class ManagedEvidenceCapturePlanError extends ModuleError {
     static code = "wakeflow-managed-evidence-capture-plan";
 }
 const fail = failWith(ManagedEvidenceCapturePlanError);
@@ -26,16 +26,12 @@ const EXPECTATION_FIELDS = Object.freeze([
     "stateDigest",
     "streamRevision",
 ]);
+/**
+ * 字段集合不对报本模块的 `input`；普通记录、摘要、身份、流位置与 Manifest 的解析错误原样上抛，带着同一个
+ * 位置——两个调用方（捕获规划的 preview、事务的关系复验）都把计划里的任何失败报成自己的一个原因。
+ */
 function exactRecord(value, fields, path) {
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", path, error);
-        throw error;
-    }
+    const record = parsePlainRecord(value, path);
     const actual = Object.keys(record).sort();
     const expected = [...fields].sort();
     if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
@@ -43,61 +39,19 @@ function exactRecord(value, fields, path) {
     }
     return record;
 }
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
-function parseLastEventId(value) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "demand-event", "$/expectedDemand/lastEventId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("identifier", "$/expectedDemand/lastEventId", error);
-        }
-        throw error;
-    }
-}
 function parseExpectation(value) {
     const record = exactRecord(value, EXPECTATION_FIELDS, "$/expectedDemand");
-    let streamRevision;
-    try {
-        streamRevision = parseDemandEventStreamRevision(record.streamRevision, "$/expectedDemand/streamRevision");
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamPositionError) {
-            fail("position", "$/expectedDemand/streamRevision", error);
-        }
-        throw error;
-    }
     return Object.freeze({
-        streamRevision,
-        stateDigest: parseDigest(record.stateDigest, "$/expectedDemand/stateDigest"),
-        lastEventId: parseLastEventId(record.lastEventId),
-        lastEventDigest: parseDigest(record.lastEventDigest, "$/expectedDemand/lastEventDigest"),
+        streamRevision: parseDemandEventStreamRevision(record.streamRevision, "$/expectedDemand/streamRevision"),
+        stateDigest: parseSha256Digest(record.stateDigest, "$/expectedDemand/stateDigest"),
+        lastEventId: parseWakeflowDurableIdOfKind(record.lastEventId, "demand-event", "$/expectedDemand/lastEventId"),
+        lastEventDigest: parseSha256Digest(record.lastEventDigest, "$/expectedDemand/lastEventDigest"),
     });
 }
-function parseManifest(value) {
-    try {
-        return parseManagedEvidenceManifest(value);
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidenceManifestError) {
-            fail("manifest", "$/manifest", error);
-        }
-        throw error;
-    }
-}
 function buildBasis(configDigestValue, expectationValue, manifestValue) {
-    const configDigest = parseDigest(configDigestValue, "$/configDigest");
+    const configDigest = parseSha256Digest(configDigestValue, "$/configDigest");
     const expectedDemand = parseExpectation(expectationValue);
-    const manifest = parseManifest(manifestValue);
+    const manifest = parseManagedEvidenceManifest(manifestValue);
     if (configDigest !== manifest.recordedBy.configDigest) {
         fail("relation", "$/configDigest");
     }

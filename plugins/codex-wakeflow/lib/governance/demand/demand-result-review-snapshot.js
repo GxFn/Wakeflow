@@ -1,6 +1,6 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "./event-sourcing/demand-event-sourcing-repository.js";
-import { DemandFileEventStoreError } from "./event-sourcing/demand-file-event-store-contract.js";
 import { readAllDemandFileEventCommits } from "./event-sourcing/demand-file-event-store-reader.js";
 /**
  * Wakeflow Governance / Demand：从Demand Event Stream即时重建的结果审查读模型。
@@ -13,25 +13,11 @@ import { readAllDemandFileEventCommits } from "./event-sourcing/demand-file-even
 const SNAPSHOT_KIND = "WakeflowDemandResultReviewSnapshot";
 const SNAPSHOT_SCHEMA_VERSION = 1;
 const IMPLEMENTATION_DECISION_KIND = "WakeflowControllerImplementationReviewDecision";
-const ERROR_MESSAGES = {
-    input: "Demand Result Review Snapshot input is invalid.",
-    stream: "Demand Result Review Snapshot event stream is invalid.",
-    relation: "Demand Result Review Snapshot sources are inconsistent.",
-    "operation-failure": "Demand Result Review Snapshot failed.",
-};
 /** 结果审查读模型无法由当前Event Stream安全重建时的稳定错误。 */
-export class DemandResultReviewSnapshotError extends Error {
-    name = "DemandResultReviewSnapshotError";
-    code = "wakeflow-demand-result-review-snapshot";
-    reason;
-    constructor(reason, options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-    }
+class DemandResultReviewSnapshotError extends ModuleError {
+    static code = "wakeflow-demand-result-review-snapshot";
 }
-function fail(reason, cause) {
-    throw new DemandResultReviewSnapshotError(reason, cause === undefined ? undefined : { cause });
-}
+const fail = failWith(DemandResultReviewSnapshotError);
 function lexicalCompare(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -74,7 +60,7 @@ function reproduceDecidedReviewUnitDigest(basis, stored) {
     const history = basis.priorReviewHistory;
     if (history.some((entry) => entry.decision.kind === IMPLEMENTATION_DECISION_KIND &&
         entry.decision.anchorEvidence !== null)) {
-        fail("relation");
+        fail("relation", "$targets");
     }
     const preAnchorEvidenceBasis = {
         ...basis,
@@ -86,7 +72,7 @@ function reproduceDecidedReviewUnitDigest(basis, stored) {
         })),
     };
     if (computeCanonicalJsonSha256Digest(preAnchorEvidenceBasis) !== stored) {
-        fail("relation");
+        fail("relation", "$targets");
     }
     return stored;
 }
@@ -128,7 +114,7 @@ function buildTargets(sources) {
                 (target.workType === "test" ||
                     taskPackageSource.taskPackage.assignment.repositoryId !== target.repositoryId)) ||
             (taskPackageSource.taskPackage.workType === "test" && target.workType !== "test")) {
-            fail("relation");
+            fail("relation", "$targets");
         }
         if (!isResultBearingTarget(target)) {
             return Object.freeze({
@@ -151,7 +137,7 @@ function buildTargets(sources) {
                 taskPackageSource.taskPackage.taskPackageId ||
             targetResultSource.result.taskPackage.digest !== target.taskPackageDigest ||
             targetResultSource.result.resultDigest !== target.currentDelivery.targetResult.resultDigest) {
-            fail("relation");
+            fail("relation", "$targets");
         }
         if (target.phase === "result-reported" || target.phase === "test-result-reported") {
             const reportedBasis = reportedTargetBasis(target.targetTaskId, taskPackageSource.sourceEvent, taskPackageSource.taskPackage, targetResultSource.sourceEvent, targetResultSource.result, priorReviewHistory(sources, target.targetTaskId, null), supersededResultsOf(sources, target.targetTaskId));
@@ -169,7 +155,7 @@ function buildTargets(sources) {
                 targetResultSource.result.targetResultId ||
             decisionSource.decision.decisionDigest !==
                 target.currentDelivery.reviewDecision.decisionDigest) {
-            fail("relation");
+            fail("relation", "$targets");
         }
         const reportedBasis = reportedTargetBasis(target.targetTaskId, taskPackageSource.sourceEvent, taskPackageSource.taskPackage, targetResultSource.sourceEvent, targetResultSource.result, priorReviewHistory(sources, target.targetTaskId, decisionSource.sourceEvent.streamRevision), supersededResultsOf(sources, target.targetTaskId));
         const reviewUnitDigest = reproduceDecidedReviewUnitDigest(reportedBasis, decisionSource.decision.reviewed.reviewUnitDigest);
@@ -225,49 +211,24 @@ export async function readDemandResultReviewSnapshot(root, options) {
     catch (error) {
         if (error instanceof DemandEventSourcingRepositoryError) {
             if (error.reason === "input")
-                fail("input");
+                fail("input", "$eventStream");
             if (error.reason === "stream" || error.reason === "not-found") {
-                fail("stream");
+                fail("stream", "$eventStream");
             }
-            fail("operation-failure", error);
+            fail("operation-failure", "$eventStream", error);
         }
         throw error;
     }
     return buildDemandResultReviewSnapshotFromHistory(sources);
 }
-/** 与仓库 mapStoreError 同一划分：只有这些存储失败说明事件流本身坏了。 */
-const ARCHIVED_STREAM_FAILURES = new Set([
-    "stream-invalid",
-    "stream-changed",
-    "node-policy",
-    "capacity",
-]);
 /**
  * 从 ledger 归档包的 `payload/`（Demand 根的可移植副本）读评审快照（§13.130）：提交按归档节点政策
- * 读出（不要求私有模式），摘要链与审计规则与活动根完全相同；失败码与 `readDemandResultReviewSnapshot`
- * 同形。只读。
+ * 读出（不要求私有模式），摘要链与审计规则与活动根完全相同。只读。
  */
 export async function readArchivedDemandResultReviewSnapshot(payloadRootValue, options) {
     const signal = options?.signal;
-    let sources;
-    try {
-        const read = await readAllDemandFileEventCommits(payloadRootValue, signal, "archived");
-        sources = DemandEventSourcingRepository.auditTargetResultHistoryOfCommits(read.commits);
-    }
-    catch (error) {
-        if (error instanceof DemandFileEventStoreError) {
-            if (error.reason === "input")
-                fail("input");
-            if (ARCHIVED_STREAM_FAILURES.has(error.reason))
-                fail("stream");
-            fail("operation-failure", error);
-        }
-        if (error instanceof DemandEventSourcingRepositoryError) {
-            if (error.reason === "stream" || error.reason === "not-found")
-                fail("stream");
-            fail("operation-failure", error);
-        }
-        throw error;
-    }
+    // 归档读法的调用方只区分“读得出”与“带原因读不出”：事件存储与仓储各自的错误照原样上抛。
+    const read = await readAllDemandFileEventCommits(payloadRootValue, signal, "archived");
+    const sources = DemandEventSourcingRepository.auditTargetResultHistoryOfCommits(read.commits);
     return buildDemandResultReviewSnapshotFromHistory(sources);
 }

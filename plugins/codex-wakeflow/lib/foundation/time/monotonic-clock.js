@@ -6,7 +6,7 @@ import { failWith, ModuleError } from "../error/module-error.js";
  * 错误不会透传注入函数的消息、调用栈、原因链或返回值，也不会把任意原点
  * 数值写入诊断文本。
  */
-export class MonotonicClockError extends ModuleError {
+class MonotonicClockError extends ModuleError {
     static code = "wakeflow-monotonic-clock";
 }
 const fail = failWith(MonotonicClockError);

@@ -1,14 +1,14 @@
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { LOADED_ARTIFACT_TREE_IDENTITY_LIMITS } from "../../foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest, parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { computeSha256Digest, parseSha256Digest, } from "../../foundation/crypto/sha256.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { DurableDirectoryTreeCandidateError, parseDirectoryTreeCandidatePlan, planDirectoryTreeCandidateFromFileDescriptors, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, renderManagedEvidenceManifest, } from "./managed-evidence-manifest.js";
+import { parseManagedEvidenceManifest, renderManagedEvidenceManifest, } from "./managed-evidence-manifest.js";
 import { MANAGED_EVIDENCE_MANIFEST_FILE_NAME, MANAGED_EVIDENCE_PAYLOAD_DIRECTORY_NAME, managedEvidencePublicationStageRef, managedEvidenceRecordRootRef, } from "./managed-evidence-resource-paths.js";
 /**
  * Wakeflow Governance / Evidence：完整final record tree的纯清单计划。
@@ -27,7 +27,7 @@ export const MANAGED_EVIDENCE_RECORD_DIRECTORY_MODE = 0o700;
 export const MANAGED_EVIDENCE_RECORD_FILE_MODE = 0o600;
 export const MANAGED_EVIDENCE_RECORD_EXECUTABLE_FILE_MODE = 0o700;
 /** Managed Evidence record tree无法形成关闭计划时的稳定错误。 */
-export class ManagedEvidenceRecordTreePlanError extends ModuleError {
+class ManagedEvidenceRecordTreePlanError extends ModuleError {
     static code = "wakeflow-managed-evidence-record-tree-plan";
 }
 const fail = failWith(ManagedEvidenceRecordTreePlanError);
@@ -49,66 +49,18 @@ const RECORD_CAPACITY = Object.freeze({
     maximumFiles: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxFiles,
     maximumTotalBytes: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxTotalBytes,
 });
+/**
+ * 字段集合不对报本模块的 `input`；普通记录、Manifest、身份、路径与摘要的解析错误原样上抛，带着同一个
+ * 位置——三个调用方（记录读取器、事务、证据出口）都把计划里的任何失败报成自己的一个原因。
+ */
 function exactRecord(value) {
-    let record;
-    try {
-        record = parsePlainRecord(value, "$plan");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$plan", error);
-        throw error;
-    }
+    const record = parsePlainRecord(value, "$plan");
     const actual = Object.keys(record).sort();
     const expected = [...PLAN_FIELDS].sort();
     if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
         fail("input", "$plan");
     }
     return record;
-}
-function parseManifest(value) {
-    try {
-        return parseManagedEvidenceManifest(value);
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidenceManifestError) {
-            if (error.reason === "capacity")
-                fail("capacity", "$/manifest", error);
-            fail("manifest", "$/manifest", error);
-        }
-        throw error;
-    }
-}
-function parseEvidenceId(value) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "evidence", "$/evidenceId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("identifier", "$/evidenceId", error);
-        }
-        throw error;
-    }
-}
-function parsePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("path", path, error);
-        throw error;
-    }
-}
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("plan", path, error);
-        throw error;
-    }
 }
 function parseDirectoryPlan(value) {
     try {
@@ -179,13 +131,13 @@ export function parseManagedEvidenceRecordTreePlan(value) {
         record.schemaVersion !== MANAGED_EVIDENCE_RECORD_TREE_PLAN_VERSION) {
         fail("input", "$plan");
     }
-    const manifest = parseManifest(record.manifest);
-    const evidenceId = parseEvidenceId(record.evidenceId);
-    const manifestDocumentDigest = parseDigest(record.manifestDocumentDigest, "$/manifestDocumentDigest");
-    const candidateRootPath = parsePath(record.candidateRootPath, "$/candidateRootPath");
-    const destinationRootPath = parsePath(record.destinationRootPath, "$/destinationRootPath");
+    const manifest = parseManagedEvidenceManifest(record.manifest);
+    const evidenceId = parseWakeflowDurableIdOfKind(record.evidenceId, "evidence", "$/evidenceId");
+    const manifestDocumentDigest = parseSha256Digest(record.manifestDocumentDigest, "$/manifestDocumentDigest");
+    const candidateRootPath = parsePortableResourcePath(record.candidateRootPath, "$/candidateRootPath");
+    const destinationRootPath = parsePortableResourcePath(record.destinationRootPath, "$/destinationRootPath");
     const directoryPlan = parseDirectoryPlan(record.directoryPlan);
-    const planDigest = parseDigest(record.planDigest, "$/planDigest");
+    const planDigest = parseSha256Digest(record.planDigest, "$/planDigest");
     const expected = buildBasis(manifest);
     if (evidenceId !== expected.evidenceId ||
         manifestDocumentDigest !== expected.manifestDocumentDigest ||

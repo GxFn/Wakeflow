@@ -1,5 +1,5 @@
-import { parseWakeflowConfigPlacement, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
-import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "../../configuration/wakeflow-config-root-placement.js";
+import { parseWakeflowConfigPlacement, } from "../../configuration/wakeflow-config.js";
+import { validateWakeflowConfigRootPlacements } from "../../configuration/wakeflow-config-root-placement.js";
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
@@ -7,10 +7,10 @@ import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { compileClaudeCodePortableSettingsRootAuthority, createClaudeCodePortableSettingsOperation, } from "./claude-code-portable-settings-composition.js";
-import { CLAUDE_CODE_PORTABLE_SETTINGS_REF, ClaudeCodePortableSettingsPublicationError, inspectClaudeCodePortableSettings, publishClaudeCodePortableSettings, settleClaudeCodePortableSettingsPublicationStages, } from "./claude-code-portable-settings-publication.js";
+import { CLAUDE_CODE_PORTABLE_SETTINGS_REF, inspectClaudeCodePortableSettings, publishClaudeCodePortableSettings, settleClaudeCodePortableSettingsPublicationStages, } from "./claude-code-portable-settings-publication.js";
 import { claudeCodePortableSettingsPublicationOwnerOf, claudeCodePortableSettingsRemovedRulesFor, claudeCodePortableSettingsRetiredRulesFor, claudeCodePortableSettingsRulesFor, } from "./claude-code-portable-settings-transition.js";
 /** Claude portable settings 单 operation 执行失败的稳定、脱敏错误。 */
-export class ClaudeCodePortableSettingsOperationExecutionError extends ModuleError {
+class ClaudeCodePortableSettingsOperationExecutionError extends ModuleError {
     static code = "wakeflow-claude-code-portable-settings-operation-execution";
 }
 const fail = failWith(ClaudeCodePortableSettingsOperationExecutionError);
@@ -73,16 +73,7 @@ function operationRoot(value) {
         }
         throw error;
     }
-    let configuredPlacement;
-    try {
-        configuredPlacement = parseWakeflowConfigPlacement(record.configuredPlacement, "$operation.root.configuredPlacement");
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError) {
-            fail("operation", "$operation.root.configuredPlacement", error);
-        }
-        throw error;
-    }
+    const configuredPlacement = parseWakeflowConfigPlacement(record.configuredPlacement, "$operation.root.configuredPlacement");
     if (record.role !== "design" && record.role !== "test") {
         fail("operation", "$operation.root.role");
     }
@@ -157,30 +148,13 @@ function transitionOptions(operation, profile) {
 }
 async function executeAtRoot(root, request) {
     if (request.recoveringAffectedOperation) {
-        try {
-            await settleClaudeCodePortableSettingsPublicationStages(root, request.signal === undefined ? {} : { signal: request.signal });
-        }
-        catch (error) {
-            if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-                fail("owner", "$stageRecovery", error);
-            }
-            throw error;
-        }
+        await settleClaudeCodePortableSettingsPublicationStages(root, request.signal === undefined ? {} : { signal: request.signal });
     }
     const options = transitionOptions(request.operation, request.profile);
-    let inspection;
-    try {
-        inspection = await inspectClaudeCodePortableSettings(root, {
-            ...options,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-    }
-    catch (error) {
-        if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-            fail("owner", "$inspection", error);
-        }
-        throw error;
-    }
+    const inspection = await inspectClaudeCodePortableSettings(root, {
+        ...options,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
     if (inspection.transition.status === "blocked") {
         fail("transition-blocked", "$transition");
     }
@@ -203,27 +177,12 @@ async function executeAtRoot(root, request) {
     if (expected.operationDigest !== request.operation.operationDigest) {
         fail("source-stale", "$operation.operationDigest");
     }
-    let published;
-    try {
-        published = await publishClaudeCodePortableSettings(root, {
-            ...options,
-            // 发布器的 CAS 基底是这里已确认的 source，不是它自己的二次读（W6）。
-            expectedSourceDigest: request.operation.sourceDigest,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-    }
-    catch (error) {
-        if (error instanceof ClaudeCodePortableSettingsPublicationError) {
-            if (error.reason === "transition-blocked") {
-                fail("transition-blocked", "$transition", error);
-            }
-            if (error.reason === "source-changed") {
-                fail("source-stale", "$operation.sourceDigest", error);
-            }
-            fail("owner", "$publication", error);
-        }
-        throw error;
-    }
+    const published = await publishClaudeCodePortableSettings(root, {
+        ...options,
+        // 发布器的 CAS 基底是这里已确认的 source，不是它自己的二次读（W6）。
+        expectedSourceDigest: request.operation.sourceDigest,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
     if (published.sourceDigest !== request.operation.sourceDigest ||
         published.targetDigest !== request.operation.targetDigest) {
         fail("owner", "$publication");
@@ -249,16 +208,7 @@ export async function executeClaudeCodePortableSettingsOperation(workspaceRoot, 
     let targetRoot = workspaceRoot;
     let closeTarget = false;
     if (authoritativeRoot.rootKind === "support-surface") {
-        let placements;
-        try {
-            placements = await validateWakeflowConfigRootPlacements(workspaceRoot, request.config);
-        }
-        catch (error) {
-            if (error instanceof WakeflowConfigRootPlacementError) {
-                fail("placement", error.path, error);
-            }
-            throw error;
-        }
+        const placements = await validateWakeflowConfigRootPlacements(workspaceRoot, request.config);
         const placement = placements.roots.find((entry) => entry.key === `support.${authoritativeRoot.rootId}.root`);
         if (placement?.state !== "present")
             fail("placement", "$supportRoot");

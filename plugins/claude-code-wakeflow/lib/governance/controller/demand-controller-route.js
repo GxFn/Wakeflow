@@ -1,7 +1,8 @@
 import { WAKEFLOW_IMPLEMENTATION_TARGET_PHASE_RULES, } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { DELIVERY_REARM_LIMIT } from "../delivery/delivery-rearm.js";
-import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from "../demand/demand-post-acceptance-route.js";
+import { buildDemandPostAcceptanceRoute, } from "../demand/demand-post-acceptance-route.js";
 /**
  * Wakeflow Governance / Controller：从现有领域读模型组合出的当前责任前沿。
  *
@@ -11,22 +12,12 @@ import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from 
  */
 const DEMAND_CONTROLLER_ROUTE_KIND = "WakeflowDemandControllerRoute";
 const DEMAND_CONTROLLER_ROUTE_SCHEMA_VERSION = 1;
-const ERROR_MESSAGES = {
-    "post-acceptance-route": "Demand Controller Route could not rebuild its Post-Acceptance source.",
-    relation: "Demand Controller Route sources are inconsistent.",
-};
-class DemandControllerRouteError extends Error {
-    name = "DemandControllerRouteError";
-    code = "wakeflow-demand-controller-route";
-    reason;
-    constructor(reason) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-    }
+class DemandControllerRouteError extends ModuleError {
+    static code = "wakeflow-demand-controller-route";
 }
-function fail(reason) {
-    throw new DemandControllerRouteError(reason);
-}
+const fail = failWith(DemandControllerRouteError);
+/** 路由的两份来源（Authority 与 Review Snapshot 推出的 Post-Acceptance 路由）互相对不上。 */
+const ROUTE_PATH = "$route";
 /** 把无Implementation Target的Demand条件解析为唯一Controller责任前沿。 */
 export function resolveDemandControllerDemandFrontierDescriptor(condition) {
     switch (condition) {
@@ -185,7 +176,7 @@ function targetTaskIdFromPostAcceptanceStage(stage) {
 function postAcceptanceFrontier(loaded, route) {
     const stage = route.nextStage;
     if (stage.status === "not-ready")
-        fail("relation");
+        fail("relation", ROUTE_PATH);
     const rearmExhausted = stage.status === "test-delivery-rearm-planning" &&
         stage.rejectedDelivery.generation > DELIVERY_REARM_LIMIT;
     const descriptor = resolveDemandControllerPostAcceptanceFrontierDescriptor(rearmExhausted ? "test-delivery-planning" : stage.status);
@@ -197,7 +188,7 @@ function postAcceptanceFrontier(loaded, route) {
         ? undefined
         : loaded.aggregate.state.targetTasks.find((entry) => entry.workType === "test" && entry.targetTaskId === targetTaskId);
     if (target === undefined || target.workType !== "test")
-        fail("relation");
+        fail("relation", ROUTE_PATH);
     return Object.freeze({
         ...descriptor,
         target: testTargetReference(target),
@@ -248,7 +239,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
     if (lifecycle === "cancelled" || lifecycle === "completed") {
         if (postAcceptanceRoute.nextStage.status !== "not-ready" ||
             postAcceptanceRoute.nextStage.reason !== `demand-${lifecycle}`) {
-            fail("relation");
+            fail("relation", ROUTE_PATH);
         }
         return {
             ...common,
@@ -301,7 +292,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
                 return { ...common, disposition: "work-available", frontiers, blockers: Object.freeze([]) };
             }
             if (stage.status !== "not-ready" || stage.reason !== "research-evidence-missing") {
-                fail("relation");
+                fail("relation", ROUTE_PATH);
             }
             return {
                 ...common,
@@ -317,7 +308,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
         }
         if (postAcceptanceRoute.nextStage.status !== "not-ready" ||
             postAcceptanceRoute.nextStage.reason !== "no-target-tasks") {
-            fail("relation");
+            fail("relation", ROUTE_PATH);
         }
         return {
             ...common,
@@ -332,7 +323,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
     if (openImplementationTargets.length > 0) {
         if (postAcceptanceRoute.nextStage.status !== "not-ready" ||
             postAcceptanceRoute.nextStage.reason !== "targets-not-accepted") {
-            fail("relation");
+            fail("relation", ROUTE_PATH);
         }
         const frontiers = [];
         const blockers = [];
@@ -344,7 +335,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
                 blockers.push(mapped.blocker);
         }
         if (frontiers.length !== openImplementationTargets.length) {
-            fail("relation");
+            fail("relation", ROUTE_PATH);
         }
         return {
             ...common,
@@ -354,7 +345,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
         };
     }
     if (postAcceptanceRoute.nextStage.status === "not-ready")
-        fail("relation");
+        fail("relation", ROUTE_PATH);
     const postAcceptanceFrontierValue = postAcceptanceFrontier(loaded, postAcceptanceRoute);
     const blocker = postAcceptanceBlocker(postAcceptanceRoute);
     return {
@@ -367,16 +358,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
 }
 /** 从同一次已验证Authority与Review Snapshot构造确定性的Controller责任Route。 */
 export function buildDemandControllerRoute(loaded, snapshot) {
-    let postAcceptanceRoute;
-    try {
-        postAcceptanceRoute = buildDemandPostAcceptanceRoute(loaded, snapshot);
-    }
-    catch (error) {
-        if (error instanceof DemandPostAcceptanceRouteError) {
-            fail("post-acceptance-route");
-        }
-        throw error;
-    }
+    const postAcceptanceRoute = buildDemandPostAcceptanceRoute(loaded, snapshot);
     const basis = routeBasis(loaded, postAcceptanceRoute);
     return Object.freeze({
         ...basis,

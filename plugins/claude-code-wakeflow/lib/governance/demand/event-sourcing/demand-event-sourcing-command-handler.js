@@ -1,8 +1,8 @@
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { OperationAbortedError, throwIfAborted } from "../../../foundation/node/abort-signal.js";
-import { computeDemandEventSourcingCommandDigest, DemandEventSourcingDecisionError, decideDemandEventSourcingCommand, parseDemandEventSourcingCommand, } from "./demand-event-sourcing-decider.js";
+import { computeDemandEventSourcingCommandDigest, decideDemandEventSourcingCommand, parseDemandEventSourcingCommand, } from "./demand-event-sourcing-decider.js";
 import { DemandEventSourcingRepositoryError, } from "./demand-event-sourcing-repository.js";
-import { DemandEventStreamCommitError, prepareDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
+import { prepareDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
 import { DemandFileEventStoreError } from "./demand-file-event-store.js";
 export class DemandEventSourcingCommandHandlerError extends ModuleError {
     static code = "wakeflow-demand-event-sourcing-command-handler";
@@ -64,9 +64,8 @@ export async function executeDemandEventSourcingCommand(repository, commandValue
         command = parseDemandEventSourcingCommand(commandValue);
     }
     catch (error) {
-        if (error instanceof DemandEventSourcingDecisionError) {
+        if (error instanceof ModuleError)
             fail("input", "$command", error);
-        }
         throw error;
     }
     const commandDigest = computeDemandEventSourcingCommandDigest(command);
@@ -127,9 +126,8 @@ export async function executeDemandEventSourcingCommand(repository, commandValue
         events = decideDemandEventSourcingCommand(current?.state ?? null, command);
     }
     catch (error) {
-        if (error instanceof DemandEventSourcingDecisionError) {
+        if (error instanceof ModuleError)
             fail("decision-rejected", "$command", error);
-        }
         throw error;
     }
     let prepared;
@@ -145,9 +143,8 @@ export async function executeDemandEventSourcingCommand(repository, commandValue
         });
     }
     catch (error) {
-        if (error instanceof DemandEventStreamCommitError) {
+        if (error instanceof ModuleError)
             fail("decision-rejected", "$command", error);
-        }
         throw error;
     }
     let receipt;

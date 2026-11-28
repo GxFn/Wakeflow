@@ -4,16 +4,16 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundatio
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_CONTROLLER_IMPLEMENTATION_REVIEW_DECISION_SCHEMA } from "../../contracts/generated/governance/review/controller-implementation-review-decision.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
-import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { createUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
+import { createUuidV4 } from "../../foundation/identity/uuid-v4.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
-import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
+import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewEscalation, normalizeControllerReviewResumption, normalizeControllerReviewTargetCompletion, } from "./controller-review-decision-contract.js";
 /**
  * Wakeflow Governance / Review：Controller对单个implementation Target的审查决定。
@@ -29,7 +29,7 @@ const CHECK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 /** Controller审查决定准入或创建失败时的稳定错误。 */
-export class ControllerImplementationReviewDecisionError extends ModuleError {
+class ControllerImplementationReviewDecisionError extends ModuleError {
     static code = "wakeflow-controller-implementation-review-decision";
 }
 const fail = failWith(ControllerImplementationReviewDecisionError);
@@ -41,45 +41,10 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_CONTROLLER_IMPLEM
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
 function id(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
-function streamRevision(value, path) {
-    try {
-        return parseDemandEventStreamRevision(value, path);
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamPositionError) {
-            fail("position", path, error);
-        }
-        throw error;
-    }
-}
-function instant(value, path) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", path, error);
-        throw error;
-    }
+    return parseSha256Digest(value, path);
 }
 function humanText(value, path) {
     if (typeof value !== "string" ||
@@ -171,27 +136,18 @@ function reviewedOf(wire) {
         snapshotDigest: digest(wire.snapshotDigest, "$/reviewed/snapshotDigest"),
         reviewUnitDigest: digest(wire.reviewUnitDigest, "$/reviewed/reviewUnitDigest"),
         stateDigest: digest(wire.stateDigest, "$/reviewed/stateDigest"),
-        streamRevision: streamRevision(wire.streamRevision, "$/reviewed/streamRevision"),
+        streamRevision: parseDemandEventStreamRevision(wire.streamRevision, "$/reviewed/streamRevision"),
         taskPackageId: id(wire.taskPackageId, "task-package", "$/reviewed/taskPackageId"),
         taskPackageDigest: digest(wire.taskPackageDigest, "$/reviewed/taskPackageDigest"),
         targetResultId: id(wire.targetResultId, "target-result", "$/reviewed/targetResultId"),
         targetResultDigest: digest(wire.targetResultDigest, "$/reviewed/targetResultDigest"),
         targetResultOutcome: wire.targetResultOutcome,
-        targetResultReportedAt: instant(wire.targetResultReportedAt, "$/reviewed/targetResultReportedAt"),
+        targetResultReportedAt: parseUtcInstant(wire.targetResultReportedAt, "$/reviewed/targetResultReportedAt"),
     });
 }
 /** 严格解析并复验一份Controller单Target审查决定。 */
 export function parseControllerImplementationReviewDecision(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$decision");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$decision"));
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
@@ -207,7 +163,7 @@ export function parseControllerImplementationReviewDecision(value) {
     const firstCheck = checks[0];
     if (firstCheck === undefined)
         fail("schema", "$/independentChecks");
-    const targetCompletion = normalizeControllerReviewTargetCompletion(wire.targetCompletion, "$/targetCompletion", fail);
+    const targetCompletion = normalizeControllerReviewTargetCompletion(wire.targetCompletion, "$/targetCompletion");
     const anchorEvidence = anchorEvidenceOf(wire.anchorEvidence);
     const judgment = {
         decision: wire.decision,
@@ -237,10 +193,10 @@ export function parseControllerImplementationReviewDecision(value) {
         controllerWindowId: id(wire.controllerWindowId, "window", "$/controllerWindowId"),
         reviewed: reviewedOf(wire.reviewed),
         ...judgment,
-        callbackLanding: normalizeControllerReviewCallbackLanding(wire.callbackLanding, "$/callbackLanding", fail),
+        callbackLanding: normalizeControllerReviewCallbackLanding(wire.callbackLanding, "$/callbackLanding"),
         targetCompletion,
         anchorEvidence,
-        decidedAt: instant(wire.decidedAt, "$/decidedAt"),
+        decidedAt: parseUtcInstant(wire.decidedAt, "$/decidedAt"),
     });
     // 锚点绑定只属于 accept；needs-review 结果的 accept 没有绑定就没有依据（§13.121 D7）。
     if ((anchorEvidence !== null && basis.decision !== "accept") ||
@@ -257,25 +213,15 @@ export function parseControllerImplementationReviewDecision(value) {
 }
 /** 从Controller陈述、墙上时钟和单个新UUID创建审查决定。 */
 export function createControllerImplementationReviewDecision(input, options = {}) {
-    let targetReviewDecisionId;
-    try {
-        targetReviewDecisionId = createWakeflowDurableId("target-review-decision", createUuidV4(options.uuidFactory));
-    }
-    catch (error) {
-        if (error instanceof UuidV4Error || error instanceof WakeflowDurableIdError) {
-            fail("identifier", "$uuidFactory", error);
-        }
-        throw error;
-    }
-    let decidedAt;
-    try {
-        decidedAt = options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
-    }
-    catch (error) {
-        if (error instanceof UtcWallClockError)
-            fail("time", "$clock", error);
-        throw error;
-    }
+    // 升级与续接先归一：写坏了时不消耗 UUID，也不读时钟。
+    const escalation = input.escalation === null
+        ? null
+        : normalizeControllerReviewEscalation(input.escalation, "$/escalation", fail);
+    const resumption = input.resumption === null
+        ? null
+        : normalizeControllerReviewResumption(input.resumption, "$/resumption", fail);
+    const targetReviewDecisionId = createWakeflowDurableId("target-review-decision", createUuidV4(options.uuidFactory));
+    const decidedAt = options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
     const basis = decisionBasis({
         kind: DECISION_KIND,
         schemaVersion: DECISION_SCHEMA_VERSION,
@@ -291,8 +237,8 @@ export function createControllerImplementationReviewDecision(input, options = {}
         rationale: input.rationale,
         blockingReasons: input.blockingReasons,
         residualRisks: input.residualRisks,
-        escalation: input.escalation,
-        resumption: input.resumption,
+        escalation,
+        resumption,
         callbackLanding: input.callbackLanding,
         targetCompletion: input.targetCompletion,
         anchorEvidence: input.anchorEvidence,

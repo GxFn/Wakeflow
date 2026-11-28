@@ -1,4 +1,4 @@
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
+import { parseDenseArray, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { WAKEFLOW_HOST_IDS, } from "../../contracts/vocabulary/wakeflow-host-id.js";
 /**
@@ -28,16 +28,6 @@ const HANDLE_KIND_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in profile text
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const HOST_ID_SET = new Set(WAKEFLOW_HOST_IDS);
-function record(value, path) {
-    try {
-        return parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", error.path, error);
-        throw error;
-    }
-}
 function exactFields(value, fields, path) {
     const keys = Object.keys(value).sort();
     if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
@@ -55,7 +45,7 @@ function handleKind(value, path) {
 }
 /** 把宿主自有静态值准入为冻结的窗口身份画像。 */
 export function parseWakeflowWindowHostIdentityProfile(value) {
-    const parsed = record(value, "$profile");
+    const parsed = parsePlainRecord(value, "$profile");
     exactFields(parsed, PROFILE_FIELDS, "$profile");
     if (parsed.kind !== WAKEFLOW_WINDOW_HOST_IDENTITY_PROFILE_KIND) {
         fail("shape", "$profile.kind");
@@ -70,15 +60,7 @@ export function parseWakeflowWindowHostIdentityProfile(value) {
         fail("capacity", "$profile.maximumHandleLength");
     }
     const maximumHandleLength = parsed.maximumHandleLength;
-    let reservedValues;
-    try {
-        reservedValues = parseDenseArray(parsed.reservedHandleValues, WAKEFLOW_WINDOW_HOST_IDENTITY_MAXIMUM_RESERVED_VALUES, "$profile.reservedHandleValues");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("reserved", error.path, error);
-        throw error;
-    }
+    const reservedValues = parseDenseArray(parsed.reservedHandleValues, WAKEFLOW_WINDOW_HOST_IDENTITY_MAXIMUM_RESERVED_VALUES, "$profile.reservedHandleValues");
     const seen = new Set();
     let previousKey;
     const reservedHandleValues = Object.freeze(reservedValues.map((entry, index) => {
@@ -108,7 +90,7 @@ export function parseWakeflowWindowHostIdentityProfile(value) {
 }
 /** 使用当前宿主画像（模块加载时解析）准入一个 Agent 回传或记录里读出的不透明窗口 handle。 */
 export function parseWakeflowWindowHostHandle(profile, value) {
-    const parsed = record(value, "$handle");
+    const parsed = parsePlainRecord(value, "$handle");
     exactFields(parsed, HANDLE_FIELDS, "$handle");
     if (parsed.kind !== profile.handleKind)
         fail("handle", "$handle.kind");

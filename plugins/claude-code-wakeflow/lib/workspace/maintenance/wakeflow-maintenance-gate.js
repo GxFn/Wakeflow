@@ -7,7 +7,7 @@ import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-sc
 import { retireWakeflowFileLockResidue } from "./wakeflow-file-lock-residue.js";
 import { createWakeflowMaintenanceOperationId, } from "./wakeflow-maintenance-operation-id.js";
 import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
-import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "./wakeflow-workspace-core-layout-inspection.js";
+import { inspectWakeflowWorkspaceCoreLayout, } from "./wakeflow-workspace-core-layout-inspection.js";
 /** Maintenance gate/bootstrap 失败的稳定、脱敏错误。 */
 export class WakeflowMaintenanceGateError extends ModuleError {
     static code = "wakeflow-maintenance-gate";
@@ -118,16 +118,7 @@ export async function withExistingWakeflowMaintenanceGate(root, operationId, ope
 }
 /** 门已经拿到：重新检查核心布局，确认预览时看到的活动布局没有变、协议目录齐全且没有残留。 */
 async function admitLockedCoreInspection(root, before, signal) {
-    let after;
-    try {
-        after = await inspectWakeflowWorkspaceCoreLayout(root, signal === undefined ? {} : { signal });
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
-            fail("bootstrap-conflict", "$bootstrap", error);
-        }
-        throw error;
-    }
+    const after = await inspectWakeflowWorkspaceCoreLayout(root, signal === undefined ? {} : { signal });
     if (after.active.status !== before.active.status ||
         after.active.nodeDigest !== before.active.nodeDigest) {
         fail("stale-preview", "$activeLayout");
@@ -145,16 +136,7 @@ async function admitLockedCoreInspection(root, before, signal) {
 export async function withWakeflowMaintenanceGate(root, { expectedCoreLayoutInspectionDigest, acquireTimeoutMilliseconds, retryDelayMilliseconds, signal, uuidFactory, operationId: reusedOperationId, bootstrap = "fresh", }, operation) {
     throwIfAborted(signal);
     const operationId = reusedOperationId ?? createWakeflowMaintenanceOperationId(uuidFactory);
-    let inspection;
-    try {
-        inspection = await inspectWakeflowWorkspaceCoreLayout(root, signal === undefined ? {} : { signal });
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
-            fail("bootstrap-conflict", "$bootstrap", error);
-        }
-        throw error;
-    }
+    const inspection = await inspectWakeflowWorkspaceCoreLayout(root, signal === undefined ? {} : { signal });
     if (inspection.inspectionDigest !== expectedCoreLayoutInspectionDigest) {
         fail("stale-preview", "$options.expectedCoreLayoutInspectionDigest");
     }

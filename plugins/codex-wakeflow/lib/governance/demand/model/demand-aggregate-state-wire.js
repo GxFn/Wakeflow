@@ -4,19 +4,19 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/founda
 import { WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA } from "../../../contracts/generated/governance/demand/demand-aggregate-state.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { isEvidenceKind } from "../../../contracts/vocabulary/evidence-kinds.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../../foundation/time/utc-instant.js";
-import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../../contracts/identity/wakeflow-window-host-binding-id.js";
+import { parseUtcInstant } from "../../../foundation/time/utc-instant.js";
+import { parseWakeflowWindowHostBindingId } from "../../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
 import { deriveTargetResultCallbackId, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, } from "../../result/target-result-callback.js";
-import { assertRerunTestExecutionAttemptFollows, parseTestExecutionAttempt, TestExecutionAttemptError, } from "../../testing/test-execution-attempt.js";
+import { assertRerunTestExecutionAttemptFollows, parseTestExecutionAttempt, } from "../../testing/test-execution-attempt.js";
 import { currentTestTargetsOf, DEMAND_AGGREGATE_STATE_ARTIFACT_KIND, DEMAND_AGGREGATE_STATE_SCHEMA_VERSION, fail, lastTestAttempt, } from "./demand-aggregate-state-model.js";
-import { parseRequirementLineageReference, RequirementLineageError, } from "../../ledger/requirement-lineage.js";
+import { parseRequirementLineageReference } from "../../ledger/requirement-lineage.js";
 /**
  * Wakeflow Governance / Demand Model / Aggregate Wire：聚合状态的准入：wire Schema 校验之后逐字段归一——标识、摘要、每个目标按阶段要带的事实、补充包与续接、整份状态的摘要。别的模块只经 `parseDemandAggregateState` 拿到状态。
  *
@@ -33,26 +33,10 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AGGREGATE_
 /** 一个测试目标的尝试上限，对应 test-execution-attempt Schema 的序号最大值。 */
 export const TEST_ATTEMPT_LIMIT = 10;
 function parseId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function parseCurrentDeliveryBase(value, path) {
-    let bindingId;
-    try {
-        bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingIdError) {
-            fail("identifier", `${path}/bindingId`, error);
-        }
-        throw error;
-    }
+    const bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
     if (!Number.isSafeInteger(value.generation) ||
         value.generation < 1 ||
         value.generation > DELIVERY_REARM_LIMIT + 1) {
@@ -76,15 +60,7 @@ function parseCurrentDeliveryBase(value, path) {
     });
 }
 function parseDeliveryOutcomeSummary(value, path) {
-    let observedAt;
-    try {
-        observedAt = parseUtcInstant(value.observedAt, `${path}/observedAt`);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("relation", `${path}/observedAt`, error);
-        throw error;
-    }
+    const observedAt = parseUtcInstant(value.observedAt, `${path}/observedAt`);
     // observedAt 只保留来源时钟的审计事实；因果顺序由事件流修订、当前状态摘要与
     // 处置对围栏的精确引用保证，不比较跨来源墙钟。
     if ((value.disposition === "rejected-before-send") !==
@@ -101,15 +77,7 @@ function parseDeliveryOutcomeSummary(value, path) {
     });
 }
 function parseTargetResultSummary(value, path) {
-    let reportedAt;
-    try {
-        reportedAt = parseUtcInstant(value.reportedAt, `${path}/reportedAt`);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("relation", `${path}/reportedAt`, error);
-        throw error;
-    }
+    const reportedAt = parseUtcInstant(value.reportedAt, `${path}/reportedAt`);
     // reportedAt只保留Report来源时钟的审计事实；Event流修订、当前状态摘要和
     // TargetResult对Host Effect的精确引用共同建立因果关系，不比较跨来源墙钟。
     const targetResultId = parseId(value.targetResultId, "target-result", `${path}/targetResultId`);
@@ -123,25 +91,8 @@ function parseTargetResultSummary(value, path) {
     });
 }
 function parseCallbackSummary(value, targetResultId, path) {
-    let issuedAt;
-    try {
-        issuedAt = parseUtcInstant(value.issuedAt, `${path}/issuedAt`);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("relation", `${path}/issuedAt`, error);
-        throw error;
-    }
-    let bindingId;
-    try {
-        bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingIdError) {
-            fail("identifier", `${path}/bindingId`, error);
-        }
-        throw error;
-    }
+    const issuedAt = parseUtcInstant(value.issuedAt, `${path}/issuedAt`);
+    const bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
     const callbackId = parseId(value.callbackId, "target-delivery", `${path}/callbackId`);
     if (callbackId !== deriveTargetResultCallbackId(targetResultId) ||
         !Number.isSafeInteger(value.generation) ||
@@ -160,15 +111,7 @@ function parseCallbackSummary(value, targetResultId, path) {
 }
 /** 实现与测试审查决定摘要形状相同，只有 decision 的取值域不同。 */
 function parseReviewDecisionSummary(value, path) {
-    let decidedAt;
-    try {
-        decidedAt = parseUtcInstant(value.decidedAt, `${path}/decidedAt`);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("relation", `${path}/decidedAt`, error);
-        throw error;
-    }
+    const decidedAt = parseUtcInstant(value.decidedAt, `${path}/decidedAt`);
     return Object.freeze({
         targetReviewDecisionId: parseId(value.targetReviewDecisionId, "target-review-decision", `${path}/targetReviewDecisionId`),
         decisionDigest: parseDigest(value.decisionDigest, `${path}/decisionDigest`),
@@ -236,26 +179,19 @@ function parseAcceptanceAnchorIds(values, path) {
     return Object.freeze([...values]);
 }
 function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
+    return parseSha256Digest(value, path);
 }
 export function compareText(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
 }
-function parseManagedEvidenceSummaries(values) {
+function parseManagedEvidenceSummaries(values, base) {
     const result = [];
     let previousEvidenceId;
     for (let index = 0; index < values.length; index += 1) {
         const value = values[index];
         if (value === undefined)
-            fail("schema", `$/managedEvidence/${index}`);
-        const path = `$/managedEvidence/${index}`;
+            fail("schema", `${base}/managedEvidence/${index}`);
+        const path = `${base}/managedEvidence/${index}`;
         const evidenceId = parseId(value.evidenceId, "evidence", `${path}/evidenceId`);
         if (previousEvidenceId !== undefined && compareText(previousEvidenceId, evidenceId) >= 0) {
             fail("relation", path);
@@ -273,8 +209,8 @@ function parseManagedEvidenceSummaries(values) {
     return Object.freeze(result);
 }
 /** 待消费的复测记录只引用聚合内的历史 test 目标、其审查决定与缺陷修复授权。 */
-function parsePendingTestRetest(value) {
-    const path = "$/pendingTestRetest";
+function parsePendingTestRetest(value, base) {
+    const path = `${base}/pendingTestRetest`;
     return Object.freeze({
         kind: "product-defect-retest",
         previousTestTarget: Object.freeze({
@@ -310,16 +246,7 @@ function parseProductDefectRemediationSummary(value, acceptedDecision, path) {
         firstStepId,
         ...parsedStepIds.slice(1),
     ]);
-    let authorizedAt;
-    try {
-        authorizedAt = parseUtcInstant(value.authorizedAt, `${path}/authorizedAt`);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError) {
-            fail("relation", `${path}/authorizedAt`, error);
-        }
-        throw error;
-    }
+    const authorizedAt = parseUtcInstant(value.authorizedAt, `${path}/authorizedAt`);
     // authorizedAt只保留Authorization来源时钟的审计事实；Test Decision、accepted
     // baseline、当前Aggregate状态与Event append CAS共同建立因果关系，不比较墙钟。
     if (acceptedDecision.decision !== "accept" ||
@@ -344,26 +271,8 @@ function parseTestCurrentDelivery(value, path) {
     });
 }
 function parseTestAttemptState(value, path) {
-    let attempt;
-    try {
-        attempt = parseTestExecutionAttempt(value.attempt);
-    }
-    catch (error) {
-        if (error instanceof TestExecutionAttemptError) {
-            fail("relation", `${path}/attempt`, error);
-        }
-        throw error;
-    }
-    let preparedAt;
-    try {
-        preparedAt = parseUtcInstant(value.delivery.preparedAt, `${path}/delivery/preparedAt`);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError) {
-            fail("relation", `${path}/delivery/preparedAt`, error);
-        }
-        throw error;
-    }
+    const attempt = parseTestExecutionAttempt(value.attempt);
+    const preparedAt = parseUtcInstant(value.delivery.preparedAt, `${path}/delivery/preparedAt`);
     return Object.freeze({
         attempt,
         delivery: Object.freeze({
@@ -384,15 +293,7 @@ function attemptBelongsToTarget(attempt, target) {
  * 谱系里只被用过这一次。
  */
 function assertRerunAttemptFollows(attempt, previous, attemptPath, priorResultIds, reviewDecisionIds) {
-    try {
-        assertRerunTestExecutionAttemptFollows(attempt, previous.attempt);
-    }
-    catch (error) {
-        if (error instanceof TestExecutionAttemptError) {
-            fail("relation", attemptPath, error);
-        }
-        throw error;
-    }
+    assertRerunTestExecutionAttemptFollows(attempt, previous.attempt);
     if (attempt.mode !== "rerun") {
         fail("relation", `${attemptPath}/mode`);
     }
@@ -687,7 +588,7 @@ function parseProductTargetTask(value, path, common, registerClaim, repositoryId
     }
     return parseDeliveredProductTarget(value, path, base, productCurrentDelivery, registerClaim);
 }
-function parseTargetTasks(values) {
+function parseTargetTasks(values, base) {
     const result = [];
     const packageIds = new Set();
     const repositoryIds = new Set();
@@ -696,8 +597,8 @@ function parseTargetTasks(values) {
     for (let index = 0; index < values.length; index += 1) {
         const value = values[index];
         if (value === undefined)
-            fail("schema", `$/targetTasks/${index}`);
-        const path = `$/targetTasks/${index}`;
+            fail("schema", `${base}/targetTasks/${index}`);
+        const path = `${base}/targetTasks/${index}`;
         const targetTaskId = parseId(value.targetTaskId, "target-task", `${path}/targetTaskId`);
         const taskPackageId = parseId(value.taskPackageId, "task-package", `${path}/taskPackageId`);
         if ((previousTargetTaskId !== undefined &&
@@ -743,7 +644,7 @@ function isRetestSource(target, pendingTestRetest) {
  * 上；待复测记录要有它指的那一代缺陷目标，且此时没有未终结的测试目标；completed 的 Demand 没有未了结的
  * 实现与测试。
  */
-function assertTargetRelations(lifecycle, targetTasks, continuation, pendingTestRetest) {
+function assertTargetRelations(lifecycle, targetTasks, continuation, pendingTestRetest, base) {
     const implementationTargets = targetTasks.filter((target) => target.workType !== "test");
     const liveImplementationTargets = implementationTargets.filter((target) => target.phase !== "superseded");
     const testTargets = currentTestTargetsOf({ targetTasks, continuation });
@@ -754,12 +655,12 @@ function assertTargetRelations(lifecycle, targetTasks, continuation, pendingTest
         (openTestTargets.length === 1 &&
             (liveImplementationTargets.length === 0 ||
                 liveImplementationTargets.some((target) => target.phase !== "accepted")))) {
-        fail("relation", "$/targetTasks");
+        fail("relation", `${base}/targetTasks`);
     }
     if (pendingTestRetest !== undefined &&
         (openTestTargets.length !== 0 ||
             !testTargets.some((target) => isRetestSource(target, pendingTestRetest)))) {
-        fail("relation", "$/pendingTestRetest");
+        fail("relation", `${base}/pendingTestRetest`);
     }
     if (lifecycle === "completed" &&
         (pendingTestRetest !== undefined ||
@@ -767,30 +668,31 @@ function assertTargetRelations(lifecycle, targetTasks, continuation, pendingTest
             liveImplementationTargets.some((target) => target.phase !== "accepted") ||
             (testTargets.length > 0 &&
                 (openTestTargets.length !== 1 || openTestTargets[0]?.phase !== "test-accepted")))) {
-        fail("relation", "$/lifecycle");
+        fail("relation", `${base}/lifecycle`);
     }
 }
-function normalizeState(wire) {
-    const targetTasks = parseTargetTasks(wire.targetTasks);
+/** `base` 是状态在外层记录里的位置（单独解析时是 `$`）；每个拒绝的位置都接在它后面。 */
+function normalizeState(wire, base) {
+    const targetTasks = parseTargetTasks(wire.targetTasks, base);
     const managedEvidence = wire.managedEvidence === undefined
         ? undefined
-        : parseManagedEvidenceSummaries(wire.managedEvidence);
+        : parseManagedEvidenceSummaries(wire.managedEvidence, base);
     const pendingTestRetest = wire.pendingTestRetest === undefined
         ? undefined
-        : parsePendingTestRetest(wire.pendingTestRetest);
+        : parsePendingTestRetest(wire.pendingTestRetest, base);
     const awaitingDecision = wire.awaitingDecision === undefined
         ? undefined
-        : parseAwaitingDecision(wire.awaitingDecision, wire.lifecycle);
+        : parseAwaitingDecision(wire.awaitingDecision, wire.lifecycle, base);
     const continuation = wire.continuation === undefined
         ? undefined
-        : parseContinuationState(wire.continuation, targetTasks);
-    const supplements = wire.supplements === undefined ? undefined : parseSupplementPackages(wire.supplements);
-    assertTargetRelations(wire.lifecycle, targetTasks, continuation, pendingTestRetest);
+        : parseContinuationState(wire.continuation, targetTasks, base);
+    const supplements = wire.supplements === undefined ? undefined : parseSupplementPackages(wire.supplements, base);
+    assertTargetRelations(wire.lifecycle, targetTasks, continuation, pendingTestRetest, base);
     return Object.freeze({
         artifactKind: DEMAND_AGGREGATE_STATE_ARTIFACT_KIND,
         schemaVersion: DEMAND_AGGREGATE_STATE_SCHEMA_VERSION,
-        demandId: parseId(wire.demandId, "demand", "$/demandId"),
-        authorityDigest: parseDigest(wire.authorityDigest, "$/authorityDigest"),
+        demandId: parseId(wire.demandId, "demand", `${base}/demandId`),
+        authorityDigest: parseDigest(wire.authorityDigest, `${base}/authorityDigest`),
         lifecycle: wire.lifecycle,
         targetTasks,
         ...(managedEvidence === undefined ? {} : { managedEvidence }),
@@ -801,38 +703,32 @@ function normalizeState(wire) {
     });
 }
 /** 并入的 supplement 包不重复：同一个包、同一份记录只并入一次。 */
-function parseSupplementPackages(value) {
-    const parsed = value.map((entry, index) => {
-        try {
-            const lineage = parseRequirementLineageReference({
-                artifactKind: "wakeflow-requirement-lineage",
-                schemaVersion: 1,
-                ...entry,
-            });
-            return Object.freeze({
-                requirementId: lineage.requirementId,
-                recordRef: lineage.recordRef,
-                recordDigest: lineage.recordDigest,
-            });
-        }
-        catch (error) {
-            if (error instanceof RequirementLineageError)
-                fail("relation", `$/supplements/${index}`, error);
-            throw error;
-        }
+function parseSupplementPackages(value, base) {
+    const parsed = value.map((entry) => {
+        const lineage = parseRequirementLineageReference({
+            artifactKind: "wakeflow-requirement-lineage",
+            schemaVersion: 1,
+            ...entry,
+        });
+        return Object.freeze({
+            requirementId: lineage.requirementId,
+            recordRef: lineage.recordRef,
+            recordDigest: lineage.recordDigest,
+        });
     });
     if (new Set(parsed.map((entry) => entry.requirementId)).size !== parsed.length ||
         new Set(parsed.map((entry) => entry.recordDigest)).size !== parsed.length) {
-        fail("relation", "$/supplements");
+        fail("relation", `${base}/supplements`);
     }
     return Object.freeze(parsed);
 }
 /** 升级只在活动 Demand 上等待回答；终态不能携带未回答的升级。 */
-function parseAwaitingDecision(value, lifecycle) {
+function parseAwaitingDecision(value, lifecycle, base) {
+    const path = `${base}/awaitingDecision`;
     if (lifecycle !== "active")
-        fail("relation", "$/awaitingDecision");
-    const escalationEventId = parseId(value.escalationEventId, "demand-event", "$/awaitingDecision/escalationEventId");
-    parseId(value.source.targetTaskId, "target-task", "$/awaitingDecision/source/targetTaskId");
+        fail("relation", path);
+    const escalationEventId = parseId(value.escalationEventId, "demand-event", `${path}/escalationEventId`);
+    parseId(value.source.targetTaskId, "target-task", `${path}/source/targetTaskId`);
     return Object.freeze({
         escalationEventId,
         issue: value.issue,
@@ -840,40 +736,38 @@ function parseAwaitingDecision(value, lifecycle) {
     });
 }
 /** 历史 test 目标必须是状态里已终结（test-accepted 或 test-product-defect）的 test 目标。 */
-function parseContinuationState(value, targetTasks) {
+function parseContinuationState(value, targetTasks, base) {
+    const path = `${base}/continuation`;
     const historical = value.historicalTestTargetIds;
     if (historical?.some((targetTaskId) => {
         const target = targetTasks.find((entry) => entry.targetTaskId === targetTaskId);
         return (target === undefined ||
             (target.phase !== "test-accepted" && target.phase !== "test-product-defect"));
     })) {
-        fail("relation", "$/continuation/historicalTestTargetIds");
+        fail("relation", `${path}/historicalTestTargetIds`);
     }
     return Object.freeze({
-        eventId: parseId(value.eventId, "demand-event", "$/continuation/eventId"),
+        eventId: parseId(value.eventId, "demand-event", `${path}/eventId`),
         kind: value.kind,
         planningRequired: value.planningRequired,
         ...(historical === undefined
             ? {}
             : {
-                historicalTestTargetIds: Object.freeze(historical.map((targetTaskId, index) => parseId(targetTaskId, "target-task", `$/continuation/historicalTestTargetIds/${index}`))),
+                historicalTestTargetIds: Object.freeze(historical.map((targetTaskId, index) => parseId(targetTaskId, "target-task", `${path}/historicalTestTargetIds/${index}`))),
             }),
     });
 }
-export function parseDemandAggregateState(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$state");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
+/**
+ * `errorPath` 是状态在外层记录里的位置（聚合里的 `$/state`）：拒绝的位置都接在它后面。单独解析时不给，
+ * 位置照旧相对状态本身（JSON 准入的根是 `$state`）。
+ */
+export function parseDemandAggregateState(value, errorPath) {
+    const json = parseJsonValue(value, errorPath ?? "$state");
+    const base = errorPath ?? "$";
     const result = validateWire(json);
     if (!result.ok)
-        fail("schema", result.path);
-    return normalizeState(result.value);
+        fail("schema", `${base}${result.path.slice(1)}`);
+    return normalizeState(result.value, base);
 }
 /** `publication.demand-published.v1` 唯一允许创建的初始业务状态。 */
 export function createInitialDemandAggregateState(demandId, authorityDigest) {

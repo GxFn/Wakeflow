@@ -11,19 +11,6 @@ import { failWakeflowSupportMemoryPublication as fail, WakeflowSupportMemoryPubl
  * 单文件原子 create/replace 本身就是并发提交边界。提交后重新执行完整 inspection，
  * 验证节点、摘要、Config/Catalog authority 与 whole-file transition 全部收敛。
  */
-function mapInspectionError(error, afterCommit) {
-    if (afterCommit)
-        fail("commit-uncertain", "$resourcePath");
-    if (error.reason === "capacity")
-        fail("capacity", "$target");
-    if (error.reason === "config" ||
-        error.reason === "catalog" ||
-        error.reason === "surface" ||
-        error.reason === "authority") {
-        fail("input", error.path);
-    }
-    fail("source-invalid", "$source");
-}
 async function inspectCurrent(workspaceRoot, supportRoot, request, signal, afterCommit) {
     try {
         return await inspectWakeflowSupportMemory(workspaceRoot, supportRoot, wakeflowSupportMemoryInspectionRequest(request, signal));
@@ -36,7 +23,10 @@ async function inspectCurrent(workspaceRoot, supportRoot, request, signal, after
             throw error;
         }
         if (error instanceof WakeflowSupportMemoryInspectionError) {
-            mapInspectionError(error, afterCommit);
+            // 提交之后的检查失败是提交结果不确定；提交之前的原样穿出。
+            if (afterCommit)
+                fail("commit-uncertain", "$resourcePath");
+            throw error;
         }
         fail(afterCommit ? "commit-uncertain" : "source-invalid", "$source", error);
     }
@@ -153,4 +143,3 @@ export async function publishWakeflowSupportMemory(workspaceRoot, supportRoot, r
         inspection: after,
     });
 }
-export { WakeflowSupportMemoryPublicationError, } from "./wakeflow-support-memory-publication-contract.js";

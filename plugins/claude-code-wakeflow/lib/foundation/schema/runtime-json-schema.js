@@ -3,7 +3,7 @@ import { JsonValueError, parseJsonValue, } from "../data/json-value.js";
 import { PassiveOwnDataError, parseDenseArray } from "../data/passive-own-data.js";
 import { failWith, ModuleError } from "../error/module-error.js";
 /** 运行时 Schema 目录构建或编译失败时返回的稳定、脱敏错误。 */
-export class RuntimeJsonSchemaError extends ModuleError {
+class RuntimeJsonSchemaError extends ModuleError {
     static code = "wakeflow-runtime-json-schema";
 }
 const fail = failWith(RuntimeJsonSchemaError);

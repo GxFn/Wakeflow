@@ -1,10 +1,11 @@
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
+import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
@@ -16,8 +17,8 @@ import { createLedgerAuthorityMemberReference, LedgerAuthorityStore, LedgerAutho
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { DemandPostAcceptanceRouteError, resolveDemandTestEnvironmentAuthority, } from "../../governance/demand/demand-post-acceptance-route.js";
 import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
-import { computeTaskPackageDigest, createTaskPackage, TaskPackageError, } from "../../governance/tasking/task-package.js";
-import { TaskPackageProjectionStore, TaskPackageProjectionStoreError, } from "../../governance/demand/task-package-projection-store.js";
+import { computeTaskPackageDigest, createTaskPackage, } from "../../governance/tasking/task-package.js";
+import { TaskPackageProjectionStore, } from "../../governance/demand/task-package-projection-store.js";
 import { bindAppendAtCurrentRevision, runAppendCommand, UNOBSERVED_STREAM_REVISION, } from "../../kernel/append-command.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
@@ -28,20 +29,18 @@ import { deriveAnchorReferenceBlockers, deriveDependencyBlockers, deriveImplemen
 const REQUIREMENT_MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$member.maximumBytes");
 function mapContextError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        if (error.reason === "root") {
-            fail("root-invalid", "demand-root", "$request.demandId", { cause: error });
-        }
-        fail("precondition-failed", `authority-${error.reason}`, "$request", { cause: error });
+        failDemandOperationContext(error, "$request.demandId");
     }
     throw error;
 }
 /**
  * 任务包自己的路径只有成员名与下标，接在请求路径后面一起交回：调用方才知道是哪一处。1.4.3 的 tmux 一轮里，
- * 测试契约有两步引用同一条验收标准，拒绝只说 `relation`，Controller 看不出是哪一步。
+ * 测试契约有两步引用同一条验收标准，拒绝只说 `relation`，Controller 看不出是哪一步。只有记录内位置
+ *（`$/…`）接得上；具名位置（`$clock`）不在请求里，报请求的任务包本身。
  */
 function mapPackageError(error) {
-    if (error instanceof TaskPackageError) {
-        const inner = error.path.startsWith("$") ? error.path.slice(1) : "";
+    if (error instanceof ModuleError) {
+        const inner = error.path.startsWith("$/") ? error.path.slice(1) : "";
         fail("invalid-request", "task-package", `$request.taskPackage${inner}`, { cause: error });
     }
     throw error;
@@ -73,10 +72,9 @@ async function loadRequirementPackage(context, lineage = context.authority.loade
         loaded = await new LedgerAuthorityStore(context.authority.ledgerRoot).loadRequirement(lineage.requirementId, signalOptions(context.options.signal));
     }
     catch (error) {
+        // 读需求包记录的是 Ledger 存储：它把读与解析的失败都报成自己的错误，这里只认它（读取者翻译一次）。
         if (error instanceof LedgerAuthorityStoreError) {
-            fail("precondition-failed", `requirement-record-${error.reason}`, "$ledger", {
-                cause: error,
-            });
+            fail("precondition-failed", "requirement-record", "$ledger", { cause: error });
         }
         throw error;
     }
@@ -375,7 +373,8 @@ async function materialize(demandRoot, taskPackage, signal) {
         return await new TaskPackageProjectionStore(demandRoot).materialize(taskPackage.taskPackageId, signalOptions(signal));
     }
     catch (error) {
-        if (error instanceof TaskPackageProjectionStoreError) {
+        // 投影落不了盘：投影存储自己的错误或它下面任何模块的错误，都是同一个 I/O 失败。
+        if (error instanceof ModuleError) {
             fail("io-failure", "projection", "$request.demandId", { cause: error });
         }
         throw error;

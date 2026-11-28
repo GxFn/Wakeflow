@@ -1,19 +1,19 @@
-import { computeWakeflowConfigDigest, parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
+import { computeWakeflowConfigDigest, parseWakeflowConfig, } from "../../configuration/wakeflow-config.js";
 import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-config-document.js";
 import { WAKEFLOW_CONFIG_SCHEMA } from "../../contracts/generated/configuration/wakeflow-config.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_SCHEMA, } from "../../contracts/generated/workspace/maintenance-execution-intent.generated.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseWakeflowWorkspaceResourceDeclaration, } from "../../kernel/workspace-resource-declaration.js";
-import { parseWakeflowHostMaintenanceContribution, WakeflowHostMaintenanceContributionError, } from "./wakeflow-host-maintenance-contribution.js";
-import { createWakeflowMaintenanceExecutionPlan, WakeflowMaintenanceExecutionPlanError, } from "./wakeflow-maintenance-execution-plan.js";
-import { parseWakeflowMaintenanceOperationId, WakeflowMaintenanceOperationIdError, wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
-import { parseWakeflowMaintenanceWriter, WakeflowMaintenanceWriterError, } from "./wakeflow-maintenance-writer.js";
-import { parseWakeflowStaticMaterializationHostProfiles, parseWakeflowStaticMaterializationPreview, WakeflowStaticMaterializationPreviewError, wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
+import { parseWakeflowHostMaintenanceContribution, } from "./wakeflow-host-maintenance-contribution.js";
+import { createWakeflowMaintenanceExecutionPlan, } from "./wakeflow-maintenance-execution-plan.js";
+import { parseWakeflowMaintenanceOperationId, wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
+import { parseWakeflowMaintenanceWriter, } from "./wakeflow-maintenance-writer.js";
+import { parseWakeflowStaticMaterializationHostProfiles, parseWakeflowStaticMaterializationPreview, wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
 /**
  * Wakeflow Workspace / Maintenance：可在进程重启后重建 exact execution 的意图，一次维护唯一落盘的记录。
  *
@@ -29,78 +29,11 @@ import { parseWakeflowStaticMaterializationHostProfiles, parseWakeflowStaticMate
 export const WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_ARTIFACT_KIND = "wakeflow-maintenance-execution-intent";
 export const WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_SCHEMA_VERSION = 1;
 /** Maintenance execution intent 准入失败的稳定、脱敏错误。 */
-export class WakeflowMaintenanceExecutionIntentError extends ModuleError {
+class WakeflowMaintenanceExecutionIntentError extends ModuleError {
     static code = "wakeflow-maintenance-execution-intent";
 }
 const fail = failWith(WakeflowMaintenanceExecutionIntentError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_MAINTENANCE_EXECUTION_INTENT_SCHEMA, [WAKEFLOW_CONFIG_SCHEMA, WAKEFLOW_SHA256_DIGEST_SCHEMA]);
-function normalizeConfig(value) {
-    try {
-        return parseWakeflowConfig(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigError)
-            fail("config", error.path, error);
-        throw error;
-    }
-}
-function normalizeOperationId(value) {
-    try {
-        return parseWakeflowMaintenanceOperationId(value, "$/operationId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceOperationIdError) {
-            fail("operation", "$/operationId", error);
-        }
-        throw error;
-    }
-}
-function normalizePreview(value) {
-    try {
-        return parseWakeflowStaticMaterializationPreview(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowStaticMaterializationPreviewError) {
-            fail("plan", error.path, error);
-        }
-        throw error;
-    }
-}
-function normalizeWriter(value, path, reason) {
-    try {
-        return parseWakeflowMaintenanceWriter(value, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceWriterError)
-            fail(reason, error.path, error);
-        throw error;
-    }
-}
-function normalizeContribution(value) {
-    if (value === null)
-        return null;
-    try {
-        return parseWakeflowHostMaintenanceContribution(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowHostMaintenanceContributionError) {
-            fail("plan", "$/hostContribution", error);
-        }
-        throw error;
-    }
-}
-/** 盘上读回的 profile 集合：逐个解析并核对集合关系（A-spec R9a：读盘边界保留的那一半）。 */
-function normalizedHostProfiles(currentHostProfileValue, hostProfileValues) {
-    try {
-        return parseWakeflowStaticMaterializationHostProfiles(currentHostProfileValue, hostProfileValues);
-    }
-    catch (error) {
-        if (error instanceof WakeflowStaticMaterializationPreviewError) {
-            fail("request", "$/hostProfiles", error);
-        }
-        throw error;
-    }
-}
 function sortedProfiles(values) {
     // Intent v1把当时完整的两宿主集合写入恢复格式；扩展集合必须新建版本并迁移。
     const sorted = [...values].sort((left, right) => left.hostId < right.hostId ? -1 : left.hostId > right.hostId ? 1 : 0);
@@ -110,24 +43,19 @@ function sortedProfiles(values) {
     return Object.freeze([sorted[0], sorted[1]]);
 }
 function normalize(wire) {
-    const operationId = normalizeOperationId(wire.operationId);
-    const writer = normalizeWriter(wire.writer, "$/writer", "schema");
-    const desiredConfig = normalizeConfig(wire.desiredConfig);
-    const sharedPreview = normalizePreview(wire.sharedPreview);
-    const hostContribution = normalizeContribution(wire.hostContribution);
-    const profiles = normalizedHostProfiles(wire.currentHostProfile, wire.hostProfiles);
+    // 嵌套的记录与值解析器的失败原样穿出：读盘的 store 与创建意图的事务各自把它说一次。
+    const operationId = parseWakeflowMaintenanceOperationId(wire.operationId, "$/operationId");
+    const writer = parseWakeflowMaintenanceWriter(wire.writer, "$/writer");
+    const desiredConfig = parseWakeflowConfig(wire.desiredConfig);
+    const sharedPreview = parseWakeflowStaticMaterializationPreview(wire.sharedPreview);
+    const hostContribution = wire.hostContribution === null
+        ? null
+        : parseWakeflowHostMaintenanceContribution(wire.hostContribution);
+    // 盘上读回的 profile 集合：逐个解析并核对集合关系（A-spec R9a：读盘边界保留的那一半）。
+    const profiles = parseWakeflowStaticMaterializationHostProfiles(wire.currentHostProfile, wire.hostProfiles);
     const hostProfiles = sortedProfiles(profiles.hostProfiles);
     const currentHostProfile = profiles.currentHostProfile;
-    let plan;
-    try {
-        plan = createWakeflowMaintenanceExecutionPlan(sharedPreview, currentHostProfile, hostContribution);
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceExecutionPlanError) {
-            fail("plan", error.path, error);
-        }
-        throw error;
-    }
+    const plan = createWakeflowMaintenanceExecutionPlan(sharedPreview, currentHostProfile, hostContribution);
     if (plan.status !== "ready" ||
         plan.steps.length === 0 ||
         plan.planDigest !== wire.planDigest ||
@@ -167,16 +95,7 @@ function intentRepresentation(intent) {
     }, "$intent");
 }
 function parseWakeflowMaintenanceExecutionIntentWithPlan(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$intent");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$intent"));
     if (!validated.ok)
         fail("schema", validated.path);
     return normalize(validated.value);
@@ -214,15 +133,7 @@ export function createWakeflowMaintenanceExecutionIntent(operationId, plan, requ
 }
 /** 已准入意图的计划：由意图里的计划来源重算（意图读入时已核对过它的摘要）。 */
 function planOf(intent) {
-    try {
-        return createWakeflowMaintenanceExecutionPlan(intent.sharedPreview, intent.currentHostProfile, intent.hostContribution);
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceExecutionPlanError) {
-            fail("plan", error.path, error);
-        }
-        throw error;
-    }
+    return createWakeflowMaintenanceExecutionPlan(intent.sharedPreview, intent.currentHostProfile, intent.hostContribution);
 }
 /**
  * 做完一步之后的意图：计数加一，其余一字不动。全部做完的意图没有后继。

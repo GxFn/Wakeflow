@@ -1,11 +1,11 @@
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import { isWakeflowHostId, } from "../../contracts/vocabulary/wakeflow-host-id.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
+import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { HOST_HOOK_EVENTS } from "../../kernel/hook-observations.js";
 /** 清单里保留的改动路径条数上限。 */
 export const MANAGED_EVIDENCE_COMMIT_CHANGED_PATHS_MAXIMUM = 500;
@@ -74,90 +74,50 @@ const KINDS_BY_SOURCE = Object.freeze({
 function compareText(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
 }
+/**
+ * 字段集合不对报本模块的原因；值解析器（普通记录、身份、摘要、路径、时刻）的错误原样上抛，带着同一个
+ * 位置——捕获规划把选择里的任何失败报成 `input`，Manifest 的读取者把它报成坏 Manifest。
+ */
 function exactRecord(value, fields, path, reason) {
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail(reason, path, error);
-        throw error;
-    }
+    const record = parsePlainRecord(value, path);
     const keys = Object.keys(record).sort(compareText);
     if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
         fail(reason, path);
     }
     return record;
 }
-function parseId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
-}
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
 function parseNullableDigest(value, path) {
-    return value === null ? null : parseDigest(value, path);
+    return value === null ? null : parseSha256Digest(value, path);
 }
 function parseSourceRoot(value, path) {
-    let base;
-    try {
-        base = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("source", path, error);
-        throw error;
-    }
+    const base = parsePlainRecord(value, path);
     if (base.kind === "repository") {
         const record = exactRecord(base, REPOSITORY_ROOT_FIELDS, path, "source");
         return Object.freeze({
             kind: "repository",
-            repositoryId: parseId(record.repositoryId, "repository", `${path}/repositoryId`),
+            repositoryId: parseWakeflowDurableIdOfKind(record.repositoryId, "repository", `${path}/repositoryId`),
         });
     }
     if (base.kind === "support-surface") {
         const record = exactRecord(base, SUPPORT_ROOT_FIELDS, path, "source");
         return Object.freeze({
             kind: "support-surface",
-            surfaceId: parseId(record.surfaceId, "surface", `${path}/surfaceId`),
+            surfaceId: parseWakeflowDurableIdOfKind(record.surfaceId, "surface", `${path}/surfaceId`),
         });
     }
     if (base.kind === "pod-worktree") {
         const record = exactRecord(base, POD_WORKTREE_ROOT_FIELDS, path, "source");
         return Object.freeze({
             kind: "pod-worktree",
-            podId: parseId(record.podId, "pod", `${path}/podId`),
-            repositoryId: parseId(record.repositoryId, "repository", `${path}/repositoryId`),
+            podId: parseWakeflowDurableIdOfKind(record.podId, "pod", `${path}/podId`),
+            repositoryId: parseWakeflowDurableIdOfKind(record.repositoryId, "repository", `${path}/repositoryId`),
         });
     }
     fail("source", `${path}/kind`);
 }
 function parseManagedPath(value, path) {
     const record = exactRecord(value, MANAGED_PATH_FIELDS, path, "source");
-    let resourcePath;
-    try {
-        resourcePath = parsePortableResourcePath(record.path, `${path}/path`);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("path", `${path}/path`, error);
-        throw error;
-    }
+    const resourcePath = parsePortableResourcePath(record.path, `${path}/path`);
     const firstSegment = resourcePath.split("/", 1)[0]?.toLowerCase();
     if (firstSegment !== undefined && RESERVED_SOURCE_ROOT_SEGMENTS.has(firstSegment)) {
         fail("path", `${path}/path`);
@@ -198,15 +158,7 @@ function parseHookEvent(value, path) {
 }
 function parseObservationSource(value, path) {
     const record = exactRecord(value, OBSERVATION_SOURCE_FIELDS, path, "record");
-    let recordedAt;
-    try {
-        recordedAt = parseUtcInstant(record.recordedAt, `${path}/recordedAt`);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", `${path}/recordedAt`, error);
-        throw error;
-    }
+    const recordedAt = parseUtcInstant(record.recordedAt, `${path}/recordedAt`);
     if (record.turnId !== null &&
         (typeof record.turnId !== "string" || !TURN_ID_PATTERN.test(record.turnId))) {
         fail("record", `${path}/turnId`);
@@ -224,7 +176,7 @@ function parseObservationSource(value, path) {
         promptDigest: parseNullableDigest(record.promptDigest, `${path}/promptDigest`),
         lastAssistantMessageDigest: parseNullableDigest(record.lastAssistantMessageDigest, `${path}/lastAssistantMessageDigest`),
         transcript: record.transcript,
-        recordDigest: parseDigest(record.recordDigest, `${path}/recordDigest`),
+        recordDigest: parseSha256Digest(record.recordDigest, `${path}/recordDigest`),
     });
 }
 /** 只接受不带凭证、不含空白与引号的 https URL；不做规范化，记录调用方给出的原文。 */
@@ -306,7 +258,7 @@ function parseCommitObservation(value, path) {
         changedPathsTruncated: record.changedPathsTruncated,
         changedPaths: Object.freeze(changedPaths),
         patch: Object.freeze({
-            digest: parseDigest(patch.digest, `${path}/patch/digest`),
+            digest: parseSha256Digest(patch.digest, `${path}/patch/digest`),
             bytes: parseCount(patch.bytes, `${path}/patch/bytes`),
         }),
     });
@@ -315,7 +267,7 @@ function parseCommit(value, path) {
     const record = exactRecord(value, COMMIT_FIELDS, path, "source");
     return Object.freeze({
         kind: "commit",
-        repositoryId: parseId(record.repositoryId, "repository", `${path}/repositoryId`),
+        repositoryId: parseWakeflowDurableIdOfKind(record.repositoryId, "repository", `${path}/repositoryId`),
         commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
     });
 }
@@ -326,21 +278,13 @@ function parseCommitSource(value, path) {
     const record = exactRecord(value, COMMIT_OBSERVED_FIELDS, path, "source");
     return Object.freeze({
         kind: "commit",
-        repositoryId: parseId(record.repositoryId, "repository", `${path}/repositoryId`),
+        repositoryId: parseWakeflowDurableIdOfKind(record.repositoryId, "repository", `${path}/repositoryId`),
         commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
         observation: parseCommitObservation(record.observation, `${path}/observation`),
     });
 }
 function sourceKindOf(value, path) {
-    let base;
-    try {
-        base = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("source", path, error);
-        throw error;
-    }
+    const base = parsePlainRecord(value, path);
     if (typeof base.kind !== "string")
         fail("source", `${path}/kind`);
     return base.kind;

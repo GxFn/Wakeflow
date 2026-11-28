@@ -2,7 +2,7 @@ import { readWakeflowConfigAuthoritySnapshot, failWakeflowConfigAuthority, Wakef
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
-import { closeDemandOperationRoot, DemandOperationAuthorityContextError, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
+import { closeDemandOperationRoot, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRootAuthorityError, loadDemandEventSourcingRootAuthority, } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
@@ -138,15 +138,17 @@ export async function demandRootExists(root, demandId) {
         throw error;
     }
 }
+/**
+ * Demand 根打不开：根本身不安全按上下文表回答；读不出它的权威是同一个 `demand-authority`。读权威的是
+ * 根权威加载器，它把清点、身份、权威、Ledger 与事件流的失败都报成自己的错误（读取者翻译一次）。
+ */
 function mapDemandOpenError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        fail("precondition-failed", `demand-root-${error.reason}`, "$demandRoot", { cause: error });
+        failDemandOperationContext(error, "$demandRoot");
     }
     if (error instanceof DemandEventSourcingRootAuthorityError ||
         error instanceof LedgerAuthorityStoreError) {
-        fail("precondition-failed", `demand-authority-${error.reason}`, "$demandRoot", {
-            cause: error,
-        });
+        fail("precondition-failed", "demand-authority", "$demandRoot", { cause: error });
     }
     throw error;
 }

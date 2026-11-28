@@ -1,44 +1,18 @@
-import { parseTargetResult, TargetResultError, } from "../result/target-result.js";
-import { ControllerProductDefectRemediationAuthorizationError, parseControllerProductDefectRemediationAuthorization, } from "./controller-product-defect-remediation-authorization.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { parseTargetResult } from "../result/target-result.js";
+import { parseControllerProductDefectRemediationAuthorization, } from "./controller-product-defect-remediation-authorization.js";
 import { projectTargetDeliveryProductDefectRemediationContext, } from "../delivery/delivery-envelope.js";
-const ERROR_MESSAGES = {
-    authorization: "Target Delivery product-defect remediation context requires a valid Controller Authorization.",
-    result: "Target Delivery product-defect remediation context requires a valid previous product TargetResult.",
-    relation: "Target Delivery product-defect remediation Authorization and previous Result are inconsistent.",
-};
-export class TargetDeliveryProductDefectRemediationContextError extends Error {
-    name = "TargetDeliveryProductDefectRemediationContextError";
-    code = "wakeflow-target-delivery-product-defect-remediation-context";
-    reason;
-    constructor(reason) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-    }
+/**
+ * 授权与上一份产品结果对不上（位置 `$authorization`）。来源自己解析不过时，抛出的是来源模块自己的错误。
+ */
+class TargetDeliveryProductDefectRemediationContextError extends ModuleError {
+    static code = "wakeflow-target-delivery-product-defect-remediation-context";
 }
-function fail(reason) {
-    throw new TargetDeliveryProductDefectRemediationContextError(reason);
-}
+const fail = failWith(TargetDeliveryProductDefectRemediationContextError);
 /** 从完整Authorization与产品Result创建最小产品缺陷修复投影。 */
 export function createTargetDeliveryProductDefectRemediationContext(input) {
-    let authorization;
-    let previousResult;
-    try {
-        authorization = parseControllerProductDefectRemediationAuthorization(input.authorization);
-    }
-    catch (error) {
-        if (error instanceof ControllerProductDefectRemediationAuthorizationError) {
-            fail("authorization");
-        }
-        throw error;
-    }
-    try {
-        previousResult = parseTargetResult(input.previousResult);
-    }
-    catch (error) {
-        if (error instanceof TargetResultError)
-            fail("result");
-        throw error;
-    }
+    const authorization = parseControllerProductDefectRemediationAuthorization(input.authorization);
+    const previousResult = parseTargetResult(input.previousResult);
     const affected = authorization.affectedTargets.find((target) => target.baseline.targetTaskId === previousResult.targetTaskId);
     if (previousResult.workType !== "implementation" ||
         affected === undefined ||
@@ -50,13 +24,13 @@ export function createTargetDeliveryProductDefectRemediationContext(input) {
         affected.baseline.windowId !== previousResult.assignment.windowId ||
         affected.baseline.targetResultId !== previousResult.targetResultId ||
         affected.baseline.resultDigest !== previousResult.resultDigest) {
-        fail("relation");
+        fail("relation", "$authorization");
     }
     const failedStepById = new Map(authorization.failedSteps.map((step) => [step.stepId, step]));
     const requiredCorrections = affected.failedStepIds.map((stepId) => {
         const step = failedStepById.get(stepId);
         if (step === undefined)
-            fail("relation");
+            fail("relation", "$authorization");
         return Object.freeze({ stepId: step.stepId, observed: step.observed });
     });
     return projectTargetDeliveryProductDefectRemediationContext({

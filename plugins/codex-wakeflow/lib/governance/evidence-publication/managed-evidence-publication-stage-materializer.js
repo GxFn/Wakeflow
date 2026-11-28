@@ -7,13 +7,13 @@ import { parsePortableResourcePath, } from "../../foundation/filesystem/portable
 import { isPrivateDirectory } from "../../foundation/filesystem/private-node-policy.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
-import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { settleStagesOfDeadWritersStrictly } from "../../kernel/workspace-locks.js";
 import { renderManagedEvidenceManifest } from "../evidence/managed-evidence-manifest.js";
 import { ManagedEvidencePublicationPayloadMaterializationError, materializeManagedEvidencePublicationPayload, } from "./managed-evidence-publication-payload-materializer.js";
 import { deriveManagedEvidencePublicationRecordTreePlan, } from "../demand/managed-evidence/managed-evidence-publication-transaction.js";
-import { ManagedEvidencePublicationTransactionStoreError, requireCurrentManagedEvidencePublicationTransaction, } from "../demand/managed-evidence/managed-evidence-publication-transaction-store.js";
+import { requireCurrentManagedEvidencePublicationTransaction, } from "../demand/managed-evidence/managed-evidence-publication-transaction-store.js";
 import { MANAGED_EVIDENCE_RECORD_DIRECTORY_MODE, MANAGED_EVIDENCE_RECORD_FILE_MODE, } from "../evidence/managed-evidence-record-tree-plan.js";
 import { createManagedEvidenceRootResourceDeclaration } from "../evidence/managed-evidence-resource-catalog.js";
 import { MANAGED_EVIDENCE_MANIFEST_FILE_NAME, MANAGED_EVIDENCE_ROOT_REF, } from "../evidence/managed-evidence-resource-paths.js";
@@ -23,38 +23,13 @@ export class ManagedEvidencePublicationStageMaterializationError extends ModuleE
 }
 const fail = failWith(ManagedEvidencePublicationStageMaterializationError);
 const MANIFEST_REF = parsePortableResourcePath(MANAGED_EVIDENCE_MANIFEST_FILE_NAME);
-function mapStoreError(error) {
-    if (error.reason === "root-scope") {
-        fail("destination-root-scope", "$demandRoot");
-    }
-    if (error.reason === "capacity")
-        fail("capacity", "$journal");
-    fail("journal", "$journal");
-}
-async function loadExactJournal(demandRoot, transaction, signal, expectedNode) {
-    let stored;
-    try {
-        stored = await requireCurrentManagedEvidencePublicationTransaction(demandRoot, transaction, expectedNode, signal === undefined ? undefined : { signal });
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-            mapStoreError(error);
-        }
-        throw error;
-    }
-    return stored;
+/** journal 的失败原样上抛：Application 把它与暂存树的其他失败一起报成 stage。 */
+function loadExactJournal(demandRoot, transaction, signal, expectedNode) {
+    return requireCurrentManagedEvidencePublicationTransaction(demandRoot, transaction, expectedNode, signal === undefined ? undefined : { signal });
 }
 function admitEvidenceRootMaterialization(transaction) {
     const declaration = createManagedEvidenceRootResourceDeclaration(transaction.manifest.demandId);
-    try {
-        admitWakeflowResourceOperation(declaration.processing, "materialize-directory");
-    }
-    catch (error) {
-        if (error instanceof WakeflowResourceProcessingContractError) {
-            fail("operation-failure", "$catalog", error);
-        }
-        throw error;
-    }
+    admitWakeflowResourceOperation(declaration.processing, "materialize-directory");
 }
 function mapDirectoryError(error, path) {
     if (error.reason === "target-exists")
@@ -145,27 +120,12 @@ function assertManifestIsLast(progress) {
         fail("stage-conflict", "$stage/manifest");
     }
 }
+/** payload 报的恢复需求是暂存树的恢复需求；其余失败原样上抛，由 Application 报成 stage。 */
 function mapPayloadError(error) {
-    if (error.reason === "capacity")
-        fail("capacity", "$source");
-    if (error.reason === "source-root-scope") {
-        fail("source-root-scope", "$sourceRoot");
-    }
-    if (error.reason === "source-changed") {
-        fail("source-changed", "$source");
-    }
-    if (error.reason === "destination-root-scope") {
-        fail("destination-root-scope", "$demandRoot");
-    }
-    if (error.reason === "stage-conflict") {
-        fail("stage-conflict", "$stage");
-    }
     if (error.reason === "recovery-required") {
         fail("recovery-required", "$stage");
     }
-    if (error.reason === "input")
-        fail("input", "$payload");
-    fail("operation-failure", "$payload", error);
+    throw error;
 }
 function onlyManifestMissing(progress) {
     return (progress.status === "incomplete" &&
@@ -254,9 +214,9 @@ export async function materializeManagedEvidencePublicationStage(sourceRootValue
         await loadExactJournal(demandRootValue, transaction, undefined, stored.source.node);
     }
     catch (error) {
-        if (error instanceof ManagedEvidencePublicationStageMaterializationError) {
+        // Manifest 已提交：读回里任何模块的失败（暂存树复验、journal 复验）都只能报恢复需求。
+        if (error instanceof ModuleError)
             fail("recovery-required", "$stage", error);
-        }
         throw error;
     }
     return Object.freeze({

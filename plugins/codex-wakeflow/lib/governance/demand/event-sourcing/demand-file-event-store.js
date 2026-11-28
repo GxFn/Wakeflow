@@ -5,6 +5,7 @@ import { DurableRegularFileLinkError, linkRegularFileWithoutReplacement, } from 
 import { DurableRegularFileSettlementError, settleRegularFileDurability, } from "../../../foundation/filesystem/durable-regular-file-settlement.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import { sameFileNodeIdentity, } from "../../../foundation/filesystem/file-node-snapshot.js";
+import { ModuleError } from "../../../foundation/error/module-error.js";
 import { createUuidV4 } from "../../../foundation/identity/uuid-v4.js";
 import { OperationAbortedError } from "../../../foundation/node/abort-signal.js";
 import { observePidOwnerSync, } from "../../../foundation/node/process-instance.js";
@@ -13,7 +14,7 @@ import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import { isWakeflowError } from "../../../kernel/error.js";
 import { advanceStreamIndex, buildStreamIndex, publishStreamIndex, readLatestStreamIndex, retireStreamIndexAt, retireStreamIndexesBefore, } from "./demand-event-stream-index.js";
 import { createDemandEventStreamCommitResourceDeclaration } from "../demand-resource-catalog.js";
-import { DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, DEMAND_EVENT_SOURCING_ROOT_REF, DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, DemandEventSourcingPathError, demandEventAppendCandidateRef, demandEventStreamCommitRef, parseDemandEventAppendCandidateFileName, } from "./demand-event-sourcing-paths.js";
+import { DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, DEMAND_EVENT_SOURCING_ROOT_REF, DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, demandEventAppendCandidateRef, demandEventStreamCommitRef, parseDemandEventAppendCandidateFileName, } from "./demand-event-sourcing-paths.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
 import { assertPreparedDemandEventStreamCommit, computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, renderDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
 import { assertDemandFileEventStoreDirectory, assertDemandFileEventStoreFile, DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMIT_BYTES, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, DEMAND_FILE_EVENT_STORE_MAXIMUM_TOTAL_BYTES, DemandFileEventStoreError, failDemandFileEventStore as fail, sameDemandEventStreamCommit, } from "./demand-file-event-store-contract.js";
@@ -271,9 +272,9 @@ export class DemandFileEventStore {
                 address = parseDemandEventAppendCandidateFileName(entry.name);
             }
             catch (error) {
-                if (error instanceof DemandEventSourcingPathError) {
+                // 候选文件名解析不过（任何一层），都是认不出的候选：维护预览按 `candidate-conflict` 报阻塞。
+                if (error instanceof ModuleError)
                     fail("candidate-conflict", `$candidates/${index}`, error);
-                }
                 throw error;
             }
             assertDemandFileEventStoreFile(entry.node, `$candidates/${index}`, [1n, 2n]);

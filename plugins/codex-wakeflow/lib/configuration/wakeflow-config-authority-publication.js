@@ -7,59 +7,23 @@ import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { computeWakeflowConfigDigest } from "./wakeflow-config.js";
 import { readWakeflowConfigAuthoritySnapshot, WAKEFLOW_CONFIG_AUTHORITY_FILE_MODE, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_CONFIG_MAXIMUM_BYTES, } from "./wakeflow-config-authority-snapshot.js";
 import { renderWakeflowConfig } from "./wakeflow-config-document.js";
-import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "./wakeflow-config-root-placement.js";
+import { validateWakeflowConfigRootPlacements } from "./wakeflow-config-root-placement.js";
 /** Config 首次发布失败时返回的稳定、脱敏错误。 */
-export class WakeflowConfigAuthorityPublicationError extends ModuleError {
+class WakeflowConfigAuthorityPublicationError extends ModuleError {
     static code = "wakeflow-config-authority-publication";
 }
 const fail = failWith(WakeflowConfigAuthorityPublicationError);
 async function assertCurrentUserRoot(root, expectedUserId) {
-    try {
-        const node = await root.assertCurrent("$root");
-        if (node.userId !== expectedUserId)
-            fail("root-policy", "$root");
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigAuthorityPublicationError)
-            throw error;
-        fail("root-scope", "$root", error);
-    }
+    const node = await root.assertCurrent("$root");
+    if (node.userId !== expectedUserId)
+        fail("root-policy", "$root");
 }
 function renderModelBytes(model) {
-    let bytes;
-    try {
-        bytes = encodeUtf8(renderWakeflowConfig(model), "$config");
-    }
-    catch (cause) {
-        fail("config", "$config", cause);
-    }
+    const bytes = encodeUtf8(renderWakeflowConfig(model), "$config");
     if (bytes.byteLength > WAKEFLOW_CONFIG_MAXIMUM_BYTES) {
         fail("capacity", "$config");
     }
     return bytes;
-}
-async function assertPlacements(root, model) {
-    try {
-        await validateWakeflowConfigRootPlacements(root, model);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigRootPlacementError) {
-            if (error.reason === "root-scope")
-                fail("root-scope", "$root", error);
-            if (error.reason === "input")
-                fail("input", error.path, error);
-            fail("placement", error.path, error);
-        }
-        fail("placement", "$placements", error);
-    }
-}
-function computeModelDigest(model) {
-    try {
-        return computeWakeflowConfigDigest(model);
-    }
-    catch (cause) {
-        fail("config", "$config", cause);
-    }
 }
 function mapAtomicWriteError(error) {
     if (error.reason === "target-exists") {
@@ -125,9 +89,9 @@ export async function publishWakeflowConfigAuthority(root, model, { signal } = {
     throwIfAborted(signal);
     const expectedUserId = requireCurrentUserId(() => fail("unsupported-platform", "$root"));
     const bytes = renderModelBytes(model);
-    const expectedConfigDigest = computeModelDigest(model);
+    const expectedConfigDigest = computeWakeflowConfigDigest(model);
     await assertCurrentUserRoot(root, expectedUserId);
-    await assertPlacements(root, model);
+    await validateWakeflowConfigRootPlacements(root, model);
     // 位置检查可能触及多个同级根目录；提交前再次确认 Workspace 根目录所有者和当前状态。
     await assertCurrentUserRoot(root, expectedUserId);
     throwIfAborted(signal);

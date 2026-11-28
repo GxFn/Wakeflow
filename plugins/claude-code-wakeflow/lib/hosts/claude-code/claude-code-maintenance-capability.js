@@ -1,21 +1,20 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowHostMaintenanceContribution, } from "../../workspace/maintenance/wakeflow-host-maintenance-contribution.js";
-import { assertWakeflowMaintenanceGateContext, WakeflowMaintenanceGateError, } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
+import { assertWakeflowMaintenanceGateContext, } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import { isWakeflowDetachAction } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
-import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { executeWakeflowWindowRuntimeProjectionOperation, planWakeflowWindowRuntimeProjectionMaintenance, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import { CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME } from "./claude-code-desktop-asset.js";
 import { CLAUDE_CODE_DESKTOP_ASSET_BLOCKER, CLAUDE_CODE_DESKTOP_ASSET_OPERATION_KIND, CLAUDE_CODE_DESKTOP_ASSET_OWNER_ID, executeClaudeCodeDesktopAssetOperation, planClaudeCodeDesktopAssetOperation, } from "./claude-code-desktop-asset-operation.js";
 import { ClaudeCodeHostAssetOperationError } from "./claude-code-host-asset-operation.js";
 import { CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_OPERATION_KIND, claudeCodePortableSettingsRemovalTargetKey, planClaudeCodePortableSettingsComposition, } from "./claude-code-portable-settings-composition.js";
-import { ClaudeCodePortableSettingsOperationExecutionError, executeClaudeCodePortableSettingsOperation, } from "./claude-code-portable-settings-operation-executor.js";
+import { executeClaudeCodePortableSettingsOperation } from "./claude-code-portable-settings-operation-executor.js";
 import { CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME } from "./claude-code-statusline-asset.js";
 import { CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_KIND, CLAUDE_CODE_STATUSLINE_ASSET_OWNER_ID, executeClaudeCodeStatuslineAssetOperation, planClaudeCodeStatuslineAssetOperation, } from "./claude-code-statusline-asset-operation.js";
 import { CLAUDE_CODE_STATUSLINE_REMOVAL_OPERATION_KIND, CLAUDE_CODE_STATUSLINE_SETTINGS_BLOCKER, CLAUDE_CODE_STATUSLINE_SETTINGS_OPERATION_KIND, CLAUDE_CODE_STATUSLINE_SETTINGS_OWNER_ID, ClaudeCodeStatuslineSettingsOperationError, executeClaudeCodeStatuslineSettingsOperation, executeClaudeCodeStatuslineSettingsRemoval, planClaudeCodeStatuslineSettingsOperation, planClaudeCodeStatuslineSettingsRemoval, planClaudeCodeStatuslineSettingsSurfaceOperations, } from "./claude-code-statusline-settings-operation.js";
 import { CLAUDE_CODE_TMUX_ASSET_FILE_NAME } from "./claude-code-tmux-asset.js";
 import { CLAUDE_CODE_TMUX_ASSET_BLOCKER, CLAUDE_CODE_TMUX_ASSET_OPERATION_KIND, CLAUDE_CODE_TMUX_ASSET_OWNER_ID, executeClaudeCodeTmuxAssetOperation, planClaudeCodeTmuxAssetOperation, } from "./claude-code-tmux-asset-operation.js";
 import { claudeCodeWindowHostIdentityProfile } from "./claude-code-window-host-identity-profile.js";
-import { CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND, CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OWNER_ID, ClaudeCodeWindowTransportRetirementError, executeClaudeCodeWindowTransportRetirement, planClaudeCodeWindowTransportRetirement, } from "./claude-code-window-transport-retirement.js";
+import { CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND, CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OWNER_ID, executeClaudeCodeWindowTransportRetirement, planClaudeCodeWindowTransportRetirement, } from "./claude-code-window-transport-retirement.js";
 /**
  * Wakeflow Host / Claude Code：当前 Claude 宿主维护 capability。
  *
@@ -110,10 +109,8 @@ async function planHostAsset(plan, blocker, signal) {
         };
     }
     catch (error) {
-        if (error instanceof ClaudeCodeHostAssetOperationError) {
-            if (error.reason === "read")
-                return { operation: null, blocker };
-            fail("owner", error.path, error);
+        if (error instanceof ClaudeCodeHostAssetOperationError && error.reason === "read") {
+            return { operation: null, blocker };
         }
         throw error;
     }
@@ -134,29 +131,20 @@ async function planStatuslineSettings(root, request) {
         };
     }
     catch (error) {
-        if (error instanceof ClaudeCodeStatuslineSettingsOperationError) {
-            if (error.reason === "settings-unreadable") {
-                return { operations: [], blockerCodes: [CLAUDE_CODE_STATUSLINE_SETTINGS_BLOCKER] };
-            }
-            fail("owner", error.path, error);
+        if (error instanceof ClaudeCodeStatuslineSettingsOperationError &&
+            error.reason === "settings-unreadable") {
+            return { operations: [], blockerCodes: [CLAUDE_CODE_STATUSLINE_SETTINGS_BLOCKER] };
         }
         throw error;
     }
 }
-/** 退出路径的状态行删除计划；读不出的根已在计划里记为 blocker，其余宿主错误按 owner 失败。 */
+/** 退出路径的状态行删除计划；读不出的根已在计划里记为 blocker，其余宿主错误原样上抛。 */
 async function planStatuslineRemoval(root, request) {
-    try {
-        return await planClaudeCodeStatuslineSettingsRemoval(root, {
-            action: request.action,
-            config: request.config,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-    }
-    catch (error) {
-        if (error instanceof ClaudeCodeStatuslineSettingsOperationError)
-            fail("owner", error.path, error);
-        throw error;
-    }
+    return planClaudeCodeStatuslineSettingsRemoval(root, {
+        action: request.action,
+        config: request.config,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
 }
 /**
  * 退出路径（ADR-0024）的宿主贡献只有两种删除步：程序根与托管支撑面里 Wakeflow 的允许规则条目、Wakeflow
@@ -202,17 +190,6 @@ async function planStatuslineRetirement(root, request) {
         return { operations: [], blockerCodes: [] };
     return planStatuslineRemoval(root, { ...request, action: "detach-workspace" });
 }
-/** 换传输时旧登记的退役计划（K2）；宿主错误按 owner 失败。 */
-async function planWindowTransportRetirement(root, request) {
-    try {
-        return await planClaudeCodeWindowTransportRetirement(root, request);
-    }
-    catch (error) {
-        if (error instanceof ClaudeCodeWindowTransportRetirementError)
-            fail("owner", error.path, error);
-        throw error;
-    }
-}
 async function planContribution(root, request) {
     if (isWakeflowDetachAction(request.action))
         return planDetachContribution(root, request);
@@ -232,7 +209,8 @@ async function planContribution(root, request) {
     const settings = statuslinePublished
         ? await planStatuslineSettings(root, request)
         : await planStatuslineRetirement(root, request);
-    const retirement = await planWindowTransportRetirement(root, request);
+    // 换传输时旧登记的退役计划（K2）。
+    const retirement = await planClaudeCodeWindowTransportRetirement(root, request);
     const projections = await planProjections(root, request);
     // 被退役的窗口由退役操作自己发布 unregistered 投影；按旧绑定算出的 registered 投影操作不再执行。
     const projectionOperations = projections.operations.filter((operation) => !retirement.retiredWindowIds.includes(operation.targetKey));
@@ -270,98 +248,58 @@ async function planContribution(root, request) {
 }
 /** 对账时缺失或过期的窗口运行投影：与 Codex 共用同一 workspace owner，只换 identity profile。 */
 async function planProjections(root, request) {
-    try {
-        return await planWakeflowWindowRuntimeProjectionMaintenance(root, {
-            action: request.action,
-            config: request.config,
-            resourceProfile: request.profile,
-            identityProfile: claudeCodeWindowHostIdentityProfile,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowRuntimeProjectionError) {
-            fail("owner", error.path, error);
-        }
-        throw error;
-    }
+    return planWakeflowWindowRuntimeProjectionMaintenance(root, {
+        action: request.action,
+        config: request.config,
+        resourceProfile: request.profile,
+        identityProfile: claudeCodeWindowHostIdentityProfile,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
 }
 async function executeProjectionOperation(root, request) {
-    try {
-        return await executeWakeflowWindowRuntimeProjectionOperation(root, {
-            config: request.config,
-            resourceProfile: request.profile,
-            identityProfile: claudeCodeWindowHostIdentityProfile,
-            operationId: request.operation.operationId,
-            targetKey: request.operation.targetKey,
-            targetDigest: request.operation.targetDigest,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowRuntimeProjectionError) {
-            fail("owner", error.path, error);
-        }
-        throw error;
-    }
+    return executeWakeflowWindowRuntimeProjectionOperation(root, {
+        config: request.config,
+        resourceProfile: request.profile,
+        identityProfile: claudeCodeWindowHostIdentityProfile,
+        operationId: request.operation.operationId,
+        targetKey: request.operation.targetKey,
+        targetDigest: request.operation.targetDigest,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
 }
 async function executeHostAssetOperation(execute, root, request) {
-    try {
-        const executed = await execute(root, {
-            operation: request.operation.payload,
-            recoveringAffectedOperation: request.recoveringAffectedOperation,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-        if (executed.operationId !== request.operation.operationId ||
-            executed.targetDigest !== request.operation.targetDigest) {
-            fail("owner", "$operation");
-        }
-        return Object.freeze({
-            operationId: executed.operationId,
-            disposition: executed.disposition,
-            observationDigest: executed.targetDigest,
-        });
+    const executed = await execute(root, {
+        operation: request.operation.payload,
+        recoveringAffectedOperation: request.recoveringAffectedOperation,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
+    if (executed.operationId !== request.operation.operationId ||
+        executed.targetDigest !== request.operation.targetDigest) {
+        fail("owner", "$operation");
     }
-    catch (error) {
-        if (error instanceof ClaudeCodeHostAssetOperationError)
-            fail("owner", error.path, error);
-        throw error;
-    }
+    return Object.freeze({
+        operationId: executed.operationId,
+        disposition: executed.disposition,
+        observationDigest: executed.targetDigest,
+    });
 }
 /** 安装与删除共用一条核对路：executor 由 operationKind 选定，负载形状由 executor 自己准入。 */
 async function executeStatuslineSettingsOperation(root, request, execute) {
-    try {
-        const executed = await execute(root, {
-            config: request.config,
-            operation: request.operation.payload,
-            sourceDigest: request.operation.sourceDigest,
-            targetDigest: request.operation.targetDigest,
-            recoveringAffectedOperation: request.recoveringAffectedOperation,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-        if (executed.operationId !== request.operation.operationId)
-            fail("owner", "$operation");
-        return Object.freeze({
-            operationId: executed.operationId,
-            disposition: executed.disposition,
-            observationDigest: executed.targetDigest,
-        });
-    }
-    catch (error) {
-        if (error instanceof ClaudeCodeStatuslineSettingsOperationError)
-            fail("owner", error.path, error);
-        throw error;
-    }
-}
-async function executeWindowTransportRetirement(root, request) {
-    try {
-        return await executeClaudeCodeWindowTransportRetirement(root, request);
-    }
-    catch (error) {
-        if (error instanceof ClaudeCodeWindowTransportRetirementError)
-            fail("owner", error.path, error);
-        throw error;
-    }
+    const executed = await execute(root, {
+        config: request.config,
+        operation: request.operation.payload,
+        sourceDigest: request.operation.sourceDigest,
+        targetDigest: request.operation.targetDigest,
+        recoveringAffectedOperation: request.recoveringAffectedOperation,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
+    if (executed.operationId !== request.operation.operationId)
+        fail("owner", "$operation");
+    return Object.freeze({
+        operationId: executed.operationId,
+        disposition: executed.disposition,
+        observationDigest: executed.targetDigest,
+    });
 }
 /** 退出路径的 portable settings 负载带 `action: "remove"`（ADR-0024）；只看这一个判别字段，完整准入在 executor。 */
 function portableSettingsPayloadRemoves(payload) {
@@ -370,15 +308,7 @@ function portableSettingsPayloadRemoves(payload) {
     return payload.action === "remove";
 }
 async function executeOperation(root, context, request) {
-    try {
-        assertWakeflowMaintenanceGateContext(context, root);
-    }
-    catch (error) {
-        if (error instanceof WakeflowMaintenanceGateError) {
-            fail("gate", "$context", error);
-        }
-        throw error;
-    }
+    assertWakeflowMaintenanceGateContext(context, root);
     if (request.profile.hostId !== "claude-code")
         fail("operation", "$operation");
     if (request.operation.operationKind === CLAUDE_CODE_STATUSLINE_ASSET_OPERATION_KIND &&
@@ -406,7 +336,7 @@ async function executeOperation(root, context, request) {
     }
     if (request.operation.operationKind === CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND &&
         request.operation.ownerId === CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OWNER_ID) {
-        return executeWindowTransportRetirement(root, request);
+        return executeClaudeCodeWindowTransportRetirement(root, request);
     }
     // 写入与删除共用一个 executor；种类与负载的 action 不一致的操作在任何效果前拒绝。
     const removal = request.operation.operationKind === CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_OPERATION_KIND;
@@ -415,22 +345,13 @@ async function executeOperation(root, context, request) {
         portableSettingsPayloadRemoves(request.operation.payload) !== removal) {
         fail("operation", "$operation");
     }
-    let executed;
-    try {
-        executed = await executeClaudeCodePortableSettingsOperation(root, {
-            config: request.config,
-            profile: request.profile,
-            operation: request.operation.payload,
-            recoveringAffectedOperation: request.recoveringAffectedOperation,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
-    }
-    catch (error) {
-        if (error instanceof ClaudeCodePortableSettingsOperationExecutionError) {
-            fail("owner", error.path, error);
-        }
-        throw error;
-    }
+    const executed = await executeClaudeCodePortableSettingsOperation(root, {
+        config: request.config,
+        profile: request.profile,
+        operation: request.operation.payload,
+        recoveringAffectedOperation: request.recoveringAffectedOperation,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
     if (executed.operationId !== request.operation.operationId ||
         executed.targetDigest !== request.operation.targetDigest) {
         fail("owner", "$operation");

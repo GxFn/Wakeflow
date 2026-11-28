@@ -1,5 +1,5 @@
 import { executeRequirementPublicationRequest } from "../capabilities/requirement/service.js";
-import { readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../configuration/wakeflow-config-authority-snapshot.js";
+import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../configuration/wakeflow-config-authority-snapshot.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../foundation/crypto/sha256.js";
 import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
@@ -256,9 +256,9 @@ async function readSnapshot(root, context) {
         return await readWakeflowConfigAuthoritySnapshot(directory, { signal: context.signal });
     }
     catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            fail("precondition-failed", `config-${error.reason}`, "$request.root", { cause: error });
-        }
+        // 与别的工具同一个回答：`config-authority`，配置比本构建新时是带版本的 `config-version-unsupported`。
+        if (error instanceof WakeflowConfigAuthoritySnapshotError)
+            failWakeflowConfigAuthority(error);
         throw error;
     }
     finally {

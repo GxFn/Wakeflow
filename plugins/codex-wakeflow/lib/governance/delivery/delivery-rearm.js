@@ -4,13 +4,13 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundatio
 import { WAKEFLOW_DELIVERY_REARM_SCHEMA, } from "../../contracts/generated/governance/delivery/delivery-rearm.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { MAXIMUM_WORK_CLAIM_GENERATION } from "./work-claims.js";
 /**
  * Wakeflow Governance / Delivery：同一信封在 rejected-before-send 之后的新代际。
@@ -22,7 +22,7 @@ const REARM_KIND = "WakeflowDeliveryRearm";
 const REARM_SCHEMA_VERSION = 1;
 /** 同一信封允许的最多 rearm 次数；超过必须重新准备新信封。由内核的声明代际上限派生：代际 1 加三次 rearm。 */
 export const DELIVERY_REARM_LIMIT = MAXIMUM_WORK_CLAIM_GENERATION - 1;
-export class DeliveryRearmError extends ModuleError {
+class DeliveryRearmError extends ModuleError {
     static code = "wakeflow-delivery-rearm";
 }
 const fail = failWith(DeliveryRearmError);
@@ -34,24 +34,10 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_REARM_SC
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
 function id(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
+    return parseSha256Digest(value, path);
 }
 function rearmBasis(value) {
     return Object.freeze({
@@ -74,28 +60,11 @@ function rearmBasis(value) {
     });
 }
 export function parseDeliveryRearm(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$rearm");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$rearm"));
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
-    let rearmedAt;
-    try {
-        rearmedAt = parseUtcInstant(wire.rearmedAt, "$/rearmedAt");
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", "$/rearmedAt", error);
-        throw error;
-    }
+    const rearmedAt = parseUtcInstant(wire.rearmedAt, "$/rearmedAt");
     const basis = rearmBasis({
         kind: REARM_KIND,
         schemaVersion: REARM_SCHEMA_VERSION,

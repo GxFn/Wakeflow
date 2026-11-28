@@ -4,7 +4,7 @@ import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from 
 import { isPrivateDirectory } from "../foundation/filesystem/private-node-policy.js";
 import { RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../foundation/node/abort-signal.js";
-import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../foundation/resource/resource-processing-contract.js";
 import { WORK_CLAIMS_ROOT_REF } from "../kernel/layout.js";
 import { privateWorkspaceDirectoryDeclaration, } from "../kernel/workspace-resource-declaration.js";
 import { WAKEFLOW_SHARED_COORDINATION_ROOT_RESOURCE_DECLARATION, WAKEFLOW_SHARED_RUNTIME_ROOT_RESOURCE_DECLARATION, } from "./workspace-shared-runtime-resource-catalog.js";
@@ -92,9 +92,6 @@ async function materializeDeclaredDirectory(root, declaration, signal) {
         return target?.disposition === "created";
     }
     catch (error) {
-        if (error instanceof WakeflowResourceProcessingContractError) {
-            fail("authority", "$declarations", error);
-        }
         if (error instanceof DurableDirectoryMaterializationError) {
             if (error.reason === "root-scope")
                 fail("root-scope", "$root", error);

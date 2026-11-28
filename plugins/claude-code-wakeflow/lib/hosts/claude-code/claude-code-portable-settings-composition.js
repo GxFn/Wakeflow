@@ -1,5 +1,5 @@
 import { computeWakeflowConfigDigest, } from "../../configuration/wakeflow-config.js";
-import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "../../configuration/wakeflow-config-root-placement.js";
+import { validateWakeflowConfigRootPlacements } from "../../configuration/wakeflow-config-root-placement.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
@@ -84,13 +84,11 @@ async function inspectRootSettings(root, options) {
         };
     }
     catch (error) {
-        if (!(error instanceof ClaudeCodePortableSettingsPublicationError)) {
-            throw error;
-        }
-        if (BLOCKING_PUBLICATION_REASONS.has(error.reason)) {
+        if (error instanceof ClaudeCodePortableSettingsPublicationError &&
+            BLOCKING_PUBLICATION_REASONS.has(error.reason)) {
             return { blockedReason: error.reason };
         }
-        fail("inspection", "$settings", error);
+        throw error;
     }
 }
 async function inspectPresentRoot(absolutePath, options) {
@@ -137,17 +135,6 @@ export function claudeCodeMaintenanceMaterializesMissingSupportRoot(action) {
 }
 function rootEntry(root, placementStatus, settingsStatus, transitionReason) {
     return Object.freeze({ root, placementStatus, settingsStatus, transitionReason });
-}
-async function rootPlacements(workspaceRoot, model) {
-    try {
-        return await validateWakeflowConfigRootPlacements(workspaceRoot, model);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigRootPlacementError) {
-            fail("placement", error.path, error);
-        }
-        throw error;
-    }
 }
 function supportPlacement(placements, root) {
     const placement = placements.roots.find((entry) => entry.key === `support.${root.rootId}.root`);
@@ -272,7 +259,7 @@ export async function planClaudeCodePortableSettingsComposition(workspaceRoot, r
         workspaceRoot,
         request,
         authority,
-        placements: await rootPlacements(workspaceRoot, request.config),
+        placements: await validateWakeflowConfigRootPlacements(workspaceRoot, request.config),
         plan,
     };
     const planRoot = isWakeflowDetachAction(request.action) ? planRemovalRoot : planPublicationRoot;

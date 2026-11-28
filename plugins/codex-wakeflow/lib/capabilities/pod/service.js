@@ -271,21 +271,22 @@ async function planPod(context, input) {
         : planClose(context, input.intent);
 }
 // ---- 配置事务 ----------------------------------------------------------------------
+/**
+ * 配置替换的公开回答：原因固定为 `config`，码与 `retryable` 按替换的意思分。替换模块把它自己做的那部分
+ * 失败（根、放置、来源、提交）都报成自己的错误，期望的配置本身不合模型是 `WakeflowConfigError`。
+ */
 function mapReplacementError(error) {
     if (error instanceof WakeflowConfigAuthorityReplacementError) {
         if (error.reason === "conflict" || error.reason === "lock-timeout") {
-            fail("concurrency-conflict", `config-${error.reason}`, "$request.root", {
-                cause: error,
-                retryable: true,
-            });
+            fail("concurrency-conflict", "config", "$request.root", { cause: error, retryable: true });
         }
         if (error.reason === "recovery-required" || error.reason === "commit-uncertain") {
-            fail("recovery-required", `config-${error.reason}`, "$request.root", { cause: error });
+            fail("recovery-required", "config", "$request.root", { cause: error });
         }
-        fail("precondition-failed", `config-${error.reason}`, "$request.root", { cause: error });
+        fail("precondition-failed", "config", "$request.root", { cause: error });
     }
     if (error instanceof WakeflowConfigError) {
-        fail("precondition-failed", `config-${error.reason}`, "$request.root", { cause: error });
+        fail("precondition-failed", "config", "$request.root", { cause: error });
     }
     throw error;
 }
@@ -343,8 +344,9 @@ async function refreshWindowProjectionsQuietly(context) {
         });
     }
     catch (error) {
-        if (error instanceof WakeflowWindowRuntimeProjectionError)
+        if (error instanceof WakeflowWindowRuntimeProjectionError || error instanceof WakeflowError) {
             return;
+        }
         throw error;
     }
 }

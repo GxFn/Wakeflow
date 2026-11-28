@@ -1,5 +1,6 @@
 import nodePath from "node:path";
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
+import { ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile, } from "../../../foundation/filesystem/deterministic-json-file.js";
 import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesMatchingTargets, } from "../../../foundation/filesystem/durable-atomic-file-stage-recovery.js";
 import { createFileAtomically, DurableAtomicFileWriteError, } from "../../../foundation/filesystem/durable-atomic-file-write.js";
@@ -13,7 +14,7 @@ import { readStableResourceDirectory, StableDirectoryReadError, } from "../../..
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
-import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation, } from "../../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import { assertActiveLayoutCurrent } from "../../../kernel/active-layout.js";
 import { WakeflowError } from "../../../kernel/error.js";
@@ -21,26 +22,15 @@ import { createDemandEventSourcingResourceCatalog, WAKEFLOW_DEMAND_STATIC_RESOUR
 import { DEMAND_EVENT_SOURCING_TRANSACTIONS_ROOT_REF } from "../event-sourcing/demand-event-sourcing-paths.js";
 import { classifyDemandStageDirectory, DemandStageDirectoryError, } from "../event-sourcing/demand-stage-residue.js";
 import { DEMAND_EVENT_SOURCING_PUBLICATION_DIRECTORY_MODE, DEMAND_EVENT_SOURCING_PUBLICATION_FILE_MODE, DemandEventSourcingPublicationServiceError, failDemandEventSourcingPublication as fail, } from "./demand-event-sourcing-publication-contract.js";
-import { DemandEventSourcingPublicationTransactionError, parseDemandEventSourcingPublicationTransactionDocument, renderDemandEventSourcingPublicationTransaction, } from "./demand-event-sourcing-publication-transaction.js";
+import { parseDemandEventSourcingPublicationTransactionDocument, renderDemandEventSourcingPublicationTransaction, } from "./demand-event-sourcing-publication-transaction.js";
 import { DEMAND_PUBLICATION_MARKER_REF } from "./demand-publication-paths.js";
 /** Demand 事件溯源发布流程的根作用域文件存储边界。 */
 const TRANSACTION_MAXIMUM_BYTES = parseByteCount(24 * 1024 * 1024);
-function admitProcessing(processing, recipe) {
-    try {
-        admitWakeflowResourceOperation(processing, recipe);
-    }
-    catch (error) {
-        if (error instanceof WakeflowResourceProcessingContractError) {
-            fail("operation-failure", "$catalog", "unknown", error);
-        }
-        throw error;
-    }
-}
 export function admitDemandPublicationResourceOperation(transaction, ref, recipe) {
     const declaration = createDemandEventSourcingResourceCatalog(transaction.demandId).find((entry) => entry.placement.relativePath === ref);
     if (declaration === undefined)
         fail("operation-failure", "$catalog");
-    admitProcessing(declaration.processing, recipe);
+    admitWakeflowResourceOperation(declaration.processing, recipe);
 }
 function mapPublicationReadError(error, path) {
     if (error instanceof StableFileReadError) {
@@ -98,7 +88,7 @@ async function withMarkerContainer(root, ref, operation) {
     catch (error) {
         // 先发生的错误优先；关不掉句柄本身报成操作失败，不让基础层的错误原样漏出去。
         failure ??= {
-            error: new DemandEventSourcingPublicationServiceError("operation-failure", "$demandRoot/close", "unknown", { cause: error }),
+            error: new DemandEventSourcingPublicationServiceError("operation-failure", "$demandRoot/close", { cause: error }),
         };
     }
     if (failure !== undefined)
@@ -115,7 +105,7 @@ async function markerPairedWithDeadStage(root, ref, node, signal) {
     try {
         return await withMarkerContainer(root, ref, async (container) => {
             const listing = await readStableResourceDirectory(container, DEMAND_EVENT_SOURCING_TRANSACTIONS_ROOT_REF, { maximumEntries: 16, ...(signal === undefined ? {} : { signal }) });
-            const { residue } = classifyDemandStageDirectory(listing.entries, DEMAND_EVENT_SOURCING_PUBLICATION_FILE_MODE);
+            const { residue } = classifyDemandStageDirectory(listing.entries, DEMAND_EVENT_SOURCING_PUBLICATION_FILE_MODE, "$transactions");
             return residue.some((stage) => stage.member?.resourcePath === DEMAND_PUBLICATION_MARKER_REF &&
                 sameFileNodeIdentity(stage.member.node, node));
         });
@@ -146,9 +136,8 @@ export async function readPublicationTransactionAt(root, ref, node, signal) {
         transaction = parseDemandEventSourcingPublicationTransactionDocument(read.text);
     }
     catch (error) {
-        if (error instanceof DemandEventSourcingPublicationTransactionError) {
+        if (error instanceof ModuleError)
             fail("conflict", "$transaction");
-        }
         throw error;
     }
     return Object.freeze({ transaction, source: read });
@@ -179,7 +168,7 @@ export async function ensureExactPublicationTextFile(root, ref, text, maximumByt
                 if (error.commitUncertain || error.reason === "stage-recovery-required") {
                     fail("recovery-required", "$write");
                 }
-                fail("operation-failure", "$write", "unknown", error);
+                fail("operation-failure", "$write", error);
             }
             else {
                 throw error;
@@ -245,7 +234,7 @@ export async function initializePublicationStorage(root, signal) {
             const ref = declaration.placement.relativePath;
             if (ref === null)
                 fail("operation-failure", "$catalog");
-            admitProcessing(declaration.processing, "materialize-directory");
+            admitWakeflowResourceOperation(declaration.processing, "materialize-directory");
             const materialized = await materializeDirectoryPath(root, ref, {
                 mode: DEMAND_EVENT_SOURCING_PUBLICATION_DIRECTORY_MODE,
                 ...(signal === undefined ? {} : { signal }),
@@ -260,7 +249,7 @@ export async function initializePublicationStorage(root, signal) {
             fail("conflict", "$activeLayout");
         }
         if (error instanceof DurableDirectoryMaterializationError) {
-            fail("operation-failure", "$initialize", "unknown", error);
+            fail("operation-failure", "$initialize", error);
         }
         throw error;
     }

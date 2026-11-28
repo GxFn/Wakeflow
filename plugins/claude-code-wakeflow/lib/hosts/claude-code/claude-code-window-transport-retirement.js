@@ -9,10 +9,10 @@ import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { isWakeflowError } from "../../kernel/error.js";
 import { configuredWakeflowWorkspaceHostTransport } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { compileWakeflowWindowHostBindingStoreAuthority, WakeflowWindowHostBindingStoreAuthorityError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
+import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
 import { wakeflowWindowHostBindingRef } from "../../workspace/wakeflow-window-runtime-paths.js";
 import { inspectWakeflowWindowRuntimeProjectionDocument, publishWakeflowWindowRuntimeProjectionDocument, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-document.js";
-import { compileWakeflowWindowRuntimeProjectionExpectedEntries, WakeflowWindowRuntimeProjectionError, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
+import { compileWakeflowWindowRuntimeProjectionExpectedEntries, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { wakeflowHostWindowLocatorsRootRef } from "../../workspace/workspace-host-runtime-paths.js";
 import { claudeCodeWindowHostIdentityProfile } from "./claude-code-window-host-identity-profile.js";
 import { claudeCodeWorkspaceHostResourceProfile, claudeCodeWorkspaceHostTransportTable, } from "./wakeflow-workspace-host-resource-profile.js";
@@ -44,8 +44,8 @@ const TRANSPORT_SOURCE = Object.freeze({
     resourceProfile: claudeCodeWorkspaceHostResourceProfile,
     transports: claudeCodeWorkspaceHostTransportTable,
 });
-/** 退役计划或执行失败的稳定、脱敏错误；维护 capability 把它映射成 owner 失败。 */
-export class ClaudeCodeWindowTransportRetirementError extends ModuleError {
+/** 退役计划或执行失败的稳定、脱敏错误；执行时维护事务把它与别的宿主步失败一样记为 step 失败。 */
+class ClaudeCodeWindowTransportRetirementError extends ModuleError {
     static code = "wakeflow-claude-code-window-transport-retirement";
 }
 const fail = failWith(ClaudeCodeWindowTransportRetirementError);
@@ -90,30 +90,16 @@ function targetDigest(windowId, projectionDocumentDigest) {
 }
 /** 期望 Config 与选出 profile 下每个窗口的 unregistered 投影目标（不看绑定）。 */
 function unregisteredTargets(config, profile) {
-    try {
-        const inputs = {
-            config,
-            resourceProfile: profile,
-            identityProfile: claudeCodeWindowHostIdentityProfile,
-        };
-        // 按载荷里的字符串查找；值带着期望 Config 里的类型化 windowId。
-        return new Map(compileWakeflowWindowRuntimeProjectionExpectedEntries(inputs, { bindings: [] }).map((entry) => [entry.windowId, entry]));
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowRuntimeProjectionError)
-            fail("plan", error.path, error);
-        throw error;
-    }
+    const inputs = {
+        config,
+        resourceProfile: profile,
+        identityProfile: claudeCodeWindowHostIdentityProfile,
+    };
+    // 按载荷里的字符串查找；值带着期望 Config 里的类型化 windowId。
+    return new Map(compileWakeflowWindowRuntimeProjectionExpectedEntries(inputs, { bindings: [] }).map((entry) => [entry.windowId, entry]));
 }
 function bindingStoreAuthority(config, profile) {
-    try {
-        return compileWakeflowWindowHostBindingStoreAuthority(config, profile, claudeCodeWindowHostIdentityProfile);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingStoreAuthorityError)
-            fail("plan", error.path, error);
-        throw error;
-    }
+    return compileWakeflowWindowHostBindingStoreAuthority(config, profile, claudeCodeWindowHostIdentityProfile);
 }
 /** 当前 Config 是否选了另一种传输；读不出当前 Config 不算切换（共享预览自己报出配置问题）。 */
 async function transportSwitching(root, request) {
@@ -235,8 +221,6 @@ function admitOperation(request) {
     return Object.freeze({ windowId: entry.windowId, target: entry.target });
 }
 function mapExecutionError(error) {
-    if (error instanceof WakeflowWindowHostBindingStoreError)
-        fail("effect", "$bindings");
     if (isWakeflowError(error))
         fail("effect", "$projection");
     throw error;

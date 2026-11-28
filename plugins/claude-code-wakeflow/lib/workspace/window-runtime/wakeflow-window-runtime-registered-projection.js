@@ -11,7 +11,7 @@ import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { wakeflowWindowHostBindingRef, wakeflowWindowRuntimeProjectionRef, } from "../wakeflow-window-runtime-paths.js";
 import { WAKEFLOW_WINDOW_RUNTIME_PROJECTION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_VERSION, } from "./wakeflow-window-runtime-unregistered-projection.js";
 /** Registered projection 编译或准入失败的稳定、脱敏错误。 */
-export class WakeflowWindowRuntimeRegisteredProjectionError extends ModuleError {
+class WakeflowWindowRuntimeRegisteredProjectionError extends ModuleError {
     static code = "wakeflow-window-runtime-registered-projection";
 }
 const fail = failWith(WakeflowWindowRuntimeRegisteredProjectionError);

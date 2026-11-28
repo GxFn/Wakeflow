@@ -13,7 +13,7 @@ import { demandLifecycleJournalRef, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, } from "..
 import { openDemandOperationRoot } from "./demand-operation-authority-context.js";
 import { DEMAND_IDENTITY_MAXIMUM_BYTES } from "./event-sourcing/demand-event-sourcing-root-authority.js";
 import { DEMAND_FILE_EVENT_STORE_FILE_MODE, DemandFileEventStore, DemandFileEventStoreError, } from "./event-sourcing/demand-file-event-store.js";
-import { DemandStageResidueError, inspectDemandStageResidue, retireDemandStageResidue, } from "./event-sourcing/demand-stage-residue.js";
+import { DemandStageDirectoryError, DemandStageResidueError, inspectDemandStageResidue, retireDemandStageResidue, } from "./event-sourcing/demand-stage-residue.js";
 import { parseDemandIdentityDocument } from "./model/demand-identity.js";
 const DEMAND_NAME = /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const IDENTITY_REF = parsePortableResourcePath("identity.json");
@@ -168,8 +168,9 @@ async function retireStageResidue(root, options) {
         return await retireDemandStageResidue(root, DEMAND_FILE_EVENT_STORE_FILE_MODE, options);
     }
     catch (error) {
-        if (!(error instanceof DemandStageResidueError))
+        if (!(error instanceof DemandStageResidueError || error instanceof DemandStageDirectoryError)) {
             throw error;
+        }
         fail("precondition-failed", "recovery-plan-drift", "$planDigest", { cause: error });
     }
 }

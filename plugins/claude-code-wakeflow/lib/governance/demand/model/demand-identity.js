@@ -12,7 +12,7 @@ import { failWith, ModuleError } from "../../../foundation/error/module-error.js
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../../foundation/time/utc-instant.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../../foundation/time/wall-clock.js";
-import { parseRequirementLineageReference, RequirementLineageError, } from "../../ledger/requirement-lineage.js";
+import { parseRequirementLineageReference, } from "../../ledger/requirement-lineage.js";
 /**
  * Wakeflow Governance / Demand Model：事件溯源聚合的不可变身份记录。
  *
@@ -60,7 +60,7 @@ function normalizeWire(wire) {
         source = parseRequirementLineageReference(wire.source);
     }
     catch (error) {
-        if (error instanceof RequirementLineageError)
+        if (error instanceof ModuleError)
             fail("source", "$/source", error);
         throw error;
     }

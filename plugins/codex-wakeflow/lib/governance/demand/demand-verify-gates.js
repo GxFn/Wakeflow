@@ -2,13 +2,14 @@ import { readWakeflowConfigAuthoritySnapshot, } from "../../configuration/wakefl
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { inspectWorkClaim } from "../delivery/work-claims.js";
-import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "../evidence/managed-evidence-manifest.js";
+import { parseManagedEvidenceManifest } from "../evidence/managed-evidence-manifest.js";
 import { managedEvidenceManifestRef, managedEvidencePayloadRootRef, } from "../evidence/managed-evidence-resource-paths.js";
 import { inspectLedgerAuthorityLayout } from "../ledger/ledger-authority-layout.js";
 import { readDemandAcceptanceCoverage } from "./demand-acceptance-coverage.js";
@@ -125,7 +126,7 @@ async function evidencePayloadMismatch(input, evidenceId, value) {
         manifest = parseManagedEvidenceManifest(value);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceManifestError)
+        if (error instanceof ModuleError)
             return `${evidenceId}:manifest`;
         throw error;
     }

@@ -1,5 +1,9 @@
+import { WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { Sha256Error } from "../../foundation/crypto/sha256.js";
 import { canonicalizeJson } from "../../foundation/data/canonical-json.js";
 import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
+import { JsonValueError } from "../../foundation/data/json-value.js";
+import { PassiveOwnDataError } from "../../foundation/data/passive-own-data.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
@@ -15,6 +19,7 @@ import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall
 import { settleStagesOfDeadWritersStrictly, withWorkspaceLockOrRefuse, } from "../../kernel/workspace-locks.js";
 import { createWakeflowWindowHostBinding, parseWakeflowWindowHostBindingDocument, renderWakeflowWindowHostBinding, WakeflowWindowHostBindingError, } from "./wakeflow-window-host-binding.js";
 import { createWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
+import { WakeflowWindowHostIdentityProfileError, } from "./wakeflow-window-host-identity-profile.js";
 import { wakeflowWindowHostBindingRef } from "../wakeflow-window-runtime-paths.js";
 /** Binding store 物理操作失败的稳定、脱敏错误。 */
 export class WakeflowWindowHostBindingStoreError extends ModuleError {
@@ -81,9 +86,8 @@ async function readInventory(root, authority, signal) {
             binding = parseWakeflowWindowHostBindingDocument(read.text, authority.identityProfile);
         }
         catch (error) {
-            if (error instanceof WakeflowWindowHostBindingError) {
+            if (error instanceof ModuleError)
                 fail("inventory", "$inventory");
-            }
             throw error;
         }
         if (binding.programId !== authority.programId ||
@@ -189,9 +193,16 @@ export async function createWakeflowWindowHostBindingInStore(root, authority, co
         if (error instanceof WakeflowWindowHostBindingIdError) {
             fail("binding-id", "$bindingId");
         }
-        if (error instanceof WakeflowWindowHostBindingError) {
-            if (error.reason === "time")
-                fail("time", "$binding");
+        if (error instanceof WakeflowWindowHostBindingError && error.reason === "time") {
+            fail("time", "$binding");
+        }
+        // 记录构造（编解码的一次构造解析）里任何一层的值失败都是写不出这份记录。
+        if (error instanceof WakeflowWindowHostBindingError ||
+            error instanceof WakeflowDurableIdError ||
+            error instanceof Sha256Error ||
+            error instanceof JsonValueError ||
+            error instanceof WakeflowWindowHostIdentityProfileError ||
+            error instanceof PassiveOwnDataError) {
             fail("write", "$binding");
         }
         throw error;

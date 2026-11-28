@@ -6,6 +6,7 @@ import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../con
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile, readDeterministicJsonFileOrNull, } from "../../foundation/filesystem/deterministic-json-file.js";
 import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { materializeDirectoryPath } from "../../foundation/filesystem/durable-directory-materialization.js";
@@ -16,12 +17,12 @@ import { listPodWorktreeReceiptsAnyHost } from "../../governance/pod/pod-worktre
 import { inspectWorkClaim, releaseWorkClaim } from "../../governance/delivery/work-claims.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
-import { createDemandCompletion, DemandCompletionError, } from "../../governance/lifecycle/demand-completion.js";
+import { createDemandCompletion } from "../../governance/lifecycle/demand-completion.js";
 import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from "../../governance/demand/demand-post-acceptance-route.js";
 import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
-import { fail, failIo, WakeflowError } from "../../kernel/error.js";
+import { fail, WakeflowError } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, demandArchiveRef, demandLifecycleJournalRef, } from "../../kernel/layout.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
@@ -173,6 +174,16 @@ function commitIdOf(value) {
         throw error;
     }
 }
+/**
+ * 别的切片在用的命令处理表（层次计划 §10.6，RC6b），路径换成本切片的：生命周期命令由 Wakeflow 从计划
+ * 构造、不来自请求成员，所以 `input` 仍是前置条件而不是 `invalid-request`；`stream` 是别的切片报的
+ * 事件流 I/O 失败。
+ */
+const COMMAND_ERROR_TABLE = Object.freeze({
+    "idempotency-conflict": ["idempotency-mismatch", "request-digest"],
+    "decision-rejected": ["precondition-failed", "decision-rejected"],
+    input: ["precondition-failed", "command"],
+});
 function mapCommandError(error) {
     if (error instanceof DemandEventSourcingCommandHandlerError) {
         if (error.reason === "concurrency-conflict") {
@@ -181,10 +192,16 @@ function mapCommandError(error) {
                 retryable: true,
             });
         }
-        fail("precondition-failed", `command-${error.reason}`, "$demandRoot", { cause: error });
+        if (error.reason === "stream") {
+            fail("io-failure", "event-stream", "$demandRoot", { cause: error });
+        }
+        const [code, reason] = COMMAND_ERROR_TABLE[error.reason];
+        fail(code, reason, "$demandRoot", { cause: error });
     }
-    if (error instanceof DemandEventSourcingRepositoryError)
-        failIo("repository", "$demandRoot", error);
+    // 读写事件流的是仓储：它把存储、重放与事件解析的失败都报成自己的错误（读取者翻译一次）。
+    if (error instanceof DemandEventSourcingRepositoryError) {
+        fail("io-failure", "event-stream", "$demandRoot", { cause: error });
+    }
     throw error;
 }
 async function appendLifecycleEvent(context, handle, command, commitId, expectedStreamRevision) {
@@ -279,8 +296,8 @@ async function failIfDemandInterrupted(context, demandId, reading) {
     });
 }
 /**
- * 计划阶段打开 Demand 根：根在但打不开（`demand-authority-…`）时先看它是不是停在被打断的事务上，是就
- * 点名出口；不是，原来的拒绝照旧。根自己不安全（符号链接、不是目录，`demand-root-…`）不替换。
+ * 计划阶段打开 Demand 根：根在但打不开（`demand-authority`）时先看它是不是停在被打断的事务上，是就
+ * 点名出口；不是，原来的拒绝照旧。根自己不安全（符号链接、不是目录，`root-invalid/demand-root`）不替换。
  */
 async function openDemandHandleOrSignpost(context, demandId) {
     try {
@@ -289,7 +306,7 @@ async function openDemandHandleOrSignpost(context, demandId) {
     catch (error) {
         if (error instanceof WakeflowError &&
             error.code === "precondition-failed" &&
-            error.reason.startsWith("demand-authority-")) {
+            error.reason === "demand-authority") {
             await failIfDemandInterrupted(context, demandId, { root: "unloadable" });
         }
         throw error;
@@ -443,8 +460,8 @@ async function completionCommand(context, handle, plan, claim, at) {
         });
     }
     catch (error) {
-        if (error instanceof DemandCompletionError) {
-            fail("precondition-failed", `completion-${error.reason}`, "$demandRoot", { cause: error });
+        if (error instanceof ModuleError) {
+            fail("precondition-failed", "completion", "$demandRoot", { cause: error });
         }
         throw error;
     }

@@ -1,18 +1,19 @@
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile, } from "../../foundation/filesystem/deterministic-json-file.js";
-import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath, splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { readStableResourceTree, StableResourceTreeReadError, } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { LEDGER_AUTHORITY_FAMILY, ledgerAuthorityMemberRef, ledgerAuthorityRecordRef, ledgerAuthorityRootRef, requirementRootRef, } from "./ledger-authority-paths.js";
-import { computeLedgerAuthorityRecordDigest, LedgerAuthorityRecordError, parseLedgerAuthorityRecordDocument, } from "./ledger-authority-record.js";
+import { computeLedgerAuthorityRecordDigest, parseLedgerAuthorityRecordDocument, } from "./ledger-authority-record.js";
 import { LEDGER_AUTHORITY_MAXIMUM_TREE_DEPTH, LEDGER_AUTHORITY_MAXIMUM_TREE_ENTRIES, LEDGER_AUTHORITY_MAXIMUM_TREE_FILES, LEDGER_AUTHORITY_MEMBER_MAXIMUM_BYTES, LEDGER_AUTHORITY_RECORD_MAXIMUM_BYTES, LEDGER_AUTHORITY_TREE_MAXIMUM_BYTES, } from "./ledger-authority-storage-policy.js";
 import { assertLedgerAuthorityNode, throwLedgerAuthorityStoreError as fail, } from "./ledger-authority-store-contract.js";
 /**
@@ -116,7 +117,8 @@ export async function loadLedgerAuthorityRecord(root, requirementId, signal) {
         record = parseLedgerAuthorityRecordDocument(read.text);
     }
     catch (error) {
-        if (error instanceof LedgerAuthorityRecordError)
+        // 读取者翻译一次：记录自己或它下面任何值解析的失败都是同一个坏记录（需求包出口只认本存储的错误）。
+        if (error instanceof ModuleError)
             fail("record", "$record", error);
         throw error;
     }
@@ -157,62 +159,33 @@ export async function loadLedgerAuthorityRecord(root, requirementId, signal) {
         documents: Object.freeze(documents),
     });
 }
-function parseReferencePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("input", path, error);
-        throw error;
-    }
-}
-function parseReferenceDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("input", path, error);
-        throw error;
-    }
-}
-/** 解析可持久化的 Ledger 成员引用，并验证引用字段之间的关系。 */
-export function parseLedgerAuthorityMemberReference(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$reference");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("input", error.path, error);
-        throw error;
-    }
+/**
+ * 解析可持久化的 Ledger 成员引用，并验证引用字段之间的关系。调用方给出这条引用在它自己记录里的位置
+ * （`$/selectedAuthorityRefs/3`）时，每个拒绝都落在那个位置之下（`$/selectedAuthorityRefs/3/memberPath`）；
+ * 不给时位置是这份引用自己的（`$/memberPath`、整条引用是 `$reference`），与以前相同。值解析器的错误
+ * （路径、摘要、身份、JSON）原样上抛，带着同一个位置；引用自己的规则报 `input`。
+ */
+export function parseLedgerAuthorityMemberReference(value, errorPath) {
+    const whole = errorPath ?? "$reference";
+    const at = (member) => errorPath === undefined ? member : `${errorPath}${member.slice(1)}`;
+    const json = parseJsonValue(value, whole);
     const result = validateMemberReference(json);
     if (!result.ok)
-        fail("input", result.path);
-    const recordRef = parseReferencePath(result.value.recordRef, "$/recordRef");
-    const recordDigest = parseReferenceDigest(result.value.recordDigest, "$/recordDigest");
-    const memberPath = parseReferencePath(result.value.memberPath, "$/memberPath");
+        fail("input", at(result.path));
+    const recordRef = parsePortableResourcePath(result.value.recordRef, at("$/recordRef"));
+    const recordDigest = parseSha256Digest(result.value.recordDigest, at("$/recordDigest"));
+    const memberPath = parsePortableResourcePath(result.value.memberPath, at("$/memberPath"));
     if (memberPath.toLowerCase() === "record.json" ||
         memberPath.toLowerCase().startsWith("record.json/")) {
-        fail("input", "$/memberPath");
+        fail("input", at("$/memberPath"));
     }
-    const memberRef = parseReferencePath(result.value.memberRef, "$/memberRef");
-    const memberDigest = parseReferenceDigest(result.value.memberDigest, "$/memberDigest");
-    let recordId;
-    try {
-        recordId = parseWakeflowDurableIdOfKind(result.value.recordId, "requirement", "$/recordId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("input", "$/recordId", error);
-        throw error;
-    }
+    const memberRef = parsePortableResourcePath(result.value.memberRef, at("$/memberRef"));
+    const memberDigest = parseSha256Digest(result.value.memberDigest, at("$/memberDigest"));
+    const recordId = parseWakeflowDurableIdOfKind(result.value.recordId, "requirement", at("$/recordId"));
     const expectedRoot = requirementRootRef(recordId);
     if (recordRef !== `${expectedRoot}/record.json` ||
         memberRef !== `${expectedRoot}/${memberPath}`) {
-        fail("input", "$reference");
+        fail("input", whole);
     }
     return Object.freeze({
         artifactKind: MEMBER_REFERENCE_ARTIFACT_KIND,
@@ -230,7 +203,7 @@ export function parseLedgerAuthorityMemberReference(value) {
 }
 /** 从已经严格加载的记录创建可跨领域传递的成员引用；角色取自记录中的成员声明。 */
 export function createLedgerAuthorityMemberReference(loaded, memberPathValue) {
-    const memberPath = parseReferencePath(memberPathValue, "$memberPath");
+    const memberPath = parsePortableResourcePath(memberPathValue, "$memberPath");
     const document = loaded.documents.find((candidate) => candidate.path === memberPath);
     if (document === undefined)
         fail("input", "$memberPath");

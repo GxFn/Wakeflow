@@ -1,15 +1,15 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA, } from "../../contracts/generated/workspace/window-host-binding.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
-import { parseWakeflowWindowHostHandle, WakeflowWindowHostIdentityProfileError, } from "./wakeflow-window-host-identity-profile.js";
+import { parseWakeflowWindowHostHandle, } from "./wakeflow-window-host-identity-profile.js";
 /**
  * Wakeflow Workspace / Window Runtime：私有 Window Host Binding 权威记录。
  *
@@ -29,16 +29,6 @@ export class WakeflowWindowHostBindingError extends ModuleError {
 }
 const fail = failWith(WakeflowWindowHostBindingError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA]);
-function typedId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("schema", path, error);
-        throw error;
-    }
-}
 function bindingId(value) {
     try {
         return parseWakeflowWindowHostBindingId(value, "$/bindingId");
@@ -50,24 +40,13 @@ function bindingId(value) {
         throw error;
     }
 }
-function digest(value, path = "$/source/launchIntentDigest") {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error) {
-            fail("schema", path, error);
-        }
-        throw error;
-    }
-}
 /** 取值表按名字排序后冻结：同一组取值只有一种写法，记录的字节才确定。 */
 function launchFacts(wire) {
     const values = {};
     for (const name of Object.keys(wire.values).sort())
         values[name] = wire.values[name] ?? null;
     return Object.freeze({
-        executionDigest: digest(wire.executionDigest, "$/launch/executionDigest"),
+        executionDigest: parseSha256Digest(wire.executionDigest, "$/launch/executionDigest"),
         values: Object.freeze(values),
         hostVersion: wire.hostVersion,
     });
@@ -82,32 +61,12 @@ function instant(value, path) {
         throw error;
     }
 }
-function opaqueHandle(profile, value) {
-    try {
-        return parseWakeflowWindowHostHandle(profile, value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostIdentityProfileError) {
-            fail("handle", "$/handle", error);
-        }
-        throw error;
-    }
-}
 /**
  * 对任意值执行Schema、当前宿主handle、类型化身份和审计时间准入。宿主画像是类型化的当前宿主常量；
  * 记录里的宿主与它的关系在这里核对。
  */
 export function parseWakeflowWindowHostBinding(value, profile) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$binding");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("input", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$binding"));
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
@@ -118,14 +77,14 @@ export function parseWakeflowWindowHostBinding(value, profile) {
     return Object.freeze({
         kind: WAKEFLOW_WINDOW_HOST_BINDING_KIND,
         schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_VERSION,
-        programId: typedId(wire.programId, "program", "$/programId"),
+        programId: parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId"),
         hostId: wire.hostId,
-        windowId: typedId(wire.windowId, "window", "$/windowId"),
+        windowId: parseWakeflowDurableIdOfKind(wire.windowId, "window", "$/windowId"),
         bindingId: bindingId(wire.bindingId),
-        handle: opaqueHandle(profile, wire.handle),
+        handle: parseWakeflowWindowHostHandle(profile, wire.handle),
         source: Object.freeze({
             kind: "agent-host-create-result",
-            launchIntentDigest: digest(wire.source.launchIntentDigest),
+            launchIntentDigest: parseSha256Digest(wire.source.launchIntentDigest, "$/source/launchIntentDigest"),
             observedAt,
         }),
         // 没有这一项的旧记录不补 null：文件里没有的键，解析后也没有，确定性字节才对得上。
@@ -161,16 +120,7 @@ export function renderWakeflowWindowHostBinding(binding) {
 }
 /** 解析确定性 JSON 文档并拒绝任何等价但非规范字节。 */
 export function parseWakeflowWindowHostBindingDocument(text, identityProfile) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(text, "$windowHostBinding");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", error.path, error);
-        }
-        throw error;
-    }
+    const json = parseDeterministicJsonDocument(text, "$windowHostBinding");
     const binding = parseWakeflowWindowHostBinding(json, identityProfile);
     if (renderDeterministicJsonDocument(binding, "$windowHostBinding") !== text) {
         fail("representation", "$windowHostBinding");

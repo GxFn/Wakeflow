@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DemandEventStreamCommitError, parseDemandEventStreamCommitWriter, } from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import { ModuleError } from "../foundation/error/module-error.js";
+import { parseDemandEventStreamCommitWriter, } from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { fail } from "../kernel/error.js";
 import { parseWakeflowArtifactManifestIdentity, WAKEFLOW_ARTIFACT_MANIFEST_FILE_NAME, } from "../kernel/wakeflow-artifact-identity.js";
 /**
@@ -70,7 +71,7 @@ export function wakeflowArtifactWriterOf(identity) {
         });
     }
     catch (error) {
-        if (error instanceof DemandEventStreamCommitError)
+        if (error instanceof ModuleError)
             return null;
         throw error;
     }

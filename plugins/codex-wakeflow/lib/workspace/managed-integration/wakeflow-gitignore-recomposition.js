@@ -17,20 +17,10 @@ import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource
  * 输入、矩阵、Host Profile、根策略和公共错误由相邻 contract 唯一解释。
  * 本 owner 不删除用户正文、不把 user-owned 满足状态改写为 managed 状态；不确定的提交原样报告。
  */
-/** 提交之前的检查失败：按检查错误的原因归类；不是检查错误的一律算观察失败。 */
+/** 提交之前的检查失败：检查错误原样上行（读字节的模块已经翻译过）；不是检查错误的一律算观察失败。 */
 function failInspectionBeforeCommit(error) {
-    if (error instanceof OperationAbortedError)
+    if (error instanceof OperationAbortedError || error instanceof WakeflowGitignoreInspectionError) {
         throw error;
-    if (error instanceof WakeflowGitignoreInspectionError) {
-        if (error.reason === "target-capacity")
-            fail("capacity", "$target", error);
-        if (error.reason === "context" || error.reason === "authority") {
-            fail("input", error.path, error);
-        }
-        if (error.reason === "git" || error.reason === "git-repository") {
-            fail("observation-failure", "$git", error);
-        }
-        fail("source-invalid", "$source", error);
     }
     fail("observation-failure", "$git", error);
 }
@@ -179,6 +169,7 @@ export async function recomposeWakeflowWorkspaceGitignore(root, request, options
     }
     catch (error) {
         if (error instanceof WakeflowGitignoreRecompositionError ||
+            error instanceof WakeflowGitignoreInspectionError ||
             error instanceof OperationAbortedError)
             throw error;
         if (error instanceof KernelFileLockError) {
@@ -187,4 +178,3 @@ export async function recomposeWakeflowWorkspaceGitignore(root, request, options
         fail(committed ? "commit-uncertain" : "effect-failure", "$resourcePath", error);
     }
 }
-export { WakeflowGitignoreRecompositionError, } from "./wakeflow-gitignore-recomposition-contract.js";

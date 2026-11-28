@@ -1,4 +1,4 @@
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 /**
@@ -20,19 +20,13 @@ export const MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF = parsePortableResourc
 const MANAGED_EVIDENCE_RECORD_DIRECTORY_PATTERN = /^(?<evidenceId>evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
 const MANAGED_EVIDENCE_STAGE_DIRECTORY_PATTERN = /^\.(?<evidenceId>evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.wakeflow-stage$/u;
 /** Managed Evidence资源路径无法形成唯一映射时的稳定错误。 */
-export class ManagedEvidenceResourcePathError extends ModuleError {
+class ManagedEvidenceResourcePathError extends ModuleError {
     static code = "wakeflow-managed-evidence-resource-path";
 }
 const fail = failWith(ManagedEvidenceResourcePathError);
+/** 身份解析的错误原样上抛，带着调用方给的位置；目录名的形状不对是本模块的原因。 */
 function evidenceId(value, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "evidence", path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, "evidence", path);
 }
 function recordAddress(id) {
     const recordRootRef = parsePortableResourcePath(`${MANAGED_EVIDENCE_ROOT_REF}/${id}`);
@@ -71,17 +65,7 @@ export function parseManagedEvidenceRecordDirectoryName(value) {
     if (text === undefined) {
         fail("record-directory-name", "$directoryName");
     }
-    let id;
-    try {
-        id = evidenceId(text, "$directoryName");
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidenceResourcePathError) {
-            fail("record-directory-name", "$directoryName", error);
-        }
-        throw error;
-    }
-    const address = recordAddress(id);
+    const address = recordAddress(evidenceId(text, "$directoryName"));
     if (address.directoryName !== value) {
         fail("record-directory-name", "$directoryName");
     }
@@ -96,16 +80,7 @@ export function parseManagedEvidenceStageDirectoryName(value) {
     if (text === undefined) {
         fail("stage-directory-name", "$directoryName");
     }
-    let id;
-    try {
-        id = evidenceId(text, "$directoryName");
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidenceResourcePathError) {
-            fail("stage-directory-name", "$directoryName", error);
-        }
-        throw error;
-    }
+    const id = evidenceId(text, "$directoryName");
     const directoryName = `.${id}.wakeflow-stage`;
     if (directoryName !== value) {
         fail("stage-directory-name", "$directoryName");

@@ -1,7 +1,7 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
-import { WakeflowProgramInstructionInspectionError, wakeflowProgramInstructionRequestModel, } from "./wakeflow-program-instruction-inspection.js";
+import { wakeflowProgramInstructionRequestModel, } from "./wakeflow-program-instruction-inspection.js";
 /**
  * Program Instruction 锁内重组和显式恢复共享的机械合同。
  *
@@ -14,17 +14,9 @@ export class WakeflowProgramInstructionRecompositionError extends ModuleError {
     static code = "wakeflow-program-instruction-recomposition";
 }
 export const failWakeflowProgramInstructionRecomposition = failWith(WakeflowProgramInstructionRecompositionError);
-/** 已类型化的重组请求换成执行用的形状；program 一致性检查失败归为本模块的 `input`。 */
+/** 已类型化的重组请求换成执行用的形状；program 一致性检查的失败原样穿出。 */
 export function wakeflowProgramInstructionRecompositionRequestModel(value) {
-    try {
-        return wakeflowProgramInstructionRequestModel(value, undefined);
-    }
-    catch (error) {
-        if (error instanceof WakeflowProgramInstructionInspectionError) {
-            failWakeflowProgramInstructionRecomposition("input", error.path, error);
-        }
-        throw error;
-    }
+    return wakeflowProgramInstructionRequestModel(value, undefined);
 }
 export function currentWakeflowProgramInstructionRecompositionUserId() {
     return requireCurrentUserId(() => failWakeflowProgramInstructionRecomposition("unsupported-platform", "$root"));

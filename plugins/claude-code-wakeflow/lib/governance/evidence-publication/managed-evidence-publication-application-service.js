@@ -1,5 +1,5 @@
 import { readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { ownString } from "../../foundation/data/own-string.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
@@ -15,42 +15,22 @@ import { MANAGED_EVIDENCE_MANIFEST_FILE_NAME, MANAGED_EVIDENCE_PUBLICATION_TRANS
 function stageManifestRef(evidenceId) {
     return parsePortableResourcePath(`${managedEvidencePublicationStageRef(evidenceId)}/${MANAGED_EVIDENCE_MANIFEST_FILE_NAME}`);
 }
-const ERROR_MESSAGES = {
-    transaction: "Managed evidence publication transaction is invalid.",
-    config: "Managed evidence publication Config no longer matches its plan.",
-    demand: "Managed evidence publication Demand no longer matches its plan.",
-    "source-root": "Managed evidence publication source root is invalid.",
-    journal: "Managed evidence publication journal is unavailable or conflicting.",
-    stage: "Managed evidence publication stage could not be completed safely.",
-    "event-sourcing": "Managed evidence publication Event append is invalid or conflicting.",
-    final: "Managed evidence publication final record could not be completed safely.",
-    closure: "Managed evidence publication could not prove its Demand root closure.",
-    aborted: "Managed evidence publication application was aborted.",
-    "recovery-required": "Managed evidence publication requires explicit recovery.",
-    "operation-failure": "Managed evidence publication application failed.",
-};
-/** Application无法证明无副作用、可恢复或已完成状态时的稳定、脱敏错误。 */
-export class ManagedEvidencePublicationApplicationServiceError extends Error {
-    name = "ManagedEvidencePublicationApplicationServiceError";
-    code = "wakeflow-managed-evidence-publication-application-service";
-    reason;
-    causeCode;
-    causeReason;
+/**
+ * Application无法证明无副作用、可恢复或已完成状态时的稳定、脱敏错误。`publicationAuthority`
+ * 是发布效果的权威（公开为 `details.authority`），在模块错误的公共字段之后单独记。
+ */
+export class ManagedEvidencePublicationApplicationServiceError extends ModuleError {
+    static code = "wakeflow-managed-evidence-publication-application-service";
     publicationAuthority;
-    constructor(reason, causeCode = null, causeReason = null, publicationAuthority = "unknown", options) {
-        super(ERROR_MESSAGES[reason], options);
-        this.reason = reason;
-        this.causeCode = causeCode;
-        this.causeReason = causeReason;
+    constructor(reason, path, options, publicationAuthority = "unknown") {
+        super(reason, path, options);
         this.publicationAuthority = publicationAuthority;
     }
 }
-function fail(reason, cause) {
-    throw new ManagedEvidencePublicationApplicationServiceError(reason, ownString(cause, "code"), ownString(cause, "reason"), "unknown", cause === undefined ? undefined : { cause });
-}
+const fail = failWith(ManagedEvidencePublicationApplicationServiceError);
 function assertNotAborted(signal) {
     if (signal?.aborted === true)
-        fail("aborted");
+        fail("aborted", "$signal");
 }
 function sameExpectedAggregate(aggregate, transaction) {
     const expected = transaction.demandEventSourcingAppend;
@@ -67,7 +47,7 @@ function sameConfigRelation(config, transaction) {
 }
 function assertConfigRelation(config, transaction) {
     if (!sameConfigRelation(config, transaction))
-        fail("config");
+        fail("config", "$config");
 }
 function assertHealthyBaseline(context, transaction) {
     const manifest = transaction.manifest;
@@ -77,35 +57,42 @@ function assertHealthyBaseline(context, transaction) {
         context.loaded.authorityDigest !== manifest.demandAuthorityDigest ||
         context.loaded.aggregate.state.lifecycle !== "active" ||
         !sameExpectedAggregate(context.loaded.aggregate, transaction)) {
-        fail("demand");
+        fail("demand", "$demand");
     }
 }
 function mapContextError(error) {
     if (error.reason === "config" || error.reason === "stale-config") {
-        fail("config", error);
+        fail("config", "$config", error);
     }
-    fail("demand", error);
+    fail("demand", "$demand", error);
 }
+/**
+ * journal 的创建或读取失败：已有 journal 与提交不确定要求显式恢复；其余失败（Store 自己的，或它下面
+ * 任何模块的）都是 journal 不可用。
+ */
 function mapStoreError(error) {
-    if (error.reason === "transaction-exists")
-        fail("recovery-required", error);
-    if (error.reason === "recovery-required") {
-        fail("recovery-required", error);
+    if (error instanceof ManagedEvidencePublicationTransactionStoreError &&
+        (error.reason === "transaction-exists" || error.reason === "recovery-required")) {
+        fail("recovery-required", "$journal", error);
     }
-    fail("journal", error);
+    fail("journal", "$journal", error);
 }
 function settlementFailure(error) {
-    return new ManagedEvidencePublicationApplicationServiceError(error.reason, error.code, error.reason);
+    return new ManagedEvidencePublicationApplicationServiceError(error.reason, error.path, {
+        cause: error,
+    });
 }
 /** 中止也在这里带上发布效果的权威（unchanged / recoverable / current），调用方据此决定是否 recover。 */
 function contextualizeFailure(error, publicationAuthority) {
     const mapped = error instanceof ManagedEvidencePublicationTransactionSettlementError
         ? settlementFailure(error)
         : error instanceof OperationAbortedError
-            ? new ManagedEvidencePublicationApplicationServiceError("aborted", null, error.reason)
+            ? new ManagedEvidencePublicationApplicationServiceError("aborted", "$signal", {
+                cause: error,
+            })
             : error;
     if (mapped instanceof ManagedEvidencePublicationApplicationServiceError) {
-        return new ManagedEvidencePublicationApplicationServiceError(mapped.reason, mapped.causeCode, mapped.causeReason, publicationAuthority);
+        return new ManagedEvidencePublicationApplicationServiceError(mapped.reason, mapped.path, mapped.cause === undefined ? undefined : { cause: mapped.cause }, publicationAuthority);
     }
     return mapped;
 }
@@ -130,7 +117,7 @@ async function openSourceRoot(workspaceRoot, config, transaction, signal) {
     }
     catch (error) {
         if (error instanceof ManagedEvidenceConfiguredSourceRootError) {
-            fail("source-root", error);
+            fail("source-root", "$sourceRoot", error);
         }
         throw error;
     }
@@ -141,21 +128,25 @@ async function closeSourceRoot(root) {
     }
     catch (error) {
         if (error instanceof RootedDirectoryError)
-            fail("source-root", error);
+            fail("source-root", "$sourceRoot", error);
         throw error;
     }
 }
+/**
+ * 暂存树物化失败：物化器报的恢复需求原样是恢复需求；其余失败（物化器自己的，或它下面 journal、
+ * payload、资源合同等任何模块的）都是暂存树没能安全完成。
+ */
 async function materializeStage(sourceRoot, demandRoot, transaction, signal) {
     try {
         await materializeManagedEvidencePublicationStage(sourceRoot, demandRoot, transaction, signal === undefined ? undefined : { signal });
     }
     catch (error) {
-        if (error instanceof ManagedEvidencePublicationStageMaterializationError) {
-            if (error.reason === "recovery-required") {
-                fail("recovery-required", error);
-            }
-            fail("stage", error);
+        if (error instanceof ManagedEvidencePublicationStageMaterializationError &&
+            error.reason === "recovery-required") {
+            fail("recovery-required", "$stage", error);
         }
+        if (error instanceof ModuleError)
+            fail("stage", "$stage", error);
         throw error;
     }
 }
@@ -165,7 +156,7 @@ async function readConfig(workspaceRoot, signal) {
     }
     catch (error) {
         if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            fail("config", error);
+            fail("config", "$config", error);
         }
         throw error;
     }
@@ -177,7 +168,7 @@ async function openRecoveryRoots(workspaceRoot, demandId, signal) {
     try {
         ledgerRoot = await RootedDirectory.open(config.ledgerRoot, "$ledgerRoot");
         if (ledgerRoot.absolutePath !== config.ledgerRoot)
-            fail("config");
+            fail("config", "$ledgerRoot");
         demandRoot = await openDemandOperationRoot(workspaceRoot, demandId);
         return Object.freeze({ config, demandRoot, ledgerRoot });
     }
@@ -205,7 +196,7 @@ async function openRecoveryRoots(workspaceRoot, demandId, signal) {
             mapContextError(error);
         }
         if (error instanceof RootedDirectoryError)
-            fail("demand", error);
+            fail("demand", "$demandRoot", error);
         throw error;
     }
 }
@@ -225,7 +216,7 @@ async function closeRecoveryRoots(roots) {
             failure = error;
     }
     if (failure !== undefined)
-        fail("demand", failure);
+        fail("demand", "$demandRoot", failure);
 }
 export class ManagedEvidencePublicationApplicationService {
     #workspaceRoot;
@@ -239,7 +230,7 @@ export class ManagedEvidencePublicationApplicationService {
     async apply(transaction, transactionDigest, options = {}) {
         assertNotAborted(options.signal);
         if (computeManagedEvidencePublicationTransactionDigest(transaction) !== transactionDigest) {
-            fail("transaction");
+            fail("transaction", "$transaction");
         }
         let context;
         let sourceRoot;
@@ -283,14 +274,13 @@ export class ManagedEvidencePublicationApplicationService {
                     stored = await createManagedEvidencePublicationTransactionJournal(context.demandRoot, transaction, options.signal === undefined ? undefined : { signal: options.signal });
                 }
                 catch (error) {
-                    if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
+                    if (error instanceof ModuleError)
                         mapStoreError(error);
-                    }
                     throw error;
                 }
                 publicationAuthority = "recoverable";
                 if (stored.transactionDigest !== transactionDigest)
-                    fail("transaction");
+                    fail("transaction", "$transaction");
                 await materializeStage(sourceRoot, context.demandRoot, transaction, options.signal);
                 if (sourceRoot !== null)
                     await closeSourceRoot(sourceRoot);
@@ -327,7 +317,7 @@ export class ManagedEvidencePublicationApplicationService {
                 if (failure === undefined) {
                     failure =
                         error instanceof DemandOperationAuthorityContextError
-                            ? new ManagedEvidencePublicationApplicationServiceError("demand", error.code, error.reason, publicationAuthority)
+                            ? new ManagedEvidencePublicationApplicationServiceError("demand", "$demand", { cause: error }, publicationAuthority)
                             : error;
                 }
             }
@@ -335,7 +325,7 @@ export class ManagedEvidencePublicationApplicationService {
         if (failure !== undefined)
             throw failure;
         if (result === undefined)
-            fail("operation-failure");
+            fail("operation-failure", "$result");
         return result;
     }
     /**
@@ -358,9 +348,8 @@ export class ManagedEvidencePublicationApplicationService {
                 stored = await loadManagedEvidencePublicationTransaction(roots.demandRoot, options.signal === undefined ? undefined : { signal: options.signal });
             }
             catch (error) {
-                if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
+                if (error instanceof ModuleError)
                     mapStoreError(error);
-                }
                 throw error;
             }
             if (stored !== null) {
@@ -378,11 +367,11 @@ export class ManagedEvidencePublicationApplicationService {
             else {
                 publicationAuthority = "recoverable";
                 if (stored.transaction.manifest.demandId !== demandId)
-                    fail("journal");
+                    fail("journal", "$journal");
                 const authority = await loadManagedEvidencePublicationTransactionAuthority(roots.demandRoot, roots.ledgerRoot, options.signal);
                 if (authority.inventory.managedEvidence.publication?.transactionDigest !==
                     stored.transactionDigest) {
-                    fail("closure");
+                    fail("closure", "$demandRoot");
                 }
                 await assertConfigCurrent(this.#workspaceRoot, roots.config, options.signal);
                 const existing = await findManagedEvidencePublicationCommit(roots.demandRoot, stored.transaction, options.signal);
@@ -390,7 +379,7 @@ export class ManagedEvidencePublicationApplicationService {
                 const physicalState = authority.inventory.managedEvidence.publication?.physicalState;
                 if (existing === null && targetSelector !== undefined) {
                     // Event selector存在却找不到Transaction绑定的Commit，不能把stage当作可回滚事实。
-                    fail("recovery-required");
+                    fail("recovery-required", "$event");
                 }
                 if (existing !== null) {
                     const completion = await completeManagedEvidencePublicationTransaction(roots.demandRoot, roots.ledgerRoot, stored, "existing", options.signal);
@@ -460,7 +449,7 @@ export class ManagedEvidencePublicationApplicationService {
         if (failure !== undefined)
             throw failure;
         if (result === undefined)
-            fail("operation-failure");
+            fail("operation-failure", "$result");
         return result;
     }
 }

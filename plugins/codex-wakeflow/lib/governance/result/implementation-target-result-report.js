@@ -4,17 +4,17 @@ import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundat
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA } from "../../contracts/generated/governance/result/implementation-target-result-report.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../contracts/generated/governance/result/implementation-target-result-report-v2.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { GitObjectIdError, parseGitObjectId, } from "../../foundation/git/git-object-id.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { parseTargetResultOutsideInstructions, } from "./target-result-outside-instructions.js";
 /**
  * Wakeflow Governance / Result：目标 Agent 提交的单仓库 implementation 结果陈述。
@@ -61,15 +61,7 @@ const REPORT_SCHEMA_DEPENDENCIES = [
 const validateLegacyWire = createRuntimeJsonSchemaValidator(WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_IMPLEMENTATION_TARGET_RESULT_REPORT_V2_SCHEMA, REPORT_SCHEMA_DEPENDENCIES);
 function jsonRecord(value, fields, path) {
-    let json;
-    try {
-        json = parseJsonValue(value, path);
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("input", error.path, error);
-        throw error;
-    }
+    const json = parseJsonValue(value, path);
     if (json === null || Array.isArray(json) || typeof json !== "object") {
         fail("input", path);
     }
@@ -98,36 +90,10 @@ function token(value, path) {
     }
     return value;
 }
-function repositoryId(value, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "repository", path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
-}
-function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
-function resourcePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("path", path, error);
-        throw error;
-    }
-}
+/**
+ * Git object ID 的 Schema 拒绝带的是 ID 自己内部的位置（`$/value`），不是报告里的位置：这里改写成调用方给的
+ * 报告内位置，结果导入才能点名报告的哪一项。
+ */
 function gitObjectId(value, path) {
     try {
         return parseGitObjectId(value, path);
@@ -135,16 +101,6 @@ function gitObjectId(value, path) {
     catch (error) {
         if (error instanceof GitObjectIdError)
             fail("git-object-id", path, error);
-        throw error;
-    }
-}
-function instant(value, path) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", path, error);
         throw error;
     }
 }
@@ -253,8 +209,8 @@ function parseCommonContent(value) {
             fail("text", `${path}/kind`);
         return Object.freeze({
             kind: locator.kind,
-            ref: resourcePath(locator.ref, `${path}/ref`),
-            digest: digest(locator.digest, `${path}/digest`),
+            ref: parsePortableResourcePath(locator.ref, `${path}/ref`),
+            digest: parseSha256Digest(locator.digest, `${path}/digest`),
         });
     });
     const locatorKeys = locators.map((entry) => `${entry.kind}\0${entry.ref}\0${entry.digest}`);
@@ -282,8 +238,8 @@ function parseCommonContent(value) {
             const refPath = `${path}/evidenceRefs/${refIndex}`;
             const reference = jsonRecord(referenceValue, ["digest", "ref"], refPath);
             const admitted = Object.freeze({
-                ref: resourcePath(reference.ref, `${refPath}/ref`),
-                digest: digest(reference.digest, `${refPath}/digest`),
+                ref: parsePortableResourcePath(reference.ref, `${refPath}/ref`),
+                digest: parseSha256Digest(reference.digest, `${refPath}/digest`),
             });
             if (!locatorRefs.has(`${admitted.ref}\0${admitted.digest}`)) {
                 fail("relation", refPath);
@@ -303,7 +259,7 @@ function parseCommonContent(value) {
         outcome: record.outcome,
         summary: text(record.summary, "$/summary"),
         repositoryChange: Object.freeze({
-            repositoryId: repositoryId(change.repositoryIdValue, "$/repositoryChange/repositoryId"),
+            repositoryId: parseWakeflowDurableIdOfKind(change.repositoryIdValue, "repository", "$/repositoryChange/repositoryId"),
             disposition: change.disposition,
             branch: change.branch,
             commits: Object.freeze(change.commits),
@@ -344,15 +300,7 @@ function reportBasis(value) {
     };
 }
 export function parseImplementationTargetResultReport(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$report");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("input", error.path, error);
-        throw error;
-    }
+    const json = parseJsonValue(value, "$report");
     const legacy = json !== null &&
         typeof json === "object" &&
         !Array.isArray(json) &&
@@ -370,7 +318,7 @@ export function parseImplementationTargetResultReport(value) {
         risks: wire.risks,
         anchorEvidence: wire.anchorEvidence,
     };
-    const reportedAt = instant(wire.reportedAt, "$/reportedAt");
+    const reportedAt = parseUtcInstant(wire.reportedAt, "$/reportedAt");
     const basis = wire.schemaVersion === LEGACY_REPORT_SCHEMA_VERSION
         ? reportBasis({
             kind: REPORT_KIND,
@@ -388,7 +336,7 @@ export function parseImplementationTargetResultReport(value) {
             }),
             reportedAt,
         });
-    const reportDigest = digest(wire.reportDigest, "$/reportDigest");
+    const reportDigest = parseSha256Digest(wire.reportDigest, "$/reportDigest");
     if (computeCanonicalJsonSha256Digest(basis) !== reportDigest) {
         fail("digest", "$/reportDigest");
     }
@@ -396,15 +344,7 @@ export function parseImplementationTargetResultReport(value) {
 }
 export function createImplementationTargetResultReport(contentValue, options = {}) {
     const content = parseImplementationTargetResultReportContent(contentValue);
-    let reportedAt;
-    try {
-        reportedAt = readUtcWallClock(options.clock);
-    }
-    catch (error) {
-        if (error instanceof UtcWallClockError)
-            fail("time", "$clock", error);
-        throw error;
-    }
+    const reportedAt = readUtcWallClock(options.clock);
     const basis = reportBasis({
         kind: REPORT_KIND,
         schemaVersion: REPORT_SCHEMA_VERSION,

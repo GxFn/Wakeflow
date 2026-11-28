@@ -1,3 +1,4 @@
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 function configuredTransportValue(hosts, hostId) {
     if (typeof hosts !== "object" || hosts === null)
         return undefined;
@@ -7,17 +8,10 @@ function configuredTransportValue(hosts, hostId) {
     const value = entry.windowTransport;
     return typeof value === "string" ? value : undefined;
 }
-export class WakeflowWorkspaceHostTransportError extends Error {
-    name = "WakeflowWorkspaceHostTransportError";
-    code = "wakeflow-workspace-host-transport";
-    reason;
-    transport;
-    constructor(reason, transport) {
-        super("Wakeflow workspace host transport is not provided by this host.");
-        this.reason = reason;
-        this.transport = transport;
-    }
+export class WakeflowWorkspaceHostTransportError extends ModuleError {
+    static code = "wakeflow-workspace-host-transport";
 }
+const fail = failWith(WakeflowWorkspaceHostTransportError);
 /** 配置选了的传输键；配置未声明时是宿主的缺省键；没有传输表的宿主返回 null。 */
 export function configuredWakeflowWorkspaceHostTransport(host, model) {
     if (host.transports === undefined)
@@ -32,8 +26,9 @@ export function selectWakeflowWorkspaceHostResourceProfile(host, model) {
     const profile = Object.hasOwn(host.transports.profiles, transport)
         ? host.transports.profiles[transport]
         : undefined;
-    if (profile === undefined)
-        throw new WakeflowWorkspaceHostTransportError("unknown-transport", transport);
+    if (profile === undefined) {
+        fail("unknown-transport", `$config.hosts.${host.hostId}.windowTransport`);
+    }
     return profile;
 }
 /**

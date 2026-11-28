@@ -1,15 +1,18 @@
 /**
- * Wakeflow Kernel / Legacy Error Families：旧错误类（`code` 为 `wakeflow-<module>`）到封闭错误码的
- * 映射表（ADR-0013 决定 D 的边界层，§13.166 批次 1）。
+ * Wakeflow Kernel / Legacy Error Families：模块错误类（`code` 为 `wakeflow-<module>`）到封闭错误码的
+ * 映射（ADR-0013 决定 D 的边界层，§13.166 批次 1；1.4.5 主题 B 的默认家族）。
  *
- * 旧域（foundation、configuration、workspace、governance、hosts）的错误类各自带一个模块级 `code` 与
- * kebab-case `reason`。切片的 `map*Error` 仍是主映射；凡是逃逸到内核命令壳或公共信封的旧错误，
- * 都按这张表翻成封闭码：foundation 的文件系统、git、进程、时钟类是 `io-failure`，foundation 的数据、
- * 文本、Schema、身份类是内部不变量被打破的 `unexpected`，三个旧域与宿主层是业务状态不允许的
- * `precondition-failed`，contracts 的身份解析是 `invalid-request`；旧错误自带 `retryable: true` 时一律
- * `concurrency-conflict`。表外的 `wakeflow-*` 码落到 `unexpected`。`tests/kernel/legacy-error-families.test.ts`
- * 断言这张表与源码里的旧错误码集合完全一致：新增或删除一个旧错误类都要改这里。
+ * 模块错误类各自带一个模块级 `code` 与 kebab-case `reason`。切片的 `map*Error` 仍是主映射；凡是逃逸到
+ * 内核命令壳或公共信封的模块错误，都按这里翻成封闭码；自带 `retryable: true` 的一律 `concurrency-conflict`。
+ * 表外的 `wakeflow-*` 码落到默认家族 `precondition-failed`：中间层（kernel、configuration、workspace、
+ * governance、hosts）的模块错误未经翻译走到边界，说的是工作区的状态不允许。表只列默认说不对或必须逐个
+ * 决定的码：foundation 的每个码（文件系统、git、进程、时钟类是 `io-failure`，数据、文本、Schema、身份类
+ * 是内部不变量被打破的 `unexpected`），contracts 的每个码，以及家族与默认不同的中间层码。
+ * `tests/kernel/legacy-error-families.test.ts` 断言 foundation 与 contracts 声明的每个码都在表里、表里的
+ * 每个码都有声明、每个声明的码都以 `wakeflow-` 开头、中间层的码只在家族不同于默认时列出：新增一个
+ * 中间层错误类不用改这里。
  */
+export const LEGACY_ERROR_DEFAULT_FAMILY = "precondition-failed";
 export const LEGACY_ERROR_CODE_FAMILIES = Object.freeze({
     // ---- foundation/artifact ----
     "wakeflow-loaded-artifact-tree-identity": "unexpected",
@@ -41,6 +44,7 @@ export const LEGACY_ERROR_CODE_FAMILIES = Object.freeze({
     "wakeflow-durable-file-copy-candidate": "io-failure",
     "wakeflow-durable-regular-file-link": "io-failure",
     "wakeflow-durable-regular-file-settlement": "io-failure",
+    "wakeflow-durable-resource-entry-settlement": "io-failure",
     "wakeflow-durable-resource-rename": "io-failure",
     "wakeflow-exact-regular-file-unlink": "io-failure",
     "wakeflow-file-byte-range": "io-failure",
@@ -51,6 +55,7 @@ export const LEGACY_ERROR_CODE_FAMILIES = Object.freeze({
     "wakeflow-rooted-directory": "io-failure",
     "wakeflow-rooted-directory-tree-removal": "io-failure",
     "wakeflow-rooted-exact-resource-handle": "io-failure",
+    "wakeflow-rooted-read-write-scope": "io-failure",
     "wakeflow-rooted-resource-parent-handle": "io-failure",
     "wakeflow-stable-directory-read": "io-failure",
     "wakeflow-stable-file-read": "io-failure",
@@ -79,144 +84,11 @@ export const LEGACY_ERROR_CODE_FAMILIES = Object.freeze({
     "wakeflow-monotonic-duration": "io-failure",
     "wakeflow-utc-instant": "io-failure",
     "wakeflow-utc-wall-clock": "io-failure",
-    // ---- contracts ----
-    "wakeflow-durable-id": "invalid-request",
-    // ---- configuration ----
-    "wakeflow-config": "precondition-failed",
-    "wakeflow-config-authority-publication": "precondition-failed",
-    "wakeflow-config-authority-replacement": "precondition-failed",
-    "wakeflow-config-authority-retirement": "precondition-failed",
-    "wakeflow-config-authority-snapshot": "precondition-failed",
-    "wakeflow-config-root-placement": "precondition-failed",
-    "wakeflow-fresh-config-selection": "precondition-failed",
-    // ---- workspace ----
-    "wakeflow-external-instruction-body-authority": "precondition-failed",
-    "wakeflow-external-instruction-inspection": "precondition-failed",
-    "wakeflow-external-instruction-recomposition": "precondition-failed",
-    "wakeflow-fresh-window-runtime-authority": "precondition-failed",
-    "wakeflow-fresh-window-runtime-publication": "precondition-failed",
-    "wakeflow-gitignore-body-authority": "precondition-failed",
-    "wakeflow-gitignore-inspection": "precondition-failed",
-    "wakeflow-gitignore-recomposition": "precondition-failed",
-    "wakeflow-host-capability-layout-authority": "precondition-failed",
-    "wakeflow-host-capability-layout-materialization": "precondition-failed",
-    "wakeflow-host-maintenance-capability": "precondition-failed",
-    "wakeflow-host-maintenance-contribution": "precondition-failed",
-    "wakeflow-maintenance-execution-intent": "precondition-failed",
-    "wakeflow-maintenance-execution-intent-store": "precondition-failed",
-    "wakeflow-maintenance-execution-plan": "precondition-failed",
-    "wakeflow-maintenance-execution-preview": "precondition-failed",
-    "wakeflow-maintenance-execution-transaction": "precondition-failed",
-    "wakeflow-maintenance-gate": "precondition-failed",
-    "wakeflow-maintenance-gate-residue": "precondition-failed",
-    "wakeflow-maintenance-operation-id": "precondition-failed",
-    "wakeflow-maintenance-writer": "invalid-request",
-    "wakeflow-managed-block-file": "precondition-failed",
-    "wakeflow-managed-support-resource-catalog": "precondition-failed",
-    "wakeflow-managed-support-root-materialization": "precondition-failed",
-    "wakeflow-managed-text-authority-transition": "precondition-failed",
-    "wakeflow-managed-text-envelope": "precondition-failed",
-    "wakeflow-private-mode-census": "precondition-failed",
-    "wakeflow-program-instruction-body-authority": "precondition-failed",
-    "wakeflow-program-instruction-inspection": "precondition-failed",
-    "wakeflow-program-instruction-recomposition": "precondition-failed",
-    "wakeflow-shared-coordination-layout": "precondition-failed",
-    "wakeflow-static-materialization-preview": "precondition-failed",
-    "wakeflow-static-materialization-step-execution": "precondition-failed",
-    "wakeflow-support-memory-authority": "precondition-failed",
-    "wakeflow-support-memory-inspection": "precondition-failed",
-    "wakeflow-support-memory-publication": "precondition-failed",
-    "wakeflow-window-host-binding": "precondition-failed",
-    "wakeflow-window-host-binding-id": "precondition-failed",
-    "wakeflow-window-host-binding-store": "precondition-failed",
-    "wakeflow-window-host-binding-store-authority": "precondition-failed",
-    "wakeflow-window-host-identity-profile": "precondition-failed",
-    "wakeflow-window-launch-intent": "precondition-failed",
-    "wakeflow-window-runtime-desired-topology": "precondition-failed",
-    "wakeflow-window-runtime-projection": "precondition-failed",
-    "wakeflow-window-runtime-registered-projection": "precondition-failed",
-    "wakeflow-window-runtime-unregistered-projection": "precondition-failed",
-    "wakeflow-window-runtime-unregistered-projection-record": "precondition-failed",
-    "wakeflow-workspace-core-layout-inspection": "precondition-failed",
-    "wakeflow-workspace-host-resource-profile": "precondition-failed",
-    "wakeflow-workspace-host-transport": "precondition-failed",
-    "wakeflow-workspace-resource-declaration": "precondition-failed",
-    "wakeflow-workspace-static-resource-matrix": "precondition-failed",
-    "wakeflow-workspace-static-resource-operation-context": "precondition-failed",
-    // ---- governance ----
-    "wakeflow-controller-implementation-review-decision": "precondition-failed",
-    "wakeflow-controller-product-defect-remediation-authorization": "precondition-failed",
-    "wakeflow-controller-review-decision": "precondition-failed",
-    "wakeflow-controller-test-review-decision": "precondition-failed",
-    "wakeflow-delivery-envelope": "precondition-failed",
-    "wakeflow-delivery-outcome": "precondition-failed",
-    "wakeflow-delivery-rearm": "precondition-failed",
-    "wakeflow-demand-aggregate-state": "precondition-failed",
-    "wakeflow-demand-authority": "precondition-failed",
-    "wakeflow-demand-completion": "precondition-failed",
-    "wakeflow-demand-controller-route": "precondition-failed",
-    "wakeflow-demand-event-sourcing-aggregate": "precondition-failed",
-    "wakeflow-demand-event-sourcing-command-handler": "precondition-failed",
-    "wakeflow-demand-event-sourcing-decision": "precondition-failed",
-    "wakeflow-demand-event-sourcing-event": "precondition-failed",
-    "wakeflow-demand-event-sourcing-path": "precondition-failed",
-    "wakeflow-demand-event-sourcing-persisted-event-envelope": "precondition-failed",
-    "wakeflow-demand-event-sourcing-publication-service": "precondition-failed",
-    "wakeflow-demand-event-sourcing-publication-transaction": "precondition-failed",
-    "wakeflow-demand-event-sourcing-repository": "precondition-failed",
-    "wakeflow-demand-event-sourcing-root-authority": "precondition-failed",
-    "wakeflow-demand-event-sourcing-root-inventory": "precondition-failed",
-    "wakeflow-demand-event-sourcing-snapshot": "precondition-failed",
-    "wakeflow-demand-event-sourcing-state-version": "precondition-failed",
-    "wakeflow-demand-event-sourcing-stored-event": "precondition-failed",
-    "wakeflow-demand-event-sourcing-upcaster": "precondition-failed",
-    "wakeflow-demand-event-stream-commit": "precondition-failed",
+    // ---- contracts/identity ----
     "wakeflow-demand-event-stream-position": "precondition-failed",
-    "wakeflow-demand-file-event-snapshot-store": "precondition-failed",
-    "wakeflow-demand-file-event-store": "precondition-failed",
-    "wakeflow-demand-identity": "precondition-failed",
-    "wakeflow-demand-operation-authority-context": "precondition-failed",
-    "wakeflow-demand-post-acceptance-route": "precondition-failed",
-    "wakeflow-demand-result-review-snapshot": "precondition-failed",
-    "wakeflow-implementation-target-result": "precondition-failed",
-    "wakeflow-implementation-target-result-report": "precondition-failed",
-    "wakeflow-ledger-authority-record": "precondition-failed",
-    "wakeflow-ledger-authority-store": "precondition-failed",
-    "wakeflow-managed-evidence-capture-plan": "precondition-failed",
-    "wakeflow-managed-evidence-capture-planning-service": "precondition-failed",
-    "wakeflow-managed-evidence-configured-source-root": "precondition-failed",
-    "wakeflow-managed-evidence-manifest": "precondition-failed",
-    "wakeflow-managed-evidence-publication-application-service": "precondition-failed",
-    "wakeflow-managed-evidence-publication-payload-materialization": "precondition-failed",
-    "wakeflow-managed-evidence-publication-record-publisher": "precondition-failed",
-    "wakeflow-managed-evidence-publication-stage-materialization": "precondition-failed",
-    "wakeflow-managed-evidence-publication-transaction": "precondition-failed",
-    "wakeflow-managed-evidence-publication-transaction-settlement": "precondition-failed",
-    "wakeflow-managed-evidence-publication-transaction-store": "precondition-failed",
-    "wakeflow-managed-evidence-record-reader": "precondition-failed",
-    "wakeflow-managed-evidence-record-set-inventory": "precondition-failed",
-    "wakeflow-managed-evidence-record-tree-plan": "precondition-failed",
-    "wakeflow-managed-evidence-resource-path": "precondition-failed",
-    "wakeflow-managed-evidence-source-selection": "precondition-failed",
-    "wakeflow-requirement-lineage": "precondition-failed",
-    "wakeflow-target-delivery-product-defect-remediation-context": "precondition-failed",
-    "wakeflow-target-delivery-rework-context": "precondition-failed",
-    "wakeflow-target-result": "precondition-failed",
-    "wakeflow-target-result-callback": "precondition-failed",
-    "wakeflow-task-package": "precondition-failed",
-    "wakeflow-task-package-projection-path": "precondition-failed",
-    "wakeflow-task-package-projection-store": "precondition-failed",
-    "wakeflow-test-execution-attempt": "precondition-failed",
-    "wakeflow-test-target-result": "precondition-failed",
-    "wakeflow-test-target-result-report": "precondition-failed",
-    // ---- hosts ----
-    "wakeflow-claude-code-host-asset-operation": "precondition-failed",
-    "wakeflow-claude-code-maintenance-capability": "precondition-failed",
-    "wakeflow-claude-code-portable-settings-composition": "precondition-failed",
-    "wakeflow-claude-code-portable-settings-operation-execution": "precondition-failed",
-    "wakeflow-claude-code-portable-settings-publication": "precondition-failed",
-    "wakeflow-claude-code-portable-settings-transition": "precondition-failed",
-    "wakeflow-claude-code-statusline-settings-operation": "precondition-failed",
-    "wakeflow-claude-code-window-transport-retirement": "precondition-failed",
-    "wakeflow-codex-maintenance-capability": "precondition-failed",
+    "wakeflow-durable-id": "invalid-request",
+    "wakeflow-window-host-binding-id": "precondition-failed",
+    // ---- 家族与默认不同的中间层码 ----
+    // 写者戳只有 `input` 一个原因（戳的形状不对）：按输入错误报，不是工作区的状态不允许（§13.215）。
+    "wakeflow-maintenance-writer": "invalid-request",
 });

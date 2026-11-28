@@ -5,13 +5,12 @@ import { sameFileNodeSnapshot } from "../../../foundation/filesystem/file-node-s
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
-import { LedgerAuthorityStoreError, } from "../../ledger/ledger-authority-store.js";
-import { admitDemandAuthority, computeDemandAuthorityDigest, DemandAuthorityError, parseDemandAuthorityDocument, } from "../model/demand-authority.js";
-import { computeDemandIdentityDigest, DemandIdentityError, parseDemandIdentityDocument, } from "../model/demand-identity.js";
+import { admitDemandAuthority, computeDemandAuthorityDigest, parseDemandAuthorityDocument, } from "../model/demand-authority.js";
+import { computeDemandIdentityDigest, parseDemandIdentityDocument, } from "../model/demand-identity.js";
 import { DEMAND_EVENT_SOURCING_AUTHORITY_REF, DEMAND_EVENT_SOURCING_IDENTITY_REF, } from "./demand-event-sourcing-paths.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "./demand-event-sourcing-repository.js";
 import { DemandEventSourcingRootInventoryError, inspectDemandEventSourcingRootInventory, } from "./demand-event-sourcing-root-inventory.js";
-import { DemandEventSourcingUpcasterError, upcastDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-upcaster.js";
+import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
 import { DemandFileEventStore, DemandFileEventStoreError } from "./demand-file-event-store.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：Demand根目录的组合权威加载。
@@ -199,7 +198,7 @@ async function loadRootAuthority(root, ledgerStore, options = {}, phase = "healt
         identity = parseDemandIdentityDocument(identityRead.text);
     }
     catch (error) {
-        if (error instanceof DemandIdentityError)
+        if (error instanceof ModuleError)
             fail("identity", "$identity", error);
         throw error;
     }
@@ -207,7 +206,7 @@ async function loadRootAuthority(root, ledgerStore, options = {}, phase = "healt
         authority = parseDemandAuthorityDocument(authorityRead.text, identity);
     }
     catch (error) {
-        if (error instanceof DemandAuthorityError)
+        if (error instanceof ModuleError)
             fail("authority", "$authority", error);
         throw error;
     }
@@ -216,9 +215,8 @@ async function loadRootAuthority(root, ledgerStore, options = {}, phase = "healt
         admittedAuthority = await admitDemandAuthority(identity, authority, ledgerStore, signal === undefined ? undefined : { signal });
     }
     catch (error) {
-        if (error instanceof DemandAuthorityError || error instanceof LedgerAuthorityStoreError) {
+        if (error instanceof ModuleError)
             fail("ledger", "$authority", error);
-        }
         throw error;
     }
     const eventStore = new DemandFileEventStore(root);
@@ -270,9 +268,8 @@ async function loadRootAuthority(root, ledgerStore, options = {}, phase = "healt
                 : upcastDemandEventSourcingStoredEvent(firstPersistedEvent);
     }
     catch (error) {
-        if (error instanceof DemandEventSourcingUpcasterError) {
+        if (error instanceof ModuleError)
             fail("stream", "$commits/0/events/0", error);
-        }
         throw error;
     }
     const identityDigest = computeDemandIdentityDigest(identity);

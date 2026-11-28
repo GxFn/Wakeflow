@@ -10,7 +10,7 @@ export const DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION = 1;
 export const DEMAND_EVENT_SOURCING_SUPPORTED_STATE_MODEL_VERSIONS = Object.freeze([
     DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION,
 ]);
-export class DemandEventSourcingStateVersionError extends ModuleError {
+class DemandEventSourcingStateVersionError extends ModuleError {
     static code = "wakeflow-demand-event-sourcing-state-version";
 }
 const fail = failWith(DemandEventSourcingStateVersionError);

@@ -1,29 +1,29 @@
-import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error } from "../../../foundation/crypto/sha256.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
+import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { deriveUuidV4, parseUuidV4 } from "../../../foundation/identity/uuid-v4.js";
-import { parseUtcInstant, UtcInstantError, } from "../../../foundation/time/utc-instant.js";
-import { assertDeliveryEnvelopeMatchesTaskPackage, DeliveryEnvelopeError, parseDeliveryEnvelope, } from "../../delivery/delivery-envelope.js";
-import { DeliveryOutcomeError, parseDeliveryOutcome, } from "../../delivery/delivery-outcome.js";
-import { DeliveryRearmError, parseDeliveryRearm, } from "../../delivery/delivery-rearm.js";
-import { createTargetDeliveryProductDefectRemediationContext, TargetDeliveryProductDefectRemediationContextError, } from "../../review/target-delivery-product-defect-remediation-context.js";
-import { createTargetDeliveryReworkContext, TargetDeliveryReworkContextError, } from "../../review/target-delivery-rework-context.js";
-import { ManagedEvidenceManifestError, parseManagedEvidenceManifest, } from "../../evidence/managed-evidence-manifest.js";
-import { DemandCompletionError, parseDemandCompletion, } from "../../lifecycle/demand-completion.js";
-import { parseTargetResult, TargetResultError, targetResultRecordedEventIdFromResult, } from "../../result/target-result.js";
-import { parseTargetResultCallbackRecord, parseTargetResultCallbackReissue, parseTargetResultEvidenceResolutions, TargetResultCallbackError, } from "../../result/target-result-callback.js";
-import { parseTargetSessionPromptObservation, TargetSessionPromptObservationError, } from "../../result/target-session-prompts.js";
-import { ControllerImplementationReviewDecisionError, parseControllerImplementationReviewDecision, } from "../../review/controller-implementation-review-decision.js";
-import { ControllerProductDefectRemediationAuthorizationError, parseControllerProductDefectRemediationAuthorization, productDefectRemediationAuthorizedEventId, } from "../../review/controller-product-defect-remediation-authorization.js";
-import { ControllerReviewDecisionError, controllerReviewDecisionEventId, parseControllerReviewDecision, } from "../../review/controller-review-decision.js";
-import { parseTaskPackage, TaskPackageError, } from "../../tasking/task-package.js";
-import { assertTestExecutionAttemptMatchesPackage, TestExecutionAttemptError, } from "../../testing/test-execution-attempt.js";
-import { authorizeProductDefectRemediationInDemandAggregateState, cancelDemandAggregateState, completeDemandAggregateState, continueDemandAggregateState, createInitialDemandAggregateState, DemandAggregateStateError, decideTargetResultReviewInDemandAggregateState, escalateDemandAggregateState, historicalTestTargetIdsAtContinuation, parseDemandAggregateState, planTargetTaskInDemandAggregateState, prepareDeliveryInDemandAggregateState, rearmDeliveryInDemandAggregateState, recordDecisionInDemandAggregateState, recordDeliveryOutcomeInDemandAggregateState, recordManagedEvidenceInDemandAggregateState, recordTargetResultInDemandAggregateState, reissueCallbackInDemandAggregateState, } from "../model/demand-aggregate-state.js";
-import { computeDemandAuthorityDigest, DemandAuthorityError, parseDemandAuthority, } from "../model/demand-authority.js";
-import { DemandEventSourcingEventError, parseDemandUncommittedEvent, } from "./demand-event-sourcing-event.js";
-export class DemandEventSourcingDecisionError extends ModuleError {
+import { parseUtcInstant } from "../../../foundation/time/utc-instant.js";
+import { assertDeliveryEnvelopeMatchesTaskPackage, parseDeliveryEnvelope, } from "../../delivery/delivery-envelope.js";
+import { parseDeliveryOutcome } from "../../delivery/delivery-outcome.js";
+import { parseDeliveryRearm } from "../../delivery/delivery-rearm.js";
+import { createTargetDeliveryProductDefectRemediationContext } from "../../review/target-delivery-product-defect-remediation-context.js";
+import { createTargetDeliveryReworkContext } from "../../review/target-delivery-rework-context.js";
+import { parseManagedEvidenceManifest, } from "../../evidence/managed-evidence-manifest.js";
+import { parseDemandCompletion } from "../../lifecycle/demand-completion.js";
+import { parseTargetResult, targetResultRecordedEventIdFromResult, } from "../../result/target-result.js";
+import { parseTargetResultCallbackRecord, parseTargetResultCallbackReissue, parseTargetResultEvidenceResolutions, } from "../../result/target-result-callback.js";
+import { parseTargetSessionPromptObservation, } from "../../result/target-session-prompts.js";
+import { parseControllerImplementationReviewDecision, } from "../../review/controller-implementation-review-decision.js";
+import { parseControllerProductDefectRemediationAuthorization, productDefectRemediationAuthorizedEventId, } from "../../review/controller-product-defect-remediation-authorization.js";
+import { controllerReviewDecisionEventId, parseControllerReviewDecision, } from "../../review/controller-review-decision.js";
+import { parseTaskPackage } from "../../tasking/task-package.js";
+import { assertTestExecutionAttemptMatchesPackage } from "../../testing/test-execution-attempt.js";
+import { authorizeProductDefectRemediationInDemandAggregateState, cancelDemandAggregateState, completeDemandAggregateState, continueDemandAggregateState, createInitialDemandAggregateState, decideTargetResultReviewInDemandAggregateState, escalateDemandAggregateState, historicalTestTargetIdsAtContinuation, parseDemandAggregateState, planTargetTaskInDemandAggregateState, prepareDeliveryInDemandAggregateState, rearmDeliveryInDemandAggregateState, recordDecisionInDemandAggregateState, recordDeliveryOutcomeInDemandAggregateState, recordManagedEvidenceInDemandAggregateState, recordTargetResultInDemandAggregateState, reissueCallbackInDemandAggregateState, } from "../model/demand-aggregate-state.js";
+import { computeDemandAuthorityDigest, parseDemandAuthority, } from "../model/demand-authority.js";
+import { parseDemandUncommittedEvent, } from "./demand-event-sourcing-event.js";
+class DemandEventSourcingDecisionError extends ModuleError {
     static code = "wakeflow-demand-event-sourcing-decision";
 }
 const fail = failWith(DemandEventSourcingDecisionError);
@@ -147,21 +147,13 @@ const DECIDE_TARGET_RESULT_REVIEW_WITH_AUTHORIZATION_FIELDS = Object.freeze([
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 /** 生命周期命令的数据借事件解析器按 Schema 准入，不另写一份编解码。 */
 function lifecycleEvent(eventType, data) {
-    try {
-        return parseDemandUncommittedEvent({
-            eventId: PROBE_EVENT_ID,
-            demandId: PROBE_DEMAND_ID,
-            recordedAt: PROBE_RECORDED_AT,
-            eventType,
-            data,
-        });
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingEventError) {
-            fail("lifecycle-data", "$/data", error);
-        }
-        throw error;
-    }
+    return parseDemandUncommittedEvent({
+        eventId: PROBE_EVENT_ID,
+        demandId: PROBE_DEMAND_ID,
+        recordedAt: PROBE_RECORDED_AT,
+        eventType,
+        data,
+    });
 }
 function escalationData(value) {
     const event = lifecycleEvent("lifecycle.demand-escalated", {
@@ -201,34 +193,10 @@ function exactCommand(record, fields) {
     return record;
 }
 function parseId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function parseTime(value) {
-    try {
-        return parseUtcInstant(value, "$/recordedAt");
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", "$/recordedAt", error);
-        throw error;
-    }
-}
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
+    return parseUtcInstant(value, "$/recordedAt");
 }
 function parseReason(value) {
     if (typeof value !== "string" ||
@@ -250,8 +218,8 @@ function parsePublishDemandCommand(base) {
         demandId: parseId(command.demandId, "demand", "$/demandId"),
         eventId: parseId(command.eventId, "demand-event", "$/eventId"),
         recordedAt: parseTime(command.recordedAt),
-        identityDigest: parseDigest(command.identityDigest, "$/identityDigest"),
-        authorityDigest: parseDigest(command.authorityDigest, "$/authorityDigest"),
+        identityDigest: parseSha256Digest(command.identityDigest, "$/identityDigest"),
+        authorityDigest: parseSha256Digest(command.authorityDigest, "$/authorityDigest"),
     });
 }
 function parseCancelDemandCommand(base) {
@@ -267,26 +235,8 @@ function parseCancelDemandCommand(base) {
 }
 function parseCompleteDemandCommand(base) {
     const command = exactCommand(base, COMPLETE_DEMAND_FIELDS);
-    let authority;
-    let completion;
-    try {
-        authority = parseDemandAuthority(command.authority);
-    }
-    catch (error) {
-        if (error instanceof DemandAuthorityError) {
-            fail("demand-authority", "$/authority", error);
-        }
-        throw error;
-    }
-    try {
-        completion = parseDemandCompletion(command.completion);
-    }
-    catch (error) {
-        if (error instanceof DemandCompletionError) {
-            fail("demand-completion", "$/completion", error);
-        }
-        throw error;
-    }
+    const authority = parseDemandAuthority(command.authority, undefined, "$/authority");
+    const completion = parseDemandCompletion(command.completion);
     if (authority.demandId !== completion.demandId ||
         completion.testingMode !== authority.testingDecision.mode ||
         computeDemandAuthorityDigest(authority) !== completion.authorityDigest) {
@@ -335,16 +285,7 @@ function parseContinueDemandCommand(base) {
 }
 function parsePlanTargetTaskCommand(base) {
     const command = exactCommand(base, PLAN_TARGET_TASK_FIELDS);
-    let taskPackage;
-    try {
-        taskPackage = parseTaskPackage(command.taskPackage);
-    }
-    catch (error) {
-        if (error instanceof TaskPackageError) {
-            fail("task-package", "$/taskPackage", error);
-        }
-        throw error;
-    }
+    const taskPackage = parseTaskPackage(command.taskPackage);
     return Object.freeze({
         commandType: "tasking.plan-target-task",
         commandVersion: 1,
@@ -354,16 +295,7 @@ function parsePlanTargetTaskCommand(base) {
 }
 function parseRecordManagedEvidenceCommand(base) {
     const command = exactCommand(base, RECORD_MANAGED_EVIDENCE_FIELDS);
-    let manifest;
-    try {
-        manifest = parseManagedEvidenceManifest(command.manifest);
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidenceManifestError) {
-            fail("managed-evidence-manifest", "$/manifest", error);
-        }
-        throw error;
-    }
+    const manifest = parseManagedEvidenceManifest(command.manifest);
     return Object.freeze({
         commandType: "evidence.record-managed-evidence",
         commandVersion: 1,
@@ -373,168 +305,65 @@ function parseRecordManagedEvidenceCommand(base) {
 }
 /** prepare 命令带来的信封与任务包：各自合法，并且彼此对得上。 */
 function parsePreparedEnvelopeAndPackage(command) {
-    let envelope;
-    let taskPackage;
-    try {
-        envelope = parseDeliveryEnvelope(command.envelope);
-    }
-    catch (error) {
-        if (error instanceof DeliveryEnvelopeError) {
-            fail("delivery-envelope", "$/envelope", error);
-        }
-        throw error;
-    }
-    try {
-        taskPackage = parseTaskPackage(command.taskPackage);
-        assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
-    }
-    catch (error) {
-        if (error instanceof TaskPackageError) {
-            fail("task-package", "$/taskPackage", error);
-        }
-        if (error instanceof DeliveryEnvelopeError) {
-            fail("delivery-envelope", "$/envelope", error);
-        }
-        throw error;
-    }
+    const envelope = parseDeliveryEnvelope(command.envelope);
+    const taskPackage = parseTaskPackage(command.taskPackage);
+    assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
     return { envelope, taskPackage };
 }
 /** 由决定与上一份结果投影出返工上下文，与信封里的那份比摘要。 */
 function assertReworkContextMatchesEnvelope(decision, previousResult, envelope) {
-    try {
-        const projected = createTargetDeliveryReworkContext({
-            decision,
-            previousResult,
-        });
-        if (envelope.rework === undefined ||
-            computeCanonicalJsonSha256Digest(projected) !==
-                computeCanonicalJsonSha256Digest(envelope.rework)) {
-            fail("target-delivery-rework-context", "$/reworkSource");
-        }
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingDecisionError)
-            throw error;
-        if (error instanceof TargetDeliveryReworkContextError) {
-            fail("target-delivery-rework-context", "$/reworkSource", error);
-        }
-        throw error;
+    const projected = createTargetDeliveryReworkContext({
+        decision,
+        previousResult,
+    });
+    if (envelope.rework === undefined ||
+        computeCanonicalJsonSha256Digest(projected) !==
+            computeCanonicalJsonSha256Digest(envelope.rework)) {
+        fail("target-delivery-rework-context", "$/reworkSource");
     }
 }
 /** 返工投递的来源：评审决定与上一份结果，投影出来的返工上下文必须与信封里的那份逐字节相同。 */
 function parseReworkSource(value, envelope) {
-    let source;
-    try {
-        source = parsePlainRecord(value, "$/reworkSource");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            fail("target-delivery-rework-context", "$/reworkSource", error);
-        }
-        throw error;
-    }
+    const source = parsePlainRecord(value, "$/reworkSource");
     const sourceKeys = Object.keys(source).sort();
     if (sourceKeys.length !== 2 ||
         sourceKeys[0] !== "decision" ||
         sourceKeys[1] !== "previousResult") {
         fail("target-delivery-rework-context", "$/reworkSource");
     }
-    let decision;
-    let previousResult;
-    try {
-        decision = parseControllerImplementationReviewDecision(source.decision);
-    }
-    catch (error) {
-        if (error instanceof ControllerImplementationReviewDecisionError) {
-            fail("controller-implementation-review-decision", "$/reworkSource/decision", error);
-        }
-        throw error;
-    }
-    try {
-        previousResult = parseTargetResult(source.previousResult);
-    }
-    catch (error) {
-        if (error instanceof TargetResultError) {
-            fail("target-result", "$/reworkSource/previousResult", error);
-        }
-        throw error;
-    }
+    const decision = parseControllerImplementationReviewDecision(source.decision);
+    const previousResult = parseTargetResult(source.previousResult);
     assertReworkContextMatchesEnvelope(decision, previousResult, envelope);
     return Object.freeze({ decision, previousResult });
 }
 /** 由授权与上一份结果投影出修复上下文，与信封里的那份比摘要。 */
 function assertRemediationContextMatchesEnvelope(authorization, previousResult, envelope) {
-    try {
-        const projected = createTargetDeliveryProductDefectRemediationContext({
-            authorization,
-            previousResult,
-        });
-        if (envelope.productDefectRemediation === undefined ||
-            computeCanonicalJsonSha256Digest(projected) !==
-                computeCanonicalJsonSha256Digest(envelope.productDefectRemediation)) {
-            fail("target-delivery-product-defect-remediation-context", "$/productDefectRemediationSource");
-        }
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingDecisionError)
-            throw error;
-        if (error instanceof TargetDeliveryProductDefectRemediationContextError) {
-            fail("target-delivery-product-defect-remediation-context", "$/productDefectRemediationSource", error);
-        }
-        throw error;
+    const projected = createTargetDeliveryProductDefectRemediationContext({
+        authorization,
+        previousResult,
+    });
+    if (envelope.productDefectRemediation === undefined ||
+        computeCanonicalJsonSha256Digest(projected) !==
+            computeCanonicalJsonSha256Digest(envelope.productDefectRemediation)) {
+        fail("target-delivery-product-defect-remediation-context", "$/productDefectRemediationSource");
     }
 }
 /** 产品缺陷修复投递的来源：授权与上一份结果，投影出来的修复上下文必须与信封里的那份逐字节相同。 */
 function parseProductDefectRemediationSource(value, envelope) {
-    let source;
-    try {
-        source = parsePlainRecord(value, "$/productDefectRemediationSource");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            fail("target-delivery-product-defect-remediation-context", "$/productDefectRemediationSource", error);
-        }
-        throw error;
-    }
+    const source = parsePlainRecord(value, "$/productDefectRemediationSource");
     const sourceKeys = Object.keys(source).sort();
     if (sourceKeys.length !== 2 ||
         sourceKeys[0] !== "authorization" ||
         sourceKeys[1] !== "previousResult") {
         fail("target-delivery-product-defect-remediation-context", "$/productDefectRemediationSource");
     }
-    let authorization;
-    let previousResult;
-    try {
-        authorization = parseControllerProductDefectRemediationAuthorization(source.authorization);
-    }
-    catch (error) {
-        if (error instanceof ControllerProductDefectRemediationAuthorizationError) {
-            fail("controller-product-defect-remediation-authorization", "$/productDefectRemediationSource/authorization", error);
-        }
-        throw error;
-    }
-    try {
-        previousResult = parseTargetResult(source.previousResult);
-    }
-    catch (error) {
-        if (error instanceof TargetResultError) {
-            fail("target-result", "$/productDefectRemediationSource/previousResult", error);
-        }
-        throw error;
-    }
+    const authorization = parseControllerProductDefectRemediationAuthorization(source.authorization);
+    const previousResult = parseTargetResult(source.previousResult);
     assertRemediationContextMatchesEnvelope(authorization, previousResult, envelope);
     return Object.freeze({ authorization, previousResult });
 }
 function assertTestAttemptMatchesPackage(envelope, taskPackage) {
-    try {
-        assertTestExecutionAttemptMatchesPackage(envelope.attempt, taskPackage);
-    }
-    catch (error) {
-        if (error instanceof TestExecutionAttemptError) {
-            fail("delivery-envelope", "$/envelope/attempt", error);
-        }
-        throw error;
-    }
+    assertTestExecutionAttemptMatchesPackage(envelope.attempt, taskPackage);
 }
 /** 命令带着返工来源就解析它；没带而信封里有返工上下文，是缺了来源。 */
 function optionalReworkSource(present, command, envelope) {
@@ -586,16 +415,7 @@ function parsePrepareDeliveryCommand(base) {
 }
 function parseRecordDeliveryOutcomeCommand(base) {
     const command = exactCommand(base, RECORD_DELIVERY_OUTCOME_FIELDS);
-    let outcome;
-    try {
-        outcome = parseDeliveryOutcome(command.outcome);
-    }
-    catch (error) {
-        if (error instanceof DeliveryOutcomeError) {
-            fail("delivery-outcome", "$/outcome", error);
-        }
-        throw error;
-    }
+    const outcome = parseDeliveryOutcome(command.outcome);
     return Object.freeze({
         commandType: "delivery.record-delivery-outcome",
         commandVersion: 1,
@@ -605,15 +425,7 @@ function parseRecordDeliveryOutcomeCommand(base) {
 }
 function parseRearmDeliveryCommand(base) {
     const command = exactCommand(base, REARM_DELIVERY_FIELDS);
-    let rearm;
-    try {
-        rearm = parseDeliveryRearm(command.rearm);
-    }
-    catch (error) {
-        if (error instanceof DeliveryRearmError)
-            fail("delivery-rearm", "$/rearm", error);
-        throw error;
-    }
+    const rearm = parseDeliveryRearm(command.rearm);
     return Object.freeze({
         commandType: "delivery.rearm-delivery",
         commandVersion: 1,
@@ -624,39 +436,12 @@ function parseRearmDeliveryCommand(base) {
 function parseRecordTargetResultCommand(base) {
     const observed = Object.hasOwn(base, "sessionPrompts");
     const command = exactCommand(base, observed ? RECORD_OBSERVED_TARGET_RESULT_FIELDS : RECORD_TARGET_RESULT_FIELDS);
-    let sessionPrompts;
-    if (observed) {
-        try {
-            sessionPrompts = parseTargetSessionPromptObservation(command.sessionPrompts, "$/sessionPrompts");
-        }
-        catch (error) {
-            if (error instanceof TargetSessionPromptObservationError)
-                fail("input", error.path, error);
-            throw error;
-        }
-    }
-    let result;
-    try {
-        result = parseTargetResult(command.result);
-    }
-    catch (error) {
-        if (error instanceof TargetResultError) {
-            fail("target-result", "$/result", error);
-        }
-        throw error;
-    }
-    let callback;
-    let evidenceResolution;
-    try {
-        callback = parseTargetResultCallbackRecord(command.callback, "$/callback");
-        evidenceResolution = parseTargetResultEvidenceResolutions(command.evidenceResolution, "$/evidenceResolution");
-    }
-    catch (error) {
-        if (error instanceof TargetResultCallbackError) {
-            fail("target-result-callback", error.path, error);
-        }
-        throw error;
-    }
+    const sessionPrompts = observed
+        ? parseTargetSessionPromptObservation(command.sessionPrompts, "$/sessionPrompts")
+        : undefined;
+    const result = parseTargetResult(command.result);
+    const callback = parseTargetResultCallbackRecord(command.callback, "$/callback");
+    const evidenceResolution = parseTargetResultEvidenceResolutions(command.evidenceResolution, "$/evidenceResolution");
     return Object.freeze({
         commandType: "result.record-target-result",
         commandVersion: 1,
@@ -668,16 +453,7 @@ function parseRecordTargetResultCommand(base) {
 }
 function parseReissueCallbackCommand(base) {
     const command = exactCommand(base, REISSUE_CALLBACK_FIELDS);
-    let reissue;
-    try {
-        reissue = parseTargetResultCallbackReissue(command.reissue, "$/reissue");
-    }
-    catch (error) {
-        if (error instanceof TargetResultCallbackError) {
-            fail("target-result-callback", error.path, error);
-        }
-        throw error;
-    }
+    const reissue = parseTargetResultCallbackReissue(command.reissue, "$/reissue");
     return Object.freeze({
         commandType: "result.reissue-callback",
         commandVersion: 1,
@@ -690,16 +466,7 @@ function parseDecideTargetResultCommand(base) {
     const command = exactCommand(base, hasAuthorization
         ? DECIDE_TARGET_RESULT_REVIEW_WITH_AUTHORIZATION_FIELDS
         : DECIDE_TARGET_RESULT_REVIEW_FIELDS);
-    let decision;
-    try {
-        decision = parseControllerReviewDecision(command.decision);
-    }
-    catch (error) {
-        if (error instanceof ControllerReviewDecisionError) {
-            fail("controller-review-decision", "$/decision", error);
-        }
-        throw error;
-    }
+    const decision = parseControllerReviewDecision(command.decision);
     const productDefect = decision.kind === "WakeflowControllerTestReviewDecision" &&
         decision.escalation?.classification === "product-defect";
     if (productDefect !== hasAuthorization)
@@ -711,16 +478,7 @@ function parseDecideTargetResultCommand(base) {
             decision,
         });
     }
-    let authorization;
-    try {
-        authorization = parseControllerProductDefectRemediationAuthorization(command.authorization);
-    }
-    catch (error) {
-        if (error instanceof ControllerProductDefectRemediationAuthorizationError) {
-            fail("controller-product-defect-remediation-authorization", "$/authorization", error);
-        }
-        throw error;
-    }
+    const authorization = parseControllerProductDefectRemediationAuthorization(command.authorization);
     if (authorization.source.testReviewDecision.targetReviewDecisionId !==
         decision.targetReviewDecisionId ||
         authorization.source.testReviewDecision.decisionDigest !== decision.decisionDigest ||
@@ -756,15 +514,7 @@ const COMMAND_PARSERS = Object.freeze({
     "review.decide-target-result": parseDecideTargetResultCommand,
 });
 export function parseDemandEventSourcingCommand(value) {
-    let base;
-    try {
-        base = parsePlainRecord(value, "$command");
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", "$command", error);
-        throw error;
-    }
+    const base = parsePlainRecord(value, "$command");
     if (base.commandVersion !== 1)
         fail("input", "$/commandVersion");
     const commandType = base.commandType;
@@ -785,14 +535,7 @@ function singleEvent(event) {
 function parseState(value) {
     if (value === null)
         return null;
-    try {
-        return parseDemandAggregateState(value);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError)
-            fail("state", "$state", error);
-        throw error;
-    }
+    return parseDemandAggregateState(value, "$state");
 }
 function decidePublishDemand(state, command) {
     if (state !== null)
@@ -814,15 +557,7 @@ function decideRecordManagedEvidence(state, command) {
     if (state.demandId !== command.manifest.demandId) {
         fail("identity", "$/manifest/demandId");
     }
-    try {
-        recordManagedEvidenceInDemandAggregateState(state, command.manifest);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/managedEvidence", error);
-        }
-        throw error;
-    }
+    recordManagedEvidenceInDemandAggregateState(state, command.manifest);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: command.manifest.demandId,
@@ -835,15 +570,7 @@ function decideCompleteDemand(state, command) {
     if (state.demandId !== command.completion.demandId) {
         fail("identity", "$/completion/demandId");
     }
-    try {
-        completeDemandAggregateState(state, command.completion);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state", error);
-        }
-        throw error;
-    }
+    completeDemandAggregateState(state, command.completion);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: command.completion.demandId,
@@ -853,15 +580,7 @@ function decideCompleteDemand(state, command) {
     }));
 }
 function decideRecordTargetResult(state, command) {
-    try {
-        recordTargetResultInDemandAggregateState(state, command.result, command.callback);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    recordTargetResultInDemandAggregateState(state, command.result, command.callback);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: targetResultRecordedEventIdFromResult(command.result),
         demandId: command.result.demandId,
@@ -876,15 +595,7 @@ function decideRecordTargetResult(state, command) {
     }));
 }
 function decideReissueCallback(state, command) {
-    try {
-        reissueCallbackInDemandAggregateState(state, command.reissue);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    reissueCallbackInDemandAggregateState(state, command.reissue);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: state.demandId,
@@ -894,15 +605,7 @@ function decideReissueCallback(state, command) {
     }));
 }
 function decideRearmDelivery(state, command) {
-    try {
-        rearmDeliveryInDemandAggregateState(state, command.rearm);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    rearmDeliveryInDemandAggregateState(state, command.rearm);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: state.demandId,
@@ -912,15 +615,7 @@ function decideRearmDelivery(state, command) {
     }));
 }
 function decideRecordDeliveryOutcome(state, command) {
-    try {
-        recordDeliveryOutcomeInDemandAggregateState(state, command.outcome);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    recordDeliveryOutcomeInDemandAggregateState(state, command.outcome);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: state.demandId,
@@ -933,15 +628,7 @@ function decidePrepareDelivery(state, command) {
     if (state.demandId !== command.envelope.demandId) {
         fail("identity", "$/envelope/demandId");
     }
-    try {
-        prepareDeliveryInDemandAggregateState(state, command.envelope);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    prepareDeliveryInDemandAggregateState(state, command.envelope);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: command.envelope.demandId,
@@ -954,15 +641,7 @@ function decidePlanTargetTask(state, command) {
     if (state.demandId !== command.taskPackage.demandId) {
         fail("identity", "$/taskPackage/demandId");
     }
-    try {
-        planTargetTaskInDemandAggregateState(state, command.taskPackage);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    planTargetTaskInDemandAggregateState(state, command.taskPackage);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: command.taskPackage.demandId,
@@ -972,15 +651,7 @@ function decidePlanTargetTask(state, command) {
     }));
 }
 function decideEscalateDemand(state, command) {
-    try {
-        escalateDemandAggregateState(state, command.escalation, command.eventId);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/awaitingDecision", error);
-        }
-        throw error;
-    }
+    escalateDemandAggregateState(state, command.escalation, command.eventId);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: command.demandId,
@@ -990,15 +661,7 @@ function decideEscalateDemand(state, command) {
     }));
 }
 function decideRecordDecision(state, command) {
-    try {
-        recordDecisionInDemandAggregateState(state, command.decision.escalationEventId);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/awaitingDecision", error);
-        }
-        throw error;
-    }
+    recordDecisionInDemandAggregateState(state, command.decision.escalationEventId);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: command.demandId,
@@ -1010,15 +673,7 @@ function decideRecordDecision(state, command) {
 function decideContinueDemand(state, command) {
     // 续接边界是决策事实：续接前已有的 test 目标随事件持久化，归约器只照抄事件携带的边界。
     const historicalTestTargetIds = historicalTestTargetIdsAtContinuation(state);
-    try {
-        continueDemandAggregateState(state, command.continuation.kind, command.eventId, historicalTestTargetIds, command.continuation.supplement);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/lifecycle", error);
-        }
-        throw error;
-    }
+    continueDemandAggregateState(state, command.continuation.kind, command.eventId, historicalTestTargetIds, command.continuation.supplement);
     return singleEvent(parseDemandUncommittedEvent({
         eventId: command.eventId,
         demandId: command.demandId,
@@ -1089,16 +744,7 @@ export function decideDemandEventSourcingCommand(state, command) {
  * needs-decision），测试 product-defect 附带缺陷修复授权，rework 达阈值附带刹车升级。
  */
 function decideReview(state, command) {
-    let decided;
-    try {
-        decided = decideTargetResultReviewInDemandAggregateState(state, command.decision);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    const decided = decideTargetResultReviewInDemandAggregateState(state, command.decision);
     assertReworkBrakeReleased(state, command.decision);
     const decidedEvent = parseDemandUncommittedEvent({
         eventId: controllerReviewDecisionEventId(command.decision),
@@ -1109,15 +755,7 @@ function decideReview(state, command) {
     });
     const authorization = command.authorization;
     if (authorization !== undefined) {
-        try {
-            authorizeProductDefectRemediationInDemandAggregateState(decided, authorization);
-        }
-        catch (error) {
-            if (error instanceof DemandAggregateStateError) {
-                fail("transition", "$state/targetTasks", error);
-            }
-            throw error;
-        }
+        authorizeProductDefectRemediationInDemandAggregateState(decided, authorization);
         return Object.freeze([
             decidedEvent,
             parseDemandUncommittedEvent({
@@ -1192,187 +830,59 @@ function reviewEscalation(decided, decision, decidedEvent) {
     if (escalationEvent.eventType !== "lifecycle.demand-escalated") {
         fail("lifecycle-data", "$/decision/escalation");
     }
-    try {
-        escalateDemandAggregateState(decided, escalationEvent.data.escalation, escalationEvent.eventId);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/awaitingDecision", error);
-        }
-        throw error;
-    }
+    escalateDemandAggregateState(decided, escalationEvent.data.escalation, escalationEvent.eventId);
     return escalationEvent;
 }
 function derivedEventId(namespace, decisionEventId) {
     return createWakeflowDurableId("demand-event", parseUuidV4(deriveUuidV4(namespace, decisionEventId), "$eventId"));
 }
 function applyManagedEvidenceRecorded(state, event) {
-    try {
-        return recordManagedEvidenceInDemandAggregateState(state, event.data.manifest);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/managedEvidence", error);
-        }
-        throw error;
-    }
+    return recordManagedEvidenceInDemandAggregateState(state, event.data.manifest);
 }
 function applyTargetTaskPlanned(state, event) {
-    try {
-        return planTargetTaskInDemandAggregateState(state, event.data.taskPackage);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    return planTargetTaskInDemandAggregateState(state, event.data.taskPackage);
 }
 function applyDeliveryPrepared(state, event) {
-    try {
-        return prepareDeliveryInDemandAggregateState(state, event.data.envelope);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    return prepareDeliveryInDemandAggregateState(state, event.data.envelope);
 }
 function applyDeliveryOutcomeRecorded(state, event) {
-    try {
-        return recordDeliveryOutcomeInDemandAggregateState(state, event.data.outcome);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    return recordDeliveryOutcomeInDemandAggregateState(state, event.data.outcome);
 }
 function applyDeliveryRearmed(state, event) {
-    try {
-        return rearmDeliveryInDemandAggregateState(state, event.data.rearm);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    return rearmDeliveryInDemandAggregateState(state, event.data.rearm);
 }
 function applyTargetResultRecorded(state, event) {
-    try {
-        return recordTargetResultInDemandAggregateState(state, event.data.result, event.data.callback);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    return recordTargetResultInDemandAggregateState(state, event.data.result, event.data.callback);
 }
 function applyCallbackReissued(state, event) {
-    try {
-        return reissueCallbackInDemandAggregateState(state, event.data.reissue);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    return reissueCallbackInDemandAggregateState(state, event.data.reissue);
 }
 function applyTargetResultDecided(state, event) {
-    try {
-        return decideTargetResultReviewInDemandAggregateState(state, event.data.decision);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    return decideTargetResultReviewInDemandAggregateState(state, event.data.decision);
 }
 function applyProductDefectRemediationAuthorized(state, event) {
-    try {
-        return authorizeProductDefectRemediationInDemandAggregateState(state, event.data.authorization);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/targetTasks", error);
-        }
-        throw error;
-    }
+    return authorizeProductDefectRemediationInDemandAggregateState(state, event.data.authorization);
 }
 function applyDemandEscalated(state, event) {
-    try {
-        return escalateDemandAggregateState(state, event.data.escalation, event.eventId);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/awaitingDecision", error);
-        }
-        throw error;
-    }
+    return escalateDemandAggregateState(state, event.data.escalation, event.eventId);
 }
 function applyDecisionRecorded(state, event) {
-    try {
-        return recordDecisionInDemandAggregateState(state, event.data.decision.escalationEventId);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/awaitingDecision", error);
-        }
-        throw error;
-    }
+    return recordDecisionInDemandAggregateState(state, event.data.decision.escalationEventId);
 }
 function applyDemandContinued(state, event) {
-    try {
-        return continueDemandAggregateState(state, event.data.continuation.kind, event.eventId, event.data.historicalTestTargetIds, event.data.continuation.supplement);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/lifecycle", error);
-        }
-        throw error;
-    }
+    return continueDemandAggregateState(state, event.data.continuation.kind, event.eventId, event.data.historicalTestTargetIds, event.data.continuation.supplement);
 }
 function applyDemandCompleted(state, event) {
-    try {
-        return completeDemandAggregateState(state, event.data.completion);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/lifecycle", error);
-        }
-        throw error;
-    }
+    return completeDemandAggregateState(state, event.data.completion);
 }
 /** 取消事件只带原因，状态的转移不看它。 */
 function applyDemandCancelled(state) {
-    try {
-        return cancelDemandAggregateState(state);
-    }
-    catch (error) {
-        if (error instanceof DemandAggregateStateError) {
-            fail("transition", "$state/lifecycle", error);
-        }
-        throw error;
-    }
+    return cancelDemandAggregateState(state);
 }
 /** 将一个已决定但尚未持久化的事件确定性应用到状态。 */
 export function evolveDemandEventSourcingState(stateValue, eventValue) {
     const state = parseState(stateValue);
-    let event;
-    try {
-        event = parseDemandUncommittedEvent(eventValue);
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingEventError)
-            fail("event", "$event", error);
-        throw error;
-    }
+    const event = parseDemandUncommittedEvent(eventValue);
     if (event.eventType === "publication.demand-published") {
         if (state !== null)
             fail("transition", "$state");

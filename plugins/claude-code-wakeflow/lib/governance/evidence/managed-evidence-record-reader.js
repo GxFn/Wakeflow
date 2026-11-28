@@ -8,9 +8,9 @@ import { readStableFile, StableFileReadError, } from "../../foundation/filesyste
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, ManagedEvidenceManifestError, parseManagedEvidenceManifestDocument, } from "./managed-evidence-manifest.js";
-import { MANAGED_EVIDENCE_RECORD_DIRECTORY_MODE, MANAGED_EVIDENCE_RECORD_EXECUTABLE_FILE_MODE, MANAGED_EVIDENCE_RECORD_FILE_MODE, ManagedEvidenceRecordTreePlanError, planManagedEvidenceRecordTree, } from "./managed-evidence-record-tree-plan.js";
-import { MANAGED_EVIDENCE_MANIFEST_FILE_NAME, MANAGED_EVIDENCE_PAYLOAD_DIRECTORY_NAME, ManagedEvidenceResourcePathError, managedEvidenceRecordAddress, } from "./managed-evidence-resource-paths.js";
+import { MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, parseManagedEvidenceManifestDocument, } from "./managed-evidence-manifest.js";
+import { MANAGED_EVIDENCE_RECORD_DIRECTORY_MODE, MANAGED_EVIDENCE_RECORD_EXECUTABLE_FILE_MODE, MANAGED_EVIDENCE_RECORD_FILE_MODE, planManagedEvidenceRecordTree, } from "./managed-evidence-record-tree-plan.js";
+import { MANAGED_EVIDENCE_MANIFEST_FILE_NAME, MANAGED_EVIDENCE_PAYLOAD_DIRECTORY_NAME, managedEvidenceRecordAddress, } from "./managed-evidence-resource-paths.js";
 /**
  * Wakeflow Governance / Evidence：一份immutable final record的按需物理读取。
  *
@@ -151,9 +151,9 @@ export async function loadManagedEvidenceRecord(rootValue, evidenceId, options =
         address = managedEvidenceRecordAddress(evidenceId);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceResourcePathError) {
+        // 纯计算：地址或它下面任何身份解析的失败都是同一个输入错误。
+        if (error instanceof ModuleError)
             fail("input", "$evidenceId", error);
-        }
         throw error;
     }
     const before = await readRecordRoot(rootValue, address.recordRootRef, options.expectedRootNode, options.signal);
@@ -169,14 +169,15 @@ export async function loadManagedEvidenceRecord(rootValue, evidenceId, options =
     catch (error) {
         mapManifestReadError(error);
     }
+    // 读取者翻译一次：评审的证据引用按本类的原因分出缺成员、坏定位与读不出，所以解析里任何模块的
+    // 失败（Manifest 自己的，或它下面任何值解析的）都在这里成为本类的 manifest / record。
     let manifest;
     try {
         manifest = parseManagedEvidenceManifestDocument(read.text);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceManifestError) {
+        if (error instanceof ModuleError)
             fail("manifest", "$record/manifest", error);
-        }
         throw error;
     }
     if (manifest.evidenceId !== evidenceId) {
@@ -187,9 +188,8 @@ export async function loadManagedEvidenceRecord(rootValue, evidenceId, options =
         recordTreePlan = planManagedEvidenceRecordTree(manifest);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceRecordTreePlanError) {
+        if (error instanceof ModuleError)
             fail("record", "$record/manifest", error);
-        }
         throw error;
     }
     if (read.digest !== recordTreePlan.manifestDocumentDigest) {

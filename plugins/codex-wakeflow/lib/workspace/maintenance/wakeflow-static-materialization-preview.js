@@ -36,7 +36,7 @@ import { WakeflowWindowRuntimeDesiredTopologyError } from "../window-runtime/wak
 import { compileWakeflowFreshWindowRuntimeAuthority, WakeflowFreshWindowRuntimeAuthorityError, } from "../window-runtime/wakeflow-window-runtime-fresh-authority.js";
 import { wakeflowWindowRuntimeProjectionRef } from "../wakeflow-window-runtime-paths.js";
 import { WAKEFLOW_DETACH_WORKSPACE_TARGET_KEY, wakeflowConfigRetirementAuthorityDigest, wakeflowManagedBlockRemovalAuthorityDigest, wakeflowWindowProjectionRetirementAuthorityDigest, } from "./wakeflow-detach-step-authority.js";
-import { WakeflowMaintenanceGateError, wakeflowMaintenanceCoreInspectionForGateContext, } from "./wakeflow-maintenance-gate.js";
+import { wakeflowMaintenanceCoreInspectionForGateContext, } from "./wakeflow-maintenance-gate.js";
 import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "../wakeflow-maintenance-resource-catalog.js";
 import { computeWakeflowStaticMaterializationPreviewDigest, failWakeflowStaticMaterializationPreview as fail, isWakeflowDetachAction, parseWakeflowStaticMaterializationPreview, } from "./wakeflow-static-materialization-preview-contract.js";
 import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "./wakeflow-workspace-core-layout-inspection.js";
@@ -798,30 +798,18 @@ function planFreshActiveWorkspaceProjection(request, desired, blockers, steps) {
 }
 /** 核心布局检查：没有门上下文时自己检视一次，有门上下文时取门在拿到锁之后重验过的那一份。 */
 async function previewCoreInspection(rootValue, request, optionsValue) {
-    let core;
-    if (optionsValue.gateContext === undefined) {
-        try {
-            core = await inspectWakeflowWorkspaceCoreLayout(rootValue, request.signal === undefined ? {} : { signal: request.signal });
-        }
-        catch (error) {
-            if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
-                fail("inspection", "$coreLayout", error);
-            }
-            throw error;
-        }
+    if (optionsValue.gateContext !== undefined) {
+        return wakeflowMaintenanceCoreInspectionForGateContext(optionsValue.gateContext, rootValue);
     }
-    else {
-        try {
-            core = wakeflowMaintenanceCoreInspectionForGateContext(optionsValue.gateContext, rootValue);
-        }
-        catch (error) {
-            if (error instanceof WakeflowMaintenanceGateError) {
-                fail("input", "$options.gateContext", error);
-            }
-            throw error;
-        }
+    try {
+        return await inspectWakeflowWorkspaceCoreLayout(rootValue, request.signal === undefined ? {} : { signal: request.signal });
     }
-    return core;
+    catch (error) {
+        if (error instanceof WakeflowWorkspaceCoreLayoutInspectionError) {
+            fail("inspection", "$coreLayout", error);
+        }
+        throw error;
+    }
 }
 /** fresh-initialize 的准入：根里还不能有配置、活动布局、维护协议之外的本地内容或旧插件的残留。 */
 async function admitFreshWorkspace(working) {

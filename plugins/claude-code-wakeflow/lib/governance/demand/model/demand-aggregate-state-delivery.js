@@ -2,7 +2,7 @@ import { wakeflowRearmablePhase, wakeflowTargetPhaseAdmission, } from "../../../
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import { deliveryPurpose } from "../../delivery/delivery-envelope.js";
 import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
-import { assertRerunTestExecutionAttemptFollows, TestExecutionAttemptError, } from "../../testing/test-execution-attempt.js";
+import { assertRerunTestExecutionAttemptFollows, } from "../../testing/test-execution-attempt.js";
 import { fail, lastTestAttempt, } from "./demand-aggregate-state-model.js";
 import { parseDemandAggregateState, TEST_ATTEMPT_LIMIT } from "./demand-aggregate-state-wire.js";
 function deliveryBearingTargets(current) {
@@ -116,15 +116,7 @@ function prepareTestDelivery(current, target, envelope, currentDelivery) {
         fail("transition", "$/targetTasks");
     }
     const previousAttempt = lastTestAttempt(target.testAttempts);
-    try {
-        assertRerunTestExecutionAttemptFollows(envelope.attempt, previousAttempt.attempt);
-    }
-    catch (error) {
-        if (error instanceof TestExecutionAttemptError) {
-            fail("transition", "$/targetTasks", error);
-        }
-        throw error;
-    }
+    assertRerunTestExecutionAttemptFollows(envelope.attempt, previousAttempt.attempt);
     const rerunSource = envelope.attempt.rerunSource;
     if (target.testAttempts.length >= TEST_ATTEMPT_LIMIT ||
         target.testAttempts.some((entry) => entry.attempt.testAttemptId === envelope.attempt.testAttemptId) ||

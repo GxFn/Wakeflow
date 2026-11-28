@@ -10,14 +10,14 @@ import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA } from "../../contracts/gener
 import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../contracts/generated/governance/result/test-target-result-report-v2.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA } from "../../contracts/generated/workspace/window-host-binding.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { derivedIdFromWorkClaim } from "../delivery/work-claims.js";
 import { ImplementationTargetResultReportError, parseImplementationTargetResultReport, } from "./implementation-target-result-report.js";
@@ -30,7 +30,7 @@ import { parseTestTargetResultReport, TestTargetResultReportError, } from "./tes
  */
 const RESULT_KIND = "WakeflowTargetResult";
 const RESULT_SCHEMA_VERSION = 1;
-export class TargetResultError extends ModuleError {
+class TargetResultError extends ModuleError {
     static code = "wakeflow-target-result";
 }
 const fail = failWith(TargetResultError);
@@ -49,44 +49,10 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TARGET_RESULT_V2_
     WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
 ]);
 function id(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
-function resourcePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("path", path, error);
-        throw error;
-    }
-}
-function instant(value, path) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", path, error);
-        throw error;
-    }
+    return parseSha256Digest(value, path);
 }
 function resultBasis(value) {
     return value.workType === "test"
@@ -123,16 +89,7 @@ function resultBasis(value) {
         });
 }
 export function parseTargetResult(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$result");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$result"));
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
@@ -150,7 +107,7 @@ export function parseTargetResult(value) {
             : { supersedes: id(wire.supersedes, "target-result", "$/supersedes") }),
         taskPackage: Object.freeze({
             taskPackageId: id(wire.taskPackage.taskPackageId, "task-package", "$/taskPackage/taskPackageId"),
-            ref: resourcePath(wire.taskPackage.ref, "$/taskPackage/ref"),
+            ref: parsePortableResourcePath(wire.taskPackage.ref, "$/taskPackage/ref"),
             digest: digest(wire.taskPackage.digest, "$/taskPackage/digest"),
         }),
         delivery: Object.freeze({
@@ -162,7 +119,7 @@ export function parseTargetResult(value) {
             outcomeDigest: digest(wire.delivery.outcomeDigest, "$/delivery/outcomeDigest"),
             disposition: wire.delivery.disposition,
             readbackStatus: wire.delivery.readbackStatus,
-            observedAt: instant(wire.delivery.observedAt, "$/delivery/observedAt"),
+            observedAt: parseUtcInstant(wire.delivery.observedAt, "$/delivery/observedAt"),
         }),
     };
     let basis;

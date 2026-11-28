@@ -1,29 +1,12 @@
+import { failWith, ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
 import { RootedDirectoryError } from "./rooted-directory.js";
 import { RootedResourceParentHandle } from "./rooted-resource-parent-handle.js";
-const ERROR_MESSAGES = {
-    "not-found": "Rooted directory tree does not exist.",
-    "not-directory": "Rooted directory tree target is not a directory.",
-    "inspection-failure": "Rooted directory tree target could not be inspected.",
-    "parent-open-failure": "Rooted directory tree parent could not be opened.",
-    "removal-failure": "Rooted directory tree could not be removed.",
-    "durability-failure": "Rooted directory tree was removed, but its parent could not be synchronized or closed.",
-};
-export class RootedDirectoryTreeRemovalError extends Error {
-    name = "RootedDirectoryTreeRemovalError";
-    code = "wakeflow-rooted-directory-tree-removal";
-    reason;
-    path;
-    constructor(reason, path, cause) {
-        super(ERROR_MESSAGES[reason], cause === undefined ? undefined : { cause });
-        this.reason = reason;
-        this.path = path;
-    }
+export class RootedDirectoryTreeRemovalError extends ModuleError {
+    static code = "wakeflow-rooted-directory-tree-removal";
 }
-function fail(reason, path, cause) {
-    throw new RootedDirectoryTreeRemovalError(reason, path, cause);
-}
+const fail = failWith(RootedDirectoryTreeRemovalError);
 async function openRemovalParent(root, resourcePath, errorPath) {
     try {
         return await RootedResourceParentHandle.open(root, resourcePath, errorPath);
@@ -40,14 +23,18 @@ async function settleRemovalParent(parent, removed, errorPath) {
             await parent.sync();
         }
         catch (error) {
-            primaryError = new RootedDirectoryTreeRemovalError("durability-failure", errorPath, error);
+            primaryError = new RootedDirectoryTreeRemovalError("durability-failure", errorPath, {
+                cause: error,
+            });
         }
     }
     try {
         await parent.close();
     }
     catch (error) {
-        primaryError ??= new RootedDirectoryTreeRemovalError("durability-failure", errorPath, error);
+        primaryError ??= new RootedDirectoryTreeRemovalError("durability-failure", errorPath, {
+            cause: error,
+        });
     }
     return primaryError;
 }
@@ -80,7 +67,9 @@ export async function removeRootedDirectoryTree(root, resourcePath, options = {}
         await filesystemMutation.removeTree(snapshot.physicalPath);
     }
     catch (error) {
-        primaryError = new RootedDirectoryTreeRemovalError("removal-failure", errorPath, error);
+        primaryError = new RootedDirectoryTreeRemovalError("removal-failure", errorPath, {
+            cause: error,
+        });
     }
     const parentError = await settleRemovalParent(parent, primaryError === undefined, errorPath);
     primaryError ??= parentError;

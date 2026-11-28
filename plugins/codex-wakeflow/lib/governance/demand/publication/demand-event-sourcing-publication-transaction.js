@@ -8,17 +8,17 @@ import { WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA } from "../../../contracts/g
 import { WAKEFLOW_DEMAND_IDENTITY_SCHEMA } from "../../../contracts/generated/governance/demand/demand-identity.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA } from "../../../contracts/generated/governance/ledger/requirement-lineage.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
-import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
+import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
+import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
+import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import { computeDemandEventSourcingCommandDigest, DemandEventSourcingDecisionError, decideDemandEventSourcingCommand, parseDemandEventSourcingCommand, } from "../event-sourcing/demand-event-sourcing-decider.js";
-import { computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, parseDemandEventStreamCommit, planDemandEventStreamCommit, } from "../event-sourcing/demand-event-stream-commit.js";
-import { computeDemandAuthorityDigest, DemandAuthorityError, parseDemandAuthority, } from "../model/demand-authority.js";
-import { computeDemandIdentityDigest, DemandIdentityError, parseDemandIdentity, } from "../model/demand-identity.js";
+import { computeDemandEventSourcingCommandDigest, decideDemandEventSourcingCommand, parseDemandEventSourcingCommand, } from "../event-sourcing/demand-event-sourcing-decider.js";
+import { computeDemandEventStreamCommitDigest, parseDemandEventStreamCommit, planDemandEventStreamCommit, } from "../event-sourcing/demand-event-stream-commit.js";
+import { computeDemandAuthorityDigest, parseDemandAuthority, } from "../model/demand-authority.js";
+import { computeDemandIdentityDigest, parseDemandIdentity, } from "../model/demand-identity.js";
 import { demandFinalRootRef } from "../../../kernel/layout.js";
 import { demandPublicationStageRef } from "./demand-publication-paths.js";
 /**
@@ -30,7 +30,7 @@ import { demandPublicationStageRef } from "./demand-publication-paths.js";
  */
 const DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_ARTIFACT_KIND = "wakeflow-demand-event-sourcing-publication-transaction";
 const DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_SCHEMA_VERSION = 1;
-export class DemandEventSourcingPublicationTransactionError extends ModuleError {
+class DemandEventSourcingPublicationTransactionError extends ModuleError {
     static code = "wakeflow-demand-event-sourcing-publication-transaction";
 }
 const fail = failWith(DemandEventSourcingPublicationTransactionError);
@@ -45,127 +45,38 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_SOUR
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
-function parsePath(value, path) {
-    try {
-        return parsePortableResourcePath(value, path);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("path", path, error);
-        throw error;
-    }
-}
 function sameCommit(left, right) {
     return computeDemandEventStreamCommitDigest(left) === computeDemandEventStreamCommitDigest(right);
 }
 export function parseDemandEventSourcingPublicationTransaction(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$transaction");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
+    const json = parseJsonValue(value, "$transaction");
     const result = validateWire(json);
     if (!result.ok)
         fail("schema", result.path);
     const wire = result.value;
-    let demandId;
-    try {
-        demandId = parseWakeflowDurableIdOfKind(wire.demandId, "demand", "$/demandId");
+    const demandId = parseWakeflowDurableIdOfKind(wire.demandId, "demand", "$/demandId");
+    const requirementId = parseWakeflowDurableIdOfKind(wire.requirementId, "requirement", "$/requirementId");
+    // 嵌套记录各自的解析器说出失败；读出事务的模块翻译一次。
+    const identity = parseDemandIdentity(wire.identity);
+    const authority = parseDemandAuthority(wire.authority, identity, "$/authority");
+    const command = parseDemandEventSourcingCommand(wire.initialCommand);
+    if (command.commandType !== "publication.publish-demand") {
+        fail("command", "$/initialCommand/commandType");
     }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("identifier", "$/demandId", error);
-        }
-        throw error;
-    }
-    let requirementId;
-    try {
-        requirementId = parseWakeflowDurableIdOfKind(wire.requirementId, "requirement", "$/requirementId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError) {
-            fail("identifier", "$/requirementId", error);
-        }
-        throw error;
-    }
-    let identity;
-    try {
-        identity = parseDemandIdentity(wire.identity);
-    }
-    catch (error) {
-        if (error instanceof DemandIdentityError)
-            fail("identity", "$/identity", error);
-        throw error;
-    }
-    let authority;
-    try {
-        authority = parseDemandAuthority(wire.authority, identity);
-    }
-    catch (error) {
-        if (error instanceof DemandAuthorityError)
-            fail("authority", "$/authority", error);
-        throw error;
-    }
-    let initialCommand;
-    try {
-        const command = parseDemandEventSourcingCommand(wire.initialCommand);
-        if (command.commandType !== "publication.publish-demand") {
-            fail("command", "$/initialCommand/commandType");
-        }
-        initialCommand = command;
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingDecisionError) {
-            fail("command", "$/initialCommand", error);
-        }
-        throw error;
-    }
-    let initialCommit;
-    try {
-        initialCommit = parseDemandEventStreamCommit(wire.initialCommit);
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamCommitError) {
-            fail("commit", "$/initialCommit", error);
-        }
-        throw error;
-    }
-    const identityDigest = parseDigest(wire.identityDigest, "$/identityDigest");
-    const authorityDigest = parseDigest(wire.authorityDigest, "$/authorityDigest");
-    const initialCommandDigest = parseDigest(wire.initialCommandDigest, "$/initialCommandDigest");
-    const initialCommitDigest = parseDigest(wire.initialCommitDigest, "$/initialCommitDigest");
-    const expectedClaimStateDigest = parseDigest(wire.expectedClaimStateDigest, "$/expectedClaimStateDigest");
-    const stageRef = parsePath(wire.stageRef, "$/stageRef");
-    const finalRootRef = parsePath(wire.finalRootRef, "$/finalRootRef");
-    let recomputed;
-    try {
-        recomputed = planDemandEventStreamCommit(null, {
-            commitId: initialCommit.commitId,
-            commandDigest: initialCommandDigest,
-            events: decideDemandEventSourcingCommand(null, initialCommand),
-        });
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingDecisionError ||
-            error instanceof DemandEventStreamCommitError) {
-            fail("relation", "$transaction", error);
-        }
-        throw error;
-    }
+    const initialCommand = command;
+    const initialCommit = parseDemandEventStreamCommit(wire.initialCommit);
+    const identityDigest = parseSha256Digest(wire.identityDigest, "$/identityDigest");
+    const authorityDigest = parseSha256Digest(wire.authorityDigest, "$/authorityDigest");
+    const initialCommandDigest = parseSha256Digest(wire.initialCommandDigest, "$/initialCommandDigest");
+    const initialCommitDigest = parseSha256Digest(wire.initialCommitDigest, "$/initialCommitDigest");
+    const expectedClaimStateDigest = parseSha256Digest(wire.expectedClaimStateDigest, "$/expectedClaimStateDigest");
+    const stageRef = parsePortableResourcePath(wire.stageRef, "$/stageRef");
+    const finalRootRef = parsePortableResourcePath(wire.finalRootRef, "$/finalRootRef");
+    const recomputed = planDemandEventStreamCommit(null, {
+        commitId: initialCommit.commitId,
+        commandDigest: initialCommandDigest,
+        events: decideDemandEventSourcingCommand(null, initialCommand),
+    });
     if (identity.demandId !== demandId ||
         authority.demandId !== demandId ||
         identity.source.requirementId !== requirementId ||
@@ -205,56 +116,29 @@ export function parseDemandEventSourcingPublicationTransaction(value) {
 /** 从已经确认的发布输入生成不含可变阶段的完整恢复计划。 */
 export function createDemandEventSourcingPublicationTransaction(input) {
     const { identity, authority } = input;
-    let commitId;
-    try {
-        commitId = parseWakeflowDurableIdOfKind(input.commitId, "demand-event-commit", "$/commitId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("input", "$input", error);
-        throw error;
-    }
+    const commitId = parseWakeflowDurableIdOfKind(input.commitId, "demand-event-commit", "$input");
     const identityDigest = computeDemandIdentityDigest(identity);
     const authorityDigest = computeDemandAuthorityDigest(authority);
-    const expectedClaimStateDigest = parseDigest(input.expectedClaimStateDigest, "$/expectedClaimStateDigest");
-    let initialCommand;
-    try {
-        const parsed = parseDemandEventSourcingCommand({
-            commandType: "publication.publish-demand",
-            commandVersion: 1,
-            demandId: identity.demandId,
-            eventId: input.eventId,
-            recordedAt: input.recordedAt,
-            identityDigest,
-            authorityDigest,
-        });
-        if (parsed.commandType !== "publication.publish-demand") {
-            fail("command", "$initialCommand");
-        }
-        initialCommand = parsed;
+    const expectedClaimStateDigest = parseSha256Digest(input.expectedClaimStateDigest, "$/expectedClaimStateDigest");
+    const parsed = parseDemandEventSourcingCommand({
+        commandType: "publication.publish-demand",
+        commandVersion: 1,
+        demandId: identity.demandId,
+        eventId: input.eventId,
+        recordedAt: input.recordedAt,
+        identityDigest,
+        authorityDigest,
+    });
+    if (parsed.commandType !== "publication.publish-demand") {
+        fail("command", "$initialCommand");
     }
-    catch (error) {
-        if (error instanceof DemandEventSourcingDecisionError) {
-            fail("input", "$input", error);
-        }
-        throw error;
-    }
+    const initialCommand = parsed;
     const initialCommandDigest = computeDemandEventSourcingCommandDigest(initialCommand);
-    let initialCommit;
-    try {
-        initialCommit = planDemandEventStreamCommit(null, {
-            commitId,
-            commandDigest: initialCommandDigest,
-            events: decideDemandEventSourcingCommand(null, initialCommand),
-        });
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingDecisionError ||
-            error instanceof DemandEventStreamCommitError) {
-            fail("commit", "$initialCommit", error);
-        }
-        throw error;
-    }
+    const initialCommit = planDemandEventStreamCommit(null, {
+        commitId,
+        commandDigest: initialCommandDigest,
+        events: decideDemandEventSourcingCommand(null, initialCommand),
+    });
     return parseDemandEventSourcingPublicationTransaction({
         artifactKind: DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_ARTIFACT_KIND,
         schemaVersion: DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_SCHEMA_VERSION,
@@ -277,16 +161,7 @@ export function renderDemandEventSourcingPublicationTransaction(transaction) {
     return renderDeterministicJsonDocument(transaction, "$transaction");
 }
 export function parseDemandEventSourcingPublicationTransactionDocument(text) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(text, "$transaction");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", "$transaction", error);
-        }
-        throw error;
-    }
+    const json = parseDeterministicJsonDocument(text, "$transaction");
     const transaction = parseDemandEventSourcingPublicationTransaction(json);
     if (renderDemandEventSourcingPublicationTransaction(transaction) !== text) {
         fail("representation", "$transaction");

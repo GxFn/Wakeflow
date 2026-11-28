@@ -1,7 +1,8 @@
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { implementationReportAnchorResults, implementationReportOutsideInstructions, } from "../result/implementation-target-result-report.js";
 import { parseTargetResultOutsideInstructions, } from "../result/target-result-outside-instructions.js";
-import { parseTargetSessionPromptObservation, TargetSessionPromptObservationError, } from "../result/target-session-prompts.js";
+import { parseTargetSessionPromptObservation, } from "../result/target-session-prompts.js";
 /** 页面渲染器的版本：改渲染就加一，现存页面的标记随之失配，下一次刷新重写。 */
 const DEMAND_ARCHIVE_PAGE_VERSION = 2;
 // ---- 事实的整理 ----------------------------------------------------------------
@@ -640,7 +641,7 @@ export function demandArchiveSessionPromptsOf(events) {
             observations.set(resultId, parseTargetSessionPromptObservation(event.data.sessionPrompts));
         }
         catch (error) {
-            if (!(error instanceof TargetSessionPromptObservationError))
+            if (!(error instanceof ModuleError))
                 throw error;
         }
     }

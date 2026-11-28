@@ -14,7 +14,7 @@ import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import { createDemandEventSourcingSnapshotResourceDeclaration } from "../demand-resource-catalog.js";
-import { DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DemandEventSourcingPathError, demandEventSourcingSnapshotRef, parseDemandEventStreamCommitFileName, } from "./demand-event-sourcing-paths.js";
+import { DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, demandEventSourcingSnapshotRef, parseDemandEventStreamCommitFileName, } from "./demand-event-sourcing-paths.js";
 import { computeDemandEventSourcingSnapshotDigest, DemandEventSourcingSnapshotError, parseDemandEventSourcingSnapshotDocument, renderDemandEventSourcingSnapshot, } from "./demand-event-sourcing-snapshot.js";
 import { parseDemandEventCommitSequence, } from "../../../contracts/identity/demand-event-stream-position.js";
 import { DEMAND_FILE_EVENT_STORE_FILE_MODE } from "./demand-file-event-store.js";
@@ -147,9 +147,8 @@ export class DemandFileEventSnapshotStore {
                 parsed = parseDemandEventStreamCommitFileName(entry.name);
             }
             catch (error) {
-                if (error instanceof DemandEventSourcingPathError) {
+                if (error instanceof ModuleError)
                     fail("inventory", `$snapshots/${index}`, error);
-                }
                 throw error;
             }
             snapshotEntries.push(Object.freeze({
@@ -233,7 +232,7 @@ export class DemandFileEventSnapshotStore {
                 sequence = parseDemandEventStreamCommitFileName(entry.name).commitSequence;
             }
             catch (error) {
-                if (error instanceof DemandEventSourcingPathError)
+                if (error instanceof ModuleError)
                     continue;
                 throw error;
             }

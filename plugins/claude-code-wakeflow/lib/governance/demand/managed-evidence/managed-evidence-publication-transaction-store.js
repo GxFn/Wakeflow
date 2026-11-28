@@ -1,4 +1,3 @@
-import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile, } from "../../../foundation/filesystem/deterministic-json-file.js";
 import { createFileAtomically, DurableAtomicFileWriteError, } from "../../../foundation/filesystem/durable-atomic-file-write.js";
@@ -7,12 +6,11 @@ import { sameFileNodeSnapshot, } from "../../../foundation/filesystem/file-node-
 import { isPrivateFile } from "../../../foundation/filesystem/private-node-policy.js";
 import { RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
-import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
-import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
-import { computeManagedEvidencePublicationTransactionDigest, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_MAXIMUM_BYTES, ManagedEvidencePublicationTransactionError, parseManagedEvidencePublicationTransactionDocument, renderManagedEvidencePublicationTransaction, } from "./managed-evidence-publication-transaction.js";
+import { computeManagedEvidencePublicationTransactionDigest, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_MAXIMUM_BYTES, parseManagedEvidencePublicationTransactionDocument, renderManagedEvidencePublicationTransaction, } from "./managed-evidence-publication-transaction.js";
 import { createManagedEvidencePublicationTransactionResourceDeclaration } from "../../evidence/managed-evidence-resource-catalog.js";
 import { MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF } from "../../evidence/managed-evidence-resource-paths.js";
 /**
@@ -36,15 +34,7 @@ const ISSUED_STORED_TRANSACTIONS = new WeakSet();
 const TRANSACTION_MAXIMUM_BYTES = parseByteCount(MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_MAXIMUM_BYTES);
 function admitMutation(transaction, recipe) {
     const declaration = createManagedEvidencePublicationTransactionResourceDeclaration(transaction.manifest.demandId);
-    try {
-        admitWakeflowResourceOperation(declaration.processing, recipe);
-    }
-    catch (error) {
-        if (error instanceof WakeflowResourceProcessingContractError) {
-            fail("operation-failure", "$catalog", error);
-        }
-        throw error;
-    }
+    admitWakeflowResourceOperation(declaration.processing, recipe);
 }
 async function journalNodeOrNull(root) {
     try {
@@ -57,6 +47,7 @@ async function journalNodeOrNull(root) {
         throw error;
     }
 }
+/** 稳定读取的失败归类；读出的字节不是严格文本或确定性文档时原样上抛，由读 journal 的一方报成自己的原因。 */
 function mapReadError(error) {
     if (error instanceof StableFileReadError) {
         if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
@@ -64,9 +55,6 @@ function mapReadError(error) {
         }
         if (error.reason === "too-large")
             fail("capacity", "$transaction");
-        fail("conflict", "$transaction");
-    }
-    if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
         fail("conflict", "$transaction");
     }
     throw error;
@@ -85,16 +73,7 @@ async function readStoredAtNode(root, expectedNode, signal) {
     catch (error) {
         mapReadError(error);
     }
-    let transaction;
-    try {
-        transaction = parseManagedEvidencePublicationTransactionDocument(source.text);
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidencePublicationTransactionError) {
-            fail("conflict", "$transaction", error);
-        }
-        throw error;
-    }
+    const transaction = parseManagedEvidencePublicationTransactionDocument(source.text);
     const stored = Object.freeze({
         transaction,
         transactionDigest: computeManagedEvidencePublicationTransactionDigest(transaction),
@@ -161,13 +140,12 @@ export async function createManagedEvidencePublicationTransactionJournal(root, t
     }
     let stored;
     try {
-        // journal已经提交后不再让取消遮蔽readback；失败统一要求显式恢复。
+        // journal已经提交后不再让取消遮蔽readback；失败（本Store的，或它下面任何模块的）统一要求显式恢复。
         stored = await readStoredAtNode(root, publication.node, undefined);
     }
     catch (error) {
-        if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
+        if (error instanceof ModuleError)
             fail("recovery-required", "$transaction", error);
-        }
         throw error;
     }
     if (!sameTransaction(stored.transaction, transaction)) {
@@ -179,20 +157,6 @@ export async function createManagedEvidencePublicationTransactionJournal(root, t
 function assertStoredCapability(stored) {
     if (!ISSUED_STORED_TRANSACTIONS.has(stored))
         fail("input", "$stored");
-}
-/** 退役之前按原节点重读日志：根作用域原样抛，其余读不出都是与当前状态冲突；中止原样上抛。 */
-async function readCurrentForRetirement(root, node, signal) {
-    try {
-        return await readStoredAtNode(root, node, signal);
-    }
-    catch (error) {
-        if (error instanceof ManagedEvidencePublicationTransactionStoreError) {
-            if (error.reason === "root-scope")
-                throw error;
-            fail("conflict", "$transaction", error);
-        }
-        throw error;
-    }
 }
 /** 按节点精确删除日志文件；删不掉而又不是中止或根作用域的，一律需要恢复。 */
 async function unlinkJournalExactly(root, expectedNode, signal) {
@@ -216,7 +180,8 @@ export async function retireManagedEvidencePublicationTransactionJournal(root, s
     assertStoredCapability(storedValue);
     throwIfAborted(options.signal);
     admitMutation(storedValue.transaction, "exact-retire");
-    const current = await readCurrentForRetirement(root, storedValue.source.node, options.signal);
+    // 退役之前按原节点重读日志；读不出的原因原样上抛，由 Settlement 报成 journal。
+    const current = await readStoredAtNode(root, storedValue.source.node, options.signal);
     if (current.transactionDigest !== storedValue.transactionDigest ||
         !sameFileNodeSnapshot(current.source.node, storedValue.source.node) ||
         !sameTransaction(current.transaction, storedValue.transaction)) {

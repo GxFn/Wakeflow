@@ -1,7 +1,7 @@
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { computeDemandAggregateStateDigest, } from "../model/demand-aggregate-state.js";
 import { encodeCurrentDemandEventVersion } from "./demand-event-sourcing-event-version-codec.js";
-import { computeDemandEventSourcingPersistedEventEnvelopeDigest, DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND, DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION, DemandEventSourcingPersistedEventEnvelopeError, parseDemandEventSourcingPersistedEventEnvelope, } from "./demand-event-sourcing-persisted-event-envelope.js";
+import { computeDemandEventSourcingPersistedEventEnvelopeDigest, DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND, DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION, parseDemandEventSourcingPersistedEventEnvelope, } from "./demand-event-sourcing-persisted-event-envelope.js";
 import { DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION } from "./demand-event-sourcing-state-version.js";
 /**
  * Demand 事件溯源持久化事件的兼容门面和当前版本写入器。
@@ -12,32 +12,16 @@ import { DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION } from "./demand-even
  */
 const DEMAND_EVENT_SOURCING_STORED_EVENT_ARTIFACT_KIND = DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND;
 const DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA_VERSION = DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION;
-export class DemandEventSourcingStoredEventError extends ModuleError {
+class DemandEventSourcingStoredEventError extends ModuleError {
     static code = "wakeflow-demand-event-sourcing-stored-event";
 }
 const fail = failWith(DemandEventSourcingStoredEventError);
-function mapEnvelopeError(error) {
-    if (error.reason === "json")
-        fail("json", error.path);
-    if (error.reason === "revision")
-        fail("revision", error.path);
-    if (error.reason === "digest")
-        fail("digest", error.path);
-    if (error.reason === "state-version")
-        fail("state-version", error.path);
-    fail("schema", error.path);
-}
-/** 只解析跨版本稳定的事件封装；载荷由事件升版注册表延迟解释。 */
-export function parseDemandEventSourcingStoredEvent(value) {
-    try {
-        return parseDemandEventSourcingPersistedEventEnvelope(value);
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingPersistedEventEnvelopeError) {
-            mapEnvelopeError(error);
-        }
-        throw error;
-    }
+/**
+ * 只解析跨版本稳定的事件封装；载荷由事件升版注册表延迟解释。`errorPath` 是事件在外层记录里的位置，
+ * 封装的拒绝位置接在它后面。
+ */
+export function parseDemandEventSourcingStoredEvent(value, errorPath) {
+    return parseDemandEventSourcingPersistedEventEnvelope(value, errorPath);
 }
 /** 根据当前事件和已经演进的状态编码最新持久化事件封装。 */
 export function createDemandEventSourcingStoredEvent(event, streamRevision, state) {

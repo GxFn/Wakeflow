@@ -1,6 +1,6 @@
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 function reviewText(value, path, fail, maximum = 8192) {
@@ -13,36 +13,6 @@ function reviewText(value, path, fail, maximum = 8192) {
         fail("text", path);
     }
     return value;
-}
-function reviewDigest(value, path, fail) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path);
-        throw error;
-    }
-}
-function reviewId(value, kind, path, fail) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path);
-        throw error;
-    }
-}
-function reviewInstant(value, path, fail) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", path);
-        throw error;
-    }
 }
 /** 把 Schema 已校验的升级内容冻结为领域值；备选方案至少一个（Schema 上限 4）。 */
 export function normalizeControllerReviewEscalation(wire, path, fail) {
@@ -57,13 +27,13 @@ export function normalizeControllerReviewEscalation(wire, path, fail) {
     return Object.freeze({
         issue: reviewText(wire.issue, `${path}/issue`, fail),
         requirementRefs: Object.freeze(wire.requirementRefs.map((reference, index) => Object.freeze({
-            recordDigest: reviewDigest(reference.recordDigest, `${path}/requirementRefs/${index}/recordDigest`, fail),
+            recordDigest: parseSha256Digest(reference.recordDigest, `${path}/requirementRefs/${index}/recordDigest`),
             sectionAnchor: reference.sectionAnchor,
         }))),
         evidence: Object.freeze(wire.evidence.map((entry, index) => Object.freeze({
             kind: entry.kind,
             id: entry.id,
-            digest: reviewDigest(entry.digest, `${path}/evidence/${index}/digest`, fail),
+            digest: parseSha256Digest(entry.digest, `${path}/evidence/${index}/digest`),
         }))),
         options: admittedOptions,
         recommendation: reviewText(wire.recommendation, `${path}/recommendation`, fail, 4096),
@@ -71,31 +41,31 @@ export function normalizeControllerReviewEscalation(wire, path, fail) {
 }
 export function normalizeControllerReviewResumption(wire, path, fail) {
     return Object.freeze({
-        previousDecisionId: reviewId(wire.previousDecisionId, "target-review-decision", `${path}/previousDecisionId`, fail),
+        previousDecisionId: parseWakeflowDurableIdOfKind(wire.previousDecisionId, "target-review-decision", `${path}/previousDecisionId`),
         basis: wire.basis.kind === "condition-cleared"
             ? Object.freeze({ kind: "condition-cleared" })
             : Object.freeze({
                 kind: "decision-recorded",
-                escalationEventId: reviewId(wire.basis.escalationEventId, "demand-event", `${path}/basis/escalationEventId`, fail),
+                escalationEventId: parseWakeflowDurableIdOfKind(wire.basis.escalationEventId, "demand-event", `${path}/basis/escalationEventId`),
             }),
         summary: reviewText(wire.summary, `${path}/summary`, fail),
     });
 }
-export function normalizeControllerReviewCallbackLanding(wire, path, fail) {
+export function normalizeControllerReviewCallbackLanding(wire, path) {
     if (wire === null)
         return null;
     return Object.freeze({
         recordId: wire.recordId,
-        landedAt: reviewInstant(wire.landedAt, `${path}/landedAt`, fail),
+        landedAt: parseUtcInstant(wire.landedAt, `${path}/landedAt`),
     });
 }
-export function normalizeControllerReviewTargetCompletion(wire, path, fail) {
+export function normalizeControllerReviewTargetCompletion(wire, path) {
     if (wire === null)
         return null;
     return Object.freeze({
         recordId: wire.recordId,
         event: wire.event,
-        observedAt: reviewInstant(wire.observedAt, `${path}/observedAt`, fail),
+        observedAt: parseUtcInstant(wire.observedAt, `${path}/observedAt`),
     });
 }
 export function normalizeControllerTestReviewEscalation(wire, path, fail) {
@@ -119,7 +89,7 @@ export function normalizeControllerTestReviewEscalation(wire, path, fail) {
             fail("text", `${targetPath}/failedStepIds`);
         const failedStepIds = Object.freeze([firstStep, ...otherSteps]);
         return Object.freeze({
-            targetTaskId: reviewId(target.targetTaskId, "target-task", `${targetPath}/targetTaskId`, fail),
+            targetTaskId: parseWakeflowDurableIdOfKind(target.targetTaskId, "target-task", `${targetPath}/targetTaskId`),
             failedStepIds,
             correctionObjective: reviewText(target.correctionObjective, `${targetPath}/correctionObjective`, fail),
         });

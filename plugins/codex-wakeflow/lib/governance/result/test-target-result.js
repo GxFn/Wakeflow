@@ -1,30 +1,20 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { assertDeliveryEnvelopeMatchesTaskPackage, DeliveryEnvelopeError, parseDeliveryEnvelope, } from "../delivery/delivery-envelope.js";
-import { parseTaskPackage, TaskPackageError, } from "../tasking/task-package.js";
-import { assertTestExecutionAttemptMatchesPackage, TestExecutionAttemptError, } from "../testing/test-execution-attempt.js";
-import { assertDeliveryBindingFollowsEnvelope, ImplementationTargetResultError, } from "./implementation-target-result.js";
-import { parseTargetResult, TargetResultError, targetResultIdentityForClaim, } from "./target-result.js";
-import { parseTestTargetResultReport, TestTargetResultReportError, } from "./test-target-result-report.js";
-const ERROR_MESSAGES = {
-    "task-package": "Test Target Result requires a valid Test TaskPackage.",
-    envelope: "Test Target Result requires a valid test Delivery Envelope.",
-    delivery: "Test Target Result requires an accepted or indeterminate delivery generation.",
-    report: "Test Target Result requires a valid Test Report.",
-    relation: "Test Target Result sources are inconsistent.",
-};
-/** Test Result来源闭合失败时的稳定错误。 */
-export class TestTargetResultError extends Error {
-    name = "TestTargetResultError";
-    code = "wakeflow-test-target-result";
-    reason;
-    constructor(reason) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-    }
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { assertDeliveryEnvelopeMatchesTaskPackage, parseDeliveryEnvelope, } from "../delivery/delivery-envelope.js";
+import { parseTaskPackage } from "../tasking/task-package.js";
+import { assertTestExecutionAttemptMatchesPackage } from "../testing/test-execution-attempt.js";
+import { assertDeliveryBindingFollowsEnvelope } from "./implementation-target-result.js";
+import { parseTargetResult, targetResultIdentityForClaim, } from "./target-result.js";
+import { parseTestTargetResultReport, } from "./test-target-result-report.js";
+/**
+ * Test Result来源闭合失败时的稳定错误。位置一般是来源的名字（`$taskPackage`、`$envelope`、`$result`）；
+ * 来源自己解析不过时，抛出的是来源模块自己的错误。只有报告与测试合同对不上的 `relation` 用报告内的位置
+ * （`$/steps/1/stepId`）：那是目标写的报告错了，结果评审把它报成请求里那个成员的 `invalid-request/report`。
+ */
+export class TestTargetResultError extends ModuleError {
+    static code = "wakeflow-test-target-result";
 }
-function fail(reason) {
-    throw new TestTargetResultError(reason);
-}
+const fail = failWith(TestTargetResultError);
 /**
  * Report 的每一步都属于合同并落在本次尝试的范围内（重跑可只跑失败子集）；
  * `completed` 必须覆盖范围内的每个 stepId 恰一次。
@@ -35,70 +25,32 @@ function assertReportMatchesContract(report, taskPackage, scope) {
         ? new Set(taskPackage.testContract.steps.map((step) => step.stepId))
         : new Set(scope);
     const seen = new Set();
-    for (const step of report.steps) {
-        if (!scopedIds.has(step.stepId) || seen.has(step.stepId))
-            fail("relation");
+    for (const [index, step] of report.steps.entries()) {
+        if (!scopedIds.has(step.stepId) || seen.has(step.stepId)) {
+            fail("relation", `$/steps/${index}/stepId`);
+        }
         seen.add(step.stepId);
     }
     if (report.outcome === "completed" && seen.size !== scopedIds.size) {
-        fail("relation");
+        fail("relation", "$/steps");
     }
 }
 /** 测试结果依据的任务包与信封：都是测试类型，信封对得上任务包，信封里的尝试也对得上任务包。 */
 function parseTestPackageAndEnvelope(input) {
-    let taskPackage;
-    let envelope;
-    try {
-        taskPackage = parseTaskPackage(input.taskPackage);
-    }
-    catch (error) {
-        if (error instanceof TaskPackageError)
-            fail("task-package");
-        throw error;
-    }
+    const taskPackage = parseTaskPackage(input.taskPackage);
     if (taskPackage.workType !== "test")
-        fail("task-package");
-    try {
-        envelope = parseDeliveryEnvelope(input.envelope);
-        assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
-    }
-    catch (error) {
-        if (error instanceof DeliveryEnvelopeError)
-            fail("envelope");
-        throw error;
-    }
+        fail("task-package", "$taskPackage");
+    const envelope = parseDeliveryEnvelope(input.envelope);
+    assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
     if (envelope.workType !== "test")
-        fail("envelope");
-    try {
-        assertTestExecutionAttemptMatchesPackage(envelope.attempt, taskPackage);
-    }
-    catch (error) {
-        if (error instanceof TestExecutionAttemptError)
-            fail("envelope");
-        throw error;
-    }
+        fail("envelope", "$envelope");
+    assertTestExecutionAttemptMatchesPackage(envelope.attempt, taskPackage);
     return { taskPackage, envelope };
 }
 export function createTestTargetResult(input) {
     const { taskPackage, envelope } = parseTestPackageAndEnvelope(input);
-    let report;
-    try {
-        report = parseTestTargetResultReport(input.report);
-    }
-    catch (error) {
-        if (error instanceof TestTargetResultReportError)
-            fail("report");
-        throw error;
-    }
-    try {
-        assertDeliveryBindingFollowsEnvelope(envelope, input.delivery);
-    }
-    catch (error) {
-        if (error instanceof ImplementationTargetResultError && error.reason === "delivery") {
-            fail("delivery");
-        }
-        throw error;
-    }
+    const report = parseTestTargetResultReport(input.report);
+    assertDeliveryBindingFollowsEnvelope(envelope, input.delivery);
     const attempt = envelope.attempt;
     const stepIds = attempt.mode === "rerun" ? attempt.rerunSource.stepIds : null;
     assertReportMatchesContract(report, taskPackage, stepIds);
@@ -135,19 +87,11 @@ export function createTestTargetResult(input) {
         }),
         report,
     };
-    let result;
-    try {
-        result = parseTargetResult({
-            ...basis,
-            resultDigest: computeCanonicalJsonSha256Digest(basis),
-        });
-    }
-    catch (error) {
-        if (error instanceof TargetResultError)
-            fail("relation");
-        throw error;
-    }
+    const result = parseTargetResult({
+        ...basis,
+        resultDigest: computeCanonicalJsonSha256Digest(basis),
+    });
     if (result.workType !== "test")
-        fail("relation");
+        fail("relation", "$result");
     return result;
 }

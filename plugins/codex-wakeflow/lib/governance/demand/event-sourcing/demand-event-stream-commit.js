@@ -3,21 +3,21 @@ import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foun
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-stored-event.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_STREAM_COMMIT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-stream-commit.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
-import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parsePlainRecord, } from "../../../foundation/data/passive-own-data.js";
+import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
+import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
+import { parseJsonValue } from "../../../foundation/data/json-value.js";
+import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { computeDemandAggregateStateDigest, } from "../model/demand-aggregate-state.js";
 import { parseDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
-import { DemandEventSourcingDecisionError, evolveDemandEventSourcingState, } from "./demand-event-sourcing-decider.js";
-import { assertSupportedDemandEventSourcingStateModelVersion, DemandEventSourcingStateVersionError, } from "./demand-event-sourcing-state-version.js";
-import { computeDemandEventSourcingStoredEventDigest, createDemandEventSourcingStoredEvent, DemandEventSourcingStoredEventError, parseDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-stored-event.js";
-import { DemandEventSourcingUpcasterError, upcastDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-upcaster.js";
-import { DemandEventStreamPositionError, parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "../../../contracts/identity/demand-event-stream-position.js";
+import { evolveDemandEventSourcingState } from "./demand-event-sourcing-decider.js";
+import { assertSupportedDemandEventSourcingStateModelVersion } from "./demand-event-sourcing-state-version.js";
+import { computeDemandEventSourcingStoredEventDigest, createDemandEventSourcingStoredEvent, parseDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-stored-event.js";
+import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
+import { parseDemandEventCommitSequence, parseDemandEventStreamRevision, } from "../../../contracts/identity/demand-event-stream-position.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：一次原子追加产生的不可变提交记录。
  *
@@ -38,15 +38,7 @@ const WRITER_VERSION_MAXIMUM_LENGTH = 64;
 export function parseDemandEventStreamCommitWriter(value, path = "$writer") {
     if (value === undefined || value === null)
         return null;
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", path, error);
-        throw error;
-    }
+    const record = parsePlainRecord(value, path);
     const keys = Object.keys(record).sort();
     if (keys.length !== 2 ||
         keys[0] !== "manifestDigest" ||
@@ -58,22 +50,14 @@ export function parseDemandEventStreamCommitWriter(value, path = "$writer") {
     }
     return Object.freeze({
         version: record.version,
-        manifestDigest: parseDigest(record.manifestDigest, `${path}/manifestDigest`),
+        manifestDigest: parseSha256Digest(record.manifestDigest, `${path}/manifestDigest`),
     });
 }
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
 function parseIdempotency(value, path) {
     if (value === undefined)
         return undefined;
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("input", path, error);
-        throw error;
-    }
+    const record = parsePlainRecord(value, path);
     const keys = Object.keys(record).sort();
     if (keys.length !== 2 ||
         keys[0] !== "key" ||
@@ -84,7 +68,7 @@ function parseIdempotency(value, path) {
     }
     return Object.freeze({
         key: record.key,
-        requestDigest: parseDigest(record.requestDigest, `${path}/requestDigest`),
+        requestDigest: parseSha256Digest(record.requestDigest, `${path}/requestDigest`),
     });
 }
 export class DemandEventStreamCommitError extends ModuleError {
@@ -97,53 +81,15 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_STRE
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
 const ISSUED_PREPARED_COMMITS = new WeakSet();
-function parseDigest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
 function parseExpectedRevision(value, path) {
     if (!Number.isSafeInteger(value) || value < 0) {
         fail("position", path);
     }
     return value;
 }
-function parseCommitId(value, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "demand-event-commit", path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
-}
-function parseDemandId(value, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, "demand", path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
-}
 /** 只验证提交记录自身的结构和序列关系，不替代归约器语义验证。 */
 export function parseDemandEventStreamCommit(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$commit");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
+    const json = parseJsonValue(value, "$commit");
     const result = validateWire(json);
     if (!result.ok)
         fail("schema", result.path);
@@ -152,36 +98,16 @@ export function parseDemandEventStreamCommit(value) {
     if (expectedStreamRevision > Number.MAX_SAFE_INTEGER - wire.events.length) {
         fail("position", "$/expectedStreamRevision");
     }
-    let commitSequence;
-    let firstStreamRevision;
-    let lastStreamRevision;
-    try {
-        commitSequence = parseDemandEventCommitSequence(wire.commitSequence, "$/commitSequence");
-        firstStreamRevision = parseDemandEventStreamRevision(wire.firstStreamRevision, "$/firstStreamRevision");
-        lastStreamRevision = parseDemandEventStreamRevision(wire.lastStreamRevision, "$/lastStreamRevision");
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamPositionError) {
-            fail("position", error.path, error);
-        }
-        throw error;
-    }
-    const demandId = parseDemandId(wire.demandId, "$/demandId");
+    const commitSequence = parseDemandEventCommitSequence(wire.commitSequence, "$/commitSequence");
+    const firstStreamRevision = parseDemandEventStreamRevision(wire.firstStreamRevision, "$/firstStreamRevision");
+    const lastStreamRevision = parseDemandEventStreamRevision(wire.lastStreamRevision, "$/lastStreamRevision");
+    const demandId = parseWakeflowDurableIdOfKind(wire.demandId, "demand", "$/demandId");
     const idempotency = parseIdempotency(wire.idempotency, "$/idempotency");
     const writer = parseDemandEventStreamCommitWriter(wire.writer, "$/writer");
     const events = [];
     const eventIds = new Set();
     for (const [index, eventValue] of wire.events.entries()) {
-        let event;
-        try {
-            event = parseDemandEventSourcingStoredEvent(eventValue);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingStoredEventError) {
-                fail("event", `$/events/${index}`, error);
-            }
-            throw error;
-        }
+        const event = parseDemandEventSourcingStoredEvent(eventValue, `$/events/${index}`);
         if (event.demandId !== demandId ||
             event.streamRevision !== firstStreamRevision + index ||
             eventIds.has(event.eventId)) {
@@ -204,16 +130,16 @@ export function parseDemandEventStreamCommit(value) {
     return Object.freeze({
         artifactKind: DEMAND_EVENT_STREAM_COMMIT_ARTIFACT_KIND,
         schemaVersion: DEMAND_EVENT_STREAM_COMMIT_SCHEMA_VERSION,
-        commitId: parseCommitId(wire.commitId, "$/commitId"),
+        commitId: parseWakeflowDurableIdOfKind(wire.commitId, "demand-event-commit", "$/commitId"),
         demandId,
         commitSequence,
-        commandDigest: parseDigest(wire.commandDigest, "$/commandDigest"),
+        commandDigest: parseSha256Digest(wire.commandDigest, "$/commandDigest"),
         expectedStreamRevision,
         firstStreamRevision,
         lastStreamRevision,
         previousCommitDigest: wire.previousCommitDigest === null
             ? null
-            : parseDigest(wire.previousCommitDigest, "$/previousCommitDigest"),
+            : parseSha256Digest(wire.previousCommitDigest, "$/previousCommitDigest"),
         events: Object.freeze(frozenEvents),
         ...(idempotency === undefined ? {} : { idempotency }),
         ...(writer === null ? {} : { writer }),
@@ -223,16 +149,7 @@ export function renderDemandEventStreamCommit(commit) {
     return renderDeterministicJsonDocument(commit, "$commit");
 }
 export function parseDemandEventStreamCommitDocument(text) {
-    let json;
-    try {
-        json = parseDeterministicJsonDocument(text, "$commit");
-    }
-    catch (error) {
-        if (error instanceof DeterministicJsonDocumentError) {
-            fail("representation", "$commit", error);
-        }
-        throw error;
-    }
+    const json = parseDeterministicJsonDocument(text, "$commit");
     const commit = parseDemandEventStreamCommit(json);
     if (renderDemandEventStreamCommit(commit) !== text) {
         fail("representation", "$commit");
@@ -306,39 +223,10 @@ export function applyDemandEventStreamCommit(current, commit) {
     let state = current?.state ?? null;
     let lastEvent;
     for (const [index, storedEvent] of commit.events.entries()) {
-        try {
-            assertSupportedDemandEventSourcingStateModelVersion(storedEvent.resultingStateModelVersion, `$/events/${index}/resultingStateModelVersion`);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingStateVersionError) {
-                fail("state-version", `$/events/${index}/resultingStateModelVersion`, error);
-            }
-            throw error;
-        }
-        let currentEvent;
-        try {
-            currentEvent = upcastDemandEventSourcingStoredEvent(storedEvent);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingUpcasterError) {
-                if (error.reason === "unsupported-version" || error.reason === "unsupported-event-type") {
-                    fail("event-version", `$/events/${index}/eventVersion`, error);
-                }
-                fail("event", `$/events/${index}`, error);
-            }
-            throw error;
-        }
+        assertSupportedDemandEventSourcingStateModelVersion(storedEvent.resultingStateModelVersion, `$/events/${index}/resultingStateModelVersion`);
+        const currentEvent = upcastDemandEventSourcingStoredEvent(storedEvent);
         assertEventCommitBoundary(currentEvent, commit.expectedStreamRevision, `$/events/${index}`);
-        let next;
-        try {
-            next = evolveDemandEventSourcingState(state, currentEvent);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingDecisionError) {
-                fail("transition", `$/events/${index}`, error);
-            }
-            throw error;
-        }
+        const next = evolveDemandEventSourcingState(state, currentEvent);
         if (storedEvent.streamRevision !== commit.firstStreamRevision + index ||
             storedEvent.resultingStateDigest !== computeDemandAggregateStateDigest(next)) {
             fail("transition", `$/events/${index}`);
@@ -396,16 +284,7 @@ function buildDemandEventStreamCommit(current, input) {
     const storedEvents = [];
     for (const [index, event] of input.events.entries()) {
         assertEventCommitBoundary(event, expectedStreamRevision, `$/events/${index}`);
-        let next;
-        try {
-            next = evolveDemandEventSourcingState(state, event);
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingDecisionError) {
-                fail("transition", `$/events/${index}`, error);
-            }
-            throw error;
-        }
+        const next = evolveDemandEventSourcingState(state, event);
         storedEvents.push(createDemandEventSourcingStoredEvent(event, expectedStreamRevision + index + 1, next));
         state = next;
     }

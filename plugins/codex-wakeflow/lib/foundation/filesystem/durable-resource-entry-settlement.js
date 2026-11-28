@@ -1,28 +1,12 @@
+import { failWith, ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { sameFileNodeIdentity } from "./file-node-snapshot.js";
 import { parsePortableResourcePath } from "./portable-resource-path.js";
 import { RootedResourceParentHandle, RootedResourceParentHandleError, } from "./rooted-resource-parent-handle.js";
-const ERROR_MESSAGES = {
-    input: "Durable resource entry settlement input is invalid.",
-    "parent-open-failure": "Durable resource entry settlement could not open the parent directory.",
-    "inspection-failure": "Durable resource entry settlement could not inspect its target.",
-    "observation-changed": "The resource entry is no longer what the caller observed.",
-    "durability-failure": "Durable resource entry settlement could not sync the parent directory.",
-    "close-failure": "Durable resource entry settlement could not close the parent directory.",
-};
-export class DurableResourceEntrySettlementError extends Error {
-    name = "DurableResourceEntrySettlementError";
-    reason;
-    path;
-    constructor(reason, path, cause) {
-        super(ERROR_MESSAGES[reason], cause === undefined ? undefined : { cause });
-        this.reason = reason;
-        this.path = path;
-    }
+export class DurableResourceEntrySettlementError extends ModuleError {
+    static code = "wakeflow-durable-resource-entry-settlement";
 }
-function fail(reason, path, cause) {
-    throw new DurableResourceEntrySettlementError(reason, path, cause);
-}
+const fail = failWith(DurableResourceEntrySettlementError);
 /**
  * 选项缺省值；`expectedNode` 只对 `present` 有意义——两个参数之间的这层关系留在运行时核对
  * （签名被别的层调用，第一步不收紧它）。
@@ -118,7 +102,9 @@ export async function settleObservedResourceEntry(root, resourcePath, observed, 
         await parent.close();
     }
     catch (error) {
-        failure ??= new DurableResourceEntrySettlementError("close-failure", parsed.errorPath, error);
+        failure ??= new DurableResourceEntrySettlementError("close-failure", parsed.errorPath, {
+            cause: error,
+        });
     }
     if (failure !== undefined)
         throw failure;

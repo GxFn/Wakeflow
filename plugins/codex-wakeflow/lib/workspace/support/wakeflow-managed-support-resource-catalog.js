@@ -1,7 +1,7 @@
 import { buildWakeflowConfigIndexes, computeWakeflowConfigDigest, } from "../../configuration/wakeflow-config.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { parseWakeflowWorkspaceResourceDeclaration, WakeflowWorkspaceResourceDeclarationError, } from "../../kernel/workspace-resource-declaration.js";
+import { parseWakeflowWorkspaceResourceDeclaration, } from "../../kernel/workspace-resource-declaration.js";
 /**
  * Wakeflow Workspace / Support：Config topology 驱动的受管 Support 资源目录。
  *
@@ -23,15 +23,7 @@ class WakeflowManagedSupportResourceCatalogError extends ModuleError {
 const fail = failWith(WakeflowManagedSupportResourceCatalogError);
 /** 声明模型只由声明 codec 的 parse 构造（本目录拼出的字面量经它变成带类型路径的冻结模型）。 */
 function declaration(value) {
-    try {
-        return parseWakeflowWorkspaceResourceDeclaration(value);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceResourceDeclarationError) {
-            fail("declaration", error.path, error);
-        }
-        throw error;
-    }
+    return parseWakeflowWorkspaceResourceDeclaration(value);
 }
 /** 每个角色在自己的 surface 根下拥有的 scaffold 目录；内容归角色，Wakeflow 只保证目录存在。 */
 const WAKEFLOW_MANAGED_SUPPORT_SCAFFOLD_DIRECTORIES = Object.freeze({

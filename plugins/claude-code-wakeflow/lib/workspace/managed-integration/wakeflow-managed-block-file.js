@@ -106,6 +106,8 @@ async function inspectParsed(root, request, expectedUserId) {
         });
     }
     catch (error) {
+        if (error instanceof WakeflowManagedTextEnvelopeError)
+            fail("envelope", "$source", error);
         if (error instanceof WakeflowManagedTextAuthorityTransitionError) {
             if (error.reason === "unadmitted-source")
                 fail("unknown-managed-body", "$source", error);

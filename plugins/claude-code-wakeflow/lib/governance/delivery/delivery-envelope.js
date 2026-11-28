@@ -7,25 +7,25 @@ import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contrac
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA } from "../../contracts/generated/workspace/window-host-binding.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
-import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { parseDenseArray, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { computePromptDigest, DELIVERY_PROMPT_MAXIMUM_CHARACTERS, } from "../../kernel/prompt-digest.js";
-import { parseWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
+import { parseWakeflowWindowHostBindingId, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { WAKEFLOW_HOST_IDS } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
-import { computeTaskPackageDigest, parseTaskPackage, TaskPackageError, } from "../tasking/task-package.js";
+import { computeTaskPackageDigest, parseTaskPackage } from "../tasking/task-package.js";
 import { taskPackageProjectionRef } from "../tasking/task-package-projection-paths.js";
-import { parseTestExecutionAttempt, TestExecutionAttemptError, } from "../testing/test-execution-attempt.js";
+import { parseTestExecutionAttempt, } from "../testing/test-execution-attempt.js";
 /** 投递信封准入、创建或来源闭合失败时的稳定错误。 */
-export class DeliveryEnvelopeError extends ModuleError {
+class DeliveryEnvelopeError extends ModuleError {
     static code = "wakeflow-delivery-envelope";
 }
 const fail = failWith(DeliveryEnvelopeError);
@@ -50,25 +50,10 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_ENVELOPE
     WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
 ]);
 function parseId(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function exactRecord(value, fields, path) {
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError)
-            fail("rework", path, error);
-        throw error;
-    }
+    const record = parsePlainRecord(value, path);
     const keys = Object.keys(record).sort();
     const expected = [...fields].sort();
     if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
@@ -98,16 +83,7 @@ function parseTargetDeliveryReworkContext(value, path = "$rework") {
     const record = exactRecord(value, ["decision", "previousResult", "rationaleSummary", "requiredCorrections"], path);
     const decision = exactRecord(record.decision, ["targetReviewDecisionId", "decisionDigest"], `${path}/decision`);
     const previousResult = exactRecord(record.previousResult, ["targetResultId", "resultDigest"], `${path}/previousResult`);
-    let correctionValues;
-    try {
-        correctionValues = parseDenseArray(record.requiredCorrections, 32, `${path}/requiredCorrections`);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            fail("rework", `${path}/requiredCorrections`, error);
-        }
-        throw error;
-    }
+    const correctionValues = parseDenseArray(record.requiredCorrections, 32, `${path}/requiredCorrections`);
     if (correctionValues.length === 0) {
         fail("rework", `${path}/requiredCorrections`);
     }
@@ -173,16 +149,7 @@ export function projectTargetDeliveryReworkContext(input) {
     });
 }
 function remediationRecord(value, fields, path) {
-    let record;
-    try {
-        record = parsePlainRecord(value, path);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            fail("product-defect-remediation", path, error);
-        }
-        throw error;
-    }
+    const record = parsePlainRecord(value, path);
     const keys = Object.keys(record).sort();
     const expected = [...fields].sort();
     if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
@@ -222,16 +189,7 @@ function parseTargetDeliveryProductDefectRemediationContext(value, path = "$prod
     const authorization = remediationRecord(record.authorization, ["productDefectRemediationId", "authorizationDigest"], `${path}/authorization`);
     const testReviewDecision = remediationRecord(record.testReviewDecision, ["targetReviewDecisionId", "decisionDigest"], `${path}/testReviewDecision`);
     const previousResult = remediationRecord(record.previousResult, ["targetResultId", "resultDigest"], `${path}/previousResult`);
-    let correctionValues;
-    try {
-        correctionValues = parseDenseArray(record.requiredCorrections, 20, `${path}/requiredCorrections`);
-    }
-    catch (error) {
-        if (error instanceof PassiveOwnDataError) {
-            fail("product-defect-remediation", `${path}/requiredCorrections`, error);
-        }
-        throw error;
-    }
+    const correctionValues = parseDenseArray(record.requiredCorrections, 20, `${path}/requiredCorrections`);
     if (correctionValues.length === 0) {
         fail("product-defect-remediation", `${path}/requiredCorrections`);
     }
@@ -295,26 +253,11 @@ export function projectTargetDeliveryProductDefectRemediationContext(input) {
     });
 }
 function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
+    return parseSha256Digest(value, path);
 }
 /** 任务包投影在工作区里的可移植路径：Demand 活动根加任务包投影引用。 */
 export function deliveryTaskPackageRef(demandId, taskPackageId) {
-    try {
-        return parsePortableResourcePath(`${demandFinalRootRef(demandId)}/${taskPackageProjectionRef(taskPackageId)}`);
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError) {
-            fail("path", "$/target/taskPackageRef", error);
-        }
-        throw error;
-    }
+    return parsePortableResourcePath(`${demandFinalRootRef(demandId)}/${taskPackageProjectionRef(taskPackageId)}`, "$/target/taskPackageRef");
 }
 function envelopeBasis(value) {
     const shared = {
@@ -362,28 +305,9 @@ function envelopeBasis(value) {
             : { productDefectRemediation: value.productDefectRemediation }),
     });
 }
-function parseTime(value, path) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", path, error);
-        throw error;
-    }
-}
 /** 严格解析一份信封；信封摘要必须等于其余字段的规范 JSON 摘要。 */
 export function parseDeliveryEnvelope(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$envelope");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$envelope"));
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
@@ -391,24 +315,8 @@ export function parseDeliveryEnvelope(value) {
         fail("host", "$/route/hostId");
     if (!LANGUAGES.has(wire.language))
         fail("language", "$/language");
-    let bindingId;
-    try {
-        bindingId = parseWakeflowWindowHostBindingId(wire.route.bindingId, "$/route/bindingId");
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingIdError)
-            fail("identifier", "$/route/bindingId", error);
-        throw error;
-    }
-    let taskPackageRef;
-    try {
-        taskPackageRef = parsePortableResourcePath(wire.target.taskPackageRef, "$/target/taskPackageRef");
-    }
-    catch (error) {
-        if (error instanceof PortableResourcePathError)
-            fail("path", "$/target/taskPackageRef", error);
-        throw error;
-    }
+    const bindingId = parseWakeflowWindowHostBindingId(wire.route.bindingId, "$/route/bindingId");
+    const taskPackageRef = parsePortableResourcePath(wire.target.taskPackageRef, "$/target/taskPackageRef");
     const shared = {
         kind: "WakeflowDeliveryEnvelope",
         schemaVersion: 1,
@@ -436,7 +344,7 @@ export function parseDeliveryEnvelope(value) {
             claimDigest: digest(wire.fence.claimDigest, "$/fence/claimDigest"),
             expectedStreamRevision: wire.fence.expectedStreamRevision,
         },
-        preparedAt: parseTime(wire.preparedAt, "$/preparedAt"),
+        preparedAt: parseUtcInstant(wire.preparedAt, "$/preparedAt"),
     };
     if (computePromptDigest(shared.portablePrompt) !== shared.promptDigest)
         fail("digest", "$/promptDigest");
@@ -444,15 +352,7 @@ export function parseDeliveryEnvelope(value) {
     if (wire.workType === "test") {
         if (wire.attempt === undefined)
             fail("schema", "$/workType");
-        let attempt;
-        try {
-            attempt = parseTestExecutionAttempt(wire.attempt);
-        }
-        catch (error) {
-            if (error instanceof TestExecutionAttemptError)
-                fail("attempt", "$/attempt", error);
-            throw error;
-        }
+        const attempt = parseTestExecutionAttempt(wire.attempt, "$/attempt");
         if (attempt.targetTaskId !== shared.target.targetTaskId ||
             attempt.contract.taskPackageId !== shared.target.taskPackageId ||
             attempt.contract.taskPackageDigest !== shared.target.taskPackageDigest) {
@@ -504,25 +404,20 @@ export function deliveryPurpose(envelope) {
             ? "product-defect-remediation"
             : "initial";
 }
-/** prompt 摘要：内核 `computePromptDigest` 的同一规则；空或超限在信封侧是错误（观察脚本记 null）。 */
-export function computeDeliveryPromptDigest(prompt) {
+/**
+ * prompt 摘要：内核 `computePromptDigest` 的同一规则；空或超限在信封侧是错误（观察脚本记 null）。
+ * `errorPath` 是 prompt 在调用方记录里的位置（回调记录的 `portablePrompt`）。
+ */
+export function computeDeliveryPromptDigest(prompt, errorPath = "$prompt") {
     const digest = computePromptDigest(prompt);
     if (digest === null)
-        fail("prompt", "$prompt");
+        fail("prompt", errorPath);
     return digest;
 }
 /** 复验信封只引用同一份不可变任务包：身份、摘要、投影路径与窗口一致，工作类型一致。 */
 export function assertDeliveryEnvelopeMatchesTaskPackage(envelopeValue, taskPackageValue) {
     const envelope = parseDeliveryEnvelope(envelopeValue);
-    let taskPackage;
-    try {
-        taskPackage = parseTaskPackage(taskPackageValue);
-    }
-    catch (error) {
-        if (error instanceof TaskPackageError)
-            fail("task-package", "$taskPackage", error);
-        throw error;
-    }
+    const taskPackage = parseTaskPackage(taskPackageValue);
     if (envelope.workType !== taskPackage.workType ||
         envelope.programId !== taskPackage.programId ||
         envelope.configDigest !== taskPackage.configDigest ||

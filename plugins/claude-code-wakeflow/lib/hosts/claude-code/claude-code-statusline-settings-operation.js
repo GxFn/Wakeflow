@@ -1,5 +1,5 @@
 import { parseWakeflowConfigPlacement, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
-import { validateWakeflowConfigRootPlacements, WakeflowConfigRootPlacementError, } from "../../configuration/wakeflow-config-root-placement.js";
+import { validateWakeflowConfigRootPlacements } from "../../configuration/wakeflow-config-root-placement.js";
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
@@ -225,17 +225,9 @@ function managedSurfaces(model) {
         .sort((left, right) => left.surfaceId < right.surfaceId ? -1 : left.surfaceId > right.surfaceId ? 1 : 0)
         .map((surface) => Object.freeze({ surfaceId: surface.surfaceId, configuredPlacement: surface.path })));
 }
-/** 支撑面根的实际位置：缺失即 missing（fresh-initialize 与 reconcile 会先建它），别的准入失败即 `placement`。 */
+/** 支撑面根的实际位置：缺失即 missing（fresh-initialize 与 reconcile 会先建它），别的准入失败原样上抛。 */
 async function surfacePlacement(workspaceRoot, model, surface) {
-    let placements;
-    try {
-        placements = await validateWakeflowConfigRootPlacements(workspaceRoot, model);
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigRootPlacementError)
-            fail("placement", error.path, error);
-        throw error;
-    }
+    const placements = await validateWakeflowConfigRootPlacements(workspaceRoot, model);
     const placement = placements.roots.find((entry) => entry.key === `support.${surface.surfaceId}.root`);
     if (placement === undefined)
         fail("placement", "$supportRoot");

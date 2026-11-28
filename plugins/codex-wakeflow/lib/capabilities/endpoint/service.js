@@ -2,6 +2,7 @@ import path from "node:path";
 import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue, } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { observeAbsoluteNode } from "../../foundation/filesystem/absolute-node-observation.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
@@ -26,7 +27,7 @@ import { selectWakeflowWindowTransportPort, selectWakeflowWorkspaceHostResourceP
 import { createWakeflowWindowHostBinding, renderWakeflowWindowHostBinding, } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
 import { createWakeflowWindowHostBindingId } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { createWakeflowWindowHostBindingInStore, inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { parseWakeflowWindowHostHandle, WakeflowWindowHostIdentityProfileError, } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
+import { parseWakeflowWindowHostHandle, } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { compileWakeflowWindowRuntimeDesiredTopology, } from "../../workspace/window-runtime/wakeflow-window-runtime-desired-topology.js";
 import { wakeflowWindowHostBindingRef, wakeflowWindowHostBindingRootRef, } from "../../workspace/wakeflow-window-runtime-paths.js";
@@ -329,7 +330,7 @@ function admitHandle(context, observation) {
         return parseWakeflowWindowHostHandle(context.facade.identityProfile, observation.handle);
     }
     catch (error) {
-        if (error instanceof WakeflowWindowHostIdentityProfileError) {
+        if (error instanceof ModuleError) {
             fail("invalid-request", "handle", "$request.observation.handle", { cause: error });
         }
         throw error;

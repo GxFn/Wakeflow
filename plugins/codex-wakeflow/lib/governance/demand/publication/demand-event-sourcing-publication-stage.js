@@ -10,7 +10,7 @@ import { DemandEventSourcingRootInventoryError, inspectDemandEventSourcingRootIn
 import { computeDemandEventStreamCommitDigest } from "../event-sourcing/demand-event-stream-commit.js";
 import { DemandFileEventSnapshotStoreError } from "../event-sourcing/demand-file-event-snapshot-store.js";
 import { DemandFileEventStore, DemandFileEventStoreError, } from "../event-sourcing/demand-file-event-store.js";
-import { DemandStageResidueError, retireDemandCacheStageResidue, } from "../event-sourcing/demand-stage-residue.js";
+import { DemandStageDirectoryError, DemandStageResidueError, retireDemandCacheStageResidue, } from "../event-sourcing/demand-stage-residue.js";
 import { renderDemandAuthority } from "../model/demand-authority.js";
 import { renderDemandIdentity } from "../model/demand-identity.js";
 import { DEMAND_EVENT_SOURCING_PUBLICATION_DIRECTORY_MODE, DEMAND_EVENT_SOURCING_PUBLICATION_FILE_MODE, DemandEventSourcingPublicationServiceError, failDemandEventSourcingPublication as fail, } from "./demand-event-sourcing-publication-contract.js";
@@ -21,7 +21,8 @@ function mapStageError(error) {
     if (error instanceof DemandEventSourcingPublicationServiceError)
         throw error;
     if (error instanceof DurableAtomicFileStageRecoveryError ||
-        error instanceof DemandStageResidueError) {
+        error instanceof DemandStageResidueError ||
+        error instanceof DemandStageDirectoryError) {
         fail("recovery-required", "$stage");
     }
     if (error instanceof DemandFileEventStoreError ||
@@ -32,7 +33,7 @@ function mapStageError(error) {
         fail("conflict", "$stage");
     }
     if (error instanceof DurableDirectoryMaterializationError) {
-        fail("operation-failure", "$stage/directories", "unknown", error);
+        fail("operation-failure", "$stage/directories", error);
     }
     throw error;
 }
@@ -129,7 +130,7 @@ export async function materializeDemandPublicationStage(workspaceRoot, transacti
     if (operationError !== undefined)
         mapStageError(operationError);
     if (closeError !== undefined)
-        fail("operation-failure", "$stage/close", "unknown", closeError);
+        fail("operation-failure", "$stage/close", closeError);
 }
 export async function publishDemandStage(root, transaction, signal) {
     const stageNode = await publicationNodeOrNull(root, transaction.stageRef);
@@ -191,9 +192,8 @@ export async function loadFinalDemandPublication(workspaceRoot, ledgerStore, tra
     }
     if (operationError !== undefined)
         rethrowFinalLoadError(operationError);
-    if (closeError !== undefined) {
-        fail("operation-failure", "$demandRoot/close", "unknown", closeError);
-    }
+    if (closeError !== undefined)
+        fail("operation-failure", "$demandRoot/close", closeError);
     if (loaded === undefined)
         fail("operation-failure", "$demandRoot");
     return loaded;

@@ -1,8 +1,7 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowHostMaintenanceContribution } from "../../workspace/maintenance/wakeflow-host-maintenance-contribution.js";
-import { assertWakeflowMaintenanceGateContext, WakeflowMaintenanceGateError, } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
+import { assertWakeflowMaintenanceGateContext, } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import { isWakeflowDetachAction } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
-import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { executeWakeflowWindowRuntimeProjectionOperation, planWakeflowWindowRuntimeProjectionMaintenance, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import { codexWindowHostIdentityProfile } from "./codex-window-host-identity-profile.js";
 /**
@@ -15,7 +14,7 @@ import { codexWindowHostIdentityProfile } from "./codex-window-host-identity-pro
  */
 const CODEX_MAINTENANCE_CAPABILITY_ID = "codex-maintenance";
 /** Codex maintenance capability 失败的稳定、脱敏错误。 */
-export class CodexMaintenanceCapabilityError extends ModuleError {
+class CodexMaintenanceCapabilityError extends ModuleError {
     static code = "wakeflow-codex-maintenance-capability";
 }
 const fail = failWith(CodexMaintenanceCapabilityError);
@@ -35,22 +34,13 @@ export const codexMaintenanceCapability = Object.freeze({
                 operations: [],
             });
         }
-        let plan;
-        try {
-            plan = await planWakeflowWindowRuntimeProjectionMaintenance(root, {
-                action: request.action,
-                config: request.config,
-                resourceProfile: request.profile,
-                identityProfile: codexWindowHostIdentityProfile,
-                ...(request.signal === undefined ? {} : { signal: request.signal }),
-            });
-        }
-        catch (error) {
-            if (error instanceof WakeflowWindowRuntimeProjectionError) {
-                fail("owner", error.path, error);
-            }
-            throw error;
-        }
+        const plan = await planWakeflowWindowRuntimeProjectionMaintenance(root, {
+            action: request.action,
+            config: request.config,
+            resourceProfile: request.profile,
+            identityProfile: codexWindowHostIdentityProfile,
+            ...(request.signal === undefined ? {} : { signal: request.signal }),
+        });
         return createWakeflowHostMaintenanceContribution({
             hostId: "codex",
             capabilityId: CODEX_MAINTENANCE_CAPABILITY_ID,
@@ -60,35 +50,20 @@ export const codexMaintenanceCapability = Object.freeze({
         });
     },
     executeOperation: async (root, context, request) => {
-        try {
-            assertWakeflowMaintenanceGateContext(context, root);
-        }
-        catch (error) {
-            if (error instanceof WakeflowMaintenanceGateError)
-                fail("gate", "$context", error);
-            throw error;
-        }
+        assertWakeflowMaintenanceGateContext(context, root);
         if (request.profile.hostId !== "codex" ||
             request.operation.operationKind !== WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND ||
             request.operation.ownerId !== WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID) {
             fail("operation", "$operation");
         }
-        try {
-            return await executeWakeflowWindowRuntimeProjectionOperation(root, {
-                config: request.config,
-                resourceProfile: request.profile,
-                identityProfile: codexWindowHostIdentityProfile,
-                operationId: request.operation.operationId,
-                targetKey: request.operation.targetKey,
-                targetDigest: request.operation.targetDigest,
-                ...(request.signal === undefined ? {} : { signal: request.signal }),
-            });
-        }
-        catch (error) {
-            if (error instanceof WakeflowWindowRuntimeProjectionError) {
-                fail("owner", error.path, error);
-            }
-            throw error;
-        }
+        return executeWakeflowWindowRuntimeProjectionOperation(root, {
+            config: request.config,
+            resourceProfile: request.profile,
+            identityProfile: codexWindowHostIdentityProfile,
+            operationId: request.operation.operationId,
+            targetKey: request.operation.targetKey,
+            targetDigest: request.operation.targetDigest,
+            ...(request.signal === undefined ? {} : { signal: request.signal }),
+        });
     },
 });

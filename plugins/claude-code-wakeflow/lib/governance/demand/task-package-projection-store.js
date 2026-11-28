@@ -1,4 +1,3 @@
-import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile, } from "../../foundation/filesystem/deterministic-json-file.js";
 import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
@@ -6,14 +5,13 @@ import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from 
 import { isPrivateDirectory, isPrivateFile, } from "../../foundation/filesystem/private-node-policy.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
-import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { createDemandEventSourcingResourceCatalog, createTaskPackageProjectionResourceDeclaration, } from "./demand-resource-catalog.js";
-import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "./event-sourcing/demand-event-sourcing-repository.js";
-import { computeTaskPackageDigest, parseTaskPackageDocument, renderTaskPackage, TaskPackageError, } from "../tasking/task-package.js";
+import { DemandEventSourcingRepository } from "./event-sourcing/demand-event-sourcing-repository.js";
+import { computeTaskPackageDigest, parseTaskPackageDocument, renderTaskPackage, } from "../tasking/task-package.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF, taskPackageProjectionRef, } from "../tasking/task-package-projection-paths.js";
 /**
  * Wakeflow Governance / Demand：事件权威 TaskPackage 的根作用域文件投影存储。
@@ -47,7 +45,7 @@ async function loadCurrentProjection(root, taskPackageId, taskPackageDigest, dis
     }
     return loadProjection(root, taskPackageId, taskPackageDigest, signal);
 }
-export class TaskPackageProjectionStoreError extends ModuleError {
+class TaskPackageProjectionStoreError extends ModuleError {
     static code = "wakeflow-task-package-projection-store";
 }
 const fail = failWith(TaskPackageProjectionStoreError);
@@ -90,11 +88,6 @@ function mapProjectionReadError(error) {
         }
         fail("operation-failure", "$projection", error);
     }
-    if (error instanceof StrictTextFileError ||
-        error instanceof DeterministicJsonDocumentError ||
-        error instanceof TaskPackageError) {
-        fail("conflict", "$projection");
-    }
     throw error;
 }
 async function loadProjection(root, taskPackageId, expectedTaskPackageDigest, signal) {
@@ -133,27 +126,13 @@ async function loadProjection(root, taskPackageId, expectedTaskPackageDigest, si
     }
     return Object.freeze({ taskPackage, taskPackageDigest, source });
 }
-function mapRepositoryError(error) {
-    if (error.reason === "input")
-        fail("input", "$taskPackageId");
-    fail("authority", "$events");
-}
 function admitProjectionOperations(taskPackage) {
-    try {
-        const rootDeclaration = createDemandEventSourcingResourceCatalog(taskPackage.demandId).find((entry) => entry.declarationId === `demand.event-sourcing.${taskPackage.demandId}.task-packages-root`);
-        if (rootDeclaration === undefined)
-            fail("operation-failure", "$catalog");
-        admitWakeflowResourceOperation(rootDeclaration.processing, "materialize-directory");
-        admitWakeflowResourceOperation(createTaskPackageProjectionResourceDeclaration(taskPackage.demandId, taskPackage.taskPackageId).processing, "exclusive-create");
-    }
-    catch (error) {
-        if (error instanceof TaskPackageProjectionStoreError)
-            throw error;
-        if (error instanceof WakeflowResourceProcessingContractError) {
-            fail("operation-failure", "$catalog", error);
-        }
-        throw error;
-    }
+    const rootDeclaration = createDemandEventSourcingResourceCatalog(taskPackage.demandId).find((entry) => entry.declarationId === `demand.event-sourcing.${taskPackage.demandId}.task-packages-root`);
+    if (rootDeclaration === undefined)
+        fail("operation-failure", "$catalog");
+    admitWakeflowResourceOperation(rootDeclaration.processing, "materialize-directory");
+    admitWakeflowResourceOperation(createTaskPackageProjectionResourceDeclaration(taskPackage.demandId, taskPackage.taskPackageId)
+        .processing, "exclusive-create");
 }
 function mapDirectoryError(error) {
     if (error.reason === "root-scope" ||
@@ -197,16 +176,7 @@ export class TaskPackageProjectionStore {
      */
     async materialize(taskPackageId, options = {}) {
         const { signal } = options;
-        let located;
-        try {
-            located = await this.#repository.findTargetTaskPlannedEvent(taskPackageId, signal === undefined ? undefined : { signal });
-        }
-        catch (error) {
-            if (error instanceof DemandEventSourcingRepositoryError) {
-                mapRepositoryError(error);
-            }
-            throw error;
-        }
+        const located = await this.#repository.findTargetTaskPlannedEvent(taskPackageId, signal === undefined ? undefined : { signal });
         if (located === null)
             fail("authority-not-found", "$events");
         const taskPackage = located.event.data.taskPackage;
@@ -256,8 +226,9 @@ export class TaskPackageProjectionStore {
             projection = await loadCurrentProjection(this.#root, taskPackageId, taskPackageDigest, disposition, signal);
         }
         catch (error) {
+            // 刚写出的投影读不回来，不论哪一层失败，写入是否落定都不确定。
             if (disposition === "created" &&
-                (error instanceof TaskPackageProjectionStoreError || error instanceof OperationAbortedError)) {
+                (error instanceof ModuleError || error instanceof OperationAbortedError)) {
                 fail("commit-uncertain", "$projection", error);
             }
             throw error;

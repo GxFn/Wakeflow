@@ -1,45 +1,19 @@
-import { parseTargetResult, TargetResultError, } from "../result/target-result.js";
-import { ControllerImplementationReviewDecisionError, parseControllerImplementationReviewDecision, } from "./controller-implementation-review-decision.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { parseTargetResult } from "../result/target-result.js";
+import { parseControllerImplementationReviewDecision, } from "./controller-implementation-review-decision.js";
 import { projectTargetDeliveryReworkContext, } from "../delivery/delivery-envelope.js";
-const ERROR_MESSAGES = {
-    decision: "Target Delivery rework context requires a valid Controller Decision.",
-    result: "Target Delivery rework context requires a valid previous TargetResult.",
-    relation: "Target Delivery rework Decision and previous Result are inconsistent.",
-};
-/** 完整返工来源无法形成一致投递投影时的稳定错误。 */
-export class TargetDeliveryReworkContextError extends Error {
-    name = "TargetDeliveryReworkContextError";
-    code = "wakeflow-target-delivery-rework-context";
-    reason;
-    constructor(reason) {
-        super(ERROR_MESSAGES[reason]);
-        this.reason = reason;
-    }
+/**
+ * 完整返工来源无法形成一致投递投影时的稳定错误：决定与上一份结果对不上（位置 `$decision`）。来源自己
+ * 解析不过时，抛出的是来源模块自己的错误。
+ */
+class TargetDeliveryReworkContextError extends ModuleError {
+    static code = "wakeflow-target-delivery-rework-context";
 }
-function fail(reason) {
-    throw new TargetDeliveryReworkContextError(reason);
-}
+const fail = failWith(TargetDeliveryReworkContextError);
 /** 从一份精确rework Decision和它审查的TargetResult创建最小执行投影。 */
 export function createTargetDeliveryReworkContext(input) {
-    let decision;
-    let previousResult;
-    try {
-        decision = parseControllerImplementationReviewDecision(input.decision);
-    }
-    catch (error) {
-        if (error instanceof ControllerImplementationReviewDecisionError) {
-            fail("decision");
-        }
-        throw error;
-    }
-    try {
-        previousResult = parseTargetResult(input.previousResult);
-    }
-    catch (error) {
-        if (error instanceof TargetResultError)
-            fail("result");
-        throw error;
-    }
+    const decision = parseControllerImplementationReviewDecision(input.decision);
+    const previousResult = parseTargetResult(input.previousResult);
     const requiredCorrections = decision.independentChecks.filter((check) => check.outcome !== "passed");
     if (decision.decision !== "rework" ||
         decision.programId !== previousResult.programId ||
@@ -53,7 +27,7 @@ export function createTargetDeliveryReworkContext(input) {
         decision.reviewed.targetResultReportedAt !== previousResult.report.reportedAt ||
         requiredCorrections.length === 0 ||
         !requiredCorrections.some((check) => check.outcome === "failed")) {
-        fail("relation");
+        fail("relation", "$decision");
     }
     return projectTargetDeliveryReworkContext({
         decision: Object.freeze({

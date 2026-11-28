@@ -87,7 +87,7 @@ export function claudeCodePortableSettingsRemovedRulesFor(owner) {
     ]);
 }
 /** Claude Code portable settings transition 输入失败的稳定、脱敏错误。 */
-export class ClaudeCodePortableSettingsTransitionError extends ModuleError {
+class ClaudeCodePortableSettingsTransitionError extends ModuleError {
     static code = "wakeflow-claude-code-portable-settings-transition";
     constructor(path) {
         super("input", path);

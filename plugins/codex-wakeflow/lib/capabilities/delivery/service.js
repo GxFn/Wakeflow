@@ -4,18 +4,19 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
-import { computeDeliveryPromptDigest, createDeliveryEnvelope, DeliveryEnvelopeError, deliveryTaskPackageRef, } from "../../governance/delivery/delivery-envelope.js";
-import { createDeliveryOutcome, DeliveryOutcomeError, } from "../../governance/delivery/delivery-outcome.js";
+import { computeDeliveryPromptDigest, createDeliveryEnvelope, deliveryTaskPackageRef, } from "../../governance/delivery/delivery-envelope.js";
+import { createDeliveryOutcome, } from "../../governance/delivery/delivery-outcome.js";
 import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/demand/delivery-permit-prompt-file.js";
-import { createDeliveryRearm, DeliveryRearmError, } from "../../governance/delivery/delivery-rearm.js";
-import { createTargetDeliveryProductDefectRemediationContext, TargetDeliveryProductDefectRemediationContextError, } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
-import { createTargetDeliveryReworkContext, TargetDeliveryReworkContextError, } from "../../governance/review/target-delivery-rework-context.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
+import { createDeliveryRearm, } from "../../governance/delivery/delivery-rearm.js";
+import { createTargetDeliveryProductDefectRemediationContext } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
+import { createTargetDeliveryReworkContext } from "../../governance/review/target-delivery-rework-context.js";
+import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { parseDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
@@ -25,11 +26,11 @@ import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { observeHostAssetState, selectObservationHostAssets, } from "../../application/observation/workspace-observation.js";
-import { deriveTargetResultCallbackStatus, parseTargetResultCallbackReissue, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, TargetResultCallbackError, } from "../../governance/result/target-result-callback.js";
-import { ControllerImplementationReviewDecisionError, parseControllerImplementationReviewDecision, } from "../../governance/review/controller-implementation-review-decision.js";
-import { DemandResultReviewSnapshotError, readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
+import { deriveTargetResultCallbackStatus, parseTargetResultCallbackReissue, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, } from "../../governance/result/target-result-callback.js";
+import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
+import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { computeTaskPackageDigest, } from "../../governance/tasking/task-package.js";
-import { createInitialTestExecutionAttempt, createRerunTestExecutionAttempt, TestExecutionAttemptError, } from "../../governance/testing/test-execution-attempt.js";
+import { createInitialTestExecutionAttempt, createRerunTestExecutionAttempt, } from "../../governance/testing/test-execution-attempt.js";
 import { bindAppendAtCurrentRevision, runAppendCommand, UNOBSERVED_STREAM_REVISION, } from "../../kernel/append-command.js";
 import { commandShellExecutionOptions, parsePublicRequestJson, } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
@@ -78,10 +79,7 @@ const HANDLER_ERROR_TABLE = Object.freeze({
 });
 function mapContextError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        if (error.reason === "root") {
-            fail("root-invalid", "demand-root", "$request.demandId", { cause: error });
-        }
-        fail("precondition-failed", `authority-${error.reason}`, "$request", { cause: error });
+        failDemandOperationContext(error, "$request.demandId");
     }
     throw error;
 }
@@ -102,29 +100,25 @@ function mapRepositoryError(error) {
     }
     throw error;
 }
-/**
- * 记录自己说出的位置（`$/blockingReasons`、`$/anchorEvidence/0/evidenceIds`）接在请求里那份记录的位置之后，
- * 拒绝因此点名出错的字段（open-items G13）：`$request.decision` 加 `$/blockingReasons` 是
- * `$request/decision/blockingReasons`，与请求 Schema 拒绝的写法相同。记录没有说出更细的位置时仍是原来的路径。
- */
-function recordFieldPath(base, recordPath) {
-    if (typeof recordPath !== "string" || !recordPath.startsWith("$/"))
-        return base;
-    return `${base.replaceAll(".", "/")}${recordPath.slice(1)}`;
-}
-function mapRecordError(error, path) {
-    if (error instanceof DeliveryEnvelopeError ||
-        error instanceof DeliveryOutcomeError ||
-        error instanceof DeliveryRearmError ||
-        error instanceof TargetResultCallbackError ||
-        error instanceof TestExecutionAttemptError ||
-        error instanceof TargetDeliveryReworkContextError ||
-        error instanceof TargetDeliveryProductDefectRemediationContextError) {
-        fail("precondition-failed", `record-${error.reason}`, recordFieldPath(path, "path" in error ? error.path : null), {
-            cause: error,
-        });
-    }
+/** 结局请求里由 Controller 报告、结局记录带着的成员（W，层次计划 §10.2）。 */
+const OUTCOME_MEMBERS = new Set(["attempt", "readback", "observedAt"]);
+/** 存下来的或 Wakeflow 合成的记录（§10.3）：原因固定为 `record`，路径是指向那份状态的请求字段。 */
+function failRecord(error, path) {
+    if (error instanceof ModuleError)
+        fail("precondition-failed", "record", path, { cause: error });
     throw error;
+}
+/** Controller 在这次调用里报告的结局：它的成员是请求的 `invalid-request`，规则是 `causeReason`。 */
+function failOutcome(error) {
+    if (error instanceof ModuleError && error.path.startsWith("$/")) {
+        const member = error.path.slice(2).split("/")[0] ?? "";
+        if (OUTCOME_MEMBERS.has(member)) {
+            fail("invalid-request", "delivery-outcome", `$request${error.path.slice(1)}`, {
+                cause: error,
+            });
+        }
+    }
+    failRecord(error, "$request.deliveryId");
 }
 function nowFrom(options) {
     return readUtcWallClock(options.clock);
@@ -355,13 +349,16 @@ async function loadTaskPackage(repository, target, signal) {
         mapRepositoryError(error);
     }
 }
-/** 提交后读取复核快照；快照错误映射为稳定的 Wakeflow 错误，而不是 unexpected。 */
+/**
+ * 提交后读取复核快照；快照读不出（快照自己的错误或它下面任何模块的错误）映射为稳定的 Wakeflow 错误，
+ * 而不是 unexpected。
+ */
 async function readSnapshotForNext(context) {
     try {
         return await readDemandResultReviewSnapshot(context.authority.demandRoot, signalOptions(context.options.signal));
     }
     catch (error) {
-        if (error instanceof DemandResultReviewSnapshotError) {
+        if (error instanceof ModuleError) {
             fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
         }
         throw error;
@@ -474,7 +471,7 @@ async function loadReworkSourceById(repository, targetReviewDecisionId, targetRe
         });
     }
     catch (error) {
-        if (error instanceof ControllerImplementationReviewDecisionError) {
+        if (error instanceof ModuleError) {
             fail("precondition-failed", "rework-decision", "$request.targetTaskId", { cause: error });
         }
         throw error;
@@ -515,7 +512,7 @@ async function testAttemptFor(repository, target, taskPackage, testAttemptId, si
             return createInitialTestExecutionAttempt({ testAttemptId, taskPackage });
         }
         catch (error) {
-            mapRecordError(error, "$request.targetTaskId");
+            failRecord(error, "$request.targetTaskId");
         }
     }
     // rearm 用尽后换新信封：被拒的尝试从未到达会话，原样重发同一次尝试。
@@ -549,7 +546,7 @@ async function testAttemptFor(repository, target, taskPackage, testAttemptId, si
         });
     }
     catch (error) {
-        mapRecordError(error, "$request.targetTaskId");
+        failRecord(error, "$request.targetTaskId");
     }
 }
 function testContractSection(taskPackage, attempt) {
@@ -773,9 +770,10 @@ async function loadSupplementRecord(context, lineage) {
         loaded = await new LedgerAuthorityStore(context.authority.ledgerRoot).loadRequirement(lineage.requirementId, signalOptions(context.options.signal));
     }
     catch (error) {
+        // 读需求包记录的是 Ledger 存储：它把读与解析的失败都报成自己的错误，这里只认它（读取者翻译一次）。
         if (!(error instanceof LedgerAuthorityStoreError))
             throw error;
-        fail("precondition-failed", `requirement-record-${error.reason}`, "$ledger", { cause: error });
+        fail("precondition-failed", "requirement-record", "$ledger", { cause: error });
     }
     if (loaded.recordDigest !== lineage.recordDigest) {
         fail("precondition-failed", "requirement-record-drift", "$ledger");
@@ -841,7 +839,7 @@ async function prepareSources(context, repository, target, taskPackage, route, b
         });
     }
     catch (error) {
-        mapRecordError(error, "$request.targetTaskId");
+        failRecord(error, "$request.targetTaskId");
     }
 }
 /**
@@ -925,7 +923,7 @@ function createEnvelope(input, sources, claim, facts) {
         });
     }
     catch (error) {
-        mapRecordError(error, "$request.targetTaskId");
+        failRecord(error, "$request.targetTaskId");
     }
 }
 /**
@@ -1310,7 +1308,7 @@ function outcomeDraft(input, target, decision) {
         });
     }
     catch (error) {
-        mapRecordError(error, "$request.attempt");
+        failOutcome(error);
     }
 }
 function replayOutcome(context, envelope, bound, binding) {
@@ -1654,7 +1652,7 @@ async function executeCallbackReissue(context, target, binding) {
         });
     }
     catch (error) {
-        mapRecordError(error, "$request.deliveryId");
+        failRecord(error, "$request.deliveryId");
     }
     const demandId = authority.loaded.identity.demandId;
     const command = parseDemandEventSourcingCommand({
@@ -1748,7 +1746,7 @@ async function executeRearm(context, input, requestedBinding) {
             });
         }
         catch (error) {
-            mapRecordError(error, "$request.deliveryId");
+            failRecord(error, "$request.deliveryId");
         }
         const command = parseDemandEventSourcingCommand({
             commandType: "delivery.rearm-delivery",

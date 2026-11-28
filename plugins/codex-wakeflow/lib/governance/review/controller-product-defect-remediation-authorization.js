@@ -1,17 +1,17 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA } from "../../contracts/generated/governance/review/controller-product-defect-remediation-authorization.generated.js";
-import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { createWakeflowDurableId, parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { createUuidV4, parseUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
+import { createUuidV4, parseUuidV4, } from "../../foundation/identity/uuid-v4.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
-import { DemandEventStreamPositionError, parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
-import { ControllerTestReviewDecisionError, parseControllerTestReviewDecision, } from "./controller-test-review-decision.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
+import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
+import { parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
+import { parseControllerTestReviewDecision, } from "./controller-test-review-decision.js";
 /**
  * Wakeflow Governance / Review：Controller对Test产品缺陷作出的产品返工授权。
  *
@@ -26,51 +26,16 @@ const AUTHORIZATION_ID_PREFIX = "product-defect-remediation_";
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
 /** 产品缺陷修复授权无法形成严格领域值时的稳定错误。 */
-export class ControllerProductDefectRemediationAuthorizationError extends ModuleError {
+class ControllerProductDefectRemediationAuthorizationError extends ModuleError {
     static code = "wakeflow-controller-product-defect-remediation-authorization";
 }
 const fail = failWith(ControllerProductDefectRemediationAuthorizationError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA]);
 function id(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
-function instant(value, path) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", path, error);
-        throw error;
-    }
-}
-function streamRevision(value, path) {
-    try {
-        return parseDemandEventStreamRevision(value, path);
-    }
-    catch (error) {
-        if (error instanceof DemandEventStreamPositionError) {
-            fail("position", path, error);
-        }
-        throw error;
-    }
+    return parseSha256Digest(value, path);
 }
 function text(value, path) {
     if (typeof value !== "string" ||
@@ -150,7 +115,7 @@ function parseSource(value) {
     return Object.freeze({
         reviewSnapshotDigest: digest(value.reviewSnapshotDigest, "$/source/reviewSnapshotDigest"),
         stateDigest: digest(value.stateDigest, "$/source/stateDigest"),
-        streamRevision: streamRevision(value.streamRevision, "$/source/streamRevision"),
+        streamRevision: parseDemandEventStreamRevision(value.streamRevision, "$/source/streamRevision"),
         testTargetTaskId: id(value.testTargetTaskId, "target-task", "$/source/testTargetTaskId"),
         testTaskPackage: Object.freeze({
             taskPackageId: id(value.testTaskPackage.taskPackageId, "task-package", "$/source/testTaskPackage/taskPackageId"),
@@ -164,7 +129,7 @@ function parseSource(value) {
         testReviewDecision: Object.freeze({
             targetReviewDecisionId: id(value.testReviewDecision.targetReviewDecisionId, "target-review-decision", "$/source/testReviewDecision/targetReviewDecisionId"),
             decisionDigest: digest(value.testReviewDecision.decisionDigest, "$/source/testReviewDecision/decisionDigest"),
-            decidedAt: instant(value.testReviewDecision.decidedAt, "$/source/testReviewDecision/decidedAt"),
+            decidedAt: parseUtcInstant(value.testReviewDecision.decidedAt, "$/source/testReviewDecision/decidedAt"),
         }),
     });
 }
@@ -226,16 +191,7 @@ function authorizationBasis(value) {
 }
 /** 严格解析一份已持久化或跨模块传递的产品缺陷修复授权。 */
 export function parseControllerProductDefectRemediationAuthorization(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$authorization");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$authorization"));
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
@@ -246,7 +202,7 @@ export function parseControllerProductDefectRemediationAuthorization(value) {
     if (firstTarget === undefined)
         fail("relation", "$/affectedTargets");
     const admittedTargets = Object.freeze([firstTarget, ...targets.slice(1)]);
-    const authorizedAt = instant(wire.authorizedAt, "$/authorizedAt");
+    const authorizedAt = parseUtcInstant(wire.authorizedAt, "$/authorizedAt");
     assertRelations(source, failedSteps, admittedTargets);
     const basis = authorizationBasis({
         kind: AUTHORIZATION_KIND,
@@ -272,7 +228,7 @@ function normalizeRouteSource(value) {
     return Object.freeze({
         reviewSnapshotDigest: digest(value.reviewSnapshotDigest, "$input/routeSource/reviewSnapshotDigest"),
         stateDigest: digest(value.stateDigest, "$input/routeSource/stateDigest"),
-        streamRevision: streamRevision(value.streamRevision, "$input/routeSource/streamRevision"),
+        streamRevision: parseDemandEventStreamRevision(value.streamRevision, "$input/routeSource/streamRevision"),
     });
 }
 function normalizeBaselines(values) {
@@ -314,16 +270,7 @@ function deriveAffectedTargets(decision, baselines) {
  * Decision、route source、失败步骤映射和文本会在读取UUID与时钟前完成准入。
  */
 export function createControllerProductDefectRemediationAuthorization(input, options = {}) {
-    let decision;
-    try {
-        decision = parseControllerTestReviewDecision(input.decision);
-    }
-    catch (error) {
-        if (error instanceof ControllerTestReviewDecisionError) {
-            fail("decision", "$input/decision", error);
-        }
-        throw error;
-    }
+    const decision = parseControllerTestReviewDecision(input.decision);
     if (decision.decision !== "escalate" ||
         decision.escalation?.classification !== "product-defect") {
         fail("decision", "$input/decision/decision");
@@ -355,26 +302,8 @@ export function createControllerProductDefectRemediationAuthorization(input, opt
     });
     assertRelations(source, failedSteps, admittedTargets);
     const authorizationRationale = decision.escalation.remediation.authorizationRationale;
-    let productDefectRemediationId;
-    try {
-        productDefectRemediationId = createWakeflowDurableId("product-defect-remediation", createUuidV4(options.uuidFactory));
-    }
-    catch (error) {
-        if (error instanceof UuidV4Error || error instanceof WakeflowDurableIdError) {
-            fail("identifier", "$uuidFactory", error);
-        }
-        throw error;
-    }
-    let authorizedAt;
-    try {
-        authorizedAt =
-            options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
-    }
-    catch (error) {
-        if (error instanceof UtcWallClockError)
-            fail("time", "$clock", error);
-        throw error;
-    }
+    const productDefectRemediationId = createWakeflowDurableId("product-defect-remediation", createUuidV4(options.uuidFactory));
+    const authorizedAt = options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
     const basis = authorizationBasis({
         kind: AUTHORIZATION_KIND,
         schemaVersion: AUTHORIZATION_SCHEMA_VERSION,

@@ -1,21 +1,22 @@
 import { readWakeflowConfigAuthoritySnapshot, failWakeflowConfigAuthority, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest, Sha256Error } from "../../foundation/crypto/sha256.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { readStableRootResourceTree, StableResourceTreeReadError, } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, openDemandReadAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
-import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandReadAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
+import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { ManagedEvidenceCapturePlanningService, ManagedEvidenceCapturePlanningServiceError, } from "../../governance/evidence-publication/managed-evidence-capture-planning-service.js";
 import { ManagedEvidencePublicationApplicationService, ManagedEvidencePublicationApplicationServiceError, } from "../../governance/evidence-publication/managed-evidence-publication-application-service.js";
-import { computeManagedEvidencePublicationTransactionDigest, createManagedEvidencePublicationTransaction, ManagedEvidencePublicationTransactionError, } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
-import { ManagedEvidenceRecordTreePlanError, planManagedEvidenceRecordTree, } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
-import { DemandResultReviewSnapshotError, readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
+import { computeManagedEvidencePublicationTransactionDigest, createManagedEvidencePublicationTransaction, } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
+import { planManagedEvidenceRecordTree } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
+import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
-import { deriveNextProjection } from "../../kernel/next-projection.js";
+import { DEMAND_RECOVERY_TOOLS, deriveNextProjection, } from "../../kernel/next-projection.js";
 import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
 import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { admitRecordEvidenceResult, parseRecordEvidenceRequest, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, } from "./contract.js";
@@ -102,35 +103,50 @@ function mapPlanningError(error) {
     }
     throw error;
 }
-function mapApplicationError(error) {
+/**
+ * RC8（层次计划 §10.8）：应用服务的每个原因都有固定的公开回答，服务的原因是 `causeReason`。意思相同的
+ * 与计划表同一行；发布的各段（journal、stage、event-sourcing、final、closure）是同一个
+ * `evidence-publication` 前置条件，服务没交回结果是内部不变量（`unexpected`）。
+ */
+const APPLICATION_FAILURE_TABLE = Object.freeze({
+    transaction: ["unexpected", "transaction", "$plan"],
+    config: ["precondition-failed", "config-authority", "$request.root"],
+    demand: ["precondition-failed", "demand-authority", "$request.demandId"],
+    "source-root": ["precondition-failed", "source-root", "$request.selection.source"],
+    "operation-failure": ["unexpected", "evidence-publication", "$request.demandId"],
+});
+function mapApplicationError(error, mode, demandId) {
     if (error instanceof ManagedEvidencePublicationApplicationServiceError) {
-        const cause = { cause: error, details: { authority: error.publicationAuthority } };
-        if (error.reason === "aborted")
-            fail("io-failure", "aborted", "$signal", cause);
-        if (error.reason === "transaction") {
-            fail("unexpected", error.reason, "$plan", cause);
+        const details = { authority: error.publicationAuthority };
+        if (error.reason === "aborted") {
+            fail("io-failure", "aborted", "$signal", { cause: error, details });
         }
-        if (error.reason === "config") {
-            fail("precondition-failed", "config-authority", "$request.root", cause);
+        // 记录撞上被打断的发布：点名接手的 recover；recover 自己撞上就不是再调 recover 能修的。
+        if (error.reason === "recovery-required" && mode === "apply") {
+            fail("recovery-required", "evidence-publication-pending", "$request.demandId", {
+                cause: error,
+                details: { ...details, tool: DEMAND_RECOVERY_TOOLS.evidence, demandId },
+            });
         }
-        if (error.reason === "demand") {
-            fail("precondition-failed", "demand-authority", "$request.demandId", cause);
-        }
-        fail("precondition-failed", error.reason, "$request", cause);
+        const [code, reason, path] = APPLICATION_FAILURE_TABLE[error.reason] ?? [
+            "precondition-failed",
+            "evidence-publication",
+            "$request.demandId",
+        ];
+        fail(code, reason, path, { cause: error, details });
     }
     throw error;
 }
+/** 事件流读不出：仓库自己的错误或它下面任何模块的错误，都是同一个 I/O 失败。 */
 function mapRepositoryError(error) {
-    if (error instanceof DemandEventSourcingRepositoryError) {
+    if (error instanceof ModuleError) {
         fail("io-failure", "event-stream", "$request.demandId", { cause: error });
     }
     throw error;
 }
 function mapContextError(error) {
     if (error instanceof DemandOperationAuthorityContextError) {
-        fail("precondition-failed", `demand-root-${error.reason}`, "$request.demandId", {
-            cause: error,
-        });
+        failDemandOperationContext(error, "$request.demandId");
     }
     throw error;
 }
@@ -213,7 +229,7 @@ function plannedRecordOccupancy(plan, present) {
         record = planManagedEvidenceRecordTree(plan.manifest);
     }
     catch (error) {
-        if (error instanceof ManagedEvidenceRecordTreePlanError) {
+        if (error instanceof ModuleError) {
             fail("unexpected", "record-tree-plan", "$plan", { cause: error });
         }
         throw error;
@@ -353,7 +369,7 @@ async function applyEvidence(context, input, plan) {
         });
     }
     catch (error) {
-        if (error instanceof ManagedEvidencePublicationTransactionError) {
+        if (error instanceof ModuleError) {
             fail("unexpected", "transaction", "$plan", { cause: error });
         }
         throw error;
@@ -363,7 +379,7 @@ async function applyEvidence(context, input, plan) {
         completion = await new ManagedEvidencePublicationApplicationService(context.root).apply(transaction, computeManagedEvidencePublicationTransactionDigest(transaction), { ...signalOptions(context.options.signal), writer: context.options.writer ?? null });
     }
     catch (error) {
-        mapApplicationError(error);
+        mapApplicationError(error, "apply", demandId);
     }
     return Object.freeze({
         disposition: "recorded",
@@ -389,7 +405,7 @@ async function recoverEvidence(context, operationId) {
         recovered = await new ManagedEvidencePublicationApplicationService(context.root).recover(demandId, { ...signalOptions(context.options.signal), writer: context.options.writer ?? null });
     }
     catch (error) {
-        mapApplicationError(error);
+        mapApplicationError(error, "recover", demandId);
     }
     if (recovered.disposition === "completed") {
         return Object.freeze({
@@ -404,13 +420,16 @@ async function recoverEvidence(context, operationId) {
         publication: null,
     });
 }
-/** 提交后读取复核快照；快照错误映射为稳定的 Wakeflow 错误，而不是 unexpected。 */
+/**
+ * 提交后读取复核快照；快照读不出（快照自己的错误或它下面任何模块的错误）映射为稳定的 Wakeflow 错误，
+ * 而不是 unexpected。
+ */
 async function readSnapshotForNext(context, demand) {
     try {
         return await readDemandResultReviewSnapshot(demand.demandRoot, signalOptions(context.options.signal));
     }
     catch (error) {
-        if (error instanceof DemandResultReviewSnapshotError) {
+        if (error instanceof ModuleError) {
             fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
         }
         throw error;

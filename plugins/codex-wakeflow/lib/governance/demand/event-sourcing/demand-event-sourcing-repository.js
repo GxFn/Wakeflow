@@ -2,8 +2,8 @@ import { failWith, ModuleError } from "../../../foundation/error/module-error.js
 import { computeTaskPackageDigest } from "../../tasking/task-package.js";
 import { createDemandEventSourcingSnapshot, DemandEventSourcingSnapshotError, restoreDemandEventSourcingSnapshot, } from "./demand-event-sourcing-snapshot.js";
 import { computeDemandEventSourcingStoredEventDigest, } from "./demand-event-sourcing-stored-event.js";
-import { DemandEventSourcingUpcasterError, upcastDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-upcaster.js";
-import { applyDemandEventStreamCommit, computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, } from "./demand-event-stream-commit.js";
+import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
+import { applyDemandEventStreamCommit, computeDemandEventStreamCommitDigest, } from "./demand-event-stream-commit.js";
 import { DemandFileEventSnapshotStore, DemandFileEventSnapshotStoreError, } from "./demand-file-event-snapshot-store.js";
 import { DemandFileEventStore, DemandFileEventStoreError, } from "./demand-file-event-store.js";
 /**
@@ -42,9 +42,9 @@ function replayCommits(initial, commits) {
             aggregate = applyDemandEventStreamCommit(aggregate, commit);
         }
         catch (error) {
-            if (error instanceof DemandEventStreamCommitError) {
+            // 重放是纯计算：其中任何模块失败都说明这条提交不能接在聚合后面。
+            if (error instanceof ModuleError)
                 fail("stream", `$commits/${index}`, error);
-            }
             throw error;
         }
     }
@@ -248,9 +248,8 @@ export class DemandEventSourcingRepository {
                     event = upcastDemandEventSourcingStoredEvent(storedEvent);
                 }
                 catch (error) {
-                    if (error instanceof DemandEventSourcingUpcasterError) {
+                    if (error instanceof ModuleError)
                         fail("stream", "$events", error);
-                    }
                     throw error;
                 }
                 if (event.eventType === "tasking.target-task-planned") {
@@ -703,7 +702,7 @@ export class DemandEventSourcingRepository {
                 event = upcastDemandEventSourcingStoredEvent(storedEvent);
             }
             catch (error) {
-                if (error instanceof DemandEventSourcingUpcasterError)
+                if (error instanceof ModuleError)
                     fail("stream", "$events", error);
                 throw error;
             }
@@ -802,9 +801,8 @@ export class DemandEventSourcingRepository {
                 event = upcastDemandEventSourcingStoredEvent(storedEvent);
             }
             catch (error) {
-                if (error instanceof DemandEventSourcingUpcasterError) {
+                if (error instanceof ModuleError)
                     fail("stream", "$events", error);
-                }
                 throw error;
             }
             if (event.eventType !== eventType || !matches(event))
@@ -885,9 +883,8 @@ export class DemandEventSourcingRepository {
             snapshot = createDemandEventSourcingSnapshot(aggregate);
         }
         catch (error) {
-            if (error instanceof DemandEventSourcingSnapshotError) {
+            if (error instanceof ModuleError)
                 fail("input", "$aggregate", error);
-            }
             throw error;
         }
         try {

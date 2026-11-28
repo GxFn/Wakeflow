@@ -1,21 +1,16 @@
+import { ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { readMonotonicClock } from "../time/monotonic-clock.js";
 import { isMonotonicDeadlineReached, monotonicDeadlineAfter, monotonicDeadlineRemaining, } from "../time/monotonic-deadline.js";
 import { monotonicDurationFromMilliseconds } from "../time/monotonic-duration.js";
 import { acquireKernelFileLock, KernelFileLockError, } from "./kernel-file-lock.js";
-export class RootedReadWriteScopeError extends Error {
-    name = "RootedReadWriteScopeError";
-    code = "rooted-read-write-scope";
-    path = "$scope";
-    reason;
-    constructor(reason, options) {
-        super(`Read/write admission failed: ${reason}.`, options);
-        this.reason = reason;
-    }
+export class RootedReadWriteScopeError extends ModuleError {
+    static code = "wakeflow-rooted-read-write-scope";
 }
 const DEFAULT_ACQUIRE_TIMEOUT_MILLISECONDS = 30_000;
+/** 准入失败的位置总是 `$scope`。 */
 function fail(reason, cause) {
-    throw new RootedReadWriteScopeError(reason, cause === undefined ? undefined : { cause });
+    throw new RootedReadWriteScopeError(reason, "$scope", cause === undefined ? undefined : { cause });
 }
 /** 锁原语的失败说成作用域的失败；别的错误原样上抛。 */
 function failFromLock(error) {

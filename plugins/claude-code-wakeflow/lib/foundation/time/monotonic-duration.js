@@ -13,7 +13,7 @@ const NANOSECONDS_PER_MILLISECOND = 1000000n;
  *
  * 错误只暴露能力代码、失败分类和参数路径，不回显时刻、时长或毫秒值。
  */
-export class MonotonicDurationError extends ModuleError {
+class MonotonicDurationError extends ModuleError {
     static code = "wakeflow-monotonic-duration";
 }
 const fail = failWith(MonotonicDurationError);

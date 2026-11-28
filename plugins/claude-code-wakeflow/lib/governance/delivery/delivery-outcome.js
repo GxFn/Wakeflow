@@ -4,13 +4,13 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundatio
 import { WAKEFLOW_DELIVERY_OUTCOME_SCHEMA, } from "../../contracts/generated/governance/delivery/delivery-outcome.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
+import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 /**
  * Wakeflow Governance / Delivery：一次投递代际的宿主效果处置记录（能力卡 6 修订）。
  *
@@ -23,7 +23,7 @@ const OUTCOME_KIND = "WakeflowDeliveryOutcome";
 const OUTCOME_SCHEMA_VERSION = 1;
 /** ambiguous 静默阈值：签发后十分钟无落地记录即 silent（ADR-0012 未决数值，先作常量；status 的 policy 段原样报告）。 */
 export const DELIVERY_LANDING_SILENCE_MILLISECONDS = 10 * 60 * 1000;
-export class DeliveryOutcomeError extends ModuleError {
+class DeliveryOutcomeError extends ModuleError {
     static code = "wakeflow-delivery-outcome";
 }
 const fail = failWith(DeliveryOutcomeError);
@@ -34,38 +34,8 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_OUTCOME_
     WAKEFLOW_TASK_PACKAGE_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function id(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
-}
-function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
-}
 function optionalDigest(value, path) {
-    return value === null ? null : digest(value, path);
-}
-function instant(value, path) {
-    try {
-        return parseUtcInstant(value, path);
-    }
-    catch (error) {
-        if (error instanceof UtcInstantError)
-            fail("time", path, error);
-        throw error;
-    }
+    return value === null ? null : parseSha256Digest(value, path);
 }
 /** 处置对声明的处理是派生事实：只有 rejected-before-send 释放声明。 */
 function deliveryClaimHandling(disposition) {
@@ -106,27 +76,18 @@ function outcomeBasis(value) {
     });
 }
 export function parseDeliveryOutcome(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$outcome");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+    const validated = validateWire(parseJsonValue(value, "$outcome"));
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
     const basis = outcomeBasis({
         kind: OUTCOME_KIND,
         schemaVersion: OUTCOME_SCHEMA_VERSION,
-        deliveryId: id(wire.deliveryId, "target-delivery", "$/deliveryId"),
+        deliveryId: parseWakeflowDurableIdOfKind(wire.deliveryId, "target-delivery", "$/deliveryId"),
         generation: wire.generation,
         fence: {
-            claimId: id(wire.fence.claimId, "work-claim", "$/fence/claimId"),
-            claimDigest: digest(wire.fence.claimDigest, "$/fence/claimDigest"),
+            claimId: parseWakeflowDurableIdOfKind(wire.fence.claimId, "work-claim", "$/fence/claimId"),
+            claimDigest: parseSha256Digest(wire.fence.claimDigest, "$/fence/claimDigest"),
         },
         disposition: wire.disposition,
         attempt: {
@@ -146,9 +107,9 @@ export function parseDeliveryOutcome(value) {
             rationale: wire.evidence.rationale,
         },
         claimHandling: wire.claimHandling,
-        observedAt: instant(wire.observedAt, "$/observedAt"),
+        observedAt: parseUtcInstant(wire.observedAt, "$/observedAt"),
     });
-    const outcomeDigest = digest(wire.outcomeDigest, "$/outcomeDigest");
+    const outcomeDigest = parseSha256Digest(wire.outcomeDigest, "$/outcomeDigest");
     if (computeCanonicalJsonSha256Digest(basis) !== outcomeDigest)
         fail("digest", "$/outcomeDigest");
     return Object.freeze({ ...basis, outcomeDigest });

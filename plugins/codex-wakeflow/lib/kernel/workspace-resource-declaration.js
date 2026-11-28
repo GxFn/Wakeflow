@@ -43,7 +43,7 @@ export const WAKEFLOW_WORKSPACE_RESOURCE_PRIVACY_CLASSES = Object.freeze([
     "runtime-private",
 ]);
 /** Workspace 资源声明准入失败的稳定、脱敏错误。 */
-export class WakeflowWorkspaceResourceDeclarationError extends ModuleError {
+class WakeflowWorkspaceResourceDeclarationError extends ModuleError {
     static code = "wakeflow-workspace-resource-declaration";
 }
 const fail = failWith(WakeflowWorkspaceResourceDeclarationError);
@@ -274,8 +274,9 @@ function parseNodePolicy(value) {
         return parseTreeNodePolicy(record);
     fail("node-policy", "$/nodePolicy/kind");
 }
+/** 只有记录内位置（`$/…`）接得上；整份（`$`）或具名位置报 `processing` 成员本身。 */
 function rebaseProcessingPath(path) {
-    return path === "$" ? "$/processing" : `$/processing${path.slice(1)}`;
+    return path.startsWith("$/") ? `$/processing${path.slice(1)}` : "$/processing";
 }
 function parseProcessing(value) {
     try {

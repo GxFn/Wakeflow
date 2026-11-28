@@ -1,11 +1,11 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
-import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
+import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
-import { computeTaskPackageDigest, parseTaskPackage, TaskPackageError, } from "../tasking/task-package.js";
+import { computeTaskPackageDigest, parseTaskPackage, } from "../tasking/task-package.js";
 /**
  * Wakeflow Governance / Testing：一次Controller授权的逻辑Test执行attempt。
  *
@@ -17,30 +17,13 @@ import { computeTaskPackageDigest, parseTaskPackage, TaskPackageError, } from ".
 const ATTEMPT_KIND = "WakeflowTestExecutionAttempt";
 const ATTEMPT_SCHEMA_VERSION = 1;
 /** Test execution attempt准入或来源闭合失败时的稳定错误。 */
-export class TestExecutionAttemptError extends ModuleError {
+class TestExecutionAttemptError extends ModuleError {
     static code = "wakeflow-test-execution-attempt";
 }
 const fail = failWith(TestExecutionAttemptError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA]);
 function id(value, kind, path) {
-    try {
-        return parseWakeflowDurableIdOfKind(value, kind, path);
-    }
-    catch (error) {
-        if (error instanceof WakeflowDurableIdError)
-            fail("identifier", path, error);
-        throw error;
-    }
-}
-function digest(value, path) {
-    try {
-        return parseSha256Digest(value, path);
-    }
-    catch (error) {
-        if (error instanceof Sha256Error)
-            fail("digest", path, error);
-        throw error;
-    }
+    return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 function setupDirective(policy, mode) {
     return policy === "reuse-existing" || (policy === "fresh-once" && mode === "rerun")
@@ -48,42 +31,29 @@ function setupDirective(policy, mode) {
         : "prepare-fresh-environment";
 }
 function testPackage(value) {
-    let taskPackage;
-    try {
-        taskPackage = parseTaskPackage(value);
-    }
-    catch (error) {
-        if (error instanceof TaskPackageError)
-            fail("task-package", "$taskPackage", error);
-        throw error;
-    }
+    const taskPackage = parseTaskPackage(value);
     if (taskPackage.workType !== "test")
         fail("task-package", "$taskPackage");
     return taskPackage;
 }
-/** 解析并冻结Test execution attempt。 */
-export function parseTestExecutionAttempt(value) {
-    let json;
-    try {
-        json = parseJsonValue(value, "$attempt");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail("json", error.path, error);
-        throw error;
-    }
-    const validated = validateWire(json);
+/**
+ * 解析并冻结Test execution attempt。`errorPath` 是这份尝试在外层记录里的位置（信封的 `$/attempt`）：
+ * 给出时，尝试内的位置接在它后面。
+ */
+export function parseTestExecutionAttempt(value, errorPath) {
+    const at = (member) => errorPath === undefined ? member : `${errorPath}${member.slice(1)}`;
+    const validated = validateWire(parseJsonValue(value, errorPath ?? "$attempt"));
     if (!validated.ok)
-        fail("schema", validated.path);
+        fail("schema", at(validated.path));
     const wire = validated.value;
     const common = {
         kind: ATTEMPT_KIND,
         schemaVersion: ATTEMPT_SCHEMA_VERSION,
-        testAttemptId: id(wire.testAttemptId, "test-attempt", "$/testAttemptId"),
-        targetTaskId: id(wire.targetTaskId, "target-task", "$/targetTaskId"),
+        testAttemptId: id(wire.testAttemptId, "test-attempt", at("$/testAttemptId")),
+        targetTaskId: id(wire.targetTaskId, "target-task", at("$/targetTaskId")),
         contract: Object.freeze({
-            taskPackageId: id(wire.contract.taskPackageId, "task-package", "$/contract/taskPackageId"),
-            taskPackageDigest: digest(wire.contract.taskPackageDigest, "$/contract/taskPackageDigest"),
+            taskPackageId: id(wire.contract.taskPackageId, "task-package", at("$/contract/taskPackageId")),
+            taskPackageDigest: parseSha256Digest(wire.contract.taskPackageDigest, at("$/contract/taskPackageDigest")),
         }),
         environmentSetup: Object.freeze({
             policy: wire.environmentSetup.policy,
@@ -98,22 +68,22 @@ export function parseTestExecutionAttempt(value) {
         });
     }
     if (wire.rerunSource === undefined)
-        fail("schema", "$/rerunSource");
+        fail("schema", at("$/rerunSource"));
     const scopedStepIds = wire.rerunSource.stepIds === null ? null : Object.freeze([...wire.rerunSource.stepIds]);
     const rerunSource = Object.freeze({
         stepIds: scopedStepIds,
-        previousAttemptId: id(wire.rerunSource.previousAttemptId, "test-attempt", "$/rerunSource/previousAttemptId"),
+        previousAttemptId: id(wire.rerunSource.previousAttemptId, "test-attempt", at("$/rerunSource/previousAttemptId")),
         previousResult: Object.freeze({
-            targetResultId: id(wire.rerunSource.previousResult.targetResultId, "target-result", "$/rerunSource/previousResult/targetResultId"),
-            resultDigest: digest(wire.rerunSource.previousResult.resultDigest, "$/rerunSource/previousResult/resultDigest"),
+            targetResultId: id(wire.rerunSource.previousResult.targetResultId, "target-result", at("$/rerunSource/previousResult/targetResultId")),
+            resultDigest: parseSha256Digest(wire.rerunSource.previousResult.resultDigest, at("$/rerunSource/previousResult/resultDigest")),
         }),
         reviewDecision: Object.freeze({
-            targetReviewDecisionId: id(wire.rerunSource.reviewDecision.targetReviewDecisionId, "target-review-decision", "$/rerunSource/reviewDecision/targetReviewDecisionId"),
-            decisionDigest: digest(wire.rerunSource.reviewDecision.decisionDigest, "$/rerunSource/reviewDecision/decisionDigest"),
+            targetReviewDecisionId: id(wire.rerunSource.reviewDecision.targetReviewDecisionId, "target-review-decision", at("$/rerunSource/reviewDecision/targetReviewDecisionId")),
+            decisionDigest: parseSha256Digest(wire.rerunSource.reviewDecision.decisionDigest, at("$/rerunSource/reviewDecision/decisionDigest")),
         }),
     });
     if (rerunSource.previousAttemptId === common.testAttemptId) {
-        fail("relation", "$/rerunSource/previousAttemptId");
+        fail("relation", at("$/rerunSource/previousAttemptId"));
     }
     return Object.freeze({
         ...common,

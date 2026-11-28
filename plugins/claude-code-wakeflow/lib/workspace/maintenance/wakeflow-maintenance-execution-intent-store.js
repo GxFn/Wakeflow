@@ -11,7 +11,7 @@ import { requireCurrentUserId } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { advanceWakeflowMaintenanceExecutionIntent, computeWakeflowMaintenanceExecutionIntentDigest, createWakeflowMaintenanceIntentResourceDeclaration, parseWakeflowMaintenanceExecutionIntent, renderWakeflowMaintenanceExecutionIntent, WakeflowMaintenanceExecutionIntentError, } from "./wakeflow-maintenance-execution-intent.js";
+import { advanceWakeflowMaintenanceExecutionIntent, computeWakeflowMaintenanceExecutionIntentDigest, createWakeflowMaintenanceIntentResourceDeclaration, parseWakeflowMaintenanceExecutionIntent, renderWakeflowMaintenanceExecutionIntent, } from "./wakeflow-maintenance-execution-intent.js";
 import { assertWakeflowMaintenanceGateContext, WakeflowMaintenanceGateError, } from "./wakeflow-maintenance-gate.js";
 import { wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
 import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
@@ -134,18 +134,18 @@ async function readIntentAtNode(root, operationId, node) {
         }
         throw error;
     }
+    // 读出的字节由本 store 一次说成 `intent`：意图解析器与它嵌套的记录和值解析器的失败都在这里。
     let intent;
     try {
         intent = parseWakeflowMaintenanceExecutionIntent(read.value);
-        if (renderWakeflowMaintenanceExecutionIntent(intent) !== read.text) {
-            fail("intent", "$intent");
-        }
     }
     catch (error) {
-        if (error instanceof WakeflowMaintenanceExecutionIntentError) {
+        if (error instanceof ModuleError)
             fail("intent", error.path, error);
-        }
         throw error;
+    }
+    if (renderWakeflowMaintenanceExecutionIntent(intent) !== read.text) {
+        fail("intent", "$intent");
     }
     if (intent.operationId !== operationId)
         fail("intent", "$/operationId");
@@ -281,9 +281,8 @@ export async function checkpointWakeflowMaintenanceExecutionIntent(root, context
         advanced = advanceWakeflowMaintenanceExecutionIntent(source.intent);
     }
     catch (error) {
-        if (error instanceof WakeflowMaintenanceExecutionIntentError) {
+        if (error instanceof ModuleError)
             fail("input", "$intentSource", error);
-        }
         throw error;
     }
     admitOperation(context.operationId, "exact-source-replace");

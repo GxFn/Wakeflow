@@ -154,11 +154,12 @@ async function inspectPermitPrompts(root, artifacts, signal) {
  */
 function stageDirectoryMembers(read, path) {
     try {
-        return classifyDemandStageDirectory(read.entries, DEMAND_FILE_EVENT_STORE_FILE_MODE).members;
+        return classifyDemandStageDirectory(read.entries, DEMAND_FILE_EVENT_STORE_FILE_MODE, path)
+            .members;
     }
     catch (error) {
         if (error instanceof DemandStageDirectoryError) {
-            fail(error.reason, `${path}/${error.index}`, error);
+            fail(error.reason, error.path, error);
         }
         throw error;
     }
@@ -269,9 +270,8 @@ export async function inspectDemandEventSourcingRootInventory(root, options = {}
             parsed = parseDemandEventStreamCommitFileName(entry.name);
         }
         catch (error) {
-            if (error instanceof DemandEventSourcingPathError) {
+            if (error instanceof ModuleError)
                 fail("tree-shape", `$commits/${index}`, error);
-            }
             throw error;
         }
         if (parsed.commitSequence !== index + 1) {
@@ -284,9 +284,8 @@ export async function inspectDemandEventSourcingRootInventory(root, options = {}
             parseDemandEventStreamCommitFileName(entry.name);
         }
         catch (error) {
-            if (error instanceof DemandEventSourcingPathError) {
+            if (error instanceof ModuleError)
                 fail("tree-shape", `$snapshots/${index}`, error);
-            }
             throw error;
         }
     });
@@ -296,9 +295,8 @@ export async function inspectDemandEventSourcingRootInventory(root, options = {}
             parseDemandEventStreamCommitFileName(entry.name);
         }
         catch (error) {
-            if (error instanceof DemandEventSourcingPathError) {
+            if (error instanceof ModuleError)
                 fail("tree-shape", `$index/${index}`, error);
-            }
             throw error;
         }
     });

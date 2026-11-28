@@ -1,18 +1,20 @@
 import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { ModuleError } from "../../foundation/error/module-error.js";
 import { removeRootedDirectoryTree } from "../../foundation/filesystem/rooted-directory-tree-removal.js";
+import { WakeflowResourceProcessingContractError } from "../../foundation/resource/resource-processing-contract.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { computeDemandEventStreamCommitDigest } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
-import { createDemandAuthority, DemandAuthorityError, } from "../../governance/demand/model/demand-authority.js";
-import { createDemandIdentity, DemandIdentityError, } from "../../governance/demand/model/demand-identity.js";
-import { parseRequirementLineageReference, RequirementLineageError, } from "../../governance/ledger/requirement-lineage.js";
+import { createDemandAuthority } from "../../governance/demand/model/demand-authority.js";
+import { createDemandIdentity } from "../../governance/demand/model/demand-identity.js";
+import { parseRequirementLineageReference } from "../../governance/ledger/requirement-lineage.js";
 import { assertNoActiveDemand } from "../../governance/demand/publication/demand-active-guard.js";
 import { assertDemandOperationConfigCurrentOrFail } from "../../governance/demand/demand-operation-authority-context.js";
 import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import { DemandEventSourcingPublicationServiceError } from "../../governance/demand/publication/demand-event-sourcing-publication-contract.js";
 import { publishDemandFromPackage, readPendingDemandPublication, recoverDemandPublication, } from "../../governance/demand/publication/demand-event-sourcing-publication-service.js";
-import { createDemandEventSourcingPublicationTransaction, DemandEventSourcingPublicationTransactionError, } from "../../governance/demand/publication/demand-event-sourcing-publication-transaction.js";
+import { createDemandEventSourcingPublicationTransaction, } from "../../governance/demand/publication/demand-event-sourcing-publication-transaction.js";
 import { createLedgerAuthorityMemberReference } from "../../governance/ledger/ledger-authority-reader.js";
 import { LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
@@ -67,6 +69,8 @@ function requestedPod(context, podId) {
         : undefined;
     return Object.freeze({ requestedPodId, pod: pod ?? null });
 }
+/** Demand 身份原样带着的请求成员（W，层次计划 §10.2）。 */
+const DEMAND_TEXT_MEMBERS = new Set(["title", "goal", "completionDefinition"]);
 function buildIdentityAndAuthority(context, demand, loaded, demandId, createdAt, podId) {
     try {
         const lineage = parseRequirementLineageReference({
@@ -97,11 +101,15 @@ function buildIdentityAndAuthority(context, demand, loaded, demandId, createdAt,
         return Object.freeze({ identity, authority });
     }
     catch (error) {
-        if (error instanceof DemandIdentityError ||
-            error instanceof DemandAuthorityError ||
-            error instanceof RequirementLineageError ||
-            error instanceof LedgerAuthorityStoreError) {
-            fail("precondition-failed", `authority-${error.reason}`, "$request.demand", { cause: error });
+        // 身份、谱系与权威三份记录的成员名互不相同，一个 catch 就能分出请求写的成员与需求包那一边。
+        if (error instanceof ModuleError) {
+            const member = error.path.startsWith("$/") ? (error.path.slice(2).split("/")[0] ?? "") : "";
+            if (DEMAND_TEXT_MEMBERS.has(member)) {
+                fail("invalid-request", "demand", `$request/demand${error.path.slice(1)}`, {
+                    cause: error,
+                });
+            }
+            fail("precondition-failed", "package-authority", "$request.requirementId", { cause: error });
         }
         throw error;
     }
@@ -164,8 +172,10 @@ async function planCreate(context, input, facts) {
         buildIdentityAndAuthority(context, demand, loaded, ids.demandId, DRAFT_INSTANT, requestedPodId);
     }
     catch (error) {
-        if (error instanceof WakeflowError)
+        // RC4：标题、目标或完成定义不合规与请求不合 Schema 一样，在预览里也是拒绝，不是阻塞项。
+        if (error instanceof WakeflowError && error.code !== "invalid-request") {
             blockers.push(error.reason);
+        }
         else
             throw error;
     }
@@ -198,10 +208,7 @@ function mapPublicationError(error) {
         switch (error.reason) {
             case "cas-mismatch":
             case "lock-timeout":
-                fail("concurrency-conflict", `publication-${error.reason}`, "$board", {
-                    cause: error,
-                    retryable: true,
-                });
+                fail("concurrency-conflict", "publication", "$board", { cause: error, retryable: true });
                 break;
             case "recovery-required":
                 fail("recovery-required", "demand-publication", "$demandRoot", { cause: error });
@@ -209,11 +216,15 @@ function mapPublicationError(error) {
             case "conflict":
             case "package-not-found":
             case "authority":
-                fail("precondition-failed", `publication-${error.reason}`, "$request", { cause: error });
+                fail("precondition-failed", "publication", "$request", { cause: error });
                 break;
             default:
-                failIo("publication", "$demandRoot", error);
+                fail("io-failure", "publication", "$demandRoot", { cause: error });
         }
+    }
+    // 发布存储的资源操作准入：它原来的改名把这里报成 `operation-failure`（I/O 一类）。
+    if (error instanceof WakeflowResourceProcessingContractError) {
+        fail("io-failure", "publication", "$demandRoot", { cause: error });
     }
     throw error;
 }
@@ -275,8 +286,8 @@ async function applyCreateLocked(context, plan) {
         });
     }
     catch (error) {
-        if (error instanceof DemandEventSourcingPublicationTransactionError) {
-            fail("precondition-failed", `transaction-${error.reason}`, "$plan", { cause: error });
+        if (error instanceof ModuleError) {
+            fail("precondition-failed", "transaction", "$plan", { cause: error });
         }
         throw error;
     }

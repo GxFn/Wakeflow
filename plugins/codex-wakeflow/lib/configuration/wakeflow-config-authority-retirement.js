@@ -6,40 +6,11 @@ import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-
 import { withWorkspaceLock } from "../kernel/workspace-locks.js";
 import { assertCurrentUserWakeflowConfigAuthorityRoot, currentWakeflowConfigAuthorityUserId, WakeflowConfigAuthorityReplacementError, wakeflowConfigAuthorityLockOptions, } from "./wakeflow-config-authority-replacement-contract.js";
 import { readWakeflowConfigAuthoritySnapshot, readWakeflowDetachedConfigRecord, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, WakeflowConfigAuthoritySnapshotError, } from "./wakeflow-config-authority-snapshot.js";
-/**
- * Wakeflow Configuration：Config 权威记录的退役（ADR-0024 的 `retire-config` 终态步）。
- *
- * 在 Config 专属短锁内把 `wakeflow.config.json` 原样改名为 `wakeflow.detached.json`：不删、不改
- * 字节、不改权限，改名后的文件带同一配置摘要，是 status / verify 说"这里曾是 Wakeflow 工作区"
- * 的证据。幂等：配置文件已不在而退役文件带着期望摘要即 current；配置摘要不等于期望即 conflict；
- * 两个文件同时在即 destination-exists，由人处置。调用方（维护事务）持有维护 gate。
- */
-/** 退役的原因；替换合同里同名的原因按原名过桥（mapReplacementContractError），所以要一份运行时清单。 */
-const RETIREMENT_REASONS = [
-    "input",
-    "unsupported-platform",
-    "root-scope",
-    "root-policy",
-    "source",
-    "conflict",
-    "destination-exists",
-    "lock",
-    "commit-uncertain",
-    "retirement-failure",
-];
 /** Config 退役失败的稳定、脱敏错误。 */
-export class WakeflowConfigAuthorityRetirementError extends ModuleError {
+class WakeflowConfigAuthorityRetirementError extends ModuleError {
     static code = "wakeflow-config-authority-retirement";
 }
 const fail = failWith(WakeflowConfigAuthorityRetirementError);
-const REASONS = new Set(RETIREMENT_REASONS);
-/** 替换合同的准入错误按同名原因过桥，其余归为 retirement-failure。 */
-function mapReplacementContractError(error) {
-    if (REASONS.has(error.reason)) {
-        fail(error.reason, error.path);
-    }
-    fail("retirement-failure", error.path);
-}
 async function configResourceExists(root) {
     try {
         return (await root.inspectResourceOrNull(WAKEFLOW_CONFIG_FILE_REF, "$config")) !== null;
@@ -55,28 +26,17 @@ async function readCurrentOrNull(root, signal) {
         return await readWakeflowConfigAuthoritySnapshot(root, signal === undefined ? undefined : { signal });
     }
     catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "root-scope")
-                fail("root-scope", "$root", error);
-            if (error.reason === "source" && !(await configResourceExists(root)))
-                return null;
-            fail("source", "$config", error);
+        // 读不出且配置文件不在：已经退役过（或从未有过），由调用方看退役文件。
+        if (error instanceof WakeflowConfigAuthoritySnapshotError &&
+            error.reason === "source" &&
+            !(await configResourceExists(root))) {
+            return null;
         }
         throw error;
     }
 }
 async function readDetached(root, signal) {
-    try {
-        return await readWakeflowDetachedConfigRecord(root, signal === undefined ? undefined : { signal });
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            if (error.reason === "root-scope")
-                fail("root-scope", "$root", error);
-            fail("source", "$detached", error);
-        }
-        throw error;
-    }
+    return readWakeflowDetachedConfigRecord(root, signal === undefined ? undefined : { signal });
 }
 function mapRenameError(error) {
     if (error.reason === "destination-exists")
@@ -146,14 +106,16 @@ async function retireUnderLock(root, expected, signal, expectedUserId, markCommi
     const after = await assertRetirementReadback(root, expected, current, renamed);
     return Object.freeze({ disposition: "retired", configDigest: expected, detached: after });
 }
-/** 锁内外的失败归类：自己的错误原样抛，合同错误过桥，锁错误按是否已提交归为 lock 或 commit-uncertain。 */
+/**
+ * 锁内外的失败归类：自己的错误、替换合同的准入错误与快照读取错误原样抛（后两者只在改名之前出现），锁错误按
+ * 是否已提交归为 lock 或 commit-uncertain。
+ */
 function mapRetirementFailure(error, committed) {
     if (error instanceof WakeflowConfigAuthorityRetirementError ||
+        error instanceof WakeflowConfigAuthorityReplacementError ||
+        error instanceof WakeflowConfigAuthoritySnapshotError ||
         error instanceof OperationAbortedError)
         throw error;
-    if (error instanceof WakeflowConfigAuthorityReplacementError) {
-        mapReplacementContractError(error);
-    }
     if (error instanceof KernelFileLockError) {
         fail(committed ? "commit-uncertain" : "lock", "$lock");
     }

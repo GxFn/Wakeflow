@@ -2,9 +2,9 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { createWakeflowGitignoreBodyAuthority, WakeflowGitignoreBodyAuthorityError, } from "../managed-integration/wakeflow-gitignore-body-authority.js";
+import { createWakeflowGitignoreBodyAuthority } from "../managed-integration/wakeflow-gitignore-body-authority.js";
 import { createWakeflowWorkspaceStaticResourceMatrix, WakeflowWorkspaceStaticResourceMatrixError, } from "../wakeflow-workspace-static-resource-matrix.js";
-import { parseWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostResourceProfileError, } from "../workspace-host-resource-profile.js";
+import { parseWakeflowWorkspaceHostResourceProfile, } from "../workspace-host-resource-profile.js";
 /** 静态物化 preview 的闭合词汇、请求准入与稳定错误合同。 */
 export const WAKEFLOW_STATIC_MATERIALIZATION_ACTIONS = Object.freeze([
     "fresh-initialize",
@@ -61,37 +61,9 @@ export const failWakeflowStaticMaterializationPreview = failWith(WakeflowStaticM
  * 且两者的静态资源矩阵相同。维护意图从盘上读回时靠它准入持久化的 profile 集合（A-spec R9a）。
  */
 export function parseWakeflowStaticMaterializationHostProfiles(currentHostProfileValue, hostProfileValues) {
-    let currentHostProfile;
-    try {
-        currentHostProfile = parseWakeflowWorkspaceHostResourceProfile(currentHostProfileValue);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-            failWakeflowStaticMaterializationPreview("profile", "$request.currentHostProfile", error);
-        }
-        throw error;
-    }
-    const parsedProfiles = hostProfileValues.map((profile, index) => {
-        try {
-            return parseWakeflowWorkspaceHostResourceProfile(profile);
-        }
-        catch (error) {
-            if (error instanceof WakeflowWorkspaceHostResourceProfileError) {
-                failWakeflowStaticMaterializationPreview("profile", `$request.hostProfiles/${index}`, error);
-            }
-            throw error;
-        }
-    });
-    try {
-        createWakeflowGitignoreBodyAuthority(parsedProfiles);
-    }
-    catch (error) {
-        if (error instanceof WakeflowGitignoreBodyAuthorityError ||
-            error instanceof WakeflowWorkspaceStaticResourceMatrixError) {
-            failWakeflowStaticMaterializationPreview("profile", "$request.hostProfiles", error);
-        }
-        throw error;
-    }
+    const currentHostProfile = parseWakeflowWorkspaceHostResourceProfile(currentHostProfileValue);
+    const parsedProfiles = hostProfileValues.map((profile) => parseWakeflowWorkspaceHostResourceProfile(profile));
+    createWakeflowGitignoreBodyAuthority(parsedProfiles);
     const matching = parsedProfiles.find((profile) => profile.hostId === currentHostProfile.hostId);
     if (matching === undefined || !sameStaticResourceMatrix(matching, currentHostProfile)) {
         failWakeflowStaticMaterializationPreview("profile", "$request.currentHostProfile");

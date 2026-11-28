@@ -1,5 +1,5 @@
 import { failWith, ModuleError } from "../foundation/error/module-error.js";
-import { admitWakeflowResourceOperation, WakeflowResourceProcessingContractError, } from "../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation, } from "../foundation/resource/resource-processing-contract.js";
 import { findWakeflowWorkspaceStaticResourceByDeclarationId, } from "./wakeflow-workspace-static-resource-matrix.js";
 /**
  * Wakeflow Workspace：静态资源的一次机械操作上下文。
@@ -23,16 +23,7 @@ export function createWakeflowWorkspaceStaticResourceOperationContext(matrix, re
     if (selected === null) {
         fail("declaration-not-found", "$request.declarationId");
     }
-    let operation;
-    try {
-        operation = admitWakeflowResourceOperation(selected.processing, request.recipe);
-    }
-    catch (error) {
-        if (error instanceof WakeflowResourceProcessingContractError) {
-            fail("operation", "$request.recipe", error);
-        }
-        throw error;
-    }
+    const operation = admitWakeflowResourceOperation(selected.processing, request.recipe);
     return Object.freeze({
         kind: WAKEFLOW_WORKSPACE_STATIC_RESOURCE_OPERATION_CONTEXT_KIND,
         hostId: matrix.hostId,

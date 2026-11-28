@@ -1,5 +1,6 @@
 import pLimit from "p-limit";
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
+import { ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
 import { sameFileNodeSnapshot, } from "../../../foundation/filesystem/file-node-snapshot.js";
 import { RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
@@ -7,9 +8,9 @@ import { readStableResourceDirectory, StableDirectoryReadError, } from "../../..
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
-import { DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DemandEventSourcingPathError, demandEventStreamCommitRef, parseDemandEventStreamCommitFileName, } from "./demand-event-sourcing-paths.js";
+import { DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, demandEventStreamCommitRef, parseDemandEventStreamCommitFileName, } from "./demand-event-sourcing-paths.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
-import { computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, parseDemandEventStreamCommitDocument, renderDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
+import { computeDemandEventStreamCommitDigest, parseDemandEventStreamCommitDocument, renderDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
 import { DemandEventStreamPositionError, parseDemandEventCommitSequence, } from "../../../contracts/identity/demand-event-stream-position.js";
 import { assertDemandFileEventStoreDirectory, assertDemandFileEventStoreFile, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMIT_BYTES, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, DEMAND_FILE_EVENT_STORE_MAXIMUM_TOTAL_BYTES, DemandFileEventStoreError, failDemandFileEventStore as fail, } from "./demand-file-event-store-contract.js";
 /** Demand 文件事件存储的稳定提交清单与读取边界。 */
@@ -108,9 +109,9 @@ export async function readDemandFileEventCommit(root, resourcePath, expectedNode
         });
     }
     catch (error) {
-        if (error instanceof DemandEventStreamCommitError) {
+        // 读出的提交记录解析不过，不论哪一层报的，都是事件流本身坏了。
+        if (error instanceof ModuleError)
             fail("stream-invalid", path, error);
-        }
         throw error;
     }
 }
@@ -167,9 +168,8 @@ function assertInventoryNames(read, policy = "private") {
             parsed = parseDemandEventStreamCommitFileName(entry.name);
         }
         catch (error) {
-            if (error instanceof DemandEventSourcingPathError) {
+            if (error instanceof ModuleError)
                 fail("stream-invalid", `$commits/${index}`, error);
-            }
             throw error;
         }
         assertFilePolicy(entry.node, `$commits/${index}`, policy);

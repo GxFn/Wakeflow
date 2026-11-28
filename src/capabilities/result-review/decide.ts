@@ -77,12 +77,13 @@ export function planEvidenceLocator(ref: string): EvidenceLocatorPlan | null {
 }
 
 /**
- * 报告里出现的证据引用：解析前只是文本，解析成功后才成为可移植路径与摘要。定位符带种类，
- * 锚点与步骤引用不带（`kind: null`）；带种类的引用必须与所引记录的种类一致（切片 8 D5）。
+ * 报告里出现的证据引用：路径解析前只是文本，解析成功后才成为可移植路径；摘要由请求 Schema 认过，
+ * 已是类型化摘要。定位符带种类，锚点与步骤引用不带（`kind: null`）；带种类的引用必须与所引记录的
+ * 种类一致（切片 8 D5）。
  */
 export interface EvidenceReference {
   readonly ref: string;
-  readonly digest: string;
+  readonly digest: Sha256Digest;
   readonly kind: string | null;
 }
 
@@ -94,7 +95,7 @@ export interface StepEvidenceRef {
 
 interface ReportEvidenceRef {
   readonly ref: string;
-  readonly digest: string;
+  readonly digest: Sha256Digest;
   readonly kind?: string;
 }
 

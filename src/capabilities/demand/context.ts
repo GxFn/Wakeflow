@@ -90,13 +90,17 @@ export { signalOptions };
 /** 三种 Demand 事务请求共用的发布事务信封：recover 带 operationId，apply 带 planDigest。 */
 export function publicationEnvelope(
   request:
-    | Readonly<{ readonly root: string; readonly mode: "recover"; readonly operationId: string }>
+    | Readonly<{
+        readonly root: string;
+        readonly mode: "recover";
+        readonly operationId: WakeflowDurableId<"demand">;
+      }>
     | Readonly<{
         readonly root: string;
         readonly mode: "preview" | "apply";
-        readonly planDigest?: string;
+        readonly planDigest?: Sha256Digest;
       }>,
-): PublicationTransactionEnvelope {
+): PublicationTransactionEnvelope<WakeflowDurableId<"demand">> {
   if (request.mode === "recover") {
     return {
       root: request.root,
@@ -108,12 +112,15 @@ export function publicationEnvelope(
   return {
     root: request.root,
     mode: request.mode,
-    planDigest:
-      request.mode === "apply" ? ((request.planDigest ?? null) as Sha256Digest | null) : null,
+    planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
     operationId: null,
   };
 }
 
+/**
+ * 请求里的 demandId 已由 Schema 带上品牌，这里不再为它运行。剩下的调用复核从生命周期步骤日志重放的计划：
+ * 日志读回时只查 `kind`（B19），有了日志的 Schema 之后这一步随之删除。
+ */
 export function parseDemandId(
   value: unknown,
   path = "$request.demandId",

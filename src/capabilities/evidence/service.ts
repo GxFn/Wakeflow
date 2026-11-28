@@ -4,12 +4,7 @@ import {
   WakeflowConfigAuthoritySnapshotError,
   type WakeflowConfigAuthoritySnapshot,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  WakeflowDurableIdError,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest, Sha256Error } from "../../foundation/crypto/sha256.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import type {
@@ -140,38 +135,23 @@ interface EvidenceOutcome {
   readonly publication: Readonly<EvidencePublication> | null;
 }
 
-function parseDemandId(value: unknown): WakeflowDurableId<"demand"> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, "demand", "$request.demandId");
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) {
-      fail("invalid-request", "demand-id", "$request.demandId", { cause: error });
-    }
-    throw error;
-  }
-}
-
-function envelopeOf(request: RecordEvidenceRequest): PublicationTransactionEnvelope {
+function envelopeOf(
+  request: RecordEvidenceRequest,
+): PublicationTransactionEnvelope<WakeflowDurableId<"demand">> {
   if (request.mode === "recover") {
     return Object.freeze({
       root: request.root,
       mode: "recover" as const,
       planDigest: null,
-      operationId: parseDemandId(request.demandId),
+      operationId: request.demandId,
     });
   }
-  let planDigest = null;
-  if (request.planDigest !== undefined) {
-    try {
-      planDigest = parseSha256Digest(request.planDigest, "$request.planDigest");
-    } catch (error: unknown) {
-      if (error instanceof Sha256Error) {
-        fail("invalid-request", "plan-digest", "$request.planDigest", { cause: error });
-      }
-      throw error;
-    }
-  }
-  return Object.freeze({ root: request.root, mode: request.mode, planDigest, operationId: null });
+  return Object.freeze({
+    root: request.root,
+    mode: request.mode,
+    planDigest: request.planDigest ?? null,
+    operationId: null,
+  });
 }
 
 async function openContext(
@@ -425,7 +405,7 @@ async function planEvidence(
   input: RecordEvidenceRequest,
 ): Promise<Readonly<PublicationTransactionPlan<EvidencePlan>>> {
   if (input.mode === "recover") fail("unexpected", "plan-mode", "$request.mode");
-  const demandId = parseDemandId(input.demandId);
+  const demandId = input.demandId;
   let preview: Awaited<ReturnType<ManagedEvidenceCapturePlanningService["preview"]>>;
   try {
     preview = await new ManagedEvidenceCapturePlanningService(context.root).preview(
@@ -529,7 +509,7 @@ async function applyEvidence(
   input: RecordEvidenceRequest,
   plan: EvidencePlan,
 ): Promise<EvidenceOutcome> {
-  const demandId = parseDemandId(input.demandId);
+  const demandId = input.demandId;
   if (plan.recorded !== null) return replayRecorded(context, demandId, plan.recorded);
   const identity = deriveEvidenceEventIdentity(plan.capturePlan.manifest.evidenceId);
   let transaction: ReturnType<typeof createManagedEvidencePublicationTransaction>;
@@ -586,9 +566,8 @@ function withEvidencePublicationLock<Result>(
 
 async function recoverEvidence(
   context: EvidenceSliceContext,
-  operationId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<EvidenceOutcome> {
-  const demandId = parseDemandId(operationId);
   let recovered: Readonly<ManagedEvidencePublicationRecoveryResult>;
   try {
     recovered = await new ManagedEvidencePublicationApplicationService(context.root).recover(
@@ -688,7 +667,8 @@ export async function executeRecordEvidenceRequest(
     EvidenceSliceContext,
     EvidencePlan,
     EvidenceOutcome,
-    RecordEvidenceResult
+    RecordEvidenceResult,
+    WakeflowDurableId<"demand">
   >(
     {
       mutationScope: "shared",

@@ -1,4 +1,4 @@
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual } from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -18,8 +18,7 @@ import { parseSync } from "@swc/core";
  * 它最终指向的品牌，按那个品牌的所有者判；在别处另起一个本地别名不会让那里的强转变成"所有者"。另外
  * `createRuntimeJsonSchemaValidator` 不许带显式类型参数：值的类型只从 Schema 常量推出。
  *
- * 分区批次要删掉的强转先登记在 `ALLOWED` 里（键是文件、所在函数与目标类型的源码，不含行号）；键与
- * 次数都要和扫描结果完全相同，删掉一处而不删登记，本测试失败。收尾那一步把它清空。
+ * 没有登记表：L22 开始时的 36 处强转已经全部改成类型流，所有者模块与生成代码之外一处也不许有。
  *
  * 看不见的（评审者自己看）：
  * - 目标是含品牌字段的聚合类型（`as unknown as Journal`——B19，生命周期日志没有 Schema；
@@ -398,246 +397,7 @@ function scan(): Readonly<{ casts: readonly Finding[]; typeArguments: readonly F
   return { casts, typeArguments };
 }
 
-interface Allowed {
-  readonly file: string;
-  readonly scope: string;
-  readonly target: string;
-  readonly count?: number;
-  /** 哪个分区删掉它，删法一句话。 */
-  readonly removal: string;
-}
-
-const P1 = "P1 delivery + result-review + tasking";
-const P2 = "P2 demand + evidence + requirement";
-const P3 = "P3 endpoint + observation + pod + workspace";
-const P4 = "P4 everything else";
-
-const DELIVERY = "src/capabilities/delivery/service.ts";
-const RESULT_REVIEW = "src/capabilities/result-review/service.ts";
-const TASKING = "src/capabilities/tasking/service.ts";
-const LIFECYCLE = "src/capabilities/demand/lifecycle.ts";
-const REQUIREMENT = "src/capabilities/requirement/service.ts";
-const POD = "src/capabilities/pod/service.ts";
-const ENVELOPE_DEMAND = 'the append envelope\'s demandId is WakeflowDurableId<"demand"> (kernel)';
-const REQUEST_FIELD = "the request field is already branded by the generated type";
-
-const ALLOWED: readonly Allowed[] = [
-  // P1 delivery + result-review + tasking
-  {
-    file: DELIVERY,
-    scope: "openContext",
-    target: 'WakeflowDurableId<"demand">',
-    removal: `${P1}: drop the cast; ${ENVELOPE_DEMAND}`,
-  },
-  {
-    file: DELIVERY,
-    scope: "outcomeDraft",
-    target: "Sha256Digest | null",
-    count: 2,
-    removal: `${P1}: drop both casts; ${REQUEST_FIELD} (inline or outcome file)`,
-  },
-  {
-    file: DELIVERY,
-    scope: "decideOutcome",
-    target: "Sha256Digest | null",
-    count: 2,
-    removal: `${P1}: drop both casts; ${REQUEST_FIELD}`,
-  },
-  {
-    file: RESULT_REVIEW,
-    scope: "openContext",
-    target: 'WakeflowDurableId<"demand">',
-    removal: `${P1}: type the demandId parameter WakeflowDurableId<"demand">; drop the cast`,
-  },
-  {
-    file: RESULT_REVIEW,
-    scope: "anchorEvidenceInputOf",
-    target: 'WakeflowDurableId<"evidence">',
-    removal: `${P1}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: RESULT_REVIEW,
-    scope: "reviewedOf",
-    target: "Sha256Digest",
-    removal: `${P1}: type DecisionBaseline.reviewUnitDigest Sha256Digest; drop the cast`,
-  },
-  {
-    file: RESULT_REVIEW,
-    scope: "executeImplementationDecision",
-    target: 'WakeflowDurableId<"demand">',
-    removal: `${P1}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: RESULT_REVIEW,
-    scope: "executeTestDecision",
-    target: 'WakeflowDurableId<"demand">',
-    removal: `${P1}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: TASKING,
-    scope: "testLineageOf",
-    target: 'WakeflowDurableId<"target-task">',
-    removal: `${P1}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: TASKING,
-    scope: "assembleResult",
-    target: 'WakeflowDurableId<"demand">',
-    removal: `${P1}: drop the cast; ${ENVELOPE_DEMAND}`,
-  },
-  {
-    file: TASKING,
-    scope: "executeTargetTaskPlanningPublicRequest",
-    target: 'WakeflowDurableId<"demand">',
-    removal: `${P1}: drop the cast in open; ${ENVELOPE_DEMAND}`,
-  },
-  // P2 demand + evidence + requirement
-  {
-    file: "src/capabilities/demand/context.ts",
-    scope: "publicationEnvelope",
-    target: "Sha256Digest | null",
-    removal: `${P2}: type the planDigest parameter Sha256Digest; drop the cast`,
-  },
-  {
-    file: LIFECYCLE,
-    scope: "completionCommand",
-    target: 'WakeflowDurableId<"demand-event">',
-    removal: `${P2}: LifecycleIds.eventId and TerminalPlan.eventId take the deriveDurableId brand`,
-  },
-  {
-    file: LIFECYCLE,
-    scope: "cancellationCommand",
-    target: 'WakeflowDurableId<"demand">',
-    removal: `${P2}: TerminalPlan.demandId takes the parseDemandId brand`,
-  },
-  {
-    file: LIFECYCLE,
-    scope: "cancellationCommand",
-    target: 'WakeflowDurableId<"demand-event">',
-    removal: `${P2}: as completionCommand`,
-  },
-  {
-    file: LIFECYCLE,
-    scope: "configuredPod",
-    target: 'WakeflowDurableId<"pod">',
-    removal: `${P2}: drop the cast; the archive manifest podId is branded by the generated type`,
-  },
-  {
-    file: LIFECYCLE,
-    scope: "applyContinueLocked",
-    target: 'WakeflowDurableId<"demand-event">',
-    removal: `${P2}: ContinuePlan.eventId takes the deriveDurableId brand`,
-  },
-  {
-    file: LIFECYCLE,
-    scope: "applyDecision",
-    target: 'WakeflowDurableId<"demand-event">',
-    removal: `${P2}: DecisionPlan.eventId takes the deriveDurableId brand`,
-  },
-  {
-    file: "src/capabilities/demand/service.ts",
-    scope: "requestedPod",
-    target: 'WakeflowDurableId<"pod">',
-    removal: `${P2}: type the podId parameter WakeflowDurableId<"pod">; drop the cast`,
-  },
-  {
-    file: REQUIREMENT,
-    scope: "assertOriginWindow",
-    target: 'WakeflowDurableId<"window">',
-    removal: `${P2}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: REQUIREMENT,
-    scope: "recordDraft",
-    target: 'WakeflowDurableId<"window">',
-    removal: `${P2}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: REQUIREMENT,
-    scope: "recordDraft",
-    target: 'WakeflowDurableId<"requirement"> | null',
-    removal: `${P2}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: REQUIREMENT,
-    scope: "recordDraft",
-    target: 'WakeflowDurableId<"requirement">',
-    removal: `${P2}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: REQUIREMENT,
-    scope: "candidateRecord",
-    target: 'WakeflowDurableId<"requirement">',
-    removal: `${P2}: deriveRequirementId returns WakeflowDurableId<"requirement">; PublishPlan/ClaimPlan carry it`,
-  },
-  {
-    file: REQUIREMENT,
-    scope: "planClaimTransition",
-    target: "Sha256Digest",
-    removal: `${P2}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  {
-    file: REQUIREMENT,
-    scope: "executeRequirementPublicationRequest",
-    target: "Sha256Digest | null",
-    removal: `${P2}: drop the cast in parseRequest; ${REQUEST_FIELD}`,
-  },
-  // P3 endpoint + observation + pod + workspace
-  {
-    file: "src/capabilities/endpoint/service.ts",
-    scope: "applyRegister",
-    target: "Sha256Digest",
-    removal: `${P3}: drop the cast; ${REQUEST_FIELD} (inline or helper file)`,
-  },
-  {
-    file: "src/capabilities/endpoint/service.ts",
-    scope: "applyReplace",
-    target: "Sha256Digest",
-    removal: `${P3}: as applyRegister`,
-  },
-  {
-    file: POD,
-    scope: "podOf",
-    target: 'WakeflowDurableId<"pod">',
-    removal: `${P3}: type the podId parameter WakeflowDurableId<"pod">; drop the cast`,
-  },
-  {
-    file: POD,
-    scope: "podWindowIds",
-    target: 'WakeflowDurableId<"pod">',
-    removal: `${P3}: as podOf`,
-  },
-  {
-    file: POD,
-    scope: "recoverPod",
-    target: 'WakeflowDurableId<"pod">',
-    removal: `${P3}: give the pod spec OperationId = WakeflowDurableId<"pod"> (kernel publication transaction); drop the cast`,
-  },
-  {
-    file: "src/capabilities/workspace/maintain-workspace.ts",
-    scope: "parseRequest",
-    target: "Sha256Digest",
-    removal: `${P3}: drop the cast; ${REQUEST_FIELD}`,
-  },
-  // P4 everything else: the two casts unrelated to Schemas (ruling 10)
-  {
-    file: "src/configuration/wakeflow-config-root-placement.ts",
-    scope: "asPlacement",
-    target: "WakeflowConfigPlacement",
-    removal: `${P4}: build the two constants with parseWakeflowConfigPlacement (the owner's parser)`,
-  },
-  {
-    file: "src/foundation/time/monotonic-deadline.ts",
-    scope: "monotonicDeadlineRemaining",
-    target: "MonotonicDuration",
-    removal: `${P4}: move the subtraction into a constructor in monotonic-duration.ts (the owner)`,
-  },
-];
-
-const allowedKey = (entry: Pick<Allowed, "file" | "scope" | "target">): string =>
-  `${entry.file} ${entry.scope} as ${entry.target}`;
-
-test("品牌值只由它的所有者造出：所有者模块与生成代码之外没有登记之外的品牌强转，登记表里没有失效的条目（L22）", () => {
+test("品牌值只由它的所有者造出：所有者模块与生成代码之外没有品牌强转（L22）", () => {
   const { casts, typeArguments } = scan();
   deepEqual(
     typeArguments.map(
@@ -647,35 +407,14 @@ test("品牌值只由它的所有者造出：所有者模块与生成代码之�
     [],
     "explicit type arguments to createRuntimeJsonSchemaValidator",
   );
-  const found = new Map<string, Finding[]>();
-  for (const finding of casts) {
-    const key = allowedKey(finding);
-    found.set(key, [...(found.get(key) ?? []), finding]);
-  }
-  const allowed = new Map(ALLOWED.map((entry) => [allowedKey(entry), entry]));
   deepEqual(
-    casts
-      .filter((finding) => !allowed.has(allowedKey(finding)))
-      .map(
-        (finding) =>
-          `${finding.file}:${finding.line} ${finding.scope} as ${finding.target} - take the brand from the generated type or the owner's constructor`,
-      ),
+    casts.map(
+      (finding) =>
+        `${finding.file}:${finding.line} ${finding.scope} as ${finding.target} - take the brand from the generated type or the owner's constructor`,
+    ),
     [],
     "brand casts outside the owning modules",
   );
-  deepEqual(
-    ALLOWED.flatMap((entry) => {
-      const matches = found.get(allowedKey(entry))?.length ?? 0;
-      const expected = entry.count ?? 1;
-      return matches === expected
-        ? []
-        : [`${allowedKey(entry)}: expected ${expected}, found ${matches}`];
-    }),
-    [],
-    "allowlist entries that no longer match exactly",
-  );
-  equal(new Set(ALLOWED.map(allowedKey)).size, ALLOWED.length);
-  ok(ALLOWED.every((entry) => [P1, P2, P3, P4].some((part) => entry.removal.startsWith(part))));
 });
 
 test("the guard sees through aliases: the durable id, the generated id types and the runtime Schema pair resolve to their foundation brands", () => {

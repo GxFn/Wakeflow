@@ -4,10 +4,7 @@ import {
   type WakeflowConfigAuthoritySnapshot,
   WakeflowConfigAuthoritySnapshotError,
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type {
   RequirementDemandType,
   RequirementDocumentRole,
@@ -148,15 +145,15 @@ interface RequirementContext {
 
 interface PublishPlan {
   readonly action: "publish";
-  readonly requirementId: string;
+  readonly requirementId: WakeflowDurableId<"requirement">;
   readonly draft: Omit<CreateRequirementRecordInput, "requirementId">;
   /** 需要撤回的被替代包：apply 时若仍 pending/parked 则撤回。 */
-  readonly supersedes: string | null;
+  readonly supersedes: WakeflowDurableId<"requirement"> | null;
 }
 
 interface ClaimPlan {
   readonly action: "activate" | "withdraw";
-  readonly requirementId: string;
+  readonly requirementId: WakeflowDurableId<"requirement">;
   readonly expectedStateDigest: Sha256Digest;
   readonly reason: string | null;
 }
@@ -164,7 +161,7 @@ interface ClaimPlan {
 type RequirementPlan = PublishPlan | ClaimPlan;
 
 interface PackageReceipt {
-  readonly requirementId: string;
+  readonly requirementId: WakeflowDurableId<"requirement">;
   readonly recordRef: PortableResourcePath;
   readonly recordDigest: Sha256Digest;
   readonly status: RequirementClaimState["status"];
@@ -432,10 +429,7 @@ async function readPackageDocuments(
 }
 
 function assertOriginWindow(context: RequirementContext, input: PackageInput): void {
-  if (
-    context.snapshot.indexes.windowById[input.originWindowId as WakeflowDurableId<"window">] ===
-    undefined
-  ) {
+  if (context.snapshot.indexes.windowById[input.originWindowId] === undefined) {
     fail("not-found", "origin-window", "$request.package.originWindowId");
   }
 }
@@ -466,13 +460,11 @@ function recordDraft(
     title: input.title,
     demandType: input.demandType,
     priority: input.priority,
-    originWindowId: input.originWindowId as WakeflowDurableId<"window">,
+    originWindowId: input.originWindowId,
     testingDecision: { mode: input.testingDecision.mode, summary: input.testingDecision.summary },
     taskPlanReview: input.taskPlanReview ?? "controller",
-    supersedes: (input.supersedes ?? null) as WakeflowDurableId<"requirement"> | null,
-    ...(input.supplements === undefined
-      ? {}
-      : { supplements: input.supplements as WakeflowDurableId<"requirement"> }),
+    supersedes: input.supersedes ?? null,
+    ...(input.supplements === undefined ? {} : { supplements: input.supplements }),
     parked: input.parked === undefined ? null : { trigger: input.parked.trigger },
     confirmation: {
       confirmedAt,
@@ -490,14 +482,10 @@ function recordDraft(
 
 async function loadExistingRecord(
   context: Pick<RequirementContext, "store" | "signal">,
-  requirementId: string,
+  requirementId: WakeflowDurableId<"requirement">,
 ): Promise<Readonly<LoadedLedgerAuthorityRecord<RequirementRecord>> | null> {
   try {
-    // 请求与计划里的需求身份是字符串：换成类型化身份在这里做一次（此前 Ledger 门面自己做）。
-    return await context.store.loadRequirement(
-      parseWakeflowDurableIdOfKind(requirementId, "requirement", "$requirementId"),
-      signalOptions(context.signal),
-    );
+    return await context.store.loadRequirement(requirementId, signalOptions(context.signal));
   } catch (error: unknown) {
     if (error instanceof LedgerAuthorityStoreError && error.reason === "not-found") return null;
     mapStoreError(error);
@@ -507,7 +495,7 @@ async function loadExistingRecord(
 /** supplement 包的父需求记录里的事实；未请求为 `null`，Ledger 里没有那条记录为 `"unknown"`。 */
 async function supplementParentFacts(
   context: RequirementContext,
-  requirementId: string | undefined,
+  requirementId: WakeflowDurableId<"requirement"> | undefined,
 ): Promise<SupplementParentFacts | null | "unknown"> {
   if (requirementId === undefined) return null;
   const parent = await loadExistingRecord(context, requirementId);
@@ -664,7 +652,7 @@ function candidateRecordBlocker(plan: PublishPlan): string | null {
 /** 记录字节由计划完全决定：`recordedAt` 取确认时间，重放与恢复都得到同一份记录。 */
 function candidateRecord(plan: PublishPlan): Readonly<RequirementRecord> {
   return createRequirementRecord(
-    { requirementId: plan.requirementId as WakeflowDurableId<"requirement">, ...plan.draft },
+    { requirementId: plan.requirementId, ...plan.draft },
     { clock: () => plan.draft.confirmation.confirmedAt },
   );
 }
@@ -693,7 +681,7 @@ async function planClaimTransition(
   const plan: ClaimPlan = Object.freeze({
     action: request.action,
     requirementId: request.requirementId,
-    expectedStateDigest: request.expectedStateDigest as Sha256Digest,
+    expectedStateDigest: request.expectedStateDigest,
     reason: request.action === "withdraw" ? request.reason : null,
   });
   return Object.freeze({
@@ -820,7 +808,7 @@ async function ensureClaimState(
 
 async function withdrawSuperseded(
   context: RequirementContext,
-  supersedes: string | null,
+  supersedes: WakeflowDurableId<"requirement"> | null,
   successor: string,
   at: UtcInstant,
 ): Promise<PackageReceipt | null> {
@@ -912,7 +900,7 @@ async function applyClaimTransition(
  */
 async function recoverPublish(
   context: RequirementContext,
-  requirementId: string,
+  requirementId: WakeflowDurableId<"requirement">,
 ): Promise<Outcome> {
   const loaded = await loadExistingRecord(context, requirementId);
   if (loaded === null) fail("not-found", "record-absent", "$request.operationId");
@@ -1010,7 +998,8 @@ export async function executeRequirementPublicationRequest(
     RequirementContext,
     RequirementPlan,
     Outcome,
-    RequirementPublicationResult
+    RequirementPublicationResult,
+    WakeflowDurableId<"requirement">
   >(
     {
       mutationScope: "shared",
@@ -1032,10 +1021,7 @@ export async function executeRequirementPublicationRequest(
           envelope: {
             root: request.root,
             mode: request.mode,
-            planDigest:
-              request.mode === "apply"
-                ? ((request.planDigest ?? null) as Sha256Digest | null)
-                : null,
+            planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
             operationId: null,
           },
           input: request,

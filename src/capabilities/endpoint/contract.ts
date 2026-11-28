@@ -6,15 +6,8 @@ import {
   WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA,
   type WakeflowWindowHostBindingRegistrationResultV1,
 } from "../../contracts/generated/entrypoints/wakeflow-window-host-binding-registration-result.generated.js";
-import {
-  type JsonObject,
-  type JsonValue,
-  parseJsonValue,
-} from "../../foundation/data/json-value.js";
-import {
-  createRuntimeJsonSchemaValidator,
-  jsonValueSchema,
-} from "../../foundation/schema/runtime-json-schema.js";
+import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
+import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { fail } from "../../kernel/error.js";
 import type { WakeflowToolRegistration } from "../../kernel/tool-registry.js";
 
@@ -36,53 +29,21 @@ export type WindowBindingOperation = WindowBindingRequest["operation"];
 const validateRequest = createRuntimeJsonSchemaValidator(
   WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA,
 );
-/**
- * 每种操作各一个校验器（open-items W39）：顶层 oneOf 不匹配时 Ajv 报的是第一个分支（inspect）的
- * 错误——replace 缺 expectedBindingId 被报成 `additional:observation`。请求点名了一个已知操作时
- * 改用那个分支重校，拒绝码就是该操作自己缺的或多的字段（`required:expectedBindingId`）。
- */
-const OPERATION_REQUEST_DEFINITIONS = Object.freeze({
-  inspect: "inspectRequest",
-  register: "registerRequest",
-  replace: "replaceRequest",
-  relocate: "relocateRequest",
-  decommission: "decommissionRequest",
-  "release-claim": "releaseClaimRequest",
-} as const satisfies Readonly<Record<WindowBindingOperation, string>>);
-
-const validateOperationRequest = new Map(
-  Object.entries(OPERATION_REQUEST_DEFINITIONS).map(([operation, definition]) => {
-    const { oneOf: _branches, ...schema } =
-      WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA as Readonly<Record<string, unknown>>;
-    // 这一支的校验只用来报拒绝，通过的值不被使用，所以它的值类型是 JsonValue。
-    return [
-      operation,
-      createRuntimeJsonSchemaValidator(
-        jsonValueSchema({ ...schema, $ref: `#/$defs/${definition}` }),
-      ),
-    ] as const;
-  }),
-);
-
 const validateResult = createRuntimeJsonSchemaValidator(
   WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA,
 );
 
+/**
+ * 顶层 oneOf 不匹配时，校验器报的是请求点名的那个操作自己的规则（open-items W39）：replace 缺
+ * expectedBindingId 报 `required:expectedBindingId`，而不是第一支（inspect）的 `additional:observation`。
+ */
 export function parseWindowBindingRequest(json: JsonValue): WindowBindingRequest {
   const result = validateRequest(json);
-  if (result.ok) return result.value;
-  const operation =
-    json !== null && typeof json === "object" && !Array.isArray(json)
-      ? (json as JsonObject).operation
-      : undefined;
-  const branch =
-    typeof operation === "string" ? validateOperationRequest.get(operation) : undefined;
-  const branched = branch?.(json);
-  // 分支互斥（operation 是 const），所以分支通过而 oneOf 不通过不会发生；真发生了就报原来的错。
-  const refusal = branched === undefined || branched.ok ? result : branched;
-  fail("invalid-request", "schema", `$request${refusal.path.slice(1)}`, {
-    details: { schema: refusal.detail },
-  });
+  if (!result.ok)
+    fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
+      details: { schema: result.detail },
+    });
+  return result.value;
 }
 
 export function admitWindowBindingResult(value: unknown): WindowBindingResult {

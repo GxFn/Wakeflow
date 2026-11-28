@@ -15,13 +15,11 @@ import { executeClaudeCodeWakeflowMaintenance } from "../../src/entrypoints/clau
 import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
 import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import { type JsonValue, parseJsonValue } from "../../src/foundation/data/json-value.js";
-import {
-  createRuntimeJsonSchemaValidator,
-  jsonValueSchema,
-} from "../../src/foundation/schema/runtime-json-schema.js";
+import { createRuntimeJsonSchemaValidator } from "../../src/foundation/schema/runtime-json-schema.js";
 import { publicToolDefinition } from "../../src/kernel/tool-registry.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
 import { disposableRoot } from "../support/temp-root.js";
+import { jsonValueSchema } from "../support/typed-fixture-values.js";
 import {
   connectWakeflowMcpServerForTest,
   connectWakeflowMcpTestClient,

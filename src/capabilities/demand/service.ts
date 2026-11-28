@@ -1,8 +1,5 @@
 import type { NextProjection } from "../../kernel/next-projection.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
@@ -53,7 +50,6 @@ import {
   nextAfterMutation,
   now,
   openSliceContext,
-  parseDemandId,
   previewNext,
   publicationEnvelope,
   signalOptions,
@@ -85,18 +81,18 @@ type CreateRequest = Extract<DemandCreationRequest, { readonly mode: "preview" |
 
 interface CreatePlan {
   readonly action: "create";
-  readonly requirementId: string;
+  readonly requirementId: WakeflowDurableId<"requirement">;
   readonly expectedClaimStateDigest: Sha256Digest;
   readonly recordDigest: Sha256Digest;
-  readonly demandId: string;
-  readonly eventId: string;
-  readonly commitId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
+  readonly eventId: WakeflowDurableId<"demand-event">;
+  readonly commitId: WakeflowDurableId<"demand-event-commit">;
   readonly demand: Readonly<{
     readonly title: string;
     readonly goal: string;
     readonly completionDefinition: string;
   }>;
-  readonly podId: string;
+  readonly podId: WakeflowDurableId<"pod">;
   readonly configDigest: Sha256Digest;
 }
 
@@ -136,14 +132,10 @@ type LoadedPackage = Readonly<LoadedLedgerAuthorityRecord<RequirementRecord>>;
 
 export async function loadPackage(
   context: DemandSliceContext,
-  requirementId: string,
+  requirementId: WakeflowDurableId<"requirement">,
 ): Promise<LoadedPackage | null> {
   try {
-    // 请求与计划里的需求身份是字符串：换成类型化身份在这里做一次（此前 Ledger 门面自己做）。
-    return await context.store.loadRequirement(
-      parseWakeflowDurableIdOfKind(requirementId, "requirement", "$requirementId"),
-      signalOptions(context.signal),
-    );
+    return await context.store.loadRequirement(requirementId, signalOptions(context.signal));
   } catch (error: unknown) {
     if (error instanceof LedgerAuthorityStoreError) {
       if (error.reason === "not-found") return null;
@@ -176,10 +168,10 @@ export async function activeDemandOnPod(
 }
 
 /** 请求缺省指向 primary pod；配置里不存在的 podId 在阻塞项里报出，不在这里抛。 */
-function requestedPod(context: DemandSliceContext, podId: string | undefined) {
+function requestedPod(context: DemandSliceContext, podId: WakeflowDurableId<"pod"> | undefined) {
   const requestedPodId = podId ?? context.snapshot.indexes.primaryPod.pod.podId;
   const pod = Object.hasOwn(context.snapshot.indexes.podById, requestedPodId)
-    ? context.snapshot.indexes.podById[requestedPodId as WakeflowDurableId<"pod">]
+    ? context.snapshot.indexes.podById[requestedPodId]
     : undefined;
   return Object.freeze({ requestedPodId, pod: pod ?? null });
 }
@@ -254,7 +246,7 @@ function blocked(blockers: readonly string[]): PublicationTransactionPlan<Create
 async function ownPendingCreation(
   context: DemandSliceContext,
   ids: ReturnType<typeof creationIdsOf>,
-): Promise<string | null> {
+): Promise<WakeflowDurableId<"demand"> | null> {
   if (ids === null) return null;
   return (await pendingPublicationOf(context, ids.demandId)) === null ? null : ids.demandId;
 }
@@ -494,11 +486,14 @@ export async function refreshBoardIndexQuietly(context: DemandSliceContext): Pro
 }
 
 /** 这个 Demand 有没有一次还没收尾的创建（暂存根或 Demand 根里的发布标记）。 */
-async function pendingPublicationOf(context: DemandSliceContext, demandId: string) {
+async function pendingPublicationOf(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+) {
   try {
     return await readPendingDemandPublication(
       context.root,
-      parseDemandId(demandId, "$plan.demandId"),
+      demandId,
       signalOptions(context.signal),
     );
   } catch (error: unknown) {
@@ -549,11 +544,10 @@ async function abandonUnclaimableCreation(
 
 async function recoverCreate(
   context: DemandSliceContext,
-  operationId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<CreateOutcome> {
-  const demandId = parseDemandId(operationId, "$request.operationId");
   const pending = await pendingPublicationOf(context, demandId);
-  if (pending === null) return recoverCreateLocked(context, operationId);
+  if (pending === null) return recoverCreateLocked(context, demandId);
   return withPodMutation(
     context.root,
     pending.identity.podId,
@@ -565,7 +559,7 @@ async function recoverCreate(
       );
       await assertNoActiveDemand(context.root, context.signal, demandId, pending.identity.podId);
       await abandonUnclaimableCreation(context, pending);
-      return recoverCreateLocked(context, operationId);
+      return recoverCreateLocked(context, demandId);
     },
     context.signal,
   );
@@ -573,9 +567,8 @@ async function recoverCreate(
 
 async function recoverCreateLocked(
   context: DemandSliceContext,
-  operationId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<CreateOutcome> {
-  const demandId = parseDemandId(operationId, "$request.operationId");
   let publication: Readonly<DemandEventSourcingPublicationResult>;
   try {
     publication = await recoverDemandPublication(
@@ -646,7 +639,8 @@ export async function executeDemandCreationRequest(
     DemandSliceContext,
     CreatePlan,
     CreateOutcome,
-    DemandCreationResult
+    DemandCreationResult,
+    WakeflowDurableId<"demand">
   >(
     {
       mutationScope: "shared",

@@ -5,10 +5,10 @@ import { type JsonValue, parseJsonValue } from "../../../src/foundation/data/jso
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import {
   createRuntimeJsonSchemaValidator,
-  jsonValueSchema,
   type RuntimeJsonSchema,
   type RuntimeJsonSchemaErrorReason,
 } from "../../../src/foundation/schema/runtime-json-schema.js";
+import { jsonValueSchema } from "../../support/typed-fixture-values.js";
 
 /** 这里临时写的 Schema 不对应生成类型：值类型配成 JsonValue（生产的 Schema 由生成器与类型配对）。 */
 function validatorOf(

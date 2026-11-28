@@ -3,7 +3,7 @@ import {
   type WakeflowDurableId,
   type WakeflowDurableIdKind,
 } from "../contracts/identity/wakeflow-durable-id.js";
-import { deriveUuidV4, parseUuidV4, UuidV4Error } from "../foundation/identity/uuid-v4.js";
+import { deriveUuidV4, type UuidV4, UuidV4Error } from "../foundation/identity/uuid-v4.js";
 import { fail } from "./error.js";
 
 /**
@@ -23,8 +23,8 @@ export function parseIdempotencyKey(value: unknown, path = "$idempotencyKey"): s
   return value;
 }
 
-/** 由命名空间与若干片段派生一个稳定的 UUID v4 形状字符串（Foundation 原语的内核门面）。 */
-export function deterministicUuidV4(namespace: string, ...parts: readonly string[]): string {
+/** 由命名空间与若干片段派生一个稳定的 UUID v4（Foundation 原语的内核门面）。 */
+export function deterministicUuidV4(namespace: string, ...parts: readonly string[]): UuidV4 {
   try {
     return deriveUuidV4(namespace, ...parts);
   } catch (error: unknown) {
@@ -41,10 +41,7 @@ export function deriveDurableId<Kind extends WakeflowDurableIdKind>(
   namespace: string,
   ...parts: readonly string[]
 ): WakeflowDurableId<Kind> {
-  return createWakeflowDurableId(
-    kind,
-    parseUuidV4(deterministicUuidV4(`${kind}:${namespace}`, ...parts), "$uuid"),
-  );
+  return createWakeflowDurableId(kind, deterministicUuidV4(`${kind}:${namespace}`, ...parts));
 }
 
 /** 追加命令的 commitId 由 Demand 与客户端幂等键派生，重试自然命中同一提交。 */

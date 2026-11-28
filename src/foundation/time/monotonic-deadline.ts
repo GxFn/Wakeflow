@@ -1,5 +1,5 @@
 import type { MonotonicMoment } from "./monotonic-clock.js";
-import type { MonotonicDuration } from "./monotonic-duration.js";
+import { type MonotonicDuration, monotonicDurationBetween } from "./monotonic-duration.js";
 
 /**
  * Wakeflow Foundation / Time：纯单调截止时刻算法。
@@ -49,5 +49,5 @@ export function monotonicDeadlineRemaining(
   deadline: MonotonicDeadline,
   now: MonotonicMoment,
 ): MonotonicDuration {
-  return (now >= deadline ? 0n : deadline - now) as MonotonicDuration;
+  return monotonicDurationBetween(now, deadline);
 }

@@ -57,16 +57,6 @@ export type RuntimeJsonSchema<Value> = Readonly<Record<string, unknown>> & {
   readonly [RUNTIME_JSON_SCHEMA_VALUE]: Value;
 };
 
-/**
- * 不对应任何生成类型的 Schema（从生成 Schema 摘出的一支、测试里临时写的）：Ajv 接受的值至少是 JSON 值，
- * 所以把它配成 `JsonValue` 总是对的。Schema 的形状照旧在创建校验器时准入。
- */
-export function jsonValueSchema(
-  schema: Readonly<Record<string, unknown>>,
-): RuntimeJsonSchema<JsonValue> {
-  return schema as RuntimeJsonSchema<JsonValue>;
-}
-
 export type RuntimeJsonSchemaErrorReason = "schema-input" | "schema-dependency" | "schema-compile";
 
 /** 运行时 Schema 目录构建或编译失败时返回的稳定、脱敏错误。 */

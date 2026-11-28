@@ -11,6 +11,7 @@ import {
   RootedDirectoryError,
 } from "../foundation/filesystem/rooted-directory.js";
 import {
+  parseWakeflowConfigPlacement,
   WAKEFLOW_ACTIVE_ROOT,
   WAKEFLOW_LOCAL_ROOT,
   type WakeflowConfigModel,
@@ -74,18 +75,17 @@ function portableComparisonPath(value: string): string {
   return nodePath.normalize(value).normalize("NFC").toLowerCase();
 }
 
-function asPlacement(value: string): WakeflowConfigPlacement {
-  // 固定协议根由本模块常量提供；配置字段已由 WakeflowConfigModel parser 授予品牌。
-  return value as WakeflowConfigPlacement;
-}
+// 固定协议根经配置 placement 的属主解析器准入一次；配置字段已由 WakeflowConfigModel parser 授予品牌。
+const ACTIVE_ROOT_PLACEMENT = parseWakeflowConfigPlacement(WAKEFLOW_ACTIVE_ROOT, "$activeRoot");
+const LOCAL_ROOT_PLACEMENT = parseWakeflowConfigPlacement(WAKEFLOW_LOCAL_ROOT, "$localRoot");
 
 function planRoots(
   workspaceRoot: string,
   model: WakeflowConfigModel,
 ): readonly Readonly<PlannedRoot>[] {
   const values = [
-    { key: "active.root", configuredPath: asPlacement(WAKEFLOW_ACTIVE_ROOT) },
-    { key: "local.root", configuredPath: asPlacement(WAKEFLOW_LOCAL_ROOT) },
+    { key: "active.root", configuredPath: ACTIVE_ROOT_PLACEMENT },
+    { key: "local.root", configuredPath: LOCAL_ROOT_PLACEMENT },
     { key: "ledger.root", configuredPath: model.storage.ledgerRoot },
     ...model.topology.supportSurfaces.map((surface) => ({
       key: `support.${surface.surfaceId}.root`,

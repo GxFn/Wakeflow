@@ -1,3 +1,4 @@
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
@@ -17,9 +18,9 @@ import type { RequirementClaimState } from "../../governance/ledger/requirement-
  */
 
 export interface DemandCreationIds {
-  readonly demandId: string;
-  readonly eventId: string;
-  readonly commitId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
+  readonly eventId: WakeflowDurableId<"demand-event">;
+  readonly commitId: WakeflowDurableId<"demand-event-commit">;
 }
 
 /** 认领即创建：同一需求包与同一认领状态派生同一个 Demand 身份，重试不会造出第二个。 */
@@ -38,8 +39,8 @@ export function deriveDemandCreationIds(
 export type LifecycleAction = "complete" | "cancel" | "continue" | "record-decision";
 
 export interface LifecycleIds {
-  readonly eventId: string;
-  readonly commitId: string;
+  readonly eventId: WakeflowDurableId<"demand-event">;
+  readonly commitId: WakeflowDurableId<"demand-event-commit">;
 }
 
 /** 生命周期事件的标识由 Demand、动作与期望修订号派生：同一前置状态上的重试命中同一提交。 */

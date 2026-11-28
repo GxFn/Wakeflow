@@ -1,3 +1,4 @@
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import {
   REQUIRED_REQUIREMENT_SECTIONS,
   REQUIREMENT_SUMMARY_ANCHORS,
@@ -321,7 +322,9 @@ export interface RequirementIdentityInput {
 }
 
 /** requirementId 由内容确定性派生：同内容同标识，改内容即新包。 */
-export function deriveRequirementId(input: Readonly<RequirementIdentityInput>): string {
+export function deriveRequirementId(
+  input: Readonly<RequirementIdentityInput>,
+): WakeflowDurableId<"requirement"> {
   const digest = computeCanonicalJsonSha256Digest(
     parseJsonValue(
       {

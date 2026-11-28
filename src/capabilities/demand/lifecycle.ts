@@ -160,13 +160,13 @@ const JOURNAL_MAXIMUM_BYTES = DEMAND_LIFECYCLE_JOURNAL_MAXIMUM_BYTES;
 const JOURNAL_KIND = DEMAND_LIFECYCLE_JOURNAL_KIND;
 
 interface EventReceipt {
-  readonly eventId: string;
+  readonly eventId: WakeflowDurableId<"demand-event">;
   readonly streamRevision: number;
-  readonly commitId: string;
+  readonly commitId: WakeflowDurableId<"demand-event-commit">;
 }
 
 interface PackageReceipt {
-  readonly requirementId: string;
+  readonly requirementId: WakeflowDurableId<"requirement">;
   readonly recordRef: PortableResourcePath;
   readonly recordDigest: Sha256Digest;
   readonly status: RequirementClaimState["status"];
@@ -196,11 +196,11 @@ interface PlannedTerminalPackage extends PlannedPackage {
 
 interface TerminalPlan {
   readonly action: "complete" | "cancel";
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly expectedStreamRevision: number;
   readonly expectedStateDigest: Sha256Digest;
-  readonly eventId: string;
-  readonly commitId: string;
+  readonly eventId: WakeflowDurableId<"demand-event">;
+  readonly commitId: WakeflowDurableId<"demand-event-commit">;
   readonly reason: string | null;
   readonly completion: Readonly<{
     readonly routeDigest: Sha256Digest;
@@ -210,7 +210,7 @@ interface TerminalPlan {
   readonly package: Readonly<PlannedTerminalPackage>;
   /** 并入本 Demand 的 supplement 包（Q7），与 `package` 一起结算；没有并入过时不写这一项。 */
   readonly supplements?: readonly Readonly<PlannedTerminalPackage>[];
-  readonly verify: Readonly<{ readonly observationDigest: string }>;
+  readonly verify: Readonly<{ readonly observationDigest: Sha256Digest }>;
   readonly archive: Readonly<{
     readonly archiveRef: PortableResourcePath;
     readonly sourcePayloadTreeDigest: Sha256Digest;
@@ -306,6 +306,10 @@ async function settleReusedClaimState(
 
 // ---- 步骤日志 ------------------------------------------------------------
 
+/**
+ * 读回只查 `kind`（B19）：计划的类型由这里的强转给出，重放路径上的 `parseDemandId(plan.demandId)` 与
+ * `commitIdOf(plan.commitId)` 是这些标识唯一的复核，日志有了 Schema 之后一起删除。
+ */
 async function readJournal(context: DemandSliceContext, demandId: string): Promise<Journal | null> {
   try {
     const read = await readDeterministicJsonFileOrNull(
@@ -432,7 +436,7 @@ async function appendLifecycleEvent(
   context: DemandSliceContext,
   handle: DemandHandle,
   command: Readonly<DemandEventSourcingCommand>,
-  commitId: string,
+  commitId: WakeflowDurableId<"demand-event-commit">,
   expectedStreamRevision: number,
 ): Promise<Readonly<{ readonly receipt: EventReceipt; readonly committed: boolean }>> {
   try {
@@ -440,7 +444,7 @@ async function appendLifecycleEvent(
       new DemandEventSourcingRepository(handle.demandRoot),
       command,
       {
-        commitId: commitIdOf(commitId),
+        commitId,
         expectedStreamRevision,
         writer: context.writer,
         ...signalOptions(context.signal),
@@ -588,7 +592,7 @@ async function terminalBlockedWithoutRoot(
 
 interface TerminalRequestInput {
   readonly action: "complete" | "cancel";
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly reason: string | null;
 }
 
@@ -597,7 +601,7 @@ async function planTerminal(
   input: TerminalRequestInput,
   facts: TerminalFacts,
 ): Promise<PublicationTransactionPlan<TerminalPlan>> {
-  const demandId = parseDemandId(input.demandId);
+  const demandId = input.demandId;
   const handle = await openDemandHandleOrSignpost(context, demandId);
   if (handle === null) return terminalBlockedWithoutRoot(context, demandId);
   const { loaded } = handle;
@@ -760,7 +764,7 @@ async function completionCommand(
     return Object.freeze({
       commandType: "lifecycle.complete-demand",
       commandVersion: 1,
-      eventId: plan.eventId as WakeflowDurableId<"demand-event">,
+      eventId: plan.eventId,
       authority: handle.loaded.authority,
       completion,
     });
@@ -780,8 +784,8 @@ function cancellationCommand(
   return Object.freeze({
     commandType: "lifecycle.cancel-demand",
     commandVersion: 1,
-    demandId: plan.demandId as WakeflowDurableId<"demand">,
-    eventId: plan.eventId as WakeflowDurableId<"demand-event">,
+    demandId: plan.demandId,
+    eventId: plan.eventId,
     recordedAt: at,
     reason: plan.reason,
   });
@@ -808,7 +812,13 @@ async function terminalEvent(
     plan.action === "complete"
       ? await completionCommand(context, handle, plan, claim, at)
       : cancellationCommand(plan, at);
-  return appendLifecycleEvent(context, handle, command, plan.commitId, plan.expectedStreamRevision);
+  return appendLifecycleEvent(
+    context,
+    handle,
+    command,
+    commitIdOf(plan.commitId),
+    plan.expectedStreamRevision,
+  );
 }
 
 /** Demand 所在 pod 的作用域；配置里已没有该 pod 时是 `precondition-failed/pod-unknown`。 */
@@ -1037,7 +1047,7 @@ async function assertTerminalPlanCurrent(
   plan: TerminalPlan,
 ): Promise<void> {
   if (await journalHoldsPlan(context, plan.demandId, planDigest(plan))) return;
-  const handle = await openDemandHandle(context, parseDemandId(plan.demandId), { reload: true });
+  const handle = await openDemandHandle(context, plan.demandId, { reload: true });
   const aggregate = handle?.loaded.aggregate;
   if (
     aggregate === undefined ||
@@ -1208,9 +1218,8 @@ async function replayTerminalJournal(
 async function recoverTerminal(
   context: DemandSliceContext,
   action: "complete" | "cancel",
-  operationId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<TerminalOutcome> {
-  const demandId = parseDemandId(operationId, "$request.operationId");
   if ((await readJournal(context, demandId)) !== null) {
     const replayed = await replayTerminalJournal(context, action, demandId);
     if (replayed !== null) return replayed;
@@ -1309,7 +1318,8 @@ async function executeTerminal<Request extends TerminalRequest, Result>(
     DemandSliceContext,
     TerminalPlan,
     TerminalOutcome,
-    Result
+    Result,
+    WakeflowDurableId<"demand">
   >(
     {
       mutationScope: "shared",
@@ -1396,8 +1406,8 @@ interface ContinuePlan {
   readonly archiveManifestDigest: Sha256Digest;
   readonly payloadTreeDigest: Sha256Digest;
   readonly expectedStreamRevision: number;
-  readonly eventId: string;
-  readonly commitId: string;
+  readonly eventId: WakeflowDurableId<"demand-event">;
+  readonly commitId: WakeflowDurableId<"demand-event-commit">;
   readonly continuation: Readonly<{
     readonly kind: "optimization" | "requirement-supplement" | "verified-bug";
     readonly summary: string;
@@ -1412,10 +1422,10 @@ interface ContinuePlan {
 
 interface DecisionPlan {
   readonly action: "record-decision";
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly expectedStreamRevision: number;
-  readonly eventId: string;
-  readonly commitId: string;
+  readonly eventId: WakeflowDurableId<"demand-event">;
+  readonly commitId: WakeflowDurableId<"demand-event-commit">;
   readonly escalationEventId: WakeflowDurableId<"demand-event">;
   readonly decision: Readonly<{ readonly text: string; readonly chosenOption: string | null }>;
   readonly configDigest: Sha256Digest;
@@ -1434,9 +1444,9 @@ interface ContinuationOutcome {
 }
 
 /** 配置里的 pod（只取 continue 需要的 id 与 lifecycle）；已不存在即 null。 */
-function configuredPod(context: DemandSliceContext, podId: string) {
+function configuredPod(context: DemandSliceContext, podId: WakeflowDurableId<"pod">) {
   const pod = Object.hasOwn(context.snapshot.indexes.podById, podId)
-    ? context.snapshot.indexes.podById[podId as WakeflowDurableId<"pod">]
+    ? context.snapshot.indexes.podById[podId]
     : undefined;
   return pod === undefined ? null : Object.freeze({ podId: pod.podId, lifecycle: pod.lifecycle });
 }
@@ -1445,7 +1455,7 @@ async function planContinue(
   context: DemandSliceContext,
   input: Extract<DemandContinuationRequest, { readonly action: "continue" }>,
 ): Promise<PublicationTransactionPlan<ContinuationPlan>> {
-  const demandId = parseDemandId(input.demandId);
+  const demandId = input.demandId;
   const handle = await openDemandHandleOrSignpost(context, demandId);
   // 根在时续接本来就被挡住；它若停在被打断的事务上，点名出口。根不在时不问：续接可以接手“根已退役、
   // 终态日志还在”的状态，自己改写那份日志。
@@ -1538,7 +1548,7 @@ interface SupplementCandidate {
 /** 续接要并入的 supplement 包：看板状态与 Ledger 记录里决定它能不能并入的事实。 */
 async function supplementCandidate(
   context: DemandSliceContext,
-  requirementId: string,
+  requirementId: WakeflowDurableId<"requirement">,
 ): Promise<SupplementCandidate> {
   const claim = await readClaim(context, requirementId);
   const loaded = claim === null ? null : await loadPackage(context, requirementId);
@@ -1599,7 +1609,7 @@ async function planDecision(
   context: DemandSliceContext,
   input: Extract<DemandContinuationRequest, { readonly action: "record-decision" }>,
 ): Promise<PublicationTransactionPlan<ContinuationPlan>> {
-  const demandId = parseDemandId(input.demandId);
+  const demandId = input.demandId;
   const handle = await openDemandHandleOrSignpost(context, demandId);
   const state = handle?.loaded.aggregate.state;
   if (state === undefined) {
@@ -1745,7 +1755,7 @@ async function applyContinueLocked(
         commandType: "lifecycle.continue-demand",
         commandVersion: 1,
         demandId,
-        eventId: plan.eventId as WakeflowDurableId<"demand-event">,
+        eventId: plan.eventId,
         recordedAt: now(context),
         continuation: Object.freeze({
           kind: plan.continuation.kind,
@@ -1764,7 +1774,7 @@ async function applyContinueLocked(
               }),
         }),
       }),
-      plan.commitId,
+      commitIdOf(plan.commitId),
       plan.expectedStreamRevision,
     );
     event = appended.receipt;
@@ -1796,7 +1806,7 @@ async function applyDecision(
   context: DemandSliceContext,
   plan: DecisionPlan,
 ): Promise<ContinuationOutcome> {
-  const demandId = parseDemandId(plan.demandId);
+  const demandId = plan.demandId;
   const handle = await openDemandHandle(context, demandId, { reload: true });
   if (handle === null) fail("precondition-failed", "demand-root-absent", "$demandRoot");
   const appended = await appendLifecycleEvent(
@@ -1806,7 +1816,7 @@ async function applyDecision(
       commandType: "lifecycle.record-decision",
       commandVersion: 1,
       demandId,
-      eventId: plan.eventId as WakeflowDurableId<"demand-event">,
+      eventId: plan.eventId,
       recordedAt: now(context),
       decision: Object.freeze({
         escalationEventId: plan.escalationEventId,
@@ -1828,9 +1838,8 @@ async function applyDecision(
 
 async function recoverContinuation(
   context: DemandSliceContext,
-  operationId: string,
+  demandId: WakeflowDurableId<"demand">,
 ): Promise<ContinuationOutcome> {
-  const demandId = parseDemandId(operationId, "$request.operationId");
   const observed = await readJournal(context, demandId);
   if (observed === null || observed.plan.action !== "continue") {
     fail("not-found", "journal-absent", "$request.operationId");
@@ -1894,7 +1903,8 @@ export async function executeDemandContinuationRequest(
     DemandSliceContext,
     ContinuationPlan,
     ContinuationOutcome,
-    DemandContinuationResult
+    DemandContinuationResult,
+    WakeflowDurableId<"demand">
   >(
     {
       mutationScope: "shared",

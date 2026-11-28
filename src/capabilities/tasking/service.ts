@@ -454,7 +454,7 @@ function testLineageOf(context: SliceContext, requested: TestRequest): TestTaskL
   if (requested.lineage === null || pending === undefined) return null;
   return Object.freeze({
     kind: "retest" as const,
-    retestsTargetTaskId: requested.lineage.retestsTargetTaskId as WakeflowDurableId<"target-task">,
+    retestsTargetTaskId: requested.lineage.retestsTargetTaskId,
     productDefectRemediationId: pending.productDefectRemediation.productDefectRemediationId,
     authorizationDigest: pending.productDefectRemediation.authorizationDigest,
   });
@@ -745,7 +745,7 @@ function assembleResult(
     schemaVersion: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION,
     tool: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
     status: commandResult.disposition,
-    demandId: envelope.demandId as WakeflowDurableId<"demand">,
+    demandId: envelope.demandId,
     event: {
       eventId: projection.sourceEvent.eventId,
       streamRevision: projection.sourceEvent.streamRevision,
@@ -814,7 +814,7 @@ export async function executeTargetTaskPlanningPublicRequest(
         try {
           const authority = await openDemandOperationAuthorityContext(
             workspaceRoot,
-            envelope.demandId as WakeflowDurableId<"demand">,
+            envelope.demandId,
             options.signal,
           );
           return Object.freeze({ workspaceRoot, authority, options });

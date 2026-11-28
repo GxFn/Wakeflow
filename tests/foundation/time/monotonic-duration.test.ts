@@ -5,8 +5,11 @@ import { readMonotonicClock } from "../../../src/foundation/time/monotonic-clock
 import {
   type MonotonicDuration,
   type MonotonicDurationErrorReason,
+  monotonicDurationBetween,
   monotonicDurationFromMilliseconds,
 } from "../../../src/foundation/time/monotonic-duration.js";
+
+/** Level 0 (pure): 单调时长的两个构造器与它的品牌。 */
 
 function expectMonotonicDurationError(
   action: () => unknown,
@@ -66,6 +69,19 @@ test("millisecond conversion rejects negative, fractional, and unsafe values", (
       "milliseconds",
       "$milliseconds",
     );
+  }
+});
+
+test("the duration between two readings is exact and never negative", () => {
+  const cases = [
+    [100n, 125n, 25n],
+    [100n, 100n, 0n],
+    [125n, 100n, 0n],
+  ] as const;
+
+  for (const [from, to, expected] of cases) {
+    const duration: MonotonicDuration = monotonicDurationBetween(from, to);
+    equal(duration, expected);
   }
 });
 

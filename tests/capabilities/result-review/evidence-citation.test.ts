@@ -5,6 +5,7 @@ import {
   collectEvidenceReferences,
   locateEvidenceReference,
 } from "../../../src/capabilities/result-review/decide.js";
+import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
   cleanupDeliveryWorkspaceFixture,
@@ -29,7 +30,7 @@ useDisposableDurability();
  */
 
 const OTHER_EVIDENCE_ID = "evidence_99999999-9999-4999-8999-999999999999";
-const WRONG_DIGEST = `sha256:${"f".repeat(64)}`;
+const WRONG_DIGEST = parseSha256Digest(`sha256:${"f".repeat(64)}`);
 
 function refusedAt(reason: string, path: string, count = "1") {
   return (error: unknown) =>

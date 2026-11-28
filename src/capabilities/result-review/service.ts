@@ -1,15 +1,9 @@
 import type { WakeflowConfigModel } from "../../configuration/wakeflow-config.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  computeSha256Digest,
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
+import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import {
@@ -115,7 +109,6 @@ import {
 import { createTestTargetResultReport } from "../../governance/result/test-target-result-report.js";
 import {
   type ControllerImplementationReviewDecision,
-  type CreateControllerImplementationReviewDecisionInput,
   createControllerImplementationReviewDecision,
 } from "../../governance/review/controller-implementation-review-decision.js";
 import {
@@ -414,7 +407,7 @@ function nowFrom(options: ExecuteResultReviewOptions): UtcInstant {
 
 async function openContext(
   workspaceRoot: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   facade: Readonly<ResultReviewHostFacade>,
   options: ExecuteResultReviewOptions,
   mode: "append" | "read",
@@ -422,11 +415,7 @@ async function openContext(
   try {
     const open =
       mode === "append" ? openDemandOperationAuthorityContext : openDemandReadAuthorityContext;
-    const authority = await open(
-      workspaceRoot,
-      demandId as WakeflowDurableId<"demand">,
-      options.signal,
-    );
+    const authority = await open(workspaceRoot, demandId, options.signal);
     return Object.freeze({
       workspaceRoot,
       authority,
@@ -716,11 +705,11 @@ function receipts(commandResult: CommandOutcome["commandResult"]) {
 // ---- import ---------------------------------------------------------------------
 
 interface ImportInput {
-  readonly deliveryId: string;
-  readonly claimDigest: string;
+  readonly deliveryId: TargetResultImportRequest["deliveryId"];
+  readonly claimDigest: TargetResultImportRequest["claimDigest"];
   readonly report: TargetResultImportRequest["report"];
   /** 评审前取代本投递已回报的那份结果（R5）；缺席即第一份导入。 */
-  readonly supersedes?: string;
+  readonly supersedes?: NonNullable<TargetResultImportRequest["supersedes"]>;
   /**
    * 调用方观察到的流修订；null 即没有断言（H11）。目标不拥有事件流：它工作期间 Controller 照常追加
    * （投递结局、别的目标的证据与决定），prompt 里任何修订到导入时都已过期。导入的并发守卫是投递身份、
@@ -800,11 +789,6 @@ function deriveSupersedeBlockers(
   return [];
 }
 
-/** 请求里的投递身份：Schema 已按领域文法核过，这里换成类型化身份（值进入的地方）。 */
-function requestDeliveryId(value: string): WakeflowDurableId<"target-delivery"> {
-  return parseWakeflowDurableIdOfKind(value, "target-delivery", "$request.deliveryId");
-}
-
 async function loadEnvelope(
   repository: DemandEventSourcingRepository,
   deliveryId: WakeflowDurableId<"target-delivery">,
@@ -830,7 +814,7 @@ async function assertEarlierGenerationFence(
 ): Promise<void> {
   try {
     const outcomes = await repository.findDeliveryOutcomeRecordedEvents(
-      requestDeliveryId(input.deliveryId),
+      input.deliveryId,
       signalOptions(signal),
     );
     const known = outcomes.some(
@@ -946,7 +930,6 @@ async function readEvidenceMember(
 
 function citationFailureOrRethrow(error: unknown): EvidenceCitationFailure {
   if (error instanceof PortableResourcePathError) return "evidence-locator-invalid";
-  if (error instanceof Sha256Error) return "evidence-digest-mismatch";
   if (error instanceof StableFileReadError || error instanceof ManagedEvidenceRecordReaderError) {
     if (error.reason === "member-not-found") return "evidence-member-missing";
     if (error.reason === "input") return "evidence-locator-invalid";
@@ -965,7 +948,7 @@ async function resolveEvidenceReference(
   if (!recorded.has(plan.evidenceId)) return "evidence-unknown";
   try {
     const ref = parsePortableResourcePath(reference.ref, "$ref");
-    const digest = parseSha256Digest(reference.digest, "$digest");
+    const { digest } = reference;
     const signal = signalOptions(context.options.signal);
     const facts = await readEvidenceMember(context.authority.demandRoot, plan, signal);
     if (facts.digest !== digest) return "evidence-digest-mismatch";
@@ -1011,15 +994,7 @@ function buildResult(
   const sources = Object.freeze({
     envelope,
     delivery,
-    ...(input.supersedes === undefined
-      ? {}
-      : {
-          supersedes: parseWakeflowDurableIdOfKind(
-            input.supersedes,
-            "target-result",
-            "$request.supersedes",
-          ),
-        }),
+    ...(input.supersedes === undefined ? {} : { supersedes: input.supersedes }),
   });
   if (input.report.workType === "test") {
     if (taskPackage.workType !== "test") {
@@ -1381,11 +1356,7 @@ async function executeImport(
       "$request.report",
     );
   }
-  const envelope = await loadEnvelope(
-    repository,
-    requestDeliveryId(input.deliveryId),
-    options.signal,
-  );
+  const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
   if (envelope.workType !== input.report.workType) {
     fail("precondition-failed", "work-type", "$request.report.workType");
   }
@@ -1895,19 +1866,6 @@ function implementationAdmissionView(
   };
 }
 
-function anchorEvidenceInputOf(
-  value: ImplementationReviewDecisionRequest["anchorEvidence"],
-): CreateControllerImplementationReviewDecisionInput["anchorEvidence"] {
-  if (value === undefined) return null;
-  return value.map((entry) => {
-    const [first, ...rest] = entry.evidenceIds.map(
-      (evidenceId) => evidenceId as WakeflowDurableId<"evidence">,
-    );
-    if (first === undefined) fail("invalid-request", "anchor-evidence", "$request.anchorEvidence");
-    return { anchorId: entry.anchorId, evidenceIds: [first, ...rest] as const };
-  });
-}
-
 /** H13：导入那一刻的越级观察随结果事件落盘，评审单元原样带出；1.4 之前的结果没有，为 null。 */
 function sessionPromptsOf(
   history: Readonly<AuditedDemandTargetResultHistory>,
@@ -2056,7 +2014,7 @@ export async function executeTargetResultReviewInspectionRequest(
   options: ExecuteResultReviewOptions = {},
 ): Promise<TargetResultReviewInspectionResult> {
   return runCommandShell<
-    { readonly root: string; readonly demandId: string },
+    Pick<TargetResultReviewInspectionRequest, "root" | "demandId">,
     TargetResultReviewInspectionRequest,
     SliceContext,
     TargetResultReviewInspectionResult
@@ -2092,8 +2050,8 @@ interface DecisionSources {
 }
 
 interface DecisionBaseline {
-  readonly targetResultId: string;
-  readonly reviewUnitDigest: string;
+  readonly targetResultId: WakeflowDurableId<"target-result">;
+  readonly reviewUnitDigest: Sha256Digest;
   readonly resumption?: ImplementationReviewDecisionRequest["resumption"];
 }
 
@@ -2150,7 +2108,7 @@ function reviewedOf(sources: DecisionSources, request: DecisionBaseline) {
   const { target } = sources.unit;
   return Object.freeze({
     snapshotDigest: sources.snapshotDigest,
-    reviewUnitDigest: request.reviewUnitDigest as Sha256Digest,
+    reviewUnitDigest: request.reviewUnitDigest,
     stateDigest: sources.history.aggregate.stateDigest,
     streamRevision: sources.history.aggregate.streamRevision,
     taskPackageId: target.taskPackage.taskPackageId,
@@ -2282,7 +2240,7 @@ async function executeImplementationDecision(
     decision = createControllerImplementationReviewDecision(
       {
         programId: sources.unit.target.taskPackage.programId,
-        demandId: request.demandId as WakeflowDurableId<"demand">,
+        demandId: request.demandId,
         targetTaskId: sources.unit.target.targetTaskId,
         controllerWindowId: demandPodScope(context).controllerWindow.windowId,
         reviewed: reviewedOf(sources, request),
@@ -2303,7 +2261,7 @@ async function executeImplementationDecision(
                 observedAt: sources.evidence.targetCompletion.observedAt,
               }
             : null,
-        anchorEvidence: anchorEvidenceInputOf(request.anchorEvidence),
+        anchorEvidence: request.anchorEvidence ?? null,
       },
       decisionOptions(options),
     );
@@ -2490,7 +2448,7 @@ async function executeTestDecision(
     decision = createControllerTestReviewDecision(
       {
         programId: sources.unit.target.taskPackage.programId,
-        demandId: request.demandId as WakeflowDurableId<"demand">,
+        demandId: request.demandId,
         targetTaskId: sources.unit.target.targetTaskId,
         controllerWindowId: demandPodScope(context).controllerWindow.windowId,
         reviewed: reviewedOf(sources, request),

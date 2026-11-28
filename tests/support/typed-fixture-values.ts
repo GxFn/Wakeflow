@@ -4,6 +4,7 @@ import {
   parseUuidV4,
   prefixUuidV4,
 } from "../../src/foundation/identity/uuid-v4.js";
+import type { RuntimeJsonSchema } from "../../src/foundation/schema/runtime-json-schema.js";
 
 /**
  * 测试支撑：合法的品牌值与合法的请求从哪里来（open-items L22，裁定 9）。
@@ -24,6 +25,16 @@ export function fixturePrefixedId<Prefix extends string>(
   const head = `${prefix}_`;
   if (!text.startsWith(head)) throw new Error(`Expected a ${prefix}_<uuid v4> fixture value.`);
   return prefixUuidV4(prefix, parseUuidV4(text.slice(head.length), "$fixture"));
+}
+
+/**
+ * 测试里临时写的 Schema（或从生成 Schema 摘出的一支）不对应生成类型：Ajv 接受的值至少是 JSON 值，所以
+ * 把它配成 `JsonValue` 总是对的。生产代码里的 Schema 只由生成器与类型配对（品牌强转守卫只管 `src`）。
+ */
+export function jsonValueSchema(
+  schema: Readonly<Record<string, unknown>>,
+): RuntimeJsonSchema<JsonValue> {
+  return schema as RuntimeJsonSchema<JsonValue>;
 }
 
 /** 一份合法请求经工具自己的解析器得到：与生产同一次 Schema 运行，结果就是带品牌的请求类型。 */

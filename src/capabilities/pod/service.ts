@@ -21,7 +21,6 @@ import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, Sha256Error } from "../../foundation/crypto/sha256.js";
 import {
   type JsonObject,
   type JsonValue,
@@ -197,7 +196,7 @@ interface PodOutcome {
 
 // ---- 请求与上下文 ------------------------------------------------------------------
 
-function envelopeOf(request: PodRequest): PublicationTransactionEnvelope {
+function envelopeOf(request: PodRequest): PublicationTransactionEnvelope<WakeflowDurableId<"pod">> {
   if (request.mode === "recover") {
     return Object.freeze({
       root: request.root,
@@ -206,18 +205,12 @@ function envelopeOf(request: PodRequest): PublicationTransactionEnvelope {
       operationId: request.podId,
     });
   }
-  let planDigest = null;
-  if (request.planDigest !== undefined) {
-    try {
-      planDigest = parseSha256Digest(request.planDigest, "$request.planDigest");
-    } catch (error: unknown) {
-      if (error instanceof Sha256Error) {
-        fail("invalid-request", "plan-digest", "$request.planDigest", { cause: error });
-      }
-      throw error;
-    }
-  }
-  return Object.freeze({ root: request.root, mode: request.mode, planDigest, operationId: null });
+  return Object.freeze({
+    root: request.root,
+    mode: request.mode,
+    planDigest: request.planDigest ?? null,
+    operationId: null,
+  });
 }
 
 /** ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile；单传输宿主原样通过。 */
@@ -262,15 +255,21 @@ async function readSnapshot(
   }
 }
 
-function podOf(context: PodSliceContext, podId: string): Readonly<WakeflowConfigPod> | null {
+function podOf(
+  context: PodSliceContext,
+  podId: WakeflowDurableId<"pod">,
+): Readonly<WakeflowConfigPod> | null {
   return Object.hasOwn(context.snapshot.indexes.podById, podId)
-    ? (context.snapshot.indexes.podById[podId as WakeflowDurableId<"pod">] ?? null)
+    ? (context.snapshot.indexes.podById[podId] ?? null)
     : null;
 }
 
-function podWindowIds(context: PodSliceContext, podId: string): readonly string[] {
+function podWindowIds(
+  context: PodSliceContext,
+  podId: WakeflowDurableId<"pod">,
+): readonly string[] {
   const scope = Object.hasOwn(context.snapshot.indexes.podScopes, podId)
-    ? context.snapshot.indexes.podScopes[podId as WakeflowDurableId<"pod">]
+    ? context.snapshot.indexes.podScopes[podId]
     : undefined;
   return scope === undefined ? [] : scope.windows.map((window) => window.windowId);
 }
@@ -739,8 +738,10 @@ async function applyPodLocked(context: PodSliceContext, plan: PodPlan): Promise<
 }
 
 /** recover 只做回执对账：退休与绑定不同代或检出已不存在的回执；配置里没有的 pod 只清孤儿目录。 */
-async function recoverPod(context: PodSliceContext, operationId: string): Promise<PodOutcome> {
-  const podId = operationId as WakeflowDurableId<"pod">;
+async function recoverPod(
+  context: PodSliceContext,
+  podId: WakeflowDurableId<"pod">,
+): Promise<PodOutcome> {
   const pod = podOf(context, podId);
   if (pod === null) {
     // 孤儿目录可能留在任一宿主下（W7）：计数是删掉的宿主目录数。
@@ -786,7 +787,10 @@ interface PodViews {
   readonly next: Readonly<NextProjection>;
 }
 
-async function currentViews(context: PodSliceContext, podId: string): Promise<PodViews> {
+async function currentViews(
+  context: PodSliceContext,
+  podId: WakeflowDurableId<"pod">,
+): Promise<PodViews> {
   const snapshot = await readSnapshot(context.root, context.options.signal);
   const fresh: PodSliceContext = Object.freeze({ ...context, snapshot });
   const pod = podOf(fresh, podId);
@@ -1015,7 +1019,14 @@ export async function executePodRequest(
   // 结果组装要读当前事实（绑定、回执、检出），是异步的；内核的 result 钩子同步，所以在
   // next 钩子里算好并缓存，result 只取出来。
   let assembled: PodResult | null = null;
-  return runPublicationTransaction<PodRequest, PodSliceContext, PodPlan, PodOutcome, PodResult>(
+  return runPublicationTransaction<
+    PodRequest,
+    PodSliceContext,
+    PodPlan,
+    PodOutcome,
+    PodResult,
+    WakeflowDurableId<"pod">
+  >(
     {
       mutationScope: "exclusive",
       tool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,

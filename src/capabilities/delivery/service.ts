@@ -3,10 +3,7 @@ import type {
   WakeflowConfigModel,
   WakeflowPresentationLanguage,
 } from "../../configuration/wakeflow-config.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
@@ -174,6 +171,7 @@ import {
   parsePrepareDeliveryRequest,
   parseRearmDeliveryRequest,
   parseRecordDeliveryOutcomeRequest,
+  type RearmDeliveryRequest,
   type RearmDeliveryResult,
   type RecordDeliveryOutcomeRequest,
   type RecordDeliveryOutcomeResult,
@@ -476,7 +474,7 @@ async function openContext(
   try {
     const authority = await openDemandOperationAuthorityContext(
       workspaceRoot,
-      envelope.demandId as WakeflowDurableId<"demand">,
+      envelope.demandId,
       options.signal,
     );
     return Object.freeze({
@@ -733,11 +731,6 @@ function committedEvent(
     fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
   }
   return Object.freeze({ stored, event });
-}
-
-/** 请求里的投递身份：Schema 已按领域文法核过，这里换成类型化身份（值进入的地方）。 */
-function requestDeliveryId(value: string): WakeflowDurableId<"target-delivery"> {
-  return parseWakeflowDurableIdOfKind(value, "target-delivery", "$request.deliveryId");
 }
 
 async function loadEnvelope(
@@ -1903,8 +1896,8 @@ function normalizeOutcomeAttempt(attempt: OutcomeAttempt): OutcomeAttempt {
 }
 
 interface OutcomeInput {
-  readonly deliveryId: string;
-  readonly claimDigest: string;
+  readonly deliveryId: RecordDeliveryOutcomeRequest["deliveryId"];
+  readonly claimDigest: RecordDeliveryOutcomeRequest["claimDigest"];
   readonly attempt: OutcomeAttempt;
   readonly readback: RecordDeliveryOutcomeRequest["readback"] | undefined;
   readonly resolution: RecordDeliveryOutcomeRequest["resolution"] | undefined;
@@ -2128,12 +2121,12 @@ function outcomeDraft(
       disposition: decision.disposition,
       attempt: {
         status: input.attempt.status,
-        evidenceDigest: attemptDigest as Sha256Digest | null,
+        evidenceDigest: attemptDigest,
         ...(input.attempt.failure === undefined ? {} : { failure: input.attempt.failure }),
       },
       readback: {
         status: readback.status,
-        evidenceDigest: (readback.evidenceDigest ?? null) as Sha256Digest | null,
+        evidenceDigest: readback.evidenceDigest ?? null,
       },
       evidence: {
         kind: decision.evidenceKind,
@@ -2208,11 +2201,11 @@ function decideOutcome(
     sendReturnProvesLanding: sendReturnProvesLanding(context.facade.resourceProfile),
     attempt: {
       status: input.attempt.status,
-      evidenceDigest: (input.attempt.evidenceDigest ?? null) as Sha256Digest | null,
+      evidenceDigest: input.attempt.evidenceDigest ?? null,
     },
     readback: {
       status: input.readback?.status ?? "unavailable",
-      evidenceDigest: (input.readback?.evidenceDigest ?? null) as Sha256Digest | null,
+      evidenceDigest: input.readback?.evidenceDigest ?? null,
     },
     landingRecords: landing,
     expectedPromptDigest: envelope.promptDigest,
@@ -2280,11 +2273,7 @@ async function executeOutcome(
   const bound = await boundCommit(repository, binding, options.signal);
   if (bound !== null) {
     // 重放不要求投递仍是当前投递：目标可能已换到更新的信封，身份从被重放投递的信封取。
-    const replayedEnvelope = await loadEnvelope(
-      repository,
-      requestDeliveryId(requested.deliveryId),
-      options.signal,
-    );
+    const replayedEnvelope = await loadEnvelope(repository, requested.deliveryId, options.signal);
     const recorded = replayOutcome(context, replayedEnvelope, bound, binding);
     const replayed: OutcomeOutcome = Object.freeze({
       ...recorded,
@@ -2311,11 +2300,7 @@ async function executeOutcome(
   const target = deliveryTargetOf(context, input.deliveryId);
   assertFreshRevision(context, binding);
   const currentlyIndeterminate = assertOutcomeRecordable(target, input.claimDigest);
-  const envelope = await loadEnvelope(
-    repository,
-    requestDeliveryId(input.deliveryId),
-    options.signal,
-  );
+  const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
   const route = await loadRoute(context, envelope.route.windowId);
   // 窗口已被换代就不能用新会话的记录给旧信封定处置（复审 D27，与 rearm 同一条规则）。
   if (route.binding.bindingId !== envelope.route.bindingId) {
@@ -2518,7 +2503,7 @@ export async function executeRecordDeliveryOutcomeRequest(
 // ---- rearm --------------------------------------------------------------------
 
 interface RearmInput {
-  readonly deliveryId: string;
+  readonly deliveryId: RearmDeliveryRequest["deliveryId"];
 }
 
 type ResultBearingTarget = Extract<
@@ -2694,11 +2679,7 @@ async function executeRearm(
   }
   const currentOutcome: Readonly<DemandDeliveryOutcomeSummary> = target.currentDelivery.outcome;
   const current: Readonly<DemandCurrentDeliveryBase> = target.currentDelivery;
-  const envelope = await loadEnvelope(
-    repository,
-    requestDeliveryId(input.deliveryId),
-    options.signal,
-  );
+  const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
   const route = await loadRoute(context, envelope.route.windowId);
   // 与 prepare 同一前置：换代也是发出许可，取声明之前先核对本宿主资产（W16）。
   await assertHostAssetsCurrent(context, route, "$request.deliveryId");

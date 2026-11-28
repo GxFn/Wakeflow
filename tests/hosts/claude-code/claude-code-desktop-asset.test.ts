@@ -21,10 +21,7 @@ import { WAKEFLOW_NODE_ENGINES } from "../../../src/contracts/vocabulary/wakeflo
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
-import {
-  createRuntimeJsonSchemaValidator,
-  jsonValueSchema,
-} from "../../../src/foundation/schema/runtime-json-schema.js";
+import { createRuntimeJsonSchemaValidator } from "../../../src/foundation/schema/runtime-json-schema.js";
 import { computeDeliveryPromptDigest } from "../../../src/governance/delivery/delivery-envelope.js";
 import {
   CLAUDE_CODE_DESKTOP_ASSET_COMMAND,
@@ -47,6 +44,7 @@ import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { writeFakeCli } from "../../support/fake-cli.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
+import { jsonValueSchema } from "../../support/typed-fixture-values.js";
 import {
   expectedClaudeCodeRuleArguments,
   expectedClaudeCodeWriteDenyReport,

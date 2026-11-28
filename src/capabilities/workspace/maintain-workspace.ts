@@ -46,7 +46,6 @@ import {
   readStableFile,
   StableFileReadError,
 } from "../../foundation/filesystem/stable-file-read.js";
-import { UuidV4Error } from "../../foundation/identity/uuid-v4.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import {
   isLocalFilesystemType,
@@ -113,11 +112,7 @@ import {
   WakeflowMaintenanceGateResidueError,
   type WakeflowMaintenanceGateResidueRetirement,
 } from "../../workspace/maintenance/wakeflow-maintenance-gate-residue.js";
-import {
-  parseWakeflowMaintenanceOperationId,
-  type WakeflowMaintenanceOperationId,
-  WakeflowMaintenanceOperationIdError,
-} from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
+import type { WakeflowMaintenanceOperationId } from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
 import type { WakeflowMaintenancePublicHostFacade } from "../../workspace/maintenance/wakeflow-maintenance-public-host-facade.js";
 import type { WakeflowMaintenanceWriter } from "../../workspace/maintenance/wakeflow-maintenance-writer.js";
 import {
@@ -561,11 +556,6 @@ function mapTransactionError(error: unknown): never {
       retryable: code === "concurrency-conflict",
       ...details,
     });
-  }
-  // 只列这两个类，不用 ModuleError：apply 与 recover 的调用处在同一个 try 里跑整个维护事务。
-  // `UuidV4Error` 是操作标识解析器自己的改名删掉之后它抛出的。
-  if (error instanceof WakeflowMaintenanceOperationIdError || error instanceof UuidV4Error) {
-    fail("invalid-request", "operation-id", "$request.operationId", { cause: error });
   }
   throw error;
 }
@@ -1545,36 +1535,26 @@ function assembleResult(
 }
 
 function parseRequest(value: JsonValue): Readonly<{
-  readonly envelope: PublicationTransactionEnvelope;
+  readonly envelope: PublicationTransactionEnvelope<WakeflowMaintenanceOperationId>;
   readonly input: SliceInput;
 }> {
   const request = parseWakeflowMaintenancePublicRequest(value);
   if (request.mode === "recover") {
-    let operationId: WakeflowMaintenanceOperationId;
-    try {
-      operationId = parseWakeflowMaintenanceOperationId(
-        request.operationId,
-        "$request.operationId",
-      );
-    } catch (error: unknown) {
-      mapTransactionError(error);
-    }
     return Object.freeze({
       envelope: Object.freeze({
         root: request.root,
         mode: "recover" as const,
         planDigest: null,
-        operationId,
+        operationId: request.operationId,
       }),
       input: Object.freeze({ kind: "recover" as const }),
     });
   }
-  const planDigest = request.mode === "apply" ? (request.planDigest as Sha256Digest) : null;
   return Object.freeze({
     envelope: Object.freeze({
       root: request.root,
       mode: request.mode,
-      planDigest,
+      planDigest: request.mode === "apply" ? request.planDigest : null,
       operationId: null,
     }),
     input: Object.freeze({
@@ -1615,7 +1595,8 @@ export async function executeWakeflowMaintenancePublicRequest(
     SliceContext,
     SlicePlan,
     SliceOutcome,
-    WakeflowMaintenancePublicResult
+    WakeflowMaintenancePublicResult,
+    WakeflowMaintenanceOperationId
   >(
     {
       mutationScope: "maintenance",
@@ -1692,11 +1673,10 @@ export async function executeWakeflowMaintenancePublicRequest(
       recover: async (context, operationId) => {
         try {
           return await afterMutationRefresh(context.root, options.signal, () =>
-            context.facade.recover(
-              context.root,
-              parseWakeflowMaintenanceOperationId(operationId, "$request.operationId"),
-              { ...signalOptions, writer: context.writer },
-            ),
+            context.facade.recover(context.root, operationId, {
+              ...signalOptions,
+              writer: context.writer,
+            }),
           );
         } catch (error: unknown) {
           mapTransactionError(error);

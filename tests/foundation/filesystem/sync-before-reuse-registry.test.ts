@@ -107,8 +107,8 @@ const UNSETTLED_REUSE: readonly UnsettledReuse[] = [
       "工作声明已经不在就跳过：掉电后回来的声明是孤儿，verify 的 work-claims 门报出、维护能放掉；不挡任何事务。",
   },
   {
-    file: LIFECYCLE,
-    scope: "writeJournal",
+    file: "src/capabilities/demand/lifecycle-journal.ts",
+    scope: "writeLifecycleJournal",
     reason:
       "日志目录已经在、同一份计划的日志已经在都直接沿用：目录的名字没落盘时要“被杀、重试、再掉电”三件事凑齐，正常路径不为它多一次同步（清单 8.3 第二件，open-items L10）。",
   },

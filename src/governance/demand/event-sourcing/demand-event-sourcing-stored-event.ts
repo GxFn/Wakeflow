@@ -11,7 +11,6 @@ import {
   DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND,
   DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION,
   type DemandEventSourcingPersistedEventEnvelope,
-  DemandEventSourcingPersistedEventEnvelopeError,
   parseDemandEventSourcingPersistedEventEnvelope,
 } from "./demand-event-sourcing-persisted-event-envelope.js";
 import { DEMAND_EVENT_SOURCING_CURRENT_STATE_MODEL_VERSION } from "./demand-event-sourcing-state-version.js";
@@ -39,7 +38,7 @@ export type DemandEventSourcingStoredEventErrorReason =
   | "state-version"
   | "state";
 
-export class DemandEventSourcingStoredEventError extends ModuleError<DemandEventSourcingStoredEventErrorReason> {
+class DemandEventSourcingStoredEventError extends ModuleError<DemandEventSourcingStoredEventErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-stored-event";
 }
 
@@ -47,47 +46,15 @@ const fail: Fail<DemandEventSourcingStoredEventErrorReason> = failWith(
   DemandEventSourcingStoredEventError,
 );
 
-const EVENT_JSON_ROOT = "$event";
-
-/**
- * 封装说出的位置相对事件本身（`$/recordedAt`，JSON 准入时是 `$event/…`）；调用方给了事件所在的位置
- * （`$/lastEvent`）时接在它后面。
- */
-function eventFieldPath(errorPath: string | undefined, path: string): string {
-  if (errorPath === undefined) return path;
-  if (path.startsWith("$/")) return `${errorPath}${path.slice(1)}`;
-  if (path.startsWith(EVENT_JSON_ROOT)) return `${errorPath}${path.slice(EVENT_JSON_ROOT.length)}`;
-  return errorPath;
-}
-
-function mapEnvelopeError(
-  error: DemandEventSourcingPersistedEventEnvelopeError,
-  errorPath: string | undefined,
-): never {
-  const path = eventFieldPath(errorPath, error.path);
-  if (error.reason === "json") fail("json", path);
-  if (error.reason === "revision") fail("revision", path);
-  if (error.reason === "digest") fail("digest", path);
-  if (error.reason === "state-version") fail("state-version", path);
-  fail("schema", path);
-}
-
 /**
  * 只解析跨版本稳定的事件封装；载荷由事件升版注册表延迟解释。`errorPath` 是事件在外层记录里的位置，
- * 拒绝的位置接在它后面。
+ * 封装的拒绝位置接在它后面。
  */
 export function parseDemandEventSourcingStoredEvent(
   value: unknown,
   errorPath?: string,
 ): Readonly<DemandEventSourcingStoredEvent> {
-  try {
-    return parseDemandEventSourcingPersistedEventEnvelope(value);
-  } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingPersistedEventEnvelopeError) {
-      mapEnvelopeError(error, errorPath);
-    }
-    throw error;
-  }
+  return parseDemandEventSourcingPersistedEventEnvelope(value, errorPath);
 }
 
 /** 根据当前事件和已经演进的状态编码最新持久化事件封装。 */

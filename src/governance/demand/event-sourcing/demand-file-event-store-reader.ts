@@ -1,6 +1,7 @@
 import pLimit from "p-limit";
 
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
+import { ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
 import {
   type FileNodeSnapshot,
@@ -22,7 +23,6 @@ import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import {
   DEMAND_EVENT_STREAM_COMMITS_ROOT_REF,
-  DemandEventSourcingPathError,
   demandEventStreamCommitRef,
   parseDemandEventStreamCommitFileName,
 } from "./demand-event-sourcing-paths.js";
@@ -30,7 +30,6 @@ import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sour
 import {
   computeDemandEventStreamCommitDigest,
   type DemandEventStreamCommit,
-  DemandEventStreamCommitError,
   type PreparedDemandEventStreamCommit,
   parseDemandEventStreamCommitDocument,
   renderDemandEventStreamCommit,
@@ -189,9 +188,8 @@ export async function readDemandFileEventCommit(
       text: read.text,
     });
   } catch (error: unknown) {
-    if (error instanceof DemandEventStreamCommitError) {
-      fail("stream-invalid", path, error);
-    }
+    // 读出的提交记录解析不过，不论哪一层报的，都是事件流本身坏了。
+    if (error instanceof ModuleError) fail("stream-invalid", path, error);
     throw error;
   }
 }
@@ -276,9 +274,7 @@ function assertInventoryNames(
     try {
       parsed = parseDemandEventStreamCommitFileName(entry.name);
     } catch (error: unknown) {
-      if (error instanceof DemandEventSourcingPathError) {
-        fail("stream-invalid", `$commits/${index}`, error);
-      }
+      if (error instanceof ModuleError) fail("stream-invalid", `$commits/${index}`, error);
       throw error;
     }
     assertFilePolicy(entry.node, `$commits/${index}`, policy);

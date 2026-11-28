@@ -5,12 +5,12 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { inspectDemandEventSourcingRootInventory } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-root-inventory.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import {
-  DemandResultReviewSnapshotError,
   readArchivedDemandResultReviewSnapshot,
   readDemandResultReviewSnapshot,
 } from "../../../src/governance/demand/demand-result-review-snapshot.js";
@@ -118,15 +118,14 @@ test("Demand Result Review Snapshot从同一Event Stream零写重建当前审查
   }
 });
 
-test("归档评审快照把未初始化的事件存储归为operation-failure而不是stream", async () => {
+test("归档评审快照读不出空的 payload：带原因的模块错误，归档观察与阅读页按读不出计", async () => {
   const fixtureRoot = mkdtempSync(path.join(os.tmpdir(), "wakeflow-archived-review-empty-"));
   const root = await RootedDirectory.open(fixtureRoot);
   try {
-    // 空的归档 payload 没有提交目录：存储报 not-initialized，不是事件流本身损坏。
+    // 空的归档 payload 没有提交目录：读出提交的事件存储自己报出原因，调用方只看有没有原因。
     await rejects(
       readArchivedDemandResultReviewSnapshot(root),
-      (error: unknown) =>
-        error instanceof DemandResultReviewSnapshotError && error.reason === "operation-failure",
+      (error: unknown) => error instanceof ModuleError && error.reason.length > 0,
     );
   } finally {
     await root.close();

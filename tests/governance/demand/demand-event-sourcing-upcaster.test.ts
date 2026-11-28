@@ -2,14 +2,12 @@ import { equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { projectTargetDeliveryProductDefectRemediationContext } from "../../../src/governance/delivery/delivery-envelope.js";
 import { createTargetDeliveryReworkContext } from "../../../src/governance/review/target-delivery-rework-context.js";
 import { encodeCurrentDemandEventVersion } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event-version-codec.js";
-import {
-  DemandEventSourcingUpcasterError,
-  upcastDemandEventSourcingStoredEvent,
-} from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
+import { upcastDemandEventSourcingStoredEvent } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import { targetResultRecordedEventIdFromResult } from "../../../src/governance/result/target-result.js";
 import { controllerReviewDecisionEventId } from "../../../src/governance/review/controller-review-decision.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -88,8 +86,7 @@ test("Demand Event Sourcing upcaster 显式路由 eventType + eventVersion", () 
         eventType: "tasking.target-task-planned",
         data: { taskPackage },
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError && error.reason === "event",
+    (error: unknown) => error instanceof ModuleError,
   );
 
   const claim = createWorkClaimFixture();
@@ -159,8 +156,7 @@ test("Demand Event Sourcing upcaster 显式路由 eventType + eventVersion", () 
         eventVersion: 2,
         data: { envelope: reworkEnvelope },
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError && error.reason === "unsupported-version",
+    (error: unknown) => error instanceof ModuleError,
   );
 
   const remediationDeliveryId = parseWakeflowDurableIdOfKind(
@@ -219,8 +215,7 @@ test("Demand Event Sourcing upcaster 显式路由 eventType + eventVersion", () 
           envelope: { ...remediationEnvelope, rework: reworkEnvelope.rework },
         },
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError && error.reason === "codec",
+    (error: unknown) => error instanceof ModuleError,
   );
 
   const outcome = createDeliveryOutcomeFixture({ claim, envelope });
@@ -274,8 +269,7 @@ test("Demand Event Sourcing upcaster 显式路由 eventType + eventVersion", () 
   equal(targetResult.report.schemaVersion, 2);
   throws(
     () => upcastDemandEventSourcingStoredEvent({ ...storedResultEvent, eventVersion: 1 }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError && error.reason === "codec",
+    (error: unknown) => error instanceof ModuleError,
   );
   const resultEvent = upcastDemandEventSourcingStoredEvent(storedResultEvent);
   equal(resultEvent.eventType, "result.target-result-recorded");
@@ -332,19 +326,16 @@ test("Demand Event Sourcing upcaster 显式路由 eventType + eventVersion", () 
         eventType: "review.target-result-decided",
         data: { decision: reviewDecision },
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError && error.reason === "event",
+    (error: unknown) => error instanceof ModuleError,
   );
 
   throws(
     () => upcastDemandEventSourcingStoredEvent({ ...EVENT, eventVersion: 2 }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError && error.reason === "unsupported-version",
+    (error: unknown) => error instanceof ModuleError,
   );
   throws(
     () => upcastDemandEventSourcingStoredEvent({ ...EVENT, streamRevision: 0 }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError && error.reason === "input",
+    (error: unknown) => error instanceof ModuleError,
   );
   throws(
     () =>
@@ -352,9 +343,7 @@ test("Demand Event Sourcing upcaster 显式路由 eventType + eventVersion", () 
         ...EVENT,
         eventType: "future.demand-reopened",
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError &&
-      error.reason === "unsupported-event-type",
+    (error: unknown) => error instanceof ModuleError,
   );
   throws(
     () =>
@@ -362,7 +351,6 @@ test("Demand Event Sourcing upcaster 显式路由 eventType + eventVersion", () 
         ...EVENT,
         data: { ...EVENT.data, extra: true },
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingUpcasterError && error.reason === "codec",
+    (error: unknown) => error instanceof ModuleError,
   );
 });

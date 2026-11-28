@@ -460,9 +460,7 @@ export async function inspectDemandEventSourcingRootInventory(
     try {
       parsed = parseDemandEventStreamCommitFileName(entry.name);
     } catch (error: unknown) {
-      if (error instanceof DemandEventSourcingPathError) {
-        fail("tree-shape", `$commits/${index}`, error);
-      }
+      if (error instanceof ModuleError) fail("tree-shape", `$commits/${index}`, error);
       throw error;
     }
     if (parsed.commitSequence !== index + 1) {
@@ -474,9 +472,7 @@ export async function inspectDemandEventSourcingRootInventory(
     try {
       parseDemandEventStreamCommitFileName(entry.name);
     } catch (error: unknown) {
-      if (error instanceof DemandEventSourcingPathError) {
-        fail("tree-shape", `$snapshots/${index}`, error);
-      }
+      if (error instanceof ModuleError) fail("tree-shape", `$snapshots/${index}`, error);
       throw error;
     }
   });
@@ -485,9 +481,7 @@ export async function inspectDemandEventSourcingRootInventory(
     try {
       parseDemandEventStreamCommitFileName(entry.name);
     } catch (error: unknown) {
-      if (error instanceof DemandEventSourcingPathError) {
-        fail("tree-shape", `$index/${index}`, error);
-      }
+      if (error instanceof ModuleError) fail("tree-shape", `$index/${index}`, error);
       throw error;
     }
   });

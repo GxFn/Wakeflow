@@ -2,6 +2,7 @@ import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createTargetDeliveryReworkContext } from "../../../src/governance/review/target-delivery-rework-context.js";
 import {
@@ -9,7 +10,6 @@ import {
   computeDemandAggregateStateDigest,
   continueDemandAggregateState,
   createInitialDemandAggregateState,
-  DemandAggregateStateError,
   decideTargetResultReviewInDemandAggregateState,
   escalateDemandAggregateState,
   parseDemandAggregateState,
@@ -54,6 +54,11 @@ import {
 } from "../tasking/task-package.fixture.js";
 
 useDisposableDurability();
+
+/** 聚合状态模块自己的拒绝：它的错误类不导出，按 code 认。 */
+function isAggregateStateError(error: unknown): error is ModuleError<string> {
+  return error instanceof ModuleError && error.code === "wakeflow-demand-aggregate-state";
+}
 
 test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要", () => {
   const active = createInitialDemandAggregateState(TASKING_DEMAND_ID, TASKING_AUTHORITY_DIGEST);
@@ -110,7 +115,7 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
   });
   throws(
     () => prepareDeliveryInDemandAggregateState(prepared, envelope),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
 
   const observedCases = [
@@ -173,7 +178,7 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
   // accepted 之后不能再记录结局。
   throws(
     () => recordDeliveryOutcomeInDemandAggregateState(accepted, acceptedOutcome),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
   const rearm = createDeliveryRearmFixture(envelope, rejectedOutcome);
   const rearmed = rearmDeliveryInDemandAggregateState(rejected, rearm);
@@ -186,7 +191,7 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
   equal(rearmed.targetTasks[0].currentDelivery.deliveryId, DELIVERY_ID);
   throws(
     () => rearmDeliveryInDemandAggregateState(accepted, rearm),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
 
   const targetResult = createTargetResultFixture({
@@ -272,7 +277,7 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
   equal(reworkPrepared.targetTasks[0].taskPackageId, taskPackage.taskPackageId);
   throws(
     () => prepareDeliveryInDemandAggregateState(planned, reworkEnvelope),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
   throws(
     () =>
@@ -293,7 +298,7 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
           preparedAt: parseUtcInstant("2026-08-29T12:16:00.000Z"),
         }),
       ),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
   throws(
     () =>
@@ -306,7 +311,7 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
           targetResult,
         ),
       ),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
 
   const cancelled = cancelDemandAggregateState(resultReported);
@@ -316,7 +321,7 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
   });
   throws(
     () => cancelDemandAggregateState(cancelled),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
   throws(
     () =>
@@ -332,7 +337,7 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
           },
         ],
       }),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "schema",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "schema",
   );
 });
 
@@ -351,7 +356,7 @@ test("completed终态允许零实现目标（research 的 not-applicable 闭合�
         ...createInitialDemandAggregateState(TASKING_DEMAND_ID, TASKING_AUTHORITY_DIGEST),
         delivery: { dispatchGroups: [] },
       }),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "schema",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "schema",
   );
 });
 
@@ -384,7 +389,7 @@ test("replacement 谱系：旧目标进入 superseded，后续规划与 complete
         ),
       ),
     (error: unknown) =>
-      error instanceof DemandAggregateStateError &&
+      isAggregateStateError(error) &&
       error.reason === "transition" &&
       error.path === "$state/targetTasks/lineage",
   );
@@ -418,7 +423,7 @@ test("replacement 谱系：旧目标进入 superseded，后续规划与 complete
           { clock },
         ),
       ),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
   // completed 终态要求每个未被替代的实现目标都已接受：替代目标仍是 planned 就不能是 completed
   //（Schema 的逐目标相位约束先于关系规则拒绝，所以是 schema 而不是 relation）。
@@ -428,7 +433,7 @@ test("replacement 谱系：旧目标进入 superseded，后续规划与 complete
         ...replaced,
         lifecycle: "completed",
       }),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "schema",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "schema",
   );
 });
 
@@ -451,7 +456,7 @@ test("续接把此刻的 test 目标记为历史：没有 test 目标时不写�
   throws(
     () => continueDemandAggregateState(completed, "optimization", eventId, [TARGET_TASK_ID]),
     (error: unknown) =>
-      error instanceof DemandAggregateStateError &&
+      isAggregateStateError(error) &&
       error.reason === "relation" &&
       error.path === "$/continuation/historicalTestTargetIds",
   );
@@ -475,7 +480,7 @@ test("续接把此刻的 test 目标记为历史：没有 test 目标时不写�
           },
         }),
       (error: unknown) =>
-        error instanceof DemandAggregateStateError &&
+        isAggregateStateError(error) &&
         error.reason === "relation" &&
         error.path === "$/continuation/historicalTestTargetIds",
     );
@@ -509,7 +514,7 @@ test("取消等待决定的 Demand 清除活动等待，但保留目标摘要且
   );
   throws(
     () => cancelDemandAggregateState(cancelled),
-    (error: unknown) => error instanceof DemandAggregateStateError && error.reason === "transition",
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
 });
 
@@ -536,7 +541,7 @@ test("等用户决定时聚合拒绝准备投递；已发许可未送出的目�
   throws(
     () => prepareDeliveryInDemandAggregateState(awaiting, envelope),
     (error: unknown) =>
-      error instanceof DemandAggregateStateError &&
+      isAggregateStateError(error) &&
       error.reason === "transition" &&
       error.path === "$/targetTasks",
   );
@@ -554,7 +559,7 @@ test("等用户决定时聚合拒绝准备投递；已发许可未送出的目�
   throws(
     () => planTargetTaskInDemandAggregateState(prepared, replacement),
     (error: unknown) =>
-      error instanceof DemandAggregateStateError &&
+      isAggregateStateError(error) &&
       error.reason === "transition" &&
       error.path === "$state/targetTasks/lineage",
   );

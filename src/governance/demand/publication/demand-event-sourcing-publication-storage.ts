@@ -49,7 +49,6 @@ import {
   admitWakeflowResourceOperation,
   type WakeflowDirectoryContainerRecipe,
   type WakeflowResourceMutationRecipe,
-  WakeflowResourceProcessingContractError,
 } from "../../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../../foundation/text/utf8.js";
 import { assertActiveLayoutCurrent } from "../../../kernel/active-layout.js";
@@ -81,20 +80,6 @@ import { DEMAND_PUBLICATION_MARKER_REF } from "./demand-publication-paths.js";
 
 const TRANSACTION_MAXIMUM_BYTES = parseByteCount(24 * 1024 * 1024);
 
-function admitProcessing(
-  processing: Parameters<typeof admitWakeflowResourceOperation>[0],
-  recipe: WakeflowResourceMutationRecipe | WakeflowDirectoryContainerRecipe,
-): void {
-  try {
-    admitWakeflowResourceOperation(processing, recipe);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowResourceProcessingContractError) {
-      fail("operation-failure", "$catalog", "unknown", error);
-    }
-    throw error;
-  }
-}
-
 export function admitDemandPublicationResourceOperation(
   transaction: Readonly<DemandEventSourcingPublicationTransaction>,
   ref: PortableResourcePath,
@@ -104,7 +89,7 @@ export function admitDemandPublicationResourceOperation(
     (entry) => entry.placement.relativePath === ref,
   );
   if (declaration === undefined) fail("operation-failure", "$catalog");
-  admitProcessing(declaration.processing, recipe);
+  admitWakeflowResourceOperation(declaration.processing, recipe);
 }
 
 function mapPublicationReadError(error: unknown, path: string): never {
@@ -367,7 +352,7 @@ export async function initializePublicationStorage(
     for (const declaration of WAKEFLOW_DEMAND_STATIC_RESOURCE_CATALOG) {
       const ref = declaration.placement.relativePath;
       if (ref === null) fail("operation-failure", "$catalog");
-      admitProcessing(declaration.processing, "materialize-directory");
+      admitWakeflowResourceOperation(declaration.processing, "materialize-directory");
       const materialized = await materializeDirectoryPath(root, ref, {
         mode: DEMAND_EVENT_SOURCING_PUBLICATION_DIRECTORY_MODE,
         ...(signal === undefined ? {} : { signal }),

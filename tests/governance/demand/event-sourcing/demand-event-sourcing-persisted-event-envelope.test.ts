@@ -4,13 +4,13 @@ import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../../src/foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest } from "../../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../../src/foundation/time/utc-instant.js";
 import { decideDemandEventSourcingCommand } from "../../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import {
   computeDemandEventSourcingPersistedEventEnvelopeDigest,
   DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND,
   DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION,
-  DemandEventSourcingPersistedEventEnvelopeError,
   type DemandEventSourcingPersistedEventEnvelopeErrorReason,
   parseDemandEventSourcingPersistedEventEnvelope,
 } from "../../../../src/governance/demand/event-sourcing/demand-event-sourcing-persisted-event-envelope.js";
@@ -58,16 +58,21 @@ function wireOf(): Record<string, unknown> {
   return JSON.parse(JSON.stringify(committedEvent())) as Record<string, unknown>;
 }
 
+/**
+ * 封装自己只报形状（`schema`）；字段的值（JSON、身份、时间、摘要、修订号、状态模型版本）由各自的值解析器
+ * 报出，位置是封装交给它们的那一个。其余原因只断言被拒绝与位置。
+ */
 function expectEnvelopeError(
   action: () => unknown,
   reason: DemandEventSourcingPersistedEventEnvelopeErrorReason,
   errorPath?: string,
 ): void {
   throws(action, (error: unknown) => {
-    if (!(error instanceof DemandEventSourcingPersistedEventEnvelopeError)) return false;
-    equal(error.reason, reason);
-    equal(error.name, "DemandEventSourcingPersistedEventEnvelopeError");
-    equal(error.code, "wakeflow-demand-event-sourcing-persisted-event-envelope");
+    if (!(error instanceof ModuleError)) return false;
+    if (reason === "schema") {
+      equal(error.code, "wakeflow-demand-event-sourcing-persisted-event-envelope");
+      equal(error.reason, reason);
+    }
     if (errorPath !== undefined) equal(error.path, errorPath);
     return true;
   });

@@ -439,7 +439,7 @@ export type DemandAggregateStateErrorReason =
   | "relation"
   | "transition";
 
-export class DemandAggregateStateError extends ModuleError<DemandAggregateStateErrorReason> {
+class DemandAggregateStateError extends ModuleError<DemandAggregateStateErrorReason> {
   static override readonly code = "wakeflow-demand-aggregate-state";
 }
 

@@ -21,6 +21,7 @@ import { executeRecordEvidenceRequest } from "../../../src/capabilities/evidence
 import { executeStatusRequest } from "../../../src/capabilities/observation/service.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { buildDemandControllerRoute } from "../../../src/governance/controller/demand-controller-route.js";
@@ -41,7 +42,6 @@ import {
   computeDemandAggregateStateDigest,
   createInitialDemandAggregateState,
   type DemandAggregateState,
-  DemandAggregateStateError,
 } from "../../../src/governance/demand/model/demand-aggregate-state.js";
 import { requirementLineageRecordRef } from "../../../src/governance/ledger/requirement-lineage.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
@@ -671,8 +671,11 @@ function completionFor(
   );
 }
 
+/** 聚合状态模块自己的 transition 拒绝：它的错误类不导出，按 code 认。 */
 const transitionRejected = (error: unknown) =>
-  error instanceof DemandAggregateStateError && error.reason === "transition";
+  error instanceof ModuleError &&
+  error.code === "wakeflow-demand-aggregate-state" &&
+  error.reason === "transition";
 
 test("聚合完成：not-applicable 允许零实现目标进入 completed（§13.94 D8）", () => {
   const initial = createInitialDemandAggregateState(TASKING_DEMAND_ID, TASKING_AUTHORITY_DIGEST);

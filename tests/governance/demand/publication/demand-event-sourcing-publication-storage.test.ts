@@ -13,6 +13,7 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { parseWakeflowDurableIdOfKind } from "../../../../src/contracts/identity/wakeflow-durable-id.js";
+import { ModuleError } from "../../../../src/foundation/error/module-error.js";
 import {
   computeSha256Digest,
   parseSha256Digest,
@@ -213,7 +214,11 @@ function isServiceError(
 }
 
 const aborted = OperationAbortedError;
-const catalogFailure = isServiceError("operation-failure", "$catalog");
+/**
+ * 目录不准入：没有登记的资源由发布存储拒绝，登记了但方案不对由资源契约自己拒绝（读者翻译一次）；
+ * 发布出口把两者都报成 io-failure/publication。
+ */
+const catalogFailure = (error: unknown): boolean => error instanceof ModuleError;
 
 test("admitDemandPublicationResourceOperation 只准入目录登记资源声明的方案", () => {
   const transaction = transactionFixture();

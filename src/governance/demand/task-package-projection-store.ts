@@ -1,6 +1,5 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type DeterministicJsonFileResult,
@@ -24,28 +23,20 @@ import {
   RootedDirectoryError,
 } from "../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
-import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import {
-  admitWakeflowResourceOperation,
-  WakeflowResourceProcessingContractError,
-} from "../../foundation/resource/resource-processing-contract.js";
+import { admitWakeflowResourceOperation } from "../../foundation/resource/resource-processing-contract.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import {
   createDemandEventSourcingResourceCatalog,
   createTaskPackageProjectionResourceDeclaration,
 } from "./demand-resource-catalog.js";
-import {
-  DemandEventSourcingRepository,
-  DemandEventSourcingRepositoryError,
-} from "./event-sourcing/demand-event-sourcing-repository.js";
+import { DemandEventSourcingRepository } from "./event-sourcing/demand-event-sourcing-repository.js";
 import {
   computeTaskPackageDigest,
   parseTaskPackageDocument,
   renderTaskPackage,
   type TaskPackage,
-  TaskPackageError,
 } from "../tasking/task-package.js";
 import {
   TASK_PACKAGE_PROJECTIONS_ROOT_REF,
@@ -184,13 +175,6 @@ function mapProjectionReadError(error: unknown): never {
     }
     fail("operation-failure", "$projection", error);
   }
-  if (
-    error instanceof StrictTextFileError ||
-    error instanceof DeterministicJsonDocumentError ||
-    error instanceof TaskPackageError
-  ) {
-    fail("conflict", "$projection");
-  }
   throw error;
 }
 
@@ -233,33 +217,18 @@ async function loadProjection(
   return Object.freeze({ taskPackage, taskPackageDigest, source });
 }
 
-function mapRepositoryError(error: DemandEventSourcingRepositoryError): never {
-  if (error.reason === "input") fail("input", "$taskPackageId");
-  fail("authority", "$events");
-}
-
 function admitProjectionOperations(taskPackage: Readonly<TaskPackage>): void {
-  try {
-    const rootDeclaration = createDemandEventSourcingResourceCatalog(taskPackage.demandId).find(
-      (entry) =>
-        entry.declarationId === `demand.event-sourcing.${taskPackage.demandId}.task-packages-root`,
-    );
-    if (rootDeclaration === undefined) fail("operation-failure", "$catalog");
-    admitWakeflowResourceOperation(rootDeclaration.processing, "materialize-directory");
-    admitWakeflowResourceOperation(
-      createTaskPackageProjectionResourceDeclaration(
-        taskPackage.demandId,
-        taskPackage.taskPackageId,
-      ).processing,
-      "exclusive-create",
-    );
-  } catch (error: unknown) {
-    if (error instanceof TaskPackageProjectionStoreError) throw error;
-    if (error instanceof WakeflowResourceProcessingContractError) {
-      fail("operation-failure", "$catalog", error);
-    }
-    throw error;
-  }
+  const rootDeclaration = createDemandEventSourcingResourceCatalog(taskPackage.demandId).find(
+    (entry) =>
+      entry.declarationId === `demand.event-sourcing.${taskPackage.demandId}.task-packages-root`,
+  );
+  if (rootDeclaration === undefined) fail("operation-failure", "$catalog");
+  admitWakeflowResourceOperation(rootDeclaration.processing, "materialize-directory");
+  admitWakeflowResourceOperation(
+    createTaskPackageProjectionResourceDeclaration(taskPackage.demandId, taskPackage.taskPackageId)
+      .processing,
+    "exclusive-create",
+  );
 }
 
 function mapDirectoryError(error: DurableDirectoryMaterializationError): never {
@@ -319,18 +288,10 @@ export class TaskPackageProjectionStore {
     options: MaterializeTaskPackageProjectionOptions = {},
   ): Promise<Readonly<TaskPackageProjectionMaterializationReceipt>> {
     const { signal } = options;
-    let located: Awaited<ReturnType<DemandEventSourcingRepository["findTargetTaskPlannedEvent"]>>;
-    try {
-      located = await this.#repository.findTargetTaskPlannedEvent(
-        taskPackageId,
-        signal === undefined ? undefined : { signal },
-      );
-    } catch (error: unknown) {
-      if (error instanceof DemandEventSourcingRepositoryError) {
-        mapRepositoryError(error);
-      }
-      throw error;
-    }
+    const located = await this.#repository.findTargetTaskPlannedEvent(
+      taskPackageId,
+      signal === undefined ? undefined : { signal },
+    );
     if (located === null) fail("authority-not-found", "$events");
     const taskPackage = located.event.data.taskPackage;
     const taskPackageDigest = computeTaskPackageDigest(taskPackage);

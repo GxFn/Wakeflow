@@ -5,34 +5,22 @@ import { WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA } from "../../../con
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../../foundation/crypto/sha256.js";
+import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import {
   type JsonObject,
   type JsonValue,
-  JsonValueError,
   parseJsonValue,
 } from "../../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../../foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
 import {
   type DemandEventSourcingStateModelVersion,
-  DemandEventSourcingStateVersionError,
   parseDemandEventSourcingStateModelVersion,
 } from "./demand-event-sourcing-state-version.js";
 import {
-  DemandEventStreamPositionError,
   type DemandEventStreamRevision,
   parseDemandEventStreamRevision,
 } from "../../../contracts/identity/demand-event-stream-position.js";
@@ -71,7 +59,7 @@ export type DemandEventSourcingPersistedEventEnvelopeErrorReason =
   | "digest"
   | "state-version";
 
-export class DemandEventSourcingPersistedEventEnvelopeError extends ModuleError<DemandEventSourcingPersistedEventEnvelopeErrorReason> {
+class DemandEventSourcingPersistedEventEnvelopeError extends ModuleError<DemandEventSourcingPersistedEventEnvelopeErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-persisted-event-envelope";
 }
 
@@ -84,104 +72,50 @@ const validateWire = createRuntimeJsonSchemaValidator<PersistedEventWire>(
   [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA],
 );
 
-function parseId<Kind extends "demand" | "demand-event">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
 function isJsonObject(value: JsonValue): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseRecordedAt(value: unknown): UtcInstant {
-  try {
-    return parseUtcInstant(value, "$/recordedAt");
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("time", "$/recordedAt", error);
-    throw error;
-  }
-}
-
-/** 事件数据是一个 JSON 对象：不是合法 JSON 是 json，不是对象是 schema。 */
-function parseEventData(value: unknown) {
-  let data: JsonValue;
-  try {
-    data = parseJsonValue(value, "$/data");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", "$/data", error);
-    throw error;
-  }
-  if (!isJsonObject(data)) {
-    fail("schema", "$/data");
-  }
+/** 事件数据是一个 JSON 对象：不是合法 JSON 由 JSON 准入报出，不是对象是 schema。 */
+function parseEventData(value: unknown, path: string) {
+  const data = parseJsonValue(value, path);
+  if (!isJsonObject(data)) fail("schema", path);
   return data;
 }
 
-function parseResultingStateDigest(value: unknown): Sha256Digest {
-  try {
-    return parseSha256Digest(value, "$/resultingStateDigest");
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", "$/resultingStateDigest", error);
-    throw error;
-  }
-}
-
-function parseResultingStateModelVersion(value: unknown): DemandEventSourcingStateModelVersion {
-  try {
-    return parseDemandEventSourcingStateModelVersion(value, "$/resultingStateModelVersion");
-  } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingStateVersionError) {
-      fail("state-version", "$/resultingStateModelVersion", error);
-    }
-    throw error;
-  }
-}
-
-function parseStreamRevision(value: unknown): DemandEventStreamRevision {
-  try {
-    return parseDemandEventStreamRevision(value, "$/streamRevision");
-  } catch (error: unknown) {
-    if (error instanceof DemandEventStreamPositionError) {
-      fail("revision", "$/streamRevision", error);
-    }
-    throw error;
-  }
-}
-
-/** 解析 envelope；未知 eventType/eventVersion 在本层仍是有效路由事实。 */
+/**
+ * 解析 envelope；未知 eventType/eventVersion 在本层仍是有效路由事实。`errorPath` 是事件在外层记录里的
+ * 位置（`$/lastEvent`、`$/events/0`）：拒绝的位置接在它后面。单独解析时不给，位置相对事件本身（JSON
+ * 准入的根是 `$event`）。各字段的值错误由各自的解析器说出。
+ */
 export function parseDemandEventSourcingPersistedEventEnvelope(
   value: unknown,
+  errorPath?: string,
 ): Readonly<DemandEventSourcingPersistedEventEnvelope> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$event");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
+  const json = parseJsonValue(value, errorPath ?? "$event");
+  const base = errorPath ?? "$";
   const result = validateWire(json);
-  if (!result.ok) fail("schema", result.path);
+  if (!result.ok) fail("schema", `${base}${result.path.slice(1)}`);
   const wire = result.value;
-  const recordedAt = parseRecordedAt(wire.recordedAt);
-  const data = parseEventData(wire.data);
-  const resultingStateDigest = parseResultingStateDigest(wire.resultingStateDigest);
-  const resultingStateModelVersion = parseResultingStateModelVersion(
-    wire.resultingStateModelVersion,
+  const recordedAt = parseUtcInstant(wire.recordedAt, `${base}/recordedAt`);
+  const data = parseEventData(wire.data, `${base}/data`);
+  const resultingStateDigest = parseSha256Digest(
+    wire.resultingStateDigest,
+    `${base}/resultingStateDigest`,
   );
-  const streamRevision = parseStreamRevision(wire.streamRevision);
+  const resultingStateModelVersion = parseDemandEventSourcingStateModelVersion(
+    wire.resultingStateModelVersion,
+    `${base}/resultingStateModelVersion`,
+  );
+  const streamRevision = parseDemandEventStreamRevision(
+    wire.streamRevision,
+    `${base}/streamRevision`,
+  );
   return Object.freeze({
     artifactKind: DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND,
     schemaVersion: DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION,
-    eventId: parseId(wire.eventId, "demand-event", "$/eventId"),
-    demandId: parseId(wire.demandId, "demand", "$/demandId"),
+    eventId: parseWakeflowDurableIdOfKind(wire.eventId, "demand-event", `${base}/eventId`),
+    demandId: parseWakeflowDurableIdOfKind(wire.demandId, "demand", `${base}/demandId`),
     streamRevision,
     recordedAt,
     eventType: wire.eventType,

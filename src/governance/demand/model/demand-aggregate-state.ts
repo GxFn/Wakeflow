@@ -47,7 +47,7 @@ export type {
   DemandSupplementPackage,
   DemandTargetTaskState,
 } from "./demand-aggregate-state-model.js";
-export { currentTestTargetsOf, DemandAggregateStateError } from "./demand-aggregate-state-model.js";
+export { currentTestTargetsOf } from "./demand-aggregate-state-model.js";
 export {
   recordTargetResultInDemandAggregateState,
   reissueCallbackInDemandAggregateState,

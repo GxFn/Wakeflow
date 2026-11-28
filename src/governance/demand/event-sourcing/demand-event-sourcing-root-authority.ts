@@ -10,22 +10,17 @@ import { StableFileReadError } from "../../../foundation/filesystem/stable-file-
 import { StrictTextFileError } from "../../../foundation/filesystem/strict-text-file.js";
 import type { ByteCount } from "../../../foundation/numeric/byte-count.js";
 import { parseByteCount } from "../../../foundation/numeric/byte-count.js";
-import {
-  type LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
-} from "../../ledger/ledger-authority-store.js";
+import type { LedgerAuthorityStore } from "../../ledger/ledger-authority-store.js";
 import {
   type AdmittedDemandAuthority,
   admitDemandAuthority,
   computeDemandAuthorityDigest,
   type DemandAuthority,
-  DemandAuthorityError,
   parseDemandAuthorityDocument,
 } from "../model/demand-authority.js";
 import {
   computeDemandIdentityDigest,
   type DemandIdentity,
-  DemandIdentityError,
   parseDemandIdentityDocument,
 } from "../model/demand-identity.js";
 import type { DemandEventSourcingAggregate } from "./demand-event-sourcing-aggregate.js";
@@ -43,10 +38,7 @@ import {
   type DemandEventSourcingRootInventoryPhase,
   inspectDemandEventSourcingRootInventory,
 } from "./demand-event-sourcing-root-inventory.js";
-import {
-  DemandEventSourcingUpcasterError,
-  upcastDemandEventSourcingStoredEvent,
-} from "./demand-event-sourcing-upcaster.js";
+import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
 import type { DemandEventStreamCommit } from "./demand-event-stream-commit.js";
 import { DemandFileEventStore, DemandFileEventStoreError } from "./demand-file-event-store.js";
 
@@ -354,13 +346,13 @@ async function loadRootAuthority(
   try {
     identity = parseDemandIdentityDocument(identityRead.text);
   } catch (error: unknown) {
-    if (error instanceof DemandIdentityError) fail("identity", "$identity", error);
+    if (error instanceof ModuleError) fail("identity", "$identity", error);
     throw error;
   }
   try {
     authority = parseDemandAuthorityDocument(authorityRead.text, identity);
   } catch (error: unknown) {
-    if (error instanceof DemandAuthorityError) fail("authority", "$authority", error);
+    if (error instanceof ModuleError) fail("authority", "$authority", error);
     throw error;
   }
   let admittedAuthority: Readonly<AdmittedDemandAuthority>;
@@ -372,9 +364,7 @@ async function loadRootAuthority(
       signal === undefined ? undefined : { signal },
     );
   } catch (error: unknown) {
-    if (error instanceof DemandAuthorityError || error instanceof LedgerAuthorityStoreError) {
-      fail("ledger", "$authority", error);
-    }
+    if (error instanceof ModuleError) fail("ledger", "$authority", error);
     throw error;
   }
 
@@ -423,9 +413,7 @@ async function loadRootAuthority(
         ? undefined
         : upcastDemandEventSourcingStoredEvent(firstPersistedEvent);
   } catch (error: unknown) {
-    if (error instanceof DemandEventSourcingUpcasterError) {
-      fail("stream", "$commits/0/events/0", error);
-    }
+    if (error instanceof ModuleError) fail("stream", "$commits/0/events/0", error);
     throw error;
   }
   const identityDigest = computeDemandIdentityDigest(identity);

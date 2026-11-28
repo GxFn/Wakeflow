@@ -17,31 +17,14 @@ import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../../contracts/gener
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { isEvidenceKind } from "../../../contracts/vocabulary/evidence-kinds.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../../foundation/crypto/sha256.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../../foundation/data/json-value.js";
+import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
+import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import {
-  parseUtcInstant,
-  type UtcInstant,
-  UtcInstantError,
-} from "../../../foundation/time/utc-instant.js";
-import {
-  parseWakeflowWindowHostBindingId,
-  type WakeflowWindowHostBindingId,
-  WakeflowWindowHostBindingIdError,
-} from "../../../contracts/identity/wakeflow-window-host-binding-id.js";
+import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
+import { parseWakeflowWindowHostBindingId } from "../../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
 import {
   deriveTargetResultCallbackId,
@@ -53,7 +36,6 @@ import {
   assertRerunTestExecutionAttemptFollows,
   parseTestExecutionAttempt,
   type TestExecutionAttempt,
-  TestExecutionAttemptError,
 } from "../../testing/test-execution-attempt.js";
 import {
   currentTestTargetsOf,
@@ -86,10 +68,7 @@ import {
   fail,
   lastTestAttempt,
 } from "./demand-aggregate-state-model.js";
-import {
-  parseRequirementLineageReference,
-  RequirementLineageError,
-} from "../../ledger/requirement-lineage.js";
+import { parseRequirementLineageReference } from "../../ledger/requirement-lineage.js";
 
 /**
  * Wakeflow Governance / Demand Model / Aggregate Wire：聚合状态的准入：wire Schema 校验之后逐字段归一——标识、摘要、每个目标按阶段要带的事实、补充包与续接、整份状态的摘要。别的模块只经 `parseDemandAggregateState` 拿到状态。
@@ -129,12 +108,7 @@ function parseId<
     | "test-attempt"
     | "work-claim",
 >(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
+  return parseWakeflowDurableIdOfKind(value, kind, path);
 }
 
 function parseCurrentDeliveryBase(
@@ -146,15 +120,7 @@ function parseCurrentDeliveryBase(
     | TestReviewedCurrentDeliveryWire,
   path: string,
 ): Readonly<DemandCurrentDeliveryBase> {
-  let bindingId: WakeflowWindowHostBindingId;
-  try {
-    bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingIdError) {
-      fail("identifier", `${path}/bindingId`, error);
-    }
-    throw error;
-  }
+  const bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
   if (
     !Number.isSafeInteger(value.generation) ||
     value.generation < 1 ||
@@ -186,13 +152,7 @@ function parseDeliveryOutcomeSummary(
   >,
   path: string,
 ): Readonly<DemandDeliveryOutcomeSummary> {
-  let observedAt: UtcInstant;
-  try {
-    observedAt = parseUtcInstant(value.observedAt, `${path}/observedAt`);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("relation", `${path}/observedAt`, error);
-    throw error;
-  }
+  const observedAt = parseUtcInstant(value.observedAt, `${path}/observedAt`);
   // observedAt 只保留来源时钟的审计事实；因果顺序由事件流修订、当前状态摘要与
   // 处置对围栏的精确引用保证，不比较跨来源墙钟。
   if (
@@ -215,13 +175,7 @@ function parseTargetResultSummary(
   value: NonNullable<ProductCurrentDeliveryWire["targetResult"]>,
   path: string,
 ): Readonly<DemandTargetResultSummary> {
-  let reportedAt: UtcInstant;
-  try {
-    reportedAt = parseUtcInstant(value.reportedAt, `${path}/reportedAt`);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("relation", `${path}/reportedAt`, error);
-    throw error;
-  }
+  const reportedAt = parseUtcInstant(value.reportedAt, `${path}/reportedAt`);
   // reportedAt只保留Report来源时钟的审计事实；Event流修订、当前状态摘要和
   // TargetResult对Host Effect的精确引用共同建立因果关系，不比较跨来源墙钟。
   const targetResultId = parseId(value.targetResultId, "target-result", `${path}/targetResultId`);
@@ -240,22 +194,8 @@ function parseCallbackSummary(
   targetResultId: WakeflowDurableId<"target-result">,
   path: string,
 ): Readonly<DemandTargetResultCallbackSummary> {
-  let issuedAt: UtcInstant;
-  try {
-    issuedAt = parseUtcInstant(value.issuedAt, `${path}/issuedAt`);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("relation", `${path}/issuedAt`, error);
-    throw error;
-  }
-  let bindingId: WakeflowWindowHostBindingId;
-  try {
-    bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowWindowHostBindingIdError) {
-      fail("identifier", `${path}/bindingId`, error);
-    }
-    throw error;
-  }
+  const issuedAt = parseUtcInstant(value.issuedAt, `${path}/issuedAt`);
+  const bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
   const callbackId = parseId(value.callbackId, "target-delivery", `${path}/callbackId`);
   if (
     callbackId !== deriveTargetResultCallbackId(targetResultId) ||
@@ -292,13 +232,7 @@ function parseReviewDecisionSummary<Decision extends string>(
   controllerWindowId: WakeflowDurableId<"window">;
   decidedAt: UtcInstant;
 }> {
-  let decidedAt: UtcInstant;
-  try {
-    decidedAt = parseUtcInstant(value.decidedAt, `${path}/decidedAt`);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) fail("relation", `${path}/decidedAt`, error);
-    throw error;
-  }
+  const decidedAt = parseUtcInstant(value.decidedAt, `${path}/decidedAt`);
   return Object.freeze({
     targetReviewDecisionId: parseId(
       value.targetReviewDecisionId,
@@ -408,12 +342,7 @@ function parseAcceptanceAnchorIds(values: readonly string[], path: string): read
 }
 
 function parseDigest(value: unknown, path: string): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", path, error);
-    throw error;
-  }
+  return parseSha256Digest(value, path);
 }
 
 export function compareText(left: string, right: string): number {
@@ -523,15 +452,7 @@ function parseProductDefectRemediationSummary(
     firstStepId,
     ...parsedStepIds.slice(1),
   ]);
-  let authorizedAt: UtcInstant;
-  try {
-    authorizedAt = parseUtcInstant(value.authorizedAt, `${path}/authorizedAt`);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) {
-      fail("relation", `${path}/authorizedAt`, error);
-    }
-    throw error;
-  }
+  const authorizedAt = parseUtcInstant(value.authorizedAt, `${path}/authorizedAt`);
   // authorizedAt只保留Authorization来源时钟的审计事实；Test Decision、accepted
   // baseline、当前Aggregate状态与Event append CAS共同建立因果关系，不比较墙钟。
   if (
@@ -582,24 +503,8 @@ function parseTestAttemptState(
   value: Readonly<TestAttemptStateWire>,
   path: string,
 ): Readonly<DemandTestAttemptState> {
-  let attempt: Readonly<TestExecutionAttempt>;
-  try {
-    attempt = parseTestExecutionAttempt(value.attempt);
-  } catch (error: unknown) {
-    if (error instanceof TestExecutionAttemptError) {
-      fail("relation", `${path}/attempt`, error);
-    }
-    throw error;
-  }
-  let preparedAt: UtcInstant;
-  try {
-    preparedAt = parseUtcInstant(value.delivery.preparedAt, `${path}/delivery/preparedAt`);
-  } catch (error: unknown) {
-    if (error instanceof UtcInstantError) {
-      fail("relation", `${path}/delivery/preparedAt`, error);
-    }
-    throw error;
-  }
+  const attempt = parseTestExecutionAttempt(value.attempt);
+  const preparedAt = parseUtcInstant(value.delivery.preparedAt, `${path}/delivery/preparedAt`);
   return Object.freeze({
     attempt,
     delivery: Object.freeze({
@@ -643,14 +548,7 @@ function assertRerunAttemptFollows(
   priorResultIds: Set<string>,
   reviewDecisionIds: Set<string>,
 ): void {
-  try {
-    assertRerunTestExecutionAttemptFollows(attempt, previous.attempt);
-  } catch (error: unknown) {
-    if (error instanceof TestExecutionAttemptError) {
-      fail("relation", attemptPath, error);
-    }
-    throw error;
-  }
+  assertRerunTestExecutionAttemptFollows(attempt, previous.attempt);
   if (attempt.mode !== "rerun") {
     fail("relation", `${attemptPath}/mode`);
   }
@@ -1256,23 +1154,17 @@ function parseSupplementPackages(
   value: NonNullable<DemandAggregateStateWire["supplements"]>,
   base: string,
 ): readonly Readonly<DemandSupplementPackage>[] {
-  const parsed = value.map((entry, index) => {
-    try {
-      const lineage = parseRequirementLineageReference({
-        artifactKind: "wakeflow-requirement-lineage",
-        schemaVersion: 1,
-        ...entry,
-      });
-      return Object.freeze({
-        requirementId: lineage.requirementId,
-        recordRef: lineage.recordRef,
-        recordDigest: lineage.recordDigest,
-      });
-    } catch (error: unknown) {
-      if (error instanceof RequirementLineageError)
-        fail("relation", `${base}/supplements/${index}`, error);
-      throw error;
-    }
+  const parsed = value.map((entry) => {
+    const lineage = parseRequirementLineageReference({
+      artifactKind: "wakeflow-requirement-lineage",
+      schemaVersion: 1,
+      ...entry,
+    });
+    return Object.freeze({
+      requirementId: lineage.requirementId,
+      recordRef: lineage.recordRef,
+      recordDigest: lineage.recordDigest,
+    });
   });
   if (
     new Set(parsed.map((entry) => entry.requirementId)).size !== parsed.length ||
@@ -1347,13 +1239,7 @@ export function parseDemandAggregateState(
   value: unknown,
   errorPath?: string,
 ): Readonly<DemandAggregateState> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, errorPath ?? "$state");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
+  const json = parseJsonValue(value, errorPath ?? "$state");
   const base = errorPath ?? "$";
   const result = validateWire(json);
   if (!result.ok) fail("schema", `${base}${result.path.slice(1)}`);

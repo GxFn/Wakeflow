@@ -2,6 +2,7 @@ import { deepEqual, equal, notEqual, throws } from "node:assert/strict";
 import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { decideDemandEventSourcingCommand } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import {
@@ -140,17 +141,15 @@ test("一次 Demand Event Sourcing append 形成一个固定 commitSequence 的 
   equal(first.sourceExpectation.lastEventDigest, null);
   equal(first.sourceExpectation.stateDigest, null);
   equal(Object.isFrozen(first.sourceExpectation), true);
-  for (const [field, reason] of [
-    ["eventVersion", "event-version"],
-    ["resultingStateModelVersion", "state-version"],
-  ] as const) {
+  // 不受支持的事件版本与状态模型版本由版本层自己拒绝；仓储的重放把它报成事件流 `stream`。
+  for (const field of ["eventVersion", "resultingStateModelVersion"] as const) {
     throws(
       () =>
         applyDemandEventStreamCommit(null, {
           ...first.commit,
           events: [{ ...first.commit.events[0], [field]: 2 }],
         }),
-      (error: unknown) => error instanceof DemandEventStreamCommitError && error.reason === reason,
+      (error: unknown) => error instanceof ModuleError,
     );
   }
 
@@ -188,7 +187,8 @@ test("一次 Demand Event Sourcing append 形成一个固定 commitSequence 的 
         commandDigest: SECOND_COMMAND_DIGEST,
         events: cancelled,
       }),
-    DemandEventStreamCommitError,
+    // 终态上的再次取消由聚合状态模块拒绝；命令处理器把它报成 decision-rejected。
+    ModuleError,
   );
 });
 

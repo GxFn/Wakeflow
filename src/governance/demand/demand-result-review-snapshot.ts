@@ -13,7 +13,6 @@ import type {
   DemandEventCommitSequence,
   DemandEventStreamRevision,
 } from "../../contracts/identity/demand-event-stream-position.js";
-import { DemandFileEventStoreError } from "./event-sourcing/demand-file-event-store-contract.js";
 import { readAllDemandFileEventCommits } from "./event-sourcing/demand-file-event-store-reader.js";
 import type { DemandLifecycle, DemandTargetTaskState } from "./model/demand-aggregate-state.js";
 import type { TargetResult } from "../result/target-result.js";
@@ -482,41 +481,17 @@ export async function readDemandResultReviewSnapshot(
   return buildDemandResultReviewSnapshotFromHistory(sources);
 }
 
-/** 与仓库 mapStoreError 同一划分：只有这些存储失败说明事件流本身坏了。 */
-const ARCHIVED_STREAM_FAILURES: ReadonlySet<string> = new Set([
-  "stream-invalid",
-  "stream-changed",
-  "node-policy",
-  "capacity",
-]);
-
 /**
  * 从 ledger 归档包的 `payload/`（Demand 根的可移植副本）读评审快照（§13.130）：提交按归档节点政策
- * 读出（不要求私有模式），摘要链与审计规则与活动根完全相同；失败码与 `readDemandResultReviewSnapshot`
- * 同形。只读。
+ * 读出（不要求私有模式），摘要链与审计规则与活动根完全相同。只读。
  */
 export async function readArchivedDemandResultReviewSnapshot(
   payloadRootValue: RootedDirectory,
   options?: { readonly signal?: AbortSignal },
 ): Promise<Readonly<DemandResultReviewSnapshot>> {
   const signal = options?.signal;
-  let sources: Readonly<AuditedDemandTargetResultHistory>;
-  try {
-    const read = await readAllDemandFileEventCommits(payloadRootValue, signal, "archived");
-    sources = DemandEventSourcingRepository.auditTargetResultHistoryOfCommits(read.commits);
-  } catch (error: unknown) {
-    if (error instanceof DemandFileEventStoreError) {
-      if (error.reason === "input") fail("input", "$eventStream");
-      if (ARCHIVED_STREAM_FAILURES.has(error.reason)) fail("stream", "$eventStream");
-      fail("operation-failure", "$eventStream", error);
-    }
-    if (error instanceof DemandEventSourcingRepositoryError) {
-      if (error.reason === "stream" || error.reason === "not-found") {
-        fail("stream", "$eventStream");
-      }
-      fail("operation-failure", "$eventStream", error);
-    }
-    throw error;
-  }
+  // 归档读法的调用方只区分“读得出”与“带原因读不出”：事件存储与仓储各自的错误照原样上抛。
+  const read = await readAllDemandFileEventCommits(payloadRootValue, signal, "archived");
+  const sources = DemandEventSourcingRepository.auditTargetResultHistoryOfCommits(read.commits);
   return buildDemandResultReviewSnapshotFromHistory(sources);
 }

@@ -2,6 +2,7 @@ import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createTargetDeliveryReworkContext } from "../../../src/governance/review/target-delivery-rework-context.js";
 import {
@@ -224,9 +225,8 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
           previousResult: targetResult,
         },
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingDecisionError &&
-      error.reason === "target-delivery-rework-context",
+    // 返工上下文自己的投影报出不一致；命令处理器把它报成 input。
+    (error: unknown) => error instanceof ModuleError,
   );
   const [reworkPreparedEvent] = decideDemandEventSourcingCommand(reworkRequested, {
     commandType: "delivery.prepare-delivery",
@@ -250,8 +250,8 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
         commandVersion: 1,
         decision: reviewDecision,
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingDecisionError && error.reason === "transition",
+    // 状态转移由聚合状态模块拒绝；命令处理器把它报成 decision-rejected。
+    (error: unknown) => error instanceof ModuleError,
   );
   const rejectedOutcome = createDeliveryOutcomeFixture({
     claim,
@@ -286,8 +286,7 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
         eventId: PLANNED_EVENT_ID,
         taskPackage,
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingDecisionError && error.reason === "transition",
+    (error: unknown) => error instanceof ModuleError,
   );
   throws(
     () =>
@@ -300,8 +299,7 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
           demandAuthorityDigest: WRONG_AUTHORITY_DIGEST,
         },
       }),
-    (error: unknown) =>
-      error instanceof DemandEventSourcingDecisionError && error.reason === "transition",
+    (error: unknown) => error instanceof ModuleError,
   );
 
   const [cancelled] = decideDemandEventSourcingCommand(resultReported, {
@@ -326,6 +324,6 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
         recordedAt: CANCELLED_AT,
         reason: "重复终止",
       }),
-    DemandEventSourcingDecisionError,
+    ModuleError,
   );
 });

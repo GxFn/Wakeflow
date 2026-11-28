@@ -25,15 +25,11 @@ import {
   computeDemandEventSourcingStoredEventDigest,
   type DemandEventSourcingStoredEvent,
 } from "./demand-event-sourcing-stored-event.js";
-import {
-  DemandEventSourcingUpcasterError,
-  upcastDemandEventSourcingStoredEvent,
-} from "./demand-event-sourcing-upcaster.js";
+import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
 import {
   applyDemandEventStreamCommit,
   computeDemandEventStreamCommitDigest,
   type DemandEventStreamCommit,
-  DemandEventStreamCommitError,
   type DemandEventStreamCommitWriter,
   type PreparedDemandEventStreamCommit,
 } from "./demand-event-stream-commit.js";
@@ -210,9 +206,8 @@ function replayCommits(
     try {
       aggregate = applyDemandEventStreamCommit(aggregate, commit);
     } catch (error: unknown) {
-      if (error instanceof DemandEventStreamCommitError) {
-        fail("stream", `$commits/${index}`, error);
-      }
+      // 重放是纯计算：其中任何模块失败都说明这条提交不能接在聚合后面。
+      if (error instanceof ModuleError) fail("stream", `$commits/${index}`, error);
       throw error;
     }
   }
@@ -443,9 +438,7 @@ export class DemandEventSourcingRepository {
         try {
           event = upcastDemandEventSourcingStoredEvent(storedEvent);
         } catch (error: unknown) {
-          if (error instanceof DemandEventSourcingUpcasterError) {
-            fail("stream", "$events", error);
-          }
+          if (error instanceof ModuleError) fail("stream", "$events", error);
           throw error;
         }
         if (event.eventType === "tasking.target-task-planned") {
@@ -1018,7 +1011,7 @@ export class DemandEventSourcingRepository {
       try {
         event = upcastDemandEventSourcingStoredEvent(storedEvent);
       } catch (error: unknown) {
-        if (error instanceof DemandEventSourcingUpcasterError) fail("stream", "$events", error);
+        if (error instanceof ModuleError) fail("stream", "$events", error);
         throw error;
       }
       if (
@@ -1158,9 +1151,7 @@ export class DemandEventSourcingRepository {
       try {
         event = upcastDemandEventSourcingStoredEvent(storedEvent);
       } catch (error: unknown) {
-        if (error instanceof DemandEventSourcingUpcasterError) {
-          fail("stream", "$events", error);
-        }
+        if (error instanceof ModuleError) fail("stream", "$events", error);
         throw error;
       }
       if (event.eventType !== eventType || !matches(event)) continue;
@@ -1262,9 +1253,7 @@ export class DemandEventSourcingRepository {
     try {
       snapshot = createDemandEventSourcingSnapshot(aggregate);
     } catch (error: unknown) {
-      if (error instanceof DemandEventSourcingSnapshotError) {
-        fail("input", "$aggregate", error);
-      }
+      if (error instanceof ModuleError) fail("input", "$aggregate", error);
       throw error;
     }
     try {

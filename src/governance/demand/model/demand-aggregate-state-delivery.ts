@@ -12,7 +12,6 @@ import { DELIVERY_REARM_LIMIT, type DeliveryRearm } from "../../delivery/deliver
 import {
   assertRerunTestExecutionAttemptFollows,
   type TestExecutionAttempt,
-  TestExecutionAttemptError,
 } from "../../testing/test-execution-attempt.js";
 import {
   type DemandAggregateState,
@@ -202,14 +201,7 @@ function prepareTestDelivery(
     fail("transition", "$/targetTasks");
   }
   const previousAttempt = lastTestAttempt(target.testAttempts);
-  try {
-    assertRerunTestExecutionAttemptFollows(envelope.attempt, previousAttempt.attempt);
-  } catch (error: unknown) {
-    if (error instanceof TestExecutionAttemptError) {
-      fail("transition", "$/targetTasks", error);
-    }
-    throw error;
-  }
+  assertRerunTestExecutionAttemptFollows(envelope.attempt, previousAttempt.attempt);
   const rerunSource = envelope.attempt.rerunSource;
   if (
     target.testAttempts.length >= TEST_ATTEMPT_LIMIT ||

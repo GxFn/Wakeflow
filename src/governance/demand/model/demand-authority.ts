@@ -6,28 +6,17 @@ import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../cont
 import {
   parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
-  WakeflowDurableIdError,
 } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
+import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../../foundation/crypto/sha256.js";
-import {
-  DeterministicJsonDocumentError,
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
 } from "../../../foundation/data/deterministic-json-document.js";
-import {
-  type JsonValue,
-  JsonValueError,
-  parseJsonValue,
-} from "../../../foundation/data/json-value.js";
+import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import {
   type PortableResourcePath,
-  PortableResourcePathError,
   parsePortableResourcePath,
 } from "../../../foundation/filesystem/portable-resource-path.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
@@ -35,7 +24,6 @@ import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/run
 import {
   type LedgerAuthorityMemberReference,
   type LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
   type LoadedLedgerAuthorityRecord,
   parseLedgerAuthorityMemberReference,
 } from "../../ledger/ledger-authority-store.js";
@@ -145,19 +133,11 @@ function referenceLocationKey(reference: Readonly<LedgerAuthorityMemberReference
 
 function parseReferences(
   values: readonly DemandAuthorityWire["authorityRefs"][number][],
+  base: string,
 ): DemandAuthority["authorityRefs"] {
-  const parsed = values.map((value, index) => {
-    try {
-      return parseLedgerAuthorityMemberReference(value);
-    } catch (error: unknown) {
-      if (error instanceof LedgerAuthorityStoreError) {
-        fail("reference", `$/authorityRefs/${index}`, error);
-      }
-      throw error;
-    }
-  });
+  const parsed = values.map((value) => parseLedgerAuthorityMemberReference(value));
   const first = parsed[0];
-  if (first === undefined) fail("schema", "$/authorityRefs");
+  if (first === undefined) fail("schema", `${base}/authorityRefs`);
   const mutableReferences: [
     Readonly<LedgerAuthorityMemberReference>,
     ...Readonly<LedgerAuthorityMemberReference>[],
@@ -172,7 +152,7 @@ function parseReferences(
       current === undefined ||
       referenceLocationKey(previous) >= referenceLocationKey(current)
     ) {
-      fail("ordering", `$/authorityRefs/${index}`);
+      fail("ordering", `${base}/authorityRefs/${index}`);
     }
   }
   return references;
@@ -191,24 +171,16 @@ function parseCanonicalText(value: string, path: string): string {
 
 function parseTestingDecision(
   value: Readonly<DemandAuthorityWire["testingDecision"]>,
+  base: string,
 ): Readonly<DemandTestingDecision> {
-  let environmentMemberRef: PortableResourcePath | null = null;
-  if (value.environmentMemberRef !== null) {
-    try {
-      environmentMemberRef = parsePortableResourcePath(
-        value.environmentMemberRef,
-        "$/testingDecision/environmentMemberRef",
-      );
-    } catch (error: unknown) {
-      if (error instanceof PortableResourcePathError) {
-        fail("testing", "$/testingDecision/environmentMemberRef", error);
-      }
-      throw error;
-    }
-  }
+  const path = `${base}/testingDecision`;
+  const environmentMemberRef =
+    value.environmentMemberRef === null
+      ? null
+      : parsePortableResourcePath(value.environmentMemberRef, `${path}/environmentMemberRef`);
   return Object.freeze({
     mode: value.mode,
-    summary: parseCanonicalText(value.summary, "$/testingDecision/summary"),
+    summary: parseCanonicalText(value.summary, `${path}/summary`),
     environmentMemberRef,
   });
 }
@@ -216,12 +188,14 @@ function parseTestingDecision(
 function assertIdentityRelations(
   authority: Readonly<DemandAuthority>,
   identity: Readonly<DemandIdentity>,
+  base: string,
+  root: string,
 ): void {
   if (
     authority.demandId !== identity.demandId ||
     authority.identityDigest !== computeDemandIdentityDigest(identity)
   ) {
-    fail("identity", "$authority");
+    fail("identity", root);
   }
   // 每个成员都必须来自身份所记录的同一个需求包记录。
   if (
@@ -232,7 +206,7 @@ function assertIdentityRelations(
         entry.recordDigest !== identity.source.recordDigest,
     )
   ) {
-    fail("identity", "$/authorityRefs");
+    fail("identity", `${base}/authorityRefs`);
   }
   // 每个必需角色恰好一个成员：下游按角色 `.find` 环境权威，不允许两个成员争同一角色。
   const roleCounts = new Map<string, number>();
@@ -240,57 +214,44 @@ function assertIdentityRelations(
     roleCounts.set(entry.role, (roleCounts.get(entry.role) ?? 0) + 1);
   }
   for (const role of REQUIRED_ROLES[identity.demandType]) {
-    if (roleCounts.get(role) !== 1) fail("role", "$/authorityRefs");
+    if (roleCounts.get(role) !== 1) fail("role", `${base}/authorityRefs`);
   }
   if (
     identity.demandType === "research"
       ? authority.testingDecision.mode !== "not-applicable"
       : authority.testingDecision.mode === "not-applicable"
   ) {
-    fail("testing", "$/testingDecision/mode");
+    fail("testing", `${base}/testingDecision/mode`);
   }
   if (authority.testingDecision.environmentMemberRef !== null) {
-    fail("testing", "$/testingDecision/environmentMemberRef");
+    fail("testing", `${base}/testingDecision/environmentMemberRef`);
   }
 }
 
-/** 解析 Demand Authority；提供 Identity 时，同时验证摘要、角色、测试和位置关系。 */
+/**
+ * 解析 Demand Authority；提供 Identity 时，同时验证摘要、角色、测试和位置关系。`errorPath` 是这份
+ * Authority 在外层记录里的位置（命令或发布事务里的 `$/authority`）：拒绝的位置接在它后面；单独解析时
+ * 不给，位置相对 Authority 本身（JSON 准入的根是 `$authority`）。字段的值错误由各自的解析器说出。
+ */
 export function parseDemandAuthority(
   value: unknown,
   identity?: Readonly<DemandIdentity>,
+  errorPath?: string,
 ): Readonly<DemandAuthority> {
-  let json: JsonValue;
-  try {
-    json = parseJsonValue(value, "$authority");
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail("json", error.path, error);
-    throw error;
-  }
+  const root = errorPath ?? "$authority";
+  const base = errorPath ?? "$";
+  const json = parseJsonValue(value, root);
   const result = validateWire(json);
-  if (!result.ok) fail("schema", result.path);
-  let demandId: WakeflowDurableId<"demand">;
-  try {
-    demandId = parseWakeflowDurableIdOfKind(result.value.demandId, "demand", "$/demandId");
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", "$/demandId", error);
-    throw error;
-  }
-  let identityDigest: Sha256Digest;
-  try {
-    identityDigest = parseSha256Digest(result.value.identityDigest, "$/identityDigest");
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail("digest", "$/identityDigest", error);
-    throw error;
-  }
+  if (!result.ok) fail("schema", `${base}${result.path.slice(1)}`);
   const authority = Object.freeze({
     artifactKind: DEMAND_AUTHORITY_ARTIFACT_KIND,
     schemaVersion: DEMAND_AUTHORITY_SCHEMA_VERSION,
-    demandId,
-    identityDigest,
-    authorityRefs: parseReferences(result.value.authorityRefs),
-    testingDecision: parseTestingDecision(result.value.testingDecision),
+    demandId: parseWakeflowDurableIdOfKind(result.value.demandId, "demand", `${base}/demandId`),
+    identityDigest: parseSha256Digest(result.value.identityDigest, `${base}/identityDigest`),
+    authorityRefs: parseReferences(result.value.authorityRefs, base),
+    testingDecision: parseTestingDecision(result.value.testingDecision, base),
   });
-  if (identity !== undefined) assertIdentityRelations(authority, identity);
+  if (identity !== undefined) assertIdentityRelations(authority, identity, base, root);
   return authority;
 }
 
@@ -326,25 +287,6 @@ export function createDemandAuthority(
   );
 }
 
-/** 向账本解析权威引用；账本自己的失败归成解析失败，中止原样上抛。 */
-async function resolveAuthorityReferences(
-  ledgerStore: LedgerAuthorityStore,
-  references: Parameters<LedgerAuthorityStore["resolveMemberReferences"]>[0],
-  signal: AbortSignal | undefined,
-): Promise<Awaited<ReturnType<LedgerAuthorityStore["resolveMemberReferences"]>>> {
-  try {
-    return await ledgerStore.resolveMemberReferences(
-      references,
-      signal === undefined ? undefined : { signal },
-    );
-  } catch (error: unknown) {
-    if (error instanceof LedgerAuthorityStoreError) {
-      fail("resolution", "$/authorityRefs", error);
-    }
-    throw error;
-  }
-}
-
 /**
  * 通过 `LedgerAuthorityStore` 解析每个成员，并证明每个成员都属于同一 Program；
  * 成员与身份需求包记录的绑定由解析时的身份关系检查保证。
@@ -358,10 +300,10 @@ export async function admitDemandAuthority(
   const { signal } = options;
   throwIfAborted(signal);
   const resolved: ResolvedDemandAuthorityReference[] = [];
-  const ledgerResolutions = await resolveAuthorityReferences(
-    ledgerStore,
+  // 账本自己的失败由账本说出；中止原样上抛。
+  const ledgerResolutions = await ledgerStore.resolveMemberReferences(
     authority.authorityRefs,
-    signal,
+    signal === undefined ? undefined : { signal },
   );
   for (const [index, resolution] of ledgerResolutions.entries()) {
     const record = resolution.loaded;
@@ -390,15 +332,7 @@ export function parseDemandAuthorityDocument(
   text: unknown,
   identity?: Readonly<DemandIdentity>,
 ): Readonly<DemandAuthority> {
-  let json: JsonValue;
-  try {
-    json = parseDeterministicJsonDocument(text, "$authority");
-  } catch (error: unknown) {
-    if (error instanceof DeterministicJsonDocumentError) {
-      fail("representation", error.path, error);
-    }
-    throw error;
-  }
+  const json = parseDeterministicJsonDocument(text, "$authority");
   const authority = parseDemandAuthority(json, identity);
   if (renderDemandAuthority(authority) !== text) {
     fail("representation", "$authority");

@@ -23,6 +23,7 @@ import {
   type FileNodeSnapshot,
   sameFileNodeIdentity,
 } from "../../../foundation/filesystem/file-node-snapshot.js";
+import { ModuleError } from "../../../foundation/error/module-error.js";
 import type { PortableResourcePath } from "../../../foundation/filesystem/portable-resource-path.js";
 import type { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
 import { createUuidV4 } from "../../../foundation/identity/uuid-v4.js";
@@ -55,7 +56,6 @@ import {
   DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF,
   DEMAND_EVENT_STREAM_COMMITS_ROOT_REF,
   DEMAND_EVENT_STREAM_INDEX_ROOT_REF,
-  DemandEventSourcingPathError,
   demandEventAppendCandidateRef,
   demandEventStreamCommitRef,
   parseDemandEventAppendCandidateFileName,
@@ -437,9 +437,8 @@ export class DemandFileEventStore {
       try {
         address = parseDemandEventAppendCandidateFileName(entry.name);
       } catch (error: unknown) {
-        if (error instanceof DemandEventSourcingPathError) {
-          fail("candidate-conflict", `$candidates/${index}`, error);
-        }
+        // 候选文件名解析不过（任何一层），都是认不出的候选：维护预览按 `candidate-conflict` 报阻塞。
+        if (error instanceof ModuleError) fail("candidate-conflict", `$candidates/${index}`, error);
         throw error;
       }
       assertDemandFileEventStoreFile(entry.node, `$candidates/${index}`, [1n, 2n]);

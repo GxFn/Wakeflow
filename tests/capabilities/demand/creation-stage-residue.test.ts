@@ -4,6 +4,10 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { executeDemandCreationRequest } from "../../../src/capabilities/demand/service.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
   issueDurableAtomicFileStageAddress,
@@ -47,7 +51,7 @@ interface CreationCase {
     requirementId: string;
     demand: ReturnType<typeof demandEventSourcingPublicationAuthoredDemand>;
   }>;
-  readonly demandId: string;
+  readonly demandId: WakeflowDurableId<"demand">;
   readonly planDigest: string;
 }
 
@@ -71,7 +75,7 @@ async function creationCase(t: TestContext): Promise<CreationCase> {
     fixture,
     workspace: realpathSync(fixture.workspacePath),
     request,
-    demandId: preview.demandId,
+    demandId: parseWakeflowDurableIdOfKind(preview.demandId, "demand"),
     planDigest: preview.planDigest,
   };
 }

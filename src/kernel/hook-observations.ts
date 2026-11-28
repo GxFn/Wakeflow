@@ -461,7 +461,10 @@ function deriveHostHookObservationId(
   );
 }
 
-/** 用宿主交回的事实创建一条记录；不合法的输入以 `invalid-request` 拒绝。 */
+/**
+ * 用宿主交回的事实创建一条记录；不合法的输入以 `invalid-request` 拒绝。三个摘要带着品牌进来（宿主侧由
+ * 摘要构造器算出，读回的记录由 `parseHostHookObservation` 先解析），这里不再复核。
+ */
 export function createHostHookObservation(
   input: Readonly<HostHookObservationInput>,
 ): Readonly<HostHookObservation> {
@@ -474,16 +477,10 @@ export function createHostHookObservation(
     cwd: cwd(input.cwd, "$observation.cwd"),
     recordedAt: millisecondInstant(input.recordedAt, "$observation.recordedAt"),
     turnId: optionalIdentifier(input.turnId, "$observation.turnId"),
-    promptDigest: optionalDigest(input.promptDigest, "$observation.promptDigest"),
-    lastAssistantMessageDigest: optionalDigest(
-      input.lastAssistantMessageDigest,
-      "$observation.lastAssistantMessageDigest",
-    ),
+    promptDigest: input.promptDigest ?? null,
+    lastAssistantMessageDigest: input.lastAssistantMessageDigest ?? null,
     transcriptRef: optionalText(input.transcriptRef, "$observation.transcriptRef"),
-    artifactManifestDigest: optionalDigest(
-      input.artifactManifestDigest,
-      "$observation.artifactManifestDigest",
-    ),
+    artifactManifestDigest: input.artifactManifestDigest ?? null,
     artifactVersion: optionalArtifactVersion(input.artifactVersion, "$observation.artifactVersion"),
     notificationType: optionalNotificationType(
       input.notificationType,

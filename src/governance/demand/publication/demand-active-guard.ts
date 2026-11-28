@@ -1,10 +1,6 @@
 import { readWakeflowConfigAuthoritySnapshot } from "../../../configuration/wakeflow-config-authority-snapshot.js";
 import type { PidOwnedNodeEvidence } from "../../../foundation/node/process-instance.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-  WakeflowDurableIdError,
-} from "../../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind } from "../../../contracts/identity/wakeflow-durable-id.js";
 import {
   type DurableAtomicFileStageAddress,
   DurableAtomicFileStageAddressError,
@@ -104,15 +100,7 @@ async function demandIsActive(
   podId: string | null = null,
 ): Promise<boolean> {
   if (state.claim === null) return false;
-  let demandId: WakeflowDurableId<"demand">;
-  try {
-    demandId = parseWakeflowDurableIdOfKind(state.claim.demandId, "demand");
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) {
-      fail("precondition-failed", "claim-demand-id", "$board", { cause: error });
-    }
-    throw error;
-  }
+  const { demandId } = state.claim;
   if (!(await resourceExists(root, demandFinalRootRef(demandId)))) return false;
   let demandRoot: RootedDirectory;
   try {

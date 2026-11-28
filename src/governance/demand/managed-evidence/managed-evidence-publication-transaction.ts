@@ -5,12 +5,9 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/founda
 import { WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA } from "../../../contracts/generated/governance/evidence/managed-evidence-manifest.generated.js";
 import type { WakeflowManagedEvidencePublicationTransaction as TransactionWire } from "../../../contracts/generated/governance/evidence/managed-evidence-publication-transaction.generated.js";
 import { WAKEFLOW_MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_SCHEMA } from "../../../contracts/generated/governance/evidence/managed-evidence-publication-transaction.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import {
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
@@ -155,33 +152,12 @@ function normalizeAppend(
 ): Readonly<ManagedEvidencePublicationDemandEventSourcingAppend> {
   return Object.freeze({
     expectedStreamRevision: parseStreamRevision(wire.expectedStreamRevision),
-    expectedStateDigest: parseSha256Digest(
-      wire.expectedStateDigest,
-      "$/demandEventSourcingAppend/expectedStateDigest",
-    ),
-    expectedLastEventId: parseWakeflowDurableIdOfKind(
-      wire.expectedLastEventId,
-      "demand-event",
-      "$/demandEventSourcingAppend/expectedLastEventId",
-    ),
-    expectedLastEventDigest: parseSha256Digest(
-      wire.expectedLastEventDigest,
-      "$/demandEventSourcingAppend/expectedLastEventDigest",
-    ),
-    eventId: parseWakeflowDurableIdOfKind(
-      wire.eventId,
-      "demand-event",
-      "$/demandEventSourcingAppend/eventId",
-    ),
-    commandDigest: parseSha256Digest(
-      wire.commandDigest,
-      "$/demandEventSourcingAppend/commandDigest",
-    ),
-    commitId: parseWakeflowDurableIdOfKind(
-      wire.commitId,
-      "demand-event-commit",
-      "$/demandEventSourcingAppend/commitId",
-    ),
+    expectedStateDigest: wire.expectedStateDigest,
+    expectedLastEventId: wire.expectedLastEventId,
+    expectedLastEventDigest: wire.expectedLastEventDigest,
+    eventId: wire.eventId,
+    commandDigest: wire.commandDigest,
+    commitId: wire.commitId,
   });
 }
 
@@ -211,9 +187,9 @@ export function parseManagedEvidencePublicationTransaction(
   const transaction = Object.freeze({
     artifactKind: MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_KIND,
     schemaVersion: MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_VERSION,
-    capturePlanDigest: parseSha256Digest(wire.capturePlanDigest, "$/capturePlanDigest"),
+    capturePlanDigest: wire.capturePlanDigest,
     manifest: parseManagedEvidenceManifest(wire.manifest),
-    recordTreePlanDigest: parseSha256Digest(wire.recordTreePlanDigest, "$/recordTreePlanDigest"),
+    recordTreePlanDigest: wire.recordTreePlanDigest,
     demandEventSourcingAppend: normalizeAppend(wire.demandEventSourcingAppend),
   });
   assertRelations(transaction);

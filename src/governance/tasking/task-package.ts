@@ -4,13 +4,10 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundatio
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import type { WakeflowTaskPackage as TaskPackageWire } from "../../contracts/generated/governance/tasking/task-package.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { EvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import {
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
@@ -266,21 +263,6 @@ function parseCanonicalText(value: string, path: string): string {
   return value;
 }
 
-function parseId<
-  Kind extends
-    | "program"
-    | "demand"
-    | "task-package"
-    | "target-task"
-    | "target-result"
-    | "target-review-decision"
-    | "product-defect-remediation"
-    | "repository"
-    | "window",
->(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  return parseWakeflowDurableIdOfKind(value, kind, path);
-}
-
 function parseTextList(values: readonly string[], path: string): readonly string[] {
   const parsed: string[] = [];
   const seen = new Set<string>();
@@ -342,7 +324,7 @@ function parseAcceptanceAnchors(
         claim: parseCanonicalText(value.claim, `${path}/claim`),
         probe: parseCanonicalText(value.probe, `${path}/probe`),
         expected: parseCanonicalText(value.expected, `${path}/expected`),
-        requirementRef: parseRequirementRef(value.requirementRef, `${path}/requirementRef`),
+        requirementRef: copyRequirementRef(value.requirementRef),
       }),
     );
   }
@@ -355,19 +337,11 @@ function parseLineage(
 ): TaskPackageLineage {
   if (value === undefined || value === null) return null;
   if (value.kind === "replacement") {
-    const replacesTargetTaskId = parseId(
-      value.replacesTargetTaskId,
-      "target-task",
-      "$/lineage/replacesTargetTaskId",
-    );
+    const { replacesTargetTaskId } = value;
     if (replacesTargetTaskId === targetTaskId) fail("relation", "$/lineage");
     return Object.freeze({ kind: "replacement" as const, replacesTargetTaskId });
   }
-  const continuesTargetTaskId = parseId(
-    value.continuesTargetTaskId,
-    "target-task",
-    "$/lineage/continuesTargetTaskId",
-  );
+  const { continuesTargetTaskId } = value;
   if (continuesTargetTaskId === targetTaskId) fail("relation", "$/lineage");
   return Object.freeze({ kind: "continuation" as const, continuesTargetTaskId });
 }
@@ -393,16 +367,11 @@ function parseSectionAnchors(value: TaskPackageWire["sectionAnchors"]): readonly
 
 const STEP_ID_PREFIX = "ts-";
 
-function parseRequirementRef(
-  value: Readonly<{
-    readonly recordDigest: string;
-    readonly sectionAnchor: string;
-    readonly itemId: string;
-  }>,
-  path: string,
+function copyRequirementRef(
+  value: Readonly<TaskPackageWire["acceptanceAnchors"][number]["requirementRef"]>,
 ): Readonly<TaskPackageRequirementRef> {
   return Object.freeze({
-    recordDigest: parseSha256Digest(value.recordDigest, `${path}/recordDigest`),
+    recordDigest: value.recordDigest,
     sectionAnchor: value.sectionAnchor,
     itemId: value.itemId,
   });
@@ -416,7 +385,7 @@ function parseTestContract(value: TaskPackageWire["testContract"]): Readonly<Tes
     const path = `$/testContract/steps/${index}`;
     // 步骤序号由 Wakeflow 按顺序编为 ts-1…ts-n，一步只引用一条验收标准项。
     if (step.stepId !== `${STEP_ID_PREFIX}${index + 1}`) fail("relation", `${path}/stepId`);
-    const requirementRef = parseRequirementRef(step.requirementRef, `${path}/requirementRef`);
+    const requirementRef = copyRequirementRef(step.requirementRef);
     // 一条验收标准只对应一步；条目在各自的需求包里编号，所以按记录摘要加条目号判重（并入 supplement 包的
     // Demand 里，两个包各有自己的 ac-1）。
     const itemKey = `${requirementRef.recordDigest}\u0000${requirementRef.itemId}`;
@@ -469,27 +438,20 @@ function parseImplementationBaselines(
   const targetTaskIds = new Set<string>();
   for (const [index, baseline] of value.entries()) {
     const path = `$/implementationBaselines/${index}`;
-    const targetTaskId = parseId(baseline.targetTaskId, "target-task", `${path}/targetTaskId`);
+    const { targetTaskId } = baseline;
     if (targetTaskIds.has(targetTaskId)) fail("relation", `${path}/targetTaskId`);
     targetTaskIds.add(targetTaskId);
     parsed.push(
       Object.freeze({
         targetTaskId,
-        taskPackageId: parseId(baseline.taskPackageId, "task-package", `${path}/taskPackageId`),
-        taskPackageDigest: parseSha256Digest(
-          baseline.taskPackageDigest,
-          `${path}/taskPackageDigest`,
-        ),
-        repositoryId: parseId(baseline.repositoryId, "repository", `${path}/repositoryId`),
-        windowId: parseId(baseline.windowId, "window", `${path}/windowId`),
-        targetResultId: parseId(baseline.targetResultId, "target-result", `${path}/targetResultId`),
-        resultDigest: parseSha256Digest(baseline.resultDigest, `${path}/resultDigest`),
-        targetReviewDecisionId: parseId(
-          baseline.targetReviewDecisionId,
-          "target-review-decision",
-          `${path}/targetReviewDecisionId`,
-        ),
-        decisionDigest: parseSha256Digest(baseline.decisionDigest, `${path}/decisionDigest`),
+        taskPackageId: baseline.taskPackageId,
+        taskPackageDigest: baseline.taskPackageDigest,
+        repositoryId: baseline.repositoryId,
+        windowId: baseline.windowId,
+        targetResultId: baseline.targetResultId,
+        resultDigest: baseline.resultDigest,
+        targetReviewDecisionId: baseline.targetReviewDecisionId,
+        decisionDigest: baseline.decisionDigest,
       }),
     );
   }
@@ -504,24 +466,13 @@ function parseTestLineage(
 ): TestTaskLineage {
   if (value === undefined || value === null) return null;
   if (value.kind !== "retest") fail("schema", "$/lineage");
-  const retestsTargetTaskId = parseId(
-    value.retestsTargetTaskId,
-    "target-task",
-    "$/lineage/retestsTargetTaskId",
-  );
+  const { retestsTargetTaskId } = value;
   if (retestsTargetTaskId === targetTaskId) fail("relation", "$/lineage");
   return Object.freeze({
     kind: "retest" as const,
     retestsTargetTaskId,
-    productDefectRemediationId: parseId(
-      value.productDefectRemediationId,
-      "product-defect-remediation",
-      "$/lineage/productDefectRemediationId",
-    ),
-    authorizationDigest: parseSha256Digest(
-      value.authorizationDigest,
-      "$/lineage/authorizationDigest",
-    ),
+    productDefectRemediationId: value.productDefectRemediationId,
+    authorizationDigest: value.authorizationDigest,
   });
 }
 
@@ -535,12 +486,12 @@ function normalizeWire(wire: Readonly<TaskPackageWire>): Readonly<TaskPackage> {
   const common = {
     artifactKind: TASK_PACKAGE_ARTIFACT_KIND,
     schemaVersion: TASK_PACKAGE_SCHEMA_VERSION,
-    programId: parseId(wire.programId, "program", "$/programId"),
-    configDigest: parseSha256Digest(wire.configDigest, "$/configDigest"),
-    demandId: parseId(wire.demandId, "demand", "$/demandId"),
-    demandAuthorityDigest: parseSha256Digest(wire.demandAuthorityDigest, "$/demandAuthorityDigest"),
-    taskPackageId: parseId(wire.taskPackageId, "task-package", "$/taskPackageId"),
-    targetTaskId: parseId(wire.targetTaskId, "target-task", "$/targetTaskId"),
+    programId: wire.programId,
+    configDigest: wire.configDigest,
+    demandId: wire.demandId,
+    demandAuthorityDigest: wire.demandAuthorityDigest,
+    taskPackageId: wire.taskPackageId,
+    targetTaskId: wire.targetTaskId,
     createdAt: parseUtcInstant(wire.createdAt, "$/createdAt"),
     objective: parseCanonicalText(wire.objective, "$/objective"),
     confirmedContext,
@@ -555,7 +506,7 @@ function normalizeWire(wire: Readonly<TaskPackageWire>): Readonly<TaskPackage> {
       ? {}
       : { requiredEvidenceKinds: Object.freeze([...wire.requiredEvidenceKinds]) }),
   } as const;
-  const windowId = parseId(wire.assignment.windowId, "window", "$/assignment/windowId");
+  const windowId = wire.assignment.windowId;
   const acceptanceAnchors = parseAcceptanceAnchors(wire.acceptanceAnchors);
   if (wire.workType === "implementation") {
     if (!("repositoryId" in wire.assignment) || wire.commitExpectation === undefined) {
@@ -569,14 +520,7 @@ function normalizeWire(wire: Readonly<TaskPackageWire>): Readonly<TaskPackage> {
     ]);
     const implementation: ImplementationTaskPackage = {
       ...common,
-      assignment: Object.freeze({
-        repositoryId: parseId(
-          wire.assignment.repositoryId,
-          "repository",
-          "$/assignment/repositoryId",
-        ),
-        windowId,
-      }),
+      assignment: Object.freeze({ repositoryId: wire.assignment.repositoryId, windowId }),
       workType: "implementation" as const,
       commitExpectation: wire.commitExpectation,
       acceptanceAnchors: parsedAnchors,
@@ -588,15 +532,7 @@ function normalizeWire(wire: Readonly<TaskPackageWire>): Readonly<TaskPackage> {
       ),
       planReview: parsePlanReview(wire.planReview),
       sectionAnchors: parseSectionAnchors(wire.sectionAnchors),
-      ...(wire.dependsOn === undefined
-        ? {}
-        : {
-            dependsOn: Object.freeze(
-              wire.dependsOn.map((value, index) =>
-                parseId(value, "target-task", `$/dependsOn/${index}`),
-              ),
-            ),
-          }),
+      ...(wire.dependsOn === undefined ? {} : { dependsOn: Object.freeze([...wire.dependsOn]) }),
     };
     return Object.freeze(implementation);
   }

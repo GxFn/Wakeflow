@@ -4,12 +4,9 @@ import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundatio
 import { WAKEFLOW_DELIVERY_REARM_SCHEMA } from "../../contracts/generated/governance/delivery/delivery-rearm.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
@@ -61,18 +58,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_REARM_SC
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
 
-function id<Kind extends "target-delivery" | "work-claim">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  return parseWakeflowDurableIdOfKind(value, kind, path);
-}
-
-function digest(value: unknown, path: string): Sha256Digest {
-  return parseSha256Digest(value, path);
-}
-
 function rearmBasis(value: Omit<DeliveryRearm, "rearmDigest">): Omit<DeliveryRearm, "rearmDigest"> {
   return Object.freeze({
     kind: REARM_KIND,
@@ -102,17 +87,17 @@ export function parseDeliveryRearm(value: unknown): Readonly<DeliveryRearm> {
   const basis = rearmBasis({
     kind: REARM_KIND,
     schemaVersion: REARM_SCHEMA_VERSION,
-    deliveryId: id(wire.deliveryId, "target-delivery", "$/deliveryId"),
+    deliveryId: wire.deliveryId,
     previousGeneration: wire.previousGeneration,
     generation: wire.generation,
     previousFence: {
-      claimId: id(wire.previousFence.claimId, "work-claim", "$/previousFence/claimId"),
-      claimDigest: digest(wire.previousFence.claimDigest, "$/previousFence/claimDigest"),
+      claimId: wire.previousFence.claimId,
+      claimDigest: wire.previousFence.claimDigest,
     },
-    rejectedOutcomeDigest: digest(wire.rejectedOutcomeDigest, "$/rejectedOutcomeDigest"),
+    rejectedOutcomeDigest: wire.rejectedOutcomeDigest,
     fence: {
-      claimId: id(wire.fence.claimId, "work-claim", "$/fence/claimId"),
-      claimDigest: digest(wire.fence.claimDigest, "$/fence/claimDigest"),
+      claimId: wire.fence.claimId,
+      claimDigest: wire.fence.claimDigest,
       expectedStreamRevision: wire.fence.expectedStreamRevision,
     },
     rearmedAt,
@@ -124,7 +109,7 @@ export function parseDeliveryRearm(value: unknown): Readonly<DeliveryRearm> {
     fail("relation", "$/generation");
   }
   if (basis.fence.claimId === basis.previousFence.claimId) fail("relation", "$/fence/claimId");
-  const rearmDigest = digest(wire.rearmDigest, "$/rearmDigest");
+  const rearmDigest = wire.rearmDigest;
   if (computeCanonicalJsonSha256Digest(basis) !== rearmDigest) fail("digest", "$/rearmDigest");
   return Object.freeze({ ...basis, rearmDigest });
 }

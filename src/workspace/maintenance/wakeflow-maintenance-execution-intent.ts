@@ -30,14 +30,10 @@ import {
   type WakeflowMaintenanceExecutionPlan,
 } from "./wakeflow-maintenance-execution-plan.js";
 import {
-  parseWakeflowMaintenanceOperationId,
   type WakeflowMaintenanceOperationId,
   wakeflowMaintenanceIntentRef,
 } from "./wakeflow-maintenance-operation-id.js";
-import {
-  parseWakeflowMaintenanceWriter,
-  type WakeflowMaintenanceWriter,
-} from "./wakeflow-maintenance-writer.js";
+import type { WakeflowMaintenanceWriter } from "./wakeflow-maintenance-writer.js";
 import {
   parseWakeflowStaticMaterializationHostProfiles,
   parseWakeflowStaticMaterializationPreview,
@@ -121,9 +117,13 @@ interface NormalizedWakeflowMaintenanceExecutionIntent {
 function normalize(
   wire: Readonly<WakeflowMaintenanceExecutionIntentWire>,
 ): Readonly<NormalizedWakeflowMaintenanceExecutionIntent> {
-  // 嵌套的记录与值解析器的失败原样穿出：读盘的 store 与创建意图的事务各自把它说一次。
-  const operationId = parseWakeflowMaintenanceOperationId(wire.operationId, "$/operationId");
-  const writer = parseWakeflowMaintenanceWriter(wire.writer, "$/writer");
+  // 嵌套的记录与值解析器的失败原样穿出：读盘的 store 与创建意图的事务各自把它说一次。operationId 与
+  // writer 的文法 Schema 已证明（生成类型带品牌）；writer 按领域键序重建，渲染出的字节与盖戳时一致。
+  const { operationId } = wire;
+  const writer =
+    wire.writer === undefined
+      ? null
+      : Object.freeze({ version: wire.writer.version, manifestDigest: wire.writer.manifestDigest });
   const desiredConfig = parseWakeflowConfig(wire.desiredConfig);
   const sharedPreview = parseWakeflowStaticMaterializationPreview(wire.sharedPreview);
   const hostContribution =

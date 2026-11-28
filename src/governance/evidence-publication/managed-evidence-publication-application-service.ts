@@ -67,7 +67,7 @@ import {
 } from "../evidence/managed-evidence-resource-paths.js";
 
 /** 还没发布的暂存树里的清单：暂存树里只有它是按"建暂存、链接、删暂存"写的。 */
-function stageManifestRef(evidenceId: string): PortableResourcePath {
+function stageManifestRef(evidenceId: WakeflowDurableId<"evidence">): PortableResourcePath {
   return parsePortableResourcePath(
     `${managedEvidencePublicationStageRef(evidenceId)}/${MANAGED_EVIDENCE_MANIFEST_FILE_NAME}`,
   );

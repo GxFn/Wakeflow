@@ -81,7 +81,6 @@ import {
 import {
   createArchiveManifest,
   findLatestDemandArchive,
-  manifestDigest,
   manifestPath,
   mapFoundationError,
   readArchivePayload,
@@ -914,10 +913,10 @@ function archiveReceipt(
 ): ArchiveReceipt {
   return Object.freeze({
     archiveRef,
-    payloadTreeDigest: manifestDigest(manifest.payload.treeDigest, "$manifest.payload.treeDigest"),
+    payloadTreeDigest: manifest.payload.treeDigest,
     fileCount: manifest.payload.fileCount,
     totalBytes: manifest.payload.totalBytes,
-    manifestDigest: manifestDigest(manifest.manifestDigest, "$manifest.manifestDigest"),
+    manifestDigest: manifest.manifestDigest,
   });
 }
 
@@ -941,7 +940,7 @@ function manifestSupplements(plan: TerminalPlan) {
 function manifestLineage(manifest: DemandArchiveManifest) {
   return Object.freeze({
     recordRef: manifestPath(manifest.package.recordRef, "$manifest.package.recordRef"),
-    recordDigest: manifestDigest(manifest.package.recordDigest, "$manifest.package.recordDigest"),
+    recordDigest: manifest.package.recordDigest,
   });
 }
 
@@ -1001,7 +1000,7 @@ async function releaseClaims(context: DemandSliceContext, plan: TerminalPlan): P
 /** 在这个 Demand 所属 pod 的变更锁内执行；配置在拿到锁之后复核。 */
 async function withDemandPodMutation<Result>(
   context: DemandSliceContext,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   operation: (podId: string) => Promise<Result>,
 ): Promise<Result> {
   const podId = await readDemandPodId(context.root, demandId, context.signal);
@@ -1507,14 +1506,8 @@ async function planContinue(
       action: "continue",
       demandId,
       archiveRef: archive.archiveRef,
-      archiveManifestDigest: manifestDigest(
-        archive.manifest.manifestDigest,
-        "$manifest.manifestDigest",
-      ),
-      payloadTreeDigest: manifestDigest(
-        archive.manifest.payload.treeDigest,
-        "$manifest.payload.treeDigest",
-      ),
+      archiveManifestDigest: archive.manifest.manifestDigest,
+      payloadTreeDigest: archive.manifest.payload.treeDigest,
       expectedStreamRevision: archive.manifest.terminalEvent.streamRevision,
       eventId: ids.eventId,
       commitId: ids.commitId,
@@ -1598,7 +1591,7 @@ function plannedAttached(
             requirementId: member.requirementId,
             expectedClaimStateDigest: claim.digest,
             recordRef: manifestPath(member.recordRef, "$manifest.supplements.recordRef"),
-            recordDigest: manifestDigest(member.recordDigest, "$manifest.supplements.recordDigest"),
+            recordDigest: member.recordDigest,
           }),
         ],
   );

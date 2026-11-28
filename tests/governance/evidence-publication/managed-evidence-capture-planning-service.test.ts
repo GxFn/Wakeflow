@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
+import { parseUuidV4 } from "../../../src/foundation/identity/uuid-v4.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
@@ -34,14 +36,20 @@ useDisposableDurability();
  * 捕获规划（切片 8 D1 到 D3）：四种来源的零写观察、隐私分类与内容阻塞、由内容派生的身份。
  */
 
+/** 配置里没有的仓库：形状合法、带品牌，捕获规划按来源根拒绝。 */
+const UNCONFIGURED_REPOSITORY_ID = parseWakeflowDurableIdOfKind(
+  "repository_99999999-9999-4999-8999-999999999999",
+  "repository",
+);
+
 function treeSelection(contentReview: "reject" | "controller-confirmed" = "controller-confirmed") {
   return {
-    kind: "test-output",
+    kind: "test-output" as const,
     source: {
-      kind: "managed-path",
-      root: { kind: "repository", repositoryId: EVIDENCE_REPOSITORY_ID },
+      kind: "managed-path" as const,
+      root: { kind: "repository" as const, repositoryId: EVIDENCE_REPOSITORY_ID },
       path: "artifacts/test-run",
-      resourceType: "tree",
+      resourceType: "tree" as const,
     },
     contentReview,
   };
@@ -298,7 +306,7 @@ test("observation 来源只保留 hook 记录的脱敏投影；link 与 commit �
       cwd: fixture.publication.workspacePath,
       recordedAt: parseUtcInstant("2026-09-01T20:50:00.000Z"),
     });
-    const recordId = written.record.recordId;
+    const recordId = parseUuidV4(written.record.recordId);
     const observation = readyCapturePlan(
       await service(fixture).preview(
         fixture.demandId,
@@ -337,7 +345,7 @@ test("observation 来源只保留 hook 记录的脱敏投影；link 与 commit �
           source: {
             kind: "observation",
             hostId: "codex",
-            recordId: "99999999-9999-4999-8999-999999999999",
+            recordId: parseUuidV4("99999999-9999-4999-8999-999999999999"),
           },
           contentReview: "reject",
         }),
@@ -396,7 +404,7 @@ test("observation 来源只保留 hook 记录的脱敏投影；link 与 commit �
           kind: "commit",
           source: {
             kind: "commit",
-            repositoryId: "repository_99999999-9999-4999-8999-999999999999",
+            repositoryId: UNCONFIGURED_REPOSITORY_ID,
             commitOid: "a".repeat(40),
           },
           contentReview: "reject",
@@ -417,10 +425,7 @@ test("捕获规划拒绝未配置的根、资源类型漂移和预取消请求",
           ...treeSelection(),
           source: {
             ...treeSelection().source,
-            root: {
-              kind: "repository",
-              repositoryId: "repository_99999999-9999-4999-8999-999999999999",
-            },
+            root: { kind: "repository", repositoryId: UNCONFIGURED_REPOSITORY_ID },
           },
         }),
       "source-root",
@@ -437,7 +442,8 @@ test("捕获规划拒绝未配置的根、资源类型漂移和预取消请求",
       () => service(fixture).preview(fixture.demandId, fileSelection("artifacts/missing.txt")),
       "source",
     );
-    // 选择本身 kind 与来源不配是 kind，不再混进 input（§13.134）；选择形状坏了仍是 input。
+    // 选择本身 kind 与来源不配是 kind，不再混进 input（§13.134）；选择违反来源规则（这里是保留段）仍是
+    // input。形状与闭集之外的 kind 由请求 Schema 拒绝，到不了这里。
     await expectPlanningError(
       () =>
         service(fixture).preview(fixture.demandId, {
@@ -447,20 +453,7 @@ test("捕获规划拒绝未配置的根、资源类型漂移和预取消请求",
       "kind",
     );
     await expectPlanningError(
-      () =>
-        service(fixture).preview(fixture.demandId, {
-          ...fileSelection("artifacts/test-run/logs/report.txt"),
-          contentReview: "maybe",
-        }),
-      "input",
-    );
-    // 闭集之外的 kind 是选择本身坏了，不是与来源不配。
-    await expectPlanningError(
-      () =>
-        service(fixture).preview(fixture.demandId, {
-          ...fileSelection("artifacts/test-run/logs/report.txt"),
-          kind: "screenshot",
-        }),
+      () => service(fixture).preview(fixture.demandId, fileSelection(".git/config")),
       "input",
     );
     const controller = new AbortController();

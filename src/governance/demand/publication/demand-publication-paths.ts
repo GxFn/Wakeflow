@@ -1,7 +1,4 @@
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import {
   type PortableResourcePath,
   parsePortableResourcePath,
@@ -23,18 +20,11 @@ export const DEMAND_PUBLICATION_TRANSACTIONS_ROOT_REF = parsePortableResourcePat
   ".wakeflow-active/current/demand-publication/transactions",
 );
 
-/**
- * Demand 身份在能力层的请求、计划与结果里一路是字符串（Schema 已按领域文法核过）；这些路径
- * 词汇是它们换成类型化身份的地方，所以这一次解析留在这里。
- */
-function parseDemandId(value: string): WakeflowDurableId<"demand"> {
-  return parseWakeflowDurableIdOfKind(value, "demand", "$demandId");
-}
-
-export function demandPublicationStageRef(demandId: string): PortableResourcePath {
-  return parsePortableResourcePath(
-    `${DEMAND_PUBLICATION_STAGES_ROOT_REF}/${parseDemandId(demandId)}`,
-  );
+/** Demand 身份由 Schema 运行或领域构造器带上品牌，路径词汇不再重解析（open-items L22）。 */
+export function demandPublicationStageRef(
+  demandId: WakeflowDurableId<"demand">,
+): PortableResourcePath {
+  return parsePortableResourcePath(`${DEMAND_PUBLICATION_STAGES_ROOT_REF}/${demandId}`);
 }
 
 /** Demand 根目录内用于阻断正常事件溯源加载的发布标记。 */
@@ -49,7 +39,9 @@ export function demandFinalPublicationMarkerRef(demandId: string): PortableResou
 }
 
 /** 还没有改名生效时，同一份标记在暂存根里的位置。 */
-export function demandStagePublicationMarkerRef(demandId: string): PortableResourcePath {
+export function demandStagePublicationMarkerRef(
+  demandId: WakeflowDurableId<"demand">,
+): PortableResourcePath {
   return parsePortableResourcePath(
     `${demandPublicationStageRef(demandId)}/${DEMAND_PUBLICATION_MARKER_REF}`,
   );

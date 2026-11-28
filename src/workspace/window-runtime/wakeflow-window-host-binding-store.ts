@@ -1,8 +1,5 @@
-import {
-  type WakeflowDurableId,
-  WakeflowDurableIdError,
-} from "../../contracts/identity/wakeflow-durable-id.js";
-import { type Sha256Digest, Sha256Error } from "../../foundation/crypto/sha256.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { canonicalizeJson } from "../../foundation/data/canonical-json.js";
 import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
 import { JsonValueError } from "../../foundation/data/json-value.js";
@@ -361,8 +358,6 @@ export async function createWakeflowWindowHostBindingInStore(
     // 记录构造（编解码的一次构造解析）里任何一层的值失败都是写不出这份记录。
     if (
       error instanceof WakeflowWindowHostBindingError ||
-      error instanceof WakeflowDurableIdError ||
-      error instanceof Sha256Error ||
       error instanceof JsonValueError ||
       error instanceof WakeflowWindowHostIdentityProfileError ||
       error instanceof PassiveOwnDataError

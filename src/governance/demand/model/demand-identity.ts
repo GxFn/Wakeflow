@@ -5,11 +5,7 @@ import type { WakeflowDemandIdentity as DemandIdentityWire } from "../../../cont
 import { WAKEFLOW_DEMAND_IDENTITY_SCHEMA } from "../../../contracts/generated/governance/demand/demand-identity.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_REQUIREMENT_LINEAGE_SCHEMA } from "../../../contracts/generated/governance/ledger/requirement-lineage.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-  WakeflowDurableIdError,
-} from "../../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import {
@@ -88,7 +84,6 @@ export interface CreateDemandIdentityOptions {
 export type DemandIdentityErrorReason =
   | "json"
   | "schema"
-  | "identifier"
   | "time"
   | "text"
   | "source"
@@ -125,19 +120,6 @@ function parseCanonicalText(value: string, path: string): string {
   return value;
 }
 
-function parseId<Kind extends "program" | "demand" | "pod">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
 function normalizeWire(wire: Readonly<DemandIdentityWire>): Readonly<DemandIdentity> {
   let source: Readonly<RequirementLineageReference>;
   try {
@@ -156,15 +138,15 @@ function normalizeWire(wire: Readonly<DemandIdentityWire>): Readonly<DemandIdent
   return Object.freeze({
     artifactKind: DEMAND_IDENTITY_ARTIFACT_KIND,
     schemaVersion: DEMAND_IDENTITY_SCHEMA_VERSION,
-    programId: parseId(wire.programId, "program", "$/programId"),
-    demandId: parseId(wire.demandId, "demand", "$/demandId"),
+    programId: wire.programId,
+    demandId: wire.demandId,
     createdAt,
     title: parseCanonicalText(wire.title, "$/title"),
     goal: parseCanonicalText(wire.goal, "$/goal"),
     completionDefinition: parseCanonicalText(wire.completionDefinition, "$/completionDefinition"),
     demandType: wire.demandType,
     source,
-    podId: parseId(wire.podId, "pod", "$/podId"),
+    podId: wire.podId,
   });
 }
 

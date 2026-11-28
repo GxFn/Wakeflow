@@ -7,7 +7,7 @@ import {
   type WakeflowDemandArchiveManifest,
 } from "../../contracts/generated/governance/archive/demand-archive-manifest.generated.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
 import { readDeterministicJsonFileOrNull } from "../../foundation/filesystem/deterministic-json-file.js";
@@ -255,11 +255,7 @@ function parseArchiveManifest(value: unknown, path = "$manifest"): DemandArchive
   return Object.freeze(result.value);
 }
 
-/** 清单里的摘要与路径回到品牌类型，供计划与回执使用。 */
-export function manifestDigest(value: string, path = "$manifest"): Sha256Digest {
-  return parseSha256Digest(value, path);
-}
-
+/** 清单里的路径回到品牌类型，供计划与回执使用；摘要由清单 Schema 带着品牌给出。 */
 export function manifestPath(value: string, path = "$manifest"): PortableResourcePath {
   return parsePortableResourcePath(value, path);
 }

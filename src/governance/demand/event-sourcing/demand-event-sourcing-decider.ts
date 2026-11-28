@@ -8,7 +8,7 @@ import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
-import { deriveUuidV4, parseUuidV4 } from "../../../foundation/identity/uuid-v4.js";
+import { deriveUuidV4 } from "../../../foundation/identity/uuid-v4.js";
 import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
 import {
   assertDeliveryEnvelopeMatchesTaskPackage,
@@ -1320,10 +1320,7 @@ function derivedEventId(
   namespace: string,
   decisionEventId: WakeflowDurableId<"demand-event">,
 ): WakeflowDurableId<"demand-event"> {
-  return createWakeflowDurableId(
-    "demand-event",
-    parseUuidV4(deriveUuidV4(namespace, decisionEventId), "$eventId"),
-  );
+  return createWakeflowDurableId("demand-event", deriveUuidV4(namespace, decisionEventId));
 }
 
 /** 一种事件的已解析形状：分派之后各段拿到的就是自己那一种（open-items L5）。 */

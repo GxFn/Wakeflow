@@ -4,10 +4,7 @@ import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundat
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import type { WakeflowManagedEvidenceManifest as ManagedEvidenceManifestWire } from "../../contracts/generated/governance/evidence/managed-evidence-manifest.generated.js";
 import { WAKEFLOW_MANAGED_EVIDENCE_MANIFEST_SCHEMA } from "../../contracts/generated/governance/evidence/managed-evidence-manifest.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { type EvidenceKind, isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import {
   LOADED_ARTIFACT_TREE_IDENTITY_LIMITS,
@@ -16,7 +13,7 @@ import {
   validateLoadedArtifactTreeManifest,
 } from "../../foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import {
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
@@ -188,8 +185,9 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-// 身份、摘要、路径、来源与 JSON 的值解析器错误原样上抛，带着同一个位置；读取者（记录读取器、捕获规划、
-// 事件与命令解析）各自报自己的一个原因。捕获时刻与容量是本模块的原因，捕获规划按它们分出 `time`。
+// 身份与摘要由 Schema 证明（生成类型带品牌）；路径、来源与 JSON 的值解析器错误原样上抛，带着同一个
+// 位置；读取者（记录读取器、捕获规划、事件与命令解析）各自报自己的一个原因。捕获时刻与容量是本模块的
+// 原因，捕获规划按它们分出 `time`。
 function parseTime(value: unknown, path: string): UtcInstant {
   try {
     return parseUtcInstant(value, path);
@@ -258,7 +256,7 @@ function parsePayload(
     }
     throw error;
   }
-  const artifactDigest = parseSha256Digest(value.artifactDigest, "$/payload/artifactDigest");
+  const artifactDigest = value.artifactDigest;
   if (computeCanonicalJsonSha256Digest(treeManifest, "$/payload/treeManifest") !== artifactDigest) {
     fail("payload", "$/payload/artifactDigest");
   }
@@ -310,19 +308,15 @@ function manifestBasis(wire: Readonly<ManagedEvidenceManifestWire>): Readonly<Ma
   return Object.freeze({
     artifactKind: MANAGED_EVIDENCE_MANIFEST_KIND,
     schemaVersion: MANAGED_EVIDENCE_MANIFEST_VERSION,
-    evidenceId: parseWakeflowDurableIdOfKind(wire.evidenceId, "evidence", "$/evidenceId"),
-    programId: parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId"),
-    demandId: parseWakeflowDurableIdOfKind(wire.demandId, "demand", "$/demandId"),
-    demandAuthorityDigest: parseSha256Digest(wire.demandAuthorityDigest, "$/demandAuthorityDigest"),
+    evidenceId: wire.evidenceId,
+    programId: wire.programId,
+    demandId: wire.demandId,
+    demandAuthorityDigest: wire.demandAuthorityDigest,
     kind,
     capturedAt: parseTime(wire.capturedAt, "$/capturedAt"),
     recordedBy: Object.freeze({
-      windowId: parseWakeflowDurableIdOfKind(
-        wire.recordedBy.windowId,
-        "window",
-        "$/recordedBy/windowId",
-      ),
-      configDigest: parseSha256Digest(wire.recordedBy.configDigest, "$/recordedBy/configDigest"),
+      windowId: wire.recordedBy.windowId,
+      configDigest: wire.recordedBy.configDigest,
     }),
     source,
     payload,
@@ -343,7 +337,7 @@ export function parseManagedEvidenceManifest(value: unknown): Readonly<ManagedEv
   const result = validateWire(json);
   if (!result.ok) fail("schema", result.path);
   const basis = manifestBasis(result.value);
-  const manifestDigest = parseSha256Digest(result.value.manifestDigest, "$/manifestDigest");
+  const manifestDigest = result.value.manifestDigest;
   if (computeCanonicalJsonSha256Digest(basis, "$manifest") !== manifestDigest) {
     fail("digest", "$/manifestDigest");
   }

@@ -1,11 +1,7 @@
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
@@ -232,8 +228,9 @@ export async function loadLedgerAuthorityRecord(
 /**
  * 解析可持久化的 Ledger 成员引用，并验证引用字段之间的关系。调用方给出这条引用在它自己记录里的位置
  * （`$/selectedAuthorityRefs/3`）时，每个拒绝都落在那个位置之下（`$/selectedAuthorityRefs/3/memberPath`）；
- * 不给时位置是这份引用自己的（`$/memberPath`、整条引用是 `$reference`），与以前相同。值解析器的错误
- * （路径、摘要、身份、JSON）原样上抛，带着同一个位置；引用自己的规则报 `input`。
+ * 不给时位置是这份引用自己的（`$/memberPath`、整条引用是 `$reference`），与以前相同。摘要与身份由
+ * Schema 证明（坏值报 `input`）；值解析器的错误（路径、JSON）原样上抛，带着同一个位置；引用自己的规则报
+ * `input`。
  */
 export function parseLedgerAuthorityMemberReference(
   value: unknown,
@@ -246,7 +243,7 @@ export function parseLedgerAuthorityMemberReference(
   const result = validateMemberReference(json);
   if (!result.ok) fail("input", at(result.path));
   const recordRef = parsePortableResourcePath(result.value.recordRef, at("$/recordRef"));
-  const recordDigest = parseSha256Digest(result.value.recordDigest, at("$/recordDigest"));
+  const recordDigest = result.value.recordDigest;
   const memberPath = parsePortableResourcePath(result.value.memberPath, at("$/memberPath"));
   if (
     memberPath.toLowerCase() === "record.json" ||
@@ -255,12 +252,8 @@ export function parseLedgerAuthorityMemberReference(
     fail("input", at("$/memberPath"));
   }
   const memberRef = parsePortableResourcePath(result.value.memberRef, at("$/memberRef"));
-  const memberDigest = parseSha256Digest(result.value.memberDigest, at("$/memberDigest"));
-  const recordId = parseWakeflowDurableIdOfKind(
-    result.value.recordId,
-    "requirement",
-    at("$/recordId"),
-  );
+  const memberDigest = result.value.memberDigest;
+  const recordId = result.value.recordId;
   const expectedRoot = requirementRootRef(recordId);
   if (
     recordRef !== `${expectedRoot}/record.json` ||

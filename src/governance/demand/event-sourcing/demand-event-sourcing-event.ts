@@ -353,7 +353,7 @@ function exactRecord(
   return record;
 }
 
-function parseId<Kind extends "demand" | "demand-event" | "target-task">(
+function parseId<Kind extends "demand" | "demand-event">(
   value: unknown,
   kind: Kind,
   path: string,
@@ -500,13 +500,7 @@ function parseDemandContinuedEvent(
       continuation: Object.freeze(parsed.continuation),
       ...(historical === undefined
         ? {}
-        : {
-            historicalTestTargetIds: Object.freeze(
-              historical.map((id, index) =>
-                parseId(id, "target-task", `$/data/historicalTestTargetIds/${index}`),
-              ),
-            ),
-          }),
+        : { historicalTestTargetIds: Object.freeze([...historical]) }),
     }),
   });
 }

@@ -20,7 +20,6 @@ import {
 } from "../contracts/generated/configuration/wakeflow-config.generated.js";
 import {
   parseWakeflowDurableId,
-  parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
   WakeflowDurableIdError,
 } from "../contracts/identity/wakeflow-durable-id.js";
@@ -343,26 +342,12 @@ export function parseWakeflowConfigPlacement(
 
 type ConfigIdentityKind = "program" | "repository" | "surface" | "window" | "pod";
 
-function parseIdentity<K extends ConfigIdentityKind>(
-  value: string,
-  kind: K,
-  path: string,
-): WakeflowDurableId<K> {
-  try {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-  } catch (error: unknown) {
-    if (error instanceof WakeflowDurableIdError) fail("identifier", path, error);
-    throw error;
-  }
-}
-
+/** 身份的词法与 kind 已由 Schema 证明（字段是生成的品牌类型）；这里只取 UUID 做跨 kind 的冲突检查。 */
 function registerIdentity(
-  value: string,
-  kind: ConfigIdentityKind,
+  value: WakeflowDurableId<ConfigIdentityKind>,
   path: string,
   uuids: Set<string>,
 ): void {
-  parseIdentity(value, kind, path);
   let uuid: string;
   try {
     uuid = parseWakeflowDurableId(value, path).uuid;
@@ -394,37 +379,35 @@ function validatePlacements(model: WakeflowConfigWire): void {
 
 function validateTopology(model: WakeflowConfigWire): void {
   const uuids = new Set<string>();
-  registerIdentity(model.program.programId, "program", "$/program/programId", uuids);
+  registerIdentity(model.program.programId, "$/program/programId", uuids);
 
   const repositories = new Map<string, RepositoryWire>();
   for (const [index, repository] of model.topology.repositories.entries()) {
     const at = `$/topology/repositories/${index}/repositoryId`;
-    registerIdentity(repository.repositoryId, "repository", at, uuids);
+    registerIdentity(repository.repositoryId, at, uuids);
     repositories.set(repository.repositoryId, repository);
   }
 
   const surfaces = new Map<string, WakeflowManagedSurfaceWire | ExternalOwnedSurfaceWire>();
   for (const [index, surface] of model.topology.supportSurfaces.entries()) {
     const at = `$/topology/supportSurfaces/${index}/surfaceId`;
-    registerIdentity(surface.surfaceId, "surface", at, uuids);
+    registerIdentity(surface.surfaceId, at, uuids);
     surfaces.set(surface.surfaceId, surface);
   }
 
   const pods = validatePodRecords(model, uuids);
   for (const [index, window] of model.topology.windows.entries()) {
-    registerIdentity(window.windowId, "window", `$/topology/windows/${index}/windowId`, uuids);
+    registerIdentity(window.windowId, `$/topology/windows/${index}/windowId`, uuids);
     const podAt = `$/topology/windows/${index}/podId`;
-    if (!pods.has(parseIdentity(window.podId, "pod", podAt))) fail("reference", podAt);
+    if (!pods.has(window.podId)) fail("reference", podAt);
     if (window.role === "design" || window.role === "test") {
       const at = `$/topology/windows/${index}/root/surfaceId`;
-      const ref = parseIdentity(window.root.surfaceId, "surface", at);
-      const surface = surfaces.get(ref);
+      const surface = surfaces.get(window.root.surfaceId);
       if (surface === undefined) fail("reference", at);
       if (surface.capability !== window.role) fail("topology", at);
     } else if (window.role === "product") {
       const at = `$/topology/windows/${index}/root/repositoryId`;
-      const ref = parseIdentity(window.root.repositoryId, "repository", at);
-      if (!repositories.has(ref)) fail("reference", at);
+      if (!repositories.has(window.root.repositoryId)) fail("reference", at);
     }
   }
   validatePodScopes(model, repositories);
@@ -439,7 +422,7 @@ function validatePodRecords(model: WakeflowConfigWire, uuids: Set<string>): Set<
   let primaryCount = 0;
   for (const [index, pod] of model.pods.entries()) {
     const at = `$/pods/${index}`;
-    registerIdentity(pod.podId, "pod", `${at}/podId`, uuids);
+    registerIdentity(pod.podId, `${at}/podId`, uuids);
     pods.add(pod.podId);
     if (names.has(pod.name)) fail("identifier-collision", `${at}/name`);
     names.add(pod.name);

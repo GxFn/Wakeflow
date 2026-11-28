@@ -19,7 +19,10 @@ import { ownedByAnotherUser, requireCurrentUserId } from "../../foundation/node/
 import { inspectActiveLayout } from "../../kernel/active-layout.js";
 import { WakeflowError } from "../../kernel/error.js";
 import { isWorkspaceLockFileName, isWorkspaceLockHeld } from "../../kernel/workspace-locks.js";
-import { parseWakeflowMaintenanceOperationId } from "./wakeflow-maintenance-operation-id.js";
+import {
+  parseWakeflowMaintenanceOperationId,
+  type WakeflowMaintenanceOperationId,
+} from "./wakeflow-maintenance-operation-id.js";
 import {
   WAKEFLOW_LOCAL_ROOT_REF,
   WAKEFLOW_MAINTENANCE_ROOT_REF,
@@ -53,13 +56,20 @@ type WakeflowLocalProtocolStatus =
  * `transactions` 目录里的一个条目（§13.130）：按 intent 的命名约定（`<operationId>.intent.json`）
  * 分类；名字不合约定、或 operation ID 不是 `maintenance_operation_<uuid>` 的都是 `unknown`，维护
  * recover 按 operation ID 找不到它们。1.4 起一次维护只有 intent 这一个文件（ADR-0031，5a 的 C 行）；
- * 1.3 留下的 `<operationId>.journal.json` 因此也是 `unknown`。本检查不读条目内容。
+ * 1.3 留下的 `<operationId>.journal.json` 因此也是 `unknown`。本检查不读条目内容。`intent` 的 operationId
+ * 是从名字解析出的类型化值，消费者不再复验。
  */
-export interface WakeflowMaintenanceResidue {
-  readonly name: string;
-  readonly kind: "intent" | "unknown";
-  readonly operationId: string | null;
-}
+export type WakeflowMaintenanceResidue =
+  | {
+      readonly name: string;
+      readonly kind: "intent";
+      readonly operationId: WakeflowMaintenanceOperationId;
+    }
+  | {
+      readonly name: string;
+      readonly kind: "unknown";
+      readonly operationId: null;
+    };
 
 export interface WakeflowWorkspaceCoreLayoutInspection {
   readonly active: Readonly<{

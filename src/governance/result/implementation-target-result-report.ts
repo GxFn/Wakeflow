@@ -505,7 +505,7 @@ export function parseImplementationTargetResultReport(
           }),
           reportedAt,
         });
-  const reportDigest = parseSha256Digest(wire.reportDigest, "$/reportDigest");
+  const reportDigest = wire.reportDigest;
   if (computeCanonicalJsonSha256Digest(basis) !== reportDigest) {
     fail("digest", "$/reportDigest");
   }

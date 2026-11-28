@@ -3,16 +3,9 @@ import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundat
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import type { WakeflowRequirementRecord as RequirementRecordWire } from "../../contracts/generated/governance/ledger/requirement-record.generated.js";
 import { WAKEFLOW_REQUIREMENT_RECORD_SCHEMA } from "../../contracts/generated/governance/ledger/requirement-record.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import {
-  parseSha256Digest,
-  type Sha256Digest,
-  Sha256Error,
-} from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import {
   parseDeterministicJsonDocument,
   renderDeterministicJsonDocument,
@@ -178,19 +171,6 @@ function parseCanonicalText(value: string, path: string): string {
   return value;
 }
 
-function parseDigest(
-  value: unknown,
-  reason: LedgerAuthorityRecordErrorReason,
-  path: string,
-): Sha256Digest {
-  try {
-    return parseSha256Digest(value, path);
-  } catch (error: unknown) {
-    if (error instanceof Sha256Error) fail(reason, path, error);
-    throw error;
-  }
-}
-
 function parseMemberPath(
   value: unknown,
   reason: LedgerAuthorityRecordErrorReason,
@@ -234,7 +214,7 @@ function parseDocument(
     role: wire.role,
     path: memberPath,
     mediaType: parseCanonicalText(wire.mediaType, `${path}/mediaType`),
-    digest: parseDigest(wire.digest, "document", `${path}/digest`),
+    digest: wire.digest,
   });
 }
 
@@ -302,7 +282,7 @@ function parseSection(
     anchor: parseCanonicalText(wire.anchor, `${path}/anchor`),
     heading: parseCanonicalText(wire.heading, `${path}/heading`),
     line: wire.line,
-    bodyDigest: parseDigest(wire.bodyDigest, "section", `${path}/bodyDigest`),
+    bodyDigest: wire.bodyDigest,
   });
 }
 
@@ -326,21 +306,12 @@ function assertSectionRelations(
 }
 
 function normalizeRequirement(wire: Readonly<RequirementRecordWire>): Readonly<RequirementRecord> {
-  // 身份与时刻的值解析器错误原样上抛（读取者翻译成坏记录，发布预览报 `record-invalid`）。
-  const requirementId = parseWakeflowDurableIdOfKind(
-    wire.requirementId,
-    "requirement",
-    "$/requirementId",
-  );
-  const supersedes =
-    wire.supersedes === null
-      ? null
-      : parseWakeflowDurableIdOfKind(wire.supersedes, "requirement", "$/supersedes");
+  // 身份与摘要由 Schema 证明（生成类型带品牌）；时刻的值解析器错误原样上抛（读取者翻译成坏记录，发布预览报
+  // `record-invalid`）。
+  const requirementId = wire.requirementId;
+  const supersedes = wire.supersedes;
   if (supersedes === requirementId) fail("relation", "$/supersedes");
-  const supplements =
-    wire.supplements === undefined
-      ? undefined
-      : parseWakeflowDurableIdOfKind(wire.supplements, "requirement", "$/supplements");
+  const supplements = wire.supplements;
   // 父需求只属于 supplement 包，也不能是它自己。
   if (
     supplements !== undefined &&
@@ -363,12 +334,12 @@ function normalizeRequirement(wire: Readonly<RequirementRecordWire>): Readonly<R
     artifactKind: REQUIREMENT_RECORD_ARTIFACT_KIND,
     schemaVersion: LEDGER_AUTHORITY_RECORD_SCHEMA_VERSION,
     requirementId,
-    programId: parseWakeflowDurableIdOfKind(wire.programId, "program", "$/programId"),
+    programId: wire.programId,
     recordedAt: parseUtcInstant(wire.recordedAt, "$/recordedAt"),
     title: parseCanonicalText(wire.title, "$/title"),
     demandType: wire.demandType,
     priority: wire.priority,
-    originWindowId: parseWakeflowDurableIdOfKind(wire.originWindowId, "window", "$/originWindowId"),
+    originWindowId: wire.originWindowId,
     testingDecision: Object.freeze({
       mode: wire.testingDecision.mode,
       summary: parseCanonicalText(wire.testingDecision.summary, "$/testingDecision/summary"),
@@ -384,11 +355,7 @@ function normalizeRequirement(wire: Readonly<RequirementRecordWire>): Readonly<R
           }),
     confirmation: Object.freeze({
       confirmedAt: parseUtcInstant(wire.confirmation.confirmedAt, "$/confirmation/confirmedAt"),
-      sectionDigest: parseDigest(
-        wire.confirmation.sectionDigest,
-        "schema",
-        "$/confirmation/sectionDigest",
-      ),
+      sectionDigest: wire.confirmation.sectionDigest,
     }),
     documents,
     sections,

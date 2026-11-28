@@ -1,13 +1,22 @@
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type {
+  CommitSource as CommitSelectionWire,
+  ManagedPathSource as ManagedPathSourceWire,
+  ObservationSelection as ObservationSelectionWire,
+  Selection as SelectionWire,
+} from "../../contracts/generated/entrypoints/wakeflow-record-evidence-request.generated.js";
+import type {
+  CommitObservation as CommitObservationWire,
+  CommitSource as CommitSourceWire,
+  ObservationSource as ObservationSourceWire,
+  Source as SourceDescriptorWire,
+} from "../../contracts/generated/governance/evidence/managed-evidence-manifest.generated.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { type EvidenceKind, isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import {
   isWakeflowHostId,
   type WakeflowHostId,
 } from "../../contracts/vocabulary/wakeflow-host-id.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
@@ -133,6 +142,18 @@ export interface ManagedEvidenceSourceSelection {
   readonly contentReview: ManagedEvidenceContentReviewPolicy;
 }
 
+/**
+ * 解析前的证据选择：记录证据请求 Schema 运行过的 `selection` 子对象（Wakeflow 自己登记提交证据时按同一
+ * 形状构造）。标识与摘要因此已带品牌；种类与来源的关系、保留段、URL 与提交号的规则由本模块核对。
+ */
+export type ManagedEvidenceSourceSelectionInput = Readonly<SelectionWire>;
+
+type LinkSourceInput = Readonly<{
+  readonly kind: "link";
+  readonly url: string;
+  readonly digest?: Sha256Digest | null;
+}>;
+
 export type ManagedEvidenceSourceSelectionErrorReason =
   | "input"
   | "path"
@@ -217,8 +238,9 @@ function compareText(left: string, right: string): number {
 }
 
 /**
- * 字段集合不对报本模块的原因；值解析器（普通记录、身份、摘要、路径、时刻）的错误原样上抛，带着同一个
- * 位置——捕获规划把选择里的任何失败报成 `input`，Manifest 的读取者把它报成坏 Manifest。
+ * 字段集合不对报本模块的原因；值解析器（普通记录、路径、时刻）的错误原样上抛，带着同一个位置——捕获
+ * 规划把选择里的任何失败报成 `input`，Manifest 的读取者把它报成坏 Manifest。标识与摘要由输入所经的
+ * Schema 运行证明（生成类型带品牌），这里不再解析。
  */
 function exactRecord(
   value: unknown,
@@ -234,47 +256,32 @@ function exactRecord(
   return record;
 }
 
-function parseNullableDigest(value: unknown, path: string): Sha256Digest | null {
-  return value === null ? null : parseSha256Digest(value, path);
-}
-
-function parseSourceRoot(value: unknown, path: string): ManagedEvidenceSourceRoot {
+function parseSourceRoot(
+  value: ManagedPathSourceWire["root"],
+  path: string,
+): ManagedEvidenceSourceRoot {
   const base = parsePlainRecord(value, path);
-  if (base.kind === "repository") {
-    const record = exactRecord(base, REPOSITORY_ROOT_FIELDS, path, "source");
-    return Object.freeze({
-      kind: "repository" as const,
-      repositoryId: parseWakeflowDurableIdOfKind(
-        record.repositoryId,
-        "repository",
-        `${path}/repositoryId`,
-      ),
-    });
+  if (value.kind === "repository") {
+    exactRecord(base, REPOSITORY_ROOT_FIELDS, path, "source");
+    return Object.freeze({ kind: "repository" as const, repositoryId: value.repositoryId });
   }
-  if (base.kind === "support-surface") {
-    const record = exactRecord(base, SUPPORT_ROOT_FIELDS, path, "source");
-    return Object.freeze({
-      kind: "support-surface" as const,
-      surfaceId: parseWakeflowDurableIdOfKind(record.surfaceId, "surface", `${path}/surfaceId`),
-    });
+  if (value.kind === "support-surface") {
+    exactRecord(base, SUPPORT_ROOT_FIELDS, path, "source");
+    return Object.freeze({ kind: "support-surface" as const, surfaceId: value.surfaceId });
   }
-  if (base.kind === "pod-worktree") {
-    const record = exactRecord(base, POD_WORKTREE_ROOT_FIELDS, path, "source");
+  if (value.kind === "pod-worktree") {
+    exactRecord(base, POD_WORKTREE_ROOT_FIELDS, path, "source");
     return Object.freeze({
       kind: "pod-worktree" as const,
-      podId: parseWakeflowDurableIdOfKind(record.podId, "pod", `${path}/podId`),
-      repositoryId: parseWakeflowDurableIdOfKind(
-        record.repositoryId,
-        "repository",
-        `${path}/repositoryId`,
-      ),
+      podId: value.podId,
+      repositoryId: value.repositoryId,
     });
   }
   fail("source", `${path}/kind`);
 }
 
 function parseManagedPath(
-  value: unknown,
+  value: Readonly<ManagedPathSourceWire>,
   path: string,
 ): Readonly<ManagedEvidenceManagedPathSource> {
   const record = exactRecord(value, MANAGED_PATH_FIELDS, path, "source");
@@ -288,7 +295,7 @@ function parseManagedPath(
   }
   return Object.freeze({
     kind: "managed-path" as const,
-    root: parseSourceRoot(record.root, `${path}/root`),
+    root: parseSourceRoot(value.root, `${path}/root`),
     path: resourcePath,
     resourceType: record.resourceType,
   });
@@ -305,7 +312,7 @@ function parseRecordId(value: unknown, path: string): string {
 }
 
 function parseObservationSelection(
-  value: unknown,
+  value: Readonly<ObservationSelectionWire>,
   path: string,
 ): Readonly<ManagedEvidenceObservationSelection> {
   const record = exactRecord(value, OBSERVATION_SELECTION_FIELDS, path, "source");
@@ -324,7 +331,7 @@ function parseHookEvent(value: unknown, path: string): HostHookEvent {
 }
 
 function parseObservationSource(
-  value: unknown,
+  value: Readonly<ObservationSourceWire>,
   path: string,
 ): Readonly<ManagedEvidenceObservationSource> {
   const record = exactRecord(value, OBSERVATION_SOURCE_FIELDS, path, "record");
@@ -345,13 +352,10 @@ function parseObservationSource(
     event: parseHookEvent(record.event, `${path}/event`),
     recordedAt,
     turnId: record.turnId as string | null,
-    promptDigest: parseNullableDigest(record.promptDigest, `${path}/promptDigest`),
-    lastAssistantMessageDigest: parseNullableDigest(
-      record.lastAssistantMessageDigest,
-      `${path}/lastAssistantMessageDigest`,
-    ),
+    promptDigest: value.promptDigest,
+    lastAssistantMessageDigest: value.lastAssistantMessageDigest,
     transcript: record.transcript,
-    recordDigest: parseSha256Digest(record.recordDigest, `${path}/recordDigest`),
+    recordDigest: value.recordDigest,
   });
 }
 
@@ -383,7 +387,7 @@ export function parseManagedEvidenceLinkUrl(value: unknown, path = "$/source/url
 }
 
 function parseLink(
-  value: unknown,
+  value: LinkSourceInput,
   path: string,
   fields: readonly string[],
 ): Readonly<ManagedEvidenceLinkSource> {
@@ -391,9 +395,7 @@ function parseLink(
   return Object.freeze({
     kind: "link" as const,
     url: parseManagedEvidenceLinkUrl(record.url, `${path}/url`),
-    digest: Object.hasOwn(record, "digest")
-      ? parseNullableDigest(record.digest, `${path}/digest`)
-      : null,
+    digest: value.digest ?? null,
   });
 }
 
@@ -435,11 +437,11 @@ function parseChangedPath(
 }
 
 function parseCommitObservation(
-  value: unknown,
+  value: Readonly<CommitObservationWire>,
   path: string,
 ): Readonly<ManagedEvidenceCommitObservation> {
   const record = exactRecord(value, COMMIT_OBSERVATION_FIELDS, path, "source");
-  const patch = exactRecord(record.patch, PATCH_FIELDS, `${path}/patch`, "source");
+  const patch = exactRecord(value.patch, PATCH_FIELDS, `${path}/patch`, "source");
   const changedPaths = parseList(
     record.changedPaths,
     MANAGED_EVIDENCE_COMMIT_CHANGED_PATHS_MAXIMUM,
@@ -463,63 +465,63 @@ function parseCommitObservation(
     changedPathsTruncated: record.changedPathsTruncated,
     changedPaths: Object.freeze(changedPaths),
     patch: Object.freeze({
-      digest: parseSha256Digest(patch.digest, `${path}/patch/digest`),
+      digest: value.patch.digest,
       bytes: parseCount(patch.bytes, `${path}/patch/bytes`),
     }),
   });
 }
 
-function parseCommit(value: unknown, path: string): Readonly<ManagedEvidenceCommitSelection> {
+function parseCommit(
+  value: Readonly<CommitSelectionWire>,
+  path: string,
+): Readonly<ManagedEvidenceCommitSelection> {
   const record = exactRecord(value, COMMIT_FIELDS, path, "source");
   return Object.freeze({
     kind: "commit" as const,
-    repositoryId: parseWakeflowDurableIdOfKind(
-      record.repositoryId,
-      "repository",
-      `${path}/repositoryId`,
-    ),
+    repositoryId: value.repositoryId,
     commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
   });
 }
 
 /** 清单里的提交来源：`observation` 可以没有（拿不到结论时登记的记录，以及 1.4 之前的记录）。 */
-function parseCommitSource(value: unknown, path: string): Readonly<ManagedEvidenceCommitSource> {
-  if (!Object.hasOwn(value as object, "observation")) return parseCommit(value, path);
+function parseCommitSource(
+  value: Readonly<CommitSourceWire>,
+  path: string,
+): Readonly<ManagedEvidenceCommitSource> {
+  const { observation } = value;
+  if (observation === undefined) return parseCommit(value, path);
   const record = exactRecord(value, COMMIT_OBSERVED_FIELDS, path, "source");
   return Object.freeze({
     kind: "commit" as const,
-    repositoryId: parseWakeflowDurableIdOfKind(
-      record.repositoryId,
-      "repository",
-      `${path}/repositoryId`,
-    ),
+    repositoryId: value.repositoryId,
     commitOid: parseObjectId(record.commitOid, `${path}/commitOid`),
-    observation: parseCommitObservation(record.observation, `${path}/observation`),
+    observation: parseCommitObservation(observation, `${path}/observation`),
   });
 }
 
-function sourceKindOf(value: unknown, path: string): string {
+/** 来源是普通记录且带文本 `kind`；分派按带类型的 `kind` 走。 */
+function assertSourceKind(value: unknown, path: string): void {
   const base = parsePlainRecord(value, path);
   if (typeof base.kind !== "string") fail("source", `${path}/kind`);
-  return base.kind;
 }
 
 /** 解析调用方选择里的来源：observation 只带记录身份，link 的摘要可省略。 */
 function parseManagedEvidenceSelectionSource(
-  value: unknown,
+  value: ManagedEvidenceSourceSelectionInput["source"],
   path = "$/source",
 ): ManagedEvidenceSelectionSource {
-  switch (sourceKindOf(value, path)) {
+  assertSourceKind(value, path);
+  switch (value.kind) {
     case "managed-path":
       return parseManagedPath(value, path);
     case "observation":
       return parseObservationSelection(value, path);
-    case "link": {
-      const kind = Object.hasOwn(value as object, "digest")
-        ? LINK_SOURCE_FIELDS
-        : LINK_SELECTION_FIELDS;
-      return parseLink(value, path, kind);
-    }
+    case "link":
+      return parseLink(
+        value,
+        path,
+        Object.hasOwn(value, "digest") ? LINK_SOURCE_FIELDS : LINK_SELECTION_FIELDS,
+      );
     case "commit":
       return parseCommit(value, path);
     default:
@@ -529,10 +531,11 @@ function parseManagedEvidenceSelectionSource(
 
 /** 解析 Manifest 与规划共用的来源投影：observation 带完整脱敏字段，link 的摘要必须显式。 */
 export function parseManagedEvidenceSourceDescriptor(
-  value: unknown,
+  value: Readonly<SourceDescriptorWire>,
   path = "$/source",
 ): ManagedEvidenceSource {
-  switch (sourceKindOf(value, path)) {
+  assertSourceKind(value, path);
+  switch (value.kind) {
     case "managed-path":
       return parseManagedPath(value, path);
     case "observation":
@@ -565,14 +568,14 @@ export function assertManagedEvidenceKindMatchesSource(
 
 /** 解析公共层之下仍只包含调用方意图的证据选择。 */
 export function parseManagedEvidenceSourceSelection(
-  value: unknown,
+  value: ManagedEvidenceSourceSelectionInput,
 ): Readonly<ManagedEvidenceSourceSelection> {
   const record = exactRecord(value, SELECTION_FIELDS, "$selection", "input");
   if (!isEvidenceKind(record.kind)) fail("kind", "$/kind");
   if (record.contentReview !== "reject" && record.contentReview !== "controller-confirmed") {
     fail("content-review", "$/contentReview");
   }
-  const source = parseManagedEvidenceSelectionSource(record.source);
+  const source = parseManagedEvidenceSelectionSource(value.source);
   assertManagedEvidenceKindMatchesSource(record.kind, source);
   return Object.freeze({ kind: record.kind, source, contentReview: record.contentReview });
 }

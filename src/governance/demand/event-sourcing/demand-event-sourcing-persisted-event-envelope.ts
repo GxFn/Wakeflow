@@ -1,12 +1,9 @@
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA } from "../../../contracts/generated/governance/demand/demand-event-sourcing-stored-event.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import {
   type JsonObject,
   type JsonValue,
@@ -91,10 +88,6 @@ export function parseDemandEventSourcingPersistedEventEnvelope(
   const wire = result.value;
   const recordedAt = parseUtcInstant(wire.recordedAt, `${base}/recordedAt`);
   const data = parseEventData(wire.data, `${base}/data`);
-  const resultingStateDigest = parseSha256Digest(
-    wire.resultingStateDigest,
-    `${base}/resultingStateDigest`,
-  );
   const resultingStateModelVersion = parseDemandEventSourcingStateModelVersion(
     wire.resultingStateModelVersion,
     `${base}/resultingStateModelVersion`,
@@ -106,15 +99,15 @@ export function parseDemandEventSourcingPersistedEventEnvelope(
   return Object.freeze({
     artifactKind: DEMAND_EVENT_SOURCING_PERSISTED_EVENT_ARTIFACT_KIND,
     schemaVersion: DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION,
-    eventId: parseWakeflowDurableIdOfKind(wire.eventId, "demand-event", `${base}/eventId`),
-    demandId: parseWakeflowDurableIdOfKind(wire.demandId, "demand", `${base}/demandId`),
+    eventId: wire.eventId,
+    demandId: wire.demandId,
     streamRevision,
     recordedAt,
     eventType: wire.eventType,
     eventVersion: wire.eventVersion,
     data,
     resultingStateModelVersion,
-    resultingStateDigest,
+    resultingStateDigest: wire.resultingStateDigest,
   });
 }
 

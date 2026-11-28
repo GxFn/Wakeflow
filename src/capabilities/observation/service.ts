@@ -80,7 +80,6 @@ import {
   type WakeflowWorkspaceHostTransportModel,
 } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
 import { peekWakeflowMaintenanceIntentWriter } from "../../workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
-import { parseWakeflowMaintenanceOperationId } from "../../workspace/maintenance/wakeflow-maintenance-operation-id.js";
 import {
   inspectWakeflowPrivateModes,
   wakeflowPrivateModeAreas,
@@ -1708,11 +1707,8 @@ async function maintenanceWriterFacts(
   if (context.maintenance.status !== "observed") return UNREADABLE_WRITER;
   const versions: (string | null)[] = [];
   for (const residue of context.maintenance.residues) {
-    if (residue.kind !== "intent" || residue.operationId === null) continue;
-    const writer = await peekWakeflowMaintenanceIntentWriter(
-      context.root,
-      parseWakeflowMaintenanceOperationId(residue.operationId),
-    );
+    if (residue.kind !== "intent") continue;
+    const writer = await peekWakeflowMaintenanceIntentWriter(context.root, residue.operationId);
     versions.push(writer?.version ?? null);
   }
   return Object.freeze({

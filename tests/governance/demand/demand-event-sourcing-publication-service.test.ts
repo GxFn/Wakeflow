@@ -291,7 +291,10 @@ test("the same request replayed over its own interrupted stage completes it; a d
         value.ledgerStore,
         createDemandEventSourcingPublicationTransaction({
           ...publishDraft(value),
-          commitId: COMMIT_ID.replace(/.$/u, COMMIT_ID.endsWith("0") ? "1" : "0"),
+          commitId: parseWakeflowDurableIdOfKind(
+            COMMIT_ID.replace(/.$/u, COMMIT_ID.endsWith("0") ? "1" : "0"),
+            "demand-event-commit",
+          ),
         }),
       );
     } catch (error: unknown) {

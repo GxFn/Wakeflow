@@ -17,8 +17,14 @@ import {
   PUBLICATION_REQUIREMENT_ID,
 } from "../demand/demand-event-sourcing-publication-service.fixture.js";
 
-export const EVIDENCE_REPOSITORY_ID = "repository_22222222-2222-4222-8222-222222222222";
-export const EVIDENCE_DESIGN_SURFACE_ID = "surface_33333333-3333-4333-8333-333333333333";
+export const EVIDENCE_REPOSITORY_ID = parseWakeflowDurableIdOfKind(
+  "repository_22222222-2222-4222-8222-222222222222",
+  "repository",
+);
+export const EVIDENCE_DESIGN_SURFACE_ID = parseWakeflowDurableIdOfKind(
+  "surface_33333333-3333-4333-8333-333333333333",
+  "surface",
+);
 export const EVIDENCE_CAPTURED_AT = parseUtcInstant("2026-09-01T21:00:00.000Z");
 /**
  * 由需求包与看板认领状态确定性派生的 Demand 标识（demand 切片 `deriveDemandCreationIds`）；

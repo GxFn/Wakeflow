@@ -10,12 +10,9 @@ import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_SCHEMA } from "../../contracts/gener
 import { WAKEFLOW_TEST_TARGET_RESULT_REPORT_V2_SCHEMA } from "../../contracts/generated/governance/result/test-target-result-report-v2.generated.js";
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../contracts/generated/governance/tasking/task-package.generated.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA } from "../../contracts/generated/workspace/window-host-binding.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
@@ -130,26 +127,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TARGET_RESULT_V2_
   WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA,
 ]);
 
-function id<
-  Kind extends
-    | "target-result"
-    | "program"
-    | "demand"
-    | "target-task"
-    | "target-delivery"
-    | "task-package"
-    | "repository"
-    | "window"
-    | "test-attempt"
-    | "work-claim",
->(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  return parseWakeflowDurableIdOfKind(value, kind, path);
-}
-
-function digest(value: unknown, path: string): Sha256Digest {
-  return parseSha256Digest(value, path);
-}
-
 export type TargetResultBasis =
   | Omit<ImplementationTargetResult, "resultDigest">
   | Omit<TestTargetResult, "resultDigest">;
@@ -197,30 +174,24 @@ export function parseTargetResult(value: unknown): Readonly<TargetResult> {
     kind: RESULT_KIND,
     schemaVersion: RESULT_SCHEMA_VERSION,
     workType: wire.workType,
-    targetResultId: id(wire.targetResultId, "target-result", "$/targetResultId"),
-    programId: id(wire.programId, "program", "$/programId"),
-    demandId: id(wire.demandId, "demand", "$/demandId"),
-    targetTaskId: id(wire.targetTaskId, "target-task", "$/targetTaskId"),
-    deliveryId: id(wire.deliveryId, "target-delivery", "$/deliveryId"),
-    ...(wire.supersedes === undefined
-      ? {}
-      : { supersedes: id(wire.supersedes, "target-result", "$/supersedes") }),
+    targetResultId: wire.targetResultId,
+    programId: wire.programId,
+    demandId: wire.demandId,
+    targetTaskId: wire.targetTaskId,
+    deliveryId: wire.deliveryId,
+    ...(wire.supersedes === undefined ? {} : { supersedes: wire.supersedes }),
     taskPackage: Object.freeze({
-      taskPackageId: id(
-        wire.taskPackage.taskPackageId,
-        "task-package",
-        "$/taskPackage/taskPackageId",
-      ),
+      taskPackageId: wire.taskPackage.taskPackageId,
       ref: parsePortableResourcePath(wire.taskPackage.ref, "$/taskPackage/ref"),
-      digest: digest(wire.taskPackage.digest, "$/taskPackage/digest"),
+      digest: wire.taskPackage.digest,
     }),
     delivery: Object.freeze({
       generation: wire.delivery.generation,
       fence: Object.freeze({
-        claimId: id(wire.delivery.fence.claimId, "work-claim", "$/delivery/fence/claimId"),
-        claimDigest: digest(wire.delivery.fence.claimDigest, "$/delivery/fence/claimDigest"),
+        claimId: wire.delivery.fence.claimId,
+        claimDigest: wire.delivery.fence.claimDigest,
       }),
-      outcomeDigest: digest(wire.delivery.outcomeDigest, "$/delivery/outcomeDigest"),
+      outcomeDigest: wire.delivery.outcomeDigest,
       disposition: wire.delivery.disposition,
       readbackStatus: wire.delivery.readbackStatus,
       observedAt: parseUtcInstant(wire.delivery.observedAt, "$/delivery/observedAt"),
@@ -244,8 +215,8 @@ export function parseTargetResult(value: unknown): Readonly<TargetResult> {
       ...common,
       workType: "implementation",
       assignment: Object.freeze({
-        repositoryId: id(wire.assignment.repositoryId, "repository", "$/assignment/repositoryId"),
-        windowId: id(wire.assignment.windowId, "window", "$/assignment/windowId"),
+        repositoryId: wire.assignment.repositoryId,
+        windowId: wire.assignment.windowId,
       }),
       report,
     });
@@ -265,15 +236,9 @@ export function parseTargetResult(value: unknown): Readonly<TargetResult> {
     basis = resultBasis({
       ...common,
       workType: "test",
-      assignment: Object.freeze({
-        windowId: id(wire.assignment.windowId, "window", "$/assignment/windowId"),
-      }),
+      assignment: Object.freeze({ windowId: wire.assignment.windowId }),
       testExecution: Object.freeze({
-        testAttemptId: id(
-          wire.testExecution.testAttemptId,
-          "test-attempt",
-          "$/testExecution/testAttemptId",
-        ),
+        testAttemptId: wire.testExecution.testAttemptId,
         ordinal: wire.testExecution.ordinal,
         stepIds:
           wire.testExecution.stepIds === null
@@ -297,7 +262,7 @@ export function parseTargetResult(value: unknown): Readonly<TargetResult> {
   }
   // reportedAt 是Report来源时钟给出的审计事实；Result与Host Effect的因果关系
   // 由exact identity、Observation摘要、Event引用和Aggregate CAS闭合，不由墙钟排序推断。
-  const resultDigest = digest(wire.resultDigest, "$/resultDigest");
+  const resultDigest = wire.resultDigest;
   if (computeCanonicalJsonSha256Digest(basis) !== resultDigest) {
     fail("digest", "$/resultDigest");
   }

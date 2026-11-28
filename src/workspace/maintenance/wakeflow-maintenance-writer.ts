@@ -15,7 +15,10 @@ export interface WakeflowMaintenanceWriter {
   readonly manifestDigest: Sha256Digest;
 }
 
-/** 写者戳准入失败的稳定、脱敏错误；意图解析原样穿出，读戳的 store 把任何失败当作没有戳。 */
+/**
+ * 写者戳准入失败的稳定、脱敏错误。意图的完整读取由意图 Schema 证明戳的文法，不经过这里；只读戳的 store
+ * 把任何失败当作没有戳。
+ */
 class WakeflowMaintenanceWriterError extends ModuleError<"input"> {
   static override readonly code = "wakeflow-maintenance-writer";
 

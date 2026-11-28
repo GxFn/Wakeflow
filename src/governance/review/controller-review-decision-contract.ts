@@ -1,9 +1,6 @@
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { TestFailureClassification } from "../../contracts/vocabulary/test-step-vocabulary.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import type { Fail } from "../../foundation/error/module-error.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import type { DemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
@@ -124,39 +121,46 @@ export type ControllerTestReviewEscalation =
 
 /**
  * 共享词汇里的文本规则由调用它的决定记录用自己的 `fail` 抛出，所以坏了的升级或续接是那份记录自己的错误；
- * 摘要、标识与时刻的解析错误带着传下去的位置原样上抛。
+ * 时刻的解析错误带着传下去的位置原样上抛。
  */
 type ReviewTextFail = Fail<"text">;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 
+/**
+ * 升级、续接与修复的输入形状。标识与摘要带品牌：值来自决定请求或决定记录的 Schema 运行（两边的生成
+ * 类型都带品牌），这里不再解析。
+ */
 export interface ControllerReviewEscalationWire {
   readonly issue: string;
   readonly requirementRefs: readonly {
-    readonly recordDigest: string;
+    readonly recordDigest: Sha256Digest;
     readonly sectionAnchor: string;
   }[];
   readonly evidence: readonly {
     readonly kind: ControllerReviewEscalationEvidenceKind;
     readonly id: string;
-    readonly digest: string;
+    readonly digest: Sha256Digest;
   }[];
   readonly options: readonly { readonly option: string; readonly impact: string }[];
   readonly recommendation: string;
 }
 
 export interface ControllerReviewResumptionWire {
-  readonly previousDecisionId: string;
+  readonly previousDecisionId: WakeflowDurableId<"target-review-decision">;
   readonly basis:
     | { readonly kind: "condition-cleared" }
-    | { readonly kind: "decision-recorded"; readonly escalationEventId: string };
+    | {
+        readonly kind: "decision-recorded";
+        readonly escalationEventId: WakeflowDurableId<"demand-event">;
+      };
   readonly summary: string;
 }
 
 export interface ControllerTestReviewRemediationWire {
   readonly affectedTargets: readonly {
-    readonly targetTaskId: string;
+    readonly targetTaskId: WakeflowDurableId<"target-task">;
     readonly failedStepIds: readonly string[];
     readonly correctionObjective: string;
   }[];
@@ -205,23 +209,16 @@ export function normalizeControllerReviewEscalation(
   return Object.freeze({
     issue: reviewText(wire.issue, `${path}/issue`, fail),
     requirementRefs: Object.freeze(
-      wire.requirementRefs.map((reference, index) =>
+      wire.requirementRefs.map((reference) =>
         Object.freeze({
-          recordDigest: parseSha256Digest(
-            reference.recordDigest,
-            `${path}/requirementRefs/${index}/recordDigest`,
-          ),
+          recordDigest: reference.recordDigest,
           sectionAnchor: reference.sectionAnchor,
         }),
       ),
     ),
     evidence: Object.freeze(
-      wire.evidence.map((entry, index) =>
-        Object.freeze({
-          kind: entry.kind,
-          id: entry.id,
-          digest: parseSha256Digest(entry.digest, `${path}/evidence/${index}/digest`),
-        }),
+      wire.evidence.map((entry) =>
+        Object.freeze({ kind: entry.kind, id: entry.id, digest: entry.digest }),
       ),
     ),
     options: admittedOptions,
@@ -235,21 +232,13 @@ export function normalizeControllerReviewResumption(
   fail: ReviewTextFail,
 ): Readonly<ControllerReviewResumption> {
   return Object.freeze({
-    previousDecisionId: parseWakeflowDurableIdOfKind(
-      wire.previousDecisionId,
-      "target-review-decision",
-      `${path}/previousDecisionId`,
-    ),
+    previousDecisionId: wire.previousDecisionId,
     basis:
       wire.basis.kind === "condition-cleared"
         ? Object.freeze({ kind: "condition-cleared" as const })
         : Object.freeze({
             kind: "decision-recorded" as const,
-            escalationEventId: parseWakeflowDurableIdOfKind(
-              wire.basis.escalationEventId,
-              "demand-event",
-              `${path}/basis/escalationEventId`,
-            ),
+            escalationEventId: wire.basis.escalationEventId,
           }),
     summary: reviewText(wire.summary, `${path}/summary`, fail),
   });
@@ -310,11 +299,7 @@ export function normalizeControllerTestReviewEscalation(
     if (firstStep === undefined) fail("text", `${targetPath}/failedStepIds`);
     const failedStepIds: readonly [string, ...string[]] = Object.freeze([firstStep, ...otherSteps]);
     return Object.freeze({
-      targetTaskId: parseWakeflowDurableIdOfKind(
-        target.targetTaskId,
-        "target-task",
-        `${targetPath}/targetTaskId`,
-      ),
+      targetTaskId: target.targetTaskId,
       failedStepIds,
       correctionObjective: reviewText(
         target.correctionObjective,

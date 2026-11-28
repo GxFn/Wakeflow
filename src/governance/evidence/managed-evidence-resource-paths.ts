@@ -83,26 +83,35 @@ function recordAddress(id: WakeflowDurableId<"evidence">): Readonly<ManagedEvide
 
 /** 从Evidence身份派生最终记录根、Manifest与payload引用。 */
 export function managedEvidenceRecordAddress(
-  value: unknown,
+  id: WakeflowDurableId<"evidence">,
 ): Readonly<ManagedEvidenceRecordAddress> {
-  return recordAddress(evidenceId(value, "$evidenceId"));
+  return recordAddress(id);
 }
 
-export function managedEvidenceRecordRootRef(value: unknown): PortableResourcePath {
-  return managedEvidenceRecordAddress(value).recordRootRef;
+export function managedEvidenceRecordRootRef(
+  id: WakeflowDurableId<"evidence">,
+): PortableResourcePath {
+  return recordAddress(id).recordRootRef;
 }
 
-export function managedEvidenceManifestRef(value: unknown): PortableResourcePath {
-  return managedEvidenceRecordAddress(value).manifestRef;
+export function managedEvidenceManifestRef(
+  id: WakeflowDurableId<"evidence">,
+): PortableResourcePath {
+  return recordAddress(id).manifestRef;
 }
 
+/**
+ * payload 根引用。它唯一的调用方（`demand-verify-gates` 的 `evidencePayloadMismatch`）把带品牌的
+ * 身份放宽成了 `string`，所以这里仍解析一次。
+ */
 export function managedEvidencePayloadRootRef(value: unknown): PortableResourcePath {
-  return managedEvidenceRecordAddress(value).payloadRootRef;
+  return recordAddress(evidenceId(value, "$evidenceId")).payloadRootRef;
 }
 
 /** 从Evidence身份派生唯一未发布stage引用。 */
-export function managedEvidencePublicationStageRef(value: unknown): PortableResourcePath {
-  const id = evidenceId(value, "$evidenceId");
+export function managedEvidencePublicationStageRef(
+  id: WakeflowDurableId<"evidence">,
+): PortableResourcePath {
   return parsePortableResourcePath(`${MANAGED_EVIDENCE_ROOT_REF}/.${id}.wakeflow-stage`);
 }
 

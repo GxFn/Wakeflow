@@ -5,26 +5,24 @@ import type {
   WakeflowDemandAggregateState as DemandAggregateStateWire,
   CurrentDelivery as ProductCurrentDeliveryWire,
   ProductDefectRemediation as ProductDefectRemediationWire,
+  ReviewDecision as ReviewDecisionWire,
   TestAttemptState as TestAttemptStateWire,
   TestCurrentDelivery as TestCurrentDeliveryWire,
   TestObservedCurrentDelivery as TestObservedCurrentDeliveryWire,
   TestResultCurrentDelivery as TestResultCurrentDeliveryWire,
+  TestReviewDecision as TestReviewDecisionWire,
   TestReviewedCurrentDelivery as TestReviewedCurrentDeliveryWire,
 } from "../../../contracts/generated/governance/demand/demand-aggregate-state.generated.js";
 import { WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA } from "../../../contracts/generated/governance/demand/demand-aggregate-state.generated.js";
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { isEvidenceKind } from "../../../contracts/vocabulary/evidence-kinds.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
-import { parseWakeflowWindowHostBindingId } from "../../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
 import {
   deriveTargetResultCallbackId,
@@ -71,7 +69,7 @@ import {
 import { parseRequirementLineageReference } from "../../ledger/requirement-lineage.js";
 
 /**
- * Wakeflow Governance / Demand Model / Aggregate Wire：聚合状态的准入：wire Schema 校验之后逐字段归一——标识、摘要、每个目标按阶段要带的事实、补充包与续接、整份状态的摘要。别的模块只经 `parseDemandAggregateState` 拿到状态。
+ * Wakeflow Governance / Demand Model / Aggregate Wire：聚合状态的准入：wire Schema 校验之后逐字段归一——每个目标按阶段要带的事实、补充包与续接、整份状态的摘要。标识与摘要由同一次 Schema 运行证明，生成类型已带品牌，这里不再重解析（open-items L22）。别的模块只经 `parseDemandAggregateState` 拿到状态。
  *
  * 从 `demand-aggregate-state.ts` 按关注点分出来的一段（open-items L5，gate-log §13.255）；对外的入口仍是那个
  * 文件，它只转出别处在用的公开名字。
@@ -88,26 +86,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AGGREGATE_
 /** 一个测试目标的尝试上限，对应 test-execution-attempt Schema 的序号最大值。 */
 export const TEST_ATTEMPT_LIMIT = 10;
 
-function parseId<
-  Kind extends
-    | "demand"
-    | "demand-event"
-    | "target-task"
-    | "task-package"
-    | "repository"
-    | "window"
-    | "target-delivery"
-    | "target-result"
-    | "target-review-decision"
-    | "product-defect-remediation"
-    | "demand-event-commit"
-    | "evidence"
-    | "test-attempt"
-    | "work-claim",
->(value: unknown, kind: Kind, path: string): WakeflowDurableId<Kind> {
-  return parseWakeflowDurableIdOfKind(value, kind, path);
-}
-
 function parseCurrentDeliveryBase(
   value:
     | ProductCurrentDeliveryWire
@@ -117,7 +95,6 @@ function parseCurrentDeliveryBase(
     | TestReviewedCurrentDeliveryWire,
   path: string,
 ): Readonly<DemandCurrentDeliveryBase> {
-  const bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
   if (
     !Number.isSafeInteger(value.generation) ||
     value.generation < 1 ||
@@ -129,15 +106,15 @@ function parseCurrentDeliveryBase(
     fail("relation", `${path}/fence/streamRevision`);
   }
   return Object.freeze({
-    deliveryId: parseId(value.deliveryId, "target-delivery", `${path}/deliveryId`),
-    envelopeDigest: parseDigest(value.envelopeDigest, `${path}/envelopeDigest`),
-    promptDigest: parseDigest(value.promptDigest, `${path}/promptDigest`),
+    deliveryId: value.deliveryId,
+    envelopeDigest: value.envelopeDigest,
+    promptDigest: value.promptDigest,
     generation: value.generation,
     hostId: value.hostId,
-    bindingId,
+    bindingId: value.bindingId,
     fence: Object.freeze({
-      claimId: parseId(value.fence.claimId, "work-claim", `${path}/fence/claimId`),
-      claimDigest: parseDigest(value.fence.claimDigest, `${path}/fence/claimDigest`),
+      claimId: value.fence.claimId,
+      claimDigest: value.fence.claimDigest,
       streamRevision: value.fence.streamRevision,
     }),
   });
@@ -159,7 +136,7 @@ function parseDeliveryOutcomeSummary(
     fail("relation", `${path}/claimHandling`);
   }
   return Object.freeze({
-    outcomeDigest: parseDigest(value.outcomeDigest, `${path}/outcomeDigest`),
+    outcomeDigest: value.outcomeDigest,
     disposition: value.disposition,
     evidenceKind: value.evidenceKind,
     readbackStatus: value.readbackStatus,
@@ -175,10 +152,10 @@ function parseTargetResultSummary(
   const reportedAt = parseUtcInstant(value.reportedAt, `${path}/reportedAt`);
   // reportedAt只保留Report来源时钟的审计事实；Event流修订、当前状态摘要和
   // TargetResult对Host Effect的精确引用共同建立因果关系，不比较跨来源墙钟。
-  const targetResultId = parseId(value.targetResultId, "target-result", `${path}/targetResultId`);
+  const { targetResultId } = value;
   return Object.freeze({
     targetResultId,
-    resultDigest: parseDigest(value.resultDigest, `${path}/resultDigest`),
+    resultDigest: value.resultDigest,
     outcome: value.outcome,
     reportedAt,
     claimHandling: "release-authorized" as const,
@@ -192,8 +169,7 @@ function parseCallbackSummary(
   path: string,
 ): Readonly<DemandTargetResultCallbackSummary> {
   const issuedAt = parseUtcInstant(value.issuedAt, `${path}/issuedAt`);
-  const bindingId = parseWakeflowWindowHostBindingId(value.bindingId, `${path}/bindingId`);
-  const callbackId = parseId(value.callbackId, "target-delivery", `${path}/callbackId`);
+  const { callbackId } = value;
   if (
     callbackId !== deriveTargetResultCallbackId(targetResultId) ||
     !Number.isSafeInteger(value.generation) ||
@@ -205,40 +181,30 @@ function parseCallbackSummary(
   return Object.freeze({
     callbackId,
     generation: value.generation,
-    promptDigest: parseDigest(value.promptDigest, `${path}/promptDigest`),
+    promptDigest: value.promptDigest,
     issuedAt,
-    controllerWindowId: parseId(value.controllerWindowId, "window", `${path}/controllerWindowId`),
-    bindingId,
+    controllerWindowId: value.controllerWindowId,
+    bindingId: value.bindingId,
   });
 }
 
 /** 实现与测试审查决定摘要形状相同，只有 decision 的取值域不同。 */
-function parseReviewDecisionSummary<Decision extends string>(
-  value: {
-    readonly targetReviewDecisionId: string;
-    readonly decisionDigest: string;
-    readonly decision: Decision;
-    readonly controllerWindowId: string;
-    readonly decidedAt: string;
-  },
+function parseReviewDecisionSummary<Wire extends ReviewDecisionWire | TestReviewDecisionWire>(
+  value: Readonly<Wire>,
   path: string,
 ): Readonly<{
   targetReviewDecisionId: WakeflowDurableId<"target-review-decision">;
   decisionDigest: Sha256Digest;
-  decision: Decision;
+  decision: Wire["decision"];
   controllerWindowId: WakeflowDurableId<"window">;
   decidedAt: UtcInstant;
 }> {
   const decidedAt = parseUtcInstant(value.decidedAt, `${path}/decidedAt`);
   return Object.freeze({
-    targetReviewDecisionId: parseId(
-      value.targetReviewDecisionId,
-      "target-review-decision",
-      `${path}/targetReviewDecisionId`,
-    ),
-    decisionDigest: parseDigest(value.decisionDigest, `${path}/decisionDigest`),
+    targetReviewDecisionId: value.targetReviewDecisionId,
+    decisionDigest: value.decisionDigest,
     decision: value.decision,
-    controllerWindowId: parseId(value.controllerWindowId, "window", `${path}/controllerWindowId`),
+    controllerWindowId: value.controllerWindowId,
     decidedAt,
   });
 }
@@ -338,10 +304,6 @@ function parseAcceptanceAnchorIds(values: readonly string[], path: string): read
   return Object.freeze([...values]);
 }
 
-function parseDigest(value: unknown, path: string): Sha256Digest {
-  return parseSha256Digest(value, path);
-}
-
 export function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -356,7 +318,7 @@ function parseManagedEvidenceSummaries(
     const value = values[index];
     if (value === undefined) fail("schema", `${base}/managedEvidence/${index}`);
     const path = `${base}/managedEvidence/${index}`;
-    const evidenceId = parseId(value.evidenceId, "evidence", `${path}/evidenceId`);
+    const { evidenceId } = value;
     if (previousEvidenceId !== undefined && compareText(previousEvidenceId, evidenceId) >= 0) {
       fail("relation", path);
     }
@@ -366,11 +328,8 @@ function parseManagedEvidenceSummaries(
       Object.freeze({
         evidenceId,
         kind: value.kind,
-        manifestDigest: parseDigest(value.manifestDigest, `${path}/manifestDigest`),
-        payloadArtifactDigest: parseDigest(
-          value.payloadArtifactDigest,
-          `${path}/payloadArtifactDigest`,
-        ),
+        manifestDigest: value.manifestDigest,
+        payloadArtifactDigest: value.payloadArtifactDigest,
       }),
     );
   }
@@ -380,48 +339,21 @@ function parseManagedEvidenceSummaries(
 /** 待消费的复测记录只引用聚合内的历史 test 目标、其审查决定与缺陷修复授权。 */
 function parsePendingTestRetest(
   value: NonNullable<DemandAggregateStateWire["pendingTestRetest"]>,
-  base: string,
 ): Readonly<DemandPendingTestRetest> {
-  const path = `${base}/pendingTestRetest`;
   return Object.freeze({
     kind: "product-defect-retest" as const,
     previousTestTarget: Object.freeze({
-      targetTaskId: parseId(
-        value.previousTestTarget.targetTaskId,
-        "target-task",
-        `${path}/previousTestTarget/targetTaskId`,
-      ),
-      taskPackageId: parseId(
-        value.previousTestTarget.taskPackageId,
-        "task-package",
-        `${path}/previousTestTarget/taskPackageId`,
-      ),
-      taskPackageDigest: parseDigest(
-        value.previousTestTarget.taskPackageDigest,
-        `${path}/previousTestTarget/taskPackageDigest`,
-      ),
+      targetTaskId: value.previousTestTarget.targetTaskId,
+      taskPackageId: value.previousTestTarget.taskPackageId,
+      taskPackageDigest: value.previousTestTarget.taskPackageDigest,
     }),
     testReviewDecision: Object.freeze({
-      targetReviewDecisionId: parseId(
-        value.testReviewDecision.targetReviewDecisionId,
-        "target-review-decision",
-        `${path}/testReviewDecision/targetReviewDecisionId`,
-      ),
-      decisionDigest: parseDigest(
-        value.testReviewDecision.decisionDigest,
-        `${path}/testReviewDecision/decisionDigest`,
-      ),
+      targetReviewDecisionId: value.testReviewDecision.targetReviewDecisionId,
+      decisionDigest: value.testReviewDecision.decisionDigest,
     }),
     productDefectRemediation: Object.freeze({
-      productDefectRemediationId: parseId(
-        value.productDefectRemediation.productDefectRemediationId,
-        "product-defect-remediation",
-        `${path}/productDefectRemediation/productDefectRemediationId`,
-      ),
-      authorizationDigest: parseDigest(
-        value.productDefectRemediation.authorizationDigest,
-        `${path}/productDefectRemediation/authorizationDigest`,
-      ),
+      productDefectRemediationId: value.productDefectRemediation.productDefectRemediationId,
+      authorizationDigest: value.productDefectRemediation.authorizationDigest,
     }),
   });
 }
@@ -460,21 +392,10 @@ function parseProductDefectRemediationSummary(
     fail("relation", path);
   }
   return Object.freeze({
-    productDefectRemediationId: parseId(
-      value.productDefectRemediationId,
-      "product-defect-remediation",
-      `${path}/productDefectRemediationId`,
-    ),
-    authorizationDigest: parseDigest(value.authorizationDigest, `${path}/authorizationDigest`),
-    testReviewDecisionId: parseId(
-      value.testReviewDecisionId,
-      "target-review-decision",
-      `${path}/testReviewDecisionId`,
-    ),
-    testReviewDecisionDigest: parseDigest(
-      value.testReviewDecisionDigest,
-      `${path}/testReviewDecisionDigest`,
-    ),
+    productDefectRemediationId: value.productDefectRemediationId,
+    authorizationDigest: value.authorizationDigest,
+    testReviewDecisionId: value.testReviewDecisionId,
+    testReviewDecisionDigest: value.testReviewDecisionDigest,
     failedStepIds,
     correctionObjective: value.correctionObjective,
     authorizedAt,
@@ -492,7 +413,7 @@ function parseTestCurrentDelivery(
 ): Readonly<DemandTestCurrentDeliveryBase> {
   return Object.freeze({
     ...parseCurrentDeliveryBase(value, path),
-    testAttemptId: parseId(value.testAttemptId, "test-attempt", `${path}/testAttemptId`),
+    testAttemptId: value.testAttemptId,
   });
 }
 
@@ -505,12 +426,8 @@ function parseTestAttemptState(
   return Object.freeze({
     attempt,
     delivery: Object.freeze({
-      deliveryId: parseId(
-        value.delivery.deliveryId,
-        "target-delivery",
-        `${path}/delivery/deliveryId`,
-      ),
-      envelopeDigest: parseDigest(value.delivery.envelopeDigest, `${path}/delivery/envelopeDigest`),
+      deliveryId: value.delivery.deliveryId,
+      envelopeDigest: value.delivery.envelopeDigest,
       preparedAt,
     }),
   });
@@ -956,7 +873,7 @@ function parseProductTargetTask(
   ) {
     fail("schema", path);
   }
-  const repositoryId = parseId(value.repositoryId, "repository", `${path}/repositoryId`);
+  const { repositoryId } = value;
   // 一个仓库同时只能有一个未接受且未被替代的实现目标；已接受与被替代的目标是历史。
   if (value.phase !== "accepted" && value.phase !== "superseded") {
     if (repositoryIds.has(repositoryId)) fail("relation", path);
@@ -977,11 +894,7 @@ function parseProductTargetTask(
     if (value.supersededByTargetTaskId === undefined) {
       fail("schema", `${path}/supersededByTargetTaskId`);
     }
-    const supersededByTargetTaskId = parseId(
-      value.supersededByTargetTaskId,
-      "target-task",
-      `${path}/supersededByTargetTaskId`,
-    );
+    const { supersededByTargetTaskId } = value;
     if (supersededByTargetTaskId === common.targetTaskId) fail("relation", path);
     return Object.freeze({
       ...base,
@@ -1008,8 +921,7 @@ function parseTargetTasks(
     const value = values[index];
     if (value === undefined) fail("schema", `${base}/targetTasks/${index}`);
     const path = `${base}/targetTasks/${index}`;
-    const targetTaskId = parseId(value.targetTaskId, "target-task", `${path}/targetTaskId`);
-    const taskPackageId = parseId(value.taskPackageId, "task-package", `${path}/taskPackageId`);
+    const { targetTaskId, taskPackageId } = value;
     if (
       (previousTargetTaskId !== undefined &&
         compareText(previousTargetTaskId, targetTaskId) >= 0) ||
@@ -1022,8 +934,8 @@ function parseTargetTasks(
     const common = {
       targetTaskId,
       taskPackageId,
-      taskPackageDigest: parseDigest(value.taskPackageDigest, `${path}/taskPackageDigest`),
-      windowId: parseId(value.windowId, "window", `${path}/windowId`),
+      taskPackageDigest: value.taskPackageDigest,
+      windowId: value.windowId,
     };
     // 每个当前投递的围栏声明在整个状态里唯一：同一声明不能同时服务两个目标。
     const registerClaim = (delivery: Readonly<DemandCurrentDeliveryBase>) => {
@@ -1119,7 +1031,7 @@ function normalizeState(
   const pendingTestRetest =
     wire.pendingTestRetest === undefined
       ? undefined
-      : parsePendingTestRetest(wire.pendingTestRetest, base);
+      : parsePendingTestRetest(wire.pendingTestRetest);
   const awaitingDecision =
     wire.awaitingDecision === undefined
       ? undefined
@@ -1134,8 +1046,8 @@ function normalizeState(
   return Object.freeze({
     artifactKind: DEMAND_AGGREGATE_STATE_ARTIFACT_KIND,
     schemaVersion: DEMAND_AGGREGATE_STATE_SCHEMA_VERSION,
-    demandId: parseId(wire.demandId, "demand", `${base}/demandId`),
-    authorityDigest: parseDigest(wire.authorityDigest, `${base}/authorityDigest`),
+    demandId: wire.demandId,
+    authorityDigest: wire.authorityDigest,
     lifecycle: wire.lifecycle,
     targetTasks,
     ...(managedEvidence === undefined ? {} : { managedEvidence }),
@@ -1180,14 +1092,8 @@ function parseAwaitingDecision(
 ): Readonly<DemandAwaitingDecision> {
   const path = `${base}/awaitingDecision`;
   if (lifecycle !== "active") fail("relation", path);
-  const escalationEventId = parseId(
-    value.escalationEventId,
-    "demand-event",
-    `${path}/escalationEventId`,
-  );
-  parseId(value.source.targetTaskId, "target-task", `${path}/source/targetTaskId`);
   return Object.freeze({
-    escalationEventId,
+    escalationEventId: value.escalationEventId,
     issue: value.issue,
     source: Object.freeze({ ...value.source }),
   });
@@ -1213,18 +1119,12 @@ function parseContinuationState(
     fail("relation", `${path}/historicalTestTargetIds`);
   }
   return Object.freeze({
-    eventId: parseId(value.eventId, "demand-event", `${path}/eventId`),
+    eventId: value.eventId,
     kind: value.kind,
     planningRequired: value.planningRequired,
     ...(historical === undefined
       ? {}
-      : {
-          historicalTestTargetIds: Object.freeze(
-            historical.map((targetTaskId, index) =>
-              parseId(targetTaskId, "target-task", `${path}/historicalTestTargetIds/${index}`),
-            ),
-          ),
-        }),
+      : { historicalTestTargetIds: Object.freeze([...historical]) }),
   });
 }
 

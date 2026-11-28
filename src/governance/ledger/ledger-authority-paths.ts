@@ -1,7 +1,4 @@
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import {
   type PortableResourcePath,
   parsePortableResourcePath,
@@ -27,8 +24,7 @@ export const LEDGER_AUTHORITY_FAMILY: LedgerAuthorityFamily = "requirement";
 export function requirementRootRef(
   requirementId: WakeflowDurableId<"requirement">,
 ): PortableResourcePath {
-  const id = parseWakeflowDurableIdOfKind(requirementId, "requirement", "$requirementId");
-  return parsePortableResourcePath(`${LEDGER_REQUIREMENTS_ROOT_REF}/${id}`);
+  return parsePortableResourcePath(`${LEDGER_REQUIREMENTS_ROOT_REF}/${requirementId}`);
 }
 
 export function ledgerAuthorityRootRef(

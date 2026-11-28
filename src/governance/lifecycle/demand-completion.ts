@@ -2,12 +2,9 @@ import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generate
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_DEMAND_COMPLETION_SCHEMA } from "../../contracts/generated/governance/lifecycle/demand-completion.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { parseSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
@@ -99,18 +96,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_COMPLETION
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
 
-function id<Kind extends "program" | "demand" | "window" | "demand-event">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  return parseWakeflowDurableIdOfKind(value, kind, path);
-}
-
-function digest(value: unknown, path: string): Sha256Digest {
-  return parseSha256Digest(value, path);
-}
-
 function completionBasis(
   value: Omit<DemandCompletion, "completionDigest">,
 ): Omit<DemandCompletion, "completionDigest"> {
@@ -167,42 +152,29 @@ export function parseDemandCompletion(value: unknown): Readonly<DemandCompletion
   const basis = completionBasis({
     kind: COMPLETION_KIND,
     schemaVersion: COMPLETION_SCHEMA_VERSION,
-    programId: id(wire.programId, "program", "$/programId"),
-    demandId: id(wire.demandId, "demand", "$/demandId"),
-    controllerWindowId: id(wire.controllerWindowId, "window", "$/controllerWindowId"),
-    authorityDigest: digest(wire.authorityDigest, "$/authorityDigest"),
+    programId: wire.programId,
+    demandId: wire.demandId,
+    controllerWindowId: wire.controllerWindowId,
+    authorityDigest: wire.authorityDigest,
     testingMode: wire.testingMode,
-    postAcceptanceRouteDigest: digest(
-      wire.postAcceptanceRouteDigest,
-      "$/postAcceptanceRouteDigest",
-    ),
-    reviewSnapshotDigest: digest(wire.reviewSnapshotDigest, "$/reviewSnapshotDigest"),
+    postAcceptanceRouteDigest: wire.postAcceptanceRouteDigest,
+    reviewSnapshotDigest: wire.reviewSnapshotDigest,
     observedState: Object.freeze({
       streamRevision: wire.observedState.streamRevision,
-      stateDigest: digest(wire.observedState.stateDigest, "$/observedState/stateDigest"),
-      lastEventId: id(
-        wire.observedState.lastEventId,
-        "demand-event",
-        "$/observedState/lastEventId",
-      ),
-      lastEventDigest: digest(
-        wire.observedState.lastEventDigest,
-        "$/observedState/lastEventDigest",
-      ),
+      stateDigest: wire.observedState.stateDigest,
+      lastEventId: wire.observedState.lastEventId,
+      lastEventDigest: wire.observedState.lastEventDigest,
     }),
     packageSource: Object.freeze({
       requirementId: lineage.requirementId,
       recordRef: lineage.recordRef,
       recordDigest: lineage.recordDigest,
       claimStateRevision: wire.packageSource.claimStateRevision,
-      claimStateDigest: digest(
-        wire.packageSource.claimStateDigest,
-        "$/packageSource/claimStateDigest",
-      ),
+      claimStateDigest: wire.packageSource.claimStateDigest,
     }),
     completedAt,
   });
-  const completionDigest = digest(wire.completionDigest, "$/completionDigest");
+  const completionDigest = wire.completionDigest;
   if (computeCanonicalJsonSha256Digest(basis) !== completionDigest) {
     fail("digest", "$/completionDigest");
   }

@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { type Sha256Digest, Sha256Error } from "../../src/foundation/crypto/sha256.js";
+import { parseSha256Digest } from "../../src/foundation/crypto/sha256.js";
 import { parseDurableAtomicFileStageFileName } from "../../src/foundation/filesystem/durable-atomic-file-stage-address.js";
 import { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../src/foundation/node/abort-signal.js";
@@ -74,7 +74,7 @@ test("hook 观察记录：确定性标识、私有文件、按事件与会话有
     cwd: `${workspace}/product`,
     recordedAt: AT(5),
     turnId: "turn-1",
-    lastAssistantMessageDigest: `sha256:${"a".repeat(64)}` as Sha256Digest,
+    lastAssistantMessageDigest: parseSha256Digest(`sha256:${"a".repeat(64)}`, "$fixture"),
   });
   await writeHostHookObservation(root, {
     hostId: "claude-code",
@@ -132,7 +132,6 @@ test("hook 观察记录拒绝越界输入与同名不同内容", async (t) => {
     [{ cwd: "relative/path" }, "hook-cwd"],
     [{ event: "unknown" }, "hook-event"],
     [{ hostId: "vim" }, "host-id"],
-    [{ promptDigest: "md5:abc" }, "digest-format"],
   ] as const) {
     throws(
       () =>
@@ -144,10 +143,7 @@ test("hook 观察记录拒绝越界输入与同名不同内容", async (t) => {
           recordedAt: AT(0),
           ...(patch as object),
         }),
-      (error: unknown) =>
-        reason === "digest-format"
-          ? error instanceof Sha256Error && error.reason === reason
-          : isWakeflowError(error) && error.reason === reason,
+      (error: unknown) => isWakeflowError(error) && error.reason === reason,
     );
   }
   const written = await writeHostHookObservation(root, {
@@ -425,7 +421,7 @@ test("1.4.2 及之前按记录标识分过片的记录照旧读得到；重试�
 
 test("制品 manifest 摘要是后加的可选键：旧记录没有它读成 null，新记录原样往返（§13.127）", async (t) => {
   const { root, path: workspace } = await fixture(t);
-  const artifact = `sha256:${"c".repeat(64)}` as Sha256Digest;
+  const artifact = parseSha256Digest(`sha256:${"c".repeat(64)}`, "$fixture");
   const written = await writeHostHookObservation(
     root,
     observation(workspace, "2026-09-18T12:00:00.000Z" as UtcInstant, {

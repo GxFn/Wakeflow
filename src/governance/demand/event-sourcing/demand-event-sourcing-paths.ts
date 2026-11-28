@@ -127,17 +127,12 @@ export function demandEventAppendCandidateRef(
   ownerToken: string,
 ): PortableResourcePath {
   const admittedSequence = parseDemandEventCommitSequence(sequence);
-  const admittedCommitId = parseWakeflowDurableIdOfKind(
-    commitId,
-    "demand-event-commit",
-    "$commitId",
-  );
   const owner = parseAppendOwnerToken(ownerToken);
   return parsePortableResourcePath(
     `${DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF}/${String(admittedSequence).padStart(
       16,
       "0",
-    )}__${admittedCommitId}__${owner.token}.json`,
+    )}__${commitId}__${owner.token}.json`,
   );
 }
 

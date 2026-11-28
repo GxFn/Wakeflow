@@ -1,5 +1,8 @@
 import { readWakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
@@ -39,7 +42,7 @@ import { parseDemandIdentityDocument } from "./model/demand-identity.js";
  */
 export interface DemandRuntimeRecoveryPlan {
   readonly demands: readonly Readonly<{
-    demandId: string;
+    demandId: WakeflowDurableId<"demand">;
     candidateCount: number;
     stageResidueCount: number;
     digest: Sha256Digest;
@@ -137,7 +140,7 @@ async function readRecoveryIdentity(
 async function planDemandRecovery(
   workspaceRoot: RootedDirectory,
   root: RootedDirectory,
-  demandId: string,
+  demandId: WakeflowDurableId<"demand">,
   config: RecoveryConfig,
   options: Readonly<{ readonly signal?: AbortSignal }>,
 ): Promise<Readonly<{
@@ -260,10 +263,14 @@ export async function applyDemandRuntimeRecovery(
     fail("precondition-failed", "recovery-plan-drift", "$planDigest");
   }
   const recovered: Array<
-    Readonly<{ demandId: string; retiredCount: number; stageResidueRetiredCount: number }>
+    Readonly<{
+      demandId: WakeflowDurableId<"demand">;
+      retiredCount: number;
+      stageResidueRetiredCount: number;
+    }>
   > = [];
   for (const demand of expected.demands) {
-    const demandId = parseWakeflowDurableIdOfKind(demand.demandId, "demand");
+    const { demandId } = demand;
     // 与发布服务同一把 Demand 发布锁（ADR-0033）：逐个 Demand 拿、做完就放。
     await withWorkspaceLock(
       workspaceRoot,

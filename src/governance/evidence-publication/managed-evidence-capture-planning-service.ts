@@ -2,7 +2,6 @@ import pLimit from "p-limit";
 
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
-import { isEvidenceKind } from "../../contracts/vocabulary/evidence-kinds.js";
 import {
   inspectLoadedArtifactTree,
   type LoadedArtifactTreeIdentity,
@@ -75,6 +74,7 @@ import {
   type ManagedEvidenceSource,
   type ManagedEvidenceSourceSelection,
   ManagedEvidenceSourceSelectionError,
+  type ManagedEvidenceSourceSelectionInput,
   managedEvidenceSourceKey,
   parseManagedEvidenceSourceSelection,
 } from "../evidence/managed-evidence-source-selection.js";
@@ -159,19 +159,16 @@ const fail: Fail<ManagedEvidenceCapturePlanningServiceErrorReason> = failWith(
 /**
  * 选择里 kind 与来源种类不配（例如文件来源配 `transcript`）单独报 `kind`，与观察到的 hook 记录
  * 不带 transcript 同一原因，调用方据此改 kind 而不是猜整份选择（gate-log §13.134，收 §13.133 G12）。
- * 闭集之外的 kind 不是"不配"而是选择本身坏了，仍报 `input`：解析器对两者都给 `kind`，
- * 但只有在选择已通过普通记录准入之后才会走到 kind 检查，所以这里读 `kind` 字段是安全的。
- * 选择解析是纯计算：它下面任何值解析的失败都是 `input`。
+ * 闭集之外的 kind 由请求 Schema 拒绝（选择的类型带着闭集），所以解析器的 `kind` 只剩"不配"一种。
+ * 选择解析是纯计算：它下面任何别的值解析的失败都是 `input`。
  */
-function parseSelection(value: unknown): Readonly<ManagedEvidenceSourceSelection> {
+function parseSelection(
+  value: ManagedEvidenceSourceSelectionInput,
+): Readonly<ManagedEvidenceSourceSelection> {
   try {
     return parseManagedEvidenceSourceSelection(value);
   } catch (error: unknown) {
-    if (
-      error instanceof ManagedEvidenceSourceSelectionError &&
-      error.reason === "kind" &&
-      isEvidenceKind((value as { readonly kind?: unknown }).kind)
-    ) {
+    if (error instanceof ManagedEvidenceSourceSelectionError && error.reason === "kind") {
       fail("kind", "$selection", error);
     }
     if (error instanceof ModuleError) fail("input", "$selection", error);
@@ -785,11 +782,12 @@ export class ManagedEvidenceCapturePlanningService {
    */
   async preview(
     demandId: WakeflowDurableId<"demand">,
-    selectionValue: unknown,
+    selectionValue: ManagedEvidenceSourceSelectionInput,
     options: ManagedEvidenceCapturePlanningOptions = {},
   ): Promise<ManagedEvidenceCapturePreview> {
     throwIfAborted(options.signal);
-    // 选择是请求里的原始子对象（Schema 表达不了来源种类与 kind 的关系），在这里解析一次。
+    // 选择是请求里经 Schema 运行的子对象（标识与摘要已带品牌）；Schema 表达不了来源种类与 kind 的关系、
+    // 保留段与 URL 规则，在这里解析一次。
     const selection = parseSelection(selectionValue);
     let context: Readonly<DemandOperationAuthorityContext> | undefined;
     let result: ManagedEvidenceCapturePreview | undefined;

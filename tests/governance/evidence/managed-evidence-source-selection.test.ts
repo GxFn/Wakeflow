@@ -1,7 +1,11 @@
 import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
+import { parseUuidV4 } from "../../../src/foundation/identity/uuid-v4.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   assertManagedEvidenceKindMatchesSource,
   ManagedEvidenceSourceSelectionError,
@@ -12,21 +16,33 @@ import {
   parseManagedEvidenceSourceSelection,
 } from "../../../src/governance/evidence/managed-evidence-source-selection.js";
 
-const REPOSITORY_ID = "repository_22222222-2222-4222-8222-222222222222";
-const SURFACE_ID = "surface_33333333-3333-4333-8333-333333333333";
-const RECORD_ID = "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f";
-const DIGEST = `sha256:${"a".repeat(64)}`;
+/**
+ * 0 级（纯）：选择与来源投影的输入是 Schema 运行过的值（记录证据请求的 `selection`、Manifest 的 `source`）：标识与摘要
+ * 带品牌，字段集合与枚举由 Schema 证明。这里测的是 Schema 表达不了的规则：种类与来源的关系、保留段、
+ * 路径与 URL、提交号，以及普通记录准入（accessor、Proxy）。
+ */
+
+const REPOSITORY_ID = parseWakeflowDurableIdOfKind(
+  "repository_22222222-2222-4222-8222-222222222222",
+  "repository",
+);
+const SURFACE_ID = parseWakeflowDurableIdOfKind(
+  "surface_33333333-3333-4333-8333-333333333333",
+  "surface",
+);
+const RECORD_ID = parseUuidV4("0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f");
+const DIGEST = parseSha256Digest(`sha256:${"a".repeat(64)}`);
 
 function selection() {
   return {
-    kind: "test-output",
+    kind: "test-output" as const,
     source: {
-      kind: "managed-path",
-      root: { kind: "repository", repositoryId: REPOSITORY_ID },
+      kind: "managed-path" as const,
+      root: { kind: "repository" as const, repositoryId: REPOSITORY_ID },
       path: "artifacts/test-run",
-      resourceType: "tree",
+      resourceType: "tree" as const,
     },
-    contentReview: "controller-confirmed",
+    contentReview: "controller-confirmed" as const,
   };
 }
 
@@ -45,7 +61,7 @@ function expectSelectionError(
   );
 }
 
-/** 值解析器（普通记录、身份、路径）拒绝的输入：错误原样上抛，位置是选择里的那个字段。 */
+/** 值解析器（普通记录、路径）拒绝的输入：错误原样上抛，位置是选择里的那个字段。 */
 function expectRejectedAt(action: () => unknown, path: string): void {
   throws(action, (error: unknown) => error instanceof ModuleError && error.path === path);
 }
@@ -109,21 +125,6 @@ test("Manifest 来源投影：observation 带脱敏字段，link 的摘要必须
   });
   equal(projected.kind, "observation");
   if (projected.kind === "observation") equal(projected.transcript, "present");
-  expectSelectionError(
-    () =>
-      parseManagedEvidenceSourceDescriptor({
-        kind: "observation",
-        hostId: "codex",
-        recordId: RECORD_ID,
-      }),
-    "record",
-    "$/source",
-  );
-  expectSelectionError(
-    () => parseManagedEvidenceSourceDescriptor({ kind: "link", url: "https://example.com/x" }),
-    "source",
-    "$/source",
-  );
   deepEqual(
     parseManagedEvidenceSourceDescriptor({
       kind: "link",
@@ -157,24 +158,19 @@ test("种类与来源绑定：transcript 只接引用带 transcript 的记录，
         hostId: "codex",
         recordId: RECORD_ID,
         event: "stop",
-        recordedAt: "2026-09-10T08:00:00.000Z" as never,
+        recordedAt: parseUtcInstant("2026-09-10T08:00:00.000Z"),
         turnId: null,
         promptDigest: null,
         lastAssistantMessageDigest: null,
         transcript: "absent",
-        recordDigest: DIGEST as never,
+        recordDigest: DIGEST,
       }),
-    "kind",
-    "$/kind",
-  );
-  expectSelectionError(
-    () => parseManagedEvidenceSourceSelection({ ...selection(), kind: "screenshot" }),
     "kind",
     "$/kind",
   );
 });
 
-test("来源拒绝物理路径、保留段、坏标识、带凭证的 URL 与非法提交对象", () => {
+test("来源拒绝物理路径、保留段、带凭证的 URL 与非法提交对象", () => {
   expectRejectedAt(
     () =>
       parseManagedEvidenceSourceSelection({
@@ -191,35 +187,6 @@ test("来源拒绝物理路径、保留段、坏标识、带凭证的 URL 与非
       }),
     "path",
     "$/source/path",
-  );
-  expectSelectionError(
-    () =>
-      parseManagedEvidenceSourceSelection({
-        ...selection(),
-        source: { ...selection().source, expectedDigest: DIGEST },
-      }),
-    "source",
-    "$/source",
-  );
-  expectRejectedAt(
-    () =>
-      parseManagedEvidenceSourceSelection({
-        ...selection(),
-        source: {
-          ...selection().source,
-          root: { kind: "repository", repositoryId: `surface_${SURFACE_ID.split("_")[1]}` },
-        },
-      }),
-    "$/source/root/repositoryId",
-  );
-  expectSelectionError(
-    () =>
-      parseManagedEvidenceSourceSelection({
-        ...selection(),
-        source: { kind: "https", url: "https://example.com/result" },
-      }),
-    "source",
-    "$/source/kind",
   );
   for (const url of [
     "http://example.com/x",
@@ -240,25 +207,10 @@ test("来源拒绝物理路径、保留段、坏标识、带凭证的 URL 与非
     "commit",
     "$/source/commitOid",
   );
-  expectSelectionError(
-    () =>
-      parseManagedEvidenceSourceSelection({
-        kind: "hook-observation",
-        source: { kind: "observation", hostId: "tmux", recordId: RECORD_ID },
-        contentReview: "reject",
-      }),
-    "source",
-    "$/source/hostId",
-  );
-  expectSelectionError(
-    () => parseManagedEvidenceSourceSelection({ ...selection(), contentReview: "allow" }),
-    "content-review",
-    "$/contentReview",
-  );
 });
 
 test("证据选择不执行 accessor 或 Proxy trap", () => {
-  const accessor = Object.defineProperty({}, "source", {
+  const accessor = Object.defineProperty(selection(), "source", {
     enumerable: true,
     get() {
       throw new Error("must not execute");

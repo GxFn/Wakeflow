@@ -261,14 +261,7 @@ export async function loadManagedEvidenceRecord(
   options: LoadManagedEvidenceRecordOptions = {},
 ): Promise<Readonly<LoadedManagedEvidenceRecord>> {
   throwIfAborted(options.signal);
-  let address: ReturnType<typeof managedEvidenceRecordAddress>;
-  try {
-    address = managedEvidenceRecordAddress(evidenceId);
-  } catch (error: unknown) {
-    // 纯计算：地址或它下面任何身份解析的失败都是同一个输入错误。
-    if (error instanceof ModuleError) fail("input", "$evidenceId", error);
-    throw error;
-  }
+  const address = managedEvidenceRecordAddress(evidenceId);
   const before = await readRecordRoot(
     rootValue,
     address.recordRootRef,

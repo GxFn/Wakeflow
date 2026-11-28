@@ -34,7 +34,11 @@ import {
   renderWriteGuardDenial,
   WAKEFLOW_WRITE_GUARD_MARKER,
 } from "../../src/entrypoints/wakeflow-hook-write-guard.js";
-import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
+import {
+  computeSha256Digest,
+  parseSha256Digest,
+  type Sha256Digest,
+} from "../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import { encodeUtf8 } from "../../src/foundation/text/utf8.js";
 import { computeDeliveryPromptDigest } from "../../src/governance/delivery/delivery-envelope.js";
@@ -159,7 +163,7 @@ function argvFor(host: string): readonly string[] {
 interface ObserveOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly argv?: readonly string[];
-  readonly artifactManifestDigest?: string;
+  readonly artifactManifestDigest?: Sha256Digest;
   readonly artifactVersion?: string;
   readonly projectWindowState?: HookObserverWindowStateProjector;
 }
@@ -176,7 +180,7 @@ function observe(
     clock: () => new Date(FIXED_INSTANT),
     ...(options.artifactManifestDigest === undefined
       ? {}
-      : { artifactManifestDigest: options.artifactManifestDigest as never }),
+      : { artifactManifestDigest: options.artifactManifestDigest }),
     ...(options.artifactVersion === undefined ? {} : { artifactVersion: options.artifactVersion }),
     ...(options.projectWindowState === undefined
       ? {}
@@ -1278,7 +1282,7 @@ test("launcher 交来的制品 manifest 摘要与版本原样进记录，没交�
   const host: HostId = "claude-code";
   const sessionId = SESSION_IDS[host];
   writeBinding(fixture.workspace, host, sessionId);
-  const artifact = `sha256:${"f".repeat(64)}`;
+  const artifact = parseSha256Digest(`sha256:${"f".repeat(64)}`, "$fixture");
   const started = await observe(
     host,
     hookPayload("SessionStart", sessionId, fixture.workspace, fixture.transcriptPath, {}),

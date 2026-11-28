@@ -19,10 +19,7 @@ import { ownedByAnotherUser, requireCurrentUserId } from "../../foundation/node/
 import { inspectActiveLayout } from "../../kernel/active-layout.js";
 import { WakeflowError } from "../../kernel/error.js";
 import { isWorkspaceLockFileName, isWorkspaceLockHeld } from "../../kernel/workspace-locks.js";
-import {
-  parseWakeflowMaintenanceOperationId,
-  WakeflowMaintenanceOperationIdError,
-} from "./wakeflow-maintenance-operation-id.js";
+import { parseWakeflowMaintenanceOperationId } from "./wakeflow-maintenance-operation-id.js";
 import {
   WAKEFLOW_LOCAL_ROOT_REF,
   WAKEFLOW_MAINTENANCE_ROOT_REF,
@@ -224,7 +221,8 @@ function maintenanceResidue(name: string): Readonly<WakeflowMaintenanceResidue> 
         operationId: parseWakeflowMaintenanceOperationId(candidate),
       });
     } catch (error: unknown) {
-      if (!(error instanceof WakeflowMaintenanceOperationIdError)) throw error;
+      // 前缀或 UUID 不合文法（操作标识解析器或 UUID 解析器的失败）：名字不是 intent 的约定。
+      if (!(error instanceof ModuleError)) throw error;
     }
   }
   return Object.freeze({ name, kind: "unknown" as const, operationId: null });

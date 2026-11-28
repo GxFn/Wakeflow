@@ -1,8 +1,4 @@
-import {
-  PassiveOwnDataError,
-  parseDenseArray,
-  parsePlainRecord,
-} from "../../foundation/data/passive-own-data.js";
+import { parseDenseArray, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   WAKEFLOW_HOST_IDS,
@@ -76,15 +72,6 @@ const HANDLE_KIND_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u;
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const HOST_ID_SET = new Set<string>(WAKEFLOW_HOST_IDS);
 
-function record(value: unknown, path: string): Readonly<Record<string, unknown>> {
-  try {
-    return parsePlainRecord(value, path);
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("input", error.path, error);
-    throw error;
-  }
-}
-
 function exactFields(
   value: Readonly<Record<string, unknown>>,
   fields: readonly string[],
@@ -112,7 +99,7 @@ function handleKind(value: unknown, path: string): WakeflowWindowHostHandleKind 
 export function parseWakeflowWindowHostIdentityProfile(
   value: unknown,
 ): Readonly<WakeflowWindowHostIdentityProfile> {
-  const parsed = record(value, "$profile");
+  const parsed = parsePlainRecord(value, "$profile");
   exactFields(parsed, PROFILE_FIELDS, "$profile");
   if (parsed.kind !== WAKEFLOW_WINDOW_HOST_IDENTITY_PROFILE_KIND) {
     fail("shape", "$profile.kind");
@@ -129,17 +116,11 @@ export function parseWakeflowWindowHostIdentityProfile(
     fail("capacity", "$profile.maximumHandleLength");
   }
   const maximumHandleLength = parsed.maximumHandleLength as number;
-  let reservedValues: readonly unknown[];
-  try {
-    reservedValues = parseDenseArray(
-      parsed.reservedHandleValues,
-      WAKEFLOW_WINDOW_HOST_IDENTITY_MAXIMUM_RESERVED_VALUES,
-      "$profile.reservedHandleValues",
-    );
-  } catch (error: unknown) {
-    if (error instanceof PassiveOwnDataError) fail("reserved", error.path, error);
-    throw error;
-  }
+  const reservedValues = parseDenseArray(
+    parsed.reservedHandleValues,
+    WAKEFLOW_WINDOW_HOST_IDENTITY_MAXIMUM_RESERVED_VALUES,
+    "$profile.reservedHandleValues",
+  );
   const seen = new Set<string>();
   let previousKey: string | undefined;
   const reservedHandleValues = Object.freeze(
@@ -177,7 +158,7 @@ export function parseWakeflowWindowHostHandle(
   profile: Readonly<WakeflowWindowHostIdentityProfile>,
   value: unknown,
 ): Readonly<WakeflowWindowHostHandle> {
-  const parsed = record(value, "$handle");
+  const parsed = parsePlainRecord(value, "$handle");
   exactFields(parsed, HANDLE_FIELDS, "$handle");
   if (parsed.kind !== profile.handleKind) fail("handle", "$handle.kind");
   const handleValue = parsed.value;

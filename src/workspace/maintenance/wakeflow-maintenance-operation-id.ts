@@ -7,7 +7,6 @@ import {
 import {
   createUuidV4,
   parseUuidV4,
-  UuidV4Error,
   type UuidV4Factory,
 } from "../../foundation/identity/uuid-v4.js";
 import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
@@ -45,30 +44,20 @@ export function parseWakeflowMaintenanceOperationId(
   if (typeof value !== "string" || !value.startsWith(WAKEFLOW_MAINTENANCE_OPERATION_ID_PREFIX)) {
     fail("format", errorPath);
   }
-  try {
-    parseUuidV4(value.slice(WAKEFLOW_MAINTENANCE_OPERATION_ID_PREFIX.length), errorPath);
-  } catch (error: unknown) {
-    if (error instanceof UuidV4Error) fail("format", errorPath, error);
-    throw error;
-  }
+  // UUID 部分的失败是 UUID 解析器自己的错误，原样穿出（它带着同一个位置）。
+  parseUuidV4(value.slice(WAKEFLOW_MAINTENANCE_OPERATION_ID_PREFIX.length), errorPath);
   return value as WakeflowMaintenanceOperationId;
 }
 
-/** 使用密码学 UUIDv4 源创建一个 maintenance operation ID。 */
+/** 使用密码学 UUIDv4 源创建一个 maintenance operation ID；UUID 源的失败原样穿出。 */
 export function createWakeflowMaintenanceOperationId(
   uuidFactory?: UuidV4Factory,
 ): WakeflowMaintenanceOperationId {
-  try {
-    const uuid = uuidFactory === undefined ? createUuidV4() : createUuidV4(uuidFactory);
-    return parseWakeflowMaintenanceOperationId(
-      `${WAKEFLOW_MAINTENANCE_OPERATION_ID_PREFIX}${uuid}`,
-    );
-  } catch (error: unknown) {
-    if (error instanceof UuidV4Error || error instanceof WakeflowMaintenanceOperationIdError) {
-      fail("factory", "$uuidFactory", error);
-    }
-    throw error;
-  }
+  const uuid = uuidFactory === undefined ? createUuidV4() : createUuidV4(uuidFactory);
+  return parseWakeflowMaintenanceOperationId(
+    `${WAKEFLOW_MAINTENANCE_OPERATION_ID_PREFIX}${uuid}`,
+    "$uuidFactory",
+  );
 }
 
 /** 从operation ID派生这次维护唯一的事务文件（intent）的引用。 */

@@ -15,6 +15,7 @@ import { claudeCodeWindowHostIdentityProfile } from "../../../src/hosts/claude-c
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-window-host-identity-profile.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
+import { WakeflowError } from "../../../src/kernel/error.js";
 import {
   createWakeflowWindowHostBindingInStore,
   WakeflowWindowHostBindingStoreError,
@@ -237,13 +238,14 @@ test("window runtime projection publish reports an abort as aborted, not as a re
   equal(caught instanceof OperationAbortedError, true);
 });
 
-test("window runtime projection refresh keeps unavailable-root errors at the projection boundary", async (t) => {
+test("window runtime projection refresh fails on an unavailable root with an error the quiet pod refresh absorbs", async (t) => {
   const workspace = await fixture(t);
   await workspace.root.close();
+  // 操作域的公共错误原样穿出；pod 的安静刷新把它与投影错误一样吞下（投影是派生物）。
   await rejects(
     refreshWakeflowWindowRuntimeProjections(workspace.root, request("reconcile")),
     (error: unknown) =>
-      error instanceof WakeflowWindowRuntimeProjectionError && error.reason === "input",
+      error instanceof WakeflowWindowRuntimeProjectionError || error instanceof WakeflowError,
   );
 });
 

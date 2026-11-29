@@ -277,9 +277,10 @@
   - 事实：读认领状态不加锁是设计（ADR-0011 的乐观比较并交换，ADR-0033 的锁只围着写者）。读与另一方的原子创建重叠的那一小段里，稳定读取看到节点变了就报“读的过程中文件被换了”，上层把它报成 `io-failure/claim-state-read`。1.3.0 起就有；13 处读单个认领状态的地方与列看板目录的地方都有同样的窗口，后者的失败还被吞掉（状态降级、校验跳过、活动 Demand 的守卫在预览里可能漏掉 pod 正忙）。
   - 状态：已关闭（2026-11-29，`e869785d`，[计划](../reviews/2026-11-27-1.4.5-layering-plan.md)第 16 节）。没有钉住节点的稳定文件读取输掉竞争时从头重读、至多三次；稳定目录读取同一条规则，两次重读之前各等 10 与 40 毫秒（在有 40 与 200 个认领状态的看板上量过一次写的时序）；钉住节点的读不变。三次之后仍在变是可重试的 `concurrency-conflict/claim-state-changed`（`$claimState` 或 `$board`），守卫这时拒绝而不是放行。新加的确定性用例在未修的树上 4/4 失败（`io-failure/claim-state-read-source-changed`）、修后通过；原先那条并发用例在加压下 30/30。拒绝参考没有变（185 个原因）。
   - 余项：① 创建 Demand 的出口把看板的真实 I/O 失败也并进 `precondition-failed/publication`——归 L24；② 见 B24；③ 见 B25。看板列举里读单个条目时把中止也当作跳过，早于这次修改，没有动。
-- **B21** [中 / 缺口] 生命周期日志不能用时没有工具出口，`wakeflow_status` 多数情形下不显示它（2026-11-28，§13.311）
+- **B21** [中 / 已关闭] 生命周期日志不能用时没有工具出口，`wakeflow_status` 多数情形下不显示它（2026-11-28，§13.311）
   - 事实：完成、取消、继续的步骤日志损坏、属于别的 Demand 或别的计划时，读取与写入一律拒绝为 `recovery-required/journal-invalid`，绝不覆盖；参考里的注记是“停下来告诉用户，不要自己改或删”。日志记录的是做到一半的操作，自动丢弃可能留下不一致的状态，所以这是有意的保守。但没有任何工具能在核对之后清掉它，这个 Demand 从此不能完成、取消或继续。`wakeflow_status` 只在日志的 `kind`、Demand 标识与动作都还对的时候指向恢复调用（恢复随即回答 `journal-invalid`）；否则什么都不显示，`wakeflow_verify` 只对已经不活动的 Demand 列出 `journal:<demandId>`。
-  - 状态：主体已做（2026-11-29，`70f5b454`，§13.314；[ADR-0014](../decisions/0014-runtime-recovery-and-completion-coverage.md) 同日的补记）：恢复在日志不能用或不在时按工作区把操作做完，status 与 verify 点名接手的调用，拒绝参考 185 → 184。孤儿日志的对账计划 `9250d26b`（用户确认后只删计划列出的文件）；真实进程的强杀扫测 `2c3367b7`（完成 15 个点、续接 15 个点、取消自己的 2 个点，日志删掉之后只照 status 点名的做，出口与设计的表逐行一致），`v1.4.4` 的真实制品上日志保留与日志删掉两条路的最终状态相同。扫测查出一处更早的缺口——收尾阶段被杀之后看板索引与项目页停在旧内容——在做：页面刷新挪到删日志之前。
+  - 状态：已关闭（2026-11-29，§13.314、§13.315；[ADR-0014](../decisions/0014-runtime-recovery-and-completion-coverage.md) 同日的补记）。主体 `70f5b454`：恢复在日志不能用或不在时按工作区把操作做完，status 与 verify 点名接手的调用。孤儿日志的对账计划 `9250d26b`。真实进程的强杀扫测 `2c3367b7`，`v1.4.4` 的真实制品上日志保留与日志删掉两条路的最终状态相同。扫测查出的更早的缺口（收尾阶段被杀之后页面停在旧内容）`3cbf5d63`：页面刷新挪到删日志之前，status 在页面陈旧时点名维护。
+  - 余项：SIGKILL 不丢页缓存，扫测证明的是次序，不是掉电；1.4.4 的对照里工作区是当前构建的夹具搭的。同一类死路在证据与创建 Demand 上见 B22。
 - **B22** [中 / 缺口] 证据与创建 Demand 有同一类死路：状态指向一个会拒绝的恢复（2026-11-29，B21 的设计研究，读代码得出、没有运行）
   - 事实：证据发布的事务记录或创建 Demand 的标记损坏时，`wakeflow_status` 指向的恢复调用以前置条件不满足拒绝，没有别的出口；pod 守卫严格读取创建标记，一份损坏的标记可能让每个 pod 上的每次创建都失败。1.4.4 就是这样。
   - 状态：未开始。原则与 B21 相同（恢复按工作区做完或撤销，记录只供参考）；先在一次性工作区里复现再设计。维护意图损坏仍是有意的拒绝：宿主效果无法从工作区重新推出。
@@ -293,9 +294,9 @@
   - 事实：单次输掉的读已由稳定读取重读（定位记录补了用例）。持续改写时，定位记录的读报 `io-failure`，投影文档的检查返回 `unsafe`、发布报 `io-failure`；把它们报成可重试的冲突需要新的原因或改已有原因族的码。
   - 同一类还有 13 处没有登记过的出口（2026-11-29，L26 的设计研究清点；经 `failIo` 把稳定读取的 `source-changed` / `expectation-changed` 报成 I/O 失败）：需求包应用、投递许可的 prompt 文件、归档定位（3 处）、认领状态的另一处读、账本阅读页、pod 的 worktree 回执（2 处）、hook 观察（2 处）、活动投影。做法是读取的错误类在构造时算一次 `sourceChanged`，公开边界读它。
   - 状态：未开始；与 L24 一并看。
-- **B26** [低 / 缺陷] 带冒号的原因在构造时就被内核拒绝，调用方看到的是 `unexpected/unhandled`（2026-11-29，B21 执行中查出）
+- **B26** [低 / 已关闭] 带冒号的原因在构造时就被内核拒绝，调用方看到的是 `unexpected/unhandled`（2026-11-29，B21 执行中查出）
   - 事实：内核的错误只接受 kebab-case 的原因。生命周期收尾里认领状态不对时写的是 `package-claim:<状态>`，带冒号，构造时抛出类型错误，公开边界把它兜成 `unexpected/unhandled`。1.4.4 里同样的还有 `archive-outcome:<结局>` 与 `journal-action:<动作>`，那两处随 B21 消失（前者改为 `archive-outcome` 加 `details.outcome`）。拒绝参考的生成器把这种模板当成合法的原因列了出来，所以 `refusals:check` 一直是绿的。
-  - 状态：未开始，随主题 D 批 6 做：原因改成固定的 `package-claim`、状态放进 `details`；生成器对不合内核文法的原因字面量或模板报错。
+  - 状态：已关闭（2026-11-29，§13.315）。原因改为固定的 `package-claim`、状态在 `details`（`3cbf5d63`）；参考的生成器对不合内核文法的原因报错，在修复之前的代码上正好报出那一行（`bedf94b0`）。
 
 ## C. 持久格式演进、版本与发布：1.0.0 还没发布，但不兼容已经在累积
 
@@ -854,6 +855,7 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
   - 状态：已裁定，这一版修，排在 L27 之后（[计划](../reviews/2026-11-27-1.4.5-layering-plan.md)第 17 节末）：索引覆盖到已加载的聚合时键不在索引里就是没有绑定，只读索引之后的提交；一次追加只查一次。“追加低于 50 毫秒”（ADR-0013 补记三）归这一项，修完之后再量。
 - **K20** [低 / 成本] 一次调用里重复的重放与解析（2026-11-29，L28 的测量）
   - 事实：① `wakeflow_record_evidence` 一次调用把事件流完整重放 6 次（四次审计、两次目标结果历史的审计），约 1.45 秒里的 0.6 秒；② 每个重放的事件有 6 次信封解析、2 次编解码、约 3 次状态摘要，JSON 的准入与拷贝占重放 CPU 的 46%，没有出错也先拼好的错误路径字符串占 13.7%；③ 准备阶段把每个新事件演进两次，决定器再探一次。L27 去掉其中一部分（编解码器的再拷贝、演进时的事件解析）。
+  - 2026-11-29（§13.315）：生命周期的三个操作现在在切片里把项目页刷新一次（删日志之前），外壳返回时再刷新一次；第二次不写盘，但要再观察一遍工作区。
   - 状态：未开始。只量过 `wakeflow_record_evidence` 一个完整的工具调用；别的追加类工具没有端到端量过。
 
 ## L. 架构与代码健康：检查只覆盖一小部分代码，同一条规则写了好几份
@@ -877,6 +879,7 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
   - 证据：tooling/architecture/check-dependencies.ts:36-52 ADMITTED_PRODUCTION_ROOTS 列出了 8 个非入口模块，共 2,144 行：config-authority-replacement-recovery（222）、prepared-maintenance-recovery（403）、orphan-gate-recovery（223）、gitignore-recomposition-recovery（196）、program-instruction-recomposition-recovery（192）、support-memory-recovery（71）、managed-evidence-reading-service（457）、loaded-artifact-tree-transfer-publication（380）；src 中这些模块在自身文件之外没有任何 importer；约 1,150 行测试在维持它们；实际使用的 recoverWakeflowMaintenanceExecutionTransaction（transaction.ts:1006-1068）自己调用 retireInactiveCorrelatedGate，不经过这些模块；该表自己的注释（:31-35）就警告过“用测试把遗留实现伪装成运行时骨干”
   - 建议：逐个模块决定：覆盖了现有恢复路径处理不了的中断状态的，接入 wakeflow_maintain_workspace recover，并补一个在该点中断的场景；其余的连同测试一起删除。ADMITTED_PRODUCTION_ROOTS 只保留进程入口和构建期的宿主 profile 与片段。
   - 2026-11-27（`.build/research/reports/2026-11-27-layering/r3-structure.md`，按名字解析导出与导入的脚本计数）：关闭时的"knip 全覆盖"只对了一半——`knip.json` 把 `tests/**/*.test.ts` 当入口，只被测试导入的导出也算用到。手写 `src` 里只有测试导入的导出 318 个（另有 6 个由制品构建按名字取用），其中 39 个连本文件也不用，是只靠测试活着的生产代码：38 个值、581 行声明，最大的是 `parseWakeflowProgramInstructionBodyAuthority` 与 `parseWakeflowSupportMemoryAuthority` 各 94 行、`readDemandPostAcceptanceRoute` 41 行，另有八个 `parse*Document` 读取器。状态：计划主题 D（门里加 `knip --production`，删掉这些函数，约 580 行）。
+  - 状态：已关闭（2026-11-29）。只有测试在用的导出由 `check:unused:production` 列出并已删到只剩两处写明理由的（§13.305）；knip 把 `src` 里名字以 `test-` 开头的四个模块当成测试入口、从不检查的缺口随主题 D 批 4 的后半补上（`ead2511b`，§13.315）。
 - **L4** [中 / 债务] 服务的样板代码在切片之间复制，kernel 的共享形状只被部分采用，事务机制有四种（计划阶段 9；状态：开放）（**2026-11-09 收敛：1.3.0 批 8**——切片样板与四种事务机制）（**部分 1.3.0 批 8，§13.245**：逐字节相同的私有小函数收成共享实现——`isAbortSignal`（29 份）与 `signalOptions`（15 份）进 `foundation/node/abort-signal.ts`，31 份 `assertRoot` 里的四项判断成为 `isRootedDirectory`，`ownString`（4 份）进 `foundation/data/own-string.ts`；63 个文件净减约 500 行。**余项**：带着各模块错误类的副本没有动——`assertNotAborted`（36 份，一行）、`parseDigest`（20 份）、`currentUserId`（22 份、11 种写法）、`mapContextError`；append 型切片没有全部迁到 `runAppendCommand`；四套事务机制（内核的发布事务、证据发布、Demand 发布、维护执行事务）没有统一，那是另一个量级的重设计，不是一次不改行为的重构能做完的）（**用户裁决 2026-11-14**：余项进 1.3.1）（**1.3.1 第二段，§13.252**：`currentUserId` 收了——`foundation/node/current-user.ts` 三个函数（拿不到是 null、拿不到交给调用方的失败、属主不是当前用户），36 个文件里的 12 + 1 + 13 + 9 处换成它们；两处把 `geteuid` 自己的异常归成模块错误的没有动。**我的判断，没有裁决**：`assertNotAborted`（36 份，各一行、绑着模块错误类）、`parseDigest`（20 份 4 种）、`mapContextError`（6 份 4 种）不值得再收——能共享的只有一个表达式或一个薄壳，收起来每处省三四行却要多传一个失败回调。**余项**：append 型切片迁到 `runAppendCommand`、四套事务机制的统一）（**用户裁决 2026-11-16：按建议。** `assertNotAborted`、`parseDigest`、`mapContextError` 三类薄壳不收，这一部分关闭；还开着的只有 append 型切片迁到 `runAppendCommand` 与四套事务机制的统一）
   - 说明：修一个 context 打开、abort 或所有权检查的问题，要在 5 到 20 份副本里逐一找、逐一改。四套 stage/commit/recover 协议意味着要分别推理和测试四组中断状态。§13.131 需要 18 个并行修复者，这是原因之一（推断）。
   - 证据：delivery/service.ts:277-300 的 mapContextError 与 result-review/service.ts:268-291 逐字节相同；appendCommand 的前 18 行相同；私有 helper 的重复次数：currentUserId 22、assertNotAborted 36、parseOptions 44、assertRoot 46、signalOptions 20、parseDigest 20、mapContextError 7；kernel/append-command.ts 只有 tasking、delivery、result-review 三处使用；demand/lifecycle.ts:378 有自己的 appendLifecycleEvent；事务机制：kernel/publication-transaction.ts（160 行）、governance 的 evidence 和 demand publication（合计 6,449 行）、maintenance execution transaction（1,154 行）；delivery/service.ts 2,072 行，引入 21 个 governance 模块；result-review 2,004 行，引入 28 个
@@ -1004,9 +1007,9 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
   - 状态：未开始。做法是让 Schema 生成器给指向标识定义的字段生成带品牌的类型，强转随之删除；排在分层搬家之后。
   - 2026-11-28（§13.310）：第一批完成。强转实际是 36 处（标题里的 28 只数了请求字段的一部分），现已归零；生成的类型按模式带上词法品牌，校验器绑定到生成的 Schema 常量，一条静态测试守住“品牌的强转只在拥有它的模块与生成的代码里”。第二批（编解码里对已由持久文档 Schema 证明的值的重复解析，361 处）进行中；做完后关闭。
   - 状态：已关闭（2026-11-28，§13.311）。第二批去掉约 365 处编解码里的重复解析；没有 Schema 证明的标识各在来源处解析一次。余下 130 处品牌解析调用里 77 处是 Schema 证明不了的值，53 处另见 L27。
-- **L23** [中 / 待决] 维护预览的阻塞项记号由内层错误的原因拼成，预览出口的码与别处不一致（2026-11-28，§13.308；逐处清单在工作区那一块第二轮的报告里，按读它的公开面分组）
+- **L23** [中 / 已关闭] 维护预览的阻塞项记号由内层错误的原因拼成，预览出口的码与别处不一致（2026-11-28，§13.308；逐处清单在工作区那一块第二轮的报告里，按读它的公开面分组）
   - 事实：`gitignore-<原因>`、`program-instruction-<原因>`、`external-instruction-<原因>`、`support-memory-<原因>`、`support-gitignore-<原因>`、`window-runtime-<原因>` 及其 `peer-` 变体出现在维护预览的 `blockerCodes` 与 `wakeflow_status` 里，后缀是检查模块错误的原因；因此工作区层有 28 处改名不能删（删了阻塞项会变成预览失败，或记号的文字会变）。另有 10 处喂给预览出口的 `precondition-failed/<source-config|shared-preview|contribution>`：其中一处删掉会让预览里的 `root-scope` 报成 `root-invalid`、`inspection` 报成 `io-failure`，码反而与别的出口一致。
-  - 状态：未开始。要先定阻塞项记号的形状（哪些后缀是 Agent 按它行事的、哪些只是规则名），那是对外文本与技能指引的变化。
+  - 状态：已关闭（2026-11-29，主题 D 批 6，`bedf94b0`，§13.315）。阻塞项记号保留“哪个面加内层原因”的形状：前半段补上了内层错误没有的信息（哪个托管文件或根挡着），不是改名；参考里写明前半段是要报给用户的、后半段是诊断。预览的出口不再把三种失败包成一个原因：根的问题是 `root-invalid/root-scope`，读失败是 `io-failure/inspection`，其余两种是固定的 `precondition-failed/shared-preview`。门被占的分支从预览到不了（重新推导在事务里，回答 `plan-stale`）。`active-workspace-projection-` 只接投影自己的容量原因。
 - **L24** [低 / 待决] 还有几类公开原因是“标签加内层原因”，两处同类失败的码不一致（2026-11-28，计划第 10 节第 7、9 条）
   - 事实：锁的复合原因 `evidence-lock-<原因>`、`pod-lock-<原因>`、`claim-state-lock-<原因>`、`operation-scope-<原因>`；`observation-file-<原因>`（测试钉着具体记号）；55 处 `failIo` 的 `io-failure/<标签>-<原因>`。Demand 创建事务的失败是 `precondition-failed/transaction`，证据把同类失败报成 `unexpected`。
   - 状态：已裁定，这一版做（2026-11-29，[计划](../reviews/2026-11-27-1.4.5-layering-plan.md)第 17 节末的逐项裁定）：公开原因是出口的标签，内层原因只在 `causeReason`；只有重试能赢的争用是并发冲突，环境与 I/O 的失败是 `io-failure`，Wakeflow 自己的错是 `unexpected`。排在批 2、批 6 与 B21 之后。

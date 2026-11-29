@@ -262,9 +262,9 @@ const FORWARDED: readonly ForwardedRow[] = [
   ),
   derivedRoot(
     "src/governance/demand/publication/demand-active-guard.ts",
-    "readDemandPodId",
+    "readDemandLocation",
     "root.durability",
-    "读 Demand 所属 pod 时的 Demand 根",
+    "读 Demand 所属 pod（与它有没有归档）时的账本根",
   ),
   derivedRoot(
     "src/governance/demand/publication/demand-event-sourcing-publication-storage.ts",

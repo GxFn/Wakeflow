@@ -26,8 +26,11 @@ import {
   type DemandRootReading,
   demandRecoveryReason,
   demandRecoveryTool,
+  demandRootReadingOf,
   inspectDemandRecoveryRoute,
+  temporaryDemandRootOwners,
 } from "../../governance/demand/demand-interruption.js";
+import { lifecycleJournalDirectoryEntry } from "../../governance/demand/demand-lifecycle-journal-reading.js";
 import {
   closeDemandOperationRoot,
   openDemandOperationRoot,
@@ -408,10 +411,21 @@ type DemandRecoveries = ReadonlyMap<string, Readonly<DemandRecovery>>;
 
 const NO_DEMAND_RECOVERIES: DemandRecoveries = new Map();
 
-/** 生命周期日志目录里每一份日志的 Demand；目录不在是空，读不出为 null。 */
-async function journalDemandIds(
-  context: SliceContext,
-): Promise<readonly WakeflowDurableId<"demand">[] | null> {
+/**
+ * 生命周期日志目录：每一份日志的 Demand，加上既不是日志、也不是写者暂存的条目数（只数不列，名字不回显）。
+ * 目录不在是空，读不出为 null。
+ */
+interface LifecycleJournalDirectory {
+  readonly demandIds: readonly WakeflowDurableId<"demand">[];
+  readonly foreign: number;
+}
+
+const EMPTY_JOURNAL_DIRECTORY: LifecycleJournalDirectory = Object.freeze({
+  demandIds: Object.freeze([]),
+  foreign: 0,
+});
+
+async function journalDirectory(context: SliceContext): Promise<LifecycleJournalDirectory | null> {
   try {
     const listing = await readStableResourceDirectoryOrNull(
       context.root,
@@ -421,16 +435,15 @@ async function journalDemandIds(
         ...signalOptions(context.options.signal),
       },
     );
-    if (listing === null) return [];
-    return listing.entries
-      .flatMap((entry) => {
-        // 文件名 `<demandId>.json` 没有 Schema 证明：这是它唯一的一次解析，别的名字不是日志。
-        const demandId = entry.name.endsWith(".json")
-          ? parseWakeflowDurableIdOfKindOrNull(entry.name.slice(0, -".json".length), "demand")
-          : null;
-        return demandId === null ? [] : [demandId];
-      })
-      .sort();
+    if (listing === null) return EMPTY_JOURNAL_DIRECTORY;
+    const demandIds: WakeflowDurableId<"demand">[] = [];
+    let foreign = 0;
+    for (const entry of listing.entries) {
+      const kind = lifecycleJournalDirectoryEntry(entry);
+      if (kind.kind === "journal") demandIds.push(kind.demandId);
+      else if (kind.kind === "foreign") foreign += 1;
+    }
+    return Object.freeze({ demandIds: Object.freeze(demandIds.sort()), foreign });
   } catch (error: unknown) {
     failIfAborted(error);
     return null;
@@ -438,19 +451,45 @@ async function journalDemandIds(
 }
 
 /**
- * 哪些 Demand 停在被打断的事务上（1.4.1 段 1b）。判断在治理层的 `inspectDemandRecoveryRoute`，与生命
- * 周期命令的拒绝用的是同一个；这里只决定问谁：读不出的活动根都问；读得出的根只在名下有日志时问（根能
- * 打开就没有发布标记、证据事务与挡路的追加候选）；不在活动集合里而日志还在的按根不在问。每次调用多读
- * 一次日志目录，其余的读只发生在有日志或有读不出的根的时候。
+ * 一个根读得出的 Demand 要不要问：名下有日志、生命周期已是终态，或它的状态里列着的某个包在看板上不是由它
+ * 认领着。看板读不出时不知道谁认领着什么，不因此去问每一个活动根。
+ */
+function loadedRootNeedsAsking(
+  context: SliceContext,
+  loaded: NonNullable<ObservedDemand["loaded"]>,
+  journalIds: ReadonlySet<string>,
+): boolean {
+  const demandId = loaded.identity.demandId;
+  if (journalIds.has(demandId) || loaded.aggregate.state.lifecycle !== "active") return true;
+  const states = context.observation.board.value?.states;
+  if (states === undefined) return false;
+  const claimedBy = new Map(
+    states.map((state) => [
+      state.requirementId,
+      state.status === "claimed" ? (state.claim?.demandId ?? null) : null,
+    ]),
+  );
+  return [
+    loaded.identity.source.requirementId,
+    ...(loaded.aggregate.state.supplements ?? []).map((entry) => entry.requirementId),
+  ].some((requirementId) => claimedBy.get(requirementId) !== demandId);
+}
+
+/**
+ * 哪些 Demand 停在被打断的事务上（1.4.1 段 1b，B21）。判断在治理层的 `inspectDemandRecoveryRoute`，与生命
+ * 周期命令的拒绝用的是同一个；这里只决定问谁：读不出的活动根都问；读得出的根在名下有日志、生命周期已是
+ * 终态（终态事件提交了而根还在，日志在不在都一样），或它的状态里列着的某个包在看板上不是由它认领着（续接
+ * 事件写了、认领还没全回来）时问；不在活动集合里而日志或带临时名字的目录（退役根、恢复候选树）还在的按根
+ * 不在问。健康的工作区上多读日志目录与 `current/` 各一次。
  */
 async function demandRecoveries(
   context: SliceContext,
-  journals: readonly WakeflowDurableId<"demand">[] | null,
+  journals: Readonly<LifecycleJournalDirectory> | null,
 ): Promise<DemandRecoveries> {
   const domain = context.observation.demands;
   if (context.detached || domain.status !== "observed") return NO_DEMAND_RECOVERIES;
   const demands = domain.value ?? [];
-  const journalIds = new Set(journals ?? []);
+  const journalIds = new Set<string>(journals?.demandIds ?? []);
   const recoveries = new Map<string, Readonly<DemandRecovery>>();
   const ask = async (
     demandId: WakeflowDurableId<"demand">,
@@ -478,19 +517,75 @@ async function demandRecoveries(
   for (const demand of demands) {
     if (demand.loaded === null) {
       await ask(demand.demandId, { root: "unloadable" }, null);
-    } else if (journalIds.has(demand.demandId)) {
+    } else if (loadedRootNeedsAsking(context, demand.loaded, journalIds)) {
       await ask(
         demand.demandId,
-        { root: "loads", lifecycle: demand.loaded.aggregate.state.lifecycle },
+        demandRootReadingOf(demand.loaded),
         demand.loaded.aggregate.streamRevision,
       );
     }
   }
   const active = new Set<string>(demands.map((demand) => demand.demandId));
-  for (const demandId of journalIds) {
+  const withoutRoot = new Set<WakeflowDurableId<"demand">>(journals?.demandIds ?? []);
+  for (const owner of await temporaryTreeOwners(context)) withoutRoot.add(owner);
+  for (const demandId of [...withoutRoot].sort()) {
     if (!active.has(demandId)) await ask(demandId, { root: "absent" }, null);
   }
   return recoveries;
+}
+
+/**
+ * 不属于这里任何 Demand 的日志：不在活动集合里、也没有归档。它占着每一个 pod（`pod-lifecycle-residue`），
+ * 出口是维护的 reconcile。归档读不出时不算（那不是"没有归档"）。
+ */
+async function orphanJournalIds(
+  context: SliceContext,
+  journals: Readonly<LifecycleJournalDirectory> | null,
+): Promise<readonly string[]> {
+  if (context.detached || journals === null) return [];
+  const domain = context.observation.demands;
+  if (domain.status !== "observed") return [];
+  const active = new Set<string>((domain.value ?? []).map((demand) => demand.demandId));
+  const orphans: string[] = [];
+  for (const demandId of journals.demandIds) {
+    if (active.has(demandId)) continue;
+    try {
+      const archive = await locateLatestDemandArchive(
+        context.ledgerRoot,
+        demandId,
+        context.options.signal,
+      );
+      if (archive === null) orphans.push(demandId);
+    } catch (error: unknown) {
+      failIfAborted(error);
+    }
+  }
+  return Object.freeze(orphans);
+}
+
+/** `current/` 里带临时名字的目录（退役根、恢复候选树）属于哪些 Demand；读不出时当作没有。 */
+async function temporaryTreeOwners(
+  context: SliceContext,
+): Promise<readonly WakeflowDurableId<"demand">[]> {
+  try {
+    const owners = await temporaryDemandRootOwners(context.root, context.options.signal);
+    return [...owners].flatMap((owner) => {
+      const demandId = parseWakeflowDurableIdOfKindOrNull(owner, "demand");
+      return demandId === null ? [] : [demandId];
+    });
+  } catch (error: unknown) {
+    failIfAborted(error);
+    return [];
+  }
+}
+
+/** 生命周期日志目录里有无主的日志或外来的条目：维护的 reconcile 是它们的出口。 */
+async function lifecycleResidueNeedsMaintenance(
+  context: SliceContext,
+  journals: Readonly<LifecycleJournalDirectory> | null,
+): Promise<boolean> {
+  if (journals === null) return false;
+  return journals.foreign > 0 || (await orphanJournalIds(context, journals)).length > 0;
 }
 
 function recoveryActions(recoveries: DemandRecoveries): readonly Readonly<DemandRecoveryAction>[] {
@@ -1098,6 +1193,7 @@ function nextActionInput(
   context: SliceContext,
   runtime: Readonly<RuntimeFacts>,
   recoveries: DemandRecoveries,
+  lifecycleResidue: boolean,
 ): Readonly<NextActionInput> {
   const { observation, snapshot } = context;
   const overall = overallOf(context);
@@ -1140,8 +1236,10 @@ function nextActionInput(
     artifactServerUnavailable:
       context.runtime.artifact !== null &&
       (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
-    // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）。
-    maintenance: overall === "maintenance" || projectionsNeedRepair(observation),
+    // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）；生命周期日志目录里
+    // 无主的日志与外来的条目同样由 reconcile 列出（B21）。
+    maintenance:
+      overall === "maintenance" || projectionsNeedRepair(observation) || lifecycleResidue,
     hostAssetsNeedRepair: hostAssetsNeedRepair(observation.assets),
     maintenanceProtocolPending: overall === "maintenance",
     unregisteredWindows:
@@ -1302,12 +1400,20 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
   const { observation, snapshot } = context;
   const runtime = readRuntime(context);
   // 终态没有下一步动作：工作区已停用，next 无 owner（ADR-0024）。
+  const journals = context.detached ? null : await journalDirectory(context);
   const recoveries = context.detached
     ? NO_DEMAND_RECOVERIES
-    : await demandRecoveries(context, await journalDemandIds(context));
+    : await demandRecoveries(context, journals);
   const actions = context.detached
     ? []
-    : deriveNextActions(nextActionInput(context, runtime, recoveries));
+    : deriveNextActions(
+        nextActionInput(
+          context,
+          runtime,
+          recoveries,
+          await lifecycleResidueNeedsMaintenance(context, journals),
+        ),
+      );
   const section = await routeSection(context, request.demandId, recoveries);
   const claims = claimViews(observation);
   const repositories = repositoryViews(observation);
@@ -1493,7 +1599,6 @@ function primaryCheckoutsOf(
   return unobserved ? null : true;
 }
 
-/** 非活动 Demand 的生命周期日志；目录缺失为空，读不出为 null（门报 unavailable）。 */
 /**
  * verify 的"还留着的日志"：Demand 不在活动集合里的，加上活动 Demand 名下点得出恢复出口的。活动 Demand
  * 名下点不出出口的日志（终态事件没有提交的旧意图）不算：下一次完成、取消或续接会改写它。
@@ -1505,6 +1610,25 @@ function pendingJournals(
 ): readonly string[] | null {
   if (journals === null) return null;
   return journals.filter((demandId) => !activeDemandIds.has(demandId) || recoveries.has(demandId));
+}
+
+/**
+ * 点得出生命周期恢复、名下却没有日志文件的 Demand（日志被删掉了，B21）：不报它，每道门都绿、verify 的下一步
+ * 为空，而 status 指着它的 recover。目录读不出时不报（门已经是 unavailable）。
+ */
+function lifecycleWithoutJournal(
+  journals: Readonly<LifecycleJournalDirectory> | null,
+  recoveries: DemandRecoveries,
+): readonly string[] {
+  if (journals === null) return [];
+  const present = new Set<string>(journals.demandIds);
+  return [...recoveries.values()]
+    .filter(
+      (recovery) =>
+        recovery.reason === "lifecycle-journal-unusable" && !present.has(recovery.demandId),
+    )
+    .map((recovery) => recovery.demandId)
+    .sort();
 }
 
 /** 一个活动 Demand 在 verify 里的加读：治理层的门报告，加流里写者戳的版本轴（C11）。 */
@@ -1600,7 +1724,7 @@ function gateStatus(report: Readonly<VerifyReport> | null, name: string): Verify
 async function gateFacts(
   context: SliceContext,
   readings: ReadonlyMap<string, Readonly<DemandVerifyReading>>,
-  journals: readonly string[] | null,
+  journals: Readonly<LifecycleJournalDirectory> | null,
   recoveries: DemandRecoveries,
 ): Promise<Readonly<WorkspaceGateFacts>> {
   const { observation, snapshot } = context;
@@ -1667,7 +1791,9 @@ async function gateFacts(
         writer: reading.writer,
       };
     }),
-    pendingJournals: pendingJournals(journals, activeIds, recoveries),
+    pendingJournals: pendingJournals(journals?.demandIds ?? null, activeIds, recoveries),
+    lifecycleWithoutJournal: lifecycleWithoutJournal(journals, recoveries),
+    foreignJournals: journals?.foreign ?? 0,
     recoveries: recoveryActions(recoveries),
     maintenanceWriter: await maintenanceWriterFacts(context),
     claims: (observation.claims.value?.claims ?? []).map((claim) => ({
@@ -1779,7 +1905,7 @@ async function assembleVerify(context: SliceContext, request: VerifyRequest) {
   const readings = new Map<string, Readonly<DemandVerifyReading>>();
   for (const demand of demands)
     readings.set(demand.demandId, await readDemandForVerify(context, demand));
-  const journals = context.detached ? [] : await journalDemandIds(context);
+  const journals = context.detached ? EMPTY_JOURNAL_DIRECTORY : await journalDirectory(context);
   const recoveries = await demandRecoveries(context, journals);
   // 终态只报一门且通过（ADR-0024）：已停用的工作区不再评布局、投影与宿主资产。
   const gates = context.detached

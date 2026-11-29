@@ -62,6 +62,11 @@ export interface VerifyInput {
   readonly windowIds: readonly string[];
   /** 负载隐私扫描的阻塞项；null 表示本次不扫描负载，不设 payload-privacy 门。 */
   readonly payloadBlockers: readonly string[] | null;
+  /**
+   * 完成时的那组门：`requirement-coverage` 不看生命周期照样评估。终态事件已提交、归档还没封而日志不能用时，
+   * 恢复按它重新取封进归档的报告（B21，裁决 R3）；省略即按现在的生命周期（终态的根不评估覆盖）。
+   */
+  readonly completionGateSet?: boolean;
   readonly signal: AbortSignal | undefined;
 }
 
@@ -298,7 +303,7 @@ export async function evaluateVerifyGates(input: VerifyInput): Promise<VerifyRep
     ...(research === null ? [] : [research]),
     ...(requiredEvidence === null ? [] : [requiredEvidence]),
     ...(input.loaded.identity.demandType === "research" ||
-    input.loaded.aggregate.state.lifecycle !== "active"
+    (input.loaded.aggregate.state.lifecycle !== "active" && input.completionGateSet !== true)
       ? []
       : [
           await guarded("requirement-coverage", async () => {

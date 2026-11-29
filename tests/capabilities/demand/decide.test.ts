@@ -8,13 +8,13 @@ import {
   deriveSupplementAttachBlockers,
   deriveDecisionBlockers,
   deriveDemandCreationIds,
-  deriveLifecycleIds,
   deriveTerminalBlockers,
   isArchivePayloadPath,
   payloadPrivacyBlockers,
   pendingReviewTargets,
   textPrivacyBlockers,
 } from "../../../src/capabilities/demand/decide.js";
+import { deriveLifecycleIds } from "../../../src/governance/demand/demand-interruption.js";
 import { demandWindowIds } from "../../../src/governance/demand/demand-verify-gates.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";

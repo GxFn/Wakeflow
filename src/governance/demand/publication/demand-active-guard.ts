@@ -18,7 +18,6 @@ import {
 } from "../../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull } from "../../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../../foundation/filesystem/stable-file-read.js";
-import { OperationAbortedError } from "../../../foundation/node/abort-signal.js";
 import {
   readStrictTextFile,
   StrictTextFileError,
@@ -39,8 +38,8 @@ import {
   DemandOperationAuthorityContextError,
   openDemandOperationRoot,
 } from "../demand-operation-authority-context.js";
+import { lifecycleJournalDirectoryEntry } from "../demand-lifecycle-journal-reading.js";
 import { DEMAND_EVENT_SOURCING_IDENTITY_REF } from "../event-sourcing/demand-event-sourcing-paths.js";
-import { DemandEventSourcingRepository } from "../event-sourcing/demand-event-sourcing-repository.js";
 import { DEMAND_IDENTITY_MAXIMUM_BYTES } from "../event-sourcing/demand-event-sourcing-root-authority.js";
 import { DemandIdentityError, parseDemandIdentityDocument } from "../model/demand-identity.js";
 import {
@@ -55,9 +54,9 @@ import {
 /**
  * Wakeflow Governance / Demand：活动 Demand 守卫（ADR-0011 D7，按 ADR-0010 D3 收窄到 pod）。
  *
- * 一个 pod 同一时刻只推进一个 Demand：看板上 `claimed` 的包若其 Demand 根存在、身份记录
- * 的 pod 等于目标 pod 且聚合未到终态，即为该 pod 的活动 Demand。根无法证明终态时同样视为
- * 活动。preview 与 apply 都检查。
+ * 一个 pod 同一时刻只推进一个 Demand：看板上的包指向的 Demand 根还在、身份记录的 pod 等于目标
+ * pod（或读不出），即占着该 pod——活动的根，以及终态事务或续接没做完时留在原位的根（B21：日志不在
+ * 时也一样）。preview 与 apply 都检查。
  */
 
 async function resourceExists(
@@ -95,16 +94,19 @@ async function identityPodId(
   }
 }
 
-/** 一个已认领包对应的 Demand 根存在、属于目标 pod 且聚合未到终态即为该 pod 的活动 Demand。 */
-async function demandIsActive(
+/**
+ * 一个 Demand 的根还在 `current/` 里就占着它的 pod：活动的根，终态事件已提交而事务没做完的根，续接放回而
+ * 认领还没回来的根（ADR-0014："没有做完的生命周期事务继续占着它的 pod"；日志被删掉时也一样，B21）。属于
+ * 目标 pod，或身份记录读不出（不能证明属于别的 pod）时为 true。
+ */
+async function demandRootReservesPod(
   root: RootedDirectory,
-  state: RequirementClaimState,
+  demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
-  podId: string | null = null,
+  podId: string | null,
 ): Promise<boolean> {
-  if (state.claim === null) return false;
-  const { demandId } = state.claim;
   if (!(await resourceExists(root, demandFinalRootRef(demandId)))) return false;
+  if (podId === null) return true;
   let demandRoot: RootedDirectory;
   try {
     demandRoot = await openDemandOperationRoot(root, demandId);
@@ -112,22 +114,13 @@ async function demandIsActive(
     if (error instanceof DemandOperationAuthorityContextError) return true;
     throw error;
   }
-  let active = true;
+  let reserves = true;
   let failure: unknown;
   try {
-    const loaded = await new DemandEventSourcingRepository(demandRoot).load(
-      signal === undefined ? undefined : { signal },
-    );
-    if (loaded !== null) {
-      const lifecycle = loaded.aggregate.state.lifecycle;
-      active = lifecycle !== "completed" && lifecycle !== "cancelled";
-      if (active && podId !== null) {
-        const ownerPodId = await identityPodId(demandRoot, signal);
-        active = ownerPodId === null || ownerPodId === podId;
-      }
-    }
+    const ownerPodId = await identityPodId(demandRoot, signal);
+    reserves = ownerPodId === null || ownerPodId === podId;
   } catch (error: unknown) {
-    if (error instanceof OperationAbortedError) failure = error;
+    failure = error;
   }
   try {
     await closeDemandOperationRoot(demandRoot);
@@ -140,12 +133,24 @@ async function demandIsActive(
     }
     throw failure;
   }
-  return active;
+  return reserves;
+}
+
+/**
+ * 看板上一个包指向的 Demand：认领它的（claimed），归档它的（archived），或撤回前认领它的（withdrawn，取消就
+ * 是这样）。别的状态不指向任何 Demand。
+ */
+function boardHolderOf(state: RequirementClaimState): WakeflowDurableId<"demand"> | null {
+  if (state.status === "claimed" || state.status === "withdrawn")
+    return state.claim?.demandId ?? null;
+  if (state.status === "archived") return state.archive?.demandId ?? null;
+  return null;
 }
 
 /**
  * 目标 pod 已有活动 Demand 时拒绝再认领任何需求包（`pod-busy`，details 带占用的 demandId）；
- * `excluding` 让 continue 忽略自己；`podId` 为 null 时退回全局守卫。
+ * `excluding` 让 continue 忽略自己；`podId` 为 null 时退回全局守卫。看板上的包指向的 Demand 根还在就占着
+ * pod：认领着的是活动的或终态事务没做完的，归档着或撤回了的是终态事务删根之前、或续接放回之后的。
  */
 export async function assertNoActiveDemand(
   root: RootedDirectory,
@@ -155,30 +160,37 @@ export async function assertNoActiveDemand(
 ): Promise<void> {
   await assertNoPendingPodMutation(root, signal, excluding, podId);
   const states = (await listRequirementClaimStates(root, signal)).states;
+  const checked = new Set<string>();
   for (const state of states) {
-    // 看板关系保证 claimed 必有 claim；这里收窄一次，让 details 的 demandId 总是存在。
-    if (state.status !== "claimed" || state.claim === null) continue;
-    if (state.claim.demandId === excluding) continue;
-    if (await demandIsActive(root, state, signal, podId)) {
-      fail("precondition-failed", "pod-busy", "$board", {
-        details: { demandId: state.claim.demandId },
-      });
+    const holder = boardHolderOf(state);
+    if (holder === null || holder === excluding || checked.has(holder)) continue;
+    checked.add(holder);
+    if (await demandRootReservesPod(root, holder, signal, podId)) {
+      fail("precondition-failed", "pod-busy", "$board", { details: { demandId: holder } });
     }
   }
 }
 
+/** 一个 Demand 在这个工作区里的位置：它所属的 pod，以及它是否既没有根也没有归档。 */
+interface DemandLocation {
+  readonly podId: WakeflowDurableId<"pod"> | null;
+  /** 既没有活动根也没有归档：名下的生命周期日志不属于这里任何 Demand（B21）。 */
+  readonly unknown: boolean;
+}
+
 /**
- * 活动根或最近归档中的 pod 身份；旧或损坏数据无法定位时返回 null，守卫保持保守。
+ * 活动根或最近归档中的 pod 身份；旧或损坏数据无法定位时为 null，守卫保持保守。
  * 活动根在而身份记录读不出时同样落到归档（open-items W19）：终态事务删根中断留下的残根不是权威，
  * 它的 Demand 属于归档清单记下的 pod。两条路上的 pod 都带品牌：身份记录由它的 Schema 证明，归档清单是手读的，
  * 由 `locateLatestDemandArchive` 在读它的地方解析一次。
  */
-export async function readDemandPodId(
+async function readDemandLocation(
   root: RootedDirectory,
   demandId: WakeflowDurableId<"demand">,
-  signal?: AbortSignal,
-): Promise<WakeflowDurableId<"pod"> | null> {
-  if (await resourceExists(root, demandFinalRootRef(demandId))) {
+  signal: AbortSignal | undefined,
+): Promise<DemandLocation> {
+  const rootPresent = await resourceExists(root, demandFinalRootRef(demandId));
+  if (rootPresent) {
     const demandRoot = await openDemandOperationRoot(root, demandId);
     let podId: WakeflowDurableId<"pod"> | null;
     try {
@@ -186,7 +198,7 @@ export async function readDemandPodId(
     } finally {
       await closeDemandOperationRoot(demandRoot);
     }
-    if (podId !== null) return podId;
+    if (podId !== null) return Object.freeze({ podId, unknown: false });
   }
   const options = signal === undefined ? {} : { signal };
   const config = await readWakeflowConfigAuthoritySnapshot(root, options);
@@ -194,10 +206,23 @@ export async function readDemandPodId(
     durability: root.durability,
   });
   try {
-    return (await locateLatestDemandArchive(ledger, demandId, signal))?.podId ?? null;
+    const archive = await locateLatestDemandArchive(ledger, demandId, signal);
+    return Object.freeze({
+      podId: archive?.podId ?? null,
+      unknown: !rootPresent && archive === null,
+    });
   } finally {
     await ledger.close();
   }
+}
+
+/** 活动根或最近归档中的 pod 身份；无法定位时返回 null（见 `readDemandLocation`）。 */
+export async function readDemandPodId(
+  root: RootedDirectory,
+  demandId: WakeflowDurableId<"demand">,
+  signal?: AbortSignal,
+): Promise<WakeflowDurableId<"pod"> | null> {
+  return (await readDemandLocation(root, demandId, signal)).podId;
 }
 
 async function pendingEntries(root: RootedDirectory, ref: string, signal: AbortSignal | undefined) {
@@ -257,7 +282,11 @@ async function pendingPublicationPodId(
   return stored.transaction.identity.podId;
 }
 
-/** 崩溃释放进程锁不代表业务已结清：还没收尾的创建和生命周期日志继续保留 pod 占用。 */
+/**
+ * 崩溃释放进程锁不代表业务已结清：还没收尾的创建和生命周期日志继续保留 pod 占用。日志所属的 Demand 这里
+ * 既没有根也没有归档时，它不属于任何 pod，占着每一个 pod，出口是维护的 reconcile（`pod-lifecycle-residue`，
+ * `details.demandId`，B21）；日志目录里外来的条目也是这个原因，不带标识。
+ */
 async function assertNoPendingPodMutation(
   root: RootedDirectory,
   signal: AbortSignal | undefined,
@@ -277,14 +306,18 @@ async function assertNoPendingPodMutation(
     }
   }
   for (const entry of await pendingEntries(root, DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, signal)) {
-    if (!/^demand_[0-9a-f-]+\.json$/u.test(entry.name)) {
+    const kind = lifecycleJournalDirectoryEntry(entry);
+    if (kind.kind !== "journal") {
       if (isDeadWriterStage(entry, "pod-lifecycle")) continue;
       fail("precondition-failed", "pod-lifecycle-residue", "$pod");
     }
-    const id = parseWakeflowDurableIdOfKind(entry.name.slice(0, -5), "demand");
+    const id = kind.demandId;
     if (id === excluding) continue;
-    const ownerPodId = await readDemandPodId(root, id, signal);
-    if (podId === null || ownerPodId === null || ownerPodId === podId) {
+    const location = await readDemandLocation(root, id, signal);
+    if (location.unknown) {
+      fail("precondition-failed", "pod-lifecycle-residue", "$pod", { details: { demandId: id } });
+    }
+    if (podId === null || location.podId === null || location.podId === podId) {
       fail("precondition-failed", "pod-busy", "$board", { details: { demandId: id } });
     }
   }

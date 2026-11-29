@@ -38,7 +38,11 @@ import {
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { decodeUtf8, encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
-import { DEMAND_REBUILDABLE_DIRECTORY_REFS } from "../../governance/demand/demand-interruption.js";
+import {
+  DEMAND_REBUILDABLE_DIRECTORY_REFS,
+  restoreCandidateOwner,
+  retiredDemandRootOwner,
+} from "../../governance/demand/demand-interruption.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import {
   demandArchiveRef,
@@ -727,31 +731,8 @@ export interface RetireDemandRootOptions {
   readonly residual?: boolean;
 }
 
-/**
- * 退役中的 Demand 根在 `current/` 里的名字：`.retire-<demandId>-<uuid>`（1.4.1 段 1b）。它只由
- * `retireDemandRoot` 在摘要比对（或日志授权）通过之后改名得到，所以带这个名字的目录里只剩已经归档过的
- * 字节，清掉它不需要再比对。`current/` 的每个读者都只认 `demand_` 开头的名字，看不见它。
- */
-const RETIRED_ROOT_NAME =
-  /^\.retire-(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/** 退役根与恢复候选树的名字由治理层的 `retiredDemandRootOwner`、`restoreCandidateOwner` 认（B21 的判定也读它们）。 */
 const RETIRED_ROOT_SCAN_MAXIMUM_ENTRIES = 4096;
-
-/** `name` 是哪个 Demand 的退役根；不是退役根的名字返回 null。 */
-export function retiredDemandRootOwner(name: string): string | null {
-  return RETIRED_ROOT_NAME.exec(name)?.[1] ?? null;
-}
-
-/**
- * 放回活动根用的候选树在 `current/` 里的名字：`.restore-<demandId>-<uuid>`（`restoreDemandRoot` 自己起的）。
- * 候选树建到一半进程死了，它就留在那里；下一次放回另建一棵。
- */
-const RESTORE_CANDIDATE_NAME =
-  /^\.restore-(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-
-/** `name` 是哪个 Demand 的恢复候选树；不是的名字返回 null。 */
-export function restoreCandidateOwner(name: string): string | null {
-  return RESTORE_CANDIDATE_NAME.exec(name)?.[1] ?? null;
-}
 
 /**
  * 稳定读取 `current/` 的直属条目。这个目录里还有每次变更之后都重写的状态页、看板与日志目录、别的 pod 的
@@ -811,13 +792,15 @@ async function removeRetiredDemandRoots(
  * 根已不在时的收尾：清掉退役根，再把“根的名字不在”落盘。只有 recover 与并发删除者走到这里，上一次
  * 退役可能死在三处而不留别的痕迹：改名之后、同步 `current/` 之前；删退役根的中途；删完之后、同步之前
  * （1.4.0 直接删根时是最后一种）。不补这一次同步，随后持久删除日志就回到“日志没了、根掉电后回来”的顺序。
+ * `ownerOf` 与 `removeRetiredDemandRoots` 的同名参数一样：缺省只认退役根。
  */
 async function settleRetiredDemandRoot(
   workspaceRoot: RootedDirectory,
   demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
+  ownerOf: (name: string) => string | null = retiredDemandRootOwner,
 ): Promise<void> {
-  await removeRetiredDemandRoots(workspaceRoot, demandId, signal);
+  await removeRetiredDemandRoots(workspaceRoot, demandId, signal, ownerOf);
   try {
     await settleObservedResourceEntry(workspaceRoot, demandFinalRootRef(demandId), "absent", {
       ...signalOptions(signal),
@@ -830,6 +813,24 @@ async function settleRetiredDemandRoot(
     }
     fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
   }
+}
+
+/**
+ * 按工作区收场时根已不在（B21）：清掉这个 Demand 的退役根与上一次被杀的放回留下的候选树，再把“根的名字
+ * 不在”落盘。两种临时名字只由本模块起，带这两种名字的树里只有已经归档过的字节（退役根改名之前比对过摘要，
+ * 候选树是归档负载的副本），清掉它们不需要再比对。以调用方持有 pod 变更锁为前提。
+ */
+export async function settleAbsentDemandRoot(
+  workspaceRoot: RootedDirectory,
+  demandId: WakeflowDurableId<"demand">,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  await settleRetiredDemandRoot(
+    workspaceRoot,
+    demandId,
+    signal,
+    (name) => retiredDemandRootOwner(name) ?? restoreCandidateOwner(name),
+  );
 }
 
 /** 把活动根改名为退役根并同步 `current/` 一次；根的顶层在快照之后变过就按漂移拒绝。 */

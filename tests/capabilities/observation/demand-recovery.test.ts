@@ -1,29 +1,38 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 
 import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
-import { DEMAND_LIFECYCLE_JOURNAL_KIND } from "../../../src/governance/demand/demand-interruption.js";
+import { DEMAND_LIFECYCLE_JOURNAL_KIND } from "../../../src/governance/demand/demand-lifecycle-journal-reading.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import {
+  DEMAND_LIFECYCLE_JOURNALS_ROOT_REF,
   demandFinalRootRef,
+  requirementClaimStateRef,
   WORKSPACE_MAINTENANCE_TRANSACTIONS_REF,
 } from "../../../src/kernel/layout.js";
+import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import {
   cleanupTargetTaskPlanningWorkspaceFixture,
   createTargetTaskPlanningWorkspaceFixture,
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { runGit } from "../../support/git-fixture.js";
+import { disposableRoot } from "../../support/temp-root.js";
 import {
   applyCompletion,
   applyContinuation,
+  applySupplementContinuation,
+  currentNames,
   type LifecycleOrderCase,
   lifecycleOrderCase,
+  publishSupplementPackage,
   recoverCompletion,
   renamedTo,
+  SUPPLEMENT_REQUIREMENT_ID,
 } from "../demand/lifecycle-order.fixture.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
@@ -36,7 +45,9 @@ useDisposableDurability();
  * 状态经真实的服务造出（注入一次失败，或在根里手写一份恢复记录）。钉住四处：status 的 Demand 一行与
  * `nextActions`（不带标识也看得见，含根已退役的情形）；带标识的 status 的 `next`（根读得出才带 subject）；
  * verify 的 `next` 与"还留着的日志"那道门；以及不该指路的两种——什么记录都没有的打不开照旧拒绝，
- * 终态事件没有提交的旧日志不改变前沿。
+ * 终态事件没有提交的旧日志不改变前沿。日志不能用或被删掉时（B21）同样指路，原因是
+ * `lifecycle-journal-unusable`，日志被删掉的 Demand 在门里是 `lifecycle:<id>`；不属于这里任何 Demand 的日志
+ * 与日志目录里外来的条目由那道门报出，下一步是维护。
  */
 
 function status(scenario: LifecycleOrderCase, scoped: boolean) {
@@ -305,4 +316,171 @@ test("终态事件没有提交的旧日志与读不出的日志：前沿不变�
     );
     equal(verified.gates.find((gate) => gate.name === "append-candidates-clear")?.status, "pass");
   }
+});
+
+function journalGate(verified: Awaited<ReturnType<typeof verify>>) {
+  return verified.gates.find((gate) => gate.name === "append-candidates-clear");
+}
+
+test("日志被删掉、终态事件已提交而根还在：status 与 verify 指向 complete 的 recover，原因 lifecycle-journal-unusable，门报 lifecycle:<id>（B21）", async (t) => {
+  const scenario = await lifecycleOrderCase(t);
+  scenario.failAfterRename(renamedTo(scenario.claimState));
+  await rejects(applyCompletion(scenario), (error: unknown) => error instanceof WakeflowError);
+  rmSync(path.join(scenario.workspace, scenario.journal));
+
+  const overview = await status(scenario, false);
+  const row = overview.demands.find((demand) => demand.demandId === scenario.demandId);
+  equal(row?.frontier, "demand-recovery");
+  equal(row?.suggestedTool, "wakeflow_complete_demand");
+  const scoped = await status(scenario, true);
+  equal(scoped.next.suggestedTool, "wakeflow_complete_demand");
+  deepEqual(scoped.next.blockers, ["lifecycle-journal-unusable"]);
+  equal(scoped.next.subject?.demandId, scenario.demandId);
+
+  const verified = await assertVerifyNamesRecovery(scenario, "wakeflow_complete_demand");
+  equal(journalGate(verified)?.status, "fail");
+  equal(journalGate(verified)?.code, `lifecycle:${scenario.demandId}`);
+
+  await recoverCompletion(scenario);
+  equal(journalGate(await verify(scenario))?.status, "pass");
+});
+
+test("读不出的日志、续接事件已写：status 指向 continue 的 recover，原因 lifecycle-journal-unusable，门报 journal:<id>（B21）", async (t) => {
+  const scenario = await lifecycleOrderCase(t);
+  await applyCompletion(scenario);
+  scenario.failBeforeRename((destination) => destination === scenario.claimState);
+  await rejects(applyContinuation(scenario), (error: unknown) => error instanceof WakeflowError);
+  writeFileSync(path.join(scenario.workspace, scenario.journal), "garbage\n", { mode: 0o600 });
+
+  const overview = await status(scenario, false);
+  deepEqual(plain(overview.nextActions.filter((action) => action.subject === scenario.demandId)), [
+    recoveryAction(scenario, "wakeflow_continue_demand"),
+  ]);
+  const scoped = await status(scenario, true);
+  equal(scoped.next.suggestedTool, "wakeflow_continue_demand");
+  deepEqual(scoped.next.blockers, ["lifecycle-journal-unusable"]);
+  const verified = await assertVerifyNamesRecovery(scenario, "wakeflow_continue_demand");
+  equal(journalGate(verified)?.code, `journal:${scenario.demandId}`);
+});
+
+/** 一个 fresh-initialize 出来的工作区：布局完整，status 的下一步里没有维护。 */
+async function freshWorkspace(t: TestContext): Promise<string> {
+  const base = disposableRoot(t, "wakeflow-lifecycle-residue-");
+  const root = path.join(base, "Workspace");
+  const product = path.join(base, "ProductA");
+  mkdirSync(root);
+  mkdirSync(product);
+  runGit(root, "init", "--quiet");
+  runGit(product, "init", "--quiet");
+  runGit(product, "commit", "--quiet", "--allow-empty", "-m", "init");
+  const selection = createMinimalWakeflowFreshConfigSelection();
+  (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
+  const fresh = { root, action: "fresh-initialize", request: { selection } };
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  if (preview.mode !== "preview" || preview.planDigest === null) {
+    throw new Error("Expected a ready Fresh plan.");
+  }
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "apply",
+    planDigest: preview.planDigest,
+  });
+  return root;
+}
+
+test("不属于这里任何 Demand 的日志与日志目录里外来的条目：一个下一步里本来没有维护的工作区多出维护，门报 journal:<id> 与 journals:foreign-<n>，不点名 Demand 的 recover（B21）", {
+  timeout: 60_000,
+}, async (t) => {
+  const root = await freshWorkspace(t);
+  const maintenance = async () => {
+    const overview = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
+    equal(
+      overview.nextActions.some((action) => action.reason === "demand-recovery"),
+      false,
+    );
+    return plain(
+      overview.nextActions.filter((action) => action.reason === "workspace-maintenance"),
+    );
+  };
+  const journalCode = async () =>
+    journalGate(await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root }));
+  deepEqual(await maintenance(), [], "基线：没有维护");
+  equal((await journalCode())?.status, "pass");
+  const maintainAction = {
+    owner: "controller",
+    tool: "wakeflow_maintain_workspace",
+    reason: "workspace-maintenance",
+    subject: null,
+  };
+
+  const journals = path.join(root, ...DEMAND_LIFECYCLE_JOURNALS_ROOT_REF.split("/"));
+  mkdirSync(journals, { recursive: true, mode: 0o700 });
+  const orphan = path.join(journals, "demand_33333333-3333-4333-8333-333333333333.json");
+  writeFileSync(orphan, "garbage\n", { mode: 0o600 });
+  deepEqual(await maintenance(), [maintainAction], "无主的日志");
+  const withOrphan = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
+  equal(journalGate(withOrphan)?.code, "journal:demand_33333333-3333-4333-8333-333333333333");
+  equal(withOrphan.next.frontier, "workspace-maintenance", JSON.stringify(withOrphan.next));
+  equal(
+    withOrphan.next.blockers.some((code) => code.startsWith("demand-recovery:")),
+    false,
+  );
+
+  rmSync(orphan);
+  writeFileSync(path.join(journals, "notes.txt"), "x", { mode: 0o600 });
+  deepEqual(await maintenance(), [maintainAction], "外来的条目");
+  equal((await journalCode())?.code, "journals:foreign-1");
+});
+
+test("根已改名退役、日志被删掉：退役树就是信号，status 与 verify 指向 complete 的 recover（门报 lifecycle:<id>），recover 清掉它（B21）", async (t) => {
+  const scenario = await lifecycleOrderCase(t);
+  scenario.failNextRemoveTree((target) => target === scenario.retiredRoot);
+  await rejects(applyCompletion(scenario), (error: unknown) => error instanceof WakeflowError);
+  rmSync(path.join(scenario.workspace, scenario.journal));
+  equal(currentNames(scenario, ".retire-").length, 1);
+
+  deepEqual(
+    plain(
+      (await status(scenario, false)).nextActions.filter(
+        (action) => action.reason === "demand-recovery",
+      ),
+    ),
+    [recoveryAction(scenario, "wakeflow_complete_demand")],
+  );
+  const scoped = await status(scenario, true);
+  equal(scoped.next.suggestedTool, "wakeflow_complete_demand");
+  deepEqual(scoped.next.blockers, ["lifecycle-journal-unusable"]);
+  const verified = await assertVerifyNamesRecovery(scenario, "wakeflow_complete_demand");
+  equal(journalGate(verified)?.code, `lifecycle:${scenario.demandId}`);
+
+  await recoverCompletion(scenario);
+  deepEqual(currentNames(scenario, ".retire-"), []);
+  equal(journalGate(await verify(scenario))?.status, "pass");
+});
+
+test("续接并入 supplement、只剩这次的 supplement 还 pending、日志被删掉：状态里列着而看板上没被认领的包就是信号，status 指向 continue 的 recover（B21）", async (t) => {
+  const scenario = await lifecycleOrderCase(t);
+  await publishSupplementPackage(scenario);
+  await applyCompletion(scenario);
+  scenario.failBeforeRename(
+    (destination) => destination === requirementClaimStateRef(SUPPLEMENT_REQUIREMENT_ID),
+  );
+  await rejects(
+    applySupplementContinuation(scenario),
+    (error: unknown) => error instanceof WakeflowError,
+  );
+  rmSync(path.join(scenario.workspace, scenario.journal));
+
+  const overview = await status(scenario, false);
+  const row = overview.demands.find((demand) => demand.demandId === scenario.demandId);
+  equal(row?.lifecycle, "active");
+  equal(row?.frontier, "demand-recovery");
+  equal(row?.suggestedTool, "wakeflow_continue_demand");
+  const scoped = await status(scenario, true);
+  deepEqual(scoped.next.blockers, ["lifecycle-journal-unusable"]);
+  const verified = await assertVerifyNamesRecovery(scenario, "wakeflow_continue_demand");
+  equal(journalGate(verified)?.code, `lifecycle:${scenario.demandId}`);
 });

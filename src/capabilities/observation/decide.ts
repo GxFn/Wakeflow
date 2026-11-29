@@ -509,12 +509,15 @@ export interface WorkspaceGateFacts {
       readonly newestVersion: string | null;
     }>;
   }>[];
-  /** 非活动 Demand 的生命周期日志；目录读不出为 null。 */
   /**
-   * 还留着的生命周期日志：Demand 不在活动集合里的（游离），以及活动 Demand 名下、点得出恢复出口的
-   * （续接的事件已追加、认领还没回来）。读不出为 null。
+   * 还留着的生命周期日志：Demand 不在活动集合里的（游离或无主），以及活动 Demand 名下、点得出恢复出口的。
+   * 读不出为 null。
    */
   readonly pendingJournals: readonly string[] | null;
+  /** 点得出生命周期恢复、名下却没有日志文件的 Demand（日志被删掉了，B21）。 */
+  readonly lifecycleWithoutJournal: readonly string[];
+  /** 日志目录里既不是日志、也不是写者暂存的条目数（只数不列）。 */
+  readonly foreignJournals: number;
   /** 停在被打断的事务上的 Demand 与接手它的工具，按 demandId 排序；verify 的下一步先指向它们。 */
   readonly recoveries: readonly Readonly<DemandRecoveryAction>[];
   /** 维护日志（事务残留）里写者戳版本的最高值（C11）：没有日志或没有戳为 null；维护协议读不出即 unavailable。 */
@@ -753,9 +756,12 @@ function demandGates(facts: WorkspaceGateFacts): readonly Readonly<VerifyGate>[]
     ...unavailable.map(() => "unavailable" as const),
   ]);
   const evidence = aggregate(facts.demands.map((demand) => demand.evidence));
-  // 这道门只查还留着的生命周期日志。残留的追加候选不在这里数：有它的 Demand 根盘点读不出，由上一道门报出。
+  // 这道门只查生命周期的残留：还留着的日志、日志被删掉而恢复还没做的 Demand、日志目录里外来的条目。残留的
+  // 追加候选不在这里数：有它的 Demand 根盘点读不出，由上一道门报出。
   const strayCode = [
     ...(facts.pendingJournals ?? []).map((demandId) => `journal:${demandId}`),
+    ...facts.lifecycleWithoutJournal.map((demandId) => `lifecycle:${demandId}`),
+    ...(facts.foreignJournals > 0 ? [`journals:foreign-${facts.foreignJournals}`] : []),
     ...(facts.pendingJournals === null ? ["journals:unreadable"] : []),
   ];
   const strayStatus =

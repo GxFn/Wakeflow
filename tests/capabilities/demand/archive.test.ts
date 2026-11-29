@@ -4,16 +4,18 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   payloadTexts,
-  restoreCandidateOwner,
   restoreDemandRoot,
   retireDemandRoot,
-  retiredDemandRootOwner,
 } from "../../../src/capabilities/demand/archive.js";
 import { payloadPrivacyBlockers } from "../../../src/capabilities/demand/decide.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
+import {
+  restoreCandidateOwner,
+  retiredDemandRootOwner,
+} from "../../../src/governance/demand/demand-interruption.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";

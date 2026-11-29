@@ -36,26 +36,6 @@ export function deriveDemandCreationIds(
   });
 }
 
-export type LifecycleAction = "complete" | "cancel" | "continue" | "record-decision";
-
-export interface LifecycleIds {
-  readonly eventId: WakeflowDurableId<"demand-event">;
-  readonly commitId: WakeflowDurableId<"demand-event-commit">;
-}
-
-/** 生命周期事件的标识由 Demand、动作与期望修订号派生：同一前置状态上的重试命中同一提交。 */
-export function deriveLifecycleIds(
-  demandId: string,
-  action: LifecycleAction,
-  expectedStreamRevision: number,
-): LifecycleIds {
-  const revision = String(expectedStreamRevision);
-  return Object.freeze({
-    eventId: deriveDurableId("demand-event", `lifecycle-${action}`, demandId, revision),
-    commitId: deriveDurableId("demand-event-commit", `lifecycle-${action}`, demandId, revision),
-  });
-}
-
 /** Demand 根内可重建的检查点与未成为事实的候选，不进归档负载。 */
 export const ARCHIVE_EXCLUDED_PREFIXES = Object.freeze([
   "event-sourcing/snapshots",

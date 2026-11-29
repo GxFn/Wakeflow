@@ -39,8 +39,9 @@ useDisposableDurability();
  *
  * 每个用例经真实的服务造出一种中断状态（注入一次失败，或在根里手写一份恢复记录），断言完成、取消、续接
  * 的拒绝是 `recovery-required`、原因与 `details.tool` / `details.operationId` 相符，再按点名的那一个调用
- * 走一遍，确认它治得好。反过来的几条钉住不该点名的情形：没有恢复记录的终态根、终态事件没有提交的旧
- * 日志、读不出的日志（预览不受影响，应用答 `journal-invalid`，B19）、根自己不安全、不是这条出口能治的打不开。
+ * 走一遍，确认它治得好。日志被删掉的终态根同样点名（`lifecycle-journal-unusable`，B21），recover 按工作区
+ * 收场。反过来的几条钉住不该点名的情形：终态事件没有提交的旧日志与读不出的日志（预览不受影响，应用整份
+ * 替换它并照常完成，B21 的规则 W）、根自己不安全、不是这条出口能治的打不开。
  */
 
 const CONTINUATION = { kind: "optimization", summary: "Tighten the focused checks." } as const;
@@ -139,7 +140,15 @@ test("恢复出口的工具名与各切片导出的工具名相等", () => {
   });
 });
 
-test("终态事件已提交、根还在：完成、取消、续接、记录决定都点名 complete 的 recover；recover 治好", async (t) => {
+/** 用别的工具 recover：点名接手的那一个，写法与生命周期命令的拒绝相同（取代 `journal-action:<action>`）。 */
+const recoverWith = (scenario: LifecycleOrderCase, tool: "cancel" | "continue") => () =>
+  (tool === "cancel" ? CANCEL_DEMAND_TOOL : CONTINUE_DEMAND_TOOL).run(CODEX_TEST_HOST_RUNTIME, {
+    root: scenario.root,
+    mode: "recover",
+    operationId: scenario.demandId,
+  });
+
+test("终态事件已提交、根还在：完成、取消、续接、记录决定与别的工具的 recover 都点名 complete 的 recover；recover 治好", async (t) => {
   const scenario = await lifecycleOrderCase(t);
   await interruptCompletionAfterClaim(scenario);
   for (const run of [
@@ -148,6 +157,8 @@ test("终态事件已提交、根还在：完成、取消、续接、记录决�
     cancelPreview(scenario),
     continuePreview(scenario),
     decisionPreview(scenario),
+    recoverWith(scenario, "cancel"),
+    recoverWith(scenario, "continue"),
   ]) {
     assertSignpost(
       await refusalOf(run),
@@ -277,37 +288,73 @@ function writeJournal(scenario: LifecycleOrderCase, text: string): void {
   writeFileSync(file, text, { mode: 0o600 });
 }
 
-test("不该点名的情形：终态事件没有提交的旧日志照常计划并被改写；读不出的日志不影响预览，但挡住应用", async (t) => {
+test("不该点名的情形：终态事件没有提交的旧日志与读不出的日志都不影响预览；应用整份替换它并照常完成（规则 W）", async (t) => {
   const scenario = await lifecycleOrderCase(t);
-  writeJournal(scenario, "garbage\n");
-  const withGarbage = await completePreview(scenario)();
-  if (withGarbage.kind !== "WakeflowDemandCompletionPreview")
-    throw new Error("Expected a preview.");
-  equal(withGarbage.status, "ready", withGarbage.blockers.join(","));
-  // 读不出的日志不能用，写者也不改写它（B19）：应用拒绝，盘面不变。
-  const unusable = await refusalOf(completeApply(scenario));
-  equal(`${unusable.code}/${unusable.reason}`, "recovery-required/journal-invalid");
-  equal(unusable.path, "$journal");
-
   // 一份完整的完成日志（1.4.4 的写法），计划里的终态事件不在流里：Demand 还是活动的，它只是没有生效的意图。
   writeJournal(scenario, journalTextAsWrittenBy144(sampleCompletion(scenario.demandId)));
   const withStale = await cancelPreview(scenario)();
   if (withStale.kind !== "WakeflowDemandCancellationPreview")
     throw new Error("Expected a preview.");
   equal(withStale.status, "ready", withStale.blockers.join(","));
+
+  writeJournal(scenario, "garbage\n");
+  const withGarbage = await completePreview(scenario)();
+  if (withGarbage.kind !== "WakeflowDemandCompletionPreview")
+    throw new Error("Expected a preview.");
+  equal(withGarbage.status, "ready", withGarbage.blockers.join(","));
+  // 计划仍是当前的（根 active、修订号与状态摘要就是计划里的），这份不能用的日志被整份替换（B21）。
   const completed = await applyCompletion(scenario);
   equal(completed.disposition, "completed");
   equal(existsSync(path.join(scenario.workspace, scenario.journal)), false);
 });
 
-test("不该点名的情形：没有日志的 completed 根按原来的阻塞项回答", async (t) => {
+test("日志被删掉的 completed 根：完成、取消、续接都点名 complete 的 recover（lifecycle-journal-unusable）；recover 按工作区治好", async (t) => {
   const scenario = await lifecycleOrderCase(t);
   await interruptCompletionAfterClaim(scenario);
   rmSync(path.join(scenario.workspace, scenario.journal));
-  const preview = await completePreview(scenario)();
-  if (preview.kind !== "WakeflowDemandCompletionPreview") throw new Error("Expected a preview.");
-  equal(preview.status, "blocked");
-  equal(preview.blockers.includes("lifecycle:completed"), true, preview.blockers.join(","));
+  for (const run of [
+    completePreview(scenario),
+    cancelPreview(scenario),
+    continuePreview(scenario),
+    decisionPreview(scenario),
+    recoverWith(scenario, "cancel"),
+    recoverWith(scenario, "continue"),
+  ]) {
+    assertSignpost(
+      await refusalOf(run),
+      "lifecycle-journal-unusable",
+      "wakeflow_complete_demand",
+      scenario.demandId,
+    );
+  }
+  await assertCompletionHealed(scenario);
+});
+
+test("不属于这里任何 Demand 的日志：三个 recover 都拒绝 pod-lifecycle-residue（details 带 demandId），不进 pod 锁；连日志都没有是 demand-unknown（B21）", async (t) => {
+  const scenario = await lifecycleOrderCase(t);
+  const orphan = "demand_33333333-3333-4333-8333-333333333333";
+  const journals = path.dirname(path.join(scenario.workspace, scenario.journal));
+  mkdirSync(journals, { recursive: true, mode: 0o700 });
+  const recoverOrphan = (tool: {
+    readonly run: (host: typeof CODEX_TEST_HOST_RUNTIME, value: unknown) => Promise<unknown>;
+  }) =>
+    refusalOf(() =>
+      tool.run(CODEX_TEST_HOST_RUNTIME, {
+        root: scenario.root,
+        mode: "recover",
+        operationId: orphan,
+      }),
+    );
+  const unknown = await recoverOrphan(COMPLETE_DEMAND_TOOL);
+  equal(`${unknown.code}/${unknown.reason}`, "not-found/demand-unknown");
+  writeFileSync(path.join(journals, `${orphan}.json`), "garbage\n", { mode: 0o600 });
+  for (const tool of [COMPLETE_DEMAND_TOOL, CANCEL_DEMAND_TOOL, CONTINUE_DEMAND_TOOL]) {
+    const refusal = await recoverOrphan(tool);
+    equal(`${refusal.code}/${refusal.reason}`, "precondition-failed/pod-lifecycle-residue");
+    equal(refusal.path, "$pod");
+    deepEqual(refusal.details, { demandId: orphan });
+  }
+  equal(existsSync(path.join(journals, `${orphan}.json`)), true, "recover 不碰无主的日志");
 });
 
 test("不该点名的情形：根是符号链接时原来的拒绝不变；不是出口能治的打不开保持原来的拒绝", async (t) => {

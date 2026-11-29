@@ -94,6 +94,8 @@ function healthyFacts(overrides: Partial<WorkspaceGateFacts> = {}): WorkspaceGat
       },
     ],
     pendingJournals: [],
+    lifecycleWithoutJournal: [],
+    foreignJournals: 0,
     recoveries: [],
     maintenanceWriter: OBSERVED_WRITER,
     claims: [{ windowId: WINDOW_A, orphan: false }],
@@ -811,6 +813,14 @@ test("deriveWorkspaceGates：每门从事实得出 fail 与 unavailable 并带�
     "unavailable",
     "journals:unreadable",
   ]);
+  // 日志被删掉而恢复还没做的 Demand、日志目录里外来的条目（B21）：同一道门报出，外来的只给条数。
+  deepEqual(
+    verdictOf(
+      healthyFacts({ lifecycleWithoutJournal: [DEMAND_A], foreignJournals: 2 }),
+      "append-candidates-clear",
+    ),
+    ["fail", `lifecycle:${DEMAND_A},journals:foreign-2`],
+  );
   deepEqual(
     verdictOf(
       healthyFacts({

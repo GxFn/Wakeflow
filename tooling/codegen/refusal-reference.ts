@@ -88,8 +88,14 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "no hook record proves the session named in the observation started in that window. Launch or resume the window with the host procedure, then register again - never register a handle the host did not report.",
   "lifecycle-journal-pending":
     "a complete, cancel or continue of this Demand was cut short. `details.tool` names which one - it may not be the tool you called; recover with it before anything else on this Demand.",
-  "journal-invalid":
-    "the step journal of a complete, cancel or continue of this Demand cannot be used: it is damaged, or it belongs to another Demand or another plan (`path` names the place in it). No recover can replay it and Wakeflow will not overwrite it, so recovering or repeating the call refuses again. Stop work on this Demand and tell the user, naming the Demand; never edit or delete the journal yourself.",
+  "lifecycle-journal-unusable":
+    "a complete, cancel or continue of this Demand was cut short and its step journal is damaged, belongs to another plan, or is missing, so it cannot be replayed. `details.tool` names the recover that finishes the operation from the workspace state instead - call it with `mode: recover` and `operationId` = `details.operationId`. A continue whose event had not been written is undone: the Demand is back in its archive and can be continued again. Afterwards tell the user the journal could not be used and what the result shows; never edit or delete the journal yourself.",
+  "archive-outcome":
+    "the recover you called finishes the other outcome: this Demand is already archived as `details.outcome`. Nothing is left to recover with this tool; read `wakeflow_status` with the Demand id instead of retrying.",
+  "lifecycle-state-undecided":
+    "the workspace state of this Demand does not say how its interrupted complete, cancel or continue ends (`details` names the Demand root, the latest archive, the package claim and the journal as observed), so Wakeflow changed nothing. This only follows a change made outside Wakeflow: stop work on this Demand and tell the user those facts; do not retry, and never edit Wakeflow's files.",
+  "pod-lifecycle-residue":
+    "the lifecycle directory holds a step journal of a Demand this workspace has neither an active root nor an archive of (`details.demandId`), or an entry that is not a journal; it reserves every pod. Preview `reconcile`: its `WakeflowLifecycleJournalResiduePlan` lists it - show the user the plan and apply it once they confirm.",
   "append-candidates-pending":
     "an event append on this Demand was cut short. Preview and apply `reconcile`, then repeat the call - it may then name a second step.",
   "evidence-publication-pending":

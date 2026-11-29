@@ -5,12 +5,15 @@ import { type TestContext, test } from "node:test";
 
 import {
   deleteLifecycleJournal,
-  readLifecycleJournal,
   writeLifecycleJournal,
 } from "../../../src/capabilities/demand/lifecycle-journal.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
+import {
+  type DemandLifecycleJournal,
+  readDemandLifecycleJournal,
+} from "../../../src/governance/demand/demand-lifecycle-journal-reading.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { demandLifecycleJournalRef } from "../../../src/kernel/layout.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -28,10 +31,11 @@ useDisposableDurability();
 
 /**
  * 级别 1（组件，一次性根目录）：完成、取消与续接的步骤日志读回时过一次 Schema 并核对三条关系（open-items
- * B19）。1.4.4 能写下的每一种日志都读得回，交给今天的写者原样写回，字节与 1.4.4 的相同；日志不能用的每一种
- * 情形——文本不是确定性 JSON、种类不对、标识坏了、缺字段、摘要对不上、属于别的 Demand、verify 报告属于别的
- * 计划——都是 `recovery-required/journal-invalid`，`path` 指到日志里，而不是请求的某个字段；写者不改写一份
- * 不能用的日志。
+ * B19），读者在治理层（`demand-lifecycle-journal-reading.ts`），写者与删除在 demand 切片。1.4.4 能写下的每一种
+ * 日志都读得回，交给今天的写者原样写回，字节与 1.4.4 的相同；日志不能用的每一种情形——文本不是确定性
+ * JSON、种类不对、标识坏了、缺字段、摘要对不上、属于别的 Demand、verify 报告属于别的计划——读者都不拒绝，
+ * 回答"不能用"并带着读到的那份文件，`path` 指到日志里（B21）。写者整份替换一份不能用的日志（规则 W，调用方
+ * 已核对计划仍是当前的），收尾删除照样删得掉它；名字下是目录时谁都不碰它。
  */
 
 const DEMAND_ID = parseWakeflowDurableIdOfKind(
@@ -70,24 +74,15 @@ function planOf(journal: Record<string, unknown>): Record<string, unknown> {
   return { ...plan };
 }
 
-function isJournalInvalid(path: string, details?: Readonly<Record<string, string>>) {
-  return (error: unknown): boolean => {
-    if (!(error instanceof WakeflowError)) return false;
-    equal(`${error.code}/${error.reason}`, "recovery-required/journal-invalid");
-    equal(error.path, path);
-    equal(error.retryable, false);
-    if (details !== undefined) deepEqual(error.details, details);
-    return true;
-  };
+/** 读回一份能用的日志；不是能用的就让测试失败。 */
+async function usableJournal(target: JournalRoot, label: string): Promise<DemandLifecycleJournal> {
+  const reading = await readDemandLifecycleJournal(target.root, DEMAND_ID, undefined);
+  if (reading.status !== "usable") throw new Error(`${label}: expected a usable journal.`);
+  return reading.journal;
 }
 
-/** 一份不能用的日志：说明、文本、拒绝的 `path`，以及 Schema 拒绝时的 `details`。 */
-type InvalidJournal = readonly [
-  label: string,
-  text: string,
-  path: string,
-  details?: Readonly<Record<string, string>>,
-];
+/** 一份不能用的日志：说明、文本，以及读者指到日志里的 `path`。 */
+type InvalidJournal = readonly [label: string, text: string, path: string];
 
 const VARIANTS_144 = [
   ["完成", sampleCompletion(DEMAND_ID)],
@@ -104,8 +99,7 @@ test("1.4.4 写下的四种日志都读得回；今天的写者把读回的计�
     const text = journalTextAsWrittenBy144(fields);
     const source = await journalRoot(t);
     place(source, text);
-    const journal = await readLifecycleJournal(source.root, DEMAND_ID, undefined);
-    if (journal === null) throw new Error(`${label}: the journal was not read.`);
+    const journal = await usableJournal(source, label);
     const written: Record<string, unknown> = JSON.parse(text);
     for (const member of ["plan", "verify"] as const) {
       equal(
@@ -137,17 +131,21 @@ test("1.4.4 写下的四种日志都读得回；今天的写者把读回的计�
   }
 });
 
-test("没有日志时读回 null；删除之后再删不算失败", async (t) => {
+test("没有日志时读回 absent；删除之后再删不算失败", async (t) => {
   const target = await journalRoot(t);
-  equal(await readLifecycleJournal(target.root, DEMAND_ID, undefined), null);
+  deepEqual(await readDemandLifecycleJournal(target.root, DEMAND_ID, undefined), {
+    status: "absent",
+  });
   place(target, journalTextAsWrittenBy144(sampleContinuation(DEMAND_ID)));
   await deleteLifecycleJournal(target.root, DEMAND_ID, undefined);
   equal(existsSync(target.file), false);
   await deleteLifecycleJournal(target.root, DEMAND_ID, undefined);
-  equal(await readLifecycleJournal(target.root, DEMAND_ID, undefined), null);
+  deepEqual(await readDemandLifecycleJournal(target.root, DEMAND_ID, undefined), {
+    status: "absent",
+  });
 });
 
-test("不能用的日志只有一个回答：journal-invalid，path 指到日志里出错的地方", async (t) => {
+test("不能用的日志不是拒绝：读者回答 unusable，带着读到的那份文件，path 指到日志里出错的地方", async (t) => {
   const completion = sampleCompletion(DEMAND_ID);
   const continuation = sampleContinuation(DEMAND_ID);
   const cases: readonly InvalidJournal[] = [
@@ -163,7 +161,6 @@ test("不能用的日志只有一个回答：journal-invalid，path 指到日志
         journal.kind = "WakeflowDemandPublicationJournal";
       }),
       "$journal/kind",
-      { schema: "const:WakeflowDemandLifecycleJournal" },
     ],
     [
       "标识坏了",
@@ -171,7 +168,6 @@ test("不能用的日志只有一个回答：journal-invalid，path 指到日志
         journal.plan = { ...planOf(journal), demandId: "demand_not-a-uuid" };
       }),
       "$journal/plan/demandId",
-      { schema: "pattern" },
     ],
     [
       "缺一个计划字段",
@@ -180,7 +176,6 @@ test("不能用的日志只有一个回答：journal-invalid，path 指到日志
         journal.plan = rest;
       }),
       "$journal/plan",
-      { schema: "required:windowIds" },
     ],
     [
       "续接计划缺一个字段（报的是续接那一支的规则）",
@@ -189,7 +184,6 @@ test("不能用的日志只有一个回答：journal-invalid，path 指到日志
         journal.plan = rest;
       }),
       "$journal/plan",
-      { schema: "required:package" },
     ],
     [
       "计划摘要对不上",
@@ -225,27 +219,59 @@ test("不能用的日志只有一个回答：journal-invalid，path 指到日志
       "$journal/verify",
     ],
   ];
-  for (const [label, text, expectedPath, details] of cases) {
+  for (const [label, text, expectedPath] of cases) {
     const target = await journalRoot(t);
     place(target, text);
-    await rejects(
-      readLifecycleJournal(target.root, DEMAND_ID, undefined),
-      isJournalInvalid(expectedPath, details),
-      label,
-    );
+    const reading = await readDemandLifecycleJournal(target.root, DEMAND_ID, undefined);
+    if (reading.status !== "unusable") throw new Error(`${label}: expected an unusable journal.`);
+    equal(reading.path, expectedPath, label);
+    equal(reading.stored?.byteCount, Buffer.byteLength(text), label);
+    equal(readFileSync(target.file, "utf8"), text, label);
   }
 });
 
-test("已有的日志不能用时，写者不改写它", async (t) => {
-  const target = await journalRoot(t);
-  place(target, "not json\n");
+test("写者整份替换一份不能用的日志（规则 W）；收尾删除删得掉一份不能用的日志", async (t) => {
   const replacement = await journalRoot(t);
   place(replacement, journalTextAsWrittenBy144(sampleContinuation(DEMAND_ID)));
-  const journal = await readLifecycleJournal(replacement.root, DEMAND_ID, undefined);
-  if (journal === null || journal.verify !== null) throw new Error("Expected a continue journal.");
+  const journal = await usableJournal(replacement, "replacement");
+  if (journal.verify !== null) throw new Error("Expected a continue journal.");
+  for (const garbage of ["not json\n", "no final newline", "\u00ff\u00fe"]) {
+    const target = await journalRoot(t);
+    place(target, garbage);
+    await writeLifecycleJournal(target.root, { plan: journal.plan, verify: null }, undefined);
+    equal(
+      readFileSync(target.file, "utf8"),
+      journalTextAsWrittenBy144(sampleContinuation(DEMAND_ID)),
+      JSON.stringify(garbage),
+    );
+    place(target, garbage);
+    await deleteLifecycleJournal(target.root, DEMAND_ID, undefined);
+    equal(existsSync(target.file), false, JSON.stringify(garbage));
+  }
+});
+
+test("名字下是一个目录：读者回答 unusable 而没有可替换的那一份；写者与删除都拒绝，目录原样留着", async (t) => {
+  const target = await journalRoot(t);
+  mkdirSync(target.file, { recursive: true, mode: 0o700 });
+  writeFileSync(path.join(target.file, "inside"), "x", { mode: 0o600 });
+  deepEqual(await readDemandLifecycleJournal(target.root, DEMAND_ID, undefined), {
+    status: "unusable",
+    path: "$journal",
+    stored: null,
+  });
+  const replacement = await journalRoot(t);
+  place(replacement, journalTextAsWrittenBy144(sampleContinuation(DEMAND_ID)));
+  const journal = await usableJournal(replacement, "replacement");
+  if (journal.verify !== null) throw new Error("Expected a continue journal.");
+  const notFile = (reason: string) => (error: unknown) =>
+    error instanceof WakeflowError && `${error.code}/${error.reason}` === `io-failure/${reason}`;
   await rejects(
     writeLifecycleJournal(target.root, { plan: journal.plan, verify: null }, undefined),
-    isJournalInvalid("$journal"),
+    notFile("journal-write-not-file"),
   );
-  equal(readFileSync(target.file, "utf8"), "not json\n");
+  await rejects(
+    deleteLifecycleJournal(target.root, DEMAND_ID, undefined),
+    notFile("journal-delete-not-file"),
+  );
+  equal(readFileSync(path.join(target.file, "inside"), "utf8"), "x");
 });

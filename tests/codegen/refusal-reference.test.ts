@@ -85,7 +85,10 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
         "pod-busy",
         "hook-evidence-missing",
         "lifecycle-journal-pending",
-        "journal-invalid",
+        "lifecycle-journal-unusable",
+        "archive-outcome",
+        "lifecycle-state-undecided",
+        "pod-lifecycle-residue",
         "append-candidates-pending",
         "evidence-publication-pending",
         "demand-publication",
@@ -103,7 +106,7 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
   ok(text.includes("## `root-invalid` - a directory Wakeflow must hold"));
   ok(
     text.includes(
-      "- **all**: `append-candidates-pending`, `authority-reference-unknown`, `binding-changed`, `claim-held`, `creation-abandoned`, `demand-authority`",
+      "- **all**: `append-candidates-pending`, `archive-outcome`, `authority-reference-unknown`, `binding-changed`, `claim-held`, `creation-abandoned`, `demand-authority`",
     ),
   );
   ok(text.includes("- `request-digest` - the key was used with a different request body."));

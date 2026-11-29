@@ -1,5 +1,6 @@
 import { ok } from "node:assert/strict";
-import { readdirSync, realpathSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
@@ -7,9 +8,14 @@ import {
   COMPLETE_DEMAND_TOOL,
   CONTINUE_DEMAND_TOOL,
 } from "../../../src/capabilities/demand/tool.js";
-import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedResourceParentHandle } from "../../../src/foundation/filesystem/rooted-resource-parent-handle.js";
+import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
+import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";
 import {
   demandArchivesRootRef,
   demandFinalRootRef,
@@ -21,8 +27,11 @@ import {
   cleanupAcceptedDemandCompletionWorkspaceFixture,
   createAcceptedDemandCompletionWorkspaceFixture,
 } from "../../governance/lifecycle/demand-completion-service.fixture.js";
+import { placePendingClaimState } from "../../governance/demand/requirement-board.fixture.js";
+import { publishFixtureRequirement } from "../../governance/ledger/requirement-package.fixture.js";
 import { PLANNING_REQUIREMENT_ID } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
+import { DISPOSABLE_ROOT_OPTIONS } from "../../support/prepared-workspace.js";
 
 /**
  * 生命周期事务的顺序记录（1.4.1 段 1b 的"沿用之前先落盘"各测试共用）：按发生的先后记下改名、删树、
@@ -66,6 +75,8 @@ export interface LifecycleOrderCase {
   readonly failAfterRename: (match: (event: string) => boolean) => void;
   /** 下一次目的地满足 `destination` 的改名不执行、抛错：盘面与"进程死在改名之前"相同。 */
   readonly failBeforeRename: (destination: (relativePath: string) => boolean) => void;
+  /** 下一次目标满足 `target` 的删文件不执行、抛错：盘面与"进程死在删它之前"相同。 */
+  readonly failBeforeUnlink: (target: (relativePath: string) => boolean) => void;
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
@@ -95,6 +106,7 @@ interface Injections {
   removeTreeFailure: ((relativePath: string) => boolean) | null;
   renameFailure: ((event: string) => boolean) | null;
   renameRefusal: ((relativePath: string) => boolean) | null;
+  unlinkRefusal: ((relativePath: string) => boolean) | null;
 }
 
 function recordOrder(
@@ -140,6 +152,11 @@ function recordOrder(
   });
   const originalUnlink = filesystemMutation.unlink;
   t.mock.method(filesystemMutation, "unlink", async (target: string) => {
+    if (injections.unlinkRefusal?.(label(roots, target)) === true) {
+      injections.unlinkRefusal = null;
+      record(`unlink-refused ${label(roots, target)}`);
+      throw Object.assign(new Error("injected failure before unlink"), { code: "EIO" });
+    }
     await originalUnlink.call(filesystemMutation, target);
     record(`unlink ${label(roots, target)}`);
   });
@@ -194,6 +211,7 @@ export async function lifecycleOrderCase(t: TestContext): Promise<LifecycleOrder
     removeTreeFailure: null,
     renameFailure: null,
     renameRefusal: null,
+    unlinkRefusal: null,
   };
   recordOrder(t, roots, events, injections);
   return Object.freeze({
@@ -224,6 +242,9 @@ export async function lifecycleOrderCase(t: TestContext): Promise<LifecycleOrder
     },
     failBeforeRename: (destination: (relativePath: string) => boolean) => {
       injections.renameRefusal = destination;
+    },
+    failBeforeUnlink: (target: (relativePath: string) => boolean) => {
+      injections.unlinkRefusal = target;
     },
   });
 }
@@ -357,4 +378,79 @@ export async function claimStatus(scenario: LifecycleOrderCase): Promise<string 
     PLANNING_REQUIREMENT_ID,
   );
   return claim?.state.status;
+}
+
+/**
+ * 记下此刻的工作区与账本（两棵树的内容，含权限位），返回把它们放回这一刻的函数：同一个中断状态上逐个
+ * 试几种损坏，不必每种都重新造一个 Demand。两个根目录本身留在原地（只换内容），夹具里打开的根句柄照样
+ * 指着它们。快照在测试结束时删除。
+ */
+export function snapshotScenario(t: TestContext, scenario: LifecycleOrderCase): () => void {
+  const snapshot = realpathSync(
+    mkdtempSync(path.join(os.tmpdir(), "wakeflow-lifecycle-snapshot-")),
+  );
+  t.after(() => rmSync(snapshot, { recursive: true, force: true }));
+  const trees = [
+    [scenario.workspace, path.join(snapshot, "workspace")],
+    [scenario.ledger, path.join(snapshot, "ledger")],
+  ] as const;
+  for (const [live, copy] of trees) cpSync(live, copy, { recursive: true, verbatimSymlinks: true });
+  return () => {
+    for (const [live, copy] of trees) {
+      for (const name of readdirSync(live)) rmSync(path.join(live, name), { recursive: true });
+      for (const name of readdirSync(copy)) {
+        cpSync(path.join(copy, name), path.join(live, name), {
+          recursive: true,
+          verbatimSymlinks: true,
+        });
+      }
+    }
+  };
+}
+
+/** `publishSupplementPackage` 放上看板的 supplement 包：补充这个 Demand 的源需求。 */
+export const SUPPLEMENT_REQUIREMENT_ID = parseWakeflowDurableIdOfKind(
+  "requirement_77777777-7777-4777-8777-777777777777",
+  "requirement",
+);
+
+/** 看板上一份等着并入的 supplement 包（补充这个 Demand 的源需求）：由 requirement-supplement 续接带进来。 */
+export async function publishSupplementPackage(scenario: LifecycleOrderCase): Promise<void> {
+  const ledgerRoot = await RootedDirectory.open(scenario.ledger, "$root", DISPOSABLE_ROOT_OPTIONS);
+  try {
+    const loaded = await publishFixtureRequirement(new LedgerAuthorityStore(ledgerRoot), {
+      requirementId: SUPPLEMENT_REQUIREMENT_ID,
+      title: "Supplement for the lifecycle recovery cases",
+      demandType: "supplement",
+      supplements: PLANNING_REQUIREMENT_ID,
+    });
+    await placePendingClaimState(scenario.fixture.workspaceRoot, loaded);
+  } finally {
+    await ledgerRoot.close();
+  }
+}
+
+/** requirement-supplement 续接的 preview 与 apply，并入 `SUPPLEMENT_REQUIREMENT_ID`。 */
+export async function applySupplementContinuation(scenario: LifecycleOrderCase) {
+  const request = {
+    root: scenario.root,
+    demandId: scenario.demandId,
+    action: "continue",
+    continuation: {
+      kind: "requirement-supplement",
+      summary: "Add the supplemented behaviour.",
+      requirementId: SUPPLEMENT_REQUIREMENT_ID,
+    },
+  } as const;
+  const preview = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
+  if (preview.kind !== "WakeflowDemandContinuationPreview") throw new Error("Expected a preview.");
+  if (preview.planDigest === null) throw new Error(preview.blockers.join(","));
+  return CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "apply",
+    planDigest: preview.planDigest,
+  });
 }

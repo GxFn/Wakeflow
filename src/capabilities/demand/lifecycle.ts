@@ -6,9 +6,23 @@ import type {
   TerminalPlan,
 } from "../../contracts/generated/governance/lifecycle/demand-lifecycle-journal.generated.js";
 import {
+  classifyLifecycleResidue,
+  type DemandRecoveryRoute,
   type DemandRootReading,
+  deriveLifecycleIds,
+  demandRootReadingOf,
+  inspectDemandRecordRoute,
   inspectDemandRecoveryRoute,
+  type LifecycleResidue,
+  lifecycleResidueAction,
+  readDemandLifecycleResidue,
 } from "../../governance/demand/demand-interruption.js";
+import {
+  type DemandLifecycleJournalEntry,
+  type DemandLifecycleJournalReading,
+  readDemandLifecycleJournal,
+} from "../../governance/demand/demand-lifecycle-journal-reading.js";
+import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import { assertDemandOperationConfigCurrentOrFail } from "../../governance/demand/demand-operation-authority-context.js";
 import {
   assertNoActiveDemand,
@@ -67,6 +81,7 @@ import {
   restoreDemandRoot,
   retireDemandRoot,
   sealDemandArchive,
+  settleAbsentDemandRoot,
   settleSealedArchive,
   payloadTexts,
   type ArchiveManifestBasis,
@@ -98,19 +113,13 @@ import {
   deriveCancellationWithdrawalReason,
   deriveContinueBlockers,
   deriveDecisionBlockers,
-  deriveLifecycleIds,
   deriveTerminalBlockers,
   payloadPrivacyBlockers,
   pendingReviewTargets,
   textPrivacyBlockers,
 } from "./decide.js";
 import { demandWindowIds } from "../../governance/demand/demand-verify-gates.js";
-import {
-  deleteLifecycleJournal,
-  type LifecycleJournalEntry,
-  readLifecycleJournal,
-  writeLifecycleJournal,
-} from "./lifecycle-journal.js";
+import { deleteLifecycleJournal, writeLifecycleJournal } from "./lifecycle-journal.js";
 import { activeDemandOnPod, loadPackage } from "./service.js";
 import {
   evaluateVerifyGates,
@@ -122,6 +131,11 @@ import {
  *
  * 完成与取消是同一个五步事务：终态事件 → 封归档包 → 需求包置终态 → （取消）释放
  * 工作声明 → 删活动根。每步幂等，步骤日志在活动根之外，recover 按日志向前重放。
+ *
+ * 日志只是辅助，工作区说了算（B21）：recover 在 pod 锁里读日志与工作区，按治理层的同一个判定
+ * （`classifyLifecycleResidue`）决定做哪一步——日志能用并且对得上就照它重放；否则按工作区收场：终态事件已
+ * 提交就把后面的步骤做完（归档还没封时按完成时的那组门重新取 verify 报告），续接事件已写就把认领要回来，
+ * 续接事件还没写就把刚放回的根退回归档。这些派生的路径不写日志，跑的是同一组步骤函数。
  *
  * 写进日志的两种计划（`TerminalPlan`、`ContinuePlan`）就是日志 Schema 生成的类型：计划时构造的与 recover
  * 从日志读回的是同一个类型，读回经过 Schema（`lifecycle-journal.ts`），之后的标识与摘要不再解析。计划里的
@@ -165,7 +179,7 @@ interface TerminalOutcome {
  * 完成与取消就绪时交给 apply 的：写进日志的计划连同计划时的 verify 报告，与日志写下的那一份同一个配对
  * （`LifecycleJournalEntry`）。摘要只覆盖计划；报告不进计划，也不进摘要。
  */
-type TerminalJournalEntry = Extract<LifecycleJournalEntry, { readonly verify: VerifyReport }>;
+type TerminalJournalEntry = Extract<DemandLifecycleJournalEntry, { readonly verify: VerifyReport }>;
 
 /** preview 正文里的 verify 与归档位置：门跑过才有，Demand 根不在时没有。 */
 interface TerminalFacts {
@@ -352,10 +366,43 @@ function completionOf(route: ReturnType<typeof buildDemandPostAcceptanceRoute> |
  * 这个 Demand 停在一个被打断的事务上时，生命周期命令不按自己的规则回答，改为点名接手的出口（1.4.1 段
  * 1b）：`details.tool` 是带 `mode: "recover"` 去调的工具，`details` 里的另一项就是那次调用要带的参数，
  * 名字照那个工具的请求来——创建、完成、取消、续接是 `operationId`，证据工具的 recover 只认 `demandId`。
- * 追加候选归工作区维护（reconcile），不带标识。四个都不可原样重试。判断在 `inspectDemandRecoveryRoute`，
- * 这里只把回答写成拒绝；只在本来就要拒绝或挡住的路径上调用，recover 自己的路径不经过这里，所以一个
- * recover 不会点名自己。
+ * 追加候选归工作区维护（reconcile），不带标识。全都不可原样重试。生命周期一类有两个原因：日志能用并且与
+ * 工作区对得上是 `lifecycle-journal-pending`（照日志重放），日志不能用、对不上或不在是
+ * `lifecycle-journal-unusable`（按工作区收场，B21）。判断在 `inspectDemandRecoveryRoute`，这里只把回答写成
+ * 拒绝；只在本来就要拒绝或挡住的路径上调用，recover 自己的路径不经过这里，所以一个 recover 不会点名自己
+ * （它点名别的工具时用同一个写法，见 `decideLifecycleRecovery`）。
  */
+function failForRoute(
+  route: Readonly<DemandRecoveryRoute>,
+  demandId: WakeflowDurableId<"demand">,
+  cause?: unknown,
+): never {
+  const withCause = cause === undefined ? {} : { cause };
+  if (route.kind === "publication") {
+    fail("recovery-required", "demand-publication", "$demandRoot", {
+      ...withCause,
+      details: { tool: DEMAND_RECOVERY_TOOLS.publication, operationId: demandId },
+    });
+  }
+  if (route.kind === "evidence") {
+    fail("recovery-required", "evidence-publication-pending", "$demandRoot", {
+      ...withCause,
+      details: { tool: DEMAND_RECOVERY_TOOLS.evidence, demandId },
+    });
+  }
+  if (route.kind === "append-candidates") {
+    fail("recovery-required", "append-candidates-pending", "$demandRoot", {
+      ...withCause,
+      details: { tool: DEMAND_RECOVERY_TOOLS["append-candidates"] },
+    });
+  }
+  const details = { tool: DEMAND_RECOVERY_TOOLS[route.action], operationId: demandId };
+  if (route.journal === "usable") {
+    fail("recovery-required", "lifecycle-journal-pending", "$journal", { ...withCause, details });
+  }
+  fail("recovery-required", "lifecycle-journal-unusable", "$journal", { ...withCause, details });
+}
+
 async function failIfDemandInterrupted(
   context: DemandSliceContext,
   demandId: WakeflowDurableId<"demand">,
@@ -369,29 +416,7 @@ async function failIfDemandInterrupted(
     reading,
     signalOptions(context.signal),
   );
-  if (route === null) return;
-  if (route.kind === "publication") {
-    fail("recovery-required", "demand-publication", "$demandRoot", {
-      ...(cause === undefined ? {} : { cause }),
-      details: { tool: DEMAND_RECOVERY_TOOLS.publication, operationId: demandId },
-    });
-  }
-  if (route.kind === "evidence") {
-    fail("recovery-required", "evidence-publication-pending", "$demandRoot", {
-      ...(cause === undefined ? {} : { cause }),
-      details: { tool: DEMAND_RECOVERY_TOOLS.evidence, demandId },
-    });
-  }
-  if (route.kind === "append-candidates") {
-    fail("recovery-required", "append-candidates-pending", "$demandRoot", {
-      ...(cause === undefined ? {} : { cause }),
-      details: { tool: DEMAND_RECOVERY_TOOLS["append-candidates"] },
-    });
-  }
-  fail("recovery-required", "lifecycle-journal-pending", "$journal", {
-    ...(cause === undefined ? {} : { cause }),
-    details: { tool: DEMAND_RECOVERY_TOOLS[route.action], operationId: demandId },
-  });
+  if (route !== null) failForRoute(route, demandId, cause);
 }
 
 /**
@@ -446,7 +471,7 @@ async function planTerminal(
   const { loaded } = handle;
   const state = loaded.aggregate.state;
   if (state.lifecycle !== "active") {
-    await failIfDemandInterrupted(context, demandId, { root: "loads", lifecycle: state.lifecycle });
+    await failIfDemandInterrupted(context, demandId, demandRootReadingOf(loaded));
   }
   const route = await postAcceptanceStage(handle, context.signal);
   const claim = await readClaim(context, loaded.identity.source.requirementId);
@@ -505,7 +530,7 @@ async function planTerminal(
     // 根是 active 而命令被挡住：续接的事件已经追加、认领还没回来时就是这样，出口是 continue 的 recover。
     // 终态的根在上面已经问过一次。
     if (state.lifecycle === "active") {
-      await failIfDemandInterrupted(context, demandId, { root: "loads", lifecycle: "active" });
+      await failIfDemandInterrupted(context, demandId, demandRootReadingOf(loaded));
     }
     return blockedPlan(blockers, facts);
   }
@@ -849,15 +874,29 @@ async function withDemandPodMutation<Result>(
   );
 }
 
+/**
+ * 读这个 Demand 的步骤日志（治理层的唯一读者）；读本身的失败按基础层的错误翻译一次。不能用的日志不是
+ * 失败，是一个回答。
+ */
+async function readJournal(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+): Promise<DemandLifecycleJournalReading> {
+  try {
+    return await readDemandLifecycleJournal(context.root, demandId, context.signal);
+  } catch (error: unknown) {
+    mapFoundationError(error, "journal-read", "$journal");
+  }
+}
+
 /** 这份计划是不是已经记在日志里：是的话它已经被接受过一次，重入照做。 */
 async function journalHoldsPlan(
   context: DemandSliceContext,
   demandId: WakeflowDurableId<"demand">,
   digest: Sha256Digest,
 ): Promise<boolean> {
-  return (
-    (await readLifecycleJournal(context.root, demandId, context.signal))?.planDigest === digest
-  );
+  const reading = await readJournal(context, demandId);
+  return reading.status === "usable" && reading.journal.planDigest === digest;
 }
 
 /** 锁外算的计划进锁之后已经过期：让调用方重新读 status，从它点名的那一步接着做。 */
@@ -898,6 +937,19 @@ async function applyTerminalLocked(
   if (disposition === "apply") await assertTerminalPlanCurrent(context, plan);
   await writeLifecycleJournal(context.root, { plan, verify }, context.signal);
   const settled = await settleTerminalAndArchive(context, plan, verify);
+  return finishTerminalSteps(context, plan, settled, disposition);
+}
+
+/**
+ * 步骤 3 到最后：需求包置终态、（取消）释放工作声明、删活动根、删日志、安静地刷新页面。照日志应用或重放
+ * 与按工作区收场（B21）走的是这同一段；按工作区收场时 `settled.residual` 总是 false，删根前比对负载摘要。
+ */
+async function finishTerminalSteps(
+  context: DemandSliceContext,
+  plan: TerminalPlan,
+  settled: TerminalSettlement,
+  disposition: "apply" | "recover",
+): Promise<TerminalOutcome> {
   const packageState = await settlePackage(context, plan, plan.package);
   for (const supplement of plan.supplements ?? []) {
     await settlePackage(context, plan, supplement);
@@ -968,28 +1020,10 @@ async function settleTerminalAndArchive(
       residual: true,
     });
   }
+  // 根不在而绑定本计划的归档不在：恢复只在日志与工作区对得上时重放（`classifyLifecycleResidue`），应用
+  // 之前核对过根还是 active，所以走到这里就是根在这两步之间消失了。
   let handle = await openDemandHandle(context, plan.demandId, { reload: true });
-  if (handle === null) {
-    const located = await findLatestDemandArchive(
-      context.ledgerRoot,
-      plan.demandId,
-      context.signal,
-    );
-    if (located === null)
-      fail("recovery-required", "demand-root-and-archive-absent", "$demandRoot");
-    await settleSealedArchive(
-      context.ledgerRoot,
-      plan.demandId,
-      located.archiveRef,
-      context.signal,
-    );
-    return Object.freeze({
-      terminal: located.manifest.terminalEvent,
-      archive: archiveReceipt(located.archiveRef, located.manifest),
-      committed: false,
-      residual: false,
-    });
-  }
+  if (handle === null) fail("recovery-required", "demand-root-vanished", "$demandRoot");
   const claim = await readClaim(context, plan.package.requirementId);
   if (claim === null) fail("recovery-required", "claim-state-vanished", "$board");
   const appended = await terminalEvent(context, handle, plan, claim);
@@ -1023,48 +1057,405 @@ async function sealedArchiveOfPlan(
   return bound ? located : null;
 }
 
-/**
- * recover 按日志重放：重放哪一份，以拿到 pod 锁之后读到的为准（1.4.1 段 1b）。锁外读到的只是“有日志”
- * 这条线索：等锁期间别的调用可能已经把那一份收尾并删掉，甚至已经续接了这个 Demand；拿着锁外的旧副本
- * 重放，会把日志重新写回去、把续接之后还活着的根当残根删掉。锁内日志已不在时返回 null，由调用方按
- * 无日志的情形回答。日志的两支只差在 `verify`（Schema）：它为 null 的是续接日志，动作对不上。
- */
-async function replayTerminalJournal(
+// ---- 恢复：日志能用就重放，否则按工作区收场（B21） ----------------------------
+
+const ABSENT_ROOT: DemandRootReading = Object.freeze({ root: "absent" });
+const UNLOADABLE_ROOT: DemandRootReading = Object.freeze({ root: "unloadable" });
+
+/** pod 锁里重新打开根：打不开（`demand-authority`）是一种读法，不是失败；根自己不安全的拒绝照旧。 */
+async function lockedRootReading(
   context: DemandSliceContext,
-  action: "complete" | "cancel",
   demandId: WakeflowDurableId<"demand">,
-): Promise<TerminalOutcome | null> {
-  return withDemandPodMutation(context, demandId, async () => {
-    const journal = await readLifecycleJournal(context.root, demandId, context.signal);
-    if (journal === null) return null;
-    if (journal.verify === null || journal.plan.action !== action)
-      fail("precondition-failed", `journal-action:${journal.plan.action}`, "$journal");
-    return applyTerminalLocked(context, journal.plan, journal.verify, "recover");
-  });
+): Promise<Readonly<{ reading: DemandRootReading; handle: DemandHandle | null }>> {
+  try {
+    const handle = await openDemandHandle(context, demandId, { reload: true });
+    return handle === null
+      ? { reading: ABSENT_ROOT, handle: null }
+      : { reading: demandRootReadingOf(handle.loaded), handle };
+  } catch (error: unknown) {
+    if (
+      error instanceof WakeflowError &&
+      error.code === "precondition-failed" &&
+      error.reason === "demand-authority"
+    ) {
+      await releaseDemandHandle(context);
+      return { reading: UNLOADABLE_ROOT, handle: null };
+    }
+    throw error;
+  }
 }
 
-/** recover：有日志按日志重放；无日志而归档已在，说明事务已经收尾。 */
+/**
+ * 判定要的事实：日志的读失败是基础层的错误，提交的读失败是仓储的错误，各翻译一次；其余读者自己报
+ * `WakeflowError`，原样上抛。
+ */
+async function readResidue(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+  reading: DemandRootReading,
+) {
+  try {
+    return await readDemandLifecycleResidue(
+      context.root,
+      context.ledgerRoot,
+      demandId,
+      reading,
+      context.signal,
+    );
+  } catch (error: unknown) {
+    if (error instanceof DemandEventSourcingRepositoryError) mapCommandError(error);
+    mapFoundationError(error, "journal-read", "$journal");
+  }
+}
+
+/**
+ * 没有根也没有归档时不进 pod 锁（锁按 Demand 的 pod 取，这时没有 pod 可取）：日志还在就是不属于这里任何
+ * Demand 的日志，归维护（`pod-lifecycle-residue`，reconcile 列出它）；连日志都没有，完成与取消答不认识这个
+ * Demand，续接答没有日志（与 1.4.4 相同）。
+ */
+async function refuseWithoutDemand(
+  context: DemandSliceContext,
+  tool: "complete" | "cancel" | "continue",
+  demandId: WakeflowDurableId<"demand">,
+): Promise<void> {
+  if (await demandRootExists(context.root, demandId)) return;
+  if ((await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal)) !== null)
+    return;
+  if ((await readJournal(context, demandId)).status === "absent") {
+    if (tool === "continue") fail("not-found", "journal-absent", "$request.operationId");
+    fail("not-found", "demand-unknown", "$request.operationId");
+  }
+  fail("precondition-failed", "pod-lifecycle-residue", "$pod", { details: { demandId } });
+}
+
+interface LifecycleRecoveryDecision {
+  readonly residue: LifecycleResidue;
+  readonly journal: DemandLifecycleJournalReading;
+  readonly handle: DemandHandle | null;
+}
+
+/**
+ * 在 pod 锁里决定这一次 recover 做什么（1.4.1 段 1b 与 B21）：重放哪一份日志、按工作区做哪一步，都以锁内
+ * 读到的为准——等锁期间别的调用可能已经把事务收尾，甚至已经续接或取消了这个 Demand；拿锁外的旧读法去做，
+ * 会把日志写回去、把续接之后还活着的根删掉，或者把更早的归档盖回来。根里留着发布标记、追加候选或证据事务
+ * 时先点名它们的出口。没有要恢复的是 `journal-absent`；只有外来改动造得出的状态是
+ * `lifecycle-state-undecided`，`details` 列出看到的事实；收场归另一个工具时点名它，与生命周期命令的拒绝
+ * 同一个写法。已经收尾的归档上没有日志时照 1.4.4 回答：另一个终态工具是 `archive-outcome`（`details.outcome`
+ * 是归档的结局），续接是 `journal-absent`。
+ */
+async function decideLifecycleRecovery(
+  context: DemandSliceContext,
+  tool: "complete" | "cancel" | "continue",
+  demandId: WakeflowDurableId<"demand">,
+): Promise<LifecycleRecoveryDecision> {
+  const { reading, handle } = await lockedRootReading(context, demandId);
+  const record = await inspectDemandRecordRoute(
+    context.root,
+    demandId,
+    reading,
+    signalOptions(context.signal),
+  );
+  if (record !== null) failForRoute(record, demandId);
+  const read = await readResidue(context, demandId, reading);
+  const residue = classifyLifecycleResidue(read.facts);
+  if (residue.kind === "orphan") {
+    fail("precondition-failed", "pod-lifecycle-residue", "$pod", { details: { demandId } });
+  }
+  if (residue.kind === "undecided") {
+    fail("precondition-failed", "lifecycle-state-undecided", "$demandRoot", {
+      details: { ...residue.details },
+    });
+  }
+  const action = lifecycleResidueAction(residue);
+  if (action === null) fail("not-found", "journal-absent", "$request.operationId");
+  if (action !== tool) failWrongTool(residue, action, tool, read.journal.status, demandId);
+  return Object.freeze({ residue, journal: read.journal, handle });
+}
+
+/**
+ * 这一次 recover 用的工具不是接手这个收场的那一个。已经收尾、没有日志的归档照 1.4.4 回答：另一个终态
+ * 工具是 `archive-outcome`（1.4.4 写的是 `archive-outcome:<outcome>`，冒号不是合法的原因记号，那一句一直以
+ * `unexpected` 出去；结局现在在 `details.outcome`），续接是 `journal-absent`；别的情形点名接手的工具。
+ */
+function failWrongTool(
+  residue: LifecycleResidue,
+  action: "complete" | "cancel" | "continue",
+  tool: "complete" | "cancel" | "continue",
+  journal: DemandLifecycleJournalReading["status"],
+  demandId: WakeflowDurableId<"demand">,
+): never {
+  if (residue.kind === "settle-absent" && journal === "absent") {
+    if (tool === "continue") fail("not-found", "journal-absent", "$request.operationId");
+    fail("precondition-failed", "archive-outcome", "$request.operationId", {
+      details: { outcome: residue.action === "complete" ? "completed" : "cancelled" },
+    });
+  }
+  failForRoute(
+    { kind: "lifecycle", action, journal: residue.kind === "replay" ? "usable" : "unusable" },
+    demandId,
+  );
+}
+
+/** 判定之后不该走到的组合（判定与派发对不上）：是本模块的缺陷，不是盘面的问题。 */
+function failResidueDispatch(): never {
+  fail("unexpected", "lifecycle-residue-dispatch", "$journal");
+}
+
+/** recover：照能用的日志重放，或按工作区收场；一律在 pod 锁里判定。 */
 async function recoverTerminal(
   context: DemandSliceContext,
   action: "complete" | "cancel",
   demandId: WakeflowDurableId<"demand">,
 ): Promise<TerminalOutcome> {
-  if ((await readLifecycleJournal(context.root, demandId, context.signal)) !== null) {
-    const replayed = await replayTerminalJournal(context, action, demandId);
-    if (replayed !== null) return replayed;
+  await refuseWithoutDemand(context, action, demandId);
+  return withDemandPodMutation(context, demandId, async () =>
+    dispatchTerminalRecovery(
+      context,
+      demandId,
+      await decideLifecycleRecovery(context, action, demandId),
+    ),
+  );
+}
+
+/** 完成与取消的 recover 按判定做哪一步。 */
+async function dispatchTerminalRecovery(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+  { residue, journal, handle }: LifecycleRecoveryDecision,
+): Promise<TerminalOutcome> {
+  switch (residue.kind) {
+    case "replay":
+      if (journal.status !== "usable" || journal.journal.verify === null) failResidueDispatch();
+      return applyTerminalLocked(context, journal.journal.plan, journal.journal.verify, "recover");
+    case "finish-terminal":
+      if (handle === null) failResidueDispatch();
+      return finishTerminalFromWorkspace(context, handle, residue.sealed);
+    case "settle-absent":
+      return residue.residue
+        ? settleArchivedFromWorkspace(context, demandId, false)
+        : archivedOutcome(context, demandId);
+    case "undo-continue":
+      return settleArchivedFromWorkspace(context, demandId, true);
+    default:
+      failResidueDispatch();
   }
-  const handle = await openDemandHandle(context, demandId);
-  if (handle !== null) fail("not-found", "journal-absent", "$request.operationId");
-  const located = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
-  if (located === null) fail("not-found", "demand-unknown", "$request.operationId");
-  const expected = action === "complete" ? "completed" : "cancelled";
-  if (located.manifest.outcome !== expected) {
-    fail(
-      "precondition-failed",
-      `archive-outcome:${located.manifest.outcome}`,
-      "$request.operationId",
+}
+
+/**
+ * 按工作区收场时这个终态的根推出的那几样：动作、终态事件的标识（归档没封时按派生规则，已封时取自绑定它的
+ * 归档清单）、需求包与取消的原因。
+ */
+interface DerivedTerminalFacts {
+  readonly action: "complete" | "cancel";
+  readonly eventId: WakeflowDurableId<"demand-event">;
+  readonly commitId: WakeflowDurableId<"demand-event-commit">;
+  readonly claim: RequirementClaimStateSource;
+  readonly supplements: readonly Readonly<{
+    readonly lineage: NonNullable<
+      DemandHandle["loaded"]["aggregate"]["state"]["supplements"]
+    >[number];
+    readonly claim: RequirementClaimStateSource;
+  }>[];
+  readonly reason: string | null;
+}
+
+/** 取消的原因在取消事件里：终态的根上最后一个事件就是它（判定已经核对过它的标识是派生的那一个）。 */
+function cancellationReasonOf(handle: DemandHandle): string {
+  let event: ReturnType<typeof upcastDemandEventSourcingStoredEvent>;
+  try {
+    event = upcastDemandEventSourcingStoredEvent(handle.loaded.aggregate.lastEvent);
+  } catch (error: unknown) {
+    if (error instanceof ModuleError) {
+      fail("io-failure", "event-stream", "$demandRoot", { cause: error });
+    }
+    throw error;
+  }
+  if (event.eventType !== "lifecycle.demand-cancelled") {
+    fail("precondition-failed", "terminal-commit-mismatch", "$demandRoot");
+  }
+  return event.data.reason;
+}
+
+async function derivedTerminalFacts(
+  context: DemandSliceContext,
+  handle: DemandHandle,
+  sealedTerminal: LocatedArchive["manifest"]["terminalEvent"] | null,
+): Promise<DerivedTerminalFacts> {
+  const { loaded } = handle;
+  const state = loaded.aggregate.state;
+  const action = state.lifecycle === "cancelled" ? "cancel" : "complete";
+  const ids =
+    sealedTerminal ??
+    deriveLifecycleIds(loaded.identity.demandId, action, loaded.aggregate.streamRevision - 1);
+  const claim = await readClaim(context, loaded.identity.source.requirementId);
+  if (claim === null) fail("recovery-required", "claim-state-vanished", "$board");
+  const supplements: DerivedTerminalFacts["supplements"][number][] = [];
+  for (const lineage of state.supplements ?? []) {
+    const attached = await readClaim(context, lineage.requirementId);
+    if (attached === null) fail("recovery-required", "claim-state-vanished", "$board");
+    supplements.push(Object.freeze({ lineage, claim: attached }));
+  }
+  return Object.freeze({
+    action,
+    eventId: ids.eventId,
+    commitId: ids.commitId,
+    claim,
+    supplements: Object.freeze(supplements),
+    reason: action === "cancel" ? cancellationReasonOf(handle) : null,
+  });
+}
+
+/**
+ * 从终态的根推出的计划（B21）：标识见 `DerivedTerminalFacts`，取消的原因取自取消事件，需求包取自身份与看板。它不写进
+ * 日志，只交给同一组步骤函数；`expectedStateDigest`、`completion`、`archive.sourcePayloadTreeDigest` 与
+ * `configDigest` 只在写日志与应用前的核对里有意义，这里填的是现在的值。
+ */
+function derivedTerminalPlan(
+  context: DemandSliceContext,
+  handle: DemandHandle,
+  facts: DerivedTerminalFacts,
+  observationDigest: Sha256Digest,
+  archive: Readonly<{ archiveRef: PortableResourcePath; payloadTreeDigest: Sha256Digest }>,
+): TerminalPlan {
+  const { loaded } = handle;
+  const plannedPackage = (
+    lineage: Readonly<{
+      requirementId: WakeflowDurableId<"requirement">;
+      recordRef: string;
+      recordDigest: Sha256Digest;
+    }>,
+    claim: RequirementClaimStateSource,
+  ) =>
+    Object.freeze({
+      requirementId: lineage.requirementId,
+      expectedClaimStateDigest: claim.digest,
+      claimStateRevision: claim.state.revision,
+      recordRef: lineage.recordRef,
+      recordDigest: lineage.recordDigest,
+    });
+  return Object.freeze({
+    action: facts.action,
+    demandId: loaded.identity.demandId,
+    expectedStreamRevision: loaded.aggregate.streamRevision - 1,
+    expectedStateDigest: loaded.aggregate.stateDigest,
+    eventId: facts.eventId,
+    commitId: facts.commitId,
+    reason: facts.reason,
+    completion: null,
+    package: plannedPackage(loaded.identity.source, facts.claim),
+    ...(facts.supplements.length === 0
+      ? {}
+      : {
+          supplements: facts.supplements.map(({ lineage, claim }) =>
+            plannedPackage(lineage, claim),
+          ),
+        }),
+    verify: Object.freeze({ observationDigest }),
+    archive: Object.freeze({
+      archiveRef: archive.archiveRef,
+      sourcePayloadTreeDigest: archive.payloadTreeDigest,
+    }),
+    windowIds: [...demandWindowIds(loaded.aggregate.state)],
+    configDigest: context.snapshot.configDigest,
+  });
+}
+
+/**
+ * 归档还没封、日志又不能用时封进归档的 verify 报告（裁决 R3）：恢复时按完成时的那组门重新取——负载隐私
+ * 重新扫描（取消的原因此刻已在提交里），`requirement-coverage` 不看生命周期照样评估。门此时不过也照样封：
+ * 终态事件已经提交，无法撤销，清单如实数出没过的门。
+ */
+async function completionTimeVerify(
+  context: DemandSliceContext,
+  handle: DemandHandle,
+  claim: RequirementClaimStateSource,
+): Promise<VerifyReport> {
+  const rootSnapshot = await readDemandRootSnapshot(handle.demandRoot, context.signal);
+  const payload = await readPayloadFiles(handle.demandRoot, rootSnapshot.payload, context.signal);
+  return evaluateVerifyGates({
+    workspaceRoot: context.root,
+    ledgerRoot: context.ledgerRoot,
+    snapshot: context.snapshot,
+    demandRoot: handle.demandRoot,
+    loaded: handle.loaded,
+    claim,
+    windowIds: demandWindowIds(handle.loaded.aggregate.state),
+    payloadBlockers: payloadPrivacyBlockers(payloadTexts(payload)),
+    completionGateSet: true,
+    signal: context.signal,
+  });
+}
+
+/**
+ * 终态事件已提交而日志不能用（B21 的 T1 到 T4，以及续接放回了根、事件还没写的 K1——两者盘面相同、做的事
+ * 相同）：`sealed` 时沿用绑定这个终态事件的归档，否则重新取 verify 报告、找回终态事件、封档；之后与照日志
+ * 重放同一段，删根前比对负载摘要。
+ */
+async function finishTerminalFromWorkspace(
+  context: DemandSliceContext,
+  handle: DemandHandle,
+  sealed: boolean,
+): Promise<TerminalOutcome> {
+  const demandId = handle.loaded.identity.demandId;
+  if (sealed) {
+    const located = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
+    if (
+      located === null ||
+      located.manifest.terminalEvent.eventId !== handle.loaded.aggregate.lastEvent.eventId
+    ) {
+      fail("precondition-failed", "terminal-commit-mismatch", "$archive");
+    }
+    const facts = await derivedTerminalFacts(context, handle, located.manifest.terminalEvent);
+    const plan = derivedTerminalPlan(
+      context,
+      handle,
+      facts,
+      located.manifest.verify.observationDigest,
+      {
+        archiveRef: located.archiveRef,
+        payloadTreeDigest: located.manifest.payload.treeDigest,
+      },
+    );
+    await settleSealedArchive(context.ledgerRoot, demandId, located.archiveRef, context.signal);
+    return finishTerminalSteps(
+      context,
+      plan,
+      Object.freeze({
+        terminal: located.manifest.terminalEvent,
+        archive: archiveReceipt(located.archiveRef, located.manifest),
+        committed: false,
+        residual: false,
+      }),
+      "recover",
     );
   }
+  const facts = await derivedTerminalFacts(context, handle, null);
+  const verify = await completionTimeVerify(context, handle, facts.claim);
+  const rootSnapshot = await readDemandRootSnapshot(handle.demandRoot, context.signal);
+  const plan = derivedTerminalPlan(context, handle, facts, verify.observationDigest, {
+    archiveRef: demandArchiveRef(demandId, handle.loaded.aggregate.streamRevision),
+    payloadTreeDigest: rootSnapshot.payloadTreeDigest,
+  });
+  const terminal = await findEventReceipt(context, handle, plan.commitId);
+  const archive = await sealArchive(context, handle, plan, terminal, verify);
+  return finishTerminalSteps(
+    context,
+    plan,
+    Object.freeze({ terminal, archive, committed: false, residual: false }),
+    "recover",
+  );
+}
+
+/**
+ * 已经收尾、什么都不用清的归档（日志与临时名字的目录都不在）：照 1.4.4 从归档清单与现在的认领状态读回
+ * 回执，什么都不写，调用多少次都一样。
+ */
+async function archivedOutcome(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+): Promise<TerminalOutcome> {
+  const located = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
+  if (located === null) failResidueDispatch();
   const claim = await readClaim(context, located.manifest.requirementId);
   if (claim === null) fail("recovery-required", "claim-state-vanished", "$board");
   return Object.freeze({
@@ -1073,6 +1464,75 @@ async function recoverTerminal(
     terminalEvent: located.manifest.terminalEvent,
     archive: archiveReceipt(located.archiveRef, located.manifest),
     package: packageReceipt(claim, manifestLineage(located.manifest)),
+    releasedClaims: 0,
+  });
+}
+
+/** 需求包已经按归档的结局到位（判定核对过）：先把它的名字落盘再沿用，后面要删日志。 */
+async function settledArchivedPackage(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+  outcome: "completed" | "cancelled",
+  member: Readonly<{ requirementId: string; recordRef: string; recordDigest: Sha256Digest }>,
+): Promise<PackageReceipt> {
+  const source = await readClaim(context, member.requirementId);
+  if (source === null) fail("recovery-required", "claim-state-vanished", "$board");
+  const state = source.state;
+  const settled =
+    outcome === "completed"
+      ? state.status === "archived" && state.archive?.demandId === demandId
+      : state.status === "withdrawn" && state.claim?.demandId === demandId;
+  // 判定已经核对过认领按结局到位；不是这样就是判定与派发对不上。
+  if (!settled) failResidueDispatch();
+  await settleReusedClaimState(context, source);
+  return packageReceipt(source, { recordRef: member.recordRef, recordDigest: member.recordDigest });
+}
+
+/**
+ * 根已退役、归档与认领都已到位（B21 的 T5r、T5、K0、K1c），或续接放回了根而续接事件还没写、日志又不能用
+ * （K1r，`retireRestoredRoot`：续接的请求只在日志里，于是把根退回归档——先核对它的负载摘要等于归档的，
+ * 用户可以再续接一次）。清掉退役与放回到一半的目录、落盘、删日志；回执取自归档清单。
+ */
+async function settleArchivedFromWorkspace(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+  retireRestoredRoot: boolean,
+): Promise<TerminalOutcome> {
+  const located = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
+  if (located === null) failResidueDispatch();
+  const manifest = located.manifest;
+  await settleSealedArchive(context.ledgerRoot, demandId, located.archiveRef, context.signal);
+  await releaseDemandHandle(context);
+  if (retireRestoredRoot) {
+    await retireDemandRoot(context.root, demandId, manifest.payload.treeDigest, context.signal);
+  }
+  await settleAbsentDemandRoot(context.root, demandId, context.signal);
+  const packageState = await settledArchivedPackage(
+    context,
+    demandId,
+    manifest.outcome,
+    manifest.package,
+  );
+  for (const supplement of manifest.supplements ?? []) {
+    await settledArchivedPackage(context, demandId, manifest.outcome, supplement);
+  }
+  await deleteLifecycleJournal(context.root, demandId, context.signal);
+  await refreshRequirementBoardIndexQuietly(
+    context.root,
+    context.signal,
+    context.snapshot.model.presentation.language,
+  );
+  await refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
+    language: context.snapshot.model.presentation.language,
+    preferDemandId: demandId,
+    ...signalOptions(context.signal),
+  });
+  return Object.freeze({
+    disposition: "recovered",
+    demandId,
+    terminalEvent: manifest.terminalEvent,
+    archive: archiveReceipt(located.archiveRef, manifest),
+    package: packageState,
     releasedClaims: 0,
   });
 }
@@ -1202,10 +1662,7 @@ async function planContinue(
   // 根在时续接本来就被挡住；它若停在被打断的事务上，点名出口。根不在时不问：续接可以接手“根已退役、
   // 终态日志还在”的状态，自己改写那份日志。
   if (handle !== null) {
-    await failIfDemandInterrupted(context, demandId, {
-      root: "loads",
-      lifecycle: handle.loaded.aggregate.state.lifecycle,
-    });
+    await failIfDemandInterrupted(context, demandId, demandRootReadingOf(handle.loaded));
   }
   const archive = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
   const claim = archive === null ? null : await readClaim(context, archive.manifest.requirementId);
@@ -1350,8 +1807,8 @@ async function planDecision(
   const state = handle?.loaded.aggregate.state;
   if (state === undefined) {
     await failIfDemandInterrupted(context, demandId, { root: "absent" });
-  } else if (state.lifecycle !== "active") {
-    await failIfDemandInterrupted(context, demandId, { root: "loads", lifecycle: state.lifecycle });
+  } else if (state.lifecycle !== "active" && handle !== null) {
+    await failIfDemandInterrupted(context, demandId, demandRootReadingOf(handle.loaded));
   }
   const blockers = deriveDecisionBlockers({
     rootPresent: handle !== null,
@@ -1406,21 +1863,21 @@ async function restoredPayload(
  */
 async function claimPackageForDemand(
   context: DemandSliceContext,
-  plan: ContinuePlan,
-  member: Readonly<PlannedPackage>,
+  demandId: WakeflowDurableId<"demand">,
+  member: Readonly<Pick<PlannedPackage, "requirementId" | "recordRef" | "recordDigest">>,
   transition: "reclaim" | "claim",
 ): Promise<PackageReceipt> {
   const source = await readClaim(context, member.requirementId);
   if (source === null) fail("recovery-required", "claim-state-vanished", "$board");
   const lineage = { recordRef: member.recordRef, recordDigest: member.recordDigest };
-  if (source.state.status === "claimed" && source.state.claim?.demandId === plan.demandId) {
+  if (source.state.status === "claimed" && source.state.claim?.demandId === demandId) {
     await settleReusedClaimState(context, source);
     return packageReceipt(source, lineage);
   }
   const next =
     transition === "reclaim"
-      ? reclaimRequirementPackage(source.state, plan.demandId, now(context))
-      : claimRequirementPackage(source.state, plan.demandId, now(context));
+      ? reclaimRequirementPackage(source.state, demandId, now(context))
+      : claimRequirementPackage(source.state, demandId, now(context));
   await replaceRequirementClaimStateFile(context.root, source, next, context.signal);
   const reread = await readClaim(context, member.requirementId);
   if (reread === null) fail("recovery-required", "claim-state-vanished", "$board");
@@ -1512,14 +1969,14 @@ async function applyContinueLocked(
   } else {
     event = await findEventReceipt(context, handle, plan.commitId);
   }
-  const packageState = await claimPackageForDemand(context, plan, plan.package, "reclaim");
+  const packageState = await claimPackageForDemand(context, demandId, plan.package, "reclaim");
   for (const member of plan.attached ?? []) {
-    await claimPackageForDemand(context, plan, member, "reclaim");
+    await claimPackageForDemand(context, demandId, member, "reclaim");
   }
   const supplementState =
     plan.supplement === undefined
       ? null
-      : await claimPackageForDemand(context, plan, plan.supplement, "claim");
+      : await claimPackageForDemand(context, demandId, plan.supplement, "claim");
   await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
   await refreshRequirementBoardIndexQuietly(
     context.root,
@@ -1570,23 +2027,119 @@ async function applyDecision(
   });
 }
 
+/** 续接事件：按派生标识找到的提交与它带的续接（放回的归档与这一次并入的 supplement 包）。 */
+async function findContinueEvent(
+  context: DemandSliceContext,
+  handle: DemandHandle,
+  commitId: WakeflowDurableId<"demand-event-commit">,
+): Promise<
+  Readonly<{
+    receipt: EventReceipt;
+    continuation: Extract<
+      ReturnType<typeof upcastDemandEventSourcingStoredEvent>,
+      { readonly eventType: "lifecycle.demand-continued" }
+    >["data"]["continuation"];
+  }>
+> {
+  let commit: Awaited<ReturnType<DemandEventSourcingRepository["findCommitById"]>>;
+  try {
+    commit = await new DemandEventSourcingRepository(handle.demandRoot).findCommitById(
+      commitId,
+      signalOptions(context.signal),
+    );
+  } catch (error: unknown) {
+    mapCommandError(error);
+  }
+  if (commit === null) fail("precondition-failed", "terminal-commit-mismatch", "$demandRoot");
+  let event: ReturnType<typeof upcastDemandEventSourcingStoredEvent>;
+  try {
+    event = upcastDemandEventSourcingStoredEvent(commit.events[0]);
+  } catch (error: unknown) {
+    if (error instanceof ModuleError) {
+      fail("io-failure", "event-stream", "$demandRoot", { cause: error });
+    }
+    throw error;
+  }
+  if (event.eventType !== "lifecycle.demand-continued") {
+    fail("precondition-failed", "terminal-commit-mismatch", "$demandRoot");
+  }
+  return Object.freeze({
+    receipt: Object.freeze({
+      eventId: commit.events[0].eventId,
+      streamRevision: commit.lastStreamRevision,
+      commitId: commit.commitId,
+    }),
+    continuation: event.data.continuation,
+  });
+}
+
+/**
+ * 续接事件已写、认领还没全回来而日志不能用（B21 的 K2、K3a）：源需求包与此前并入的包取自续接放回的那份
+ * 归档的清单，这一次并入的 supplement 包取自续接事件；逐个要回来（已由本 Demand 认领的照旧沿用），再删日志。
+ * 根已经是 active，不再占新的 pod，所以不过活动 Demand 守卫。
+ */
+async function finishContinueFromWorkspace(
+  context: DemandSliceContext,
+  handle: DemandHandle,
+): Promise<ContinuationOutcome> {
+  const demandId = handle.loaded.identity.demandId;
+  const located = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
+  if (located === null) failResidueDispatch();
+  const manifest = located.manifest;
+  const ids = deriveLifecycleIds(demandId, "continue", manifest.terminalEvent.streamRevision);
+  const { receipt, continuation } = await findContinueEvent(context, handle, ids.commitId);
+  if (continuation.archiveManifestDigest !== manifest.manifestDigest) {
+    fail("precondition-failed", "terminal-commit-mismatch", "$demandRoot");
+  }
+  const packageState = await claimPackageForDemand(context, demandId, manifest.package, "reclaim");
+  for (const member of manifest.supplements ?? []) {
+    await claimPackageForDemand(context, demandId, member, "reclaim");
+  }
+  const supplementState =
+    continuation.supplement === undefined
+      ? null
+      : await claimPackageForDemand(context, demandId, continuation.supplement, "claim");
+  await deleteLifecycleJournal(context.root, demandId, context.signal);
+  await refreshRequirementBoardIndexQuietly(
+    context.root,
+    context.signal,
+    context.snapshot.model.presentation.language,
+  );
+  return Object.freeze({
+    disposition: "recovered",
+    action: "continue",
+    demandId,
+    event: receipt,
+    package: packageState,
+    ...(supplementState === null ? {} : { supplement: supplementState }),
+  });
+}
+
+/**
+ * continue 的 recover：照能用的续接日志重放（放回根之前先过活动 Demand 守卫），或在续接事件已写时按工作区
+ * 把认领要回来。判定在 pod 锁里，理由见 `decideLifecycleRecovery`。
+ */
 async function recoverContinuation(
   context: DemandSliceContext,
   demandId: WakeflowDurableId<"demand">,
 ): Promise<ContinuationOutcome> {
-  const observed = await readLifecycleJournal(context.root, demandId, context.signal);
-  if (observed === null || observed.plan.action !== "continue") {
-    fail("not-found", "journal-absent", "$request.operationId");
-  }
-  // 重放哪一份以锁内读到的为准，理由见 `replayTerminalJournal`：拿锁外的旧副本重放，会把更早的归档
-  // 盖回到一个之后又完成过的 Demand 上。
+  await refuseWithoutDemand(context, "continue", demandId);
   return withDemandPodMutation(context, demandId, async (podId) => {
-    const journal = await readLifecycleJournal(context.root, demandId, context.signal);
-    if (journal === null || journal.plan.action !== "continue") {
-      fail("not-found", "journal-absent", "$request.operationId");
+    const { residue, journal, handle } = await decideLifecycleRecovery(
+      context,
+      "continue",
+      demandId,
+    );
+    if (residue.kind === "replay") {
+      if (journal.status !== "usable" || journal.journal.verify !== null) failResidueDispatch();
+      await assertNoActiveDemand(context.root, context.signal, demandId, podId);
+      return applyContinueLocked(context, journal.journal.plan, "recover");
     }
-    await assertNoActiveDemand(context.root, context.signal, demandId, podId);
-    return applyContinueLocked(context, journal.plan, "recover");
+    if (residue.kind === "finish-continue") {
+      if (handle === null) failResidueDispatch();
+      return finishContinueFromWorkspace(context, handle);
+    }
+    failResidueDispatch();
   });
 }
 

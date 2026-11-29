@@ -1,7 +1,9 @@
 /**
  * Level 1 (component): 活动 Demand 守卫在一次性工作区上的判定（ADR-0011 D7，ADR-0010 D3）——身份记录读不出
- * 时落到归档的 pod（W19）、中止不被说成 pod-busy、根外的旧事务目录不占 pod（ADR-0031），以及看板上那份
- * claimed 状态读不稳时以可重试的冲突拒绝、不当作没有占用（B20）。
+ * 时落到归档的 pod（W19）、中止不被说成 pod-busy、根外的旧事务目录不占 pod（ADR-0031），看板上那份
+ * claimed 状态读不稳时以可重试的冲突拒绝、不当作没有占用（B20），以及生命周期的残留（B21）：包已经归档而根
+ * 还在时根照样占着它的 pod，不属于这里任何 Demand 的日志与日志目录里外来的条目占着每一个 pod
+ * （`pod-lifecycle-residue`，前者带 `details.demandId`）。
  */
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import {
@@ -36,8 +38,17 @@ import {
   DEMAND_PUBLICATION_TRANSACTIONS_ROOT_REF,
 } from "../../../src/governance/demand/publication/demand-publication-paths.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
-import { demandFinalRootRef, REQUIREMENT_BOARD_ROOT_REF } from "../../../src/kernel/layout.js";
+import {
+  DEMAND_LIFECYCLE_JOURNALS_ROOT_REF,
+  demandFinalRootRef,
+  REQUIREMENT_BOARD_ROOT_REF,
+} from "../../../src/kernel/layout.js";
 import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";
+import {
+  archiveRequirementClaim,
+  readRequirementClaimState,
+  replaceRequirementClaimStateFile,
+} from "../../../src/governance/ledger/requirement-board.js";
 import { createLedgerAuthorityMemberReference } from "../../../src/governance/ledger/ledger-authority-reader.js";
 import { materializeActiveLayout } from "../../../src/kernel/active-layout.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
@@ -127,6 +138,7 @@ async function activeDemandWorkspace() {
   return {
     workspaceRoot,
     ledgerPath,
+    requirementId: loaded.record.requirementId,
     async cleanup() {
       await workspaceRoot.close();
       await ledgerRoot.close();
@@ -274,6 +286,79 @@ test("看板上 claimed 的那一份在每次重读之间都被重新提交：�
         return true;
       },
     );
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+function refusedWith(code: string, reason: string, details?: Readonly<Record<string, string>>) {
+  return (error: unknown): boolean => {
+    if (!(error instanceof WakeflowError)) return false;
+    equal(`${error.code}/${error.reason}`, `${code}/${reason}`);
+    deepEqual(error.details ?? undefined, details);
+    return true;
+  };
+}
+
+test("包已经归档而 Demand 根还在（终态事务删根之前、或续接放回之后）：根照样占着它的 pod，别的 pod 不受影响（B21）", async () => {
+  const workspace = await activeDemandWorkspace();
+  try {
+    const source = await readRequirementClaimState(
+      workspace.workspaceRoot,
+      workspace.requirementId,
+    );
+    if (source === null) throw new Error("Expected the claimed state.");
+    await replaceRequirementClaimStateFile(
+      workspace.workspaceRoot,
+      source,
+      archiveRequirementClaim(source.state, CREATED_AT),
+    );
+    await rejects(
+      assertNoActiveDemand(workspace.workspaceRoot, undefined, null, OWNER_POD_ID),
+      refusedWith("precondition-failed", "pod-busy", { demandId: ACTIVE_DEMAND_ID }),
+    );
+    await assertNoActiveDemand(workspace.workspaceRoot, undefined, null, OTHER_POD_ID);
+    // 续接自己的守卫忽略它自己。
+    await assertNoActiveDemand(workspace.workspaceRoot, undefined, ACTIVE_DEMAND_ID, OWNER_POD_ID);
+    rmSync(
+      path.join(
+        workspace.workspaceRoot.absolutePath,
+        ...demandFinalRootRef(ACTIVE_DEMAND_ID).split("/"),
+      ),
+      { recursive: true },
+    );
+    await assertNoActiveDemand(workspace.workspaceRoot, undefined, null, OWNER_POD_ID);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+test("不属于这里任何 Demand 的生命周期日志占着每一个 pod：pod-lifecycle-residue 带 demandId；外来的条目不带（B21）", async () => {
+  const workspace = await activeDemandWorkspace();
+  try {
+    const journals = path.join(
+      workspace.workspaceRoot.absolutePath,
+      ...DEMAND_LIFECYCLE_JOURNALS_ROOT_REF.split("/"),
+    );
+    mkdirSync(journals, { recursive: true, mode: 0o700 });
+    const orphan = "demand_33333333-3333-4333-8333-333333333333";
+    writeFileSync(path.join(journals, `${orphan}.json`), "garbage\n", { mode: 0o600 });
+    for (const podId of [OWNER_POD_ID, OTHER_POD_ID, null]) {
+      await rejects(
+        assertNoActiveDemand(workspace.workspaceRoot, undefined, null, podId),
+        refusedWith("precondition-failed", "pod-lifecycle-residue", { demandId: orphan }),
+      );
+    }
+    rmSync(path.join(journals, `${orphan}.json`));
+    writeFileSync(path.join(journals, "notes.txt"), "x", { mode: 0o600 });
+    await rejects(
+      assertNoActiveDemand(workspace.workspaceRoot, undefined, null, OTHER_POD_ID),
+      refusedWith("precondition-failed", "pod-lifecycle-residue"),
+    );
+    rmSync(path.join(journals, "notes.txt"));
+    // 有根的 Demand 名下的日志照旧只占它自己的 pod。
+    writeFileSync(path.join(journals, `${ACTIVE_DEMAND_ID}.json`), "garbage\n", { mode: 0o600 });
+    await assertNoActiveDemand(workspace.workspaceRoot, undefined, null, OTHER_POD_ID);
   } finally {
     await workspace.cleanup();
   }

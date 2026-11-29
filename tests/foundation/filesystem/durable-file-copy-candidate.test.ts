@@ -84,7 +84,7 @@ test("durable file copy streams exact bytes across rooted directories", async (t
     mode: 0o755,
   });
 
-  const result = await copyFileToCandidateDurably(
+  await copyFileToCandidateDurably(
     current.sourceRoot,
     current.destinationRoot,
     sourceRef,
@@ -99,19 +99,14 @@ test("durable file copy streams exact bytes across rooted directories", async (t
     },
   );
 
-  equal(result.source.resourcePath, sourceRef);
-  equal(result.source.digest, computeSha256Digest(bytes));
   const candidate = statSync(path.join(current.destinationPath, candidateRef), { bigint: true });
+  const source = statSync(path.join(current.sourcePath, sourceRef), { bigint: true });
   equal(candidate.size, BigInt(bytes.byteLength));
   equal(Number(candidate.mode & 0o777n), 0o755);
   equal(candidate.nlink, 1n);
-  equal(
-    result.source.node.inodeId === candidate.ino && result.source.node.deviceId === candidate.dev,
-    false,
-  );
+  // 候选是一份复制，不是来源的另一个链接。
+  equal(source.ino === candidate.ino && source.dev === candidate.dev, false);
   deepEqual(readFileSync(path.join(current.destinationPath, candidateRef)), bytes);
-  equal(Object.hasOwn(result, "bytes"), false);
-  equal(Object.isFrozen(result), true);
 });
 
 test("durable file copy accepts an empty source without allocating full content", async (t) => {
@@ -121,7 +116,7 @@ test("durable file copy accepts an empty source without allocating full content"
   const bytes = Buffer.alloc(0);
   writeFileSync(path.join(current.sourcePath, sourceRef), bytes);
 
-  const result = await copyFileToCandidateDurably(
+  await copyFileToCandidateDurably(
     current.sourceRoot,
     current.destinationRoot,
     sourceRef,
@@ -129,7 +124,6 @@ test("durable file copy accepts an empty source without allocating full content"
     { byteCount: parseByteCount(0), digest: computeSha256Digest(bytes) },
     { maximumBytes: parseByteCount(0), mode: 0o600 },
   );
-  equal(result.source.byteCount, 0);
   equal(statSync(path.join(current.destinationPath, candidateRef)).size, 0);
 });
 

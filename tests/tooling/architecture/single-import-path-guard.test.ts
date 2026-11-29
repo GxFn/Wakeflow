@@ -9,7 +9,10 @@ import { parseSync } from "@swc/core";
  * 不写盘、不起子进程）：一个符号只有一个导入路径（1.4.5 主题 D 批 1，层次计划第 17 节）。
  *
  * 规则：符号从声明它的模块导入。手写的 `src` 里没有转出口——既没有 `export … from`（含 `export type … from`、
- * `export * from`），也没有先导入再导出（`import { x } …; export { x }`、`export default x`）。
+ * `export * from`），也没有先导入再导出（`import { x } …; export { x }`、`export default x`），也没有给导入的
+ * 符号起一个导出的别名（`export const y = x;`，`export type Y = X;`）：别名是同一个符号的第二个地址。
+ * 不算别名的：带类型注解的常量、实例化泛型的类型（`export type Y = X<Z>;`）与自带类型参数的类型——
+ * 它们收窄或改写了导入的那个符号，是这个模块自己的声明。
  *
  * Biome 的 `performance/noBarrelFile` 与 `style/noExportedImports` 在编辑时就报出值的转出与先导入再导出，
  * 但 `noBarrelFile` 不看只有类型的 `export … from`。这里把两种形式都扫一遍，规则的完整陈述只在这一处，
@@ -59,6 +62,32 @@ function sourceFiles(directory: string, out: string[] = []): string[] {
   return out;
 }
 
+/** 导出声明里给导入符号起的别名：`export const y = x;` 与不带类型参数的 `export type Y = X;`。 */
+function aliasesOf(declaration: AstNode, imported: ReadonlySet<string>): readonly string[] {
+  const aliases: string[] = [];
+  if (declaration.type === "VariableDeclaration") {
+    for (const declarator of nodes(declaration, "declarations")) {
+      const id = declarator.id;
+      const target = identifierName(declarator.init);
+      if (!isNode(id) || id.typeAnnotation !== null || target === null) continue;
+      if (imported.has(target)) aliases.push(`aliased export ${identifierName(id)} = ${target}`);
+    }
+  } else if (declaration.type === "TsTypeAliasDeclaration" && declaration.typeParams === null) {
+    const reference = declaration.typeAnnotation;
+    if (
+      isNode(reference) &&
+      reference.type === "TsTypeReference" &&
+      reference.typeParams === null
+    ) {
+      const target = identifierName(reference.typeName);
+      if (target !== null && imported.has(target)) {
+        aliases.push(`aliased type export ${identifierName(declaration.id)} = ${target}`);
+      }
+    }
+  }
+  return aliases;
+}
+
 /** 一个文件里的转出口：每条是 `行号 形式 名字`。 */
 function reexportsOf(source: string): readonly string[] {
   // 句首放一个哨兵语句：swc 的位置在多次解析之间累加，哨兵的起点就是这个文件的第 0 个字节。
@@ -87,6 +116,12 @@ function reexportsOf(source: string): readonly string[] {
   }
   const found: string[] = [];
   for (const statement of body) {
+    if (statement.type === "ExportDeclaration" && isNode(statement.declaration)) {
+      for (const alias of aliasesOf(statement.declaration, imported)) {
+        found.push(`${lineOf(statement)} ${alias}`);
+      }
+      continue;
+    }
     const fromSource = isNode(statement.source);
     if (statement.type === "ExportAllDeclaration" && fromSource) {
       found.push(`${lineOf(statement)} export * from`);

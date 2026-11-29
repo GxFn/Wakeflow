@@ -1,4 +1,3 @@
-import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   type DirectoryTreeCandidateProgress,
@@ -69,10 +68,6 @@ import {
 
 export interface ManagedEvidencePublicationStageMaterializationOptions {
   readonly signal?: AbortSignal;
-}
-
-export interface ManagedEvidencePublicationStageMaterializationResult {
-  readonly transactionDigest: Sha256Digest;
 }
 
 export type ManagedEvidencePublicationStageMaterializationErrorReason =
@@ -303,7 +298,7 @@ export async function materializeManagedEvidencePublicationStage(
   demandRootValue: RootedDirectory,
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
   options: ManagedEvidencePublicationStageMaterializationOptions = {},
-): Promise<Readonly<ManagedEvidencePublicationStageMaterializationResult>> {
+): Promise<void> {
   throwIfAborted(options.signal);
   const stored = await loadExactJournal(demandRootValue, transaction, options.signal);
   const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
@@ -323,7 +318,7 @@ export async function materializeManagedEvidencePublicationStage(
   if (progress.status === "complete") {
     await loadExactJournal(demandRootValue, transaction, options.signal, stored.source.node);
     await inspectComplete(demandRootValue, plan, options.signal);
-    return Object.freeze({ transactionDigest: stored.transactionDigest });
+    return;
   }
   assertManifestIsLast(progress);
 
@@ -357,5 +352,4 @@ export async function materializeManagedEvidencePublicationStage(
     if (error instanceof ModuleError) fail("recovery-required", "$stage", error);
     throw error;
   }
-  return Object.freeze({ transactionDigest: stored.transactionDigest });
 }

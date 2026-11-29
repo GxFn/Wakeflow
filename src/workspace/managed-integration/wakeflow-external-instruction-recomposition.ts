@@ -33,11 +33,9 @@ export interface WakeflowExternalInstructionRecompositionOptions {
   readonly signal?: AbortSignal;
 }
 
-export type WakeflowExternalInstructionRecompositionEffect = WakeflowManagedBlockFileEffect;
-
 export interface WakeflowExternalInstructionRecompositionReceipt {
   readonly disposition: "current" | "created" | "replaced";
-  readonly effect: Readonly<WakeflowExternalInstructionRecompositionEffect> | null;
+  readonly effect: Readonly<WakeflowManagedBlockFileEffect> | null;
   readonly inspection: Readonly<WakeflowExternalInstructionInspection>;
 }
 

@@ -18,7 +18,7 @@ import {
   CLAUDE_CODE_DESKTOP_ASSET_REF,
   WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
-import { WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
+import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import {
   CLAUDE_CODE_LOCAL_SETTINGS_REF,
   CLAUDE_CODE_STATUSLINE_SETTINGS_KEY,
@@ -218,7 +218,7 @@ test("reconfigure switches a registered tmux workspace to desktop sessions: the 
     }
   ).permissions.allow;
   deepEqual(allow, [
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
   ]);
   equal(allow.includes(WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE), false);

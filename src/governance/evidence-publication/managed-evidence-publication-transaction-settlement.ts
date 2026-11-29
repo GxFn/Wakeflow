@@ -25,7 +25,6 @@ import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
 import { renderManagedEvidenceManifest } from "../evidence/managed-evidence-manifest.js";
 import {
   ManagedEvidencePublicationRecordPublisherError,
-  type ManagedEvidencePublicationRecordResult,
   publishManagedEvidencePublicationRecord,
 } from "./managed-evidence-publication-record-publisher.js";
 import {
@@ -51,7 +50,6 @@ import {
 
 export interface ManagedEvidencePublicationTransactionCompletion {
   readonly commit: Readonly<DemandEventStreamCommit>;
-  readonly record: Readonly<ManagedEvidencePublicationRecordResult>;
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority>;
 }
 
@@ -229,9 +227,9 @@ async function publishFinal(
   demandRoot: RootedDirectory,
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
   signal: AbortSignal | undefined,
-): Promise<Readonly<ManagedEvidencePublicationRecordResult>> {
+): Promise<void> {
   try {
-    return await publishManagedEvidencePublicationRecord(
+    await publishManagedEvidencePublicationRecord(
       demandRoot,
       transaction,
       signal === undefined ? undefined : { signal },
@@ -293,7 +291,7 @@ export async function completeManagedEvidencePublicationTransaction(
   ) {
     fail("closure", "$demandRoot");
   }
-  const record = await publishFinal(demandRoot, transaction, signal);
+  await publishFinal(demandRoot, transaction, signal);
   const finalAuthority = await loadManagedEvidencePublicationTransactionAuthority(
     demandRoot,
     ledgerRoot,
@@ -312,11 +310,7 @@ export async function completeManagedEvidencePublicationTransaction(
     ledgerRoot,
     signal,
   );
-  return Object.freeze({
-    commit,
-    record,
-    loaded,
-  });
+  return Object.freeze({ commit, loaded });
 }
 
 /** Event仍缺失且Transaction基线已过期时，退休safe candidate并恢复健康Root。 */
@@ -424,13 +418,5 @@ export async function loadCurrentManagedEvidencePublicationTransaction(
     }
     throw error;
   }
-  return Object.freeze({
-    commit,
-    record: Object.freeze({
-      disposition: "current" as const,
-      transactionDigest: computeManagedEvidencePublicationTransactionDigest(transaction),
-      publication: null,
-    }),
-    loaded,
-  });
+  return Object.freeze({ commit, loaded });
 }

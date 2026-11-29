@@ -49,11 +49,6 @@ export interface ExactRegularFileUnlinkOptions {
   readonly signal?: AbortSignal;
 }
 
-/** `unlink` 成功后签发的进程内回执；不得持久化为线上协议记录。 */
-export interface ExactRegularFileUnlinkReceipt {
-  readonly resourcePath: PortableResourcePath;
-}
-
 /** 指定普通文件删除失败的分类。 */
 export type ExactRegularFileUnlinkErrorReason =
   | "input"
@@ -243,7 +238,7 @@ async function observeSettlement(
 /**
  * 耐久删除仍与指定冻结节点一致的普通文件路径名。
  *
- * 成功 receipt 始终证明原 inode linkCount-1。默认 settlement 还证明 pathname
+ * 成功返回始终证明原 inode linkCount-1。默认 settlement 还证明 pathname
  * absent；replacement-allowed 则只证明若原名已有 successor，它与原 inode 身份不同。
  * 调用方仍须使用领域锁和恢复意图解释后继资源，不能把该策略当作普通资源的通用宽松删除。
  */
@@ -251,14 +246,14 @@ export async function unlinkRegularFileExactly(
   root: RootedDirectory,
   resourcePath: PortableResourcePath,
   options: ExactRegularFileUnlinkOptions,
-): Promise<Readonly<ExactRegularFileUnlinkReceipt>> {
+): Promise<void> {
   const { expectedNode, settlement = "absent", durability = "fsync", signal } = options;
   throwIfAborted(signal);
 
   const parent = await openResourceParent(root, resourcePath);
   let source: RootedExactResourceHandle | undefined;
   let primaryError: unknown;
-  let result: Readonly<ExactRegularFileUnlinkReceipt> | undefined;
+  let committed = false;
 
   try {
     source = await openExactSource(root, resourcePath, expectedNode);
@@ -291,7 +286,7 @@ export async function unlinkRegularFileExactly(
     if (!sameFileNodeSnapshot(afterUnlink, settled)) {
       fail("commit-uncertain", "$resourcePath");
     }
-    result = Object.freeze({ resourcePath });
+    committed = true;
   } catch (error: unknown) {
     primaryError = error;
   }
@@ -308,8 +303,5 @@ export async function unlinkRegularFileExactly(
   }
 
   if (primaryError !== undefined) throw primaryError;
-  if (result === undefined) {
-    fail("commit-uncertain", "$resourcePath");
-  }
-  return result;
+  if (!committed) fail("commit-uncertain", "$resourcePath");
 }

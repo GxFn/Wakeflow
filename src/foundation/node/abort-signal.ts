@@ -5,8 +5,11 @@
  * signal 是类型化的选项，不再在运行时判断它是不是真的 AbortSignal（1.4.5 层次计划 A）。
  */
 
+/** 只带一个可选 signal 的选项：`signalOptions` 的结果，也是只收 signal 的函数的选项参数。 */
+export type SignalOption = { readonly signal?: AbortSignal };
+
 /** 把可能没有的 signal 变成可展开的选项片段：没有就是空对象。 */
-export function signalOptions(signal: AbortSignal | undefined): { readonly signal?: AbortSignal } {
+export function signalOptions(signal: AbortSignal | undefined): SignalOption {
   return signal === undefined ? {} : { signal };
 }
 

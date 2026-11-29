@@ -6,7 +6,7 @@ import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durabl
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
-import { ModuleError } from "../../foundation/error/module-error.js";
+import { errorReasonOf, ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
@@ -113,14 +113,7 @@ async function guarded<Outcome extends VerifyGateOutcome | null>(
   } catch (error: unknown) {
     // 中止不是门的失败：照常上抛，剩下的门也不再白跑。
     if (error instanceof OperationAbortedError) throw error;
-    const reason =
-      typeof error === "object" &&
-      error !== null &&
-      "reason" in error &&
-      typeof error.reason === "string"
-        ? error.reason
-        : "error";
-    return gate(name, "unavailable", reason);
+    return gate(name, "unavailable", errorReasonOf(error) ?? "error");
   }
 }
 

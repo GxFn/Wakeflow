@@ -7,13 +7,13 @@ import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
 import { WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
+import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import {
   claudeCodePortableSettingsRemovedRulesFor,
   claudeCodePortableSettingsRetiredRulesFor,
   claudeCodePortableSettingsRulesFor,
   planClaudeCodePortableSettingsRemovalTransition,
   planClaudeCodePortableSettingsTransition,
-  WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
 import { WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
 
@@ -23,7 +23,7 @@ test("Claude portable settings creates only the Wakeflow MCP permission", () => 
   const desired = JSON.parse(transition.desiredText ?? "null") as {
     permissions: { allow: string[] };
   };
-  deepEqual(desired.permissions.allow, [WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE]);
+  deepEqual(desired.permissions.allow, [WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE]);
   equal(transition.desiredText?.includes("Bash("), false);
 });
 
@@ -33,7 +33,7 @@ test("minimal edit preserves user fields and deduplicates only Wakeflow ownershi
     '\t"theme": "dark",',
     '\t"permissions": {',
     '\t\t"deny": ["Read(./.env)"],',
-    `\t\t"allow": ["Read(./docs/**)", "${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}", "${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}"]`,
+    `\t\t"allow": ["Read(./docs/**)", "${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}", "${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}"]`,
     "\t},",
     '\t"custom": { "preserved": true }',
     "}",
@@ -49,7 +49,7 @@ test("minimal edit preserves user fields and deduplicates only Wakeflow ownershi
   };
   deepEqual(desired.permissions.allow, [
     "Read(./docs/**)",
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
   ]);
   deepEqual(desired.permissions.deny, ["Read(./.env)"]);
   equal(desired.custom.preserved, true);
@@ -88,7 +88,7 @@ test("removal deletes exactly the given entries, keeps the user's entries, keys 
   deepEqual(
     [...removed],
     [
-      WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+      WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
       WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
       WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
     ],
@@ -98,7 +98,7 @@ test("removal deletes exactly the given entries, keeps the user's entries, keys 
     '\t"theme": "dark",',
     '\t"permissions": {',
     '\t\t"deny": ["Read(./.env)"],',
-    `\t\t"allow": ["Read(./docs/**)", "${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}", ${JSON.stringify(WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE)}, "Bash(ls:*)"]`,
+    `\t\t"allow": ["Read(./docs/**)", "${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}", ${JSON.stringify(WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE)}, "Bash(ls:*)"]`,
     "\t},",
     '\t"custom": { "preserved": true }',
     "}",
@@ -163,13 +163,14 @@ test("removal blocks on unreadable or mistyped documents with the write path's r
   }
   // 旧插件的宽泛规则不能证明是 Wakeflow 写的：删除路径不删它，也不因它停下（写入路径仍 blocked）。
   const legacy = `${JSON.stringify(
-    { permissions: { allow: ["Bash(git *)", WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE] } },
+    { permissions: { allow: ["Bash(git *)", WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE] } },
     null,
     2,
   )}\n`;
   equal(
-    planClaudeCodePortableSettingsTransition(legacy, [WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE])
-      .reason,
+    planClaudeCodePortableSettingsTransition(legacy, [
+      WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
+    ]).reason,
     "legacy-broad-permission-present",
   );
   const removal = planClaudeCodePortableSettingsRemovalTransition(legacy, removed);

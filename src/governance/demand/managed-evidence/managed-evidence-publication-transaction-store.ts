@@ -54,10 +54,6 @@ export interface StoredManagedEvidencePublicationTransaction {
   readonly source: Readonly<DeterministicJsonFileResult>;
 }
 
-export interface ManagedEvidencePublicationTransactionRetirementReceipt {
-  readonly transactionDigest: Sha256Digest;
-}
-
 export interface ManagedEvidencePublicationTransactionStoreOptions {
   readonly signal?: AbortSignal;
 }
@@ -277,7 +273,7 @@ export async function retireManagedEvidencePublicationTransactionJournal(
   root: RootedDirectory,
   storedValue: Readonly<StoredManagedEvidencePublicationTransaction>,
   options: ManagedEvidencePublicationTransactionStoreOptions = {},
-): Promise<Readonly<ManagedEvidencePublicationTransactionRetirementReceipt>> {
+): Promise<void> {
   assertStoredCapability(storedValue);
   throwIfAborted(options.signal);
   admitMutation(storedValue.transaction, "exact-retire");
@@ -292,5 +288,4 @@ export async function retireManagedEvidencePublicationTransactionJournal(
   }
   await unlinkJournalExactly(root, current.source.node, options.signal);
   ISSUED_STORED_TRANSACTIONS.delete(storedValue);
-  return Object.freeze({ transactionDigest: storedValue.transactionDigest });
 }

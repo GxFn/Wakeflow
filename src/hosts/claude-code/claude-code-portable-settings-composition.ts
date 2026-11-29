@@ -48,9 +48,6 @@ import { signalOptions, throwIfAborted } from "../../foundation/node/abort-signa
  * 没有仓库维度而计划为空。
  */
 
-/** 组合接受全部维护动作；每个动作在 `planClaudeCodePortableSettingsComposition` 里有自己的分支。 */
-export type ClaudeCodePortableSettingsCompositionAction = WakeflowStaticMaterializationAction;
-
 export type ClaudeCodePortableSettingsRoot =
   | Readonly<{
       readonly rootKind: "program";
@@ -99,7 +96,7 @@ export interface ClaudeCodePortableSettingsRootPlanEntry {
 }
 
 export interface ClaudeCodePortableSettingsCompositionPlan {
-  readonly action: ClaudeCodePortableSettingsCompositionAction;
+  readonly action: WakeflowStaticMaterializationAction;
   readonly status: "ready" | "blocked";
   readonly authorityDigest: Sha256Digest;
   readonly roots: readonly Readonly<ClaudeCodePortableSettingsRootPlanEntry>[];
@@ -108,7 +105,7 @@ export interface ClaudeCodePortableSettingsCompositionPlan {
 }
 
 export interface PlanClaudeCodePortableSettingsCompositionRequest {
-  readonly action: ClaudeCodePortableSettingsCompositionAction;
+  readonly action: WakeflowStaticMaterializationAction;
   readonly config: WakeflowConfigModel;
   /** 选出的本宿主传输 profile；工作区根的助手规则按它的助手文件名查表（ADR-0025 D6）。 */
   readonly profile: Readonly<WakeflowWorkspaceHostResourceProfile>;
@@ -275,7 +272,7 @@ async function inspectPresentRoot(
  * `support-root-missing:<surfaceId>`：先 reconcile 修根，再改配置。状态行的支撑面计划共用这一条判据。
  */
 export function claudeCodeMaintenanceMaterializesMissingSupportRoot(
-  action: ClaudeCodePortableSettingsCompositionAction,
+  action: WakeflowStaticMaterializationAction,
 ): boolean {
   return action === "fresh-initialize" || action === "reconcile";
 }
@@ -428,7 +425,7 @@ async function planRemovalRoot(
 }
 
 function assemblePlan(
-  action: ClaudeCodePortableSettingsCompositionAction,
+  action: WakeflowStaticMaterializationAction,
   authority: Readonly<ClaudeCodePortableSettingsRootAuthority>,
   plan: PlanCollector,
 ): Readonly<ClaudeCodePortableSettingsCompositionPlan> {

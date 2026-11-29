@@ -28,7 +28,7 @@ import {
   CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_BLOCKER,
   CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_OPERATION_KIND,
 } from "../../../src/hosts/claude-code/claude-code-portable-settings-composition.js";
-import { WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
+import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import { CLAUDE_CODE_STATUSLINE_ASSET_REF } from "../../../src/hosts/claude-code/claude-code-statusline-asset.js";
 import {
   CLAUDE_CODE_LOCAL_SETTINGS_REF,
@@ -178,7 +178,7 @@ test("detach-workspace contributes exactly the two host removal steps per root w
         permissions: {
           allow: [
             "Read(./docs/**)",
-            WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+            WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
             WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
           ],
         },
@@ -406,7 +406,7 @@ test("desktop transport (ADR-0025 D6): detach-workspace contributes only the thr
   );
   equal(completed.status, "completed");
   deepEqual(allowOf(settingsPath(workspace.absolutePath)), [
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
   ]);
   equal(existsSync(localSettingsPath(workspace.absolutePath)), false);

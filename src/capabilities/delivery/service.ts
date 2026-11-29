@@ -35,19 +35,22 @@ import {
 } from "../../governance/delivery/delivery-rearm.js";
 import { createTargetDeliveryProductDefectRemediationContext } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
 import { createTargetDeliveryReworkContext } from "../../governance/review/target-delivery-rework-context.js";
-import type {
-  DemandAppendBinding,
-  DemandAppendEvent,
-  DemandAppendHold,
+import {
+  type DemandAppendBinding,
+  type DemandAppendEvent,
+  type DemandAppendHold,
+  preparedEnvelopeOf,
 } from "../../governance/demand/demand-append.js";
 import type { DemandEventSourcingAggregate } from "../../governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
 import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import type { DemandEventStreamCommit } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
-import type {
-  DemandCurrentDeliveryBase,
-  DemandDeliveryOutcomeSummary,
-  DemandSupplementPackage,
-  DemandTargetTaskState,
+import {
+  type DeliveryBearingTarget,
+  type DemandCurrentDeliveryBase,
+  type DemandDeliveryOutcomeSummary,
+  type DemandSupplementPackage,
+  type DemandTargetTaskState,
+  deliveryBearingTargetOf,
 } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
@@ -138,11 +141,6 @@ import {
 
 /** 本切片每一步拿到的这次调用；宿主看法按工作区配置解析过一次（ADR-0025 D1）。 */
 type SliceContext = DemandAppendScope;
-
-type DeliveryBearingTarget = Exclude<
-  DemandTargetTaskState,
-  { readonly phase: "planned" | "superseded" }
->;
 
 /** 投递切片的路由拒绝都指向点名目标的字段（公共字节自 1.3 起如此）。 */
 const ROUTE_ERROR_PATH = "$request.targetTaskId";
@@ -286,17 +284,10 @@ function deliveryTargetOf(
   context: SliceContext,
   deliveryId: string,
 ): Readonly<DeliveryBearingTarget> {
-  const candidates = context.authority.loaded.aggregate.state.targetTasks.filter(
-    (entry): entry is DeliveryBearingTarget =>
-      entry.phase !== "planned" &&
-      entry.phase !== "superseded" &&
-      entry.currentDelivery.deliveryId === deliveryId,
+  return (
+    deliveryBearingTargetOf(context.authority.loaded.aggregate.state, deliveryId) ??
+    fail("not-found", "delivery-unknown", "$request.deliveryId")
   );
-  const target = candidates[0];
-  if (target === undefined || candidates.length !== 1) {
-    fail("not-found", "delivery-unknown", "$request.deliveryId");
-  }
-  return target;
 }
 
 /**
@@ -368,9 +359,10 @@ async function loadEnvelope(
   context: SliceContext,
   deliveryId: WakeflowDurableId<"target-delivery">,
 ): Promise<Readonly<DeliveryEnvelope>> {
-  const located = await context.events.preparedDelivery(deliveryId);
-  if (located === null) fail("not-found", "envelope-unknown", "$request.deliveryId");
-  return located.event.data.envelope;
+  return (
+    (await preparedEnvelopeOf(context.events, deliveryId)) ??
+    fail("not-found", "envelope-unknown", "$request.deliveryId")
+  );
 }
 
 async function loadTaskPackage(

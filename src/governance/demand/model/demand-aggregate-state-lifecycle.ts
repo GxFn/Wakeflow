@@ -94,7 +94,8 @@ export function continueDemandAggregateState(
 ): Readonly<DemandAggregateState> {
   if (current.lifecycle !== "completed") fail("transition", "$state/lifecycle");
   // 已接受的目标留在状态里作为历史；续接要求先规划新的任务包，同一仓库允许再次规划。
-  // 事件携带的 test 目标成为历史，新一轮真实环境测试从零开始；成员关系由状态解析校验。
+  // 事件携带的 test 目标成为历史，新一轮真实环境测试从零开始。事件带了这份边界时，下面的比较核对它恰好是
+  // 续接这一刻状态里的全部 test 目标（早期事件不带，按空表重放）；状态解析另外核对每一个都是已终结的 test 目标。
   const historicalTestTargetIds = historicalTestTargetIdsValue ?? [];
   if (historicalTestTargetIdsValue !== undefined) {
     const expected = historicalTestTargetIdsAtContinuation(current);

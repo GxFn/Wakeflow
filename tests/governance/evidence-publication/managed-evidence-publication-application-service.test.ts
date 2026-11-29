@@ -127,7 +127,6 @@ test("Application按journal、stage、Event、final和健康闭包完成发布",
     const plan = deriveManagedEvidencePublicationRecordTreePlan(prepared.transaction);
     equal(result.disposition, "completed");
     equal(result.commit.commitId, COMMIT_ID);
-    equal(result.record.disposition, "published");
     equal(
       result.loaded.aggregate.state.managedEvidence?.[0]?.evidenceId,
       prepared.capturePlan.manifest.evidenceId,
@@ -188,7 +187,15 @@ test("Recovery从Event前完整stage继续且不受后续Config/source变化影�
       throw new Error("Expected completed recovery.");
     }
     equal(recovered.commit.commitId, COMMIT_ID);
-    equal(recovered.record.disposition, "published");
+    equal(
+      existsSync(
+        physical(
+          demandRootPath(fixture),
+          deriveManagedEvidencePublicationRecordTreePlan(prepared.transaction).destinationRootPath,
+        ),
+      ),
+      true,
+    );
   } finally {
     if (sourceRoot !== undefined) await sourceRoot.close();
     if (ledgerRoot !== undefined) await ledgerRoot.close();
@@ -245,7 +252,15 @@ test("Recovery在Event已提交后不重读source并前向发布final", async ()
       throw new Error("Expected completed recovery.");
     }
     equal(recovered.commit.commitId, COMMIT_ID);
-    equal(recovered.record.disposition, "published");
+    equal(
+      existsSync(
+        physical(
+          demandRootPath(fixture),
+          deriveManagedEvidencePublicationRecordTreePlan(prepared.transaction).destinationRootPath,
+        ),
+      ),
+      true,
+    );
     equal(recovered.loaded.aggregate.state.managedEvidence?.length, 1);
   } finally {
     if (sourceRoot !== undefined) await sourceRoot.close();
@@ -449,7 +464,6 @@ test("final 同步失败：apply 以 recovery-required 失败、final 可见、j
       throw new Error("Expected completed recovery.");
     }
     equal(recovered.commit.commitId, COMMIT_ID);
-    equal(recovered.record.disposition, "current");
     equal(finalParentSyncs > syncsBefore, true, "recovery synchronizes the visible final");
     equal(existsSync(journalPath), false);
     equal(recovered.loaded.aggregate.state.managedEvidence?.length, 1);

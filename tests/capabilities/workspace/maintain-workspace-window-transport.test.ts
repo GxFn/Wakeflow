@@ -15,7 +15,7 @@ import {
   CLAUDE_CODE_DESKTOP_ASSET_REF,
   WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
-import { WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
+import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import { CLAUDE_CODE_STATUSLINE_ASSET_REF } from "../../../src/hosts/claude-code/claude-code-statusline-asset.js";
 import { CLAUDE_CODE_LOCAL_SETTINGS_REF } from "../../../src/hosts/claude-code/claude-code-statusline-settings-operation.js";
 import { CLAUDE_CODE_TMUX_ASSET_REF } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
@@ -120,7 +120,7 @@ test("desktop transport through the public maintenance request: fresh publishes 
     equal(existsSync(path.join(root, ...ref.split("/"))), false, ref);
   }
   deepEqual(allowOf(root), [
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
   ]);
   const config = JSON.parse(readFileSync(path.join(root, "wakeflow.config.json"), "utf8")) as {

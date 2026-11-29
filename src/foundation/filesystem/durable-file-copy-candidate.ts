@@ -30,7 +30,6 @@ import {
   type RootedResourceParentHandleError,
   translateParentHandleError,
 } from "./rooted-resource-parent-handle.js";
-import type { StableFileSource } from "./stable-file-read.js";
 
 export interface DurableFileCopyContentExpectation {
   readonly byteCount: ByteCount;
@@ -42,10 +41,6 @@ export interface DurableFileCopyCandidateOptions {
   readonly maximumBytes: ByteCount;
   readonly mode: number;
   readonly signal?: AbortSignal;
-}
-
-export interface DurableFileCopyCandidateResult {
-  readonly source: Readonly<StableFileSource>;
 }
 
 export type DurableFileCopyCandidateErrorReason =
@@ -360,7 +355,7 @@ async function inspectFinalSource(
   resourcePath: PortableResourcePath,
   sourceHandle: FileHandle,
   initial: Readonly<FileNodeSnapshot>,
-): Promise<Readonly<FileNodeSnapshot>> {
+): Promise<void> {
   let opened: Readonly<FileNodeSnapshot>;
   let pathNode: Readonly<FileNodeSnapshot>;
   try {
@@ -378,7 +373,6 @@ async function inspectFinalSource(
   ) {
     fail("source-changed", "$source");
   }
-  return pathNode;
 }
 
 async function verifyCandidate(
@@ -481,7 +475,7 @@ export async function copyFileToCandidateDurably(
   candidateResourcePathValue: PortableResourcePath,
   expectation: DurableFileCopyContentExpectation,
   options: DurableFileCopyCandidateOptions,
-): Promise<Readonly<DurableFileCopyCandidateResult>> {
+): Promise<void> {
   throwIfAborted(options.signal);
   const sourceResourcePath = parseDurableFileCopyPath(
     sourceResourcePathValue,
@@ -506,7 +500,7 @@ export async function copyFileToCandidateDurably(
   let candidateHandle: FileHandle | undefined;
   let candidateCreated = false;
   let primaryError: unknown;
-  let result: Readonly<DurableFileCopyCandidateResult> | undefined;
+  let copied = false;
 
   try {
     sourceHandle = await openSource(initialSource);
@@ -540,12 +534,7 @@ export async function copyFileToCandidateDurably(
       expectation,
       options.signal,
     );
-    const finalSourceNode = await inspectFinalSource(
-      sourceRootValue,
-      sourceResourcePath,
-      sourceHandle,
-      openedSource,
-    );
+    await inspectFinalSource(sourceRootValue, sourceResourcePath, sourceHandle, openedSource);
     if (copiedDigest !== expectation.digest) {
       fail("source-mismatch", "$source");
     }
@@ -593,24 +582,12 @@ export async function copyFileToCandidateDurably(
     ) {
       fail("candidate-changed", "$candidate");
     }
-    result = Object.freeze({
-      source: Object.freeze({
-        resourcePath: sourceResourcePath,
-        node: finalSourceNode,
-        byteCount: expectation.byteCount,
-        digest: expectation.digest,
-      }),
-    });
+    copied = true;
   } catch (error: unknown) {
     primaryError = error;
   }
 
-  if (
-    candidateCreated &&
-    result === undefined &&
-    candidateHandle !== undefined &&
-    parent !== undefined
-  ) {
+  if (candidateCreated && !copied && candidateHandle !== undefined && parent !== undefined) {
     try {
       const opened = await snapshotHandle(candidateHandle, "cleanup-failure", "$candidate");
       const current = await parent.inspectTarget();
@@ -647,8 +624,5 @@ export async function copyFileToCandidateDurably(
     }
   }
   if (primaryError !== undefined) throw primaryError;
-  if (result === undefined) {
-    fail("candidate-changed", "$candidate");
-  }
-  return result;
+  if (!copied) fail("candidate-changed", "$candidate");
 }

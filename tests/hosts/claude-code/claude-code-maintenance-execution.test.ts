@@ -25,10 +25,8 @@ import {
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
 import { CLAUDE_CODE_HOST_ASSETS } from "../../../src/hosts/claude-code/claude-code-host-asset-operation.js";
 import { claudeCodeMaintenanceCapability } from "../../../src/hosts/claude-code/claude-code-maintenance-capability.js";
-import {
-  claudeCodePortableSettingsRulesFor,
-  WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
-} from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
+import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
+import { claudeCodePortableSettingsRulesFor } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
 import {
   CLAUDE_CODE_STATUSLINE_ASSET_DIGEST,
   CLAUDE_CODE_STATUSLINE_ASSET_REF,
@@ -287,7 +285,7 @@ test("Claude aggregate transaction publishes three portable settings, the two as
   }
   // 工作区根多一条只放行 tmux 助手的规则（§13.117 D5）；支撑面只放行该角色使用的工具（ADR-0020 决定 3），且没有任何 Bash 规则。
   deepEqual(settingsPermission(workspace.absolutePath), [
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
   ]);
   equal(WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE.includes(" *)"), true);
@@ -624,7 +622,7 @@ test("桌面传输（ADR-0025 D6）：fresh 只发布桌面助手与三条便携
   }
   // 工作区根放行的是桌面助手这一条调用，不是 tmux 助手；支撑面仍只放行角色工具。
   deepEqual(settingsPermission(workspace.absolutePath), [
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
   ]);
   equal(WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE.includes("desktop.mjs *)"), true);

@@ -11,6 +11,7 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
+import { errorReasonOf } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFileOrNull } from "../../foundation/filesystem/deterministic-json-file.js";
 import { materializeDirectoryPath } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { createDirectoryTreeCandidateDurably } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
@@ -29,7 +30,7 @@ import {
   readStableResourceDirectoryOrNull,
 } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFile } from "../../foundation/filesystem/stable-file-read.js";
-import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
+import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import {
   readStableResourceTree,
   readStableRootResourceTree,
@@ -99,22 +100,13 @@ const validateManifest = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_ARCHIV
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
 
-function reasonOf(error: unknown): string | null {
-  return typeof error === "object" &&
-    error !== null &&
-    "reason" in error &&
-    typeof error.reason === "string"
-    ? error.reason
-    : null;
-}
-
 /**
  * 基础层错误统一收敛：中止、来源变化与其余 I/O 失败各归一类。`observation-changed` 来自“沿用之前先落盘”
  * （`settleObservedResourceEntry`）：调用方看到的目录项在两次核对之间变了，与来源变化同类，重试即可。
  */
 export function mapFoundationError(error: unknown, label: string, path: string): never {
   if (error instanceof WakeflowError) throw error;
-  const reason = reasonOf(error);
+  const reason = errorReasonOf(error);
   if (reason === null || error instanceof OperationAbortedError) throw error;
   if (
     reason === "source-changed" ||
@@ -124,10 +116,6 @@ export function mapFoundationError(error: unknown, label: string, path: string):
     fail("concurrency-conflict", `${label}-${reason}`, path, { cause: error, retryable: true });
   }
   failIo(label, path, error as { readonly reason: string });
-}
-
-export function signalOptions(signal: AbortSignal | undefined): { readonly signal?: AbortSignal } {
-  return signal === undefined ? {} : { signal };
 }
 
 export interface DemandRootSnapshot {
@@ -460,7 +448,7 @@ export async function sealDemandArchive(
         signalOptions(signal),
       );
     } catch (error: unknown) {
-      if (reasonOf(error) !== "destination-exists") {
+      if (errorReasonOf(error) !== "destination-exists") {
         await retireCandidateQuietly(ledgerRoot, candidate, signal);
         throw error;
       }
@@ -680,7 +668,7 @@ export async function restoreDemandRoot(
         signalOptions(signal),
       );
     } catch (error: unknown) {
-      if (reasonOf(error) !== "destination-exists") {
+      if (errorReasonOf(error) !== "destination-exists") {
         await retireCandidateQuietly(workspaceRoot, candidate, signal);
         throw error;
       }
@@ -749,7 +737,7 @@ async function listCurrentDirectory(
       ...signalOptions(signal),
     });
   } catch (error: unknown) {
-    if (reasonOf(error) === "source-changed" || error instanceof OperationAbortedError) {
+    if (errorReasonOf(error) === "source-changed" || error instanceof OperationAbortedError) {
       mapFoundationError(error, "demand-root-remove", "$demandRoot");
     }
     fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
@@ -807,7 +795,7 @@ async function settleRetiredDemandRoot(
       errorPath: "$demandRoot",
     });
   } catch (error: unknown) {
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === "observation-changed" || error instanceof OperationAbortedError) {
       mapFoundationError(error, "demand-root-remove", "$demandRoot");
     }
@@ -850,7 +838,7 @@ async function renameToRetiredDemandRoot(
       ...signalOptions(signal),
     });
   } catch (error: unknown) {
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === "source-changed") {
       fail("precondition-failed", "demand-root-drift", "$demandRoot", {
         cause: error,

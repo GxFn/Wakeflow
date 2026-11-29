@@ -18,6 +18,7 @@ import {
   readStrictTextFileOrNull,
   StrictTextFileError,
 } from "../../foundation/filesystem/strict-text-file.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 
 /**
@@ -91,12 +92,6 @@ const HEAD_REF = parsePortableResourcePath(".git/HEAD", "$repository");
 const PACKED_REFS_REF = parsePortableResourcePath(".git/packed-refs", "$repository");
 const HEADS_REF = parsePortableResourcePath(".git/refs/heads", "$repository");
 const WORKTREES_REF = parsePortableResourcePath(".git/worktrees", "$repository");
-
-type Signal = { readonly signal?: AbortSignal };
-
-function signalOptions(signal: AbortSignal | undefined): Signal {
-  return signal === undefined ? {} : { signal };
-}
 
 function unavailable(repositoryId: string, issue: string): Readonly<RepositoryPointerObservation> {
   return Object.freeze({

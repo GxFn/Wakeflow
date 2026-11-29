@@ -24,10 +24,10 @@ import {
 import { evolveDemandEventSourcingState } from "./demand-event-sourcing-decider.js";
 import type { DemandUncommittedEvent } from "./demand-event-sourcing-event.js";
 import { assertSupportedDemandEventSourcingStateModelVersion } from "./demand-event-sourcing-state-version.js";
+import type { DemandEventSourcingPersistedEventEnvelope } from "./demand-event-sourcing-persisted-event-envelope.js";
 import {
   computeDemandEventSourcingStoredEventDigest,
   createDemandEventSourcingStoredEvent,
-  type DemandEventSourcingStoredEvent,
   parseDemandEventSourcingStoredEvent,
 } from "./demand-event-sourcing-stored-event.js";
 import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
@@ -63,8 +63,8 @@ export interface DemandEventStreamCommit {
   readonly lastStreamRevision: DemandEventStreamRevision;
   readonly previousCommitDigest: Sha256Digest | null;
   readonly events: readonly [
-    Readonly<DemandEventSourcingStoredEvent>,
-    ...Readonly<DemandEventSourcingStoredEvent>[],
+    Readonly<DemandEventSourcingPersistedEventEnvelope>,
+    ...Readonly<DemandEventSourcingPersistedEventEnvelope>[],
   ];
   /** 客户端幂等键与它绑定的请求摘要；没有客户端键的提交省略。 */
   readonly idempotency?: Readonly<DemandEventStreamCommitIdempotency>;
@@ -171,7 +171,7 @@ export function parseDemandEventStreamCommit(value: unknown): Readonly<DemandEve
     "$/lastStreamRevision",
   );
   const { demandId, idempotency, writer } = wire;
-  const events: DemandEventSourcingStoredEvent[] = [];
+  const events: DemandEventSourcingPersistedEventEnvelope[] = [];
   const eventIds = new Set<string>();
   for (const [index, eventValue] of wire.events.entries()) {
     const event = parseDemandEventSourcingStoredEvent(eventValue, `$/events/${index}`);
@@ -196,8 +196,8 @@ export function parseDemandEventStreamCommit(value: unknown): Readonly<DemandEve
   const first = events[0];
   if (first === undefined) fail("relation", "$/events");
   const frozenEvents: [
-    Readonly<DemandEventSourcingStoredEvent>,
-    ...Readonly<DemandEventSourcingStoredEvent>[],
+    Readonly<DemandEventSourcingPersistedEventEnvelope>,
+    ...Readonly<DemandEventSourcingPersistedEventEnvelope>[],
   ] = [first];
   frozenEvents.push(...events.slice(1));
   return Object.freeze({
@@ -339,7 +339,7 @@ export function applyDemandEventStreamCommit(
   }
 
   let state: Readonly<DemandAggregateState> | null = current?.state ?? null;
-  let lastEvent: Readonly<DemandEventSourcingStoredEvent> | undefined;
+  let lastEvent: Readonly<DemandEventSourcingPersistedEventEnvelope> | undefined;
   for (const [index, storedEvent] of commit.events.entries()) {
     assertSupportedDemandEventSourcingStateModelVersion(
       storedEvent.resultingStateModelVersion,
@@ -414,7 +414,7 @@ function buildDemandEventStreamCommit(
     eventIds.add(event.eventId);
   }
   let state: Readonly<DemandAggregateState> | null = current?.state ?? null;
-  const storedEvents: DemandEventSourcingStoredEvent[] = [];
+  const storedEvents: DemandEventSourcingPersistedEventEnvelope[] = [];
   for (const [index, event] of input.events.entries()) {
     assertEventCommitBoundary(event, expectedStreamRevision, `$/events/${index}`);
     const next = evolveDemandEventSourcingState(state, event);

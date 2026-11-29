@@ -50,7 +50,6 @@ import {
 import {
   assertLedgerAuthorityNode,
   throwLedgerAuthorityStoreError as fail,
-  type LedgerAuthorityFileSource,
   type LedgerAuthorityMemberReference,
   type LoadedLedgerAuthorityRecord,
   type ResolvedLedgerAuthorityMember,
@@ -72,10 +71,7 @@ const validateMemberReference = createRuntimeJsonSchemaValidator(
   [WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA, WAKEFLOW_SHA256_DIGEST_SCHEMA],
 );
 
-function fileSource(
-  source: Readonly<StableFileSource>,
-  path: string,
-): Readonly<LedgerAuthorityFileSource> {
+function fileSource(source: Readonly<StableFileSource>, path: string): Readonly<StableFileSource> {
   assertLedgerAuthorityNode(source.node, "file", path);
   return Object.freeze({
     resourcePath: source.resourcePath,

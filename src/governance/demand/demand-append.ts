@@ -6,6 +6,7 @@ import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { fail } from "../../kernel/error.js";
 import { deriveDemandCommitId } from "../../kernel/ids.js";
 import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
+import type { DeliveryEnvelope } from "../delivery/delivery-envelope.js";
 import {
   closeDemandOperationAuthorityContext,
   type DemandOperationAuthorityContext,
@@ -197,6 +198,14 @@ export function demandEventLookup(
     history: () => readEventStream(() => repository.auditTargetResultHistory(options)),
     current: () => readEventStream(async () => (await repository.load(options))?.aggregate ?? null),
   });
+}
+
+/** 这次投递准备时封存的信封；事件流里没有这次投递是 null，由切片说出自己的 `not-found`。 */
+export async function preparedEnvelopeOf(
+  events: DemandEventLookup,
+  deliveryId: WakeflowDurableId<"target-delivery">,
+): Promise<Readonly<DeliveryEnvelope> | null> {
+  return (await events.preparedDelivery(deliveryId))?.event.data.envelope ?? null;
 }
 
 /** 命令处理器的失败：领域规则的拒绝指向切片给的字段，其余各有固定的回答；每一行都带着原因。 */

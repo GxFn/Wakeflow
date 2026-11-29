@@ -110,13 +110,12 @@ test("file source先物化payload、最后发布Manifest并可脱离source重用
       fixture.demandRoot,
       transaction,
     );
-    const result = await materializeManagedEvidencePublicationStage(
+    await materializeManagedEvidencePublicationStage(
       fixture.sourceRoot,
       fixture.demandRoot,
       transaction,
     );
     const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
-    equal(result.transactionDigest, stored.transactionDigest);
     const contentPath = path.join(
       physical(fixture.demandPath, plan.candidateRootPath),
       "payload",
@@ -132,12 +131,11 @@ test("file source先物化payload、最后发布Manifest并可脱离source重用
     const manifestInode = lstatSync(manifestPath).ino;
 
     rmSync(sourceFile);
-    const reused = await materializeManagedEvidencePublicationStage(
+    await materializeManagedEvidencePublicationStage(
       fixture.sourceRoot,
       fixture.demandRoot,
       transaction,
     );
-    equal(reused.transactionDigest, stored.transactionDigest);
     equal(lstatSync(contentPath).ino, contentInode);
     equal(lstatSync(manifestPath).ino, manifestInode);
     equal(

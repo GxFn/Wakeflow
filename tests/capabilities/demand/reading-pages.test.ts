@@ -110,35 +110,31 @@ test("完成之后账本里有这个 Demand 的一页与历史索引；内容来
     equal(status.archive?.outcome, "completed");
 
     const ledgerRoot = await RootedDirectory.open(ledgerPath);
+    // 原子写入换节点：节点与修改时刻都没变，就是没有重写。
+    const nodeOf = (file: string) => {
+      const stats = statSync(file, { bigint: true });
+      return `${stats.ino}:${stats.mtimeNs}`;
+    };
     try {
       // 幂等：标记没变就不重读归档，字节相同就不重写。
-      deepEqual(await refreshLedgerReadingPages(ledgerRoot, { language: "en" }), {
-        demands: 1,
-        pagesWritten: 0,
-        pagesPending: 0,
-        historyWritten: false,
-        unreadable: 0,
-      });
-      // 页面被删：下一次刷新补上，字节与之前相同。
+      const pageNode = nodeOf(pagePath);
+      const historyNode = nodeOf(historyPath);
+      await refreshLedgerReadingPages(ledgerRoot, { language: "en" });
+      equal(nodeOf(pagePath), pageNode);
+      equal(nodeOf(historyPath), historyNode);
+      // 页面被删：下一次刷新补上，字节与之前相同；索引没变，不重写。
       rmSync(pagePath);
-      const repaired = await refreshLedgerReadingPages(ledgerRoot, { language: "en" });
-      equal(repaired.pagesWritten, 1);
-      equal(repaired.historyWritten, false);
+      await refreshLedgerReadingPages(ledgerRoot, { language: "en" });
       equal(readFileSync(pagePath, "utf8"), page);
+      equal(nodeOf(historyPath), historyNode);
       // 工作区换了语言：页面与索引都按新语言重写。
-      const translated = await refreshLedgerReadingPages(ledgerRoot, { language: "zh-Hans" });
-      equal(translated.pagesWritten, 1);
-      equal(translated.historyWritten, true);
+      await refreshLedgerReadingPages(ledgerRoot, { language: "zh-Hans" });
       ok(readFileSync(pagePath, "utf8").includes("## 要求了什么"));
       ok(readFileSync(historyPath, "utf8").includes("# Wakeflow Demand 历史"));
       // 这一轮的渲染上限用完：页面留给下一轮，索引里那一行不给链接。
       rmSync(pagePath);
-      const deferred = await refreshLedgerReadingPages(ledgerRoot, {
-        language: "zh-Hans",
-        renderLimit: 0,
-      });
-      equal(deferred.pagesPending, 1);
-      equal(deferred.pagesWritten, 0);
+      await refreshLedgerReadingPages(ledgerRoot, { language: "zh-Hans", renderLimit: 0 });
+      equal(statSync(pagePath, { throwIfNoEntry: false }), undefined);
       ok(readFileSync(historyPath, "utf8").includes(`| completed | \`${demandId}\` |`));
     } finally {
       await ledgerRoot.close();

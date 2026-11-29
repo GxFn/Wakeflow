@@ -43,7 +43,12 @@ import {
   readStrictTextFileOrNull,
   StrictTextFileError,
 } from "../../foundation/filesystem/strict-text-file.js";
-import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
+import {
+  OperationAbortedError,
+  type SignalOption,
+  signalOptions,
+  throwIfAborted,
+} from "../../foundation/node/abort-signal.js";
 import { currentUserIdOrNull } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
@@ -89,12 +94,6 @@ const LOCK_TIMEOUT_MILLISECONDS = 10_000;
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
 const MARKER_PATTERN = /<!-- wakeflow:(active|demand)-projection:v1:(sha256:[0-9a-f]{64}) -->/u;
 const INLINE_MAXIMUM_LENGTH = 200;
-
-type Signal = { readonly signal?: AbortSignal };
-
-function signalOptions(signal: AbortSignal | undefined): Signal {
-  return signal === undefined ? {} : { signal };
-}
 
 // ---- 事实与渲染 --------------------------------------------------------------
 
@@ -863,7 +862,7 @@ async function inspectTarget(
 export async function inspectActiveProjectionTargets(
   root: RootedDirectory,
   files: readonly Readonly<ActiveProjectionFile>[],
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<readonly Readonly<ActiveProjectionTargetInspection>[]> {
   const targets: Readonly<ActiveProjectionTargetInspection>[] = [];
   for (const entry of files) {

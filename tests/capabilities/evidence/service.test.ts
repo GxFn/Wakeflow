@@ -4,11 +4,11 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { deriveEvidenceEventIdentity } from "../../../src/capabilities/evidence/decide.js";
 import { RECORD_EVIDENCE_TOOL } from "../../../src/capabilities/evidence/tool.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
+import { deriveManagedEvidenceEventIdentity } from "../../../src/governance/evidence/managed-evidence-event-identity.js";
 import { MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF } from "../../../src/governance/evidence/managed-evidence-resource-paths.js";
 import { readStableRootResourceTree } from "../../../src/foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../../src/foundation/numeric/byte-count.js";
@@ -408,7 +408,7 @@ async function leaveJournal(
       CLOCK,
     ),
   );
-  const identity = deriveEvidenceEventIdentity(capturePlan.manifest.evidenceId);
+  const identity = deriveManagedEvidenceEventIdentity(capturePlan.manifest.evidenceId);
   const transaction = createManagedEvidencePublicationTransaction({ capturePlan, ...identity });
   const demandRoot = await RootedDirectory.open(
     path.join(fixture.publication.workspacePath, ".wakeflow-active", "current", fixture.demandId),

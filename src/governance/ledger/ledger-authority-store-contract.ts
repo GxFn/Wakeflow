@@ -18,11 +18,9 @@ export interface LedgerAuthorityMemberInput {
   readonly bytes: Uint8Array;
 }
 
-export type LedgerAuthorityFileSource = StableFileSource;
-
 export interface LoadedLedgerAuthorityDocument extends LedgerAuthorityDocument {
   readonly memberRef: PortableResourcePath;
-  readonly source: Readonly<LedgerAuthorityFileSource>;
+  readonly source: Readonly<StableFileSource>;
 }
 
 export interface LoadedLedgerAuthorityRecord<
@@ -33,7 +31,7 @@ export interface LoadedLedgerAuthorityRecord<
   readonly recordRootRef: PortableResourcePath;
   readonly recordRef: PortableResourcePath;
   readonly recordDigest: Sha256Digest;
-  readonly recordSource: Readonly<LedgerAuthorityFileSource>;
+  readonly recordSource: Readonly<StableFileSource>;
   readonly documents: readonly Readonly<LoadedLedgerAuthorityDocument>[];
 }
 
@@ -63,7 +61,7 @@ export interface ResolvedLedgerAuthorityMember {
   readonly loaded: Readonly<LoadedLedgerAuthorityRecord>;
   readonly document: Readonly<LoadedLedgerAuthorityDocument>;
   readonly bytes: Uint8Array;
-  readonly source: Readonly<LedgerAuthorityFileSource>;
+  readonly source: Readonly<StableFileSource>;
 }
 
 export interface InitializeLedgerAuthorityStoreOptions {

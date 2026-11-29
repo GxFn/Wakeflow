@@ -205,12 +205,6 @@ export interface RefreshWakeflowWindowRuntimeProjectionsRequest {
   readonly signal?: AbortSignal;
 }
 
-export interface WakeflowWindowRuntimeProjectionRefreshReceipt {
-  readonly status: "refreshed" | "runtime-missing" | "inventory-unavailable";
-  /** 读不出而原样保留的投影数：只由 verify 报出。 */
-  readonly unsafe: number;
-}
-
 /** Rendering inputs and publication share the registration lock; observation remains zero-write. */
 async function withCurrentProjectionEntries<Result>(
   root: RootedDirectory,
@@ -286,7 +280,7 @@ async function withCurrentProjectionEntries<Result>(
 export async function refreshWakeflowWindowRuntimeProjections(
   rootValue: RootedDirectory,
   request: RefreshWakeflowWindowRuntimeProjectionsRequest,
-): Promise<Readonly<WakeflowWindowRuntimeProjectionRefreshReceipt>> {
+): Promise<void> {
   throwIfAborted(request.signal);
   const loadInputs = async () => {
     let snapshot: Awaited<ReturnType<typeof readWakeflowConfigAuthoritySnapshot>>;
@@ -313,28 +307,21 @@ export async function refreshWakeflowWindowRuntimeProjections(
     "shared",
     () =>
       withCurrentProjectionEntries(rootValue, loadInputs, request.signal, async (expected) => {
-        if (expected.kind !== "entries") {
-          return Object.freeze({ status: expected.kind, unsafe: 0 });
-        }
+        if (expected.kind !== "entries") return;
         const inspected = await inspectWakeflowWindowRuntimeProjectionEntries(
           rootValue,
           expected.entries,
           request.signal,
         );
-        let unsafe = 0;
         for (const item of inspected) {
-          if (item.status === "current") continue;
-          if (item.status === "unsafe") {
-            unsafe += 1;
-            continue;
-          }
+          // 读不出的投影原样保留，只由 verify 报出。
+          if (item.status === "current" || item.status === "unsafe") continue;
           await publishWakeflowWindowRuntimeProjectionDocument(
             rootValue,
             item.entry.target,
             request.signal,
           );
         }
-        return Object.freeze({ status: "refreshed" as const, unsafe });
       }),
     request.signal === undefined ? {} : { signal: request.signal },
   );

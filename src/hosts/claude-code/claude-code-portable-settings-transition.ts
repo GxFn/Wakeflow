@@ -16,7 +16,7 @@ import {
 } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { WAKEFLOW_LEGACY_BROAD_BASH_PERMISSION_RULES as WAKEFLOW_LEGACY_BROAD_BASH_PERMISSION_RULE_LIST } from "../../workspace/wakeflow-legacy-residue-scan.js";
+import { WAKEFLOW_LEGACY_BROAD_BASH_PERMISSION_RULES } from "../../workspace/wakeflow-legacy-residue-scan.js";
 import type { WakeflowWorkspaceHostResourceProfile } from "../../workspace/workspace-host-resource-profile.js";
 import {
   CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME,
@@ -45,13 +45,9 @@ import {
  * Wakeflow 当前与退役的条目，用户的其他条目与键原样保留，文件本身不删。
  */
 
-export const WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE =
-  WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE;
-
-/** 旧插件的三条宽泛规则；唯一来源在 workspace 的遗留残留扫描（F4，§13.168），这里只转发。 */
-const WAKEFLOW_LEGACY_BROAD_BASH_PERMISSION_RULES = WAKEFLOW_LEGACY_BROAD_BASH_PERMISSION_RULE_LIST;
-
-const DEFAULT_RULES: readonly string[] = Object.freeze([WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE]);
+const DEFAULT_RULES: readonly string[] = Object.freeze([
+  WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
+]);
 
 /**
  * 两种窗口传输的助手允许规则，按助手资产文件名查表（ADR-0025 D6）：这是 `src/hosts/claude-code` 里唯一
@@ -101,7 +97,7 @@ export function claudeCodePortableSettingsRulesFor(
   owner: ClaudeCodePortableSettingsPublicationOwner,
 ): readonly string[] {
   return owner.rootKind === "program"
-    ? Object.freeze([WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE, owner.helperPermissionRule])
+    ? Object.freeze([WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE, owner.helperPermissionRule])
     : claudeCodeMcpPermissionRulesFor(owner.role);
 }
 
@@ -131,7 +127,7 @@ export function claudeCodePortableSettingsRemovedRulesFor(
 ): readonly string[] {
   if (owner.rootKind === "program") {
     return Object.freeze([
-      WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+      WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
       ...WAKEFLOW_CLAUDE_CODE_HELPER_PERMISSION_RULES,
     ]);
   }

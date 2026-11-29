@@ -11,7 +11,11 @@ import {
   type RootedDirectory,
   RootedDirectoryError,
 } from "../foundation/filesystem/rooted-directory.js";
-import { signalOptions, throwIfAborted } from "../foundation/node/abort-signal.js";
+import {
+  type SignalOption,
+  signalOptions,
+  throwIfAborted,
+} from "../foundation/node/abort-signal.js";
 import { fail, failIo } from "./error.js";
 import { WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, WAKEFLOW_ACTIVE_ROOT_REF } from "./layout.js";
 
@@ -23,8 +27,6 @@ import { WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, WAKEFLOW_ACTIVE_ROOT_REF } from "./la
  */
 
 export const ACTIVE_PROJECTION_DIRECTORY_MODE = 0o700 as const;
-
-type Signal = { readonly signal?: AbortSignal };
 
 export interface ActiveLayoutEntryInspection {
   readonly resourcePath: PortableResourcePath;
@@ -74,7 +76,7 @@ async function inspectLayoutEntry(
 /** 只检查 root/current 两个节点，不扫描任何活动业务聚合。 */
 export async function inspectActiveLayout(
   root: RootedDirectory,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<Readonly<ActiveLayoutInspection>> {
   throwIfAborted(options.signal);
   const active = await inspectLayoutEntry(root, WAKEFLOW_ACTIVE_ROOT_REF);
@@ -102,7 +104,7 @@ export async function inspectActiveLayout(
 /** 要求共享活动布局已由其 owner 完整建立。 */
 export async function assertActiveLayoutCurrent(
   root: RootedDirectory,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<Readonly<ActiveLayoutInspection>> {
   const inspection = await inspectActiveLayout(root, options);
   if (inspection.status !== "current") {

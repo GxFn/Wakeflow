@@ -1,5 +1,13 @@
 import { equal, rejects } from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
@@ -113,11 +121,9 @@ test("Record Publisher耐久发布完整stage、保留journal并幂等读取fina
       transaction,
     );
     const stagePath = materializeExactRecordTree(fixture, transaction, "stage");
-    const result = await publishManagedEvidencePublicationRecord(fixture.root, transaction);
+    await publishManagedEvidencePublicationRecord(fixture.root, transaction);
     const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
     const finalPath = physical(fixture.rootPath, plan.destinationRootPath);
-    equal(result.disposition, "published");
-    equal(result.transactionDigest, stored.transactionDigest);
     equal(existsSync(stagePath), false);
     equal(existsSync(finalPath), true);
     equal(readFileSync(path.join(finalPath, "payload", "content"), "utf8"), "managed evidence\n");
@@ -126,9 +132,10 @@ test("Record Publisher耐久发布完整stage、保留journal并幂等读取fina
       stored.transactionDigest,
     );
 
-    const current = await publishManagedEvidencePublicationRecord(fixture.root, transaction);
-    equal(current.disposition, "current");
-    equal(current.publication, null);
+    // 已发布的 final 是当前的：再发布一次不换节点。
+    const finalInode = statSync(finalPath).ino;
+    await publishManagedEvidencePublicationRecord(fixture.root, transaction);
+    equal(statSync(finalPath).ino, finalInode);
     const managedRootNode = (await fixture.root.inspectExistingResource(MANAGED_EVIDENCE_ROOT_REF))
       .node;
     const journal = await loadManagedEvidencePublicationTransaction(fixture.root);
@@ -187,10 +194,9 @@ test("Record Publisher要求exact journal并拒绝内容漂移的既有final", a
     // journal 的失败原样穿过发布器，由 Settlement 报成 final；这里只看没有 journal 就不接纳既有 final。
     await rejects(publishManagedEvidencePublicationRecord(fixture.root, transaction));
     await createManagedEvidencePublicationTransactionJournal(fixture.root, transaction);
-    equal(
-      (await publishManagedEvidencePublicationRecord(fixture.root, transaction)).disposition,
-      "current",
-    );
+    // 有了 journal，既有 final 被接纳为当前的。
+    await publishManagedEvidencePublicationRecord(fixture.root, transaction);
+    equal(existsSync(finalPath), true);
     writeFileSync(path.join(finalPath, "payload", "content"), "drifted\n");
     await expectPublisherError(
       publishManagedEvidencePublicationRecord(fixture.root, transaction),
@@ -259,9 +265,7 @@ test("final 目录项同步失败不是 current：publisher 抛 durability-failu
       stored.transactionDigest,
     );
     const syncsBefore = state.syncs;
-    const current = await publishManagedEvidencePublicationRecord(fixture.root, transaction);
-    equal(current.disposition, "current");
-    equal(current.publication, null);
+    await publishManagedEvidencePublicationRecord(fixture.root, transaction);
     equal(state.syncs > syncsBefore, true, "a visible final is synchronized before it is current");
     equal(readFileSync(path.join(finalPath, "payload", "content"), "utf8"), "managed evidence\n");
   } finally {
@@ -297,10 +301,9 @@ test("rename 提交后父目录句柄关闭失败：publisher 按 stage/final �
         }
       },
     );
-    const result = await publishManagedEvidencePublicationRecord(fixture.root, transaction);
+    await publishManagedEvidencePublicationRecord(fixture.root, transaction);
     equal(closeFailures, 1);
-    equal(result.disposition, "current");
-    equal(result.publication, null);
+    equal(existsSync(finalPath), true);
     // 一次来自 rename 自己的父目录同步，一次是识别 final 为 current 之前补的。
     equal(state.syncs, 2);
     equal(existsSync(physical(fixture.root.absolutePath, plan.candidateRootPath)), false);

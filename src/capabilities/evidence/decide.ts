@@ -2,7 +2,6 @@ import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durabl
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import type { ManagedEvidenceCapturePlan } from "../../governance/evidence/managed-evidence-capture-plan.js";
-import { deriveManagedEvidenceEventIdentity } from "../../governance/evidence/managed-evidence-event-identity.js";
 import {
   MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES,
   type ManagedEvidenceManifest,
@@ -13,7 +12,8 @@ import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
  * Wakeflow Capabilities / Evidence：记录证据的纯决定（gate-log §13.89 D1）。
  *
  * 这里没有 I/O：计划摘要只覆盖与时间无关的内容，preview 与 apply 之间只有源字节变化才是
- * 漂移；Event 与 Commit 身份从 Evidence 身份派生；preview 的计划投影只带摘要与计数。
+ * 漂移；preview 的计划投影只带摘要与计数（Event 与 Commit 身份从 Evidence 身份派生，在
+ * `governance/evidence/managed-evidence-event-identity`）。
  */
 
 export interface EvidencePlanBasis {
@@ -39,9 +39,6 @@ export function deriveEvidencePlanDigest(plan: Readonly<ManagedEvidenceCapturePl
   };
   return computeCanonicalJsonSha256Digest(basis, "$plan");
 }
-
-/** 同一 Evidence 永远得到同一 Event 与 Commit 身份：重复 apply 在事件流上自然幂等。 */
-export const deriveEvidenceEventIdentity = deriveManagedEvidenceEventIdentity;
 
 /** preview 结果里的计划投影：身份、来源投影、负载摘要与计数，不回显整棵 tree manifest。 */
 export function evidencePlanSummary(

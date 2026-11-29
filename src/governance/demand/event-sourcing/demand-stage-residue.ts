@@ -35,6 +35,7 @@ import {
   StableFileReadError,
 } from "../../../foundation/filesystem/stable-file-read.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
+import { signalOptions } from "../../../foundation/node/abort-signal.js";
 import { ownedByAnotherUser } from "../../../foundation/node/current-user.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../../tasking/task-package-projection-paths.js";
 import {
@@ -223,10 +224,6 @@ export interface DemandStageResidueInspection {
    * verify 报出）。
    */
   readonly retirable: boolean;
-}
-
-function signalOptions(signal: AbortSignal | undefined): { readonly signal?: AbortSignal } {
-  return signal === undefined ? {} : { signal };
 }
 
 /** 目录的条目；目录不在是空。 */

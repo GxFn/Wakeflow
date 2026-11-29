@@ -6,6 +6,7 @@ import {
   CLAUDE_CODE_DESKTOP_ASSET_COMMAND,
   WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
+import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import {
   claudeCodePortableSettingsPublicationOwnerOf,
   claudeCodePortableSettingsRemovedRulesFor,
@@ -13,7 +14,6 @@ import {
   claudeCodePortableSettingsRulesFor,
   planClaudeCodePortableSettingsTransition,
   WAKEFLOW_CLAUDE_CODE_HELPER_PERMISSION_RULES,
-  WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
 import {
   CLAUDE_CODE_TMUX_ASSET_COMMAND,
@@ -63,7 +63,7 @@ test("the program root's helper rule follows the selected profile: tmux publishe
   });
   deepEqual(
     [...claudeCodePortableSettingsRulesFor(desktopProgram)],
-    [WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE, WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE],
+    [WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE, WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE],
   );
   deepEqual(
     [...claudeCodePortableSettingsRetiredRulesFor(desktopProgram)],
@@ -81,7 +81,7 @@ test("the program root's helper rule follows the selected profile: tmux publishe
   deepEqual(
     [...claudeCodePortableSettingsRemovedRulesFor({ rootKind: "program" })],
     [
-      WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+      WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
       WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
       WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
     ],
@@ -132,7 +132,7 @@ test("the program root's helper rule follows the selected profile: tmux publishe
   );
   equal(created.status, "create");
   deepEqual(allowOf(created.desiredText), [
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
   ]);
   const switched = planClaudeCodePortableSettingsTransition(
@@ -141,7 +141,7 @@ test("the program root's helper rule follows the selected profile: tmux publishe
         permissions: {
           allow: [
             "Read(./docs/**)",
-            WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+            WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
             WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
           ],
         },
@@ -155,7 +155,7 @@ test("the program root's helper rule follows the selected profile: tmux publishe
   equal(switched.status, "update");
   deepEqual(allowOf(switched.desiredText), [
     "Read(./docs/**)",
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE,
   ]);
 });
@@ -163,22 +163,22 @@ test("the program root's helper rule follows the selected profile: tmux publishe
 test("the program root owns the server-wide MCP rule and the precise tmux helper rule; surfaces own only their role's tool rules and retire the server-wide rule（ADR-0020 决定 3，§13.168）", () => {
   deepEqual(
     [...claudeCodePortableSettingsRulesFor(TMUX_PROGRAM)],
-    [WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE, WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE],
+    [WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE, WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE],
   );
   deepEqual(
     [...claudeCodePortableSettingsRulesFor({ rootKind: "support-surface", role: "design" })],
     [
-      `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_inspect_board`,
-      `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_publish_requirement`,
-      `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_status`,
+      `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_inspect_board`,
+      `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_publish_requirement`,
+      `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_status`,
     ],
   );
   deepEqual(
     [...claudeCodePortableSettingsRulesFor({ rootKind: "support-surface", role: "test" })],
     [
-      `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_import_target_result`,
-      `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_record_evidence`,
-      `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_status`,
+      `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_import_target_result`,
+      `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_record_evidence`,
+      `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_status`,
     ],
   );
   // tmux 传输的工作区根退役的是另一种传输（桌面）的助手规则（ADR-0025 D6）。
@@ -188,20 +188,20 @@ test("the program root owns the server-wide MCP rule and the precise tmux helper
   );
   deepEqual(
     [...claudeCodePortableSettingsRetiredRulesFor({ rootKind: "support-surface", role: "test" })],
-    [WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE],
+    [WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE],
   );
   // 支撑面里以前写的整服务器规则被精确删除，用户条目原位保留，角色规则追加到末尾。
   const narrowed = planClaudeCodePortableSettingsTransition(
-    `${JSON.stringify({ permissions: { allow: ["Read(./docs/**)", WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE] } }, null, 2)}\n`,
+    `${JSON.stringify({ permissions: { allow: ["Read(./docs/**)", WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE] } }, null, 2)}\n`,
     claudeCodePortableSettingsRulesFor({ rootKind: "support-surface", role: "design" }),
     claudeCodePortableSettingsRetiredRulesFor({ rootKind: "support-surface", role: "design" }),
   );
   equal(narrowed.status, "update");
   deepEqual(allowOf(narrowed.desiredText), [
     "Read(./docs/**)",
-    `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_inspect_board`,
-    `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_publish_requirement`,
-    `${WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE}__wakeflow_status`,
+    `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_inspect_board`,
+    `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_publish_requirement`,
+    `${WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE}__wakeflow_status`,
   ]);
   equal(WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE, `Bash(${CLAUDE_CODE_TMUX_ASSET_COMMAND} *)`);
   equal(
@@ -219,7 +219,7 @@ test("program rules create both entries and append only the missing one on updat
   // 已有 MCP 规则与用户条目：只追加缺的助手规则，用户条目原位保留。
   const partial = `${JSON.stringify(
     {
-      permissions: { allow: ["Read(./docs/**)", WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE] },
+      permissions: { allow: ["Read(./docs/**)", WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE] },
     },
     null,
     2,
@@ -228,7 +228,7 @@ test("program rules create both entries and append only the missing one on updat
   equal(updated.status, "update");
   deepEqual(allowOf(updated.desiredText), [
     "Read(./docs/**)",
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
   ]);
 
@@ -239,7 +239,7 @@ test("program rules create both entries and append only the missing one on updat
         allow: [
           WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
           "Read(./docs/**)",
-          WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+          WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
         ],
       },
     },
@@ -251,7 +251,7 @@ test("program rules create both entries and append only the missing one on updat
     {
       permissions: {
         allow: [
-          WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+          WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
           WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
           WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
         ],
@@ -263,12 +263,12 @@ test("program rules create both entries and append only the missing one on updat
   const deduplicated = planClaudeCodePortableSettingsTransition(duplicated, rules);
   equal(deduplicated.status, "update");
   deepEqual(allowOf(deduplicated.desiredText), [
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
     WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
   ]);
 
   // 缺省规则集与显式支撑面规则集一致：只有 MCP 一条。
   deepEqual(allowOf(planClaudeCodePortableSettingsTransition(null).desiredText), [
-    WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+    WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
   ]);
 });

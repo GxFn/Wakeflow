@@ -30,6 +30,7 @@ import {
 import {
   AbsoluteNodeObservationError,
   observeAbsoluteNode,
+  observeRealPathOrNull,
   readAbsoluteRegularFileText,
 } from "../../foundation/filesystem/absolute-node-observation.js";
 import { readDeterministicJsonFileOrNull } from "../../foundation/filesystem/deterministic-json-file.js";
@@ -65,6 +66,7 @@ import {
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { GIT_OBJECT_ID_HEX_PATTERN } from "../../foundation/git/git-object-id.js";
+import { type SignalOption, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import {
@@ -142,10 +144,6 @@ export interface PodWorktreeReceiptDraft {
   readonly observedAt: UtcInstant;
 }
 
-interface Signal {
-  readonly signal?: AbortSignal;
-}
-
 const RECEIPT_KIND = "WakeflowPodWorktreeReceipt" as const;
 const RECEIPT_SCHEMA_VERSION = 1 as const;
 const DIRECTORY_MODE = 0o700;
@@ -171,10 +169,6 @@ const RECEIPT_FIELDS = Object.freeze([
   "schemaVersion",
   "windowId",
 ]);
-
-function signalOptions(signal: AbortSignal | undefined): Signal {
-  return signal === undefined ? {} : { signal };
-}
 
 // ---- porcelain ----------------------------------------------------------------
 
@@ -297,15 +291,6 @@ function receiptFail(check: string): never {
   });
 }
 
-async function realpathOrNull(candidate: string): Promise<string | null> {
-  try {
-    const observed = await observeAbsoluteNode(path.resolve(candidate), { follow: true });
-    return observed.state === "present" ? observed.realPath : null;
-  } catch {
-    return null;
-  }
-}
-
 async function readPointerFile(candidate: string): Promise<string | null> {
   try {
     const text = await readAbsoluteRegularFileText(
@@ -322,7 +307,7 @@ async function readPointerFile(candidate: string): Promise<string | null> {
 async function resolveCommonDir(commonDir: string, executionReal: string): Promise<string> {
   const trimmed = commonDir.trim();
   if (trimmed.length === 0 || trimmed.includes("\n")) receiptFail("common-dir");
-  const resolved = await realpathOrNull(path.resolve(executionReal, trimmed));
+  const resolved = await observeRealPathOrNull(path.resolve(executionReal, trimmed));
   if (resolved === null) receiptFail("common-dir");
   return resolved;
 }
@@ -335,7 +320,7 @@ async function selectExecutionEntry(
 ): Promise<Readonly<GitWorktreePorcelainEntry>> {
   for (const entry of entries) {
     if (entry.bare || entry.prunable) continue;
-    const entryReal = await realpathOrNull(entry.path);
+    const entryReal = await observeRealPathOrNull(entry.path);
     if (entryReal !== executionReal) continue;
     if (entryReal === repositoryReal) receiptFail("main-checkout");
     if (entry.head === null) receiptFail("head");
@@ -352,7 +337,7 @@ async function verifyLinkedWorktree(
 ): Promise<void> {
   const pointer = await readPointerFile(path.join(checkoutReal, ".git"));
   if (pointer === null || !pointer.startsWith("gitdir: ")) receiptFail("gitdir-pointer");
-  const adminReal = await realpathOrNull(
+  const adminReal = await observeRealPathOrNull(
     path.resolve(checkoutReal, pointer.slice("gitdir: ".length)),
   );
   const worktreesRoot = path.join(commonReal, "worktrees");
@@ -365,7 +350,7 @@ async function verifyLinkedWorktree(
   }
   const back = await readPointerFile(path.join(adminReal, "gitdir"));
   if (back === null) receiptFail("gitdir-backpointer");
-  const backReal = await realpathOrNull(path.resolve(adminReal, back));
+  const backReal = await observeRealPathOrNull(path.resolve(adminReal, back));
   if (backReal !== path.join(checkoutReal, ".git")) receiptFail("gitdir-backpointer");
   const head = await readPointerFile(path.join(adminReal, "HEAD"));
   if (head === null) receiptFail("head-mismatch");
@@ -381,12 +366,12 @@ export async function admitPodWorktreeObservation(
   input: Readonly<AdmitPodWorktreeInput>,
 ): Promise<Readonly<AdmittedPodWorktree>> {
   const entries = parseGitWorktreePorcelain(input.observation.porcelain);
-  const repositoryReal = await realpathOrNull(input.repositoryRoot);
+  const repositoryReal = await observeRealPathOrNull(input.repositoryRoot);
   if (repositoryReal === null) receiptFail("repository-root");
-  const executionReal = await realpathOrNull(input.executionRoot);
+  const executionReal = await observeRealPathOrNull(input.executionRoot);
   if (executionReal === null) receiptFail("execution-root");
   const commonReal = await resolveCommonDir(input.observation.commonDir, executionReal);
-  const expectedCommon = await realpathOrNull(path.join(repositoryReal, ".git"));
+  const expectedCommon = await observeRealPathOrNull(path.join(repositoryReal, ".git"));
   if (expectedCommon === null || commonReal !== expectedCommon) receiptFail("common-dir");
   const entry = await selectExecutionEntry(entries, executionReal, repositoryReal);
   await verifyLinkedWorktree(executionReal, commonReal, entry);
@@ -403,11 +388,11 @@ export async function candidateWorktreePaths(
   porcelain: string,
   repositoryRoot: string,
 ): Promise<ReadonlySet<string>> {
-  const repositoryReal = await realpathOrNull(repositoryRoot);
+  const repositoryReal = await observeRealPathOrNull(repositoryRoot);
   const paths = new Set<string>();
   for (const entry of parseGitWorktreePorcelain(porcelain)) {
     if (entry.bare || entry.prunable) continue;
-    const entryReal = await realpathOrNull(entry.path);
+    const entryReal = await observeRealPathOrNull(entry.path);
     if (entryReal !== null && entryReal !== repositoryReal) paths.add(entryReal);
   }
   return paths;
@@ -563,7 +548,7 @@ function mapWriteError(error: unknown, what: string): never {
 export async function writePodWorktreeReceipt(
   root: RootedDirectory,
   receipt: Readonly<PodWorktreeReceipt>,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<void> {
   const signal = signalOptions(options.signal);
   const ref = podWorktreeReceiptRef(receipt.hostId, receipt.podId, receipt.repositoryId);
@@ -594,7 +579,11 @@ export async function writePodWorktreeReceipt(
   }
 }
 
-async function readReceiptSource(root: RootedDirectory, ref: PortableResourcePath, signal: Signal) {
+async function readReceiptSource(
+  root: RootedDirectory,
+  ref: PortableResourcePath,
+  signal: SignalOption,
+) {
   try {
     const read = await readDeterministicJsonFileOrNull(root, ref, {
       maximumBytes: RECEIPT_MAXIMUM_BYTES,
@@ -629,7 +618,7 @@ export async function readPodWorktreeReceipt(
   hostId: WakeflowHostId,
   podId: WakeflowDurableId<"pod">,
   repositoryId: WakeflowDurableId<"repository">,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<Readonly<PodWorktreeReceipt> | null> {
   const ref = podWorktreeReceiptRef(hostId, podId, repositoryId);
   const source = await readReceiptSource(root, ref, signalOptions(options.signal));
@@ -651,7 +640,7 @@ export async function listPodWorktreeReceipts(
   root: RootedDirectory,
   hostId: WakeflowHostId,
   podId: WakeflowDurableId<"pod">,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<readonly Readonly<PodWorktreeReceipt>[]> {
   const directory = parsePortableResourcePath(
     `${podReceiptRootRef(hostId, podId)}/worktrees`,
@@ -696,7 +685,7 @@ export async function listPodWorktreeReceipts(
 export async function listPodWorktreeReceiptsAnyHost(
   root: RootedDirectory,
   podId: WakeflowDurableId<"pod">,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<readonly Readonly<PodWorktreeReceipt>[]> {
   const byRepositoryId = new Map<string, Readonly<PodWorktreeReceipt>>();
   for (const hostId of WAKEFLOW_HOST_IDS) {
@@ -731,9 +720,9 @@ export async function findPodWorktreeReceiptByPath(
   hostId: WakeflowHostId,
   checkoutPath: string,
   excludePodId: string,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<Readonly<PodWorktreeReceipt> | null> {
-  const target = (await realpathOrNull(checkoutPath)) ?? checkoutPath;
+  const target = (await observeRealPathOrNull(checkoutPath)) ?? checkoutPath;
   for (const podId of await listPodReceiptDirectories(root, hostId, options)) {
     if (podId === excludePodId) continue;
     for (const receipt of await listPodWorktreeReceipts(root, hostId, podId, options)) {
@@ -747,7 +736,7 @@ export async function findPodWorktreeReceiptByPath(
 export async function listPodReceiptDirectories(
   root: RootedDirectory,
   hostId: WakeflowHostId,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<readonly WakeflowDurableId<"pod">[]> {
   try {
     const listing = await readStableResourceDirectoryOrNull(root, hostPodReceiptsRootRef(hostId), {
@@ -779,7 +768,7 @@ export async function retirePodWorktreeReceipt(
   hostId: WakeflowHostId,
   podId: WakeflowDurableId<"pod">,
   repositoryId: WakeflowDurableId<"repository">,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<boolean> {
   const ref = podWorktreeReceiptRef(hostId, podId, repositoryId);
   const source = await readReceiptSource(root, ref, signalOptions(options.signal));

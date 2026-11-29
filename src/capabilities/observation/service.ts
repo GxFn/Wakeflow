@@ -661,6 +661,14 @@ function windowBindingOf(
   return null;
 }
 
+/** 观察眼中这个宿主的条目；没有宿主（未绑定）或宿主不在观察里都是 undefined。 */
+function hostOf(
+  context: SliceContext,
+  hostId: WakeflowHostId | undefined,
+): Readonly<ObservationHost> | undefined {
+  return context.hosts.find((entry) => entry.hostId === hostId);
+}
+
 /**
  * 绑定窗口的运行身份：判定方式来自绑定所在宿主的画像（`surfaces.runtimeStaleness`）；版本对照本进程
  * 的制品版本（可跨宿主），摘要只对照绑定宿主条目自己读出的磁盘制品——对端宿主没有条目身份，摘要不比
@@ -672,8 +680,7 @@ function windowRuntimeOf(
   bindingsObserved: boolean,
   runtime: Readonly<RuntimeFacts>,
 ): Readonly<WindowRuntimeView> {
-  const host =
-    binding === null ? undefined : context.hosts.find((entry) => entry.hostId === binding.hostId);
+  const host = hostOf(context, binding?.hostId);
   const latest =
     binding === null
       ? undefined
@@ -989,7 +996,7 @@ function currentLaunchOf(
   intents: Map<WakeflowHostId, ReadonlyMap<string, CurrentWindowLaunch> | null>,
 ): CurrentWindowLaunch | null {
   if (!intents.has(binding.hostId)) {
-    const host = context.hosts.find((entry) => entry.hostId === binding.hostId);
+    const host = hostOf(context, binding.hostId);
     const profile = host?.resourceProfile;
     let compiled: ReadonlyMap<string, CurrentWindowLaunch> | null = null;
     if (profile !== undefined) {
@@ -1950,8 +1957,7 @@ function staleWindowIdsByRefresh(
   const pending: string[] = [];
   for (const windowId of runtimeWindowIds(context, "stale")) {
     const hostId = windowBindingOf(context.observation, windowId)?.hostId;
-    const refresh = context.hosts.find((host) => host.hostId === hostId)?.resourceProfile.surfaces
-      .runtimeRefresh;
+    const refresh = hostOf(context, hostId)?.resourceProfile.surfaces.runtimeRefresh;
     (refresh === "controller-in-place" ? restart : pending).push(windowId);
   }
   return Object.freeze({ restart: Object.freeze(restart), pending: Object.freeze(pending) });

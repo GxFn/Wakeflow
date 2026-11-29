@@ -25,6 +25,7 @@ import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
+import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import {
   CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_BLOCKER,
   CLAUDE_CODE_PORTABLE_SETTINGS_REMOVAL_OPERATION_KIND,
@@ -44,7 +45,6 @@ import {
 import {
   claudeCodePortableSettingsRemovedRulesFor,
   claudeCodePortableSettingsRulesFor,
-  WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
 } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
 import { WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
@@ -140,7 +140,7 @@ const PROGRAM_TEXT = `${JSON.stringify(
     permissions: {
       allow: [
         "Read(./docs/**)",
-        WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+        WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
         WAKEFLOW_CLAUDE_CODE_TMUX_PERMISSION_RULE,
       ],
     },
@@ -162,7 +162,7 @@ test("detach-workspace plans one remove per root that still carries Wakeflow ent
         permissions: {
           allow: [
             ...claudeCodePortableSettingsRulesFor({ rootKind: "support-surface", role: "design" }),
-            WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE,
+            WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE,
             "Bash(ls:*)",
           ],
         },
@@ -240,7 +240,7 @@ test("detach-workspace blocks an unreadable or mistyped settings.json per root w
   writeSettings(
     value.absolutePath,
     `${JSON.stringify(
-      { permissions: { allow: ["Bash(git *)", WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE] } },
+      { permissions: { allow: ["Bash(git *)", WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE] } },
       null,
       2,
     )}\n`,

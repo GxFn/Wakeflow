@@ -16,6 +16,7 @@ import {
   RootedDirectory,
   RootedDirectoryError,
 } from "../foundation/filesystem/rooted-directory.js";
+import { signalOptions } from "../foundation/node/abort-signal.js";
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
@@ -314,12 +315,6 @@ interface Context {
   readonly execution: Readonly<CommandExecution>;
 }
 
-/** 只带取消信号的读选项（只读检查不需要执行选项的其余成员）。 */
-function signalOptions(context: Context): Readonly<{ readonly signal?: AbortSignal }> {
-  const { signal } = context.execution;
-  return signal === undefined ? {} : { signal };
-}
-
 function publish(
   root: string,
   plan: Readonly<QuickPlan>,
@@ -371,7 +366,10 @@ async function readSnapshot(root: string, context: Context) {
     throw error;
   }
   try {
-    return await readWakeflowConfigAuthoritySnapshot(directory, signalOptions(context));
+    return await readWakeflowConfigAuthoritySnapshot(
+      directory,
+      signalOptions(context.execution.signal),
+    );
   } catch (error: unknown) {
     // 与别的工具同一个回答：`config-authority`，配置比本构建新时是带版本的 `config-version-unsupported`。
     if (error instanceof WakeflowConfigAuthoritySnapshotError) failWakeflowConfigAuthority(error);

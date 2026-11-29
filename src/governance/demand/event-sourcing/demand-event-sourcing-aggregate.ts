@@ -11,9 +11,9 @@ import {
   parseDemandAggregateState,
 } from "../model/demand-aggregate-state-wire.js";
 import { assertSupportedDemandEventSourcingStateModelVersion } from "./demand-event-sourcing-state-version.js";
+import type { DemandEventSourcingPersistedEventEnvelope } from "./demand-event-sourcing-persisted-event-envelope.js";
 import {
   computeDemandEventSourcingStoredEventDigest,
-  type DemandEventSourcingStoredEvent,
   parseDemandEventSourcingStoredEvent,
 } from "./demand-event-sourcing-stored-event.js";
 import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
@@ -36,7 +36,7 @@ export interface DemandEventSourcingAggregate {
   readonly commitSequence: DemandEventCommitSequence;
   readonly streamRevision: DemandEventStreamRevision;
   readonly lastCommitDigest: Sha256Digest;
-  readonly lastEvent: Readonly<DemandEventSourcingStoredEvent>;
+  readonly lastEvent: Readonly<DemandEventSourcingPersistedEventEnvelope>;
   readonly lastEventDigest: Sha256Digest;
   readonly state: Readonly<DemandAggregateState>;
   readonly stateDigest: Sha256Digest;
@@ -67,7 +67,9 @@ const FIELDS = Object.freeze([
  * 聚合的最后一个事件：先按存储形状解析，再确认它的状态模型版本受支持、事件本身升级得上来。各下层错误
  * 自己说出位置；存储形状的位置接在 `$/lastEvent` 之后。
  */
-function parseAggregateLastEvent(value: unknown): Readonly<DemandEventSourcingStoredEvent> {
+function parseAggregateLastEvent(
+  value: unknown,
+): Readonly<DemandEventSourcingPersistedEventEnvelope> {
   const lastEvent = parseDemandEventSourcingStoredEvent(value, "$/lastEvent");
   assertSupportedDemandEventSourcingStateModelVersion(
     lastEvent.resultingStateModelVersion,

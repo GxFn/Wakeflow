@@ -3,7 +3,6 @@ import { test } from "node:test";
 
 import {
   deriveDemandCapacityBlockers,
-  deriveEvidenceEventIdentity,
   MANAGED_EVIDENCE_RECORD_EVENT_OCCUPANCY,
   deriveEvidencePlanDigest,
   evidencePlanSummary,
@@ -11,6 +10,7 @@ import {
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createManagedEvidenceCapturePlan } from "../../../src/governance/evidence/managed-evidence-capture-plan.js";
+import { deriveManagedEvidenceEventIdentity } from "../../../src/governance/evidence/managed-evidence-event-identity.js";
 import {
   deriveManagedEvidenceContentBlockers,
   deriveManagedEvidenceId,
@@ -84,8 +84,8 @@ test("计划摘要只覆盖内容：同一 Manifest 换一个捕获时间摘要�
 });
 
 test("Event 与 Commit 身份从 Evidence 身份派生且稳定", () => {
-  const identity = deriveEvidenceEventIdentity(EVIDENCE_ID);
-  deepEqual(deriveEvidenceEventIdentity(EVIDENCE_ID), identity);
+  const identity = deriveManagedEvidenceEventIdentity(EVIDENCE_ID);
+  deepEqual(deriveManagedEvidenceEventIdentity(EVIDENCE_ID), identity);
   equal(identity.eventId.startsWith("demand-event_"), true);
   equal(identity.commitId.startsWith("demand-event-commit_"), true);
   equal(

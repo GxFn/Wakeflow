@@ -14,6 +14,7 @@ import {
   type UtcWallClock,
 } from "../../foundation/time/wall-clock.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import {
   closeDemandOperationRoot,
   DemandOperationAuthorityContextError,
@@ -34,7 +35,7 @@ import { fail, failIo } from "../../kernel/error.js";
 import { NO_NEXT, nextAt, type NextProjection } from "../../kernel/next-projection.js";
 import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
-import { findLatestDemandArchive, type LocatedArchive, signalOptions } from "./archive.js";
+import { findLatestDemandArchive, type LocatedArchive } from "./archive.js";
 import { deriveContinueBlockers } from "./decide.js";
 
 /**

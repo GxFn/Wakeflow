@@ -122,8 +122,7 @@ test("Transaction Store只凭签发能力退休exact文档并拒绝替换journal
 
     const current = await loadManagedEvidencePublicationTransaction(fixture.root);
     if (current === null) throw new Error("Expected replacement journal.");
-    const receipt = await retireManagedEvidencePublicationTransactionJournal(fixture.root, current);
-    equal(receipt.transactionDigest, current.transactionDigest);
+    await retireManagedEvidencePublicationTransactionJournal(fixture.root, current);
     equal(existsSync(fixture.journalPath), false);
     await expectStoreError(
       retireManagedEvidencePublicationTransactionJournal(fixture.root, current),

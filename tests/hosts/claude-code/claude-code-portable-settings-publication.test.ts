@@ -23,12 +23,12 @@ import { type TestContext, test } from "node:test";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
+import { WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import {
   ClaudeCodePortableSettingsPublicationError,
   type ClaudeCodePortableSettingsPublicationErrorReason,
   publishClaudeCodePortableSettings,
 } from "../../../src/hosts/claude-code/claude-code-portable-settings-publication.js";
-import { WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE } from "../../../src/hosts/claude-code/claude-code-portable-settings-transition.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();
@@ -70,7 +70,7 @@ test("portable settings publication creates once and remains inode-stable", asyn
   equal(statSync(directory).mode & 0o777, 0o755);
   equal(statSync(file).mode & 0o777, 0o644);
   const text = readFileSync(file, "utf8");
-  equal(text.includes(WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE), true);
+  equal(text.includes(WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE), true);
   equal(text.includes("Bash("), false);
   const inode = lstatSync(file, { bigint: true }).ino;
   const current = await publishClaudeCodePortableSettings(value.root);
@@ -98,7 +98,7 @@ test("portable settings publication minimally replaces an exact mixed-owned sour
   const desired = readFileSync(file, "utf8");
   equal(desired.includes('\t"theme": "dark",'), true);
   equal(desired.includes('\t"custom": { "preserved": true }'), true);
-  equal(desired.includes(WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE), true);
+  equal(desired.includes(WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE), true);
   equal(lstatSync(file, { bigint: true }).ino === inode, false);
 });
 
@@ -174,7 +174,7 @@ test("publication with expectedSourceDigest replaces only the exact source and r
   equal(updated.disposition, "updated");
   equal(updated.sourceDigest, sourceDigest);
   const published = readFileSync(file, "utf8");
-  equal(published.includes(WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE), true);
+  equal(published.includes(WAKEFLOW_CLAUDE_CODE_MCP_SERVER_PERMISSION_RULE), true);
   // 旧期望对已发布的源不再成立：即使 transition 已是 current 也拒绝。
   await expectPublicationError(
     () => publishClaudeCodePortableSettings(value.root, { expectedSourceDigest: sourceDigest }),

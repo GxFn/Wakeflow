@@ -112,6 +112,20 @@ export async function observeAbsoluteNode(
 }
 
 /**
+ * 一个路径（先按当前目录解析）跟随链接后的规范路径；不在、不是规范的绝对路径或没能检查都是 null。
+ * 这是调用方自己的读法——把"没能检查"当成没有（窗口根与 worktree 检出的身份比对）；需要分开这两种
+ * 情况的调用方直接用 `observeAbsoluteNode`。
+ */
+export async function observeRealPathOrNull(candidate: string): Promise<string | null> {
+  try {
+    const observed = await observeAbsoluteNode(nodePath.resolve(candidate), { follow: true });
+    return observed.state === "present" ? observed.realPath : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 读一个绝对路径上的小普通文件（UTF-8，跟随符号链接）。不存在、不是普通文件或超过
  * `maximumBytes` 返回 null；其余失败为 `read-failure`。
  */

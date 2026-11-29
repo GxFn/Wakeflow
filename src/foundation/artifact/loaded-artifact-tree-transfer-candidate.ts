@@ -42,11 +42,6 @@ interface LoadedArtifactTreeTransferCandidateOptions {
   readonly signal?: AbortSignal;
 }
 
-interface LoadedArtifactTreeTransferCandidateResult {
-  readonly plan: Readonly<LoadedArtifactTreeTransferPlan>;
-  readonly copiedFiles: readonly PortableResourcePath[];
-}
-
 export type LoadedArtifactTreeTransferCandidateErrorReason =
   | "input"
   | "capacity"
@@ -228,9 +223,8 @@ async function copyMissingFiles(
   plan: Readonly<LoadedArtifactTreeTransferPlan>,
   missingFiles: readonly PortableResourcePath[],
   signal: AbortSignal | undefined,
-): Promise<readonly PortableResourcePath[]> {
+): Promise<void> {
   const missing = new Set(missingFiles);
-  const copied: PortableResourcePath[] = [];
   for (const [index, plannedFile] of plan.directoryPlan.files.entries()) {
     if (!missing.has(plannedFile.path)) continue;
     const copy = plan.copies[index];
@@ -257,9 +251,7 @@ async function copyMissingFiles(
       if (error instanceof DurableFileCopyCandidateError) mapCopyError(error);
       throw error;
     }
-    copied.push(plannedFile.path);
   }
-  return Object.freeze(copied);
 }
 
 async function inspectCompleteCandidate(
@@ -288,7 +280,7 @@ export async function materializeLoadedArtifactTreeTransferCandidate(
   destinationRoot: RootedDirectory,
   plan: Readonly<LoadedArtifactTreeTransferPlan>,
   options: LoadedArtifactTreeTransferCandidateOptions = {},
-): Promise<Readonly<LoadedArtifactTreeTransferCandidateResult>> {
+): Promise<void> {
   // 计划由计划器编译（它在签发前自验一次），不再复验；来源树按计划的制品摘要重新观察。
   const { signal } = options;
   throwIfAborted(signal);
@@ -297,18 +289,8 @@ export async function materializeLoadedArtifactTreeTransferCandidate(
   let progress = await inspectProgress(destinationRoot, plan, signal);
   await materializeMissingDirectories(destinationRoot, plan, progress.missingDirectories, signal);
   progress = await inspectProgress(destinationRoot, plan, signal);
-  const copiedFiles = await copyMissingFiles(
-    sourceRoot,
-    destinationRoot,
-    plan,
-    progress.missingFiles,
-    signal,
-  );
+  await copyMissingFiles(sourceRoot, destinationRoot, plan, progress.missingFiles, signal);
   await inspectCompleteCandidate(destinationRoot, plan, signal);
   await inspectSource(sourceRoot, plan, signal);
   throwIfAborted(signal);
-  return Object.freeze({
-    plan,
-    copiedFiles,
-  });
 }

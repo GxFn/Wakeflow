@@ -90,17 +90,15 @@ test("linked-pair cleanup proves the exact 2 to 1 transition", async () => {
   try {
     const source = parsePortableResourcePath("source");
     const expected = await root.inspectExistingResource(source);
-    const receipt = await unlinkRegularFileExactly(root, source, {
+    await unlinkRegularFileExactly(root, source, {
       expectedNode: expected.node,
     });
 
-    equal(receipt.resourcePath, source);
     equal(expected.node.linkCount, 2n);
     equal(statSync(sourcePath, { throwIfNoEntry: false }), undefined);
     equal(readFileSync(destinationPath, "utf8"), "payload");
     equal(statSync(destinationPath).nlink, 1);
     equal(statSync(destinationPath, { bigint: true }).ino, expected.node.inodeId);
-    equal(Object.isFrozen(receipt), true);
   } finally {
     await root.close();
     rmSync(rootPath, { recursive: true, force: true });
@@ -115,10 +113,9 @@ test("last pathname removal proves the exact 1 to 0 transition", async () => {
   try {
     const resourcePath = parsePortableResourcePath("only");
     const expected = await root.inspectExistingResource(resourcePath);
-    const receipt = await unlinkRegularFileExactly(root, resourcePath, {
+    await unlinkRegularFileExactly(root, resourcePath, {
       expectedNode: expected.node,
     });
-    equal(receipt.resourcePath, resourcePath);
     equal(expected.node.linkCount, 1n);
     equal(statSync(target, { throwIfNoEntry: false }), undefined);
   } finally {
@@ -157,7 +154,6 @@ test("fsync durability syncs only the parent directory, exactly once, after the 
     equal(counted.syncCount, 1);
     equal(counted.directorySyncCount, 1);
     deepEqual(atParentSync, ["absent"]);
-    equal(counted.result.resourcePath, resourcePath);
     equal(statSync(path.join(rootPath, "only"), { throwIfNoEntry: false }), undefined);
   } finally {
     await root.close();
@@ -165,7 +161,7 @@ test("fsync durability syncs only the parent directory, exactly once, after the 
   }
 });
 
-test("a failed parent sync after the unlink reports durability-failure, never a receipt", {
+test("a failed parent sync after the unlink reports durability-failure, never success", {
   concurrency: false,
 }, async (t) => {
   const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-unlink-sync-failure-"));
@@ -226,7 +222,7 @@ test("a failed source handle close after the unlink reports close-failure", {
   }
 });
 
-test("per-call durability none skips every sync with the same receipt", {
+test("per-call durability none skips every sync with the same outcome", {
   concurrency: false,
 }, async () => {
   const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-unlink-nosync-"));
@@ -242,7 +238,6 @@ test("per-call durability none skips every sync with the same receipt", {
       }),
     );
     equal(counted.syncCount, 0);
-    equal(counted.result.resourcePath, resourcePath);
     equal(statSync(path.join(rootPath, "only"), { throwIfNoEntry: false }), undefined);
   } finally {
     await root.close();
@@ -257,11 +252,10 @@ test("replacement-allowed settlement without a successor observes no replacement
   try {
     const resourcePath = parsePortableResourcePath("only");
     const expected = await root.inspectExistingResource(resourcePath);
-    const receipt = await unlinkRegularFileExactly(root, resourcePath, {
+    await unlinkRegularFileExactly(root, resourcePath, {
       expectedNode: expected.node,
       settlement: "replacement-allowed",
     });
-    equal(receipt.resourcePath, resourcePath);
     equal(statSync(path.join(rootPath, "only"), { throwIfNoEntry: false }), undefined);
   } finally {
     await root.close();

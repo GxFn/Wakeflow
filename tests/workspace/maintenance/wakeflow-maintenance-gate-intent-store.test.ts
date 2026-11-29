@@ -161,12 +161,8 @@ test("maintenance gate bootstraps, correlates operation and retires the publishe
         context.operationId,
       );
       equal(reread.digest, published.digest);
-      const retired = await retireWakeflowMaintenanceExecutionIntent(
-        workspace.root,
-        context,
-        published,
-      );
-      equal(retired.disposition, "retired-intent");
+      await retireWakeflowMaintenanceExecutionIntent(workspace.root, context, published);
+      equal(existsSync(path.join(workspace.absolutePath, published.resourcePath)), false);
     },
   );
 

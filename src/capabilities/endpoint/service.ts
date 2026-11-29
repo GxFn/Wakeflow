@@ -10,7 +10,7 @@ import {
   parseJsonValue,
 } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
-import { observeAbsoluteNode } from "../../foundation/filesystem/absolute-node-observation.js";
+import { observeRealPathOrNull } from "../../foundation/filesystem/absolute-node-observation.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import {
   createFileAtomically,
@@ -383,17 +383,7 @@ async function loadClaim(
 async function isWindowRoot(cwd: string, expectedRoot: string): Promise<boolean> {
   const literal = path.resolve(cwd);
   if (literal === expectedRoot) return true;
-  return (await realpathOrNull(literal)) === expectedRoot;
-}
-
-/** 规范路径；目录不存在或无法观察都视为没有（§13.166：经 foundation 端口，不直接 `realpath`）。 */
-async function realpathOrNull(candidate: string): Promise<string | null> {
-  try {
-    const observed = await observeAbsoluteNode(path.resolve(candidate), { follow: true });
-    return observed.state === "present" ? observed.realPath : null;
-  } catch {
-    return null;
-  }
+  return (await observeRealPathOrNull(literal)) === expectedRoot;
 }
 
 /**
@@ -427,11 +417,11 @@ async function sessionRootMatcher(
       : await candidateWorktreePaths(observation.worktree.porcelain, context.repositoryRoot),
   );
   // 主检出里的会话也算"这个窗口的会话"，好让准入报 main-checkout 而不是缺 hook 证据。
-  const repositoryReal = await realpathOrNull(context.repositoryRoot);
+  const repositoryReal = await observeRealPathOrNull(context.repositoryRoot);
   if (observation?.worktree !== undefined && repositoryReal !== null)
     candidates.add(repositoryReal);
   return async (cwd) => {
-    const real = await realpathOrNull(cwd);
+    const real = await observeRealPathOrNull(cwd);
     return real !== null && candidates.has(real);
   };
 }

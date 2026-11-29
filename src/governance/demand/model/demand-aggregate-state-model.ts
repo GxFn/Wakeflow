@@ -239,6 +239,26 @@ export type DemandTargetTaskState =
   | DemandTestReviewBlockedTargetTaskState
   | DemandTestEscalatedTargetTaskState;
 
+/** 带投递的目标：规划之后、被替代之前的每个阶段都有 `currentDelivery`。 */
+export type DeliveryBearingTarget = Exclude<
+  DemandTargetTaskState,
+  { readonly phase: "planned" | "superseded" }
+>;
+
+/** 当前投递是 `deliveryId` 的那个目标；没有或不止一个都是 null，由调用方说出自己的 `not-found`。 */
+export function deliveryBearingTargetOf(
+  state: Readonly<{ readonly targetTasks: readonly Readonly<DemandTargetTaskState>[] }>,
+  deliveryId: string,
+): Readonly<DeliveryBearingTarget> | null {
+  const candidates = state.targetTasks.filter(
+    (entry): entry is DeliveryBearingTarget =>
+      entry.phase !== "planned" &&
+      entry.phase !== "superseded" &&
+      entry.currentDelivery.deliveryId === deliveryId,
+  );
+  return candidates.length === 1 ? (candidates[0] ?? null) : null;
+}
+
 interface DemandTestTargetTaskStateBase {
   readonly targetTaskId: WakeflowDurableId<"target-task">;
   readonly taskPackageId: WakeflowDurableId<"task-package">;

@@ -115,7 +115,7 @@ test("loaded artifact transfer materializes and closes a complete candidate", as
   writeSourceTree(current.sourcePath);
   const plan = await transferPlan(current);
 
-  const result = await materializeLoadedArtifactTreeTransferCandidate(
+  await materializeLoadedArtifactTreeTransferCandidate(
     current.sourceRoot,
     current.destinationRoot,
     plan,
@@ -126,14 +126,11 @@ test("loaded artifact transfer materializes and closes a complete candidate", as
     plan.directoryPlan,
   );
   equal(closed.plan.treeDigest, plan.directoryPlan.treeDigest);
-  deepEqual(result.copiedFiles, ["README.md", "bin/run.mjs", "nested/data.json"]);
   const candidateRoot = path.join(current.destinationPath, plan.candidateRootPath);
   equal(statSync(candidateRoot).mode & 0o777, 0o755);
   equal(statSync(path.join(candidateRoot, "bin/run.mjs")).mode & 0o777, 0o755);
   equal(statSync(path.join(candidateRoot, "README.md")).mode & 0o777, 0o644);
   equal(readFileSync(path.join(candidateRoot, "README.md"), "utf8"), "# Artifact\n");
-  equal(Object.isFrozen(result), true);
-  equal(Object.isFrozen(result.copiedFiles), true);
 });
 
 test("loaded artifact transfer resumes only missing exact files", async (t) => {
@@ -154,21 +151,35 @@ test("loaded artifact transfer resumes only missing exact files", async (t) => {
   const existingPath = path.join(current.destinationPath, plan.candidateRootPath, readme.path);
   const existingInode = statSync(existingPath, { bigint: true }).ino;
 
-  const resumed = await materializeLoadedArtifactTreeTransferCandidate(
+  await materializeLoadedArtifactTreeTransferCandidate(
     current.sourceRoot,
     current.destinationRoot,
     plan,
   );
-  deepEqual(resumed.copiedFiles, ["bin/run.mjs", "nested/data.json"]);
+  // 只补缺的两个文件：已有的那一份不换节点，补完的树闭合。
   equal(statSync(existingPath, { bigint: true }).ino, existingInode);
+  const resumed = await inspectDirectoryTreeCandidate(
+    current.destinationRoot,
+    plan.candidateRootPath,
+    plan.directoryPlan,
+  );
+  equal(resumed.plan.treeDigest, plan.directoryPlan.treeDigest);
+  const inodes = () =>
+    plan.directoryPlan.files.map(
+      (file) =>
+        statSync(path.join(current.destinationPath, plan.candidateRootPath, file.path), {
+          bigint: true,
+        }).ino,
+    );
+  const before = inodes();
 
-  const retried = await materializeLoadedArtifactTreeTransferCandidate(
+  // 再来一次什么也不复制：每个文件都还是原来的节点。
+  await materializeLoadedArtifactTreeTransferCandidate(
     current.sourceRoot,
     current.destinationRoot,
     plan,
   );
-  deepEqual(retried.copiedFiles, []);
-  equal(statSync(existingPath, { bigint: true }).ino, existingInode);
+  deepEqual(inodes(), before);
 });
 
 test("loaded artifact transfer refuses conflicting partial candidates", async (t) => {

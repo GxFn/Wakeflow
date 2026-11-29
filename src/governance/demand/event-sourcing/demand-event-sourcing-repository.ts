@@ -22,10 +22,8 @@ import {
   DemandEventSourcingSnapshotError,
   restoreDemandEventSourcingSnapshot,
 } from "./demand-event-sourcing-snapshot.js";
-import {
-  computeDemandEventSourcingStoredEventDigest,
-  type DemandEventSourcingStoredEvent,
-} from "./demand-event-sourcing-stored-event.js";
+import type { DemandEventSourcingPersistedEventEnvelope } from "./demand-event-sourcing-persisted-event-envelope.js";
+import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
 import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
 import {
   applyDemandEventStreamCommit,
@@ -138,22 +136,22 @@ export interface AuditedDemandTargetResultHistory {
 }
 
 export interface LocatedTargetTaskPlannedEvent {
-  readonly storedEvent: Readonly<DemandEventSourcingStoredEvent>;
+  readonly storedEvent: Readonly<DemandEventSourcingPersistedEventEnvelope>;
   readonly event: Readonly<TargetTaskPlannedUncommittedEvent>;
 }
 
 export interface LocatedDeliveryPreparedEvent {
-  readonly storedEvent: Readonly<DemandEventSourcingStoredEvent>;
+  readonly storedEvent: Readonly<DemandEventSourcingPersistedEventEnvelope>;
   readonly event: Readonly<DeliveryPreparedUncommittedEvent>;
 }
 
 export interface LocatedDeliveryOutcomeRecordedEvent {
-  readonly storedEvent: Readonly<DemandEventSourcingStoredEvent>;
+  readonly storedEvent: Readonly<DemandEventSourcingPersistedEventEnvelope>;
   readonly event: Readonly<DeliveryOutcomeRecordedUncommittedEvent>;
 }
 
 export interface LocatedTargetResultRecordedEvent {
-  readonly storedEvent: Readonly<DemandEventSourcingStoredEvent>;
+  readonly storedEvent: Readonly<DemandEventSourcingPersistedEventEnvelope>;
   readonly event: Readonly<TargetResultRecordedUncommittedEvent>;
 }
 
@@ -216,7 +214,7 @@ function replayCommits(
 }
 
 function targetResultSourceEvent(
-  storedEvent: Readonly<DemandEventSourcingStoredEvent>,
+  storedEvent: Readonly<DemandEventSourcingPersistedEventEnvelope>,
 ): Readonly<DemandTargetResultSourceEvent> {
   return Object.freeze({
     eventId: storedEvent.eventId,
@@ -429,7 +427,10 @@ export class DemandEventSourcingRepository {
     >();
     const productDefectRemediationIds = new Set<string>();
     const remediatedTestDecisionIds = new Set<string>();
-    const storedEventByRevision = new Map<number, Readonly<DemandEventSourcingStoredEvent>>();
+    const storedEventByRevision = new Map<
+      number,
+      Readonly<DemandEventSourcingPersistedEventEnvelope>
+    >();
 
     for (const commit of commits) {
       for (const storedEvent of commit.events) {
@@ -1071,7 +1072,7 @@ export class DemandEventSourcingRepository {
     aggregate: Readonly<DemandEventSourcingAggregate>,
     eventType: DemandUncommittedEvent["eventType"],
     signal: AbortSignal | undefined,
-  ): Promise<readonly Readonly<DemandEventSourcingStoredEvent>[]> {
+  ): Promise<readonly Readonly<DemandEventSourcingPersistedEventEnvelope>[]> {
     const located = await this.#eventStore.readIndex(
       aggregate.demandId,
       signal === undefined ? undefined : { signal },
@@ -1085,7 +1086,7 @@ export class DemandEventSourcingRepository {
       ) {
         sequences.add(sequence);
       }
-      const collected: Readonly<DemandEventSourcingStoredEvent>[] = [];
+      const collected: Readonly<DemandEventSourcingPersistedEventEnvelope>[] = [];
       let consistent = true;
       for (const sequence of [...sequences].sort((left, right) => left - right)) {
         let commit: Awaited<ReturnType<DemandFileEventStore["readCommitAt"]>>;
@@ -1135,14 +1136,14 @@ export class DemandEventSourcingRepository {
     signal: AbortSignal | undefined,
   ): Promise<Readonly<{
     readonly aggregate: Readonly<DemandEventSourcingAggregate>;
-    readonly storedEvent: Readonly<DemandEventSourcingStoredEvent>;
+    readonly storedEvent: Readonly<DemandEventSourcingPersistedEventEnvelope>;
     readonly event: Readonly<DemandUncommittedEvent>;
   }> | null> {
     const aggregate = await this.#currentAggregate(signal);
     if (aggregate === null) return null;
     let located:
       | Readonly<{
-          readonly storedEvent: Readonly<DemandEventSourcingStoredEvent>;
+          readonly storedEvent: Readonly<DemandEventSourcingPersistedEventEnvelope>;
           readonly event: Readonly<DemandUncommittedEvent>;
         }>
       | undefined;

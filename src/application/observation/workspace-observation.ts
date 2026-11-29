@@ -9,6 +9,7 @@ import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
+import { errorReasonOf } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
@@ -18,7 +19,7 @@ import {
   StableFileReadError,
 } from "../../foundation/filesystem/stable-file-read.js";
 import { UUID_V4_PATTERN_BODY } from "../../foundation/identity/uuid-v4.js";
-import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
+import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { decodeUtf8, encodeUtf8 } from "../../foundation/text/utf8.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
@@ -322,18 +323,6 @@ const SETTINGS_MAXIMUM_BYTES = parseByteCount(1024 * 1024, "$settings.maximumByt
 const INDEX_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$boardIndex.maximumBytes");
 const CLAIM_FILE_PATTERN = new RegExp(`^(window_${UUID_V4_PATTERN_BODY})\\.json$`, "u");
 
-type Signal = { readonly signal?: AbortSignal };
-
-function signalOptions(signal: AbortSignal | undefined): Signal {
-  return signal === undefined ? {} : { signal };
-}
-
-function reasonOf(error: unknown): string | null {
-  if (typeof error !== "object" || error === null) return null;
-  const reason = (error as { readonly reason?: unknown }).reason;
-  return typeof reason === "string" ? reason : null;
-}
-
 /** 隔离一个域的失败：带原因的领域或基础错误只让该域不可用，中止一律上抛。 */
 async function observeDomain<Value>(
   name: string,
@@ -342,7 +331,7 @@ async function observeDomain<Value>(
   try {
     return Object.freeze({ status: "observed" as const, issue: null, value: await read() });
   } catch (error: unknown) {
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       status: "unavailable" as const,
@@ -438,7 +427,7 @@ async function observeDemand(
       route,
     });
   } catch (error: unknown) {
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       demandId,
@@ -491,7 +480,7 @@ async function observeClaims(
       if (inspected.claim !== null) claims.push(inspected.claim);
     } catch (error: unknown) {
       // 没有原因的错误是缺陷，不能记成一份读不出的声明。
-      const reason = reasonOf(error);
+      const reason = errorReasonOf(error);
       if (reason === null || reason === "aborted") throw error;
       unreadable += 1;
     }
@@ -532,7 +521,7 @@ async function observeHostBindings(
       bindings: inventory.bindings,
     });
   } catch (error: unknown) {
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       hostId: host.hostId,
@@ -697,7 +686,7 @@ async function observeHostHooks(
       latestBySession,
     });
   } catch (error: unknown) {
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       hostId,
@@ -746,7 +735,7 @@ export async function observeNewestSessionStartArtifactVersion(
         signalOptions(signal),
       );
     } catch (error: unknown) {
-      const reason = reasonOf(error);
+      const reason = errorReasonOf(error);
       if (reason === null || error instanceof OperationAbortedError) throw error;
       continue;
     }
@@ -875,7 +864,7 @@ async function observeAssetFile(
       issue: null,
     });
   } catch (error: unknown) {
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({ status: "unavailable", issue: reason });
   }
@@ -941,7 +930,7 @@ async function observeSettingsEntry(
     );
   } catch (error: unknown) {
     if (error instanceof JsonValueError) return "unreadable";
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return "unreadable";
   }
@@ -1054,7 +1043,7 @@ async function observeHostProjections(
       ),
     });
   } catch (error: unknown) {
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       hostId: host.hostId,

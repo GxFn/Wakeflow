@@ -33,7 +33,6 @@ import {
   ManagedEvidenceConfiguredSourceRootError,
   openConfiguredManagedEvidenceSourceRoot,
 } from "../evidence/managed-evidence-configured-source-root.js";
-import type { ManagedEvidencePublicationRecordResult } from "./managed-evidence-publication-record-publisher.js";
 import {
   ManagedEvidencePublicationStageMaterializationError,
   materializeManagedEvidencePublicationStage,
@@ -93,7 +92,6 @@ export interface ManagedEvidencePublicationCompletionResult {
   readonly transaction: Readonly<ManagedEvidencePublicationTransaction>;
   readonly transactionDigest: Sha256Digest;
   readonly commit: Readonly<DemandEventStreamCommit>;
-  readonly record: Readonly<ManagedEvidencePublicationRecordResult>;
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority>;
 }
 

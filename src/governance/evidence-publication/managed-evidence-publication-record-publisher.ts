@@ -1,4 +1,3 @@
-import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { inspectDirectoryTreeCandidate } from "../../foundation/filesystem/directory-tree-candidate-inspection.js";
 import {
@@ -7,7 +6,6 @@ import {
 } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import {
   DurableDirectoryTreePublicationError,
-  type DurableDirectoryTreePublicationResult,
   publishDirectoryTreeCandidateDurably,
 } from "../../foundation/filesystem/durable-directory-tree-publication.js";
 import type { FileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
@@ -52,12 +50,6 @@ import { createManagedEvidenceRecordResourceDeclaration } from "../evidence/mana
 
 export interface ManagedEvidencePublicationRecordPublisherOptions {
   readonly signal?: AbortSignal;
-}
-
-export interface ManagedEvidencePublicationRecordResult {
-  readonly disposition: "current" | "published";
-  readonly transactionDigest: Sha256Digest;
-  readonly publication: Readonly<DurableDirectoryTreePublicationResult> | null;
 }
 
 export type ManagedEvidencePublicationRecordPublisherErrorReason =
@@ -284,7 +276,7 @@ export async function publishManagedEvidencePublicationRecord(
   demandRootValue: RootedDirectory,
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
   options: ManagedEvidencePublicationRecordPublisherOptions = {},
-): Promise<Readonly<ManagedEvidencePublicationRecordResult>> {
+): Promise<void> {
   throwIfAborted(options.signal);
   const stored = await requireJournal(demandRootValue, transaction, options.signal);
   const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
@@ -301,11 +293,7 @@ export async function publishManagedEvidencePublicationRecord(
     );
     await syncFinalParent(demandRootValue, plan);
     await requireJournal(demandRootValue, transaction, options.signal, stored.source.node);
-    return Object.freeze({
-      disposition: "current",
-      transactionDigest: stored.transactionDigest,
-      publication: null,
-    });
+    return;
   }
   if (physical.stageNode === null) fail("stage-missing", "$stage");
   const stage = await inspectTree(
@@ -319,9 +307,8 @@ export async function publishManagedEvidencePublicationRecord(
   admitFinalPublish(transaction);
   await requireJournal(demandRootValue, transaction, options.signal, stored.source.node);
 
-  let publication: Readonly<DurableDirectoryTreePublicationResult>;
   try {
-    publication = await publishDirectoryTreeCandidateDurably(
+    await publishDirectoryTreeCandidateDurably(
       demandRootValue,
       stage,
       plan.destinationRootPath,
@@ -336,22 +323,11 @@ export async function publishManagedEvidencePublicationRecord(
         plan,
         stored.source.node,
       );
-      if (concurrent !== null) {
-        return Object.freeze({
-          disposition: "current",
-          transactionDigest: stored.transactionDigest,
-          publication: null,
-        });
-      }
+      if (concurrent !== null) return;
       mapPublicationError(error);
     }
     throw error;
   }
 
   await readPublishedFinal(demandRootValue, transaction, plan, stored.source.node);
-  return Object.freeze({
-    disposition: "published",
-    transactionDigest: stored.transactionDigest,
-    publication,
-  });
 }

@@ -49,6 +49,7 @@ import { fail, failIo, isWakeflowError } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { parseUuidV4 } from "../../foundation/identity/uuid-v4.js";
+import { type SignalOption, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseWakeflowHostId, WORK_CLAIMS_ROOT_REF, workClaimRef } from "../../kernel/layout.js";
 
 /**
@@ -123,12 +124,6 @@ export interface TakeWorkClaimResult {
 export interface ReleaseWorkClaimResult {
   readonly disposition: "released";
   readonly claim: Readonly<WorkClaim>;
-}
-
-type Signal = { readonly signal?: AbortSignal };
-
-function signalOptions(signal: AbortSignal | undefined): Signal {
-  return signal === undefined ? {} : { signal };
 }
 
 function parseId<
@@ -294,7 +289,7 @@ function assertNode(
 export async function inspectWorkClaim(
   root: RootedDirectory,
   windowIdValue: string,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<Readonly<InspectWorkClaimResult>> {
   const windowId = parseId(windowIdValue, "window", "$windowId");
   const ref = workClaimRef(windowId);
@@ -341,7 +336,7 @@ export async function inspectWorkClaim(
 export async function takeWorkClaim(
   root: RootedDirectory,
   claim: Readonly<WorkClaim>,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<Readonly<TakeWorkClaimResult>> {
   const signal = signalOptions(options.signal);
   try {
@@ -385,7 +380,7 @@ export async function takeWorkClaim(
 export async function releaseWorkClaim(
   root: RootedDirectory,
   expected: Readonly<WorkClaim>,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<Readonly<ReleaseWorkClaimResult>> {
   const signal = signalOptions(options.signal);
   const inspected = await inspectWorkClaim(root, expected.windowId, signal);
@@ -422,7 +417,7 @@ export async function releaseWorkClaimIfHeld(
   root: RootedDirectory,
   windowIdValue: string,
   fence: Readonly<{ readonly claimId: string; readonly claimDigest: string }>,
-  options: Signal = {},
+  options: SignalOption = {},
 ): Promise<Readonly<ReleaseWorkClaimIfHeldResult>> {
   const signal = signalOptions(options.signal);
   const inspected = await inspectWorkClaim(root, windowIdValue, signal);

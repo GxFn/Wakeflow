@@ -26,8 +26,6 @@ const DEMAND_EVENT_SOURCING_STORED_EVENT_ARTIFACT_KIND =
 const DEMAND_EVENT_SOURCING_STORED_EVENT_SCHEMA_VERSION =
   DEMAND_EVENT_SOURCING_PERSISTED_EVENT_SCHEMA_VERSION;
 
-export type DemandEventSourcingStoredEvent = DemandEventSourcingPersistedEventEnvelope;
-
 export type DemandEventSourcingStoredEventErrorReason = "state";
 
 class DemandEventSourcingStoredEventError extends ModuleError<DemandEventSourcingStoredEventErrorReason> {
@@ -45,7 +43,7 @@ const fail: Fail<DemandEventSourcingStoredEventErrorReason> = failWith(
 export function parseDemandEventSourcingStoredEvent(
   value: unknown,
   errorPath?: string,
-): Readonly<DemandEventSourcingStoredEvent> {
+): Readonly<DemandEventSourcingPersistedEventEnvelope> {
   return parseDemandEventSourcingPersistedEventEnvelope(value, errorPath);
 }
 
@@ -54,7 +52,7 @@ export function createDemandEventSourcingStoredEvent(
   event: Readonly<DemandUncommittedEvent>,
   streamRevision: number,
   state: Readonly<DemandAggregateState>,
-): Readonly<DemandEventSourcingStoredEvent> {
+): Readonly<DemandEventSourcingPersistedEventEnvelope> {
   if (state.demandId !== event.demandId) fail("state", "$state/demandId");
   const encoded = encodeCurrentDemandEventVersion(event);
   return parseDemandEventSourcingStoredEvent({
@@ -73,7 +71,7 @@ export function createDemandEventSourcingStoredEvent(
 }
 
 export function computeDemandEventSourcingStoredEventDigest(
-  event: Readonly<DemandEventSourcingStoredEvent>,
+  event: Readonly<DemandEventSourcingPersistedEventEnvelope>,
 ): Sha256Digest {
   return computeDemandEventSourcingPersistedEventEnvelopeDigest(event);
 }

@@ -6,6 +6,7 @@ import {
   observeGitCommit,
   observeGitCommitKind,
 } from "../../foundation/git/git-commit-observation.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { openConfiguredRepositoryRoot } from "./managed-evidence-configured-source-root.js";
 import {
   MANAGED_EVIDENCE_COMMIT_CHANGED_PATHS_MAXIMUM,
@@ -43,10 +44,6 @@ async function inRepository<Result>(
   }
 }
 
-function signalOption(signal: AbortSignal | undefined): { readonly signal?: AbortSignal } {
-  return signal === undefined ? {} : { signal };
-}
-
 /** 完整观察：树、父提交、改动路径、补丁摘要。 */
 export function observeConfiguredRepositoryCommit(
   config: Readonly<WakeflowConfigAuthoritySnapshot>,
@@ -54,7 +51,7 @@ export function observeConfiguredRepositoryCommit(
   signal: AbortSignal | undefined,
 ): Promise<GitCommitObservation | null> {
   return inRepository(config, source, (root) =>
-    observeGitCommit(root, source.commitOid, signalOption(signal)),
+    observeGitCommit(root, source.commitOid, signalOptions(signal)),
   );
 }
 
@@ -65,7 +62,7 @@ export function observeConfiguredRepositoryCommitKind(
   signal: AbortSignal | undefined,
 ): Promise<GitCommitObservation["status"] | null> {
   return inRepository(config, source, (root) =>
-    observeGitCommitKind(root, source.commitOid, signalOption(signal)),
+    observeGitCommitKind(root, source.commitOid, signalOptions(signal)),
   );
 }
 

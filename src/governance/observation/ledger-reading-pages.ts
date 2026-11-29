@@ -1,3 +1,4 @@
+import { errorReasonOf } from "../../foundation/error/module-error.js";
 import {
   createFileAtomically,
   replaceFileAtomically,
@@ -219,8 +220,8 @@ async function publishPage(
   document: string,
   current: Readonly<StrictTextFileResult> | null,
   signal: AbortSignal | undefined,
-): Promise<"written" | "current"> {
-  if (current !== null && current.text === document) return "current";
+): Promise<void> {
+  if (current !== null && current.text === document) return;
   const { resourcePath, mode } = target;
   const bytes = encodeUtf8(document, "$ledger/page");
   await settleStage(ledgerRoot, resourcePath, signal);
@@ -247,7 +248,6 @@ async function publishPage(
       failIo("reading-page-write", "$ledger", error);
     throw error;
   }
-  return "written";
 }
 
 /** 写的那一刻目标被别人先写了（同一份归档的页面，或另一轮刷新的索引）。 */
@@ -275,11 +275,7 @@ async function readHistoryOrNull(
     );
   } catch (error: unknown) {
     if (error instanceof OperationAbortedError) throw error;
-    const reason =
-      typeof error === "object" && error !== null
-        ? (error as { readonly reason?: unknown }).reason
-        : undefined;
-    if (typeof reason !== "string") throw error;
+    if (errorReasonOf(error) === null) throw error;
     return null;
   }
 }
@@ -316,13 +312,12 @@ interface Candidate {
   readonly pageRef: PortableResourcePath;
 }
 
-/** 每个归档过的 Demand 最近的一份归档；读不出的只计数。 */
+/** 每个归档过的 Demand 最近的一份归档；清单读不出的归档不进索引。 */
 async function locateCandidates(
   ledgerRoot: RootedDirectory,
   signal: AbortSignal | undefined,
-): Promise<Readonly<{ readonly candidates: readonly Candidate[]; readonly unreadable: number }>> {
+): Promise<readonly Candidate[]> {
   const candidates: Candidate[] = [];
-  let unreadable = 0;
   for (const demandId of await listArchivedDemandIds(ledgerRoot, signal)) {
     try {
       const summary = await locateLatestDemandArchive(ledgerRoot, demandId, signal);
@@ -336,22 +331,9 @@ async function locateCandidates(
       });
     } catch (error: unknown) {
       if (!(error instanceof WakeflowError)) throw error;
-      unreadable += 1;
     }
   }
-  return { candidates, unreadable };
-}
-
-export interface LedgerReadingPagesReceipt {
-  /** 历史索引里的行数。 */
-  readonly demands: number;
-  /** 这一轮新写或重写的 Demand 页面数。 */
-  readonly pagesWritten: number;
-  /** 还没有当前页面、留给下一轮的归档数（超过了这一轮的渲染上限，或这一页渲染失败）。 */
-  readonly pagesPending: number;
-  readonly historyWritten: boolean;
-  /** 清单读不出的归档数：不进索引。 */
-  readonly unreadable: number;
+  return candidates;
 }
 
 export interface RefreshLedgerReadingPagesOptions {
@@ -368,7 +350,7 @@ async function ensurePage(
   ledgerRoot: RootedDirectory,
   candidate: Candidate,
   options: Readonly<RefreshLedgerReadingPagesOptions>,
-  budget: { remaining: number; written: number },
+  budget: { remaining: number },
 ): Promise<boolean> {
   const { language, signal } = options;
   const existing = await readPageOrNull(ledgerRoot, candidate.pageRef, PAGE_MAXIMUM_BYTES, signal);
@@ -384,7 +366,6 @@ async function ensurePage(
     // 另一轮刷新先写了同一份归档的页面：同一份归档渲染出同样的字节，算当前。
     if (!isWriteRace(error)) throw error;
   }
-  budget.written += 1;
   return true;
 }
 
@@ -392,7 +373,7 @@ async function ensurePageQuietly(
   ledgerRoot: RootedDirectory,
   candidate: Candidate,
   options: Readonly<RefreshLedgerReadingPagesOptions>,
-  budget: { remaining: number; written: number },
+  budget: { remaining: number },
 ): Promise<boolean> {
   try {
     return await ensurePage(ledgerRoot, candidate, options, budget);
@@ -406,7 +387,7 @@ async function ensurePageQuietly(
 async function refreshOnce(
   ledgerRoot: RootedDirectory,
   options: Readonly<RefreshLedgerReadingPagesOptions>,
-): Promise<Readonly<LedgerReadingPagesReceipt>> {
+): Promise<void> {
   const { language, signal } = options;
   // 先读现有索引、再列归档：之后的替换按这一刻读到的那份做，期间别人写过即重来。
   const currentHistory = await readPageOrNull(
@@ -415,17 +396,14 @@ async function refreshOnce(
     HISTORY_MAXIMUM_BYTES,
     signal,
   );
-  const { candidates, unreadable } = await locateCandidates(ledgerRoot, signal);
+  const candidates = await locateCandidates(ledgerRoot, signal);
   const ordered = [...candidates].sort((left, right) => {
     const preferred =
       Number(right.summary.demandId === options.preferDemandId) -
       Number(left.summary.demandId === options.preferDemandId);
     return preferred !== 0 ? preferred : newestFirst(left.summary, right.summary);
   });
-  const budget = {
-    remaining: options.renderLimit ?? LEDGER_READING_PAGES_DEFAULT_RENDER_LIMIT,
-    written: 0,
-  };
+  const budget = { remaining: options.renderLimit ?? LEDGER_READING_PAGES_DEFAULT_RENDER_LIMIT };
   const entries: LedgerHistoryEntry[] = [];
   for (const candidate of ordered) {
     const pageCurrent = await ensurePageQuietly(ledgerRoot, candidate, options, budget);
@@ -442,23 +420,14 @@ async function refreshOnce(
     });
   }
   // 没有归档、也没有旧索引：不在账本里凭空放一个文件。
-  const historyWritten =
-    entries.length === 0 && currentHistory === null
-      ? false
-      : (await publishPage(
-          ledgerRoot,
-          HISTORY_INDEX_TARGET,
-          renderLedgerHistoryIndex(entries, language),
-          currentHistory,
-          signal,
-        )) === "written";
-  return Object.freeze({
-    demands: entries.length,
-    pagesWritten: budget.written,
-    pagesPending: entries.filter((entry) => !entry.pageCurrent).length,
-    historyWritten,
-    unreadable,
-  });
+  if (entries.length === 0 && currentHistory === null) return;
+  await publishPage(
+    ledgerRoot,
+    HISTORY_INDEX_TARGET,
+    renderLedgerHistoryIndex(entries, language),
+    currentHistory,
+    signal,
+  );
 }
 
 /**
@@ -468,10 +437,11 @@ async function refreshOnce(
 export async function refreshLedgerReadingPages(
   ledgerRoot: RootedDirectory,
   options: Readonly<RefreshLedgerReadingPagesOptions>,
-): Promise<Readonly<LedgerReadingPagesReceipt>> {
+): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await refreshOnce(ledgerRoot, options);
+      await refreshOnce(ledgerRoot, options);
+      return;
     } catch (error: unknown) {
       if (!isWriteRace(error) || attempt >= REFRESH_ATTEMPTS) throw error;
     }
@@ -486,12 +456,11 @@ export async function refreshLedgerReadingPages(
 export async function refreshLedgerReadingPagesQuietly(
   ledgerRoot: RootedDirectory,
   options: Readonly<RefreshLedgerReadingPagesOptions>,
-): Promise<Readonly<LedgerReadingPagesReceipt> | null> {
+): Promise<void> {
   try {
-    return await refreshLedgerReadingPages(ledgerRoot, options);
+    await refreshLedgerReadingPages(ledgerRoot, options);
   } catch (error: unknown) {
-    if (error instanceof OperationAbortedError) return null;
+    if (error instanceof OperationAbortedError) return;
     if (!(error instanceof WakeflowError) || error.code === "unexpected") throw error;
-    return null;
   }
 }

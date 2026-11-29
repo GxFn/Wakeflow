@@ -189,7 +189,7 @@ async function materializeFilePayload(
   plan: Readonly<ManagedEvidenceRecordTreePlan>,
   progress: Readonly<DirectoryTreeCandidateProgress>,
   signal: AbortSignal | undefined,
-): Promise<readonly PortableResourcePath[]> {
+): Promise<void> {
   const payloadRoot = await ensurePayloadRoot(demandRoot, plan, progress, signal);
   const manifestFile = transaction.manifest.payload.treeManifest.files[0];
   if (
@@ -199,9 +199,7 @@ async function materializeFilePayload(
   ) {
     fail("input", "$transaction/manifest/payload");
   }
-  if (!progress.missingFiles.includes(PAYLOAD_CONTENT_REF)) {
-    return Object.freeze([]);
-  }
+  if (!progress.missingFiles.includes(PAYLOAD_CONTENT_REF)) return;
   const source = transaction.manifest.source;
   if (source.kind !== "managed-path") fail("input", "$transaction/manifest/source");
   try {
@@ -226,7 +224,6 @@ async function materializeFilePayload(
     if (error instanceof DurableFileCopyCandidateError) mapCopyError(error);
     throw error;
   }
-  return Object.freeze([manifestFile.ref]);
 }
 
 function mapProjectionWriteError(error: DurableAtomicFileWriteError): never {
@@ -246,7 +243,7 @@ async function materializeProjectionPayload(
   plan: Readonly<ManagedEvidenceRecordTreePlan>,
   progress: Readonly<DirectoryTreeCandidateProgress>,
   signal: AbortSignal | undefined,
-): Promise<readonly PortableResourcePath[]> {
+): Promise<void> {
   const source = transaction.manifest.source;
   if (source.kind === "managed-path") fail("input", "$transaction/manifest/source");
   const payloadRoot = await ensurePayloadRoot(demandRoot, plan, progress, signal);
@@ -258,9 +255,7 @@ async function materializeProjectionPayload(
   ) {
     fail("input", "$transaction/manifest/payload");
   }
-  if (!progress.missingFiles.includes(PAYLOAD_CONTENT_REF)) {
-    return Object.freeze([]);
-  }
+  if (!progress.missingFiles.includes(PAYLOAD_CONTENT_REF)) return;
   const projection = encodeManagedEvidenceSourceProjection(source);
   if (projection.byteCount !== manifestFile.bytes || projection.digest !== manifestFile.digest) {
     fail("source-changed", "$source");
@@ -279,7 +274,6 @@ async function materializeProjectionPayload(
     if (error instanceof DurableAtomicFileWriteError) mapProjectionWriteError(error);
     throw error;
   }
-  return Object.freeze([manifestFile.ref]);
 }
 
 async function openTreeSource(
@@ -354,9 +348,8 @@ async function materializeTreePayload(
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
   plan: Readonly<ManagedEvidenceRecordTreePlan>,
   signal: AbortSignal | undefined,
-): Promise<readonly PortableResourcePath[]> {
+): Promise<void> {
   const treeRoot = await openTreeSource(sourceRoot, transaction);
-  let copied: readonly PortableResourcePath[] | undefined;
   let failure: unknown;
   try {
     let transferPlan: ReturnType<typeof planLoadedArtifactTreeTransfer>;
@@ -377,14 +370,12 @@ async function materializeTreePayload(
       throw error;
     }
     try {
-      copied = (
-        await materializeLoadedArtifactTreeTransferCandidate(
-          treeRoot,
-          demandRoot,
-          transferPlan,
-          signal === undefined ? undefined : { signal },
-        )
-      ).copiedFiles;
+      await materializeLoadedArtifactTreeTransferCandidate(
+        treeRoot,
+        demandRoot,
+        transferPlan,
+        signal === undefined ? undefined : { signal },
+      );
     } catch (error: unknown) {
       if (error instanceof LoadedArtifactTreeTransferCandidateError) {
         mapTransferError(error);
@@ -405,8 +396,6 @@ async function materializeTreePayload(
     }
     throw failure;
   }
-  if (copied === undefined) fail("operation-failure", "$payload");
-  return copied;
 }
 
 /** 按Manifest资源类型稳定物化stage payload，不创建或解释Manifest marker。 */
@@ -417,7 +406,7 @@ export async function materializeManagedEvidencePublicationPayload(
   plan: Readonly<ManagedEvidenceRecordTreePlan>,
   progress: Readonly<DirectoryTreeCandidateProgress>,
   options: ManagedEvidencePublicationPayloadMaterializationOptions = {},
-): Promise<readonly PortableResourcePath[]> {
+): Promise<void> {
   throwIfAborted(options.signal);
   assertPlanRelation(transaction, plan);
   assertProgressRelation(progress, plan);

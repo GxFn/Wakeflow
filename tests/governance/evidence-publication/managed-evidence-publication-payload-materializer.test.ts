@@ -149,8 +149,8 @@ async function materialize(
   transaction: Transaction,
   plan: Plan,
   options: MaterializeOptions = {},
-): Promise<readonly string[]> {
-  return materializeManagedEvidencePublicationPayload(
+): Promise<void> {
+  await materializeManagedEvidencePublicationPayload(
     options.sourceRoot === undefined ? harness.sourceRoot : options.sourceRoot,
     harness.demandRoot,
     transaction,
@@ -284,9 +284,7 @@ test("file source copies payload/content with record modes and is idempotent aft
   equal(before.status, "incomplete");
   deepEqual(before.missingDirectories, ["payload"]);
   deepEqual([...before.missingFiles].sort(), ["manifest.json", "payload/content"]);
-  const copied = await materialize(harness, transaction, plan);
-  deepEqual(copied, ["content"]);
-  ok(Object.isFrozen(copied));
+  await materialize(harness, transaction, plan);
   const content = payloadPath(harness, plan, "content");
   equal(readFileSync(content, "utf8"), FILE_TEXT);
   equal(lstatSync(payloadPath(harness, plan)).mode & 0o777, 0o700);
@@ -294,8 +292,11 @@ test("file source copies payload/content with record modes and is idempotent aft
   const after = await inspectProgress(harness, plan);
   deepEqual(after.missingDirectories, []);
   deepEqual(after.missingFiles, ["manifest.json"]);
+  // 已物化的负载不再复制：来源不在也不读，文件还是原来的节点。
+  const contentInode = lstatSync(content).ino;
   rmSync(sourceFile);
-  deepEqual(await materialize(harness, transaction, plan), []);
+  await materialize(harness, transaction, plan);
+  equal(lstatSync(content).ino, contentInode);
   equal(readFileSync(content, "utf8"), FILE_TEXT);
 });
 
@@ -309,7 +310,7 @@ test("file source honours the Manifest executable flag with the executable recor
     commitId: IDS.commit,
   });
   const plan = prepareStage(harness, transaction);
-  deepEqual(await materialize(harness, transaction, plan), ["content"]);
+  await materialize(harness, transaction, plan);
   equal(lstatSync(payloadPath(harness, plan, "content")).mode & 0o777, 0o700);
   deepEqual((await inspectProgress(harness, plan)).missingFiles, ["manifest.json"]);
 });
@@ -318,7 +319,7 @@ test("tree source transfers the whole tree with per-file modes", async (t) => {
   const harness = await openHarness(t);
   const transaction = createTreeTransaction(harness);
   const plan = prepareStage(harness, transaction);
-  deepEqual(await materialize(harness, transaction, plan), ["README.md", "bin/run.sh"]);
+  await materialize(harness, transaction, plan);
   equal(readFileSync(payloadPath(harness, plan, "README.md"), "utf8"), TREE_README);
   equal(readFileSync(payloadPath(harness, plan, "bin", "run.sh"), "utf8"), TREE_SCRIPT);
   equal(lstatSync(payloadPath(harness, plan)).mode & 0o777, 0o700);
@@ -339,7 +340,7 @@ async function expectProjectionPayload(
   const transaction = createReferenceTransaction(kind, source);
   const plan = prepareStage(harness, transaction);
   const detached = { sourceRoot: null };
-  deepEqual(await materialize(harness, transaction, plan, detached), ["content"]);
+  await materialize(harness, transaction, plan, detached);
   const content = payloadPath(harness, plan, "content");
   const text = readFileSync(content, "utf8");
   equal(text, renderManagedEvidenceSourceProjection(referenceSourceOf(transaction)));
@@ -355,7 +356,9 @@ async function expectProjectionPayload(
   equal(lstatSync(payloadPath(harness, plan)).mode & 0o777, 0o700);
   equal(lstatSync(content).mode & 0o777, 0o600);
   deepEqual((await inspectProgress(harness, plan)).missingFiles, ["manifest.json"]);
-  deepEqual(await materialize(harness, transaction, plan, detached), []);
+  const contentInode = lstatSync(content).ino;
+  await materialize(harness, transaction, plan, detached);
+  equal(lstatSync(content).ino, contentInode);
 }
 
 test("hook observation source materializes its projection without reading the record", async (t) => {

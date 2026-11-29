@@ -77,12 +77,6 @@ export interface WakeflowMaintenanceExecutionIntentSource {
   readonly intent: Readonly<WakeflowMaintenanceExecutionIntent>;
 }
 
-export interface WakeflowMaintenanceExecutionIntentRetirementReceipt {
-  readonly disposition: "retired-intent";
-  readonly operationId: WakeflowMaintenanceOperationId;
-  readonly intentDigest: Sha256Digest;
-}
-
 export type WakeflowMaintenanceExecutionIntentStoreErrorReason =
   | "input"
   | "gate"
@@ -471,7 +465,7 @@ export async function retireWakeflowMaintenanceExecutionIntent(
   root: RootedDirectory,
   context: Readonly<WakeflowMaintenanceGateContext>,
   source: Readonly<WakeflowMaintenanceExecutionIntentSource>,
-): Promise<Readonly<WakeflowMaintenanceExecutionIntentRetirementReceipt>> {
+): Promise<void> {
   try {
     assertWakeflowMaintenanceGateContext(context, root);
   } catch (error: unknown) {
@@ -505,9 +499,4 @@ export async function retireWakeflowMaintenanceExecutionIntent(
   } catch (cause: unknown) {
     fail("commit-uncertain", "$intent", cause);
   }
-  return Object.freeze({
-    disposition: "retired-intent",
-    operationId: context.operationId,
-    intentDigest: source.intentDigest,
-  });
 }

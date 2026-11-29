@@ -31,6 +31,7 @@ import {
   type DemandAppendEvent,
   demandEventLookup,
   openDemandToolAuthority,
+  preparedEnvelopeOf,
 } from "../../governance/demand/demand-append.js";
 import type { DemandEventSourcingAggregate } from "../../governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
 import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
@@ -38,7 +39,11 @@ import type { AuditedDemandTargetResultHistory } from "../../governance/demand/e
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import type { DemandEventStreamCommit } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
-import type { DemandTargetTaskState } from "../../governance/demand/model/demand-aggregate-state-model.js";
+import {
+  type DeliveryBearingTarget,
+  type DemandTargetTaskState,
+  deliveryBearingTargetOf,
+} from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { decideTargetResultReviewInDemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-review.js";
 import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
@@ -381,26 +386,14 @@ interface ImportPending extends ImportOutcome {
   readonly envelope: Readonly<DeliveryEnvelope>;
 }
 
-type DeliveryBearingTarget = Exclude<
-  DemandTargetTaskState,
-  { readonly phase: "planned" | "superseded" }
->;
-
 function deliveryTargetOf(
   context: SliceContext,
   deliveryId: string,
 ): Readonly<DeliveryBearingTarget> {
-  const candidates = context.authority.loaded.aggregate.state.targetTasks.filter(
-    (entry): entry is DeliveryBearingTarget =>
-      entry.phase !== "planned" &&
-      entry.phase !== "superseded" &&
-      entry.currentDelivery.deliveryId === deliveryId,
+  return (
+    deliveryBearingTargetOf(context.authority.loaded.aggregate.state, deliveryId) ??
+    fail("not-found", "delivery-unknown", "$request.deliveryId")
   );
-  const target = candidates[0];
-  if (target === undefined || candidates.length !== 1) {
-    fail("not-found", "delivery-unknown", "$request.deliveryId");
-  }
-  return target;
 }
 
 const IMPORTABLE_PHASES: readonly string[] = Object.freeze([
@@ -433,9 +426,10 @@ async function loadEnvelope(
   context: SliceContext,
   deliveryId: WakeflowDurableId<"target-delivery">,
 ): Promise<Readonly<DeliveryEnvelope>> {
-  const located = await context.events.preparedDelivery(deliveryId);
-  if (located === null) fail("not-found", "envelope-unknown", "$request.deliveryId");
-  return located.event.data.envelope;
+  return (
+    (await preparedEnvelopeOf(context.events, deliveryId)) ??
+    fail("not-found", "envelope-unknown", "$request.deliveryId")
+  );
 }
 
 /**

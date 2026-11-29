@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
+import { errorReasonOf } from "../../foundation/error/module-error.js";
 import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import {
@@ -54,12 +55,6 @@ const NOTHING_TO_SCAN: Readonly<ObservedArchivedDemands> = Object.freeze({
   unreadable: 0,
 });
 
-function reasonOf(error: unknown): string | null {
-  if (typeof error !== "object" || error === null) return null;
-  const reason = (error as { readonly reason?: unknown }).reason;
-  return typeof reason === "string" ? reason : null;
-}
-
 /** 新的在前；同一时刻按 demandId，保证截断确定。 */
 function newestFirst(
   left: Readonly<ArchivedDemandCandidate>,
@@ -103,7 +98,7 @@ const DEFAULT_SCAN_LIMITS: Readonly<ArchivedDemandScanLimits> = Object.freeze({
 
 /** 带原因的错误计为读不出；中止与没有原因的错误原样上抛。 */
 function countUnreadable(error: unknown): void {
-  if (reasonOf(error) === null || error instanceof OperationAbortedError) throw error;
+  if (errorReasonOf(error) === null || error instanceof OperationAbortedError) throw error;
 }
 
 /**

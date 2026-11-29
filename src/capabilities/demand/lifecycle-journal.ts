@@ -8,6 +8,7 @@ import {
 import { materializeDirectoryPath } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { unlinkRegularFileExactly } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import {
   computeLifecycleJournalPlanDigest,
@@ -21,7 +22,7 @@ import {
   DEMAND_LIFECYCLE_JOURNALS_ROOT_REF,
   demandLifecycleJournalRef,
 } from "../../kernel/layout.js";
-import { mapFoundationError, signalOptions } from "./archive.js";
+import { mapFoundationError } from "./archive.js";
 
 /**
  * Wakeflow Capabilities / Demand：完成、取消与续接的步骤日志的写者与收尾删除（open-items B19、B21）。

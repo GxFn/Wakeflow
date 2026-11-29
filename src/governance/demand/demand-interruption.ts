@@ -11,6 +11,7 @@ import {
   readStableResourceDirectoryOrNull,
   StableDirectoryReadError,
 } from "../../foundation/filesystem/stable-directory-read.js";
+import { UUID_V4_PATTERN_BODY } from "../../foundation/identity/uuid-v4.js";
 import {
   OperationAbortedError,
   signalOptions,
@@ -125,8 +126,10 @@ const CURRENT_DIRECTORY_MAXIMUM_ENTRIES = 4096;
  * `retireDemandRoot` 在摘要比对（或日志授权）通过之后改名得到，所以带这个名字的目录里只剩已经归档过的
  * 字节，清掉它不需要再比对。`current/` 的每个读者都只认 `demand_` 开头的名字，看不见它。
  */
-const RETIRED_ROOT_NAME =
-  /^\.retire-(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const RETIRED_ROOT_NAME = new RegExp(
+  `^\\.retire-(demand_${UUID_V4_PATTERN_BODY})-${UUID_V4_PATTERN_BODY}$`,
+  "u",
+);
 
 /** `name` 是哪个 Demand 的退役根；不是退役根的名字返回 null。 */
 export function retiredDemandRootOwner(name: string): string | null {
@@ -137,8 +140,10 @@ export function retiredDemandRootOwner(name: string): string | null {
  * 放回活动根用的候选树在 `current/` 里的名字：`.restore-<demandId>-<uuid>`（`restoreDemandRoot` 自己起的）。
  * 候选树建到一半进程死了，它就留在那里；下一次放回另建一棵。
  */
-const RESTORE_CANDIDATE_NAME =
-  /^\.restore-(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const RESTORE_CANDIDATE_NAME = new RegExp(
+  `^\\.restore-(demand_${UUID_V4_PATTERN_BODY})-${UUID_V4_PATTERN_BODY}$`,
+  "u",
+);
 
 /** `name` 是哪个 Demand 的恢复候选树；不是的名字返回 null。 */
 export function restoreCandidateOwner(name: string): string | null {

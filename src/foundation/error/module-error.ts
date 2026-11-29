@@ -27,6 +27,16 @@ export abstract class ModuleError<Reason extends string> extends Error {
   }
 }
 
+/**
+ * 一个被抛出的值带的 `reason` 记号；不是带字符串 `reason` 的对象就是 null（调用方读作"不是归过类的错误"）。
+ * 按形状读而不按类：`OperationAbortedError` 与内核的 `WakeflowError` 也带 `reason`，它们不是 `ModuleError`。
+ */
+export function errorReasonOf(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const reason = (error as { readonly reason?: unknown }).reason;
+  return typeof reason === "string" ? reason : null;
+}
+
 /** 模块内 `fail` 的形状。绑定处写明这个类型，控制流分析才把调用当作不返回。 */
 export type Fail<Reason extends string> = (reason: Reason, path: string, cause?: unknown) => never;
 

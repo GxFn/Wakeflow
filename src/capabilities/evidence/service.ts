@@ -52,11 +52,11 @@ import {
   type DemandTreeOccupancy,
   deriveDemandCapacityBlockers,
   MANAGED_EVIDENCE_RECORD_EVENT_OCCUPANCY,
-  deriveEvidenceEventIdentity,
   deriveEvidencePlanDigest,
   evidencePlanSummary,
 } from "./decide.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
+import { deriveManagedEvidenceEventIdentity } from "../../governance/evidence/managed-evidence-event-identity.js";
 
 /**
  * Wakeflow Capabilities / Evidence：`wakeflow_record_evidence` 的效果型服务（gate-log §13.89）。
@@ -432,7 +432,7 @@ async function replayRecorded(
   demandId: WakeflowDurableId<"demand">,
   recorded: Readonly<DemandManagedEvidenceSummary>,
 ): Promise<EvidenceOutcome> {
-  const identity = deriveEvidenceEventIdentity(recorded.evidenceId);
+  const identity = deriveManagedEvidenceEventIdentity(recorded.evidenceId);
   return withDemandContext(context, demandId, async (demand) => {
     let commit: Readonly<DemandEventStreamCommit> | null;
     try {
@@ -465,7 +465,7 @@ async function applyEvidence(
   plan: EvidencePlan,
 ): Promise<EvidenceOutcome> {
   if (plan.recorded !== null) return replayRecorded(context, demandId, plan.recorded);
-  const identity = deriveEvidenceEventIdentity(plan.capturePlan.manifest.evidenceId);
+  const identity = deriveManagedEvidenceEventIdentity(plan.capturePlan.manifest.evidenceId);
   let transaction: ReturnType<typeof createManagedEvidencePublicationTransaction>;
   try {
     transaction = createManagedEvidencePublicationTransaction({

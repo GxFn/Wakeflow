@@ -28,15 +28,5 @@ export const TEST_FAILURE_OWNERS = Object.freeze([
 ]);
 /** 允许 Test 任务再来一次的分类；其余分类各有自己的出口。 */
 export const RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS = Object.freeze(["harness-defect", "flaky", "missing-evidence"]);
-const VERDICT_SET = new Set(TEST_STEP_VERDICTS);
-const CLASSIFICATION_SET = new Set(TEST_FAILURE_CLASSIFICATIONS);
-const OWNER_SET = new Set(TEST_FAILURE_OWNERS);
-export function isTestStepVerdict(value) {
-    return typeof value === "string" && VERDICT_SET.has(value);
-}
-export function isTestFailureClassification(value) {
-    return typeof value === "string" && CLASSIFICATION_SET.has(value);
-}
-export function isTestFailureOwner(value) {
-    return typeof value === "string" && OWNER_SET.has(value);
-}
+/** 测试合同里一步的标识：`ts-1` 到 `ts-99`，按编号排序。 */
+export const TEST_STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;

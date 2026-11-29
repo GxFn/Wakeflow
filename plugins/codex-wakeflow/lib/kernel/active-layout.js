@@ -2,7 +2,7 @@ import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../foundation/filesystem/durable-directory-materialization.js";
 import { isPrivateDirectory } from "../foundation/filesystem/private-node-policy.js";
 import { RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
-import { signalOptions, throwIfAborted } from "../foundation/node/abort-signal.js";
+import { signalOptions, throwIfAborted, } from "../foundation/node/abort-signal.js";
 import { fail, failIo } from "./error.js";
 import { WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, WAKEFLOW_ACTIVE_ROOT_REF } from "./layout.js";
 /**

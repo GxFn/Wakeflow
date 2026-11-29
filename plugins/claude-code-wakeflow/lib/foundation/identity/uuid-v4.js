@@ -17,6 +17,18 @@ import { encodeUtf8 } from "../text/utf8.js";
  */
 const UUID_V4_TEXT_LENGTH = 36;
 const UUID_V4_PATTERN = new RegExp(UUID_V4_PATTERN_SOURCE, "u");
+/** 去掉两端锚点；片段里没有 `|`，所以拼在前后缀之间时匹配的还是同一个集合。 */
+function unanchoredPatternBody(source) {
+    if (!source.startsWith("^") || !source.endsWith("$") || source.includes("|")) {
+        throw new TypeError("the generated UUID v4 pattern source is not an anchored sequence");
+    }
+    return source.slice(1, -1);
+}
+/**
+ * 不带锚点的 UUIDv4 词法片段：文件名与行文法把它拼进自己的正则（`^requirement_${…}\.json$`），规则仍只有
+ * Schema 那一份（open-items L22 裁定 2）。裸标识不拼正则，用标识自己的解析器。
+ */
+export const UUID_V4_PATTERN_BODY = unanchoredPatternBody(UUID_V4_PATTERN_SOURCE);
 /** 由前缀与一个已准入的 UUIDv4 组成带前缀的身份；前缀的词汇与所有者由调用方负责。 */
 export function prefixUuidV4(prefix, uuid) {
     return `${prefix}_${uuid}`;

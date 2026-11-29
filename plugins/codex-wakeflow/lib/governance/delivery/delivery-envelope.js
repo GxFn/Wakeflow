@@ -14,9 +14,12 @@ import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
+import { CONTROL_EXCEPT_LF_PATTERN, isCanonicalHumanText, } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
-import { computePromptDigest, DELIVERY_PROMPT_MAXIMUM_CHARACTERS, } from "../../kernel/prompt-digest.js";
+import { computePromptDigest } from "../../kernel/prompt-digest.js";
 import { WAKEFLOW_HOST_IDS } from "../../contracts/vocabulary/wakeflow-host-id.js";
+import { REVIEW_IDENTIFIER_PATTERN } from "../../contracts/vocabulary/review-identifiers.js";
+import { TEST_STEP_ID_PATTERN } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { computeTaskPackageDigest, parseTaskPackage } from "../tasking/task-package.js";
 import { taskPackageProjectionRef } from "../tasking/task-package-projection-paths.js";
@@ -30,13 +33,8 @@ const MAXIMUM_REWORK_RATIONALE_CODE_POINTS = 1_024;
 // 返工整改项要装得下证据 ref 与摘要（§13.120 第二轮：256 个码点把第一条证据 ref 截在半路）。
 const MAXIMUM_REWORK_METHOD_CODE_POINTS = 512;
 const MAXIMUM_REWORK_OBSERVATION_CODE_POINTS = 1_024;
-const REWORK_CHECK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const HOST_IDS = new Set(WAKEFLOW_HOST_IDS);
 const LANGUAGES = new Set(WAKEFLOW_PRESENTATION_LANGUAGES);
-/** 投递 prompt 的字符上限：规则住在内核 `prompt-digest`（§13.97 D3），这里再导出给渲染侧。 */
-export { DELIVERY_PROMPT_MAXIMUM_CHARACTERS };
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA, [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
@@ -67,7 +65,7 @@ function reworkText(value, maximumCodePoints, path) {
     return value;
 }
 function reworkCheckId(value, path) {
-    if (typeof value !== "string" || !REWORK_CHECK_ID_PATTERN.test(value)) {
+    if (typeof value !== "string" || !REVIEW_IDENTIFIER_PATTERN.test(value)) {
         fail("rework", path);
     }
     return value;
@@ -153,20 +151,12 @@ function remediationRecord(value, fields, path) {
     return record;
 }
 function remediationText(value, maximumCodePoints, path) {
-    if (typeof value !== "string" ||
-        value.length === 0 ||
-        value.trim() !== value ||
-        !value.isWellFormed() ||
-        value.normalize("NFC") !== value ||
-        CONTROL_EXCEPT_LF_PATTERN.test(value) ||
-        Array.from(value).length > maximumCodePoints) {
+    if (!isCanonicalHumanText(value, maximumCodePoints))
         fail("product-defect-remediation", path);
-    }
     return value;
 }
-const REMEDIATION_STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
 function remediationStepId(value, path) {
-    if (typeof value !== "string" || !REMEDIATION_STEP_ID_PATTERN.test(value)) {
+    if (typeof value !== "string" || !TEST_STEP_ID_PATTERN.test(value)) {
         fail("product-defect-remediation", path);
     }
     return value;
@@ -224,14 +214,8 @@ function parseTargetDeliveryProductDefectRemediationContext(value, path = "$prod
     });
 }
 function summarizeRemediationText(value, maximumCodePoints) {
-    if (typeof value !== "string" ||
-        value.length === 0 ||
-        value.trim() !== value ||
-        !value.isWellFormed() ||
-        value.normalize("NFC") !== value ||
-        CONTROL_EXCEPT_LF_PATTERN.test(value)) {
+    if (!isCanonicalHumanText(value))
         fail("product-defect-remediation", "$remediationSource");
-    }
     return truncateToCodePoints(value, maximumCodePoints);
 }
 /** 把完整Authorization文本确定性压缩成Target执行所需的有界投影。 */

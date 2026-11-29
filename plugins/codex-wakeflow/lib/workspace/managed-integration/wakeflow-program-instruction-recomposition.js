@@ -1,10 +1,13 @@
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
-import { settleStagesOfDeadWriters, withWorkspaceLock } from "../../kernel/workspace-locks.js";
-import { inspectWakeflowProgramInstruction, WAKEFLOW_PROGRAM_INSTRUCTION_FILE_MODE, WakeflowProgramInstructionInspectionError, } from "./wakeflow-program-instruction-inspection.js";
-import { assertCurrentUserWakeflowProgramInstructionRoot, currentWakeflowProgramInstructionRecompositionUserId, failWakeflowProgramInstructionRecomposition as fail, mapWakeflowProgramInstructionLockError, WakeflowProgramInstructionRecompositionError, wakeflowProgramInstructionInspectionRequest, wakeflowProgramInstructionLockOptions, wakeflowProgramInstructionRecompositionRequestModel, wakeflowProgramInstructionTargetRef, } from "./wakeflow-program-instruction-recomposition-contract.js";
+import { requireCurrentUserId } from "../../foundation/node/current-user.js";
+import { settleStagesOfDeadWriters, withWorkspaceLock, } from "../../kernel/workspace-locks.js";
+import { inspectWakeflowProgramInstruction, WAKEFLOW_PROGRAM_INSTRUCTION_FILE_MODE, WakeflowProgramInstructionInspectionError, wakeflowProgramInstructionRequestModel, } from "./wakeflow-program-instruction-inspection.js";
 /**
  * Wakeflow Workspace / Managed Integration：Program Instruction 的锁内 CAS owner。
  *
@@ -14,7 +17,74 @@ import { assertCurrentUserWakeflowProgramInstructionRoot, currentWakeflowProgram
  *
  * 提交后重新读取并重推导 desired authority。只有节点、摘要、权限、envelope、Config
  * 摘要和 Matrix 摘要全部闭合才返回成功；不确定的提交原样报告。
+ *
+ * 机械准入在本模块开头：current/desired Config 请求、根目录、短锁 recipe 与有界选项。
  */
+const WAKEFLOW_PROGRAM_INSTRUCTION_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS = 10_000;
+/** Program Instruction 重组与恢复失败的稳定、脱敏错误。 */
+class WakeflowProgramInstructionRecompositionError extends ModuleError {
+    static code = "wakeflow-program-instruction-recomposition";
+}
+const fail = failWith(WakeflowProgramInstructionRecompositionError);
+/** 已类型化的重组请求换成执行用的形状；program 一致性检查的失败原样穿出。 */
+function wakeflowProgramInstructionRecompositionRequestModel(value) {
+    return wakeflowProgramInstructionRequestModel(value, undefined);
+}
+function currentWakeflowProgramInstructionRecompositionUserId() {
+    return requireCurrentUserId(() => fail("unsupported-platform", "$root"));
+}
+async function assertCurrentUserWakeflowProgramInstructionRoot(root, expectedUserId) {
+    try {
+        const node = await root.assertCurrent("$root");
+        if (node.userId !== expectedUserId) {
+            fail("root-policy", "$root");
+        }
+    }
+    catch (error) {
+        if (error instanceof WakeflowProgramInstructionRecompositionError) {
+            throw error;
+        }
+        if (error instanceof RootedDirectoryError) {
+            fail("root-scope", "$root", error);
+        }
+        throw error;
+    }
+}
+function wakeflowProgramInstructionInspectionRequest(request, signal) {
+    return Object.freeze({
+        matrix: request.matrix,
+        expectedMatrixDigest: request.expectedMatrixDigest,
+        profile: request.profile,
+        currentConfig: request.currentConfig,
+        expectedCurrentConfigDigest: request.currentConfigDigest,
+        desiredConfig: request.desiredConfig,
+        expectedDesiredConfigDigest: request.desiredConfigDigest,
+        ...(signal === undefined ? {} : { signal }),
+    });
+}
+function wakeflowProgramInstructionTargetRef(request) {
+    return request.profile.instructionFileName;
+}
+function wakeflowProgramInstructionLockOptions({ acquireTimeoutMilliseconds = WAKEFLOW_PROGRAM_INSTRUCTION_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS, retryDelayMilliseconds, signal, }) {
+    return {
+        acquireTimeoutMilliseconds,
+        ...(retryDelayMilliseconds === undefined ? {} : { retryDelayMilliseconds }),
+        ...(signal === undefined ? {} : { signal }),
+    };
+}
+/** 程序指令重组锁（ADR-0033）的失败：已经提交之后的任何失败都是提交结果不确定。 */
+function mapWakeflowProgramInstructionLockError(error, committed) {
+    if (committed) {
+        fail("commit-uncertain", "$resourcePath", error);
+    }
+    if (error.reason === "input") {
+        fail("input", error.path, error);
+    }
+    if (error.reason === "timeout") {
+        fail("lock-timeout", "$lock", error);
+    }
+    fail("lock-unsafe", "$lock", error);
+}
 /** 提交之前的检查失败：检查错误原样上行（读字节的模块已经翻译过）；认不出的一律是来源无效。 */
 function failInspectionBeforeCommit(error) {
     if (error instanceof OperationAbortedError ||

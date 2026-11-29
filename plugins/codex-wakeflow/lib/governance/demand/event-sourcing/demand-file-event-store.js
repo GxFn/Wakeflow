@@ -18,7 +18,7 @@ import { DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, DEMAND_EVENT_SOURCING_ROOT_REF
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
 import { assertPreparedDemandEventStreamCommit, computeDemandEventStreamCommitDigest, DemandEventStreamCommitError, renderDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
 import { assertDemandFileEventStoreDirectory, assertDemandFileEventStoreFile, DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMIT_BYTES, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, DEMAND_FILE_EVENT_STORE_MAXIMUM_TOTAL_BYTES, DemandFileEventStoreError, failDemandFileEventStore as fail, sameDemandEventStreamCommit, } from "./demand-file-event-store-contract.js";
-import { assertDemandFileEventAppendAdmissionAgainstPrefix, readAllDemandFileEventCommits, readDemandFileEventCommit, readDemandFileEventCommitAt, readDemandFileEventCommitOrNull, readDemandFileEventCommitsAfter, readDemandFileEventDirectory, } from "./demand-file-event-store-reader.js";
+import { assertDemandFileEventAppendAdmissionAgainstPrefix, readAllDemandFileEventCommits, readDemandFileEventCommit, readDemandFileEventCommitAt, readDemandFileEventCommitOrNull, readDemandFileEventCommitsAfter, readDemandFileEventCommitsLinkedAfter, readDemandFileEventDirectory, } from "./demand-file-event-store-reader.js";
 /** 索引保留的最新检查点数量；更早的索引文件在刷新后退休，每隔一段做一次清扫兜底。 */
 const STREAM_INDEX_RETENTION = 2;
 const STREAM_INDEX_SWEEP_INTERVAL = 16;
@@ -137,6 +137,11 @@ export class DemandFileEventStore {
     async readCommitsAfter(cursor, options) {
         const { signal } = options ?? {};
         return readDemandFileEventCommitsAfter(this.#root, cursor, signal);
+    }
+    /** 读接在一条提交后面的尾部，不读那条提交本身；第一条不以它为前序即 `stream-invalid`。 */
+    async readCommitsLinkedAfter(link, options) {
+        const { signal } = options ?? {};
+        return readDemandFileEventCommitsLinkedAfter(this.#root, link, signal);
     }
     async readCommitAt(sequence, options) {
         const { signal } = options ?? {};
@@ -297,10 +302,6 @@ export class DemandFileEventStore {
             if (candidate.ownerState !== "inactive")
                 fail("candidate-busy", `$candidates/${index}`);
         }
-        let committedResidueCount = 0;
-        let durabilitySettledCommitCount = 0;
-        let rolledBackCount = 0;
-        let loserCount = 0;
         for (const [index, { address, entry }] of candidates.entries()) {
             const target = await readDemandFileEventCommitOrNull(this.#root, demandEventStreamCommitRef(address.commitSequence), signal, [1n, 2n]);
             let candidate;
@@ -312,7 +313,6 @@ export class DemandFileEventStore {
                     error.reason === "stream-invalid" &&
                     entry.node.linkCount === 1n) {
                     await this.#retireCandidate(entry.resourcePath, entry.node, signal);
-                    rolledBackCount += 1;
                     continue;
                 }
                 throw error;
@@ -326,7 +326,6 @@ export class DemandFileEventStore {
                     fail("commit-uncertain", `$candidates/${index}`);
                 }
                 await this.#retireCandidate(entry.resourcePath, entry.node, signal);
-                rolledBackCount += 1;
                 continue;
             }
             const sameCommit = sameDemandEventStreamCommit(target.commit, candidate.commit);
@@ -337,21 +336,10 @@ export class DemandFileEventStore {
             }
             if (sameCommit) {
                 await this.#settleCommitTarget(demandEventStreamCommitRef(address.commitSequence), target.node, signal);
-                durabilitySettledCommitCount += 1;
-                committedResidueCount += 1;
-            }
-            else {
-                loserCount += 1;
             }
             await this.#retireCandidate(entry.resourcePath, entry.node, signal);
         }
-        return Object.freeze({
-            retiredCount: candidates.length,
-            committedResidueCount,
-            durabilitySettledCommitCount,
-            rolledBackCount,
-            loserCount,
-        });
+        return Object.freeze({ retiredCount: candidates.length });
     }
     /** 在固定 `commitSequence` 槽位持久追加一条已经通过语义验证的提交记录。 */
     async append(preparedValue, options) {
@@ -379,7 +367,6 @@ export class DemandFileEventStore {
                 disposition: "idempotent",
                 commitSequence: commit.commitSequence,
                 streamRevision: commit.lastStreamRevision,
-                commitDigest: computeDemandEventStreamCommitDigest(commit),
             });
         }
         const admittedIndex = await this.#admitAppend(preparedValue, commit, signal);
@@ -456,7 +443,6 @@ export class DemandFileEventStore {
                 disposition,
                 commitSequence: commit.commitSequence,
                 streamRevision: commit.lastStreamRevision,
-                commitDigest: computeDemandEventStreamCommitDigest(commit),
             });
         }
         finally {
@@ -464,4 +450,3 @@ export class DemandFileEventStore {
         }
     }
 }
-export { DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, DemandFileEventStoreError, } from "./demand-file-event-store-contract.js";

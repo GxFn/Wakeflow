@@ -2,8 +2,7 @@ import { computeCanonicalJsonSha256Digest } from "../crypto/canonical-json-sha25
 import { parseSha256Digest, Sha256Error } from "../crypto/sha256.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../data/passive-own-data.js";
 import { failWith, ModuleError } from "../error/module-error.js";
-import { joinDirectoryTreeCandidatePath } from "../filesystem/directory-tree-candidate-plan.js";
-import { DurableDirectoryTreeCandidateError, parseDirectoryTreeCandidatePlan, planDirectoryTreeCandidateFromFileDescriptors, } from "../filesystem/durable-directory-tree-candidate.js";
+import { DurableDirectoryTreeCandidateError, joinDirectoryTreeCandidatePath, parseDirectoryTreeCandidatePlan, planDirectoryTreeCandidateFromFileDescriptors, } from "../filesystem/directory-tree-candidate-plan.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../filesystem/portable-resource-path.js";
 import { LOADED_ARTIFACT_TREE_IDENTITY_LIMITS, LoadedArtifactTreeIdentityError, validateLoadedArtifactTreeManifest, } from "./loaded-artifact-tree-identity.js";
 /**

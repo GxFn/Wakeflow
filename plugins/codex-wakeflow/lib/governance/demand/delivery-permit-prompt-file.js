@@ -8,7 +8,8 @@
  * 同字节不动，缺失创建，不同则替换；它随 Demand 根一起归档，不是第二份状态权威——权威仍是
  * 事件流里的信封与回调记录。
  */
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFileOrNull, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
@@ -17,7 +18,7 @@ import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { failIo } from "../../kernel/error.js";
 import { DELIVERY_PROMPT_MAXIMUM_CHARACTERS } from "../../kernel/prompt-digest.js";
 import { demandPermitPromptKindRootRef, demandPermitPromptRef, } from "./event-sourcing/demand-event-sourcing-paths.js";
-import { DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, } from "./event-sourcing/demand-file-event-store.js";
+import { DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE, DEMAND_FILE_EVENT_STORE_FILE_MODE, } from "./event-sourcing/demand-file-event-store-contract.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 /** prompt 以字符计数上限，UTF-8 最多四字节一字符。 */
 const MAXIMUM_PERMIT_PROMPT_BYTES = parseByteCount(DELIVERY_PROMPT_MAXIMUM_CHARACTERS * 4, "$permit.maximumBytes");

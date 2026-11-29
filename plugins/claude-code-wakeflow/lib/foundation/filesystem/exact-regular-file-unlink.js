@@ -94,17 +94,16 @@ function closeSource(source) {
 async function observeSettlement(parent, retiredNode, settlement) {
     const current = await inspectParentTarget(parent);
     if (current === null)
-        return false;
+        return;
+    // replacement-allowed 只接纳不同 dev/ino 的 successor；它不证明 successor 内容。
     if (settlement === "absent" || sameFileNodeIdentity(current, retiredNode)) {
         fail("commit-uncertain", "$resourcePath");
     }
-    // replacement-allowed 只接纳不同 dev/ino 的 successor；它不证明 successor 内容。
-    return true;
 }
 /**
  * 耐久删除仍与指定冻结节点一致的普通文件路径名。
  *
- * 成功 receipt 始终证明原 inode linkCount-1。默认 settlement 还证明 pathname
+ * 成功返回始终证明原 inode linkCount-1。默认 settlement 还证明 pathname
  * absent；replacement-allowed 则只证明若原名已有 successor，它与原 inode 身份不同。
  * 调用方仍须使用领域锁和恢复意图解释后继资源，不能把该策略当作普通资源的通用宽松删除。
  */
@@ -114,7 +113,7 @@ export async function unlinkRegularFileExactly(root, resourcePath, options) {
     const parent = await openResourceParent(root, resourcePath);
     let source;
     let primaryError;
-    let result;
+    let committed = false;
     try {
         source = await openExactSource(root, resourcePath, expectedNode);
         if (source.resourceAbsolutePath !== parent.resourceAbsolutePath) {
@@ -134,25 +133,19 @@ export async function unlinkRegularFileExactly(root, resourcePath, options) {
         }
         const nodeBefore = source.initialNodeSnapshot;
         const remainingLinkCount = nodeBefore.linkCount - 1n;
-        let replacementObserved = await observeSettlement(parent, nodeBefore, settlement);
+        await observeSettlement(parent, nodeBefore, settlement);
         const afterUnlink = await inspectCommittedSource(source);
         if (!sameFileAfterLinkChange(nodeBefore, afterUnlink, remainingLinkCount)) {
             fail("commit-uncertain", "$resourcePath");
         }
         if (durability === "fsync")
             await syncParent(parent);
-        replacementObserved =
-            (await observeSettlement(parent, nodeBefore, settlement)) || replacementObserved;
+        await observeSettlement(parent, nodeBefore, settlement);
         const settled = await inspectCommittedSource(source);
         if (!sameFileNodeSnapshot(afterUnlink, settled)) {
             fail("commit-uncertain", "$resourcePath");
         }
-        result = Object.freeze({
-            resourcePath,
-            nodeBefore,
-            nodeAfterUnlink: settled,
-            replacementObserved,
-        });
+        committed = true;
     }
     catch (error) {
         primaryError = error;
@@ -169,8 +162,6 @@ export async function unlinkRegularFileExactly(root, resourcePath, options) {
     }
     if (primaryError !== undefined)
         throw primaryError;
-    if (result === undefined) {
+    if (!committed)
         fail("commit-uncertain", "$resourcePath");
-    }
-    return result;
 }

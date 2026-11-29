@@ -10,8 +10,8 @@ import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import { computeDemandAggregateStateDigest, } from "../model/demand-aggregate-state.js";
-import { parseDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
+import { computeDemandAggregateStateDigest } from "../model/demand-aggregate-state-wire.js";
+import { createDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
 import { evolveDemandEventSourcingState } from "./demand-event-sourcing-decider.js";
 import { assertSupportedDemandEventSourcingStateModelVersion } from "./demand-event-sourcing-state-version.js";
 import { computeDemandEventSourcingStoredEventDigest, createDemandEventSourcingStoredEvent, parseDemandEventSourcingStoredEvent, } from "./demand-event-sourcing-stored-event.js";
@@ -229,7 +229,7 @@ export function applyDemandEventStreamCommit(current, commit) {
     if (state === null || lastEvent === undefined)
         fail("transition", "$/events");
     const lastCommitDigest = computeDemandEventStreamCommitDigest(commit);
-    return parseDemandEventSourcingAggregate({
+    return createDemandEventSourcingAggregate({
         demandId: commit.demandId,
         commitSequence: commit.commitSequence,
         streamRevision: commit.lastStreamRevision,

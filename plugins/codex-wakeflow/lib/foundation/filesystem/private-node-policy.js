@@ -6,8 +6,8 @@ import { ownedByAnotherUser } from "../node/current-user.js";
  * 满足这条策略；不满足时用哪个错误、哪条路径失败，仍由调用方用自己的错误类说。属主按
  * `ownedByAnotherUser` 的口径核对：平台不提供 `geteuid` 时不核对。
  */
-const PRIVATE_FILE_MODE = 0o600;
-const PRIVATE_DIRECTORY_MODE = 0o700;
+export const PRIVATE_FILE_MODE = 0o600;
+export const PRIVATE_DIRECTORY_MODE = 0o700;
 const SINGLE_LINK = Object.freeze([1n]);
 /** 普通文件、0600、当前用户拥有，链接数在 `allowedLinkCounts` 之内（默认恰好为 1）。 */
 export function isPrivateFile(node, allowedLinkCounts = SINGLE_LINK) {

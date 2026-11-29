@@ -1,7 +1,7 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createUuidV4, parseUuidV4, prefixUuidV4, UuidV4Error, } from "../../foundation/identity/uuid-v4.js";
+// biome-ignore-start lint/style/noExportedImports: 手写 src 里唯一的转出口——生成的标识种类表只经本模块对外（没有别的模块读那份生成文件，foundation 也不得读 contracts/generated/identity），本模块不另存第二份清单。
 import { WAKEFLOW_DURABLE_ID_KINDS, } from "../generated/identity/wakeflow-durable-id-kind.generated.js";
-/** 对外转交 Schema 派生词汇；本模块不保存第二份类别清单。 */
 export { WAKEFLOW_DURABLE_ID_KINDS };
 const WAKEFLOW_DURABLE_ID_KIND_SET = new Set(WAKEFLOW_DURABLE_ID_KINDS);
 /**

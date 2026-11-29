@@ -1,15 +1,15 @@
-import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
-import { fail } from "../../kernel/error.js";
-import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
-/** 只有等到超时值得重试；锁文件不安全、卷不支持或重入，重试也不会变好（§13.161 F6）。 */
+import { fail, failLockUnavailable } from "../../kernel/error.js";
+import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
+/**
+ * 只有等到超时值得重试；锁文件不安全、卷不支持或重入，重试也不会变好（§13.161 F6），由内核的锁出口分类
+ * （L24）。只翻译取锁时的失败：临界区里别的锁的同类错误原样穿过。
+ */
 function mapLockError(error) {
-    if (!(error instanceof KernelFileLockError))
-        throw error;
-    fail("concurrency-conflict", `pod-lock-${error.reason}`, "$pod", {
-        cause: error,
-        retryable: error.reason === "timeout",
-    });
+    if (error.reason === "timeout") {
+        fail("concurrency-conflict", "pod-lock", "$pod", { cause: error, retryable: true });
+    }
+    failLockUnavailable("pod-lock", "$pod", error);
 }
 /**
  * pod 占用与关闭的短临界区；不持有宿主/Agent 等待，不保存业务权威。全部 pod 共用一把锁（ADR-0033
@@ -18,13 +18,8 @@ function mapLockError(error) {
  */
 export async function withPodMutation(root, operation, signal) {
     throwIfAborted(signal);
-    try {
-        return await withWorkspaceLock(root, "pod-mutation", operation, {
-            acquireTimeoutMilliseconds: 10_000,
-            ...(signal === undefined ? {} : { signal }),
-        });
-    }
-    catch (error) {
-        mapLockError(error);
-    }
+    return withWorkspaceLockOrRefuse(root, "pod-mutation", operation, mapLockError, {
+        acquireTimeoutMilliseconds: 10_000,
+        ...(signal === undefined ? {} : { signal }),
+    });
 }

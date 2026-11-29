@@ -1,11 +1,12 @@
 import { DeterministicJsonDocumentError } from "../../foundation/data/deterministic-json-document.js";
 import { readDeterministicJsonFileOrNull, } from "../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { fail, failIo } from "../../kernel/error.js";
+import { failIo } from "../../kernel/error.js";
 /**
  * Wakeflow Workspace / Window Runtime：窗口运行投影文档的落盘与零写检查。
  *
@@ -36,7 +37,7 @@ export async function inspectWakeflowWindowRuntimeProjectionDocument(root, targe
     catch (error) {
         if (error instanceof StableFileReadError &&
             (error.reason === "root-scope" || error.reason === "input"))
-            failIo("projection-read", "$projection", error);
+            failIo("window-projection-read", "$projection", error);
         if (error instanceof StableFileReadError ||
             error instanceof StrictTextFileError ||
             error instanceof DeterministicJsonDocumentError) {
@@ -75,11 +76,10 @@ export async function publishWakeflowWindowRuntimeProjectionDocument(root, targe
         });
     }
     catch (error) {
-        if (error instanceof StableFileReadError)
-            failIo("projection-read", "$projection", error);
-        if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
-            fail("io-failure", "projection-read-unsafe", "$projection", { cause: error });
-        }
+        if (error instanceof StableFileReadError ||
+            error instanceof StrictTextFileError ||
+            error instanceof DeterministicJsonDocumentError)
+            failIo("window-projection-read", "$projection", error);
         throw error;
     }
     const bytes = encodeUtf8(target.document, "$projection");
@@ -103,7 +103,7 @@ export async function publishWakeflowWindowRuntimeProjectionDocument(root, targe
     }
     catch (error) {
         if (error instanceof DurableAtomicFileWriteError)
-            failIo("projection-write", "$projection", error);
+            failIo("window-projection-write", "$projection", error);
         throw error;
     }
     return Object.freeze({

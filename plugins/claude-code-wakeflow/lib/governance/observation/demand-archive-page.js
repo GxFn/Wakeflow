@@ -1,5 +1,6 @@
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
+import { isControlCodePoint } from "../../foundation/text/canonical-text.js";
 import { implementationReportAnchorResults, implementationReportOutsideInstructions, } from "../result/implementation-target-result-report.js";
 import { parseTargetResultOutsideInstructions, } from "../result/target-result-outside-instructions.js";
 import { parseTargetSessionPromptObservation, } from "../result/target-session-prompts.js";
@@ -252,12 +253,6 @@ export const DEMAND_ARCHIVE_PAGE_COMPACT_LIMITS = Object.freeze({
     list: 6,
     targets: 24,
 });
-function isControlCodePoint(codePoint) {
-    return (codePoint < 0x20 ||
-        (codePoint >= 0x7f && codePoint <= 0x9f) ||
-        codePoint === 0x2028 ||
-        codePoint === 0x2029);
-}
 /**
  * 一行安全的文字：控制字符换成空格、空白压成一个、按码点截断，再转义 Markdown 与 HTML 的结构字符——
  * 来自 Agent 的文字因此开不出标签、注释、链接、标题、代码段或表格列。

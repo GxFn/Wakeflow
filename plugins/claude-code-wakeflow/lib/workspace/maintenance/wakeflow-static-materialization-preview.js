@@ -7,7 +7,8 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { LEDGER_AUTHORITY_LAYOUT_DIGEST } from "../../governance/ledger/ledger-authority-layout.js";
-import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { WakeflowError } from "../../kernel/error.js";
 import { REQUIREMENT_BOARD_ROOT_REF } from "../../kernel/layout.js";
 import { REQUIREMENT_BOARD_INITIALIZATION_AUTHORITY_DIGEST } from "../../governance/ledger/requirement-board.js";
@@ -780,7 +781,9 @@ function planFreshActiveWorkspaceProjection(request, desired, blockers, steps) {
         authorityDigest = renderWakeflowFreshActiveProjection(desired).authorityDigest;
     }
     catch (error) {
-        if (error instanceof WakeflowError) {
+        // 投影渲染时自己的拒绝只有一种：页面超过容量（`projection-bytes`，活动投影的 `file`）。这是工作区的事实，
+        // 报成这扇面的阻塞项；别的错误不是投影的，照常穿出（L23：阻塞项记号的集合因此是封闭的）。
+        if (error instanceof WakeflowError && error.reason === "projection-bytes") {
             addBlocker(blockers, `active-workspace-projection-${error.reason}`);
             return;
         }

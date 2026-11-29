@@ -1,7 +1,8 @@
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { sameFileNodeIdentity, } from "../../foundation/filesystem/file-node-snapshot.js";
 import { splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
@@ -193,8 +194,9 @@ async function createMissingProjections(root, authority, current, signal) {
             if (error instanceof DurableAtomicFileWriteError) {
                 if (error.reason === "capacity")
                     fail("capacity", "$projectionWrite", error);
-                if (error.reason === "root-scope")
+                if (error.reason === "root-scope" || error.reason === "parent-changed") {
                     fail("root-scope", "$root", error);
+                }
                 if (error.commitUncertain || error.reason === "stage-recovery-required") {
                     fail("recovery-required", "$projectionWrite", error);
                 }
@@ -291,7 +293,6 @@ export async function publishFreshWakeflowWindowRuntime(rootValue, config, profi
         authorityDigest: authority.authorityDigest,
         projectionSetDigest: authority.projectionSet.projectionSetDigest,
         createdDirectoryCount,
-        createdProjectionCount,
         observationDigest: computeCanonicalJsonSha256Digest(observationBasis),
     });
 }

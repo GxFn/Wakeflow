@@ -1,3 +1,5 @@
+import { parseWakeflowDurableIdOfKindOrNull } from "../contracts/identity/wakeflow-durable-id.js";
+import { isSha256Digest } from "../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../foundation/data/json-value.js";
 import { parsePortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../foundation/filesystem/stable-directory-read.js";
@@ -5,7 +7,7 @@ import { readStableFile, StableFileReadError } from "../foundation/filesystem/st
 import { OperationAbortedError } from "../foundation/node/abort-signal.js";
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
 import { decodeUtf8 } from "../foundation/text/utf8.js";
-import { fail } from "./error.js";
+import { fail, failIo } from "./error.js";
 import { hostHelperObservationsRootRef } from "./layout.js";
 /** 助手一次观察的上限：16 个 pane 的两份清单加 git worktree 原文远小于它。 */
 const OBSERVATION_FILE_MAXIMUM_BYTES = parseByteCount(256 * 1024, "$observationFile.maximumBytes");
@@ -16,6 +18,22 @@ export function isHelperObservationFileReference(value) {
         value !== null &&
         typeof value.file === "string" &&
         typeof value.digest === "string");
+}
+/** 名字下不是助手写的那种文件：符号链接、不是普通文件，或超过一次观察的上限。 */
+const FOREIGN_FILE_REASONS = new Set(["symlink", "not-file", "too-large"]);
+/**
+ * 按调用方的下一步分开（L24）：文件不在是 `not-found`（照助手打印的引用原样传）；不是助手写的那种文件是
+ * `precondition-failed`（重跑助手）；读不了是 `io-failure`，读的时候一直在变是可重试的 `read-changed`
+ * （两者经 `failIo`）。原因都是 `observation-file`，读取的原因在 `causeReason`。
+ */
+function failObservationFileRead(error, path) {
+    if (error.reason === "not-found") {
+        fail("not-found", "observation-file", path, { cause: error });
+    }
+    if (FOREIGN_FILE_REASONS.has(error.reason)) {
+        fail("precondition-failed", "observation-file", path, { cause: error });
+    }
+    failIo("observation-file", path, error);
 }
 /** 读回一份观察文件的 JSON 内容；`path` 是请求里那个引用成员的路径，拒绝时点名它。 */
 export async function readHelperObservationFile(root, hostId, reference, path, signal) {
@@ -32,11 +50,8 @@ export async function readHelperObservationFile(root, hostId, reference, path, s
         });
     }
     catch (error) {
-        if (error instanceof StableFileReadError) {
-            fail("precondition-failed", `observation-file-${error.reason}`, `${path}.file`, {
-                cause: error,
-            });
-        }
+        if (error instanceof StableFileReadError)
+            failObservationFileRead(error, `${path}.file`);
         throw error;
     }
     if (read.digest !== reference.digest) {
@@ -53,18 +68,15 @@ const NUDGE_FILE_NAME_PATTERN = /^[0-9A-Za-z]{1,32}-nudge-[0-9a-f-]{36}\.json$/u
 const NUDGE_FILE_MAXIMUM_BYTES = parseByteCount(4 * 1024, "$nudgeFile.maximumBytes");
 const NUDGE_DIRECTORY_MAXIMUM_ENTRIES = 4096;
 const NUDGE_RECORDS_MAXIMUM = 256;
-const NUDGE_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u;
-const NUDGE_WINDOW_PATTERN = /^window_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 function nudgeRecordOf(value) {
     if (typeof value !== "object" || value === null || Array.isArray(value))
         return null;
     const record = value;
-    const { windowId, textDigest, sentAt } = record;
+    const { textDigest, sentAt } = record;
     if (record.kind !== "WakeflowWindowNudge")
         return null;
-    if (typeof windowId !== "string" || !NUDGE_WINDOW_PATTERN.test(windowId))
-        return null;
-    if (typeof textDigest !== "string" || !NUDGE_DIGEST_PATTERN.test(textDigest))
+    const windowId = parseWakeflowDurableIdOfKindOrNull(record.windowId, "window");
+    if (windowId === null || !isSha256Digest(textDigest))
         return null;
     if (typeof sentAt !== "string" || Number.isNaN(Date.parse(sentAt)))
         return null;

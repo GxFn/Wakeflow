@@ -7,6 +7,7 @@ import { RootedDirectoryError, } from "../../../foundation/filesystem/rooted-dir
 import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../../foundation/filesystem/stable-directory-read.js";
 import { readStableFileDigest, StableFileReadError, } from "../../../foundation/filesystem/stable-file-read.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
+import { signalOptions } from "../../../foundation/node/abort-signal.js";
 import { ownedByAnotherUser } from "../../../foundation/node/current-user.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../../tasking/task-package-projection-paths.js";
 import { DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, } from "./demand-event-sourcing-paths.js";
@@ -110,9 +111,6 @@ const fail = failWith(DemandStageResidueError);
 /** 暂存目录或其中一个资源在 Demand 根里的位置。 */
 function residuePath(ref) {
     return `$demandRoot/${ref}`;
-}
-function signalOptions(signal) {
-    return signal === undefined ? {} : { signal };
 }
 /** 目录的条目；目录不在是空。 */
 async function entriesOf(root, directory, signal) {

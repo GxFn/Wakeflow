@@ -1,8 +1,9 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { joinDirectoryTreeCandidatePath } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableDirectoryTreeCandidateError, joinDirectoryTreeCandidatePath, } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../../foundation/filesystem/durable-directory-materialization.js";
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "../../foundation/filesystem/directory-tree-candidate-inspection.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { isPrivateDirectory } from "../../foundation/filesystem/private-node-policy.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
@@ -140,7 +141,7 @@ function assertOnlyManifestMissing(progress) {
 function mapManifestWriteError(error) {
     if (error.reason === "capacity")
         fail("capacity", "$manifest", error);
-    if (error.reason === "root-scope") {
+    if (error.reason === "root-scope" || error.reason === "parent-changed") {
         fail("destination-root-scope", "$demandRoot", error);
     }
     if (error.commitUncertain || error.reason === "stage-recovery-required") {
@@ -156,13 +157,12 @@ async function publishManifest(demandRoot, transaction, plan, signal) {
             mode: MANAGED_EVIDENCE_RECORD_FILE_MODE,
             ...(signal === undefined ? {} : { signal }),
         });
-        return "created";
     }
     catch (error) {
         if (error instanceof DurableAtomicFileWriteError && error.reason === "target-exists") {
             // 同一journal并发winner可能已经发布Manifest；完整stage复验决定能否接纳。
             await inspectComplete(demandRoot, plan, undefined);
-            return "existing";
+            return;
         }
         if (error instanceof DurableAtomicFileWriteError) {
             mapManifestWriteError(error);
@@ -183,18 +183,13 @@ export async function materializeManagedEvidencePublicationStage(sourceRootValue
     let progress = await inspectProgress(demandRootValue, plan, options.signal);
     if (progress.status === "complete") {
         await loadExactJournal(demandRootValue, transaction, options.signal, stored.source.node);
-        return Object.freeze({
-            transactionDigest: stored.transactionDigest,
-            candidate: await inspectComplete(demandRootValue, plan, options.signal),
-            copiedPayloadFiles: Object.freeze([]),
-            manifestPublication: "existing",
-        });
+        await inspectComplete(demandRootValue, plan, options.signal);
+        return;
     }
     assertManifestIsLast(progress);
-    let copiedPayloadFiles = Object.freeze([]);
     if (!onlyManifestMissing(progress)) {
         try {
-            copiedPayloadFiles = await materializeManagedEvidencePublicationPayload(sourceRootValue, demandRootValue, transaction, plan, progress, options.signal === undefined ? undefined : { signal: options.signal });
+            await materializeManagedEvidencePublicationPayload(sourceRootValue, demandRootValue, transaction, plan, progress, options.signal === undefined ? undefined : { signal: options.signal });
         }
         catch (error) {
             if (error instanceof ManagedEvidencePublicationPayloadMaterializationError) {
@@ -206,11 +201,10 @@ export async function materializeManagedEvidencePublicationStage(sourceRootValue
     }
     assertOnlyManifestMissing(progress);
     await loadExactJournal(demandRootValue, transaction, options.signal, stored.source.node);
-    const manifestPublication = await publishManifest(demandRootValue, transaction, plan, options.signal);
+    await publishManifest(demandRootValue, transaction, plan, options.signal);
     // Manifest提交后忽略取消，必须完成stage与journal readback或报告恢复需求。
-    let candidate;
     try {
-        candidate = await inspectComplete(demandRootValue, plan, undefined);
+        await inspectComplete(demandRootValue, plan, undefined);
         await loadExactJournal(demandRootValue, transaction, undefined, stored.source.node);
     }
     catch (error) {
@@ -219,10 +213,4 @@ export async function materializeManagedEvidencePublicationStage(sourceRootValue
             fail("recovery-required", "$stage", error);
         throw error;
     }
-    return Object.freeze({
-        transactionDigest: stored.transactionDigest,
-        candidate,
-        copiedPayloadFiles,
-        manifestPublication,
-    });
 }

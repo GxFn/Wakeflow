@@ -4,9 +4,8 @@ import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { assertWakeflowHostMaintenanceContributionCapability, WakeflowHostMaintenanceCapabilityError, } from "./wakeflow-host-maintenance-capability.js";
 import { parseWakeflowHostMaintenanceContribution, WakeflowHostMaintenanceContributionError, } from "./wakeflow-host-maintenance-contribution.js";
 import { createWakeflowMaintenanceExecutionPlan, } from "./wakeflow-maintenance-execution-plan.js";
-import { WakeflowMaintenanceGateError, } from "./wakeflow-maintenance-gate.js";
 import { previewWakeflowStaticMaterialization } from "./wakeflow-static-materialization-preview.js";
-import { isWakeflowDetachAction, WakeflowStaticMaterializationPreviewError, } from "./wakeflow-static-materialization-preview-contract.js";
+import { isWakeflowDetachAction, } from "./wakeflow-static-materialization-preview-contract.js";
 /** 聚合维护 preview 失败的稳定、脱敏错误。 */
 export class WakeflowMaintenanceExecutionPreviewError extends ModuleError {
     static code = "wakeflow-maintenance-execution-preview";
@@ -51,18 +50,10 @@ async function resolveSnapshotConfig(root, request, expectedDigest) {
  */
 export async function previewWakeflowMaintenanceExecution(root, request, capability, gateContext) {
     throwIfAborted(request.signal);
-    let sharedPreview;
-    try {
-        sharedPreview = await previewWakeflowStaticMaterialization(root, request, gateContext === undefined ? {} : { gateContext });
-    }
-    catch (error) {
-        // 门内重推时门上下文已失效也是共享预览失败（只有聚合事务带门上下文来）。
-        if (error instanceof WakeflowStaticMaterializationPreviewError ||
-            error instanceof WakeflowMaintenanceGateError) {
-            fail("shared-preview", error.path, error);
-        }
-        throw error;
-    }
+    // 共享预览的失败（`WakeflowStaticMaterializationPreviewError`，门内重推时门上下文失效的
+    // `WakeflowMaintenanceGateError`）原样穿出：根的问题、读失败与门各有自己的公开回答，由调用方按类映射
+    // （L23；此前一律包成 `shared-preview`）。
+    const sharedPreview = await previewWakeflowStaticMaterialization(root, request, gateContext === undefined ? {} : { gateContext });
     let hostConfig = request.desiredConfig;
     if (capability !== undefined) {
         hostConfig = await resolveHostConfig(root, request, sharedPreview);

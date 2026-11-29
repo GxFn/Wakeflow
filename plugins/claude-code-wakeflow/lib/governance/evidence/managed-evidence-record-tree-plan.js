@@ -1,14 +1,12 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { LOADED_ARTIFACT_TREE_IDENTITY_LIMITS } from "../../foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest, parseSha256Digest, } from "../../foundation/crypto/sha256.js";
-import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
+import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { DurableDirectoryTreeCandidateError, parseDirectoryTreeCandidatePlan, planDirectoryTreeCandidateFromFileDescriptors, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+import { DurableDirectoryTreeCandidateError, planDirectoryTreeCandidateFromFileDescriptors, } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { parseManagedEvidenceManifest, renderManagedEvidenceManifest, } from "./managed-evidence-manifest.js";
+import { renderManagedEvidenceManifest, } from "./managed-evidence-manifest.js";
 import { MANAGED_EVIDENCE_MANIFEST_FILE_NAME, MANAGED_EVIDENCE_PAYLOAD_DIRECTORY_NAME, managedEvidencePublicationStageRef, managedEvidenceRecordRootRef, } from "./managed-evidence-resource-paths.js";
 /**
  * Wakeflow Governance / Evidence：完整final record tree的纯清单计划。
@@ -31,17 +29,6 @@ class ManagedEvidenceRecordTreePlanError extends ModuleError {
     static code = "wakeflow-managed-evidence-record-tree-plan";
 }
 const fail = failWith(ManagedEvidenceRecordTreePlanError);
-const PLAN_FIELDS = Object.freeze([
-    "artifactKind",
-    "candidateRootPath",
-    "destinationRootPath",
-    "directoryPlan",
-    "evidenceId",
-    "manifest",
-    "manifestDocumentDigest",
-    "planDigest",
-    "schemaVersion",
-]);
 const RECORD_CAPACITY = Object.freeze({
     maximumDepth: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxDepth,
     maximumEntries: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxEntries,
@@ -49,32 +36,6 @@ const RECORD_CAPACITY = Object.freeze({
     maximumFiles: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxFiles,
     maximumTotalBytes: LOADED_ARTIFACT_TREE_IDENTITY_LIMITS.maxTotalBytes,
 });
-/**
- * 字段集合不对报本模块的 `input`；普通记录、Manifest、身份、路径与摘要的解析错误原样上抛，带着同一个
- * 位置——三个调用方（记录读取器、事务、证据出口）都把计划里的任何失败报成自己的一个原因。
- */
-function exactRecord(value) {
-    const record = parsePlainRecord(value, "$plan");
-    const actual = Object.keys(record).sort();
-    const expected = [...PLAN_FIELDS].sort();
-    if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
-        fail("input", "$plan");
-    }
-    return record;
-}
-function parseDirectoryPlan(value) {
-    try {
-        return parseDirectoryTreeCandidatePlan(value, RECORD_CAPACITY);
-    }
-    catch (error) {
-        if (error instanceof DurableDirectoryTreeCandidateError) {
-            if (error.reason === "capacity")
-                fail("capacity", "$/directoryPlan", error);
-            fail("plan", "$/directoryPlan", error);
-        }
-        throw error;
-    }
-}
 function payloadPath(ref) {
     return parsePortableResourcePath(`${MANAGED_EVIDENCE_PAYLOAD_DIRECTORY_NAME}/${ref}`);
 }
@@ -124,42 +85,13 @@ function buildBasis(manifest) {
         directoryPlan,
     });
 }
-/** 严格重验Manifest文档、payload映射、stage/final路径和完整计划摘要。 */
-export function parseManagedEvidenceRecordTreePlan(value) {
-    const record = exactRecord(value);
-    if (record.artifactKind !== MANAGED_EVIDENCE_RECORD_TREE_PLAN_KIND ||
-        record.schemaVersion !== MANAGED_EVIDENCE_RECORD_TREE_PLAN_VERSION) {
-        fail("input", "$plan");
-    }
-    const manifest = parseManagedEvidenceManifest(record.manifest);
-    const evidenceId = parseWakeflowDurableIdOfKind(record.evidenceId, "evidence", "$/evidenceId");
-    const manifestDocumentDigest = parseSha256Digest(record.manifestDocumentDigest, "$/manifestDocumentDigest");
-    const candidateRootPath = parsePortableResourcePath(record.candidateRootPath, "$/candidateRootPath");
-    const destinationRootPath = parsePortableResourcePath(record.destinationRootPath, "$/destinationRootPath");
-    const directoryPlan = parseDirectoryPlan(record.directoryPlan);
-    const planDigest = parseSha256Digest(record.planDigest, "$/planDigest");
-    const expected = buildBasis(manifest);
-    if (evidenceId !== expected.evidenceId ||
-        manifestDocumentDigest !== expected.manifestDocumentDigest ||
-        candidateRootPath !== expected.candidateRootPath ||
-        destinationRootPath !== expected.destinationRootPath ||
-        computeCanonicalJsonSha256Digest(directoryPlan) !==
-            computeCanonicalJsonSha256Digest(expected.directoryPlan)) {
-        fail("plan", "$plan");
-    }
-    const basis = Object.freeze({
-        ...expected,
-        directoryPlan,
-    });
-    if (planDigest !== computeCanonicalJsonSha256Digest(basis, "$plan")) {
-        fail("plan", "$/planDigest");
-    }
-    return Object.freeze({ ...basis, planDigest });
-}
-/** 从完整Manifest编译一份零I/O、确定性的final record tree计划。 */
+/**
+ * 从完整Manifest编译一份零I/O、确定性的final record tree计划。Manifest 是带类型的值，目录计划由规划器
+ * 在同一份容量上限下给出；计划直接由它们合成，不再把自己刚建出的计划重新解析一遍（open-items L27）。
+ */
 export function planManagedEvidenceRecordTree(manifest) {
     const basis = buildBasis(manifest);
-    return parseManagedEvidenceRecordTreePlan({
+    return Object.freeze({
         ...basis,
         planDigest: computeCanonicalJsonSha256Digest(basis, "$plan"),
     });

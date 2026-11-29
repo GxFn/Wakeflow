@@ -121,7 +121,6 @@ export async function linkRegularFileWithoutReplacement(root, sourceResourcePath
         }
         result = Object.freeze({
             sourceResourcePath: sourcePath,
-            destinationResourcePath: destinationPath,
             sourceNode: final.sourceNode,
             destinationNode: final.destinationNode,
         });

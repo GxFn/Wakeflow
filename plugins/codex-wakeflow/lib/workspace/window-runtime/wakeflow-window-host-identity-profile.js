@@ -1,5 +1,6 @@
 import { parseDenseArray, parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { CONTROL_PATTERN } from "../../foundation/text/canonical-text.js";
 import { WAKEFLOW_HOST_IDS, } from "../../contracts/vocabulary/wakeflow-host-id.js";
 /**
  * Wakeflow Workspace / Window Runtime：宿主窗口不透明身份的静态准入画像。
@@ -25,8 +26,6 @@ const PROFILE_FIELDS = Object.freeze([
 ]);
 const HANDLE_FIELDS = Object.freeze(["kind", "value"]);
 const HANDLE_KIND_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in profile text
-const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const HOST_ID_SET = new Set(WAKEFLOW_HOST_IDS);
 function exactFields(value, fields, path) {
     const keys = Object.keys(value).sort();

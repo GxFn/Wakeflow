@@ -140,15 +140,6 @@ function assertCommitChain(commits) {
         previous = commit;
     }
 }
-function demandFileEventCursorFrom(commit) {
-    if (commit === undefined)
-        return null;
-    return Object.freeze({
-        commitSequence: commit.commitSequence,
-        streamRevision: commit.lastStreamRevision,
-        lastCommitDigest: computeDemandEventStreamCommitDigest(commit),
-    });
-}
 async function readCommitEntries(root, entries, indexOffset, signal, policy = "private") {
     const limit = pLimit(COMMIT_READ_CONCURRENCY);
     const settled = await Promise.allSettled(entries.map((entry, index) => limit(() => readDemandFileEventCommit(root, entry.resourcePath, entry.node, signal, `$commits/${indexOffset + index}`, [1n], policy))));
@@ -194,7 +185,7 @@ export async function readAllDemandFileEventCommits(root, signal, policy = "priv
         fail("stream-changed", "$commits");
     const commits = Object.freeze(loaded.map((entry) => entry.commit));
     assertCommitChain(commits);
-    return Object.freeze({ commits, cursor: demandFileEventCursorFrom(commits.at(-1)) });
+    return Object.freeze({ commits });
 }
 export async function readDemandFileEventCommitsAfter(root, cursor, signal) {
     // 尾部读取按序号逐文件探测，不枚举整个提交目录：成本只与尾部长度有关。
@@ -206,30 +197,42 @@ export async function readDemandFileEventCommitsAfter(root, cursor, signal) {
         computeDemandEventStreamCommitDigest(anchor) !== cursor.lastCommitDigest) {
         fail("stream-invalid", "$cursor");
     }
+    const tail = await readDemandFileEventCommitsLinkedAfter(root, {
+        demandId: anchor.demandId,
+        commitSequence: cursor.commitSequence,
+        streamRevision: cursor.streamRevision,
+        commitDigest: cursor.lastCommitDigest,
+    }, signal);
+    return Object.freeze({ anchorCommit: anchor, commits: tail.commits });
+}
+/**
+ * 读接在一条提交后面的尾部，不读那条提交本身（K19）：尾部的第一条必须以它为前序——同一条流、紧接的序号、
+ * 它之后的流修订、它的摘要——之后每一条接在前一条后面，接不上即 `stream-invalid`。按序号逐文件探测到第一个
+ * 空槽为止；尾部为空时一个提交文件都不读。
+ */
+export async function readDemandFileEventCommitsLinkedAfter(root, link, signal) {
     const commits = [];
-    let previous = anchor;
-    for (let sequence = cursor.commitSequence + 1; sequence <= DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS; sequence += 1) {
+    let previous = link;
+    for (let sequence = link.commitSequence + 1; sequence <= DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS; sequence += 1) {
         const loaded = await readDemandFileEventCommitOrNull(root, demandEventStreamCommitRef(parseDemandEventCommitSequence(sequence, "$tail")), signal);
         if (loaded === null)
             break;
         const commit = loaded.commit;
         if (commit.commitSequence !== sequence ||
             commit.demandId !== previous.demandId ||
-            commit.expectedStreamRevision !== previous.lastStreamRevision ||
-            commit.previousCommitDigest !== computeDemandEventStreamCommitDigest(previous)) {
+            commit.expectedStreamRevision !== previous.streamRevision ||
+            commit.previousCommitDigest !== previous.commitDigest) {
             fail("stream-invalid", `$tail/${commits.length}`);
         }
         commits.push(commit);
-        previous = commit;
+        previous = {
+            demandId: commit.demandId,
+            commitSequence: sequence,
+            streamRevision: commit.lastStreamRevision,
+            commitDigest: computeDemandEventStreamCommitDigest(commit),
+        };
     }
-    const finalCursor = demandFileEventCursorFrom(previous);
-    if (finalCursor === null)
-        fail("stream-invalid", "$commits");
-    return Object.freeze({
-        anchorCommit: anchor,
-        commits: Object.freeze(commits),
-        cursor: finalCursor,
-    });
+    return Object.freeze({ commits: Object.freeze(commits) });
 }
 export async function readDemandFileEventCommitOrNull(root, ref, signal, admittedLinkCounts = [1n]) {
     let resource;

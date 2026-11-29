@@ -1,4 +1,5 @@
 import path from "node:path";
+import { errorReasonOf } from "../../foundation/error/module-error.js";
 import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { readArchivedDemandResultReviewSnapshot, } from "../demand/demand-result-review-snapshot.js";
@@ -23,12 +24,6 @@ const NOTHING_TO_SCAN = Object.freeze({
     skipped: 0,
     unreadable: 0,
 });
-function reasonOf(error) {
-    if (typeof error !== "object" || error === null)
-        return null;
-    const reason = error.reason;
-    return typeof reason === "string" ? reason : null;
-}
 /** 新的在前；同一时刻按 demandId，保证截断确定。 */
 function newestFirst(left, right) {
     if (left.archivedAt !== right.archivedAt)
@@ -51,7 +46,7 @@ const DEFAULT_SCAN_LIMITS = Object.freeze({
 });
 /** 带原因的错误计为读不出；中止与没有原因的错误原样上抛。 */
 function countUnreadable(error) {
-    if (reasonOf(error) === null || error instanceof OperationAbortedError)
+    if (errorReasonOf(error) === null || error instanceof OperationAbortedError)
         throw error;
 }
 /**

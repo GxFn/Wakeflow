@@ -1,7 +1,8 @@
 import { parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { removeEmptyDirectoryExactly } from "../../foundation/filesystem/durable-directory-tree-candidate-retirement.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
@@ -10,13 +11,14 @@ import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-direct
 import { readStableResourceDirectory, readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { readStrictTextFile, readStrictTextFileOrNull, StrictTextFileError, } from "../../foundation/filesystem/strict-text-file.js";
-import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
+import { OperationAbortedError, signalOptions, throwIfAborted, } from "../../foundation/node/abort-signal.js";
 import { currentUserIdOrNull } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
+import { isControlCodePoint } from "../../foundation/text/canonical-text.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { ACTIVE_PROJECTION_DIRECTORY_MODE } from "../../kernel/active-layout.js";
-import { fail, failIo } from "../../kernel/error.js";
+import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import { settleStagesOfDeadWritersStrictly, withWorkspaceLockOrRefuse, } from "../../kernel/workspace-locks.js";
 import { demandProjectionIndexRef, demandProjectionProgressRef, demandProjectionRootRef, WAKEFLOW_ACTIVE_PROJECTIONS_ROOT_REF, WAKEFLOW_ACTIVE_ROOT_REF, WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF, WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF, } from "../../kernel/layout.js";
 /**
@@ -39,9 +41,6 @@ const LOCK_TIMEOUT_MILLISECONDS = 10_000;
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
 const MARKER_PATTERN = /<!-- wakeflow:(active|demand)-projection:v1:(sha256:[0-9a-f]{64}) -->/u;
 const INLINE_MAXIMUM_LENGTH = 200;
-function signalOptions(signal) {
-    return signal === undefined ? {} : { signal };
-}
 const TEXT = Object.freeze({
     en: Object.freeze({
         indexTitle: "Wakeflow Active Workspace",
@@ -146,13 +145,6 @@ const TEXT = Object.freeze({
         completion: "完成定义",
     }),
 });
-/** 控制字符、删除符、C1 控制符与两个 Unicode 行终止符都不能进入单行文本。 */
-function isControlCodePoint(codePoint) {
-    return (codePoint < 0x20 ||
-        (codePoint >= 0x7f && codePoint <= 0x9f) ||
-        codePoint === 0x2028 ||
-        codePoint === 0x2029);
-}
 /** 单行文本：去掉控制字符与表格分隔符，压缩空白，有界。 */
 function inline(value) {
     let stripped = "";
@@ -543,7 +535,10 @@ function mapWriteError(error) {
     if (error.reason === "target-exists" ||
         error.reason === "expectation-changed" ||
         error.reason === "expectation-read-failure") {
-        fail("io-failure", "projection-contended", "$projection", { cause: error, retryable: true });
+        fail("concurrency-conflict", "projection-contended", "$projection", {
+            cause: error,
+            retryable: true,
+        });
     }
     failIo("projection-write", "$projection", error);
 }
@@ -728,11 +723,15 @@ async function settleStages(root, files, signal) {
     for (const pages of pagesByDirectory(files))
         await settleDirectoryStages(root, pages, signal);
 }
+/** 投影锁拿不到：只有等到超时是另一轮发布在进行（可重试的争用），别的由内核的锁出口分类（L24）。 */
 function mapLockError(error) {
     if (error.reason === "timeout") {
-        fail("io-failure", "projection-contended", "$projection", { cause: error, retryable: true });
+        fail("concurrency-conflict", "projection-contended", "$projection", {
+            cause: error,
+            retryable: true,
+        });
     }
-    failIo("projection-lock", "$projection", error);
+    failLockUnavailable("projection-lock", "$projection", error);
 }
 function receiptOf(disposition, targets, retired) {
     return Object.freeze({

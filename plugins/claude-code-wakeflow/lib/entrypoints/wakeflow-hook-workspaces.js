@@ -1,8 +1,9 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { lstat, opendir, open as openFileHandle, realpath, } from "node:fs/promises";
 import nodePath from "node:path";
+import { WAKEFLOW_CONFIG_KIND, WAKEFLOW_CONFIG_SCHEMA_VERSION, } from "../contracts/vocabulary/wakeflow-config-identity.js";
 import { decodeUtf8, encodeUtf8 } from "../foundation/text/utf8.js";
-import { hostRuntimeRootRef, WAKEFLOW_CONFIG_KIND, WAKEFLOW_CONFIG_SCHEMA_VERSION, } from "../kernel/layout.js";
+import { hostRuntimeRootRef } from "../kernel/layout.js";
 const WAKEFLOW_CONFIG_FILE_NAME = "wakeflow.config.json";
 const GIT_ENTRY_NAME = ".git";
 const GITDIR_POINTER_PREFIX = "gitdir: ";

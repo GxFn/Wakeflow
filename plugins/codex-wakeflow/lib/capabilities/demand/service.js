@@ -15,10 +15,11 @@ import { DemandEventSourcingPublicationServiceError } from "../../governance/dem
 import { publishDemandFromPackage, readPendingDemandPublication, recoverDemandPublication, } from "../../governance/demand/publication/demand-event-sourcing-publication-service.js";
 import { createDemandEventSourcingPublicationTransaction, } from "../../governance/demand/publication/demand-event-sourcing-publication-transaction.js";
 import { createLedgerAuthorityMemberReference } from "../../governance/ledger/ledger-authority-reader.js";
-import { LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import { readRequirementClaimState, refreshRequirementBoardIndexQuietly, } from "../../governance/ledger/requirement-board.js";
-import { closeSliceContext, demandRootExists, nextAfterMutation, now, openSliceContext, signalOptions, } from "./context.js";
+import { closeSliceContext, demandRootExists, nextAfterMutation, now, openSliceContext, } from "./context.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { retireDemandRoot } from "./archive.js";
 import { WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION } from "./contract.js";
 import { deriveCreationBlockers, deriveDemandCreationIds } from "./decide.js";
@@ -272,7 +273,8 @@ async function applyCreateLocked(context, plan) {
     const { identity, authority } = buildIdentityAndAuthority(context, plan.demand, loaded, plan.demandId, at, plan.podId);
     let transaction;
     try {
-        // 事务只建一次：关系错误在这里报成前置条件而不是 I/O，发布服务直接用这份事务。
+        // 事务只建一次，发布服务直接用这份事务。这一步没有 I/O：身份与权威已经解析过，拼出来的事务违反自己
+        // 的关系是 Wakeflow 自己的错（`unexpected`，与证据的 `transaction` 相同，L24）。
         transaction = createDemandEventSourcingPublicationTransaction({
             identity,
             authority,
@@ -284,7 +286,7 @@ async function applyCreateLocked(context, plan) {
     }
     catch (error) {
         if (error instanceof ModuleError) {
-            fail("precondition-failed", "transaction", "$plan", { cause: error });
+            fail("unexpected", "transaction", "$plan", { cause: error });
         }
         throw error;
     }

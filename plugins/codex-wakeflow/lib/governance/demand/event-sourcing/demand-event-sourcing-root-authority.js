@@ -11,7 +11,8 @@ import { DEMAND_EVENT_SOURCING_AUTHORITY_REF, DEMAND_EVENT_SOURCING_IDENTITY_REF
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "./demand-event-sourcing-repository.js";
 import { DemandEventSourcingRootInventoryError, inspectDemandEventSourcingRootInventory, } from "./demand-event-sourcing-root-inventory.js";
 import { upcastDemandEventSourcingStoredEvent } from "./demand-event-sourcing-upcaster.js";
-import { DemandFileEventStore, DemandFileEventStoreError } from "./demand-file-event-store.js";
+import { DemandFileEventStore } from "./demand-file-event-store.js";
+import { DemandFileEventStoreError } from "./demand-file-event-store-contract.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：Demand根目录的组合权威加载。
  *

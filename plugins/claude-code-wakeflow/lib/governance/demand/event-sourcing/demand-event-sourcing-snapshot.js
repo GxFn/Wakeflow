@@ -10,8 +10,8 @@ import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderD
 import { JsonValueError, parseJsonValue, } from "../../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import { computeDemandAggregateStateDigest, parseDemandAggregateState, } from "../model/demand-aggregate-state.js";
-import { parseDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
+import { computeDemandAggregateStateDigest, parseDemandAggregateState, } from "../model/demand-aggregate-state-wire.js";
+import { createDemandEventSourcingAggregate, } from "./demand-event-sourcing-aggregate.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
 import { computeDemandEventSourcingVersionCompatibilityDigest } from "./demand-event-sourcing-version-compatibility.js";
 import { computeDemandEventStreamCommitDigest, } from "./demand-event-stream-commit.js";
@@ -122,7 +122,7 @@ export function restoreDemandEventSourcingSnapshot(snapshot, anchor) {
         fail("mismatch", "$snapshot");
     }
     try {
-        return parseDemandEventSourcingAggregate({
+        return createDemandEventSourcingAggregate({
             demandId: snapshot.demandId,
             commitSequence: snapshot.commitSequence,
             streamRevision: snapshot.streamRevision,

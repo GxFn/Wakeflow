@@ -1,5 +1,5 @@
 import { readWakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
@@ -7,15 +7,15 @@ import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-direct
 import { readStableResourceDirectory } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
-import { fail } from "../../kernel/error.js";
-import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
+import { fail, failLockUnavailable } from "../../kernel/error.js";
+import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { demandLifecycleJournalRef, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, } from "../../kernel/layout.js";
 import { openDemandOperationRoot } from "./demand-operation-authority-context.js";
 import { DEMAND_IDENTITY_MAXIMUM_BYTES } from "./event-sourcing/demand-event-sourcing-root-authority.js";
-import { DEMAND_FILE_EVENT_STORE_FILE_MODE, DemandFileEventStore, DemandFileEventStoreError, } from "./event-sourcing/demand-file-event-store.js";
+import { DemandFileEventStore } from "./event-sourcing/demand-file-event-store.js";
+import { DEMAND_FILE_EVENT_STORE_FILE_MODE, DemandFileEventStoreError, } from "./event-sourcing/demand-file-event-store-contract.js";
 import { DemandStageDirectoryError, DemandStageResidueError, inspectDemandStageResidue, retireDemandStageResidue, } from "./event-sourcing/demand-stage-residue.js";
 import { parseDemandIdentityDocument } from "./model/demand-identity.js";
-const DEMAND_NAME = /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const IDENTITY_REF = parsePortableResourcePath("identity.json");
 /** 节点期望是私有 CAS 输入，只发布其摘要；不把 PID、候选文件名或机器路径发到模型。 */
 function nodeValue(node) {
@@ -141,9 +141,9 @@ export async function inspectDemandRuntimeRecovery(workspaceRoot, options = {}) 
     const demands = [];
     const blockers = [];
     for (const entry of listing.entries) {
-        if (!DEMAND_NAME.test(entry.name))
+        const demandId = parseWakeflowDurableIdOfKindOrNull(entry.name, "demand");
+        if (demandId === null)
             continue;
-        const demandId = parseWakeflowDurableIdOfKind(entry.name, "demand");
         const root = await openDemandOperationRoot(workspaceRoot, demandId);
         try {
             const planned = await planDemandRecovery(workspaceRoot, root, demandId, config, options);
@@ -174,6 +174,16 @@ async function retireStageResidue(root, options) {
         fail("precondition-failed", "recovery-plan-drift", "$planDigest", { cause: error });
     }
 }
+/** Demand 发布锁拿不到：只有等到超时是可重试的冲突。 */
+function mapPublicationLockError(error) {
+    if (error.reason === "timeout") {
+        fail("concurrency-conflict", "publication-lock", "$demandRoot", {
+            cause: error,
+            retryable: true,
+        });
+    }
+    failLockUnavailable("publication-lock", "$demandRoot", error);
+}
 export async function applyDemandRuntimeRecovery(workspaceRoot, expected, options = {}) {
     const current = await inspectDemandRuntimeRecovery(workspaceRoot, options);
     if (current.digest !== expected.digest || current.blockers.length > 0) {
@@ -182,8 +192,9 @@ export async function applyDemandRuntimeRecovery(workspaceRoot, expected, option
     const recovered = [];
     for (const demand of expected.demands) {
         const { demandId } = demand;
-        // 与发布服务同一把 Demand 发布锁（ADR-0033）：逐个 Demand 拿、做完就放。
-        await withWorkspaceLock(workspaceRoot, "demand-publication", async () => {
+        // 与发布服务同一把 Demand 发布锁（ADR-0033）：逐个 Demand 拿、做完就放。等到超时是有一次发布正在
+        // 进行，可重试；别的拿不到锁由内核的锁出口分类（L24：此前两者都原样漏到边界）。
+        await withWorkspaceLockOrRefuse(workspaceRoot, "demand-publication", async () => {
             const fresh = await inspectDemandRuntimeRecovery(workspaceRoot, options);
             const observed = fresh.demands.find((candidate) => candidate.demandId === demandId);
             if (observed === undefined)
@@ -203,7 +214,7 @@ export async function applyDemandRuntimeRecovery(workspaceRoot, expected, option
             finally {
                 await root.close();
             }
-        }, options);
+        }, mapPublicationLockError, options);
     }
     return Object.freeze(recovered);
 }

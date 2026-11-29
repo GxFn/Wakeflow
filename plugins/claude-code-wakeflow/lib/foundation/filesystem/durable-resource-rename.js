@@ -147,7 +147,6 @@ export async function renameResourceDurably(root, sourceResourcePath, destinatio
         }
         result = Object.freeze({
             sourceResourcePath: sourcePath,
-            destinationResourcePath: destinationPath,
             kind: source.kind,
             node: finalNode,
         });

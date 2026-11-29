@@ -4,34 +4,20 @@ export class EventSourcingVersionEvolutionError extends ModuleError {
     static code = "wakeflow-event-sourcing-version-evolution";
 }
 const fail = failWith(EventSourcingVersionEvolutionError);
-function snapshotJson(value, path, reason = "codec") {
-    try {
-        return parseJsonValue(value, path);
-    }
-    catch (error) {
-        if (error instanceof JsonValueError)
-            fail(reason, path, error);
-        throw error;
-    }
-}
-/** 编解码器按版本登记：至少一个、版本不重复且不超过当前版本，当前版本必须在。 */
-function indexCodecs(definition) {
-    if (definition.codecs.length === 0)
-        fail("definition", "$/codecs");
-    const codecs = new Map();
-    for (const [index, codec] of definition.codecs.entries()) {
-        if (codec.version > definition.currentVersion || codecs.has(codec.version)) {
-            fail("definition", `$/codecs/${index}/version`);
+/** 历史版本按版本号登记：版本不重复，且都早于当前版本。 */
+function indexHistory(definition) {
+    const history = new Map();
+    for (const [index, entry] of definition.history.entries()) {
+        if (entry.version >= definition.currentVersion || history.has(entry.version)) {
+            fail("definition", `$/history/${index}/version`);
         }
-        codecs.set(codec.version, codec);
+        history.set(entry.version, entry.validate);
     }
-    if (!codecs.has(definition.currentVersion)) {
-        fail("definition", "$/currentVersion");
-    }
-    return codecs;
+    return history;
 }
-/** 演进步骤按起始版本登记：每一步恰好升一级、起止版本都有编解码器、同一起点只有一步。 */
-function indexSteps(definition, codecs) {
+/** 演进步骤按起始版本登记：每一步恰好升一级、起止版本都受支持、同一起点只有一步。 */
+function indexSteps(definition, history) {
+    const supported = (version) => version === definition.currentVersion || history.has(version);
     const steps = new Map();
     for (const [index, step] of definition.steps.entries()) {
         if (step.toVersion !== step.fromVersion + 1) {
@@ -39,8 +25,8 @@ function indexSteps(definition, codecs) {
         }
         if (step.toVersion > definition.currentVersion ||
             steps.has(step.fromVersion) ||
-            !codecs.has(step.fromVersion) ||
-            !codecs.has(step.toVersion)) {
+            !history.has(step.fromVersion) ||
+            !supported(step.toVersion)) {
             fail("definition", `$/steps/${index}`);
         }
         steps.set(step.fromVersion, step);
@@ -51,78 +37,73 @@ function indexSteps(definition, codecs) {
 export class EventSourcingVersionEvolutionRegistry {
     #currentVersion;
     #supportedVersions;
-    #codecs;
+    #current;
+    #history;
     #steps;
     /**
      * 定义是编码器模块的常量，形状由类型保证、不再复验；这里只核对类型表达不了的版本关系：
-     * 版本唯一且不超过当前版本、每一步恰好升一级、每个受支持版本都能连续走到当前版本。
+     * 版本唯一且早于当前版本、每一步恰好升一级、每个受支持版本都能连续走到当前版本。
      */
     constructor(definition) {
-        const codecs = indexCodecs(definition);
-        const steps = indexSteps(definition, codecs);
-        for (const version of codecs.keys()) {
+        const history = indexHistory(definition);
+        const steps = indexSteps(definition, history);
+        for (const version of history.keys()) {
             for (let current = version; current < definition.currentVersion; current += 1) {
                 if (!steps.has(current))
                     fail("missing-step", `$/steps/${current}`);
             }
         }
         this.#currentVersion = definition.currentVersion;
-        this.#supportedVersions = Object.freeze([...codecs.keys()].sort((left, right) => left - right));
-        this.#codecs = codecs;
+        this.#supportedVersions = Object.freeze([...history.keys(), definition.currentVersion].sort((left, right) => left - right));
+        this.#current = definition.current;
+        this.#history = history;
         this.#steps = steps;
-    }
-    get currentVersion() {
-        return this.#currentVersion;
     }
     get supportedVersions() {
         return this.#supportedVersions;
     }
-    /** 从任一受支持的持久化版本确定性演进到当前版本。 */
-    evolve(sourceVersionValue, sourceDataValue) {
-        if (!Number.isSafeInteger(sourceVersionValue) || sourceVersionValue < 1) {
-            fail("input", "$sourceVersion");
-        }
-        const sourceVersion = sourceVersionValue;
-        let codec = this.#codecs.get(sourceVersion);
-        if (codec === undefined)
-            fail("unsupported-version", "$sourceVersion");
-        let data = snapshotJson(sourceDataValue, "$data");
-        let parsed;
+    /** 一个历史版本的数据由它自己的校验器认定，再转换成下一个版本的冻结 JSON 快照。 */
+    #upcast(version, data, path) {
+        const validate = this.#history.get(version);
+        const step = this.#steps.get(version);
+        if (validate === undefined || step === undefined)
+            fail("missing-step", `$/steps/${version}`);
+        const admitted = validate(data);
+        if (!admitted.ok)
+            fail("codec", `${path}${admitted.path.slice(1)}`);
+        let upcasted;
         try {
-            parsed = codec.parse(data);
+            upcasted = step.upcast(data);
         }
         catch (error) {
-            fail("codec", "$data", error);
+            fail("upcast", `$/steps/${version}`, error);
         }
-        data = snapshotJson(parsed, "$data");
-        for (let version = sourceVersion; version < this.#currentVersion; version += 1) {
-            const step = this.#steps.get(version);
-            if (step === undefined)
-                fail("missing-step", `$/steps/${version}`);
-            let upcasted;
-            try {
-                upcasted = step.upcast(data);
-            }
-            catch (error) {
+        try {
+            return parseJsonValue(upcasted, `$/steps/${version}`);
+        }
+        catch (error) {
+            if (error instanceof JsonValueError)
                 fail("upcast", `$/steps/${version}`, error);
-            }
-            codec = this.#codecs.get(step.toVersion);
-            if (codec === undefined) {
-                fail("missing-step", `$/codecs/${step.toVersion}`);
-            }
-            const intermediate = snapshotJson(upcasted, `$/steps/${version}`, "upcast");
-            try {
-                parsed = codec.parse(intermediate);
-            }
-            catch (error) {
-                fail("codec", `$/codecs/${step.toVersion}`, error);
-            }
-            data = snapshotJson(parsed, `$/codecs/${step.toVersion}`);
+            throw error;
         }
-        return Object.freeze({
-            sourceVersion,
-            currentVersion: this.#currentVersion,
-            data,
-        });
+    }
+    /**
+     * 从任一受支持的持久化版本确定性演进到当前版本。Schema 拒绝报 `codec`：来源版本的位置在 `$data` 之下，
+     * 转换之后的位置在 `$/codecs/<版本>` 之下。
+     */
+    evolve(sourceVersion, sourceData) {
+        if (sourceVersion !== this.#currentVersion && !this.#history.has(sourceVersion)) {
+            fail("unsupported-version", "$sourceVersion");
+        }
+        let data = sourceData;
+        let path = "$data";
+        for (let version = sourceVersion; version < this.#currentVersion; version += 1) {
+            data = this.#upcast(version, data, path);
+            path = `$/codecs/${version + 1}`;
+        }
+        const current = this.#current(data);
+        if (!current.ok)
+            fail("codec", `${path}${current.path.slice(1)}`);
+        return current.value;
     }
 }

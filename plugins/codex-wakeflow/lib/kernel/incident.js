@@ -7,7 +7,7 @@ import { unlinkRegularFileExactly } from "../foundation/filesystem/exact-regular
 import { parsePortableResourcePath } from "../foundation/filesystem/portable-resource-path.js";
 import { readStableResourceDirectory } from "../foundation/filesystem/stable-directory-read.js";
 import { readStableFile } from "../foundation/filesystem/stable-file-read.js";
-import { createUuidV4 } from "../foundation/identity/uuid-v4.js";
+import { createUuidV4, UUID_V4_PATTERN_BODY, } from "../foundation/identity/uuid-v4.js";
 import { readNodeSystemErrorCode } from "../foundation/node/node-system-error.js";
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
@@ -25,7 +25,7 @@ const MESSAGE_MAXIMUM_CODE_POINTS = 240;
 const FRAMES_MAXIMUM = 12;
 /** 引号里像标识符的内容留下（`reading 'steps'`）；别的——路径、文件片段、用户文本——换掉。 */
 const QUOTED_IDENTIFIER_PATTERN = /^[A-Za-z_$][\w$.-]{0,63}$/u;
-const INCIDENT_ID_PATTERN = /^incident_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const INCIDENT_ID_PATTERN = new RegExp(`^${WAKEFLOW_INCIDENT_ID_PREFIX}${UUID_V4_PATTERN_BODY}$`, "u");
 export function createIncidentId(uuidFactory) {
     return `${WAKEFLOW_INCIDENT_ID_PREFIX}${createUuidV4(uuidFactory)}`;
 }

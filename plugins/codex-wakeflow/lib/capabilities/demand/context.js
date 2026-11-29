@@ -1,17 +1,18 @@
 import { closeWakeflowWorkspaceAuthority, openWakeflowWorkspaceAuthority, } from "../../configuration/wakeflow-workspace-authority.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { closeDemandOperationRoot, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRootAuthorityError, loadDemandEventSourcingRootAuthority, } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
-import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { NO_NEXT, nextAt } from "../../kernel/next-projection.js";
 import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
-import { findLatestDemandArchive, signalOptions } from "./archive.js";
+import { findLatestDemandArchive } from "./archive.js";
 import { deriveContinueBlockers } from "./decide.js";
-export { signalOptions };
 export function now(context) {
     try {
         return readUtcWallClock(context.clock);
@@ -78,7 +79,7 @@ export async function demandRootExists(root, demandId) {
     }
     catch (error) {
         if (error instanceof RootedDirectoryError)
-            failIo("demand-root", "$demandRoot", error);
+            failIo("demand-root-inspect", "$demandRoot", error);
         throw error;
     }
 }

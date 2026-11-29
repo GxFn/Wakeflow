@@ -24,8 +24,11 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_EVENT_SOUR
 function isJsonObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-/** 事件数据是一个 JSON 对象：不是合法 JSON 由 JSON 准入报出，不是对象是 schema。 */
-function parseEventData(value, path) {
+/**
+ * 事件数据是一个独立、递归冻结的 JSON 对象：不是合法 JSON 由 JSON 准入报出，不是对象是 schema。读回封装
+ * 与写入器编码当前事件用的是同一步。
+ */
+export function parseDemandEventSourcingPersistedEventData(value, path) {
     const data = parseJsonValue(value, path);
     if (!isJsonObject(data))
         fail("schema", path);
@@ -44,7 +47,7 @@ export function parseDemandEventSourcingPersistedEventEnvelope(value, errorPath)
         fail("schema", `${base}${result.path.slice(1)}`);
     const wire = result.value;
     const recordedAt = parseUtcInstant(wire.recordedAt, `${base}/recordedAt`);
-    const data = parseEventData(wire.data, `${base}/data`);
+    const data = parseDemandEventSourcingPersistedEventData(wire.data, `${base}/data`);
     const resultingStateModelVersion = parseDemandEventSourcingStateModelVersion(wire.resultingStateModelVersion, `${base}/resultingStateModelVersion`);
     const streamRevision = parseDemandEventStreamRevision(wire.streamRevision, `${base}/streamRevision`);
     return Object.freeze({
@@ -61,6 +64,7 @@ export function parseDemandEventSourcingPersistedEventEnvelope(value, errorPath)
         resultingStateDigest: wire.resultingStateDigest,
     });
 }
-export function computeDemandEventSourcingPersistedEventEnvelopeDigest(value) {
-    return computeCanonicalJsonSha256Digest(parseDemandEventSourcingPersistedEventEnvelope(value));
+/** 封装是本模块解析出来或写入器按同一形状建出来的带类型的值；规范 JSON 摘要自己做 JSON 准入。 */
+export function computeDemandEventSourcingPersistedEventEnvelopeDigest(envelope) {
+    return computeCanonicalJsonSha256Digest(envelope);
 }

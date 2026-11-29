@@ -1,4 +1,5 @@
-import { DurableAtomicFileWriteError, replaceFileAtomically, } from "../foundation/filesystem/durable-atomic-file-write.js";
+import { replaceFileAtomically } from "../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError, } from "../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../foundation/filesystem/file-node-snapshot.js";
 import { KernelFileLockError } from "../foundation/filesystem/kernel-file-lock.js";
 import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
@@ -136,4 +137,3 @@ export async function replaceWakeflowConfigAuthority(root, desiredModel, expecte
         fail(committed ? "commit-uncertain" : "replacement-failure", "$resourcePath", error);
     }
 }
-export { WakeflowConfigAuthorityReplacementError, } from "./wakeflow-config-authority-replacement-contract.js";

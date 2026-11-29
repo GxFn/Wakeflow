@@ -13,7 +13,8 @@ import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import { computeDemandEventSourcingCommandDigest, decideDemandEventSourcingCommand, parseDemandEventSourcingCommand, } from "../event-sourcing/demand-event-sourcing-decider.js";
+import { parseUtcInstant } from "../../../foundation/time/utc-instant.js";
+import { computeDemandEventSourcingCommandDigest, decideDemandEventSourcingCommand, } from "../event-sourcing/demand-event-sourcing-decider.js";
 import { computeDemandEventStreamCommitDigest, parseDemandEventStreamCommit, planDemandEventStreamCommit, } from "../event-sourcing/demand-event-stream-commit.js";
 import { computeDemandAuthorityDigest, parseDemandAuthority, } from "../model/demand-authority.js";
 import { computeDemandIdentityDigest, parseDemandIdentity, } from "../model/demand-identity.js";
@@ -56,11 +57,17 @@ export function parseDemandEventSourcingPublicationTransaction(value) {
     // 嵌套记录各自的解析器说出失败；读出事务的模块翻译一次。
     const identity = parseDemandIdentity(wire.identity);
     const authority = parseDemandAuthority(wire.authority, identity, "$/authority");
-    const command = parseDemandEventSourcingCommand(wire.initialCommand);
-    if (command.commandType !== "publication.publish-demand") {
-        fail("command", "$/initialCommand/commandType");
-    }
-    const initialCommand = command;
+    // 初始命令由日志的 Schema 认定类型（命令种类与版本是常量，标识与摘要带品牌），不经命令解析；只有时刻要查
+    // 日历。按命令的固定键序重建：文档读回时要与自己的渲染逐字节相同，键序不同的日志照旧被拒为 representation。
+    const initialCommand = Object.freeze({
+        commandType: wire.initialCommand.commandType,
+        commandVersion: wire.initialCommand.commandVersion,
+        demandId: wire.initialCommand.demandId,
+        eventId: wire.initialCommand.eventId,
+        recordedAt: parseUtcInstant(wire.initialCommand.recordedAt, "$/initialCommand/recordedAt"),
+        identityDigest: wire.initialCommand.identityDigest,
+        authorityDigest: wire.initialCommand.authorityDigest,
+    });
     const initialCommit = parseDemandEventStreamCommit(wire.initialCommit);
     const stageRef = parsePortableResourcePath(wire.stageRef, "$/stageRef");
     const finalRootRef = parsePortableResourcePath(wire.finalRootRef, "$/finalRootRef");
@@ -105,12 +112,19 @@ export function parseDemandEventSourcingPublicationTransaction(value) {
         initialCommitDigest,
     });
 }
-/** 从已经确认的发布输入生成不含可变阶段的完整恢复计划。 */
+/**
+ * 从已经确认的发布输入生成不含可变阶段的完整恢复计划。
+ *
+ * 事务按日志的键序直接合成，不再把自己刚建出的事务重新解析一遍（open-items L27）：摘要、初始命令与初始提交
+ * 都在这里由输入算出，它们之间的关系按构造成立。输入之间唯一不按构造成立的关系——权威记录属于这份身份——
+ * 由权威记录自己的解析对着身份核对一次。读回日志的那条路照旧查全部关系。
+ */
 export function createDemandEventSourcingPublicationTransaction(input) {
-    const { identity, authority, commitId, expectedClaimStateDigest } = input;
+    const { identity, commitId, expectedClaimStateDigest } = input;
+    const authority = parseDemandAuthority(input.authority, identity, "$/authority");
     const identityDigest = computeDemandIdentityDigest(identity);
     const authorityDigest = computeDemandAuthorityDigest(authority);
-    const parsed = parseDemandEventSourcingCommand({
+    const initialCommand = Object.freeze({
         commandType: "publication.publish-demand",
         commandVersion: 1,
         demandId: identity.demandId,
@@ -119,17 +133,13 @@ export function createDemandEventSourcingPublicationTransaction(input) {
         identityDigest,
         authorityDigest,
     });
-    if (parsed.commandType !== "publication.publish-demand") {
-        fail("command", "$initialCommand");
-    }
-    const initialCommand = parsed;
     const initialCommandDigest = computeDemandEventSourcingCommandDigest(initialCommand);
     const initialCommit = planDemandEventStreamCommit(null, {
         commitId,
         commandDigest: initialCommandDigest,
         events: decideDemandEventSourcingCommand(null, initialCommand),
     });
-    return parseDemandEventSourcingPublicationTransaction({
+    return Object.freeze({
         artifactKind: DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_ARTIFACT_KIND,
         schemaVersion: DEMAND_EVENT_SOURCING_PUBLICATION_TRANSACTION_SCHEMA_VERSION,
         demandId: identity.demandId,

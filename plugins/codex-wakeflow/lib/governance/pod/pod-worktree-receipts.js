@@ -1,13 +1,15 @@
 import path from "node:path";
 import { parseWakeflowDurableIdOfKind, parseWakeflowDurableIdOfKindOrNull, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowWindowHostBindingIdOrNull } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { WAKEFLOW_HOST_IDS, } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseSha256Digest, Sha256Error, } from "../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue, } from "../../foundation/data/json-value.js";
-import { AbsoluteNodeObservationError, observeAbsoluteNode, readAbsoluteRegularFileText, } from "../../foundation/filesystem/absolute-node-observation.js";
+import { AbsoluteNodeObservationError, observeAbsoluteNode, observeRealPathOrNull, readAbsoluteRegularFileText, } from "../../foundation/filesystem/absolute-node-observation.js";
 import { readDeterministicJsonFileOrNull } from "../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
@@ -16,6 +18,8 @@ import { RootedDirectoryTreeRemovalError, removeRootedDirectoryTree, } from "../
 import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
+import { GIT_OBJECT_ID_HEX_PATTERN } from "../../foundation/git/git-object-id.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
@@ -30,9 +34,7 @@ const PORCELAIN_MAXIMUM_CHARACTERS = 64 * 1024;
 const PORCELAIN_MAXIMUM_ENTRIES = 256;
 const POINTER_FILE_MAXIMUM_BYTES = 16 * 1024;
 const DIRECTORY_MAXIMUM_ENTRIES = 512;
-const GIT_OBJECT_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$/u;
-const BINDING_ID_PATTERN = /^window_binding_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const RECEIPT_FIELDS = Object.freeze([
     "bindingId",
     "branch",
@@ -48,9 +50,6 @@ const RECEIPT_FIELDS = Object.freeze([
     "schemaVersion",
     "windowId",
 ]);
-function signalOptions(signal) {
-    return signal === undefined ? {} : { signal };
-}
 /** `key` 为 `line`（1 起的行号）或 `entry`（0 起的条目序号）。 */
 function porcelainFail(reason, value, key = "line") {
     fail("invalid-request", "worktree-porcelain", "$request.observation.worktree.porcelain", {
@@ -60,7 +59,7 @@ function porcelainFail(reason, value, key = "line") {
 function applyPorcelainLine(entry, line, index) {
     if (line.startsWith("HEAD ")) {
         const head = line.slice("HEAD ".length);
-        if (!GIT_OBJECT_PATTERN.test(head))
+        if (!GIT_OBJECT_ID_HEX_PATTERN.test(head))
             porcelainFail("head", index);
         entry.head = head;
         return;
@@ -148,15 +147,6 @@ function receiptFail(check) {
         details: { check },
     });
 }
-async function realpathOrNull(candidate) {
-    try {
-        const observed = await observeAbsoluteNode(path.resolve(candidate), { follow: true });
-        return observed.state === "present" ? observed.realPath : null;
-    }
-    catch {
-        return null;
-    }
-}
 async function readPointerFile(candidate) {
     try {
         const text = await readAbsoluteRegularFileText(path.resolve(candidate), POINTER_FILE_MAXIMUM_BYTES);
@@ -171,7 +161,7 @@ async function resolveCommonDir(commonDir, executionReal) {
     const trimmed = commonDir.trim();
     if (trimmed.length === 0 || trimmed.includes("\n"))
         receiptFail("common-dir");
-    const resolved = await realpathOrNull(path.resolve(executionReal, trimmed));
+    const resolved = await observeRealPathOrNull(path.resolve(executionReal, trimmed));
     if (resolved === null)
         receiptFail("common-dir");
     return resolved;
@@ -181,7 +171,7 @@ async function selectExecutionEntry(entries, executionReal, repositoryReal) {
     for (const entry of entries) {
         if (entry.bare || entry.prunable)
             continue;
-        const entryReal = await realpathOrNull(entry.path);
+        const entryReal = await observeRealPathOrNull(entry.path);
         if (entryReal !== executionReal)
             continue;
         if (entryReal === repositoryReal)
@@ -197,7 +187,7 @@ async function verifyLinkedWorktree(checkoutReal, commonReal, entry) {
     const pointer = await readPointerFile(path.join(checkoutReal, ".git"));
     if (pointer === null || !pointer.startsWith("gitdir: "))
         receiptFail("gitdir-pointer");
-    const adminReal = await realpathOrNull(path.resolve(checkoutReal, pointer.slice("gitdir: ".length)));
+    const adminReal = await observeRealPathOrNull(path.resolve(checkoutReal, pointer.slice("gitdir: ".length)));
     const worktreesRoot = path.join(commonReal, "worktrees");
     if (adminReal === null ||
         path.dirname(adminReal) !== worktreesRoot ||
@@ -207,7 +197,7 @@ async function verifyLinkedWorktree(checkoutReal, commonReal, entry) {
     const back = await readPointerFile(path.join(adminReal, "gitdir"));
     if (back === null)
         receiptFail("gitdir-backpointer");
-    const backReal = await realpathOrNull(path.resolve(adminReal, back));
+    const backReal = await observeRealPathOrNull(path.resolve(adminReal, back));
     if (backReal !== path.join(checkoutReal, ".git"))
         receiptFail("gitdir-backpointer");
     const head = await readPointerFile(path.join(adminReal, "HEAD"));
@@ -224,14 +214,14 @@ async function verifyLinkedWorktree(checkoutReal, commonReal, entry) {
 /** 准入一份 worktree 观察；成功返回 realpath、HEAD、分支与锁定状态。 */
 export async function admitPodWorktreeObservation(input) {
     const entries = parseGitWorktreePorcelain(input.observation.porcelain);
-    const repositoryReal = await realpathOrNull(input.repositoryRoot);
+    const repositoryReal = await observeRealPathOrNull(input.repositoryRoot);
     if (repositoryReal === null)
         receiptFail("repository-root");
-    const executionReal = await realpathOrNull(input.executionRoot);
+    const executionReal = await observeRealPathOrNull(input.executionRoot);
     if (executionReal === null)
         receiptFail("execution-root");
     const commonReal = await resolveCommonDir(input.observation.commonDir, executionReal);
-    const expectedCommon = await realpathOrNull(path.join(repositoryReal, ".git"));
+    const expectedCommon = await observeRealPathOrNull(path.join(repositoryReal, ".git"));
     if (expectedCommon === null || commonReal !== expectedCommon)
         receiptFail("common-dir");
     const entry = await selectExecutionEntry(entries, executionReal, repositoryReal);
@@ -245,12 +235,12 @@ export async function admitPodWorktreeObservation(input) {
 }
 /** porcelain 里除主检出外的检出 realpath 集合：登记前用它匹配 `session-start` 的 cwd。 */
 export async function candidateWorktreePaths(porcelain, repositoryRoot) {
-    const repositoryReal = await realpathOrNull(repositoryRoot);
+    const repositoryReal = await observeRealPathOrNull(repositoryRoot);
     const paths = new Set();
     for (const entry of parseGitWorktreePorcelain(porcelain)) {
         if (entry.bare || entry.prunable)
             continue;
-        const entryReal = await realpathOrNull(entry.path);
+        const entryReal = await observeRealPathOrNull(entry.path);
         if (entryReal !== null && entryReal !== repositoryReal)
             paths.add(entryReal);
     }
@@ -269,12 +259,12 @@ function parseId(value, kind, path) {
     }
 }
 function receiptBasis(draft) {
-    if (!BINDING_ID_PATTERN.test(draft.bindingId)) {
+    if (parseWakeflowWindowHostBindingIdOrNull(draft.bindingId) === null) {
         fail("invalid-request", "receipt-binding", "$receipt/bindingId");
     }
     if (!path.isAbsolute(draft.worktree.path))
         fail("invalid-request", "receipt-path", "$receipt/path");
-    if (!GIT_OBJECT_PATTERN.test(draft.worktree.head)) {
+    if (!GIT_OBJECT_ID_HEX_PATTERN.test(draft.worktree.head)) {
         fail("invalid-request", "receipt-head", "$receipt/head");
     }
     if (draft.worktree.branch !== null && !BRANCH_PATTERN.test(draft.worktree.branch)) {
@@ -374,10 +364,10 @@ function renderPodWorktreeReceipt(receipt) {
     return renderDeterministicJsonDocument(parseJsonValue(parsePodWorktreeReceipt(receipt), "$receipt"), "$receipt");
 }
 // ---- store ------------------------------------------------------------------------------
-function mapWriteError(error, what) {
+function mapWriteError(error) {
     if (error instanceof DurableAtomicFileWriteError ||
         error instanceof DurableDirectoryMaterializationError) {
-        fail("io-failure", `${what}-${error.reason}`, "$receipt", { cause: error });
+        failIo("receipt-write", "$receipt", error);
     }
     throw error;
 }
@@ -407,7 +397,7 @@ export async function writePodWorktreeReceipt(root, receipt, options = {}) {
         }
     }
     catch (error) {
-        mapWriteError(error, "receipt-write");
+        mapWriteError(error);
     }
 }
 async function readReceiptSource(root, ref, signal) {
@@ -515,7 +505,7 @@ export async function listPodWorktreeReceiptsAnyHost(root, podId, options = {}) 
  * "rejects a worktree occupied by another current Pod"）：一个检出同一时刻只属于一个 pod。
  */
 export async function findPodWorktreeReceiptByPath(root, hostId, checkoutPath, excludePodId, options = {}) {
-    const target = (await realpathOrNull(checkoutPath)) ?? checkoutPath;
+    const target = (await observeRealPathOrNull(checkoutPath)) ?? checkoutPath;
     for (const podId of await listPodReceiptDirectories(root, hostId, options)) {
         if (podId === excludePodId)
             continue;

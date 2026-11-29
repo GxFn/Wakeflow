@@ -5,6 +5,7 @@ import { throwIfAborted } from "../node/abort-signal.js";
 import { currentUserIdOrNull } from "../node/current-user.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, sameFileNodeIdentity, } from "./file-node-snapshot.js";
+import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "./private-node-policy.js";
 import { RootedDirectoryError } from "./rooted-directory.js";
 /**
  * Wakeflow Foundation / Filesystem：私有节点的模式漂移分类与安全收敛（gate-log §13.124 D8，§13.130）。
@@ -19,8 +20,6 @@ import { RootedDirectoryError } from "./rooted-directory.js";
  * 句柄仍是那个节点 → `fchmod` → 复验。已经是私有模式为 `current`（幂等，中断后重跑即可）。
  * 本模块不决定哪些目录是私有的，那是调用方的布局知识。
  */
-const PRIVATE_DIRECTORY_MODE = 0o700;
-const PRIVATE_FILE_MODE = 0o600;
 const GROUP_OTHER_WRITE = 0o022;
 const SPECIAL_BITS = 3584n;
 export class PrivateModeConvergenceError extends ModuleError {

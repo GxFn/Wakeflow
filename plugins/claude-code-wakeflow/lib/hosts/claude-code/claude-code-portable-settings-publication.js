@@ -1,6 +1,7 @@
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesForTargets, } from "../../foundation/filesystem/durable-atomic-file-stage-recovery.js";
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
@@ -120,7 +121,7 @@ async function inspectSource(root, options) {
         }
     }
     const transition = planTransition(sourceText, options);
-    return Object.freeze({ directoryNode, source, sourceText, transition });
+    return Object.freeze({ directoryNode, source, transition });
 }
 /** 只读检查一个已授权根的 portable settings，不返回用户源文本或节点身份。 */
 export async function inspectClaudeCodePortableSettings(root, options = {}) {
@@ -128,7 +129,6 @@ export async function inspectClaudeCodePortableSettings(root, options = {}) {
     const inspection = await inspectSource(root, options);
     return Object.freeze({
         kind: "ClaudeCodePortableSettingsInspection",
-        directoryStatus: inspection.directoryNode === null ? "absent" : "present",
         sourceDigest: inspection.source?.digest ?? null,
         transition: inspection.transition,
     });

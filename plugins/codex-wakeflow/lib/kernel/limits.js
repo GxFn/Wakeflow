@@ -27,10 +27,17 @@ export const WAKEFLOW_DEMAND_TREE_CAPACITY = Object.freeze({
     maximumFileBytes: 16 * 1024 * 1024,
     maximumTotalBytes: 256 * 1024 * 1024,
 });
-/** 失败原因必须是 kebab-case 记号；字节上限名到原因的映射是显式的。 */
-const BYTE_LIMIT_REASONS = Object.freeze({
-    publicRequestBytes: "public-request-bytes",
-    publicResultBytes: "public-result-bytes",
+/**
+ * 字节上限名到失败的映射是显式的，码与原因写成字面量元组（拒绝参考只看得见字面量，批 6a）：请求与工具
+ * 结果超限是 `capacity-exceeded`，公共边界上已编码的文本超限是 `output-boundary`。
+ */
+const BYTE_LIMIT_REFUSALS = Object.freeze({
+    publicRequestBytes: ["capacity-exceeded", "public-request-bytes"],
+    publicResultBytes: ["capacity-exceeded", "public-result-bytes"],
+});
+const BYTE_LIMIT_BOUNDARY_FAILURES = Object.freeze({
+    publicRequestBytes: ["output-boundary", "public-request-bytes"],
+    publicResultBytes: ["output-boundary", "public-result-bytes"],
 });
 /** 度量一个已准入 JSON 值的规范编码字节数。 */
 export function measureCanonicalBytes(value, path = "$") {
@@ -39,12 +46,12 @@ export function measureCanonicalBytes(value, path = "$") {
 /** 规范 JSON 字节数超过命名上限即以 `capacity-exceeded` 失败。 */
 export function assertWithinByteLimit(value, limit, path = "$") {
     if (measureCanonicalBytes(value, path) > WAKEFLOW_LIMITS[limit]) {
-        fail("capacity-exceeded", BYTE_LIMIT_REASONS[limit], path);
+        fail(...BYTE_LIMIT_REFUSALS[limit], path);
     }
 }
 /** 已编码的规范 JSON 文本超过字节上限即以 `output-boundary` 失败；用于公共边界。 */
 export function assertCanonicalTextWithinLimit(text, limit, path = "$") {
     if (Buffer.byteLength(text, "utf8") > WAKEFLOW_LIMITS[limit]) {
-        fail("output-boundary", BYTE_LIMIT_REASONS[limit], path);
+        fail(...BYTE_LIMIT_BOUNDARY_FAILURES[limit], path);
     }
 }

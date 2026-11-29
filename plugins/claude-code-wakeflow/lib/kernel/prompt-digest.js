@@ -1,4 +1,5 @@
 import { computeSha256Digest } from "../foundation/crypto/sha256.js";
+import { UUID_V4_PATTERN_BODY } from "../foundation/identity/uuid-v4.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 /**
  * Wakeflow Kernel：投递 prompt 的摘要规则（gate-log §13.97 D3）。
@@ -37,7 +38,7 @@ export function countPromptCharacters(prompt) {
  * 按行精确匹配（先去掉行两端的空白），所以夹在一行中间的标识——例如单行 JSON 字面量里的不可信
  * 文本——不算；宿主把整段文本包进外壳或在前后加字都不影响它，把文本截断则它不在了。
  */
-export const PROMPT_PERMIT_ID_LINE = /^- permitId: (target-delivery_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
+export const PROMPT_PERMIT_ID_LINE = new RegExp(`^- permitId: (target-delivery_${UUID_V4_PATTERN_BODY})$`, "u");
 /** 一条 prompt 记录至多保留的许可标识数：正常是 1，上限只为记录有界。 */
 export const PROMPT_PERMIT_IDS_MAXIMUM = 4;
 /** 渲染一条许可身份行；投递与回调的 prompt 渲染器把它放在最后一行。 */

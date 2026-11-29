@@ -1,6 +1,7 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowDurableIdOfKind, parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { UUID_V4_PATTERN_BODY } from "../../foundation/identity/uuid-v4.js";
 /**
  * Wakeflow Governance / Evidence：Demand根内Managed Evidence资源的关闭路径词汇。
  *
@@ -17,8 +18,7 @@ export const MANAGED_EVIDENCE_MANIFEST_FILE_NAME = "manifest.json";
 export const MANAGED_EVIDENCE_PAYLOAD_DIRECTORY_NAME = "payload";
 export const MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_FILE_NAME = "managed-evidence-publication.json";
 export const MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF = parsePortableResourcePath(`transactions/${MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_FILE_NAME}`);
-const MANAGED_EVIDENCE_RECORD_DIRECTORY_PATTERN = /^(?<evidenceId>evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
-const MANAGED_EVIDENCE_STAGE_DIRECTORY_PATTERN = /^\.(?<evidenceId>evidence_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.wakeflow-stage$/u;
+const MANAGED_EVIDENCE_STAGE_DIRECTORY_PATTERN = new RegExp(`^\\.(?<evidenceId>evidence_${UUID_V4_PATTERN_BODY})\\.wakeflow-stage$`, "u");
 /** Managed Evidence资源路径无法形成唯一映射时的稳定错误。 */
 class ManagedEvidenceResourcePathError extends ModuleError {
     static code = "wakeflow-managed-evidence-resource-path";
@@ -53,19 +53,11 @@ export function managedEvidencePublicationStageRef(id) {
 }
 /** 从最终记录目录名恢复Evidence身份及完整地址。 */
 export function parseManagedEvidenceRecordDirectoryName(value) {
-    if (typeof value !== "string") {
+    // 目录名没有 Schema 证明：这是它唯一的一次解析，名字就是 Evidence 身份本身。
+    const id = parseWakeflowDurableIdOfKindOrNull(value, "evidence");
+    if (id === null)
         fail("record-directory-name", "$directoryName");
-    }
-    const text = MANAGED_EVIDENCE_RECORD_DIRECTORY_PATTERN.exec(value)?.groups?.evidenceId;
-    if (text === undefined) {
-        fail("record-directory-name", "$directoryName");
-    }
-    // 目录名没有 Schema 证明：这是它唯一的一次解析；身份解析的错误原样上抛，形状不对是本模块的原因。
-    const address = recordAddress(parseWakeflowDurableIdOfKind(text, "evidence", "$directoryName"));
-    if (address.directoryName !== value) {
-        fail("record-directory-name", "$directoryName");
-    }
-    return address;
+    return recordAddress(id);
 }
 /** 从隐藏stage目录名恢复Evidence身份及stage引用。 */
 export function parseManagedEvidenceStageDirectoryName(value) {

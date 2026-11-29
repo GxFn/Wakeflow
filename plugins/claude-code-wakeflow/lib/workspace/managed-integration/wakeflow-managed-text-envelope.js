@@ -209,7 +209,6 @@ function inspectSnapshot(source) {
         separator: ownsSeparator ? "owned-leading-lf" : "none",
         prefixOutsideRange: range(0, ownedStart, "$prefixOutsideRange"),
         ownedRange: range(ownedStart, blockEnd, "$ownedRange"),
-        bodyRange: range(bodyStart, bodyEnd, "$bodyRange"),
         suffixOutsideRange: range(blockEnd, source.byteLength, "$suffixOutsideRange"),
     });
 }

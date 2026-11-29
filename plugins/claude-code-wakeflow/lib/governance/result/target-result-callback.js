@@ -1,6 +1,3 @@
-import { parseWakeflowDurableIdOfKind, } from "../../contracts/identity/wakeflow-durable-id.js";
-import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
-import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
@@ -23,43 +20,8 @@ class TargetResultCallbackError extends ModuleError {
     static code = "wakeflow-target-result-callback";
 }
 const fail = failWith(TargetResultCallbackError);
-const CALLBACK_FIELDS = Object.freeze([
-    "bindingDigest",
-    "bindingId",
-    "callbackId",
-    "controllerWindowId",
-    "generation",
-    "issuedAt",
-    "portablePrompt",
-    "promptDigest",
-]);
-const REISSUE_FIELDS = Object.freeze([
-    "bindingDigest",
-    "bindingId",
-    "callbackId",
-    "controllerWindowId",
-    "generation",
-    "issuedAt",
-    "previousGeneration",
-    "promptDigest",
-    "targetResultId",
-]);
-const RESOLUTION_FIELDS = Object.freeze(["bytes", "digest", "evidenceId", "ref"]);
-const MAXIMUM_EVIDENCE_RESOLUTIONS = 64;
-function exactRecord(value, fields, path) {
-    const record = parsePlainRecord(value, path);
-    const keys = Object.keys(record).sort();
-    if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
-        fail("input", path);
-    }
-    return record;
-}
-function id(value, kind, path) {
-    return parseWakeflowDurableIdOfKind(value, kind, path);
-}
 function generation(value, minimum, path) {
-    if (typeof value !== "number" ||
-        !Number.isSafeInteger(value) ||
+    if (!Number.isSafeInteger(value) ||
         value < minimum ||
         value > TARGET_RESULT_CALLBACK_GENERATION_LIMIT) {
         fail("relation", path);
@@ -74,70 +36,99 @@ export function computeTargetResultCallbackPromptDigest(prompt, path = "$callbac
 export function deriveTargetResultCallbackId(targetResultId) {
     return deriveDurableId("target-delivery", "target-result-callback", targetResultId);
 }
-export function parseTargetResultCallbackRecord(value, path = "$callback") {
-    const record = exactRecord(value, CALLBACK_FIELDS, path);
-    if (typeof record.portablePrompt !== "string")
-        fail("text", `${path}/portablePrompt`);
-    const promptDigest = parseSha256Digest(record.promptDigest, `${path}/promptDigest`);
+/** 签发一条回调记录：摘要由 prompt 算出，代际恒为 1。键序就是持久化的键序。 */
+export function createTargetResultCallbackRecord(input) {
+    return Object.freeze({
+        callbackId: input.callbackId,
+        controllerWindowId: input.controllerWindowId,
+        bindingId: input.bindingId,
+        bindingDigest: input.bindingDigest,
+        portablePrompt: input.portablePrompt,
+        promptDigest: computeTargetResultCallbackPromptDigest(input.portablePrompt),
+        generation: 1,
+        issuedAt: input.issuedAt,
+    });
+}
+/** 读回的回调记录（事件 Schema 认定过的值）：标识与摘要的品牌由 Schema 证明，时刻要查日历。 */
+export function decodeTargetResultCallbackRecord(wire, path = "$callback") {
+    return Object.freeze({
+        callbackId: wire.callbackId,
+        controllerWindowId: wire.controllerWindowId,
+        bindingId: wire.bindingId,
+        bindingDigest: wire.bindingDigest,
+        portablePrompt: wire.portablePrompt,
+        promptDigest: wire.promptDigest,
+        generation: wire.generation,
+        issuedAt: parseUtcInstant(wire.issuedAt, `${path}/issuedAt`),
+    });
+}
+/** 回调记录自己的关系：摘要覆盖的就是这份 prompt。 */
+export function assertTargetResultCallbackRecordRelations(record, path = "$callback") {
     if (computeTargetResultCallbackPromptDigest(record.portablePrompt, `${path}/portablePrompt`) !==
-        promptDigest) {
+        record.promptDigest) {
         fail("relation", `${path}/promptDigest`);
     }
-    if (record.generation !== 1)
+}
+/** 重发自己的关系：上一代在 1 到上限之间，新一代恰好加一。 */
+export function assertTargetResultCallbackReissueRelations(reissue, path = "$reissue") {
+    generation(reissue.previousGeneration, 1, `${path}/previousGeneration`);
+    generation(reissue.generation, 2, `${path}/generation`);
+    if (reissue.generation !== reissue.previousGeneration + 1) {
         fail("relation", `${path}/generation`);
+    }
+}
+/** 签发一次重发：代际关系在这里核对。键序就是持久化的键序。 */
+export function createTargetResultCallbackReissue(input) {
+    assertTargetResultCallbackReissueRelations(input);
     return Object.freeze({
-        callbackId: id(record.callbackId, "target-delivery", `${path}/callbackId`),
-        controllerWindowId: id(record.controllerWindowId, "window", `${path}/controllerWindowId`),
-        bindingId: parseWakeflowWindowHostBindingId(record.bindingId, `${path}/bindingId`),
-        bindingDigest: parseSha256Digest(record.bindingDigest, `${path}/bindingDigest`),
-        portablePrompt: record.portablePrompt,
-        promptDigest,
-        generation: 1,
-        issuedAt: parseUtcInstant(record.issuedAt, `${path}/issuedAt`),
+        targetResultId: input.targetResultId,
+        callbackId: input.callbackId,
+        previousGeneration: input.previousGeneration,
+        generation: input.generation,
+        controllerWindowId: input.controllerWindowId,
+        bindingId: input.bindingId,
+        bindingDigest: input.bindingDigest,
+        promptDigest: input.promptDigest,
+        issuedAt: input.issuedAt,
     });
 }
-export function parseTargetResultCallbackReissue(value, path = "$reissue") {
-    const record = exactRecord(value, REISSUE_FIELDS, path);
-    const previousGeneration = generation(record.previousGeneration, 1, `${path}/previousGeneration`);
-    const nextGeneration = generation(record.generation, 2, `${path}/generation`);
-    if (nextGeneration !== previousGeneration + 1)
-        fail("relation", `${path}/generation`);
+/**
+ * 读回的重发（事件 Schema 认定过的值）。重发事件版本 1 的 Schema 对 `bindingId` 比品牌宽，所以它仍要解析；
+ * 收紧已持久化的 Schema 会拒绝历史。代际关系由 `assertTargetResultCallbackReissueRelations` 查。
+ */
+export function decodeTargetResultCallbackReissue(wire, path = "$reissue") {
     return Object.freeze({
-        targetResultId: id(record.targetResultId, "target-result", `${path}/targetResultId`),
-        callbackId: id(record.callbackId, "target-delivery", `${path}/callbackId`),
-        previousGeneration,
-        generation: nextGeneration,
-        controllerWindowId: id(record.controllerWindowId, "window", `${path}/controllerWindowId`),
-        bindingId: parseWakeflowWindowHostBindingId(record.bindingId, `${path}/bindingId`),
-        bindingDigest: parseSha256Digest(record.bindingDigest, `${path}/bindingDigest`),
-        promptDigest: parseSha256Digest(record.promptDigest, `${path}/promptDigest`),
-        issuedAt: parseUtcInstant(record.issuedAt, `${path}/issuedAt`),
+        targetResultId: wire.targetResultId,
+        callbackId: wire.callbackId,
+        previousGeneration: wire.previousGeneration,
+        generation: wire.generation,
+        controllerWindowId: wire.controllerWindowId,
+        bindingId: parseWakeflowWindowHostBindingId(wire.bindingId, `${path}/bindingId`),
+        bindingDigest: wire.bindingDigest,
+        promptDigest: wire.promptDigest,
+        issuedAt: parseUtcInstant(wire.issuedAt, `${path}/issuedAt`),
     });
 }
-export function parseTargetResultEvidenceResolutions(value, path = "$evidenceResolution") {
-    if (!Array.isArray(value) || value.length > MAXIMUM_EVIDENCE_RESOLUTIONS)
-        fail("input", path);
+/** 读回的证据解析收据（事件 Schema 认定过的值，条数上限由 Schema 证明）：定位符是可移植路径，要解析。 */
+export function decodeTargetResultEvidenceResolutions(wire, path = "$evidenceResolution") {
+    return Object.freeze(wire.map((entry, index) => Object.freeze({
+        ref: parsePortableResourcePath(entry.ref, `${path}/${index}/ref`),
+        digest: entry.digest,
+        evidenceId: entry.evidenceId,
+        bytes: entry.bytes,
+    })));
+}
+/** 证据解析收据自己的关系：定位符不重复，字节数是安全的非负整数。 */
+export function assertTargetResultEvidenceResolutionRelations(resolutions, path = "$evidenceResolution") {
     const refs = new Set();
-    const resolutions = value.map((entry, index) => {
-        const entryPath = `${path}/${index}`;
-        const record = exactRecord(entry, RESOLUTION_FIELDS, entryPath);
-        const ref = parsePortableResourcePath(record.ref, `${entryPath}/ref`);
-        if (refs.has(ref))
-            fail("relation", `${entryPath}/ref`);
-        refs.add(ref);
-        if (typeof record.bytes !== "number" ||
-            !Number.isSafeInteger(record.bytes) ||
-            record.bytes < 0) {
-            fail("relation", `${entryPath}/bytes`);
+    for (const [index, entry] of resolutions.entries()) {
+        if (refs.has(entry.ref))
+            fail("relation", `${path}/${index}/ref`);
+        refs.add(entry.ref);
+        if (!Number.isSafeInteger(entry.bytes) || entry.bytes < 0) {
+            fail("relation", `${path}/${index}/bytes`);
         }
-        return Object.freeze({
-            ref,
-            digest: parseSha256Digest(record.digest, `${entryPath}/digest`),
-            evidenceId: id(record.evidenceId, "evidence", `${entryPath}/evidenceId`),
-            bytes: record.bytes,
-        });
-    });
-    return Object.freeze(resolutions);
+    }
 }
 /** 回调状态由读侧惰性派生：决定已记录即 acknowledged，否则按落地记录与静默阈值判断。 */
 export function deriveTargetResultCallbackStatus(input) {

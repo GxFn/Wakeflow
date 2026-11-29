@@ -367,9 +367,12 @@ function demandGates(facts) {
         ...unavailable.map(() => "unavailable"),
     ]);
     const evidence = aggregate(facts.demands.map((demand) => demand.evidence));
-    // 这道门只查还留着的生命周期日志。残留的追加候选不在这里数：有它的 Demand 根盘点读不出，由上一道门报出。
+    // 这道门只查生命周期的残留：还留着的日志、日志被删掉而恢复还没做的 Demand、日志目录里外来的条目。残留的
+    // 追加候选不在这里数：有它的 Demand 根盘点读不出，由上一道门报出。
     const strayCode = [
         ...(facts.pendingJournals ?? []).map((demandId) => `journal:${demandId}`),
+        ...facts.lifecycleWithoutJournal.map((demandId) => `lifecycle:${demandId}`),
+        ...(facts.foreignJournals > 0 ? [`journals:foreign-${facts.foreignJournals}`] : []),
         ...(facts.pendingJournals === null ? ["journals:unreadable"] : []),
     ];
     const strayStatus = facts.pendingJournals === null ? "unavailable" : verdict(strayCode.length === 0, false);
@@ -734,4 +737,3 @@ export function projectionFreshness(targets) {
         return "stale";
     return "current";
 }
-export { worktreeDisposalGuidance as disposalGuidance } from "../../governance/pod/worktree-disposal.js";

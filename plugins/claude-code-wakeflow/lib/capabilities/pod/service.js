@@ -2,7 +2,8 @@ import { assertDemandOperationConfigCurrentOrFail } from "../../governance/deman
 import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import path from "node:path";
 import { parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
-import { replaceWakeflowConfigAuthority, WakeflowConfigAuthorityReplacementError, } from "../../configuration/wakeflow-config-authority-replacement.js";
+import { replaceWakeflowConfigAuthority } from "../../configuration/wakeflow-config-authority-replacement.js";
+import { WakeflowConfigAuthorityReplacementError } from "../../configuration/wakeflow-config-authority-replacement-contract.js";
 import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-config-document.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
@@ -21,7 +22,8 @@ import { readWakeflowWindowBindings } from "../../workspace/host/wakeflow-window
 import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { refreshWakeflowWindowRuntimeProjections, retireWakeflowWindowRuntimeProjections, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import { WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION } from "./contract.js";
-import { deriveCloseCompleteBlockers, deriveCloseRequestBlockers, deriveCreateBlockers, derivePodId, derivePodState, derivePodWindows, derivePodWorktrees, deriveRelativePathDependencyAdvisory, POD_NEXT_BLOCKERS_MAXIMUM, POD_PLAN_FRONTIER, podMutationNext, } from "./decide.js";
+import { deriveCloseCompleteBlockers, deriveCloseRequestBlockers, deriveCreateBlockers, derivePodId, derivePodWindows, derivePodWorktrees, deriveRelativePathDependencyAdvisory, POD_NEXT_BLOCKERS_MAXIMUM, POD_PLAN_FRONTIER, podMutationNext, } from "./decide.js";
+import { derivePodState } from "../../governance/pod/pod-state.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 // ---- 上下文 ------------------------------------------------------------------------
 async function openContext(root, runtime, options) {
@@ -217,6 +219,10 @@ function mapReplacementError(error) {
         }
         if (error.reason === "recovery-required" || error.reason === "commit-uncertain") {
             fail("recovery-required", "config", "$request.root", { cause: error });
+        }
+        // 配置锁拿不到又不是超时（锁文件不安全、卷不支持）：环境的失败，不是要先解决的状态（L24）。
+        if (error.reason === "lock-unsafe") {
+            fail("io-failure", "config", "$request.root", { cause: error });
         }
         fail("precondition-failed", "config", "$request.root", { cause: error });
     }

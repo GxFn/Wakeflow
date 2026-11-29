@@ -1,4 +1,5 @@
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidate } from "../../foundation/filesystem/directory-tree-candidate-inspection.js";
+import { DurableDirectoryTreeCandidateError, } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import { DurableDirectoryTreePublicationError, publishDirectoryTreeCandidateDurably, } from "../../foundation/filesystem/durable-directory-tree-publication.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { RootedDirectoryTreeRemovalError, removeRootedDirectoryTree, } from "../../foundation/filesystem/rooted-directory-tree-removal.js";

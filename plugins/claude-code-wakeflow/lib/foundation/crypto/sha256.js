@@ -55,11 +55,14 @@ export function computeSha256Digest(bytes, errorPath) {
     const hex = computeSha256Hex(bytes, errorPath);
     return `${SHA256_DIGEST_PREFIX}${hex}`;
 }
+/** `sha256:<64 lowercase hex>` 的判断：给不能为一次不合格抛错的读者（索引、续跑记录），用自己的方式跳过。 */
+export function isSha256Digest(value) {
+    return typeof value === "string" && SHA256_DIGEST_PATTERN.test(value);
+}
 /** 严格解析 `sha256:<64 lowercase hex>`，不接受别名、大小写或空白差异。 */
 export function parseSha256Digest(value, errorPath) {
     const path = normalizeErrorPath(errorPath);
-    if (typeof value !== "string" || !SHA256_DIGEST_PATTERN.test(value)) {
+    if (!isSha256Digest(value))
         fail("digest-format", path);
-    }
     return value;
 }

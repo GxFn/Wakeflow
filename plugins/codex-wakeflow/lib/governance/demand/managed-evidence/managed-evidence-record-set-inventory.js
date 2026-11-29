@@ -1,6 +1,7 @@
 import pLimit from "p-limit";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "../../../foundation/filesystem/durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "../../../foundation/filesystem/directory-tree-candidate-inspection.js";
+import { DurableDirectoryTreeCandidateError, } from "../../../foundation/filesystem/directory-tree-candidate-plan.js";
 import { sameFileNodeSnapshot, } from "../../../foundation/filesystem/file-node-snapshot.js";
 import { isPrivateDirectory } from "../../../foundation/filesystem/private-node-policy.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../../foundation/filesystem/stable-directory-read.js";

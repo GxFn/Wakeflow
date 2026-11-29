@@ -9,7 +9,8 @@ import { failWith, ModuleError } from "../../../foundation/error/module-error.js
 import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import { parseLedgerAuthorityMemberReference, } from "../../ledger/ledger-authority-store.js";
+import { isCanonicalRecordText } from "../../../foundation/text/canonical-text.js";
+import { parseLedgerAuthorityMemberReference } from "../../ledger/ledger-authority-reader.js";
 import { computeDemandIdentityDigest, } from "./demand-identity.js";
 /**
  * Wakeflow Governance / Demand Model：事件溯源聚合发布所需的必需权威关系验证。
@@ -38,8 +39,6 @@ const REQUIRED_ROLES = Object.freeze({
     supplement: PACKAGE_ROLES,
     research: PACKAGE_ROLES,
 });
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AUTHORITY_SCHEMA, [
     WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
@@ -74,11 +73,8 @@ function parseReferences(values, base) {
     return references;
 }
 function parseCanonicalText(value, path) {
-    if (!value.isWellFormed() ||
-        value.normalize("NFC") !== value ||
-        CONTROL_EXCEPT_LF_PATTERN.test(value)) {
+    if (!isCanonicalRecordText(value))
         fail("text", path);
-    }
     return value;
 }
 function parseTestingDecision(value, base) {

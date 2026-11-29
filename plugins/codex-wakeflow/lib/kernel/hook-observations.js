@@ -4,7 +4,8 @@ import { parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from
 import { parseJsonValue } from "../foundation/data/json-value.js";
 import { readDeterministicJsonFile, readDeterministicJsonFileOrNull, } from "../foundation/filesystem/deterministic-json-file.js";
 import { DurableAtomicFileStageAddressError, hasDurableAtomicFileStagePrefix, parseDurableAtomicFileStageFileName, readDurableAtomicFileStageOwnerState, } from "../foundation/filesystem/durable-atomic-file-stage-address.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../foundation/filesystem/durable-directory-materialization.js";
 import { sameFileNodeIdentity } from "../foundation/filesystem/file-node-snapshot.js";
 import { removeEmptyDirectoryExactly } from "../foundation/filesystem/durable-directory-tree-candidate-retirement.js";

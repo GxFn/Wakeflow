@@ -25,6 +25,12 @@ const STABLE_RESOURCE_TREE_FILE_CONCURRENCY = 8;
  */
 export class StableResourceTreeReadError extends ModuleError {
     static code = "wakeflow-stable-resource-tree-read";
+    /** 读输给了并发的写者：树在读的过程中一直在变。重试能赢，公开边界据此报并发冲突（1.4.5 L24）。 */
+    sourceChanged;
+    constructor(reason, path, options) {
+        super(reason, path, options);
+        this.sourceChanged = reason === "source-changed";
+    }
 }
 const fail = failWith(StableResourceTreeReadError);
 /**

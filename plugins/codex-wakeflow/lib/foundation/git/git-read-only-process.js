@@ -4,6 +4,7 @@ import path from "node:path";
 import { ModuleError } from "../error/module-error.js";
 import { OperationAbortedError } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
+import { GIT_OBJECT_ID_HEX_PATTERN } from "./git-object-id.js";
 const FAILURE_PATHS = {
     "git-unavailable": "$git",
     "query-failure": "$git",
@@ -19,14 +20,13 @@ export class GitReadOnlyProcessError extends ModuleError {
 }
 const KIBIBYTE = 1024;
 const MEBIBYTE = 1024 * KIBIBYTE;
-const OBJECT_ID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 /** 补丁正文随证据保存的上限；超过时只留摘要与字节数（ADR-0028 决定 5）。 */
 export const GIT_PATCH_RETAINED_BYTES_MAXIMUM = MEBIBYTE;
 function nullDevicePath() {
     return process.platform === "win32" ? "NUL" : "/dev/null";
 }
 function objectId(value) {
-    if (!OBJECT_ID_PATTERN.test(value))
+    if (!GIT_OBJECT_ID_HEX_PATTERN.test(value))
         throw new GitReadOnlyProcessError("query-failure");
     return value;
 }

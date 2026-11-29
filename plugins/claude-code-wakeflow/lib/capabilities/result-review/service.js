@@ -6,11 +6,12 @@ import { OperationAbortedError, signalOptions } from "../../foundation/node/abor
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/demand/delivery-permit-prompt-file.js";
-import { closeDemandToolAuthority, demandEventLookup, openDemandToolAuthority, } from "../../governance/demand/demand-append.js";
-import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import { closeDemandToolAuthority, demandEventLookup, openDemandToolAuthority, preparedEnvelopeOf, } from "../../governance/demand/demand-append.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
-import { computeDemandAggregateStateDigest, decideTargetResultReviewInDemandAggregateState, } from "../../governance/demand/model/demand-aggregate-state.js";
+import { deliveryBearingTargetOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
+import { decideTargetResultReviewInDemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-review.js";
+import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
 import { recordManagedCommitEvidence } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
 import { ManagedEvidenceConfiguredSourceRootError } from "../../governance/evidence/managed-evidence-configured-source-root.js";
@@ -21,7 +22,7 @@ import { createImplementationTargetResult, ImplementationTargetResultError, } fr
 import { createImplementationTargetResultReport } from "../../governance/result/implementation-target-result-report.js";
 import { targetResultIdForClaim, } from "../../governance/result/target-result.js";
 import { classifyTargetSessionPrompts, unobservedTargetSessionPrompts, } from "../../governance/result/target-session-prompts.js";
-import { computeTargetResultCallbackPromptDigest, deriveTargetResultCallbackId, deriveTargetResultCallbackStatus, parseTargetResultCallbackRecord, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, } from "../../governance/result/target-result-callback.js";
+import { deriveTargetResultCallbackId, deriveTargetResultCallbackStatus, createTargetResultCallbackRecord, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, } from "../../governance/result/target-result-callback.js";
 import { createTestTargetResult, TestTargetResultError, } from "../../governance/result/test-target-result.js";
 import { createTestTargetResultReport } from "../../governance/result/test-target-result-report.js";
 import { createControllerImplementationReviewDecision, } from "../../governance/review/controller-implementation-review-decision.js";
@@ -165,14 +166,8 @@ async function windowRecords(context, windowId, since) {
     }));
 }
 function deliveryTargetOf(context, deliveryId) {
-    const candidates = context.authority.loaded.aggregate.state.targetTasks.filter((entry) => entry.phase !== "planned" &&
-        entry.phase !== "superseded" &&
-        entry.currentDelivery.deliveryId === deliveryId);
-    const target = candidates[0];
-    if (target === undefined || candidates.length !== 1) {
-        fail("not-found", "delivery-unknown", "$request.deliveryId");
-    }
-    return target;
+    return (deliveryBearingTargetOf(context.authority.loaded.aggregate.state, deliveryId) ??
+        fail("not-found", "delivery-unknown", "$request.deliveryId"));
 }
 const IMPORTABLE_PHASES = Object.freeze([
     "host-effect-accepted",
@@ -197,10 +192,8 @@ function deriveSupersedeBlockers(target, supersedes) {
     return [];
 }
 async function loadEnvelope(context, deliveryId) {
-    const located = await context.events.preparedDelivery(deliveryId);
-    if (located === null)
-        fail("not-found", "envelope-unknown", "$request.deliveryId");
-    return located.event.data.envelope;
+    return ((await preparedEnvelopeOf(context.events, deliveryId)) ??
+        fail("not-found", "envelope-unknown", "$request.deliveryId"));
 }
 /**
  * 重新武装不重渲染 prompt，窗口手里只有第一代的围栏摘要。重新武装只跟在一次可证明
@@ -219,6 +212,15 @@ async function loadTaskPackage(context, taskPackageId) {
         fail("precondition-failed", "task-package-missing", "$request.deliveryId");
     return located.event.data.taskPackage;
 }
+/** 原因类就是公开原因；逐个写成字面量，拒绝参考才看得见它们（批 6a）。 */
+const EVIDENCE_CITATION_REFUSALS = Object.freeze({
+    "evidence-locator-invalid": ["precondition-failed", "evidence-locator-invalid"],
+    "evidence-unknown": ["precondition-failed", "evidence-unknown"],
+    "evidence-member-missing": ["precondition-failed", "evidence-member-missing"],
+    "evidence-digest-mismatch": ["precondition-failed", "evidence-digest-mismatch"],
+    "evidence-kind-mismatch": ["precondition-failed", "evidence-kind-mismatch"],
+    "evidence-unreadable": ["precondition-failed", "evidence-unreadable"],
+});
 /**
  * 定位符只在同 Demand 的受管证据记录内解析，逐条核 sha256（§13.87 D3）。拒绝点名报告里第一条
  * 解析不了的引用：原因是它的原因类，路径指到它在报告里的位置，details 给出一共几条（§13.134）。
@@ -236,7 +238,8 @@ async function resolveEvidence(context, report) {
     }
     const first = failures[0];
     if (first !== undefined) {
-        fail("precondition-failed", first.reason, locateEvidenceReference(report, first.reference), {
+        const [code, reason] = EVIDENCE_CITATION_REFUSALS[first.reason];
+        fail(code, reason, locateEvidenceReference(report, first.reference), {
             details: { unresolvedCitations: String(failures.length) },
         });
     }
@@ -404,14 +407,12 @@ async function issueCallback(context, result, taskPackage, streamRevision, now) 
         },
     });
     try {
-        const callback = parseTargetResultCallbackRecord({
+        const callback = createTargetResultCallbackRecord({
             callbackId,
             controllerWindowId,
             bindingId: window.binding.bindingId,
             bindingDigest: window.bindingDigest,
             portablePrompt: prompt,
-            promptDigest: computeTargetResultCallbackPromptDigest(prompt),
-            generation: 1,
             issuedAt: now,
         });
         return Object.freeze({ callback, window });
@@ -602,7 +603,7 @@ async function decideImport(context, input, binding) {
     const now = nowFrom(context.execution);
     const issued = await issueCallback(context, result, taskPackage, binding.expectedStreamRevision + 1, now);
     const sessionPrompts = await observeTargetSessionPrompts(context, envelope.deliveryId, result);
-    const command = parseDemandEventSourcingCommand({
+    const command = Object.freeze({
         commandType: "result.record-target-result",
         commandVersion: 1,
         result,
@@ -1165,7 +1166,7 @@ async function decideImplementation(context, request) {
     catch (error) {
         failDecision(error, IMPLEMENTATION_DECISION_MEMBERS);
     }
-    const command = parseDemandEventSourcingCommand({
+    const command = Object.freeze({
         commandType: "review.decide-target-result",
         commandVersion: 1,
         decision,
@@ -1296,7 +1297,7 @@ async function decideTest(context, request) {
         failDecision(error, TEST_DECISION_MEMBERS);
     }
     const authorization = remediationAuthorization(sources, decision, context.execution);
-    const command = parseDemandEventSourcingCommand({
+    const command = Object.freeze({
         commandType: "review.decide-target-result",
         commandVersion: 1,
         decision,

@@ -6,7 +6,8 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
-import { demandRecoveryReason, demandRecoveryTool, inspectDemandRecoveryRoute, } from "../../governance/demand/demand-interruption.js";
+import { demandRecoveryReason, demandRecoveryTool, demandRootReadingOf, inspectDemandRecoveryRoute, temporaryDemandRootOwners, } from "../../governance/demand/demand-interruption.js";
+import { lifecycleJournalDirectoryEntry } from "../../governance/demand/demand-lifecycle-journal-reading.js";
 import { closeDemandOperationRoot, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
 import { demandWindowIds, evaluateVerifyGates, } from "../../governance/demand/demand-verify-gates.js";
 import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
@@ -19,6 +20,7 @@ import { deriveOverallStatus, observeWorkspace, orphanWorkClaims, } from "../../
 import { fail } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF } from "../../kernel/layout.js";
 import { DEMAND_RECOVERY_FRONTIER, deriveNextProjection, NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
+import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
 import { readRequirementClaimState, supplementAttachTarget, } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
 import { resolveWakeflowHostViews, } from "../../workspace/host/wakeflow-host.js";
@@ -28,7 +30,7 @@ import { previewWakeflowStaticMaterialization } from "../../workspace/maintenanc
 import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "../../workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { STATUS_CONTRACT, VERIFY_CONTRACT, WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { capStatusList, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWindowRuntime, deriveWorkspaceGates, detachedWorkspaceGates, disposalGuidance, hostAssetsNeedRepair, nextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, } from "./decide.js";
+import { capStatusList, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWindowRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, nextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, } from "./decide.js";
 /** status 的残留列表上限（wire 的 maxItems）；超出只报略去的条数。 */
 const MAINTENANCE_RESIDUES_MAXIMUM = 64;
 const RESIDUE_NAME_MAXIMUM = 128;
@@ -231,24 +233,28 @@ function boardView(observation) {
     };
 }
 const NO_DEMAND_RECOVERIES = new Map();
-/** 生命周期日志目录里每一份日志的 Demand；目录不在是空，读不出为 null。 */
-async function journalDemandIds(context) {
+const EMPTY_JOURNAL_DIRECTORY = Object.freeze({
+    demandIds: Object.freeze([]),
+    foreign: 0,
+});
+async function journalDirectory(context) {
     try {
         const listing = await readStableResourceDirectoryOrNull(context.root, DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, {
             maximumEntries: DIRECTORY_MAXIMUM_ENTRIES,
             ...signalOptions(context.options.signal),
         });
         if (listing === null)
-            return [];
-        return listing.entries
-            .flatMap((entry) => {
-            // 文件名 `<demandId>.json` 没有 Schema 证明：这是它唯一的一次解析，别的名字不是日志。
-            const demandId = entry.name.endsWith(".json")
-                ? parseWakeflowDurableIdOfKindOrNull(entry.name.slice(0, -".json".length), "demand")
-                : null;
-            return demandId === null ? [] : [demandId];
-        })
-            .sort();
+            return EMPTY_JOURNAL_DIRECTORY;
+        const demandIds = [];
+        let foreign = 0;
+        for (const entry of listing.entries) {
+            const kind = lifecycleJournalDirectoryEntry(entry);
+            if (kind.kind === "journal")
+                demandIds.push(kind.demandId);
+            else if (kind.kind === "foreign")
+                foreign += 1;
+        }
+        return Object.freeze({ demandIds: Object.freeze(demandIds.sort()), foreign });
     }
     catch (error) {
         failIfAborted(error);
@@ -256,17 +262,38 @@ async function journalDemandIds(context) {
     }
 }
 /**
- * 哪些 Demand 停在被打断的事务上（1.4.1 段 1b）。判断在治理层的 `inspectDemandRecoveryRoute`，与生命
- * 周期命令的拒绝用的是同一个；这里只决定问谁：读不出的活动根都问；读得出的根只在名下有日志时问（根能
- * 打开就没有发布标记、证据事务与挡路的追加候选）；不在活动集合里而日志还在的按根不在问。每次调用多读
- * 一次日志目录，其余的读只发生在有日志或有读不出的根的时候。
+ * 一个根读得出的 Demand 要不要问：名下有日志、生命周期已是终态，或它的状态里列着的某个包在看板上不是由它
+ * 认领着。看板读不出时不知道谁认领着什么，不因此去问每一个活动根。
+ */
+function loadedRootNeedsAsking(context, loaded, journalIds) {
+    const demandId = loaded.identity.demandId;
+    if (journalIds.has(demandId) || loaded.aggregate.state.lifecycle !== "active")
+        return true;
+    const states = context.observation.board.value?.states;
+    if (states === undefined)
+        return false;
+    const claimedBy = new Map(states.map((state) => [
+        state.requirementId,
+        state.status === "claimed" ? (state.claim?.demandId ?? null) : null,
+    ]));
+    return [
+        loaded.identity.source.requirementId,
+        ...(loaded.aggregate.state.supplements ?? []).map((entry) => entry.requirementId),
+    ].some((requirementId) => claimedBy.get(requirementId) !== demandId);
+}
+/**
+ * 哪些 Demand 停在被打断的事务上（1.4.1 段 1b，B21）。判断在治理层的 `inspectDemandRecoveryRoute`，与生命
+ * 周期命令的拒绝用的是同一个；这里只决定问谁：读不出的活动根都问；读得出的根在名下有日志、生命周期已是
+ * 终态（终态事件提交了而根还在，日志在不在都一样），或它的状态里列着的某个包在看板上不是由它认领着（续接
+ * 事件写了、认领还没全回来）时问；不在活动集合里而日志或带临时名字的目录（退役根、恢复候选树）还在的按根
+ * 不在问。健康的工作区上多读日志目录与 `current/` 各一次。
  */
 async function demandRecoveries(context, journals) {
     const domain = context.observation.demands;
     if (context.detached || domain.status !== "observed")
         return NO_DEMAND_RECOVERIES;
     const demands = domain.value ?? [];
-    const journalIds = new Set(journals ?? []);
+    const journalIds = new Set(journals?.demandIds ?? []);
     const recoveries = new Map();
     const ask = async (demandId, reading, streamRevision) => {
         const route = await inspectDemandRecoveryRoute(context.root, context.ledgerRoot, demandId, reading, signalOptions(context.options.signal));
@@ -283,16 +310,65 @@ async function demandRecoveries(context, journals) {
         if (demand.loaded === null) {
             await ask(demand.demandId, { root: "unloadable" }, null);
         }
-        else if (journalIds.has(demand.demandId)) {
-            await ask(demand.demandId, { root: "loads", lifecycle: demand.loaded.aggregate.state.lifecycle }, demand.loaded.aggregate.streamRevision);
+        else if (loadedRootNeedsAsking(context, demand.loaded, journalIds)) {
+            await ask(demand.demandId, demandRootReadingOf(demand.loaded), demand.loaded.aggregate.streamRevision);
         }
     }
     const active = new Set(demands.map((demand) => demand.demandId));
-    for (const demandId of journalIds) {
+    const withoutRoot = new Set(journals?.demandIds ?? []);
+    for (const owner of await temporaryTreeOwners(context))
+        withoutRoot.add(owner);
+    for (const demandId of [...withoutRoot].sort()) {
         if (!active.has(demandId))
             await ask(demandId, { root: "absent" }, null);
     }
     return recoveries;
+}
+/**
+ * 不属于这里任何 Demand 的日志：不在活动集合里、也没有归档。它占着每一个 pod（`pod-lifecycle-residue`），
+ * 出口是维护的 reconcile。归档读不出时不算（那不是"没有归档"）。
+ */
+async function orphanJournalIds(context, journals) {
+    if (context.detached || journals === null)
+        return [];
+    const domain = context.observation.demands;
+    if (domain.status !== "observed")
+        return [];
+    const active = new Set((domain.value ?? []).map((demand) => demand.demandId));
+    const orphans = [];
+    for (const demandId of journals.demandIds) {
+        if (active.has(demandId))
+            continue;
+        try {
+            const archive = await locateLatestDemandArchive(context.ledgerRoot, demandId, context.options.signal);
+            if (archive === null)
+                orphans.push(demandId);
+        }
+        catch (error) {
+            failIfAborted(error);
+        }
+    }
+    return Object.freeze(orphans);
+}
+/** `current/` 里带临时名字的目录（退役根、恢复候选树）属于哪些 Demand；读不出时当作没有。 */
+async function temporaryTreeOwners(context) {
+    try {
+        const owners = await temporaryDemandRootOwners(context.root, context.options.signal);
+        return [...owners].flatMap((owner) => {
+            const demandId = parseWakeflowDurableIdOfKindOrNull(owner, "demand");
+            return demandId === null ? [] : [demandId];
+        });
+    }
+    catch (error) {
+        failIfAborted(error);
+        return [];
+    }
+}
+/** 生命周期日志目录里有无主的日志或外来的条目：维护的 reconcile 是它们的出口。 */
+async function lifecycleResidueNeedsMaintenance(context, journals) {
+    if (journals === null)
+        return false;
+    return journals.foreign > 0 || (await orphanJournalIds(context, journals)).length > 0;
 }
 function recoveryActions(recoveries) {
     return [...recoveries.values()]
@@ -349,13 +425,17 @@ function windowBindingOf(observation, windowId) {
     }
     return null;
 }
+/** 观察眼中这个宿主的条目；没有宿主（未绑定）或宿主不在观察里都是 undefined。 */
+function hostOf(context, hostId) {
+    return context.hosts.find((entry) => entry.hostId === hostId);
+}
 /**
  * 绑定窗口的运行身份：判定方式来自绑定所在宿主的画像（`surfaces.runtimeStaleness`）；版本对照本进程
  * 的制品版本（可跨宿主），摘要只对照绑定宿主条目自己读出的磁盘制品——对端宿主没有条目身份，摘要不比
  * （R-ROOT-04）。规则本身在 decide.ts 的 `deriveWindowRuntime`。
  */
 function windowRuntimeOf(context, binding, bindingsObserved, runtime) {
-    const host = binding === null ? undefined : context.hosts.find((entry) => entry.hostId === binding.hostId);
+    const host = hostOf(context, binding?.hostId);
     const latest = binding === null
         ? undefined
         : context.observation.hooks
@@ -484,6 +564,17 @@ function windowProjectionOf(observation, windowId) {
     return statuses.length === 0 ? "unavailable" : projectionFreshness(statuses);
 }
 /** reconcile 能修的投影缺陷：缺失或过期；unsafe 只由 verify 报出。 */
+/**
+ * 变更之后才刷新的派生页面停在旧的那份或还没写（B21 后续）：看板索引与认领状态对不上，或活动 Demand 的
+ * 投影过期、缺失（手写的不算，那是用户的选择）。一个工具在提交之后、刷新页面之前被杀，什么事务都不欠，
+ * 只剩这一条；维护的任何一次 apply 都按当前状态重写它们，所以出口是 `workspace-maintenance`。
+ */
+function derivedPagesNeedRepair(context) {
+    const board = context.observation.board.value;
+    if (board !== null && board.indexDigest !== board.expectedIndexDigest)
+        return true;
+    return (context.projection.value ?? []).some((target) => target.status === "stale" || target.status === "missing");
+}
 function projectionsNeedRepair(observation) {
     return observation.projections.some((host) => host.windows.some((window) => window.status === "stale" || window.status === "missing"));
 }
@@ -592,7 +683,7 @@ function launchIntentOf(context, binding, windowId, intents) {
 /** 绑定所在宿主此刻为这个窗口编译出的启动意图；每个宿主只编译一次。 */
 function currentLaunchOf(context, binding, windowId, intents) {
     if (!intents.has(binding.hostId)) {
-        const host = context.hosts.find((entry) => entry.hostId === binding.hostId);
+        const host = hostOf(context, binding.hostId);
         const profile = host?.resourceProfile;
         let compiled = null;
         if (profile !== undefined) {
@@ -695,7 +786,7 @@ function podViews(context) {
                 repositoryId: worktree.repositoryId,
                 receipt: receiptStateView(receipt?.checkout),
                 disposal: pod.pod.lifecycle === "closing" && present && receipt !== undefined
-                    ? disposalGuidance(worktreeLaunch, path.relative(root.absolutePath, receipt.receipt.path) || ".", receipt.receipt.locked)
+                    ? worktreeDisposalGuidance(worktreeLaunch, path.relative(root.absolutePath, receipt.receipt.path) || ".", receipt.receipt.locked)
                     : null,
             };
         }),
@@ -759,7 +850,7 @@ function projectionView(projection) {
         })),
     };
 }
-function nextActionInput(context, runtime, recoveries) {
+function nextActionInput(context, runtime, recoveries, lifecycleResidue) {
     const { observation, snapshot } = context;
     const overall = overallOf(context);
     const bound = new Set(observation.bindings.flatMap((host) => host.bindings.map((binding) => binding.windowId)));
@@ -794,8 +885,12 @@ function nextActionInput(context, runtime, recoveries) {
         permissionModeMismatchWindows: permissionModeMismatchWindowIds(context),
         artifactServerUnavailable: context.runtime.artifact !== null &&
             (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
-        // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）。
-        maintenance: overall === "maintenance" || projectionsNeedRepair(observation),
+        // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）；过期的看板索引与
+        // 活动投影、生命周期日志目录里无主的日志与外来的条目同样由维护收拾（B21）。
+        maintenance: overall === "maintenance" ||
+            projectionsNeedRepair(observation) ||
+            derivedPagesNeedRepair(context) ||
+            lifecycleResidue,
         hostAssetsNeedRepair: hostAssetsNeedRepair(observation.assets),
         maintenanceProtocolPending: overall === "maintenance",
         unregisteredWindows: bindingsObserved && podsObserved
@@ -847,7 +942,10 @@ async function routeSection(context, demandId, recoveries) {
             return Object.freeze({ route: active.route, archive: null, next: recoveryNext(recovery) });
         }
         if (active.route === null) {
-            fail("precondition-failed", `demand-${active.issue ?? "unavailable"}`, "$request.demandId");
+            // 读不出它的那个错误作 cause：这个 Demand 卡在哪一步由 `causeReason` 说（L24）。
+            fail("precondition-failed", "demand-unavailable", "$request.demandId", {
+                ...(active.cause === null ? {} : { cause: active.cause }),
+            });
         }
         return Object.freeze({
             route: active.route,
@@ -935,12 +1033,13 @@ async function assembleStatus(context, request) {
     const { observation, snapshot } = context;
     const runtime = readRuntime(context);
     // 终态没有下一步动作：工作区已停用，next 无 owner（ADR-0024）。
+    const journals = context.detached ? null : await journalDirectory(context);
     const recoveries = context.detached
         ? NO_DEMAND_RECOVERIES
-        : await demandRecoveries(context, await journalDemandIds(context));
+        : await demandRecoveries(context, journals);
     const actions = context.detached
         ? []
-        : deriveNextActions(nextActionInput(context, runtime, recoveries));
+        : deriveNextActions(nextActionInput(context, runtime, recoveries, await lifecycleResidueNeedsMaintenance(context, journals)));
     const section = await routeSection(context, request.demandId, recoveries);
     const claims = claimViews(observation);
     const repositories = repositoryViews(observation);
@@ -1108,7 +1207,6 @@ function primaryCheckoutsOf(repositories) {
     }
     return unobserved ? null : true;
 }
-/** 非活动 Demand 的生命周期日志；目录缺失为空，读不出为 null（门报 unavailable）。 */
 /**
  * verify 的"还留着的日志"：Demand 不在活动集合里的，加上活动 Demand 名下点得出恢复出口的。活动 Demand
  * 名下点不出出口的日志（终态事件没有提交的旧意图）不算：下一次完成、取消或续接会改写它。
@@ -1117,6 +1215,19 @@ function pendingJournals(journals, activeDemandIds, recoveries) {
     if (journals === null)
         return null;
     return journals.filter((demandId) => !activeDemandIds.has(demandId) || recoveries.has(demandId));
+}
+/**
+ * 点得出生命周期恢复、名下却没有日志文件的 Demand（日志被删掉了，B21）：不报它，每道门都绿、verify 的下一步
+ * 为空，而 status 指着它的 recover。目录读不出时不报（门已经是 unavailable）。
+ */
+function lifecycleWithoutJournal(journals, recoveries) {
+    if (journals === null)
+        return [];
+    const present = new Set(journals.demandIds);
+    return [...recoveries.values()]
+        .filter((recovery) => recovery.reason === "lifecycle-journal-unusable" && !present.has(recovery.demandId))
+        .map((recovery) => recovery.demandId)
+        .sort();
 }
 const UNREADABLE_WRITER = Object.freeze({
     status: "unavailable",
@@ -1246,7 +1357,9 @@ async function gateFacts(context, readings, journals, recoveries) {
                 writer: reading.writer,
             };
         }),
-        pendingJournals: pendingJournals(journals, activeIds, recoveries),
+        pendingJournals: pendingJournals(journals?.demandIds ?? null, activeIds, recoveries),
+        lifecycleWithoutJournal: lifecycleWithoutJournal(journals, recoveries),
+        foreignJournals: journals?.foreign ?? 0,
         recoveries: recoveryActions(recoveries),
         maintenanceWriter: await maintenanceWriterFacts(context),
         claims: (observation.claims.value?.claims ?? []).map((claim) => ({
@@ -1346,7 +1459,7 @@ async function assembleVerify(context, request) {
     const readings = new Map();
     for (const demand of demands)
         readings.set(demand.demandId, await readDemandForVerify(context, demand));
-    const journals = context.detached ? [] : await journalDemandIds(context);
+    const journals = context.detached ? EMPTY_JOURNAL_DIRECTORY : await journalDirectory(context);
     const recoveries = await demandRecoveries(context, journals);
     // 终态只报一门且通过（ADR-0024）：已停用的工作区不再评布局、投影与宿主资产。
     const gates = context.detached
@@ -1387,8 +1500,7 @@ function staleWindowIdsByRefresh(context) {
     const pending = [];
     for (const windowId of runtimeWindowIds(context, "stale")) {
         const hostId = windowBindingOf(context.observation, windowId)?.hostId;
-        const refresh = context.hosts.find((host) => host.hostId === hostId)?.resourceProfile.surfaces
-            .runtimeRefresh;
+        const refresh = hostOf(context, hostId)?.resourceProfile.surfaces.runtimeRefresh;
         (refresh === "controller-in-place" ? restart : pending).push(windowId);
     }
     return Object.freeze({ restart: Object.freeze(restart), pending: Object.freeze(pending) });

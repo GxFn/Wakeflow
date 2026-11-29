@@ -6,6 +6,7 @@ import { WAKEFLOW_DEMAND_ARCHIVE_MANIFEST_SCHEMA, } from "../../contracts/genera
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
+import { errorReasonOf } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFileOrNull } from "../../foundation/filesystem/deterministic-json-file.js";
 import { materializeDirectoryPath } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { createDirectoryTreeCandidateDurably } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
@@ -18,12 +19,12 @@ import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js
 import { removeRootedDirectoryTree } from "../../foundation/filesystem/rooted-directory-tree-removal.js";
 import { readStableResourceDirectory, readStableResourceDirectoryOrNull, } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFile } from "../../foundation/filesystem/stable-file-read.js";
-import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
+import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { readStableResourceTree, readStableRootResourceTree, } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { decodeUtf8, encodeUtf8, Utf8Error } from "../../foundation/text/utf8.js";
-import { DEMAND_REBUILDABLE_DIRECTORY_REFS } from "../../governance/demand/demand-interruption.js";
+import { DEMAND_REBUILDABLE_DIRECTORY_REFS, restoreCandidateOwner, retiredDemandRootOwner, } from "../../governance/demand/demand-interruption.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import { demandArchiveRef, demandArchivesRootRef, demandFinalRootRef, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, } from "../../kernel/layout.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
@@ -51,33 +52,24 @@ const validateManifest = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_ARCHIV
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-function reasonOf(error) {
-    return typeof error === "object" &&
-        error !== null &&
-        "reason" in error &&
-        typeof error.reason === "string"
-        ? error.reason
-        : null;
-}
 /**
  * 基础层错误统一收敛：中止、来源变化与其余 I/O 失败各归一类。`observation-changed` 来自“沿用之前先落盘”
  * （`settleObservedResourceEntry`）：调用方看到的目录项在两次核对之间变了，与来源变化同类，重试即可。
+ * 变化是可重试的 `concurrency-conflict/read-changed`（与 `failIo` 给稳定读取的同一个原因），I/O 失败是
+ * `io-failure/<标签>`；哪个资源由 `path` 说，内层原因在 `causeReason`（L24）。
  */
 export function mapFoundationError(error, label, path) {
     if (error instanceof WakeflowError)
         throw error;
-    const reason = reasonOf(error);
+    const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError)
         throw error;
     if (reason === "source-changed" ||
         reason === "stream-changed" ||
         reason === "observation-changed") {
-        fail("concurrency-conflict", `${label}-${reason}`, path, { cause: error, retryable: true });
+        fail("concurrency-conflict", "read-changed", path, { cause: error, retryable: true });
     }
     failIo(label, path, error);
-}
-export function signalOptions(signal) {
-    return signal === undefined ? {} : { signal };
 }
 /** 稳定读取 Demand 根的完整树；只允许普通文件与目录，负载排除可重建检查点。 */
 export async function readDemandRootSnapshot(demandRoot, signal) {
@@ -185,7 +177,7 @@ async function readArchiveManifest(ledgerRoot, archiveRef, signal) {
             : parseArchiveManifest(read.value, `$archive/${MANIFEST_FILE_NAME}`);
     }
     catch (error) {
-        mapFoundationError(error, "archive-manifest-read", "$archive");
+        mapFoundationError(error, "archive-manifest", "$archive");
     }
 }
 /** 目录树候选要求成员按路径字节序排列。 */
@@ -282,7 +274,7 @@ export async function sealDemandArchive(ledgerRoot, input, signal) {
             await publishDirectoryTreeCandidateDurably(ledgerRoot, candidate, archiveRef, signalOptions(signal));
         }
         catch (error) {
-            if (reasonOf(error) !== "destination-exists") {
+            if (errorReasonOf(error) !== "destination-exists") {
                 await retireCandidateQuietly(ledgerRoot, candidate, signal);
                 throw error;
             }
@@ -442,7 +434,7 @@ export async function restoreDemandRoot(workspaceRoot, demandId, payload, signal
             await publishDirectoryTreeCandidateDurably(workspaceRoot, candidate, destination, signalOptions(signal));
         }
         catch (error) {
-            if (reasonOf(error) !== "destination-exists") {
+            if (errorReasonOf(error) !== "destination-exists") {
                 await retireCandidateQuietly(workspaceRoot, candidate, signal);
                 throw error;
             }
@@ -487,49 +479,25 @@ async function readRetiringRootSnapshot(physicalPath, signal) {
         fail("unexpected", "demand-root-snapshot", "$demandRoot");
     return snapshot;
 }
-/**
- * 退役中的 Demand 根在 `current/` 里的名字：`.retire-<demandId>-<uuid>`（1.4.1 段 1b）。它只由
- * `retireDemandRoot` 在摘要比对（或日志授权）通过之后改名得到，所以带这个名字的目录里只剩已经归档过的
- * 字节，清掉它不需要再比对。`current/` 的每个读者都只认 `demand_` 开头的名字，看不见它。
- */
-const RETIRED_ROOT_NAME = /^\.retire-(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/** 退役根与恢复候选树的名字由治理层的 `retiredDemandRootOwner`、`restoreCandidateOwner` 认（B21 的判定也读它们）。 */
 const RETIRED_ROOT_SCAN_MAXIMUM_ENTRIES = 4096;
-const CURRENT_DIRECTORY_READ_ATTEMPTS = 3;
-/** `name` 是哪个 Demand 的退役根；不是退役根的名字返回 null。 */
-export function retiredDemandRootOwner(name) {
-    return RETIRED_ROOT_NAME.exec(name)?.[1] ?? null;
-}
-/**
- * 放回活动根用的候选树在 `current/` 里的名字：`.restore-<demandId>-<uuid>`（`restoreDemandRoot` 自己起的）。
- * 候选树建到一半进程死了，它就留在那里；下一次放回另建一棵。
- */
-const RESTORE_CANDIDATE_NAME = /^\.restore-(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-/** `name` 是哪个 Demand 的恢复候选树；不是的名字返回 null。 */
-export function restoreCandidateOwner(name) {
-    return RESTORE_CANDIDATE_NAME.exec(name)?.[1] ?? null;
-}
 /**
  * 稳定读取 `current/` 的直属条目。这个目录里还有每次变更之后都重写的状态页、看板与日志目录、别的 pod 的
- * Demand 根，所以别的窗口正好在写时读取会以“读的时候变了”结束；那不是这个 Demand 的问题，重读几次，
- * 仍然读不稳就让调用方重试，不报成删根失败。
+ * Demand 根，所以别的窗口正好在写时读取会以“读的时候变了”结束；那不是这个 Demand 的问题。稳定目录读取
+ * 自己稍等后重读（B20），仍然读不稳就让调用方重试，不报成删根失败。
  */
 async function listCurrentDirectory(workspaceRoot, signal) {
-    for (let attempt = 1;; attempt += 1) {
-        try {
-            return await readStableResourceDirectory(workspaceRoot, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, {
-                maximumEntries: RETIRED_ROOT_SCAN_MAXIMUM_ENTRIES,
-                ...signalOptions(signal),
-            });
+    try {
+        return await readStableResourceDirectory(workspaceRoot, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, {
+            maximumEntries: RETIRED_ROOT_SCAN_MAXIMUM_ENTRIES,
+            ...signalOptions(signal),
+        });
+    }
+    catch (error) {
+        if (errorReasonOf(error) === "source-changed" || error instanceof OperationAbortedError) {
+            mapFoundationError(error, "demand-root-remove", "$demandRoot");
         }
-        catch (error) {
-            const reason = reasonOf(error);
-            if (reason === "source-changed" && attempt < CURRENT_DIRECTORY_READ_ATTEMPTS)
-                continue;
-            if (reason === "source-changed" || error instanceof OperationAbortedError) {
-                mapFoundationError(error, "demand-root-remove", "$demandRoot");
-            }
-            fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
-        }
+        fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
     }
 }
 /**
@@ -562,9 +530,10 @@ async function removeRetiredDemandRoots(workspaceRoot, demandId, signal, ownerOf
  * 根已不在时的收尾：清掉退役根，再把“根的名字不在”落盘。只有 recover 与并发删除者走到这里，上一次
  * 退役可能死在三处而不留别的痕迹：改名之后、同步 `current/` 之前；删退役根的中途；删完之后、同步之前
  * （1.4.0 直接删根时是最后一种）。不补这一次同步，随后持久删除日志就回到“日志没了、根掉电后回来”的顺序。
+ * `ownerOf` 与 `removeRetiredDemandRoots` 的同名参数一样：缺省只认退役根。
  */
-async function settleRetiredDemandRoot(workspaceRoot, demandId, signal) {
-    await removeRetiredDemandRoots(workspaceRoot, demandId, signal);
+async function settleRetiredDemandRoot(workspaceRoot, demandId, signal, ownerOf = retiredDemandRootOwner) {
+    await removeRetiredDemandRoots(workspaceRoot, demandId, signal, ownerOf);
     try {
         await settleObservedResourceEntry(workspaceRoot, demandFinalRootRef(demandId), "absent", {
             ...signalOptions(signal),
@@ -572,12 +541,20 @@ async function settleRetiredDemandRoot(workspaceRoot, demandId, signal) {
         });
     }
     catch (error) {
-        const reason = reasonOf(error);
+        const reason = errorReasonOf(error);
         if (reason === "observation-changed" || error instanceof OperationAbortedError) {
             mapFoundationError(error, "demand-root-remove", "$demandRoot");
         }
         fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
     }
+}
+/**
+ * 按工作区收场时根已不在（B21）：清掉这个 Demand 的退役根与上一次被杀的放回留下的候选树，再把“根的名字
+ * 不在”落盘。两种临时名字只由本模块起，带这两种名字的树里只有已经归档过的字节（退役根改名之前比对过摘要，
+ * 候选树是归档负载的副本），清掉它们不需要再比对。以调用方持有 pod 变更锁为前提。
+ */
+export async function settleAbsentDemandRoot(workspaceRoot, demandId, signal) {
+    await settleRetiredDemandRoot(workspaceRoot, demandId, signal, (name) => retiredDemandRootOwner(name) ?? restoreCandidateOwner(name));
 }
 /** 把活动根改名为退役根并同步 `current/` 一次；根的顶层在快照之后变过就按漂移拒绝。 */
 async function renameToRetiredDemandRoot(workspaceRoot, demandId, expectedSourceNode, signal) {
@@ -589,7 +566,7 @@ async function renameToRetiredDemandRoot(workspaceRoot, demandId, expectedSource
         });
     }
     catch (error) {
-        const reason = reasonOf(error);
+        const reason = errorReasonOf(error);
         if (reason === "source-changed") {
             fail("precondition-failed", "demand-root-drift", "$demandRoot", {
                 cause: error,

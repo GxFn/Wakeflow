@@ -1,9 +1,9 @@
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { OperationAbortedError, throwIfAborted } from "../../../foundation/node/abort-signal.js";
-import { computeDemandEventSourcingCommandDigest, decideDemandEventSourcingCommand, parseDemandEventSourcingCommand, } from "./demand-event-sourcing-decider.js";
+import { assertDemandEventSourcingCommandRelations, computeDemandEventSourcingCommandDigest, decideDemandEventSourcingCommand, } from "./demand-event-sourcing-decider.js";
 import { DemandEventSourcingRepositoryError, } from "./demand-event-sourcing-repository.js";
 import { prepareDemandEventStreamCommit, } from "./demand-event-stream-commit.js";
-import { DemandFileEventStoreError } from "./demand-file-event-store.js";
+import { DemandFileEventStoreError } from "./demand-file-event-store-contract.js";
 export class DemandEventSourcingCommandHandlerError extends ModuleError {
     static code = "wakeflow-demand-event-sourcing-command-handler";
 }
@@ -57,11 +57,29 @@ async function findCommitForCommand(repository, commitId, signal) {
     }
     fail("stream", "$repository");
 }
-/** 执行一条 Demand 命令；所有领域转换都在任何文件副作用之前完成。 */
-export async function executeDemandEventSourcingCommand(repository, commandValue, options) {
-    let command;
+/**
+ * 客户端键绑定的提交，没有绑定是 `null`。调用方已经查过、加载到的聚合仍停在它查找时的那条提交，就是没有
+ * 绑定，不再读索引与事件流。
+ */
+async function findCommitBoundToKey(repository, loaded, key, options) {
+    if (loaded !== null && options.idempotencyKeyUnboundThrough === loaded.aggregate.commitSequence) {
+        return null;
+    }
     try {
-        command = parseDemandEventSourcingCommand(commandValue);
+        return await repository.findCommitByIdempotencyKey(key, {
+            loaded: loaded?.aggregate ?? null,
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
+        });
+    }
+    catch (error) {
+        mapRepositoryError(error);
+    }
+}
+/** 执行一条 Demand 命令；所有领域转换都在任何文件副作用之前完成。 */
+export async function executeDemandEventSourcingCommand(repository, command, options) {
+    // 命令自己的关系先于幂等查找与读流：不成立就是命令本身不合法，与流的状态无关。
+    try {
+        assertDemandEventSourcingCommandRelations(command);
     }
     catch (error) {
         if (error instanceof ModuleError)
@@ -70,20 +88,18 @@ export async function executeDemandEventSourcingCommand(repository, commandValue
     }
     const commandDigest = computeDemandEventSourcingCommandDigest(command);
     throwIfAborted(options.signal);
+    const loaded = await loadAggregateForCommand(repository, options.signal);
     if (options.idempotency !== undefined) {
         // 客户端键先于任何领域转换解析：同键同摘要即首次结果，同键异摘要即冲突。
-        let bound;
-        try {
-            bound = await repository.findCommitByIdempotencyKey(options.idempotency.key, options.signal === undefined ? undefined : { signal: options.signal });
-        }
-        catch (error) {
-            mapRepositoryError(error);
-        }
+        const bound = await findCommitBoundToKey(repository, loaded, options.idempotency.key, options);
         if (bound !== null) {
             if (bound.idempotency?.requestDigest !== options.idempotency.requestDigest) {
                 fail("idempotency-conflict", "$/idempotency/key");
             }
-            const current = await loadAggregateForCommand(repository, options.signal);
+            // 那条提交可能在上面的加载之后才落账：回答里的聚合要盖到它。
+            const current = loaded !== null && bound.commitSequence <= loaded.aggregate.commitSequence
+                ? loaded
+                : await loadAggregateForCommand(repository, options.signal);
             if (current === null)
                 fail("stream", "$repository");
             return Object.freeze({
@@ -96,7 +112,6 @@ export async function executeDemandEventSourcingCommand(repository, commandValue
             });
         }
     }
-    const loaded = await loadAggregateForCommand(repository, options.signal);
     const current = loaded?.aggregate ?? null;
     const currentRevision = current?.streamRevision ?? 0;
     if (options.expectedStreamRevision !== currentRevision) {

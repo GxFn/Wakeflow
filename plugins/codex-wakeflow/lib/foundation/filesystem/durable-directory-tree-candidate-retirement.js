@@ -1,8 +1,8 @@
 import { failWith, ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
-import { directoryTreeCandidateMaximumPathDepth, joinDirectoryTreeCandidatePath, } from "./directory-tree-candidate-plan.js";
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "./durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "./directory-tree-candidate-inspection.js";
+import { DurableDirectoryTreeCandidateError, directoryTreeCandidateMaximumPathDepth, joinDirectoryTreeCandidatePath, } from "./directory-tree-candidate-plan.js";
 import { DurableResourceEntrySettlementError, settleObservedResourceEntry, } from "./durable-resource-entry-settlement.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "./exact-regular-file-unlink.js";
 import { sameFileNodeIdentity } from "./file-node-snapshot.js";
@@ -158,7 +158,6 @@ function mapFileUnlinkError(error) {
     fail("candidate-conflict", "$candidate/file", error);
 }
 async function retireFiles(root, candidateRootPath, plan, files, signal) {
-    let retired = 0;
     for (const file of [...plan.files].reverse()) {
         const captured = files.get(file.path);
         if (captured === undefined)
@@ -176,9 +175,7 @@ async function retireFiles(root, candidateRootPath, plan, files, signal) {
             }
             throw error;
         }
-        retired += 1;
     }
-    return retired;
 }
 function mapParentError(error, afterCommit) {
     if (error.reason === "sync-failure") {
@@ -321,18 +318,15 @@ function deepestFirst(directories) {
     }));
 }
 async function retireDirectories(root, candidateRootPath, plan, captured, signal) {
-    let retired = 0;
     for (const directory of deepestFirst(plan.directories)) {
         const expected = captured.directories.get(directory);
         if (expected === undefined)
             continue;
         throwIfAborted(signal);
         await removeEmptyDirectoryExactly(root, memberPath(candidateRootPath, directory), expected, plan.directoryMode, signal);
-        retired += 1;
     }
     throwIfAborted(signal);
     await removeEmptyDirectoryExactly(root, candidateRootPath, captured.rootNode, plan.directoryMode, signal);
-    return retired + 1;
 }
 /** 候选根"已经不在"这个观察落盘：同步它的父目录，前后各核对一次它仍然不在。 */
 async function settleAbsentCandidate(root, candidateRootPath, signal) {
@@ -359,13 +353,11 @@ async function settleRetirement(root, candidateRootPath, plan, signal) {
             disposition: "absent",
             candidateRootPath,
             plan,
-            retiredFileCount: 0,
-            retiredDirectoryCount: 0,
         });
     }
     const captured = await captureMembers(root, candidateRootPath, plan, signal);
-    const retiredFileCount = await retireFiles(root, candidateRootPath, plan, captured.files, signal);
-    const retiredDirectoryCount = await retireDirectories(root, candidateRootPath, plan, captured, signal);
+    await retireFiles(root, candidateRootPath, plan, captured.files, signal);
+    await retireDirectories(root, candidateRootPath, plan, captured, signal);
     if (await candidateExists(root, candidateRootPath)) {
         fail("commit-uncertain", "$candidate");
     }
@@ -373,8 +365,6 @@ async function settleRetirement(root, candidateRootPath, plan, signal) {
         disposition: "retired",
         candidateRootPath,
         plan,
-        retiredFileCount,
-        retiredDirectoryCount,
     });
 }
 /**

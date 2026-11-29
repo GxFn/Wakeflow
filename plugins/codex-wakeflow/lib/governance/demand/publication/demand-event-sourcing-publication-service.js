@@ -2,7 +2,7 @@ import { DurableResourceEntrySettlementError, settleObservedResourceEntry, } fro
 import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { withWorkspaceLockOrRefuse } from "../../../kernel/workspace-locks.js";
-import { LedgerAuthorityStoreError, } from "../../ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError } from "../../ledger/ledger-authority-store-contract.js";
 import { admitDemandAuthority, DemandAuthorityError } from "../model/demand-authority.js";
 import { assertNoActiveDemand } from "./demand-active-guard.js";
 import { DEMAND_EVENT_SOURCING_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS, failDemandEventSourcingPublication as fail, } from "./demand-event-sourcing-publication-contract.js";
@@ -94,7 +94,6 @@ async function applyPublication(root, ledgerStore, transaction, signal) {
         publicationAuthority: "current",
         wroteDemandRoot,
         demandId: transaction.demandId,
-        rootRef: transaction.finalRootRef,
         claim,
         loaded,
     });
@@ -129,7 +128,6 @@ async function loadIdempotentResult(root, ledgerStore, transaction, signal) {
         publicationAuthority: "current",
         wroteDemandRoot: false,
         demandId: transaction.demandId,
-        rootRef: transaction.finalRootRef,
         claim,
         loaded: await loadFinalDemandPublication(root, ledgerStore, transaction, signal),
     });

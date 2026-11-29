@@ -9,6 +9,7 @@ import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, splitPortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
+import { isCanonicalRecordText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 /**
@@ -39,15 +40,10 @@ const validateRequirementWire = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIR
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const DRAFT_VALIDATION_INSTANT = parseUtcInstant("1970-01-01T00:00:00.000Z", "$draftValidationInstant");
 function parseCanonicalText(value, path) {
-    if (!value.isWellFormed() ||
-        value.normalize("NFC") !== value ||
-        CONTROL_EXCEPT_LF_PATTERN.test(value)) {
+    if (!isCanonicalRecordText(value))
         fail("text", path);
-    }
     return value;
 }
 function parseMemberPath(value, reason, path) {

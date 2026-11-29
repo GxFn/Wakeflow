@@ -1,5 +1,6 @@
 import { readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
@@ -168,23 +169,15 @@ export async function refreshWakeflowWindowRuntimeProjections(rootValue, request
     };
     // 操作域与投影发布抛出的公共错误原样穿出：唯一的调用方（pod 的安静刷新）把它与投影错误一样吞下。
     return withWorkspaceOperationScope(rootValue, "shared", () => withCurrentProjectionEntries(rootValue, loadInputs, request.signal, async (expected) => {
-        if (expected.kind !== "entries") {
-            return Object.freeze({ status: expected.kind, published: 0, unsafe: 0 });
-        }
+        if (expected.kind !== "entries")
+            return;
         const inspected = await inspectWakeflowWindowRuntimeProjectionEntries(rootValue, expected.entries, request.signal);
-        let published = 0;
-        let unsafe = 0;
         for (const item of inspected) {
-            if (item.status === "current")
+            // 读不出的投影原样保留，只由 verify 报出。
+            if (item.status === "current" || item.status === "unsafe")
                 continue;
-            if (item.status === "unsafe") {
-                unsafe += 1;
-                continue;
-            }
             await publishWakeflowWindowRuntimeProjectionDocument(rootValue, item.entry.target, request.signal);
-            published += 1;
         }
-        return Object.freeze({ status: "refreshed", published, unsafe });
     }), request.signal === undefined ? {} : { signal: request.signal });
 }
 /**

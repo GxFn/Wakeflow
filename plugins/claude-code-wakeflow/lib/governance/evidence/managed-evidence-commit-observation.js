@@ -1,4 +1,5 @@
 import { GitCommitObservationError, observeGitCommit, observeGitCommitKind, } from "../../foundation/git/git-commit-observation.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { openConfiguredRepositoryRoot } from "./managed-evidence-configured-source-root.js";
 import { MANAGED_EVIDENCE_COMMIT_CHANGED_PATHS_MAXIMUM, } from "./managed-evidence-source-selection.js";
 async function inRepository(config, source, observe) {
@@ -20,16 +21,13 @@ async function inRepository(config, source, observe) {
         }
     }
 }
-function signalOption(signal) {
-    return signal === undefined ? {} : { signal };
-}
 /** 完整观察：树、父提交、改动路径、补丁摘要。 */
 export function observeConfiguredRepositoryCommit(config, source, signal) {
-    return inRepository(config, source, (root) => observeGitCommit(root, source.commitOid, signalOption(signal)));
+    return inRepository(config, source, (root) => observeGitCommit(root, source.commitOid, signalOptions(signal)));
 }
 /** 只问它是不是仓库里的提交。 */
 export function observeConfiguredRepositoryCommitKind(config, source, signal) {
-    return inRepository(config, source, (root) => observeGitCommitKind(root, source.commitOid, signalOption(signal)));
+    return inRepository(config, source, (root) => observeGitCommitKind(root, source.commitOid, signalOptions(signal)));
 }
 /** 观察到的事实进清单时的形状：改动路径只保留到清单的条数上限，总数不变。 */
 export function managedEvidenceCommitObservationOf(observed) {

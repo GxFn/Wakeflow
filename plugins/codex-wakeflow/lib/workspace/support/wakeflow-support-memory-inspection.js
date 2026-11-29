@@ -230,7 +230,6 @@ export async function inspectWakeflowSupportMemory(workspaceRootValue, supportRo
         currentConfigDigest: request.currentConfigDigest,
         desiredConfigDigest: request.desiredConfigDigest,
         catalogDigest: request.catalog.catalogDigest,
-        declaration,
         operation,
         currentAuthority: current,
         desiredAuthority: desired,

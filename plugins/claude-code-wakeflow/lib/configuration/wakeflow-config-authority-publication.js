@@ -1,5 +1,6 @@
 import { failWith, ModuleError } from "../foundation/error/module-error.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError, } from "../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../foundation/filesystem/file-node-snapshot.js";
 import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../foundation/node/current-user.js";

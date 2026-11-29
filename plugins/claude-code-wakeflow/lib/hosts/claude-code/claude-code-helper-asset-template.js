@@ -1,11 +1,12 @@
 import { WAKEFLOW_ACTIVE_ROOT, WAKEFLOW_LOCAL_ROOT } from "../../configuration/wakeflow-config.js";
 import { WAKEFLOW_CONFIG_FILE_REF } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { WAKEFLOW_CONFIG_SCHEMA_VERSION } from "../../contracts/vocabulary/wakeflow-config-identity.js";
 import { WAKEFLOW_WINDOW_ROLES } from "../../contracts/vocabulary/wakeflow-role-tool-access.js";
 import { parseWakeflowNodeEngineBounds, WAKEFLOW_NODE_ENGINES, } from "../../contracts/vocabulary/wakeflow-runtime-engines.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { hostRuntimeRootRef, WAKEFLOW_CONFIG_SCHEMA_VERSION } from "../../kernel/layout.js";
+import { hostRuntimeRootRef } from "../../kernel/layout.js";
 import { claudeCodeMcpPermissionRulesFor } from "./claude-code-mcp-permission-rules.js";
 import { CLAUDE_CODE_POD_WINDOW_TITLE_SEPARATOR } from "./claude-code-window-launch-instructions.js";
 /**

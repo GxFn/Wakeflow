@@ -2,13 +2,39 @@ import { Buffer } from "node:buffer";
 import { constants as fileSystemConstants } from "node:fs";
 import { open as openFileHandle } from "node:fs/promises";
 import { Sha256Hasher, Sha256HasherError } from "../crypto/sha256-hasher.js";
+import { failWith, ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
-import { DurableFileCopyCandidateError, failDurableFileCopyCandidate as fail, parseDurableFileCopyPath, snapshotDurableFileCopyNode, } from "./durable-file-copy-candidate-contract.js";
-import { sameFileAfterLinkChange, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
+import { createFileNodeSnapshot, sameFileAfterLinkChange, sameFileNodeSnapshot, } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
+import { PortableResourcePathError, parsePortableResourcePath, } from "./portable-resource-path.js";
 import { RootedDirectoryError, } from "./rooted-directory.js";
 import { RootedResourceParentHandle, translateParentHandleError, } from "./rooted-resource-parent-handle.js";
+/** 跨根流式文件候选失败的稳定、脱敏错误。 */
+export class DurableFileCopyCandidateError extends ModuleError {
+    static code = "wakeflow-durable-file-copy-candidate";
+}
+const fail = failWith(DurableFileCopyCandidateError);
+/** 本层自己的资源路径词法复验（1.4.5 层次计划 A，R6：foundation/filesystem 内保留）。 */
+function parseDurableFileCopyPath(value, path) {
+    try {
+        return parsePortableResourcePath(value, path);
+    }
+    catch (error) {
+        if (error instanceof PortableResourcePathError) {
+            fail("input", path, error);
+        }
+        throw error;
+    }
+}
+function snapshotDurableFileCopyNode(value, reason, path) {
+    try {
+        return createFileNodeSnapshot(value, path);
+    }
+    catch (cause) {
+        fail(reason, path, cause);
+    }
+}
 const DURABLE_FILE_COPY_CANDIDATE_CHUNK_BYTES = 512 * 1024;
 function allocateScratch(byteCount, path) {
     try {
@@ -49,7 +75,8 @@ async function snapshotHandle(handle, reason, path) {
  *
  * 本能力不创建父目录、不发布最终树、不删除来源、不解释 executable 语义，也不把
  * 候选视为权威资源。失败时只删除仍可证明由本次调用独占、单链接且 inode 未变化的
- * 候选。公共输入、错误和被动准入由相邻 contract 唯一解释。
+ * 候选。公共数据、容量、错误与路径复验在本模块开头；预期与选项是类型化的，不再被动准入
+ * （1.4.5 层次计划 A）。
  */
 async function inspectInitialSource(root, resourcePath, expectation, maximumBytes) {
     let source;
@@ -228,7 +255,6 @@ async function inspectFinalSource(root, resourcePath, sourceHandle, initial) {
         !sameFileNodeSnapshot(opened, pathNode)) {
         fail("source-changed", "$source");
     }
-    return pathNode;
 }
 async function verifyCandidate(handle, expectation, signal) {
     throwIfAborted(signal);
@@ -334,7 +360,7 @@ export async function copyFileToCandidateDurably(sourceRootValue, destinationRoo
     let candidateHandle;
     let candidateCreated = false;
     let primaryError;
-    let result;
+    let copied = false;
     try {
         sourceHandle = await openSource(initialSource);
         const openedSource = await snapshotHandle(sourceHandle, "source-changed", "$source");
@@ -357,7 +383,7 @@ export async function copyFileToCandidateDurably(sourceRootValue, destinationRoo
             fail("candidate-create-failure", "$candidate", error);
         }
         const copiedDigest = await copySourceBytes(sourceHandle, candidateHandle, expectation, options.signal);
-        const finalSourceNode = await inspectFinalSource(sourceRootValue, sourceResourcePath, sourceHandle, openedSource);
+        await inspectFinalSource(sourceRootValue, sourceResourcePath, sourceHandle, openedSource);
         if (copiedDigest !== expectation.digest) {
             fail("source-mismatch", "$source");
         }
@@ -399,28 +425,12 @@ export async function copyFileToCandidateDurably(sourceRootValue, destinationRoo
             !sameFileNodeSnapshot(finalHandleNode, finalPathNode)) {
             fail("candidate-changed", "$candidate");
         }
-        result = Object.freeze({
-            source: Object.freeze({
-                resourcePath: sourceResourcePath,
-                node: finalSourceNode,
-                byteCount: expectation.byteCount,
-                digest: expectation.digest,
-            }),
-            candidate: Object.freeze({
-                resourcePath: candidateResourcePath,
-                node: finalPathNode,
-                byteCount: expectation.byteCount,
-                digest: expectation.digest,
-            }),
-        });
+        copied = true;
     }
     catch (error) {
         primaryError = error;
     }
-    if (candidateCreated &&
-        result === undefined &&
-        candidateHandle !== undefined &&
-        parent !== undefined) {
+    if (candidateCreated && !copied && candidateHandle !== undefined && parent !== undefined) {
         try {
             const opened = await snapshotHandle(candidateHandle, "cleanup-failure", "$candidate");
             const current = await parent.inspectTarget();
@@ -456,9 +466,6 @@ export async function copyFileToCandidateDurably(sourceRootValue, destinationRoo
     }
     if (primaryError !== undefined)
         throw primaryError;
-    if (result === undefined) {
+    if (!copied)
         fail("candidate-changed", "$candidate");
-    }
-    return result;
 }
-export { DurableFileCopyCandidateError, } from "./durable-file-copy-candidate-contract.js";

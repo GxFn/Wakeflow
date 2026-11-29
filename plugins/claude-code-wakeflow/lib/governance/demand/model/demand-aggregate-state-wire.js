@@ -5,6 +5,8 @@ import { WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA } from "../../../contracts/gener
 import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../contracts/generated/governance/ledger/ledger-authority-member-reference.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
 import { isEvidenceKind } from "../../../contracts/vocabulary/evidence-kinds.js";
+import { REVIEW_IDENTIFIER_PATTERN } from "../../../contracts/vocabulary/review-identifiers.js";
+import { TEST_STEP_ID_PATTERN } from "../../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
@@ -17,8 +19,8 @@ import { parseRequirementLineageReference } from "../../ledger/requirement-linea
 /**
  * Wakeflow Governance / Demand Model / Aggregate Wire：聚合状态的准入：wire Schema 校验之后逐字段归一——每个目标按阶段要带的事实、补充包与续接、整份状态的摘要。标识与摘要由同一次 Schema 运行证明，生成类型已带品牌，这里不再重解析（open-items L22）。别的模块只经 `parseDemandAggregateState` 拿到状态。
  *
- * 从 `demand-aggregate-state.ts` 按关注点分出来的一段（open-items L5，gate-log §13.255）；对外的入口仍是那个
- * 文件，它只转出别处在用的公开名字。
+ * 聚合按关注点分出来的一段（open-items L5，gate-log §13.255）；六个模块的分工与依赖方向写在
+ * `demand-aggregate-state-model.ts`，每个名字从声明它的模块导入。
  */
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA, [
     WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
@@ -158,14 +160,13 @@ export function testReviewPhaseForDecision(decision) {
             : "test-escalated"
         : (testReviewPhasesForDecision(decision.decision)[0] ?? "test-review-blocked");
 }
-const STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
 function compareStepId(left, right) {
     return Number(left.slice(3)) - Number(right.slice(3));
 }
 function parseAcceptanceAnchorIds(values, path) {
     if (values.length === 0 ||
         new Set(values).size !== values.length ||
-        values.some((value) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(value))) {
+        values.some((value) => !REVIEW_IDENTIFIER_PATTERN.test(value))) {
         fail("relation", path);
     }
     return Object.freeze([...values]);
@@ -219,7 +220,7 @@ function parsePendingTestRetest(value) {
 function parseProductDefectRemediationSummary(value, acceptedDecision, path) {
     const parsedStepIds = value.failedStepIds;
     if (parsedStepIds.some((stepId, index) => {
-        if (!STEP_ID_PATTERN.test(stepId))
+        if (!TEST_STEP_ID_PATTERN.test(stepId))
             return true;
         const previous = index > 0 ? parsedStepIds[index - 1] : undefined;
         return previous !== undefined && compareStepId(previous, stepId) >= 0;

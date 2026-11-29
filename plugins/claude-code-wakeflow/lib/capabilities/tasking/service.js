@@ -4,17 +4,19 @@ import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { ledgerAuthorityMemberRef } from "../../governance/ledger/ledger-authority-paths.js";
-import { createLedgerAuthorityMemberReference, LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { createLedgerAuthorityMemberReference } from "../../governance/ledger/ledger-authority-reader.js";
+import { LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { DemandPostAcceptanceRouteError, resolveDemandTestEnvironmentAuthority, } from "../../governance/demand/demand-post-acceptance-route.js";
 import { computeTaskPackageDigest, createTaskPackage, } from "../../governance/tasking/task-package.js";
 import { TaskPackageProjectionStore, } from "../../governance/demand/task-package-projection-store.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { deriveAnchorReferenceBlockers, deriveDependencyBlockers, deriveImplementationBaselines, deriveImplementationPlanningBlockers, deriveImplementationWindow, deriveLineageBlockers, deriveLineageExpectation, derivePlanReview, deriveSectionAnchorBlockers, deriveTestContractCoverageBlockers, deriveTestPlanningBlockers, deriveTestStepReferenceBlockers, deriveTopologyBlockers, parseAcceptanceCriteria, } from "./decide.js";
+import { deriveAnchorReferenceBlockers, deriveDependencyBlockers, deriveImplementationBaselines, deriveImplementationPlanningBlockers, deriveImplementationWindow, deriveLineageBlockers, deriveLineageExpectation, derivePlanReview, deriveSectionAnchorBlockers, deriveTestContractCoverageBlockers, deriveTestPlanningBlockers, deriveTestStepReferenceBlockers, deriveTopologyBlockers, } from "./decide.js";
+import { parseAcceptanceCriteria } from "../../governance/ledger/requirement-acceptance.js";
 const REQUIREMENT_MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$member.maximumBytes");
 /**
  * 任务包自己的路径只有成员名与下标，接在请求路径后面一起交回：调用方才知道是哪一处。1.4.3 的 tmux 一轮里，
@@ -342,7 +344,7 @@ async function planned(context, taskPackage) {
 }
 async function decidePlan(context, input, binding) {
     const drafted = await buildPackage(context, input, binding);
-    const command = parseDemandEventSourcingCommand({
+    const command = Object.freeze({
         commandType: "tasking.plan-target-task",
         commandVersion: 1,
         eventId: deriveDurableId("demand-event", "plan-target-task", context.authority.loaded.identity.demandId, binding.idempotencyKey),

@@ -280,8 +280,8 @@ export class ManagedEvidencePublicationApplicationService {
                 if (sourceRoot !== null)
                     await closeSourceRoot(sourceRoot);
                 sourceRoot = undefined;
-                const event = await appendManagedEvidencePublicationEvent(context.demandRoot, transaction, options.signal, options.writer);
-                const completion = await completeManagedEvidencePublicationTransaction(context.demandRoot, context.ledgerRoot, stored, event.disposition, options.signal);
+                await appendManagedEvidencePublicationEvent(context.demandRoot, transaction, options.signal, options.writer);
+                const completion = await completeManagedEvidencePublicationTransaction(context.demandRoot, context.ledgerRoot, stored, options.signal);
                 result = Object.freeze({
                     disposition: "completed",
                     transaction: stored.transaction,
@@ -377,7 +377,7 @@ export class ManagedEvidencePublicationApplicationService {
                     fail("recovery-required", "$event");
                 }
                 if (existing !== null) {
-                    const completion = await completeManagedEvidencePublicationTransaction(roots.demandRoot, roots.ledgerRoot, stored, "existing", options.signal);
+                    const completion = await completeManagedEvidencePublicationTransaction(roots.demandRoot, roots.ledgerRoot, stored, options.signal);
                     result = Object.freeze({
                         disposition: "completed",
                         transaction: stored.transaction,
@@ -406,8 +406,8 @@ export class ManagedEvidencePublicationApplicationService {
                             await closeSourceRoot(sourceRoot);
                         sourceRoot = undefined;
                     }
-                    const event = await appendManagedEvidencePublicationEvent(roots.demandRoot, stored.transaction, options.signal, options.writer);
-                    const completion = await completeManagedEvidencePublicationTransaction(roots.demandRoot, roots.ledgerRoot, stored, event.disposition, options.signal);
+                    await appendManagedEvidencePublicationEvent(roots.demandRoot, stored.transaction, options.signal, options.writer);
+                    const completion = await completeManagedEvidencePublicationTransaction(roots.demandRoot, roots.ledgerRoot, stored, options.signal);
                     result = Object.freeze({
                         disposition: "completed",
                         transaction: stored.transaction,

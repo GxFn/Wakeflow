@@ -13,8 +13,9 @@ import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { createRequirementRecord, LedgerAuthorityRecordError, } from "../../governance/ledger/ledger-authority-record.js";
-import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
-import { fail, failIo } from "../../kernel/error.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store-contract.js";
+import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import { LEDGER_RECORD_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS } from "../../governance/ledger/ledger-authority-storage-policy.js";
@@ -44,7 +45,7 @@ function mapStoreError(error) {
         if (error.reason === "timeout") {
             fail("concurrency-conflict", "ledger-lock", "$ledger", { cause: error, retryable: true });
         }
-        failIo("ledger-lock", "$ledger", error);
+        failLockUnavailable("ledger-lock", "$ledger", error);
     }
     if (error instanceof LedgerAuthorityStoreError) {
         switch (error.reason) {
@@ -102,11 +103,13 @@ async function readSurfaceDocument(surface, role, sourcePath, recordPath, reques
         if (error instanceof StableFileReadError && error.reason === "not-found") {
             fail("not-found", "package-document", requestPath, { cause: error });
         }
+        // 读不出是 I/O；几次重读之后仍在变是 Design 窗口正在写它，可重试（L24）。其余是这份文档本身不合规矩：
+        // 原因固定为记录的种类，哪条规矩在 `causeReason`（与 Agent 写的其他记录同一个样子，层次计划第 10 节）。
         if (error instanceof StableFileReadError &&
-            (error.reason === "io-failure" || error.reason === "close-failure"))
+            (error.reason === "io-failure" || error.reason === "close-failure" || error.sourceChanged))
             failIo("package-document", requestPath, error);
         if (error instanceof StableFileReadError || error instanceof StrictTextFileError) {
-            fail("invalid-request", `package-document-${error.reason}`, requestPath, { cause: error });
+            fail("invalid-request", "package-document", requestPath, { cause: error });
         }
         throw error;
     }
@@ -118,7 +121,7 @@ function inlineDocument(role, text, requestPath) {
     }
     catch (error) {
         if (error instanceof StrictTextFileError) {
-            fail("invalid-request", `package-document-${error.reason}`, requestPath, { cause: error });
+            fail("invalid-request", "package-document", requestPath, { cause: error });
         }
         throw error;
     }

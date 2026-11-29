@@ -1,7 +1,7 @@
 import { failWith, ModuleError } from "../error/module-error.js";
-import { joinDirectoryTreeCandidatePath } from "../filesystem/directory-tree-candidate-plan.js";
+import { DurableDirectoryTreeCandidateError, joinDirectoryTreeCandidatePath, } from "../filesystem/directory-tree-candidate-plan.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../filesystem/durable-directory-materialization.js";
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "../filesystem/durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidate, inspectDirectoryTreeCandidateProgress, } from "../filesystem/directory-tree-candidate-inspection.js";
 import { copyFileToCandidateDurably, DurableFileCopyCandidateError, } from "../filesystem/durable-file-copy-candidate.js";
 import { inspectLoadedArtifactTree, LoadedArtifactTreeIdentityError, } from "./loaded-artifact-tree-identity.js";
 import { throwIfAborted } from "../node/abort-signal.js";
@@ -136,7 +136,6 @@ function mapCopyError(error) {
 }
 async function copyMissingFiles(sourceRoot, destinationRoot, plan, missingFiles, signal) {
     const missing = new Set(missingFiles);
-    const copied = [];
     for (const [index, plannedFile] of plan.directoryPlan.files.entries()) {
         if (!missing.has(plannedFile.path))
             continue;
@@ -159,9 +158,7 @@ async function copyMissingFiles(sourceRoot, destinationRoot, plan, missingFiles,
                 mapCopyError(error);
             throw error;
         }
-        copied.push(plannedFile.path);
     }
-    return Object.freeze(copied);
 }
 async function inspectCompleteCandidate(root, plan, signal) {
     try {
@@ -184,14 +181,8 @@ export async function materializeLoadedArtifactTreeTransferCandidate(sourceRoot,
     let progress = await inspectProgress(destinationRoot, plan, signal);
     await materializeMissingDirectories(destinationRoot, plan, progress.missingDirectories, signal);
     progress = await inspectProgress(destinationRoot, plan, signal);
-    const copiedFiles = await copyMissingFiles(sourceRoot, destinationRoot, plan, progress.missingFiles, signal);
-    const candidate = await inspectCompleteCandidate(destinationRoot, plan, signal);
-    const sourceIdentity = await inspectSource(sourceRoot, plan, signal);
+    await copyMissingFiles(sourceRoot, destinationRoot, plan, progress.missingFiles, signal);
+    await inspectCompleteCandidate(destinationRoot, plan, signal);
+    await inspectSource(sourceRoot, plan, signal);
     throwIfAborted(signal);
-    return Object.freeze({
-        plan,
-        sourceIdentity,
-        candidate,
-        copiedFiles,
-    });
 }

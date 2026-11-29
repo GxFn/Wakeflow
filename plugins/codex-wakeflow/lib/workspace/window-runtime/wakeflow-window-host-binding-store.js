@@ -5,7 +5,8 @@ import { PassiveOwnDataError } from "../../foundation/data/passive-own-data.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { isPrivateDirectory, isPrivateFile, } from "../../foundation/filesystem/private-node-policy.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
@@ -138,6 +139,8 @@ export async function withWakeflowWindowHostBindingStore(root, authoritySource, 
     throwIfAborted(signal);
     const authority = typeof authoritySource === "function" ? await authoritySource() : authoritySource;
     // 登记锁（ADR-0033）：两个宿主的登记共用一把；上一次登记留下的暂存在锁内先恢复（见下）。
+    // 拿不到锁时：等到超时是另一次登记正在进行；别的（锁文件不安全、卷不支持、重入）不是争用（L24）。
+    // 这句写在调用之外：注释夹在实参之间，编译出的 JS 那一行会带行尾空白。
     return withWorkspaceLockOrRefuse(root, "window-binding", async () => {
         const current = typeof authoritySource === "function" ? await authoritySource() : authority;
         if (current.bindingRootRef !== authority.bindingRootRef ||
@@ -152,7 +155,7 @@ export async function withWakeflowWindowHostBindingStore(root, authoritySource, 
             wallClock,
             signal,
         }));
-    }, (error) => fail("lock", "$lock", "unchanged", error), {
+    }, (error) => fail(error.reason === "timeout" ? "lock-timeout" : "lock-unsafe", "$lock", "unchanged", error), {
         ...(acquireTimeoutMilliseconds === undefined ? {} : { acquireTimeoutMilliseconds }),
         ...(signal === undefined ? {} : { signal }),
     });

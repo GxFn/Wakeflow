@@ -153,11 +153,31 @@ export function fail(code, reason, path = "$", options = {}) {
     throw new WakeflowError(code, reason, path, options);
 }
 /**
- * 把下层的 I/O 失败报成 `io-failure`：原因是固定标签接下层错误的 `reason`（`locator-read-not-found`），
- * 下层错误留作 cause，不可重试，没有 details。这个拼法只写在这里（1.4.5 批 4）。
+ * 把下层的 I/O 失败报成 `io-failure`：原因就是出口的固定标签（`locator-read`），下层错误留作 cause——
+ * 它的 `reason` 经 `causeReason` 公开（`not-found`、`commit-uncertain`），不可重试，没有 details
+ * （1.4.5 L24：一个出口一个固定原因）。下层是一次稳定读取、几次重读之后仍在变（`sourceChanged`）时不是
+ * I/O 失败：读输给了并发的写者，重试能赢，报可重试的 `concurrency-conflict/read-changed`，位置仍是 `path`。
  */
 export function failIo(label, path, error) {
-    fail("io-failure", `${label}-${error.reason}`, path, { cause: error });
+    if (error.sourceChanged === true) {
+        fail("concurrency-conflict", "read-changed", path, { cause: error, retryable: true });
+    }
+    fail("io-failure", label, path, { cause: error });
+}
+/** 锁原语（`KernelFileLockError`、`RootedReadWriteScopeError`）里说明是 Wakeflow 自己出错的两个原因。 */
+const LOCK_FAULT_REASONS = new Set(["input", "reentered"]);
+/**
+ * 拿不到锁、又不是等到超时（超时由出口自己写成可重试的 `concurrency-conflict/<标签>`）：原因是出口的
+ * 标签，锁的失败留作 cause（1.4.5 L24）。锁的引用或选项不对（`input`）、同一条调用链又拿同一把锁
+ * （`reentered`）是 Wakeflow 自己拼错了值，报 `unexpected`；其余——锁文件不安全、卷不支持咨询锁、锁目录
+ * 建不出、系统调用失败——是环境，报 `io-failure`。两者都不可重试。分类看 cause 链上锁原语自己的原因：
+ * 把锁的失败包进自己词汇的模块（窗口绑定存储的 `lock-unsafe`）在它下面留着那一层。
+ */
+export function failLockUnavailable(label, path, error) {
+    if (causeChain(error).some((node) => LOCK_FAULT_REASONS.has(ownReasonToken(node) ?? ""))) {
+        fail("unexpected", label, path, { cause: error });
+    }
+    fail("io-failure", label, path, { cause: error });
 }
 /**
  * 以阻塞项拒绝：第一个阻塞项冒号前的阻塞码是原因，全部阻塞项按 `blocker`、`blocker2`… 进入公开

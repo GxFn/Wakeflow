@@ -2,7 +2,7 @@ import { readWakeflowConfigAuthoritySnapshot, } from "../../configuration/wakefl
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
-import { ModuleError } from "../../foundation/error/module-error.js";
+import { errorReasonOf, ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
@@ -50,13 +50,7 @@ async function guarded(name, probe) {
         // 中止不是门的失败：照常上抛，剩下的门也不再白跑。
         if (error instanceof OperationAbortedError)
             throw error;
-        const reason = typeof error === "object" &&
-            error !== null &&
-            "reason" in error &&
-            typeof error.reason === "string"
-            ? error.reason
-            : "error";
-        return gate(name, "unavailable", reason);
+        return gate(name, "unavailable", errorReasonOf(error) ?? "error");
     }
 }
 async function configGate(input) {
@@ -205,7 +199,7 @@ export async function evaluateVerifyGates(input) {
         ...(research === null ? [] : [research]),
         ...(requiredEvidence === null ? [] : [requiredEvidence]),
         ...(input.loaded.identity.demandType === "research" ||
-            input.loaded.aggregate.state.lifecycle !== "active"
+            (input.loaded.aggregate.state.lifecycle !== "active" && input.completionGateSet !== true)
             ? []
             : [
                 await guarded("requirement-coverage", async () => {

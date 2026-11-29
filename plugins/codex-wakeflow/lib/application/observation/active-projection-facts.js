@@ -1,8 +1,9 @@
 import { inspectActiveProjectionTargets, renderActiveProjectionFiles, } from "../../workspace/active-projection/active-projection.js";
 import { WakeflowError } from "../../kernel/error.js";
 import { deriveNextProjection } from "../../kernel/next-projection.js";
-import { currentTestTargetsOf, } from "../../governance/demand/model/demand-aggregate-state.js";
+import { currentTestTargetsOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { repositoryBranchesComplete } from "./repository-pointer-observation.js";
+import { issueReasonOf, } from "./workspace-observation.js";
 /** 测试进度只数当前测试代际：续接前留下的 test 目标是上一轮的历史。 */
 function progressOf(state) {
     const targets = state.targetTasks;
@@ -284,7 +285,7 @@ export async function observeProjectionTargets(root, observation, signal) {
             throw error;
         return Object.freeze({
             status: "unavailable",
-            issue: `projection:${error.reason}`,
+            issue: `projection:${issueReasonOf(error) ?? error.reason}`,
             value: null,
         });
     }

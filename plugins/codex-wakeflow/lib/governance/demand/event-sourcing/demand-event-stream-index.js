@@ -1,6 +1,8 @@
+import { isSha256Digest } from "../../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../../foundation/data/deterministic-json-document.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import { parsePortableResourcePath, } from "../../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectoryError, } from "../../../foundation/filesystem/rooted-directory.js";
@@ -22,13 +24,9 @@ const STREAM_INDEX_ARTIFACT_KIND = "wakeflow-event-stream-index";
 const STREAM_INDEX_SCHEMA_VERSION = 1;
 const STREAM_INDEX_MAXIMUM_BYTES = parseByteCount(8 * 1024 * 1024, "$streamIndex.maximumBytes");
 const STREAM_INDEX_MAXIMUM_FILES = 10_000;
-const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u;
 const FILE_NAME_PATTERN = /^(?<sequence>[0-9]{16})\.json$/u;
 function isSequence(value) {
     return Number.isSafeInteger(value) && value >= 0;
-}
-function isDigest(value) {
-    return typeof value === "string" && DIGEST_PATTERN.test(value);
 }
 function isNonEmptyToken(value) {
     return typeof value === "string" && value.length > 0 && value.length <= 256;
@@ -87,7 +85,7 @@ export function advanceStreamIndex(index, commit) {
     if (commit.commitSequence !== index.commitSequence + 1 ||
         commit.expectedStreamRevision !== index.streamRevision ||
         commit.previousCommitDigest !== index.lastCommitDigest ||
-        !isDigest(commit.digest) ||
+        !isSha256Digest(commit.digest) ||
         !isSequence(commit.byteLength) ||
         commit.events.length === 0 ||
         commit.lastStreamRevision !== index.streamRevision + commit.events.length) {
@@ -155,7 +153,7 @@ function parseIndexHeader(root) {
         !isNonEmptyToken(root.streamId) ||
         !isSequence(root.commitSequence) ||
         !isSequence(root.streamRevision) ||
-        !(root.lastCommitDigest === null || isDigest(root.lastCommitDigest)) ||
+        !(root.lastCommitDigest === null || isSha256Digest(root.lastCommitDigest)) ||
         !isSequence(root.totalCommitBytes) ||
         Object.keys(root).length !== 12) {
         fail("invalid-request", "index-shape", "$");
@@ -180,7 +178,7 @@ function parseIndexCommits(header, commits, digests) {
             sequence < 1 ||
             sequence > header.commitSequence ||
             sequences.has(sequence) ||
-            !isDigest(digests[String(sequence)])) {
+            !isSha256Digest(digests[String(sequence)])) {
             fail("invalid-request", "index-shape", "$.commits");
         }
         sequences.add(sequence);

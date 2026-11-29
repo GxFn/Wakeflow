@@ -136,6 +136,5 @@ export async function validateWakeflowConfigRootPlacements(root, model) {
     return Object.freeze({
         workspaceRoot: root.absolutePath,
         roots,
-        missingRootKeys: Object.freeze(roots.filter((entry) => entry.state === "missing").map((entry) => entry.key)),
     });
 }

@@ -3,6 +3,7 @@ import { failWith, ModuleError } from "../error/module-error.js";
 import { RootedDirectoryError } from "../filesystem/rooted-directory.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { decodeUtf8, Utf8Error } from "../text/utf8.js";
+import { GIT_OBJECT_ID_HEX_PATTERN } from "./git-object-id.js";
 import { GitReadOnlyProcessError, runGitReadOnly, } from "./git-read-only-process.js";
 /**
  * Wakeflow Foundation / Git：只读的提交观察（ADR-0028）。
@@ -23,7 +24,6 @@ const GIT_COMMIT_OBSERVATION_LIMITS = Object.freeze({
 export class GitCommitObservationError extends ModuleError {
     static code = "wakeflow-git-commit-observation";
 }
-const OBJECT_ID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const OBJECT_TYPE_PATTERN = /^[a-z]{1,16}$/u;
 const CHANGE_STATUSES = Object.freeze({
     A: "added",
@@ -36,7 +36,7 @@ const fail = failWith(GitCommitObservationError);
  * 对象号可能来自请求或回执，并且会成为 git 的命令行参数：格式规则留在这里（不是类型检查）。
  */
 function parseObjectId(value, path) {
-    if (typeof value !== "string" || !OBJECT_ID_PATTERN.test(value))
+    if (typeof value !== "string" || !GIT_OBJECT_ID_HEX_PATTERN.test(value))
         fail("input", path);
     return value;
 }
@@ -114,9 +114,9 @@ function parseCommitHeaders(body) {
             parents.push(line.slice(7));
     }
     if (treeOid === null ||
-        !OBJECT_ID_PATTERN.test(treeOid) ||
+        !GIT_OBJECT_ID_HEX_PATTERN.test(treeOid) ||
         parents.length > GIT_COMMIT_OBSERVATION_LIMITS.maximumParents ||
-        parents.some((parent) => !OBJECT_ID_PATTERN.test(parent))) {
+        parents.some((parent) => !GIT_OBJECT_ID_HEX_PATTERN.test(parent))) {
         fail("protocol", "$git.stdout");
     }
     return Object.freeze({ treeOid, parents: Object.freeze(parents) });

@@ -4,6 +4,7 @@ import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical
 import { JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
 import { ModuleError } from "../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../foundation/schema/runtime-json-schema.js";
+import { CONTROL_PATTERN } from "../foundation/text/canonical-text.js";
 /**
  * Wakeflow Configuration：公开配置的 Schema 准入与跨字段领域模型。
  *
@@ -18,8 +19,7 @@ import { createRuntimeJsonSchemaValidator } from "../foundation/schema/runtime-j
  * 默认值。Config 权威快照负责组合配置文件字节和物理根目录权威事实；
  * 写入和比较并交换仍属于后续 Config 职责所有者。
  */
-// 配置身份三元组归词汇层所有（两个不加载校验器的轻读者也要认它），这里只转发。
-export { WAKEFLOW_CONFIG_KIND, WAKEFLOW_CONFIG_SCHEMA_ID, WAKEFLOW_CONFIG_SCHEMA_VERSION, } from "../contracts/vocabulary/wakeflow-config-identity.js";
+// 配置身份三元组归词汇层所有（两个不加载校验器的轻读者也要认它）。
 import { WAKEFLOW_CONFIG_KIND, WAKEFLOW_CONFIG_SCHEMA_VERSION, } from "../contracts/vocabulary/wakeflow-config-identity.js";
 export const WAKEFLOW_ACTIVE_ROOT = ".wakeflow-active";
 export const WAKEFLOW_LOCAL_ROOT = ".wakeflow-local";
@@ -39,8 +39,6 @@ export class WakeflowConfigError extends ModuleError {
         this.schemaVersion = schemaVersion;
     }
 }
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in config text
-const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:/u;
 function fail(reason, path, cause) {
     throw new WakeflowConfigError(reason, path, null, cause === undefined ? undefined : { cause });

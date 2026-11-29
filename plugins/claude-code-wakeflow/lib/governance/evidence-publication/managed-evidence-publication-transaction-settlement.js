@@ -1,5 +1,6 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidate } from "../../foundation/filesystem/directory-tree-candidate-inspection.js";
+import { DurableDirectoryTreeCandidateError } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import { DurableDirectoryTreeCandidateRetirementError, settleDirectoryTreeCandidateRetirement, } from "../../foundation/filesystem/durable-directory-tree-candidate-retirement.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { DemandEventSourcingRepository } from "../demand/event-sourcing/demand-event-sourcing-repository.js";
@@ -126,7 +127,7 @@ export async function findManagedEvidencePublicationCommit(demandRoot, transacti
 }
 async function publishFinal(demandRoot, transaction, signal) {
     try {
-        return await publishManagedEvidencePublicationRecord(demandRoot, transaction, signal === undefined ? undefined : { signal });
+        await publishManagedEvidencePublicationRecord(demandRoot, transaction, signal === undefined ? undefined : { signal });
     }
     catch (error) {
         if (error instanceof ManagedEvidencePublicationRecordPublisherError &&
@@ -151,7 +152,7 @@ async function retireJournal(demandRoot, stored, signal) {
     }
 }
 /** Event已提交后，只允许发布/重用final并以journal-last恢复健康Root。 */
-export async function completeManagedEvidencePublicationTransaction(demandRoot, ledgerRoot, stored, eventDisposition, signal) {
+export async function completeManagedEvidencePublicationTransaction(demandRoot, ledgerRoot, stored, signal) {
     const transaction = stored.transaction;
     const commit = await findManagedEvidencePublicationCommit(demandRoot, transaction, signal);
     if (commit === null)
@@ -161,7 +162,7 @@ export async function completeManagedEvidencePublicationTransaction(demandRoot, 
         stored.transactionDigest) {
         fail("closure", "$demandRoot");
     }
-    const record = await publishFinal(demandRoot, transaction, signal);
+    await publishFinal(demandRoot, transaction, signal);
     const finalAuthority = await loadManagedEvidencePublicationTransactionAuthority(demandRoot, ledgerRoot, signal);
     if (finalAuthority.inventory.managedEvidence.publication?.physicalState !== "final" ||
         finalAuthority.inventory.managedEvidence.publication.transactionDigest !==
@@ -170,12 +171,7 @@ export async function completeManagedEvidencePublicationTransaction(demandRoot, 
     }
     await retireJournal(demandRoot, stored, signal);
     const loaded = await loadManagedEvidencePublicationHealthyAuthority(demandRoot, ledgerRoot, signal);
-    return Object.freeze({
-        eventDisposition,
-        commit,
-        record,
-        loaded,
-    });
+    return Object.freeze({ commit, loaded });
 }
 /** Event仍缺失且Transaction基线已过期时，退休safe candidate并恢复健康Root。 */
 export async function retireStaleManagedEvidencePublicationTransaction(demandRoot, ledgerRoot, stored, signal) {
@@ -188,9 +184,8 @@ export async function retireStaleManagedEvidencePublicationTransaction(demandRoo
         fail("recovery-required", "$event");
     }
     const plan = deriveManagedEvidencePublicationRecordTreePlan(stored.transaction);
-    let candidateRetirement;
     try {
-        candidateRetirement = await settleDirectoryTreeCandidateRetirement(demandRoot, plan.candidateRootPath, plan.directoryPlan, signal === undefined ? undefined : { signal });
+        await settleDirectoryTreeCandidateRetirement(demandRoot, plan.candidateRootPath, plan.directoryPlan, signal === undefined ? undefined : { signal });
     }
     catch (error) {
         if (error instanceof DurableDirectoryTreeCandidateRetirementError) {
@@ -204,7 +199,7 @@ export async function retireStaleManagedEvidencePublicationTransaction(demandRoo
     }
     await retireJournal(demandRoot, stored, signal);
     const loaded = await loadManagedEvidencePublicationHealthyAuthority(demandRoot, ledgerRoot, signal);
-    return Object.freeze({ candidateRetirement, loaded });
+    return Object.freeze({ loaded });
 }
 /**
  * journal已经退休后，从健康Root重新证明同一Transaction的Event与完整final仍current。
@@ -230,9 +225,8 @@ export async function loadCurrentManagedEvidencePublicationTransaction(demandRoo
         fail("closure", "$demandRoot");
     }
     const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
-    let finalRecord;
     try {
-        finalRecord = await inspectDirectoryTreeCandidate(demandRoot, plan.destinationRootPath, plan.directoryPlan, {
+        await inspectDirectoryTreeCandidate(demandRoot, plan.destinationRootPath, plan.directoryPlan, {
             expectedRootNode: inventory.rootNode,
             ...(signal === undefined ? {} : { signal }),
         });
@@ -243,15 +237,5 @@ export async function loadCurrentManagedEvidencePublicationTransaction(demandRoo
         }
         throw error;
     }
-    return Object.freeze({
-        eventDisposition: "existing",
-        commit,
-        record: Object.freeze({
-            disposition: "current",
-            transactionDigest: computeManagedEvidencePublicationTransactionDigest(transaction),
-            finalRecord,
-            publication: null,
-        }),
-        loaded,
-    });
+    return Object.freeze({ commit, loaded });
 }

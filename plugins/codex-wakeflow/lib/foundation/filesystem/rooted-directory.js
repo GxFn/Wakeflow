@@ -4,6 +4,7 @@ import nodePath from "node:path";
 import { PassiveOwnDataError, parsePlainRecord } from "../data/passive-own-data.js";
 import { failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
+import { CONTROL_PATTERN } from "../text/canonical-text.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, sameFileNodeIdentity, } from "./file-node-snapshot.js";
 import { PortableResourcePathError, splitPortableResourcePath, } from "./portable-resource-path.js";
 /**
@@ -15,8 +16,6 @@ import { PortableResourcePathError, splitPortableResourcePath, } from "./portabl
 export class RootedDirectoryError extends ModuleError {
     static code = "wakeflow-rooted-directory";
 }
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in paths
-const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 function normalizeErrorPath(value, fallback) {
     return typeof value === "string" && value.length > 0 ? value : fallback;
 }

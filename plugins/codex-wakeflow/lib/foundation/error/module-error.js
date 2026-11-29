@@ -24,6 +24,16 @@ export class ModuleError extends Error {
         this.path = path;
     }
 }
+/**
+ * 一个被抛出的值带的 `reason` 记号；不是带字符串 `reason` 的对象就是 null（调用方读作"不是归过类的错误"）。
+ * 按形状读而不按类：`OperationAbortedError` 与内核的 `WakeflowError` 也带 `reason`，它们不是 `ModuleError`。
+ */
+export function errorReasonOf(error) {
+    if (typeof error !== "object" || error === null)
+        return null;
+    const reason = error.reason;
+    return typeof reason === "string" ? reason : null;
+}
 /** 一个模块错误类的 `fail`：没有 cause 时不带 `cause` 选项，与各模块原来手写的帮助函数相同。 */
 export function failWith(ErrorClass) {
     return (reason, path, cause) => {

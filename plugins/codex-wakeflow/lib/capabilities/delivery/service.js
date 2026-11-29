@@ -11,11 +11,13 @@ import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../..
 import { createDeliveryRearm, } from "../../governance/delivery/delivery-rearm.js";
 import { createTargetDeliveryProductDefectRemediationContext } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
 import { createTargetDeliveryReworkContext } from "../../governance/review/target-delivery-rework-context.js";
-import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import { preparedEnvelopeOf, } from "../../governance/demand/demand-append.js";
+import { deliveryBearingTargetOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
-import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { observeHostAssetState } from "../../application/observation/workspace-observation.js";
-import { deriveTargetResultCallbackStatus, parseTargetResultCallbackReissue, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, } from "../../governance/result/target-result-callback.js";
+import { deriveTargetResultCallbackStatus, createTargetResultCallbackReissue, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, } from "../../governance/result/target-result-callback.js";
 import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
 import { computeTaskPackageDigest, } from "../../governance/tasking/task-package.js";
 import { createInitialTestExecutionAttempt, createRerunTestExecutionAttempt, } from "../../governance/testing/test-execution-attempt.js";
@@ -92,14 +94,8 @@ function targetOf(context, targetTaskId) {
     return target;
 }
 function deliveryTargetOf(context, deliveryId) {
-    const candidates = context.authority.loaded.aggregate.state.targetTasks.filter((entry) => entry.phase !== "planned" &&
-        entry.phase !== "superseded" &&
-        entry.currentDelivery.deliveryId === deliveryId);
-    const target = candidates[0];
-    if (target === undefined || candidates.length !== 1) {
-        fail("not-found", "delivery-unknown", "$request.deliveryId");
-    }
-    return target;
+    return (deliveryBearingTargetOf(context.authority.loaded.aggregate.state, deliveryId) ??
+        fail("not-found", "delivery-unknown", "$request.deliveryId"));
 }
 /**
  * prompt 里从窗口根到工作区根的相对路径：worktree 检出按回执路径，其余窗口按配置位置在工作区根上
@@ -132,10 +128,8 @@ async function attachedWorktreesFor(context, taskPackage, route) {
 }
 // ---- 事件流 -------------------------------------------------------------------
 async function loadEnvelope(context, deliveryId) {
-    const located = await context.events.preparedDelivery(deliveryId);
-    if (located === null)
-        fail("not-found", "envelope-unknown", "$request.deliveryId");
-    return located.event.data.envelope;
+    return ((await preparedEnvelopeOf(context.events, deliveryId)) ??
+        fail("not-found", "envelope-unknown", "$request.deliveryId"));
 }
 async function loadTaskPackage(context, target) {
     const located = await context.events.plannedTask(target.taskPackageId);
@@ -468,7 +462,7 @@ async function decidePrepare(context, input, binding, hold) {
         expectedStreamRevision: binding.expectedStreamRevision,
         preparedAt: now,
     });
-    const command = parseDemandEventSourcingCommand({
+    const command = Object.freeze({
         commandType: "delivery.prepare-delivery",
         commandVersion: 1,
         eventId: deriveDurableId("demand-event", "prepare-delivery", demandId, binding.idempotencyKey),
@@ -1074,7 +1068,7 @@ async function decideOutcomeRecord(context, requested, binding) {
         rejectWith(blockers, "$request.attempt");
     }
     const outcome = outcomeDraft(input, target, decision);
-    const command = parseDemandEventSourcingCommand({
+    const command = Object.freeze({
         commandType: "delivery.record-delivery-outcome",
         commandVersion: 1,
         eventId: deriveDurableId("demand-event", "record-delivery-outcome", context.authority.loaded.identity.demandId, binding.idempotencyKey),
@@ -1219,7 +1213,7 @@ async function decideCallbackReissue(context, target, binding) {
     const located = await loadResultEvent(context, target.currentDelivery.fence.claimId);
     let reissue;
     try {
-        reissue = parseTargetResultCallbackReissue({
+        reissue = createTargetResultCallbackReissue({
             targetResultId: target.currentDelivery.targetResult.targetResultId,
             callbackId: callback.callbackId,
             previousGeneration: callback.generation,
@@ -1234,7 +1228,7 @@ async function decideCallbackReissue(context, target, binding) {
     catch (error) {
         failRecord(error, "$request.deliveryId");
     }
-    const command = parseDemandEventSourcingCommand({
+    const command = Object.freeze({
         commandType: "result.reissue-callback",
         commandVersion: 1,
         eventId: deriveDurableId("demand-event", "reissue-callback", context.authority.loaded.identity.demandId, binding.idempotencyKey),
@@ -1294,7 +1288,7 @@ async function decideRearm(context, input, binding, hold) {
     catch (error) {
         failRecord(error, "$request.deliveryId");
     }
-    const command = parseDemandEventSourcingCommand({
+    const command = Object.freeze({
         commandType: "delivery.rearm-delivery",
         commandVersion: 1,
         eventId: deriveDurableId("demand-event", "rearm-delivery", demandId, binding.idempotencyKey),

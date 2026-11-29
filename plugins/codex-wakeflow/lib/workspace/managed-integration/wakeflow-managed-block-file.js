@@ -1,5 +1,6 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";

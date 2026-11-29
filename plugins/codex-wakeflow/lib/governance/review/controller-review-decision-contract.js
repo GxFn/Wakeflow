@@ -1,15 +1,9 @@
+import { isCanonicalHumanText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
+/** 上限按 UTF-16 码元计（`value.length`），不是码点；照原样保留。 */
 function reviewText(value, path, fail, maximum = 8192) {
-    if (value.length === 0 ||
-        value.length > maximum ||
-        !value.isWellFormed() ||
-        value.normalize("NFC") !== value ||
-        value.trim() !== value ||
-        CONTROL_EXCEPT_LF_PATTERN.test(value)) {
+    if (value.length > maximum || !isCanonicalHumanText(value))
         fail("text", path);
-    }
     return value;
 }
 /** 把 Schema 已校验的升级内容冻结为领域值；备选方案至少一个（Schema 上限 4）。 */

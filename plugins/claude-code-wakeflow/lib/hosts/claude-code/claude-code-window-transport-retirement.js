@@ -46,7 +46,6 @@ class ClaudeCodeWindowTransportRetirementError extends ModuleError {
 }
 const fail = failWith(ClaudeCodeWindowTransportRetirementError);
 const NOT_SWITCHING = Object.freeze({
-    switching: false,
     retiredWindowIds: Object.freeze([]),
     operations: Object.freeze([]),
     blockerCodes: Object.freeze([]),
@@ -138,7 +137,6 @@ export async function planClaudeCodeWindowTransportRetirement(root, request) {
     const bindings = await inspectBindings(root, request);
     if (bindings === null) {
         return Object.freeze({
-            switching: true,
             retiredWindowIds: Object.freeze([]),
             operations: Object.freeze([]),
             blockerCodes: Object.freeze([CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_BLOCKER]),
@@ -165,7 +163,6 @@ export async function planClaudeCodeWindowTransportRetirement(root, request) {
         });
     }
     return Object.freeze({
-        switching: true,
         retiredWindowIds: Object.freeze(operations.map((operation) => operation.targetKey)),
         operations: Object.freeze(operations),
         blockerCodes: Object.freeze([]),

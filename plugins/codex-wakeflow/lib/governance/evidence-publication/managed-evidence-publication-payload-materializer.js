@@ -2,7 +2,8 @@ import { LoadedArtifactTreeTransferCandidateError, materializeLoadedArtifactTree
 import { LoadedArtifactTreeTransferPlanError, planLoadedArtifactTreeTransfer, } from "../../foundation/artifact/loaded-artifact-tree-transfer-plan.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { joinDirectoryTreeCandidatePath } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { copyFileToCandidateDurably, DurableFileCopyCandidateError, } from "../../foundation/filesystem/durable-file-copy-candidate.js";
 import { sameFileNodeIdentity } from "../../foundation/filesystem/file-node-snapshot.js";
@@ -110,9 +111,8 @@ async function materializeFilePayload(sourceRoot, demandRoot, transaction, plan,
         transaction.manifest.payload.treeManifest.files.length !== 1) {
         fail("input", "$transaction/manifest/payload");
     }
-    if (!progress.missingFiles.includes(PAYLOAD_CONTENT_REF)) {
-        return Object.freeze([]);
-    }
+    if (!progress.missingFiles.includes(PAYLOAD_CONTENT_REF))
+        return;
     const source = transaction.manifest.source;
     if (source.kind !== "managed-path")
         fail("input", "$transaction/manifest/source");
@@ -133,13 +133,13 @@ async function materializeFilePayload(sourceRoot, demandRoot, transaction, plan,
             mapCopyError(error);
         throw error;
     }
-    return Object.freeze([manifestFile.ref]);
 }
 function mapProjectionWriteError(error) {
     if (error.reason === "capacity")
         fail("capacity", "$payload", error);
-    if (error.reason === "root-scope")
+    if (error.reason === "root-scope" || error.reason === "parent-changed") {
         fail("destination-root-scope", "$demandRoot", error);
+    }
     if (error.reason === "target-exists")
         fail("stage-conflict", "$payload", error);
     if (error.commitUncertain || error.reason === "stage-recovery-required") {
@@ -159,9 +159,8 @@ async function materializeProjectionPayload(demandRoot, transaction, plan, progr
         transaction.manifest.payload.treeManifest.files.length !== 1) {
         fail("input", "$transaction/manifest/payload");
     }
-    if (!progress.missingFiles.includes(PAYLOAD_CONTENT_REF)) {
-        return Object.freeze([]);
-    }
+    if (!progress.missingFiles.includes(PAYLOAD_CONTENT_REF))
+        return;
     const projection = encodeManagedEvidenceSourceProjection(source);
     if (projection.byteCount !== manifestFile.bytes || projection.digest !== manifestFile.digest) {
         fail("source-changed", "$source");
@@ -177,7 +176,6 @@ async function materializeProjectionPayload(demandRoot, transaction, plan, progr
             mapProjectionWriteError(error);
         throw error;
     }
-    return Object.freeze([manifestFile.ref]);
 }
 async function openTreeSource(sourceRoot, transaction) {
     let observation;
@@ -246,7 +244,6 @@ function mapTransferError(error) {
 }
 async function materializeTreePayload(sourceRoot, demandRoot, transaction, plan, signal) {
     const treeRoot = await openTreeSource(sourceRoot, transaction);
-    let copied;
     let failure;
     try {
         let transferPlan;
@@ -264,7 +261,7 @@ async function materializeTreePayload(sourceRoot, demandRoot, transaction, plan,
             throw error;
         }
         try {
-            copied = (await materializeLoadedArtifactTreeTransferCandidate(treeRoot, demandRoot, transferPlan, signal === undefined ? undefined : { signal })).copiedFiles;
+            await materializeLoadedArtifactTreeTransferCandidate(treeRoot, demandRoot, transferPlan, signal === undefined ? undefined : { signal });
         }
         catch (error) {
             if (error instanceof LoadedArtifactTreeTransferCandidateError) {
@@ -289,9 +286,6 @@ async function materializeTreePayload(sourceRoot, demandRoot, transaction, plan,
         }
         throw failure;
     }
-    if (copied === undefined)
-        fail("operation-failure", "$payload");
-    return copied;
 }
 /** 按Manifest资源类型稳定物化stage payload，不创建或解释Manifest marker。 */
 export async function materializeManagedEvidencePublicationPayload(sourceRootValue, demandRootValue, transaction, plan, progress, options = {}) {

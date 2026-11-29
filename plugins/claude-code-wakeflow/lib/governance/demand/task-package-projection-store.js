@@ -1,6 +1,7 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile, } from "../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { isPrivateDirectory, isPrivateFile, } from "../../foundation/filesystem/private-node-policy.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";

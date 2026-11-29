@@ -6,7 +6,7 @@ import { inspectManagedEvidenceRecordSetInventory, ManagedEvidenceRecordSetInven
 import { MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_FILE_NAME } from "../../evidence/managed-evidence-resource-paths.js";
 import { parseTaskPackageProjectionFileName, TASK_PACKAGE_PROJECTIONS_ROOT_REF, TaskPackageProjectionPathError, } from "../../tasking/task-package-projection-paths.js";
 import { DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF, DEMAND_EVENT_SOURCING_ARTIFACTS_ROOT_REF, DEMAND_EVENT_SOURCING_ROOT_REF, DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, DEMAND_EVENT_SOURCING_TRANSACTIONS_ROOT_REF, DEMAND_EVENT_STREAM_COMMITS_ROOT_REF, DEMAND_EVENT_STREAM_INDEX_ROOT_REF, DEMAND_PERMIT_PROMPT_KINDS, DEMAND_PERMIT_PROMPTS_ROOT_REF, DemandEventSourcingPathError, demandPermitPromptKindRootRef, parseDemandEventStreamCommitFileName, parseDemandPermitPromptFileName, parseDemandPermitPromptKind, } from "./demand-event-sourcing-paths.js";
-import { DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, } from "./demand-file-event-store.js";
+import { DEMAND_FILE_EVENT_STORE_FILE_MODE, DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS, } from "./demand-file-event-store-contract.js";
 import { classifyDemandStageDirectory, DemandStageDirectoryError } from "./demand-stage-residue.js";
 export class DemandEventSourcingRootInventoryError extends ModuleError {
     static code = "wakeflow-demand-event-sourcing-root-inventory";

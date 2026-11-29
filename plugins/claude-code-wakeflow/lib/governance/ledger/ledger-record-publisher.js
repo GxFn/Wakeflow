@@ -1,7 +1,8 @@
 import { types } from "node:util";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../../foundation/data/passive-own-data.js";
-import { createDirectoryTreeCandidateDurably, DurableDirectoryTreeCandidateError, planDirectoryTreeCandidate, settleDirectoryTreeCandidateDurably, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+import { DurableDirectoryTreeCandidateError, planDirectoryTreeCandidate, } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
+import { createDirectoryTreeCandidateDurably, settleDirectoryTreeCandidateDurably, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { ledgerAuthorityRootRef, ledgerRecordPublicationStageRef, } from "./ledger-authority-paths.js";
 import { renderLedgerAuthorityRecord, } from "./ledger-authority-record.js";
@@ -184,10 +185,10 @@ export async function publishLedgerAuthorityRecord(root, record, membersValue, s
     const prepared = preparePublication(record, membersValue, signal);
     if ((await ledgerPublicationResourceNodeOrNull(root, prepared.plan.finalRootRef)) !== null) {
         const loaded = await loadExactPublishedLedgerRecord(root, prepared.plan, signal);
-        return Object.freeze({ wroteAuthority: false, loaded });
+        return Object.freeze({ loaded });
     }
     const candidate = await stageCandidate(root, prepared, signal);
     await publishLedgerRecordStage(root, prepared.plan, candidate, signal);
     const loaded = await loadExactPublishedLedgerRecord(root, prepared.plan, signal);
-    return Object.freeze({ wroteAuthority: true, loaded });
+    return Object.freeze({ loaded });
 }

@@ -1,10 +1,11 @@
 import { createWakeflowDurableId, } from "../contracts/identity/wakeflow-durable-id.js";
+import { WAKEFLOW_CONFIG_KIND, WAKEFLOW_CONFIG_SCHEMA_ID, WAKEFLOW_CONFIG_SCHEMA_VERSION, } from "../contracts/vocabulary/wakeflow-config-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
 import { PassiveOwnDataError, parseDenseArray, parsePlainRecord, } from "../foundation/data/passive-own-data.js";
 import { failWith, ModuleError } from "../foundation/error/module-error.js";
 import { createUuidV4, deriveUuidV4, UuidV4Error, } from "../foundation/identity/uuid-v4.js";
-import { computeWakeflowConfigDigest, parseWakeflowConfig, WAKEFLOW_CONFIG_KIND, WAKEFLOW_CONFIG_SCHEMA_ID, WAKEFLOW_CONFIG_SCHEMA_VERSION, WAKEFLOW_DEFAULT_PRESENTATION_LANGUAGE, WakeflowConfigError, } from "./wakeflow-config.js";
+import { computeWakeflowConfigDigest, parseWakeflowConfig, WAKEFLOW_DEFAULT_PRESENTATION_LANGUAGE, WakeflowConfigError, } from "./wakeflow-config.js";
 /**
  * Wakeflow Configuration：Fresh用户选择到typed Config的纯编译边界。
  *

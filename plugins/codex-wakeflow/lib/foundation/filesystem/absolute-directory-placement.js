@@ -2,14 +2,13 @@ import { lstat } from "node:fs/promises";
 import nodePath from "node:path";
 import { failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
+import { CONTROL_PATTERN } from "../text/canonical-text.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, } from "./file-node-snapshot.js";
 import { RootedDirectory, RootedDirectoryError } from "./rooted-directory.js";
 /** 绝对目录位置观察失败时返回的稳定、脱敏错误。 */
 export class AbsoluteDirectoryPlacementError extends ModuleError {
     static code = "wakeflow-absolute-directory-placement";
 }
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in paths
-const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const fail = failWith(AbsoluteDirectoryPlacementError);
 function normalizeErrorPath(value) {
     return typeof value === "string" && value.length > 0 ? value : "$directory";

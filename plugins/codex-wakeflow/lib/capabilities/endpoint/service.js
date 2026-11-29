@@ -3,9 +3,10 @@ import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-wor
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue, } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
-import { observeAbsoluteNode } from "../../foundation/filesystem/absolute-node-observation.js";
+import { observeRealPathOrNull } from "../../foundation/filesystem/absolute-node-observation.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
@@ -15,7 +16,7 @@ import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
-import { fail, failIo } from "../../kernel/error.js";
+import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import { isHelperObservationFileReference, readHelperObservationFile, } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservations, } from "../../kernel/hook-observations.js";
 import { hostRuntimeRootRef } from "../../kernel/layout.js";
@@ -59,11 +60,14 @@ function bindingDigestOf(binding) {
 }
 function mapBindingStoreError(error) {
     if (error instanceof WakeflowWindowHostBindingStoreError) {
-        if (error.reason === "lock") {
+        if (error.reason === "lock-timeout") {
             fail("concurrency-conflict", "binding-lock", "$request.windowId", {
                 cause: error,
                 retryable: true,
             });
+        }
+        if (error.reason === "lock-unsafe") {
+            failLockUnavailable("binding-lock", "$request.windowId", error);
         }
         if (error.reason === "recovery-required") {
             fail("recovery-required", "binding-store", "$request.windowId", { cause: error });
@@ -140,17 +144,7 @@ async function isWindowRoot(cwd, expectedRoot) {
     const literal = path.resolve(cwd);
     if (literal === expectedRoot)
         return true;
-    return (await realpathOrNull(literal)) === expectedRoot;
-}
-/** 规范路径；目录不存在或无法观察都视为没有（§13.166：经 foundation 端口，不直接 `realpath`）。 */
-async function realpathOrNull(candidate) {
-    try {
-        const observed = await observeAbsoluteNode(path.resolve(candidate), { follow: true });
-        return observed.state === "present" ? observed.realPath : null;
-    }
-    catch {
-        return null;
-    }
+    return (await observeRealPathOrNull(literal)) === expectedRoot;
 }
 /**
  * `session-start` 记录属于本窗口的判据：项目聊天按程序根；会话根宿主的普通窗口按配置根，worktree 产品窗口按
@@ -174,11 +168,11 @@ async function sessionRootMatcher(context, window, observation, receipts) {
             .map((receipt) => receipt.path)
         : await candidateWorktreePaths(observation.worktree.porcelain, context.repositoryRoot));
     // 主检出里的会话也算"这个窗口的会话"，好让准入报 main-checkout 而不是缺 hook 证据。
-    const repositoryReal = await realpathOrNull(context.repositoryRoot);
+    const repositoryReal = await observeRealPathOrNull(context.repositoryRoot);
     if (observation?.worktree !== undefined && repositoryReal !== null)
         candidates.add(repositoryReal);
     return async (cwd) => {
-        const real = await realpathOrNull(cwd);
+        const real = await observeRealPathOrNull(cwd);
         return real !== null && candidates.has(real);
     };
 }

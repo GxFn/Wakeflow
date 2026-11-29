@@ -142,7 +142,13 @@ Procedure, every time:
    `settings-blocked:<root kind>:<root id>:<reason>` means that root's
    `.claude/settings.json` could not be read or merged safely (for example it
    is not mode 0644, is a link, or is larger than 1 MiB); the file is the
-   user's, so tell them what to change instead of editing it.
+   user's, so tell them what to change instead of editing it. A blocker that
+   reports a failure reads `<surface>-<reason>` (`peer-<surface>-<reason>` for
+   the other host's copy): the surface - `gitignore`, `program-instruction`,
+   `support-memory`, `window-runtime`, `host-capability-layout` and the like -
+   says which managed file or root is in the way and is what you tell the
+   user; the reason after it is diagnostic, except `gitignore-git-repository`
+   (see fresh-initialize above).
 4. Apply with exactly what that preview returned. If anything changed in
    between, preview again - a re-derived plan that no longer matches is refused
    on purpose.
@@ -173,7 +179,7 @@ candidates or settles already linked commits, removes the dead stage files,
 and preserves committed event bytes; re-preview afterwards for ordinary layout
 maintenance. `demand-stage-residue-busy:<demandId>` means such a writer may
 still be active - wait and preview again. Stage files that are not provably
-a dead writer's are left alone and not listed. Two more first plans work the same way. A `WakeflowMaintenanceGateResiduePlan` appears when `maintenance.protocol` is `recovery-required` and no residue is recoverable: a maintenance process died before it recorded an operation, so there is nothing to recover; apply removes the orphan stage files it left, and refuses with `maintenance-gate-residue` when one of them may still belong to a live writer - wait and preview again. A `WakeflowHookStageResiduePlan` appears when verify reports `<host>:stage-residue-<n>` on the hook evidence gate: apply removes the stale stage files it counted as retirable; the directories and links it only counts as kept are the user's to remove. `<host>:write-failures-<n>:last-<UTC time>` on the same gate is information, not a failure: the hook observer could not write n records in the last seven days, most recently at that time; the incident files under `.wakeflow-local/runtime/incidents/` name the failing check (`chain[].reason` and `path`), and the code clears by itself after seven days without a new one - report it once, do not chase it every step. `demand-candidates-busy:<demandId>` means the writer may still be
+a dead writer's are left alone and not listed. Three more first plans work the same way. A `WakeflowMaintenanceGateResiduePlan` appears when `maintenance.protocol` is `recovery-required` and no residue is recoverable: a maintenance process died before it recorded an operation, so there is nothing to recover; apply removes the orphan stage files it left, and refuses with `maintenance-gate-residue` when one of them may still belong to a live writer - wait and preview again. A `WakeflowHookStageResiduePlan` appears when verify reports `<host>:stage-residue-<n>` on the hook evidence gate: apply removes the stale stage files it counted as retirable; the directories and links it only counts as kept are the user's to remove. A `WakeflowLifecycleJournalResiduePlan` appears when verify reports `journal:<id>` for a Demand this workspace has neither a root nor an archive of, or `journals:foreign-<n>`: such entries belong to no Demand here and reserve every pod (`pod-lifecycle-residue`). It lists those Demand ids and counts the foreign files; show it to the user, and apply removes exactly the files it lists once they confirm. What it only counts as `kept` (a directory, a link, or a stage file whose writer may still be running) is the user's to remove. `<host>:write-failures-<n>:last-<UTC time>` on the same gate is information, not a failure: the hook observer could not write n records in the last seven days, most recently at that time; the incident files under `.wakeflow-local/runtime/incidents/` name the failing check (`chain[].reason` and `path`), and the code clears by itself after seven days without a new one - report it once, do not chase it every step. `demand-candidates-busy:<demandId>` means the writer may still be
 active - wait and inspect again. Unknown owners, unknown files and changed
 resources are not permission to force cleanup. Locks leave nothing behind: a
 process that dies holding one releases it, so a `retryable` lock refusal only

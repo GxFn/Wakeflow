@@ -18,14 +18,12 @@ const COMMIT_NAME_PATTERN = /^[0-9]{16}$/u;
 const MAXIMUM_COMMITS = 8192;
 const MAXIMUM_EVIDENCE_ENTRIES = 4096;
 const PAYLOAD_JSON_MAXIMUM_BYTES = parseByteCount(16 * 1024 * 1024, "$archive.payload.maximumBytes");
-const REQUIREMENT_ID_PATTERN = /^requirement_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const MAXIMUM_ARCHIVED_DEMANDS = 4096;
 const TITLE_MAXIMUM_CHARACTERS = 256;
 const GOAL_MAXIMUM_CHARACTERS = 512;
 const SUMMARY_MAXIMUM_CHARACTERS = 280;
 const MAXIMUM_ARCHIVES_PER_DEMAND = 4096;
 const MANIFEST_MAXIMUM_BYTES = parseByteCount(16 * 1024 * 1024, "$manifest.maximumBytes");
-const EVENT_ID_PATTERN = /^demand-event_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 function record(value, path) {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
         fail("precondition-failed", "archive-manifest", path);
@@ -44,7 +42,8 @@ function summarize(demandId, archiveRef, value) {
     if (outcome !== "completed" && outcome !== "cancelled") {
         fail("precondition-failed", "archive-manifest", "$archive/manifest/outcome");
     }
-    if (typeof terminal.eventId !== "string" || !EVENT_ID_PATTERN.test(terminal.eventId)) {
+    const terminalEventId = parseWakeflowDurableIdOfKindOrNull(terminal.eventId, "demand-event");
+    if (terminalEventId === null) {
         fail("precondition-failed", "archive-manifest", "$archive/manifest/terminalEvent/eventId");
     }
     if (!Number.isSafeInteger(terminal.streamRevision) || terminal.streamRevision < 2) {
@@ -69,12 +68,13 @@ function summarize(demandId, archiveRef, value) {
         outcome,
         archivedAt,
         terminalEvent: Object.freeze({
-            eventId: terminal.eventId,
+            eventId: terminalEventId,
             streamRevision: terminal.streamRevision,
         }),
         manifestDigest,
         // 清单在这里逐项手读，没有 Schema 证明 pod：这是它唯一的一次解析，品牌从这里带下去（L22）。
         podId: parseWakeflowDurableIdOfKindOrNull(manifest.podId, "pod"),
+        requirementId: parseWakeflowDurableIdOfKindOrNull(manifest.requirementId, "requirement"),
         verify: verify !== null && isCount(verify.gateCount) && isCount(verify.failedCount)
             ? Object.freeze({ gateCount: verify.gateCount, failedCount: verify.failedCount })
             : null,
@@ -231,9 +231,7 @@ export async function readDemandArchiveIdentity(ledgerRoot, archiveRef, signal) 
         goal: boundedText(identity?.goal, GOAL_MAXIMUM_CHARACTERS) ?? "",
         completionDefinition: boundedText(identity?.completionDefinition, COMPLETION_MAXIMUM_CHARACTERS) ?? "",
         demandType: typeof demandType === "string" && DEMAND_TYPE_PATTERN.test(demandType) ? demandType : null,
-        requirementId: typeof requirementId === "string" && REQUIREMENT_ID_PATTERN.test(requirementId)
-            ? requirementId
-            : null,
+        requirementId: parseWakeflowDurableIdOfKindOrNull(requirementId, "requirement"),
     });
 }
 /**

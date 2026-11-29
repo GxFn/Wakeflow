@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import nodePath from "node:path";
+import { WAKEFLOW_HOOK_HOST_ARGUMENT, WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES, WAKEFLOW_WRITE_GUARD_MARKER, } from "../contracts/vocabulary/wakeflow-hook-protocol.js";
 import { computeSha256Digest } from "../foundation/crypto/sha256.js";
 import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
@@ -9,41 +10,7 @@ import { createIncidentId, recordIncident } from "../kernel/incident.js";
 import { computePromptDigest, countPromptCharacters, extractPromptPermitIds, } from "../kernel/prompt-digest.js";
 import { parseWakeflowArtifactManifestIdentity, } from "../kernel/wakeflow-artifact-identity.js";
 import { isRecord, matchingWorkspaces, parseHookStdinObject, resolveSubject, sessionBoundWindowIds, } from "./wakeflow-hook-workspaces.js";
-import { runWakeflowWriteGuardProcess, WAKEFLOW_WRITE_GUARD_MARKER, } from "./wakeflow-hook-write-guard.js";
-/**
- * Wakeflow Entrypoint / Hook Observer：两宿主生命周期 hook 的观察脚本（gate-log §13.97 D1–D4）。
- *
- * 宿主在 `SessionStart`、`UserPromptSubmit`、`Stop`、`SessionEnd`（Claude Code 还有 `Notification`，
- * open-items A7，§13.167）时按插件级 hook 配置启动本入口：
- * stdin 是宿主的 hook JSON，argv 只带固定标记与 `--host <宿主>`，`--host` 必须是 launcher 交来的宿主
- * profile 的宿主（不是即 host-unknown），字段映射在两宿主间完全同形。两宿主之间的两处差别——prompt 的宿主外壳与
- * 已绑定会话的窗口状态投影——由 profile 给出（`src/hosts/<host>/<host>-hook-observation.ts`，主题 C 批 K2），本入口
- * 没有按宿主的分支。工作区按声明拓扑定位（D2）：锚点是会话 cwd
- * （cwd 已删除时用 `CLAUDE_PROJECT_DIR`）与 worktree 指针指向的主仓库；候选根是锚点及其至多 8 级
- * 祖先里含 `wakeflow.config.json` 的目录，加上祖先的直接子目录里含它的目录；每个候选只结构化读取
- * `topology.repositories[].path` 与 `topology.supportSurfaces[].path`，realpath(cwd) 等于或位于根、
- * 支持面、仓库之下，或位于主仓库为声明仓库的检出之下即匹配。`session-start` 写进每个匹配的工作区，
- * 其余事件只写进绑定目录已持有该 `session_id` 句柄的工作区。记录只经内核 `writeHostHookObservation`
- * 写入（D3）：只有 `session_id`、`cwd`、`hook_event_name` 是必填，不合内核合同即 `stdin-invalid`；
- * 可选字段（turn 标识、transcript 路径、消息正文、权限模式与会话标题）不合合同时只把该字段降级为 null，
- * 会话事实照写。
- * 进程永远退出 0、stdout 为空、stderr 只在异常时打一行固定代码，不含路径、句柄与提示正文（D4）；
- * 进程级守卫经 `registerProcessGuards` 只登记一次，一次故障恰好一行。闭包限于 foundation 与
- * kernel（加上同目录的两个 hook 模块，它们守同一条闭包规则；launcher 另外只加载本宿主的 profile 模块）：
- * 不加载配置校验器，非 Wakeflow 会话必须静默且便宜。工作区定位与绑定读取在 `wakeflow-hook-workspaces.ts`，
- * 与写守卫共用。
- *
- * 同一个脚本还有第二种调用（ADR-0020 的 2026-11-16 补充）：argv 以写守卫的标记开头时，进程入口把这一次
- * `PreToolUse` 交给 `wakeflow-hook-write-guard.ts`——它不写观察记录，拒绝时由它向 stdout 写一行决定。
- * "stdout 为空"说的是观察这一种调用；本文件自己从不写 stdout。
- *
- * 记录的语义边界：被打断或 API 失败的回合没有 `stop` 记录，消费者把缺席当 pending；Codex 的
- * `session-end` 最迟滞后 30 分钟，不是活性信号；同一处理器被注册两次会得到两条时间不同的记录，
- * 消费者取首条匹配。
- */
-export const WAKEFLOW_HOOK_OBSERVER_MARKER = "--wakeflow-hook-observer-v1";
-export const WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT = "--host";
-export const WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES = 4 * 1024 * 1024;
+import { runWakeflowWriteGuardProcess } from "./wakeflow-hook-write-guard.js";
 const HOST_EVENTS = new Map([
     ["SessionStart", "session-start"],
     ["UserPromptSubmit", "user-prompt-submit"],
@@ -69,15 +36,14 @@ function parseHost(argv, profile) {
     if (!Array.isArray(argv) || argv.length !== 3)
         return failure("argv-invalid");
     const [marker, argument, host] = argv;
-    if (marker !== WAKEFLOW_HOOK_OBSERVER_MARKER ||
-        argument !== WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT) {
+    if (marker !== WAKEFLOW_HOOK_OBSERVER_MARKER || argument !== WAKEFLOW_HOOK_HOST_ARGUMENT) {
         return failure("argv-invalid");
     }
     return host === profile.hostId ? success(profile.hostId) : failure("host-unknown");
 }
 /** stdin 是一个宿主 hook JSON 对象；超限先于解析判定，缺公共字段即 stdin-invalid。 */
 function parsePayload(stdin) {
-    const parsed = parseHookStdinObject(stdin, WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES);
+    const parsed = parseHookStdinObject(stdin, WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES);
     if (!parsed.ok)
         return failure(parsed.code);
     const object = parsed.value;
@@ -388,7 +354,7 @@ async function readStandardInput() {
     let total = 0;
     for await (const chunk of process.stdin) {
         const bytes = chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk), "utf8");
-        if (total <= WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES)
+        if (total <= WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES)
             chunks.push(bytes);
         total += bytes.byteLength;
     }

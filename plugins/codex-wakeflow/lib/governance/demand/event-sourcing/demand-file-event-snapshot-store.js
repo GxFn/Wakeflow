@@ -2,7 +2,8 @@ import pLimit from "p-limit";
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import { sameFileNodeSnapshot, } from "../../../foundation/filesystem/file-node-snapshot.js";
 import { isPrivateDirectory, isPrivateFile, } from "../../../foundation/filesystem/private-node-policy.js";
@@ -17,7 +18,7 @@ import { createDemandEventSourcingSnapshotResourceDeclaration } from "../demand-
 import { DEMAND_EVENT_SOURCING_SNAPSHOTS_ROOT_REF, demandEventSourcingSnapshotRef, parseDemandEventStreamCommitFileName, } from "./demand-event-sourcing-paths.js";
 import { computeDemandEventSourcingSnapshotDigest, DemandEventSourcingSnapshotError, parseDemandEventSourcingSnapshotDocument, renderDemandEventSourcingSnapshot, } from "./demand-event-sourcing-snapshot.js";
 import { parseDemandEventCommitSequence, } from "../../../contracts/identity/demand-event-stream-position.js";
-import { DEMAND_FILE_EVENT_STORE_FILE_MODE } from "./demand-file-event-store.js";
+import { DEMAND_FILE_EVENT_STORE_FILE_MODE } from "./demand-file-event-store-contract.js";
 /**
  * Wakeflow Governance / Demand Event Sourcing：不可变快照文件存储。
  *
@@ -292,8 +293,9 @@ export class DemandFileEventSnapshotStore {
                 throw error;
             if (error.reason === "capacity")
                 fail("capacity", "$snapshot", error);
-            if (error.reason === "root-scope")
+            if (error.reason === "root-scope" || error.reason === "parent-changed") {
                 fail("root-scope", "$root", error);
+            }
             if (error.commitUncertain || error.reason === "stage-recovery-required") {
                 fail("recovery-required", "$snapshot", error);
             }

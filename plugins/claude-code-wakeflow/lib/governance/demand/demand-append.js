@@ -56,6 +56,10 @@ export function demandEventLookup(demandRoot, signal) {
         current: () => readEventStream(async () => (await repository.load(options))?.aggregate ?? null),
     });
 }
+/** 这次投递准备时封存的信封；事件流里没有这次投递是 null，由切片说出自己的 `not-found`。 */
+export async function preparedEnvelopeOf(events, deliveryId) {
+    return (await events.preparedDelivery(deliveryId))?.event.data.envelope ?? null;
+}
 /** 命令处理器的失败：领域规则的拒绝指向切片给的字段，其余各有固定的回答；每一行都带着原因。 */
 const HANDLER_REFUSALS = Object.freeze({
     "concurrency-conflict": [
@@ -115,8 +119,12 @@ export async function appendDemandCommand(scope, request, requestDigest, input, 
         expectedStreamRevision: request.expectedStreamRevision ?? current,
     });
     const repository = new DemandEventSourcingRepository(demandRoot);
-    // 幂等键先于任何领域校验解析：重试不该因为之后才成立的条件被误拒。
-    const bound = await readEventStream(() => repository.findCommitByIdempotencyKey(binding.idempotencyKey, signalOptions(options.signal)));
+    // 幂等键先于任何领域校验解析：重试不该因为之后才成立的条件被误拒。查找拿打开时加载的聚合去对身份索引，
+    // 没绑定过的键只读索引之后的提交（open-items K19）。
+    const bound = await readEventStream(() => repository.findCommitByIdempotencyKey(binding.idempotencyKey, {
+        loaded: loaded.aggregate,
+        ...signalOptions(options.signal),
+    }));
     if (bound !== null) {
         if (bound.idempotency?.requestDigest !== requestDigest) {
             fail("idempotency-mismatch", "request-digest", "$request.idempotencyKey");
@@ -140,6 +148,8 @@ export async function appendDemandCommand(scope, request, requestDigest, input, 
             commitId: binding.commitId,
             expectedStreamRevision: binding.expectedStreamRevision,
             idempotency: { key: binding.idempotencyKey, requestDigest },
+            // 上面查过了：到打开时的那条提交为止没有绑定。流没有动，处理器就不查第二次。
+            idempotencyKeyUnboundThrough: loaded.aggregate.commitSequence,
             writer: options.writer,
             ...signalOptions(options.signal),
         });

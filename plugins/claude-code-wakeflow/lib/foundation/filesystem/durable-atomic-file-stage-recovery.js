@@ -239,7 +239,6 @@ async function recoverDirectoryStages(root, directoryResourcePath, signal, targe
         ? indexTargetsByDigest(directory)
         : null;
     let retiredStageCount = 0;
-    let settledTargetCount = 0;
     let activeStageCount = 0;
     let unknownStageCount = 0;
     for (const stage of stages) {
@@ -257,15 +256,12 @@ async function recoverDirectoryStages(root, directoryResourcePath, signal, targe
                 fail("operation-failure", "$target");
             const target = targetForStage(targetsByDigest, stage);
             await assertPublishedTarget(root, stage, target, signal);
-            settledTargetCount += 1;
         }
         await retireStage(root, stage, signal);
         retiredStageCount += 1;
     }
     return Object.freeze({
-        observedStageCount: stages.length,
         retiredStageCount,
-        settledTargetCount,
         activeStageCount,
         unknownStageCount,
         unrecognizedEntryCount: collected.unrecognizedEntryCount,

@@ -1,7 +1,7 @@
 import { WAKEFLOW_TEST_TARGET_PHASE_RULES } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { currentTestTargetsOf, } from "./model/demand-aggregate-state.js";
+import { currentTestTargetsOf, } from "./model/demand-aggregate-state-model.js";
 import { TEST_ENVIRONMENT_AUTHORITY_ROLE, } from "./model/demand-authority.js";
 /**
  * Wakeflow Governance / Demand：Controller完成Implementation或Test审查后的下一阶段路由读模型。

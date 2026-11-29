@@ -5,6 +5,7 @@ import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesys
 import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
 import { readStrictTextFileOrNull, StrictTextFileError, } from "../../foundation/filesystem/strict-text-file.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 /**
  * 分支清单是否读全。只有仓库观察成功且没有 issue，`branches` 里的缺席才等于"分支不在仓库
@@ -27,9 +28,6 @@ const HEAD_REF = parsePortableResourcePath(".git/HEAD", "$repository");
 const PACKED_REFS_REF = parsePortableResourcePath(".git/packed-refs", "$repository");
 const HEADS_REF = parsePortableResourcePath(".git/refs/heads", "$repository");
 const WORKTREES_REF = parsePortableResourcePath(".git/worktrees", "$repository");
-function signalOptions(signal) {
-    return signal === undefined ? {} : { signal };
-}
 function unavailable(repositoryId, issue) {
     return Object.freeze({
         repositoryId,

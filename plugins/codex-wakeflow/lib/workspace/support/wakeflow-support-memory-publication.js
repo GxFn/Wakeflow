@@ -1,16 +1,31 @@
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
-import { inspectWakeflowSupportMemory, WAKEFLOW_SUPPORT_MEMORY_FILE_MODE, WakeflowSupportMemoryInspectionError, } from "./wakeflow-support-memory-inspection.js";
-import { failWakeflowSupportMemoryPublication as fail, WakeflowSupportMemoryPublicationError, wakeflowSupportMemoryInspectionRequest, wakeflowSupportMemoryPublicationRequestModel, } from "./wakeflow-support-memory-publication-contract.js";
-/**
- * Wakeflow Workspace / Support：whole-file memory 的无锁单资源 CAS 发布 owner。
- *
- * 整文件没有 outside merge；稳定 source 与 desired bytes 已由 inspection 闭合，因此
- * 单文件原子 create/replace 本身就是并发提交边界。提交后重新执行完整 inspection，
- * 验证节点、摘要、Config/Catalog authority 与 whole-file transition 全部收敛。
- */
+import { inspectWakeflowSupportMemory, WAKEFLOW_SUPPORT_MEMORY_FILE_MODE, WakeflowSupportMemoryInspectionError, wakeflowSupportMemoryRequestModel, } from "./wakeflow-support-memory-inspection.js";
+/** Support memory 发布与恢复失败的稳定、脱敏错误。 */
+class WakeflowSupportMemoryPublicationError extends ModuleError {
+    static code = "wakeflow-support-memory-publication";
+}
+const fail = failWith(WakeflowSupportMemoryPublicationError);
+/** 已类型化的发布请求换成执行用的形状；program 一致性与 surface 检查的失败原样穿出。 */
+function wakeflowSupportMemoryPublicationRequestModel(value) {
+    return wakeflowSupportMemoryRequestModel(value, undefined);
+}
+function wakeflowSupportMemoryInspectionRequest(request, signal) {
+    return Object.freeze({
+        currentConfig: request.currentConfig,
+        expectedCurrentConfigDigest: request.currentConfigDigest,
+        desiredConfig: request.desiredConfig,
+        expectedDesiredConfigDigest: request.desiredConfigDigest,
+        profile: request.profile,
+        expectedCatalogDigest: request.catalog.catalogDigest,
+        surfaceId: request.surfaceId,
+        ...(signal === undefined ? {} : { signal }),
+    });
+}
 async function inspectCurrent(workspaceRoot, supportRoot, request, signal, afterCommit) {
     try {
         return await inspectWakeflowSupportMemory(workspaceRoot, supportRoot, wakeflowSupportMemoryInspectionRequest(request, signal));

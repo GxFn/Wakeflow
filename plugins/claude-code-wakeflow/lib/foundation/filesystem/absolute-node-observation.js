@@ -2,6 +2,7 @@ import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import nodePath from "node:path";
 import { ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
+import { CONTROL_PATTERN } from "../text/canonical-text.js";
 import { createFileNodeSnapshot, FileNodeSnapshotError, } from "./file-node-snapshot.js";
 /** 绝对路径节点观察失败时返回的稳定、脱敏错误；原始异常只留在 `cause` 上。 */
 export class AbsoluteNodeObservationError extends ModuleError {
@@ -10,8 +11,6 @@ export class AbsoluteNodeObservationError extends ModuleError {
         super(reason, path, cause === undefined ? undefined : { cause });
     }
 }
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in paths
-const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 function fail(reason, path, cause) {
     throw new AbsoluteNodeObservationError(reason, path, cause);
 }
@@ -75,6 +74,20 @@ export async function observeAbsoluteNode(value, options = {}) {
         fail("inspection-failure", path, error);
     }
     return Object.freeze({ state: "present", node, realPath });
+}
+/**
+ * 一个路径（先按当前目录解析）跟随链接后的规范路径；不在、不是规范的绝对路径或没能检查都是 null。
+ * 这是调用方自己的读法——把"没能检查"当成没有（窗口根与 worktree 检出的身份比对）；需要分开这两种
+ * 情况的调用方直接用 `observeAbsoluteNode`。
+ */
+export async function observeRealPathOrNull(candidate) {
+    try {
+        const observed = await observeAbsoluteNode(nodePath.resolve(candidate), { follow: true });
+        return observed.state === "present" ? observed.realPath : null;
+    }
+    catch {
+        return null;
+    }
 }
 /**
  * 读一个绝对路径上的小普通文件（UTF-8，跟随符号链接）。不存在、不是普通文件或超过

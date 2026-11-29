@@ -7,18 +7,20 @@ import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { readDeterministicJsonFileOrNull, } from "../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
 import { readStrictTextFileOrNull, StrictTextFileError, } from "../../foundation/filesystem/strict-text-file.js";
+import { UUID_V4_PATTERN_BODY } from "../../foundation/identity/uuid-v4.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
-import { fail, failIo, WakeflowError } from "../../kernel/error.js";
+import { fail, failIo, failLockUnavailable, WakeflowError } from "../../kernel/error.js";
 import { REQUIREMENT_BOARD_INDEX_REF, REQUIREMENT_BOARD_ROOT_REF, requirementClaimStateRef, } from "../../kernel/layout.js";
 import { settleStagesOfDeadWriters, withWorkspaceLockOrRefuse, } from "../../kernel/workspace-locks.js";
 /**
@@ -31,6 +33,10 @@ import { settleStagesOfDeadWriters, withWorkspaceLockOrRefuse, } from "../../ker
  * parked、withdrawn，Demand 侧写 claimed、archived 与取消后的 withdrawn。人读索引
  * `board/index.md` 由状态确定性重写，刷新在看板级锁 `locks/index.lock` 内列举并发布（W29），
  * 任何人不得手改。
+ *
+ * 读者不取锁（ADR-0033 的锁只围住写者）：读撞上一次原子提交时，稳定读取自己从头重读，读到的是已提交的
+ * 那一份；几次重读之后状态或看板目录仍在变，才报可重试的 `concurrency-conflict/claim-state-changed`
+ * （`$claimState` 或 `$board`），不是 I/O 失败（B20）。
  */
 export const REQUIREMENT_CLAIM_STATUSES = Object.freeze([
     "pending",
@@ -70,7 +76,7 @@ const INDEX_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$boardIndex.maximum
 const BOARD_MAXIMUM_ENTRIES = 4096;
 const DIRECTORY_MODE = 0o700;
 const FILE_MODE = 0o600;
-const STATE_FILE_PATTERN = /^(requirement_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
+const STATE_FILE_PATTERN = new RegExp(`^(requirement_${UUID_V4_PATTERN_BODY})\\.json$`, "u");
 /** 1.4.5 之前看板目录里的锁目录的名字：列举时照旧跳过，直到一次维护把它清掉。 */
 const LEGACY_LOCKS_DIRECTORY_NAME = "locks";
 const ATOMIC_STAGE_PREFIX = ".wakeflow-atomic-";
@@ -89,18 +95,31 @@ function withBoardLock(root, signal, operation, mapLockError) {
 }
 /** 状态文件的写入：期望检查与替换在锁内连成一步，两个认领者恰有一个成功。 */
 function withClaimStateLock(root, signal, operation) {
-    return withBoardLock(root, signal, operation, (error) => fail("concurrency-conflict", `claim-state-lock-${error.reason}`, "$claimState", {
-        cause: error,
-        retryable: error.reason === "timeout",
-    }));
+    return withBoardLock(root, signal, operation, (error) => {
+        if (error.reason === "timeout") {
+            fail("concurrency-conflict", "claim-state-lock", "$claimState", {
+                cause: error,
+                retryable: true,
+            });
+        }
+        failLockUnavailable("claim-state-lock", "$claimState", error);
+    });
 }
 /**
  * 索引的刷新（W29，R-ROOT-02）：一次刷新从列举到发布都在锁内，所以任何一次刷新看到的列举都不早于另一次
- * 正在发布的索引。等不到锁沿用索引争用的既有语义（可重试的 `board-index-contended`，调用方静默自愈，
- * 下次刷新补齐）；中止原样穿出。
+ * 正在发布的索引。等不到锁沿用索引争用的既有语义（可重试的 `concurrency-conflict/board-index-contended`，
+ * 调用方静默自愈，下次刷新补齐）；别的拿不到锁不是争用（`board-index-lock`，L24）；中止原样穿出。
  */
 function withIndexLock(root, signal, operation) {
-    return withBoardLock(root, signal, operation, (error) => fail("io-failure", "board-index-contended", "$boardIndex", { cause: error, retryable: true }));
+    return withBoardLock(root, signal, operation, (error) => {
+        if (error.reason === "timeout") {
+            fail("concurrency-conflict", "board-index-contended", "$boardIndex", {
+                cause: error,
+                retryable: true,
+            });
+        }
+        failLockUnavailable("board-index-lock", "$boardIndex", error);
+    });
 }
 const validateState = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIREMENT_CLAIM_STATE_SCHEMA, [
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
@@ -232,6 +251,13 @@ export function reclaimRequirementPackage(current, demandId, at) {
         claim: { demandId, claimedAt: parseUtcInstant(at, "$at") },
     });
 }
+/**
+ * 不取锁的读者在稳定读取的几次重读之后仍看到看板在变（B20）：与锁内比对看到的漂移同一个可重试的冲突，
+ * 位置是那一份状态（`$claimState`）或整个看板目录（`$board`）。
+ */
+function failClaimStateChanged(path, cause) {
+    fail("concurrency-conflict", "claim-state-changed", path, { cause, retryable: true });
+}
 async function readSource(root, ref, signal) {
     try {
         const read = await readDeterministicJsonFileOrNull(root, ref, {
@@ -244,8 +270,12 @@ async function readSource(root, ref, signal) {
         return Object.freeze({ state, digest: computeRequirementClaimStateDigest(state), read });
     }
     catch (error) {
-        if (error instanceof StableFileReadError)
+        if (error instanceof StableFileReadError) {
+            // 稳定读取已经从头重读过（B20）：仍报来源变化，就是这份状态正被连续改写——是并发，不是 I/O 失败。
+            if (error.reason === "source-changed")
+                failClaimStateChanged("$claimState", error);
             failIo("claim-state-read", "$claimState", error);
+        }
         if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
             fail("io-failure", "claim-state-read", "$claimState", { cause: error });
         }
@@ -268,7 +298,11 @@ async function readBoardEntry(root, entry, signal) {
         const source = await readSource(root, entry.resourcePath, signal);
         return source !== null && source.state.requirementId === match[1] ? source.state : "skip";
     }
-    catch {
+    catch (error) {
+        // 几次重读之后仍在变的状态不是损坏（B20）：`skipped` 只数损坏，所以不记成跳过，让列举以同一个
+        // 可重试的冲突结束——活动 Demand 守卫因此不会把读不稳的 claimed 当成"没有占用"。
+        if (error instanceof WakeflowError && error.code === "concurrency-conflict")
+            throw error;
         return "skip";
     }
 }
@@ -282,8 +316,11 @@ export async function listRequirementClaimStates(root, signal) {
         });
     }
     catch (error) {
-        if (error instanceof StableDirectoryReadError)
+        if (error instanceof StableDirectoryReadError) {
+            if (error.reason === "source-changed")
+                failClaimStateChanged("$board", error);
             failIo("board-listing", "$board", error);
+        }
         throw error;
     }
     if (listing === null)
@@ -528,11 +565,17 @@ export async function publishRequirementBoardIndex(root, states, signal, languag
     }
     return computeSha256Digest(bytes);
 }
+/** 索引的写输给了锁外的写者：写失败的内层原因是这三种之一（公开原因只是标签，L24）。 */
+const INDEX_WRITE_RACES = new Set([
+    "expectation-changed",
+    "stage-changed",
+    "target-exists",
+]);
 function isIndexRace(error) {
     return (error instanceof WakeflowError &&
-        (error.reason === "board-index-write-expectation-changed" ||
-            error.reason === "board-index-write-stage-changed" ||
-            error.reason === "board-index-write-target-exists"));
+        error.reason === "board-index-write" &&
+        error.cause instanceof DurableAtomicFileWriteError &&
+        INDEX_WRITE_RACES.has(error.cause.reason));
 }
 /**
  * 重新列出状态并重写索引；变更状态的调用方在提交后调用一次。索引是投影：列举、渲染与发布在索引锁内
@@ -564,14 +607,13 @@ async function publishCurrentRequirementBoardIndex(root, signal, language) {
             return await publishRequirementBoardIndex(root, listing.states, signal, language);
         }
         catch (error) {
-            if (!isIndexRace(error) || attempt >= INDEX_REFRESH_ATTEMPTS) {
-                if (isIndexRace(error) && error instanceof WakeflowError) {
-                    fail("io-failure", "board-index-contended", "$boardIndex", {
-                        cause: error,
-                        retryable: true,
-                    });
-                }
+            if (!isIndexRace(error))
                 throw error;
+            if (attempt >= INDEX_REFRESH_ATTEMPTS) {
+                fail("concurrency-conflict", "board-index-contended", "$boardIndex", {
+                    cause: error,
+                    retryable: true,
+                });
             }
         }
     }

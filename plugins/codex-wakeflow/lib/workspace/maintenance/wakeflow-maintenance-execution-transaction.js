@@ -11,7 +11,7 @@ import { assertWakeflowMaintenanceExecutionIntentCapacity, assertWakeflowMainten
 import { previewWakeflowMaintenanceExecution, WakeflowMaintenanceExecutionPreviewError, } from "./wakeflow-maintenance-execution-preview.js";
 import { WakeflowMaintenanceGateError, withExistingWakeflowMaintenanceGate, withWakeflowMaintenanceGate, } from "./wakeflow-maintenance-gate.js";
 import { createWakeflowMaintenanceOperationId, wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
-import { isWakeflowDetachAction, wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
+import { isWakeflowDetachAction, WakeflowStaticMaterializationPreviewError, wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
 import { executeWakeflowStaticMaterializationStep } from "./wakeflow-static-materialization-step-executor.js";
 import { WakeflowWorkspaceCoreLayoutInspectionError } from "./wakeflow-workspace-core-layout-inspection.js";
 /** 聚合 maintenance transaction 失败的稳定、脱敏错误。 */
@@ -248,7 +248,21 @@ function mapGateError(error, operationId, persistentTransaction = false) {
     if (error.reason === "recovery-required") {
         fail("recovery-required", "$gate", operationId, error);
     }
-    fail("gate", "$gate", exposedOperationId, error);
+    // 只有门被占（等到超时）与门内重读核心布局时输给并发写者是重试能赢的争用；别的（锁文件不安全、卷不支持
+    // 咨询锁、自举写不成、布局读不出）是环境的失败（L24）。
+    if (error.reason === "busy" || error.reason === "source-changed") {
+        fail("gate", "$gate", exposedOperationId, error);
+    }
+    fail("gate-failure", "$gate", exposedOperationId, error);
+}
+/**
+ * 门前与门内重推计划的失败都答 `plan-stale`（重新预览）：聚合预览自己的失败，与它原样穿出的共享预览失败、
+ * 门内重推时门上下文失效（L23 之前这两种由聚合预览包成 `shared-preview`，这里的回答不变）。
+ */
+function isRederivationFailure(error) {
+    return (error instanceof WakeflowMaintenanceExecutionPreviewError ||
+        error instanceof WakeflowStaticMaterializationPreviewError ||
+        error instanceof WakeflowMaintenanceGateError);
 }
 function intentStoreFailureReason(error) {
     if (error.reason === "transactions-shape")
@@ -275,9 +289,8 @@ export async function executeWakeflowMaintenanceExecutionTransaction(root, plan,
         rederived = await previewWakeflowMaintenanceExecution(root, request, capability);
     }
     catch (error) {
-        if (error instanceof WakeflowMaintenanceExecutionPreviewError) {
+        if (isRederivationFailure(error))
             fail("plan-stale", "$plan", null, error);
-        }
         throw error;
     }
     if (rederived.planDigest !== plan.planDigest) {
@@ -325,9 +338,8 @@ export async function executeWakeflowMaintenanceExecutionTransaction(root, plan,
                 lockedPlan = await previewWakeflowMaintenanceExecution(root, request, capability, context);
             }
             catch (error) {
-                if (error instanceof WakeflowMaintenanceExecutionPreviewError) {
+                if (isRederivationFailure(error))
                     fail("plan-stale", "$plan", null, error);
-                }
                 throw error;
             }
             if (lockedPlan.planDigest !== plan.planDigest) {

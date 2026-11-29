@@ -1,5 +1,6 @@
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidate } from "../../foundation/filesystem/directory-tree-candidate-inspection.js";
+import { DurableDirectoryTreeCandidateError, } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import { DurableDirectoryTreePublicationError, publishDirectoryTreeCandidateDurably, } from "../../foundation/filesystem/durable-directory-tree-publication.js";
 import { isPrivateDirectory } from "../../foundation/filesystem/private-node-policy.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
@@ -157,45 +158,27 @@ export async function publishManagedEvidencePublicationRecord(demandRootValue, t
     if (physical.finalNode !== null) {
         if (physical.stageNode !== null)
             fail("stage-conflict", "$stage");
-        const finalRecord = await inspectTree(demandRootValue, plan.destinationRootPath, plan, physical.finalNode, "final", options.signal);
+        await inspectTree(demandRootValue, plan.destinationRootPath, plan, physical.finalNode, "final", options.signal);
         await syncFinalParent(demandRootValue, plan);
         await requireJournal(demandRootValue, transaction, options.signal, stored.source.node);
-        return Object.freeze({
-            disposition: "current",
-            transactionDigest: stored.transactionDigest,
-            finalRecord,
-            publication: null,
-        });
+        return;
     }
     if (physical.stageNode === null)
         fail("stage-missing", "$stage");
     const stage = await inspectTree(demandRootValue, plan.candidateRootPath, plan, physical.stageNode, "stage", options.signal);
     admitFinalPublish(transaction);
     await requireJournal(demandRootValue, transaction, options.signal, stored.source.node);
-    let publication;
     try {
-        publication = await publishDirectoryTreeCandidateDurably(demandRootValue, stage, plan.destinationRootPath, options.signal === undefined ? undefined : { signal: options.signal });
+        await publishDirectoryTreeCandidateDurably(demandRootValue, stage, plan.destinationRootPath, options.signal === undefined ? undefined : { signal: options.signal });
     }
     catch (error) {
         if (error instanceof DurableDirectoryTreePublicationError) {
             const concurrent = await concurrentFinalAfter(error, demandRootValue, transaction, plan, stored.source.node);
-            if (concurrent !== null) {
-                return Object.freeze({
-                    disposition: "current",
-                    transactionDigest: stored.transactionDigest,
-                    finalRecord: concurrent,
-                    publication: null,
-                });
-            }
+            if (concurrent !== null)
+                return;
             mapPublicationError(error);
         }
         throw error;
     }
-    const finalRecord = await readPublishedFinal(demandRootValue, transaction, plan, stored.source.node);
-    return Object.freeze({
-        disposition: "published",
-        transactionDigest: stored.transactionDigest,
-        finalRecord,
-        publication,
-    });
+    await readPublishedFinal(demandRootValue, transaction, plan, stored.source.node);
 }

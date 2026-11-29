@@ -1,8 +1,7 @@
 import { isWakeflowHostId } from "../contracts/vocabulary/wakeflow-host-id.js";
 import { parsePortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
+import { UUID_V4_PATTERN_BODY } from "../foundation/identity/uuid-v4.js";
 import { fail } from "./error.js";
-// 配置文件的身份由词汇层拥有；内核在布局这一处转发，闭包只许到 kernel 的轻读者从这里取。
-export { WAKEFLOW_CONFIG_KIND, WAKEFLOW_CONFIG_SCHEMA_VERSION, } from "../contracts/vocabulary/wakeflow-config-identity.js";
 /**
  * Wakeflow Kernel / Layout：工作区内私有运行时根的固定布局。
  *
@@ -14,7 +13,8 @@ export const WAKEFLOW_LOCAL_RUNTIME_ROOT_REF = parsePortableResourcePath(".wakef
 export const WORKSPACE_MAINTENANCE_TRANSACTIONS_REF = parsePortableResourcePath(`${WAKEFLOW_LOCAL_RUNTIME_ROOT_REF}/maintenance/transactions`);
 /** 边界事故记录目录（§13.166 G1）：私有、有界、可丢弃的诊断落点，不是任何状态权威。 */
 export const WAKEFLOW_INCIDENTS_ROOT_REF = parsePortableResourcePath(`${WAKEFLOW_LOCAL_RUNTIME_ROOT_REF}/incidents`);
-const REQUIREMENT_ID_PATTERN = /^requirement_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/** 钩子观察器的闭包也加载本模块：这里拼 UUID 片段，不引用 `contracts/identity` 的标识解析器（D1）。 */
+const REQUIREMENT_ID_PATTERN = new RegExp(`^requirement_${UUID_V4_PATTERN_BODY}$`, "u");
 /** 共享活动根：`.wakeflow-active`（0700）。 */
 export const WAKEFLOW_ACTIVE_ROOT_REF = parsePortableResourcePath(".wakeflow-active", "$layout");
 /** 共享活动根的当前段：`.wakeflow-active/current`。 */

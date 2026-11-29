@@ -7,6 +7,7 @@ import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, Wakef
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../foundation/crypto/sha256.js";
 import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
+import { signalOptions } from "../foundation/node/abort-signal.js";
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
@@ -214,11 +215,6 @@ function packageOf(plan, confirmedAt) {
         ...(confirmedAt === null ? {} : { confirmation: { confirmedAt } }),
     };
 }
-/** 只带取消信号的读选项（只读检查不需要执行选项的其余成员）。 */
-function signalOptions(context) {
-    const { signal } = context.execution;
-    return signal === undefined ? {} : { signal };
-}
 function publish(root, plan, body, confirmedAt, context) {
     return PUBLISH_REQUIREMENT_TOOL.run(context.host, { root, action: "publish", package: packageOf(plan, confirmedAt), ...body }, {
         ...context.execution,
@@ -263,7 +259,7 @@ async function readSnapshot(root, context) {
         throw error;
     }
     try {
-        return await readWakeflowConfigAuthoritySnapshot(directory, signalOptions(context));
+        return await readWakeflowConfigAuthoritySnapshot(directory, signalOptions(context.execution.signal));
     }
     catch (error) {
         // 与别的工具同一个回答：`config-authority`，配置比本构建新时是带版本的 `config-version-unsupported`。

@@ -1,10 +1,13 @@
-import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
-import { settleStagesOfDeadWriters, withWorkspaceLock } from "../../kernel/workspace-locks.js";
+import { requireCurrentUserId } from "../../foundation/node/current-user.js";
+import { settleStagesOfDeadWriters, withWorkspaceLock, } from "../../kernel/workspace-locks.js";
 import { inspectWakeflowWorkspaceGitignore, WakeflowGitignoreInspectionError, } from "./wakeflow-gitignore-inspection.js";
-import { assertCurrentUserWakeflowGitignoreRecompositionRoot, currentWakeflowGitignoreRecompositionUserId, failWakeflowGitignoreRecomposition as fail, mapWakeflowGitignoreRecompositionLockError, WAKEFLOW_GITIGNORE_FILE_MODE, WakeflowGitignoreRecompositionError, wakeflowGitignoreInspectionRequest, wakeflowGitignoreRecompositionLockOptions, } from "./wakeflow-gitignore-recomposition-contract.js";
 import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource-catalog.js";
 /**
  * Wakeflow Workspace / Managed Integration：根 `.gitignore` 的锁内精确重组 owner。
@@ -14,9 +17,64 @@ import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource
  * StableFileSource 仍匹配时原子替换”发布。提交后再次稳定读取和运行 Git，成功回执
  * 才证明最终节点、摘要、managed envelope 与规则语义全部一致。
  *
- * 输入、矩阵、Host Profile、根策略和公共错误由相邻 contract 唯一解释。
+ * 输入、错误与机械准入在本模块开头：被动数据快照、规范矩阵绑定、完整 Host Profile 集合、POSIX 根策略
+ * 和锁 recipe。
  * 本 owner 不删除用户正文、不把 user-owned 满足状态改写为 managed 状态；不确定的提交原样报告。
  */
+const WAKEFLOW_GITIGNORE_FILE_MODE = 0o644;
+const WAKEFLOW_GITIGNORE_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS = 10_000;
+/** Gitignore 重组与恢复失败的稳定、脱敏错误。 */
+class WakeflowGitignoreRecompositionError extends ModuleError {
+    static code = "wakeflow-gitignore-recomposition";
+}
+const fail = failWith(WakeflowGitignoreRecompositionError);
+function currentWakeflowGitignoreRecompositionUserId() {
+    return requireCurrentUserId(() => fail("unsupported-platform", "$root"));
+}
+async function assertCurrentUserWakeflowGitignoreRecompositionRoot(root, expectedUserId) {
+    try {
+        const node = await root.assertCurrent("$root");
+        if (node.userId !== expectedUserId) {
+            fail("root-policy", "$root");
+        }
+    }
+    catch (error) {
+        if (error instanceof WakeflowGitignoreRecompositionError)
+            throw error;
+        if (error instanceof RootedDirectoryError) {
+            fail("root-scope", "$root", error);
+        }
+        throw error;
+    }
+}
+function wakeflowGitignoreInspectionRequest(request, signal) {
+    return Object.freeze({
+        matrix: request.matrix,
+        expectedMatrixDigest: request.expectedMatrixDigest,
+        hostProfiles: request.hostProfiles,
+        ...(signal === undefined ? {} : { signal }),
+    });
+}
+function wakeflowGitignoreRecompositionLockOptions({ acquireTimeoutMilliseconds = WAKEFLOW_GITIGNORE_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS, retryDelayMilliseconds, signal, }) {
+    return {
+        acquireTimeoutMilliseconds,
+        ...(retryDelayMilliseconds === undefined ? {} : { retryDelayMilliseconds }),
+        ...(signal === undefined ? {} : { signal }),
+    };
+}
+/** `.gitignore` 重组锁（ADR-0033）的失败：已经提交之后的任何失败都是提交结果不确定。 */
+function mapWakeflowGitignoreRecompositionLockError(error, committed) {
+    if (committed) {
+        fail("commit-uncertain", "$resourcePath", error);
+    }
+    if (error.reason === "input") {
+        fail("input", error.path, error);
+    }
+    if (error.reason === "timeout") {
+        fail("lock-timeout", "$lock", error);
+    }
+    fail("lock-unsafe", "$lock", error);
+}
 /** 提交之前的检查失败：检查错误原样上行（读字节的模块已经翻译过）；不是检查错误的一律算观察失败。 */
 function failInspectionBeforeCommit(error) {
     if (error instanceof OperationAbortedError || error instanceof WakeflowGitignoreInspectionError) {

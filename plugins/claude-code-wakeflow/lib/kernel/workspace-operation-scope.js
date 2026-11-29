@@ -4,12 +4,13 @@ import { KernelFileLockError } from "../foundation/filesystem/kernel-file-lock.j
 import { parsePortableResourcePath } from "../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
 import { withRootedReadWriteScope, RootedReadWriteScopeError, } from "../foundation/filesystem/rooted-read-write-scope.js";
-import { readStableResourceDirectoryOrNull } from "../foundation/filesystem/stable-directory-read.js";
+import { readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../foundation/filesystem/stable-directory-read.js";
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
-import { fail, failIo, isWakeflowError } from "./error.js";
+import { fail, failIo, failLockUnavailable, isWakeflowError } from "./error.js";
 import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
 import { parsePlainRecord } from "../foundation/data/passive-own-data.js";
-import { WORKSPACE_MAINTENANCE_TRANSACTIONS_REF, WAKEFLOW_CONFIG_SCHEMA_VERSION, } from "./layout.js";
+import { WORKSPACE_MAINTENANCE_TRANSACTIONS_REF } from "./layout.js";
+import { WAKEFLOW_CONFIG_SCHEMA_VERSION } from "../contracts/vocabulary/wakeflow-config-identity.js";
 import { isWorkspaceLockHeld, materializeWorkspaceLocksRoot, WORKSPACE_LOCKS_ROOT_REF, workspaceLockRef, } from "./workspace-locks.js";
 const scopes = new AsyncLocalStorage();
 /** Only the current workspace protocol can enter the writer admission boundary. */
@@ -32,7 +33,8 @@ async function assertWriterProtocol(root, signal) {
 }
 /**
  * 维护的保留条件：此刻有一次维护在跑（门被持有）就让调用方稍后重试；事务目录里留着意图就是上一次维护
- * 没有做完，要先恢复。门自己不留残留——持有者死掉时内核收走它（ADR-0033 决定 5）。
+ * 没有做完，要先恢复。门自己不留残留——持有者死掉时内核收走它（ADR-0033 决定 5）。探不了门是锁的失败，
+ * 列不出事务目录是准入的 I/O 失败（L24：此前两者都原样漏到边界）。
  */
 async function assertNoMaintenanceReservation(root) {
     let busy;
@@ -40,13 +42,24 @@ async function assertNoMaintenanceReservation(root) {
         busy = await isWorkspaceLockHeld(root, "maintenance-gate");
     }
     catch (error) {
-        if (error instanceof KernelFileLockError)
-            failIo("maintenance-gate", "$workspace", error);
+        if (error instanceof KernelFileLockError) {
+            failLockUnavailable("maintenance-gate", "$workspace", error);
+        }
         throw error;
     }
     if (busy)
         fail("concurrency-conflict", "maintenance-busy", "$workspace", { retryable: true });
-    const entries = await readStableResourceDirectoryOrNull(root, WORKSPACE_MAINTENANCE_TRANSACTIONS_REF, { maximumEntries: 1024 });
+    let entries;
+    try {
+        entries = await readStableResourceDirectoryOrNull(root, WORKSPACE_MAINTENANCE_TRANSACTIONS_REF, {
+            maximumEntries: 1024,
+        });
+    }
+    catch (error) {
+        if (error instanceof StableDirectoryReadError)
+            failIo("operation-scope", "$workspace", error);
+        throw error;
+    }
     if (entries !== null && entries.entries.length > 0)
         fail("precondition-failed", "maintenance-recovery-required", "$workspace");
 }
@@ -63,8 +76,11 @@ async function prepareScope(root, mode, options) {
         await root.inspectExistingResource(WORKSPACE_LOCKS_ROOT_REF, "$scope");
     }
     catch (error) {
-        if (error instanceof RootedDirectoryError && error.reason === "resource-not-found")
-            fail("precondition-failed", "operation-scope-missing", "$workspace", { cause: error });
+        if (error instanceof RootedDirectoryError) {
+            if (error.reason === "resource-not-found")
+                fail("precondition-failed", "operation-scope-missing", "$workspace", { cause: error });
+            failIo("operation-scope", "$workspace", error);
+        }
         throw error;
     }
 }
@@ -76,12 +92,16 @@ function assertBorrowable(current, root, mode) {
     if (mode === "exclusive" && current.mode !== "exclusive")
         fail("precondition-failed", "operation-scope-promotion", "$workspace");
 }
+/** 准入作用域的锁拿不到：只有等到超时是可重试的冲突，别的由内核的锁出口分类（L24）。 */
 function mapScopeError(error) {
     if (error instanceof RootedReadWriteScopeError) {
-        fail("concurrency-conflict", `operation-scope-${error.reason}`, "$workspace", {
-            cause: error,
-            retryable: error.reason === "timeout",
-        });
+        if (error.reason === "timeout") {
+            fail("concurrency-conflict", "operation-scope", "$workspace", {
+                cause: error,
+                retryable: true,
+            });
+        }
+        failLockUnavailable("operation-scope", "$workspace", error);
     }
     throw error;
 }

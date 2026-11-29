@@ -41,8 +41,9 @@ async function readDetached(root, signal) {
 function mapRenameError(error) {
     if (error.reason === "destination-exists")
         fail("destination-exists", "$detached", error);
-    if (error.reason === "root-scope")
+    if (error.reason === "root-scope" || error.reason === "parent-changed") {
         fail("root-scope", "$root", error);
+    }
     if (error.reason === "commit-uncertain")
         fail("commit-uncertain", "$detached", error);
     fail("retirement-failure", "$config", error);

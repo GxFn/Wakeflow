@@ -5,7 +5,8 @@ import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderD
 import { parseJsonValue, } from "../../foundation/data/json-value.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
@@ -16,6 +17,7 @@ import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-ins
 import { fail, failIo, isWakeflowError } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { parseUuidV4 } from "../../foundation/identity/uuid-v4.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseWakeflowHostId, WORK_CLAIMS_ROOT_REF, workClaimRef } from "../../kernel/layout.js";
 /**
  * Wakeflow Governance / Delivery：对执行端点注意力与工作树的工作声明（ADR-0009 决定 3）。
@@ -52,9 +54,6 @@ const BINDING_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 export const MAXIMUM_WORK_CLAIM_GENERATION = 4;
 /** 声明只作恢复门的时长：超过两小时且持有者消失时才允许强制释放（能力卡 2）。 */
 export const WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS = 2 * 60 * 60 * 1000;
-function signalOptions(signal) {
-    return signal === undefined ? {} : { signal };
-}
 function parseId(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);

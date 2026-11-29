@@ -7,7 +7,6 @@ import { NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
  */
 const WAKEFLOW_PRIMARY_POD_RESERVED_NAME = "main";
 const WAKEFLOW_WORKTREE_NAME_PREFIX = "wakeflow-";
-export { derivePodState } from "../../governance/pod/pod-state.js";
 /** `podId` 由程序与客户端幂等键派生：同键重放同一 pod，不同键从不复用标识。 */
 export function derivePodId(programId, idempotencyKey) {
     return deriveDurableId("pod", "create-pod", programId, idempotencyKey);

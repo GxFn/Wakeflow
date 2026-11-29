@@ -7,9 +7,11 @@ import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createUuidV4, parseUuidV4, } from "../../foundation/identity/uuid-v4.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
+import { isCanonicalHumanText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { parseDemandEventStreamRevision, } from "../../contracts/identity/demand-event-stream-position.js";
+import { TEST_STEP_ID_PATTERN } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { parseControllerTestReviewDecision, } from "./controller-test-review-decision.js";
 /**
  * Wakeflow Governance / Review：Controller对Test产品缺陷作出的产品返工授权。
@@ -21,9 +23,6 @@ import { parseControllerTestReviewDecision, } from "./controller-test-review-dec
 const AUTHORIZATION_KIND = "WakeflowControllerProductDefectRemediationAuthorization";
 const AUTHORIZATION_SCHEMA_VERSION = 1;
 const AUTHORIZATION_ID_PREFIX = "product-defect-remediation_";
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-const STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
 /** 产品缺陷修复授权无法形成严格领域值时的稳定错误。 */
 class ControllerProductDefectRemediationAuthorizationError extends ModuleError {
     static code = "wakeflow-controller-product-defect-remediation-authorization";
@@ -31,19 +30,12 @@ class ControllerProductDefectRemediationAuthorizationError extends ModuleError {
 const fail = failWith(ControllerProductDefectRemediationAuthorizationError);
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_CONTROLLER_PRODUCT_DEFECT_REMEDIATION_AUTHORIZATION_SCHEMA, [WAKEFLOW_SHA256_DIGEST_SCHEMA, WAKEFLOW_UTC_INSTANT_SCHEMA]);
 function text(value, path) {
-    if (typeof value !== "string" ||
-        value.length === 0 ||
-        Array.from(value).length > 8192 ||
-        !value.isWellFormed() ||
-        value.normalize("NFC") !== value ||
-        value.trim() !== value ||
-        CONTROL_EXCEPT_LF_PATTERN.test(value)) {
+    if (!isCanonicalHumanText(value, 8192))
         fail("text", path);
-    }
     return value;
 }
 function stepId(value, path) {
-    if (typeof value !== "string" || !STEP_ID_PATTERN.test(value)) {
+    if (typeof value !== "string" || !TEST_STEP_ID_PATTERN.test(value)) {
         fail("text", path);
     }
     return value;

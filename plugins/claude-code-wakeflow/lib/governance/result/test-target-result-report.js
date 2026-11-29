@@ -112,7 +112,7 @@ function parseSteps(value, locators) {
     return Object.freeze(steps);
 }
 /** 准入不含时钟和摘要的Test Agent业务陈述（记录版本 2：共有的六项加任务包之外收到的指示）。 */
-export function parseTestTargetResultReportContent(value) {
+function parseTestTargetResultReportContent(value) {
     const { outsideInstructions, ...common } = value;
     return Object.freeze({
         ...parseCommonContent(common),

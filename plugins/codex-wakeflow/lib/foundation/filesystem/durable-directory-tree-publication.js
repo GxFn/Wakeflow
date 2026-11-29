@@ -1,5 +1,6 @@
 import { failWith, ModuleError } from "../error/module-error.js";
-import { DurableDirectoryTreeCandidateError, inspectDirectoryTreeCandidate, } from "./durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidate } from "./directory-tree-candidate-inspection.js";
+import { DurableDirectoryTreeCandidateError, } from "./directory-tree-candidate-plan.js";
 import { DurableResourceRenameError, renameResourceDurably } from "./durable-resource-rename.js";
 import { sameFileNodeSnapshot } from "./file-node-snapshot.js";
 import { throwIfAborted } from "../node/abort-signal.js";
@@ -97,7 +98,6 @@ export async function publishDirectoryTreeCandidateDurably(root, candidate, dest
     }
     return Object.freeze({
         sourceResourcePath: candidate.candidateRootPath,
-        destinationResourcePath,
         plan: candidate.plan,
         rootNode: finalInspection.rootNode,
     });

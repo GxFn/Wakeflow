@@ -5,7 +5,7 @@ import { acceptanceCriterionLabel, parseAcceptanceCriteria, } from "../ledger/re
 import { ledgerAuthorityMemberRef } from "../ledger/ledger-authority-paths.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
 import { DemandEventSourcingRepository } from "./event-sourcing/demand-event-sourcing-repository.js";
-import { currentTestTargetsOf } from "./model/demand-aggregate-state.js";
+import { currentTestTargetsOf } from "./model/demand-aggregate-state-model.js";
 const MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024);
 /** 一份需求包记录的验收条目：记录摘要与成员摘要都要和谱系对上。 */
 async function coveragePackage(store, ledgerRoot, lineage, requirementId, options) {

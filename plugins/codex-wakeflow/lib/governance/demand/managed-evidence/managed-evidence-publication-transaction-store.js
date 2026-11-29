@@ -1,6 +1,7 @@
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile, } from "../../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, DurableAtomicFileWriteError, } from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import { sameFileNodeSnapshot, } from "../../../foundation/filesystem/file-node-snapshot.js";
 import { isPrivateFile } from "../../../foundation/filesystem/private-node-policy.js";
@@ -105,8 +106,9 @@ export async function requireCurrentManagedEvidencePublicationTransaction(root, 
     return stored;
 }
 function mapCreateError(error) {
-    if (error.reason === "root-scope")
+    if (error.reason === "root-scope" || error.reason === "parent-changed") {
         fail("root-scope", "$root", error);
+    }
     if (error.reason === "capacity")
         fail("capacity", "$transaction", error);
     if (error.reason === "target-exists") {
@@ -161,7 +163,7 @@ function assertStoredCapability(stored) {
 /** 按节点精确删除日志文件；删不掉而又不是中止或根作用域的，一律需要恢复。 */
 async function unlinkJournalExactly(root, expectedNode, signal) {
     try {
-        return await unlinkRegularFileExactly(root, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF, {
+        await unlinkRegularFileExactly(root, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF, {
             expectedNode,
             ...(signal === undefined ? {} : { signal }),
         });
@@ -187,10 +189,6 @@ export async function retireManagedEvidencePublicationTransactionJournal(root, s
         !sameTransaction(current.transaction, storedValue.transaction)) {
         fail("conflict", "$transaction");
     }
-    const retirement = await unlinkJournalExactly(root, current.source.node, options.signal);
+    await unlinkJournalExactly(root, current.source.node, options.signal);
     ISSUED_STORED_TRANSACTIONS.delete(storedValue);
-    return Object.freeze({
-        transactionDigest: storedValue.transactionDigest,
-        retirement,
-    });
 }

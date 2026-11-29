@@ -362,7 +362,8 @@ Claude catalog必须将其node policy明确为非可执行private file。
 - mutation recipe 使用命名清楚的 effect function，不使用 `execute(plan)` 万能 dispatcher；
 - layout/resource descriptor 是冻结数据，不带写方法；
 - domain owner 显式选择 primitive，并在自己的 lock/journal 内重读 authority；
-- 不导出全局 current workspace、resource registry、storage backend 或可按字符串动态执行写入的 manager。
+- 不导出全局 current workspace、resource registry、storage backend 或可按字符串动态执行写入的 manager；
+- foundation primitive 的错误类是它接口的一部分（1.4.5，open-items L26，2026-11-29 裁定）：调用别的 primitive 时，把放出去的每个失败翻成自己的类，下层错误作为 `cause` 带上。这样的翻译成立，是因为它按上层的阶段读下层的失败（提交之前还是之后、钉住的还是列出的节点、核对的那一遍）、点出多操作数操作里的哪一个、把值解析器的错误变成正在读的那份记录的原因，或者遮住不属于接口的辅助函数。只是把别的 primitive 串起来的 primitive 让它们的错误原样通过，并在模块头里写明（`strict-text-file.ts`、`deterministic-json-file.ts`）。“一条链上只翻一次”管 foundation 之上，不管 foundation 之内。几个调用方一起测、错误自己又能定的一组原因，做成构造时算一次的标记（`commitUncertain`）；随阶段而变的分组留在上层 primitive 里。
 
 <a id="resource-standard-validation"></a>
 ## 15. 测试决定与证据矩阵

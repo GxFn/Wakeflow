@@ -1,3 +1,4 @@
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import type { DeliveryEnvelope } from "../../../src/governance/delivery/delivery-envelope.js";
 import type { DeliveryOutcome } from "../../../src/governance/delivery/delivery-outcome.js";
@@ -10,9 +11,8 @@ import type {
   TargetResultDeliveryBinding,
 } from "../../../src/governance/result/target-result.js";
 import {
-  computeTargetResultCallbackPromptDigest,
+  createTargetResultCallbackRecord,
   deriveTargetResultCallbackId,
-  parseTargetResultCallbackRecord,
   type TargetResultCallbackRecord,
 } from "../../../src/governance/result/target-result-callback.js";
 import type { WorkClaim } from "../../../src/governance/delivery/work-claims.js";
@@ -47,21 +47,22 @@ export function deliveryBindingFromOutcome(
 }
 
 const TARGET_RESULT_CALLBACK_ISSUED_AT = parseUtcInstant("2026-08-29T09:56:00.000Z");
-const TARGET_RESULT_CALLBACK_WINDOW_ID = "window_55555555-5555-4555-8555-555555555555";
+const TARGET_RESULT_CALLBACK_WINDOW_ID = parseWakeflowDurableIdOfKind(
+  "window_55555555-5555-4555-8555-555555555555",
+  "window",
+);
 
 /** 与结果同时进入事件的 wake-controller 回调记录（纯记录测试用；prompt 是固定文本）。 */
 export function createTargetResultCallbackFixture(
   result: Readonly<TargetResult>,
   prompt = `Wakeflow callback fixture for ${result.targetResultId}`,
 ): Readonly<TargetResultCallbackRecord> {
-  return parseTargetResultCallbackRecord({
+  return createTargetResultCallbackRecord({
     callbackId: deriveTargetResultCallbackId(result.targetResultId),
     controllerWindowId: TARGET_RESULT_CALLBACK_WINDOW_ID,
     bindingId: DELIVERY_BINDING_ID,
     bindingDigest: DELIVERY_BINDING_DIGEST,
     portablePrompt: prompt,
-    promptDigest: computeTargetResultCallbackPromptDigest(prompt),
-    generation: 1,
     issuedAt: TARGET_RESULT_CALLBACK_ISSUED_AT,
   });
 }

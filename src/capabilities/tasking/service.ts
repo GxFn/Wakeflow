@@ -15,7 +15,7 @@ import {
   UtcInstantError,
 } from "../../foundation/time/utc-instant.js";
 import type { DemandAppendBinding } from "../../governance/demand/demand-append.js";
-import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import type { DemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { ledgerAuthorityMemberRef } from "../../governance/ledger/ledger-authority-paths.js";
 import type { RequirementRecord } from "../../governance/ledger/ledger-authority-record.js";
@@ -531,7 +531,7 @@ async function decidePlan(
   binding: Readonly<DemandAppendBinding>,
 ) {
   const drafted = await buildPackage(context, input, binding);
-  const command = parseDemandEventSourcingCommand({
+  const command = Object.freeze({
     commandType: "tasking.plan-target-task",
     commandVersion: 1,
     eventId: deriveDurableId(
@@ -541,7 +541,7 @@ async function decidePlan(
       binding.idempotencyKey,
     ),
     taskPackage: drafted,
-  });
+  } satisfies DemandEventSourcingCommand);
   return { command, pending: drafted };
 }
 

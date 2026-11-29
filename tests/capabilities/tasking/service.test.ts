@@ -192,9 +192,12 @@ async function escalateBehind(
           recommendation: "Plan it as is.",
           source: {
             kind: "review-decision",
-            targetTaskId,
-            targetReviewDecisionId: `target-review-decision_${"1".repeat(8)}-1111-4111-8111-${"1".repeat(12)}`,
-            decisionDigest: `sha256:${"1".repeat(64)}`,
+            targetTaskId: parseWakeflowDurableIdOfKind(targetTaskId, "target-task"),
+            targetReviewDecisionId: parseWakeflowDurableIdOfKind(
+              `target-review-decision_${"1".repeat(8)}-1111-4111-8111-${"1".repeat(12)}`,
+              "target-review-decision",
+            ),
+            decisionDigest: parseSha256Digest(`sha256:${"1".repeat(64)}`),
           },
         },
       },

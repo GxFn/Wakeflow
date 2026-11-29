@@ -5,10 +5,10 @@ import { OperationAbortedError, throwIfAborted } from "../../../foundation/node/
 import type { WakeflowArtifactWriterStamp } from "../../../kernel/wakeflow-artifact-identity.js";
 import type { DemandEventSourcingAggregate } from "./demand-event-sourcing-aggregate.js";
 import {
+  assertDemandEventSourcingCommandRelations,
   computeDemandEventSourcingCommandDigest,
   type DemandEventSourcingCommand,
   decideDemandEventSourcingCommand,
-  parseDemandEventSourcingCommand,
 } from "./demand-event-sourcing-decider.js";
 import {
   type DemandEventSourcingRepository,
@@ -23,9 +23,10 @@ import { DemandFileEventStoreError } from "./demand-file-event-store-contract.js
 /**
  * Wakeflow Governance / Demand Event Sourcing：标准命令执行管线。
  *
- * 固定顺序为“加载 → 决策 → 演进并准备 → 按预期游标追加 → 刷新快照”。命令摘要只能
- * 从已准入命令计算；使用相同 `commitId` 重试时，处理程序会在再次执行领域转换前先
- * 解析已有提交记录。快照按 ADR-0005 在每次成功追加后刷新，刷新失败不改变提交。
+ * 固定顺序为“加载 → 决策 → 演进并准备 → 按预期游标追加 → 刷新快照”。命令是调用方建出的带类型的值
+ * （open-items L27），这里不再从未知值解析它：先查命令自己的关系（不成立报 `input`，与解析时相同），命令
+ * 摘要由它算出。使用相同 `commitId` 重试时，处理程序会在再次执行领域转换前先解析已有提交记录。快照按
+ * ADR-0005 在每次成功追加后刷新，刷新失败不改变提交。
  */
 
 export interface ExecuteDemandEventSourcingCommandOptions {
@@ -147,12 +148,12 @@ async function findCommitForCommand(
 /** 执行一条 Demand 命令；所有领域转换都在任何文件副作用之前完成。 */
 export async function executeDemandEventSourcingCommand(
   repository: DemandEventSourcingRepository,
-  commandValue: unknown,
+  command: Readonly<DemandEventSourcingCommand>,
   options: ExecuteDemandEventSourcingCommandOptions,
 ): Promise<Readonly<DemandEventSourcingCommandResult>> {
-  let command: Readonly<DemandEventSourcingCommand>;
+  // 命令自己的关系先于幂等查找与读流：不成立就是命令本身不合法，与流的状态无关。
   try {
-    command = parseDemandEventSourcingCommand(commandValue);
+    assertDemandEventSourcingCommandRelations(command);
   } catch (error: unknown) {
     if (error instanceof ModuleError) fail("input", "$command", error);
     throw error;

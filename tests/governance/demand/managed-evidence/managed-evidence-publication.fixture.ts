@@ -1,3 +1,4 @@
+import { parseDemandEventStreamRevision } from "../../../../src/contracts/identity/demand-event-stream-position.js";
 import { parseWakeflowDurableIdOfKind } from "../../../../src/contracts/identity/wakeflow-durable-id.js";
 import { validateLoadedArtifactTreeManifest } from "../../../../src/foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../../../src/foundation/crypto/canonical-json-sha256.js";
@@ -116,7 +117,7 @@ export function createManagedEvidenceCapturePlanFixture(
   return createManagedEvidenceCapturePlan({
     configDigest: digests.config,
     expectedDemand: {
-      streamRevision: 4,
+      streamRevision: parseDemandEventStreamRevision(4),
       stateDigest: digests.state,
       lastEventId: ids.previousEvent,
       lastEventDigest: digests.previousEvent,

@@ -8,7 +8,6 @@ import {
 } from "../../../src/foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
-import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
@@ -23,8 +22,6 @@ import {
   MANAGED_EVIDENCE_RECORD_DIRECTORY_MODE,
   MANAGED_EVIDENCE_RECORD_EXECUTABLE_FILE_MODE,
   MANAGED_EVIDENCE_RECORD_FILE_MODE,
-  type ManagedEvidenceRecordTreePlanErrorReason,
-  parseManagedEvidenceRecordTreePlan,
   planManagedEvidenceRecordTree,
 } from "../../../src/governance/evidence/managed-evidence-record-tree-plan.js";
 import {
@@ -111,21 +108,6 @@ function manifest(): Readonly<ManagedEvidenceManifest> {
   });
 }
 
-function expectPlanError(
-  action: () => unknown,
-  reason: ManagedEvidenceRecordTreePlanErrorReason,
-  path: string,
-): void {
-  throws(
-    action,
-    (error: unknown) =>
-      error instanceof ModuleError &&
-      error.code === "wakeflow-managed-evidence-record-tree-plan" &&
-      error.reason === reason &&
-      error.path === path,
-  );
-}
-
 function assertDeepFrozen(value: unknown): void {
   if (typeof value !== "object" || value === null) return;
   equal(Object.isFrozen(value), true);
@@ -181,36 +163,12 @@ test("Managed Evidence record plan闭合Manifest文件与payload整树", () => {
   assertDeepFrozen(plan);
 });
 
-test("Record plan对结构克隆保持确定，并严格重验所有派生字段", () => {
+test("Record plan对结构克隆保持确定", () => {
   const first = planManagedEvidenceRecordTree(manifest());
   const second = planManagedEvidenceRecordTree(structuredClone(manifest()));
   deepEqual(second, first);
   equal(second.manifest === first.manifest, false);
-  deepEqual(parseManagedEvidenceRecordTreePlan(structuredClone(first)), first);
-
-  expectPlanError(
-    () =>
-      parseManagedEvidenceRecordTreePlan({
-        ...first,
-        candidateRootPath: first.destinationRootPath,
-      }),
-    "plan",
-    "$plan",
-  );
-  expectPlanError(
-    () =>
-      parseManagedEvidenceRecordTreePlan({
-        ...first,
-        manifestDocumentDigest: parseSha256Digest(`sha256:${"f".repeat(64)}`),
-      }),
-    "plan",
-    "$plan",
-  );
-  expectPlanError(
-    () => parseManagedEvidenceRecordTreePlan({ ...first, future: true }),
-    "input",
-    "$plan",
-  );
+  equal(second.planDigest, first.planDigest);
 });
 
 test("Managed Evidence payload预算为完整final record预留Foundation容量", () => {

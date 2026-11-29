@@ -361,3 +361,34 @@ test("命令处理程序把注入的写者戳写进提交，重试返回首次�
     await root.close();
   }
 });
+
+test("命令自己的关系不成立报 input，先于读流：取消原因不是规范文本时，流的位置对不对都不看", async (t) => {
+  const fixtureRoot = disposableRoot(t, "wakeflow-demand-command-handler-input-");
+  const root = await RootedDirectory.open(fixtureRoot);
+  try {
+    const eventStore = new DemandFileEventStore(root);
+    const repository = new DemandEventSourcingRepository(root);
+    await eventStore.initialize();
+    await executeDemandEventSourcingCommand(repository, COMMAND, {
+      commitId: COMMIT_ID,
+      expectedStreamRevision: 0,
+    });
+    // 命令是带类型的值（不再解析）：类型与 Schema 说不出的规则在这里查，拒绝与解析时相同。
+    const padded = { ...cancellationCommand(), reason: " padded reason " };
+    for (const expectedStreamRevision of [1, 7]) {
+      await rejects(
+        executeDemandEventSourcingCommand(repository, padded, {
+          commitId: OTHER_COMMIT_ID,
+          expectedStreamRevision,
+        }),
+        (error: unknown) =>
+          error instanceof DemandEventSourcingCommandHandlerError &&
+          error.reason === "input" &&
+          error.path === "$command",
+      );
+    }
+    equal((await eventStore.readCommits()).commits.length, 1);
+  } finally {
+    await root.close();
+  }
+});

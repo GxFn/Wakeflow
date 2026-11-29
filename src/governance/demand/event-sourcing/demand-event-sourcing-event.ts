@@ -43,10 +43,13 @@ import {
   targetResultRecordedEventIdFromResult,
 } from "../../result/target-result.js";
 import {
+  assertTargetResultCallbackRecordRelations,
+  assertTargetResultCallbackReissueRelations,
+  assertTargetResultEvidenceResolutionRelations,
+  decodeTargetResultCallbackRecord,
+  decodeTargetResultCallbackReissue,
+  decodeTargetResultEvidenceResolutions,
   deriveTargetResultCallbackId,
-  parseTargetResultCallbackRecord,
-  parseTargetResultCallbackReissue,
-  parseTargetResultEvidenceResolutions,
   type TargetResultCallbackRecord,
   type TargetResultCallbackReissue,
   type TargetResultEvidenceResolution,
@@ -315,16 +318,6 @@ export function admitDemandEscalation(value: unknown): DemandEscalation {
     .escalation;
 }
 
-export function admitDemandDecisionRecord(value: unknown): DemandDecisionRecord {
-  return admitLifecycleData(validateDecisionRecordedEventData, { decision: value }, "$/data")
-    .decision;
-}
-
-export function admitDemandContinuation(value: unknown): DemandContinuation {
-  return admitLifecycleData(validateDemandContinuedEventData, { continuation: value }, "$/data")
-    .continuation;
-}
-
 /**
  * 每个事件共有的三个字段：解码时来自持久化封装，已由封装的解析认定。解码函数把它展开在事件的最前面，所以
  * 交来的头恰好是这三个键、按这个顺序（版本编解码器的 `headerOf` 是唯一的来源）。
@@ -483,8 +476,8 @@ export function decodeTargetResultRecordedEvent(
       ? undefined
       : parseTargetSessionPromptObservation(data.sessionPrompts, "$/data/sessionPrompts");
   const result = parseTargetResult(data.result);
-  const callback = parseTargetResultCallbackRecord(data.callback, "$/data/callback");
-  const evidenceResolution = parseTargetResultEvidenceResolutions(
+  const callback = decodeTargetResultCallbackRecord(data.callback, "$/data/callback");
+  const evidenceResolution = decodeTargetResultEvidenceResolutions(
     data.evidenceResolution,
     "$/data/evidenceResolution",
   );
@@ -508,7 +501,7 @@ export function decodeCallbackReissuedEvent(
     ...header,
     eventType: "result.callback-reissued",
     data: Object.freeze({
-      reissue: parseTargetResultCallbackReissue(data.reissue, "$/data/reissue"),
+      reissue: decodeTargetResultCallbackReissue(data.reissue, "$/data/reissue"),
     }),
   });
 }
@@ -612,8 +605,9 @@ function unhandledEvent(_event: never): never {
 
 /**
  * 事件自己的关系与文本规则（Schema 说不出成员之间的关系，也说不出 NFC）：取消原因是规范文本；数据里带着
- * Demand、时刻或由记录派生的事件身份的，必须与事件头相同；回调身份必须由结果身份派生。解码之后、决策器建出
- * 事件时、事件写成持久化封装之前各查一次，三处是同一个函数。
+ * Demand、时刻或由记录派生的事件身份的，必须与事件头相同；回调身份必须由结果身份派生；回调记录的摘要覆盖
+ * 它的 prompt，重发的代际恰好加一，证据解析收据的定位符不重复。解码之后、决策器建出事件时、事件写成持久化
+ * 封装之前各查一次，三处是同一个函数。
  */
 export function assertDemandEventRelations(event: Readonly<DemandUncommittedEvent>): void {
   if (
@@ -621,6 +615,16 @@ export function assertDemandEventRelations(event: Readonly<DemandUncommittedEven
     !isCanonicalHumanText(event.data.reason, 8192)
   ) {
     fail("text", "$/data/reason");
+  }
+  // 回调记录、重发与证据解析收据自己的关系由它们的模块说出（位置在事件数据之下），先于事件头的关系。
+  if (event.eventType === "result.target-result-recorded") {
+    assertTargetResultCallbackRecordRelations(event.data.callback, "$/data/callback");
+    assertTargetResultEvidenceResolutionRelations(
+      event.data.evidenceResolution,
+      "$/data/evidenceResolution",
+    );
+  } else if (event.eventType === "result.callback-reissued") {
+    assertTargetResultCallbackReissueRelations(event.data.reissue, "$/data/reissue");
   }
   if (eventRelationBroken(event)) fail("relation", "$event");
 }

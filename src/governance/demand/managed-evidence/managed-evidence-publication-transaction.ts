@@ -17,7 +17,6 @@ import { type Fail, failWith, ModuleError } from "../../../foundation/error/modu
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import {
   computeDemandEventSourcingCommandDigest,
-  parseDemandEventSourcingCommand,
   type RecordManagedEvidenceCommand,
 } from "../event-sourcing/demand-event-sourcing-decider.js";
 import {
@@ -76,7 +75,6 @@ export interface ManagedEvidencePublicationTransaction {
 export type ManagedEvidencePublicationTransactionErrorReason =
   | "schema"
   | "position"
-  | "event-sourcing"
   | "relation"
   | "representation";
 
@@ -116,20 +114,17 @@ function parseStreamRevision(value: unknown): DemandEventStreamRevision {
   return revision;
 }
 
+/** 记录这份 Manifest 的命令：带类型的字面量，摘要由它算出。 */
 function buildEventSourcingCommand(
   manifest: Readonly<ManagedEvidenceManifest>,
   eventId: WakeflowDurableId<"demand-event">,
 ): Readonly<RecordManagedEvidenceCommand> {
-  const command = parseDemandEventSourcingCommand({
+  return Object.freeze({
     commandType: "evidence.record-managed-evidence",
     commandVersion: 1,
     eventId,
     manifest,
   });
-  if (command.commandType !== "evidence.record-managed-evidence") {
-    fail("event-sourcing", "$/demandEventSourcingAppend");
-  }
-  return command;
 }
 
 function capturePlanFromTransaction(

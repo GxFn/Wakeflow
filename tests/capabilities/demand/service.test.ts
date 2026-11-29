@@ -19,6 +19,8 @@ import {
   COMPLETE_DEMAND_TOOL,
   CONTINUE_DEMAND_TOOL,
 } from "../../../src/capabilities/demand/tool.js";
+import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { PLAN_TARGET_TASK_TOOL } from "../../../src/capabilities/tasking/tool.js";
 import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
@@ -128,9 +130,12 @@ async function escalate(
           recommendation: "Wait for the window.",
           source: {
             kind: "review-decision",
-            targetTaskId,
-            targetReviewDecisionId: `target-review-decision_${"1".repeat(8)}-1111-4111-8111-${"1".repeat(12)}`,
-            decisionDigest: `sha256:${"1".repeat(64)}`,
+            targetTaskId: parseWakeflowDurableIdOfKind(targetTaskId, "target-task"),
+            targetReviewDecisionId: parseWakeflowDurableIdOfKind(
+              `target-review-decision_${"1".repeat(8)}-1111-4111-8111-${"1".repeat(12)}`,
+              "target-review-decision",
+            ),
+            decisionDigest: parseSha256Digest(`sha256:${"1".repeat(64)}`),
           },
         },
       },

@@ -1,63 +1,44 @@
 import {
   createWakeflowDurableId,
-  parseWakeflowDurableIdOfKind,
   type WakeflowDurableId,
 } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
-import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
-import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { deriveUuidV4 } from "../../../foundation/identity/uuid-v4.js";
 import { isCanonicalHumanText } from "../../../foundation/text/canonical-text.js";
-import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
+import type { UtcInstant } from "../../../foundation/time/utc-instant.js";
 import {
   assertDeliveryEnvelopeMatchesTaskPackage,
   type DeliveryEnvelope,
-  parseDeliveryEnvelope,
 } from "../../delivery/delivery-envelope.js";
-import { type DeliveryOutcome, parseDeliveryOutcome } from "../../delivery/delivery-outcome.js";
-import { type DeliveryRearm, parseDeliveryRearm } from "../../delivery/delivery-rearm.js";
+import type { DeliveryOutcome } from "../../delivery/delivery-outcome.js";
+import type { DeliveryRearm } from "../../delivery/delivery-rearm.js";
 import { createTargetDeliveryProductDefectRemediationContext } from "../../review/target-delivery-product-defect-remediation-context.js";
 import { createTargetDeliveryReworkContext } from "../../review/target-delivery-rework-context.js";
+import type { ManagedEvidenceManifest } from "../../evidence/managed-evidence-manifest.js";
+import type { DemandCompletion } from "../../lifecycle/demand-completion.js";
 import {
-  type ManagedEvidenceManifest,
-  parseManagedEvidenceManifest,
-} from "../../evidence/managed-evidence-manifest.js";
-import { type DemandCompletion, parseDemandCompletion } from "../../lifecycle/demand-completion.js";
-import {
-  parseTargetResult,
   type TargetResult,
   targetResultRecordedEventIdFromResult,
 } from "../../result/target-result.js";
-import {
-  parseTargetResultCallbackRecord,
-  parseTargetResultCallbackReissue,
-  parseTargetResultEvidenceResolutions,
-  type TargetResultCallbackRecord,
-  type TargetResultCallbackReissue,
-  type TargetResultEvidenceResolution,
+import type {
+  TargetResultCallbackRecord,
+  TargetResultCallbackReissue,
+  TargetResultEvidenceResolution,
 } from "../../result/target-result-callback.js";
-import {
-  parseTargetSessionPromptObservation,
-  type TargetSessionPromptObservation,
-} from "../../result/target-session-prompts.js";
-import {
-  type ControllerImplementationReviewDecision,
-  parseControllerImplementationReviewDecision,
-} from "../../review/controller-implementation-review-decision.js";
+import type { TargetSessionPromptObservation } from "../../result/target-session-prompts.js";
+import type { ControllerImplementationReviewDecision } from "../../review/controller-implementation-review-decision.js";
 import {
   type ControllerProductDefectRemediationAuthorization,
-  parseControllerProductDefectRemediationAuthorization,
   productDefectRemediationAuthorizedEventId,
 } from "../../review/controller-product-defect-remediation-authorization.js";
 import {
   type ControllerReviewDecision,
   controllerReviewDecisionEventId,
-  parseControllerReviewDecision,
 } from "../../review/controller-review-decision.js";
 import type { ControllerReviewEscalation } from "../../review/controller-review-decision-contract.js";
-import { parseTaskPackage, type TaskPackage } from "../../tasking/task-package.js";
+import type { TaskPackage } from "../../tasking/task-package.js";
 import { assertTestExecutionAttemptMatchesPackage } from "../../testing/test-execution-attempt.js";
 import {
   prepareDeliveryInDemandAggregateState,
@@ -84,14 +65,8 @@ import {
   decideTargetResultReviewInDemandAggregateState,
 } from "../model/demand-aggregate-state-review.js";
 import { createInitialDemandAggregateState } from "../model/demand-aggregate-state-wire.js";
+import { computeDemandAuthorityDigest, type DemandAuthority } from "../model/demand-authority.js";
 import {
-  computeDemandAuthorityDigest,
-  type DemandAuthority,
-  parseDemandAuthority,
-} from "../model/demand-authority.js";
-import {
-  admitDemandContinuation,
-  admitDemandDecisionRecord,
   admitDemandEscalation,
   assertDemandEventRelations,
   type DemandContinuation,
@@ -107,8 +82,10 @@ import {
  * 事件确定性应用到状态。两者都不读取文件、Ledger、时间或网络，也不分配事件流
  * 修订号、提交序号或快照。
  *
- * 事件在内存里是有类型的值（open-items L27）：`decide` 按持久化形状的键序直接写出带类型的字面量，查事件
- * 自己的关系并递归冻结；`evolve` 收的是带类型的状态与事件，不再从未知值解析它们。
+ * 事件与命令在内存里都是有类型的值（open-items L27）。命令由能力层从带类型的记录直接建出，这里不从未知值
+ * 解析命令；命令自己的关系（Schema 与类型都说不出的那些）写在 `assertDemandEventSourcingCommandRelations`
+ * 一处。`decide` 按持久化形状的键序直接写出带类型的事件字面量，查事件自己的关系并递归冻结；`evolve` 收的是
+ * 带类型的状态与事件。
  */
 
 export interface PublishDemandCommand {
@@ -274,279 +251,11 @@ const fail: Fail<DemandEventSourcingDecisionErrorReason> = failWith(
   DemandEventSourcingDecisionError,
 );
 
-const PUBLISH_FIELDS = Object.freeze([
-  "authorityDigest",
-  "commandType",
-  "commandVersion",
-  "demandId",
-  "eventId",
-  "identityDigest",
-  "recordedAt",
-] as const);
-const CANCEL_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "demandId",
-  "eventId",
-  "reason",
-  "recordedAt",
-] as const);
-const COMPLETE_DEMAND_FIELDS = Object.freeze([
-  "authority",
-  "commandType",
-  "commandVersion",
-  "completion",
-  "eventId",
-] as const);
-const ESCALATE_DEMAND_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "demandId",
-  "escalation",
-  "eventId",
-  "recordedAt",
-] as const);
-const RECORD_DECISION_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "decision",
-  "demandId",
-  "eventId",
-  "recordedAt",
-] as const);
-const CONTINUE_DEMAND_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "continuation",
-  "demandId",
-  "eventId",
-  "recordedAt",
-] as const);
 /**
  * 同一实现目标的第三次 rework 被刹车拒绝（ADR-0012 D5，W21 修法 B）：Controller 改记 escalate 交用户
  * 决定，用户回答后带 `decision-recorded` resumption 的 rework 放行一次。阈值进配置留作后续。
  */
 export const DEMAND_REWORK_ESCALATION_THRESHOLD = 3;
-const PLAN_TARGET_TASK_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "eventId",
-  "taskPackage",
-] as const);
-const RECORD_MANAGED_EVIDENCE_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "eventId",
-  "manifest",
-] as const);
-const PREPARE_DELIVERY_BASE_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "envelope",
-  "eventId",
-  "taskPackage",
-] as const);
-const RECORD_DELIVERY_OUTCOME_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "eventId",
-  "outcome",
-] as const);
-const REARM_DELIVERY_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "eventId",
-  "rearm",
-] as const);
-const RECORD_TARGET_RESULT_FIELDS = Object.freeze([
-  "callback",
-  "commandType",
-  "commandVersion",
-  "evidenceResolution",
-  "result",
-] as const);
-const RECORD_OBSERVED_TARGET_RESULT_FIELDS = Object.freeze([
-  "callback",
-  "commandType",
-  "commandVersion",
-  "evidenceResolution",
-  "result",
-  "sessionPrompts",
-] as const);
-const REISSUE_CALLBACK_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "eventId",
-  "reissue",
-] as const);
-const DECIDE_TARGET_RESULT_REVIEW_FIELDS = Object.freeze([
-  "commandType",
-  "commandVersion",
-  "decision",
-] as const);
-const DECIDE_TARGET_RESULT_REVIEW_WITH_AUTHORIZATION_FIELDS = Object.freeze([
-  "authorization",
-  "commandType",
-  "commandVersion",
-  "decision",
-] as const);
-
-function exactCommand(
-  record: Readonly<Record<string, unknown>>,
-  fields: readonly string[],
-): Readonly<Record<string, unknown>> {
-  const keys = Object.keys(record).sort();
-  if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
-    fail("input", "$command");
-  }
-  return record;
-}
-
-function parseId<Kind extends "demand" | "demand-event">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  return parseWakeflowDurableIdOfKind(value, kind, path);
-}
-
-function parseTime(value: unknown): UtcInstant {
-  return parseUtcInstant(value, "$/recordedAt");
-}
-
-function parseReason(value: unknown): string {
-  if (!isCanonicalHumanText(value, 8192)) fail("text", "$/reason");
-  return value;
-}
-
-function parsePublishDemandCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, PUBLISH_FIELDS);
-  return Object.freeze({
-    commandType: "publication.publish-demand",
-    commandVersion: 1,
-    demandId: parseId(command.demandId, "demand", "$/demandId"),
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    recordedAt: parseTime(command.recordedAt),
-    identityDigest: parseSha256Digest(command.identityDigest, "$/identityDigest"),
-    authorityDigest: parseSha256Digest(command.authorityDigest, "$/authorityDigest"),
-  });
-}
-
-function parseCancelDemandCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, CANCEL_FIELDS);
-  return Object.freeze({
-    commandType: "lifecycle.cancel-demand",
-    commandVersion: 1,
-    demandId: parseId(command.demandId, "demand", "$/demandId"),
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    recordedAt: parseTime(command.recordedAt),
-    reason: parseReason(command.reason),
-  });
-}
-
-function parseCompleteDemandCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, COMPLETE_DEMAND_FIELDS);
-  const authority = parseDemandAuthority(command.authority, undefined, "$/authority");
-  const completion = parseDemandCompletion(command.completion);
-  if (
-    authority.demandId !== completion.demandId ||
-    completion.testingMode !== authority.testingDecision.mode ||
-    computeDemandAuthorityDigest(authority) !== completion.authorityDigest
-  ) {
-    fail("demand-completion", "$/completion");
-  }
-  return Object.freeze({
-    commandType: "lifecycle.complete-demand",
-    commandVersion: 1,
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    authority,
-    completion,
-  });
-}
-
-function parseEscalateDemandCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, ESCALATE_DEMAND_FIELDS);
-  return Object.freeze({
-    commandType: "lifecycle.escalate-demand",
-    commandVersion: 1,
-    demandId: parseId(command.demandId, "demand", "$/demandId"),
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    recordedAt: parseTime(command.recordedAt),
-    escalation: admitDemandEscalation(command.escalation),
-  });
-}
-
-function parseRecordDecisionCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, RECORD_DECISION_FIELDS);
-  return Object.freeze({
-    commandType: "lifecycle.record-decision",
-    commandVersion: 1,
-    demandId: parseId(command.demandId, "demand", "$/demandId"),
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    recordedAt: parseTime(command.recordedAt),
-    decision: admitDemandDecisionRecord(command.decision),
-  });
-}
-
-function parseContinueDemandCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, CONTINUE_DEMAND_FIELDS);
-  return Object.freeze({
-    commandType: "lifecycle.continue-demand",
-    commandVersion: 1,
-    demandId: parseId(command.demandId, "demand", "$/demandId"),
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    recordedAt: parseTime(command.recordedAt),
-    continuation: admitDemandContinuation(command.continuation),
-  });
-}
-
-function parsePlanTargetTaskCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, PLAN_TARGET_TASK_FIELDS);
-  const taskPackage = parseTaskPackage(command.taskPackage);
-  return Object.freeze({
-    commandType: "tasking.plan-target-task",
-    commandVersion: 1,
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    taskPackage,
-  });
-}
-
-function parseRecordManagedEvidenceCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, RECORD_MANAGED_EVIDENCE_FIELDS);
-  const manifest = parseManagedEvidenceManifest(command.manifest);
-  return Object.freeze({
-    commandType: "evidence.record-managed-evidence",
-    commandVersion: 1,
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    manifest,
-  });
-}
-
-/** prepare 命令带来的信封与任务包：各自合法，并且彼此对得上。 */
-function parsePreparedEnvelopeAndPackage(
-  command: Readonly<Record<string, unknown>>,
-): Readonly<{ envelope: Readonly<DeliveryEnvelope>; taskPackage: Readonly<TaskPackage> }> {
-  const envelope = parseDeliveryEnvelope(command.envelope);
-  const taskPackage = parseTaskPackage(command.taskPackage);
-  assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
-  return { envelope, taskPackage };
-}
 
 /** 由决定与上一份结果投影出返工上下文，与信封里的那份比摘要。 */
 function assertReworkContextMatchesEnvelope(
@@ -565,26 +274,6 @@ function assertReworkContextMatchesEnvelope(
   ) {
     fail("target-delivery-rework-context", "$/reworkSource");
   }
-}
-
-/** 返工投递的来源：评审决定与上一份结果，投影出来的返工上下文必须与信封里的那份逐字节相同。 */
-function parseReworkSource(
-  value: unknown,
-  envelope: Readonly<DeliveryEnvelope>,
-): NonNullable<PrepareDeliveryCommand["reworkSource"]> {
-  const source = parsePlainRecord(value, "$/reworkSource");
-  const sourceKeys = Object.keys(source).sort();
-  if (
-    sourceKeys.length !== 2 ||
-    sourceKeys[0] !== "decision" ||
-    sourceKeys[1] !== "previousResult"
-  ) {
-    fail("target-delivery-rework-context", "$/reworkSource");
-  }
-  const decision = parseControllerImplementationReviewDecision(source.decision);
-  const previousResult = parseTargetResult(source.previousResult);
-  assertReworkContextMatchesEnvelope(decision, previousResult, envelope);
-  return Object.freeze({ decision, previousResult });
 }
 
 /** 由授权与上一份结果投影出修复上下文，与信封里的那份比摘要。 */
@@ -606,188 +295,68 @@ function assertRemediationContextMatchesEnvelope(
   }
 }
 
-/** 产品缺陷修复投递的来源：授权与上一份结果，投影出来的修复上下文必须与信封里的那份逐字节相同。 */
-function parseProductDefectRemediationSource(
-  value: unknown,
-  envelope: Readonly<DeliveryEnvelope>,
-): NonNullable<PrepareDeliveryCommand["productDefectRemediationSource"]> {
-  const source = parsePlainRecord(value, "$/productDefectRemediationSource");
-  const sourceKeys = Object.keys(source).sort();
-  if (
-    sourceKeys.length !== 2 ||
-    sourceKeys[0] !== "authorization" ||
-    sourceKeys[1] !== "previousResult"
-  ) {
-    fail("target-delivery-product-defect-remediation-context", "$/productDefectRemediationSource");
-  }
-  const authorization = parseControllerProductDefectRemediationAuthorization(source.authorization);
-  const previousResult = parseTargetResult(source.previousResult);
-  assertRemediationContextMatchesEnvelope(authorization, previousResult, envelope);
-  return Object.freeze({ authorization, previousResult });
-}
-
-function assertTestAttemptMatchesPackage(
-  envelope: Readonly<Extract<DeliveryEnvelope, { readonly workType: "test" }>>,
-  taskPackage: Readonly<TaskPackage>,
-): void {
-  assertTestExecutionAttemptMatchesPackage(envelope.attempt, taskPackage);
-}
-
-/** 命令带着返工来源就解析它；没带而信封里有返工上下文，是缺了来源。 */
-function optionalReworkSource(
-  present: boolean,
-  command: Readonly<Record<string, unknown>>,
-  envelope: Readonly<DeliveryEnvelope>,
-): PrepareDeliveryCommand["reworkSource"] {
-  if (present) return parseReworkSource(command.reworkSource, envelope);
-  if (envelope.rework !== undefined) fail("target-delivery-rework-context", "$/reworkSource");
-  return undefined;
-}
-
-/** 命令带着修复来源就解析它；没带而信封里有修复上下文，是缺了来源。 */
-function optionalProductDefectRemediationSource(
-  present: boolean,
-  command: Readonly<Record<string, unknown>>,
-  envelope: Readonly<DeliveryEnvelope>,
-): PrepareDeliveryCommand["productDefectRemediationSource"] {
-  if (present) {
-    return parseProductDefectRemediationSource(command.productDefectRemediationSource, envelope);
-  }
-  if (envelope.productDefectRemediation !== undefined) {
-    fail("target-delivery-product-defect-remediation-context", "$/productDefectRemediationSource");
-  }
-  return undefined;
-}
-
-function parsePrepareDeliveryCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const hasReworkSource = Object.hasOwn(base, "reworkSource");
-  const hasProductDefectRemediationSource = Object.hasOwn(base, "productDefectRemediationSource");
-  if (hasReworkSource && hasProductDefectRemediationSource) {
+/**
+ * prepare 命令自己的关系（Schema 与类型都说不出）：信封与任务包对得上；test 投递的尝试属于这份任务包，
+ * 并且不带返工或修复来源；两种来源不同在；信封里有返工（修复）上下文就必须带着来源，带着来源时由它投影出
+ * 的上下文与信封里的那份摘要相同。
+ */
+function assertPrepareDeliveryRelations(command: Readonly<PrepareDeliveryCommand>): void {
+  const { envelope, taskPackage, reworkSource, productDefectRemediationSource } = command;
+  if (reworkSource !== undefined && productDefectRemediationSource !== undefined) {
     fail("input", "$command");
   }
-  const command = exactCommand(
-    base,
-    [
-      ...PREPARE_DELIVERY_BASE_FIELDS,
-      ...(hasReworkSource ? (["reworkSource"] as const) : []),
-      ...(hasProductDefectRemediationSource ? (["productDefectRemediationSource"] as const) : []),
-    ].sort(),
-  );
-  const { envelope, taskPackage } = parsePreparedEnvelopeAndPackage(command);
+  assertDeliveryEnvelopeMatchesTaskPackage(envelope, taskPackage);
   if (envelope.workType === "test") {
-    assertTestAttemptMatchesPackage(envelope, taskPackage);
-    if (hasReworkSource || hasProductDefectRemediationSource) {
+    assertTestExecutionAttemptMatchesPackage(envelope.attempt, taskPackage);
+    if (reworkSource !== undefined || productDefectRemediationSource !== undefined) {
       fail("input", "$command");
     }
   }
-  const reworkSource = optionalReworkSource(hasReworkSource, command, envelope);
-  const productDefectRemediationSource = optionalProductDefectRemediationSource(
-    hasProductDefectRemediationSource,
-    command,
-    envelope,
-  );
-  return Object.freeze({
-    commandType: "delivery.prepare-delivery",
-    commandVersion: 1,
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    envelope,
-    taskPackage,
-    ...(reworkSource === undefined ? {} : { reworkSource }),
-    ...(productDefectRemediationSource === undefined ? {} : { productDefectRemediationSource }),
-  });
+  if (reworkSource !== undefined) {
+    assertReworkContextMatchesEnvelope(
+      reworkSource.decision,
+      reworkSource.previousResult,
+      envelope,
+    );
+  } else if (envelope.rework !== undefined) {
+    fail("target-delivery-rework-context", "$/reworkSource");
+  }
+  if (productDefectRemediationSource !== undefined) {
+    assertRemediationContextMatchesEnvelope(
+      productDefectRemediationSource.authorization,
+      productDefectRemediationSource.previousResult,
+      envelope,
+    );
+  } else if (envelope.productDefectRemediation !== undefined) {
+    fail("target-delivery-product-defect-remediation-context", "$/productDefectRemediationSource");
+  }
 }
 
-function parseRecordDeliveryOutcomeCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, RECORD_DELIVERY_OUTCOME_FIELDS);
-  const outcome = parseDeliveryOutcome(command.outcome);
-  return Object.freeze({
-    commandType: "delivery.record-delivery-outcome",
-    commandVersion: 1,
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    outcome,
-  });
+/** 完成命令自己的关系：Authority 与完成记录说的是同一个 Demand、同一种测试模式、同一份权威摘要。 */
+function assertCompleteDemandRelations(command: Readonly<CompleteDemandCommand>): void {
+  const { authority, completion } = command;
+  if (
+    authority.demandId !== completion.demandId ||
+    completion.testingMode !== authority.testingDecision.mode ||
+    computeDemandAuthorityDigest(authority) !== completion.authorityDigest
+  ) {
+    fail("demand-completion", "$/completion");
+  }
 }
 
-function parseRearmDeliveryCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, REARM_DELIVERY_FIELDS);
-  const rearm = parseDeliveryRearm(command.rearm);
-  return Object.freeze({
-    commandType: "delivery.rearm-delivery",
-    commandVersion: 1,
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    rearm,
-  });
-}
-
-function parseRecordTargetResultCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const observed = Object.hasOwn(base, "sessionPrompts");
-  const command = exactCommand(
-    base,
-    observed ? RECORD_OBSERVED_TARGET_RESULT_FIELDS : RECORD_TARGET_RESULT_FIELDS,
-  );
-  const sessionPrompts = observed
-    ? parseTargetSessionPromptObservation(command.sessionPrompts, "$/sessionPrompts")
-    : undefined;
-  const result = parseTargetResult(command.result);
-  const callback = parseTargetResultCallbackRecord(command.callback, "$/callback");
-  const evidenceResolution = parseTargetResultEvidenceResolutions(
-    command.evidenceResolution,
-    "$/evidenceResolution",
-  );
-  return Object.freeze({
-    commandType: "result.record-target-result",
-    commandVersion: 1,
-    result,
-    callback,
-    evidenceResolution,
-    ...(sessionPrompts === undefined ? {} : { sessionPrompts }),
-  });
-}
-
-function parseReissueCallbackCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const command = exactCommand(base, REISSUE_CALLBACK_FIELDS);
-  const reissue = parseTargetResultCallbackReissue(command.reissue, "$/reissue");
-  return Object.freeze({
-    commandType: "result.reissue-callback",
-    commandVersion: 1,
-    eventId: parseId(command.eventId, "demand-event", "$/eventId"),
-    reissue,
-  });
-}
-
-function parseDecideTargetResultCommand(
-  base: Readonly<Record<string, unknown>>,
-): Readonly<DemandEventSourcingCommand> {
-  const hasAuthorization = Object.hasOwn(base, "authorization");
-  const command = exactCommand(
-    base,
-    hasAuthorization
-      ? DECIDE_TARGET_RESULT_REVIEW_WITH_AUTHORIZATION_FIELDS
-      : DECIDE_TARGET_RESULT_REVIEW_FIELDS,
-  );
-  const decision = parseControllerReviewDecision(command.decision);
+/**
+ * 评审决定命令自己的关系：测试决定判出产品缺陷时（并且只在这时）带着修复授权，授权绑定的就是这份决定与它
+ * 审查的快照，流位置是决定的流位置加一。
+ */
+function assertDecideTargetResultRelations(
+  command: Readonly<DecideTargetResultReviewCommand>,
+): void {
+  const { decision, authorization } = command;
   const productDefect =
     decision.kind === "WakeflowControllerTestReviewDecision" &&
     decision.escalation?.classification === "product-defect";
-  if (productDefect !== hasAuthorization) fail("input", "$/authorization");
-  if (!hasAuthorization) {
-    return Object.freeze({
-      commandType: "review.decide-target-result",
-      commandVersion: 1,
-      decision,
-    });
-  }
-  const authorization = parseControllerProductDefectRemediationAuthorization(command.authorization);
+  if (productDefect !== (authorization !== undefined)) fail("input", "$/authorization");
+  if (authorization === undefined) return;
   if (
     authorization.source.testReviewDecision.targetReviewDecisionId !==
       decision.targetReviewDecisionId ||
@@ -797,52 +366,35 @@ function parseDecideTargetResultCommand(
   ) {
     fail("controller-product-defect-remediation-authorization", "$/authorization/source");
   }
-  return Object.freeze({
-    commandType: "review.decide-target-result",
-    commandVersion: 1,
-    decision,
-    authorization,
-  });
 }
 
 /**
- * 每种命令一个解析函数（open-items L5）：`parseDemandEventSourcingCommand` 只做信封核对与分派，
- * 各命令自己的字段在各自的函数里。键是命令类型的字面量，分派用 `Object.hasOwn`，原型键不算命令。
+ * 命令自己的关系与文本规则：类型与 Schema 都说不出、又不看状态的那些。取消原因是规范文本；完成、准备投递
+ * 与评审决定各有成员之间的关系。命令处理程序在读流之前查一次（不成立就是命令本身不合法），`decide` 开头
+ * 再查一次，所以直接调用 `decide` 的一方也拿不到由不合法的命令决定出来的事件。
  */
-const COMMAND_PARSERS: Readonly<
-  Record<string, (base: Readonly<Record<string, unknown>>) => Readonly<DemandEventSourcingCommand>>
-> = Object.freeze({
-  "publication.publish-demand": parsePublishDemandCommand,
-  "lifecycle.cancel-demand": parseCancelDemandCommand,
-  "lifecycle.complete-demand": parseCompleteDemandCommand,
-  "lifecycle.escalate-demand": parseEscalateDemandCommand,
-  "lifecycle.record-decision": parseRecordDecisionCommand,
-  "lifecycle.continue-demand": parseContinueDemandCommand,
-  "tasking.plan-target-task": parsePlanTargetTaskCommand,
-  "evidence.record-managed-evidence": parseRecordManagedEvidenceCommand,
-  "delivery.prepare-delivery": parsePrepareDeliveryCommand,
-  "delivery.record-delivery-outcome": parseRecordDeliveryOutcomeCommand,
-  "delivery.rearm-delivery": parseRearmDeliveryCommand,
-  "result.record-target-result": parseRecordTargetResultCommand,
-  "result.reissue-callback": parseReissueCallbackCommand,
-  "review.decide-target-result": parseDecideTargetResultCommand,
-});
-
-export function parseDemandEventSourcingCommand(
-  value: unknown,
-): Readonly<DemandEventSourcingCommand> {
-  const base = parsePlainRecord(value, "$command");
-  if (base.commandVersion !== 1) fail("input", "$/commandVersion");
-  const commandType = base.commandType;
-  const parser =
-    typeof commandType === "string" && Object.hasOwn(COMMAND_PARSERS, commandType)
-      ? COMMAND_PARSERS[commandType]
-      : undefined;
-  if (parser === undefined) fail("input", "$/commandType");
-  return parser(base);
+export function assertDemandEventSourcingCommandRelations(
+  command: Readonly<DemandEventSourcingCommand>,
+): void {
+  switch (command.commandType) {
+    case "lifecycle.cancel-demand":
+      if (!isCanonicalHumanText(command.reason, 8192)) fail("text", "$/reason");
+      return;
+    case "lifecycle.complete-demand":
+      assertCompleteDemandRelations(command);
+      return;
+    case "delivery.prepare-delivery":
+      assertPrepareDeliveryRelations(command);
+      return;
+    case "review.decide-target-result":
+      assertDecideTargetResultRelations(command);
+      return;
+    default:
+      return;
+  }
 }
 
-/** 计算已准入命令的稳定幂等摘要；事件存储不接受调用方自行声明的摘要。 */
+/** 计算命令的稳定幂等摘要（规范 JSON，与键序无关）；事件存储不接受调用方自行声明的摘要。 */
 export function computeDemandEventSourcingCommandDigest(
   command: Readonly<DemandEventSourcingCommand>,
 ): Sha256Digest {
@@ -1126,6 +678,7 @@ export function decideDemandEventSourcingCommand(
   state: Readonly<DemandAggregateState> | null,
   command: Readonly<DemandEventSourcingCommand>,
 ): DecidedEvents {
+  assertDemandEventSourcingCommandRelations(command);
   if (command.commandType === "publication.publish-demand") {
     return decidePublishDemand(state, command);
   }

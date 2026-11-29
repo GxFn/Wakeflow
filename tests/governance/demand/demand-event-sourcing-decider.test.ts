@@ -4,11 +4,11 @@ import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wa
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import { unobservedTargetSessionPrompts } from "../../../src/governance/result/target-session-prompts.js";
 import { createTargetDeliveryReworkContext } from "../../../src/governance/review/target-delivery-rework-context.js";
 import {
   decideDemandEventSourcingCommand,
   evolveDemandEventSourcingState,
-  parseDemandEventSourcingCommand,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { computeDemandAggregateStateDigest } from "../../../src/governance/demand/model/demand-aggregate-state-wire.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -146,6 +146,22 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
     evidenceResolution: [],
   });
   equal(resultEvent?.eventType, "result.target-result-recorded");
+  // 事件自己的关系在决策时就查：越级观察的终点不是结果导入的时刻，决策器不交出这条事件。
+  throws(
+    () =>
+      decideDemandEventSourcingCommand(hostEffectObserved, {
+        commandType: "result.record-target-result",
+        commandVersion: 1,
+        result: targetResult,
+        callback: createTargetResultCallbackFixture(targetResult),
+        evidenceResolution: [],
+        sessionPrompts: unobservedTargetSessionPrompts("landing-record-absent", CANCELLED_AT),
+      }),
+    (error: unknown) =>
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-event-sourcing-event" &&
+      error.reason === "relation",
+  );
   const resultReported = evolveDemandEventSourcingState(hostEffectObserved, resultEvent);
   equal(resultReported.targetTasks[0]?.phase, "result-reported");
   const reviewDecision = createControllerImplementationReviewDecisionForState(
@@ -191,10 +207,10 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
     }),
     preparedAt: parseUtcInstant("2026-08-29T12:16:00.000Z"),
   });
-  // 返工信封与 reworkSource 的对应关系在命令准入时核对（命令由 parse 建出，decide 收已准入的命令）。
+  // 返工信封与 reworkSource 的对应关系是命令自己的关系，在决策时核对（命令是带类型的值，不再解析）。
   throws(
     () =>
-      parseDemandEventSourcingCommand({
+      decideDemandEventSourcingCommand(reworkRequested, {
         commandType: "delivery.prepare-delivery",
         commandVersion: 1,
         eventId: parseWakeflowDurableIdOfKind(
@@ -211,7 +227,7 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
   );
   throws(
     () =>
-      parseDemandEventSourcingCommand({
+      decideDemandEventSourcingCommand(reworkRequested, {
         commandType: "delivery.prepare-delivery",
         commandVersion: 1,
         eventId: parseWakeflowDurableIdOfKind(
@@ -225,7 +241,7 @@ test("Demand Event Sourcing decider 只产生业务事件，持久化位置由 S
           previousResult: targetResult,
         },
       }),
-    // 返工上下文自己的投影报出不一致；命令处理器把它报成 input。
+    // 返工上下文自己的投影报出不一致；命令处理器把它报成 decision-rejected。
     (error: unknown) => error instanceof ModuleError,
   );
   const [reworkPreparedEvent] = decideDemandEventSourcingCommand(reworkRequested, {

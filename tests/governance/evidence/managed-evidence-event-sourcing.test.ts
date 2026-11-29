@@ -9,7 +9,6 @@ import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   decideDemandEventSourcingCommand,
   evolveDemandEventSourcingState,
-  parseDemandEventSourcingCommand,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { assertDemandEventRelations } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event.js";
 import { encodeCurrentDemandEventVersion } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event-version-codec.js";
@@ -245,9 +244,8 @@ test("Managed Evidence Event经过真实Commit编码后可从前缀精确重放"
   equal(replayed.state.managedEvidence?.[0]?.manifestDigest, manifest.manifestDigest);
 });
 
-test("Event与Command严格闭合Manifest的Demand、时间和字段集合", () => {
+test("Event严格闭合Manifest的Demand与时间", () => {
   const manifest = createManifest();
-  const initial = createInitialDemandAggregateState(DEMAND_ID, AUTHORITY_DIGEST);
   throws(
     () =>
       assertDemandEventRelations({
@@ -261,19 +259,5 @@ test("Event与Command严格闭合Manifest的Demand、时间和字段集合", () 
       error instanceof ModuleError &&
       error.code === "wakeflow-demand-event-sourcing-event" &&
       error.reason === "relation",
-  );
-  throws(
-    () =>
-      parseDemandEventSourcingCommand({
-        commandType: "evidence.record-managed-evidence",
-        commandVersion: 1,
-        eventId: EVENT_ID,
-        manifest,
-        expectedStateDigest: computeDemandAggregateStateDigest(initial),
-      }),
-    (error: unknown) =>
-      error instanceof ModuleError &&
-      error.code === "wakeflow-demand-event-sourcing-decision" &&
-      error.reason === "input",
   );
 });

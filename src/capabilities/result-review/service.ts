@@ -34,7 +34,7 @@ import {
   preparedEnvelopeOf,
 } from "../../governance/demand/demand-append.js";
 import type { DemandEventSourcingAggregate } from "../../governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
-import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import type { DemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import type { AuditedDemandTargetResultHistory } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import type { DemandEventStreamCommit } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
@@ -75,10 +75,9 @@ import {
   unobservedTargetSessionPrompts,
 } from "../../governance/result/target-session-prompts.js";
 import {
-  computeTargetResultCallbackPromptDigest,
   deriveTargetResultCallbackId,
   deriveTargetResultCallbackStatus,
-  parseTargetResultCallbackRecord,
+  createTargetResultCallbackRecord,
   TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
   type TargetResultCallbackRecord,
   type TargetResultEvidenceResolution,
@@ -713,14 +712,12 @@ async function issueCallback(
     },
   });
   try {
-    const callback = parseTargetResultCallbackRecord({
+    const callback = createTargetResultCallbackRecord({
       callbackId,
       controllerWindowId,
       bindingId: window.binding.bindingId,
       bindingDigest: window.bindingDigest,
       portablePrompt: prompt,
-      promptDigest: computeTargetResultCallbackPromptDigest(prompt),
-      generation: 1,
       issuedAt: now,
     });
     return Object.freeze({ callback, window });
@@ -989,14 +986,14 @@ async function decideImport(
     now,
   );
   const sessionPrompts = await observeTargetSessionPrompts(context, envelope.deliveryId, result);
-  const command = parseDemandEventSourcingCommand({
+  const command = Object.freeze({
     commandType: "result.record-target-result",
     commandVersion: 1,
     result,
     callback: issued.callback,
     evidenceResolution,
     sessionPrompts,
-  });
+  } satisfies DemandEventSourcingCommand);
   return {
     command,
     pending: { result, callback: issued.callback, window: issued.window, envelope },
@@ -1782,11 +1779,11 @@ async function decideImplementation(
   } catch (error: unknown) {
     failDecision(error, IMPLEMENTATION_DECISION_MEMBERS);
   }
-  const command = parseDemandEventSourcingCommand({
+  const command = Object.freeze({
     commandType: "review.decide-target-result",
     commandVersion: 1,
     decision,
-  });
+  } satisfies DemandEventSourcingCommand);
   return { command, pending: decision };
 }
 
@@ -1940,12 +1937,12 @@ async function decideTest(context: SliceContext, request: TestReviewDecisionRequ
     failDecision(error, TEST_DECISION_MEMBERS);
   }
   const authorization = remediationAuthorization(sources, decision, context.execution);
-  const command = parseDemandEventSourcingCommand({
+  const command = Object.freeze({
     commandType: "review.decide-target-result",
     commandVersion: 1,
     decision,
     ...(authorization === undefined ? {} : { authorization }),
-  });
+  } satisfies DemandEventSourcingCommand);
   return { command, pending: decision };
 }
 

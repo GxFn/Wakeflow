@@ -11,6 +11,7 @@ import {
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { parseDemandEventStreamRevision } from "../../../src/contracts/identity/demand-event-stream-position.js";
 import { validateLoadedArtifactTreeManifest } from "../../../src/foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
@@ -241,7 +242,7 @@ function createReferenceTransaction(
   const capturePlan = createManagedEvidenceCapturePlan({
     configDigest: DIGESTS.config,
     expectedDemand: {
-      streamRevision: 4,
+      streamRevision: parseDemandEventStreamRevision(4),
       stateDigest: DIGESTS.state,
       lastEventId: IDS.previousEvent,
       lastEventDigest: DIGESTS.previousEvent,

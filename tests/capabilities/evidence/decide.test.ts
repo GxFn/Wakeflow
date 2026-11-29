@@ -7,6 +7,7 @@ import {
   deriveEvidencePlanDigest,
   evidencePlanSummary,
 } from "../../../src/capabilities/evidence/decide.js";
+import { parseDemandEventStreamRevision } from "../../../src/contracts/identity/demand-event-stream-position.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createManagedEvidenceCapturePlan } from "../../../src/governance/evidence/managed-evidence-capture-plan.js";
@@ -43,7 +44,7 @@ test("计划摘要只覆盖内容：同一 Manifest 换一个捕获时间摘要�
   const plan = createManagedEvidenceCapturePlanFixture();
   const later = createManagedEvidenceCapturePlan({
     configDigest: plan.configDigest,
-    expectedDemand: { ...plan.expectedDemand, streamRevision: 9 },
+    expectedDemand: { ...plan.expectedDemand, streamRevision: parseDemandEventStreamRevision(9) },
     manifest: createManagedEvidenceManifest(
       {
         evidenceId: plan.manifest.evidenceId,

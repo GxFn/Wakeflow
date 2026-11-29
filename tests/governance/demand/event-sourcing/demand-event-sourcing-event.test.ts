@@ -28,8 +28,9 @@ import {
  * Demand 事件自己的关系与文本规则，0 级（纯逻辑；open-items L27）。
  *
  * 事件在内存里是带类型的值，关系写在 `assertDemandEventRelations` 一处，三处调用：读盘解码之后（字节钉子的
- * 解码结果表逐种事件钉住）、决策器建出事件时、事件写成持久化封装之前。这里核对函数本身，以及后两处确实在查：
- * 类型合法、关系不成立的事件既出不了决策器，也进不了提交。评审升级的内容按事件 Schema 准入。
+ * 解码结果表逐种事件钉住）、决策器建出事件时（决策器的测试用一份越级观察对不上的结果核对）、事件写成持久化
+ * 封装之前。这里核对函数本身与写入边界：类型合法、关系不成立的事件进不了提交。评审升级的内容按事件 Schema
+ * 准入。
  */
 
 const OTHER_INSTANT = parseUtcInstant("2026-11-30T00:00:00.000Z");
@@ -114,7 +115,7 @@ test("事件的关系：数据里的 Demand 与时刻必须与事件头相同，
   }
 });
 
-test("决策器不交出关系不成立的事件：类型合法但原因不是规范文本的取消命令在决策时被拒", () => {
+test("取消原因不是规范文本的命令在决策时就被拒：命令自己的规则先于事件的规则", () => {
   const { published } = plannedDemand();
   throws(
     () =>
@@ -126,7 +127,10 @@ test("决策器不交出关系不成立的事件：类型合法但原因不是�
         recordedAt: OTHER_INSTANT,
         reason: "e\u0301",
       }),
-    eventError("text"),
+    (error: unknown) =>
+      error instanceof ModuleError &&
+      error.code === "wakeflow-demand-event-sourcing-decision" &&
+      error.reason === "text",
   );
 });
 

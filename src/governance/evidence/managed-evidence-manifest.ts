@@ -186,7 +186,7 @@ function compareText(left: string, right: string): number {
 }
 
 // 身份与摘要由 Schema 证明（生成类型带品牌）；路径、来源与 JSON 的值解析器错误原样上抛，带着同一个
-// 位置；读取者（记录读取器、捕获规划、事件与命令解析）各自报自己的一个原因。捕获时刻与容量是本模块的
+// 位置；读取者（记录读取器、捕获规划、事件解码）各自报自己的一个原因。捕获时刻与容量是本模块的
 // 原因，捕获规划按它们分出 `time`。
 function parseTime(value: unknown, path: string): UtcInstant {
   try {

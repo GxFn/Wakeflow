@@ -42,7 +42,7 @@ import {
   preparedEnvelopeOf,
 } from "../../governance/demand/demand-append.js";
 import type { DemandEventSourcingAggregate } from "../../governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
-import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import type { DemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import type { DemandEventStreamCommit } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import {
   type DeliveryBearingTarget,
@@ -59,7 +59,7 @@ import { observeHostAssetState } from "../../application/observation/workspace-o
 import type { TargetResult } from "../../governance/result/target-result.js";
 import {
   deriveTargetResultCallbackStatus,
-  parseTargetResultCallbackReissue,
+  createTargetResultCallbackReissue,
   TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
   TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
   type TargetResultCallbackReissue,
@@ -903,7 +903,7 @@ async function decidePrepare(
     expectedStreamRevision: binding.expectedStreamRevision,
     preparedAt: now,
   });
-  const command = parseDemandEventSourcingCommand({
+  const command = Object.freeze({
     commandType: "delivery.prepare-delivery",
     commandVersion: 1,
     eventId: deriveDurableId("demand-event", "prepare-delivery", demandId, binding.idempotencyKey),
@@ -913,7 +913,7 @@ async function decidePrepare(
     ...(sources.remediationSource === null
       ? {}
       : { productDefectRemediationSource: sources.remediationSource }),
-  });
+  } satisfies DemandEventSourcingCommand);
   return { command, pending: { envelope, route, taken, now } };
 }
 
@@ -1757,7 +1757,7 @@ async function decideOutcomeRecord(
     rejectWith(blockers, "$request.attempt");
   }
   const outcome = outcomeDraft(input, target, decision);
-  const command = parseDemandEventSourcingCommand({
+  const command = Object.freeze({
     commandType: "delivery.record-delivery-outcome",
     commandVersion: 1,
     eventId: deriveDurableId(
@@ -1767,7 +1767,7 @@ async function decideOutcomeRecord(
       binding.idempotencyKey,
     ),
     outcome,
-  });
+  } satisfies DemandEventSourcingCommand);
   return { command, pending: { outcome, target, envelope, route, records } };
 }
 
@@ -1987,7 +1987,7 @@ async function decideCallbackReissue(
   const located = await loadResultEvent(context, target.currentDelivery.fence.claimId);
   let reissue: Readonly<TargetResultCallbackReissue>;
   try {
-    reissue = parseTargetResultCallbackReissue({
+    reissue = createTargetResultCallbackReissue({
       targetResultId: target.currentDelivery.targetResult.targetResultId,
       callbackId: callback.callbackId,
       previousGeneration: callback.generation,
@@ -2001,7 +2001,7 @@ async function decideCallbackReissue(
   } catch (error: unknown) {
     failRecord(error, "$request.deliveryId");
   }
-  const command = parseDemandEventSourcingCommand({
+  const command = Object.freeze({
     commandType: "result.reissue-callback",
     commandVersion: 1,
     eventId: deriveDurableId(
@@ -2011,7 +2011,7 @@ async function decideCallbackReissue(
       binding.idempotencyKey,
     ),
     reissue,
-  });
+  } satisfies DemandEventSourcingCommand);
   const permit = reissuedCallback(context, target, route, located.callback.portablePrompt, reissue);
   return { command, pending: { kind: "callback" as const, permit } };
 }
@@ -2074,12 +2074,12 @@ async function decideRearm(
   } catch (error: unknown) {
     failRecord(error, "$request.deliveryId");
   }
-  const command = parseDemandEventSourcingCommand({
+  const command = Object.freeze({
     commandType: "delivery.rearm-delivery",
     commandVersion: 1,
     eventId: deriveDurableId("demand-event", "rearm-delivery", demandId, binding.idempotencyKey),
     rearm,
-  });
+  } satisfies DemandEventSourcingCommand);
   return {
     command,
     pending: { kind: "target" as const, envelope, route, taken, generation, now },

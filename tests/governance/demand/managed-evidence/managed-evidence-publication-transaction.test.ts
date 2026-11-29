@@ -3,10 +3,7 @@ import { test } from "node:test";
 
 import { computeCanonicalJsonSha256Digest } from "../../../../src/foundation/crypto/canonical-json-sha256.js";
 import { ModuleError } from "../../../../src/foundation/error/module-error.js";
-import {
-  computeDemandEventSourcingCommandDigest,
-  parseDemandEventSourcingCommand,
-} from "../../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import { computeDemandEventSourcingCommandDigest } from "../../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import {
   computeManagedEvidencePublicationTransactionDigest,
   createManagedEvidencePublicationTransaction,
@@ -130,14 +127,12 @@ test("Publication transaction拒绝capture、record与Event Sourcing关系被分
           ...transaction.demandEventSourcingAppend,
           eventId: transaction.demandEventSourcingAppend.expectedLastEventId,
           // 摘要随替换后的eventId重算，只让eventId等于前一Event的守卫失败。
-          commandDigest: computeDemandEventSourcingCommandDigest(
-            parseDemandEventSourcingCommand({
-              commandType: "evidence.record-managed-evidence",
-              commandVersion: 1,
-              eventId: transaction.demandEventSourcingAppend.expectedLastEventId,
-              manifest: transaction.manifest,
-            }),
-          ),
+          commandDigest: computeDemandEventSourcingCommandDigest({
+            commandType: "evidence.record-managed-evidence",
+            commandVersion: 1,
+            eventId: transaction.demandEventSourcingAppend.expectedLastEventId,
+            manifest: transaction.manifest,
+          }),
         },
       }),
     "relation",

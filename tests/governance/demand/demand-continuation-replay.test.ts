@@ -9,7 +9,6 @@ import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   decideDemandEventSourcingCommand,
   evolveDemandEventSourcingState,
-  parseDemandEventSourcingCommand,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import type {
   DemandContinuation,
@@ -107,17 +106,14 @@ test("续接边界随事件持久化：旧形状的续接事件重放得到与�
   equal(replayed.continuation?.historicalTestTargetIds, undefined);
 
   // 续接决策从续接前状态算出边界并写进事件；归约器只照抄事件携带的边界。
-  const decided = decideDemandEventSourcingCommand(
-    completed,
-    parseDemandEventSourcingCommand({
-      commandType: "lifecycle.continue-demand",
-      commandVersion: 1,
-      eventId: CONTINUED_EVENT_ID,
-      demandId: completed.demandId,
-      recordedAt: RECORDED_AT,
-      continuation: CONTINUATION,
-    }),
-  );
+  const decided = decideDemandEventSourcingCommand(completed, {
+    commandType: "lifecycle.continue-demand",
+    commandVersion: 1,
+    eventId: CONTINUED_EVENT_ID,
+    demandId: completed.demandId,
+    recordedAt: RECORDED_AT,
+    continuation: CONTINUATION,
+  });
   const event = decided[0];
   if (event?.eventType !== "lifecycle.demand-continued") throw new Error("continued event missing");
   deepEqual(event.data.historicalTestTargetIds, testTargetIds);
@@ -145,22 +141,25 @@ test("续接边界随事件持久化：旧形状的续接事件重放得到与�
 test("supplement 包随 requirement-supplement 续接并入（Q7 裁决）：事件带着它，状态按并入顺序累计；不带包的续接不改这张表，别的谱系不能带，同一个包不能并入两次", async () => {
   const completed = await completedStateWithAcceptedTest();
   const supplement = (digit: string) => ({
-    requirementId: `requirement_${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`,
+    requirementId: parseWakeflowDurableIdOfKind(
+      `requirement_${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`,
+      "requirement",
+    ),
     recordRef: `requirements/requirement_${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}/record.json`,
-    recordDigest: `sha256:${digit.repeat(64)}`,
+    recordDigest: parseSha256Digest(`sha256:${digit.repeat(64)}`),
   });
-  const continueWith = (state: Readonly<DemandAggregateState>, continuation: Readonly<object>) => {
-    const decided = decideDemandEventSourcingCommand(
-      state,
-      parseDemandEventSourcingCommand({
-        commandType: "lifecycle.continue-demand",
-        commandVersion: 1,
-        eventId: CONTINUED_EVENT_ID,
-        demandId: state.demandId,
-        recordedAt: RECORDED_AT,
-        continuation,
-      }),
-    );
+  const continueWith = (
+    state: Readonly<DemandAggregateState>,
+    continuation: DemandContinuation,
+  ) => {
+    const decided = decideDemandEventSourcingCommand(state, {
+      commandType: "lifecycle.continue-demand",
+      commandVersion: 1,
+      eventId: CONTINUED_EVENT_ID,
+      demandId: state.demandId,
+      recordedAt: RECORDED_AT,
+      continuation,
+    });
     const event = decided[0];
     if (event?.eventType !== "lifecycle.demand-continued")
       throw new Error("continued event missing");

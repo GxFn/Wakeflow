@@ -37,6 +37,7 @@ import {
   readDemandFileEventCommitAt,
   readDemandFileEventCommitOrNull,
   readDemandFileEventCommitsAfter,
+  readDemandFileEventCommitsLinkedAfter,
   readDemandFileEventDirectory,
 } from "../../../../src/governance/demand/event-sourcing/demand-file-event-store-reader.js";
 import { useDisposableDurability } from "../../../support/disposable-durability.js";
@@ -91,6 +92,7 @@ const readDirectory = readDemandFileEventDirectory;
 const readCommit = readDemandFileEventCommit;
 const readAll = readAllDemandFileEventCommits;
 const readAfter = readDemandFileEventCommitsAfter;
+const readLinkedAfter = readDemandFileEventCommitsLinkedAfter;
 const readOrNull = readDemandFileEventCommitOrNull;
 const readAt = readDemandFileEventCommitAt;
 const admit = assertDemandFileEventAppendAdmissionAgainstPrefix;
@@ -393,6 +395,52 @@ test("readDemandFileEventCommitsAfter 从精确锚点逐槽位读取尾部", asy
     render({ ...second.commit, previousCommitDigest: IDENTITY_DIGEST }),
   );
   await rejects(readAfter(root, anchor, undefined), isStoreError("stream-invalid", "$tail/0"));
+});
+
+test("readDemandFileEventCommitsLinkedAfter 只读接在一条提交后面的尾部，不读那条提交本身（K19）", async (t) => {
+  const { root, store, commitsPath } = await openStore(t, "wakeflow-reader-linked-tail-");
+  const first = prepared();
+  const second = preparedCancellation(first.aggregate);
+  await store.append(first);
+  await store.append(second);
+  const link = {
+    demandId: DEMAND_ID,
+    commitSequence: 1,
+    streamRevision: 1,
+    commitDigest: digestOf(first.commit),
+  };
+  deepEqual((await readLinkedAfter(root, link, undefined)).commits, [second.commit]);
+  const head = {
+    demandId: DEMAND_ID,
+    commitSequence: 2,
+    streamRevision: 2,
+    commitDigest: digestOf(second.commit),
+  };
+  deepEqual((await readLinkedAfter(root, head, undefined)).commits, []);
+  await rejects(readLinkedAfter(root, link, abortedSignal()), aborted);
+
+  // 第一条必须以给定的那条提交为前序：摘要、它之后的流修订、所属的流，错一项都是接不上。
+  const unlinked = isStoreError("stream-invalid", "$tail/0");
+  await rejects(
+    readLinkedAfter(root, { ...link, commitDigest: AUTHORITY_DIGEST }, undefined),
+    unlinked,
+  );
+  await rejects(readLinkedAfter(root, { ...link, streamRevision: 2 }, undefined), unlinked);
+  await rejects(
+    readLinkedAfter(
+      root,
+      { ...link, demandId: "demand_99999999-9999-4999-8999-999999999999" },
+      undefined,
+    ),
+    unlinked,
+  );
+
+  // 它接着的那条提交本身不被读取：把那个文件换成读不出提交的内容，尾部照样读得出，尾部为空时什么都不读。
+  writeFileSync(commitFile(commitsPath, 1), "{}\n");
+  await rejects(readAt(root, 1, undefined), isStoreError("stream-invalid"));
+  deepEqual((await readLinkedAfter(root, link, undefined)).commits, [second.commit]);
+  writeFileSync(commitFile(commitsPath, 2), "{}\n");
+  deepEqual((await readLinkedAfter(root, head, undefined)).commits, []);
 });
 
 test("readDemandFileEventCommitOrNull 与 readDemandFileEventCommitAt 定位单个提交槽位", async (t) => {

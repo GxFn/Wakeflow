@@ -6,6 +6,11 @@ import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeSha256Digest, parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
+  parseDeterministicJsonDocument,
+  renderDeterministicJsonDocument,
+} from "../../../src/foundation/data/deterministic-json-document.js";
+import type { JsonObject, JsonValue } from "../../../src/foundation/data/json-value.js";
+import {
   issueDurableAtomicFileStageAddress,
   releaseDurableAtomicFileStageAddress,
 } from "../../../src/foundation/filesystem/durable-atomic-file-stage-address.js";
@@ -30,8 +35,9 @@ useDisposableDurability();
 /**
  * Governance / Demand Event Sourcing 仓储（ADR-0005），1 级（组件）测试：正常 load 走快照加尾部、audit
  * 完整重放、崩溃残留的暂存与不兼容快照只让快照不可用而不拒绝加载，以及把 `constructor`、`toString`、
- * `__proto__` 当客户端幂等键时经索引重放命中、未命中返回 null（R-ROOT-01），以及 audit 按
- * commitSequence 暴露每条提交的写者戳、盖戳之前的提交读回 null（C11，1.2 计划 §3.6）。
+ * `__proto__` 当客户端幂等键时经索引重放命中、未命中返回 null（R-ROOT-01），按键查找什么时候凭索引说
+ * "没绑定"、什么时候读完整条流（K19），以及 audit 按 commitSequence 暴露每条提交的写者戳、盖戳之前的提交
+ * 读回 null（C11，1.2 计划 §3.6）。
  */
 
 const DEMAND_ID = parseWakeflowDurableIdOfKind(
@@ -182,6 +188,31 @@ test("Demand Event Sourcing Repository 正常 load 使用 snapshot + tail，audi
   }
 });
 
+function indexFile(fixtureRoot: string, sequence: number): string {
+  return path.join(
+    fixtureRoot,
+    "event-sourcing",
+    "index",
+    `${String(sequence).padStart(16, "0")}.json`,
+  );
+}
+
+function isJsonObject(value: JsonValue | undefined): value is JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** 改写一份索引文件：`change` 拿到文档与它的键字典，交回新的文档；文档仍须是形状合法的索引。 */
+function rewriteIndex(
+  indexPath: string,
+  change: (document: Readonly<JsonObject>, keys: Readonly<JsonObject>) => JsonObject,
+): void {
+  const document = parseDeterministicJsonDocument(readFileSync(indexPath, "utf8"));
+  if (!isJsonObject(document) || !isJsonObject(document.keys)) {
+    throw new Error("Expected a stream index document with a keys dictionary.");
+  }
+  writeFileSync(indexPath, renderDeterministicJsonDocument(change(document, document.keys)));
+}
+
 test("constructor、toString、__proto__ 作客户端幂等键：已提交的键经索引重放命中，未提交的键返回 null 而不是把原型函数当序号（R-ROOT-01）", async (t) => {
   const fixtureRoot = disposableRoot(t, "wakeflow-demand-repository-keys-");
   const root = await RootedDirectory.open(fixtureRoot);
@@ -237,6 +268,117 @@ test("constructor、toString、__proto__ 作客户端幂等键：已提交的键
     }
     // 没提交过的键：Object.prototype.toString 不是提交序号，查找是未命中而不是 io 失败。
     equal(await repository.findCommitByIdempotencyKey("toString"), null);
+    // 带着已加载的聚合查（K19 的短路径）也一样：自有键才算在索引里，原型上的名字是没绑定过的键。
+    const loaded = (await repository.load())?.aggregate;
+    ok(loaded);
+    for (const [key, sequence] of committed) {
+      equal(
+        (await repository.findCommitByIdempotencyKey(key, { loaded }))?.commitSequence,
+        sequence,
+      );
+    }
+    for (const key of ["toString", "hasOwnProperty", "never-committed"]) {
+      equal(await repository.findCommitByIdempotencyKey(key, { loaded }), null);
+    }
+    // 1.2.0 之前的索引解析会吞掉 `__proto__` 这个键，之后的索引一直缺它：头摘要对得上、键字典里却没有。
+    // 按这个键查不信索引的"没有"，读完整条流，已提交的命令仍被认出来。
+    rewriteIndex(indexFile(fixtureRoot, 2), (document, keys) => ({
+      ...document,
+      keys: Object.fromEntries(Object.entries(keys).filter(([key]) => key !== "__proto__")),
+    }));
+    const carried = await eventStore.readIndex(DEMAND_ID);
+    equal(carried?.index.commitSequence, 2);
+    equal(Object.hasOwn(carried?.index.keys ?? {}, "__proto__"), false);
+    equal(Object.hasOwn(carried?.index.keys ?? {}, "constructor"), true);
+    equal(
+      (await repository.findCommitByIdempotencyKey("__proto__", { loaded }))?.commitSequence,
+      1,
+    );
+    equal(await repository.findCommitByIdempotencyKey("never-committed", { loaded }), null);
+  } finally {
+    await root.close();
+  }
+});
+
+test("索引的头落在聚合的摘要链上时，它没有的键就是那段前缀没绑定；接不上聚合时读完整条流（K19）", async (t) => {
+  const fixtureRoot = disposableRoot(t, "wakeflow-demand-repository-covered-");
+  const root = await RootedDirectory.open(fixtureRoot);
+  try {
+    const eventStore = new DemandFileEventStore(root);
+    const repository = new DemandEventSourcingRepository(root);
+    await eventStore.initialize();
+    const first = prepareDemandEventStreamCommit(null, {
+      commitId: FIRST_COMMIT_ID,
+      commandDigest: FIRST_COMMAND_DIGEST,
+      events: decideDemandEventSourcingCommand(null, {
+        commandType: "publication.publish-demand",
+        commandVersion: 1,
+        demandId: DEMAND_ID,
+        eventId: FIRST_EVENT_ID,
+        recordedAt: PUBLISHED_AT,
+        identityDigest: IDENTITY_DIGEST,
+        authorityDigest: AUTHORITY_DIGEST,
+      }),
+      idempotency: { key: "first", requestDigest: FIRST_COMMAND_DIGEST },
+    });
+    await eventStore.append(first);
+    const second = prepareDemandEventStreamCommit(first.aggregate, {
+      commitId: SECOND_COMMIT_ID,
+      commandDigest: SECOND_COMMAND_DIGEST,
+      events: decideDemandEventSourcingCommand(first.aggregate.state, {
+        commandType: "lifecycle.cancel-demand",
+        commandVersion: 1,
+        demandId: DEMAND_ID,
+        eventId: SECOND_EVENT_ID,
+        recordedAt: CANCELLED_AT,
+        reason: "用户终止该 Demand",
+      }),
+      idempotency: { key: "second", requestDigest: SECOND_COMMAND_DIGEST },
+    });
+    await eventStore.append(second);
+
+    // 为了分得出查找走的是哪条路，从两份索引里去掉第 1 条提交的键：头摘要不变，只有读完整条流还找得到它。
+    // 这也是这条短路径信任的边界——头对得上的索引，它的键字典被当作那段前缀的完整记录。
+    for (const sequence of [1, 2]) {
+      rewriteIndex(indexFile(fixtureRoot, sequence), (document, keys) => ({
+        ...document,
+        keys: Object.fromEntries(Object.entries(keys).filter(([key]) => key !== "first")),
+      }));
+    }
+    const loaded = second.aggregate;
+    const elsewhere = Object.freeze({ ...loaded, lastCommitDigest: IDENTITY_DIGEST });
+    const find = async (key: string, aggregate?: typeof loaded) =>
+      (
+        await repository.findCommitByIdempotencyKey(
+          key,
+          aggregate === undefined ? undefined : { loaded: aggregate },
+        )
+      )?.commitSequence ?? null;
+
+    // 索引与聚合停在同一条提交、头摘要相同：索引没有的键就是没绑定，索引有的键照常命中。
+    equal(await find("first", loaded), null);
+    equal(await find("second", loaded), 2);
+    // 没给聚合、聚合的头摘要不是索引的、聚合比索引旧一条：证明不了索引覆盖到哪里，读完整条流。
+    equal(await find("first"), 1);
+    equal(await find("first", elsewhere), 1);
+    equal(await find("first", first.aggregate), 1);
+
+    // 索引落后一条：前缀仍凭索引，它之后的提交逐条读出来查。
+    rmSync(indexFile(fixtureRoot, 2));
+    equal((await eventStore.readIndex(DEMAND_ID))?.index.commitSequence, 1);
+    equal(await find("first", loaded), null);
+    equal(await find("second", loaded), 2);
+    // 尾部连不到聚合的头：读完整条流。
+    equal(await find("first", elsewhere), 1);
+    // 索引的头摘要不是这条流第 1 条提交的：它之后的提交接不上它，读完整条流。
+    rewriteIndex(indexFile(fixtureRoot, 1), (document) => ({
+      ...document,
+      lastCommitDigest: AUTHORITY_DIGEST,
+      digests: { "1": AUTHORITY_DIGEST },
+    }));
+    equal((await eventStore.readIndex(DEMAND_ID))?.index.lastCommitDigest, AUTHORITY_DIGEST);
+    equal(await find("first", loaded), 1);
+    equal(await find("second", loaded), 2);
   } finally {
     await root.close();
   }

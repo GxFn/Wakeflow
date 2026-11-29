@@ -307,9 +307,13 @@ export async function appendDemandCommand<
     expectedStreamRevision: request.expectedStreamRevision ?? current,
   });
   const repository = new DemandEventSourcingRepository(demandRoot);
-  // 幂等键先于任何领域校验解析：重试不该因为之后才成立的条件被误拒。
+  // 幂等键先于任何领域校验解析：重试不该因为之后才成立的条件被误拒。查找拿打开时加载的聚合去对身份索引，
+  // 没绑定过的键只读索引之后的提交（open-items K19）。
   const bound = await readEventStream(() =>
-    repository.findCommitByIdempotencyKey(binding.idempotencyKey, signalOptions(options.signal)),
+    repository.findCommitByIdempotencyKey(binding.idempotencyKey, {
+      loaded: loaded.aggregate,
+      ...signalOptions(options.signal),
+    }),
   );
   if (bound !== null) {
     if (bound.idempotency?.requestDigest !== requestDigest) {
@@ -334,6 +338,8 @@ export async function appendDemandCommand<
       commitId: binding.commitId,
       expectedStreamRevision: binding.expectedStreamRevision,
       idempotency: { key: binding.idempotencyKey, requestDigest },
+      // 上面查过了：到打开时的那条提交为止没有绑定。流没有动，处理器就不查第二次。
+      idempotencyKeyUnboundThrough: loaded.aggregate.commitSequence,
       writer: options.writer,
       ...signalOptions(options.signal),
     });

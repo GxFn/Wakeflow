@@ -31,6 +31,7 @@ import {
   type DemandEventStreamCommit,
   type PreparedDemandEventStreamCommit,
 } from "./demand-event-stream-commit.js";
+import type { StreamIndex } from "./demand-event-stream-index.js";
 import type {
   DemandEventCommitSequence,
   DemandEventStreamRevision,
@@ -54,6 +55,13 @@ import {
  * 从提交 1 完整重放。仓储不会在加载过程中写入快照、不决定命令、不访问 Ledger 或
  * 看板认领，也不执行 Demand 根目录发布。
  */
+
+/**
+ * 1.2.0 之前的索引解析把键字典放在普通对象上，`__proto__` 这个键被原型 setter 吞掉，由它逐条推进出来的索引
+ * 就一直缺这一个键（R-ROOT-01 改的是之后的写法，已经缺了的补不回来）。所以这个键不在索引里说明不了什么：
+ * 按它查找时不走"索引覆盖的前缀没有绑定"的短路径，照旧读完整条流。
+ */
+const KEY_DROPPED_BY_EARLY_INDEXES = "__proto__";
 
 /** 快照保留的最新份数与清扫周期；快照是可重建缓存。 */
 const SNAPSHOT_RETENTION = 2;
@@ -1195,36 +1203,52 @@ export class DemandEventSourcingRepository {
     return stream.commits.find((commit) => commit.commitId === commitId) ?? null;
   }
 
-  /** 按客户端幂等键定位提交：索引 O(1)，索引不可用时回退完整读取。 */
+  /**
+   * 按客户端幂等键定位提交。
+   *
+   * 键在索引里：读那一条提交，并核对它确实带着这个键。键不在索引里：调用方给了已加载的聚合、索引又接得上
+   * 它所在的摘要链时，不在索引里就是索引覆盖的那段前缀没有绑定，只读索引之后的提交（open-items K19）；
+   * 其余情形——没有聚合、没有可用的索引、索引接不上——读完整条流。索引从不是权威：它说"有"要由那条提交
+   * 证实，它说"没有"只在它的头被证明落在这条流的摘要链上时才算数。
+   */
   async findCommitByIdempotencyKey(
     key: string,
-    options?: { readonly signal?: AbortSignal },
+    options?: {
+      readonly signal?: AbortSignal;
+      /** 调用方已经加载的聚合；给了它，没绑定过的键才可能只读索引之后的尾部。 */
+      readonly loaded?: Readonly<DemandEventSourcingAggregate> | null;
+    },
   ): Promise<Readonly<DemandEventStreamCommit> | null> {
     const signal = options?.signal;
+    const loaded = options?.loaded ?? null;
     const located = await this.#eventStore.readIndex(
-      null,
+      loaded?.demandId ?? null,
       signal === undefined ? undefined : { signal },
     );
+    const index = located?.index ?? null;
     // 幂等键是调用方给的词：只认索引字典的自有键，且值必须是提交序号；`constructor`、
     // `toString`、`__proto__` 这类名字不能把原型上的函数当成序号去读提交（R-ROOT-01）。
-    const indexedKeys = located?.index.keys;
-    const indexedSequence =
-      indexedKeys !== undefined && Object.hasOwn(indexedKeys, key) ? indexedKeys[key] : undefined;
-    if (
-      indexedSequence !== undefined &&
-      Number.isSafeInteger(indexedSequence) &&
-      indexedSequence >= 1
-    ) {
-      let commit: Awaited<ReturnType<DemandFileEventStore["readCommitAt"]>>;
-      try {
-        commit = await this.#eventStore.readCommitAt(
-          indexedSequence,
-          signal === undefined ? undefined : { signal },
-        );
-      } catch (error: unknown) {
-        mapStoreError(error);
+    if (index !== null && Object.hasOwn(index.keys, key)) {
+      const indexedSequence = index.keys[key];
+      if (
+        indexedSequence !== undefined &&
+        Number.isSafeInteger(indexedSequence) &&
+        indexedSequence >= 1
+      ) {
+        let commit: Awaited<ReturnType<DemandFileEventStore["readCommitAt"]>>;
+        try {
+          commit = await this.#eventStore.readCommitAt(
+            indexedSequence,
+            signal === undefined ? undefined : { signal },
+          );
+        } catch (error: unknown) {
+          mapStoreError(error);
+        }
+        if (commit !== null && commit.idempotency?.key === key) return commit;
       }
-      if (commit !== null && commit.idempotency?.key === key) return commit;
+    } else if (index !== null && loaded !== null && key !== KEY_DROPPED_BY_EARLY_INDEXES) {
+      const tail = await this.#commitsAfterIndex(index, loaded, signal);
+      if (tail !== null) return tail.find((commit) => commit.idempotency?.key === key) ?? null;
     }
     let stream: Awaited<ReturnType<DemandFileEventStore["readCommits"]>>;
     try {
@@ -1233,6 +1257,66 @@ export class DemandEventSourcingRepository {
       mapStoreError(error);
     }
     return stream.commits.find((commit) => commit.idempotency?.key === key) ?? null;
+  }
+
+  /**
+   * 索引之后的提交；索引接不上 `loaded` 所在的摘要链时返回 `null`，由调用方读完整条流。
+   *
+   * "接得上"是说索引的头（第 `index.commitSequence` 条提交，摘要 `index.lastCommitDigest`）就是聚合的头，
+   * 或是它在摘要链上的祖先：
+   * - 索引属于这条流：`index.streamId` 等于 `loaded.demandId`。
+   * - 索引不超出聚合：`index.commitSequence <= loaded.commitSequence`。超出（聚合加载之后又有提交落账）时，
+   *   聚合证明不了索引多出来的那一段。
+   * - 两者停在同一条提交：`index.lastCommitDigest` 等于 `loaded.lastCommitDigest`。
+   * - 索引落后：它之后的第一条提交以索引的头为前序（那条提交的 `previousCommitDigest` 与
+   *   `expectedStreamRevision` 对 `index.lastCommitDigest` 与 `index.streamRevision`，由存储的尾部读取核对），
+   *   尾部一直连到聚合的头，那一条的摘要等于 `loaded.lastCommitDigest`。
+   *
+   * 每条提交的摘要盖着前一条的摘要，所以头对上了，索引覆盖的那段前缀就是这条流的前缀；键字典是索引从那段
+   * 前缀逐条并入的，追加准入查身份冲突用的是同一份信任（唯一丢过键的写法见 `KEY_DROPPED_BY_EARLY_INDEXES`）。
+   * 读到的尾部可以超出聚合：聚合加载之后落账的提交也要查。
+   */
+  async #commitsAfterIndex(
+    index: Readonly<StreamIndex>,
+    loaded: Readonly<DemandEventSourcingAggregate>,
+    signal: AbortSignal | undefined,
+  ): Promise<readonly Readonly<DemandEventStreamCommit>[] | null> {
+    const lag = loaded.commitSequence - index.commitSequence;
+    if (
+      index.streamId !== loaded.demandId ||
+      index.lastCommitDigest === null ||
+      lag < 0 ||
+      (lag === 0 && index.lastCommitDigest !== loaded.lastCommitDigest)
+    ) {
+      return null;
+    }
+    let tail: readonly Readonly<DemandEventStreamCommit>[];
+    try {
+      const read = await this.#eventStore.readCommitsLinkedAfter(
+        {
+          demandId: index.streamId,
+          commitSequence: index.commitSequence,
+          streamRevision: index.streamRevision,
+          commitDigest: index.lastCommitDigest,
+        },
+        signal === undefined ? undefined : { signal },
+      );
+      tail = read.commits;
+    } catch (error: unknown) {
+      // 尾部接不上索引的头，或读的时候在变：这里不下结论，完整读取会说出这条流的实际状况。
+      if (error instanceof DemandFileEventStoreError) return null;
+      throw error;
+    }
+    if (lag > 0) {
+      const head = tail[lag - 1];
+      if (
+        head === undefined ||
+        computeDemandEventStreamCommitDigest(head) !== loaded.lastCommitDigest
+      ) {
+        return null;
+      }
+    }
+    return tail;
   }
 
   /** 持久追加一条已经由决策器和状态演进逻辑完整准备的不可变提交记录。 */

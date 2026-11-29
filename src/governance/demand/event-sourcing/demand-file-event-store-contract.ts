@@ -35,6 +35,18 @@ export interface DemandFileEventStoreCursor {
   readonly lastCommitDigest: Sha256Digest;
 }
 
+/**
+ * 一段尾部接在哪一条提交后面：那条提交所属的流、它的序号、它之后的流修订与它的摘要。尾部读取只拿它核对
+ * 第一条提交的前序，不读那条提交本身。值可以来自身份索引（派生检查点，字段不带品牌），所以是普通的数与
+ * 字符串；接不上的尾部被拒，不靠类型担保。
+ */
+export interface DemandFileEventStoreChainLink {
+  readonly demandId: string;
+  readonly commitSequence: number;
+  readonly streamRevision: number;
+  readonly commitDigest: string;
+}
+
 export interface DemandFileEventStoreReadResult {
   readonly commits: readonly Readonly<DemandEventStreamCommit>[];
 }

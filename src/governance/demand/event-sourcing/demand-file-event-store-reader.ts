@@ -44,6 +44,7 @@ import {
   DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMIT_BYTES,
   DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS,
   DEMAND_FILE_EVENT_STORE_MAXIMUM_TOTAL_BYTES,
+  type DemandFileEventStoreChainLink,
   type DemandFileEventStoreCursor,
   DemandFileEventStoreError,
   type DemandFileEventStoreReadResult,
@@ -329,10 +330,33 @@ export async function readDemandFileEventCommitsAfter(
   ) {
     fail("stream-invalid", "$cursor");
   }
+  const tail = await readDemandFileEventCommitsLinkedAfter(
+    root,
+    {
+      demandId: anchor.demandId,
+      commitSequence: cursor.commitSequence,
+      streamRevision: cursor.streamRevision,
+      commitDigest: cursor.lastCommitDigest,
+    },
+    signal,
+  );
+  return Object.freeze({ anchorCommit: anchor, commits: tail.commits });
+}
+
+/**
+ * 读接在一条提交后面的尾部，不读那条提交本身（K19）：尾部的第一条必须以它为前序——同一条流、紧接的序号、
+ * 它之后的流修订、它的摘要——之后每一条接在前一条后面，接不上即 `stream-invalid`。按序号逐文件探测到第一个
+ * 空槽为止；尾部为空时一个提交文件都不读。
+ */
+export async function readDemandFileEventCommitsLinkedAfter(
+  root: RootedDirectory,
+  link: Readonly<DemandFileEventStoreChainLink>,
+  signal: AbortSignal | undefined,
+): Promise<Readonly<DemandFileEventStoreReadResult>> {
   const commits: Readonly<DemandEventStreamCommit>[] = [];
-  let previous = anchor;
+  let previous = link;
   for (
-    let sequence = cursor.commitSequence + 1;
+    let sequence = link.commitSequence + 1;
     sequence <= DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS;
     sequence += 1
   ) {
@@ -346,18 +370,20 @@ export async function readDemandFileEventCommitsAfter(
     if (
       commit.commitSequence !== sequence ||
       commit.demandId !== previous.demandId ||
-      commit.expectedStreamRevision !== previous.lastStreamRevision ||
-      commit.previousCommitDigest !== computeDemandEventStreamCommitDigest(previous)
+      commit.expectedStreamRevision !== previous.streamRevision ||
+      commit.previousCommitDigest !== previous.commitDigest
     ) {
       fail("stream-invalid", `$tail/${commits.length}`);
     }
     commits.push(commit);
-    previous = commit;
+    previous = {
+      demandId: commit.demandId,
+      commitSequence: sequence,
+      streamRevision: commit.lastStreamRevision,
+      commitDigest: computeDemandEventStreamCommitDigest(commit),
+    };
   }
-  return Object.freeze({
-    anchorCommit: anchor,
-    commits: Object.freeze(commits),
-  });
+  return Object.freeze({ commits: Object.freeze(commits) });
 }
 
 export async function readDemandFileEventCommitOrNull(

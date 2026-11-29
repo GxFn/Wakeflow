@@ -79,6 +79,7 @@ import {
   DEMAND_FILE_EVENT_STORE_MAXIMUM_TOTAL_BYTES,
   type DemandFileEventStoreAppendReceipt,
   type DemandFileEventStoreCandidateRecoveryReceipt,
+  type DemandFileEventStoreChainLink,
   type DemandFileEventStoreCursor,
   DemandFileEventStoreError,
   type DemandFileEventStoreReadResult,
@@ -93,6 +94,7 @@ import {
   readDemandFileEventCommitAt,
   readDemandFileEventCommitOrNull,
   readDemandFileEventCommitsAfter,
+  readDemandFileEventCommitsLinkedAfter,
   readDemandFileEventDirectory,
 } from "./demand-file-event-store-reader.js";
 
@@ -234,6 +236,15 @@ export class DemandFileEventStore {
   ): Promise<Readonly<DemandFileEventStoreTailReadResult>> {
     const { signal } = options ?? {};
     return readDemandFileEventCommitsAfter(this.#root, cursor, signal);
+  }
+
+  /** 读接在一条提交后面的尾部，不读那条提交本身；第一条不以它为前序即 `stream-invalid`。 */
+  async readCommitsLinkedAfter(
+    link: Readonly<DemandFileEventStoreChainLink>,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<Readonly<DemandFileEventStoreReadResult>> {
+    const { signal } = options ?? {};
+    return readDemandFileEventCommitsLinkedAfter(this.#root, link, signal);
   }
 
   async readCommitAt(

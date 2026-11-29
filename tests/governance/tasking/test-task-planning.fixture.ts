@@ -18,7 +18,7 @@ import {
  * 环境成员与实现基线由切片派生（能力卡 5 修订 5.2）。
  */
 
-export const TEST_TASK_PACKAGE_CREATED_AT = parseUtcInstant("2026-08-29T12:25:00.000Z");
+const TEST_TASK_PACKAGE_CREATED_AT = parseUtcInstant("2026-08-29T12:25:00.000Z");
 
 export type TestTaskPackageRequest = Extract<
   WakeflowTargetTaskPlanningRequestV1["taskPackage"],
@@ -40,7 +40,7 @@ export interface TestTaskPlanningWorkspaceFixtureOptions {
   readonly coverAllCriteria?: boolean;
 }
 
-export function createTestContractRequestFixture(
+function createTestContractRequestFixture(
   recordDigest: Sha256Digest,
   options: TestTaskPlanningWorkspaceFixtureOptions = {},
 ): TestTaskPackageRequest["testContract"] {

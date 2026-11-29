@@ -43,8 +43,11 @@ export default ({ production }: { readonly production?: boolean }): KnipConfig =
       ],
       project: ["src/**/*.ts!", "src/**/*.mjs!", "tooling/**/*.ts!", "tests/**/*.ts"],
       ignore: ["src/contracts/generated/**"],
-      ignoreDependencies: ["@swc/core"],
       ignoreBinaries: ["mkfifo"],
+      // knip 的 Node 插件因为有脚本跑 `node --test` 而启用，它把 `**/test-*.ts` 当作测试入口：`src` 里名字以
+      // `test-` 开头的模块（测试步骤的词汇、测试目标的结果与报告、测试执行的尝试）因此从来没有被查过导出。
+      // 测试入口在上面已经逐类列出，插件不再添加别的，关掉它（1.4.5 主题 D 批 4）。
+      node: false,
     },
   },
   // 生产模式里有意留下、只有测试在调用的导出，一个文件一条理由（knip 只在根上读 ignoreIssues）。

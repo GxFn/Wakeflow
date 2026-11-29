@@ -13,11 +13,9 @@ import {
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { planDirectoryTreeCandidate } from "../../../src/foundation/filesystem/directory-tree-candidate-plan.js";
 import { createDirectoryAtomically } from "../../../src/foundation/filesystem/durable-directory-materialization.js";
-import {
-  createDirectoryTreeCandidateDurably,
-  planDirectoryTreeCandidate,
-} from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
+import { createDirectoryTreeCandidateDurably } from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
 import { publishDirectoryTreeCandidateDurably } from "../../../src/foundation/filesystem/durable-directory-tree-publication.js";
 import { createFileCandidateDurably } from "../../../src/foundation/filesystem/durable-file-candidate.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";

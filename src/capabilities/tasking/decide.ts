@@ -1,11 +1,11 @@
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
+import { REPLACEABLE_PHASES } from "../../governance/demand/model/demand-aggregate-state-lifecycle.js";
 import {
   currentTestTargetsOf,
   type DemandAcceptedTargetTaskState,
   type DemandAggregateState,
-  REPLACEABLE_PHASES,
-} from "../../governance/demand/model/demand-aggregate-state.js";
+} from "../../governance/demand/model/demand-aggregate-state-model.js";
 import type {
   TaskPackageAcceptanceAnchor,
   TaskPackageLineage,
@@ -15,11 +15,6 @@ import type {
 import {
   type AcceptanceCriterion,
   acceptanceCriterionLabel,
-} from "../../governance/ledger/requirement-acceptance.js";
-
-export {
-  type AcceptanceCriterion,
-  parseAcceptanceCriteria,
 } from "../../governance/ledger/requirement-acceptance.js";
 
 /**

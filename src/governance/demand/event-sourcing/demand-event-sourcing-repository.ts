@@ -4,7 +4,7 @@ import { type Fail, failWith, ModuleError } from "../../../foundation/error/modu
 import type { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
 import type { WakeflowArtifactWriterStamp } from "../../../kernel/wakeflow-artifact-identity.js";
 import { computeTaskPackageDigest, type TaskPackage } from "../../tasking/task-package.js";
-import type { DemandTargetTaskState } from "../model/demand-aggregate-state.js";
+import type { DemandTargetTaskState } from "../model/demand-aggregate-state-model.js";
 import type { DemandEventSourcingAggregate } from "./demand-event-sourcing-aggregate.js";
 import type {
   ControllerTargetReviewDecidedUncommittedEvent,
@@ -43,11 +43,11 @@ import {
   DemandFileEventSnapshotStore,
   DemandFileEventSnapshotStoreError,
 } from "./demand-file-event-snapshot-store.js";
+import { DemandFileEventStore } from "./demand-file-event-store.js";
 import {
-  DemandFileEventStore,
   type DemandFileEventStoreAppendReceipt,
   DemandFileEventStoreError,
-} from "./demand-file-event-store.js";
+} from "./demand-file-event-store-contract.js";
 
 /**
  * Wakeflow Governance / Demand Event Sourcing：聚合仓储。

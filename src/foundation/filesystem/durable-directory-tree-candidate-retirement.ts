@@ -2,16 +2,16 @@ import { type Fail, failWith, ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import {
-  directoryTreeCandidateMaximumPathDepth,
-  joinDirectoryTreeCandidatePath,
-} from "./directory-tree-candidate-plan.js";
+  inspectDirectoryTreeCandidate,
+  inspectDirectoryTreeCandidateProgress,
+} from "./directory-tree-candidate-inspection.js";
 import {
   type DirectoryTreeCandidatePlan,
   type DirectoryTreeCandidateResult,
   DurableDirectoryTreeCandidateError,
-  inspectDirectoryTreeCandidate,
-  inspectDirectoryTreeCandidateProgress,
-} from "./durable-directory-tree-candidate.js";
+  directoryTreeCandidateMaximumPathDepth,
+  joinDirectoryTreeCandidatePath,
+} from "./directory-tree-candidate-plan.js";
 import {
   DurableResourceEntrySettlementError,
   settleObservedResourceEntry,

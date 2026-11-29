@@ -27,10 +27,8 @@ import {
 } from "../../../src/governance/demand/model/demand-identity.js";
 import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
-import {
-  createLedgerAuthorityMemberReference,
-  LedgerAuthorityStore,
-} from "../../../src/governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";
+import { createLedgerAuthorityMemberReference } from "../../../src/governance/ledger/ledger-authority-reader.js";
 import { materializeActiveLayout } from "../../../src/kernel/active-layout.js";
 import { parseAcceptanceCriteria } from "../../../src/governance/ledger/requirement-acceptance.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";

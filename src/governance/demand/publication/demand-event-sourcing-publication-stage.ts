@@ -39,10 +39,8 @@ import {
 } from "../event-sourcing/demand-event-sourcing-root-inventory.js";
 import { computeDemandEventStreamCommitDigest } from "../event-sourcing/demand-event-stream-commit.js";
 import { DemandFileEventSnapshotStoreError } from "../event-sourcing/demand-file-event-snapshot-store.js";
-import {
-  DemandFileEventStore,
-  DemandFileEventStoreError,
-} from "../event-sourcing/demand-file-event-store.js";
+import { DemandFileEventStore } from "../event-sourcing/demand-file-event-store.js";
+import { DemandFileEventStoreError } from "../event-sourcing/demand-file-event-store-contract.js";
 import {
   DemandStageDirectoryError,
   DemandStageResidueError,

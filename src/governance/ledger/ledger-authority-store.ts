@@ -5,9 +5,7 @@ import {
   materializeLedgerAuthorityLayout,
 } from "./ledger-authority-layout.js";
 import {
-  createLedgerAuthorityMemberReference,
   loadLedgerAuthorityRecord,
-  parseLedgerAuthorityMemberReference,
   resolveLoadedLedgerAuthorityMemberReference,
 } from "./ledger-authority-reader.js";
 import type { RequirementRecord } from "./ledger-authority-record.js";
@@ -117,15 +115,3 @@ export class LedgerAuthorityStore {
     return Object.freeze(resolved);
   }
 }
-
-export type {
-  InitializeLedgerAuthorityStoreOptions,
-  LedgerAuthorityMemberInput,
-  LedgerAuthorityMemberReference,
-  LedgerAuthorityPublicationResult,
-  LedgerAuthorityStoreOptions,
-  LoadedLedgerAuthorityRecord,
-  ResolvedLedgerAuthorityMember,
-} from "./ledger-authority-store-contract.js";
-export { LedgerAuthorityStoreError } from "./ledger-authority-store-contract.js";
-export { createLedgerAuthorityMemberReference, parseLedgerAuthorityMemberReference };

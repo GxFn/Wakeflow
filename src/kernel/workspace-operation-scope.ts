@@ -16,10 +16,8 @@ import { parseByteCount } from "../foundation/numeric/byte-count.js";
 import { fail, failIo, isWakeflowError } from "./error.js";
 import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";
 import { parsePlainRecord } from "../foundation/data/passive-own-data.js";
-import {
-  WORKSPACE_MAINTENANCE_TRANSACTIONS_REF,
-  WAKEFLOW_CONFIG_SCHEMA_VERSION,
-} from "./layout.js";
+import { WORKSPACE_MAINTENANCE_TRANSACTIONS_REF } from "./layout.js";
+import { WAKEFLOW_CONFIG_SCHEMA_VERSION } from "../contracts/vocabulary/wakeflow-config-identity.js";
 import {
   isWorkspaceLockHeld,
   materializeWorkspaceLocksRoot,

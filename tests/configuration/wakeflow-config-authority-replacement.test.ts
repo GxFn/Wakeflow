@@ -19,11 +19,9 @@ import {
   type WakeflowConfigModel,
 } from "../../src/configuration/wakeflow-config.js";
 import { publishWakeflowConfigAuthority } from "../../src/configuration/wakeflow-config-authority-publication.js";
-import {
-  replaceWakeflowConfigAuthority,
-  WakeflowConfigAuthorityReplacementError,
-} from "../../src/configuration/wakeflow-config-authority-replacement.js";
+import { replaceWakeflowConfigAuthority } from "../../src/configuration/wakeflow-config-authority-replacement.js";
 import type { WakeflowConfigAuthorityReplacementErrorReason } from "../../src/configuration/wakeflow-config-authority-replacement-contract.js";
+import { WakeflowConfigAuthorityReplacementError } from "../../src/configuration/wakeflow-config-authority-replacement-contract.js";
 import {
   readWakeflowConfigAuthoritySnapshot,
   WAKEFLOW_CONFIG_FILE_REF,

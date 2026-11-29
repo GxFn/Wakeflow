@@ -15,10 +15,8 @@ import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import type { WakeflowArtifactWriterStamp } from "../../../kernel/wakeflow-artifact-identity.js";
-import {
-  computeDemandAggregateStateDigest,
-  type DemandAggregateState,
-} from "../model/demand-aggregate-state.js";
+import type { DemandAggregateState } from "../model/demand-aggregate-state-model.js";
+import { computeDemandAggregateStateDigest } from "../model/demand-aggregate-state-wire.js";
 import {
   type DemandEventSourcingAggregate,
   parseDemandEventSourcingAggregate,

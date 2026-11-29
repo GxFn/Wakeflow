@@ -49,10 +49,8 @@ import {
   DEMAND_PUBLICATION_STAGES_ROOT_REF,
   demandFinalPublicationMarkerRef,
 } from "../../../../src/governance/demand/publication/demand-publication-paths.js";
-import {
-  createLedgerAuthorityMemberReference,
-  LedgerAuthorityStore,
-} from "../../../../src/governance/ledger/ledger-authority-store.js";
+import { createLedgerAuthorityMemberReference } from "../../../../src/governance/ledger/ledger-authority-reader.js";
+import { LedgerAuthorityStore } from "../../../../src/governance/ledger/ledger-authority-store.js";
 import { materializeActiveLayout } from "../../../../src/kernel/active-layout.js";
 import { useDisposableDurability } from "../../../support/disposable-durability.js";
 import { DISPOSABLE_ROOT_OPTIONS } from "../../../support/prepared-workspace.js";

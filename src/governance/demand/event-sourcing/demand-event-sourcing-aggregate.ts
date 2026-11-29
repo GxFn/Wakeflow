@@ -5,11 +5,11 @@ import {
 import { parseSha256Digest, type Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
+import type { DemandAggregateState } from "../model/demand-aggregate-state-model.js";
 import {
   computeDemandAggregateStateDigest,
-  type DemandAggregateState,
   parseDemandAggregateState,
-} from "../model/demand-aggregate-state.js";
+} from "../model/demand-aggregate-state-wire.js";
 import { assertSupportedDemandEventSourcingStateModelVersion } from "./demand-event-sourcing-state-version.js";
 import {
   computeDemandEventSourcingStoredEventDigest,

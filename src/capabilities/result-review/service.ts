@@ -38,11 +38,9 @@ import type { AuditedDemandTargetResultHistory } from "../../governance/demand/e
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import type { DemandEventStreamCommit } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
-import {
-  computeDemandAggregateStateDigest,
-  type DemandTargetTaskState,
-  decideTargetResultReviewInDemandAggregateState,
-} from "../../governance/demand/model/demand-aggregate-state.js";
+import type { DemandTargetTaskState } from "../../governance/demand/model/demand-aggregate-state-model.js";
+import { decideTargetResultReviewInDemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-review.js";
+import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
 import { recordManagedCommitEvidence } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
 import { ManagedEvidenceConfiguredSourceRootError } from "../../governance/evidence/managed-evidence-configured-source-root.js";

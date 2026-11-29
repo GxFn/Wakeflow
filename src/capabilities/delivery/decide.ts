@@ -22,9 +22,6 @@ import type { WakeflowWorkspaceHostResourceProfile } from "../../workspace/works
  * 阈值按 ADR-0012 未决数值先作常量，由治理层 `delivery-outcome` 导出并进 status 的 policy 段（§13.94 D7）。
  */
 
-/** ambiguous 静默阈值：超过后 `next` 转给 Controller 并列出 landing-evidence-missing；值在治理层的策略表里。 */
-export { DELIVERY_LANDING_SILENCE_MILLISECONDS };
-
 /**
  * 目标窗口必须加载的技能：宿主差异只在指令文件名，技能路径两宿主一致。
  *

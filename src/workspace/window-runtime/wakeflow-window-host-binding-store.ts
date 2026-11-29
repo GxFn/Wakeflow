@@ -7,10 +7,8 @@ import { PassiveOwnDataError } from "../../foundation/data/passive-own-data.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
-import {
-  createFileAtomically,
-  DurableAtomicFileWriteError,
-} from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import {
   isPrivateDirectory,

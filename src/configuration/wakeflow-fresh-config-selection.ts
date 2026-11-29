@@ -2,6 +2,11 @@ import {
   createWakeflowDurableId,
   type WakeflowDurableId,
 } from "../contracts/identity/wakeflow-durable-id.js";
+import {
+  WAKEFLOW_CONFIG_KIND,
+  WAKEFLOW_CONFIG_SCHEMA_ID,
+  WAKEFLOW_CONFIG_SCHEMA_VERSION,
+} from "../contracts/vocabulary/wakeflow-config-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
@@ -20,9 +25,6 @@ import {
 import {
   computeWakeflowConfigDigest,
   parseWakeflowConfig,
-  WAKEFLOW_CONFIG_KIND,
-  WAKEFLOW_CONFIG_SCHEMA_ID,
-  WAKEFLOW_CONFIG_SCHEMA_VERSION,
   WAKEFLOW_DEFAULT_PRESENTATION_LANGUAGE,
   WakeflowConfigError,
   type WakeflowConfigModel,

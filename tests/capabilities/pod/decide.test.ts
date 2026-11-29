@@ -6,7 +6,6 @@ import {
   deriveCloseRequestBlockers,
   deriveCreateBlockers,
   derivePodId,
-  derivePodState,
   derivePodWindows,
   derivePodWorktrees,
   deriveRelativePathDependencyAdvisory,
@@ -18,6 +17,7 @@ import {
   parseWakeflowConfig,
 } from "../../../src/configuration/wakeflow-config.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { derivePodState } from "../../../src/governance/pod/pod-state.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 

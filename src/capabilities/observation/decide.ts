@@ -1258,5 +1258,3 @@ export function projectionFreshness(
   if (targets.some((target) => target.status === "stale")) return "stale";
   return "current";
 }
-
-export { worktreeDisposalGuidance as disposalGuidance } from "../../governance/pod/worktree-disposal.js";

@@ -72,6 +72,7 @@ import {
   type NextProjection,
 } from "../../kernel/next-projection.js";
 import type { WorktreeCheckoutObservation } from "../../governance/pod/pod-worktree-receipts.js";
+import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
 import {
   readRequirementClaimState,
   supplementAttachTarget,
@@ -113,7 +114,6 @@ import {
   deriveWindowRuntime,
   deriveWorkspaceGates,
   detachedWorkspaceGates,
-  disposalGuidance,
   hostAssetsNeedRepair,
   type NextActionInput,
   nextFromActions,
@@ -1014,7 +1014,7 @@ function podViews(context: SliceContext) {
         receipt: receiptStateView(receipt?.checkout),
         disposal:
           pod.pod.lifecycle === "closing" && present && receipt !== undefined
-            ? disposalGuidance(
+            ? worktreeDisposalGuidance(
                 worktreeLaunch,
                 path.relative(root.absolutePath, receipt.receipt.path) || ".",
                 receipt.receipt.locked,

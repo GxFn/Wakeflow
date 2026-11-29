@@ -8,10 +8,8 @@ import {
   type WakeflowConfigModel,
   type WakeflowConfigPod,
 } from "../../configuration/wakeflow-config.js";
-import {
-  replaceWakeflowConfigAuthority,
-  WakeflowConfigAuthorityReplacementError,
-} from "../../configuration/wakeflow-config-authority-replacement.js";
+import { replaceWakeflowConfigAuthority } from "../../configuration/wakeflow-config-authority-replacement.js";
+import { WakeflowConfigAuthorityReplacementError } from "../../configuration/wakeflow-config-authority-replacement-contract.js";
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-config-document.js";
@@ -62,15 +60,14 @@ import {
   deriveCloseRequestBlockers,
   deriveCreateBlockers,
   derivePodId,
-  derivePodState,
   derivePodWindows,
   derivePodWorktrees,
   deriveRelativePathDependencyAdvisory,
   POD_NEXT_BLOCKERS_MAXIMUM,
   POD_PLAN_FRONTIER,
-  type PodState,
   podMutationNext,
 } from "./decide.js";
+import { derivePodState, type PodState } from "../../governance/pod/pod-state.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 
 /**

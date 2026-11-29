@@ -17,8 +17,8 @@ import { parseDemandAggregateState, targetResultIdInUse } from "./demand-aggrega
 /**
  * Wakeflow Governance / Demand Model / Aggregate Result：结果的两个转移：记录 TargetResult（实现与测试各自的准入）、重发 wake-controller 回调。
  *
- * 从 `demand-aggregate-state.ts` 按关注点分出来的一段（open-items L5，gate-log §13.255）；对外的入口仍是那个
- * 文件，它只转出别处在用的公开名字。
+ * 聚合按关注点分出来的一段（open-items L5，gate-log §13.255）；六个模块的分工与依赖方向写在
+ * `demand-aggregate-state-model.ts`，每个名字从声明它的模块导入。
  */
 
 function callbackSummaryOf(

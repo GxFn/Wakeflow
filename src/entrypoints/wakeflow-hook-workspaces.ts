@@ -8,13 +8,13 @@ import {
 } from "node:fs/promises";
 import nodePath from "node:path";
 
-import { decodeUtf8, encodeUtf8 } from "../foundation/text/utf8.js";
-import type { HostHookObservationInput } from "../kernel/hook-observations.js";
 import {
-  hostRuntimeRootRef,
   WAKEFLOW_CONFIG_KIND,
   WAKEFLOW_CONFIG_SCHEMA_VERSION,
-} from "../kernel/layout.js";
+} from "../contracts/vocabulary/wakeflow-config-identity.js";
+import { decodeUtf8, encodeUtf8 } from "../foundation/text/utf8.js";
+import type { HostHookObservationInput } from "../kernel/hook-observations.js";
+import { hostRuntimeRootRef } from "../kernel/layout.js";
 
 /**
  * Wakeflow Entrypoint / Hook Workspaces：hook 进程怎样从一个会话找到它所属的工作区（gate-log §13.97 D2）。

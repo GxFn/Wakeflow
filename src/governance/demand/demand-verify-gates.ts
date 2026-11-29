@@ -27,7 +27,7 @@ import { inspectLedgerAuthorityLayout } from "../ledger/ledger-authority-layout.
 import { readDemandAcceptanceCoverage } from "./demand-acceptance-coverage.js";
 import { DemandEventSourcingRepository } from "./event-sourcing/demand-event-sourcing-repository.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "./event-sourcing/demand-event-sourcing-root-authority.js";
-import type { DemandAggregateState } from "./model/demand-aggregate-state.js";
+import type { DemandAggregateState } from "./model/demand-aggregate-state-model.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 
 /**

@@ -21,7 +21,7 @@ import {
 } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import type { DemandEventStreamCommit } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
-import type { DemandManagedEvidenceSummary } from "../../governance/demand/model/demand-aggregate-state.js";
+import type { DemandManagedEvidenceSummary } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import type { ManagedEvidenceCapturePlan } from "../../governance/evidence/managed-evidence-capture-plan.js";
 import {
   ManagedEvidenceCapturePlanningService,

@@ -1,7 +1,7 @@
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { parseLedgerAuthorityMemberReference } from "../../../src/governance/ledger/ledger-authority-store.js";
+import { parseLedgerAuthorityMemberReference } from "../../../src/governance/ledger/ledger-authority-reader.js";
 import { createTaskPackage } from "../../../src/governance/tasking/task-package.js";
 
 /** Tasking 与 Demand Event Sourcing 聚焦测试共享的一份固定、无文件副作用合同。 */

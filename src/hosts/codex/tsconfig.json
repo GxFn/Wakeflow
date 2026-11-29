@@ -5,18 +5,6 @@
     "outDir": "../../../.build/src/hosts/codex",
     "tsBuildInfoFile": "../../../.build/cache/hosts-codex.tsbuildinfo"
   },
-  "files": [
-    "codex-window-launch-instructions.ts",
-    "codex-agent-text-profile.ts",
-    "codex-hook-fragment.ts",
-    "codex-hook-observation.ts",
-    "codex-host-data.ts",
-    "codex-host.ts",
-    "codex-maintenance-capability.ts",
-    "codex-process-launch-profile.ts",
-    "codex-window-host-identity-profile.ts",
-    "codex-window-transport-port.ts",
-    "wakeflow-workspace-host-resource-profile.ts"
-  ],
+  "include": ["*.ts"],
   "references": [{ "path": "../../tsconfig.runtime.json" }]
 }

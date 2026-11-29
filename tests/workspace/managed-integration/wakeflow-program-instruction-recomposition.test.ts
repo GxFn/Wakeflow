@@ -35,8 +35,8 @@ import {
 import { recomposeWakeflowManagedTextEnvelope } from "../../../src/workspace/managed-integration/wakeflow-managed-text-envelope.js";
 import { createWakeflowProgramInstructionBodyAuthority } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-body-authority.js";
 import type { WakeflowProgramInstructionInspectionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-inspection.js";
+import type { WakeflowProgramInstructionRecompositionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-recomposition.js";
 import { recomposeWakeflowProgramInstruction } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-recomposition.js";
-import type { WakeflowProgramInstructionRecompositionErrorReason } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-recomposition-contract.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../../../src/workspace/wakeflow-workspace-static-resource-matrix.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";

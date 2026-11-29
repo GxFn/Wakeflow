@@ -18,12 +18,12 @@ import {
 } from "../../../foundation/filesystem/portable-resource-path.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
-import {
-  type LedgerAuthorityMemberReference,
-  type LedgerAuthorityStore,
-  type LoadedLedgerAuthorityRecord,
-  parseLedgerAuthorityMemberReference,
-} from "../../ledger/ledger-authority-store.js";
+import { parseLedgerAuthorityMemberReference } from "../../ledger/ledger-authority-reader.js";
+import type { LedgerAuthorityStore } from "../../ledger/ledger-authority-store.js";
+import type {
+  LedgerAuthorityMemberReference,
+  LoadedLedgerAuthorityRecord,
+} from "../../ledger/ledger-authority-store-contract.js";
 import {
   computeDemandIdentityDigest,
   type DemandIdentity,

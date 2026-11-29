@@ -22,11 +22,11 @@ import {
 } from "../../kernel/layout.js";
 import { openDemandOperationRoot } from "./demand-operation-authority-context.js";
 import { DEMAND_IDENTITY_MAXIMUM_BYTES } from "./event-sourcing/demand-event-sourcing-root-authority.js";
+import { DemandFileEventStore } from "./event-sourcing/demand-file-event-store.js";
 import {
   DEMAND_FILE_EVENT_STORE_FILE_MODE,
-  DemandFileEventStore,
   DemandFileEventStoreError,
-} from "./event-sourcing/demand-file-event-store.js";
+} from "./event-sourcing/demand-file-event-store-contract.js";
 import {
   DemandStageDirectoryError,
   DemandStageResidueError,

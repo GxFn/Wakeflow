@@ -22,8 +22,6 @@ import type { PodState } from "../../governance/pod/pod-state.js";
 const WAKEFLOW_PRIMARY_POD_RESERVED_NAME = "main" as const;
 const WAKEFLOW_WORKTREE_NAME_PREFIX = "wakeflow-" as const;
 
-export { derivePodState, type PodState } from "../../governance/pod/pod-state.js";
-
 /** `podId` 由程序与客户端幂等键派生：同键重放同一 pod，不同键从不复用标识。 */
 export function derivePodId(programId: string, idempotencyKey: string): WakeflowDurableId<"pod"> {
   return deriveDurableId("pod", "create-pod", programId, idempotencyKey);

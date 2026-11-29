@@ -4,11 +4,13 @@ import { type Fail, failWith, ModuleError } from "../../foundation/error/module-
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import {
   createFileAtomically,
+  replaceFileAtomically,
+} from "../../foundation/filesystem/durable-atomic-file-write.js";
+import {
   type DurableAtomicFileReplaceResult,
   DurableAtomicFileWriteError,
   type DurableAtomicFileWriteResult,
-  replaceFileAtomically,
-} from "../../foundation/filesystem/durable-atomic-file-write.js";
+} from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   ExactRegularFileUnlinkError,
   type ExactRegularFileUnlinkReceipt,

@@ -6,14 +6,14 @@ import {
   parsePlainRecord,
 } from "../data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../error/module-error.js";
-import { joinDirectoryTreeCandidatePath } from "../filesystem/directory-tree-candidate-plan.js";
 import {
   type DirectoryTreeCandidatePlan,
   type DirectoryTreeCandidatePlanFile,
   DurableDirectoryTreeCandidateError,
+  joinDirectoryTreeCandidatePath,
   parseDirectoryTreeCandidatePlan,
   planDirectoryTreeCandidateFromFileDescriptors,
-} from "../filesystem/durable-directory-tree-candidate.js";
+} from "../filesystem/directory-tree-candidate-plan.js";
 import {
   type PortableResourcePath,
   PortableResourcePathError,

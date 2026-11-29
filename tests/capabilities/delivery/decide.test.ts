@@ -2,7 +2,6 @@ import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  DELIVERY_LANDING_SILENCE_MILLISECONDS,
   DELIVERY_REQUIRED_SKILLS,
   type DispositionInput,
   deriveClaimBlocker,
@@ -14,6 +13,7 @@ import {
   landingSilenceExceeded,
   prepareDependsOnRearm,
 } from "../../../src/capabilities/delivery/decide.js";
+import { DELIVERY_LANDING_SILENCE_MILLISECONDS } from "../../../src/governance/delivery/delivery-outcome.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { CLAUDE_CODE_HOST } from "../../../src/hosts/claude-code/claude-code-host.js";

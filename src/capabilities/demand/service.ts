@@ -29,7 +29,7 @@ import { createLedgerAuthorityMemberReference } from "../../governance/ledger/le
 import {
   LedgerAuthorityStoreError,
   type LoadedLedgerAuthorityRecord,
-} from "../../governance/ledger/ledger-authority-store.js";
+} from "../../governance/ledger/ledger-authority-store-contract.js";
 import type { RequirementRecord } from "../../governance/ledger/ledger-authority-record.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import type { EffectOf, PublicationPlan } from "../../kernel/publication-transaction.js";
@@ -43,9 +43,9 @@ import {
   nextAfterMutation,
   now,
   openSliceContext,
-  signalOptions,
   type DemandSliceContext,
 } from "./context.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { retireDemandRoot } from "./archive.js";
 import { WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, type DemandCreationRequest } from "./contract.js";
 import { deriveCreationBlockers, deriveDemandCreationIds } from "./decide.js";

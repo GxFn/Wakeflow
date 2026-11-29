@@ -28,10 +28,8 @@ import {
 import type { CommandExecution } from "../../kernel/command-shell.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
-import {
-  LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
-} from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { NO_NEXT, nextAt, type NextProjection } from "../../kernel/next-projection.js";
 import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
@@ -61,8 +59,6 @@ export interface DemandSliceContext {
   readonly writer: Readonly<WakeflowArtifactWriterStamp> | null;
   readonly holder: { handle: DemandHandle | null };
 }
-
-export { signalOptions };
 
 export function now(context: DemandSliceContext): UtcInstant {
   try {

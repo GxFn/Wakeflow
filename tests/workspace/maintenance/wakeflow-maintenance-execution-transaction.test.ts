@@ -41,10 +41,8 @@ import {
   parseWakeflowMaintenanceOperationId,
   type WakeflowMaintenanceOperationId,
 } from "../../../src/workspace/maintenance/wakeflow-maintenance-operation-id.js";
-import {
-  previewWakeflowStaticMaterialization,
-  type WakeflowStaticMaterializationPreview,
-} from "../../../src/workspace/maintenance/wakeflow-static-materialization-preview.js";
+import { previewWakeflowStaticMaterialization } from "../../../src/workspace/maintenance/wakeflow-static-materialization-preview.js";
+import type { WakeflowStaticMaterializationPreview } from "../../../src/workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import { executeWakeflowStaticMaterializationStep } from "../../../src/workspace/maintenance/wakeflow-static-materialization-step-executor.js";
 import { inspectWakeflowWorkspaceCoreLayout } from "../../../src/workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";

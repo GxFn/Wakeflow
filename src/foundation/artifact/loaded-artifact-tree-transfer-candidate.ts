@@ -1,15 +1,17 @@
 import { type Fail, failWith, ModuleError } from "../error/module-error.js";
-import { joinDirectoryTreeCandidatePath } from "../filesystem/directory-tree-candidate-plan.js";
+import {
+  type DirectoryTreeCandidateResult,
+  DurableDirectoryTreeCandidateError,
+  joinDirectoryTreeCandidatePath,
+} from "../filesystem/directory-tree-candidate-plan.js";
 import {
   createDirectoryAtomically,
   DurableDirectoryMaterializationError,
 } from "../filesystem/durable-directory-materialization.js";
 import {
-  type DirectoryTreeCandidateResult,
-  DurableDirectoryTreeCandidateError,
   inspectDirectoryTreeCandidate,
   inspectDirectoryTreeCandidateProgress,
-} from "../filesystem/durable-directory-tree-candidate.js";
+} from "../filesystem/directory-tree-candidate-inspection.js";
 import {
   copyFileToCandidateDurably,
   DurableFileCopyCandidateError,

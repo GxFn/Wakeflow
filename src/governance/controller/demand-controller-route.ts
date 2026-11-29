@@ -10,7 +10,7 @@ import type { RootedDirectory } from "../../foundation/filesystem/rooted-directo
 import { deriveNextProjection, type NextProjection } from "../../kernel/next-projection.js";
 import { DELIVERY_REARM_LIMIT } from "../delivery/delivery-rearm.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
-import type { DemandTargetTaskState } from "../demand/model/demand-aggregate-state.js";
+import type { DemandTargetTaskState } from "../demand/model/demand-aggregate-state-model.js";
 import {
   buildDemandPostAcceptanceRoute,
   type DemandPostAcceptanceNextStage,

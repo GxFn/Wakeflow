@@ -1,10 +1,10 @@
 import type { Sha256Digest } from "../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../foundation/error/module-error.js";
+import { createFileAtomically } from "../foundation/filesystem/durable-atomic-file-write.js";
 import {
-  createFileAtomically,
   DurableAtomicFileWriteError,
   type DurableAtomicFileWriteResult,
-} from "../foundation/filesystem/durable-atomic-file-write.js";
+} from "../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../foundation/filesystem/file-node-snapshot.js";
 import type { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError, throwIfAborted } from "../foundation/node/abort-signal.js";

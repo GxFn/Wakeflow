@@ -8,13 +8,13 @@ import {
   currentTestTargetsOf,
   type DemandPendingTestRetest,
   type DemandTargetTaskState,
-} from "./model/demand-aggregate-state.js";
+} from "./model/demand-aggregate-state-model.js";
 import {
   type DemandTestingDecision,
   TEST_ENVIRONMENT_AUTHORITY_ROLE,
 } from "./model/demand-authority.js";
 import type { DemandType } from "./model/demand-identity.js";
-import type { LedgerAuthorityMemberReference } from "../ledger/ledger-authority-store.js";
+import type { LedgerAuthorityMemberReference } from "../ledger/ledger-authority-store-contract.js";
 import type {
   DemandResultReviewSnapshot,
   DemandResultReviewTarget,

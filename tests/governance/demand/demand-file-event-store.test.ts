@@ -34,10 +34,8 @@ import {
   renderDemandEventStreamCommit,
 } from "../../../src/governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { DemandFileEventSnapshotStore } from "../../../src/governance/demand/event-sourcing/demand-file-event-snapshot-store.js";
-import {
-  DemandFileEventStore,
-  DemandFileEventStoreError,
-} from "../../../src/governance/demand/event-sourcing/demand-file-event-store.js";
+import { DemandFileEventStore } from "../../../src/governance/demand/event-sourcing/demand-file-event-store.js";
+import { DemandFileEventStoreError } from "../../../src/governance/demand/event-sourcing/demand-file-event-store-contract.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();

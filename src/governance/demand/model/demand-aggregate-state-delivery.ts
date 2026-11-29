@@ -32,8 +32,8 @@ import { parseDemandAggregateState, TEST_ATTEMPT_LIMIT } from "./demand-aggregat
 /**
  * Wakeflow Governance / Demand Model / Aggregate Delivery：投递的三个转移：准备（含返工、产品缺陷修复与测试尝试的各自前提）、记录结局、rearm。
  *
- * 从 `demand-aggregate-state.ts` 按关注点分出来的一段（open-items L5，gate-log §13.255）；对外的入口仍是那个
- * 文件，它只转出别处在用的公开名字。
+ * 聚合按关注点分出来的一段（open-items L5，gate-log §13.255）；六个模块的分工与依赖方向写在
+ * `demand-aggregate-state-model.ts`，每个名字从声明它的模块导入。
  */
 
 type DeliveryBearingTargetTaskState = Exclude<

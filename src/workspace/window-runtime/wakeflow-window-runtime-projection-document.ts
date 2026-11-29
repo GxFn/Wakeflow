@@ -6,9 +6,9 @@ import {
 } from "../../foundation/filesystem/deterministic-json-file.js";
 import {
   createFileAtomically,
-  DurableAtomicFileWriteError,
   replaceFileAtomically,
 } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import {

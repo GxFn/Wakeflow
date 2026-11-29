@@ -18,7 +18,7 @@ import {
   type DemandEventStreamCommit,
   prepareDemandEventStreamCommit,
 } from "./demand-event-stream-commit.js";
-import { DemandFileEventStoreError } from "./demand-file-event-store.js";
+import { DemandFileEventStoreError } from "./demand-file-event-store-contract.js";
 
 /**
  * Wakeflow Governance / Demand Event Sourcing：标准命令执行管线。

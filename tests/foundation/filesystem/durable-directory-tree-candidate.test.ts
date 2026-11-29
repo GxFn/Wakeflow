@@ -13,15 +13,19 @@ import { open as openFileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
+import {
+  inspectDirectoryTreeCandidate,
+  inspectDirectoryTreeCandidateProgress,
+} from "../../../src/foundation/filesystem/directory-tree-candidate-inspection.js";
 import type { DurableDirectoryTreeCandidateErrorReason } from "../../../src/foundation/filesystem/directory-tree-candidate-plan.js";
+import {
+  DurableDirectoryTreeCandidateError,
+  parseDirectoryTreeCandidatePlan,
+  planDirectoryTreeCandidate,
+} from "../../../src/foundation/filesystem/directory-tree-candidate-plan.js";
 import { createDirectoryAtomically } from "../../../src/foundation/filesystem/durable-directory-materialization.js";
 import {
   createDirectoryTreeCandidateDurably,
-  DurableDirectoryTreeCandidateError,
-  inspectDirectoryTreeCandidate,
-  inspectDirectoryTreeCandidateProgress,
-  parseDirectoryTreeCandidatePlan,
-  planDirectoryTreeCandidate,
   settleDirectoryTreeCandidateDurably,
 } from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
 import { publishDirectoryTreeCandidateDurably } from "../../../src/foundation/filesystem/durable-directory-tree-publication.js";

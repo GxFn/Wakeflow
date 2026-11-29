@@ -71,8 +71,8 @@ import { parseRequirementLineageReference } from "../../ledger/requirement-linea
 /**
  * Wakeflow Governance / Demand Model / Aggregate Wire：聚合状态的准入：wire Schema 校验之后逐字段归一——每个目标按阶段要带的事实、补充包与续接、整份状态的摘要。标识与摘要由同一次 Schema 运行证明，生成类型已带品牌，这里不再重解析（open-items L22）。别的模块只经 `parseDemandAggregateState` 拿到状态。
  *
- * 从 `demand-aggregate-state.ts` 按关注点分出来的一段（open-items L5，gate-log §13.255）；对外的入口仍是那个
- * 文件，它只转出别处在用的公开名字。
+ * 聚合按关注点分出来的一段（open-items L5，gate-log §13.255）；六个模块的分工与依赖方向写在
+ * `demand-aggregate-state-model.ts`，每个名字从声明它的模块导入。
  */
 
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA, [

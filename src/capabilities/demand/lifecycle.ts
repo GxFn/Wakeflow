@@ -82,10 +82,10 @@ import {
   openDemandHandle,
   openSliceContext,
   releaseDemandHandle,
-  signalOptions,
   type DemandHandle,
   type DemandSliceContext,
 } from "./context.js";
+import { signalOptions } from "../../foundation/node/abort-signal.js";
 import {
   WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
   type DemandCancellationRequest,
@@ -95,7 +95,6 @@ import {
 import {
   cancellationReasonBlockers,
   computePayloadTreeDigest,
-  demandWindowIds,
   deriveCancellationWithdrawalReason,
   deriveContinueBlockers,
   deriveDecisionBlockers,
@@ -105,6 +104,7 @@ import {
   pendingReviewTargets,
   textPrivacyBlockers,
 } from "./decide.js";
+import { demandWindowIds } from "../../governance/demand/demand-verify-gates.js";
 import {
   deleteLifecycleJournal,
   type LifecycleJournalEntry,
@@ -112,7 +112,10 @@ import {
   writeLifecycleJournal,
 } from "./lifecycle-journal.js";
 import { activeDemandOnPod, loadPackage } from "./service.js";
-import { evaluateVerifyGates, type VerifyReport } from "./verify.js";
+import {
+  evaluateVerifyGates,
+  type VerifyReport,
+} from "../../governance/demand/demand-verify-gates.js";
 
 /**
  * Wakeflow Capabilities / Demand：完成即归档、取消、续接与记录决定（ADR-0012 D3、D5）。

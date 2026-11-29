@@ -5,10 +5,8 @@ import {
 } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import {
-  createFileAtomically,
-  DurableAtomicFileWriteError,
-} from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   DurableDirectoryMaterializationError,
   materializeDirectoryPath,

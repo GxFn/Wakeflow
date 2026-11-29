@@ -12,9 +12,9 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import {
   createFileAtomically,
-  DurableAtomicFileWriteError,
   replaceFileAtomically,
 } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   DurableDirectoryMaterializationError,
   materializeDirectoryPath,
@@ -41,10 +41,8 @@ import {
 import {
   DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE,
   DEMAND_FILE_EVENT_STORE_FILE_MODE,
-} from "./event-sourcing/demand-file-event-store.js";
+} from "./event-sourcing/demand-file-event-store-contract.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
-
-export type { DemandPermitPromptKind } from "./event-sourcing/demand-event-sourcing-paths.js";
 
 export type DeliveryPermitPromptDisposition = "created" | "unchanged" | "replaced";
 

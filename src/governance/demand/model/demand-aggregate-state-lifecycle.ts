@@ -20,8 +20,8 @@ import {
 /**
  * Wakeflow Governance / Demand Model / Aggregate Lifecycle：Demand 自己的转移：升级与决定、续接、受管证据、规划目标任务（含替代谱系）、取消与完成。
  *
- * 从 `demand-aggregate-state.ts` 按关注点分出来的一段（open-items L5，gate-log §13.255）；对外的入口仍是那个
- * 文件，它只转出别处在用的公开名字。
+ * 聚合按关注点分出来的一段（open-items L5，gate-log §13.255）；六个模块的分工与依赖方向写在
+ * `demand-aggregate-state-model.ts`，每个名字从声明它的模块导入。
  */
 
 export interface DemandEscalationSource {

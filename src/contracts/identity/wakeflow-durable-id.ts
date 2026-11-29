@@ -7,10 +7,12 @@ import {
   type UuidV4,
   UuidV4Error,
 } from "../../foundation/identity/uuid-v4.js";
+// biome-ignore-start lint/style/noExportedImports: 手写 src 里唯一的转出口——生成的标识种类表只经本模块对外（没有别的模块读那份生成文件，foundation 也不得读 contracts/generated/identity），本模块不另存第二份清单。
 import {
   WAKEFLOW_DURABLE_ID_KINDS,
   type WakeflowDurableIdKind,
 } from "../generated/identity/wakeflow-durable-id-kind.generated.js";
+// biome-ignore-end lint/style/noExportedImports: 转出口的范围到此。
 
 /**
  * Wakeflow Contracts / Identity：应用级持久类型化身份。
@@ -24,8 +26,8 @@ import {
  * 只有在拥有真实 producer、consumer 和持久字段时才进入本合同。
  */
 
+/** 对外转交 Schema 派生词汇（理由在上面的导入处）。 */
 export type { WakeflowDurableIdKind };
-/** 对外转交 Schema 派生词汇；本模块不保存第二份类别清单。 */
 export { WAKEFLOW_DURABLE_ID_KINDS };
 
 const WAKEFLOW_DURABLE_ID_KIND_SET: ReadonlySet<string> = new Set(WAKEFLOW_DURABLE_ID_KINDS);

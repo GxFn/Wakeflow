@@ -5,7 +5,7 @@ import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
-import type { DemandAggregateState } from "../../governance/demand/model/demand-aggregate-state.js";
+import type { DemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../../governance/tasking/task-package-projection-paths.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
@@ -179,11 +179,6 @@ export function pendingReviewTargets(state: Readonly<DemandAggregateState>): rea
       .map((target) => target.targetTaskId),
   );
 }
-
-export {
-  demandWindowIds,
-  type VerifyGateOutcome,
-} from "../../governance/demand/demand-verify-gates.js";
 
 import type { VerifyGateOutcome } from "../../governance/demand/demand-verify-gates.js";
 

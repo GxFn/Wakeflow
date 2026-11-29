@@ -7,9 +7,9 @@ import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/pas
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   createFileAtomically,
-  DurableAtomicFileWriteError,
   replaceFileAtomically,
 } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   DurableDirectoryMaterializationError,
   materializeDirectoryPath,

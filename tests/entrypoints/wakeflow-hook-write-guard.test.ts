@@ -436,7 +436,9 @@ test("拒绝决定是宿主认的那一行 JSON：PreToolUse、deny 与一段不
   ok(WAKEFLOW_WRITE_GUARD_DENIAL_REASON.includes("Do not retry through another tool"));
 });
 
-test("两个 hook 模块守观察器的闭包规则（D1）：只引用 node:fs、node:fs/promises、node:path、foundation、kernel 与彼此；只有写守卫写 stdout", () => {
+// 词汇层（`contracts/vocabulary`，没有依赖的常量）在内核之下，`kernel/layout` 本来就引用它；配置身份三元组
+// 放在那里正是为了这两个不加载校验器的读者（1.4.5 主题 D 批 1：内核不再替它转出，读者直接从词汇层取）。
+test("两个 hook 模块守观察器的闭包规则（D1）：只引用 node:fs、node:fs/promises、node:path、foundation、contracts 的词汇、kernel 与彼此；只有写守卫写 stdout", () => {
   const read = (name: string) =>
     readFileSync(fileURLToPath(import.meta.resolve(`../../src/entrypoints/${name}`)), "utf8");
   const specifiersOf = (source: string) =>
@@ -456,6 +458,7 @@ test("两个 hook 模块守观察器的闭包规则（D1）：只引用 node:fs�
       ok(
         ["node:fs", "node:fs/promises", "node:path"].includes(specifier) ||
           specifier.startsWith("../foundation/") ||
+          specifier.startsWith("../contracts/vocabulary/") ||
           specifier.startsWith("../kernel/") ||
           (siblings as readonly string[]).includes(specifier),
         `${name}: unexpected import ${specifier}`,

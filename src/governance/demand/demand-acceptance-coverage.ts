@@ -11,7 +11,7 @@ import { ledgerAuthorityMemberRef } from "../ledger/ledger-authority-paths.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
 import { DemandEventSourcingRepository } from "./event-sourcing/demand-event-sourcing-repository.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "./event-sourcing/demand-event-sourcing-root-authority.js";
-import { currentTestTargetsOf } from "./model/demand-aggregate-state.js";
+import { currentTestTargetsOf } from "./model/demand-aggregate-state-model.js";
 
 const MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024);
 

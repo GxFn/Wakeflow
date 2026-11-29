@@ -15,7 +15,10 @@ import type {
   DemandEventStreamRevision,
 } from "../../contracts/identity/demand-event-stream-position.js";
 import { readAllDemandFileEventCommits } from "./event-sourcing/demand-file-event-store-reader.js";
-import type { DemandLifecycle, DemandTargetTaskState } from "./model/demand-aggregate-state.js";
+import type {
+  DemandLifecycle,
+  DemandTargetTaskState,
+} from "./model/demand-aggregate-state-model.js";
 import type { TargetResult } from "../result/target-result.js";
 import type { TargetResultOutcome } from "../result/target-result-report-contract.js";
 import type { TaskPackage } from "../tasking/task-package.js";

@@ -675,14 +675,3 @@ export class DemandFileEventStore {
     }
   }
 }
-
-export {
-  DEMAND_FILE_EVENT_STORE_DIRECTORY_MODE,
-  DEMAND_FILE_EVENT_STORE_FILE_MODE,
-  DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS,
-  type DemandFileEventStoreAppendReceipt,
-  type DemandFileEventStoreCandidateRecoveryReceipt,
-  DemandFileEventStoreError,
-  type DemandFileEventStoreReadResult,
-  type DemandFileEventStoreTailReadResult,
-} from "./demand-file-event-store-contract.js";

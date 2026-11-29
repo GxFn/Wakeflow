@@ -1,8 +1,13 @@
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   createFileAtomically,
-  DurableAtomicFileWriteError,
   replaceFileAtomically,
 } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import type {
+  DurableAtomicFileReplaceResult,
+  DurableAtomicFileWriteResult,
+} from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import type { StableFileSource } from "../../foundation/filesystem/stable-file-read.js";
@@ -10,20 +15,13 @@ import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abo
 import { requireCurrentUserId } from "../../foundation/node/current-user.js";
 import {
   inspectWakeflowSupportMemory,
+  type ParsedWakeflowSupportMemoryInspectionRequest,
   WAKEFLOW_SUPPORT_MEMORY_FILE_MODE,
   type WakeflowSupportMemoryInspection,
   WakeflowSupportMemoryInspectionError,
+  type WakeflowSupportMemoryInspectionRequest,
+  wakeflowSupportMemoryRequestModel,
 } from "./wakeflow-support-memory-inspection.js";
-import {
-  failWakeflowSupportMemoryPublication as fail,
-  type WakeflowSupportMemoryPublicationEffect,
-  WakeflowSupportMemoryPublicationError,
-  type WakeflowSupportMemoryPublicationOptions,
-  type WakeflowSupportMemoryPublicationReceipt,
-  type WakeflowSupportMemoryPublicationRequest,
-  wakeflowSupportMemoryInspectionRequest,
-  wakeflowSupportMemoryPublicationRequestModel,
-} from "./wakeflow-support-memory-publication-contract.js";
 
 type SupportMemoryRequest = ReturnType<typeof wakeflowSupportMemoryPublicationRequestModel>;
 
@@ -33,7 +31,69 @@ type SupportMemoryRequest = ReturnType<typeof wakeflowSupportMemoryPublicationRe
  * 整文件没有 outside merge；稳定 source 与 desired bytes 已由 inspection 闭合，因此
  * 单文件原子 create/replace 本身就是并发提交边界。提交后重新执行完整 inspection，
  * 验证节点、摘要、Config/Catalog authority 与 whole-file transition 全部收敛。
+ *
+ * 请求、选项、回执和错误合同在本模块开头。
  */
+
+export type WakeflowSupportMemoryPublicationRequest = Omit<
+  WakeflowSupportMemoryInspectionRequest,
+  "signal"
+>;
+
+export interface WakeflowSupportMemoryPublicationOptions {
+  readonly signal?: AbortSignal;
+}
+
+export type WakeflowSupportMemoryPublicationEffect =
+  | Readonly<DurableAtomicFileWriteResult<"created">>
+  | Readonly<DurableAtomicFileReplaceResult>;
+
+export interface WakeflowSupportMemoryPublicationReceipt {
+  readonly disposition: "current" | "created" | "replaced";
+  readonly effect: Readonly<WakeflowSupportMemoryPublicationEffect> | null;
+  readonly inspection: Readonly<WakeflowSupportMemoryInspection>;
+}
+
+export type WakeflowSupportMemoryPublicationErrorReason =
+  | "input"
+  | "source-invalid"
+  | "capacity"
+  | "conflict"
+  | "recovery-required"
+  | "effect-failure"
+  | "commit-uncertain";
+
+/** Support memory 发布与恢复失败的稳定、脱敏错误。 */
+class WakeflowSupportMemoryPublicationError extends ModuleError<WakeflowSupportMemoryPublicationErrorReason> {
+  static override readonly code = "wakeflow-support-memory-publication";
+}
+
+const fail: Fail<WakeflowSupportMemoryPublicationErrorReason> = failWith(
+  WakeflowSupportMemoryPublicationError,
+);
+
+/** 已类型化的发布请求换成执行用的形状；program 一致性与 surface 检查的失败原样穿出。 */
+function wakeflowSupportMemoryPublicationRequestModel(
+  value: WakeflowSupportMemoryPublicationRequest,
+): Readonly<ParsedWakeflowSupportMemoryInspectionRequest> {
+  return wakeflowSupportMemoryRequestModel(value, undefined);
+}
+
+function wakeflowSupportMemoryInspectionRequest(
+  request: Readonly<ParsedWakeflowSupportMemoryInspectionRequest>,
+  signal: AbortSignal | undefined,
+): WakeflowSupportMemoryInspectionRequest {
+  return Object.freeze({
+    currentConfig: request.currentConfig,
+    expectedCurrentConfigDigest: request.currentConfigDigest,
+    desiredConfig: request.desiredConfig,
+    expectedDesiredConfigDigest: request.desiredConfigDigest,
+    profile: request.profile,
+    expectedCatalogDigest: request.catalog.catalogDigest,
+    surfaceId: request.surfaceId,
+    ...(signal === undefined ? {} : { signal }),
+  });
+}
 
 async function inspectCurrent(
   workspaceRoot: RootedDirectory,
@@ -195,9 +255,3 @@ export async function publishWakeflowSupportMemory(
     inspection: after,
   });
 }
-
-export type {
-  WakeflowSupportMemoryPublicationOptions,
-  WakeflowSupportMemoryPublicationReceipt,
-  WakeflowSupportMemoryPublicationRequest,
-} from "./wakeflow-support-memory-publication-contract.js";

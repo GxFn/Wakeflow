@@ -44,12 +44,7 @@ import { createRuntimeJsonSchemaValidator } from "../foundation/schema/runtime-j
  * 写入和比较并交换仍属于后续 Config 职责所有者。
  */
 
-// 配置身份三元组归词汇层所有（两个不加载校验器的轻读者也要认它），这里只转发。
-export {
-  WAKEFLOW_CONFIG_KIND,
-  WAKEFLOW_CONFIG_SCHEMA_ID,
-  WAKEFLOW_CONFIG_SCHEMA_VERSION,
-} from "../contracts/vocabulary/wakeflow-config-identity.js";
+// 配置身份三元组归词汇层所有（两个不加载校验器的轻读者也要认它）。
 import {
   WAKEFLOW_CONFIG_KIND,
   WAKEFLOW_CONFIG_SCHEMA_VERSION,

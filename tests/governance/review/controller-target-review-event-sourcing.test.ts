@@ -25,7 +25,7 @@ import {
   prepareDemandEventStreamCommit,
 } from "../../../src/governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { DemandFileEventStore } from "../../../src/governance/demand/event-sourcing/demand-file-event-store.js";
-import { decideTargetResultReviewInDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state.js";
+import { decideTargetResultReviewInDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-review.js";
 import { readDemandResultReviewSnapshot } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {

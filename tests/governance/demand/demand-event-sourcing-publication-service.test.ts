@@ -55,10 +55,8 @@ import {
   demandPublicationStageRef,
   demandStagePublicationMarkerRef,
 } from "../../../src/governance/demand/publication/demand-publication-paths.js";
-import {
-  createLedgerAuthorityMemberReference,
-  LedgerAuthorityStore,
-} from "../../../src/governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";
+import { createLedgerAuthorityMemberReference } from "../../../src/governance/ledger/ledger-authority-reader.js";
 import { materializeActiveLayout } from "../../../src/kernel/active-layout.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import {

@@ -40,12 +40,12 @@ import {
 } from "../../../src/governance/demand/demand-verify-gates.js";
 import { executeDemandEventSourcingCommand } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import { completeDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-lifecycle.js";
+import type { DemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-model.js";
 import {
-  completeDemandAggregateState,
   computeDemandAggregateStateDigest,
   createInitialDemandAggregateState,
-  type DemandAggregateState,
-} from "../../../src/governance/demand/model/demand-aggregate-state.js";
+} from "../../../src/governance/demand/model/demand-aggregate-state-wire.js";
 import { requirementLineageRecordRef } from "../../../src/governance/ledger/requirement-lineage.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";

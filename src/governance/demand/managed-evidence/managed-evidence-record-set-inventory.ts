@@ -4,11 +4,13 @@ import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-dur
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import {
-  type DirectoryTreeCandidateProgress,
-  DurableDirectoryTreeCandidateError,
   inspectDirectoryTreeCandidate,
   inspectDirectoryTreeCandidateProgress,
-} from "../../../foundation/filesystem/durable-directory-tree-candidate.js";
+} from "../../../foundation/filesystem/directory-tree-candidate-inspection.js";
+import {
+  type DirectoryTreeCandidateProgress,
+  DurableDirectoryTreeCandidateError,
+} from "../../../foundation/filesystem/directory-tree-candidate-plan.js";
 import {
   type FileNodeSnapshot,
   sameFileNodeSnapshot,

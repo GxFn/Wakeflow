@@ -10,11 +10,13 @@ import {
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import {
-  computeDemandAggregateStateDigest,
   currentTestTargetsOf,
   type DemandAggregateState,
+} from "../../../src/governance/demand/model/demand-aggregate-state-model.js";
+import {
+  computeDemandAggregateStateDigest,
   parseDemandAggregateState,
-} from "../../../src/governance/demand/model/demand-aggregate-state.js";
+} from "../../../src/governance/demand/model/demand-aggregate-state-wire.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {

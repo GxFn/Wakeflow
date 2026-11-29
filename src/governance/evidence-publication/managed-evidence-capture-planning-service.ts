@@ -44,7 +44,7 @@ import {
   openDemandOperationAuthorityContext,
 } from "../demand/demand-operation-authority-context.js";
 import { loadDemandEventSourcingRootAuthority } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
-import type { DemandManagedEvidenceSummary } from "../demand/model/demand-aggregate-state.js";
+import type { DemandManagedEvidenceSummary } from "../demand/model/demand-aggregate-state-model.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
 import {
   createManagedEvidenceCapturePlan,

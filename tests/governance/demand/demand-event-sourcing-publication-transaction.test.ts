@@ -14,7 +14,7 @@ import {
   parseDemandEventSourcingPublicationTransactionDocument,
   renderDemandEventSourcingPublicationTransaction,
 } from "../../../src/governance/demand/publication/demand-event-sourcing-publication-transaction.js";
-import { parseLedgerAuthorityMemberReference } from "../../../src/governance/ledger/ledger-authority-store.js";
+import { parseLedgerAuthorityMemberReference } from "../../../src/governance/ledger/ledger-authority-reader.js";
 
 const PROGRAM_ID = parseWakeflowDurableIdOfKind(
   "program_11111111-1111-4111-8111-111111111111",

@@ -24,10 +24,10 @@ import {
 } from "../../../src/foundation/filesystem/durable-atomic-file-stage-address.js";
 import {
   createFileAtomically,
-  DurableAtomicFileWriteError,
   replaceFileAtomically,
 } from "../../../src/foundation/filesystem/durable-atomic-file-write.js";
 import type { DurableAtomicFileWriteErrorReason } from "../../../src/foundation/filesystem/durable-atomic-file-write-contract.js";
+import { DurableAtomicFileWriteError } from "../../../src/foundation/filesystem/durable-atomic-file-write-contract.js";
 import { createFileCandidateDurably } from "../../../src/foundation/filesystem/durable-file-candidate.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import {

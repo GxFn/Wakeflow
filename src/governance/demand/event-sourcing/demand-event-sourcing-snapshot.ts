@@ -20,11 +20,11 @@ import {
 } from "../../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
+import type { DemandAggregateState } from "../model/demand-aggregate-state-model.js";
 import {
   computeDemandAggregateStateDigest,
-  type DemandAggregateState,
   parseDemandAggregateState,
-} from "../model/demand-aggregate-state.js";
+} from "../model/demand-aggregate-state-wire.js";
 import {
   type DemandEventSourcingAggregate,
   parseDemandEventSourcingAggregate,

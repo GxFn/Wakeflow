@@ -1,8 +1,8 @@
+import { replaceFileAtomically } from "../foundation/filesystem/durable-atomic-file-write.js";
 import {
   type DurableAtomicFileReplaceResult,
   DurableAtomicFileWriteError,
-  replaceFileAtomically,
-} from "../foundation/filesystem/durable-atomic-file-write.js";
+} from "../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../foundation/filesystem/file-node-snapshot.js";
 import { KernelFileLockError } from "../foundation/filesystem/kernel-file-lock.js";
 import type { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
@@ -198,9 +198,3 @@ export async function replaceWakeflowConfigAuthority(
     fail(committed ? "commit-uncertain" : "replacement-failure", "$resourcePath", error);
   }
 }
-
-export {
-  WakeflowConfigAuthorityReplacementError,
-  type WakeflowConfigAuthorityReplacementOptions,
-  type WakeflowConfigAuthorityReplacementReceipt,
-} from "./wakeflow-config-authority-replacement-contract.js";

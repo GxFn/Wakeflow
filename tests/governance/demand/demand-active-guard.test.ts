@@ -37,10 +37,8 @@ import {
 } from "../../../src/governance/demand/publication/demand-publication-paths.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { demandFinalRootRef, REQUIREMENT_BOARD_ROOT_REF } from "../../../src/kernel/layout.js";
-import {
-  createLedgerAuthorityMemberReference,
-  LedgerAuthorityStore,
-} from "../../../src/governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";
+import { createLedgerAuthorityMemberReference } from "../../../src/governance/ledger/ledger-authority-reader.js";
 import { materializeActiveLayout } from "../../../src/kernel/active-layout.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
 import {

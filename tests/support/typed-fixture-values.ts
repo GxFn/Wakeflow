@@ -11,7 +11,8 @@ import type { RuntimeJsonSchema } from "../../src/foundation/schema/runtime-json
  *
  * 生成类型里的标识与摘要带品牌。夹具里一个合法的值来自系统返回的结果、领域构造器
  * （`parseWakeflowDurableIdOfKind`、`parseSha256Digest`），或这里的两个小构造器；不用更宽的类型，
- * 也不强转。非法的值不经过这里：它们留在 `unknown` / `JsonValue`，喂给 `execute…(value: unknown)` 入口。
+ * 也不强转。非法的值不经过这里：它们留在 `unknown` / `JsonValue`，喂给工具的
+ * `X_TOOL.run(host, value, execution)`（`value: unknown`）。
  */
 
 /**

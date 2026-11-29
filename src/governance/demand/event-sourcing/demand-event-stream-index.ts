@@ -5,10 +5,8 @@ import {
 } from "../../../foundation/data/deterministic-json-document.js";
 import type { JsonObject, JsonValue } from "../../../foundation/data/json-value.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
-import {
-  createFileAtomically,
-  DurableAtomicFileWriteError,
-} from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   ExactRegularFileUnlinkError,
   unlinkRegularFileExactly,

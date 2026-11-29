@@ -1,10 +1,10 @@
 import { type Fail, failWith, ModuleError } from "../error/module-error.js";
+import { inspectDirectoryTreeCandidate } from "./directory-tree-candidate-inspection.js";
 import {
   type DirectoryTreeCandidatePlan,
   type DirectoryTreeCandidateResult,
   DurableDirectoryTreeCandidateError,
-  inspectDirectoryTreeCandidate,
-} from "./durable-directory-tree-candidate.js";
+} from "./directory-tree-candidate-plan.js";
 import { DurableResourceRenameError, renameResourceDurably } from "./durable-resource-rename.js";
 import { type FileNodeSnapshot, sameFileNodeSnapshot } from "./file-node-snapshot.js";
 import type { PortableResourcePath } from "./portable-resource-path.js";

@@ -1,34 +1,36 @@
+import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
+import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   createFileAtomically,
-  DurableAtomicFileWriteError,
   replaceFileAtomically,
 } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import type {
+  DurableAtomicFileReplaceResult,
+  DurableAtomicFileWriteResult,
+} from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
-import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
+import {
+  type RootedDirectory,
+  RootedDirectoryError,
+} from "../../foundation/filesystem/rooted-directory.js";
 import type { StableFileSource } from "../../foundation/filesystem/stable-file-read.js";
 import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abort-signal.js";
-import { settleStagesOfDeadWriters, withWorkspaceLock } from "../../kernel/workspace-locks.js";
+import { requireCurrentUserId } from "../../foundation/node/current-user.js";
+import {
+  settleStagesOfDeadWriters,
+  withWorkspaceLock,
+  type WorkspaceLockOptions,
+} from "../../kernel/workspace-locks.js";
 import {
   inspectWakeflowWorkspaceGitignore,
   type WakeflowGitignoreInspection,
   WakeflowGitignoreInspectionError,
 } from "./wakeflow-gitignore-inspection.js";
-import {
-  assertCurrentUserWakeflowGitignoreRecompositionRoot,
-  currentWakeflowGitignoreRecompositionUserId,
-  failWakeflowGitignoreRecomposition as fail,
-  mapWakeflowGitignoreRecompositionLockError,
-  WAKEFLOW_GITIGNORE_FILE_MODE,
-  type WakeflowGitignoreRecompositionEffect,
-  WakeflowGitignoreRecompositionError,
-  type WakeflowGitignoreRecompositionOptions,
-  type WakeflowGitignoreRecompositionReceipt,
-  type WakeflowGitignoreRecompositionRequest,
-  wakeflowGitignoreInspectionRequest,
-  wakeflowGitignoreRecompositionLockOptions,
-} from "./wakeflow-gitignore-recomposition-contract.js";
 import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource-catalog.js";
+import type { WakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
+import type { WakeflowWorkspaceHostResourceProfile } from "../workspace-host-resource-profile.js";
 
 /**
  * Wakeflow Workspace / Managed Integration：根 `.gitignore` 的锁内精确重组 owner。
@@ -38,9 +40,122 @@ import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource
  * StableFileSource 仍匹配时原子替换”发布。提交后再次稳定读取和运行 Git，成功回执
  * 才证明最终节点、摘要、managed envelope 与规则语义全部一致。
  *
- * 输入、矩阵、Host Profile、根策略和公共错误由相邻 contract 唯一解释。
+ * 输入、错误与机械准入在本模块开头：被动数据快照、规范矩阵绑定、完整 Host Profile 集合、POSIX 根策略
+ * 和锁 recipe。
  * 本 owner 不删除用户正文、不把 user-owned 满足状态改写为 managed 状态；不确定的提交原样报告。
  */
+
+const WAKEFLOW_GITIGNORE_FILE_MODE = 0o644;
+const WAKEFLOW_GITIGNORE_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS = 10_000;
+
+export interface WakeflowGitignoreRecompositionRequest {
+  readonly matrix: Readonly<WakeflowWorkspaceStaticResourceMatrix>;
+  readonly expectedMatrixDigest: Sha256Digest;
+  readonly hostProfiles: readonly Readonly<WakeflowWorkspaceHostResourceProfile>[];
+}
+
+export interface WakeflowGitignoreRecompositionOptions {
+  readonly acquireTimeoutMilliseconds?: number;
+  readonly retryDelayMilliseconds?: number;
+  readonly signal?: AbortSignal;
+}
+
+export type WakeflowGitignoreRecompositionEffect =
+  | Readonly<DurableAtomicFileWriteResult<"created">>
+  | Readonly<DurableAtomicFileReplaceResult>;
+
+export interface WakeflowGitignoreRecompositionReceipt {
+  readonly disposition: "current" | "created" | "replaced";
+  readonly effect: Readonly<WakeflowGitignoreRecompositionEffect> | null;
+  readonly inspection: Readonly<WakeflowGitignoreInspection>;
+}
+
+export type WakeflowGitignoreRecompositionErrorReason =
+  | "input"
+  | "unsupported-platform"
+  | "root-scope"
+  | "root-policy"
+  | "source-invalid"
+  | "observation-failure"
+  | "capacity"
+  | "conflict"
+  | "lock-timeout"
+  | "lock-unsafe"
+  | "recovery-required"
+  | "effect-failure"
+  | "commit-uncertain";
+
+/** Gitignore 重组与恢复失败的稳定、脱敏错误。 */
+class WakeflowGitignoreRecompositionError extends ModuleError<WakeflowGitignoreRecompositionErrorReason> {
+  static override readonly code = "wakeflow-gitignore-recomposition";
+}
+
+const fail: Fail<WakeflowGitignoreRecompositionErrorReason> = failWith(
+  WakeflowGitignoreRecompositionError,
+);
+
+function currentWakeflowGitignoreRecompositionUserId(): bigint {
+  return requireCurrentUserId(() => fail("unsupported-platform", "$root"));
+}
+
+async function assertCurrentUserWakeflowGitignoreRecompositionRoot(
+  root: RootedDirectory,
+  expectedUserId: bigint,
+): Promise<void> {
+  try {
+    const node = await root.assertCurrent("$root");
+    if (node.userId !== expectedUserId) {
+      fail("root-policy", "$root");
+    }
+  } catch (error: unknown) {
+    if (error instanceof WakeflowGitignoreRecompositionError) throw error;
+    if (error instanceof RootedDirectoryError) {
+      fail("root-scope", "$root", error);
+    }
+    throw error;
+  }
+}
+
+function wakeflowGitignoreInspectionRequest(
+  request: Readonly<WakeflowGitignoreRecompositionRequest>,
+  signal: AbortSignal | undefined,
+) {
+  return Object.freeze({
+    matrix: request.matrix,
+    expectedMatrixDigest: request.expectedMatrixDigest,
+    hostProfiles: request.hostProfiles,
+    ...(signal === undefined ? {} : { signal }),
+  });
+}
+
+function wakeflowGitignoreRecompositionLockOptions({
+  acquireTimeoutMilliseconds = WAKEFLOW_GITIGNORE_RECOMPOSITION_LOCK_TIMEOUT_MILLISECONDS,
+  retryDelayMilliseconds,
+  signal,
+}: WakeflowGitignoreRecompositionOptions): WorkspaceLockOptions {
+  return {
+    acquireTimeoutMilliseconds,
+    ...(retryDelayMilliseconds === undefined ? {} : { retryDelayMilliseconds }),
+    ...(signal === undefined ? {} : { signal }),
+  };
+}
+
+/** `.gitignore` 重组锁（ADR-0033）的失败：已经提交之后的任何失败都是提交结果不确定。 */
+function mapWakeflowGitignoreRecompositionLockError(
+  error: KernelFileLockError,
+  committed: boolean,
+): never {
+  if (committed) {
+    fail("commit-uncertain", "$resourcePath", error);
+  }
+  if (error.reason === "input") {
+    fail("input", error.path, error);
+  }
+  if (error.reason === "timeout") {
+    fail("lock-timeout", "$lock", error);
+  }
+  fail("lock-unsafe", "$lock", error);
+}
 
 /** 提交之前的检查失败：检查错误原样上行（读字节的模块已经翻译过）；不是检查错误的一律算观察失败。 */
 function failInspectionBeforeCommit(error: unknown): never {
@@ -242,9 +357,3 @@ export async function recomposeWakeflowWorkspaceGitignore(
     fail(committed ? "commit-uncertain" : "effect-failure", "$resourcePath", error);
   }
 }
-
-export type {
-  WakeflowGitignoreRecompositionOptions,
-  WakeflowGitignoreRecompositionReceipt,
-  WakeflowGitignoreRecompositionRequest,
-} from "./wakeflow-gitignore-recomposition-contract.js";

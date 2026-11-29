@@ -12,10 +12,8 @@ import {
 import type { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { withWorkspaceLockOrRefuse } from "../../../kernel/workspace-locks.js";
-import {
-  type LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
-} from "../../ledger/ledger-authority-store.js";
+import type { LedgerAuthorityStore } from "../../ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError } from "../../ledger/ledger-authority-store-contract.js";
 import { admitDemandAuthority, DemandAuthorityError } from "../model/demand-authority.js";
 import { assertNoActiveDemand } from "./demand-active-guard.js";
 import {
@@ -328,5 +326,3 @@ export async function recoverDemandPublication(
     return applyPublication(root, ledgerStore, fresh.transaction, signal);
   });
 }
-
-export type { DemandEventSourcingPublicationResult } from "./demand-event-sourcing-publication-contract.js";

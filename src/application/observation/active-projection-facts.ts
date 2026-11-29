@@ -15,7 +15,7 @@ import { deriveNextProjection } from "../../kernel/next-projection.js";
 import {
   currentTestTargetsOf,
   type DemandAggregateState,
-} from "../../governance/demand/model/demand-aggregate-state.js";
+} from "../../governance/demand/model/demand-aggregate-state-model.js";
 import type { DemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { repositoryBranchesComplete } from "./repository-pointer-observation.js";
 import type {

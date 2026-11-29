@@ -3,7 +3,6 @@ import { test } from "node:test";
 
 import {
   computePayloadTreeDigest,
-  demandWindowIds,
   deriveContinueBlockers,
   deriveCreationBlockers,
   deriveSupplementAttachBlockers,
@@ -16,6 +15,7 @@ import {
   pendingReviewTargets,
   textPrivacyBlockers,
 } from "../../../src/capabilities/demand/decide.js";
+import { demandWindowIds } from "../../../src/governance/demand/demand-verify-gates.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
@@ -26,11 +26,11 @@ import {
   decideDemandEventSourcingCommand,
   evolveDemandEventSourcingState,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import type { DemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-model.js";
 import {
   computeDemandAggregateStateDigest,
-  type DemandAggregateState,
   parseDemandAggregateState,
-} from "../../../src/governance/demand/model/demand-aggregate-state.js";
+} from "../../../src/governance/demand/model/demand-aggregate-state-wire.js";
 import { deriveNextProjection } from "../../../src/kernel/next-projection.js";
 import {
   createDeliveryEnvelopeFixture,

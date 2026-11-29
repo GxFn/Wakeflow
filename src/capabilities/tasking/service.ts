@@ -19,12 +19,12 @@ import { parseDemandEventSourcingCommand } from "../../governance/demand/event-s
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { ledgerAuthorityMemberRef } from "../../governance/ledger/ledger-authority-paths.js";
 import type { RequirementRecord } from "../../governance/ledger/ledger-authority-record.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { createLedgerAuthorityMemberReference } from "../../governance/ledger/ledger-authority-reader.js";
 import {
-  createLedgerAuthorityMemberReference,
-  LedgerAuthorityStore,
   LedgerAuthorityStoreError,
   type LoadedLedgerAuthorityRecord,
-} from "../../governance/ledger/ledger-authority-store.js";
+} from "../../governance/ledger/ledger-authority-store-contract.js";
 import {
   DemandPostAcceptanceRouteError,
   resolveDemandTestEnvironmentAuthority,
@@ -59,9 +59,9 @@ import {
   deriveTestPlanningBlockers,
   deriveTestStepReferenceBlockers,
   deriveTopologyBlockers,
-  parseAcceptanceCriteria,
   type SupplementCriteria,
 } from "./decide.js";
+import { parseAcceptanceCriteria } from "../../governance/ledger/requirement-acceptance.js";
 
 /**
  * Wakeflow Capabilities / Tasking：`wakeflow_plan_target_task` 的效果。

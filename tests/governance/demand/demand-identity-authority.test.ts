@@ -24,11 +24,11 @@ import {
   parseRequirementLineageReference,
   type RequirementLineageReference,
 } from "../../../src/governance/ledger/requirement-lineage.js";
+import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";
 import {
   createLedgerAuthorityMemberReference,
-  LedgerAuthorityStore,
   parseLedgerAuthorityMemberReference,
-} from "../../../src/governance/ledger/ledger-authority-store.js";
+} from "../../../src/governance/ledger/ledger-authority-reader.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { publishFixtureRequirement } from "../ledger/requirement-package.fixture.js";
 import { requirementLineageOf } from "./requirement-board.fixture.js";

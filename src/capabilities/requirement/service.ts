@@ -43,11 +43,11 @@ import {
   LedgerAuthorityRecordError,
   type RequirementRecord,
 } from "../../governance/ledger/ledger-authority-record.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import {
-  LedgerAuthorityStore,
   LedgerAuthorityStoreError,
   type LoadedLedgerAuthorityRecord,
-} from "../../governance/ledger/ledger-authority-store.js";
+} from "../../governance/ledger/ledger-authority-store-contract.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";

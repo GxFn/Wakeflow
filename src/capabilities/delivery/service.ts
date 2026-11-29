@@ -48,12 +48,10 @@ import type {
   DemandDeliveryOutcomeSummary,
   DemandSupplementPackage,
   DemandTargetTaskState,
-} from "../../governance/demand/model/demand-aggregate-state.js";
+} from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
-import {
-  LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
-} from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { observeHostAssetState } from "../../application/observation/workspace-observation.js";
 import type { TargetResult } from "../../governance/result/target-result.js";
 import {

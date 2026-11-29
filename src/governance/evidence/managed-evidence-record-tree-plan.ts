@@ -17,7 +17,7 @@ import {
   DurableDirectoryTreeCandidateError,
   parseDirectoryTreeCandidatePlan,
   planDirectoryTreeCandidateFromFileDescriptors,
-} from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+} from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import {
   type PortableResourcePath,
   parsePortableResourcePath,

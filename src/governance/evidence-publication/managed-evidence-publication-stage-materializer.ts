@@ -1,21 +1,21 @@
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
-import { joinDirectoryTreeCandidatePath } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import {
-  createFileAtomically,
-  DurableAtomicFileWriteError,
-} from "../../foundation/filesystem/durable-atomic-file-write.js";
+  type DirectoryTreeCandidateProgress,
+  type DirectoryTreeCandidateResult,
+  DurableDirectoryTreeCandidateError,
+  joinDirectoryTreeCandidatePath,
+} from "../../foundation/filesystem/directory-tree-candidate-plan.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   createDirectoryAtomically,
   DurableDirectoryMaterializationError,
 } from "../../foundation/filesystem/durable-directory-materialization.js";
 import {
-  type DirectoryTreeCandidateProgress,
-  type DirectoryTreeCandidateResult,
-  DurableDirectoryTreeCandidateError,
   inspectDirectoryTreeCandidate,
   inspectDirectoryTreeCandidateProgress,
-} from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+} from "../../foundation/filesystem/directory-tree-candidate-inspection.js";
 import type { FileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import {
   type PortableResourcePath,

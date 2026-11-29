@@ -32,13 +32,13 @@ import {
   DEMAND_LIFECYCLE_JOURNAL_KIND,
   DEMAND_LIFECYCLE_JOURNAL_MAXIMUM_BYTES,
 } from "../../governance/demand/demand-interruption.js";
+import type { VerifyReport } from "../../governance/demand/demand-verify-gates.js";
 import { fail, type WakeflowErrorOptions } from "../../kernel/error.js";
 import {
   DEMAND_LIFECYCLE_JOURNALS_ROOT_REF,
   demandLifecycleJournalRef,
 } from "../../kernel/layout.js";
 import { mapFoundationError, signalOptions } from "./archive.js";
-import type { VerifyReport } from "./verify.js";
 
 /**
  * Wakeflow Capabilities / Demand：完成、取消与续接的步骤日志（open-items B19）。

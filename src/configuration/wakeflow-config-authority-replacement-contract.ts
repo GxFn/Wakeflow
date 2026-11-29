@@ -1,6 +1,6 @@
 import { computeSha256Digest, type Sha256Digest } from "../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../foundation/error/module-error.js";
-import type { DurableAtomicFileReplaceResult } from "../foundation/filesystem/durable-atomic-file-write.js";
+import type { DurableAtomicFileReplaceResult } from "../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { sameFileNodeSnapshot } from "../foundation/filesystem/file-node-snapshot.js";
 import type { KernelFileLockError } from "../foundation/filesystem/kernel-file-lock.js";
 import {

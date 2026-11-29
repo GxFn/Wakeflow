@@ -18,10 +18,8 @@ import {
   parseDurableAtomicFileStageFileName,
   readDurableAtomicFileStageOwnerState,
 } from "../foundation/filesystem/durable-atomic-file-stage-address.js";
-import {
-  createFileAtomically,
-  DurableAtomicFileWriteError,
-} from "../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   DurableDirectoryMaterializationError,
   materializeDirectoryPath,

@@ -14,11 +14,11 @@ import {
   deriveTestPlanningBlockers,
   deriveTestStepReferenceBlockers,
   deriveTopologyBlockers,
-  parseAcceptanceCriteria,
 } from "../../../src/capabilities/tasking/decide.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import type { DemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state.js";
+import type { DemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-model.js";
+import { parseAcceptanceCriteria } from "../../../src/governance/ledger/requirement-acceptance.js";
 import { FIXTURE_REQUIREMENT_MARKDOWN } from "../../governance/ledger/requirement-package.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 

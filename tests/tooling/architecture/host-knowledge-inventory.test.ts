@@ -27,10 +27,13 @@ import { test } from "node:test";
  * 投影在 `src/hosts/claude-code/claude-code-hook-observation.ts`，Codex 的一份在 `src/hosts/codex/`，制品的 hook
  * launcher 把本宿主的 profile 交给共用的观察器（它的闭包仍只到 foundation、contracts 与 kernel，外加那一个模块）。
  * 观察器出了清单：4 个文件、25 处。
+ *
+ * 1.4.5 主题 D 批 4：词表此前不认 Codex 的传输名 `project-thread`，画像合同里的五处一直没被数到。加上之后
+ * 仍是 4 个文件，画像合同 8 → 13 处，合计 30 处。
  */
 
 const VOCABULARY =
-  /tmux|\bpanes?\b|codex-thread|desktop-session|create_thread|"claude-code"|"codex"/giu;
+  /tmux|\bpanes?\b|codex-thread|project-thread|desktop-session|create_thread|"claude-code"|"codex"/giu;
 
 const INVENTORY: Readonly<Record<string, readonly [count: number, why: string]>> = Object.freeze({
   // 公共合同的文字说明里点名了坐标与会话 id 不进结果：合同词汇。endpoint 切片的其余四处（决定、服务、定位
@@ -39,8 +42,12 @@ const INVENTORY: Readonly<Record<string, readonly [count: number, why: string]>>
   // 配置文档的 hosts 段以宿主标识为键：配置合同。
   "src/configuration/wakeflow-config-document.ts": [13, "config keys under hosts"],
   "src/workspace/wakeflow-legacy-residue-scan.ts": [1, "0.9.x residue kinds"],
-  // 启动模板的三种 kind 是公共词汇（三份结果 Schema 的 `hostAction.transport`），画像合同按它们解析启动模板。
-  "src/workspace/workspace-host-resource-profile.ts": [8, "the host profile contract itself"],
+  // 启动模板的三种 kind 是公共词汇（三份结果 Schema 的 `hostAction.transport`），画像合同按它们解析启动模板，
+  // 并守住"`project-thread` 之外的启动模板必须带窗口定位子与助手资产"的不变式。
+  "src/workspace/workspace-host-resource-profile.ts": [
+    13,
+    "the launch-template kinds and their surface invariants: the host profile contract itself",
+  ],
 });
 
 function sourceFiles(directory: string, out: string[] = []): string[] {

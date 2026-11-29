@@ -10,7 +10,7 @@ import {
   evolveDemandEventSourcingState,
   parseDemandEventSourcingCommand,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
-import { computeDemandAggregateStateDigest } from "../../../src/governance/demand/model/demand-aggregate-state.js";
+import { computeDemandAggregateStateDigest } from "../../../src/governance/demand/model/demand-aggregate-state-wire.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {
   createDeliveryEnvelopeFixture,

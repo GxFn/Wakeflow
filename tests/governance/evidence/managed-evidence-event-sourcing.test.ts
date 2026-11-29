@@ -18,12 +18,12 @@ import {
   applyDemandEventStreamCommit,
   prepareDemandEventStreamCommit,
 } from "../../../src/governance/demand/event-sourcing/demand-event-stream-commit.js";
+import { recordManagedEvidenceInDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-lifecycle.js";
 import {
   computeDemandAggregateStateDigest,
   createInitialDemandAggregateState,
   parseDemandAggregateState,
-  recordManagedEvidenceInDemandAggregateState,
-} from "../../../src/governance/demand/model/demand-aggregate-state.js";
+} from "../../../src/governance/demand/model/demand-aggregate-state-wire.js";
 import {
   createManagedEvidenceManifest,
   type ManagedEvidenceManifest,

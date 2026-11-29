@@ -5,36 +5,7 @@
     "outDir": "../../../.build/src/hosts/claude-code",
     "tsBuildInfoFile": "../../../.build/cache/hosts-claude-code.tsbuildinfo"
   },
-  "files": [
-    "claude-code-window-launch-instructions.ts",
-    "claude-code-agent-text-profile.ts",
-    "claude-code-desktop-asset.ts",
-    "claude-code-desktop-session-classification.ts",
-    "claude-code-helper-asset-template.ts",
-    "claude-code-hook-fragment.ts",
-    "claude-code-hook-observation.ts",
-    "claude-code-host-asset-operation.ts",
-    "claude-code-host-data.ts",
-    "claude-code-host.ts",
-    "claude-code-maintenance-capability.ts",
-    "claude-code-mcp-configuration.ts",
-    "claude-code-mcp-permission-rules.ts",
-    "claude-code-portable-settings-composition.ts",
-    "claude-code-portable-settings-operation-executor.ts",
-    "claude-code-portable-settings-publication.ts",
-    "claude-code-portable-settings-transition.ts",
-    "claude-code-statusline-asset.ts",
-    "claude-code-statusline-settings-operation.ts",
-    "claude-code-tmux-asset.ts",
-    "claude-code-tmux-pane-classification.ts",
-    "claude-code-window-host-identity-profile.ts",
-    "claude-code-window-transport-ports.ts",
-    "claude-code-window-transport-retirement.ts",
-    "generated/claude-code-desktop-helper.generated.ts",
-    "generated/claude-code-statusline-script.generated.ts",
-    "generated/claude-code-tmux-helper.generated.ts",
-    "wakeflow-workspace-host-resource-profile.ts"
-  ],
+  "include": ["*.ts", "generated/*.ts"],
   "references": [
     {
       "path": "../../tsconfig.runtime.json"

@@ -1,9 +1,7 @@
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
-import {
-  computeDemandAggregateStateDigest,
-  type DemandAggregateState,
-} from "../model/demand-aggregate-state.js";
+import type { DemandAggregateState } from "../model/demand-aggregate-state-model.js";
+import { computeDemandAggregateStateDigest } from "../model/demand-aggregate-state-wire.js";
 import type { DemandUncommittedEvent } from "./demand-event-sourcing-event.js";
 import { encodeCurrentDemandEventVersion } from "./demand-event-sourcing-event-version-codec.js";
 import {

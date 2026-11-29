@@ -21,8 +21,22 @@ import type { RequirementLineageReference } from "../../ledger/requirement-linea
 /**
  * Wakeflow Governance / Demand Model / Aggregate Model：聚合状态的形状：每个阶段的目标状态、投递与结果的摘要、聚合错误。只有类型、错误与两个不读状态以外任何东西的小函数。
  *
- * 从 `demand-aggregate-state.ts` 按关注点分出来的一段（open-items L5，gate-log §13.255）；对外的入口仍是那个
- * 文件，它只转出别处在用的公开名字。
+ * 本状态不保存事件流修订号、事件尾部、身份/权威关系摘要或更新时间；这些事实
+ * 属于事件溯源的持久化封装或快照。`authorityDigest` 让纯 Decider 能验证新任务绑定
+ * publication 时冻结的 Authority；`targetTasks` 只保存调度前真正需要的最小摘要，
+ * 完整 TaskPackage、Delivery Envelope、Delivery Outcome、Delivery Rearm、TargetResult
+ * 与 Controller Review Decision 仍属于事件数据；状态只保存当前 Delivery（含围栏与
+ * 结局摘要）、Result（含 wake-controller 回调的当前代际）和 Review 的最小摘要，工作声明
+ * 本身在内核的共享协调根。测试合同在 test 任务包里；已经
+ * 观察到产品缺陷的旧Test Target继续作为历史代际保留自己的attempt、Result与
+ * Decision。`managedEvidence`只在首个Evidence Event后出现，且只保存Manifest与payload
+ * 的精确selector；完整Manifest仍由Event拥有。`pendingTestRetest`只记录产品缺陷修复后
+ * 尚待创建的一代复测，不复制完整Authorization或事件历史。Pod归属记录在Demand身份
+ * （identity.podId）里，不在聚合状态里。
+ *
+ * 聚合按关注点分在六个模块里（open-items L5，gate-log §13.255）：形状与错误（model，本模块）、准入与归一
+ * （wire）、投递（delivery）、结果（result）、评审（review）、Demand 自己的转移（lifecycle）。依赖只有一个
+ * 方向——model ← wire ← 其余四个。没有总入口：每个名字从声明它的模块导入（1.4.5 主题 D 批 1）。
  */
 
 export const DEMAND_AGGREGATE_STATE_ARTIFACT_KIND = "wakeflow-demand-aggregate-state" as const;

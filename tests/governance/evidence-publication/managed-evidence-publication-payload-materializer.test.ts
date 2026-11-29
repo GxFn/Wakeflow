@@ -14,10 +14,8 @@ import { type TestContext, test } from "node:test";
 import { validateLoadedArtifactTreeManifest } from "../../../src/foundation/artifact/loaded-artifact-tree-identity.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
-import {
-  type DirectoryTreeCandidateProgress,
-  inspectDirectoryTreeCandidateProgress,
-} from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
+import { inspectDirectoryTreeCandidateProgress } from "../../../src/foundation/filesystem/directory-tree-candidate-inspection.js";
+import type { DirectoryTreeCandidateProgress } from "../../../src/foundation/filesystem/directory-tree-candidate-plan.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";

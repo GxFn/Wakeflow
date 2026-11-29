@@ -38,6 +38,12 @@
             "maxAllowedComplexity": 15
           }
         }
+      },
+      "performance": {
+        "noBarrelFile": "error"
+      },
+      "style": {
+        "noExportedImports": "error"
       }
     }
   },
@@ -88,8 +94,6 @@
         "src/foundation/filesystem/durable-regular-file-link.ts",
         "src/foundation/filesystem/durable-resource-rename.ts",
         "src/foundation/filesystem/exact-regular-file-unlink.ts",
-        "src/foundation/filesystem/rooted-directory.ts",
-        "src/foundation/filesystem/rooted-read-write-scope.ts",
         "src/foundation/filesystem/stable-directory-read.ts",
         "src/foundation/filesystem/stable-file-read.ts",
         "src/foundation/git/git-ignore-observation.ts",
@@ -109,28 +113,23 @@
         "src/governance/demand/publication/demand-active-guard.ts",
         "src/governance/demand/publication/demand-event-sourcing-publication-service.ts",
         "src/governance/demand/publication/demand-event-sourcing-publication-storage.ts",
-        "src/governance/demand/publication/demand-event-sourcing-publication-transaction.ts",
         "src/governance/demand/task-package-projection-store.ts",
         "src/governance/evidence-publication/managed-evidence-capture-planning-service.ts",
         "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
         "src/governance/evidence-publication/managed-evidence-publication-payload-materializer.ts",
-        "src/governance/ledger/ledger-record-publication-storage.ts",
         "src/governance/result/target-result.ts",
         "src/hosts/claude-code/claude-code-maintenance-capability.ts",
         "src/hosts/claude-code/claude-code-portable-settings-operation-executor.ts",
         "src/hosts/claude-code/claude-code-portable-settings-publication.ts",
-        "src/workspace/host-runtime/wakeflow-host-capability-layout-materialization.ts",
         "src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.ts",
         "src/workspace/maintenance/wakeflow-maintenance-execution-preview.ts",
         "src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts",
-        "src/workspace/maintenance/wakeflow-maintenance-gate.ts",
         "src/workspace/maintenance/wakeflow-private-mode-census.ts",
         "src/workspace/maintenance/wakeflow-static-materialization-preview-contract.ts",
         "src/workspace/maintenance/wakeflow-static-materialization-preview.ts",
         "src/workspace/maintenance/wakeflow-static-materialization-step-executor.ts",
         "src/workspace/maintenance/wakeflow-window-runtime-projection-maintenance.ts",
         "src/workspace/maintenance/wakeflow-workspace-core-layout-inspection.ts",
-        "src/workspace/managed-integration/wakeflow-gitignore-body-authority.ts",
         "src/workspace/managed-integration/wakeflow-gitignore-inspection.ts",
         "src/workspace/managed-integration/wakeflow-managed-block-file.ts",
         "src/workspace/managed-integration/wakeflow-program-instruction-inspection.ts",
@@ -138,8 +137,7 @@
         "src/workspace/support/wakeflow-support-memory-inspection.ts",
         "src/workspace/wakeflow-workspace-static-resource-matrix.ts",
         "src/workspace/window-runtime/wakeflow-window-host-binding-store.ts",
-        "src/workspace/window-runtime/wakeflow-window-runtime-fresh-publication.ts",
-        "src/workspace/window-runtime/wakeflow-window-runtime-projection-document.ts"
+        "src/workspace/window-runtime/wakeflow-window-runtime-fresh-publication.ts"
       ],
       "linter": {
         "rules": {

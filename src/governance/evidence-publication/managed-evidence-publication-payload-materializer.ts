@@ -7,16 +7,14 @@ import {
   planLoadedArtifactTreeTransfer,
 } from "../../foundation/artifact/loaded-artifact-tree-transfer-plan.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
+import type { DirectoryTreeCandidateProgress } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import { joinDirectoryTreeCandidatePath } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
-import {
-  createFileAtomically,
-  DurableAtomicFileWriteError,
-} from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   createDirectoryAtomically,
   DurableDirectoryMaterializationError,
 } from "../../foundation/filesystem/durable-directory-materialization.js";
-import type { DirectoryTreeCandidateProgress } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
 import {
   copyFileToCandidateDurably,
   DurableFileCopyCandidateError,

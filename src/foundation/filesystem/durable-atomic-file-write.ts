@@ -349,11 +349,3 @@ export async function replaceFileAtomically(
   );
   return Object.freeze({ ...result, previous: expected });
 }
-
-export {
-  type DurableAtomicFileCreateOptions,
-  type DurableAtomicFileReplaceOptions,
-  type DurableAtomicFileReplaceResult,
-  DurableAtomicFileWriteError,
-  type DurableAtomicFileWriteResult,
-} from "./durable-atomic-file-write-contract.js";

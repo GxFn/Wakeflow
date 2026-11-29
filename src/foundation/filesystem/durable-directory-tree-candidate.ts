@@ -339,22 +339,3 @@ export async function settleDirectoryTreeCandidateDurably(
   await syncCandidateDirectories(root, candidateRootPath, prepared.plan, new Map(), signal);
   return inspectDirectoryTreeCandidate(root, candidateRootPath, prepared.plan, signalOption);
 }
-
-export {
-  inspectDirectoryTreeCandidate,
-  inspectDirectoryTreeCandidateProgress,
-} from "./directory-tree-candidate-inspection.js";
-export type {
-  DirectoryTreeCandidateFileInput,
-  DirectoryTreeCandidateOptions,
-  DirectoryTreeCandidatePlan,
-  DirectoryTreeCandidatePlanFile,
-  DirectoryTreeCandidateProgress,
-  DirectoryTreeCandidateResult,
-} from "./directory-tree-candidate-plan.js";
-export {
-  DurableDirectoryTreeCandidateError,
-  parseDirectoryTreeCandidatePlan,
-  planDirectoryTreeCandidate,
-  planDirectoryTreeCandidateFromFileDescriptors,
-} from "./directory-tree-candidate-plan.js";

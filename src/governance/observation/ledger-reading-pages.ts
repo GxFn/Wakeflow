@@ -1,8 +1,8 @@
 import {
   createFileAtomically,
-  DurableAtomicFileWriteError,
   replaceFileAtomically,
 } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   DurableAtomicFileStageRecoveryError,
   recoverDurableAtomicFileStagesMatchingTargets,

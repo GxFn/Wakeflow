@@ -4,10 +4,8 @@ import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError } from "../../../foundation/data/deterministic-json-document.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../../foundation/filesystem/deterministic-json-file.js";
-import {
-  createFileAtomically,
-  DurableAtomicFileWriteError,
-} from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   ExactRegularFileUnlinkError,
   unlinkRegularFileExactly,
@@ -55,7 +53,7 @@ import {
   type DemandEventCommitSequence,
   parseDemandEventCommitSequence,
 } from "../../../contracts/identity/demand-event-stream-position.js";
-import { DEMAND_FILE_EVENT_STORE_FILE_MODE } from "./demand-file-event-store.js";
+import { DEMAND_FILE_EVENT_STORE_FILE_MODE } from "./demand-file-event-store-contract.js";
 
 /**
  * Wakeflow Governance / Demand Event Sourcing：不可变快照文件存储。

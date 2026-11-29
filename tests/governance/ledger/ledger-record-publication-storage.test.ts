@@ -3,11 +3,9 @@ import { chmodSync, existsSync, readdirSync, rmSync, statSync, symlinkSync } fro
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { planDirectoryTreeCandidate } from "../../../src/foundation/filesystem/directory-tree-candidate-plan.js";
 import { createDirectoryAtomically } from "../../../src/foundation/filesystem/durable-directory-materialization.js";
-import {
-  createDirectoryTreeCandidateDurably,
-  planDirectoryTreeCandidate,
-} from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
+import { createDirectoryTreeCandidateDurably } from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";

@@ -18,10 +18,8 @@ import { type Fail, failWith, ModuleError } from "../../foundation/error/module-
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
-import {
-  type LedgerAuthorityMemberReference,
-  parseLedgerAuthorityMemberReference,
-} from "../ledger/ledger-authority-store.js";
+import { parseLedgerAuthorityMemberReference } from "../ledger/ledger-authority-reader.js";
+import type { LedgerAuthorityMemberReference } from "../ledger/ledger-authority-store-contract.js";
 
 /**
  * Wakeflow Governance / Tasking：一个 implementation Target Task 的不可变执行合同。

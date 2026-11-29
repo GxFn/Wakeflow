@@ -31,10 +31,8 @@ import {
 } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { LEDGER_AUTHORITY_LAYOUT_DIGEST } from "../../governance/ledger/ledger-authority-layout.js";
-import {
-  LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
-} from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
+import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { WakeflowError } from "../../kernel/error.js";
 import { REQUIREMENT_BOARD_ROOT_REF } from "../../kernel/layout.js";
 import { REQUIREMENT_BOARD_INITIALIZATION_AUTHORITY_DIGEST } from "../../governance/ledger/requirement-board.js";
@@ -2022,8 +2020,3 @@ function assemblePreview(
     }),
   );
 }
-
-export type {
-  WakeflowStaticMaterializationPreview,
-  WakeflowStaticMaterializationPreviewRequest,
-} from "./wakeflow-static-materialization-preview-contract.js";

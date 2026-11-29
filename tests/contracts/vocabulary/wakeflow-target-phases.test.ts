@@ -21,7 +21,7 @@ import {
   resolveDemandControllerImplementationFrontierDescriptor,
 } from "../../../src/governance/controller/demand-controller-route.js";
 import { DELIVERY_REARM_LIMIT } from "../../../src/governance/delivery/delivery-rearm.js";
-import type { DemandTargetTaskState } from "../../../src/governance/demand/model/demand-aggregate-state.js";
+import type { DemandTargetTaskState } from "../../../src/governance/demand/model/demand-aggregate-state-model.js";
 
 type AggregateImplementationPhase = Exclude<
   DemandTargetTaskState,

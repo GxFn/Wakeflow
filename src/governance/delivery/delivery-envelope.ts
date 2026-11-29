@@ -23,10 +23,7 @@ import {
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
-import {
-  computePromptDigest,
-  DELIVERY_PROMPT_MAXIMUM_CHARACTERS,
-} from "../../kernel/prompt-digest.js";
+import { computePromptDigest } from "../../kernel/prompt-digest.js";
 import type { WakeflowWindowHostBindingId } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import { WAKEFLOW_HOST_IDS } from "../../contracts/vocabulary/wakeflow-host-id.js";
@@ -158,9 +155,6 @@ const REWORK_CHECK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const HOST_IDS = new Set<string>(WAKEFLOW_HOST_IDS);
 const LANGUAGES = new Set<string>(WAKEFLOW_PRESENTATION_LANGUAGES);
-
-/** 投递 prompt 的字符上限：规则住在内核 `prompt-digest`（§13.97 D3），这里再导出给渲染侧。 */
-export { DELIVERY_PROMPT_MAXIMUM_CHARACTERS };
 
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DELIVERY_ENVELOPE_SCHEMA, [
   WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,

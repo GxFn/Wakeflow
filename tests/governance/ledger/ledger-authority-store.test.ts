@@ -11,10 +11,8 @@ import {
   releaseDurableAtomicFileStageAddress,
 } from "../../../src/foundation/filesystem/durable-atomic-file-stage-address.js";
 import { createDirectoryAtomically } from "../../../src/foundation/filesystem/durable-directory-materialization.js";
-import {
-  createDirectoryTreeCandidateDurably,
-  planDirectoryTreeCandidate,
-} from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
+import { createDirectoryTreeCandidateDurably } from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
+import { planDirectoryTreeCandidate } from "../../../src/foundation/filesystem/directory-tree-candidate-plan.js";
 import { publishDirectoryTreeCandidateDurably } from "../../../src/foundation/filesystem/durable-directory-tree-publication.js";
 import { createFileCandidateDurably } from "../../../src/foundation/filesystem/durable-file-candidate.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
@@ -25,12 +23,12 @@ import {
   type RequirementRecord,
   renderLedgerAuthorityRecord,
 } from "../../../src/governance/ledger/ledger-authority-record.js";
+import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";
 import {
   createLedgerAuthorityMemberReference,
-  LedgerAuthorityStore,
-  LedgerAuthorityStoreError,
   parseLedgerAuthorityMemberReference,
-} from "../../../src/governance/ledger/ledger-authority-store.js";
+} from "../../../src/governance/ledger/ledger-authority-reader.js";
+import { LedgerAuthorityStoreError } from "../../../src/governance/ledger/ledger-authority-store-contract.js";
 import type { LedgerAuthorityStoreErrorReason } from "../../../src/governance/ledger/ledger-authority-store-contract.js";
 import {
   ledgerAuthorityRootRef,

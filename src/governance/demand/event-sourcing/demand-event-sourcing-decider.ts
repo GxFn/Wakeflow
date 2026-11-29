@@ -59,25 +59,33 @@ import type { ControllerReviewEscalation } from "../../review/controller-review-
 import { parseTaskPackage, type TaskPackage } from "../../tasking/task-package.js";
 import { assertTestExecutionAttemptMatchesPackage } from "../../testing/test-execution-attempt.js";
 import {
-  authorizeProductDefectRemediationInDemandAggregateState,
+  prepareDeliveryInDemandAggregateState,
+  rearmDeliveryInDemandAggregateState,
+  recordDeliveryOutcomeInDemandAggregateState,
+} from "../model/demand-aggregate-state-delivery.js";
+import {
   cancelDemandAggregateState,
   completeDemandAggregateState,
   continueDemandAggregateState,
-  createInitialDemandAggregateState,
-  type DemandAggregateState,
-  decideTargetResultReviewInDemandAggregateState,
   escalateDemandAggregateState,
   historicalTestTargetIdsAtContinuation,
-  parseDemandAggregateState,
   planTargetTaskInDemandAggregateState,
-  prepareDeliveryInDemandAggregateState,
-  rearmDeliveryInDemandAggregateState,
   recordDecisionInDemandAggregateState,
-  recordDeliveryOutcomeInDemandAggregateState,
   recordManagedEvidenceInDemandAggregateState,
+} from "../model/demand-aggregate-state-lifecycle.js";
+import type { DemandAggregateState } from "../model/demand-aggregate-state-model.js";
+import {
   recordTargetResultInDemandAggregateState,
   reissueCallbackInDemandAggregateState,
-} from "../model/demand-aggregate-state.js";
+} from "../model/demand-aggregate-state-result.js";
+import {
+  authorizeProductDefectRemediationInDemandAggregateState,
+  decideTargetResultReviewInDemandAggregateState,
+} from "../model/demand-aggregate-state-review.js";
+import {
+  createInitialDemandAggregateState,
+  parseDemandAggregateState,
+} from "../model/demand-aggregate-state-wire.js";
 import {
   computeDemandAuthorityDigest,
   type DemandAuthority,

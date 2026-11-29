@@ -2,16 +2,18 @@ import path from "node:path";
 
 import type { WakeflowPresentationLanguage } from "../../configuration/wakeflow-config.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
-import {
-  DELIVERY_PROMPT_MAXIMUM_CHARACTERS,
-  type TargetDeliveryProductDefectRemediationContext,
-  type TargetDeliveryReworkContext,
+import type {
+  TargetDeliveryProductDefectRemediationContext,
+  TargetDeliveryReworkContext,
 } from "../../governance/delivery/delivery-envelope.js";
 import type { RequirementSection } from "../../governance/ledger/ledger-authority-record.js";
 import type { LedgerAuthorityMemberReference } from "../../governance/ledger/ledger-authority-store-contract.js";
 import type { TaskPackage } from "../../governance/tasking/task-package.js";
 import { fail } from "../../kernel/error.js";
-import { renderPromptPermitIdLine } from "../../kernel/prompt-digest.js";
+import {
+  DELIVERY_PROMPT_MAXIMUM_CHARACTERS,
+  renderPromptPermitIdLine,
+} from "../../kernel/prompt-digest.js";
 import { DELIVERY_REQUIRED_SKILLS } from "./decide.js";
 
 /**

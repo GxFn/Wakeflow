@@ -28,10 +28,8 @@ import {
   parseDemandEventCommitSequence,
   parseDemandEventStreamRevision,
 } from "../../../../src/contracts/identity/demand-event-stream-position.js";
-import {
-  DemandFileEventStore,
-  DemandFileEventStoreError,
-} from "../../../../src/governance/demand/event-sourcing/demand-file-event-store.js";
+import { DemandFileEventStore } from "../../../../src/governance/demand/event-sourcing/demand-file-event-store.js";
+import { DemandFileEventStoreError } from "../../../../src/governance/demand/event-sourcing/demand-file-event-store-contract.js";
 import {
   assertDemandFileEventAppendAdmissionAgainstPrefix,
   readAllDemandFileEventCommits,

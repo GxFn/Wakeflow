@@ -4,25 +4,22 @@ import { type FileHandle, open as openFileHandle } from "node:fs/promises";
 
 import type { Sha256Digest } from "../crypto/sha256.js";
 import { Sha256Hasher, Sha256HasherError } from "../crypto/sha256-hasher.js";
+import { type Fail, failWith, ModuleError } from "../error/module-error.js";
 import { throwIfAborted } from "../node/abort-signal.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
 import type { ByteCount } from "../numeric/byte-count.js";
 import {
-  DurableFileCopyCandidateError,
-  type DurableFileCopyCandidateOptions,
-  type DurableFileCopyCandidateResult,
-  type DurableFileCopyContentExpectation,
-  failDurableFileCopyCandidate as fail,
-  parseDurableFileCopyPath,
-  snapshotDurableFileCopyNode,
-} from "./durable-file-copy-candidate-contract.js";
-import {
+  createFileNodeSnapshot,
   type FileNodeSnapshot,
   sameFileAfterLinkChange,
   sameFileNodeSnapshot,
 } from "./file-node-snapshot.js";
 import { filesystemMutation } from "./filesystem-mutation.js";
-import type { PortableResourcePath } from "./portable-resource-path.js";
+import {
+  type PortableResourcePath,
+  PortableResourcePathError,
+  parsePortableResourcePath,
+} from "./portable-resource-path.js";
 import {
   type RootedDirectory,
   RootedDirectoryError,
@@ -33,6 +30,76 @@ import {
   type RootedResourceParentHandleError,
   translateParentHandleError,
 } from "./rooted-resource-parent-handle.js";
+import type { StableFileSource } from "./stable-file-read.js";
+
+export interface DurableFileCopyContentExpectation {
+  readonly byteCount: ByteCount;
+  readonly digest: Sha256Digest;
+  readonly expectedNode?: Readonly<FileNodeSnapshot>;
+}
+
+export interface DurableFileCopyCandidateOptions {
+  readonly maximumBytes: ByteCount;
+  readonly mode: number;
+  readonly signal?: AbortSignal;
+}
+
+export interface DurableFileCopyCandidateResult {
+  readonly source: Readonly<StableFileSource>;
+  readonly candidate: Readonly<StableFileSource>;
+}
+
+export type DurableFileCopyCandidateErrorReason =
+  | "input"
+  | "capacity"
+  | "source-root-scope"
+  | "source-not-found"
+  | "source-symlink"
+  | "source-not-file"
+  | "source-changed"
+  | "source-mismatch"
+  | "source-read-failure"
+  | "destination-root-scope"
+  | "destination-parent"
+  | "target-exists"
+  | "candidate-create-failure"
+  | "candidate-write-failure"
+  | "candidate-sync-failure"
+  | "candidate-changed"
+  | "durability-failure"
+  | "cleanup-failure"
+  | "close-failure";
+
+/** 跨根流式文件候选失败的稳定、脱敏错误。 */
+export class DurableFileCopyCandidateError extends ModuleError<DurableFileCopyCandidateErrorReason> {
+  static override readonly code = "wakeflow-durable-file-copy-candidate";
+}
+
+const fail: Fail<DurableFileCopyCandidateErrorReason> = failWith(DurableFileCopyCandidateError);
+
+/** 本层自己的资源路径词法复验（1.4.5 层次计划 A，R6：foundation/filesystem 内保留）。 */
+function parseDurableFileCopyPath(value: unknown, path: string): PortableResourcePath {
+  try {
+    return parsePortableResourcePath(value, path);
+  } catch (error: unknown) {
+    if (error instanceof PortableResourcePathError) {
+      fail("input", path, error);
+    }
+    throw error;
+  }
+}
+
+function snapshotDurableFileCopyNode(
+  value: unknown,
+  reason: DurableFileCopyCandidateErrorReason,
+  path: string,
+): Readonly<FileNodeSnapshot> {
+  try {
+    return createFileNodeSnapshot(value, path);
+  } catch (cause: unknown) {
+    fail(reason, path, cause);
+  }
+}
 
 const DURABLE_FILE_COPY_CANDIDATE_CHUNK_BYTES = 512 * 1024;
 
@@ -80,7 +147,8 @@ async function snapshotHandle(
  *
  * 本能力不创建父目录、不发布最终树、不删除来源、不解释 executable 语义，也不把
  * 候选视为权威资源。失败时只删除仍可证明由本次调用独占、单链接且 inode 未变化的
- * 候选。公共输入、错误和被动准入由相邻 contract 唯一解释。
+ * 候选。公共数据、容量、错误与路径复验在本模块开头；预期与选项是类型化的，不再被动准入
+ * （1.4.5 层次计划 A）。
  */
 
 async function inspectInitialSource(
@@ -591,9 +659,3 @@ export async function copyFileToCandidateDurably(
   }
   return result;
 }
-
-export {
-  DurableFileCopyCandidateError,
-  type DurableFileCopyCandidateOptions,
-  type DurableFileCopyContentExpectation,
-} from "./durable-file-copy-candidate-contract.js";

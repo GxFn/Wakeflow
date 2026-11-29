@@ -46,7 +46,7 @@ import {
 import {
   DEMAND_FILE_EVENT_STORE_FILE_MODE,
   DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS,
-} from "./demand-file-event-store.js";
+} from "./demand-file-event-store-contract.js";
 import { classifyDemandStageDirectory, DemandStageDirectoryError } from "./demand-stage-residue.js";
 
 /**

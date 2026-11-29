@@ -2,11 +2,13 @@ import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import {
   createFileAtomically,
+  replaceFileAtomically,
+} from "../../foundation/filesystem/durable-atomic-file-write.js";
+import {
   type DurableAtomicFileReplaceResult,
   DurableAtomicFileWriteError,
   type DurableAtomicFileWriteResult,
-  replaceFileAtomically,
-} from "../../foundation/filesystem/durable-atomic-file-write.js";
+} from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   ExactRegularFileUnlinkError,
   unlinkRegularFileExactly,

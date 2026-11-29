@@ -7,11 +7,13 @@ import {
   parsePlainRecord,
 } from "../../foundation/data/passive-own-data.js";
 import {
-  createDirectoryTreeCandidateDurably,
   type DirectoryTreeCandidateFileInput,
   type DirectoryTreeCandidateResult,
   DurableDirectoryTreeCandidateError,
   planDirectoryTreeCandidate,
+} from "../../foundation/filesystem/directory-tree-candidate-plan.js";
+import {
+  createDirectoryTreeCandidateDurably,
   settleDirectoryTreeCandidateDurably,
 } from "../../foundation/filesystem/durable-directory-tree-candidate.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";

@@ -57,7 +57,7 @@ import {
   inspectDemandRuntimeRecovery,
 } from "../../governance/demand/demand-runtime-recovery.js";
 import { loadDemandEventSourcingRootAuthority } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
-import { DemandFileEventStoreError } from "../../governance/demand/event-sourcing/demand-file-event-store.js";
+import { DemandFileEventStoreError } from "../../governance/demand/event-sourcing/demand-file-event-store-contract.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { refreshLedgerReadingPagesAfterMaintenance } from "../../application/observation/active-projection-refresh.js";
 import { observeNewestSessionStartArtifactVersion } from "../../application/observation/workspace-observation.js";

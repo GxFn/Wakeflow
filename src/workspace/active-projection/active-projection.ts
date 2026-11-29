@@ -7,9 +7,9 @@ import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/
 import type { JsonValue } from "../../foundation/data/json-value.js";
 import {
   createFileAtomically,
-  DurableAtomicFileWriteError,
   replaceFileAtomically,
 } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   DurableDirectoryMaterializationError,
   materializeDirectoryPath,

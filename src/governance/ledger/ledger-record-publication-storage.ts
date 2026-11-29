@@ -1,9 +1,9 @@
+import { inspectDirectoryTreeCandidate } from "../../foundation/filesystem/directory-tree-candidate-inspection.js";
 import {
   type DirectoryTreeCandidatePlan,
   type DirectoryTreeCandidateResult,
   DurableDirectoryTreeCandidateError,
-  inspectDirectoryTreeCandidate,
-} from "../../foundation/filesystem/durable-directory-tree-candidate.js";
+} from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import {
   DurableDirectoryTreePublicationError,
   publishDirectoryTreeCandidateDurably,

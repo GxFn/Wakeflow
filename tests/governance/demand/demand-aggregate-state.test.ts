@@ -6,20 +6,24 @@ import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createTargetDeliveryReworkContext } from "../../../src/governance/review/target-delivery-rework-context.js";
 import {
-  cancelDemandAggregateState,
-  computeDemandAggregateStateDigest,
-  continueDemandAggregateState,
-  createInitialDemandAggregateState,
-  decideTargetResultReviewInDemandAggregateState,
-  escalateDemandAggregateState,
-  parseDemandAggregateState,
-  planTargetTaskInDemandAggregateState,
   prepareDeliveryInDemandAggregateState,
-  REPLACEABLE_PHASES,
   rearmDeliveryInDemandAggregateState,
   recordDeliveryOutcomeInDemandAggregateState,
-  recordTargetResultInDemandAggregateState,
-} from "../../../src/governance/demand/model/demand-aggregate-state.js";
+} from "../../../src/governance/demand/model/demand-aggregate-state-delivery.js";
+import {
+  cancelDemandAggregateState,
+  continueDemandAggregateState,
+  escalateDemandAggregateState,
+  planTargetTaskInDemandAggregateState,
+  REPLACEABLE_PHASES,
+} from "../../../src/governance/demand/model/demand-aggregate-state-lifecycle.js";
+import { recordTargetResultInDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-result.js";
+import { decideTargetResultReviewInDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-review.js";
+import {
+  computeDemandAggregateStateDigest,
+  createInitialDemandAggregateState,
+  parseDemandAggregateState,
+} from "../../../src/governance/demand/model/demand-aggregate-state-wire.js";
 import {
   computeTaskPackageDigest,
   createTaskPackage,

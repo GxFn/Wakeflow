@@ -13,13 +13,13 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { createDirectoryAtomically } from "../../../src/foundation/filesystem/durable-directory-materialization.js";
 import {
-  createDirectoryTreeCandidateDurably,
   type DirectoryTreeCandidatePlan,
   type DirectoryTreeCandidateResult,
   planDirectoryTreeCandidate,
-} from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
+} from "../../../src/foundation/filesystem/directory-tree-candidate-plan.js";
+import { createDirectoryAtomically } from "../../../src/foundation/filesystem/durable-directory-materialization.js";
+import { createDirectoryTreeCandidateDurably } from "../../../src/foundation/filesystem/durable-directory-tree-candidate.js";
 import {
   DurableDirectoryTreeCandidateRetirementError,
   type DurableDirectoryTreeCandidateRetirementErrorReason,

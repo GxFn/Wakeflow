@@ -20,14 +20,10 @@ import {
   createWakeflowMaintenanceExecutionPlan,
   type WakeflowMaintenanceExecutionPlan,
 } from "./wakeflow-maintenance-execution-plan.js";
-import {
-  type WakeflowMaintenanceGateContext,
-  WakeflowMaintenanceGateError,
-} from "./wakeflow-maintenance-gate.js";
+import type { WakeflowMaintenanceGateContext } from "./wakeflow-maintenance-gate.js";
 import { previewWakeflowStaticMaterialization } from "./wakeflow-static-materialization-preview.js";
 import {
   isWakeflowDetachAction,
-  WakeflowStaticMaterializationPreviewError,
   type WakeflowStaticMaterializationPreviewRequest,
 } from "./wakeflow-static-materialization-preview-contract.js";
 
@@ -38,10 +34,7 @@ import {
  * capability 不能取得 gate 或执行副作用；reconcile 使用当前 Config 的稳定快照。
  */
 
-export type WakeflowMaintenanceExecutionPreviewErrorReason =
-  | "shared-preview"
-  | "source-config"
-  | "contribution";
+export type WakeflowMaintenanceExecutionPreviewErrorReason = "source-config" | "contribution";
 
 /** 聚合维护 preview 失败的稳定、脱敏错误。 */
 export class WakeflowMaintenanceExecutionPreviewError extends ModuleError<WakeflowMaintenanceExecutionPreviewErrorReason> {
@@ -109,23 +102,14 @@ export async function previewWakeflowMaintenanceExecution(
   gateContext?: Readonly<WakeflowMaintenanceGateContext>,
 ): Promise<Readonly<WakeflowMaintenanceExecutionPlan>> {
   throwIfAborted(request.signal);
-  let sharedPreview: Awaited<ReturnType<typeof previewWakeflowStaticMaterialization>>;
-  try {
-    sharedPreview = await previewWakeflowStaticMaterialization(
-      root,
-      request,
-      gateContext === undefined ? {} : { gateContext },
-    );
-  } catch (error: unknown) {
-    // 门内重推时门上下文已失效也是共享预览失败（只有聚合事务带门上下文来）。
-    if (
-      error instanceof WakeflowStaticMaterializationPreviewError ||
-      error instanceof WakeflowMaintenanceGateError
-    ) {
-      fail("shared-preview", error.path, error);
-    }
-    throw error;
-  }
+  // 共享预览的失败（`WakeflowStaticMaterializationPreviewError`，门内重推时门上下文失效的
+  // `WakeflowMaintenanceGateError`）原样穿出：根的问题、读失败与门各有自己的公开回答，由调用方按类映射
+  // （L23；此前一律包成 `shared-preview`）。
+  const sharedPreview = await previewWakeflowStaticMaterialization(
+    root,
+    request,
+    gateContext === undefined ? {} : { gateContext },
+  );
   let hostConfig = request.desiredConfig;
   if (capability !== undefined) {
     hostConfig = await resolveHostConfig(root, request, sharedPreview);

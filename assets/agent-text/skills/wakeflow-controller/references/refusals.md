@@ -17,7 +17,7 @@ A revision, a claim, a binding or a lock is no longer what the request assumed. 
 - **demand**: `archive-raced`, `payload-changed`, `publication`, `stream-advanced`, `stream-revision`
 - **endpoint**: `binding-changed`, `binding-lock`, `claim-changed`
 - **evidence**: `demand-root-read-source-changed`, `evidence-lock-<reason>`
-- **governance**: `claim-state-changed`, `claim-state-exists`, `claim-state-lock-<reason>`, `pod-lock-<reason>`, `stream-revision`
+- **governance**: `claim-state-changed`, `claim-state-exists`, `claim-state-lock-<reason>`, `pod-lifecycle-in-flight`, `pod-lock-<reason>`, `stream-revision`
 - **kernel**: `maintenance-busy`, `operation-scope-<reason>`
 - **pod**: `config`
 - **requirement**: `claim-state-drift`, `ledger-lock`
@@ -37,7 +37,7 @@ The reason names the condition; `path` names the request field or the state it c
 - **application**: `board-unavailable`
 - **configuration**: `config-authority`, `config-version-unsupported`, `ledger-root`, `ledger-root-alias`, `ledger-root-missing`
 - **delivery**: `binding-changed`, `callback-phase`, `fence-mismatch`, `observation-file-content`, `outcome-missing`, `record`, `remediation-history`, `remediation-phase`, `requirement-record`, `requirement-record-drift`, `rerun-decision`, `rerun-history`, `rerun-phase`, `result-missing`, `rework-decision`, `rework-history`, `rework-phase`, `target-work-type`, `task-package-missing`
-- **demand**: `archive-conflict`, `archive-manifest-digest`, `archive-manifest-missing`, `archive-manifest-schema`, `archive-outcome`, `archive-payload-drift`, `command`, `completion`, `completion-route`, `creation-abandoned`, `decision-rejected`, `demand-authority`, `demand-root-absent`, `demand-root-drift`, `demand-root-not-directory`, `demand-root-special-node`, `lifecycle-state-undecided`, `package-authority`, `package-claim:<status>`, `package-record-absent`, `pod-lifecycle-residue`, `pod-unknown`, `publication`, `terminal-commit-mismatch`, `transaction`
+- **demand**: `archive-conflict`, `archive-manifest-digest`, `archive-manifest-missing`, `archive-manifest-schema`, `archive-outcome`, `archive-payload-drift`, `command`, `completion`, `completion-route`, `creation-abandoned`, `decision-rejected`, `demand-authority`, `demand-root-absent`, `demand-root-drift`, `demand-root-not-directory`, `demand-root-special-node`, `lifecycle-state-undecided`, `package-authority`, `package-claim`, `package-record-absent`, `pod-lifecycle-residue`, `pod-unknown`, `publication`, `terminal-commit-mismatch`, `transaction`
 - **endpoint**: `binding-drift`, `claim-active`, `claim-drift`, `claim-held`, `closure-blocked`, `handle-changed`, `handle-conflict`, `handle-unchanged`, `hook-evidence-missing`, `launch-intent-drift`, `locator-provider`, `observation-file-content`, `registered-at-not-monotonic`, `relocate-not-applicable`, `worktree-occupied`, `worktree-outside-workspace`, `worktree-repository-unavailable`
 - **entrypoints**: `plan-drift`, `runtime-artifact-outdated`, `runtime-artifact-unavailable`, `tool-not-for-role`
 - **evidence**: `capacity`, `config-authority`, `demand-authority`, `evidence-commit-missing`, `evidence-publication`, `source-changed`, `source-missing`, `source-root`, `source-type`
@@ -46,15 +46,16 @@ The reason names the condition; `path` names the request field or the state it c
 - **observation**: `demand-<issue>`, `demands-unavailable`
 - **pod**: `config`, `plan-drift`
 - **requirement**: `design-surface-alias`, `design-surface-root`, `plan-drift`, `record-conflict`
-- **result-review**: `binding-changed`, `commit-kind`, `controller-authority`, `delivery-host`, `fence-mismatch`, `lifecycle-<lifecycle>`, `outcome-missing`, `outcome-rejected`, `pod-unknown`, `record`, `review-unit-stale`, `task-package-missing`, `work-type`, `worktree-branch-required`
+- **result-review**: `binding-changed`, `commit-kind`, `controller-authority`, `delivery-host`, `evidence-digest-mismatch`, `evidence-kind-mismatch`, `evidence-locator-invalid`, `evidence-member-missing`, `evidence-unknown`, `evidence-unreadable`, `fence-mismatch`, `lifecycle-<lifecycle>`, `outcome-missing`, `outcome-rejected`, `pod-unknown`, `record`, `review-unit-stale`, `task-package-missing`, `work-type`, `worktree-branch-required`
 - **tasking**: `authority-reference-unknown`, `requirement-member-drift`, `requirement-member-missing`, `requirement-record`, `requirement-record-drift`, `research-demand-has-no-implementation`
-- **workspace**: `binding-host`, `binding-missing`, `binding-store`, `launch-intent`, `plan-stale`, `window-unknown`, `worktree-receipt-missing`, `worktree-receipt-stale`
+- **workspace**: `binding-host`, `binding-missing`, `binding-store`, `capability`, `contribution`, `launch-intent`, `plan-blocked`, `plan-stale`, `shared-preview`, `source-config`, `window-unknown`, `worktree-receipt-missing`, `worktree-receipt-stale`
 
 ## `root-invalid` - a directory Wakeflow must hold is not where or what it should be
 
 With `path` `$request.root` the workspace root you passed is not a canonical real directory - the reason says why (`root-not-found`, `root-symlink`, `root-type`, `root-alias`, `root-changed`; `root-scope` from a maintenance preview). Pass the workspace's canonical absolute path, not a symlink or a subdirectory. `demand-root` (the Demand's own directory) and `claim-layout` (the work-claim store) are not fixed by retrying or by hand: run `wakeflow_verify` and tell the user what it reports.
 
 - **governance**: `claim-layout`, `demand-root`
+- **kernel**: `inspection-failure`, `root-alias`, `root-changed`, `root-input`, `root-not-found`, `root-open-failure`, `root-symlink`, `root-type`, `unsupported-platform`
 - **workspace**: `root-scope`
 
 ## `not-found` - the identifier names nothing here
@@ -75,6 +76,7 @@ Reduce what the request carries, or tell the user which bound was reached; do no
 
 - **delivery**: `prompt-capacity`
 - **governance**: `index-bytes`
+- **kernel**: `public-request-bytes`, `public-result-bytes`
 - **result-review**: `prompt-capacity`
 - **workspace**: `projection-bytes`
 
@@ -87,7 +89,7 @@ Finish that operation's recovery before anything else. When `details.tool` is pr
 - **evidence**: `evidence-publication-pending`
 - **pod**: `config`
 - **requirement**: `claim-state-vanished`, `ledger-publication`, `record-vanished`
-- **workspace**: `maintenance-gate-residue`, `maintenance-recovery-artifact-mismatch`
+- **workspace**: `intent`, `maintenance-gate-residue`, `maintenance-recovery-artifact-mismatch`, `recovery-required`, `terminal-closure`
 
 ## Reasons where the first instinct is wrong
 
@@ -111,3 +113,9 @@ Finish that operation's recovery before anything else. When `details.tool` is pr
 - `creation-abandoned` - this unfinished creation could never claim its requirement package (`details.packageStatus`: withdrawn, or claimed by another Demand), so its recover removed the unclaimed Demand root and the pod is free. Nothing is left to recover: do not retry - create from a package that is pending.
 - `demand-authority` - the Demand's stored authority could not be loaded for this call, so it may be stopped on an interrupted write: read `wakeflow_status` with its `demandId` before retrying - a `demand-recovery` route there names the recover call.
 - `authority-reference-unknown` - the task package cites a ledger member that the Demand's requirement packages do not contain. Use the member references the inspection of the requirement returned.
+- `package-claim` - a requirement package this complete or cancel must settle is in a state the step cannot move (`details.status`), so nothing more was written. Only a change made outside Wakeflow does this: stop work on this Demand and tell the user the status; never edit the board by hand.
+- `public-result-bytes` - the call ran, but its result is larger than the public bound and was withheld, so a write may already be done. Read `wakeflow_status` (or the tool's inspect) before repeating anything, and tell the user which call it was.
+- `capability` - the maintenance plan was previewed with another host's maintenance capability (for example in the other host's window). Preview again in this window and apply that plan.
+- `evidence-locator-invalid`, `evidence-unknown`, `evidence-member-missing`, `evidence-digest-mismatch`, `evidence-kind-mismatch`, `evidence-unreadable` - the report cites evidence that does not resolve to a managed evidence record of this Demand; `path` points at the first such citation and `details.unresolvedCitations` counts them. Fix the locator in the report and import again - never edit a digest to make it match.
+- `root-open-failure`, `inspection-failure`, `unsupported-platform` - the workspace path is well formed, but the directory could not be opened or inspected (`causeCode` names the system error, such as `EACCES`), or this platform lacks the safe directory open Wakeflow needs. Another path does not help: tell the user what `causeCode` says.
+- `shared-preview`, `contribution` - the maintenance preview could not be put together: the host's profile, the recorded request or the host's own contribution does not fit (`causeReason` says which). Previewing again does not change it: run `wakeflow_verify` and tell the user what it reports.

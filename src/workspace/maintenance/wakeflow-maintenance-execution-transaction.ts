@@ -60,6 +60,7 @@ import {
 import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact-identity.js";
 import {
   isWakeflowDetachAction,
+  WakeflowStaticMaterializationPreviewError,
   type WakeflowStaticMaterializationPreviewRequest,
   wakeflowStaticMaterializationActionUsesCurrentConfig,
 } from "./wakeflow-static-materialization-preview-contract.js";
@@ -511,6 +512,18 @@ function mapGateError(
   fail("gate", "$gate", exposedOperationId, error);
 }
 
+/**
+ * 门前与门内重推计划的失败都答 `plan-stale`（重新预览）：聚合预览自己的失败，与它原样穿出的共享预览失败、
+ * 门内重推时门上下文失效（L23 之前这两种由聚合预览包成 `shared-preview`，这里的回答不变）。
+ */
+function isRederivationFailure(error: unknown): boolean {
+  return (
+    error instanceof WakeflowMaintenanceExecutionPreviewError ||
+    error instanceof WakeflowStaticMaterializationPreviewError ||
+    error instanceof WakeflowMaintenanceGateError
+  );
+}
+
 function intentStoreFailureReason(
   error: WakeflowMaintenanceExecutionIntentStoreError,
 ): "intent" | "recovery-required" | "transaction" {
@@ -542,9 +555,7 @@ export async function executeWakeflowMaintenanceExecutionTransaction(
   try {
     rederived = await previewWakeflowMaintenanceExecution(root, request, capability);
   } catch (error: unknown) {
-    if (error instanceof WakeflowMaintenanceExecutionPreviewError) {
-      fail("plan-stale", "$plan", null, error);
-    }
+    if (isRederivationFailure(error)) fail("plan-stale", "$plan", null, error);
     throw error;
   }
   if (rederived.planDigest !== plan.planDigest) {
@@ -605,9 +616,7 @@ export async function executeWakeflowMaintenanceExecutionTransaction(
             context,
           );
         } catch (error: unknown) {
-          if (error instanceof WakeflowMaintenanceExecutionPreviewError) {
-            fail("plan-stale", "$plan", null, error);
-          }
+          if (isRederivationFailure(error)) fail("plan-stale", "$plan", null, error);
           throw error;
         }
         if (lockedPlan.planDigest !== plan.planDigest) {

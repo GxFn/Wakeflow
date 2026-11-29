@@ -57,8 +57,11 @@ export interface RootedDirectoryOpenOptions {
   readonly durability?: RootedDirectoryDurability;
 }
 
-/** 根目录打开、复验或资源检查失败的稳定分类。 */
-export type RootedDirectoryErrorReason =
+/**
+ * `RootedDirectory.open` 能抛出的分类：根自身的八个，加上它检视节点时的 `inspection-failure`。改 `open`
+ * 时同步这里；命令外壳的公开映射按它穷尽。
+ */
+export type RootedDirectoryOpenErrorReason =
   | "root-input"
   | "unsupported-platform"
   | "root-not-found"
@@ -67,13 +70,17 @@ export type RootedDirectoryErrorReason =
   | "root-alias"
   | "root-open-failure"
   | "root-changed"
+  | "inspection-failure";
+
+/** 根目录打开、复验或资源检查失败的稳定分类。 */
+export type RootedDirectoryErrorReason =
+  | RootedDirectoryOpenErrorReason
   | "resource-path"
   | "resource-not-found"
   | "ancestor-symlink"
   | "ancestor-type"
   | "resource-alias"
   | "resource-changed"
-  | "inspection-failure"
   | "closed"
   | "close-failure";
 

@@ -5,6 +5,8 @@ import {
   RootedDirectory,
   type RootedDirectoryDurability,
   RootedDirectoryError,
+  type RootedDirectoryErrorReason,
+  type RootedDirectoryOpenErrorReason,
   type RootedDirectoryOpenOptions,
 } from "../foundation/filesystem/rooted-directory.js";
 import type { UuidV4Factory } from "../foundation/identity/uuid-v4.js";
@@ -92,6 +94,31 @@ function rootOpenOptions(
   return options.durability === undefined ? undefined : { durability: options.durability };
 }
 
+/**
+ * 打开工作区根失败的公开回答：`RootedDirectory.open` 的每个分类原样作为 `root-invalid` 的原因，逐个写成
+ * 字面量（拒绝参考只看得见字面量，批 6a）；表按 `RootedDirectoryOpenErrorReason` 穷尽，`open` 多一个分类
+ * 编译器就要这里表态。
+ */
+const ROOT_OPEN_REFUSALS: {
+  readonly [Reason in RootedDirectoryOpenErrorReason]: readonly ["root-invalid", Reason];
+} = Object.freeze({
+  "root-input": ["root-invalid", "root-input"],
+  "unsupported-platform": ["root-invalid", "unsupported-platform"],
+  "root-not-found": ["root-invalid", "root-not-found"],
+  "root-symlink": ["root-invalid", "root-symlink"],
+  "root-type": ["root-invalid", "root-type"],
+  "root-alias": ["root-invalid", "root-alias"],
+  "root-open-failure": ["root-invalid", "root-open-failure"],
+  "root-changed": ["root-invalid", "root-changed"],
+  "inspection-failure": ["root-invalid", "inspection-failure"],
+});
+
+function isRootOpenErrorReason(
+  reason: RootedDirectoryErrorReason,
+): reason is RootedDirectoryOpenErrorReason {
+  return Object.hasOwn(ROOT_OPEN_REFUSALS, reason);
+}
+
 export interface CommandShellBinding<Envelope, Input> {
   readonly envelope: Readonly<Envelope>;
   readonly input: Input;
@@ -147,8 +174,9 @@ export async function runCommandShell<
       rootOpenOptions(execution),
     );
   } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) {
-      fail("root-invalid", error.reason, "$request.root", { cause: error });
+    if (error instanceof RootedDirectoryError && isRootOpenErrorReason(error.reason)) {
+      const [code, reason] = ROOT_OPEN_REFUSALS[error.reason];
+      fail(code, reason, "$request.root", { cause: error });
     }
     throw error;
   }

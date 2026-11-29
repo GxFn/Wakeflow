@@ -468,6 +468,18 @@ type EvidenceCitationFailure =
   | "evidence-kind-mismatch"
   | "evidence-unreadable";
 
+/** 原因类就是公开原因；逐个写成字面量，拒绝参考才看得见它们（批 6a）。 */
+const EVIDENCE_CITATION_REFUSALS: {
+  readonly [Failure in EvidenceCitationFailure]: readonly ["precondition-failed", Failure];
+} = Object.freeze({
+  "evidence-locator-invalid": ["precondition-failed", "evidence-locator-invalid"],
+  "evidence-unknown": ["precondition-failed", "evidence-unknown"],
+  "evidence-member-missing": ["precondition-failed", "evidence-member-missing"],
+  "evidence-digest-mismatch": ["precondition-failed", "evidence-digest-mismatch"],
+  "evidence-kind-mismatch": ["precondition-failed", "evidence-kind-mismatch"],
+  "evidence-unreadable": ["precondition-failed", "evidence-unreadable"],
+});
+
 /**
  * 定位符只在同 Demand 的受管证据记录内解析，逐条核 sha256（§13.87 D3）。拒绝点名报告里第一条
  * 解析不了的引用：原因是它的原因类，路径指到它在报告里的位置，details 给出一共几条（§13.134）。
@@ -493,7 +505,8 @@ async function resolveEvidence(
   }
   const first = failures[0];
   if (first !== undefined) {
-    fail("precondition-failed", first.reason, locateEvidenceReference(report, first.reference), {
+    const [code, reason] = EVIDENCE_CITATION_REFUSALS[first.reason];
+    fail(code, reason, locateEvidenceReference(report, first.reference), {
       details: { unresolvedCitations: String(failures.length) },
     });
   }

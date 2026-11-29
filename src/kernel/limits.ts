@@ -36,10 +36,21 @@ export type WakeflowLimitName = keyof typeof WAKEFLOW_LIMITS;
 
 type WakeflowByteLimitName = Extract<WakeflowLimitName, "publicRequestBytes" | "publicResultBytes">;
 
-/** 失败原因必须是 kebab-case 记号；字节上限名到原因的映射是显式的。 */
-const BYTE_LIMIT_REASONS: Readonly<Record<WakeflowByteLimitName, string>> = Object.freeze({
-  publicRequestBytes: "public-request-bytes",
-  publicResultBytes: "public-result-bytes",
+/**
+ * 字节上限名到失败的映射是显式的，码与原因写成字面量元组（拒绝参考只看得见字面量，批 6a）：请求与工具
+ * 结果超限是 `capacity-exceeded`，公共边界上已编码的文本超限是 `output-boundary`。
+ */
+const BYTE_LIMIT_REFUSALS: Readonly<
+  Record<WakeflowByteLimitName, readonly ["capacity-exceeded", string]>
+> = Object.freeze({
+  publicRequestBytes: ["capacity-exceeded", "public-request-bytes"],
+  publicResultBytes: ["capacity-exceeded", "public-result-bytes"],
+});
+const BYTE_LIMIT_BOUNDARY_FAILURES: Readonly<
+  Record<WakeflowByteLimitName, readonly ["output-boundary", string]>
+> = Object.freeze({
+  publicRequestBytes: ["output-boundary", "public-request-bytes"],
+  publicResultBytes: ["output-boundary", "public-result-bytes"],
 });
 
 /** 度量一个已准入 JSON 值的规范编码字节数。 */
@@ -54,7 +65,7 @@ export function assertWithinByteLimit(
   path = "$",
 ): void {
   if (measureCanonicalBytes(value, path) > WAKEFLOW_LIMITS[limit]) {
-    fail("capacity-exceeded", BYTE_LIMIT_REASONS[limit], path);
+    fail(...BYTE_LIMIT_REFUSALS[limit], path);
   }
 }
 
@@ -65,6 +76,6 @@ export function assertCanonicalTextWithinLimit(
   path = "$",
 ): void {
   if (Buffer.byteLength(text, "utf8") > WAKEFLOW_LIMITS[limit]) {
-    fail("output-boundary", BYTE_LIMIT_REASONS[limit], path);
+    fail(...BYTE_LIMIT_BOUNDARY_FAILURES[limit], path);
   }
 }

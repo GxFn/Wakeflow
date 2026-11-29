@@ -1,5 +1,5 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
@@ -257,4 +257,43 @@ test("请求隐私扫描可按字段路径豁免（§13.128）：豁免字段里
     run(["observation.worktree"], { ...leaking, note2: `${root}/elsewhere` }),
     (error: unknown) => isWakeflowError(error) && error.code === "privacy-violation",
   );
+});
+
+test("打开根失败的公开回答是 root-invalid 加 RootedDirectory.open 的分类原样（批 6a：表里逐个写成字面量，字节不变）", async (t) => {
+  const root = fixture(t);
+  writeFileSync(path.join(root, "file"), "x");
+  symlinkSync(root, path.join(root, "link"));
+  const refused = async (workspace: string) => {
+    try {
+      await runCommandShell<Envelope, string, Context, unknown>(
+        spec([]),
+        { root: workspace, note: "x" },
+        () => {},
+        async () => ({}),
+      );
+    } catch (error: unknown) {
+      if (!isWakeflowError(error)) throw error;
+      const { causeCode: _causeCode, ...published } = error.toPublicDetails();
+      return published;
+    }
+    throw new Error("expected the root to be refused");
+  };
+  for (const [workspace, reason] of [
+    [path.join(root, "missing"), "root-not-found"],
+    [path.join(root, "link"), "root-symlink"],
+    [path.join(root, "file"), "root-type"],
+    ["relative/workspace", "root-input"],
+  ] as const) {
+    deepEqual(
+      await refused(workspace),
+      {
+        code: "root-invalid",
+        reason,
+        path: "$request.root",
+        retryable: false,
+        causeReason: reason,
+      },
+      reason,
+    );
+  }
 });

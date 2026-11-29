@@ -105,6 +105,7 @@ import type { WakeflowMaintenanceExecutionPlan } from "../../workspace/maintenan
 import {
   previewWakeflowMaintenanceExecution,
   WakeflowMaintenanceExecutionPreviewError,
+  type WakeflowMaintenanceExecutionPreviewErrorReason,
 } from "../../workspace/maintenance/wakeflow-maintenance-execution-preview.js";
 import {
   executeWakeflowMaintenanceExecutionTransaction,
@@ -113,6 +114,7 @@ import {
   type WakeflowMaintenanceExecutionTransactionErrorReason,
   type WakeflowMaintenanceExecutionTransactionReceipt,
 } from "../../workspace/maintenance/wakeflow-maintenance-execution-transaction.js";
+import { WakeflowMaintenanceGateError } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import {
   inspectWakeflowMaintenanceGateResidue,
   retireWakeflowMaintenanceGateResidue,
@@ -489,16 +491,41 @@ function desiredConfigFor(
   }
 }
 
+/** 聚合预览自己的失败：每个原因原样公开为前置条件，写成字面量（拒绝参考只看得见字面量，批 6a）。 */
+const EXECUTION_PREVIEW_REFUSALS: {
+  readonly [Reason in WakeflowMaintenanceExecutionPreviewErrorReason]: readonly [
+    "precondition-failed",
+    Reason,
+  ];
+} = Object.freeze({
+  "source-config": ["precondition-failed", "source-config"],
+  contribution: ["precondition-failed", "contribution"],
+});
+
+/**
+ * 预览的出口（L23）：聚合预览自己的失败按上表；它原样穿出的共享预览失败按类各有回答——根的问题是
+ * `root-invalid/root-scope`，读失败是 `io-failure/inspection`，其余（`input`、`profile`）是固定的
+ * `precondition-failed/shared-preview`；门挡着是可重试的 `concurrency-conflict/maintenance-gate`，与事务表的
+ * `gate` 一行相同（计划这一步不带门上下文，门只在聚合事务的门内重推里出现，那里事务自己答 `plan-stale`）。
+ * 内层原因都只进 `causeReason`。
+ */
 function mapPreviewError(error: unknown): never {
   if (error instanceof WakeflowMaintenanceExecutionPreviewError) {
-    fail("precondition-failed", error.reason, "$request", { cause: error });
+    const [code, reason] = EXECUTION_PREVIEW_REFUSALS[error.reason];
+    fail(code, reason, "$request", { cause: error });
   }
   if (error instanceof WakeflowStaticMaterializationPreviewError) {
     if (error.reason === "root-scope")
       fail("root-invalid", "root-scope", "$request.root", { cause: error });
     if (error.reason === "inspection")
       fail("io-failure", "inspection", "$request.root", { cause: error });
-    fail("invalid-request", error.reason, "$request", { cause: error });
+    fail("precondition-failed", "shared-preview", "$request", { cause: error });
+  }
+  if (error instanceof WakeflowMaintenanceGateError) {
+    fail("concurrency-conflict", "maintenance-gate", "$request.root", {
+      cause: error,
+      retryable: true,
+    });
   }
   if (error instanceof WakeflowWindowLaunchIntentError) {
     fail("precondition-failed", "launch-intent", "$request", { cause: error });
@@ -506,25 +533,26 @@ function mapPreviewError(error: unknown): never {
   throw error;
 }
 
-// 穷尽表：事务新增 reason 时编译器要求在此显式决定其公开映射。
+// 穷尽表：事务新增 reason 时编译器要求在此显式决定其公开映射。每一行的原因都是字面量（拒绝参考只看得见
+// 字面量，批 6a）；与事务原因同名的那些行此前写作 null、发布时取 `error.reason`，字节相同。
 const TRANSACTION_ERROR_TABLE: Readonly<
   Record<
     WakeflowMaintenanceExecutionTransactionErrorReason,
-    readonly [WakeflowErrorCode, string | null, string]
+    readonly [WakeflowErrorCode, string, string]
   >
 > = Object.freeze({
   aborted: ["io-failure", "aborted", "$signal"],
   input: ["invalid-request", "transaction-input", "$request"],
-  "plan-blocked": ["precondition-failed", null, "$request.planDigest"],
-  "plan-stale": ["precondition-failed", null, "$request.planDigest"],
-  "source-config": ["precondition-failed", null, "$request.planDigest"],
-  capability: ["precondition-failed", null, "$request.planDigest"],
+  "plan-blocked": ["precondition-failed", "plan-blocked", "$request.planDigest"],
+  "plan-stale": ["precondition-failed", "plan-stale", "$request.planDigest"],
+  "source-config": ["precondition-failed", "source-config", "$request.planDigest"],
+  capability: ["precondition-failed", "capability", "$request.planDigest"],
   gate: ["concurrency-conflict", "maintenance-gate", "$request.root"],
-  "recovery-required": ["recovery-required", null, "$request.root"],
-  intent: ["recovery-required", null, "$request.root"],
-  "terminal-closure": ["recovery-required", null, "$request.root"],
-  transaction: ["io-failure", null, "$request.root"],
-  step: ["io-failure", null, "$request.root"],
+  "recovery-required": ["recovery-required", "recovery-required", "$request.root"],
+  intent: ["recovery-required", "intent", "$request.root"],
+  "terminal-closure": ["recovery-required", "terminal-closure", "$request.root"],
+  transaction: ["io-failure", "transaction", "$request.root"],
+  step: ["io-failure", "step", "$request.root"],
   // B8：被中断的事务是另一版制品写的，本构建恢复不了它；details 带那一版与操作标识。
   "artifact-mismatch": [
     "recovery-required",
@@ -546,7 +574,7 @@ function mapTransactionError(error: unknown): never {
               ...(error.writerVersion === null ? {} : { writerVersion: error.writerVersion }),
             },
           };
-    fail(code, reason ?? error.reason, path, {
+    fail(code, reason, path, {
       cause: error,
       retryable: code === "concurrency-conflict",
       ...details,
@@ -1551,7 +1579,51 @@ function assembleResult(
   };
 }
 
+/**
+ * 工作区里有没有活动布局：读不了节点时按"有"算，交给后面的刷新照旧报告。
+ */
+async function activeLayoutPresent(context: SliceContext): Promise<boolean> {
+  try {
+    return (
+      (await context.root.inspectResourceOrNull(
+        WAKEFLOW_ACTIVE_CURRENT_ROOT_REF,
+        "$request.root",
+      )) !== null
+    );
+  } catch (error: unknown) {
+    if (error instanceof RootedDirectoryError) return true;
+    throw error;
+  }
+}
+
+/**
+ * 每一次维护 apply 的共同收尾（G11，§13.209）：看板索引是认领状态的投影，渲染器升级后现存工作区的索引陈旧
+ * （board-consistency 报 index-stale，status 以 `workspace-maintenance` 指路），所以任何一种计划——物化事务、
+ * 零步的 reconcile、模式收回、门残留、已知 Demand 候选的结算、生命周期日志残留、hook 暂存残留——apply 之后
+ * 都按当前渲染重写一次。语言取 apply 之后的配置（reconfigure 可能刚换了语言），读不出时索引沿用它自己的；
+ * 账本里的人读页面同理（1.4 第 3 段：升级后第一次维护把旧归档的页面与历史索引补齐）。与并发刷新争用留给
+ * 下一次刷新；别的失败与中止在效果已经写下之后让这次调用失败。
+ *
+ * 唯一不刷新的是还没有活动布局的工作区（第一次初始化没做完时退役的门残留或 hook 暂存）：在那里写看板会
+ * 建出活动布局，之后的 fresh-initialize 就以 `fresh-active-not-absent` 阻塞。
+ */
+async function refreshDerivedPagesAfterApply(context: SliceContext): Promise<void> {
+  if (!(await activeLayoutPresent(context))) return;
+  await refreshRequirementBoardIndexQuietly(
+    context.root,
+    context.options.signal,
+    (await currentSnapshotOrNull(context))?.model.presentation.language,
+  );
+  await refreshLedgerReadingPagesAfterMaintenance(context.root, context.options.signal);
+}
+
 async function applyMaintenance(context: SliceContext, plan: SlicePlan): Promise<SliceOutcome> {
+  const outcome = await applyMaintenancePlan(context, plan);
+  await refreshDerivedPagesAfterApply(context);
+  return outcome;
+}
+
+async function applyMaintenancePlan(context: SliceContext, plan: SlicePlan): Promise<SliceOutcome> {
   if (plan.kind === "private-mode-convergence") return convergePrivateModes(context, plan);
   if (plan.kind === "gate-residue") return retireGateResidue(context, plan);
   if (plan.kind === "lifecycle-journal-residue")
@@ -1589,25 +1661,13 @@ async function applyMaintenance(context: SliceContext, plan: SlicePlan): Promise
     });
   }
   try {
-    const applied = await executeWakeflowMaintenanceExecutionTransaction(
+    return await executeWakeflowMaintenanceExecutionTransaction(
       context.root,
       plan.executionPlan,
       plan.executionRequest,
       context.capability,
       { ...context.options, writer: context.writer },
     );
-    // 看板索引是认领状态的投影：渲染器升级后现存工作区的索引陈旧（board-consistency 报 index-stale），
-    // 任何一次维护 apply——含零步的 reconcile——之后按当前渲染重写一次（G11，§13.209）。语言取 apply
-    // 之后的配置（reconfigure 可能刚换了语言），读不出时索引沿用它自己的。与并发刷新争用留给下一次
-    // 刷新；别的失败与中止在效果已经写下之后让这次调用失败。
-    await refreshRequirementBoardIndexQuietly(
-      context.root,
-      context.options.signal,
-      (await currentSnapshotOrNull(context))?.model.presentation.language,
-    );
-    // 账本里的人读页面同理（1.4 第 3 段）：升级后第一次维护把旧归档的页面与历史索引补齐。
-    await refreshLedgerReadingPagesAfterMaintenance(context.root, context.options.signal);
-    return applied;
   } catch (error: unknown) {
     mapTransactionError(error);
   }

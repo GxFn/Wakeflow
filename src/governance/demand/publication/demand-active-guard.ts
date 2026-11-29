@@ -240,7 +240,6 @@ async function pendingEntries(root: RootedDirectory, ref: string, signal: AbortS
  */
 function isDeadWriterStage(
   entry: Readonly<{ readonly name: string; readonly node: Readonly<PidOwnedNodeEvidence> }>,
-  scope: "pod-publication" | "pod-lifecycle",
 ): boolean {
   const name = entry.name;
   if (!hasDurableAtomicFileStagePrefix(name)) return false;
@@ -253,7 +252,7 @@ function isDeadWriterStage(
   }
   const owner = readDurableAtomicFileStageOwnerState(stage, entry.node);
   if (owner === "active") {
-    fail("concurrency-conflict", `${scope}-in-flight`, "$board", { retryable: true });
+    fail("concurrency-conflict", "pod-lifecycle-in-flight", "$board", { retryable: true });
   }
   return owner === "inactive";
 }
@@ -308,7 +307,7 @@ async function assertNoPendingPodMutation(
   for (const entry of await pendingEntries(root, DEMAND_LIFECYCLE_JOURNALS_ROOT_REF, signal)) {
     const kind = lifecycleJournalDirectoryEntry(entry);
     if (kind.kind !== "journal") {
-      if (isDeadWriterStage(entry, "pod-lifecycle")) continue;
+      if (isDeadWriterStage(entry)) continue;
       fail("precondition-failed", "pod-lifecycle-residue", "$pod");
     }
     const id = kind.demandId;

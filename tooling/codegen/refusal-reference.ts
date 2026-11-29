@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseSync } from "@swc/core";
 
 /**
  * Wakeflow Tooling / Codegen：业务拒绝 reason 的参考表（open-items G5）。
@@ -10,18 +11,158 @@ import { pathToFileURL } from "node:url";
  * 出现在任何随制品发布的文字里——Agent 第一次遇到时只能猜。这里把它们从源码里扫出来，按 `code` 与切片列成
  * 一份参考，随 Controller 技能发布；`check` 进门，源码里多一个或少一个 reason，参考就必须重新生成。
  *
- * 扫描的是文本形状：一个业务 `code` 的字符串字面量后面紧跟一个字符串或模板字面量（同一次调用或同一个元组
- * 里）。模板里的插值写成 `<…>`。按处理办法写的说明与个别 reason 的注记是这里手写的；注记点名的 reason 不在
- * 扫描结果里时生成失败，所以注记不会比代码活得久。
+ * 扫描用 swc 解析 `src/` 的每个模块（批 6a；此前是一条文本正则，漏掉的原因不出声）。原因出现在两处：
+ * - 失败调用：内核的 `fail`（含改名导入）、`new WakeflowError`，以及第一个参数声明为 `WakeflowErrorCode`
+ *   的本地函数（`decide.ts` 的 `reject`）；第一个参数是码，第二个是原因。展开调用（`fail(...TABLE[k], …)`）
+ *   不看，它的表由下一条看见。
+ * - 表里的元组：两到三个元素、第一个是错误码字面量的数组（`[code, reason]`、`[code, reason, path]`）。
+ * 原因是字符串字面量、两支都是字面量的条件表达式，或模板（插值写成 `<…>`）。按处理办法写的说明与个别
+ * reason 的注记是这里手写的；注记点名的 reason 不在扫描结果里时生成失败，所以注记不会比代码活得久。
+ *
+ * 三道检查，对每个码的原因都做（参考只列七个拒绝码，但内核的原因文法对每个码都成立，`io-failure` 与
+ * `invalid-request` 的原因也进公共信封）；任何一道不过，`refusals:build` 与 `refusals:check` 都失败并给出
+ * 文件与行：
+ * 1. `nonliteral`：原因不是字面量、也不是扫描写得出来的模板——从内层错误原样转来的（`error.reason`、
+ *    `table[k]`、`reason ?? error.reason`、表里的 `null`），或模板里插的是内层失败的记号（插值的名字是
+ *    `reason` 或 `issue`："标签加内层原因"，参考只能写成 `<reason>`）。码本身是变量时，与它同一行表里取出的
+ *    裸名字原因（`const [code, reason] = TABLE[k]`）与同一个对象的 `x.code` / `x.reason` 转交不算。
+ * 2. `grammar`：字面量原因、或模板的静态部分，有内核原因文法（`kernel/error.ts` 的 `REASON_PATTERN`：小写
+ *    字母、数字与单个连字符，字母开头，至多 64 个字符）不收的字符——冒号、大写、下划线……这样的原因在
+ *    构造错误时就抛出，调用方收到的是 `unexpected/unhandled`；此前参考把它当真的列出来。这一道不进允许表。
+ * 3. `leading-interpolation`：模板以插值开头，参考写不出它（此前静默丢掉）。
+ * 第 1、3 道的例外列在 `REASON_ALLOWLIST`，每条一句理由与拆掉它的登记项；键是文件与原因的源码（不含行号），
+ * 次数必须与扫描完全相同，所以一条不再匹配任何调用点的登记也让生成失败。
  *
  * 不在这里的：维护与 pod 预览的 `blockerCodes`（它们是数据里的字符串，不是拒绝的 reason，各自在参考文档里
  * 讲）；`invalid-request` 的 reason（路径点名字段，`details.schema` 或 `causeReason` 说明错在哪）；
- * `io-failure` 与 `unexpected`（那是故障，不是拒绝）。
+ * `io-failure` 与 `unexpected`（那是故障，不是拒绝）。这三类只受上面的检查，不进参考。
  */
 
 export const REFUSAL_REFERENCE_OUTPUT =
   "assets/agent-text/skills/wakeflow-controller/references/refusals.md";
 const SOURCE_ROOT = "src";
+const KERNEL_ERROR_MODULE = "src/kernel/error.ts";
+
+/** 封闭错误码表（`contracts/vocabulary/wakeflow-error-code.ts`，测试核对两份相同）。 */
+export const WAKEFLOW_ERROR_CODE_VALUES = Object.freeze([
+  "invalid-request",
+  "capacity-exceeded",
+  "privacy-violation",
+  "output-boundary",
+  "root-invalid",
+  "not-found",
+  "precondition-failed",
+  "concurrency-conflict",
+  "idempotency-mismatch",
+  "io-failure",
+  "recovery-required",
+  "unexpected",
+] as const);
+const ERROR_CODES: ReadonlySet<string> = new Set(WAKEFLOW_ERROR_CODE_VALUES);
+
+/** 内核的原因文法（`kernel/error.ts` 的 `REASON_PATTERN` 与 64 个字符的上限）。 */
+const REASON_TOKEN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+const REASON_MAXIMUM_LENGTH = 64;
+
+export function isKernelReasonToken(reason: string): boolean {
+  return reason.length <= REASON_MAXIMUM_LENGTH && REASON_TOKEN.test(reason);
+}
+
+/**
+ * 第 1、3 道检查的例外。`reason` 是原因参数的源码（空白压成一个空格），`count` 缺省为 1，`why` 一句理由：
+ * 长期保留的写"长期"，其余写拆掉它的登记项。L24（1.4.5 层次计划第 17 节）把"标签加内层原因"改成固定原因、
+ * 内层原因只进 `causeReason`，那时它名下的条目随之删除——不删，生成就以 `allowlist-stale` 失败。
+ */
+interface AllowedReason {
+  readonly file: string;
+  readonly reason: string;
+  readonly count?: number;
+  readonly why: string;
+}
+
+// biome-ignore-start lint/suspicious/noTemplateCurlyInString: 允许表的键是原因参数的源码，模板的 `${…}` 就是键的一部分。
+const REASON_ALLOWLIST: readonly AllowedReason[] = Object.freeze([
+  // ---- 长期保留 ----
+  {
+    file: "src/kernel/error.ts",
+    reason: 'first.split(":")[0] ?? first',
+    why: "长期：failWithBlockers 以第一个预览阻塞码为原因；阻塞码在各自工具的参考文档里讲，不进这份参考",
+  },
+  {
+    file: "src/kernel/error.ts",
+    reason:
+      'reason.length > 0 && reason.length <= REASON_MAXIMUM_LENGTH && REASON_PATTERN.test(reason) ? reason : "legacy"',
+    why: "长期：translateLegacyError 是边界给没人翻译的模块错误兜底；每一次漏到这里都是在出处修的缺陷",
+  },
+  {
+    file: "src/capabilities/endpoint/decide.ts",
+    reason: "observation.locatorRefusal.reason",
+    why: "长期：invalid-request 不进参考（path 点名字段）；定位子的原因由窗口传输端口按传输给出",
+  },
+  // ---- L24 拆掉（标签加内层原因改成固定原因，内层原因进 causeReason）----
+  {
+    file: "src/kernel/error.ts",
+    reason: "`${label}-${error.reason}`",
+    why: "L24：failIo 的原因改成标签本身",
+  },
+  {
+    file: "src/governance/pod/pod-worktree-receipts.ts",
+    reason: "`${what}-${error.reason}`",
+    why: "L24：手写的 failIo（层次计划第 17 节 L24 第 1 条，l24-exec 4.4）",
+  },
+  {
+    file: "src/capabilities/demand/lifecycle-journal.ts",
+    reason: "`${label}-not-file`",
+    why: "L24：运行时拼出的 io-failure 标签，随 failIo 的标签一起改成固定原因",
+  },
+  {
+    file: "src/capabilities/evidence/service.ts",
+    reason: "`evidence-lock-${error.reason}`",
+    why: "L24：锁的标签加内层原因（第 3 条）",
+  },
+  {
+    file: "src/governance/ledger/requirement-board.ts",
+    reason: "`claim-state-lock-${error.reason}`",
+    why: "L24：锁的标签加内层原因（第 3 条）",
+  },
+  {
+    file: "src/governance/pod/pod-mutation-lock.ts",
+    reason: "`pod-lock-${error.reason}`",
+    why: "L24：锁的标签加内层原因（第 3 条）",
+  },
+  {
+    file: "src/kernel/workspace-operation-scope.ts",
+    reason: "`operation-scope-${error.reason}`",
+    why: "L24：锁的标签加内层原因（第 3 条）",
+  },
+  {
+    file: "src/kernel/helper-observation-file.ts",
+    reason: "`observation-file-${error.reason}`",
+    why: "L24：按调用方的下一步分成几个固定原因（第 6 条）",
+  },
+  {
+    file: "src/capabilities/demand/archive.ts",
+    reason: "`${label}-${reason}`",
+    why: "L24：Demand 切片把基础层的冲突映成标签加内层原因（第 7 条，改成 read-changed）",
+  },
+  {
+    file: "src/capabilities/observation/service.ts",
+    reason: '`demand-${active.issue ?? "unavailable"}`',
+    why: "L24：demand-<issue> 改成 demand-unavailable，错误作 cause（第 10 条）",
+  },
+  {
+    file: "src/capabilities/requirement/service.ts",
+    reason: "`package-document-${error.reason}`",
+    count: 2,
+    why: "L24：package-document 加内层原因改成固定原因（第 10 条）",
+  },
+  {
+    file: "src/capabilities/evidence/service.ts",
+    reason: "error.reason",
+    why: "L24：证据计划的兜底原样转出服务的原因，改成 unexpected/evidence-planning（第 10 条）",
+  },
+]);
+// biome-ignore-end lint/suspicious/noTemplateCurlyInString: 允许表到此。
 
 /** 拒绝（不是故障）的七个 `code`，按参考里的顺序。 */
 const REFUSAL_CODES = [
@@ -108,7 +249,37 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "the Demand's stored authority could not be loaded for this call, so it may be stopped on an interrupted write: read `wakeflow_status` with its `demandId` before retrying - a `demand-recovery` route there names the recover call.",
   "authority-reference-unknown":
     "the task package cites a ledger member that the Demand's requirement packages do not contain. Use the member references the inspection of the requirement returned.",
+  "package-claim":
+    "a requirement package this complete or cancel must settle is in a state the step cannot move (`details.status`), so nothing more was written. Only a change made outside Wakeflow does this: stop work on this Demand and tell the user the status; never edit the board by hand.",
+  "public-result-bytes":
+    "the call ran, but its result is larger than the public bound and was withheld, so a write may already be done. Read `wakeflow_status` (or the tool's inspect) before repeating anything, and tell the user which call it was.",
+  capability:
+    "the maintenance plan was previewed with another host's maintenance capability (for example in the other host's window). Preview again in this window and apply that plan.",
 });
+
+/** 几个原因共用的一条注记（批 6a 新列出的原因）；与上表一样，点名的原因不在扫描结果里时生成失败。 */
+const REASON_GROUP_NOTES: readonly Readonly<{ reasons: readonly string[]; note: string }>[] =
+  Object.freeze([
+    {
+      reasons: [
+        "evidence-locator-invalid",
+        "evidence-unknown",
+        "evidence-member-missing",
+        "evidence-digest-mismatch",
+        "evidence-kind-mismatch",
+        "evidence-unreadable",
+      ],
+      note: "the report cites evidence that does not resolve to a managed evidence record of this Demand; `path` points at the first such citation and `details.unresolvedCitations` counts them. Fix the locator in the report and import again - never edit a digest to make it match.",
+    },
+    {
+      reasons: ["root-open-failure", "inspection-failure", "unsupported-platform"],
+      note: "the workspace path is well formed, but the directory could not be opened or inspected (`causeCode` names the system error, such as `EACCES`), or this platform lacks the safe directory open Wakeflow needs. Another path does not help: tell the user what `causeCode` says.",
+    },
+    {
+      reasons: ["shared-preview", "contribution"],
+      note: "the maintenance preview could not be put together: the host's profile, the recorded request or the host's own contribution does not fit (`causeReason` says which). Previewing again does not change it: run `wakeflow_verify` and tell the user what it reports.",
+    },
+  ]);
 
 export class RefusalReferenceCodegenError extends Error {
   override readonly name = "RefusalReferenceCodegenError";
@@ -141,24 +312,388 @@ export function refusalSliceOf(relativeFile: string): string {
   return segments[1] ?? "src";
 }
 
-const REASON_AFTER_CODE = new RegExp(
-  `"(${REFUSAL_CODES.join("|")})",\\s*(?:"([^"\\n]+)"|\`([^\`\\n]+)\`)`,
-  "gu",
-);
-const REASON_SHAPE = /^[a-z0-9][a-z0-9<>:.-]*$/u;
+// ---- swc 语法树 ------------------------------------------------------------------------------
 
-/** 模板字面量里的插值写成占位：`record-${error.reason}` 是 `record-<reason>`。 */
-function displayTemplate(template: string): string {
-  return template.replace(/\$\{([^}]*)\}/gu, (_whole: string, expression: string) => {
-    const name = /([A-Za-z]+)\s*$/u.exec(expression.replace(/\?\?.*$/u, "").trim())?.[1] ?? "value";
-    return `<${name}>`;
+type AstNode = Readonly<Record<string, unknown>> & { readonly type: string };
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNode(value: unknown): value is AstNode {
+  return isRecord(value) && typeof value.type === "string";
+}
+
+function nodeAt(value: unknown, key: string): AstNode | null {
+  if (!isRecord(value)) return null;
+  const inner = value[key];
+  return isNode(inner) ? inner : null;
+}
+
+function listAt(value: unknown, key: string): readonly unknown[] {
+  if (!isRecord(value)) return [];
+  const inner = value[key];
+  return Array.isArray(inner) ? inner : [];
+}
+
+function stringAt(value: unknown, key: string): string | null {
+  if (!isRecord(value)) return null;
+  const inner = value[key];
+  return typeof inner === "string" ? inner : null;
+}
+
+/** 全部后代节点（含自身），不进 `span`。 */
+function descendants(root: AstNode): AstNode[] {
+  const found: AstNode[] = [];
+  const pending: unknown[] = [root];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (Array.isArray(value)) {
+      pending.push(...value);
+      continue;
+    }
+    if (!isRecord(value)) continue;
+    if (isNode(value)) found.push(value);
+    for (const [key, inner] of Object.entries(value)) {
+      if (key !== "span" && typeof inner === "object" && inner !== null) pending.push(inner);
+    }
+  }
+  return found;
+}
+
+const TRANSPARENT_WRAPPERS = new Set([
+  "ParenthesisExpression",
+  "TsAsExpression",
+  "TsSatisfiesExpression",
+  "TsConstAssertion",
+  "TsNonNullExpression",
+  "TsTypeAssertion",
+]);
+
+function unwrap(node: AstNode): AstNode {
+  let current = node;
+  while (TRANSPARENT_WRAPPERS.has(current.type)) {
+    const inner = nodeAt(current, "expression");
+    if (inner === null) break;
+    current = inner;
+  }
+  return current;
+}
+
+interface ParsedSource {
+  readonly file: string;
+  readonly ast: AstNode;
+  readonly text: (node: AstNode) => string;
+  readonly line: (node: AstNode) => number;
+}
+
+function spanOf(node: AstNode): Readonly<{ start: number; end: number }> {
+  const span = node.span;
+  return isRecord(span) && typeof span.start === "number" && typeof span.end === "number"
+    ? { start: span.start, end: span.end }
+    : { start: 0, end: 0 };
+}
+
+function parseSource(file: string, text: string): ParsedSource {
+  // 句首放一个哨兵语句：swc 的位置在多次解析之间累加，哨兵的起点就是这个文件的第 0 个字节（与
+  // `tests/tooling/architecture/` 的几道守卫同一个做法）。
+  const source = `0;\n${text}`;
+  let parsed: unknown;
+  try {
+    parsed = parseSync(source, { syntax: "typescript", target: "es2024" });
+  } catch {
+    fail("wakeflow-refusal-reference-parse", `${file} does not parse`);
+  }
+  if (!isNode(parsed)) fail("wakeflow-refusal-reference-parse", `${file} does not parse`);
+  const sentinel = listAt(parsed, "body")[0];
+  const base = isNode(sentinel) ? spanOf(sentinel).start : 0;
+  const bytes = Buffer.from(source, "utf8");
+  const newlines: number[] = [];
+  for (let index = 0; index < bytes.length; index += 1)
+    if (bytes[index] === 10) newlines.push(index);
+  return {
+    file,
+    ast: parsed,
+    text: (node) => {
+      const { start, end } = spanOf(node);
+      return bytes.subarray(start - base, end - base).toString("utf8");
+    },
+    // 哨兵占了第一行，所以"偏移之前有几个换行"正好是原文件里从 1 起数的行号。
+    line: (node) => {
+      const target = spanOf(node).start - base;
+      let low = 0;
+      let high = newlines.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if ((newlines[middle] ?? 0) < target) low = middle + 1;
+        else high = middle;
+      }
+      return low;
+    },
+  };
+}
+
+// ---- 失败调用与表 ------------------------------------------------------------------------------
+
+/** 一个参数（或箭头函数的形参）的类型注解是不是 `WakeflowErrorCode`。 */
+function typedAsErrorCode(parameter: unknown): boolean {
+  if (!isNode(parameter)) return false;
+  const pattern =
+    parameter.type === "Parameter"
+      ? nodeAt(parameter, "pat")
+      : parameter.type === "TsParameterProperty"
+        ? nodeAt(parameter, "param")
+        : parameter;
+  const annotation = nodeAt(nodeAt(pattern, "typeAnnotation"), "typeAnnotation");
+  return (
+    annotation?.type === "TsTypeReference" &&
+    stringAt(nodeAt(annotation, "typeName"), "value") === "WakeflowErrorCode"
+  );
+}
+
+function identifierName(node: AstNode | null): string | null {
+  return node?.type === "Identifier" ? stringAt(node, "value") : null;
+}
+
+function resolvesToKernelError(file: string, specifier: string): boolean {
+  if (!specifier.startsWith(".")) return false;
+  const resolved = path.posix.join(path.posix.dirname(file), specifier).replace(/\.js$/u, ".ts");
+  return resolved === KERNEL_ERROR_MODULE;
+}
+
+/**
+ * 这个模块里哪些名字是失败调用：内核 `fail` 的（改名）导入、内核 `WakeflowError` 的导入（只算 `new`），
+ * 以及第一个参数声明为 `WakeflowErrorCode` 的函数与类（内核自己的 `fail` 与 `WakeflowError`、`reject`）。
+ */
+type FailureCallee = Readonly<{ name: string; form: "call" | "new" }>;
+
+/** 从内核错误模块导入的 `fail` 与 `WakeflowError`（含改名），类型导入不算。 */
+function importedFailureCallees(file: string, node: AstNode): readonly FailureCallee[] {
+  if (node.typeOnly === true) return [];
+  const specifier = stringAt(nodeAt(node, "source"), "value");
+  if (specifier === null || !resolvesToKernelError(file, specifier)) return [];
+  return listAt(node, "specifiers").flatMap((entry): FailureCallee[] => {
+    if (!isNode(entry) || entry.type !== "ImportSpecifier" || entry.isTypeOnly === true) return [];
+    const local = identifierName(nodeAt(entry, "local"));
+    const imported = identifierName(nodeAt(entry, "imported")) ?? local;
+    if (local === null) return [];
+    if (imported === "fail") return [{ name: local, form: "call" }];
+    return imported === "WakeflowError" ? [{ name: local, form: "new" }] : [];
   });
+}
+
+/** 本模块声明的、第一个参数是 `WakeflowErrorCode` 的函数（声明或赋给变量的函数表达式）与类。 */
+function declaredFailureCallee(node: AstNode): FailureCallee | null {
+  if (node.type === "FunctionDeclaration") {
+    const name = identifierName(nodeAt(node, "identifier"));
+    return name !== null && typedAsErrorCode(listAt(node, "params")[0])
+      ? { name, form: "call" }
+      : null;
+  }
+  if (node.type === "VariableDeclarator") {
+    const name = identifierName(nodeAt(node, "id"));
+    const init = nodeAt(node, "init");
+    const functional =
+      init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression";
+    return name !== null && functional && typedAsErrorCode(listAt(init, "params")[0])
+      ? { name, form: "call" }
+      : null;
+  }
+  if (node.type === "ClassDeclaration") {
+    const name = identifierName(nodeAt(node, "identifier"));
+    const initializer = listAt(node, "body").find(
+      (member) => isNode(member) && member.type === "Constructor",
+    );
+    return name !== null && typedAsErrorCode(listAt(initializer, "params")[0])
+      ? { name, form: "new" }
+      : null;
+  }
+  return null;
+}
+
+function failureCallees(source: ParsedSource): Readonly<{
+  calls: ReadonlySet<string>;
+  constructors: ReadonlySet<string>;
+}> {
+  const calls = new Set<string>();
+  const constructors = new Set<string>();
+  for (const node of descendants(source.ast)) {
+    const found =
+      node.type === "ImportDeclaration"
+        ? importedFailureCallees(source.file, node)
+        : [declaredFailureCallee(node)].filter((entry) => entry !== null);
+    for (const callee of found) (callee.form === "call" ? calls : constructors).add(callee.name);
+  }
+  return { calls, constructors };
+}
+
+/** 一处原因：失败调用的第二个实参，或表里元组的第二个元素。 */
+interface ReasonSite {
+  readonly line: number;
+  /** 码的字面量；码不是字面量时为 null。 */
+  readonly code: string | null;
+  readonly codeNode: AstNode;
+  readonly reason: AstNode;
+}
+
+function argumentExpression(argument: unknown): AstNode | null {
+  if (!isRecord(argument) || argument.spread !== null) return null;
+  const expression = nodeAt(argument, "expression");
+  return expression === null ? null : unwrap(expression);
+}
+
+function errorCodeLiteral(node: AstNode): string | null {
+  const value = node.type === "StringLiteral" ? stringAt(node, "value") : null;
+  return value !== null && ERROR_CODES.has(value) ? value : null;
+}
+
+function reasonSites(source: ParsedSource): readonly ReasonSite[] {
+  const { calls, constructors } = failureCallees(source);
+  const sites: ReasonSite[] = [];
+  for (const node of descendants(source.ast)) {
+    let pair: readonly unknown[] | null = null;
+    if (node.type === "CallExpression" || node.type === "NewExpression") {
+      const callee = identifierName(nodeAt(node, "callee"));
+      const family = node.type === "CallExpression" ? calls : constructors;
+      if (callee !== null && family.has(callee)) pair = listAt(node, "arguments");
+    } else if (node.type === "ArrayExpression") {
+      const elements = listAt(node, "elements");
+      const first =
+        elements.length >= 2 && elements.length <= 3 ? argumentExpression(elements[0]) : null;
+      if (first !== null && errorCodeLiteral(first) !== null) pair = elements;
+    }
+    if (pair === null) continue;
+    const codeNode = argumentExpression(pair[0]);
+    const reason = argumentExpression(pair[1]);
+    if (codeNode === null || reason === null) continue;
+    sites.push({ line: source.line(node), code: errorCodeLiteral(codeNode), codeNode, reason });
+  }
+  return sites;
+}
+
+// ---- 原因的形状与三道检查 ----------------------------------------------------------------------
+
+type ReasonShape =
+  | Readonly<{ kind: "values"; values: readonly string[] }>
+  | Readonly<{
+      kind: "template";
+      display: string;
+      quasis: readonly string[];
+      leading: boolean;
+      inner: boolean;
+    }>
+  | Readonly<{ kind: "accepted" }>
+  | Readonly<{ kind: "opaque" }>;
+
+/** 模板插值的占位名：表达式（去掉 `?? …`）末尾的标识符，`record-${error.reason}` 是 `record-<reason>`。 */
+function placeholderName(expression: string): string {
+  return /([A-Za-z]+)\s*$/u.exec(expression.replace(/\?\?.*$/u, "").trim())?.[1] ?? "value";
+}
+
+/** 内层失败的记号叫 `reason`（错误类）或 `issue`（观察的域）：插它的模板是"标签加内层原因"。 */
+const INNER_TOKEN_NAMES = new Set(["reason", "issue"]);
+
+function memberProperty(node: AstNode): string | null {
+  return node.type === "MemberExpression" ? identifierName(nodeAt(node, "property")) : null;
+}
+
+function reasonShape(source: ParsedSource, site: ReasonSite, node: AstNode): ReasonShape {
+  if (node.type === "StringLiteral")
+    return { kind: "values", values: [stringAt(node, "value") ?? ""] };
+  if (node.type === "ConditionalExpression") {
+    const branches = [nodeAt(node, "consequent"), nodeAt(node, "alternate")].map((branch) =>
+      branch === null ? ({ kind: "opaque" } as const) : reasonShape(source, site, unwrap(branch)),
+    );
+    const values = branches.flatMap((branch) => (branch.kind === "values" ? branch.values : []));
+    return branches.every((branch) => branch.kind === "values")
+      ? { kind: "values", values }
+      : { kind: "opaque" };
+  }
+  if (node.type === "TemplateLiteral") {
+    const quasis = listAt(node, "quasis").map((quasi) => stringAt(quasi, "raw") ?? "");
+    const names = listAt(node, "expressions").map((expression) =>
+      isNode(expression) ? placeholderName(source.text(expression)) : "value",
+    );
+    if (names.length === 0) return { kind: "values", values: [quasis.join("")] };
+    return {
+      kind: "template",
+      display: quasis
+        .map((quasi, index) => (index < names.length ? `${quasi}<${names[index]}>` : quasi))
+        .join(""),
+      quasis,
+      leading: quasis[0] === "",
+      inner: names.some((name) => INNER_TOKEN_NAMES.has(name)),
+    };
+  }
+  if (site.code === null) {
+    // 码是变量：与它同一行表里解构出来的裸名字，或同一个对象的 `x.code` 与 `x.reason`（转交一个已经判定的
+    // 拒绝或错误，它们的原因在出处已经被扫到）。
+    if (node.type === "Identifier") return { kind: "accepted" };
+    const object = nodeAt(node, "object");
+    const codeObject = nodeAt(site.codeNode, "object");
+    if (
+      memberProperty(node) === "reason" &&
+      memberProperty(site.codeNode) === "code" &&
+      object !== null &&
+      codeObject !== null &&
+      source.text(object) === source.text(codeObject)
+    ) {
+      return { kind: "accepted" };
+    }
+  }
+  return { kind: "opaque" };
+}
+
+export type RefusalReasonCheck = "nonliteral" | "grammar" | "leading-interpolation";
+
+export interface RefusalReasonViolation {
+  readonly check: RefusalReasonCheck;
+  readonly file: string;
+  readonly line: number;
+  /** 原因参数的源码，空白压成一个空格。 */
+  readonly reason: string;
 }
 
 export interface ScannedRefusals {
   /** code -> slice -> 排好序的 reason。 */
   readonly byCode: ReadonlyMap<RefusalCode, ReadonlyMap<string, readonly string[]>>;
   readonly reasons: ReadonlySet<string>;
+  /** 三道检查的全部违例（允许表在 `assertRefusalReasonsVisible` 里才用）。 */
+  readonly violations: readonly RefusalReasonViolation[];
+}
+
+function isRefusalCode(code: string | null): code is RefusalCode {
+  return code !== null && (REFUSAL_CODES as readonly string[]).includes(code);
+}
+
+/** 模板的静态部分能不能拼出一个合文法的原因：只有小写字母、数字与连字符，第一段以字母开头。 */
+function templateStaticTextAdmitted(quasis: readonly string[], leading: boolean): boolean {
+  return (
+    quasis.every((quasi) => /^[a-z0-9-]*$/u.test(quasi)) &&
+    (leading || /^[a-z]/u.test(quasis[0] ?? ""))
+  );
+}
+
+/** 一处原因的结论：它违反的检查，与参考要列出的写法（文法不过的不列）。 */
+function judgeReason(shape: ReasonShape): Readonly<{
+  checks: readonly RefusalReasonCheck[];
+  listed: readonly string[];
+}> {
+  if (shape.kind === "opaque") return { checks: ["nonliteral"], listed: [] };
+  if (shape.kind === "accepted") return { checks: [], listed: [] };
+  if (shape.kind === "values") {
+    const admitted = shape.values.filter((value) => isKernelReasonToken(value));
+    return {
+      checks: admitted.length === shape.values.length ? [] : ["grammar"],
+      listed: admitted,
+    };
+  }
+  const admitted = templateStaticTextAdmitted(shape.quasis, shape.leading);
+  const checks: RefusalReasonCheck[] = admitted ? [] : ["grammar"];
+  if (shape.leading) checks.push("leading-interpolation");
+  else if (shape.inner) checks.push("nonliteral");
+  // 标签加内层原因的模板仍然列出（`evidence-lock-<reason>` 至少说出了是哪把锁），同时留在允许表上。
+  return { checks, listed: admitted && !shape.leading ? [shape.display] : [] };
 }
 
 export function scanRefusalReasons(
@@ -166,39 +701,116 @@ export function scanRefusalReasons(
 ): Readonly<ScannedRefusals> {
   const byCode = new Map<RefusalCode, Map<string, Set<string>>>();
   const reasons = new Set<string>();
+  const violations: RefusalReasonViolation[] = [];
+  const list = (code: RefusalCode, file: string, reason: string): void => {
+    const slices = byCode.get(code) ?? new Map<string, Set<string>>();
+    byCode.set(code, slices);
+    const slice = refusalSliceOf(file);
+    const set = slices.get(slice) ?? new Set<string>();
+    slices.set(slice, set);
+    set.add(reason);
+    reasons.add(reason);
+  };
   for (const { file, text } of files) {
-    for (const match of text.matchAll(REASON_AFTER_CODE)) {
-      const code = match[1] as RefusalCode;
-      const reason = match[2] ?? displayTemplate(match[3] ?? "");
-      // 路径（`$request…`）与别的不是 reason 形状的第二个参数不算；`wakeflow-<模块>` 是旧错误类的 code
-      // （`legacy-error-families` 表里一行接一行），不是 reason。
-      if (!REASON_SHAPE.test(reason) || reason.startsWith("wakeflow-")) continue;
-      const slices = byCode.get(code) ?? new Map<string, Set<string>>();
-      byCode.set(code, slices);
-      const slice = refusalSliceOf(file);
-      const set = slices.get(slice) ?? new Set<string>();
-      slices.set(slice, set);
-      set.add(reason);
-      reasons.add(reason);
+    const source = parseSource(file, text);
+    for (const site of reasonSites(source)) {
+      const reason = source.text(site.reason).replace(/\s+/gu, " ").trim();
+      const { checks, listed } = judgeReason(reasonShape(source, site, site.reason));
+      for (const check of checks) violations.push({ check, file, line: site.line, reason });
+      const code = site.code;
+      if (isRefusalCode(code)) for (const entry of listed) list(code, file, entry);
     }
   }
   return Object.freeze({
     byCode: new Map(
-      [...byCode].map(([code, slices]) => [
-        code,
-        new Map(
-          [...slices]
-            .sort(([left], [right]) => left.localeCompare(right))
-            .map(([slice, set]) => [slice, Object.freeze([...set].sort())]),
-        ),
-      ]),
+      REFUSAL_CODES.flatMap((code) => {
+        const slices = byCode.get(code);
+        if (slices === undefined) return [];
+        return [
+          [
+            code,
+            new Map(
+              [...slices]
+                .sort(([left], [right]) => left.localeCompare(right))
+                .map(([slice, set]) => [slice, Object.freeze([...set].sort())]),
+            ),
+          ] as const,
+        ];
+      }),
     ),
     reasons,
+    violations: Object.freeze(
+      violations.sort(
+        (left, right) => left.file.localeCompare(right.file) || left.line - right.line,
+      ),
+    ),
   });
 }
 
+const CHECK_GUIDANCE: Readonly<Record<RefusalReasonCheck, string>> = Object.freeze({
+  nonliteral:
+    "is not a literal the reference can list (it passes an inner reason through); write the reason as a literal or a table of [code, reason] tuples, or add it to REASON_ALLOWLIST with the register item that removes it",
+  grammar:
+    "breaks the kernel's reason grammar (lowercase letters, digits and single hyphens, starting with a letter, at most 64 characters): the error throws when it is built and the caller gets unexpected/unhandled",
+  "leading-interpolation":
+    "begins with an interpolation, so the reference cannot list it; spell the reasons as literals, or add it to REASON_ALLOWLIST with the register item that removes it",
+});
+
+/**
+ * 三道检查的结论：语法违例一律失败；第 1、3 道的违例按文件与原因源码分组，每组要有一条次数相同的允许
+ * 登记，每条登记也要恰好匹配一组。失败时列出全部违例与过期的登记，码取第一条的检查名。
+ */
+export function assertRefusalReasonsVisible(
+  scanned: Readonly<ScannedRefusals>,
+  allowlist: readonly AllowedReason[] = REASON_ALLOWLIST,
+): void {
+  const problems: Readonly<{ check: string; message: string }>[] = [];
+  const groups = new Map<string, RefusalReasonViolation[]>();
+  for (const violation of scanned.violations) {
+    if (violation.check === "grammar") {
+      problems.push({
+        check: violation.check,
+        message: `${violation.file}:${violation.line}: reason ${violation.reason} ${CHECK_GUIDANCE.grammar}`,
+      });
+      continue;
+    }
+    const key = `${violation.file}\u0000${violation.reason}`;
+    groups.set(key, [...(groups.get(key) ?? []), violation]);
+  }
+  const allowed = new Map(allowlist.map((entry) => [`${entry.file}\u0000${entry.reason}`, entry]));
+  for (const [key, group] of groups) {
+    const entry = allowed.get(key);
+    if (entry !== undefined && (entry.count ?? 1) === group.length) continue;
+    for (const violation of group) {
+      problems.push({
+        check: violation.check,
+        message: `${violation.file}:${violation.line}: reason ${violation.reason} ${CHECK_GUIDANCE[violation.check]}`,
+      });
+    }
+  }
+  for (const [key, entry] of allowed) {
+    const matched = groups.get(key)?.length ?? 0;
+    if (matched === (entry.count ?? 1)) continue;
+    problems.push({
+      check: "allowlist-stale",
+      message: `REASON_ALLOWLIST entry ${entry.file} ${entry.reason} expects ${entry.count ?? 1} call site(s) and the scan finds ${matched}; correct or remove the entry`,
+    });
+  }
+  const first = problems[0];
+  if (first !== undefined) {
+    fail(
+      `wakeflow-refusal-reference-${first.check}`,
+      problems.map((problem) => problem.message).join("\n"),
+    );
+  }
+}
+
 export function renderRefusalReference(scanned: Readonly<ScannedRefusals>): string {
-  for (const reason of Object.keys(REASON_NOTES)) {
+  const noted = [
+    ...Object.keys(REASON_NOTES),
+    ...REASON_GROUP_NOTES.flatMap((group) => group.reasons),
+  ];
+  for (const reason of noted) {
     if (!scanned.reasons.has(reason)) {
       fail(
         "wakeflow-refusal-reference-note",
@@ -234,6 +846,9 @@ export function renderRefusalReference(scanned: Readonly<ScannedRefusals>): stri
   for (const [reason, note] of Object.entries(REASON_NOTES)) {
     lines.push(`- \`${reason}\` - ${note}`);
   }
+  for (const group of REASON_GROUP_NOTES) {
+    lines.push(`- ${group.reasons.map((reason) => `\`${reason}\``).join(", ")} - ${group.note}`);
+  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -252,6 +867,7 @@ export interface RefusalReferenceResult {
 
 function generate(repoRoot: string): Readonly<{ text: string; result: RefusalReferenceResult }> {
   const scanned = scanRefusalReasons(readSources(repoRoot));
+  assertRefusalReasonsVisible(scanned);
   const text = renderRefusalReference(scanned);
   return {
     text,

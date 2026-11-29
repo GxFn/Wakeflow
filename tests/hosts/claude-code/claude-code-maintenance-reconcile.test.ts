@@ -25,6 +25,7 @@ useDisposableDurability();
  * 旧字节、看板索引换成 v1 渲染：一次 preview + apply 就把两者都重写。L16 里"第一次 apply 报 completed 却
  * 什么都没改"不是丢步：那个工作区的私有模式同时有安全漂移，第一份计划是 `WakeflowPrivateModeConvergencePlan`
  * （只收回模式，next 指回再预览），第二份才是带 tmux-asset 操作的物化计划——这里把两段的顺序与各自的效果钉住。
+ * 看板索引不等第二份：每一次 apply 之后都按当前渲染重写（G11，1.4.5 批 6 起模式收回的 apply 也是）。
  */
 
 const BOARD_INDEX = [".wakeflow-active", "current", "board", "index.md"] as const;
@@ -132,9 +133,10 @@ test("with private modes drifted as well, the first reconcile converges only the
     ["workspace-maintenance", "wakeflow_maintain_workspace"],
   );
   equal(statSync(runtime).mode & 0o777, 0o700);
-  // 这一段只收回模式：助手副本与看板索引留给下一份计划，与 L16 第一次 apply 的观察一致。
+  // 这一段只收回模式：助手副本留给下一份计划，与 L16 第一次 apply 的观察一致；看板索引是每一次 apply 的
+  // 共同收尾（G11，1.4.5 批 6），模式收回的 apply 之后它已经是当前渲染。
   equal(computeSha256Digest(readFileSync(asset)), before.assetDigest);
-  equal(readFileSync(index, "utf8").includes("board-projection:v1"), true);
+  equal(readFileSync(index, "utf8"), before.index);
 
   const materialization = await reconcile(root);
   equal(materialization.status, "ready");

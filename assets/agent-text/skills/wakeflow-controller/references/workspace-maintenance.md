@@ -142,7 +142,13 @@ Procedure, every time:
    `settings-blocked:<root kind>:<root id>:<reason>` means that root's
    `.claude/settings.json` could not be read or merged safely (for example it
    is not mode 0644, is a link, or is larger than 1 MiB); the file is the
-   user's, so tell them what to change instead of editing it.
+   user's, so tell them what to change instead of editing it. A blocker that
+   reports a failure reads `<surface>-<reason>` (`peer-<surface>-<reason>` for
+   the other host's copy): the surface - `gitignore`, `program-instruction`,
+   `support-memory`, `window-runtime`, `host-capability-layout` and the like -
+   says which managed file or root is in the way and is what you tell the
+   user; the reason after it is diagnostic, except `gitignore-git-repository`
+   (see fresh-initialize above).
 4. Apply with exactly what that preview returned. If anything changed in
    between, preview again - a re-derived plan that no longer matches is refused
    on purpose.

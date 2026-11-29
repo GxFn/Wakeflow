@@ -1,52 +1,27 @@
-import { readWakeflowConfigAuthoritySnapshot, failWakeflowConfigAuthority, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { readStableRootResourceTree, StableResourceTreeReadError, } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandReadAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
+import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
+import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { ManagedEvidenceCapturePlanningService, ManagedEvidenceCapturePlanningServiceError, } from "../../governance/evidence-publication/managed-evidence-capture-planning-service.js";
 import { ManagedEvidencePublicationApplicationService, ManagedEvidencePublicationApplicationServiceError, } from "../../governance/evidence-publication/managed-evidence-publication-application-service.js";
 import { computeManagedEvidencePublicationTransactionDigest, createManagedEvidencePublicationTransaction, } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
 import { planManagedEvidenceRecordTree } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
-import { DEMAND_RECOVERY_TOOLS, deriveNextProjection, } from "../../kernel/next-projection.js";
-import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
-import { admitRecordEvidenceResult, parseRecordEvidenceRequest, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION, WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME, } from "./contract.js";
-import { deriveDemandCapacityBlockers, MANAGED_EVIDENCE_RECORD_EVENT_OCCUPANCY, deriveEvidenceEventIdentity, deriveEvidencePlanDigest, evidencePlanSummary, evidencePreviewNext, } from "./decide.js";
+import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
+import { WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
+import { deriveDemandCapacityBlockers, MANAGED_EVIDENCE_RECORD_EVENT_OCCUPANCY, deriveEvidenceEventIdentity, deriveEvidencePlanDigest, evidencePlanSummary, } from "./decide.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
-function envelopeOf(request) {
-    if (request.mode === "recover") {
-        return Object.freeze({
-            root: request.root,
-            mode: "recover",
-            planDigest: null,
-            operationId: request.demandId,
-        });
-    }
-    return Object.freeze({
-        root: request.root,
-        mode: request.mode,
-        planDigest: request.planDigest ?? null,
-        operationId: null,
-    });
-}
 async function openContext(root, options) {
-    try {
-        const snapshot = await readWakeflowConfigAuthoritySnapshot(root, signalOptions(options.signal));
-        return Object.freeze({ root, snapshot, options });
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            failWakeflowConfigAuthority(error);
-        }
-        throw error;
-    }
+    const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
+        ledger: false,
+        signal: options.signal,
+    });
+    return Object.freeze({ root, snapshot, options });
 }
 function privateValues(context) {
     const values = new Set([context.snapshot.ledgerRoot]);
@@ -133,7 +108,7 @@ function mapContextError(error) {
 async function withDemandContext(context, demandId, use) {
     let demand;
     try {
-        demand = await openDemandReadAuthorityContext(context.root, demandId, context.options.signal);
+        demand = await openDemandOperationAuthorityContext(context.root, demandId, context.options.signal);
     }
     catch (error) {
         mapContextError(error);
@@ -252,13 +227,11 @@ async function deriveDemandCapacityBlockersFor(context, demandId, plan) {
         }, plannedRecordOccupancy(plan, present));
     });
 }
-async function planEvidence(context, input) {
-    if (input.mode === "recover")
-        fail("unexpected", "plan-mode", "$request.mode");
-    const demandId = input.demandId;
+async function planEvidence(context, request) {
+    const demandId = request.demandId;
     let preview;
     try {
-        preview = await new ManagedEvidenceCapturePlanningService(context.root).preview(demandId, input.selection, {
+        preview = await new ManagedEvidenceCapturePlanningService(context.root).preview(demandId, request.selection, {
             ...(context.options.clock === undefined ? {} : { clock: context.options.clock }),
             ...signalOptions(context.options.signal),
         });
@@ -272,12 +245,19 @@ async function planEvidence(context, input) {
             blockers: preview.blockers,
             plan: null,
             digest: null,
+            facts: null,
         });
     }
     if (preview.existing === null) {
         const blockers = await deriveDemandCapacityBlockersFor(context, demandId, preview.plan);
         if (blockers.length > 0) {
-            return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
+            return Object.freeze({
+                status: "blocked",
+                blockers,
+                plan: null,
+                digest: null,
+                facts: null,
+            });
         }
     }
     return Object.freeze({
@@ -285,6 +265,7 @@ async function planEvidence(context, input) {
         blockers: Object.freeze([]),
         plan: Object.freeze({ capturePlan: preview.plan, recorded: preview.existing }),
         digest: deriveEvidencePlanDigest(preview.plan),
+        facts: null,
     });
 }
 function eventReceipt(commit, eventId) {
@@ -335,8 +316,7 @@ async function replayRecorded(context, demandId, recorded) {
         });
     });
 }
-async function applyEvidence(context, input, plan) {
-    const demandId = input.demandId;
+async function applyEvidence(context, demandId, plan) {
     if (plan.recorded !== null)
         return replayRecorded(context, demandId, plan.recorded);
     const identity = deriveEvidenceEventIdentity(plan.capturePlan.manifest.evidenceId);
@@ -399,75 +379,39 @@ async function recoverEvidence(context, demandId) {
         publication: null,
     });
 }
-/**
- * 提交后读取复核快照；快照读不出（快照自己的错误或它下面任何模块的错误）映射为稳定的 Wakeflow 错误，
- * 而不是 unexpected。
- */
-async function readSnapshotForNext(context, demand) {
-    try {
-        return await readDemandResultReviewSnapshot(demand.demandRoot, signalOptions(context.options.signal));
-    }
-    catch (error) {
-        if (error instanceof ModuleError) {
-            fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
-        }
-        throw error;
-    }
-}
 /** 变更后的 `next` 直接来自当前 Controller 路由；证据记录本身不改变前沿。 */
 async function nextAfterMutation(context, demandId) {
-    return withDemandContext(context, demandId, async (demand) => {
-        const snapshot = await readSnapshotForNext(context, demand);
-        return deriveNextProjection(buildDemandControllerRoute(demand.loaded, snapshot));
-    });
+    return withDemandContext(context, demandId, (demand) => deriveDemandRouteNext(demand.demandRoot, demand.loaded, {
+        errorPath: "$request.demandId",
+        signal: context.options.signal,
+    }));
 }
-function assembleResult(input, phase, next) {
-    const base = {
+/** `wakeflow_record_evidence` 的规格：一次调用即应用；记录与恢复都在证据发布锁里。 */
+export const RECORD_EVIDENCE_SPEC = {
+    scope: "shared",
+    directApply: true,
+    operationIdField: "demandId",
+    open: (root, _request, _host, execution) => openContext(root, execution),
+    privateValues,
+    plan: planEvidence,
+    apply: (context, request, plan) => withEvidencePublicationLock(context, () => applyEvidence(context, request.demandId, plan)),
+    recover: (context, demandId) => withEvidencePublicationLock(context, () => recoverEvidence(context, demandId)),
+    previewNext: { ready: "evidence-record-apply" },
+    result: {
+        previewKind: "WakeflowRecordEvidencePreview",
+        mutationKind: "WakeflowRecordEvidenceMutation",
         schemaVersion: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME,
-        next,
-    };
-    if (phase.mode === "preview") {
-        const plan = phase.planned.plan;
-        return admitRecordEvidenceResult({
-            kind: "WakeflowRecordEvidencePreview",
-            ...base,
-            mode: "preview",
-            status: phase.planned.status,
-            blockers: phase.planned.blockers,
-            planDigest: phase.planned.digest,
-            demandId: input.demandId,
+        previewBody: (_context, request, { plan }) => ({
+            demandId: request.demandId,
             plan: plan === null ? null : evidencePlanSummary(plan.capturePlan, plan.recorded !== null),
-        });
-    }
-    return admitRecordEvidenceResult({
-        kind: "WakeflowRecordEvidenceMutation",
-        ...base,
-        mode: phase.mode,
-        disposition: phase.outcome.disposition,
-        demandId: phase.outcome.demandId,
-        publication: phase.outcome.publication,
-    });
-}
-/** 执行一次 `wakeflow_record_evidence`。 */
-export async function executeRecordEvidenceRequest(value, options = {}) {
-    return runPublicationTransaction({
-        mutationScope: "shared",
-        directApply: true,
-        tool: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseRecordEvidenceRequest(raw);
-            return { envelope: envelopeOf(request), input: request };
-        },
-        open: (root) => openContext(root, options),
-        close: async () => { },
-        plan: planEvidence,
-        apply: (context, input, plan) => afterMutationRefresh(context.root, context.options.signal, () => withEvidencePublicationLock(context, () => applyEvidence(context, input, plan))),
-        recover: (context, operationId) => afterMutationRefresh(context.root, context.options.signal, () => withEvidencePublicationLock(context, () => recoverEvidence(context, operationId))),
-        next: async (context, phase) => phase.mode === "preview"
-            ? evidencePreviewNext(phase.planned)
-            : nextAfterMutation(context, phase.outcome.demandId),
-        result: (_envelope, input, phase, next) => assembleResult(input, phase, next),
-        privateValues,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+        }),
+        mutation: async (context, { outcome }) => ({
+            body: {
+                disposition: outcome.disposition,
+                demandId: outcome.demandId,
+                publication: outcome.publication,
+            },
+            next: await nextAfterMutation(context, outcome.demandId),
+        }),
+    },
+};

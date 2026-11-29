@@ -2,7 +2,6 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { deriveManagedEvidenceEventIdentity } from "../../governance/evidence/managed-evidence-event-identity.js";
 import { MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, } from "../../governance/evidence/managed-evidence-manifest.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
-import { WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME } from "./contract.js";
 /** 计划摘要不含 `capturedAt` 与 CAS 预期：时间在 apply 时取钟，流位置在 apply 时取当前聚合。 */
 export function deriveEvidencePlanDigest(plan) {
     const basis = {
@@ -65,20 +64,4 @@ export function deriveDemandCapacityBlockers(current, planned) {
         blockers.push("demand-capacity:total-bytes");
     }
     return Object.freeze(blockers);
-}
-/** preview 的 `next`：就绪指向 apply，阻塞时列出阻塞项。 */
-export function evidencePreviewNext(planned) {
-    return planned.status === "ready"
-        ? Object.freeze({
-            frontier: "evidence-record-apply",
-            owner: "controller",
-            suggestedTool: WAKEFLOW_RECORD_EVIDENCE_PUBLIC_TOOL_NAME,
-            blockers: Object.freeze([]),
-        })
-        : Object.freeze({
-            frontier: null,
-            owner: "controller",
-            suggestedTool: null,
-            blockers: planned.blockers,
-        });
 }

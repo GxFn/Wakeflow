@@ -3,12 +3,14 @@ import { PassiveOwnDataError, parsePlainRecord } from "../../foundation/data/pas
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createFileAtomically, DurableAtomicFileWriteError, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
-import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFileOrNull, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { hostRuntimeRootRef } from "../../kernel/layout.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
+import { CLAUDE_CODE_DESKTOP_ASSET_CONTENT, CLAUDE_CODE_DESKTOP_ASSET_DIGEST, CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME, CLAUDE_CODE_DESKTOP_ASSET_REF, } from "./claude-code-desktop-asset.js";
+import { CLAUDE_CODE_ASSETS_DIRECTORY_REF, } from "./claude-code-helper-asset-template.js";
+import { CLAUDE_CODE_STATUSLINE_ASSET_CONTENT, CLAUDE_CODE_STATUSLINE_ASSET_DIGEST, CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME, CLAUDE_CODE_STATUSLINE_ASSET_REF, } from "./claude-code-statusline-asset.js";
+import { CLAUDE_CODE_TMUX_ASSET_CONTENT, CLAUDE_CODE_TMUX_ASSET_DIGEST, CLAUDE_CODE_TMUX_ASSET_FILE_NAME, CLAUDE_CODE_TMUX_ASSET_REF, } from "./claude-code-tmux-asset.js";
 /** 宿主资产操作失败的稳定、脱敏错误。 */
 export class ClaudeCodeHostAssetOperationError extends ModuleError {
     static code = "wakeflow-claude-code-host-asset-operation";
@@ -17,7 +19,6 @@ const fail = failWith(ClaudeCodeHostAssetOperationError);
 const ASSET_MAXIMUM_BYTES = parseByteCount(256 * 1024, "$asset.maximumBytes");
 const ASSET_MODE = 0o600;
 const DIRECTORY_MODE = 0o700;
-const ASSETS_DIRECTORY_REF = parsePortableResourcePath(`${hostRuntimeRootRef("claude-code")}/operations/assets`, "$asset");
 /** 当前资产的稳定来源；缺失为 null。 */
 async function currentAsset(root, asset, signal) {
     try {
@@ -89,7 +90,7 @@ function parsePayload(value, asset) {
 }
 async function ensureAssetsDirectory(root, signal) {
     try {
-        await materializeDirectoryPath(root, ASSETS_DIRECTORY_REF, {
+        await materializeDirectoryPath(root, CLAUDE_CODE_ASSETS_DIRECTORY_REF, {
             mode: DIRECTORY_MODE,
             ...signalOptions(signal),
         });
@@ -149,3 +150,45 @@ export async function executeClaudeCodeHostAssetOperation(root, asset, request) 
         targetDigest: payload.digest,
     });
 }
+/**
+ * 本宿主发布的三份资产：状态栏脚本（只有 tmux 传输发布，它在本地设置里的 statusLine 条目是另一条操作，见
+ * claude-code-statusline-settings-operation.ts）、tmux 助手与桌面助手（各属一种窗口传输，维护按选出的
+ * profile 发布其一）。维护 capability 按这张表计划与分派，宿主值按它给出每种传输已发布资产的期望。状态栏
+ * 资产的操作标识按字典序排在每一条 `claude-portable-settings:*` 之后（先写 settings，再装资产），tmux 助手
+ * 排在状态栏资产与本地设置条目之后；资产之间互不依赖。
+ */
+export const CLAUDE_CODE_HOST_ASSETS = Object.freeze({
+    statusline: Object.freeze({
+        fileName: CLAUDE_CODE_STATUSLINE_ASSET_FILE_NAME,
+        ref: CLAUDE_CODE_STATUSLINE_ASSET_REF,
+        content: CLAUDE_CODE_STATUSLINE_ASSET_CONTENT,
+        digest: CLAUDE_CODE_STATUSLINE_ASSET_DIGEST,
+        operationId: "claude-statusline-asset:install",
+        operationKind: "statusline-asset",
+        ownerId: "claude-code-statusline-asset",
+        targetKey: "asset:claude-code:statusline",
+        blocker: "claude-statusline-asset-unreadable",
+    }),
+    tmux: Object.freeze({
+        fileName: CLAUDE_CODE_TMUX_ASSET_FILE_NAME,
+        ref: CLAUDE_CODE_TMUX_ASSET_REF,
+        content: CLAUDE_CODE_TMUX_ASSET_CONTENT,
+        digest: CLAUDE_CODE_TMUX_ASSET_DIGEST,
+        operationId: "claude-tmux-asset:install",
+        operationKind: "tmux-asset",
+        ownerId: "claude-code-tmux-asset",
+        targetKey: "asset:claude-code:tmux",
+        blocker: "claude-tmux-asset-unreadable",
+    }),
+    desktop: Object.freeze({
+        fileName: CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME,
+        ref: CLAUDE_CODE_DESKTOP_ASSET_REF,
+        content: CLAUDE_CODE_DESKTOP_ASSET_CONTENT,
+        digest: CLAUDE_CODE_DESKTOP_ASSET_DIGEST,
+        operationId: "claude-desktop-asset:install",
+        operationKind: "desktop-asset",
+        ownerId: "claude-code-desktop-asset",
+        targetKey: "asset:claude-code:desktop",
+        blocker: "claude-desktop-asset-unreadable",
+    }),
+});

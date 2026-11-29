@@ -1,8 +1,10 @@
 import { WAKEFLOW_IMPLEMENTATION_TARGET_PHASE_RULES, } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
+import { deriveNextProjection } from "../../kernel/next-projection.js";
 import { DELIVERY_REARM_LIMIT } from "../delivery/delivery-rearm.js";
 import { buildDemandPostAcceptanceRoute, } from "../demand/demand-post-acceptance-route.js";
+import { readDemandResultReviewSnapshotAt, } from "../demand/demand-result-review-snapshot.js";
 /**
  * Wakeflow Governance / Controller：从现有领域读模型组合出的当前责任前沿。
  *
@@ -364,4 +366,12 @@ export function buildDemandControllerRoute(loaded, snapshot) {
         ...basis,
         routeDigest: computeCanonicalJsonSha256Digest(basis),
     });
+}
+/**
+ * 工具的 `next` 从当前路由来的唯一写法：读快照（重建不出时是 `io-failure/result-review-snapshot`，位置
+ * 是 `errorPath`）、建路由、投影。`loaded` 的 Aggregate 由调用方换成本次提交之后的那一份。
+ */
+export async function deriveDemandRouteNext(demandRoot, loaded, options) {
+    const snapshot = await readDemandResultReviewSnapshotAt(demandRoot, options.errorPath, options.signal);
+    return deriveNextProjection(buildDemandControllerRoute(loaded, snapshot));
 }

@@ -15,7 +15,7 @@ import { advanceWakeflowMaintenanceExecutionIntent, computeWakeflowMaintenanceEx
 import { assertWakeflowMaintenanceGateContext, WakeflowMaintenanceGateError, } from "./wakeflow-maintenance-gate.js";
 import { wakeflowMaintenanceIntentRef, } from "./wakeflow-maintenance-operation-id.js";
 import { WAKEFLOW_MAINTENANCE_TRANSACTIONS_ROOT_REF } from "../wakeflow-maintenance-resource-catalog.js";
-import { parseWakeflowMaintenanceWriter, } from "./wakeflow-maintenance-writer.js";
+import { parseWakeflowMaintenanceWriter } from "./wakeflow-maintenance-writer.js";
 /**
  * Wakeflow Workspace / Maintenance：execution intent 的私有物理 store。
  *

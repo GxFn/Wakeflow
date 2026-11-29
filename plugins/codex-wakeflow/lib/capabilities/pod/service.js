@@ -3,77 +3,35 @@ import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import path from "node:path";
 import { parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/wakeflow-config.js";
 import { replaceWakeflowConfigAuthority, WakeflowConfigAuthorityReplacementError, } from "../../configuration/wakeflow-config-authority-replacement.js";
-import { readWakeflowConfigAuthoritySnapshot, failWakeflowConfigAuthority, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowWorkspaceAuthority } from "../../configuration/wakeflow-workspace-authority.js";
 import { createWakeflowConfigDocumentValue } from "../../configuration/wakeflow-config-document.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue, } from "../../foundation/data/json-value.js";
 import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableFile } from "../../foundation/filesystem/stable-file-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { assertNoActiveDemand } from "../../governance/demand/publication/demand-active-guard.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
 import { listPodWorktreeReceiptsAnyHost, retirePodReceiptsAllHosts, retirePodWorktreeReceipt, observeWorktreeCheckout, } from "../../governance/pod/pod-worktree-receipts.js";
-import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
+import { resolveWakeflowHostViews, } from "../../workspace/host/wakeflow-host.js";
+import { readWakeflowWindowBindings } from "../../workspace/host/wakeflow-window-route.js";
 import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { refreshWakeflowWindowRuntimeProjections, retireWakeflowWindowRuntimeProjections, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
-import { selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
-import { admitPodResult, parsePodRequest, WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION, WAKEFLOW_POD_PUBLIC_TOOL_NAME, } from "./contract.js";
-import { deriveCloseCompleteBlockers, deriveCloseRequestBlockers, deriveCreateBlockers, derivePodId, derivePodState, derivePodWindows, derivePodWorktrees, deriveRelativePathDependencyAdvisory, podMutationNext, podPreviewNext, } from "./decide.js";
+import { WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION } from "./contract.js";
+import { deriveCloseCompleteBlockers, deriveCloseRequestBlockers, deriveCreateBlockers, derivePodId, derivePodState, derivePodWindows, derivePodWorktrees, deriveRelativePathDependencyAdvisory, POD_NEXT_BLOCKERS_MAXIMUM, POD_PLAN_FRONTIER, podMutationNext, } from "./decide.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
-// ---- 请求与上下文 ------------------------------------------------------------------
-function envelopeOf(request) {
-    if (request.mode === "recover") {
-        return Object.freeze({
-            root: request.root,
-            mode: "recover",
-            planDigest: null,
-            operationId: request.podId,
-        });
-    }
-    return Object.freeze({
-        root: request.root,
-        mode: request.mode,
-        planDigest: request.planDigest ?? null,
-        operationId: null,
+// ---- 上下文 ------------------------------------------------------------------------
+async function openContext(root, runtime, options) {
+    const { snapshot } = await openWakeflowWorkspaceAuthority(root, {
+        ledger: false,
+        signal: options.signal,
     });
-}
-/** ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile；单传输宿主原样通过。 */
-function selectHost(host, model) {
-    if (host.transports === undefined)
-        return host;
-    const { transports: _transports, ...rest } = host;
-    return Object.freeze({
-        ...rest,
-        resourceProfile: selectWakeflowWorkspaceHostResourceProfile(host, model),
-    });
-}
-async function openContext(root, hostFacade, options) {
-    const snapshot = await readSnapshot(root, options.signal);
-    // 本宿主与组合根给出的每个宿主都按配置选出 profile；此后本上下文只读选出的那份。
-    const facade = Object.freeze({
-        ...selectHost(hostFacade, snapshot.model),
-        hosts: Object.freeze(hostFacade.hosts.map((host) => selectHost(host, snapshot.model))),
-    });
-    return Object.freeze({ root, facade, snapshot, options });
-}
-/** 读配置权威快照，并把它的错误映射成工具错误（中止为 io-failure，其余为 config-authority）。 */
-async function readSnapshot(root, signal) {
-    try {
-        return await readWakeflowConfigAuthoritySnapshot(root, signalOptions(signal));
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            failWakeflowConfigAuthority(error);
-        }
-        throw error;
-    }
+    // ADR-0025 D1：本宿主与每个对端宿主都按这个工作区的配置解析一次；此后本上下文只读这些看法。
+    const views = resolveWakeflowHostViews(runtime, snapshot.model);
+    return Object.freeze({ root, host: views.current, hosts: views.all, snapshot, options });
 }
 function podOf(context, podId) {
     return Object.hasOwn(context.snapshot.indexes.podById, podId)
@@ -87,32 +45,19 @@ function podWindowIds(context, podId) {
     return scope === undefined ? [] : scope.windows.map((window) => window.windowId);
 }
 // ---- 事实加载 ----------------------------------------------------------------------
-async function loadHostBindings(context, host) {
-    try {
-        const authority = compileWakeflowWindowHostBindingStoreAuthority(context.snapshot.model, host.resourceProfile, host.identityProfile);
-        // 宿主运行时尚未物化（该宿主的制品还没初始化过本工作区）：该宿主没有绑定，不是读失败。
-        if ((await context.root.inspectResourceOrNull(authority.bindingRootRef, "$bindings")) === null)
-            return Object.freeze([]);
-        return (await inspectWakeflowWindowHostBindingInventory(context.root, authority, signalOptions(context.options.signal))).bindings;
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingStoreError) {
-            fail("precondition-failed", "binding-store", "$request.root", { cause: error });
-        }
-        if (error instanceof RootedDirectoryError) {
-            fail("precondition-failed", "binding-store", "$request.root", { cause: error });
-        }
-        throw error;
-    }
-}
 /**
  * 全部宿主的绑定（open-items W7）：pod 的窗口可以在任一宿主登记，关闭完成前必须看到对端仍在的
- * 绑定，否则 Codex 关掉 Claude 还握着的 pod 会留下无工具可退的孤儿绑定。按 `facade.hosts` 顺序拼接。
+ * 绑定，否则 Codex 关掉 Claude 还握着的 pod 会留下无工具可退的孤儿绑定。按 `hosts` 顺序拼接；宿主运行时
+ * 尚未物化（该宿主的制品还没初始化过本工作区）即该宿主没有绑定，不是读失败。
  */
 async function loadBindings(context) {
     const bindings = [];
-    for (const host of context.facade.hosts) {
-        bindings.push(...(await loadHostBindings(context, host)));
+    for (const host of context.hosts) {
+        bindings.push(...(await readWakeflowWindowBindings(context.root, host, context.snapshot.model, {
+            errorPath: "$request.root",
+            absentRuntime: "empty",
+            signal: context.options.signal,
+        })));
     }
     return Object.freeze(bindings);
 }
@@ -171,9 +116,8 @@ async function activeDemandOnPod(context, podId) {
         throw error;
     }
 }
-// ---- 计划 --------------------------------------------------------------------------
 function blocked(blockers) {
-    return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
+    return Object.freeze({ status: "blocked", blockers, plan: null, digest: null, facts: null });
 }
 function ready(plan) {
     return Object.freeze({
@@ -181,6 +125,7 @@ function ready(plan) {
         blockers: Object.freeze([]),
         plan,
         digest: computeCanonicalJsonSha256Digest(parseJsonValue(plan, "$plan")),
+        facts: null,
     });
 }
 function planCreate(context, intent) {
@@ -255,12 +200,10 @@ async function planClose(context, intent) {
         configDigest: context.snapshot.configDigest,
     }));
 }
-async function planPod(context, input) {
-    if (input.mode === "recover")
-        fail("unexpected", "plan-mode", "$request.mode");
-    return input.intent.kind === "create"
-        ? planCreate(context, input.intent)
-        : planClose(context, input.intent);
+async function planPod(context, request) {
+    return request.intent.kind === "create"
+        ? planCreate(context, request.intent)
+        : planClose(context, request.intent);
 }
 // ---- 配置事务 ----------------------------------------------------------------------
 /**
@@ -308,7 +251,7 @@ async function replaceConfig(context, desired) {
 async function retireProjectionsQuietly(context, windowIds) {
     if (windowIds.length === 0)
         return;
-    for (const host of context.facade.hosts) {
+    for (const host of context.hosts) {
         try {
             await retireWakeflowWindowRuntimeProjections(context.root, {
                 resourceProfile: host.resourceProfile,
@@ -330,8 +273,8 @@ async function retireProjectionsQuietly(context, windowIds) {
 async function refreshWindowProjectionsQuietly(context) {
     try {
         await refreshWakeflowWindowRuntimeProjections(context.root, {
-            resourceProfile: context.facade.resourceProfile,
-            identityProfile: context.facade.identityProfile,
+            resourceProfile: context.host.resourceProfile,
+            identityProfile: context.host.identityProfile,
             ...signalOptions(context.options.signal),
         });
     }
@@ -482,7 +425,10 @@ async function recoverPod(context, podId) {
     });
 }
 async function currentViews(context, podId) {
-    const snapshot = await readSnapshot(context.root, context.options.signal);
+    const { snapshot } = await openWakeflowWorkspaceAuthority(context.root, {
+        ledger: false,
+        signal: context.options.signal,
+    });
     const fresh = Object.freeze({ ...context, snapshot });
     const pod = podOf(fresh, podId);
     if (pod === null) {
@@ -517,7 +463,7 @@ async function currentViews(context, podId) {
             receipt: receiptView(entry?.checkout),
             // 关闭中仍在的检出：给 Agent 建议命令与宿主备选（§13.94 D10）；Wakeflow 自己不删。
             disposal: pod.lifecycle === "closing" && entry?.checkout === "present"
-                ? worktreeDisposalGuidance(fresh.facade.resourceProfile.surfaces.worktree.launch, path.relative(fresh.root.absolutePath, entry.receipt.path) || ".", entry.receipt.locked)
+                ? worktreeDisposalGuidance(fresh.host.resourceProfile.surfaces.worktree.launch, path.relative(fresh.root.absolutePath, entry.receipt.path) || ".", entry.receipt.locked)
                 : null,
         };
     });
@@ -632,42 +578,6 @@ async function advisoriesMember(context) {
     const advisories = await createAdvisories(context);
     return advisories.length === 0 ? {} : { advisories };
 }
-/** 组装结果与它的 next；变更结果只读一次当前事实，next 与视图出自同一份观察。 */
-async function assembleResult(context, phase) {
-    const base = {
-        schemaVersion: WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,
-    };
-    if (phase.mode === "preview") {
-        const kind = phase.planned.plan?.kind ?? "create";
-        const next = podPreviewNext(kind, phase.planned);
-        const result = admitPodResult({
-            kind: "WakeflowPodPreview",
-            ...base,
-            mode: "preview",
-            status: phase.planned.status,
-            blockers: phase.planned.blockers,
-            planDigest: phase.planned.digest,
-            plan: await previewViews(context, phase.planned),
-            ...(phase.planned.plan?.kind === "create" ? await advisoriesMember(context) : {}),
-            next,
-        });
-        return { result, next };
-    }
-    const views = await currentViews(context, phase.outcome.podId);
-    const result = admitPodResult({
-        kind: "WakeflowPodMutation",
-        ...base,
-        mode: phase.mode,
-        disposition: phase.outcome.disposition,
-        pod: views.pod,
-        windows: views.windows,
-        worktrees: views.worktrees,
-        retiredReceipts: phase.outcome.retiredReceipts,
-        next: views.next,
-    });
-    return { result, next: views.next };
-}
 function privateValues(context) {
     const values = new Set([context.snapshot.ledgerRoot]);
     for (const entry of context.snapshot.placements.roots) {
@@ -677,33 +587,39 @@ function privateValues(context) {
     }
     return values;
 }
-/** 执行一次 `wakeflow_pod`。 */
-export async function executePodRequest(facade, value, options = {}) {
-    // 结果组装要读当前事实（绑定、回执、检出），是异步的；内核的 result 钩子同步，所以在
-    // next 钩子里算好并缓存，result 只取出来。
-    let assembled = null;
-    return runPublicationTransaction({
-        mutationScope: "exclusive",
-        tool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parsePodRequest(raw);
-            return { envelope: envelopeOf(request), input: request };
+/** `wakeflow_pod` 的规格：create 与两段 close 都是一次配置事务；变更结果只读一次当前事实，next 与视图同出。 */
+export const POD_SPEC = {
+    scope: "exclusive",
+    operationIdField: "podId",
+    open: (root, _request, host, execution) => openContext(root, host, execution),
+    privateValues,
+    plan: planPod,
+    apply: applyPod,
+    recover: recoverPod,
+    previewNext: {
+        ready: (plan) => POD_PLAN_FRONTIER[plan.kind],
+        cap: POD_NEXT_BLOCKERS_MAXIMUM,
+    },
+    result: {
+        previewKind: "WakeflowPodPreview",
+        mutationKind: "WakeflowPodMutation",
+        schemaVersion: WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION,
+        previewBody: async (context, _request, planned) => ({
+            plan: await previewViews(context, planned),
+            ...(planned.plan?.kind === "create" ? await advisoriesMember(context) : {}),
+        }),
+        mutation: async (context, { outcome }) => {
+            const views = await currentViews(context, outcome.podId);
+            return {
+                body: {
+                    disposition: outcome.disposition,
+                    pod: views.pod,
+                    windows: views.windows,
+                    worktrees: views.worktrees,
+                    retiredReceipts: outcome.retiredReceipts,
+                },
+                next: views.next,
+            };
         },
-        open: (root) => openContext(root, facade, options),
-        close: async () => { },
-        plan: planPod,
-        apply: (context, input, plan) => afterMutationRefresh(context.root, context.options.signal, () => applyPod(context, input, plan)),
-        recover: (context, operationId) => afterMutationRefresh(context.root, context.options.signal, () => recoverPod(context, operationId)),
-        next: async (context, phase) => {
-            const { result, next } = await assembleResult(context, phase);
-            assembled = result;
-            return next;
-        },
-        result: () => {
-            if (assembled === null)
-                fail("unexpected", "result-not-assembled", "$result");
-            return assembled;
-        },
-        privateValues,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+    },
+};

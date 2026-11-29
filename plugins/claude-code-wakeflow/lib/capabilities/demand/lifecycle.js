@@ -12,35 +12,28 @@ import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingComma
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { createDemandCompletion } from "../../governance/lifecycle/demand-completion.js";
 import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from "../../governance/demand/demand-post-acceptance-route.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
+import { readDemandResultReviewSnapshotAt } from "../../governance/demand/demand-result-review-snapshot.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
 import { demandArchiveRef } from "../../kernel/layout.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
-import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { archiveRequirementClaim, claimRequirementPackage, readRequirementClaimState, reclaimRequirementPackage, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
+import { archiveRequirementClaim, claimRequirementPackage, readRequirementClaimState, reclaimRequirementPackage, refreshRequirementBoardIndexQuietly, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
 import { createArchiveManifest, findLatestDemandArchive, mapFoundationError, readArchivePayload, readDemandRootSnapshot, readPayloadFiles, restoreDemandRoot, retireDemandRoot, sealDemandArchive, settleSealedArchive, payloadTexts, } from "./archive.js";
-import { closeSliceContext, demandRootExists, nextAfterMutation, now, openDemandHandle, openSliceContext, previewNext, publicationEnvelope, releaseDemandHandle, signalOptions, } from "./context.js";
-import { admitDemandCancellationResult, admitDemandCompletionResult, admitDemandContinuationResult, parseDemandCancellationRequest, parseDemandCompletionRequest, parseDemandContinuationRequest, WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
+import { closeSliceContext, demandRootExists, nextAfterMutation, now, openDemandHandle, openSliceContext, releaseDemandHandle, signalOptions, } from "./context.js";
+import { WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { cancellationReasonBlockers, computePayloadTreeDigest, demandWindowIds, deriveCancellationWithdrawalReason, deriveContinueBlockers, deriveDecisionBlockers, deriveLifecycleIds, deriveTerminalBlockers, payloadPrivacyBlockers, pendingReviewTargets, textPrivacyBlockers, } from "./decide.js";
 import { deleteLifecycleJournal, readLifecycleJournal, writeLifecycleJournal, } from "./lifecycle-journal.js";
-import { activeDemandOnPod, loadPackage, refreshBoardIndexQuietly } from "./service.js";
+import { activeDemandOnPod, loadPackage } from "./service.js";
 import { evaluateVerifyGates } from "./verify.js";
+const NO_TERMINAL_FACTS = Object.freeze({ verify: null, archiveRef: null });
 function planDigest(plan) {
     return computeCanonicalJsonSha256Digest(plan, "$plan");
 }
-function blockedPlan(blockers) {
-    return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
+function blockedPlan(blockers, facts) {
+    return Object.freeze({ status: "blocked", blockers, plan: null, digest: null, facts });
 }
-function readyPlan(plan) {
-    return Object.freeze({
-        status: "ready",
-        blockers: Object.freeze([]),
-        plan,
-        digest: planDigest(plan),
-    });
+function readyPlan(plan, digest, facts) {
+    return Object.freeze({ status: "ready", blockers: Object.freeze([]), plan, digest, facts });
 }
 async function readClaim(context, requirementId) {
     return readRequirementClaimState(context.root, requirementId, context.signal);
@@ -143,14 +136,14 @@ async function findEventReceipt(context, handle, commitId) {
 }
 // ---- 完成与取消：计划 -------------------------------------------------------
 async function postAcceptanceStage(handle, signal) {
+    const snapshot = await readDemandResultReviewSnapshotAt(handle.demandRoot, "$demandRoot", signal);
     try {
-        const snapshot = await readDemandResultReviewSnapshot(handle.demandRoot, signalOptions(signal));
         return buildDemandPostAcceptanceRoute(handle.loaded, snapshot);
     }
     catch (error) {
         if (error instanceof DemandPostAcceptanceRouteError)
             return null;
-        mapFoundationError(error, "review-snapshot", "$demandRoot");
+        throw error;
     }
 }
 /** complete 的完成依据：只在路由已到 completion-preflight 时存在。 */
@@ -218,9 +211,9 @@ async function openDemandHandleOrSignpost(context, demandId) {
 async function terminalBlockedWithoutRoot(context, demandId) {
     await failIfDemandInterrupted(context, demandId, { root: "absent" });
     const archive = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
-    return blockedPlan(archive === null ? ["demand-root-absent"] : [`already-archived:${archive.manifest.outcome}`]);
+    return blockedPlan(archive === null ? ["demand-root-absent"] : [`already-archived:${archive.manifest.outcome}`], NO_TERMINAL_FACTS);
 }
-async function planTerminal(context, input, facts) {
+async function planTerminal(context, input) {
     const demandId = input.demandId;
     const handle = await openDemandHandleOrSignpost(context, demandId);
     if (handle === null)
@@ -248,9 +241,8 @@ async function planTerminal(context, input, facts) {
         payloadBlockers,
         signal: context.signal,
     });
-    facts.verify = verify;
     const archiveRef = demandArchiveRef(demandId, loaded.aggregate.streamRevision + 1);
-    facts.archiveRef = archiveRef;
+    const facts = Object.freeze({ verify, archiveRef });
     const existingArchive = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
     const blockers = deriveTerminalBlockers({
         action: input.action,
@@ -281,10 +273,10 @@ async function planTerminal(context, input, facts) {
         if (state.lifecycle === "active") {
             await failIfDemandInterrupted(context, demandId, { root: "loads", lifecycle: "active" });
         }
-        return blockedPlan(blockers);
+        return blockedPlan(blockers, facts);
     }
     const ids = deriveLifecycleIds(demandId, input.action, loaded.aggregate.streamRevision);
-    return readyPlan(Object.freeze({
+    const plan = Object.freeze({
         action: input.action,
         demandId,
         expectedStreamRevision: loaded.aggregate.streamRevision,
@@ -323,7 +315,8 @@ async function planTerminal(context, input, facts) {
         }),
         windowIds: [...windowIds],
         configDigest: context.snapshot.configDigest,
-    }));
+    });
+    return readyPlan(Object.freeze({ plan, verify }), planDigest(plan), facts);
 }
 // ---- 完成与取消：应用 -------------------------------------------------------
 async function completionCommand(context, handle, plan, claim, at) {
@@ -590,7 +583,7 @@ async function applyTerminalLocked(context, plan, verify, disposition) {
     await releaseDemandHandle(context);
     await retireDemandRoot(context.root, plan.demandId, settled.archive.payloadTreeDigest, context.signal, { residual: settled.residual });
     await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
-    await refreshBoardIndexQuietly(context);
+    await refreshRequirementBoardIndexQuietly(context.root, context.signal, context.snapshot.model.presentation.language);
     // 账本里的人读页面（历史索引与这个 Demand 的一页，1.4 第 3 段）也是自愈的投影：归档已封，写不成不报失败。
     await refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
         language: context.snapshot.model.presentation.language,
@@ -716,84 +709,62 @@ async function recoverTerminal(context, action, demandId) {
         releasedClaims: 0,
     });
 }
-function assembleTerminalResult(action, envelope, input, phase, next, facts) {
-    const complete = action === "complete";
-    const base = {
-        schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-        tool: complete
-            ? WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME
-            : WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME,
-        next,
-    };
-    if (phase.mode === "preview") {
-        if (input.mode === "recover")
-            fail("unexpected", "preview-mode", "$request.mode");
-        return parseJsonValue({
-            ...base,
-            kind: complete ? "WakeflowDemandCompletionPreview" : "WakeflowDemandCancellationPreview",
-            mode: "preview",
-            status: phase.planned.status,
-            blockers: phase.planned.blockers,
-            planDigest: phase.planned.digest,
-            demandId: input.demandId,
-            verify: facts.verify === null
-                ? null
-                : { observationDigest: facts.verify.observationDigest, gates: facts.verify.gates },
-            archiveRef: facts.archiveRef,
-        }, "$result");
-    }
-    return parseJsonValue({
-        ...base,
-        kind: complete ? "WakeflowDemandCompletionMutation" : "WakeflowDemandCancellationMutation",
-        mode: envelope.mode,
-        disposition: phase.outcome.disposition,
-        demandId: phase.outcome.demandId,
-        terminalEvent: phase.outcome.terminalEvent,
-        archive: phase.outcome.archive,
-        package: phase.outcome.package,
-        releasedClaims: phase.outcome.releasedClaims,
-    }, "$result");
-}
-async function executeTerminal(action, tool, parse, admit, value, options) {
-    const facts = { verify: null, archiveRef: null };
-    return runPublicationTransaction({
-        mutationScope: "shared",
-        tool,
-        parseRequest: (raw) => {
-            const request = parse(raw);
-            return { envelope: publicationEnvelope(request), input: request };
-        },
-        open: (root) => openSliceContext(root, options),
-        close: closeSliceContext,
-        plan: (context, input) => {
-            if (input.mode === "recover")
-                fail("unexpected", "plan-mode", "$request.mode");
-            return planTerminal(context, { action, demandId: input.demandId, reason: "reason" in input ? input.reason : null }, facts);
-        },
-        apply: (context, _input, plan) => {
-            if (facts.verify === null)
-                fail("unexpected", "verify-missing", "$plan");
-            const verify = facts.verify;
-            return afterMutationRefresh(context.root, context.signal, () => withDemandPodMutation(context, plan.demandId, () => applyTerminalLocked(context, plan, verify, "apply")));
-        },
-        recover: (context, operationId) => afterMutationRefresh(context.root, context.signal, () => recoverTerminal(context, action, operationId)),
-        next: async (context, phase) => phase.mode === "preview"
-            ? previewNext(tool, `demand-${action}-apply`, phase.planned)
-            : nextAfterMutation(context, phase.outcome.demandId),
-        result: (envelope, input, phase, next) => admit(assembleTerminalResult(action, envelope, input, phase, next, facts)),
-        privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+/** 完成与取消共用一份规格，只差动作、两个结果种类与是否一次调用即应用。 */
+function terminalSpec(action, kinds) {
+    return {
+        scope: "shared",
         // 完成可以一次调用（1.4 第 5 段 5b；用户 2026-11-16：归档之前不另作确认）：应用不带 planDigest 时就地
         // 推导计划、过完成的门，门不过什么都不写、以 preview 的形状交回阻塞项。取消是使用者的决定，照旧先预览。
         directApply: action === "complete",
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
+        operationIdField: "operationId",
+        open: (root, _request, _host, execution) => openSliceContext(root, execution),
+        close: closeSliceContext,
+        privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+        plan: (context, request) => planTerminal(context, {
+            action,
+            demandId: request.demandId,
+            reason: "reason" in request ? request.reason : null,
+        }),
+        apply: (context, _request, entry) => withDemandPodMutation(context, entry.plan.demandId, () => applyTerminalLocked(context, entry.plan, entry.verify, "apply")),
+        recover: (context, demandId) => recoverTerminal(context, action, demandId),
+        previewNext: { ready: `demand-${action}-apply` },
+        result: {
+            previewKind: kinds.preview,
+            mutationKind: kinds.mutation,
+            schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
+            previewBody: (_context, request, { facts }) => ({
+                demandId: request.demandId,
+                verify: facts.verify === null
+                    ? null
+                    : { observationDigest: facts.verify.observationDigest, gates: facts.verify.gates },
+                archiveRef: facts.archiveRef,
+            }),
+            mutation: async (context, { outcome }) => ({
+                body: {
+                    disposition: outcome.disposition,
+                    demandId: outcome.demandId,
+                    terminalEvent: outcome.terminalEvent,
+                    archive: outcome.archive,
+                    package: outcome.package,
+                    releasedClaims: outcome.releasedClaims,
+                },
+                next: await nextAfterMutation(context, outcome.demandId),
+            }),
+        },
+    };
 }
-/** 执行一次 `wakeflow_complete_demand`。 */
-export async function executeDemandCompletionRequest(value, options = {}) {
-    return executeTerminal("complete", WAKEFLOW_DEMAND_COMPLETION_PUBLIC_TOOL_NAME, parseDemandCompletionRequest, admitDemandCompletionResult, value, options);
-}
-/** 执行一次 `wakeflow_cancel_demand`。 */
-export async function executeDemandCancellationRequest(value, options = {}) {
-    return executeTerminal("cancel", WAKEFLOW_DEMAND_CANCELLATION_PUBLIC_TOOL_NAME, parseDemandCancellationRequest, admitDemandCancellationResult, value, options);
+/** `wakeflow_complete_demand` 的规格。 */
+export const COMPLETE_DEMAND_SPEC = terminalSpec("complete", {
+    preview: "WakeflowDemandCompletionPreview",
+    mutation: "WakeflowDemandCompletionMutation",
+});
+/** `wakeflow_cancel_demand` 的规格。 */
+export const CANCEL_DEMAND_SPEC = terminalSpec("cancel", {
+    preview: "WakeflowDemandCancellationPreview",
+    mutation: "WakeflowDemandCancellationMutation",
+});
+function readyContinuation(plan) {
+    return readyPlan(plan, planDigest(plan), null);
 }
 /** 配置里的 pod（只取 continue 需要的 id 与 lifecycle）；已不存在即 null。 */
 function configuredPod(context, podId) {
@@ -840,9 +811,9 @@ async function planContinue(context, input) {
         textBlockers: textPrivacyBlockers("summary", input.continuation.summary),
     });
     if (blockers.length > 0 || archive === null || claim === null)
-        return blockedPlan(blockers);
+        return blockedPlan(blockers, null);
     const ids = deriveLifecycleIds(demandId, "continue", archive.manifest.terminalEvent.streamRevision);
-    return readyPlan(Object.freeze({
+    return readyContinuation(Object.freeze({
         action: "continue",
         demandId,
         archiveRef: archive.archiveRef,
@@ -926,9 +897,9 @@ async function planDecision(context, input) {
         textBlockers: textPrivacyBlockers("decision", input.decision.text),
     });
     if (blockers.length > 0 || handle === null || state?.awaitingDecision === undefined)
-        return blockedPlan(blockers);
+        return blockedPlan(blockers, null);
     const ids = deriveLifecycleIds(demandId, "record-decision", handle.loaded.aggregate.streamRevision);
-    return readyPlan(Object.freeze({
+    return readyContinuation(Object.freeze({
         action: "record-decision",
         demandId,
         expectedStreamRevision: handle.loaded.aggregate.streamRevision,
@@ -1048,7 +1019,7 @@ async function applyContinueLocked(context, plan, disposition) {
         ? null
         : await claimPackageForDemand(context, plan, plan.supplement, "claim");
     await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
-    await refreshBoardIndexQuietly(context);
+    await refreshRequirementBoardIndexQuietly(context.root, context.signal, context.snapshot.model.presentation.language);
     return Object.freeze({
         disposition: disposition === "recover" ? "recovered" : committed ? "continued" : "current",
         action: "continue",
@@ -1099,62 +1070,32 @@ async function recoverContinuation(context, demandId) {
         return applyContinueLocked(context, journal.plan, "recover");
     });
 }
-function assembleContinuationResult(envelope, input, phase, next) {
-    const base = {
+/** `wakeflow_continue_demand` 的规格：续接与记录决定共用一个工具；recover 只接手续接。 */
+export const CONTINUE_DEMAND_SPEC = {
+    scope: "shared",
+    operationIdField: "operationId",
+    open: (root, _request, _host, execution) => openSliceContext(root, execution),
+    close: closeSliceContext,
+    privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+    plan: (context, request) => request.action === "continue" ? planContinue(context, request) : planDecision(context, request),
+    apply: (context, _request, plan) => plan.action === "continue" ? applyContinue(context, plan) : applyDecision(context, plan),
+    recover: recoverContinuation,
+    previewNext: { ready: "demand-continuation-apply" },
+    result: {
+        previewKind: "WakeflowDemandContinuationPreview",
+        mutationKind: "WakeflowDemandContinuationMutation",
         schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
-        next,
-    };
-    if (phase.mode === "preview") {
-        if (input.mode === "recover")
-            fail("unexpected", "preview-mode", "$request.mode");
-        return admitDemandContinuationResult({
-            ...base,
-            kind: "WakeflowDemandContinuationPreview",
-            mode: "preview",
-            action: input.action,
-            status: phase.planned.status,
-            blockers: phase.planned.blockers,
-            planDigest: phase.planned.digest,
-            demandId: input.demandId,
-        });
-    }
-    return admitDemandContinuationResult({
-        ...base,
-        kind: "WakeflowDemandContinuationMutation",
-        mode: envelope.mode,
-        action: phase.outcome.action,
-        disposition: phase.outcome.disposition,
-        demandId: phase.outcome.demandId,
-        event: phase.outcome.event,
-        package: phase.outcome.package,
-        ...(phase.outcome.supplement === undefined ? {} : { supplement: phase.outcome.supplement }),
-    });
-}
-/** 执行一次 `wakeflow_continue_demand`。 */
-export async function executeDemandContinuationRequest(value, options = {}) {
-    return runPublicationTransaction({
-        mutationScope: "shared",
-        tool: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseDemandContinuationRequest(raw);
-            return { envelope: publicationEnvelope(request), input: request };
-        },
-        open: (root) => openSliceContext(root, options),
-        close: closeSliceContext,
-        plan: (context, input) => {
-            if (input.mode === "recover")
-                fail("unexpected", "plan-mode", "$request.mode");
-            return input.action === "continue"
-                ? planContinue(context, input)
-                : planDecision(context, input);
-        },
-        apply: (context, _input, plan) => afterMutationRefresh(context.root, context.signal, () => plan.action === "continue" ? applyContinue(context, plan) : applyDecision(context, plan)),
-        recover: (context, operationId) => afterMutationRefresh(context.root, context.signal, () => recoverContinuation(context, operationId)),
-        next: async (context, phase) => phase.mode === "preview"
-            ? previewNext(WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME, "demand-continuation-apply", phase.planned)
-            : nextAfterMutation(context, phase.outcome.demandId),
-        result: (envelope, input, phase, next) => assembleContinuationResult(envelope, input, phase, next),
-        privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+        previewBody: (_context, request) => ({ action: request.action, demandId: request.demandId }),
+        mutation: async (context, { outcome }) => ({
+            body: {
+                action: outcome.action,
+                disposition: outcome.disposition,
+                demandId: outcome.demandId,
+                event: outcome.event,
+                package: outcome.package,
+                ...(outcome.supplement === undefined ? {} : { supplement: outcome.supplement }),
+            },
+            next: await nextAfterMutation(context, outcome.demandId),
+        }),
+    },
+};

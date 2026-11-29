@@ -77,13 +77,6 @@ export function deriveDeliveryDisposition(input) {
     }
     return decided("indeterminate", "agent-declaration");
 }
-/**
- * 宿主线程型启动（宿主工具自己建线程并同步投递）的发送返回即落地证据；
- * tmux 会话型宿主只能以目标会话的 hook 记录证明落地。
- */
-export function sendReturnProvesLanding(profile) {
-    return profile.launch.kind === "project-thread";
-}
 /** 静默是否超过阈值：以当前代际第一次 indeterminate 结局的记录时刻为起点。 */
 export function landingSilenceExceeded(silenceStartedAt, now, thresholdMilliseconds = DELIVERY_LANDING_SILENCE_MILLISECONDS) {
     return Date.parse(now) - Date.parse(silenceStartedAt) > thresholdMilliseconds;

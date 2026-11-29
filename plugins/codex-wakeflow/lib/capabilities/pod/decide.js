@@ -1,5 +1,5 @@
 import { deriveDurableId } from "../../kernel/ids.js";
-import { WAKEFLOW_POD_PUBLIC_TOOL_NAME } from "./contract.js";
+import { NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
 /**
  * Wakeflow Capabilities / Pod：纯决定（ADR-0010 D1、D2、D6；gate-log §13.91 D1 到 D3、D6）。
  *
@@ -100,82 +100,50 @@ export function deriveCloseCompleteBlockers(input) {
         ...(input.unknownCheckoutRepositoryIds ?? []).map((repositoryId) => `worktree-checkout-unknown:${repositoryId}`),
     ]);
 }
-const PLAN_FRONTIER = Object.freeze({
+/** preview 就绪时指向的 apply 前沿：create 与两段 close 各回到自己的那一步。 */
+export const POD_PLAN_FRONTIER = Object.freeze({
     create: "pod-create-apply",
     "close-request": "pod-close-apply",
     "close-complete": "pod-close-apply",
 });
-/** preview 的 next：就绪指向 apply，阻塞列出阻塞项。 */
-export function podPreviewNext(kind, planned) {
-    if (planned.status === "blocked") {
-        return Object.freeze({
-            frontier: null,
-            owner: "controller",
-            suggestedTool: null,
-            blockers: Object.freeze([...planned.blockers].slice(0, 32)),
-        });
-    }
-    return Object.freeze({
-        frontier: PLAN_FRONTIER[kind],
-        owner: "controller",
-        suggestedTool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,
-        blockers: Object.freeze([]),
-    });
-}
+/** pod 结果 Schema 里 `next.blockers` 的上限。 */
+export const POD_NEXT_BLOCKERS_MAXIMUM = 32;
 /** 变更后的 next：创建后登记窗口，closing 先退役窗口再处置检出，都清了回到 close。 */
 export function podMutationNext(input) {
-    const done = Object.freeze({
-        frontier: null,
-        owner: "none",
-        suggestedTool: null,
-        blockers: Object.freeze([]),
-    });
     // "closed" 时 pod 仍在配置里，等待第二段 close apply；已移除的 pod 以 null 到达。
     if (input.state === null || input.state === "ready")
-        return done;
+        return NO_NEXT;
     if (input.state === "creating") {
-        return Object.freeze({
-            frontier: "pod-window-registration",
-            owner: "controller",
-            suggestedTool: "wakeflow_register_window_binding",
-            blockers: Object.freeze([
+        return nextAt("pod-window-registration", {
+            blockers: [
                 ...input.unboundWindowIds.map((id) => `window-unbound:${id}`),
                 ...input.missingReceiptRepositoryIds.map((id) => `worktree-receipt-missing:${id}`),
-            ].slice(0, 32)),
+            ],
+            cap: POD_NEXT_BLOCKERS_MAXIMUM,
         });
     }
     if (input.boundWindowIds.length > 0) {
-        return Object.freeze({
-            frontier: "pod-window-decommission",
-            owner: "controller",
-            suggestedTool: "wakeflow_register_window_binding",
-            blockers: Object.freeze(input.boundWindowIds.map((id) => `window-bound:${id}`).slice(0, 32)),
+        return nextAt("pod-window-decommission", {
+            blockers: input.boundWindowIds.map((id) => `window-bound:${id}`),
+            cap: POD_NEXT_BLOCKERS_MAXIMUM,
         });
     }
     if (input.presentCheckoutRepositoryIds.length > 0) {
-        return Object.freeze({
-            frontier: "pod-worktree-disposal",
-            owner: "controller",
-            suggestedTool: null,
-            blockers: Object.freeze(input.presentCheckoutRepositoryIds.map((id) => `worktree-present:${id}`).slice(0, 32)),
+        return nextAt("pod-worktree-disposal", {
+            blockers: input.presentCheckoutRepositoryIds.map((id) => `worktree-present:${id}`),
+            cap: POD_NEXT_BLOCKERS_MAXIMUM,
         });
     }
     const unknown = input.unknownCheckoutRepositoryIds ?? [];
     if (unknown.length > 0) {
         // 无法观察的检出（G7）：用户先让它可读（权限、挂载、TCC），Controller 才能继续关闭。
-        return Object.freeze({
-            frontier: "pod-worktree-disposal",
+        return nextAt("pod-worktree-disposal", {
             owner: "user",
-            suggestedTool: null,
-            blockers: Object.freeze(unknown.map((id) => `worktree-checkout-unknown:${id}`).slice(0, 32)),
+            blockers: unknown.map((id) => `worktree-checkout-unknown:${id}`),
+            cap: POD_NEXT_BLOCKERS_MAXIMUM,
         });
     }
-    return Object.freeze({
-        frontier: "pod-close-apply",
-        owner: "controller",
-        suggestedTool: WAKEFLOW_POD_PUBLIC_TOOL_NAME,
-        blockers: Object.freeze([]),
-    });
+    return nextAt("pod-close-apply");
 }
 // ---- 相对路径依赖的提醒（open-items D12） -------------------------------------------------
 const MANIFEST_DEPENDENCY_FIELDS = Object.freeze([

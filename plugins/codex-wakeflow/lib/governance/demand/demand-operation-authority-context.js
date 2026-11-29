@@ -1,4 +1,5 @@
 import { readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowLedgerRoot } from "../../configuration/wakeflow-workspace-authority.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { sameFileNodeIdentity, sameFileNodeSnapshot, } from "../../foundation/filesystem/file-node-snapshot.js";
 import { isPrivateDirectory } from "../../foundation/filesystem/private-node-policy.js";
@@ -60,7 +61,11 @@ export async function closeDemandOperationRoot(root) {
         fail("root", "$demandRoot", error);
     }
 }
-async function openDemandAuthorityContext(workspaceRoot, demandId, signal) {
+/**
+ * 打开当前Config、Ledger与Demand组合上下文；按 ADR-0005 默认走快照加尾部，
+ * 校验类入口应直接用仓储的 `audit` 从 Commit 1 完整审计。
+ */
+export async function openDemandOperationAuthorityContext(workspaceRoot, demandId, signal) {
     let config;
     try {
         config = await readWakeflowConfigAuthoritySnapshot(workspaceRoot, signal === undefined ? undefined : { signal });
@@ -74,10 +79,8 @@ async function openDemandAuthorityContext(workspaceRoot, demandId, signal) {
     let ledgerRoot;
     let demandRoot;
     try {
-        ledgerRoot = await RootedDirectory.open(config.ledgerRoot, "$ledgerRoot", {
-            // Ledger 根同样由工作区根派生，级别随来源根走。
-            durability: workspaceRoot.durability,
-        });
+        // 与各工具同一个打开法；它的拒绝已是公开回答（`$request.root`），下面的翻译认不出它，原样上行。
+        ledgerRoot = await openWakeflowLedgerRoot(workspaceRoot, config);
         demandRoot = await openDemandOperationRoot(workspaceRoot, demandId);
         const loaded = await loadDemandEventSourcingRootAuthority(demandRoot, new LedgerAuthorityStore(ledgerRoot), signal === undefined ? {} : { signal });
         return Object.freeze({ config, demandRoot, ledgerRoot, loaded });
@@ -108,20 +111,6 @@ async function openDemandAuthorityContext(workspaceRoot, demandId, signal) {
             fail("demand-authority", "$demandRoot", error);
         throw error;
     }
-}
-/**
- * 打开当前Config、Ledger与Demand组合上下文；按 ADR-0005 默认走快照加尾部，
- * 校验类入口应直接用仓储的 `audit` 从 Commit 1 完整审计。
- */
-export async function openDemandOperationAuthorityContext(workspaceRoot, demandId, signal) {
-    return openDemandAuthorityContext(workspaceRoot, demandId, signal);
-}
-/**
- * 打开适合只读消费的Demand组合上下文；允许Root Authority使用Snapshot + tail，
- * 仍执行完整Inventory、Identity、Authority、Ledger、revision 1与当前Aggregate闭包。
- */
-export async function openDemandReadAuthorityContext(workspaceRoot, demandId, signal) {
-    return openDemandAuthorityContext(workspaceRoot, demandId, signal);
 }
 /** 关闭组合上下文持有的Demand与Ledger根，首个关闭失败优先。 */
 export async function closeDemandOperationAuthorityContext(context) {

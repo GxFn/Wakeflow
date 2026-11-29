@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ModuleError } from "../foundation/error/module-error.js";
-import { parseDemandEventStreamCommitWriter, } from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import { parseDemandEventStreamCommitWriter } from "../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { fail } from "../kernel/error.js";
 import { parseWakeflowArtifactManifestIdentity, WAKEFLOW_ARTIFACT_MANIFEST_FILE_NAME, } from "../kernel/wakeflow-artifact-identity.js";
 /**
@@ -14,7 +14,7 @@ import { parseWakeflowArtifactManifestIdentity, WAKEFLOW_ARTIFACT_MANIFEST_FILE_
  * 没有 manifest，摘要与版本都读成 null——"不知道"从不冒充"一致"。
  */
 /** 入口文件的上两级；解析不出为 null。 */
-export function resolveWakeflowArtifactRoot(importMetaUrl) {
+function resolveWakeflowArtifactRoot(importMetaUrl) {
     try {
         return realpathSync(path.resolve(path.dirname(fileURLToPath(importMetaUrl)), "..", ".."));
     }
@@ -35,7 +35,7 @@ function readWakeflowArtifactManifestIdentity(root) {
     }
 }
 /** 进程启动时固定一次的制品身份。 */
-export function resolveWakeflowArtifactIdentity(importMetaUrl) {
+function resolveWakeflowArtifactIdentity(importMetaUrl) {
     const root = resolveWakeflowArtifactRoot(importMetaUrl);
     const identity = readWakeflowArtifactManifestIdentity(root);
     const manifestDigest = identity?.manifestDigest ?? null;
@@ -57,8 +57,21 @@ export function resolveWakeflowArtifactIdentity(importMetaUrl) {
     });
 }
 /**
- * 本进程的写者戳（C11，计划 §3.6）：有版本的制品身份映射成 `{version, manifestDigest}`，由组合根交给每个
- * 公共 executor，随 Demand 提交与维护意图、日志持久化。没有 manifest 或没有版本的构建（测试构建）为 null；
+ * 组合根在模块装载时固定的宿主运行时：本宿主的值、对端宿主的数据（只有数据，§13.94 D1）与本进程的制品身份
+ * （§13.127；版本轴 §3.6 C6）。制品根是 `lib/entrypoints/<入口>.js` 的上两级，测试构建里是 `.build`。
+ */
+export function wakeflowHostRuntimeAt(importMetaUrl, current, peers) {
+    const artifact = resolveWakeflowArtifactIdentity(importMetaUrl);
+    return Object.freeze({
+        current,
+        peers: Object.freeze([...peers]),
+        artifact,
+        artifactRoot: artifact.root,
+    });
+}
+/**
+ * 本进程的写者戳（C11，计划 §3.6）：有版本的制品身份映射成 `{version, manifestDigest}`，MCP 入口映射一次、
+ * 随执行选项交给每个工具，随 Demand 提交与维护意图、日志持久化。没有 manifest 或没有版本的构建（测试构建）为 null；
  * 戳的准入不接受的版本文本也为 null——不盖戳，而不是让之后的每次提交失败。
  */
 export function wakeflowArtifactWriterOf(identity) {

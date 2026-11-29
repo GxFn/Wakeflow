@@ -3,7 +3,7 @@ import { createFileAtomically, DurableAtomicFileWriteError, } from "../../founda
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
 import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
-import { throwIfAborted } from "../../foundation/node/abort-signal.js";
+import { signalOptions, throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { isWakeflowError } from "../../kernel/error.js";
 import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-scope.js";
@@ -25,10 +25,12 @@ import { compileWakeflowWindowRuntimeUnregisteredProjectionSet, WakeflowWindowRu
  * Binding 的窗口出（已登记投影的）操作（§13.114 D2）。fresh 由共享步骤发布全部未登记投影。
  *
  * 目标文档需要宿主的 identity profile，所以本模块经宿主 capability 端口进入维护事务，
- * 而不是静态预览：共享层不能选择宿主身份。
+ * 而不是静态预览：共享层不能选择宿主身份。两个宿主的 capability 都经同一组贡献函数
+ * （`planWakeflowHostWindowRuntimeProjections`、`isWakeflowWindowRuntimeProjectionOperation`、
+ * `executeWakeflowHostWindowRuntimeProjectionOperation`）进入，只各自给出 identity profile。
  */
-export const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND = "window-runtime-projection";
-export const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID = "window-runtime-projection";
+const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND = "window-runtime-projection";
+const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID = "window-runtime-projection";
 const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_UNSAFE_BLOCKER = "window-runtime-projection-unsafe";
 const WAKEFLOW_WINDOW_RUNTIME_PROJECTION_UNAVAILABLE_BLOCKER = "window-runtime-projection-unavailable";
 function operationFor(entry, sourceDigest) {
@@ -344,5 +346,32 @@ export async function executeWakeflowWindowRuntimeProjectionOperation(rootValue,
                     : "updated",
             observationDigest: receipt.documentDigest,
         });
+    });
+}
+/** 宿主贡献的投影部分：计划输入取自宿主维护请求，宿主只给出自己的 identity profile。 */
+export function planWakeflowHostWindowRuntimeProjections(rootValue, request, identityProfile) {
+    return planWakeflowWindowRuntimeProjectionMaintenance(rootValue, {
+        action: request.action,
+        config: request.config,
+        resourceProfile: request.profile,
+        identityProfile,
+        ...signalOptions(request.signal),
+    });
+}
+/** 宿主闭合分派里的投影一支：种类与 owner 都是本模块的。 */
+export function isWakeflowWindowRuntimeProjectionOperation(operation) {
+    return (operation.operationKind === WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND &&
+        operation.ownerId === WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID);
+}
+/** 执行宿主维护事务里的一条投影操作；宿主只给出自己的 identity profile。 */
+export function executeWakeflowHostWindowRuntimeProjectionOperation(rootValue, request, identityProfile) {
+    return executeWakeflowWindowRuntimeProjectionOperation(rootValue, {
+        config: request.config,
+        resourceProfile: request.profile,
+        identityProfile,
+        operationId: request.operation.operationId,
+        targetKey: request.operation.targetKey,
+        targetDigest: request.operation.targetDigest,
+        ...signalOptions(request.signal),
     });
 }

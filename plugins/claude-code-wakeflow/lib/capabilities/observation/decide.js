@@ -1,5 +1,5 @@
 import { WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF, WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF, } from "../../kernel/layout.js";
-import { DEMAND_RECOVERY_FRONTIER } from "../../kernel/next-projection.js";
+import { DEMAND_RECOVERY_FRONTIER, NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
 import { compareWakeflowArtifactVersions, newestWakeflowArtifactVersion, } from "../../kernel/wakeflow-artifact-identity.js";
 /**
  * 绑定窗口的运行身份（ADR-0017 D3，§13.161；版本轴 1.2 计划 §3.6 C6）：hook 记录只标识观察器，不证明
@@ -62,10 +62,6 @@ export function deriveServerRuntime(input) {
 }
 const NEXT_ACTIONS_MAXIMUM = 64;
 const WORKSPACE_MAINTENANCE_FRONTIER = "workspace-maintenance";
-const MAINTENANCE_TOOL = "wakeflow_maintain_workspace";
-const REGISTRATION_TOOL = "wakeflow_register_window_binding";
-const CREATE_DEMAND_TOOL = "wakeflow_create_demand";
-const CONTINUE_DEMAND_TOOL = "wakeflow_continue_demand";
 /** pending 的 supplement 包并入完成了它父需求的 Demand（Q7 裁决）：requirement-supplement 续接。 */
 const SUPPLEMENT_ATTACH = "supplement-attach";
 /**
@@ -92,7 +88,7 @@ function pendingPackageActions(pendingPackages) {
         return [
             {
                 owner: "controller",
-                tool: attach ? CONTINUE_DEMAND_TOOL : CREATE_DEMAND_TOOL,
+                tool: attach ? "wakeflow_continue_demand" : "wakeflow_create_demand",
                 reason: attach ? SUPPLEMENT_ATTACH : "requirement-claim",
                 subject: entry.requirementId,
             },
@@ -117,7 +113,7 @@ function staleWindowActions(staleWindows) {
         }
         : {
             owner: "controller",
-            tool: REGISTRATION_TOOL,
+            tool: "wakeflow_register_window_binding",
             reason: STALE_WINDOW_RELAUNCH,
             subject: window.windowId,
         });
@@ -162,7 +158,7 @@ export function deriveNextActions(input) {
     }
     const maintenance = {
         owner: "controller",
-        tool: MAINTENANCE_TOOL,
+        tool: "wakeflow_maintain_workspace",
         reason: WORKSPACE_MAINTENANCE_FRONTIER,
         subject: null,
     };
@@ -180,7 +176,7 @@ export function deriveNextActions(input) {
         .sort((left, right) => left.windowId.localeCompare(right.windowId))) {
         actions.push({
             owner: "controller",
-            tool: REGISTRATION_TOOL,
+            tool: "wakeflow_register_window_binding",
             reason: "pod-window-registration",
             subject: window.windowId,
         });
@@ -249,14 +245,8 @@ export function capStatusList(entries, maximum) {
 /** 不带 demandId 的 `next`：头项动作；没有动作即无前沿。 */
 export function nextFromActions(actions) {
     const first = actions[0];
-    if (first === undefined) {
-        return Object.freeze({
-            frontier: null,
-            owner: "none",
-            suggestedTool: null,
-            blockers: Object.freeze([]),
-        });
-    }
+    if (first === undefined)
+        return NO_NEXT;
     return Object.freeze({
         frontier: first.reason,
         owner: first.owner,
@@ -298,12 +288,7 @@ function verdict(pass, unavailable) {
     return unavailable ? "unavailable" : pass ? "pass" : "fail";
 }
 /** 终态的 next（ADR-0024）：这里曾是 Wakeflow 工作区，已停用；没有人要做什么。 */
-export const DETACHED_WORKSPACE_NEXT = Object.freeze({
-    frontier: "workspace-detached",
-    owner: "none",
-    suggestedTool: null,
-    blockers: Object.freeze([]),
-});
+export const DETACHED_WORKSPACE_NEXT = nextAt("workspace-detached");
 /**
  * 终态的 verify（ADR-0024）：配置文件不在而 `wakeflow.detached.json` 在，verify 只报 config-authority
  * 一门且通过（code `detached`），证据是退役文件与它带着的配置摘要——不失败，也不再对一个已停用的
@@ -705,65 +690,38 @@ export function summarizeGates(gates) {
 const VERIFY_NEXT_BLOCKERS_MAXIMUM = 64;
 export function verifyNext(gates, artifactServerRefreshOwner, recoveries = []) {
     const failing = gates.filter((entry) => entry.status !== "pass");
-    if (failing.length === 0) {
-        return Object.freeze({
-            frontier: null,
-            owner: "none",
-            suggestedTool: null,
-            blockers: Object.freeze([]),
-        });
-    }
+    if (failing.length === 0)
+        return NO_NEXT;
     const blockers = Object.freeze(failing.map((entry) => `${entry.name}:${entry.status}`));
     const artifactCodes = failing
         .filter((entry) => entry.name === "runtime-artifact" || entry.name === "artifact-older-than-stream")
         .flatMap((entry) => entry.code?.split(",") ?? []);
     if (artifactCodes.includes("manifest-unavailable")) {
-        return Object.freeze({
-            frontier: "runtime-artifact-unavailable",
-            owner: "user",
-            suggestedTool: null,
-            blockers,
-        });
+        return nextAt("runtime-artifact-unavailable", { blockers });
     }
     if (artifactCodes.some((code) => code === "server-outdated" ||
         code.startsWith("server-outdated:") ||
         code.startsWith("stream-newer:"))) {
-        return Object.freeze({
-            frontier: "runtime-artifact-outdated",
-            owner: artifactServerRefreshOwner,
-            suggestedTool: null,
-            blockers,
-        });
+        return nextAt("runtime-artifact-outdated", { owner: artifactServerRefreshOwner, blockers });
     }
     const firstRecovery = recoveries[0];
     if (firstRecovery !== undefined) {
-        return Object.freeze({
-            frontier: DEMAND_RECOVERY_FRONTIER,
-            owner: "controller",
-            suggestedTool: firstRecovery.tool,
-            blockers: Object.freeze([
+        return nextAt(DEMAND_RECOVERY_FRONTIER, {
+            tool: firstRecovery.tool,
+            blockers: [
                 ...blockers,
                 ...recoveries.map((recovery) => `${DEMAND_RECOVERY_FRONTIER}:${recovery.demandId}`),
-            ].slice(0, VERIFY_NEXT_BLOCKERS_MAXIMUM)),
+            ],
+            cap: VERIFY_NEXT_BLOCKERS_MAXIMUM,
         });
     }
     // 助手待修时先维护：重启窗口用的就是它（见 `NextActionInput.hostAssetsNeedRepair`）。本地布局不过时
     // 也先维护：窗口的重新登记这时一律被拒（见 `NextActionInput.maintenanceProtocolPending`）。
     const maintenanceFirst = failing.some((entry) => entry.name === "host-settings-assets" || entry.name === "local-layout");
     if (!maintenanceFirst && artifactCodes.some((code) => code.startsWith("windows-stale"))) {
-        return Object.freeze({
-            frontier: "window-artifact-stale",
-            owner: "controller",
-            suggestedTool: null,
-            blockers,
-        });
+        return nextAt("window-artifact-stale", { blockers });
     }
-    return Object.freeze({
-        frontier: WORKSPACE_MAINTENANCE_FRONTIER,
-        owner: "controller",
-        suggestedTool: MAINTENANCE_TOOL,
-        blockers,
-    });
+    return nextAt(WORKSPACE_MAINTENANCE_FRONTIER, { blockers });
 }
 export function projectionFreshness(targets) {
     if (targets === null)

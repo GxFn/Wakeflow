@@ -1,4 +1,8 @@
-import { executeRequirementPublicationRequest } from "../capabilities/requirement/service.js";
+import { defineTool } from "../application/command/tool-definition.js";
+import { PREPARE_DELIVERY_TOOL } from "../capabilities/delivery/tool.js";
+import { CREATE_DEMAND_TOOL } from "../capabilities/demand/tool.js";
+import { INSPECT_BOARD_TOOL, PUBLISH_REQUIREMENT_TOOL } from "../capabilities/requirement/tool.js";
+import { PLAN_TARGET_TASK_TOOL } from "../capabilities/tasking/tool.js";
 import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../configuration/wakeflow-config-authority-snapshot.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../foundation/crypto/sha256.js";
@@ -6,9 +10,10 @@ import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
-import { parsePublicRequestJson } from "../kernel/command-shell.js";
 import { fail, failWithBlockers, toWakeflowError, WakeflowError } from "../kernel/error.js";
-import { admitQuickDemandResult, parseQuickDemandRequest, WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME, } from "./wakeflow-public-mcp-quick-demand-contract.js";
+import { nextAt } from "../kernel/next-projection.js";
+import { parsePublicRequestJson } from "../kernel/public-request.js";
+import { QUICK_DEMAND_CONTRACT, } from "./wakeflow-public-mcp-quick-demand-contract.js";
 const CRITERION_MAXIMUM_CODE_POINTS = 500;
 /** 生成的需求包不占设计面里的文件；这两个路径只是发布请求里必填成员的占位。 */
 const PLACEHOLDER_REQUIREMENT_PATH = "drafts/quick-demand/requirement.md";
@@ -209,9 +214,14 @@ function packageOf(plan, confirmedAt) {
         ...(confirmedAt === null ? {} : { confirmation: { confirmedAt } }),
     };
 }
+/** 只带取消信号的读选项（只读检查不需要执行选项的其余成员）。 */
+function signalOptions(context) {
+    const { signal } = context.execution;
+    return signal === undefined ? {} : { signal };
+}
 function publish(root, plan, body, confirmedAt, context) {
-    return executeRequirementPublicationRequest({ root, action: "publish", package: packageOf(plan, confirmedAt), ...body }, {
-        signal: context.signal,
+    return PUBLISH_REQUIREMENT_TOOL.run(context.host, { root, action: "publish", package: packageOf(plan, confirmedAt), ...body }, {
+        ...context.execution,
         inlineDocuments: { requirement: plan.requirement, landing: plan.landing },
     });
 }
@@ -228,7 +238,7 @@ async function idleBlockers(root, podId, context) {
         throw error;
     }
     try {
-        await assertNoActiveDemand(directory, context.signal, null, podId);
+        await assertNoActiveDemand(directory, context.execution.signal, null, podId);
         return Object.freeze([]);
     }
     catch (error) {
@@ -253,7 +263,7 @@ async function readSnapshot(root, context) {
         throw error;
     }
     try {
-        return await readWakeflowConfigAuthoritySnapshot(directory, { signal: context.signal });
+        return await readWakeflowConfigAuthoritySnapshot(directory, signalOptions(context));
     }
     catch (error) {
         // 与别的工具同一个回答：`config-authority`，配置比本构建新时是带版本的 `config-version-unsupported`。
@@ -282,19 +292,19 @@ async function previewBlockers(root, plan, context) {
 }
 const STEPS = Object.freeze(["publish", "claim", "plan", "prepare"]);
 function waitingNext(blockers) {
-    return Object.freeze({
-        frontier: "requirement-confirmation",
-        owner: blockers.length === 0 ? "user" : "controller",
-        suggestedTool: blockers.length === 0 ? WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME : null,
-        blockers: Object.freeze([...blockers]),
+    const ready = blockers.length === 0;
+    return nextAt("requirement-confirmation", {
+        owner: ready ? "user" : "controller",
+        tool: ready ? "wakeflow_quick_demand" : null,
+        blockers,
     });
 }
 function previewResult(plan, blockers) {
     const ready = blockers.length === 0;
-    return admitQuickDemandResult({
+    return QUICK_DEMAND_CONTRACT.admitResult({
         kind: "WakeflowQuickDemandPreview",
         schemaVersion: 1,
-        tool: WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME,
+        tool: QUICK_DEMAND_CONTRACT.name,
         mode: "preview",
         status: ready ? "ready" : "blocked",
         blockers: [...blockers],
@@ -349,9 +359,9 @@ function taskPackageOf(plan, requirementId, recordDigest) {
 }
 const CLAIM_STREAM_REVISION = 1;
 /** 已经认领了这份需求包的 Demand；包还没有发布或还没有被认领时为 null。 */
-async function claimingDemandOf(root, requirementId, executors, context) {
+async function claimingDemandOf(root, requirementId, context) {
     try {
-        const board = await executors.inspectBoard({ root, view: "package", requirementId }, context);
+        const board = await INSPECT_BOARD_TOOL.run(context.host, { root, view: "package", requirementId }, context.execution);
         return "package" in board ? (board.package.claim?.demandId ?? null) : null;
     }
     catch (error) {
@@ -364,13 +374,11 @@ async function claimingDemandOf(root, requirementId, executors, context) {
  * 应用之前再核一次工作区是否空闲——预览之后可能有别的 Demand 被认领了。在发布之前核，免得留下一份
  * 没人认领的需求包。唯一的例外是重放：占着 pod 的就是认领了这份需求包的那个快速 Demand 自己。
  */
-async function assertIdleOrOwn(request, plan, requirementId, executors, context) {
+async function assertIdleOrOwn(request, plan, requirementId, context) {
     const busy = await idleBlockers(request.root, plan.podId, context);
     if (busy.length === 0)
         return;
-    const own = requirementId === null
-        ? null
-        : await claimingDemandOf(request.root, requirementId, executors, context);
+    const own = requirementId === null ? null : await claimingDemandOf(request.root, requirementId, context);
     if (own !== null && busy.includes(`pod-busy:${own}`))
         return;
     failWithBlockers(busy, "$request");
@@ -379,14 +387,14 @@ async function assertIdleOrOwn(request, plan, requirementId, executors, context)
  * 认领这一步。同一次确认重放时需求包已经被第一次认领走了：需求包的标识由内容与确认时间派生，
  * 认领它的只能是这同一个快速 Demand，所以沿用那个 Demand，不再认领一遍。
  */
-async function claim(request, plan, requirementId, executors, context, progress) {
-    const existing = await claimingDemandOf(request.root, requirementId, executors, context);
+async function claim(request, plan, requirementId, context, progress) {
+    const existing = await claimingDemandOf(request.root, requirementId, context);
     if (existing !== null) {
         progress.demandId = existing;
         progress.steps.push({ step: "claim", status: "current" });
         return existing;
     }
-    const created = await executors.createDemand({
+    const created = await CREATE_DEMAND_TOOL.run(context.host, {
         root: request.root,
         mode: "apply",
         requirementId,
@@ -395,7 +403,7 @@ async function claim(request, plan, requirementId, executors, context, progress)
             goal: plan.request,
             completionDefinition: TEXT[plan.language].completionBody,
         },
-    }, context);
+    }, context.execution);
     if (created.kind !== "WakeflowDemandCreationMutation") {
         failWithBlockers(created.blockers, "$request");
     }
@@ -405,13 +413,13 @@ async function claim(request, plan, requirementId, executors, context, progress)
     return created.publication.demandId;
 }
 /** 按顺序走四步；哪一步抛出已归类的拒绝就停在那一步，之前的各步已经落账。 */
-async function runSteps(request, plan, planDigest, executors, context, progress) {
+async function runSteps(request, plan, planDigest, context, progress) {
     const confirmedAt = request.confirmation?.confirmedAt ?? null;
     const preview = await publish(request.root, plan, { mode: "preview" }, confirmedAt, context);
     if (preview.kind !== "WakeflowRequirementPublicationPreview" || preview.planDigest === null) {
         failWithBlockers(preview.kind === "WakeflowRequirementPublicationPreview" ? preview.blockers : [], "$request");
     }
-    await assertIdleOrOwn(request, plan, preview.requirementId, executors, context);
+    await assertIdleOrOwn(request, plan, preview.requirementId, context);
     const published = await publish(request.root, plan, { mode: "apply", planDigest: preview.planDigest }, confirmedAt, context);
     if (published.kind !== "WakeflowRequirementPublicationMutation") {
         fail("unexpected", "quick-publication", "$request");
@@ -419,19 +427,19 @@ async function runSteps(request, plan, planDigest, executors, context, progress)
     progress.requirementId = published.package.requirementId;
     progress.next = published.next;
     progress.steps.push({ step: "publish", status: published.disposition });
-    const demandId = await claim(request, plan, published.package.requirementId, executors, context, progress);
-    const planned = await executors.planTargetTask({
+    const demandId = await claim(request, plan, published.package.requirementId, context, progress);
+    const planned = await PLAN_TARGET_TASK_TOOL.run(context.host, {
         root: request.root,
         demandId,
         idempotencyKey: stepKey(planDigest, "plan"),
         // 认领是事件流的第一条事件，规划紧跟其后；重放时也是同一个值，规划的请求因此逐字节相同。
         expectedStreamRevision: CLAIM_STREAM_REVISION,
         taskPackage: taskPackageOf(plan, published.package.requirementId, published.package.recordDigest),
-    }, context);
+    }, context.execution);
     progress.targetTaskId = planned.targetTask.targetTaskId;
     progress.next = planned.next;
     progress.steps.push({ step: "plan", status: planned.status });
-    const prepared = await executors.prepareDelivery({
+    const prepared = await PREPARE_DELIVERY_TOOL.run(context.host, {
         root: request.root,
         demandId,
         idempotencyKey: stepKey(planDigest, "prepare"),
@@ -443,16 +451,16 @@ async function runSteps(request, plan, planDigest, executors, context, progress)
             boundary: TEXT[plan.language].boundary,
         },
         language: plan.language,
-    }, context);
+    }, context.execution);
     progress.delivery = prepared;
     progress.next = prepared.next;
     progress.steps.push({ step: "prepare", status: prepared.status });
 }
 function mutationResult(progress, stoppedAt) {
-    return admitQuickDemandResult({
+    return QUICK_DEMAND_CONTRACT.admitResult({
         kind: "WakeflowQuickDemandMutation",
         schemaVersion: 1,
-        tool: WAKEFLOW_QUICK_DEMAND_PUBLIC_TOOL_NAME,
+        tool: QUICK_DEMAND_CONTRACT.name,
         mode: "apply",
         status: stoppedAt === null ? "prepared" : "stopped",
         stoppedAt,
@@ -464,7 +472,7 @@ function mutationResult(progress, stoppedAt) {
         next: progress.next,
     });
 }
-async function apply(request, plan, executors, context) {
+async function apply(request, plan, context) {
     if (plan.blockers.length > 0)
         failWithBlockers(plan.blockers, "$request.repositoryId");
     const planDigest = planDigestOf(plan);
@@ -480,11 +488,11 @@ async function apply(request, plan, executors, context) {
         steps: [],
     };
     try {
-        await runSteps(request, plan, planDigest, executors, context, progress);
+        await runSteps(request, plan, planDigest, context, progress);
         return mutationResult(progress, null);
     }
     catch (error) {
-        if (context.signal.aborted)
+        if (context.execution.signal?.aborted === true)
             throw error;
         const failure = toWakeflowError(error, "$request");
         // 没人认领的错误是编程错误的出口；什么都还没落账时原样拒绝，调用方看到的就是那一步的拒绝。
@@ -495,15 +503,19 @@ async function apply(request, plan, executors, context) {
         return mutationResult(progress, stoppedAt);
     }
 }
-/** 快速 Demand 的 executor：认领、规划与准备投递用组合根给的那三个，发布直接走需求切片。 */
-export function createQuickDemandExecutor(executors) {
-    return async (value, context) => {
-        // 这个 executor 不经命令外壳：在自己的入口用外壳的同一个被动解析准入一次，
-        // 再跑一次请求 Schema（R13）。
-        const request = parseQuickDemandRequest(parsePublicRequestJson(value));
-        const plan = planOf(await readSnapshot(request.root, context), request);
-        if (request.mode === "apply")
-            return apply(request, plan, executors, context);
-        return previewResult(plan, await previewBlockers(request.root, plan, context));
-    };
+/**
+ * 快速 Demand 的运行：发布、认领、规划与准备投递都是切片 `tool.ts` 里的现成工具，宿主与执行选项原样交下去。
+ * 它不经命令外壳：在自己的入口用外壳的同一个被动解析准入一次，再跑一次请求 Schema（R13）；apply 在请求准入
+ * 之后、读任何东西之前先过一次过期制品守卫（与外壳同一个位置，裁定 X1），之后每次内层变更各再过一次（X2）。
+ */
+async function runQuickDemand(host, value, execution = {}) {
+    const request = QUICK_DEMAND_CONTRACT.parseRequest(parsePublicRequestJson(value));
+    if (request.mode !== "preview")
+        execution.beforeMutation?.();
+    const context = Object.freeze({ host, execution });
+    const plan = planOf(await readSnapshot(request.root, context), request);
+    if (request.mode === "apply")
+        return apply(request, plan, context);
+    return previewResult(plan, await previewBlockers(request.root, plan, context));
 }
+export const QUICK_DEMAND_TOOL = defineTool(QUICK_DEMAND_CONTRACT, runQuickDemand);

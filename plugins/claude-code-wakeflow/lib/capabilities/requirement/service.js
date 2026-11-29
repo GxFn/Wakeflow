@@ -1,4 +1,4 @@
-import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { closeWakeflowWorkspaceAuthority, openWakeflowWorkspaceAuthority, } from "../../configuration/wakeflow-workspace-authority.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
@@ -14,16 +14,20 @@ import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-ins
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { createRequirementRecord, LedgerAuthorityRecordError, } from "../../governance/ledger/ledger-authority-record.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
-import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
-import { fail, failIo, WakeflowError } from "../../kernel/error.js";
+import { fail, failIo } from "../../kernel/error.js";
 import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import { LEDGER_RECORD_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS } from "../../governance/ledger/ledger-authority-storage-policy.js";
-import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { activateRequirementClaim, createRequirementClaimState, createRequirementClaimStateFile, listRequirementClaimStates, pendingRequirementWork, readRequirementClaimState, refreshRequirementBoardIndex, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
-import { admitBoardInspectionResult, admitRequirementPublicationResult, parseBoardInspectionRequest, parseRequirementPublicationRequest, WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, } from "./contract.js";
+import { activateRequirementClaim, createRequirementClaimState, createRequirementClaimStateFile, listRequirementClaimStates, pendingRequirementWork, readRequirementClaimState, refreshRequirementBoardIndexQuietly, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
+import { INSPECT_BOARD_CONTRACT, WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { analyzePackageDocuments, deriveClaimTransitionBlockers, derivePublishAssessment, deriveRequirementId, privacyBlockers, } from "./decide.js";
 import { boardCounts, deriveRequirementNext, selectBoardEntries, toBoardEntry, } from "./projection.js";
+/** activate 与 withdraw 没有摘要可回显。 */
+const NO_PREVIEW_FACTS = Object.freeze({
+    summary: null,
+    requirementId: null,
+    confirmationMissing: false,
+});
 const MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$member.maximumBytes");
 const MEDIA_TYPES = Object.freeze({
     md: "text/markdown",
@@ -60,34 +64,10 @@ function mapStoreError(error) {
     throw error;
 }
 async function openContext(root, options) {
-    let snapshot;
-    try {
-        snapshot = await readWakeflowConfigAuthoritySnapshot(root, signalOptions(options.signal));
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            failWakeflowConfigAuthority(error);
-        }
-        throw error;
-    }
-    const placement = snapshot.placements.roots.find((entry) => entry.key === "ledger.root");
-    if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-        fail("precondition-failed", "ledger-root-missing", "$request.root");
-    }
-    let ledgerRoot;
-    try {
-        ledgerRoot = await RootedDirectory.open(placement.absolutePath, "$ledgerRoot");
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError) {
-            fail("precondition-failed", "ledger-root", "$request.root", { cause: error });
-        }
-        throw error;
-    }
-    if (ledgerRoot.absolutePath !== placement.realPath) {
-        await ledgerRoot.close();
-        fail("precondition-failed", "ledger-root-alias", "$request.root");
-    }
+    const { snapshot, ledgerRoot } = await openWakeflowWorkspaceAuthority(root, {
+        ledger: true,
+        signal: options.signal,
+    });
     return Object.freeze({
         root,
         snapshot,
@@ -289,7 +269,10 @@ function parseConfirmedAt(confirmedAt) {
         throw error;
     }
 }
-async function planPublish(context, request, facts) {
+function blocked(blockers, facts) {
+    return Object.freeze({ status: "blocked", blockers, plan: null, digest: null, facts });
+}
+async function planPublish(context, request) {
     const input = request.package;
     assertOriginWindow(context, input);
     const documents = await readPackageDocuments(context, input);
@@ -312,7 +295,7 @@ async function planPublish(context, request, facts) {
         ],
     });
     // 隐私命中时不回显任何章节正文：阻塞项只说位置与类别。
-    facts.current = Object.freeze({
+    const assessed = Object.freeze({
         // 命中可能在标题或测试决策摘要里：整份摘要都不回显。
         summary: privacyHit
             ? null
@@ -329,7 +312,7 @@ async function planPublish(context, request, facts) {
         confirmationMissing: confirmedAt === null || analysis.confirmationSectionDigest === null,
     });
     if (blockers.length > 0 || analysis.confirmationSectionDigest === null || confirmedAt === null) {
-        return Object.freeze({ status: "blocked", blockers, plan: null, digest: null });
+        return blocked(blockers, assessed);
     }
     const confirmedInstant = parseConfirmedAt(confirmedAt);
     const requirementId = deriveRequirementId({
@@ -349,14 +332,9 @@ async function planPublish(context, request, facts) {
         confirmationSectionDigest: analysis.confirmationSectionDigest,
     });
     if (input.supersedes === requirementId) {
-        return Object.freeze({
-            status: "blocked",
-            blockers: Object.freeze(["supersedes-self"]),
-            plan: null,
-            digest: null,
-        });
+        return blocked(Object.freeze(["supersedes-self"]), assessed);
     }
-    facts.current = Object.freeze({ ...facts.current, requirementId });
+    const facts = Object.freeze({ ...assessed, requirementId });
     const plan = Object.freeze({
         action: "publish",
         requirementId,
@@ -365,19 +343,14 @@ async function planPublish(context, request, facts) {
     });
     // preview 就把记录过一遍编解码器：apply 写不进去的记录在这里就报阻塞。
     const recordBlocker = candidateRecordBlocker(plan);
-    if (recordBlocker !== null) {
-        return Object.freeze({
-            status: "blocked",
-            blockers: Object.freeze([recordBlocker]),
-            plan: null,
-            digest: null,
-        });
-    }
+    if (recordBlocker !== null)
+        return blocked(Object.freeze([recordBlocker]), facts);
     return Object.freeze({
         status: "ready",
         blockers: Object.freeze([]),
-        plan,
+        plan: Object.freeze({ ...plan, package: input }),
         digest: planDigestOf(plan),
+        facts,
     });
 }
 /**
@@ -407,14 +380,8 @@ async function planClaimTransition(context, request) {
         ...deriveClaimTransitionBlockers(request.action, source, request.expectedStateDigest),
         ...(request.action === "withdraw" ? privacyBlockers("reason", request.reason) : []),
     ];
-    if (blockers.length > 0) {
-        return Object.freeze({
-            status: "blocked",
-            blockers: Object.freeze(blockers),
-            plan: null,
-            digest: null,
-        });
-    }
+    if (blockers.length > 0)
+        return blocked(Object.freeze(blockers), NO_PREVIEW_FACTS);
     const plan = Object.freeze({
         action: request.action,
         requirementId: request.requirementId,
@@ -426,6 +393,7 @@ async function planClaimTransition(context, request) {
         blockers: Object.freeze([]),
         plan,
         digest: planDigestOf(plan),
+        facts: NO_PREVIEW_FACTS,
     });
 }
 function receiptOf(loaded, source) {
@@ -470,8 +438,7 @@ async function ensureRecord(context, plan) {
 }
 /** apply 时重读设计面成员；计划摘要已由内核比对，这里再核每个成员摘要。 */
 async function memberBytes(context, plan) {
-    const input = requestPackageOf(context);
-    const documents = await readPackageDocuments(context, input);
+    const documents = await readPackageDocuments(context, plan.package);
     return sortedByPath(documents).map((document) => {
         const declared = plan.draft.documents.find((entry) => entry.path === document.path);
         if (declared === undefined || declared.digest !== document.digest) {
@@ -479,13 +446,6 @@ async function memberBytes(context, plan) {
         }
         return Object.freeze({ path: document.path, bytes: encodeUtf8(document.text, "$member") });
     });
-}
-const requestPackages = new WeakMap();
-function requestPackageOf(context) {
-    const input = requestPackages.get(context);
-    if (input === undefined)
-        fail("unexpected", "package-input", "$request.package");
-    return input;
 }
 /** 看板状态由记录补齐：搁置条件在记录头部，发布时间取当下；已存在即沿用。 */
 async function ensureClaimState(context, loaded) {
@@ -536,21 +496,11 @@ async function pendingWork(context) {
     const listing = await listRequirementClaimStates(context.root, context.signal);
     return pendingRequirementWork(listing.states);
 }
-/** 索引是自愈的投影：权威状态已提交，与并发写者的争用不能让本次调用报失败。 */
-async function refreshBoardIndexQuietly(context) {
-    try {
-        await refreshRequirementBoardIndex(context.root, context.signal, context.snapshot.model.presentation.language);
-    }
-    catch (error) {
-        if (!(error instanceof WakeflowError) || error.reason !== "board-index-contended")
-            throw error;
-    }
-}
 async function applyPublish(context, plan) {
     const { loaded, wrote } = await ensureRecord(context, plan);
     const source = await ensureClaimState(context, loaded);
     const superseded = await withdrawSuperseded(context, plan.supersedes, plan.requirementId, parseUtcInstant(source.state.publishedAt, "$claimState.publishedAt"));
-    await refreshBoardIndexQuietly(context);
+    await refreshRequirementBoardIndexQuietly(context.root, context.signal, context.snapshot.model.presentation.language);
     return Object.freeze({
         disposition: wrote ? "published" : "current",
         package: receiptOf(loaded, source),
@@ -572,7 +522,7 @@ async function applyClaimTransition(context, plan) {
         ? activateRequirementClaim(source.state, at)
         : withdrawRequirementClaim(source.state, plan.reason ?? "withdrawn", at);
     await replaceRequirementClaimStateFile(context.root, source, next, context.signal);
-    await refreshBoardIndexQuietly(context);
+    await refreshRequirementBoardIndexQuietly(context.root, context.signal, context.snapshot.model.presentation.language);
     const reread = await readRequirementClaimState(context.root, plan.requirementId, context.signal);
     if (reread === null)
         fail("recovery-required", "claim-state-vanished", "$board");
@@ -596,7 +546,7 @@ async function recoverPublish(context, requirementId) {
         fail("not-found", "record-absent", "$request.operationId");
     const source = await ensureClaimState(context, loaded);
     const superseded = await withdrawSuperseded(context, loaded.record.supersedes, requirementId, parseUtcInstant(source.state.publishedAt, "$claimState.publishedAt"));
-    await refreshBoardIndexQuietly(context);
+    await refreshRequirementBoardIndexQuietly(context.root, context.signal, context.snapshot.model.presentation.language);
     return Object.freeze({
         disposition: "recovered",
         package: receiptOf(loaded, source),
@@ -608,109 +558,50 @@ const NO_PENDING_WORK = Object.freeze({
     claimable: 0,
     attachable: 0,
 });
-function nextOf(phase, facts) {
-    if (phase.mode === "preview") {
-        return deriveRequirementNext({
-            confirmationMissing: phase.planned.status === "blocked" && facts.confirmationMissing,
-            awaitingApply: phase.planned.status === "ready",
-            pending: NO_PENDING_WORK,
-        });
-    }
-    return deriveRequirementNext({
-        confirmationMissing: false,
-        awaitingApply: false,
-        pending: phase.outcome.pending,
-    });
-}
-function assembleResult(envelope, input, phase, next, facts) {
-    const base = {
+/**
+ * `wakeflow_publish_requirement` 的规格。apply 与 recover 之后刷新活动投影（与其余效果工具一致；此前不刷新，
+ * 状态页里的需求看板一直旧到下一次别的变更）。
+ */
+export const PUBLISH_REQUIREMENT_SPEC = {
+    scope: "shared",
+    operationIdField: "operationId",
+    open: (root, _request, _host, execution) => openContext(root, execution),
+    close: closeWakeflowWorkspaceAuthority,
+    privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+    plan: (context, request) => request.action === "publish"
+        ? planPublish(context, request)
+        : planClaimTransition(context, request),
+    apply: (context, _request, plan) => plan.action === "publish" ? applyPublish(context, plan) : applyClaimTransition(context, plan),
+    recover: recoverPublish,
+    previewNext: ({ status, facts }) => deriveRequirementNext({
+        confirmationMissing: status === "blocked" && facts.confirmationMissing,
+        awaitingApply: status === "ready",
+        pending: NO_PENDING_WORK,
+    }),
+    result: {
+        previewKind: "WakeflowRequirementPublicationPreview",
+        mutationKind: "WakeflowRequirementPublicationMutation",
         schemaVersion: WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-        next,
-    };
-    if (phase.mode === "preview") {
-        if (input.mode === "recover")
-            fail("unexpected", "preview-mode", "$request.mode");
-        return admitRequirementPublicationResult({
-            ...base,
-            kind: "WakeflowRequirementPublicationPreview",
-            mode: "preview",
-            action: input.action,
-            status: phase.planned.status,
-            blockers: phase.planned.blockers,
-            planDigest: phase.planned.digest,
+        previewBody: (_context, request, { facts }) => ({
+            action: request.action,
             requirementId: facts.requirementId,
             summary: facts.summary,
-        });
-    }
-    const action = input.mode === "recover" ? "publish" : input.action;
-    return admitRequirementPublicationResult({
-        ...base,
-        kind: "WakeflowRequirementPublicationMutation",
-        mode: envelope.mode,
-        action,
-        disposition: phase.outcome.disposition,
-        package: phase.outcome.package,
-        superseded: phase.outcome.superseded,
-    });
-}
-/** 执行一次 `wakeflow_publish_requirement`。 */
-export async function executeRequirementPublicationRequest(value, options = {}) {
-    const facts = {
-        current: Object.freeze({
-            summary: null,
-            requirementId: null,
-            confirmationMissing: false,
         }),
-    };
-    return runPublicationTransaction({
-        mutationScope: "shared",
-        tool: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseRequirementPublicationRequest(raw);
-            if (request.mode === "recover") {
-                return {
-                    envelope: {
-                        root: request.root,
-                        mode: "recover",
-                        planDigest: null,
-                        operationId: request.operationId,
-                    },
-                    input: request,
-                };
-            }
-            return {
-                envelope: {
-                    root: request.root,
-                    mode: request.mode,
-                    planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
-                    operationId: null,
-                },
-                input: request,
-            };
-        },
-        open: (root) => openContext(root, options),
-        close: async (context) => {
-            await context.ledgerRoot.close();
-        },
-        plan: async (context, input) => {
-            if (input.mode === "recover")
-                fail("unexpected", "plan-mode", "$request.mode");
-            if (input.action === "publish") {
-                requestPackages.set(context, input.package);
-                return planPublish(context, input, facts);
-            }
-            return planClaimTransition(context, input);
-        },
-        apply: (context, _input, plan) => plan.action === "publish"
-            ? applyPublish(context, plan)
-            : applyClaimTransition(context, plan),
-        recover: (context, operationId) => recoverPublish(context, operationId),
-        next: async (_context, phase) => nextOf(phase, facts.current),
-        result: (envelope, input, phase, next) => assembleResult(envelope, input, phase, next, facts.current),
-        privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+        mutation: async (_context, phase) => ({
+            body: {
+                action: phase.mode === "recover" ? "publish" : phase.request.action,
+                disposition: phase.outcome.disposition,
+                package: phase.outcome.package,
+                superseded: phase.outcome.superseded,
+            },
+            next: deriveRequirementNext({
+                confirmationMissing: false,
+                awaitingApply: false,
+                pending: phase.outcome.pending,
+            }),
+        }),
+    },
+};
 function recordView(loaded) {
     const record = loaded.record;
     return {
@@ -733,6 +624,7 @@ function recordView(loaded) {
         })),
     };
 }
+/** 组装看板视图；结果准入由登记它的读外壳做（`tool.ts`）。 */
 async function inspectBoard(context, request) {
     const listing = await listRequirementClaimStates(context.root, context.signal);
     const counts = boardCounts(listing.states);
@@ -743,13 +635,13 @@ async function inspectBoard(context, request) {
     });
     const base = {
         schemaVersion: WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
+        tool: INSPECT_BOARD_CONTRACT.name,
         next,
     };
     if (request.view === "list") {
         const limit = request.limit ?? 50;
         const selected = selectBoardEntries(listing.states, request.filter ?? {}, limit);
-        return admitBoardInspectionResult({
+        return {
             ...base,
             kind: "WakeflowBoardList",
             view: "list",
@@ -757,7 +649,7 @@ async function inspectBoard(context, request) {
             totalMatched: selected.totalMatched,
             truncated: selected.totalMatched > selected.entries.length || listing.skipped > 0,
             packages: selected.entries,
-        });
+        };
     }
     const source = await readRequirementClaimState(context.root, request.requirementId, context.signal);
     if (source === null)
@@ -765,36 +657,27 @@ async function inspectBoard(context, request) {
     const loaded = await loadExistingRecord(context, request.requirementId);
     if (loaded === null)
         fail("not-found", "record-absent", "$request.requirementId");
-    return admitBoardInspectionResult({
+    return {
         ...base,
         kind: "WakeflowBoardPackage",
         view: "package",
         package: toBoardEntry(source.state, source.digest),
         record: recordView(loaded),
-    });
+    };
 }
-/** 执行一次 `wakeflow_inspect_board`。 */
-export async function executeBoardInspectionRequest(value, options = {}) {
-    return runCommandShell({
-        scope: () => "read",
-        tool: WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseBoardInspectionRequest(raw);
-            return { envelope: { root: request.root }, input: request };
-        },
-        open: async (root) => {
-            const context = await openContext(root, options);
-            return Object.freeze({
-                root: context.root,
-                snapshot: context.snapshot,
-                ledgerRoot: context.ledgerRoot,
-                store: context.store,
-                signal: context.signal,
-            });
-        },
-        close: async (context) => {
-            await context.ledgerRoot.close();
-        },
-        privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
-    }, value, () => { }, (context, binding) => inspectBoard(context, binding.input), commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_inspect_board` 的读规格；登记在本切片的 `tool.ts`。 */
+export const INSPECT_BOARD_SPEC = {
+    open: async (root, _request, _host, execution) => {
+        const context = await openContext(root, execution);
+        return Object.freeze({
+            root: context.root,
+            snapshot: context.snapshot,
+            ledgerRoot: context.ledgerRoot,
+            store: context.store,
+            signal: context.signal,
+        });
+    },
+    close: closeWakeflowWorkspaceAuthority,
+    privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
+    body: inspectBoard,
+};

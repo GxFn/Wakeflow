@@ -49,17 +49,17 @@ function revisionAfter(decided) {
     return decided.event.streamRevision;
 }
 /** 第二步的已归类拒绝随结果交回；取消与没人认领的错误（编程错误的出口）照常上抛。 */
-function refusalOf(error, context, path) {
-    if (context.signal.aborted)
+function refusalOf(error, step, path) {
+    if (step.execution.signal?.aborted === true)
         throw error;
     const failure = toWakeflowError(error, path);
     if (failure.code === "unexpected")
         throw error;
     return failure.toPublicDetails();
 }
-async function planNext(decided, followUp, plan, context) {
+async function planNext(decided, followUp, plan, step) {
     try {
-        const planning = await plan({
+        const planning = await plan.run(step.host, {
             root: followUp.root,
             demandId: followUp.demandId,
             idempotencyKey: followUpIdempotencyKey(followUp.idempotencyKey),
@@ -68,7 +68,7 @@ async function planNext(decided, followUp, plan, context) {
             ...(followUp.plan?.planReview === undefined
                 ? {}
                 : { planReview: followUp.plan.planReview }),
-        }, context);
+        }, step.execution);
         // 下一步从规划的结果继续：决定自己的 `next` 说的是规划之前的那一刻。
         return Object.freeze({
             ...decided,
@@ -81,15 +81,15 @@ async function planNext(decided, followUp, plan, context) {
             ...decided,
             thenPlan: Object.freeze({
                 status: "refused",
-                error: refusalOf(error, context, "$request.thenPlan"),
+                error: refusalOf(error, step, "$request.thenPlan"),
             }),
         });
     }
 }
-async function completeNow(decided, followUp, complete, context) {
+async function completeNow(decided, followUp, complete, step) {
     try {
         const request = { root: followUp.root, demandId: followUp.demandId };
-        const preview = await complete({ ...request, mode: "preview" }, context);
+        const preview = await complete.run(step.host, { ...request, mode: "preview" }, step.execution);
         if (preview.kind !== "WakeflowDemandCompletionPreview") {
             fail("unexpected", "completion-preview", "$request.thenComplete");
         }
@@ -100,7 +100,7 @@ async function completeNow(decided, followUp, complete, context) {
                 thenComplete: Object.freeze({ status: "blocked", blockers: preview.blockers }),
             });
         }
-        const completion = await complete({ ...request, mode: "apply", planDigest: preview.planDigest }, context);
+        const completion = await complete.run(step.host, { ...request, mode: "apply", planDigest: preview.planDigest }, step.execution);
         return Object.freeze({
             ...decided,
             next: completion.next,
@@ -112,21 +112,26 @@ async function completeNow(decided, followUp, complete, context) {
             ...decided,
             thenComplete: Object.freeze({
                 status: "refused",
-                error: refusalOf(error, context, "$request.thenComplete"),
+                error: refusalOf(error, step, "$request.thenComplete"),
             }),
         });
     }
 }
-export function withFollowUp(decide, executors) {
-    return async (value, context) => {
-        const followUp = followUpOf(value);
-        if (followUp !== null)
-            assertFollowUp(followUp);
-        const decided = await decide(value, context);
-        if (followUp === null)
-            return decided;
-        return followUp.plan !== null
-            ? planNext(decided, followUp, executors.plan, context)
-            : completeNow(decided, followUp, executors.complete, context);
-    };
+/** 决定工具加续接一步：同一个合同，`run` 先记下决定，再按请求规划下一份或完成。 */
+export function withFollowUp(decision, inner) {
+    return Object.freeze({
+        ...decision,
+        run: async (host, value, execution = {}) => {
+            const followUp = followUpOf(value);
+            if (followUp !== null)
+                assertFollowUp(followUp);
+            const decided = await decision.run(host, value, execution);
+            if (followUp === null)
+                return decided;
+            const step = Object.freeze({ host, execution });
+            return followUp.plan !== null
+                ? planNext(decided, followUp, inner.plan, step)
+                : completeNow(decided, followUp, inner.complete, step);
+        },
+    });
 }

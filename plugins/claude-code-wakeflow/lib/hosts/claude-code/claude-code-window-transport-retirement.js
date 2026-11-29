@@ -7,15 +7,15 @@ import { parsePortableResourcePath, } from "../../foundation/filesystem/portable
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { isWakeflowError } from "../../kernel/error.js";
-import { configuredWakeflowWorkspaceHostTransport } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
+import { resolveWakeflowHostView } from "../../workspace/host/wakeflow-host.js";
 import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
 import { wakeflowWindowHostBindingRef } from "../../workspace/wakeflow-window-runtime-paths.js";
 import { inspectWakeflowWindowRuntimeProjectionDocument, publishWakeflowWindowRuntimeProjectionDocument, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-document.js";
 import { compileWakeflowWindowRuntimeProjectionExpectedEntries, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { wakeflowHostWindowLocatorsRootRef } from "../../workspace/workspace-host-runtime-paths.js";
+import { CLAUDE_CODE_HOST_DATA } from "./claude-code-host-data.js";
 import { claudeCodeWindowHostIdentityProfile } from "./claude-code-window-host-identity-profile.js";
-import { claudeCodeWorkspaceHostResourceProfile, claudeCodeWorkspaceHostTransportTable, } from "./wakeflow-workspace-host-resource-profile.js";
 /**
  * Wakeflow Host / Claude Code：reconfigure 切换窗口传输时退役旧传输的窗口登记（ADR-0025 K2，桌面适配方案
  * 第 11 节裁定 4："退役全部窗口投影后按新传输开窗"）。
@@ -28,10 +28,11 @@ import { claudeCodeWorkspaceHostResourceProfile, claudeCodeWorkspaceHostTranspor
  * 一次做完三件事——在绑定 store 的锁内精确删除绑定文件与定位器文件，再把运行投影发布成 unregistered——之后
  * 由 Controller 用新传输的助手开窗、`register` 出新的绑定代际。
  *
- * 切换由宿主自己判定：当前 Config 选的传输键与期望 Config 的不同（只在 reconfigure）。传输键归本宿主，
- * 共享层只把期望 Config 与选出的 profile 交进来。阻塞（活动 Demand、未关闭的 worktree pod）由能力层在
- * 计划之前给出；工作声明不在这里看——没有活动 Demand 时它们是待释放的残留，由 status 报出。定位器文件名与
- * `src/capabilities/endpoint/locator-store.ts` 的 `<windowId>.json` 同一约定（宿主层不引用能力切片）。
+ * 切换由宿主自己判定：当前 Config 选的传输键与期望 Config 的不同（只在 reconfigure），两边都经共享的
+ * `resolveWakeflowHostView` 解析本宿主的数据值。传输键归本宿主，共享层只把期望 Config 与选出的 profile 交
+ * 进来。阻塞（活动 Demand、未关闭的 worktree pod）由能力层在计划之前给出；工作声明不在这里看——没有活动
+ * Demand 时它们是待释放的残留，由 status 报出。定位器文件名与
+ * `src/workspace/host-runtime/wakeflow-window-locator-store.ts` 的 `<windowId>.json` 同一约定。
  */
 export const CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OPERATION_KIND = "window-transport-retirement";
 export const CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OWNER_ID = "claude-code-window-transport";
@@ -39,11 +40,6 @@ export const CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_OWNER_ID = "claude-code-win
 const OPERATION_ID_PREFIX = "window-host-retirement:";
 /** 绑定 inventory 读不稳（锁在、stage 残留、清单外文件）时宿主贡献报出的 blocker。 */
 const CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_BLOCKER = "window-transport-retirement-unavailable";
-const TRANSPORT_SOURCE = Object.freeze({
-    hostId: "claude-code",
-    resourceProfile: claudeCodeWorkspaceHostResourceProfile,
-    transports: claudeCodeWorkspaceHostTransportTable,
-});
 /** 退役计划或执行失败的稳定、脱敏错误；执行时维护事务把它与别的宿主步失败一样记为 step 失败。 */
 class ClaudeCodeWindowTransportRetirementError extends ModuleError {
     static code = "wakeflow-claude-code-window-transport-retirement";
@@ -114,8 +110,8 @@ async function transportSwitching(root, request) {
             return false;
         throw error;
     }
-    return (configuredWakeflowWorkspaceHostTransport(TRANSPORT_SOURCE, current) !==
-        configuredWakeflowWorkspaceHostTransport(TRANSPORT_SOURCE, request.config));
+    return (resolveWakeflowHostView(CLAUDE_CODE_HOST_DATA, current).transportKey !==
+        resolveWakeflowHostView(CLAUDE_CODE_HOST_DATA, request.config).transportKey);
 }
 /** 零写入读出绑定 inventory；绑定目录还不存在即没有绑定，读不稳返回 null（贡献 blocked）。 */
 async function inspectBindings(root, request) {

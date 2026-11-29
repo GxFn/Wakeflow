@@ -39,8 +39,10 @@ if (!wakeflowNodeSupported()) {
   try {
     const observer = await import("../lib/entrypoints/wakeflow-hook-observer.js");
     if (typeof observer.main !== "function") throw new TypeError("main");
+    const host = await import("../lib/hosts/codex/codex-hook-observation.js");
+    if (typeof host.CODEX_HOOK_OBSERVATION !== "object" || host.CODEX_HOOK_OBSERVATION === null) throw new TypeError("CODEX_HOOK_OBSERVATION");
     removeLauncherGuards();
-    await observer.main();
+    await observer.main(host.CODEX_HOOK_OBSERVATION);
   } catch {
     reportFixedCode("launcher");
   }

@@ -1,22 +1,14 @@
-import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
-import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { deriveUuidV4 } from "../../foundation/identity/uuid-v4.js";
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
 import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/demand/delivery-permit-prompt-file.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationAuthorityContext, openDemandReadAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
-import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
-import { parseDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
-import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import { closeDemandToolAuthority, demandEventLookup, openDemandToolAuthority, } from "../../governance/demand/demand-append.js";
+import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
-import { computeDemandEventStreamCommitDigest, } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import { computeDemandAggregateStateDigest, decideTargetResultReviewInDemandAggregateState, } from "../../governance/demand/model/demand-aggregate-state.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
@@ -25,7 +17,6 @@ import { ManagedEvidenceConfiguredSourceRootError } from "../../governance/evide
 import { MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, MANAGED_EVIDENCE_PAYLOAD_LIMITS, } from "../../governance/evidence/managed-evidence-manifest.js";
 import { loadManagedEvidenceRecord, ManagedEvidenceRecordReaderError, readManagedEvidencePayloadMember, } from "../../governance/evidence/managed-evidence-record-reader.js";
 import { managedEvidenceRecordAddress } from "../../governance/evidence/managed-evidence-resource-paths.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { createImplementationTargetResult, ImplementationTargetResultError, } from "../../governance/result/implementation-target-result.js";
 import { createImplementationTargetResultReport } from "../../governance/result/implementation-target-result-report.js";
 import { targetResultIdForClaim, } from "../../governance/result/target-result.js";
@@ -36,56 +27,20 @@ import { createTestTargetResultReport } from "../../governance/result/test-targe
 import { createControllerImplementationReviewDecision, } from "../../governance/review/controller-implementation-review-decision.js";
 import { createControllerProductDefectRemediationAuthorization, } from "../../governance/review/controller-product-defect-remediation-authorization.js";
 import { createControllerTestReviewDecision, } from "../../governance/review/controller-test-review-decision.js";
-import { buildDemandResultReviewSnapshotFromHistory, computeReportedReviewUnitDigest, readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
-import { runAppendCommand, UNOBSERVED_STREAM_REVISION, } from "../../kernel/append-command.js";
-import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
+import { buildDemandResultReviewSnapshotFromHistory, computeReportedReviewUnitDigest, } from "../../governance/demand/demand-result-review-snapshot.js";
 import { fail, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { listHelperNudgeRecords } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservationRecord, readHostHookObservations, } from "../../kernel/hook-observations.js";
-import { deriveNextProjection } from "../../kernel/next-projection.js";
 import { releaseWorkClaimIfHeld } from "../../governance/delivery/work-claims.js";
-import { selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
-import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
-import { compileWakeflowWindowLaunchIntents } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
-import { admitImplementationReviewDecisionResult, admitTargetResultImportResult, admitTargetResultReviewInspectionResult, admitTestReviewDecisionResult, parseImplementationReviewDecisionRequest, parseTargetResultImportRequest, parseTargetResultReviewInspectionRequest, parseTestReviewDecisionRequest, WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME, WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION, WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME, WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME, WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME, } from "./contract.js";
+import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
+import { readWakeflowSessionRecords, readWakeflowWindowBindings, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
+import { INSPECT_TARGET_RESULT_REVIEW_CONTRACT, WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { collectEvidenceReferences, deriveAnchorResultBlockers, deriveCallbackLanding, deriveCredentialBlockers, deriveImplementationAllowedDecisions, deriveImplementationDecisionBlockers, derivePrivacyRules, deriveResumptionBlockers, deriveStepViews, deriveTargetCompletion, deriveTestAllowedDecisions, deriveTestDecisionBlockers, findReviewEscalationEventId, implementationPhaseForDecision, locateEvidenceReference, planEvidenceLocator, reportTexts, stringLeavesOf, summarizeResultForCallback, testPhaseForDecision, } from "./decide.js";
 import { renderWakeControllerPrompt } from "./prompt.js";
+/** 评审切片的路由与绑定读取拒绝都指向请求的 Demand（公共字节自 1.3 起如此）。 */
+const WINDOW_ERROR_PATH = "$request.demandId";
 const MANIFEST_READ_LIMIT = parseByteCount(MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, "$limit");
 const PAYLOAD_READ_LIMIT = parseByteCount(MANAGED_EVIDENCE_PAYLOAD_LIMITS.maxFileBytes, "$limit");
-const HANDLER_ERROR_TABLE = Object.freeze({
-    "concurrency-conflict": [
-        "concurrency-conflict",
-        "stream-revision",
-        "$request.expectedStreamRevision",
-    ],
-    "idempotency-conflict": ["idempotency-mismatch", "request-digest", "$request.idempotencyKey"],
-    "decision-rejected": ["precondition-failed", "decision-rejected", "$request"],
-    input: ["invalid-request", "command", "$request"],
-});
-function mapContextError(error) {
-    if (error instanceof DemandOperationAuthorityContextError) {
-        failDemandOperationContext(error, "$request.demandId");
-    }
-    throw error;
-}
-function mapHandlerError(error) {
-    if (error instanceof DemandEventSourcingCommandHandlerError) {
-        const [code, reason, path] = HANDLER_ERROR_TABLE[error.reason] ?? [
-            "io-failure",
-            "event-stream",
-            "$request.demandId",
-        ];
-        fail(code, reason, path, { cause: error });
-    }
-    throw error;
-}
-function mapRepositoryError(error) {
-    if (error instanceof DemandEventSourcingRepositoryError) {
-        fail("io-failure", "event-stream", "$request.demandId", { cause: error });
-    }
-    throw error;
-}
 /**
  * 决定请求里由 Controller 写、记录原样带着的成员（W，层次计划 §10.2）：记录在这些成员上的拒绝是请求的
  * `invalid-request`，其余（Wakeflow 从结果与 hook 记录派生的部分）是记录的前置条件。
@@ -158,60 +113,17 @@ function nowFrom(options) {
     return readUtcWallClock(options.clock);
 }
 // ---- 上下文 -------------------------------------------------------------------
-async function openContext(workspaceRoot, demandId, facade, options, mode) {
-    try {
-        const open = mode === "append" ? openDemandOperationAuthorityContext : openDemandReadAuthorityContext;
-        const authority = await open(workspaceRoot, demandId, options.signal);
-        return Object.freeze({
-            workspaceRoot,
-            authority,
-            facade: selectFacade(facade, authority.config.model),
-            options,
-        });
-    }
-    catch (error) {
-        mapContextError(error);
-    }
-}
-/** ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile；此后本上下文只读选出的那份。 */
-function selectFacade(facade, model) {
-    if (facade.transports === undefined)
-        return facade;
-    const { transports: _transports, ...rest } = facade;
+/** 评审单元的读工具打开的上下文：与追加工具同一种形状，打开与关闭的拒绝都指向请求的 Demand。 */
+async function openInspectionContext(workspaceRoot, request, host, execution) {
+    const authority = await openDemandToolAuthority(workspaceRoot, request.demandId, execution.signal);
     return Object.freeze({
-        ...rest,
-        resourceProfile: selectWakeflowWorkspaceHostResourceProfile(facade, model),
+        workspaceRoot,
+        authority,
+        // ADR-0025 D1：这个工作区配置的窗口传输决定 profile；此后本上下文只读这一份。
+        host: resolveWakeflowHostView(host.current, authority.config.model),
+        events: demandEventLookup(authority.demandRoot, execution.signal),
+        execution,
     });
-}
-async function closeContext(context) {
-    try {
-        await closeDemandOperationAuthorityContext(context.authority);
-    }
-    catch (error) {
-        mapContextError(error);
-    }
-}
-/** 追加前先核对观察到的流修订：过期修订不该先做 I/O 再在提交边界失败。 */
-function assertFreshRevision(context, binding) {
-    if (context.authority.loaded.aggregate.streamRevision !== binding.expectedStreamRevision) {
-        fail("concurrency-conflict", "stream-revision", "$request.expectedStreamRevision", {
-            details: { observed: String(context.authority.loaded.aggregate.streamRevision) },
-        });
-    }
-}
-/**
- * 这次追加用的绑定（H11、ADR-0029 决定 3）：请求没有给流修订时按当前修订追加——守住它的是导入的投递身份
- * 与围栏、决定的评审单元摘要，流在检查之后被证据或别的目标推进不该让它失败；给了修订仍照旧核对。
- */
-function appendBindingAt(context, binding, observedStreamRevision) {
-    const appendBinding = observedStreamRevision === null
-        ? Object.freeze({
-            ...binding,
-            expectedStreamRevision: context.authority.loaded.aggregate.streamRevision,
-        })
-        : binding;
-    assertFreshRevision(context, appendBinding);
-    return appendBinding;
 }
 /** Demand 所在 pod 的作用域：回调落到该 pod 的 Controller（ADR-0010 D2）。 */
 function demandPodScope(context) {
@@ -234,142 +146,23 @@ function assertWorktreeBranch(context, result) {
         fail("precondition-failed", "worktree-branch-required", "$request.report.content.repositoryChange.branch");
     }
 }
-/** 本宿主在这个工作区登记的全部窗口绑定。 */
-async function loadBindings(context) {
-    const { facade, authority } = context;
-    let bindings;
-    try {
-        const storeAuthority = compileWakeflowWindowHostBindingStoreAuthority(authority.config.model, facade.resourceProfile, facade.identityProfile);
-        bindings = (await inspectWakeflowWindowHostBindingInventory(context.workspaceRoot, storeAuthority, signalOptions(context.options.signal))).bindings;
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingStoreError) {
-            fail("precondition-failed", "binding-store", "$request.demandId", { cause: error });
-        }
-        throw error;
-    }
-    return bindings;
-}
+/** Controller 窗口的路由：回调许可的 hostAction 按它给出窗口、到达方式与会话 id（X29）。 */
 async function loadWindow(context, windowId) {
-    const { facade, authority } = context;
-    const bindings = await loadBindings(context);
-    const binding = bindings.find((entry) => entry.windowId === windowId);
-    if (binding === undefined)
-        fail("precondition-failed", "binding-missing", "$request.demandId");
-    if (binding.hostId !== facade.hostId) {
-        fail("precondition-failed", "binding-host", "$request.demandId");
-    }
-    const intent = compileWakeflowWindowLaunchIntents(authority.config.model, facade.resourceProfile).intents.find((entry) => entry.windowId === windowId);
-    if (intent === undefined)
-        fail("precondition-failed", "window-unknown", "$request.demandId");
-    return Object.freeze({
-        binding,
-        bindingDigest: computeCanonicalJsonSha256Digest(parseJsonValue(binding, "$binding")),
-        handleDigest: computeSha256Digest(encodeUtf8(binding.handle.value, "$handle"), "$handle"),
-        transport: facade.resourceProfile.launch.kind,
-        desktopSessionId: (await facade.readControllerDesktopSessionId?.(context.workspaceRoot, binding.windowId, binding.bindingId, context.options.signal)) ?? null,
-        displayTitle: intent.displayTitle,
-    });
+    return resolveWakeflowWindowRoute(context.workspaceRoot, context.host, context.authority.config.model, windowId, { errorPath: WINDOW_ERROR_PATH, worktree: "ignore", signal: context.execution.signal });
 }
-async function sessionRecords(context, sessionId, since) {
-    // A session's retained records easily exceed the default page: query the full bound, and
-    // let only unreadable record candidates (never foreign file names) void the evidence.
-    const query = { sessionId, since, limit: HOST_HOOK_RECORDS_MAXIMUM };
-    const inventory = await readHostHookObservations(context.workspaceRoot, context.facade.hostId, query, signalOptions(context.options.signal));
-    if (!inventory.complete)
-        fail("io-failure", "observation-query-incomplete", "$observations");
-    if (inventory.unreadable > 0)
-        fail("io-failure", "observation-query-unavailable", "$observations");
-    return inventory.records.map((record) => Object.freeze({
+/** 某窗口当前绑定会话的 hook 记录；窗口尚无绑定时视为没有记录。 */
+async function windowRecords(context, windowId, since) {
+    const binding = (await readWakeflowWindowBindings(context.workspaceRoot, context.host, context.authority.config.model, { errorPath: WINDOW_ERROR_PATH, signal: context.execution.signal })).find((entry) => entry.windowId === windowId);
+    if (binding === undefined || binding.hostId !== context.host.hostId)
+        return Object.freeze([]);
+    const records = await readWakeflowSessionRecords(context.workspaceRoot, context.host.hostId, binding.handle.value, since, context.execution.signal);
+    return records.map((record) => Object.freeze({
         recordId: record.recordId,
         event: record.event,
         promptDigest: record.promptDigest,
         promptPermitIds: record.promptPermitIds,
         recordedAt: record.recordedAt,
     }));
-}
-/** 某窗口当前绑定会话的 hook 记录；窗口尚无绑定时视为没有记录。 */
-async function windowRecords(context, windowId, since) {
-    const storeAuthority = compileWakeflowWindowHostBindingStoreAuthority(context.authority.config.model, context.facade.resourceProfile, context.facade.identityProfile);
-    let binding;
-    try {
-        binding = (await inspectWakeflowWindowHostBindingInventory(context.workspaceRoot, storeAuthority, signalOptions(context.options.signal))).bindings.find((entry) => entry.windowId === windowId);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingStoreError) {
-            fail("precondition-failed", "binding-store", "$request.demandId", { cause: error });
-        }
-        throw error;
-    }
-    if (binding === undefined || binding.hostId !== context.facade.hostId)
-        return Object.freeze([]);
-    return sessionRecords(context, binding.handle.value, since);
-}
-// ---- 事件流 -------------------------------------------------------------------
-async function loadHistory(repository, signal) {
-    try {
-        return await repository.auditTargetResultHistory(signalOptions(signal));
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
-}
-async function boundCommit(repository, binding, signal) {
-    try {
-        const bound = await repository.findCommitByIdempotencyKey(binding.idempotencyKey, signalOptions(signal));
-        if (bound !== null && bound.idempotency?.requestDigest !== binding.requestDigest) {
-            fail("idempotency-mismatch", "request-digest", "$request.idempotencyKey");
-        }
-        return bound;
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
-}
-async function appendCommand(repository, command, binding, options) {
-    try {
-        return await executeDemandEventSourcingCommand(repository, command, {
-            commitId: binding.commitId,
-            expectedStreamRevision: binding.expectedStreamRevision,
-            idempotency: { key: binding.idempotencyKey, requestDigest: binding.requestDigest },
-            writer: options.writer ?? null,
-            ...signalOptions(options.signal),
-        });
-    }
-    catch (error) {
-        mapHandlerError(error);
-    }
-}
-function upcast(stored) {
-    return upcastDemandEventSourcingStoredEvent(stored);
-}
-async function next(context, outcome) {
-    const snapshot = await readDemandResultReviewSnapshot(context.authority.demandRoot, signalOptions(context.options.signal));
-    const route = buildDemandControllerRoute({
-        ...context.authority.loaded,
-        aggregate: outcome.currentAggregate ?? outcome.commandResult.aggregate,
-    }, snapshot);
-    return deriveNextProjection(route);
-}
-function receipts(commandResult) {
-    const first = commandResult.commit.events[0];
-    const last = commandResult.commit.events.at(-1);
-    if (first === undefined || last === undefined)
-        fail("unexpected", "commit-empty", "$result");
-    return {
-        event: { eventId: first.eventId, streamRevision: first.streamRevision },
-        commit: {
-            commitId: commandResult.commit.commitId,
-            commitSequence: commandResult.commit.commitSequence,
-            commitDigest: computeDemandEventStreamCommitDigest(commandResult.commit),
-        },
-        stateDigest: last.resultingStateDigest,
-    };
-}
-/** 回调许可一经签发（含重放），prompt 就以文件落在 Demand 根下，目标侧助手按 `promptRef` 读取并核对摘要（K6）。 */
-async function materializedCallbackPermit(context, outcome) {
-    await materializeDeliveryPermitPrompt(context.authority.demandRoot, "callback", outcome.callback.callbackId, outcome.callback.portablePrompt, signalOptions(context.options.signal));
-    return outcome;
 }
 function deliveryTargetOf(context, deliveryId) {
     const candidates = context.authority.loaded.aggregate.state.targetTasks.filter((entry) => entry.phase !== "planned" &&
@@ -403,43 +196,28 @@ function deriveSupersedeBlockers(target, supersedes) {
     }
     return [];
 }
-async function loadEnvelope(repository, deliveryId, signal) {
-    try {
-        const located = await repository.findDeliveryPreparedEvent(deliveryId, signalOptions(signal));
-        if (located === null)
-            fail("not-found", "envelope-unknown", "$request.deliveryId");
-        return located.event.data.envelope;
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
+async function loadEnvelope(context, deliveryId) {
+    const located = await context.events.preparedDelivery(deliveryId);
+    if (located === null)
+        fail("not-found", "envelope-unknown", "$request.deliveryId");
+    return located.event.data.envelope;
 }
 /**
  * 重新武装不重渲染 prompt，窗口手里只有第一代的围栏摘要。重新武装只跟在一次可证明
  * 从未到达会话的发送之后，所以同一 deliveryId 更早一代记录过的围栏同样认作本投递。
  */
-async function assertEarlierGenerationFence(repository, input, signal) {
-    try {
-        const outcomes = await repository.findDeliveryOutcomeRecordedEvents(input.deliveryId, signalOptions(signal));
-        const known = outcomes.some((entry) => entry.event.data.outcome.fence.claimDigest === input.claimDigest);
-        if (known)
-            return;
-    }
-    catch (error) {
-        mapRepositoryError(error);
+async function assertEarlierGenerationFence(context, input) {
+    const outcomes = await context.events.deliveryOutcomes(input.deliveryId);
+    if (outcomes.some((entry) => entry.event.data.outcome.fence.claimDigest === input.claimDigest)) {
+        return;
     }
     fail("precondition-failed", "fence-mismatch", "$request.claimDigest");
 }
-async function loadTaskPackage(repository, taskPackageId, signal) {
-    try {
-        const located = await repository.findTargetTaskPlannedEvent(taskPackageId, signalOptions(signal));
-        if (located === null)
-            fail("precondition-failed", "task-package-missing", "$request.deliveryId");
-        return located.event.data.taskPackage;
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
+async function loadTaskPackage(context, taskPackageId) {
+    const located = await context.events.plannedTask(taskPackageId);
+    if (located === null)
+        fail("precondition-failed", "task-package-missing", "$request.deliveryId");
+    return located.event.data.taskPackage;
 }
 /**
  * 定位符只在同 Demand 的受管证据记录内解析，逐条核 sha256（§13.87 D3）。拒绝点名报告里第一条
@@ -508,7 +286,7 @@ async function resolveEvidenceReference(context, reference, recorded) {
     try {
         const ref = parsePortableResourcePath(reference.ref, "$ref");
         const { digest } = reference;
-        const signal = signalOptions(context.options.signal);
+        const signal = signalOptions(context.execution.signal);
         const facts = await readEvidenceMember(context.authority.demandRoot, plan, signal);
         if (facts.digest !== digest)
             return "evidence-digest-mismatch";
@@ -664,7 +442,7 @@ function reportedCommitsOf(result) {
 /** 一个对象号在仓库里是不是提交；拿不到结论（Git 不可用、仓库的根不在配置记录的位置）返回 null。 */
 async function reportedCommitKind(context, repositoryId, commitOid) {
     try {
-        return await observeConfiguredRepositoryCommitKind(context.authority.config, { repositoryId, commitOid }, context.options.signal);
+        return await observeConfiguredRepositoryCommitKind(context.authority.config, { repositoryId, commitOid }, context.execution.signal);
     }
     catch (error) {
         if (error instanceof ManagedEvidenceConfiguredSourceRootError)
@@ -700,7 +478,7 @@ async function recordReportedCommitEvidence(context, result) {
     const reported = reportedCommitsOf(result);
     if (reported === null)
         return false;
-    const { clock, signal, writer } = context.options;
+    const { clock, signal, writer } = context.execution;
     let appended = false;
     for (const commitOid of reported.commitOids.slice(0, AUTO_COMMIT_EVIDENCE_MAXIMUM)) {
         try {
@@ -719,16 +497,16 @@ async function recordReportedCommitEvidence(context, result) {
     }
     return appended;
 }
-/** 导入之后又登记了证据：重读当前聚合，让 `next` 与磁盘上的评审快照对得上。 */
-async function withCurrentAggregate(context, outcome) {
-    const repository = new DemandEventSourcingRepository(context.authority.demandRoot);
-    try {
-        const loaded = await repository.load(signalOptions(context.options.signal));
-        return loaded === null ? outcome : { ...outcome, currentAggregate: loaded.aggregate };
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
+/**
+ * 导入落账之后的收尾：上报的提交记成证据；又登记了证据就重读当前聚合，让 `next` 与磁盘上的评审快照对得上
+ * （回执仍是导入那次提交的）；回调许可一经签发（含重放），prompt 就以文件落在 Demand 根下，目标侧助手按
+ * `promptRef` 读取并核对摘要（K6）。
+ */
+async function settleImport(context, outcome, aggregate) {
+    const appended = await recordReportedCommitEvidence(context, outcome.result);
+    const current = appended ? ((await context.events.current()) ?? aggregate) : aggregate;
+    await materializeDeliveryPermitPrompt(context.authority.demandRoot, "callback", outcome.callback.callbackId, outcome.callback.portablePrompt, signalOptions(context.execution.signal));
+    return current;
 }
 /** 落地记录比导入还晚（两个进程的钟不一致）时区间不成立，按读不全处理。 */
 function intervalHolds(from, until) {
@@ -739,23 +517,23 @@ function intervalHolds(from, until) {
  * prompt 归成三类计数。起点取结局事件点名的落地记录——没有落地记录（落地由发送返回或 Agent 的陈述证明）
  * 就报未观察，不假装是零条。观察只是旁证：任何读取问题都落成 `unobserved`，绝不让导入失败；只有取消上抛。
  */
-async function observeTargetSessionPrompts(context, repository, deliveryId, result) {
+async function observeTargetSessionPrompts(context, deliveryId, result) {
     const until = result.report.reportedAt;
-    const signal = signalOptions(context.options.signal);
-    const { workspaceRoot, facade } = context;
+    const signal = signalOptions(context.execution.signal);
+    const { workspaceRoot, host } = context;
     try {
-        const outcomes = await repository.findDeliveryOutcomeRecordedEvents(deliveryId, signal);
+        const outcomes = await context.events.deliveryOutcomes(deliveryId);
         const outcome = outcomes.find((entry) => entry.event.data.outcome.outcomeDigest === result.delivery.outcomeDigest);
         const hookRecordId = outcome?.event.data.outcome.evidence.hookRecordId ?? null;
         if (hookRecordId === null) {
             return unobservedTargetSessionPrompts("landing-record-absent", until);
         }
-        const landing = await readHostHookObservationRecord(workspaceRoot, facade.hostId, hookRecordId, signal);
+        const landing = await readHostHookObservationRecord(workspaceRoot, host.hostId, hookRecordId, signal);
         if (landing === null) {
             return unobservedTargetSessionPrompts("landing-record-unreadable", until);
         }
         const from = landing.record.recordedAt;
-        const inventory = await readHostHookObservations(workspaceRoot, facade.hostId, {
+        const inventory = await readHostHookObservations(workspaceRoot, host.hostId, {
             sessionId: landing.record.sessionId,
             event: "user-prompt-submit",
             since: from,
@@ -764,7 +542,7 @@ async function observeTargetSessionPrompts(context, repository, deliveryId, resu
         if (!inventory.complete || inventory.unreadable > 0 || !intervalHolds(from, until)) {
             return unobservedTargetSessionPrompts("records-unavailable", until);
         }
-        const nudges = await listHelperNudgeRecords(workspaceRoot, facade.hostId, signal.signal);
+        const nudges = await listHelperNudgeRecords(workspaceRoot, host.hostId, signal.signal);
         return classifyTargetSessionPrompts({
             from,
             until,
@@ -775,41 +553,22 @@ async function observeTargetSessionPrompts(context, repository, deliveryId, resu
         });
     }
     catch (error) {
-        if (context.options.signal?.aborted === true)
+        if (context.execution.signal?.aborted === true)
             throw error;
         if (error instanceof OperationAbortedError)
             throw error;
         return unobservedTargetSessionPrompts("records-unavailable", until);
     }
 }
-async function replayImport(context, commandResult) {
-    const stored = commandResult.commit.events[0];
-    if (stored === undefined)
-        fail("precondition-failed", "commit-empty", "$request.idempotencyKey");
-    const event = upcast(stored);
-    if (event.eventType !== "result.target-result-recorded") {
-        fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
-    }
+async function replayImport(context, event) {
     const window = await loadWindow(context, event.data.callback.controllerWindowId);
     if (window.binding.bindingId !== event.data.callback.bindingId) {
         fail("precondition-failed", "binding-changed", "$request.idempotencyKey");
     }
     await releaseFence(context, event.data.result.assignment.windowId, event.data.result.delivery.fence);
-    return Object.freeze({
-        commandResult: Object.freeze({ ...commandResult, disposition: "idempotent" }),
-        result: event.data.result,
-        callback: event.data.callback,
-        window,
-    });
+    return Object.freeze({ result: event.data.result, callback: event.data.callback, window });
 }
-async function executeImport(context, input, binding) {
-    const { authority, options } = context;
-    const repository = new DemandEventSourcingRepository(authority.demandRoot);
-    const bound = await boundCommit(repository, binding, options.signal);
-    if (bound !== null) {
-        return replayImport(context, { commit: bound, aggregate: authority.loaded.aggregate });
-    }
-    const appendBinding = appendBindingAt(context, binding, input.observedStreamRevision);
+async function decideImport(context, input, binding) {
     const target = deliveryTargetOf(context, input.deliveryId);
     if (input.supersedes === undefined) {
         if (!IMPORTABLE_PHASES.includes(target.phase)) {
@@ -821,28 +580,28 @@ async function executeImport(context, input, binding) {
         if (blockers.length > 0)
             rejectWith(blockers, "$request.supersedes");
     }
-    if (target.currentDelivery.hostId !== context.facade.hostId) {
+    if (target.currentDelivery.hostId !== context.host.hostId) {
         fail("precondition-failed", "delivery-host", "$request.deliveryId");
     }
     if (target.currentDelivery.fence.claimDigest !== input.claimDigest) {
-        await assertEarlierGenerationFence(repository, input, options.signal);
+        await assertEarlierGenerationFence(context, input);
     }
     const privacyRules = derivePrivacyRules(reportTexts(input.report.content));
     if (privacyRules.length > 0) {
         rejectWith(privacyRules.map((rule) => `privacy:${rule}`), "$request.report");
     }
-    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
+    const envelope = await loadEnvelope(context, input.deliveryId);
     if (envelope.workType !== input.report.workType) {
         fail("precondition-failed", "work-type", "$request.report.workType");
     }
-    const taskPackage = await loadTaskPackage(repository, envelope.target.taskPackageId, options.signal);
+    const taskPackage = await loadTaskPackage(context, envelope.target.taskPackageId);
     const evidenceResolution = await resolveEvidence(context, input.report.content);
-    const result = buildResult(input, target, envelope, taskPackage, options);
+    const result = buildResult(input, target, envelope, taskPackage, context.execution);
     assertWorktreeBranch(context, result);
     await assertReportedCommitsKnown(context, result);
-    const now = nowFrom(options);
-    const issued = await issueCallback(context, result, taskPackage, appendBinding.expectedStreamRevision + 1, now);
-    const sessionPrompts = await observeTargetSessionPrompts(context, repository, envelope.deliveryId, result);
+    const now = nowFrom(context.execution);
+    const issued = await issueCallback(context, result, taskPackage, binding.expectedStreamRevision + 1, now);
+    const sessionPrompts = await observeTargetSessionPrompts(context, envelope.deliveryId, result);
     const command = parseDemandEventSourcingCommand({
         commandType: "result.record-target-result",
         commandVersion: 1,
@@ -851,37 +610,25 @@ async function executeImport(context, input, binding) {
         evidenceResolution,
         sessionPrompts,
     });
-    const commandResult = await appendCommand(repository, command, appendBinding, options);
-    if (commandResult.disposition === "idempotent")
-        return replayImport(context, commandResult);
-    await releaseFence(context, envelope.route.windowId, result.delivery.fence);
-    return Object.freeze({
-        commandResult,
-        result,
-        callback: issued.callback,
-        window: issued.window,
-    });
+    return {
+        command,
+        pending: { result, callback: issued.callback, window: issued.window, envelope },
+    };
 }
-function importResult(envelope, outcome, nextProjection) {
-    const { callback, window } = outcome;
-    return admitTargetResultImportResult({
-        kind: "WakeflowTargetResultImportResult",
-        schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
-        status: outcome.commandResult.disposition,
-        demandId: envelope.demandId,
-        result: outcome.result,
+function importBody({ result, callback, window }) {
+    return {
+        result,
         callback: {
             callbackId: callback.callbackId,
             permit: {
                 prompt: callback.portablePrompt,
-                promptRef: deliveryPermitPromptRef(outcome.commandResult.aggregate.demandId, "callback", callback.callbackId),
+                promptRef: deliveryPermitPromptRef(result.demandId, "callback", callback.callbackId),
                 promptDigest: callback.promptDigest,
                 hostAction: {
                     effect: "send-prompt-to-window",
                     hostId: window.binding.hostId,
                     windowId: window.binding.windowId,
-                    displayTitle: window.displayTitle,
+                    displayTitle: window.intent.displayTitle,
                     bindingId: callback.bindingId,
                     handleDigest: window.handleDigest,
                     transport: window.transport,
@@ -891,44 +638,23 @@ function importResult(envelope, outcome, nextProjection) {
                 issuedAt: callback.issuedAt,
             },
         },
-        ...receipts(outcome.commandResult),
-        next: nextProjection,
-    });
+    };
 }
-/** 执行一次 `wakeflow_import_target_result`。 */
-export async function executeTargetResultImportRequest(facade, value, options = {}) {
-    return runAppendCommand({
-        tool: WAKEFLOW_TARGET_RESULT_IMPORT_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseTargetResultImportRequest(raw);
-            return Object.freeze({
-                envelope: Object.freeze({
-                    root: request.root,
-                    demandId: request.demandId,
-                    idempotencyKey: request.idempotencyKey,
-                    expectedStreamRevision: request.expectedStreamRevision ?? UNOBSERVED_STREAM_REVISION,
-                }),
-                input: Object.freeze({
-                    deliveryId: request.deliveryId,
-                    claimDigest: request.claimDigest,
-                    report: request.report,
-                    ...(request.supersedes === undefined ? {} : { supersedes: request.supersedes }),
-                    observedStreamRevision: request.expectedStreamRevision ?? null,
-                }),
-            });
-        },
-        open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope.demandId, facade, options, "append"),
-        close: closeContext,
-        privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-        execute: (context, input, binding) => afterMutationRefresh(context.workspaceRoot, context.options.signal, async () => {
-            const outcome = await executeImport(context, input, binding);
-            const appended = await recordReportedCommitEvidence(context, outcome.result);
-            return materializedCallbackPermit(context, appended ? await withCurrentAggregate(context, outcome) : outcome);
-        }),
-        next,
-        result: importResult,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_import_target_result` 的规格；登记在本切片的 `tool.ts`。 */
+export const IMPORT_TARGET_RESULT_SPEC = {
+    kind: "WakeflowTargetResultImportResult",
+    schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
+    eventTypes: ["result.target-result-recorded"],
+    input: (request) => request,
+    decide: decideImport,
+    committed: async (context, { result, callback, window, envelope }) => {
+        await releaseFence(context, envelope.route.windowId, result.delivery.fence);
+        return Object.freeze({ result, callback, window });
+    },
+    replay: (context, _input, _commit, event) => replayImport(context, event),
+    settle: settleImport,
+    body: importBody,
+};
 function targetPhaseLabel(target) {
     return target.status === "reported" ? "reported" : target.phase;
 }
@@ -1114,7 +840,7 @@ const REPORTED_COMMIT_VIEW_PATHS_MAXIMUM = 50;
 /** 一条提交类证据登记的提交与观察；清单读不出来（非取消）当作没有这条。 */
 async function recordedCommitSource(context, evidenceId, repositoryId) {
     try {
-        const { manifest } = await loadManagedEvidenceRecord(context.authority.demandRoot, evidenceId, signalOptions(context.options.signal));
+        const { manifest } = await loadManagedEvidenceRecord(context.authority.demandRoot, evidenceId, signalOptions(context.execution.signal));
         const { source } = manifest;
         if (source.kind !== "commit" || source.repositoryId !== repositoryId)
             return null;
@@ -1176,9 +902,9 @@ function sessionPromptsOf(history, targetResultId) {
     const source = history.targetResults.find((entry) => entry.result.targetResultId === targetResultId);
     return source?.sessionPrompts ?? null;
 }
+/** 组装评审投影；结果准入由登记它的读外壳做（`tool.ts`）。 */
 async function inspectReview(context, request) {
-    const repository = new DemandEventSourcingRepository(context.authority.demandRoot);
-    const history = await loadHistory(repository, context.options.signal);
+    const history = await context.events.history();
     const snapshot = buildDemandResultReviewSnapshotFromHistory(history);
     if (snapshot.demand.lifecycle !== "active") {
         fail("precondition-failed", `lifecycle-${snapshot.demand.lifecycle}`, "$request.demandId");
@@ -1207,7 +933,7 @@ async function inspectReview(context, request) {
         callbackId: callback.callbackId,
         landingRecords: evidence.callbackRecords,
         acknowledged: unit.currentDecision !== null,
-        now: nowFrom(context.options),
+        now: nowFrom(context.execution),
         silenceMilliseconds: TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
     });
     const testView = testUnitView(history, unit, evidence.targetCompletion);
@@ -1216,10 +942,10 @@ async function inspectReview(context, request) {
     const sessionPrompts = sessionPromptsOf(history, unit.target.targetResult.targetResultId);
     // K5：Controller 规划时自己写过任务包，复审时常常只需要锚点；summary 把整个包换成身份、目标与锚点。
     const detail = request.detail ?? "full";
-    return admitTargetResultReviewInspectionResult({
+    return {
         kind: "WakeflowTargetResultReviewInspectionResult",
         schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
+        tool: INSPECT_TARGET_RESULT_REVIEW_CONTRACT.name,
         status: "current",
         detail,
         demand: snapshot.demand,
@@ -1274,7 +1000,7 @@ async function inspectReview(context, request) {
             testSteps: testView === null ? null : testView.steps,
             attemptScope: testView === null ? null : testView.attemptScope,
         },
-    });
+    };
 }
 /** summary 档的任务包：身份、目标、锚点（id 与 claim）与测试合同的步骤 id；复审所需的引用都在，正文不重发。 */
 function summarizeReviewTaskPackage(taskPackage) {
@@ -1289,23 +1015,15 @@ function summarizeReviewTaskPackage(taskPackage) {
             : null,
     });
 }
-/** 执行一次 `wakeflow_inspect_target_result_review`。 */
-export async function executeTargetResultReviewInspectionRequest(facade, value, options = {}) {
-    return runCommandShell({
-        scope: () => "read",
-        tool: WAKEFLOW_TARGET_RESULT_REVIEW_INSPECTION_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseTargetResultReviewInspectionRequest(raw);
-            return { envelope: { root: request.root, demandId: request.demandId }, input: request };
-        },
-        open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope.demandId, facade, options, "read"),
-        close: closeContext,
-        privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-    }, value, () => undefined, (context, binding) => inspectReview(context, binding.input), commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_inspect_target_result_review` 的读规格；登记在本切片的 `tool.ts`。 */
+export const INSPECT_TARGET_RESULT_REVIEW_SPEC = {
+    open: openInspectionContext,
+    close: (context) => closeDemandToolAuthority(context.authority),
+    privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
+    body: inspectReview,
+};
 async function loadDecisionSources(context, request, workType) {
-    const repository = new DemandEventSourcingRepository(context.authority.demandRoot);
-    const history = await loadHistory(repository, context.options.signal);
+    const history = await context.events.history();
     // ADR-0029 决定 3：决定只凭评审单元摘要把关。整条 Demand 的快照摘要随任何一次追加而变（记一条证据、
     // 别的目标的进展），不再要求它与检查时相同；其余条件都按落账这一刻的状态重新算。
     const snapshot = buildDemandResultReviewSnapshotFromHistory(history);
@@ -1329,13 +1047,7 @@ async function loadDecisionSources(context, request, workType) {
     if (resumptionBlockers.length > 0)
         rejectWith(resumptionBlockers, "$request.resumption");
     const evidence = await loadReviewEvidence(context, unit);
-    return Object.freeze({
-        repository,
-        history,
-        unit,
-        evidence,
-        snapshotDigest: snapshot.snapshotDigest,
-    });
+    return Object.freeze({ history, unit, evidence, snapshotDigest: snapshot.snapshotDigest });
 }
 function resumptionSource(unit) {
     return Object.freeze({
@@ -1373,62 +1085,47 @@ function assertControllerAuthority(context, sources) {
         fail("precondition-failed", "controller-authority", "$request.demandId");
     }
 }
-function attachedEvents(commandResult) {
+function decisionOutcome(decision, commit) {
     let escalationEventId = null;
     let productDefectRemediationId = null;
-    for (const stored of commandResult.commit.events.slice(1)) {
-        const event = upcast(stored);
+    for (const stored of commit.events.slice(1)) {
+        const event = upcastDemandEventSourcingStoredEvent(stored);
         if (event.eventType === "lifecycle.demand-escalated")
             escalationEventId = event.eventId;
         if (event.eventType === "review.product-defect-remediation-authorized") {
             productDefectRemediationId = event.data.authorization.productDefectRemediationId;
         }
     }
-    return { escalationEventId, productDefectRemediationId };
-}
-function replayDecision(commandResult, kind) {
-    const stored = commandResult.commit.events[0];
-    if (stored === undefined)
-        fail("precondition-failed", "commit-empty", "$request.idempotencyKey");
-    const event = upcast(stored);
-    if (event.eventType !== "review.target-result-decided" || event.data.decision.kind !== kind) {
-        fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
-    }
     return Object.freeze({
-        commandResult: Object.freeze({ ...commandResult, disposition: "idempotent" }),
-        decision: event.data.decision,
-        targetTaskId: event.data.decision.targetTaskId,
+        decision,
+        attached: Object.freeze({ escalationEventId, productDefectRemediationId }),
     });
 }
-function decisionReceiptBody(outcome) {
-    const decision = outcome.decision;
+/** 重放一份决定：提交以决定事件开头由外壳核对过，决定的种类还要是这个工具的。 */
+function replayDecision(commit, event, kind) {
+    if (event.data.decision.kind !== kind) {
+        fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
+    }
+    return decisionOutcome(event.data.decision, commit);
+}
+function decisionReceipt(decision) {
     return {
-        decision: {
-            targetReviewDecisionId: decision.targetReviewDecisionId,
-            decisionDigest: decision.decisionDigest,
-            decision: decision.decision,
-            decidedAt: decision.decidedAt,
-            callbackLanding: decision.callbackLanding === null ? "unlanded" : "landed",
-            targetCompletion: decision.targetCompletion === null ? "pending" : "confirmed",
-        },
-        ...receipts(outcome.commandResult),
+        targetReviewDecisionId: decision.targetReviewDecisionId,
+        decisionDigest: decision.decisionDigest,
+        decision: decision.decision,
+        decidedAt: decision.decidedAt,
+        callbackLanding: decision.callbackLanding === null ? "unlanded" : "landed",
+        targetCompletion: decision.targetCompletion === null ? "pending" : "confirmed",
     };
 }
-function aggregateTargetOf(outcome) {
-    const target = outcome.commandResult.aggregate.state.targetTasks.find((entry) => entry.targetTaskId === outcome.targetTaskId);
+function aggregateTargetOf(aggregate, targetTaskId) {
+    const target = aggregate.state.targetTasks.find((entry) => entry.targetTaskId === targetTaskId);
     if (target === undefined)
         fail("unexpected", "target-missing", "$result");
     return target;
 }
-async function executeImplementationDecision(context, input, binding) {
-    const { authority, options } = context;
-    const { request } = input;
-    const repository = new DemandEventSourcingRepository(authority.demandRoot);
-    const bound = await boundCommit(repository, binding, options.signal);
-    if (bound !== null) {
-        return replayDecision({ commit: bound, aggregate: authority.loaded.aggregate }, "WakeflowControllerImplementationReviewDecision");
-    }
-    const appendBinding = appendBindingAt(context, binding, request.expectedStreamRevision ?? null);
+// ---- implementation decision ------------------------------------------------------
+async function decideImplementation(context, request) {
     const sources = await loadDecisionSources(context, request, "implementation");
     assertControllerAuthority(context, sources);
     // 记录时未给绑定就是 null（缺失）；undefined 只留给允许集推导（§13.121 D7）。
@@ -1463,7 +1160,7 @@ async function executeImplementationDecision(context, input, binding) {
                 }
                 : null,
             anchorEvidence: request.anchorEvidence ?? null,
-        }, decisionOptions(options));
+        }, decisionOptions(context.execution));
     }
     catch (error) {
         failDecision(error, IMPLEMENTATION_DECISION_MEMBERS);
@@ -1473,63 +1170,40 @@ async function executeImplementationDecision(context, input, binding) {
         commandVersion: 1,
         decision,
     });
-    const commandResult = await appendCommand(repository, command, appendBinding, options);
-    if (commandResult.disposition === "idempotent") {
-        return replayDecision(commandResult, "WakeflowControllerImplementationReviewDecision");
-    }
-    return Object.freeze({ commandResult, decision, targetTaskId: decision.targetTaskId });
+    return { command, pending: decision };
 }
-function implementationDecisionResult(envelope, outcome, nextProjection) {
+function implementationDecisionBody(outcome, aggregate) {
     const decision = outcome.decision;
     if (decision.kind !== "WakeflowControllerImplementationReviewDecision") {
         fail("unexpected", "decision-kind", "$result");
     }
-    const target = aggregateTargetOf(outcome);
+    const target = aggregateTargetOf(aggregate, decision.targetTaskId);
     if (target.workType === "test")
         fail("unexpected", "target-kind", "$result");
     // 相位取自记录下的决定本身，重放时目标可能已前进（如返工投递已准备），当前相位不可用；
     // reworkCount 反映当前聚合状态。
-    const phase = implementationPhaseForDecision(decision.decision);
-    return admitImplementationReviewDecisionResult({
-        kind: "WakeflowImplementationReviewDecisionResult",
-        schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-        status: outcome.commandResult.disposition,
-        demandId: envelope.demandId,
-        ...decisionReceiptBody(outcome),
+    return {
+        decision: decisionReceipt(decision),
         target: {
             targetTaskId: target.targetTaskId,
-            phase,
+            phase: implementationPhaseForDecision(decision.decision),
             reworkCount: target.reworkCount ?? 0,
         },
-        attached: { escalationEventId: attachedEvents(outcome.commandResult).escalationEventId },
-        next: nextProjection,
-    });
+        attached: { escalationEventId: outcome.attached.escalationEventId },
+    };
 }
-/** 执行一次 `wakeflow_record_implementation_review_decision`。 */
-export async function executeImplementationReviewDecisionRequest(facade, value, options = {}) {
-    return runAppendCommand({
-        tool: WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseImplementationReviewDecisionRequest(raw);
-            return Object.freeze({
-                envelope: Object.freeze({
-                    root: request.root,
-                    demandId: request.demandId,
-                    idempotencyKey: request.idempotencyKey,
-                    expectedStreamRevision: request.expectedStreamRevision ?? UNOBSERVED_STREAM_REVISION,
-                }),
-                input: Object.freeze({ request }),
-            });
-        },
-        open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope.demandId, facade, options, "append"),
-        close: closeContext,
-        privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-        execute: (context, input, binding) => afterMutationRefresh(context.workspaceRoot, context.options.signal, () => executeImplementationDecision(context, input, binding)),
-        next,
-        result: implementationDecisionResult,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_record_implementation_review_decision` 的规格；登记在本切片的 `tool.ts`。 */
+export const IMPLEMENTATION_REVIEW_DECISION_SPEC = {
+    kind: "WakeflowImplementationReviewDecisionResult",
+    schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
+    eventTypes: ["review.target-result-decided"],
+    input: (request) => request,
+    decide: decideImplementation,
+    committed: async (_context, decision, commit) => decisionOutcome(decision, commit),
+    replay: async (_context, _request, commit, event) => replayDecision(commit, event, "WakeflowControllerImplementationReviewDecision"),
+    body: implementationDecisionBody,
+};
+// ---- test decision ------------------------------------------------------------------
 function stepIdTuple(values) {
     if (values === undefined)
         return null;
@@ -1575,15 +1249,7 @@ function remediationAuthorization(sources, decision, options) {
         failRecord(error, "$request.targetResultId");
     }
 }
-async function executeTestDecision(context, input, binding) {
-    const { authority, options } = context;
-    const { request } = input;
-    const repository = new DemandEventSourcingRepository(authority.demandRoot);
-    const bound = await boundCommit(repository, binding, options.signal);
-    if (bound !== null) {
-        return replayDecision({ commit: bound, aggregate: authority.loaded.aggregate }, "WakeflowControllerTestReviewDecision");
-    }
-    const appendBinding = appendBindingAt(context, binding, request.expectedStreamRevision ?? null);
+async function decideTest(context, request) {
     const sources = await loadDecisionSources(context, request, "test");
     assertControllerAuthority(context, sources);
     const testView = testUnitView(sources.history, sources.unit, sources.evidence.targetCompletion);
@@ -1624,72 +1290,48 @@ async function executeTestDecision(context, input, binding) {
                     observedAt: sources.evidence.targetCompletion.observedAt,
                 }
                 : null,
-        }, decisionOptions(options));
+        }, decisionOptions(context.execution));
     }
     catch (error) {
         failDecision(error, TEST_DECISION_MEMBERS);
     }
-    const authorization = remediationAuthorization(sources, decision, options);
+    const authorization = remediationAuthorization(sources, decision, context.execution);
     const command = parseDemandEventSourcingCommand({
         commandType: "review.decide-target-result",
         commandVersion: 1,
         decision,
         ...(authorization === undefined ? {} : { authorization }),
     });
-    const commandResult = await appendCommand(repository, command, appendBinding, options);
-    if (commandResult.disposition === "idempotent") {
-        return replayDecision(commandResult, "WakeflowControllerTestReviewDecision");
-    }
-    return Object.freeze({ commandResult, decision, targetTaskId: decision.targetTaskId });
+    return { command, pending: decision };
 }
-function testDecisionResult(envelope, outcome, nextProjection) {
+function testDecisionBody(outcome, aggregate) {
     const decision = outcome.decision;
     if (decision.kind !== "WakeflowControllerTestReviewDecision") {
         fail("unexpected", "decision-kind", "$result");
     }
-    const target = aggregateTargetOf(outcome);
+    const target = aggregateTargetOf(aggregate, decision.targetTaskId);
     if (target.workType !== "test" || !("testAttempts" in target)) {
         fail("unexpected", "target-kind", "$result");
     }
     // 相位取自记录下的决定本身（重放时目标可能已进入下一次尝试）；attemptCount 反映当前聚合状态。
-    const phase = testPhaseForDecision(decision.decision, decision.escalation?.classification ?? null);
-    return admitTestReviewDecisionResult({
-        kind: "WakeflowTestReviewDecisionResult",
-        schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-        status: outcome.commandResult.disposition,
-        demandId: envelope.demandId,
-        ...decisionReceiptBody(outcome),
+    return {
+        decision: decisionReceipt(decision),
         target: {
             targetTaskId: target.targetTaskId,
-            phase,
+            phase: testPhaseForDecision(decision.decision, decision.escalation?.classification ?? null),
             attemptCount: target.testAttempts.length,
         },
-        attached: attachedEvents(outcome.commandResult),
-        next: nextProjection,
-    });
+        attached: outcome.attached,
+    };
 }
-/** 执行一次 `wakeflow_record_test_review_decision`。 */
-export async function executeTestReviewDecisionRequest(facade, value, options = {}) {
-    return runAppendCommand({
-        tool: WAKEFLOW_TEST_REVIEW_DECISION_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseTestReviewDecisionRequest(raw);
-            return Object.freeze({
-                envelope: Object.freeze({
-                    root: request.root,
-                    demandId: request.demandId,
-                    idempotencyKey: request.idempotencyKey,
-                    expectedStreamRevision: request.expectedStreamRevision ?? UNOBSERVED_STREAM_REVISION,
-                }),
-                input: Object.freeze({ request }),
-            });
-        },
-        open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope.demandId, facade, options, "append"),
-        close: closeContext,
-        privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-        execute: (context, input, binding) => afterMutationRefresh(context.workspaceRoot, context.options.signal, () => executeTestDecision(context, input, binding)),
-        next,
-        result: testDecisionResult,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_record_test_review_decision` 的规格；登记在本切片的 `tool.ts`。 */
+export const TEST_REVIEW_DECISION_SPEC = {
+    kind: "WakeflowTestReviewDecisionResult",
+    schemaVersion: WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION,
+    eventTypes: ["review.target-result-decided"],
+    input: (request) => request,
+    decide: decideTest,
+    committed: async (_context, decision, commit) => decisionOutcome(decision, commit),
+    replay: async (_context, _request, commit, event) => replayDecision(commit, event, "WakeflowControllerTestReviewDecision"),
+    body: testDecisionBody,
+};

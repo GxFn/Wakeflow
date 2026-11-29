@@ -1,41 +1,14 @@
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
-import { JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
+import { parseJsonValue } from "../foundation/data/json-value.js";
 import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
 import { currentUserHomeDirectory } from "../foundation/node/user-home-directory.js";
 import { fail, toWakeflowError } from "./error.js";
 import { withWorkspaceOperationScope } from "./workspace-operation-scope.js";
 import { assertWithinByteLimit } from "./limits.js";
+import { parsePublicRequestJson } from "./public-request.js";
 import { assertPublicJson, assertRequestFreeOfPrivateText, createRedactionBoundary, } from "./redaction.js";
 function rootOpenOptions(options) {
     return options.durability === undefined ? undefined : { durability: options.durability };
-}
-/**
- * 切片把自己的执行选项收窄成调用形状接受的形状。
- *
- * 切片的执行选项还带 `clock`、`signal` 等与内核无关的注入值；这里只取出持久化级别，
- * 缺省就什么都不传，使外壳与生产组合根看到的是同一个"未指定"。
- */
-export function commandShellExecutionOptions(durability, signal) {
-    return Object.freeze({
-        ...(durability === undefined ? {} : { durability }),
-        ...(signal === undefined ? {} : { signal }),
-    });
-}
-/**
- * 公共请求唯一的被动 JSON 解析（R13）：失败即 `invalid-request/not-json`，路径指到第一个不是 JSON 的成员。
- * 外壳对每个请求调用它一次；不经外壳的入口（快速 Demand 的 executor）在自己的入口调用同一个函数，
- * 切片合同的请求解析只接 `JsonValue`，从不再解析一遍。
- */
-export function parsePublicRequestJson(value) {
-    try {
-        return parseJsonValue(value, "$request");
-    }
-    catch (error) {
-        if (error instanceof JsonValueError) {
-            fail("invalid-request", "not-json", error.path, { cause: error });
-        }
-        throw error;
-    }
 }
 function payloadWithoutRoot(json) {
     if (json === null || typeof json !== "object" || Array.isArray(json)) {
@@ -46,16 +19,22 @@ function payloadWithoutRoot(json) {
 /**
  * 执行一个公共命令：`admit` 在打开上下文之前做形状特有的纯校验，`body` 在上下文里
  * 执行并返回组装好的公共结果。任何异常都收敛为 `WakeflowError`。
+ *
+ * "这次调用会不会写"只在这里判断一次（裁定 X1）：请求准入之后，`scope` 不是 `read` 就先过
+ * `execution.beforeMutation`，然后才打开工作区根。
  */
-export async function runCommandShell(spec, value, admit, body, options = {}) {
+export async function runCommandShell(spec, value, admit, body, execution = {}) {
     const json = parsePublicRequestJson(value);
     assertWithinByteLimit(json, "publicRequestBytes", "$request");
     const { envelope, input } = spec.parseRequest(json);
     const payload = payloadWithoutRoot(json);
     const requestDigest = computeCanonicalJsonSha256Digest(payload);
+    const mode = spec.scope({ envelope, input });
+    if (mode !== "read")
+        execution.beforeMutation?.();
     let workspaceRoot;
     try {
-        workspaceRoot = await RootedDirectory.open(envelope.root, "$request.root", rootOpenOptions(options));
+        workspaceRoot = await RootedDirectory.open(envelope.root, "$request.root", rootOpenOptions(execution));
     }
     catch (error) {
         if (error instanceof RootedDirectoryError) {
@@ -93,7 +72,7 @@ export async function runCommandShell(spec, value, admit, body, options = {}) {
                 }
                 const assembled = await body(context, binding, boundary);
                 // 这道结果检查只有外壳做得了：边界里的工作区实路径、ledger 根与宿主句柄只在上下文里；快速
-                // Demand 与续接一步的内部调用、直接调用 executor 的工具也都不经 MCP 入口。入口那道进程边界
+                // Demand 与续接一步的内部调用、测试里直接调用的工具也都不经 MCP 入口。入口那道进程边界
                 // 另管不经外壳的组合结果，两道互不替代。`Result` 是切片的类型，扫描与度量要 JSON 值，所以先解析。
                 const assembledJson = parseJsonValue(assembled, "$result");
                 assertPublicJson(assembledJson, boundary, "$result");
@@ -116,11 +95,10 @@ export async function runCommandShell(spec, value, admit, body, options = {}) {
             if (bodyFailure !== undefined)
                 throw bodyFailure;
         };
-        const mode = spec.scope(binding);
         if (mode === "read" || mode === "maintenance")
             await execute();
         else
-            await withWorkspaceOperationScope(workspaceRoot, mode, execute, options.signal === undefined ? {} : { signal: options.signal });
+            await withWorkspaceOperationScope(workspaceRoot, mode, execute, execution.signal === undefined ? {} : { signal: execution.signal });
     }
     catch (error) {
         failure = toWakeflowError(error, "$request");

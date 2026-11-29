@@ -1,7 +1,8 @@
 import { readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { openWakeflowLedgerRoot } from "../../configuration/wakeflow-workspace-authority.js";
 import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { settleStagesOfDeadWriters } from "../../kernel/workspace-locks.js";
 import { assertDemandOperationConfigCurrent, closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, openDemandOperationAuthorityContext, openDemandOperationRoot, } from "../demand/demand-operation-authority-context.js";
@@ -166,9 +167,8 @@ async function openRecoveryRoots(workspaceRoot, demandId, signal) {
     let ledgerRoot;
     let demandRoot;
     try {
-        ledgerRoot = await RootedDirectory.open(config.ledgerRoot, "$ledgerRoot");
-        if (ledgerRoot.absolutePath !== config.ledgerRoot)
-            fail("config", "$ledgerRoot");
+        // 与 Demand 操作上下文同一个打开法；它的拒绝已是公开回答，下面的翻译认不出它，原样上行。
+        ledgerRoot = await openWakeflowLedgerRoot(workspaceRoot, config);
         demandRoot = await openDemandOperationRoot(workspaceRoot, demandId);
         return Object.freeze({ config, demandRoot, ledgerRoot });
     }
@@ -189,14 +189,9 @@ async function openRecoveryRoots(workspaceRoot, demandId, signal) {
                 // 首个根关系错误优先。
             }
         }
-        if (error instanceof ManagedEvidencePublicationApplicationServiceError) {
-            throw error;
-        }
         if (error instanceof DemandOperationAuthorityContextError) {
             mapContextError(error);
         }
-        if (error instanceof RootedDirectoryError)
-            fail("demand", "$demandRoot", error);
         throw error;
     }
 }

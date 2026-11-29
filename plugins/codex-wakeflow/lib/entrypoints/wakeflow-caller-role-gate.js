@@ -106,7 +106,7 @@ export function createWakeflowCallerRoleGate(options) {
         const role = await callerRole(root, signal);
         if (role === null || role === "controller")
             return;
-        if (WAKEFLOW_ROLE_TOOL_ACCESS[role].includes(toolName))
+        if (WAKEFLOW_ROLE_TOOL_ACCESS[role].some((tool) => tool === toolName))
             return;
         fail("precondition-failed", "tool-not-for-role", "$caller", {
             details: { role, tool: toolName },

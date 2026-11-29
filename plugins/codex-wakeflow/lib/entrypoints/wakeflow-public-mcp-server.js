@@ -1,29 +1,67 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { WAKEFLOW_STATUS_PUBLIC_TOOL_NAME } from "../capabilities/observation/contract.js";
-import { wakeflowRoleToolAccess } from "../contracts/vocabulary/wakeflow-role-tool-access.js";
-import { WAKEFLOW_PUBLIC_TOOL_CATALOG } from "./wakeflow-public-mcp-catalog.js";
-import { registerWakeflowPublicMcpCatalog, } from "./wakeflow-public-mcp-tool.js";
+import { STATUS_TOOL } from "../capabilities/observation/tool.js";
+import { wakeflowRoleToolAccess, } from "../contracts/vocabulary/wakeflow-role-tool-access.js";
+import { resolveWakeflowHostView, } from "../workspace/host/wakeflow-host.js";
+import { compileWakeflowWindowLaunchIntents } from "../workspace/window-runtime/wakeflow-window-launch-intent.js";
+import { createWakeflowCallerRoleGate, resolveWakeflowListedRole, } from "./wakeflow-caller-role-gate.js";
+import { runWakeflowMcpStdio } from "./wakeflow-mcp-stdio.js";
+import { WAKEFLOW_PUBLIC_TOOLS } from "./wakeflow-public-mcp-catalog.js";
+import { registerWakeflowPublicMcpCatalog } from "./wakeflow-public-mcp-tool.js";
 /**
- * Wakeflow公共MCP的唯一组合根。
+ * Wakeflow公共MCP的唯一服务体：两个宿主的组合根各给一个宿主运行时，其余都在这里。
  *
  * 官方SDK拥有协议和工具调用生命周期；请求准入归 Wakeflow 自己（SDK 校验器放行，见
- * `wakeflow-public-mcp-tool.ts`）。目录由登记表生成，宿主组合根只提供固定的 executor 集合。
+ * `wakeflow-public-mcp-tool.ts`）。目录就是切片登记的工具，每次调用拿到同一个宿主运行时。
  * 本文件不保存动态registry、不选择下一业务步骤，也不执行宿主效果。
  */
-export function createWakeflowPublicMcpServer(options) {
+/**
+ * 这份配置里每个窗口的角色与执行根：调用时的角色门与启动时的工具子集认的是同一份。执行根由宿主给出（Codex 的
+ * 窗口都从项目根启动；Claude Code 的产品窗口在各自的执行根，两种窗口传输同一条规则）。
+ */
+function windowExecutionRoots(runtime) {
+    const { current } = runtime;
+    return (model) => compileWakeflowWindowLaunchIntents(model, resolveWakeflowHostView(current, model).resourceProfile).intents.map((intent) => ({
+        role: intent.role,
+        placement: current.executionPlacement(intent),
+    }));
+}
+/**
+ * 创建一个宿主的 MCP server（名字 `wakeflow-<hostId>`）。`listedRole` 是启动时认出的窗口角色（ADR-0029）：
+ * 给了就只发布归属表里它用得到的工具，缺省发布全部。`tools` 是测试接缝：夹具按名字换上替身的运行，生产
+ * 总是全部公共工具。每次调用之前过按窗口角色的门（ADR-0020 决定 3，F1）：服务进程的工作目录是某一种角色的
+ * 窗口的执行根时，归属表之外的工具被拒绝。
+ */
+export function createWakeflowMcpServer(runtime, serverVersion, listedRole = null, tools = WAKEFLOW_PUBLIC_TOOLS) {
     const server = new McpServer({
-        name: options.serverName,
-        version: options.serverVersion,
+        name: `wakeflow-${runtime.current.hostId}`,
+        version: serverVersion,
     }, {
         instructions: [
             "Wakeflow exposes local, closed-world workflow tools and never performs Agent host effects.",
             "For preview/apply capabilities, obtain a preview first and apply only with the exact plan or planDigest that preview returned; use recover only with the exact evidence that tool requires.",
-            `Call ${WAKEFLOW_STATUS_PUBLIC_TOOL_NAME} (with demandId for one Demand's route) to identify the next owner; every mutation result also carries next.`,
+            `Call ${STATUS_TOOL.name} (with demandId for one Demand's route) to identify the next owner; every mutation result also carries next.`,
             "Inspection results and TargetResults are evidence, not mutation authority or Controller acceptance.",
             "Each tool description and Schema defines its exact input, effect, recovery, and disclosure boundary.",
         ].join(" "),
     });
-    const { serverName: _serverName, serverVersion: _serverVersion, beforeMutation, writer, authorizeCall, listedRole, ...executors } = options;
-    registerWakeflowPublicMcpCatalog(server, WAKEFLOW_PUBLIC_TOOL_CATALOG, executors, beforeMutation, writer ?? null, authorizeCall, listedRole === undefined || listedRole === null ? null : wakeflowRoleToolAccess(listedRole));
+    registerWakeflowPublicMcpCatalog(server, tools, runtime, {
+        authorizeCall: createWakeflowCallerRoleGate({
+            cwd: process.cwd(),
+            executionRoots: windowExecutionRoots(runtime),
+        }),
+        listedTools: listedRole === null ? null : wakeflowRoleToolAccess(listedRole),
+    });
     return server;
+}
+/**
+ * 通过官方 stdio transport 运行一个宿主的 MCP server。角色在进程的一生里不变：认一次，每个连接的工具目录都
+ * 按它列（Codex 的窗口执行根都是项目根，所以那里总是 null）。
+ */
+export function runWakeflowMcp(runtime, serverVersion) {
+    const listedRole = resolveWakeflowListedRole({
+        cwd: process.cwd(),
+        env: process.env,
+        executionRoots: windowExecutionRoots(runtime),
+    });
+    return runWakeflowMcpStdio(async () => createWakeflowMcpServer(runtime, serverVersion, await listedRole));
 }

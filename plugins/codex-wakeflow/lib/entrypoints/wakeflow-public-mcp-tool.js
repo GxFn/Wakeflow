@@ -3,19 +3,20 @@ import { fromJsonSchema, } from "@modelcontextprotocol/server";
 import { canonicalizeJson } from "../foundation/data/canonical-json.js";
 import { parseJsonValue } from "../foundation/data/json-value.js";
 import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
-import { fail, toWakeflowError } from "../kernel/error.js";
+import { toWakeflowError } from "../kernel/error.js";
 import { createIncidentId, recordIncident } from "../kernel/incident.js";
 import { assertCanonicalTextWithinLimit } from "../kernel/limits.js";
 import { assertPublicJson, createRedactionBoundary } from "../kernel/redaction.js";
 import { publicToolDefinition } from "../kernel/tool-registry.js";
+import { wakeflowArtifactWriterOf } from "./wakeflow-artifact-identity.js";
 /**
  * Wakeflow Entrypoint / MCP：公共工具的协议边界。
  *
- * 官方 SDK 拥有协议与工具调用生命周期；这里只做三件事：按登记表注册工具、把
- * executor 结果投影为 canonical JSON 并做脱敏与上限检查、把错误收敛为稳定的
- * 错误信封。请求准入不在这里也不在 SDK 里：SDK 原样交出参数，命令外壳做被动 JSON
- * 解析，切片合同跑唯一一次请求 Schema，失败是结构化的 `invalid-request`（R13，
- * 2026-11-27 裁定）。
+ * 官方 SDK 拥有协议与工具调用生命周期；这里只做三件事：把每个登记好的工具注册一次、把它的结果投影为
+ * canonical JSON 并做脱敏与上限检查、把错误收敛为稳定的错误信封。请求准入不在这里也不在 SDK 里：SDK 原样
+ * 交出参数，命令外壳做被动 JSON 解析，工具合同跑唯一一次请求 Schema，失败是结构化的 `invalid-request`
+ * （R13，2026-11-27 裁定）。"这次调用会不会写"也不在这里判断：过期制品守卫随执行选项交给外壳，外壳在请求
+ * 准入之后按工具的范围决定是否调用它（裁定 X1）。
  */
 /** 进程级脱敏边界：用户 home 路径永不进入任何公共结果，与各 owner 的根扫描叠加。 */
 const PROCESS_REDACTION_BOUNDARY = createRedactionBoundary([os.homedir()]);
@@ -123,7 +124,7 @@ async function failedToolResult(tool, error, request) {
  * 文本与structuredContent共享同一Canonical JSON事实，避免两份独立投影漂移；进程脱敏扫的也是这份
  * 事实（规范化本身已经完成 JSON 准入，不再另走一遍）。命令外壳已按工作区边界检查过自己的结果，这里
  * 仍要再查：快速 Demand 与续接一步的组合结果从不整体经过外壳（续接的组合可以超过单个结果的上限），
- * 而这道进程边界与上限是每个 executor 共同的最后一道。
+ * 而这道进程边界与上限是每个工具共同的最后一道。
  */
 function successfulToolResult(value) {
     const text = canonicalizeJson(value, "$result");
@@ -153,51 +154,39 @@ const WAKEFLOW_PASS_THROUGH_VALIDATOR = Object.freeze({
     },
 });
 /**
- * 这次调用会不会写：入口唯一的"是否变更"判断，过期制品门（`beforeMutation`）凭它在角色门之后、任何能力
- * 代码与工作区根之前拒绝。只读工具不写；`mode: "preview"` 与 `operation: "inspect"` 是切片约定的零写形态
- * （切片的 `scope` 在同样的成员上挑锁，`read` 与这里的"不写"一致）。读的是 SDK 交来的参数的顶层成员；
- * 请求随后才被准入，Schema 不认的请求即使在这里判错，也只是多走或少走一次过期检查，不会写任何东西。
- */
-function mayMutate(readOnly, request) {
-    if (readOnly)
-        return false;
-    if (request === null || typeof request !== "object")
-        return true;
-    const inspected = ("mode" in request && request.mode === "preview") ||
-        ("operation" in request && request.operation === "inspect");
-    return !inspected;
-}
-/**
- * 按登记表向一个官方 MCP Server 注册全部公共工具。
+ * 向一个官方 MCP Server 注册给定的公共工具，每个一次，次序即 `tools/list` 的次序。
  *
- * `tools/list` 只公开请求 Schema（ADR-0004）；结果由各 owner 按结果 Schema 校验。
- * 本函数不保存动态 registry、不选择领域 owner，也不解释业务错误。`listedTools` 给了就只登记这些名字的
- * 工具（按角色的工具子集，ADR-0029），null 登记全部。
+ * `tools/list` 只公开请求 Schema（ADR-0004）；结果由各工具按结果 Schema 准入。每次调用先过角色门，再以
+ * 组合根固定的宿主运行时与执行选项跑工具：取消信号、本进程的写者戳（C11，没有 manifest 的构建为 null）与
+ * 过期制品守卫（没有制品身份时不给）。本函数不保存动态 registry、不选择领域 owner，也不解释业务错误。
+ * `listedTools` 给了就只登记这些名字的工具（按角色的工具子集，ADR-0029），null 登记全部。
  */
-export function registerWakeflowPublicMcpCatalog(server, catalog, executors, beforeMutation, writer = null, authorizeCall, listedTools = null) {
-    for (const registration of catalog.tools) {
-        if (listedTools !== null && !listedTools.includes(registration.name))
+export function registerWakeflowPublicMcpCatalog(server, tools, runtime, options) {
+    const { authorizeCall, listedTools } = options;
+    const writer = runtime.artifact === null ? null : wakeflowArtifactWriterOf(runtime.artifact);
+    const guard = runtime.artifact?.assertUnchanged;
+    for (const tool of tools) {
+        if (listedTools !== null && !listedTools.includes(tool.name))
             continue;
-        const execute = executors[registration.executor];
-        if (typeof execute !== "function") {
-            fail("unexpected", "tool-executor-missing", `$executors.${registration.executor}`);
-        }
-        const definition = publicToolDefinition(registration);
+        const definition = publicToolDefinition(tool);
         server.registerTool(definition.name, {
             title: definition.title,
             description: definition.description,
             inputSchema: fromJsonSchema(definition.inputSchema, WAKEFLOW_PASS_THROUGH_VALIDATOR),
             annotations: definition.annotations,
         }, async (request, context) => {
+            const signal = context.mcpReq.signal;
             try {
                 // 按窗口角色的归属表（ADR-0020 决定 3）：认得出调用方角色而工具不归它时，在任何读写之前拒绝。
-                await authorizeCall?.(definition.name, request, context.mcpReq.signal);
-                if (mayMutate(definition.annotations.readOnlyHint === true, request))
-                    beforeMutation?.();
-                return successfulToolResult(await execute(request, Object.freeze({ signal: context.mcpReq.signal, writer })));
+                await authorizeCall?.(tool.name, request, signal);
+                return successfulToolResult(await tool.run(runtime, request, Object.freeze({
+                    signal,
+                    writer,
+                    ...(guard === undefined ? {} : { beforeMutation: guard }),
+                })));
             }
             catch (error) {
-                return await failedToolResult(registration.name, error, request);
+                return await failedToolResult(tool.name, error, request);
             }
         });
     }

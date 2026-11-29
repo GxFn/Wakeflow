@@ -1,7 +1,6 @@
 import { wakeflowWindowLivenessWithoutEvidence, } from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
 import { classifyDesktopSessions, } from "./claude-code-desktop-session-classification.js";
 import { classifyTmuxPanes, } from "./claude-code-tmux-pane-classification.js";
-import { claudeCodeWorkspaceHostTransportTable } from "./wakeflow-workspace-host-resource-profile.js";
 /**
  * Wakeflow Host / Claude Code：两种窗口传输的端口（open-items L6；ADR-0025 D2、D3）。
  *
@@ -131,6 +130,16 @@ function classifyDesktopLiveness(input) {
         presence: status === "absent" ? "absent" : "alive",
     });
 }
+/**
+ * 一条定位记录里的桌面会话 id；记录属于另一种传输时为 null。许可与回调的 hostAction 用它给出接收窗口与
+ * Controller 窗口的桌面会话（open-items X15、X29）。
+ */
+function desktopSessionIdOf(locator) {
+    if (locator.provider !== DESKTOP_PROVIDER)
+        return null;
+    const sessionId = locator.payload.sessionId;
+    return typeof sessionId === "string" ? sessionId : null;
+}
 /** tmux 传输：创建观察必须带 tmux 坐标，不能带桌面会话；同一会话换 pane 可以 relocate。 */
 export const claudeCodeTmuxWindowTransportPort = Object.freeze({
     provider: TMUX_PROVIDER,
@@ -166,6 +175,8 @@ export const claudeCodeTmuxWindowTransportPort = Object.freeze({
         });
     },
     classifyLiveness: classifyTmuxLiveness,
+    // tmux 的定位是 pane 坐标，没有会话 id 可给。
+    sessionIdOf: () => null,
 });
 /**
  * 桌面会话传输：创建观察必须带桌面会话 id，不能带 tmux 坐标；会话发消息即续，没有可换的位置，所以
@@ -200,25 +211,5 @@ export const claudeCodeDesktopWindowTransportPort = Object.freeze({
         });
     },
     classifyLiveness: classifyDesktopLiveness,
+    sessionIdOf: desktopSessionIdOf,
 });
-/**
- * 带端口的传输表：profile 表原样，加上与它同键的两份端口。profile 表是纯数据，对端制品也读它，所以端口
- * 不放进那个模块——只有本宿主的组合根用这一份（对端制品的闭包不得含本宿主的执行模块）。
- */
-export const claudeCodeWindowTransportTable = Object.freeze({
-    ...claudeCodeWorkspaceHostTransportTable,
-    ports: Object.freeze({
-        tmux: claudeCodeTmuxWindowTransportPort,
-        desktop: claudeCodeDesktopWindowTransportPort,
-    }),
-});
-/**
- * 一条定位记录里的桌面会话 id；记录属于另一种传输时为 null。投递的回传段用它给出 Controller 窗口的桌面
- * 会话（open-items X15）。
- */
-export function claudeCodeDesktopSessionIdOf(locator) {
-    if (locator === null || locator.provider !== DESKTOP_PROVIDER)
-        return null;
-    const sessionId = locator.payload.sessionId;
-    return typeof sessionId === "string" ? sessionId : null;
-}

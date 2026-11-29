@@ -29,18 +29,6 @@ export const WAKEFLOW_WORKSPACE_HOST_ATTACHED_DIRECTORY_MODES = Object.freeze([
     "add-dir-flag",
     "prompt-path",
 ]);
-export function wakeflowWorkspaceHostLocatorProvider(profile) {
-    if (!profile.surfaces.windowLocator)
-        return "none";
-    switch (profile.launch.kind) {
-        case "tmux-session":
-            return "tmux";
-        case "desktop-session":
-            return "desktop";
-        default:
-            return "none";
-    }
-}
 /** Host Resource Profile 准入失败的稳定、脱敏错误。 */
 class WakeflowWorkspaceHostResourceProfileError extends ModuleError {
     static code = "wakeflow-workspace-host-resource-profile";

@@ -1,5 +1,5 @@
+import { NO_NEXT, nextAt } from "../../kernel/next-projection.js";
 import { publishWakeflowWindowRuntimeProjectionDocument } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-document.js";
-import { WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME } from "./contract.js";
 /** 让磁盘上的投影文档等于目标文档；已相等则不写。 */
 export async function publishProjectionDocument(root, target, signal) {
     const receipt = await publishWakeflowWindowRuntimeProjectionDocument(root, target, signal);
@@ -15,34 +15,12 @@ export async function publishProjectionDocument(root, target, signal) {
  * （现场 L22：同一局面下这里报 user、status 报 controller）。
  */
 export function deriveEndpointNext(input) {
-    if (!input.registered) {
-        return Object.freeze({
-            frontier: "window-registration",
-            owner: "controller",
-            suggestedTool: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
-            blockers: Object.freeze([]),
-        });
-    }
-    if (input.claimHeld && input.claimExpired) {
-        return Object.freeze({
-            frontier: "work-claim-recovery",
-            owner: "controller",
-            suggestedTool: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
-            blockers: Object.freeze([]),
-        });
-    }
+    if (!input.registered)
+        return nextAt("window-registration");
+    if (input.claimHeld && input.claimExpired)
+        return nextAt("work-claim-recovery");
     if (input.unregisteredWindowIds.length > 0) {
-        return Object.freeze({
-            frontier: "window-registration",
-            owner: "controller",
-            suggestedTool: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_TOOL_NAME,
-            blockers: Object.freeze([...input.unregisteredWindowIds].slice(0, 32)),
-        });
+        return nextAt("window-registration", { blockers: input.unregisteredWindowIds, cap: 32 });
     }
-    return Object.freeze({
-        frontier: null,
-        owner: "none",
-        suggestedTool: null,
-        blockers: Object.freeze([]),
-    });
+    return NO_NEXT;
 }

@@ -4,8 +4,8 @@ import { parseWakeflowWorkspaceHostResourceProfile } from "../../workspace/works
  *
  * 本模块只提供宿主资源表面，不导入定位器、活动观察器、设置写入器、生命周期门面
  * 或任何副作用。助手脚本由 Node.js 调用，Profile 只声明普通文件名。tmux 与桌面两种传输并列
- * 一等（双传输规划原则 1）；配置 `hosts.claude-code.windowTransport` 选其一，缺省 tmux，
- * 共享层经 `selectWakeflowWorkspaceHostResourceProfile` 在门面准入时选出一份。
+ * 一等（双传输规划原则 1）；配置 `hosts.claude-code.windowTransport` 选其一，缺省 tmux。两份 profile 按传输
+ * 键放进宿主的数据值（`claude-code-host-data.ts`），切片经共享的 `resolveWakeflowHostView` 解析出一份。
  */
 export const CLAUDE_CODE_WINDOW_TRANSPORTS = Object.freeze(["tmux", "desktop"]);
 export const CLAUDE_CODE_DEFAULT_WINDOW_TRANSPORT = "tmux";
@@ -74,12 +74,4 @@ export const claudeCodeDesktopWorkspaceHostResourceProfile = parseWakeflowWorksp
         defaultEffort: "xhigh",
         permissionMode: "auto",
     },
-});
-/** 两种传输的 profile 表；共享层只按配置值索引，不认识键的含义。 */
-export const claudeCodeWorkspaceHostTransportTable = Object.freeze({
-    defaultTransport: CLAUDE_CODE_DEFAULT_WINDOW_TRANSPORT,
-    profiles: Object.freeze({
-        tmux: claudeCodeWorkspaceHostResourceProfile,
-        desktop: claudeCodeDesktopWorkspaceHostResourceProfile,
-    }),
 });

@@ -1,5 +1,5 @@
+import { nextAt, suggestNext } from "../../kernel/next-projection.js";
 import { compareRequirementClaimStates, computeRequirementClaimStateDigest, } from "../../governance/ledger/requirement-board.js";
-import { WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME, WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME, } from "./contract.js";
 export function boardCounts(states) {
     const counts = { pending: 0, parked: 0, claimed: 0, withdrawn: 0, archived: 0 };
     for (const state of states)
@@ -49,41 +49,13 @@ export function selectBoardEntries(states, filter, limit) {
  */
 export function deriveRequirementNext(input) {
     if (input.confirmationMissing) {
-        return Object.freeze({
-            frontier: "requirement-confirmation",
-            owner: "user",
-            suggestedTool: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-            blockers: Object.freeze(["user-confirmation-missing"]),
-        });
+        return nextAt("requirement-confirmation", { blockers: ["user-confirmation-missing"] });
     }
-    if (input.awaitingApply) {
-        return Object.freeze({
-            frontier: "requirement-publication-apply",
-            owner: "user",
-            suggestedTool: WAKEFLOW_REQUIREMENT_PUBLICATION_PUBLIC_TOOL_NAME,
-            blockers: Object.freeze([]),
-        });
-    }
-    if (input.pending.claimable > 0) {
-        return Object.freeze({
-            frontier: "requirement-claim",
-            owner: "controller",
-            suggestedTool: "wakeflow_create_demand",
-            blockers: Object.freeze([]),
-        });
-    }
-    if (input.pending.attachable > 0) {
-        return Object.freeze({
-            frontier: "supplement-attach",
-            owner: "controller",
-            suggestedTool: "wakeflow_continue_demand",
-            blockers: Object.freeze([]),
-        });
-    }
-    return Object.freeze({
-        frontier: null,
-        owner: "none",
-        suggestedTool: WAKEFLOW_BOARD_INSPECTION_PUBLIC_TOOL_NAME,
-        blockers: Object.freeze([]),
-    });
+    if (input.awaitingApply)
+        return nextAt("requirement-publication-apply");
+    if (input.pending.claimable > 0)
+        return nextAt("requirement-claim");
+    if (input.pending.attachable > 0)
+        return nextAt("supplement-attach");
+    return suggestNext("wakeflow_inspect_board");
 }

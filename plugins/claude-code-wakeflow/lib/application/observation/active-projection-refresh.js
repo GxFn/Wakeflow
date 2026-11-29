@@ -1,39 +1,11 @@
-import { readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { closeWakeflowWorkspaceAuthority, openWakeflowWorkspaceAuthority, } from "../../configuration/wakeflow-workspace-authority.js";
 import { publishActiveProjection, renderActiveProjectionFiles, } from "../../workspace/active-projection/active-projection.js";
-import { fail, failIo, WakeflowError } from "../../kernel/error.js";
+import { WakeflowError } from "../../kernel/error.js";
 import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-scope.js";
 import { buildActiveProjectionFacts } from "./active-projection-facts.js";
 import { LEDGER_READING_PAGES_MAINTENANCE_RENDER_LIMIT, refreshLedgerReadingPagesQuietly, } from "../../governance/observation/ledger-reading-pages.js";
 import { observeWorkspace } from "./workspace-observation.js";
 import { OperationAbortedError, signalOptions, throwIfAborted, } from "../../foundation/node/abort-signal.js";
-async function openLedgerRoot(root, snapshot) {
-    const placement = snapshot.placements.roots.find((entry) => entry.key === "ledger.root");
-    if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-        fail("precondition-failed", "ledger-root-missing", "$request.root");
-    }
-    try {
-        return await RootedDirectory.open(placement.absolutePath, "$ledgerRoot", {
-            durability: root.durability,
-        });
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError) {
-            fail("io-failure", "ledger-root", "$request.root", { cause: error });
-        }
-        throw error;
-    }
-}
-async function readSnapshot(root, signal) {
-    try {
-        return await readWakeflowConfigAuthoritySnapshot(root, signalOptions(signal));
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError)
-            failIo("config", "$request.root", error);
-        throw error;
-    }
-}
 /** 锁内的一轮：观察、压成事实、渲染；退休证据与文件同出这一轮观察。 */
 async function renderRound(root, snapshot, ledgerRoot, signal) {
     const observation = await observeWorkspace(root, snapshot, ledgerRoot, {
@@ -55,13 +27,15 @@ async function renderRound(root, snapshot, ledgerRoot, signal) {
  */
 export async function refreshActiveProjection(root, options = {}) {
     return withWorkspaceOperationScope(root, "shared", () => publishActiveProjection(root, async () => {
-        const snapshot = await readSnapshot(root, options.signal);
-        const ledgerRoot = await openLedgerRoot(root, snapshot);
+        const authority = await openWakeflowWorkspaceAuthority(root, {
+            ledger: true,
+            signal: options.signal,
+        });
         try {
-            return await renderRound(root, snapshot, ledgerRoot, options.signal);
+            return await renderRound(root, authority.snapshot, authority.ledgerRoot, options.signal);
         }
         finally {
-            await ledgerRoot.close();
+            await closeWakeflowWorkspaceAuthority(authority);
         }
     }, {
         ...signalOptions(options.signal),
@@ -110,17 +84,16 @@ export async function afterMutationRefresh(root, signal, mutate) {
  */
 export async function refreshLedgerReadingPagesAfterMaintenance(root, signal) {
     try {
-        const snapshot = await readSnapshot(root, signal);
-        const ledgerRoot = await openLedgerRoot(root, snapshot);
+        const authority = await openWakeflowWorkspaceAuthority(root, { ledger: true, signal });
         try {
-            await refreshLedgerReadingPagesQuietly(ledgerRoot, {
-                language: snapshot.model.presentation.language,
+            await refreshLedgerReadingPagesQuietly(authority.ledgerRoot, {
+                language: authority.snapshot.model.presentation.language,
                 renderLimit: LEDGER_READING_PAGES_MAINTENANCE_RENDER_LIMIT,
                 ...signalOptions(signal),
             });
         }
         finally {
-            await ledgerRoot.close();
+            await closeWakeflowWorkspaceAuthority(authority);
         }
     }
     catch (error) {

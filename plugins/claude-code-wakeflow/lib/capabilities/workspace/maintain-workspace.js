@@ -3,8 +3,6 @@ import { parseWakeflowConfig, WakeflowConfigError, } from "../../configuration/w
 import { readWakeflowConfigAuthoritySnapshot, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { deriveWakeflowDetachRepositoryConfig } from "../../configuration/wakeflow-config-detach.js";
 import { compileWakeflowFreshConfigSelection, WakeflowFreshConfigSelectionError, } from "../../configuration/wakeflow-fresh-config-selection.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-request.generated.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA, } from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-result.generated.js";
 import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
@@ -15,90 +13,63 @@ import { readStableFile, StableFileReadError, } from "../../foundation/filesyste
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { isLocalFilesystemType, readFilesystemTypeName, } from "../../foundation/node/filesystem-type.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
-import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
 import { closeDemandOperationRoot, DemandOperationAuthorityContextError, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
 import { applyDemandRuntimeRecovery, inspectDemandRuntimeRecovery, } from "../../governance/demand/demand-runtime-recovery.js";
 import { loadDemandEventSourcingRootAuthority } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { DemandFileEventStoreError } from "../../governance/demand/event-sourcing/demand-file-event-store.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
-import { afterMutationRefresh, refreshLedgerReadingPagesAfterMaintenance, } from "../../application/observation/active-projection-refresh.js";
+import { refreshLedgerReadingPagesAfterMaintenance } from "../../application/observation/active-projection-refresh.js";
 import { observeNewestSessionStartArtifactVersion } from "../../application/observation/workspace-observation.js";
-import { fail, WakeflowError } from "../../kernel/error.js";
+import { fail } from "../../kernel/error.js";
 import { listHostHookStageResidue, retireHostHookStageResidue, } from "../../kernel/hook-observations.js";
 import { WAKEFLOW_ACTIVE_CURRENT_ROOT_REF } from "../../kernel/layout.js";
-import { runPublicationTransaction, } from "../../kernel/publication-transaction.js";
-import { refreshRequirementBoardIndex } from "../../governance/ledger/requirement-board.js";
+import { NO_NEXT, nextAt } from "../../kernel/next-projection.js";
+import { refreshRequirementBoardIndexQuietly } from "../../governance/ledger/requirement-board.js";
 import { compareWakeflowArtifactVersions, parseWakeflowArtifactManifestIdentity, WAKEFLOW_ARTIFACT_MANIFEST_FILE_NAME, } from "../../kernel/wakeflow-artifact-identity.js";
 import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-scope.js";
-import { configuredWakeflowWorkspaceHostTransport, selectWakeflowWorkspaceHostResourceProfile, WakeflowWorkspaceHostTransportError, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
-import { WakeflowMaintenanceExecutionPreviewError } from "../../workspace/maintenance/wakeflow-maintenance-execution-preview.js";
-import { WakeflowMaintenanceExecutionTransactionError, } from "../../workspace/maintenance/wakeflow-maintenance-execution-transaction.js";
+import { byHostIdOrder, resolveWakeflowHostView, resolveWakeflowHostViews, } from "../../workspace/host/wakeflow-host.js";
+import { previewWakeflowMaintenanceExecution, WakeflowMaintenanceExecutionPreviewError, } from "../../workspace/maintenance/wakeflow-maintenance-execution-preview.js";
+import { executeWakeflowMaintenanceExecutionTransaction, recoverWakeflowMaintenanceExecutionTransaction, WakeflowMaintenanceExecutionTransactionError, } from "../../workspace/maintenance/wakeflow-maintenance-execution-transaction.js";
 import { inspectWakeflowMaintenanceGateResidue, retireWakeflowMaintenanceGateResidue, WakeflowMaintenanceGateResidueError, } from "../../workspace/maintenance/wakeflow-maintenance-gate-residue.js";
 import { convergeWakeflowPrivateModes, inspectWakeflowPrivateModes, WakeflowPrivateModeCensusError, wakeflowPrivateModeAreas, } from "../../workspace/maintenance/wakeflow-private-mode-census.js";
 import { isWakeflowDetachAction, WakeflowStaticMaterializationPreviewError, } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
 import { compileWakeflowWindowLaunchIntents, WakeflowWindowLaunchIntentError, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
+import { MAINTAIN_WORKSPACE_CONTRACT } from "./contract.js";
 /**
  * Wakeflow Capabilities / Workspace：`wakeflow_maintain_workspace` 切片（ADR-0013 试点）。
  *
  * 效果型调用：preview 零写推导维护计划并返回 `planDigest` 与窗口启动意图；apply 带
- * 同一请求与 `planDigest` 回来，Wakeflow 重算计划、比对摘要，再交给宿主固定的维护
- * 事务执行；recover 只凭操作标识完成被中断的事务。每个结果带 `next`。
+ * 同一请求与 `planDigest` 回来，Wakeflow 重算计划、比对摘要，再交给本宿主的维护能力
+ * 执行事务；recover 只凭操作标识完成被中断的事务。每个结果带 `next`。
  */
-export const WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME = "wakeflow_maintain_workspace";
 const WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION = 1;
-const validateRequest = createRuntimeJsonSchemaValidator(WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA);
-const validateResult = createRuntimeJsonSchemaValidator(WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA);
-/**
- * 公共 Maintenance 请求由 wire Schema 解析；失败以 `invalid-request` 报出。拿到的是命令外壳已被动解析过的
- * JSON（R13），这里只跑 Schema。
- */
-function parseWakeflowMaintenancePublicRequest(json) {
-    const result = validateRequest(json);
-    if (!result.ok) {
-        fail("invalid-request", "schema", `$request${result.path.slice(1)}`, {
-            details: { schema: result.detail },
-        });
-    }
-    return result.value;
-}
-/** 选择器眼中的本宿主：组合根的缺省 profile 加它的传输表（单传输宿主没有表，选择即缺省）。 */
-function transportSourceOf(facade, admitted) {
+function effectInputOf(request) {
     return Object.freeze({
-        hostId: facade.hostId,
-        resourceProfile: admitted.currentHostProfile,
-        transports: facade.transports,
+        action: request.action,
+        body: request.request,
     });
 }
 /**
- * ADR-0025 D1：多传输宿主按配置选出本次请求的 profile 集合——fresh-initialize 按选择编译出的期望配置（当前
- * 配置还不存在），其余动作按当前配置；配置不可用（`null`）时沿用组合根的缺省，共享预览随后按它自己的规则阻塞。
- * 选出的 profile 同时替换 `hostProfiles` 里本宿主的那份：静态资源矩阵、意图与宿主贡献都从同一份 profile 出发。
+ * ADR-0025 D1：按给定配置解析本宿主与每个对端宿主的看法，得出本次请求的 profile 集合——fresh-initialize 按
+ * 选择编译出的期望配置（当前配置还不存在），其余动作按当前配置；配置不可用（`null`）时每个宿主取缺省传输，
+ * 共享预览随后按它自己的规则阻塞。静态资源矩阵、意图与宿主贡献都从本宿主选出的那份 profile 出发；全部宿主
+ * 按 `WAKEFLOW_HOST_IDS` 次序（两个制品交给预览的集合与阻塞清单的次序一致）。
  */
-function selectHostProfiles(facade, admitted, model) {
-    if (model === null || facade.transports === undefined)
-        return admitted;
-    let currentHostProfile;
-    try {
-        currentHostProfile = selectWakeflowWorkspaceHostResourceProfile(transportSourceOf(facade, admitted), model);
-    }
-    catch (error) {
-        if (error instanceof WakeflowWorkspaceHostTransportError) {
-            fail("unexpected", "host-facade", "$facade", { cause: error });
-        }
-        throw error;
-    }
-    if (currentHostProfile === admitted.currentHostProfile)
-        return admitted;
+function hostProfilesFor(host, model) {
+    const views = resolveWakeflowHostViews(host, model ?? {});
     return Object.freeze({
-        currentHostProfile,
-        hostProfiles: Object.freeze(admitted.hostProfiles.map((profile) => profile.hostId === facade.hostId ? currentHostProfile : profile)),
+        currentHostProfile: views.current.resourceProfile,
+        hostProfiles: Object.freeze(byHostIdOrder(views.all).map((view) => view.resourceProfile)),
     });
 }
-/** 期望配置选出的传输键与当前配置不同：只比较键是否相等，不认识键的含义；单传输宿主两边都没有键。 */
-function transportChanges(facade, admitted, currentModel, desiredConfig) {
-    const source = transportSourceOf(facade, admitted);
-    return (configuredWakeflowWorkspaceHostTransport(source, currentModel) !==
-        configuredWakeflowWorkspaceHostTransport(source, desiredConfig));
+/** 全部宿主的标识，按 `WAKEFLOW_HOST_IDS` 次序。 */
+function hostIdsOf(host) {
+    return byHostIdOrder([host.current, ...host.peers]).map((entry) => entry.hostId);
+}
+/** 期望配置选出的传输键与当前配置不同：只比较键是否相等，不认识键的含义；单传输宿主两边都是缺省键。 */
+function transportChanges(host, currentModel, desiredConfig) {
+    return (resolveWakeflowHostView(host.current, currentModel).transportKey !==
+        resolveWakeflowHostView(host.current, desiredConfig).transportKey);
 }
 /**
  * 写入动作选出的 profile 集合（ADR-0025 D1）：fresh-initialize 按选择编译出的配置，reconcile 与 reconfigure 按
@@ -110,7 +81,7 @@ function transportChanges(facade, admitted, currentModel, desiredConfig) {
 async function selectWriteProfiles(context, action, desiredConfig) {
     if (action === "fresh-initialize") {
         return Object.freeze({
-            profiles: selectHostProfiles(context.facade, context.profiles, desiredConfig),
+            profiles: hostProfilesFor(context.host, desiredConfig),
             blockers: Object.freeze([]),
             transportSwitch: false,
         });
@@ -120,19 +91,19 @@ async function selectWriteProfiles(context, action, desiredConfig) {
     if (action === "reconfigure" &&
         snapshot !== null &&
         desiredConfig !== null &&
-        transportChanges(context.facade, context.profiles, snapshot.model, desiredConfig)) {
+        transportChanges(context.host, snapshot.model, desiredConfig)) {
         const blockers = new Set(occupancyPodBlockers(snapshot.model, null, TRANSPORT_CHANGE_BLOCKER_PREFIX));
         const demands = await occupancyDemandBlockers(context, snapshot, null, TRANSPORT_CHANGE_BLOCKER_PREFIX);
         for (const code of demands)
             blockers.add(code);
         return Object.freeze({
-            profiles: selectHostProfiles(context.facade, context.profiles, desiredConfig),
+            profiles: hostProfilesFor(context.host, desiredConfig),
             blockers: Object.freeze([...blockers].sort()),
             transportSwitch: true,
         });
     }
     return Object.freeze({
-        profiles: selectHostProfiles(context.facade, context.profiles, currentModel),
+        profiles: hostProfilesFor(context.host, currentModel),
         blockers: Object.freeze([]),
         transportSwitch: false,
     });
@@ -305,12 +276,12 @@ const ARTIFACT_MANIFEST_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$artifa
  * 制品根在工作区之外，所以单独开一个只读的根作用域；同路径覆盖由入口的 `assertUnchanged` 在 apply 前拒绝。
  */
 async function runningArtifactVersion(context) {
-    const artifactRoot = context.facade.artifactRoot;
+    const artifactRoot = context.host.artifactRoot;
     if (artifactRoot === null)
         return null;
     let rooted;
     try {
-        rooted = await RootedDirectory.open(artifactRoot, "$facade.artifactRoot");
+        rooted = await RootedDirectory.open(artifactRoot, "$host.artifactRoot");
     }
     catch (error) {
         if (error instanceof RootedDirectoryError)
@@ -339,7 +310,7 @@ async function deriveRuntimeArtifactBlockers(context) {
     const version = await runningArtifactVersion(context);
     if (version === null)
         return Object.freeze([]);
-    const newest = await observeNewestSessionStartArtifactVersion(context.root, context.profiles.hostProfiles.map((profile) => profile.hostId), context.options.signal);
+    const newest = await observeNewestSessionStartArtifactVersion(context.root, hostIdsOf(context.host), context.options.signal);
     if (newest === null || compareWakeflowArtifactVersions(newest, version) <= 0) {
         return Object.freeze([]);
     }
@@ -351,6 +322,7 @@ function blockedPlan(blockers) {
         blockers: Object.freeze(blockers),
         plan: null,
         digest: null,
+        facts: null,
     });
 }
 function mapCensusError(error) {
@@ -394,6 +366,7 @@ async function privateModePlan(context, action) {
         blockers: Object.freeze([]),
         plan: Object.freeze({ kind: "private-mode-convergence", census, view }),
         digest: census.censusDigest,
+        facts: null,
     });
 }
 async function convergePrivateModes(context, plan) {
@@ -437,7 +410,7 @@ async function hasRecoveryConfig(context) {
 async function planHookStageResidue(context) {
     const entries = [];
     const hosts = [];
-    for (const hostId of context.profiles.hostProfiles.map((profile) => profile.hostId)) {
+    for (const hostId of hostIdsOf(context.host)) {
         const listed = await listHostHookStageResidue(context.root, hostId, context.options);
         if (listed.length === 0)
             continue;
@@ -457,6 +430,7 @@ async function planHookStageResidue(context) {
         status: "ready",
         blockers: Object.freeze([]),
         digest,
+        facts: null,
         plan: Object.freeze({
             kind: "hook-stage-residue",
             entries: Object.freeze(entries),
@@ -487,6 +461,7 @@ async function planGateResidue(context) {
         status: "ready",
         blockers: Object.freeze([]),
         digest: residue.digest,
+        facts: null,
         plan: Object.freeze({
             kind: "gate-residue",
             residue,
@@ -538,6 +513,7 @@ async function planRuntimeRecovery(context) {
             status: "ready",
             blockers: Object.freeze([]),
             digest: recovery.digest,
+            facts: null,
             plan: Object.freeze({
                 kind: "runtime-recovery",
                 recovery,
@@ -559,6 +535,7 @@ async function planRuntimeRecovery(context) {
         throw error;
     }
 }
+// ---- 退出路径（ADR-0024）------------------------------------------------------------------------
 const DEMAND_DIRECTORY_PATTERN = /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const DEMAND_DIRECTORY_MAXIMUM_ENTRIES = 4096;
 async function resourceExists(context, resourcePath) {
@@ -752,7 +729,7 @@ async function detachOccupancy(context, input, snapshot, repositoryId) {
  */
 async function planDetach(context, input) {
     const repositoryId = detachRepositoryIdOf(input);
-    const overlap = deriveArtifactOverlapBlockers(context.root.absolutePath, null, context.facade.artifactRoot);
+    const overlap = deriveArtifactOverlapBlockers(context.root.absolutePath, null, context.host.artifactRoot);
     if (overlap.length > 0)
         return blockedPlan(overlap);
     const outdated = await deriveRuntimeArtifactBlockers(context);
@@ -767,7 +744,7 @@ async function planDetach(context, input) {
         return blockedPlan(occupancy.blockers);
     const desiredConfig = occupancy.desiredConfig;
     // 退出路径按当前配置选 profile（ADR-0025 D6）：要删的就是这个传输发布过的助手规则与条目。
-    const profiles = selectHostProfiles(context.facade, context.profiles, snapshot.model);
+    const profiles = hostProfilesFor(context.host, snapshot.model);
     const executionRequest = Object.freeze({
         action: input.action,
         desiredConfig,
@@ -777,7 +754,7 @@ async function planDetach(context, input) {
     });
     let executionPlan;
     try {
-        executionPlan = await context.facade.preview(context.root, executionRequest);
+        executionPlan = await previewWakeflowMaintenanceExecution(context.root, executionRequest, context.capability);
     }
     catch (error) {
         mapPreviewError(error);
@@ -797,11 +774,12 @@ async function planDetach(context, input) {
             })
             : null,
         digest: ready ? executionPlan.planDigest : null,
+        facts: null,
     });
 }
 /** 计划之前先看环境：工作区与制品不重叠、卷是本地文件系统、没有更新的制品在跑。第一类有阻塞就不再往下看。 */
 async function deriveEnvironmentBlockers(context, desiredConfig) {
-    const overlap = deriveArtifactOverlapBlockers(context.root.absolutePath, desiredConfig, context.facade.artifactRoot);
+    const overlap = deriveArtifactOverlapBlockers(context.root.absolutePath, desiredConfig, context.host.artifactRoot);
     if (overlap.length > 0)
         return overlap;
     const filesystem = await deriveFilesystemBlockers(context, desiredConfig);
@@ -819,9 +797,6 @@ async function planReconcileRecovery(context) {
         (await planHookStageResidue(context)));
 }
 async function planMaintenance(context, input) {
-    if (input.kind !== "effect") {
-        fail("invalid-request", "mode", "$request.mode");
-    }
     const detached = await detachedBlockers(context, input.action);
     if (detached.length > 0)
         return blockedPlan(detached);
@@ -853,7 +828,7 @@ async function planMaintenance(context, input) {
     let executionPlan;
     let launchIntentSet;
     try {
-        executionPlan = await context.facade.preview(context.root, executionRequest);
+        executionPlan = await previewWakeflowMaintenanceExecution(context.root, executionRequest, context.capability);
         launchIntentSet = expectedLaunchIntents(executionPlan, executionRequest, profiles, selected.transportSwitch);
     }
     catch (error) {
@@ -874,25 +849,14 @@ async function planMaintenance(context, input) {
             })
             : null,
         digest: ready ? executionPlan.planDigest : null,
+        facts: null,
     });
 }
 function nextAfterLaunchIntents(launchIntentSet) {
-    if (launchIntentSet === null || launchIntentSet.intents.length === 0) {
-        return Object.freeze({
-            frontier: null,
-            owner: "none",
-            suggestedTool: null,
-            blockers: Object.freeze([]),
-        });
-    }
-    return Object.freeze({
-        frontier: "window-launch",
-        // 开窗是执行维护的会话（Controller 或首跑的引导会话）自己用宿主手段做的下一步，不是用户的动作（现场 L22）。
-        owner: "controller",
-        // 切片之间不互相引用；公共工具名是词汇，不是依赖。
-        suggestedTool: "wakeflow_register_window_binding",
-        blockers: Object.freeze([]),
-    });
+    // 开窗是执行维护的会话（Controller 或首跑的引导会话）自己用宿主手段做的下一步，不是用户的动作（现场 L22）。
+    return launchIntentSet === null || launchIntentSet.intents.length === 0
+        ? NO_NEXT
+        : nextAt("window-launch");
 }
 /**
  * 一份就绪的计划由谁应用。两种计划归 Controller 自己执行：模式收回——只恢复 Wakeflow 私有树的权限位、不改
@@ -905,8 +869,6 @@ function nextAfterLaunchIntents(launchIntentSet) {
  * 决定 10）——同样是"插件更新之后的那次对账"。其余计划改动的是用户的目录，由用户确认。
  */
 function applyOwnerOf(plan, privateAssetOperationKinds) {
-    if (plan === null)
-        return "user";
     if (plan.kind === "private-mode-convergence")
         return "controller";
     if (plan.kind !== "materialization" || plan.executionRequest.action !== "reconcile")
@@ -918,36 +880,13 @@ function applyOwnerOf(plan, privateAssetOperationKinds) {
         ? "controller"
         : "user";
 }
-function deriveNext(phase, privateAssetOperationKinds) {
-    if (phase.mode === "preview") {
-        if (phase.planned.status === "ready") {
-            return Object.freeze({
-                frontier: "workspace-maintenance-apply",
-                owner: applyOwnerOf(phase.planned.plan, privateAssetOperationKinds),
-                suggestedTool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-                blockers: Object.freeze([]),
-            });
-        }
-        return Object.freeze({
-            frontier: "workspace-maintenance-blocked",
-            owner: "user",
-            suggestedTool: null,
-            blockers: Object.freeze([...phase.planned.blockers].slice(0, 32)),
-        });
-    }
-    if (phase.mode === "apply") {
-        if (phase.plan.kind !== "materialization") {
-            // 模式收回之后布局检查才看得见其余问题：再预览一次 reconcile。
-            return Object.freeze({
-                frontier: "workspace-maintenance",
-                owner: "controller",
-                suggestedTool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-                blockers: Object.freeze([]),
-            });
-        }
-        return nextAfterLaunchIntents(phase.plan.launchIntentSet);
-    }
-    return nextAfterLaunchIntents(null);
+function mutationNext(phase) {
+    if (phase.mode === "recover")
+        return NO_NEXT;
+    // 模式收回之后布局检查才看得见其余问题：再预览一次 reconcile。
+    if (phase.plan.kind !== "materialization")
+        return nextAt("workspace-maintenance");
+    return nextAfterLaunchIntents(phase.plan.launchIntentSet);
 }
 function freshCompilationView(compilation) {
     return compilation === null
@@ -957,13 +896,6 @@ function freshCompilationView(compilation) {
             configDigest: compilation.configDigest,
             allocations: compilation.allocations,
         });
-}
-function publicResult(value) {
-    const result = validateResult(parseJsonValue(value, "$result"));
-    if (!result.ok) {
-        fail("output-boundary", "result-schema", `$result${result.path.slice(1)}`);
-    }
-    return result.value;
 }
 function materializationOf(plan) {
     return plan?.kind === "materialization" ? plan : null;
@@ -999,7 +931,7 @@ function publicPlanOf(plan) {
 function previewResultOf(base, action, planned) {
     const materialization = materializationOf(planned.plan);
     const launchIntentSet = materialization?.launchIntentSet ?? null;
-    return publicResult({
+    return {
         kind: "WakeflowMaintenancePublicPreviewResult",
         ...base,
         mode: "preview",
@@ -1011,31 +943,26 @@ function previewResultOf(base, action, planned) {
         freshConfigCompilation: freshCompilationView(materialization?.compilation ?? null),
         launchIntents: launchIntentSet?.intents ?? [],
         launchSetDigest: launchIntentSet?.launchSetDigest ?? null,
-    });
+    };
 }
-function assembleResult(facade, input, phase, next) {
+function assembleResult(context, phase, next) {
     const base = {
         schemaVersion: WAKEFLOW_MAINTENANCE_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-        hostId: facade.hostId,
+        tool: MAINTAIN_WORKSPACE_CONTRACT.name,
+        hostId: context.host.current.hostId,
         next,
     };
-    if (phase.mode === "preview") {
-        if (input.kind !== "effect")
-            fail("unexpected", "phase-input", "$request");
-        return previewResultOf(base, input.action, phase.planned);
-    }
+    if (phase.mode === "preview")
+        return previewResultOf(base, phase.request.action, phase.planned);
     if (phase.mode === "apply") {
-        if (input.kind !== "effect")
-            fail("unexpected", "phase-input", "$request");
         const materialization = materializationOf(phase.plan);
         const launchIntentSet = materialization?.launchIntentSet ?? null;
         const leftBehind = materialization?.leftBehind ?? null;
-        return publicResult({
+        return {
             kind: "WakeflowMaintenancePublicMutationResult",
             ...base,
             mode: "apply",
-            action: input.action,
+            action: phase.request.action,
             status: phase.outcome.status,
             operationId: phase.outcome.operationId,
             planDigest: phase.outcome.planDigest,
@@ -1044,9 +971,9 @@ function assembleResult(facade, input, phase, next) {
             launchSetDigest: launchIntentSet?.launchSetDigest ?? null,
             // detach-workspace 的结果列出不碰的东西（ADR-0024）；其余动作没有这一项。
             ...(leftBehind === null ? {} : { leftBehind }),
-        });
+        };
     }
-    return publicResult({
+    return {
         kind: "WakeflowMaintenancePublicMutationResult",
         ...base,
         mode: "recover",
@@ -1057,132 +984,87 @@ function assembleResult(facade, input, phase, next) {
         stepReceipts: phase.outcome.stepReceipts,
         launchIntents: [],
         launchSetDigest: null,
-    });
+    };
 }
-function parseRequest(value) {
-    const request = parseWakeflowMaintenancePublicRequest(value);
-    if (request.mode === "recover") {
+async function applyMaintenance(context, plan) {
+    if (plan.kind === "private-mode-convergence")
+        return convergePrivateModes(context, plan);
+    if (plan.kind === "gate-residue")
+        return retireGateResidue(context, plan);
+    if (plan.kind === "hook-stage-residue") {
+        const retired = await retireHostHookStageResidue(context.root, plan.entries, context.options);
         return Object.freeze({
-            envelope: Object.freeze({
-                root: request.root,
-                mode: "recover",
-                planDigest: null,
-                operationId: request.operationId,
-            }),
-            input: Object.freeze({ kind: "recover" }),
+            status: "completed",
+            operationId: null,
+            planDigest: plan.digest,
+            stepReceipts: Object.freeze([
+                Object.freeze({
+                    kind: "WakeflowHookStageResidueReceipt",
+                    retired,
+                    // 列出之后节点变了或已经不在的：没有删，下一次预览再看。
+                    skipped: plan.entries.length - retired,
+                }),
+            ]),
         });
     }
-    return Object.freeze({
-        envelope: Object.freeze({
-            root: request.root,
-            mode: request.mode,
-            planDigest: request.mode === "apply" ? request.planDigest : null,
+    if (plan.kind === "runtime-recovery") {
+        const demands = await withWorkspaceOperationScope(context.root, "exclusive", () => applyDemandRuntimeRecovery(context.root, plan.recovery, context.options), context.options);
+        return Object.freeze({
+            status: "completed",
             operationId: null,
-        }),
-        input: Object.freeze({
-            kind: "effect",
-            action: request.action,
-            body: request.request,
-        }),
-    });
-}
-/** 使用宿主 entrypoint 固定提供的 facade 执行一个公共 Maintenance 请求。 */
-/**
- * 看板索引重写失败不让维护失败：索引是投影，陈旧由 verify 的 board-consistency 报出（G11）。语言取 apply
- * 之后的配置（reconfigure 可能刚换了语言）；配置读不出时不给语言，索引沿用它自己的。
- */
-async function refreshRequirementBoardIndexQuietly(context) {
+            planDigest: plan.recovery.digest,
+            stepReceipts: Object.freeze([
+                Object.freeze({ kind: "WakeflowDemandRuntimeRecoveryReceipt", demands }),
+            ]),
+        });
+    }
     try {
-        const language = (await currentSnapshotOrNull(context))?.model.presentation.language;
-        await refreshRequirementBoardIndex(context.root, context.options.signal, language);
+        const applied = await executeWakeflowMaintenanceExecutionTransaction(context.root, plan.executionPlan, plan.executionRequest, context.capability, { ...context.options, writer: context.writer });
+        // 看板索引是认领状态的投影：渲染器升级后现存工作区的索引陈旧（board-consistency 报 index-stale），
+        // 任何一次维护 apply——含零步的 reconcile——之后按当前渲染重写一次（G11，§13.209）。语言取 apply
+        // 之后的配置（reconfigure 可能刚换了语言），读不出时索引沿用它自己的。与并发刷新争用留给下一次
+        // 刷新；别的失败与中止在效果已经写下之后让这次调用失败。
+        await refreshRequirementBoardIndexQuietly(context.root, context.options.signal, (await currentSnapshotOrNull(context))?.model.presentation.language);
+        // 账本里的人读页面同理（1.4 第 3 段）：升级后第一次维护把旧归档的页面与历史索引补齐。
+        await refreshLedgerReadingPagesAfterMaintenance(context.root, context.options.signal);
+        return applied;
     }
     catch (error) {
-        if (!(error instanceof WakeflowError) && !(error instanceof OperationAbortedError))
-            throw error;
+        mapTransactionError(error);
     }
 }
-export async function executeWakeflowMaintenancePublicRequest(facade, value, options = {}) {
-    const profiles = Object.freeze({
-        currentHostProfile: facade.currentHostProfile,
-        hostProfiles: facade.hostProfiles,
-    });
-    const signalOptions = options.signal === undefined ? {} : { signal: options.signal };
-    const writer = options.writer ?? null;
-    return runPublicationTransaction({
-        mutationScope: "maintenance",
-        tool: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-        parseRequest,
-        open: async (root) => Object.freeze({
-            root,
-            facade,
-            readFilesystemType: options.readFilesystemType ?? readFilesystemTypeName,
-            profiles,
-            options: signalOptions,
-            writer,
-        }),
-        close: async () => { },
-        plan: planMaintenance,
-        apply: async (context, _input, plan) => {
-            if (plan.kind === "private-mode-convergence")
-                return convergePrivateModes(context, plan);
-            if (plan.kind === "gate-residue")
-                return retireGateResidue(context, plan);
-            if (plan.kind === "hook-stage-residue") {
-                const retired = await retireHostHookStageResidue(context.root, plan.entries, context.options);
-                return Object.freeze({
-                    status: "completed",
-                    operationId: null,
-                    planDigest: plan.digest,
-                    stepReceipts: Object.freeze([
-                        Object.freeze({
-                            kind: "WakeflowHookStageResidueReceipt",
-                            retired,
-                            // 列出之后节点变了或已经不在的：没有删，下一次预览再看。
-                            skipped: plan.entries.length - retired,
-                        }),
-                    ]),
-                });
-            }
-            if (plan.kind === "runtime-recovery") {
-                const demands = await withWorkspaceOperationScope(context.root, "exclusive", () => applyDemandRuntimeRecovery(context.root, plan.recovery, context.options), context.options);
-                return Object.freeze({
-                    status: "completed",
-                    operationId: null,
-                    planDigest: plan.recovery.digest,
-                    stepReceipts: Object.freeze([
-                        Object.freeze({ kind: "WakeflowDemandRuntimeRecoveryReceipt", demands }),
-                    ]),
-                });
-            }
-            try {
-                // 维护 apply 之后刷新一次活动投影：reconfigure 换语言或配置摘要、reconcile 重建派生文件（§13.94 D5）。
-                const applied = await afterMutationRefresh(context.root, options.signal, () => context.facade.apply(context.root, plan.executionPlan, plan.executionRequest, {
-                    ...signalOptions,
-                    writer: context.writer,
-                }));
-                // 看板索引是认领状态的投影：渲染器升级后现存工作区的索引陈旧（board-consistency 报 index-stale），
-                // 任何一次维护 apply——含零步的 reconcile——之后按当前渲染重写一次；写不动留给 verify（G11，§13.209）。
-                await refreshRequirementBoardIndexQuietly(context);
-                // 账本里的人读页面同理（1.4 第 3 段）：升级后第一次维护把旧归档的页面与历史索引补齐。
-                await refreshLedgerReadingPagesAfterMaintenance(context.root, options.signal);
-                return applied;
-            }
-            catch (error) {
-                mapTransactionError(error);
-            }
-        },
-        recover: async (context, operationId) => {
-            try {
-                return await afterMutationRefresh(context.root, options.signal, () => context.facade.recover(context.root, operationId, {
-                    ...signalOptions,
-                    writer: context.writer,
-                }));
-            }
-            catch (error) {
-                mapTransactionError(error);
-            }
-        },
-        next: async (_context, phase) => deriveNext(phase, facade.privateAssetOperationKinds ?? []),
-        result: (_envelope, input, phase, next) => assembleResult(facade, input, phase, next),
-    }, value);
-}
+/**
+ * `wakeflow_maintain_workspace` 的规格：用组合根固定的宿主运行时执行一个公共 Maintenance 请求，每次计划按它
+ * 对应的配置解析宿主的看法（ADR-0025 D1），预览、事务与恢复都带本宿主的维护能力。维护自己持有它的门；每次
+ * apply 与 recover 之后刷新活动投影（绑定里一次：reconfigure 换语言或配置摘要、reconcile 重建派生文件、模式
+ * 收回与残留退役之后状态页也跟着变，§13.94 D5）。结果的形状由这里组装。
+ */
+export const MAINTAIN_WORKSPACE_SPEC = {
+    scope: "maintenance",
+    operationIdField: "operationId",
+    open: async (root, _request, host, execution) => Object.freeze({
+        root,
+        host,
+        capability: host.current.maintenance.capability,
+        readFilesystemType: execution.readFilesystemType ?? readFilesystemTypeName,
+        options: execution.signal === undefined ? {} : { signal: execution.signal },
+        writer: execution.writer ?? null,
+    }),
+    plan: (context, request) => planMaintenance(context, effectInputOf(request)),
+    apply: (context, _request, plan) => applyMaintenance(context, plan),
+    recover: async (context, operationId) => {
+        try {
+            return await recoverWakeflowMaintenanceExecutionTransaction(context.root, operationId, context.capability, { ...context.options, writer: context.writer });
+        }
+        catch (error) {
+            mapTransactionError(error);
+        }
+    },
+    previewNext: {
+        ready: "workspace-maintenance-apply",
+        readyOwner: (plan, context) => applyOwnerOf(plan, context.host.current.maintenance.privateAssetOperationKinds),
+        blocked: "workspace-maintenance-blocked",
+        cap: 32,
+    },
+    result: { mutationNext: (_context, phase) => mutationNext(phase), assemble: assembleResult },
+};

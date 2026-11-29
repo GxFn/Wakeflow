@@ -1,8 +1,8 @@
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
-import { JsonValueError, parseJsonValue, } from "../../foundation/data/json-value.js";
-import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
+import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
+import { parsePortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFileDigest, readStableFileOrNull, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
@@ -31,19 +31,6 @@ import { readDemandResultReviewSnapshot, } from "../../governance/demand/demand-
 import { observeArchivedDemands, } from "../../governance/observation/archived-demand-observation.js";
 import { WAKEFLOW_OBSERVATION_POLICY, } from "./observation-policy.js";
 import { observeRepositoryPointers, } from "./repository-pointer-observation.js";
-/**
- * 按能力切片准入时选出的传输键取资产期望（ADR-0025 D6）：键为 null（没有传输表的宿主）用它唯一的一份；
- * 有表的宿主必须在 `transportAssets` 里给出每个传输的期望，缺键是组合根的合同违背。这里只按键索引，
- * 不认识键的含义；键由切片经共享选择函数从配置得出。
- */
-export function selectObservationHostAssets(transport, assets, transportAssets) {
-    if (transport === null)
-        return assets ?? null;
-    if (transportAssets === undefined || !Object.hasOwn(transportAssets, transport)) {
-        fail("unexpected", "host-facade", "$facade.transportAssets");
-    }
-    return transportAssets[transport] ?? null;
-}
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
 /** Bound the session aggregate independently of the number of records scanned. */
 const HOOK_RECORDS_MAXIMUM = HOST_HOOK_RECORDS_MAXIMUM;
@@ -545,10 +532,10 @@ async function observeSettingsEntry(root, settings, signal) {
  * 字节）调用——被改写的助手自己核对不出自己，只有服务器侧的核对有意义。
  */
 export async function observeHostAssetState(root, hostId, assets, signal) {
-    return observeHostAsset(root, { hostId, statuslineAsset: assets }, hostId, signal);
+    return observeHostAsset(root, { hostId, assets }, hostId, signal);
 }
 async function observeHostAsset(root, host, currentHostId, signal) {
-    const expected = host.statuslineAsset ?? null;
+    const expected = host.assets;
     if (expected === null || host.hostId !== currentHostId) {
         return Object.freeze({
             hostId: host.hostId,
@@ -699,10 +686,6 @@ export async function observeWorkspace(root, snapshot, ledgerRoot, options) {
     const projections = [];
     const assets = [];
     if (scope === "full") {
-        // 多传输宿主的 profile 与资产期望由能力切片准入时选出（ADR-0025 D1）；仍带传输表的条目是合同违背。
-        if (options.hosts.some((host) => host.transports !== undefined)) {
-            fail("unexpected", "host-facade", "$options.hosts");
-        }
         for (const host of options.hosts) {
             bindings.push(await observeHostBindings(root, snapshot, host, signal));
             hooks.push(await observeHostHooks(root, host.hostId, host.hostId === options.currentHostId, observedAt, signal));

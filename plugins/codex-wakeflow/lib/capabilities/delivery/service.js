@@ -1,53 +1,39 @@
 import path from "node:path";
-import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
-import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
-import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
 import { computeDeliveryPromptDigest, createDeliveryEnvelope, deliveryTaskPackageRef, } from "../../governance/delivery/delivery-envelope.js";
 import { createDeliveryOutcome, } from "../../governance/delivery/delivery-outcome.js";
 import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/demand/delivery-permit-prompt-file.js";
 import { createDeliveryRearm, } from "../../governance/delivery/delivery-rearm.js";
 import { createTargetDeliveryProductDefectRemediationContext } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
 import { createTargetDeliveryReworkContext } from "../../governance/review/target-delivery-rework-context.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
-import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
-import { parseDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
-import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
-import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
-import { computeDemandEventStreamCommitDigest, } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
+import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
-import { observeHostAssetState, selectObservationHostAssets, } from "../../application/observation/workspace-observation.js";
+import { observeHostAssetState } from "../../application/observation/workspace-observation.js";
 import { deriveTargetResultCallbackStatus, parseTargetResultCallbackReissue, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, } from "../../governance/result/target-result-callback.js";
 import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { computeTaskPackageDigest, } from "../../governance/tasking/task-package.js";
 import { createInitialTestExecutionAttempt, createRerunTestExecutionAttempt, } from "../../governance/testing/test-execution-attempt.js";
-import { bindAppendAtCurrentRevision, runAppendCommand, UNOBSERVED_STREAM_REVISION, } from "../../kernel/append-command.js";
-import { commandShellExecutionOptions, parsePublicRequestJson, } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { readHelperObservationFile, } from "../../kernel/helper-observation-file.js";
-import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservationRecord, readHostHookObservations, } from "../../kernel/hook-observations.js";
+import { parsePublicRequestJson } from "../../kernel/public-request.js";
+import { readHostHookObservationRecord } from "../../kernel/hook-observations.js";
 import { deriveDurableId } from "../../kernel/ids.js";
-import { deriveNextProjection } from "../../kernel/next-projection.js";
-import { listPodWorktreeReceipts, readPodWorktreeReceipt, } from "../../governance/pod/pod-worktree-receipts.js";
+import { listPodWorktreeReceipts } from "../../governance/pod/pod-worktree-receipts.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
 import { countPromptCharacters } from "../../kernel/prompt-digest.js";
 import { createWorkClaim, deriveWorkClaimId, inspectWorkClaim, releaseWorkClaim, releaseWorkClaimIfHeld, takeWorkClaim, } from "../../governance/delivery/work-claims.js";
-import { configuredWakeflowWorkspaceHostTransport, selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
-import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
-import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
-import { compileWakeflowWindowLaunchIntents, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
-import { admitPrepareDeliveryResult, admitRearmDeliveryResult, admitRecordDeliveryOutcomeResult, parsePrepareDeliveryRequest, parseRearmDeliveryRequest, parseRecordDeliveryOutcomeRequest, WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION, WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME, WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME, WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME, } from "./contract.js";
-import { deriveClaimBlocker, deriveDeliveryDisposition, derivePermissionModeBlocker, derivePrepareBlockers, deriveRearmBlockers, expectedLaunchPermissionMode, landingSilenceExceeded, prepareDependsOnRearm, sendReturnProvesLanding, } from "./decide.js";
+import { readWakeflowSessionRecords, readWakeflowWindowBinding, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
+import { RECORD_DELIVERY_OUTCOME_CONTRACT, WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
+import { deriveClaimBlocker, deriveDeliveryDisposition, derivePermissionModeBlocker, derivePrepareBlockers, deriveRearmBlockers, expectedLaunchPermissionMode, landingSilenceExceeded, prepareDependsOnRearm, } from "./decide.js";
 import { deliveryPromptRequirementMembers, deliveryPromptRequirementPackage, renderDeliveryPortablePrompt, } from "./prompt.js";
+/** 投递切片的路由拒绝都指向点名目标的字段（公共字节自 1.3 起如此）。 */
+const ROUTE_ERROR_PATH = "$request.targetTaskId";
 function isCallbackPermit(outcome) {
     return "kind" in outcome && outcome.kind === "callback";
 }
@@ -56,48 +42,14 @@ function isCallbackPermit(outcome) {
  * 这里与 `replayPermit` 是"发出许可"的唯一边界：签发前置（本宿主资产核对，`assertHostAssetsCurrent`）
  * 在每条签发路径取得路由之后、追加或取声明之前统一执行，而不是在边界之后补查（W16）。
  */
-async function materializedPermit(context, outcome) {
-    const permit = outcome;
+async function materializedPermit(context, permit, aggregate) {
     if (isCallbackPermit(permit)) {
-        await materializeDeliveryPermitPrompt(context.authority.demandRoot, "callback", permit.callbackId, permit.prompt, signalOptions(context.options.signal));
+        await materializeDeliveryPermitPrompt(context.authority.demandRoot, "callback", permit.callbackId, permit.prompt, signalOptions(context.execution.signal));
     }
     else {
-        await materializeDeliveryPermitPrompt(context.authority.demandRoot, "delivery", permit.envelope.deliveryId, permit.envelope.portablePrompt, signalOptions(context.options.signal));
+        await materializeDeliveryPermitPrompt(context.authority.demandRoot, "delivery", permit.envelope.deliveryId, permit.envelope.portablePrompt, signalOptions(context.execution.signal));
     }
-    return outcome;
-}
-const HANDLER_ERROR_TABLE = Object.freeze({
-    "concurrency-conflict": [
-        "concurrency-conflict",
-        "stream-revision",
-        "$request.expectedStreamRevision",
-    ],
-    "idempotency-conflict": ["idempotency-mismatch", "request-digest", "$request.idempotencyKey"],
-    "decision-rejected": ["precondition-failed", "decision-rejected", "$request"],
-    input: ["invalid-request", "command", "$request"],
-});
-function mapContextError(error) {
-    if (error instanceof DemandOperationAuthorityContextError) {
-        failDemandOperationContext(error, "$request.demandId");
-    }
-    throw error;
-}
-function mapHandlerError(error) {
-    if (error instanceof DemandEventSourcingCommandHandlerError) {
-        const [code, reason, path] = HANDLER_ERROR_TABLE[error.reason] ?? [
-            "io-failure",
-            "event-stream",
-            "$request.demandId",
-        ];
-        fail(code, reason, path, { cause: error });
-    }
-    throw error;
-}
-function mapRepositoryError(error) {
-    if (error instanceof DemandEventSourcingRepositoryError) {
-        fail("io-failure", "event-stream", "$request.demandId", { cause: error });
-    }
-    throw error;
+    return aggregate;
 }
 /** 结局请求里由 Controller 报告、结局记录带着的成员（W，层次计划 §10.2）。 */
 const OUTCOME_MEMBERS = new Set(["attempt", "readback", "observedAt"]);
@@ -132,55 +84,7 @@ function parseInstant(value, path) {
         throw error;
     }
 }
-// ---- 上下文与路由 ---------------------------------------------------------------
-/**
- * ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile 与资产期望（D6）；此后本上下文只读选出的
- * 那份。单传输宿主原样通过。
- */
-function selectFacade(facade, model) {
-    if (facade.transports === undefined)
-        return facade;
-    const { transports: _transports, transportAssets, ...rest } = facade;
-    return Object.freeze({
-        ...rest,
-        resourceProfile: selectWakeflowWorkspaceHostResourceProfile(facade, model),
-        assets: selectObservationHostAssets(configuredWakeflowWorkspaceHostTransport(facade, model), facade.assets, transportAssets),
-    });
-}
-async function openContext(workspaceRoot, envelope, facade, options) {
-    try {
-        const authority = await openDemandOperationAuthorityContext(workspaceRoot, envelope.demandId, options.signal);
-        return Object.freeze({
-            workspaceRoot,
-            authority,
-            facade: selectFacade(facade, authority.config.model),
-            options,
-        });
-    }
-    catch (error) {
-        mapContextError(error);
-    }
-}
-async function closeContext(context) {
-    try {
-        await closeDemandOperationAuthorityContext(context.authority);
-    }
-    catch (error) {
-        mapContextError(error);
-    }
-}
-/** 请求没有给流修订时按当前修订来；给了就原样保留（见内核的同名规则）。 */
-function bindingAt(context, binding) {
-    return bindAppendAtCurrentRevision(binding, context.authority.loaded.aggregate.streamRevision);
-}
-/** 追加前先核对观察到的流修订：过期修订不该先取声明再在提交边界失败。 */
-function assertFreshRevision(context, binding) {
-    if (context.authority.loaded.aggregate.streamRevision !== binding.expectedStreamRevision) {
-        fail("concurrency-conflict", "stream-revision", "$request.expectedStreamRevision", {
-            details: { observed: String(context.authority.loaded.aggregate.streamRevision) },
-        });
-    }
-}
+// ---- 路由 ---------------------------------------------------------------------
 function targetOf(context, targetTaskId) {
     const target = context.authority.loaded.aggregate.state.targetTasks.find((entry) => entry.targetTaskId === targetTaskId);
     if (target === undefined)
@@ -204,168 +108,43 @@ function deliveryTargetOf(context, deliveryId) {
  */
 function workspaceRootFromWindow(context, route) {
     const workspaceRoot = context.workspaceRoot.absolutePath;
-    const windowRoot = route.worktreePath ?? path.resolve(workspaceRoot, route.configuredPlacement);
+    const windowRoot = route.worktreePath ?? path.resolve(workspaceRoot, route.intent.root.configuredPlacement);
     const relative = path.relative(windowRoot, workspaceRoot);
     return relative === "" ? "." : relative;
 }
-async function readBinding(context, windowId) {
-    const binding = await findBinding(context, windowId);
-    if (binding === undefined)
-        fail("precondition-failed", "binding-missing", "$request.targetTaskId");
-    if (binding.hostId !== context.facade.hostId) {
-        fail("precondition-failed", "binding-host", "$request.targetTaskId");
-    }
-    return binding;
-}
-async function findBinding(context, windowId) {
-    const { facade, authority } = context;
-    let bindings;
-    try {
-        const storeAuthority = compileWakeflowWindowHostBindingStoreAuthority(authority.config.model, facade.resourceProfile, facade.identityProfile);
-        bindings = (await inspectWakeflowWindowHostBindingInventory(context.workspaceRoot, storeAuthority, signalOptions(context.options.signal))).bindings;
-    }
-    catch (error) {
-        if (error instanceof WakeflowWindowHostBindingStoreError) {
-            fail("precondition-failed", "binding-store", "$request.targetTaskId", { cause: error });
-        }
-        throw error;
-    }
-    return bindings.find((entry) => entry.windowId === windowId);
-}
 /**
- * 接收窗口自己的桌面会话 id（X29）：只有本宿主的绑定、且组合根注入了读取端时才读；tmux 定位器读出 null。
- * 许可的 hostAction 带着它，Agent 发送时不必再去翻登记结果。
+ * 窗口的路由：worktree pod 的产品窗口要求 worktree 回执存在且与当前绑定同代（能力卡 6，ADR-0010）；接收
+ * 窗口自己的会话 id（X29）随路由给出，许可的 hostAction 带着它，Agent 发送时不必再去翻登记结果。
  */
-async function windowDesktopSessionIdFor(context, binding) {
-    const read = context.facade.readControllerDesktopSessionId;
-    if (read === undefined || binding.hostId !== context.facade.hostId)
-        return null;
-    return read(context.workspaceRoot, binding.windowId, binding.bindingId, context.options.signal);
-}
-function digestBinding(binding) {
-    return computeCanonicalJsonSha256Digest(parseJsonValue(binding, "$binding"));
-}
 async function loadRoute(context, windowId) {
-    const { facade, authority } = context;
-    const binding = await readBinding(context, windowId);
-    const intent = compileWakeflowWindowLaunchIntents(authority.config.model, facade.resourceProfile).intents.find((entry) => entry.windowId === windowId);
-    if (intent === undefined)
-        fail("precondition-failed", "window-unknown", "$request.targetTaskId");
-    return Object.freeze({
-        binding,
-        bindingDigest: digestBinding(binding),
-        handleDigest: computeSha256Digest(encodeUtf8(binding.handle.value, "$handle"), "$handle"),
-        transport: facade.resourceProfile.launch.kind,
-        desktopSessionId: await windowDesktopSessionIdFor(context, binding),
-        displayTitle: intent.displayTitle,
-        configuredPlacement: intent.root.configuredPlacement,
-        podId: intent.podId,
-        podName: intent.podName,
-        podPlacement: intent.podPlacement,
-        worktreePath: await worktreePathFor(context, intent, binding),
-    });
-}
-/** worktree pod 的产品窗口：投递准备要求 worktree 回执存在且与当前绑定同代（能力卡 6，ADR-0010）。 */
-async function worktreePathFor(context, intent, binding) {
-    if (intent.worktree === null)
-        return null;
-    const receipt = await readPodWorktreeReceipt(context.workspaceRoot, context.facade.hostId, intent.podId, intent.worktree.repositoryId, signalOptions(context.options.signal));
-    if (receipt === null) {
-        fail("precondition-failed", "worktree-receipt-missing", "$request.targetTaskId");
-    }
-    if (receipt.bindingId !== binding.bindingId) {
-        fail("precondition-failed", "worktree-receipt-stale", "$request.targetTaskId");
-    }
-    return receipt.path;
+    return resolveWakeflowWindowRoute(context.workspaceRoot, context.host, context.authority.config.model, windowId, { errorPath: ROUTE_ERROR_PATH, worktree: "required", signal: context.execution.signal });
 }
 /** Test 窗口以附加目录方式读 pod 的 worktree：每仓库一条相对本窗口根的路径（ADR-0010 D4）。 */
 async function attachedWorktreesFor(context, taskPackage, route) {
-    if (taskPackage.workType !== "test" || route.podPlacement !== "worktree")
+    if (taskPackage.workType !== "test" || route.intent.podPlacement !== "worktree")
         return Object.freeze([]);
-    const receipts = await listPodWorktreeReceipts(context.workspaceRoot, context.facade.hostId, route.podId, signalOptions(context.options.signal));
-    const windowRoot = path.resolve(context.workspaceRoot.absolutePath, route.configuredPlacement);
+    const receipts = await listPodWorktreeReceipts(context.workspaceRoot, context.host.hostId, route.intent.podId, signalOptions(context.execution.signal));
+    const windowRoot = path.resolve(context.workspaceRoot.absolutePath, route.intent.root.configuredPlacement);
     return Object.freeze(receipts.map((receipt) => Object.freeze({
         repositoryId: receipt.repositoryId,
         pathFromWindow: path.relative(windowRoot, receipt.path),
     })));
 }
 // ---- 事件流 -------------------------------------------------------------------
-async function boundCommit(repository, binding, signal) {
-    try {
-        return await repository.findCommitByIdempotencyKey(binding.idempotencyKey, signalOptions(signal));
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
+async function loadEnvelope(context, deliveryId) {
+    const located = await context.events.preparedDelivery(deliveryId);
+    if (located === null)
+        fail("not-found", "envelope-unknown", "$request.deliveryId");
+    return located.event.data.envelope;
 }
-async function appendCommand(repository, command, binding, options) {
-    try {
-        return await executeDemandEventSourcingCommand(repository, command, {
-            commitId: binding.commitId,
-            expectedStreamRevision: binding.expectedStreamRevision,
-            idempotency: { key: binding.idempotencyKey, requestDigest: binding.requestDigest },
-            writer: options.writer ?? null,
-            ...signalOptions(options.signal),
-        });
-    }
-    catch (error) {
-        mapHandlerError(error);
-    }
-}
-function committedEvent(commandResult, eventType) {
-    const stored = commandResult.commit.events[0];
-    if (stored === undefined)
-        fail("precondition-failed", "commit-empty", "$request.idempotencyKey");
-    const event = upcastDemandEventSourcingStoredEvent(stored);
-    if (event.eventType !== eventType) {
-        fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
-    }
-    return Object.freeze({ stored, event });
-}
-async function loadEnvelope(repository, deliveryId, signal) {
-    try {
-        const located = await repository.findDeliveryPreparedEvent(deliveryId, signalOptions(signal));
-        if (located === null)
-            fail("not-found", "envelope-unknown", "$request.deliveryId");
-        return located.event.data.envelope;
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
-}
-async function loadTaskPackage(repository, target, signal) {
-    try {
-        const located = await repository.findTargetTaskPlannedEvent(target.taskPackageId, signalOptions(signal));
-        if (located === null)
-            fail("precondition-failed", "task-package-missing", "$request.targetTaskId");
-        return located.event.data.taskPackage;
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
-}
-/**
- * 提交后读取复核快照；快照读不出（快照自己的错误或它下面任何模块的错误）映射为稳定的 Wakeflow 错误，
- * 而不是 unexpected。
- */
-async function readSnapshotForNext(context) {
-    try {
-        return await readDemandResultReviewSnapshot(context.authority.demandRoot, signalOptions(context.options.signal));
-    }
-    catch (error) {
-        if (error instanceof ModuleError) {
-            fail("io-failure", "result-review-snapshot", "$request.demandId", { cause: error });
-        }
-        throw error;
-    }
-}
-async function next(context, outcome) {
-    const snapshot = await readSnapshotForNext(context);
-    const route = buildDemandControllerRoute({ ...context.authority.loaded, aggregate: outcome.commandResult.aggregate }, snapshot);
-    return deriveNextProjection(route);
+async function loadTaskPackage(context, target) {
+    const located = await context.events.plannedTask(target.taskPackageId);
+    if (located === null)
+        fail("precondition-failed", "task-package-missing", "$request.targetTaskId");
+    return located.event.data.taskPackage;
 }
 async function takeClaim(context, route, holder, claimId, now) {
-    const signal = signalOptions(context.options.signal);
+    const signal = signalOptions(context.execution.signal);
     const windowId = route.binding.windowId;
     const existing = (await inspectWorkClaim(context.workspaceRoot, windowId, signal)).claim;
     const knownDeliveryIds = context.authority.loaded.aggregate.state.targetTasks.flatMap((entry) => entry.phase === "planned" || entry.phase === "superseded"
@@ -384,7 +163,7 @@ async function takeClaim(context, route, holder, claimId, now) {
     }
     const claim = createWorkClaim({
         claimId,
-        hostId: context.facade.hostId,
+        hostId: context.host.hostId,
         windowId,
         bindingId: route.binding.bindingId,
         holder,
@@ -408,8 +187,8 @@ async function takeClaim(context, route, holder, claimId, now) {
 }
 /** 声明与绑定存储各自加锁：取得声明后复核绑定摘要，窗口在检查与声明之间被重绑时拒绝。 */
 async function assertBindingUnchanged(context, route) {
-    const current = await readBinding(context, route.binding.windowId);
-    if (digestBinding(current) !== route.bindingDigest) {
+    const current = await readWakeflowWindowBinding(context.workspaceRoot, context.host, context.authority.config.model, route.binding.windowId, { errorPath: ROUTE_ERROR_PATH, signal: context.execution.signal });
+    if (current.bindingDigest !== route.bindingDigest) {
         fail("precondition-failed", "binding-changed", "$request.targetTaskId");
     }
 }
@@ -421,7 +200,7 @@ async function assertBindingUnchanged(context, route) {
 async function settleClaim(context, taken) {
     if (taken.deferredOrphan === null)
         return;
-    const signal = signalOptions(context.options.signal);
+    const signal = signalOptions(context.execution.signal);
     try {
         await releaseWorkClaim(context.workspaceRoot, taken.deferredOrphan, signal);
     }
@@ -433,27 +212,19 @@ async function settleClaim(context, taken) {
 }
 async function releaseQuietly(context, claim) {
     try {
-        await releaseWorkClaim(context.workspaceRoot, claim, signalOptions(context.options.signal));
+        await releaseWorkClaim(context.workspaceRoot, claim, signalOptions(context.execution.signal));
     }
     catch {
         // 追加失败后的回滚是尽力而为；残留声明由 endpoint 的 release-claim 恢复门处理。
     }
 }
-async function loadHistory(repository, signal) {
-    try {
-        return await repository.auditTargetResultHistory(signalOptions(signal));
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
-}
-async function loadReworkSource(repository, target, signal) {
+async function loadReworkSource(context, target) {
     if (target.phase !== "rework-requested")
         fail("precondition-failed", "rework-phase", "$request.targetTaskId");
-    return loadReworkSourceById(repository, target.currentDelivery.reviewDecision.targetReviewDecisionId, target.currentDelivery.targetResult.targetResultId, signal);
+    return loadReworkSourceById(context, target.currentDelivery.reviewDecision.targetReviewDecisionId, target.currentDelivery.targetResult.targetResultId);
 }
-async function loadReworkSourceById(repository, targetReviewDecisionId, targetResultId, signal) {
-    const history = await loadHistory(repository, signal);
+async function loadReworkSourceById(context, targetReviewDecisionId, targetResultId) {
+    const history = await context.events.history();
     const decisionSource = history.targetReviewDecisions.find((entry) => entry.decision.targetReviewDecisionId === targetReviewDecisionId);
     const resultSource = history.targetResults.find((entry) => entry.result.targetResultId === targetResultId);
     if (decisionSource === undefined || resultSource === undefined) {
@@ -472,14 +243,14 @@ async function loadReworkSourceById(repository, targetReviewDecisionId, targetRe
         throw error;
     }
 }
-async function loadRemediationSource(repository, target, signal) {
+async function loadRemediationSource(context, target) {
     if (target.phase !== "product-defect-rework-requested") {
         fail("precondition-failed", "remediation-phase", "$request.targetTaskId");
     }
-    return loadRemediationSourceById(repository, target.productDefectRemediation.productDefectRemediationId, target.currentDelivery.targetResult.targetResultId, signal);
+    return loadRemediationSourceById(context, target.productDefectRemediation.productDefectRemediationId, target.currentDelivery.targetResult.targetResultId);
 }
-async function loadRemediationSourceById(repository, productDefectRemediationId, targetResultId, signal) {
-    const history = await loadHistory(repository, signal);
+async function loadRemediationSourceById(context, productDefectRemediationId, targetResultId) {
+    const history = await context.events.history();
     const authorizationSource = history.productDefectRemediationAuthorizations.find((entry) => entry.authorization.productDefectRemediationId === productDefectRemediationId);
     const resultSource = history.targetResults.find((entry) => entry.result.targetResultId === targetResultId);
     if (authorizationSource === undefined || resultSource === undefined) {
@@ -491,15 +262,15 @@ async function loadRemediationSourceById(repository, productDefectRemediationId,
     });
 }
 /** 重跑范围来自 `request-another-attempt{stepIds}` 决定记录（§13.87 D6）。 */
-async function loadRerunStepIds(repository, targetReviewDecisionId, signal) {
-    const history = await loadHistory(repository, signal);
+async function loadRerunStepIds(context, targetReviewDecisionId) {
+    const history = await context.events.history();
     const decision = history.targetReviewDecisions.find((entry) => entry.decision.targetReviewDecisionId === targetReviewDecisionId)?.decision;
     if (decision?.kind !== "WakeflowControllerTestReviewDecision") {
         fail("precondition-failed", "rerun-decision", "$request.targetTaskId");
     }
     return decision.stepIds;
 }
-async function testAttemptFor(repository, target, taskPackage, testAttemptId, signal) {
+async function testAttemptFor(context, target, taskPackage, testAttemptId) {
     if (target.workType !== "test")
         fail("precondition-failed", "target-work-type", "$request.targetTaskId");
     if (target.phase === "planned") {
@@ -523,7 +294,7 @@ async function testAttemptFor(repository, target, taskPackage, testAttemptId, si
     const previousAttempt = target.testAttempts.at(-1);
     if (previousAttempt === undefined)
         fail("precondition-failed", "rerun-history", "$request.targetTaskId");
-    const stepIds = await loadRerunStepIds(repository, target.currentDelivery.reviewDecision.targetReviewDecisionId, signal);
+    const stepIds = await loadRerunStepIds(context, target.currentDelivery.reviewDecision.targetReviewDecisionId);
     try {
         return createRerunTestExecutionAttempt({
             testAttemptId,
@@ -567,11 +338,11 @@ function testContractSection(taskPackage, attempt) {
 }
 function renderPrompt(context, input, sources, pointer) {
     const { taskPackage, route } = sources;
-    const instructionFile = context.facade.resourceProfile.instructionFileName;
+    const instructionFile = context.host.resourceProfile.instructionFileName;
     const repositoryId = taskPackage.workType === "implementation" ? taskPackage.assignment.repositoryId : null;
     return renderDeliveryPortablePrompt({
         language: input.language,
-        displayTitle: route.displayTitle,
+        displayTitle: route.intent.displayTitle,
         taskPackage,
         authored: {
             goal: input.authored.goal,
@@ -580,14 +351,14 @@ function renderPrompt(context, input, sources, pointer) {
         },
         identity: {
             demandId: taskPackage.demandId,
-            podId: `${route.podName} (${route.podId})`,
+            podId: `${route.intent.podName} (${route.intent.podId})`,
             windowId: route.binding.windowId,
             repositoryId,
             bindingId: route.binding.bindingId,
         },
         readingOrder: {
             executionRootFromWorkspace: path.relative(context.workspaceRoot.absolutePath, route.worktreePath ??
-                path.resolve(context.workspaceRoot.absolutePath, route.configuredPlacement)) || ".",
+                path.resolve(context.workspaceRoot.absolutePath, route.intent.root.configuredPlacement)) || ".",
             workspaceRootFromWindow: workspaceRootFromWindow(context, route),
             attachedWorktrees: sources.attachedWorktrees,
             taskPackageRef: deliveryTaskPackageRef(taskPackage.demandId, taskPackage.taskPackageId),
@@ -603,31 +374,32 @@ function renderPrompt(context, input, sources, pointer) {
         testContract: sources.testContract,
     });
 }
-async function replayPermit(context, commandResult, eventType) {
-    const { stored, event } = committedEvent(commandResult, eventType);
-    const repository = new DemandEventSourcingRepository(context.authority.demandRoot);
-    const deliveryId = event.eventType === "delivery.delivery-prepared"
-        ? event.data.envelope.deliveryId
-        : event.eventType === "delivery.delivery-rearmed"
-            ? event.data.rearm.deliveryId
-            : fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
-    const envelope = event.eventType === "delivery.delivery-prepared"
-        ? event.data.envelope
-        : await loadEnvelope(repository, deliveryId, context.options.signal);
-    const generation = event.eventType === "delivery.delivery-rearmed" ? event.data.rearm.generation : 1;
-    const fence = event.eventType === "delivery.delivery-rearmed" ? event.data.rearm.fence : envelope.fence;
-    const route = await loadRoute(context, envelope.route.windowId);
-    // 重放也是一次发出许可：助手字节已漂移就不再交出同一许可（W16）。
-    await assertHostAssetsCurrent(context, route, eventType === "delivery.delivery-prepared" ? "$request.targetTaskId" : "$request.deliveryId");
+/** 一次签发落账之后的许可：围栏的流修订是签发事件自己的。 */
+function issuedPermit(envelope, route, generation, fence, issuedAt, commit) {
     return Object.freeze({
-        commandResult: Object.freeze({ disposition: "idempotent", ...commandResult }),
         envelope,
         route,
         generation,
-        fence: Object.freeze({ claimId: fence.claimId, claimDigest: fence.claimDigest }),
-        issuedAt: event.recordedAt,
-        eventId: stored.eventId,
+        fence: Object.freeze({
+            claimId: fence.claimId,
+            claimDigest: fence.claimDigest,
+            streamRevision: commit.events[0].streamRevision,
+        }),
+        issuedAt,
     });
+}
+/** prepare 与 rearm 的重放：许可从签发事件重建，信封从 prepared 事件读回。 */
+async function replayPermit(context, commit, event) {
+    const prepared = event.eventType === "delivery.delivery-prepared";
+    const envelope = prepared
+        ? event.data.envelope
+        : await loadEnvelope(context, event.data.rearm.deliveryId);
+    const route = await loadRoute(context, envelope.route.windowId);
+    // 重放也是一次发出许可：助手字节已漂移就不再交出同一许可（W16）。
+    await assertHostAssetsCurrent(context, route, prepared ? "$request.targetTaskId" : "$request.deliveryId");
+    return prepared
+        ? issuedPermit(envelope, route, 1, envelope.fence, event.recordedAt, commit)
+        : issuedPermit(envelope, route, event.data.rearm.generation, event.data.rearm.fence, event.recordedAt, commit);
 }
 /**
  * 发送前被拒的目标：窗口当前的路由，以及被拒信封绑定的是否已经不是它——窗口在那之后被替换过，那份信封
@@ -649,23 +421,12 @@ async function rejectedTargetRoute(context, target, workType, taskPackage) {
 async function admittedRoute(context, known, taskPackage) {
     return known ?? loadRoute(context, taskPackage.assignment.windowId);
 }
-async function executePrepare(context, input, requestedBinding) {
-    const { authority, options } = context;
-    const binding = bindingAt(context, requestedBinding);
-    const repository = new DemandEventSourcingRepository(authority.demandRoot);
-    const bound = await boundCommit(repository, binding, options.signal);
-    if (bound !== null) {
-        if (bound.idempotency?.requestDigest !== binding.requestDigest) {
-            fail("idempotency-mismatch", "request-digest", "$request.idempotencyKey");
-        }
-        return replayPermit(context, { commit: bound, aggregate: authority.loaded.aggregate }, "delivery.delivery-prepared");
-    }
-    assertFreshRevision(context, binding);
+async function decidePrepare(context, input, binding, hold) {
     const target = targetOf(context, input.targetTaskId);
     const currentGeneration = target.phase === "planned" || target.phase === "superseded"
         ? null
         : target.currentDelivery.generation;
-    const taskPackage = await loadTaskPackage(repository, target, options.signal);
+    const taskPackage = await loadTaskPackage(context, target);
     const state = context.authority.loaded.aggregate.state;
     const workType = target.workType === "test" ? "test" : "implementation";
     const rejected = await rejectedTargetRoute(context, target, workType, taskPackage);
@@ -685,64 +446,63 @@ async function executePrepare(context, input, requestedBinding) {
         rejectWith(blockers, "$request.targetTaskId");
     const route = await admittedRoute(context, rejected.route, taskPackage);
     await assertHostAssetsCurrent(context, route);
-    const demandId = authority.loaded.identity.demandId;
+    const demandId = context.authority.loaded.identity.demandId;
     const deliveryId = deriveDurableId("target-delivery", "prepare-delivery", demandId, binding.idempotencyKey);
     const claimId = deriveWorkClaimId("prepare-delivery", demandId, binding.idempotencyKey);
-    const now = nowFrom(options);
-    const sources = await prepareSources(context, repository, target, taskPackage, route, binding);
+    const now = nowFrom(context.execution);
+    const sources = await prepareSources(context, target, taskPackage, route, binding);
     const taken = await takeClaim(context, route, { demandId, targetTaskId: target.targetTaskId, deliveryId, generation: 1 }, claimId, now);
-    let envelope;
-    let commandResult;
-    try {
-        const portablePrompt = renderPrompt(context, input, sources.prompt, {
-            deliveryId,
-            claimDigest: taken.claim.claimDigest,
-            generation: 1,
-        });
-        envelope = createEnvelope(input, sources, taken.claim, {
-            deliveryId,
-            taskPackage,
-            route,
-            portablePrompt,
-            expectedStreamRevision: binding.expectedStreamRevision,
-            preparedAt: now,
-        });
-        const command = parseDemandEventSourcingCommand({
-            commandType: "delivery.prepare-delivery",
-            commandVersion: 1,
-            eventId: deriveDurableId("demand-event", "prepare-delivery", demandId, binding.idempotencyKey),
-            envelope,
-            taskPackage,
-            ...(sources.reworkSource === null ? {} : { reworkSource: sources.reworkSource }),
-            ...(sources.remediationSource === null
-                ? {}
-                : { productDefectRemediationSource: sources.remediationSource }),
-        });
-        commandResult = await appendCommand(repository, command, binding, options);
-    }
-    catch (error) {
-        // 没有提交（含撞上 stream-revision）：只回滚本次新建的声明；延后回收的孤儿原样留给它的持有者。
-        if (taken.created)
-            await releaseQuietly(context, taken.claim);
-        throw error;
-    }
-    if (commandResult.disposition === "idempotent") {
-        return replayPermit(context, commandResult, "delivery.delivery-prepared");
-    }
-    await settleClaim(context, taken);
-    return Object.freeze({
-        commandResult,
-        envelope,
-        route,
+    // 没有提交（含撞上 stream-revision）：只回滚本次新建的声明；延后回收的孤儿原样留给它的持有者。
+    if (taken.created)
+        hold(() => releaseQuietly(context, taken.claim));
+    const portablePrompt = renderPrompt(context, input, sources.prompt, {
+        deliveryId,
+        claimDigest: taken.claim.claimDigest,
         generation: 1,
-        fence: Object.freeze({ claimId: taken.claim.claimId, claimDigest: taken.claim.claimDigest }),
-        issuedAt: now,
-        eventId: committedEvent(commandResult, "delivery.delivery-prepared").stored.eventId,
     });
+    const envelope = createEnvelope(input, sources, taken.claim, {
+        deliveryId,
+        taskPackage,
+        route,
+        portablePrompt,
+        expectedStreamRevision: binding.expectedStreamRevision,
+        preparedAt: now,
+    });
+    const command = parseDemandEventSourcingCommand({
+        commandType: "delivery.prepare-delivery",
+        commandVersion: 1,
+        eventId: deriveDurableId("demand-event", "prepare-delivery", demandId, binding.idempotencyKey),
+        envelope,
+        taskPackage,
+        ...(sources.reworkSource === null ? {} : { reworkSource: sources.reworkSource }),
+        ...(sources.remediationSource === null
+            ? {}
+            : { productDefectRemediationSource: sources.remediationSource }),
+    });
+    return { command, pending: { envelope, route, taken, now } };
 }
+/** `wakeflow_prepare_delivery` 的规格；登记在本切片的 `tool.ts`。 */
+export const PREPARE_DELIVERY_SPEC = {
+    kind: "WakeflowPrepareDeliveryResult",
+    schemaVersion: WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,
+    eventTypes: ["delivery.delivery-prepared"],
+    input: (request) => ({
+        targetTaskId: request.targetTaskId,
+        authored: request.authored,
+        language: request.language ?? "en",
+    }),
+    decide: decidePrepare,
+    committed: async (context, { envelope, route, taken, now }, commit) => {
+        await settleClaim(context, taken);
+        return issuedPermit(envelope, route, 1, taken.claim, now, commit);
+    },
+    replay: (context, _input, commit, event) => replayPermit(context, commit, event),
+    settle: materializedPermit,
+    body: permitBody,
+};
 /**
  * F1（ADR-0020 决定 1 的 B 类）：许可一经签发，Controller 就会免提示运行已发布的窗口传输助手去投递，所以
- * 签发前由服务器核对本宿主已发布资产的字节——准入时按配置的传输选出的那组期望（ADR-0025 D6：状态栏可选，
+ * 签发前由服务器核对本宿主已发布资产的字节——按配置的传输选出的那组期望（ADR-0025 D6：状态栏可选，
  * 伴随的助手必在）。字节不是制品的就拒绝——被改写的助手不该跑；对账会重新发布它。只核对投递窗口所在宿主
  * 就是本宿主的情形。
  *
@@ -750,10 +510,10 @@ async function executePrepare(context, input, requestedBinding) {
  * 都在取得路由之后、追加或取声明之前调用；`requestPath` 指向该工具请求里点名目标的字段。
  */
 async function assertHostAssetsCurrent(context, route, requestPath = "$request.targetTaskId") {
-    const assets = context.facade.assets ?? null;
-    if (assets === null || route.binding.hostId !== context.facade.hostId)
+    const assets = context.host.transport.assets;
+    if (assets === null || route.binding.hostId !== context.host.hostId)
         return;
-    const observed = await observeHostAssetState(context.workspaceRoot, context.facade.hostId, assets, context.options.signal);
+    const observed = await observeHostAssetState(context.workspaceRoot, context.host.hostId, assets, context.execution.signal);
     if (observed.status === "current")
         return;
     rejectWith([`host-asset-${observed.status}${observed.companion === null ? "" : `:${observed.companion}`}`], requestPath);
@@ -762,7 +522,7 @@ async function assertHostAssetsCurrent(context, route, requestPath = "$request.t
 async function loadSupplementRecord(context, lineage) {
     let loaded;
     try {
-        loaded = await new LedgerAuthorityStore(context.authority.ledgerRoot).loadRequirement(lineage.requirementId, signalOptions(context.options.signal));
+        loaded = await new LedgerAuthorityStore(context.authority.ledgerRoot).loadRequirement(lineage.requirementId, signalOptions(context.execution.signal));
     }
     catch (error) {
         // 读需求包记录的是 Ledger 存储：它把读与解析的失败都报成自己的错误，这里只认它（读取者翻译一次）。
@@ -791,13 +551,12 @@ async function selectedSupplementRecords(context, taskPackage) {
     }
     return Object.freeze(records);
 }
-async function prepareSources(context, repository, target, taskPackage, route, binding) {
-    const signal = context.options.signal;
+async function prepareSources(context, target, taskPackage, route, binding) {
     const attachedWorktrees = await attachedWorktreesFor(context, taskPackage, route);
     const requirementMembers = deliveryPromptRequirementMembers(context.authority.loaded.admittedAuthority.resolvedAuthority, taskPackage.selectedAuthorityRefs, await selectedSupplementRecords(context, taskPackage));
     if (taskPackage.workType === "test") {
         const testAttemptId = deriveDurableId("test-attempt", "prepare-delivery", taskPackage.demandId, binding.idempotencyKey);
-        const attempt = await testAttemptFor(repository, target, taskPackage, testAttemptId, signal);
+        const attempt = await testAttemptFor(context, target, taskPackage, testAttemptId);
         return Object.freeze({
             prompt: {
                 taskPackage,
@@ -813,7 +572,7 @@ async function prepareSources(context, repository, target, taskPackage, route, b
             remediationSource: null,
         });
     }
-    const basis = await implementationBasis(repository, target, signal);
+    const basis = await implementationBasis(context, target);
     try {
         return Object.freeze({
             prompt: {
@@ -841,24 +600,24 @@ async function prepareSources(context, repository, target, taskPackage, route, b
  * 实现投递的返工依据：返工与缺陷修复各从当前决定取；rearm 用尽后换新信封时从被拒信封
  * 原样带过来，否则新 prompt 会丢掉评审决定与必改项，像一次全新的任务。
  */
-async function implementationBasis(repository, target, signal) {
+async function implementationBasis(context, target) {
     const none = { reworkSource: null, remediationSource: null };
     if (target.phase === "rework-requested") {
-        return { ...none, reworkSource: await loadReworkSource(repository, target, signal) };
+        return { ...none, reworkSource: await loadReworkSource(context, target) };
     }
     if (target.phase === "product-defect-rework-requested") {
-        return { ...none, remediationSource: await loadRemediationSource(repository, target, signal) };
+        return { ...none, remediationSource: await loadRemediationSource(context, target) };
     }
     if (target.phase !== "host-effect-rejected")
         return none;
-    const rejected = await loadEnvelope(repository, target.currentDelivery.deliveryId, signal);
+    const rejected = await loadEnvelope(context, target.currentDelivery.deliveryId);
     if (rejected.workType !== "implementation")
         return none;
     if (rejected.rework !== undefined) {
         const { decision, previousResult } = rejected.rework;
         return {
             ...none,
-            reworkSource: await loadReworkSourceById(repository, decision.targetReviewDecisionId, previousResult.targetResultId, signal),
+            reworkSource: await loadReworkSourceById(context, decision.targetReviewDecisionId, previousResult.targetResultId),
         };
     }
     const remediation = rejected.productDefectRemediation;
@@ -866,7 +625,7 @@ async function implementationBasis(repository, target, signal) {
         return none;
     return {
         ...none,
-        remediationSource: await loadRemediationSourceById(repository, remediation.authorization.productDefectRemediationId, remediation.previousResult.targetResultId, signal),
+        remediationSource: await loadRemediationSourceById(context, remediation.authorization.productDefectRemediationId, remediation.previousResult.targetResultId),
     };
 }
 function createEnvelope(input, sources, claim, facts) {
@@ -929,14 +688,9 @@ function createEnvelope(input, sources, claim, facts) {
 function permitPhase(workType) {
     return workType === "test" ? "test-delivery-prepared" : "delivery-prepared";
 }
-function permitBody(envelope, outcome, nextProjection) {
-    const { commandResult, route } = outcome;
-    const stored = commandResult.commit.events[0];
-    if (stored === undefined)
-        fail("unexpected", "commit-empty", "$result");
+function permitBody(outcome) {
+    const { route } = outcome;
     return {
-        schemaVersion: WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,
-        demandId: envelope.demandId,
         delivery: {
             deliveryId: outcome.envelope.deliveryId,
             envelopeDigest: outcome.envelope.envelopeDigest,
@@ -955,51 +709,20 @@ function permitBody(envelope, outcome, nextProjection) {
                 effect: "send-prompt-to-window",
                 hostId: route.binding.hostId,
                 windowId: route.binding.windowId,
-                displayTitle: route.displayTitle,
+                displayTitle: route.intent.displayTitle,
                 bindingId: route.binding.bindingId,
                 handleDigest: route.handleDigest,
                 transport: route.transport,
                 desktopSessionId: route.desktopSessionId,
             },
-            fence: {
-                claimId: outcome.fence.claimId,
-                claimDigest: outcome.fence.claimDigest,
-                streamRevision: stored.streamRevision,
-            },
+            fence: outcome.fence,
             issuedAt: outcome.issuedAt,
-        },
-        event: { eventId: outcome.eventId, streamRevision: stored.streamRevision },
-        commit: {
-            commitId: commandResult.commit.commitId,
-            commitSequence: commandResult.commit.commitSequence,
-            commitDigest: computeDemandEventStreamCommitDigest(commandResult.commit),
-        },
-        stateDigest: commandResult.aggregate.stateDigest,
-        next: {
-            frontier: nextProjection.frontier,
-            owner: nextProjection.owner,
-            suggestedTool: nextProjection.suggestedTool,
-            blockers: [...nextProjection.blockers],
-            ...(nextProjection.subject === undefined ? {} : { subject: nextProjection.subject }),
         },
     };
 }
-function prepareResult(envelope, outcome, nextProjection) {
-    return admitPrepareDeliveryResult({
-        kind: "WakeflowPrepareDeliveryResult",
-        tool: WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
-        status: outcome.commandResult.disposition,
-        ...permitBody(envelope, outcome, nextProjection),
-    });
-}
-function callbackPermitBody(envelope, outcome, nextProjection) {
-    const { commandResult, route } = outcome;
-    const stored = commandResult.commit.events[0];
-    if (stored === undefined)
-        fail("unexpected", "commit-empty", "$result");
+function callbackPermitBody(outcome) {
+    const { route } = outcome;
     return {
-        schemaVersion: WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,
-        demandId: envelope.demandId,
         delivery: {
             deliveryId: outcome.callbackId,
             // 回调没有信封：绑定的是结果本身，这里记结果摘要。
@@ -1013,13 +736,13 @@ function callbackPermitBody(envelope, outcome, nextProjection) {
         },
         permit: {
             prompt: outcome.prompt,
-            promptRef: deliveryPermitPromptRef(outcome.commandResult.aggregate.demandId, "callback", outcome.callbackId),
+            promptRef: deliveryPermitPromptRef(outcome.demandId, "callback", outcome.callbackId),
             promptDigest: outcome.promptDigest,
             hostAction: {
                 effect: "send-prompt-to-window",
                 hostId: route.binding.hostId,
                 windowId: route.binding.windowId,
-                displayTitle: route.displayTitle,
+                displayTitle: route.intent.displayTitle,
                 bindingId: route.binding.bindingId,
                 handleDigest: route.handleDigest,
                 transport: route.transport,
@@ -1028,76 +751,17 @@ function callbackPermitBody(envelope, outcome, nextProjection) {
             fence: null,
             issuedAt: outcome.issuedAt,
         },
-        event: { eventId: outcome.eventId, streamRevision: stored.streamRevision },
-        commit: {
-            commitId: commandResult.commit.commitId,
-            commitSequence: commandResult.commit.commitSequence,
-            commitDigest: computeDemandEventStreamCommitDigest(commandResult.commit),
-        },
-        stateDigest: commandResult.aggregate.stateDigest,
-        next: {
-            frontier: nextProjection.frontier,
-            owner: nextProjection.owner,
-            suggestedTool: nextProjection.suggestedTool,
-            blockers: [...nextProjection.blockers],
-            ...(nextProjection.subject === undefined ? {} : { subject: nextProjection.subject }),
-        },
     };
 }
-function rearmResult(envelope, outcome, nextProjection) {
-    const status = outcome.commandResult.disposition === "committed" ? "rearmed" : "idempotent";
-    if (isCallbackPermit(outcome)) {
-        return admitRearmDeliveryResult({
-            kind: "WakeflowRearmDeliveryResult",
-            tool: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
-            status,
-            rearm: {
-                kind: "callback",
-                previousGeneration: outcome.generation - 1,
-                generation: outcome.generation,
-            },
-            ...callbackPermitBody(envelope, outcome, nextProjection),
-        });
-    }
-    return admitRearmDeliveryResult({
-        kind: "WakeflowRearmDeliveryResult",
-        tool: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
-        status,
-        rearm: {
-            kind: "target",
-            previousGeneration: outcome.generation - 1,
-            generation: outcome.generation,
-        },
-        ...permitBody(envelope, outcome, nextProjection),
-    });
-}
-/** 执行一次 `wakeflow_prepare_delivery`。 */
-export async function executePrepareDeliveryRequest(facade, value, options = {}) {
-    return runAppendCommand({
-        tool: WAKEFLOW_PREPARE_DELIVERY_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parsePrepareDeliveryRequest(raw);
-            return Object.freeze({
-                envelope: Object.freeze({
-                    root: request.root,
-                    demandId: request.demandId,
-                    idempotencyKey: request.idempotencyKey,
-                    expectedStreamRevision: request.expectedStreamRevision ?? UNOBSERVED_STREAM_REVISION,
-                }),
-                input: Object.freeze({
-                    targetTaskId: request.targetTaskId,
-                    authored: request.authored,
-                    language: request.language ?? "en",
-                }),
-            });
-        },
-        open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, facade, options),
-        close: closeContext,
-        privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-        execute: (context, input, binding) => afterMutationRefresh(context.workspaceRoot, context.options.signal, async () => materializedPermit(context, await executePrepare(context, input, binding))),
-        next,
-        result: prepareResult,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
+/** rearm 的主体：换代或重发的那一代，加许可。 */
+function rearmBody(outcome) {
+    const generations = {
+        previousGeneration: outcome.generation - 1,
+        generation: outcome.generation,
+    };
+    return isCallbackPermit(outcome)
+        ? { rearm: { kind: "callback", ...generations }, ...callbackPermitBody(outcome) }
+        : { rearm: { kind: "target", ...generations }, ...permitBody(outcome) };
 }
 // ---- outcome ------------------------------------------------------------------
 const SEND_RETURN_MAXIMUM_BYTES = 16 * 1024;
@@ -1181,7 +845,7 @@ async function resolveOutcomeObservation(context, observation) {
     if (!("outcomeFile" in observation))
         return observation;
     const path = "$request.outcome";
-    const content = await readHelperObservationFile(context.workspaceRoot, context.facade.hostId, observation.outcomeFile, path, context.options.signal);
+    const content = await readHelperObservationFile(context.workspaceRoot, context.host.hostId, observation.outcomeFile, path, context.execution.signal);
     if (content === null ||
         typeof content !== "object" ||
         Array.isArray(content) ||
@@ -1192,7 +856,7 @@ async function resolveOutcomeObservation(context, observation) {
     try {
         // 拼成的是一份新的请求值（已准入的其余成员加文件内容）：按公共请求再准入一次，
         // 同一个被动解析、同一份 Schema。
-        admitted = parseRecordDeliveryOutcomeRequest(parsePublicRequestJson({ ...observation.rest, ...content }));
+        admitted = RECORD_DELIVERY_OUTCOME_CONTRACT.parseRequest(parsePublicRequestJson({ ...observation.rest, ...content }));
     }
     catch (error) {
         if (isWakeflowError(error) && error.code === "invalid-request") {
@@ -1202,16 +866,10 @@ async function resolveOutcomeObservation(context, observation) {
     }
     return inlineOutcomeObservation(admitted, path);
 }
+/** 目标会话的落地记录：共享的会话读取（全量上限、读不出即证据作废），映射成投递要看的那几项。 */
 async function sessionRecords(context, sessionId, since) {
-    // A session's retained records easily exceed the default page: query the full bound, and
-    // let only unreadable record candidates (never foreign file names) void the evidence.
-    const query = { sessionId, since, limit: HOST_HOOK_RECORDS_MAXIMUM };
-    const inventory = await readHostHookObservations(context.workspaceRoot, context.facade.hostId, query, signalOptions(context.options.signal));
-    if (!inventory.complete)
-        fail("io-failure", "observation-query-incomplete", "$observations");
-    if (inventory.unreadable > 0)
-        fail("io-failure", "observation-query-unavailable", "$observations");
-    return inventory.records.map((record) => Object.freeze({
+    const records = await readWakeflowSessionRecords(context.workspaceRoot, context.host.hostId, sessionId, since, context.execution.signal);
+    return records.map((record) => Object.freeze({
         recordId: record.recordId,
         promptDigest: record.promptDigest,
         promptPermitIds: record.promptPermitIds,
@@ -1223,9 +881,9 @@ async function sessionRecords(context, sessionId, since) {
 }
 /** 启动要求的模式：配置覆盖按选出 profile 的宿主键读取，再落到 profile 的启动模板（X4）。 */
 function expectedPermissionMode(context) {
-    const launch = context.authority.config.model.hosts[context.facade.hostId]?.launch;
+    const launch = context.authority.config.model.hosts[context.host.hostId]?.launch;
     const configured = launch !== undefined && "permissionMode" in launch ? launch.permissionMode : undefined;
-    return expectedLaunchPermissionMode(context.facade.resourceProfile, configured);
+    return expectedLaunchPermissionMode(context.host.resourceProfile, configured);
 }
 /** 处置引用的落地记录若报告了与启动要求不同的模式，就在窗口上记一条阻塞（X4）；处置本身不变。 */
 function permissionModeBlockers(context, windowId, landed) {
@@ -1253,10 +911,10 @@ async function replayLandingFindings(context, windowId, prompt, hookRecordId) {
         return { windowBlockers: Object.freeze([]), landing: null };
     let read;
     try {
-        read = await readHostHookObservationRecord(context.workspaceRoot, context.facade.hostId, hookRecordId, signalOptions(context.options.signal));
+        read = await readHostHookObservationRecord(context.workspaceRoot, context.host.hostId, hookRecordId, signalOptions(context.execution.signal));
     }
     catch (error) {
-        if (context.options.signal?.aborted === true)
+        if (context.execution.signal?.aborted === true)
             throw error;
         return {
             windowBlockers: Object.freeze([]),
@@ -1306,26 +964,23 @@ function outcomeDraft(input, target, decision) {
         failOutcome(error);
     }
 }
-function replayOutcome(context, envelope, bound, binding) {
-    if (bound.idempotency?.requestDigest !== binding.requestDigest) {
-        fail("idempotency-mismatch", "request-digest", "$request.idempotencyKey");
-    }
-    const { stored, event } = committedEvent({ commit: bound }, "delivery.delivery-outcome-recorded");
-    if (event.eventType !== "delivery.delivery-outcome-recorded") {
-        fail("unexpected", "commit-kind", "$result");
+/**
+ * 同键重放，并发的同键赢家先落账时也走这里（X4）：结局取自那条提交。重放不要求投递仍是当前投递——目标可能已换到
+ * 更新的信封，身份从被重放投递的信封取。
+ */
+async function replayOutcome(context, input, event) {
+    const envelope = await loadEnvelope(context, input.deliveryId);
+    const outcome = event.data.outcome;
+    const findings = await replayLandingFindings(context, envelope.route.windowId, envelope.portablePrompt, outcome.evidence.hookRecordId);
+    // 追加已提交而释放未完成的裂缝由重放路径补做；助手对缺失或已易主的声明无事可做。
+    if (outcome.claimHandling === "release-authorized") {
+        await releaseClaimFor(context, envelope.route.windowId, outcome.fence);
     }
     return Object.freeze({
-        commandResult: Object.freeze({
-            disposition: "idempotent",
-            commit: bound,
-            aggregate: context.authority.loaded.aggregate,
-        }),
-        outcome: event.data.outcome,
+        outcome,
         targetTaskId: envelope.target.targetTaskId,
         workType: envelope.workType,
-        eventId: stored.eventId,
-        windowBlockers: Object.freeze([]),
-        landing: null,
+        ...findings,
     });
 }
 function assertOutcomeRecordable(target, claimDigest) {
@@ -1345,7 +1000,7 @@ function decideOutcome(context, input, envelope, records, currentlyIndeterminate
     const resolution = input.resolution;
     const landing = records.filter((record) => record.event === "user-prompt-submit");
     return deriveDeliveryDisposition({
-        sendReturnProvesLanding: sendReturnProvesLanding(context.facade.resourceProfile),
+        sendReturnProvesLanding: context.host.transport.landingEvidence === "send-return",
         attempt: {
             status: input.attempt.status,
             evidenceDigest: input.attempt.evidenceDigest ?? null,
@@ -1393,25 +1048,7 @@ async function observedOutcomeDecision(context, input, envelope, sessionId, curr
         throw error;
     }
 }
-async function executeOutcome(context, requested, requestedBinding) {
-    const { authority, options } = context;
-    const binding = bindingAt(context, requestedBinding);
-    const repository = new DemandEventSourcingRepository(authority.demandRoot);
-    const bound = await boundCommit(repository, binding, options.signal);
-    if (bound !== null) {
-        // 重放不要求投递仍是当前投递：目标可能已换到更新的信封，身份从被重放投递的信封取。
-        const replayedEnvelope = await loadEnvelope(repository, requested.deliveryId, options.signal);
-        const recorded = replayOutcome(context, replayedEnvelope, bound, binding);
-        const replayed = Object.freeze({
-            ...recorded,
-            ...(await replayLandingFindings(context, replayedEnvelope.route.windowId, replayedEnvelope.portablePrompt, recorded.outcome.evidence.hookRecordId)),
-        });
-        // 追加已提交而释放未完成的裂缝由重放路径补做；助手对缺失或已易主的声明无事可做。
-        if (replayed.outcome.claimHandling === "release-authorized") {
-            await releaseClaimFor(context, replayedEnvelope.route.windowId, replayed.outcome.fence);
-        }
-        return replayed;
-    }
+async function decideOutcomeRecord(context, requested, binding) {
     // 重放不读观察文件（它只为紧接着的那一次调用存在）；第一次落账才按引用读回。
     const input = Object.freeze({
         deliveryId: requested.deliveryId,
@@ -1420,9 +1057,8 @@ async function executeOutcome(context, requested, requestedBinding) {
         ...(await resolveOutcomeObservation(context, requested.observation)),
     });
     const target = deliveryTargetOf(context, input.deliveryId);
-    assertFreshRevision(context, binding);
     const currentlyIndeterminate = assertOutcomeRecordable(target, input.claimDigest);
-    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
+    const envelope = await loadEnvelope(context, input.deliveryId);
     const route = await loadRoute(context, envelope.route.windowId);
     // 窗口已被换代就不能用新会话的记录给旧信封定处置（复审 D27，与 rearm 同一条规则）。
     if (route.binding.bindingId !== envelope.route.bindingId) {
@@ -1432,7 +1068,7 @@ async function executeOutcome(context, requested, requestedBinding) {
     if (!decision.accepted) {
         const blockers = [decision.blocker];
         if (decision.blocker === "landing-evidence-missing" &&
-            (await silenceExceededFor(repository, { deliveryId: envelope.deliveryId, generation: target.currentDelivery.generation }, input.observedAt, options.signal))) {
+            (await silenceExceededFor(context, { deliveryId: envelope.deliveryId, generation: target.currentDelivery.generation }, input.observedAt))) {
             blockers.push("landing-silence-exceeded");
         }
         rejectWith(blockers, "$request.attempt");
@@ -1441,11 +1077,13 @@ async function executeOutcome(context, requested, requestedBinding) {
     const command = parseDemandEventSourcingCommand({
         commandType: "delivery.record-delivery-outcome",
         commandVersion: 1,
-        eventId: deriveDurableId("demand-event", "record-delivery-outcome", authority.loaded.identity.demandId, binding.idempotencyKey),
+        eventId: deriveDurableId("demand-event", "record-delivery-outcome", context.authority.loaded.identity.demandId, binding.idempotencyKey),
         outcome,
     });
-    const commandResult = await appendCommand(repository, command, binding, options);
-    const committed = committedEvent(commandResult, "delivery.delivery-outcome-recorded");
+    return { command, pending: { outcome, target, envelope, route, records } };
+}
+/** 结局落账之后：释放获准释放的声明，报出落地记录上的窗口发现与字符数。 */
+async function committedOutcome(context, { outcome, target, envelope, route, records }) {
     if (outcome.claimHandling === "release-authorized") {
         await releaseClaimFor(context, route.binding.windowId, outcome.fence);
     }
@@ -1453,53 +1091,33 @@ async function executeOutcome(context, requested, requestedBinding) {
         ? undefined
         : records.find((record) => record.recordId === outcome.evidence.hookRecordId);
     return Object.freeze({
-        commandResult,
         outcome,
         targetTaskId: target.targetTaskId,
         workType: target.workType === "test" ? "test" : "implementation",
-        eventId: committed.stored.eventId,
         windowBlockers: permissionModeBlockers(context, envelope.route.windowId, landed),
         landing: landingCharacters(envelope.portablePrompt, outcome.evidence.hookRecordId, landed),
     });
 }
 /** 只释放仍属于本次投递的声明；缺失或已易主（例如已被 rearm 重取）都不是错误。 */
 async function releaseClaimFor(context, windowId, fence) {
-    await releaseWorkClaimIfHeld(context.workspaceRoot, windowId, fence, signalOptions(context.options.signal));
+    await releaseWorkClaimIfHeld(context.workspaceRoot, windowId, fence, signalOptions(context.execution.signal));
 }
-async function silenceExceededFor(repository, delivery, now, signal) {
-    try {
-        const outcomes = await repository.findDeliveryOutcomeRecordedEvents(delivery.deliveryId, signalOptions(signal));
-        // 静默从本代第一次 indeterminate 起算；更早一代被解决并 rearm 之后不再计入。
-        const first = outcomes.find((entry) => entry.event.data.outcome.generation === delivery.generation &&
-            entry.event.data.outcome.disposition === "indeterminate");
-        return first !== undefined && landingSilenceExceeded(first.event.recordedAt, now);
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
+async function silenceExceededFor(context, delivery, now) {
+    const outcomes = await context.events.deliveryOutcomes(delivery.deliveryId);
+    // 静默从本代第一次 indeterminate 起算；更早一代被解决并 rearm 之后不再计入。
+    const first = outcomes.find((entry) => entry.event.data.outcome.generation === delivery.generation &&
+        entry.event.data.outcome.disposition === "indeterminate");
+    return first !== undefined && landingSilenceExceeded(first.event.recordedAt, now);
 }
 const OUTCOME_PHASE_SUFFIX = Object.freeze({
     accepted: "accepted",
     indeterminate: "indeterminate",
     "rejected-before-send": "rejected",
 });
-function outcomeResult(envelope, outcome, nextProjection) {
-    const { commandResult } = outcome;
-    const stored = commandResult.commit.events[0];
-    if (stored === undefined)
-        fail("unexpected", "commit-empty", "$result");
+function outcomeBody(outcome) {
     // phase 取自结局本身：重放时目标可能已换到更新的信封，结果仍要与首次记录一致。
     const phase = `${outcome.workType === "test" ? "test-" : ""}host-effect-${OUTCOME_PHASE_SUFFIX[outcome.outcome.disposition]}`;
-    const blockers = [...nextProjection.blockers];
-    if (outcome.outcome.disposition === "indeterminate")
-        blockers.push("landing-evidence-missing");
-    blockers.push(...outcome.windowBlockers);
-    return admitRecordDeliveryOutcomeResult({
-        kind: "WakeflowRecordDeliveryOutcomeResult",
-        schemaVersion: WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
-        status: commandResult.disposition === "committed" ? "recorded" : "idempotent",
-        demandId: envelope.demandId,
+    return {
         outcome: {
             deliveryId: outcome.outcome.deliveryId,
             generation: outcome.outcome.generation,
@@ -1512,65 +1130,53 @@ function outcomeResult(envelope, outcome, nextProjection) {
             landing: outcome.landing,
         },
         target: { targetTaskId: outcome.targetTaskId, workType: outcome.workType, phase },
-        event: { eventId: outcome.eventId, streamRevision: stored.streamRevision },
-        commit: {
-            commitId: commandResult.commit.commitId,
-            commitSequence: commandResult.commit.commitSequence,
-            commitDigest: computeDemandEventStreamCommitDigest(commandResult.commit),
-        },
-        stateDigest: commandResult.aggregate.stateDigest,
-        next: {
-            frontier: nextProjection.frontier,
-            owner: nextProjection.owner,
-            suggestedTool: nextProjection.suggestedTool,
-            blockers,
-            ...(nextProjection.subject === undefined ? {} : { subject: nextProjection.subject }),
-        },
-    });
+    };
 }
-/** 执行一次 `wakeflow_record_delivery_outcome`。 */
-export async function executeRecordDeliveryOutcomeRequest(facade, value, options = {}) {
-    return runAppendCommand({
-        tool: WAKEFLOW_RECORD_DELIVERY_OUTCOME_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseRecordDeliveryOutcomeRequest(raw);
-            return Object.freeze({
-                envelope: Object.freeze({
-                    root: request.root,
-                    demandId: request.demandId,
-                    idempotencyKey: request.idempotencyKey,
-                    expectedStreamRevision: request.expectedStreamRevision ?? UNOBSERVED_STREAM_REVISION,
-                }),
-                input: Object.freeze({
-                    deliveryId: request.deliveryId,
-                    claimDigest: request.claimDigest,
-                    resolution: request.resolution,
-                    observation: outcomeObservationInput(request),
-                }),
-            });
-        },
-        open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, facade, options),
-        close: closeContext,
-        privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-        execute: (context, input, binding) => afterMutationRefresh(context.workspaceRoot, context.options.signal, () => executeOutcome(context, input, binding)),
-        next,
-        result: outcomeResult,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_record_delivery_outcome` 的规格；登记在本切片的 `tool.ts`。 */
+export const RECORD_DELIVERY_OUTCOME_SPEC = {
+    kind: "WakeflowRecordDeliveryOutcomeResult",
+    schemaVersion: WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,
+    committedStatus: "recorded",
+    eventTypes: ["delivery.delivery-outcome-recorded"],
+    input: (request) => Object.freeze({
+        deliveryId: request.deliveryId,
+        claimDigest: request.claimDigest,
+        resolution: request.resolution,
+        observation: outcomeObservationInput(request),
+    }),
+    decide: decideOutcomeRecord,
+    committed: committedOutcome,
+    replay: (context, input, _commit, event) => replayOutcome(context, input, event),
+    nextBlockers: (outcome) => [
+        ...(outcome.outcome.disposition === "indeterminate" ? ["landing-evidence-missing"] : []),
+        ...outcome.windowBlockers,
+    ],
+    body: outcomeBody,
+};
 /** 回调 id 命中某个已回报结果的当前回调即走回调分支；否则按投递 id 查找。 */
 function callbackTargetOf(context, callbackId) {
     const target = context.authority.loaded.aggregate.state.targetTasks.find((entry) => (entry.phase === "result-reported" || entry.phase === "test-result-reported") &&
         entry.currentDelivery.targetResult.callback.callbackId === callbackId);
     return target ?? null;
 }
-async function replayCallbackReissue(context, commandResult) {
-    const stored = commandResult.commit.events[0];
-    if (stored === undefined)
-        fail("precondition-failed", "commit-empty", "$request.idempotencyKey");
-    const event = upcastDemandEventSourcingStoredEvent(stored);
-    if (event.eventType !== "result.callback-reissued") {
-        fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
-    }
+/** 回调重发的许可：prompt 沿用结果事件里的回调记录，代际与时刻取自重发记录。 */
+function reissuedCallback(context, target, route, prompt, reissue) {
+    return Object.freeze({
+        kind: "callback",
+        demandId: context.authority.loaded.identity.demandId,
+        targetTaskId: target.targetTaskId,
+        workType: target.workType === "test" ? "test" : "implementation",
+        phase: target.phase,
+        callbackId: reissue.callbackId,
+        resultDigest: target.currentDelivery.targetResult.resultDigest,
+        prompt,
+        promptDigest: reissue.promptDigest,
+        route,
+        generation: reissue.generation,
+        issuedAt: reissue.issuedAt,
+    });
+}
+async function replayCallbackReissue(context, event) {
     const reissue = event.data.reissue;
     const target = callbackTargetOf(context, reissue.callbackId);
     if (target === null)
@@ -1578,47 +1184,26 @@ async function replayCallbackReissue(context, commandResult) {
     const located = await loadResultEvent(context, target.currentDelivery.fence.claimId);
     const route = await loadRoute(context, reissue.controllerWindowId);
     await assertHostAssetsCurrent(context, route, "$request.deliveryId");
-    return Object.freeze({
-        kind: "callback",
-        commandResult: Object.freeze({ disposition: "idempotent", ...commandResult }),
-        targetTaskId: target.targetTaskId,
-        workType: target.workType === "test" ? "test" : "implementation",
-        phase: target.phase,
-        callbackId: reissue.callbackId,
-        resultDigest: target.currentDelivery.targetResult.resultDigest,
-        prompt: located.callback.portablePrompt,
-        promptDigest: reissue.promptDigest,
-        route,
-        generation: reissue.generation,
-        issuedAt: reissue.issuedAt,
-        eventId: stored.eventId,
-    });
+    return reissuedCallback(context, target, route, located.callback.portablePrompt, reissue);
 }
 async function loadResultEvent(context, claimId) {
-    const repository = new DemandEventSourcingRepository(context.authority.demandRoot);
-    try {
-        const located = await repository.findTargetResultRecordedEvent(claimId, signalOptions(context.options.signal));
-        if (located === null)
-            fail("precondition-failed", "result-missing", "$request.deliveryId");
-        return located.event.data;
-    }
-    catch (error) {
-        mapRepositoryError(error);
-    }
+    const located = await context.events.targetResult(claimId);
+    if (located === null)
+        fail("precondition-failed", "result-missing", "$request.deliveryId");
+    return located.event.data;
 }
 /**
  * 回调重发（§13.87 D1）：只在 silent（签发后超过静默阈值仍无落地记录）时允许；不取声明，
  * 按当前 Controller 绑定重算目标（绑定已换即旧代际作废），代际加一，上限三次。
  */
-async function executeCallbackReissue(context, target, binding) {
-    const { authority, options } = context;
+async function decideCallbackReissue(context, target, binding) {
     const callback = target.currentDelivery.targetResult.callback;
     if (callback.generation >= TARGET_RESULT_CALLBACK_GENERATION_LIMIT) {
         rejectWith([`callback-limit:${callback.generation}`], "$request.deliveryId");
     }
     const route = await loadRoute(context, callback.controllerWindowId);
     await assertHostAssetsCurrent(context, route, "$request.deliveryId");
-    const now = nowFrom(options);
+    const now = nowFrom(context.execution);
     const records = await sessionRecords(context, route.binding.handle.value, callback.issuedAt);
     const status = deriveTargetResultCallbackStatus({
         issuedAt: callback.issuedAt,
@@ -1649,54 +1234,19 @@ async function executeCallbackReissue(context, target, binding) {
     catch (error) {
         failRecord(error, "$request.deliveryId");
     }
-    const demandId = authority.loaded.identity.demandId;
     const command = parseDemandEventSourcingCommand({
         commandType: "result.reissue-callback",
         commandVersion: 1,
-        eventId: deriveDurableId("demand-event", "reissue-callback", demandId, binding.idempotencyKey),
+        eventId: deriveDurableId("demand-event", "reissue-callback", context.authority.loaded.identity.demandId, binding.idempotencyKey),
         reissue,
     });
-    const repository = new DemandEventSourcingRepository(authority.demandRoot);
-    const commandResult = await appendCommand(repository, command, binding, options);
-    if (commandResult.disposition === "idempotent")
-        return replayCallbackReissue(context, commandResult);
-    const stored = commandResult.commit.events[0];
-    if (stored === undefined)
-        fail("unexpected", "commit-empty", "$result");
-    return Object.freeze({
-        kind: "callback",
-        commandResult,
-        targetTaskId: target.targetTaskId,
-        workType: target.workType === "test" ? "test" : "implementation",
-        phase: target.phase,
-        callbackId: callback.callbackId,
-        resultDigest: target.currentDelivery.targetResult.resultDigest,
-        prompt: located.callback.portablePrompt,
-        promptDigest: callback.promptDigest,
-        route,
-        generation: reissue.generation,
-        issuedAt: now,
-        eventId: stored.eventId,
-    });
+    const permit = reissuedCallback(context, target, route, located.callback.portablePrompt, reissue);
+    return { command, pending: { kind: "callback", permit } };
 }
-async function executeRearm(context, input, requestedBinding) {
-    const { authority, options } = context;
-    const binding = bindingAt(context, requestedBinding);
-    const repository = new DemandEventSourcingRepository(authority.demandRoot);
-    const bound = await boundCommit(repository, binding, options.signal);
-    if (bound !== null) {
-        if (bound.idempotency?.requestDigest !== binding.requestDigest) {
-            fail("idempotency-mismatch", "request-digest", "$request.idempotencyKey");
-        }
-        const replayed = { commit: bound, aggregate: authority.loaded.aggregate };
-        return bound.events[0].eventType === "result.callback-reissued"
-            ? replayCallbackReissue(context, replayed)
-            : replayPermit(context, replayed, "delivery.delivery-rearmed");
-    }
-    assertFreshRevision(context, binding);
+async function decideRearm(context, input, binding, hold) {
     const callbackTarget = callbackTargetOf(context, input.deliveryId);
     if (callbackTarget !== null)
-        return executeCallbackReissue(context, callbackTarget, binding);
+        return decideCallbackReissue(context, callbackTarget, binding);
     const target = deliveryTargetOf(context, input.deliveryId);
     const blockers = deriveRearmBlockers({
         phase: target.phase,
@@ -1710,88 +1260,69 @@ async function executeRearm(context, input, requestedBinding) {
     }
     const currentOutcome = target.currentDelivery.outcome;
     const current = target.currentDelivery;
-    const envelope = await loadEnvelope(repository, input.deliveryId, options.signal);
+    const envelope = await loadEnvelope(context, input.deliveryId);
     const route = await loadRoute(context, envelope.route.windowId);
     // 与 prepare 同一前置：换代也是发出许可，取声明之前先核对本宿主资产（W16）。
     await assertHostAssetsCurrent(context, route, "$request.deliveryId");
     if (route.binding.bindingId !== envelope.route.bindingId) {
         fail("precondition-failed", "binding-changed", "$request.deliveryId");
     }
-    const demandId = authority.loaded.identity.demandId;
+    const demandId = context.authority.loaded.identity.demandId;
     const claimId = deriveWorkClaimId("rearm-delivery", demandId, binding.idempotencyKey);
-    const now = nowFrom(options);
+    const now = nowFrom(context.execution);
     const generation = current.generation + 1;
     const taken = await takeClaim(context, route, { demandId, targetTaskId: target.targetTaskId, deliveryId: envelope.deliveryId, generation }, claimId, now);
-    let commandResult;
+    // 与 prepare 同一规则：没有提交就只回滚本次新建的声明，延后回收的孤儿不动。
+    if (taken.created)
+        hold(() => releaseQuietly(context, taken.claim));
+    let rearm;
     try {
-        let rearm;
-        try {
-            rearm = createDeliveryRearm({
-                deliveryId: envelope.deliveryId,
-                previousGeneration: current.generation,
-                generation,
-                previousFence: { claimId: current.fence.claimId, claimDigest: current.fence.claimDigest },
-                rejectedOutcomeDigest: currentOutcome.outcomeDigest,
-                fence: {
-                    claimId: taken.claim.claimId,
-                    claimDigest: taken.claim.claimDigest,
-                    expectedStreamRevision: binding.expectedStreamRevision,
-                },
-                rearmedAt: now,
-            });
-        }
-        catch (error) {
-            failRecord(error, "$request.deliveryId");
-        }
-        const command = parseDemandEventSourcingCommand({
-            commandType: "delivery.rearm-delivery",
-            commandVersion: 1,
-            eventId: deriveDurableId("demand-event", "rearm-delivery", demandId, binding.idempotencyKey),
-            rearm,
+        rearm = createDeliveryRearm({
+            deliveryId: envelope.deliveryId,
+            previousGeneration: current.generation,
+            generation,
+            previousFence: { claimId: current.fence.claimId, claimDigest: current.fence.claimDigest },
+            rejectedOutcomeDigest: currentOutcome.outcomeDigest,
+            fence: {
+                claimId: taken.claim.claimId,
+                claimDigest: taken.claim.claimDigest,
+                expectedStreamRevision: binding.expectedStreamRevision,
+            },
+            rearmedAt: now,
         });
-        commandResult = await appendCommand(repository, command, binding, options);
     }
     catch (error) {
-        // 与 prepare 同一规则：没有提交就只回滚本次新建的声明，延后回收的孤儿不动。
-        if (taken.created)
-            await releaseQuietly(context, taken.claim);
-        throw error;
+        failRecord(error, "$request.deliveryId");
     }
-    if (commandResult.disposition === "idempotent") {
-        return replayPermit(context, commandResult, "delivery.delivery-rearmed");
-    }
-    await settleClaim(context, taken);
-    return Object.freeze({
-        commandResult,
-        envelope,
-        route,
-        generation,
-        fence: Object.freeze({ claimId: taken.claim.claimId, claimDigest: taken.claim.claimDigest }),
-        issuedAt: now,
-        eventId: committedEvent(commandResult, "delivery.delivery-rearmed").stored.eventId,
+    const command = parseDemandEventSourcingCommand({
+        commandType: "delivery.rearm-delivery",
+        commandVersion: 1,
+        eventId: deriveDurableId("demand-event", "rearm-delivery", demandId, binding.idempotencyKey),
+        rearm,
     });
+    return {
+        command,
+        pending: { kind: "target", envelope, route, taken, generation, now },
+    };
 }
-/** 执行一次 `wakeflow_rearm_delivery`。 */
-export async function executeRearmDeliveryRequest(facade, value, options = {}) {
-    return runAppendCommand({
-        tool: WAKEFLOW_REARM_DELIVERY_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseRearmDeliveryRequest(raw);
-            return Object.freeze({
-                envelope: Object.freeze({
-                    root: request.root,
-                    demandId: request.demandId,
-                    idempotencyKey: request.idempotencyKey,
-                    expectedStreamRevision: request.expectedStreamRevision ?? UNOBSERVED_STREAM_REVISION,
-                }),
-                input: Object.freeze({ deliveryId: request.deliveryId }),
-            });
-        },
-        open: (workspaceRoot, envelope) => openContext(workspaceRoot, envelope, facade, options),
-        close: closeContext,
-        privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-        execute: (context, input, binding) => afterMutationRefresh(context.workspaceRoot, context.options.signal, async () => materializedPermit(context, await executeRearm(context, input, binding))),
-        next,
-        result: rearmResult,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_rearm_delivery` 的规格；登记在本切片的 `tool.ts`。 */
+export const REARM_DELIVERY_SPEC = {
+    kind: "WakeflowRearmDeliveryResult",
+    schemaVersion: WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,
+    committedStatus: "rearmed",
+    eventTypes: ["delivery.delivery-rearmed", "result.callback-reissued"],
+    input: (request) => Object.freeze({ deliveryId: request.deliveryId }),
+    decide: decideRearm,
+    committed: async (context, pending, commit) => {
+        if (pending.kind === "callback")
+            return pending.permit;
+        const { envelope, route, taken, generation, now } = pending;
+        await settleClaim(context, taken);
+        return issuedPermit(envelope, route, generation, taken.claim, now, commit);
+    },
+    replay: (context, _input, commit, event) => event.eventType === "result.callback-reissued"
+        ? replayCallbackReissue(context, event)
+        : replayPermit(context, commit, event),
+    settle: materializedPermit,
+    body: rearmBody,
+};

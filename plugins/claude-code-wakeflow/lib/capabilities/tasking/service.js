@@ -4,35 +4,18 @@ import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
-import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "../../governance/demand/event-sourcing/demand-event-sourcing-command-handler.js";
 import { parseDemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
-import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
-import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
-import { computeDemandEventStreamCommitDigest, } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { ledgerAuthorityMemberRef } from "../../governance/ledger/ledger-authority-paths.js";
 import { createLedgerAuthorityMemberReference, LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
-import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { DemandPostAcceptanceRouteError, resolveDemandTestEnvironmentAuthority, } from "../../governance/demand/demand-post-acceptance-route.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { computeTaskPackageDigest, createTaskPackage, } from "../../governance/tasking/task-package.js";
 import { TaskPackageProjectionStore, } from "../../governance/demand/task-package-projection-store.js";
-import { bindAppendAtCurrentRevision, runAppendCommand, UNOBSERVED_STREAM_REVISION, } from "../../kernel/append-command.js";
-import { commandShellExecutionOptions } from "../../kernel/command-shell.js";
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
-import { deriveNextProjection } from "../../kernel/next-projection.js";
-import { admitTargetTaskPlanningResult, parseTargetTaskPlanningRequest, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION, WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME, } from "./contract.js";
+import { WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { deriveAnchorReferenceBlockers, deriveDependencyBlockers, deriveImplementationBaselines, deriveImplementationPlanningBlockers, deriveImplementationWindow, deriveLineageBlockers, deriveLineageExpectation, derivePlanReview, deriveSectionAnchorBlockers, deriveTestContractCoverageBlockers, deriveTestPlanningBlockers, deriveTestStepReferenceBlockers, deriveTopologyBlockers, parseAcceptanceCriteria, } from "./decide.js";
 const REQUIREMENT_MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$member.maximumBytes");
-function mapContextError(error) {
-    if (error instanceof DemandOperationAuthorityContextError) {
-        failDemandOperationContext(error, "$request.demandId");
-    }
-    throw error;
-}
 /**
  * 任务包自己的路径只有成员名与下标，接在请求路径后面一起交回：调用方才知道是哪一处。1.4.3 的 tmux 一轮里，
  * 测试契约有两步引用同一条验收标准，拒绝只说 `relation`，Controller 看不出是哪一步。只有记录内位置
@@ -45,31 +28,10 @@ function mapPackageError(error) {
     }
     throw error;
 }
-const HANDLER_ERROR_TABLE = Object.freeze({
-    "concurrency-conflict": [
-        "concurrency-conflict",
-        "stream-revision",
-        "$request.expectedStreamRevision",
-    ],
-    "idempotency-conflict": ["idempotency-mismatch", "request-digest", "$request.idempotencyKey"],
-    "decision-rejected": ["precondition-failed", "decision-rejected", "$request.taskPackage"],
-    input: ["invalid-request", "command", "$request"],
-});
-function mapHandlerError(error) {
-    if (error instanceof DemandEventSourcingCommandHandlerError) {
-        const [code, reason, path] = HANDLER_ERROR_TABLE[error.reason] ?? [
-            "io-failure",
-            "event-stream",
-            "$request.demandId",
-        ];
-        fail(code, reason, path, { cause: error });
-    }
-    throw error;
-}
 async function loadRequirementPackage(context, lineage = context.authority.loaded.identity.source) {
     let loaded;
     try {
-        loaded = await new LedgerAuthorityStore(context.authority.ledgerRoot).loadRequirement(lineage.requirementId, signalOptions(context.options.signal));
+        loaded = await new LedgerAuthorityStore(context.authority.ledgerRoot).loadRequirement(lineage.requirementId, signalOptions(context.execution.signal));
     }
     catch (error) {
         // 读需求包记录的是 Ledger 存储：它把读与解析的失败都报成自己的错误，这里只认它（读取者翻译一次）。
@@ -88,7 +50,10 @@ async function readRequirementText(context, loaded) {
     if (document === undefined)
         fail("precondition-failed", "requirement-member-missing", "$ledger");
     try {
-        const read = await readStrictTextFile(context.authority.ledgerRoot, ledgerAuthorityMemberRef(loaded.record, document.path), { maximumBytes: REQUIREMENT_MEMBER_MAXIMUM_BYTES, ...signalOptions(context.options.signal) });
+        const read = await readStrictTextFile(context.authority.ledgerRoot, ledgerAuthorityMemberRef(loaded.record, document.path), {
+            maximumBytes: REQUIREMENT_MEMBER_MAXIMUM_BYTES,
+            ...signalOptions(context.execution.signal),
+        });
         if (read.digest !== document.digest) {
             fail("precondition-failed", "requirement-member-drift", "$ledger");
         }
@@ -158,7 +123,7 @@ function implementationAssignment(context, requested) {
     return Object.freeze({ repositoryId: requested.repositoryId, windowId: derived.windowId });
 }
 async function buildImplementationPackage(context, input, requested, binding) {
-    const { authority, options } = context;
+    const { authority, execution } = context;
     const identity = authority.loaded.identity;
     if (identity.demandType === "research") {
         fail("precondition-failed", "research-demand-has-no-implementation", "$request.taskPackage");
@@ -218,7 +183,7 @@ async function buildImplementationPackage(context, input, requested, binding) {
             ...(requested.requiredEvidenceKinds === undefined
                 ? {}
                 : { requiredEvidenceKinds: requested.requiredEvidenceKinds }),
-        }, options.clock === undefined ? {} : { clock: options.clock });
+        }, execution.clock === undefined ? {} : { clock: execution.clock });
     }
     catch (error) {
         mapPackageError(error);
@@ -262,7 +227,7 @@ function testLineageOf(context, requested) {
     });
 }
 async function buildTestPackage(context, input, requested, binding) {
-    const { authority, options } = context;
+    const { authority, execution } = context;
     const identity = authority.loaded.identity;
     if (input.planReviewConfirmedAt !== null) {
         rejectWith(["task-plan-review-not-requested"], "$request.planReview");
@@ -345,7 +310,7 @@ async function buildTestPackage(context, input, requested, binding) {
                 ? {}
                 : { requiredEvidenceKinds: requested.requiredEvidenceKinds }),
             lineage: testLineageOf(context, requested),
-        }, options.clock === undefined ? {} : { clock: options.clock });
+        }, execution.clock === undefined ? {} : { clock: execution.clock });
     }
     catch (error) {
         mapPackageError(error);
@@ -361,16 +326,11 @@ function buildPackage(context, input, binding) {
     return buildImplementationPackage(context, input, input.taskPackage, binding);
 }
 // ---- 追加 -------------------------------------------------------------------
-function plannedTaskPackage(commandResult) {
-    const event = upcastDemandEventSourcingStoredEvent(commandResult.commit.events[0]);
-    if (event.eventType !== "tasking.target-task-planned") {
-        fail("precondition-failed", "commit-not-planning", "$request.idempotencyKey");
-    }
-    return event.data.taskPackage;
-}
-async function materialize(demandRoot, taskPackage, signal) {
+/** 规划落账（或重放）之后物化任务包投影；新提交与重放都走这里。 */
+async function planned(context, taskPackage) {
     try {
-        return await new TaskPackageProjectionStore(demandRoot).materialize(taskPackage.taskPackageId, signalOptions(signal));
+        const projection = await new TaskPackageProjectionStore(context.authority.demandRoot).materialize(taskPackage.taskPackageId, signalOptions(context.execution.signal));
+        return Object.freeze({ taskPackage, projection });
     }
     catch (error) {
         // 投影落不了盘：投影存储自己的错误或它下面任何模块的错误，都是同一个 I/O 失败。
@@ -380,70 +340,15 @@ async function materialize(demandRoot, taskPackage, signal) {
         throw error;
     }
 }
-async function boundCommit(repository, binding, signal) {
-    try {
-        return await repository.findCommitByIdempotencyKey(binding.idempotencyKey, signalOptions(signal));
-    }
-    catch (error) {
-        if (error instanceof DemandEventSourcingRepositoryError) {
-            fail("io-failure", "event-stream", "$request.demandId", { cause: error });
-        }
-        throw error;
-    }
-}
-async function execute(context, input, requested) {
-    const { authority, options } = context;
-    const binding = bindAppendAtCurrentRevision(requested, authority.loaded.aggregate.streamRevision);
-    const repository = new DemandEventSourcingRepository(authority.demandRoot);
-    // 幂等键先于任何领域校验解析：重试不该因为"已有活动谱系"之类的后置条件被误拒。
-    const bound = await boundCommit(repository, binding, options.signal);
-    if (bound !== null) {
-        if (bound.idempotency?.requestDigest !== binding.requestDigest) {
-            fail("idempotency-mismatch", "request-digest", "$request.idempotencyKey");
-        }
-        const commandResult = Object.freeze({
-            disposition: "idempotent",
-            commit: bound,
-            aggregate: authority.loaded.aggregate,
-        });
-        const taskPackage = plannedTaskPackage(commandResult);
-        return Object.freeze({
-            commandResult,
-            taskPackage,
-            projection: await materialize(authority.demandRoot, taskPackage, options.signal),
-        });
-    }
+async function decidePlan(context, input, binding) {
     const drafted = await buildPackage(context, input, binding);
     const command = parseDemandEventSourcingCommand({
         commandType: "tasking.plan-target-task",
         commandVersion: 1,
-        eventId: deriveDurableId("demand-event", "plan-target-task", authority.loaded.identity.demandId, binding.idempotencyKey),
+        eventId: deriveDurableId("demand-event", "plan-target-task", context.authority.loaded.identity.demandId, binding.idempotencyKey),
         taskPackage: drafted,
     });
-    let commandResult;
-    try {
-        commandResult = await executeDemandEventSourcingCommand(repository, command, {
-            commitId: binding.commitId,
-            expectedStreamRevision: binding.expectedStreamRevision,
-            idempotency: { key: binding.idempotencyKey, requestDigest: binding.requestDigest },
-            writer: options.writer ?? null,
-            ...signalOptions(options.signal),
-        });
-    }
-    catch (error) {
-        mapHandlerError(error);
-    }
-    const taskPackage = commandResult.disposition === "idempotent" ? plannedTaskPackage(commandResult) : drafted;
-    return Object.freeze({
-        commandResult,
-        taskPackage,
-        projection: await materialize(authority.demandRoot, taskPackage, options.signal),
-    });
-}
-async function next(context, outcome) {
-    const snapshot = await readDemandResultReviewSnapshot(context.authority.demandRoot, signalOptions(context.options.signal));
-    const route = buildDemandControllerRoute({ ...context.authority.loaded, aggregate: outcome.commandResult.aggregate }, snapshot);
-    return deriveNextProjection(route);
+    return { command, pending: drafted };
 }
 function targetTaskOf(taskPackage) {
     if (taskPackage.workType === "test") {
@@ -471,25 +376,9 @@ function targetTaskOf(taskPackage) {
         lineage: taskPackage.lineage,
     };
 }
-function assembleResult(envelope, outcome, nextProjection) {
-    const { commandResult, taskPackage, projection } = outcome;
+function plannedBody({ taskPackage, projection }) {
     const projectionRef = parsePortableResourcePath(`${demandFinalRootRef(taskPackage.demandId)}/${projection.projection.source.resourcePath}`);
-    return admitTargetTaskPlanningResult({
-        kind: "WakeflowTargetTaskPlanningResult",
-        schemaVersion: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
-        status: commandResult.disposition,
-        demandId: envelope.demandId,
-        event: {
-            eventId: projection.sourceEvent.eventId,
-            streamRevision: projection.sourceEvent.streamRevision,
-        },
-        commit: {
-            commitId: commandResult.commit.commitId,
-            commitSequence: commandResult.commit.commitSequence,
-            commitDigest: computeDemandEventStreamCommitDigest(commandResult.commit),
-        },
-        stateDigest: commandResult.aggregate.stateDigest,
+    return {
         targetTask: targetTaskOf(taskPackage),
         taskPackageProjection: {
             disposition: projection.disposition,
@@ -497,14 +386,7 @@ function assembleResult(envelope, outcome, nextProjection) {
             taskPackageDigest: computeTaskPackageDigest(taskPackage),
             documentDigest: projection.projection.source.digest,
         },
-        next: {
-            frontier: nextProjection.frontier,
-            owner: nextProjection.owner,
-            suggestedTool: nextProjection.suggestedTool,
-            blockers: [...nextProjection.blockers],
-            ...(nextProjection.subject === undefined ? {} : { subject: nextProjection.subject }),
-        },
-    });
+    };
 }
 function planReviewConfirmedAt(request) {
     if (request.planReview === undefined)
@@ -521,45 +403,21 @@ function planReviewConfirmedAt(request) {
         throw error;
     }
 }
-/** 执行一次 `wakeflow_plan_target_task`。 */
-export async function executeTargetTaskPlanningPublicRequest(value, options = {}) {
-    return runAppendCommand({
-        tool: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseTargetTaskPlanningRequest(raw);
-            return Object.freeze({
-                envelope: Object.freeze({
-                    root: request.root,
-                    demandId: request.demandId,
-                    idempotencyKey: request.idempotencyKey,
-                    expectedStreamRevision: request.expectedStreamRevision ?? UNOBSERVED_STREAM_REVISION,
-                }),
-                input: Object.freeze({
-                    taskPackage: request.taskPackage,
-                    planReviewConfirmedAt: planReviewConfirmedAt(request),
-                }),
-            });
-        },
-        open: async (workspaceRoot, envelope) => {
-            try {
-                const authority = await openDemandOperationAuthorityContext(workspaceRoot, envelope.demandId, options.signal);
-                return Object.freeze({ workspaceRoot, authority, options });
-            }
-            catch (error) {
-                mapContextError(error);
-            }
-        },
-        close: async (context) => {
-            try {
-                await closeDemandOperationAuthorityContext(context.authority);
-            }
-            catch (error) {
-                mapContextError(error);
-            }
-        },
-        privateValues: (context) => [context.authority.ledgerRoot.absolutePath],
-        execute: (context, input, binding) => afterMutationRefresh(context.workspaceRoot, context.options.signal, () => execute(context, input, binding)),
-        next,
-        result: assembleResult,
-    }, value, commandShellExecutionOptions(options.durability, options.signal));
-}
+/**
+ * `wakeflow_plan_target_task` 的规格；登记在本切片的 `tool.ts`。审阅确认时刻在解析时准入（打开根之前）；
+ * 领域规则的拒绝指向任务包；已绑定的提交不是规划提交即 `commit-kind`。
+ */
+export const PLAN_TARGET_TASK_SPEC = {
+    kind: "WakeflowTargetTaskPlanningResult",
+    schemaVersion: WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION,
+    eventTypes: ["tasking.target-task-planned"],
+    decisionPath: "$request.taskPackage",
+    input: (request) => Object.freeze({
+        taskPackage: request.taskPackage,
+        planReviewConfirmedAt: planReviewConfirmedAt(request),
+    }),
+    decide: decidePlan,
+    committed: (context, drafted) => planned(context, drafted),
+    replay: (context, _input, _commit, event) => planned(context, event.data.taskPackage),
+    body: plannedBody,
+};

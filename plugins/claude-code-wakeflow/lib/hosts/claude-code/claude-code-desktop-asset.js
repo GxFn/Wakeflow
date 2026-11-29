@@ -1,8 +1,4 @@
-import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
-import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
-import { encodeUtf8 } from "../../foundation/text/utf8.js";
-import { hostRuntimeRootRef } from "../../kernel/layout.js";
-import { CLAUDE_CODE_HELPER_BUILD_VALUES, renderClaudeCodeHelperAsset, } from "./claude-code-helper-asset-template.js";
+import { CLAUDE_CODE_HELPER_BUILD_VALUES, claudeCodePublishedAsset, renderClaudeCodeHelperAsset, } from "./claude-code-helper-asset-template.js";
 import { CLAUDE_CODE_DESKTOP_HELPER_TEMPLATE, CLAUDE_CODE_DESKTOP_HELPER_TOKENS, } from "./generated/claude-code-desktop-helper.generated.js";
 /**
  * Wakeflow Host / Claude Code：桌面会话传输的助手资产（ADR-0025 D4）。
@@ -54,21 +50,18 @@ import { CLAUDE_CODE_DESKTOP_HELPER_TEMPLATE, CLAUDE_CODE_DESKTOP_HELPER_TOKENS,
  * 脚本从自身位置推导工作区根，从不从 cwd 推断；输出里不含绝对路径，唯一例外是 launch observation 里登记
  * 请求要求的 git worktree 原文事实，以及 `sessions` 里桌面会话自报的 cwd（登记合同允许观察携带它）。
  */
-export const CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME = "desktop.mjs";
-export const CLAUDE_CODE_DESKTOP_ASSET_REF = parsePortableResourcePath(`${hostRuntimeRootRef("claude-code")}/operations/assets/${CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME}`, "$asset");
-/** Agent 从工作区根调用桌面助手的命令前缀；技能文本与权限规则都引用它。 */
-export const CLAUDE_CODE_DESKTOP_ASSET_COMMAND = `node ${CLAUDE_CODE_DESKTOP_ASSET_REF}`;
-/** 工作区根 `.claude/settings.json` 里精确到这一条调用的 allow 规则（与 tmux 助手规则同形）。 */
-export const WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE = `Bash(${CLAUDE_CODE_DESKTOP_ASSET_COMMAND} *)`;
 /**
- * 资产的精确字节：维护事务写入的就是这一份，verify 按它核对。
+ * 资产的文件名、引用、精确字节与摘要：维护事务写入的就是这份字节，verify 按它核对。
  *
  * 脚本的源文件是 `assets/desktop.mjs` 与它导入的 `assets/shared/` 片段，由 `npm run helpers:build` 装配成
  * 生成模块里的模板；这里只把模板里的构建期记号换成运行时常量的字面量。
  */
-export const CLAUDE_CODE_DESKTOP_ASSET_CONTENT = renderClaudeCodeHelperAsset(CLAUDE_CODE_DESKTOP_HELPER_TEMPLATE, CLAUDE_CODE_DESKTOP_HELPER_TOKENS, {
+export const { fileName: CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME, ref: CLAUDE_CODE_DESKTOP_ASSET_REF, content: CLAUDE_CODE_DESKTOP_ASSET_CONTENT, digest: CLAUDE_CODE_DESKTOP_ASSET_DIGEST, } = claudeCodePublishedAsset("desktop.mjs", renderClaudeCodeHelperAsset(CLAUDE_CODE_DESKTOP_HELPER_TEMPLATE, CLAUDE_CODE_DESKTOP_HELPER_TOKENS, {
     ...CLAUDE_CODE_HELPER_BUILD_VALUES,
     // 宿主命令的时间上限只供测试经这个环境变量缩短；两个助手各用自己的名字。
     __WAKEFLOW_COMMAND_TIMEOUT_VARIABLE__: JSON.stringify("WAKEFLOW_DESKTOP_COMMAND_TIMEOUT_MS"),
-});
-export const CLAUDE_CODE_DESKTOP_ASSET_DIGEST = computeSha256Digest(encodeUtf8(CLAUDE_CODE_DESKTOP_ASSET_CONTENT, "$asset"), "$asset");
+}));
+/** Agent 从工作区根调用桌面助手的命令前缀；技能文本与权限规则都引用它。 */
+export const CLAUDE_CODE_DESKTOP_ASSET_COMMAND = `node ${CLAUDE_CODE_DESKTOP_ASSET_REF}`;
+/** 工作区根 `.claude/settings.json` 里精确到这一条调用的 allow 规则（与 tmux 助手规则同形）。 */
+export const WAKEFLOW_CLAUDE_CODE_DESKTOP_PERMISSION_RULE = `Bash(${CLAUDE_CODE_DESKTOP_ASSET_COMMAND} *)`;

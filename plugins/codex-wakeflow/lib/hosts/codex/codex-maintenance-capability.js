@@ -2,7 +2,7 @@ import { failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createWakeflowHostMaintenanceContribution } from "../../workspace/maintenance/wakeflow-host-maintenance-contribution.js";
 import { assertWakeflowMaintenanceGateContext, } from "../../workspace/maintenance/wakeflow-maintenance-gate.js";
 import { isWakeflowDetachAction } from "../../workspace/maintenance/wakeflow-static-materialization-preview-contract.js";
-import { executeWakeflowWindowRuntimeProjectionOperation, planWakeflowWindowRuntimeProjectionMaintenance, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
+import { executeWakeflowHostWindowRuntimeProjectionOperation, isWakeflowWindowRuntimeProjectionOperation, planWakeflowHostWindowRuntimeProjections, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import { codexWindowHostIdentityProfile } from "./codex-window-host-identity-profile.js";
 /**
  * Wakeflow Host / Codex：当前 Codex 宿主维护 capability。
@@ -34,13 +34,7 @@ export const codexMaintenanceCapability = Object.freeze({
                 operations: [],
             });
         }
-        const plan = await planWakeflowWindowRuntimeProjectionMaintenance(root, {
-            action: request.action,
-            config: request.config,
-            resourceProfile: request.profile,
-            identityProfile: codexWindowHostIdentityProfile,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
+        const plan = await planWakeflowHostWindowRuntimeProjections(root, request, codexWindowHostIdentityProfile);
         return createWakeflowHostMaintenanceContribution({
             hostId: "codex",
             capabilityId: CODEX_MAINTENANCE_CAPABILITY_ID,
@@ -52,18 +46,9 @@ export const codexMaintenanceCapability = Object.freeze({
     executeOperation: async (root, context, request) => {
         assertWakeflowMaintenanceGateContext(context, root);
         if (request.profile.hostId !== "codex" ||
-            request.operation.operationKind !== WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OPERATION_KIND ||
-            request.operation.ownerId !== WAKEFLOW_WINDOW_RUNTIME_PROJECTION_OWNER_ID) {
+            !isWakeflowWindowRuntimeProjectionOperation(request.operation)) {
             fail("operation", "$operation");
         }
-        return executeWakeflowWindowRuntimeProjectionOperation(root, {
-            config: request.config,
-            resourceProfile: request.profile,
-            identityProfile: codexWindowHostIdentityProfile,
-            operationId: request.operation.operationId,
-            targetKey: request.operation.targetKey,
-            targetDigest: request.operation.targetDigest,
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-        });
+        return executeWakeflowHostWindowRuntimeProjectionOperation(root, request, codexWindowHostIdentityProfile);
     },
 });

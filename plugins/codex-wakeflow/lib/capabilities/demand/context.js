@@ -1,36 +1,17 @@
-import { readWakeflowConfigAuthoritySnapshot, failWakeflowConfigAuthority, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { closeWakeflowWorkspaceAuthority, openWakeflowWorkspaceAuthority, } from "../../configuration/wakeflow-workspace-authority.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall-clock.js";
 import { closeDemandOperationRoot, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRootAuthorityError, loadDemandEventSourcingRootAuthority, } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore, LedgerAuthorityStoreError, } from "../../governance/ledger/ledger-authority-store.js";
 import { fail, failIo } from "../../kernel/error.js";
-import { deriveNextProjection } from "../../kernel/next-projection.js";
+import { NO_NEXT, nextAt } from "../../kernel/next-projection.js";
 import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
-import { readDemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
-import { buildDemandControllerRoute } from "../../governance/controller/demand-controller-route.js";
-import { findLatestDemandArchive, mapFoundationError, signalOptions, } from "./archive.js";
-import { WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME } from "./contract.js";
+import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
+import { findLatestDemandArchive, signalOptions } from "./archive.js";
 import { deriveContinueBlockers } from "./decide.js";
 export { signalOptions };
-/** 三种 Demand 事务请求共用的发布事务信封：recover 带 operationId，apply 带 planDigest。 */
-export function publicationEnvelope(request) {
-    if (request.mode === "recover") {
-        return {
-            root: request.root,
-            mode: "recover",
-            planDigest: null,
-            operationId: request.operationId,
-        };
-    }
-    return {
-        root: request.root,
-        mode: request.mode,
-        planDigest: request.mode === "apply" ? (request.planDigest ?? null) : null,
-        operationId: null,
-    };
-}
 export function now(context) {
     try {
         return readUtcWallClock(context.clock);
@@ -42,36 +23,10 @@ export function now(context) {
     }
 }
 export async function openSliceContext(root, options) {
-    let snapshot;
-    try {
-        snapshot = await readWakeflowConfigAuthoritySnapshot(root, signalOptions(options.signal));
-    }
-    catch (error) {
-        if (error instanceof WakeflowConfigAuthoritySnapshotError) {
-            failWakeflowConfigAuthority(error);
-        }
-        throw error;
-    }
-    const placement = snapshot.placements.roots.find((entry) => entry.key === "ledger.root");
-    if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-        fail("precondition-failed", "ledger-root-missing", "$request.root");
-    }
-    let ledgerRoot;
-    try {
-        ledgerRoot = await RootedDirectory.open(placement.absolutePath, "$ledgerRoot", {
-            durability: root.durability,
-        });
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError) {
-            fail("precondition-failed", "ledger-root", "$request.root", { cause: error });
-        }
-        throw error;
-    }
-    if (ledgerRoot.absolutePath !== placement.realPath) {
-        await ledgerRoot.close();
-        fail("precondition-failed", "ledger-root-alias", "$request.root");
-    }
+    const { snapshot, ledgerRoot } = await openWakeflowWorkspaceAuthority(root, {
+        ledger: true,
+        signal: options.signal,
+    });
     return Object.freeze({
         root,
         snapshot,
@@ -107,7 +62,7 @@ export async function closeSliceContext(context) {
         failure = error;
     }
     try {
-        await context.ledgerRoot.close();
+        await closeWakeflowWorkspaceAuthority(context);
     }
     catch (error) {
         if (failure === undefined)
@@ -171,17 +126,6 @@ export async function openDemandHandle(context, demandId, options = {}) {
         mapDemandOpenError(error);
     }
 }
-/** 活动 Demand 的 `next` 直接来自当前路由；只读同源重算。 */
-async function activeNext(handle, signal) {
-    let snapshot;
-    try {
-        snapshot = await readDemandResultReviewSnapshot(handle.demandRoot, signalOptions(signal));
-    }
-    catch (error) {
-        mapFoundationError(error, "review-snapshot", "$demandRoot");
-    }
-    return deriveNextProjection(buildDemandControllerRoute(handle.loaded, snapshot));
-}
 /**
  * 已归档 Demand 的 `next`：能 continue 才指向续接，否则到此为止。能不能 continue 只由
  * `deriveContinueBlockers` 判——完成、需求包仍由本 Demand 归档且不是 research（W34：research 的完成
@@ -199,40 +143,16 @@ async function archivedNext(context, demandId, archive) {
         claim: claim?.state ?? null,
         otherActiveDemandId: null,
     });
-    if (blockers.length === 0) {
-        return Object.freeze({
-            frontier: "demand-continuation",
-            owner: "controller",
-            suggestedTool: WAKEFLOW_DEMAND_CONTINUATION_PUBLIC_TOOL_NAME,
-            blockers: Object.freeze([]),
-        });
-    }
-    return Object.freeze({
-        frontier: null,
-        owner: "none",
-        suggestedTool: null,
-        blockers: Object.freeze([]),
-    });
+    return blockers.length === 0 ? nextAt("demand-continuation") : NO_NEXT;
 }
-/** 变更后的 `next`：根仍在读路由，根已删读归档与它指向的认领状态。 */
+/** 变更后的 `next`：根仍在读路由（只读同源重算），根已删读归档与它指向的认领状态。 */
 export async function nextAfterMutation(context, demandId) {
     const handle = await openDemandHandle(context, demandId, { reload: true });
-    if (handle !== null)
-        return activeNext(handle, context.signal);
-    return archivedNext(context, demandId, await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal));
-}
-export function previewNext(tool, frontier, planned) {
-    return planned.status === "ready"
-        ? Object.freeze({
-            frontier,
-            owner: "controller",
-            suggestedTool: tool,
-            blockers: Object.freeze([]),
-        })
-        : Object.freeze({
-            frontier: null,
-            owner: "controller",
-            suggestedTool: null,
-            blockers: planned.blockers,
+    if (handle !== null) {
+        return deriveDemandRouteNext(handle.demandRoot, handle.loaded, {
+            errorPath: "$demandRoot",
+            signal: context.signal,
         });
+    }
+    return archivedNext(context, demandId, await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal));
 }

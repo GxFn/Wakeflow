@@ -2,6 +2,12 @@ import { parseSha256Digest } from "../../foundation/crypto/sha256.js";
 import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 /**
+ * Wakeflow Workspace / Maintenance：维护意图与日志的可选写者戳（C11，计划 §3.6）的读回。
+ *
+ * 戳的形状是内核的 `WakeflowArtifactWriterStamp`，由组合根从本进程的制品身份注入并随记录持久化；盖戳之前
+ * 写出的记录与没有 manifest 的测试构建都没有它，读回按 `null` 处理。它不是签名，也不授权任何执行。
+ */
+/**
  * 写者戳准入失败的稳定、脱敏错误。意图的完整读取由意图 Schema 证明戳的文法，不经过这里；只读戳的 store
  * 把任何失败当作没有戳。
  */

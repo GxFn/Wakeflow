@@ -1,54 +1,46 @@
-import { PREPARE_DELIVERY_TOOL_REGISTRATION, REARM_DELIVERY_TOOL_REGISTRATION, RECORD_DELIVERY_OUTCOME_TOOL_REGISTRATION, } from "../capabilities/delivery/contract.js";
-import { DEMAND_CANCELLATION_TOOL_REGISTRATION, DEMAND_COMPLETION_TOOL_REGISTRATION, DEMAND_CONTINUATION_TOOL_REGISTRATION, DEMAND_CREATION_TOOL_REGISTRATION, } from "../capabilities/demand/contract.js";
-import { WINDOW_BINDING_TOOL_REGISTRATION } from "../capabilities/endpoint/contract.js";
-import { RECORD_EVIDENCE_TOOL_REGISTRATION, } from "../capabilities/evidence/contract.js";
-import { STATUS_TOOL_REGISTRATION, VERIFY_TOOL_REGISTRATION, } from "../capabilities/observation/contract.js";
-import { POD_TOOL_REGISTRATION } from "../capabilities/pod/contract.js";
-import { BOARD_INSPECTION_TOOL_REGISTRATION, REQUIREMENT_PUBLICATION_TOOL_REGISTRATION, } from "../capabilities/requirement/contract.js";
-import { IMPLEMENTATION_REVIEW_DECISION_TOOL_REGISTRATION, TARGET_RESULT_IMPORT_TOOL_REGISTRATION, TARGET_RESULT_REVIEW_INSPECTION_TOOL_REGISTRATION, TEST_REVIEW_DECISION_TOOL_REGISTRATION, } from "../capabilities/result-review/contract.js";
-import { TARGET_TASK_PLANNING_TOOL_REGISTRATION, } from "../capabilities/tasking/contract.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME, } from "../capabilities/workspace/maintain-workspace.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA } from "../contracts/generated/entrypoints/wakeflow-maintenance-public-request.generated.js";
-import { WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA } from "../contracts/generated/entrypoints/wakeflow-maintenance-public-result.generated.js";
-import { createWakeflowToolCatalog, } from "../kernel/tool-registry.js";
-import { QUICK_DEMAND_TOOL_REGISTRATION, } from "./wakeflow-public-mcp-quick-demand-contract.js";
-const REGISTRATIONS = Object.freeze([
-    {
-        name: WAKEFLOW_MAINTENANCE_PUBLIC_TOOL_NAME,
-        slice: "workspace",
-        shape: "effect",
-        executor: "executeMaintenance",
-        title: "Maintain Wakeflow Workspace",
-        description: "Preview, apply, or recover one workspace Maintenance transaction (fresh-initialize, reconfigure, reconcile, detach-repository, detach-workspace): preview is read-only; apply resends the same action and request with planDigest and rejects drift; recover finishes an interrupted operationId. Only the current workspace format is supported; no local-format migration is performed. Follow next; window launch intents require explicit Agent host actions.",
-        requestSchema: WAKEFLOW_MAINTENANCE_PUBLIC_REQUEST_SCHEMA,
-        resultSchema: WAKEFLOW_MAINTENANCE_PUBLIC_RESULT_SCHEMA,
-        annotations: {
-            readOnlyHint: false,
-            destructiveHint: true,
-            idempotentHint: false,
-            openWorldHint: false,
-        },
-    },
-    WINDOW_BINDING_TOOL_REGISTRATION,
-    REQUIREMENT_PUBLICATION_TOOL_REGISTRATION,
-    BOARD_INSPECTION_TOOL_REGISTRATION,
-    DEMAND_CREATION_TOOL_REGISTRATION,
-    QUICK_DEMAND_TOOL_REGISTRATION,
-    DEMAND_COMPLETION_TOOL_REGISTRATION,
-    DEMAND_CANCELLATION_TOOL_REGISTRATION,
-    DEMAND_CONTINUATION_TOOL_REGISTRATION,
-    RECORD_EVIDENCE_TOOL_REGISTRATION,
-    TARGET_TASK_PLANNING_TOOL_REGISTRATION,
-    PREPARE_DELIVERY_TOOL_REGISTRATION,
-    RECORD_DELIVERY_OUTCOME_TOOL_REGISTRATION,
-    REARM_DELIVERY_TOOL_REGISTRATION,
-    TARGET_RESULT_IMPORT_TOOL_REGISTRATION,
-    TARGET_RESULT_REVIEW_INSPECTION_TOOL_REGISTRATION,
-    IMPLEMENTATION_REVIEW_DECISION_TOOL_REGISTRATION,
-    TEST_REVIEW_DECISION_TOOL_REGISTRATION,
-    POD_TOOL_REGISTRATION,
-    STATUS_TOOL_REGISTRATION,
-    VERIFY_TOOL_REGISTRATION,
-]);
-/** 全部公共工具的登记表；组合根按它生成目录。 */
-export const WAKEFLOW_PUBLIC_TOOL_CATALOG = createWakeflowToolCatalog(REGISTRATIONS);
+import { PREPARE_DELIVERY_TOOL, REARM_DELIVERY_TOOL, RECORD_DELIVERY_OUTCOME_TOOL, } from "../capabilities/delivery/tool.js";
+import { CANCEL_DEMAND_TOOL, COMPLETE_DEMAND_TOOL, CONTINUE_DEMAND_TOOL, CREATE_DEMAND_TOOL, } from "../capabilities/demand/tool.js";
+import { WINDOW_BINDING_TOOL } from "../capabilities/endpoint/tool.js";
+import { RECORD_EVIDENCE_TOOL } from "../capabilities/evidence/tool.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../capabilities/observation/tool.js";
+import { POD_TOOL } from "../capabilities/pod/tool.js";
+import { INSPECT_BOARD_TOOL, PUBLISH_REQUIREMENT_TOOL } from "../capabilities/requirement/tool.js";
+import { IMPLEMENTATION_REVIEW_DECISION_TOOL, IMPORT_TARGET_RESULT_TOOL, INSPECT_TARGET_RESULT_REVIEW_TOOL, TEST_REVIEW_DECISION_TOOL, } from "../capabilities/result-review/tool.js";
+import { PLAN_TARGET_TASK_TOOL } from "../capabilities/tasking/tool.js";
+import { MAINTAIN_WORKSPACE_TOOL } from "../capabilities/workspace/tool.js";
+import { withFollowUp } from "./wakeflow-public-mcp-follow-up.js";
+import { QUICK_DEMAND_TOOL } from "./wakeflow-public-mcp-quick-demand.js";
+/**
+ * Wakeflow Entrypoint / MCP：公共工具的目录（ADR-0013 决定 B、C；主题 C 批 R）。
+ *
+ * 每个工具在自己切片的 `tool.ts` 里登记一次；这里只按名字收齐。映射类型让漏掉、多出或名字对不上的工具成为
+ * 编译错误；组合工具（快速 Demand、接受之后的续接一步）从切片的 `tool.ts` 取内层工具。边界说明放在 server
+ * instructions 与技能里，不再逐个工具重复（ADR-0004）。
+ */
+const TOOLS_BY_NAME = {
+    wakeflow_maintain_workspace: MAINTAIN_WORKSPACE_TOOL,
+    wakeflow_register_window_binding: WINDOW_BINDING_TOOL,
+    wakeflow_publish_requirement: PUBLISH_REQUIREMENT_TOOL,
+    wakeflow_inspect_board: INSPECT_BOARD_TOOL,
+    wakeflow_create_demand: CREATE_DEMAND_TOOL,
+    wakeflow_quick_demand: QUICK_DEMAND_TOOL,
+    wakeflow_complete_demand: COMPLETE_DEMAND_TOOL,
+    wakeflow_cancel_demand: CANCEL_DEMAND_TOOL,
+    wakeflow_continue_demand: CONTINUE_DEMAND_TOOL,
+    wakeflow_record_evidence: RECORD_EVIDENCE_TOOL,
+    wakeflow_plan_target_task: PLAN_TARGET_TASK_TOOL,
+    wakeflow_prepare_delivery: PREPARE_DELIVERY_TOOL,
+    wakeflow_record_delivery_outcome: RECORD_DELIVERY_OUTCOME_TOOL,
+    wakeflow_rearm_delivery: REARM_DELIVERY_TOOL,
+    wakeflow_import_target_result: IMPORT_TARGET_RESULT_TOOL,
+    wakeflow_inspect_target_result_review: INSPECT_TARGET_RESULT_REVIEW_TOOL,
+    // 接受之后紧接着的一步（ADR-0029 决定 9、10）：accept 带着 thenPlan 就接着规划下一份，带着 thenComplete
+    // 就接着完成并归档。
+    wakeflow_record_implementation_review_decision: withFollowUp(IMPLEMENTATION_REVIEW_DECISION_TOOL, { plan: PLAN_TARGET_TASK_TOOL, complete: COMPLETE_DEMAND_TOOL }),
+    wakeflow_record_test_review_decision: TEST_REVIEW_DECISION_TOOL,
+    wakeflow_pod: POD_TOOL,
+    wakeflow_status: STATUS_TOOL,
+    wakeflow_verify: VERIFY_TOOL,
+};
+/** 全部公共工具；`tools/list` 的次序就是上面键的次序（字符串键保持插入次序）。 */
+export const WAKEFLOW_PUBLIC_TOOLS = Object.freeze(Object.values(TOOLS_BY_NAME));

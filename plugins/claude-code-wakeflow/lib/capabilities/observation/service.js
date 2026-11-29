@@ -1,8 +1,8 @@
 import path from "node:path";
-import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, readWakeflowDetachedConfigSnapshot, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, WakeflowConfigAuthoritySnapshotError, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { readWakeflowConfigAuthoritySnapshot, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { closeWakeflowWorkspaceAuthority, openWakeflowWorkspaceAuthority, } from "../../configuration/wakeflow-workspace-authority.js";
 import { parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
-import { RootedDirectory, RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectoryOrNull } from "../../foundation/filesystem/stable-directory-read.js";
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
@@ -15,20 +15,19 @@ import { inspectLedgerAuthorityLayout } from "../../governance/ledger/ledger-aut
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { observeProjectionTargets, unmergedAcceptedFacts, } from "../../application/observation/active-projection-facts.js";
 import { describeDemandArchive, locateLatestDemandArchive, } from "../../governance/demand/demand-archive-locator.js";
-import { deriveOverallStatus, observeWorkspace, orphanWorkClaims, selectObservationHostAssets, } from "../../application/observation/workspace-observation.js";
-import { commandShellExecutionOptions, runCommandShell } from "../../kernel/command-shell.js";
+import { deriveOverallStatus, observeWorkspace, orphanWorkClaims, } from "../../application/observation/workspace-observation.js";
 import { fail } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF } from "../../kernel/layout.js";
-import { DEMAND_RECOVERY_FRONTIER, deriveNextProjection, } from "../../kernel/next-projection.js";
+import { DEMAND_RECOVERY_FRONTIER, deriveNextProjection, NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
 import { readRequirementClaimState, supplementAttachTarget, } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
-import { configuredWakeflowWorkspaceHostTransport, selectWakeflowWorkspaceHostResourceProfile, } from "../../workspace/host-runtime/wakeflow-host-window-transport.js";
+import { resolveWakeflowHostViews, } from "../../workspace/host/wakeflow-host.js";
 import { peekWakeflowMaintenanceIntentWriter } from "../../workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
 import { inspectWakeflowPrivateModes, wakeflowPrivateModeAreas, } from "../../workspace/maintenance/wakeflow-private-mode-census.js";
 import { previewWakeflowStaticMaterialization } from "../../workspace/maintenance/wakeflow-static-materialization-preview.js";
 import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "../../workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
-import { admitStatusResult, admitVerifyResult, parseStatusRequest, parseVerifyRequest, WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION, WAKEFLOW_STATUS_PUBLIC_TOOL_NAME, WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME, } from "./contract.js";
+import { STATUS_CONTRACT, VERIFY_CONTRACT, WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { capStatusList, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWindowRuntime, deriveWorkspaceGates, detachedWorkspaceGates, disposalGuidance, hostAssetsNeedRepair, nextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, } from "./decide.js";
 /** status 的残留列表上限（wire 的 maxItems）；超出只报略去的条数。 */
 const MAINTENANCE_RESIDUES_MAXIMUM = 64;
@@ -75,56 +74,6 @@ function failIfAborted(error) {
         throw error;
 }
 // ---- 上下文 ----------------------------------------------------------------------
-/**
- * 配置快照；配置文件不在而 `wakeflow.detached.json` 在时以退役文件为只读来源（ADR-0024 终态），
- * 这样 status / verify 说得出"这里曾是 Wakeflow 工作区"，而不是报配置缺失。
- */
-/** 退役快照：配置文件不在而退役文件可读才有；不在或读不出为 null，中止照常收敛。 */
-async function detachedSnapshotOrNull(root, signal) {
-    if ((await root.inspectResourceOrNull(WAKEFLOW_CONFIG_FILE_REF, "$config")) !== null)
-        return null;
-    try {
-        return await readWakeflowDetachedConfigSnapshot(root, signalOptions(signal));
-    }
-    catch (error) {
-        if (!(error instanceof WakeflowConfigAuthoritySnapshotError))
-            throw error;
-        return null;
-    }
-}
-async function readSnapshot(root, signal) {
-    try {
-        return {
-            snapshot: await readWakeflowConfigAuthoritySnapshot(root, signalOptions(signal)),
-            detached: false,
-        };
-    }
-    catch (error) {
-        if (!(error instanceof WakeflowConfigAuthoritySnapshotError))
-            throw error;
-        const detached = error.reason === "source" ? await detachedSnapshotOrNull(root, signal) : null;
-        if (detached !== null)
-            return { snapshot: detached, detached: true };
-        failWakeflowConfigAuthority(error);
-    }
-}
-async function openLedgerRoot(root, snapshot) {
-    const placement = snapshot.placements.roots.find((entry) => entry.key === "ledger.root");
-    if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
-        fail("precondition-failed", "ledger-root-missing", "$request.root");
-    }
-    try {
-        return await RootedDirectory.open(placement.absolutePath, "$ledgerRoot", {
-            durability: root.durability,
-        });
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError) {
-            fail("precondition-failed", "ledger-root", "$request.root", { cause: error });
-        }
-        throw error;
-    }
-}
 /** 检查读不出即 unavailable（不猜 idle），中止照常上抛；检查本身零写。 */
 async function observeMaintenance(root, signal) {
     try {
@@ -146,33 +95,45 @@ async function observeMaintenance(root, signal) {
     }
 }
 /**
- * ADR-0025 D1、D6：观察准入时每个宿主条目按工作区配置选出 profile 与资产期望，交给观察的条目不再带传输表；
- * 之后的观察与投影只读选出的值。没有传输表的条目原样通过。
+ * ADR-0025 D1、D6：观察眼中的宿主由宿主视图建出，profile 与资产期望都是这个工作区配置选出的那种传输的。本宿主
+ * 的条目带它选出传输的资产期望、本进程的制品身份与启动取值渲染器（open-items G14）；对端宿主是另一份安装，
+ * 本进程读不到它的资产与制品摘要，两项都为 null，它的窗口按整份意图摘要比（R-ROOT-04）。
  */
-function selectObservationHosts(hosts, model) {
-    return Object.freeze(hosts.map((host) => {
-        if (host.transports === undefined)
-            return host;
-        const { transports: _transports, transportAssets, ...rest } = host;
-        return Object.freeze({
-            ...rest,
-            resourceProfile: selectWakeflowWorkspaceHostResourceProfile(host, model),
-            statuslineAsset: selectObservationHostAssets(configuredWakeflowWorkspaceHostTransport(host, model), host.statuslineAsset, transportAssets),
-        });
-    }));
-}
-async function openContext(root, hostFacade, options) {
-    const { snapshot, detached } = await readSnapshot(root, options.signal);
-    // ADR-0025 D1：多传输宿主按这个工作区配置的窗口传输选出 profile 与资产期望；此后本上下文只读选出的那份。
-    const facade = Object.freeze({
-        ...hostFacade,
-        hosts: selectObservationHosts(hostFacade.hosts, snapshot.model),
+function observationHostsOf(runtime, model) {
+    const views = resolveWakeflowHostViews(runtime, model);
+    const current = Object.freeze({
+        hostId: views.current.hostId,
+        resourceProfile: views.current.resourceProfile,
+        identityProfile: views.current.identityProfile,
+        assets: views.current.transport.assets,
+        artifact: runtime.artifact,
+        renderLaunchValues: runtime.current.renderLaunchValues,
     });
-    const ledgerRoot = await openLedgerRoot(root, snapshot);
+    const peers = views.all
+        .filter((view) => view !== views.current)
+        .map((peer) => Object.freeze({
+        hostId: peer.hostId,
+        resourceProfile: peer.resourceProfile,
+        identityProfile: peer.identityProfile,
+        assets: null,
+        artifact: null,
+    }));
+    return Object.freeze({ current, all: Object.freeze([current, ...peers]) });
+}
+async function openContext(root, runtime, options) {
+    // 配置文件不在而 `wakeflow.detached.json` 在时以退役文件为只读来源（ADR-0024 终态）。
+    const authority = await openWakeflowWorkspaceAuthority(root, {
+        ledger: true,
+        detachedFallback: true,
+        signal: options.signal,
+    });
+    const { snapshot, detached, ledgerRoot } = authority;
     try {
+        // ADR-0025 D1：每个宿主按这个工作区配置的窗口传输解析一次；此后本上下文只读这些条目。
+        const hosts = observationHostsOf(runtime, snapshot.model);
         const observation = await observeWorkspace(root, snapshot, ledgerRoot, {
-            hosts: facade.hosts,
-            currentHostId: facade.hostId,
+            hosts: hosts.all,
+            currentHostId: hosts.current.hostId,
             scope: "full",
             ...signalOptions(options.signal),
             ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -184,7 +145,9 @@ async function openContext(root, hostFacade, options) {
             snapshot,
             detached,
             ledgerRoot,
-            facade,
+            runtime,
+            hosts: hosts.all,
+            current: hosts.current,
             options,
             observation,
             projection,
@@ -192,7 +155,7 @@ async function openContext(root, hostFacade, options) {
         });
     }
     catch (error) {
-        await ledgerRoot.close();
+        await closeWakeflowWorkspaceAuthority(authority);
         throw error;
     }
 }
@@ -214,9 +177,6 @@ function overallOf(context) {
     return maintenancePending(context.maintenance)
         ? "maintenance"
         : deriveOverallStatus(context.observation);
-}
-async function closeContext(context) {
-    await context.ledgerRoot.close();
 }
 /** 观察里出现过的每个私有值都进脱敏边界：句柄、hook 会话、worktree 路径、放置根。 */
 function privateValues(context) {
@@ -341,11 +301,9 @@ function recoveryActions(recoveries) {
 }
 /** status 带 demandId 时的下一步：这个 Demand 的恢复出口；根读得出才带 subject。 */
 function recoveryNext(recovery) {
-    return Object.freeze({
-        frontier: DEMAND_RECOVERY_FRONTIER,
-        owner: "controller",
-        suggestedTool: recovery.tool,
-        blockers: Object.freeze([recovery.reason]),
+    return nextAt(DEMAND_RECOVERY_FRONTIER, {
+        tool: recovery.tool,
+        blockers: [recovery.reason],
         ...(recovery.streamRevision === null
             ? {}
             : {
@@ -358,9 +316,7 @@ function recoveryNext(recovery) {
 }
 function demandView(demand, recovery) {
     const routed = demand.route === null ? null : deriveNextProjection(demand.route);
-    const next = recovery === undefined
-        ? routed
-        : { frontier: DEMAND_RECOVERY_FRONTIER, owner: "controller", suggestedTool: recovery.tool };
+    const next = recovery === undefined ? routed : nextAt(DEMAND_RECOVERY_FRONTIER, { tool: recovery.tool });
     return {
         demandId: demand.demandId,
         status: demand.status,
@@ -399,9 +355,7 @@ function windowBindingOf(observation, windowId) {
  * （R-ROOT-04）。规则本身在 decide.ts 的 `deriveWindowRuntime`。
  */
 function windowRuntimeOf(context, binding, bindingsObserved, runtime) {
-    const host = binding === null
-        ? undefined
-        : context.facade.hosts.find((entry) => entry.hostId === binding.hostId);
+    const host = binding === null ? undefined : context.hosts.find((entry) => entry.hostId === binding.hostId);
     const latest = binding === null
         ? undefined
         : context.observation.hooks
@@ -436,11 +390,11 @@ function runtimeWindowIds(context, status) {
  * 每个带身份的宿主条目读出的磁盘摘要，只有本进程所属的宿主带身份（R-ROOT-04）。
  */
 function readRuntime(context) {
-    const artifact = context.facade.artifact;
+    const artifact = context.runtime.artifact;
     const manifestDigest = artifact?.manifestDigest ?? null;
     const version = artifact?.version ?? null;
     const onDiskDigest = artifact?.readCurrentManifestDigest() ?? null;
-    const installedByHost = new Map(context.facade.hosts.map((host) => [host.hostId, host.artifact?.readCurrentManifestDigest() ?? null]));
+    const installedByHost = new Map(context.hosts.map((host) => [host.hostId, host.artifact?.readCurrentManifestDigest() ?? null]));
     const newestSessionStartVersion = newestWakeflowArtifactVersion(context.observation.hooks.flatMap((host) => [...host.latestBySession.values()].map((latest) => latest.sessionStartArtifactVersion)));
     const server = deriveServerRuntime({
         version,
@@ -638,7 +592,7 @@ function launchIntentOf(context, binding, windowId, intents) {
 /** 绑定所在宿主此刻为这个窗口编译出的启动意图；每个宿主只编译一次。 */
 function currentLaunchOf(context, binding, windowId, intents) {
     if (!intents.has(binding.hostId)) {
-        const host = context.facade.hosts.find((entry) => entry.hostId === binding.hostId);
+        const host = context.hosts.find((entry) => entry.hostId === binding.hostId);
         const profile = host?.resourceProfile;
         let compiled = null;
         if (profile !== undefined) {
@@ -722,14 +676,10 @@ function unmergedAcceptedViews(observation) {
     });
     return capStatusList(all, STATUS_LIST_MAXIMUMS.unmergedAccepted);
 }
-/** 当前宿主 Profile 的 worktree 启动方式；组合根缺当前宿主时为 null（不给处置引导）。 */
-function currentWorktreeLaunch(facade) {
-    const current = facade.hosts.find((host) => host.hostId === facade.hostId);
-    return current?.resourceProfile.surfaces.worktree.launch ?? null;
-}
 function podViews(context) {
-    const { observation, root, facade } = context;
-    const worktreeLaunch = currentWorktreeLaunch(facade);
+    const { observation, root } = context;
+    // 处置引导按本宿主选出的 profile 的 worktree 启动方式给出。
+    const worktreeLaunch = context.current.resourceProfile.surfaces.worktree.launch;
     return (observation.pods.value ?? []).map((pod) => ({
         podId: pod.pod.podId,
         name: pod.pod.name,
@@ -744,10 +694,7 @@ function podViews(context) {
             return {
                 repositoryId: worktree.repositoryId,
                 receipt: receiptStateView(receipt?.checkout),
-                disposal: pod.pod.lifecycle === "closing" &&
-                    present &&
-                    receipt !== undefined &&
-                    worktreeLaunch !== null
+                disposal: pod.pod.lifecycle === "closing" && present && receipt !== undefined
                     ? disposalGuidance(worktreeLaunch, path.relative(root.absolutePath, receipt.receipt.path) || ".", receipt.receipt.locked)
                     : null,
             };
@@ -845,7 +792,7 @@ function nextActionInput(context, runtime, recoveries) {
             conversed: sessionConversed(context.observation, windowBindingOf(context.observation, windowId)),
         })),
         permissionModeMismatchWindows: permissionModeMismatchWindowIds(context),
-        artifactServerUnavailable: context.facade.artifact !== undefined &&
+        artifactServerUnavailable: context.runtime.artifact !== null &&
             (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
         // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）。
         maintenance: overall === "maintenance" || projectionsNeedRepair(observation),
@@ -882,19 +829,7 @@ function nextActionInput(context, runtime, recoveries) {
 function archivedNext(recovery, continuable) {
     if (recovery !== undefined)
         return recoveryNext(recovery);
-    return continuable
-        ? Object.freeze({
-            frontier: "demand-continuation",
-            owner: "controller",
-            suggestedTool: "wakeflow_continue_demand",
-            blockers: Object.freeze([]),
-        })
-        : Object.freeze({
-            frontier: null,
-            owner: "none",
-            suggestedTool: null,
-            blockers: Object.freeze([]),
-        });
+    return continuable ? nextAt("demand-continuation") : NO_NEXT;
 }
 async function routeSection(context, demandId, recoveries) {
     if (demandId === undefined)
@@ -1019,10 +954,10 @@ async function assembleStatus(context, request) {
     const listedWindows = summary ? everyWindow.filter(windowNeedsHandling) : everyWindow;
     const windows = capStatusList(listedWindows, STATUS_LIST_MAXIMUMS.windows);
     const pods = capStatusList(podViews(context), STATUS_LIST_MAXIMUMS.pods);
-    return admitStatusResult({
+    return {
         kind: "WakeflowStatus",
         schemaVersion: WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
+        tool: STATUS_CONTRACT.name,
         observedAt: observation.observedAt,
         overall: overallOf(context),
         config: {
@@ -1073,22 +1008,15 @@ async function assembleStatus(context, request) {
         archive: section.archive,
         next: section.next ?? (context.detached ? DETACHED_WORKSPACE_NEXT : nextFromActions(actions)),
         nextActions: actions,
-    });
+    };
 }
-/** 执行一次 `wakeflow_status`。 */
-export async function executeStatusRequest(facade, value, options = {}) {
-    return runCommandShell({
-        scope: () => "read",
-        tool: WAKEFLOW_STATUS_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseStatusRequest(raw);
-            return { envelope: request, input: request };
-        },
-        open: (root) => openContext(root, facade, options),
-        close: closeContext,
-        privateValues,
-    }, value, () => undefined, (context, binding) => assembleStatus(context, binding.input), commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_status` 的读规格；登记在本切片的 `tool.ts`。status 与 verify 各自观察一次。 */
+export const STATUS_SPEC = {
+    open: (root, _request, host, execution) => openContext(root, host, execution),
+    close: closeWakeflowWorkspaceAuthority,
+    privateValues,
+    body: assembleStatus,
+};
 // ---- verify ----------------------------------------------------------------------
 async function configRecheck(context) {
     try {
@@ -1134,19 +1062,12 @@ async function localLayout(context) {
     const modes = await privateModeCodes(context);
     if (modes.length > 0)
         return Object.freeze({ status: "blocked", codes: modes });
-    const current = context.facade.hosts.find((host) => host.hostId === context.facade.hostId);
-    if (current === undefined) {
-        return Object.freeze({
-            status: "unavailable",
-            codes: Object.freeze(["current-host-profile"]),
-        });
-    }
     try {
         const preview = await previewWakeflowStaticMaterialization(context.root, {
             action: "reconcile",
             desiredConfig: null,
-            currentHostProfile: current.resourceProfile,
-            hostProfiles: Object.freeze(context.facade.hosts.map((host) => host.resourceProfile)),
+            currentHostProfile: context.current.resourceProfile,
+            hostProfiles: Object.freeze(context.hosts.map((host) => host.resourceProfile)),
             ...signalOptions(context.options.signal),
         });
         const ready = preview.status === "ready" && preview.steps.length === 0;
@@ -1279,7 +1200,7 @@ async function gateFacts(context, readings, journals, recoveries) {
     const runtime = readRuntime(context);
     return Object.freeze({
         runtime: {
-            server: context.facade.artifact === undefined
+            server: context.runtime.artifact === null
                 ? null
                 : {
                     version: runtime.version,
@@ -1439,10 +1360,10 @@ async function assembleVerify(context, request) {
     const namedRecoveries = maintenanceReservesWorkspace(context.maintenance)
         ? []
         : recoveryActions(recoveries);
-    return admitVerifyResult({
+    return {
         kind: "WakeflowVerification",
         schemaVersion: WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION,
-        tool: WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME,
+        tool: VERIFY_CONTRACT.name,
         observedAt: context.observation.observedAt,
         configDigest: context.snapshot.configDigest,
         ok,
@@ -1454,7 +1375,7 @@ async function assembleVerify(context, request) {
         next: context.detached
             ? DETACHED_WORKSPACE_NEXT
             : verifyNext(gates, artifactServerRefreshOwnerOf(context), namedRecoveries),
-    });
+    };
 }
 /**
  * 在旧制品下启动的绑定窗口按其宿主画像的 `surfaces.runtimeRefresh` 分两类：`controller-in-place` 的由
@@ -1466,17 +1387,17 @@ function staleWindowIdsByRefresh(context) {
     const pending = [];
     for (const windowId of runtimeWindowIds(context, "stale")) {
         const hostId = windowBindingOf(context.observation, windowId)?.hostId;
-        const refresh = context.facade.hosts.find((host) => host.hostId === hostId)?.resourceProfile
-            .surfaces.runtimeRefresh;
+        const refresh = context.hosts.find((host) => host.hostId === hostId)?.resourceProfile.surfaces
+            .runtimeRefresh;
         (refresh === "controller-in-place" ? restart : pending).push(windowId);
     }
     return Object.freeze({ restart: Object.freeze(restart), pending: Object.freeze(pending) });
 }
-/** 过期服务进程由谁换代：本进程所属宿主画像的 `surfaces.runtimeRefresh`（C17）；画像缺席时保守地交给用户。 */
+/** 过期服务进程由谁换代：本进程所属宿主选出的画像的 `surfaces.runtimeRefresh`（C17）。 */
 function artifactServerRefreshOwnerOf(context) {
-    const refresh = context.facade.hosts.find((host) => host.hostId === context.facade.hostId)
-        ?.resourceProfile.surfaces.runtimeRefresh;
-    return refresh === "controller-in-place" ? "controller" : "user";
+    return context.current.resourceProfile.surfaces.runtimeRefresh === "controller-in-place"
+        ? "controller"
+        : "user";
 }
 function computeGatesDigest(gates) {
     return computeCanonicalJsonSha256Digest({
@@ -1484,17 +1405,10 @@ function computeGatesDigest(gates) {
         gates: gates.map((entry) => ({ name: entry.name, status: entry.status, code: entry.code })),
     });
 }
-/** 执行一次 `wakeflow_verify`。 */
-export async function executeVerifyRequest(facade, value, options = {}) {
-    return runCommandShell({
-        scope: () => "read",
-        tool: WAKEFLOW_VERIFY_PUBLIC_TOOL_NAME,
-        parseRequest: (raw) => {
-            const request = parseVerifyRequest(raw);
-            return { envelope: request, input: request };
-        },
-        open: (root) => openContext(root, facade, options),
-        close: closeContext,
-        privateValues,
-    }, value, () => undefined, (context, binding) => assembleVerify(context, binding.input), commandShellExecutionOptions(options.durability, options.signal));
-}
+/** `wakeflow_verify` 的读规格；登记在本切片的 `tool.ts`。 */
+export const VERIFY_SPEC = {
+    open: (root, _request, host, execution) => openContext(root, host, execution),
+    close: closeWakeflowWorkspaceAuthority,
+    privateValues,
+    body: assembleVerify,
+};

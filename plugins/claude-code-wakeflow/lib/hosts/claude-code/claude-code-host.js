@@ -1,0 +1,74 @@
+import { CLAUDE_CODE_HOST_ASSETS, } from "./claude-code-host-asset-operation.js";
+import { CLAUDE_CODE_HOST_DATA } from "./claude-code-host-data.js";
+import { claudeCodeMaintenanceCapability } from "./claude-code-maintenance-capability.js";
+import { CLAUDE_CODE_LOCAL_SETTINGS_REF, CLAUDE_CODE_STATUSLINE_SETTINGS_KEY, claudeCodeStatuslineEntryIsWakeflows, claudeCodeStatuslineSettingsEntry, } from "./claude-code-statusline-settings-operation.js";
+import { claudeCodeWindowExecutionPlacement, renderClaudeCodeWindowLaunchInstructions, renderClaudeCodeWindowLaunchValues, } from "./claude-code-window-launch-instructions.js";
+import { claudeCodeDesktopWindowTransportPort, claudeCodeTmuxWindowTransportPort, } from "./claude-code-window-transport-ports.js";
+/**
+ * Wakeflow Host / Claude Code：本宿主的值——数据加执行（ADR-0013 决定 C；ADR-0025）。
+ *
+ * tmux 与桌面会话两种传输并列一等，在这一个值里一起写：每种传输带自己的端口、已发布资产的期望与三条行为
+ * 事实，共享代码经 `resolveWakeflowHostView` 按工作区配置取到其中一种，不认传输名。两种传输都从各自的窗口
+ * 根启动会话、worktree 产品窗口的执行根是会话的 cwd、落地只由目标会话的 hook 记录证明。
+ */
+/** 一份已发布资产的期望只取宿主资产表里的文件名与字节摘要：维护发布的与核对的是同一份。 */
+function publishedAsset(asset) {
+    return Object.freeze({ fileName: asset.fileName, digest: asset.digest });
+}
+/** 状态栏资产与它在本地设置里的条目（§13.94 D6）：只有 tmux 传输发布它。 */
+const CLAUDE_CODE_STATUSLINE_EXPECTATION = Object.freeze({
+    ...publishedAsset(CLAUDE_CODE_HOST_ASSETS.statusline),
+    settings: Object.freeze({
+        path: CLAUDE_CODE_LOCAL_SETTINGS_REF,
+        key: CLAUDE_CODE_STATUSLINE_SETTINGS_KEY,
+        expectedEntry: claudeCodeStatuslineSettingsEntry,
+        ownsEntry: claudeCodeStatuslineEntryIsWakeflows,
+    }),
+});
+/**
+ * tmux 传输已发布资产的期望（F1；ADR-0025 D6，与维护发布的集合同源）：状态栏资产、它的设置条目与同目录的
+ * tmux 助手（§13.117 D4）。
+ */
+const CLAUDE_CODE_TMUX_ASSETS = Object.freeze({
+    statusline: CLAUDE_CODE_STATUSLINE_EXPECTATION,
+    companions: Object.freeze([publishedAsset(CLAUDE_CODE_HOST_ASSETS.tmux)]),
+});
+/** 桌面传输已发布资产的期望：只有桌面助手，没有状态栏（桌面不渲染状态行）。 */
+const CLAUDE_CODE_DESKTOP_ASSETS = Object.freeze({
+    statusline: null,
+    companions: Object.freeze([publishedAsset(CLAUDE_CODE_HOST_ASSETS.desktop)]),
+});
+/** 两种传输共同的行为事实：会话从窗口根启动，worktree 执行根取会话 cwd，落地只认 hook 记录。 */
+const CLAUDE_CODE_SESSION_FACTS = Object.freeze({
+    sessionRoot: "window-root",
+    worktreeExecutionRoot: "session-cwd",
+    landingEvidence: "session-hook",
+});
+export const CLAUDE_CODE_HOST = Object.freeze({
+    ...CLAUDE_CODE_HOST_DATA,
+    transports: Object.freeze({
+        tmux: Object.freeze({
+            ...CLAUDE_CODE_HOST_DATA.transports.tmux,
+            ...CLAUDE_CODE_SESSION_FACTS,
+            port: claudeCodeTmuxWindowTransportPort,
+            assets: CLAUDE_CODE_TMUX_ASSETS,
+        }),
+        desktop: Object.freeze({
+            ...CLAUDE_CODE_HOST_DATA.transports.desktop,
+            ...CLAUDE_CODE_SESSION_FACTS,
+            port: claudeCodeDesktopWindowTransportPort,
+            assets: CLAUDE_CODE_DESKTOP_ASSETS,
+        }),
+    }),
+    renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
+    // G14：握手时把这个窗口解析后的启动取值记进绑定；status 按字段比较本宿主窗口的启动取值。
+    renderLaunchValues: renderClaudeCodeWindowLaunchValues,
+    executionPlacement: claudeCodeWindowExecutionPlacement,
+    maintenance: Object.freeze({
+        capability: claudeCodeMaintenanceCapability,
+        // 只重装 Wakeflow 自己发布在私有运行时目录里的文件的操作种类：状态栏脚本与两种传输的助手。它们写的都是
+        // `.wakeflow-local` 下的资产文件，内容是制品里的字节；本地设置条目（`settings.local.json`）不在其中——
+        // 那是用户的文件。公共协调器据此把只含这些操作的 reconcile 计划交给 Controller 自己应用。
+        privateAssetOperationKinds: Object.freeze(Object.values(CLAUDE_CODE_HOST_ASSETS).map((asset) => asset.operationKind)),
+    }),
+});

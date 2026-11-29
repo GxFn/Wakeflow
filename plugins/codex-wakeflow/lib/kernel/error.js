@@ -185,12 +185,10 @@ export function failWithBlockers(blockers, path, cause) {
     });
 }
 const LEGACY_CODE_PATTERN = /^wakeflow-[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-/** 旧发布与锁错误携带的授权事实：值是短记号，进入 `details` 原样转告。 */
+/** 旧发布与锁错误携带的授权事实：值是短记号，进入 `details` 原样转告。只列还有错误类设置的字段。 */
 const LEGACY_DETAIL_FIELDS = Object.freeze([
     "operationId",
     "bindingAuthority",
-    "claimAuthority",
-    "eventAuthority",
     "publicationAuthority",
 ]);
 function ownStringProperty(value, key) {

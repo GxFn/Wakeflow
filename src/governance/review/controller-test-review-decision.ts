@@ -15,9 +15,11 @@ import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createUuidV4, type UuidV4Factory } from "../../foundation/identity/uuid-v4.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
+import { isCanonicalHumanText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
+import { REVIEW_IDENTIFIER_PATTERN } from "../../contracts/vocabulary/review-identifiers.js";
 import {
   type ControllerIndependentReviewCheck,
   type ControllerReviewCallbackLanding,
@@ -44,9 +46,6 @@ import {
 
 const DECISION_KIND = "WakeflowControllerTestReviewDecision" as const;
 const DECISION_SCHEMA_VERSION = 1 as const;
-const CHECK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 
 export type ControllerTestReviewDecisionType =
   | "accept"
@@ -140,22 +139,12 @@ const validateWire = createRuntimeJsonSchemaValidator(
 );
 
 function humanText(value: unknown, path: string): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    Array.from(value).length > 8192 ||
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    value.trim() !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", path);
-  }
+  if (!isCanonicalHumanText(value, 8192)) fail("text", path);
   return value;
 }
 
 function checkId(value: unknown, path: string): string {
-  if (typeof value !== "string" || !CHECK_ID_PATTERN.test(value)) {
+  if (typeof value !== "string" || !REVIEW_IDENTIFIER_PATTERN.test(value)) {
     fail("text", path);
   }
   return value;

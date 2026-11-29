@@ -4,6 +4,7 @@ import {
   type PortableResourcePath,
   parsePortableResourcePath,
 } from "../foundation/filesystem/portable-resource-path.js";
+import { UUID_V4_PATTERN_BODY } from "../foundation/identity/uuid-v4.js";
 import { fail } from "./error.js";
 
 /**
@@ -27,8 +28,8 @@ export const WAKEFLOW_INCIDENTS_ROOT_REF = parsePortableResourcePath(
   `${WAKEFLOW_LOCAL_RUNTIME_ROOT_REF}/incidents`,
 );
 
-const REQUIREMENT_ID_PATTERN =
-  /^requirement_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/** 钩子观察器的闭包也加载本模块：这里拼 UUID 片段，不引用 `contracts/identity` 的标识解析器（D1）。 */
+const REQUIREMENT_ID_PATTERN = new RegExp(`^requirement_${UUID_V4_PATTERN_BODY}$`, "u");
 
 /** 共享活动根：`.wakeflow-active`（0700）。 */
 export const WAKEFLOW_ACTIVE_ROOT_REF = parsePortableResourcePath(".wakeflow-active", "$layout");

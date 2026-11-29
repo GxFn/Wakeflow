@@ -19,19 +19,19 @@ import { fileURLToPath } from "node:url";
 import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../src/configuration/wakeflow-config-document.js";
 import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+  WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES,
+  WAKEFLOW_WRITE_GUARD_MARKER,
+} from "../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
+import {
   type HookObserverCode,
   type HookObserverOutcome,
   type HookObserverStderrCode,
   registerProcessGuards,
   runWakeflowHookObserver,
-  WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,
-  WAKEFLOW_HOOK_OBSERVER_MARKER,
-  WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES,
 } from "../../src/entrypoints/wakeflow-hook-observer.js";
-import {
-  renderWriteGuardDenial,
-  WAKEFLOW_WRITE_GUARD_MARKER,
-} from "../../src/entrypoints/wakeflow-hook-write-guard.js";
+import { renderWriteGuardDenial } from "../../src/entrypoints/wakeflow-hook-write-guard.js";
 import {
   computeSha256Digest,
   parseSha256Digest,
@@ -163,7 +163,7 @@ function hookPayload(
 }
 
 function argvFor(host: string): readonly string[] {
-  return [WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT, host];
+  return [WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, host];
 }
 
 interface ObserveOptions {
@@ -575,12 +575,12 @@ test("退化输入：非法 JSON、超限 stdin、缺标记、未知宿主、未
   // D4：超限先于解析判定，即使内容是合法 JSON。
   const oversized = JSON.stringify({
     ...(JSON.parse(valid) as Record<string, unknown>),
-    padding: "x".repeat(WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES),
+    padding: "x".repeat(WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES),
   });
   await expectCode("oversized stdin", observe("codex", oversized), "stdin-too-large");
   await expectCode(
     "missing marker",
-    observe("codex", valid, { argv: [WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT, "codex"] }),
+    observe("codex", valid, { argv: [WAKEFLOW_HOOK_HOST_ARGUMENT, "codex"] }),
     "argv-invalid",
   );
   await expectCode(
@@ -634,9 +634,9 @@ test("退化输入：非法 JSON、超限 stdin、缺标记、未知宿主、未
   });
   const exact = JSON.stringify({
     ...(JSON.parse(valid) as Record<string, unknown>),
-    padding: "x".repeat(WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES - Buffer.byteLength(skeleton)),
+    padding: "x".repeat(WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES - Buffer.byteLength(skeleton)),
   });
-  equal(Buffer.byteLength(exact), WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES);
+  equal(Buffer.byteLength(exact), WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES);
   const landed = await observe("codex", exact);
   equal(landed.code, null);
   deepEqual(writtenRoots(landed), [fixture.workspace]);
@@ -1047,7 +1047,7 @@ test("编译后的入口经 D1 形状的 launcher 以 node 执行：正常 paylo
   }
 
   assertFixedCode(
-    spawn([WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT, "claude-code"], "{}"),
+    spawn([WAKEFLOW_HOOK_HOST_ARGUMENT, "claude-code"], "{}"),
     "argv-invalid",
     "missing marker",
   );
@@ -1076,11 +1076,7 @@ test("同一个脚本带写守卫的标记启动（ADR-0020 的 2026-11-16 补�
   const launcherDirectory = temporaryDirectory(t, "wakeflow-hook-write-guard-launcher-");
   const launcher = path.join(launcherDirectory, "observe.mjs");
   writeFileSync(launcher, launcherSource(COMPILED_OBSERVER_URL, "claude-code"), { mode: 0o755 });
-  const guardArgv = [
-    WAKEFLOW_WRITE_GUARD_MARKER,
-    WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,
-    "claude-code",
-  ];
+  const guardArgv = [WAKEFLOW_WRITE_GUARD_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, "claude-code"];
   const preToolUse = (target: string): string =>
     hookPayload("PreToolUse", sessionId, fixture.repository, fixture.transcriptPath, {
       tool_name: "Write",
@@ -1176,7 +1172,7 @@ test("registerProcessGuards 幂等：首次为两个进程事件各登记一个�
   equal(process.listenerCount("unhandledRejection"), unhandledBefore + 1);
 });
 
-test("入口的闭包限于 foundation 与 kernel（D1）：编译产物只引用 node:fs/promises、node:path、这两层的模块，与同目录守同一条规则的两个 hook 模块；不起子进程（tmux 投影在宿主 profile 里，K2）", () => {
+test("入口的闭包限于 foundation、contracts 的词汇与 kernel（D1）：编译产物只引用 node:fs/promises、node:path、这些层的模块，与同目录守同一条规则的两个 hook 模块；不起子进程（tmux 投影在宿主 profile 里，K2）", () => {
   const source = readFileSync(
     fileURLToPath(import.meta.resolve("../../src/entrypoints/wakeflow-hook-observer.js")),
     "utf8",
@@ -1192,6 +1188,8 @@ test("入口的闭包限于 foundation 与 kernel（D1）：编译产物只引�
     ok(
       ["node:fs", "node:fs/promises", "node:path"].includes(specifier) ||
         specifier.startsWith("../foundation/") ||
+        // 启动协议的字面量（`wakeflow-hook-protocol.ts`）：词汇层的模块不导入任何模块。
+        specifier.startsWith("../contracts/vocabulary/") ||
         specifier.startsWith("../kernel/") ||
         // 工作区定位与写守卫：各自的闭包由 `wakeflow-hook-write-guard.test.ts` 按同一条规则钉着。
         ["./wakeflow-hook-workspaces.js", "./wakeflow-hook-write-guard.js"].includes(specifier),

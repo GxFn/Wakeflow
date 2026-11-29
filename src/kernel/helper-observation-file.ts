@@ -1,4 +1,6 @@
+import { parseWakeflowDurableIdOfKindOrNull } from "../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowHostId } from "../contracts/vocabulary/wakeflow-host-id.js";
+import { isSha256Digest } from "../foundation/crypto/sha256.js";
 import { type JsonValue, parseJsonValue } from "../foundation/data/json-value.js";
 import {
   type PortableResourcePath,
@@ -97,17 +99,14 @@ const NUDGE_FILE_NAME_PATTERN = /^[0-9A-Za-z]{1,32}-nudge-[0-9a-f-]{36}\.json$/u
 const NUDGE_FILE_MAXIMUM_BYTES = parseByteCount(4 * 1024, "$nudgeFile.maximumBytes");
 const NUDGE_DIRECTORY_MAXIMUM_ENTRIES = 4096;
 const NUDGE_RECORDS_MAXIMUM = 256;
-const NUDGE_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u;
-const NUDGE_WINDOW_PATTERN =
-  /^window_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 function nudgeRecordOf(value: unknown): Readonly<HelperNudgeRecord> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Readonly<Record<string, unknown>>;
-  const { windowId, textDigest, sentAt } = record;
+  const { textDigest, sentAt } = record;
   if (record.kind !== "WakeflowWindowNudge") return null;
-  if (typeof windowId !== "string" || !NUDGE_WINDOW_PATTERN.test(windowId)) return null;
-  if (typeof textDigest !== "string" || !NUDGE_DIGEST_PATTERN.test(textDigest)) return null;
+  const windowId = parseWakeflowDurableIdOfKindOrNull(record.windowId, "window");
+  if (windowId === null || !isSha256Digest(textDigest)) return null;
   if (typeof sentAt !== "string" || Number.isNaN(Date.parse(sentAt))) return null;
   return Object.freeze({ windowId, textDigest, sentAt });
 }

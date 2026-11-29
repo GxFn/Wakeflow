@@ -22,11 +22,11 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../src/configuration/wakeflow-config-document.js";
-import { WAKEFLOW_NODE_ENGINES } from "../../src/contracts/vocabulary/wakeflow-runtime-engines.js";
 import {
-  WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
   WAKEFLOW_HOOK_OBSERVER_MARKER,
-} from "../../src/entrypoints/wakeflow-hook-observer.js";
+} from "../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
+import { WAKEFLOW_NODE_ENGINES } from "../../src/contracts/vocabulary/wakeflow-runtime-engines.js";
 import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import {
   CLAUDE_CODE_HOOK_FRAGMENT_DIGEST,
@@ -291,7 +291,7 @@ function spawnHookObserver(
   });
   const result = spawnSync(
     process.execPath,
-    [launcher, WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT, hostId],
+    [launcher, WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, hostId],
     {
       cwd: workspace,
       input: payload,

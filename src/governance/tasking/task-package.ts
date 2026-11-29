@@ -16,6 +16,7 @@ import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { parsePlainRecord } from "../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
+import { isCanonicalRecordText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import { parseLedgerAuthorityMemberReference } from "../ledger/ledger-authority-reader.js";
@@ -202,8 +203,6 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_TASK_PACKAGE_SCHE
   WAKEFLOW_SHA256_DIGEST_SCHEMA,
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 /** 两种草稿都可带的可选字段；`dependsOn` 只有实现包可带（Schema 的 else 分支禁止）。 */
 const OPTIONAL_DRAFT_FIELDS = Object.freeze(["dependsOn", "requiredEvidenceKinds"] as const);
 const DRAFT_FIELDS = Object.freeze([
@@ -251,13 +250,7 @@ const DRAFT_VALIDATION_INSTANT = parseUtcInstant(
 );
 
 function parseCanonicalText(value: string, path: string): string {
-  if (
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", path);
-  }
+  if (!isCanonicalRecordText(value)) fail("text", path);
   return value;
 }
 

@@ -1,10 +1,15 @@
+/**
+ * 第 0 级纯逻辑测试：UUIDv4 的词法、生成、派生，以及拼进文件名文法的无锚点片段。
+ */
 import { equal } from "node:assert/strict";
 import { test } from "node:test";
 
+import { UUID_V4_PATTERN_SOURCE } from "../../../src/contracts/generated/foundation/uuid-v4.generated.js";
 import {
   createUuidV4,
   deriveUuidV4,
   parseUuidV4,
+  UUID_V4_PATTERN_BODY,
   type UuidV4,
   UuidV4Error,
   type UuidV4ErrorReason,
@@ -161,4 +166,11 @@ test("derivation rejects NUL and ill-formed text at the failing input", () => {
   expectUuidV4Error(() => deriveUuidV4("\uD800"), "derivation-input", "$namespace");
   expectUuidV4Error(() => deriveUuidV4("ns", "ok", "a\u0000b"), "derivation-input", "$parts/1");
   expectUuidV4Error(() => deriveUuidV4("ns", "\uDC00"), "derivation-input", "$parts/0");
+});
+
+test("the unanchored body re-anchored is the generated source, so composed grammars keep the same rule", () => {
+  equal(new RegExp(`^${UUID_V4_PATTERN_BODY}$`, "u").source, UUID_V4_PATTERN_SOURCE);
+  const composed = new RegExp(`^requirement_${UUID_V4_PATTERN_BODY}\\.json$`, "u");
+  equal(composed.test("requirement_123e4567-e89b-42d3-a456-426614174000.json"), true);
+  equal(composed.test("requirement_123e4567-e89b-12d3-a456-426614174000.json"), false);
 });

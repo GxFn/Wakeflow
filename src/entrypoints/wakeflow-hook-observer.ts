@@ -1,6 +1,12 @@
 import { readFile } from "node:fs/promises";
 import nodePath from "node:path";
 
+import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+  WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES,
+  WAKEFLOW_WRITE_GUARD_MARKER,
+} from "../contracts/vocabulary/wakeflow-hook-protocol.js";
 import { computeSha256Digest, type Sha256Digest } from "../foundation/crypto/sha256.js";
 import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
@@ -31,10 +37,7 @@ import {
   resolveSubject,
   sessionBoundWindowIds,
 } from "./wakeflow-hook-workspaces.js";
-import {
-  runWakeflowWriteGuardProcess,
-  WAKEFLOW_WRITE_GUARD_MARKER,
-} from "./wakeflow-hook-write-guard.js";
+import { runWakeflowWriteGuardProcess } from "./wakeflow-hook-write-guard.js";
 
 /**
  * Wakeflow Entrypoint / Hook Observer：两宿主生命周期 hook 的观察脚本（gate-log §13.97 D1–D4）。
@@ -54,8 +57,9 @@ import {
  * 可选字段（turn 标识、transcript 路径、消息正文、权限模式与会话标题）不合合同时只把该字段降级为 null，
  * 会话事实照写。
  * 进程永远退出 0、stdout 为空、stderr 只在异常时打一行固定代码，不含路径、句柄与提示正文（D4）；
- * 进程级守卫经 `registerProcessGuards` 只登记一次，一次故障恰好一行。闭包限于 foundation 与
- * kernel（加上同目录的两个 hook 模块，它们守同一条闭包规则；launcher 另外只加载本宿主的 profile 模块）：
+ * 进程级守卫经 `registerProcessGuards` 只登记一次，一次故障恰好一行。闭包限于 foundation、contracts 的
+ * 词汇与 kernel（启动协议的字面量在 `contracts/vocabulary/wakeflow-hook-protocol.ts`，与两宿主的 hook 片段
+ * 共用；加上同目录的两个 hook 模块，它们守同一条闭包规则；launcher 另外只加载本宿主的 profile 模块）：
  * 不加载配置校验器，非 Wakeflow 会话必须静默且便宜。工作区定位与绑定读取在 `wakeflow-hook-workspaces.ts`，
  * 与写守卫共用。
  *
@@ -67,10 +71,6 @@ import {
  * `session-end` 最迟滞后 30 分钟，不是活性信号；同一处理器被注册两次会得到两条时间不同的记录，
  * 消费者取首条匹配。
  */
-
-export const WAKEFLOW_HOOK_OBSERVER_MARKER = "--wakeflow-hook-observer-v1";
-export const WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT = "--host";
-export const WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES = 4 * 1024 * 1024;
 
 /** 纯函数入口的闭集：`internal` 是预期之外的内部故障，与写入失败区分开（D4）。 */
 export type HookObserverCode =
@@ -167,10 +167,7 @@ function success<T>(value: T): Parsed<T> {
 function parseHost(argv: unknown, profile: Readonly<HostHookObservationProfile>): Parsed<HostId> {
   if (!Array.isArray(argv) || argv.length !== 3) return failure("argv-invalid");
   const [marker, argument, host] = argv as readonly unknown[];
-  if (
-    marker !== WAKEFLOW_HOOK_OBSERVER_MARKER ||
-    argument !== WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT
-  ) {
+  if (marker !== WAKEFLOW_HOOK_OBSERVER_MARKER || argument !== WAKEFLOW_HOOK_HOST_ARGUMENT) {
     return failure("argv-invalid");
   }
   return host === profile.hostId ? success(profile.hostId) : failure("host-unknown");
@@ -178,7 +175,7 @@ function parseHost(argv: unknown, profile: Readonly<HostHookObservationProfile>)
 
 /** stdin 是一个宿主 hook JSON 对象；超限先于解析判定，缺公共字段即 stdin-invalid。 */
 function parsePayload(stdin: unknown): Parsed<HookPayload> {
-  const parsed = parseHookStdinObject(stdin, WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES);
+  const parsed = parseHookStdinObject(stdin, WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES);
   if (!parsed.ok) return failure(parsed.code);
   const object = parsed.value;
   const sessionId = object.session_id;
@@ -570,7 +567,7 @@ async function readStandardInput(): Promise<Uint8Array> {
   let total = 0;
   for await (const chunk of process.stdin as AsyncIterable<unknown>) {
     const bytes = chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk), "utf8");
-    if (total <= WAKEFLOW_HOOK_OBSERVER_STDIN_MAXIMUM_BYTES) chunks.push(bytes);
+    if (total <= WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES) chunks.push(bytes);
     total += bytes.byteLength;
   }
   return Buffer.concat(chunks);

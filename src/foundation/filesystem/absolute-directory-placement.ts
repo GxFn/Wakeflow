@@ -4,6 +4,7 @@ import nodePath from "node:path";
 
 import { type Fail, failWith, ModuleError } from "../error/module-error.js";
 import { readNodeSystemErrorCode } from "../node/node-system-error.js";
+import { CONTROL_PATTERN } from "../text/canonical-text.js";
 import {
   createFileNodeSnapshot,
   type FileNodeSnapshot,
@@ -52,9 +53,6 @@ export type AbsoluteDirectoryPlacementErrorReason =
 export class AbsoluteDirectoryPlacementError extends ModuleError<AbsoluteDirectoryPlacementErrorReason> {
   static override readonly code = "wakeflow-absolute-directory-placement";
 }
-
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in paths
-const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 
 const fail: Fail<AbsoluteDirectoryPlacementErrorReason> = failWith(AbsoluteDirectoryPlacementError);
 

@@ -2,19 +2,12 @@ import { deepEqual, doesNotMatch, equal, ok } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import {
-  WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,
-  WAKEFLOW_HOOK_OBSERVER_MARKER,
-} from "../../../src/entrypoints/wakeflow-hook-observer.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
   CODEX_HOOK_FRAGMENT,
   CODEX_HOOK_FRAGMENT_DIGEST,
   CODEX_HOOK_OBSERVER_COMMAND,
-  CODEX_HOOK_OBSERVER_HOST_ARGUMENT,
   CODEX_HOOK_OBSERVER_HOST_ID,
-  CODEX_HOOK_OBSERVER_MARKER,
-  CODEX_HOOK_OBSERVER_SCRIPT_PATH,
   type CodexHookEventName,
   renderCodexHooksJson,
 } from "../../../src/hosts/codex/codex-hook-fragment.js";
@@ -133,11 +126,7 @@ test("命令串选择宿主 Node 并引用插件根占位符脚本路径与入�
   for (const event of EVENTS) {
     equal(handlerOf(event).command, EXPECTED_COMMAND, event);
   }
-  // D1：标记与 --host 参数是与入口约定的字面量，宿主层不能反向导入入口，这里核对两处相等。
-  equal(CODEX_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_OBSERVER_MARKER);
-  equal(CODEX_HOOK_OBSERVER_HOST_ARGUMENT, WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT);
   equal(parseWakeflowHostId(CODEX_HOOK_OBSERVER_HOST_ID), "codex");
-  equal(CODEX_HOOK_OBSERVER_SCRIPT_PATH, "hooks/observe.mjs");
 });
 
 test("渲染是 2 空格缩进、尾随单个换行的确定性 JSON，解析回片段本身，摘要等于渲染字节的 sha256", () => {

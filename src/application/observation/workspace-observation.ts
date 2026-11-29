@@ -17,6 +17,7 @@ import {
   readStableFileOrNull,
   StableFileReadError,
 } from "../../foundation/filesystem/stable-file-read.js";
+import { UUID_V4_PATTERN_BODY } from "../../foundation/identity/uuid-v4.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { decodeUtf8, encodeUtf8 } from "../../foundation/text/utf8.js";
@@ -319,8 +320,7 @@ const HOOK_RECORDS_MAXIMUM = HOST_HOOK_RECORDS_MAXIMUM;
 const ASSET_MAXIMUM_BYTES = parseByteCount(256 * 1024, "$asset.maximumBytes");
 const SETTINGS_MAXIMUM_BYTES = parseByteCount(1024 * 1024, "$settings.maximumBytes");
 const INDEX_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$boardIndex.maximumBytes");
-const CLAIM_FILE_PATTERN =
-  /^(window_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
+const CLAIM_FILE_PATTERN = new RegExp(`^(window_${UUID_V4_PATTERN_BODY})\\.json$`, "u");
 
 type Signal = { readonly signal?: AbortSignal };
 

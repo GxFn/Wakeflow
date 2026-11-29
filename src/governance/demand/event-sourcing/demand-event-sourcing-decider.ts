@@ -9,6 +9,7 @@ import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { deriveUuidV4 } from "../../../foundation/identity/uuid-v4.js";
+import { isCanonicalHumanText } from "../../../foundation/text/canonical-text.js";
 import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
 import {
   assertDeliveryEnvelopeMatchesTaskPackage,
@@ -387,8 +388,6 @@ const DECIDE_TARGET_RESULT_REVIEW_WITH_AUTHORIZATION_FIELDS = Object.freeze([
   "commandVersion",
   "decision",
 ] as const);
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 
 /** 生命周期命令的数据借事件解析器按 Schema 准入，不另写一份编解码。 */
 function lifecycleEvent(
@@ -462,17 +461,7 @@ function parseTime(value: unknown): UtcInstant {
 }
 
 function parseReason(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    Array.from(value).length > 8192 ||
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    value.trim() !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", "$/reason");
-  }
+  if (!isCanonicalHumanText(value, 8192)) fail("text", "$/reason");
   return value;
 }
 

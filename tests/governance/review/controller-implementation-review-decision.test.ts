@@ -202,6 +202,20 @@ test("Controller Implementation Review Decision拒绝重复check、非法时间�
     () => createDecision({ ...base, rationale: "Café" }),
     (error: unknown) => isDecisionError(error) && error.reason === "text",
   );
+  // 升级备选的上限按 UTF-16 码元计（共享的 `reviewText`）：Schema 按码点放行 1024 个 emoji，记录仍以
+  // `text` 拒绝；512 个（1024 个码元）恰好放行。
+  const withOption = (option: string) => ({
+    ...controllerImplementationReviewDecisionInput("escalate"),
+    escalation: {
+      ...controllerReviewEscalationFixture(),
+      options: [{ option, impact: "本目标再进入一轮返工。" }],
+    },
+  });
+  equal(createDecision(withOption("😀".repeat(512))).escalation?.options[0]?.option.length, 1024);
+  throws(
+    () => createDecision(withOption("😀".repeat(1024))),
+    (error: unknown) => isDecisionError(error) && error.reason === "text",
+  );
   const decision = createDecision(base);
   throws(
     () =>

@@ -13,12 +13,15 @@ import {
   readStableRootDirectoryPage,
   type StableDirectoryEntry,
 } from "../foundation/filesystem/stable-directory-read.js";
+import { UUID_V4_PATTERN_BODY } from "../foundation/identity/uuid-v4.js";
 import { throwIfAborted } from "../foundation/node/abort-signal.js";
 import { fail } from "./error.js";
 import { hostHookObservationsRootRef } from "./layout.js";
 
-export const HOST_HOOK_FILE_NAME_PATTERN =
-  /^(\d{8}T\d{9}Z)-(session-start|user-prompt-submit|stop|session-end|turn-complete|notification)-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
+export const HOST_HOOK_FILE_NAME_PATTERN = new RegExp(
+  `^(\\d{8}T\\d{9}Z)-(session-start|user-prompt-submit|stop|session-end|turn-complete|notification)-(${UUID_V4_PATTERN_BODY})\\.json$`,
+  "u",
+);
 
 /**
  * 新记录写在按 UTC 日分的目录下（1.4.3，open-items B15）。此前还按记录标识的前两位再分一层：一个用了

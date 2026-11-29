@@ -42,6 +42,8 @@ const MCP_LAUNCHER = "mcp/server.mjs";
 const HOOK_OBSERVER_LAUNCHER = "hooks/observe.mjs";
 const CATALOG_MODULE = "lib/entrypoints/wakeflow-public-mcp-catalog.js";
 const LAYOUT_MODULE = "lib/kernel/layout.js";
+// 启动协议在这里有意再写一份，不从 `src/contracts/vocabulary/wakeflow-hook-protocol.ts` 导入：冒烟不导入
+// 源码，只按线上协议从外面启动制品，这份字面量是独立的对照（工具名同理）。
 const HOOK_OBSERVER_MARKER = "--wakeflow-hook-observer-v1";
 const HOOK_OBSERVER_HOST_ARGUMENT = "--host";
 const MAINTENANCE_TOOL = "wakeflow_maintain_workspace";

@@ -20,6 +20,7 @@ import {
   splitPortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
+import { isCanonicalRecordText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 
@@ -153,21 +154,13 @@ const validateRequirementWire = createRuntimeJsonSchemaValidator(
   ],
 );
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const DRAFT_VALIDATION_INSTANT = parseUtcInstant(
   "1970-01-01T00:00:00.000Z",
   "$draftValidationInstant",
 );
 
 function parseCanonicalText(value: string, path: string): string {
-  if (
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", path);
-  }
+  if (!isCanonicalRecordText(value)) fail("text", path);
   return value;
 }
 

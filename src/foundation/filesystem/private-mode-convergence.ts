@@ -11,6 +11,7 @@ import {
   sameFileNodeIdentity,
 } from "./file-node-snapshot.js";
 import type { PortableResourcePath } from "./portable-resource-path.js";
+import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "./private-node-policy.js";
 import { type RootedDirectory, RootedDirectoryError } from "./rooted-directory.js";
 
 /**
@@ -26,9 +27,6 @@ import { type RootedDirectory, RootedDirectoryError } from "./rooted-directory.j
  * 句柄仍是那个节点 → `fchmod` → 复验。已经是私有模式为 `current`（幂等，中断后重跑即可）。
  * 本模块不决定哪些目录是私有的，那是调用方的布局知识。
  */
-
-const PRIVATE_DIRECTORY_MODE = 0o700;
-const PRIVATE_FILE_MODE = 0o600;
 
 const GROUP_OTHER_WRITE = 0o022;
 const SPECIAL_BITS = 0o7000n;

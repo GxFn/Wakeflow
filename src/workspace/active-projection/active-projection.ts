@@ -47,6 +47,7 @@ import { OperationAbortedError, throwIfAborted } from "../../foundation/node/abo
 import { currentUserIdOrNull } from "../../foundation/node/current-user.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
+import { isControlCodePoint } from "../../foundation/text/canonical-text.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { ACTIVE_PROJECTION_DIRECTORY_MODE } from "../../kernel/active-layout.js";
 import { fail, failIo } from "../../kernel/error.js";
@@ -336,16 +337,6 @@ const TEXT = Object.freeze({
     completion: "完成定义",
   }),
 });
-
-/** 控制字符、删除符、C1 控制符与两个 Unicode 行终止符都不能进入单行文本。 */
-function isControlCodePoint(codePoint: number): boolean {
-  return (
-    codePoint < 0x20 ||
-    (codePoint >= 0x7f && codePoint <= 0x9f) ||
-    codePoint === 0x2028 ||
-    codePoint === 0x2029
-  );
-}
 
 /** 单行文本：去掉控制字符与表格分隔符，压缩空白，有界。 */
 function inline(value: string): string {

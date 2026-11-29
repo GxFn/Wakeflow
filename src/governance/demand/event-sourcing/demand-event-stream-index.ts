@@ -1,3 +1,4 @@
+import { isSha256Digest } from "../../../foundation/crypto/sha256.js";
 import {
   DeterministicJsonDocumentError,
   parseDeterministicJsonDocument,
@@ -44,7 +45,6 @@ const STREAM_INDEX_SCHEMA_VERSION = 1 as const;
 const STREAM_INDEX_MAXIMUM_BYTES = parseByteCount(8 * 1024 * 1024, "$streamIndex.maximumBytes");
 const STREAM_INDEX_MAXIMUM_FILES = 10_000;
 
-const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u;
 const FILE_NAME_PATTERN = /^(?<sequence>[0-9]{16})\.json$/u;
 
 interface StreamIndexEvent {
@@ -99,10 +99,6 @@ export interface LocatedStreamIndex {
 
 function isSequence(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
-}
-
-function isDigest(value: unknown): value is string {
-  return typeof value === "string" && DIGEST_PATTERN.test(value);
 }
 
 function isNonEmptyToken(value: unknown): value is string {
@@ -175,7 +171,7 @@ export function advanceStreamIndex(
     commit.commitSequence !== index.commitSequence + 1 ||
     commit.expectedStreamRevision !== index.streamRevision ||
     commit.previousCommitDigest !== index.lastCommitDigest ||
-    !isDigest(commit.digest) ||
+    !isSha256Digest(commit.digest) ||
     !isSequence(commit.byteLength) ||
     commit.events.length === 0 ||
     commit.lastStreamRevision !== index.streamRevision + commit.events.length
@@ -262,7 +258,7 @@ function parseIndexHeader(root: JsonObject): ParsedIndexHeader {
     !isNonEmptyToken(root.streamId) ||
     !isSequence(root.commitSequence) ||
     !isSequence(root.streamRevision) ||
-    !(root.lastCommitDigest === null || isDigest(root.lastCommitDigest)) ||
+    !(root.lastCommitDigest === null || isSha256Digest(root.lastCommitDigest)) ||
     !isSequence(root.totalCommitBytes) ||
     Object.keys(root).length !== 12
   ) {
@@ -294,7 +290,7 @@ function parseIndexCommits(
       sequence < 1 ||
       sequence > header.commitSequence ||
       sequences.has(sequence) ||
-      !isDigest(digests[String(sequence)])
+      !isSha256Digest(digests[String(sequence)])
     ) {
       fail("invalid-request", "index-shape", "$.commits");
     }

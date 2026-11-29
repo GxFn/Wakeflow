@@ -28,6 +28,7 @@ import type { Sha256Digest } from "../foundation/crypto/sha256.js";
 import { type JsonValue, JsonValueError, parseJsonValue } from "../foundation/data/json-value.js";
 import { ModuleError } from "../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../foundation/schema/runtime-json-schema.js";
+import { CONTROL_PATTERN } from "../foundation/text/canonical-text.js";
 
 /**
  * Wakeflow Configuration：公开配置的 Schema 准入与跨字段领域模型。
@@ -281,8 +282,6 @@ export class WakeflowConfigError extends ModuleError<WakeflowConfigErrorReason> 
   }
 }
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in config text
-const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:/u;
 
 function fail(reason: WakeflowConfigErrorReason, path: string, cause?: unknown): never {

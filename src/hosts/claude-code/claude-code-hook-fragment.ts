@@ -1,3 +1,9 @@
+import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+  WAKEFLOW_HOOK_SCRIPT_PATH,
+  WAKEFLOW_WRITE_GUARD_MARKER,
+} from "../../contracts/vocabulary/wakeflow-hook-protocol.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 
 /**
@@ -35,8 +41,8 @@ import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/
  * 观察事件的处理器不带这个键：异步处理器上它不起作用，其余观察事件的缺省就是继续。matcher 里的
  * `MultiEdit` 是给还带这个工具的旧宿主留的，没有它的宿主上这一项什么也不匹配。
  *
- * 本模块只依赖 foundation crypto：标记与宿主参数是与入口 `wakeflow-hook-observer.ts`、
- * `wakeflow-hook-write-guard.ts` 约定的字面量，宿主层不能反向导入入口，测试核对两处相等。
+ * 标记、宿主参数与脚本路径是启动协议的字面量，与入口 `wakeflow-hook-observer.ts`、`wakeflow-hook-write-guard.ts`
+ * 从同一个词汇模块（`contracts/vocabulary/wakeflow-hook-protocol.ts`）取；本模块另外只依赖 foundation crypto。
  */
 
 export type ClaudeCodeHookEventName =
@@ -68,11 +74,7 @@ export interface ClaudeCodeHookFragment {
   readonly hooks: Readonly<Record<ClaudeCodeHookEventName, readonly ClaudeCodeHookMatcherGroup[]>>;
 }
 
-export const CLAUDE_CODE_HOOK_OBSERVER_MARKER = "--wakeflow-hook-observer-v1" as const;
-export const CLAUDE_CODE_HOOK_OBSERVER_HOST_ARGUMENT = "--host" as const;
 export const CLAUDE_CODE_HOOK_OBSERVER_HOST_ID = "claude-code" as const;
-export const CLAUDE_CODE_HOOK_OBSERVER_SCRIPT_PATH = "hooks/observe.mjs" as const;
-export const CLAUDE_CODE_WRITE_GUARD_MARKER = "--wakeflow-write-guard-v1" as const;
 /**
  * 写守卫看的工具：宿主的编辑工具，精确名字的列表（只含字母与 `|`，宿主不当正则）。与 tmux 助手启动时带的
  * `Edit(...)` deny 规则覆盖同一组工具；Bash 不在其列——命令文本判不准写的是哪里。
@@ -89,16 +91,16 @@ const SESSION_END_TIMEOUT_SECONDS = 3;
 const WRITE_GUARD_TIMEOUT_SECONDS = 5;
 
 const OBSERVER_ARGS: readonly string[] = Object.freeze([
-  `${PLUGIN_ROOT_PLACEHOLDER}/${CLAUDE_CODE_HOOK_OBSERVER_SCRIPT_PATH}`,
-  CLAUDE_CODE_HOOK_OBSERVER_MARKER,
-  CLAUDE_CODE_HOOK_OBSERVER_HOST_ARGUMENT,
+  `${PLUGIN_ROOT_PLACEHOLDER}/${WAKEFLOW_HOOK_SCRIPT_PATH}`,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
   CLAUDE_CODE_HOOK_OBSERVER_HOST_ID,
 ]);
 
 const WRITE_GUARD_ARGS: readonly string[] = Object.freeze([
-  `${PLUGIN_ROOT_PLACEHOLDER}/${CLAUDE_CODE_HOOK_OBSERVER_SCRIPT_PATH}`,
-  CLAUDE_CODE_WRITE_GUARD_MARKER,
-  CLAUDE_CODE_HOOK_OBSERVER_HOST_ARGUMENT,
+  `${PLUGIN_ROOT_PLACEHOLDER}/${WAKEFLOW_HOOK_SCRIPT_PATH}`,
+  WAKEFLOW_WRITE_GUARD_MARKER,
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
   CLAUDE_CODE_HOOK_OBSERVER_HOST_ID,
 ]);
 

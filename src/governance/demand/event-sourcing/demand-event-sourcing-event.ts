@@ -20,6 +20,7 @@ import {
   createRuntimeJsonSchemaValidator,
   type RuntimeJsonSchemaValidator,
 } from "../../../foundation/schema/runtime-json-schema.js";
+import { isCanonicalHumanText } from "../../../foundation/text/canonical-text.js";
 import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
 import { type DeliveryEnvelope, parseDeliveryEnvelope } from "../../delivery/delivery-envelope.js";
 import { type DeliveryOutcome, parseDeliveryOutcome } from "../../delivery/delivery-outcome.js";
@@ -337,8 +338,6 @@ const TARGET_RESULT_RECORDED_OBSERVED_DATA_FIELDS = Object.freeze([
 const CALLBACK_REISSUED_DATA_FIELDS = Object.freeze(["reissue"] as const);
 const CONTROLLER_TARGET_REVIEW_DECIDED_DATA_FIELDS = Object.freeze(["decision"] as const);
 const PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_DATA_FIELDS = Object.freeze(["authorization"] as const);
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 
 function exactRecord(
   value: unknown,
@@ -370,17 +369,7 @@ function parseDigest(value: unknown, path: string): Sha256Digest {
 }
 
 function parseCanonicalReason(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    Array.from(value).length > 8192 ||
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    value.trim() !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", "$/data/reason");
-  }
+  if (!isCanonicalHumanText(value, 8192)) fail("text", "$/data/reason");
   return value;
 }
 

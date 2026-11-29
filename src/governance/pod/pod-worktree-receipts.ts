@@ -6,6 +6,7 @@ import {
   type WakeflowDurableId,
   WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowWindowHostBindingIdOrNull } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import {
   WAKEFLOW_HOST_IDS,
   type WakeflowHostId,
@@ -63,6 +64,7 @@ import {
 } from "../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
+import { GIT_OBJECT_ID_HEX_PATTERN } from "../../foundation/git/git-object-id.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import {
@@ -153,10 +155,7 @@ const PORCELAIN_MAXIMUM_CHARACTERS = 64 * 1024;
 const PORCELAIN_MAXIMUM_ENTRIES = 256;
 const POINTER_FILE_MAXIMUM_BYTES = 16 * 1024;
 const DIRECTORY_MAXIMUM_ENTRIES = 512;
-const GIT_OBJECT_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$/u;
-const BINDING_ID_PATTERN =
-  /^window_binding_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const RECEIPT_FIELDS = Object.freeze([
   "bindingId",
   "branch",
@@ -199,7 +198,7 @@ function porcelainFail(reason: string, value: number, key: "line" | "entry" = "l
 function applyPorcelainLine(entry: MutablePorcelainEntry, line: string, index: number): void {
   if (line.startsWith("HEAD ")) {
     const head = line.slice("HEAD ".length);
-    if (!GIT_OBJECT_PATTERN.test(head)) porcelainFail("head", index);
+    if (!GIT_OBJECT_ID_HEX_PATTERN.test(head)) porcelainFail("head", index);
     entry.head = head;
     return;
   }
@@ -434,12 +433,12 @@ function parseId<Kind extends "pod" | "window" | "repository">(
 function receiptBasis(
   draft: Readonly<PodWorktreeReceiptDraft>,
 ): Omit<PodWorktreeReceipt, "receiptDigest"> {
-  if (!BINDING_ID_PATTERN.test(draft.bindingId)) {
+  if (parseWakeflowWindowHostBindingIdOrNull(draft.bindingId) === null) {
     fail("invalid-request", "receipt-binding", "$receipt/bindingId");
   }
   if (!path.isAbsolute(draft.worktree.path))
     fail("invalid-request", "receipt-path", "$receipt/path");
-  if (!GIT_OBJECT_PATTERN.test(draft.worktree.head)) {
+  if (!GIT_OBJECT_ID_HEX_PATTERN.test(draft.worktree.head)) {
     fail("invalid-request", "receipt-head", "$receipt/head");
   }
   if (draft.worktree.branch !== null && !BRANCH_PATTERN.test(draft.worktree.branch)) {

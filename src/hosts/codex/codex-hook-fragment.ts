@@ -1,3 +1,8 @@
+import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+  WAKEFLOW_HOOK_SCRIPT_PATH,
+} from "../../contracts/vocabulary/wakeflow-hook-protocol.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { CODEX_NODE_SHELL_WORD } from "./codex-process-launch-profile.js";
 
@@ -17,8 +22,8 @@ import { CODEX_NODE_SHELL_WORD } from "./codex-process-launch-profile.js";
  * 记录，字节一变四个 hook 就被跳过直到重新信任，所以只含占位符，不含版本号或构建标识；键序固定、
  * 2 空格缩进、尾随换行。
  *
- * 本模块依赖 foundation crypto 与本宿主的进程启动 profile：标记与宿主参数是与入口 `wakeflow-hook-observer.ts` 约定的字面量，
- * 宿主层不能反向导入入口，测试核对两处相等。
+ * 标记、宿主参数与脚本路径是启动协议的字面量，与入口 `wakeflow-hook-observer.ts` 从同一个词汇模块
+ * （`contracts/vocabulary/wakeflow-hook-protocol.ts`）取；本模块另外只依赖 foundation crypto 与本宿主的进程启动 profile。
  */
 
 export type CodexHookEventName = "SessionStart" | "UserPromptSubmit" | "Stop" | "SessionEnd";
@@ -39,10 +44,7 @@ export interface CodexHookFragment {
   readonly hooks: Readonly<Record<CodexHookEventName, readonly CodexHookMatcherGroup[]>>;
 }
 
-export const CODEX_HOOK_OBSERVER_MARKER = "--wakeflow-hook-observer-v1" as const;
-export const CODEX_HOOK_OBSERVER_HOST_ARGUMENT = "--host" as const;
 export const CODEX_HOOK_OBSERVER_HOST_ID = "codex" as const;
-export const CODEX_HOOK_OBSERVER_SCRIPT_PATH = "hooks/observe.mjs" as const;
 
 // biome-ignore lint/suspicious/noTemplateCurlyInString: 宿主在运行时展开该占位符
 const PLUGIN_ROOT_PLACEHOLDER = "${PLUGIN_ROOT}";
@@ -54,9 +56,9 @@ const SESSION_END_TIMEOUT_SECONDS = 3;
 /** 命令串：Node 选择与脚本路径均带双引号（占位符展开后的路径可含空格），其余三个参数是固定字面量。 */
 export const CODEX_HOOK_OBSERVER_COMMAND: string = [
   CODEX_NODE_SHELL_WORD,
-  `"${PLUGIN_ROOT_PLACEHOLDER}/${CODEX_HOOK_OBSERVER_SCRIPT_PATH}"`,
-  CODEX_HOOK_OBSERVER_MARKER,
-  CODEX_HOOK_OBSERVER_HOST_ARGUMENT,
+  `"${PLUGIN_ROOT_PLACEHOLDER}/${WAKEFLOW_HOOK_SCRIPT_PATH}"`,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
   CODEX_HOOK_OBSERVER_HOST_ID,
 ].join(" ");
 

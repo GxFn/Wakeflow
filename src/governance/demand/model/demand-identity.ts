@@ -20,6 +20,7 @@ import {
 } from "../../../foundation/data/json-value.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
+import { isCanonicalRecordText } from "../../../foundation/text/canonical-text.js";
 import {
   parseUtcInstant,
   type UtcInstant,
@@ -102,21 +103,13 @@ const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_IDENTITY_S
   WAKEFLOW_SHA256_DIGEST_SCHEMA,
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const DRAFT_VALIDATION_INSTANT = parseUtcInstant(
   "1970-01-01T00:00:00.000Z",
   "$draftValidationInstant",
 );
 
 function parseCanonicalText(value: string, path: string): string {
-  if (
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", path);
-  }
+  if (!isCanonicalRecordText(value)) fail("text", path);
   return value;
 }
 

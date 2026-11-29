@@ -2,24 +2,12 @@ import { deepEqual, doesNotMatch, equal, ok } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import {
-  WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,
-  WAKEFLOW_HOOK_OBSERVER_MARKER,
-} from "../../../src/entrypoints/wakeflow-hook-observer.js";
-import {
-  WAKEFLOW_WRITE_GUARD_EVENT,
-  WAKEFLOW_WRITE_GUARD_HOST_ARGUMENT,
-  WAKEFLOW_WRITE_GUARD_MARKER,
-} from "../../../src/entrypoints/wakeflow-hook-write-guard.js";
+import { WAKEFLOW_WRITE_GUARD_EVENT } from "../../../src/entrypoints/wakeflow-hook-write-guard.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
   CLAUDE_CODE_HOOK_FRAGMENT,
   CLAUDE_CODE_HOOK_FRAGMENT_DIGEST,
-  CLAUDE_CODE_HOOK_OBSERVER_HOST_ARGUMENT,
   CLAUDE_CODE_HOOK_OBSERVER_HOST_ID,
-  CLAUDE_CODE_HOOK_OBSERVER_MARKER,
-  CLAUDE_CODE_HOOK_OBSERVER_SCRIPT_PATH,
-  CLAUDE_CODE_WRITE_GUARD_MARKER,
   CLAUDE_CODE_WRITE_GUARD_MATCHER,
   type ClaudeCodeHookEventName,
   renderClaudeCodeHooksJson,
@@ -194,11 +182,7 @@ test("args 是插件根占位符脚本路径加入口约定的固定 argv，占�
   for (const event of EVENTS) {
     deepEqual(handlerOf(event).args, EXPECTED_ARGS, event);
   }
-  // D1：标记与 --host 参数是与入口约定的字面量，宿主层不能反向导入入口，这里核对两处相等。
-  equal(CLAUDE_CODE_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_OBSERVER_MARKER);
-  equal(CLAUDE_CODE_HOOK_OBSERVER_HOST_ARGUMENT, WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT);
   equal(parseWakeflowHostId(CLAUDE_CODE_HOOK_OBSERVER_HOST_ID), "claude-code");
-  equal(CLAUDE_CODE_HOOK_OBSERVER_SCRIPT_PATH, "hooks/observe.mjs");
 });
 
 test("写守卫的组：PreToolUse 上只对编辑工具、同步 5 秒、onFailure 为 continue、带守卫的标记启动同一个脚本；matcher 是精确名字的列表", () => {
@@ -226,9 +210,7 @@ test("写守卫的组：PreToolUse 上只对编辑工具、同步 5 秒、onFail
     "--host",
     "claude-code",
   ]);
-  // 标记、事件名与 --host 参数是与入口约定的字面量：两处相等。
-  equal(CLAUDE_CODE_WRITE_GUARD_MARKER, WAKEFLOW_WRITE_GUARD_MARKER);
-  equal(CLAUDE_CODE_HOOK_OBSERVER_HOST_ARGUMENT, WAKEFLOW_WRITE_GUARD_HOST_ARGUMENT);
+  // 守卫认的事件名就是这个组所在的事件。
   equal(WAKEFLOW_WRITE_GUARD_EVENT, "PreToolUse");
 });
 

@@ -7,7 +7,12 @@ import {
   Sha256Error,
 } from "../crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../error/module-error.js";
-import { createUuidV4, parseUuidV4, UuidV4Error } from "../identity/uuid-v4.js";
+import {
+  createUuidV4,
+  parseUuidV4,
+  UUID_V4_PATTERN_BODY,
+  UuidV4Error,
+} from "../identity/uuid-v4.js";
 import { observePidOwnerSync, type PidOwnedNodeEvidence } from "../node/process-instance.js";
 import { encodeUtf8 } from "../text/utf8.js";
 import { type PortableResourcePath, splitPortableResourcePath } from "./portable-resource-path.js";
@@ -48,8 +53,10 @@ export class DurableAtomicFileStageAddressError extends ModuleError<DurableAtomi
 const STAGE_PREFIX = ".wakeflow-atomic-";
 const STAGE_FORMAT_VERSION = "v1";
 const MAXIMUM_STAGE_FILE_NAME_LENGTH = 238;
-const STAGE_PATTERN =
-  /^(?:\.wakeflow-atomic-v1-)(?<operation>create|replace)-(?<target>[0-9a-f]{64})-(?<input>[0-9a-f]{64})-m(?<mode>[0-7]{3})__(?<pid>[1-9][0-9]*)-(?<threadId>0|[1-9][0-9]*)-(?<attempt>[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.tmp$/u;
+const STAGE_PATTERN = new RegExp(
+  `^(?:\\.wakeflow-atomic-v1-)(?<operation>create|replace)-(?<target>[0-9a-f]{64})-(?<input>[0-9a-f]{64})-m(?<mode>[0-7]{3})__(?<pid>[1-9][0-9]*)-(?<threadId>0|[1-9][0-9]*)-(?<attempt>${UUID_V4_PATTERN_BODY})\\.tmp$`,
+  "u",
+);
 const ACTIVE_STAGE_TOKENS = new Set<string>();
 const ISSUED_STAGE_ADDRESSES = new WeakSet<object>();
 

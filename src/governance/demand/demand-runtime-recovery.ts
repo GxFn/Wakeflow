@@ -1,6 +1,6 @@
 import { readWakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import {
-  parseWakeflowDurableIdOfKind,
+  parseWakeflowDurableIdOfKindOrNull,
   type WakeflowDurableId,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
@@ -51,7 +51,6 @@ export interface DemandRuntimeRecoveryPlan {
   readonly digest: Sha256Digest;
 }
 
-const DEMAND_NAME = /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const IDENTITY_REF = parsePortableResourcePath("identity.json");
 
 /** 节点期望是私有 CAS 输入，只发布其摘要；不把 PID、候选文件名或机器路径发到模型。 */
@@ -219,8 +218,8 @@ export async function inspectDemandRuntimeRecovery(
   const demands: Array<DemandRuntimeRecoveryPlan["demands"][number]> = [];
   const blockers: string[] = [];
   for (const entry of listing.entries) {
-    if (!DEMAND_NAME.test(entry.name)) continue;
-    const demandId = parseWakeflowDurableIdOfKind(entry.name, "demand");
+    const demandId = parseWakeflowDurableIdOfKindOrNull(entry.name, "demand");
+    if (demandId === null) continue;
     const root = await openDemandOperationRoot(workspaceRoot, demandId);
     try {
       const planned = await planDemandRecovery(workspaceRoot, root, demandId, config, options);

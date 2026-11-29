@@ -35,12 +35,12 @@ import { PLAN_TARGET_TASK_CONTRACT } from "../../src/capabilities/tasking/contra
 import { MAINTAIN_WORKSPACE_CONTRACT } from "../../src/capabilities/workspace/contract.js";
 import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
 import { parseWakeflowDurableIdOfKind } from "../../src/contracts/identity/wakeflow-durable-id.js";
-import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
 import {
-  runWakeflowHookObserver,
-  WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
   WAKEFLOW_HOOK_OBSERVER_MARKER,
-} from "../../src/entrypoints/wakeflow-hook-observer.js";
+} from "../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
+import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
+import { runWakeflowHookObserver } from "../../src/entrypoints/wakeflow-hook-observer.js";
 import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import { encodeUtf8 } from "../../src/foundation/text/utf8.js";
@@ -816,11 +816,7 @@ async function observeHostHook(
 ): Promise<void> {
   const outcome = await runWakeflowHookObserver({
     profile: context.driver.hookObservation,
-    argv: [
-      WAKEFLOW_HOOK_OBSERVER_MARKER,
-      WAKEFLOW_HOOK_OBSERVER_HOST_ARGUMENT,
-      context.driver.hostId,
-    ],
+    argv: [WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, context.driver.hostId],
     env: {},
     stdin: JSON.stringify({
       session_id: payload.sessionId,

@@ -5,7 +5,7 @@ import {
   type PortableResourcePath,
   parsePortableResourcePath,
 } from "../../../foundation/filesystem/portable-resource-path.js";
-import { parseUuidV4 } from "../../../foundation/identity/uuid-v4.js";
+import { parseUuidV4, UUID_V4_PATTERN_BODY } from "../../../foundation/identity/uuid-v4.js";
 import {
   type DemandEventCommitSequence,
   parseDemandEventCommitSequence,
@@ -35,10 +35,14 @@ export const DEMAND_EVENT_APPEND_CANDIDATES_ROOT_REF = parsePortableResourcePath
 /** 可删除、可重建的身份索引检查点目录；文件按提交序号命名，由 kernel 事件流索引拥有。 */
 export const DEMAND_EVENT_STREAM_INDEX_ROOT_REF = parsePortableResourcePath("event-sourcing/index");
 
-const APPEND_CANDIDATE_PATTERN =
-  /^(?<sequence>[0-9]{16})__(?<commitId>demand-event-commit_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})__(?<pid>[1-9][0-9]*)-(?<threadId>0|[1-9][0-9]*)-(?<token>[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
-const APPEND_OWNER_TOKEN_PATTERN =
-  /^(?<pid>[1-9][0-9]*)-(?<threadId>0|[1-9][0-9]*)-(?<token>[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
+const APPEND_CANDIDATE_PATTERN = new RegExp(
+  `^(?<sequence>[0-9]{16})__(?<commitId>demand-event-commit_${UUID_V4_PATTERN_BODY})__(?<pid>[1-9][0-9]*)-(?<threadId>0|[1-9][0-9]*)-(?<token>${UUID_V4_PATTERN_BODY})\\.json$`,
+  "u",
+);
+const APPEND_OWNER_TOKEN_PATTERN = new RegExp(
+  `^(?<pid>[1-9][0-9]*)-(?<threadId>0|[1-9][0-9]*)-(?<token>${UUID_V4_PATTERN_BODY})$`,
+  "u",
+);
 const COMMIT_FILE_PATTERN = /^(?<sequence>[0-9]{16})\.json$/u;
 
 export type DemandEventSourcingPathErrorReason =
@@ -187,8 +191,10 @@ export function demandEventSourcingSnapshotRef(
   );
 }
 
-const PERMIT_PROMPT_FILE_PATTERN =
-  /^(?<permitId>target-delivery_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.txt$/u;
+const PERMIT_PROMPT_FILE_PATTERN = new RegExp(
+  `^(?<permitId>target-delivery_${UUID_V4_PATTERN_BODY})\\.txt$`,
+  "u",
+);
 
 /**
  * 许可 prompt 文件根（K6，§13.177）：投递与回调许可的 prompt 由 Wakeflow 原样落在

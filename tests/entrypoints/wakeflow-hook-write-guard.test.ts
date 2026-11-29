@@ -7,13 +7,15 @@ import { fileURLToPath } from "node:url";
 import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../src/configuration/wakeflow-config-document.js";
 import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES,
+  WAKEFLOW_WRITE_GUARD_MARKER,
+} from "../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
+import {
   renderWriteGuardDenial,
   runWakeflowWriteGuard,
   WAKEFLOW_WRITE_GUARD_DENIAL_REASON,
-  WAKEFLOW_WRITE_GUARD_HOST_ARGUMENT,
   WAKEFLOW_WRITE_GUARD_MANAGED_PATHS,
-  WAKEFLOW_WRITE_GUARD_MARKER,
-  WAKEFLOW_WRITE_GUARD_STDIN_MAXIMUM_BYTES,
   type WriteGuardCode,
   type WriteGuardOutcome,
 } from "../../src/entrypoints/wakeflow-hook-write-guard.js";
@@ -147,11 +149,7 @@ function guard(
   options: CallOptions = {},
 ): Promise<WriteGuardOutcome> {
   return runWakeflowWriteGuard({
-    argv: [
-      WAKEFLOW_WRITE_GUARD_MARKER,
-      WAKEFLOW_WRITE_GUARD_HOST_ARGUMENT,
-      options.host ?? "claude-code",
-    ],
+    argv: [WAKEFLOW_WRITE_GUARD_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, options.host ?? "claude-code"],
     env: {},
     stdin: payload(cwd, target, options),
   });
@@ -358,7 +356,7 @@ test("调用不合形状时放行并报固定代码：argv、宿主、stdin、�
   const target = path.join(fixture.workspace, ".wakeflow-local", "runtime", "x.json");
   const valid = payload(fixture.repository, target);
   const marker = WAKEFLOW_WRITE_GUARD_MARKER;
-  const hostArgument = WAKEFLOW_WRITE_GUARD_HOST_ARGUMENT;
+  const hostArgument = WAKEFLOW_HOOK_HOST_ARGUMENT;
   const run = (argv: readonly string[], stdin: string | Uint8Array) =>
     runWakeflowWriteGuard({ argv, env: {}, stdin });
 
@@ -399,7 +397,7 @@ test("调用不合形状时放行并报固定代码：argv、宿主、stdin、�
     ...JSON.parse(valid),
     tool_input: {
       file_path: target,
-      content: "x".repeat(WAKEFLOW_WRITE_GUARD_STDIN_MAXIMUM_BYTES),
+      content: "x".repeat(WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES),
     },
   });
   deepEqual(

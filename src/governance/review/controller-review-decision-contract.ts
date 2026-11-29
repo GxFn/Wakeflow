@@ -2,6 +2,7 @@ import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durabl
 import type { TestFailureClassification } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import type { Fail } from "../../foundation/error/module-error.js";
+import { isCanonicalHumanText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import type { DemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import type { TargetResultOutcome } from "../result/target-result-report-contract.js";
@@ -125,9 +126,6 @@ export type ControllerTestReviewEscalation =
  */
 type ReviewTextFail = Fail<"text">;
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
-
 /**
  * 升级、续接与修复的输入形状。标识与摘要带品牌：值来自决定请求或决定记录的 Schema 运行（两边的生成
  * 类型都带品牌），这里不再解析。
@@ -174,17 +172,9 @@ export interface ControllerTestReviewEscalationWire {
   readonly userDecision?: ControllerReviewEscalationWire;
 }
 
+/** 上限按 UTF-16 码元计（`value.length`），不是码点；照原样保留。 */
 function reviewText(value: string, path: string, fail: ReviewTextFail, maximum = 8192): string {
-  if (
-    value.length === 0 ||
-    value.length > maximum ||
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    value.trim() !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", path);
-  }
+  if (value.length > maximum || !isCanonicalHumanText(value)) fail("text", path);
   return value;
 }
 

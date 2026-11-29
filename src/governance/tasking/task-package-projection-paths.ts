@@ -7,6 +7,7 @@ import {
   type PortableResourcePath,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
+import { UUID_V4_PATTERN_BODY } from "../../foundation/identity/uuid-v4.js";
 
 /**
  * Wakeflow Governance / Tasking：TaskPackage 可重建文件投影的路径词汇。
@@ -19,8 +20,10 @@ import {
 export const TASK_PACKAGE_PROJECTIONS_ROOT_REF =
   parsePortableResourcePath("artifacts/task-packages");
 
-const TASK_PACKAGE_PROJECTION_FILE_PATTERN =
-  /^(?<taskPackageId>task-package_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
+const TASK_PACKAGE_PROJECTION_FILE_PATTERN = new RegExp(
+  `^(?<taskPackageId>task-package_${UUID_V4_PATTERN_BODY})\\.json$`,
+  "u",
+);
 
 export interface TaskPackageProjectionAddress {
   readonly taskPackageId: WakeflowDurableId<"task-package">;

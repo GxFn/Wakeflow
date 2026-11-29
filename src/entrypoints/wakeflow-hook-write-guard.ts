@@ -1,5 +1,10 @@
 import nodePath from "node:path";
 
+import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES,
+  WAKEFLOW_WRITE_GUARD_MARKER,
+} from "../contracts/vocabulary/wakeflow-hook-protocol.js";
 import { parseWakeflowHostId } from "../kernel/layout.js";
 import {
   type HookHostId,
@@ -41,12 +46,8 @@ import {
  * stderr 只在异常时打一行固定代码，不含路径与会话标识。
  */
 
-export const WAKEFLOW_WRITE_GUARD_MARKER = "--wakeflow-write-guard-v1";
-export const WAKEFLOW_WRITE_GUARD_HOST_ARGUMENT = "--host";
 /** 宿主交来的事件名；别的事件带着本标记启动时一律放行。 */
 export const WAKEFLOW_WRITE_GUARD_EVENT = "PreToolUse";
-/** `Write` 的 `tool_input` 带整份内容：超过这个大小的调用读不出路径，放行。 */
-export const WAKEFLOW_WRITE_GUARD_STDIN_MAXIMUM_BYTES = 4 * 1024 * 1024;
 
 /**
  * 受管路径的写拒绝表（相对工作区根）：与宿主层的 `CLAUDE_CODE_MANAGED_WRITE_DENY` 逐项相等，
@@ -111,7 +112,7 @@ const DENY: WriteGuardOutcome = Object.freeze({ decision: "deny" as const, code:
 function parseHost(argv: unknown): Readonly<{ hostId: HookHostId }> | WriteGuardCode {
   if (!Array.isArray(argv) || argv.length !== 3) return "argv-invalid";
   const [marker, argument, host] = argv as readonly unknown[];
-  if (marker !== WAKEFLOW_WRITE_GUARD_MARKER || argument !== WAKEFLOW_WRITE_GUARD_HOST_ARGUMENT) {
+  if (marker !== WAKEFLOW_WRITE_GUARD_MARKER || argument !== WAKEFLOW_HOOK_HOST_ARGUMENT) {
     return "argv-invalid";
   }
   try {
@@ -258,7 +259,7 @@ async function workspaceDenies(
 async function decide(input: WriteGuardInput): Promise<WriteGuardOutcome> {
   const host = parseHost(input.argv);
   if (typeof host === "string") return allow(host);
-  const parsed = parseHookStdinObject(input.stdin, WAKEFLOW_WRITE_GUARD_STDIN_MAXIMUM_BYTES);
+  const parsed = parseHookStdinObject(input.stdin, WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES);
   if (!parsed.ok) return allow(parsed.code);
   const request = parseRequest(parsed.value);
   if (typeof request === "string") return allow(request);

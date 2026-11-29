@@ -40,18 +40,5 @@ export type TestFailureOwner = (typeof TEST_FAILURE_OWNERS)[number];
 export const RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS: readonly TestFailureClassification[] =
   Object.freeze(["harness-defect", "flaky", "missing-evidence"]);
 
-const VERDICT_SET: ReadonlySet<string> = new Set(TEST_STEP_VERDICTS);
-const CLASSIFICATION_SET: ReadonlySet<string> = new Set(TEST_FAILURE_CLASSIFICATIONS);
-const OWNER_SET: ReadonlySet<string> = new Set(TEST_FAILURE_OWNERS);
-
-export function isTestStepVerdict(value: unknown): value is TestStepVerdict {
-  return typeof value === "string" && VERDICT_SET.has(value);
-}
-
-export function isTestFailureClassification(value: unknown): value is TestFailureClassification {
-  return typeof value === "string" && CLASSIFICATION_SET.has(value);
-}
-
-export function isTestFailureOwner(value: unknown): value is TestFailureOwner {
-  return typeof value === "string" && OWNER_SET.has(value);
-}
+/** 测试合同里一步的标识：`ts-1` 到 `ts-99`，按编号排序。 */
+export const TEST_STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;

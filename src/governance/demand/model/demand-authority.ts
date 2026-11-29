@@ -18,6 +18,7 @@ import {
 } from "../../../foundation/filesystem/portable-resource-path.js";
 import { throwIfAborted } from "../../../foundation/node/abort-signal.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
+import { isCanonicalRecordText } from "../../../foundation/text/canonical-text.js";
 import { parseLedgerAuthorityMemberReference } from "../../ledger/ledger-authority-reader.js";
 import type { LedgerAuthorityStore } from "../../ledger/ledger-authority-store.js";
 import type {
@@ -102,8 +103,6 @@ const REQUIRED_ROLES = Object.freeze({
   supplement: PACKAGE_ROLES,
   research: PACKAGE_ROLES,
 } as const satisfies Readonly<Record<DemandType, readonly string[]>>);
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the pattern exists to reject control characters in record text
-const CONTROL_EXCEPT_LF_PATTERN = /\r|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 
 const validateWire = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_AUTHORITY_SCHEMA, [
   WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA,
@@ -149,13 +148,7 @@ function parseReferences(
 }
 
 function parseCanonicalText(value: string, path: string): string {
-  if (
-    !value.isWellFormed() ||
-    value.normalize("NFC") !== value ||
-    CONTROL_EXCEPT_LF_PATTERN.test(value)
-  ) {
-    fail("text", path);
-  }
+  if (!isCanonicalRecordText(value)) fail("text", path);
   return value;
 }
 

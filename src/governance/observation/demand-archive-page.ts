@@ -1,6 +1,7 @@
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
+import { isControlCodePoint } from "../../foundation/text/canonical-text.js";
 import {
   implementationReportAnchorResults,
   implementationReportOutsideInstructions,
@@ -467,15 +468,6 @@ export const DEMAND_ARCHIVE_PAGE_COMPACT_LIMITS: Readonly<DemandArchivePageLimit
   list: 6,
   targets: 24,
 });
-
-function isControlCodePoint(codePoint: number): boolean {
-  return (
-    codePoint < 0x20 ||
-    (codePoint >= 0x7f && codePoint <= 0x9f) ||
-    codePoint === 0x2028 ||
-    codePoint === 0x2029
-  );
-}
 
 /**
  * 一行安全的文字：控制字符换成空格、空白压成一个、按码点截断，再转义 Markdown 与 HTML 的结构字符——

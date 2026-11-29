@@ -54,6 +54,18 @@ export function parseWakeflowWindowHostBindingId(
   }
 }
 
+/** 同 `parseWakeflowWindowHostBindingId`，词法不合时返回 null 而不是抛出：给用自己的原因拒绝的调用方。 */
+export function parseWakeflowWindowHostBindingIdOrNull(
+  value: unknown,
+): WakeflowWindowHostBindingId | null {
+  try {
+    return parseWakeflowWindowHostBindingId(value);
+  } catch (error: unknown) {
+    if (error instanceof WakeflowWindowHostBindingIdError) return null;
+    throw error;
+  }
+}
+
 /** 使用密码学 UUIDv4 源创建新的 Binding 代际 ID。 */
 export function createWakeflowWindowHostBindingId(
   uuidFactory?: UuidV4Factory,

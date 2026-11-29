@@ -18,6 +18,8 @@ import { WAKEFLOW_LEDGER_AUTHORITY_MEMBER_REFERENCE_SCHEMA } from "../../../cont
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
 import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import { isEvidenceKind } from "../../../contracts/vocabulary/evidence-kinds.js";
+import { REVIEW_IDENTIFIER_PATTERN } from "../../../contracts/vocabulary/review-identifiers.js";
+import { TEST_STEP_ID_PATTERN } from "../../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../../foundation/data/json-value.js";
@@ -287,8 +289,6 @@ export function testReviewPhaseForDecision(
     : (testReviewPhasesForDecision(decision.decision)[0] ?? "test-review-blocked");
 }
 
-const STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
-
 function compareStepId(left: string, right: string): number {
   return Number(left.slice(3)) - Number(right.slice(3));
 }
@@ -297,7 +297,7 @@ function parseAcceptanceAnchorIds(values: readonly string[], path: string): read
   if (
     values.length === 0 ||
     new Set(values).size !== values.length ||
-    values.some((value) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(value))
+    values.some((value) => !REVIEW_IDENTIFIER_PATTERN.test(value))
   ) {
     fail("relation", path);
   }
@@ -366,7 +366,7 @@ function parseProductDefectRemediationSummary(
   const parsedStepIds = value.failedStepIds;
   if (
     parsedStepIds.some((stepId, index) => {
-      if (!STEP_ID_PATTERN.test(stepId)) return true;
+      if (!TEST_STEP_ID_PATTERN.test(stepId)) return true;
       const previous = index > 0 ? parsedStepIds[index - 1] : undefined;
       return previous !== undefined && compareStepId(previous, stepId) >= 0;
     })

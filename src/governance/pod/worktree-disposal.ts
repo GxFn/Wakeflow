@@ -1,4 +1,5 @@
 import type { WakeflowWorkspaceHostWorktreeLaunch } from "../../contracts/vocabulary/wakeflow-host-worktree-launch.js";
+import { isControlCodePoint } from "../../foundation/text/canonical-text.js";
 
 /**
  * Wakeflow Governance / Pod：closing pod 仍在的检出的处置引导（gate-log §13.94 D10）。
@@ -48,16 +49,6 @@ const UNREPRESENTABLE_PATH_GUIDANCE: Readonly<Record<"locked" | "unlocked", stri
 export interface WorktreeDisposalGuidance {
   readonly suggested: string;
   readonly alternative: string;
-}
-
-/** Cc 控制码位（`singleLineText` 拒绝）加上会把一行拆成两行的 U+2028 / U+2029。 */
-function isControlCodePoint(codePoint: number): boolean {
-  return (
-    codePoint < 0x20 ||
-    (codePoint >= 0x7f && codePoint <= 0x9f) ||
-    codePoint === 0x2028 ||
-    codePoint === 0x2029
-  );
 }
 
 /** 能原样写进一行的路径：非空，且没有一个控制码位。空白（含连续空白）不是障碍，照原样保留。 */

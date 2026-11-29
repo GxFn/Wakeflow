@@ -15,6 +15,12 @@ export type GitObjectId =
   | Readonly<{ readonly algorithm: "sha1"; readonly value: string }>
   | Readonly<{ readonly algorithm: "sha256"; readonly value: string }>;
 
+/**
+ * 不带算法标签的完整对象号：40 位（SHA-1）或 64 位（SHA-256）小写十六进制。git 的输出、porcelain 与回执
+ * 只给出这串字符时按它准入；带标签的长期合同仍是 `GitObjectId`。
+ */
+export const GIT_OBJECT_ID_HEX_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
 export type GitObjectIdErrorReason = "input" | "schema";
 
 export class GitObjectIdError extends ModuleError<GitObjectIdErrorReason> {

@@ -40,6 +40,7 @@ import {
   StrictTextFileError,
   type StrictTextFileResult,
 } from "../../foundation/filesystem/strict-text-file.js";
+import { UUID_V4_PATTERN_BODY } from "../../foundation/identity/uuid-v4.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtime-json-schema.js";
@@ -135,8 +136,7 @@ const INDEX_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$boardIndex.maximum
 const BOARD_MAXIMUM_ENTRIES = 4096;
 const DIRECTORY_MODE = 0o700;
 const FILE_MODE = 0o600;
-const STATE_FILE_PATTERN =
-  /^(requirement_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/u;
+const STATE_FILE_PATTERN = new RegExp(`^(requirement_${UUID_V4_PATTERN_BODY})\\.json$`, "u");
 /** 1.4.5 之前看板目录里的锁目录的名字：列举时照旧跳过，直到一次维护把它清掉。 */
 const LEGACY_LOCKS_DIRECTORY_NAME = "locks";
 const ATOMIC_STAGE_PREFIX = ".wakeflow-atomic-";

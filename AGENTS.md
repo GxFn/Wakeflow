@@ -55,11 +55,13 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
   in both artifacts. Host differences are the twelve placeholders filled by
   `src/hosts/<host>/<host>-agent-text-profile.ts`; the build fails on an
   unregistered placeholder or an unused value.
-- Host-specific behavior lives only in `src/hosts/<host>/`: profiles, the hook
-  fragment, the agent-text value table, maintenance execution, Claude's
-  settings and status-line assets. Shared code consumes values a host profile
-  supplies; it must not infer Codex-versus-Claude behavior through ad hoc host
-  checks.
+- Host-specific behavior lives only in `src/hosts/<host>/`. A host is one
+  value (`<host>-host.ts` and `<host>-host-data.ts`, typed by
+  `src/workspace/host/wakeflow-host.ts`) that carries its profiles, the hook
+  fragment and hook observation profile, the agent-text value table, the
+  maintenance capability, and Claude's settings and status-line assets. Shared
+  code consumes the host runtime the composition root passes; it must not
+  infer Codex-versus-Claude behavior through ad hoc host checks.
 - The Claude Code host has two window transports, tmux and desktop sessions,
   and both are first-class and maintained together; neither replaces the
   other. A change to the window transport layer (launch instructions, the
@@ -208,18 +210,19 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
   commit and is copied to `.build/sandbox-gate/<commit>/`; a failing run keeps
   its checkout for inspection.
 - `npm run wf -- handoff` runs the read-only handoff checklist (whitespace,
-  private content, `build:check`, version-bytes, docs pointers, Git state, and
-  the remote gate's latest result for the current branch); run it before
-  reporting completion and fix what it names. A red remote gate fails it:
-  read that run before pushing anything else. When `gh` cannot read the
-  result the item says "not checked" and does not block.
+  private content, `build:check`, version-bytes, docs pointers, test
+  durations, instructions parity, Git state, and the remote gate's latest
+  result for the current branch); run it before reporting completion and fix
+  what it names. A red remote gate fails it: read that run before pushing
+  anything else. When `gh` cannot read the result the item says "not checked"
+  and does not block.
 - `npm test` is the gate: typecheck, architecture rules, lint and format
-  checks (Biome), unused-code check (knip), the TypeScript tests including the
-  end-to-end scenario chain (31 scenarios on the Claude Code desktop
-  combination; the Codex and tmux combinations left the gate in 1.4.2 and are
-  covered by their host tests and the artifact smoke), the Schema
-  and helper-script drift checks, and `build:check` against the committed
-  artifacts.
+  checks (Biome), unused-code checks (knip, default and production modes), the
+  TypeScript tests including the end-to-end scenario chain (31 scenarios on
+  the Claude Code desktop combination; the Codex and tmux combinations left
+  the gate in 1.4.2 and are covered by their host tests and the artifact
+  smoke), the Schema, helper-script and refusal-reference drift checks, and
+  `build:check` against the committed artifacts.
 - After a change that reaches the artifacts (runtime, skills, commands,
   READMEs, hooks, metadata), run `npm run build:artifacts:committed` before
   the tests of tier 1 or 2, and `npm run smoke:artifacts` before handoff. Any

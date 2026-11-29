@@ -276,7 +276,7 @@
 - **B20** [中 / 已关闭] 同一份需求包的两次应用同时到达时，一方读认领状态可能得到 `io-failure` 而不是可重试的冲突（2026-11-28，§13.309 执行中看到一次）
   - 事实：读认领状态不加锁是设计（ADR-0011 的乐观比较并交换，ADR-0033 的锁只围着写者）。读与另一方的原子创建重叠的那一小段里，稳定读取看到节点变了就报“读的过程中文件被换了”，上层把它报成 `io-failure/claim-state-read`。1.3.0 起就有；13 处读单个认领状态的地方与列看板目录的地方都有同样的窗口，后者的失败还被吞掉（状态降级、校验跳过、活动 Demand 的守卫在预览里可能漏掉 pod 正忙）。
   - 状态：已关闭（2026-11-29，`e869785d`，[计划](../reviews/2026-11-27-1.4.5-layering-plan.md)第 16 节）。没有钉住节点的稳定文件读取输掉竞争时从头重读、至多三次；稳定目录读取同一条规则，两次重读之前各等 10 与 40 毫秒（在有 40 与 200 个认领状态的看板上量过一次写的时序）；钉住节点的读不变。三次之后仍在变是可重试的 `concurrency-conflict/claim-state-changed`（`$claimState` 或 `$board`），守卫这时拒绝而不是放行。新加的确定性用例在未修的树上 4/4 失败（`io-failure/claim-state-read-source-changed`）、修后通过；原先那条并发用例在加压下 30/30。拒绝参考没有变（185 个原因）。
-  - 余项：① 创建 Demand 的出口把看板的真实 I/O 失败也并进 `precondition-failed/publication`——归 L24；② 见 B24；③ 见 B25。看板列举里读单个条目时把中止也当作跳过，早于这次修改，没有动。
+  - 余项：① 创建 Demand 的出口把看板的真实 I/O 失败也并进 `precondition-failed/publication`——随 L24 改为 `io-failure/publication`（`a252dc03`）；② 见 B24；③ 见 B25。看板列举里读单个条目时把中止也当作跳过，早于这次修改，没有动。
 - **B21** [中 / 已关闭] 生命周期日志不能用时没有工具出口，`wakeflow_status` 多数情形下不显示它（2026-11-28，§13.311）
   - 事实：完成、取消、继续的步骤日志损坏、属于别的 Demand 或别的计划时，读取与写入一律拒绝为 `recovery-required/journal-invalid`，绝不覆盖；参考里的注记是“停下来告诉用户，不要自己改或删”。日志记录的是做到一半的操作，自动丢弃可能留下不一致的状态，所以这是有意的保守。但没有任何工具能在核对之后清掉它，这个 Demand 从此不能完成、取消或继续。`wakeflow_status` 只在日志的 `kind`、Demand 标识与动作都还对的时候指向恢复调用（恢复随即回答 `journal-invalid`）；否则什么都不显示，`wakeflow_verify` 只对已经不活动的 Demand 列出 `journal:<demandId>`。
   - 状态：已关闭（2026-11-29，§13.314、§13.315；[ADR-0014](../decisions/0014-runtime-recovery-and-completion-coverage.md) 同日的补记）。主体 `70f5b454`：恢复在日志不能用或不在时按工作区把操作做完，status 与 verify 点名接手的调用。孤儿日志的对账计划 `9250d26b`。真实进程的强杀扫测 `2c3367b7`，`v1.4.4` 的真实制品上日志保留与日志删掉两条路的最终状态相同。扫测查出的更早的缺口（收尾阶段被杀之后页面停在旧内容）`3cbf5d63`：页面刷新挪到删日志之前，status 在页面陈旧时点名维护。
@@ -293,7 +293,7 @@
 - **B25** [低 / 缺口] 窗口定位记录与窗口运行投影文档的读者遇到持续的并发改写，报的是 I/O 失败或 `unsafe`（2026-11-29，B20 的修复里看到）
   - 事实：单次输掉的读已由稳定读取重读（定位记录补了用例）。持续改写时，定位记录的读报 `io-failure`，投影文档的检查返回 `unsafe`、发布报 `io-failure`；把它们报成可重试的冲突需要新的原因或改已有原因族的码。
   - 同一类还有 13 处没有登记过的出口（2026-11-29，L26 的设计研究清点；经 `failIo` 把稳定读取的 `source-changed` / `expectation-changed` 报成 I/O 失败）：需求包应用、投递许可的 prompt 文件、归档定位（3 处）、认领状态的另一处读、账本阅读页、pod 的 worktree 回执（2 处）、hook 观察（2 处）、活动投影。做法是读取的错误类在构造时算一次 `sourceChanged`，公开边界读它。
-  - 状态：未开始；与 L24 一并看。
+  - 状态：大部分随 L24 关闭（2026-11-29，`a252dc03`）：经 `failIo` 的出口在读取持续变化时回答可重试的 `concurrency-conflict/read-changed`，定位记录与上面列的 13 处都在内。余下一处：窗口运行投影文档的检查仍把竞争报成 `unsafe`。
 - **B26** [低 / 已关闭] 带冒号的原因在构造时就被内核拒绝，调用方看到的是 `unexpected/unhandled`（2026-11-29，B21 执行中查出）
   - 事实：内核的错误只接受 kebab-case 的原因。生命周期收尾里认领状态不对时写的是 `package-claim:<状态>`，带冒号，构造时抛出类型错误，公开边界把它兜成 `unexpected/unhandled`。1.4.4 里同样的还有 `archive-outcome:<结局>` 与 `journal-action:<动作>`，那两处随 B21 消失（前者改为 `archive-outcome` 加 `details.outcome`）。拒绝参考的生成器把这种模板当成合法的原因列了出来，所以 `refusals:check` 一直是绿的。
   - 状态：已关闭（2026-11-29，§13.315）。原因改为固定的 `package-claim`、状态在 `details`（`3cbf5d63`）；参考的生成器对不合内核文法的原因报错，在修复之前的代码上正好报出那一行（`bedf94b0`）。
@@ -1010,9 +1010,10 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
 - **L23** [中 / 已关闭] 维护预览的阻塞项记号由内层错误的原因拼成，预览出口的码与别处不一致（2026-11-28，§13.308；逐处清单在工作区那一块第二轮的报告里，按读它的公开面分组）
   - 事实：`gitignore-<原因>`、`program-instruction-<原因>`、`external-instruction-<原因>`、`support-memory-<原因>`、`support-gitignore-<原因>`、`window-runtime-<原因>` 及其 `peer-` 变体出现在维护预览的 `blockerCodes` 与 `wakeflow_status` 里，后缀是检查模块错误的原因；因此工作区层有 28 处改名不能删（删了阻塞项会变成预览失败，或记号的文字会变）。另有 10 处喂给预览出口的 `precondition-failed/<source-config|shared-preview|contribution>`：其中一处删掉会让预览里的 `root-scope` 报成 `root-invalid`、`inspection` 报成 `io-failure`，码反而与别的出口一致。
   - 状态：已关闭（2026-11-29，主题 D 批 6，`bedf94b0`，§13.315）。阻塞项记号保留“哪个面加内层原因”的形状：前半段补上了内层错误没有的信息（哪个托管文件或根挡着），不是改名；参考里写明前半段是要报给用户的、后半段是诊断。预览的出口不再把三种失败包成一个原因：根的问题是 `root-invalid/root-scope`，读失败是 `io-failure/inspection`，其余两种是固定的 `precondition-failed/shared-preview`。门被占的分支从预览到不了（重新推导在事务里，回答 `plan-stale`）。`active-workspace-projection-` 只接投影自己的容量原因。
-- **L24** [低 / 待决] 还有几类公开原因是“标签加内层原因”，两处同类失败的码不一致（2026-11-28，计划第 10 节第 7、9 条）
+- **L24** [低 / 已关闭] 还有几类公开原因是“标签加内层原因”，两处同类失败的码不一致（2026-11-28，计划第 10 节第 7、9 条）
   - 事实：锁的复合原因 `evidence-lock-<原因>`、`pod-lock-<原因>`、`claim-state-lock-<原因>`、`operation-scope-<原因>`；`observation-file-<原因>`（测试钉着具体记号）；55 处 `failIo` 的 `io-failure/<标签>-<原因>`。Demand 创建事务的失败是 `precondition-failed/transaction`，证据把同类失败报成 `unexpected`。
-  - 状态：已裁定，这一版做（2026-11-29，[计划](../reviews/2026-11-27-1.4.5-layering-plan.md)第 17 节末的逐项裁定）：公开原因是出口的标签，内层原因只在 `causeReason`；只有重试能赢的争用是并发冲突，环境与 I/O 的失败是 `io-failure`，Wakeflow 自己的错是 `unexpected`。排在批 2、批 6 与 B21 之后。
+  - 状态：已关闭（2026-11-29，`a252dc03`，§13.316）。公开原因是出口的标签，内层原因只在 `causeReason`；只有重试能赢的争用是并发冲突，环境与 I/O 的失败是 `io-failure`，Wakeflow 自己的错是 `unexpected`。拒绝参考 209 → 208 个原因。
+  - 余项（有意不做或推迟）：证据分段 I/O 的拆分；维护事务表里的 `capability` 与 `source-config`；枚举状态的模板；归档清单缺末尾换行仍报 I/O 失败；维护门的 `runCorrelatedGate` 与账本记录的锁仍用不带拒绝映射的取锁，临界区里抛出的锁错误会被标成门或账本锁的失败（此前就是这样）。
 - **L25** [低 / 债务] 公开结果的 Schema 里声明着两个没有任何类携带的细节字段（2026-11-28，§13.308 收尾的清点）
   - 事实：`claimAuthority`、`eventAuthority` 在 `LEGACY_DETAIL_FIELDS`、`WakeflowPublicMcpErrorDetails` 以及两个工具结果 Schema 的 `refusal` 定义里，源码里没有类带这两个字段。`operationId`、`bindingAuthority`、`publicationAuthority` 各只有一个类携带，而且它们的出口都自己翻译，这张表对它们只是没被翻译就逃出来时的兜底。
   - 状态：未开始。删它们会改两个工具的结果 Schema，放进主题 C“一个工具一次登记”那一批。

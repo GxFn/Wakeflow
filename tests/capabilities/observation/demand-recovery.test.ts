@@ -1,5 +1,5 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
@@ -11,7 +11,9 @@ import { WakeflowError } from "../../../src/kernel/error.js";
 import {
   DEMAND_LIFECYCLE_JOURNALS_ROOT_REF,
   demandFinalRootRef,
+  REQUIREMENT_BOARD_INDEX_REF,
   requirementClaimStateRef,
+  WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF,
   WORKSPACE_MAINTENANCE_TRANSACTIONS_REF,
 } from "../../../src/kernel/layout.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
@@ -433,6 +435,62 @@ test("不属于这里任何 Demand 的日志与日志目录里外来的条目：
   writeFileSync(path.join(journals, "notes.txt"), "x", { mode: 0o600 });
   deepEqual(await maintenance(), [maintainAction], "外来的条目");
   equal((await journalCode())?.code, "journals:foreign-1");
+});
+
+test("提交之后、刷新页面之前被杀留下的过期页面：看板索引或活动投影不是当前状态时，status 的下一步多出维护；维护之后两道门都过（B21 后续）", {
+  timeout: 60_000,
+}, async (t) => {
+  const root = await freshWorkspace(t);
+  const maintenance = async () =>
+    plain(
+      (await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root })).nextActions.filter(
+        (action) => action.reason === "workspace-maintenance",
+      ),
+    );
+  const gate = async (name: string) =>
+    (await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root })).gates.find(
+      (entry) => entry.name === name,
+    );
+  const maintainAction = {
+    owner: "controller",
+    tool: "wakeflow_maintain_workspace",
+    reason: "workspace-maintenance",
+    subject: null,
+  };
+  const reconcile = async () => {
+    const request = { root, action: "reconcile", request: {} } as const;
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...request,
+      mode: "preview",
+    });
+    if (preview.mode !== "preview" || preview.planDigest === null)
+      throw new Error(`reconcile is blocked: ${JSON.stringify(preview)}`);
+    await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...request,
+      mode: "apply",
+      planDigest: preview.planDigest,
+    });
+  };
+  deepEqual(await maintenance(), [], "基线：没有维护");
+
+  const boardIndex = path.join(root, ...REQUIREMENT_BOARD_INDEX_REF.split("/"));
+  writeFileSync(
+    boardIndex,
+    `${readFileSync(boardIndex, "utf8")}\nleft over from an older render\n`,
+  );
+  equal((await gate("board-consistency"))?.code, "index-stale");
+  deepEqual(await maintenance(), [maintainAction], "过期的看板索引");
+  await reconcile();
+  equal((await gate("board-consistency"))?.status, "pass");
+  deepEqual(await maintenance(), []);
+
+  const statusPage = path.join(root, ...WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF.split("/"));
+  rmSync(statusPage);
+  equal((await gate("active-projection"))?.status, "fail");
+  deepEqual(await maintenance(), [maintainAction], "缺失的活动投影");
+  await reconcile();
+  equal((await gate("active-projection"))?.status, "pass");
+  deepEqual(await maintenance(), []);
 });
 
 test("根已改名退役、日志被删掉：退役树就是信号，status 与 verify 指向 complete 的 recover（门报 lifecycle:<id>），recover 清掉它（B21）", async (t) => {

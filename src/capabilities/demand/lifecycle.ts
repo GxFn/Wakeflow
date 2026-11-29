@@ -55,6 +55,7 @@ import {
   DemandPostAcceptanceRouteError,
 } from "../../governance/demand/demand-post-acceptance-route.js";
 import { readDemandResultReviewSnapshotAt } from "../../governance/demand/demand-result-review-snapshot.js";
+import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
 import { demandArchiveRef } from "../../kernel/layout.js";
@@ -821,7 +822,8 @@ async function settlePackage(
     return packageReceipt(source, lineage);
   }
   if (state.status !== "claimed" || state.claim?.demandId !== plan.demandId) {
-    fail("precondition-failed", `package-claim:${state.status}`, "$board");
+    // 原因是固定的记号，状态在 `details` 里（B26：带冒号的原因构造不出来，调用方只拿到 unexpected）。
+    fail("precondition-failed", "package-claim", "$board", { details: { status: state.status } });
   }
   const at = now(context);
   const next =
@@ -941,7 +943,28 @@ async function applyTerminalLocked(
 }
 
 /**
- * 步骤 3 到最后：需求包置终态、（取消）释放工作声明、删活动根、删日志、安静地刷新页面。照日志应用或重放
+ * 派生的页面静默刷新一次：看板索引、账本里的人读页面（历史索引与这个 Demand 的一页，1.4 第 3 段）、活动
+ * Demand 的投影。三样都只从认领状态、归档与活动根渲染，不读步骤日志，也不读哪个 Demand 待恢复，所以在删
+ * 日志之前刷新（B21 后续）：删日志是事务最后一个落盘步骤，进程死在它之前，日志还在、status 点名 recover，
+ * recover 再刷新一次；死在它之后，页面已经是新的。都是自愈的派生物，写不成不报失败。投影借外壳那一轮静默
+ * 刷新的写法（`afterMutationRefresh`，空的变更）；外壳在调用返回之后照样再刷新一次，多一轮观察，内容相同。
+ */
+async function refreshDerivedPagesQuietly(
+  context: DemandSliceContext,
+  demandId: WakeflowDurableId<"demand">,
+): Promise<void> {
+  const language = context.snapshot.model.presentation.language;
+  await refreshRequirementBoardIndexQuietly(context.root, context.signal, language);
+  await refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
+    language,
+    preferDemandId: demandId,
+    ...signalOptions(context.signal),
+  });
+  await afterMutationRefresh(context.root, context.signal, async () => undefined);
+}
+
+/**
+ * 步骤 3 到最后：需求包置终态、（取消）释放工作声明、删活动根、安静地刷新页面、删日志。照日志应用或重放
  * 与按工作区收场（B21）走的是这同一段；按工作区收场时 `settled.residual` 总是 false，删根前比对负载摘要。
  */
 async function finishTerminalSteps(
@@ -963,18 +986,8 @@ async function finishTerminalSteps(
     context.signal,
     { residual: settled.residual },
   );
+  await refreshDerivedPagesQuietly(context, plan.demandId);
   await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
-  await refreshRequirementBoardIndexQuietly(
-    context.root,
-    context.signal,
-    context.snapshot.model.presentation.language,
-  );
-  // 账本里的人读页面（历史索引与这个 Demand 的一页，1.4 第 3 段）也是自愈的投影：归档已封，写不成不报失败。
-  await refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
-    language: context.snapshot.model.presentation.language,
-    preferDemandId: plan.demandId,
-    ...signalOptions(context.signal),
-  });
   return Object.freeze({
     disposition:
       disposition === "recover"
@@ -1448,7 +1461,7 @@ async function finishTerminalFromWorkspace(
 
 /**
  * 已经收尾、什么都不用清的归档（日志与临时名字的目录都不在）：照 1.4.4 从归档清单与现在的认领状态读回
- * 回执，什么都不写，调用多少次都一样。
+ * 回执，调用多少次都一样；事务的状态什么都不写，只静默刷新派生页面。
  */
 async function archivedOutcome(
   context: DemandSliceContext,
@@ -1456,6 +1469,8 @@ async function archivedOutcome(
 ): Promise<TerminalOutcome> {
   const located = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
   if (located === null) failResidueDispatch();
+  // 进程可能死在最后一次改认领与刷新页面之间而日志已经不在：照样把派生页面刷一遍，调用的人就收敛了。
+  await refreshDerivedPagesQuietly(context, demandId);
   const claim = await readClaim(context, located.manifest.requirementId);
   if (claim === null) fail("recovery-required", "claim-state-vanished", "$board");
   return Object.freeze({
@@ -1516,17 +1531,8 @@ async function settleArchivedFromWorkspace(
   for (const supplement of manifest.supplements ?? []) {
     await settledArchivedPackage(context, demandId, manifest.outcome, supplement);
   }
+  await refreshDerivedPagesQuietly(context, demandId);
   await deleteLifecycleJournal(context.root, demandId, context.signal);
-  await refreshRequirementBoardIndexQuietly(
-    context.root,
-    context.signal,
-    context.snapshot.model.presentation.language,
-  );
-  await refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
-    language: context.snapshot.model.presentation.language,
-    preferDemandId: demandId,
-    ...signalOptions(context.signal),
-  });
   return Object.freeze({
     disposition: "recovered",
     demandId,
@@ -1977,12 +1983,8 @@ async function applyContinueLocked(
     plan.supplement === undefined
       ? null
       : await claimPackageForDemand(context, demandId, plan.supplement, "claim");
+  await refreshDerivedPagesQuietly(context, demandId);
   await deleteLifecycleJournal(context.root, plan.demandId, context.signal);
-  await refreshRequirementBoardIndexQuietly(
-    context.root,
-    context.signal,
-    context.snapshot.model.presentation.language,
-  );
   return Object.freeze({
     disposition: disposition === "recover" ? "recovered" : committed ? "continued" : "current",
     action: "continue",
@@ -2099,12 +2101,8 @@ async function finishContinueFromWorkspace(
     continuation.supplement === undefined
       ? null
       : await claimPackageForDemand(context, demandId, continuation.supplement, "claim");
+  await refreshDerivedPagesQuietly(context, demandId);
   await deleteLifecycleJournal(context.root, demandId, context.signal);
-  await refreshRequirementBoardIndexQuietly(
-    context.root,
-    context.signal,
-    context.snapshot.model.presentation.language,
-  );
   return Object.freeze({
     disposition: "recovered",
     action: "continue",

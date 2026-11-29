@@ -4,7 +4,14 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { CANCEL_DEMAND_TOOL, COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import {
+  readRequirementClaimState,
+  replaceRequirementClaimStateFile,
+  withdrawRequirementClaim,
+} from "../../../src/governance/ledger/requirement-board.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
+import { PLANNING_REQUIREMENT_ID } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { type JournalFields, journalTextAsWrittenBy144 } from "./lifecycle-journal.fixture.js";
@@ -269,3 +276,45 @@ for (const action of ["complete", "cancel"] as const) {
     notEqual(fromWorkspace.manifest.length, 0);
   });
 }
+
+test("照日志重放时需求包已被外来的改动撤回：拒绝 precondition-failed/package-claim，状态在 details 里（B26），日志与根原样", async (t) => {
+  const scenario = await lifecycleOrderCase(t);
+  // 归档已封、认领还没动：日志能用并且对得上，recover 照它重放，走到步骤 3。
+  scenario.failBeforeRename((destination) => destination === scenario.claimState);
+  await rejects(applyCompletion(scenario), (error: unknown) => error instanceof WakeflowError);
+  const source = await readRequirementClaimState(
+    scenario.fixture.workspaceRoot,
+    PLANNING_REQUIREMENT_ID,
+  );
+  if (source === null) throw new Error("Expected the claim state.");
+  await replaceRequirementClaimStateFile(
+    scenario.fixture.workspaceRoot,
+    source,
+    withdrawRequirementClaim(
+      source.state,
+      "withdrawn outside Wakeflow",
+      parseUtcInstant("2026-11-29T10:00:00.000Z"),
+    ),
+  );
+  let refusal: unknown = null;
+  try {
+    await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root: scenario.root,
+      mode: "recover",
+      operationId: scenario.demandId,
+    });
+  } catch (error: unknown) {
+    refusal = error;
+  }
+  if (!(refusal instanceof WakeflowError))
+    throw new Error(`Expected a refusal: ${String(refusal)}`);
+  deepEqual(refusal.toPublicDetails(), {
+    code: "precondition-failed",
+    reason: "package-claim",
+    path: "$board",
+    retryable: false,
+    details: { status: "withdrawn" },
+  });
+  equal(existsSync(journalFile(scenario)), true);
+  equal(existsSync(path.join(scenario.workspace, scenario.demandRoot)), true);
+});

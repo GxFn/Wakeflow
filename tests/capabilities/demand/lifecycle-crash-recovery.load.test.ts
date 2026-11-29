@@ -44,6 +44,7 @@ import {
 } from "../../governance/lifecycle/demand-completion-service.fixture.js";
 import { PLANNING_REQUIREMENT_ID } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { runGit } from "../../support/git-fixture.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
 import { disposableRoot } from "../../support/temp-root.js";
@@ -61,18 +62,22 @@ import { startRecordingCrashProcess } from "./lifecycle-crash-recovery.fixture.j
  * 设计表的一行，跟着 status 点名的工具与标识走（点名维护就先对账），断言：
  *
  * - status 点名的 recover 与这一行在设计表里的出口一致；什么都不欠的行不点名：T0（终态事件还没写，重做
- *   一次完成）、T5 与 done（根已退役）、K0（续接还没动根）、K3 与 done（认领已要回）；
+ *   一次完成）、T5 与 done（根已退役）、K0（续接还没动根）、K3 与 done（认领已要回）；其中进程死在派生页面
+ *   刷新完之前的点，工作区一级点名维护（基线收敛过，此前不点名）；
  * - 一次 recover 到达表里的终态：归档、认领置终态、根与日志都不在、没有 `.retire-`/`.restore-`；续接
  *   事件已写时要回认领、根是活动的；续接事件没写时退回归档（根不在、归档原样、认领 archived）；
- * - 没被打断的同一个事务之后通过的 verify 门，这时也都通过——只有一处例外，见 `stalePagesOnly`；
+ * - 跟着 status 走完（它点名维护时照做一次对账：派生页面过期时它就点名维护）之后，没被打断的同一个事务
+ *   之后通过的 verify 门，这时也都通过；
  * - 再来一次 recover：完成或取消（以及由 complete 接手的退回）回同一份回执，续接答
  *   `not-found/journal-absent`；退回之后可以再续接一次；
  * - 每个事务有一个点再留着日志跑一遍：照日志重放，到达同一个终态。
  *
  * 要杀的点取自同一个事务没被打断的一遍记下的落盘顺序：每一次同步都杀，只有两段例外——候选树（归档的
  * `.candidate-`、放回的 `.restore-`）里逐个文件的同步只杀第一次与最后一次（中间每一次留下的都是同一行：
- * 建了一半、名字是临时的候选树），日志删掉之后刷新页面的同步只杀第一次与最后一次（都是 done）。中间那些点
- * 的盘面由同进程的矩阵覆盖。取消与完成走同一串落盘点，这里只杀取消自己的那一步：认领撤回之后窗口的工作
+ * 建了一半、名字是临时的候选树），删日志之前刷新派生页面（看板索引、账本里的人读页面、活动投影）的同步
+ * 也只杀第一次与最后一次（中间每一次留下的都是同一行：日志还在、页面刷了一部分）。删日志是最后一个落盘
+ * 步骤，之后若还有同步（外壳那一轮投影刷新，页面已经是新的就不写）只杀第一次与最后一次。中间那些点的
+ * 盘面由同进程的矩阵覆盖。取消与完成走同一串落盘点，这里只杀取消自己的那一步：认领撤回之后窗口的工作
  * 声明还在、与声明刚放掉的两刻。
  */
 
@@ -84,24 +89,6 @@ const UNUSABLE = "lifecycle-journal-unusable";
 const PENDING = "lifecycle-journal-pending";
 const CANCEL_REASON = "No longer wanted.";
 const CONTINUATION = { kind: "optimization", summary: "Tighten the focused checks." } as const;
-
-/**
- * 已知的缺口（不是日志的问题，1.4.4 起就有）：页面——看板索引、活动 Demand 的投影页——在删日志之后才刷新。
- * 进程死在最后一次改认领与刷新页面之间——完成是根退役之后（T5、done），续接是认领要回之后（K3、done）——
- * 而 status 什么都不点名时，页面停在旧的那份或还没写：`board-consistency` 报 `index-stale`，
- * `active-projection` 报 `stale`/`missing`。recover 照归档读回回执或答 `journal-absent`，都不写页面。这一类点
- * 只容这两个门因为这两种代码不过，并在诊断里记下。
- */
-function stalePagesOnly(lost: readonly string[]): boolean {
-  return (
-    lost.length > 0 &&
-    lost.every(
-      (gate) =>
-        gate === "board-consistency:index-stale" ||
-        /^active-projection:(?:stale|missing)(?:,(?:stale|missing))*$/u.test(gate),
-    )
-  );
-}
 
 type RecoverTool =
   | "wakeflow_complete_demand"
@@ -268,19 +255,26 @@ const CONTINUE_EXPECTATIONS: Readonly<Record<string, Expectation>> = {
 };
 
 /**
- * 要杀的点（从 1 数）：记下的每一次同步，除了候选树里逐个文件的同步（一段里只留第一次与最后一次）与
- * 日志删掉之后刷新页面的同步（只留第一次与最后一次）。
+ * 要杀的点（从 1 数）：记下的每一次同步，除了候选树里逐个文件的同步与删日志之前刷新派生页面的同步（各段
+ * 里只留第一次与最后一次），以及删日志之后的同步（只留第一次与最后一次）。
  */
 function killPoints(syncs: readonly string[], journal: string): readonly number[] {
   const insideCandidate = (label: string | undefined) =>
     label !== undefined && /\/\.(?:candidate|restore)-[^/]+\//u.test(label);
+  const page = (label: string | undefined) =>
+    label !== undefined &&
+    (label.endsWith("/board/index.md") ||
+      label.endsWith("/.wakeflow-active/index.md") ||
+      label.endsWith("/workspace-current-status.md") ||
+      label.includes("/.wakeflow-active/projections/") ||
+      (label.startsWith("/wakeflow-ledger/") && label.endsWith(".md")));
   const journalDeleted = syncs.lastIndexOf(journal);
   ok(journalDeleted > 0, "the recorded run deletes its journal");
   const points: number[] = [];
   syncs.forEach((label, index) => {
     if (index > journalDeleted + 1 && index < syncs.length - 1) return;
-    if (insideCandidate(syncs[index - 1]) && insideCandidate(label)) {
-      if (insideCandidate(syncs[index + 1])) return;
+    for (const run of [insideCandidate, page]) {
+      if (run(syncs[index - 1]) && run(label) && run(syncs[index + 1])) return;
     }
     points.push(index + 1);
   });
@@ -309,17 +303,49 @@ function recover(root: string, tool: RecoverTool, operationId: string): Promise<
 interface Followed {
   /** 走过的每一步：`工具:blockers`。 */
   readonly route: readonly string[];
+  /** status 在工作区一级点名维护、照做了一次对账。 */
+  readonly maintained: boolean;
   /** 最后一次 recover 的回执（没有 recover 时为 null）。 */
   readonly recovered: string | null;
   /** 不再点名时这个 Demand 的 status。 */
   readonly status: Awaited<ReturnType<typeof STATUS_TOOL.run>>;
 }
 
+/** 预览并应用一次对账；被挡住时让测试失败。 */
+async function reconcile(root: string, label: string): Promise<void> {
+  const request = { root, action: "reconcile", request: {} } as const;
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
+  if (preview.mode !== "preview" || preview.planDigest === null) {
+    throw new Error(`${label}: reconcile is blocked: ${JSON.stringify(preview)}`);
+  }
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "apply",
+    planDigest: preview.planDigest,
+  });
+}
+
 /**
  * 只照 status 点名的做：这个 Demand 的 next 停在 `demand-recovery` 时，取工作区 status 里点名它的那条动作
- * 给出的工具与标识，点名维护就先对账，点名生命周期工具就以那个标识 recover；直到不再点名为止。
+ * 给出的工具与标识，点名维护就先对账，点名生命周期工具就以那个标识 recover；直到不再点名为止。之后工作区
+ * status 还点名维护（派生页面过期也在其中）就再对账一次，并再看一遍这个 Demand 不再被点名。
  */
 async function followStatus(root: string, demandId: string, label: string): Promise<Followed> {
+  const followed = await followRecoveries(root, demandId, label);
+  const overall = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
+  if (!overall.nextActions.some((action) => action.reason === "workspace-maintenance")) {
+    return followed;
+  }
+  await reconcile(root, `${label} (workspace maintenance)`);
+  const again = await followRecoveries(root, demandId, `${label} after maintenance`);
+  deepEqual(again.route, [], `${label}: maintenance left a recovery behind`);
+  return { ...followed, maintained: true, status: again.status };
+}
+
+async function followRecoveries(root: string, demandId: string, label: string): Promise<Followed> {
   const route: string[] = [];
   let recovered: string | null = null;
   for (let step = 0; step < 4; step += 1) {
@@ -332,7 +358,7 @@ async function followStatus(root: string, demandId: string, label: string): Prom
     );
     if (scoped.next.frontier !== "demand-recovery") {
       deepEqual(named, [], `${label}: the workspace status still names a recovery`);
-      return { route, recovered, status: scoped };
+      return { route, maintained: false, recovered, status: scoped };
     }
     const tool = scoped.next.suggestedTool;
     equal(named.length, 1, `${label}: ${JSON.stringify(overall.nextActions)}`);
@@ -340,19 +366,7 @@ async function followStatus(root: string, demandId: string, label: string): Prom
     const operationId = named[0]?.subject ?? "";
     route.push(`${tool}:${scoped.next.blockers.join(",")}`);
     if (tool === "wakeflow_maintain_workspace") {
-      const request = { root, action: "reconcile", request: {} } as const;
-      const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
-        ...request,
-        mode: "preview",
-      });
-      if (preview.mode !== "preview" || preview.planDigest === null) {
-        throw new Error(`${label}: reconcile is blocked: ${JSON.stringify(preview)}`);
-      }
-      await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
-        ...request,
-        mode: "apply",
-        planDigest: preview.planDigest,
-      });
+      await reconcile(root, label);
       continue;
     }
     if (
@@ -596,8 +610,7 @@ async function closeOut(entry: CloseOut): Promise<string> {
     }
   }
   const lost = lostGates(await verifyGates(root), entry.reference);
-  const gap = expectation.tool === null && stalePagesOnly(lost);
-  if (!gap) deepEqual(lost, [], `${label}: gates that pass after an uninterrupted run fail here`);
+  deepEqual(lost, [], `${label}: gates that pass after an uninterrupted run fail here`);
   if (entry.continueAgain === true) {
     // 退回归档之后可以再续接一次。
     const again = await CONTINUE_DEMAND_TOOL.run(
@@ -607,13 +620,31 @@ async function closeOut(entry: CloseOut): Promise<string> {
     equal(dispositionOf(again), "continued", `${label}: continue again`);
   }
   const route = followed.route.length === 0 ? "(nothing named)" : followed.route.join(" -> ");
-  return `${route} => ${expectation.end}${gap ? ` [stale pages: ${lost.join(" ")}]` : ""}`;
+  return `${route}${followed.maintained ? " + maintenance" : ""} => ${expectation.end}`;
 }
 
 /** 已 accept、可以完成的 Demand 的基线。 */
+/**
+ * 夹具的工作区不是 git 仓库，本地布局因此挡在 `gitignore-git-repository` 上，status 一开始就点名维护、对账
+ * 又被挡住。把它变成仓库并对账到 status 不再点名维护：之后点名维护的只有被杀留下的东西（追加候选、过期的
+ * 派生页面），跟着 status 走才有意义。
+ */
+async function convergeWorkspace(base: string): Promise<void> {
+  const root = path.join(base, "Workspace");
+  runGit(root, "init", "--quiet");
+  // 第一次对账只走完协议的引导段，第二次才把本地布局补齐。
+  for (let round = 0; round < 3; round += 1) {
+    const overall = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root });
+    if (!overall.nextActions.some((action) => action.reason === "workspace-maintenance")) return;
+    await reconcile(root, `baseline round ${round + 1}`);
+  }
+  throw new Error("the baseline still names workspace maintenance");
+}
+
 async function readyBaseline(t: TestContext): Promise<Baseline> {
   const fixture = await createAcceptedDemandCompletionWorkspaceFixture();
   t.after(() => cleanupAcceptedDemandCompletionWorkspaceFixture(fixture));
+  await convergeWorkspace(fixture.fixtureRoot);
   return { base: fixture.fixtureRoot, demandId: fixture.demandId, windowId: null };
 }
 
@@ -798,6 +829,7 @@ test("取消自己的那一步：认领已撤回而窗口的工作声明还在�
   const fixture = await createDeliveryWorkspaceFixture();
   t.after(() => cleanupDeliveryWorkspaceFixture(fixture));
   equal((await prepareFixtureDelivery(fixture)).status, "committed");
+  await convergeWorkspace(fixture.fixtureRoot);
   const baseline: Baseline = {
     base: fixture.fixtureRoot,
     demandId: fixture.demandId,

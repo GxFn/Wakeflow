@@ -848,6 +848,19 @@ function windowProjectionOf(
 }
 
 /** reconcile 能修的投影缺陷：缺失或过期；unsafe 只由 verify 报出。 */
+/**
+ * 变更之后才刷新的派生页面停在旧的那份或还没写（B21 后续）：看板索引与认领状态对不上，或活动 Demand 的
+ * 投影过期、缺失（手写的不算，那是用户的选择）。一个工具在提交之后、刷新页面之前被杀，什么事务都不欠，
+ * 只剩这一条；维护的任何一次 apply 都按当前状态重写它们，所以出口是 `workspace-maintenance`。
+ */
+function derivedPagesNeedRepair(context: SliceContext): boolean {
+  const board = context.observation.board.value;
+  if (board !== null && board.indexDigest !== board.expectedIndexDigest) return true;
+  return (context.projection.value ?? []).some(
+    (target) => target.status === "stale" || target.status === "missing",
+  );
+}
+
 function projectionsNeedRepair(observation: Readonly<WorkspaceObservation>): boolean {
   return observation.projections.some((host) =>
     host.windows.some((window) => window.status === "stale" || window.status === "missing"),
@@ -1243,10 +1256,13 @@ function nextActionInput(
     artifactServerUnavailable:
       context.runtime.artifact !== null &&
       (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
-    // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）；生命周期日志目录里
-    // 无主的日志与外来的条目同样由 reconcile 列出（B21）。
+    // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）；过期的看板索引与
+    // 活动投影、生命周期日志目录里无主的日志与外来的条目同样由维护收拾（B21）。
     maintenance:
-      overall === "maintenance" || projectionsNeedRepair(observation) || lifecycleResidue,
+      overall === "maintenance" ||
+      projectionsNeedRepair(observation) ||
+      derivedPagesNeedRepair(context) ||
+      lifecycleResidue,
     hostAssetsNeedRepair: hostAssetsNeedRepair(observation.assets),
     maintenanceProtocolPending: overall === "maintenance",
     unregisteredWindows:

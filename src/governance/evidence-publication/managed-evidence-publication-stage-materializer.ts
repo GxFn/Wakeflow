@@ -73,9 +73,6 @@ export interface ManagedEvidencePublicationStageMaterializationOptions {
 
 export interface ManagedEvidencePublicationStageMaterializationResult {
   readonly transactionDigest: Sha256Digest;
-  readonly candidate: Readonly<DirectoryTreeCandidateResult>;
-  readonly copiedPayloadFiles: readonly PortableResourcePath[];
-  readonly manifestPublication: "created" | "existing";
 }
 
 export type ManagedEvidencePublicationStageMaterializationErrorReason =
@@ -279,7 +276,7 @@ async function publishManifest(
   transaction: Readonly<ManagedEvidencePublicationTransaction>,
   plan: Readonly<ManagedEvidenceRecordTreePlan>,
   signal: AbortSignal | undefined,
-): Promise<"created" | "existing"> {
+): Promise<void> {
   const manifestRef = joinDirectoryTreeCandidatePath(plan.candidateRootPath, MANIFEST_REF);
   const bytes = encodeUtf8(renderManagedEvidenceManifest(transaction.manifest), "$manifest");
   try {
@@ -287,12 +284,11 @@ async function publishManifest(
       mode: MANAGED_EVIDENCE_RECORD_FILE_MODE,
       ...(signal === undefined ? {} : { signal }),
     });
-    return "created";
   } catch (error: unknown) {
     if (error instanceof DurableAtomicFileWriteError && error.reason === "target-exists") {
       // 同一journal并发winner可能已经发布Manifest；完整stage复验决定能否接纳。
       await inspectComplete(demandRoot, plan, undefined);
-      return "existing";
+      return;
     }
     if (error instanceof DurableAtomicFileWriteError) {
       mapManifestWriteError(error);
@@ -326,19 +322,14 @@ export async function materializeManagedEvidencePublicationStage(
   let progress = await inspectProgress(demandRootValue, plan, options.signal);
   if (progress.status === "complete") {
     await loadExactJournal(demandRootValue, transaction, options.signal, stored.source.node);
-    return Object.freeze({
-      transactionDigest: stored.transactionDigest,
-      candidate: await inspectComplete(demandRootValue, plan, options.signal),
-      copiedPayloadFiles: Object.freeze([]),
-      manifestPublication: "existing",
-    });
+    await inspectComplete(demandRootValue, plan, options.signal);
+    return Object.freeze({ transactionDigest: stored.transactionDigest });
   }
   assertManifestIsLast(progress);
 
-  let copiedPayloadFiles: readonly PortableResourcePath[] = Object.freeze([]);
   if (!onlyManifestMissing(progress)) {
     try {
-      copiedPayloadFiles = await materializeManagedEvidencePublicationPayload(
+      await materializeManagedEvidencePublicationPayload(
         sourceRootValue,
         demandRootValue,
         transaction,
@@ -356,26 +347,15 @@ export async function materializeManagedEvidencePublicationStage(
   }
   assertOnlyManifestMissing(progress);
   await loadExactJournal(demandRootValue, transaction, options.signal, stored.source.node);
-  const manifestPublication = await publishManifest(
-    demandRootValue,
-    transaction,
-    plan,
-    options.signal,
-  );
+  await publishManifest(demandRootValue, transaction, plan, options.signal);
   // Manifest提交后忽略取消，必须完成stage与journal readback或报告恢复需求。
-  let candidate: Readonly<DirectoryTreeCandidateResult>;
   try {
-    candidate = await inspectComplete(demandRootValue, plan, undefined);
+    await inspectComplete(demandRootValue, plan, undefined);
     await loadExactJournal(demandRootValue, transaction, undefined, stored.source.node);
   } catch (error: unknown) {
     // Manifest 已提交：读回里任何模块的失败（暂存树复验、journal 复验）都只能报恢复需求。
     if (error instanceof ModuleError) fail("recovery-required", "$stage", error);
     throw error;
   }
-  return Object.freeze({
-    transactionDigest: stored.transactionDigest,
-    candidate,
-    copiedPayloadFiles,
-    manifestPublication,
-  });
+  return Object.freeze({ transactionDigest: stored.transactionDigest });
 }

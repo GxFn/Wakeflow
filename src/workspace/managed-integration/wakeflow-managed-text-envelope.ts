@@ -74,7 +74,6 @@ export interface WakeflowOwnedTextEnvelopeInspection extends WakeflowManagedText
   readonly separator: "none" | "owned-leading-lf";
   readonly prefixOutsideRange: Readonly<FileByteRange>;
   readonly ownedRange: Readonly<FileByteRange>;
-  readonly bodyRange: Readonly<FileByteRange>;
   readonly suffixOutsideRange: Readonly<FileByteRange>;
 }
 
@@ -306,7 +305,6 @@ function inspectSnapshot(source: Buffer): Readonly<WakeflowManagedTextEnvelopeIn
     separator: ownsSeparator ? "owned-leading-lf" : "none",
     prefixOutsideRange: range(0, ownedStart, "$prefixOutsideRange"),
     ownedRange: range(ownedStart, blockEnd, "$ownedRange"),
-    bodyRange: range(bodyStart, bodyEnd, "$bodyRange"),
     suffixOutsideRange: range(blockEnd, source.byteLength, "$suffixOutsideRange"),
   });
 }

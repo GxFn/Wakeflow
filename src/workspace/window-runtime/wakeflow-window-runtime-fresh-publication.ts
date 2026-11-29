@@ -78,7 +78,6 @@ interface WakeflowFreshWindowRuntimePublicationResult {
   readonly authorityDigest: Sha256Digest;
   readonly projectionSetDigest: Sha256Digest;
   readonly createdDirectoryCount: number;
-  readonly createdProjectionCount: number;
   readonly observationDigest: Sha256Digest;
 }
 
@@ -471,7 +470,6 @@ export async function publishFreshWakeflowWindowRuntime(
     authorityDigest: authority.authorityDigest,
     projectionSetDigest: authority.projectionSet.projectionSetDigest,
     createdDirectoryCount,
-    createdProjectionCount,
     observationDigest: computeCanonicalJsonSha256Digest(observationBasis),
   });
 }

@@ -82,7 +82,6 @@ test("closed directory tree candidate publishes through one durable rename", asy
     const published = await publishDirectoryTreeCandidateDurably(root, candidate, finalRef);
 
     equal(published.sourceResourcePath, sourceRef);
-    equal(published.destinationResourcePath, finalRef);
     equal(published.plan.treeDigest, candidate.plan.treeDigest);
     equal(published.rootNode.deviceId, candidate.rootNode.deviceId);
     equal(published.rootNode.inodeId, candidate.rootNode.inodeId);

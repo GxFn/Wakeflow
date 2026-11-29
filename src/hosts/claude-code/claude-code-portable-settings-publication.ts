@@ -95,7 +95,6 @@ export interface ClaudeCodePortableSettingsPublicationResult {
 
 export interface ClaudeCodePortableSettingsInspection {
   readonly kind: "ClaudeCodePortableSettingsInspection";
-  readonly directoryStatus: "absent" | "present";
   readonly sourceDigest: Sha256Digest | null;
   readonly transition: Readonly<ClaudeCodePortableSettingsTransition>;
 }
@@ -130,7 +129,6 @@ const MAXIMUM_SETTINGS_BYTES = parseByteCount(1024 * 1024);
 interface SettingsSourceInspection {
   readonly directoryNode: Readonly<FileNodeSnapshot> | null;
   readonly source: Readonly<StableFileReadResult> | null;
-  readonly sourceText: string | null;
   readonly transition: Readonly<ClaudeCodePortableSettingsTransition>;
 }
 
@@ -245,7 +243,7 @@ async function inspectSource(
     }
   }
   const transition = planTransition(sourceText, options);
-  return Object.freeze({ directoryNode, source, sourceText, transition });
+  return Object.freeze({ directoryNode, source, transition });
 }
 
 /** 只读检查一个已授权根的 portable settings，不返回用户源文本或节点身份。 */
@@ -257,7 +255,6 @@ export async function inspectClaudeCodePortableSettings(
   const inspection = await inspectSource(root, options);
   return Object.freeze({
     kind: "ClaudeCodePortableSettingsInspection",
-    directoryStatus: inspection.directoryNode === null ? "absent" : "present",
     sourceDigest: inspection.source?.digest ?? null,
     transition: inspection.transition,
   });

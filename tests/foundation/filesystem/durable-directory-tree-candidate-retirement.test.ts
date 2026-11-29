@@ -115,8 +115,6 @@ test("完整candidate按精确清单退休且不触碰同级资源", async () =>
     equal(receipt.disposition, "retired");
     equal(receipt.candidateRootPath, STAGE_REF);
     equal(receipt.plan.treeDigest, fixture.plan.treeDigest);
-    equal(receipt.retiredFileCount, 3);
-    equal(receipt.retiredDirectoryCount, 3);
     equal(existsSync(stagePath(fixture.rootPath)), false);
     equal(readFileSync(path.join(fixture.rootPath, "transactions", "keep.json"), "utf8"), "keep\n");
     equal(Object.isFrozen(receipt), true);
@@ -169,8 +167,6 @@ test("恢复入口只续接原计划的安全子集并对absent保持观察语�
       fixture.plan,
     );
     equal(settled.disposition, "retired");
-    equal(settled.retiredFileCount, 2);
-    equal(settled.retiredDirectoryCount, 2);
     equal(existsSync(stagePath(fixture.rootPath)), false);
 
     const absent = await settleDirectoryTreeCandidateRetirement(
@@ -179,8 +175,6 @@ test("恢复入口只续接原计划的安全子集并对absent保持观察语�
       fixture.plan,
     );
     equal(absent.disposition, "absent");
-    equal(absent.retiredFileCount, 0);
-    equal(absent.retiredDirectoryCount, 0);
   } finally {
     await cleanupFixture(fixture);
   }
@@ -264,8 +258,7 @@ test("部分candidate可由恢复入口退休但不能伪装成首次完整candi
 
     const recovered = await settleDirectoryTreeCandidateRetirement(root, STAGE_REF, plan);
     equal(recovered.disposition, "retired");
-    equal(recovered.retiredFileCount, 1);
-    equal(recovered.retiredDirectoryCount, 1);
+    equal(existsSync(stagePath(rootPath)), false);
   } finally {
     await root.close();
     rmSync(rootPath, { recursive: true, force: true });

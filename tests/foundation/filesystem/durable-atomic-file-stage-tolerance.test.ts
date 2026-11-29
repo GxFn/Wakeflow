@@ -36,7 +36,11 @@ test("形状不对的暂存条目不再挡住同目录的写入：按目标匹�
   const target = parsePortableResourcePath("records/record.json");
   const matching = await recoverDurableAtomicFileStagesMatchingTargets(root, [target]);
   equal(matching.unrecognizedEntryCount, 2);
-  equal(matching.observedStageCount, 0);
+  equal(matching.retiredStageCount, 0);
+  equal(
+    readFileSync(path.join(directory, "records", ".wakeflow-atomic-stray.tmp"), "utf8"),
+    "stray\n",
+  );
   await createFileAtomically(root, target, encodeUtf8('{"ok":true}\n'), {
     mode: 0o600,
     durability: "none",

@@ -57,7 +57,6 @@ export interface ManagedEvidencePublicationRecordPublisherOptions {
 export interface ManagedEvidencePublicationRecordResult {
   readonly disposition: "current" | "published";
   readonly transactionDigest: Sha256Digest;
-  readonly finalRecord: Readonly<DirectoryTreeCandidateResult>;
   readonly publication: Readonly<DurableDirectoryTreePublicationResult> | null;
 }
 
@@ -292,7 +291,7 @@ export async function publishManagedEvidencePublicationRecord(
   const physical = await inspectPhysicalState(demandRootValue, plan);
   if (physical.finalNode !== null) {
     if (physical.stageNode !== null) fail("stage-conflict", "$stage");
-    const finalRecord = await inspectTree(
+    await inspectTree(
       demandRootValue,
       plan.destinationRootPath,
       plan,
@@ -305,7 +304,6 @@ export async function publishManagedEvidencePublicationRecord(
     return Object.freeze({
       disposition: "current",
       transactionDigest: stored.transactionDigest,
-      finalRecord,
       publication: null,
     });
   }
@@ -342,7 +340,6 @@ export async function publishManagedEvidencePublicationRecord(
         return Object.freeze({
           disposition: "current",
           transactionDigest: stored.transactionDigest,
-          finalRecord: concurrent,
           publication: null,
         });
       }
@@ -351,16 +348,10 @@ export async function publishManagedEvidencePublicationRecord(
     throw error;
   }
 
-  const finalRecord = await readPublishedFinal(
-    demandRootValue,
-    transaction,
-    plan,
-    stored.source.node,
-  );
+  await readPublishedFinal(demandRootValue, transaction, plan, stored.source.node);
   return Object.freeze({
     disposition: "published",
     transactionDigest: stored.transactionDigest,
-    finalRecord,
     publication,
   });
 }

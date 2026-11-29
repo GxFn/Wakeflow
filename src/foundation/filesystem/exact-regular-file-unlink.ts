@@ -49,12 +49,9 @@ export interface ExactRegularFileUnlinkOptions {
   readonly signal?: AbortSignal;
 }
 
-/** `unlink` 成功后签发的进程内节点证明；不得持久化为线上协议记录。 */
+/** `unlink` 成功后签发的进程内回执；不得持久化为线上协议记录。 */
 export interface ExactRegularFileUnlinkReceipt {
   readonly resourcePath: PortableResourcePath;
-  readonly nodeBefore: Readonly<FileNodeSnapshot>;
-  readonly nodeAfterUnlink: Readonly<FileNodeSnapshot>;
-  readonly replacementObserved: boolean;
 }
 
 /** 指定普通文件删除失败的分类。 */
@@ -234,14 +231,13 @@ async function observeSettlement(
   parent: RootedResourceParentHandle,
   retiredNode: Readonly<FileNodeSnapshot>,
   settlement: "absent" | "replacement-allowed",
-): Promise<boolean> {
+): Promise<void> {
   const current = await inspectParentTarget(parent);
-  if (current === null) return false;
+  if (current === null) return;
+  // replacement-allowed 只接纳不同 dev/ino 的 successor；它不证明 successor 内容。
   if (settlement === "absent" || sameFileNodeIdentity(current, retiredNode)) {
     fail("commit-uncertain", "$resourcePath");
   }
-  // replacement-allowed 只接纳不同 dev/ino 的 successor；它不证明 successor 内容。
-  return true;
 }
 
 /**
@@ -284,24 +280,18 @@ export async function unlinkRegularFileExactly(
 
     const nodeBefore = source.initialNodeSnapshot;
     const remainingLinkCount = nodeBefore.linkCount - 1n;
-    let replacementObserved = await observeSettlement(parent, nodeBefore, settlement);
+    await observeSettlement(parent, nodeBefore, settlement);
     const afterUnlink = await inspectCommittedSource(source);
     if (!sameFileAfterLinkChange(nodeBefore, afterUnlink, remainingLinkCount)) {
       fail("commit-uncertain", "$resourcePath");
     }
     if (durability === "fsync") await syncParent(parent);
-    replacementObserved =
-      (await observeSettlement(parent, nodeBefore, settlement)) || replacementObserved;
+    await observeSettlement(parent, nodeBefore, settlement);
     const settled = await inspectCommittedSource(source);
     if (!sameFileNodeSnapshot(afterUnlink, settled)) {
       fail("commit-uncertain", "$resourcePath");
     }
-    result = Object.freeze({
-      resourcePath,
-      nodeBefore,
-      nodeAfterUnlink: settled,
-      replacementObserved,
-    });
+    result = Object.freeze({ resourcePath });
   } catch (error: unknown) {
     primaryError = error;
   }

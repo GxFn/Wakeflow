@@ -37,28 +37,21 @@ export interface DemandFileEventStoreCursor {
 
 export interface DemandFileEventStoreReadResult {
   readonly commits: readonly Readonly<DemandEventStreamCommit>[];
-  readonly cursor: Readonly<DemandFileEventStoreCursor> | null;
 }
 
 export interface DemandFileEventStoreTailReadResult {
   readonly anchorCommit: Readonly<DemandEventStreamCommit>;
   readonly commits: readonly Readonly<DemandEventStreamCommit>[];
-  readonly cursor: Readonly<DemandFileEventStoreCursor>;
 }
 
 export interface DemandFileEventStoreAppendReceipt {
   readonly disposition: "committed" | "idempotent";
   readonly commitSequence: DemandEventCommitSequence;
   readonly streamRevision: number;
-  readonly commitDigest: Sha256Digest;
 }
 
 export interface DemandFileEventStoreCandidateRecoveryReceipt {
   readonly retiredCount: number;
-  readonly committedResidueCount: number;
-  readonly durabilitySettledCommitCount: number;
-  readonly rolledBackCount: number;
-  readonly loserCount: number;
 }
 
 export type DemandFileEventStoreErrorReason =

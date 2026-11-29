@@ -35,7 +35,6 @@ import {
   WAKEFLOW_SUPPORT_MEMORY_BODY_HISTORY,
 } from "../managed-integration/wakeflow-managed-text-history.js";
 import type { WakeflowWorkspaceHostResourceProfile } from "../workspace-host-resource-profile.js";
-import type { WakeflowWorkspaceResourceDeclaration } from "../../kernel/workspace-resource-declaration.js";
 import {
   createWakeflowManagedSupportResourceCatalog,
   type WakeflowManagedSupportResourceCatalog,
@@ -80,7 +79,6 @@ export interface WakeflowSupportMemoryInspection {
   readonly currentConfigDigest: Sha256Digest | null;
   readonly desiredConfigDigest: Sha256Digest;
   readonly catalogDigest: Sha256Digest;
-  readonly declaration: Readonly<WakeflowWorkspaceResourceDeclaration>;
   readonly operation: Readonly<WakeflowResourceOperation>;
   readonly currentAuthority: Readonly<WakeflowSupportMemoryAuthority> | null;
   readonly desiredAuthority: Readonly<WakeflowSupportMemoryAuthority>;
@@ -366,7 +364,6 @@ export async function inspectWakeflowSupportMemory(
     currentConfigDigest: request.currentConfigDigest,
     desiredConfigDigest: request.desiredConfigDigest,
     catalogDigest: request.catalog.catalogDigest,
-    declaration,
     operation,
     currentAuthority: current,
     desiredAuthority: desired,

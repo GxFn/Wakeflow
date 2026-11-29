@@ -94,13 +94,12 @@ test("linked-pair cleanup proves the exact 2 to 1 transition", async () => {
       expectedNode: expected.node,
     });
 
-    equal(receipt.replacementObserved, false);
-    equal(receipt.nodeBefore.linkCount, 2n);
-    equal(receipt.nodeBefore.inodeId, receipt.nodeAfterUnlink.inodeId);
-    equal(receipt.nodeAfterUnlink.linkCount, 1n);
+    equal(receipt.resourcePath, source);
+    equal(expected.node.linkCount, 2n);
     equal(statSync(sourcePath, { throwIfNoEntry: false }), undefined);
     equal(readFileSync(destinationPath, "utf8"), "payload");
     equal(statSync(destinationPath).nlink, 1);
+    equal(statSync(destinationPath, { bigint: true }).ino, expected.node.inodeId);
     equal(Object.isFrozen(receipt), true);
   } finally {
     await root.close();
@@ -119,10 +118,8 @@ test("last pathname removal proves the exact 1 to 0 transition", async () => {
     const receipt = await unlinkRegularFileExactly(root, resourcePath, {
       expectedNode: expected.node,
     });
-    equal(receipt.replacementObserved, false);
-    equal(receipt.nodeBefore.linkCount, 1n);
-    equal(receipt.nodeAfterUnlink.linkCount, 0n);
-    equal(receipt.nodeAfterUnlink.byteCount, Buffer.byteLength("last-link"));
+    equal(receipt.resourcePath, resourcePath);
+    equal(expected.node.linkCount, 1n);
     equal(statSync(target, { throwIfNoEntry: false }), undefined);
   } finally {
     await root.close();
@@ -160,7 +157,7 @@ test("fsync durability syncs only the parent directory, exactly once, after the 
     equal(counted.syncCount, 1);
     equal(counted.directorySyncCount, 1);
     deepEqual(atParentSync, ["absent"]);
-    equal(counted.result.nodeAfterUnlink.linkCount, 0n);
+    equal(counted.result.resourcePath, resourcePath);
     equal(statSync(path.join(rootPath, "only"), { throwIfNoEntry: false }), undefined);
   } finally {
     await root.close();
@@ -245,8 +242,7 @@ test("per-call durability none skips every sync with the same receipt", {
       }),
     );
     equal(counted.syncCount, 0);
-    equal(counted.result.replacementObserved, false);
-    equal(counted.result.nodeAfterUnlink.linkCount, 0n);
+    equal(counted.result.resourcePath, resourcePath);
     equal(statSync(path.join(rootPath, "only"), { throwIfNoEntry: false }), undefined);
   } finally {
     await root.close();
@@ -265,8 +261,8 @@ test("replacement-allowed settlement without a successor observes no replacement
       expectedNode: expected.node,
       settlement: "replacement-allowed",
     });
-    equal(receipt.replacementObserved, false);
-    equal(receipt.nodeAfterUnlink.linkCount, 0n);
+    equal(receipt.resourcePath, resourcePath);
+    equal(statSync(path.join(rootPath, "only"), { throwIfNoEntry: false }), undefined);
   } finally {
     await root.close();
     rmSync(rootPath, { recursive: true, force: true });

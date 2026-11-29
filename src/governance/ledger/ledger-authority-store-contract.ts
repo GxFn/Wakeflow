@@ -40,7 +40,6 @@ export interface LoadedLedgerAuthorityRecord<
 export interface LedgerAuthorityPublicationResult<
   RecordType extends LedgerAuthorityRecord = LedgerAuthorityRecord,
 > {
-  readonly wroteAuthority: boolean;
   readonly loaded: Readonly<LoadedLedgerAuthorityRecord<RecordType>>;
 }
 

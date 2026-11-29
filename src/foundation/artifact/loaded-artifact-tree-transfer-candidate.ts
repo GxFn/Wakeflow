@@ -44,8 +44,6 @@ interface LoadedArtifactTreeTransferCandidateOptions {
 
 interface LoadedArtifactTreeTransferCandidateResult {
   readonly plan: Readonly<LoadedArtifactTreeTransferPlan>;
-  readonly sourceIdentity: Readonly<LoadedArtifactTreeIdentity>;
-  readonly candidate: Readonly<DirectoryTreeCandidateResult>;
   readonly copiedFiles: readonly PortableResourcePath[];
 }
 
@@ -306,13 +304,11 @@ export async function materializeLoadedArtifactTreeTransferCandidate(
     progress.missingFiles,
     signal,
   );
-  const candidate = await inspectCompleteCandidate(destinationRoot, plan, signal);
-  const sourceIdentity = await inspectSource(sourceRoot, plan, signal);
+  await inspectCompleteCandidate(destinationRoot, plan, signal);
+  await inspectSource(sourceRoot, plan, signal);
   throwIfAborted(signal);
   return Object.freeze({
     plan,
-    sourceIdentity,
-    candidate,
     copiedFiles,
   });
 }

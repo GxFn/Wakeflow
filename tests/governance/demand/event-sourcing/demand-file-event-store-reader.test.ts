@@ -306,7 +306,6 @@ test("readAllDemandFileEventCommits 校验清单名称、摘要链与两种节�
   const { fixtureRoot, root, store, commitsPath } = await openStore(t, "wakeflow-reader-all-");
   const empty = await readAll(root, undefined);
   deepEqual(empty.commits, []);
-  equal(empty.cursor, null);
 
   const first = prepared();
   const second = preparedCancellation(first.aggregate);
@@ -314,11 +313,6 @@ test("readAllDemandFileEventCommits 校验清单名称、摘要链与两种节�
   await store.append(second);
   const all = await readAll(root, undefined);
   deepEqual(all.commits, [first.commit, second.commit]);
-  deepEqual(all.cursor, {
-    commitSequence: 2,
-    streamRevision: 2,
-    lastCommitDigest: digestOf(second.commit),
-  });
   await rejects(readAll(root, abortedSignal()), aborted);
 
   const stray = path.join(commitsPath, "0000000000000002.json.bak");
@@ -344,7 +338,6 @@ test("readAllDemandFileEventCommits 校验清单名称、摘要链与两种节�
   await rejects(readAll(root, undefined), isStoreError("node-policy", `$${COMMITS_REF}`));
   const archived = await readAll(root, undefined, "archived");
   deepEqual(archived.commits, [first.commit, second.commit]);
-  deepEqual(archived.cursor, all.cursor);
   linkSync(firstFile, path.join(fixtureRoot, "event-sourcing", "copy.json"));
   await rejects(readAll(root, undefined, "archived"), isStoreError("node-policy", "$commits/0"));
 });
@@ -363,15 +356,14 @@ test("readDemandFileEventCommitsAfter 从精确锚点逐槽位读取尾部", asy
   const tail = await readAfter(root, anchor, undefined);
   deepEqual(tail.anchorCommit, first.commit);
   deepEqual(tail.commits, [second.commit]);
-  deepEqual(tail.cursor, {
-    commitSequence: 2,
-    streamRevision: 2,
+  const tailEnd = {
+    commitSequence: parseDemandEventCommitSequence(2),
+    streamRevision: parseDemandEventStreamRevision(2),
     lastCommitDigest: digestOf(second.commit),
-  });
-  const atTail = await readAfter(root, tail.cursor, undefined);
+  };
+  const atTail = await readAfter(root, tailEnd, undefined);
   deepEqual(atTail.anchorCommit, second.commit);
   deepEqual(atTail.commits, []);
-  deepEqual(atTail.cursor, tail.cursor);
 
   const stale = isStoreError("stream-invalid", "$cursor");
   await rejects(

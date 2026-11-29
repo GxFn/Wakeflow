@@ -1,4 +1,4 @@
-import { deepEqual, equal, rejects } from "node:assert/strict";
+import { equal, rejects } from "node:assert/strict";
 import {
   existsSync,
   lstatSync,
@@ -117,24 +117,19 @@ test("file source先物化payload、最后发布Manifest并可脱离source重用
     );
     const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
     equal(result.transactionDigest, stored.transactionDigest);
-    equal(result.manifestPublication, "created");
-    deepEqual(result.copiedPayloadFiles, ["content"]);
-    equal(
-      readFileSync(
-        path.join(physical(fixture.demandPath, plan.candidateRootPath), "payload", "content"),
-      ).toString("utf8"),
-      "managed evidence\n",
+    const contentPath = path.join(
+      physical(fixture.demandPath, plan.candidateRootPath),
+      "payload",
+      "content",
     );
-    equal(
-      readFileSync(
-        path.join(
-          physical(fixture.demandPath, plan.candidateRootPath),
-          MANAGED_EVIDENCE_MANIFEST_FILE_NAME,
-        ),
-        "utf8",
-      ),
-      renderManagedEvidenceManifest(transaction.manifest),
+    const manifestPath = path.join(
+      physical(fixture.demandPath, plan.candidateRootPath),
+      MANAGED_EVIDENCE_MANIFEST_FILE_NAME,
     );
+    equal(readFileSync(contentPath).toString("utf8"), "managed evidence\n");
+    equal(readFileSync(manifestPath, "utf8"), renderManagedEvidenceManifest(transaction.manifest));
+    const contentInode = lstatSync(contentPath).ino;
+    const manifestInode = lstatSync(manifestPath).ino;
 
     rmSync(sourceFile);
     const reused = await materializeManagedEvidencePublicationStage(
@@ -142,8 +137,9 @@ test("file source先物化payload、最后发布Manifest并可脱离source重用
       fixture.demandRoot,
       transaction,
     );
-    equal(reused.manifestPublication, "existing");
-    deepEqual(reused.copiedPayloadFiles, []);
+    equal(reused.transactionDigest, stored.transactionDigest);
+    equal(lstatSync(contentPath).ino, contentInode);
+    equal(lstatSync(manifestPath).ino, manifestInode);
     equal(
       (await loadManagedEvidencePublicationTransaction(fixture.demandRoot))?.transactionDigest,
       stored.transactionDigest,
@@ -171,15 +167,15 @@ test("payload已关闭而Manifest缺失时无需重读已变化source即可前�
       MANAGED_EVIDENCE_PUBLICATION_TEST_CONTENT,
       { mode: 0o600 },
     );
+    const contentInode = lstatSync(path.join(stage, "payload", "content")).ino;
     rmSync(sourceFile);
 
-    const result = await materializeManagedEvidencePublicationStage(
+    await materializeManagedEvidencePublicationStage(
       fixture.sourceRoot,
       fixture.demandRoot,
       transaction,
     );
-    equal(result.manifestPublication, "created");
-    deepEqual(result.copiedPayloadFiles, []);
+    equal(lstatSync(path.join(stage, "payload", "content")).ino, contentInode);
     equal(existsSync(path.join(stage, MANAGED_EVIDENCE_MANIFEST_FILE_NAME)), true);
   } finally {
     await cleanupMaterializerFixture(fixture);
@@ -234,14 +230,18 @@ test("tree source复用整树identity与streaming copy并保留Manifest executab
   try {
     const transaction = createTreeTransaction(fixture);
     await createManagedEvidencePublicationTransactionJournal(fixture.demandRoot, transaction);
-    const result = await materializeManagedEvidencePublicationStage(
+    await materializeManagedEvidencePublicationStage(
       fixture.sourceRoot,
       fixture.demandRoot,
       transaction,
     );
-    deepEqual(result.copiedPayloadFiles, ["README.md", "bin/run.sh"]);
     const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
     const stage = physical(fixture.demandPath, plan.candidateRootPath);
+    equal(readFileSync(path.join(stage, "payload", "README.md"), "utf8"), "tree evidence\n");
+    equal(
+      readFileSync(path.join(stage, "payload", "bin", "run.sh"), "utf8"),
+      "#!/bin/sh\nexit 0\n",
+    );
     equal(lstatSync(path.join(stage, "payload", "README.md")).mode & 0o777, 0o600);
     equal(lstatSync(path.join(stage, "payload", "bin", "run.sh")).mode & 0o777, 0o700);
     const managedRootNode = (

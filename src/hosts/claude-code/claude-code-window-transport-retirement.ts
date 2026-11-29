@@ -94,16 +94,14 @@ const fail: Fail<ClaudeCodeWindowTransportRetirementErrorReason> = failWith(
   ClaudeCodeWindowTransportRetirementError,
 );
 
+/** 期望 Config 换了窗口传输时，宿主贡献按它退役旧登记，并且不为被退役的窗口另出投影操作。 */
 export interface ClaudeCodeWindowTransportRetirementPlan {
-  /** 期望 Config 换了窗口传输：宿主贡献按它退役旧登记，并且不为被退役的窗口另出投影操作。 */
-  readonly switching: boolean;
   readonly retiredWindowIds: readonly string[];
   readonly operations: readonly WakeflowHostMaintenanceOperationInput[];
   readonly blockerCodes: readonly string[];
 }
 
 const NOT_SWITCHING: Readonly<ClaudeCodeWindowTransportRetirementPlan> = Object.freeze({
-  switching: false,
   retiredWindowIds: Object.freeze([]),
   operations: Object.freeze([]),
   blockerCodes: Object.freeze([]),
@@ -240,7 +238,6 @@ export async function planClaudeCodeWindowTransportRetirement(
   const bindings = await inspectBindings(root, request);
   if (bindings === null) {
     return Object.freeze({
-      switching: true,
       retiredWindowIds: Object.freeze([]),
       operations: Object.freeze([]),
       blockerCodes: Object.freeze([CLAUDE_CODE_WINDOW_TRANSPORT_RETIREMENT_BLOCKER]),
@@ -267,7 +264,6 @@ export async function planClaudeCodeWindowTransportRetirement(
     });
   }
   return Object.freeze({
-    switching: true,
     retiredWindowIds: Object.freeze(operations.map((operation) => operation.targetKey)),
     operations: Object.freeze(operations),
     blockerCodes: Object.freeze([]),

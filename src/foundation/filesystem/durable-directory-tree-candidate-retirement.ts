@@ -59,9 +59,6 @@ export interface DirectoryTreeCandidateRetirementReceipt {
   readonly disposition: "absent" | "retired";
   readonly candidateRootPath: PortableResourcePath;
   readonly plan: Readonly<DirectoryTreeCandidatePlan>;
-  readonly retiredFileCount: number;
-  /** 包含candidate root自身。 */
-  readonly retiredDirectoryCount: number;
 }
 
 export type DurableDirectoryTreeCandidateRetirementErrorReason =
@@ -270,8 +267,7 @@ async function retireFiles(
   plan: Readonly<DirectoryTreeCandidatePlan>,
   files: ReadonlyMap<PortableResourcePath, StableFileSource>,
   signal: AbortSignal | undefined,
-): Promise<number> {
-  let retired = 0;
+): Promise<void> {
   for (const file of [...plan.files].reverse()) {
     const captured = files.get(file.path);
     if (captured === undefined) continue;
@@ -287,9 +283,7 @@ async function retireFiles(
       }
       throw error;
     }
-    retired += 1;
   }
-  return retired;
 }
 
 function mapParentError(error: RootedResourceParentHandleError, afterCommit: boolean): never {
@@ -465,8 +459,7 @@ async function retireDirectories(
   plan: Readonly<DirectoryTreeCandidatePlan>,
   captured: Readonly<CapturedCandidateMembers>,
   signal: AbortSignal | undefined,
-): Promise<number> {
-  let retired = 0;
+): Promise<void> {
   for (const directory of deepestFirst(plan.directories)) {
     const expected = captured.directories.get(directory);
     if (expected === undefined) continue;
@@ -478,7 +471,6 @@ async function retireDirectories(
       plan.directoryMode,
       signal,
     );
-    retired += 1;
   }
   throwIfAborted(signal);
   await removeEmptyDirectoryExactly(
@@ -488,7 +480,6 @@ async function retireDirectories(
     plan.directoryMode,
     signal,
   );
-  return retired + 1;
 }
 
 /** 候选根"已经不在"这个观察落盘：同步它的父目录，前后各核对一次它仍然不在。 */
@@ -523,19 +514,11 @@ async function settleRetirement(
       disposition: "absent",
       candidateRootPath,
       plan,
-      retiredFileCount: 0,
-      retiredDirectoryCount: 0,
     });
   }
   const captured = await captureMembers(root, candidateRootPath, plan, signal);
-  const retiredFileCount = await retireFiles(root, candidateRootPath, plan, captured.files, signal);
-  const retiredDirectoryCount = await retireDirectories(
-    root,
-    candidateRootPath,
-    plan,
-    captured,
-    signal,
-  );
+  await retireFiles(root, candidateRootPath, plan, captured.files, signal);
+  await retireDirectories(root, candidateRootPath, plan, captured, signal);
   if (await candidateExists(root, candidateRootPath)) {
     fail("commit-uncertain", "$candidate");
   }
@@ -543,8 +526,6 @@ async function settleRetirement(
     disposition: "retired",
     candidateRootPath,
     plan,
-    retiredFileCount,
-    retiredDirectoryCount,
   });
 }
 

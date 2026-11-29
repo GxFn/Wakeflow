@@ -430,7 +430,7 @@ test("the publisher's removedRules option inspects an absent root as current and
   const removedRules = claudeCodePortableSettingsRemovedRulesFor({ rootKind: "program" });
   let caught: unknown;
   const absent = await inspectClaudeCodePortableSettings(value.root, { removedRules });
-  equal(absent.directoryStatus, "absent");
+  equal(absent.sourceDigest, null);
   equal(absent.transition.status, "current");
   equal(existsSync(path.join(value.absolutePath, ".claude")), false, "inspection creates nothing");
 

@@ -281,10 +281,10 @@ export async function publishLedgerAuthorityRecord(
   const prepared = preparePublication(record, membersValue, signal);
   if ((await ledgerPublicationResourceNodeOrNull(root, prepared.plan.finalRootRef)) !== null) {
     const loaded = await loadExactPublishedLedgerRecord(root, prepared.plan, signal);
-    return Object.freeze({ wroteAuthority: false, loaded });
+    return Object.freeze({ loaded });
   }
   const candidate = await stageCandidate(root, prepared, signal);
   await publishLedgerRecordStage(root, prepared.plan, candidate, signal);
   const loaded = await loadExactPublishedLedgerRecord(root, prepared.plan, signal);
-  return Object.freeze({ wroteAuthority: true, loaded });
+  return Object.freeze({ loaded });
 }

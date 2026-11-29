@@ -222,17 +222,6 @@ function assertCommitChain(commits: readonly Readonly<DemandEventStreamCommit>[]
   }
 }
 
-function demandFileEventCursorFrom(
-  commit: Readonly<DemandEventStreamCommit> | undefined,
-): Readonly<DemandFileEventStoreCursor> | null {
-  if (commit === undefined) return null;
-  return Object.freeze({
-    commitSequence: commit.commitSequence,
-    streamRevision: commit.lastStreamRevision,
-    lastCommitDigest: computeDemandEventStreamCommitDigest(commit),
-  });
-}
-
 async function readCommitEntries(
   root: RootedDirectory,
   entries: readonly Readonly<StableDirectoryEntry>[],
@@ -317,7 +306,7 @@ export async function readAllDemandFileEventCommits(
   if (!sameDirectoryRead(before, after)) fail("stream-changed", "$commits");
   const commits = Object.freeze(loaded.map((entry) => entry.commit));
   assertCommitChain(commits);
-  return Object.freeze({ commits, cursor: demandFileEventCursorFrom(commits.at(-1)) });
+  return Object.freeze({ commits });
 }
 
 export async function readDemandFileEventCommitsAfter(
@@ -365,12 +354,9 @@ export async function readDemandFileEventCommitsAfter(
     commits.push(commit);
     previous = commit;
   }
-  const finalCursor = demandFileEventCursorFrom(previous);
-  if (finalCursor === null) fail("stream-invalid", "$commits");
   return Object.freeze({
     anchorCommit: anchor,
     commits: Object.freeze(commits),
-    cursor: finalCursor,
   });
 }
 

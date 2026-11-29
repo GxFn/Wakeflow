@@ -43,7 +43,6 @@ export interface WakeflowConfigRootPlacementEntry {
 export interface WakeflowConfigRootPlacementReport {
   readonly workspaceRoot: string;
   readonly roots: readonly Readonly<WakeflowConfigRootPlacementEntry>[];
-  readonly missingRootKeys: readonly string[];
 }
 
 export type WakeflowConfigRootPlacementErrorReason =
@@ -226,8 +225,5 @@ export async function validateWakeflowConfigRootPlacements(
   return Object.freeze({
     workspaceRoot: root.absolutePath,
     roots,
-    missingRootKeys: Object.freeze(
-      roots.filter((entry) => entry.state === "missing").map((entry) => entry.key),
-    ),
   });
 }

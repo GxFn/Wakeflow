@@ -3,7 +3,6 @@ import { type Fail, failWith, ModuleError } from "../../foundation/error/module-
 import { inspectDirectoryTreeCandidate } from "../../foundation/filesystem/directory-tree-candidate-inspection.js";
 import { DurableDirectoryTreeCandidateError } from "../../foundation/filesystem/directory-tree-candidate-plan.js";
 import {
-  type DirectoryTreeCandidateRetirementReceipt,
   DurableDirectoryTreeCandidateRetirementError,
   settleDirectoryTreeCandidateRetirement,
 } from "../../foundation/filesystem/durable-directory-tree-candidate-retirement.js";
@@ -51,14 +50,12 @@ import {
  */
 
 export interface ManagedEvidencePublicationTransactionCompletion {
-  readonly eventDisposition: "committed" | "idempotent" | "existing";
   readonly commit: Readonly<DemandEventStreamCommit>;
   readonly record: Readonly<ManagedEvidencePublicationRecordResult>;
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority>;
 }
 
 export interface ManagedEvidencePublicationStaleRetirement {
-  readonly candidateRetirement: Readonly<DirectoryTreeCandidateRetirementReceipt>;
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority>;
 }
 
@@ -280,7 +277,6 @@ export async function completeManagedEvidencePublicationTransaction(
   demandRoot: RootedDirectory,
   ledgerRoot: RootedDirectory,
   stored: Readonly<StoredManagedEvidencePublicationTransaction>,
-  eventDisposition: ManagedEvidencePublicationTransactionCompletion["eventDisposition"],
   signal: AbortSignal | undefined,
 ): Promise<Readonly<ManagedEvidencePublicationTransactionCompletion>> {
   const transaction = stored.transaction;
@@ -317,7 +313,6 @@ export async function completeManagedEvidencePublicationTransaction(
     signal,
   );
   return Object.freeze({
-    eventDisposition,
     commit,
     record,
     loaded,
@@ -348,9 +343,8 @@ export async function retireStaleManagedEvidencePublicationTransaction(
     fail("recovery-required", "$event");
   }
   const plan = deriveManagedEvidencePublicationRecordTreePlan(stored.transaction);
-  let candidateRetirement: Readonly<DirectoryTreeCandidateRetirementReceipt>;
   try {
-    candidateRetirement = await settleDirectoryTreeCandidateRetirement(
+    await settleDirectoryTreeCandidateRetirement(
       demandRoot,
       plan.candidateRootPath,
       plan.directoryPlan,
@@ -376,7 +370,7 @@ export async function retireStaleManagedEvidencePublicationTransaction(
     ledgerRoot,
     signal,
   );
-  return Object.freeze({ candidateRetirement, loaded });
+  return Object.freeze({ loaded });
 }
 
 /**
@@ -419,17 +413,11 @@ export async function loadCurrentManagedEvidencePublicationTransaction(
     fail("closure", "$demandRoot");
   }
   const plan = deriveManagedEvidencePublicationRecordTreePlan(transaction);
-  let finalRecord: Awaited<ReturnType<typeof inspectDirectoryTreeCandidate>>;
   try {
-    finalRecord = await inspectDirectoryTreeCandidate(
-      demandRoot,
-      plan.destinationRootPath,
-      plan.directoryPlan,
-      {
-        expectedRootNode: inventory.rootNode,
-        ...(signal === undefined ? {} : { signal }),
-      },
-    );
+    await inspectDirectoryTreeCandidate(demandRoot, plan.destinationRootPath, plan.directoryPlan, {
+      expectedRootNode: inventory.rootNode,
+      ...(signal === undefined ? {} : { signal }),
+    });
   } catch (error: unknown) {
     if (error instanceof DurableDirectoryTreeCandidateError) {
       fail("closure", "$final", error);
@@ -437,12 +425,10 @@ export async function loadCurrentManagedEvidencePublicationTransaction(
     throw error;
   }
   return Object.freeze({
-    eventDisposition: "existing" as const,
     commit,
     record: Object.freeze({
       disposition: "current" as const,
       transactionDigest: computeManagedEvidencePublicationTransactionDigest(transaction),
-      finalRecord,
       publication: null,
     }),
     loaded,

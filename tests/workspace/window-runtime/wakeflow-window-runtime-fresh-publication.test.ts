@@ -68,7 +68,6 @@ test("Fresh Window Runtime publishes exact empty identity and unregistered proje
   );
   equal(created.disposition, "created");
   equal(created.createdDirectoryCount, 6);
-  equal(created.createdProjectionCount, 4);
 
   const hostRoot = path.join(value.absolutePath, ".wakeflow-local", "runtime", "hosts", "codex");
   const bindings = path.join(hostRoot, "identity", "window-bindings");
@@ -100,7 +99,6 @@ test("Fresh Window Runtime publishes exact empty identity and unregistered proje
   );
   equal(recovered.disposition, "current");
   equal(recovered.createdDirectoryCount, 0);
-  equal(recovered.createdProjectionCount, 0);
 });
 
 test("Fresh Window Runtime recovery fills missing exact files and rejects foreign identity", async (t) => {
@@ -120,7 +118,9 @@ test("Fresh Window Runtime recovery fills missing exact files and rejects foreig
     codexWorkspaceHostResourceProfile,
     { recoveringFreshPublication: true },
   );
-  equal(recovered.createdProjectionCount, 1);
+  equal(recovered.disposition, "created");
+  equal(recovered.createdDirectoryCount, 0);
+  equal(readdirSync(projections).includes(removed), true);
   equal(readdirSync(projections).length, 4);
 
   const bindingRoot = path.join(hostRoot, "identity", "window-bindings");

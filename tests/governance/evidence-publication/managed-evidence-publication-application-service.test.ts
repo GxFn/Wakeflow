@@ -126,7 +126,7 @@ test("Application按journal、stage、Event、final和健康闭包完成发布",
     const result = await service.apply(prepared.transaction, prepared.transactionDigest);
     const plan = deriveManagedEvidencePublicationRecordTreePlan(prepared.transaction);
     equal(result.disposition, "completed");
-    equal(result.eventDisposition, "committed");
+    equal(result.commit.commitId, COMMIT_ID);
     equal(result.record.disposition, "published");
     equal(
       result.loaded.aggregate.state.managedEvidence?.[0]?.evidenceId,
@@ -166,13 +166,7 @@ test("Recovery从Event前完整stage继续且不受后续Config/source变化影�
       path.join(fixture.publication.fixtureRoot, "wakeflow-ledger"),
     );
     await rejects(
-      completeManagedEvidencePublicationTransaction(
-        demandRoot,
-        ledgerRoot,
-        stored,
-        "existing",
-        undefined,
-      ),
+      completeManagedEvidencePublicationTransaction(demandRoot, ledgerRoot, stored, undefined),
       (error: unknown) =>
         error instanceof ManagedEvidencePublicationTransactionSettlementError &&
         error.reason === "recovery-required",
@@ -193,7 +187,7 @@ test("Recovery从Event前完整stage继续且不受后续Config/source变化影�
     if (recovered.disposition !== "completed") {
       throw new Error("Expected completed recovery.");
     }
-    equal(recovered.eventDisposition, "committed");
+    equal(recovered.commit.commitId, COMMIT_ID);
     equal(recovered.record.disposition, "published");
   } finally {
     if (sourceRoot !== undefined) await sourceRoot.close();
@@ -250,7 +244,7 @@ test("Recovery在Event已提交后不重读source并前向发布final", async ()
     if (recovered.disposition !== "completed") {
       throw new Error("Expected completed recovery.");
     }
-    equal(recovered.eventDisposition, "existing");
+    equal(recovered.commit.commitId, COMMIT_ID);
     equal(recovered.record.disposition, "published");
     equal(recovered.loaded.aggregate.state.managedEvidence?.length, 1);
   } finally {
@@ -298,7 +292,6 @@ test("Recovery在目标Event前CAS过期时退休partial stage与journal", async
     if (recovered.disposition !== "retired-stale") {
       throw new Error("Expected stale retirement.");
     }
-    equal(recovered.candidateRetirement.disposition, "retired");
     equal(recovered.loaded.aggregate.state.lifecycle, "cancelled");
     equal(existsSync(physical(rootPath, plan.candidateRootPath)), false);
     equal(existsSync(physical(rootPath, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF)), false);
@@ -455,7 +448,7 @@ test("final 同步失败：apply 以 recovery-required 失败、final 可见、j
     if (recovered.disposition !== "completed") {
       throw new Error("Expected completed recovery.");
     }
-    equal(recovered.eventDisposition, "existing");
+    equal(recovered.commit.commitId, COMMIT_ID);
     equal(recovered.record.disposition, "current");
     equal(finalParentSyncs > syncsBefore, true, "recovery synchronizes the visible final");
     equal(existsSync(journalPath), false);

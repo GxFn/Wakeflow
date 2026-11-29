@@ -1,7 +1,6 @@
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import type { DeterministicJsonFileResult } from "../../../foundation/filesystem/deterministic-json-file.js";
-import type { PortableResourcePath } from "../../../foundation/filesystem/portable-resource-path.js";
 import type { RequirementClaimState } from "../../ledger/requirement-board.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "../event-sourcing/demand-event-sourcing-root-authority.js";
 import type { DemandEventSourcingPublicationTransaction } from "./demand-event-sourcing-publication-transaction.js";
@@ -22,7 +21,6 @@ export interface DemandEventSourcingPublicationResult {
   readonly publicationAuthority: "current";
   readonly wroteDemandRoot: boolean;
   readonly demandId: DemandEventSourcingPublicationTransaction["demandId"];
-  readonly rootRef: PortableResourcePath;
   readonly claim: Readonly<DemandEventSourcingPublicationClaimResult>;
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority>;
 }

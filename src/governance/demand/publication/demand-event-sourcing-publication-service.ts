@@ -141,7 +141,6 @@ async function applyPublication(
     publicationAuthority: "current" as const,
     wroteDemandRoot,
     demandId: transaction.demandId,
-    rootRef: transaction.finalRootRef,
     claim,
     loaded,
   });
@@ -191,7 +190,6 @@ async function loadIdempotentResult(
     publicationAuthority: "current" as const,
     wroteDemandRoot: false,
     demandId: transaction.demandId,
-    rootRef: transaction.finalRootRef,
     claim,
     loaded: await loadFinalDemandPublication(root, ledgerStore, transaction, signal),
   });

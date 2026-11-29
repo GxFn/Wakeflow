@@ -469,10 +469,6 @@ export class DemandFileEventStore {
       if (candidate.ownerState !== "inactive") fail("candidate-busy", `$candidates/${index}`);
     }
 
-    let committedResidueCount = 0;
-    let durabilitySettledCommitCount = 0;
-    let rolledBackCount = 0;
-    let loserCount = 0;
     for (const [index, { address, entry }] of candidates.entries()) {
       const target = await readDemandFileEventCommitOrNull(
         this.#root,
@@ -497,7 +493,6 @@ export class DemandFileEventStore {
           entry.node.linkCount === 1n
         ) {
           await this.#retireCandidate(entry.resourcePath, entry.node, signal);
-          rolledBackCount += 1;
           continue;
         }
         throw error;
@@ -513,7 +508,6 @@ export class DemandFileEventStore {
           fail("commit-uncertain", `$candidates/${index}`);
         }
         await this.#retireCandidate(entry.resourcePath, entry.node, signal);
-        rolledBackCount += 1;
         continue;
       }
       const sameCommit = sameDemandEventStreamCommit(target.commit, candidate.commit);
@@ -528,20 +522,10 @@ export class DemandFileEventStore {
           target.node,
           signal,
         );
-        durabilitySettledCommitCount += 1;
-        committedResidueCount += 1;
-      } else {
-        loserCount += 1;
       }
       await this.#retireCandidate(entry.resourcePath, entry.node, signal);
     }
-    return Object.freeze({
-      retiredCount: candidates.length,
-      committedResidueCount,
-      durabilitySettledCommitCount,
-      rolledBackCount,
-      loserCount,
-    });
+    return Object.freeze({ retiredCount: candidates.length });
   }
 
   /** 在固定 `commitSequence` 槽位持久追加一条已经通过语义验证的提交记录。 */
@@ -577,7 +561,6 @@ export class DemandFileEventStore {
         disposition: "idempotent",
         commitSequence: commit.commitSequence,
         streamRevision: commit.lastStreamRevision,
-        commitDigest: computeDemandEventStreamCommitDigest(commit),
       });
     }
     const admittedIndex = await this.#admitAppend(preparedValue, commit, signal);
@@ -668,7 +651,6 @@ export class DemandFileEventStore {
         disposition,
         commitSequence: commit.commitSequence,
         streamRevision: commit.lastStreamRevision,
-        commitDigest: computeDemandEventStreamCommitDigest(commit),
       });
     } finally {
       ACTIVE_APPEND_CANDIDATE_TOKENS.delete(ownerToken);

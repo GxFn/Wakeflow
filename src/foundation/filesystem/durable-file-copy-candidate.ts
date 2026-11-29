@@ -46,7 +46,6 @@ export interface DurableFileCopyCandidateOptions {
 
 export interface DurableFileCopyCandidateResult {
   readonly source: Readonly<StableFileSource>;
-  readonly candidate: Readonly<StableFileSource>;
 }
 
 export type DurableFileCopyCandidateErrorReason =
@@ -598,12 +597,6 @@ export async function copyFileToCandidateDurably(
       source: Object.freeze({
         resourcePath: sourceResourcePath,
         node: finalSourceNode,
-        byteCount: expectation.byteCount,
-        digest: expectation.digest,
-      }),
-      candidate: Object.freeze({
-        resourcePath: candidateResourcePath,
-        node: finalPathNode,
         byteCount: expectation.byteCount,
         digest: expectation.digest,
       }),

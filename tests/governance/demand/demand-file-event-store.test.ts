@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
+  statSync,
   truncateSync,
   writeFileSync,
 } from "node:fs";
@@ -128,12 +129,11 @@ test("Demand File Event Store 以固定 commitSequence 槽位执行 no-replace a
 
     const idempotent = await store.append(first);
     equal(idempotent.disposition, "idempotent");
-    equal(idempotent.commitDigest, committed.commitDigest);
+    equal(idempotent.commitSequence, committed.commitSequence);
+    equal(idempotent.streamRevision, committed.streamRevision);
 
     const loaded = await store.readCommits();
     deepEqual(loaded.commits, [first.commit]);
-    equal(loaded.cursor?.commitSequence, 1);
-    equal(loaded.cursor?.streamRevision, 1);
 
     await rejects(
       store.append({ ...first } as typeof first),
@@ -306,10 +306,9 @@ test("Demand File Event Store 只回滚 candidate-only，并结算已经 link �
     });
 
     const rolledBack = await store.recoverAppendCandidates();
-    equal(rolledBack.rolledBackCount, 1);
-    equal(rolledBack.committedResidueCount, 0);
-    equal(rolledBack.durabilitySettledCommitCount, 0);
+    equal(rolledBack.retiredCount, 1);
     equal(existsSync(path.join(fixtureRoot, ...rolledBackRef.split("/"))), false);
+    equal((await store.readCommits()).commits.length, 0);
 
     const committedCandidateRef = demandEventAppendCandidateRef(
       first.commit.commitSequence,
@@ -326,11 +325,10 @@ test("Demand File Event Store 只回滚 candidate-only，并结算已经 link �
     );
 
     const settled = await store.recoverAppendCandidates();
-    equal(settled.committedResidueCount, 1);
-    equal(settled.durabilitySettledCommitCount, 1);
     equal(settled.retiredCount, 1);
     equal((await store.readCommits()).commits.length, 1);
     equal(existsSync(path.join(fixtureRoot, ...committedCandidateRef.split("/"))), false);
+    equal(statSync(path.join(fixtureRoot, ...targetRef.split("/"))).nlink, 1);
   } finally {
     await root.close();
     rmSync(fixtureRoot, { recursive: true, force: true });

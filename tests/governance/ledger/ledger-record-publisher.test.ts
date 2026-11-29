@@ -189,10 +189,8 @@ async function expectResidueRebuilt(
   const members = requirementMembers(documents);
   const target = publication(record, members);
   const clean = await ledgerRoot(t);
-  equal(
-    (await publishLedgerAuthorityRecord(clean.root, record, members, undefined)).wroteAuthority,
-    true,
-  );
+  await publishLedgerAuthorityRecord(clean.root, record, members, undefined);
+  equal(existsSync(physical(clean.rootPath, target.refs.finalRootRef)), true);
 
   const { rootPath, root } = await ledgerRoot(t);
   await damage(root, physical(rootPath, target.refs.stageRef), target);
@@ -201,7 +199,6 @@ async function expectResidueRebuilt(
   const published = await publishLedgerAuthorityRecord(root, record, members, undefined);
   equal(removeTree.mock.callCount(), 1);
   removeTree.mock.restore();
-  equal(published.wroteAuthority, true);
   deepEqual(published.loaded.record, record);
   deepEqual(
     treeEntries(physical(rootPath, target.refs.finalRootRef)),
@@ -217,7 +214,6 @@ test("publishes one requirement tree and idempotently reuses the exact committed
   const { rootPath, root } = await ledgerRoot(t);
   const record = requirementRecord("示例需求");
   const created = await publishLedgerAuthorityRecord(root, record, MEMBERS, undefined);
-  equal(created.wroteAuthority, true);
   deepEqual(created.loaded.record, record);
   equal(created.loaded.recordRef, `requirements/${FIXTURE_REQUIREMENT_ID}/record.json`);
   deepEqual(
@@ -239,9 +235,10 @@ test("publishes one requirement tree and idempotently reuses the exact committed
   );
   equal(readFileSync(path.join(finalPath, "landing.md"), "utf8"), FIXTURE_LANDING_MARKDOWN);
   deepEqual(readdirSync(path.join(rootPath, "transactions")), []);
+  const finalInode = statSync(finalPath).ino;
 
   const reused = await publishLedgerAuthorityRecord(root, record, MEMBERS, undefined);
-  equal(reused.wroteAuthority, false);
+  equal(statSync(finalPath).ino, finalInode);
   equal(reused.loaded.recordDigest, created.loaded.recordDigest);
   deepEqual(
     (await loadLedgerAuthorityRecord(root, record.requirementId, undefined)).record,
@@ -249,24 +246,21 @@ test("publishes one requirement tree and idempotently reuses the exact committed
   );
 
   // 发布之间的互斥不在这一层：调用方持有工作区的账本记录锁（ADR-0033），所以这里一个接一个地发。
-  const results = [
-    await publishLedgerAuthorityRecord(
-      root,
-      requirementRecord("Sequential", OTHER_REQUIREMENT_ID),
-      MEMBERS,
-      undefined,
-    ),
-    await publishLedgerAuthorityRecord(
-      root,
-      requirementRecord("Sequential", OTHER_REQUIREMENT_ID),
-      MEMBERS,
-      undefined,
-    ),
-  ];
-  deepEqual(
-    results.map((result) => result.wroteAuthority),
-    [true, false],
+  const sequentialPath = physical(rootPath, `requirements/${OTHER_REQUIREMENT_ID}`);
+  await publishLedgerAuthorityRecord(
+    root,
+    requirementRecord("Sequential", OTHER_REQUIREMENT_ID),
+    MEMBERS,
+    undefined,
   );
+  const sequentialInode = statSync(sequentialPath).ino;
+  await publishLedgerAuthorityRecord(
+    root,
+    requirementRecord("Sequential", OTHER_REQUIREMENT_ID),
+    MEMBERS,
+    undefined,
+  );
+  equal(statSync(sequentialPath).ino, sequentialInode);
 
   await expectStoreError(
     () =>
@@ -398,7 +392,6 @@ test("an interrupted publication is resumed from its stage by the same request, 
   const stagedInode = statSync(physical(rootPath, `${partial.refs.stageRef}/record.json`)).ino;
   const removeTree = t.mock.method(filesystemMutation, "removeTree");
   const resumed = await publishLedgerAuthorityRecord(root, partial.record, MEMBERS, undefined);
-  equal(resumed.wroteAuthority, true);
   deepEqual(resumed.loaded.record, partial.record);
   equal(removeTree.mock.callCount(), 0);
   equal(statSync(physical(rootPath, `${partial.refs.finalRootRef}/record.json`)).ino, stagedInode);
@@ -417,8 +410,9 @@ test("an interrupted publication is resumed from its stage by the same request, 
     CANDIDATE_OPTIONS,
   );
   await publishDirectoryTreeCandidateDurably(root, candidate, committed.refs.finalRootRef);
+  const committedInode = statSync(physical(rootPath, committed.refs.finalRootRef)).ino;
   const settled = await publishLedgerAuthorityRecord(root, committed.record, MEMBERS, undefined);
-  equal(settled.wroteAuthority, false);
+  equal(statSync(physical(rootPath, committed.refs.finalRootRef)).ino, committedInode);
   deepEqual(settled.loaded.record, committed.record);
   deepEqual(readdirSync(path.join(rootPath, "transactions")), []);
 });
@@ -518,7 +512,8 @@ test("a residue stage that cannot be removed reports recovery-required, and a re
   equal(existsSync(physical(rootPath, refs.finalRootRef)), false);
   vacuous.mock.restore();
 
-  equal((await publish()).wroteAuthority, true);
+  await publish();
+  equal(existsSync(physical(rootPath, refs.finalRootRef)), true);
   deepEqual(readdirSync(path.join(rootPath, "transactions")), []);
 });
 
@@ -535,10 +530,12 @@ test("fails closed on a stage node it did not build, and a stray stage beside a 
   equal(existsSync(physical(rootPath, refs.finalRootRef)), false);
   rmSync(stagePath);
 
-  equal((await publish()).wroteAuthority, true);
+  await publish();
+  const finalInode = statSync(physical(rootPath, refs.finalRootRef)).ino;
   // final 生效之后旁边多出一个同名暂存：它不属于任何进行中的发布，不挡住复用，也不被这里清理。
   await createDirectoryAtomically(root, refs.stageRef, { mode: LEDGER_DURABLE_DIRECTORY_MODE });
-  equal((await publish()).wroteAuthority, false);
+  await publish();
+  equal(statSync(physical(rootPath, refs.finalRootRef)).ino, finalInode);
   equal(existsSync(stagePath), true);
 });
 

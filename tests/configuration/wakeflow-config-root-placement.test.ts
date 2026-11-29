@@ -49,7 +49,6 @@ test("Config root placement records one stable ancestor for missing roots", asyn
 
   equal(report.workspaceRoot, current.root.absolutePath);
   equal(report.roots.length, 6);
-  equal(report.missingRootKeys.length, 6);
   equal(
     report.roots.every((entry) => entry.state === "missing"),
     true,

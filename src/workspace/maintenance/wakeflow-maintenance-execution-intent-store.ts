@@ -13,7 +13,6 @@ import {
 } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   ExactRegularFileUnlinkError,
-  type ExactRegularFileUnlinkReceipt,
   unlinkRegularFileExactly,
 } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import type { FileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
@@ -82,7 +81,6 @@ export interface WakeflowMaintenanceExecutionIntentRetirementReceipt {
   readonly disposition: "retired-intent";
   readonly operationId: WakeflowMaintenanceOperationId;
   readonly intentDigest: Sha256Digest;
-  readonly retirement: Readonly<ExactRegularFileUnlinkReceipt>;
 }
 
 export type WakeflowMaintenanceExecutionIntentStoreErrorReason =
@@ -488,9 +486,8 @@ export async function retireWakeflowMaintenanceExecutionIntent(
   }
   admitOperation(context.operationId, "exact-retire");
   await assertWakeflowMaintenanceIntentIsOnlyTransaction(root, source);
-  let retirement: Readonly<ExactRegularFileUnlinkReceipt>;
   try {
-    retirement = await unlinkRegularFileExactly(root, source.resourcePath, {
+    await unlinkRegularFileExactly(root, source.resourcePath, {
       expectedNode: source.node,
     });
   } catch (error: unknown) {
@@ -512,6 +509,5 @@ export async function retireWakeflowMaintenanceExecutionIntent(
     disposition: "retired-intent",
     operationId: context.operationId,
     intentDigest: source.intentDigest,
-    retirement,
   });
 }

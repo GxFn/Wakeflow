@@ -64,7 +64,6 @@ test("same-parent file rename preserves exact inode, bytes, and mode", async () 
 
     equal(result.kind, "file");
     equal(result.sourceResourcePath, source);
-    equal(result.destinationResourcePath, destination);
     equal(result.node.inodeId, expected.node.inodeId);
     equal(result.node.deviceId, expected.node.deviceId);
     equal(result.node.permissionBits, 0o640);

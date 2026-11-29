@@ -24,6 +24,7 @@ import {
   type LoadedArtifactTreeTransferPlan,
   planLoadedArtifactTreeTransfer,
 } from "../../../src/foundation/artifact/loaded-artifact-tree-transfer-plan.js";
+import { inspectDirectoryTreeCandidate } from "../../../src/foundation/filesystem/directory-tree-candidate-inspection.js";
 import { joinDirectoryTreeCandidatePath } from "../../../src/foundation/filesystem/directory-tree-candidate-plan.js";
 import { createDirectoryAtomically } from "../../../src/foundation/filesystem/durable-directory-materialization.js";
 import { createFileCandidateDurably } from "../../../src/foundation/filesystem/durable-file-candidate.js";
@@ -119,8 +120,12 @@ test("loaded artifact transfer materializes and closes a complete candidate", as
     current.destinationRoot,
     plan,
   );
-  equal(result.sourceIdentity.artifactDigest, plan.artifactDigest);
-  equal(result.candidate.plan.treeDigest, plan.directoryPlan.treeDigest);
+  const closed = await inspectDirectoryTreeCandidate(
+    current.destinationRoot,
+    plan.candidateRootPath,
+    plan.directoryPlan,
+  );
+  equal(closed.plan.treeDigest, plan.directoryPlan.treeDigest);
   deepEqual(result.copiedFiles, ["README.md", "bin/run.mjs", "nested/data.json"]);
   const candidateRoot = path.join(current.destinationPath, plan.candidateRootPath);
   equal(statSync(candidateRoot).mode & 0o777, 0o755);

@@ -7,7 +7,6 @@ import { openWakeflowLedgerRoot } from "../../configuration/wakeflow-workspace-a
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
-import type { DirectoryTreeCandidateRetirementReceipt } from "../../foundation/filesystem/durable-directory-tree-candidate-retirement.js";
 import {
   type PortableResourcePath,
   parsePortableResourcePath,
@@ -93,7 +92,6 @@ export interface ManagedEvidencePublicationCompletionResult {
   readonly disposition: "completed";
   readonly transaction: Readonly<ManagedEvidencePublicationTransaction>;
   readonly transactionDigest: Sha256Digest;
-  readonly eventDisposition: "committed" | "idempotent" | "existing";
   readonly commit: Readonly<DemandEventStreamCommit>;
   readonly record: Readonly<ManagedEvidencePublicationRecordResult>;
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority>;
@@ -103,7 +101,6 @@ export interface ManagedEvidencePublicationRetirementResult {
   readonly disposition: "retired-stale";
   readonly transaction: Readonly<ManagedEvidencePublicationTransaction>;
   readonly transactionDigest: Sha256Digest;
-  readonly candidateRetirement: Readonly<DirectoryTreeCandidateRetirementReceipt>;
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority>;
 }
 
@@ -503,7 +500,7 @@ export class ManagedEvidencePublicationApplicationService {
         await materializeStage(sourceRoot, context.demandRoot, transaction, options.signal);
         if (sourceRoot !== null) await closeSourceRoot(sourceRoot);
         sourceRoot = undefined;
-        const event = await appendManagedEvidencePublicationEvent(
+        await appendManagedEvidencePublicationEvent(
           context.demandRoot,
           transaction,
           options.signal,
@@ -513,7 +510,6 @@ export class ManagedEvidencePublicationApplicationService {
           context.demandRoot,
           context.ledgerRoot,
           stored,
-          event.disposition,
           options.signal,
         );
         result = Object.freeze({
@@ -642,7 +638,6 @@ export class ManagedEvidencePublicationApplicationService {
             roots.demandRoot,
             roots.ledgerRoot,
             stored,
-            "existing",
             options.signal,
           );
           result = Object.freeze({
@@ -687,7 +682,7 @@ export class ManagedEvidencePublicationApplicationService {
             if (sourceRoot !== null) await closeSourceRoot(sourceRoot);
             sourceRoot = undefined;
           }
-          const event = await appendManagedEvidencePublicationEvent(
+          await appendManagedEvidencePublicationEvent(
             roots.demandRoot,
             stored.transaction,
             options.signal,
@@ -697,7 +692,6 @@ export class ManagedEvidencePublicationApplicationService {
             roots.demandRoot,
             roots.ledgerRoot,
             stored,
-            event.disposition,
             options.signal,
           );
           result = Object.freeze({

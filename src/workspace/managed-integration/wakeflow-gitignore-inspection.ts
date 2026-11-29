@@ -40,7 +40,6 @@ import {
   createWakeflowGitignoreBodyAuthority,
   type WakeflowGitignoreBodyAuthority,
   WakeflowGitignoreBodyAuthorityError,
-  type WakeflowGitignoreExactOutsideClassification,
   type WakeflowGitignoreRule,
 } from "./wakeflow-gitignore-body-authority.js";
 import { WAKEFLOW_GITIGNORE_REF } from "../wakeflow-managed-integration-resource-catalog.js";
@@ -85,7 +84,6 @@ export interface WakeflowGitignoreInspection {
   readonly authority: Readonly<WakeflowGitignoreBodyAuthority>;
   readonly source: Readonly<StableFileSource> | null;
   readonly envelope: Readonly<WakeflowManagedTextEnvelopeInspection>;
-  readonly exactOutside: Readonly<WakeflowGitignoreExactOutsideClassification>;
   readonly gitRuleChecks: readonly Readonly<WakeflowGitignoreRuleCheck>[];
   readonly targetGitRuleChecks: readonly Readonly<WakeflowGitignoreRuleCheck>[] | null;
   readonly target: Readonly<WakeflowManagedTextRecompositionResult> | null;
@@ -464,7 +462,6 @@ export async function inspectWakeflowWorkspaceGitignore(
       authority,
       source: read?.facts ?? null,
       envelope,
-      exactOutside,
       gitRuleChecks,
       targetGitRuleChecks: null,
       target: null,
@@ -477,7 +474,6 @@ export async function inspectWakeflowWorkspaceGitignore(
       authority,
       source: read.facts,
       envelope,
-      exactOutside,
       gitRuleChecks,
       targetGitRuleChecks: null,
       target: null,
@@ -497,7 +493,6 @@ export async function inspectWakeflowWorkspaceGitignore(
     authority,
     source: read?.facts ?? null,
     envelope,
-    exactOutside,
     gitRuleChecks,
     targetGitRuleChecks,
     target,

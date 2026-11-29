@@ -207,8 +207,6 @@ export interface RefreshWakeflowWindowRuntimeProjectionsRequest {
 
 export interface WakeflowWindowRuntimeProjectionRefreshReceipt {
   readonly status: "refreshed" | "runtime-missing" | "inventory-unavailable";
-  /** 本轮重新发布（缺失或过期）的投影数。 */
-  readonly published: number;
   /** 读不出而原样保留的投影数：只由 verify 报出。 */
   readonly unsafe: number;
 }
@@ -316,14 +314,13 @@ export async function refreshWakeflowWindowRuntimeProjections(
     () =>
       withCurrentProjectionEntries(rootValue, loadInputs, request.signal, async (expected) => {
         if (expected.kind !== "entries") {
-          return Object.freeze({ status: expected.kind, published: 0, unsafe: 0 });
+          return Object.freeze({ status: expected.kind, unsafe: 0 });
         }
         const inspected = await inspectWakeflowWindowRuntimeProjectionEntries(
           rootValue,
           expected.entries,
           request.signal,
         );
-        let published = 0;
         let unsafe = 0;
         for (const item of inspected) {
           if (item.status === "current") continue;
@@ -336,9 +333,8 @@ export async function refreshWakeflowWindowRuntimeProjections(
             item.entry.target,
             request.signal,
           );
-          published += 1;
         }
-        return Object.freeze({ status: "refreshed" as const, published, unsafe });
+        return Object.freeze({ status: "refreshed" as const, unsafe });
       }),
     request.signal === undefined ? {} : { signal: request.signal },
   );

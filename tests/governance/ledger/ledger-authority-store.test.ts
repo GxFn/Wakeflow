@@ -128,7 +128,6 @@ test("Ledger publishes one requirement package tree and idempotently reuses it",
 
     const record = requirementRecord(REQUIREMENT_ID, "示例需求");
     const created = await store.publish(record, MEMBERS);
-    equal(created.wroteAuthority, true);
     equal(created.loaded.family, "requirement");
     equal(created.loaded.record.requirementId, REQUIREMENT_ID);
     equal(created.loaded.recordRef, `requirements/${REQUIREMENT_ID}/record.json`);
@@ -145,9 +144,10 @@ test("Ledger publishes one requirement package tree and idempotently reuses it",
       0o644,
     );
     equal(readdirSync(path.join(rootPath, "transactions")).length, 0);
+    const createdInode = statSync(path.join(rootPath, "requirements", REQUIREMENT_ID)).ino;
 
     const reused = await store.publish(record, MEMBERS);
-    equal(reused.wroteAuthority, false);
+    equal(statSync(path.join(rootPath, "requirements", REQUIREMENT_ID)).ino, createdInode);
     equal(reused.loaded.recordDigest, created.loaded.recordDigest);
     const loaded = await store.loadRequirement(REQUIREMENT_ID);
     deepEqual(loaded.record, record);
@@ -243,8 +243,8 @@ test("a complete stage left by a dead writer is published by the same publish ca
 
     // 没有日志：同一个发布请求再发一次就是恢复（ADR-0031，5a 的 A 行）。
     const resumed = await store.publish(record, MEMBERS);
-    equal(resumed.wroteAuthority, true);
     equal(resumed.loaded.recordDigest.length, 71);
+    equal(existsSync(path.join(rootPath, ...publication.refs.finalRootRef.split("/"))), true);
     equal(existsSync(path.join(rootPath, ...publication.refs.stageRef.split("/"))), false);
     equal(readdirSync(path.join(rootPath, "transactions")).length, 0);
   } finally {
@@ -271,8 +271,7 @@ test("an incomplete stage is filled by the publish retry, which writes only the 
       path.join(rootPath, ...publication.refs.stageRef.split("/"), "record.json"),
     ).ino;
 
-    const resumed = await store.publish(record, MEMBERS);
-    equal(resumed.wroteAuthority, true);
+    await store.publish(record, MEMBERS);
     equal(existsSync(path.join(rootPath, ...publication.refs.stageRef.split("/"))), false);
     equal(readdirSync(path.join(rootPath, "transactions")).length, 0);
     // 已经写好的那个成员原样随目录改名过去，没有被重写。
@@ -319,8 +318,8 @@ test("one record's pending stage does not block unrelated reads or publications"
     deepEqual((await store.loadRequirement(REQUIREMENT_ID)).record, first);
 
     const third = requirementRecord(THIRD_REQUIREMENT_ID, "Independent record");
-    const published = await store.publish(third, MEMBERS);
-    equal(published.wroteAuthority, true);
+    await store.publish(third, MEMBERS);
+    equal(existsSync(path.join(rootPath, "requirements", THIRD_REQUIREMENT_ID)), true);
     deepEqual((await store.loadRequirement(REQUIREMENT_ID)).record, first);
     equal(existsSync(path.join(rootPath, ...unrelatedStage.split("/"))), true);
     equal(readdirSync(path.join(rootPath, "transactions")).length, 2);
@@ -342,9 +341,11 @@ test("a final that was already published is reused by the same publish call", as
       CANDIDATE_OPTIONS,
     );
     await publishDirectoryTreeCandidateDurably(root, candidate, publication.refs.finalRootRef);
+    const finalPath = path.join(rootPath, ...publication.refs.finalRootRef.split("/"));
+    const finalInode = statSync(finalPath).ino;
 
     const reused = await store.publish(record, MEMBERS);
-    equal(reused.wroteAuthority, false);
+    equal(statSync(finalPath).ino, finalInode);
     equal(reused.loaded.record.requirementId, REQUIREMENT_ID);
     equal(readdirSync(path.join(rootPath, "transactions")).length, 0);
   } finally {

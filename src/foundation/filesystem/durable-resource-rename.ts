@@ -40,7 +40,6 @@ type DurableRenamedResourceKind = "file" | "directory";
 /** 成功结果描述已经完成父目录同步的目标节点。 */
 interface DurableResourceRenameResult {
   readonly sourceResourcePath: PortableResourcePath;
-  readonly destinationResourcePath: PortableResourcePath;
   readonly kind: DurableRenamedResourceKind;
   readonly node: Readonly<FileNodeSnapshot>;
 }
@@ -289,7 +288,6 @@ export async function renameResourceDurably(
     }
     result = Object.freeze({
       sourceResourcePath: sourcePath,
-      destinationResourcePath: destinationPath,
       kind: source.kind,
       node: finalNode,
     });

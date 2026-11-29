@@ -100,14 +100,13 @@ test("durable file copy streams exact bytes across rooted directories", async (t
   );
 
   equal(result.source.resourcePath, sourceRef);
-  equal(result.candidate.resourcePath, candidateRef);
-  equal(result.source.digest, result.candidate.digest);
-  equal(result.candidate.byteCount, bytes.byteLength);
-  equal(result.candidate.node.permissionBits, 0o755);
-  equal(result.candidate.node.linkCount, 1n);
+  equal(result.source.digest, computeSha256Digest(bytes));
+  const candidate = statSync(path.join(current.destinationPath, candidateRef), { bigint: true });
+  equal(candidate.size, BigInt(bytes.byteLength));
+  equal(Number(candidate.mode & 0o777n), 0o755);
+  equal(candidate.nlink, 1n);
   equal(
-    result.source.node.inodeId === result.candidate.node.inodeId &&
-      result.source.node.deviceId === result.candidate.node.deviceId,
+    result.source.node.inodeId === candidate.ino && result.source.node.deviceId === candidate.dev,
     false,
   );
   deepEqual(readFileSync(path.join(current.destinationPath, candidateRef)), bytes);
@@ -130,7 +129,7 @@ test("durable file copy accepts an empty source without allocating full content"
     { byteCount: parseByteCount(0), digest: computeSha256Digest(bytes) },
     { maximumBytes: parseByteCount(0), mode: 0o600 },
   );
-  equal(result.candidate.byteCount, 0);
+  equal(result.source.byteCount, 0);
   equal(statSync(path.join(current.destinationPath, candidateRef)).size, 0);
 });
 

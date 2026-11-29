@@ -4,6 +4,7 @@ import {
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -53,7 +54,6 @@ test("atomic stage recovery 回滚 inactive single-link partial stage", async ()
 
     const receipt = await recoverDurableAtomicFileStagesForTargets(root, [targetRef]);
     equal(receipt.retiredStageCount, 1);
-    equal(receipt.settledTargetCount, 0);
     equal(receipt.activeStageCount, 0);
     equal(receipt.unknownStageCount, 0);
     equal(existsSync(path.join(rootPath, ...stageRef.split("/"))), false);
@@ -94,9 +94,9 @@ test("atomic stage recovery 前向结算 exact two-link create publication", asy
 
     const receipt = await recoverDurableAtomicFileStagesForTargets(root, [targetRef]);
     equal(receipt.retiredStageCount, 1);
-    equal(receipt.settledTargetCount, 1);
     equal(existsSync(path.join(rootPath, ...stageRef.split("/"))), false);
     equal(statSync(path.join(rootPath, ...targetRef.split("/"))).nlink, 1);
+    equal(readFileSync(path.join(rootPath, ...targetRef.split("/")), "utf8"), "complete-payload");
   } finally {
     if (!released) releaseDurableAtomicFileStageAddress(address);
     await root.close();

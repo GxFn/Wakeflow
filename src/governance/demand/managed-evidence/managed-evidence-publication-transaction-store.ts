@@ -8,7 +8,6 @@ import { createFileAtomically } from "../../../foundation/filesystem/durable-ato
 import { DurableAtomicFileWriteError } from "../../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import {
   ExactRegularFileUnlinkError,
-  type ExactRegularFileUnlinkReceipt,
   unlinkRegularFileExactly,
 } from "../../../foundation/filesystem/exact-regular-file-unlink.js";
 import {
@@ -57,7 +56,6 @@ export interface StoredManagedEvidencePublicationTransaction {
 
 export interface ManagedEvidencePublicationTransactionRetirementReceipt {
   readonly transactionDigest: Sha256Digest;
-  readonly retirement: Readonly<ExactRegularFileUnlinkReceipt>;
 }
 
 export interface ManagedEvidencePublicationTransactionStoreOptions {
@@ -259,9 +257,9 @@ async function unlinkJournalExactly(
   root: RootedDirectory,
   expectedNode: Readonly<FileNodeSnapshot>,
   signal: AbortSignal | undefined,
-): Promise<Readonly<ExactRegularFileUnlinkReceipt>> {
+): Promise<void> {
   try {
-    return await unlinkRegularFileExactly(root, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF, {
+    await unlinkRegularFileExactly(root, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF, {
       expectedNode,
       ...(signal === undefined ? {} : { signal }),
     });
@@ -292,10 +290,7 @@ export async function retireManagedEvidencePublicationTransactionJournal(
   ) {
     fail("conflict", "$transaction");
   }
-  const retirement = await unlinkJournalExactly(root, current.source.node, options.signal);
+  await unlinkJournalExactly(root, current.source.node, options.signal);
   ISSUED_STORED_TRANSACTIONS.delete(storedValue);
-  return Object.freeze({
-    transactionDigest: storedValue.transactionDigest,
-    retirement,
-  });
+  return Object.freeze({ transactionDigest: storedValue.transactionDigest });
 }

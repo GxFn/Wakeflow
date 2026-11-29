@@ -47,7 +47,6 @@ export interface DurableRegularFileLinkOptions {
 /** 成功结果描述目标父目录已经同步的精确链接对（源内容由调用方在链接前同步）。 */
 interface DurableRegularFileLinkResult {
   readonly sourceResourcePath: PortableResourcePath;
-  readonly destinationResourcePath: PortableResourcePath;
   readonly sourceNode: Readonly<FileNodeSnapshot>;
   readonly destinationNode: Readonly<FileNodeSnapshot>;
 }
@@ -271,7 +270,6 @@ export async function linkRegularFileWithoutReplacement(
     }
     result = Object.freeze({
       sourceResourcePath: sourcePath,
-      destinationResourcePath: destinationPath,
       sourceNode: final.sourceNode,
       destinationNode: final.destinationNode,
     });

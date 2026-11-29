@@ -1,0 +1,1401 @@
+import { parseDemandEventStreamRevision } from "../../../../src/contracts/identity/demand-event-stream-position.js";
+import {
+  parseWakeflowDurableIdOfKind,
+  type WakeflowDurableId,
+  type WakeflowDurableIdKind,
+} from "../../../../src/contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowWindowHostBindingId } from "../../../../src/contracts/identity/wakeflow-window-host-binding-id.js";
+import { computeCanonicalJsonSha256Digest } from "../../../../src/foundation/crypto/canonical-json-sha256.js";
+import { parseSha256Digest, type Sha256Digest } from "../../../../src/foundation/crypto/sha256.js";
+import { parsePortableResourcePath } from "../../../../src/foundation/filesystem/portable-resource-path.js";
+import { parseUtcInstant, type UtcInstant } from "../../../../src/foundation/time/utc-instant.js";
+import {
+  computeDeliveryPromptDigest,
+  createDeliveryEnvelope,
+  type DeliveryEnvelope,
+  deliveryTaskPackageRef,
+  type TargetDeliveryProductDefectRemediationContext,
+  type TargetDeliveryReworkContext,
+} from "../../../../src/governance/delivery/delivery-envelope.js";
+import {
+  createDeliveryOutcome,
+  type DeliveryOutcome,
+} from "../../../../src/governance/delivery/delivery-outcome.js";
+import { createDeliveryRearm } from "../../../../src/governance/delivery/delivery-rearm.js";
+import {
+  createWorkClaim,
+  type WorkClaim,
+} from "../../../../src/governance/delivery/work-claims.js";
+import type { DemandEventSourcingAggregate } from "../../../../src/governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
+import type { DemandEventSourcingCommand } from "../../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import type { DemandAggregateState } from "../../../../src/governance/demand/model/demand-aggregate-state-model.js";
+import { decideTargetResultReviewInDemandAggregateState } from "../../../../src/governance/demand/model/demand-aggregate-state-review.js";
+import { computeDemandAggregateStateDigest } from "../../../../src/governance/demand/model/demand-aggregate-state-wire.js";
+import {
+  computeDemandAuthorityDigest,
+  createDemandAuthority,
+  type DemandAuthority,
+  type DemandTestingMode,
+  parseDemandAuthority,
+} from "../../../../src/governance/demand/model/demand-authority.js";
+import { createDemandIdentity } from "../../../../src/governance/demand/model/demand-identity.js";
+import { createManagedEvidenceManifest } from "../../../../src/governance/evidence/managed-evidence-manifest.js";
+import { parseLedgerAuthorityMemberReference } from "../../../../src/governance/ledger/ledger-authority-reader.js";
+import { parseRequirementLineageReference } from "../../../../src/governance/ledger/requirement-lineage.js";
+import { createDemandCompletion } from "../../../../src/governance/lifecycle/demand-completion.js";
+import { createImplementationTargetResult } from "../../../../src/governance/result/implementation-target-result.js";
+import { createImplementationTargetResultReport } from "../../../../src/governance/result/implementation-target-result-report.js";
+import type {
+  TargetResult,
+  TargetResultDeliveryBinding,
+} from "../../../../src/governance/result/target-result.js";
+import {
+  computeTargetResultCallbackPromptDigest,
+  deriveTargetResultCallbackId,
+  type TargetResultCallbackRecord,
+} from "../../../../src/governance/result/target-result-callback.js";
+import { unobservedTargetSessionPrompts } from "../../../../src/governance/result/target-session-prompts.js";
+import { createTestTargetResult } from "../../../../src/governance/result/test-target-result.js";
+import { createTestTargetResultReport } from "../../../../src/governance/result/test-target-result-report.js";
+import {
+  type CreateControllerImplementationReviewDecisionInput,
+  createControllerImplementationReviewDecision,
+} from "../../../../src/governance/review/controller-implementation-review-decision.js";
+import { createControllerProductDefectRemediationAuthorization } from "../../../../src/governance/review/controller-product-defect-remediation-authorization.js";
+import {
+  type CreateControllerTestReviewDecisionInput,
+  createControllerTestReviewDecision,
+} from "../../../../src/governance/review/controller-test-review-decision.js";
+import { createTargetDeliveryProductDefectRemediationContext } from "../../../../src/governance/review/target-delivery-product-defect-remediation-context.js";
+import { createTargetDeliveryReworkContext } from "../../../../src/governance/review/target-delivery-rework-context.js";
+import {
+  computeTaskPackageDigest,
+  createTaskPackage,
+  type ImplementationTaskPackage,
+  type TaskPackage,
+  type TestImplementationBaseline,
+  type TestTaskLineage,
+  type TestTaskPackage,
+} from "../../../../src/governance/tasking/task-package.js";
+import {
+  createInitialTestExecutionAttempt,
+  type TestExecutionAttempt,
+} from "../../../../src/governance/testing/test-execution-attempt.js";
+import {
+  admitImplementationReportContent,
+  admitTestReportContent,
+} from "../../result/target-result-report-content.fixture.js";
+
+/**
+ * 字节钉子的夹具（open-items L27，主题 D 批 7 的 C0）：两段确定的 Demand 历程，每一步是一条带类型的命令。
+ *
+ * 历程只用批 7 不改签名的东西搭起来：领域构造器、领域解析器、品牌解析器；回调记录、重发、证据解析收据、
+ * 越级观察与生命周期数据是按领域键序写下的带类型字面量。夹具不调用命令解析器、事件解析器与回调编解码的解析
+ * 函数（它们在批 7 里消失或换签名），所以钉子文件在 C1、C2 里不需要改。
+ *
+ * 命令依赖演进中的状态（评审决定绑定状态摘要，完成绑定流的尾部），所以历程是一个过程：调用方给出"应用一条
+ * 命令、返回新聚合"的函数，纯管线与落盘管线各给一个，走的是同一批命令。
+ */
+
+export type ApplyPinCommand = (
+  label: string,
+  command: Readonly<DemandEventSourcingCommand>,
+) => Promise<Readonly<DemandEventSourcingAggregate>>;
+
+export interface DemandEventSourcingPinJourney {
+  readonly name: string;
+  readonly run: (apply: ApplyPinCommand) => Promise<void>;
+}
+
+function uuid(value: number): string {
+  return `${value.toString(16).padStart(8, "0")}-1111-4111-8111-111111111111`;
+}
+
+function id<Kind extends WakeflowDurableIdKind>(
+  kind: Kind,
+  value: number,
+): WakeflowDurableId<Kind> {
+  return parseWakeflowDurableIdOfKind(`${kind}_${uuid(value)}`, kind);
+}
+
+function digest(character: string): Sha256Digest {
+  return parseSha256Digest(`sha256:${character.repeat(64)}`);
+}
+
+/** 历程里的时刻：同一天 08:00 起的第几分钟。 */
+function at(minute: number): UtcInstant {
+  const hour = String(8 + Math.floor(minute / 60)).padStart(2, "0");
+  return parseUtcInstant(`2026-11-29T${hour}:${String(minute % 60).padStart(2, "0")}:00.000Z`);
+}
+
+/** 第几条提交的标识：两条管线用同一个，落盘的字节才比得上。 */
+export function pinCommitId(ordinal: number): WakeflowDurableId<"demand-event-commit"> {
+  return id("demand-event-commit", 0x1000 + ordinal);
+}
+
+/**
+ * 提交自己的两个可选成员（客户端幂等绑定、写者戳）：偶数序号的提交带幂等绑定，三的倍数带写者戳，所以四种
+ * 组合都出现。它们不进命令摘要与事件数据，只进提交记录的字节。
+ */
+export function pinCommitOptions(
+  journey: string,
+  ordinal: number,
+): Readonly<{
+  readonly idempotency?: Readonly<{ readonly key: string; readonly requestDigest: Sha256Digest }>;
+  readonly writer?: Readonly<{ readonly version: string; readonly manifestDigest: Sha256Digest }>;
+}> {
+  return {
+    ...(ordinal % 2 === 0
+      ? { idempotency: { key: `pin:${journey}:${ordinal}`, requestDigest: digest("2") } }
+      : {}),
+    ...(ordinal % 3 === 0 ? { writer: { version: "1.4.5", manifestDigest: digest("3") } } : {}),
+  };
+}
+
+const PROGRAM_ID = id("program", 1);
+const DEMAND_ID = id("demand", 2);
+const REQUIREMENT_ID = id("requirement", 3);
+const REPOSITORY_ID = id("repository", 4);
+const PRODUCT_WINDOW_ID = id("window", 5);
+const TEST_WINDOW_ID = id("window", 6);
+const CONTROLLER_WINDOW_ID = id("window", 7);
+const BINDING_ID = parseWakeflowWindowHostBindingId(`window_binding_${uuid(8)}`);
+const BINDING_DIGEST = digest("9");
+const CONFIG_DIGEST = digest("f");
+const IDENTITY_DIGEST = digest("1");
+const RECORD_DIGEST = digest("b");
+const REQUIREMENT_ROOT = `requirements/${REQUIREMENT_ID}`;
+const EVIDENCE_ID = id("evidence", 0x50);
+const EVIDENCE_REF = Object.freeze({
+  ref: `artifacts/managed-evidence/${EVIDENCE_ID}/payload/content`,
+  digest: digest("b"),
+});
+
+function authorityMember(memberPath: string, role: string, character: string) {
+  return parseLedgerAuthorityMemberReference({
+    artifactKind: "wakeflow-ledger-authority-member-reference",
+    schemaVersion: 1,
+    family: "requirement",
+    recordId: REQUIREMENT_ID,
+    recordRef: `${REQUIREMENT_ROOT}/record.json`,
+    recordDigest: RECORD_DIGEST,
+    memberPath,
+    memberRef: `${REQUIREMENT_ROOT}/${memberPath}`,
+    memberDigest: digest(character),
+    role,
+    mediaType: "text/markdown",
+  });
+}
+
+const REQUIREMENT_MEMBER = authorityMember("requirement.md", "requirement", "c");
+const LANDING_MEMBER = authorityMember("landing.md", "landing", "d");
+
+/** 完成命令要一份与状态里的权威摘要对得上的 Authority：发布命令用的就是它的摘要。 */
+function authorityFor(mode: DemandTestingMode): Readonly<DemandAuthority> {
+  return parseDemandAuthority({
+    artifactKind: "wakeflow-demand-authority",
+    schemaVersion: 1,
+    demandId: DEMAND_ID,
+    identityDigest: IDENTITY_DIGEST,
+    authorityRefs: [LANDING_MEMBER, REQUIREMENT_MEMBER],
+    testingDecision: {
+      mode,
+      summary: "在已确认的真实环境里验证。",
+      environmentMemberRef: null,
+    },
+  });
+}
+
+function implementationPackage(
+  value: number,
+  authorityDigest: Sha256Digest,
+): Readonly<ImplementationTaskPackage> {
+  const taskPackage = createTaskPackage(
+    {
+      programId: PROGRAM_ID,
+      configDigest: CONFIG_DIGEST,
+      demandId: DEMAND_ID,
+      demandAuthorityDigest: authorityDigest,
+      taskPackageId: id("task-package", value),
+      targetTaskId: id("target-task", value),
+      assignment: { repositoryId: REPOSITORY_ID, windowId: PRODUCT_WINDOW_ID },
+      workType: "implementation",
+      objective: "实现确认后的切片",
+      confirmedContext: ["Demand 已发布"],
+      selectedAuthorityRefs: [REQUIREMENT_MEMBER],
+      boundaries: {
+        inScope: ["最小合同"],
+        outOfScope: ["投递传输"],
+        forbidden: ["直接发送"],
+      },
+      completionExpectations: ["合同可确定性渲染"],
+      commitExpectation: "leave-uncommitted",
+      acceptanceAnchors: [
+        {
+          anchorId: "anchor-1",
+          claim: "合同有唯一表示",
+          probe: "渲染后回读",
+          expected: "值与摘要不变",
+          requirementRef: {
+            recordDigest: RECORD_DIGEST,
+            sectionAnchor: "acceptance-criteria",
+            itemId: "ac-1",
+          },
+        },
+      ],
+      lineage: null,
+      planReview: { reviewer: "controller" },
+      sectionAnchors: [],
+    },
+    { clock: () => at(value) },
+  );
+  if (taskPackage.workType !== "implementation")
+    throw new Error("Expected an implementation package.");
+  return taskPackage;
+}
+
+/** 已接受的实现目标在状态里的那一行，就是 test 任务包的实现基线。 */
+function acceptedBaselineOf(
+  state: Readonly<DemandAggregateState>,
+  targetTaskId: WakeflowDurableId<"target-task">,
+): Readonly<TestImplementationBaseline> {
+  const target = state.targetTasks.find((entry) => entry.targetTaskId === targetTaskId);
+  if (target === undefined || target.workType === "test" || target.phase !== "accepted") {
+    throw new Error("Expected an accepted implementation target.");
+  }
+  return {
+    targetTaskId: target.targetTaskId,
+    taskPackageId: target.taskPackageId,
+    taskPackageDigest: target.taskPackageDigest,
+    repositoryId: target.repositoryId,
+    windowId: target.windowId,
+    targetResultId: target.currentDelivery.targetResult.targetResultId,
+    resultDigest: target.currentDelivery.targetResult.resultDigest,
+    targetReviewDecisionId: target.currentDelivery.reviewDecision.targetReviewDecisionId,
+    decisionDigest: target.currentDelivery.reviewDecision.decisionDigest,
+  };
+}
+
+function testPackage(
+  value: number,
+  authorityDigest: Sha256Digest,
+  baseline: Readonly<TestImplementationBaseline>,
+  lineage: TestTaskLineage,
+): Readonly<TestTaskPackage> {
+  const taskPackage = createTaskPackage(
+    {
+      programId: PROGRAM_ID,
+      configDigest: CONFIG_DIGEST,
+      demandId: DEMAND_ID,
+      demandAuthorityDigest: authorityDigest,
+      taskPackageId: id("task-package", value),
+      targetTaskId: id("target-task", value),
+      assignment: { windowId: TEST_WINDOW_ID },
+      workType: "test",
+      objective: "在已确认真实环境中验证已接受实现",
+      confirmedContext: ["全部实现目标已被接受"],
+      selectedAuthorityRefs: [REQUIREMENT_MEMBER],
+      boundaries: {
+        inScope: ["执行批准步骤"],
+        outOfScope: ["修改产品代码"],
+        forbidden: ["创建未批准环境"],
+      },
+      completionExpectations: ["每一步都返回可复核证据"],
+      acceptanceAnchors: [],
+      testContract: {
+        question: "已接受实现能否保持目标行为？",
+        objectBoundary: "仅观察当前 Demand 涉及的入口",
+        steps: [
+          {
+            stepId: "ts-1",
+            given: "已确认的真实环境",
+            when: "执行冷启动",
+            // biome-ignore lint/suspicious/noThenProperty: Given/When/Then 合同步骤字段（§13.85 D1）
+            then: "入口按需求响应",
+            requirementRef: {
+              recordDigest: RECORD_DIGEST,
+              sectionAnchor: "acceptance-criteria",
+              itemId: "ac-1",
+            },
+          },
+        ],
+        environment: LANDING_MEMBER,
+        allowedSkills: [],
+        setupPolicy: "reuse-existing",
+        maxAttempts: 2,
+        stopConditions: ["环境与冻结权威不一致时立即停止"],
+      },
+      implementationBaselines: [baseline],
+      lineage,
+    },
+    { clock: () => at(value) },
+  );
+  if (taskPackage.workType !== "test") throw new Error("Expected a test package.");
+  return taskPackage;
+}
+
+function claimFor(
+  taskPackage: Readonly<TaskPackage>,
+  delivery: number,
+  claim: number,
+  generation: number,
+  minute: number,
+): Readonly<WorkClaim> {
+  return createWorkClaim({
+    claimId: id("work-claim", claim),
+    hostId: "codex",
+    windowId: taskPackage.assignment.windowId,
+    bindingId: BINDING_ID,
+    holder: {
+      demandId: DEMAND_ID,
+      targetTaskId: taskPackage.targetTaskId,
+      deliveryId: id("target-delivery", delivery),
+      generation,
+    },
+    claimedAt: at(minute),
+  });
+}
+
+function envelopeBase(
+  taskPackage: Readonly<TaskPackage>,
+  claim: Readonly<WorkClaim>,
+  expectedStreamRevision: number,
+  minute: number,
+) {
+  const portablePrompt = `# Wakeflow delivery\n\nGoal: ${taskPackage.objective}\n\nReturn: wakeflow_import_target_result.`;
+  return {
+    deliveryId: claim.holder.deliveryId,
+    programId: taskPackage.programId,
+    configDigest: taskPackage.configDigest,
+    demandId: taskPackage.demandId,
+    target: {
+      targetTaskId: taskPackage.targetTaskId,
+      taskPackageId: taskPackage.taskPackageId,
+      taskPackageRef: deliveryTaskPackageRef(taskPackage.demandId, taskPackage.taskPackageId),
+      taskPackageDigest: computeTaskPackageDigest(taskPackage),
+    },
+    route: {
+      hostId: "codex" as const,
+      windowId: taskPackage.assignment.windowId,
+      bindingId: BINDING_ID,
+      bindingDigest: BINDING_DIGEST,
+    },
+    language: "zh-Hans" as const,
+    portablePrompt,
+    promptDigest: computeDeliveryPromptDigest(portablePrompt),
+    fence: {
+      claimId: claim.claimId,
+      claimDigest: claim.claimDigest,
+      expectedStreamRevision,
+    },
+    preparedAt: at(minute),
+  };
+}
+
+function implementationEnvelope(
+  taskPackage: Readonly<ImplementationTaskPackage>,
+  claim: Readonly<WorkClaim>,
+  expectedStreamRevision: number,
+  minute: number,
+  context: Readonly<{
+    readonly rework?: Readonly<TargetDeliveryReworkContext>;
+    readonly productDefectRemediation?: Readonly<TargetDeliveryProductDefectRemediationContext>;
+  }> = {},
+): Readonly<DeliveryEnvelope> {
+  return createDeliveryEnvelope({
+    ...envelopeBase(taskPackage, claim, expectedStreamRevision, minute),
+    workType: "implementation",
+    ...context,
+  });
+}
+
+function testEnvelope(
+  taskPackage: Readonly<TestTaskPackage>,
+  claim: Readonly<WorkClaim>,
+  expectedStreamRevision: number,
+  minute: number,
+  attempt: Readonly<TestExecutionAttempt>,
+): Readonly<DeliveryEnvelope> {
+  return createDeliveryEnvelope({
+    ...envelopeBase(taskPackage, claim, expectedStreamRevision, minute),
+    workType: "test",
+    attempt,
+  });
+}
+
+function outcomeFor(
+  envelope: Readonly<DeliveryEnvelope>,
+  claim: Readonly<WorkClaim>,
+  minute: number,
+  disposition: "accepted" | "rejected-before-send" = "accepted",
+): Readonly<DeliveryOutcome> {
+  const rejected = disposition === "rejected-before-send";
+  return createDeliveryOutcome({
+    deliveryId: envelope.deliveryId,
+    generation: claim.holder.generation,
+    fence: { claimId: claim.claimId, claimDigest: claim.claimDigest },
+    disposition,
+    attempt: {
+      status: rejected ? "failed-before-send" : "sent",
+      evidenceDigest: rejected ? null : digest("a"),
+    },
+    readback: {
+      status: rejected ? "unavailable" : "pending",
+      evidenceDigest: rejected ? null : digest("d"),
+    },
+    evidence: {
+      kind: rejected ? "agent-declaration" : "hook-record",
+      hookRecordId: rejected ? null : "hook-record-fixture-1",
+      rationale: null,
+    },
+    observedAt: at(minute),
+  });
+}
+
+function deliveryBindingOf(
+  outcome: Readonly<DeliveryOutcome>,
+): Readonly<TargetResultDeliveryBinding> {
+  if (outcome.disposition === "rejected-before-send") {
+    throw new Error("A rejected outcome cannot bind a TargetResult.");
+  }
+  return {
+    generation: outcome.generation,
+    fence: { claimId: outcome.fence.claimId, claimDigest: outcome.fence.claimDigest },
+    outcomeDigest: outcome.outcomeDigest,
+    disposition: outcome.disposition,
+    readbackStatus: outcome.readback.status,
+    observedAt: outcome.observedAt,
+  };
+}
+
+function implementationResult(
+  taskPackage: Readonly<ImplementationTaskPackage>,
+  envelope: Readonly<DeliveryEnvelope>,
+  outcome: Readonly<DeliveryOutcome>,
+  minute: number,
+) {
+  const report = createImplementationTargetResultReport(
+    admitImplementationReportContent({
+      outcome: "completed",
+      summary: "实现已完成，聚焦验证通过。",
+      repositoryChange: {
+        repositoryId: taskPackage.assignment.repositoryId,
+        disposition: "left-uncommitted",
+        branch: null,
+        commits: [],
+      },
+      evidenceLocators: [{ kind: "test-output", ...EVIDENCE_REF }],
+      verification: ["node --test：通过"],
+      risks: [],
+      anchorEvidence: taskPackage.acceptanceAnchors.map((anchor) => ({
+        anchorId: anchor.anchorId,
+        evidenceRefs: [EVIDENCE_REF],
+      })),
+      anchorResults: taskPackage.acceptanceAnchors.map((anchor) => ({
+        anchorId: anchor.anchorId,
+        status: "passed",
+        observed: "聚焦验证输出与该锚点的要求一致。",
+      })),
+      outsideInstructions: [],
+    }),
+    { clock: () => at(minute) },
+  );
+  return createImplementationTargetResult({
+    taskPackage,
+    envelope,
+    delivery: deliveryBindingOf(outcome),
+    report,
+  });
+}
+
+const PRODUCT_DEFECT_OBSERVED = "入口返回了错误的合同。";
+
+function testResult(
+  taskPackage: Readonly<TestTaskPackage>,
+  envelope: Readonly<DeliveryEnvelope>,
+  outcome: Readonly<DeliveryOutcome>,
+  minute: number,
+  verdict: "pass" | "fail",
+) {
+  const passed = { stepId: "ts-1", observed: "入口按需求响应。", evidence: EVIDENCE_REF, verdict };
+  const report = createTestTargetResultReport(
+    admitTestReportContent({
+      outcome: "completed",
+      summary: verdict === "pass" ? "全部步骤通过。" : "一步观察到产品缺陷。",
+      evidenceLocators: [{ kind: "test-output", ...EVIDENCE_REF }],
+      verification: [],
+      risks: [],
+      steps: [
+        verdict === "pass"
+          ? passed
+          : {
+              ...passed,
+              observed: PRODUCT_DEFECT_OBSERVED,
+              failure: {
+                classification: "product-defect",
+                likelyOwner: "implementation",
+                recommendedAction: "在原任务包边界内修复入口合同。",
+              },
+            },
+      ],
+      outsideInstructions: [],
+    }),
+    { clock: () => at(minute) },
+  );
+  return createTestTargetResult({
+    taskPackage,
+    envelope,
+    delivery: deliveryBindingOf(outcome),
+    report,
+  });
+}
+
+/** 回调记录按领域键序写成带类型的字面量：命令不再经解析之后，落盘的键序就是这里的键序。 */
+function callbackFor(
+  result: Readonly<TargetResult>,
+  minute: number,
+): Readonly<TargetResultCallbackRecord> {
+  const portablePrompt = `Wakeflow callback for ${result.targetResultId}`;
+  return Object.freeze({
+    callbackId: deriveTargetResultCallbackId(result.targetResultId),
+    controllerWindowId: CONTROLLER_WINDOW_ID,
+    bindingId: BINDING_ID,
+    bindingDigest: BINDING_DIGEST,
+    portablePrompt,
+    promptDigest: computeTargetResultCallbackPromptDigest(portablePrompt),
+    generation: 1,
+    issuedAt: at(minute),
+  });
+}
+
+/** 评审决定里不随状态变的那一半：快照与评审单元的摘要只是两个固定值，聚合不核对它们。 */
+function reviewedOf(
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  result: Readonly<TargetResult>,
+) {
+  return {
+    snapshotDigest: digest("1"),
+    reviewUnitDigest: digest("2"),
+    stateDigest: computeDemandAggregateStateDigest(aggregate.state),
+    streamRevision: parseDemandEventStreamRevision(aggregate.streamRevision),
+    taskPackageId: result.taskPackage.taskPackageId,
+    taskPackageDigest: result.taskPackage.digest,
+    targetResultId: result.targetResultId,
+    targetResultDigest: result.resultDigest,
+    targetResultOutcome: result.report.outcome,
+    targetResultReportedAt: result.report.reportedAt,
+  };
+}
+
+function implementationDecision(
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  result: Readonly<TargetResult>,
+  decision: "accept" | "rework" | "escalate",
+  minute: number,
+  overrides: Partial<CreateControllerImplementationReviewDecisionInput> = {},
+) {
+  const outcome =
+    decision === "accept" ? "passed" : decision === "rework" ? "failed" : "inconclusive";
+  return createControllerImplementationReviewDecision(
+    {
+      programId: result.programId,
+      demandId: result.demandId,
+      targetTaskId: result.targetTaskId,
+      controllerWindowId: CONTROLLER_WINDOW_ID,
+      reviewed: reviewedOf(aggregate, result),
+      decision,
+      assessment:
+        decision === "accept"
+          ? { requirementAlignment: "aligned", implementationQuality: "satisfactory" }
+          : decision === "rework"
+            ? { requirementAlignment: "aligned", implementationQuality: "defective" }
+            : { requirementAlignment: "unresolved", implementationQuality: "unverified" },
+      independentChecks: [
+        {
+          checkId: `controller-${decision}`,
+          method: "重新读取变更并运行新增 TypeScript 聚焦测试",
+          outcome,
+          observation:
+            outcome === "passed"
+              ? "实现与任务合同一致，聚焦测试通过。"
+              : outcome === "failed"
+                ? "独立检查复现了实现缺陷。"
+                : "当前输入不足以形成可接受结论。",
+        },
+      ],
+      rationale: `Controller完成独立检查并决定${decision}。`,
+      blockingReasons: [],
+      residualRisks: [],
+      escalation: null,
+      resumption: null,
+      callbackLanding: null,
+      // accept 必须带目标会话在结果之后的 Stop 记录。
+      targetCompletion:
+        decision === "accept"
+          ? {
+              recordId: "20260829T121000000Z-stop-fixture",
+              event: "stop",
+              observedAt: parseUtcInstant("2026-08-29T12:11:00.000Z"),
+            }
+          : null,
+      anchorEvidence: null,
+      ...overrides,
+    },
+    { clock: () => at(minute), uuidFactory: () => uuid(0x700 + minute) },
+  );
+}
+
+/** 缺省是一份 accept；升级的两种情形由调用方覆盖判断字段。 */
+function testDecision(
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  result: ReturnType<typeof testResult>,
+  minute: number,
+  overrides: Partial<CreateControllerTestReviewDecisionInput> = {},
+) {
+  return createControllerTestReviewDecision(
+    {
+      programId: result.programId,
+      demandId: result.demandId,
+      targetTaskId: result.targetTaskId,
+      controllerWindowId: CONTROLLER_WINDOW_ID,
+      reviewed: reviewedOf(aggregate, result),
+      testExecution: { testAttemptId: result.testExecution.testAttemptId },
+      decision: "accept",
+      assessment: { conclusion: "satisfied", evidenceSufficiency: "sufficient" },
+      independentChecks: [
+        {
+          checkId: "controller-test-evidence",
+          method: "重新读取逐步Evidence并复验冻结Test问题。",
+          outcome: "passed",
+          observation: "全部批准步骤的Evidence闭合且未观察到产品缺陷。",
+        },
+      ],
+      rationale: "Controller独立检查已关闭当前真实环境风险。",
+      blockingReasons: [],
+      residualRisks: ["该决定不替代后续Demand completion检查。"],
+      stepIds: null,
+      escalation: null,
+      resumption: null,
+      callbackLanding: null,
+      targetCompletion: {
+        recordId: "20260829T123430000Z-stop-fixture",
+        event: "stop",
+        observedAt: parseUtcInstant("2026-08-29T12:34:30.000Z"),
+      },
+      ...overrides,
+    },
+    { clock: () => at(minute), uuidFactory: () => uuid(0x700 + minute) },
+  );
+}
+
+function completionFor(
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  authority: Readonly<DemandAuthority>,
+  minute: number,
+) {
+  return createDemandCompletion(
+    {
+      controllerWindowId: CONTROLLER_WINDOW_ID,
+      routeSource: {
+        status: "completion-preflight",
+        testingClosure: { mode: authority.testingDecision.mode },
+        programId: PROGRAM_ID,
+        demandId: DEMAND_ID,
+        authorityDigest: computeDemandAuthorityDigest(authority),
+        routeDigest: digest("5"),
+        reviewSnapshotDigest: digest("6"),
+        observedState: {
+          streamRevision: aggregate.streamRevision,
+          stateDigest: aggregate.stateDigest,
+          lastEventId: aggregate.lastEvent.eventId,
+          lastEventDigest: aggregate.lastEventDigest,
+        },
+      },
+      packageSource: {
+        requirementId: REQUIREMENT_ID,
+        recordRef: parsePortableResourcePath(`${REQUIREMENT_ROOT}/record.json`),
+        recordDigest: RECORD_DIGEST,
+        claimStateRevision: 2,
+        claimStateDigest: digest("7"),
+      },
+    },
+    { clock: () => at(minute) },
+  );
+}
+
+function managedEvidenceManifest(authorityDigest: Sha256Digest, minute: number) {
+  const treeManifest = {
+    artifactKind: "wakeflow-loaded-artifact-tree",
+    schemaVersion: 1,
+    fileCount: 1,
+    files: [{ bytes: 5, digest: digest("c"), executable: false, ref: "content" }],
+    totalBytes: 5,
+  };
+  return createManagedEvidenceManifest(
+    {
+      evidenceId: EVIDENCE_ID,
+      programId: PROGRAM_ID,
+      demandId: DEMAND_ID,
+      demandAuthorityDigest: authorityDigest,
+      kind: "test-output",
+      recordedBy: { windowId: CONTROLLER_WINDOW_ID, configDigest: CONFIG_DIGEST },
+      source: {
+        kind: "managed-path",
+        root: { kind: "repository", repositoryId: REPOSITORY_ID },
+        path: "artifacts/result.txt",
+        resourceType: "file",
+      },
+      payload: { artifactDigest: computeCanonicalJsonSha256Digest(treeManifest), treeManifest },
+      contentReview: { disposition: "not-required", opaqueFileRefs: [], privacyFindings: [] },
+    },
+    { clock: () => at(minute) },
+  );
+}
+
+function awaitedEscalationEventId(
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+): WakeflowDurableId<"demand-event"> {
+  const awaiting = aggregate.state.awaitingDecision;
+  if (awaiting === undefined) throw new Error("Expected an unanswered escalation.");
+  return awaiting.escalationEventId;
+}
+
+/**
+ * 真实环境测试的 Demand：十五种事件都出现一次以上。实现目标先被拒发再 rearm，结果带越级观察与证据解析
+ * 收据，回调重发，返工，升级与用户决定，受管证据；测试目标判出产品缺陷（决定与授权同一提交），实现目标
+ * 修复，复测先升级给用户再接受；完成，续接（带着续接前的 test 目标），取消。
+ */
+async function runRealEnvironmentJourney(apply: ApplyPinCommand): Promise<void> {
+  const authority = authorityFor("real-environment");
+  const authorityDigest = computeDemandAuthorityDigest(authority);
+  let aggregate = await apply("publish", {
+    commandType: "publication.publish-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 1),
+    recordedAt: at(0),
+    identityDigest: IDENTITY_DIGEST,
+    authorityDigest,
+  });
+
+  const implementation = implementationPackage(0x10, authorityDigest);
+  aggregate = await apply("plan-implementation", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 2),
+    taskPackage: implementation,
+  });
+
+  // 第一次投递：发送前被拒，rearm 到第二代再被接受。
+  const firstClaim = claimFor(implementation, 0x20, 0x30, 1, 11);
+  const firstEnvelope = implementationEnvelope(
+    implementation,
+    firstClaim,
+    aggregate.streamRevision,
+    12,
+  );
+  aggregate = await apply("prepare-implementation", {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", 3),
+    envelope: firstEnvelope,
+    taskPackage: implementation,
+  });
+  const rejected = outcomeFor(firstEnvelope, firstClaim, 13, "rejected-before-send");
+  aggregate = await apply("outcome-rejected-before-send", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", 4),
+    outcome: rejected,
+  });
+  const rearmedClaim = claimFor(implementation, 0x20, 0x31, 2, 14);
+  aggregate = await apply("rearm-delivery", {
+    commandType: "delivery.rearm-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", 5),
+    rearm: createDeliveryRearm({
+      deliveryId: firstEnvelope.deliveryId,
+      previousGeneration: 1,
+      generation: 2,
+      previousFence: { claimId: firstClaim.claimId, claimDigest: firstClaim.claimDigest },
+      rejectedOutcomeDigest: rejected.outcomeDigest,
+      fence: {
+        claimId: rearmedClaim.claimId,
+        claimDigest: rearmedClaim.claimDigest,
+        expectedStreamRevision: aggregate.streamRevision,
+      },
+      rearmedAt: at(15),
+    }),
+  });
+  const firstOutcome = outcomeFor(firstEnvelope, rearmedClaim, 16);
+  aggregate = await apply("outcome-accepted", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", 6),
+    outcome: firstOutcome,
+  });
+
+  // 结果：带越级观察（可选成员在）与一条证据解析收据。
+  const firstResult = implementationResult(implementation, firstEnvelope, firstOutcome, 17);
+  const firstCallback = callbackFor(firstResult, 17);
+  aggregate = await apply("record-result-with-session-prompts", {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result: firstResult,
+    callback: firstCallback,
+    evidenceResolution: [
+      {
+        ref: parsePortableResourcePath(EVIDENCE_REF.ref),
+        digest: EVIDENCE_REF.digest,
+        evidenceId: EVIDENCE_ID,
+        bytes: 5,
+      },
+    ],
+    sessionPrompts: {
+      status: "observed",
+      reason: null,
+      from: at(16),
+      until: at(17),
+      permitPrompts: 1,
+      nudgePrompts: 0,
+      outsidePrompts: 1,
+      outsideAt: [at(16)],
+    },
+  });
+  aggregate = await apply("reissue-callback", {
+    commandType: "result.reissue-callback",
+    commandVersion: 1,
+    eventId: id("demand-event", 8),
+    reissue: {
+      targetResultId: firstResult.targetResultId,
+      callbackId: firstCallback.callbackId,
+      previousGeneration: 1,
+      generation: 2,
+      controllerWindowId: CONTROLLER_WINDOW_ID,
+      bindingId: BINDING_ID,
+      bindingDigest: BINDING_DIGEST,
+      promptDigest: firstCallback.promptDigest,
+      issuedAt: at(30),
+    },
+  });
+
+  // 返工：决定，带返工来源的第二次投递，结果（没有越级观察、没有证据解析收据）。
+  const rework = implementationDecision(aggregate, firstResult, "rework", 31);
+  aggregate = await apply("decide-rework", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: rework,
+  });
+  const reworkClaim = claimFor(implementation, 0x21, 0x32, 1, 32);
+  const reworkEnvelope = implementationEnvelope(
+    implementation,
+    reworkClaim,
+    aggregate.streamRevision,
+    33,
+    {
+      rework: createTargetDeliveryReworkContext({ decision: rework, previousResult: firstResult }),
+    },
+  );
+  aggregate = await apply("prepare-rework", {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", 10),
+    envelope: reworkEnvelope,
+    taskPackage: implementation,
+    reworkSource: { decision: rework, previousResult: firstResult },
+  });
+  const reworkOutcome = outcomeFor(reworkEnvelope, reworkClaim, 34);
+  aggregate = await apply("outcome-rework", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", 11),
+    outcome: reworkOutcome,
+  });
+  const reworkResult = implementationResult(implementation, reworkEnvelope, reworkOutcome, 35);
+  aggregate = await apply("record-result-plain", {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result: reworkResult,
+    callback: callbackFor(reworkResult, 35),
+    evidenceResolution: [],
+  });
+
+  // 实现评审升级：决定与升级同一提交；用户回答；带恢复依据的接受。
+  const escalated = implementationDecision(aggregate, reworkResult, "escalate", 36, {
+    escalation: {
+      issue: "需求包对回退策略的表述与产品现状冲突。",
+      requirementRefs: [{ recordDigest: RECORD_DIGEST, sectionAnchor: "acceptance-criteria" }],
+      evidence: [
+        {
+          kind: "target-result",
+          id: reworkResult.targetResultId,
+          digest: reworkResult.resultDigest,
+        },
+      ],
+      options: [
+        { option: "按当前实现接受。", impact: "需要补充需求说明。" },
+        { option: "按原表述返工。", impact: "再进入一轮返工。" },
+      ],
+      recommendation: "先与需求作者确认。",
+    },
+  });
+  aggregate = await apply("decide-escalate", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: escalated,
+  });
+  const escalationEventId = awaitedEscalationEventId(aggregate);
+  aggregate = await apply("record-decision-with-chosen-option", {
+    commandType: "lifecycle.record-decision",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 13),
+    recordedAt: at(37),
+    decision: { escalationEventId, text: "按当前实现接受。", chosenOption: "按当前实现接受。" },
+  });
+  aggregate = await apply("decide-accept-after-decision", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: implementationDecision(aggregate, reworkResult, "accept", 38, {
+      resumption: {
+        previousDecisionId: escalated.targetReviewDecisionId,
+        basis: { kind: "decision-recorded", escalationEventId },
+        summary: "用户已回答升级。",
+      },
+    }),
+  });
+
+  aggregate = await apply("record-managed-evidence", {
+    commandType: "evidence.record-managed-evidence",
+    commandVersion: 1,
+    eventId: id("demand-event", 15),
+    manifest: managedEvidenceManifest(authorityDigest, 39),
+  });
+
+  // 测试目标：一步判出产品缺陷，决定与修复授权同一提交。
+  const firstTest = testPackage(
+    0x11,
+    authorityDigest,
+    acceptedBaselineOf(aggregate.state, implementation.targetTaskId),
+    null,
+  );
+  aggregate = await apply("plan-test", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 16),
+    taskPackage: firstTest,
+  });
+  const firstTestClaim = claimFor(firstTest, 0x22, 0x33, 1, 41);
+  const firstTestEnvelope = testEnvelope(
+    firstTest,
+    firstTestClaim,
+    aggregate.streamRevision,
+    42,
+    createInitialTestExecutionAttempt({
+      testAttemptId: id("test-attempt", 0x60),
+      taskPackage: firstTest,
+    }),
+  );
+  aggregate = await apply("prepare-test", {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", 17),
+    envelope: firstTestEnvelope,
+    taskPackage: firstTest,
+  });
+  const firstTestOutcome = outcomeFor(firstTestEnvelope, firstTestClaim, 43);
+  aggregate = await apply("outcome-test", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", 18),
+    outcome: firstTestOutcome,
+  });
+  const defectResult = testResult(firstTest, firstTestEnvelope, firstTestOutcome, 44, "fail");
+  aggregate = await apply("record-test-result-product-defect", {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result: defectResult,
+    callback: callbackFor(defectResult, 44),
+    evidenceResolution: [],
+  });
+  const defectDecision = testDecision(aggregate, defectResult, 45, {
+    decision: "escalate",
+    assessment: { conclusion: "defect-observed", evidenceSufficiency: "sufficient" },
+    independentChecks: [
+      {
+        checkId: "controller-test-evidence",
+        method: "重新读取逐步证据。",
+        outcome: "failed",
+        observation: "入口合同与需求不符。",
+      },
+    ],
+    rationale: "真实环境证据证明已接受实现存在产品缺陷。",
+    escalation: {
+      classification: "product-defect",
+      remediation: {
+        affectedTargets: [
+          {
+            targetTaskId: implementation.targetTaskId,
+            failedStepIds: ["ts-1"],
+            correctionObjective: "在原任务包边界内恢复批准的入口合同。",
+          },
+        ],
+        authorizationRationale: "真实环境证据证明已接受实现存在产品缺陷。",
+      },
+    },
+  });
+  const authorization = createControllerProductDefectRemediationAuthorization(
+    {
+      decision: defectDecision,
+      routeSource: {
+        reviewSnapshotDigest: defectDecision.reviewed.snapshotDigest,
+        stateDigest: computeDemandAggregateStateDigest(
+          decideTargetResultReviewInDemandAggregateState(aggregate.state, defectDecision),
+        ),
+        streamRevision: parseDemandEventStreamRevision(defectDecision.reviewed.streamRevision + 1),
+      },
+      testTaskPackage: {
+        taskPackageId: firstTest.taskPackageId,
+        taskPackageDigest: defectResult.taskPackage.digest,
+      },
+      failedSteps: [{ stepId: "ts-1", observed: PRODUCT_DEFECT_OBSERVED }],
+      baselines: firstTest.implementationBaselines,
+    },
+    { clock: () => at(45), uuidFactory: () => uuid(0x800) },
+  );
+  aggregate = await apply("decide-test-product-defect-with-authorization", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: defectDecision,
+    authorization,
+  });
+
+  // 产品缺陷修复：带授权来源的实现投递，结果，接受。
+  const remediationClaim = claimFor(implementation, 0x23, 0x34, 1, 46);
+  const remediationEnvelope = implementationEnvelope(
+    implementation,
+    remediationClaim,
+    aggregate.streamRevision,
+    47,
+    {
+      productDefectRemediation: createTargetDeliveryProductDefectRemediationContext({
+        authorization,
+        previousResult: reworkResult,
+      }),
+    },
+  );
+  aggregate = await apply("prepare-product-defect-remediation", {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", 22),
+    envelope: remediationEnvelope,
+    taskPackage: implementation,
+    productDefectRemediationSource: { authorization, previousResult: reworkResult },
+  });
+  const remediationOutcome = outcomeFor(remediationEnvelope, remediationClaim, 48);
+  aggregate = await apply("outcome-remediation", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", 23),
+    outcome: remediationOutcome,
+  });
+  const remediationResult = implementationResult(
+    implementation,
+    remediationEnvelope,
+    remediationOutcome,
+    49,
+  );
+  aggregate = await apply("record-remediation-result-unobserved", {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result: remediationResult,
+    callback: callbackFor(remediationResult, 49),
+    evidenceResolution: [],
+    sessionPrompts: unobservedTargetSessionPrompts("landing-record-absent", at(49)),
+  });
+  aggregate = await apply("decide-accept-remediation", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: implementationDecision(aggregate, remediationResult, "accept", 50),
+  });
+
+  // 复测：带复测谱系的 test 任务包；先升级给用户（决定与升级同一提交），用户回答后接受。
+  const retest = testPackage(
+    0x12,
+    authorityDigest,
+    acceptedBaselineOf(aggregate.state, implementation.targetTaskId),
+    {
+      kind: "retest",
+      retestsTargetTaskId: firstTest.targetTaskId,
+      productDefectRemediationId: authorization.productDefectRemediationId,
+      authorizationDigest: authorization.authorizationDigest,
+    },
+  );
+  aggregate = await apply("plan-retest", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 26),
+    taskPackage: retest,
+  });
+  const retestClaim = claimFor(retest, 0x24, 0x35, 1, 52);
+  const retestEnvelope = testEnvelope(
+    retest,
+    retestClaim,
+    aggregate.streamRevision,
+    53,
+    createInitialTestExecutionAttempt({
+      testAttemptId: id("test-attempt", 0x61),
+      taskPackage: retest,
+    }),
+  );
+  aggregate = await apply("prepare-retest", {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", 27),
+    envelope: retestEnvelope,
+    taskPackage: retest,
+  });
+  const retestOutcome = outcomeFor(retestEnvelope, retestClaim, 54);
+  aggregate = await apply("outcome-retest", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", 28),
+    outcome: retestOutcome,
+  });
+  const retestResult = testResult(retest, retestEnvelope, retestOutcome, 55, "pass");
+  aggregate = await apply("record-retest-result-pass", {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result: retestResult,
+    callback: callbackFor(retestResult, 55),
+    evidenceResolution: [],
+  });
+  const needsDecision = testDecision(aggregate, retestResult, 56, {
+    decision: "escalate",
+    assessment: { conclusion: "inconclusive", evidenceSufficiency: "sufficient" },
+    independentChecks: [
+      {
+        checkId: "controller-test-evidence",
+        method: "重新读取逐步证据。",
+        outcome: "inconclusive",
+        observation: "环境策略需要用户决定。",
+      },
+    ],
+    rationale: "需要用户决定是否接受当前环境策略。",
+    escalation: {
+      classification: "needs-decision",
+      userDecision: {
+        issue: "测试环境策略需要用户决定。",
+        requirementRefs: [],
+        evidence: [],
+        options: [{ option: "接受当前环境。", impact: "按现有证据关闭测试。" }],
+        recommendation: "接受当前环境。",
+      },
+    },
+  });
+  aggregate = await apply("decide-test-needs-decision", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: needsDecision,
+  });
+  const testEscalationEventId = awaitedEscalationEventId(aggregate);
+  aggregate = await apply("record-decision-without-chosen-option", {
+    commandType: "lifecycle.record-decision",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 31),
+    recordedAt: at(57),
+    decision: {
+      escalationEventId: testEscalationEventId,
+      text: "接受当前环境。",
+      chosenOption: null,
+    },
+  });
+  aggregate = await apply("decide-test-accept-after-decision", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: testDecision(aggregate, retestResult, 58, {
+      resumption: {
+        previousDecisionId: needsDecision.targetReviewDecisionId,
+        basis: { kind: "decision-recorded", escalationEventId: testEscalationEventId },
+        summary: "用户已回答升级。",
+      },
+    }),
+  });
+
+  // 完成，续接（没有 supplement；续接前有 test 目标，事件带着它们），取消。
+  aggregate = await apply("complete-real-environment", {
+    commandType: "lifecycle.complete-demand",
+    commandVersion: 1,
+    eventId: id("demand-event", 33),
+    authority,
+    completion: completionFor(aggregate, authority, 59),
+  });
+  aggregate = await apply("continue-with-historical-test-targets", {
+    commandType: "lifecycle.continue-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 34),
+    recordedAt: at(60),
+    continuation: {
+      kind: "optimization",
+      summary: "收紧聚焦检查。",
+      archiveRef: `archive/demands/${DEMAND_ID}`,
+      archiveManifestDigest: digest("8"),
+      previousStreamRevision: aggregate.streamRevision,
+    },
+  });
+  await apply("cancel", {
+    commandType: "lifecycle.cancel-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 35),
+    recordedAt: at(61),
+    reason: "用户终止该 Demand",
+  });
+}
+
+/**
+ * research（not-applicable）Demand：零目标完成；带 supplement 包的续接（续接前没有 test 目标，事件不带那一项）；
+ * 续接后规划；命令直接发出的升级（旧刹车的来源形状）；等待决定时取消。
+ */
+async function runResearchJourney(apply: ApplyPinCommand): Promise<void> {
+  const authority = authorityFor("not-applicable");
+  const authorityDigest = computeDemandAuthorityDigest(authority);
+  let aggregate = await apply("publish", {
+    commandType: "publication.publish-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 0x101),
+    recordedAt: at(0),
+    identityDigest: IDENTITY_DIGEST,
+    authorityDigest,
+  });
+  aggregate = await apply("complete-not-applicable", {
+    commandType: "lifecycle.complete-demand",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x102),
+    authority,
+    completion: completionFor(aggregate, authority, 1),
+  });
+  const supplementId = id("requirement", 0x90);
+  aggregate = await apply("continue-with-supplement", {
+    commandType: "lifecycle.continue-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 0x103),
+    recordedAt: at(2),
+    continuation: {
+      kind: "requirement-supplement",
+      summary: "并入补充需求包。",
+      archiveRef: `archive/demands/${DEMAND_ID}`,
+      archiveManifestDigest: digest("8"),
+      previousStreamRevision: aggregate.streamRevision,
+      supplement: {
+        requirementId: supplementId,
+        recordRef: `requirements/${supplementId}/record.json`,
+        recordDigest: digest("e"),
+      },
+    },
+  });
+  const implementation = implementationPackage(0x13, authorityDigest);
+  aggregate = await apply("plan-after-continuation", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x104),
+    taskPackage: implementation,
+  });
+  aggregate = await apply("escalate-by-command", {
+    commandType: "lifecycle.escalate-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 0x105),
+    recordedAt: at(4),
+    escalation: {
+      issue: "同一目标的返工次数达到阈值。",
+      requirementRefs: [],
+      evidence: [],
+      options: [{ option: "继续返工。", impact: "再进入一轮返工。" }],
+      recommendation: "由用户决定是否继续返工。",
+      source: { kind: "rework-brake", targetTaskId: implementation.targetTaskId, reworkCount: 3 },
+    },
+  });
+  await apply("cancel-while-awaiting-decision", {
+    commandType: "lifecycle.cancel-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 0x106),
+    recordedAt: at(5),
+    reason: "用户终止该 Demand",
+  });
+}
+
+export const DEMAND_EVENT_SOURCING_PIN_JOURNEYS: readonly DemandEventSourcingPinJourney[] =
+  Object.freeze([
+    Object.freeze({ name: "real-environment", run: runRealEnvironmentJourney }),
+    Object.freeze({ name: "research", run: runResearchJourney }),
+  ]);
+
+/**
+ * 发布日志（`publication-transaction.json`）的输入：一份真实的身份与同它对得上的权威记录，事件身份与记录时间
+ * 是带品牌的值（今天的草稿类型是字符串，批 7 之后是品牌类型，带品牌的值两边都收）。
+ */
+export function pinPublicationTransactionDraft() {
+  const identity = createDemandIdentity(
+    {
+      programId: PROGRAM_ID,
+      demandId: DEMAND_ID,
+      title: "钉住发布日志的字节",
+      goal: "发布日志渲染出的字节不随批 7 变化",
+      completionDefinition: "日志与初始提交逐字节相同",
+      demandType: "requirement",
+      source: parseRequirementLineageReference({
+        artifactKind: "wakeflow-requirement-lineage",
+        schemaVersion: 1,
+        requirementId: REQUIREMENT_ID,
+        recordRef: `${REQUIREMENT_ROOT}/record.json`,
+        recordDigest: RECORD_DIGEST,
+      }),
+      podId: id("pod", 9),
+    },
+    { clock: () => at(0) },
+  );
+  const authority = createDemandAuthority(identity, {
+    authorityRefs: [REQUIREMENT_MEMBER, LANDING_MEMBER],
+    testingDecision: {
+      mode: "controller-only",
+      summary: "由 Controller 独立验证。",
+      environmentMemberRef: null,
+    },
+  });
+  return {
+    identity,
+    authority,
+    eventId: id("demand-event", 0x201),
+    commitId: id("demand-event-commit", 0x202),
+    recordedAt: at(1),
+    expectedClaimStateDigest: digest("4"),
+  };
+}
+
+/** 受管证据 capture plan 的三个事实：配置摘要、对 Demand 流尾部的期望、一份完整的 Manifest。 */
+export function pinManagedEvidenceCapturePlanInput() {
+  return {
+    configDigest: CONFIG_DIGEST,
+    expectedDemand: {
+      streamRevision: parseDemandEventStreamRevision(15),
+      stateDigest: digest("a"),
+      lastEventId: id("demand-event", 14),
+      lastEventDigest: digest("b"),
+    },
+    manifest: managedEvidenceManifest(digest("e"), 39),
+  };
+}
+
+/** 受管证据发布事务的一次性身份。 */
+export function pinManagedEvidencePublicationIds() {
+  return {
+    eventId: id("demand-event", 0x203),
+    commitId: id("demand-event-commit", 0x204),
+  };
+}

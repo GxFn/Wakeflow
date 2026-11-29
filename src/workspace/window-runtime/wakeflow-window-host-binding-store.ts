@@ -277,6 +277,8 @@ export async function withWakeflowWindowHostBindingStore<Result>(
   const authority =
     typeof authoritySource === "function" ? await authoritySource() : authoritySource;
   // 登记锁（ADR-0033）：两个宿主的登记共用一把；上一次登记留下的暂存在锁内先恢复（见下）。
+  // 拿不到锁时：等到超时是另一次登记正在进行；别的（锁文件不安全、卷不支持、重入）不是争用（L24）。
+  // 这句写在调用之外：注释夹在实参之间，编译出的 JS 那一行会带行尾空白。
   return withWorkspaceLockOrRefuse(
     root,
     "window-binding",
@@ -305,7 +307,6 @@ export async function withWakeflowWindowHostBindingStore<Result>(
         }),
       );
     },
-    // 等到超时是另一次登记正在进行；别的拿不到锁（锁文件不安全、卷不支持、重入）不是争用（L24）。
     (error) =>
       fail(
         error.reason === "timeout" ? "lock-timeout" : "lock-unsafe",

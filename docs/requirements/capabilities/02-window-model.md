@@ -76,7 +76,7 @@
 
 **不变量**：观察不明确时保留互斥锁，只有显式 `safe-to-release` 才释放；原始 session、window、pane、thread id 只存在于 `.wakeflow-local`。
 
-**现 TS 状态**：定位器记录 `src/capabilities/endpoint/locator-store.ts`，位于 `.wakeflow-local/runtime/hosts/claude-code/identity/window-locators/<windowId>.json`（0700/0600），随 register 与 replace 重写、随 decommission 删除；分类器 `pane-classification.ts` 按旧顺序原样移植为纯函数，输入为 Agent 交回的 pane 观察行；Codex 的 `locator` 标为 `not-applicable`。每窗口操作互斥锁未实现：变更只在登记表互斥门内串行，跨调用的操作占用留给 delivery 切片的工作声明。
+**现 TS 状态**：定位器记录 `src/workspace/host-runtime/wakeflow-window-locator-store.ts`（1.4.5 起在工作区层，此前在 endpoint 切片），位于 `.wakeflow-local/runtime/hosts/claude-code/identity/window-locators/<windowId>.json`（0700/0600），随 register 与 replace 重写、随 decommission 删除；分类器 `src/hosts/claude-code/claude-code-tmux-pane-classification.ts`（1.3.1 起在宿主层）按旧顺序原样移植为纯函数，输入为 Agent 交回的 pane 观察行；Codex 的 `locator` 标为 `not-applicable`。每窗口操作互斥锁未实现：变更只在登记表互斥门内串行，跨调用的操作占用留给 delivery 切片的工作声明。
 
 **实现判断**：新边界下分类器的输入改为 Agent 交回的 `list-panes` 行与窗口选项，分类逻辑与状态词汇原样保留，输出不可伪造的裁定；定位器记录保留；互斥锁保留但 owner 从进程身份改为 Agent 会话中的操作 id 加 Controller 绑定；Codex 没有对等物，`locator` 继续标记不适用。
 

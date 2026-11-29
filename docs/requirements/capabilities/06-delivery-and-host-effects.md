@@ -19,7 +19,7 @@
 
 **不变量**：信封摘要覆盖除自身外的全部字段；prompt 逐字节贯穿 packet、信封、许可；一个投递只允许一次宿主效果，靠 `oneShot`、唯一的 claim 转换和"只有这个状态修订能跨越宿主效果边界"保证；多目标计划禁止任何成员已有 `currentDelivery`。
 
-**现 TS 状态**（2026-09-10，gate-log §13.84）：`wakeflow_prepare_delivery` 一次调用取得窗口工作声明（内核 `governance/delivery/work-claims.ts`）、追加 `delivery.delivery-prepared.v1` 信封并返回一次性许可 `permit{prompt, hostAction{effect: send-prompt-to-window, hostId, windowId, displayTitle, bindingId, handleDigest}, fence{claimId, claimDigest, streamRevision}, issuedAt}`；实现与 test 目标共用；请求只带 `authored{goal, focus, boundary}`，prompt 骨架由 Wakeflow 渲染且只含相对路径；旧的 preview、apply、claim 三段与 Agent 窗口观察前置删除。2026-09-10 pod 切片 9：投递目标是任务包分配的 pod 窗口，worktree pod 的产品窗口要求 worktree 回执存在且与当前绑定同代（`worktree-receipt-missing | worktree-receipt-stale`）；prompt 身份段写 `pod: <name> (<podId>)`，工作区根按回执路径相对计算，测试任务 prompt 列出每仓库 worktree 的相对路径；回调落到 Demand 所在 pod 的 Controller。
+**现 TS 状态**（2026-09-10，gate-log §13.84）：`wakeflow_prepare_delivery` 一次调用取得窗口工作声明（`governance/delivery/work-claims.ts`，1.4.5 起在治理层，此前在内核）、追加 `delivery.delivery-prepared.v1` 信封并返回一次性许可 `permit{prompt, hostAction{effect: send-prompt-to-window, hostId, windowId, displayTitle, bindingId, handleDigest}, fence{claimId, claimDigest, streamRevision}, issuedAt}`；实现与 test 目标共用；请求只带 `authored{goal, focus, boundary}`，prompt 骨架由 Wakeflow 渲染且只含相对路径；旧的 preview、apply、claim 三段与 Agent 窗口观察前置删除。2026-09-10 pod 切片 9：投递目标是任务包分配的 pod 窗口，worktree pod 的产品窗口要求 worktree 回执存在且与当前绑定同代（`worktree-receipt-missing | worktree-receipt-stale`）；prompt 身份段写 `pod: <name> (<podId>)`，工作区根按回执路径相对计算，测试任务 prompt 列出每仓库 worktree 的相对路径；回调落到 Demand 所在 pod 的 Controller。
 
 **实现判断**：按 ADR-0009，许可里增加围栏令牌，即声明摘要与事件流修订号，并进入信封与结果；`readbackPolicy.maxObservations = 1` 作为记录级常量保留；prompt 上限 65,536 字符进入记录合同；controller 系列操作按 6.4 处理。
 
@@ -154,7 +154,7 @@
 ## 修订（2026-10-26，Codex 审阅批 I：R-ROOT-03，open-items W13）
 
 - **孤儿声明的回收移到追加提交之后，流修订 CAS 就是围栏。** `prepare_delivery`（以及共用同一取声明步骤的 `rearm_delivery`）判定窗口上的声明能否回收时，用的是上下文加载时的聚合快照：同 Demand 同目标、`deliveryId` 不在聚合里，就是"没有对应投递的孤儿"。这个快照不受 CAS 保护——持有者可能是一次已取声明、尚未追加的并发 prepare（Controller 换幂等键重试 prepare 就会造成）。此前回收在追加之前执行：B 精确释放 A 的声明并写入自己的，A 的追加仍以 A 的围栏提交，B 的追加撞上 `stream-revision` 后回滚自己的声明——窗口上没有任何声明；A 的结果仍可导入（导入侧核对的是事件里的围栏），但窗口排他已丢，同窗口可能被发出第二条投递。
-- **现在的顺序**：取路由 → 本宿主资产核对（批 G 的 W16 前置不变，仍在取声明之前）→ 读窗口声明并判定（阻塞项不变：`window-claimed:<demandId|targetTaskId|deliveryId>`）→ 没有孤儿时照旧以独占创建取得声明并复核绑定摘要；有可回收孤儿时**不释放**，只复核绑定摘要、在内存里算出本声明（围栏摘要由声明内容决定，不依赖落盘）→ 渲染 prompt、信封带本声明的围栏 → `appendCommand`。追加以流修订 CAS 提交之后，才精确释放孤儿（持有者已自行回滚的 `claim-absent` 不是错误）并以独占创建写入本声明；追加撞上 `stream-revision` 时什么都不释放——孤儿留给它的持有者，本次也没有创建过声明。没有孤儿的路径保留原来的"先取声明、追加失败精确回滚"。
+- **现在的顺序**：取路由 → 本宿主资产核对（批 G 的 W16 前置不变，仍在取声明之前）→ 读窗口声明并判定（阻塞项不变：`window-claimed:<demandId|targetTaskId|deliveryId>`）→ 没有孤儿时照旧以独占创建取得声明并复核绑定摘要；有可回收孤儿时**不释放**，只复核绑定摘要、在内存里算出本声明（围栏摘要由声明内容决定，不依赖落盘）→ 渲染 prompt、信封带本声明的围栏 → 追加（当时是内核的 `appendCommand`；1.4.5 起是 `src/governance/demand/demand-append.ts` 的 `appendDemandCommand`，孤儿由切片的 `settleClaim` 在提交之后回收，顺序不变）。追加以流修订 CAS 提交之后，才精确释放孤儿（持有者已自行回滚的 `claim-absent` 不是错误）并以独占创建写入本声明；追加撞上 `stream-revision` 时什么都不释放——孤儿留给它的持有者，本次也没有创建过声明。没有孤儿的路径保留原来的"先取声明、追加失败精确回滚"。
 - 不加 TTL、策略字段或 Schema；结果形状、`orphanWorkClaims` 的观察判定与结局记录的 `releaseClaimFor`（IfHeld 已容忍缺失与易主）不变。同键重放（`replayPermit`）不取声明，围栏来自签发事件，顺序调整不影响它。残余：提交之后"释放孤儿 → 写入本声明"仍是两步文件操作，第三个并发 prepare 恰好落在其间会让本次在提交之后以 `window-claimed` 失败（同键重试即重放许可）；这个间隙此前就存在于回收路径上，不因本次调整扩大。
 - 覆盖：`tests/capabilities/delivery/prepare-claim-race.test.ts`（钩住仓储的 `appendPreparedCommit` 做确定性交错：B 先提交则声明属于 B 且 A 的回滚碰不到它；A 先提交则 B 什么都不释放、声明仍属于 A；死孤儿在追加边界上仍在盘上、提交后才被换成本次声明，持有者先行回滚的 `claim-absent` 被容忍）。
 

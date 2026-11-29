@@ -26,7 +26,7 @@
 | 14 | `wakeflow_continue_demand` | 4 | `wakeflow_continue_demand`（continue 与 record-decision） | 重切 | 已实现（demand 切片）：从归档重开、需求包回到 claimed、路由先要求新任务包；与 `plan_target_task` 分开（能力卡 4 Q3） |
 | 15 | `wakeflow_record_evidence` | 8 | `wakeflow_record_evidence` | 已落地 | 2026-09-10 L1 evidence 切片 8：内核 `PublicationTransaction`（apply 重算计划、身份由内容派生、同内容 `already-recorded`）；来源 `managed-path \| observation \| link \| commit`，kind 闭集，隐私白名单加 `controller-confirmed`；`pod-worktree` 根随 pod 切片进表（gate-log §13.90） |
 | 16 | `wakeflow_recover_state_transition` | 4 | 无 | 放弃 | ADR-0002：通用 recover 放弃，每个 preview/apply 工具自带 recover |
-| 17 | `wakeflow_release_window_lock` | 2 | 工作声明释放 | 已落地 | endpoint 切片的 release-claim 加 delivery 切片的内核声明 `governance/delivery/work-claims.ts`（ADR-0009；gate-log §13.84） |
+| 17 | `wakeflow_release_window_lock` | 2 | 工作声明释放 | 已落地 | endpoint 切片的 release-claim 加 delivery 切片用的工作声明 `governance/delivery/work-claims.ts`（1.4.5 起在治理层，此前在内核）（ADR-0009；gate-log §13.84） |
 | 18 | `wakeflow_view` | 9 | 无 | 放弃 | ADR-0006：通用读取违反脱敏边界；config 事实归 `wakeflow_status`，storage 归 `wakeflow_verify`，result-trace 并入评审 preview |
 | 19 | `wakeflow_storage_preserve` | 8 | 无 | 放弃 | 能力卡 8 Q6：归档封存、清理删除，不再有第三种保留状态 |
 | 20 | `wakeflow_archive` | 8 | 并入 `wakeflow_complete_demand` 与 `wakeflow_cancel_demand` | 重切 | 已实现（demand 切片）：归档包在 `<ledger>/archives/`，前置含无未释放工作声明，verify 报告入归档包（ADR-0012 D3） |
@@ -73,7 +73,7 @@
 
 | 旧能力 | 能力组 | 新 owner | 判定 | 依据 |
 | --- | --- | --- | --- | --- |
-| 活动投影 `index.md`、`workspace-current-status.md`、每 Demand `index.md` 与 `developer-progress.md` | 9 | 内核 `active-projection` 加治理层 `observation/active-projection-{facts, refresh}` | 重切 | 2026-09-18 切片 10：标记、指纹、四类目标分类、unsafe 整轮零写、投影锁内逐文件 CAS；每 Demand 页面在 `.wakeflow-active/projections/<demandId>/`；pod 段；Demand 变更、pod 创建与关闭、维护 apply 之后刷新；场景 `card-09/active-projection` |
+| 活动投影 `index.md`、`workspace-current-status.md`、每 Demand `index.md` 与 `developer-progress.md` | 9 | 工作区层 `workspace/active-projection/active-projection.ts`（两级容器在内核 `kernel/active-layout.ts`）加应用层 `application/observation/active-projection-{facts, refresh}`（1.4.5 的分层，ADR-0013 补记二） | 重切 | 2026-09-18 切片 10：标记、指纹、四类目标分类、unsafe 整轮零写、投影锁内逐文件 CAS；每 Demand 页面在 `.wakeflow-active/projections/<demandId>/`；pod 段；Demand 变更、pod 创建与关闭、维护 apply 之后刷新；场景 `card-09/active-projection` |
 | Claude 状态栏资产 | 9 | `hosts/claude-code/claude-code-statusline-asset.ts` 精确字节与摘要；维护操作 `claude-statusline-asset:install` 安装 0600 资产、`claude-statusline-settings:install` 把 statusLine 命令写进 `.claude/settings.local.json`（只改一键，0600） | 重切 | 2026-09-18 切片 10：label `<model> · <pod> · <window>`，main 省略 pod（能力卡 9 Q6）；资产由仓库测试以 node 执行验收，Claude 宿主真实会话未验证；2026-09-24 §13.117：同机制多一份 tmux 助手资产 `claude-code-tmux-asset.ts`（`claude-tmux-asset:install`，通用 `claude-code-host-asset-operation.ts`），工作区根 `settings.json` 多一条只放行该助手的 allow 规则 |
 | Claude 活动监视 | 10 | 轮询进程无；hook 观察器按事件写 `@wakeflow_state` 窗口选项，助手 `mark` 设每窗口格式（UI 投影） | 放弃轮询、重做为投影 | 能力卡 10 Q3、ADR-0009、ADR-0023 |
 | 提示临时文件与清扫 | 10 | 无；Agent 自行选择粘贴方式 | 放弃 | 能力卡 10 Q4 |
@@ -91,7 +91,7 @@
 | 能力组 | Codex | Claude Code | 共享形状 |
 | --- | --- | --- | --- |
 | 2 窗口握手 | Agent 用 Codex 线程能力开线程，回执为线程 id 与 cwd | Agent 调用 Wakeflow 发布的 tmux 助手开窗口并启动 `claude`，助手打印会话 id 与 pane 坐标的 observation（§13.117 D4） | 端点、工作声明、围栏令牌、回执准入 |
-| 6 投递执行与 hook 证据通道 | 线程发送；hook 片段 `src/hosts/codex/codex-hook-fragment.ts` 渲染命令串加 `${PLUGIN_ROOT}`，用户在 `/hooks` 按定义哈希信任后生效；`notify` 插件发不了 | 粘贴与回车，控制模式为可选强观察；hook 片段 `src/hosts/claude-code/claude-code-hook-fragment.ts` 渲染 exec 形式加 `${CLAUDE_PLUGIN_ROOT}` | 信封、outcome、回读摘要、ambiguous 解决；hook 通道**已落地**：观察脚本 `src/entrypoints/wakeflow-hook-observer.ts` 把两宿主同名的四个事件写成同形记录，制品的 `hooks/observe.mjs` 与 `hooks/hooks.json` 由构建器渲染（2026-09-18 gate-log §13.97，已实现、宿主未验证）；Claude Code 的片段另有一个不是观察的事件——`PreToolUse` 上的写守卫（`src/entrypoints/wakeflow-hook-write-guard.ts`，gate-log §13.251），同一个脚本按 argv 的标记分派 |
+| 6 投递执行与 hook 证据通道 | 线程发送；hook 片段 `src/hosts/codex/codex-hook-fragment.ts` 渲染命令串加 `${PLUGIN_ROOT}`，用户在 `/hooks` 按定义哈希信任后生效；`notify` 插件发不了 | 粘贴与回车，控制模式为可选强观察；hook 片段 `src/hosts/claude-code/claude-code-hook-fragment.ts` 渲染 exec 形式加 `${CLAUDE_PLUGIN_ROOT}` | 信封、outcome、回读摘要、ambiguous 解决；hook 通道**已落地**：观察脚本 `src/entrypoints/wakeflow-hook-observer.ts` 把两宿主同名的四个事件写成同形记录，制品的 `hooks/observe.mjs` 与 `hooks/hooks.json` 由构建器渲染（2026-09-18 gate-log §13.97，已实现、宿主未验证）；1.4.5 起观察器没有宿主分支：每个宿主在 `src/hosts/<host>/<host>-hook-observation.ts` 给出一份观察配置（Claude Code 的 prompt 外壳剥离与 tmux 窗口状态投影；Codex 原样取 prompt、没有窗口状态），制品的 `hooks/observe.mjs` 把本宿主那一份交给共用的观察器（gate-log §13.312 批 K2）；Claude Code 的片段另有一个不是观察的事件——`PreToolUse` 上的写守卫（`src/entrypoints/wakeflow-hook-write-guard.ts`，gate-log §13.251），同一个脚本按 argv 的标记分派 |
 | ADR-0010 worktree | Worktree 线程，detached HEAD，结果导入前需建分支，默认保留 15 个 | `claude --worktree <name>`，分支 `worktree-<name>`，退出无改动自动清理 | porcelain 回执、pod 四状态、关闭先于会话归档 |
 | 9 状态栏 | 无 | statusline 与 tmux 助手两份资产、`settings.local.json` | 无 |
 | 10 命令面 | 无 slash 命令 | 4 个命令（`/wakeflow:init`、`/wakeflow:status`、`/wakeflow:next`、`/wakeflow:pod`；Claude Code 的插件命令一律带插件名前缀，2026-09-24 联合测试确认裸名 `/wakeflow-next` 不可解析，§13.119），且命令不承载技能之外的步骤 | skills 文本 |

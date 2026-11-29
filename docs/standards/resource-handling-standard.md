@@ -105,6 +105,7 @@ domain-validated model
 
 - parser 只用于进程边界上的第一次领域解析：读盘的文档，以及请求里 Schema 表达不了的原始子对象。它先完成被动 JSON 数据准入和 Schema validation，再重建领域模型的固定字段顺序；进程内已经有类型的值不再经过 parser（1.4.5 修订，用户 2026-11-27 裁决，gate-log §13.304）；
 - writer 只序列化领域模型类型的值，不再重新解析。模型只由本 codec 的 `parse…` / `create…` 构造，其他模块不以字面量、展开或 `as` 构造模型（类型与评审保证）。序列化本身仍做 JSON 数据准入（规范化 JSON 的遍历），reader 对每份文档做完整解析与往返核对，所以写错的模型在下一次读时 fail closed，不会被静默接受。需要在运行时证明"出自签发方"的对象（预备提交、暂存地址、已签发的事务与记录）继续用 WeakSet 签发标记；
+- 品牌只证明一次：Schema 本身就是完整证明的词法品牌（带前缀的 UUID v4、裸 UUID v4、SHA-256 摘要）由那一次 Schema 运行证明、随生成类型往下带，之下不再重新解析，也不强转（强转只在声明品牌的模块与 `src/contracts/generated/` 里，`tests/tooling/architecture/brand-cast-guard.test.ts` 守住）；没有 Schema 证明的值（目录名与文件名里的标识、要查 NFC 的路径、要查日历的时刻）在它进入的地方解析一次，之后带着品牌（1.4.5，open-items L22，gate-log §13.310、§13.311）；
 - reader 拒绝非 deterministic pretty representation，不自动重排或修复已有 authority；
 - Schema 只拥有 portable structure/lexical contract；typed reference、集合关系、authority 与 state transition 继续由领域 owner 校验；
 - compact canonical JSON 只用于 semantic digest、wire comparison 或显式协议，不再作为另一种普通 standalone 文件展示格式。
@@ -472,6 +473,8 @@ Claude catalog必须将其node policy明确为非可执行private file。
 
 <a id="resource-standard-sources"></a>
 ## 19. 主要事实来源
+
+> 2026-11-29 注：本节是建立本标准时（2026-08 至 09）的来源清单，不随代码更新。旧 `core/` 与旧插件脚本、TODO 集合（ADR-0011 删除）、独占文件锁（1.4.4 起是内核咨询锁，ADR-0033，`src/foundation/filesystem/kernel-file-lock.ts`）与 ledger 的发布意图（1.4 第 5 段删除，gate-log §13.268）这几处链接已经失效；现行实现以 `src/` 为准。
 
 - [当前 layout descriptor](../../core/scripts/lib/wakeflow-layout-descriptor.mjs)：旧资源 key、authority、lifecycle、owner、tracking、scope 与 create timing 的事实来源；Codex 当前得到 122 项，Claude Code 当前得到 143 项。
 - [Codex host profile](../../plugins/codex-wakeflow/scripts/lib/wakeflow-host-profile.mjs) 与 [Claude Code host profile](../../plugins/claude-code-wakeflow/scripts/lib/wakeflow-host-profile.mjs)：21 项 host-only 差异的来源。

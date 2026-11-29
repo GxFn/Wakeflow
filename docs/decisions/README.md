@@ -69,6 +69,6 @@
 | TSD-01 到 TSD-11 开发约束 | [plan/typescript-reimplementation-plan.md §3](../plan/typescript-reimplementation-plan.md) |
 | 资源处理归一标准 RH-1 到 RH-6 | [standards/resource-handling-standard.md](../standards/resource-handling-standard.md) |
 | Demand 是唯一的事件溯源聚合；不保留 JSONL、双 authority、stream lock | [plan §13 E2 行](../plan/typescript-reimplementation-plan.md) 与 [progress/consolidation-gate-log.md §13](../progress/consolidation-gate-log.md) |
-| 独占锁不自动打破失效锁，残留由 owner 显式退休 | `src/foundation/filesystem/rooted-exclusive-file-lock.ts` 头注释 |
+| 独占锁不自动打破失效锁，残留由 owner 显式退休（2026-11-25 起由 ADR-0033 取代：锁是内核咨询锁，持有者死掉就没有锁，没有残留可退休） | [ADR-0033](./0033-kernel-advisory-locks.md)；原先的 `src/foundation/filesystem/rooted-exclusive-file-lock.ts` 已删除 |
 | foundation 禁止无 consumer 横向扩张 | [progress/consolidation-gate-log.md §6、§13.4](../progress/consolidation-gate-log.md) |
-| 公共入口按四组拆分，保留单一组合根 | [progress/consolidation-gate-log.md §13.64](../progress/consolidation-gate-log.md) |
+| 公共入口按四组拆分，保留单一组合根（1.4.5 主题 C 起不再分组：每个工具在所属切片的 `tool.ts` 里登记一次，目录按工具名收集，两个宿主的 MCP 入口共用一个服务体，gate-log §13.312） | [progress/consolidation-gate-log.md §13.64](../progress/consolidation-gate-log.md) |

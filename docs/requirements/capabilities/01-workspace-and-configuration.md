@@ -250,4 +250,4 @@
 
 | 项 | 修订后 |
 | --- | --- |
-| 维护预览的 `next.owner`（open-items Z2） | 一份就绪的计划由谁应用：私有模式收敛归 Controller（§13.226，不变）；**只重装宿主私有资产的 reconcile 也归 Controller**——计划的每一步都是宿主入口声明的私有资产操作（Claude Code：`statusline-asset`、`tmux-asset`、`desktop-asset`），换上的是已装制品里的字节，不碰用户的任何文件。计划里只要还有别的步骤（共享步、设置条目等）整份仍由用户确认。种类表是宿主门面上的一个可选值，公共协调器不认文件名；Codex 没有这类操作。 |
+| 维护预览的 `next.owner`（open-items Z2） | 一份就绪的计划由谁应用：私有模式收敛归 Controller（§13.226，不变）；**只重装宿主私有资产的 reconcile 也归 Controller**——计划的每一步都是宿主入口声明的私有资产操作（Claude Code：`statusline-asset`、`tmux-asset`、`desktop-asset`），换上的是已装制品里的字节，不碰用户的任何文件。计划里只要还有别的步骤（共享步、设置条目等）整份仍由用户确认。种类表是宿主门面上的一个可选值，公共协调器不认文件名；Codex 没有这类操作。（宿主门面在 1.4.5 删除：种类表现在是宿主值的 `maintenance.privateAssetOperationKinds`，见 `src/workspace/host/wakeflow-host.ts`，Codex 为空。） |

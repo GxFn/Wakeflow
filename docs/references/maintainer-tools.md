@@ -5,7 +5,7 @@
 > 建立日期：2026-10-03
 > 上位文档：[工具规划](../reviews/2026-10-03-development-and-operations-tooling-plan.md)
 
-这些命令在 Wakeflow 源码仓库根目录执行，服务开发和维护。入口是 `npm run wf -- ...`；需要 stdout 只包含 JSON 时使用 `npm run --silent wf -- ...`。它们不属于已安装插件的二十个公共 MCP 工具，不创建聊天或侧栏项目、不安装或激活插件。`lab create` 仅在明确指定的新可丢弃根内，经公共 MCP 初始化合成工作区。
+这些命令在 Wakeflow 源码仓库根目录执行，服务开发和维护。入口是 `npm run wf -- ...`；需要 stdout 只包含 JSON 时使用 `npm run --silent wf -- ...`。它们不属于已安装插件的二十一个公共 MCP 工具，不创建聊天或侧栏项目、不安装或激活插件。`lab create` 仅在明确指定的新可丢弃根内，经公共 MCP 初始化合成工作区。
 
 ## 1. 执行验证
 
@@ -17,17 +17,17 @@ npm run wf -- verify artifact
 
 | 档位 | 实际执行 | 范围 |
 | --- | --- | --- |
-| quick | typecheck、架构、lint、format、knip（默认与生产两种模式），加明确列出的聚焦测试 | 全仓静态检查和所选测试；不会自动选择相关测试 |
+| quick | typecheck、架构、lint、format、knip（默认与生产两种模式，第 30 节），加明确列出的聚焦测试或 `--changed` 选中的测试 | 全仓静态检查和所选测试；不带 `--changed` 时不会自动选择相关测试 |
 | gate | 现有 `npm test` | 完整源码门；没有替换或缩减既有测试清单 |
 | artifact | `build:check`，然后 `smoke:artifacts` | 双制品完整性、五幕合成环境冒烟，加 lab 的 dual-product 与 worktree 四个实验（§13.206 D2）；不是原生会话验收 |
 
 验证不会隐式执行 `build:artifacts:committed` 来修复漂移。需要重建时仍明确运行原命令。
 
-分级（CLAUDE.md Verification，§13.181）：第 0 级每次改完跑 `verify quick --changed`；第 1 级提交前再加 `impact report` 点名的套件与 `handoff`；第 2 级完整门只在推送或打 tag 前、改到 `src/foundation`、`src/kernel`、`src/contracts`、`tests/scenarios`、`tooling/testing` 或 Biome/knip/tsconfig 时、以及每天收尾一次。`impact report` 的 `tier` 字段给出当前变更集的级别与理由；只有第 2 级的回执写回耗时表。agent-text 的改动经资源边选中制品测试（第 14 节），归第 1 级；`impact report` 的建议命令跟着级别走，只有第 2 级才列完整门（§13.204）。门在跑时不要再起任何编译、扫描或测试。
+分级（CLAUDE.md Verification，§13.181）：第 0 级每次改完跑 `verify quick --changed`；第 1 级提交前再加 `impact report` 点名的套件与 `handoff`；改到 `src/foundation`、`src/kernel`、`src/contracts`、`tests/scenarios`、`tooling/testing`、层表 `tooling/architecture/layer-map.cjs` 或 Biome/`knip.ts`/tsconfig 时 `impact report` 给出第 2 级；1.4.2 起第 2 级完整门是要安排的事件（open-items D13，§13.276）：推送或发布之前跑、每个阶段至多一次，开跑之前树已冻结、便宜的检查已经绿了，在一次性检出里跑（`npm run gate:sandbox`，第 13 节）；绿门之后只改注释、空白、文档、agent 文本或耗时表的，不再过第二次门。`impact report` 的 `tier` 字段给出当前变更集的级别与理由；只有第 2 级的回执写回耗时表。agent-text 的改动经资源边选中制品测试（第 14 节），归第 1 级；`impact report` 的建议命令跟着级别走，只有第 2 级才列完整门（§13.204）。门在跑时不要再起任何编译、扫描或测试。
 
 测试文件由官方 `node:test.run({files})` 接收既有耗时队列，保持每文件一个进程。Node 24 CLI会重新排序显式文件参数，因此本轮改用程序化入口；真实进程回归同时检查实际执行顺序与选择记录，终端和JSONL仍来自同一原生事件流。见[Node 24.19测试入口](https://nodejs.org/download/release/v24.19.0/docs/api/test.html#runoptions)。
 
-并发度是文件 worker 数（`WAKEFLOW_TEST_CONCURRENCY`，缺省一 CPU 一 worker），是整次运行的预算。运行器把排好序的清单分成几条并行的“道”（§13.204）：预算不足 6 或清单里没有负载敏感文件时单道（CI 固定 2 worker，行为不变）；否则 `tests/scenarios/` 的两个场景链文件进链道、带 `loadSensitive` 标签的文件（含经夹具间接到达标签的，按静态导入闭包识别）进隔离道，两条道各用 2 个 worker 立即开始，此时机器上只有四个测试进程；其余文件等隔离道结束后以“预算减链道”的 worker 数开始。每条道是一次独立的 `node:test.run()`，事件合成一条流，终端与 `test-events.jsonl` 只有一份运行尾部，`test-selection.json` 记下道计划（`lanes`）；子进程看到的 `WAKEFLOW_TEST_CONCURRENCY` 是本道的并发度。8 CPU 上整门从单道 2 worker 的约 36 分钟降到约 18 分钟；再往下的关键路径是两个场景链文件（各约 11 分钟，顺序推进，拆分要先做工作区快照）。历史记录：单道 4 worker 曾出现准备阶段和慢场景超时、6 worker 出现初始化超时（§13.153），8 worker 下 hook 观察的大目录测试与 permission-mode 的 fresh 初始化超时（现已带标签进隔离道）。并发适用性必须随实际负载判断，不能仅凭一次通过就当作稳定上限；调整并发不改变用例、断言、fsync 或测试自己的超时，每轮结果分别保存。
+并发度是文件 worker 数（`WAKEFLOW_TEST_CONCURRENCY`，缺省一 CPU 一 worker），是整次运行的预算。运行器把排好序的清单分成几条并行的“道”（§13.204）：预算不足 6 或清单里没有负载敏感文件时单道（CI 固定 2 worker，行为不变）；否则 `tests/scenarios/` 的场景链文件（§13.204 时两个，1.4.2 起只有 Claude Code 桌面会话一个）进链道、带 `loadSensitive` 标签的文件（含经夹具间接到达标签的，按静态导入闭包识别）进隔离道，两条道各用 2 个 worker 立即开始，此时机器上只有四个测试进程；其余文件等隔离道结束后以“预算减链道”的 worker 数开始。每条道是一次独立的 `node:test.run()`，事件合成一条流，终端与 `test-events.jsonl` 只有一份运行尾部，`test-selection.json` 记下道计划（`lanes`）；子进程看到的 `WAKEFLOW_TEST_CONCURRENCY` 是本道的并发度。8 CPU 上整门从单道 2 worker 的约 36 分钟降到约 18 分钟；再往下的关键路径是两个场景链文件（各约 11 分钟，顺序推进，拆分要先做工作区快照）。历史记录：单道 4 worker 曾出现准备阶段和慢场景超时、6 worker 出现初始化超时（§13.153），8 worker 下 hook 观察的大目录测试与 permission-mode 的 fresh 初始化超时（现已带标签进隔离道）。并发适用性必须随实际负载判断，不能仅凭一次通过就当作稳定上限；调整并发不改变用例、断言、fsync 或测试自己的超时，每轮结果分别保存。
 
 每次创建一个私有 `.build/verification/run-…/` 目录，保存：
 
@@ -127,7 +127,7 @@ npm run --silent wf -- lab run --scenario worktree --dir "<new-worktree-root>" -
 | dual-product | 两个合成产品各自完成实现，再由独立 Test 合同执行两个步骤、生成各自证据并接受归档 |
 | worktree | 两个真实 Git 产品 worktree 中执行双产品与 Test 链；归档后两阶段关闭 pod，退役合成绑定，移除已核对的本次输出，再以非 force Git 命令回收检出和临时分支 |
 
-门里（`tests/tooling/lab/workflow-{codex,claude-code}.load.test.ts`）每宿主只跑 single-product；dual-product 与 worktree 四个实验由 `tests/tooling/lab/workflow-matrix.manual.ts` 在 `npm run smoke:artifacts` 里跑，两个同时（§13.206 D2）。三个场景是固定算术夹具，产品代码由场景写入并由实际 Node 子进程执行；Controller 复算结果、核对证据字节后才在夹具中记录决定。它们不接受用户产品任务，不是通用自动 Controller。宿主身份、投递和结束观察由生成制品的 hook 入口合成，明确记录 `synthetic-generated-hooks`；没有创建原生聊天、tmux pane 或实际发送消息。实际原生验收始终 `unverified`。
+门里不跑这些实验：原先每宿主跑 single-product 的两个文件在 1.4.2 的验证瘦身里删掉了（open-items D13）；dual-product 与 worktree 四个实验由 `tests/tooling/lab/workflow-matrix.manual.ts` 在 `npm run smoke:artifacts` 里跑，两个同时（§13.206 D2），`smoke:candidate` 不跑它们（§13.313）。合成的宿主观察从制品里读宿主的数据模块（`lib/hosts/<host>/<host>-host-data.js`，取宿主缺省传输的资源 profile；`tooling/lab/synthetic-host.ts`），两个宿主同一种读法，读不到是 `lab-host-profile-unavailable`。三个场景是固定算术夹具，产品代码由场景写入并由实际 Node 子进程执行；Controller 复算结果、核对证据字节后才在夹具中记录决定。它们不接受用户产品任务，不是通用自动 Controller。宿主身份、投递和结束观察由生成制品的 hook 入口合成，明确记录 `synthetic-generated-hooks`；没有创建原生聊天、tmux pane 或实际发送消息。实际原生验收始终 `unverified`。
 
 每次业务实验完成前先保留严格 verify 的 `window-runtime-unverified` 结果，验证合成 hook 没有被升级为原生 MCP 关联；之后退役本次合成绑定，再要求清理后的工作区完整 verify 通过。前后两次检查不能混成“真实窗口全部通过”。
 
@@ -419,7 +419,7 @@ npm run --silent wf -- test flaky --files tests/kernel/hook-observations.load.te
 
 同一组文件重复运行 N 次（1–20），每次是一条完整的聚焦运行，整个分诊持有构建锁；输出每次的结果与耗时，混合结果标为 `flaky` 且非零退出，全部失败也非零。它不自动重试洗绿，日志与 `triage.json` 留在 `.build/flaky/run-…/`。
 
-负载敏感用例带标签（`tests/support/load-sensitive.ts` 的 `loadSensitive(t, reason)`，open-items D9）；整个文件都带标签的用 `.load.test.ts` 后缀（lab 的五个文件、permission-mode、hook 观察的大目录用例，§13.206 D3），`wf test levels` 报出混合与后缀不一致的文件（第 25 节）：真实子进程、墙钟等待或外部 CLI 的用例——lab 的 240 秒实验、读写许可的真实读者进程与 latch 等待、排他锁的八方争用、tmux 助手的脱离重启、运行器取消真实测试子进程、hook 观察的上万条目真实目录树、permission-mode 的 fresh 初始化与真实 fsync 夹具、运行器分道的真实子进程计时（后三项 §13.204 新增）——在测试诊断里写出原因，并在 `WAKEFLOW_TEST_CONCURRENCY` 高于推荐值 2 时点名（CI 固定 2 个 worker；本地运行器把带标签的文件放进 2 worker 的隔离道、子进程看到的就是 2，见第 1 节的道，只有显式用高并发单道跑它们时才会点名）；它不改变断言。开发机繁忙时 `WAKEFLOW_TEST_SKIP_LOAD_SENSITIVE=1` 把这些用例标为 skip，门与 CI 从不设置它，所以不能用它把偶发失败说成通过。latch 与锁等待仍是墙钟（`rooted-exclusive-file-lock.ts` 的 `waitForRetry`、读写许可的 latch），时钟注入未做。
+负载敏感用例带标签（`tests/support/load-sensitive.ts` 的 `loadSensitive(t, reason)`，open-items D9）；整个文件都带标签的用 `.load.test.ts` 后缀（现在是 permission-mode、hook 观察的大目录用例、证据与维护的两份强杀恢复；§13.206 D3 时另有 lab 的五个文件，1.4.2 删除），`wf test levels` 报出混合与后缀不一致的文件（第 25 节）：真实子进程、墙钟等待或外部 CLI 的用例——lab 的 240 秒实验、读写许可的真实读者进程与 latch 等待、排他锁的八方争用、tmux 助手的脱离重启、运行器取消真实测试子进程、hook 观察的上万条目真实目录树、permission-mode 的 fresh 初始化与真实 fsync 夹具、运行器分道的真实子进程计时（后三项 §13.204 新增）——在测试诊断里写出原因，并在 `WAKEFLOW_TEST_CONCURRENCY` 高于推荐值 2 时点名（CI 固定 2 个 worker；本地运行器把带标签的文件放进 2 worker 的隔离道、子进程看到的就是 2，见第 1 节的道，只有显式用高并发单道跑它们时才会点名）；它不改变断言。开发机繁忙时 `WAKEFLOW_TEST_SKIP_LOAD_SENSITIVE=1` 把这些用例标为 skip，门与 CI 从不设置它，所以不能用它把偶发失败说成通过。latch 与锁等待仍是墙钟（1.4.4 起是内核咨询锁 `foundation/filesystem/kernel-file-lock.ts` 的轮询等待 `waitBeforeRetry`，ADR-0033；读写许可的 latch），时钟注入未做。
 
 ## 20. 图谱漂移摘要
 
@@ -534,3 +534,17 @@ ADR-0032 的前后对照由这条命令量出（`tooling/metrics/storage-metrics
 结果里只有计数与毫秒，没有路径与内容。它不读也不改仓库状态、不进制品；变更类工具会真的改工作区，所以和 `mcp call` 一样只对可丢弃工作区使用。
 
 基线（1.4.0 的制品，一次性测试工作区，约 1,150 个状态文件；[gate-log §13.273](../progress/consolidation-gate-log.md)）：一次 `status` 82,135 次调用，其中核对路径 65,851 次，墙钟 1.85 到 2.07 秒。这个数是在计数脚本的三处修正之前量的：当时目录句柄的 `close` 每次记两次（那次约多记 1,036 次），文件句柄的 `close` 一次也没记，同步嵌套的调用各记一次；核对路径与同步两类的口径没有变。所以阶段验收的“之前”要用当前的命令在同一份冻结副本上重量，不直接拿这个数比。[1.4.1 存储层计划](../reviews/2026-11-19-1.4.1-storage-layer-plan.md)第 2 节的 76,619 是临时脚本还没数目录遍历时的口径。
+
+## 30. 静态检查：依赖方向、未使用代码与静态守卫
+
+```bash
+npm run check:architecture
+npm run check:unused
+npm run check:unused:production
+```
+
+`check:architecture` 用 dependency-cruiser（SWC 解析器）扫 `src`、`tests`、`tooling`，规则在 `.dependency-cruiser.cjs`：每层一条"只引用这些层"、层内每个切片一条"只引用更低层级的切片"，都由 `tooling/architecture/layer-map.cjs` 的层表与层级表生成（九层与层内层级见 ADR-0013 补记二）；另有能力切片之间、宿主之间互不引用，工具登记的位置（能力切片只经 `application/command` 的工厂到达命令外壳与发布事务，只有切片的 `tool.ts` 调用工厂，入口只从切片的 `tool.ts` 与 `contract.ts` 取东西），钩子观察器与各宿主观察配置的闭包只到 foundation、contracts 与 kernel，等等。入口 `tooling/architecture/check-dependencies.ts` 在规则之外再做三件事：层表与层级表必须与 `src/` 下的实际目录一一对应；SWC 不给导入标"只引类型"，所以声明了 `dependencyTypesNot: ["type-only"]` 的规则报出的违例由它自己解析源文件判断，整条边只由 `import type` / `export type` 构成才放过（输出的 `typeOnlyEdges` 是放过的条数）；`src` 里没有生产导入方的模块必须列在 `ADMITTED_PRODUCTION_ROOTS` 里，表里的条目不再是根同样失败——现在 15 个：两个 MCP 入口、钩子观察器、三段宿主脚本的源文件与两份环境声明、两个宿主各自的 agent-text 画像、hook 片段与 hook 观察配置、Claude Code 的 MCP 配置。扫到零个模块或零条依赖按失败算。成功时输出一行 JSON（模块数、依赖数、`productionRoots`、`levelledSlices`、`typeOnlyEdges`）。
+
+`check:unused` 与 `check:unused:production` 是 knip 的两种模式，共用 `knip.ts`（1.4.5 起取代 `knip.json`）：默认模式把测试也算作使用方；生产模式只认带 `!` 的生产入口与项目，只有测试在用的导出是一条发现，文件内的使用也不算；有意留下的两处写在 `ignoreIssues` 里，各带一行理由（§13.305）。两种模式都在 `npm test` 与 `wf verify quick` 里（第 1 节）。
+
+`tests/tooling/architecture/` 里的五份测试也是这类检查：它们只读仓库里的文本（`src/` 的源文件或 `biome.json`），不写盘、不起子进程，随 `npm test` 跑。`cause-chain-guard` 要求翻译捕到的错误时把它作为 `cause` 传下去，有意不传的地方列在白名单里、每条一句理由，条目或次数对不上代码也算失败（§13.309）；`brand-cast-guard` 要求品牌类型的强转只出现在声明它的模块与 `src/contracts/generated/` 里，校验器的调用点不许自己指定类型参数（§13.310）；`result-review-snapshot-readers` 要求能力切片读结果审查快照只经带翻译的读取器（§13.312 批 N）；`host-knowledge-inventory` 与 `complexity-allowlist` 把宿主专属词汇在宿主层之外的出现、认知复杂度的豁免清单钉成只减不增的数字。

@@ -18,6 +18,8 @@
 - 每次聚合转换对整个状态至少做 4 次 `parseDemandAggregateState`，每次含 6 份子 schema 的运行时校验；`prepareDemandEventStreamCommit` 把同一 commit evolve 两遍。
 - 上限 `DEMAND_FILE_EVENT_STORE_MAXIMUM_COMMITS = 10_000`，达到后 `fail("capacity")`，该 Demand 永久不可写。
 
+> 2026-11-29 注：以上是 `c0098e2` 上的事实，不是现状。选项 A 落地之后，变更与只读入口都经 `openDemandOperationAuthorityContext`（`src/governance/demand/demand-operation-authority-context.ts`）按快照加尾部加载；只读入口另有的 `openDemandReadAuthorityContext` 已在 1.4.5 主题 C 中删除（gate-log §13.312）。从 Commit 1 的完整重放由需要它的入口显式要求（verify 的门、受管证据的发布）。
+
 全量 TS 测试门 1,023 项墙钟 6 分 07 秒，78 项单个超过 10 秒，最慢 48 秒，集中在治理纵切。
 
 外部参照：Kurrent 关于快照的指南建议把快照当作战术优化并优先缩短流的生命周期；Oskar Dudycz 的幂等命令处理建议用可预测的命令标识让重试自然命中。

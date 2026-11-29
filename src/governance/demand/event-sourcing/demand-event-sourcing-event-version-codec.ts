@@ -8,14 +8,11 @@ import { WAKEFLOW_DELIVERY_OUTCOME_SCHEMA } from "../../../contracts/generated/g
 import { WAKEFLOW_DELIVERY_REARM_SCHEMA } from "../../../contracts/generated/governance/delivery/delivery-rearm.generated.js";
 import { WAKEFLOW_CALLBACK_REISSUED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/callback-reissued-event-data-v1.generated.js";
 import { WAKEFLOW_CONTROLLER_TARGET_REVIEW_DECIDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/controller-target-review-decided-event-data-v1.generated.js";
-import { WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/decision-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_DELIVERY_OUTCOME_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/delivery-outcome-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_DELIVERY_PREPARED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/delivery-prepared-event-data-v1.generated.js";
 import { WAKEFLOW_DELIVERY_REARMED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/delivery-rearmed-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_CANCELLED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-cancelled-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_COMPLETED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-completed-event-data-v1.generated.js";
-import { WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-continued-event-data-v1.generated.js";
-import { WAKEFLOW_DEMAND_ESCALATED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-escalated-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_PUBLISHED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-published-event-data-v1.generated.js";
 import { WAKEFLOW_MANAGED_EVIDENCE_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/managed-evidence-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/product-defect-remediation-authorized-event-data-v1.generated.js";
@@ -37,21 +34,41 @@ import { WAKEFLOW_CONTROLLER_TEST_REVIEW_DECISION_SCHEMA } from "../../../contra
 import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../../contracts/generated/governance/tasking/task-package.generated.js";
 import { WAKEFLOW_TEST_EXECUTION_ATTEMPT_SCHEMA } from "../../../contracts/generated/governance/testing/test-execution-attempt.generated.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_SCHEMA } from "../../../contracts/generated/workspace/window-host-binding.generated.js";
+import type { JsonObject, JsonValue } from "../../../foundation/data/json-value.js";
 import {
-  type JsonObject,
-  type JsonValue,
-  parseJsonValue,
-} from "../../../foundation/data/json-value.js";
-import {
+  type EventSourcingVersionEvolutionDefinition,
   EventSourcingVersionEvolutionError,
   EventSourcingVersionEvolutionRegistry,
+  type EventSourcingVersionValidator,
 } from "../../../foundation/event-sourcing/event-sourcing-version-evolution.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import {
+  assertDemandEventRelations,
+  type DemandEventHeader,
   type DemandUncommittedEvent,
-  parseDemandUncommittedEvent,
+  decodeCallbackReissuedEvent,
+  decodeDecisionRecordedEvent,
+  decodeDeliveryOutcomeRecordedEvent,
+  decodeDeliveryPreparedEvent,
+  decodeDeliveryRearmedEvent,
+  decodeDemandCancelledEvent,
+  decodeDemandCompletedEvent,
+  decodeDemandContinuedEvent,
+  decodeDemandEscalatedEvent,
+  decodeDemandPublishedEvent,
+  decodeManagedEvidenceRecordedEvent,
+  decodeProductDefectRemediationAuthorizedEvent,
+  decodeTargetResultDecidedEvent,
+  decodeTargetResultRecordedEvent,
+  decodeTargetTaskPlannedEvent,
+  validateDecisionRecordedEventData,
+  validateDemandContinuedEventData,
+  validateDemandEscalatedEventData,
 } from "./demand-event-sourcing-event.js";
-import type { DemandEventSourcingPersistedEventEnvelope } from "./demand-event-sourcing-persisted-event-envelope.js";
+import {
+  type DemandEventSourcingPersistedEventEnvelope,
+  parseDemandEventSourcingPersistedEventData,
+} from "./demand-event-sourcing-persisted-event-envelope.js";
 
 /** Demand 事件溯源各事件家族的持久化版本编解码器和当前版本写入器。 */
 
@@ -129,23 +146,6 @@ const validateCompletedV1 = createRuntimeJsonSchemaValidator(
     WAKEFLOW_SHA256_DIGEST_SCHEMA,
     WAKEFLOW_UTC_INSTANT_SCHEMA,
   ],
-);
-const LIFECYCLE_REFERENCES = [
-  WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
-  WAKEFLOW_SHA256_DIGEST_SCHEMA,
-  WAKEFLOW_UTC_INSTANT_SCHEMA,
-];
-const validateEscalatedV1 = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_DEMAND_ESCALATED_EVENT_DATA_V1_SCHEMA,
-  LIFECYCLE_REFERENCES,
-);
-const validateDecisionRecordedV1 = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA,
-  LIFECYCLE_REFERENCES,
-);
-const validateContinuedV1 = createRuntimeJsonSchemaValidator(
-  WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA,
-  LIFECYCLE_REFERENCES,
 );
 const validateTargetTaskPlannedV1 = createRuntimeJsonSchemaValidator(
   WAKEFLOW_TARGET_TASK_PLANNED_EVENT_DATA_V1_SCHEMA,
@@ -242,84 +242,6 @@ const validateProductDefectRemediationAuthorizedV1 = createRuntimeJsonSchemaVali
   ],
 );
 
-function parsePublishedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validatePublishedV1(value);
-  if (!result.ok) throw new TypeError("Demand published v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseManagedEvidenceRecordedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateManagedEvidenceRecordedV1(value);
-  if (!result.ok) {
-    throw new TypeError("Managed evidence recorded v1 data is invalid.");
-  }
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseCancelledV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateCancelledV1(value);
-  if (!result.ok) throw new TypeError("Demand cancelled v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseCompletedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateCompletedV1(value);
-  if (!result.ok) throw new TypeError("Demand completed v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseEscalatedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateEscalatedV1(value);
-  if (!result.ok) throw new TypeError("Demand escalated v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseDecisionRecordedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateDecisionRecordedV1(value);
-  if (!result.ok) throw new TypeError("Decision recorded v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseContinuedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateContinuedV1(value);
-  if (!result.ok) throw new TypeError("Demand continued v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseTargetTaskPlannedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateTargetTaskPlannedV1(value);
-  if (!result.ok) throw new TypeError("Target task planned v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseDeliveryPreparedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateDeliveryPreparedV1(value);
-  if (!result.ok) throw new TypeError("Delivery prepared v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseDeliveryOutcomeRecordedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateDeliveryOutcomeRecordedV1(value);
-  if (!result.ok) {
-    throw new TypeError("Delivery outcome recorded v1 data is invalid.");
-  }
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseDeliveryRearmedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateDeliveryRearmedV1(value);
-  if (!result.ok) throw new TypeError("Delivery rearmed v1 data is invalid.");
-  return parseJsonValue(result.value, "$data");
-}
-
-function parseTargetResultRecordedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateTargetResultRecordedV1(value);
-  if (!result.ok) {
-    throw new TypeError("Target result recorded v1 data is invalid.");
-  }
-  return parseJsonValue(result.value, "$data");
-}
-
 const validateTargetResultRecordedV2 = createRuntimeJsonSchemaValidator(
   WAKEFLOW_TARGET_RESULT_RECORDED_EVENT_DATA_V2_SCHEMA,
   [
@@ -338,14 +260,6 @@ const validateTargetResultRecordedV2 = createRuntimeJsonSchemaValidator(
   ],
 );
 
-function parseTargetResultRecordedV2(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateTargetResultRecordedV2(value);
-  if (!result.ok) {
-    throw new TypeError("Target result recorded v2 data is invalid.");
-  }
-  return parseJsonValue(result.value, "$data");
-}
-
 /**
  * `result.target-result-recorded` 的第一步升级（ADR-0030 决定 4）：版本 1 → 版本 2。
  *
@@ -358,217 +272,191 @@ function upcastTargetResultRecordedV1(value: Readonly<JsonValue>): Readonly<Json
   return value;
 }
 
-function parseControllerTargetReviewDecidedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateControllerTargetReviewDecidedV1(value);
-  if (!result.ok) {
-    throw new TypeError("Controller target review decided v1 data is invalid.");
-  }
-  return parseJsonValue(result.value, "$data");
+/** 事件头（来自持久化封装）。 */
+function headerOf(
+  envelope: Readonly<DemandEventSourcingPersistedEventEnvelope>,
+): Readonly<DemandEventHeader> {
+  return Object.freeze({
+    eventId: envelope.eventId,
+    demandId: envelope.demandId,
+    recordedAt: envelope.recordedAt,
+  });
 }
 
-function parseCallbackReissuedV1(value: Readonly<JsonValue>): Readonly<JsonValue> {
-  const result = validateCallbackReissuedV1(value);
-  if (!result.ok) {
-    throw new TypeError("Callback reissued v1 data is invalid.");
-  }
-  return parseJsonValue(result.value, "$data");
+/**
+ * 一个事件家族：受支持的持久化版本、当前版本的校验器，以及"把持久化数据演进到当前版本、再建出当前事件"的
+ * 解码。各家族当前版本的数据类型不同，这里把它们收成同一个签名，按事件类型查表不需要强转。
+ */
+interface DemandEventFamily {
+  readonly currentVersion: number;
+  readonly supportedVersions: readonly number[];
+  readonly validateCurrent: EventSourcingVersionValidator<unknown>;
+  readonly decode: (
+    envelope: Readonly<DemandEventSourcingPersistedEventEnvelope>,
+  ) => Readonly<DemandUncommittedEvent>;
 }
 
-function parseProductDefectRemediationAuthorizedV1(
-  value: Readonly<JsonValue>,
-): Readonly<JsonValue> {
-  const result = validateProductDefectRemediationAuthorizedV1(value);
-  if (!result.ok) {
-    throw new TypeError("Product defect remediation authorized v1 data is invalid.");
-  }
-  return parseJsonValue(result.value, "$data");
+function eventFamily<Current>(
+  definition: EventSourcingVersionEvolutionDefinition<Current>,
+  decode: (
+    header: Readonly<DemandEventHeader>,
+    data: Readonly<Current>,
+  ) => Readonly<DemandUncommittedEvent>,
+): Readonly<DemandEventFamily> {
+  const registry = new EventSourcingVersionEvolutionRegistry(definition);
+  return Object.freeze({
+    currentVersion: definition.currentVersion,
+    supportedVersions: registry.supportedVersions,
+    validateCurrent: definition.current,
+    decode: (envelope: Readonly<DemandEventSourcingPersistedEventEnvelope>) =>
+      decode(headerOf(envelope), registry.evolve(envelope.eventVersion, envelope.data)),
+  });
 }
 
-const PUBLISHED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["publication.demand-published"],
-  codecs: [{ version: 1, parse: parsePublishedV1 }],
-  steps: [],
-});
+/** 只有一个持久化版本的家族：当前版本就是版本 1。 */
+function singleVersion<Current>(
+  eventType: DemandEventSourcingCurrentEventType,
+  current: EventSourcingVersionValidator<Current>,
+): EventSourcingVersionEvolutionDefinition<Current> {
+  return {
+    currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS[eventType],
+    current,
+    history: [],
+    steps: [],
+  };
+}
 
-const MANAGED_EVIDENCE_RECORDED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion:
-    DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["evidence.managed-evidence-recorded"],
-  codecs: [{ version: 1, parse: parseManagedEvidenceRecordedV1 }],
-  steps: [],
-});
-
-const CANCELLED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["lifecycle.demand-cancelled"],
-  codecs: [{ version: 1, parse: parseCancelledV1 }],
-  steps: [],
-});
-
-const COMPLETED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["lifecycle.demand-completed"],
-  codecs: [{ version: 1, parse: parseCompletedV1 }],
-  steps: [],
-});
-
-const ESCALATED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["lifecycle.demand-escalated"],
-  codecs: [{ version: 1, parse: parseEscalatedV1 }],
-  steps: [],
-});
-
-const DECISION_RECORDED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["lifecycle.decision-recorded"],
-  codecs: [{ version: 1, parse: parseDecisionRecordedV1 }],
-  steps: [],
-});
-
-const CONTINUED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["lifecycle.demand-continued"],
-  codecs: [{ version: 1, parse: parseContinuedV1 }],
-  steps: [],
-});
-
-const TARGET_TASK_PLANNED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["tasking.target-task-planned"],
-  codecs: [{ version: 1, parse: parseTargetTaskPlannedV1 }],
-  steps: [],
-});
-
-const DELIVERY_PREPARED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["delivery.delivery-prepared"],
-  codecs: [{ version: 1, parse: parseDeliveryPreparedV1 }],
-  steps: [],
-});
-const DELIVERY_OUTCOME_RECORDED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion:
-    DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["delivery.delivery-outcome-recorded"],
-  codecs: [{ version: 1, parse: parseDeliveryOutcomeRecordedV1 }],
-  steps: [],
-});
-const DELIVERY_REARMED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["delivery.delivery-rearmed"],
-  codecs: [{ version: 1, parse: parseDeliveryRearmedV1 }],
-  steps: [],
-});
-const TARGET_RESULT_RECORDED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["result.target-result-recorded"],
-  codecs: [
-    { version: 1, parse: parseTargetResultRecordedV1 },
-    { version: 2, parse: parseTargetResultRecordedV2 },
-  ],
-  steps: [{ fromVersion: 1, toVersion: 2, upcast: upcastTargetResultRecordedV1 }],
-});
-const CONTROLLER_TARGET_REVIEW_DECIDED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["review.target-result-decided"],
-  codecs: [{ version: 1, parse: parseControllerTargetReviewDecidedV1 }],
-  steps: [],
-});
-const CALLBACK_REISSUED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["result.callback-reissued"],
-  codecs: [{ version: 1, parse: parseCallbackReissuedV1 }],
-  steps: [],
-});
-const PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_REGISTRY = new EventSourcingVersionEvolutionRegistry({
-  currentVersion:
-    DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["review.product-defect-remediation-authorized"],
-  codecs: [
+const EVENT_FAMILIES = Object.freeze({
+  "delivery.delivery-outcome-recorded": eventFamily(
+    singleVersion("delivery.delivery-outcome-recorded", validateDeliveryOutcomeRecordedV1),
+    decodeDeliveryOutcomeRecordedEvent,
+  ),
+  "delivery.delivery-prepared": eventFamily(
+    singleVersion("delivery.delivery-prepared", validateDeliveryPreparedV1),
+    decodeDeliveryPreparedEvent,
+  ),
+  "delivery.delivery-rearmed": eventFamily(
+    singleVersion("delivery.delivery-rearmed", validateDeliveryRearmedV1),
+    decodeDeliveryRearmedEvent,
+  ),
+  "evidence.managed-evidence-recorded": eventFamily(
+    singleVersion("evidence.managed-evidence-recorded", validateManagedEvidenceRecordedV1),
+    decodeManagedEvidenceRecordedEvent,
+  ),
+  "lifecycle.decision-recorded": eventFamily(
+    singleVersion("lifecycle.decision-recorded", validateDecisionRecordedEventData),
+    decodeDecisionRecordedEvent,
+  ),
+  "lifecycle.demand-cancelled": eventFamily(
+    singleVersion("lifecycle.demand-cancelled", validateCancelledV1),
+    decodeDemandCancelledEvent,
+  ),
+  "lifecycle.demand-completed": eventFamily(
+    singleVersion("lifecycle.demand-completed", validateCompletedV1),
+    decodeDemandCompletedEvent,
+  ),
+  "lifecycle.demand-continued": eventFamily(
+    singleVersion("lifecycle.demand-continued", validateDemandContinuedEventData),
+    decodeDemandContinuedEvent,
+  ),
+  "lifecycle.demand-escalated": eventFamily(
+    singleVersion("lifecycle.demand-escalated", validateDemandEscalatedEventData),
+    decodeDemandEscalatedEvent,
+  ),
+  "publication.demand-published": eventFamily(
+    singleVersion("publication.demand-published", validatePublishedV1),
+    decodeDemandPublishedEvent,
+  ),
+  "result.callback-reissued": eventFamily(
+    singleVersion("result.callback-reissued", validateCallbackReissuedV1),
+    decodeCallbackReissuedEvent,
+  ),
+  "result.target-result-recorded": eventFamily(
     {
-      version: 1,
-      parse: parseProductDefectRemediationAuthorizedV1,
+      currentVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS["result.target-result-recorded"],
+      current: validateTargetResultRecordedV2,
+      history: [{ version: 1, validate: validateTargetResultRecordedV1 }],
+      steps: [{ fromVersion: 1, toVersion: 2, upcast: upcastTargetResultRecordedV1 }],
     },
-  ],
-  steps: [],
-});
-
-const EVENT_VERSION_REGISTRIES = Object.freeze({
-  "delivery.delivery-outcome-recorded": DELIVERY_OUTCOME_RECORDED_REGISTRY,
-  "delivery.delivery-prepared": DELIVERY_PREPARED_REGISTRY,
-  "delivery.delivery-rearmed": DELIVERY_REARMED_REGISTRY,
-  "evidence.managed-evidence-recorded": MANAGED_EVIDENCE_RECORDED_REGISTRY,
-  "lifecycle.decision-recorded": DECISION_RECORDED_REGISTRY,
-  "lifecycle.demand-cancelled": CANCELLED_REGISTRY,
-  "lifecycle.demand-completed": COMPLETED_REGISTRY,
-  "lifecycle.demand-continued": CONTINUED_REGISTRY,
-  "lifecycle.demand-escalated": ESCALATED_REGISTRY,
-  "publication.demand-published": PUBLISHED_REGISTRY,
-  "result.callback-reissued": CALLBACK_REISSUED_REGISTRY,
-  "result.target-result-recorded": TARGET_RESULT_RECORDED_REGISTRY,
-  "review.product-defect-remediation-authorized": PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_REGISTRY,
-  "review.target-result-decided": CONTROLLER_TARGET_REVIEW_DECIDED_REGISTRY,
-  "tasking.target-task-planned": TARGET_TASK_PLANNED_REGISTRY,
-} as const satisfies Readonly<
-  Record<DemandEventSourcingCurrentEventType, EventSourcingVersionEvolutionRegistry>
->);
+    decodeTargetResultRecordedEvent,
+  ),
+  "review.product-defect-remediation-authorized": eventFamily(
+    singleVersion(
+      "review.product-defect-remediation-authorized",
+      validateProductDefectRemediationAuthorizedV1,
+    ),
+    decodeProductDefectRemediationAuthorizedEvent,
+  ),
+  "review.target-result-decided": eventFamily(
+    singleVersion("review.target-result-decided", validateControllerTargetReviewDecidedV1),
+    decodeTargetResultDecidedEvent,
+  ),
+  "tasking.target-task-planned": eventFamily(
+    singleVersion("tasking.target-task-planned", validateTargetTaskPlannedV1),
+    decodeTargetTaskPlannedEvent,
+  ),
+} as const satisfies Readonly<Record<DemandEventSourcingCurrentEventType, DemandEventFamily>>);
 
 export const DEMAND_EVENT_SOURCING_SUPPORTED_EVENT_VERSIONS = Object.freeze({
-  "delivery.delivery-outcome-recorded": DELIVERY_OUTCOME_RECORDED_REGISTRY.supportedVersions,
-  "delivery.delivery-prepared": DELIVERY_PREPARED_REGISTRY.supportedVersions,
-  "delivery.delivery-rearmed": DELIVERY_REARMED_REGISTRY.supportedVersions,
-  "evidence.managed-evidence-recorded": MANAGED_EVIDENCE_RECORDED_REGISTRY.supportedVersions,
-  "lifecycle.decision-recorded": DECISION_RECORDED_REGISTRY.supportedVersions,
-  "lifecycle.demand-cancelled": CANCELLED_REGISTRY.supportedVersions,
-  "lifecycle.demand-completed": COMPLETED_REGISTRY.supportedVersions,
-  "lifecycle.demand-continued": CONTINUED_REGISTRY.supportedVersions,
-  "lifecycle.demand-escalated": ESCALATED_REGISTRY.supportedVersions,
-  "publication.demand-published": PUBLISHED_REGISTRY.supportedVersions,
-  "result.callback-reissued": CALLBACK_REISSUED_REGISTRY.supportedVersions,
-  "result.target-result-recorded": TARGET_RESULT_RECORDED_REGISTRY.supportedVersions,
+  "delivery.delivery-outcome-recorded":
+    EVENT_FAMILIES["delivery.delivery-outcome-recorded"].supportedVersions,
+  "delivery.delivery-prepared": EVENT_FAMILIES["delivery.delivery-prepared"].supportedVersions,
+  "delivery.delivery-rearmed": EVENT_FAMILIES["delivery.delivery-rearmed"].supportedVersions,
+  "evidence.managed-evidence-recorded":
+    EVENT_FAMILIES["evidence.managed-evidence-recorded"].supportedVersions,
+  "lifecycle.decision-recorded": EVENT_FAMILIES["lifecycle.decision-recorded"].supportedVersions,
+  "lifecycle.demand-cancelled": EVENT_FAMILIES["lifecycle.demand-cancelled"].supportedVersions,
+  "lifecycle.demand-completed": EVENT_FAMILIES["lifecycle.demand-completed"].supportedVersions,
+  "lifecycle.demand-continued": EVENT_FAMILIES["lifecycle.demand-continued"].supportedVersions,
+  "lifecycle.demand-escalated": EVENT_FAMILIES["lifecycle.demand-escalated"].supportedVersions,
+  "publication.demand-published": EVENT_FAMILIES["publication.demand-published"].supportedVersions,
+  "result.callback-reissued": EVENT_FAMILIES["result.callback-reissued"].supportedVersions,
+  "result.target-result-recorded":
+    EVENT_FAMILIES["result.target-result-recorded"].supportedVersions,
   "review.product-defect-remediation-authorized":
-    PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_REGISTRY.supportedVersions,
-  "review.target-result-decided": CONTROLLER_TARGET_REVIEW_DECIDED_REGISTRY.supportedVersions,
-  "tasking.target-task-planned": TARGET_TASK_PLANNED_REGISTRY.supportedVersions,
+    EVENT_FAMILIES["review.product-defect-remediation-authorized"].supportedVersions,
+  "review.target-result-decided": EVENT_FAMILIES["review.target-result-decided"].supportedVersions,
+  "tasking.target-task-planned": EVENT_FAMILIES["tasking.target-task-planned"].supportedVersions,
 } as const satisfies Readonly<Record<DemandEventSourcingCurrentEventType, readonly number[]>>);
 
 function isDemandEventSourcingCurrentEventType(
-  value: unknown,
+  value: string,
 ): value is DemandEventSourcingCurrentEventType {
-  return (
-    typeof value === "string" && Object.hasOwn(DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS, value)
-  );
+  return Object.hasOwn(EVENT_FAMILIES, value);
 }
 
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function parseEventDataObject(value: unknown, path: string): Readonly<JsonObject> {
-  const parsed = parseJsonValue(value, path);
-  if (!isJsonObject(parsed)) {
-    throw new TypeError("Demand event data must be a JSON object.");
-  }
-  return parsed;
-}
-
-/** 把持久化事件封装中的数据演进并投影为归约器接受的当前事件。 */
+/**
+ * 读盘时的解码，也是从未知数据到事件的唯一一步：封装里的数据由它的版本的 Schema 认定、逐级演进到当前版本，
+ * 由当前版本的 Schema 认定之后建出带类型的事件，再查事件自己的关系。
+ */
 export function decodeDemandEventSourcingPersistedEvent(
   envelope: Readonly<DemandEventSourcingPersistedEventEnvelope>,
 ): Readonly<DemandUncommittedEvent> {
   if (!isDemandEventSourcingCurrentEventType(envelope.eventType)) {
     throw new EventSourcingVersionEvolutionError("unsupported-version", "$/eventType");
   }
-  const registry = EVENT_VERSION_REGISTRIES[envelope.eventType];
-  const evolved = registry.evolve(envelope.eventVersion, envelope.data);
-  return parseDemandUncommittedEvent({
-    eventId: envelope.eventId,
-    demandId: envelope.demandId,
-    recordedAt: envelope.recordedAt,
-    eventType: envelope.eventType,
-    data: evolved.data,
-  });
+  const event = EVENT_FAMILIES[envelope.eventType].decode(envelope);
+  assertDemandEventRelations(event);
+  return event;
 }
 
-/** 当前版本写入器永远只编码事件家族登记的最新持久化版本。 */
+/**
+ * 当前版本写入器永远只编码事件家族登记的最新持久化版本。事件数据在这里成为一份独立、递归冻结的 JSON 快照，
+ * 并由当前版本的 Schema 认定一次：手写的事件类型证明不了生成类型的全部约束（只读数组、有上限的元组），而写进
+ * 只追加的历史里的字节改不回来。
+ */
 export function encodeCurrentDemandEventVersion(
-  value: unknown,
+  event: Readonly<DemandUncommittedEvent>,
 ): Readonly<EncodedCurrentDemandEventVersion> {
-  const event = parseDemandUncommittedEvent(value);
-  const registry = EVENT_VERSION_REGISTRIES[event.eventType];
-  const encoded = registry.evolve(
-    DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS[event.eventType],
-    event.data,
-  );
+  const family = EVENT_FAMILIES[event.eventType];
+  const data = parseDemandEventSourcingPersistedEventData(event.data, "$data");
+  const admitted = family.validateCurrent(data);
+  if (!admitted.ok) {
+    throw new EventSourcingVersionEvolutionError("codec", `$data${admitted.path.slice(1)}`);
+  }
   return Object.freeze({
     eventType: event.eventType,
-    eventVersion: DEMAND_EVENT_SOURCING_CURRENT_EVENT_VERSIONS[event.eventType],
-    data: parseEventDataObject(encoded.data, "$data"),
+    eventVersion: family.currentVersion,
+    data,
   });
 }

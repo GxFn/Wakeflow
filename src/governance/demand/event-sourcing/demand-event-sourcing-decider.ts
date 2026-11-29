@@ -83,21 +83,21 @@ import {
   authorizeProductDefectRemediationInDemandAggregateState,
   decideTargetResultReviewInDemandAggregateState,
 } from "../model/demand-aggregate-state-review.js";
-import {
-  createInitialDemandAggregateState,
-  parseDemandAggregateState,
-} from "../model/demand-aggregate-state-wire.js";
+import { createInitialDemandAggregateState } from "../model/demand-aggregate-state-wire.js";
 import {
   computeDemandAuthorityDigest,
   type DemandAuthority,
   parseDemandAuthority,
 } from "../model/demand-authority.js";
 import {
+  admitDemandContinuation,
+  admitDemandDecisionRecord,
+  admitDemandEscalation,
+  assertDemandEventRelations,
   type DemandContinuation,
   type DemandDecisionRecord,
   type DemandEscalation,
   type DemandUncommittedEvent,
-  parseDemandUncommittedEvent,
 } from "./demand-event-sourcing-event.js";
 
 /**
@@ -106,6 +106,9 @@ import {
  * `decide` 只根据已验证命令和当前状态产生零个或多个未提交事件；`evolve` 只把一个
  * 事件确定性应用到状态。两者都不读取文件、Ledger、时间或网络，也不分配事件流
  * 修订号、提交序号或快照。
+ *
+ * 事件在内存里是有类型的值（open-items L27）：`decide` 按持久化形状的键序直接写出带类型的字面量，查事件
+ * 自己的关系并递归冻结；`evolve` 收的是带类型的状态与事件，不再从未知值解析它们。
  */
 
 export interface PublishDemandCommand {
@@ -256,7 +259,6 @@ export type DemandEventSourcingDecisionErrorReason =
   | "input"
   | "text"
   | "demand-completion"
-  | "lifecycle-data"
   | "target-delivery-rework-context"
   | "target-delivery-product-defect-remediation-context"
   | "controller-product-defect-remediation-authorization"
@@ -389,54 +391,6 @@ const DECIDE_TARGET_RESULT_REVIEW_WITH_AUTHORIZATION_FIELDS = Object.freeze([
   "decision",
 ] as const);
 
-/** 生命周期命令的数据借事件解析器按 Schema 准入，不另写一份编解码。 */
-function lifecycleEvent(
-  eventType: DemandUncommittedEvent["eventType"],
-  data: unknown,
-): Readonly<DemandUncommittedEvent> {
-  return parseDemandUncommittedEvent({
-    eventId: PROBE_EVENT_ID,
-    demandId: PROBE_DEMAND_ID,
-    recordedAt: PROBE_RECORDED_AT,
-    eventType,
-    data,
-  });
-}
-
-function escalationData(value: unknown): DemandEscalation {
-  const event = lifecycleEvent("lifecycle.demand-escalated", {
-    escalation: value,
-  });
-  if (event.eventType !== "lifecycle.demand-escalated") {
-    fail("lifecycle-data", "$/escalation");
-  }
-  return event.data.escalation;
-}
-
-function decisionData(value: unknown): DemandDecisionRecord {
-  const event = lifecycleEvent("lifecycle.decision-recorded", {
-    decision: value,
-  });
-  if (event.eventType !== "lifecycle.decision-recorded") {
-    fail("lifecycle-data", "$/decision");
-  }
-  return event.data.decision;
-}
-
-function continuationData(value: unknown): DemandContinuation {
-  const event = lifecycleEvent("lifecycle.demand-continued", {
-    continuation: value,
-  });
-  if (event.eventType !== "lifecycle.demand-continued") {
-    fail("lifecycle-data", "$/continuation");
-  }
-  return event.data.continuation;
-}
-
-const PROBE_DEMAND_ID = "demand_00000000-0000-4000-8000-000000000000";
-const PROBE_EVENT_ID = "demand-event_00000000-0000-4000-8000-000000000000";
-const PROBE_RECORDED_AT = "2000-01-01T00:00:00.000Z";
-
 function exactCommand(
   record: Readonly<Record<string, unknown>>,
   fields: readonly string[],
@@ -526,7 +480,7 @@ function parseEscalateDemandCommand(
     demandId: parseId(command.demandId, "demand", "$/demandId"),
     eventId: parseId(command.eventId, "demand-event", "$/eventId"),
     recordedAt: parseTime(command.recordedAt),
-    escalation: escalationData(command.escalation),
+    escalation: admitDemandEscalation(command.escalation),
   });
 }
 
@@ -540,7 +494,7 @@ function parseRecordDecisionCommand(
     demandId: parseId(command.demandId, "demand", "$/demandId"),
     eventId: parseId(command.eventId, "demand-event", "$/eventId"),
     recordedAt: parseTime(command.recordedAt),
-    decision: decisionData(command.decision),
+    decision: admitDemandDecisionRecord(command.decision),
   });
 }
 
@@ -554,7 +508,7 @@ function parseContinueDemandCommand(
     demandId: parseId(command.demandId, "demand", "$/demandId"),
     eventId: parseId(command.eventId, "demand-event", "$/eventId"),
     recordedAt: parseTime(command.recordedAt),
-    continuation: continuationData(command.continuation),
+    continuation: admitDemandContinuation(command.continuation),
   });
 }
 
@@ -904,9 +858,20 @@ function singleEvent(event: Readonly<DemandUncommittedEvent>): DecidedEvents {
   return Object.freeze([event]);
 }
 
-function parseState(value: unknown): Readonly<DemandAggregateState> | null {
-  if (value === null) return null;
-  return parseDemandAggregateState(value, "$state");
+function freezeDeep(value: unknown): void {
+  if (typeof value !== "object" || value === null) return;
+  for (const member of Object.values(value)) freezeDeep(member);
+  Object.freeze(value);
+}
+
+/**
+ * 决策器建出的事件。字面量按持久化形状的键序写（确定性文档沿用键的创建顺序，写下去的字节由它决定）；事件
+ * 自己的关系在这里查一次；事件引用着命令里的记录，所以连同它们一起递归冻结：交出去的事件是不可变的值。
+ */
+function decidedEvent(event: DemandUncommittedEvent): Readonly<DemandUncommittedEvent> {
+  assertDemandEventRelations(event);
+  freezeDeep(event);
+  return event;
 }
 
 /** 一种命令的已解析形状：分派之后各段拿到的就是自己那一种（open-items L5）。 */
@@ -921,7 +886,7 @@ function decidePublishDemand(
 ): DecidedEvents {
   if (state !== null) fail("transition", "$state");
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.demandId,
       recordedAt: command.recordedAt,
@@ -945,7 +910,7 @@ function decideRecordManagedEvidence(
   }
   recordManagedEvidenceInDemandAggregateState(state, command.manifest);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.manifest.demandId,
       recordedAt: command.manifest.capturedAt,
@@ -964,7 +929,7 @@ function decideCompleteDemand(
   }
   completeDemandAggregateState(state, command.completion);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.completion.demandId,
       recordedAt: command.completion.completedAt,
@@ -980,7 +945,7 @@ function decideRecordTargetResult(
 ): DecidedEvents {
   recordTargetResultInDemandAggregateState(state, command.result, command.callback);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: targetResultRecordedEventIdFromResult(command.result),
       demandId: command.result.demandId,
       recordedAt: command.result.report.reportedAt,
@@ -1001,7 +966,7 @@ function decideReissueCallback(
 ): DecidedEvents {
   reissueCallbackInDemandAggregateState(state, command.reissue);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: state.demandId,
       recordedAt: command.reissue.issuedAt,
@@ -1017,7 +982,7 @@ function decideRearmDelivery(
 ): DecidedEvents {
   rearmDeliveryInDemandAggregateState(state, command.rearm);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: state.demandId,
       recordedAt: command.rearm.rearmedAt,
@@ -1033,7 +998,7 @@ function decideRecordDeliveryOutcome(
 ): DecidedEvents {
   recordDeliveryOutcomeInDemandAggregateState(state, command.outcome);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: state.demandId,
       recordedAt: command.outcome.observedAt,
@@ -1052,7 +1017,7 @@ function decidePrepareDelivery(
   }
   prepareDeliveryInDemandAggregateState(state, command.envelope);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.envelope.demandId,
       recordedAt: command.envelope.preparedAt,
@@ -1071,7 +1036,7 @@ function decidePlanTargetTask(
   }
   planTargetTaskInDemandAggregateState(state, command.taskPackage);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.taskPackage.demandId,
       recordedAt: command.taskPackage.createdAt,
@@ -1087,7 +1052,7 @@ function decideEscalateDemand(
 ): DecidedEvents {
   escalateDemandAggregateState(state, command.escalation, command.eventId);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.demandId,
       recordedAt: command.recordedAt,
@@ -1103,7 +1068,7 @@ function decideRecordDecision(
 ): DecidedEvents {
   recordDecisionInDemandAggregateState(state, command.decision.escalationEventId);
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.demandId,
       recordedAt: command.recordedAt,
@@ -1127,7 +1092,7 @@ function decideContinueDemand(
     command.continuation.supplement,
   );
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.demandId,
       recordedAt: command.recordedAt,
@@ -1146,7 +1111,7 @@ function decideCancelDemand(
 ): DecidedEvents {
   if (state.lifecycle !== "active") fail("transition", "$state/lifecycle");
   return singleEvent(
-    parseDemandUncommittedEvent({
+    decidedEvent({
       eventId: command.eventId,
       demandId: command.demandId,
       recordedAt: command.recordedAt,
@@ -1211,7 +1176,7 @@ function decideReview(
 ): DecidedEvents {
   const decided = decideTargetResultReviewInDemandAggregateState(state, command.decision);
   assertReworkBrakeReleased(state, command.decision);
-  const decidedEvent = parseDemandUncommittedEvent({
+  const reviewEvent = decidedEvent({
     eventId: controllerReviewDecisionEventId(command.decision),
     demandId: command.decision.demandId,
     recordedAt: command.decision.decidedAt,
@@ -1222,8 +1187,8 @@ function decideReview(
   if (authorization !== undefined) {
     authorizeProductDefectRemediationInDemandAggregateState(decided, authorization);
     return Object.freeze([
-      decidedEvent,
-      parseDemandUncommittedEvent({
+      reviewEvent,
+      decidedEvent({
         eventId: productDefectRemediationAuthorizedEventId(authorization),
         demandId: authorization.demandId,
         recordedAt: authorization.authorizedAt,
@@ -1232,10 +1197,8 @@ function decideReview(
       }),
     ]);
   }
-  const escalation = reviewEscalation(decided, command.decision, decidedEvent);
-  return escalation === null
-    ? singleEvent(decidedEvent)
-    : Object.freeze([decidedEvent, escalation]);
+  const escalation = reviewEscalation(decided, command.decision, reviewEvent);
+  return escalation === null ? singleEvent(reviewEvent) : Object.freeze([reviewEvent, escalation]);
 }
 
 /**
@@ -1281,36 +1244,33 @@ function reviewEscalationContent(
 function reviewEscalation(
   decided: Readonly<DemandAggregateState>,
   decision: DecideTargetResultReviewCommand["decision"],
-  decidedEvent: Readonly<DemandUncommittedEvent>,
+  reviewEvent: Readonly<DemandUncommittedEvent>,
 ): Readonly<DemandUncommittedEvent> | null {
   const content = reviewEscalationContent(decision);
   if (content === null) return null;
-  const escalationEvent = parseDemandUncommittedEvent({
-    eventId: derivedEventId("demand-event:review-escalation", decidedEvent.eventId),
+  // 评审决定里的升级内容是手写类型；事件数据是生成类型，由事件 Schema 认定一次。
+  const escalation = admitDemandEscalation({
+    issue: content.issue,
+    requirementRefs: content.requirementRefs,
+    evidence: content.evidence,
+    options: content.options,
+    recommendation: content.recommendation,
+    source: {
+      kind: "review-decision",
+      targetTaskId: decision.targetTaskId,
+      targetReviewDecisionId: decision.targetReviewDecisionId,
+      decisionDigest: decision.decisionDigest,
+    },
+  });
+  const eventId = derivedEventId("demand-event:review-escalation", reviewEvent.eventId);
+  escalateDemandAggregateState(decided, escalation, eventId);
+  return decidedEvent({
+    eventId,
     demandId: decision.demandId,
     recordedAt: decision.decidedAt,
     eventType: "lifecycle.demand-escalated",
-    data: {
-      escalation: {
-        issue: content.issue,
-        requirementRefs: content.requirementRefs,
-        evidence: content.evidence,
-        options: content.options,
-        recommendation: content.recommendation,
-        source: {
-          kind: "review-decision",
-          targetTaskId: decision.targetTaskId,
-          targetReviewDecisionId: decision.targetReviewDecisionId,
-          decisionDigest: decision.decisionDigest,
-        },
-      },
-    },
+    data: { escalation },
   });
-  if (escalationEvent.eventType !== "lifecycle.demand-escalated") {
-    fail("lifecycle-data", "$/decision/escalation");
-  }
-  escalateDemandAggregateState(decided, escalationEvent.data.escalation, escalationEvent.eventId);
-  return escalationEvent;
 }
 
 function derivedEventId(
@@ -1430,14 +1390,14 @@ function applyDemandCancelled(
   return cancelDemandAggregateState(state);
 }
 
-/** 将一个已决定但尚未持久化的事件确定性应用到状态。 */
+/**
+ * 将一个事件确定性应用到状态。状态是归约器自己的输出（或快照解析认定过的值），事件是决策器建出的或解码
+ * 得到的带类型的值：这里不再解析它们，各转移照旧以整份状态的解析收尾。
+ */
 export function evolveDemandEventSourcingState(
-  stateValue: unknown,
-  eventValue: unknown,
+  state: Readonly<DemandAggregateState> | null,
+  event: Readonly<DemandUncommittedEvent>,
 ): Readonly<DemandAggregateState> {
-  const state = parseState(stateValue);
-  const event = parseDemandUncommittedEvent(eventValue);
-
   if (event.eventType === "publication.demand-published") {
     if (state !== null) fail("transition", "$state");
     return createInitialDemandAggregateState(event.demandId, event.data.authorityDigest);

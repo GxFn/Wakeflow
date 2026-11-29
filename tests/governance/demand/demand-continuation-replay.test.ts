@@ -2,12 +2,19 @@ import { deepEqual, equal, throws } from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   decideDemandEventSourcingCommand,
   evolveDemandEventSourcingState,
   parseDemandEventSourcingCommand,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import type {
+  DemandContinuation,
+  DemandContinuedUncommittedEvent,
+} from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import {
   currentTestTargetsOf,
@@ -27,13 +34,16 @@ import {
 
 useDisposableDurability();
 
-const CONTINUED_EVENT_ID = "demand-event_18181818-1818-4818-8818-181818181818";
-const RECORDED_AT = "2026-09-25T12:00:00.000Z";
-const CONTINUATION = Object.freeze({
+const CONTINUED_EVENT_ID = parseWakeflowDurableIdOfKind(
+  "demand-event_18181818-1818-4818-8818-181818181818",
+  "demand-event",
+);
+const RECORDED_AT = parseUtcInstant("2026-09-25T12:00:00.000Z");
+const CONTINUATION: DemandContinuation = Object.freeze({
   kind: "optimization",
   summary: "Tighten the focused checks.",
   archiveRef: "archive/demands/fixture",
-  archiveManifestDigest: `sha256:${"a".repeat(64)}`,
+  archiveManifestDigest: parseSha256Digest(`sha256:${"a".repeat(64)}`),
   previousStreamRevision: 2,
 });
 
@@ -58,7 +68,11 @@ async function completedStateWithAcceptedTest(): Promise<Readonly<DemandAggregat
   }
 }
 
-function continuedEvent(state: Readonly<DemandAggregateState>, data: Readonly<object>) {
+/** 一条读回来的续接事件（带类型的值）：早期形状没有历史字段，也没有 supplement 包。 */
+function continuedEvent(
+  state: Readonly<DemandAggregateState>,
+  data: DemandContinuedUncommittedEvent["data"],
+): DemandContinuedUncommittedEvent {
   return {
     eventId: CONTINUED_EVENT_ID,
     demandId: state.demandId,
@@ -117,7 +131,12 @@ test("续接边界随事件持久化：旧形状的续接事件重放得到与�
       completed,
       continuedEvent(completed, {
         continuation: CONTINUATION,
-        historicalTestTargetIds: ["target-task_19191919-1919-4919-8919-191919191919"],
+        historicalTestTargetIds: [
+          parseWakeflowDurableIdOfKind(
+            "target-task_19191919-1919-4919-8919-191919191919",
+            "target-task",
+          ),
+        ],
       }),
     ),
   );

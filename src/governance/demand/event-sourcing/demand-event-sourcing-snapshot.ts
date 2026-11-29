@@ -27,7 +27,7 @@ import {
 } from "../model/demand-aggregate-state-wire.js";
 import {
   type DemandEventSourcingAggregate,
-  parseDemandEventSourcingAggregate,
+  createDemandEventSourcingAggregate,
 } from "./demand-event-sourcing-aggregate.js";
 import { computeDemandEventSourcingStoredEventDigest } from "./demand-event-sourcing-stored-event.js";
 import { computeDemandEventSourcingVersionCompatibilityDigest } from "./demand-event-sourcing-version-compatibility.js";
@@ -189,7 +189,7 @@ export function restoreDemandEventSourcingSnapshot(
     fail("mismatch", "$snapshot");
   }
   try {
-    return parseDemandEventSourcingAggregate({
+    return createDemandEventSourcingAggregate({
       demandId: snapshot.demandId,
       commitSequence: snapshot.commitSequence,
       streamRevision: snapshot.streamRevision,

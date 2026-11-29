@@ -11,7 +11,7 @@ import {
   evolveDemandEventSourcingState,
   parseDemandEventSourcingCommand,
 } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
-import { parseDemandUncommittedEvent } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event.js";
+import { assertDemandEventRelations } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event.js";
 import { encodeCurrentDemandEventVersion } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-event-version-codec.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
 import {
@@ -250,7 +250,7 @@ test("Event与Command严格闭合Manifest的Demand、时间和字段集合", () 
   const initial = createInitialDemandAggregateState(DEMAND_ID, AUTHORITY_DIGEST);
   throws(
     () =>
-      parseDemandUncommittedEvent({
+      assertDemandEventRelations({
         eventId: EVENT_ID,
         demandId: DEMAND_ID,
         recordedAt: parseUtcInstant("2026-09-01T22:00:01.000Z"),

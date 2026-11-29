@@ -65,8 +65,14 @@ function isJsonObject(value: JsonValue): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** 事件数据是一个 JSON 对象：不是合法 JSON 由 JSON 准入报出，不是对象是 schema。 */
-function parseEventData(value: unknown, path: string) {
+/**
+ * 事件数据是一个独立、递归冻结的 JSON 对象：不是合法 JSON 由 JSON 准入报出，不是对象是 schema。读回封装
+ * 与写入器编码当前事件用的是同一步。
+ */
+export function parseDemandEventSourcingPersistedEventData(
+  value: unknown,
+  path: string,
+): Readonly<JsonObject> {
   const data = parseJsonValue(value, path);
   if (!isJsonObject(data)) fail("schema", path);
   return data;
@@ -87,7 +93,7 @@ export function parseDemandEventSourcingPersistedEventEnvelope(
   if (!result.ok) fail("schema", `${base}${result.path.slice(1)}`);
   const wire = result.value;
   const recordedAt = parseUtcInstant(wire.recordedAt, `${base}/recordedAt`);
-  const data = parseEventData(wire.data, `${base}/data`);
+  const data = parseDemandEventSourcingPersistedEventData(wire.data, `${base}/data`);
   const resultingStateModelVersion = parseDemandEventSourcingStateModelVersion(
     wire.resultingStateModelVersion,
     `${base}/resultingStateModelVersion`,
@@ -111,8 +117,9 @@ export function parseDemandEventSourcingPersistedEventEnvelope(
   });
 }
 
+/** 封装是本模块解析出来或写入器按同一形状建出来的带类型的值；规范 JSON 摘要自己做 JSON 准入。 */
 export function computeDemandEventSourcingPersistedEventEnvelopeDigest(
-  value: unknown,
+  envelope: Readonly<DemandEventSourcingPersistedEventEnvelope>,
 ): Sha256Digest {
-  return computeCanonicalJsonSha256Digest(parseDemandEventSourcingPersistedEventEnvelope(value));
+  return computeCanonicalJsonSha256Digest(envelope);
 }

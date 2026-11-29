@@ -19,7 +19,7 @@ import type { DemandAggregateState } from "../model/demand-aggregate-state-model
 import { computeDemandAggregateStateDigest } from "../model/demand-aggregate-state-wire.js";
 import {
   type DemandEventSourcingAggregate,
-  parseDemandEventSourcingAggregate,
+  createDemandEventSourcingAggregate,
 } from "./demand-event-sourcing-aggregate.js";
 import { evolveDemandEventSourcingState } from "./demand-event-sourcing-decider.js";
 import type { DemandUncommittedEvent } from "./demand-event-sourcing-event.js";
@@ -359,7 +359,7 @@ export function applyDemandEventStreamCommit(
   }
   if (state === null || lastEvent === undefined) fail("transition", "$/events");
   const lastCommitDigest = computeDemandEventStreamCommitDigest(commit);
-  return parseDemandEventSourcingAggregate({
+  return createDemandEventSourcingAggregate({
     demandId: commit.demandId,
     commitSequence: commit.commitSequence,
     streamRevision: commit.lastStreamRevision,

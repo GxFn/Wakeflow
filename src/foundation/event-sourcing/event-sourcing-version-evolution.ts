@@ -4,14 +4,26 @@ import { type Fail, failWith, ModuleError } from "../error/module-error.js";
 /**
  * Wakeflow Foundation / Event Sourcing：持久化事件数据的逐版本内存演进注册表。
  *
- * 注册表保存一个事件家族的版本编解码器和连续的 `vN → vN+1` 转换步骤。每一级输入
- * 和输出（来自磁盘的事件数据）都会重新转换为冻结的 `JsonValue`，并由目标版本编解码器复验。本模块不读取
+ * 注册表保存一个事件家族各版本的校验器和连续的 `vN → vN+1` 转换步骤。来源版本的数据先由它自己版本的
+ * 校验器认定；每一步转换的输出重新转换为冻结的 `JsonValue`，再由目标版本的校验器认定。走到当前版本时，
+ * 返回的就是当前版本校验器认定过的值：它的类型由那个校验器决定，调用方不再从未知值重新解析。本模块不读取
  * 文件、时间或配置，不修改持久化字节，也不解释事件标识、事件流位置或领域状态。
  */
 
-export interface EventSourcingVersionCodec {
+/**
+ * 一个版本的校验器：接受就给出它认定的值，拒绝就给出位置（以 `$` 起头）。运行时 JSON Schema 校验器正是这个
+ * 形状；本切片在 foundation 的层级里低于 Schema 切片，所以按形状声明，不引用它的类型。
+ */
+export type EventSourcingVersionValidator<Value> = (
+  value: JsonValue,
+) =>
+  | Readonly<{ readonly ok: true; readonly value: Value }>
+  | Readonly<{ readonly ok: false; readonly path: string }>;
+
+/** 当前版本之前、仍受支持的一个持久化版本。 */
+export interface EventSourcingHistoricalVersion {
   readonly version: number;
-  readonly parse: (value: Readonly<JsonValue>) => unknown;
+  readonly validate: EventSourcingVersionValidator<unknown>;
 }
 
 export interface EventSourcingVersionUpcastStep {
@@ -20,20 +32,15 @@ export interface EventSourcingVersionUpcastStep {
   readonly upcast: (value: Readonly<JsonValue>) => unknown;
 }
 
-export interface EventSourcingVersionEvolutionDefinition {
+export interface EventSourcingVersionEvolutionDefinition<Current> {
   readonly currentVersion: number;
-  readonly codecs: readonly Readonly<EventSourcingVersionCodec>[];
+  /** 当前版本的校验器；演进结果的类型就是它认定的类型。 */
+  readonly current: EventSourcingVersionValidator<Current>;
+  readonly history: readonly Readonly<EventSourcingHistoricalVersion>[];
   readonly steps: readonly Readonly<EventSourcingVersionUpcastStep>[];
 }
 
-export interface EventSourcingVersionEvolutionResult {
-  readonly sourceVersion: number;
-  readonly currentVersion: number;
-  readonly data: Readonly<JsonValue>;
-}
-
 export type EventSourcingVersionEvolutionErrorReason =
-  | "input"
   | "definition"
   | "unsupported-version"
   | "codec"
@@ -48,42 +55,27 @@ const fail: Fail<EventSourcingVersionEvolutionErrorReason> = failWith(
   EventSourcingVersionEvolutionError,
 );
 
-function snapshotJson(
-  value: unknown,
-  path: string,
-  reason: "codec" | "upcast" = "codec",
-): Readonly<JsonValue> {
-  try {
-    return parseJsonValue(value, path);
-  } catch (error: unknown) {
-    if (error instanceof JsonValueError) fail(reason, path, error);
-    throw error;
-  }
-}
-
-/** 编解码器按版本登记：至少一个、版本不重复且不超过当前版本，当前版本必须在。 */
-function indexCodecs(
-  definition: EventSourcingVersionEvolutionDefinition,
-): Map<number, Readonly<EventSourcingVersionCodec>> {
-  if (definition.codecs.length === 0) fail("definition", "$/codecs");
-  const codecs = new Map<number, Readonly<EventSourcingVersionCodec>>();
-  for (const [index, codec] of definition.codecs.entries()) {
-    if (codec.version > definition.currentVersion || codecs.has(codec.version)) {
-      fail("definition", `$/codecs/${index}/version`);
+/** 历史版本按版本号登记：版本不重复，且都早于当前版本。 */
+function indexHistory<Current>(
+  definition: EventSourcingVersionEvolutionDefinition<Current>,
+): Map<number, EventSourcingVersionValidator<unknown>> {
+  const history = new Map<number, EventSourcingVersionValidator<unknown>>();
+  for (const [index, entry] of definition.history.entries()) {
+    if (entry.version >= definition.currentVersion || history.has(entry.version)) {
+      fail("definition", `$/history/${index}/version`);
     }
-    codecs.set(codec.version, codec);
+    history.set(entry.version, entry.validate);
   }
-  if (!codecs.has(definition.currentVersion)) {
-    fail("definition", "$/currentVersion");
-  }
-  return codecs;
+  return history;
 }
 
-/** 演进步骤按起始版本登记：每一步恰好升一级、起止版本都有编解码器、同一起点只有一步。 */
-function indexSteps(
-  definition: EventSourcingVersionEvolutionDefinition,
-  codecs: ReadonlyMap<number, Readonly<EventSourcingVersionCodec>>,
+/** 演进步骤按起始版本登记：每一步恰好升一级、起止版本都受支持、同一起点只有一步。 */
+function indexSteps<Current>(
+  definition: EventSourcingVersionEvolutionDefinition<Current>,
+  history: ReadonlyMap<number, EventSourcingVersionValidator<unknown>>,
 ): Map<number, Readonly<EventSourcingVersionUpcastStep>> {
+  const supported = (version: number) =>
+    version === definition.currentVersion || history.has(version);
   const steps = new Map<number, Readonly<EventSourcingVersionUpcastStep>>();
   for (const [index, step] of definition.steps.entries()) {
     if (step.toVersion !== step.fromVersion + 1) {
@@ -92,8 +84,8 @@ function indexSteps(
     if (
       step.toVersion > definition.currentVersion ||
       steps.has(step.fromVersion) ||
-      !codecs.has(step.fromVersion) ||
-      !codecs.has(step.toVersion)
+      !history.has(step.fromVersion) ||
+      !supported(step.toVersion)
     ) {
       fail("definition", `$/steps/${index}`);
     }
@@ -103,82 +95,75 @@ function indexSteps(
 }
 
 /** 一个事件家族的不可变、可复用版本演进计划。 */
-export class EventSourcingVersionEvolutionRegistry {
+export class EventSourcingVersionEvolutionRegistry<Current> {
   readonly #currentVersion: number;
   readonly #supportedVersions: readonly number[];
-  readonly #codecs: ReadonlyMap<number, Readonly<EventSourcingVersionCodec>>;
+  readonly #current: EventSourcingVersionValidator<Current>;
+  readonly #history: ReadonlyMap<number, EventSourcingVersionValidator<unknown>>;
   readonly #steps: ReadonlyMap<number, Readonly<EventSourcingVersionUpcastStep>>;
 
   /**
    * 定义是编码器模块的常量，形状由类型保证、不再复验；这里只核对类型表达不了的版本关系：
-   * 版本唯一且不超过当前版本、每一步恰好升一级、每个受支持版本都能连续走到当前版本。
+   * 版本唯一且早于当前版本、每一步恰好升一级、每个受支持版本都能连续走到当前版本。
    */
-  constructor(definition: EventSourcingVersionEvolutionDefinition) {
-    const codecs = indexCodecs(definition);
-    const steps = indexSteps(definition, codecs);
-    for (const version of codecs.keys()) {
+  constructor(definition: EventSourcingVersionEvolutionDefinition<Current>) {
+    const history = indexHistory(definition);
+    const steps = indexSteps(definition, history);
+    for (const version of history.keys()) {
       for (let current = version; current < definition.currentVersion; current += 1) {
         if (!steps.has(current)) fail("missing-step", `$/steps/${current}`);
       }
     }
     this.#currentVersion = definition.currentVersion;
-    this.#supportedVersions = Object.freeze([...codecs.keys()].sort((left, right) => left - right));
-    this.#codecs = codecs;
+    this.#supportedVersions = Object.freeze(
+      [...history.keys(), definition.currentVersion].sort((left, right) => left - right),
+    );
+    this.#current = definition.current;
+    this.#history = history;
     this.#steps = steps;
-  }
-
-  get currentVersion(): number {
-    return this.#currentVersion;
   }
 
   get supportedVersions(): readonly number[] {
     return this.#supportedVersions;
   }
 
-  /** 从任一受支持的持久化版本确定性演进到当前版本。 */
-  evolve(
-    sourceVersionValue: unknown,
-    sourceDataValue: unknown,
-  ): Readonly<EventSourcingVersionEvolutionResult> {
-    if (!Number.isSafeInteger(sourceVersionValue) || (sourceVersionValue as number) < 1) {
-      fail("input", "$sourceVersion");
-    }
-    const sourceVersion = sourceVersionValue as number;
-    let codec = this.#codecs.get(sourceVersion);
-    if (codec === undefined) fail("unsupported-version", "$sourceVersion");
-    let data = snapshotJson(sourceDataValue, "$data");
-    let parsed: unknown;
+  /** 一个历史版本的数据由它自己的校验器认定，再转换成下一个版本的冻结 JSON 快照。 */
+  #upcast(version: number, data: Readonly<JsonValue>, path: string): Readonly<JsonValue> {
+    const validate = this.#history.get(version);
+    const step = this.#steps.get(version);
+    if (validate === undefined || step === undefined) fail("missing-step", `$/steps/${version}`);
+    const admitted = validate(data);
+    if (!admitted.ok) fail("codec", `${path}${admitted.path.slice(1)}`);
+    let upcasted: unknown;
     try {
-      parsed = codec.parse(data);
+      upcasted = step.upcast(data);
     } catch (error: unknown) {
-      fail("codec", "$data", error);
+      fail("upcast", `$/steps/${version}`, error);
     }
-    data = snapshotJson(parsed, "$data");
+    try {
+      return parseJsonValue(upcasted, `$/steps/${version}`);
+    } catch (error: unknown) {
+      if (error instanceof JsonValueError) fail("upcast", `$/steps/${version}`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * 从任一受支持的持久化版本确定性演进到当前版本。Schema 拒绝报 `codec`：来源版本的位置在 `$data` 之下，
+   * 转换之后的位置在 `$/codecs/<版本>` 之下。
+   */
+  evolve(sourceVersion: number, sourceData: Readonly<JsonValue>): Readonly<Current> {
+    if (sourceVersion !== this.#currentVersion && !this.#history.has(sourceVersion)) {
+      fail("unsupported-version", "$sourceVersion");
+    }
+    let data = sourceData;
+    let path = "$data";
     for (let version = sourceVersion; version < this.#currentVersion; version += 1) {
-      const step = this.#steps.get(version);
-      if (step === undefined) fail("missing-step", `$/steps/${version}`);
-      let upcasted: unknown;
-      try {
-        upcasted = step.upcast(data);
-      } catch (error: unknown) {
-        fail("upcast", `$/steps/${version}`, error);
-      }
-      codec = this.#codecs.get(step.toVersion);
-      if (codec === undefined) {
-        fail("missing-step", `$/codecs/${step.toVersion}`);
-      }
-      const intermediate = snapshotJson(upcasted, `$/steps/${version}`, "upcast");
-      try {
-        parsed = codec.parse(intermediate);
-      } catch (error: unknown) {
-        fail("codec", `$/codecs/${step.toVersion}`, error);
-      }
-      data = snapshotJson(parsed, `$/codecs/${step.toVersion}`);
+      data = this.#upcast(version, data, path);
+      path = `$/codecs/${version + 1}`;
     }
-    return Object.freeze({
-      sourceVersion,
-      currentVersion: this.#currentVersion,
-      data,
-    });
+    const current = this.#current(data);
+    if (!current.ok) fail("codec", `${path}${current.path.slice(1)}`);
+    return current.value;
   }
 }

@@ -94,7 +94,12 @@ test("a committed Demand event round-trips through wire and digest", () => {
   equal(digest, computeCanonicalJsonSha256Digest(event));
   // Wire key order is not identity: the envelope is rebuilt in its own field order.
   const reversed = Object.fromEntries(Object.entries(wireOf()).reverse());
-  equal(computeDemandEventSourcingPersistedEventEnvelopeDigest(reversed), digest);
+  equal(
+    computeDemandEventSourcingPersistedEventEnvelopeDigest(
+      parseDemandEventSourcingPersistedEventEnvelope(reversed),
+    ),
+    digest,
+  );
 });
 
 test("unknown eventType and eventVersion stay parseable routing facts with their data intact", () => {
@@ -115,7 +120,11 @@ test("unknown eventType and eventVersion stay parseable routing facts with their
 });
 
 test("the envelope digest changes with every persisted field", () => {
-  const base = computeDemandEventSourcingPersistedEventEnvelopeDigest(wireOf());
+  const digestOf = (wire: unknown) =>
+    computeDemandEventSourcingPersistedEventEnvelopeDigest(
+      parseDemandEventSourcingPersistedEventEnvelope(wire),
+    );
+  const base = digestOf(wireOf());
   const variants: readonly (readonly [string, unknown])[] = [
     ["eventId", "demand-event_33333333-3333-4333-8333-333333333333"],
     ["demandId", "demand_33333333-3333-4333-8333-333333333333"],
@@ -128,11 +137,7 @@ test("the envelope digest changes with every persisted field", () => {
     ["resultingStateDigest", `sha256:${"f".repeat(64)}`],
   ];
   for (const [key, value] of variants) {
-    notEqual(
-      computeDemandEventSourcingPersistedEventEnvelopeDigest({ ...wireOf(), [key]: value }),
-      base,
-      key,
-    );
+    notEqual(digestOf({ ...wireOf(), [key]: value }), base, key);
   }
 });
 
@@ -225,7 +230,7 @@ test("a calendar-impossible instant passes the Schema pattern but is rejected as
   );
   expectEnvelopeError(
     () =>
-      computeDemandEventSourcingPersistedEventEnvelopeDigest({
+      parseDemandEventSourcingPersistedEventEnvelope({
         ...wireOf(),
         recordedAt: "2026-04-31T12:00:00Z",
       }),

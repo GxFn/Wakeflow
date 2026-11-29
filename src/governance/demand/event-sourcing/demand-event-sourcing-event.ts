@@ -1,27 +1,34 @@
 import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../../contracts/generated/foundation/portable-resource-path.generated.js";
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../../contracts/generated/foundation/utc-instant.generated.js";
+import type { WakeflowCallbackReissuedEventDataV1 } from "../../../contracts/generated/governance/demand/callback-reissued-event-data-v1.generated.js";
+import type { WakeflowControllerTargetReviewDecidedEventDataV1 } from "../../../contracts/generated/governance/demand/controller-target-review-decided-event-data-v1.generated.js";
 import type { WakeflowDecisionRecordedEventDataV1 } from "../../../contracts/generated/governance/demand/decision-recorded-event-data-v1.generated.js";
 import { WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/decision-recorded-event-data-v1.generated.js";
+import type { WakeflowDeliveryOutcomeRecordedEventDataV1 } from "../../../contracts/generated/governance/demand/delivery-outcome-recorded-event-data-v1.generated.js";
+import type { WakeflowDeliveryPreparedEventDataV1 } from "../../../contracts/generated/governance/demand/delivery-prepared-event-data-v1.generated.js";
+import type { WakeflowDeliveryRearmedEventDataV1 } from "../../../contracts/generated/governance/demand/delivery-rearmed-event-data-v1.generated.js";
+import type { WakeflowDemandCancelledEventDataV1 } from "../../../contracts/generated/governance/demand/demand-cancelled-event-data-v1.generated.js";
+import type { WakeflowDemandCompletedEventDataV1 } from "../../../contracts/generated/governance/demand/demand-completed-event-data-v1.generated.js";
 import type { WakeflowDemandContinuedEventDataV1 } from "../../../contracts/generated/governance/demand/demand-continued-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-continued-event-data-v1.generated.js";
 import type { WakeflowDemandEscalatedEventDataV1 } from "../../../contracts/generated/governance/demand/demand-escalated-event-data-v1.generated.js";
 import { WAKEFLOW_DEMAND_ESCALATED_EVENT_DATA_V1_SCHEMA } from "../../../contracts/generated/governance/demand/demand-escalated-event-data-v1.generated.js";
-import {
-  parseWakeflowDurableIdOfKind,
-  type WakeflowDurableId,
-} from "../../../contracts/identity/wakeflow-durable-id.js";
+import type { WakeflowDemandPublishedEventDataV1 } from "../../../contracts/generated/governance/demand/demand-published-event-data-v1.generated.js";
+import type { WakeflowManagedEvidenceRecordedEventDataV1 } from "../../../contracts/generated/governance/demand/managed-evidence-recorded-event-data-v1.generated.js";
+import type { WakeflowProductDefectRemediationAuthorizedEventDataV1 } from "../../../contracts/generated/governance/demand/product-defect-remediation-authorized-event-data-v1.generated.js";
+import type { WakeflowTargetResultRecordedEventDataV2 } from "../../../contracts/generated/governance/demand/target-result-recorded-event-data-v2.generated.js";
+import type { WakeflowTargetTaskPlannedEventDataV1 } from "../../../contracts/generated/governance/demand/target-task-planned-event-data-v1.generated.js";
+import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
-import { parseSha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../../foundation/data/json-value.js";
-import { parsePlainRecord } from "../../../foundation/data/passive-own-data.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import {
   createRuntimeJsonSchemaValidator,
   type RuntimeJsonSchemaValidator,
 } from "../../../foundation/schema/runtime-json-schema.js";
 import { isCanonicalHumanText } from "../../../foundation/text/canonical-text.js";
-import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
+import type { UtcInstant } from "../../../foundation/time/utc-instant.js";
 import { type DeliveryEnvelope, parseDeliveryEnvelope } from "../../delivery/delivery-envelope.js";
 import { type DeliveryOutcome, parseDeliveryOutcome } from "../../delivery/delivery-outcome.js";
 import { type DeliveryRearm, parseDeliveryRearm } from "../../delivery/delivery-rearm.js";
@@ -66,6 +73,12 @@ import { parseTaskPackage, type TaskPackage } from "../../tasking/task-package.j
  * 当前未提交事件只描述已经发生的业务事实、稳定身份和记录时间。它不携带持久化
  * `eventVersion`、事件流修订号、提交序号、前序提交或结果状态摘要。版本编解码器
  * 负责当前内存模型与磁盘版本之间的转换。
+ *
+ * 事件在内存里是有类型的值（open-items L27）。从未知值到事件只有一步：读盘时的解码。版本编解码器先用事件
+ * 数据当前版本的 Schema 认定数据，这里的解码函数再由那份带类型的数据建出事件；Schema 证明不了的东西（时刻要
+ * 查日历、路径要查 NFC、数字的含义、成员之间的关系）仍由各领域解析器在这一步查。决策器直接写带类型的字面量。
+ * 事件自己的关系——数据里的 Demand、时刻、由记录派生的事件身份与封装头对得上——写在 `assertDemandEventRelations`
+ * 一处：解码之后查一次，决策器建出事件时查一次，事件写成持久化封装之前再查一次。
  */
 
 export interface DemandPublishedUncommittedEvent {
@@ -254,12 +267,7 @@ export type DemandUncommittedEvent =
   | ControllerTargetReviewDecidedUncommittedEvent
   | ProductDefectRemediationAuthorizedUncommittedEvent;
 
-export type DemandEventSourcingEventErrorReason =
-  | "input"
-  | "event-type"
-  | "text"
-  | "lifecycle-data"
-  | "relation";
+export type DemandEventSourcingEventErrorReason = "text" | "lifecycle-data" | "relation";
 
 class DemandEventSourcingEventError extends ModuleError<DemandEventSourcingEventErrorReason> {
   static override readonly code = "wakeflow-demand-event-sourcing-event";
@@ -267,352 +275,221 @@ class DemandEventSourcingEventError extends ModuleError<DemandEventSourcingEvent
 
 const fail: Fail<DemandEventSourcingEventErrorReason> = failWith(DemandEventSourcingEventError);
 
-const BASE_FIELDS = Object.freeze([
-  "data",
-  "demandId",
-  "eventId",
-  "eventType",
-  "recordedAt",
-] as const);
-const PUBLISHED_DATA_FIELDS = Object.freeze([
-  "authorityDigest",
-  "authorityRef",
-  "identityDigest",
-  "identityRef",
-] as const);
-const CANCELLED_DATA_FIELDS = Object.freeze(["reason"] as const);
-const COMPLETED_DATA_FIELDS = Object.freeze(["completion"] as const);
-const ESCALATED_DATA_FIELDS = Object.freeze(["escalation"] as const);
-const DECISION_RECORDED_DATA_FIELDS = Object.freeze(["decision"] as const);
-const CONTINUED_DATA_FIELDS = Object.freeze(["continuation"] as const);
-const CONTINUED_WITH_HISTORY_DATA_FIELDS = Object.freeze([
-  "continuation",
-  "historicalTestTargetIds",
-] as const);
 const LIFECYCLE_DATA_REFERENCES = Object.freeze([
-  WAKEFLOW_SHA256_DIGEST_SCHEMA,
   WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA,
+  WAKEFLOW_SHA256_DIGEST_SCHEMA,
   WAKEFLOW_UTC_INSTANT_SCHEMA,
 ]);
-const validateEscalatedData = createRuntimeJsonSchemaValidator(
+
+/** 三种生命周期事件的数据只有 Schema 形状，没有独立的领域编解码器；版本编解码器登记的就是这三个校验器。 */
+export const validateDemandEscalatedEventData = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_ESCALATED_EVENT_DATA_V1_SCHEMA,
   LIFECYCLE_DATA_REFERENCES,
 );
-const validateDecisionRecordedData = createRuntimeJsonSchemaValidator(
+export const validateDecisionRecordedEventData = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DECISION_RECORDED_EVENT_DATA_V1_SCHEMA,
   LIFECYCLE_DATA_REFERENCES,
 );
-const validateContinuedData = createRuntimeJsonSchemaValidator(
+export const validateDemandContinuedEventData = createRuntimeJsonSchemaValidator(
   WAKEFLOW_DEMAND_CONTINUED_EVENT_DATA_V1_SCHEMA,
   LIFECYCLE_DATA_REFERENCES,
 );
 
-/** 生命周期事件的数据只有 Schema 形状，没有独立领域编解码器；这里按 Schema 严格准入。 */
-function lifecycleData<Data>(
+/** 一份还没有类型的生命周期数据按它的事件 Schema 准入：通过的值就是生成类型，独立并且递归冻结。 */
+function admitLifecycleData<Data>(
   validate: RuntimeJsonSchemaValidator<Data>,
   value: unknown,
   path: string,
 ): Readonly<Data> {
-  const json = parseJsonValue(value, path);
-  const result = validate(json);
+  const result = validate(parseJsonValue(value, path));
   if (!result.ok) fail("lifecycle-data", path);
-  return Object.freeze(result.value);
-}
-const MANAGED_EVIDENCE_RECORDED_DATA_FIELDS = Object.freeze(["manifest"] as const);
-const TARGET_TASK_PLANNED_DATA_FIELDS = Object.freeze(["taskPackage"] as const);
-const DELIVERY_PREPARED_DATA_FIELDS = Object.freeze(["envelope"] as const);
-const DELIVERY_OUTCOME_RECORDED_DATA_FIELDS = Object.freeze(["outcome"] as const);
-const DELIVERY_REARMED_DATA_FIELDS = Object.freeze(["rearm"] as const);
-const TARGET_RESULT_RECORDED_DATA_FIELDS = Object.freeze([
-  "callback",
-  "evidenceResolution",
-  "result",
-] as const);
-/** 带着越级观察的同一事件：多一个可选成员。 */
-const TARGET_RESULT_RECORDED_OBSERVED_DATA_FIELDS = Object.freeze([
-  "callback",
-  "evidenceResolution",
-  "result",
-  "sessionPrompts",
-] as const);
-const CALLBACK_REISSUED_DATA_FIELDS = Object.freeze(["reissue"] as const);
-const CONTROLLER_TARGET_REVIEW_DECIDED_DATA_FIELDS = Object.freeze(["decision"] as const);
-const PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_DATA_FIELDS = Object.freeze(["authorization"] as const);
-
-function exactRecord(
-  value: unknown,
-  fields: readonly string[],
-  path: string,
-): Readonly<Record<string, unknown>> {
-  const record = parsePlainRecord(value, path);
-  const keys = Object.keys(record).sort();
-  if (keys.length !== fields.length || keys.some((key, index) => key !== fields[index])) {
-    fail("input", path);
-  }
-  return record;
+  return result.value;
 }
 
-function parseId<Kind extends "demand" | "demand-event">(
-  value: unknown,
-  kind: Kind,
-  path: string,
-): WakeflowDurableId<Kind> {
-  return parseWakeflowDurableIdOfKind(value, kind, path);
+/**
+ * 升级内容按事件 Schema 准入。评审决定里的升级内容是手写类型（只读数组），事件数据是生成类型（有上限的
+ * 元组）：从前者得到后者要有一次 Schema 运行来证明条数，类型推不出来。
+ */
+export function admitDemandEscalation(value: unknown): DemandEscalation {
+  return admitLifecycleData(validateDemandEscalatedEventData, { escalation: value }, "$/data")
+    .escalation;
 }
 
-function parseTime(value: unknown): UtcInstant {
-  return parseUtcInstant(value, "$/recordedAt");
+export function admitDemandDecisionRecord(value: unknown): DemandDecisionRecord {
+  return admitLifecycleData(validateDecisionRecordedEventData, { decision: value }, "$/data")
+    .decision;
 }
 
-function parseDigest(value: unknown, path: string): Sha256Digest {
-  return parseSha256Digest(value, path);
+export function admitDemandContinuation(value: unknown): DemandContinuation {
+  return admitLifecycleData(validateDemandContinuedEventData, { continuation: value }, "$/data")
+    .continuation;
 }
 
-function parseCanonicalReason(value: unknown): string {
-  if (!isCanonicalHumanText(value, 8192)) fail("text", "$/data/reason");
-  return value;
-}
+/**
+ * 每个事件共有的三个字段：解码时来自持久化封装，已由封装的解析认定。解码函数把它展开在事件的最前面，所以
+ * 交来的头恰好是这三个键、按这个顺序（版本编解码器的 `headerOf` 是唯一的来源）。
+ */
+export type DemandEventHeader = Pick<DemandUncommittedEvent, "eventId" | "demandId" | "recordedAt">;
 
-/** 每个事件共有的三个字段：解析一次，交给各事件自己的解析函数。 */
-type EventHeader = Pick<DemandUncommittedEvent, "eventId" | "demandId" | "recordedAt">;
+/** 一种事件的形状：分派之后各段拿到的就是自己那一种。 */
+type EventOf<Type extends DemandUncommittedEvent["eventType"]> = Extract<
+  DemandUncommittedEvent,
+  { readonly eventType: Type }
+>;
 
-type EventParser = (
-  record: Readonly<Record<string, unknown>>,
-  header: Readonly<EventHeader>,
-) => Readonly<DemandUncommittedEvent>;
+/*
+ * 解码函数：每种事件一个，输入是事件数据当前版本的 Schema 认定过的值（来自持久化封装，递归冻结）。标识与
+ * 摘要的品牌由 Schema 的模式证明，直接取用；带时刻、路径或数字品牌的记录交给各自的领域解析器。解码函数只建
+ * 事件，不查事件自己的关系：`decodeDemandEventSourcingPersistedEvent` 在建出之后查。
+ */
 
-function parseDemandPublishedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, PUBLISHED_DATA_FIELDS, "$/data");
-  if (data.identityRef !== "identity.json" || data.authorityRef !== "authority.json") {
-    fail("event-type", "$/data");
-  }
+export function decodeDemandPublishedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDemandPublishedEventDataV1>,
+): Readonly<EventOf<"publication.demand-published">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "publication.demand-published",
     data: Object.freeze({
-      identityRef: "identity.json",
-      identityDigest: parseDigest(data.identityDigest, "$/data/identityDigest"),
-      authorityRef: "authority.json",
-      authorityDigest: parseDigest(data.authorityDigest, "$/data/authorityDigest"),
+      identityRef: data.identityRef,
+      identityDigest: data.identityDigest,
+      authorityRef: data.authorityRef,
+      authorityDigest: data.authorityDigest,
     }),
   });
 }
 
-function parseDemandCancelledEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, CANCELLED_DATA_FIELDS, "$/data");
+export function decodeDemandCancelledEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDemandCancelledEventDataV1>,
+): Readonly<EventOf<"lifecycle.demand-cancelled">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "lifecycle.demand-cancelled",
-    data: Object.freeze({ reason: parseCanonicalReason(data.reason) }),
+    data: Object.freeze({ reason: data.reason }),
   });
 }
 
-function parseDemandCompletedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, COMPLETED_DATA_FIELDS, "$/data");
-  const completion = parseDemandCompletion(data.completion);
-  if (completion.demandId !== demandId || completion.completedAt !== recordedAt) {
-    fail("relation", "$event");
-  }
+export function decodeDemandCompletedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDemandCompletedEventDataV1>,
+): Readonly<EventOf<"lifecycle.demand-completed">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "lifecycle.demand-completed",
-    data: Object.freeze({ completion }),
+    data: Object.freeze({ completion: parseDemandCompletion(data.completion) }),
   });
 }
 
-function parseDemandEscalatedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, ESCALATED_DATA_FIELDS, "$/data");
-  const escalation = lifecycleData(validateEscalatedData, data, "$/data").escalation;
+export function decodeDemandEscalatedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDemandEscalatedEventDataV1>,
+): Readonly<EventOf<"lifecycle.demand-escalated">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "lifecycle.demand-escalated",
-    data: Object.freeze({ escalation: Object.freeze(escalation) }),
+    data: Object.freeze({ escalation: data.escalation }),
   });
 }
 
-function parseDecisionRecordedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, DECISION_RECORDED_DATA_FIELDS, "$/data");
-  const decision = lifecycleData(validateDecisionRecordedData, data, "$/data").decision;
+export function decodeDecisionRecordedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDecisionRecordedEventDataV1>,
+): Readonly<EventOf<"lifecycle.decision-recorded">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "lifecycle.decision-recorded",
-    data: Object.freeze({ decision: Object.freeze(decision) }),
+    data: Object.freeze({ decision: data.decision }),
   });
 }
 
-function parseDemandContinuedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const withHistory =
-    typeof record.data === "object" &&
-    record.data !== null &&
-    Object.hasOwn(record.data, "historicalTestTargetIds");
-  const data = exactRecord(
-    record.data,
-    withHistory ? CONTINUED_WITH_HISTORY_DATA_FIELDS : CONTINUED_DATA_FIELDS,
-    "$/data",
-  );
-  const parsed = lifecycleData(validateContinuedData, data, "$/data");
-  const historical = parsed.historicalTestTargetIds;
+export function decodeDemandContinuedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDemandContinuedEventDataV1>,
+): Readonly<EventOf<"lifecycle.demand-continued">> {
+  const historical = data.historicalTestTargetIds;
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "lifecycle.demand-continued",
     data: Object.freeze({
-      continuation: Object.freeze(parsed.continuation),
-      ...(historical === undefined
-        ? {}
-        : { historicalTestTargetIds: Object.freeze([...historical]) }),
+      continuation: data.continuation,
+      ...(historical === undefined ? {} : { historicalTestTargetIds: historical }),
     }),
   });
 }
 
-function parseManagedEvidenceRecordedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, MANAGED_EVIDENCE_RECORDED_DATA_FIELDS, "$/data");
-  const manifest = parseManagedEvidenceManifest(data.manifest);
-  if (manifest.demandId !== demandId || manifest.capturedAt !== recordedAt) {
-    fail("relation", "$event");
-  }
+export function decodeManagedEvidenceRecordedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowManagedEvidenceRecordedEventDataV1>,
+): Readonly<EventOf<"evidence.managed-evidence-recorded">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "evidence.managed-evidence-recorded",
-    data: Object.freeze({ manifest }),
+    data: Object.freeze({ manifest: parseManagedEvidenceManifest(data.manifest) }),
   });
 }
 
-function parseTargetTaskPlannedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, TARGET_TASK_PLANNED_DATA_FIELDS, "$/data");
-  const taskPackage = parseTaskPackage(data.taskPackage);
-  if (taskPackage.demandId !== demandId || taskPackage.createdAt !== recordedAt) {
-    fail("relation", "$event");
-  }
+export function decodeTargetTaskPlannedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowTargetTaskPlannedEventDataV1>,
+): Readonly<EventOf<"tasking.target-task-planned">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "tasking.target-task-planned",
-    data: Object.freeze({ taskPackage }),
+    data: Object.freeze({ taskPackage: parseTaskPackage(data.taskPackage) }),
   });
 }
 
-function parseDeliveryPreparedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, DELIVERY_PREPARED_DATA_FIELDS, "$/data");
-  const envelope = parseDeliveryEnvelope(data.envelope);
-  if (envelope.demandId !== demandId || envelope.preparedAt !== recordedAt) {
-    fail("relation", "$event");
-  }
+export function decodeDeliveryPreparedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDeliveryPreparedEventDataV1>,
+): Readonly<EventOf<"delivery.delivery-prepared">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "delivery.delivery-prepared",
-    data: Object.freeze({ envelope }),
+    data: Object.freeze({ envelope: parseDeliveryEnvelope(data.envelope) }),
   });
 }
 
-function parseDeliveryOutcomeRecordedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, DELIVERY_OUTCOME_RECORDED_DATA_FIELDS, "$/data");
-  const outcome = parseDeliveryOutcome(data.outcome);
-  if (outcome.observedAt !== recordedAt) fail("relation", "$event");
+export function decodeDeliveryOutcomeRecordedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDeliveryOutcomeRecordedEventDataV1>,
+): Readonly<EventOf<"delivery.delivery-outcome-recorded">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "delivery.delivery-outcome-recorded",
-    data: Object.freeze({ outcome }),
+    data: Object.freeze({ outcome: parseDeliveryOutcome(data.outcome) }),
   });
 }
 
-function parseDeliveryRearmedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, DELIVERY_REARMED_DATA_FIELDS, "$/data");
-  const rearm = parseDeliveryRearm(data.rearm);
-  if (rearm.rearmedAt !== recordedAt) fail("relation", "$event");
+export function decodeDeliveryRearmedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowDeliveryRearmedEventDataV1>,
+): Readonly<EventOf<"delivery.delivery-rearmed">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "delivery.delivery-rearmed",
-    data: Object.freeze({ rearm }),
+    data: Object.freeze({ rearm: parseDeliveryRearm(data.rearm) }),
   });
 }
 
-function parseTargetResultRecordedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const observed = hasOwnMember(record.data, "sessionPrompts");
-  const data = exactRecord(
-    record.data,
-    observed ? TARGET_RESULT_RECORDED_OBSERVED_DATA_FIELDS : TARGET_RESULT_RECORDED_DATA_FIELDS,
-    "$/data",
-  );
-  // 越级观察的终点必须就是结果导入的时刻，由下面的关系检查保证。
-  const sessionPrompts = observed
-    ? parseTargetSessionPromptObservation(data.sessionPrompts, "$/data/sessionPrompts")
-    : undefined;
+export function decodeTargetResultRecordedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowTargetResultRecordedEventDataV2>,
+): Readonly<EventOf<"result.target-result-recorded">> {
+  // 越级观察是版本 2 的可选成员；它的终点必须就是结果导入的时刻，由事件的关系检查保证。
+  const sessionPrompts =
+    data.sessionPrompts === undefined
+      ? undefined
+      : parseTargetSessionPromptObservation(data.sessionPrompts, "$/data/sessionPrompts");
   const result = parseTargetResult(data.result);
   const callback = parseTargetResultCallbackRecord(data.callback, "$/data/callback");
   const evidenceResolution = parseTargetResultEvidenceResolutions(
     data.evidenceResolution,
     "$/data/evidenceResolution",
   );
-  if (
-    result.demandId !== demandId ||
-    result.report.reportedAt !== recordedAt ||
-    (sessionPrompts !== undefined && sessionPrompts.until !== recordedAt) ||
-    targetResultRecordedEventIdFromResult(result) !== eventId ||
-    callback.callbackId !== deriveTargetResultCallbackId(result.targetResultId)
-  ) {
-    fail("relation", "$event");
-  }
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "result.target-result-recorded",
     data: Object.freeze({
       result,
@@ -623,112 +500,127 @@ function parseTargetResultRecordedEvent(
   });
 }
 
-function hasOwnMember(value: unknown, key: string): boolean {
-  return typeof value === "object" && value !== null && Object.hasOwn(value, key);
-}
-
-function parseCallbackReissuedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, CALLBACK_REISSUED_DATA_FIELDS, "$/data");
-  const reissue = parseTargetResultCallbackReissue(data.reissue, "$/data/reissue");
-  if (
-    reissue.issuedAt !== recordedAt ||
-    reissue.callbackId !== deriveTargetResultCallbackId(reissue.targetResultId)
-  ) {
-    fail("relation", "$event");
-  }
+export function decodeCallbackReissuedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowCallbackReissuedEventDataV1>,
+): Readonly<EventOf<"result.callback-reissued">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "result.callback-reissued",
-    data: Object.freeze({ reissue }),
+    data: Object.freeze({
+      reissue: parseTargetResultCallbackReissue(data.reissue, "$/data/reissue"),
+    }),
   });
 }
 
-function parseTargetResultDecidedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(record.data, CONTROLLER_TARGET_REVIEW_DECIDED_DATA_FIELDS, "$/data");
-  const decision = parseControllerReviewDecision(data.decision);
-  if (
-    decision.demandId !== demandId ||
-    decision.decidedAt !== recordedAt ||
-    controllerReviewDecisionEventId(decision) !== eventId
-  ) {
-    fail("relation", "$event");
-  }
+export function decodeTargetResultDecidedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowControllerTargetReviewDecidedEventDataV1>,
+): Readonly<EventOf<"review.target-result-decided">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "review.target-result-decided",
-    data: Object.freeze({ decision }),
+    data: Object.freeze({ decision: parseControllerReviewDecision(data.decision) }),
   });
 }
 
-function parseProductDefectRemediationAuthorizedEvent(
-  record: Readonly<Record<string, unknown>>,
-  { eventId, demandId, recordedAt }: Readonly<EventHeader>,
-): Readonly<DemandUncommittedEvent> {
-  const data = exactRecord(
-    record.data,
-    PRODUCT_DEFECT_REMEDIATION_AUTHORIZED_DATA_FIELDS,
-    "$/data",
-  );
-  const authorization = parseControllerProductDefectRemediationAuthorization(data.authorization);
-  if (
-    authorization.demandId !== demandId ||
-    authorization.authorizedAt !== recordedAt ||
-    productDefectRemediationAuthorizedEventId(authorization) !== eventId
-  ) {
-    fail("relation", "$event");
-  }
+export function decodeProductDefectRemediationAuthorizedEvent(
+  header: Readonly<DemandEventHeader>,
+  data: Readonly<WakeflowProductDefectRemediationAuthorizedEventDataV1>,
+): Readonly<EventOf<"review.product-defect-remediation-authorized">> {
   return Object.freeze({
-    eventId,
-    demandId,
-    recordedAt,
+    ...header,
     eventType: "review.product-defect-remediation-authorized",
-    data: Object.freeze({ authorization }),
+    data: Object.freeze({
+      authorization: parseControllerProductDefectRemediationAuthorization(data.authorization),
+    }),
   });
+}
+
+/** 一种事件的数据与封装头对不上时为真。数据里没有 Demand、时刻或派生身份的事件没有这样的关系。 */
+function eventRelationBroken(event: Readonly<DemandUncommittedEvent>): boolean {
+  const { eventId, demandId, recordedAt } = event;
+  switch (event.eventType) {
+    case "lifecycle.demand-completed": {
+      const completion = event.data.completion;
+      return completion.demandId !== demandId || completion.completedAt !== recordedAt;
+    }
+    case "evidence.managed-evidence-recorded": {
+      const manifest = event.data.manifest;
+      return manifest.demandId !== demandId || manifest.capturedAt !== recordedAt;
+    }
+    case "tasking.target-task-planned": {
+      const taskPackage = event.data.taskPackage;
+      return taskPackage.demandId !== demandId || taskPackage.createdAt !== recordedAt;
+    }
+    case "delivery.delivery-prepared": {
+      const envelope = event.data.envelope;
+      return envelope.demandId !== demandId || envelope.preparedAt !== recordedAt;
+    }
+    case "delivery.delivery-outcome-recorded":
+      return event.data.outcome.observedAt !== recordedAt;
+    case "delivery.delivery-rearmed":
+      return event.data.rearm.rearmedAt !== recordedAt;
+    case "result.target-result-recorded": {
+      const { result, callback, sessionPrompts } = event.data;
+      return (
+        result.demandId !== demandId ||
+        result.report.reportedAt !== recordedAt ||
+        (sessionPrompts !== undefined && sessionPrompts.until !== recordedAt) ||
+        targetResultRecordedEventIdFromResult(result) !== eventId ||
+        callback.callbackId !== deriveTargetResultCallbackId(result.targetResultId)
+      );
+    }
+    case "result.callback-reissued": {
+      const reissue = event.data.reissue;
+      return (
+        reissue.issuedAt !== recordedAt ||
+        reissue.callbackId !== deriveTargetResultCallbackId(reissue.targetResultId)
+      );
+    }
+    case "review.target-result-decided": {
+      const decision = event.data.decision;
+      return (
+        decision.demandId !== demandId ||
+        decision.decidedAt !== recordedAt ||
+        controllerReviewDecisionEventId(decision) !== eventId
+      );
+    }
+    case "review.product-defect-remediation-authorized": {
+      const authorization = event.data.authorization;
+      return (
+        authorization.demandId !== demandId ||
+        authorization.authorizedAt !== recordedAt ||
+        productDefectRemediationAuthorizedEventId(authorization) !== eventId
+      );
+    }
+    case "publication.demand-published":
+    case "lifecycle.demand-cancelled":
+    case "lifecycle.demand-escalated":
+    case "lifecycle.decision-recorded":
+    case "lifecycle.demand-continued":
+      return false;
+    default:
+      return unhandledEvent(event);
+  }
+}
+
+/** 穷尽性守卫：事件联合多出成员时这里编译不过，新事件必须说明自己有没有关系。 */
+function unhandledEvent(_event: never): never {
+  fail("relation", "$/eventType");
 }
 
 /**
- * 每种事件一个解析函数（open-items L5）：`parseDemandUncommittedEvent` 只解析三个公共字段并分派。键是事件
- * 类型的字面量，分派用 `Object.hasOwn`，原型键不算事件。
+ * 事件自己的关系与文本规则（Schema 说不出成员之间的关系，也说不出 NFC）：取消原因是规范文本；数据里带着
+ * Demand、时刻或由记录派生的事件身份的，必须与事件头相同；回调身份必须由结果身份派生。解码之后、决策器建出
+ * 事件时、事件写成持久化封装之前各查一次，三处是同一个函数。
  */
-const EVENT_PARSERS: Readonly<Record<string, EventParser>> = Object.freeze({
-  "publication.demand-published": parseDemandPublishedEvent,
-  "lifecycle.demand-cancelled": parseDemandCancelledEvent,
-  "lifecycle.demand-completed": parseDemandCompletedEvent,
-  "lifecycle.demand-escalated": parseDemandEscalatedEvent,
-  "lifecycle.decision-recorded": parseDecisionRecordedEvent,
-  "lifecycle.demand-continued": parseDemandContinuedEvent,
-  "evidence.managed-evidence-recorded": parseManagedEvidenceRecordedEvent,
-  "tasking.target-task-planned": parseTargetTaskPlannedEvent,
-  "delivery.delivery-prepared": parseDeliveryPreparedEvent,
-  "delivery.delivery-outcome-recorded": parseDeliveryOutcomeRecordedEvent,
-  "delivery.delivery-rearmed": parseDeliveryRearmedEvent,
-  "result.target-result-recorded": parseTargetResultRecordedEvent,
-  "result.callback-reissued": parseCallbackReissuedEvent,
-  "review.target-result-decided": parseTargetResultDecidedEvent,
-  "review.product-defect-remediation-authorized": parseProductDefectRemediationAuthorizedEvent,
-});
-
-/** 解析字段集合严格受限，且不含任何持久化位置字段的未提交事件。 */
-export function parseDemandUncommittedEvent(value: unknown): Readonly<DemandUncommittedEvent> {
-  const record = exactRecord(value, BASE_FIELDS, "$event");
-  const eventId = parseId(record.eventId, "demand-event", "$/eventId");
-  const demandId = parseId(record.demandId, "demand", "$/demandId");
-  const recordedAt = parseTime(record.recordedAt);
-  const eventType = record.eventType;
-  const parser =
-    typeof eventType === "string" && Object.hasOwn(EVENT_PARSERS, eventType)
-      ? EVENT_PARSERS[eventType]
-      : undefined;
-  if (parser === undefined) fail("event-type", "$/eventType");
-  return parser(record, Object.freeze({ eventId, demandId, recordedAt }));
+export function assertDemandEventRelations(event: Readonly<DemandUncommittedEvent>): void {
+  if (
+    event.eventType === "lifecycle.demand-cancelled" &&
+    !isCanonicalHumanText(event.data.reason, 8192)
+  ) {
+    fail("text", "$/data/reason");
+  }
+  if (eventRelationBroken(event)) fail("relation", "$event");
 }

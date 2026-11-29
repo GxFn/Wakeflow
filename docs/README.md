@@ -42,7 +42,7 @@ docs/
 | 文档 | 职责 | 状态 |
 | --- | --- | --- |
 | [plan/typescript-reimplementation-plan.md](./plan/typescript-reimplementation-plan.md) | TypeScript 能力重构的阶段、约束 TSD-01 到 TSD-16、执行顺序 P0 与 L0 到 L3、完成定义 | E0 到 E4 全部 `complete`（2026-09-20，gate-log §13.104）；真实宿主进展见 §13.139，Codex main 与 CLI/Git worktree 闭环、关闭已通过；App 原生工作树创建入口、Windows 及发布仍待验证或完成 |
-| [decisions/README.md](./decisions/README.md) | 决策索引 | ADR-0001 到 ADR-0022 已接受（ADR-0022 首次引导与日常使用分开于 2026-10-19 接受；ADR-0020 威胁模型于 2026-10-18 按 Q5 接受；ADR-0021 发布模型与平台范围：正式版本号、一版本一字节、仅 macOS、Codex 为 preview）；ADR-0003 于 09-03 修订；ADR-0009 两处调整、ADR-0010 的 pod 模型、ADR-0011 需求包均于 09-04 确认；ADR-0010 未决三项于 09-18 关闭 |
+| [decisions/README.md](./decisions/README.md) | 决策索引 | ADR-0001 到 ADR-0033 已接受（ADR-0023 到 ADR-0033 逐条见索引：窗口活动标记、退出路径、Claude Code 的两种窗口传输、迭代节奏、落地按许可身份、只读 git 观察、调用形状、结果报告升级、防御留存标准、存储准入、内核咨询锁；ADR-0022 首次引导与日常使用分开于 2026-10-19 接受；ADR-0020 威胁模型于 2026-10-18 按 Q5 接受；ADR-0021 发布模型与平台范围：正式版本号、一版本一字节、仅 macOS、Codex 为 preview）；ADR-0003 于 09-03 修订；ADR-0009 两处调整、ADR-0010 的 pod 模型、ADR-0011 需求包均于 09-04 确认；ADR-0010 未决三项于 09-18 关闭 |
 | [requirements/capabilities/](./requirements/capabilities/) | 能力卡，按能力组逐项确认的场景、不变量、宿主差异与实现判断 | 第 1 到 10 组全部已确认（2026-09-04） |
 | [requirements/wakeflow-functions-and-scenarios.md](./requirements/wakeflow-functions-and-scenarios.md) | 自顶向下的功能与场景总览：定位、核心对象、主流程直线、F1 到 F11 功能清单、宿主差异、明确不做 | draft，待用户确认理解一致 |
 | [requirements/typescript-dual-artifact-build.md](./requirements/typescript-dual-artifact-build.md) | 单一源码、双宿主制品、轻量测试需求 | 已确认 |
@@ -83,13 +83,13 @@ docs/
 | [reviews/2026-11-09-1.3.0-consolidation-plan.md](./reviews/2026-11-09-1.3.0-consolidation-plan.md) | 1.3.0 收敛计划：258 条登记的逐条去向（44 条登记过期关闭、12 条归为宿主约束、47 条分八批进 1.3.0、5 条待裁决、4 条只差终验、4 条不进）、四件要用户先定的事、八批的做法与一次终验 | active，2026-11-09；裁决后执行 |
 | [reviews/2026-10-29-claude-desktop-transport-design.md](./reviews/2026-10-29-claude-desktop-transport-design.md) | 桌面端适配方案：L17 事实与约束、一个宿主两种传输、`desktop.mjs` 三步开窗、桌面定位子与观察、投递回调、生命周期、pod 分组、维护校验、两批与决定点 | accepted；K1 已落地（§13.222），L18 通过（§13.223），K2 待做 |
 | [reviews/2026-10-22-codex-review-response-and-replan.md](./reviews/2026-10-22-codex-review-response-and-replan.md) | Codex 审阅 35 项的核实（全部成立）、九类根因、九个设计优化点与修复批次 F → G → H → I → D′ → J → E（吸收 1.2 批 D，E 仍最后） | active（七批已执行，§13.211–§13.217；现场 L13/L14/L16 已于 §13.218 通过；剩 W3 等现场 L15、W36–W41） |
-| [references/maintainer-tools.md](./references/maintainer-tools.md) | 已实现维护命令的使用、证据、退出码及边界 | active；verify、doctor环境/制品/工作区与私有故障包、受限分享、耗时建议、lab、故障/模型测试、live、capture、CI字节核验，以及构建锁、受影响测试、交接检查、版本准备、制品工具调用、缓存刷新、偶发分诊、图谱漂移、脚手架（用例、日志节点、需求包草稿）、耗时表写回与变更影响报告 |
+| [references/maintainer-tools.md](./references/maintainer-tools.md) | 已实现维护命令的使用、证据、退出码及边界 | active；verify、doctor环境/制品/工作区与私有故障包、受限分享、耗时建议、lab、故障/模型测试、live、capture、CI字节核验，以及构建锁、受影响测试、交接检查、版本准备、制品工具调用、缓存刷新、偶发分诊、图谱漂移、脚手架（用例、日志节点、需求包草稿）、耗时表写回、变更影响报告，以及静态检查（依赖方向与层表、knip 的两种模式、`tests/tooling/architecture/` 的静态守卫，第 30 节） |
 | [references/legacy-alignment-ledger.md](./references/legacy-alignment-ledger.md) | 旧 JavaScript 模块逐个核对代码逻辑在新 TypeScript 里的 owner 的对齐台账 | active；按旧模块判定 covered / 其它，参考对象为旁路只读副本 |
 | [references/legacy-js-scenario-closure-audit.md](./references/legacy-js-scenario-closure-audit.md) | 旧 JavaScript 产品全场景闭包审查 | 只读审计，E3 对比证据 |
 | [references/capability-map.md](./references/capability-map.md) | 能力映射矩阵：31 项旧工具、内部能力、宿主差异、D1 到 D41 与 I3 逐行判定 | active，重切或已落地 27、缺席 0、放弃 4（2026-09-18） |
-| [references/scenario-acceptance.md](./references/scenario-acceptance.md) | 场景验收清单与骨架运行入口 `npm run scenario:acceptance` | active，25 个场景在 Codex 与 Claude Code 两个宿主组合上各 pass 一遍（§13.169、§13.175、§13.176、§13.177） |
+| [references/scenario-acceptance.md](./references/scenario-acceptance.md) | 场景验收清单与骨架运行入口 `npm run scenario:acceptance` | active，31 个场景在 Claude Code 桌面会话组合上 pass；Codex 与 Claude Code tmux 两个组合 1.4.2 起离开门（open-items D13），由各自的宿主测试与制品冒烟覆盖（两个组合各跑一遍的历史见 §13.169、§13.175、§13.176、§13.177） |
 | [references/live-test-plan-2026-10.md](./references/live-test-plan-2026-10.md) | 1.1.0 第一轮现场测试计划：前提（缓存刷新、新 WakeflowTestWorkspace、助手副本同代）、九个场景的做法/取证/通过标准、要带回的证据与结束条件 | active（2026-10-19 建立，等用户或 Claude 在新测试工作区执行） |
-| [references/open-items.md](./references/open-items.md) | 未决问题登记：缺陷、风险、验证缺口与待裁决事项的唯一登记处，编号与 2026-09-26 深度分析一致 | active，累计 134 项、8 项待裁决；包含已解决和历史条目。§13.141 修复主要取消/恢复/并发/验收问题，§13.142 修复 hook 读取断点与部分升级边界，§13.143 修复 DD-F01/02/03，§13.144 修复绑定/投影局部并发，§13.147 按 ADR-0018 使用新环境与当前格式首基线，撤回旧配置升级；工作区作用域与运行证据修复保留；Q3/Q6/Q8 已裁决；Codex 宿主边界见 §13.139 |
+| [references/open-items.md](./references/open-items.md) | 未决问题登记：缺陷、风险、验证缺口与待裁决事项的唯一登记处，编号与 2026-09-26 深度分析一致 | active；包含已解决和历史条目，现在还开着的见文件开头的“当前开放清单”（逐批更新，不在这里记数；2026-09-26 的首批是 134 条报告）。§13.141 修复主要取消/恢复/并发/验收问题，§13.142 修复 hook 读取断点与部分升级边界，§13.143 修复 DD-F01/02/03，§13.144 修复绑定/投影局部并发，§13.147 按 ADR-0018 使用新环境与当前格式首基线，撤回旧配置升级；工作区作用域与运行证据修复保留；Q3/Q6/Q8 已裁决；Codex 宿主边界见 §13.139 |
 | [archive/README.md](./archive/README.md) | 归档索引 | 16 份历史文档 |
 
 ## 4. 状态词汇

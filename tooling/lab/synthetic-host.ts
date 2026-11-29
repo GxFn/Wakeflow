@@ -15,41 +15,33 @@ import {
 /** Test-only host observations. No native sessions, projects, tmux panes or sends are created. */
 export async function syntheticHost(artifact: string, hostId: string) {
   assertLab(hostId === "codex" || hostId === "claude-code", "lab-unsupported-artifact-host");
-  const load = async (name: string, kind: string) => {
-    const module: Record<string, unknown> = await import(
-      pathToFileURL(path.join(artifact, "lib/hosts", hostId, `${name}.js`)).href
-    );
-    const values = Object.values(module).filter((value) => {
-      return typeof value === "object" && value !== null && "kind" in value && value.kind === kind;
-    });
-    if (values.length === 1) return values[0];
-    // ADR-0025：多传输宿主导出一份传输表（defaultTransport + profiles）；lab 的合成观察走宿主的缺省传输。
-    const table = Object.values(module).find((value) => {
-      return (
-        typeof value === "object" &&
-        value !== null &&
-        "defaultTransport" in value &&
-        "profiles" in value &&
-        typeof value.profiles === "object" &&
-        value.profiles !== null
-      );
-    }) as { defaultTransport: string; profiles: Record<string, unknown> } | undefined;
-    const selected = table?.profiles[table.defaultTransport];
-    assertLab(
-      selected !== undefined &&
-        typeof selected === "object" &&
-        selected !== null &&
-        "kind" in selected &&
-        selected.kind === kind,
-      "lab-host-profile-unavailable",
-    );
-    return selected;
-  };
-  const identity = recordAt(
-    await load(`${hostId}-window-host-identity-profile`, "WakeflowWindowHostIdentityProfile"),
+  // 宿主的数据模块（`WakeflowHostData`，ADR-0025 D1）：身份画像加每种窗口传输的资源 profile，按传输键索引；
+  // lab 的合成观察走宿主的缺省传输。两个宿主是同一个形状，所以只有这一种读法。
+  const module: Record<string, unknown> = await import(
+    pathToFileURL(path.join(artifact, "lib/hosts", hostId, `${hostId}-host-data.js`)).href
   );
+  const data = Object.values(module).filter((value) => {
+    return (
+      typeof value === "object" &&
+      value !== null &&
+      "identityProfile" in value &&
+      "defaultTransport" in value &&
+      "transports" in value
+    );
+  });
+  assertLab(data.length === 1, "lab-host-profile-unavailable");
+  const host = recordAt(data[0]);
+  const identity = recordAt(host, "identityProfile");
   const resources = recordAt(
-    await load("wakeflow-workspace-host-resource-profile", "WakeflowWorkspaceHostResourceProfile"),
+    host,
+    "transports",
+    textAt(host, "defaultTransport"),
+    "resourceProfile",
+  );
+  assertLab(
+    identity.kind === "WakeflowWindowHostIdentityProfile" &&
+      resources.kind === "WakeflowWorkspaceHostResourceProfile",
+    "lab-host-profile-unavailable",
   );
   assertLab(identity.hostId === hostId && resources.hostId === hostId, "lab-host-profile-mismatch");
   const launchKind = textAt(resources, "launch", "kind");

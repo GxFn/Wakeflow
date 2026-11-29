@@ -1,6 +1,6 @@
 /**
  * 0 级纯逻辑测试：`src/kernel/error.ts` 这个唯一的错误类型（ADR-0013 决定 D）——封闭码、原因与路径的
- * 词法核验，`fail` 与 `failIo`（1.4.5 批 4），cause 链投影（§13.165 G3），旧错误类与中止的边界翻译
+ * 词法核验，`fail`、`failIo`（1.4.5 批 4）与锁出口的 `failLockUnavailable`（L24），cause 链投影（§13.165 G3），旧错误类与中止的边界翻译
  * （§13.166；1.4.5 批 1），details 的短标识约束与 `failWithBlockers`（§13.131）。
  */
 import { deepEqual, equal, ok, throws } from "node:assert/strict";
@@ -9,10 +9,16 @@ import {
   isWakeflowErrorCode,
   WAKEFLOW_ERROR_CODES,
 } from "../../src/contracts/vocabulary/wakeflow-error-code.js";
+import { KernelFileLockError } from "../../src/foundation/filesystem/kernel-file-lock.js";
+import { RootedReadWriteScopeError } from "../../src/foundation/filesystem/rooted-read-write-scope.js";
+import { StableDirectoryReadError } from "../../src/foundation/filesystem/stable-directory-read.js";
+import { StableFileReadError } from "../../src/foundation/filesystem/stable-file-read.js";
+import { StableResourceTreeReadError } from "../../src/foundation/filesystem/stable-resource-tree-read.js";
 import { OperationAbortedError, throwIfAborted } from "../../src/foundation/node/abort-signal.js";
 import {
   fail,
   failIo,
+  failLockUnavailable,
   failWithBlockers,
   isWakeflowError,
   toWakeflowError,
@@ -129,7 +135,7 @@ test("fail 抛出内核错误，toWakeflowError 把陌生异常包成 unexpected
   equal(toWakeflowError(original), original);
 });
 
-test("failIo 报 io-failure：原因是标签接下层 reason，下层错误是 cause 并投影为 causeReason，不可重试、没有 details（1.4.5 批 4）", () => {
+test("failIo 报 io-failure：原因就是出口的标签，下层错误是 cause、它的 reason 投影为 causeReason，不可重试、没有 details（1.4.5 批 4，L24）", () => {
   class StoreError extends Error {
     readonly reason = "commit-uncertain";
   }
@@ -143,7 +149,7 @@ test("failIo 报 io-failure：原因是标签接下层 reason，下层错误是 
       equal(error.message.includes("/Users"), false);
       deepEqual(error.toPublicDetails(), {
         code: "io-failure",
-        reason: "locator-write-commit-uncertain",
+        reason: "locator-write",
         path: "$locator",
         retryable: false,
         causeReason: "commit-uncertain",
@@ -151,6 +157,71 @@ test("failIo 报 io-failure：原因是标签接下层 reason，下层错误是 
       return true;
     },
   );
+});
+
+test("failIo：几次重读之后仍在变的稳定读取不是 I/O 失败，是可重试的 concurrency-conflict/read-changed，位置仍是出口的 path（L24）", () => {
+  for (const cause of [
+    new StableFileReadError("source-changed", "$resource"),
+    new StableFileReadError("expectation-changed", "$resource"),
+    new StableDirectoryReadError("expectation-changed", "$resource"),
+    new StableResourceTreeReadError("source-changed", "$resource"),
+  ]) {
+    throws(
+      () => failIo("locator-read", "$locator", cause),
+      (error: unknown) => {
+        if (!isWakeflowError(error)) return false;
+        equal(error.cause, cause);
+        deepEqual(error.toPublicDetails(), {
+          code: "concurrency-conflict",
+          reason: "read-changed",
+          path: "$locator",
+          retryable: true,
+          causeReason: cause.reason,
+        });
+        return true;
+      },
+    );
+  }
+  throws(
+    () => failIo("locator-read", "$locator", new StableFileReadError("not-found", "$resource")),
+    (error: unknown) =>
+      isWakeflowError(error) && error.code === "io-failure" && error.reason === "locator-read",
+  );
+});
+
+test("failLockUnavailable：锁的 input 与 reentered（含被别的模块包住的那一层）是 unexpected，别的拿不到锁是 io-failure；原因是出口的标签，都不可重试（L24）", () => {
+  const cases: readonly (readonly [Error & { readonly reason: string }, string])[] = [
+    [new KernelFileLockError("input", "$options"), "unexpected"],
+    [new KernelFileLockError("reentered", "$lock"), "unexpected"],
+    [new RootedReadWriteScopeError("input", "$scope"), "unexpected"],
+    [
+      new RootedReadWriteScopeError("unsafe", "$scope", {
+        cause: new KernelFileLockError("reentered", "$lock"),
+      }),
+      "unexpected",
+    ],
+    [new KernelFileLockError("unsafe-lock", "$lock"), "io-failure"],
+    [new KernelFileLockError("unsupported", "$lock"), "io-failure"],
+    [new KernelFileLockError("operation-failure", "$lock"), "io-failure"],
+    [new RootedReadWriteScopeError("unsupported", "$scope"), "io-failure"],
+  ];
+  for (const [cause, code] of cases) {
+    throws(
+      () => failLockUnavailable("pod-lock", "$pod", cause),
+      (error: unknown) => {
+        if (!isWakeflowError(error)) return false;
+        equal(error.cause, cause);
+        deepEqual(error.toPublicDetails(), {
+          code,
+          reason: "pod-lock",
+          path: "$pod",
+          retryable: false,
+          causeReason: cause.reason,
+        });
+        return true;
+      },
+    );
+  }
 });
 
 test("中止只在边界翻一次：OperationAbortedError 成为 io-failure/aborted/$signal，不可重试、没有 details 与 cause（1.4.5 批 1）", () => {

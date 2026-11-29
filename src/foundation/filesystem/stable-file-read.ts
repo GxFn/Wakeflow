@@ -99,6 +99,16 @@ export type StableFileReadErrorReason =
  */
 export class StableFileReadError extends ModuleError<StableFileReadErrorReason> {
   static override readonly code = "wakeflow-stable-file-read";
+  /**
+   * 读输给了并发的写者：没有钉住节点的读重读几次之后仍在变（`source-changed`），或钉住的节点已经不是
+   * 那一个（`expectation-changed`）。重试能赢，公开边界据此报并发冲突而不是 I/O 失败（1.4.5 L24）。
+   */
+  readonly sourceChanged: boolean;
+
+  constructor(reason: StableFileReadErrorReason, path: string, options?: ErrorOptions) {
+    super(reason, path, options);
+    this.sourceChanged = reason === "source-changed" || reason === "expectation-changed";
+  }
 }
 
 type StableFileReadMode = "bytes" | "digest";

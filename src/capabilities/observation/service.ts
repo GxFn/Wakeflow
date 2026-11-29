@@ -1323,7 +1323,10 @@ async function routeSection(
       return Object.freeze({ route: active.route, archive: null, next: recoveryNext(recovery) });
     }
     if (active.route === null) {
-      fail("precondition-failed", `demand-${active.issue ?? "unavailable"}`, "$request.demandId");
+      // 读不出它的那个错误作 cause：这个 Demand 卡在哪一步由 `causeReason` 说（L24）。
+      fail("precondition-failed", "demand-unavailable", "$request.demandId", {
+        ...(active.cause === null ? {} : { cause: active.cause }),
+      });
     }
     return Object.freeze({
       route: active.route,

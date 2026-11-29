@@ -5,7 +5,9 @@ import { PREPARE_DELIVERY_CONTRACT } from "../../src/capabilities/delivery/contr
 import { COMPLETE_DEMAND_CONTRACT } from "../../src/capabilities/demand/contract.js";
 import { STATUS_CONTRACT } from "../../src/capabilities/observation/contract.js";
 import { MAINTAIN_WORKSPACE_CONTRACT } from "../../src/capabilities/workspace/contract.js";
-import { WakeflowError } from "../../src/kernel/error.js";
+import { DurableAtomicFileWriteError } from "../../src/foundation/filesystem/durable-atomic-file-write-contract.js";
+import { StableFileReadError } from "../../src/foundation/filesystem/stable-file-read.js";
+import { failIo, WakeflowError } from "../../src/kernel/error.js";
 import {
   createTaskPackageFixture,
   TASKING_DEMAND_ID,
@@ -187,6 +189,56 @@ test("内核错误的 cause 链只投影 errno 与内层 reason 两个记号，�
     tool: STATUS_CONTRACT.name,
   });
   equal(wakeflowMcpTextContent(result).includes("permission denied"), false);
+});
+
+test("I/O 失败的原因只是出口的标签，下层的原因在 causeReason、系统错误在 causeCode；读的时候一直在变是可重试的 read-changed，不带事故 id（L24）", async (t) => {
+  const write = new DurableAtomicFileWriteError("commit-uncertain", "$resourcePath", {
+    cause: Object.assign(new Error("EIO: i/o error, rename '/Users/someone/private'"), {
+      code: "EIO",
+    }),
+  });
+  const read = new StableFileReadError("source-changed", "$resourcePath");
+  let failure: DurableAtomicFileWriteError | StableFileReadError = write;
+  const client = await connectWakeflowMcpTestClient(t, {
+    wakeflow_status: async () => failIo("locator-write", "$locator", failure),
+  });
+  const call = async () =>
+    JSON.parse(
+      wakeflowMcpTextContent(
+        await client.callTool({
+          name: STATUS_CONTRACT.name,
+          arguments: { root: "/workspace/private-label", demandId: TASKING_DEMAND_ID },
+        }),
+      ),
+    );
+  const envelope = {
+    kind: "WakeflowMcpError",
+    schemaVersion: 1,
+    status: "error",
+    tool: STATUS_CONTRACT.name,
+  };
+  deepEqual(withoutIncidentId(await call()), {
+    ...envelope,
+    error: {
+      causeCode: "EIO",
+      causeReason: "commit-uncertain",
+      code: "io-failure",
+      path: "$locator",
+      reason: "locator-write",
+      retryable: false,
+    },
+  });
+  failure = read;
+  deepEqual(await call(), {
+    ...envelope,
+    error: {
+      causeReason: "source-changed",
+      code: "concurrency-conflict",
+      path: "$locator",
+      reason: "read-changed",
+      retryable: true,
+    },
+  });
 });
 
 /** unexpected / io-failure 信封带一个事故 id（§13.166 G1）；形状固定，值随机。 */

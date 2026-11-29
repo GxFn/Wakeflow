@@ -243,15 +243,15 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
           "package-claim",
           "public-result-bytes",
           "capability",
+          "read-changed",
+          "observation-file",
+          "demand-unavailable",
           "evidence-locator-invalid",
           "evidence-unknown",
           "evidence-member-missing",
           "evidence-digest-mismatch",
           "evidence-kind-mismatch",
           "evidence-unreadable",
-          "root-open-failure",
-          "inspection-failure",
-          "unsupported-platform",
           "shared-preview",
           "contribution",
         ].map((reason) => `fail("precondition-failed", "${reason}", "$x");`),
@@ -268,9 +268,10 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
     ),
   );
   ok(text.includes("- `request-digest` - the key was used with a different request body."));
+  ok(text.includes("- `read-changed` - the file or directory at `path` kept changing"));
   ok(
     text.includes(
-      "- `root-open-failure`, `inspection-failure`, `unsupported-platform` - the workspace path is well formed",
+      "- `shared-preview`, `contribution` - the maintenance preview could not be put together",
     ),
   );
   throws(

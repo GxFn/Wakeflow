@@ -1440,7 +1440,7 @@ test("活动但读不出的 Demand：verify{demandId} 报 current、门为空、
   }
 });
 
-test("pods 域读不出：status 用 domains.pods 报出 issue，未登记窗口不再被当成活动 pod 的登记动作，verify 的 pod-execution-location 是 unavailable", {
+test("pods 域读不出：status 用 domains.pods 报出 issue（I/O 失败取内层原因 not-directory，L24），未登记窗口不再被当成活动 pod 的登记动作，verify 的 pod-execution-location 是 unavailable", {
   timeout: 120_000,
 }, async () => {
   const before = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
@@ -1461,7 +1461,7 @@ test("pods 域读不出：status 用 domains.pods 报出 issue，未登记窗口
     const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
     deepEqual(plain(status.domains.pods), {
       status: "unavailable",
-      issue: "pods:receipt-listing-not-directory",
+      issue: "pods:not-directory",
     });
     deepEqual(status.pods, []);
     deepEqual(
@@ -1471,7 +1471,7 @@ test("pods 域读不出：status 用 domains.pods 报出 issue，未登记窗口
 
     const verify = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
     const pods = gateOf(verify.gates, "pod-execution-location");
-    deepEqual([pods.status, pods.code], ["unavailable", "pods:receipt-listing-not-directory"]);
+    deepEqual([pods.status, pods.code], ["unavailable", "pods:not-directory"]);
   } finally {
     rmSync(worktreesPath, { force: true });
     if (!existed) rmSync(podRoot, { recursive: true, force: true });

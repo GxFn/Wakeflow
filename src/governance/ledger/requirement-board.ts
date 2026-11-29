@@ -47,7 +47,7 @@ import { createRuntimeJsonSchemaValidator } from "../../foundation/schema/runtim
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
-import { fail, failIo, WakeflowError } from "../../kernel/error.js";
+import { fail, failIo, failLockUnavailable, WakeflowError } from "../../kernel/error.js";
 import {
   REQUIREMENT_BOARD_INDEX_REF,
   REQUIREMENT_BOARD_ROOT_REF,
@@ -166,27 +166,36 @@ function withClaimStateLock<Result>(
   signal: AbortSignal | undefined,
   operation: () => Promise<Result>,
 ): Promise<Result> {
-  return withBoardLock(root, signal, operation, (error) =>
-    fail("concurrency-conflict", `claim-state-lock-${error.reason}`, "$claimState", {
-      cause: error,
-      retryable: error.reason === "timeout",
-    }),
-  );
+  return withBoardLock(root, signal, operation, (error) => {
+    if (error.reason === "timeout") {
+      fail("concurrency-conflict", "claim-state-lock", "$claimState", {
+        cause: error,
+        retryable: true,
+      });
+    }
+    failLockUnavailable("claim-state-lock", "$claimState", error);
+  });
 }
 
 /**
  * 索引的刷新（W29，R-ROOT-02）：一次刷新从列举到发布都在锁内，所以任何一次刷新看到的列举都不早于另一次
- * 正在发布的索引。等不到锁沿用索引争用的既有语义（可重试的 `board-index-contended`，调用方静默自愈，
- * 下次刷新补齐）；中止原样穿出。
+ * 正在发布的索引。等不到锁沿用索引争用的既有语义（可重试的 `concurrency-conflict/board-index-contended`，
+ * 调用方静默自愈，下次刷新补齐）；别的拿不到锁不是争用（`board-index-lock`，L24）；中止原样穿出。
  */
 function withIndexLock<Result>(
   root: RootedDirectory,
   signal: AbortSignal | undefined,
   operation: () => Promise<Result>,
 ): Promise<Result> {
-  return withBoardLock(root, signal, operation, (error) =>
-    fail("io-failure", "board-index-contended", "$boardIndex", { cause: error, retryable: true }),
-  );
+  return withBoardLock(root, signal, operation, (error) => {
+    if (error.reason === "timeout") {
+      fail("concurrency-conflict", "board-index-contended", "$boardIndex", {
+        cause: error,
+        retryable: true,
+      });
+    }
+    failLockUnavailable("board-index-lock", "$boardIndex", error);
+  });
 }
 
 const validateState = createRuntimeJsonSchemaValidator(WAKEFLOW_REQUIREMENT_CLAIM_STATE_SCHEMA, [
@@ -771,12 +780,19 @@ export async function publishRequirementBoardIndex(
   return computeSha256Digest(bytes);
 }
 
+/** 索引的写输给了锁外的写者：写失败的内层原因是这三种之一（公开原因只是标签，L24）。 */
+const INDEX_WRITE_RACES: ReadonlySet<string> = new Set([
+  "expectation-changed",
+  "stage-changed",
+  "target-exists",
+]);
+
 function isIndexRace(error: unknown): boolean {
   return (
     error instanceof WakeflowError &&
-    (error.reason === "board-index-write-expectation-changed" ||
-      error.reason === "board-index-write-stage-changed" ||
-      error.reason === "board-index-write-target-exists")
+    error.reason === "board-index-write" &&
+    error.cause instanceof DurableAtomicFileWriteError &&
+    INDEX_WRITE_RACES.has(error.cause.reason)
   );
 }
 
@@ -823,14 +839,12 @@ async function publishCurrentRequirementBoardIndex(
     try {
       return await publishRequirementBoardIndex(root, listing.states, signal, language);
     } catch (error: unknown) {
-      if (!isIndexRace(error) || attempt >= INDEX_REFRESH_ATTEMPTS) {
-        if (isIndexRace(error) && error instanceof WakeflowError) {
-          fail("io-failure", "board-index-contended", "$boardIndex", {
-            cause: error,
-            retryable: true,
-          });
-        }
-        throw error;
+      if (!isIndexRace(error)) throw error;
+      if (attempt >= INDEX_REFRESH_ATTEMPTS) {
+        fail("concurrency-conflict", "board-index-contended", "$boardIndex", {
+          cause: error,
+          retryable: true,
+        });
       }
     }
   }

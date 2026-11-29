@@ -23,7 +23,9 @@ import {
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { demandEventAppendCandidateRef } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-paths.js";
 import { parseDemandEventCommitSequence } from "../../../src/contracts/identity/demand-event-stream-position.js";
+import { isWakeflowError } from "../../../src/kernel/error.js";
 import { demandFinalRootRef, demandLifecycleJournalRef } from "../../../src/kernel/layout.js";
+import { workspaceLockRef } from "../../../src/kernel/workspace-locks.js";
 import {
   cleanupTargetTaskPlanningWorkspaceFixture,
   createTargetTaskPlanningWorkspaceFixture,
@@ -31,6 +33,7 @@ import {
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { startAppendCrashProcess } from "../../support/append-crash-process.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { makeWorkspaceLockBusyAndExpired } from "../../support/expired-lock-wait.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
@@ -285,6 +288,57 @@ test("reconcile 清掉 index、snapshots 与 task-packages 里死写者留下的
     );
     const result = await planFixtureTargetTask(fixture, { idempotencyKey: "after-residue" });
     equal(result.status, "committed");
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("运行期恢复拿不到 Demand 发布锁：等到超时是可重试的 concurrency-conflict/publication-lock，锁文件不安全是不可重试的 io-failure/publication-lock，内层原因是锁的原因；此前两者都原样漏到边界（L24）", {
+  timeout: 60_000,
+}, async (t) => {
+  const fixture = await createTargetTaskPlanningWorkspaceFixture({ freshBaseline: true });
+  await preparePrivateModes(fixture.workspacePath);
+  const demandRoot = path.join(fixture.workspacePath, demandFinalRootRef(fixture.request.demandId));
+  const request = { root: fixture.workspacePath, ...RECONCILE_PREVIEW };
+  const refusedAs = (code: string, retryable: boolean, causeReason: string) => (error: unknown) => {
+    if (!isWakeflowError(error)) return false;
+    const details = error.toPublicDetails();
+    deepEqual(
+      [details.code, details.reason, details.path, details.retryable, details.causeReason],
+      [code, "publication-lock", "$demandRoot", retryable, causeReason],
+    );
+    return true;
+  };
+  const applyPlanned = async () => {
+    const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request);
+    if (preview.mode !== "preview" || preview.planDigest === null)
+      throw new Error("Expected recovery preview.");
+    equal(preview.status, "ready");
+    return MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...request,
+      mode: "apply",
+      planDigest: preview.planDigest,
+    });
+  };
+  try {
+    const planted = plantStage(
+      demandRoot,
+      "event-sourcing/index/0000000000000009.json",
+      Buffer.from("{trunc"),
+      { paired: false },
+    );
+    releaseDurableAtomicFileStageAddress(planted.address);
+    makeWorkspaceLockBusyAndExpired(t, "demand-publication");
+    await rejects(applyPlanned(), refusedAs("concurrency-conflict", true, "timeout"));
+    t.mock.restoreAll();
+    const lockPath = path.join(
+      fixture.workspacePath,
+      ...workspaceLockRef("demand-publication").split("/"),
+    );
+    rmSync(lockPath, { force: true });
+    mkdirSync(lockPath, { mode: 0o700 });
+    await rejects(applyPlanned(), refusedAs("io-failure", false, "unsafe-lock"));
+    equal(existsSync(planted.stage), true);
   } finally {
     await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
   }

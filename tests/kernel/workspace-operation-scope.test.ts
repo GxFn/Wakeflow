@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -17,6 +18,7 @@ import { WORKSPACE_MAINTENANCE_TRANSACTIONS_REF } from "../../src/kernel/layout.
 import { WORKSPACE_LOCKS_ROOT_REF, withWorkspaceLock } from "../../src/kernel/workspace-locks.js";
 import { withWorkspaceOperationScope } from "../../src/kernel/workspace-operation-scope.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
+import { makeWorkspaceLockBusyAndExpired } from "../support/expired-lock-wait.js";
 import { materializeFixtureOperationScope } from "../support/workspace-operation-scope.fixture.js";
 
 useDisposableDurability();
@@ -25,7 +27,8 @@ useDisposableDurability();
  * Level 1 (component): the workspace operation scope on a disposable root — no promotion, no crossing
  * workspaces, no outliving its callback, and the two maintenance reservations: a maintenance that is
  * running (its gate is held) and one that did not finish (its intent is still in the transactions
- * directory). The scope leaves nothing behind but its two permanent lock files (ADR-0033).
+ * directory). The scope leaves nothing behind but its two permanent lock files (ADR-0033). An admission
+ * lock or read that fails is the scope's own refusal with a fixed reason, never a raw escape (L24).
  */
 
 const SCOPE_LOCK_FILES = ["operation-gate.lock", "operation-scope.lock"];
@@ -129,4 +132,65 @@ test("a running maintenance (its gate is held) makes operations wait as maintena
   release.resolve();
   await maintenance;
   equal(await withWorkspaceOperationScope(root, "shared", async () => "entered"), "entered");
+});
+
+/** 拒绝的公开字段，连同锁或读取自己的原因（L24：原因是出口的标签，内层原因在 causeReason）。 */
+const refusedAs =
+  (code: string, retryable: boolean, causeReason: string, expectedReason = "operation-scope") =>
+  (error: unknown): boolean => {
+    if (!(error instanceof WakeflowError)) return false;
+    const { causeCode: _system, ...details } = error.toPublicDetails();
+    deepEqual(details, {
+      code,
+      reason: expectedReason,
+      path: "$workspace",
+      retryable,
+      causeReason,
+    });
+    return true;
+  };
+
+test("admission locks that cannot be taken: only a wait that runs out is a retryable concurrency-conflict/operation-scope; an unsafe lock file is a non-retryable io-failure/operation-scope; the inner reason is causeReason (L24)", async (t) => {
+  const root = await fixture(t);
+  let entered = 0;
+  const refusals = makeWorkspaceLockBusyAndExpired(t, "operation-gate");
+  await rejects(
+    withWorkspaceOperationScope(root, "shared", async () => {
+      entered++;
+    }),
+    refusedAs("concurrency-conflict", true, "timeout"),
+  );
+  equal(refusals(), 1);
+  t.mock.restoreAll();
+
+  const gate = path.join(root.absolutePath, WORKSPACE_LOCKS_ROOT_REF, "operation-gate.lock");
+  rmSync(gate, { force: true });
+  mkdirSync(gate, { mode: 0o700 });
+  await rejects(
+    withWorkspaceOperationScope(root, "shared", async () => {
+      entered++;
+    }),
+    refusedAs("io-failure", false, "unsafe"),
+  );
+  equal(entered, 0);
+});
+
+test("admission reads that fail are I/O failures with their own reason, not raw escapes: the transactions directory that is a file, the maintenance gate that is not a lock file (L24)", async (t) => {
+  const root = await fixture(t);
+  const transactions = path.join(root.absolutePath, WORKSPACE_MAINTENANCE_TRANSACTIONS_REF);
+  mkdirSync(path.dirname(transactions), { recursive: true, mode: 0o700 });
+  writeFileSync(transactions, "not a directory\n", { mode: 0o600 });
+  await rejects(
+    withWorkspaceOperationScope(root, "shared", async () => {}),
+    refusedAs("io-failure", false, "not-directory"),
+  );
+  rmSync(transactions);
+
+  const gate = path.join(root.absolutePath, WORKSPACE_LOCKS_ROOT_REF, "maintenance-gate.lock");
+  rmSync(gate, { force: true });
+  symlinkSync(path.join(root.absolutePath, "wakeflow.config.json"), gate);
+  await rejects(
+    withWorkspaceOperationScope(root, "shared", async () => {}),
+    refusedAs("io-failure", false, "unsafe-lock", "maintenance-gate"),
+  );
 });

@@ -39,7 +39,7 @@ import {
 } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
 import { planManagedEvidenceRecordTree } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
-import { fail, failIo } from "../../kernel/error.js";
+import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
 import { DEMAND_RECOVERY_TOOLS, type NextProjection } from "../../kernel/next-projection.js";
@@ -142,9 +142,11 @@ const PLANNING_FAILURE_TABLE: Readonly<Partial<Record<string, FailureRoute>>> = 
 
 function mapPlanningError(error: unknown): never {
   if (error instanceof ManagedEvidenceCapturePlanningServiceError) {
+    // 表外的计划原因（时间、清单、操作失败）是证据计划自己的不变量：一个固定的 unexpected，服务的原因在
+    // `causeReason`（L24）。
     const [code, reason, path] = PLANNING_FAILURE_TABLE[error.reason] ?? [
       "unexpected",
-      error.reason,
+      "evidence-planning",
       "$request",
     ];
     fail(code, reason, path, { cause: error });
@@ -265,13 +267,8 @@ const DEMAND_TREE_CAPACITY_REASONS: ReadonlySet<string> = new Set([
   "total-bytes",
 ]);
 
+/** 读不出当前 Demand 树是 I/O；读的时候一直在变由 `failIo` 报成可重试的 `read-changed`（L24）。 */
 function mapDemandTreeReadError(error: StableResourceTreeReadError): never {
-  if (error.reason === "source-changed") {
-    fail("concurrency-conflict", "demand-root-read-source-changed", "$request.demandId", {
-      cause: error,
-      retryable: true,
-    });
-  }
   failIo("demand-root-read", "$request.demandId", error);
 }
 
@@ -499,7 +496,8 @@ async function applyEvidence(
 /**
  * 证据的记录与它的 recover 在一把锁里先后进行（ADR-0033 的 `evidence-publication`）。没有它，另一个窗口
  * 跟着 status 的 `demand-recovery` 调 recover 时，会把一次还在跑的记录接过去做完，原来那次调用随后以
- * 对不上的盘面失败（真实进程里量出来的，§13.293）。等不到锁是可重试的冲突：有一次记录或恢复正在进行。
+ * 对不上的盘面失败（真实进程里量出来的，§13.293）。等不到锁是可重试的冲突：有一次记录或恢复正在进行；
+ * 别的拿不到锁（锁文件不安全、卷不支持）不是冲突，由内核的锁出口分类（L24）。
  */
 function withEvidencePublicationLock<Result>(
   context: EvidenceSliceContext,
@@ -509,11 +507,15 @@ function withEvidencePublicationLock<Result>(
     context.root,
     "evidence-publication",
     operation,
-    (error) =>
-      fail("concurrency-conflict", `evidence-lock-${error.reason}`, "$request.demandId", {
-        cause: error,
-        retryable: error.reason === "timeout",
-      }),
+    (error) => {
+      if (error.reason === "timeout") {
+        fail("concurrency-conflict", "evidence-lock", "$request.demandId", {
+          cause: error,
+          retryable: true,
+        });
+      }
+      failLockUnavailable("evidence-lock", "$request.demandId", error);
+    },
     signalOptions(context.options.signal),
   );
 }

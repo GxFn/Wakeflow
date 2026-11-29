@@ -95,22 +95,26 @@ function rootOpenOptions(
 }
 
 /**
- * 打开工作区根失败的公开回答：`RootedDirectory.open` 的每个分类原样作为 `root-invalid` 的原因，逐个写成
- * 字面量（拒绝参考只看得见字面量，批 6a）；表按 `RootedDirectoryOpenErrorReason` 穷尽，`open` 多一个分类
- * 编译器就要这里表态。
+ * 打开工作区根失败的公开回答，逐个写成字面量（拒绝参考只看得见字面量，批 6a）；表按
+ * `RootedDirectoryOpenErrorReason` 穷尽，`open` 多一个分类编译器就要这里表态。路径本身不对（不在、是符号
+ * 链接、不是目录、不是规范路径、打开时被换了）是 `root-invalid`，分类原样作为原因；路径没错、目录却打不开
+ * 或查不了（`EACCES` 一类，`causeCode` 说是哪个），或平台没有安全的目录打开，是 `io-failure/root-open`：
+ * 换一个路径不解决它（L24）。
  */
 const ROOT_OPEN_REFUSALS: {
-  readonly [Reason in RootedDirectoryOpenErrorReason]: readonly ["root-invalid", Reason];
+  readonly [Reason in RootedDirectoryOpenErrorReason]:
+    | readonly ["root-invalid", Reason]
+    | readonly ["io-failure", "root-open"];
 } = Object.freeze({
   "root-input": ["root-invalid", "root-input"],
-  "unsupported-platform": ["root-invalid", "unsupported-platform"],
+  "unsupported-platform": ["io-failure", "root-open"],
   "root-not-found": ["root-invalid", "root-not-found"],
   "root-symlink": ["root-invalid", "root-symlink"],
   "root-type": ["root-invalid", "root-type"],
   "root-alias": ["root-invalid", "root-alias"],
-  "root-open-failure": ["root-invalid", "root-open-failure"],
+  "root-open-failure": ["io-failure", "root-open"],
   "root-changed": ["root-invalid", "root-changed"],
-  "inspection-failure": ["root-invalid", "inspection-failure"],
+  "inspection-failure": ["io-failure", "root-open"],
 });
 
 function isRootOpenErrorReason(

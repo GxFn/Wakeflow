@@ -250,13 +250,20 @@ async function publishPage(
   }
 }
 
+/** 写失败的内层原因里，说明"写的那一刻目标被别人先写了"的三种（公开原因只是标签，L24）。 */
+const PAGE_WRITE_RACES: ReadonlySet<string> = new Set([
+  "expectation-changed",
+  "stage-changed",
+  "target-exists",
+]);
+
 /** 写的那一刻目标被别人先写了（同一份归档的页面，或另一轮刷新的索引）。 */
 function isWriteRace(error: unknown): boolean {
   return (
     error instanceof WakeflowError &&
-    (error.reason === "reading-page-write-expectation-changed" ||
-      error.reason === "reading-page-write-stage-changed" ||
-      error.reason === "reading-page-write-target-exists")
+    error.reason === "reading-page-write" &&
+    error.cause instanceof DurableAtomicFileWriteError &&
+    PAGE_WRITE_RACES.has(error.cause.reason)
   );
 }
 

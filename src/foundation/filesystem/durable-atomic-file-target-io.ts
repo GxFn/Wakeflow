@@ -24,7 +24,11 @@ import {
 } from "./rooted-resource-parent-handle.js";
 import { readStableFileDigest, StableFileReadError } from "./stable-file-read.js";
 
-/** 耐久原子写入中，目标及父目录 I/O 与替换预期的精确复验。 */
+/**
+ * 耐久原子写入中，目标及父目录 I/O 与替换预期的精确复验。读不到目标来比较报 `expectation-read-failure`：
+ * 读摘要以 `too-large`、`io-failure`、`close-failure` 结束——前者是目标长过了上限（一次变化），后两者是
+ * I/O；不在、符号链接、不是普通文件与读的时候变了都报 `expectation-changed`。
+ */
 
 function mapParentHandleError(
   error: RootedResourceParentHandleError,

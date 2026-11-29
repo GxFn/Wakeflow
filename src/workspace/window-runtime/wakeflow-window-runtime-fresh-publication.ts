@@ -320,7 +320,9 @@ async function createMissingProjections(
     } catch (error: unknown) {
       if (error instanceof DurableAtomicFileWriteError) {
         if (error.reason === "capacity") fail("capacity", "$projectionWrite", error);
-        if (error.reason === "root-scope") fail("root-scope", "$root", error);
+        if (error.reason === "root-scope" || error.reason === "parent-changed") {
+          fail("root-scope", "$root", error);
+        }
         if (error.commitUncertain || error.reason === "stage-recovery-required") {
           fail("recovery-required", "$projectionWrite", error);
         }

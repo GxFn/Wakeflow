@@ -25,7 +25,7 @@ import { decodeUtf8, encodeUtf8 } from "../../foundation/text/utf8.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import { type ActiveLayoutInspection, inspectActiveLayout } from "../../kernel/active-layout.js";
-import { fail } from "../../kernel/error.js";
+import { fail, isWakeflowError } from "../../kernel/error.js";
 import {
   HOST_HOOK_RECORDS_MAXIMUM,
   type HostHookEvent,
@@ -159,6 +159,11 @@ export interface ObservedDemand {
   readonly demandId: WakeflowDurableId<"demand">;
   readonly status: "observed" | "unavailable";
   readonly issue: string | null;
+  /**
+   * 读不出时让它读不出的那个错误，只作为 `demand-unavailable` 拒绝的 cause（内层原因经 `causeReason` 公开，
+   * L24）；读出来了是 null。它是一个错误对象，公开结果只逐个字段复制这个记录，从不展开它。
+   */
+  readonly cause: unknown;
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority> | null;
   readonly reviewSnapshot: Readonly<DemandResultReviewSnapshot> | null;
   readonly route: Readonly<DemandControllerRoute> | null;
@@ -323,6 +328,18 @@ const SETTINGS_MAXIMUM_BYTES = parseByteCount(1024 * 1024, "$settings.maximumByt
 const INDEX_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$boardIndex.maximumBytes");
 const CLAIM_FILE_PATTERN = new RegExp(`^(window_${UUID_V4_PATTERN_BODY})\\.json$`, "u");
 
+/**
+ * 域问题记号里的原因：带原因的错误自己的原因（null 即不是归过类的错误，调用方上抛）。I/O 失败的公开原因
+ * 只是出口的标签（1.4.5 L24），说不出坏在哪，问题记号取 cause 链上的内层原因（`causeReason`）：
+ * `pods:not-directory` 与直接读基础层错误的域（`claims:not-directory`）因此是同一个样子。
+ */
+export function issueReasonOf(error: unknown): string | null {
+  if (isWakeflowError(error) && error.code === "io-failure") {
+    return error.toPublicDetails().causeReason ?? error.reason;
+  }
+  return errorReasonOf(error);
+}
+
 /** 隔离一个域的失败：带原因的领域或基础错误只让该域不可用，中止一律上抛。 */
 async function observeDomain<Value>(
   name: string,
@@ -331,7 +348,7 @@ async function observeDomain<Value>(
   try {
     return Object.freeze({ status: "observed" as const, issue: null, value: await read() });
   } catch (error: unknown) {
-    const reason = errorReasonOf(error);
+    const reason = issueReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       status: "unavailable" as const,
@@ -422,17 +439,19 @@ async function observeDemand(
       demandId,
       status: "observed" as const,
       issue: null,
+      cause: null,
       loaded,
       reviewSnapshot,
       route,
     });
   } catch (error: unknown) {
-    const reason = errorReasonOf(error);
+    const reason = issueReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       demandId,
       status: "unavailable" as const,
       issue: reason,
+      cause: error,
       loaded: null,
       reviewSnapshot: null,
       route: null,
@@ -521,7 +540,7 @@ async function observeHostBindings(
       bindings: inventory.bindings,
     });
   } catch (error: unknown) {
-    const reason = errorReasonOf(error);
+    const reason = issueReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       hostId: host.hostId,
@@ -686,7 +705,7 @@ async function observeHostHooks(
       latestBySession,
     });
   } catch (error: unknown) {
-    const reason = errorReasonOf(error);
+    const reason = issueReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       hostId,
@@ -864,7 +883,7 @@ async function observeAssetFile(
       issue: null,
     });
   } catch (error: unknown) {
-    const reason = errorReasonOf(error);
+    const reason = issueReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({ status: "unavailable", issue: reason });
   }
@@ -1043,7 +1062,7 @@ async function observeHostProjections(
       ),
     });
   } catch (error: unknown) {
-    const reason = errorReasonOf(error);
+    const reason = issueReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
     return Object.freeze({
       hostId: host.hostId,

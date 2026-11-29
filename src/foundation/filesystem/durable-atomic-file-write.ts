@@ -89,6 +89,10 @@ import type { RootedResourceParentHandle } from "./rooted-resource-parent-handle
  * 暂存写好之后才发现预期已过时，调用方仍看到 `expectation-changed`）；唯一的例外是主错误为
  * `target-exists`：读作成功的调用方不能把一次没做成的清理当成功吞掉，所以调用方看到的是清理
  * 失败本身（`stage-cleanup-failure`，或清理那次父目录同步的 `durability-failure` / `parent-changed`）。
+ *
+ * `expectation-read-failure` 是"读不了目标，无从与预期比较"：预检的 `lstat` 失败（不是 `ENOENT`），或完整
+ * 比较时读目标的摘要以 `too-large`、`io-failure`、`close-failure` 结束——多半是 I/O，但 `too-large` 说的是
+ * 目标长过了上限，那其实是一次变化；调用方各自把它归给冲突或 I/O（1.4.5 L24 的清单第 11 节，留着没改）。
  */
 
 /** 报 `target-exists` 之前，本次写入的有效级别会同步父目录时先同步一次；失败时抛同步自己的错误。 */

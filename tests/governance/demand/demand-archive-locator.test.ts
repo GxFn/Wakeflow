@@ -106,7 +106,8 @@ test("完好的清单给出回执摘要；清单不存在时是编码后的 io-f
     (error: unknown) =>
       error instanceof WakeflowError &&
       error.code === "io-failure" &&
-      error.reason === "archive-manifest-not-found" &&
+      error.reason === "archive-manifest" &&
+      error.toPublicDetails().causeReason === "not-found" &&
       error.path === "$archive/manifest",
   );
 });
@@ -125,7 +126,7 @@ test("清单被截断成非法 JSON 时与 summarize 同码：precondition-faile
   );
 });
 
-test("清单写到一半没有末行换行时报稳定的 io-failure/archive-manifest-final-newline", async (t) => {
+test("清单写到一半没有末行换行时报稳定的 io-failure/archive-manifest，内层原因 final-newline（L24）", async (t) => {
   const { ledgerRoot, manifestPath } = await fixture(t);
   writeFileSync(manifestPath, '{\n  "outcome": "compl', "utf8");
 
@@ -134,7 +135,8 @@ test("清单写到一半没有末行换行时报稳定的 io-failure/archive-man
     (error: unknown) =>
       error instanceof WakeflowError &&
       error.code === "io-failure" &&
-      error.reason === "archive-manifest-final-newline",
+      error.reason === "archive-manifest" &&
+      error.toPublicDetails().causeReason === "final-newline",
   );
 });
 

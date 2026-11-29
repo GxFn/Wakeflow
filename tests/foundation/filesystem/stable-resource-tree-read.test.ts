@@ -268,3 +268,28 @@ test("count limits are range-checked, and AbortSignal remains cooperative", asyn
     rmSync(rootPath, { recursive: true, force: true });
   }
 });
+
+test("sourceChanged is computed once, in the constructor: true only for a tree still changing while it is read - the lost race a retry can win (L24)", () => {
+  const reasons: readonly StableResourceTreeReadErrorReason[] = [
+    "input",
+    "root-scope",
+    "not-found",
+    "symlink",
+    "not-directory",
+    "entry-limit",
+    "depth-limit",
+    "file-count",
+    "file-bytes",
+    "total-bytes",
+    "entry-path",
+    "io-failure",
+    "source-changed",
+  ];
+  for (const reason of reasons) {
+    equal(
+      new StableResourceTreeReadError(reason, "$x").sourceChanged,
+      reason === "source-changed",
+      reason,
+    );
+  }
+});

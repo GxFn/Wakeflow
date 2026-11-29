@@ -1520,14 +1520,11 @@ test("域读不出：demands、claims、pods 的空列表不当成事实，依�
     domains: {
       demands: OBSERVED,
       claims: OBSERVED,
-      pods: { status: "unavailable", issue: "pods:receipt-listing-not-directory" },
+      pods: { status: "unavailable", issue: "pods:not-directory" },
     },
     pods: [],
   });
-  deepEqual(verdictOf(podsDown, "pod-execution-location"), [
-    "unavailable",
-    "pods:receipt-listing-not-directory",
-  ]);
+  deepEqual(verdictOf(podsDown, "pod-execution-location"), ["unavailable", "pods:not-directory"]);
 
   // issue 缺失时仍给得出一个合法的 code。
   const noIssue = healthyFacts({

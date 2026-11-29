@@ -39,7 +39,7 @@ import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-inst
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import type { OperationToolSpec } from "../../application/command/tool-definition.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
-import { fail, failIo } from "../../kernel/error.js";
+import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import {
   isHelperObservationFileReference,
   readHelperObservationFile,
@@ -273,11 +273,14 @@ function bindingDigestOf(binding: Readonly<WakeflowWindowHostBinding>): Sha256Di
 
 function mapBindingStoreError(error: unknown): never {
   if (error instanceof WakeflowWindowHostBindingStoreError) {
-    if (error.reason === "lock") {
+    if (error.reason === "lock-timeout") {
       fail("concurrency-conflict", "binding-lock", "$request.windowId", {
         cause: error,
         retryable: true,
       });
+    }
+    if (error.reason === "lock-unsafe") {
+      failLockUnavailable("binding-lock", "$request.windowId", error);
     }
     if (error.reason === "recovery-required") {
       fail("recovery-required", "binding-store", "$request.windowId", { cause: error });

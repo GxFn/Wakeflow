@@ -408,7 +408,9 @@ export class DemandFileEventSnapshotStore {
     } catch (error: unknown) {
       if (!(error instanceof DurableAtomicFileWriteError)) throw error;
       if (error.reason === "capacity") fail("capacity", "$snapshot", error);
-      if (error.reason === "root-scope") fail("root-scope", "$root", error);
+      if (error.reason === "root-scope" || error.reason === "parent-changed") {
+        fail("root-scope", "$root", error);
+      }
       if (error.commitUncertain || error.reason === "stage-recovery-required") {
         fail("recovery-required", "$snapshot", error);
       }

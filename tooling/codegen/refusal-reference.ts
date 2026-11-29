@@ -70,8 +70,9 @@ export function isKernelReasonToken(reason: string): boolean {
 
 /**
  * 第 1、3 道检查的例外。`reason` 是原因参数的源码（空白压成一个空格），`count` 缺省为 1，`why` 一句理由：
- * 长期保留的写"长期"，其余写拆掉它的登记项。L24（1.4.5 层次计划第 17 节）把"标签加内层原因"改成固定原因、
- * 内层原因只进 `causeReason`，那时它名下的条目随之删除——不删，生成就以 `allowlist-stale` 失败。
+ * 长期保留的写"长期"，其余写拆掉它的登记项。L24（1.4.5 层次计划第 17 节）把"标签加内层原因"改成了固定原因、
+ * 内层原因只进 `causeReason`，它名下的条目已经删掉；一条不再匹配任何调用点的登记让生成以 `allowlist-stale`
+ * 失败。
  */
 interface AllowedReason {
   readonly file: string;
@@ -80,7 +81,6 @@ interface AllowedReason {
   readonly why: string;
 }
 
-// biome-ignore-start lint/suspicious/noTemplateCurlyInString: 允许表的键是原因参数的源码，模板的 `${…}` 就是键的一部分。
 const REASON_ALLOWLIST: readonly AllowedReason[] = Object.freeze([
   // ---- 长期保留 ----
   {
@@ -99,70 +99,13 @@ const REASON_ALLOWLIST: readonly AllowedReason[] = Object.freeze([
     reason: "observation.locatorRefusal.reason",
     why: "长期：invalid-request 不进参考（path 点名字段）；定位子的原因由窗口传输端口按传输给出",
   },
-  // ---- L24 拆掉（标签加内层原因改成固定原因，内层原因进 causeReason）----
   {
     file: "src/kernel/error.ts",
-    reason: "`${label}-${error.reason}`",
-    why: "L24：failIo 的原因改成标签本身",
-  },
-  {
-    file: "src/governance/pod/pod-worktree-receipts.ts",
-    reason: "`${what}-${error.reason}`",
-    why: "L24：手写的 failIo（层次计划第 17 节 L24 第 1 条，l24-exec 4.4）",
-  },
-  {
-    file: "src/capabilities/demand/lifecycle-journal.ts",
-    reason: "`${label}-not-file`",
-    why: "L24：运行时拼出的 io-failure 标签，随 failIo 的标签一起改成固定原因",
-  },
-  {
-    file: "src/capabilities/evidence/service.ts",
-    reason: "`evidence-lock-${error.reason}`",
-    why: "L24：锁的标签加内层原因（第 3 条）",
-  },
-  {
-    file: "src/governance/ledger/requirement-board.ts",
-    reason: "`claim-state-lock-${error.reason}`",
-    why: "L24：锁的标签加内层原因（第 3 条）",
-  },
-  {
-    file: "src/governance/pod/pod-mutation-lock.ts",
-    reason: "`pod-lock-${error.reason}`",
-    why: "L24：锁的标签加内层原因（第 3 条）",
-  },
-  {
-    file: "src/kernel/workspace-operation-scope.ts",
-    reason: "`operation-scope-${error.reason}`",
-    why: "L24：锁的标签加内层原因（第 3 条）",
-  },
-  {
-    file: "src/kernel/helper-observation-file.ts",
-    reason: "`observation-file-${error.reason}`",
-    why: "L24：按调用方的下一步分成几个固定原因（第 6 条）",
-  },
-  {
-    file: "src/capabilities/demand/archive.ts",
-    reason: "`${label}-${reason}`",
-    why: "L24：Demand 切片把基础层的冲突映成标签加内层原因（第 7 条，改成 read-changed）",
-  },
-  {
-    file: "src/capabilities/observation/service.ts",
-    reason: '`demand-${active.issue ?? "unavailable"}`',
-    why: "L24：demand-<issue> 改成 demand-unavailable，错误作 cause（第 10 条）",
-  },
-  {
-    file: "src/capabilities/requirement/service.ts",
-    reason: "`package-document-${error.reason}`",
-    count: 2,
-    why: "L24：package-document 加内层原因改成固定原因（第 10 条）",
-  },
-  {
-    file: "src/capabilities/evidence/service.ts",
-    reason: "error.reason",
-    why: "L24：证据计划的兜底原样转出服务的原因，改成 unexpected/evidence-planning（第 10 条）",
+    reason: "label",
+    count: 3,
+    why: "长期：failIo 与 failLockUnavailable 以出口写下的固定标签为原因（L24），码是 io-failure 或 unexpected，不进这份参考；内层原因经 causeReason 公开",
   },
 ]);
-// biome-ignore-end lint/suspicious/noTemplateCurlyInString: 允许表到此。
 
 /** 拒绝（不是故障）的七个 `code`，按参考里的顺序。 */
 const REFUSAL_CODES = [
@@ -255,6 +198,12 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "the call ran, but its result is larger than the public bound and was withheld, so a write may already be done. Read `wakeflow_status` (or the tool's inspect) before repeating anything, and tell the user which call it was.",
   capability:
     "the maintenance plan was previewed with another host's maintenance capability (for example in the other host's window). Preview again in this window and apply that plan.",
+  "read-changed":
+    "the file or directory at `path` kept changing while Wakeflow read it, even after reading it again (`causeReason` says how): another writer is active. It is retryable - read status once and repeat the call; never edit the file to make it hold still.",
+  "observation-file":
+    "the helper observation the request points at cannot be used: it is missing (`not-found`), or it is not the plain file the helper wrote, or it is too large (`precondition-failed`); `causeReason` says which. Run the helper step again and pass the observation file it prints unchanged - never write or edit the file yourself.",
+  "demand-unavailable":
+    "Wakeflow could not load this Demand, so status has no route for it; `causeReason` names what failed. It is not an interrupted write (status would name the recover): run `wakeflow_verify` and tell the user what it reports - do not edit the Demand's files.",
 });
 
 /** 几个原因共用的一条注记（批 6a 新列出的原因）；与上表一样，点名的原因不在扫描结果里时生成失败。 */
@@ -270,10 +219,6 @@ const REASON_GROUP_NOTES: readonly Readonly<{ reasons: readonly string[]; note: 
         "evidence-unreadable",
       ],
       note: "the report cites evidence that does not resolve to a managed evidence record of this Demand; `path` points at the first such citation and `details.unresolvedCitations` counts them. Fix the locator in the report and import again - never edit a digest to make it match.",
-    },
-    {
-      reasons: ["root-open-failure", "inspection-failure", "unsupported-platform"],
-      note: "the workspace path is well formed, but the directory could not be opened or inspected (`causeCode` names the system error, such as `EACCES`), or this platform lacks the safe directory open Wakeflow needs. Another path does not help: tell the user what `causeCode` says.",
     },
     {
       reasons: ["shared-preview", "contribution"],

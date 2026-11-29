@@ -246,7 +246,7 @@ async function settleReusedClaimState(
       errorPath: "$board",
     });
   } catch (error: unknown) {
-    mapFoundationError(error, "claim-settle", "$board");
+    mapFoundationError(error, "claim-state-settle", "$board");
   }
 }
 

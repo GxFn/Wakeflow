@@ -24,6 +24,7 @@ import { codexWindowHostIdentityProfile } from "../../../src/hosts/codex/codex-w
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
+import { workspaceLockRef } from "../../../src/kernel/workspace-locks.js";
 import { inspectWakeflowWindowRuntimeProjectionSet } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -459,6 +460,34 @@ test("create：preview 零写、apply 一次配置事务派生四个窗口与一
     }),
     failsWith("precondition-failed", "plan-drift"),
   );
+});
+
+test("create：配置锁的路径上不是锁文件时是不可重试的 io-failure/config（环境的失败，不是要先解决的状态），配置不动；放开之后照常创建（L24）", {
+  timeout: 120_000,
+}, async (t) => {
+  const fx = await fixture(t);
+  const before = readFileSync(path.join(fx.root, "wakeflow.config.json"), "utf8");
+  const intent = { kind: "create", name: "feature-lock", idempotencyKey: "pod-lock-1" };
+  const previewed = await pod(fx, { mode: "preview", intent });
+  if (previewed.kind !== "WakeflowPodPreview" || previewed.planDigest === null) {
+    throw new Error("Expected a ready preview.");
+  }
+  const apply = () => pod(fx, { mode: "apply", intent, planDigest: previewed.planDigest });
+  const lockPath = path.join(fx.root, ...workspaceLockRef("config-authority").split("/"));
+  rmSync(lockPath, { force: true });
+  mkdirSync(lockPath, { mode: 0o700 });
+  await rejects(apply(), (error: unknown) => {
+    if (!(error instanceof WakeflowError)) return false;
+    const details = error.toPublicDetails();
+    deepEqual(
+      [details.code, details.reason, details.retryable, details.causeReason],
+      ["io-failure", "config", false, "lock-unsafe"],
+    );
+    return true;
+  });
+  equal(readFileSync(path.join(fx.root, "wakeflow.config.json"), "utf8"), before);
+  rmSync(lockPath, { recursive: true });
+  equal((await apply()).kind, "WakeflowPodMutation");
 });
 
 test("生命周期：pod 窗口握手（产品窗口带 worktree 回执）到 ready，再两段关闭到 closed", {

@@ -61,10 +61,7 @@ test("沿用已封归档：核对期间归档包不见了，拒绝为可重试�
     renameSync(path.join(archives, revision), aside);
   });
   const start = scenario.events.length;
-  await rejects(
-    recoverCompletion(scenario),
-    isRetryableConflict("archive-settle-observation-changed"),
-  );
+  await rejects(recoverCompletion(scenario), isRetryableConflict("read-changed"));
   const refused = scenario.events.slice(start);
   equal(
     refused.some((event) => event.startsWith("rename ") || event.startsWith("removeTree ")),

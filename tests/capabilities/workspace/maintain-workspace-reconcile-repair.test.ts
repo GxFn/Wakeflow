@@ -24,6 +24,10 @@ import { isWakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import {
+  failWorkspaceLockAcquisition,
+  makeWorkspaceLockBusyAndExpired,
+} from "../../support/expired-lock-wait.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
@@ -484,6 +488,49 @@ test("a zero-step reconcile rewrites a stale board index so an upgraded renderer
   equal(healthy.gates.find((entry) => entry.name === "board-consistency")?.status, "pass");
 });
 
+test("the maintenance gate that cannot be taken: a wait that runs out is a retryable concurrency-conflict/maintenance-gate, a volume without advisory locks is a non-retryable io-failure/maintenance-gate; nothing is written either way (L24)", async (t) => {
+  const root = await fixture(t);
+  const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "apply",
+    planDigest: preview.planDigest as string,
+  });
+  const drafts = path.join(root, "Design", "drafts");
+  rmSync(drafts, { recursive: true });
+  const planned = await reconcilePreview(root);
+  deepEqual(stepKinds(planned), ["materialize-support-root"]);
+  const apply = () =>
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      action: "reconcile",
+      mode: "apply",
+      request: {},
+      planDigest: planned.planDigest as string,
+    });
+  const refusedAs = (code: string, retryable: boolean) => (error: unknown) => {
+    if (!isWakeflowError(error)) return false;
+    deepEqual(
+      [error.code, error.reason, error.path, error.retryable],
+      [code, "maintenance-gate", "$request.root", retryable],
+    );
+    return true;
+  };
+  makeWorkspaceLockBusyAndExpired(t, "maintenance-gate");
+  await rejects(apply(), refusedAs("concurrency-conflict", true));
+  t.mock.restoreAll();
+  failWorkspaceLockAcquisition(t, "maintenance-gate", "ENOTSUP");
+  await rejects(apply(), refusedAs("io-failure", false));
+  t.mock.restoreAll();
+  equal(existsSync(drafts), false);
+  equal((await apply()).status, "completed");
+  equal(statSync(drafts).isDirectory(), true);
+});
+
 test("the board refresh after an apply swallows only contention: a contended refresh still completes the apply, any other refresh failure fails it after its effects are written (A6)", async (t) => {
   const root = await fixture(t);
   const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
@@ -515,47 +562,53 @@ test("the board refresh after an apply swallows only contention: a contended ref
       });
   };
 
-  // 争用（取不到看板的锁，刷新报 board-index-contended）：留给下一次刷新，apply 照常完成，索引还是旧的。
-  // 只拦上锁的那一次打开（非阻塞）；维护的门在引导时只建锁文件、不上锁。
+  // 争用（看板的锁被占着、等到超时，刷新报可重试的 board-index-contended）：留给下一次刷新，apply 照常
+  // 完成，索引还是旧的。只拦上锁的那一次打开（非阻塞）；维护的门在引导时只建锁文件、不上锁。
   const contended = await reconcileWithOneStep();
-  const openLockFile = filesystemMutation.openLockFile;
-  t.mock.method(
-    filesystemMutation,
-    "openLockFile",
-    async (target: string, flags: number, mode: number) => {
-      if (
-        target.endsWith(`${path.sep}requirement-board.lock`) &&
-        (flags & constants.O_NONBLOCK) !== 0
-      ) {
-        throw Object.assign(new Error("injected lock failure"), { code: "EIO" });
-      }
-      return openLockFile.call(filesystemMutation, target, flags, mode);
-    },
-  );
+  makeWorkspaceLockBusyAndExpired(t, "requirement-board");
   equal((await contended()).status, "completed");
   equal(statSync(drafts).isDirectory(), true);
   equal(readFileSync(boardIndex, "utf8"), stale);
   t.mock.restoreAll();
 
-  // 别的失败（写不进索引）：效果已经写下，这次调用以刷新的失败结束；索引仍是旧的，下一次维护补齐。
-  const failing = await reconcileWithOneStep();
+  // 别的失败：效果已经写下，这次调用以刷新的失败结束；索引仍是旧的，下一次维护补齐。锁打不开不是争用
+  // （io-failure/board-index-lock，L24），写不进索引是 board-index-write；内层原因都在 causeReason。
+  const openLockFile = filesystemMutation.openLockFile;
   const rename = filesystemMutation.rename;
-  t.mock.method(filesystemMutation, "rename", async (from: string, to: string) => {
-    if (to === boardIndex)
-      throw Object.assign(new Error("injected write failure"), { code: "EIO" });
-    return rename.call(filesystemMutation, from, to);
-  });
-  await rejects(failing(), (error: unknown) => {
-    if (!isWakeflowError(error)) return false;
-    equal(
-      `${error.code}/${error.reason}/${error.path}`,
-      "io-failure/board-index-write-publish-failure/$boardIndex",
+  for (const [injected, expected] of [
+    ["lock", "io-failure/board-index-lock/$boardIndex/operation-failure"],
+    ["write", "io-failure/board-index-write/$boardIndex/publish-failure"],
+  ] as const) {
+    const failing = await reconcileWithOneStep();
+    t.mock.method(
+      filesystemMutation,
+      "openLockFile",
+      async (target: string, flags: number, mode: number) => {
+        if (
+          injected === "lock" &&
+          target.endsWith(`${path.sep}requirement-board.lock`) &&
+          (flags & constants.O_NONBLOCK) !== 0
+        ) {
+          throw Object.assign(new Error("injected lock failure"), { code: "EIO" });
+        }
+        return openLockFile.call(filesystemMutation, target, flags, mode);
+      },
     );
-    return true;
-  });
-  equal(statSync(drafts).isDirectory(), true);
-  equal(readFileSync(boardIndex, "utf8"), stale);
-  t.mock.restoreAll();
+    t.mock.method(filesystemMutation, "rename", async (from: string, to: string) => {
+      if (injected === "write" && to === boardIndex)
+        throw Object.assign(new Error("injected write failure"), { code: "EIO" });
+      return rename.call(filesystemMutation, from, to);
+    });
+    await rejects(failing(), (error: unknown) => {
+      if (!isWakeflowError(error)) return false;
+      const { causeReason } = error.toPublicDetails();
+      equal(`${error.code}/${error.reason}/${error.path}/${causeReason}`, expected);
+      return true;
+    });
+    equal(statSync(drafts).isDirectory(), true);
+    equal(readFileSync(boardIndex, "utf8"), stale);
+    t.mock.restoreAll();
+  }
   const repaired = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
     root,
     action: "reconcile",

@@ -548,6 +548,7 @@ const TRANSACTION_ERROR_TABLE: Readonly<
   "source-config": ["precondition-failed", "source-config", "$request.planDigest"],
   capability: ["precondition-failed", "capability", "$request.planDigest"],
   gate: ["concurrency-conflict", "maintenance-gate", "$request.root"],
+  "gate-failure": ["io-failure", "maintenance-gate", "$request.root"],
   "recovery-required": ["recovery-required", "recovery-required", "$request.root"],
   intent: ["recovery-required", "intent", "$request.root"],
   "terminal-closure": ["recovery-required", "terminal-closure", "$request.root"],

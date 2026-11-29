@@ -534,12 +534,12 @@ function renderPodWorktreeReceipt(receipt: Readonly<PodWorktreeReceipt>): string
 
 // ---- store ------------------------------------------------------------------------------
 
-function mapWriteError(error: unknown, what: string): never {
+function mapWriteError(error: unknown): never {
   if (
     error instanceof DurableAtomicFileWriteError ||
     error instanceof DurableDirectoryMaterializationError
   ) {
-    fail("io-failure", `${what}-${error.reason}`, "$receipt", { cause: error });
+    failIo("receipt-write", "$receipt", error);
   }
   throw error;
 }
@@ -575,7 +575,7 @@ export async function writePodWorktreeReceipt(
       });
     }
   } catch (error: unknown) {
-    mapWriteError(error, "receipt-write");
+    mapWriteError(error);
   }
 }
 

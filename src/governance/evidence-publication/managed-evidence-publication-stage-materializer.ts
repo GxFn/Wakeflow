@@ -257,7 +257,7 @@ function assertOnlyManifestMissing(progress: Readonly<DirectoryTreeCandidateProg
 
 function mapManifestWriteError(error: DurableAtomicFileWriteError): never {
   if (error.reason === "capacity") fail("capacity", "$manifest", error);
-  if (error.reason === "root-scope") {
+  if (error.reason === "root-scope" || error.reason === "parent-changed") {
     fail("destination-root-scope", "$demandRoot", error);
   }
   if (error.commitUncertain || error.reason === "stage-recovery-required") {

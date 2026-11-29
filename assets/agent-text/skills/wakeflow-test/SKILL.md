@@ -59,7 +59,8 @@ of test work, and it overrides one target rule: you do record managed evidence
   current contract.
 - A tool answer whose code is unexpected or io-failure is a failure, not a
   verdict on any step: retry at most once, then report the tool name, its code
-  and reason, `details.incidentId` and any `causeCode`, and stop.
+  and reason, `details.incidentId` and any `causeCode` and `causeReason`, and
+  stop.
 - Every step's evidence must be a managed evidence record of this Demand,
   cited by locator and digest (step 3). Nobody else sees your run, so you
   record it: save each step's exact output under the Test surface, then

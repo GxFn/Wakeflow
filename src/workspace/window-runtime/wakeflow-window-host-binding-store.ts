@@ -109,7 +109,8 @@ type WakeflowWindowHostBindingStoreErrorReason =
   | "input"
   | "layout"
   | "inventory"
-  | "lock"
+  | "lock-timeout"
+  | "lock-unsafe"
   | "recovery-required"
   | "time"
   | "binding-id"
@@ -304,7 +305,14 @@ export async function withWakeflowWindowHostBindingStore<Result>(
         }),
       );
     },
-    (error) => fail("lock", "$lock", "unchanged", error),
+    // 等到超时是另一次登记正在进行；别的拿不到锁（锁文件不安全、卷不支持、重入）不是争用（L24）。
+    (error) =>
+      fail(
+        error.reason === "timeout" ? "lock-timeout" : "lock-unsafe",
+        "$lock",
+        "unchanged",
+        error,
+      ),
     {
       ...(acquireTimeoutMilliseconds === undefined ? {} : { acquireTimeoutMilliseconds }),
       ...(signal === undefined ? {} : { signal }),

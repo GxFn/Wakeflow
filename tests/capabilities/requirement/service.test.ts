@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -25,6 +26,7 @@ import { filesystemMutation } from "../../../src/foundation/filesystem/filesyste
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
+import { workspaceLockRef } from "../../../src/kernel/workspace-locks.js";
 import {
   requirementClaimStateRef,
   WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF,
@@ -35,6 +37,7 @@ import {
   FIXTURE_REQUIREMENT_MARKDOWN,
 } from "../../governance/ledger/requirement-package.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { makeWorkspaceLockBusyAndExpired } from "../../support/expired-lock-wait.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { createPreparedWorkspaceStore } from "../../support/prepared-workspace.js";
 
@@ -802,6 +805,93 @@ test("同一份需求包的两次应用同时到达：账本记录锁让它们�
   // 账本里只有这一条记录，暂存目录没有留下东西。
   deepEqual(readdirSync(path.join(root, "Ledger", "transactions")), []);
   equal(readdirSync(path.join(root, "Ledger", "requirements")).length, 1);
+});
+
+test("账本记录锁拿不到：等到超时是可重试的 concurrency-conflict/ledger-lock，锁文件不安全是不可重试的 io-failure/ledger-lock，内层原因是锁的原因（L24）", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const root = workspace.root;
+  writeDrafts(workspace);
+  const request = {
+    root,
+    mode: "preview",
+    action: "publish",
+    package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
+  };
+  const ready = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
+  if (ready.kind !== "WakeflowRequirementPublicationPreview" || ready.planDigest === null)
+    throw new Error("Expected a ready preview.");
+  const apply = () =>
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      { ...request, mode: "apply", planDigest: ready.planDigest },
+      { clock },
+    );
+  const refusedAs = (code: string, retryable: boolean, causeReason: string) => (error: unknown) => {
+    if (!(error instanceof WakeflowError)) return false;
+    const details = error.toPublicDetails();
+    deepEqual(
+      [details.code, details.reason, details.path, details.retryable, details.causeReason],
+      [code, "ledger-lock", "$ledger", retryable, causeReason],
+    );
+    return true;
+  };
+  makeWorkspaceLockBusyAndExpired(t, "ledger-record");
+  await rejects(apply(), refusedAs("concurrency-conflict", true, "timeout"));
+  t.mock.restoreAll();
+  const lockPath = path.join(root, ...workspaceLockRef("ledger-record").split("/"));
+  rmSync(lockPath, { force: true });
+  mkdirSync(lockPath, { mode: 0o700 });
+  await rejects(apply(), refusedAs("io-failure", false, "unsafe-lock"));
+  rmSync(lockPath, { recursive: true });
+  equal((await apply()).kind, "WakeflowRequirementPublicationMutation");
+});
+
+test("设计面上的文档在读的时候一直被改写（Design 窗口正在写它）：可重试的 concurrency-conflict/read-changed，位置是请求里那个文档的路径，不是这份文档不合规矩（L24）", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  writeDrafts(workspace);
+  const draft = path.join(workspace.designPath, "drafts", "requirement.md");
+  const inspect = RootedDirectory.prototype.inspectExistingResource;
+  let churns = 0;
+  t.mock.method(
+    RootedDirectory.prototype,
+    "inspectExistingResource",
+    async function (this: RootedDirectory, ...args: Parameters<typeof inspect>) {
+      const snapshot = await inspect.apply(this, args);
+      if (args[0] === "drafts/requirement.md") {
+        churns += 1;
+        writeFileSync(`${draft}.next`, readFileSync(draft), { mode: 0o644 });
+        renameSync(`${draft}.next`, draft);
+      }
+      return snapshot;
+    },
+  );
+  await rejects(
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        root: workspace.root,
+        mode: "preview",
+        action: "publish",
+        package: packageInput(workspace),
+      },
+      { clock },
+    ),
+    (error: unknown) => {
+      if (!(error instanceof WakeflowError)) return false;
+      const details = error.toPublicDetails();
+      deepEqual(
+        [details.code, details.reason, details.retryable, details.causeReason],
+        ["concurrency-conflict", "read-changed", true, "source-changed"],
+      );
+      equal(details.path.startsWith("$request.package"), true, details.path);
+      return true;
+    },
+  );
+  equal(churns, 3);
 });
 
 // B20：上一个用例在负载下偶发 `io-failure/claim-state-read-source-changed`。这里把那次交错钉成确定的：

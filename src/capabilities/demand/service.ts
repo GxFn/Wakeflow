@@ -420,7 +420,8 @@ async function applyCreateLocked(
   );
   let transaction: Readonly<DemandEventSourcingPublicationTransaction>;
   try {
-    // 事务只建一次：关系错误在这里报成前置条件而不是 I/O，发布服务直接用这份事务。
+    // 事务只建一次，发布服务直接用这份事务。这一步没有 I/O：身份与权威已经解析过，拼出来的事务违反自己
+    // 的关系是 Wakeflow 自己的错（`unexpected`，与证据的 `transaction` 相同，L24）。
     transaction = createDemandEventSourcingPublicationTransaction({
       identity,
       authority,
@@ -431,7 +432,7 @@ async function applyCreateLocked(
     });
   } catch (error: unknown) {
     if (error instanceof ModuleError) {
-      fail("precondition-failed", "transaction", "$plan", { cause: error });
+      fail("unexpected", "transaction", "$plan", { cause: error });
     }
     throw error;
   }

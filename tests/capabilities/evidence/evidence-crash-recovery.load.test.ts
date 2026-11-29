@@ -119,7 +119,7 @@ test("证据 apply 在 Demand 根里的每一次落盘之后被杀：跟着 stat
           RECORD_EVIDENCE_TOOL.run(CODEX_TEST_HOST_RUNTIME, { ...request, mode: "recover" }),
         );
         ok(
-          ["concurrency-conflict/evidence-lock-timeout!", "healthy"].includes(whileRunning),
+          ["concurrency-conflict/evidence-lock!", "healthy"].includes(whileRunning),
           `point ${occurrence}: ${whileRunning}`,
         );
         if (whileRunning !== "healthy") refusedWhileRunning += 1;

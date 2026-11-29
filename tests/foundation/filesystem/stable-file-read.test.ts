@@ -495,3 +495,26 @@ test("an already-aborted signal stops before reading", async () => {
     rmSync(rootPath, { recursive: true, force: true });
   }
 });
+
+test("sourceChanged is computed once, in the constructor: true only for a pinned read whose node is no longer that one, or an unpinned read still changing after its rereads - the lost race a retry can win (L24)", () => {
+  const reasons: readonly StableFileReadErrorReason[] = [
+    "input",
+    "unsupported-platform",
+    "root-scope",
+    "not-found",
+    "symlink",
+    "not-file",
+    "expectation-changed",
+    "too-large",
+    "io-failure",
+    "source-changed",
+    "close-failure",
+  ];
+  for (const reason of reasons) {
+    equal(
+      new StableFileReadError(reason, "$x").sourceChanged,
+      reason === "expectation-changed" || reason === "source-changed",
+      reason,
+    );
+  }
+});

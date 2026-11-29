@@ -50,11 +50,6 @@ async function readExisting(
   }
 }
 
-/** 名字下不是一个能读完的普通文件：不替换、不删除，和读到一个目录时一样报出。 */
-function failJournalNotFile(label: string): never {
-  fail("io-failure", `${label}-not-file`, "$journal");
-}
-
 /**
  * 写下这份计划。日志里已经是这份计划（摘要相同）就不动；是别的计划，或者是一份不能用的日志，都按读到的
  * 那份文件整份替换（规则 W）。调用方在写之前已经核对过计划仍是当前的；recover 的重放写回的是它刚读到的
@@ -98,7 +93,8 @@ export async function writeLifecycleJournal(
       return;
     }
     const stored = existing.stored;
-    if (stored === null) failJournalNotFile("journal-write");
+    // 名字下不是一个能读完的普通文件：不替换，和读到一个目录时一样报出。
+    if (stored === null) fail("io-failure", "journal-write-not-file", "$journal");
     await replaceFileAtomically(root, ref, bytes, {
       mode: JOURNAL_FILE_MODE,
       expected: {
@@ -122,7 +118,8 @@ export async function deleteLifecycleJournal(
 ): Promise<void> {
   const current = await readExisting(root, demandId, signal, "journal-delete");
   if (current.status === "absent") return;
-  if (current.stored === null) failJournalNotFile("journal-delete");
+  // 名字下不是一个能读完的普通文件：不删除。
+  if (current.stored === null) fail("io-failure", "journal-delete-not-file", "$journal");
   try {
     await unlinkRegularFileExactly(root, demandLifecycleJournalRef(demandId), {
       expectedNode: current.stored.node,

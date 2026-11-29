@@ -368,7 +368,7 @@ test("ensurePublicationTransaction 只写发布标记，并回读与计划一致
   );
 });
 
-test("readPublicationTransactionAt 把节点、表示与解析失败都归为 conflict", async (t) => {
+test("readPublicationTransactionAt 把节点、表示与解析失败都归为 conflict；钉住的节点已被替换是输给并发写者的 cas-mismatch（L24）", async (t) => {
   const { workspacePath, root } = await openWorkspace(t, "wakeflow-publication-read-", false);
   const transaction = transactionFixture();
   const ref = parsePortableResourcePath("transactions/publication.json");
@@ -385,9 +385,12 @@ test("readPublicationTransactionAt 把节点、表示与解析失败都归为 co
   chmodSync(file, 0o644);
   await rejects(readTransactionAt(root, ref, await nodeOf(root, ref), undefined), conflict);
   chmodSync(file, 0o600);
-  // 节点快照过期：文件已被另一份字节数不同的计划替换。
+  // 节点快照过期：文件已被另一份字节数不同的计划替换——读输给了并发的写者，可重试（L24 的发布映射）。
   writeFileSync(file, render(transactionFixture("Replaced publication plan")));
-  await rejects(readTransactionAt(root, ref, node, undefined), conflict);
+  await rejects(
+    readTransactionAt(root, ref, node, undefined),
+    isServiceError("cas-mismatch", "$transaction"),
+  );
   for (const text of ["{}", '{\n  "artifactKind": "other"\n}\n']) {
     writeFileSync(file, text);
     await rejects(readTransactionAt(root, ref, await nodeOf(root, ref), undefined), conflict);

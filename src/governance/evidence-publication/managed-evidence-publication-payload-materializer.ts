@@ -228,7 +228,9 @@ async function materializeFilePayload(
 
 function mapProjectionWriteError(error: DurableAtomicFileWriteError): never {
   if (error.reason === "capacity") fail("capacity", "$payload", error);
-  if (error.reason === "root-scope") fail("destination-root-scope", "$demandRoot", error);
+  if (error.reason === "root-scope" || error.reason === "parent-changed") {
+    fail("destination-root-scope", "$demandRoot", error);
+  }
   if (error.reason === "target-exists") fail("stage-conflict", "$payload", error);
   if (error.commitUncertain || error.reason === "stage-recovery-required") {
     fail("recovery-required", "$payload", error);

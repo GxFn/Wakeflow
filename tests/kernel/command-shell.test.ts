@@ -1,5 +1,13 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
@@ -259,7 +267,7 @@ test("请求隐私扫描可按字段路径豁免（§13.128）：豁免字段里
   );
 });
 
-test("打开根失败的公开回答是 root-invalid 加 RootedDirectory.open 的分类原样（批 6a：表里逐个写成字面量，字节不变）", async (t) => {
+test("打开根失败的公开回答：路径本身不对是 root-invalid 加 RootedDirectory.open 的分类原样（批 6a），路径没错却打不开是 io-failure/root-open（L24）", async (t) => {
   const root = fixture(t);
   writeFileSync(path.join(root, "file"), "x");
   symlinkSync(root, path.join(root, "link"));
@@ -296,4 +304,30 @@ test("打开根失败的公开回答是 root-invalid 加 RootedDirectory.open �
       reason,
     );
   }
+  // 路径没错、目录却打不开（这里是不给任何权限的目录）：换一个路径不解决它，是 io-failure/root-open，
+  // causeCode 说是哪个系统错误（L24）。
+  const locked = path.join(root, "locked");
+  mkdirSync(locked, { mode: 0o000 });
+  let refusedLocked: unknown;
+  try {
+    await runCommandShell<Envelope, string, Context, unknown>(
+      spec([]),
+      { root: locked, note: "x" },
+      () => {},
+      async () => ({}),
+    );
+  } catch (error: unknown) {
+    refusedLocked = error;
+  } finally {
+    chmodSync(locked, 0o700);
+  }
+  if (!isWakeflowError(refusedLocked)) throw new Error("expected the locked root to be refused");
+  deepEqual(refusedLocked.toPublicDetails(), {
+    code: "io-failure",
+    reason: "root-open",
+    path: "$request.root",
+    retryable: false,
+    causeCode: "EACCES",
+    causeReason: "root-open-failure",
+  });
 });

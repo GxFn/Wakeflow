@@ -34,6 +34,7 @@ import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-h
 import { parseWakeflowWindowHostBindingId } from "../../../src/contracts/identity/wakeflow-window-host-binding-id.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { makeWorkspaceLockBusyAndExpired } from "../../support/expired-lock-wait.js";
 import {
   CLAUDE_CODE_TEST_HOST_RUNTIME,
   CODEX_TEST_HOST_RUNTIME,
@@ -377,6 +378,58 @@ test("Codex：登记锁正被别人持有时，只读的 inspect 照常回答（
   } finally {
     await lease.release();
   }
+});
+
+test("Codex：登记锁拿不到——等到超时是可重试的 concurrency-conflict/binding-lock，锁文件不安全是不可重试的 io-failure/binding-lock；内层原因是存储的 lock-timeout、lock-unsafe（L24）", {
+  timeout: 60_000,
+}, async (t) => {
+  const { root, rooted, intents } = await fixture(t, CODEX);
+  const intent = intents[0];
+  if (intent === undefined) throw new Error("Expected a launch intent.");
+  const clock = () => parseUtcInstant("2026-09-04T10:00:00.000Z");
+  const handle = { kind: "codex-thread", value: "codex-host-owned-thread:opaque-lock" };
+  await sessionStart(
+    rooted,
+    "codex",
+    handle.value,
+    intent.root.configuredPlacement,
+    parseUtcInstant("2026-09-04T09:58:00.000Z"),
+  );
+  const register = () =>
+    WINDOW_BINDING_TOOL.run(
+      CODEX,
+      {
+        root,
+        operation: "register",
+        windowId: intent.windowId,
+        observation: {
+          handle,
+          launchIntentDigest: intent.intentDigest,
+          observedAt: "2026-09-04T09:59:00.000Z",
+        },
+      },
+      { clock },
+    );
+  const refusedAs = (code: string, retryable: boolean, causeReason: string) => (error: unknown) => {
+    if (!(error instanceof WakeflowError)) return false;
+    const details = error.toPublicDetails();
+    deepEqual(
+      [details.code, details.reason, details.path, details.retryable, details.causeReason],
+      [code, "binding-lock", "$request.windowId", retryable, causeReason],
+    );
+    return true;
+  };
+  makeWorkspaceLockBusyAndExpired(t, "window-binding");
+  await rejects(register(), refusedAs("concurrency-conflict", true, "lock-timeout"));
+  t.mock.restoreAll();
+  const lockPath = path.join(root, ...workspaceLockRef("window-binding").split("/"));
+  rmSync(lockPath, { force: true });
+  mkdirSync(lockPath, { mode: 0o700 });
+  await rejects(register(), refusedAs("io-failure", false, "lock-unsafe"));
+  rmSync(lockPath, { recursive: true });
+  const registered = await register();
+  if (registered.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected a mutation.");
+  equal(registered.disposition, "registered");
 });
 
 test("Codex：两个窗口以同一句柄交错登记——都在锁外看到无人持有，锁内复验让后进锁的以 handle-conflict 拒绝，登记表仍可读（open-items W1）", {
@@ -1013,11 +1066,20 @@ test("观察按引用（open-items K2）：register 与 decommission 接受助�
     "precondition-failed",
     "observation-file-digest",
   );
-  // 文件不在。
+  // 文件不在：照助手打印的引用原样传才找得到（not-found，读取的原因在 causeReason，L24）。
   await expectFailure(
     register({ ...good, file: good.file.replace("launch-good", "launch-missing") }),
+    "not-found",
+    "observation-file",
+  );
+  // 名字下不是助手写的那种文件（这里是个目录）：重跑助手，不是"换个标识"（precondition-failed，L24）。
+  mkdirSync(path.join(root, good.file.replace("launch-good", "launch-directory")), {
+    mode: 0o700,
+  });
+  await expectFailure(
+    register({ ...good, file: good.file.replace("launch-good", "launch-directory") }),
     "precondition-failed",
-    "observation-file-not-found",
+    "observation-file",
   );
   // 别的宿主的观察目录：Schema 认这个路径形状，本宿主不读它。
   await expectFailure(

@@ -514,3 +514,27 @@ test("directory pages bound memory, cover every name and reject mutation between
     rmSync(rootPath, { recursive: true, force: true });
   }
 });
+
+test("sourceChanged is computed once, in the constructor: true only for a later page that finds the directory replaced, or an unpinned read still changing after its rereads - the lost race a retry can win (L24)", () => {
+  const reasons: readonly StableDirectoryReadErrorReason[] = [
+    "input",
+    "unsupported-platform",
+    "root-scope",
+    "not-found",
+    "symlink",
+    "not-directory",
+    "expectation-changed",
+    "too-many-entries",
+    "entry-path",
+    "io-failure",
+    "source-changed",
+    "close-failure",
+  ];
+  for (const reason of reasons) {
+    equal(
+      new StableDirectoryReadError(reason, "$x").sourceChanged,
+      reason === "expectation-changed" || reason === "source-changed",
+      reason,
+    );
+  }
+});

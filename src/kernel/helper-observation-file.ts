@@ -15,7 +15,7 @@ import { readStableFile, StableFileReadError } from "../foundation/filesystem/st
 import { OperationAbortedError } from "../foundation/node/abort-signal.js";
 import { parseByteCount } from "../foundation/numeric/byte-count.js";
 import { decodeUtf8 } from "../foundation/text/utf8.js";
-import { fail } from "./error.js";
+import { fail, failIo } from "./error.js";
 import { hostHelperObservationsRootRef } from "./layout.js";
 
 /**
@@ -49,6 +49,24 @@ export function isHelperObservationFileReference(
   );
 }
 
+/** 名字下不是助手写的那种文件：符号链接、不是普通文件，或超过一次观察的上限。 */
+const FOREIGN_FILE_REASONS: ReadonlySet<string> = new Set(["symlink", "not-file", "too-large"]);
+
+/**
+ * 按调用方的下一步分开（L24）：文件不在是 `not-found`（照助手打印的引用原样传）；不是助手写的那种文件是
+ * `precondition-failed`（重跑助手）；读不了是 `io-failure`，读的时候一直在变是可重试的 `read-changed`
+ * （两者经 `failIo`）。原因都是 `observation-file`，读取的原因在 `causeReason`。
+ */
+function failObservationFileRead(error: StableFileReadError, path: string): never {
+  if (error.reason === "not-found") {
+    fail("not-found", "observation-file", path, { cause: error });
+  }
+  if (FOREIGN_FILE_REASONS.has(error.reason)) {
+    fail("precondition-failed", "observation-file", path, { cause: error });
+  }
+  failIo("observation-file", path, error);
+}
+
 /** 读回一份观察文件的 JSON 内容；`path` 是请求里那个引用成员的路径，拒绝时点名它。 */
 export async function readHelperObservationFile(
   root: RootedDirectory,
@@ -71,11 +89,7 @@ export async function readHelperObservationFile(
       ...(signal === undefined ? {} : { signal }),
     });
   } catch (error: unknown) {
-    if (error instanceof StableFileReadError) {
-      fail("precondition-failed", `observation-file-${error.reason}`, `${path}.file`, {
-        cause: error,
-      });
-    }
+    if (error instanceof StableFileReadError) failObservationFileRead(error, `${path}.file`);
     throw error;
   }
   if (read.digest !== reference.digest) {

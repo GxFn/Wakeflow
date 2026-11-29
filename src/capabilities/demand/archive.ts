@@ -103,6 +103,8 @@ const validateManifest = createRuntimeJsonSchemaValidator(WAKEFLOW_DEMAND_ARCHIV
 /**
  * 基础层错误统一收敛：中止、来源变化与其余 I/O 失败各归一类。`observation-changed` 来自“沿用之前先落盘”
  * （`settleObservedResourceEntry`）：调用方看到的目录项在两次核对之间变了，与来源变化同类，重试即可。
+ * 变化是可重试的 `concurrency-conflict/read-changed`（与 `failIo` 给稳定读取的同一个原因），I/O 失败是
+ * `io-failure/<标签>`；哪个资源由 `path` 说，内层原因在 `causeReason`（L24）。
  */
 export function mapFoundationError(error: unknown, label: string, path: string): never {
   if (error instanceof WakeflowError) throw error;
@@ -113,7 +115,7 @@ export function mapFoundationError(error: unknown, label: string, path: string):
     reason === "stream-changed" ||
     reason === "observation-changed"
   ) {
-    fail("concurrency-conflict", `${label}-${reason}`, path, { cause: error, retryable: true });
+    fail("concurrency-conflict", "read-changed", path, { cause: error, retryable: true });
   }
   failIo(label, path, error as { readonly reason: string });
 }
@@ -300,7 +302,7 @@ async function readArchiveManifest(
       ? null
       : parseArchiveManifest(read.value, `$archive/${MANIFEST_FILE_NAME}`);
   } catch (error: unknown) {
-    mapFoundationError(error, "archive-manifest-read", "$archive");
+    mapFoundationError(error, "archive-manifest", "$archive");
   }
 }
 

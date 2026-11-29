@@ -18,11 +18,12 @@ import {
 } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import type { DemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
 import { repositoryBranchesComplete } from "./repository-pointer-observation.js";
-import type {
-  ObservedDemand,
-  ObservedDomain,
-  ObservedPod,
-  WorkspaceObservation,
+import {
+  issueReasonOf,
+  type ObservedDemand,
+  type ObservedDomain,
+  type ObservedPod,
+  type WorkspaceObservation,
 } from "./workspace-observation.js";
 
 /**
@@ -417,7 +418,7 @@ export async function observeProjectionTargets(
     if (!(error instanceof WakeflowError)) throw error;
     return Object.freeze({
       status: "unavailable" as const,
-      issue: `projection:${error.reason}`,
+      issue: `projection:${issueReasonOf(error) ?? error.reason}`,
       value: null,
     });
   }

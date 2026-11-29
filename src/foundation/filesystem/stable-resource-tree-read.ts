@@ -102,6 +102,13 @@ export type StableResourceTreeReadErrorReason =
  */
 export class StableResourceTreeReadError extends ModuleError<StableResourceTreeReadErrorReason> {
   static override readonly code = "wakeflow-stable-resource-tree-read";
+  /** 读输给了并发的写者：树在读的过程中一直在变。重试能赢，公开边界据此报并发冲突（1.4.5 L24）。 */
+  readonly sourceChanged: boolean;
+
+  constructor(reason: StableResourceTreeReadErrorReason, path: string, options?: ErrorOptions) {
+    super(reason, path, options);
+    this.sourceChanged = reason === "source-changed";
+  }
 }
 
 type TreeRootResourcePath = PortableResourcePath | null;

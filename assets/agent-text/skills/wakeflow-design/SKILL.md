@@ -50,7 +50,8 @@ Nothing you write reaches an implementer except through it.
 - A tool answer whose `code` is `unexpected` or `io-failure` is a failure, not
   a refusal to fix: retry at most once, then tell the user the tool name,
   `code`/`reason`, `details.incidentId` (the record of it is under
-  `.wakeflow-local/runtime/incidents/`) and any `causeCode`, and stop.
+  `.wakeflow-local/runtime/incidents/`) and any `causeCode` and `causeReason`, and
+  stop.
 - If a host error cuts your turn, look before you act again: inspect the
   board for the package you were publishing. An apply that landed shows up
   there; one that did not is replayed with the same `planDigest` and never

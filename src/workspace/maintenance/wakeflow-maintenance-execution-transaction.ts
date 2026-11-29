@@ -136,6 +136,7 @@ export type WakeflowMaintenanceExecutionTransactionErrorReason =
   | "source-config"
   | "capability"
   | "gate"
+  | "gate-failure"
   | "intent"
   | "transaction"
   | "step"
@@ -509,7 +510,12 @@ function mapGateError(
   if (error.reason === "recovery-required") {
     fail("recovery-required", "$gate", operationId, error);
   }
-  fail("gate", "$gate", exposedOperationId, error);
+  // 只有门被占（等到超时）与门内重读核心布局时输给并发写者是重试能赢的争用；别的（锁文件不安全、卷不支持
+  // 咨询锁、自举写不成、布局读不出）是环境的失败（L24）。
+  if (error.reason === "busy" || error.reason === "source-changed") {
+    fail("gate", "$gate", exposedOperationId, error);
+  }
+  fail("gate-failure", "$gate", exposedOperationId, error);
 }
 
 /**

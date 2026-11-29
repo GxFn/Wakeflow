@@ -147,7 +147,9 @@ async function materializeDeclaredDirectory(
     return target?.disposition === "created";
   } catch (error: unknown) {
     if (error instanceof DurableDirectoryMaterializationError) {
-      if (error.reason === "root-scope") fail("root-scope", "$root", error);
+      if (error.reason === "root-scope" || error.reason === "parent-changed") {
+        fail("root-scope", "$root", error);
+      }
       fail("operation-failure", `$layout/${ref}`, error);
     }
     throw error;

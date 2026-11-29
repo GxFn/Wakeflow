@@ -464,7 +464,8 @@ test("publication recovery first settles an interrupted package claim", async ()
     }
     equal(publishError instanceof DemandEventSourcingPublicationServiceError, true);
     if (publishError instanceof DemandEventSourcingPublicationServiceError) {
-      equal(publishError.reason, "conflict");
+      // 读不了索引（路径上是符号链接）是看板的 I/O 失败，不是存下的状态不允许（L24 的发布映射）。
+      equal(publishError.reason, "operation-failure");
     }
     const claimed = await readRequirementClaimState(value.workspaceRoot, FIXTURE_REQUIREMENT_ID);
     equal(claimed?.state.status, "claimed");

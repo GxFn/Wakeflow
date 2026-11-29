@@ -127,7 +127,7 @@ export async function demandRootExists(
   try {
     return (await root.inspectResourceOrNull(demandFinalRootRef(demandId), "$demandRoot")) !== null;
   } catch (error: unknown) {
-    if (error instanceof RootedDirectoryError) failIo("demand-root", "$demandRoot", error);
+    if (error instanceof RootedDirectoryError) failIo("demand-root-inspect", "$demandRoot", error);
     throw error;
   }
 }

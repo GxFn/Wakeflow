@@ -189,7 +189,8 @@ test("打不开的根：留着证据事务时带标识的 status 不再拒绝，
     (error: unknown) =>
       error instanceof WakeflowError &&
       error.code === "precondition-failed" &&
-      error.reason.startsWith("demand-"),
+      error.reason === "demand-unavailable" &&
+      error.toPublicDetails().causeReason !== undefined,
   );
   equal(
     (await status(scenario, false)).nextActions.some(

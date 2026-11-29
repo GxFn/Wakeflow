@@ -1,16 +1,18 @@
-import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
+import type { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
-import { fail } from "../../kernel/error.js";
-import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
+import { fail, failLockUnavailable } from "../../kernel/error.js";
+import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 
-/** 只有等到超时值得重试；锁文件不安全、卷不支持或重入，重试也不会变好（§13.161 F6）。 */
-function mapLockError(error: unknown): never {
-  if (!(error instanceof KernelFileLockError)) throw error;
-  fail("concurrency-conflict", `pod-lock-${error.reason}`, "$pod", {
-    cause: error,
-    retryable: error.reason === "timeout",
-  });
+/**
+ * 只有等到超时值得重试；锁文件不安全、卷不支持或重入，重试也不会变好（§13.161 F6），由内核的锁出口分类
+ * （L24）。只翻译取锁时的失败：临界区里别的锁的同类错误原样穿过。
+ */
+function mapLockError(error: KernelFileLockError): never {
+  if (error.reason === "timeout") {
+    fail("concurrency-conflict", "pod-lock", "$pod", { cause: error, retryable: true });
+  }
+  failLockUnavailable("pod-lock", "$pod", error);
 }
 
 /**
@@ -24,12 +26,8 @@ export async function withPodMutation<Result>(
   signal?: AbortSignal,
 ): Promise<Result> {
   throwIfAborted(signal);
-  try {
-    return await withWorkspaceLock(root, "pod-mutation", operation, {
-      acquireTimeoutMilliseconds: 10_000,
-      ...(signal === undefined ? {} : { signal }),
-    });
-  } catch (error: unknown) {
-    mapLockError(error);
-  }
+  return withWorkspaceLockOrRefuse(root, "pod-mutation", operation, mapLockError, {
+    acquireTimeoutMilliseconds: 10_000,
+    ...(signal === undefined ? {} : { signal }),
+  });
 }

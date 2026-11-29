@@ -278,6 +278,7 @@ test("退休证据：域与其中每个 Demand 都读得出才算看全，任一
     demandId: DEMAND_ID,
     status: "unavailable" as const,
     issue: "stream-read",
+    cause: null,
     loaded: null,
     reviewSnapshot: null,
     route: null,
@@ -356,7 +357,7 @@ test("刷新这条路也在锁内：锁被别人持有时这一轮以 projection
       refreshActiveProjection(root, { acquireTimeoutMilliseconds: 50 }),
       (error: unknown) =>
         error instanceof WakeflowError &&
-        error.code === "io-failure" &&
+        error.code === "concurrency-conflict" &&
         error.reason === "projection-contended" &&
         error.retryable,
     );

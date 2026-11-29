@@ -188,7 +188,9 @@ export async function requireCurrentManagedEvidencePublicationTransaction(
 }
 
 function mapCreateError(error: DurableAtomicFileWriteError): never {
-  if (error.reason === "root-scope") fail("root-scope", "$root", error);
+  if (error.reason === "root-scope" || error.reason === "parent-changed") {
+    fail("root-scope", "$root", error);
+  }
   if (error.reason === "capacity") fail("capacity", "$transaction", error);
   if (error.reason === "target-exists") {
     fail("transaction-exists", "$transaction", error);

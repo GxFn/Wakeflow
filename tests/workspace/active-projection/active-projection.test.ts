@@ -3,6 +3,7 @@ import {
   chmodSync,
   existsSync,
   linkSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -49,7 +50,11 @@ import {
   WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF,
 } from "../../../src/kernel/layout.js";
 import { durableAtomicFileStageRefForTest } from "../../foundation/filesystem/durable-atomic-file-test-support.js";
-import { isWorkspaceLockHeld, withWorkspaceLock } from "../../../src/kernel/workspace-locks.js";
+import {
+  isWorkspaceLockHeld,
+  withWorkspaceLock,
+  workspaceLockRef,
+} from "../../../src/kernel/workspace-locks.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();
@@ -519,6 +524,30 @@ test("退休证据：没看全活动 Demand 的一轮一个页面目录都不删
   equal(existsSync(directory), false);
 });
 
+test("投影锁的路径上不是锁文件：不是争用，是不可重试的 io-failure/projection-lock，内层原因 unsafe-lock；一个字节都不写（L24）", async (t) => {
+  const root = await fixture(t);
+  await materializeActiveLayout(root, { recovering: false });
+  const lockPath = path.join(
+    root.absolutePath,
+    ...workspaceLockRef("active-projection").split("/"),
+  );
+  rmSync(lockPath, { force: true });
+  mkdirSync(lockPath, { recursive: true, mode: 0o700 });
+  await rejects(
+    publishActiveProjection(root, renderActiveProjectionFiles(facts())),
+    (error: unknown) => {
+      if (!(error instanceof WakeflowError)) return false;
+      const details = error.toPublicDetails();
+      deepEqual(
+        [details.code, details.reason, details.path, details.retryable, details.causeReason],
+        ["io-failure", "projection-lock", "$projection", false, "unsafe-lock"],
+      );
+      return true;
+    },
+  );
+  equal(existsSync(absolute(root, WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF)), false);
+});
+
 test("投影锁被别人持有时这一轮以 projection-contended 失败，一个字节都不写；放开之后正常发布", async (t) => {
   const root = await fixture(t);
   await materializeActiveLayout(root, { recovering: false });
@@ -536,7 +565,7 @@ test("投影锁被别人持有时这一轮以 projection-contended 失败，一�
       publishActiveProjection(root, files, { acquireTimeoutMilliseconds: 50 }),
       (error: unknown) =>
         error instanceof WakeflowError &&
-        error.code === "io-failure" &&
+        error.code === "concurrency-conflict" &&
         error.reason === "projection-contended" &&
         error.retryable,
     );
@@ -572,7 +601,7 @@ test("锁内渲染：渲染时投影锁已在，另一条调用链上的第二�
     const refused = await contender;
     equal(
       refused instanceof WakeflowError &&
-        refused.code === "io-failure" &&
+        refused.code === "concurrency-conflict" &&
         refused.reason === "projection-contended" &&
         refused.retryable,
       true,

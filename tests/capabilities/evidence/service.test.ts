@@ -1,6 +1,6 @@
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -23,6 +23,7 @@ import { createManagedEvidencePublicationTransactionJournal } from "../../../src
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../../src/kernel/limits.js";
+import { workspaceLockRef } from "../../../src/kernel/workspace-locks.js";
 import {
   cleanupManagedEvidenceCapturePlanningWorkspaceFixture,
   createManagedEvidenceCapturePlanningWorkspaceFixture,
@@ -33,6 +34,7 @@ import {
   readyCapturePlan,
 } from "../../governance/evidence-publication/managed-evidence-capture-planning-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { makeWorkspaceLockBusyAndExpired } from "../../support/expired-lock-wait.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 
 useDisposableDurability();
@@ -40,7 +42,8 @@ useDisposableDurability();
 /**
  * 2 级（能力）：evidence 切片效果（§13.89 D1 到 D3）：preview 零写、apply 重算并按内容摘要执行、同内容
  * `already-recorded`、源漂移 `plan-drift`、内容阻塞、四种来源各成一份记录、recover 的 healthy、recovered 与 retired 结局，
- * 以及能归档的深度与累计容量阻塞（open-items W10）、notification 观察记录可记录（open-items W32）。
+ * 以及能归档的深度与累计容量阻塞（open-items W10）、notification 观察记录可记录（open-items W32），证据锁拿不到时
+ * 只有等到超时是冲突（L24）。
  */
 
 const CLOCK = { clock: () => EVIDENCE_CAPTURED_AT };
@@ -561,6 +564,36 @@ test("RC8：recover 退休过期 journal 时删不掉它：precondition-failed/e
         "recoverable",
       ),
     );
+  } finally {
+    await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("证据锁拿不到：等到超时是可重试的 concurrency-conflict/evidence-lock（有一次记录或恢复正在进行），锁文件不安全是不可重试的 io-failure/evidence-lock；内层原因是锁的原因（L24）", async (t) => {
+  const fixture = await createManagedEvidenceCapturePlanningWorkspaceFixture();
+  try {
+    const recover = () =>
+      RECORD_EVIDENCE_TOOL.run(CODEX_TEST_HOST_RUNTIME, request(fixture, { mode: "recover" }));
+    const refusedAs =
+      (code: string, retryable: boolean, causeReason: string) => (error: unknown) => {
+        if (!isWakeflowError(error)) return false;
+        const details = error.toPublicDetails();
+        deepEqual(
+          [details.code, details.reason, details.path, details.retryable, details.causeReason],
+          [code, "evidence-lock", "$request.demandId", retryable, causeReason],
+        );
+        return true;
+      };
+    makeWorkspaceLockBusyAndExpired(t, "evidence-publication");
+    await rejects(recover(), refusedAs("concurrency-conflict", true, "timeout"));
+    t.mock.restoreAll();
+    const lockPath = path.join(
+      fixture.publication.workspacePath,
+      ...workspaceLockRef("evidence-publication").split("/"),
+    );
+    rmSync(lockPath, { force: true });
+    mkdirSync(lockPath, { mode: 0o700 });
+    await rejects(recover(), refusedAs("io-failure", false, "unsafe-lock"));
   } finally {
     await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(fixture);
   }

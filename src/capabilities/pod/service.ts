@@ -404,6 +404,10 @@ function mapReplacementError(error: unknown): never {
     if (error.reason === "recovery-required" || error.reason === "commit-uncertain") {
       fail("recovery-required", "config", "$request.root", { cause: error });
     }
+    // 配置锁拿不到又不是超时（锁文件不安全、卷不支持）：环境的失败，不是要先解决的状态（L24）。
+    if (error.reason === "lock-unsafe") {
+      fail("io-failure", "config", "$request.root", { cause: error });
+    }
     fail("precondition-failed", "config", "$request.root", { cause: error });
   }
   if (error instanceof WakeflowConfigError) {

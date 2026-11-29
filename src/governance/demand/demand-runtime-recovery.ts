@@ -14,8 +14,9 @@ import {
 import { readStableResourceDirectory } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
-import { fail } from "../../kernel/error.js";
-import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
+import type { KernelFileLockError } from "../../foundation/filesystem/kernel-file-lock.js";
+import { fail, failLockUnavailable } from "../../kernel/error.js";
+import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import {
   demandLifecycleJournalRef,
   WAKEFLOW_ACTIVE_CURRENT_ROOT_REF,
@@ -252,6 +253,17 @@ async function retireStageResidue(
   }
 }
 
+/** Demand 发布锁拿不到：只有等到超时是可重试的冲突。 */
+function mapPublicationLockError(error: KernelFileLockError): never {
+  if (error.reason === "timeout") {
+    fail("concurrency-conflict", "publication-lock", "$demandRoot", {
+      cause: error,
+      retryable: true,
+    });
+  }
+  failLockUnavailable("publication-lock", "$demandRoot", error);
+}
+
 export async function applyDemandRuntimeRecovery(
   workspaceRoot: RootedDirectory,
   expected: Readonly<DemandRuntimeRecoveryPlan>,
@@ -270,8 +282,9 @@ export async function applyDemandRuntimeRecovery(
   > = [];
   for (const demand of expected.demands) {
     const { demandId } = demand;
-    // 与发布服务同一把 Demand 发布锁（ADR-0033）：逐个 Demand 拿、做完就放。
-    await withWorkspaceLock(
+    // 与发布服务同一把 Demand 发布锁（ADR-0033）：逐个 Demand 拿、做完就放。等到超时是有一次发布正在
+    // 进行，可重试；别的拿不到锁由内核的锁出口分类（L24：此前两者都原样漏到边界）。
+    await withWorkspaceLockOrRefuse(
       workspaceRoot,
       "demand-publication",
       async () => {
@@ -296,6 +309,7 @@ export async function applyDemandRuntimeRecovery(
           await root.close();
         }
       },
+      mapPublicationLockError,
       options,
     );
   }

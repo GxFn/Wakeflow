@@ -91,6 +91,16 @@ export type StableDirectoryReadErrorReason =
  */
 export class StableDirectoryReadError extends ModuleError<StableDirectoryReadErrorReason> {
   static override readonly code = "wakeflow-stable-directory-read";
+  /**
+   * 读输给了并发的写者：没有钉住节点的读重读几次之后仍在变（`source-changed`），或分页读取的后一页发现
+   * 目录已经不是第一页的那一个（`expectation-changed`）。重试能赢，公开边界据此报并发冲突（1.4.5 L24）。
+   */
+  readonly sourceChanged: boolean;
+
+  constructor(reason: StableDirectoryReadErrorReason, path: string, options?: ErrorOptions) {
+    super(reason, path, options);
+    this.sourceChanged = reason === "source-changed" || reason === "expectation-changed";
+  }
 }
 
 /** 一次读取的枚举界限：目录项上限、取消信号与（分页时的）名字游标。 */

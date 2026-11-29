@@ -90,11 +90,20 @@ export function admitDemandPublicationResourceOperation(
   admitWakeflowResourceOperation(declaration.processing, recipe);
 }
 
+/**
+ * 钉住节点读回一份发布文件的失败：根的问题是 `root-scope`；读不了是 I/O（`operation-failure`）；读到的已经
+ * 不是钉住的那一个、或一直在变，是输给了并发的写者（`cas-mismatch`，可重试）；其余是存下的内容不对
+ * （`conflict`）（L24 的发布映射）。
+ */
 function mapPublicationReadError(error: unknown, path: string): never {
   if (error instanceof StableFileReadError) {
     if (error.reason === "root-scope" || error.reason === "unsupported-platform") {
       fail("root-scope", "$root", error);
     }
+    if (error.reason === "io-failure" || error.reason === "close-failure") {
+      fail("operation-failure", path, error);
+    }
+    if (error.sourceChanged) fail("cas-mismatch", path, error);
     fail("conflict", path, error);
   }
   if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
@@ -256,7 +265,9 @@ export async function ensureExactPublicationTextFile(
         node = await publicationNodeOrNull(root, ref);
       } else if (error instanceof DurableAtomicFileWriteError) {
         if (error.reason === "capacity") fail("capacity", "$write", error);
-        if (error.reason === "root-scope") fail("root-scope", "$root", error);
+        if (error.reason === "root-scope" || error.reason === "parent-changed") {
+          fail("root-scope", "$root", error);
+        }
         if (error.commitUncertain || error.reason === "stage-recovery-required") {
           fail("recovery-required", "$write", error);
         }
@@ -359,6 +370,8 @@ export async function initializePublicationStorage(
   } catch (error: unknown) {
     if (error instanceof WakeflowError) {
       if (error.reason === "active-layout-root-scope") fail("root-scope", "$root", error);
+      // 活动布局读不出是 I/O，不是布局与预期不符（L24 的发布映射）。
+      if (error.code === "io-failure") fail("operation-failure", "$activeLayout", error);
       fail("conflict", "$activeLayout", error);
     }
     if (error instanceof DurableDirectoryMaterializationError) {

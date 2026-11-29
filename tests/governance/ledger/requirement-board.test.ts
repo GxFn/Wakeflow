@@ -4,11 +4,14 @@
  * §13.126、§13.209；open-items W29 / R-ROOT-02）。锁的"他人持有"用另一条调用链表示；持有者死亡要真实
  * 进程，所以那两个用例起一个子进程持锁再 SIGKILL。不取锁的读者输给并发提交（B20）用
  * `RootedDirectory.prototype.inspectExistingResource` 上的钩子在读的路径检查之后同步提交一次或每次都提交。
+ * L24：索引的写竞争（`filesystemMutation.openExclusive` 上的钩子换掉索引）照旧重试、耗尽时是可重试的冲突；
+ * 看板锁拿不到时只有等到超时是冲突（`makeWorkspaceLockBusyAndExpired`，不等墙钟），锁文件不安全是 I/O 失败。
  */
 import { deepEqual, equal, rejects, throws } from "node:assert/strict";
 import {
   existsSync,
   linkSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -24,6 +27,7 @@ import { type TestContext, test } from "node:test";
 
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import {
   issueDurableAtomicFileStageAddress,
@@ -62,6 +66,7 @@ import {
   workspaceLockRef,
 } from "../../../src/kernel/workspace-locks.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { makeWorkspaceLockBusyAndExpired } from "../../support/expired-lock-wait.js";
 import { holdKernelLockInChildProcess } from "../../support/kernel-lock-process.js";
 
 useDisposableDurability();
@@ -569,6 +574,111 @@ test("看板目录在列举时变了一次：稍等后重读，列举成功；�
   churnEvery = true;
   await expectClaimStateChanged(listRequirementClaimStates(root), "$board");
   equal(inspections(), 6);
+});
+
+/**
+ * 索引的写者在比对之前被别人抢先改了索引：在它建暂存的那一刻把索引换成另一个节点（别处的临时文件改名
+ * 过来），替换的完整比对就报 `expectation-changed`。`every` 为假时只换第一次。返回换过的次数。
+ */
+function churnIndexWhenStaged(t: TestContext, root: RootedDirectory, every: boolean): () => number {
+  const boardDirectory = path.join(root.absolutePath, ...REQUIREMENT_BOARD_ROOT_REF.split("/"));
+  const openExclusive = filesystemMutation.openExclusive;
+  let churns = 0;
+  t.mock.method(
+    filesystemMutation,
+    "openExclusive",
+    async (target: string, flags: number, mode: number) => {
+      if (path.dirname(target) === boardDirectory && (every || churns === 0)) {
+        churns += 1;
+        const elsewhere = path.join(root.absolutePath, `index-churn-${churns}.md`);
+        writeFileSync(elsewhere, `churn ${churns}\n`);
+        renameSync(elsewhere, indexPath(root));
+      }
+      return openExclusive.call(filesystemMutation, target, flags, mode);
+    },
+  );
+  return () => churns;
+}
+
+test("索引刷新输给一次别处的索引写入：重新列举并重写，索引等于当前状态的投影；每次都输则在第四次之后报可重试的 concurrency-conflict/board-index-contended，内层原因 board-index-write（L24 先钉住的竞争）", async (t) => {
+  const root = await fixture(t);
+  await createRequirementClaimStateFile(root, pending());
+  await refreshRequirementBoardIndex(root);
+  await createRequirementClaimStateFile(root, pending(OTHER, "P0"));
+  const once = churnIndexWhenStaged(t, root, false);
+  await refreshRequirementBoardIndex(root);
+  equal(once(), 1);
+  equal(
+    readFileSync(indexPath(root), "utf8"),
+    renderRequirementBoardIndex((await listRequirementClaimStates(root)).states),
+  );
+  t.mock.restoreAll();
+
+  await createRequirementClaimStateFile(
+    root,
+    pending("requirement_99999999-9999-4999-8999-999999999999", "P2"),
+  );
+  const every = churnIndexWhenStaged(t, root, true);
+  await rejects(refreshRequirementBoardIndex(root), (error: unknown) => {
+    if (!(error instanceof WakeflowError)) return false;
+    deepEqual(error.toPublicDetails(), {
+      code: "concurrency-conflict",
+      reason: "board-index-contended",
+      path: "$boardIndex",
+      retryable: true,
+      causeReason: "board-index-write",
+    });
+    return true;
+  });
+  equal(every(), 4);
+});
+
+test("看板锁拿不到：等到超时，状态写入是可重试的 concurrency-conflict/claim-state-lock、索引刷新是可重试的 board-index-contended；锁文件不安全是不可重试的 io-failure（claim-state-lock、board-index-lock），内层原因 unsafe-lock（L24）", async (t) => {
+  const root = await fixture(t);
+  await createRequirementClaimStateFile(root, pending());
+  const source = await readRequirementClaimState(root, REQUIREMENT);
+  if (source === null) throw new Error("expected a state");
+  const refusedAs =
+    (code: string, reason: string, at: string, retryable: boolean, causeReason: string) =>
+    (error: unknown): boolean => {
+      if (!(error instanceof WakeflowError)) return false;
+      deepEqual(error.toPublicDetails(), { code, reason, path: at, retryable, causeReason });
+      return true;
+    };
+  const withdraw = () =>
+    replaceRequirementClaimStateFile(
+      root,
+      source,
+      withdrawRequirementClaim(source.state, "x", LATER),
+    );
+
+  const refusals = makeWorkspaceLockBusyAndExpired(t, "requirement-board");
+  await rejects(
+    withdraw(),
+    refusedAs("concurrency-conflict", "claim-state-lock", "$claimState", true, "timeout"),
+  );
+  await rejects(
+    refreshRequirementBoardIndex(root),
+    refusedAs("concurrency-conflict", "board-index-contended", "$boardIndex", true, "timeout"),
+  );
+  equal(refusals(), 2);
+  t.mock.restoreAll();
+
+  const lockPath = path.join(
+    root.absolutePath,
+    ...workspaceLockRef("requirement-board").split("/"),
+  );
+  rmSync(lockPath);
+  mkdirSync(lockPath, { mode: 0o700 });
+  await rejects(
+    withdraw(),
+    refusedAs("io-failure", "claim-state-lock", "$claimState", false, "unsafe-lock"),
+  );
+  await rejects(
+    refreshRequirementBoardIndex(root),
+    refusedAs("io-failure", "board-index-lock", "$boardIndex", false, "unsafe-lock"),
+  );
+  equal((await readRequirementClaimState(root, REQUIREMENT))?.state.status, "pending");
 });
 
 test("索引跟随工作区语言（1.4 第 3 段）：英文字节不变；中文有自己的标题、说明、表头与标记；不给语言的刷新沿用磁盘上的语言，给了就换", async (t) => {

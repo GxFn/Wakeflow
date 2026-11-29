@@ -55,7 +55,7 @@ import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { isControlCodePoint } from "../../foundation/text/canonical-text.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { ACTIVE_PROJECTION_DIRECTORY_MODE } from "../../kernel/active-layout.js";
-import { fail, failIo } from "../../kernel/error.js";
+import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import {
   settleStagesOfDeadWritersStrictly,
   withWorkspaceLockOrRefuse,
@@ -921,7 +921,10 @@ function mapWriteError(error: DurableAtomicFileWriteError): never {
     error.reason === "expectation-changed" ||
     error.reason === "expectation-read-failure"
   ) {
-    fail("io-failure", "projection-contended", "$projection", { cause: error, retryable: true });
+    fail("concurrency-conflict", "projection-contended", "$projection", {
+      cause: error,
+      retryable: true,
+    });
   }
   failIo("projection-write", "$projection", error);
 }
@@ -1163,11 +1166,15 @@ async function settleStages(
   for (const pages of pagesByDirectory(files)) await settleDirectoryStages(root, pages, signal);
 }
 
+/** 投影锁拿不到：只有等到超时是另一轮发布在进行（可重试的争用），别的由内核的锁出口分类（L24）。 */
 function mapLockError(error: KernelFileLockError): never {
   if (error.reason === "timeout") {
-    fail("io-failure", "projection-contended", "$projection", { cause: error, retryable: true });
+    fail("concurrency-conflict", "projection-contended", "$projection", {
+      cause: error,
+      retryable: true,
+    });
   }
-  failIo("projection-lock", "$projection", error);
+  failLockUnavailable("projection-lock", "$projection", error);
 }
 
 function receiptOf(

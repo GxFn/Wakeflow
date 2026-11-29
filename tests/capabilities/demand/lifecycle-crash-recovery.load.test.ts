@@ -1,13 +1,5 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from "node:fs";
+import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
@@ -47,6 +39,7 @@ import { useDisposableDurability } from "../../support/disposable-durability.js"
 import { runGit } from "../../support/git-fixture.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
+import { alignDirectoryModes } from "../../support/prepared-workspace.js";
 import { disposableRoot } from "../../support/temp-root.js";
 import { startRecordingCrashProcess } from "./lifecycle-crash-recovery.fixture.js";
 
@@ -138,13 +131,7 @@ function pathsOf(base: string, baseline: Baseline): Paths {
 function copyOf(t: TestContext, source: string): string {
   const base = disposableRoot(t, "wakeflow-lifecycle-crash-");
   cpSync(source, base, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
-  const align = (from: string, to: string): void => {
-    chmodSync(to, lstatSync(from).mode & 0o7777);
-    for (const entry of readdirSync(from, { withFileTypes: true })) {
-      if (entry.isDirectory()) align(path.join(from, entry.name), path.join(to, entry.name));
-    }
-  };
-  align(source, base);
+  alignDirectoryModes(source, base);
   return base;
 }
 

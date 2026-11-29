@@ -61,8 +61,12 @@ function removePreparedRootOnExit(preparedRoot: string): void {
   });
 }
 
-/** `fs.cp` 按 umask 新建目录，逐级把目录权限对回基线。 */
-function alignDirectoryModes(source: string, destination: string): void {
+/**
+ * `fs.cp` 新建的目录不一定带着来源的权限位：Node 24.19 按 umask 新建（私有的 0700 成了 0755），24.22 才保留。
+ * 复制了一棵含私有目录的树之后都要调它，逐级把目录权限对回来源；文件的权限位两个版本都保留。
+ * 本机的门与远端的门跑在不同的小版本上，漏掉这一步的夹具只在远端失败（gate-log §13.320）。
+ */
+export function alignDirectoryModes(source: string, destination: string): void {
   chmodSync(destination, lstatSync(source).mode & MODE_MASK);
   for (const entry of readdirSync(source, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;

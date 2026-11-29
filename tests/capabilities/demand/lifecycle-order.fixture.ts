@@ -31,7 +31,7 @@ import { placePendingClaimState } from "../../governance/demand/requirement-boar
 import { publishFixtureRequirement } from "../../governance/ledger/requirement-package.fixture.js";
 import { PLANNING_REQUIREMENT_ID } from "../../governance/tasking/target-task-planning-service.fixture.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
-import { DISPOSABLE_ROOT_OPTIONS } from "../../support/prepared-workspace.js";
+import { alignDirectoryModes, DISPOSABLE_ROOT_OPTIONS } from "../../support/prepared-workspace.js";
 
 /**
  * 生命周期事务的顺序记录（1.4.1 段 1b 的"沿用之前先落盘"各测试共用）：按发生的先后记下改名、删树、
@@ -394,7 +394,11 @@ export function snapshotScenario(t: TestContext, scenario: LifecycleOrderCase): 
     [scenario.workspace, path.join(snapshot, "workspace")],
     [scenario.ledger, path.join(snapshot, "ledger")],
   ] as const;
-  for (const [live, copy] of trees) cpSync(live, copy, { recursive: true, verbatimSymlinks: true });
+  // 两个方向都把目录权限对回来源：`fs.cp` 在较早的 Node 24 上不保留它，还原出来的 Demand 根就不再是私有目录。
+  for (const [live, copy] of trees) {
+    cpSync(live, copy, { recursive: true, verbatimSymlinks: true });
+    alignDirectoryModes(live, copy);
+  }
   return () => {
     for (const [live, copy] of trees) {
       for (const name of readdirSync(live)) rmSync(path.join(live, name), { recursive: true });
@@ -404,6 +408,7 @@ export function snapshotScenario(t: TestContext, scenario: LifecycleOrderCase): 
           verbatimSymlinks: true,
         });
       }
+      alignDirectoryModes(copy, live);
     }
   };
 }

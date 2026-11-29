@@ -1,8 +1,23 @@
+/**
+ * Level 1 (component): 根作用域内的稳定文件读取在一次性根上的行为——有界读取、摘要、预期节点、列出项的
+ * 句柄读取、节点类型与路径的分类，以及没有钉住节点的读输给并发原子提交时从头重读、一共至多三次，钉住了
+ * 节点的读不重读（B20）。并发提交用 `RootedDirectory.prototype.inspectExistingResource` 上的钩子在读的
+ * 第一次路径检查之后同步做出，不等墙钟。
+ */
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
@@ -45,6 +60,150 @@ async function expectStableFileReadError(
 function asPortableResourcePath(value: unknown): PortableResourcePath {
   return value as PortableResourcePath;
 }
+
+/**
+ * 对 `resourcePath` 的每一次路径检查先照常看一眼，再按 `after(n)`（第 n 次检查，从 1 数）改动文件；
+ * 返回的仍是改动之前看到的快照，所以读紧接着打开的已是改动之后的节点。返回检查次数的读数器。
+ */
+function changeAfterInspection(
+  t: TestContext,
+  resourcePath: PortableResourcePath,
+  after: (inspection: number) => void,
+): () => number {
+  const inspect = RootedDirectory.prototype.inspectExistingResource;
+  let inspections = 0;
+  t.mock.method(
+    RootedDirectory.prototype,
+    "inspectExistingResource",
+    async function (this: RootedDirectory, ...args: Parameters<typeof inspect>) {
+      const snapshot = await inspect.apply(this, args);
+      if (args[0] === resourcePath) {
+        inspections += 1;
+        after(inspections);
+      }
+      return snapshot;
+    },
+  );
+  return () => inspections;
+}
+
+/** 原子替换：新内容写进旁边的临时名，再改名盖过目标（路径下换成新节点）。 */
+function replaceByRename(file: string, content: string): void {
+  writeFileSync(`${file}.next`, content);
+  renameSync(`${file}.next`, file);
+}
+
+test("an unpinned read that loses to one atomic replace reads again and returns the new complete content（B20）", async (t) => {
+  const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-replace-"));
+  const file = path.join(rootPath, "state.json");
+  writeFileSync(file, "v1\n");
+  const root = await RootedDirectory.open(rootPath);
+  try {
+    const resourcePath = parsePortableResourcePath("state.json");
+    const inspections = changeAfterInspection(t, resourcePath, (inspection) => {
+      if (inspection === 1) replaceByRename(file, "version-2\n");
+    });
+    const read = await readStableFile(root, resourcePath, { maximumBytes: parseByteCount(1024) });
+    equal(Buffer.from(read.bytes).toString("utf8"), "version-2\n");
+    equal(read.digest, computeSha256Digest(Buffer.from("version-2\n")));
+    // 第一次读在打开时发现节点换了；第二次读读前读后各看一次路径。
+    equal(inspections(), 3);
+  } finally {
+    await root.close();
+    rmSync(rootPath, { recursive: true, force: true });
+  }
+});
+
+test("an unpinned read that overlaps the stage unlink of an atomic create reads the committed file with one link（B20）", async (t) => {
+  const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-create-"));
+  const file = path.join(rootPath, "state.json");
+  const stage = path.join(rootPath, ".stage");
+  // 新建提交的中间态：目标已链接上，暂存还在，同一个节点两个链接。
+  writeFileSync(file, "created\n");
+  linkSync(file, stage);
+  const root = await RootedDirectory.open(rootPath);
+  try {
+    const resourcePath = parsePortableResourcePath("state.json");
+    changeAfterInspection(t, resourcePath, (inspection) => {
+      if (inspection === 1) unlinkSync(stage);
+    });
+    const read = await readStableFile(root, resourcePath, { maximumBytes: parseByteCount(1024) });
+    equal(Buffer.from(read.bytes).toString("utf8"), "created\n");
+    equal(read.node.linkCount, 1n);
+  } finally {
+    await root.close();
+    rmSync(rootPath, { recursive: true, force: true });
+  }
+});
+
+test("a read pinned by expectedNode is not retried: the same lost race is source-changed after one attempt（B20）", async (t) => {
+  const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-pinned-"));
+  const file = path.join(rootPath, "state.json");
+  const stage = path.join(rootPath, ".stage");
+  writeFileSync(file, "created\n");
+  linkSync(file, stage);
+  const root = await RootedDirectory.open(rootPath);
+  try {
+    const resourcePath = parsePortableResourcePath("state.json");
+    const maximumBytes = parseByteCount(1024);
+    const observed = await readStableFileDigest(root, resourcePath, { maximumBytes });
+    equal(observed.node.linkCount, 2n);
+    const inspections = changeAfterInspection(t, resourcePath, (inspection) => {
+      if (inspection === 1) unlinkSync(stage);
+    });
+    await expectStableFileReadError(
+      () => readStableFile(root, resourcePath, { maximumBytes, expectedNode: observed.node }),
+      "source-changed",
+      "$resourcePath",
+    );
+    equal(inspections(), 1);
+  } finally {
+    await root.close();
+    rmSync(rootPath, { recursive: true, force: true });
+  }
+});
+
+test("an unpinned read under persistent churn gives up after three attempts with source-changed（B20）", async (t) => {
+  const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-churn-"));
+  const file = path.join(rootPath, "state.json");
+  writeFileSync(file, "v0\n");
+  const root = await RootedDirectory.open(rootPath);
+  try {
+    const resourcePath = parsePortableResourcePath("state.json");
+    const inspections = changeAfterInspection(t, resourcePath, (inspection) => {
+      replaceByRename(file, `v${inspection}\n`);
+    });
+    await expectStableFileReadError(
+      () => readStableFileDigest(root, resourcePath, { maximumBytes: parseByteCount(1024) }),
+      "source-changed",
+      "$resourcePath",
+    );
+    equal(inspections(), 3);
+  } finally {
+    await root.close();
+    rmSync(rootPath, { recursive: true, force: true });
+  }
+});
+
+test("a file removed between the path check and the open is not-found on the reread: readStableFileOrNull returns null（B20）", async (t) => {
+  const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-removed-"));
+  const file = path.join(rootPath, "state.json");
+  writeFileSync(file, "gone\n");
+  const root = await RootedDirectory.open(rootPath);
+  try {
+    const resourcePath = parsePortableResourcePath("state.json");
+    changeAfterInspection(t, resourcePath, (inspection) => {
+      if (inspection === 1) rmSync(file);
+    });
+    equal(
+      await readStableFileOrNull(root, resourcePath, { maximumBytes: parseByteCount(1024) }),
+      null,
+    );
+  } finally {
+    await root.close();
+    rmSync(rootPath, { recursive: true, force: true });
+  }
+});
 
 test("bounded byte read returns exact bytes, digest, and final node facts", async () => {
   const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-read-"));

@@ -1,10 +1,18 @@
-import { equal, rejects } from "node:assert/strict";
+/**
+ * Level 1 (component): 活动 Demand 守卫在一次性工作区上的判定（ADR-0011 D7，ADR-0010 D3）——身份记录读不出
+ * 时落到归档的 pod（W19）、中止不被说成 pod-busy、根外的旧事务目录不占 pod（ADR-0031），以及看板上那份
+ * claimed 状态读不稳时以可重试的冲突拒绝、不当作没有占用（B20）。
+ */
+import { deepEqual, equal, rejects } from "node:assert/strict";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -27,7 +35,8 @@ import {
   DEMAND_PUBLICATION_STAGES_ROOT_REF,
   DEMAND_PUBLICATION_TRANSACTIONS_ROOT_REF,
 } from "../../../src/governance/demand/publication/demand-publication-paths.js";
-import { demandFinalRootRef } from "../../../src/kernel/layout.js";
+import { WakeflowError } from "../../../src/kernel/error.js";
+import { demandFinalRootRef, REQUIREMENT_BOARD_ROOT_REF } from "../../../src/kernel/layout.js";
 import {
   createLedgerAuthorityMemberReference,
   LedgerAuthorityStore,
@@ -221,6 +230,52 @@ test("根外的事务目录不再被读：1.3 留在那里的任何东西都不�
       { recursive: true, mode: 0o700 },
     );
     await assertNoActiveDemand(workspace.workspaceRoot, undefined, null, OTHER_POD_ID);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+test("看板上 claimed 的那一份在每次重读之间都被重新提交：守卫以可重试的 concurrency-conflict/claim-state-changed 拒绝，不当作没有占用（B20）", async (t) => {
+  const workspace = await activeDemandWorkspace();
+  try {
+    // 校准：读得稳时，同一个 pod 的守卫报 pod-busy。
+    await rejects(
+      assertNoActiveDemand(workspace.workspaceRoot, undefined, null, OWNER_POD_ID),
+      (error: unknown) => error instanceof WakeflowError && error.reason === "pod-busy",
+    );
+    const board = path.join(workspace.workspaceRoot.absolutePath, REQUIREMENT_BOARD_ROOT_REF);
+    const name = readdirSync(board).find((entry) => entry.startsWith("requirement_"));
+    if (name === undefined) throw new Error("Expected the claimed state on the board.");
+    const file = path.join(board, name);
+    const ref = `${REQUIREMENT_BOARD_ROOT_REF}/${name}`;
+    const inspect = RootedDirectory.prototype.inspectExistingResource;
+    // 每次读这份状态的路径检查之后，同样的字节以一次改名替换重新提交：路径下换成新节点。
+    t.mock.method(
+      RootedDirectory.prototype,
+      "inspectExistingResource",
+      async function (this: RootedDirectory, ...args: Parameters<typeof inspect>) {
+        const snapshot = await inspect.apply(this, args);
+        if (args[0] === ref) {
+          writeFileSync(`${file}.next`, readFileSync(file), { mode: 0o600 });
+          renameSync(`${file}.next`, file);
+        }
+        return snapshot;
+      },
+    );
+    await rejects(
+      assertNoActiveDemand(workspace.workspaceRoot, undefined, null, OWNER_POD_ID),
+      (error: unknown) => {
+        if (!(error instanceof WakeflowError)) return false;
+        deepEqual(error.toPublicDetails(), {
+          code: "concurrency-conflict",
+          reason: "claim-state-changed",
+          path: "$claimState",
+          retryable: true,
+          causeReason: "source-changed",
+        });
+        return true;
+      },
+    );
   } finally {
     await workspace.cleanup();
   }

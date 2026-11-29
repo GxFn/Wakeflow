@@ -1,8 +1,22 @@
+/**
+ * Level 1 (component): 根作用域内一层目录的稳定读取在一次性根上的行为——确定顺序、条目上限、预期节点、
+ * 目标分类、分页，以及没有钉住目录节点的读输给并发的目录项变化时稍等后从头重读、一共至多三次，钉住了
+ * 节点的读不重读（B20）。并发变化用 `RootedDirectory.prototype.inspectExistingResource` 上的钩子在读的
+ * 第一次路径检查之后同步做出；重读前的等待是实现自己的固定短等（合计 50 毫秒），用例不等墙钟。
+ */
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 
 import {
   type PortableResourcePath,
@@ -45,6 +59,113 @@ async function expectStableDirectoryReadError(
 function asPortableResourcePath(value: unknown): PortableResourcePath {
   return value as PortableResourcePath;
 }
+
+/**
+ * 对目录 `resourcePath` 的每一次路径检查先照常看一眼，再按 `after(n)`（第 n 次检查，从 1 数）改动目录；
+ * 返回的仍是改动之前看到的快照。返回检查次数的读数器。
+ */
+function changeDirectoryAfterInspection(
+  t: TestContext,
+  resourcePath: PortableResourcePath,
+  after: (inspection: number) => void,
+): () => number {
+  const inspect = RootedDirectory.prototype.inspectExistingResource;
+  let inspections = 0;
+  t.mock.method(
+    RootedDirectory.prototype,
+    "inspectExistingResource",
+    async function (this: RootedDirectory, ...args: Parameters<typeof inspect>) {
+      const snapshot = await inspect.apply(this, args);
+      if (args[0] === resourcePath) {
+        inspections += 1;
+        after(inspections);
+      }
+      return snapshot;
+    },
+  );
+  return () => inspections;
+}
+
+/** 一次原子写在目录里留下的那一串变化：暂存建了又删，条目集合不变，目录节点变了。 */
+function stageChurn(directory: string): void {
+  const stage = path.join(directory, ".wakeflow-atomic-churn");
+  writeFileSync(stage, "stage");
+  unlinkSync(stage);
+}
+
+test("an unpinned directory read that loses to one entry change waits briefly and returns the new listing（B20）", async (t) => {
+  const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-dir-retry-"));
+  const directory = path.join(rootPath, "records");
+  mkdirSync(directory);
+  writeFileSync(path.join(directory, "before"), "before");
+  const root = await RootedDirectory.open(rootPath);
+  try {
+    const resourcePath = parsePortableResourcePath("records");
+    const inspections = changeDirectoryAfterInspection(t, resourcePath, (inspection) => {
+      if (inspection === 1) writeFileSync(path.join(directory, "after"), "after");
+    });
+    const read = await readStableResourceDirectory(root, resourcePath, { maximumEntries: 2 });
+    deepEqual(
+      read.entries.map((entry) => entry.name),
+      ["after", "before"],
+    );
+    // 第一次读在打开时发现目录变了；第二次读读前读后各看一次路径。
+    equal(inspections(), 3);
+  } finally {
+    await root.close();
+    rmSync(rootPath, { recursive: true, force: true });
+  }
+});
+
+test("an unpinned directory read under persistent churn gives up after three attempts with source-changed（B20）", async (t) => {
+  const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-dir-churn-"));
+  const directory = path.join(rootPath, "records");
+  mkdirSync(directory);
+  const root = await RootedDirectory.open(rootPath);
+  try {
+    const resourcePath = parsePortableResourcePath("records");
+    const inspections = changeDirectoryAfterInspection(t, resourcePath, () =>
+      stageChurn(directory),
+    );
+    await expectStableDirectoryReadError(
+      () => readStableResourceDirectoryOrNull(root, resourcePath, { maximumEntries: 4 }),
+      "source-changed",
+      "$resourcePath",
+    );
+    equal(inspections(), 3);
+  } finally {
+    await root.close();
+    rmSync(rootPath, { recursive: true, force: true });
+  }
+});
+
+test("a directory read pinned by expectedNode is not retried: the same lost race is source-changed after one attempt（B20）", async (t) => {
+  const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-dir-pinned-"));
+  const directory = path.join(rootPath, "records");
+  mkdirSync(directory);
+  writeFileSync(path.join(directory, "entry"), "entry");
+  const root = await RootedDirectory.open(rootPath);
+  try {
+    const resourcePath = parsePortableResourcePath("records");
+    const observed = await readStableResourceDirectory(root, resourcePath, { maximumEntries: 1 });
+    const inspections = changeDirectoryAfterInspection(t, resourcePath, (inspection) => {
+      if (inspection === 1) stageChurn(directory);
+    });
+    await expectStableDirectoryReadError(
+      () =>
+        readStableResourceDirectory(root, resourcePath, {
+          maximumEntries: 1,
+          expectedNode: observed.directoryNode,
+        }),
+      "source-changed",
+      "$resourcePath",
+    );
+    equal(inspections(), 1);
+  } finally {
+    await root.close();
+    rmSync(rootPath, { recursive: true, force: true });
+  }
+});
 
 test("root directory entries are code-unit sorted immutable physical facts", async () => {
   const rootPath = mkdtempSync(path.join(os.tmpdir(), "wakeflow-stable-dir-"));

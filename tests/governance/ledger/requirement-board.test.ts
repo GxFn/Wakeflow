@@ -2,7 +2,8 @@
  * 1 级组件测试：`src/governance/ledger/requirement-board.ts` 在一次性根上的真实读写——认领状态文件的独占创建与
  * CAS 替换、看板列举、索引渲染，以及状态写入与索引刷新共用的那把看板锁（ADR-0011 D1 D5；ADR-0033；
  * §13.126、§13.209；open-items W29 / R-ROOT-02）。锁的"他人持有"用另一条调用链表示；持有者死亡要真实
- * 进程，所以那两个用例起一个子进程持锁再 SIGKILL。
+ * 进程，所以那两个用例起一个子进程持锁再 SIGKILL。不取锁的读者输给并发提交（B20）用
+ * `RootedDirectory.prototype.inspectExistingResource` 上的钩子在读的路径检查之后同步提交一次或每次都提交。
  */
 import { deepEqual, equal, rejects, throws } from "node:assert/strict";
 import {
@@ -11,8 +12,11 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
+  unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -29,7 +33,10 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { OperationAbortedError } from "../../../src/foundation/node/abort-signal.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
-import { REQUIREMENT_BOARD_INDEX_REF } from "../../../src/kernel/layout.js";
+import {
+  REQUIREMENT_BOARD_INDEX_REF,
+  REQUIREMENT_BOARD_ROOT_REF,
+} from "../../../src/kernel/layout.js";
 import {
   activateRequirementClaim,
   archiveRequirementClaim,
@@ -443,6 +450,125 @@ test("并发：两个 Demand 凭同一快照认领恰有一个成功，同一状
     ),
     (error: unknown) => error instanceof WakeflowError && error.reason === "claim-state-changed",
   );
+});
+
+/**
+ * 对 `ref` 的每一次路径检查先照常看一眼，再按 `after(n)`（第 n 次，从 1 数）改动；返回的仍是改动之前的
+ * 快照。`after` 里自己发起的检查（比如一次真实的状态替换）不计数、不触发。返回检查次数的读数器。
+ */
+function changeAfterInspection(
+  t: TestContext,
+  ref: string,
+  after: (inspection: number) => void | Promise<void>,
+): () => number {
+  const inspect = RootedDirectory.prototype.inspectExistingResource;
+  let inspections = 0;
+  let inside = false;
+  t.mock.method(
+    RootedDirectory.prototype,
+    "inspectExistingResource",
+    async function (this: RootedDirectory, ...args: Parameters<typeof inspect>) {
+      const snapshot = await inspect.apply(this, args);
+      if (!inside && args[0] === ref) {
+        inspections += 1;
+        inside = true;
+        try {
+          await after(inspections);
+        } finally {
+          inside = false;
+        }
+      }
+      return snapshot;
+    },
+  );
+  return () => inspections;
+}
+
+function claimStateFile(root: RootedDirectory, requirementId = REQUIREMENT): string {
+  return path.join(root.absolutePath, ".wakeflow-active/current/board", `${requirementId}.json`);
+}
+
+/** 同样的字节以一次改名替换重新提交：路径下换成新节点，内容与权限位不变。 */
+function recommitInPlace(file: string): void {
+  writeFileSync(`${file}.next`, readFileSync(file), { mode: 0o600 });
+  renameSync(`${file}.next`, file);
+}
+
+/** 一次原子写在看板目录里留下的那一串变化：暂存建了又删，条目集合不变，目录节点变了。 */
+function boardStageChurn(root: RootedDirectory): void {
+  const stage = path.join(root.absolutePath, REQUIREMENT_BOARD_ROOT_REF, ".wakeflow-atomic-churn");
+  writeFileSync(stage, "stage", { mode: 0o600 });
+  unlinkSync(stage);
+}
+
+async function expectClaimStateChanged(action: Promise<unknown>, at: "$claimState" | "$board") {
+  await rejects(action, (error: unknown) => {
+    if (!(error instanceof WakeflowError)) return false;
+    deepEqual(error.toPublicDetails(), {
+      code: "concurrency-conflict",
+      reason: "claim-state-changed",
+      path: at,
+      retryable: true,
+      causeReason: "source-changed",
+    });
+    return true;
+  });
+}
+
+test("不取锁的状态读输给一次真实的状态替换：稳定读取从头重读，读到修订 2，不报 io-failure（B20）", async (t) => {
+  const root = await fixture(t);
+  await createRequirementClaimStateFile(root, pending());
+  const source = await readRequirementClaimState(root, REQUIREMENT);
+  if (source === null) throw new Error("expected a state");
+  const inspections = changeAfterInspection(t, source.read.resourcePath, async (inspection) => {
+    if (inspection === 1) {
+      await replaceRequirementClaimStateFile(
+        root,
+        source,
+        claimRequirementPackage(source.state, DEMAND, LATER),
+      );
+    }
+  });
+  const read = await readRequirementClaimState(root, REQUIREMENT);
+  equal(read?.state.revision, 2);
+  equal(read?.state.status, "claimed");
+  equal(inspections(), 3);
+});
+
+test("状态在每次重读之间都被重新提交：三次之后报可重试的 concurrency-conflict/claim-state-changed（$claimState），列举不把它算成跳过（B20）", async (t) => {
+  const root = await fixture(t);
+  await createRequirementClaimStateFile(root, pending());
+  const source = await readRequirementClaimState(root, REQUIREMENT);
+  if (source === null) throw new Error("expected a state");
+  const file = claimStateFile(root);
+  const inspections = changeAfterInspection(t, source.read.resourcePath, () =>
+    recommitInPlace(file),
+  );
+  await expectClaimStateChanged(readRequirementClaimState(root, REQUIREMENT), "$claimState");
+  equal(inspections(), 3);
+  // 列举里读这一项同样仍在变：不是损坏，不记成 skipped，列举以同一个冲突结束。
+  await expectClaimStateChanged(listRequirementClaimStates(root), "$claimState");
+});
+
+test("看板目录在列举时变了一次：稍等后重读，列举成功；每次都变则报可重试的 concurrency-conflict/claim-state-changed（$board），不是 io-failure（B20）", async (t) => {
+  const root = await fixture(t);
+  await createRequirementClaimStateFile(root, pending());
+  await createRequirementClaimStateFile(root, pending(OTHER, "P0"));
+  let churnEvery = false;
+  const inspections = changeAfterInspection(t, REQUIREMENT_BOARD_ROOT_REF, (inspection) => {
+    if (churnEvery || inspection === 1) boardStageChurn(root);
+  });
+  const listing = await listRequirementClaimStates(root);
+  deepEqual(
+    listing.states.map((state) => state.requirementId),
+    [REQUIREMENT, OTHER].sort(),
+  );
+  equal(listing.skipped, 0);
+  equal(inspections(), 3);
+
+  churnEvery = true;
+  await expectClaimStateChanged(listRequirementClaimStates(root), "$board");
+  equal(inspections(), 6);
 });
 
 test("索引跟随工作区语言（1.4 第 3 段）：英文字节不变；中文有自己的标题、说明、表头与标记；不给语言的刷新沿用磁盘上的语言，给了就换", async (t) => {

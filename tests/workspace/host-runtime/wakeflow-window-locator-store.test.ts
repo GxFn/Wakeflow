@@ -267,6 +267,34 @@ test("同一窗口的定位器从 tmux 换成桌面时整体替换：读回的�
   );
 });
 
+test("读定位器时输给另一次整体替换：稳定读取从头重读，读回替换之后的桌面记录，不报 io-failure/locator-read-source-changed（B20）", async (t) => {
+  const { rooted, file } = await fixture(t);
+  const ref = path.relative(rooted.absolutePath, file);
+  const inspect = RootedDirectory.prototype.inspectExistingResource;
+  let replaced = false;
+  let replacing = false;
+  // 读的第一次路径检查之后，另一个写者以一次真实的改名替换把定位器换成桌面记录；读拿着的还是旧快照。
+  t.mock.method(
+    RootedDirectory.prototype,
+    "inspectExistingResource",
+    async function (this: RootedDirectory, ...args: Parameters<typeof inspect>) {
+      const snapshot = await inspect.apply(this, args);
+      if (!replaced && !replacing && args[0] === ref) {
+        replacing = true;
+        await writeWindowLocator(rooted, desktopLocator("claude-code"), CODECS, undefined);
+        replacing = false;
+        replaced = true;
+      }
+      return snapshot;
+    },
+  );
+  deepEqual(
+    await readWindowLocator(rooted, "claude-code", WINDOW_ID, CODECS, undefined),
+    desktopLocator("claude-code"),
+  );
+  equal(replaced, true);
+});
+
 test("provider 未知、桌面记录缺 desktop 对象或 sessionId、tmux 记录缺 tmux 对象时读取以 invalid-request/locator-record 失败", async (t) => {
   const { rooted, file } = await fixture(t);
   writeFileSync(

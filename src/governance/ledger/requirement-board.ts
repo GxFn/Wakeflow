@@ -67,6 +67,10 @@ import {
  * parked、withdrawn，Demand 侧写 claimed、archived 与取消后的 withdrawn。人读索引
  * `board/index.md` 由状态确定性重写，刷新在看板级锁 `locks/index.lock` 内列举并发布（W29），
  * 任何人不得手改。
+ *
+ * 读者不取锁（ADR-0033 的锁只围住写者）：读撞上一次原子提交时，稳定读取自己从头重读，读到的是已提交的
+ * 那一份；几次重读之后状态或看板目录仍在变，才报可重试的 `concurrency-conflict/claim-state-changed`
+ * （`$claimState` 或 `$board`），不是 I/O 失败（B20）。
  */
 
 export const REQUIREMENT_CLAIM_STATUSES = Object.freeze([
@@ -375,6 +379,14 @@ export function reclaimRequirementPackage(
   });
 }
 
+/**
+ * 不取锁的读者在稳定读取的几次重读之后仍看到看板在变（B20）：与锁内比对看到的漂移同一个可重试的冲突，
+ * 位置是那一份状态（`$claimState`）或整个看板目录（`$board`）。
+ */
+function failClaimStateChanged(path: "$claimState" | "$board", cause: unknown): never {
+  fail("concurrency-conflict", "claim-state-changed", path, { cause, retryable: true });
+}
+
 async function readSource(
   root: RootedDirectory,
   ref: PortableResourcePath,
@@ -391,7 +403,11 @@ async function readSource(
     );
     return Object.freeze({ state, digest: computeRequirementClaimStateDigest(state), read });
   } catch (error: unknown) {
-    if (error instanceof StableFileReadError) failIo("claim-state-read", "$claimState", error);
+    if (error instanceof StableFileReadError) {
+      // 稳定读取已经从头重读过（B20）：仍报来源变化，就是这份状态正被连续改写——是并发，不是 I/O 失败。
+      if (error.reason === "source-changed") failClaimStateChanged("$claimState", error);
+      failIo("claim-state-read", "$claimState", error);
+    }
     if (error instanceof StrictTextFileError || error instanceof DeterministicJsonDocumentError) {
       fail("io-failure", "claim-state-read", "$claimState", { cause: error });
     }
@@ -410,7 +426,10 @@ export async function readRequirementClaimState(
 
 export interface RequirementBoardListing {
   readonly states: readonly RequirementClaimState[];
-  /** 无法读入或与文件名不符的条目数；看板损坏对 status 与 verify 可见。 */
+  /**
+   * 无法读入或与文件名不符的条目数；看板损坏对 status 与 verify 可见。几次重读之后仍在变的条目不算：
+   * 列举以可重试的 `concurrency-conflict/claim-state-changed` 结束（B20）。
+   */
   readonly skipped: number;
 }
 
@@ -430,7 +449,10 @@ async function readBoardEntry(
   try {
     const source = await readSource(root, entry.resourcePath, signal);
     return source !== null && source.state.requirementId === match[1] ? source.state : "skip";
-  } catch {
+  } catch (error: unknown) {
+    // 几次重读之后仍在变的状态不是损坏（B20）：`skipped` 只数损坏，所以不记成跳过，让列举以同一个
+    // 可重试的冲突结束——活动 Demand 守卫因此不会把读不稳的 claimed 当成"没有占用"。
+    if (error instanceof WakeflowError && error.code === "concurrency-conflict") throw error;
     return "skip";
   }
 }
@@ -447,7 +469,10 @@ export async function listRequirementClaimStates(
       ...signalOptions(signal),
     });
   } catch (error: unknown) {
-    if (error instanceof StableDirectoryReadError) failIo("board-listing", "$board", error);
+    if (error instanceof StableDirectoryReadError) {
+      if (error.reason === "source-changed") failClaimStateChanged("$board", error);
+      failIo("board-listing", "$board", error);
+    }
     throw error;
   }
   if (listing === null) return Object.freeze({ states: Object.freeze([]), skipped: 0 });

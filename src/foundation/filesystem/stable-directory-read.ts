@@ -1,6 +1,7 @@
 import { constants as fileSystemConstants } from "node:fs";
 import { type FileHandle, lstat, opendir, open as openFileHandle } from "node:fs/promises";
 import nodePath from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import pLimit from "p-limit";
 
 import { type Fail, failWith, ModuleError } from "../error/module-error.js";
@@ -33,6 +34,10 @@ import { throwIfAborted } from "../node/abort-signal.js";
  * 本层不递归、不读取文件内容、不信任 `Dirent` 类型、不跟随子符号链接，也不决定
  * 特殊节点、权限位、所有者、硬链接、大小写冲突、过滤或领域目录结构策略。
  * Node.js 未暴露 `openat` 或 `openat2`；路径名竞态边界与 `RootedDirectory` 相同。
+ *
+ * 读的过程中目录或某一项变了报 `source-changed`；没有钉住目录节点的读（不带 `expectedNode`）这时
+ * 稍等后从头重读，一共至多三次（B20，与稳定文件读取同一条规则）。钉住了节点的读（分页的后续页）问的是
+ * "还是不是那一个"，变了就是答案，不重读。
  */
 
 export interface StableDirectoryReadOptions {
@@ -123,6 +128,18 @@ const openRawNameDirectory = opendir as unknown as (
 
 /** 单次目录项 `lstat` 使用的内部固定并发上限，不属于公开 API。 */
 const STABLE_DIRECTORY_LSTAT_CONCURRENCY = 8;
+
+/**
+ * 没有钉住目录节点的读输给并发的目录项变化后，第二次、第三次读之前各等多久（B20）。目录的变化成串
+ * 到来：一次原子写先建暂存，写完同步后改名或链接，新建再删暂存。量过一个 fsync 根上有 40 与 200 个
+ * 认领状态的看板（2026-11-28）：一次认领替换加一次索引刷新让 `board/` 变四次，一个文件的那一串
+ * 多在 4–9 毫秒、最长 18 毫秒，状态写完到索引写起隔着刷新的列举（22–32 毫秒），一次目录读 2–8 毫秒。
+ * 所以先等过一串（10 毫秒），再等过下一串（40 毫秒）：一对写者整个过去之后的第三次仍输，才是目录正被
+ * 连续改写。
+ */
+const UNPINNED_DIRECTORY_READ_RETRY_DELAYS_MILLISECONDS: readonly number[] = Object.freeze([
+  10, 40,
+]);
 
 const fail: Fail<StableDirectoryReadErrorReason> = failWith(StableDirectoryReadError);
 
@@ -500,6 +517,35 @@ async function readStableDirectory<DirectoryResourcePath extends PortableResourc
   return result;
 }
 
+/**
+ * 从核对起点到读完的一次读取：没有钉住目录节点时，以 `source-changed` 结束的那一次按等待表稍等后从头
+ * 再读，一共至多三次（B20）；钉住了节点的读与别的失败原样抛出。
+ */
+async function readRetryingUnpinned<Result>(
+  expectedNode: Readonly<FileNodeSnapshot> | undefined,
+  signal: AbortSignal | undefined,
+  read: () => Promise<Result>,
+): Promise<Result> {
+  for (let attempt = 0; ; attempt += 1) {
+    const wait = UNPINNED_DIRECTORY_READ_RETRY_DELAYS_MILLISECONDS[attempt];
+    try {
+      return await read();
+    } catch (error: unknown) {
+      if (
+        expectedNode !== undefined ||
+        wait === undefined ||
+        !(error instanceof StableDirectoryReadError) ||
+        error.reason !== "source-changed"
+      ) {
+        throw error;
+      }
+    }
+    // 输掉的那一次不再往上报：等过这一串变化，中止优先于下一次读。
+    await delay(wait);
+    throwIfAborted(signal);
+  }
+}
+
 /** 稳定读取 RootedDirectory 自身的一层直属目录项。 */
 export async function readStableRootDirectory(
   root: RootedDirectory,
@@ -508,10 +554,12 @@ export async function readStableRootDirectory(
   const { maximumEntries, expectedNode, signal } = options;
   assertMaximumEntries(maximumEntries, false);
   throwIfAborted(signal);
-  const target = await inspectInitialRoot(root);
-  assertExpectedNode(target.node, expectedNode);
-  throwIfAborted(signal);
-  return readStableDirectory(root, target, { maximumEntries, signal });
+  return readRetryingUnpinned(expectedNode, signal, async () => {
+    const target = await inspectInitialRoot(root);
+    assertExpectedNode(target.node, expectedNode);
+    throwIfAborted(signal);
+    return readStableDirectory(root, target, { maximumEntries, signal });
+  });
 }
 
 /** 稳定读取 `RootedDirectory` 内一个已有资源目录的直属目录项。 */
@@ -523,10 +571,12 @@ export async function readStableResourceDirectory(
   const { maximumEntries, expectedNode, signal } = options;
   assertMaximumEntries(maximumEntries, false);
   throwIfAborted(signal);
-  const target = await inspectInitialResource(root, resourcePath);
-  assertExpectedNode(target.node, expectedNode);
-  throwIfAborted(signal);
-  return readStableDirectory(root, target, { maximumEntries, signal });
+  return readRetryingUnpinned(expectedNode, signal, async () => {
+    const target = await inspectInitialResource(root, resourcePath);
+    assertExpectedNode(target.node, expectedNode);
+    throwIfAborted(signal);
+    return readStableDirectory(root, target, { maximumEntries, signal });
+  });
 }
 
 /**
@@ -593,9 +643,11 @@ export async function readStableResourceDirectoryPage(
 ): Promise<Readonly<StableDirectoryPage>> {
   const bounds = pageBounds(options);
   throwIfAborted(bounds.signal);
-  const target = await inspectInitialResource(root, resourcePath);
-  assertExpectedNode(target.node, options.expectedNode);
-  return directoryPage(await readStableDirectory(root, target, bounds), bounds.maximumEntries);
+  return readRetryingUnpinned(options.expectedNode, bounds.signal, async () => {
+    const target = await inspectInitialResource(root, resourcePath);
+    assertExpectedNode(target.node, options.expectedNode);
+    return directoryPage(await readStableDirectory(root, target, bounds), bounds.maximumEntries);
+  });
 }
 
 /** Same paged contract at an already opened root, avoiding repeated ancestor walks. */
@@ -605,7 +657,9 @@ export async function readStableRootDirectoryPage(
 ): Promise<Readonly<StableDirectoryPage<null>>> {
   const bounds = pageBounds(options);
   throwIfAborted(bounds.signal);
-  const target = await inspectInitialRoot(root);
-  assertExpectedNode(target.node, options.expectedNode);
-  return directoryPage(await readStableDirectory(root, target, bounds), bounds.maximumEntries);
+  return readRetryingUnpinned(options.expectedNode, bounds.signal, async () => {
+    const target = await inspectInitialRoot(root);
+    assertExpectedNode(target.node, options.expectedNode);
+    return directoryPage(await readStableDirectory(root, target, bounds), bounds.maximumEntries);
+  });
 }

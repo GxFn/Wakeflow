@@ -21,9 +21,14 @@ import {
 import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { REQUIREMENT_SUMMARY_ANCHORS } from "../../../src/contracts/vocabulary/requirement-sections.js";
+import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
+import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
-import { WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF } from "../../../src/kernel/layout.js";
+import {
+  requirementClaimStateRef,
+  WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF,
+} from "../../../src/kernel/layout.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import {
   FIXTURE_LANDING_MARKDOWN,
@@ -148,6 +153,16 @@ function packageInput(workspace: Workspace, overrides: Record<string, unknown> =
 
 const CONFIRMED_AT = "2026-09-04T10:00:00.000Z";
 const clock = () => parseUtcInstant("2026-09-04T10:05:00.000Z");
+
+/** 等到调用停在它的栅栏上；调用先结束就说明交错没有发生。 */
+async function untilBarrier(barrier: Promise<void>, command: Promise<unknown>, label: string) {
+  await Promise.race([
+    barrier,
+    command.then(() => {
+      throw new Error(`${label} finished without reaching its barrier.`);
+    }),
+  ]);
+}
 
 async function expectFailure(
   promise: Promise<unknown>,
@@ -787,6 +802,106 @@ test("同一份需求包的两次应用同时到达：账本记录锁让它们�
   // 账本里只有这一条记录，暂存目录没有留下东西。
   deepEqual(readdirSync(path.join(root, "Ledger", "transactions")), []);
   equal(readdirSync(path.join(root, "Ledger", "requirements")).length, 1);
+});
+
+// B20：上一个用例在负载下偶发 `io-failure/claim-state-read-source-changed`。这里把那次交错钉成确定的：
+// 先到的 apply 新建状态文件，停在"已链接、暂存还没删"（两个链接）；后到的 apply 找到记录、不取任何锁，
+// 它对状态文件的读在这一刻看路径（两个链接），赢者删暂存后才打开（一个链接）——读输给了一次原子提交。
+// 稳定读取从头重读一次，看到的是已提交的那一份：两次都成功，一次 published、一次 current。
+test("后到的 apply 读状态文件时输给先到者的原子新建：重读后两次都成功，一次 published、一次 current（B20）", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const root = workspace.root;
+  writeDrafts(workspace);
+  const request = {
+    root,
+    mode: "preview",
+    action: "publish",
+    package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
+  };
+  const ready = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
+  if (
+    ready.kind !== "WakeflowRequirementPublicationPreview" ||
+    ready.planDigest === null ||
+    typeof ready.requirementId !== "string"
+  )
+    throw new Error("Expected a ready preview.");
+  const claimRef = requirementClaimStateRef(ready.requirementId);
+  const claimPath = path.join(root, claimRef);
+
+  const winnerPaused = Promise.withResolvers<void>();
+  const loserInspected = Promise.withResolvers<void>();
+  const winnerUnlinked = Promise.withResolvers<void>();
+  let claimStage: string | null = null;
+  let windowOpen = false;
+  let captured = false;
+  const link = filesystemMutation.link;
+  const unlink = filesystemMutation.unlink;
+  const inspect = RootedDirectory.prototype.inspectExistingResource;
+  // 赢者的提交点：状态文件链接上之后有两个链接，记下它的暂存。
+  t.mock.method(filesystemMutation, "link", async (existing: string, target: string) => {
+    await link.call(filesystemMutation, existing, target);
+    if (target === claimPath && claimStage === null) claimStage = existing;
+  });
+  // 赢者删暂存之前停住，等输者看过路径再删。
+  t.mock.method(filesystemMutation, "unlink", async (target: string) => {
+    if (target === claimStage && !windowOpen) {
+      windowOpen = true;
+      winnerPaused.resolve();
+      await loserInspected.promise;
+      await unlink.call(filesystemMutation, target);
+      winnerUnlinked.resolve();
+      return;
+    }
+    await unlink.call(filesystemMutation, target);
+  });
+  // 输者对状态文件的第一次路径检查落在双链接窗口里，等赢者删完暂存再返回那份两个链接的快照。
+  t.mock.method(
+    RootedDirectory.prototype,
+    "inspectExistingResource",
+    async function (this: RootedDirectory, ...args: Parameters<typeof inspect>) {
+      const snapshot = await inspect.apply(this, args);
+      if (windowOpen && !captured && args[0] === claimRef) {
+        captured = true;
+        loserInspected.resolve();
+        await winnerUnlinked.promise;
+      }
+      return snapshot;
+    },
+  );
+
+  const apply = () =>
+    PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      { ...request, mode: "apply", planDigest: ready.planDigest },
+      { clock },
+    );
+  const winner = apply();
+  await untilBarrier(winnerPaused.promise, winner, "the first apply");
+  // 输者找到赢者已发布的记录，不取账本记录锁；它对看板的第一次访问就是那次不取锁的读。
+  const loser = apply();
+  const results = await Promise.all([winner, loser]);
+
+  equal(captured, true, "the second apply never read the claim state inside the two-link window");
+  const mutations = results.map((result) => {
+    if (result.kind !== "WakeflowRequirementPublicationMutation")
+      throw new Error("Expected a publication mutation.");
+    return result;
+  });
+  deepEqual(mutations.map((result) => result.disposition).sort(), ["current", "published"]);
+  equal(mutations[0]?.package.requirementId, ready.requirementId);
+  equal(mutations[1]?.package.requirementId, ready.requirementId);
+  equal(mutations[0]?.package.revision, 1);
+  equal(mutations[1]?.package.revision, 1);
+  equal(mutations[0]?.package.stateDigest, mutations[1]?.package.stateDigest);
+  deepEqual(readdirSync(path.join(root, "Ledger", "transactions")), []);
+  equal(readdirSync(path.join(root, "Ledger", "requirements")).length, 1);
+  // 看板目录里只有索引与这一份状态：两次新建没有留下暂存。
+  deepEqual(readdirSync(path.dirname(claimPath)).sort(), [
+    "index.md",
+    `${ready.requirementId}.json`,
+  ]);
 });
 
 test("看板索引被删之后认领：重建出来的索引是配置的语言，不是英文（L10）", {

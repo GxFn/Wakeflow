@@ -32,6 +32,11 @@ import { throwIfAborted } from "../node/abort-signal.js";
  *
  * 本层不解码文本、不解析 JSON、不判断所有者、权限位或硬链接策略，也不把成功读取
  * 解释为文件此后不可变或领域权威事实已经成立。
+ *
+ * 读的过程中节点变了报 `source-changed`；没有钉住节点的读（不带 `expectedNode`、也不是 `listed`）
+ * 这时从头重读，一共至多三次（B20）。Wakeflow 的写者只用两种提交：硬链接新建（目标先有两个链接，
+ * 删掉暂存后回到一个）与改名替换，所以不取写者锁的读者撞上一次提交时，路径下仍然始终是一份完整的
+ * 已提交版本，重读就读到它。钉住了节点的读问的是"还是不是那一个"，变了就是答案，不重读。
  */
 
 /** regular-file positioned read 的内部性能参数，不属于公共容量合同。 */
@@ -297,7 +302,38 @@ async function readExactFile(
   }
 }
 
+/**
+ * 没有钉住节点的读输给并发的原子提交时，从头读的总次数（B20）。一个写者的一次提交最多让已有的目标变
+ * 两次——新建只在删暂存时变一次（链接之前开始的读得到 `not-found`），替换是结算死写者留下的第二个
+ * 链接再加一次改名——所以第三次仍输就是有第二个写者在连续改写，照旧报 `source-changed`。不等待：
+ * 每次重读都开始在打败上一次的那个变化之后。
+ */
+const UNPINNED_READ_ATTEMPTS = 3;
+
 async function readStableFileVersion(
+  root: RootedDirectory,
+  resourcePath: PortableResourcePath,
+  options: StableFileReadOptions,
+  mode: StableFileReadMode,
+): Promise<Readonly<InternalStableFileReadResult>> {
+  const pinned = options.listed === true || options.expectedNode !== undefined;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await readStableFileVersionOnce(root, resourcePath, options, mode);
+    } catch (error: unknown) {
+      if (
+        pinned ||
+        attempt >= UNPINNED_READ_ATTEMPTS ||
+        !(error instanceof StableFileReadError) ||
+        error.reason !== "source-changed"
+      ) {
+        throw error;
+      }
+    }
+  }
+}
+
+async function readStableFileVersionOnce(
   root: RootedDirectory,
   resourcePath: PortableResourcePath,
   options: StableFileReadOptions,

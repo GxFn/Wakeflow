@@ -735,7 +735,6 @@ export interface RetireDemandRootOptions {
 const RETIRED_ROOT_NAME =
   /^\.retire-(demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const RETIRED_ROOT_SCAN_MAXIMUM_ENTRIES = 4096;
-const CURRENT_DIRECTORY_READ_ATTEMPTS = 3;
 
 /** `name` 是哪个 Demand 的退役根；不是退役根的名字返回 null。 */
 export function retiredDemandRootOwner(name: string): string | null {
@@ -756,27 +755,23 @@ export function restoreCandidateOwner(name: string): string | null {
 
 /**
  * 稳定读取 `current/` 的直属条目。这个目录里还有每次变更之后都重写的状态页、看板与日志目录、别的 pod 的
- * Demand 根，所以别的窗口正好在写时读取会以“读的时候变了”结束；那不是这个 Demand 的问题，重读几次，
- * 仍然读不稳就让调用方重试，不报成删根失败。
+ * Demand 根，所以别的窗口正好在写时读取会以“读的时候变了”结束；那不是这个 Demand 的问题。稳定目录读取
+ * 自己稍等后重读（B20），仍然读不稳就让调用方重试，不报成删根失败。
  */
 async function listCurrentDirectory(
   workspaceRoot: RootedDirectory,
   signal: AbortSignal | undefined,
 ): Promise<Awaited<ReturnType<typeof readStableResourceDirectory>>> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await readStableResourceDirectory(workspaceRoot, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, {
-        maximumEntries: RETIRED_ROOT_SCAN_MAXIMUM_ENTRIES,
-        ...signalOptions(signal),
-      });
-    } catch (error: unknown) {
-      const reason = reasonOf(error);
-      if (reason === "source-changed" && attempt < CURRENT_DIRECTORY_READ_ATTEMPTS) continue;
-      if (reason === "source-changed" || error instanceof OperationAbortedError) {
-        mapFoundationError(error, "demand-root-remove", "$demandRoot");
-      }
-      fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
+  try {
+    return await readStableResourceDirectory(workspaceRoot, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, {
+      maximumEntries: RETIRED_ROOT_SCAN_MAXIMUM_ENTRIES,
+      ...signalOptions(signal),
+    });
+  } catch (error: unknown) {
+    if (reasonOf(error) === "source-changed" || error instanceof OperationAbortedError) {
+      mapFoundationError(error, "demand-root-remove", "$demandRoot");
     }
+    fail("io-failure", "demand-root-remove", "$demandRoot", { cause: error });
   }
 }
 

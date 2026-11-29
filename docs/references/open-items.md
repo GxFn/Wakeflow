@@ -1003,7 +1003,7 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
   - 状态：未开始。要先定阻塞项记号的形状（哪些后缀是 Agent 按它行事的、哪些只是规则名），那是对外文本与技能指引的变化。
 - **L24** [低 / 待决] 还有几类公开原因是“标签加内层原因”，两处同类失败的码不一致（2026-11-28，计划第 10 节第 7、9 条）
   - 事实：锁的复合原因 `evidence-lock-<原因>`、`pod-lock-<原因>`、`claim-state-lock-<原因>`、`operation-scope-<原因>`；`observation-file-<原因>`（测试钉着具体记号）；55 处 `failIo` 的 `io-failure/<标签>-<原因>`。Demand 创建事务的失败是 `precondition-failed/transaction`，证据把同类失败报成 `unexpected`。
-  - 状态：未开始；各是一条单独的规则。
+  - 状态：已裁定，这一版做（2026-11-29，[计划](../reviews/2026-11-27-1.4.5-layering-plan.md)第 17 节末的逐项裁定）：公开原因是出口的标签，内层原因只在 `causeReason`；只有重试能赢的争用是并发冲突，环境与 I/O 的失败是 `io-failure`，Wakeflow 自己的错是 `unexpected`。排在批 2、批 6 与 B21 之后。
 - **L25** [低 / 债务] 公开结果的 Schema 里声明着两个没有任何类携带的细节字段（2026-11-28，§13.308 收尾的清点）
   - 事实：`claimAuthority`、`eventAuthority` 在 `LEGACY_DETAIL_FIELDS`、`WakeflowPublicMcpErrorDetails` 以及两个工具结果 Schema 的 `refusal` 定义里，源码里没有类带这两个字段。`operationId`、`bindingAuthority`、`publicationAuthority` 各只有一个类携带，而且它们的出口都自己翻译，这张表对它们只是没被翻译就逃出来时的兜底。
   - 状态：未开始。删它们会改两个工具的结果 Schema，放进主题 C“一个工具一次登记”那一批。

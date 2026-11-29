@@ -95,7 +95,7 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
   "lifecycle-state-undecided":
     "the workspace state of this Demand does not say how its interrupted complete, cancel or continue ends (`details` names the Demand root, the latest archive, the package claim and the journal as observed), so Wakeflow changed nothing. This only follows a change made outside Wakeflow: stop work on this Demand and tell the user those facts; do not retry, and never edit Wakeflow's files.",
   "pod-lifecycle-residue":
-    "the lifecycle directory holds a step journal of a Demand this workspace has neither an active root nor an archive of (`details.demandId`), or an entry that is not a journal; it reserves every pod. Preview `reconcile`: its `WakeflowLifecycleJournalResiduePlan` lists it - show the user the plan and apply it once they confirm.",
+    "the lifecycle directory holds a step journal of a Demand this workspace has neither an active root nor an archive of (`details.demandId`), or an entry that is not a journal; it reserves every pod. Preview `reconcile`: its `WakeflowLifecycleJournalResiduePlan` lists it - show the user the plan and apply it once they confirm. If the plan only counts the entry as `kept` (a directory, a link, or a stage file whose writer may still be running), or no such plan appears, Wakeflow does not remove it: tell the user.",
   "append-candidates-pending":
     "an event append on this Demand was cut short. Preview and apply `reconcile`, then repeat the call - it may then name a second step.",
   "evidence-publication-pending":

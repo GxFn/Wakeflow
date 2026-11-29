@@ -19,7 +19,10 @@ import {
   WakeflowFreshConfigSelectionError,
 } from "../../configuration/wakeflow-fresh-config-selection.js";
 import type { WakeflowMaintenancePublicRequestV1 } from "../../contracts/generated/entrypoints/wakeflow-maintenance-public-request.generated.js";
-import { parseWakeflowDurableIdOfKind } from "../../contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKindOrNull,
+  type WakeflowDurableId,
+} from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowErrorCode } from "../../contracts/vocabulary/wakeflow-error-code.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
@@ -51,6 +54,13 @@ import {
   DemandOperationAuthorityContextError,
   openDemandOperationRoot,
 } from "../../governance/demand/demand-operation-authority-context.js";
+import {
+  type DemandLifecycleJournalResidue,
+  DemandLifecycleJournalResidueError,
+  type DemandLifecycleJournalResidueRetirement,
+  inspectDemandLifecycleJournalResidue,
+  retireDemandLifecycleJournalResidue,
+} from "../../governance/demand/demand-lifecycle-journal-residue.js";
 import {
   applyDemandRuntimeRecovery,
   type DemandRuntimeRecoveryPlan,
@@ -244,6 +254,25 @@ interface HookStageResiduePlan {
 }
 
 /**
+ * 生命周期日志目录里不属于任何 Demand 的残留的退役计划（B21，裁定 R7）：名下 Demand 在这里既没有根也没有
+ * 归档的日志，与目录里外来的条目。它们占着每一个 pod（`pod-lifecycle-residue`），没有哪个 recover 会碰它们。
+ * 视图列出 apply 会删除其日志的 Demand 与外来文件数，另数出 Wakeflow 不删的条目；由用户确认。
+ */
+interface LifecycleJournalResiduePlan {
+  readonly kind: "lifecycle-journal-residue";
+  readonly residue: Readonly<DemandLifecycleJournalResidue>;
+  readonly view: Readonly<{
+    readonly kind: "WakeflowLifecycleJournalResiduePlan";
+    readonly schemaVersion: 1;
+    readonly demandIds: readonly string[];
+    /** apply 删除的外来普通文件数（只数不列，名字不回显）。 */
+    readonly foreignEntries: number;
+    /** 不由 Wakeflow 删除的条目数：目录、链接与写者可能还在的暂存。 */
+    readonly kept: number;
+  }>;
+}
+
+/**
  * 没有操作可恢复的维护残留的退役计划（open-items B9）：进程死在 intent 的暂存写好、还没有链接到目标的那
  * 一刻，事务目录里留下孤儿暂存，协议是 recovery-required 却没有 operation ID 可交给 recover。
  */
@@ -261,6 +290,7 @@ type SlicePlan =
   | Readonly<MaterializationPlan>
   | Readonly<PrivateModeConvergencePlan>
   | Readonly<RuntimeRecoveryPlan>
+  | Readonly<LifecycleJournalResiduePlan>
   | Readonly<HookStageResiduePlan>
   | Readonly<GateResiduePlan>;
 
@@ -298,6 +328,16 @@ type SliceOutcome =
         retired: number;
         skipped: number;
       }>[];
+    }>
+  | Readonly<{
+      status: "completed";
+      operationId: null;
+      planDigest: Sha256Digest;
+      stepReceipts: readonly Readonly<
+        {
+          kind: "WakeflowLifecycleJournalResidueReceipt";
+        } & DemandLifecycleJournalResidueRetirement
+      >[];
     }>
   | Readonly<{
       status: "completed";
@@ -891,10 +931,79 @@ async function planRuntimeRecovery(context: SliceContext): Promise<MaintenancePl
   }
 }
 
+/**
+ * reconcile 列出生命周期日志目录里不属于任何 Demand 的残留（B21，裁定 R7）：名下 Demand 既没有根也没有归档
+ * 的日志（与活动 Demand 守卫、status 与 verify 同一组），与外来的条目。有根或有归档的 Demand 的日志不在这里
+ * ——它们由那个 Demand 的 recover 收场；写者的暂存也不在。preview 零写；apply 由用户确认。
+ */
+async function planLifecycleJournalResidue(context: SliceContext): Promise<MaintenancePlan | null> {
+  if (!(await hasRecoveryConfig(context))) return null;
+  const residue = await inspectDemandLifecycleJournalResidue(context.root, context.options);
+  if (residue === null) return null;
+  return Object.freeze({
+    status: "ready",
+    blockers: Object.freeze([]),
+    digest: residue.digest,
+    facts: null,
+    plan: Object.freeze({
+      kind: "lifecycle-journal-residue" as const,
+      residue,
+      view: Object.freeze({
+        kind: "WakeflowLifecycleJournalResiduePlan" as const,
+        schemaVersion: 1 as const,
+        demandIds: residue.demandIds,
+        foreignEntries: residue.foreignEntries,
+        kept: residue.kept,
+      }),
+    }),
+  });
+}
+
+function mapLifecycleJournalResidueError(error: unknown): never {
+  if (error instanceof DemandLifecycleJournalResidueError) {
+    if (error.reason === "changed") {
+      fail("precondition-failed", "plan-stale", "$request.planDigest", { cause: error });
+    }
+    fail("io-failure", "lifecycle-journal-retire", "$request.root", { cause: error });
+  }
+  throw error;
+}
+
+/**
+ * 退役在独占的操作作用域里进行（与已知 Demand 候选的结算相同：删除期间没有命令读写 Demand），治理层再在
+ * pod 变更锁里重新观察、比对摘要，按列出时的节点删除。
+ */
+async function retireLifecycleJournalResidue(
+  context: SliceContext,
+  plan: Readonly<LifecycleJournalResiduePlan>,
+): Promise<SliceOutcome> {
+  let retirement: Readonly<DemandLifecycleJournalResidueRetirement>;
+  try {
+    retirement = await withWorkspaceOperationScope(
+      context.root,
+      "exclusive",
+      () => retireDemandLifecycleJournalResidue(context.root, plan.residue, context.options),
+      context.options,
+    );
+  } catch (error: unknown) {
+    mapLifecycleJournalResidueError(error);
+  }
+  return Object.freeze({
+    status: "completed" as const,
+    operationId: null,
+    planDigest: plan.residue.digest,
+    stepReceipts: Object.freeze([
+      Object.freeze({
+        kind: "WakeflowLifecycleJournalResidueReceipt" as const,
+        retired: retirement.retired,
+        skipped: retirement.skipped,
+      }),
+    ]),
+  });
+}
+
 // ---- 退出路径（ADR-0024）------------------------------------------------------------------------
 
-const DEMAND_DIRECTORY_PATTERN =
-  /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const DEMAND_DIRECTORY_MAXIMUM_ENTRIES = 4096;
 
 async function resourceExists(
@@ -983,10 +1092,13 @@ function occupancyPodBlockers(
     .map((pod) => `${prefix}-pod-open:${pod.podId}`);
 }
 
-/** 活动目录里的 Demand 目录名；目录不在即没有 Demand；读不出为 "unavailable"。 */
-async function activeDemandDirectoryNames(
+/**
+ * 活动目录里的 Demand 目录，按标识排序；目录不在即没有 Demand；读不出为 "unavailable"。目录名没有 Schema
+ * 证明：标识在这里解析一次（与持久标识同一条词法），不是 Demand 标识的名字不算。
+ */
+async function activeDemandDirectoryIds(
   context: SliceContext,
-): Promise<readonly string[] | "unavailable"> {
+): Promise<readonly WakeflowDurableId<"demand">[] | "unavailable"> {
   try {
     const listing = await readStableResourceDirectoryOrNull(
       context.root,
@@ -998,10 +1110,11 @@ async function activeDemandDirectoryNames(
     );
     if (listing === null) return Object.freeze([]);
     return listing.entries
-      .filter(
-        (entry) => entry.node.kind === "directory" && DEMAND_DIRECTORY_PATTERN.test(entry.name),
-      )
-      .map((entry) => entry.name)
+      .flatMap((entry) => {
+        if (entry.node.kind !== "directory") return [];
+        const demandId = parseWakeflowDurableIdOfKindOrNull(entry.name, "demand");
+        return demandId === null ? [] : [demandId];
+      })
       .sort();
   } catch (error: unknown) {
     if (error instanceof StableDirectoryReadError) return "unavailable";
@@ -1016,7 +1129,7 @@ async function activeDemandDirectoryNames(
 async function demandOccupies(
   context: SliceContext,
   store: LedgerAuthorityStore,
-  demandId: ReturnType<typeof parseWakeflowDurableIdOfKind<"demand">>,
+  demandId: WakeflowDurableId<"demand">,
   repositoryId: string | null,
 ): Promise<boolean> {
   let demandRoot: RootedDirectory | null = null;
@@ -1046,9 +1159,9 @@ async function occupancyDemandBlockers(
   repositoryId: string | null,
   prefix: OccupancyBlockerPrefix,
 ): Promise<readonly string[]> {
-  const names = await activeDemandDirectoryNames(context);
-  if (names === "unavailable") return Object.freeze([`${prefix}-demands-unavailable`]);
-  if (names.length === 0) return Object.freeze([]);
+  const demandIds = await activeDemandDirectoryIds(context);
+  if (demandIds === "unavailable") return Object.freeze([`${prefix}-demands-unavailable`]);
+  if (demandIds.length === 0) return Object.freeze([]);
   let ledgerRoot: RootedDirectory;
   try {
     ledgerRoot = await RootedDirectory.open(snapshot.ledgerRoot, "$ledgerRoot", {
@@ -1061,8 +1174,7 @@ async function occupancyDemandBlockers(
   try {
     const store = new LedgerAuthorityStore(ledgerRoot);
     const blockers: string[] = [];
-    for (const name of names) {
-      const demandId = parseWakeflowDurableIdOfKind(name, "demand");
+    for (const demandId of demandIds) {
       if (await demandOccupies(context, store, demandId, repositoryId)) {
         blockers.push(`${prefix}-demand-active:${demandId}`);
       }
@@ -1207,12 +1319,13 @@ async function deriveEnvironmentBlockers(
 
 /**
  * reconcile 在静态物化之前的恢复计划，一次只出一份、按这个顺序：维护门自己的残留（它挡着后面所有预览）、
- * 已知 Demand 的候选残留、hook 目录的暂存残留。都没有就是平常的布局维护。
+ * 已知 Demand 的候选残留、生命周期日志目录里无主的残留、hook 目录的暂存残留。都没有就是平常的布局维护。
  */
 async function planReconcileRecovery(context: SliceContext): Promise<MaintenancePlan | null> {
   return (
     (await planGateResidue(context)) ??
     (await planRuntimeRecovery(context)) ??
+    (await planLifecycleJournalResidue(context)) ??
     (await planHookStageResidue(context))
   );
 }
@@ -1441,6 +1554,8 @@ function assembleResult(
 async function applyMaintenance(context: SliceContext, plan: SlicePlan): Promise<SliceOutcome> {
   if (plan.kind === "private-mode-convergence") return convergePrivateModes(context, plan);
   if (plan.kind === "gate-residue") return retireGateResidue(context, plan);
+  if (plan.kind === "lifecycle-journal-residue")
+    return retireLifecycleJournalResidue(context, plan);
   if (plan.kind === "hook-stage-residue") {
     const retired = await retireHostHookStageResidue(context.root, plan.entries, context.options);
     return Object.freeze({

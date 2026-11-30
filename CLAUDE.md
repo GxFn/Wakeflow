@@ -100,6 +100,13 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
 - `assets/release/version.json` is the only version input. The two plugin
   `package.json` files, the two plugin manifests and the Claude marketplace
   entry must agree with it.
+- The runtime Node range is declared three times and must be identical: root
+  `package.json`, `tooling/artifacts/plugin-metadata.ts` and
+  `src/contracts/vocabulary/wakeflow-runtime-engines.ts` (the artifact tests
+  compare them). Changing it means `helpers:build`,
+  `npm install --package-lock-only` for the root entry of both lockfiles, and
+  an artifact rebuild; the launcher guard has one term per part and a test
+  that runs the built launchers on both sides of each.
 - Treat plugin cache directories as installed outputs, never as source. Modify
   this checkout first and refresh a cache only from a validated plugin artifact
   when the user asks for it.
@@ -109,9 +116,12 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
   never enters the artifacts, owns no Demand state, and its lab, live and
   capture receipts under `.build/` carry local paths and stay uncommitted.
 - `.github/workflows/verify.yml` runs the same `wf verify gate|artifact`
-  profiles on macOS only - the one supported platform (ADR-0021) - and
-  uploads only the bounded `ci export` report. A green local gate is not a
-  remote run; say which one ran.
+  profiles on macOS only - the one supported platform (ADR-0021) - on pull
+  requests and on pushes to `main` and `dev/**`, on the Node that `.nvmrc`
+  pins, plus one `gate` leg on the floor of the Node 24 part of the runtime
+  range for as long as 24 is accepted (a test ties that literal to the
+  range), and uploads only the bounded `ci export` report. A green local gate
+  is not a remote run; say which one ran.
 - `wakeflow-architecture-atlas/` is a separate read-only map subproject with
   its own `npm run check` in that directory; `maps/` is its canon. It is not
   part of the root gate and must not be cited as runtime authority.
@@ -209,13 +219,22 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
   load-sensitive tests still share the machine. The receipt belongs to that
   commit and is copied to `.build/sandbox-gate/<commit>/`; a failing run keeps
   its checkout for inspection.
+- `.nvmrc` is the one place the development Node version is written, and
+  `packageManager` the one place for npm (the npm that Node bundles; move
+  them together). `wf verify gate` and `gate:sandbox` refuse to start on
+  another Node; `WAKEFLOW_ALLOW_UNPINNED_NODE=1` allows a deliberate run, and
+  the gate-log then names the Node the receipt was produced on. Tier 0 only
+  reports the difference.
 - `npm run wf -- handoff` runs the read-only handoff checklist (whitespace,
   private content, `build:check`, version-bytes, docs pointers, test
-  durations, instructions parity, Git state, and the remote gate's latest
-  result for the current branch); run it before reporting completion and fix
-  what it names. A red remote gate fails it: read that run before pushing
-  anything else. When `gh` cannot read the result the item says "not checked"
-  and does not block.
+  durations, instructions parity, Git state, the remote gate's latest result
+  for the current branch, the running Node against `.nvmrc`, and
+  `npm audit`); run it before reporting completion and fix what it names. A
+  red remote gate fails it: read that run before pushing anything else. So
+  does a Node other than the pinned one, and an advisory in a dependency that
+  ships in the artifacts; advisories only in development dependencies are
+  listed for review. When `gh` or the registry cannot be read the item says
+  "not checked" and does not block.
 - `npm test` is the gate: typecheck, architecture rules, lint and format
   checks (Biome), unused-code checks (knip, default and production modes), the
   TypeScript tests including the end-to-end scenario chain (31 scenarios on
@@ -254,8 +273,8 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
   expects `main`, a clean tree, the matching tag at `HEAD`, local
   `origin/main` at the same commit, a green remote gate for that commit (read
   through `gh`; unreadable is a failure), release-eligible artifact manifests
-  and a Node 24 runtime; do not weaken it to make an incomplete release appear
-  valid. A `v*` tag push runs the same check remotely (`verify.yml`, job
+  and a Node inside the supported runtime range; do not weaken it to make an
+  incomplete release appear valid. A `v*` tag push runs the same check remotely (`verify.yml`, job
   `release`).
 - `tooling/git-hooks/pre-push` is an optional guard: it runs the handoff
   checklist before a push to `main` or of a `v*` tag and refuses on a failure.

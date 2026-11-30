@@ -56,7 +56,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
     "ajv": "8.20.0",
-    "canonicalize": "4.0.0",
+    "canonicalize": "5.1.0",
     "jsonc-parser": "3.3.1",
     "p-limit": "7.3.1"
   }

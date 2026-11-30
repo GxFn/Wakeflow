@@ -13,7 +13,7 @@ import type { Stats } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { initSync, parse } from "es-module-lexer";
+import { parse } from "es-module-lexer/minimal";
 
 import {
   collectVendoredFiles,
@@ -401,7 +401,6 @@ function compiledModuleClosure(
   compiledRoot: string,
   entrypoints: readonly string[],
 ): Readonly<CompiledClosure> {
-  initSync();
   const pending = [...entrypoints];
   const visited = new Set<string>();
   const externalPackages = new Set<string>();
@@ -423,6 +422,7 @@ function compiledModuleClosure(
     const source = readBoundedRegularFile(absolute).toString("utf8");
     visited.add(relative);
 
+    // es-module-lexer 3 的 minimal 构建保留 v2 形状的记录（n、d）；Node 里第一次 `parse` 同步编译 Wasm。
     const [imports] = parse(source, relative);
     for (const imported of imports) {
       if (imported.d === -2) continue;

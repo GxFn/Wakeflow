@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import nodePath from "node:path";
 import { parseSync } from "@swc/core";
@@ -9,8 +9,10 @@ import { parseSync } from "@swc/core";
  *
  * TypeScript 7.0 尚未公开编译器 API，因此 `dependency-cruiser` 显式使用 SWC 解析器。
  * 本入口不仅检查规则违例，还要求实际扫描到非零 TypeScript 模块和依赖，防止缺少
- * 兼容解析器时把“0 个模块”误报为成功。SWC 解析器不给导入标 `type-only`，规则里的
- * `dependencyTypesNot: ["type-only"]` 由本入口落实（`typeOnlyEdge`）。
+ * 兼容解析器时把“0 个模块”误报为成功。只禁运行时依赖的规则（`RUNTIME_ONLY_RULES`）对只引类型的边的
+ * 放行由本入口落实（`typeOnlyEdge`），不交给 dependency-cruiser 的 `dependencyTypesNot: ["type-only"]`：
+ * 18.3.0 起它给 SWC 解析出的导入标 `type-only` 时把 `import { type A }` 也算进去，而
+ * `verbatimModuleSyntax` 下那种写法编译后留下一条运行时的 `import {} from`。
  */
 
 interface DependencyCruiseSummary {
@@ -209,20 +211,42 @@ function layerMapCoverage(repositoryRoot: string): number {
   return slices;
 }
 
-/** 配置里声明 `dependencyTypesNot: ["type-only"]` 的规则名：只禁运行时依赖。 */
+/**
+ * 只禁运行时依赖的规则：它们报出的边若只由 `import type` / `export type` 构成，就不算违例（`typeOnlyEdge`）。
+ *
+ * 表在这里而不在 `.dependency-cruiser.cjs` 的规则上：dependency-cruiser 的配置 Schema 不收额外的键，而它自己的
+ * `dependencyTypesNot: ["type-only"]` 会先按它的定义把边滤掉（`import { type A }` 也算只引类型），本入口就
+ * 看不到那些边了。表与配置一一核对：表里的名字在配置里必须有同名规则，配置里不得再出现 `type-only` 的排除。
+ */
+const RUNTIME_ONLY_RULES: ReadonlySet<string> = new Set([
+  "capabilities-use-application-tool-shells",
+  "no-runtime-dev-dependency",
+  "registration-lives-in-tool-file",
+]);
+
+/** 核对 `RUNTIME_ONLY_RULES` 与配置：没有过期的名字，配置里没有交给 dependency-cruiser 的 `type-only` 排除。 */
 function runtimeOnlyRuleNames(repositoryRoot: string): ReadonlySet<string> {
   const require = createRequire(import.meta.url);
   const config: unknown = require(nodePath.join(repositoryRoot, ".dependency-cruiser.cjs"));
   if (!isRecord(config) || !Array.isArray(config.forbidden)) {
     fail(".dependency-cruiser.cjs has no forbidden rules");
   }
-  const names = new Set<string>();
+  const declared = new Set<string>();
+  const delegated: string[] = [];
   for (const rule of config.forbidden) {
-    if (!isRecord(rule) || typeof rule.name !== "string" || !isRecord(rule.to)) continue;
-    const excluded = rule.to.dependencyTypesNot;
-    if (Array.isArray(excluded) && excluded.includes("type-only")) names.add(rule.name);
+    if (!isRecord(rule) || typeof rule.name !== "string") continue;
+    declared.add(rule.name);
+    const excluded = isRecord(rule.to) ? rule.to.dependencyTypesNot : undefined;
+    if (Array.isArray(excluded) && excluded.includes("type-only")) delegated.push(rule.name);
   }
-  return names;
+  if (delegated.length > 0) {
+    fail(
+      `rules leave the type-only exemption to dependency-cruiser; list them in RUNTIME_ONLY_RULES instead: ${delegated.sort().join(", ")}`,
+    );
+  }
+  const stale = [...RUNTIME_ONLY_RULES].filter((name) => !declared.has(name)).sort();
+  if (stale.length > 0) fail(`stale runtime-only rule names: ${stale.join(", ")}`);
+  return RUNTIME_ONLY_RULES;
 }
 
 /** 源模块里引入 `specifiers` 的每一处：静态导入与再导出带着是否 `type` 声明，`import()` 与 `require()` 总是运行时。 */
@@ -327,8 +351,11 @@ function run(): void {
     "node_modules",
     "dependency-cruiser",
     "bin",
-    "dependency-cruise.mjs",
+    "dependency-cruiser.mjs",
   );
+  // 18.3.0 把入口文件从 `dependency-cruise.mjs` 改名为 `dependency-cruiser.mjs`。入口不在时在这里说明，
+  // 否则 Node 的 MODULE_NOT_FOUND 会变成下面那句“没有返回 JSON”。
+  if (!existsSync(cli)) fail("the dependency-cruiser CLI entry is missing from node_modules");
   const result = spawnSync(
     process.execPath,
     [

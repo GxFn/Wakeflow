@@ -7,9 +7,12 @@
  * 内部再按层级表排序。共用的代码放在它的依赖允许的最低一层：内核只放机制与各层都读的数据表，
  * 领域代码放进拥有那个概念的最低切片。切片之间、宿主之间互不引用；tests 与 tooling 不进入运行时。
  *
- * SWC 解析器不区分只引类型的导入（`import type`），所以 `dependencyTypesNot: ["type-only"]` 由
- * `tooling/architecture/check-dependencies.ts` 落实：这类规则报出的边，若源模块指向目标的每条静态导入与再导出
- * 都是 `import type` / `export type`，就不算违例（`verbatimModuleSyntax` 下只有它们在编译后消失）。
+ * 只禁运行时依赖的规则不在这里写 `dependencyTypesNot: ["type-only"]`，而是登记在
+ * `tooling/architecture/check-dependencies.ts` 的 `RUNTIME_ONLY_RULES`：这类规则报出的边，若源模块指向目标的
+ * 每条静态导入与再导出都是 `import type` / `export type`，就不算违例（`verbatimModuleSyntax` 下只有它们在
+ * 编译后消失）。dependency-cruiser 18.3.0 起自己也给 SWC 解析出的导入标 `type-only`，但它把
+ * `import { type A }` 也算进去，而那种写法编译后留下一条 `import {} from`；所以放行的判断留在入口里，
+ * 这里的规则只按路径与依赖种类报边。入口拒绝在本文件里出现的 `dependencyTypesNot: ["type-only"]`。
  */
 
 const { LAYER_IMPORTS, SLICE_LEVELS } = require("./tooling/architecture/layer-map.cjs");
@@ -92,11 +95,8 @@ module.exports = {
       severity: "error",
       comment: "生产运行时只能依赖 dependencies；类型依赖不进入制品。",
       from: { path: "^src/" },
-      to: {
-        dependencyTypes: ["npm-dev"],
-        dependencyTypesNot: ["type-only"],
-        pathNot: "^node_modules/@types/",
-      },
+      // 只禁运行时依赖（RUNTIME_ONLY_RULES）。
+      to: { dependencyTypes: ["npm-dev"], pathNot: "^node_modules/@types/" },
     },
     {
       name: "runtime-does-not-import-development-code",
@@ -139,10 +139,8 @@ module.exports = {
       comment:
         "能力切片只经 application/command 的工厂到达命令外壳与发布事务；外壳与事务的类型（执行选项、发布计划）可以引用。",
       from: { path: "^src/capabilities/" },
-      to: {
-        path: "^src/kernel/(?:command-shell|publication-transaction)\\.ts$",
-        dependencyTypesNot: ["type-only"],
-      },
+      // 只禁运行时依赖（RUNTIME_ONLY_RULES）。
+      to: { path: "^src/kernel/(?:command-shell|publication-transaction)\\.ts$" },
     },
     {
       name: "registration-lives-in-tool-file",
@@ -150,7 +148,8 @@ module.exports = {
       comment:
         "只有切片的 tool.ts 调用 application/command 的工厂；规格所在的模块只引用工厂的类型（ADR-0013 决定 B 的切片解剖）。",
       from: { path: "^src/capabilities/[^/]+/(?!tool\\.ts$)[^/]+$" },
-      to: { path: "^src/application/command/", dependencyTypesNot: ["type-only"] },
+      // 只禁运行时依赖（RUNTIME_ONLY_RULES）。
+      to: { path: "^src/application/command/" },
     },
     {
       name: "entrypoints-take-tools-from-tool-files",

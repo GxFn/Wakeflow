@@ -1,3 +1,9 @@
+/**
+ * 第 0 级纯逻辑测试：RFC 8785 规范化适配层。钉住规范字节（RFC 示例、UTF-16 键序、既有黄金摘要，以及
+ * 难例：2^53 以外的整数、次正规数、指数记法两个切换点的两侧、空键、整数样式的键、深度上限），并核对
+ * 输入错误到 `CanonicalJsonError` 的映射。期望值都是字面量字节，不依赖 `canonicalize` 的任何版本：
+ * 升级依赖或换实现之后这些字节必须原样（1.4.6 批 2 的字节证明把 4.0.0 换成了 5.1.0）。
+ */
 import { equal } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -8,6 +14,7 @@ import {
   canonicalizeJson,
   encodeCanonicalJson,
 } from "../../../src/foundation/data/canonical-json.js";
+import { JSON_VALUE_MAXIMUM_DEPTH } from "../../../src/foundation/data/json-value.js";
 
 function expectCanonicalJsonError(
   action: () => unknown,
@@ -77,6 +84,65 @@ test("existing Wakeflow golden canonical bytes and digest stay unchanged", () =>
   equal(canonicalizeJson(value), expected);
   equal(Buffer.from(bytes).toString("utf8"), expected);
   equal(createHash("sha256").update(bytes).digest("hex"), expectedDigest);
+});
+
+test("hard-case numbers keep their canonical bytes", () => {
+  // 2^53 以外的整数、最小与最大的次正规数、1e21 切换点的两侧、1e-6 切换点的两侧。
+  const cases: readonly (readonly [number, string])[] = [
+    [2 ** 53 + 2, "9007199254740994"],
+    [-(2 ** 53) - 2, "-9007199254740994"],
+    [2 ** 68, "295147905179352830000"],
+    [Number.MIN_VALUE, "5e-324"],
+    [2.225073858507201e-308, "2.225073858507201e-308"],
+    [1e21 - 2 ** 17, "999999999999999900000"],
+    [1e21, "1e+21"],
+    [1e-6, "0.000001"],
+    [9.999999999999997e-7, "9.999999999999997e-7"],
+    [1e-7, "1e-7"],
+  ];
+  for (const [value, expected] of cases) equal(canonicalizeJson(value), expected);
+
+  equal(
+    canonicalizeJson(cases.map(([value]) => value)),
+    "[9007199254740994,-9007199254740994,295147905179352830000,5e-324,2.225073858507201e-308,999999999999999900000,1e+21,0.000001,9.999999999999997e-7,1e-7]",
+  );
+});
+
+test("empty and integer-like property names sort by UTF-16 code units, not by value", () => {
+  const value = Object.fromEntries([
+    ["2", "two"],
+    ["a", []],
+    ["10", "ten"],
+    ["", { "": null }],
+    ["1", {}],
+  ]);
+
+  equal(canonicalizeJson(value), '{"":{"":null},"1":{},"10":"ten","2":"two","a":[]}');
+});
+
+test("the deepest admitted nesting keeps its canonical bytes and one level more is refused", () => {
+  // 每一层容器在嵌套成员的前后都有兄弟成员：序列化器回到外层之后要接着写后面的成员。
+  let nested: unknown = "leaf";
+  let expected = '"leaf"';
+  for (let depth = 0; depth < JSON_VALUE_MAXIMUM_DEPTH; depth += 1) {
+    if (depth % 2 === 0) {
+      nested = [0, nested, 1];
+      expected = `[0,${expected},1]`;
+    } else {
+      nested = { z: 1, m: nested, a: 0 };
+      expected = `{"a":0,"m":${expected},"z":1}`;
+    }
+  }
+  const bytes = encodeCanonicalJson(nested);
+
+  equal(JSON_VALUE_MAXIMUM_DEPTH, 128);
+  equal(canonicalizeJson(nested), expected);
+  equal(bytes.byteLength, 1542);
+  equal(
+    createHash("sha256").update(bytes).digest("hex"),
+    "e395e7ae826ae84a11fe98249f30614ee8fd2be3e7443e8e55a9aa623da885d1",
+  );
+  expectCanonicalJsonError(() => canonicalizeJson([nested]), "maximum-depth");
 });
 
 test("UTF-8 encoding returns independent byte arrays and preserves Unicode", () => {

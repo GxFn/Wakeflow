@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { initSync, parse } from "es-module-lexer";
+import { parse } from "es-module-lexer/minimal";
 import { isMainModule } from "../main-module.js";
 
 /**
@@ -176,6 +176,8 @@ function stripExports(file: string, text: string, exportCount: number, entry: bo
 }
 
 function parseSourceModule(file: string, source: string, entry: boolean): SourceModule {
+  // es-module-lexer 3 的 minimal 构建保留 v2 形状的记录（n、d、ss、se）；Node 里第一次 `parse` 同步编译
+  // Wasm，不需要先 `init`。
   let parsed: ReturnType<typeof parse>;
   try {
     parsed = parse(source, file);
@@ -283,7 +285,6 @@ export function assembleHelperAsset(
   read: HelperAssetSourceReader,
   entry: string,
 ): Readonly<AssembledHelperAsset> {
-  initSync();
   const modules = new Map<string, SourceModule>();
   const order: SourceModule[] = [];
   const visiting = new Set<string>();

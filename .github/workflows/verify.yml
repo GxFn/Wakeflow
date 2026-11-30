@@ -36,10 +36,10 @@ jobs:
         # "pinned" is the development version, read from .nvmrc.
         node: [pinned]
         include:
-          # The runtime floor: the lower bound of engines.node (a test ties this literal to it).
-          # The pin has been ahead of the floor since 1.4.6, so the gate also runs where an
-          # installed plugin may run - gate profile only, with the explicit switch, because
-          # this leg is not on the pinned version.
+          # The runtime floor: the lower bound of the lowest part of engines.node, the 24 part
+          # (a test ties this literal to it). The pin is on 26 since 1.4.6 and 24 stays accepted
+          # for one more version, so the gate also runs on that floor - gate profile only, with
+          # the explicit switch, because this leg is not on the pinned version.
           - os: macos-15
             profile: gate
             node: "24.19.0"

@@ -9,6 +9,11 @@ import {
   inspectDevelopmentEnvironment,
 } from "../../../tooling/diagnostics/doctor.js";
 
+/**
+ * 第 4 级（tooling）：`wf doctor env|artifact` 的只读诊断——当前 CLI 环境对照根 package.json 声明的 Node
+ * 范围（一段或几段），以及候选制品与已安装副本、导入的运行时报告之间的比对。
+ */
+
 function fixture(t: TestContext) {
   const root = mkdtempSync(path.join(os.tmpdir(), "wakeflow-doctor-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -129,4 +134,14 @@ test("environment diagnosis identifies unsupported engine declarations and remai
   deepEqual(snapshot(root), before);
   writeFileSync(path.join(root, "package.json"), JSON.stringify({ engines: { node: "*" } }));
   equal(inspectDevelopmentEnvironment(root).checks[0]?.status, "unavailable");
+  // 范围可以是几段：落在任何一段里就通过，一段都不在就是不匹配，有一段写法不认识就不判断。
+  const major = Number(process.versions.node.split(".")[0]);
+  const declare = (node: string) =>
+    writeFileSync(path.join(root, "package.json"), JSON.stringify({ engines: { node } }));
+  declare(`>=999.0.0 <1000 || >=${major}.0.0 <${major + 1}`);
+  equal(inspectDevelopmentEnvironment(root).checks[0]?.status, "passed");
+  declare(`>=${major + 1}.0.0 <${major + 2} || >=999.0.0 <1000`);
+  equal(inspectDevelopmentEnvironment(root).checks[0]?.reason, "node-engine-mismatch");
+  declare(`>=${major}.0.0 <${major + 1} || ^999`);
+  equal(inspectDevelopmentEnvironment(root).checks[0]?.reason, "unsupported-engine-declaration");
 });

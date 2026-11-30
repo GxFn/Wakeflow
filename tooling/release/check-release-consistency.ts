@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
-  parsePluginNodeEngineBounds,
+  nodeVersionInEngineBounds,
   PLUGIN_ENGINES_NODE,
   PLUGIN_NAME,
   isReleaseSeries,
@@ -199,7 +199,6 @@ function collectVersionSources(
 }
 
 function checkEngines(repositoryRoot: string, committedRoot: string, nodeVersion: string): void {
-  const bounds = parsePluginNodeEngineBounds(PLUGIN_ENGINES_NODE);
   const relativeCommitted = path.relative(repositoryRoot, committedRoot).split(path.sep).join("/");
   for (const relative of [
     "package.json",
@@ -214,18 +213,10 @@ function checkEngines(repositoryRoot: string, committedRoot: string, nodeVersion
       );
     }
   }
-  const running = /^(\d+)\.(\d+)\.(\d+)/u.exec(nodeVersion);
-  if (running === null) fail("wakeflow-release-node", "the running Node version is unreadable");
-  const major = Number.parseInt(running[1] ?? "", 10);
-  const minor = Number.parseInt(running[2] ?? "", 10);
-  const patch = Number.parseInt(running[3] ?? "", 10);
-  const [minimumMajor, minimumMinor, minimumPatch] = bounds.minimum;
-  const exclusiveMajor = bounds.exclusiveMajor;
-  const atLeastMinimum =
-    major > minimumMajor ||
-    (major === minimumMajor &&
-      (minor > minimumMinor || (minor === minimumMinor && patch >= minimumPatch)));
-  if (!atLeastMinimum || major >= exclusiveMajor) {
+  if (!/^\d+\.\d+\.\d+/u.test(nodeVersion)) {
+    fail("wakeflow-release-node", "the running Node version is unreadable");
+  }
+  if (!nodeVersionInEngineBounds(nodeVersion)) {
     fail(
       "wakeflow-release-node",
       `Node ${nodeVersion} is outside ${PLUGIN_ENGINES_NODE}; the gate must run on the release runtime`,

@@ -108,7 +108,10 @@ for (const demand of GOLDEN_DEMANDS) {
       copyFileSync(path.join(CORPUS_ROOT, demand.name, file), target);
       chmodSync(target, 0o600);
     }
-    const repository = new DemandEventSourcingRepository(await RootedDirectory.open(root));
+    // 句柄要显式关：留给垃圾回收去关，Node 24 只告警（DEP0137），Node 26 是错误。
+    const directory = await RootedDirectory.open(root);
+    t.after(() => directory.close());
+    const repository = new DemandEventSourcingRepository(directory);
     const audited = await repository.audit();
     equal(audited.replayedCommitCount, demand.commits);
     equal(audited.aggregate.streamRevision, demand.streamRevision);

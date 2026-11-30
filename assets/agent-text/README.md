@@ -84,8 +84,9 @@ status", "keep going", "open a pod for this".
 2. Make sure your agent host can start `node`: on the `PATH` it launches
    with, or the runtime the host itself supplies (Codex desktop). The plugin's
    tool server and its hooks are started as `node`, and a host
-   that cannot find it fails silently. Wakeflow needs Node 24.19 or later
-   below 25 (other versions are refused with one line on stderr before
+   that cannot find it fails silently. Wakeflow needs Node 26.13.1 or later
+   below 27; Node 24.19 or later below 25 is still accepted in this version
+   (other versions, 25 included, are refused with one line on stderr before
    anything runs), `git`, and on Claude Code either `tmux` or the Claude
    desktop app signed in with a subscription, whichever window transport the
    workspace uses; it supports macOS only

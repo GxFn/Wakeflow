@@ -12,13 +12,15 @@ declare const __WAKEFLOW_COMMAND_TIMEOUT_VARIABLE__: string;
 declare const __WAKEFLOW_CONFIG_KIND__: string;
 /** 配置文件的 schemaVersion。 */
 declare const __WAKEFLOW_CONFIG_SCHEMA_VERSION__: number;
-/** Node 引擎范围的原文，例如 `>=24.19.0 <25`。 */
+/** Node 引擎范围的原文，例如 `>=24.19.0 <25 || >=26.13.1 <27`。 */
 declare const __WAKEFLOW_NODE_ENGINES__: string;
-/** 解析后的引擎边界：最低版本与不含的主版本上限。 */
-declare const __WAKEFLOW_NODE_ENGINE_BOUNDS__: Readonly<{
-  minimum: readonly [number, number, number];
-  exclusiveMajor: number;
-}>;
+/** 解析后的引擎边界，范围的每一段一项：最低版本与不含的主版本上限。 */
+declare const __WAKEFLOW_NODE_ENGINE_BOUNDS__: ReadonlyArray<
+  Readonly<{
+    minimum: readonly [number, number, number];
+    exclusiveMajor: number;
+  }>
+>;
 /** pod 窗口显示名里 pod 名与标题之间的分隔。 */
 declare const __WAKEFLOW_POD_WINDOW_TITLE_SEPARATOR__: string;
 /** 窗口角色到该角色 MCP 允许规则的表。 */

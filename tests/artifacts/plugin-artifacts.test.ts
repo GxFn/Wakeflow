@@ -1,3 +1,8 @@
+/**
+ * 第 5 级（artifact）：双宿主插件制品的一次新构建——闭合文件清单、两个 launcher、宿主配置、元数据、出厂
+ * 文本、依赖闭包，以及把构建出来的 launcher 当真实进程跑：MCP 入口经官方 stdio Client，hook 入口吃宿主
+ * 的 payload，两者顶部的 Node 版本守卫在范围每一段的两侧各跑一遍。
+ */
 import { deepEqual, doesNotMatch, equal, match, ok, throws } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -17,6 +22,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { after, type TestContext, test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -47,6 +53,7 @@ import {
 } from "../../tooling/artifacts/build-plugin-artifacts.js";
 import { resolveRuntimeDependencyClosure } from "../../tooling/artifacts/plugin-dependency-closure.js";
 import {
+  nodeVersionInEngineBounds,
   PLUGIN_ENGINES_NODE,
   parsePluginNodeEngineBounds,
   pluginManifestPath,
@@ -398,7 +405,7 @@ test("双宿主插件制品由确定性的闭合文件清单生成：编译闭�
     equal(packageDocument.private, undefined);
     equal(packageDocument.name, manifest.packageName);
     equal(packageDocument.version, release.version);
-    equal(packageDocument.engines.node, ">=24.19.0 <25");
+    equal(packageDocument.engines.node, ">=24.19.0 <25 || >=26.13.1 <27");
     deepEqual(
       Object.keys(packageDocument.dependencies).sort(),
       [...manifest.externalPackages].sort(),
@@ -759,6 +766,146 @@ test("两个制品的 hooks/observe.mjs 以宿主 SessionStart payload 把记录
   }
 });
 
+/**
+ * 范围每一段的两侧：下界本身与那一段里最高的主版本算数，下界的前一个版本与上界的主版本不算。从范围常量
+ * 推出来，所以范围一动，这里跟着动。
+ */
+function versionsAroundEachEnginePart(): Readonly<{
+  accepted: readonly string[];
+  refused: readonly string[];
+}> {
+  const accepted: string[] = [];
+  const refused: string[] = [];
+  for (const { minimum, exclusiveMajor } of parsePluginNodeEngineBounds()) {
+    const [major, minor, patch] = minimum;
+    accepted.push(minimum.join("."), `${exclusiveMajor - 1}.999.0`);
+    refused.push(
+      patch > 0
+        ? `${major}.${minor}.${patch - 1}`
+        : minor > 0
+          ? `${major}.${minor - 1}.999`
+          : `${major - 1}.999.999`,
+      `${exclusiveMajor}.0.0`,
+    );
+  }
+  return { accepted, refused };
+}
+
+/**
+ * 让 launcher 看到一个指定的 Node 版本：守卫读的是 `process.versions.node`，这个预加载模块在 launcher 之前
+ * 把那一项换掉。跑的始终是本进程的这一个二进制，所以结果不取决于机器上装着哪些 Node、缺省是哪一个。
+ */
+function presentedNodePreload(t: TestContext): string {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-artifact-node-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "present-node.mjs");
+  writeFileSync(
+    file,
+    [
+      'Object.defineProperty(process, "versions", {',
+      "  value: Object.freeze({ ...process.versions, node: process.env.WAKEFLOW_TEST_PRESENTED_NODE }),",
+      "  enumerable: true,",
+      "  configurable: true,",
+      "});",
+      "",
+    ].join("\n"),
+    { mode: 0o644 },
+  );
+  return pathToFileURL(file).href;
+}
+
+test("两个制品的两个 launcher 在 Node 范围每一段的两侧各跑一遍：范围内照常工作，范围外 hook 入口退出 0 只打固定代码 node-version、MCP 入口退出 1 并说出版本与范围（A6）", {
+  timeout: 60_000,
+}, async (t) => {
+  const built = await sharedBuild();
+  const preload = presentedNodePreload(t);
+  const { accepted, refused } = versionsAroundEachEnginePart();
+  // 1.4.6 的范围：两段各两个算数的、两个不算数的；25 整个主版本落在两段之间。
+  deepEqual(
+    { accepted, refused },
+    {
+      accepted: ["24.19.0", "24.999.0", "26.13.1", "26.999.0"],
+      refused: ["24.18.999", "25.0.0", "26.13.0", "27.0.0"],
+    },
+  );
+  type Launched = Readonly<{ status: number | null; stdout: string; stderr: string }>;
+  const run = (
+    launcher: string,
+    version: string,
+    options: Readonly<{ args: readonly string[]; cwd: string; input: string }>,
+  ): Launched => {
+    const result = spawnSync(process.execPath, ["--import", preload, launcher, ...options.args], {
+      cwd: options.cwd,
+      input: options.input,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", WAKEFLOW_TEST_PRESENTED_NODE: version },
+      shell: false,
+      windowsHide: true,
+      timeout: 20_000,
+    });
+    if (result.error !== undefined) throw result.error;
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  };
+
+  for (const artifact of built.artifacts) {
+    const artifactRoot = path.join(OUTPUT_ROOT, artifact.outputDirectory);
+    const workspace = workspaceFixture(t);
+    const hook = (version: string) =>
+      run(path.join(artifactRoot, HOOK_OBSERVER_LAUNCHER), version, {
+        args: [WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, artifact.hostId],
+        cwd: workspace,
+        input: JSON.stringify({
+          session_id: SESSION_IDS[artifact.hostId],
+          cwd: workspace,
+          transcript_path: path.join(workspace, "transcript.jsonl"),
+          hook_event_name: "SessionStart",
+        }),
+      });
+    // MCP 入口的 stdin 立刻结束：守卫放行时服务端起来、读到结束就安静地退出 0。
+    const mcp = (version: string) =>
+      run(path.join(artifactRoot, MCP_LAUNCHER), version, {
+        args: [],
+        cwd: artifactRoot,
+        input: "",
+      });
+
+    const records = () =>
+      (
+        readdirSync(observationsDirectory(workspace, artifact.hostId), {
+          recursive: true,
+        }) as string[]
+      ).filter((name) => name.endsWith(".json")).length;
+    const quiet: Launched = { status: 0, stdout: "", stderr: "" };
+
+    for (const version of accepted) {
+      deepEqual(hook(version), quiet, `${artifact.hostId} hook ${version}`);
+    }
+    // 观察器真的跑了：放行的版本落下了记录。
+    const landed = records();
+    ok(landed >= 1, artifact.hostId);
+    for (const version of refused) {
+      const refusedHook: Launched = {
+        status: 0,
+        stdout: "",
+        stderr: `${FIXED_CODE_PREFIX}node-version\n`,
+      };
+      const refusedMcp: Launched = {
+        status: 1,
+        stdout: "",
+        stderr: `wakeflow: node ${version} is outside the supported range ${PLUGIN_ENGINES_NODE}\n`,
+      };
+      deepEqual(hook(version), refusedHook, `${artifact.hostId} hook ${version}`);
+      deepEqual(mcp(version), refusedMcp, `${artifact.hostId} mcp ${version}`);
+    }
+    // 拒绝的版本没有落记录：守卫在任何业务代码之前。
+    equal(records(), landed, artifact.hostId);
+    // MCP 入口放行的一侧起的是整个服务端，每段只跑下界那一个版本。
+    for (const version of accepted.filter((_, index) => index % 2 === 0)) {
+      deepEqual(mcp(version), quiet, `${artifact.hostId} mcp ${version}`);
+    }
+  }
+});
+
 test("agent 面文本的宿主标记（X16）：只认第一行、去掉后发出；没有标记即两个宿主；未知宿主、重复宿主与写在别处的标记以稳定错误码失败", () => {
   deepEqual(parseAgentTextHostMarker("# Title\nbody\n", "a.md"), {
     hosts: ["codex", "claude-code"],
@@ -897,8 +1044,22 @@ test("the Node engine range is declared identically by the root package.json, th
   };
   equal(rootPackage.engines?.node, PLUGIN_ENGINES_NODE);
   equal(WAKEFLOW_NODE_ENGINES, PLUGIN_ENGINES_NODE);
-  deepEqual(parsePluginNodeEngineBounds(PLUGIN_ENGINES_NODE), {
-    minimum: [24, 19, 0],
-    exclusiveMajor: 25,
-  });
+  // 1.4.6 起两段：24 那一段不变，26 那一段从整门实际跑过的版本起，25 不在内。
+  deepEqual(parsePluginNodeEngineBounds(PLUGIN_ENGINES_NODE), [
+    { minimum: [24, 19, 0], exclusiveMajor: 25 },
+    { minimum: [26, 13, 1], exclusiveMajor: 27 },
+  ]);
+  for (const [version, inside] of [
+    ["24.19.0", true],
+    ["24.20.5", true],
+    ["26.13.1", true],
+    ["v26.20.0", true],
+    ["24.18.9", false],
+    ["25.0.0", false],
+    ["26.13.0", false],
+    ["27.0.0", false],
+    ["22.12.0", false],
+    ["26", false],
+  ] as const)
+    equal(nodeVersionInEngineBounds(version), inside, version);
 });

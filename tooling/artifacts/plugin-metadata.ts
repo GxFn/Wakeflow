@@ -20,30 +20,51 @@ const PLUGIN_LICENSE = "MIT";
  * Node 引擎范围（open-items A6，§13.167）。tooling 有自己的编译根，不能 import src，所以范围在三处各声明
  * 一次：根 `package.json` 的 `engines.node`、contracts 的 `WAKEFLOW_NODE_ENGINES`（Claude 助手的
  * preflight 读它）与这里（两个插件的 `package.json` 与两个 launcher 顶部的守卫读它）；制品测试核对三处
- * 逐字相同。
+ * 逐字相同。范围是几段 `>=A.B.C <D` 用 ` || ` 连起来：1.4.6 起 24 那一段不变、再加 26 那一段，25 不在内。
  */
-export const PLUGIN_ENGINES_NODE = ">=24.19.0 <25";
-const ENGINES_PATTERN = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/u;
+export const PLUGIN_ENGINES_NODE = ">=24.19.0 <25 || >=26.13.1 <27";
+const ENGINES_PART_PATTERN = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/u;
 
+/** 范围里的一段。 */
 export interface PluginNodeEngineBounds {
   readonly minimum: readonly [number, number, number];
   /** 不含的上界主版本号。 */
   readonly exclusiveMajor: number;
 }
 
-/** 解析 `>=A.B.C <D` 形的范围；launcher 守卫与 release:check 据此做纯数字比较，不依赖 semver。 */
+/** 解析范围，每段一项，按书写顺序；launcher 守卫与 release:check 据此做纯数字比较，不依赖 semver。 */
 export function parsePluginNodeEngineBounds(
   range: string = PLUGIN_ENGINES_NODE,
-): Readonly<PluginNodeEngineBounds> {
-  const match = ENGINES_PATTERN.exec(range);
-  if (match === null) fail("wakeflow-release-engines", "the plugin engines range is malformed");
-  return Object.freeze({
-    minimum: Object.freeze([Number(match[1]), Number(match[2]), Number(match[3])]) as readonly [
-      number,
-      number,
-      number,
-    ],
-    exclusiveMajor: Number(match[4]),
+): readonly Readonly<PluginNodeEngineBounds>[] {
+  return Object.freeze(
+    range.split(" || ").map((part) => {
+      const match = ENGINES_PART_PATTERN.exec(part);
+      if (match === null) fail("wakeflow-release-engines", "the plugin engines range is malformed");
+      return Object.freeze({
+        minimum: Object.freeze([Number(match[1]), Number(match[2]), Number(match[3])]) as readonly [
+          number,
+          number,
+          number,
+        ],
+        exclusiveMajor: Number(match[4]),
+      });
+    }),
+  );
+}
+
+/** `version`（`A.B.C` 开头）是否落在范围的某一段里；读不出三段数字即否。 */
+export function nodeVersionInEngineBounds(
+  version: string,
+  bounds: readonly Readonly<PluginNodeEngineBounds>[] = parsePluginNodeEngineBounds(),
+): boolean {
+  const parts = /^v?(\d+)\.(\d+)\.(\d+)/u.exec(version);
+  if (parts === null) return false;
+  const [major, minor, patch] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  return bounds.some(({ minimum: [minimumMajor, minimumMinor, minimumPatch], exclusiveMajor }) => {
+    if (major >= exclusiveMajor) return false;
+    if (major !== minimumMajor) return major > minimumMajor;
+    if (minor !== minimumMinor) return minor > minimumMinor;
+    return patch >= minimumPatch;
   });
 }
 const PLUGIN_HOMEPAGE = "https://github.com/GxFn/Wakeflow#readme";

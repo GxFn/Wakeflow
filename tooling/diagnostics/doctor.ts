@@ -2,7 +2,11 @@ import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 import path from "node:path";
 import { verifyArtifactAgainstManifest } from "../artifacts/check-plugin-artifacts.js";
-import { parseSemanticVersion } from "../artifacts/plugin-metadata.js";
+import {
+  nodeVersionInEngineBounds,
+  parsePluginNodeEngineBounds,
+  parseSemanticVersion,
+} from "../artifacts/plugin-metadata.js";
 import { isRecord, readBoundedFile, safeErrorCode, sha256 } from "../verification/files.js";
 import { npmCommand, type ToolCommand } from "../verification/process.js";
 
@@ -31,28 +35,29 @@ function probeVersion(name: string, command: ToolCommand, pattern: RegExp): Chec
   };
 }
 
+/** 根 package.json 自己声明的范围：一段或几段 `>=A.B.C <D`（用 ` || ` 连起来）；别的写法不判断。 */
+function declaredEngineBounds(engine: unknown) {
+  try {
+    return typeof engine === "string" ? parsePluginNodeEngineBounds(engine) : null;
+  } catch {
+    return null;
+  }
+}
+
 function nodeEngine(root: string): Check {
   const pkg: unknown = JSON.parse(
     readBoundedFile(path.join(root, "package.json")).toString("utf8"),
   );
   const engine = isRecord(pkg) && isRecord(pkg.engines) ? pkg.engines.node : null;
-  const range = typeof engine === "string" ? /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/u.exec(engine) : null;
-  if (range === null)
+  const bounds = declaredEngineBounds(engine);
+  if (bounds === null)
     return {
       name: "node-engine",
       status: "unavailable",
       value: process.versions.node,
       reason: "unsupported-engine-declaration",
     };
-  const current = process.versions.node.split(".").map(Number);
-  const minimum = range.slice(1, 4).map(Number);
-  const atLeast =
-    current[0] === minimum[0]
-      ? current[1] === minimum[1]
-        ? (current[2] ?? 0) >= (minimum[2] ?? 0)
-        : (current[1] ?? 0) > (minimum[1] ?? 0)
-      : (current[0] ?? 0) > (minimum[0] ?? 0);
-  const matches = atLeast && (current[0] ?? 0) < Number(range[4]);
+  const matches = nodeVersionInEngineBounds(process.versions.node, bounds);
   return {
     name: "node-engine",
     status: matches ? "passed" : "failed",

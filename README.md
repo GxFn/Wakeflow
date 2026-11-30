@@ -76,9 +76,10 @@ you did not confirm.
 
 Requirements on the machine that runs the agent host:
 
-- Node.js 24 (`>=24.19.0 <25`) on the `PATH` the host launches with. The tool
-  server and the observation hooks are started as `node`; a shell that cannot
-  find it fails silently.
+- Node.js 26 (`>=26.13.1 <27`) on the `PATH` the host launches with; Node.js 24
+  (`>=24.19.0 <25`) is still accepted in this version. The tool server and the
+  observation hooks are started as `node`; a shell that cannot find it fails
+  silently.
 - `git`.
 - For the Claude Code edition, `tmux`: the fleet lives in tmux windows.
 - macOS with a local file system. Linux and Windows are not supported; the
@@ -302,7 +303,7 @@ Repository maintenance rules for agents working here live in `AGENTS.md` and
 3. Commit, push to `main`, tag `v<version>`.
 4. `npm run release:check` — five version sources agree, the tree is clean, the
    tag is at `HEAD`, local `origin/main` is at `HEAD`, and the gate itself ran on
-   Node 24.
+   a Node inside the supported range.
 
 ## Design principles
 

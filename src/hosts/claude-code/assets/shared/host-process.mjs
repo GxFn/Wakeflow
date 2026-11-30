@@ -33,16 +33,20 @@ const USER_CLAUDE_ENVIRONMENT_PREFIXES = Object.freeze(["CLAUDE_CODE_USE_", "CLA
 export const NODE_ENGINES = __WAKEFLOW_NODE_ENGINES__;
 const NODE_ENGINE_BOUNDS = __WAKEFLOW_NODE_ENGINE_BOUNDS__;
 
-/** @param {string} version */
+/**
+ * 范围是几段，落在任何一段里就算支持。
+ * @param {string} version
+ */
 export function nodeVersionSupported(version) {
   const parts = /^v?(\d+)\.(\d+)\.(\d+)/u.exec(version);
   if (parts === null) return false;
   const [major, minor, patch] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
-  const [minMajor, minMinor, minPatch] = NODE_ENGINE_BOUNDS.minimum;
-  if (major >= NODE_ENGINE_BOUNDS.exclusiveMajor) return false;
-  if (major !== minMajor) return major > minMajor;
-  if (minor !== minMinor) return minor > minMinor;
-  return patch >= minPatch;
+  return NODE_ENGINE_BOUNDS.some(({ minimum: [minMajor, minMinor, minPatch], exclusiveMajor }) => {
+    if (major >= exclusiveMajor) return false;
+    if (major !== minMajor) return major > minMajor;
+    if (minor !== minMinor) return minor > minMinor;
+    return patch >= minPatch;
+  });
 }
 
 // 拒绝附带的有界诊断（§13.165 G6）：子进程输出的第一行，去掉 SGR 属性、单行化、≤200 字符，工作区根与 home 换成

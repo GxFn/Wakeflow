@@ -51,7 +51,7 @@ Wakeflow 把"我想做这个"变成一条可追溯的工作线：需求包、Dem
 
 运行 Agent 宿主的机器需要：
 
-- Node.js 24（`>=24.19.0 <25`），且在宿主启动时的 `PATH` 上。工具服务器与观察 hook 都以 `node` 启动，找不到它会静默失败。
+- Node.js 26（`>=26.13.1 <27`），且在宿主启动时的 `PATH` 上；这一版仍接受 Node.js 24（`>=24.19.0 <25`）。工具服务器与观察 hook 都以 `node` 启动，找不到它会静默失败。
 - `git`。
 - Claude Code 版另需 `tmux`：窗口群住在 tmux 窗口里。
 
@@ -188,7 +188,7 @@ npm run release:check          # 提交后的严格发布门
 1. 在 `assets/release/version.json` 与 `.claude-plugin/marketplace.json` 的 `wakeflow` 条目里设版本。
 2. `npm run build:artifacts:committed`，然后 `npm test`（含 `build:check`）与 `npm run smoke:artifacts`。
 3. 提交、推到 `main`、打标签 `v<version>`。
-4. `npm run release:check`——五个版本源一致、工作树干净、标签在 `HEAD`、本地 `origin/main` 在 `HEAD`，且门本身跑在 Node 24 上。
+4. `npm run release:check`——五个版本源一致、工作树干净、标签在 `HEAD`、本地 `origin/main` 在 `HEAD`，且门本身跑在受支持范围内的 Node 上。
 
 ## 设计原则
 

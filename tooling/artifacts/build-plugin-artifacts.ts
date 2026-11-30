@@ -539,21 +539,23 @@ const GENERATED_FILE_NOTICE = "// 此文件由 Wakeflow 插件制品构建器生
 /**
  * 两个 launcher 顶部的 Node 版本守卫（open-items A6，§13.167）：范围是 `PLUGIN_ENGINES_NODE`（制品测试核对它与 contracts 的声明一致）；
  * 不在范围内时不 import 任何业务模块——范围外的 Node 会在错误处理路径深处才失败，用户只看到误导的消息。
- * 生成的是纯数字比较，launcher 里不依赖 semver。
+ * 生成的是纯数字比较，launcher 里不依赖 semver：范围的每一段是 `return` 里的一项（不低于那一段的下界，
+ * 并且主版本号小于那一段的上界）。这几行写错，每个 hook 都会不出声地拒绝工作，所以制品测试用真实进程
+ * 在每一段的两侧各跑一遍构建出来的两个 launcher。
  */
 function nodeVersionGuardLines(): readonly string[] {
-  const bounds = parsePluginNodeEngineBounds(PLUGIN_ENGINES_NODE);
-  const [major, minor, patch] = bounds.minimum;
+  const parts = parsePluginNodeEngineBounds(PLUGIN_ENGINES_NODE).map(
+    ({ minimum: [major, minor, patch], exclusiveMajor }) =>
+      `(atLeast(${major}, ${minor}, ${patch}) && major < ${exclusiveMajor})`,
+  );
   return [
     `const WAKEFLOW_NODE_ENGINES = ${JSON.stringify(PLUGIN_ENGINES_NODE)};`,
     "function wakeflowNodeSupported() {",
     "  const parts = /^v?(\\d+)\\.(\\d+)\\.(\\d+)/u.exec(process.versions.node);",
     "  if (parts === null) return false;",
     "  const [major, minor, patch] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];",
-    `  if (major >= ${bounds.exclusiveMajor}) return false;`,
-    `  if (major !== ${major}) return major > ${major};`,
-    `  if (minor !== ${minor}) return minor > ${minor};`,
-    `  return patch >= ${patch};`,
+    "  const atLeast = (a, b, c) => (major !== a ? major > a : minor !== b ? minor > b : patch >= c);",
+    `  return ${parts.join(" || ")};`,
     "}",
   ];
 }

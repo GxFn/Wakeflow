@@ -2,7 +2,7 @@
   "name": "wakeflow-repo",
   "version": "0.0.0",
   "private": true,
-  "packageManager": "npm@11.19.1",
+  "packageManager": "npm@11.20.0",
   "description": "Development workspace for the Wakeflow Codex and Claude Code plugin artifacts.",
   "type": "module",
   "scripts": {
@@ -51,7 +51,7 @@
     "yaml": "2.9.1"
   },
   "engines": {
-    "node": ">=24.19.0 <25"
+    "node": ">=24.19.0 <25 || >=26.13.1 <27"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",

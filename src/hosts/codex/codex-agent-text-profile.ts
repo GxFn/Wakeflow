@@ -134,8 +134,8 @@ const COMMAND_SURFACE_ZH =
 const HOST_TRUST_STEPS_EN = [
   "The Codex edition is a preview: its native project-creation entry has not been exercised",
   "in a real Codex session yet, so expect to report what you see rather than assume it works.",
-  "Codex desktop uses the Node runtime supplied by the app. In the CLI, ensure Node 24",
-  "is on PATH when the host does not supply a runtime.",
+  "Codex desktop uses the Node runtime supplied by the app. In the CLI, ensure Node 26",
+  "(or 24, still accepted in this version) is on PATH when the host does not supply a runtime.",
   "Open `/hooks` and trust Wakeflow's four hooks after reviewing them by their",
   "definition hash. Until you do, all four are skipped: no session is observed, so no",
   "window can be registered and no delivery can be shown to have landed. A plugin",
@@ -146,7 +146,7 @@ const HOST_TRUST_STEPS_EN = [
 
 const HOST_TRUST_STEPS_ZH = [
   "Codex 版目前是预览版：原生项目创建入口尚未在真实 Codex 会话里跑通，遇到情况请如实报告，不要假设它能用。",
-  "Codex 桌面应用使用宿主自带的 Node。CLI 未提供宿主运行时时，需要 PATH 中有 Node 24。",
+  "Codex 桌面应用使用宿主自带的 Node。CLI 未提供宿主运行时时，需要 PATH 中有 Node 26（这一版仍接受 24）。",
   "在 `/hooks` 里按定义哈希审阅并信任 Wakeflow 的四个 hook。信任之前四个 hook 全部被",
   "跳过：没有会话被观察到，窗口无法登记，投递也拿不到落地证据。插件更新改变了 hook 定义",
   "字节时（1.1.0 这次就改了），Codex 会要求重新信任这四个 hook：更新后打开一次 `/hooks`，",

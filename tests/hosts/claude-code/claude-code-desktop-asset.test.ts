@@ -15,6 +15,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA } from "../../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-result.generated.js";
 import type { WakeflowWindowRole } from "../../../src/contracts/vocabulary/wakeflow-role-tool-access.js";
 import { WAKEFLOW_NODE_ENGINES } from "../../../src/contracts/vocabulary/wakeflow-runtime-engines.js";
@@ -555,6 +556,38 @@ test("the desktop launch intent fixture is the public launchIntent shape the ser
   ]) {
     const admitted = validate(parseJsonValue(intent));
     equal(admitted.ok, true, JSON.stringify(admitted));
+  }
+});
+
+test("preflight 的 supported 按 Node 范围的每一段判断：每段的下界与段内的版本算数，下界之前、两段之间与上界之外不算（A6）", async (t) => {
+  const current = await fixture(t);
+  // 让助手看到指定的 Node 版本：预加载模块在助手之前换掉 `process.versions`，跑的仍是本进程的这个二进制，
+  // 所以结果不取决于机器上装着哪些 Node。
+  const preload = path.join(current.parent, "present-node.mjs");
+  writeFileSync(
+    preload,
+    'Object.defineProperty(process, "versions", { value: Object.freeze({ ...process.versions, node: process.env.WAKEFLOW_TEST_PRESENTED_NODE }), enumerable: true, configurable: true });\n',
+  );
+  for (const [version, supported] of [
+    ["24.19.0", true],
+    ["24.999.0", true],
+    ["26.13.1", true],
+    ["26.999.0", true],
+    ["24.18.999", false],
+    ["25.0.0", false],
+    ["26.13.0", false],
+    ["27.0.0", false],
+  ] as const) {
+    const run = runHelper(current, ["preflight"], {
+      env: {
+        NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+        WAKEFLOW_TEST_PRESENTED_NODE: version,
+      },
+    });
+    equal(run.status, 0, version);
+    const node = run.json.node as { readonly engines?: unknown; readonly supported?: unknown };
+    equal(node.engines, WAKEFLOW_NODE_ENGINES, version);
+    equal(node.supported, supported, version);
   }
 });
 

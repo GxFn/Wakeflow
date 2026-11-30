@@ -6,16 +6,22 @@
  * 顶部的守卫读 tooling 的 `PLUGIN_ENGINES_NODE`，根 `package.json` 再声明一次；制品测试核对三处逐字
  * 相同。`Error.isError` 等 Node 24.19 起才有的入口在范围之外会在错误处理路径深处才失败，所以守卫必须
  * 在任何业务代码之前跑。
+ *
+ * 范围是几段 `>=A.B.C <D` 用 ` || ` 连起来（1.4.6 起两段：24 那一段不变，再加 26 那一段，25 不在内；
+ * 26 的下界是整门实际跑过的版本）。24 那一段只再留一个版本，之后回到一段。
  */
-export const WAKEFLOW_NODE_ENGINES = ">=24.19.0 <25";
-const ENGINES_PATTERN = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/u;
-/** 解析 `>=A.B.C <D` 形的范围；形状不对即 TypeError。 */
+export const WAKEFLOW_NODE_ENGINES = ">=24.19.0 <25 || >=26.13.1 <27";
+const ENGINES_PART_PATTERN = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/u;
+/** 解析 `>=A.B.C <D || >=E.F.G <H` 形的范围，每段一项，按书写顺序；任何一段形状不对即 TypeError。 */
 export function parseWakeflowNodeEngineBounds(range = WAKEFLOW_NODE_ENGINES) {
-    const match = ENGINES_PATTERN.exec(range);
-    if (match === null)
-        throw new TypeError("Wakeflow node engines must look like >=A.B.C <D.");
-    return Object.freeze({
-        minimum: Object.freeze([Number(match[1]), Number(match[2]), Number(match[3])]),
-        exclusiveMajor: Number(match[4]),
-    });
+    return Object.freeze(range.split(" || ").map((part) => {
+        const match = ENGINES_PART_PATTERN.exec(part);
+        if (match === null) {
+            throw new TypeError("Wakeflow node engines must look like >=A.B.C <D, joined by ' || '.");
+        }
+        return Object.freeze({
+            minimum: Object.freeze([Number(match[1]), Number(match[2]), Number(match[3])]),
+            exclusiveMajor: Number(match[4]),
+        });
+    }));
 }

@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 // 此文件由 Wakeflow 插件制品构建器生成，禁止手工修改。
 import { randomUUID } from "node:crypto";
-const WAKEFLOW_NODE_ENGINES = ">=24.19.0 <25";
+const WAKEFLOW_NODE_ENGINES = ">=24.19.0 <25 || >=26.13.1 <27";
 function wakeflowNodeSupported() {
   const parts = /^v?(\d+)\.(\d+)\.(\d+)/u.exec(process.versions.node);
   if (parts === null) return false;
   const [major, minor, patch] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
-  if (major >= 25) return false;
-  if (major !== 24) return major > 24;
-  if (minor !== 19) return minor > 19;
-  return patch >= 0;
+  const atLeast = (a, b, c) => (major !== a ? major > a : minor !== b ? minor > b : patch >= c);
+  return (atLeast(24, 19, 0) && major < 25) || (atLeast(26, 13, 1) && major < 27);
 }
 if (!wakeflowNodeSupported()) {
   try {
@@ -36,7 +34,7 @@ process.on("unhandledRejection", (error) => reportIncident("unhandled-rejection"
 try {
   const server = await import("../lib/entrypoints/claude-code-wakeflow-mcp.js");
   if (typeof server.runClaudeCodeWakeflowMcpStdio !== "function") throw new TypeError("runClaudeCodeWakeflowMcpStdio");
-  await server.runClaudeCodeWakeflowMcpStdio("1.4.5");
+  await server.runClaudeCodeWakeflowMcpStdio("1.4.6");
 } catch (error) {
   reportIncident("launcher", error);
 }

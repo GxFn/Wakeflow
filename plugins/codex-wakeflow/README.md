@@ -84,8 +84,9 @@ status", "keep going", "open a pod for this".
 2. Make sure your agent host can start `node`: on the `PATH` it launches
    with, or the runtime the host itself supplies (Codex desktop). The plugin's
    tool server and its hooks are started as `node`, and a host
-   that cannot find it fails silently. Wakeflow needs Node 24.19 or later
-   below 25 (other versions are refused with one line on stderr before
+   that cannot find it fails silently. Wakeflow needs Node 26.13.1 or later
+   below 27; Node 24.19 or later below 25 is still accepted in this version
+   (other versions, 25 included, are refused with one line on stderr before
    anything runs), `git`, and on Claude Code either `tmux` or the Claude
    desktop app signed in with a subscription, whichever window transport the
    workspace uses; it supports macOS only
@@ -122,8 +123,8 @@ remain available within the current format.
 
 The Codex edition is a preview: its native project-creation entry has not been exercised
 in a real Codex session yet, so expect to report what you see rather than assume it works.
-Codex desktop uses the Node runtime supplied by the app. In the CLI, ensure Node 24
-is on PATH when the host does not supply a runtime.
+Codex desktop uses the Node runtime supplied by the app. In the CLI, ensure Node 26
+(or 24, still accepted in this version) is on PATH when the host does not supply a runtime.
 Open `/hooks` and trust Wakeflow's four hooks after reviewing them by their
 definition hash. Until you do, all four are skipped: no session is observed, so no
 window can be registered and no delivery can be shown to have landed. A plugin
@@ -181,7 +182,10 @@ failure on purpose: "we could not check" is never reported as "it is fine".
 
 - It runs entirely on your machine: a tool server over stdio and the
   plugin's hooks, both started as `node` by your agent host. It makes no
-  network call, sends no telemetry and needs no account.
+  network call, sends no telemetry and needs no account. A local log of its
+  tool calls (one line per call: tool, operation, outcome, duration and Demand
+  id, never the request's text) is kept under `.wakeflow-local/` and never
+  leaves the machine.
 - Inside the workspace it writes `wakeflow.config.json`, `.wakeflow-active/`,
   `.wakeflow-local/` (runtime state, hook records and the host assets it
   publishes), the ledger directory you chose, the Design and Test surfaces it

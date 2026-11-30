@@ -22,15 +22,13 @@ function reportFixedCode(code) {
 }
 process.on("uncaughtException", launcherGuard);
 process.on("unhandledRejection", launcherGuard);
-const WAKEFLOW_NODE_ENGINES = ">=24.19.0 <25";
+const WAKEFLOW_NODE_ENGINES = ">=24.19.0 <25 || >=26.13.1 <27";
 function wakeflowNodeSupported() {
   const parts = /^v?(\d+)\.(\d+)\.(\d+)/u.exec(process.versions.node);
   if (parts === null) return false;
   const [major, minor, patch] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
-  if (major >= 25) return false;
-  if (major !== 24) return major > 24;
-  if (minor !== 19) return minor > 19;
-  return patch >= 0;
+  const atLeast = (a, b, c) => (major !== a ? major > a : minor !== b ? minor > b : patch >= c);
+  return (atLeast(24, 19, 0) && major < 25) || (atLeast(26, 13, 1) && major < 27);
 }
 // 范围外的 Node 只打一行固定代码（D4 的词汇表里有 node-version），不 import 观察器，退出码仍为 0。
 if (!wakeflowNodeSupported()) {

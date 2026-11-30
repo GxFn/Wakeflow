@@ -1,6 +1,6 @@
 {
   "name": "claude-code-wakeflow",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "type": "module",
   "description": "A disciplined control loop for multi-window agent work across a tmux-resident fleet of Claude Code sessions: a Controller window claims requirement packages, plans task packages, prepares deliveries, imports immutable target results, obtains independent Test validation and reviews the evidence before completing and archiving a Demand. Explicit on-disk state roots keep every step auditable; Agents perform the host actions, Wakeflow owns the content and the verification. Supports macOS only (local file system); Linux and Windows are not supported.",
   "license": "MIT",
@@ -24,16 +24,16 @@
     "mcp": "node ./mcp/server.mjs"
   },
   "engines": {
-    "node": ">=24.19.0 <25"
+    "node": ">=24.19.0 <25 || >=26.13.1 <27"
   },
   "os": [
     "darwin"
   ],
   "dependencies": {
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "ajv": "8.20.0",
-    "canonicalize": "4.0.0",
+    "canonicalize": "5.1.0",
     "jsonc-parser": "3.3.1",
-    "p-limit": "7.3.1"
+    "p-limit": "7.3.3"
   }
 }

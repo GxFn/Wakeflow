@@ -114,6 +114,22 @@ export function hostHookObservationsRootRef(hostId) {
 export function hostHelperObservationsRootRef(hostId) {
     return parsePortableResourcePath(`${hostRuntimeRootRef(hostId)}/observations/helper`, "$layout");
 }
+/**
+ * 宿主的观察目录：`.wakeflow-local/runtime/hosts/<host>/observations`。它不是初始化建出来的：第一条 hook
+ * 记录或助手观察落盘时才出现，所以"它在"也说明首次初始化已经走完。
+ */
+export function hostObservationsRootRef(hostId) {
+    return parsePortableResourcePath(`${hostRuntimeRootRef(hostId)}/observations`, "$layout");
+}
+/**
+ * 公共工具调用的用量记录目录：`.wakeflow-local/runtime/hosts/<host>/observations/usage`（ADR-0034）。只有公共
+ * MCP 入口往里追加，`src` 里没有任何模块读它。放在这里而不是 `runtime/` 的直接子目录里：维护计划的摘要盖住
+ * `runtime` 自己与它每个直接子节点的修改时间，逐次调用的写入落在那一层会让预览之后的 apply 以 `plan-drift`
+ * 被拒。
+ */
+export function hostUsageRecordsRootRef(hostId) {
+    return parsePortableResourcePath(`${hostObservationsRootRef(hostId)}/usage`, "$layout");
+}
 /** pod 回执根：`.wakeflow-local/runtime/hosts/<host>/pods`（ADR-0010 D6：回执放本地运行时目录）。 */
 export function hostPodReceiptsRootRef(hostId) {
     return parsePortableResourcePath(`${hostRuntimeRootRef(hostId)}/pods`, "$layout");

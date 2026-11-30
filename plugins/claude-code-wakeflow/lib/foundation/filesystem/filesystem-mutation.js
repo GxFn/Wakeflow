@@ -32,6 +32,13 @@ export const filesystemMutation = {
     async openLockFile(path, flags, mode) {
         return await open(path, flags, mode);
     },
+    /**
+     * 打开一份只往末尾追加的私有记录文件（ADR-0034）：`flags` 由调用方给出，带 `O_APPEND` 与 `O_CREAT`
+     * （文件不在就建出来，在就原样打开），原样转发。本出口里只有它与锁文件的打开可能不新建目录项。
+     */
+    async openAppend(path, flags, mode) {
+        return await open(path, flags, mode);
+    },
     async link(existingPath, newPath) {
         await link(existingPath, newPath);
     },

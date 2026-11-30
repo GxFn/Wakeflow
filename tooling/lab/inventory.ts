@@ -139,21 +139,68 @@ export function inventoryDigest(entries: readonly TreeEntry[]): string {
   );
 }
 
+/**
+ * The workspace's local usage records (ADR-0034). The artifact's server appends one line per
+ * public tool call to a month file, the lab's own read-only readiness calls included, so these
+ * files are expected to grow, a new month can appear and an old one can be pruned. The lab owns
+ * them, but their bytes are not part of what must stay the same: comparisons leave them out, and
+ * disposal removes whichever month files are there. Only a regular file with a month-file name
+ * directly inside a host's usage directory qualifies; anything else in that directory, and a file
+ * of the same name anywhere else, is compared and kept like the rest of the tree.
+ */
+const USAGE_DIRECTORY =
+  /^Workspace\/\.wakeflow-local\/runtime\/hosts\/[a-z][a-z0-9-]*\/observations\/usage$/u;
+const USAGE_MONTH_FILE_NAME = /^calls-\d{4}-\d{2}\.jsonl$/u;
+
+function isUsageMonthFile(entry: Pick<TreeEntry, "path" | "kind">): boolean {
+  const directory = path.posix.dirname(entry.path);
+  return (
+    entry.kind === "file" &&
+    USAGE_DIRECTORY.test(directory) &&
+    USAGE_MONTH_FILE_NAME.test(path.posix.basename(entry.path))
+  );
+}
+
+function withoutUsageMonthFiles(entries: readonly TreeEntry[]): readonly TreeEntry[] {
+  return entries.filter((entry) => !isUsageMonthFile(entry));
+}
+
+/** Same tree, usage month files aside (see above). */
 export function assertSameInventory(
   expected: readonly TreeEntry[],
   actual: readonly TreeEntry[],
 ): void {
-  if (inventoryDigest(expected) !== inventoryDigest(actual))
+  if (
+    inventoryDigest(withoutUsageMonthFiles(expected)) !==
+    inventoryDigest(withoutUsageMonthFiles(actual))
+  )
     throw new LabError("lab-resource-drift");
 }
 
-/** No recursive rm: newly introduced entries make rmdir fail, rather than being silently adopted. */
+/** Removes the month files present in an owned usage directory, whatever their bytes are now. */
+function removeUsageMonthFiles(root: string, directory: string): void {
+  for (const name of readdirSync(path.join(root, directory)).sort()) {
+    if (!USAGE_MONTH_FILE_NAME.test(name)) continue;
+    const absolute = path.join(root, directory, name);
+    const stat = lstatSync(absolute);
+    // A directory or link under a month-file name is not a usage record: leave it, and let the
+    // rmdir of the usage directory refuse.
+    if (stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1) unlinkSync(absolute);
+  }
+}
+
+/**
+ * No recursive rm: newly introduced entries make rmdir fail, rather than being silently adopted.
+ * The one exception is the usage month files described above.
+ */
 export function removeInventoriedTree(root: string, expected: readonly TreeEntry[]): void {
   assertSameInventory(expected, snapshotLabTree(root));
   const directories = new Map(
     expected.filter((entry) => entry.kind === "directory").map((entry) => [entry.path, entry]),
   );
   for (const entry of [...expected].reverse()) {
+    // Removed together with its directory below, grown or not.
+    if (isUsageMonthFile(entry)) continue;
     assertCanonicalDirectory(root);
     let parent = entry.path;
     do {
@@ -178,8 +225,10 @@ export function removeInventoriedTree(root: string, expected: readonly TreeEntry
       stat.isSymbolicLink()
     )
       throw new LabError("lab-resource-drift");
-    if (entry.kind === "directory") rmdirSync(absolute);
-    else {
+    if (entry.kind === "directory") {
+      if (USAGE_DIRECTORY.test(entry.path)) removeUsageMonthFiles(root, entry.path);
+      rmdirSync(absolute);
+    } else {
       if (!stat.isFile() || stat.nlink !== 1 || stableFileDigest(absolute, stat) !== entry.digest)
         throw new LabError("lab-resource-drift");
       unlinkSync(absolute);

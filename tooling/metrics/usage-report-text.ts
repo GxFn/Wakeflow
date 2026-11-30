@@ -1,0 +1,359 @@
+import type {
+  UsageDemandRow,
+  UsageDistribution,
+  UsageReport,
+  UsageTimeline,
+} from "./usage-metrics.js";
+
+/**
+ * Wakeflow Tooling / Usage metrics：用量报告的文字版（ADR-0034）。
+ *
+ * `measureUsage` 给出数字，这里只排版：一份十二行的总表、每个 Demand 一行的等待表，以及点名一个 Demand 时
+ * 它的时间线。输出里没有标识与路径——报告的数据里本来就没有。
+ */
+
+const LABEL_WIDTH = 19;
+const LINE_WIDTH = 110;
+const LISTED_GAPS = 6;
+const LISTED_OPERATIONS = 10;
+
+function count(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+function plural(value: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${count(value)} ${value === 1 ? singular : pluralForm}`;
+}
+
+function share(value: number | null): string {
+  return value === null ? "n/a" : `${Math.round(value * 100)}%`;
+}
+
+function part(value: number, total: number): string {
+  return total === 0 ? "n/a" : `${((value / total) * 100).toFixed(1)}%`;
+}
+
+/** 一段时长：`45 s`、`2 min 50 s`、`3 h 12 min`、`2 d 4 h`。 */
+export function formatSeconds(value: number | null): string {
+  if (value === null) return "n/a";
+  const seconds = Math.round(value);
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) {
+    const rest = seconds % 60;
+    return `${Math.floor(seconds / 60)} min${rest === 0 ? "" : ` ${rest} s`}`;
+  }
+  if (seconds < 86_400) {
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return `${Math.floor(seconds / 3600)} h${minutes === 0 ? "" : ` ${minutes} min`}`;
+  }
+  const hours = Math.floor((seconds % 86_400) / 3600);
+  return `${Math.floor(seconds / 86_400)} d${hours === 0 ? "" : ` ${hours} h`}`;
+}
+
+/** 一次调用的耗时：`0.31 s`、`1.4 s`、`12 s`。 */
+function formatMilliseconds(value: number | null): string {
+  if (value === null) return "n/a";
+  const seconds = value / 1000;
+  if (seconds < 1) return `${seconds.toFixed(2)} s`;
+  return seconds < 10 ? `${seconds.toFixed(1)} s` : `${Math.round(seconds)} s`;
+}
+
+function offset(seconds: number): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${Math.floor(seconds / 3600)}:${two(Math.floor((seconds % 3600) / 60))}:${two(seconds % 60)}`;
+}
+
+function numbers(distribution: UsageDistribution): string {
+  return distribution.median === null
+    ? "n/a"
+    : `median ${count(distribution.median)}, p90 ${count(distribution.p90 ?? 0)}`;
+}
+
+function counted(entries: readonly (readonly [string, number])[]): string {
+  return entries.length === 0
+    ? "none"
+    : entries.map(([name, value]) => `${name} ${count(value)}`).join(", ");
+}
+
+/** 把一行在 `, ` 或 `; ` 之后折开，每段不超过 `width` 个字符；没有可折的地方就原样留下。 */
+function wrap(line: string, width: number): string[] {
+  const pieces: string[] = [];
+  let rest = line;
+  while (rest.length > width) {
+    const cut = Math.max(rest.lastIndexOf(", ", width - 1), rest.lastIndexOf("; ", width - 1));
+    if (cut <= 0) break;
+    pieces.push(rest.slice(0, cut + 1));
+    rest = rest.slice(cut + 2);
+  }
+  pieces.push(rest);
+  return pieces;
+}
+
+function row(number: number, label: string, lines: readonly string[]): string[] {
+  const indent = " ".repeat(4 + LABEL_WIDTH);
+  return lines
+    .flatMap((line) => wrap(line, LINE_WIDTH - indent.length))
+    .map((line, index) =>
+      index === 0
+        ? `${String(number).padStart(2)}  ${label.padEnd(LABEL_WIDTH)}${line}`
+        : indent + line,
+    );
+}
+
+function headerLines(report: UsageReport): string[] {
+  const { window, sources } = report;
+  const span =
+    window.firstDay === null ? "no recorded call" : `${window.firstDay} to ${window.lastDay} (UTC)`;
+  const lines = [
+    `Wakeflow usage   ${span}   ${plural(window.activeDays, "active day")}`,
+    `Sources: ${plural(sources.calls, "call")} recorded (${count(sources.dropped)} dropped, ${plural(
+      sources.unreadableLines,
+      "unreadable line",
+    )}), ${plural(sources.archives, "archive")}, ${plural(sources.incidents, "incident")}`,
+  ];
+  if (sources.monthFiles === 0) {
+    lines.push(
+      "No usage file yet: records start with the first call from a window whose server runs",
+      "this version, once the host's observations directory exists (after its first hook record).",
+    );
+    return lines;
+  }
+  if (sources.fullMonthFiles > 0) {
+    lines.push(
+      `${plural(sources.fullMonthFiles, "month file")} reached the size cap: later calls of that month were dropped.`,
+    );
+  }
+  lines.push(`Hosts: ${counted(Object.entries(sources.hosts))}`);
+  lines.push(
+    `Artifact versions: ${Object.entries(sources.versions)
+      .map(([version, calls]) => `${version} ${plural(calls, "call")}`)
+      .join(", ")}`,
+  );
+  return lines;
+}
+
+function demandLines(report: UsageReport): string[] {
+  const { demands, callsPerDemand, sentBack, time } = report;
+  const targets = demands.targets.implementation + demands.targets.test;
+  const decisions = Object.entries(sentBack.byDecision)
+    .filter(([decision]) => decision === "rework" || decision === "request-another-attempt")
+    .map(([decision, value]) => `${decision} ${count(value)}`);
+  return [
+    ...row(1, "Demands", [
+      `${count(demands.recorded)} with recorded calls (${count(demands.quick)} quick); ${count(demands.open)} open now`,
+      `archives: ${count(demands.archived)} (${count(demands.completed)} completed, ${count(
+        demands.cancelled,
+      )} cancelled); ${plural(targets, "target")} (${count(demands.targets.implementation)} implementation, ${count(
+        demands.targets.test,
+      )} test)`,
+    ]),
+    ...row(2, "Calls per Demand", [
+      `all windows: ${numbers(callsPerDemand.allWindows)}; Controller: ${numbers(callsPerDemand.controller)}; quick: ${numbers(
+        callsPerDemand.quick,
+      )}`,
+      `read-only calls are ${share(callsPerDemand.readOnlyShare)} of them; ${plural(
+        callsPerDemand.withoutDemand,
+        "call",
+      )} carry no Demand id`,
+    ]),
+    ...row(3, "Sent back", [
+      sentBack.decisions === 0
+        ? "no decision in the archives of this window"
+        : `${count(sentBack.sentBack)} of ${plural(sentBack.decisions, "decision")} (${part(
+            sentBack.sentBack,
+            sentBack.decisions,
+          )})${decisions.length === 0 ? "" : `: ${decisions.join(", ")}`}`,
+      `${count(sentBack.firstPassAccepted)} of ${plural(sentBack.decidedTargets, "target")} accepted on the first result`,
+    ]),
+    ...row(4, "Time", [
+      `publish to archive: median ${formatSeconds(time.leadSeconds.median)}, p90 ${formatSeconds(time.leadSeconds.p90)}`,
+      `target work: median ${formatSeconds(time.targetWorkSecondsMedian)}; review: median ${formatSeconds(
+        time.reviewSecondsMedian,
+      )}`,
+    ]),
+  ];
+}
+
+function notOkLines(report: UsageReport): string[] {
+  const { notOk, sources } = report;
+  const total = (entries: readonly { readonly count: number }[]) =>
+    entries.reduce((sum, entry) => sum + entry.count, 0);
+  const lines = [
+    `${count(notOk.calls)} of ${plural(sources.calls, "call")} (${part(notOk.calls, sources.calls)}): ${plural(
+      total(notOk.refusals),
+      "refusal",
+    )}, ${plural(total(notOk.invalidRequests), "invalid request")}, ${plural(total(notOk.failures), "failure")}`,
+  ];
+  if (notOk.refusals.length > 0) {
+    lines.push(
+      `refusals: ${counted(notOk.refusals.map((entry) => [`${entry.code}/${entry.reason}`, entry.count]))}`,
+    );
+  }
+  if (notOk.invalidRequests.length > 0) {
+    lines.push(
+      `invalid requests: ${counted(notOk.invalidRequests.map((entry) => [entry.reason, entry.count]))}`,
+    );
+  }
+  if (notOk.failures.length > 0) {
+    lines.push(`failures: ${counted(notOk.failures.map((entry) => [entry.code, entry.count]))}`);
+  }
+  return lines;
+}
+
+function callLines(report: UsageReport): string[] {
+  const { waiting, duration, afterRefusal, recovery, neverCalled, whereCallsGo, byRole, sources } =
+    report;
+  const top = whereCallsGo.slice(0, 4);
+  const rest = sources.calls - top.reduce((sum, entry) => sum + entry.calls, 0);
+  const where = top.map(
+    (entry) => `${entry.tool} ${count(entry.calls)} (${part(entry.calls, sources.calls)})`,
+  );
+  if (rest > 0) where.push(`everything else ${count(rest)} (${part(rest, sources.calls)})`);
+  const operations = neverCalled.operations.slice(0, LISTED_OPERATIONS).join(", ");
+  const more = neverCalled.operations.length - LISTED_OPERATIONS;
+  return [
+    ...row(
+      5,
+      "Waiting",
+      waiting.demands === 0
+        ? ["no Demand with two recorded calls"]
+        : [
+            `share of a Demand's elapsed time in gaps of 10 min or more: median ${share(
+              waiting.medianShareTenMinutes,
+            )}`,
+            `in gaps of 1 h or more: median ${share(waiting.medianShareOneHour)} (${plural(
+              waiting.demands,
+              "Demand",
+            )} with two or more calls)`,
+          ],
+    ),
+    ...row(6, "Call duration", [
+      `median ${formatMilliseconds(duration.medianMs)}, p90 ${formatMilliseconds(duration.p90Ms)}, p99 ${formatMilliseconds(
+        duration.p99Ms,
+      )}`,
+      `slowest p90: ${
+        duration.slowest
+          .map((entry) => `${entry.tool} ${formatMilliseconds(entry.p90Ms)}`)
+          .join(", ") || "n/a"
+      }`,
+    ]),
+    ...row(7, "Not ok", notOkLines(report)),
+    ...row(8, "After a refusal", [
+      `refused or invalid calls followed by a success of the same tool within 10 min: ${count(
+        afterRefusal.followedBySuccess,
+      )}; not followed: ${count(afterRefusal.notFollowed)}`,
+    ]),
+    ...row(9, "Recovery", [
+      `recover mode ${plural(
+        Object.values(recovery.recoverCalls).reduce((sum, value) => sum + value, 0),
+        "call",
+      )}${Object.keys(recovery.recoverCalls).length === 0 ? "" : ` (${counted(Object.entries(recovery.recoverCalls))})`}; rearm ${count(
+        recovery.rearm,
+      )}; idempotent replays ${count(recovery.idempotentReplays)}; continue ${count(recovery.continued)}`,
+      `blocked previews ${count(recovery.blockedPreviews)} of ${count(recovery.previews)}`,
+    ]),
+    ...row(10, "Never called", [
+      `tools ${count(neverCalled.tools.length)} of ${count(neverCalled.toolsKnown)}${
+        neverCalled.tools.length === 0 ? "" : `: ${neverCalled.tools.join(", ")}`
+      }`,
+      `operations ${count(neverCalled.operations.length)} of ${count(neverCalled.operationsKnown)}${
+        operations.length === 0 ? "" : `: ${operations}`
+      }${more > 0 ? `, and ${count(more)} more (--json lists all)` : ""}`,
+    ]),
+    ...row(11, "Where calls go", [where.join(", ") || "n/a"]),
+    ...row(12, "By window role", [
+      `Controller ${count(byRole.controller)}, product ${count(byRole.product)}, design ${count(
+        byRole.design,
+      )}, test ${count(byRole.test)}`,
+    ]),
+  ];
+}
+
+function gapCell(summary: UsageDemandRow["gapsTenMinutes"]): string {
+  return summary.count === 0
+    ? "none"
+    : `${count(summary.count)}, ${formatSeconds(summary.seconds)} (${share(summary.share)})`;
+}
+
+function perDemandLines(rows: readonly UsageDemandRow[]): string[] {
+  if (rows.length === 0) return [];
+  const lines = [
+    "",
+    "Per Demand (numbered by first recorded call; elapsed is first to last recorded call)",
+    `${"#".padStart(3)}  ${"state".padEnd(19)}${"calls".padStart(6)}${"Controller".padStart(12)}${"not ok".padStart(
+      8,
+    )}  ${"elapsed".padEnd(13)}${"gaps >= 10 min".padEnd(26)}gaps >= 1 h`,
+  ];
+  for (const entry of rows) {
+    lines.push(
+      `${String(entry.number).padStart(3)}  ${`${entry.state}${entry.quick ? " (quick)" : ""}`.padEnd(19)}${count(
+        entry.calls,
+      ).padStart(
+        6,
+      )}${count(entry.controllerCalls).padStart(12)}${count(entry.notOk).padStart(8)}  ${formatSeconds(
+        entry.elapsedSeconds,
+      ).padEnd(13)}${gapCell(entry.gapsTenMinutes).padEnd(26)}${gapCell(entry.gapsOneHour)}`,
+    );
+    if (entry.gaps.length === 0) continue;
+    const listed = entry.gaps
+      .slice(0, LISTED_GAPS)
+      .map((gap) => `${formatSeconds(gap.seconds)} by ${gap.endedBy} ${gap.tool}`);
+    const more = entry.gaps.length - LISTED_GAPS;
+    const ended = `gaps ended: ${listed.join("; ")}${more > 0 ? `; and ${count(more)} shorter` : ""}`;
+    lines.push(...wrap(ended, LINE_WIDTH - 5).map((line) => `     ${line}`));
+  }
+  return lines;
+}
+
+/** 总表与每个 Demand 一行的等待表。 */
+export function renderUsageReport(report: UsageReport): string {
+  const lines = headerLines(report);
+  if (report.sources.calls > 0) {
+    lines.push(
+      "",
+      ...demandLines(report),
+      ...callLines(report),
+      ...perDemandLines(report.perDemand),
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** 一个 Demand 的时间线：相对第一次调用的时刻、角色、工具、操作、结局与耗时；十分钟以上的空档单独一行。 */
+export function renderUsageTimeline(timeline: UsageTimeline): string {
+  const width = (pick: (entry: UsageTimeline["calls"][number]) => string, minimum: number) =>
+    Math.max(minimum, ...timeline.calls.map((entry) => pick(entry).length)) + 2;
+  const toolWidth = width((entry) => entry.tool, 4);
+  const operationWidth = width((entry) => entry.operation ?? "-", 9);
+  const outcomeWidth = width((entry) => entry.outcome, 7);
+  const lines = [
+    `Timeline of Demand ${timeline.demand} (${timeline.state}): ${plural(
+      timeline.calls.length,
+      "call",
+    )} over ${formatSeconds(timeline.elapsedSeconds)}`,
+    `${"offset".padStart(9)}  ${"role".padEnd(12)}${"tool".padEnd(toolWidth)}${"operation".padEnd(
+      operationWidth,
+    )}${"outcome".padEnd(outcomeWidth)}duration`,
+  ];
+  for (const entry of timeline.calls) {
+    if (entry.gapSeconds >= 600) {
+      lines.push(`${" ".repeat(11)}... ${formatSeconds(entry.gapSeconds)} without a call ...`);
+    }
+    lines.push(
+      `${offset(entry.offsetSeconds).padStart(9)}  ${entry.role.padEnd(12)}${entry.tool.padEnd(toolWidth)}${(
+        entry.operation ?? "-"
+      ).padEnd(
+        operationWidth,
+      )}${entry.outcome.padEnd(outcomeWidth)}${formatMilliseconds(entry.milliseconds)}`,
+    );
+  }
+  const others = Object.entries(timeline.otherCalls).sort(
+    (left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1),
+  );
+  if (others.length > 0) {
+    lines.push(
+      `Calls without a Demand id recorded in this span (not attributed): ${counted(others)}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}

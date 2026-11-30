@@ -9,6 +9,7 @@ import {
   wakeflowHostRuntimeAt,
 } from "../../src/entrypoints/wakeflow-artifact-identity.js";
 import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
+import { TOOL_USAGE_ROOT_LABEL } from "../../src/entrypoints/wakeflow-tool-usage-record.js";
 import { parseSha256Digest } from "../../src/foundation/crypto/sha256.js";
 import { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import type { CommandExecution } from "../../src/kernel/command-shell.js";
@@ -98,6 +99,11 @@ const REAL_RUNS = Object.fromEntries(WAKEFLOW_PUBLIC_TOOLS.map((tool) => [tool.n
 test("ruling X1: the stale-artifact guard runs in the shell after admission and before the root opens, for mutating scopes only", async (t) => {
   const counter = { guarded: 0 };
   const opened = t.mock.method(RootedDirectory, "open");
+  // 入口在结果建好之后为用量记录再开一次根（ADR-0034），用它自己的位置记号；守卫的次序只看外壳开的那些。
+  const opens = (byUsageRecord: boolean): number =>
+    opened.mock.calls.filter(
+      (entry) => (entry.arguments[1] === TOOL_USAGE_ROOT_LABEL) === byUsageRecord,
+    ).length;
   const client = await connectWakeflowMcpTestClient(t, REAL_RUNS, {
     runtime: staleRuntime(counter),
   });
@@ -125,7 +131,7 @@ test("ruling X1: the stale-artifact guard runs in the shell after admission and 
     equal((await call(name, args)).startsWith("root-invalid/"), true, name);
   }
   equal(counter.guarded, 0);
-  equal(opened.mock.callCount(), 4, "each read-scoped call opened the root once");
+  equal(opens(false), 4, "each read-scoped call opened the root once");
 
   // Mutating scopes are refused by the guard; the root is never opened.
   for (const [name, args] of [
@@ -152,7 +158,7 @@ test("ruling X1: the stale-artifact guard runs in the shell after admission and 
     equal(await call(name, args), "precondition-failed/runtime-artifact-outdated", name);
   }
   equal(counter.guarded, 4);
-  equal(opened.mock.callCount(), 4, "a refused mutation never opens the workspace root");
+  equal(opens(false), 4, "a refused mutation never opens the workspace root");
 
   // X1's accepted byte change: a malformed mutation sent to a stale server gets the request's own
   // refusal (before: runtime-artifact-outdated), and the guard is not asked.
@@ -163,7 +169,8 @@ test("ruling X1: the stale-artifact guard runs in the shell after admission and 
     equal(await call(name, args), "invalid-request/schema", name);
   }
   equal(counter.guarded, 4);
-  equal(opened.mock.callCount(), 4);
+  equal(opens(false), 4);
+  equal(opens(true), 10, "the usage record tried the root once per call, after the result");
 });
 
 test("the server maps the runtime's artifact identity to a writer stamp once and hands it to every tool through the execution options (C11)", async (t) => {

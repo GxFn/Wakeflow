@@ -1,0 +1,419 @@
+import { parseWakeflowDurableIdOfKindOrNull } from "../contracts/identity/wakeflow-durable-id.js";
+import { isWakeflowErrorCode } from "../contracts/vocabulary/wakeflow-error-code.js";
+import type { WakeflowHostId } from "../contracts/vocabulary/wakeflow-host-id.js";
+import type { WakeflowNarrowedWindowRole } from "../contracts/vocabulary/wakeflow-role-tool-access.js";
+import type { WakeflowToolName } from "../contracts/vocabulary/wakeflow-tool-names.js";
+import {
+  createDirectoryAtomically,
+  DurableDirectoryMaterializationError,
+} from "../foundation/filesystem/durable-directory-materialization.js";
+import { unlinkRegularFileExactly } from "../foundation/filesystem/exact-regular-file-unlink.js";
+import {
+  type PortableResourcePath,
+  parsePortableResourcePath,
+} from "../foundation/filesystem/portable-resource-path.js";
+import { appendToPrivateFile } from "../foundation/filesystem/private-file-append.js";
+import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
+import { readStableResourceDirectory } from "../foundation/filesystem/stable-directory-read.js";
+import { encodeUtf8 } from "../foundation/text/utf8.js";
+import { hostObservationsRootRef, hostUsageRecordsRootRef } from "../kernel/layout.js";
+
+/**
+ * Wakeflow Entrypoint / MCP：公共工具调用的本机用量记录（ADR-0034）。
+ *
+ * 公共 MCP 入口在一次调用的结果建好之后，往
+ * `.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl` 追加一行 JSON。行里只有
+ * 封闭词汇的记号——工具名、下表里的请求成员取值、结果的 `status`、错误的 `code` 与 `reason`、窗口角色、
+ * 制品版本——加上耗时、返回的时刻与带类型的 Demand id。请求的其余部分、路径、会话或窗口标识、任何自由
+ * 文本都不进这一行：成员的取值不在表里就丢掉，所以一份畸形的请求也放不进文字。
+ *
+ * 它不是状态权威，也永远成不了输入：本模块在最上层（`entrypoints`），下面的每一层都不能引用它；`src` 里
+ * 没有读这份文件的代码，唯一的读者是维护者命令 `wf metrics usage`（`tooling/metrics/usage-metrics.ts`），
+ * 它不进制品。
+ *
+ * 写入是尽力而为：调用的结果在写之前已经建好，原样返回。工作区根打不开、宿主的 `observations` 目录还
+ * 不在，都不写也不计数；目标是符号链接、不是普通文件、月文件到了上限、打开或写入失败，不写，本进程记一次
+ * `dropped`，随下一条写成的行带出去。没有拒绝原因，没有门，不向 stderr 打印。
+ *
+ * 只在 `observations` 已经存在时才建 `usage`，从不在 `hosts/<host>` 下直接建东西：首次初始化要求那里没有
+ * 多余的目录（预览以 `fresh-local-not-bootstrap-prefix` 阻塞，窗口运行时的发布核对它恰好是 `identity` 与
+ * `projections`），而且不把多出来的目录拿走就一直过不去。`observations` 由初始化之后的第一条 hook 记录或
+ * 助手观察建出。代价是初始化到第一个窗口启动之间的几次调用没有记录。
+ */
+
+/** 一行记录的上限（字节，含行尾换行）。 */
+export const TOOL_USAGE_LINE_MAXIMUM_BYTES = 512;
+/** 一份月文件的上限：到了就不再追加，这个月余下的调用只计入 `dropped`。 */
+export const TOOL_USAGE_FILE_MAXIMUM_BYTES = 8 * 1024 * 1024;
+/** 保留最新的几份月文件；更早的在本进程第一次写进一个新月份时删掉。 */
+const TOOL_USAGE_RETAINED_MONTH_FILES = 6;
+
+/**
+ * 记录器自己打开工作区根时用的位置记号。这次打开在结果建好之后，与工具自己的那一次无关；失败一律吞掉，
+ * 所以这个记号从不进任何输出，只让测试分得清"外壳开了几次根"与"记录开了几次根"。
+ */
+export const TOOL_USAGE_ROOT_LABEL = "$usage.root";
+
+const DIRECTORY_MODE = 0o700;
+const MONTH_FILE_PATTERN = /^calls-\d{4}-\d{2}\.jsonl$/u;
+const LISTING_MAXIMUM_ENTRIES = 256;
+
+/**
+ * 一个记下来的请求成员：行里的键（成员的路径）与它的封闭取值；`present` 形式的键不读取值，只看哪个成员在
+ * （接受之后续接一步的 `thenPlan` 与 `thenComplete`）。
+ */
+export type ToolUsageOperationMember =
+  | Readonly<{ key: string; path: readonly string[]; values: readonly string[] }>
+  | Readonly<{ key: string; present: Readonly<Record<string, string>> }>;
+
+const member = (key: string, values: readonly string[]): ToolUsageOperationMember =>
+  Object.freeze({ key, path: Object.freeze(key.split(".")), values: Object.freeze([...values]) });
+
+const MODES = ["preview", "apply", "recover"] as const;
+const WORK_TYPES = ["implementation", "test"] as const;
+const DETAILS = ["full", "summary"] as const;
+
+/**
+ * 每个工具记下哪些请求成员，次序就是行里 `op` 的次序。取值与 21 份请求 Schema 里这些成员的枚举逐一相同，
+ * 请求顶层与下一层其余带枚举的成员列在测试的"不记"清单里（`tests/entrypoints/wakeflow-tool-usage-inventory
+ * .test.ts`）：Schema 多出一个取值或一个新的带枚举成员，那份测试就失败。
+ */
+export const TOOL_USAGE_OPERATIONS: {
+  readonly [Name in WakeflowToolName]: readonly ToolUsageOperationMember[];
+} = Object.freeze({
+  wakeflow_maintain_workspace: [
+    member("mode", MODES),
+    member("action", [
+      "fresh-initialize",
+      "reconfigure",
+      "reconcile",
+      "detach-repository",
+      "detach-workspace",
+    ]),
+  ],
+  wakeflow_register_window_binding: [
+    member("operation", [
+      "inspect",
+      "register",
+      "replace",
+      "relocate",
+      "decommission",
+      "release-claim",
+    ]),
+  ],
+  wakeflow_publish_requirement: [
+    member("mode", MODES),
+    member("action", ["publish", "activate", "withdraw"]),
+  ],
+  wakeflow_inspect_board: [member("view", ["list", "package"])],
+  wakeflow_create_demand: [member("mode", MODES)],
+  wakeflow_quick_demand: [member("mode", ["preview", "apply"])],
+  wakeflow_complete_demand: [member("mode", MODES)],
+  wakeflow_cancel_demand: [member("mode", MODES)],
+  wakeflow_continue_demand: [
+    member("mode", MODES),
+    member("action", ["continue", "record-decision"]),
+  ],
+  wakeflow_record_evidence: [
+    member("mode", MODES),
+    member("selection.kind", [
+      "hook-observation",
+      "transcript",
+      "test-output",
+      "diff",
+      "document",
+      "link",
+      "commit",
+    ]),
+  ],
+  wakeflow_plan_target_task: [member("taskPackage.workType", WORK_TYPES)],
+  wakeflow_prepare_delivery: [],
+  wakeflow_record_delivery_outcome: [
+    member("attempt.status", ["sent", "failed-before-send", "unknown"]),
+    member("resolution.disposition", ["accepted", "rejected-before-send"]),
+  ],
+  wakeflow_rearm_delivery: [],
+  wakeflow_import_target_result: [member("report.workType", WORK_TYPES)],
+  wakeflow_inspect_target_result_review: [member("detail", DETAILS)],
+  wakeflow_record_implementation_review_decision: [
+    member("decision", ["accept", "rework", "blocked", "escalate"]),
+    Object.freeze({
+      key: "then",
+      present: Object.freeze({ plan: "thenPlan", complete: "thenComplete" }),
+    }),
+  ],
+  wakeflow_record_test_review_decision: [
+    member("decision", ["accept", "request-another-attempt", "blocked", "escalate"]),
+  ],
+  wakeflow_pod: [member("mode", MODES), member("intent.kind", ["create", "close"])],
+  wakeflow_status: [member("detail", DETAILS)],
+  wakeflow_verify: [],
+});
+
+/**
+ * 结果顶层 `status` 的封闭取值：21 份结果 Schema 里这个成员的枚举之并（同一份测试核对）。它说得出被阻塞的
+ * 预览、幂等重放与恢复；没有顶层 `status` 的结果（status、verify、看板与窗口登记）不带这一项。
+ */
+export const TOOL_USAGE_RESULT_STATUSES: readonly string[] = Object.freeze([
+  "ready",
+  "blocked",
+  "committed",
+  "idempotent",
+  "completed",
+  "no-op",
+  "recovered",
+  "prepared",
+  "stopped",
+  "rearmed",
+  "recorded",
+  "current",
+]);
+
+const RESULT_STATUS_SET: ReadonlySet<string> = new Set(TOOL_USAGE_RESULT_STATUSES);
+const REASON_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+const REASON_MAXIMUM_LENGTH = 64;
+/** 不带类型前缀的 UUID 是会话句柄的形状，而它恰好也合 kebab-case 的词法：`reason` 里有这样一段就不写。 */
+const BARE_UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u;
+const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$/u;
+
+/** 一次调用的结局：成功时是投影好的结果对象，失败时是错误信封里的 `code` 与 `reason`。 */
+export type ToolUsageOutcome =
+  | Readonly<{ ok: true; result: unknown }>
+  | Readonly<{ ok: false; code: string; reason: string }>;
+
+export interface ToolUsageCall {
+  /** 登记的工具名，不是请求里的任何东西。 */
+  readonly tool: WakeflowToolName;
+  readonly request: unknown;
+  readonly outcome: ToolUsageOutcome;
+  /** 从角色门之前到结果投影完成的整毫秒数（单调时钟）。 */
+  readonly milliseconds: number;
+}
+
+/** 写这些记录的进程：启动时认出的窗口角色（Controller 与认不出的进程为 null）与制品版本。 */
+export interface ToolUsageProcess {
+  readonly role: WakeflowNarrowedWindowRole | null;
+  readonly version: string | null;
+}
+
+function ownMember(value: unknown, key: string): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  return Object.hasOwn(value, key) ? (value as Readonly<Record<string, unknown>>)[key] : undefined;
+}
+
+function memberAt(value: unknown, path: readonly string[]): unknown {
+  let current = value;
+  for (const key of path) current = ownMember(current, key);
+  return current;
+}
+
+function operationValue(request: unknown, entry: ToolUsageOperationMember): string | null {
+  if ("present" in entry) {
+    for (const [value, name] of Object.entries(entry.present)) {
+      const found = ownMember(request, name);
+      if (found !== undefined && found !== null && found !== false) return value;
+    }
+    return null;
+  }
+  const value = memberAt(request, entry.path);
+  return typeof value === "string" && entry.values.includes(value) ? value : null;
+}
+
+/** 请求里表内成员的取值，`键=值` 以逗号相连；一个都没有为 null。 */
+function operationOf(tool: WakeflowToolName, request: unknown): string | null {
+  const pairs: string[] = [];
+  for (const entry of TOOL_USAGE_OPERATIONS[tool]) {
+    const value = operationValue(request, entry);
+    if (value !== null) pairs.push(`${entry.key}=${value}`);
+  }
+  return pairs.length === 0 ? null : pairs.join(",");
+}
+
+/** 请求顶层的 `demandId`，没有就取结果的；只认带类型的 Demand id，别的形状一律当作没有。 */
+function demandOf(call: Readonly<ToolUsageCall>): string | null {
+  const requested = parseWakeflowDurableIdOfKindOrNull(
+    ownMember(call.request, "demandId"),
+    "demand",
+  );
+  if (requested !== null || !call.outcome.ok) return requested;
+  return parseWakeflowDurableIdOfKindOrNull(ownMember(call.outcome.result, "demandId"), "demand");
+}
+
+function outcomeFields(outcome: ToolUsageOutcome): Readonly<Record<string, string | boolean>> {
+  if (outcome.ok) {
+    const status = ownMember(outcome.result, "status");
+    return typeof status === "string" && RESULT_STATUS_SET.has(status)
+      ? { ok: true, status }
+      : { ok: true };
+  }
+  // 错误类型本身已经保证封闭的 code 与短的 kebab-case reason；这里按同样的词法再认一次，不合的不写。
+  const reasonAdmitted =
+    outcome.reason.length <= REASON_MAXIMUM_LENGTH &&
+    REASON_PATTERN.test(outcome.reason) &&
+    !BARE_UUID_PATTERN.test(outcome.reason);
+  return {
+    ok: false,
+    ...(isWakeflowErrorCode(outcome.code) ? { code: outcome.code } : {}),
+    ...(reasonAdmitted ? { reason: outcome.reason } : {}),
+  };
+}
+
+function wholeMilliseconds(value: number): number {
+  return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), 86_400_000) : 0;
+}
+
+/**
+ * 一次调用的那一行（含行尾换行）。成员次序固定；`dropped` 是本进程在上一条写成的行之后没能写下的条数，
+ * 为零时不带。按构造一行远小于上限；万一超过就不给出这一行（null），由调用方计入 `dropped`。
+ */
+export function renderToolUsageLine(
+  call: Readonly<ToolUsageCall>,
+  process: Readonly<ToolUsageProcess>,
+  at: Date,
+  dropped: number,
+): string | null {
+  const operation = operationOf(call.tool, call.request);
+  const demand = demandOf(call);
+  const version =
+    process.version !== null && VERSION_PATTERN.test(process.version) ? process.version : null;
+  const line = `${JSON.stringify({
+    v: 1,
+    at: at.toISOString(),
+    ms: wholeMilliseconds(call.milliseconds),
+    tool: call.tool,
+    ...(operation === null ? {} : { op: operation }),
+    ...outcomeFields(call.outcome),
+    ...(demand === null ? {} : { demand }),
+    ...(process.role === null ? {} : { role: process.role }),
+    version,
+    ...(dropped > 0 ? { dropped } : {}),
+  })}\n`;
+  return encodeUtf8(line, "$usage").byteLength > TOOL_USAGE_LINE_MAXIMUM_BYTES ? null : line;
+}
+
+/** 这个宿主在这个月的记录文件。 */
+function monthFileRef(hostId: WakeflowHostId, at: Date): PortableResourcePath {
+  return parsePortableResourcePath(
+    `${hostUsageRecordsRootRef(hostId)}/calls-${at.toISOString().slice(0, 7)}.jsonl`,
+    "$usage",
+  );
+}
+
+/**
+ * `usage` 目录还不在时建出它；宿主的 `observations` 不在（或不是目录）返回 false，什么都不建。别的进程
+ * 同时建好了算成功。
+ */
+async function ensureUsageDirectory(
+  root: RootedDirectory,
+  hostId: WakeflowHostId,
+): Promise<boolean> {
+  const observations = await root.inspectResourceOrNull(hostObservationsRootRef(hostId), "$usage");
+  if (observations === null || observations.node.kind !== "directory") return false;
+  try {
+    await createDirectoryAtomically(root, hostUsageRecordsRootRef(hostId), {
+      mode: DIRECTORY_MODE,
+    });
+  } catch (error: unknown) {
+    const raced =
+      error instanceof DurableDirectoryMaterializationError && error.reason === "target-exists";
+    if (!raced) throw error;
+  }
+  return true;
+}
+
+/**
+ * 只留最新的几份月文件（文件名按字典序即时间序）；删不掉的留给下一次。删除照缺省的档同步一次父目录：
+ * 一个月至多一次，不值得为它再登记一处降档。
+ */
+async function pruneMonthFiles(root: RootedDirectory, hostId: WakeflowHostId): Promise<void> {
+  const listing = await readStableResourceDirectory(root, hostUsageRecordsRootRef(hostId), {
+    maximumEntries: LISTING_MAXIMUM_ENTRIES,
+  });
+  const months = listing.entries
+    .filter((entry) => entry.node.kind === "file" && MONTH_FILE_PATTERN.test(entry.name))
+    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  for (const entry of months.slice(
+    0,
+    Math.max(0, months.length - TOOL_USAGE_RETAINED_MONTH_FILES),
+  )) {
+    try {
+      await unlinkRegularFileExactly(root, entry.resourcePath, { expectedNode: entry.node });
+    } catch {
+      // 退役旧月份是尽力而为。
+    }
+  }
+}
+
+export interface ToolUsageRecorder {
+  /** 记下一次调用。从不抛出，也不改变调用的结果。 */
+  record(root: string | null, call: Readonly<ToolUsageCall>): Promise<void>;
+}
+
+/**
+ * 一个服务进程的记录器。它只有两项进程内状态：没写成的条数（由下一行带走，那一行写成了就不再留着），
+ * 以及已经为哪个月份清理过旧文件。条数是按进程的，不按工作区。`clock` 是测试接缝，生产用墙钟。
+ */
+export function createToolUsageRecorder(
+  hostId: WakeflowHostId,
+  process: Readonly<ToolUsageProcess>,
+  clock: () => Date = () => new Date(),
+): ToolUsageRecorder {
+  let dropped = 0;
+  let prunedMonth: string | null = null;
+
+  /** 写这一行；返回写成了没有，`absent` 表示 `observations` 不在（既不写也不算作没写成）。 */
+  async function append(
+    root: RootedDirectory,
+    line: string,
+    at: Date,
+  ): Promise<"appended" | "absent" | "dropped"> {
+    const file = monthFileRef(hostId, at);
+    const bytes = encodeUtf8(line, "$usage");
+    const options = { maximumBytes: TOOL_USAGE_FILE_MAXIMUM_BYTES };
+    let outcome = await appendToPrivateFile(root, file, bytes, options);
+    if (outcome === "parent-missing") {
+      if (!(await ensureUsageDirectory(root, hostId))) return "absent";
+      outcome = await appendToPrivateFile(root, file, bytes, options);
+    }
+    return outcome === "appended" ? "appended" : "dropped";
+  }
+
+  async function write(root: RootedDirectory, call: Readonly<ToolUsageCall>): Promise<void> {
+    const at = clock();
+    // 这一行带走到此刻为止没写成的条数：取走是同步的，同一个进程里交错的两次调用不会带走同一批。
+    // 这一行自己没写成，就把带走的还回去，再加上它自己。
+    const carried = dropped;
+    dropped = 0;
+    let outcome: "appended" | "absent" | "dropped" = "dropped";
+    try {
+      const line = renderToolUsageLine(call, process, at, carried);
+      if (line !== null) outcome = await append(root, line, at);
+    } finally {
+      if (outcome !== "appended") dropped += carried + (outcome === "dropped" ? 1 : 0);
+    }
+    const month = at.toISOString().slice(0, 7);
+    if (outcome === "appended" && prunedMonth !== month) {
+      prunedMonth = month;
+      await pruneMonthFiles(root, hostId).catch(() => undefined);
+    }
+  }
+
+  return Object.freeze({
+    async record(rootValue: string | null, call: Readonly<ToolUsageCall>): Promise<void> {
+      if (rootValue === null) return;
+      let root: RootedDirectory;
+      try {
+        root = await RootedDirectory.open(rootValue, TOOL_USAGE_ROOT_LABEL);
+      } catch {
+        return;
+      }
+      try {
+        await write(root, call);
+      } catch {
+        // 没写成的那一条已经在 `write` 里计过数：记录从不让调用失败。
+      } finally {
+        await root.close().catch(() => undefined);
+      }
+    },
+  });
+}

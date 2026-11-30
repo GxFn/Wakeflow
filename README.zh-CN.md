@@ -104,7 +104,7 @@ enabled = true
 | --- | --- | --- |
 | `wakeflow.config.json` | Wakeflow，tracked | 程序身份、拓扑（仓库、支持面、窗口、pod）、ledger 根、治理、宿主偏好。只有 `fresh-initialize`、`reconfigure`（也可以新增一个产品仓库）、`detach-repository` 与 `wakeflow_pod` 写它；`detach-workspace` 把它改名为 `wakeflow.detached.json`。 |
 | `.wakeflow-active/` | Wakeflow，ignored | 活动状态：`index.md`、`current/workspace-current-status.md`、每个 Demand 的根与进度投影、需求看板。 |
-| `.wakeflow-local/` | Wakeflow，ignored | 宿主私有运行时：窗口绑定（真实会话或线程标识只住在这里）、hook 观察记录、pod 回执、维护日志。 |
+| `.wakeflow-local/` | Wakeflow，ignored | 宿主私有运行时：窗口绑定（真实会话或线程标识只住在这里）、hook 观察记录、pod 回执、维护日志。工具调用的本机日志（每次调用一行：工具、操作、结局、耗时与 Demand id，没有请求的内容）也记在这里，不离开这台机器。 |
 | `../wakeflow-ledger/`（可配置） | Wakeflow，tracked | 需求包记录与 Demand 归档。 |
 | `Design/`、`Test/` | Wakeflow 管理或外部拥有 | Design 与 Test 窗口工作的支持面。 |
 | `AGENTS.md` / `CLAUDE.md` | 你的，含一个托管块 | Wakeflow 只在工作区指令文件里维护一个托管块；块外全是你的。 |

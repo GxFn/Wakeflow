@@ -39,6 +39,7 @@ import {
   WAKEFLOW_HOOK_HOST_ARGUMENT,
   WAKEFLOW_HOOK_OBSERVER_MARKER,
 } from "../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
+import { WAKEFLOW_HOST_IDS } from "../../src/contracts/vocabulary/wakeflow-host-id.js";
 import { createClaudeCodeWakeflowMcpServer } from "../../src/entrypoints/claude-code-wakeflow-mcp.js";
 import { runWakeflowHookObserver } from "../../src/entrypoints/wakeflow-hook-observer.js";
 import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
@@ -77,6 +78,7 @@ import {
   demandProjectionIndexRef,
   demandProjectionProgressRef,
   hostHookObservationsRootRef,
+  hostUsageRecordsRootRef,
   WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF,
   WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF,
   WORK_CLAIMS_ROOT_REF,
@@ -609,14 +611,16 @@ function planStepKinds(previewed: MaintenancePreviewResult): readonly string[] {
 
 /**
  * 工作区整树字节快照：相对路径到字节。判定"preview 零写"与"apply 只改声明差异"都靠它，
- * 因此不能只看目录项。排除的只有两类：Git 自身，以及维护协议记录自己这一次执行的地方
- * （事务日志与维护闸）——那是执行机制的痕迹，每次 apply 都会变，与"改了哪些声明"无关。
- * `.wakeflow-local` 的其余部分（窗口绑定、工作声明、hook 记录、pod 回执、活动投影）都留在
- * 快照里：它们是运行时状态，一次 preview 动了它们同样是写。
+ * 因此不能只看目录项。排除的只有三类：Git 自身；维护协议记录自己这一次执行的地方
+ * （事务日志与维护闸）——那是执行机制的痕迹，每次 apply 都会变，与"改了哪些声明"无关；以及公共 MCP 入口
+ * 给每次调用（只读与 preview 也算）追加一行的本机用量记录（ADR-0034）——那是调用本身的痕迹，没有任何
+ * 代码读它来做判断。`.wakeflow-local` 的其余部分（窗口绑定、工作声明、hook 记录、pod 回执、活动投影）都
+ * 留在快照里：它们是运行时状态，一次 preview 动了它们同样是写。
  */
 const WORKSPACE_SNAPSHOT_SKIPPED_PREFIXES: readonly string[] = Object.freeze([
   ".git",
   ".wakeflow-local/runtime/maintenance",
+  ...WAKEFLOW_HOST_IDS.map((hostId) => hostUsageRecordsRootRef(hostId)),
 ]);
 
 function snapshotWorkspaceBytes(

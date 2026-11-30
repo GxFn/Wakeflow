@@ -165,7 +165,10 @@ failure on purpose: "we could not check" is never reported as "it is fine".
 
 - It runs entirely on your machine: a tool server over stdio and the
   plugin's hooks, both started as `node` by your agent host. It makes no
-  network call, sends no telemetry and needs no account.
+  network call, sends no telemetry and needs no account. A local log of its
+  tool calls (one line per call: tool, operation, outcome, duration and Demand
+  id, never the request's text) is kept under `.wakeflow-local/` and never
+  leaves the machine.
 - Inside the workspace it writes `wakeflow.config.json`, `.wakeflow-active/`,
   `.wakeflow-local/` (runtime state, hook records and the host assets it
   publishes), the ledger directory you chose, the Design and Test surfaces it

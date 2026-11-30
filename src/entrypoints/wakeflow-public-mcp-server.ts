@@ -81,6 +81,7 @@ export function createWakeflowMcpServer(
       executionRoots: windowExecutionRoots(runtime),
     }),
     listedTools: listedRole === null ? null : wakeflowRoleToolAccess(listedRole),
+    callerRole: listedRole,
   });
   return server;
 }

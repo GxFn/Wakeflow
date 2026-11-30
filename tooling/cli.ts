@@ -30,6 +30,8 @@ import {
   type SessionCallMetrics,
 } from "./metrics/demand-metrics.js";
 import { measureStorageCalls, type StorageMetrics } from "./metrics/storage-metrics.js";
+import { measureUsage, type UsageReport } from "./metrics/usage-metrics.js";
+import { renderUsageReport, renderUsageTimeline } from "./metrics/usage-report-text.js";
 import { planVersionBump } from "./release/bump-version.js";
 import { refreshPluginCache } from "./release/cache-refresh.js";
 import {
@@ -95,6 +97,7 @@ npm run wf -- timings apply --receipt .build/verification/run-ID/receipt.json
 npm run wf -- metrics archive --dir ARCHIVE_REVISION_DIR
 npm run wf -- metrics transcript --input SESSION_JSONL [--since ISO_TIME] [--until ISO_TIME]
 npm run wf -- metrics storage --candidate PLUGIN_ARTIFACT --root DISPOSABLE_WORKSPACE [--tool wakeflow_NAME] [--arguments JSON] [--runs N]
+npm run wf -- metrics usage --root WORKSPACE [--since ISO_TIME] [--until ISO_TIME] [--timeline N|latest] [--json]
 
 Verification writes private receipts under .build/verification/. It never rebuilds plugins/ implicitly.
 Verify gate refuses to start on a Node other than the one .nvmrc pins, unless WAKEFLOW_ALLOW_UNPINNED_NODE=1 is set for a deliberate run on another version; quick and artifact only report the difference (summary field node).
@@ -111,6 +114,7 @@ Every verify, handoff build:check and \`npm run locked -- <command>\` holds the 
 Mcp call starts a new stdio process on a verified artifact copy and calls one public tool once; mutations are real, so use only disposable workspaces. It proves nothing about an existing chat's MCP.
 Cache refresh runs the host CLI only with --yes (uninstall, then install) and compares the cache manifest with the committed artifact; windows still need a restart or resume.
 Test flaky repeats one focused run N times under the build lock and never retries a failure away. Test levels classifies every test file by the testing standard's six levels from static facts and the duration table, naming over-budget, mixed and mis-suffixed files; it runs nothing. Atlas drift only reads the map subproject's own check.
+Metrics usage reads one workspace's private usage records (one line per public tool call, ADR-0034) and its archives, and prints numbers only: Demands are numbered by first appearance, and no Demand id or path is printed. It prints text; --json prints the same numbers as JSON.
 Scaffold writes a failing test skeleton, a gate-log section header or a Design draft pair (requirement.md and landing.md from the Design skill's own skeletons) only with --apply; timings apply rewrites the tracked duration table, which is a new repository input.
 `;
 
@@ -165,6 +169,8 @@ function flags(args: readonly string[]): Map<string, string[]> {
         "--title",
         "--design",
         "--name",
+        "--timeline",
+        "--json",
       ].includes(key) ||
       values.has(key)
     )
@@ -172,7 +178,7 @@ function flags(args: readonly string[]): Map<string, string[]> {
     const collected: string[] = [];
     while (i < args.length && !args[i]?.startsWith("--")) collected.push(args[i++] ?? "");
     if (
-      ["--preview", "--changed", "--no-artifacts", "--apply", "--yes"].includes(key)
+      ["--preview", "--changed", "--no-artifacts", "--apply", "--yes", "--json"].includes(key)
         ? collected.length !== 0
         : collected.length === 0 || (key !== "--files" && collected.length !== 1)
     )
@@ -610,12 +616,67 @@ function runTimingsCommand(
   };
 }
 
-/** 1.4 的三个度量：归档里的手写字节数与两段时长，会话记录里的工具调用数。只读。 */
+/** 以文字而不是 JSON 打印的结果：主程序原样写出 `text`。 */
+interface ToolingText {
+  readonly kind: "WakeflowToolingText";
+  readonly schemaVersion: 1;
+  readonly status: "passed" | "failed";
+  readonly text: string;
+}
+
+function isToolingText(value: unknown): value is ToolingText {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "kind" in value &&
+    value.kind === "WakeflowToolingText"
+  );
+}
+
+/** 一个工作区的用量报告（ADR-0034）：缺省打印文字，`--json` 给出同一组数字。只读。 */
+function runUsageMetrics(options: Map<string, string[]>, root: string): UsageReport | ToolingText {
+  const workspace = options.get("--root")?.[0];
+  const since = options.get("--since")?.[0] ?? null;
+  const until = options.get("--until")?.[0] ?? null;
+  const wanted = options.get("--timeline")?.[0];
+  const allowed = ["--root", "--since", "--until", "--timeline", "--json"];
+  if (
+    workspace === undefined ||
+    [...options.keys()].some((key) => !allowed.includes(key)) ||
+    [since, until].some((value) => value !== null && Number.isNaN(Date.parse(value))) ||
+    (wanted !== undefined && wanted !== "latest" && !/^[1-9]\d{0,5}$/u.test(wanted))
+  )
+    invalid();
+  const report = measureUsage({
+    workspace: path.resolve(root, workspace),
+    since,
+    until,
+    timeline: wanted === undefined ? null : wanted === "latest" ? "latest" : Number(wanted),
+  });
+  if (options.has("--json")) return report;
+  const sections = [renderUsageReport(report)];
+  if (report.timeline !== null) sections.push(renderUsageTimeline(report.timeline));
+  if (report.problem !== null) sections.push(`${report.problem}\n`);
+  return {
+    kind: "WakeflowToolingText",
+    schemaVersion: 1,
+    status: report.status,
+    text: sections.join("\n"),
+  };
+}
+
+/** 1.4 的三个度量（归档里的手写字节数与两段时长，会话记录里的工具调用数）、存储调用数与用量报告。只读。 */
 function runMetricsCommand(
   action: string | undefined,
   options: Map<string, string[]>,
   root: string,
-): DemandArchiveMetrics | SessionCallMetrics | Promise<Readonly<StorageMetrics>> {
+):
+  | DemandArchiveMetrics
+  | SessionCallMetrics
+  | UsageReport
+  | ToolingText
+  | Promise<Readonly<StorageMetrics>> {
+  if (action === "usage") return runUsageMetrics(options, root);
   if (action === "storage") {
     const candidate = options.get("--candidate")?.[0];
     const workspace = options.get("--root")?.[0];
@@ -726,7 +787,9 @@ if (isMainModule(import.meta.url)) {
     process.on("SIGTERM", abort);
     try {
       const result = await runToolingCli(args, process.cwd(), controller.signal);
-      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      process.stdout.write(
+        isToolingText(result) ? result.text : `${JSON.stringify(result, null, 2)}\n`,
+      );
       process.exitCode =
         "exitCode" in result
           ? result.exitCode

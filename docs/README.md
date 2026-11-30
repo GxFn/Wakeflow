@@ -42,7 +42,7 @@ docs/
 | 文档 | 职责 | 状态 |
 | --- | --- | --- |
 | [plan/typescript-reimplementation-plan.md](./plan/typescript-reimplementation-plan.md) | TypeScript 能力重构的阶段、约束 TSD-01 到 TSD-16、执行顺序 P0 与 L0 到 L3、完成定义 | E0 到 E4 全部 `complete`（2026-09-20，gate-log §13.104）；真实宿主进展见 §13.139，Codex main 与 CLI/Git worktree 闭环、关闭已通过；App 原生工作树创建入口、Windows 及发布仍待验证或完成 |
-| [decisions/README.md](./decisions/README.md) | 决策索引 | ADR-0001 到 ADR-0033 已接受（ADR-0023 到 ADR-0033 逐条见索引：窗口活动标记、退出路径、Claude Code 的两种窗口传输、迭代节奏、落地按许可身份、只读 git 观察、调用形状、结果报告升级、防御留存标准、存储准入、内核咨询锁；ADR-0022 首次引导与日常使用分开于 2026-10-19 接受；ADR-0020 威胁模型于 2026-10-18 按 Q5 接受；ADR-0021 发布模型与平台范围：正式版本号、一版本一字节、仅 macOS、Codex 为 preview）；ADR-0003 于 09-03 修订；ADR-0009 两处调整、ADR-0010 的 pod 模型、ADR-0011 需求包均于 09-04 确认；ADR-0010 未决三项于 09-18 关闭 |
+| [decisions/README.md](./decisions/README.md) | 决策索引 | ADR-0001 到 ADR-0034 已接受（ADR-0023 到 ADR-0034 逐条见索引：窗口活动标记、退出路径、Claude Code 的两种窗口传输、迭代节奏、落地按许可身份、只读 git 观察、调用形状、结果报告升级、防御留存标准、存储准入、内核咨询锁、本机用量记录；ADR-0022 首次引导与日常使用分开于 2026-10-19 接受；ADR-0020 威胁模型于 2026-10-18 按 Q5 接受；ADR-0021 发布模型与平台范围：正式版本号、一版本一字节、仅 macOS、Codex 为 preview）；ADR-0003 于 09-03 修订；ADR-0009 两处调整、ADR-0010 的 pod 模型、ADR-0011 需求包均于 09-04 确认；ADR-0010 未决三项于 09-18 关闭 |
 | [requirements/capabilities/](./requirements/capabilities/) | 能力卡，按能力组逐项确认的场景、不变量、宿主差异与实现判断 | 第 1 到 10 组全部已确认（2026-09-04） |
 | [requirements/wakeflow-functions-and-scenarios.md](./requirements/wakeflow-functions-and-scenarios.md) | 自顶向下的功能与场景总览：定位、核心对象、主流程直线、F1 到 F11 功能清单、宿主差异、明确不做 | draft，待用户确认理解一致 |
 | [requirements/typescript-dual-artifact-build.md](./requirements/typescript-dual-artifact-build.md) | 单一源码、双宿主制品、轻量测试需求 | 已确认 |

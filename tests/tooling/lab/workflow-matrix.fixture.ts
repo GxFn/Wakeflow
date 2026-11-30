@@ -1,4 +1,4 @@
-import { equal, ok, rejects } from "node:assert/strict";
+import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
@@ -12,11 +12,12 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { runToolingCli } from "../../../tooling/cli.js";
-import { disposeLab, inspectLab } from "../../../tooling/lab/lab.js";
+import { disposeLab, inspectLab, runLab } from "../../../tooling/lab/lab.js";
 import {
   BUSINESS_SCENARIOS,
   type BusinessScenario,
 } from "../../../tooling/lab/workflow-context.js";
+import { measureUsage } from "../../../tooling/metrics/usage-metrics.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
 
 /**
@@ -94,6 +95,35 @@ export function registerWorkflowMatrix(
         equal(observed.total, 6);
         equal(observed.count, 3);
       }
+      // 用量记录（ADR-0034）：制品里的服务给这次实验的每次调用追加一行。读取方行行读得回来，一条没丢，
+      // 并且把这些调用与归档对到同一个 Demand 上。
+      const usage = measureUsage({
+        workspace: path.join(root, "Workspace"),
+        since: null,
+        until: null,
+        timeline: null,
+      });
+      ok(usage.sources.calls > 0);
+      deepEqual([usage.sources.unreadableLines, usage.sources.dropped], [0, 0]);
+      deepEqual(Object.keys(usage.sources.hosts), [host]);
+      equal(Object.keys(usage.sources.versions).includes("unknown"), false);
+      deepEqual(
+        usage.perDemand.map((row) => row.state),
+        ["archived completed"],
+      );
+      // 封存之后再跑只读 readiness（`lab run --id`）：它的五次调用各让用量的月文件长一行，除此之外整棵树
+      // 不变，所以 readiness 通过，之后的 inspect 与清理照常，用量目录连同月文件一起删掉。
+      equal(inspectLab(repository, receipt.id).status, "passed");
+      const readiness = await runLab(repository, receipt.id);
+      equal(readiness.status, "passed", JSON.stringify(readiness));
+      const afterReadiness = measureUsage({
+        workspace: path.join(root, "Workspace"),
+        since: null,
+        until: null,
+        timeline: null,
+      });
+      equal(afterReadiness.sources.calls, usage.sources.calls + 5);
+      deepEqual([afterReadiness.sources.unreadableLines, afterReadiness.sources.dropped], [0, 0]);
       equal(inspectLab(repository, receipt.id).status, "passed");
       const preview = await disposeLab(repository, receipt.id);
       ok("planDigest" in preview);

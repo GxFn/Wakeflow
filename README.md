@@ -177,7 +177,7 @@ appears:
 | --- | --- | --- |
 | `wakeflow.config.json` | Wakeflow, tracked | Program identity, topology (repositories, support surfaces, windows, pods), ledger root, governance, host preferences. Only `fresh-initialize`, `reconfigure` (which can also add a product repository), `detach-repository` and `wakeflow_pod` write it; `detach-workspace` renames it to `wakeflow.detached.json`. |
 | `.wakeflow-active/` | Wakeflow, ignored | Active state: `index.md`, `current/workspace-current-status.md`, per-Demand roots and progress projections, the requirement board. |
-| `.wakeflow-local/` | Wakeflow, ignored | Host-private runtime: window bindings (the only place a real session or thread id lives), hook observations, pod receipts, maintenance journals. |
+| `.wakeflow-local/` | Wakeflow, ignored | Host-private runtime: window bindings (the only place a real session or thread id lives), hook observations, pod receipts, maintenance journals. A local log of tool calls (one line per call: tool, operation, outcome, duration and Demand id, never the request's text) is kept here too and never leaves the machine. |
 | `../wakeflow-ledger/` (configurable) | Wakeflow, tracked | Requirement package records and Demand archives. |
 | `Design/`, `Test/` | Wakeflow-managed or external | The support surfaces the Design and Test windows work in. |
 | `AGENTS.md` / `CLAUDE.md` | Yours, with a managed block | Wakeflow keeps one block in the workspace instruction file; everything outside it is yours. |

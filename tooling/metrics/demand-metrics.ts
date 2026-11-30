@@ -234,6 +234,58 @@ export function measureArchivedDemand(revisionDirectory: string): DemandArchiveM
   };
 }
 
+/** 一个归档的结局与首过情况：用量报告（`usage-metrics.ts`）与归档的另外几个量合用。 */
+export interface DemandArchiveOutcome {
+  /** 终态事件的种类；归档里没有终态事件为 null。 */
+  readonly terminal: "completed" | "cancelled" | null;
+  /** 终态事件记下的时刻。 */
+  readonly terminalAt: string | null;
+  /** 第一个事件（发布）到终态事件的秒数。 */
+  readonly leadSeconds: number | null;
+  readonly targets: Readonly<{ implementation: number; test: number }>;
+  /** 有过决定的目标数，以及其中第一个决定就是 accept 的。 */
+  readonly decidedTargets: number;
+  readonly firstPassAccepted: number;
+}
+
+const TERMINAL_EVENTS: Readonly<Record<string, "completed" | "cancelled">> = {
+  "lifecycle.demand-completed": "completed",
+  "lifecycle.demand-cancelled": "cancelled",
+};
+
+/** 一个归档修订目录的结局：终态、发布到终态的时长、目标的工作类型与首过情况。只读。 */
+export function measureArchivedDemandOutcome(revisionDirectory: string): DemandArchiveOutcome {
+  const events = readEvents(revisionDirectory);
+  const terminalEvent = events.find((event) => TERMINAL_EVENTS[event.eventType] !== undefined);
+  const first = events[0];
+  const firstDecisions = new Map<string, string>();
+  let test = 0;
+  let implementation = 0;
+  for (const event of events) {
+    if (event.eventType === "tasking.target-task-planned") {
+      if (stringAt(recordAt(event.data, "taskPackage"), "workType") === "test") test += 1;
+      else implementation += 1;
+    }
+    if (event.eventType !== "review.target-result-decided") continue;
+    const decision = recordAt(event.data, "decision");
+    const target = stringAt(decision, "targetTaskId");
+    if (!firstDecisions.has(target)) firstDecisions.set(target, stringAt(decision, "decision"));
+  }
+  return {
+    terminal:
+      terminalEvent === undefined ? null : (TERMINAL_EVENTS[terminalEvent.eventType] ?? null),
+    terminalAt: terminalEvent?.recordedAt ?? null,
+    leadSeconds:
+      terminalEvent === undefined || first === undefined
+        ? null
+        : secondsBetween(first.recordedAt, terminalEvent.recordedAt),
+    targets: { implementation, test },
+    decidedTargets: firstDecisions.size,
+    firstPassAccepted: [...firstDecisions.values()].filter((decision) => decision === "accept")
+      .length,
+  };
+}
+
 const HELPER_COMMAND = /operations\/assets\/[a-z]+\.mjs/u;
 
 /** 宿主给 MCP 工具加的前缀以 `__` 分段（服务器名里也可能有 wakeflow），工具名是最后一段。 */

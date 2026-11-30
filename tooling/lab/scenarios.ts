@@ -136,6 +136,8 @@ export async function runReadinessScenario(
   if (pod.status !== "ready" || !isRecord(pod.plan) || pod.plan.kind !== "create")
     throw new LabError("lab-pod-preview-blocked");
   passed.push("pod-create-preview");
+  // The comparison leaves the usage month files out (ADR-0034): each call above appended one line
+  // to them when the workspace has seen a hook record. Nothing else in the tree may differ.
   assertSameInventory(before, snapshotLabTree(root));
   passed.push("zero-workspace-writes");
   return passed;

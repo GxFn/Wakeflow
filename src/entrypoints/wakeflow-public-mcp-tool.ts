@@ -13,14 +13,18 @@ import type { WakeflowToolName } from "../contracts/vocabulary/wakeflow-tool-nam
 import { canonicalizeJson } from "../foundation/data/canonical-json.js";
 import { type JsonValue, parseJsonValue } from "../foundation/data/json-value.js";
 import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
+import { readMonotonicClock } from "../foundation/time/monotonic-clock.js";
+import { monotonicDurationBetween } from "../foundation/time/monotonic-duration.js";
 import { toWakeflowError, type WakeflowError } from "../kernel/error.js";
 import { createIncidentId, recordIncident } from "../kernel/incident.js";
 import { assertCanonicalTextWithinLimit } from "../kernel/limits.js";
 import { assertPublicJson, createRedactionBoundary } from "../kernel/redaction.js";
 import { publicToolDefinition } from "../kernel/tool-registry.js";
 import type { WakeflowHostRuntime } from "../workspace/host/wakeflow-host.js";
+import type { WakeflowNarrowedWindowRole } from "../contracts/vocabulary/wakeflow-role-tool-access.js";
 import { wakeflowArtifactWriterOf } from "./wakeflow-artifact-identity.js";
 import type { WakeflowCallAuthorizer } from "./wakeflow-caller-role-gate.js";
+import { createToolUsageRecorder, type ToolUsageOutcome } from "./wakeflow-tool-usage-record.js";
 
 /**
  * Wakeflow Entrypoint / MCP：公共工具的协议边界。
@@ -30,6 +34,10 @@ import type { WakeflowCallAuthorizer } from "./wakeflow-caller-role-gate.js";
  * 交出参数，命令外壳做被动 JSON 解析，工具合同跑唯一一次请求 Schema，失败是结构化的 `invalid-request`
  * （R13，2026-11-27 裁定）。"这次调用会不会写"也不在这里判断：过期制品守卫随执行选项交给外壳，外壳在请求
  * 准入之后按工具的范围决定是否调用它（裁定 X1）。
+ *
+ * 结果或错误信封建好之后，每次调用往工作区的私有目录追加一行本机用量记录（ADR-0034，
+ * `wakeflow-tool-usage-record.ts`）：只有这里恰好看见每一次公共调用一次——命令外壳还会跑快速 Demand 与续接
+ * 一步的内层调用，又看不见被角色门拒绝的调用。记录写成与否都不改变返回的结果。
  */
 
 /** 进程级脱敏边界：用户 home 路径永不进入任何公共结果，与各 owner 的根扫描叠加。 */
@@ -146,11 +154,18 @@ function writeIncidentLine(line: string): void {
   }
 }
 
+/** 一次失败的调用：交给 SDK 的结果，加信封里实际写出的 `code` 与 `reason`（用量记录记的就是这两个）。 */
+interface FailedToolCall {
+  readonly result: CallToolResult;
+  readonly code: string;
+  readonly reason: string;
+}
+
 async function failedToolResult(
   tool: string,
   error: unknown,
   request: unknown,
-): Promise<CallToolResult> {
+): Promise<Readonly<FailedToolCall>> {
   const failure = toWakeflowError(error, "$");
   let details: Readonly<WakeflowPublicMcpErrorDetails> = failure.toPublicDetails();
   if (INCIDENT_CODES.has(failure.code)) {
@@ -164,14 +179,14 @@ async function failedToolResult(
       `wakeflow: incident ${incidentId} (${tool}: ${failure.code}/${failure.reason})`,
     );
   }
+  const envelope = redactedErrorEnvelope(tool, details);
   return {
-    content: [
-      {
-        type: "text",
-        text: canonicalizeJson(redactedErrorEnvelope(tool, details), "$mcpError"),
-      },
-    ],
-    isError: true,
+    result: {
+      content: [{ type: "text", text: canonicalizeJson(envelope, "$mcpError") }],
+      isError: true,
+    },
+    code: envelope.error.code,
+    reason: envelope.error.reason,
   };
 }
 
@@ -219,7 +234,8 @@ const WAKEFLOW_PASS_THROUGH_VALIDATOR: jsonSchemaValidator = Object.freeze({
  * `tools/list` 只公开请求 Schema（ADR-0004）；结果由各工具按结果 Schema 准入。每次调用先过角色门，再以
  * 组合根固定的宿主运行时与执行选项跑工具：取消信号、本进程的写者戳（C11，没有 manifest 的构建为 null）与
  * 过期制品守卫（没有制品身份时不给）。本函数不保存动态 registry、不选择领域 owner，也不解释业务错误。
- * `listedTools` 给了就只登记这些名字的工具（按角色的工具子集，ADR-0029），null 登记全部。
+ * `listedTools` 给了就只登记这些名字的工具（按角色的工具子集，ADR-0029），null 登记全部。`callerRole` 是进程
+ * 启动时认出的窗口角色，只写进用量记录（Controller 与认不出的进程为 null）。
  */
 export function registerWakeflowPublicMcpCatalog(
   server: McpServer,
@@ -228,11 +244,16 @@ export function registerWakeflowPublicMcpCatalog(
   options: Readonly<{
     authorizeCall?: WakeflowCallAuthorizer;
     listedTools: readonly WakeflowToolName[] | null;
+    callerRole?: WakeflowNarrowedWindowRole | null;
   }>,
 ): void {
   const { authorizeCall, listedTools } = options;
   const writer = runtime.artifact === null ? null : wakeflowArtifactWriterOf(runtime.artifact);
   const guard = runtime.artifact?.assertUnchanged;
+  const usage = createToolUsageRecorder(runtime.current.hostId, {
+    role: options.callerRole ?? null,
+    version: runtime.artifact?.version ?? null,
+  });
   for (const tool of tools) {
     if (listedTools !== null && !listedTools.includes(tool.name)) continue;
     const definition = publicToolDefinition(tool);
@@ -249,10 +270,13 @@ export function registerWakeflowPublicMcpCatalog(
       },
       async (request: unknown, context) => {
         const signal = context.mcpReq.signal;
+        const started = readMonotonicClock();
+        let result: CallToolResult;
+        let outcome: ToolUsageOutcome;
         try {
           // 按窗口角色的归属表（ADR-0020 决定 3）：认得出调用方角色而工具不归它时，在任何读写之前拒绝。
           await authorizeCall?.(tool.name, request, signal);
-          return successfulToolResult(
+          result = successfulToolResult(
             await tool.run(
               runtime,
               request,
@@ -263,9 +287,20 @@ export function registerWakeflowPublicMcpCatalog(
               }),
             ),
           );
+          outcome = { ok: true, result: result.structuredContent };
         } catch (error: unknown) {
-          return await failedToolResult(tool.name, error, request);
+          const failed = await failedToolResult(tool.name, error, request);
+          result = failed.result;
+          outcome = { ok: false, code: failed.code, reason: failed.reason };
         }
+        // 结果已经建好：记录不用这次调用的取消信号（被取消的调用照样记下），写成与否都原样返回结果。
+        await usage.record(requestRoot(request), {
+          tool: tool.name,
+          request,
+          outcome,
+          milliseconds: Number(monotonicDurationBetween(started, readMonotonicClock())) / 1_000_000,
+        });
+        return result;
       },
     );
   }

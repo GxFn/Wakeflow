@@ -113,7 +113,7 @@ npm run --silent wf -- lab dispose --id lab-EXAMPLE --plan-digest sha256:EXAMPLE
 
 候选先通过已有逐文件制品校验，再复制到源码仓库之外；副本再次验摘要，使用当前 Node 和官方 SDK 启动 `mcp/server.mjs`。初始化执行 preview / planDigest / apply，配置和 ledger 不由脚本手写。回执标记 `synthetic`、`generated-stdio`、生产默认 `fsync`；创建成功不代表业务验收或原生宿主已激活。
 
-`lab run --id` 运行只读 `readiness`：新 MCP 进程的制品摘要、idle 状态、工作区 verify、reconcile 零步与 no-op、pod 创建预览，以及整棵环境树无持久文件变化。它不发布需求、不发送消息、不完成 Demand，也不合成 hook。可以对同一未修改测试区反复执行，每次保留独立回执。
+`lab run --id` 运行只读 `readiness`：新 MCP 进程的制品摘要、idle 状态、工作区 verify、reconcile 零步与 no-op、pod 创建预览，以及整棵环境树无持久文件变化（用量记录的月文件除外，见下面清单的那一段）。它不发布需求、不发送消息、不完成 Demand，也不合成 hook。可以对同一未修改测试区反复执行，每次保留独立回执。
 
 业务实验使用新的目录，不能携带已有 `--id`：
 
@@ -137,7 +137,7 @@ npm run --silent wf -- lab run --scenario worktree --dir "<new-worktree-root>" -
 
 `.build/labs/lab-…/` 是私有运行证据目录，包含创建回执、资源清单、每次场景结果及清理回执。清单记录本次根的文件系统身份、相对路径、模式和内容摘要，配置摘要、Git HEAD / 分支 / worktree / status、制品版本与摘要。运行回执还保存工具模块摘要和 Node/平台。清单与创建回执包含本机路径；不要直接提交或上传。场景工具结果只保留公开结构化输出，MCP 错误只提取有界错误类别，不复制任意 stderr 或异常消息。
 
-每次检查、运行和清理先验证完整清单，包含 `.git` 和制品内容。新增或缺失文件/空目录、HEAD 或分支变化、同字节文件替换、权限漂移、符号链接、硬链接与挂载越界都会拒绝。`inspect` 只读；它检查环境归属与 Git 事实，业务健康检查由 `run` 中的公共工具负责。
+每次检查、运行和清理先验证完整清单，包含 `.git` 和制品内容。新增或缺失文件/空目录、HEAD 或分支变化、同字节文件替换、权限漂移、符号链接、硬链接与挂载越界都会拒绝。`inspect` 只读；它检查环境归属与 Git 事实，业务健康检查由 `run` 中的公共工具负责。清单比对只有一处不看：工作区用量记录的月文件（`Workspace/.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl`，第 31 节）。制品里的服务给每次工具调用往里追加一行，readiness 自己的五次调用也不例外，所以跑过业务场景的 lab 上它会变长，跨月还会多出一份；比对时两边都把这些月文件放在一边，清理时把在场的月文件连同用量目录一起删掉。用量目录里别的东西、别处同名的文件照旧算漂移（`tooling/lab/inventory.ts`）。
 
 清理分两步：preview 返回绑定资源清单的摘要；apply 要求该摘要仍匹配并重新检查环境。删除逐文件、逐目录执行，不使用递归删除吞掉后来加入的文件；回执保留在环境之外。预览与拒绝不会修改测试区，但操作互斥会短暂写入私有报告目录。
 
@@ -552,3 +552,48 @@ npm run check:unused:production
 `check:unused` 与 `check:unused:production` 是 knip 的两种模式，共用 `knip.ts`（1.4.5 起取代 `knip.json`）：默认模式把测试也算作使用方；生产模式只认带 `!` 的生产入口与项目，只有测试在用的导出是一条发现，文件内的使用也不算；有意留下的两处写在 `ignoreIssues` 里，各带一行理由（§13.305）。两种模式都在 `npm test` 与 `wf verify quick` 里（第 1 节）。
 
 `tests/tooling/architecture/` 里的五份测试也是这类检查：它们只读仓库里的文本（`src/` 的源文件或 `biome.json`），不写盘、不起子进程，随 `npm test` 跑。`cause-chain-guard` 要求翻译捕到的错误时把它作为 `cause` 传下去，有意不传的地方列在白名单里、每条一句理由，条目或次数对不上代码也算失败（§13.309）；`brand-cast-guard` 要求品牌类型的强转只出现在声明它的模块与 `src/contracts/generated/` 里，校验器的调用点不许自己指定类型参数（§13.310）；`result-review-snapshot-readers` 要求能力切片读结果审查快照只经带翻译的读取器（§13.312 批 N）；`host-knowledge-inventory` 与 `complexity-allowlist` 把宿主专属词汇在宿主层之外的出现、认知复杂度的豁免清单钉成只减不增的数字。
+
+## 31. 用量报告：公共工具调用的本机记录
+
+```bash
+npm run --silent wf -- metrics usage --root "<workspace>"
+npm run --silent wf -- metrics usage --root "<workspace>" --timeline latest
+npm run --silent wf -- metrics usage --root "<workspace>" --timeline 3 --since 2026-12-01T00:00:00Z --until 2026-12-28T23:59:59Z
+npm run --silent wf -- metrics usage --root "<workspace>" --json
+```
+
+公共 MCP 入口给每次公共工具调用往工作区的 `.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl` 追加一行（[ADR-0034](../decisions/0034-local-usage-records.md)：工具、记下的请求成员、结局、耗时、时刻、窗口角色、制品版本与 Demand id）。这条命令是它唯一的读者（`tooling/metrics/usage-metrics.ts` 与 `usage-report-text.ts`）：读一个工作区里各宿主的月文件，按配置里的 Ledger 根读归档，再看活动根里还开着的 Demand，合成一份报告。只读，不改工作区，不进制品。缺省打印文字，`--json` 给出同一组数字（`kind: "WakeflowUsageReport"`）。
+
+**输出里没有任何标识与路径。** Demand 按第一次出现的次序编号（取自留着的全部月文件，不随 `--since`、`--until` 变；最旧的月文件被修剪之后编号会前移）。文件可以被同一用户改写，所以读的一方按记号的词法核对每个字段：对不上的可选字段当作没有，必填字段对不上、不是 JSON、别的版本、写到一半的末行都算"读不出的行"，只计数。
+
+总表十二行，前四行里归档来的数只取终态事件落在时间窗内的归档：
+
+| 行 | 来自 | 怎么算 |
+| --- | --- | --- |
+| 1 Demands | 记录、活动根、归档 | 有调用记录的 Demand 数（其中调用过 `quick_demand` 的算 quick）；活动根里此刻开着的；归档的结局与目标的工作类型 |
+| 2 Calls per Demand | 记录 | 带 Demand id 的调用按 Demand 计数的中位数与 p90，全部窗口与 Controller（没有角色的进程都算 Controller）分开；只读调用的占比（四个读工具、`mode=preview`、`operation=inspect`）；不带 Demand id 的调用数（窗口登记、不点名 Demand 的 `status`、维护等，归不到任何一个 Demand） |
+| 3 Sent back | 归档 | 决定里 `rework` 与 `request-another-attempt` 的占比；第一个决定就是 `accept` 的目标数 |
+| 4 Time | 归档 | 完成的 Demand 从第一个事件到终态事件；目标干活与评审两段的中位数（口径同第 28 节） |
+| 5 Waiting | 记录 | 见下 |
+| 6 Call duration | 记录 | 服务端耗时（角色门之前到结果投影完成）的中位数、p90、p99；p90 最高的三个工具 |
+| 7 Not ok | 记录 | 返回错误信封的调用：`io-failure` 与 `unexpected` 算 failure，`invalid-request` 单列，其余是 refusal，各按 `code/reason` 计数 |
+| 8 After a refusal | 记录 | 被拒或请求不合法之后十分钟内，同一个工具、同一个角色（Demand 相同或有一边没有）有没有成功过一次 |
+| 9 Recovery | 记录 | `mode=recover` 的调用（按工具）、成功的 rearm、`status` 为 `idempotent` 的重放、成功应用的 continue、被阻塞的预览占预览的多少 |
+| 10 Never called | 记录 | 21 个工具与 76 个"工具 键=值"里一次都没出现过的；它提出问题，不回答问题（ADR-0031 决定 2） |
+| 11 Where calls go | 记录 | 调用最多的四个工具与其余 |
+| 12 By window role | 记录 | 按进程启动时认出的窗口角色 |
+
+**等待**（第 5 行与每个 Demand 一行的表）。一个 Demand 的"经过"是它第一次到最后一次有记录的调用；空档是上一次调用返回到下一次调用开始，只在带这个 Demand id 的调用之间量。表里给出十分钟以上、一小时以上的空档各有几个、合计多久、占经过的多少，并列出每个这样的空档是哪个角色的哪个工具结束的（长的在前，至多六个）。第 5 行是各 Demand 这两个占比的中位数。空档里可以有不带 Demand id 的调用，它们不打断空档。
+
+**时间线。** `--timeline N` 或 `--timeline latest`（最后出现的那个 Demand）在报告后面打印这个 Demand 的调用：相对第一次调用的时刻、角色、工具、操作、结局（成功时是结果的 `status`，没有就是 `ok`；失败时是 `code/reason`）与耗时，十分钟以上的空档单独一行，最后给出这段时间里不带 Demand id 的调用按工具的计数。点名的 Demand 在时间窗里没有调用时，命令说明这一点并以 1 退出。
+
+读数时注意：
+
+- 记录从服务进程是这个版本的窗口的第一次调用开始，而且要等宿主的 `observations` 目录出现（初始化之后的第一条 hook 记录）。更新之后没有重启的窗口不记录；`Artifact versions` 一行看得出混着几个版本。
+- 调用不到服务进程的（宿主一侧的连接问题、宿主自己拦下的调用）不在记录里；耗时是服务端的，不含宿主的开销与权限等待。
+- 一次没写成的记录不拒绝调用，只在之后的一行里记成 `dropped`；月文件到 8 MiB 之后那个月余下的调用都这样。报告的 `Sources` 一行给出两个数。只留最新的六份月文件。
+- 日期与"活跃天数"按 UTC。
+- 归档来的数与记录来的数互相独立：归档早于记录开始的 Demand 只出现在第 1、3、4 行。
+- 每个 Demand 一行的表里，状态取自归档（`archived completed`、`archived cancelled`）与活动根（`open`）；记录里有这个 id、两处都没有它的是 `unknown`（调用时带了一个不存在的 Demand id，或者 Ledger 读不到）。
+
+夹具与每个数的出处在 `tests/tooling/metrics/usage-metrics.test.ts`；制品冒烟的 lab 矩阵在每个实验之后读一遍用量文件，要求行行可读、没有丢。

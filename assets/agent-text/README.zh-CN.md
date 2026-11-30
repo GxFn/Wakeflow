@@ -125,7 +125,8 @@ scope 块；`wakeflow_status` 按仓库根列出它们，往那里开窗口之�
 ## 它会碰你机器上的什么
 
 - 完全在你的机器上运行：一个走 stdio 的工具服务与插件的 hook，都由 Agent 宿主以
-  `node` 启动。不联网、不发遥测、不需要账号。
+  `node` 启动。不联网、不发遥测、不需要账号。工具调用的本机日志（每次调用一行：工具、
+  操作、结局、耗时与 Demand id，没有请求的内容）记在 `.wakeflow-local/` 下，不离开这台机器。
 - 在工作区内写 `wakeflow.config.json`、`.wakeflow-active/`、`.wakeflow-local/`（运行时
   状态、hook 记录与它发布的宿主资产）、你选的账本目录、它管理的 Design 与 Test
   支撑面，以及 `{{instructionFile}}` 和 `.gitignore` 里的托管块。

@@ -2,3 +2,6 @@
 # They stay reviewable in local diffs; the attribute only marks them generated for hosting UIs and blame.
 plugins/** linguist-generated=true
 src/contracts/generated/** linguist-generated=true
+# Vendored third-party bytes are copied as published: the whitespace check covers what Wakeflow emits
+# (plugins/*/lib and the rest), not the dependencies the artifacts carry.
+plugins/*/node_modules/** -whitespace

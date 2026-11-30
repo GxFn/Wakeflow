@@ -403,7 +403,7 @@ test("双宿主插件制品由确定性的闭合文件清单生成：编译闭�
       Object.keys(packageDocument.dependencies).sort(),
       [...manifest.externalPackages].sort(),
     );
-    equal(packageDocument.dependencies["@modelcontextprotocol/server"], "2.0.0");
+    equal(packageDocument.dependencies["@modelcontextprotocol/server"], "2.4.0");
     const manifestFile = pluginManifestPath(artifact.hostId);
     equal(byPath.get(manifestFile)?.scope, "metadata");
     const pluginManifest = parseJsonFile<{

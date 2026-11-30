@@ -39,7 +39,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.12",
-    "@modelcontextprotocol/client": "2.0.0",
+    "@modelcontextprotocol/client": "2.4.0",
     "@swc/core": "1.16.1",
     "@types/node": "24.13.3",
     "dependency-cruiser": "18.2.0",
@@ -54,7 +54,7 @@
     "node": ">=24.19.0 <25"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "ajv": "8.20.0",
     "canonicalize": "4.0.0",
     "jsonc-parser": "3.3.1",

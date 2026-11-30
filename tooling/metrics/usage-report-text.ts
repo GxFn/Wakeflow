@@ -1,15 +1,19 @@
 import type {
   UsageDemandRow,
   UsageDistribution,
+  UsageGapKind,
+  UsageGapTotal,
   UsageReport,
+  UsageScoreboard,
+  UsageStops,
   UsageTimeline,
 } from "./usage-metrics.js";
 
 /**
  * Wakeflow Tooling / Usage metrics：用量报告的文字版（ADR-0034）。
  *
- * `measureUsage` 给出数字，这里只排版：一份十二行的总表、每个 Demand 一行的等待表，以及点名一个 Demand 时
- * 它的时间线。输出里没有标识与路径——报告的数据里本来就没有。
+ * `measureUsage` 给出数字，这里只排版：一份十三行的总表、每个 Demand 一行的等待表，点名一个 Demand 时它的
+ * 时间线或四个数。输出里没有标识与路径——报告的数据里本来就没有。
  */
 
 const LABEL_WIDTH = 19;
@@ -67,6 +71,47 @@ function numbers(distribution: UsageDistribution): string {
   return distribution.median === null
     ? "n/a"
     : `median ${count(distribution.median)}, p90 ${count(distribution.p90 ?? 0)}`;
+}
+
+const GAP_KINDS: readonly UsageGapKind[] = ["target-working", "waiting-for-user", "other"];
+const GAP_KIND_LABELS: Readonly<Record<UsageGapKind, string>> = {
+  "target-working": "target working",
+  "waiting-for-user": "waiting for user",
+  other: "other",
+};
+
+/** 停下等用户的次数与合计：`none`、`2, 35 min 58 s in total`、`1 (1 open, not timed)`。 */
+function stopsTotal(stops: UsageStops, demands?: number): string {
+  if (stops.count === 0) return "none";
+  const where = demands === undefined ? "" : ` in ${plural(demands, "Demand")}`;
+  const open = stops.open === 0 ? "" : ` (${count(stops.open)} open, not timed)`;
+  const head = `${count(stops.count)}${where}${open}`;
+  return stops.longestSeconds === null ? head : `${head}, ${formatSeconds(stops.seconds)} in total`;
+}
+
+/** 再加上最长的一次：`2, 35 min 58 s in total, longest 18 min 59 s`。 */
+function stopsText(stops: UsageStops, demands?: number): string {
+  const total = stopsTotal(stops, demands);
+  return stops.longestSeconds === null
+    ? total
+    : `${total}, longest ${formatSeconds(stops.longestSeconds)}`;
+}
+
+/**
+ * 十分钟以上的空档按种类：`target working 2 for 52 min 58 s; waiting for user 0; other 1 for 15 min`；`shares`
+ * 再给出每种占这些空档合计的多少。一项里没有逗号，折行只落在两项之间。
+ */
+function kindsText(
+  byKind: Readonly<Record<UsageGapKind, Readonly<UsageGapTotal>>>,
+  shares = false,
+): string {
+  const total = GAP_KINDS.reduce((sum, kind) => sum + byKind[kind].seconds, 0);
+  return GAP_KINDS.map((kind) => {
+    const { count: gaps, seconds } = byKind[kind];
+    if (gaps === 0) return `${GAP_KIND_LABELS[kind]} 0`;
+    const portion = shares ? ` (${share(total === 0 ? null : seconds / total)})` : "";
+    return `${GAP_KIND_LABELS[kind]} ${count(gaps)} for ${formatSeconds(seconds)}${portion}`;
+  }).join("; ");
 }
 
 function counted(entries: readonly (readonly [string, number])[]): string {
@@ -225,6 +270,10 @@ function callLines(report: UsageReport): string[] {
               waiting.demands,
               "Demand",
             )} with two or more calls)`,
+            `gaps of 10 min or more by kind: ${kindsText(waiting.byKind, true)}`,
+            `stops for the user: ${stopsText(waiting.stops, waiting.stops.demands)}; results parked as blocked: ${count(
+              waiting.parkedAsBlocked,
+            )}`,
           ],
     ),
     ...row(6, "Call duration", [
@@ -266,7 +315,15 @@ function callLines(report: UsageReport): string[] {
         byRole.design,
       )}, test ${count(byRole.test)}`,
     ]),
+    ...row(13, "Requirement phase", [requirementText(report.requirements)]),
   ];
+}
+
+function requirementText(requirements: UsageReport["requirements"]): string {
+  if (requirements.published === 0) return "no requirement published from a design window";
+  return `${plural(requirements.published, "requirement")} published: first design call to the publish apply median ${formatSeconds(
+    requirements.secondsMedian,
+  )}; previews per publish median ${count(requirements.previewsMedian ?? 0)}`;
 }
 
 function gapCell(summary: UsageDemandRow["gapsTenMinutes"]): string {
@@ -294,13 +351,27 @@ function perDemandLines(rows: readonly UsageDemandRow[]): string[] {
         entry.elapsedSeconds,
       ).padEnd(13)}${gapCell(entry.gapsTenMinutes).padEnd(26)}${gapCell(entry.gapsOneHour)}`,
     );
-    if (entry.gaps.length === 0) continue;
-    const listed = entry.gaps
-      .slice(0, LISTED_GAPS)
-      .map((gap) => `${formatSeconds(gap.seconds)} by ${gap.endedBy} ${gap.tool}`);
-    const more = entry.gaps.length - LISTED_GAPS;
-    const ended = `gaps ended: ${listed.join("; ")}${more > 0 ? `; and ${count(more)} shorter` : ""}`;
-    lines.push(...wrap(ended, LINE_WIDTH - 5).map((line) => `     ${line}`));
+    const notes: string[] = [];
+    if (entry.gaps.length > 0) {
+      const listed = entry.gaps
+        .slice(0, LISTED_GAPS)
+        .map(
+          (gap) =>
+            `${formatSeconds(gap.seconds)} by ${gap.endedBy} ${gap.tool} (${GAP_KIND_LABELS[gap.kind]})`,
+        );
+      const more = entry.gaps.length - LISTED_GAPS;
+      notes.push(
+        `gaps by kind: ${kindsText(entry.gapsByKind)}`,
+        `gaps ended: ${listed.join("; ")}${more > 0 ? `; and ${count(more)} shorter` : ""}`,
+      );
+    }
+    if (entry.stops.count > 0) notes.push(`stops for the user: ${stopsText(entry.stops)}`);
+    if (entry.parkedAsBlocked > 0) {
+      notes.push(`results parked as blocked: ${count(entry.parkedAsBlocked)}`);
+    }
+    for (const note of notes) {
+      lines.push(...wrap(note, LINE_WIDTH - 5).map((line) => `     ${line}`));
+    }
   }
   return lines;
 }
@@ -356,4 +427,30 @@ export function renderUsageTimeline(timeline: UsageTimeline): string {
     );
   }
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * 一个 Demand 的四个数，每个一行：停下等用户（次数与合计）、首个结果即接受的目标、评审时长的中位数、发布到
+ * 归档。后三个来自归档；Demand 还开着时照实说，不打印零。
+ */
+export function renderUsageScoreboard(board: UsageScoreboard): string {
+  const label = (text: string) => `  ${text.padEnd(32)}`;
+  const { archive } = board;
+  const missing =
+    board.state === "open"
+      ? "not yet: the Demand is still open"
+      : "n/a: the Ledger holds no archive of this Demand";
+  return `${[
+    `Scoreboard of Demand ${board.demand} (${board.state})`,
+    `${label("stops for the user")}${stopsTotal(board.stops)}`,
+    `${label("accepted on their first result")}${
+      archive === null
+        ? missing
+        : `${count(archive.firstPassAccepted)} of ${plural(archive.decidedTargets, "target")}`
+    }`,
+    `${label("median review time")}${
+      archive === null ? missing : formatSeconds(archive.reviewSecondsMedian)
+    }`,
+    `${label("publish to archive")}${archive === null ? missing : formatSeconds(archive.leadSeconds)}`,
+  ].join("\n")}\n`;
 }

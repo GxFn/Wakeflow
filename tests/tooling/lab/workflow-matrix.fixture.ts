@@ -102,6 +102,7 @@ export function registerWorkflowMatrix(
         since: null,
         until: null,
         timeline: null,
+        scoreboard: null,
       });
       ok(usage.sources.calls > 0);
       deepEqual([usage.sources.unreadableLines, usage.sources.dropped], [0, 0]);
@@ -121,6 +122,7 @@ export function registerWorkflowMatrix(
         since: null,
         until: null,
         timeline: null,
+        scoreboard: null,
       });
       equal(afterReadiness.sources.calls, usage.sources.calls + 5);
       deepEqual([afterReadiness.sources.unreadableLines, afterReadiness.sources.dropped], [0, 0]);

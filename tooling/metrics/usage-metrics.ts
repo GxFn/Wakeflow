@@ -117,6 +117,10 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
 const TEN_MINUTES = 600;
 const ONE_HOUR = 3600;
 const TOOL_PREFIX = "wakeflow_";
+const REVIEW_DECISION_TOOLS: ReadonlySet<string> = new Set([
+  "record_implementation_review_decision",
+  "record_test_review_decision",
+]);
 
 /** 一条读进来的调用。`demand` 只在本模块内部用来归并，从不进任何输出。 */
 interface UsageCall {
@@ -149,6 +153,8 @@ export interface UsageRequest {
   readonly until: string | null;
   /** 要打印时间线的 Demand：编号，或 `latest`（最后出现的那个）；不要为 null。 */
   readonly timeline: number | "latest" | null;
+  /** 要给出四个数的 Demand，取法同 `timeline`；不要为 null。 */
+  readonly scoreboard: number | "latest" | null;
 }
 
 export interface UsageDistribution {
@@ -156,11 +162,43 @@ export interface UsageDistribution {
   readonly p90: number | null;
 }
 
+/**
+ * 十分钟以上的空档是什么，只从前后的记录判断：结束它的是非 Controller 窗口的结果导入，而且之前记下的投递
+ * 结局还有没被导入回答的（`target-working`）；它落在一次升级等用户回答之内（`waiting-for-user`）；其余（`other`）。
+ * 按这个次序取第一个对得上的。
+ */
+export type UsageGapKind = "target-working" | "waiting-for-user" | "other";
+
 export interface UsageGap {
   readonly seconds: number;
   /** 结束这段空档的那次调用是谁发的、是哪个工具。 */
   readonly endedBy: Role;
   readonly tool: string;
+  readonly kind: UsageGapKind;
+}
+
+export interface UsageGapTotal {
+  readonly count: number;
+  readonly seconds: number;
+}
+
+/**
+ * 停下来等用户：从一次 `escalate` 的评审决定到它的回答（见 `stopsOf`）。`count` 含时间窗里没有结束的
+ * （`open`）；时长只合计结束了的。
+ */
+export interface UsageStops {
+  readonly count: number;
+  readonly open: number;
+  readonly seconds: number;
+  readonly longestSeconds: number | null;
+}
+
+/** 需求阶段的一段：一串 design 角色的调用，以一次成功的发布 apply 结束。 */
+export interface UsageRequirementRun {
+  /** 这一串里第一次调用返回到发布 apply 返回的秒数。 */
+  readonly seconds: number;
+  /** 其中 `publish_requirement mode=preview` 的次数（结局不论）。 */
+  readonly previews: number;
 }
 
 export interface UsageDemandRow {
@@ -176,6 +214,25 @@ export interface UsageDemandRow {
   readonly gapsOneHour: Readonly<{ count: number; seconds: number; share: number | null }>;
   /** 十分钟以上的空档，长的在前。 */
   readonly gaps: readonly Readonly<UsageGap>[];
+  /** 同一批空档按种类合计。 */
+  readonly gapsByKind: Readonly<Record<UsageGapKind, Readonly<UsageGapTotal>>>;
+  readonly stops: Readonly<UsageStops>;
+  /** 以 `blocked` 搁下的结果：新写下的成功评审决定里 `decision=blocked` 的个数。不是停下，没有时长。 */
+  readonly parkedAsBlocked: number;
+}
+
+/** 一个 Demand 的四个数：停下等用户、首个结果即接受、评审时长的中位数、发布到归档。 */
+export interface UsageScoreboard {
+  readonly demand: number;
+  readonly state: UsageDemandRow["state"];
+  readonly stops: Readonly<UsageStops>;
+  /** 后三个数来自这个 Demand 的归档；还没有归档（开着，或 Ledger 里没有）为 null。 */
+  readonly archive: Readonly<{
+    firstPassAccepted: number;
+    decidedTargets: number;
+    reviewSecondsMedian: number | null;
+    leadSeconds: number | null;
+  }> | null;
 }
 
 export interface UsageTimelineEntry {
@@ -252,6 +309,12 @@ export interface UsageReport {
     demands: number;
     medianShareTenMinutes: number | null;
     medianShareOneHour: number | null;
+    /** 各 Demand 十分钟以上的空档按种类合在一起。 */
+    byKind: Readonly<Record<UsageGapKind, Readonly<UsageGapTotal>>>;
+    /** 各 Demand 的停下合在一起；`demands` 是有过停下的 Demand 数。 */
+    stops: Readonly<UsageStops & { demands: number }>;
+    /** 各 Demand 以 `blocked` 搁下的结果数之和。 */
+    parkedAsBlocked: number;
   }>;
   readonly duration: Readonly<{
     medianMs: number | null;
@@ -282,9 +345,17 @@ export interface UsageReport {
   }>;
   readonly whereCallsGo: readonly Readonly<{ tool: string; calls: number }>[];
   readonly byRole: Readonly<Record<Role, number>>;
+  /** 需求阶段（没有 Demand id）：每次发布一段。 */
+  readonly requirements: Readonly<{
+    published: number;
+    secondsMedian: number | null;
+    previewsMedian: number | null;
+    runs: readonly Readonly<UsageRequirementRun>[];
+  }>;
   readonly perDemand: readonly Readonly<UsageDemandRow>[];
   readonly timeline: Readonly<UsageTimeline> | null;
-  /** `--timeline` 点名的 Demand 没有记录时的说明；否则为 null。 */
+  readonly scoreboard: Readonly<UsageScoreboard> | null;
+  /** `--timeline` 或 `--scoreboard` 点名的 Demand 没有记录时的说明；否则为 null。 */
   readonly problem: string | null;
 }
 
@@ -532,16 +603,151 @@ function openDemands(workspace: string): ReadonlySet<string> {
   );
 }
 
-/** 一个 Demand 的空档：上一次调用返回到下一次调用开始；十分钟以上的才列出。 */
-function gapsOf(calls: readonly UsageCall[]): readonly UsageGap[] {
-  const gaps: UsageGap[] = [];
-  for (let index = 1; index < calls.length; index += 1) {
-    const seconds = gapBefore(calls, index);
-    const next = calls[index];
-    if (next !== undefined && seconds >= TEN_MINUTES) {
-      gaps.push({ seconds, endedBy: next.role, tool: next.tool });
-    }
+function hasPair(call: UsageCall, pair: string): boolean {
+  return operationPairs(call).includes(pair);
+}
+
+/** 一次调用开始的时刻：返回的时刻减去耗时。 */
+function startOf(call: UsageCall): number {
+  return call.at - call.ms;
+}
+
+/** 新写下的一次成功：幂等重放不算。 */
+function isFresh(call: UsageCall): boolean {
+  return call.ok && call.status !== "idempotent";
+}
+
+/** 成功应用的取消（结果是变更本身，没有顶层 `status`）：等待随 Demand 一起结束。 */
+function isCancelled(call: UsageCall): boolean {
+  return (
+    call.tool === "cancel_demand" && call.ok && hasPair(call, "mode=apply") && call.status === null
+  );
+}
+
+/**
+ * 有一个升级在等用户时，服务端以 `awaiting-decision` 拒绝这四种调用；它们成功了，就证明当时没有升级在等。
+ * 测试评审的 `escalate` 认定为产品缺陷时正是这样：它在同一次提交里授权返工，不问用户，下一步就是准备投递。
+ * 记录里没有分类，只能事后这样分辨。
+ */
+function provesNoPendingEscalation(call: UsageCall): boolean {
+  if (!call.ok) return false;
+  switch (call.tool) {
+    case "plan_target_task":
+    case "prepare_delivery":
+      return call.status === "committed";
+    case "rearm_delivery":
+      return call.status === "rearmed";
+    case "complete_demand":
+      return hasPair(call, "mode=apply") && call.status === null;
+    default:
+      return false;
   }
+}
+
+/** 一次停下：开始与结束（毫秒）；时间窗里没有结束的 `to` 为 null。 */
+interface StopSpan {
+  readonly from: number;
+  readonly to: number | null;
+}
+
+/** 新写下的一份成功评审决定，带着这个取值。 */
+function isReviewDecision(call: UsageCall, decision: string): boolean {
+  return (
+    REVIEW_DECISION_TOOLS.has(call.tool) && isFresh(call) && hasPair(call, `decision=${decision}`)
+  );
+}
+
+/**
+ * 一个 Demand 停下来等用户的各段：从一次新写下的 `decision=escalate` 评审决定开始，到这个 Demand 之后第一次
+ * `continue_demand action=record-decision`（预览或应用，结局不论）或成功应用的取消为止（那次调用开始的时刻）。
+ * 之前先出现 `provesNoPendingEscalation` 的一次，这次升级就没有问用户，不算停下。同一时刻至多一个升级在等
+ * （服务端的规则）。
+ *
+ * `blocked` 不是停下：Controller 把这份结果搁下，接着做别的目标，没有人在等；它在同一个评审工具上以
+ * `condition-cleared` 续审，而记录里没有结果标识，分不出哪一份决定是它的续审。它只计数（`parkedAsBlocked`）。
+ */
+function stopsOf(calls: readonly UsageCall[]): readonly StopSpan[] {
+  const spans: StopSpan[] = [];
+  let escalation: number | null = null;
+  for (const call of calls) {
+    if (escalation !== null) {
+      const answered = call.tool === "continue_demand" && hasPair(call, "action=record-decision");
+      if (answered || isCancelled(call)) {
+        spans.push({ from: escalation, to: startOf(call) });
+        escalation = null;
+      } else if (provesNoPendingEscalation(call)) {
+        escalation = null;
+      }
+    }
+    if (escalation === null && isReviewDecision(call, "escalate")) escalation = call.at;
+  }
+  if (escalation !== null) spans.push({ from: escalation, to: null });
+  return spans;
+}
+
+function secondsOf(span: StopSpan): number | null {
+  return span.to === null ? null : Math.max(0, Math.round((span.to - span.from) / 1000));
+}
+
+function stopSummary(spans: readonly StopSpan[]): UsageStops {
+  const ended = spans.flatMap((span) => {
+    const seconds = secondsOf(span);
+    return seconds === null ? [] : [seconds];
+  });
+  return {
+    count: spans.length,
+    open: spans.length - ended.length,
+    seconds: ended.reduce((sum, seconds) => sum + seconds, 0),
+    longestSeconds: ended.length === 0 ? null : Math.max(...ended),
+  };
+}
+
+/**
+ * 一次调用让"记下了结局、还没有导入回答"的投递数怎么变。结局计数，几个目标并行时各有各的；明说发送前就
+ * 失败或被拒的结局不算。经助手结局文件记下的结局没有 `op`，照样算。
+ */
+function deliveryChange(call: UsageCall): number {
+  if (!isFresh(call)) return 0;
+  if (call.tool === "import_target_result") return -1;
+  if (call.tool !== "record_delivery_outcome") return 0;
+  const notSent =
+    hasPair(call, "attempt.status=failed-before-send") ||
+    hasPair(call, "resolution.disposition=rejected-before-send");
+  return notSent ? 0 : 1;
+}
+
+function gapKindOf(
+  previous: UsageCall,
+  next: UsageCall,
+  unanswered: number,
+  stops: readonly StopSpan[],
+): UsageGapKind {
+  if (next.tool === "import_target_result" && next.role !== "controller" && unanswered > 0) {
+    return "target-working";
+  }
+  const from = previous.at;
+  const to = startOf(next);
+  const inside = stops.some((stop) => stop.from <= from && (stop.to === null || to <= stop.to));
+  return inside ? "waiting-for-user" : "other";
+}
+
+/** 一个 Demand 的空档：上一次调用返回到下一次调用开始；十分钟以上的才列出。 */
+function gapsOf(calls: readonly UsageCall[], stops: readonly StopSpan[]): readonly UsageGap[] {
+  const gaps: UsageGap[] = [];
+  let unanswered = 0;
+  calls.forEach((call, index) => {
+    const previous = calls[index - 1];
+    const seconds = gapBefore(calls, index);
+    if (previous !== undefined && seconds >= TEN_MINUTES) {
+      gaps.push({
+        seconds,
+        endedBy: call.role,
+        tool: call.tool,
+        kind: gapKindOf(previous, call, unanswered, stops),
+      });
+    }
+    unanswered = Math.max(0, unanswered + deliveryChange(call));
+  });
   return gaps.sort((left, right) => right.seconds - left.seconds);
 }
 
@@ -549,13 +755,32 @@ function gapBefore(calls: readonly UsageCall[], index: number): number {
   const previous = calls[index - 1];
   const next = calls[index];
   if (previous === undefined || next === undefined) return 0;
-  return Math.max(0, Math.round((next.at - next.ms - previous.at) / 1000));
+  return Math.max(0, Math.round((startOf(next) - previous.at) / 1000));
 }
 
 function gapSummary(gaps: readonly UsageGap[], minimum: number, elapsed: number) {
   const chosen = gaps.filter((gap) => gap.seconds >= minimum);
   const seconds = chosen.reduce((sum, gap) => sum + gap.seconds, 0);
   return { count: chosen.length, seconds, share: elapsed > 0 ? seconds / elapsed : null };
+}
+
+function byGapKind(
+  total: (kind: UsageGapKind) => UsageGapTotal,
+): Readonly<Record<UsageGapKind, UsageGapTotal>> {
+  return {
+    "target-working": total("target-working"),
+    "waiting-for-user": total("waiting-for-user"),
+    other: total("other"),
+  };
+}
+
+function gapsByKind(
+  gaps: readonly Readonly<UsageGap>[],
+): Readonly<Record<UsageGapKind, UsageGapTotal>> {
+  return byGapKind((kind) => {
+    const chosen = gaps.filter((gap) => gap.kind === kind);
+    return { count: chosen.length, seconds: chosen.reduce((sum, gap) => sum + gap.seconds, 0) };
+  });
 }
 
 function stateOf(
@@ -582,7 +807,8 @@ function demandRow(
   open: ReadonlySet<string>,
 ): UsageDemandRow {
   const elapsedSeconds = elapsedSecondsOf(calls);
-  const gaps = gapsOf(calls);
+  const stops = stopsOf(calls);
+  const gaps = gapsOf(calls, stops);
   return {
     number,
     state: stateOf(demand, archives, open),
@@ -594,6 +820,83 @@ function demandRow(
     gapsTenMinutes: gapSummary(gaps, TEN_MINUTES, elapsedSeconds),
     gapsOneHour: gapSummary(gaps, ONE_HOUR, elapsedSeconds),
     gaps,
+    gapsByKind: gapsByKind(gaps),
+    stops: stopSummary(stops),
+    parkedAsBlocked: calls.filter((call) => isReviewDecision(call, "blocked")).length,
+  };
+}
+
+/** 各 Demand 的空档、停下与搁下的结果合在一起：第 5 行。 */
+function waitingTotals(rows: readonly UsageDemandRow[]) {
+  const byKind = byGapKind((kind) => ({
+    count: rows.reduce((sum, row) => sum + row.gapsByKind[kind].count, 0),
+    seconds: rows.reduce((sum, row) => sum + row.gapsByKind[kind].seconds, 0),
+  }));
+  const stopped = rows.filter((row) => row.stops.count > 0);
+  const longest = stopped.flatMap((row) =>
+    row.stops.longestSeconds === null ? [] : [row.stops.longestSeconds],
+  );
+  return {
+    byKind,
+    stops: {
+      demands: stopped.length,
+      count: stopped.reduce((sum, row) => sum + row.stops.count, 0),
+      open: stopped.reduce((sum, row) => sum + row.stops.open, 0),
+      seconds: stopped.reduce((sum, row) => sum + row.stops.seconds, 0),
+      longestSeconds: longest.length === 0 ? null : Math.max(...longest),
+    },
+    parkedAsBlocked: rows.reduce((sum, row) => sum + row.parkedAsBlocked, 0),
+  };
+}
+
+/** 成功应用的发布（结果是变更本身，没有顶层 `status`）。 */
+function isPublished(call: UsageCall): boolean {
+  return (
+    call.tool === "publish_requirement" &&
+    call.ok &&
+    hasPair(call, "mode=apply") &&
+    hasPair(call, "action=publish") &&
+    call.status === null
+  );
+}
+
+/**
+ * 需求阶段没有 Demand id：design 角色的调用按时间排成串，每串以一次成功的发布 apply 结束，下一串从它之后的
+ * 第一次 design 调用开始；最后一串还没发布的不算。几个 Design 窗口同时写时分不开。
+ */
+function requirementRuns(calls: readonly UsageCall[]): readonly UsageRequirementRun[] {
+  const runs: UsageRequirementRun[] = [];
+  let run: UsageCall[] = [];
+  for (const call of calls) {
+    if (call.role !== "design") continue;
+    run.push(call);
+    if (!isPublished(call)) continue;
+    const first = run[0] ?? call;
+    runs.push({
+      seconds: Math.round((call.at - first.at) / 1000),
+      previews: run.filter(
+        (entry) => entry.tool === "publish_requirement" && hasPair(entry, "mode=preview"),
+      ).length,
+    });
+    run = [];
+  }
+  return runs;
+}
+
+function scoreboardOf(row: UsageDemandRow, archive: ArchiveFacts | undefined): UsageScoreboard {
+  return {
+    demand: row.number,
+    state: row.state,
+    stops: row.stops,
+    archive:
+      archive === undefined || archive.terminal === null
+        ? null
+        : {
+            firstPassAccepted: archive.firstPassAccepted,
+            decidedTargets: archive.decidedTargets,
+            reviewSecondsMedian: median(archive.reviewSeconds),
+            leadSeconds: archive.leadSeconds,
+          },
   };
 }
 
@@ -809,20 +1112,17 @@ function groupByDemand(calls: readonly UsageCall[]): ReadonlyMap<string, UsageCa
   return groups;
 }
 
-function chooseTimeline(
-  request: UsageRequest,
+/** `--timeline` 或 `--scoreboard` 点名的 Demand 行：编号，或 `latest`（最后出现的那个）。 */
+function chooseDemand(
+  wanted: number | "latest" | null,
   rows: readonly UsageDemandRow[],
 ): { row: UsageDemandRow | null; problem: string | null } {
-  if (request.timeline === null) return { row: null, problem: null };
-  const row =
-    request.timeline === "latest"
-      ? rows.at(-1)
-      : rows.find((entry) => entry.number === request.timeline);
+  if (wanted === null) return { row: null, problem: null };
+  const row = wanted === "latest" ? rows.at(-1) : rows.find((entry) => entry.number === wanted);
   if (row !== undefined) return { row, problem: null };
-  const wanted = request.timeline === "latest" ? "latest" : String(request.timeline);
   return {
     row: null,
-    problem: `No recorded call for Demand ${wanted} in this window (Demands with recorded calls: ${rows.length}).`,
+    problem: `No recorded call for Demand ${String(wanted)} in this window (Demands with recorded calls: ${rows.length}).`,
   };
 }
 
@@ -851,12 +1151,20 @@ export function measureUsage(request: UsageRequest): UsageReport {
   const archived = archiveSummary(windowArchives);
   const days = [...new Set(calls.map((call) => dayOf(call.at)))].sort();
   const waitingRows = rows.filter((row) => row.gapsTenMinutes.share !== null);
-  const chosen = chooseTimeline(request, rows);
-  const chosenDemand = [...numbers.entries()].find(([, number]) => number === chosen.row?.number);
+  const idOf = (row: UsageDemandRow | null) =>
+    [...numbers.entries()].find(([, number]) => number === row?.number)?.[0];
+  const chosenTimeline = chooseDemand(request.timeline, rows);
+  const timelineDemand = idOf(chosenTimeline.row);
+  const chosenScoreboard = chooseDemand(request.scoreboard, rows);
+  const scoreboardDemand = idOf(chosenScoreboard.row);
+  const problems = [
+    ...new Set([chosenTimeline.problem, chosenScoreboard.problem].filter((text) => text !== null)),
+  ];
+  const runs = requirementRuns(calls);
   return {
     kind: "WakeflowUsageReport",
     schemaVersion: 1,
-    status: chosen.problem === null ? "passed" : "failed",
+    status: problems.length === 0 ? "passed" : "failed",
     window: {
       since: request.since,
       until: request.until,
@@ -898,6 +1206,7 @@ export function measureUsage(request: UsageRequest): UsageReport {
       demands: waitingRows.length,
       medianShareTenMinutes: median(waitingRows.map((row) => row.gapsTenMinutes.share ?? 0)),
       medianShareOneHour: median(waitingRows.map((row) => row.gapsOneHour.share ?? 0)),
+      ...waitingTotals(rows),
     },
     duration: durationSummary(calls),
     notOk: notOkSummary(calls),
@@ -914,11 +1223,21 @@ export function measureUsage(request: UsageRequest): UsageReport {
       design: calls.filter((call) => call.role === "design").length,
       test: calls.filter((call) => call.role === "test").length,
     },
+    requirements: {
+      published: runs.length,
+      secondsMedian: median(runs.map((run) => run.seconds)),
+      previewsMedian: median(runs.map((run) => run.previews)),
+      runs,
+    },
     perDemand: rows,
     timeline:
-      chosen.row === null || chosenDemand === undefined
+      chosenTimeline.row === null || timelineDemand === undefined
         ? null
-        : timelineOf(chosen.row, groups.get(chosenDemand[0]) ?? [], unattributed),
-    problem: chosen.problem,
+        : timelineOf(chosenTimeline.row, groups.get(timelineDemand) ?? [], unattributed),
+    scoreboard:
+      chosenScoreboard.row === null || scoreboardDemand === undefined
+        ? null
+        : scoreboardOf(chosenScoreboard.row, archives.get(scoreboardDemand)),
+    problem: problems.length === 0 ? null : problems.join(" "),
   };
 }

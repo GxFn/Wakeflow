@@ -559,6 +559,7 @@ npm run check:unused:production
 npm run --silent wf -- metrics usage --root "<workspace>"
 npm run --silent wf -- metrics usage --root "<workspace>" --timeline latest
 npm run --silent wf -- metrics usage --root "<workspace>" --timeline 3 --since 2026-12-01T00:00:00Z --until 2026-12-28T23:59:59Z
+npm run --silent wf -- metrics usage --root "<workspace>" --scoreboard latest
 npm run --silent wf -- metrics usage --root "<workspace>" --json
 ```
 
@@ -566,7 +567,7 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 
 **输出里没有任何标识与路径。** Demand 按第一次出现的次序编号（取自留着的全部月文件，不随 `--since`、`--until` 变；最旧的月文件被修剪之后编号会前移）。文件可以被同一用户改写，所以读的一方按记号的词法核对每个字段：对不上的可选字段当作没有，必填字段对不上、不是 JSON、别的版本、写到一半的末行都算"读不出的行"，只计数。
 
-总表十二行，前四行里归档来的数只取终态事件落在时间窗内的归档：
+总表十三行，前四行里归档来的数只取终态事件落在时间窗内的归档：
 
 | 行 | 来自 | 怎么算 |
 | --- | --- | --- |
@@ -582,10 +583,27 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 | 10 Never called | 记录 | 21 个工具与 76 个"工具 键=值"里一次都没出现过的；它提出问题，不回答问题（ADR-0031 决定 2） |
 | 11 Where calls go | 记录 | 调用最多的四个工具与其余 |
 | 12 By window role | 记录 | 按进程启动时认出的窗口角色 |
+| 13 Requirement phase | 记录 | 见下 |
 
-**等待**（第 5 行与每个 Demand 一行的表）。一个 Demand 的"经过"是它第一次到最后一次有记录的调用；空档是上一次调用返回到下一次调用开始，只在带这个 Demand id 的调用之间量。表里给出十分钟以上、一小时以上的空档各有几个、合计多久、占经过的多少，并列出每个这样的空档是哪个角色的哪个工具结束的（长的在前，至多六个）。第 5 行是各 Demand 这两个占比的中位数。空档里可以有不带 Demand id 的调用，它们不打断空档。
+**等待**（第 5 行与每个 Demand 一行的表）。一个 Demand 的"经过"是它第一次到最后一次有记录的调用；空档是上一次调用返回到下一次调用开始，只在带这个 Demand id 的调用之间量。表里给出十分钟以上、一小时以上的空档各有几个、合计多久、占经过的多少，并列出每个这样的空档是哪个角色的哪个工具结束的、是哪一种（长的在前，至多六个）；每个 Demand 下面再给出三种空档各几个、合计多久，有过停下的再给出停下的次数、合计与最长，有过搁下的结果再给出它们的个数。第 5 行是各 Demand 这两个占比的中位数，三种空档合在全部 Demand 上的时长与各占多少，以及合在一起的停下与搁下的结果。空档里可以有不带 Demand id 的调用，它们不打断空档。
 
-**时间线。** `--timeline N` 或 `--timeline latest`（最后出现的那个 Demand）在报告后面打印这个 Demand 的调用：相对第一次调用的时刻、角色、工具、操作、结局（成功时是结果的 `status`，没有就是 `ok`；失败时是 `code/reason`）与耗时，十分钟以上的空档单独一行，最后给出这段时间里不带 Demand id 的调用按工具的计数。点名的 Demand 在时间窗里没有调用时，命令说明这一点并以 1 退出。
+**停下等用户**只有升级：从一次新写下的（不是幂等重放的）成功评审决定 `decision=escalate`（两个评审工具都算）开始，到这个 Demand 之后第一次 `continue_demand action=record-decision`（预览或应用、结局不论）或成功应用的取消为止。时长从开始那次调用返回到结束那次调用开始；时间窗里没有结束的也算一次，标为 open，不计时长。测试评审的 `escalate` 认定为产品缺陷时不问用户：同一次提交授权返工，路由回到实现投递规划。记录里没有这个分类，所以在回答之前先出现一次成功的 `plan_target_task` 或 `prepare_delivery`（`committed`）、`rearm_delivery`（`rearmed`）或完成的应用，这次升级就不算停下——有升级在等时这四种都以 `awaiting-decision` 被拒。
+
+**搁下的结果**（`results parked as blocked`）是新写下的成功评审决定里 `decision=blocked` 的个数，不是停下，没有时长。第一个真实的多仓库 Demand 上，Controller 把一份结果以阻塞搁下，接着做别的目标，没有人在等；那份结果在用户清除条件之后以 `resumption.basis=condition-cleared` 在同一个评审工具上续审，不经 `continue_demand`，而记录里没有结果标识，分不出哪一份决定是它的续审。把它当停下、在同一个工具的下一份决定上结束，那一次量出来的是八分钟后一个无关的接受。
+
+**空档的种类**，只从前后的记录判断，按这个次序取第一个对得上的：
+
+- `target working`：结束它的是非 Controller 窗口的 `import_target_result`，而且之前记下的投递结局（新写下的成功 `record_delivery_outcome`，明说 `failed-before-send` 或 `rejected-before-send` 的除外；经助手结局文件记下的没有 `op`，照样算）还有没被成功导入回答的。按个数计，几个目标并行时各有各的。
+- `waiting for user`：整段落在一次升级的停下之内；没结束的停下一直延到时间窗的末尾。搁下的结果不算。
+- `other`：其余，多半是 Controller 自己的回合，或者宿主一侧没有记录的等待。
+
+一小时以上那一行的意思不变，不分种类。
+
+**需求阶段**（第 13 行）没有 Demand id。design 角色的调用按时间排成串，每串以一次成功的 `publish_requirement mode=apply,action=publish` 结束（撤回、激活与被拒的应用不结束它），下一串从之后第一次 design 调用开始；还没发布的最后一串不算。每次发布给出这一串第一次调用返回到发布应用返回的时长，与其中 `mode=preview` 的次数（结局不论）；第 13 行是两者的中位数，`--json` 的 `requirements.runs` 逐次列出。
+
+**四个数。** `--scoreboard N` 或 `--scoreboard latest` 只打印这个 Demand 的四行：停下等用户（次数与合计，没结束的单列）、首个结果即接受的目标（第一个决定就是 `accept` 的目标数与有过决定的目标数，口径同第 3 行）、评审时长的中位数与发布到归档（口径同第 4 行）；后三个取这一个 Demand 的归档，不论它的终态是否落在时间窗内。Demand 还开着时这三行写 `not yet`，Ledger 里没有它的归档时写 `n/a`，不打印零。可以与 `--timeline` 同用，时间线跟在后面；`--json` 照样给出整份报告，其中 `scoreboard` 是这四个数。
+
+**时间线。** `--timeline N` 或 `--timeline latest`（最后出现的那个 Demand）在报告后面打印这个 Demand 的调用：相对第一次调用的时刻、角色、工具、操作、结局（成功时是结果的 `status`，没有就是 `ok`；失败时是 `code/reason`）与耗时，十分钟以上的空档单独一行，最后给出这段时间里不带 Demand id 的调用按工具的计数。`--timeline` 或 `--scoreboard` 点名的 Demand 在时间窗里没有调用时，命令说明这一点并以 1 退出。
 
 读数时注意：
 
@@ -595,5 +613,7 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 - 日期与"活跃天数"按 UTC。
 - 归档来的数与记录来的数互相独立：归档早于记录开始的 Demand 只出现在第 1、3、4 行。
 - 每个 Demand 一行的表里，状态取自归档（`archived completed`、`archived cancelled`）与活动根（`open`）；记录里有这个 id、两处都没有它的是 `unknown`（调用时带了一个不存在的 Demand id，或者 Ledger 读不到）。
+- 记录里没有目标或结果的标识：所以阻塞只计个数，量不出一份搁下的结果等了多久。几个 Design 窗口同时工作时，需求阶段的串分不开。
+- 首个结果即接受沿用归档的口径"第一个决定就是 `accept`"：先阻塞或升级、之后在同一份结果上接受的目标不算在内。
 
 夹具与每个数的出处在 `tests/tooling/metrics/usage-metrics.test.ts`；制品冒烟的 lab 矩阵在每个实验之后读一遍用量文件，要求行行可读、没有丢。

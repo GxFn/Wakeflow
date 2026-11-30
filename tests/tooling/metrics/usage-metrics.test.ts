@@ -5,6 +5,8 @@
  * 对上），再手工添上读的一方必须扛住的东西——写到一半的末行、不是 JSON 的行、别的版本的行、被改过的字段、
  * 认不得的成员；Ledger 里一个完成的归档与一个取消的归档，活动根里一个还开着的 Demand。钉住报告的每个数、
  * 时间线、时间窗，以及输出里没有任何标识与路径。另外核对读取方照抄的操作表与路径同写入方逐项相同。
+ * 第二份夹具钉住停下等用户（升级、不问用户的产品缺陷升级、没结束的停下）、以阻塞搁下的结果、空档的三种、
+ * 需求阶段与一个 Demand 的四个数；第三份照第一个真实的多仓库 Demand 搭，钉住搁下的结果不算停下。
  */
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import {
@@ -38,6 +40,7 @@ import {
 import {
   formatSeconds,
   renderUsageReport,
+  renderUsageScoreboard,
   renderUsageTimeline,
 } from "../../../tooling/metrics/usage-report-text.js";
 
@@ -343,8 +346,26 @@ async function populate({ record, usageFile }: Fixture): Promise<void> {
 }
 
 function measure(workspace: string, overrides: Partial<Parameters<typeof measureUsage>[0]> = {}) {
-  return measureUsage({ workspace, since: null, until: null, timeline: null, ...overrides });
+  return measureUsage({
+    workspace,
+    since: null,
+    until: null,
+    timeline: null,
+    scoreboard: null,
+    ...overrides,
+  });
 }
+
+const NO_STOPS = { count: 0, open: 0, seconds: 0, longestSeconds: null };
+const gapTotals = (
+  targetWorking: readonly [number, number],
+  waitingForUser: readonly [number, number],
+  other: readonly [number, number],
+) => ({
+  "target-working": { count: targetWorking[0], seconds: targetWorking[1] },
+  "waiting-for-user": { count: waitingForUser[0], seconds: waitingForUser[1] },
+  other: { count: other[0], seconds: other[1] },
+});
 
 test("读取方照抄的操作表与路径同写入方逐项相同", () => {
   deepEqual(Object.keys(USAGE_OPERATION_UNIVERSE), Object.keys(TOOL_USAGE_OPERATIONS));
@@ -418,6 +439,9 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
     demands: 2,
     medianShareTenMinutes: 6300 / 6540 / 2,
     medianShareOneHour: 5400 / 6540 / 2,
+    byKind: gapTotals([1, 5400], [0, 0], [1, 900]),
+    stops: { demands: 0, ...NO_STOPS },
+    parkedAsBlocked: 0,
   });
   deepEqual(report.duration, {
     medianMs: 550,
@@ -486,9 +510,17 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
       gapsTenMinutes: { count: 2, seconds: 6300, share: 6300 / 6540 },
       gapsOneHour: { count: 1, seconds: 5400, share: 5400 / 6540 },
       gaps: [
-        { seconds: 5400, endedBy: "product", tool: "import_target_result" },
-        { seconds: 900, endedBy: "controller", tool: "inspect_target_result_review" },
+        { seconds: 5400, endedBy: "product", tool: "import_target_result", kind: "target-working" },
+        {
+          seconds: 900,
+          endedBy: "controller",
+          tool: "inspect_target_result_review",
+          kind: "other",
+        },
       ],
+      gapsByKind: gapTotals([1, 5400], [0, 0], [1, 900]),
+      stops: NO_STOPS,
+      parkedAsBlocked: 0,
     },
     {
       number: 2,
@@ -501,9 +533,19 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
       gapsTenMinutes: { count: 0, seconds: 0, share: 0 },
       gapsOneHour: { count: 0, seconds: 0, share: 0 },
       gaps: [],
+      gapsByKind: gapTotals([0, 0], [0, 0], [0, 0]),
+      stops: NO_STOPS,
+      parkedAsBlocked: 0,
     },
   ]);
+  deepEqual(report.requirements, {
+    published: 0,
+    secondsMedian: null,
+    previewsMedian: null,
+    runs: [],
+  });
   equal(report.timeline, null);
+  equal(report.scoreboard, null);
   equal(report.problem, null);
 });
 
@@ -543,9 +585,15 @@ test("文字报告：总表、每个 Demand 一行的等待表；输出里没有
     row("Waiting"),
     " 5  Waiting            share of a Demand's elapsed time in gaps of 10 min or more: median 48%",
   );
-  equal(
-    lines[lines.indexOf(row("Waiting")) + 1],
+  deepEqual(lines.slice(lines.indexOf(row("Waiting")) + 1, lines.indexOf(row("Waiting")) + 5), [
     "                       in gaps of 1 h or more: median 41% (2 Demands with two or more calls)",
+    "                       gaps of 10 min or more by kind: target working 1 for 1 h 30 min (86%);",
+    "                       waiting for user 0; other 1 for 15 min (14%)",
+    "                       stops for the user: none; results parked as blocked: 0",
+  ]);
+  equal(
+    row("Requirement phase"),
+    "13  Requirement phase  no requirement published from a design window",
   );
   equal(row("Sent back"), " 3  Sent back          1 of 2 decisions (50.0%): rework 1");
   equal(
@@ -562,7 +610,9 @@ test("文字报告：总表、每个 Demand 一行的等待表；输出里没有
     "Per Demand (numbered by first recorded call; elapsed is first to last recorded call)",
     "  #  state               calls  Controller  not ok  elapsed      gaps >= 10 min            gaps >= 1 h",
     "  1  archived completed      8           7       1  1 h 49 min   2, 1 h 45 min (96%)       1, 1 h 30 min (83%)",
-    "     gaps ended: 1 h 30 min by product import_target_result; 15 min by controller inspect_target_result_review",
+    "     gaps by kind: target working 1 for 1 h 30 min; waiting for user 0; other 1 for 15 min",
+    "     gaps ended: 1 h 30 min by product import_target_result (target working);",
+    "     15 min by controller inspect_target_result_review (other)",
     "  2  open (quick)            3           2       0  4 min 50 s   none                      none",
     "",
   ]);
@@ -631,6 +681,423 @@ test("时间窗只取其中的调用与归档；Demand 的编号不随时间窗�
   deepEqual([early.sources.calls, early.sources.archives, early.demands.cancelled], [10, 2, 1]);
 });
 
+const DEMAND_C = "demand_cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const DEMAND_E = "demand_eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+/** C 的归档：两个实现目标先升级、先阻塞，测试目标以产品缺陷升级，修复之后完成。 */
+function writeStopsArchive(ledger: string): void {
+  const decided = (at: string, decision: string, targetTaskId: string, targetResultId: string) =>
+    event("review.target-result-decided", at, {
+      decision: { decision, targetTaskId, reviewed: { targetResultId } },
+    });
+  const planned = (at: string, workType: string) =>
+    event("tasking.target-task-planned", at, { taskPackage: { workType } });
+  const outcome = (at: string, deliveryId: string) =>
+    event("delivery.delivery-outcome-recorded", at, { outcome: { deliveryId } });
+  const result = (at: string, deliveryId: string, targetResultId: string) =>
+    event("result.target-result-recorded", at, { result: { deliveryId, targetResultId } });
+  writeArchive(ledger, DEMAND_C, "0000000030", [
+    event("publication.demand-published", "2026-12-03T08:59:00.000Z", {}),
+    planned("2026-12-03T09:01:00.000Z", "implementation"),
+    planned("2026-12-03T09:02:00.000Z", "implementation"),
+    outcome("2026-12-03T09:04:00.000Z", "d1"),
+    outcome("2026-12-03T09:06:00.000Z", "d2"),
+    result("2026-12-03T09:40:00.000Z", "d1", "r1"),
+    result("2026-12-03T10:00:00.000Z", "d2", "r2"),
+    decided("2026-12-03T10:01:00.000Z", "escalate", "t1", "r1"),
+    decided("2026-12-03T10:22:00.000Z", "accept", "t1", "r1"),
+    decided("2026-12-03T10:23:00.000Z", "blocked", "t2", "r2"),
+    decided("2026-12-03T10:40:00.000Z", "accept", "t2", "r2"),
+    planned("2026-12-03T10:41:00.000Z", "test"),
+    outcome("2026-12-03T10:43:00.000Z", "d3"),
+    result("2026-12-03T10:50:00.000Z", "d3", "r3"),
+    decided("2026-12-03T10:51:00.000Z", "escalate", "t3", "r3"),
+    outcome("2026-12-03T10:53:00.000Z", "d4"),
+    result("2026-12-03T11:10:00.000Z", "d4", "r4"),
+    decided("2026-12-03T11:11:00.000Z", "accept", "t2", "r4"),
+    event("lifecycle.demand-completed", "2026-12-03T11:30:00.000Z", {}),
+  ]);
+}
+
+/**
+ * 停下与空档的种类：Demand C 里两个目标并行干活、一次升级等用户回答（中间有一次幂等重放）、一份结果以阻塞搁下
+ * （之后有一次被拒的续审；它不是停下）、一次产品缺陷的测试升级（没有问用户：随即准备了修复投递），最后完成；
+ * Demand E 搁下一份结果，再升级，一直没有回答。另有两串 design 调用各以一次发布结束，中间有一次撤回的应用，
+ * 末尾一次还没发布。
+ */
+async function populateStops({ record }: Fixture, workspace: string): Promise<void> {
+  writeStopsArchive(path.join(path.dirname(workspace), "ledger"));
+  mkdirSync(path.join(workspace, ".wakeflow-active", "current", DEMAND_E));
+  const at = (time: string) => `2026-12-03T${time}.000Z`;
+  const call = (
+    role: Role,
+    time: string,
+    tool: WakeflowToolName,
+    request: Record<string, unknown>,
+    outcome: ToolUsageOutcome,
+  ) => record("claude-code", role, "1.4.7", at(time), tool, request, outcome, 1000);
+  const design = (time: string, request: Record<string, unknown>, outcome: ToolUsageOutcome) =>
+    call("design", time, "wakeflow_publish_requirement", request, outcome);
+  const preview = { mode: "preview", action: "publish" };
+  const publish = { mode: "apply", action: "publish" };
+  await call("design", "08:00:00", "wakeflow_inspect_board", { view: "list" }, ok200());
+  await design("08:10:00", preview, ok200("ready"));
+  await design("08:20:00", preview, ok200("blocked"));
+  await design("08:25:00", preview, ok200("ready"));
+  await design("08:30:00", publish, ok200());
+  await design("13:00:00", preview, ok200("ready"));
+  await design("13:05:00", { mode: "apply", action: "withdraw" }, ok200());
+  await design("13:10:00", publish, refused("precondition-failed", "plan-drift"));
+  await design("13:12:00", preview, ok200("ready"));
+  await design("13:15:00", publish, ok200());
+  await call("design", "14:00:00", "wakeflow_status", {}, ok200());
+
+  const c = { demandId: DEMAND_C };
+  const implementation = { ...c, taskPackage: { workType: "implementation" } };
+  const imported = { ...c, report: { workType: "implementation" } };
+  const decide = (time: string, decision: string, outcome: ToolUsageOutcome) =>
+    call(null, time, "wakeflow_record_implementation_review_decision", { ...c, decision }, outcome);
+  const outcomeFile = { ...c, outcome: { file: "outcome.json" } };
+  await call(
+    null,
+    "09:00:00",
+    "wakeflow_create_demand",
+    { mode: "apply" },
+    ok200("ready", DEMAND_C),
+  );
+  await call(null, "09:01:00", "wakeflow_plan_target_task", implementation, ok200("committed"));
+  await call(null, "09:02:00", "wakeflow_plan_target_task", implementation, ok200("committed"));
+  await call(null, "09:03:00", "wakeflow_prepare_delivery", c, ok200("committed"));
+  await call(null, "09:04:00", "wakeflow_record_delivery_outcome", outcomeFile, ok200("recorded"));
+  await call(null, "09:05:00", "wakeflow_prepare_delivery", c, ok200("committed"));
+  await call(null, "09:06:00", "wakeflow_record_delivery_outcome", outcomeFile, ok200("recorded"));
+  await call("product", "09:40:00", "wakeflow_import_target_result", imported, ok200("committed"));
+  await call(
+    null,
+    "09:41:00",
+    "wakeflow_inspect_target_result_review",
+    { ...c, detail: "summary" },
+    ok200("current"),
+  );
+  // 并行的第二个目标：上一份导入之后它仍在干活。
+  await call("product", "10:00:00", "wakeflow_import_target_result", imported, ok200("committed"));
+  await decide("10:01:00", "escalate", ok200("committed"));
+  await decide("10:01:30", "escalate", ok200("idempotent"));
+  await call(null, "10:02:00", "wakeflow_status", c, ok200());
+  const answer = { ...c, action: "record-decision" };
+  await call(
+    null,
+    "10:20:00",
+    "wakeflow_continue_demand",
+    { ...answer, mode: "preview" },
+    ok200("ready"),
+  );
+  await call(null, "10:21:00", "wakeflow_continue_demand", { ...answer, mode: "apply" }, ok200());
+  await decide("10:22:00", "accept", ok200("committed"));
+  await decide("10:23:00", "blocked", ok200("committed"));
+  await decide("10:24:00", "accept", refused("precondition-failed", "resumption-missing"));
+  await decide("10:40:00", "accept", ok200("committed"));
+  await call(
+    null,
+    "10:41:00",
+    "wakeflow_plan_target_task",
+    { ...c, taskPackage: { workType: "test" } },
+    ok200("committed"),
+  );
+  await call(null, "10:42:00", "wakeflow_prepare_delivery", c, ok200("committed"));
+  await call(
+    null,
+    "10:43:00",
+    "wakeflow_record_delivery_outcome",
+    { ...c, attempt: { status: "sent" } },
+    ok200("recorded"),
+  );
+  await call(
+    "test",
+    "10:50:00",
+    "wakeflow_import_target_result",
+    { ...c, report: { workType: "test" } },
+    ok200("committed"),
+  );
+  await call(
+    null,
+    "10:51:00",
+    "wakeflow_record_test_review_decision",
+    { ...c, decision: "escalate" },
+    ok200("committed"),
+  );
+  await call(null, "10:52:00", "wakeflow_prepare_delivery", c, ok200("committed"));
+  await call(null, "10:53:00", "wakeflow_record_delivery_outcome", outcomeFile, ok200("recorded"));
+  await call("product", "11:10:00", "wakeflow_import_target_result", imported, ok200("committed"));
+  await decide("11:11:00", "accept", ok200("committed"));
+  await call(null, "11:30:00", "wakeflow_complete_demand", { ...c, mode: "apply" }, ok200());
+
+  const e = { demandId: DEMAND_E };
+  await call(
+    null,
+    "12:00:00",
+    "wakeflow_create_demand",
+    { mode: "apply" },
+    ok200("ready", DEMAND_E),
+  );
+  await call(
+    null,
+    "12:01:00",
+    "wakeflow_record_implementation_review_decision",
+    { ...e, decision: "blocked" },
+    ok200("committed"),
+  );
+  await call(
+    null,
+    "12:02:00",
+    "wakeflow_record_implementation_review_decision",
+    { ...e, decision: "escalate" },
+    ok200("committed"),
+  );
+  await call(null, "12:30:00", "wakeflow_status", e, ok200());
+}
+
+test("停下等用户、空档的种类与需求阶段：只从前后的记录判断", async (t) => {
+  const built = fixture(t);
+  await populateStops(built, built.workspace);
+  const report = measure(built.workspace);
+  const [c, e] = report.perDemand;
+  deepEqual(
+    [c?.number, c?.state, c?.elapsedSeconds, e?.number, e?.state, e?.elapsedSeconds],
+    [1, "archived completed", 9000, 2, "open", 1800],
+  );
+  deepEqual(c?.gaps, [
+    { seconds: 2039, endedBy: "product", tool: "import_target_result", kind: "target-working" },
+    { seconds: 1139, endedBy: "product", tool: "import_target_result", kind: "target-working" },
+    { seconds: 1139, endedBy: "controller", tool: "complete_demand", kind: "other" },
+    { seconds: 1079, endedBy: "controller", tool: "continue_demand", kind: "waiting-for-user" },
+    { seconds: 1019, endedBy: "product", tool: "import_target_result", kind: "target-working" },
+    {
+      seconds: 959,
+      endedBy: "controller",
+      tool: "record_implementation_review_decision",
+      kind: "other",
+    },
+  ]);
+  deepEqual(c?.gapsByKind, gapTotals([3, 4197], [1, 1079], [2, 2098]));
+  deepEqual(c?.gapsTenMinutes, { count: 6, seconds: 7374, share: 7374 / 9000 });
+  // 升级 10:01:00 到回答的预览开始 10:19:59；搁下的结果与测试升级都不是停下。
+  deepEqual(
+    [c?.stops, c?.parkedAsBlocked],
+    [{ count: 1, open: 0, seconds: 1139, longestSeconds: 1139 }, 1],
+  );
+  deepEqual(e?.gaps, [
+    {
+      seconds: 1679,
+      endedBy: "controller",
+      tool: "status",
+      kind: "waiting-for-user",
+    },
+  ]);
+  deepEqual(
+    [e?.stops, e?.parkedAsBlocked],
+    [{ count: 1, open: 1, seconds: 0, longestSeconds: null }, 1],
+  );
+  deepEqual(report.waiting.byKind, gapTotals([3, 4197], [2, 2758], [2, 2098]));
+  deepEqual(report.waiting.stops, {
+    demands: 2,
+    count: 2,
+    open: 1,
+    seconds: 1139,
+    longestSeconds: 1139,
+  });
+  equal(report.waiting.parkedAsBlocked, 2);
+  deepEqual(report.requirements, {
+    published: 2,
+    secondsMedian: 1350,
+    previewsMedian: 2.5,
+    runs: [
+      { seconds: 1800, previews: 3 },
+      { seconds: 900, previews: 2 },
+    ],
+  });
+
+  const text = renderUsageReport(report);
+  assertNoIdentifierOrPath(text, built.workspace);
+  const lines = text.split("\n");
+  const waiting = lines.findIndex((line) => line.startsWith(" 5  Waiting"));
+  deepEqual(lines.slice(waiting + 2, waiting + 6), [
+    "                       gaps of 10 min or more by kind: target working 3 for 1 h 9 min (46%);",
+    "                       waiting for user 2 for 45 min 58 s (30%); other 2 for 34 min 58 s (23%)",
+    "                       stops for the user: 2 in 2 Demands (1 open, not timed), 18 min 59 s in total,",
+    "                       longest 18 min 59 s; results parked as blocked: 2",
+  ]);
+  deepEqual(
+    lines.filter((line) => line.startsWith("13") || line.startsWith(" ".repeat(23))).slice(-2),
+    [
+      "13  Requirement phase  2 requirements published: first design call to the publish apply median 22 min 30 s;",
+      "                       previews per publish median 2.5",
+    ],
+  );
+  deepEqual(lines.slice(lines.findIndex((line) => line.startsWith("Per Demand")) + 2), [
+    "  1  archived completed     29          25       1  2 h 30 min   6, 2 h 2 min (82%)        none",
+    "     gaps by kind: target working 3 for 1 h 9 min; waiting for user 1 for 17 min 59 s; other 2 for 34 min 58 s",
+    "     gaps ended: 33 min 59 s by product import_target_result (target working);",
+    "     18 min 59 s by product import_target_result (target working);",
+    "     18 min 59 s by controller complete_demand (other);",
+    "     17 min 59 s by controller continue_demand (waiting for user);",
+    "     16 min 59 s by product import_target_result (target working);",
+    "     15 min 59 s by controller record_implementation_review_decision (other)",
+    "     stops for the user: 1, 18 min 59 s in total, longest 18 min 59 s",
+    "     results parked as blocked: 1",
+    "  2  open                    4           4       0  30 min       1, 27 min 59 s (93%)      none",
+    "     gaps by kind: target working 0; waiting for user 1 for 27 min 59 s; other 0",
+    "     gaps ended: 27 min 59 s by controller status (waiting for user)",
+    "     stops for the user: 1 (1 open, not timed)",
+    "     results parked as blocked: 1",
+    "",
+  ]);
+  for (const line of lines) ok(line.length <= 110, line);
+});
+
+test("四个数：归档了的 Demand 给出归档里的三个数，还开着的照实说，不打印零", async (t) => {
+  const built = fixture(t);
+  await populateStops(built, built.workspace);
+  const archived = measure(built.workspace, { scoreboard: 1 });
+  deepEqual(archived.scoreboard, {
+    demand: 1,
+    state: "archived completed",
+    stops: { count: 1, open: 0, seconds: 1139, longestSeconds: 1139 },
+    archive: {
+      firstPassAccepted: 0,
+      decidedTargets: 3,
+      reviewSecondsMedian: 1320,
+      leadSeconds: 9060,
+    },
+  });
+  ok(archived.scoreboard !== null);
+  const archivedText = renderUsageScoreboard(archived.scoreboard);
+  assertNoIdentifierOrPath(archivedText, built.workspace);
+  deepEqual(archivedText.split("\n"), [
+    "Scoreboard of Demand 1 (archived completed)",
+    "  stops for the user              1, 18 min 59 s in total",
+    "  accepted on their first result  0 of 3 targets",
+    "  median review time              22 min",
+    "  publish to archive              2 h 31 min",
+    "",
+  ]);
+  const open = measure(built.workspace, { scoreboard: "latest" });
+  deepEqual(open.scoreboard, {
+    demand: 2,
+    state: "open",
+    stops: { count: 1, open: 1, seconds: 0, longestSeconds: null },
+    archive: null,
+  });
+  ok(open.scoreboard !== null);
+  deepEqual(renderUsageScoreboard(open.scoreboard).split("\n"), [
+    "Scoreboard of Demand 2 (open)",
+    "  stops for the user              1 (1 open, not timed)",
+    "  accepted on their first result  not yet: the Demand is still open",
+    "  median review time              not yet: the Demand is still open",
+    "  publish to archive              not yet: the Demand is still open",
+    "",
+  ]);
+  const both = measure(built.workspace, { scoreboard: 7, timeline: 7 });
+  equal(both.status, "failed");
+  equal(
+    both.problem,
+    "No recorded call for Demand 7 in this window (Demands with recorded calls: 2).",
+  );
+  assertNoIdentifierOrPath(JSON.stringify(archived), built.workspace);
+});
+
+const DEMAND_F = "demand_ffffffff-ffff-4fff-8fff-ffffffffffff";
+
+/**
+ * 照第一个真实的多仓库 Demand 搭的：两个目标同时在干活，先回来的一份以阻塞搁下，Controller 接着做另一个目标，
+ * 八分钟后接受它（与搁下的那份无关）；之后两次升级各等用户回答。
+ */
+async function populateParkedThenEscalated({ record }: Fixture): Promise<void> {
+  const call = (
+    role: Role,
+    time: string,
+    tool: WakeflowToolName,
+    request: Record<string, unknown>,
+    outcome: ToolUsageOutcome,
+  ) =>
+    record("claude-code", role, "1.4.7", `2026-12-04T${time}.000Z`, tool, request, outcome, 1000);
+  const f = { demandId: DEMAND_F };
+  const implementation = { ...f, taskPackage: { workType: "implementation" } };
+  const imported = { ...f, report: { workType: "implementation" } };
+  const outcomeFile = { ...f, outcome: { file: "outcome.json" } };
+  const decide = (time: string, decision: string) =>
+    call(
+      null,
+      time,
+      "wakeflow_record_implementation_review_decision",
+      { ...f, decision },
+      ok200("committed"),
+    );
+  const answer = (time: string, mode: string, status?: string) =>
+    call(
+      null,
+      time,
+      "wakeflow_continue_demand",
+      { ...f, mode, action: "record-decision" },
+      ok200(status),
+    );
+  await call(
+    null,
+    "09:00:00",
+    "wakeflow_create_demand",
+    { mode: "apply" },
+    ok200("ready", DEMAND_F),
+  );
+  await call(null, "09:01:00", "wakeflow_plan_target_task", implementation, ok200("committed"));
+  await call(null, "09:02:00", "wakeflow_plan_target_task", implementation, ok200("committed"));
+  await call(null, "09:03:00", "wakeflow_prepare_delivery", f, ok200("committed"));
+  await call(null, "09:04:00", "wakeflow_record_delivery_outcome", outcomeFile, ok200("recorded"));
+  await call(null, "09:05:00", "wakeflow_prepare_delivery", f, ok200("committed"));
+  await call(null, "09:06:00", "wakeflow_record_delivery_outcome", outcomeFile, ok200("recorded"));
+  await call("product", "09:30:00", "wakeflow_import_target_result", imported, ok200("committed"));
+  await decide("09:31:00", "blocked");
+  await call("product", "09:38:00", "wakeflow_import_target_result", imported, ok200("committed"));
+  await decide("09:39:00", "accept");
+  await decide("09:41:00", "escalate");
+  await answer("09:47:00", "preview", "ready");
+  await answer("09:48:00", "apply");
+  await decide("09:49:00", "accept");
+  await decide("09:50:00", "escalate");
+  await answer("10:00:30", "preview", "ready");
+  await answer("10:01:00", "apply");
+  await decide("10:02:00", "accept");
+}
+
+test("搁下的结果不是停下：两个目标在途、一份以阻塞搁下、另一份之后接受、再两次升级，是两次停下、一份搁下", async (t) => {
+  const built = fixture(t);
+  await populateParkedThenEscalated(built);
+  const report = measure(built.workspace, { scoreboard: "latest" });
+  const [row] = report.perDemand;
+  // 两次升级：09:41:00 到 09:46:59，09:50:00 到 10:00:29。搁下之后八分钟的接受不结束任何东西。
+  deepEqual(
+    [row?.stops, row?.parkedAsBlocked],
+    [{ count: 2, open: 0, seconds: 988, longestSeconds: 629 }, 1],
+  );
+  deepEqual(row?.gaps, [
+    { seconds: 1439, endedBy: "product", tool: "import_target_result", kind: "target-working" },
+    { seconds: 629, endedBy: "controller", tool: "continue_demand", kind: "waiting-for-user" },
+  ]);
+  deepEqual([report.waiting.stops.count, report.waiting.parkedAsBlocked], [2, 1]);
+  const text = renderUsageReport(report);
+  assertNoIdentifierOrPath(text, built.workspace);
+  const lines = text.split("\n");
+  deepEqual(lines.slice(-3), [
+    "     stops for the user: 2, 16 min 28 s in total, longest 10 min 29 s",
+    "     results parked as blocked: 1",
+    "",
+  ]);
+  ok(report.scoreboard !== null);
+  equal(
+    renderUsageScoreboard(report.scoreboard).split("\n")[1],
+    "  stops for the user              2, 16 min 28 s in total",
+  );
+});
+
 test("还没有用量文件的工作区：零次调用，并说明记录从什么时候开始", (t) => {
   const built = fixture(t);
   const report = measure(built.workspace);
@@ -696,12 +1163,46 @@ test("wf metrics usage 的接线：缺省给文字，--json 给同一组数字�
       "No recorded call for Demand 9 in this window (Demands with recorded calls: 2).\n",
     ),
   );
+  // --scoreboard：文字只给那个 Demand 的四个数，--json 带上同一组数。
+  const board = (await runToolingCli(
+    ["metrics", "usage", "--root", "Workspace", "--scoreboard", "1"],
+    repository,
+  )) as { status: string; text: string };
+  equal(board.status, "passed");
+  deepEqual(board.text.split("\n"), [
+    "Scoreboard of Demand 1 (archived completed)",
+    "  stops for the user              none",
+    "  accepted on their first result  0 of 1 target",
+    "  median review time              5 min 30 s",
+    "  publish to archive              1 h 50 min",
+    "",
+  ]);
+  const boardJson = (await runToolingCli(
+    ["metrics", "usage", "--root", "Workspace", "--scoreboard", "latest", "--json"],
+    repository,
+  )) as UsageReport;
+  deepEqual(
+    [boardJson.scoreboard?.demand, boardJson.scoreboard?.state, boardJson.scoreboard?.archive],
+    [2, "open", null],
+  );
+  assertNoIdentifierOrPath(JSON.stringify(boardJson), built.workspace);
+  const noBoard = (await runToolingCli(
+    ["metrics", "usage", "--root", "Workspace", "--scoreboard", "9"],
+    repository,
+  )) as { status: string; text: string };
+  equal(noBoard.status, "failed");
+  equal(
+    noBoard.text,
+    "No recorded call for Demand 9 in this window (Demands with recorded calls: 2).\n",
+  );
   for (const args of [
     ["metrics", "usage"],
     ["metrics", "usage", "--root", "Workspace", "--dir", "x"],
     ["metrics", "usage", "--root", "Workspace", "--since", "yesterday"],
     ["metrics", "usage", "--root", "Workspace", "--timeline", "0"],
     ["metrics", "usage", "--root", "Workspace", "--timeline", "first"],
+    ["metrics", "usage", "--root", "Workspace", "--scoreboard", "0"],
+    ["metrics", "usage", "--root", "Workspace", "--scoreboard"],
     ["metrics", "usage", "--root", "Workspace", "--json", "yes"],
   ]) {
     await rejects(runToolingCli(args, repository), /Invalid command/u, args.join(" "));

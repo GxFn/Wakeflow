@@ -4,13 +4,14 @@
  * 运行时这一侧的声明：Claude 助手脚本在构建时把范围与边界填进 preflight，按它核对当前 node。tooling
  * 有自己的编译根，不能 import 本文件，所以两个插件 `package.json` 的 `engines.node` 与两个 launcher
  * 顶部的守卫读 tooling 的 `PLUGIN_ENGINES_NODE`，根 `package.json` 再声明一次；制品测试核对三处逐字
- * 相同。`Error.isError` 等 Node 24.19 起才有的入口在范围之外会在错误处理路径深处才失败，所以守卫必须
- * 在任何业务代码之前跑。
+ * 相同。`Error.isError` 这类较新的入口在更早的 Node 上会在错误处理路径深处才失败，所以守卫必须在任何
+ * 业务代码之前跑。
  *
- * 范围是几段 `>=A.B.C <D` 用 ` || ` 连起来（1.4.6 起两段：24 那一段不变，再加 26 那一段，25 不在内；
- * 26 的下界是整门实际跑过的版本）。24 那一段只再留一个版本，之后回到一段。
+ * 范围是几段 `>=A.B.C <D` 用 ` || ` 连起来。1.4.7 起只有 26 这一段，下界是整门实际跑过的版本；1.4.6
+ * 那一版同时接受 24（`>=24.19.0 <25`），那一段到此去掉。写法与解析保持"几段"的一般形式：下一次换大
+ * 版本时加一段、之后再去一段，只动这个值。
  */
-export const WAKEFLOW_NODE_ENGINES = ">=24.19.0 <25 || >=26.13.1 <27" as const;
+export const WAKEFLOW_NODE_ENGINES = ">=26.13.1 <27" as const;
 
 /** 范围里的一段：最低版本与不含的主版本上限。 */
 export interface WakeflowNodeEngineBounds {

@@ -20,9 +20,10 @@ const PLUGIN_LICENSE = "MIT";
  * Node 引擎范围（open-items A6，§13.167）。tooling 有自己的编译根，不能 import src，所以范围在三处各声明
  * 一次：根 `package.json` 的 `engines.node`、contracts 的 `WAKEFLOW_NODE_ENGINES`（Claude 助手的
  * preflight 读它）与这里（两个插件的 `package.json` 与两个 launcher 顶部的守卫读它）；制品测试核对三处
- * 逐字相同。范围是几段 `>=A.B.C <D` 用 ` || ` 连起来：1.4.6 起 24 那一段不变、再加 26 那一段，25 不在内。
+ * 逐字相同。范围是几段 `>=A.B.C <D` 用 ` || ` 连起来：1.4.7 起只有 26 这一段（1.4.6 那一版同时接受 24）。
+ * 解析、守卫的生成与下面的判断仍按"几段"写：下一次换大版本时加一段、之后再去一段，只动这个值。
  */
-export const PLUGIN_ENGINES_NODE = ">=24.19.0 <25 || >=26.13.1 <27";
+export const PLUGIN_ENGINES_NODE = ">=26.13.1 <27";
 const ENGINES_PART_PATTERN = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/u;
 
 /** 范围里的一段。 */

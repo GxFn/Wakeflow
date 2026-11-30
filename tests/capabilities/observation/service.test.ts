@@ -1,6 +1,5 @@
 import { deepEqual, equal, notEqual, rejects } from "node:assert/strict";
 import {
-  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -1691,22 +1690,13 @@ async function assertArtifactIdentity(
 }
 
 /**
- * 把共享的健康工作区整棵复制到新的一次性目录（连兄弟产品仓库），目录权限按源对齐（`fs.cp` 按 umask
- * 新建目录）：下面的用例要往里写对端宿主的绑定与 hook 记录，不能弄脏共享夹具。
+ * 把共享的健康工作区整棵复制到新的一次性目录（连兄弟产品仓库；`fs.cp` 保留目录的权限位）：下面的
+ * 用例要往里写对端宿主的绑定与 hook 记录，不能弄脏共享夹具。
  */
 function copyHealthyWorkspace(t: TestContext): string {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-observation-copy-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   cpSync(healthy.base, base, { recursive: true, preserveTimestamps: true });
-  const align = (source: string, destination: string): void => {
-    chmodSync(destination, lstatSync(source).mode & 0o7777);
-    for (const entry of readdirSync(source, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        align(path.join(source, entry.name), path.join(destination, entry.name));
-      }
-    }
-  };
-  align(healthy.base, base);
   return path.join(base, path.basename(healthy.root));
 }
 

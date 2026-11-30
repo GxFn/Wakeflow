@@ -458,8 +458,8 @@ async function consumeLane(
   }>,
   state: MergeState,
 ): Promise<void> {
-  // Node 24 passes `env` to every test child (the typings still omit it), which is how the
-  // isolated git environment and the lane concurrency reach the children.
+  // `run()` passes `env` to every test child, which is how the isolated git environment and the
+  // lane concurrency reach the children.
   const options = {
     files: [...files],
     concurrency: lane.concurrency,

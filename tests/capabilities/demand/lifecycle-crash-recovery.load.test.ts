@@ -39,7 +39,6 @@ import { useDisposableDurability } from "../../support/disposable-durability.js"
 import { runGit } from "../../support/git-fixture.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
-import { alignDirectoryModes } from "../../support/prepared-workspace.js";
 import { disposableRoot } from "../../support/temp-root.js";
 import { startRecordingCrashProcess } from "./lifecycle-crash-recovery.fixture.js";
 
@@ -127,11 +126,10 @@ function pathsOf(base: string, baseline: Baseline): Paths {
   };
 }
 
-/** 基线的一份副本；`fs.cp` 按 umask 新建目录，私有目录的权限位按源对齐。 */
+/** 基线的一份副本；`fs.cp` 保留私有目录的权限位。 */
 function copyOf(t: TestContext, source: string): string {
   const base = disposableRoot(t, "wakeflow-lifecycle-crash-");
   cpSync(source, base, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
-  alignDirectoryModes(source, base);
   return base;
 }
 

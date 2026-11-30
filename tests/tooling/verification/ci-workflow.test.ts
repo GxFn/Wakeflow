@@ -1,9 +1,9 @@
 /**
  * 第 4 级（tooling）：`.github/workflows/verify.yml` 的静态形状——平台与档位矩阵、钉死的 action、只上传
- * 脱敏报告、tag 只跑发布检查，以及开发用的 Node 版本只写在 `.nvmrc`、npm 的版本只写在
- * `packageManager`、开发分支的推送也跑（open-items D14）、门在运行时范围最低那一段（24）的下界上另跑
- * 一条腿而那条腿的版本号与那个下界是同一个值、钉住的版本落在范围的某一段里。只解析文件，不代表远端
- * 跑过。同文件还有模型测试选项的边界。
+ * 脱敏报告、tag 只跑发布检查，以及 Node 版本只写在 `.nvmrc`（三个作业都读它，工作流里没有 Node 的
+ * 版本号，没有哪条腿自己选版本，也不设整门的显式开关）、npm 的版本只写在 `packageManager`、开发分支的
+ * 推送也跑（open-items D14）、钉住的版本落在运行时范围的某一段里。只解析文件，不代表远端跑过。同文件
+ * 还有模型测试选项的边界。
  */
 import { deepEqual, equal, match, ok, throws } from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -12,7 +12,6 @@ import { parseDocument } from "yaml";
 import {
   nodeVersionInEngineBounds,
   PLUGIN_ENGINES_NODE,
-  parsePluginNodeEngineBounds,
 } from "../../../tooling/artifacts/plugin-metadata.js";
 import { modelTestOptions } from "../../../tooling/testing/model-options.js";
 
@@ -105,50 +104,32 @@ test("CI retains separate platform/profile results, pins actions and uploads onl
   );
   equal(/(?:npm publish|git push|git tag|gh release)/u.test(releaseRun), false);
 
-  // 开发用的 Node 版本只写在 .nvmrc（open-items D14）：交接与发布两个作业读它，门的矩阵里钉住的那一格
-  // 也读它。main 与开发分支的推送都跑，tag 照旧只触发发布检查。
+  // Node 版本只写在 .nvmrc（open-items D14）：三个作业都读它，工作流里没有 Node 的版本号。main 与开发
+  // 分支的推送都跑，tag 照旧只触发发布检查。
   deepEqual(object(object(workflow.on).push).branches, ["main", "dev/**"]);
-  const setupNode = (jobSteps: readonly Record<string, unknown>[]) =>
-    object(jobSteps.find((step) => String(step.uses).startsWith("actions/setup-node@"))?.with);
-  for (const jobSteps of [handoffSteps, releaseSteps]) {
-    equal(setupNode(jobSteps)["node-version-file"], ".nvmrc");
-    equal(setupNode(jobSteps)["node-version"], undefined);
+  for (const jobSteps of [steps, handoffSteps, releaseSteps]) {
+    const setup = jobSteps.find((step) => String(step.uses).startsWith("actions/setup-node@"));
+    equal(object(setup?.with)["node-version-file"], ".nvmrc");
+    equal(object(setup?.with)["node-version"], undefined);
   }
-  // 门的矩阵：钉住的版本上跑 gate 与 artifact；另有一条只跑 gate 的腿在运行时的下限上，带整门的显式
-  // 开关。范围是几段（1.4.6 起 24 与 26 两段），那条腿的版本号就是最低那一段的下界——根 package.json 的
-  // engines.node 与插件的引擎常量是同一个范围，所以那个下界一动，或者那一段被去掉，这里就不相等。
+  equal(/node-version:/u.test(yaml), false);
+  // 1.4.7 起运行时只接受 26（ADR-0021 的补记）：矩阵只有平台与档位两格，没有哪条腿自己选 Node，所以
+  // 工作流不设整门的显式开关（开关本身留给有意在别的版本上跑的整门），作业名与报告名里也不带 Node。
   const matrix = object(strategy.matrix);
-  deepEqual(matrix.node, ["pinned"]);
+  deepEqual(Object.keys(matrix).sort(), ["os", "profile"]);
+  equal(yaml.includes("matrix.node"), false);
+  equal(yaml.includes("WAKEFLOW_ALLOW_UNPINNED_NODE"), false);
+  match(String(job.name), /^\$\{\{ matrix\.profile \}\} \/ \$\{\{ matrix\.os \}\}$/u);
+  match(
+    String(object(upload?.with).name),
+    /^verification-\$\{\{ matrix\.os \}\}-\$\{\{ matrix\.profile \}\}$/u,
+  );
   const rootPackage = JSON.parse(readFileSync("package.json", "utf8")) as {
     engines?: { node?: string };
     packageManager?: string;
   };
+  // 根 package.json 的 engines.node 与插件的引擎常量是同一个范围。
   equal(rootPackage.engines?.node, PLUGIN_ENGINES_NODE);
-  const lowestPart = parsePluginNodeEngineBounds().reduce((lowest, part) =>
-    part.minimum[0] < lowest.minimum[0] ? part : lowest,
-  );
-  deepEqual(matrix.include, [
-    { os: "macos-15", profile: "gate", node: lowestPart.minimum.join(".") },
-  ]);
-  match(
-    String(setupNode(steps)["node-version"]),
-    /^\$\{\{ matrix\.node != 'pinned' && matrix\.node \|\| '' \}\}$/u,
-  );
-  match(
-    String(setupNode(steps)["node-version-file"]),
-    /^\$\{\{ matrix\.node == 'pinned' && '\.nvmrc' \|\| '' \}\}$/u,
-  );
-  match(
-    String(object(verifyStep?.env).WAKEFLOW_ALLOW_UNPINNED_NODE),
-    /^\$\{\{ matrix\.node != 'pinned' && '1' \|\| '' \}\}$/u,
-  );
-  // 两条 gate 腿各传各的报告：名字里带着 Node 那一格。
-  match(
-    String(object(upload?.with).name),
-    /-\$\{\{ matrix\.profile \}\}-node-\$\{\{ matrix\.node \}\}$/u,
-  );
-  // 除了矩阵里的腿，工作流里没有别处写 Node 的版本号。
-  equal(/node-version(?:-file)?:\s*["']?v?\d/u.test(yaml), false);
   // 钉住的是一个确切的版本，并且落在运行时范围的某一段里。
   const pinned = /^(\d+\.\d+\.\d+)\n$/u.exec(readFileSync(".nvmrc", "utf8"))?.[1];
   ok(pinned !== undefined);

@@ -33,8 +33,7 @@ export default async function* testEventReporter(source: AsyncIterable<TestEvent
       })}\n`;
     } else if (event.type === "test:summary") {
       const data = event.data;
-      // Node 24 emits failed although older @types/node releases omit that field.
-      const counts = data.counts as typeof data.counts & { readonly failed?: number };
+      const counts = data.counts;
       yield `${JSON.stringify({
         type: "summary",
         scope: data.file === undefined ? "run" : "file",
@@ -44,7 +43,7 @@ export default async function* testEventReporter(source: AsyncIterable<TestEvent
         counts: {
           tests: counts.tests,
           passed: counts.passed,
-          failed: counts.failed ?? null,
+          failed: counts.failed,
           cancelled: counts.cancelled,
           skipped: counts.skipped,
           todo: counts.todo,

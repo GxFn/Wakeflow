@@ -207,7 +207,7 @@ Wakeflow 自己不运行模型，不执行任何宿主动作，不写产品仓�
 | 功能 | 场景 | 关键规则 |
 | --- | --- | --- |
 | F11.1 双制品 | 发布插件 | 单一 TS 源码构建 Codex 与 Claude 两份制品：manifest、MCP 接线、skills、commands（Claude）、hooks 与 notify 配置、观察脚本、指令记忆、README |
-| F11.2 版本 | 发布 | 五源一致，起点 `1.0.0`，标签在 HEAD，干净 main；Node 24 |
+| F11.2 版本 | 发布 | 五源一致，起点 `1.0.0`，标签在 HEAD，干净 main；Node 在运行时范围内（1.4.7 起只有 26，ADR-0021 的补记） |
 | F11.3 校验与冒烟 | 发布前 | 校验器由导出与 schema 派生；冒烟五幕：初始化零写与 apply、目标树、对账 no-op、观察健康、pod 创建 preview 零写 |
 
 ## 5. 宿主差异（只在数据与 skills 步骤里）

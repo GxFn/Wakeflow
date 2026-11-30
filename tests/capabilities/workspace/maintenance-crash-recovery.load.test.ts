@@ -1,10 +1,8 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
   cpSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -95,20 +93,11 @@ async function baselineWorkspace(t: TestContext): Promise<string> {
   return base;
 }
 
-/** 基线的一份副本；`fs.cp` 按 umask 新建目录，私有目录的权限位按源对齐。 */
+/** 基线的一份副本；`fs.cp` 保留私有目录的权限位。 */
 function copyOfBaseline(t: TestContext, baseline: string): string {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-maintenance-crash-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   cpSync(baseline, base, { recursive: true, preserveTimestamps: true });
-  const align = (source: string, destination: string): void => {
-    chmodSync(destination, lstatSync(source).mode & 0o7777);
-    for (const entry of readdirSync(source, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        align(path.join(source, entry.name), path.join(destination, entry.name));
-      }
-    }
-  };
-  align(baseline, base);
   return path.join(base, "Workspace");
 }
 

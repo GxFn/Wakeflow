@@ -1,5 +1,4 @@
 import {
-  chmodSync,
   cpSync,
   lstatSync,
   mkdtempSync,
@@ -23,9 +22,10 @@ import type {
  * 之后每个测试用 `fs.cp` 递归复制得到自己的隔离目录。副本仍是公共工具接受的真实文件系统
  * 工作区：没有内核替身，没有共享句柄，每个测试仍在 `t.after` 里删掉自己的目录。
  *
- * `fs.cp` 保留文件权限位，但按当前 umask 新建目录，会把 0700 的目录变成 0755。
- * 因此每次复制都先按基线对齐目录权限，再逐项复验条目集合与权限位：0700 目录与 0600 文件
- * 必须在副本里原样成立，否则直接失败而不是让工作区带着放宽的权限进入测试。
+ * `fs.cp` 在受支持的 Node（26）上保留文件与目录的权限位；有的版本按当前 umask 新建目录，会把 0700
+ * 的目录变成 0755（Node 24.19 上如此，1.4.7 去掉 24 之前这里因此有一步逐级对齐）。每次复制之后仍
+ * 逐项复验条目集合与权限位：0700 目录与 0600 文件必须在副本里原样成立，否则直接失败而不是让工作区
+ * 带着放宽的权限进入测试。
  */
 
 const MODE_MASK = 0o7777;
@@ -59,19 +59,6 @@ function removePreparedRootOnExit(preparedRoot: string): void {
     for (const root of preparedRoots) rmSync(root, { recursive: true, force: true });
     preparedRoots.length = 0;
   });
-}
-
-/**
- * `fs.cp` 新建的目录不一定带着来源的权限位：Node 24.19 按 umask 新建（私有的 0700 成了 0755），24.22 才保留。
- * 复制了一棵含私有目录的树之后都要调它，逐级把目录权限对回来源；文件的权限位两个版本都保留。
- * 本机的门与远端的门跑在不同的小版本上，漏掉这一步的夹具只在远端失败（gate-log §13.320）。
- */
-export function alignDirectoryModes(source: string, destination: string): void {
-  chmodSync(destination, lstatSync(source).mode & MODE_MASK);
-  for (const entry of readdirSync(source, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    alignDirectoryModes(path.join(source, entry.name), path.join(destination, entry.name));
-  }
 }
 
 function sortedEntryNames(directory: string): readonly string[] {
@@ -182,7 +169,6 @@ export function createPreparedWorkspaceStore<Options, Facts>(
 
   function copyPrepared(preparedRoot: string, fixtureRoot: string): void {
     cpSync(preparedRoot, fixtureRoot, { recursive: true, preserveTimestamps: true });
-    alignDirectoryModes(preparedRoot, fixtureRoot);
     assertCopiedTree(preparedRoot, fixtureRoot);
   }
 

@@ -559,7 +559,7 @@ test("the desktop launch intent fixture is the public launchIntent shape the ser
   }
 });
 
-test("preflight 的 supported 按 Node 范围的每一段判断：每段的下界与段内的版本算数，下界之前、两段之间与上界之外不算（A6）", async (t) => {
+test("preflight 的 supported 按 Node 范围判断：下界与范围内的版本算数，下界之前与上界之外不算，1.4.6 还接受的 24 也不算（A6）", async (t) => {
   const current = await fixture(t);
   // 让助手看到指定的 Node 版本：预加载模块在助手之前换掉 `process.versions`，跑的仍是本进程的这个二进制，
   // 所以结果不取决于机器上装着哪些 Node。
@@ -569,14 +569,13 @@ test("preflight 的 supported 按 Node 范围的每一段判断：每段的下�
     'Object.defineProperty(process, "versions", { value: Object.freeze({ ...process.versions, node: process.env.WAKEFLOW_TEST_PRESENTED_NODE }), enumerable: true, configurable: true });\n',
   );
   for (const [version, supported] of [
-    ["24.19.0", true],
-    ["24.999.0", true],
     ["26.13.1", true],
     ["26.999.0", true],
-    ["24.18.999", false],
-    ["25.0.0", false],
     ["26.13.0", false],
     ["27.0.0", false],
+    ["24.19.0", false],
+    ["24.999.0", false],
+    ["25.0.0", false],
   ] as const) {
     const run = runHelper(current, ["preflight"], {
       env: {

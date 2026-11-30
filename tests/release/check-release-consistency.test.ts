@@ -10,19 +10,19 @@ import { checkWakeflowReleaseConsistency } from "../../tooling/release/check-rel
 
 /**
  * 第 5 级（artifact 与发布）。场景 `card-10/release-consistency`（能力卡 10 Q5–Q7）：五源一致、新序列、
- * Node 引擎范围（1.4.6 起 24 与 26 两段）、清单可发布、main、干净树、标签在 HEAD、本地 origin/main 与
+ * Node 引擎范围（1.4.7 起只有 26 一段）、清单可发布、main、干净树、标签在 HEAD、本地 origin/main 与
  * HEAD 同一提交。它不经 MCP，所以以 tooling 测试形式接线：在一次性 Git 仓库里摆出五个版本源，逐道门
  * 制造不一致。运行时的版本由 `nodeVersion` 注入，不取决于跑测试的那个 Node。
  */
 
 const VERSION = "1.0.0";
-const ENGINES = ">=24.19.0 <25 || >=26.13.1 <27";
+const ENGINES = ">=26.13.1 <27";
 const ALL_GATES = Object.freeze({
   requireMain: true,
   requireClean: true,
   requireTag: true,
   requireRemote: true,
-  nodeVersion: "24.19.0",
+  nodeVersion: "26.13.1",
 });
 
 interface FixtureOverrides {
@@ -206,16 +206,16 @@ test("任一版本源漂移、主版本号为 0、引擎不一致、运行时不
     () => checkWakeflowReleaseConsistency(repositoryFixture(t), { nodeVersion: "25.0.0" }),
     expectReleaseErrorCode("wakeflow-release-node"),
   );
-  // 同一主版本里低于下限的次版本与补丁号也要拒绝，高于下限的放行；两段各自如此，两段之间的 25 与
-  // 第二段之上的 27 不在范围里。
-  for (const outside of ["24.18.9", "26.13.0", "26.12.9", "27.0.0"]) {
+  // 同一主版本里低于下限的次版本与补丁号也要拒绝，高于下限的放行；上界的 27 不在范围里，1.4.6 那一版
+  // 还接受的 24 现在也不在。
+  for (const outside of ["26.13.0", "26.12.9", "27.0.0", "24.19.0", "24.22.3"]) {
     throws(
       () => checkWakeflowReleaseConsistency(repositoryFixture(t), { nodeVersion: outside }),
       expectReleaseErrorCode("wakeflow-release-node"),
       outside,
     );
   }
-  for (const inside of ["24.20.0", "26.13.1", "26.14.0"]) {
+  for (const inside of ["26.13.1", "26.14.0", "26.999.0"]) {
     checkWakeflowReleaseConsistency(repositoryFixture(t), { nodeVersion: inside });
   }
   throws(

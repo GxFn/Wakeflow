@@ -405,7 +405,7 @@ test("双宿主插件制品由确定性的闭合文件清单生成：编译闭�
     equal(packageDocument.private, undefined);
     equal(packageDocument.name, manifest.packageName);
     equal(packageDocument.version, release.version);
-    equal(packageDocument.engines.node, ">=24.19.0 <25 || >=26.13.1 <27");
+    equal(packageDocument.engines.node, ">=26.13.1 <27");
     deepEqual(
       Object.keys(packageDocument.dependencies).sort(),
       [...manifest.externalPackages].sort(),
@@ -819,15 +819,13 @@ test("两个制品的两个 launcher 在 Node 范围每一段的两侧各跑一�
 }, async (t) => {
   const built = await sharedBuild();
   const preload = presentedNodePreload(t);
-  const { accepted, refused } = versionsAroundEachEnginePart();
-  // 1.4.6 的范围：两段各两个算数的、两个不算数的；25 整个主版本落在两段之间。
-  deepEqual(
-    { accepted, refused },
-    {
-      accepted: ["24.19.0", "24.999.0", "26.13.1", "26.999.0"],
-      refused: ["24.18.999", "25.0.0", "26.13.0", "27.0.0"],
-    },
-  );
+  const around = versionsAroundEachEnginePart();
+  // 1.4.7 的范围只有 26 这一段：两个算数的、两个不算数的。
+  deepEqual(around, { accepted: ["26.13.1", "26.999.0"], refused: ["26.13.0", "27.0.0"] });
+  const { accepted } = around;
+  // 1.4.6 那一版还接受的 24（它的下界与那个主版本里最高的版本）现在在拒绝的一侧，一直不在内的 25 也是：
+  // 机器上最可能留着的旧版本，守卫对它们与对别的范围外版本一样。
+  const refused = [...around.refused, "24.19.0", "24.999.0", "25.0.0"];
   type Launched = Readonly<{ status: number | null; stdout: string; stderr: string }>;
   const run = (
     launcher: string,
@@ -1044,22 +1042,37 @@ test("the Node engine range is declared identically by the root package.json, th
   };
   equal(rootPackage.engines?.node, PLUGIN_ENGINES_NODE);
   equal(WAKEFLOW_NODE_ENGINES, PLUGIN_ENGINES_NODE);
-  // 1.4.6 起两段：24 那一段不变，26 那一段从整门实际跑过的版本起，25 不在内。
+  // 1.4.7 起只有 26 这一段，从整门实际跑过的版本起；24 与 25 都不在内。
   deepEqual(parsePluginNodeEngineBounds(PLUGIN_ENGINES_NODE), [
-    { minimum: [24, 19, 0], exclusiveMajor: 25 },
     { minimum: [26, 13, 1], exclusiveMajor: 27 },
   ]);
   for (const [version, inside] of [
-    ["24.19.0", true],
-    ["24.20.5", true],
     ["26.13.1", true],
     ["v26.20.0", true],
-    ["24.18.9", false],
-    ["25.0.0", false],
     ["26.13.0", false],
     ["27.0.0", false],
+    ["24.19.0", false],
+    ["24.22.3", false],
+    ["25.0.0", false],
     ["22.12.0", false],
     ["26", false],
   ] as const)
     equal(nodeVersionInEngineBounds(version), inside, version);
+  // 解析与判断仍按"几段"做：声明的值现在只有一段，几段的那条路由一个显式的范围守着（下一次换大版本
+  // 时声明的值又会是两段）。每段的下界与段内的版本算数，下界之前、两段之间与上界之外不算。
+  const twoParts = parsePluginNodeEngineBounds(">=30.2.1 <31 || >=32.5.0 <33");
+  deepEqual(twoParts, [
+    { minimum: [30, 2, 1], exclusiveMajor: 31 },
+    { minimum: [32, 5, 0], exclusiveMajor: 33 },
+  ]);
+  for (const [version, inside] of [
+    ["30.2.1", true],
+    ["30.9.4", true],
+    ["32.5.0", true],
+    ["30.2.0", false],
+    ["31.0.0", false],
+    ["32.4.9", false],
+    ["33.0.0", false],
+  ] as const)
+    equal(nodeVersionInEngineBounds(version, twoParts), inside, version);
 });

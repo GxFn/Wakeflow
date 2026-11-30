@@ -12,6 +12,13 @@
 // The receipt belongs to the commit, not to a working tree. The run directory is copied to
 // `.build/sandbox-gate/<commit>/` here. A passing run removes its checkout; a failing run keeps
 // it for inspection and prints where it is. Start it in the background; nothing waits for it.
+//
+// The gate runs on the Node that the commit's `.nvmrc` pins (open-items D14): a gate that was
+// green on a newer 24.x was red remotely on the pinned one (gate-log §13.320). The comparison
+// happens here, before the checkout exists, and again in `wf verify gate` inside it; this file
+// stays plain JavaScript, so it repeats the rule and the switch of
+// `tooling/verification/node-pin.ts`: `WAKEFLOW_ALLOW_UNPINNED_NODE=1` allows a deliberate run
+// on another version, and the receipt records the Node it ran on.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -43,6 +50,20 @@ function latestReceiptDirectory(sandbox) {
 }
 
 const commit = git(["rev-parse", "--short=12", `${process.argv[2] ?? "HEAD"}^{commit}`]);
+const pin = run("git", ["show", `${commit}:.nvmrc`], { cwd: tree });
+const pinned = pin.status === 0 ? pin.stdout.trim().replace(/^v/u, "") : null;
+if (pinned !== null && pinned !== process.versions.node) {
+  if (process.env.WAKEFLOW_ALLOW_UNPINNED_NODE !== "1") {
+    process.stderr.write(
+      `sandbox gate: the full gate runs on the Node that .nvmrc pins (${pinned}); this is ${process.versions.node}. ` +
+        `Switch to ${pinned}, or set WAKEFLOW_ALLOW_UNPINNED_NODE=1 for a deliberate run on another version.\n`,
+    );
+    process.exit(2);
+  }
+  process.stderr.write(
+    `sandbox gate: running on Node ${process.versions.node}; .nvmrc pins ${pinned} (WAKEFLOW_ALLOW_UNPINNED_NODE=1)\n`,
+  );
+}
 const sandbox = path.join(path.dirname(tree), `gate-${commit}`);
 if (existsSync(sandbox)) {
   throw new Error(`A sandbox for ${commit} already exists: remove it first (git worktree remove).`);

@@ -23,6 +23,8 @@ npm run wf -- verify artifact
 
 验证不会隐式执行 `build:artifacts:committed` 来修复漂移。需要重建时仍明确运行原命令。
 
+开发用的 Node 版本只写在 `.nvmrc`（open-items D14）。`verify gate` 启动时拿正在运行的 Node 与它比对，不同就在选测试、取输入摘要、建运行目录之前停下：stdout 是 `code: "node-not-pinned-version"` 的错误对象，stderr 说出两个版本，退出码 2。起因是一次真实的失败：1.4.5 的整门在比钉住的版本新的 24.x 上是绿的，远端在同一个提交上 7 条不过（gate-log §13.320）。显式开关只有一个，`WAKEFLOW_ALLOW_UNPINNED_NODE=1`，用于有意在别的版本上跑的整门；回执的 `environment.node` 照常记下实际的版本。`quick` 与 `artifact` 不拒绝，只在摘要的 `node` 字段（`running`、`pinned`、`matches`）与 stderr 的一行里说明。没有 `.nvmrc` 的目录不比对。
+
 分级（CLAUDE.md Verification，§13.181）：第 0 级每次改完跑 `verify quick --changed`；第 1 级提交前再加 `impact report` 点名的套件与 `handoff`；改到 `src/foundation`、`src/kernel`、`src/contracts`、`tests/scenarios`、`tooling/testing`、层表 `tooling/architecture/layer-map.cjs` 或 Biome/`knip.ts`/tsconfig 时 `impact report` 给出第 2 级；1.4.2 起第 2 级完整门是要安排的事件（open-items D13，§13.276）：推送或发布之前跑、每个阶段至多一次，开跑之前树已冻结、便宜的检查已经绿了，在一次性检出里跑（`npm run gate:sandbox`，第 13 节）；绿门之后只改注释、空白、文档、agent 文本或耗时表的，不再过第二次门。`impact report` 的 `tier` 字段给出当前变更集的级别与理由；只有第 2 级的回执写回耗时表。agent-text 的改动经资源边选中制品测试（第 14 节），归第 1 级；`impact report` 的建议命令跟着级别走，只有第 2 级才列完整门（§13.204）。门在跑时不要再起任何编译、扫描或测试。
 
 测试文件由官方 `node:test.run({files})` 接收既有耗时队列，保持每文件一个进程。Node 24 CLI会重新排序显式文件参数，因此本轮改用程序化入口；真实进程回归同时检查实际执行顺序与选择记录，终端和JSONL仍来自同一原生事件流。见[Node 24.19测试入口](https://nodejs.org/download/release/v24.19.0/docs/api/test.html#runoptions)。
@@ -210,7 +212,7 @@ npm run --silent wf -- live verify --id live-EXAMPLE --evidence "<collected-evid
 
 ## 8. CI 与可分享验证摘要
 
-`.github/workflows/verify.yml` 为 pull request、main push 和手动触发分别在 macOS 15 上运行 `gate` 与 `artifact`（2026-11-15 起只跑受支持的平台，ADR-0021 的补记；此前还有 Ubuntu 24.04），固定 Node 24.19.0、npm 11.17.0、2 个测试 worker；另有一个 `handoff` 作业运行 `wf handoff`（完整历史检出，§15 的只读交接检查）。模型测试的种子按 `github.run_number` 轮换，反例文件 `.build/model/*.json` 随摘要上传（§6）。矩阵不隐藏失败；被后续提交取代的 pull request 运行会被取消，main 上的每次 push 都保留完整记录，作业外层期限 120 分钟（§13.161）。workflow 只给 contents: read，不保留 checkout 凭证；不调用原生聊天、发布或安装缓存操作。
+`.github/workflows/verify.yml` 为 pull request、`main` 与 `dev/**` 分支的 push 和手动触发分别在 macOS 15 上运行 `gate` 与 `artifact`（2026-11-15 起只跑受支持的平台，ADR-0021 的补记；此前还有 Ubuntu 24.04），Node 版本由三个作业各自读 `.nvmrc`（`node-version-file`，工作流里不再写版本号；open-items D14），npm 11.17.0、2 个测试 worker；开发分支的推送也跑，是为了远端的门能先在一个提交上变绿、`main` 再快进到它（要不要以此为前提是使用者的分支规则，工作流不替他定）；另有一个 `handoff` 作业运行 `wf handoff`（完整历史检出，§15 的只读交接检查）。模型测试的种子按 `github.run_number` 轮换，反例文件 `.build/model/*.json` 随摘要上传（§6）。矩阵不隐藏失败；被后续提交取代的 pull request 运行会被取消，每次 push 都保留完整记录，作业外层期限 120 分钟（§13.161）。workflow 只给 contents: read，不保留 checkout 凭证；不调用原生聊天、发布或安装缓存操作。
 
 三个 Action 固定完整 Git 提交，版本来源为 [checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1)、[setup-node v7.0.0](https://github.com/actions/setup-node/releases/tag/v7.0.0)、[upload-artifact v7.0.1](https://github.com/actions/upload-artifact/releases/tag/v7.0.1)。本地保存配置和静态验证不等于 GitHub 上已经运行成功；提交、推送与远端执行仍需分别完成。Windows 尚不纳入完整门矩阵，不通过 skip 将其说成支持。
 
@@ -360,6 +362,8 @@ npm run gate:sandbox -- <提交>
 
 完整门不在开发工作树里跑（open-items D13）。`tooling/sandbox-gate.mjs` 对一个提交在开发工作树旁边开一个临时的独立检出（`git worktree`，只含已提交的文件，自己的 `.build/` 与构建锁），用写时复制克隆这里的 `node_modules`（约一秒，不占额外磁盘），在里面以较低的优先级跑普通的 `wf verify gate`。放到后台启动，开发工作树照常改、照常跑快速核对；其间不要再跑别的重测试，门里怕机器忙的测试仍然共用这台机器。凭据对应的是那个提交，运行目录拷到 `.build/sandbox-gate/<提交>/`。通过的运行删掉它的检出，失败的留着供查看并打印位置。
 
+沙盒门在建检出之前先拿正在运行的 Node 与那个提交里的 `.nvmrc` 比对（第 1 节的规则，open-items D14）：不同就以退出码 2 停下，什么都不建；`WAKEFLOW_ALLOW_UNPINNED_NODE=1` 放行，并原样传给检出里的 `wf verify gate`，后者再比一次。脚本不经编译，这条规则在 `tooling/sandbox-gate.mjs` 里自己实现一遍。
+
 ## 14. 受影响测试与聚焦选择
 
 ```sh
@@ -379,7 +383,7 @@ npm run --silent wf -- handoff
 npm run --silent wf -- handoff --no-artifacts
 ```
 
-把 CLAUDE.md 的交接规则变成一条只读命令，九项检查各自给出 passed / failed / unavailable（第九项 `remote-gate` 经 `gh run list` 读当前分支在远端的门最近一次的结果：红的是 failed，`gh` 不可用、没登录、离线或该分支没有远端运行是 unavailable 并写明"not checked"，这一项的 unavailable 不计入整体状态；open-items C12，gate-log §13.244。`version-bytes` 见 ADR-0021：本地存在当前版本的 `v<version>` tag 时，两份 `artifact-manifest.json` 的文件摘要必须与 tag 上的一致，字节变了先 bump；tag 不存在只记录未比较）：`git diff --check`（含 staged）；私有内容——新增行与未跟踪文本文件里的本机家目录（当前用户名）、`/private/tmp/claude-`、`/var/folders/` 路径按失败，凭证样式（提供商令牌含 JWT、私钥块、`password/secret/token/api_key=` 赋值）在 `tests/` 外按失败、在 `tests/` 内按 review 列出；`build:check`（只有显式 `--no-artifacts` 跳过时该项 unavailable 而不计入整体；拿不到构建锁、等锁时被取消或没能派生 npm 时同样 unavailable，但那是必需检查没有执行，整体为 unavailable、退出码 2，不能当作通过，open-items W26；日志留在 `.build/handoff/run-…/`）；文档指针——docs/README 的"最新节点 §13.N"是否等于 gate-log 最后一节，`docs/reviews` 与 `docs/references` 的每个文件是否被索引，gate-log 里 `wf scaffold node` 的 `验证待填` 占位与 README 里的"（待填）"按失败，最后一节还写"未提交"而树里只有 `docs/` 改动时按 review 点名（§13.165）；耗时表覆盖——每个 `tests/**/*.test.ts` 在 `tooling/testing/test-durations.json` 里有条目、表里没有已消失的文件，缺口按 review 点名（完整门之后 `wf timings apply` 补上）；指令文件一致——`CLAUDE.md` 与 `AGENTS.md` 除标题与标题含 Host Boundary 的一节外逐节相同；Git 分支、修改/未跟踪计数与相对本地 origin/main 的领先/落后。它不改任何文件，也不是隐私门的替代：内核的隐私扫描仍是证据与归档的权威。
+把 CLAUDE.md 的交接规则变成一条只读命令，十一项检查各自给出 passed / failed / unavailable（第九项 `remote-gate` 经 `gh run list` 读当前分支在远端的门最近一次的结果：红的是 failed，`gh` 不可用、没登录、离线或该分支没有远端运行是 unavailable 并写明"not checked"，这一项的 unavailable 不计入整体状态；open-items C12，gate-log §13.244。第十项 `node-pin` 报正在运行的 Node 与 `.nvmrc`：一致通过，不一致即 failed 并说出两个版本，没有开关——交接算数的是钉住的版本；没有 `.nvmrc` 不比对；open-items D14。第十一项 `dependency-audit` 起一次 `npm audit --json`：零通告通过，有任何一条即 failed 并按严重程度报数，没有锁文件、注册表够不着、超时或输出读不懂是 unavailable 并写明"not checked"，同样不计入整体状态；它读的是注册表当下的通告，所以同一个提交的结果会随时间变。`version-bytes` 见 ADR-0021：本地存在当前版本的 `v<version>` tag 时，两份 `artifact-manifest.json` 的文件摘要必须与 tag 上的一致，字节变了先 bump；tag 不存在只记录未比较）：`git diff --check`（含 staged）；私有内容——新增行与未跟踪文本文件里的本机家目录（当前用户名）、`/private/tmp/claude-`、`/var/folders/` 路径按失败，凭证样式（提供商令牌含 JWT、私钥块、`password/secret/token/api_key=` 赋值）在 `tests/` 外按失败、在 `tests/` 内按 review 列出；`build:check`（只有显式 `--no-artifacts` 跳过时该项 unavailable 而不计入整体；拿不到构建锁、等锁时被取消或没能派生 npm 时同样 unavailable，但那是必需检查没有执行，整体为 unavailable、退出码 2，不能当作通过，open-items W26；日志留在 `.build/handoff/run-…/`）；文档指针——docs/README 的"最新节点 §13.N"是否等于 gate-log 最后一节，`docs/reviews` 与 `docs/references` 的每个文件是否被索引，gate-log 里 `wf scaffold node` 的 `验证待填` 占位与 README 里的"（待填）"按失败，最后一节还写"未提交"而树里只有 `docs/` 改动时按 review 点名（§13.165）；耗时表覆盖——每个 `tests/**/*.test.ts` 在 `tooling/testing/test-durations.json` 里有条目、表里没有已消失的文件，缺口按 review 点名（完整门之后 `wf timings apply` 补上）；指令文件一致——`CLAUDE.md` 与 `AGENTS.md` 除标题与标题含 Host Boundary 的一节外逐节相同；Git 分支、修改/未跟踪计数与相对本地 origin/main 的领先/落后。它不改任何文件，也不是隐私门的替代：内核的隐私扫描仍是证据与归档的权威。
 
 ## 16. 版本准备
 

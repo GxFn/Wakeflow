@@ -7,9 +7,10 @@ import { disposableRoot } from "../../support/temp-root.js";
 import { writeTextFile } from "../../support/write-tree.js";
 
 /**
- * `wf handoff`（第 4 级，维护者工具）：只读交接检查单的九项判定与整体状态，夹具是一次性 Git
+ * `wf handoff`（第 4 级，维护者工具）：只读交接检查单的十一项判定与整体状态，夹具是一次性 Git
  * 检出，`build:check` 由夹具脚本充当。整体状态的规则——显式 `--no-artifacts` 跳过的 build:check
- * 不计入，必需检查没能执行即 unavailable（退出码 2）——见 open-items W26。
+ * 不计入，必需检查没能执行即 unavailable（退出码 2）——见 open-items W26。远端门与依赖审计两项由注入的
+ * 读取替身给结果，不起 `gh`、不起 `npm audit`、不碰网络。
  */
 
 function git(root: string, args: readonly string[]): void {
@@ -67,8 +68,16 @@ test("干净的检出：各项检查通过，不运行 build:check 时该项为 
       ["git", "passed"],
       // 夹具仓库没有 GitHub 远端：不起 gh，标为未核对，不计入整体。
       ["remote-gate", "unavailable"],
+      // 夹具没有 .nvmrc：不比对。
+      ["node-pin", "passed"],
+      // 夹具没有锁文件：不起 npm audit，标为未核对，不计入整体。
+      ["dependency-audit", "unavailable"],
     ],
   );
+  deepEqual(check(report, "node-pin").details, ["no .nvmrc; nothing to compare"]);
+  deepEqual(check(report, "dependency-audit").details, [
+    "not checked: npm audit gave no report (no lockfile, registry unreachable or timeout)",
+  ]);
   deepEqual(check(report, "remote-gate").details, [
     "not checked: gh is unavailable, not signed in, or offline",
   ]);
@@ -368,4 +377,77 @@ test("remote-gate（open-items C12）：当前分支在远端的门是红的即�
     equal(check(unchecked, "remote-gate").status, "unavailable");
     match(check(unchecked, "remote-gate").details.join(""), /^not checked: /u);
   }
+});
+
+test("node-pin（open-items D14）：正在运行的 Node 与 .nvmrc 一致通过，不一致即失败并说出两个版本，没有开关", async (t) => {
+  const root = fixture(t);
+  const running = process.versions.node;
+  write(root, ".nvmrc", `${running}\n`);
+  const pinned = await checkHandoff(root, { artifacts: false });
+  equal(pinned.status, "passed");
+  deepEqual(check(pinned, "node-pin"), {
+    name: "node-pin",
+    status: "passed",
+    details: [`Node ${running} is the version .nvmrc pins`],
+  });
+
+  write(root, ".nvmrc", "0.0.1\n");
+  const allow = process.env.WAKEFLOW_ALLOW_UNPINNED_NODE;
+  // 整门的开关不管交接清单：这一项报告事实。
+  process.env.WAKEFLOW_ALLOW_UNPINNED_NODE = "1";
+  try {
+    const other = await checkHandoff(root, { artifacts: false });
+    equal(other.status, "failed");
+    equal(other.exitCode, 1);
+    deepEqual(check(other, "node-pin"), {
+      name: "node-pin",
+      status: "failed",
+      details: [
+        `this is Node ${running}; .nvmrc pins 0.0.1: run the checks and the gate on the pinned version`,
+      ],
+    });
+  } finally {
+    if (allow === undefined) delete process.env.WAKEFLOW_ALLOW_UNPINNED_NODE;
+    else process.env.WAKEFLOW_ALLOW_UNPINNED_NODE = allow;
+  }
+});
+
+test("dependency-audit：零通告通过，有通告即失败并按严重程度报数，读不到是未核对且不拦交接", async (t) => {
+  const root = fixture(t);
+  const counts = { critical: 0, high: 0, moderate: 0, low: 0, info: 0 };
+  const asked: string[] = [];
+  const withAudit = (result: typeof counts | null) =>
+    checkHandoff(root, {
+      artifacts: false,
+      readDependencyAudit: (directory) => {
+        asked.push(directory);
+        return result;
+      },
+    });
+
+  const clean = await withAudit(counts);
+  equal(clean.status, "passed");
+  deepEqual(check(clean, "dependency-audit"), {
+    name: "dependency-audit",
+    status: "passed",
+    details: ["npm audit reports no vulnerabilities"],
+  });
+  deepEqual(asked, [root]);
+
+  const found = await withAudit({ ...counts, high: 4, moderate: 2 });
+  equal(found.status, "failed");
+  equal(found.exitCode, 1);
+  deepEqual(check(found, "dependency-audit"), {
+    name: "dependency-audit",
+    status: "failed",
+    details: ["npm audit reports 6 (4 high, 2 moderate); run npm audit for the advisories"],
+  });
+  // 只有低等级的也算：任何一条通告都失败。
+  equal(check(await withAudit({ ...counts, info: 1 }), "dependency-audit").status, "failed");
+
+  const unchecked = await withAudit(null);
+  equal(unchecked.status, "passed");
+  equal(unchecked.exitCode, 0);
+  equal(check(unchecked, "dependency-audit").status, "unavailable");
+  match(check(unchecked, "dependency-audit").details.join(""), /^not checked: /u);
 });

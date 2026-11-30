@@ -44,6 +44,7 @@ import { selectImpactedTests } from "./testing/impacted-tests.js";
 import { proposeTestDurations } from "./testing/test-duration-report.js";
 import { reportTestLevels } from "./testing/test-levels.js";
 import { exportCiVerification, verifyCiBundle } from "./verification/export-ci.js";
+import { NodePinError } from "./verification/node-pin.js";
 import { terminateOwnedCommands } from "./verification/process.js";
 import { type VerificationProfile, verifyRepository } from "./verification/verify.js";
 
@@ -96,6 +97,7 @@ npm run wf -- metrics transcript --input SESSION_JSONL [--since ISO_TIME] [--unt
 npm run wf -- metrics storage --candidate PLUGIN_ARTIFACT --root DISPOSABLE_WORKSPACE [--tool wakeflow_NAME] [--arguments JSON] [--runs N]
 
 Verification writes private receipts under .build/verification/. It never rebuilds plugins/ implicitly.
+Verify gate refuses to start on a Node other than the one .nvmrc pins, unless WAKEFLOW_ALLOW_UNPINNED_NODE=1 is set for a deliberate run on another version; quick and artifact only report the difference (summary field node).
 Doctor reads only. Imported runtime reports are unverified; no command installs, trusts or activates a plugin.
 Lab creates synthetic dual-product fixtures, never host chats/projects. Evidence survives disposal.
 Business scenarios allocate a NEW root, run fixed fixtures, then seal ownership. Failure retains the root without automatic disposal; no resume or inventory adoption.
@@ -103,7 +105,7 @@ Live records plans, attempts and imported receipts. Imported evidence cannot est
 Doctor collection stores explicit private files and projected stdio observations; export writes a separate allowlisted summary, never uploads or repairs a workspace.
 Capture freezes imported test contracts and explicit commands. Run executes one declared step once; it never decides test acceptance, retries or imports evidence.
 Impact lists the tests reached by a change set through static imports (tests) or classifies the whole change set by ownership with the commands to run next (report); both are focusing aids, never a substitute for the full gate.
-Handoff runs the read-only pre-handoff checklist (whitespace, private content, build:check, docs pointers and stale markers, duration-table coverage, CLAUDE.md/AGENTS.md parity, Git state, the remote gate's latest result for the branch) and writes nothing.
+Handoff runs the read-only pre-handoff checklist (whitespace, private content, build:check, docs pointers and stale markers, duration-table coverage, CLAUDE.md/AGENTS.md parity, Git state, the remote gate's latest result for the branch, the running Node against .nvmrc, npm audit) and writes nothing.
 Release bump edits only assets/release/version.json and the Claude marketplace entry; rebuilding, committing, tagging and cache refreshes stay separate actions.
 Every verify, handoff build:check and \`npm run locked -- <command>\` holds the one repository build lock (.build/locks/build.lock).
 Mcp call starts a new stdio process on a verified artifact copy and calls one public tool once; mutations are real, so use only disposable workspaces. It proves nothing about an existing chat's MCP.
@@ -745,13 +747,17 @@ if (isMainModule(import.meta.url)) {
               : error instanceof LabError ||
                   error instanceof LiveError ||
                   error instanceof CaptureError ||
-                  error instanceof BuildLockError
+                  error instanceof BuildLockError ||
+                  error instanceof NodePinError
                 ? error.code
                 : "tooling-input-or-execution-unavailable",
         })}\n`,
       );
+      // 整门在别的 Node 上被拒绝时说出两个版本与开关；其余错误不回显输入。
       process.stderr.write(
-        "wakeflow tooling: check arguments and repository inputs; use --help for supported commands.\n",
+        error instanceof NodePinError
+          ? `wakeflow tooling: ${error.message}\n`
+          : "wakeflow tooling: check arguments and repository inputs; use --help for supported commands.\n",
       );
       process.exitCode = 2;
     } finally {

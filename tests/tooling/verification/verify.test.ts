@@ -21,6 +21,7 @@ import { proposeTestDurations } from "../../../tooling/testing/test-duration-rep
 import { exportCiVerification, verifyCiBundle } from "../../../tooling/verification/export-ci.js";
 import { sha256 } from "../../../tooling/verification/files.js";
 import { captureVerificationInput } from "../../../tooling/verification/input-identity.js";
+import { NodePinError } from "../../../tooling/verification/node-pin.js";
 import { runLoggedCommand } from "../../../tooling/verification/process.js";
 import { verifyRepository } from "../../../tooling/verification/verify.js";
 import { killChildProcess, waitForChildPid } from "../../support/child-process.js";
@@ -29,11 +30,14 @@ import { killChildProcess, waitForChildPid } from "../../support/child-process.j
  * `wf verify` and `wf ci export|verify` (level 4, maintainer tooling): real child runs in a disposable
  * Git fixture leave private receipts, and the public CI export re-checks completeness from the facts
  * the receipt records (open-items W35: a quick `--changed` run that selects no tests is complete).
+ * The gate profile starts only on the Node that `.nvmrc` pins (open-items D14); the refusal is
+ * shown on the function and once through the real CLI process.
  */
 
 const RUNNER = fileURLToPath(
   new URL("../../../tooling/testing/run-typescript-tests.js", import.meta.url),
 );
+const CLI = fileURLToPath(new URL("../../../tooling/cli.js", import.meta.url));
 
 function fixture(t: TestContext, body = "test('ok',()=>{});", testScript = "node driver.mjs") {
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-verification-")));
@@ -186,6 +190,73 @@ test("an already cancelled verification never runs its command and still leaves 
   equal(receipt.status, "interrupted");
   equal(typeof receipt.finishedAt, "string");
   throws(() => proposeTestDurations(root, path.join(root, result.receipt)), /full-gate/u);
+});
+
+test("the gate refuses a Node other than the pinned one before doing any work; the explicit switch allows it; quick only reports", async (t) => {
+  const root = fixture(t);
+  const running = process.versions.node;
+  writeFileSync(path.join(root, ".nvmrc"), "0.0.1\n");
+  // An already cancelled request settles without running its command: enough to see who starts.
+  const cancelled = new AbortController();
+  cancelled.abort();
+  const start = (profile: "gate" | "quick") =>
+    verifyRepository(root, {
+      profile,
+      files: profile === "quick" ? ["tests/case.test.ts"] : [],
+      signal: cancelled.signal,
+    });
+  const allow = process.env.WAKEFLOW_ALLOW_UNPINNED_NODE;
+  delete process.env.WAKEFLOW_ALLOW_UNPINNED_NODE;
+  try {
+    await rejects(start("gate"), (error: unknown) => {
+      ok(error instanceof NodePinError);
+      ok(error.message.includes("(0.0.1)") && error.message.includes(`this is ${running}`));
+      return true;
+    });
+    equal(existsSync(path.join(root, ".build/verification")), false);
+    // The CLI names both versions and the switch on stderr, a stable code on stdout, exit code 2.
+    const environment = { ...process.env };
+    delete environment.NODE_TEST_CONTEXT;
+    const cli = spawnSync(process.execPath, [CLI, "verify", "gate"], {
+      cwd: root,
+      env: environment,
+      encoding: "utf8",
+    });
+    equal(cli.status, 2);
+    deepEqual(JSON.parse(cli.stdout), {
+      kind: "WakeflowToolingError",
+      schemaVersion: 1,
+      status: "unavailable",
+      code: "node-not-pinned-version",
+    });
+    equal(
+      cli.stderr,
+      `wakeflow tooling: the full gate runs on the Node that .nvmrc pins (0.0.1); this is ${running}. ` +
+        "Switch to 0.0.1, or set WAKEFLOW_ALLOW_UNPINNED_NODE=1 for a deliberate run on another version.\n",
+    );
+    equal(existsSync(path.join(root, ".build/verification")), false);
+
+    // Quick does not refuse: it starts, and its summary says which Node it ran on.
+    const quick = await start("quick");
+    equal(quick.status, "interrupted");
+    deepEqual(quick.node, { running, pinned: "0.0.1", matches: false });
+
+    process.env.WAKEFLOW_ALLOW_UNPINNED_NODE = "1";
+    const allowed = await start("gate");
+    equal(allowed.status, "interrupted");
+    deepEqual(allowed.node, { running, pinned: "0.0.1", matches: false });
+    equal(
+      JSON.parse(readFileSync(path.join(root, allowed.receipt), "utf8")).environment.node,
+      running,
+    );
+    delete process.env.WAKEFLOW_ALLOW_UNPINNED_NODE;
+
+    writeFileSync(path.join(root, ".nvmrc"), `v${running}\n`);
+    deepEqual((await start("gate")).node, { running, pinned: running, matches: true });
+  } finally {
+    if (allow === undefined) delete process.env.WAKEFLOW_ALLOW_UNPINNED_NODE;
+    else process.env.WAKEFLOW_ALLOW_UNPINNED_NODE = allow;
+  }
 });
 
 test("a quick --changed run that selects no tests records the static stages without a test record and exports as complete", async (t) => {

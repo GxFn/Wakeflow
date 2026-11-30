@@ -1,7 +1,13 @@
+/**
+ * 第 4 级（tooling）：`.github/workflows/verify.yml` 的静态形状——平台与档位矩阵、钉死的 action、只上传
+ * 脱敏报告、tag 只跑发布检查，以及 Node 版本只写在 `.nvmrc`、三个作业都读它、开发分支的推送也跑
+ * （open-items D14）。只解析文件，不代表远端跑过。同文件还有模型测试选项的边界。
+ */
 import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseDocument } from "yaml";
+import { parsePluginNodeEngineBounds } from "../../../tooling/artifacts/plugin-metadata.js";
 import { modelTestOptions } from "../../../tooling/testing/model-options.js";
 
 function object(value: unknown): Record<string, unknown> {
@@ -92,6 +98,28 @@ test("CI retains separate platform/profile results, pins actions and uploads onl
     ),
   );
   equal(/(?:npm publish|git push|git tag|gh release)/u.test(releaseRun), false);
+
+  // Node 版本只写在 .nvmrc（open-items D14）：三个作业都读它，工作流里不再写版本号；钉住的是一个确切的
+  // 版本，并且落在运行时的范围里。main 与开发分支的推送都跑，tag 照旧只触发发布检查。
+  deepEqual(object(object(workflow.on).push).branches, ["main", "dev/**"]);
+  for (const jobSteps of [steps, handoffSteps, releaseSteps]) {
+    const setup = jobSteps.find((step) => String(step.uses).startsWith("actions/setup-node@"));
+    equal(object(setup?.with)["node-version-file"], ".nvmrc");
+    equal(object(setup?.with)["node-version"], undefined);
+  }
+  equal(/node-version:/u.test(yaml), false);
+  const pinned = /^(\d+)\.(\d+)\.(\d+)\n$/u.exec(readFileSync(".nvmrc", "utf8"));
+  ok(pinned !== null);
+  const [major, minor, patch] = pinned.slice(1).map(Number);
+  const bounds = parsePluginNodeEngineBounds();
+  const [floorMajor, floorMinor, floorPatch] = bounds.minimum;
+  ok(major !== undefined && minor !== undefined && patch !== undefined);
+  ok(major < bounds.exclusiveMajor);
+  ok(
+    major > floorMajor ||
+      (major === floorMajor &&
+        (minor > floorMinor || (minor === floorMinor && patch >= floorPatch))),
+  );
 });
 
 test("model options are bounded, reproducible and reject malformed replay requests", () => {

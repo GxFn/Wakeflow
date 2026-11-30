@@ -3,7 +3,9 @@ name: Verify Wakeflow
 on:
   pull_request:
   push:
-    branches: [main]
+    # Development branches run too (open-items D14): the remote gate can be green on a commit
+    # before main is fast-forwarded to it. Whether main may move only then is the owner's branch rule.
+    branches: [main, "dev/**"]
     # A v* tag runs only the release job below: its commit already ran the gate when main was pushed.
     tags: ["v*"]
   workflow_dispatch:
@@ -13,7 +15,7 @@ permissions:
 
 concurrency:
   group: wakeflow-verify-${{ github.workflow }}-${{ github.ref }}
-  # Superseded pull-request runs are cancelled; every push to main keeps its own complete record.
+  # Superseded pull-request runs are cancelled; every push keeps its own complete record.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -37,7 +39,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24.19.0
+          # .nvmrc is the one place the development Node version is written (open-items D14);
+          # `wf verify gate` compares the running Node with it again.
+          node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm install --global npm@11.17.0
       - run: npm ci
@@ -80,7 +84,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24.19.0
+          node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm install --global npm@11.17.0
       - run: npm ci
@@ -107,7 +111,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24.19.0
+          node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm install --global npm@11.17.0
       - run: npm ci

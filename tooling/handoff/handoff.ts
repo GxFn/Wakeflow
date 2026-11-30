@@ -4,17 +4,24 @@ import { userInfo } from "node:os";
 import path from "node:path";
 import { BUILD_LOCK_TOKEN_VARIABLE, withBuildLock } from "../build-lock.js";
 import { privateDirectory, writeReport } from "../verification/files.js";
+import { inspectNodePin, NODE_PIN_FILE } from "../verification/node-pin.js";
 import { npmCommand, runLoggedCommand } from "../verification/process.js";
 import {
   judgeRemoteGate,
   type RemoteGateReader,
   readRemoteGateRuns,
 } from "../release/remote-gate.js";
+import {
+  AUDIT_SEVERITIES,
+  type DependencyAuditReader,
+  readDependencyAudit,
+} from "./dependency-audit.js";
 
 /**
  * Wakeflow Tooling / Handoff：交接前的只读检查单，把 CLAUDE.md 的交接规则变成一条命令。
  *
- * 九项检查各自给出 passed / failed / unavailable（第九项是当前分支在远端的门最近一次的结果，见下）：空白错误（`git diff --check`）、私有内容
+ * 十一项检查各自给出 passed / failed / unavailable（第九项是当前分支在远端的门最近一次的结果，第十项是
+ * 正在运行的 Node 与 `.nvmrc` 是否一致，第十一项是 `npm audit` 的结果，见下）：空白错误（`git diff --check`）、私有内容
  * （本机家目录与临时目录路径、凭证样式）、制品新鲜度（`npm run build:check`）、版本字节
  * （ADR-0021：当前版本的 `v<version>` tag 存在时两份制品清单的文件摘要必须与 tag 一致，
  * 字节变了先 bump；tag 不存在只记录未比较）、文档指针
@@ -26,8 +33,8 @@ import {
  * 仍是证据与归档的权威，这里只是提交前的维护者便利检查。
  *
  * 整体状态：任一项 failed 即 failed（退出码 1）；任一项 unavailable 即 unavailable（退出码 2），
- * 例外是用户以 `--no-artifacts` 显式跳过的 build:check，以及读不到的远端门状态（那一项是信息：`gh`
- * 不可用或分支没有远端运行时标为未核对，不拦交接；读到了并且是红的才失败）。拿不到构建锁、等锁时被取消或
+ * 例外是用户以 `--no-artifacts` 显式跳过的 build:check，以及读不到的远端门状态与依赖审计（这两项是信息：`gh`
+ * 不可用、分支没有远端运行或注册表够不着时标为未核对，不拦交接；读到了并且是红的、或有通告才失败）。拿不到构建锁、等锁时被取消或
  * 没能派生 npm 时该项同样 unavailable，但那是必需检查没有执行，不能当作通过（open-items W26）。
  */
 
@@ -41,7 +48,9 @@ export interface HandoffCheck {
     | "test-durations"
     | "instructions-parity"
     | "git"
-    | "remote-gate";
+    | "remote-gate"
+    | "node-pin"
+    | "dependency-audit";
   readonly status: "passed" | "failed" | "unavailable";
   readonly details: readonly string[];
 }
@@ -60,6 +69,8 @@ export interface HandoffOptions {
   readonly signal?: AbortSignal;
   /** 读当前分支在远端的门运行；缺省经 `gh`，测试注入替身。 */
   readonly readRemoteGate?: RemoteGateReader;
+  /** 读依赖审计；缺省经 `npm audit`，测试注入替身。 */
+  readonly readDependencyAudit?: DependencyAuditReader;
 }
 
 const MAXIMUM_SCANNED_BYTES = 2 * 1024 * 1024;
@@ -626,6 +637,55 @@ function remoteGateCheck(root: string, read: RemoteGateReader): HandoffCheck {
   };
 }
 
+/**
+ * 这次交接跑在哪个 Node 上（open-items D14）。检查与门算数的是 `.nvmrc` 钉住的版本：别的版本上的结果
+ * 可能与远端不同（gate-log §13.320），所以不一致就是失败，没有开关。没有 `.nvmrc` 的目录不比对。
+ */
+function nodePinCheck(root: string): HandoffCheck {
+  const name = "node-pin";
+  const pin = inspectNodePin(root);
+  if (pin.matches === null)
+    return { name, status: "passed", details: [`no ${NODE_PIN_FILE}; nothing to compare`] };
+  return pin.matches
+    ? {
+        name,
+        status: "passed",
+        details: [`Node ${pin.running} is the version ${NODE_PIN_FILE} pins`],
+      }
+    : {
+        name,
+        status: "failed",
+        details: [
+          `this is Node ${pin.running}; ${NODE_PIN_FILE} pins ${pin.pinned}: run the checks and the gate on the pinned version`,
+        ],
+      };
+}
+
+/** `npm audit`：零通告通过，有通告即失败并按严重程度报数；读不到是未核对，不拦交接。只读。 */
+function dependencyAuditCheck(root: string, read: DependencyAuditReader): HandoffCheck {
+  const name = "dependency-audit";
+  const counts = read(root);
+  if (counts === null)
+    return {
+      name,
+      status: "unavailable",
+      details: [
+        "not checked: npm audit gave no report (no lockfile, registry unreachable or timeout)",
+      ],
+    };
+  const found = AUDIT_SEVERITIES.filter((severity) => counts[severity] > 0);
+  if (found.length === 0)
+    return { name, status: "passed", details: ["npm audit reports no vulnerabilities"] };
+  const total = found.reduce((sum, severity) => sum + counts[severity], 0);
+  return {
+    name,
+    status: "failed",
+    details: [
+      `npm audit reports ${total} (${found.map((severity) => `${counts[severity]} ${severity}`).join(", ")}); run npm audit for the advisories`,
+    ],
+  };
+}
+
 export async function checkHandoff(
   rootInput: string,
   options: HandoffOptions = {},
@@ -640,10 +700,14 @@ export async function checkHandoff(
     instructionsParityCheck(root),
     gitCheck(root),
     remoteGateCheck(root, options.readRemoteGate ?? readRemoteGateRuns),
+    nodePinCheck(root),
+    dependencyAuditCheck(root, options.readDependencyAudit ?? readDependencyAudit),
   );
-  // 用户显式跳过的 build:check 与读不到的远端门状态不计入整体；其余必需检查没能执行的 unavailable 照常阻止。
+  // 用户显式跳过的 build:check、读不到的远端门状态与依赖审计不计入整体；其余必需检查没能执行的 unavailable 照常阻止。
   const skippedOnRequest = (check: HandoffCheck) =>
-    (check.name === "artifacts" && options.artifacts === false) || check.name === "remote-gate";
+    (check.name === "artifacts" && options.artifacts === false) ||
+    check.name === "remote-gate" ||
+    check.name === "dependency-audit";
   const status = checks.some((check) => check.status === "failed")
     ? "failed"
     : checks.some((check) => check.status === "unavailable" && !skippedOnRequest(check))

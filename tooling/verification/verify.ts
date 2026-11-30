@@ -9,6 +9,7 @@ import { resolveTestConcurrency } from "../testing/run-typescript-tests.js";
 import { inspectTestRecording } from "../testing/test-recording.js";
 import { privateDirectory, readBoundedFile, sha256, writeReport } from "./files.js";
 import { captureVerificationInput } from "./input-identity.js";
+import { inspectNodePin, NODE_PIN_FILE, requirePinnedNode } from "./node-pin.js";
 import { npmCommand, runLoggedCommand } from "./process.js";
 
 export type VerificationProfile = "quick" | "gate" | "artifact";
@@ -198,6 +199,13 @@ async function runPhasesUnderLock(
 
 export async function verifyRepository(rootInput: string, request: VerificationRequest) {
   const root = realpathSync(rootInput);
+  // 整门只在 `.nvmrc` 钉住的 Node 上跑（open-items D14）：在选测试、取输入摘要、建运行目录之前就停。
+  // 其余档位不拒绝，只在摘要与 stderr 里说明。
+  const node = request.profile === "gate" ? requirePinnedNode(root) : inspectNodePin(root);
+  if (node.matches === false)
+    process.stderr.write(
+      `wakeflow verify: running on Node ${node.running}; ${NODE_PIN_FILE} pins ${node.pinned}\n`,
+    );
   const { selection, files } = resolveSelection(root, request);
   const phases = stagesFor(request, files);
   const concurrency = resolveTestConcurrency(
@@ -284,6 +292,7 @@ export async function verifyRepository(rootInput: string, request: VerificationR
     selection: summarizeSelection(selection),
     counts: tests?.counts ?? null,
     inputsUnchanged: receipt.inputsUnchanged,
+    node,
     exitCode:
       status === "passed" ? 0 : status === "failed" ? 1 : status === "interrupted" ? 130 : 2,
   };

@@ -13,6 +13,7 @@ import {
 } from "../release/remote-gate.js";
 import {
   AUDIT_SEVERITIES,
+  type AuditSeverity,
   type DependencyAuditReader,
   readDependencyAudit,
 } from "./dependency-audit.js";
@@ -21,7 +22,8 @@ import {
  * Wakeflow Tooling / Handoff：交接前的只读检查单，把 CLAUDE.md 的交接规则变成一条命令。
  *
  * 十一项检查各自给出 passed / failed / unavailable（第九项是当前分支在远端的门最近一次的结果，第十项是
- * 正在运行的 Node 与 `.nvmrc` 是否一致，第十一项是 `npm audit` 的结果，见下）：空白错误（`git diff --check`）、私有内容
+ * 正在运行的 Node 与 `.nvmrc` 是否一致，第十一项是 `npm audit` 的结果——随制品发出的依赖有通告才失败，
+ * 只在开发依赖里的按 review 列出，见下）：空白错误（`git diff --check`）、私有内容
  * （本机家目录与临时目录路径、凭证样式）、制品新鲜度（`npm run build:check`）、版本字节
  * （ADR-0021：当前版本的 `v<version>` tag 存在时两份制品清单的文件摘要必须与 tag 一致，
  * 字节变了先 bump；tag 不存在只记录未比较）、文档指针
@@ -34,7 +36,7 @@ import {
  *
  * 整体状态：任一项 failed 即 failed（退出码 1）；任一项 unavailable 即 unavailable（退出码 2），
  * 例外是用户以 `--no-artifacts` 显式跳过的 build:check，以及读不到的远端门状态与依赖审计（这两项是信息：`gh`
- * 不可用、分支没有远端运行或注册表够不着时标为未核对，不拦交接；读到了并且是红的、或有通告才失败）。拿不到构建锁、等锁时被取消或
+ * 不可用、分支没有远端运行或注册表够不着时标为未核对，不拦交接；读到了并且是红的、或发出去的依赖有通告才失败）。拿不到构建锁、等锁时被取消或
  * 没能派生 npm 时该项同样 unavailable，但那是必需检查没有执行，不能当作通过（open-items W26）。
  */
 
@@ -661,11 +663,14 @@ function nodePinCheck(root: string): HandoffCheck {
       };
 }
 
-/** `npm audit`：零通告通过，有通告即失败并按严重程度报数；读不到是未核对，不拦交接。只读。 */
+/**
+ * `npm audit`：随制品发出的依赖有通告即失败并按严重程度报数；只在开发依赖里的通告不拦交接，按 review
+ * 列出（一条新通告落在 lint 工具上不该让后面的推送变红）；读不到是未核对，不拦交接。只读。
+ */
 function dependencyAuditCheck(root: string, read: DependencyAuditReader): HandoffCheck {
   const name = "dependency-audit";
-  const counts = read(root);
-  if (counts === null)
+  const audit = read(root);
+  if (audit === null)
     return {
       name,
       status: "unavailable",
@@ -673,16 +678,33 @@ function dependencyAuditCheck(root: string, read: DependencyAuditReader): Handof
         "not checked: npm audit gave no report (no lockfile, registry unreachable or timeout)",
       ],
     };
-  const found = AUDIT_SEVERITIES.filter((severity) => counts[severity] > 0);
-  if (found.length === 0)
-    return { name, status: "passed", details: ["npm audit reports no vulnerabilities"] };
-  const total = found.reduce((sum, severity) => sum + counts[severity], 0);
+  const describe = (count: (severity: AuditSeverity) => number) => {
+    const found = AUDIT_SEVERITIES.filter((severity) => count(severity) > 0);
+    const total = found.reduce((sum, severity) => sum + count(severity), 0);
+    return total === 0
+      ? null
+      : `${total} (${found.map((severity) => `${count(severity)} ${severity}`).join(", ")})`;
+  };
+  const shipped = describe((severity) => audit.shipped[severity]);
+  const developmentOnly = describe((severity) =>
+    Math.max(0, audit.all[severity] - audit.shipped[severity]),
+  );
+  const details = [
+    ...(shipped === null
+      ? []
+      : [
+          `npm audit reports ${shipped} in dependencies that ship in the artifacts; run npm audit --omit=dev for the advisories`,
+        ]),
+    ...(developmentOnly === null
+      ? []
+      : [
+          `review npm audit reports ${developmentOnly} in development dependencies only; run npm audit for the advisories`,
+        ]),
+  ];
   return {
     name,
-    status: "failed",
-    details: [
-      `npm audit reports ${total} (${found.map((severity) => `${counts[severity]} ${severity}`).join(", ")}); run npm audit for the advisories`,
-    ],
+    status: shipped === null ? "passed" : "failed",
+    details: details.length === 0 ? ["npm audit reports no vulnerabilities"] : details,
   };
 }
 

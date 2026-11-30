@@ -1,3 +1,7 @@
+/**
+ * 第 4 级（tooling）：`wf impact report` 按所有权规则给变更集分类、定级并排出建议命令。夹具是一次性
+ * Git 检出，只读工作树与 Git，不跑任何检查。
+ */
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -96,6 +100,17 @@ test("变更影响：宿主脚本的源文件进制品并要求重新装配；�
   const build = report.recommended.indexOf("npm run helpers:build");
   ok(build >= 0 && report.recommended[build + 1] === "npm run helpers:check");
   ok(build < report.recommended.indexOf("npm run build:artifacts:committed"));
+});
+
+test("变更影响：钉住 Node 版本的 .nvmrc 是工具链输入——只动它也是第 2 级，不落进未分类", (t) => {
+  const root = fixture(t);
+  write(root, ".nvmrc", "0.0.1\n");
+  const report = reportChangeImpact(root);
+  deepEqual(report.categories.toolchain, [".nvmrc"]);
+  deepEqual(report.categories.unclassified, []);
+  deepEqual(report.warnings, []);
+  deepEqual(report.tier, { level: 2, reasons: ["toolchain changed", "tests: toolchain-input"] });
+  equal(report.artifactsAffected, false);
 });
 
 test("变更影响：手改生成目录与制品给出警告；只改 tooling 与测试不触及制品；未分类路径点名", (t) => {

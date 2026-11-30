@@ -120,7 +120,7 @@ const RULES: readonly Readonly<{ pattern: RegExp; category: ImpactCategory }>[] 
   { pattern: /^\.github\//u, category: "ci" },
   {
     pattern:
-      /^(?:package(?:-lock)?\.json|tsconfig[^/]*\.json|biome\.json|knip\.ts|\.dependency-cruiser\.cjs)$/u,
+      /^(?:package(?:-lock)?\.json|\.nvmrc|tsconfig[^/]*\.json|biome\.json|knip\.ts|\.dependency-cruiser\.cjs)$/u,
     category: "toolchain",
   },
   {

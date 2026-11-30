@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   verify:
-    name: ${{ matrix.profile }} / ${{ matrix.os }}
+    name: ${{ matrix.profile }} / ${{ matrix.os }} / node ${{ matrix.node }}
     if: github.ref_type != 'tag'
     runs-on: ${{ matrix.os }}
     # The gate profile runs the whole `npm test` under a 90-minute verifier budget at two workers.
@@ -33,6 +33,16 @@ jobs:
         # the release check, which requires this whole run to be green.
         os: [macos-15]
         profile: [gate, artifact]
+        # "pinned" is the development version, read from .nvmrc.
+        node: [pinned]
+        include:
+          # The runtime floor: the lower bound of engines.node (a test ties this literal to it).
+          # The pin has been ahead of the floor since 1.4.6, so the gate also runs where an
+          # installed plugin may run - gate profile only, with the explicit switch, because
+          # this leg is not on the pinned version.
+          - os: macos-15
+            profile: gate
+            node: "24.19.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,10 +50,12 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # .nvmrc is the one place the development Node version is written (open-items D14);
-          # `wf verify gate` compares the running Node with it again.
-          node-version-file: .nvmrc
+          # `wf verify gate` compares the running Node with it again. A leg that names its own
+          # version reads no file.
+          node-version: ${{ matrix.node != 'pinned' && matrix.node || '' }}
+          node-version-file: ${{ matrix.node == 'pinned' && '.nvmrc' || '' }}
           package-manager-cache: false
-      - run: npm install --global npm@11.17.0
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
       - run: npm ci
       - name: Run the existing verification profile
         env:
@@ -51,6 +63,8 @@ jobs:
           WAKEFLOW_TEST_CONCURRENCY: "2"
           # 轮换的模型种子（open-items 批次 5）：每次运行一个新种子，种子进公共报告的 modelTests；反例落盘随制品上传。
           WAKEFLOW_MODEL_SEED: ${{ github.run_number }}
+          # Only a leg that names its own Node version runs the gate off the pin.
+          WAKEFLOW_ALLOW_UNPINNED_NODE: ${{ matrix.node != 'pinned' && '1' || '' }}
         run: |
           mkdir -p .build/ci-private
           npm run --silent wf -- verify "$WAKEFLOW_PROFILE" > .build/ci-private/summary.json
@@ -61,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: verification-${{ matrix.os }}-${{ matrix.profile }}
+          name: verification-${{ matrix.os }}-${{ matrix.profile }}-node-${{ matrix.node }}
           path: |
             .build/ci/report-*/report.json
             .build/ci/report-*/manifest.json
@@ -86,7 +100,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - run: npm install --global npm@11.17.0
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
       - run: npm ci
       - name: Run the handoff checklist
         run: npm run --silent wf -- handoff
@@ -113,7 +127,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - run: npm install --global npm@11.17.0
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
       - run: npm ci
       - name: The tagged commit is on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main

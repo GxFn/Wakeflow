@@ -8,9 +8,10 @@ import path from "node:path";
  * 启动时拿正在运行的 Node 与它比对。起因是一次真实的失败：1.4.5 的整门在比钉住的版本新的 24.x 上是
  * 绿的，远端在同一个提交上 7 条不过（`fs.cp` 对目录权限位的处理在两个小版本上不同）。
  *
- * 规则只有一条：整门（`wf verify gate`、`gate:sandbox`）在别的版本上拒绝启动，除非显式设了
- * `WAKEFLOW_ALLOW_UNPINNED_NODE=1`（远端在运行时下限上跑的那一条、在新的大版本上的试验）；其余档位与
- * 交接清单只报告。没有 `.nvmrc` 的目录（夹具）不比对。`tooling/sandbox-gate.mjs` 是不经编译的脚本，
+ * 整门（`wf verify gate`、`gate:sandbox`）在别的版本上拒绝启动，除非显式设了
+ * `WAKEFLOW_ALLOW_UNPINNED_NODE=1`（远端在运行时下限上跑的那一条、在新的大版本上的试验）；其余档位
+ * 只在摘要里报告。交接清单的 `node-pin` 一项不看这个开关：版本不同就是失败。没有 `.nvmrc` 的目录
+ * （夹具）不比对。`tooling/sandbox-gate.mjs` 是不经编译的脚本，
  * 自己实现同一条规则与同一个开关。
  */
 

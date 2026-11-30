@@ -2,7 +2,7 @@
  * 第 4 级（tooling）：`wf handoff` 读 `npm audit --json` 的那一端（`tooling/handoff/dependency-audit.ts`）。
  * 只测对输出的判读，向量是 npm 11 的三种真实形状：零通告、有通告（npm 以非零退出，报告完整）、
  * 注册表够不着（没有计数）。不起 npm、不碰网络；没有锁文件的目录缺省读取直接返回"没有检查"。
- * 交接清单里这一项的三种状态在 `handoff.test.ts`。
+ * 整棵树与去掉开发依赖之后的两次读取怎样分成失败与 review，在 `handoff.test.ts`。
  */
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";

@@ -1,13 +1,17 @@
 /**
  * 第 4 级（tooling）：`.github/workflows/verify.yml` 的静态形状——平台与档位矩阵、钉死的 action、只上传
- * 脱敏报告、tag 只跑发布检查，以及 Node 版本只写在 `.nvmrc`、三个作业都读它、开发分支的推送也跑
- * （open-items D14）。只解析文件，不代表远端跑过。同文件还有模型测试选项的边界。
+ * 脱敏报告、tag 只跑发布检查，以及开发用的 Node 版本只写在 `.nvmrc`、npm 的版本只写在
+ * `packageManager`、开发分支的推送也跑（open-items D14）、门在运行时下限上另跑一条腿而那条腿的版本号
+ * 与运行时范围的下界是同一个值。只解析文件，不代表远端跑过。同文件还有模型测试选项的边界。
  */
-import { deepEqual, equal, ok, throws } from "node:assert/strict";
+import { deepEqual, equal, match, ok, throws } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseDocument } from "yaml";
-import { parsePluginNodeEngineBounds } from "../../../tooling/artifacts/plugin-metadata.js";
+import {
+  PLUGIN_ENGINES_NODE,
+  parsePluginNodeEngineBounds,
+} from "../../../tooling/artifacts/plugin-metadata.js";
 import { modelTestOptions } from "../../../tooling/testing/model-options.js";
 
 function object(value: unknown): Record<string, unknown> {
@@ -99,19 +103,50 @@ test("CI retains separate platform/profile results, pins actions and uploads onl
   );
   equal(/(?:npm publish|git push|git tag|gh release)/u.test(releaseRun), false);
 
-  // Node 版本只写在 .nvmrc（open-items D14）：三个作业都读它，工作流里不再写版本号；钉住的是一个确切的
-  // 版本，并且落在运行时的范围里。main 与开发分支的推送都跑，tag 照旧只触发发布检查。
+  // 开发用的 Node 版本只写在 .nvmrc（open-items D14）：交接与发布两个作业读它，门的矩阵里钉住的那一格
+  // 也读它。main 与开发分支的推送都跑，tag 照旧只触发发布检查。
   deepEqual(object(object(workflow.on).push).branches, ["main", "dev/**"]);
-  for (const jobSteps of [steps, handoffSteps, releaseSteps]) {
-    const setup = jobSteps.find((step) => String(step.uses).startsWith("actions/setup-node@"));
-    equal(object(setup?.with)["node-version-file"], ".nvmrc");
-    equal(object(setup?.with)["node-version"], undefined);
+  const setupNode = (jobSteps: readonly Record<string, unknown>[]) =>
+    object(jobSteps.find((step) => String(step.uses).startsWith("actions/setup-node@"))?.with);
+  for (const jobSteps of [handoffSteps, releaseSteps]) {
+    equal(setupNode(jobSteps)["node-version-file"], ".nvmrc");
+    equal(setupNode(jobSteps)["node-version"], undefined);
   }
-  equal(/node-version:/u.test(yaml), false);
+  // 门的矩阵：钉住的版本上跑 gate 与 artifact；另有一条只跑 gate 的腿在运行时的下限上，带整门的显式
+  // 开关。那条腿的版本号就是运行时范围的下界——根 package.json 的 engines.node 与插件的引擎常量是同一个
+  // 范围，所以范围的下界一动，这里就不相等。
+  const matrix = object(strategy.matrix);
+  deepEqual(matrix.node, ["pinned"]);
+  const rootPackage = JSON.parse(readFileSync("package.json", "utf8")) as {
+    engines?: { node?: string };
+    packageManager?: string;
+  };
+  equal(rootPackage.engines?.node, PLUGIN_ENGINES_NODE);
+  const bounds = parsePluginNodeEngineBounds();
+  deepEqual(matrix.include, [{ os: "macos-15", profile: "gate", node: bounds.minimum.join(".") }]);
+  match(
+    String(setupNode(steps)["node-version"]),
+    /^\$\{\{ matrix\.node != 'pinned' && matrix\.node \|\| '' \}\}$/u,
+  );
+  match(
+    String(setupNode(steps)["node-version-file"]),
+    /^\$\{\{ matrix\.node == 'pinned' && '\.nvmrc' \|\| '' \}\}$/u,
+  );
+  match(
+    String(object(verifyStep?.env).WAKEFLOW_ALLOW_UNPINNED_NODE),
+    /^\$\{\{ matrix\.node != 'pinned' && '1' \|\| '' \}\}$/u,
+  );
+  // 两条 gate 腿各传各的报告：名字里带着 Node 那一格。
+  match(
+    String(object(upload?.with).name),
+    /-\$\{\{ matrix\.profile \}\}-node-\$\{\{ matrix\.node \}\}$/u,
+  );
+  // 除了矩阵里的腿，工作流里没有别处写 Node 的版本号。
+  equal(/node-version(?:-file)?:\s*["']?v?\d/u.test(yaml), false);
+  // 钉住的是一个确切的版本，并且落在运行时的范围里。
   const pinned = /^(\d+)\.(\d+)\.(\d+)\n$/u.exec(readFileSync(".nvmrc", "utf8"));
   ok(pinned !== null);
   const [major, minor, patch] = pinned.slice(1).map(Number);
-  const bounds = parsePluginNodeEngineBounds();
   const [floorMajor, floorMinor, floorPatch] = bounds.minimum;
   ok(major !== undefined && minor !== undefined && patch !== undefined);
   ok(major < bounds.exclusiveMajor);
@@ -120,6 +155,13 @@ test("CI retains separate platform/profile results, pins actions and uploads onl
       (major === floorMajor &&
         (minor > floorMinor || (minor === floorMinor && patch >= floorPatch))),
   );
+  // npm 的版本只写在 package.json 的 packageManager：三个作业都按它安装，工作流里没有 npm 的版本号。
+  match(String(rootPackage.packageManager), /^npm@\d+\.\d+\.\d+$/u);
+  for (const text of [run, handoffRun, releaseRun])
+    ok(
+      text.includes(`npm install --global "$(node -p "require('./package.json').packageManager")"`),
+    );
+  equal(/npm@\d/u.test(yaml), false);
 });
 
 test("model options are bounded, reproducible and reject malformed replay requests", () => {

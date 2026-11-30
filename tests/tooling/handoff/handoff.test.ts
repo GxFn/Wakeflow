@@ -412,11 +412,11 @@ test("node-pin（open-items D14）：正在运行的 Node 与 .nvmrc 一致通�
   }
 });
 
-test("dependency-audit：零通告通过，有通告即失败并按严重程度报数，读不到是未核对且不拦交接", async (t) => {
+test("dependency-audit：随制品发出的依赖有通告即失败并按严重程度报数，只在开发依赖里的通过并按 review 列出，读不到是未核对且不拦交接", async (t) => {
   const root = fixture(t);
-  const counts = { critical: 0, high: 0, moderate: 0, low: 0, info: 0 };
+  const none = { critical: 0, high: 0, moderate: 0, low: 0, info: 0 };
   const asked: string[] = [];
-  const withAudit = (result: typeof counts | null) =>
+  const withAudit = (result: { all: typeof none; shipped: typeof none } | null) =>
     checkHandoff(root, {
       artifacts: false,
       readDependencyAudit: (directory) => {
@@ -425,7 +425,7 @@ test("dependency-audit：零通告通过，有通告即失败并按严重程度�
       },
     });
 
-  const clean = await withAudit(counts);
+  const clean = await withAudit({ all: none, shipped: none });
   equal(clean.status, "passed");
   deepEqual(check(clean, "dependency-audit"), {
     name: "dependency-audit",
@@ -434,16 +434,40 @@ test("dependency-audit：零通告通过，有通告即失败并按严重程度�
   });
   deepEqual(asked, [root]);
 
-  const found = await withAudit({ ...counts, high: 4, moderate: 2 });
-  equal(found.status, "failed");
-  equal(found.exitCode, 1);
-  deepEqual(check(found, "dependency-audit"), {
+  // 只在开发依赖里：通过，列出来供查看（1.4.6 开头清点里 MCP 客户端、js-yaml、smol-toml 那一类）。
+  const developmentOnly = await withAudit({
+    all: { ...none, high: 1, moderate: 2 },
+    shipped: none,
+  });
+  equal(developmentOnly.status, "passed");
+  equal(developmentOnly.exitCode, 0);
+  deepEqual(check(developmentOnly, "dependency-audit"), {
+    name: "dependency-audit",
+    status: "passed",
+    details: [
+      "review npm audit reports 3 (1 high, 2 moderate) in development dependencies only; run npm audit for the advisories",
+    ],
+  });
+
+  // 发出去的依赖里有：失败；整棵树里多出来的那部分仍按 review 另列。
+  const shipped = await withAudit({
+    all: { ...none, high: 4, moderate: 2 },
+    shipped: { ...none, high: 3 },
+  });
+  equal(shipped.status, "failed");
+  equal(shipped.exitCode, 1);
+  deepEqual(check(shipped, "dependency-audit"), {
     name: "dependency-audit",
     status: "failed",
-    details: ["npm audit reports 6 (4 high, 2 moderate); run npm audit for the advisories"],
+    details: [
+      "npm audit reports 3 (3 high) in dependencies that ship in the artifacts; run npm audit --omit=dev for the advisories",
+      "review npm audit reports 3 (1 high, 2 moderate) in development dependencies only; run npm audit for the advisories",
+    ],
   });
-  // 只有低等级的也算：任何一条通告都失败。
-  equal(check(await withAudit({ ...counts, info: 1 }), "dependency-audit").status, "failed");
+  // 发出去的依赖里任何一条都算，不分等级。
+  const low = await withAudit({ all: { ...none, info: 1 }, shipped: { ...none, info: 1 } });
+  equal(check(low, "dependency-audit").status, "failed");
+  equal(check(low, "dependency-audit").details.length, 1);
 
   const unchecked = await withAudit(null);
   equal(unchecked.status, "passed");

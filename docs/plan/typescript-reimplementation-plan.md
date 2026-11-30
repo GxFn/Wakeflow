@@ -115,7 +115,7 @@ tsconfig*.json        # project references 与共享编译约束
 
 ### 6.2 保留内容
 
-- Node `24.19.0`、npm `11.17.0` 与 `engine-strict` 开发声明；
+- Node（版本只写在 `.nvmrc`）、npm（版本只写在 `package.json` 的 `packageManager`）与 `engine-strict` 开发声明；
 - 精确锁定的 TypeScript、`@types/node@24`、Ajv 和 Schema-to-TypeScript generator；
 - 根 solution 与 runtime、双 host、entrypoints、tooling、tests project references；
 - `.build/` 隔离输出；

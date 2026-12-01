@@ -2943,8 +2943,8 @@
     },
     {
       "path": "lib/governance/observation/demand-archive-page.js",
-      "bytes": 69524,
-      "sha256": "sha256:44a39e11285a3a57e86e7aea931c7f9b0c1f0d1f1e85c35fa6712abb83a2eccf",
+      "bytes": 70174,
+      "sha256": "sha256:bd8da95e3784cd83b6cfcae04aba9d6671496accffa61ffbd4888ef4fac7651b",
       "mode": "0644",
       "scope": "shared"
     },
@@ -2958,14 +2958,14 @@
     {
       "path": "lib/governance/observation/demand-attention-text.js",
       "bytes": 10430,
-      "sha256": "sha256:73618ddc52ca3ca63a25e2ac37ced2ba3625cb5fc4ba1982f7514a683f851a8a",
+      "sha256": "sha256:3364f21e31866e87179a5f7b73f042f80a2f81e862446a5f2aaa1d0b8261e85a",
       "mode": "0644",
       "scope": "shared"
     },
     {
       "path": "lib/governance/observation/demand-judgment-records.js",
-      "bytes": 17272,
-      "sha256": "sha256:3d09d63d6b2cdf5c3e69404fb8c1a554c2a74770923886b2155ea86e383e7b32",
+      "bytes": 18060,
+      "sha256": "sha256:31a600f1d9ec5f9ad741a0842509953d2ffcb91c55e430db8c5fe2aba16b471b",
       "mode": "0644",
       "scope": "shared"
     },

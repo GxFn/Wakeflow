@@ -155,7 +155,7 @@ function verificationOf(results, currentResultId) {
     })));
 }
 function targetOf(target, context) {
-    // 还在等结果的目标只带任务包的标识与摘要，没有正文：页面在"还剩什么"里按标识列出它。
+    // 还在等结果的目标只带任务包的标识与摘要，没有正文：页面在"还剩什么"里按它的编号列出它。
     if (target.status === "awaiting-result")
         return null;
     const { observations, accounts } = context;
@@ -209,7 +209,11 @@ export function demandArchivePageHistoryOf(history, input = {}) {
     };
     const targets = [];
     const pending = [];
-    for (const target of buildDemandResultReviewSnapshotFromHistory(history).targets) {
+    // 页面按判断给出的编号（规划的先后）排目标，也只用那一份编号：快照按目标标识排序，不拿来编号。
+    const order = new Map(judgment.targets.map((entry, index) => [entry.targetTaskId, index]));
+    const position = (targetTaskId) => order.get(targetTaskId) ?? Number.MAX_SAFE_INTEGER;
+    const snapshotTargets = [...buildDemandResultReviewSnapshotFromHistory(history).targets].sort((left, right) => position(left.targetTaskId) - position(right.targetTaskId));
+    for (const target of snapshotTargets) {
         const shaped = targetOf(target, context);
         if (shaped !== null) {
             targets.push(shaped);
@@ -618,14 +622,14 @@ function durationBetween(text, earlier, later) {
         return null;
     return text.duration(Math.round((to - from) / 1000));
 }
-/** 一个目标在页面上的叫法：有序号的写"目标 N"，归档时还没有结果的写它的标识。 */
+/** 一个目标在页面上的叫法：有编号的写"目标 N"，没有（评审历史读不出）的写它的标识。 */
 function targetLabel(context, targetTaskId) {
     const ordinal = context.ordinals.get(targetTaskId);
     return ordinal === undefined ? code(targetTaskId) : `${context.text.target} ${ordinal}`;
 }
-function targetHeading(context, target, index) {
+function targetHeading(context, target) {
     const repository = target.repositoryId === null ? "" : ` · ${code(target.repositoryId)}`;
-    return `### ${context.text.target} ${index + 1} · ${target.workType}${repository} · ${target.phase}`;
+    return `### ${targetLabel(context, target.targetTaskId)} · ${target.workType}${repository} · ${target.phase}`;
 }
 /**
  * "需要你看的"（1.4.8）：判断函数列出的矛盾，与完成的返回是同一份、同样的措辞；没有时只有一句。写于 1.4.8 之前的
@@ -664,8 +668,8 @@ function askedSection(context, facts) {
         ? [text.unreadable, ""]
         : facts.targets.length === 0
             ? [text.noTargets, ""]
-            : capped(facts.targets, limits.targets, text, (target, index) => [
-                targetHeading(context, target, index),
+            : capped(facts.targets, limits.targets, text, (target) => [
+                targetHeading(context, target),
                 "",
                 demandArchivePageLine(target.objective, limits.paragraph),
                 "",
@@ -879,7 +883,7 @@ function changeDetail(context, change) {
     ];
     return lines.flatMap((line) => (line === null ? [] : [`  - ${line}`]));
 }
-function changeLine(context, target, index) {
+function changeLine(context, target) {
     const { text, limits } = context;
     const report = target.report;
     if (report === null || target.workType !== "implementation")
@@ -890,7 +894,7 @@ function changeLine(context, target, index) {
         commit === undefined ? text.noCommit : `${text.commit} ${code(commit)}`,
     ].filter((part) => part !== null);
     return [
-        `- **${text.target} ${index + 1}** · ${target.phase} · ${report.outcome} · ${where.join(" · ")}`,
+        `- **${targetLabel(context, target.targetTaskId)}** · ${target.phase} · ${report.outcome} · ${where.join(" · ")}`,
         `  ${demandArchivePageLine(report.summary, limits.paragraph)}`,
         ...changeDetail(context, target.change),
     ];
@@ -899,7 +903,7 @@ function changedSection(context, facts) {
     const { text, limits } = context;
     const lines = facts.targets === null
         ? []
-        : capped(facts.targets, limits.targets, text, (target, index) => changeLine(context, target, index));
+        : capped(facts.targets, limits.targets, text, (target) => changeLine(context, target));
     if (lines.length === 0)
         return [`## ${text.changed}`, "", text.noChange, ""];
     return [
@@ -1029,11 +1033,11 @@ function decisionLines(context, decision, index) {
             .map((reason) => `   - ${text.blocking}: ${demandArchivePageLine(reason, limits.cell)}`),
     ];
 }
-function verifiedTarget(context, target, index) {
+function verifiedTarget(context, target) {
     const { text, limits } = context;
     const report = target.report;
     return [
-        targetHeading(context, target, index),
+        targetHeading(context, target),
         "",
         ...(report === null
             ? []
@@ -1063,7 +1067,7 @@ function verifiedSection(context, facts) {
         "",
         ...(facts.targets === null
             ? []
-            : capped(facts.targets, limits.targets, text, (target, index) => verifiedTarget(context, target, index))),
+            : capped(facts.targets, limits.targets, text, (target) => verifiedTarget(context, target))),
         `- ${text.evidence}: ${facts.evidenceCount}`,
         `- ${facts.verify === null ? text.gatesUnknown : text.gates(facts.verify.gateCount, facts.verify.failedCount)}`,
         "",
@@ -1101,8 +1105,8 @@ function interventionsSection(context, facts) {
     const { text, limits } = context;
     const lines = facts.targets === null
         ? [text.notRecorded]
-        : capped(facts.targets, limits.targets, text, (target, index) => {
-            const label = `${text.target} ${index + 1}`;
+        : capped(facts.targets, limits.targets, text, (target) => {
+            const label = targetLabel(context, target.targetTaskId);
             // 返工之前的结果先列，各自带上是第几份；只有一份结果的目标照旧只写目标的序号。
             const earlier = target.earlierResults.slice(-limits.list);
             const first = target.earlierResults.length - earlier.length;
@@ -1197,9 +1201,9 @@ function earlierResidualLines(context, target, label) {
         .flatMap((decision, index) => decision.residualRisks.map((risk) => `- ${label}: ${text.earlierResidual(index + 1, total)} — ${demandArchivePageLine(risk, limits.cell)}`))
         .slice(0, limits.list);
 }
-function remainsOfTarget(context, target, index) {
+function remainsOfTarget(context, target) {
     const { text, limits } = context;
-    const label = `${text.target} ${index + 1}`;
+    const label = targetLabel(context, target.targetTaskId);
     const last = target.decisions.at(-1);
     const report = target.report;
     // R3：任务包要求留着不提交的改动不是矛盾，在这里说一句它只在工作树里。
@@ -1224,10 +1228,10 @@ function remainsSection(context, facts) {
     const lines = [
         ...(facts.targets === null
             ? [`- ${text.unreadable}`]
-            : capped(facts.targets, limits.targets, text, (target, index) => remainsOfTarget(context, target, index))),
+            : capped(facts.targets, limits.targets, text, (target) => remainsOfTarget(context, target))),
         ...facts.pending
             .slice(0, limits.list)
-            .map((target) => `- ${code(target.targetTaskId)} (${target.workType}): ${text.noResult} (${target.phase})`),
+            .map((target) => `- ${targetLabel(context, target.targetTaskId)} (${target.workType}): ${text.noResult} (${target.phase})`),
     ];
     return [`## ${text.remains}`, "", ...(lines.length === 0 ? [text.nothingLeft] : lines), ""];
 }
@@ -1257,7 +1261,8 @@ export function renderDemandArchivePage(facts, language, limits = DEMAND_ARCHIVE
         text,
         limits,
         language,
-        ordinals: new Map((facts.targets ?? []).map((target, index) => [target.targetTaskId, index + 1])),
+        // 只有一份编号：判断给出的（规划的先后，`demandJudgmentRecordsOf`）。评审历史读不出时没有判断，目标写标识。
+        ordinals: new Map((facts.judgment?.targets ?? []).flatMap((target) => target.ordinal === null ? [] : [[target.targetTaskId, target.ordinal]])),
     };
     const title = facts.identity.title === ""
         ? text.untitled

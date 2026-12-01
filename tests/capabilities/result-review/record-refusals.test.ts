@@ -14,8 +14,12 @@ import {
   deliverFixtureTestTarget,
 } from "../../governance/delivery/test-delivery-workspace.fixture.js";
 import { createImplementationTargetResultReportContentFixture } from "../../governance/result/implementation-target-result-report.fixture.js";
+import { implementationReviewJudgmentWire } from "../../governance/review/controller-implementation-review-decision.fixture.js";
 import {
+  cleanupControllerImplementationReviewDecisionServiceFixture,
+  createControllerImplementationReviewDecisionServiceFixture,
   currentFixtureStreamRevision,
+  decideFixtureImplementation,
   loadFixtureTaskPackage,
   recordFixtureEvidence,
 } from "../../governance/review/controller-implementation-review-decision-service.fixture.js";
@@ -34,6 +38,8 @@ useDisposableDurability();
  * 对不上是请求的 `invalid-request/report`，路径是请求里那一步的 `stepId`；Wakeflow 自己合成的报告记录
  * 坏了（这里由注入的时钟读不出时间造成）是 `precondition-failed/record`，路径是指向那份状态的
  * `$request.deliveryId`。每个用例都钉住 `causeReason`：它是读出失败的那一层的原因（时钟读取、报告记录）。
+ * 评审决定里 Controller 自己写的 `waitingOn`（1.4.8）也照这条线分：写在 blocked 之外、或问题与等待方不配，
+ * 是请求的 `invalid-request/review-decision`，路径是请求里的那个成员。
  */
 
 function refusedAs(code: string, reason: string, path: string, causeReason: string) {
@@ -106,5 +112,38 @@ test("Wakeflow 合成的报告记录读不出时间（注入的时钟失败）�
     );
   } finally {
     await cleanupDeliveryWorkspaceFixture(fixture);
+  }
+});
+
+test("评审决定的 waitingOn 写在 blocked 之外、或等使用者却没带问题：invalid-request/review-decision，路径是请求里的那个成员（1.4.8）", async () => {
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture();
+  try {
+    // 夹具的请求是一份 accept：waitingOn 只属于 blocked。
+    await rejects(
+      decideFixtureImplementation(fixture, {
+        idempotencyKey: "w-waiting-on-accept",
+        waitingOn: { party: "condition" },
+      }),
+      refusedAs("invalid-request", "review-decision", "$request/waitingOn", "schema"),
+    );
+    // 请求 Schema 里问题是可选的；"等使用者必带问题"由记录把关，位置指到 question。
+    await rejects(
+      decideFixtureImplementation(fixture, {
+        ...implementationReviewJudgmentWire("blocked"),
+        idempotencyKey: "w-waiting-on-user-without-question",
+        waitingOn: { party: "user" },
+      }),
+      refusedAs("invalid-request", "review-decision", "$request/waitingOn/question", "text"),
+    );
+    await rejects(
+      decideFixtureImplementation(fixture, {
+        ...implementationReviewJudgmentWire("blocked"),
+        idempotencyKey: "w-waiting-on-condition-with-question",
+        waitingOn: { party: "condition", question: "What are we waiting for?" },
+      }),
+      refusedAs("invalid-request", "review-decision", "$request/waitingOn/question", "text"),
+    );
+  } finally {
+    await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
   }
 });

@@ -44,8 +44,9 @@ import { createPreparedWorkspaceStore } from "../../support/prepared-workspace.j
 useDisposableDurability();
 
 /**
- * requirement 切片测试：一次性工作区经 Fresh 初始化后，走两段 preview、apply、重放、
- * supersedes、activate、withdraw、recover 与看板查询；隐私命中与缺章在 preview 阻塞。
+ * 2 级（能力）：requirement 切片测试。一次性工作区经 Fresh 初始化后，走两段 preview、apply、重放、
+ * supersedes、activate、withdraw、recover 与看板查询；隐私命中与缺章在 preview 阻塞。预览的确认摘要里，
+ * 两个可选章节写了就按条目列出；"默认与假设"没写时由 Wakeflow 补一行未列出（1.4.8），记录的章节不含它。
  */
 
 interface Workspace {
@@ -198,9 +199,22 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
   equal(blocked.status, "blocked");
   deepEqual(blocked.blockers, ["user-confirmation-missing"]);
   equal(blocked.next.frontier, "requirement-confirmation");
+  // 这份包没写"默认与假设"：摘要里由 Wakeflow 补一行未列出，站在 requirement 文档的章节之后（1.4.8）。
   deepEqual(
     blocked.summary?.sections.map((section) => section.anchor),
-    ["goal", "completion-definition", "non-goals", "acceptance-criteria", "testing-decision"],
+    [
+      "goal",
+      "completion-definition",
+      "non-goals",
+      "acceptance-criteria",
+      "defaults-and-assumptions",
+      "testing-decision",
+    ],
+  );
+  const notListed = blocked.summary?.sections[4];
+  deepEqual(
+    [notListed?.path, notListed?.heading, notListed?.text],
+    ["requirement.md", "Defaults and assumptions", "None listed."],
   );
   equal(JSON.stringify(blocked).includes(root), false, "preview leaked the workspace path");
 
@@ -247,7 +261,12 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
     "recordedAt is the confirmation time so record bytes follow the request",
   );
   equal(record.confirmation.confirmedAt, CONFIRMED_AT);
+  // 记录的章节来自文档：摘要里补的那一行不进记录。
   equal(record.sections.length, 8);
+  equal(
+    record.sections.some((section) => section.anchor === "defaults-and-assumptions"),
+    false,
+  );
   const stateFile = path.join(
     root,
     ".wakeflow-active/current/board",
@@ -1009,6 +1028,11 @@ test("看板索引被删之后认领：重建出来的索引是配置的语言�
   const preview = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
   if (preview.kind !== "WakeflowRequirementPublicationPreview" || preview.planDigest === null)
     throw new Error("Expected ready.");
+  // 摘要里"默认与假设"未列出的那一行也是配置的语言（1.4.8）。
+  const notListed = preview.summary?.sections.find(
+    (section) => section.anchor === "defaults-and-assumptions",
+  );
+  deepEqual([notListed?.heading, notListed?.text], ["默认与假设", "未列出默认与假设。"]);
   const published = await PUBLISH_REQUIREMENT_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
     { ...request, mode: "apply", planDigest: preview.planDigest },
@@ -1374,6 +1398,7 @@ test("带“可由 Controller 直接决定的事项”一节的需求包：预�
       "non-goals",
       "acceptance-criteria",
       "controller-decisions",
+      "defaults-and-assumptions",
       "testing-decision",
     ],
   );
@@ -1405,6 +1430,77 @@ test("带“可由 Controller 直接决定的事项”一节的需求包：预�
       .filter((section) => section.anchor === "controller-decisions")
       .map((section) => `${section.path}#${section.heading}`),
     ["requirement.md#Decisions the Controller may take"],
+  );
+});
+
+test("带“默认与假设”一节的需求包：预览的摘要把它列成 da-N 给使用者确认、不再补未列出的那一行；写在 landing 里也算；发布后的记录带着这个锚点（1.4.8）", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const root = workspace.root;
+  const section =
+    "\n## Defaults and assumptions\n\n- Keep the current timeout; the other choice is to make it configurable.\n- One caller only; check by searching the references.\n";
+  const previewOf = async (requirement: string, landing: string) => {
+    writeDrafts(workspace, requirement, landing);
+    const preview = await PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        root,
+        mode: "preview",
+        action: "publish",
+        package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
+      },
+      { clock },
+    );
+    if (preview.kind !== "WakeflowRequirementPublicationPreview" || preview.planDigest === null)
+      throw new Error("Expected a ready preview.");
+    return preview;
+  };
+  const defaultsOf = (preview: Awaited<ReturnType<typeof previewOf>>) =>
+    (preview.summary?.sections ?? [])
+      .filter((entry) => entry.anchor === "defaults-and-assumptions")
+      .map((entry) => `${entry.path}#${entry.heading}#${entry.text}`);
+
+  const written = await previewOf(
+    `${FIXTURE_REQUIREMENT_MARKDOWN}${section}`,
+    FIXTURE_LANDING_MARKDOWN,
+  );
+  deepEqual(defaultsOf(written), [
+    "requirement.md#Defaults and assumptions#da-1: Keep the current timeout; the other choice is to make it configurable.\nda-2: One caller only; check by searching the references.",
+  ]);
+  const inLanding = await previewOf(
+    FIXTURE_REQUIREMENT_MARKDOWN,
+    `${FIXTURE_LANDING_MARKDOWN}${section}`,
+  );
+  deepEqual(defaultsOf(inLanding), [
+    "landing.md#Defaults and assumptions#da-1: Keep the current timeout; the other choice is to make it configurable.\nda-2: One caller only; check by searching the references.",
+  ]);
+
+  // 发布后的记录带着这个锚点（它来自文档）。
+  const applied = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    {
+      root,
+      mode: "apply",
+      action: "publish",
+      package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
+      planDigest: inLanding.planDigest,
+    },
+    { clock },
+  );
+  if (applied.kind !== "WakeflowRequirementPublicationMutation")
+    throw new Error("Expected a mutation.");
+  const view = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    root,
+    view: "package",
+    requirementId: applied.package.requirementId,
+  });
+  if (view.kind !== "WakeflowBoardPackage") throw new Error("Expected a package view.");
+  deepEqual(
+    view.record.sections
+      .filter((entry) => entry.anchor === "defaults-and-assumptions")
+      .map((entry) => `${entry.path}#${entry.heading}`),
+    ["landing.md#Defaults and assumptions"],
   );
 });
 

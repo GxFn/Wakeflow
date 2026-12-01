@@ -86,8 +86,15 @@ export function implementationReviewJudgmentWire(
   decision: ControllerImplementationReviewDecisionType = "accept",
 ): ImplementationReviewJudgmentWire {
   const judgment = implementationReviewJudgment(decision);
+  // 夹具的检查只有四个必有成员：逐个取出，线格式的可选成员（1.4.8 的 anchorIds、establishedBy）由用例自己加。
+  const [check] = judgment.independentChecks;
   const independentChecks: ImplementationReviewJudgmentWire["independentChecks"] = [
-    judgment.independentChecks[0],
+    {
+      checkId: check.checkId,
+      method: check.method,
+      outcome: check.outcome,
+      observation: check.observation,
+    },
   ];
   return Object.freeze({
     decision: judgment.decision,

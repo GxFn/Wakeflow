@@ -164,7 +164,7 @@ export const SCENARIO_CATALOG: readonly ScenarioDefinition[] = Object.freeze([
     scenarioId: "card-07/blocked-and-resume",
     card: "07-results-and-review",
     title:
-      "reported 单元带 resumption 被拒；blocked 后 Route 前沿为评审阻塞、投影 resumptionBasis 为 condition-cleared；缺 resumption、指错前一决定、basis 错各被拒；带 condition-cleared 的 accept 直接进入完成预检",
+      "reported 单元带 resumption 被拒；blocked 写明在等使用者，Route 前沿为评审阻塞、下一步归使用者、投影带出问题且 resumptionBasis 为 condition-cleared；缺 resumption、指错前一决定、basis 错、不带使用者的回答各被拒；带着回答的 condition-cleared accept 直接进入完成预检",
   },
   {
     scenarioId: "card-07/test-rerun",

@@ -5,7 +5,9 @@ import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { fail } from "../../kernel/error.js";
 import {
   acceptanceCriterionLabel,
+  type ControllerDecisionItem,
   parseAcceptanceCriteria,
+  parseControllerDecisionItems,
 } from "../ledger/requirement-acceptance.js";
 import { ledgerAuthorityMemberRef } from "../ledger/ledger-authority-paths.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
@@ -22,35 +24,78 @@ interface CoveragePackage {
   readonly itemIds: readonly string[];
 }
 
-/** 一份需求包记录的验收条目：记录摘要与成员摘要都要和谱系对上。 */
-async function coveragePackage(
+type RequirementLineage = Readonly<{
+  readonly requirementId: WakeflowDurableId<"requirement">;
+  readonly recordDigest: string;
+}>;
+
+/**
+ * 一份需求包记录里 requirement 文档的已核对正文：记录摘要与成员摘要都要和谱系对上。对不上的三种拒绝
+ * 指到 `errorPath`——覆盖门是 `$coverage`，评审决定核对 `delegatedItems` 时是请求里的那个成员。
+ */
+async function readVerifiedRequirementText(
   store: LedgerAuthorityStore,
   ledgerRoot: RootedDirectory,
-  lineage: Readonly<{
-    readonly requirementId: WakeflowDurableId<"requirement">;
-    readonly recordDigest: string;
-  }>,
-  requirementId: string | null,
+  lineage: RequirementLineage,
+  errorPath: string,
   options: { readonly signal?: AbortSignal },
-): Promise<CoveragePackage> {
+): Promise<Readonly<{ readonly recordDigest: string; readonly text: string }>> {
   const record = await store.loadRequirement(lineage.requirementId, options);
   if (record.recordDigest !== lineage.recordDigest)
-    fail("precondition-failed", "requirement-record-drift", "$coverage");
+    fail("precondition-failed", "requirement-record-drift", errorPath);
   const document = record.documents.find((entry) => entry.role === "requirement");
-  if (document === undefined)
-    fail("precondition-failed", "requirement-member-missing", "$coverage");
+  if (document === undefined) fail("precondition-failed", "requirement-member-missing", errorPath);
   const text = await readStrictTextFile(
     ledgerRoot,
     ledgerAuthorityMemberRef(record.record, document.path),
     { maximumBytes: MAXIMUM_BYTES, ...options },
   );
   if (text.digest !== document.digest)
-    fail("precondition-failed", "requirement-member-drift", "$coverage");
+    fail("precondition-failed", "requirement-member-drift", errorPath);
+  return Object.freeze({ recordDigest: record.recordDigest, text: text.text });
+}
+
+/** 一份需求包记录的验收条目。 */
+async function coveragePackage(
+  store: LedgerAuthorityStore,
+  ledgerRoot: RootedDirectory,
+  lineage: RequirementLineage,
+  requirementId: string | null,
+  options: { readonly signal?: AbortSignal },
+): Promise<CoveragePackage> {
+  const verified = await readVerifiedRequirementText(
+    store,
+    ledgerRoot,
+    lineage,
+    "$coverage",
+    options,
+  );
   return Object.freeze({
     requirementId,
-    recordDigest: record.recordDigest,
-    itemIds: Object.freeze(parseAcceptanceCriteria(text.text).map((entry) => entry.itemId)),
+    recordDigest: verified.recordDigest,
+    itemIds: Object.freeze(parseAcceptanceCriteria(verified.text).map((entry) => entry.itemId)),
   });
+}
+
+/**
+ * Demand 的源需求里交给 Controller 直接决定的事项（`cd-N`），从已核对的不可变需求正文读出（1.4.8）。
+ * 只读源需求：并入的 supplement 包各自编号，一个字符串里放不下"哪个包的哪一条"（请求 Schema 里凡是带
+ * UUID 的模式都必须恰好是 `<前缀>_<uuid>`），那是登记在案的缺口。需求没有这一节时一条都没有。
+ */
+export async function readDemandDelegatedItems(
+  ledgerRoot: RootedDirectory,
+  loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
+  errorPath: string,
+  signal?: AbortSignal,
+): Promise<readonly ControllerDecisionItem[]> {
+  const verified = await readVerifiedRequirementText(
+    new LedgerAuthorityStore(ledgerRoot),
+    ledgerRoot,
+    loaded.identity.source,
+    errorPath,
+    signal === undefined ? {} : { signal },
+  );
+  return parseControllerDecisionItems(verified.text);
 }
 
 /** 任务包引用的那条验收项的标签：引用必须指向已核对的某个需求包的验收标准一节，否则是引用漂移。 */

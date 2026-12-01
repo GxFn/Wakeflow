@@ -69,9 +69,11 @@ export const USAGE_OPERATION_UNIVERSE: Readonly<Record<string, UsageOperationMem
   wakeflow_record_implementation_review_decision: [
     ["decision", ["accept", "rework", "blocked", "escalate"]],
     ["then", ["plan", "complete"]],
+    ["waitingOn.party", ["user", "condition"]],
   ],
   wakeflow_record_test_review_decision: [
     ["decision", ["accept", "request-another-attempt", "blocked", "escalate"]],
+    ["waitingOn.party", ["user", "condition"]],
   ],
   wakeflow_pod: [
     ["mode", MODES],

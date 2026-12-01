@@ -3,8 +3,8 @@
   "$id": "urn:wakeflow:governance:review:controller-test-review-decision:v1",
   "x-wakeflow-runtime-export": "WAKEFLOW_CONTROLLER_TEST_REVIEW_DECISION_SCHEMA",
   "title": "WakeflowControllerTestReviewDecision",
-  "description": "Controller基于精确Result Review Snapshot作出的单test Target审查决定：accept、request-another-attempt（附 stepIds）、blocked 或 escalate（附分类；product-defect 走授权返工，needs-decision 走用户决策）。",
-  "$comment": "决定准入按逐步分类由切片规则给出（ADR-0012 D4 路由表）：本 Schema 只约束形状与最小一致性。escalate{product-defect} 携带 remediation 并在同一提交附带缺陷修复授权事件；escalate{needs-decision} 携带 userDecision 并附带 Demand 升级事件。",
+  "description": "Controller基于精确Result Review Snapshot作出的单test Target审查决定：accept、request-another-attempt（附 stepIds）、blocked 或 escalate（附分类；product-defect 走授权返工，needs-decision 走用户决策）；1.4.8 起可带四个可选的判断事实成员。",
+  "$comment": "决定准入按逐步分类由切片规则给出（ADR-0012 D4 路由表）：本 Schema 只约束形状与最小一致性。escalate{product-defect} 携带 remediation 并在同一提交附带缺陷修复授权事件；escalate{needs-decision} 携带 userDecision 并附带 Demand 升级事件。1.4.8 的可选成员没写就是缺席，从不为 null（存量决定的摘要与评审单元摘要因此不变）：independentChecks[] 上的 stepIds（这条检查核的是测试合同里的哪些步骤；是否属于该合同由切片核对；与决定顶层的重跑范围 stepIds 是两个成员）与 establishedBy（own-run、reading）；waitingOn 只属于 blocked（等使用者时带问题原文，等别的条件时只有 party）；resumption.basis 为 condition-cleared 时可带 userAnswer（使用者的原话，至多 1024，ADR-0020 决定 4 的补记）。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -172,6 +172,9 @@
           }
         }
       ]
+    },
+    "waitingOn": {
+      "$ref": "#/$defs/waitingOn"
     }
   },
   "allOf": [
@@ -277,6 +280,11 @@
           "escalation": {
             "type": "null"
           }
+        }
+      },
+      "else": {
+        "properties": {
+          "waitingOn": false
         }
       }
     },
@@ -406,6 +414,18 @@
         },
         "observation": {
           "$ref": "#/$defs/humanText"
+        },
+        "stepIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/stepId"
+          }
+        },
+        "establishedBy": {
+          "enum": ["own-run", "reading"]
         }
       }
     },
@@ -626,6 +646,12 @@
               "properties": {
                 "kind": {
                   "const": "condition-cleared"
+                },
+                "userAnswer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "pattern": "^(?!\\s)(?![\\s\\S]*\\r)(?![\\s\\S]*[\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f])[\\s\\S]*\\S$"
                 }
               }
             },
@@ -648,6 +674,33 @@
           "$ref": "#/$defs/humanText"
         }
       }
+    },
+    "waitingOn": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["party", "question"],
+          "properties": {
+            "party": {
+              "const": "user"
+            },
+            "question": {
+              "$ref": "#/$defs/humanText"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["party"],
+          "properties": {
+            "party": {
+              "const": "condition"
+            }
+          }
+        }
+      ]
     }
   }
 }

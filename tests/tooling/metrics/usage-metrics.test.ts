@@ -487,7 +487,8 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
       report.neverCalled.operationsKnown,
       report.neverCalled.operations.length,
     ],
-    [21, 76, 61],
+    // 1.4.8：两个评审决定工具各多记一个成员 `waitingOn.party`（两个取值），已知的操作多四个，都没被调用过。
+    [21, 80, 65],
   );
   ok(report.neverCalled.operations.includes("maintain_workspace mode=apply"));
   equal(report.neverCalled.operations.includes("maintain_workspace mode=recover"), false);

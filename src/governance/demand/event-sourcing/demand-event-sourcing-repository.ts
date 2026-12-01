@@ -2,6 +2,7 @@ import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-dur
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../../foundation/filesystem/rooted-directory.js";
+import type { UtcInstant } from "../../../foundation/time/utc-instant.js";
 import type { WakeflowArtifactWriterStamp } from "../../../kernel/wakeflow-artifact-identity.js";
 import { computeTaskPackageDigest, type TaskPackage } from "../../tasking/task-package.js";
 import type { DemandTargetTaskState } from "../model/demand-aggregate-state-model.js";
@@ -106,10 +107,17 @@ export interface AuditedTargetResultSource {
   > | null;
 }
 
-/** 一份Implementation或Test Controller Review Decision的不可变事件来源。 */
+/**
+ * 一份Implementation或Test Controller Review Decision的不可变事件来源。
+ *
+ * `writer` 是写下这份决定的那条提交的写者戳（盖戳之前的提交与没有 manifest 的构建写出的提交为 `null`）：
+ * 读的一方凭它分得清"1.4.8 之前写的决定没有判断事实成员"与"写的时候没填"。它只在这份来源上——
+ * `sourceEvent` 与评审快照都进摘要，决定里存着那些摘要，所以不往那两处加任何成员。
+ */
 export interface AuditedControllerReviewDecisionSource {
   readonly sourceEvent: Readonly<DemandTargetResultSourceEvent>;
   readonly decision: Readonly<ControllerTargetReviewDecidedUncommittedEvent["data"]["decision"]>;
+  readonly writer: Readonly<WakeflowArtifactWriterStamp> | null;
 }
 
 /** 一份Controller产品缺陷修复授权的不可变记录事件来源。 */
@@ -120,15 +128,20 @@ export interface AuditedProductDefectRemediationAuthorizationSource {
   >;
 }
 
-/** 一次升级及用户回答的不可变事件来源；评审的 resumption 由它们闭合（§13.87 D4）。 */
+/**
+ * 一次升级及用户回答的不可变事件来源；评审的 resumption 由它们闭合（§13.87 D4）。`recordedAt` 是事件
+ * 落账的时刻：升级到回答之间等了多久由这两个时刻算出（1.4.8）。
+ */
 export interface AuditedDemandEscalationSource {
   readonly sourceEvent: Readonly<DemandTargetResultSourceEvent>;
   readonly escalation: DemandEscalatedUncommittedEvent["data"]["escalation"];
+  readonly recordedAt: UtcInstant;
 }
 
 export interface AuditedDemandDecisionRecordSource {
   readonly sourceEvent: Readonly<DemandTargetResultSourceEvent>;
   readonly decision: DecisionRecordedUncommittedEvent["data"]["decision"];
+  readonly recordedAt: UtcInstant;
 }
 
 /** 一次完整Event Stream审计生成的TaskPackage、TargetResult与Review历史来源。 */
@@ -556,6 +569,7 @@ export class DemandEventSourcingRepository {
             Object.freeze({
               sourceEvent: targetResultSourceEvent(storedEvent),
               decision,
+              writer: commit.writer ?? null,
             }),
           );
           continue;
@@ -565,6 +579,7 @@ export class DemandEventSourcingRepository {
             Object.freeze({
               sourceEvent: targetResultSourceEvent(storedEvent),
               escalation: event.data.escalation,
+              recordedAt: storedEvent.recordedAt,
             }),
           );
           continue;
@@ -574,6 +589,7 @@ export class DemandEventSourcingRepository {
             Object.freeze({
               sourceEvent: targetResultSourceEvent(storedEvent),
               decision: event.data.decision,
+              recordedAt: storedEvent.recordedAt,
             }),
           );
           continue;

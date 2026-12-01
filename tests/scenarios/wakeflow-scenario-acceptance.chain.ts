@@ -239,7 +239,11 @@ interface ReviewInspection {
       readonly decision: { readonly targetReviewDecisionId: string; readonly decision: string };
     }[];
     readonly currentDecision: {
-      readonly decision: { readonly targetReviewDecisionId: string };
+      readonly decision: {
+        readonly targetReviewDecisionId: string;
+        /** 1.4.8：blocked 决定写明在等谁；等使用者时带问题的原文。 */
+        readonly waitingOn?: { readonly party: string; readonly question?: string };
+      };
     } | null;
     readonly callback: {
       readonly status: string;
@@ -286,7 +290,7 @@ interface DecisionResult {
     readonly productDefectRemediationId?: string | null;
   };
   readonly event: { readonly eventId: string; readonly streamRevision: number };
-  readonly next: { readonly frontier: string | null };
+  readonly next: { readonly frontier: string | null; readonly owner: string };
 }
 
 interface DeliveryPermit {
@@ -1382,10 +1386,15 @@ interface RouteInspection {
     readonly lifecycle: string;
     readonly disposition: string;
     readonly frontiers: readonly { readonly kind: string }[];
+    readonly blockers: readonly { readonly kind: string; readonly waitingOn?: string }[];
     readonly observedEventStream: { readonly streamRevision: number };
   };
   readonly archive: null | { readonly outcome: string; readonly archiveRef: string };
-  readonly next: { readonly frontier: string | null; readonly suggestedTool: string | null };
+  readonly next: {
+    readonly frontier: string | null;
+    readonly suggestedTool: string | null;
+    readonly owner: string;
+  };
 }
 
 async function inspectRoute(context: ScenarioContext): Promise<RouteInspection> {
@@ -6329,7 +6338,8 @@ async function scenarioReworkLoop(context: ScenarioContext): Promise<string> {
  * 卡 7 blocked 与恢复：reported 单元带 resumption 被拒；blocked 为 committed、目标 review-blocked、Route 前沿为
  * 评审阻塞，检查投影 resumptionBasis 为 condition-cleared 且仍允许 accept；再决定缺 resumption、指错前一决定、
  * basis 用 decision-recorded 各被拒；带 condition-cleared 的 accept 回到同一结果，controller-only 的 Demand
- * 直接进入完成预检。
+ * 直接进入完成预检。1.4.8：这次搁置写明在等使用者回答——status 的下一步归使用者、阻塞项带 waitingOn，问题随
+ * 评审单元带出；不带回答的 accept 被拒（resumption-user-answer-missing），带着使用者原话的 accept 落账。
  */
 async function scenarioBlockedAndResume(context: ScenarioContext): Promise<string> {
   const branch = context.reviewBranch;
@@ -6373,17 +6383,18 @@ async function scenarioBlockedAndResume(context: ScenarioContext): Promise<strin
     "resumption-unexpected",
   );
 
-  const blockedCall = await call(
-    context,
-    IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name,
-    implementationDecisionRequest(
+  const userQuestion = "保留旧的默认值，还是按新需求改掉？";
+  const userAnswer = "保留旧的默认值。";
+  const blockedCall = await call(context, IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name, {
+    ...implementationDecisionRequest(
       context,
       reported,
       "blocked",
       "scenario-branch-blocked",
       await currentStreamRevision(context),
     ),
-  );
+    waitingOn: { party: "user", question: userQuestion },
+  });
   assertNoPrivatePath(context, blockedCall);
   const blocked = blockedCall.structuredContent as DecisionResult;
   equal(blocked.status, "committed");
@@ -6394,10 +6405,29 @@ async function scenarioBlockedAndResume(context: ScenarioContext): Promise<strin
   equal(blocked.target.reworkCount, 1);
   equal(blocked.attached.escalationEventId, null);
   equal(blocked.next.frontier, "implementation-review-blocked");
+  // 没有别的前沿能动，这一个在等使用者：下一步是使用者的；status 说的是同一件事，阻塞项带着 waitingOn。
+  equal(blocked.next.owner, "user");
   const route = await routeFrontiers(context);
   equal(route.kinds[0], "implementation-review-blocked");
+  const parkedStatus = await inspectRoute(context);
+  equal(parkedStatus.route?.disposition, "blocked");
+  equal(parkedStatus.next.owner, "user");
+  equal(parkedStatus.next.suggestedTool, null);
+  deepEqual(
+    parkedStatus.route?.blockers.map((blocker) => [blocker.kind, blocker.waitingOn]),
+    [["external-condition", "user"]],
+  );
+  equal(
+    JSON.stringify(parkedStatus).includes(userQuestion),
+    false,
+    "the question is not in status",
+  );
   const waiting = await inspectReview(context, branch.targetTaskId);
   equal(waiting.reviewUnit.status, "review-blocked");
+  deepEqual(waiting.reviewUnit.currentDecision?.decision.waitingOn, {
+    party: "user",
+    question: userQuestion,
+  });
   equal(
     waiting.reviewUnit.currentDecision?.decision.targetReviewDecisionId,
     blocked.decision.targetReviewDecisionId,
@@ -6441,12 +6471,25 @@ async function scenarioBlockedAndResume(context: ScenarioContext): Promise<strin
     },
     "resumption-basis",
   );
+  await rejectedDecision(
+    "ending a wait for the user needs the user's answer",
+    {
+      ...base,
+      idempotencyKey: "scenario-branch-resumed-without-answer",
+      resumption: {
+        previousDecisionId: blocked.decision.targetReviewDecisionId,
+        basis: { kind: "condition-cleared" },
+        summary: "使用者已经回答，但没有把回答带上。",
+      },
+    },
+    "resumption-user-answer-missing",
+  );
   const acceptedCall = await call(context, IMPLEMENTATION_REVIEW_DECISION_CONTRACT.name, {
     ...base,
     resumption: {
       previousDecisionId: blocked.decision.targetReviewDecisionId,
-      basis: { kind: "condition-cleared" },
-      summary: "外部依赖已恢复，可以继续评审。",
+      basis: { kind: "condition-cleared", userAnswer },
+      summary: "使用者已回答，可以继续评审。",
     },
   });
   assertNoPrivatePath(context, acceptedCall);
@@ -6460,7 +6503,7 @@ async function scenarioBlockedAndResume(context: ScenarioContext): Promise<strin
   const after = await inspectRoute(context);
   equal(after.route?.frontiers[0]?.kind, "demand-completion-preflight");
   branch.delivery = undefined;
-  return `resumption-on-reported=resumption-unexpected; blocked=${blocked.status}/${blocked.target.phase}; route=${route.kinds[0]}; basis=${waiting.reviewUnit.resumptionBasis?.kind}; gates=missing+previous-decision+basis rejected; resumed-accept=${accepted.target.phase}; next=${accepted.next.frontier}`;
+  return `resumption-on-reported=resumption-unexpected; blocked=${blocked.status}/${blocked.target.phase}; waiting-on=${parkedStatus.route?.blockers[0]?.waitingOn}/owner=${parkedStatus.next.owner}; route=${route.kinds[0]}; basis=${waiting.reviewUnit.resumptionBasis?.kind}; gates=missing+previous-decision+basis+user-answer rejected; resumed-accept=${accepted.target.phase}; next=${accepted.next.frontier}`;
 }
 
 // ---- card-04/quick-demand（ADR-0029 决定 9，open-items K9、H13，1.4 第 4 段） ----------------------------

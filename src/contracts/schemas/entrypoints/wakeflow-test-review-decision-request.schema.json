@@ -4,7 +4,7 @@
   "x-wakeflow-runtime-export": "WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA",
   "title": "WakeflowTestReviewDecisionRequestV1",
   "description": "Record one test TargetResult review decision (accept, request-another-attempt with stepIds, blocked, escalate with a classification) against the inspected review unit; the same key and body replays.",
-  "$comment": "escalate{product-defect} carries the remediation mapping and appends the product-defect remediation authorization in the same commit; escalate{needs-decision} carries the user decision request and appends the Demand escalation event. Admissibility follows the failure classifications of the reported steps.",
+  "$comment": "escalate{product-defect} carries the remediation mapping and appends the product-defect remediation authorization in the same commit; escalate{needs-decision} carries the user decision request and appends the Demand escalation event. Admissibility follows the failure classifications of the reported steps. Optional judgment facts since 1.4.8, absent when not written: independentChecks[].stepIds (the contract steps a check settled; not the top-level stepIds, which is the rerun scope) and establishedBy; waitingOn on a blocked decision (kept flat here to stay inside the catalog budget - the decision record requires question with party user and refuses it with party condition, and refuses waitingOn outside blocked); resumption.basis.userAnswer on condition-cleared (required by the slice when the blocked decision waited on the user and this decision ends the wait: accept or request-another-attempt).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -85,6 +85,9 @@
     },
     "escalation": {
       "$ref": "#/$defs/testEscalation"
+    },
+    "waitingOn": {
+      "$ref": "#/$defs/waitingOn"
     }
   },
   "allOf": [
@@ -208,6 +211,19 @@
         },
         "observation": {
           "$ref": "#/$defs/humanText"
+        },
+        "stepIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/stepId"
+          }
+        },
+        "establishedBy": {
+          "enum": ["own-run", "reading"],
+          "description": "own-run: you ran it. reading: you read the step's evidence."
         }
       }
     },
@@ -317,6 +333,13 @@
               "properties": {
                 "kind": {
                   "const": "condition-cleared"
+                },
+                "userAnswer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "pattern": "^(?!\\s)(?![\\s\\S]*\\r)(?![\\s\\S]*[\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f])[\\s\\S]*\\S$",
+                  "description": "The user's own words, only the deciding sentence or two. Required when the blocked decision waited on the user."
                 }
               }
             },
@@ -435,6 +458,19 @@
           }
         }
       ]
+    },
+    "waitingOn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["party"],
+      "properties": {
+        "party": {
+          "enum": ["user", "condition"]
+        },
+        "question": {
+          "$ref": "#/$defs/humanText"
+        }
+      }
     }
   }
 }

@@ -16,7 +16,7 @@ import {
 useDisposableDurability();
 
 /**
- * Public MCP catalog是组合根的横切合同，不承载任何领域成功样例。
+ * 级别 3（公共工具，经 MCP 客户端）。Public MCP catalog是组合根的横切合同，不承载任何领域成功样例。
  *
  * 真实调用、恢复、错误信封与业务状态转换留在各owner测试；本文件只证明目录的结构事实（名字、Schema 身份、
  * 标题、次序）、工具Schema/annotations和Codex/Claude集合一致，避免新增工具时运行全部生命周期纵切。
@@ -171,12 +171,18 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
 // 1.3.0 批 2（open-items K2）：登记请求里每一处宿主观察都可以改给助手落盘的文件引用，绑定握手多带宿主版本，
 // 压缩说明文字之后目录仍增加约 0.8 KB——换来的是 Agent 不再逐字转抄观察（关一个窗口约一万输出 token）。
 // 预算从 104 KiB 提到 105 KiB（约 0.9 KiB 余量），实测 106,597 B。
-const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 105 * 1024;
+// 1.4.8 批 1（2026-11-30）：五个判断事实成为两个评审决定请求里的可选成员——检查上的 anchorIds / stepIds 与
+// establishedBy、waitingOn、续接依据里的 userAnswer、delegatedItems；只有名字装不下规则的三处带说明。
+// 改动前实测 106,494 B（上一行的 106,597 是 1.3.0 时的数），改动后 108,200 B，增加 1,706 B；预算按已接受的
+// 一步从 105 KiB 提到 106 KiB（108,544 B，余量 344 B）。为了守在这一步之内，请求里的 waitingOn 是平的
+// （问题可选，"等使用者必带问题"由记录把关），userAnswer 的字符串规则是内联的（`$ref` 旁边再写 maxLength
+// 过不了严格模式）。再加成员说明或把规则写进请求 Schema，要先谈第二步。
+const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 106 * 1024;
 
 // L22：预算只挡住变大，挡不住变了。公开目录规范 JSON 的确切摘要钉在这里：本意不碰 tools/list 的改动（生成器
 // 给类型加品牌）在这里证明它没碰；本意要改它的改动（描述、Schema）同一批把这个摘要一起改掉，并在门日志里写明。
 const WAKEFLOW_PUBLIC_TOOL_LIST_CANONICAL_DIGEST =
-  "sha256:87314625f68f9b3653f4b266124df1c20c261e0a4afc4f232479a0d5d5f925e8";
+  "sha256:f80a442e2d2241ee2fa4cf1e55e053a6a126b875dcee925f58c1e59c9cb498d3";
 
 test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   const client = await connectWakeflowMcpTestClient(t);
@@ -275,8 +281,8 @@ test("目录的结构事实：名字合规且唯一，请求与结果 Schema 的
 // 摘要）与三种收窄角色列出的工具名单（按列出的次序）。批 R 把登记搬进切片、两个根合成一个服务体，本意不碰
 // tools/list，这些值在开工前量出，证明它没碰。
 const LISTED_TOOLS_CANONICAL_DIGEST_BY_HOST = Object.freeze({
-  codex: "sha256:87314625f68f9b3653f4b266124df1c20c261e0a4afc4f232479a0d5d5f925e8",
-  "claude-code": "sha256:87314625f68f9b3653f4b266124df1c20c261e0a4afc4f232479a0d5d5f925e8",
+  codex: "sha256:f80a442e2d2241ee2fa4cf1e55e053a6a126b875dcee925f58c1e59c9cb498d3",
+  "claude-code": "sha256:f80a442e2d2241ee2fa4cf1e55e053a6a126b875dcee925f58c1e59c9cb498d3",
 });
 const LISTED_TOOL_NAMES_BY_ROLE = Object.freeze({
   design: ["wakeflow_publish_requirement", "wakeflow_inspect_board", "wakeflow_status"],

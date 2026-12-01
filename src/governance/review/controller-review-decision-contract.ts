@@ -13,9 +13,23 @@ import type { TargetResultOutcome } from "../result/target-result-report-contrac
  * escalate 携带给用户的问题、需求引用、证据、备选方案与建议；blocked 或 escalated 之后
  * 的新决定携带 resumption；callbackLanding 与 targetCompletion 由 Wakeflow 从 hook
  * 记录派生后写进决定，Controller 不撰写。
+ *
+ * 1.4.8 的判断事实（检查核的是哪几条、怎么得出的，搁置在等谁，使用者答了什么）都是可选成员，规则只有
+ * 一条：没写就是缺席，解析出的值里没有这个键，从不归一成 `null`。存量决定的摘要、评审单元摘要与快照摘要
+ * 因此一个字节都不变（§13.121 D7 把 `anchorEvidence` 归一成 `null`，挪动过评审单元摘要，这里不重复）。
  */
 
 export type ControllerIndependentCheckOutcome = "passed" | "failed" | "inconclusive";
+
+/**
+ * 一条独立检查是怎么得出的：`own-run` 是 Controller 自己跑了命令，`reported-runs` 是依据报告里点名的
+ * 前后两次运行，`reading` 是读了改动或证据。测试结果的报告没有前后两次运行，所以测试检查只有两个取值。
+ */
+export type ControllerImplementationCheckEstablishedBy = "own-run" | "reported-runs" | "reading";
+export type ControllerTestCheckEstablishedBy = Exclude<
+  ControllerImplementationCheckEstablishedBy,
+  "reported-runs"
+>;
 
 export interface ControllerIndependentReviewCheck {
   readonly checkId: string;
@@ -23,6 +37,26 @@ export interface ControllerIndependentReviewCheck {
   readonly outcome: ControllerIndependentCheckOutcome;
   readonly observation: string;
 }
+
+/** 实现评审的检查：可以点名它核的是任务包里的哪几个验收锚点；不写表示它不属于任何一条。 */
+export interface ControllerImplementationReviewCheck extends ControllerIndependentReviewCheck {
+  readonly anchorIds?: readonly [string, ...string[]];
+  readonly establishedBy?: ControllerImplementationCheckEstablishedBy;
+}
+
+/** 测试评审的检查：测试任务包没有验收锚点，它的单位是合同步骤 `ts-N`。 */
+export interface ControllerTestReviewCheck extends ControllerIndependentReviewCheck {
+  readonly stepIds?: readonly [string, ...string[]];
+  readonly establishedBy?: ControllerTestCheckEstablishedBy;
+}
+
+/**
+ * blocked 决定在等谁：等使用者时带问题的原文，等别的条件（环境、兄弟目标的产出）时只有 `party`。
+ * 不写表示没有记录——读的一方因此分得清"明确不是等使用者"与"没说"。
+ */
+export type ControllerReviewWaitingOn =
+  | Readonly<{ readonly party: "user"; readonly question: string }>
+  | Readonly<{ readonly party: "condition" }>;
 
 /** Decision绑定的精确Review Snapshot与TargetResult并发基线。 */
 export interface ControllerReviewedTargetResult {
@@ -69,7 +103,11 @@ export interface ControllerReviewEscalation {
 }
 
 export type ControllerReviewResumptionBasis =
-  | Readonly<{ readonly kind: "condition-cleared" }>
+  | Readonly<{
+      readonly kind: "condition-cleared";
+      /** 使用者就被搁置的那个问题给出的回答，只摘决定本身的一两句（ADR-0020 决定 4 的补记）。 */
+      readonly userAnswer?: string;
+    }>
   | Readonly<{
       readonly kind: "decision-recorded";
       readonly escalationEventId: WakeflowDurableId<"demand-event">;
@@ -148,12 +186,21 @@ export interface ControllerReviewEscalationWire {
 export interface ControllerReviewResumptionWire {
   readonly previousDecisionId: WakeflowDurableId<"target-review-decision">;
   readonly basis:
-    | { readonly kind: "condition-cleared" }
+    | { readonly kind: "condition-cleared"; readonly userAnswer?: string }
     | {
         readonly kind: "decision-recorded";
         readonly escalationEventId: WakeflowDurableId<"demand-event">;
       };
   readonly summary: string;
+}
+
+/**
+ * 请求与记录带来的 `waitingOn`。请求 Schema 是平的（问题可选），记录 Schema 按 `party` 分两支；"等使用者
+ * 必带问题、等条件不带问题"由 `normalizeControllerReviewWaitingOn` 统一把关，所以两边交进来的是同一种形状。
+ */
+export interface ControllerReviewWaitingOnWire {
+  readonly party: "user" | "condition";
+  readonly question?: string;
 }
 
 export interface ControllerTestReviewRemediationWire {
@@ -171,6 +218,9 @@ export interface ControllerTestReviewEscalationWire {
   readonly remediation?: ControllerTestReviewRemediationWire;
   readonly userDecision?: ControllerReviewEscalationWire;
 }
+
+/** 使用者回答的上限：与升级备选、`chosenOption` 同一个数；整段贴进来的消息放不下。 */
+const USER_ANSWER_MAXIMUM = 1024;
 
 /** 上限按 UTF-16 码元计（`value.length`），不是码点；照原样保留。 */
 function reviewText(value: string, path: string, fail: ReviewTextFail, maximum = 8192): string {
@@ -225,13 +275,46 @@ export function normalizeControllerReviewResumption(
     previousDecisionId: wire.previousDecisionId,
     basis:
       wire.basis.kind === "condition-cleared"
-        ? Object.freeze({ kind: "condition-cleared" as const })
+        ? Object.freeze({
+            kind: "condition-cleared" as const,
+            // 没写就是缺席：不带回答的续接与 1.4.8 之前的记录是同一个值。
+            ...(wire.basis.userAnswer === undefined
+              ? {}
+              : {
+                  userAnswer: reviewText(
+                    wire.basis.userAnswer,
+                    `${path}/basis/userAnswer`,
+                    fail,
+                    USER_ANSWER_MAXIMUM,
+                  ),
+                }),
+          })
         : Object.freeze({
             kind: "decision-recorded" as const,
             escalationEventId: wire.basis.escalationEventId,
           }),
     summary: reviewText(wire.summary, `${path}/summary`, fail),
   });
+}
+
+/**
+ * 把 `waitingOn` 冻结为领域值：等使用者必须带问题，等条件不能带问题。位置指到 `question`，因为要改的
+ * 就是它。
+ */
+export function normalizeControllerReviewWaitingOn(
+  wire: Readonly<ControllerReviewWaitingOnWire>,
+  path: string,
+  fail: ReviewTextFail,
+): Readonly<ControllerReviewWaitingOn> {
+  if (wire.party === "user") {
+    if (wire.question === undefined) fail("text", `${path}/question`);
+    return Object.freeze({
+      party: "user" as const,
+      question: reviewText(wire.question, `${path}/question`, fail),
+    });
+  }
+  if (wire.question !== undefined) fail("text", `${path}/question`);
+  return Object.freeze({ party: "condition" as const });
 }
 
 export function normalizeControllerReviewCallbackLanding(

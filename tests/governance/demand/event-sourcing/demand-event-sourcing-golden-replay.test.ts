@@ -1,9 +1,10 @@
-import { equal } from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdirSync, readdirSync } from "node:fs";
+import { deepEqual, equal, ok } from "node:assert/strict";
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
 import { RootedDirectory } from "../../../../src/foundation/filesystem/rooted-directory.js";
+import { buildDemandResultReviewSnapshotFromHistory } from "../../../../src/governance/demand/demand-result-review-snapshot.js";
 import { DemandEventSourcingRepository } from "../../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { useDisposableDurability } from "../../../support/disposable-durability.js";
 import { disposableRoot } from "../../../support/temp-root.js";
@@ -19,8 +20,17 @@ useDisposableDurability();
  * 测试工作区里一个已归档 Demand 的全部提交文件（原字节，扩展名改为 `.commit` 以免被当成源码检查），
  * 用当前代码从提交 1 完整审计，并钉住提交数、流修订与最终状态摘要。
  *
+ * `snapshotDigest` 一列（1.4.8 批 1 的第 0 步，在改动任何源码之前从 `7d1f378c` 量出）是同一段历史重建出的
+ * 评审快照的摘要。快照把每个已决目标的评审单元摘要、任务包、结果与解析后的全部评审决定都算进去，所以它
+ * 钉住的是"旧决定解析出来的值一个键都没有变"：给决定记录加可选成员的改动，只要把没写的成员归一成 `null`
+ * 或别的占位，这一列就对不上（§13.121 D7 的 `anchorEvidence` 就是这样挪动过评审单元摘要的）。
+ *
  * 这些期望值不随代码改动而更新：审计失败或摘要变了，说明改动破坏了对旧历史的读取，要改的是代码（或
  * 加一个 upcaster），不是这张表。新增语料见同目录的 README。
+ *
+ * 审计出的历史来源另带两项提交文件里本来就有的事实（1.4.8 批 1）：评审决定来源带着它所在提交的写者戳
+ * （盖戳之前的提交为 null），升级与用户回答的来源带着事件的落账时刻。这两项不钉值，直接与语料文件里的
+ * 原始 JSON 对；`sources` 一列只数个数，保证这项核对在每份语料上不是空转。
  */
 
 const CORPUS_ROOT = path.join(
@@ -40,6 +50,21 @@ interface GoldenDemand {
   readonly streamRevision: number;
   readonly lifecycle: string;
   readonly stateDigest: string;
+  /** 从同一段历史重建的评审快照的摘要：旧决定解析出的值与每个评审单元摘要都在里面。 */
+  readonly snapshotDigest: string;
+  /** 审计出的来源个数：评审决定、其中所在提交带写者戳的、升级、用户回答。 */
+  readonly sources: Readonly<{
+    decisions: number;
+    stampedDecisions: number;
+    escalations: number;
+    answers: number;
+  }>;
+}
+
+/** 语料提交文件里与来源核对有关的原始成员。 */
+interface StoredCommitJson {
+  readonly writer?: unknown;
+  readonly events: readonly Readonly<{ eventId: string; recordedAt: string }>[];
 }
 
 const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
@@ -50,6 +75,8 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     streamRevision: 10,
     lifecycle: "cancelled",
     stateDigest: "sha256:ef7026f59e802c20df85979709c42fed2d8218363f2030905a055e0015d174b5",
+    snapshotDigest: "sha256:e9d547ad7188194924a5c6f145672c265f1b15624e13ed2c6c786c60803aa226",
+    sources: { decisions: 1, stampedDecisions: 0, escalations: 1, answers: 1 },
   },
   {
     name: "2026-09-24-rework-accepted",
@@ -58,6 +85,8 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     streamRevision: 14,
     lifecycle: "completed",
     stateDigest: "sha256:1fbfea1af628433f3ccc2a5a400b3ff320f14f94f483a949c4d0db577db9d1a6",
+    snapshotDigest: "sha256:6efaa128a9e52d211181f820d3a7da27038a323a7b79682b880e8c8e02608e05",
+    sources: { decisions: 2, stampedDecisions: 0, escalations: 0, answers: 0 },
   },
   {
     name: "2026-09-25-implementation-and-test",
@@ -66,6 +95,8 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     streamRevision: 24,
     lifecycle: "completed",
     stateDigest: "sha256:ccb4527410506676ecf11869508c86048c889805e0b9463eb09bc2cebf442aee",
+    snapshotDigest: "sha256:2c8f6f6cb774fbf7c406d0c30821fde469849e556305bd1f60fb0bf0941c0aa6",
+    sources: { decisions: 2, stampedDecisions: 0, escalations: 0, answers: 0 },
   },
   {
     name: "2026-10-19-callback-reissued",
@@ -74,6 +105,8 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     streamRevision: 11,
     lifecycle: "completed",
     stateDigest: "sha256:e08279c0b3857c8cbdd3d5d3f9e9f196cb366f86c81942c8c41a65d24d0a561c",
+    snapshotDigest: "sha256:2953de8bcabe26e79f0ea7adbeb735ad68b9127a5cfcabfdbe92e1771b08e957",
+    sources: { decisions: 1, stampedDecisions: 0, escalations: 0, answers: 0 },
   },
   {
     name: "2026-11-02-tmux-1.2.0",
@@ -82,6 +115,8 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     streamRevision: 11,
     lifecycle: "completed",
     stateDigest: "sha256:c5b8fa54fb2f7503c1c5f7b9ba297180ed52065398b0d50b7a202dd848c054be",
+    snapshotDigest: "sha256:a2ff43011e12e495dd1ac2efc433307dcf93f2ba63622ad202615db851a58e03",
+    sources: { decisions: 1, stampedDecisions: 1, escalations: 0, answers: 0 },
   },
 ];
 
@@ -117,5 +152,43 @@ for (const demand of GOLDEN_DEMANDS) {
     equal(audited.aggregate.streamRevision, demand.streamRevision);
     equal(audited.aggregate.state.lifecycle, demand.lifecycle);
     equal(audited.aggregate.stateDigest, demand.stateDigest);
+    const history = await repository.auditTargetResultHistory();
+    equal(
+      buildDemandResultReviewSnapshotFromHistory(history).snapshotDigest,
+      demand.snapshotDigest,
+    );
+    // 来源上的写者戳与落账时刻：与语料文件里的原始 JSON 逐个对上。
+    const stored = new Map(
+      files.flatMap((file) => {
+        const commit: StoredCommitJson = JSON.parse(
+          readFileSync(path.join(CORPUS_ROOT, demand.name, file), "utf8"),
+        );
+        return commit.events.map(
+          (event) =>
+            [
+              event.eventId,
+              { recordedAt: event.recordedAt, writer: commit.writer ?? null },
+            ] as const,
+        );
+      }),
+    );
+    for (const source of history.targetReviewDecisions) {
+      const event = stored.get(source.sourceEvent.eventId);
+      ok(event !== undefined, source.sourceEvent.eventId);
+      deepEqual(source.writer, event.writer);
+    }
+    for (const source of [...history.escalations, ...history.decisionRecords]) {
+      equal(source.recordedAt, stored.get(source.sourceEvent.eventId)?.recordedAt);
+    }
+    deepEqual(
+      {
+        decisions: history.targetReviewDecisions.length,
+        stampedDecisions: history.targetReviewDecisions.filter((source) => source.writer !== null)
+          .length,
+        escalations: history.escalations.length,
+        answers: history.decisionRecords.length,
+      },
+      demand.sources,
+    );
   });
 }

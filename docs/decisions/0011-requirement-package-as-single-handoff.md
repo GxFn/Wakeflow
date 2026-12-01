@@ -90,3 +90,14 @@ D3 与 D4 各有一处补充。1.4.6 上第一条真实的跨仓库 Demand 两�
 - GitHub Spec Kit. https://github.com/github/spec-kit
 - Kiro Specs. https://kiro.dev/docs/specs/
 - Anthropic, Building effective agents. https://www.anthropic.com/engineering/building-effective-agents
+
+## 2026-11-30 补记：可选的一节"默认与假设"，以及评审决定上的 `delegatedItems`（1.4.8 批 1）
+
+D3 与 D4 再各有一处补充，上一条补记（"可由 Controller 直接决定的事项"）里"按它做的决定怎么留下"一段由字段取代。依据是 [1.4.8 设计](../reviews/2026-11-30-1.4.8-design.md) 第 3 节与使用者 2026-11-30 的裁决。
+
+- **多一个识别的章节，不进任何必需表。** 锚点 `defaults-and-assumptions`，标题"默认与假设"或 "Defaults and assumptions"，另认"默认和假设"与 "Assumptions and defaults"。它写的是 Design 替使用者定下、而使用者没有明说的事，逐条写，每条带另一个选择或核实的办法；依某条长期约定定的，注明出处。四种 demandType 的必需章节表都不含它，没带不阻塞。
+- **带了就进确认点 1 的摘要，没带也看得见。** 条目按顶层列表的次序显示成 `da-1`、`da-2`……，与 `ac-N`、`cd-N` 同一套解析；没有写成列表的正文原样显示。`da-N` 没有任何记录引用，编号只是让使用者在确认时说得出哪一条不对。两份文档都没有这一节时，发布预览的摘要里由 Wakeflow 自己补一行"未列出默认与假设。"（英文工作区是 "None listed."），排在 requirement 文档的章节之后：这一行不是 Design 写的，所以拿着旧技能文字的 Design 会话也印得出来，Design 把这一节写在认不出的标题下面时使用者在确认之前就看见"未列出"。它只在交给使用者的那份摘要里，记录的 `sections` 来自文档、从不含它。快速 Demand 不印这一行：它的两份文档是按固定章节生成的，预览给的是它自己的摘要。
+- **合同上动了什么。** 请求 Schema、工具描述与 `tools/list` 的字节不因这一节而变。预览结果里摘要章节的上限从 22 到 24（两份文档乘以十二个摘要锚点）；补的那一行站在缺席的那一节本该在的位置，不多占条数。计划摘要不覆盖预览的摘要，所以补不补这一行都不改变 `planDigest` 与 `requirementId`。
+- **按交出去的一项做的决定留在字段里。** 实现评审决定多一个可选成员 `delegatedItems`（`cd-N` 的列表，至多 16 项，不重复）。记录时核对：每一项都必须是 Demand 的源需求里那一节的条目（从账本里已核对摘要的需求正文读出，标题的认法与发布时切章相同，所以就是确认摘要里列出的那一份），不认识的以 `precondition-failed` / `delegated-items` 拒绝，`details.blocker` 是 `delegated-items:unknown-item:<cd-N>`；需求没有那一节时每一项都不认识。请求没带这个成员时什么都不读。上一条补记里"理由的第一句点名条目"的文字约定随 1.4.8 批 4 的技能文字一并改掉：条目写进字段，理由写的是把它用在了哪些事实上，没解决的照旧进残余风险。
+- **没有做的，与两个边界。** 仍然没有任何检查核对一个决定是否落在条目的字面之内，那是 Controller 的判断。`delegatedItems` 只认源需求的条目：并入的 supplement 包各自从 `cd-1` 编号，而请求 Schema 里凡是带 UUID 的模式都必须恰好是 `<前缀>_<uuid>`，一个字符串里放不下"哪个包的哪一条"；依 supplement 包里的一项做的决定照 1.4.7 的写法留在理由里（open-items K27），以后的加法形式是字符串旁边再收一个 `{recordDigest, itemId}` 对象。测试评审决定没有这个成员：测试的接受不能接受一步没通过的结果，那里没有读它的人。核对读的是今天的标题别名表，证明不了发布这个包的那一版制品在摘要里显示过这一节（1.4.7 之前在 "Controller decisions" 标题下发布的包，记录里的锚点相同；没有发现这样的包）。
+- **不支持降级。** 带 `delegatedItems`（以及同一批的 `waitingOn`、`userAnswer`、检查上的 `anchorIds` / `stepIds` / `establishedBy`）的决定记录，1.4.7 及更早的制品读不了：记录 Schema 是封闭的。与 ADR-0027 的可选键、上一条补记的 `supplements` 同一处理；verify 的 `artifact-older-than-stream` 门已经点名这种情形。没写这些成员的决定，摘要、评审单元摘要与快照摘要都与此前逐字节相同（五份 golden 语料的快照摘要在改动之前钉住，改动之后不变）。

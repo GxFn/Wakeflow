@@ -95,6 +95,9 @@ import {
  *
  * 命令依赖演进中的状态（评审决定绑定状态摘要，完成绑定流的尾部），所以历程是一个过程：调用方给出"应用一条
  * 命令、返回新聚合"的函数，纯管线与落盘管线各给一个，走的是同一批命令。
+ *
+ * 第三段历程（`judgment-facts`，1.4.8 批 1）是新加的：评审决定带着 1.4.8 的可选成员。它排在最后、自成一段，
+ * 前两段历程的命令与字节一个都不动。
  */
 
 export type ApplyPinCommand = (
@@ -590,7 +593,7 @@ function reviewedOf(
 function implementationDecision(
   aggregate: Readonly<DemandEventSourcingAggregate>,
   result: Readonly<TargetResult>,
-  decision: "accept" | "rework" | "escalate",
+  decision: "accept" | "rework" | "blocked" | "escalate",
   minute: number,
   overrides: Partial<CreateControllerImplementationReviewDecisionInput> = {},
 ) {
@@ -624,7 +627,7 @@ function implementationDecision(
         },
       ],
       rationale: `Controller完成独立检查并决定${decision}。`,
-      blockingReasons: [],
+      blockingReasons: decision === "blocked" ? ["缺少继续判断所需的外部事实。"] : [],
       residualRisks: [],
       escalation: null,
       resumption: null,
@@ -1330,10 +1333,111 @@ async function runResearchJourney(apply: ApplyPinCommand): Promise<void> {
   });
 }
 
+/**
+ * 1.4.8 的判断事实成员：一个实现目标的结果被搁置三次再接受，每一步的决定带着不同的成员——检查点名的
+ * 锚点与得出的办法、等条件的搁置；不带回答的再搁置、等使用者的问题；带回答的接受与所依的条目。可选成员
+ * 在与不在的情形因此各有一步（不在的情形是前两段历程里的每一份决定）。
+ */
+async function runJudgmentFactsJourney(apply: ApplyPinCommand): Promise<void> {
+  const authority = authorityFor("controller-only");
+  const authorityDigest = computeDemandAuthorityDigest(authority);
+  let aggregate = await apply("publish", {
+    commandType: "publication.publish-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 0x301),
+    recordedAt: at(0),
+    identityDigest: IDENTITY_DIGEST,
+    authorityDigest,
+  });
+  const implementation = implementationPackage(0x14, authorityDigest);
+  aggregate = await apply("plan-implementation", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x302),
+    taskPackage: implementation,
+  });
+  const claim = claimFor(implementation, 0x25, 0x36, 1, 11);
+  const envelope = implementationEnvelope(implementation, claim, aggregate.streamRevision, 12);
+  aggregate = await apply("prepare-implementation", {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x303),
+    envelope,
+    taskPackage: implementation,
+  });
+  const outcome = outcomeFor(envelope, claim, 13);
+  aggregate = await apply("outcome-accepted", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x304),
+    outcome,
+  });
+  const result = implementationResult(implementation, envelope, outcome, 14);
+  aggregate = await apply("record-result", {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result,
+    callback: callbackFor(result, 14),
+    evidenceResolution: [],
+  });
+
+  const check = (
+    outcomeOfCheck: "passed" | "inconclusive",
+    establishedBy: "own-run" | "reported-runs" | "reading",
+  ) => ({
+    checkId: "controller-anchor-check",
+    method: "核对报告里点名的前后两次运行，再自己跑一遍聚焦测试。",
+    outcome: outcomeOfCheck,
+    observation: "该锚点的输出与任务合同一致。",
+    anchorIds: ["anchor-1"] as const,
+    establishedBy,
+  });
+  // 检查点名锚点与得出的办法；搁置等的是别的条件。
+  const waitingOnCondition = implementationDecision(aggregate, result, "blocked", 15, {
+    independentChecks: [check("inconclusive", "reported-runs")],
+    waitingOn: { party: "condition" },
+  });
+  aggregate = await apply("decide-with-check-anchors", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: waitingOnCondition,
+  });
+  // 再搁置一次（续接不带回答），这次等使用者回答。
+  const waitingOnUser = implementationDecision(aggregate, result, "blocked", 16, {
+    resumption: {
+      previousDecisionId: waitingOnCondition.targetReviewDecisionId,
+      basis: { kind: "condition-cleared" },
+      summary: "外部条件已满足，剩下一个要使用者决定的问题。",
+    },
+    waitingOn: { party: "user", question: "保留旧的默认值，还是按新需求改掉？" },
+  });
+  aggregate = await apply("decide-blocked-waiting-on-user", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: waitingOnUser,
+  });
+  // 带着使用者的回答接受，并写明依的是需求里交出去的哪一条。
+  await apply("decide-accept-with-user-answer", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: implementationDecision(aggregate, result, "accept", 17, {
+      independentChecks: [check("passed", "own-run")],
+      resumption: {
+        previousDecisionId: waitingOnUser.targetReviewDecisionId,
+        basis: { kind: "condition-cleared", userAnswer: "保留旧的默认值。" },
+        summary: "使用者已回答搁置的问题。",
+      },
+      delegatedItems: ["cd-1"],
+    }),
+  });
+}
+
 export const DEMAND_EVENT_SOURCING_PIN_JOURNEYS: readonly DemandEventSourcingPinJourney[] =
   Object.freeze([
     Object.freeze({ name: "real-environment", run: runRealEnvironmentJourney }),
     Object.freeze({ name: "research", run: runResearchJourney }),
+    Object.freeze({ name: "judgment-facts", run: runJudgmentFactsJourney }),
   ]);
 
 /**

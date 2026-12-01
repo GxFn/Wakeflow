@@ -6,6 +6,7 @@ import type { TestReviewDecisionRequest } from "../../../src/capabilities/result
 import { TEST_REVIEW_DECISION_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import { isWakeflowError } from "../../../src/kernel/error.js";
 import { withFixtureDemandRoot } from "../../governance/delivery/delivery-workspace.fixture.js";
 import {
   cleanupTestDeliveryWorkspaceFixture,
@@ -40,7 +41,8 @@ useDisposableDurability();
  * result-review 切片效果（§13.87 D1–D8）之测试评审决定，2 级（能力）测试：全部通过只允许 accept 与
  * escalate，needs-decision 升级附带 Demand 升级事件，用户回答后带 resumption 的 accept 进入
  * test-accepted；flaky 失败步骤只允许重跑，重跑只带失败子集并沿用上一轮通过基线；product-defect 失败
- * 步骤只允许 escalate，并在同一提交追加修复授权把实现目标送回返工。拆自 service.test.ts（测试门清理
+ * 步骤只允许 escalate，并在同一提交追加修复授权把实现目标送回返工；1.4.8 的判断事实成员——检查点名的步骤
+ * 要在合同里，环境失败的结果搁置着等使用者时结束等待的重跑必须带回答。拆自 service.test.ts（测试门清理
  * D4，open-items D9），与 service-import-and-callback、service-implementation-review-and-inspection
  * 共用 service.fixture.ts。
  */
@@ -181,6 +183,19 @@ test("测试评审：全部通过只允许 accept 与 escalate；needs-decision 
   }
 });
 
+/** 以阻塞项拒绝：原因是第一个阻塞码，位置是请求里的那个成员，`details.blocker` 是完整的阻塞项。 */
+function blockedBy(reason: string, fieldPath: string, blocker: string) {
+  return (error: unknown) => {
+    if (!isWakeflowError(error)) return false;
+    equal(
+      `${error.code}/${error.reason}/${error.path}`,
+      `precondition-failed/${reason}/${fieldPath}`,
+    );
+    equal(error.toPublicDetails().details?.blocker, blocker);
+    return true;
+  };
+}
+
 function contractSteps(fixture: Readonly<TestDeliveryWorkspaceFixture>): readonly [string, string] {
   const [first, second] = fixture.testStepIds;
   if (first === undefined || second === undefined) throw new Error("Expected two contract steps.");
@@ -316,6 +331,128 @@ test("flaky 失败步骤只允许 request-another-attempt 与 escalate；重跑�
     equal(accepted.status, "committed");
     equal(accepted.target.phase, "test-accepted");
     equal(accepted.target.attemptCount, 2);
+  } finally {
+    await cleanupTestDeliveryWorkspaceFixture(fixture);
+  }
+});
+
+test("1.4.8：环境失败的测试结果搁置着等使用者——检查点名的步骤要在合同里，问题随评审单元带出，结束等待的重跑必须带回答", async () => {
+  const fixture = await createTestDeliveryWorkspaceFixture({ maxAttempts: 2 });
+  try {
+    const [first, second] = contractSteps(fixture);
+    const delivered = await deliverFixtureTestTarget(fixture);
+    const imported = await importFixtureTestResult(fixture, delivered, {
+      steps: [
+        passingStep(first, fixture.evidence),
+        failingStep(second, fixture.evidence, "environment", "blocked"),
+      ],
+      outcome: "blocked",
+    });
+    await landFixtureTargetCompletion(fixture, fixture.testRoute, TEST_TARGET_STOPPED_AT);
+    const inspection = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {
+      clock: () => TEST_REVIEW_INSPECTED_AT,
+    });
+    deepEqual(plain(inspection.reviewUnit.allowedDecisions), ["blocked", "escalate"]);
+    const QUESTION = "测试环境的访问由谁恢复，预计什么时候？";
+    const check = {
+      checkId: "controller-environment-check",
+      method: "读第二步的证据，对照环境的访问边界。",
+      outcome: "inconclusive" as const,
+      observation: "环境拒绝访问，与产品行为无关。",
+    };
+    const parkedJudgment: TestJudgmentWire & Pick<TestReviewDecisionRequest, "blockingReasons"> = {
+      decision: "blocked",
+      assessment: { conclusion: "inconclusive", evidenceSufficiency: "insufficient" },
+      independentChecks: [{ ...check, stepIds: [second], establishedBy: "reading" }],
+      blockingReasons: ["测试环境当前不可访问。"],
+    };
+    const revision = imported.event.streamRevision;
+
+    // 检查点名的步骤不在这份合同里：拒绝，什么都没记。
+    await rejects(
+      testDecision(
+        {
+          ...fixtureTestDecisionRequest(
+            fixture,
+            inspection,
+            revision,
+            "fixture-test-park-stranger",
+          ),
+          ...parkedJudgment,
+          independentChecks: [{ ...check, stepIds: [second, "ts-9"] }],
+        },
+        "d0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0",
+      ),
+      blockedBy("check-steps", "$request.decision", "check-steps:unknown-step:ts-9"),
+    );
+
+    // 搁置，等使用者回答：下一步是使用者的。
+    const parked = await testDecision(
+      {
+        ...fixtureTestDecisionRequest(fixture, inspection, revision, "fixture-test-park-user"),
+        ...parkedJudgment,
+        waitingOn: { party: "user", question: QUESTION },
+      },
+      "d1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1",
+    );
+    equal(parked.target.phase, "test-review-blocked");
+    equal(parked.next.frontier, "test-review-blocked");
+    equal(parked.next.owner, "user");
+    equal(parked.next.suggestedTool, null);
+
+    const waiting = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {
+      clock: () => at("12:38:00"),
+    });
+    equal(waiting.reviewUnit.status, "review-blocked");
+    deepEqual(plain(waiting.reviewUnit.currentDecision?.decision.waitingOn), {
+      party: "user",
+      question: QUESTION,
+    });
+    deepEqual(plain(waiting.reviewUnit.currentDecision?.decision.independentChecks), [
+      { ...check, stepIds: [second], establishedBy: "reading" },
+    ]);
+    // 条件解除之后环境失败的步骤可以按同一份合同重跑（§13.135）；重跑结束这次等待，所以要带回答。
+    const rerun = {
+      ...fixtureTestDecisionRequest(
+        fixture,
+        waiting,
+        parked.event.streamRevision,
+        "fixture-test-park-rerun",
+      ),
+      decision: "request-another-attempt" as const,
+      assessment: {
+        conclusion: "inconclusive" as const,
+        evidenceSufficiency: "insufficient" as const,
+      },
+      independentChecks: [check] as [typeof check],
+      stepIds: [second] as [string],
+    };
+    const resumption = {
+      previousDecisionId: parked.decision.targetReviewDecisionId,
+      basis: { kind: "condition-cleared" as const },
+      summary: "使用者已回答，环境已恢复访问。",
+    };
+    await rejects(
+      testDecision({ ...rerun, resumption }, "d2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2"),
+      blockedBy(
+        "resumption-user-answer-missing",
+        "$request.resumption",
+        "resumption-user-answer-missing",
+      ),
+    );
+    const resumed = await testDecision(
+      {
+        ...rerun,
+        resumption: {
+          ...resumption,
+          basis: { kind: "condition-cleared", userAnswer: "我来恢复，现在已经可以访问。" },
+        },
+      },
+      "d3d3d3d3-d3d3-4d3d-8d3d-d3d3d3d3d3d3",
+    );
+    equal(resumed.status, "committed");
+    equal(resumed.target.phase, "test-another-attempt-requested");
+    equal(resumed.next.owner, "controller");
   } finally {
     await cleanupTestDeliveryWorkspaceFixture(fixture);
   }

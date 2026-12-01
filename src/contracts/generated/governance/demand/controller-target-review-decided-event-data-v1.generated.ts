@@ -8,7 +8,7 @@ import type { PrefixedUuidV4 as WakeflowBrandPrefixedUuidV4 } from "../../../../
 import type { RuntimeJsonSchema } from "../../../../foundation/schema/runtime-json-schema.js";
 
 /**
- * Controller基于精确Result Review Snapshot作出的单implementation Target审查决定：accept、rework、blocked 或 escalate（ADR-0012 D5）。
+ * Controller基于精确Result Review Snapshot作出的单implementation Target审查决定：accept、rework、blocked 或 escalate（ADR-0012 D5）；1.4.8 起可带五个可选的判断事实成员。
  */
 export type WakeflowControllerImplementationReviewDecision = ({
 anchorEvidence?: (null | [AnchorEvidence, ...(AnchorEvidence)[]])
@@ -43,6 +43,17 @@ recordId: string
 event: ("stop" | "turn-complete")
 observedAt: WakeflowUtcInstantText
 })
+waitingOn?: ({
+party: "user"
+question: string
+} | {
+party: "condition"
+})
+/**
+ * @minItems 1
+ * @maxItems 16
+ */
+delegatedItems?: [string]|[string, string]|[string, string, string]|[string, string, string, string]|[string, string, string, string, string]|[string, string, string, string, string, string]|[string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]
 })
 /**
  * Wakeflow portable records 使用的完整 lowercase SHA-256 digest 文本；算法前缀和 256-bit hexadecimal payload 都属于词法合同。
@@ -57,7 +68,7 @@ export type WakeflowUtcInstantText = string
  */
 export type TextList = string[]
 /**
- * Controller基于精确Result Review Snapshot作出的单test Target审查决定：accept、request-another-attempt（附 stepIds）、blocked 或 escalate（附分类；product-defect 走授权返工，needs-decision 走用户决策）。
+ * Controller基于精确Result Review Snapshot作出的单test Target审查决定：accept、request-another-attempt（附 stepIds）、blocked 或 escalate（附分类；product-defect 走授权返工，needs-decision 走用户决策）；1.4.8 起可带四个可选的判断事实成员。
  */
 export type WakeflowControllerTestReviewDecision = ({
 kind: "WakeflowControllerTestReviewDecision"
@@ -92,6 +103,12 @@ targetCompletion: (null | {
 recordId: string
 event: ("stop" | "turn-complete")
 observedAt: WakeflowUtcInstantText
+})
+waitingOn?: ({
+party: "user"
+question: string
+} | {
+party: "condition"
 })
 })
 /**
@@ -139,6 +156,12 @@ checkId: string
 method: string
 outcome: ("passed" | "failed" | "inconclusive")
 observation: string
+/**
+ * @minItems 1
+ * @maxItems 32
+ */
+anchorIds?: [string, ...(string)[]]
+establishedBy?: ("own-run" | "reported-runs" | "reading")
 }
 export interface Escalation {
 issue: string
@@ -1143,6 +1166,7 @@ export interface Resumption {
 previousDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 basis: ({
 kind: "condition-cleared"
+userAnswer?: string
 } | {
 kind: "decision-recorded"
 escalationEventId: WakeflowBrandPrefixedUuidV4<"demand-event">
@@ -1173,6 +1197,12 @@ checkId: string
 method: string
 outcome: ("passed" | "failed" | "inconclusive")
 observation: string
+/**
+ * @minItems 1
+ * @maxItems 20
+ */
+stepIds?: [string]|[string, string]|[string, string, string]|[string, string, string, string]|[string, string, string, string, string]|[string, string, string, string, string, string]|[string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+establishedBy?: ("own-run" | "reading")
 }
 export interface Remediation {
 /**
@@ -2201,6 +2231,7 @@ export interface Resumption1 {
 previousDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 basis: ({
 kind: "condition-cleared"
+userAnswer?: string
 } | {
 kind: "decision-recorded"
 escalationEventId: WakeflowBrandPrefixedUuidV4<"demand-event">

@@ -124,6 +124,11 @@ test("预览零写并给出生成的需求包；工作区正忙、仓库不在�
     ok(preview.summary.requirement.includes("\n\\# 这一行不是标题\n"));
     ok(preview.summary.requirement.includes("- AC-2 别的文件没有改动"));
     ok(preview.summary.landing.includes("controller-only"));
+    // 1.4.8：生成的包没有“默认与假设”一节，快速 Demand 的预览也不印需求发布预览里“未列出”的那一行——
+    // 一句话的需求没有 Design 替使用者定下的事可列。
+    for (const marker of ["defaults-and-assumptions", "None listed.", "默认与假设"]) {
+      equal(JSON.stringify(preview).includes(marker), false, marker);
+    }
     // 1.4 第 6 段现场：生成的文字要明说“提交”。只写在 commitExpectation 里时，目标窗口的 auto 模式把
     // git commit 当成没人要求的动作拒绝了；完成定义、完成预期与投递文本各说一次。
     ok(

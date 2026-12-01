@@ -4,7 +4,7 @@
   "x-wakeflow-runtime-export": "WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA",
   "title": "WakeflowImplementationReviewDecisionRequestV1",
   "description": "Single-call Controller command recording one implementation TargetResult review decision (accept, rework, blocked, escalate) against the inspected review unit; the same idempotency key and body replays the first result.",
-  "$comment": "The caller supplies the inspected identity, the judgment, an escalation when deciding escalate, and a resumption when deciding again on a blocked or escalated result. Wakeflow derives the target task, Controller window, callback landing, target completion evidence, decision/event/commit identity, and decision time.",
+  "$comment": "The caller supplies the inspected identity, the judgment, an escalation when deciding escalate, and a resumption when deciding again on a blocked or escalated result. Wakeflow derives the target task, Controller window, callback landing, target completion evidence, decision/event/commit identity, and decision time. Optional judgment facts since 1.4.8, absent when not written: independentChecks[].anchorIds (the task package's acceptance anchors a check settled) and establishedBy; waitingOn on a blocked decision (kept flat here to stay inside the catalog budget - the decision record requires question with party user and refuses it with party condition, and refuses waitingOn outside blocked); resumption.basis.userAnswer on condition-cleared (required by the slice when the blocked decision waited on the user and this decision ends the wait: accept or rework); delegatedItems (cd-N items of the Demand's source requirement).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -101,6 +101,19 @@
     "thenComplete": {
       "const": true,
       "description": "Only with decision accept, and not with thenPlan: once the accept is recorded, complete and archive the Demand in the same call when its completion preview has no blocker. Blocked or refused, the accept still stands and the result's thenComplete says why."
+    },
+    "waitingOn": {
+      "$ref": "#/$defs/waitingOn"
+    },
+    "delegatedItems": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^cd-[1-9][0-9]{0,2}$"
+      }
     }
   },
   "allOf": [
@@ -209,6 +222,19 @@
         },
         "observation": {
           "$ref": "#/$defs/humanText"
+        },
+        "anchorIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/token"
+          }
+        },
+        "establishedBy": {
+          "enum": ["own-run", "reported-runs", "reading"],
+          "description": "own-run: you ran it. reported-runs: the report's named baseline and after runs. reading: you read the change or evidence."
         }
       }
     },
@@ -314,6 +340,13 @@
               "properties": {
                 "kind": {
                   "const": "condition-cleared"
+                },
+                "userAnswer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "pattern": "^(?!\\s)(?![\\s\\S]*\\r)(?![\\s\\S]*[\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f])[\\s\\S]*\\S$",
+                  "description": "The user's own words, only the deciding sentence or two. Required when the blocked decision waited on the user."
                 }
               }
             },
@@ -347,6 +380,19 @@
         },
         "implementationQuality": {
           "enum": ["satisfactory", "defective", "unverified"]
+        }
+      }
+    },
+    "waitingOn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["party"],
+      "properties": {
+        "party": {
+          "enum": ["user", "condition"]
+        },
+        "question": {
+          "$ref": "#/$defs/humanText"
         }
       }
     }

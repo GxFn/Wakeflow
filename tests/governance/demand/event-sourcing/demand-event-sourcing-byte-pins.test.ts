@@ -86,7 +86,8 @@ useDisposableDurability();
  *
  * 两条管线走同一批命令（`demand-event-sourcing-byte-pins.fixture.ts`）：纯管线（决策、预备提交、渲染）与落盘
  * 管线（命令处理程序在一次性根上追加，再从磁盘读回提交文件与快照文件）。期望值在
- * `demand-event-sourcing-byte-pins.expected.fixture.ts`，取自 `a252dc03`（批 7 之前）的代码。
+ * `demand-event-sourcing-byte-pins.expected.fixture.ts`，取自 `a252dc03`（批 7 之前）的代码；第三段历程
+ * `judgment-facts`（评审决定带着 1.4.8 的可选成员）是 1.4.8 批 1 新加的，只增不改。
  *
  * 这些期望值不随代码改动而更新：对不上说明改动改了持久化的字节或命令摘要，要改的是代码。确实要改持久化形状
  * 的改动（新事件版本、新成员）是另一回事，那时连同理由一起改这张表。
@@ -494,6 +495,11 @@ test("钉子覆盖全部事件类型与全部命令类型，可选成员在与�
     // 完成的两种测试模式。
     "real-environment/complete-real-environment",
     "research/complete-not-applicable",
+    // 评审决定的 1.4.8 可选成员在的情形（不在的情形是前两段历程里的每一份决定）：检查点名锚点与得出的
+    // 办法、等条件的搁置；不带回答的续接、等使用者的问题；带回答的续接与决定所依的条目。
+    "judgment-facts/decide-with-check-anchors",
+    "judgment-facts/decide-blocked-waiting-on-user",
+    "judgment-facts/decide-accept-with-user-answer",
   ]) {
     ok(Object.hasOwn(DEMAND_EVENT_SOURCING_BYTE_PINS, key), key);
   }

@@ -9,13 +9,15 @@ import {
   deriveSupplementBlockers,
   type PackageDocumentText,
   privacyBlockers,
+  summaryWithDefaultsAndAssumptions,
 } from "../../../src/capabilities/requirement/decide.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();
 
 /**
- * 2 级（能力）：requirement 切片的决定——章节切分与确认摘要、发布阻塞、标识派生、supplement 与父需求、
+ * 2 级（能力）：requirement 切片的决定——章节切分与确认摘要（含两个可选章节：交给 Controller 直接决定的
+ * 事项，与 1.4.8 的默认与假设及它缺席时 Wakeflow 补的那一行）、发布阻塞、标识派生、supplement 与父需求、
  * 看板投影。全部是读好的文本上的纯函数，不建工作区；归 2 级是因为它在能力目录里并沿用这个目录的
  * 一次性耐久约定。
  */
@@ -168,6 +170,143 @@ test("可由 Controller 直接决定的事项是可选的一节：四种标题�
     ),
     ["requirement.md#reproduction", "requirement.md#scope", "landing.md#fix-plan"],
   );
+});
+
+test("默认与假设是可选的一节：四种标题都认成 defaults-and-assumptions，进确认摘要并按 da-N 展示；不在任何必需表里（1.4.8）", () => {
+  const withSection = (heading: string, body: string, demandType: "requirement" | "bug") =>
+    analyzePackageDocuments(demandType, "示例需求", [
+      document(
+        "requirement",
+        "requirement.md",
+        `${FIXTURE_REQUIREMENT_MARKDOWN}\n## ${heading}\n\n${body}\n`,
+      ),
+      LANDING,
+    ]);
+  for (const heading of [
+    "默认与假设",
+    "默认和假设",
+    "Defaults and assumptions",
+    "Assumptions  and  Defaults",
+  ]) {
+    const analysis = withSection(
+      heading,
+      "- 沿用旧的默认超时；另一个选择是改成可配置。\n- 假设只有一个调用方；核实办法是搜一遍引用。",
+      "requirement",
+    );
+    deepEqual(analysis.missing, [], heading);
+    deepEqual(analysis.blockers, [], heading);
+    equal(analysis.sections.at(5)?.anchor, "defaults-and-assumptions", heading);
+    equal(analysis.sections.at(5)?.heading, heading, heading);
+    deepEqual(
+      analysis.summary.map((section) => section.anchor),
+      [
+        "goal",
+        "completion-definition",
+        "non-goals",
+        "acceptance-criteria",
+        "defaults-and-assumptions",
+        "testing-decision",
+      ],
+      heading,
+    );
+    equal(
+      analysis.summary.find((section) => section.anchor === "defaults-and-assumptions")?.text,
+      "da-1: 沿用旧的默认超时；另一个选择是改成可配置。\nda-2: 假设只有一个调用方；核实办法是搜一遍引用。",
+      heading,
+    );
+  }
+  // 没有写成列表的正文原样进摘要。
+  equal(
+    withSection("Defaults and assumptions", "Nothing was assumed.", "requirement").summary.find(
+      (section) => section.anchor === "defaults-and-assumptions",
+    )?.text,
+    "Nothing was assumed.",
+  );
+  for (const required of Object.values(REQUIRED_REQUIREMENT_SECTIONS)) {
+    equal(
+      [...required.requirement, ...required.landing].includes("defaults-and-assumptions"),
+      false,
+    );
+  }
+  deepEqual(
+    withSection("Defaults and assumptions", "- x", "bug").missing.map(
+      (entry) => `${entry.path}#${entry.anchor}`,
+    ),
+    ["requirement.md#reproduction", "requirement.md#scope", "landing.md#fix-plan"],
+  );
+});
+
+test("确认摘要里默认与假设缺席时由 Wakeflow 补一行未列出：两种语言，站在 requirement 文档的章节之后；任何一份文档写了就不补（1.4.8）", () => {
+  const REQUIREMENT_PATH = parsePortableResourcePath("requirement.md");
+  const absent = analyzePackageDocuments("requirement", "示例需求", [REQUIREMENT, LANDING]);
+  const english = summaryWithDefaultsAndAssumptions(absent.summary, REQUIREMENT_PATH, "en");
+  deepEqual(
+    english.map((section) => `${section.path}#${section.anchor}`),
+    [
+      "requirement.md#goal",
+      "requirement.md#completion-definition",
+      "requirement.md#non-goals",
+      "requirement.md#acceptance-criteria",
+      "requirement.md#defaults-and-assumptions",
+      "landing.md#testing-decision",
+    ],
+  );
+  deepEqual(english[4], {
+    path: "requirement.md",
+    anchor: "defaults-and-assumptions",
+    heading: "Defaults and assumptions",
+    text: "None listed.",
+  });
+  deepEqual(summaryWithDefaultsAndAssumptions(absent.summary, REQUIREMENT_PATH, "zh-Hans")[4], {
+    path: "requirement.md",
+    anchor: "defaults-and-assumptions",
+    heading: "默认与假设",
+    text: "未列出默认与假设。",
+  });
+  // 分析结果自己不变：记录的章节与摘要来自文档，这一行只在交给使用者的那份摘要里。
+  equal(absent.summary.length, 5);
+  equal(
+    absent.sections.some((section) => section.anchor === "defaults-and-assumptions"),
+    false,
+  );
+  equal(Object.isFrozen(english), true);
+  equal(Object.isFrozen(english[4]), true);
+
+  // 写了这一节：原样返回，哪怕它只在 landing 里。
+  const inRequirement = analyzePackageDocuments("requirement", "示例需求", [
+    document(
+      "requirement",
+      "requirement.md",
+      `${FIXTURE_REQUIREMENT_MARKDOWN}\n## 默认与假设\n\n- 沿用旧的默认超时。\n`,
+    ),
+    LANDING,
+  ]);
+  equal(
+    summaryWithDefaultsAndAssumptions(inRequirement.summary, REQUIREMENT_PATH, "en"),
+    inRequirement.summary,
+  );
+  const inLanding = analyzePackageDocuments("requirement", "示例需求", [
+    REQUIREMENT,
+    document(
+      "landing",
+      "landing.md",
+      `${FIXTURE_LANDING_MARKDOWN}\n## Defaults and assumptions\n\n- One caller only.\n`,
+    ),
+  ]);
+  equal(
+    summaryWithDefaultsAndAssumptions(inLanding.summary, REQUIREMENT_PATH, "zh-Hans"),
+    inLanding.summary,
+  );
+  // requirement 文档一节都没进摘要时这一行排在最前面；什么都没有时就是这一行。
+  deepEqual(
+    summaryWithDefaultsAndAssumptions(
+      absent.summary.filter((section) => section.path !== "requirement.md"),
+      REQUIREMENT_PATH,
+      "en",
+    ).map((section) => `${section.path}#${section.anchor}`),
+    ["requirement.md#defaults-and-assumptions", "landing.md#testing-decision"],
+  );
+  equal(summaryWithDefaultsAndAssumptions([], REQUIREMENT_PATH, "en").length, 1);
 });
 
 test("发布阻塞：缺确认、测试决策与类型不符、supersedes 未知、隐私命中", () => {

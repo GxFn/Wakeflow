@@ -3,6 +3,10 @@
  * 在批 7 之前的代码（`a252dc03`）上经今天的路径写出的东西。每一步一条提交：命令类型与 `commandDigest`，各事件的
  * 持久化封装的字节摘要与 `resultingStateDigest`，提交记录、内存状态与快照文档的字节摘要。
  *
+ * 第三段历程 `judgment-facts` 是 1.4.8 批 1 新加的：评审决定带着那一批的可选成员（检查上的 `anchorIds` 与
+ * `establishedBy`、`waitingOn`、续接依据里的 `userAnswer`、`delegatedItems`），它的值取自加入这些成员的那
+ * 一批代码。前两段历程的每一项都没有动——那就是"不带这些成员的决定写出的字节不变"的证明。
+ *
  * 这张表不随代码改动而更新（见同名测试的文件头）。
  */
 
@@ -656,6 +660,126 @@ export const DEMAND_EVENT_SOURCING_BYTE_PINS: Readonly<
     commitSha256: "sha256:0bc562d0b78ab29c2776c9b8f57bbf7a205c2732abb0e1537a4ed7648c562d5b",
     stateSha256: "sha256:72cac3a3eb8e1017afb9b7a53ba16d3502da01e3ecf9dfc7da1d85529d52b914",
     snapshotSha256: "sha256:4c118039eeb13bd7d0bd69452d266d1f1a59c494f6d1d29a4caa0a5aaa916724",
+  },
+  "judgment-facts/publish": {
+    commandType: "publication.publish-demand",
+    commandDigest: "sha256:0da94f1047d16448cc559846cf66f8341857f4e90019d07cc3ecb2e96895e95e",
+    events: [
+      {
+        eventType: "publication.demand-published",
+        sha256: "sha256:9898b4606c7391a5f887a0926efa8fdc3e2a47cd29405362b05a3716874ad91f",
+        resultingStateDigest:
+          "sha256:960a3f0ba39ce77a6505693409a67711e2212c77ad3d29c7378c3e6b05298dfb",
+      },
+    ],
+    commitSha256: "sha256:6c2781c1eb2e95dcd0c46176656e79461311b71269405ce891a4b68b7dcaaf14",
+    stateSha256: "sha256:5a7e85c83527d864f2706b8b9bd764f934fb9a64c2b30624bcdd478a0cc3ad29",
+    snapshotSha256: "sha256:0e1f0acde54b865ac480a3738158b8852417ed59fda45117db2f6d99583a7668",
+  },
+  "judgment-facts/plan-implementation": {
+    commandType: "tasking.plan-target-task",
+    commandDigest: "sha256:23ff545225213a317a0d27a62c5072d0b986c8c0d8b150553995a9eac124fcd7",
+    events: [
+      {
+        eventType: "tasking.target-task-planned",
+        sha256: "sha256:e4d56eb402ec57a740aa55413a340eeae976fc194c0aab6dbfef0e138c094399",
+        resultingStateDigest:
+          "sha256:91c7c0a83a3fab1accb4d10f440de9d6c096ac7a74000ec1501134e07c9e01ca",
+      },
+    ],
+    commitSha256: "sha256:326ad17226de34c05855fea50a503df985b6a903beedb20456953de38d6f64ad",
+    stateSha256: "sha256:99e9e45bb0278af0bef0f0ee77ddfcf0bb33898e5aa468d90df260f8605c856a",
+    snapshotSha256: "sha256:64a64ed48c75eecc244a0a0a7b510cc97dc7038f88ad91bc954ac39b922dc42c",
+  },
+  "judgment-facts/prepare-implementation": {
+    commandType: "delivery.prepare-delivery",
+    commandDigest: "sha256:de130cd8b8684043848a7bc32ba8696ae7ad88a07de5ca508ad9999b8fbc9e46",
+    events: [
+      {
+        eventType: "delivery.delivery-prepared",
+        sha256: "sha256:9ae1a5dd9d38d10039431377663362755e3476ca3bcf1b7393883e9b6372aaa2",
+        resultingStateDigest:
+          "sha256:0355c8093b3e468b6bccce6e77161d29fb129354e6a3fd99a9f841ad892b17db",
+      },
+    ],
+    commitSha256: "sha256:06623237cc5127f1f54b4d895fbba0fb49e4295e52fc12f459bf5dd1ec223483",
+    stateSha256: "sha256:2dcef2b6abed5c641b69c4768b57f24fe27ed6b0687106d54cfd366ecd949665",
+    snapshotSha256: "sha256:dc7e7f72db72cdc19d7878f243b55846479aa746418edc289123e5f092c189f5",
+  },
+  "judgment-facts/outcome-accepted": {
+    commandType: "delivery.record-delivery-outcome",
+    commandDigest: "sha256:1c05f2278a1354993ad7f67dc9255f5fc7525db957a77dc6131d0d5b38827b26",
+    events: [
+      {
+        eventType: "delivery.delivery-outcome-recorded",
+        sha256: "sha256:ec9f3dad09eb64c90b6568a470ddd70cf9833ab5d68627b59ba6350c0150d11f",
+        resultingStateDigest:
+          "sha256:22595c60b7a727d87ea1a9d57ea56d567da6fb1c5f3b16980ee6a05f7428059c",
+      },
+    ],
+    commitSha256: "sha256:96d181ad7f2668eedec6040ee5a291a158a0371b2d1a6aefcd1b7db27fda02e0",
+    stateSha256: "sha256:82915365a31d64b54dbc73d48e277a4cc768d89b3bb526e6ccc9c635cfc97c55",
+    snapshotSha256: "sha256:728e77a6cce79c7e79a23e7e243981e9c4a54d225a3b4cf825afe010a8f690c0",
+  },
+  "judgment-facts/record-result": {
+    commandType: "result.record-target-result",
+    commandDigest: "sha256:6c6122dfda44674743fc8c432f5d2b833d1b6b4c928f8bf396aabdc06df6c186",
+    events: [
+      {
+        eventType: "result.target-result-recorded",
+        sha256: "sha256:93d0dbaba37ae05ac3e690a80ef4cef7988f5bd02c6950222051459e5b4336ed",
+        resultingStateDigest:
+          "sha256:247dccb8f4b11baf1bc5c054ed0343a62eae19c9b5b7ce179769e3fe70c9c47a",
+      },
+    ],
+    commitSha256: "sha256:901bcb5dcbd6b0c61bf5dec0e88cfe10c61c0440dae805e5f02254fc199d1e22",
+    stateSha256: "sha256:a52d43e5cdfd234b4f3dfb73863dc4b90c4938ad2dae6a28c01f286841994810",
+    snapshotSha256: "sha256:78859e334cd183b693b90add8e6dd1a18c98ba36e679c3272b4f6c42f6f53148",
+  },
+  "judgment-facts/decide-with-check-anchors": {
+    commandType: "review.decide-target-result",
+    commandDigest: "sha256:86499de708548c3b101f4e8d75e3d2a53eb037613081a62ab5a6541c7d983d98",
+    events: [
+      {
+        eventType: "review.target-result-decided",
+        sha256: "sha256:9deae973df08b554745462e45c578434f6a3fd4f4f974ce7d3e952d65a4f16de",
+        resultingStateDigest:
+          "sha256:1cf118faf3debd742ce3f1b5d8f4e766f1d2c7e8841cd40f660697a26051fb2e",
+      },
+    ],
+    commitSha256: "sha256:35ccac0903bc99bfc8737dbcce8190bf604db1df64ab25d348f303cb449a1feb",
+    stateSha256: "sha256:ea0e1b9107892584e2acd78f8381451930ae774e4142b57f276abe3266e316d9",
+    snapshotSha256: "sha256:f8ebdc2c8ec7725f7d1bc0dec439641f758c9ce7ee7e6f9331ebc0e93b810a1e",
+  },
+  "judgment-facts/decide-blocked-waiting-on-user": {
+    commandType: "review.decide-target-result",
+    commandDigest: "sha256:4089d35a6f612c3d11d1153155c8928c3a8554cf0ef727e601adc5724c11e0ca",
+    events: [
+      {
+        eventType: "review.target-result-decided",
+        sha256: "sha256:ced9b0f1f562f94d34edaf643c0f974cf0d58271b597eb251d0b41f7bd0f3b47",
+        resultingStateDigest:
+          "sha256:5c2cb218f8aaa9267c019fee1d1750247e7faca9dc979d5ac46ad322af8ba494",
+      },
+    ],
+    commitSha256: "sha256:1c23a722d24fb1fb120ff3bac404ec43b10d1875693bbe2a1df686cd6c3d0c95",
+    stateSha256: "sha256:5b676700dd350d9924387c397f0d17524fb007030539ad93b5c830638551fb73",
+    snapshotSha256: "sha256:68d12a062e0111dfc5143c3f50067533df5753216a8f2a339c670f7cb6948fb4",
+  },
+  "judgment-facts/decide-accept-with-user-answer": {
+    commandType: "review.decide-target-result",
+    commandDigest: "sha256:6be22d267baa385f495749b868b5b7ab5e144efe412c2c14551951fef1dfa160",
+    events: [
+      {
+        eventType: "review.target-result-decided",
+        sha256: "sha256:3014dab6eac9754b1f1e234ba616cef3b13746ec5c1e7d1d385ed4e741383dd2",
+        resultingStateDigest:
+          "sha256:2776bab86389fd068cf03c108f8e8dfe5b1cd597aa8c85eae39e06e9dd1a72a6",
+      },
+    ],
+    commitSha256: "sha256:58e0a2460f321b4589958ca595b1cf4aa4c94a8bf6c0956f60963104ae04fba7",
+    stateSha256: "sha256:861e502dc0100d82965bcacb7a0ac6bdd8e03e0453226134aa5c51de824a8c97",
+    snapshotSha256: "sha256:7217d54226627ecd1aa8cb37b50992d4155f68e869b2ac5e85249cc110101aa6",
   },
 };
 

@@ -159,6 +159,12 @@ export type DemandControllerRouteBlocker =
       readonly targetTaskId: WakeflowDurableId<"target-task">;
       readonly targetReviewDecisionId: WakeflowDurableId<"target-review-decision">;
       readonly decisionDigest: Sha256Digest;
+      /**
+       * 这份 blocked 决定写明在等谁（1.4.8）：`user` 是等使用者回答，`condition` 是等别的条件。决定没写
+       * （含 1.4.8 之前的决定）时缺席，路由与它的摘要同此前逐字节相同。问题的原文不进路由：路由是每次
+       * status 都读的、绑着摘要的寻路对象，原文留在决定里，查一次评审单元就拿到。
+       */
+      readonly waitingOn?: "user" | "condition";
     }>
   | Readonly<{
       /** research Demand 还没有 document 类受管证据，不能完成（§13.94 D8）。 */
@@ -323,7 +329,30 @@ function testTargetReference(
   });
 }
 
-function implementationFrontier(target: Readonly<ImplementationTargetState>): Readonly<{
+/**
+ * 一份 blocked 决定写明的等待方：从同一次读出的评审快照里按决定标识找到它。决定没写、或快照里找不到
+ * 这份决定时什么都不带——阻塞项与没有这个成员时逐字节相同。
+ */
+function waitingOnOf(
+  snapshot: Readonly<DemandResultReviewSnapshot>,
+  targetReviewDecisionId: WakeflowDurableId<"target-review-decision">,
+): Readonly<{ readonly waitingOn?: "user" | "condition" }> {
+  for (const target of snapshot.targets) {
+    if (
+      target.status === "review-decided" &&
+      target.reviewDecision.targetReviewDecisionId === targetReviewDecisionId
+    ) {
+      const party = target.reviewDecision.waitingOn?.party;
+      return party === undefined ? {} : { waitingOn: party };
+    }
+  }
+  return {};
+}
+
+function implementationFrontier(
+  target: Readonly<ImplementationTargetState>,
+  snapshot: Readonly<DemandResultReviewSnapshot>,
+): Readonly<{
   readonly frontier: Readonly<DemandControllerRouteFrontier> | null;
   readonly blocker: Readonly<DemandControllerRouteBlocker> | null;
 }> {
@@ -345,6 +374,7 @@ function implementationFrontier(target: Readonly<ImplementationTargetState>): Re
           targetTaskId: target.targetTaskId,
           targetReviewDecisionId: target.currentDelivery.reviewDecision.targetReviewDecisionId,
           decisionDigest: target.currentDelivery.reviewDecision.decisionDigest,
+          ...waitingOnOf(snapshot, target.currentDelivery.reviewDecision.targetReviewDecisionId),
         })
       : null;
   return Object.freeze({
@@ -419,6 +449,7 @@ function postAcceptanceFrontier(
 /** test-review-blocked 前沿携带外部条件阻塞项；其余 post-acceptance 前沿没有阻塞项。 */
 function postAcceptanceBlocker(
   route: Readonly<DemandPostAcceptanceRoute>,
+  snapshot: Readonly<DemandResultReviewSnapshot>,
 ): Readonly<DemandControllerRouteBlocker> | null {
   const stage = route.nextStage;
   if (stage.status !== "test-review-blocked") return null;
@@ -428,6 +459,7 @@ function postAcceptanceBlocker(
     targetTaskId: stage.testReview.targetTaskId,
     targetReviewDecisionId: stage.testReview.targetReviewDecisionId,
     decisionDigest: stage.testReview.decisionDigest,
+    ...waitingOnOf(snapshot, stage.testReview.targetReviewDecisionId),
   });
 }
 
@@ -452,6 +484,7 @@ function sortedFrontiers(
 function routeBasis(
   loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
   postAcceptanceRoute: Readonly<DemandPostAcceptanceRoute>,
+  snapshot: Readonly<DemandResultReviewSnapshot>,
 ): Omit<DemandControllerRoute, "routeDigest"> {
   const lifecycle = loaded.aggregate.state.lifecycle;
   const common = {
@@ -571,7 +604,7 @@ function routeBasis(
     const frontiers: Readonly<DemandControllerRouteFrontier>[] = [];
     const blockers: Readonly<DemandControllerRouteBlocker>[] = [];
     for (const target of openImplementationTargets) {
-      const mapped = implementationFrontier(target);
+      const mapped = implementationFrontier(target, snapshot);
       if (mapped.frontier !== null) frontiers.push(mapped.frontier);
       if (mapped.blocker !== null) blockers.push(mapped.blocker);
     }
@@ -588,7 +621,7 @@ function routeBasis(
 
   if (postAcceptanceRoute.nextStage.status === "not-ready") fail("relation", ROUTE_PATH);
   const postAcceptanceFrontierValue = postAcceptanceFrontier(loaded, postAcceptanceRoute);
-  const blocker = postAcceptanceBlocker(postAcceptanceRoute);
+  const blocker = postAcceptanceBlocker(postAcceptanceRoute, snapshot);
   return {
     ...common,
     postAcceptanceRouteDigest: postAcceptanceRoute.routeDigest,
@@ -604,7 +637,7 @@ export function buildDemandControllerRoute(
   snapshot: Readonly<DemandResultReviewSnapshot>,
 ): Readonly<DemandControllerRoute> {
   const postAcceptanceRoute = buildDemandPostAcceptanceRoute(loaded, snapshot);
-  const basis = routeBasis(loaded, postAcceptanceRoute);
+  const basis = routeBasis(loaded, postAcceptanceRoute, snapshot);
   return Object.freeze({
     ...basis,
     routeDigest: computeCanonicalJsonSha256Digest(basis),

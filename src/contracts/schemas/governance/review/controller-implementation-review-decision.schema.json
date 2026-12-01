@@ -3,8 +3,8 @@
   "$id": "urn:wakeflow:governance:review:controller-implementation-review-decision:v1",
   "x-wakeflow-runtime-export": "WAKEFLOW_CONTROLLER_IMPLEMENTATION_REVIEW_DECISION_SCHEMA",
   "title": "WakeflowControllerImplementationReviewDecision",
-  "description": "Controller基于精确Result Review Snapshot作出的单implementation Target审查决定：accept、rework、blocked 或 escalate（ADR-0012 D5）。",
-  "$comment": "本记录保存Controller的独立审查陈述和精确并发基线；accept 要求结果 completed，或结果为 needs-review 且 anchorEvidence 把每个锚点绑定到受管证据（§13.121 D7），并要求锚点全映射与目标会话完成证据；非 accept 决定的 anchorEvidence 必须为 null；escalate 携带给用户的问题、需求引用、证据、备选方案与建议并附带 Demand 升级事件；blocked 与 escalated 之后的新决定携带 resumption。callbackLanding 与 targetCompletion 由 Wakeflow 从 hook 记录派生。",
+  "description": "Controller基于精确Result Review Snapshot作出的单implementation Target审查决定：accept、rework、blocked 或 escalate（ADR-0012 D5）；1.4.8 起可带五个可选的判断事实成员。",
+  "$comment": "本记录保存Controller的独立审查陈述和精确并发基线；accept 要求结果 completed，或结果为 needs-review 且 anchorEvidence 把每个锚点绑定到受管证据（§13.121 D7），并要求锚点全映射与目标会话完成证据；非 accept 决定的 anchorEvidence 必须为 null；escalate 携带给用户的问题、需求引用、证据、备选方案与建议并附带 Demand 升级事件；blocked 与 escalated 之后的新决定携带 resumption。callbackLanding 与 targetCompletion 由 Wakeflow 从 hook 记录派生。1.4.8 的可选成员没写就是缺席，从不为 null（存量决定的摘要与评审单元摘要因此不变）：independentChecks[] 上的 anchorIds（这条检查核的是任务包里的哪些验收锚点；是否属于该任务包由切片核对）与 establishedBy（own-run、reported-runs、reading）；waitingOn 只属于 blocked（等使用者时带问题原文，等别的条件时只有 party）；resumption.basis 为 condition-cleared 时可带 userAnswer（使用者的原话，至多 1024，ADR-0020 决定 4 的补记）；delegatedItems 是这次决定所依的源需求里交给 Controller 直接决定的条目 cd-N（是否存在由切片核对）。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -166,6 +166,19 @@
           }
         }
       ]
+    },
+    "waitingOn": {
+      "$ref": "#/$defs/waitingOn"
+    },
+    "delegatedItems": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^cd-[1-9][0-9]{0,2}$"
+      }
     }
   },
   "allOf": [
@@ -318,6 +331,11 @@
             "type": "null"
           }
         }
+      },
+      "else": {
+        "properties": {
+          "waitingOn": false
+        }
       }
     },
     {
@@ -459,6 +477,18 @@
         },
         "observation": {
           "$ref": "#/$defs/humanText"
+        },
+        "anchorIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/token"
+          }
+        },
+        "establishedBy": {
+          "enum": ["own-run", "reported-runs", "reading"]
         }
       }
     },
@@ -588,6 +618,12 @@
               "properties": {
                 "kind": {
                   "const": "condition-cleared"
+                },
+                "userAnswer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "pattern": "^(?!\\s)(?![\\s\\S]*\\r)(?![\\s\\S]*[\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f])[\\s\\S]*\\S$"
                 }
               }
             },
@@ -610,6 +646,33 @@
           "$ref": "#/$defs/humanText"
         }
       }
+    },
+    "waitingOn": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["party", "question"],
+          "properties": {
+            "party": {
+              "const": "user"
+            },
+            "question": {
+              "$ref": "#/$defs/humanText"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["party"],
+          "properties": {
+            "party": {
+              "const": "condition"
+            }
+          }
+        }
+      ]
     }
   }
 }

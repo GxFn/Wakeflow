@@ -199,6 +199,33 @@ test("接受之后续接一步只记哪一步在：thenPlan 的内容不进行",
   equal(decision({ decision: "rework", thenComplete: false, thenPlan: null }), "decision=rework");
 });
 
+test("搁置的评审决定只记在等谁：两个决定工具都记 waitingOn.party，问题的原文不进行（1.4.8）", () => {
+  for (const tool of [
+    "wakeflow_record_implementation_review_decision",
+    "wakeflow_record_test_review_decision",
+  ] as const) {
+    const text = line({
+      tool,
+      request: { decision: "blocked", waitingOn: { party: "user", question: POISON[3] } },
+    });
+    equal(fields(text).op, "decision=blocked,waitingOn.party=user", tool);
+    equal(text.includes(POISON[3]), false, tool);
+    equal(
+      fields(line({ tool, request: { decision: "blocked", waitingOn: { party: "condition" } } }))
+        .op,
+      "decision=blocked,waitingOn.party=condition",
+      tool,
+    );
+    // 表外的取值、没写这个成员：只剩决定。
+    equal(
+      fields(line({ tool, request: { decision: "blocked", waitingOn: { party: "owner" } } })).op,
+      "decision=blocked",
+      tool,
+    );
+    equal(fields(line({ tool, request: { decision: "blocked" } })).op, "decision=blocked", tool);
+  }
+});
+
 test("Demand id 只在它是带类型的 Demand id 时出现：先看请求，再看结果", () => {
   const demand = (request: unknown, result: unknown = {}) =>
     fields(line({ tool: "wakeflow_status", request, outcome: { ok: true, result } })).demand;

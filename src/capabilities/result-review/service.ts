@@ -44,6 +44,7 @@ import {
   type DemandTargetTaskState,
   deliveryBearingTargetOf,
 } from "../../governance/demand/model/demand-aggregate-state-model.js";
+import { readDemandDelegatedItems } from "../../governance/demand/demand-acceptance-coverage.js";
 import { decideTargetResultReviewInDemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-review.js";
 import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
@@ -143,6 +144,7 @@ import {
   deriveAnchorResultBlockers,
   deriveCallbackLanding,
   deriveCredentialBlockers,
+  deriveDelegatedItemBlockers,
   deriveImplementationAllowedDecisions,
   deriveImplementationDecisionBlockers,
   derivePrivacyRules,
@@ -154,6 +156,7 @@ import {
   type EvidenceReference,
   findReviewEscalationEventId,
   type ImplementationAdmissionView,
+  type ImplementationDecisionType,
   implementationPhaseForDecision,
   locateEvidenceReference,
   type PriorTestResultView,
@@ -168,6 +171,7 @@ import {
   summarizeResultForCallback,
   type TargetCompletionView,
   type TestAdmissionView,
+  type TestDecisionType,
   testPhaseForDecision,
 } from "./decide.js";
 import { renderWakeControllerPrompt } from "./prompt.js";
@@ -205,6 +209,8 @@ const IMPLEMENTATION_DECISION_MEMBERS: ReadonlySet<string> = new Set([
   "escalation",
   "resumption",
   "anchorEvidence",
+  "waitingOn",
+  "delegatedItems",
 ]);
 const TEST_DECISION_MEMBERS: ReadonlySet<string> = new Set([
   "decision",
@@ -216,6 +222,7 @@ const TEST_DECISION_MEMBERS: ReadonlySet<string> = new Set([
   "escalation",
   "resumption",
   "stepIds",
+  "waitingOn",
 ]);
 
 /** 记录内位置点名的请求成员（`$/blockingReasons/0` 是 `blockingReasons`）；不是记录内位置为 null。 */
@@ -1275,6 +1282,11 @@ function testUnitView(
   });
 }
 
+/**
+ * 评审单元里的一份决定。检查与续接整份带出（检查上的 `anchorIds` / `stepIds` / `establishedBy`、续接里的
+ * `userAnswer` 随之带出）；`waitingOn` 与 `delegatedItems` 写了才有（1.4.8）——接手的 Controller 会话从
+ * `currentDecision.decision.waitingOn.question` 读到使用者被问了什么。
+ */
 function decisionSummary(decision: Readonly<ControllerReviewDecision>) {
   const shared = {
     targetReviewDecisionId: decision.targetReviewDecisionId,
@@ -1289,9 +1301,17 @@ function decisionSummary(decision: Readonly<ControllerReviewDecision>) {
     callbackLanding: decision.callbackLanding,
     targetCompletion: decision.targetCompletion,
     decidedAt: decision.decidedAt,
+    ...(decision.waitingOn === undefined ? {} : { waitingOn: decision.waitingOn }),
   };
   return decision.kind === "WakeflowControllerImplementationReviewDecision"
-    ? { workType: "implementation" as const, ...shared, escalation: decision.escalation }
+    ? {
+        workType: "implementation" as const,
+        ...shared,
+        escalation: decision.escalation,
+        ...(decision.delegatedItems === undefined
+          ? {}
+          : { delegatedItems: decision.delegatedItems }),
+      }
     : {
         workType: "test" as const,
         ...shared,
@@ -1584,6 +1604,8 @@ interface DecisionSources {
 interface DecisionBaseline {
   readonly targetResultId: WakeflowDurableId<"target-result">;
   readonly reviewUnitDigest: Sha256Digest;
+  /** 这次要记的决定：搁置着等使用者的结果，结束等待的决定必须带回答（1.4.8）。 */
+  readonly decision: ImplementationDecisionType | TestDecisionType;
   readonly resumption?: ImplementationReviewDecisionRequest["resumption"];
 }
 
@@ -1614,7 +1636,11 @@ async function loadDecisionSources(
   if (unit.reviewUnitDigest !== request.reviewUnitDigest) {
     fail("precondition-failed", "review-unit-stale", "$request.reviewUnitDigest");
   }
-  const resumptionBlockers = deriveResumptionBlockers(resumptionSource(unit), request.resumption);
+  const resumptionBlockers = deriveResumptionBlockers(
+    resumptionSource(unit),
+    request.resumption,
+    request.decision,
+  );
   if (resumptionBlockers.length > 0) rejectWith(resumptionBlockers, "$request.resumption");
   const evidence = await loadReviewEvidence(context, unit);
   return Object.freeze({ history, unit, evidence, snapshotDigest: snapshot.snapshotDigest });
@@ -1626,6 +1652,7 @@ function resumptionSource(unit: ReviewUnit): ResumptionSourceView {
     currentDecisionId: unit.currentDecision?.targetReviewDecisionId ?? null,
     escalationEventId: unit.escalationEventId,
     escalationAnswered: unit.escalationAnswered,
+    waitingOnUser: unit.currentDecision?.waitingOn?.party === "user",
   });
 }
 
@@ -1724,6 +1751,31 @@ function aggregateTargetOf(
 
 // ---- implementation decision ------------------------------------------------------
 
+/**
+ * `delegatedItems` 点名的条目必须在 Demand 源需求的那一节里（1.4.8）。请求没带这个成员时什么都不读；
+ * 带了才去账本读已核对的需求正文。记录或成员与谱系对不上的三种拒绝由读取器给出，位置是这个成员；别的
+ * 读取失败（记录不在、读不出）是存下来的那份记录的前置条件，原因固定为 `record`。
+ */
+async function delegatedItemBlockers(
+  context: SliceContext,
+  request: ImplementationReviewDecisionRequest,
+): Promise<readonly string[]> {
+  if (request.delegatedItems === undefined) return [];
+  let known: readonly string[];
+  try {
+    const items = await readDemandDelegatedItems(
+      context.authority.ledgerRoot,
+      context.authority.loaded,
+      "$request.delegatedItems",
+      context.execution.signal,
+    );
+    known = items.map((item) => item.itemId);
+  } catch (error: unknown) {
+    failRecord(error, "$request.delegatedItems");
+  }
+  return deriveDelegatedItemBlockers(known, request.delegatedItems);
+}
+
 async function decideImplementation(
   context: SliceContext,
   request: ImplementationReviewDecisionRequest,
@@ -1731,16 +1783,19 @@ async function decideImplementation(
   const sources = await loadDecisionSources(context, request, "implementation");
   assertControllerAuthority(context, sources);
   // 记录时未给绑定就是 null（缺失）；undefined 只留给允许集推导（§13.121 D7）。
-  const blockers = deriveImplementationDecisionBlockers(
-    request.decision,
-    implementationAdmissionView(
-      sources.unit,
-      sources.evidence.targetCompletion,
-      managedEvidenceIdsOf(context),
+  const blockers = [
+    ...deriveImplementationDecisionBlockers(
+      request.decision,
+      implementationAdmissionView(
+        sources.unit,
+        sources.evidence.targetCompletion,
+        managedEvidenceIdsOf(context),
+      ),
+      request.independentChecks,
+      request.anchorEvidence ?? null,
     ),
-    request.independentChecks,
-    request.anchorEvidence ?? null,
-  );
+    ...(await delegatedItemBlockers(context, request)),
+  ];
   // Controller 自己的决定文本也不能把凭据写进事件流（复审 G3）；只拒凭证类命中，与归档扫描同一策略。
   const credentialBlockers = deriveCredentialBlockers(stringLeavesOf(request));
   if (blockers.length > 0 || credentialBlockers.length > 0) {
@@ -1773,6 +1828,9 @@ async function decideImplementation(
               }
             : null,
         anchorEvidence: request.anchorEvidence ?? null,
+        // 1.4.8 的可选成员：请求没带就不交给记录，记录里也就没有这个键。
+        ...(request.waitingOn === undefined ? {} : { waitingOn: request.waitingOn }),
+        ...(request.delegatedItems === undefined ? {} : { delegatedItems: request.delegatedItems }),
       },
       decisionOptions(context.execution),
     );
@@ -1930,6 +1988,7 @@ async function decideTest(context: SliceContext, request: TestReviewDecisionRequ
                 observedAt: sources.evidence.targetCompletion.observedAt,
               }
             : null,
+        ...(request.waitingOn === undefined ? {} : { waitingOn: request.waitingOn }),
       },
       decisionOptions(context.execution),
     );

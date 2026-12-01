@@ -1,4 +1,4 @@
-import { equal, throws } from "node:assert/strict";
+import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
@@ -18,6 +18,16 @@ import {
 } from "./controller-implementation-review-decision.fixture.js";
 
 useDisposableDurability();
+
+/**
+ * 级别 0（纯逻辑）：Controller 对单个 implementation 目标的评审决定记录——形状、最小一致性、摘要与解析
+ * （ADR-0012 D5）。这里没有文件系统事实；`wf test levels` 按 `useDisposableDurability()` 把本目录的文件归
+ * 1 级，沿用的是这个目录的一次性耐久约定。
+ *
+ * 1.4.8 批 1 的可选成员（检查上的 `anchorIds` 与 `establishedBy`、`waitingOn`、续接依据里的 `userAnswer`、
+ * `delegatedItems`）：没写就是缺席，从不归一成 `null`，所以不带它们的决定摘要与加入它们之前相同——
+ * `PRE_1_4_8_FIXTURE_DIGESTS` 是第 0 步在改动任何源码之前从 `7d1f378c` 量出的值。
+ */
 
 function createDecision(input = controllerImplementationReviewDecisionInput()) {
   return createControllerImplementationReviewDecision(input, {
@@ -224,5 +234,259 @@ test("Controller Implementation Review Decision拒绝重复check、非法时间�
         decisionDigest: `sha256:${"0".repeat(64)}`,
       }),
     (error: unknown) => isDecisionError(error) && error.reason === "digest",
+  );
+});
+
+/** 1.4.8 批 1 第 0 步：四类夹具决定的摘要，在加入可选成员之前从 `7d1f378c` 量出。不随代码改动而更新。 */
+const PRE_1_4_8_FIXTURE_DIGESTS = {
+  accept: "sha256:a14a3baaa7afccf655baad9dbf173b23a3e81bcd622f06afa9a83bf910532f12",
+  rework: "sha256:dff809356d7147e833309948437b9a2165d43ef8a758a94a76dd81c704fca596",
+  blocked: "sha256:ef0720f3657834b9b60a99e2c5e27bf8b0bc08ea79ceac9d22e2d7679e29a63c",
+  escalate: "sha256:99011cc31c3557a530b262c81271d6042a87cd128815d925f3e310f2518a8af9",
+} as const;
+
+const PRE_1_4_8_DECISION_KEYS = [
+  "anchorEvidence",
+  "assessment",
+  "blockingReasons",
+  "callbackLanding",
+  "controllerWindowId",
+  "decidedAt",
+  "decision",
+  "decisionDigest",
+  "demandId",
+  "escalation",
+  "independentChecks",
+  "kind",
+  "programId",
+  "rationale",
+  "residualRisks",
+  "resumption",
+  "reviewed",
+  "schemaVersion",
+  "targetCompletion",
+  "targetReviewDecisionId",
+  "targetTaskId",
+];
+
+test("不带 1.4.8 新成员的决定：摘要与加入这些成员之前相同，解析出的值里没有这些键", () => {
+  for (const decisionType of ["accept", "rework", "blocked", "escalate"] as const) {
+    const decision = createControllerImplementationReviewDecisionFixture(decisionType);
+    equal(decision.decisionDigest, PRE_1_4_8_FIXTURE_DIGESTS[decisionType], decisionType);
+    equal(Object.keys(decision).sort().join(","), PRE_1_4_8_DECISION_KEYS.join(","), decisionType);
+    equal(
+      Object.keys(decision.independentChecks[0]).sort().join(","),
+      "checkId,method,observation,outcome",
+      decisionType,
+    );
+  }
+});
+
+const PREVIOUS_DECISION_ID = parseWakeflowDurableIdOfKind(
+  "target-review-decision_dededede-dede-4ded-8ded-dededededede",
+  "target-review-decision",
+);
+
+function deepFrozen(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return true;
+  return Object.isFrozen(value) && Object.values(value).every(deepFrozen);
+}
+
+/** 记录落盘再读回：JSON 往返之后解析，值与摘要都不变。 */
+function reparsed(decision: ReturnType<typeof createDecision>) {
+  return parseControllerImplementationReviewDecision(JSON.parse(JSON.stringify(decision)));
+}
+
+function rejects(
+  input: Parameters<typeof createDecision>[0],
+  reasons: readonly string[],
+  path?: string,
+): void {
+  throws(
+    () => createDecision(input),
+    (error: unknown) =>
+      isDecisionError(error) &&
+      reasons.includes(error.reason) &&
+      (path === undefined || error.path === path),
+  );
+}
+
+test("1.4.8 的可选成员逐个往返：写了就在记录里并进摘要，读回的值深度冻结", () => {
+  const blockedInput = controllerImplementationReviewDecisionInput("blocked");
+  const [check] = blockedInput.independentChecks;
+  const plain = createDecision(blockedInput);
+
+  // 检查上的 anchorIds 与 establishedBy：三个取值都收，键跟在四个必有成员之后。
+  for (const establishedBy of ["own-run", "reported-runs", "reading"] as const) {
+    const decision = createDecision({
+      ...blockedInput,
+      independentChecks: [{ ...check, anchorIds: ["ac-1", "ac-2"], establishedBy }],
+    });
+    deepEqual(decision.independentChecks[0], {
+      ...check,
+      anchorIds: ["ac-1", "ac-2"],
+      establishedBy,
+    });
+    deepEqual(Object.keys(decision.independentChecks[0]), [
+      "checkId",
+      "method",
+      "outcome",
+      "observation",
+      "anchorIds",
+      "establishedBy",
+    ]);
+    ok(decision.decisionDigest !== plain.decisionDigest);
+    ok(deepFrozen(decision));
+    deepEqual(reparsed(decision), decision);
+  }
+  // 只写其中一个：另一个键不出现。
+  const onlyAnchors = createDecision({
+    ...blockedInput,
+    independentChecks: [{ ...check, anchorIds: ["ac-1"] }],
+  });
+  equal(Object.hasOwn(onlyAnchors.independentChecks[0], "establishedBy"), false);
+  const onlyEstablished = createDecision({
+    ...blockedInput,
+    independentChecks: [{ ...check, establishedBy: "reading" }],
+  });
+  equal(Object.hasOwn(onlyEstablished.independentChecks[0], "anchorIds"), false);
+
+  // waitingOn 的两种形状。
+  const waitingOnUser = createDecision({
+    ...blockedInput,
+    waitingOn: { party: "user", question: "保留旧的默认值，还是按新需求改掉？" },
+  });
+  deepEqual(waitingOnUser.waitingOn, {
+    party: "user",
+    question: "保留旧的默认值，还是按新需求改掉？",
+  });
+  const waitingOnCondition = createDecision({ ...blockedInput, waitingOn: { party: "condition" } });
+  deepEqual(waitingOnCondition.waitingOn, { party: "condition" });
+  equal(
+    new Set([plain.decisionDigest, waitingOnUser.decisionDigest, waitingOnCondition.decisionDigest])
+      .size,
+    3,
+  );
+  for (const decision of [waitingOnUser, waitingOnCondition]) {
+    ok(deepFrozen(decision));
+    deepEqual(reparsed(decision), decision);
+  }
+
+  // 续接依据里的 userAnswer：只在 condition-cleared 上；不带时与此前的续接是同一个值。
+  const resumption = {
+    previousDecisionId: PREVIOUS_DECISION_ID,
+    basis: { kind: "condition-cleared" as const },
+    summary: "使用者已回答搁置的问题。",
+  };
+  const acceptInput = controllerImplementationReviewDecisionInput("accept");
+  const resumed = createDecision({ ...acceptInput, resumption });
+  deepEqual(resumed.resumption?.basis, { kind: "condition-cleared" });
+  const answered = createDecision({
+    ...acceptInput,
+    resumption: {
+      ...resumption,
+      basis: { kind: "condition-cleared", userAnswer: "保留旧的默认值。" },
+    },
+  });
+  deepEqual(answered.resumption?.basis, {
+    kind: "condition-cleared",
+    userAnswer: "保留旧的默认值。",
+  });
+  ok(answered.decisionDigest !== resumed.decisionDigest);
+  ok(deepFrozen(answered));
+  deepEqual(reparsed(answered), answered);
+
+  // delegatedItems：任何一种决定都可以带。
+  for (const decisionType of ["accept", "rework", "blocked", "escalate"] as const) {
+    const input = controllerImplementationReviewDecisionInput(decisionType);
+    const delegated = createDecision({ ...input, delegatedItems: ["cd-1", "cd-12"] });
+    deepEqual(delegated.delegatedItems, ["cd-1", "cd-12"]);
+    ok(delegated.decisionDigest !== createDecision(input).decisionDigest);
+    ok(deepFrozen(delegated));
+    deepEqual(reparsed(delegated), delegated);
+  }
+});
+
+test("1.4.8 的可选成员的拒绝：重复的锚点与条目、blocked 之外的 waitingOn、问题与等待方不配、过长的回答、null", () => {
+  const blockedInput = controllerImplementationReviewDecisionInput("blocked");
+  const [check] = blockedInput.independentChecks;
+  rejects(
+    { ...blockedInput, independentChecks: [{ ...check, anchorIds: ["ac-1", "ac-1"] }] },
+    ["schema", "relation"],
+    "$/independentChecks/0/anchorIds",
+  );
+  // 锚点标识与 checkId 同一条词法。
+  rejects({ ...blockedInput, independentChecks: [{ ...check, anchorIds: ["ac 1"] }] }, [
+    "schema",
+    "text",
+  ]);
+
+  // waitingOn 只属于 blocked：位置指到它自己（服务据此答 invalid-request 而不是记录的前置条件）。
+  for (const decisionType of ["accept", "rework", "escalate"] as const) {
+    rejects(
+      {
+        ...controllerImplementationReviewDecisionInput(decisionType),
+        waitingOn: { party: "condition" },
+      },
+      ["schema", "relation"],
+      "$/waitingOn",
+    );
+  }
+  // 等使用者必须带问题；等条件不能带问题。位置指到 question。
+  rejects({ ...blockedInput, waitingOn: { party: "user" } }, ["text"], "$/waitingOn/question");
+  rejects(
+    { ...blockedInput, waitingOn: { party: "condition", question: "还要等多久？" } },
+    ["text"],
+    "$/waitingOn/question",
+  );
+  rejects(
+    { ...blockedInput, waitingOn: { party: "user", question: " 前面有空格" } },
+    ["text"],
+    "$/waitingOn/question",
+  );
+
+  // 回答至多 1024 个码元：恰好 1024 收，多一个拒绝；整段贴进来的消息放不下。
+  const answer = (userAnswer: string) => ({
+    ...controllerImplementationReviewDecisionInput("accept"),
+    resumption: {
+      previousDecisionId: PREVIOUS_DECISION_ID,
+      basis: { kind: "condition-cleared" as const, userAnswer },
+      summary: "使用者已回答搁置的问题。",
+    },
+  });
+  const longest = createDecision(answer("答".repeat(1024))).resumption?.basis;
+  equal(longest?.kind === "condition-cleared" ? longest.userAnswer?.length : null, 1024);
+  rejects(answer("答".repeat(1025)), ["text"], "$/resumption/basis/userAnswer");
+
+  // delegatedItems：重复、不是 cd-N、空列表。
+  rejects({ ...blockedInput, delegatedItems: ["cd-1", "cd-1"] }, ["schema", "relation"]);
+  rejects({ ...blockedInput, delegatedItems: ["ac-1"] }, ["schema"]);
+  rejects({ ...blockedInput, delegatedItems: ["cd-0"] }, ["schema"]);
+
+  // 没写就是缺席，从不是 null：存下来的记录里这些键为 null 时不读。
+  const stored = JSON.parse(JSON.stringify(createDecision(blockedInput)));
+  for (const member of ["waitingOn", "delegatedItems"]) {
+    throws(
+      () => parseControllerImplementationReviewDecision({ ...stored, [member]: null }),
+      (error: unknown) => isDecisionError(error) && error.reason === "schema",
+      member,
+    );
+  }
+  // 回答挂不到 decision-recorded 上：那条路的回答是记录决定事件。
+  throws(
+    () =>
+      parseControllerImplementationReviewDecision({
+        ...stored,
+        resumption: {
+          previousDecisionId: PREVIOUS_DECISION_ID,
+          basis: {
+            kind: "decision-recorded",
+            escalationEventId: "demand-event_efefefef-efef-4efe-8efe-efefefefefef",
+            userAnswer: "保留旧的默认值。",
+          },
+          summary: "用户已回答升级。",
+        },
+      }),
+    (error: unknown) => isDecisionError(error) && error.reason === "schema",
   );
 });

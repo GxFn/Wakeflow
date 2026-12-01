@@ -38,6 +38,7 @@ import {
   cleanupControllerImplementationReviewDecisionServiceFixture,
   createControllerImplementationReviewDecisionServiceFixture,
   decideFixtureImplementation,
+  inspectFixtureReview,
 } from "../review/controller-implementation-review-decision-service.fixture.js";
 import {
   cleanupTargetTaskPlanningWorkspaceFixture,
@@ -52,7 +53,8 @@ import {
 
 /**
  * 级别 1（组件）：Controller 路由从已验证的 Authority 与结果审查快照组合当前责任前沿；
- * `deriveDemandRouteNext` 是工具的 `next` 从路由来的唯一写法（主题 C 批 N）。
+ * `deriveDemandRouteNext` 是工具的 `next` 从路由来的唯一写法（主题 C 批 N）。搁置的评审写明在等谁时，
+ * 外部条件阻塞项带上 `waitingOn`（1.4.8）；没写时阻塞项与路由同此前一样。
  */
 
 useDisposableDurability();
@@ -273,6 +275,15 @@ test("Controller Route把blocked评审暴露为外部条件阻塞，把escalate�
     equal(blockedRoute.frontiers[0]?.kind, "implementation-review-blocked");
     equal(blockedRoute.frontiers[0]?.owner, "controller-implementation-review");
     equal(blockedRoute.blockers[0]?.kind, "external-condition");
+    // 没写 waitingOn 的 blocked 决定：阻塞项只有此前的五个键，路由摘要的依据因此与 1.4.8 之前相同。
+    deepEqual(Object.keys(blockedRoute.blockers[0] ?? {}), [
+      "kind",
+      "owner",
+      "targetTaskId",
+      "targetReviewDecisionId",
+      "decisionDigest",
+    ]);
+    equal(deriveNextProjection(blockedRoute).owner, "controller");
     equal(Object.hasOwn(blockedRoute, "postAcceptanceRouteDigest"), false);
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
@@ -298,6 +309,85 @@ test("Controller Route把blocked评审暴露为外部条件阻塞，把escalate�
     equal(route.blockers[0]?.kind, "awaiting-decision");
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(escalating);
+  }
+});
+
+test("blocked 评审写明在等谁时阻塞项带上 waitingOn、问题原文不进路由；没写时阻塞项的键与此前一样（1.4.8）", async () => {
+  const QUESTION = "Keep the old default, or change it as the requirement says?";
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture();
+  try {
+    const parked = await decideFixtureImplementation(
+      fixture,
+      {
+        ...implementationReviewJudgmentWire("blocked"),
+        idempotencyKey: "fixture-decision-parked-user",
+        waitingOn: { party: "user", question: QUESTION },
+      },
+      {
+        clock: () => parseUtcInstant("2026-08-29T12:16:00.000Z"),
+        uuidFactory: () => "36363636-3636-4636-8636-363636363636",
+      },
+    );
+    const route = await readControllerRoute(fixture.workspaceRoot, fixture.demandId);
+    equal(route.disposition, "blocked");
+    equal(route.frontiers[0]?.kind, "implementation-review-blocked");
+    deepEqual(route.blockers, [
+      {
+        kind: "external-condition",
+        owner: "controller-implementation-review",
+        targetTaskId: fixture.targetTaskId,
+        targetReviewDecisionId: parked.decision.targetReviewDecisionId,
+        decisionDigest: parked.decision.decisionDigest,
+        waitingOn: "user",
+      },
+    ]);
+    equal(JSON.stringify(route).includes(QUESTION), false);
+    const { routeDigest, ...basis } = route;
+    equal(routeDigest, computeCanonicalJsonSha256Digest(basis));
+    // 没有别的前沿能动，这一个在等使用者：下一步是使用者的，前沿照旧，不建议工具。
+    deepEqual(deriveNextProjection(route), {
+      frontier: "implementation-review-blocked",
+      owner: "user",
+      suggestedTool: null,
+      blockers: ["external-condition"],
+      subject: {
+        demandId: fixture.demandId,
+        streamRevision: route.observedEventStream.streamRevision,
+        targetTaskId: fixture.targetTaskId,
+      },
+    });
+
+    // 再搁置一次，改为等别的条件：阻塞项跟着当前这份决定走，下一步回到 Controller。
+    const waiting = await inspectFixtureReview(fixture, fixture.targetTaskId);
+    await decideFixtureImplementation(
+      fixture,
+      {
+        ...implementationReviewJudgmentWire("blocked"),
+        idempotencyKey: "fixture-decision-parked-condition",
+        expectedStreamRevision: parked.event.streamRevision,
+        reviewUnitDigest: waiting.reviewUnit.reviewUnitDigest,
+        resumption: {
+          previousDecisionId: parked.decision.targetReviewDecisionId,
+          basis: { kind: "condition-cleared" },
+          summary: "The user answered; a sibling result is still missing.",
+        },
+        waitingOn: { party: "condition" },
+      },
+      {
+        clock: () => parseUtcInstant("2026-08-29T12:18:00.000Z"),
+        uuidFactory: () => "37373737-3737-4737-8737-373737373737",
+      },
+    );
+    const conditional = await readControllerRoute(fixture.workspaceRoot, fixture.demandId);
+    equal(
+      conditional.blockers[0]?.kind === "external-condition"
+        ? conditional.blockers[0].waitingOn
+        : null,
+      "condition",
+    );
+    equal(deriveNextProjection(conditional).owner, "controller");
+  } finally {
+    await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
   }
 });
 

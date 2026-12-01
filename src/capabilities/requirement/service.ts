@@ -85,6 +85,7 @@ import {
   type RecordSection,
   type SummarySection,
   type SupplementParentFacts,
+  summaryWithDefaultsAndAssumptions,
 } from "./decide.js";
 import {
   boardCounts,
@@ -514,6 +515,25 @@ function blocked(blockers: readonly string[], facts: PreviewFacts): RequirementP
   return Object.freeze({ status: "blocked", blockers, plan: null, digest: null, facts });
 }
 
+/**
+ * 使用者确认的那一页摘要的章节（1.4.8）：两份文档都没写"默认与假设"时补上 Wakeflow 的那一行"未列出"。
+ * 快速 Demand 不补：它的两份文档是入口层按固定章节生成的（`inlineDocuments`），预览给的是它自己的摘要，
+ * 这里的摘要从不展示。计划摘要只覆盖计划，不覆盖这份摘要，所以补不补这一行都不改变 `planDigest`。
+ */
+function previewSummarySections(
+  context: RequirementContext,
+  documents: readonly PackageDocumentText[],
+  analysis: PackageAnalysis,
+): readonly SummarySection[] {
+  const requirement = documents.find((document) => document.role === "requirement");
+  if (context.inlineDocuments !== undefined || requirement === undefined) return analysis.summary;
+  return summaryWithDefaultsAndAssumptions(
+    analysis.summary,
+    requirement.path,
+    context.snapshot.model.presentation.language,
+  );
+}
+
 async function planPublish(
   context: RequirementContext,
   request: PublishRequest,
@@ -549,7 +569,7 @@ async function planPublish(
           demandType: input.demandType,
           priority: input.priority,
           testingDecision: input.testingDecision,
-          sections: analysis.summary,
+          sections: previewSummarySections(context, documents, analysis),
           missingSections: analysis.missing,
         }),
     requirementId: null,

@@ -24,6 +24,7 @@ import {
   deliverFixtureTarget,
   withFixtureDemandRoot,
 } from "../../governance/delivery/delivery-workspace.fixture.js";
+import { FIXTURE_REQUIREMENT_MARKDOWN } from "../../governance/ledger/requirement-package.fixture.js";
 import { createImplementationTargetResultReportContentFixture } from "../../governance/result/implementation-target-result-report.fixture.js";
 import { implementationReviewJudgmentWire } from "../../governance/review/controller-implementation-review-decision.fixture.js";
 import {
@@ -63,7 +64,9 @@ useDisposableDurability();
  * result-review 切片效果（§13.87 D1–D8）之实现评审决定与评审检查，2 级（能力）测试：落地后的回调
  * 不再重发；过期基线被拒；blocked/escalated 之后只有带 resumption 的再决定回到同一结果；rework 之后
  * 再投递、再导入形成新的评审单元并保留历史；needs-review 结果按锚点绑定本 Demand 托管证据后接受
- * （§13.121 D7）；评审检查接纳超长合同步骤并按 detail=summary 收窄任务包。拆自 service.test.ts
+ * （§13.121 D7）；评审检查接纳超长合同步骤并按 detail=summary 收窄任务包；1.4.8 的判断事实成员——搁置着
+ * 等使用者的结果把问题随评审单元带出、结束等待的决定必须带回答、检查点名的锚点与决定所依的条目都要
+ * 认得。拆自 service.test.ts
  * （测试门清理 D4，open-items D9），与 service-import-and-callback、service-test-review 共用
  * service.fixture.ts。
  */
@@ -73,6 +76,19 @@ const OTHER_DECISION_ID = parseWakeflowDurableIdOfKind(
   "target-review-decision",
 );
 const OTHER_EVENT_ID = "demand-event_22222222-2222-4222-8222-222222222222";
+
+/** 以阻塞项拒绝：原因是第一个阻塞码，位置是请求里的那个成员，`details.blocker` 是完整的阻塞项。 */
+function blockedBy(reason: string, fieldPath: string, blocker: string) {
+  return (error: unknown) => {
+    if (!isWakeflowError(error)) return false;
+    equal(
+      `${error.code}/${error.reason}/${error.path}`,
+      `precondition-failed/${reason}/${fieldPath}`,
+    );
+    equal(error.toPublicDetails().details?.blocker, blocker);
+    return true;
+  };
+}
 
 /** 公开拒绝的四个记号：code、reason、path 与 causeReason。 */
 function refusedAs(code: string, reason: string, fieldPath: string, causeReason: string) {
@@ -130,6 +146,11 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
       }),
       rejectedWith("resumption-unexpected"),
     );
+    // 1.4.8：这份需求没有"可由 Controller 直接决定的事项"一节，点名任何一条都不认识；什么都没记。
+    await rejects(
+      decideFixtureImplementation(fixture, { delegatedItems: ["cd-1"] }),
+      blockedBy("delegated-items", "$request.decision", "delegated-items:unknown-item:cd-1"),
+    );
 
     const blocked = await decideFixtureImplementation(
       fixture,
@@ -146,10 +167,13 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
     equal(blocked.decision.targetCompletion, "confirmed");
     equal(blocked.attached.escalationEventId, null);
     equal(blocked.next.frontier, "implementation-review-blocked");
+    // 没写 waitingOn 的搁置与 1.4.8 之前一样：下一步仍归 Controller，评审单元里也没有这个键。
+    equal(blocked.next.owner, "controller");
     const waiting = await inspectFixtureReview(fixture, fixture.targetTaskId, {
       clock: () => at("12:16:00"),
     });
     equal(waiting.reviewUnit.status, "review-blocked");
+    equal(Object.hasOwn(waiting.reviewUnit.currentDecision?.decision ?? {}, "waitingOn"), false);
     equal(
       waiting.reviewUnit.currentDecision?.decision.targetReviewDecisionId,
       blocked.decision.targetReviewDecisionId,
@@ -238,6 +262,193 @@ test("落地后的回调不再重发；过期基线被拒；blocked 之后只有
       ),
       rejectedWith("target-phase"),
     );
+  } finally {
+    await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
+  }
+});
+
+test("1.4.8：搁置着等使用者的结果把问题随评审单元带出，结束等待的决定必须带回答、再搁置不必；检查点名的锚点与决定所依的条目都要认得", async () => {
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture({
+    requirementMarkdown: `${FIXTURE_REQUIREMENT_MARKDOWN}
+## 可由 Controller 直接决定的事项
+
+- 两个等价的参数名保留哪一个。
+- 一条不影响结果的告警是否保留。
+`,
+  });
+  try {
+    const judgment = implementationReviewJudgmentWire("blocked");
+    const [check] = judgment.independentChecks;
+    const QUESTION = "保留旧的默认值，还是按新需求改掉？";
+    const ANSWER = "保留旧的默认值。";
+
+    // 检查点名的锚点不在任务包里、决定所依的条目不在需求里：拒绝，什么都没记。
+    await rejects(
+      decideFixtureImplementation(fixture, {
+        ...judgment,
+        idempotencyKey: "fixture-park-unknown-anchor",
+        independentChecks: [{ ...check, anchorIds: ["planning-commit", "ac-9"] }],
+      }),
+      blockedBy("check-anchors", "$request.decision", "check-anchors:unknown-anchor:ac-9"),
+    );
+    await rejects(
+      decideFixtureImplementation(fixture, {
+        ...judgment,
+        idempotencyKey: "fixture-park-unknown-item",
+        delegatedItems: ["cd-2", "cd-3"],
+      }),
+      blockedBy("delegated-items", "$request.decision", "delegated-items:unknown-item:cd-3"),
+    );
+
+    // 搁置，等使用者回答：下一步是使用者的，前沿与工具（没有）照旧。
+    const parked = await decideFixtureImplementation(
+      fixture,
+      {
+        ...judgment,
+        idempotencyKey: "fixture-park-user",
+        independentChecks: [{ ...check, anchorIds: ["planning-commit"], establishedBy: "reading" }],
+        waitingOn: { party: "user", question: QUESTION },
+      },
+      decisionOptions(at("12:15:00"), "b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1"),
+    );
+    equal(parked.target.phase, "review-blocked");
+    equal(parked.next.frontier, "implementation-review-blocked");
+    equal(parked.next.owner, "user");
+    equal(parked.next.suggestedTool, null);
+    deepEqual(plain(parked.next.blockers), ["external-condition"]);
+
+    // 接手的 Controller 会话从评审单元读到使用者被问了什么，以及这条检查核的是哪个锚点、怎么得出的。
+    const waiting = await inspectFixtureReview(fixture, fixture.targetTaskId, {
+      clock: () => at("12:16:00"),
+    });
+    equal(waiting.reviewUnit.status, "review-blocked");
+    deepEqual(plain(waiting.reviewUnit.currentDecision?.decision.waitingOn), {
+      party: "user",
+      question: QUESTION,
+    });
+    deepEqual(plain(waiting.reviewUnit.currentDecision?.decision.independentChecks), [
+      { ...check, anchorIds: ["planning-commit"], establishedBy: "reading" },
+    ]);
+    deepEqual(plain(waiting.reviewUnit.resumptionBasis), { kind: "condition-cleared" });
+    equal(allows(waiting.reviewUnit, "accept"), true);
+
+    // 结束等待的决定不带使用者的回答：拒绝，原因说的就是缺什么。
+    const resumed = (previousDecisionId: typeof parked.decision.targetReviewDecisionId) => ({
+      previousDecisionId,
+      basis: { kind: "condition-cleared" as const },
+      summary: "使用者已经回答。",
+    });
+    await rejects(
+      IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+        CODEX_TEST_HOST_RUNTIME,
+        {
+          ...fixtureImplementationDecisionRequest(
+            fixture,
+            waiting,
+            parked.event.streamRevision,
+            "accept",
+            "fixture-park-accept-without-answer",
+          ),
+          resumption: resumed(parked.decision.targetReviewDecisionId),
+        },
+        decisionOptions(at("12:17:00"), "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2"),
+      ),
+      blockedBy(
+        "resumption-user-answer-missing",
+        "$request.resumption",
+        "resumption-user-answer-missing",
+      ),
+    );
+
+    // 再搁置一次（使用者还没答）不要求回答。
+    const parkedAgain = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        ...fixtureImplementationDecisionRequest(
+          fixture,
+          waiting,
+          parked.event.streamRevision,
+          "blocked",
+          "fixture-park-user-again",
+        ),
+        resumption: resumed(parked.decision.targetReviewDecisionId),
+        waitingOn: { party: "user", question: QUESTION },
+      },
+      decisionOptions(at("12:18:00"), "b3b3b3b3-b3b3-4b3b-8b3b-b3b3b3b3b3b3"),
+    );
+    equal(parkedAgain.status, "committed");
+    equal(parkedAgain.next.owner, "user");
+    const stillWaiting = await inspectFixtureReview(fixture, fixture.targetTaskId, {
+      clock: () => at("12:19:00"),
+    });
+
+    // 使用者答了，但还要等一个外部条件：回答记在这次续接上，搁置改为等条件，下一步回到 Controller。
+    const awaitingCondition = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        ...fixtureImplementationDecisionRequest(
+          fixture,
+          stillWaiting,
+          parkedAgain.event.streamRevision,
+          "blocked",
+          "fixture-park-condition",
+        ),
+        resumption: {
+          ...resumed(parkedAgain.decision.targetReviewDecisionId),
+          basis: { kind: "condition-cleared", userAnswer: ANSWER },
+        },
+        waitingOn: { party: "condition" },
+        delegatedItems: ["cd-1"],
+      },
+      decisionOptions(at("12:20:00"), "b4b4b4b4-b4b4-4b4b-8b4b-b4b4b4b4b4b4"),
+    );
+    equal(awaitingCondition.next.owner, "controller");
+    const conditional = await inspectFixtureReview(fixture, fixture.targetTaskId, {
+      clock: () => at("12:21:00"),
+    });
+    const current = conditional.reviewUnit.currentDecision?.decision;
+    deepEqual(plain(current?.waitingOn), { party: "condition" });
+    deepEqual(plain(current?.resumption?.basis), { kind: "condition-cleared", userAnswer: ANSWER });
+    equal(current?.workType, "implementation");
+    deepEqual(plain(current?.workType === "implementation" ? current.delegatedItems : null), [
+      "cd-1",
+    ]);
+    // 前两次搁置在历史里，各带着当时的问题。
+    deepEqual(
+      conditional.reviewUnit.priorReviewHistory.map((entry) => plain(entry.decision.waitingOn)),
+      [
+        { party: "user", question: QUESTION },
+        { party: "user", question: QUESTION },
+      ],
+    );
+
+    // 现在等的是条件：接受不要求回答；依 cd-2 接受，条目记在决定上。
+    const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        ...fixtureImplementationDecisionRequest(
+          fixture,
+          conditional,
+          awaitingCondition.event.streamRevision,
+          "accept",
+          "fixture-park-accepted",
+        ),
+        resumption: resumed(awaitingCondition.decision.targetReviewDecisionId),
+        delegatedItems: ["cd-2"],
+      },
+      decisionOptions(at("12:22:00"), "b5b5b5b5-b5b5-4b5b-8b5b-b5b5b5b5b5b5"),
+    );
+    equal(accepted.target.phase, "accepted");
+    const snapshot = await readControllerImplementationReviewDecisionServiceSnapshot(fixture);
+    const target = snapshot.targets.find((entry) => entry.targetTaskId === fixture.targetTaskId);
+    if (target?.status !== "review-decided") throw new Error("Expected a decided target.");
+    const decision = target.reviewDecision;
+    if (decision.kind !== "WakeflowControllerImplementationReviewDecision") {
+      throw new Error("Expected an implementation decision.");
+    }
+    deepEqual(plain(decision.delegatedItems), ["cd-2"]);
+    equal(Object.hasOwn(decision, "waitingOn"), false);
+    deepEqual(plain(decision.resumption?.basis), { kind: "condition-cleared" });
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
   }

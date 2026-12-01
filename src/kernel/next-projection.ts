@@ -38,7 +38,8 @@ export interface NextProjectionRouteShape {
     readonly target?: Readonly<{ readonly targetTaskId: string }>;
     readonly deliveryId?: string;
   }>[];
-  readonly blockers: readonly Readonly<{ readonly kind: string }>[];
+  /** `waitingOn`：一份搁置的评审决定写明在等谁（1.4.8）；只有它为 `user` 时影响责任方。 */
+  readonly blockers: readonly Readonly<{ readonly kind: string; readonly waitingOn?: string }>[];
   readonly demandId?: string;
   readonly observedEventStream?: Readonly<{ readonly streamRevision: number }>;
 }
@@ -287,9 +288,12 @@ export function deriveNextProjection(
     });
   }
   if (route.disposition === "blocked") {
+    // 没有一个前沿能动，而其中一份搁置写明在等使用者回答：下一步是使用者的（1.4.8）。前沿、工具（没有）
+    // 与阻塞项照旧；还有别的前沿能动时路由是 work-available，走不到这里。
+    const waitingOnUser = route.blockers.some((blocker) => blocker.waitingOn === "user");
     return Object.freeze({
       frontier: first.kind,
-      owner: mapped?.owner ?? "user",
+      owner: waitingOnUser ? "user" : (mapped?.owner ?? "user"),
       suggestedTool: null,
       blockers,
       ...subject,

@@ -2059,6 +2059,9 @@
             },
             "decisionDigest": {
               "$ref": "#/$defs/sha256Digest"
+            },
+            "waitingOn": {
+              "enum": ["user", "condition"]
             }
           }
         }

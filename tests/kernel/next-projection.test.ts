@@ -106,6 +106,54 @@ test("next projection 按路由第一前沿派生责任方与建议工具", () =
   );
 });
 
+test("搁置着等使用者回答、别的都动不了时下一步是使用者的；等条件、没写、或还有前沿能动时照旧（1.4.8）", () => {
+  const parked = (waitingOn: readonly (string | undefined)[], disposition = "blocked") =>
+    deriveNextProjection({
+      disposition,
+      frontiers: [
+        {
+          kind: "implementation-review-blocked",
+          target: { targetTaskId: "target-task_a" },
+        },
+        { kind: "test-review-blocked", target: { targetTaskId: "target-task_b" } },
+      ],
+      blockers: waitingOn.map((party) => ({
+        kind: "external-condition",
+        ...(party === undefined ? {} : { waitingOn: party }),
+      })),
+      demandId: "demand_a",
+      observedEventStream: { streamRevision: 7 },
+    });
+  // 责任方变成使用者；前沿、工具（没有）、阻塞项的种类与标识都照旧。
+  deepEqual(parked(["user"]), {
+    frontier: "implementation-review-blocked",
+    owner: "user",
+    suggestedTool: null,
+    blockers: ["external-condition"],
+    subject: { demandId: "demand_a", streamRevision: 7, targetTaskId: "target-task_a" },
+  });
+  // 两个搁置里只要有一个在等使用者。
+  equal(parked(["condition", "user"]).owner, "user");
+  // 等别的条件、没写 waitingOn（1.4.8 之前的决定）：与此前相同，责任方是 Controller。
+  for (const waitingOn of [["condition"], [undefined], ["condition", undefined], []]) {
+    deepEqual(parked(waitingOn), {
+      frontier: "implementation-review-blocked",
+      owner: "controller",
+      suggestedTool: null,
+      blockers: waitingOn.map(() => "external-condition"),
+      subject: { demandId: "demand_a", streamRevision: 7, targetTaskId: "target-task_a" },
+    });
+  }
+  // 还有别的前沿能动：路由是 work-available，这条规则不生效，工具照给。
+  deepEqual(parked(["user"], "work-available"), {
+    frontier: "implementation-review-blocked",
+    owner: "controller",
+    suggestedTool: "wakeflow_record_implementation_review_decision",
+    blockers: ["external-condition"],
+    subject: { demandId: "demand_a", streamRevision: 7, targetTaskId: "target-task_a" },
+  });
+});
+
 test("next frontier 表只指向登记的公共工具名或 null", () => {
   for (const [kind, route] of Object.entries(NEXT_FRONTIER_TABLE)) {
     equal(/^[a-z][a-z0-9-]+$/u.test(kind), true, kind);

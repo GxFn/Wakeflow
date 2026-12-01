@@ -4,6 +4,7 @@ import {
   collectEvidenceReferences,
   deriveCallbackLanding,
   deriveCredentialBlockers,
+  deriveDelegatedItemBlockers,
   deriveImplementationAllowedDecisions,
   deriveImplementationDecisionBlockers,
   derivePrivacyRules,
@@ -30,7 +31,8 @@ import type { TestContractStep } from "../../../src/governance/tasking/task-pack
 /**
  * 结果导入与评审的纯决定（§13.87 D2 D3 D6 D7）：定位符计划、隐私规则、完成证据、回调状态、
  * 允许的决定与阻塞项（含第三次 rework 的刹车，W21 修法 B）、approved 基线与并集判定、重跑范围
- * 恰为未决步骤（W23）。这里没有 I/O。级别 0（纯逻辑）。
+ * 恰为未决步骤（W23）；1.4.8 的三条规则——检查点名的锚点或步骤必须在任务包里、搁置着等使用者的结果由
+ * 结束等待的决定带回回答、决定所依的条目必须在需求里。这里没有 I/O。级别 0（纯逻辑）。
  */
 
 const EVIDENCE_ID = "evidence_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -404,13 +406,15 @@ test("实现决定：accept 要求 completed 与完成证据；resumption 只接
     currentDecisionId: null,
     escalationEventId: null,
     escalationAnswered: false,
+    waitingOnUser: false,
   };
-  deepEqual(deriveResumptionBlockers(reported, undefined), []);
+  deepEqual(deriveResumptionBlockers(reported, undefined, "accept"), []);
   deepEqual(
-    deriveResumptionBlockers(reported, {
-      previousDecisionId: "x",
-      basis: { kind: "condition-cleared" },
-    }),
+    deriveResumptionBlockers(
+      reported,
+      { previousDecisionId: "x", basis: { kind: "condition-cleared" } },
+      "accept",
+    ),
     ["resumption-unexpected"],
   );
   const blocked = {
@@ -418,20 +422,23 @@ test("实现决定：accept 要求 completed 与完成证据；resumption 只接
     currentDecisionId: "d1",
     escalationEventId: null,
     escalationAnswered: false,
+    waitingOnUser: false,
   };
-  deepEqual(deriveResumptionBlockers(blocked, undefined), ["resumption-missing"]);
+  deepEqual(deriveResumptionBlockers(blocked, undefined, "accept"), ["resumption-missing"]);
   deepEqual(
-    deriveResumptionBlockers(blocked, {
-      previousDecisionId: "d1",
-      basis: { kind: "condition-cleared" },
-    }),
+    deriveResumptionBlockers(
+      blocked,
+      { previousDecisionId: "d1", basis: { kind: "condition-cleared" } },
+      "accept",
+    ),
     [],
   );
   deepEqual(
-    deriveResumptionBlockers(blocked, {
-      previousDecisionId: "d0",
-      basis: { kind: "decision-recorded", escalationEventId: "e1" },
-    }),
+    deriveResumptionBlockers(
+      blocked,
+      { previousDecisionId: "d0", basis: { kind: "decision-recorded", escalationEventId: "e1" } },
+      "accept",
+    ),
     ["resumption-previous-decision", "resumption-basis:decision-recorded"],
   );
   const escalated = {
@@ -439,21 +446,146 @@ test("实现决定：accept 要求 completed 与完成证据；resumption 只接
     currentDecisionId: "d1",
     escalationEventId: "e1",
     escalationAnswered: false,
+    waitingOnUser: false,
   };
   deepEqual(
-    deriveResumptionBlockers(escalated, {
-      previousDecisionId: "d1",
-      basis: { kind: "decision-recorded", escalationEventId: "e1" },
-    }),
+    deriveResumptionBlockers(
+      escalated,
+      { previousDecisionId: "d1", basis: { kind: "decision-recorded", escalationEventId: "e1" } },
+      "accept",
+    ),
     ["awaiting-decision"],
   );
   deepEqual(
     deriveResumptionBlockers(
       { ...escalated, escalationAnswered: true },
       { previousDecisionId: "d1", basis: { kind: "decision-recorded", escalationEventId: "e2" } },
+      "accept",
     ),
     ["resumption-escalation-event"],
   );
+});
+
+test("搁置着等使用者的结果：结束等待的决定必须带回答，再搁置与升级不必；没写 waitingOn 的搁置照旧（1.4.8）", () => {
+  const parked = (waitingOnUser: boolean) => ({
+    status: "review-blocked" as const,
+    currentDecisionId: "d1",
+    escalationEventId: null,
+    escalationAnswered: false,
+    waitingOnUser,
+  });
+  const plain = { previousDecisionId: "d1", basis: { kind: "condition-cleared" as const } };
+  const answered = {
+    previousDecisionId: "d1",
+    basis: { kind: "condition-cleared" as const, userAnswer: "Keep the old default." },
+  };
+  // 等使用者：接受、打回、再跑一次都要回答；再搁置与升级不要。
+  for (const decision of ["accept", "rework", "request-another-attempt"] as const) {
+    deepEqual(
+      deriveResumptionBlockers(parked(true), plain, decision),
+      ["resumption-user-answer-missing"],
+      decision,
+    );
+    deepEqual(deriveResumptionBlockers(parked(true), answered, decision), [], decision);
+  }
+  for (const decision of ["blocked", "escalate"] as const) {
+    deepEqual(deriveResumptionBlockers(parked(true), plain, decision), [], decision);
+    deepEqual(deriveResumptionBlockers(parked(true), answered, decision), [], decision);
+  }
+  // 没写 waitingOn（1.4.8 之前的会话，或等的是别的条件）：任何决定都不要回答，带了也收。
+  for (const decision of [
+    "accept",
+    "rework",
+    "request-another-attempt",
+    "blocked",
+    "escalate",
+  ] as const) {
+    deepEqual(deriveResumptionBlockers(parked(false), plain, decision), [], decision);
+    deepEqual(deriveResumptionBlockers(parked(false), answered, decision), [], decision);
+  }
+  // 指错了上一份决定时那一条排在前面，是拒绝的原因；缺回答跟在后面。
+  deepEqual(
+    deriveResumptionBlockers(parked(true), { ...plain, previousDecisionId: "d0" }, "accept"),
+    ["resumption-previous-decision", "resumption-user-answer-missing"],
+  );
+  // 依据的种类不对时只报种类：回答属于 condition-cleared，没有它可挂的地方。
+  deepEqual(
+    deriveResumptionBlockers(
+      parked(true),
+      { previousDecisionId: "d1", basis: { kind: "decision-recorded", escalationEventId: "e1" } },
+      "accept",
+    ),
+    ["resumption-basis:decision-recorded"],
+  );
+});
+
+test("检查点名的锚点必须是任务包的验收锚点：每种决定都核对，排在已有阻塞项之后，同一个只报一次（1.4.8）", () => {
+  const confirmed = {
+    status: "confirmed" as const,
+    recordId: "r1",
+    event: "stop" as const,
+    observedAt: REPORTED_AT,
+  };
+  const view = {
+    outcome: "completed" as const,
+    targetCompletion: confirmed,
+    acceptanceAnchorIds: ["ac-1", "ac-2"],
+    managedEvidenceIds: [],
+    reworkCount: 0,
+    escalationAnswered: false,
+  };
+  for (const decision of ["accept", "rework", "blocked", "escalate"] as const) {
+    const outcome = decision === "rework" ? ("failed" as const) : ("passed" as const);
+    // 点名的都在任务包里、同一个锚点由两条检查核、有的检查不点名：都不阻塞。
+    deepEqual(
+      deriveImplementationDecisionBlockers(decision, view, [
+        { outcome, anchorIds: ["ac-1"] },
+        { outcome, anchorIds: ["ac-1", "ac-2"] },
+        { outcome },
+      ]),
+      [],
+      decision,
+    );
+    deepEqual(
+      deriveImplementationDecisionBlockers(decision, view, [
+        { outcome, anchorIds: ["ac-9", "ac-1"] },
+        { outcome, anchorIds: ["ac-9", "anchor.other"] },
+      ]),
+      ["check-anchors:unknown-anchor:ac-9", "check-anchors:unknown-anchor:anchor.other"],
+      decision,
+    );
+  }
+  // 已有的阻塞项照旧排在前面（它是拒绝的原因）。
+  deepEqual(
+    deriveImplementationDecisionBlockers("rework", view, [
+      { outcome: "passed", anchorIds: ["ac-9"] },
+    ]),
+    ["rework-checks:no-failed", "check-anchors:unknown-anchor:ac-9"],
+  );
+  deepEqual(
+    deriveImplementationDecisionBlockers(
+      "accept",
+      { ...view, targetCompletion: { status: "pending" } },
+      [{ outcome: "passed", anchorIds: ["ac-9"] }],
+    ),
+    ["target-completion-pending", "check-anchors:unknown-anchor:ac-9"],
+  );
+  // 允许集推导不给检查，不受影响。
+  deepEqual(deriveImplementationAllowedDecisions(view), [
+    "accept",
+    "rework",
+    "blocked",
+    "escalate",
+  ]);
+});
+
+test("决定所依的条目必须是需求里交给 Controller 直接决定的事项；需求没有那一节时每一条都不认识（1.4.8）", () => {
+  deepEqual(deriveDelegatedItemBlockers(["cd-1", "cd-2"], ["cd-2"]), []);
+  deepEqual(deriveDelegatedItemBlockers(["cd-1", "cd-2"], ["cd-1", "cd-3", "cd-12"]), [
+    "delegated-items:unknown-item:cd-3",
+    "delegated-items:unknown-item:cd-12",
+  ]);
+  deepEqual(deriveDelegatedItemBlockers([], ["cd-1"]), ["delegated-items:unknown-item:cd-1"]);
 });
 
 function contractStep(stepId: string, then: string): TestContractStep {
@@ -831,6 +963,57 @@ test("限定范围的重跑必须恰好覆盖未决步骤：失败的，加上�
   equal(deriveUnionVerdict(baselined), "pass");
   deepEqual(rerun(["ts-3"], admission(baselined)), ["no-pending-step", "step-scope:ts-3"]);
   deepEqual(deriveTestAllowedDecisions(admission(baselined)), ["accept", "escalate"]);
+});
+
+test("检查点名的步骤必须是这份测试合同的步骤：每种决定都核对，排在路由阻塞项之后（1.4.8）", () => {
+  const contract = [contractStep("ts-1", "A"), contractStep("ts-2", "B")];
+  const allPass = admission(
+    deriveStepViews(
+      contract,
+      { steps: [step("ts-1", "pass"), step("ts-2", "pass")], stepIds: null },
+      [],
+      [],
+    ),
+  );
+  // 点名的都在合同里、两条检查核同一步、有的检查不点名：不阻塞。
+  deepEqual(
+    deriveTestDecisionBlockers(
+      {
+        decision: "accept",
+        independentChecks: [{ stepIds: ["ts-1"] }, { stepIds: ["ts-1", "ts-2"] }, {}],
+      },
+      allPass,
+    ),
+    [],
+  );
+  // 不在合同里的步骤：每种决定都报，同一步只报一次；路由自己的阻塞项照旧排在前面。
+  const strangers = [{ stepIds: ["ts-9", "ts-1"] }, { stepIds: ["ts-9", "ts-7"] }];
+  deepEqual(
+    deriveTestDecisionBlockers({ decision: "accept", independentChecks: strangers }, allPass),
+    ["check-steps:unknown-step:ts-9", "check-steps:unknown-step:ts-7"],
+  );
+  deepEqual(
+    deriveTestDecisionBlockers({ decision: "escalate", independentChecks: strangers }, allPass),
+    ["check-steps:unknown-step:ts-9", "check-steps:unknown-step:ts-7"],
+  );
+  deepEqual(
+    deriveTestDecisionBlockers({ decision: "blocked", independentChecks: strangers }, allPass),
+    ["blocked-basis", "check-steps:unknown-step:ts-9", "check-steps:unknown-step:ts-7"],
+  );
+  deepEqual(
+    deriveTestDecisionBlockers(
+      { decision: "request-another-attempt", stepIds: ["ts-1"], independentChecks: strangers },
+      allPass,
+    ),
+    [
+      "no-pending-step",
+      "step-scope:ts-1",
+      "check-steps:unknown-step:ts-9",
+      "check-steps:unknown-step:ts-7",
+    ],
+  );
+  // 允许集推导不给检查，不受影响。
+  deepEqual(deriveTestAllowedDecisions(allPass), ["accept", "escalate"]);
 });
 
 test("Controller 决定文本只拒凭证类命中，字符串叶子递归收集（复审 G3）", () => {

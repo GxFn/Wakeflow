@@ -19,6 +19,7 @@ import {
   summarizeGates,
   type VerifyGate,
   verifyNext,
+  WORK_CLAIM_RECOVERY,
   type WorkspaceGateFacts,
 } from "../../../src/capabilities/observation/decide.js";
 import { WAKEFLOW_CONFIG_FILE_REF } from "../../../src/configuration/wakeflow-config-authority-snapshot.js";
@@ -30,11 +31,13 @@ import {
   WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF,
   WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF,
 } from "../../../src/kernel/layout.js";
+import { NEXT_FRONTIER_TABLE } from "../../../src/kernel/next-projection.js";
 
 /**
  * 级别 0（纯逻辑）：观察切片的纯决定（gate-log §13.94 D1、D3、D10）：下一步的排序、去重与上限；十六道工作区门
  * 按名字排序，每门只看纯事实；汇总里 unavailable 算不通过但分开计数；verify 的 next 指向维护
- * （制品过期先指向用户或 resume）；投影新鲜度取最坏目标。
+ * （制品过期先指向用户或 resume，只有孤儿认领不通过时指向认领恢复）；status 自己的原因都是 next 表的行（S7）；
+ * 投影新鲜度取最坏目标。
  */
 
 const DEMAND_A = "demand_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -538,6 +541,108 @@ test("deriveNextActions：被打断的 Demand 事务各出一条 demand-recovery
   );
 });
 
+test("deriveNextActions：持有孤儿认领的窗口各出一条认领恢复（按 windowId，R25），排在 Demand 恢复之后、未登记窗口之前；责任方与工具取自 next 表；没有孤儿时不出现", () => {
+  const actions = deriveNextActions(
+    nextInput({
+      maintenance: true,
+      recoveries: [{ demandId: DEMAND_A, tool: "wakeflow_continue_demand" }],
+      orphanClaimWindows: [WINDOW_C, WINDOW_B, WINDOW_C],
+      unregisteredWindows: [
+        { windowId: WINDOW_A, podId: POD_MAIN, placement: "primary", podActive: true },
+      ],
+      demands: [
+        {
+          demandId: DEMAND_B,
+          placement: "primary",
+          disposition: "work-available",
+          frontier: "implementation-delivery-planning",
+          owner: "controller",
+          suggestedTool: "wakeflow_prepare_delivery",
+        },
+      ],
+    }),
+  );
+  deepEqual(
+    actions.map((action) => [action.owner, action.tool, action.reason, action.subject]),
+    [
+      ["controller", "wakeflow_maintain_workspace", "workspace-maintenance", null],
+      ["controller", "wakeflow_continue_demand", "demand-recovery", DEMAND_A],
+      ["controller", "wakeflow_register_window_binding", "work-claim-recovery", WINDOW_B],
+      ["controller", "wakeflow_register_window_binding", "work-claim-recovery", WINDOW_C],
+      ["controller", "wakeflow_register_window_binding", "pod-window-registration", WINDOW_A],
+      ["controller", "wakeflow_prepare_delivery", "implementation-delivery-planning", DEMAND_B],
+    ],
+  );
+  deepEqual(NEXT_FRONTIER_TABLE[WORK_CLAIM_RECOVERY], {
+    owner: "controller",
+    tool: "wakeflow_register_window_binding",
+  });
+  // 只有孤儿认领时它就是下一步，不退回"去写需求"。
+  equal(
+    nextFromActions(deriveNextActions(nextInput({ orphanClaimWindows: [WINDOW_A] }))).frontier,
+    WORK_CLAIM_RECOVERY,
+  );
+  equal(
+    deriveNextActions(nextInput({ orphanClaimWindows: [] })).some(
+      (action) => action.reason === WORK_CLAIM_RECOVERY,
+    ),
+    false,
+  );
+});
+
+test("status 自己的原因都是 next 表的行（S7）：四个逐窗口与空闲原因的责任方与工具取自表，输出与表一致；表里有这几行", () => {
+  for (const [reason, owner, tool] of [
+    [STALE_WINDOW_RESUME, "controller", null],
+    [STALE_WINDOW_RELAUNCH, "controller", "wakeflow_register_window_binding"],
+    ["permission-mode-mismatch", "controller", null],
+    [IDLE_REQUIREMENT_AUTHORING, "user", null],
+  ] as const) {
+    deepEqual(NEXT_FRONTIER_TABLE[reason], { owner, tool }, reason);
+  }
+  const actions = deriveNextActions(
+    nextInput({
+      staleWindows: [
+        { windowId: WINDOW_A, conversed: true },
+        { windowId: WINDOW_B, conversed: false },
+      ],
+      permissionModeMismatchWindows: [WINDOW_C],
+    }),
+  );
+  const fromTable = (reason: keyof typeof NEXT_FRONTIER_TABLE, subject: string | null) => ({
+    ...NEXT_FRONTIER_TABLE[reason],
+    reason,
+    subject,
+  });
+  deepEqual(
+    actions.map((action) => ({ ...action })),
+    [
+      fromTable("window-artifact-stale", null),
+      fromTable(STALE_WINDOW_RESUME, WINDOW_A),
+      fromTable(STALE_WINDOW_RELAUNCH, WINDOW_B),
+      fromTable("permission-mode-mismatch", WINDOW_C),
+    ],
+  );
+  deepEqual(
+    deriveNextActions(nextInput()).map((action) => ({ ...action })),
+    [fromTable(IDLE_REQUIREMENT_AUTHORING, null)],
+  );
+  // 有意偏离表的两处照旧：制品过期的换代者按宿主画像，恢复的工具随记录的种类。
+  deepEqual(
+    deriveNextActions(
+      nextInput({
+        artifactServerOutdated: true,
+        artifactServerRefreshOwner: "controller",
+        artifactServerSupersededBy: "1.4.9",
+        recoveries: [{ demandId: DEMAND_A, tool: "wakeflow_cancel_demand" }],
+      }),
+    ).map((action) => [action.owner, action.tool, action.reason, action.subject]),
+    [
+      ["controller", null, "runtime-artifact-outdated", "1.4.9"],
+      ["controller", "wakeflow_cancel_demand", "demand-recovery", DEMAND_A],
+    ],
+  );
+});
+
 test("verifyNext：有 Demand 停在被打断的事务上时，排在制品之后、窗口与维护之前指向它的 recover，标识放在 blockers 里；门全过时不指向", () => {
   const failing = (name: string, code: string | null): VerifyGate => ({
     name,
@@ -578,6 +683,70 @@ test("verifyNext：有 Demand 停在被打断的事务上时，排在制品之�
     "runtime-artifact-outdated",
   );
   equal(verifyNext([], "user", recoveries).frontier, null);
+});
+
+test("verifyNext：只有 work-claims 不通过、而且只因为孤儿认领时指向登记工具的认领恢复（R25）；码截断的尾巴不妨碍；读不出的认领、门不可用或还有别的门不通过时照旧先维护，制品与恢复仍在前", () => {
+  const claims = (status: VerifyGate["status"], code: string | null): VerifyGate => ({
+    name: "work-claims",
+    owner: "work-claims",
+    status,
+    code,
+    evidence: [],
+  });
+  const orphans = claims("fail", `orphan:${WINDOW_A},orphan:${WINDOW_B}`);
+  deepEqual(verifyNext([orphans], "user"), {
+    frontier: "work-claim-recovery",
+    owner: "controller",
+    suggestedTool: "wakeflow_register_window_binding",
+    blockers: ["work-claims:fail"],
+  });
+  // 真实的门从事实算出同一个码：healthy 事实里把认领标成孤儿，只有这一门不通过。
+  const fromFacts = deriveWorkspaceGates(
+    healthyFacts({ claims: [{ windowId: WINDOW_A, orphan: true }] }),
+  );
+  equal(verifyNext(fromFacts, "user").frontier, "work-claim-recovery");
+  // 五个以上的孤儿让码截断成 `…,more-<n>`：看得见的都是孤儿就照样指向恢复。
+  const many = Array.from(
+    { length: 8 },
+    (_, index) => `window_${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`,
+  );
+  const truncated = deriveWorkspaceGates(
+    healthyFacts({ claims: many.map((windowId) => ({ windowId, orphan: true })) }),
+  );
+  equal(gateOf(truncated, "work-claims").code?.includes(",more-"), true);
+  equal(verifyNext(truncated, "user").frontier, "work-claim-recovery");
+  // 读不出的认领、门不可用：维护（维护的 reconcile 才看得见读不出的条目）。
+  for (const gate of [
+    claims("fail", `orphan:${WINDOW_A},unreadable:1`),
+    claims("fail", "unreadable:1"),
+    claims("unavailable", "demands:unavailable"),
+    claims("fail", null),
+  ]) {
+    equal(verifyNext([gate], "user").frontier, "workspace-maintenance", String(gate.code));
+  }
+  // 还有别的门不通过（哪怕只是 unavailable）：照旧先维护。
+  const other: VerifyGate = {
+    name: "config-authority",
+    owner: "config",
+    status: "unavailable",
+    code: null,
+    evidence: [],
+  };
+  equal(verifyNext([orphans, other], "user").frontier, "workspace-maintenance");
+  // 更早的分支不变：制品过期与 Demand 恢复仍在前。
+  const outdated: VerifyGate = {
+    name: "runtime-artifact",
+    owner: "runtime",
+    status: "fail",
+    code: "server-outdated",
+    evidence: [],
+  };
+  equal(verifyNext([orphans, outdated], "user").frontier, "runtime-artifact-outdated");
+  equal(
+    verifyNext([orphans], "user", [{ demandId: DEMAND_A, tool: "wakeflow_complete_demand" }])
+      .frontier,
+    "demand-recovery",
+  );
 });
 
 test("verifyNext：blockers 不超过结果 Schema 的 64 条；门的条目在前，suggestedTool 对着的那个 Demand 总在里面", () => {

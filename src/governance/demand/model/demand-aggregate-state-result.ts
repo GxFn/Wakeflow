@@ -1,8 +1,8 @@
 import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { MAXIMUM_WORK_CLAIM_GENERATION } from "../../delivery/work-claims.js";
 import { type TargetResult, targetResultIdForClaim } from "../../result/target-result.js";
 import {
   deriveTargetResultCallbackId,
-  TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
   type TargetResultCallbackRecord,
   type TargetResultCallbackReissue,
 } from "../../result/target-result-callback.js";
@@ -288,7 +288,8 @@ export function reissueCallbackInDemandAggregateState(
     callback.callbackId !== reissue.callbackId ||
     callback.generation !== reissue.previousGeneration ||
     callback.promptDigest !== reissue.promptDigest ||
-    reissue.generation > TARGET_RESULT_CALLBACK_GENERATION_LIMIT
+    // 回调代际上限就是声明代际上限（S5）。
+    reissue.generation > MAXIMUM_WORK_CLAIM_GENERATION
   ) {
     fail("transition", "$/targetTasks");
   }

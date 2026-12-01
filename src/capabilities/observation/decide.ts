@@ -223,6 +223,11 @@ export interface NextActionInput {
    * 那一步要么被拒绝，要么会在半个事务上接着做。
    */
   readonly recoveries?: readonly Readonly<DemandRecoveryAction>[];
+  /**
+   * 持有孤儿工作认领的窗口（R25）：认领的持有者不是活动 Demand，或窗口当前绑定不是它记下的那一代——与
+   * `claims[].orphan` 同一个判断。活动 Demand 集合读不出时调用方不传：那时每份认领都会被算成孤儿。
+   */
+  readonly orphanClaimWindows?: readonly string[];
 }
 
 export interface DemandRecoveryAction {
@@ -231,24 +236,49 @@ export interface DemandRecoveryAction {
 }
 
 const NEXT_ACTIONS_MAXIMUM = 64;
-const WORKSPACE_MAINTENANCE_FRONTIER = "workspace-maintenance" as const;
+const WORKSPACE_MAINTENANCE_FRONTIER = "workspace-maintenance" as const satisfies WakeflowFrontier;
 /** pending 的 supplement 包并入完成了它父需求的 Demand（Q7 裁决）：requirement-supplement 续接。 */
-const SUPPLEMENT_ATTACH = "supplement-attach" as const;
+const SUPPLEMENT_ATTACH = "supplement-attach" as const satisfies WakeflowFrontier;
 /**
  * 过期窗口的逐窗口路线（open-items W41）：从未有过对话的会话宿主不能 --resume，直接重开
  * （close → launch → replace → mark，登记工具是其中的 Wakeflow 一步）；有过对话的就地 resume。
  */
-export const STALE_WINDOW_RELAUNCH = "stale-window-relaunch" as const;
-export const STALE_WINDOW_RESUME = "stale-window-resume" as const;
+export const STALE_WINDOW_RELAUNCH = "stale-window-relaunch" as const satisfies WakeflowFrontier;
+export const STALE_WINDOW_RESUME = "stale-window-resume" as const satisfies WakeflowFrontier;
 /**
  * 被清空的绑定窗口重新接上（open-items Y22）：助手取新会话的观察（tmux 的 `rebind`），登记工具 `replace`，再 `mark`。
  * 窗口持有工作认领时路线不带工具：先把在途的投递了结。
  */
 export const WINDOW_SESSION_CLEARED = "window-session-cleared" as const satisfies WakeflowFrontier;
 /** 窗口会话的权限模式与启动要求不同（open-items X4）；与投递结局里的同名阻塞是同一件事。 */
-const PERMISSION_MODE_MISMATCH = "permission-mode-mismatch" as const;
+const PERMISSION_MODE_MISMATCH = "permission-mode-mismatch" as const satisfies WakeflowFrontier;
 /** 空闲工作区的下一步：用户在 Design 窗口起草需求（§13.188 I1）。 */
-export const IDLE_REQUIREMENT_AUTHORING = "requirement-authoring" as const;
+export const IDLE_REQUIREMENT_AUTHORING =
+  "requirement-authoring" as const satisfies WakeflowFrontier;
+/**
+ * 孤儿工作认领的恢复（研究 6.1 第 1、2 条，R25）：持有者不是活动 Demand，或窗口当前绑定不是认领记下的那一代。
+ * 登记工具的 `release-claim` 放行孤儿认领，窗口还活着也一样（使用者裁决 2026-12-01 第 4 条）。
+ */
+export const WORK_CLAIM_RECOVERY = "work-claim-recovery" as const satisfies WakeflowFrontier;
+
+/**
+ * status 自己的一条动作：责任方与工具取自 `next` 表的那一行，`extra` 只写调用处有意的偏离（与 `nextAt`
+ * 同一个约定）。来自 Demand 路由的前沿不走这里，它们的责任方与工具由路由的投影给出。
+ */
+function tableAction(
+  reason: WakeflowFrontier,
+  subject: string | null,
+  extra: Readonly<{ owner?: NextActionOwner; tool?: WakeflowToolName | null }> = {},
+): NextAction {
+  const row: Readonly<{ owner: NextActionOwner; tool: WakeflowToolName | null }> =
+    NEXT_FRONTIER_TABLE[reason];
+  return {
+    owner: extra.owner ?? row.owner,
+    tool: extra.tool === undefined ? row.tool : extra.tool,
+    reason,
+    subject,
+  };
+}
 
 /**
  * 看板上 pending 的需求包：普通的包去认领；supplement 包并入完成了它父需求的 Demand（subject 是这个包，要续接的
@@ -262,14 +292,7 @@ function pendingPackageActions(
     .flatMap((entry): NextAction[] => {
       if (entry.attachToDemandId === null) return [];
       const attach = entry.attachToDemandId !== undefined;
-      return [
-        {
-          owner: "controller",
-          tool: attach ? "wakeflow_continue_demand" : "wakeflow_create_demand",
-          reason: attach ? SUPPLEMENT_ATTACH : "requirement-claim",
-          subject: entry.requirementId,
-        },
-      ];
+      return [tableAction(attach ? SUPPLEMENT_ATTACH : "requirement-claim", entry.requirementId)];
     });
 }
 
@@ -281,26 +304,10 @@ function staleWindowActions(staleWindows: NextActionInput["staleWindows"]): read
   if (staleWindows.length === 0) return [];
   const routes = [...staleWindows]
     .sort((left, right) => left.windowId.localeCompare(right.windowId))
-    .map(
-      (window): NextAction =>
-        window.conversed
-          ? {
-              owner: "controller",
-              tool: null,
-              reason: STALE_WINDOW_RESUME,
-              subject: window.windowId,
-            }
-          : {
-              owner: "controller",
-              tool: "wakeflow_register_window_binding",
-              reason: STALE_WINDOW_RELAUNCH,
-              subject: window.windowId,
-            },
+    .map((window) =>
+      tableAction(window.conversed ? STALE_WINDOW_RESUME : STALE_WINDOW_RELAUNCH, window.windowId),
     );
-  return [
-    { owner: "controller", tool: null, reason: "window-artifact-stale", subject: null },
-    ...routes,
-  ];
+  return [tableAction("window-artifact-stale", null), ...routes];
 }
 
 /** 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22）。 */
@@ -309,60 +316,59 @@ function clearedWindowActions(
 ): readonly NextAction[] {
   return [...clearedWindows]
     .sort((left, right) => left.windowId.localeCompare(right.windowId))
-    .map((window) => ({
-      owner: "controller" as const,
-      tool: window.claimHeld ? null : NEXT_FRONTIER_TABLE[WINDOW_SESSION_CLEARED].tool,
-      reason: WINDOW_SESSION_CLEARED,
-      subject: window.windowId,
-    }));
+    .map((window) =>
+      tableAction(WINDOW_SESSION_CLEARED, window.windowId, window.claimHeld ? { tool: null } : {}),
+    );
 }
 
-/** 被打断的 Demand 事务各出一条恢复动作，按 demandId。 */
+/** 被打断的 Demand 事务各出一条恢复动作，按 demandId；接手的工具随记录的种类而变。 */
 function demandRecoveryActions(
   recoveries: readonly Readonly<DemandRecoveryAction>[],
 ): readonly NextAction[] {
   return [...recoveries]
     .sort((left, right) => left.demandId.localeCompare(right.demandId))
-    .map((recovery) => ({
-      owner: "controller" as const,
-      tool: recovery.tool,
-      reason: DEMAND_RECOVERY_FRONTIER,
-      subject: recovery.demandId,
-    }));
+    .map((recovery) =>
+      tableAction(DEMAND_RECOVERY_FRONTIER, recovery.demandId, { tool: recovery.tool }),
+    );
+}
+
+/** 孤儿工作认领各出一条恢复动作，按 windowId（R25）。 */
+function orphanClaimActions(windowIds: readonly string[]): readonly NextAction[] {
+  return [...windowIds].sort().map((windowId) => tableAction(WORK_CLAIM_RECOVERY, windowId));
+}
+
+/** 活动 pod（有活动 Demand 或就是 primary）的未登记窗口各出一条登记动作，按 windowId。 */
+function podWindowRegistrationActions(
+  unregisteredWindows: NextActionInput["unregisteredWindows"],
+): readonly NextAction[] {
+  return [...unregisteredWindows]
+    .filter((entry) => entry.podActive)
+    .sort((left, right) => left.windowId.localeCompare(right.windowId))
+    .map((window) => tableAction("pod-window-registration", window.windowId));
 }
 
 /**
  * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume）>
  * 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递落进一个证明不了落地的窗口）> 维护 >
- * 被打断的 Demand 事务的恢复（按 demandId）> 活动 pod 的未登记窗口 > 活动 Demand 前沿（primary 先，再按
- * demandId）> 待认领需求包 > 权限模式不一致的窗口（排在最后，不抢前沿）；去重，上限 64。
+ * 被打断的 Demand 事务的恢复（按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
+ * 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包 > 权限模式不一致的窗口（排在最后，不抢前沿）；
+ * 去重，上限 64。除 Demand 前沿外，每一条的责任方与工具都取自 `next` 表（`tableAction`）。
  */
 export function deriveNextActions(
   input: Readonly<NextActionInput>,
 ): readonly Readonly<NextAction>[] {
   const actions: NextAction[] = [];
   if (input.artifactServerUnavailable) {
-    actions.push({
-      owner: "user",
-      tool: null,
-      reason: "runtime-artifact-unavailable",
-      subject: null,
-    });
+    actions.push(tableAction("runtime-artifact-unavailable", null));
   }
   if (input.artifactServerOutdated) {
-    actions.push({
-      owner: input.artifactServerRefreshOwner,
-      tool: null,
-      reason: "runtime-artifact-outdated",
-      subject: input.artifactServerSupersededBy,
-    });
+    actions.push(
+      tableAction("runtime-artifact-outdated", input.artifactServerSupersededBy, {
+        owner: input.artifactServerRefreshOwner,
+      }),
+    );
   }
-  const maintenance: NextAction = {
-    owner: "controller",
-    tool: "wakeflow_maintain_workspace",
-    reason: WORKSPACE_MAINTENANCE_FRONTIER,
-    subject: null,
-  };
+  const maintenance = tableAction(WORKSPACE_MAINTENANCE_FRONTIER, null);
   if (input.hostAssetsNeedRepair === true || input.maintenanceProtocolPending === true) {
     actions.push(maintenance);
   }
@@ -372,16 +378,8 @@ export function deriveNextActions(
   const recoveries = demandRecoveryActions(input.recoveries ?? []);
   actions.push(...recoveries);
   const recovering = new Set(recoveries.map((recovery) => recovery.subject));
-  for (const window of [...input.unregisteredWindows]
-    .filter((entry) => entry.podActive)
-    .sort((left, right) => left.windowId.localeCompare(right.windowId))) {
-    actions.push({
-      owner: "controller",
-      tool: "wakeflow_register_window_binding",
-      reason: "pod-window-registration",
-      subject: window.windowId,
-    });
-  }
+  actions.push(...orphanClaimActions(input.orphanClaimWindows ?? []));
+  actions.push(...podWindowRegistrationActions(input.unregisteredWindows));
   const demands = input.demands
     .filter((demand) => !recovering.has(demand.demandId))
     .sort((left, right) => {
@@ -401,15 +399,10 @@ export function deriveNextActions(
   // 空闲工作区（没有维护、没有待登记窗口、没有 Demand、没有待认领包）：下一步是用户去 Design 窗口写需求
   // （§13.188 I1）；status 的 next 从此不再为空。
   if (actions.length === 0) {
-    actions.push({ owner: "user", tool: null, reason: IDLE_REQUIREMENT_AUTHORING, subject: null });
+    actions.push(tableAction(IDLE_REQUIREMENT_AUTHORING, null));
   }
   for (const windowId of [...(input.permissionModeMismatchWindows ?? [])].sort()) {
-    actions.push({
-      owner: "controller",
-      tool: null,
-      reason: PERMISSION_MODE_MISMATCH,
-      subject: windowId,
-    });
+    actions.push(tableAction(PERMISSION_MODE_MISMATCH, windowId));
   }
   const seen = new Set<string>();
   const unique = actions.filter((action) => {
@@ -1223,6 +1216,21 @@ export function summarizeGates(
 }
 
 /**
+ * 不通过的门只有 work-claims，它是 fail，码里只有 `orphan:<windowId>`。码被截断时尾巴 `more-<n>` 只能藏着更多的
+ * 孤儿或那一个 `unreadable:<n>`（门的码按孤儿在前、读不出的在后排）：先释放看得见的孤儿，下一次 verify 码不再
+ * 截断，读不出的那一条若在就退回维护。
+ */
+function onlyOrphanClaimsFail(failing: readonly Readonly<VerifyGate>[]): boolean {
+  const [only, ...rest] = failing;
+  if (only === undefined || rest.length > 0) return false;
+  if (only.name !== "work-claims" || only.status !== "fail" || only.code === null) return false;
+  const codes = only.code.split(",");
+  const last = codes.at(-1) ?? "";
+  const visible = last.startsWith(CODE_TRUNCATION_PREFIX) ? codes.slice(0, -1) : codes;
+  return visible.length > 0 && visible.every((code) => code.startsWith("orphan:"));
+}
+
+/**
  * verify 的 next：不通过时列出未通过的门。runtime-artifact 失败先于维护：`server-outdated`
  * 只能由用户重连服务；artifact-older-than-stream 的 `stream-newer:<版本>` 是同一件事从流的
  * 一侧看到，走同一条出路。Peer runtime 缺证据时只报告，不能用 hook 代替；可修的其他门先交给维护。
@@ -1231,7 +1239,8 @@ export function summarizeGates(
  * 以 `demand-recovery:<demandId>` 放在 blockers 里；blockers 在结果的 Schema 里最多 64 条，门的条目
  * 在前，Demand 的条目填到满为止（排在最前、`suggestedTool` 对着的那一个总在里面）。维护占着工作区（闩被占
  * 或留着维护的事务文件）时调用方不传 recoveries：那时任何 Demand 的 recover 都会被维护的保留挡下，
- * 先做的是维护。
+ * 先做的是维护。只有 work-claims 一门不通过、而且只因为孤儿认领时，指向登记工具的认领恢复（R25）：
+ * 维护不碰工作认领；还有别的门不通过时照旧先维护。
  */
 const VERIFY_NEXT_BLOCKERS_MAXIMUM = 64;
 
@@ -1280,6 +1289,7 @@ export function verifyNext(
   if (!maintenanceFirst && artifactCodes.some((code) => code.startsWith("windows-stale"))) {
     return nextAt("window-artifact-stale", { blockers });
   }
+  if (onlyOrphanClaimsFail(failing)) return nextAt(WORK_CLAIM_RECOVERY, { blockers });
   return nextAt(WORKSPACE_MAINTENANCE_FRONTIER, { blockers });
 }
 

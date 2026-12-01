@@ -1,4 +1,4 @@
-import { deepEqual, equal, match, rejects } from "node:assert/strict";
+import { deepEqual, equal, match, notEqual, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -548,7 +548,7 @@ test("Codex：两个窗口以同一句柄交错登记——都在锁外看到无
   }
 });
 
-test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明持有时都被拒绝并可强制释放", {
+test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明持有时都被拒绝并可强制释放——孤儿声明在活着的窗口上也放，过期而窗口活着不放（裁决第 4 条）", {
   timeout: 60_000,
 }, async (t) => {
   const { root, rooted, intents } = await fixture(t, CODEX);
@@ -610,15 +610,61 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     "handle-unchanged",
   );
 
-  // 一份真实工作声明：持有期间替换与退役都被拒绝；两小时后可强制释放。
+  // 一份孤儿声明：持有者不是活动 Demand（共享活动根下没有它的目录）。窗口还活着也可强制释放，端点的 next
+  // 指向认领恢复（使用者裁决 2026-12-01 第 4 条）。
   const bindingId = parseWakeflowWindowHostBindingId(registered.binding.bindingId);
-  const claim = createWorkClaim({
+  const orphan = createWorkClaim({
     claimId: createWakeflowDurableId("work-claim"),
     hostId: "codex",
     windowId: intent.windowId as never,
     bindingId,
     holder: {
       demandId: createWakeflowDurableId("demand"),
+      targetTaskId: createWakeflowDurableId("target-task"),
+      deliveryId: createWakeflowDurableId("target-delivery"),
+      generation: 1,
+    },
+    claimedAt: parseUtcInstant("2026-09-04T10:00:30.000Z"),
+  });
+  await takeWorkClaim(rooted, orphan);
+  const orphaned = await WINDOW_BINDING_TOOL.run(
+    CODEX,
+    { root, operation: "inspect", windowId: intent.windowId },
+    { clock },
+  );
+  if (orphaned.kind !== "WakeflowWindowBindingInspection" || orphaned.claim.status !== "held")
+    throw new Error("Expected a held claim.");
+  equal(orphaned.claim.expired, false);
+  equal(orphaned.next.frontier, "work-claim-recovery");
+  const releasedOrphan = await WINDOW_BINDING_TOOL.run(
+    CODEX,
+    {
+      root,
+      operation: "release-claim",
+      windowId: intent.windowId,
+      expectedClaimDigest: orphan.claimDigest,
+      evidence: { liveness: { kind: "codex-thread", status: "active" } },
+    },
+    { clock },
+  );
+  if (releasedOrphan.kind !== "WakeflowWindowBindingMutation")
+    throw new Error("Expected a mutation.");
+  equal(releasedOrphan.disposition, "claim-released");
+
+  // 一份真实工作声明：持有者是活动 Demand（它在共享活动根下有目录）。持有期间替换与退役都被拒绝；两小时后
+  // 只在没有观察到窗口还活着时可强制释放。
+  const holderDemandId = createWakeflowDurableId("demand");
+  mkdirSync(path.join(root, ".wakeflow-active", "current", holderDemandId), {
+    recursive: true,
+    mode: 0o700,
+  });
+  const claim = createWorkClaim({
+    claimId: createWakeflowDurableId("work-claim"),
+    hostId: "codex",
+    windowId: intent.windowId as never,
+    bindingId,
+    holder: {
+      demandId: holderDemandId,
       targetTaskId: createWakeflowDurableId("target-task"),
       deliveryId: createWakeflowDurableId("target-delivery"),
       generation: 1,
@@ -649,6 +695,7 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
   if (held.kind !== "WakeflowWindowBindingInspection" || held.claim.status !== "held")
     throw new Error("Expected a held claim.");
   equal(held.claim.expired, false);
+  notEqual(held.next.frontier, "work-claim-recovery");
   equal(
     held.claim.expiresAt,
     new Date(
@@ -680,6 +727,22 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
     throw new Error("Expected a held claim.");
   equal(expired.claim.expired, true);
   equal(expired.next.frontier, "work-claim-recovery");
+  // 过期本身不够：观察到窗口还活着时不放。
+  await expectFailure(
+    WINDOW_BINDING_TOOL.run(
+      CODEX,
+      {
+        root,
+        operation: "release-claim",
+        windowId: intent.windowId,
+        expectedClaimDigest: claim.claimDigest,
+        evidence: { liveness: { kind: "codex-thread", status: "active" } },
+      },
+      { clock },
+    ),
+    "precondition-failed",
+    "claim-active",
+  );
   await expectFailure(
     WINDOW_BINDING_TOOL.run(
       CODEX,
@@ -1270,7 +1333,7 @@ test("Claude Code：relocate 保留绑定、换定位器代际，句柄变了被
   );
 });
 
-test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之后旧的 end 不再给 release-claim 开恢复门，晚于最新 start 的 end 才算会话已结束（open-items W4）", {
+test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之后旧的 end 不再给 release-claim 开恢复门，晚于最新 start 的 end 才算会话已结束（open-items W4）；以 /clear 结束的那一次不算持有者已结束（Y25）", {
   timeout: 60_000,
 }, async (t) => {
   const { root, rooted, intents } = await fixture(t, CLAUDE);
@@ -1318,14 +1381,19 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
     placement,
     parseUtcInstant("2026-09-04T10:03:00.000Z"),
   );
-  // Controller 向恢复后的窗口投递：一份未过期的工作声明。
+  // Controller 向恢复后的窗口投递：一份未过期的工作声明，持有者是活动 Demand（共享活动根下有它的目录）。
+  const holderDemandId = createWakeflowDurableId("demand");
+  mkdirSync(path.join(root, ".wakeflow-active", "current", holderDemandId), {
+    recursive: true,
+    mode: 0o700,
+  });
   const claim = createWorkClaim({
     claimId: createWakeflowDurableId("work-claim"),
     hostId: "claude-code",
     windowId: intent.windowId as never,
     bindingId: parseWakeflowWindowHostBindingId(registered.binding.bindingId),
     holder: {
-      demandId: createWakeflowDurableId("demand"),
+      demandId: holderDemandId,
       targetTaskId: createWakeflowDurableId("target-task"),
       deliveryId: createWakeflowDurableId("target-delivery"),
       generation: 1,
@@ -1340,13 +1408,40 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
     expectedClaimDigest: claim.claimDigest,
     evidence: { liveness: { kind: "unobserved" } },
   };
+  const inspect = { root, operation: "inspect", windowId: intent.windowId };
   // 旧的 end 记录不是"持有窗口已消失"：活声明不能被它释放。
   await expectFailure(
     WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock }),
     "precondition-failed",
     "claim-active",
   );
-  // 会话再次结束，且晚于最新的 start：恢复门打开。
+  // 会话被 `/clear` 结束，晚于最新的 start：窗口还在、换了会话，不算持有者已结束（Y25）。拒绝的 details 说明
+  // 为什么，端点的 next 也不指向认领恢复。
+  await writeHostHookObservation(rooted, {
+    hostId: "claude-code",
+    event: "session-end",
+    sessionId,
+    cwd: path.resolve(rooted.absolutePath, placement),
+    recordedAt: parseUtcInstant("2026-09-04T10:06:00.000Z"),
+    endReason: "clear",
+  });
+  await rejects(WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock }), (error: unknown) => {
+    if (!(error instanceof WakeflowError)) return false;
+    equal(`${error.code}/${error.reason}`, "precondition-failed/claim-active");
+    deepEqual(error.details, {
+      orphan: "false",
+      expired: "false",
+      sessionEnded: "true",
+      endedByClear: "true",
+      presence: "unknown",
+    });
+    return true;
+  });
+  const cleared = await WINDOW_BINDING_TOOL.run(CLAUDE, inspect, { clock });
+  if (cleared.kind !== "WakeflowWindowBindingInspection")
+    throw new Error("Expected an inspection.");
+  notEqual(cleared.next.frontier, "work-claim-recovery");
+  // 会话再次结束（不是清空），且晚于最新的 start：恢复门打开，next 指向认领恢复。
   await sessionEnd(
     rooted,
     "claude-code",
@@ -1354,6 +1449,9 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
     placement,
     parseUtcInstant("2026-09-04T10:08:00.000Z"),
   );
+  const ended = await WINDOW_BINDING_TOOL.run(CLAUDE, inspect, { clock });
+  if (ended.kind !== "WakeflowWindowBindingInspection") throw new Error("Expected an inspection.");
+  equal(ended.next.frontier, "work-claim-recovery");
   const released = await WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock });
   if (released.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected a mutation.");
   equal(released.disposition, "claim-released");

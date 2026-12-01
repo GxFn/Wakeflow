@@ -7,6 +7,7 @@ import {
   type EndpointCommand,
   type EndpointDecision,
   type EndpointState,
+  holderEndedOtherThanClear,
   rejectForeignHandleOwner,
 } from "../../../src/capabilities/endpoint/decide.js";
 import type { CreationObservation } from "../../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js";
@@ -21,8 +22,9 @@ import { fixturePrefixedId } from "../../support/typed-fixture-values.js";
 
 /**
  * 端点纯决定（第 0 级，纯逻辑；能力卡 2 §2.2–2.4，open-items W1 与 W4，ADR-0025 D3）：register / replace /
- * relocate / decommission / release-claim 在给定端点状态下的结局，跨窗口句柄唯一性的单一判据，定位子按传输
- * 二选一的准入。状态由服务层加载后交进来，这里不读文件、不看时钟。
+ * relocate / decommission / release-claim 在给定端点状态下的结局（release-claim 的放行条件按使用者裁决
+ * 2026-12-01 第 4 条与登记簿 Y25），跨窗口句柄唯一性的单一判据，定位子按传输二选一的准入。状态由服务层加载后
+ * 交进来，这里不读文件、不看时钟。
  *
  * 决定本身不认传输（open-items L6）：定位子的准入结论、存活观察的结论与能否 relocate 都是窗口传输端口
  * 算好的值。这里的用例仍按"哪一种传输"来写——状态与命令经下面的小适配层由三份真实端口算出来，再交给
@@ -176,6 +178,7 @@ function state(overrides: Partial<TestState> = {}): TestState {
     handleOwners: new Map(),
     startedSessions: new Set(["session-a", "session-b"]),
     endedSessions: new Set(),
+    clearEndedSessions: new Set(),
     ...overrides,
   };
 }
@@ -351,7 +354,10 @@ test("replace：CAS 旧绑定、拒绝持有声明与未变句柄，接受新句
   equal(absent.accepted === false && absent.code, "not-found");
   const held = decide(
     WINDOW,
-    state({ binding: BINDING, claim: { claimId: "c", claimDigest: "sha256:x", expired: false } }),
+    state({
+      binding: BINDING,
+      claim: { claimId: "c", claimDigest: "sha256:x", expired: false, orphan: false },
+    }),
     replace("session-b"),
   );
   equal(held.accepted === false && held.reason, "claim-held");
@@ -381,7 +387,7 @@ test("relocate：同句柄换 pane，绑定 CAS，只有 tmux 定位器宿主，
   });
   const held = decide(
     WINDOW,
-    tmuxState({ claim: { claimId: "c", claimDigest: "sha256:x", expired: false } }),
+    tmuxState({ claim: { claimId: "c", claimDigest: "sha256:x", expired: false, orphan: false } }),
     relocate("session-a"),
   );
   equal(held.accepted, true, "a held claim keeps working in the same session");
@@ -498,7 +504,10 @@ test("decommission：证据分级，声明持有与关闭失败拒绝", () => {
   equal(failed.accepted === false && failed.reason, "closure-blocked");
   const held = decide(
     WINDOW,
-    state({ binding: BINDING, claim: { claimId: "c", claimDigest: "sha256:x", expired: true } }),
+    state({
+      binding: BINDING,
+      claim: { claimId: "c", claimDigest: "sha256:x", expired: true, orphan: false },
+    }),
     {
       ...base,
       preClose: { kind: "unobserved" },
@@ -582,7 +591,12 @@ test("desktop-sessions 存活证据：present-* 阻塞关闭，absent 可关闭�
     ),
     "closure-blocked",
   );
-  const claim = { claimId: "c", claimDigest: `sha256:${"c".repeat(64)}`, expired: false };
+  const claim = {
+    claimId: "c",
+    claimDigest: `sha256:${"c".repeat(64)}`,
+    expired: false,
+    orphan: false,
+  };
   const release = (liveness: TestLiveness) =>
     decide(WINDOW, state({ binding: BINDING, locatorProvider: "desktop", claim }), {
       operation: "release-claim",
@@ -596,8 +610,13 @@ test("desktop-sessions 存活证据：present-* 阻塞关闭，absent 可关闭�
   equal(release({ kind: "desktop-sessions", status: "absent" }).accepted, true);
 });
 
-test("release-claim：只在过期、持有会话已结束或端点缺席时释放", () => {
-  const claim = { claimId: "c", claimDigest: `sha256:${"c".repeat(64)}`, expired: false };
+test("release-claim：年轻、活着、不是孤儿、持有会话没有结束的声明不放；过期、持有会话已结束或端点缺席时放；摘要不符与没有声明各有拒绝码", () => {
+  const claim = {
+    claimId: "c",
+    claimDigest: `sha256:${"c".repeat(64)}`,
+    expired: false,
+    orphan: false,
+  };
   const release = (liveness: TestLiveness): TestCommand => ({
     operation: "release-claim",
     expectedClaimDigest: claim.claimDigest,
@@ -648,4 +667,111 @@ test("release-claim：只在过期、持有会话已结束或端点缺席时释�
   equal(drift.accepted === false && drift.reason, "claim-drift");
   const none = decide(WINDOW, state({ binding: BINDING }), release({ kind: "unobserved" }));
   equal(none.accepted === false && none.code, "not-found");
+});
+
+test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y25）：孤儿 || 端点缺席 || 持有会话以清空以外的方式结束 || 过期且没有观察到窗口活着；拒绝仍是 claim-active，details 说明为什么", () => {
+  const LIVE: TestLiveness = { kind: "tmux-panes", status: "live" };
+  const UNKNOWN: TestLiveness = { kind: "unobserved" };
+  const DEAD: TestLiveness = { kind: "tmux-panes", status: "pane-dead" };
+  interface Case {
+    readonly name: string;
+    readonly orphan?: boolean;
+    readonly expired?: boolean;
+    /** 持有会话的最新 end 晚于最新 start；`clear` 时那条 end 带清空原因。 */
+    readonly ended?: "no" | "other" | "clear";
+    readonly liveness: TestLiveness;
+    readonly released: boolean;
+  }
+  const cases: readonly Case[] = [
+    { name: "孤儿、窗口活着", orphan: true, liveness: LIVE, released: true },
+    { name: "过期、窗口活着", expired: true, liveness: LIVE, released: false },
+    { name: "过期、存活读不出", expired: true, liveness: UNKNOWN, released: true },
+    { name: "清空结束、窗口活着", ended: "clear", liveness: LIVE, released: false },
+    { name: "清空结束、存活读不出", ended: "clear", liveness: UNKNOWN, released: false },
+    {
+      name: "清空结束、过期、窗口活着",
+      ended: "clear",
+      expired: true,
+      liveness: LIVE,
+      released: false,
+    },
+    {
+      name: "清空结束、过期、存活读不出",
+      ended: "clear",
+      expired: true,
+      liveness: UNKNOWN,
+      released: true,
+    },
+    { name: "以别的原因结束、窗口活着", ended: "other", liveness: LIVE, released: true },
+    { name: "端点缺席", liveness: DEAD, released: true },
+    { name: "年轻、活着、不是孤儿", liveness: LIVE, released: false },
+    { name: "年轻、存活读不出、不是孤儿", liveness: UNKNOWN, released: false },
+  ];
+  for (const entry of cases) {
+    const claim = {
+      claimId: "c",
+      claimDigest: `sha256:${"c".repeat(64)}`,
+      expired: entry.expired ?? false,
+      orphan: entry.orphan ?? false,
+    };
+    const ended = entry.ended ?? "no";
+    const decision = decide(
+      WINDOW,
+      state({
+        binding: BINDING,
+        locatorProvider: "tmux",
+        claim,
+        endedSessions: new Set(ended === "no" ? [] : [BINDING.handleValue]),
+        clearEndedSessions: new Set(ended === "clear" ? [BINDING.handleValue] : []),
+      }),
+      {
+        operation: "release-claim",
+        expectedClaimDigest: claim.claimDigest,
+        liveness: entry.liveness,
+      },
+    );
+    if (entry.released) {
+      deepEqual(
+        decision,
+        { accepted: true, operation: "release-claim", disposition: "claim-released" },
+        entry.name,
+      );
+      continue;
+    }
+    deepEqual(
+      decision,
+      {
+        accepted: false,
+        code: "precondition-failed",
+        reason: "claim-active",
+        path: "$request.evidence",
+        details: {
+          orphan: "false",
+          expired: String(claim.expired),
+          sessionEnded: String(ended !== "no"),
+          endedByClear: String(ended === "clear"),
+          presence: livenessOf(entry.liveness).presence,
+        },
+      },
+      entry.name,
+    );
+  }
+  // 没有结束的会话不算持有者已结束，有没有清空的标记都一样。
+  equal(
+    holderEndedOtherThanClear({
+      binding: BINDING,
+      endedSessions: new Set(),
+      clearEndedSessions: new Set([BINDING.handleValue]),
+    }),
+    false,
+  );
+  equal(
+    holderEndedOtherThanClear({
+      binding: null,
+      endedSessions: new Set([BINDING.handleValue]),
+      clearEndedSessions: new Set(),
+    }),
+    false,
+    "without a binding there is no holder session to have ended",
+  );
 });

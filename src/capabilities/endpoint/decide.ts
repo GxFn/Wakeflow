@@ -25,6 +25,11 @@ export interface EndpointClaimState {
   readonly claimId: string;
   readonly claimDigest: string;
   readonly expired: boolean;
+  /**
+   * 孤儿认领（与观察的 `orphanWorkClaims` 同一个意思）：持有者不是活动 Demand，或窗口当前绑定不是认领记下的那一代
+   * （没有绑定也算）。活动 Demand 集合读不出时为假。
+   */
+  readonly orphan: boolean;
 }
 
 export interface EndpointState {
@@ -47,6 +52,8 @@ export interface EndpointState {
    * resume 让同一会话再次 `session-start`，之前的 end 就不再算结束。
    */
   readonly endedSessions: ReadonlySet<string>;
+  /** `endedSessions` 里最新那条 `session-end` 带清空原因的会话（`/clear`，登记簿 Y25）：窗口还在，换了会话。 */
+  readonly clearEndedSessions: ReadonlySet<string>;
 }
 
 export interface EndpointCreationObservation {
@@ -94,6 +101,8 @@ export type EndpointRejection = Readonly<{
   readonly code: WakeflowErrorCode;
   readonly reason: string;
   readonly path: string;
+  /** 解释拒绝的短记号（布尔与存活结论，不含标识）；只有 `claim-active` 带。 */
+  readonly details?: Readonly<Record<string, string>>;
 }>;
 
 export type EndpointDecision =
@@ -125,8 +134,19 @@ export type EndpointDecision =
     }>
   | EndpointRejection;
 
-function reject(code: WakeflowErrorCode, reason: string, path: string): EndpointRejection {
-  return Object.freeze({ accepted: false, code, reason, path });
+function reject(
+  code: WakeflowErrorCode,
+  reason: string,
+  path: string,
+  details?: Readonly<Record<string, string>>,
+): EndpointRejection {
+  return Object.freeze({
+    accepted: false,
+    code,
+    reason,
+    path,
+    ...(details === undefined ? {} : { details: Object.freeze({ ...details }) }),
+  });
 }
 
 /**
@@ -228,6 +248,32 @@ function decideDecommission(
   });
 }
 
+/**
+ * 持有会话以清空以外的方式结束了：绑定会话最新的 `session-end` 晚于它最新的 `session-start`（W4），且那条 end
+ * 不是 `/clear` 留下的。清空结束的是会话，不是窗口——窗口还在，在途的投递属于清空留下的那个会话（Y25）。
+ * release-claim 的判定与端点的 `next` 用这同一个判断。
+ */
+export function holderEndedOtherThanClear(
+  state: Readonly<{
+    readonly binding: Readonly<Pick<EndpointBindingState, "handleValue">> | null;
+    readonly endedSessions: ReadonlySet<string>;
+    readonly clearEndedSessions: ReadonlySet<string>;
+  }>,
+): boolean {
+  if (state.binding === null) return false;
+  const handle = state.binding.handleValue;
+  return state.endedSessions.has(handle) && !state.clearEndedSessions.has(handle);
+}
+
+/**
+ * 强制释放工作认领（使用者裁决 2026-12-01 第 4 条）：
+ *
+ *   releasable = orphan || absent(liveness) || (holderEnded && !endedByClear) || (expired && !alive(liveness))
+ *
+ * 孤儿认领在活着的窗口上也放行（它保护的投递已经不属于任何活动 Demand 或这一代绑定）；端点确定不在了放行；持有
+ * 会话以清空以外的方式结束放行；超过两小时只在没有观察到窗口还活着时放行。拒绝仍是 `claim-active`，details
+ * 说明为什么（布尔与存活结论，不带标识）。
+ */
 function decideReleaseClaim(
   state: EndpointState,
   command: Extract<EndpointCommand, { readonly operation: "release-claim" }>,
@@ -236,9 +282,21 @@ function decideReleaseClaim(
   if (state.claim.claimDigest !== command.expectedClaimDigest) {
     return reject("precondition-failed", "claim-drift", "$request.expectedClaimDigest");
   }
-  const holderEnded = state.binding !== null && state.endedSessions.has(state.binding.handleValue);
-  if (!(state.claim.expired || holderEnded || absent(command.liveness))) {
-    return reject("precondition-failed", "claim-active", "$request.evidence");
+  const releasable =
+    state.claim.orphan ||
+    absent(command.liveness) ||
+    holderEndedOtherThanClear(state) ||
+    (state.claim.expired && !alive(command.liveness));
+  if (!releasable) {
+    const sessionEnded =
+      state.binding !== null && state.endedSessions.has(state.binding.handleValue);
+    return reject("precondition-failed", "claim-active", "$request.evidence", {
+      orphan: String(state.claim.orphan),
+      expired: String(state.claim.expired),
+      sessionEnded: String(sessionEnded),
+      endedByClear: String(sessionEnded && !holderEndedOtherThanClear(state)),
+      presence: command.liveness.presence,
+    });
   }
   return Object.freeze({
     accepted: true,

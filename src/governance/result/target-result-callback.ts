@@ -15,6 +15,7 @@ import {
   type WakeflowWindowHostBindingId,
 } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
 import { computeDeliveryPromptDigest } from "../delivery/delivery-envelope.js";
+import { MAXIMUM_WORK_CLAIM_GENERATION } from "../delivery/work-claims.js";
 
 /**
  * Wakeflow Governance / Result：结果导入随附的 wake-controller 回调记录（§13.87 D1）。
@@ -22,12 +23,11 @@ import { computeDeliveryPromptDigest } from "../delivery/delivery-envelope.js";
  * 回调不是投递：不取工作声明、不要求目标 Agent 记结局。记录冻结 Controller 窗口、
  * 绑定代际、可移植 prompt 与摘要；落地由 Controller 会话在 `issuedAt` 之后、摘要相符的
  * `user-prompt-submit` 记录证明，读侧惰性派生。重发只换绑定与代际，prompt 不变。
+ *
+ * 回调复用投递的两个值（S5），各只写在拥有它的模块一处、调用处直接从那里取：代际上限就是声明代际上限
+ * `MAXIMUM_WORK_CLAIM_GENERATION`（一次签发加 rearm 上限的三次重发），静默阈值就是投递落地的
+ * `DELIVERY_LANDING_SILENCE_MILLISECONDS`（签发后这么久无落地记录即 silent，可由 rearm_delivery 重发）。
  */
-
-/** 回调代际上限：一次签发加三次重发（复用投递的 rearm 上限）。 */
-export const TARGET_RESULT_CALLBACK_GENERATION_LIMIT = 4;
-/** 回调静默阈值：签发后十分钟无落地记录即 silent，可由 rearm_delivery 重发（与投递落地静默一致）。 */
-export const TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS = 10 * 60 * 1000;
 
 export interface TargetResultCallbackRecord {
   readonly callbackId: WakeflowDurableId<"target-delivery">;
@@ -73,11 +73,7 @@ class TargetResultCallbackError extends ModuleError<TargetResultCallbackErrorRea
 const fail: Fail<TargetResultCallbackErrorReason> = failWith(TargetResultCallbackError);
 
 function generation(value: number, minimum: number, path: string): number {
-  if (
-    !Number.isSafeInteger(value) ||
-    value < minimum ||
-    value > TARGET_RESULT_CALLBACK_GENERATION_LIMIT
-  ) {
+  if (!Number.isSafeInteger(value) || value < minimum || value > MAXIMUM_WORK_CLAIM_GENERATION) {
     fail("relation", path);
   }
   return value;

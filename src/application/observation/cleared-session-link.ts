@@ -36,8 +36,11 @@ export interface ClearedSessionRecordFacts {
   readonly hostProcessId: number | null;
 }
 
-/** 宿主给清空的标签：SessionEnd 的 `reason` 与 SessionStart 的 `source` 都是它。 */
-const CLEARED_SESSION_LABEL = "clear";
+/**
+ * 宿主给清空的标签：SessionEnd 的 `reason` 与 SessionStart 的 `source` 都是它。端点的 release-claim 也读它：
+ * 清空结束的是会话，不是窗口，不算"持有者已结束"（使用者裁决 2026-12-01 第 4 条，登记簿 Y25）。
+ */
+export const CLEARED_SESSION_LABEL = "clear";
 
 /** 运行时身份沿清空链往回找的最大步数：每一步是同一个进程里的一次清空。 */
 export const CLEARED_SESSION_CHAIN_MAXIMUM = 8;

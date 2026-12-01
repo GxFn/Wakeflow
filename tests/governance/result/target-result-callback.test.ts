@@ -5,6 +5,7 @@ import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wa
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import * as callbackModule from "../../../src/governance/result/target-result-callback.js";
 import {
   assertTargetResultCallbackRecordRelations,
   assertTargetResultCallbackReissueRelations,
@@ -15,8 +16,9 @@ import {
   decodeTargetResultCallbackRecord,
   decodeTargetResultCallbackReissue,
   deriveTargetResultCallbackId,
-  TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
 } from "../../../src/governance/result/target-result-callback.js";
+import { DELIVERY_REARM_LIMIT } from "../../../src/governance/delivery/delivery-rearm.js";
+import { MAXIMUM_WORK_CLAIM_GENERATION } from "../../../src/governance/delivery/work-claims.js";
 import {
   DELIVERY_BINDING_DIGEST,
   DELIVERY_BINDING_ID,
@@ -107,7 +109,7 @@ test("签发的回调记录：摘要由 prompt 算出，代际为 1，键序是�
   );
 });
 
-test("签发的重发：键序是持久化的键序，新一代恰好是上一代加一，并且不超过代际上限", () => {
+test("签发的重发：键序是持久化的键序，新一代恰好是上一代加一，并且不超过代际上限（声明代际上限，S5）", () => {
   const second = reissue(1, 2);
   deepEqual(Object.keys(second), [
     "targetResultId",
@@ -123,15 +125,14 @@ test("签发的重发：键序是持久化的键序，新一代恰好是上一�
   ok(Object.isFrozen(second));
   deepEqual(decodeTargetResultCallbackReissue(JSON.parse(JSON.stringify(second))), second);
   equal(
-    reissue(TARGET_RESULT_CALLBACK_GENERATION_LIMIT - 1, TARGET_RESULT_CALLBACK_GENERATION_LIMIT)
-      .generation,
-    TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
+    reissue(MAXIMUM_WORK_CLAIM_GENERATION - 1, MAXIMUM_WORK_CLAIM_GENERATION).generation,
+    MAXIMUM_WORK_CLAIM_GENERATION,
   );
   for (const [previousGeneration, generation] of [
     [1, 3],
     [2, 2],
     [0, 1],
-    [TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TARGET_RESULT_CALLBACK_GENERATION_LIMIT + 1],
+    [MAXIMUM_WORK_CLAIM_GENERATION, MAXIMUM_WORK_CLAIM_GENERATION + 1],
   ] as const) {
     throws(() => reissue(previousGeneration, generation), callbackError("relation"));
     throws(
@@ -139,6 +140,14 @@ test("签发的重发：键序是持久化的键序，新一代恰好是上一�
       callbackError("relation"),
     );
   }
+});
+
+test("回调的两个阈值各只有一个来源（S5）：回调模块不再自己写代际上限与静默阈值，调用处直接用声明代际上限与投递落地静默；代际上限是一次签发加 rearm 上限次重发", () => {
+  deepEqual(
+    Object.keys(callbackModule).filter((name) => name.startsWith("TARGET_RESULT_CALLBACK_")),
+    [],
+  );
+  equal(MAXIMUM_WORK_CLAIM_GENERATION, DELIVERY_REARM_LIMIT + 1);
 });
 
 test("证据解析收据的关系：定位符不重复，字节数是安全的非负整数", () => {

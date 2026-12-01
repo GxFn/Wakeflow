@@ -57,10 +57,6 @@ import {
   type ObservedDemand,
   observeWorkspace,
 } from "../../../src/application/observation/workspace-observation.js";
-import {
-  TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
-  TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
-} from "../../../src/governance/result/target-result-callback.js";
 import { CLAUDE_CODE_HOST_DATA } from "../../../src/hosts/claude-code/claude-code-host-data.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { renderCodexWindowLaunchValues } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
@@ -533,8 +529,9 @@ test("status 不带 demandId：overall、看板计数、Demand、窗口身份、
     deliveryRearmLimit: DELIVERY_REARM_LIMIT,
     workClaimGenerationLimit: MAXIMUM_WORK_CLAIM_GENERATION,
     workClaimRecoveryWindowMilliseconds: WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS,
-    targetResultCallbackSilenceMilliseconds: TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
-    targetResultCallbackGenerationLimit: TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
+    // 回调复用投递的落地静默与声明代际上限（S5）。
+    targetResultCallbackSilenceMilliseconds: DELIVERY_LANDING_SILENCE_MILLISECONDS,
+    targetResultCallbackGenerationLimit: MAXIMUM_WORK_CLAIM_GENERATION,
     demandReworkEscalationThreshold: DEMAND_REWORK_ESCALATION_THRESHOLD,
     // §13.97 D7e：hook 记录的保留期进 policy 段，等于内核导出的常量。
     hostHookRetentionMilliseconds: HOST_HOOK_RETENTION_MILLISECONDS,

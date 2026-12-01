@@ -50,10 +50,6 @@ import { DELIVERY_LANDING_SILENCE_MILLISECONDS } from "../../src/governance/deli
 import { DELIVERY_REARM_LIMIT } from "../../src/governance/delivery/delivery-rearm.js";
 import { DEMAND_REWORK_ESCALATION_THRESHOLD } from "../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { DemandEventSourcingRepository } from "../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
-import {
-  TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
-  TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
-} from "../../src/governance/result/target-result-callback.js";
 import type { TaskPackage } from "../../src/governance/tasking/task-package.js";
 import {
   CLAUDE_CODE_DESKTOP_ASSET_REF,
@@ -5009,8 +5005,9 @@ function assertStatusPolicyAndPrivacy(
     deliveryRearmLimit: DELIVERY_REARM_LIMIT,
     workClaimGenerationLimit: MAXIMUM_WORK_CLAIM_GENERATION,
     workClaimRecoveryWindowMilliseconds: WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS,
-    targetResultCallbackSilenceMilliseconds: TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
-    targetResultCallbackGenerationLimit: TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
+    // 回调复用投递的落地静默与声明代际上限（S5）。
+    targetResultCallbackSilenceMilliseconds: DELIVERY_LANDING_SILENCE_MILLISECONDS,
+    targetResultCallbackGenerationLimit: MAXIMUM_WORK_CLAIM_GENERATION,
     demandReworkEscalationThreshold: DEMAND_REWORK_ESCALATION_THRESHOLD,
     // §13.97 D7 e：hook 记录只按龄保留，保留天数由 policy 段原样报出。
     hostHookRetentionMilliseconds: HOST_HOOK_RETENTION_MILLISECONDS,

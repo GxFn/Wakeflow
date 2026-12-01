@@ -26,10 +26,8 @@ import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant, type UtcInstant } from "../../../foundation/time/utc-instant.js";
 import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
-import {
-  deriveTargetResultCallbackId,
-  TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
-} from "../../result/target-result-callback.js";
+import { MAXIMUM_WORK_CLAIM_GENERATION } from "../../delivery/work-claims.js";
+import { deriveTargetResultCallbackId } from "../../result/target-result-callback.js";
 import type { ControllerImplementationReviewDecision } from "../../review/controller-implementation-review-decision.js";
 import type { ControllerTestReviewDecision } from "../../review/controller-test-review-decision.js";
 import {
@@ -176,7 +174,8 @@ function parseCallbackSummary(
     callbackId !== deriveTargetResultCallbackId(targetResultId) ||
     !Number.isSafeInteger(value.generation) ||
     value.generation < 1 ||
-    value.generation > TARGET_RESULT_CALLBACK_GENERATION_LIMIT
+    // 回调代际上限就是声明代际上限（S5）。
+    value.generation > MAXIMUM_WORK_CLAIM_GENERATION
   ) {
     fail("relation", `${path}/callbackId`);
   }

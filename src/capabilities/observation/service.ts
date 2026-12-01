@@ -1338,6 +1338,11 @@ function nextActionInput(
         : [],
     demands,
     recoveries: recoveryActions(recoveries),
+    // 与 `claims[].orphan` 同一个判断（`claimViews`）；活动 Demand 集合读不出时每份认领都会被算成孤儿，不点。
+    orphanClaimWindows:
+      observation.demands.status === "observed"
+        ? orphanWorkClaims(observation).map((claim) => claim.windowId)
+        : [],
     pendingPackages: (observation.board.value?.states ?? [])
       .filter((state) => state.status === "pending")
       .map((state) => {

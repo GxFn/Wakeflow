@@ -23,6 +23,7 @@ import {
 } from "../../governance/delivery/delivery-envelope.js";
 import {
   createDeliveryOutcome,
+  DELIVERY_LANDING_SILENCE_MILLISECONDS,
   type DeliveryOutcome,
 } from "../../governance/delivery/delivery-outcome.js";
 import {
@@ -60,8 +61,6 @@ import type { TargetResult } from "../../governance/result/target-result.js";
 import {
   deriveTargetResultCallbackStatus,
   createTargetResultCallbackReissue,
-  TARGET_RESULT_CALLBACK_GENERATION_LIMIT,
-  TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
   type TargetResultCallbackReissue,
 } from "../../governance/result/target-result-callback.js";
 import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
@@ -91,6 +90,7 @@ import {
   createWorkClaim,
   deriveWorkClaimId,
   inspectWorkClaim,
+  MAXIMUM_WORK_CLAIM_GENERATION,
   releaseWorkClaim,
   releaseWorkClaimIfHeld,
   takeWorkClaim,
@@ -1959,7 +1959,8 @@ type RearmPending =
 
 /**
  * 回调重发（§13.87 D1）：只在 silent（签发后超过静默阈值仍无落地记录）时允许；不取声明，
- * 按当前 Controller 绑定重算目标（绑定已换即旧代际作废），代际加一，上限三次。
+ * 按当前 Controller 绑定重算目标（绑定已换即旧代际作废），代际加一，上限三次。静默阈值与代际上限都是投递的
+ * 那两个值（S5）：落地静默 `DELIVERY_LANDING_SILENCE_MILLISECONDS` 与声明代际上限 `MAXIMUM_WORK_CLAIM_GENERATION`。
  */
 async function decideCallbackReissue(
   context: SliceContext,
@@ -1967,7 +1968,7 @@ async function decideCallbackReissue(
   binding: Readonly<DemandAppendBinding>,
 ) {
   const callback = target.currentDelivery.targetResult.callback;
-  if (callback.generation >= TARGET_RESULT_CALLBACK_GENERATION_LIMIT) {
+  if (callback.generation >= MAXIMUM_WORK_CLAIM_GENERATION) {
     rejectWith([`callback-limit:${callback.generation}`], "$request.deliveryId");
   }
   const route = await loadRoute(context, callback.controllerWindowId);
@@ -1981,7 +1982,7 @@ async function decideCallbackReissue(
     landingRecords: records,
     acknowledged: false,
     now,
-    silenceMilliseconds: TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
+    silenceMilliseconds: DELIVERY_LANDING_SILENCE_MILLISECONDS,
   });
   if (status.status !== "silent") rejectWith([`callback-${status.status}`], "$request.deliveryId");
   const located = await loadResultEvent(context, target.currentDelivery.fence.claimId);

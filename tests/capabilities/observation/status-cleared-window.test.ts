@@ -312,8 +312,11 @@ test("清空的窗口持有工作认领时路线不带工具：replace 会以 cl
       claimedAt: parseUtcInstant("2026-11-30T09:20:00.000Z"),
     }),
   );
+  // 这份认领的持有者不是活动 Demand（夹具里没有这个 Demand），所以它也是孤儿：status 在重新接上的路线之后给它
+  // 一条认领恢复（R25）；释放之后重新接上的路线就带上工具。
   deepEqual(about((await statusOf(current)).actions, windowId), [
     ["controller", null, WINDOW_SESSION_CLEARED, windowId],
+    ["controller", "wakeflow_register_window_binding", "work-claim-recovery", windowId],
   ]);
 });
 

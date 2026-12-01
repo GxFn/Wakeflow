@@ -83,7 +83,6 @@ import {
   deriveTargetResultCallbackId,
   deriveTargetResultCallbackStatus,
   createTargetResultCallbackRecord,
-  TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
   type TargetResultCallbackRecord,
   type TargetResultEvidenceResolution,
 } from "../../governance/result/target-result-callback.js";
@@ -126,6 +125,7 @@ import {
   readHostHookObservations,
 } from "../../kernel/hook-observations.js";
 import { releaseWorkClaimIfHeld } from "../../governance/delivery/work-claims.js";
+import { DELIVERY_LANDING_SILENCE_MILLISECONDS } from "../../governance/delivery/delivery-outcome.js";
 import {
   resolveWakeflowHostView,
   type WakeflowHostRuntime,
@@ -1440,7 +1440,8 @@ async function inspectReview(context: SliceContext, request: TargetResultReviewI
     landingRecords: evidence.callbackRecords,
     acknowledged: unit.currentDecision !== null,
     now: nowFrom(context.execution),
-    silenceMilliseconds: TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
+    // 回调的静默阈值就是投递落地的那一个（S5）。
+    silenceMilliseconds: DELIVERY_LANDING_SILENCE_MILLISECONDS,
   });
   const testView = testUnitView(history, unit, evidence.targetCompletion);
   const resumptionBasis = resumptionBasisView(unit);

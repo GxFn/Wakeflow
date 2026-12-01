@@ -29,7 +29,10 @@ import {
   type PortableResourcePath,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
-import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
+import {
+  type RootedDirectory,
+  RootedDirectoryError,
+} from "../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
 import type { UuidV4Factory } from "../../foundation/identity/uuid-v4.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
@@ -38,6 +41,7 @@ import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock, type UtcWallClock } from "../../foundation/time/wall-clock.js";
 import type { OperationToolSpec } from "../../application/command/tool-definition.js";
+import { CLEARED_SESSION_LABEL } from "../../application/observation/cleared-session-link.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import {
@@ -48,7 +52,7 @@ import {
   HOST_HOOK_RECORDS_MAXIMUM,
   readHostHookObservations,
 } from "../../kernel/hook-observations.js";
-import { hostRuntimeRootRef } from "../../kernel/layout.js";
+import { demandFinalRootRef, hostRuntimeRootRef } from "../../kernel/layout.js";
 import type { NextProjection } from "../../kernel/next-projection.js";
 import {
   type AdmittedPodWorktree,
@@ -127,6 +131,7 @@ import {
   decideEndpointCommand,
   type EndpointCommand,
   type EndpointState,
+  holderEndedOtherThanClear,
   rejectForeignHandleOwner,
 } from "./decide.js";
 import {
@@ -228,6 +233,8 @@ interface HookSessions {
   readonly started: ReadonlySet<string>;
   /** 最新 `session-end` 晚于该会话最新 `session-start` 的会话（open-items W4）。 */
   readonly ended: ReadonlySet<string>;
+  /** `ended` 里最新那条 `session-end` 带清空原因的会话（`/clear`，登记簿 Y25）。 */
+  readonly clearEnded: ReadonlySet<string>;
   /** 命中的 `session-start` 记录 cwd（最近一条）；worktree 准入用它选出会话所在的检出。 */
   readonly cwdBySession: ReadonlyMap<string, string>;
 }
@@ -238,6 +245,8 @@ interface LoadedState {
   readonly bindingDigest: Sha256Digest | null;
   readonly claim: Readonly<WorkClaim> | null;
   readonly claimExpired: boolean;
+  /** 声明是孤儿（`claimOrphanOf`）；没有声明为假。 */
+  readonly claimOrphan: boolean;
   readonly locator: Readonly<WindowLocatorRecord> | null;
   readonly sessions: HookSessions;
   /** worktree pod 里本 pod 已登记的 worktree 回执；Test 窗口的执行说明据此列附加目录。 */
@@ -436,9 +445,41 @@ function noteLatest(latest: Map<string, number>, sessionId: string, recordedAt: 
   if (previous === undefined || previous < at) latest.set(sessionId, at);
 }
 
+interface LatestEnd {
+  readonly at: number;
+  readonly recordId: string;
+  readonly cleared: boolean;
+}
+
+/** 每个会话最新的一条 `session-end`：时刻相同按记录标识取后者，与记录的读取顺序无关。 */
+function noteLatestEnd(
+  latest: Map<string, LatestEnd>,
+  record: Readonly<{
+    sessionId: string;
+    recordedAt: UtcInstant;
+    recordId: string;
+    endReason: string | null;
+  }>,
+): void {
+  const at = Date.parse(record.recordedAt);
+  const previous = latest.get(record.sessionId);
+  if (
+    previous === undefined ||
+    previous.at < at ||
+    (previous.at === at && previous.recordId < record.recordId)
+  ) {
+    latest.set(record.sessionId, {
+      at,
+      recordId: record.recordId,
+      cleared: record.endReason === CLEARED_SESSION_LABEL,
+    });
+  }
+}
+
 /**
  * hook 观察是端点的会话证据：`session-start` 按窗口根匹配，`session-end` 按会话汇总，且只有晚于该会话
- * 最新 `session-start` 的 end 才算会话已结束。
+ * 最新 `session-start` 的 end 才算会话已结束；那条 end 带清空原因的另记一份（release-claim 不把它算作持有者
+ * 已结束，Y25）。退役核实只看"已结束"，不分原因。
  */
 async function loadHookSessions(
   context: EndpointContext,
@@ -478,17 +519,18 @@ async function loadHookSessions(
   if (!endRecords.complete) fail("io-failure", "observation-query-incomplete", "$observations");
   if (endRecords.unreadable > 0)
     fail("io-failure", "observation-query-unavailable", "$observations");
-  const latestEnd = new Map<string, number>();
-  for (const record of endRecords.records) {
-    noteLatest(latestEnd, record.sessionId, record.recordedAt);
-  }
+  const latestEnd = new Map<string, LatestEnd>();
+  for (const record of endRecords.records) noteLatestEnd(latestEnd, record);
+  const clearEnded = new Set<string>();
   // 只有最新 end 晚于该会话最新 start 的会话才算已结束：Claude 的 `--resume` 续同一会话并再触发
   // SessionStart，旧的 end 不能再给 release-claim 开恢复门、也不再升级退役核实（open-items W4）。
-  for (const [sessionId, endedAt] of latestEnd) {
+  for (const [sessionId, end] of latestEnd) {
     const startedAt = latestStart.get(sessionId);
-    if (startedAt === undefined || startedAt < endedAt) ended.add(sessionId);
+    if (startedAt !== undefined && startedAt >= end.at) continue;
+    ended.add(sessionId);
+    if (end.cleared) clearEnded.add(sessionId);
   }
-  return Object.freeze({ started, ended, cwdBySession });
+  return Object.freeze({ started, ended, clearEnded, cwdBySession });
 }
 
 async function loadWorktreeReceipts(
@@ -507,6 +549,41 @@ function claimExpiredAt(claim: Readonly<WorkClaim>, now: UtcInstant): boolean {
   return Date.parse(claim.claimedAt) + WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS <= Date.parse(now);
 }
 
+/**
+ * 持有者是不是活动 Demand：它在共享活动根下有自己的目录——观察列出活动 Demand 集合用的就是这条判据
+ * （`.wakeflow-active/current/<demandId>` 是目录），这里只看一个条目，不打开 Ledger 也不加载 Demand。读不出为
+ * null：不能据此把认领当成孤儿。比观察少一步：根还在而生命周期已不是 active（被打断的完成或取消）在这里仍算
+ * 活动，那时 status 与 verify 先指向它的恢复。
+ */
+async function holderDemandActive(
+  context: EndpointContext,
+  demandId: WorkClaim["holder"]["demandId"],
+): Promise<boolean | null> {
+  try {
+    const entry = await context.root.inspectResourceOrNull(
+      demandFinalRootRef(demandId),
+      "$demandRoot",
+    );
+    return entry !== null && entry.node.kind === "directory";
+  } catch (error: unknown) {
+    if (error instanceof RootedDirectoryError) return null;
+    throw error;
+  }
+}
+
+/**
+ * 声明是否孤儿（与观察的 `orphanWorkClaims` 同一个意思）：窗口当前绑定不是声明记下的那一代（没有绑定也算），
+ * 或持有者不是活动 Demand。绑定只比本宿主的：别的宿主记下的声明，它的绑定不在这里加载的登记表里。
+ */
+async function claimOrphanOf(
+  context: EndpointContext,
+  claim: Readonly<WorkClaim>,
+  binding: Readonly<WakeflowWindowHostBinding> | null,
+): Promise<boolean> {
+  if (claim.hostId === context.host.hostId && claim.bindingId !== binding?.bindingId) return true;
+  return (await holderDemandActive(context, claim.holder.demandId)) === false;
+}
+
 async function loadState(
   context: EndpointContext,
   observation: CreationObservation | null,
@@ -521,10 +598,12 @@ async function loadState(
       bindingDigest: null,
       claim: null,
       claimExpired: false,
+      claimOrphan: false,
       locator: null,
       sessions: Object.freeze({
         started: new Set<string>(),
         ended: new Set<string>(),
+        clearEnded: new Set<string>(),
         cwdBySession: new Map<string, string>(),
       }),
       worktreeReceipts: Object.freeze([]),
@@ -549,6 +628,7 @@ async function loadState(
     bindingDigest: binding === null ? null : bindingDigestOf(binding),
     claim,
     claimExpired: claim !== null && claimExpiredAt(claim, now),
+    claimOrphan: claim !== null && (await claimOrphanOf(context, claim, binding)),
     locator,
     sessions: await loadHookSessions(context, window, observation, worktreeReceipts),
     worktreeReceipts,
@@ -588,10 +668,12 @@ function endpointState(context: EndpointContext, loaded: LoadedState): EndpointS
             claimId: loaded.claim.claimId,
             claimDigest: loaded.claim.claimDigest,
             expired: loaded.claimExpired,
+            orphan: loaded.claimOrphan,
           }),
     handleOwners: handleOwnersOf(loaded.bindings),
     startedSessions: loaded.sessions.started,
     endedSessions: loaded.sessions.ended,
+    clearEndedSessions: loaded.sessions.clearEnded,
   });
 }
 
@@ -759,12 +841,36 @@ function executionInstructions(
   });
 }
 
+/** `next` 看的声明事实：加载时的声明与会话证据；声明已释放时为全假。 */
+type ClaimNextFacts = Readonly<{
+  claimHeld: boolean;
+  claimExpired: boolean;
+  claimOrphan: boolean;
+  claimHolderEnded: boolean;
+}>;
+
+const NO_CLAIM: ClaimNextFacts = Object.freeze({
+  claimHeld: false,
+  claimExpired: false,
+  claimOrphan: false,
+  claimHolderEnded: false,
+});
+
+function claimNextFacts(context: EndpointContext, loaded: LoadedState): ClaimNextFacts {
+  if (loaded.claim === null) return NO_CLAIM;
+  return Object.freeze({
+    claimHeld: true,
+    claimExpired: loaded.claimExpired,
+    claimOrphan: loaded.claimOrphan,
+    claimHolderEnded: holderEndedOtherThanClear(endpointState(context, loaded)),
+  });
+}
+
 function nextFor(
   context: EndpointContext,
   bindings: readonly Readonly<WakeflowWindowHostBinding>[],
   registered: boolean,
-  claim: Readonly<WorkClaim> | null,
-  claimExpired: boolean,
+  claim: ClaimNextFacts,
 ): Readonly<NextProjection> {
   const bound = new Set(bindings.map((entry) => entry.windowId));
   const unregisteredWindowIds = context.windows
@@ -775,12 +881,7 @@ function nextFor(
         entry.windowId !== context.window?.windowId,
     )
     .map((entry) => entry.windowId);
-  return deriveEndpointNext({
-    registered,
-    claimHeld: claim !== null,
-    claimExpired,
-    unregisteredWindowIds,
-  });
+  return deriveEndpointNext({ registered, ...claim, unregisteredWindowIds });
 }
 
 /**
@@ -875,8 +976,7 @@ function inspectionResult(context: EndpointContext, loaded: LoadedState) {
       context,
       loaded.bindings,
       loaded.binding !== null,
-      loaded.claim,
-      loaded.claimExpired,
+      claimNextFacts(context, loaded),
     ),
   };
 }
@@ -1466,7 +1566,14 @@ async function executeOperation(context: EndpointContext, request: ResolvedWindo
     endpointState(context, loaded),
     toCommand(context, loaded, request),
   );
-  if (!decision.accepted) fail(decision.code, decision.reason, decision.path);
+  if (!decision.accepted) {
+    fail(
+      decision.code,
+      decision.reason,
+      decision.path,
+      decision.details === undefined ? {} : { details: decision.details },
+    );
+  }
   if (decision.operation === "release-claim") {
     const claim = await releaseClaim(context, loaded, request as ReleaseClaimRequest);
     return mutationResult(context, request, {
@@ -1476,7 +1583,7 @@ async function executeOperation(context: EndpointContext, request: ResolvedWindo
       verification: null,
       claim,
       projection: null,
-      next: nextFor(context, loaded.bindings, loaded.binding !== null, null, false),
+      next: nextFor(context, loaded.bindings, loaded.binding !== null, NO_CLAIM),
     });
   }
   const outcome = await mutateBinding(context, loaded, request as MutationRequest, decision);
@@ -1491,8 +1598,7 @@ async function executeOperation(context: EndpointContext, request: ResolvedWindo
       context,
       outcome.bindings,
       outcome.binding !== null,
-      loaded.claim,
-      loaded.claimExpired,
+      claimNextFacts(context, loaded),
     ),
   });
 }

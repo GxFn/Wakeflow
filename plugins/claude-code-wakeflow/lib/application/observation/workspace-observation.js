@@ -31,6 +31,7 @@ import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-s
 import { derivePodState } from "../../governance/pod/pod-state.js";
 import { readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
 import { observeArchivedDemands, } from "../../governance/observation/archived-demand-observation.js";
+import { createClearedSessionLinkBuilder, NO_CLEARED_SESSION_LINKS, } from "./cleared-session-link.js";
 import { WAKEFLOW_OBSERVATION_POLICY, } from "./observation-policy.js";
 import { observeRepositoryPointers, } from "./repository-pointer-observation.js";
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
@@ -269,11 +270,13 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
         const startKeys = new Map();
         const startDigests = new Map();
         const startVersions = new Map();
+        const links = createClearedSessionLinkBuilder(HOOK_RECORDS_MAXIMUM);
         const inventory = await scanHostHookObservations(root, hostId, {}, (record) => {
             if (!latestBySession.has(record.sessionId) &&
                 latestBySession.size >= HOOK_RECORDS_MAXIMUM) {
                 fail("io-failure", "observation-session-limit", "$observations");
             }
+            links.add(record);
             const key = `${record.recordedAt}-${record.event}-${record.recordId}`;
             if (record.event === "user-prompt-submit")
                 conversed.add(record.sessionId);
@@ -307,11 +310,15 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
                 });
             }
         }, signalOptions(signal));
+        const clearedSessionLinks = links.build();
+        const loadsRuntime = (sessionId) => startKeys.has(sessionId);
         for (const [sessionId, latest] of latestBySession) {
+            // 由清空开始的会话没有自己的进程启动记录：运行时是同一个进程里清空前那个会话的（Y22）。
+            const runtimeSession = clearedSessionLinks.runtimeSessionOf(sessionId, loadsRuntime) ?? sessionId;
             latestBySession.set(sessionId, {
                 ...latest,
-                sessionStartObserverManifestDigest: startDigests.get(sessionId) ?? null,
-                sessionStartArtifactVersion: startVersions.get(sessionId) ?? null,
+                sessionStartObserverManifestDigest: startDigests.get(runtimeSession) ?? null,
+                sessionStartArtifactVersion: startVersions.get(runtimeSession) ?? null,
                 conversed: conversed.has(sessionId),
                 sessionStartModel: models.get(sessionId) ?? null,
                 permissionMode: modes.get(sessionId) ?? null,
@@ -333,6 +340,7 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
             stageResidue: inventory.stageResidue,
             writeFailures: writeFailures.count,
             latestWriteFailureAt: writeFailures.latestRecordedAt,
+            clearedSessionLinks,
             latestBySession,
         });
     }
@@ -351,6 +359,7 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
             stageResidue: 0,
             writeFailures: 0,
             latestWriteFailureAt: null,
+            clearedSessionLinks: NO_CLEARED_SESSION_LINKS,
             latestBySession: new Map(),
         });
     }

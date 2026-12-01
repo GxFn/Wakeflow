@@ -41,6 +41,10 @@ Nothing you write reaches an implementer except through it.
 - Do not promise a capability the code does not have and you have not checked.
   A requirement that cannot be verified against the repository is a question
   for the user, not a sentence in the package.
+- The state of a repository's checks is a fact too, and you ran none of them.
+  Never write that a check "passes": write the criterion relative to a
+  baseline run, with what is known about that baseline and from where, or
+  "not measured" (`references/requirement-package.md`, "Criteria about checks").
 - Never put a credential, a token, a private handle or an absolute local path
   into a package. The privacy scan refuses the first two, and refusing late
   wastes the user's turn; the other two nothing checks for you.
@@ -68,6 +72,10 @@ what the observable outcome is, and what is explicitly out of scope. Read the
 product repositories to confirm every factual claim you are about to write.
 Write `requirement.md` and `landing.md` into the Design surface drafts. Section
 contract and acceptance-criteria form: `references/requirement-package.md`.
+What the user lets the Controller settle without asking goes into the
+package's own optional section, "Decisions the Controller may take": you may
+propose items, and they count only once the user confirms the summary that
+shows them.
 
 ### Step 3 - Preview and get the user's confirmation
 
@@ -124,7 +132,8 @@ needs. A `claim-state-drift` blocker means the board moved; inspect again.
 - After publishing: that the record is immutable, and which board status it
   landed in.
 - Every claim you could not verify in the code, named as unverified, rather
-  than smoothed into the requirement text.
+  than smoothed into the requirement text - each baseline the package calls
+  "not measured" among them.
 
 ## Stop conditions
 

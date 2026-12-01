@@ -70,6 +70,7 @@ function parsePayload(stdin) {
         sessionTitle: optionalString(object.session_title),
         model: optionalString(object.model),
         startSource: optionalString(object.source),
+        endReason: optionalString(object.reason),
     }));
 }
 // ---- 记录映射（D3）--------------------------------------------------------------
@@ -129,6 +130,18 @@ function requiredInput(hostId, payload, event, clock) {
         return null;
     }
 }
+/** 父进程号同样问内核：不是正整数（取不到时 Node 给 0 之类）只把它降级为 null。 */
+function degradeHostProcessId(required, value) {
+    if (value === null || value === undefined)
+        return null;
+    try {
+        createHostHookObservation({ ...required, hostProcessId: value });
+        return value;
+    }
+    catch {
+        return null;
+    }
+}
 function degradeToKernel(required, field, value) {
     if (value === null)
         return null;
@@ -154,15 +167,18 @@ function withOptionalField(required, field, value) {
             return { ...required, model: value };
         case "startSource":
             return { ...required, startSource: value };
+        case "endReason":
+            return { ...required, endReason: value };
         default:
             return { ...required, notificationType: value };
     }
 }
 /** 必填字段不合合同即 null（stdin-invalid）；可选字段各自降级；写入阶段只剩 I/O 失败。 */
-function recordInput(profile, payload, event, clock, artifactManifestDigest, artifactVersion) {
+function recordInput(profile, payload, event, clock, artifactManifestDigest, artifactVersion, hostProcessId) {
     const required = requiredInput(profile.hostId, payload, event, clock);
     if (required === null)
         return null;
+    const sessionBoundary = event === "session-start" || event === "session-end";
     return Object.freeze({
         ...required,
         artifactManifestDigest: artifactManifestDigest ?? null,
@@ -183,6 +199,10 @@ function recordInput(profile, payload, event, clock, artifactManifestDigest, art
         startSource: event === "session-start"
             ? degradeToKernel(required, "startSource", payload.startSource)
             : null,
+        // 结束原因只属于 SessionEnd：`clear` 说明会话在同一个进程里换成了新的标识（Y22）。
+        endReason: event === "session-end" ? degradeToKernel(required, "endReason", payload.endReason) : null,
+        // 宿主进程号把同一个进程里前后的会话连起来（Y22）：只在会话的起止上记。
+        hostProcessId: sessionBoundary ? degradeHostProcessId(required, hostProcessId) : null,
     });
 }
 async function writeObservation(root, input) {
@@ -244,7 +264,7 @@ async function observe(input, written) {
     if (payload.value.event === null)
         return outcome("event-unknown", written);
     const clock = typeof input.clock === "function" ? input.clock : defaultClock;
-    const record = recordInput(input.profile, payload.value, payload.value.event, clock, input.artifactManifestDigest, input.artifactVersion);
+    const record = recordInput(input.profile, payload.value, payload.value.event, clock, input.artifactManifestDigest, input.artifactVersion, input.hostProcessId);
     if (record === null)
         return outcome("stdin-invalid", written);
     const subject = await resolveSubject(payload.value.cwd, isRecord(input.env) ? input.env : {});
@@ -398,6 +418,7 @@ export async function main(profile) {
             stdin,
             artifactManifestDigest: artifact?.manifestDigest ?? null,
             artifactVersion: artifact?.version ?? null,
+            hostProcessId: process.ppid,
         });
         if (result.code !== null)
             writeStderrLine(result.code);

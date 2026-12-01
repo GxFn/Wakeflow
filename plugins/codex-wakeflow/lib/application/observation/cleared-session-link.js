@@ -1,0 +1,133 @@
+import { fail } from "../../kernel/error.js";
+/** 宿主给清空的标签：SessionEnd 的 `reason` 与 SessionStart 的 `source` 都是它。 */
+const CLEARED_SESSION_LABEL = "clear";
+/** 运行时身份沿清空链往回找的最大步数：每一步是同一个进程里的一次清空。 */
+export const CLEARED_SESSION_CHAIN_MAXIMUM = 8;
+/**
+ * 记录的先后：时刻、事件名、记录标识按字典序比。内核的时刻固定是毫秒精度的 ISO 形，字典序就是时间序；
+ * 文件名 `<紧凑时刻>-<事件>-<标识>.json` 的次序与它一致，助手按同样的三项比。
+ */
+export function clearedSessionRecordKey(record) {
+    return `${record.recordedAt}-${record.event}-${record.recordId}`;
+}
+function later(current, candidate) {
+    return current === undefined || current.key <= candidate.key;
+}
+function keepLatest(map, key, mark) {
+    return later(map.get(key), mark);
+}
+function addProcessStart(state, hostProcessId, mark, sessionId) {
+    const current = state.latestStartByProcess.get(hostProcessId);
+    if (current === undefined && state.latestStartByProcess.size >= state.maximum) {
+        // 与会话聚合同一个上限、同一个失败：聚合放不下时宁可读不出，也不悄悄少算一个进程。
+        fail("io-failure", "observation-session-limit", "$observations");
+    }
+    if (later(current, mark))
+        state.latestStartByProcess.set(hostProcessId, { ...mark, sessionId });
+}
+function addRecord(state, record) {
+    const mark = { key: clearedSessionRecordKey(record), recordedAt: record.recordedAt };
+    const { sessionId, hostProcessId } = record;
+    if (keepLatest(state.latestBySession, sessionId, mark)) {
+        state.latestBySession.set(sessionId, {
+            ...mark,
+            event: record.event,
+            endReason: record.endReason,
+            hostProcessId,
+        });
+    }
+    if (record.event === "session-start" && hostProcessId !== null) {
+        addProcessStart(state, hostProcessId, mark, sessionId);
+    }
+    if (record.event === "session-start" &&
+        record.startSource === CLEARED_SESSION_LABEL &&
+        keepLatest(state.latestClearStartBySession, sessionId, mark)) {
+        state.latestClearStartBySession.set(sessionId, { ...mark, hostProcessId });
+    }
+    if (record.event === "session-end" &&
+        record.endReason === CLEARED_SESSION_LABEL &&
+        keepLatest(state.latestClearEndBySession, sessionId, mark)) {
+        state.latestClearEndBySession.set(sessionId, { ...mark, hostProcessId });
+    }
+}
+function indexOf(state) {
+    const clearEndsByProcess = new Map();
+    for (const [sessionId, end] of state.latestClearEndBySession) {
+        if (end.hostProcessId === null)
+            continue;
+        const ends = clearEndsByProcess.get(end.hostProcessId) ?? [];
+        ends.push({ key: end.key, recordedAt: end.recordedAt, sessionId });
+        clearEndsByProcess.set(end.hostProcessId, ends);
+    }
+    return { state, clearEndsByProcess };
+}
+/** 会话最近的一条记录是以清空结束、带进程号的 session-end 时返回它，否则 null。 */
+function clearedEnd(state, sessionId) {
+    const ended = state.latestBySession.get(sessionId);
+    if (ended === undefined || ended.event !== "session-end")
+        return null;
+    if (ended.endReason !== CLEARED_SESSION_LABEL || ended.hostProcessId === null)
+        return null;
+    return { ...ended, hostProcessId: ended.hostProcessId };
+}
+function successorIn(index, sessionId, boundSessionIds) {
+    const ended = clearedEnd(index.state, sessionId);
+    if (ended === null)
+        return null;
+    const started = index.state.latestStartByProcess.get(ended.hostProcessId);
+    if (started === undefined || !(started.recordedAt > ended.recordedAt))
+        return null;
+    const successor = started.sessionId;
+    if (successor === sessionId || boundSessionIds.has(successor))
+        return null;
+    const cleared = index.state.latestClearStartBySession.get(successor);
+    const clearedHere = cleared !== undefined &&
+        cleared.hostProcessId === ended.hostProcessId &&
+        cleared.recordedAt > ended.recordedAt;
+    return clearedHere ? successor : null;
+}
+function predecessorIn(index, sessionId) {
+    const cleared = index.state.latestClearStartBySession.get(sessionId);
+    if (cleared === undefined || cleared.hostProcessId === null)
+        return null;
+    const earlier = (index.clearEndsByProcess.get(cleared.hostProcessId) ?? []).filter((end) => end.sessionId !== sessionId && end.recordedAt < cleared.recordedAt);
+    let best = null;
+    for (const end of earlier)
+        if (best === null || end.key > best.key)
+            best = end;
+    return best?.sessionId ?? null;
+}
+function runtimeSessionIn(index, sessionId, loadsRuntime) {
+    let current = sessionId;
+    for (let step = 0; step <= CLEARED_SESSION_CHAIN_MAXIMUM; step += 1) {
+        if (loadsRuntime(current))
+            return current;
+        const predecessor = predecessorIn(index, current);
+        if (predecessor === null)
+            return null;
+        current = predecessor;
+    }
+    return null;
+}
+export function createClearedSessionLinkBuilder(maximum) {
+    const state = {
+        maximum,
+        latestBySession: new Map(),
+        latestStartByProcess: new Map(),
+        latestClearStartBySession: new Map(),
+        latestClearEndBySession: new Map(),
+    };
+    return Object.freeze({
+        add: (record) => addRecord(state, record),
+        build: () => {
+            const index = indexOf(state);
+            return Object.freeze({
+                successorOf: (sessionId, boundSessionIds) => successorIn(index, sessionId, boundSessionIds),
+                predecessorOf: (sessionId) => predecessorIn(index, sessionId),
+                runtimeSessionOf: (sessionId, loadsRuntime) => runtimeSessionIn(index, sessionId, loadsRuntime),
+            });
+        },
+    });
+}
+/** 读不出 hook 通道时的链接：什么都连不上。 */
+export const NO_CLEARED_SESSION_LINKS = createClearedSessionLinkBuilder(0).build();

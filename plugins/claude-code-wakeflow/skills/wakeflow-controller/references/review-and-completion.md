@@ -22,12 +22,15 @@ decision advances the workflow. Then do the work inspection cannot do:
 
 1. Read the actual diff and the actual evidence. The report's self-assessment
    is a claim, not a finding. Reported commits are already recorded: the unit's `reportedCommits` gives each one's `evidenceId` and changed paths (`references/evidence.md`).
-2. Check each acceptance anchor against what you observed, not against what
-   the report says about it. The report's `anchorResults` is the target's own
-   conclusion per anchor and `outsideInstructions` is what it says it was told
-   outside the package: read both, then record in `independentChecks` only the
-   anchors you re-checked or disagree with, not a retelling of every one. A
-   result without them was written before they existed, not hiding them.
+2. Check each acceptance anchor against the diff and the evidence, not
+   against the status the report gives it. What the report's named runs let
+   you rely on, and when you run a check yourself, is in "Relying on a
+   report's baseline and after runs" below. The report's `anchorResults` is
+   the target's own conclusion per anchor and `outsideInstructions` is what it
+   says it was told outside the package: read both, then record in
+   `independentChecks` only the anchors you re-checked or disagree with, not a
+   retelling of every one. A result without them was written before they
+   existed, not hiding them.
    The unit's `sessionPrompts` is Wakeflow's own count beside that account:
    prompts submitted in the target session between the delivery's landing and
    the import - `permitPrompts` carried a Wakeflow permit, `nudgePrompts`
@@ -56,6 +59,56 @@ If the set of allowed decisions does not contain what you want to record, the
 reason is in the unit: the target's completion evidence has not arrived yet, or
 the Demand is waiting on a decision. Fix the cause; do not look for another
 tool.
+
+## Relying on a report's baseline and after runs
+
+A target that followed its skill reports two runs of the same commands - one
+on the unchanged checkout before its first edit, one after its last commit -
+and their comparison by the names of the failing checks, in the report's
+`verification` and in the anchor's `observed`. That pair is the target's
+reported observation, not a managed evidence record; what makes it usable is
+that it is exact enough to be proved wrong by one command at a named revision.
+Weigh it; do not repeat it by default. Reading the diff stays mandatory either
+way - what goes is one run per anchor per result out of habit. All of this is
+your judgment: nothing in the tool checks it.
+
+Rely on the pair, without running the check, when all of these hold:
+
+- both runs are named: the command, the two revisions, the failing checks by
+  name;
+- the after set is inside the before set - nothing is newly failing;
+- the commit record's changed paths (`reportedCommits`; no run needed) touch
+  no test, check configuration or lockfile the task did not ask for;
+- `sessionPrompts` shows nothing the report did not declare;
+- it is not a rework of this same check.
+
+Run the check yourself when:
+
+- the pair is missing, or gives counts without names;
+- the criterion is absolute ("all pass") rather than relative;
+- the diff touches tests or check configuration;
+- the report's after revision is not the reported commit;
+- a check differs between two runs of the same tree;
+- something in the diff makes you doubt it;
+- the criterion concerns what only the workspace can see - the repositories
+  working together. Run that check once, near the end of a Demand that
+  touches more than one repository, when the last of them is in; not after
+  each target. Record its output as evidence: no report holds it.
+
+A newly failing check in the pair needs no run of yours: it is a rework, with
+that check as the failed independent check. When making the baseline's failing
+checks pass is the task, read the report's three lists the same way - fixed,
+still failing with its cause, newly failing. Something newly failing is a
+rework; something still failing is a rework when its cause lies inside the
+repository, and otherwise a decision - under the requirement's delegated
+decisions (below) when an item covers it, the user's when none does.
+
+Say in the decision which it was. A check's `method` is either "read the
+report's baseline and after runs of `<command>` at `<commit>`, and the
+commit's changed paths" or "ran `<command>` at `<commit>`", so the archive
+shows what each accept rests on. Accept still binds every anchor to managed
+evidence, and the commit records are enough for that; record a run of your own
+as evidence only when the decision rests on it.
 
 ## Step 11 - Recording a decision
 
@@ -91,8 +144,11 @@ delivered. When only some criteria fail, mark only their checks `failed`: the
 target redoes those and what already holds is not sent back. Use rework when
 the change itself must be fixed. When the work is
 right and only the report lacks evidence - a `needs-review` result is the
-common case - do not send it back: record the evidence still missing (reported commits already have theirs), verify each anchor
-yourself and accept with `anchorEvidence`. A unit whose `supersededResults`
+common case - do not send it back: settle each anchor from the diff and what
+the report observed, running a check yourself only where "Relying on a
+report's baseline and after runs" says to, record what your decision rests on
+that no record holds yet (reported commits already have theirs), and accept
+with `anchorEvidence`. A unit whose `supersededResults`
 names an earlier result was corrected by the target before you decided: review
 the current result only; a superseded report is not a rework and does not
 count toward the brake. Rework's
@@ -143,15 +199,40 @@ an answer only the user has - is routed to whoever owns it and never guessed
 on the target's behalf. You never write product code yourself: not to finish a target, not to
 prove a claim. A verification is a check you run, not a change you make.
 
-A decision states: the goal as you understood it, the independent check you
-made for every anchor, what you could not verify, the residual risk, and the
-next step. Write it in your own words and make the reason checkable: name the
-anchor, the file, the evidence. "Looks good" is not a review. Size it to the
-change: one check per anchor when one command settles it, `method` the command
-or the file you read, `observation` the fact that decides the anchor - not the
-transcript of your session; the rationale adds what the checks do not say and
-does not retell them. Record a check's output as evidence only when the
-decision rests on something the commit record does not hold.
+A decision states: the goal as you understood it, what you checked and how - a
+run of your own, or the report's named runs and the diff you read - what you
+could not verify, the residual risk, and the next step. Write it in your own
+words and make the reason checkable: name the anchor, the file, the evidence.
+"Looks good" is not a review. Size it to the change: one check per anchor when
+one command or one reading settles it, `method` the command you ran or what
+you read, `observation` the fact that decides the anchor - not the transcript
+of your session; the rationale adds what the checks do not say and does not
+retell them. Record a check's output as evidence only when the decision rests
+on something the commit record does not hold.
+
+A requirement may carry a section "Decisions the Controller may take" (anchor
+`controller-decisions` in the package's section list): the situations the user
+let you settle without asking, as items `cd-1`, `cd-2`, ... in the order
+written - the same list they confirmed in the summary. Read it when you claim
+the package. When a situation one of its items names comes up:
+
+- Decide as the item says, in an ordinary review decision - accept, rework or
+  blocked. Do not escalate and answer yourself: an escalation is a question to
+  the user, and the record-decision that follows carries their answer, never
+  yours.
+- Open the `rationale` with the item - "Under cd-1 (a check that already
+  failed in the baseline run is no new failure): ..." - then the facts you
+  applied it to, and put what stays unresolved into `residualRisks`: the
+  checks left red, by name or by where the report lists them.
+- Stay inside the item's words. A situation that is merely similar is not
+  covered: park or escalate it, citing the section in the escalation's
+  `requirementRefs` so the record shows it was read.
+- An item that is not about a result - an order you choose at planning - is
+  named the same way where you act on it: in that task package's confirmed
+  context.
+- No such section, or no item that fits, means nothing was delegated: ask.
+- When you report the Demand to the user, list the decisions you took under
+  each item.
 
 When the returned route is `awaiting-decision`, hand the user the issue,
 options and recommendation, then bring their answer back with

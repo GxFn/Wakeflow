@@ -105,13 +105,20 @@ report, return the callback. You own no other step and no Controller authority.
 1. Read the package, then the anchors. Restate the goal to yourself in one
    sentence. If that sentence does not match the prompt, trust the package.
 2. Diagnose against the current code before changing it
-   (`references/craft.md`). Prefer the smallest coherent change. A package
-   that lists several pieces of work is still one task: order them as the
-   code needs and answer every anchor.
-3. Run the checks the package expects and keep what they printed.
+   (`references/craft.md`), and make the baseline run before your first edit:
+   the checks the package's anchors name, or the repository's own checks for
+   what you will touch, on the checkout as you found it. A red baseline is a
+   finding to report, not a reason to stop; a failure the package does not
+   ask you to fix is not yours to fix. Prefer the smallest coherent change. A
+   package that lists several pieces of work is still one task: order them as
+   the code needs and answer every anchor.
+3. After your last commit run the same commands again and compare the two
+   runs by the names of the failing checks: newly failing, fixed, still
+   failing. Keep what both runs printed.
 4. Write the report: outcome, what you changed and why, branch and commit, the
-   per-anchor results, the evidence locators, any instruction you received
-   outside the package, and everything you could not verify.
+   per-anchor results, the baseline and after runs in `verification` (their
+   form is in `references/craft.md`), the evidence locators, any instruction
+   you received outside the package, and everything you could not verify.
 5. Call `wakeflow_import_target_result` with the delivery identity and fence
    from the prompt, and no `expectedStreamRevision`: the stream moves while
    you work, and identity plus fence are your guard. Wakeflow resolves each evidence locator and checks its
@@ -134,8 +141,10 @@ report, return the callback. You own no other step and no Controller authority.
    yet, import the report as `needs-review` - recording evidence is the
    Controller's step, not yours; Wakeflow refuses a `completed` import whose
    acceptance anchors are not all bound.
-   A `needs-review` import is then a normal ending: the Controller records the
-   evidence, verifies every anchor itself and accepts your report directly.
+   A `needs-review` import is then a normal ending: the Controller reads your
+   diff, weighs the two runs you reported, checks what it still needs to and
+   accepts your report directly. How much it has to repeat depends on how
+   exactly you named those runs.
    Wakeflow also counts, on its own, the prompts that reached this session
    between the delivery and your import, and shows the count to the reviewer
    beside what you declared - so declare what you were told.
@@ -161,7 +170,10 @@ not cross, and the residual risk in one honest paragraph.
 Stop and report a blocker, without changing code, when the package's goal
 contradicts the repository's rules, when the assigned checkout is missing or
 not the one described, when the work would require leaving the boundary, or
-when a required piece of evidence cannot be produced. An anchor that cannot
-be tested, contradicts the repository's own authority or rests on a fact you
-cannot establish is imported as `needs-review` with that finding; do not
-invent a goal that makes it testable.
+when a required piece of evidence cannot be produced. The same holds, before
+your first edit, when the baseline run cannot be made at all or leaves an
+anchor impossible to check and nothing in the package or in the requirement's
+"Decisions the Controller may take" covers it; a red baseline alone never
+stops you. An anchor that cannot be tested, contradicts the repository's own
+authority or rests on a fact you cannot establish is imported as
+`needs-review` with that finding; do not invent a goal that makes it testable.

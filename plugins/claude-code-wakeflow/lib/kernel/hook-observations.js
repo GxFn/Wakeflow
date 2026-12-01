@@ -49,6 +49,12 @@ import { isWakeflowArtifactVersion } from "./wakeflow-artifact-identity.js";
  * queries: only a record-named entry that cannot be read, or a directory or
  * link where a leaf should be, is unreadable. Dot-files other than Wakeflow's
  * own stages (Finder's .DS_Store, editor swap files) are ignored outright.
+ *
+ * Optional keys are added without a schema bump and render even when null, so
+ * a reader of the previous build refuses every record written after it (open-items
+ * Y22 added `endReason` and `hostProcessId` this way, like the keys before them):
+ * an MCP server started before an update cannot read the hook channel until its
+ * window restarts, which the update procedure does anyway.
  */
 export const HOST_HOOK_EVENTS = Object.freeze([
     "session-start",
@@ -108,7 +114,7 @@ const RECORD_KEYS = Object.freeze([
     "lastAssistantMessageDigest",
     "transcriptRef",
 ]);
-/** 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8）。 */
+/** 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8、Y22）。 */
 const OPTIONAL_RECORD_KEYS = Object.freeze([
     "artifactManifestDigest",
     "artifactVersion",
@@ -119,6 +125,8 @@ const OPTIONAL_RECORD_KEYS = Object.freeze([
     "startSource",
     "promptPermitIds",
     "promptCharacters",
+    "endReason",
+    "hostProcessId",
 ]);
 /**
  * 条目若是本写入器自己那种原子暂存文件（§13.134 B12），返回它的暂存地址，否则返回 `null`：普通
@@ -183,6 +191,29 @@ function optionalStartSource(value, path) {
         return null;
     if (typeof value !== "string" || !START_SOURCE_PATTERN.test(value)) {
         fail("invalid-request", "hook-start-source", path);
+    }
+    return value;
+}
+/** SessionEnd 的原因是宿主给的标签（`clear`、`prompt_input_exit` 一类）：与通知类型同一文法，收下划线。 */
+const END_REASON_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
+function optionalEndReason(value, path) {
+    if (value === null || value === undefined)
+        return null;
+    if (typeof value !== "string" || !END_REASON_PATTERN.test(value)) {
+        fail("invalid-request", "hook-end-reason", path);
+    }
+    return value;
+}
+/** 进程号：正的 32 位整数（macOS 至多 99999，Linux 至多 4194304）。 */
+const HOST_PROCESS_ID_MAXIMUM = 2_147_483_647;
+function optionalHostProcessId(value, path) {
+    if (value === null || value === undefined)
+        return null;
+    if (typeof value !== "number" ||
+        !Number.isSafeInteger(value) ||
+        value < 1 ||
+        value > HOST_PROCESS_ID_MAXIMUM) {
+        fail("invalid-request", "hook-host-process-id", path);
     }
     return value;
 }
@@ -292,6 +323,8 @@ export function createHostHookObservation(input) {
         startSource: optionalStartSource(input.startSource, "$observation.startSource"),
         promptPermitIds: optionalPromptPermitIds(input.promptPermitIds, "$observation.promptPermitIds"),
         promptCharacters: optionalPromptCharacters(input.promptCharacters, "$observation.promptCharacters"),
+        endReason: optionalEndReason(input.endReason, "$observation.endReason"),
+        hostProcessId: optionalHostProcessId(input.hostProcessId, "$observation.hostProcessId"),
     };
     return Object.freeze({
         kind: RECORD_KIND,
@@ -337,6 +370,8 @@ function parseHostHookObservation(value) {
         startSource: optionalKey(object, "startSource"),
         promptPermitIds: optionalKey(object, "promptPermitIds"),
         promptCharacters: optionalKey(object, "promptCharacters"),
+        endReason: optionalKey(object, "endReason"),
+        hostProcessId: optionalKey(object, "hostProcessId"),
     });
     if (record.recordId !== object.recordId) {
         fail("invalid-request", "hook-record-id", "$record.recordId");

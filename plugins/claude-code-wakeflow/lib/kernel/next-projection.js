@@ -112,6 +112,8 @@ export const NEXT_FRONTIER_TABLE = Object.freeze({
     "runtime-artifact-unavailable": { owner: "user", tool: null },
     "runtime-artifact-outdated": { owner: "user", tool: null },
     "window-artifact-stale": { owner: "controller", tool: null },
+    // 被清空的绑定窗口重新接上（open-items Y22）；窗口持有工作认领时 status 的那一条不带工具。
+    "window-session-cleared": { owner: "controller", tool: "wakeflow_register_window_binding" },
     // 接手的工具随记录的种类而变，由调用处从 `DEMAND_RECOVERY_TOOLS` 取。
     "demand-recovery": { owner: "controller", tool: null },
 });

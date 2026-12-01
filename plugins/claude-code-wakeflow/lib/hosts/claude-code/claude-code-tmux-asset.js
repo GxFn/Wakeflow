@@ -51,6 +51,15 @@ import { CLAUDE_CODE_TMUX_HELPER_TEMPLATE, CLAUDE_CODE_TMUX_HELPER_TOKENS, } fro
  * - `self`：Controller 给自己的窗口出同一份 observation（`TMUX_PANE` 与
  *   `CLAUDE_CODE_SESSION_ID` 来自 Claude Code 交给 shell 的环境）；本会话没有 session-start 记录时先拒绝
  *   `hook-evidence-missing`，不在 pane 上写标识（否则随后的 launch 会把引导会话当成待收养的窗口，§13.188）。
+ * - `rebind --window <windowId>`（open-items Y22）：stdin 同 resume。用户在已绑定的窗口里输入 `/clear` 之后，同一个
+ *   claude 进程里跑着一个绑定没有记下的新会话。按 deliver 的同一套核对找到窗口活着、带标识的 pane，取它的 claude
+ *   进程号，按 `assets/shared/cleared-session.mjs` 的规则（与 status 同一条）从 hook 记录里挑出接着绑定会话的那个
+ *   会话，打印与 launch 同形的 observation（worktree pod 的产品窗口按那条 session-start 的 cwd 附 worktree 事实）；
+ *   Controller 用 `replace` 登记、再 `mark`。Controller 自己的窗口同样适用，不看屏幕、不重启。没有链接拒绝为
+ *   `session-not-cleared`，链接的进程不是窗格里现在的 claude 为 `clear-process-mismatch`，窗口不在运行为定位的
+ *   那几个原因。`resume`（`--in-place` 与 `--force`）对这样的窗口拒绝为 `session-cleared`（`--resume <旧会话>`
+ *   会撤销清空），收养在窗格的进程启动之后又开始过别的会话时拒绝为 `adopt-session-cleared`（argv 里的会话已经
+ *   不是正在跑的那个）。
  * - `mark --window <windowId> | --all`：登记后把 binding 与 locator 标识写到窗口选项上；pane 行要按会话、
  *   窗口、pane 三项与定位器一致（tmux 重启后编号会被复用），已带别的窗口标识的 pane 报 `pane-occupied` 不覆盖。
  *   同时给该窗口单独设 `window-status-format` 与 `window-status-current-format`（窗口名后跟 hook 观察器写下的

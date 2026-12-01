@@ -7,7 +7,7 @@ import { claudeCodeDesktopWindowTransportPort, claudeCodeTmuxWindowTransportPort
 /**
  * Wakeflow Host / Claude Code：本宿主的值——数据加执行（ADR-0013 决定 C；ADR-0025）。
  *
- * tmux 与桌面会话两种传输并列一等，在这一个值里一起写：每种传输带自己的端口、已发布资产的期望与三条行为
+ * tmux 与桌面会话两种传输并列一等，在这一个值里一起写：每种传输带自己的端口、已发布资产的期望与行为
  * 事实，共享代码经 `resolveWakeflowHostView` 按工作区配置取到其中一种，不认传输名。两种传输都从各自的窗口
  * 根启动会话、worktree 产品窗口的执行根是会话的 cwd、落地只由目标会话的 hook 记录证明。
  */
@@ -44,6 +44,12 @@ const CLAUDE_CODE_SESSION_FACTS = Object.freeze({
     worktreeExecutionRoot: "session-cwd",
     landingEvidence: "session-hook",
 });
+/**
+ * 被清空的窗口能不能重新接上（open-items Y22）：tmux 助手的 `rebind` 按窗格里的 claude 进程从 hook 记录取清空之后的
+ * 新会话；桌面会话清空之后桌面标识留不留、会话清单报哪个会话还没有观察过，这一半登记为缺口（open-items X）。
+ */
+const TMUX_CLEARED_SESSION_FACT = Object.freeze({ clearedSessionRebind: "helper-observation" });
+const DESKTOP_CLEARED_SESSION_FACT = Object.freeze({ clearedSessionRebind: "unsupported" });
 export const CLAUDE_CODE_HOST = Object.freeze({
     ...CLAUDE_CODE_HOST_DATA,
     transports: Object.freeze({
@@ -52,12 +58,14 @@ export const CLAUDE_CODE_HOST = Object.freeze({
             ...CLAUDE_CODE_SESSION_FACTS,
             port: claudeCodeTmuxWindowTransportPort,
             assets: CLAUDE_CODE_TMUX_ASSETS,
+            ...TMUX_CLEARED_SESSION_FACT,
         }),
         desktop: Object.freeze({
             ...CLAUDE_CODE_HOST_DATA.transports.desktop,
             ...CLAUDE_CODE_SESSION_FACTS,
             port: claudeCodeDesktopWindowTransportPort,
             assets: CLAUDE_CODE_DESKTOP_ASSETS,
+            ...DESKTOP_CLEARED_SESSION_FACT,
         }),
     }),
     renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,

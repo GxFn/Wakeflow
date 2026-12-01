@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // 此文件由 Wakeflow 插件制品构建器生成，禁止手工修改。
 import { randomUUID } from "node:crypto";
-const WAKEFLOW_NODE_ENGINES = ">=24.19.0 <25 || >=26.13.1 <27";
+const WAKEFLOW_NODE_ENGINES = ">=24.22.3 <25 || >=26.13.1 <27";
 function wakeflowNodeSupported() {
   const parts = /^v?(\d+)\.(\d+)\.(\d+)/u.exec(process.versions.node);
   if (parts === null) return false;
   const [major, minor, patch] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
   const atLeast = (a, b, c) => (major !== a ? major > a : minor !== b ? minor > b : patch >= c);
-  return (atLeast(24, 19, 0) && major < 25) || (atLeast(26, 13, 1) && major < 27);
+  return (atLeast(24, 22, 3) && major < 25) || (atLeast(26, 13, 1) && major < 27);
 }
 if (!wakeflowNodeSupported()) {
   try {
@@ -34,7 +34,7 @@ process.on("unhandledRejection", (error) => reportIncident("unhandled-rejection"
 try {
   const server = await import("../lib/entrypoints/codex-wakeflow-mcp.js");
   if (typeof server.runCodexWakeflowMcpStdio !== "function") throw new TypeError("runCodexWakeflowMcpStdio");
-  await server.runCodexWakeflowMcpStdio("1.4.6");
+  await server.runCodexWakeflowMcpStdio("1.4.7");
 } catch (error) {
   reportIncident("launcher", error);
 }

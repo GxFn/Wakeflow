@@ -120,7 +120,11 @@ function observationHostsOf(runtime, model) {
         assets: null,
         artifact: null,
     }));
-    return Object.freeze({ current, all: Object.freeze([current, ...peers]) });
+    return Object.freeze({
+        current,
+        all: Object.freeze([current, ...peers]),
+        clearedSessionRebind: views.current.transport.clearedSessionRebind === "helper-observation",
+    });
 }
 async function openContext(root, runtime, options) {
     // 配置文件不在而 `wakeflow.detached.json` 在时以退役文件为只读来源（ADR-0024 终态）。
@@ -150,6 +154,7 @@ async function openContext(root, runtime, options) {
             runtime,
             hosts: hosts.all,
             current: hosts.current,
+            clearedSessionRebind: hosts.clearedSessionRebind,
             options,
             observation,
             projection,
@@ -587,6 +592,35 @@ function windowRuntimeDomainView(observation) {
             issue: `${unavailable.hostId}:${unavailable.issue ?? "unavailable"}`,
         };
 }
+/**
+ * 会话在原地被清空（`/clear`）、能凭助手的观察重新接上的绑定窗口（open-items Y22），按拓扑顺序：本宿主选出的
+ * 传输支持（`clearedSessionRebind`），绑定会话以清空结束，同一个宿主进程里接着它的会话没有绑在任何窗口上（规则在
+ * `cleared-session-link.ts`）。`claimHeld` 是窗口此刻是否持有工作认领：`replace` 在认领下拒绝，路线因此不带工具。
+ * 对端宿主的窗口、读不出的绑定或 hook 通道都不给。
+ */
+function clearedWindowsOf(context) {
+    if (!context.clearedSessionRebind)
+        return [];
+    const hostId = context.current.hostId;
+    const hooks = context.observation.hooks.find((entry) => entry.hostId === hostId);
+    const bindings = context.observation.bindings.find((entry) => entry.hostId === hostId);
+    if (hooks?.status !== "observed" || bindings?.status !== "observed")
+        return [];
+    const bound = new Set(bindings.bindings.map((binding) => binding.handle.value));
+    return context.snapshot.model.topology.windows.flatMap((window) => {
+        const binding = bindings.bindings.find((entry) => entry.windowId === window.windowId);
+        if (binding === undefined ||
+            hooks.clearedSessionLinks.successorOf(binding.handle.value, bound) === null) {
+            return [];
+        }
+        return [
+            Object.freeze({
+                windowId: window.windowId,
+                claimHeld: claimViewOf(context.observation, window.windowId).status === "held",
+            }),
+        ];
+    });
+}
 /** 会话的权限模式与启动要求不同的绑定窗口（open-items X4），按拓扑顺序。 */
 function permissionModeMismatchWindowIds(context) {
     const intents = new Map();
@@ -850,8 +884,11 @@ function projectionView(projection) {
         })),
     };
 }
-function nextActionInput(context, runtime, recoveries, lifecycleResidue) {
+function nextActionInput(context, runtime, recoveries, lifecycleResidue, cleared) {
     const { observation, snapshot } = context;
+    // 被清空的窗口只走重新接上的那一条路线（Y22）：过期路线会 --resume 旧会话、撤销用户的清空，权限模式读的是
+    // 已经结束的旧会话的记录。
+    const clearedIds = new Set(cleared.map((window) => window.windowId));
     const overall = overallOf(context);
     const bound = new Set(observation.bindings.flatMap((host) => host.bindings.map((binding) => binding.windowId)));
     const bindingsObserved = observation.bindings.every((host) => host.status === "observed");
@@ -878,11 +915,14 @@ function nextActionInput(context, runtime, recoveries, lifecycleResidue) {
         artifactServerOutdated: runtime.view.artifactOnDisk === "changed" || runtime.view.artifactOnDisk === "superseded",
         artifactServerSupersededBy: runtime.supersededBy,
         artifactServerRefreshOwner: artifactServerRefreshOwnerOf(context),
-        staleWindows: staleWindowIdsByRefresh(context).restart.map((windowId) => ({
+        staleWindows: staleWindowIdsByRefresh(context)
+            .restart.filter((windowId) => !clearedIds.has(windowId))
+            .map((windowId) => ({
             windowId,
             conversed: sessionConversed(context.observation, windowBindingOf(context.observation, windowId)),
         })),
-        permissionModeMismatchWindows: permissionModeMismatchWindowIds(context),
+        clearedWindows: cleared,
+        permissionModeMismatchWindows: permissionModeMismatchWindowIds(context).filter((windowId) => !clearedIds.has(windowId)),
         artifactServerUnavailable: context.runtime.artifact !== null &&
             (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
         // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）；过期的看板索引与
@@ -1037,9 +1077,10 @@ async function assembleStatus(context, request) {
     const recoveries = context.detached
         ? NO_DEMAND_RECOVERIES
         : await demandRecoveries(context, journals);
+    const cleared = clearedWindowsOf(context);
     const actions = context.detached
         ? []
-        : deriveNextActions(nextActionInput(context, runtime, recoveries, await lifecycleResidueNeedsMaintenance(context, journals)));
+        : deriveNextActions(nextActionInput(context, runtime, recoveries, await lifecycleResidueNeedsMaintenance(context, journals), cleared));
     const section = await routeSection(context, request.demandId, recoveries);
     const claims = claimViews(observation);
     const repositories = repositoryViews(observation);
@@ -1050,7 +1091,11 @@ async function assembleStatus(context, request) {
         .map((demand) => demandView(demand, recoveries.get(demand.demandId))), STATUS_LIST_MAXIMUMS.demands);
     const everyWindow = windowViews(context);
     const summary = request.detail === "summary";
-    const listedWindows = summary ? everyWindow.filter(windowNeedsHandling) : everyWindow;
+    // 被清空的窗口要重新接上（Y22）：摘要档也列出它，尽管它的投影、认领与运行身份可能都没有异样。
+    const clearedIds = new Set(cleared.map((window) => window.windowId));
+    const listedWindows = summary
+        ? everyWindow.filter((window) => windowNeedsHandling(window) || clearedIds.has(window.windowId))
+        : everyWindow;
     const windows = capStatusList(listedWindows, STATUS_LIST_MAXIMUMS.windows);
     const pods = capStatusList(podViews(context), STATUS_LIST_MAXIMUMS.pods);
     return {

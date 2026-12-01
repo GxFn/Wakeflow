@@ -51,7 +51,8 @@ Other actions on the same tool:
   lives: same handle, new host coordinates, same CAS on the binding. It is the
   record for a window whose process died while its session should go on (the
   launch step says whether and how this host brings one back); a held work
-  claim does not block it. Use replace only when the session itself is gone.
+  claim does not block it. Use replace only when the session itself is gone,
+  or was cleared in place (below).
 - **decommission** retires a window with its pre-close, close-result and
   post-close evidence. Use it when a window is genuinely gone, not to silence
   an inconvenient state. On Claude Code the tmux helper's `close` kills
@@ -62,6 +63,32 @@ Other actions on the same tool:
 - **release-claim** force-releases an expired or orphaned work claim. Use it
   only when you have established that the holding window is gone. A live claim
   is protecting someone's work.
+
+A window's conversation can be cleared in place (`/clear` typed in that
+window): the window keeps running, but under a new session its binding does
+not name, so no delivery to it can be shown to land. Where the host's helper
+can observe that, `wakeflow_status` names `window-session-cleared` for the
+window in `nextActions`, right after any stale-window routes and in place of
+that window's stale-window and `permission-mode-mismatch` entries. Bind it
+again in three calls: the helper's observation of the new session (the launch
+step names it), `replace` with the `expectedBindingId` and
+`expectedBindingDigest` the inspect returned, and marking it where the host
+marks windows. It may be this window: a fresh session here after a clear
+meets its own window under that route first; bind it again, then go on from
+`next`. While the window holds a work claim the route carries no tool,
+because `replace` refuses `claim-held`: the delivery in flight belongs to the
+session the clear left behind. Bring that session back in the same window
+yourself (the launch step names how; it also sets the work going again); the
+work finishes under the claim it holds, the route disappears, and you tell
+the user you undid their clear in that window. Do not send the user to resume it by hand. Only
+when they cleared the window to stop that work is it theirs to say so: then
+it is a rework or a cancel, not a resume. Where the host gives no way to
+bring the session back, the route offers the replace once the claim is
+released.
+After the replace a window whose process started under an older plugin still
+reads `stale`, and its stale-window route returns. Where the host cannot
+observe a cleared session yet (desktop sessions: `references/desktop-flow.md`),
+status names no such route.
 
 Wakeflow never opens, inspects or closes a window. Every one of those actions
 is yours, and the binding tool only records what you observed.
@@ -113,8 +140,9 @@ Where the host restarts a session on its next turn they are `windows-refresh-pen
 sessions, or a session-start record without an observer digest); verification
 reports `window-runtime-unverified:<n>` as information on a passing gate, never
 as a failure. Keep that limitation explicit: do not fabricate records, rebind,
-or repeatedly restart windows to clear it, and do not treat `unverified` as a
-blanket prerequisite for unrelated actions.
+or repeatedly restart windows to clear it (the `window-session-cleared` rebind
+answers a different fact), and do not treat `unverified` as a blanket
+prerequisite for unrelated actions.
 
 A window's `attention` says whether the host is waiting for the user there:
 `needed` when the bound session's latest hook record is a Claude Code
@@ -132,6 +160,7 @@ naming each value that differs (an empty list: its root, pod, title or the host
 profile moved; `comparison: "config"` is an older binding compared by the whole
 config digest). `session` shows the model and permission mode the host reported.
 Only a replacing handshake renews the record; no gate fails on it, never rebind for it.
+A `window-session-cleared` replace renews it too, though the process keeps the parameters it started with.
 
 Order: this server first, then the published host assets, then the peer windows. Once this server is current and verify fails `host-settings-assets` (status then lists `workspace-maintenance` ahead of the stale windows), preview and apply reconcile before you restart or launch any peer: where a published helper starts the windows, a window started by the previous artifact's helper lacks what the current one adds at launch, such as the write-deny rules - restart such a window once more after the reconcile.
 Restart the stale windows with the host's procedure: when this serving MCP is outdated, ask the user to restart the Codex app and resume this existing chat before maintenance: only an app restart reloads Wakeflow's MCP server; resuming or continuing a chat does not. A peer window that verify reports as `stale` (its session started under an older artifact) is refreshed the same way - the user restarts the app once and resumes that existing chat through the host; `unverified` peers carry no such evidence and are left alone. Replace its binding only when the old chat is gone and the user authorizes a replacement chat. A missing hook alone does not justify creating or rebinding a chat. Afterwards

@@ -139,8 +139,10 @@ checks the digest; an unresolved locator or a mismatched digest refuses the
 import. A test
 step's observation is bound to its evidence the same way. Who records differs:
 an implementation target never records evidence - it imports `needs-review`,
-Wakeflow records the commits it reported and you record what else you
-verified - while a test window records its own step
+Wakeflow records the commits it reported and you record what else you ran
+yourself and the decision rests on; the baseline and after runs in its report
+are its reported observation, weighed as `references/review-and-completion.md`
+says, not something to record - while a test window records its own step
 outputs as `test-output` before it imports, because nobody else observed its
 run. Your independent checks on a test result are still yours to run.
 

@@ -120,7 +120,8 @@ rely on with `wakeflow_record_evidence` first. Depth: `references/evidence.md`.
 ### Step 11 - Decide
 
 Form your own judgment from the code and the evidence, not from the report's
-self-assessment. Record it with `wakeflow_record_implementation_review_decision`
+self-assessment; a report's baseline and after runs are evidence to weigh, not
+a run to repeat by default. Record it with `wakeflow_record_implementation_review_decision`
 for an implementation result or `wakeflow_record_test_review_decision` for a
 test result. On escalate, hand the user the issue, options and recommendation,
 then bring their answer back through `wakeflow_continue_demand`; a

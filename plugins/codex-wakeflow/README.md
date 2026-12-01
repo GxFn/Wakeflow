@@ -85,11 +85,12 @@ status", "keep going", "open a pod for this".
    with, or the runtime the host itself supplies (Codex desktop). The plugin's
    tool server and its hooks are started as `node`, and a host
    that cannot find it fails silently. Wakeflow needs Node 26.13.1 or later
-   below 27; Node 24.19 or later below 25 is still accepted in this version
-   (other versions, 25 included, are refused with one line on stderr before
-   anything runs), `git`, and on Claude Code either `tmux` or the Claude
-   desktop app signed in with a subscription, whichever window transport the
-   workspace uses; it supports macOS only
+   below 27, the line it is developed and gated on; Node 24.22.3 or later below
+   25 is also accepted, because the Codex desktop app starts the plugin on the
+   Node it bundles (other versions, 25 included, are refused with one line on
+   stderr before anything runs), `git`, and on Claude Code either `tmux` or the
+   Claude desktop app signed in with a subscription, whichever window transport
+   the workspace uses; it supports macOS only
    (a local file system): Linux and Windows are not supported. Claude Code may
    be the native binary or the npm-installed `claude` script: both are recognized.
 3. Complete the one-time host actions below.
@@ -123,8 +124,10 @@ remain available within the current format.
 
 The Codex edition is a preview: its native project-creation entry has not been exercised
 in a real Codex session yet, so expect to report what you see rather than assume it works.
-Codex desktop uses the Node runtime supplied by the app. In the CLI, ensure Node 26
-(or 24, still accepted in this version) is on PATH when the host does not supply a runtime.
+Codex desktop starts Wakeflow on the Node the app bundles, a Node 24 that the app manages
+itself; Wakeflow accepts that line from 24.22.3 for this reason. In the CLI, when the host
+does not supply a runtime, put Node 26 (26.13.1 or later in that line) on PATH: Wakeflow is
+developed and gated on Node 26. Any other version is refused before anything runs.
 Open `/hooks` and trust Wakeflow's four hooks after reviewing them by their
 definition hash. Until you do, all four are skipped: no session is observed, so no
 window can be registered and no delivery can be shown to have landed. A plugin

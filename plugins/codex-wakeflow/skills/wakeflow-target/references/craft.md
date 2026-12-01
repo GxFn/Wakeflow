@@ -20,7 +20,8 @@ import procedure are in `SKILL.md`.
    leave the code in a half-migrated state.
 5. **Make it.** Follow the conventions the file already uses, not the ones you
    prefer.
-6. **Check it.** Run what the package expects, and keep what it printed.
+6. **Check it.** Run the same commands as your baseline run, and keep what
+   both runs printed.
 7. **Re-read your own diff twice.** First pass: the package's own words
    against the diff - is this what was asked, every anchor, nothing more.
    Second pass: quality, worst problem first - correctness, then the seams
@@ -28,10 +29,11 @@ import procedure are in `SKILL.md`.
 
 ## Before you change code
 
-- **Record the baseline.** Run the checks the package names, or the suite
-  that covers the files you will touch, before the first edit. A red baseline
-  is reported as a finding with what failed; it is never adopted as yours and
-  never "fixed" as a side effect.
+- **Make the baseline run.** Run the checks the package names, or the suite
+  that covers the files you will touch, before the first edit ("The baseline
+  run, and the same run after", below). A red baseline is reported as a
+  finding with what failed; unless fixing it is the task, it is never adopted
+  as yours and never "fixed" as a side effect.
 - **Write the failing check first.** For a defect or a behavior change, the
   check that fails today and passes after your change comes before the change.
   One per acceptance anchor: write down what fails today and what will pass.
@@ -49,6 +51,61 @@ import procedure are in `SKILL.md`.
 - **Multi-step work gets an ordered plan**, each step with its own check. When
   your context was compacted or your turn was cut, re-read the package and
   the plan before continuing; the plan in your head is the one that was lost.
+
+## The baseline run, and the same run after
+
+Whether a check "passes" cannot be judged without knowing what it did before
+you touched anything. Nobody measured that for you: you measure it, in the
+checkout you work in, so that before and after differ by your change alone.
+
+- **Before the first edit**, run the checks the package's anchors name - an
+  anchor's probe is the command - or, when none is named, the repository's own
+  checks for the files you will touch. Write down the exact command, the
+  revision, the runtime version, anything outside your checkout the result
+  depends on (a sibling repository's build output: present or absent), the
+  totals, and every failing check by the name the runner prints.
+- **A red baseline is a finding.** It is not a stop, and beyond what the
+  package asks you to fix it is not yours: never "fix" a pre-existing failure
+  as a side effect, and never install or build in another repository to make
+  one go away. Name its cause when you can see it and go on with the task.
+  Report before editing only when the run cannot be made at all, or leaves an
+  anchor impossible to check, and neither the package nor the requirement's
+  "Decisions the Controller may take" says what to do then. Those decisions
+  are the Controller's to apply: a situation they name is one you report and
+  work past, not one you settle.
+- **After your last commit**, run the same commands the same way on a clean
+  tree.
+- **Compare by name, never by count.** Equal counts can hide one check fixed
+  and another broken. Sort the failing checks into newly failing (after, not
+  before), fixed (before, not after) and still failing. A check that changes
+  between two runs of the same tree is flaky: run it once more and say so.
+
+In the report this goes into `verification`: one entry per run and one for the
+comparison, as plain lines, never pasted output.
+
+```text
+baseline | <command> | <revision> | <runtime; sibling state> | <n> passed, <n> failed | failing: <names>
+after | <command> | <revision> | <runtime; sibling state> | <n> passed, <n> failed | failing: <names>
+compared | newly failing: <names, or none> | fixed: <names, or none> | still failing: <names with cause>
+```
+
+Always name the newly failing and the fixed checks in full. Still-failing
+checks are named one by one with their cause when making them pass is the
+task; when the task is something else and the list is long, counts per file
+with a cause per group are enough. Use repository-relative names: an absolute
+path refuses the whole import. The anchor that asks about the checks then
+carries the comparison in its `observed`, in a sentence or two with the
+numbers, and the pre-existing failures you left alone go into `risks`.
+
+The anchor's status follows its own words. "No new failures" is `passed` when
+nothing is newly failing, however red the baseline was, and `failed` when
+something is. "Every check failing in the baseline run passes" is `passed`
+only when all of them are fixed and nothing is newly failing; one you could
+not make pass inside your repository keeps it `failed`, with the cause named,
+unless the item itself allows that case. That is a normal report, and what
+follows from it is the Controller's decision.
+
+A rework keeps the first round's baseline: repeat only the after run.
 
 ## Staying inside the boundary
 
@@ -110,17 +167,19 @@ environment worth reporting precisely: what you tried, what it did instead.
 ## Answering the acceptance anchors
 
 Each anchor is bound to an acceptance-criteria item in the requirement. Answer
-every one of them explicitly:
+every one of them explicitly, with the status its entry in `anchorResults`
+takes:
 
-- **satisfied** - and the specific observation that shows it. A file name and
-  the behavior you saw beats an adjective.
-- **not satisfied** - and what is missing. This is a normal outcome, not a
-  confession.
-- **blocked** - and what blocked it.
+- **`passed`** - you checked it and it holds: give the specific observation
+  that shows it. A file name and the behavior you saw beats an adjective.
+- **`failed`** - you checked it and it does not hold: say what is missing.
+  This is a normal outcome, not a confession.
+- **`blocked`** - you tried to check it and something stopped you: say what.
+- **`not-run`** - you did not check it: say why.
 
-Do not mark an anchor satisfied because the code now looks like it should
+Do not mark an anchor `passed` because the code now looks like it should
 work. The reviewer is going to check, and a claim that does not survive that
-check costs far more than an honest "unverified".
+check costs far more than an honest `not-run`.
 
 ## Writing the report
 
@@ -131,6 +190,7 @@ Write it for someone who did not watch you work and will read your diff:
   change and not the larger one you considered.
 - **Branch and commit.**
 - **Per-anchor answers** with observations.
+- **The baseline and after runs** and their comparison, in `verification`.
 - **Evidence locators.**
 - **What you did not do** - the boundary you respected, the adjacent problems
   you saw, the cleanups you left alone.

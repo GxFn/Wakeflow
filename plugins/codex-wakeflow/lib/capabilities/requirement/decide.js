@@ -67,17 +67,21 @@ function summaryOf(document, parsed) {
         text: summaryText(sectionSummaryBody(section.anchor, parsed.bodies.get(section.anchor) ?? "")),
     }));
 }
+/** "默认与假设"一节的锚点（1.4.8）：可选章节，带了进确认摘要，没带时摘要里由 Wakeflow 印一行。 */
+const DEFAULTS_AND_ASSUMPTIONS_ANCHOR = "defaults-and-assumptions";
 /**
  * 摘要里按解析出的条目展示的章节与条目前缀。验收标准是 `ac-N`，任务包的验收锚点引用它；交给 Controller
- * 直接决定的事项是 `cd-N`（ADR-0011 的 2026-11-30 补记），按其中一条做出的评审决定在理由里点名它。
+ * 直接决定的事项是 `cd-N`（ADR-0011 的 2026-11-30 补记），评审决定的 `delegatedItems` 点名它；默认与假设是
+ * `da-N`（1.4.8）——没有记录引用它，编号是让使用者在确认时说得出"da-2 不对"。
  */
 const SUMMARY_ITEM_PREFIXES = new Map([
     ["acceptance-criteria", "ac"],
     ["controller-decisions", "cd"],
+    [DEFAULTS_AND_ASSUMPTIONS_ANCHOR, "da"],
 ]);
 /**
- * 这两节在确认摘要里按解析出的条目展示（`ac-1: …`、`cd-1: …`），而不是原文：用户确认的就是 Controller
- * 之后引用的那份可引用列表；原文里缩进、编号与解析结果不一致时，差异在确认前就看得见（§13.161 B4-2）。
+ * 这几节在确认摘要里按解析出的条目展示（`ac-1: …`、`cd-1: …`、`da-1: …`），而不是原文：用户确认的就是
+ * 之后被引用、被点名的那份列表；原文里缩进、编号与解析结果不一致时，差异在确认前就看得见（§13.161 B4-2）。
  * 没有写成列表的正文原样展示。
  */
 function sectionSummaryBody(anchor, body) {
@@ -86,6 +90,30 @@ function sectionSummaryBody(anchor, body) {
         return body;
     const items = parseMarkdownListItems(body, prefix);
     return items.length === 0 ? body : items.map((item) => `${item.itemId}: ${item.text}`).join("\n");
+}
+/** 那一节缺席时摘要里的那一行，按工作区的呈现语言。 */
+const DEFAULTS_AND_ASSUMPTIONS_NOT_LISTED = Object.freeze({
+    en: Object.freeze({ heading: "Defaults and assumptions", text: "None listed." }),
+    "zh-Hans": Object.freeze({ heading: "默认与假设", text: "未列出默认与假设。" }),
+});
+/**
+ * 发布预览交给使用者确认的摘要（1.4.8）：两份文档都没有"默认与假设"一节时，由 Wakeflow 在 requirement
+ * 文档的章节之后（它一节都没进摘要时在最前面）补一行"未列出"。这一行是 Wakeflow 说的，不是 Design 写的：
+ * Design 窗口把摘要原样给使用者看，所以拿着旧技能文字的长寿会话也印得出来；Design 把这一节写在了认不出
+ * 的标题下面时，使用者确认之前就看见"未列出"。它站在缺席的那一节本该在的位置，不多占摘要的条数；记录的
+ * `sections` 来自文档，从不含它。任何一份文档写了这一节（哪怕只在 landing 里）就原样返回。
+ */
+export function summaryWithDefaultsAndAssumptions(sections, requirementPath, language) {
+    if (sections.some((section) => section.anchor === DEFAULTS_AND_ASSUMPTIONS_ANCHOR)) {
+        return sections;
+    }
+    const insertAt = sections.findLastIndex((section) => section.path === requirementPath) + 1;
+    const notice = Object.freeze({
+        path: requirementPath,
+        anchor: DEFAULTS_AND_ASSUMPTIONS_ANCHOR,
+        ...DEFAULTS_AND_ASSUMPTIONS_NOT_LISTED[language],
+    });
+    return Object.freeze([...sections.slice(0, insertAt), notice, ...sections.slice(insertAt)]);
 }
 function confirmationDigestOf(document, parsed) {
     if (document.role !== "requirement")

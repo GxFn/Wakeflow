@@ -1,5 +1,7 @@
 import { isCanonicalHumanText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
+/** 使用者回答的上限：与升级备选、`chosenOption` 同一个数；整段贴进来的消息放不下。 */
+const USER_ANSWER_MAXIMUM = 1024;
 /** 上限按 UTF-16 码元计（`value.length`），不是码点；照原样保留。 */
 function reviewText(value, path, fail, maximum = 8192) {
     if (value.length > maximum || !isCanonicalHumanText(value))
@@ -31,13 +33,38 @@ export function normalizeControllerReviewResumption(wire, path, fail) {
     return Object.freeze({
         previousDecisionId: wire.previousDecisionId,
         basis: wire.basis.kind === "condition-cleared"
-            ? Object.freeze({ kind: "condition-cleared" })
+            ? Object.freeze({
+                kind: "condition-cleared",
+                // 没写就是缺席：不带回答的续接与 1.4.8 之前的记录是同一个值。
+                ...(wire.basis.userAnswer === undefined
+                    ? {}
+                    : {
+                        userAnswer: reviewText(wire.basis.userAnswer, `${path}/basis/userAnswer`, fail, USER_ANSWER_MAXIMUM),
+                    }),
+            })
             : Object.freeze({
                 kind: "decision-recorded",
                 escalationEventId: wire.basis.escalationEventId,
             }),
         summary: reviewText(wire.summary, `${path}/summary`, fail),
     });
+}
+/**
+ * 把 `waitingOn` 冻结为领域值：等使用者必须带问题，等条件不能带问题。位置指到 `question`，因为要改的
+ * 就是它。
+ */
+export function normalizeControllerReviewWaitingOn(wire, path, fail) {
+    if (wire.party === "user") {
+        if (wire.question === undefined)
+            fail("text", `${path}/question`);
+        return Object.freeze({
+            party: "user",
+            question: reviewText(wire.question, `${path}/question`, fail),
+        });
+    }
+    if (wire.question !== undefined)
+        fail("text", `${path}/question`);
+    return Object.freeze({ party: "condition" });
 }
 export function normalizeControllerReviewCallbackLanding(wire, path) {
     if (wire === null)

@@ -75,9 +75,10 @@ preview before the user ever sees the package.
 - `requirement.md`: research question, boundaries, user confirmation.
 - `landing.md`: known facts, method.
 
-One section is optional in every type and required in none: "Decisions the
-Controller may take", in `requirement.md` (below). A package without it is
-complete; nothing checks for it.
+Two sections are optional in every type and required in none, both in
+`requirement.md` (below): "Decisions the Controller may take" and "Defaults
+and assumptions". A package without them is complete; nothing checks for
+them.
 
 ## What each section has to carry
 
@@ -186,6 +187,33 @@ shows them, so write only what was agreed. Leave the heading out when nothing
 is delegated - then the Controller asks. It is no place for scope, for a
 criterion, or for anything that widens what a target may change.
 
+**Defaults and assumptions** (optional). What you decided or assumed that the
+user did not say: a default you picked where they left a choice open, the
+reading you took of an ambiguous sentence, a fact you rely on and could not
+check. The user confirms one page, and this section is where that page shows
+them the forks you took on their behalf. One numbered item each, with the
+alternative you did not take or the way to verify it; when a default follows
+a standing rule in the workspace `AGENTS.md`, cite that rule:
+
+```markdown
+## Defaults and assumptions
+1. Dates are shown in the viewer's time zone. Alternative: UTC everywhere.
+2. The export is assumed to fit one response. To verify: export the largest
+   account in the test environment.
+3. New modules use named exports: the workspace AGENTS.md says so
+   under "Conventions".
+```
+
+These are examples, not a template: list only what you actually settled.
+Preview shows the section in the summary as `da-1`, `da-2`, ... so the user
+can say which item is wrong; nothing else refers to those ids. A package
+without the section shows Wakeflow's own line "None listed." in its place
+(in the workspace language), and the user confirms that line too - so write
+the section whenever you settled something. It is no place for a
+requirement: what must become true belongs in the goal, the scope or the
+criteria, and a choice that would change one of those is still a question to
+ask ("Before you write"), not a default to list.
+
 **User confirmation.** Who confirmed what, and when. This section exists
 because publishing without the user's confirmation is the failure the flow is
 built to prevent.
@@ -227,9 +255,10 @@ how the question will be answered.
 Preview returns a one-page summary drawn from the goal-level sections, the
 completion definition, the non-goals, the scope, the acceptance criteria as
 parsed, the decisions the Controller may take when the package has that
-section, and the testing decision. That summary is what the user confirms. If
-your draft has the decisions section and the summary does not show it, the
-heading was not recognized: use the heading above.
+section, the defaults and assumptions or the line that none are listed, and
+the testing decision. That summary is what the user confirms. If your draft
+has one of the two optional sections and the summary does not show its items,
+the heading was not recognized: use the heading above.
 
 Give it to them verbatim. Do not paraphrase it into something more agreeable,
 and do not answer on their behalf because the intent seems obvious. If the
@@ -277,7 +306,8 @@ Who confirmed which summary, and when.
 ```
 
 Add `## Decisions the Controller may take` only when the user delegated
-something; the skeleton leaves it out on purpose.
+something, and `## Defaults and assumptions` whenever you settled something
+they did not say; the skeleton leaves both out on purpose.
 
 `landing.md`:
 
@@ -303,6 +333,8 @@ fail mean.
 - No item says a check passes on your word: one of the two forms, and the
   baseline with its source or "not measured".
 - Every item under "Decisions the Controller may take" agreed by the user.
+- Everything you settled that the user did not say listed under "Defaults and
+  assumptions", each with its alternative or its check.
 - Non-goals written down, not assumed.
 - No absolute local path, no credential, no private handle.
 - The demand type's required sections all present, with real content under

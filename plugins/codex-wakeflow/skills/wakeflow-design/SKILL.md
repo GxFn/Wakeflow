@@ -75,7 +75,10 @@ contract and acceptance-criteria form: `references/requirement-package.md`.
 What the user lets the Controller settle without asking goes into the
 package's own optional section, "Decisions the Controller may take": you may
 propose items, and they count only once the user confirms the summary that
-shows them.
+shows them. What you decided or assumed that the user did not say goes into
+the other optional section, "Defaults and assumptions", each item with its
+alternative or the way to verify it: the summary shows them, so the user
+confirms your choices knowingly rather than by not noticing them.
 
 ### Step 3 - Preview and get the user's confirmation
 

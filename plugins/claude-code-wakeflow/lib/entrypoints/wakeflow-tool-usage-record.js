@@ -49,6 +49,11 @@ const MODES = ["preview", "apply", "recover"];
 const WORK_TYPES = ["implementation", "test"];
 const DETAILS = ["full", "summary"];
 /**
+ * 一份 blocked 决定写明在等谁（1.4.8）：只有这个记号进行里，问题的原文不进。有了它，读的一方数得出
+ * "搁置着等使用者"的次数（`decision=blocked,waitingOn.party=user`）。
+ */
+const WAITING_ON_PARTIES = ["user", "condition"];
+/**
  * 每个工具记下哪些请求成员，次序就是行里 `op` 的次序。取值与 21 份请求 Schema 里这些成员的枚举逐一相同，
  * 请求顶层与下一层其余带枚举的成员列在测试的"不记"清单里（`tests/entrypoints/wakeflow-tool-usage-inventory
  * .test.ts`）：Schema 多出一个取值或一个新的带枚举成员，那份测试就失败。
@@ -114,9 +119,11 @@ export const TOOL_USAGE_OPERATIONS = Object.freeze({
             key: "then",
             present: Object.freeze({ plan: "thenPlan", complete: "thenComplete" }),
         }),
+        member("waitingOn.party", WAITING_ON_PARTIES),
     ],
     wakeflow_record_test_review_decision: [
         member("decision", ["accept", "request-another-attempt", "blocked", "escalate"]),
+        member("waitingOn.party", WAITING_ON_PARTIES),
     ],
     wakeflow_pod: [member("mode", MODES), member("intent.kind", ["create", "close"])],
     wakeflow_status: [member("detail", DETAILS)],

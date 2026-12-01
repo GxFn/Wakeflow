@@ -194,8 +194,21 @@ export function deriveCallbackLanding(records, permit, issuedAt) {
         ? null
         : Object.freeze({ recordId: record.recordId, landedAt: record.recordedAt });
 }
-/** blocked 或 escalated 之后的再决定必须带 resumption 指向当前决定，且升级已被回答（D4）。 */
-export function deriveResumptionBlockers(source, resumption) {
+/**
+ * 结束等待的决定：对被搁置的结果下结论（接受、打回、再跑一次）。再搁置一次（使用者还没答，或问题变了）
+ * 与升级（回答会经记录决定进来）都不结束等待，所以不要求回答。
+ */
+const WAIT_ENDING_DECISIONS = new Set([
+    "accept",
+    "rework",
+    "request-another-attempt",
+]);
+/**
+ * blocked 或 escalated 之后的再决定必须带 resumption 指向当前决定，且升级已被回答（D4）。当前的 blocked
+ * 决定写明在等使用者时，结束等待的决定还必须带上使用者的回答（`resumption-user-answer-missing`，1.4.8）：
+ * 这条规则只对写了 `waitingOn` 的记录生效，从不写它的会话照旧。
+ */
+export function deriveResumptionBlockers(source, resumption, decision) {
     if (source.status === "reported") {
         return Object.freeze(resumption === undefined ? [] : ["resumption-unexpected"]);
     }
@@ -216,7 +229,34 @@ export function deriveResumptionBlockers(source, resumption) {
         if (!source.escalationAnswered)
             blockers.push("awaiting-decision");
     }
+    else if (source.waitingOnUser &&
+        WAIT_ENDING_DECISIONS.has(decision) &&
+        resumption.basis.userAnswer === undefined) {
+        blockers.push("resumption-user-answer-missing");
+    }
     return Object.freeze(blockers);
+}
+/**
+ * 一条检查点名的条目必须是这个任务包里有的（1.4.8）：实现检查点名验收锚点，测试检查点名合同步骤。
+ * 每个不认识的条目报一次；检查之间没有规则，三条检查核同一个锚点照样记得下。
+ */
+function unknownReferenceBlockers(blocker, known, references) {
+    const unknown = new Set();
+    for (const ids of references) {
+        for (const id of ids ?? [])
+            if (!known.includes(id))
+                unknown.add(id);
+    }
+    return [...unknown].map((id) => `${blocker}:${id}`);
+}
+/**
+ * 决定所依的条目必须是源需求里交给 Controller 直接决定的事项（`cd-N`，1.4.8）；需求没有那一节时每一条
+ * 都不认识。决定是否守在那一条的字面之内仍是 Controller 的判断，这里不核对。
+ */
+export function deriveDelegatedItemBlockers(knownItemIds, delegatedItems) {
+    return Object.freeze(delegatedItems
+        .filter((itemId) => !knownItemIds.includes(itemId))
+        .map((itemId) => `delegated-items:unknown-item:${itemId}`));
 }
 /**
  * needs-review 结果的 accept 依据（§13.121 D7）：Controller 把每个验收锚点绑到本 Demand 已登记的
@@ -253,7 +293,8 @@ function deriveAnchorEvidenceBlockers(view, anchorEvidence) {
  * 在给出独立检查时至少一条 failed——failed 的检查就是返工投递交给目标的整改项，全部 passed 的
  * rework 永远投不出去，所以在记录时就拒绝；同一目标的第 `DEMAND_REWORK_ESCALATION_THRESHOLD` 次
  * rework 被刹车拒绝（`rework-brake:<reworkCount>`，W21 修法 B）——Controller 改记 escalate 交用户
- * 决定，用户回答后恢复的单元放行一次 rework；其余由 Controller 判断。
+ * 决定，用户回答后恢复的单元放行一次 rework；其余由 Controller 判断。任何一种决定里，检查点名的锚点
+ * 都必须是任务包的验收锚点（`check-anchors:unknown-anchor:<anchorId>`，1.4.8）。
  */
 export function deriveImplementationDecisionBlockers(decision, view, independentChecks, anchorEvidence) {
     const blockers = [];
@@ -276,6 +317,8 @@ export function deriveImplementationDecisionBlockers(decision, view, independent
             blockers.push(`rework-brake:${view.reworkCount}`);
         }
     }
+    // 排在后面：已有的阻塞项照旧是拒绝的原因，点名了不认识的锚点时它跟在 details 里（单独出现时才是原因）。
+    blockers.push(...unknownReferenceBlockers("check-anchors:unknown-anchor", view.acceptanceAnchorIds, (independentChecks ?? []).map((check) => check.anchorIds)));
     return Object.freeze(blockers);
 }
 export function deriveImplementationAllowedDecisions(view) {
@@ -432,7 +475,7 @@ function escalateBlockers(request, view) {
  * 容量未满、无连续 flaky、范围恰为未决步骤（失败的加上未观察且无基线的，W23）；blocked 要求
  * environment 失败或报告整体 blocked；escalate{product-defect} 要求存在 product-defect 步骤且映射只含这些步骤。
  */
-export function deriveTestDecisionBlockers(request, view) {
+function testDecisionRouteBlockers(request, view) {
     switch (request.decision) {
         case "accept": {
             const blockers = [];
@@ -443,18 +486,28 @@ export function deriveTestDecisionBlockers(request, view) {
                 blockers.push(`outcome:${view.outcome}`);
             if (view.targetCompletion.status !== "confirmed")
                 blockers.push("target-completion-pending");
-            return Object.freeze(blockers);
+            return blockers;
         }
         case "request-another-attempt":
-            return Object.freeze(rerunBlockers(request, view));
+            return rerunBlockers(request, view);
         case "blocked":
-            return Object.freeze(view.outcome === "blocked" ||
+            return view.outcome === "blocked" ||
                 view.steps.some((step) => step.failure?.classification === "environment")
                 ? []
-                : ["blocked-basis"]);
+                : ["blocked-basis"];
         case "escalate":
-            return Object.freeze(escalateBlockers(request, view));
+            return escalateBlockers(request, view);
     }
+}
+/**
+ * 测试决定的机器阻塞项：分类路由表给出的那些，加上任何一种决定里检查点名的步骤都必须是这份测试合同的
+ * 步骤（`check-steps:unknown-step:<stepId>`，1.4.8；排在后面，已有的阻塞项照旧是拒绝的原因）。
+ */
+export function deriveTestDecisionBlockers(request, view) {
+    return Object.freeze([
+        ...testDecisionRouteBlockers(request, view),
+        ...unknownReferenceBlockers("check-steps:unknown-step", view.steps.map((step) => step.stepId), (request.independentChecks ?? []).map((check) => check.stepIds)),
+    ]);
 }
 export function deriveTestAllowedDecisions(view) {
     const decisions = [

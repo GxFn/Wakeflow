@@ -349,6 +349,7 @@ export class DemandEventSourcingRepository {
                     targetReviewDecisions.push(Object.freeze({
                         sourceEvent: targetResultSourceEvent(storedEvent),
                         decision,
+                        writer: commit.writer ?? null,
                     }));
                     continue;
                 }
@@ -356,6 +357,7 @@ export class DemandEventSourcingRepository {
                     escalations.push(Object.freeze({
                         sourceEvent: targetResultSourceEvent(storedEvent),
                         escalation: event.data.escalation,
+                        recordedAt: storedEvent.recordedAt,
                     }));
                     continue;
                 }
@@ -363,6 +365,7 @@ export class DemandEventSourcingRepository {
                     decisionRecords.push(Object.freeze({
                         sourceEvent: targetResultSourceEvent(storedEvent),
                         decision: event.data.decision,
+                        recordedAt: storedEvent.recordedAt,
                     }));
                     continue;
                 }

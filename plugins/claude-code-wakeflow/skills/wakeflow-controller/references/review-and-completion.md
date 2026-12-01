@@ -103,12 +103,11 @@ rework; something still failing is a rework when its cause lies inside the
 repository, and otherwise a decision - under the requirement's delegated
 decisions (below) when an item covers it, the user's when none does.
 
-Say in the decision which it was. A check's `method` is either "read the
-report's baseline and after runs of `<command>` at `<commit>`, and the
-commit's changed paths" or "ran `<command>` at `<commit>`", so the archive
-shows what each accept rests on. Accept still binds every anchor to managed
-evidence, and the commit records are enough for that; record a run of your own
-as evidence only when the decision rests on it.
+Say in the decision which it was: a check's `establishedBy` (step 11) is
+`reported-runs` when it rests on that pair and `own-run` when you ran the
+check, so the record shows what each accept rests on. Accept still binds
+every anchor to managed evidence, and the commit records are enough for that;
+record a run of your own as evidence only when the decision rests on it.
 
 ## Step 11 - Recording a decision
 
@@ -134,6 +133,10 @@ definition, and loading it again may not replace it. The server checks the
 current contract: send no `snapshotDigest` (removed in 1.4, refused as
 `additional:snapshotDigest`), and when your definition has no `thenPlan` or
 `thenComplete`, record the accept alone and make the following call yourself.
+It may also lack the members added in 1.4.8 (`anchorIds`, `stepIds`,
+`establishedBy`, `waitingOn`, `userAnswer`, `delegatedItems`): when a call
+carrying one it lacks is refused as `invalid-request` at that member, record
+the decision without it and say in its text what the member held.
 
 `blockingReasons` belong to `blocked` alone: accept and rework carry none, and
 rework keeps `requirementAlignment: aligned`. Rework names at least one
@@ -210,6 +213,20 @@ of your session; the rationale adds what the checks do not say and does not
 retell them. Record a check's output as evidence only when the decision rests
 on something the commit record does not hold.
 
+A check can also record which criteria it settled and how you established
+it. Both members are optional; write them whenever they apply, so the record
+holds what a reader would otherwise guess from your prose:
+
+- `anchorIds` on an implementation check, `stepIds` on a test check - the
+  task package's `anchorId` values as the unit lists them (the tokens chosen
+  at planning, not the requirement's `ac-N`), or contract steps `ts-N`.
+  Several checks may name one anchor; a check that belongs to no criterion
+  ("nothing was pushed") carries neither. A test check's `stepIds` is not
+  the decision's own `stepIds`, which is the rerun scope.
+- `establishedBy` - `own-run`: you ran it; `reported-runs`: the report's
+  named baseline and after runs (implementation checks only); `reading`: you
+  read the change or the evidence. `method` stays plain words.
+
 A requirement may carry a section "Decisions the Controller may take" (anchor
 `controller-decisions` in the package's section list): the situations the user
 let you settle without asking, as items `cd-1`, `cd-2`, ... in the order
@@ -220,30 +237,48 @@ the package. When a situation one of its items names comes up:
   blocked. Do not escalate and answer yourself: an escalation is a question to
   the user, and the record-decision that follows carries their answer, never
   yours.
-- Open the `rationale` with the item - "Under cd-1 (a check that already
-  failed in the baseline run is no new failure): ..." - then the facts you
-  applied it to, and put what stays unresolved into `residualRisks`: the
-  checks left red, by name or by where the report lists them.
+- Name the item in the decision's `delegatedItems` (`["cd-1"]`). The
+  `rationale` then gives the facts you applied it to, and what stays
+  unresolved goes into `residualRisks`: the checks left red, by name or by
+  where the report lists them. The member exists on implementation decisions
+  and takes items of the Demand's source requirement only: an item of an
+  attached supplement package is named in the rationale instead - in the
+  member it would be read as the source requirement's item of that number.
 - Stay inside the item's words. A situation that is merely similar is not
   covered: park or escalate it, citing the section in the escalation's
   `requirementRefs` so the record shows it was read.
-- An item that is not about a result - an order you choose at planning - is
-  named the same way where you act on it: in that task package's confirmed
-  context.
+- An item that is not about a result - an order you choose at planning - has
+  no decision to carry it: name it in words where you act on it, in that task
+  package's confirmed context.
 - No such section, or no item that fits, means nothing was delegated: ask.
 - When you report the Demand to the user, list the decisions you took under
   each item.
 
+A decision that names an id Wakeflow cannot resolve is refused as
+`precondition-failed`: `check-anchors` for an anchor the task package does
+not have, `check-steps` for a step the test contract does not have,
+`delegated-items` for an item the source requirement does not list (or it
+has no such section). `details.blocker` names the id: take anchors and steps
+from the unit and items from the requirement's section, and record again.
+
 When the returned route is `awaiting-decision`, hand the user the issue,
 options and recommendation, then bring their answer back with
 `wakeflow_continue_demand` in its record-decision action before resuming work.
-Cancellation can end that wait without inventing an answer; the escalation
+Open its `text` with the user's own words in quotation marks - the sentence
+or two that decide it; your reading of them belongs in the review decision
+that follows, so the record keeps what they said apart from what you made of
+it. Cancellation can end that wait without inventing an answer; the escalation
 remains in history. A product-defect repair authorization instead returns the
 Demand to `implementation-delivery-planning`: plan the repair target from there.
 
-After a decision that needs a follow-up decision - one recorded while blocked
-or escalated - carry the resumption the unit gave you. Recording a decision
-without it is refused rather than silently overwriting the escalation.
+A decision on a parked or escalated result carries the resumption the unit
+gave you; without it the call is refused rather than silently overwriting
+the earlier decision. Parking a result (`blocked`) is a procedure of its
+own - what the decision says it waits for (`waitingOn`), when to ask the
+user, and what the decision after their answer adds (`userAnswer`, refused
+as `resumption-user-answer-missing` without it): read "Parked results and
+questions for the user" in `references/planning-and-delivery.md` before you
+record `blocked` or decide a parked result again.
 
 ## Step 12 - Completion, cancellation and continuation
 

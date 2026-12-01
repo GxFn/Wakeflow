@@ -15,7 +15,7 @@ import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import { REVIEW_IDENTIFIER_PATTERN } from "../../contracts/vocabulary/review-identifiers.js";
-import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewEscalation, normalizeControllerReviewResumption, normalizeControllerReviewTargetCompletion, } from "./controller-review-decision-contract.js";
+import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewEscalation, normalizeControllerReviewResumption, normalizeControllerReviewTargetCompletion, normalizeControllerReviewWaitingOn, } from "./controller-review-decision-contract.js";
 /**
  * Wakeflow Governance / Review：Controller对单个implementation Target的审查决定。
  *
@@ -23,6 +23,10 @@ import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewEsca
  * 业务意图（ADR-0012 D5：accept、rework、blocked、escalate）。escalate 携带给用户的
  * 升级内容；blocked 或 escalated 之后的新决定携带 resumption；回调落地与目标会话完成
  * 证据由 Wakeflow 派生写入。它不把Target Report当成事实，也不执行后续重派或宿主效果。
+ *
+ * 1.4.8 的可选成员：检查上的 `anchorIds` 与 `establishedBy`、blocked 决定的 `waitingOn`、续接依据里的
+ * `userAnswer`、决定所依的 `delegatedItems`。它们没写就是缺席（词汇模块说明了为什么不归一成 `null`）；
+ * 锚点是否属于任务包、条目是否在需求里由切片核对，这里只保证形状、去重与"`waitingOn` 只属于 blocked"。
  */
 const DECISION_KIND = "WakeflowControllerImplementationReviewDecision";
 const DECISION_SCHEMA_VERSION = 1;
@@ -55,9 +59,45 @@ function textList(values, path) {
         fail("relation", path);
     return Object.freeze(admitted);
 }
+/** 非空且不重复的标识列表（检查点名的锚点、决定所依的条目）；重复是这份记录的关系错误。 */
+function identifierTuple(values, path) {
+    const [first, ...rest] = values;
+    if (first === undefined)
+        fail("schema", path);
+    if (new Set(values).size !== values.length)
+        fail("relation", path);
+    return Object.freeze([first, ...rest]);
+}
+/** 一条独立检查：四个必有成员，加上写了才有的 `anchorIds` 与 `establishedBy`——没写就不出现这个键。 */
+function checkOf(check, index) {
+    const path = `$/independentChecks/${index}`;
+    const anchorIds = check.anchorIds === undefined
+        ? undefined
+        : identifierTuple(check.anchorIds.map((anchorId, position) => checkId(anchorId, `${path}/anchorIds/${position}`)), `${path}/anchorIds`);
+    return Object.freeze({
+        checkId: checkId(check.checkId, `${path}/checkId`),
+        method: humanText(check.method, `${path}/method`),
+        outcome: check.outcome,
+        observation: humanText(check.observation, `${path}/observation`),
+        ...(anchorIds === undefined ? {} : { anchorIds }),
+        ...(check.establishedBy === undefined ? {} : { establishedBy: check.establishedBy }),
+    });
+}
+/** 全部独立检查：逐条重建，`checkId` 在一份决定里唯一。 */
+function checksOf(wire) {
+    const checks = wire.map(checkOf);
+    if (new Set(checks.map((check) => check.checkId)).size !== checks.length) {
+        fail("relation", "$/independentChecks");
+    }
+    const [firstCheck, ...otherChecks] = checks;
+    if (firstCheck === undefined)
+        fail("schema", "$/independentChecks");
+    return Object.freeze([firstCheck, ...otherChecks]);
+}
 /**
  * 决定与升级、恢复依据的最小一致性：escalate 当且仅当携带升级内容；accept 必须有目标
- * 会话完成证据。决定准入的其余规则（结果 completed、锚点全映射、rework 刹车）由切片与决定器承担。
+ * 会话完成证据；`waitingOn` 只属于 blocked（位置指到它自己）。决定准入的其余规则（结果 completed、
+ * 锚点全映射、rework 刹车）由切片与决定器承担。
  */
 function assertControllerImplementationReviewJudgment(judgment, targetCompletion) {
     const { decision, assessment, blockingReasons, escalation } = judgment;
@@ -70,6 +110,8 @@ function assertControllerImplementationReviewJudgment(judgment, targetCompletion
         (decision === "blocked" && blockingReasons.length === 0)) {
         fail("relation", "$/decision");
     }
+    if (judgment.waitingOn !== undefined && decision !== "blocked")
+        fail("relation", "$/waitingOn");
 }
 function decisionBasis(value) {
     return {
@@ -92,6 +134,8 @@ function decisionBasis(value) {
         callbackLanding: value.callbackLanding,
         targetCompletion: value.targetCompletion,
         ...(value.anchorEvidence === null ? {} : { anchorEvidence: value.anchorEvidence }),
+        ...(value.waitingOn === undefined ? {} : { waitingOn: value.waitingOn }),
+        ...(value.delegatedItems === undefined ? {} : { delegatedItems: value.delegatedItems }),
         decidedAt: value.decidedAt,
     };
 }
@@ -136,18 +180,8 @@ export function parseControllerImplementationReviewDecision(value) {
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
-    const checks = wire.independentChecks.map((check, index) => Object.freeze({
-        checkId: checkId(check.checkId, `$/independentChecks/${index}/checkId`),
-        method: humanText(check.method, `$/independentChecks/${index}/method`),
-        outcome: check.outcome,
-        observation: humanText(check.observation, `$/independentChecks/${index}/observation`),
-    }));
-    if (new Set(checks.map((check) => check.checkId)).size !== checks.length) {
-        fail("relation", "$/independentChecks");
-    }
-    const firstCheck = checks[0];
-    if (firstCheck === undefined)
-        fail("schema", "$/independentChecks");
+    // 检查先于其余成员准入：一份记录有两处毛病时，先报的仍是检查的那一处。
+    const independentChecks = checksOf(wire.independentChecks);
     const targetCompletion = normalizeControllerReviewTargetCompletion(wire.targetCompletion, "$/targetCompletion");
     const anchorEvidence = anchorEvidenceOf(wire.anchorEvidence);
     const judgment = {
@@ -156,7 +190,7 @@ export function parseControllerImplementationReviewDecision(value) {
             requirementAlignment: wire.assessment.requirementAlignment,
             implementationQuality: wire.assessment.implementationQuality,
         }),
-        independentChecks: Object.freeze([firstCheck, ...checks.slice(1)]),
+        independentChecks,
         rationale: humanText(wire.rationale, "$/rationale"),
         blockingReasons: textList(wire.blockingReasons, "$/blockingReasons"),
         residualRisks: textList(wire.residualRisks, "$/residualRisks"),
@@ -166,6 +200,12 @@ export function parseControllerImplementationReviewDecision(value) {
         resumption: wire.resumption === null
             ? null
             : normalizeControllerReviewResumption(wire.resumption, "$/resumption", fail),
+        ...(wire.waitingOn === undefined
+            ? {}
+            : { waitingOn: normalizeControllerReviewWaitingOn(wire.waitingOn, "$/waitingOn", fail) }),
+        ...(wire.delegatedItems === undefined
+            ? {}
+            : { delegatedItems: identifierTuple(wire.delegatedItems, "$/delegatedItems") }),
     };
     assertControllerImplementationReviewJudgment(judgment, targetCompletion);
     const basis = decisionBasis({
@@ -198,13 +238,16 @@ export function parseControllerImplementationReviewDecision(value) {
 }
 /** 从Controller陈述、墙上时钟和单个新UUID创建审查决定。 */
 export function createControllerImplementationReviewDecision(input, options = {}) {
-    // 升级与续接先归一：写坏了时不消耗 UUID，也不读时钟。
+    // 升级、续接与 waitingOn 先归一：写坏了时不消耗 UUID，也不读时钟。
     const escalation = input.escalation === null
         ? null
         : normalizeControllerReviewEscalation(input.escalation, "$/escalation", fail);
     const resumption = input.resumption === null
         ? null
         : normalizeControllerReviewResumption(input.resumption, "$/resumption", fail);
+    const waitingOn = input.waitingOn === undefined
+        ? undefined
+        : normalizeControllerReviewWaitingOn(input.waitingOn, "$/waitingOn", fail);
     const targetReviewDecisionId = createWakeflowDurableId("target-review-decision", createUuidV4(options.uuidFactory));
     const decidedAt = options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
     const basis = decisionBasis({
@@ -227,6 +270,8 @@ export function createControllerImplementationReviewDecision(input, options = {}
         callbackLanding: input.callbackLanding,
         targetCompletion: input.targetCompletion,
         anchorEvidence: input.anchorEvidence,
+        ...(waitingOn === undefined ? {} : { waitingOn }),
+        ...(input.delegatedItems === undefined ? {} : { delegatedItems: input.delegatedItems }),
         decidedAt,
     });
     return parseControllerImplementationReviewDecision({

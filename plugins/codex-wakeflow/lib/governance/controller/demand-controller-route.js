@@ -126,7 +126,21 @@ function testTargetReference(target) {
         phase: target.phase,
     });
 }
-function implementationFrontier(target) {
+/**
+ * 一份 blocked 决定写明的等待方：从同一次读出的评审快照里按决定标识找到它。决定没写、或快照里找不到
+ * 这份决定时什么都不带——阻塞项与没有这个成员时逐字节相同。
+ */
+function waitingOnOf(snapshot, targetReviewDecisionId) {
+    for (const target of snapshot.targets) {
+        if (target.status === "review-decided" &&
+            target.reviewDecision.targetReviewDecisionId === targetReviewDecisionId) {
+            const party = target.reviewDecision.waitingOn?.party;
+            return party === undefined ? {} : { waitingOn: party };
+        }
+    }
+    return {};
+}
+function implementationFrontier(target, snapshot) {
     // rearm 用尽的发送前拒绝只剩换新信封一条路：前沿回到准备，而不是指向会被拒的 rearm。
     const rearmExhausted = target.phase === "host-effect-rejected" &&
         target.currentDelivery.generation > DELIVERY_REARM_LIMIT;
@@ -141,6 +155,7 @@ function implementationFrontier(target) {
             targetTaskId: target.targetTaskId,
             targetReviewDecisionId: target.currentDelivery.reviewDecision.targetReviewDecisionId,
             decisionDigest: target.currentDelivery.reviewDecision.decisionDigest,
+            ...waitingOnOf(snapshot, target.currentDelivery.reviewDecision.targetReviewDecisionId),
         })
         : null;
     return Object.freeze({
@@ -201,7 +216,7 @@ function postAcceptanceFrontier(loaded, route) {
     });
 }
 /** test-review-blocked 前沿携带外部条件阻塞项；其余 post-acceptance 前沿没有阻塞项。 */
-function postAcceptanceBlocker(route) {
+function postAcceptanceBlocker(route, snapshot) {
     const stage = route.nextStage;
     if (stage.status !== "test-review-blocked")
         return null;
@@ -211,6 +226,7 @@ function postAcceptanceBlocker(route) {
         targetTaskId: stage.testReview.targetTaskId,
         targetReviewDecisionId: stage.testReview.targetReviewDecisionId,
         decisionDigest: stage.testReview.decisionDigest,
+        ...waitingOnOf(snapshot, stage.testReview.targetReviewDecisionId),
     });
 }
 function frontierSortKey(frontier) {
@@ -225,7 +241,7 @@ function sortedFrontiers(values) {
         return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
     }));
 }
-function routeBasis(loaded, postAcceptanceRoute) {
+function routeBasis(loaded, postAcceptanceRoute, snapshot) {
     const lifecycle = loaded.aggregate.state.lifecycle;
     const common = {
         kind: DEMAND_CONTROLLER_ROUTE_KIND,
@@ -330,7 +346,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
         const frontiers = [];
         const blockers = [];
         for (const target of openImplementationTargets) {
-            const mapped = implementationFrontier(target);
+            const mapped = implementationFrontier(target, snapshot);
             if (mapped.frontier !== null)
                 frontiers.push(mapped.frontier);
             if (mapped.blocker !== null)
@@ -349,7 +365,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
     if (postAcceptanceRoute.nextStage.status === "not-ready")
         fail("relation", ROUTE_PATH);
     const postAcceptanceFrontierValue = postAcceptanceFrontier(loaded, postAcceptanceRoute);
-    const blocker = postAcceptanceBlocker(postAcceptanceRoute);
+    const blocker = postAcceptanceBlocker(postAcceptanceRoute, snapshot);
     return {
         ...common,
         postAcceptanceRouteDigest: postAcceptanceRoute.routeDigest,
@@ -361,7 +377,7 @@ function routeBasis(loaded, postAcceptanceRoute) {
 /** 从同一次已验证Authority与Review Snapshot构造确定性的Controller责任Route。 */
 export function buildDemandControllerRoute(loaded, snapshot) {
     const postAcceptanceRoute = buildDemandPostAcceptanceRoute(loaded, snapshot);
-    const basis = routeBasis(loaded, postAcceptanceRoute);
+    const basis = routeBasis(loaded, postAcceptanceRoute, snapshot);
     return Object.freeze({
         ...basis,
         routeDigest: computeCanonicalJsonSha256Digest(basis),

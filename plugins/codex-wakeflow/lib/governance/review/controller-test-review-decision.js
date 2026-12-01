@@ -15,7 +15,7 @@ import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import { REVIEW_IDENTIFIER_PATTERN } from "../../contracts/vocabulary/review-identifiers.js";
-import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewResumption, normalizeControllerReviewTargetCompletion, normalizeControllerTestReviewEscalation, } from "./controller-review-decision-contract.js";
+import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewResumption, normalizeControllerReviewTargetCompletion, normalizeControllerReviewWaitingOn, normalizeControllerTestReviewEscalation, } from "./controller-review-decision-contract.js";
 /**
  * Wakeflow Governance / Review：Controller对单个test Target的审查决定。
  *
@@ -23,6 +23,10 @@ import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewResu
  * （附分类：product-defect 走授权返工，needs-decision 走用户决策）（ADR-0012 D4）。
  * 分类到决定的准入由切片按逐步记录判定；本记录只约束形状与最小一致性。Result 的
  * completed 与 pass 都不能替代本记录中的独立检查。
+ *
+ * 1.4.8 的可选成员：检查上的 `stepIds`（它核的是合同里的哪几步；与决定顶层的重跑范围 `stepIds` 是两个
+ * 成员）与 `establishedBy`、blocked 决定的 `waitingOn`、续接依据里的 `userAnswer`。它们没写就是缺席
+ * （词汇模块说明了为什么不归一成 `null`）；步骤是否属于合同由切片核对。
  */
 const DECISION_KIND = "WakeflowControllerTestReviewDecision";
 const DECISION_SCHEMA_VERSION = 1;
@@ -54,21 +58,48 @@ function textList(values, path) {
         fail("relation", path);
     return Object.freeze(admitted);
 }
-function stepIdList(values, path) {
-    if (values === null)
-        return null;
+/** 非空且不重复的步骤列表：决定顶层的重跑范围，与一条检查点名的步骤，用的是同一条规则。 */
+function stepIdTuple(values, path) {
     const [first, ...rest] = values;
     if (first === undefined || new Set(values).size !== values.length) {
         fail("relation", path);
     }
     return Object.freeze([first, ...rest]);
 }
+function stepIdList(values, path) {
+    return values === null ? null : stepIdTuple(values, path);
+}
+/** 一条独立检查：四个必有成员，加上写了才有的 `stepIds` 与 `establishedBy`——没写就不出现这个键。 */
+function checkOf(check, index) {
+    const path = `$/independentChecks/${index}`;
+    return Object.freeze({
+        checkId: checkId(check.checkId, `${path}/checkId`),
+        method: humanText(check.method, `${path}/method`),
+        outcome: check.outcome,
+        observation: humanText(check.observation, `${path}/observation`),
+        ...(check.stepIds === undefined
+            ? {}
+            : { stepIds: stepIdTuple(check.stepIds, `${path}/stepIds`) }),
+        ...(check.establishedBy === undefined ? {} : { establishedBy: check.establishedBy }),
+    });
+}
+/** 全部独立检查：逐条重建，`checkId` 在一份决定里唯一。 */
+function checksOf(wire) {
+    const checks = wire.map(checkOf);
+    if (new Set(checks.map((check) => check.checkId)).size !== checks.length) {
+        fail("relation", "$/independentChecks");
+    }
+    const [firstCheck, ...otherChecks] = checks;
+    if (firstCheck === undefined)
+        fail("schema", "$/independentChecks");
+    return Object.freeze([firstCheck, ...otherChecks]);
+}
 /**
  * 决定与评估、检查、范围、升级的最小一致性（ADR-0012 D4）：
  * accept 要求 completed、satisfied/sufficient、检查全过、无阻塞、有完成证据；
  * request-another-attempt 要求 inconclusive 或 insufficient、带范围；escalate 当且仅当带分类：
  * product-defect 要求 defect-observed/sufficient 且有失败检查，needs-decision 不能是 satisfied；
- * blocked 要求阻塞原因。分类到决定的路由由切片按逐步记录判定。
+ * blocked 要求阻塞原因；`waitingOn` 只属于 blocked（位置指到它自己）。分类到决定的路由由切片按逐步记录判定。
  */
 function assertControllerTestReviewJudgment(judgment, resultOutcome, targetCompletion) {
     const { decision, assessment, independentChecks: checks, blockingReasons, stepIds, escalation, } = judgment;
@@ -102,7 +133,10 @@ function assertControllerTestReviewJudgment(judgment, resultOutcome, targetCompl
                 (assessment.conclusion === "satisfied" && assessment.evidenceSufficiency === "sufficient")))) {
         fail("relation", "$/decision");
     }
+    if (judgment.waitingOn !== undefined && decision !== "blocked")
+        fail("relation", "$/waitingOn");
 }
+/** 摘要依据：`waitingOn` 写了才进入（1.4.8），所以不带它的决定的依据与此前逐字节相同。 */
 function decisionBasis(value) {
     return {
         kind: DECISION_KIND,
@@ -125,6 +159,7 @@ function decisionBasis(value) {
         resumption: value.resumption,
         callbackLanding: value.callbackLanding,
         targetCompletion: value.targetCompletion,
+        ...(value.waitingOn === undefined ? {} : { waitingOn: value.waitingOn }),
         decidedAt: value.decidedAt,
     };
 }
@@ -147,18 +182,8 @@ export function parseControllerTestReviewDecision(value) {
     if (!validated.ok)
         fail("schema", validated.path);
     const wire = validated.value;
-    const checks = wire.independentChecks.map((check, index) => Object.freeze({
-        checkId: checkId(check.checkId, `$/independentChecks/${index}/checkId`),
-        method: humanText(check.method, `$/independentChecks/${index}/method`),
-        outcome: check.outcome,
-        observation: humanText(check.observation, `$/independentChecks/${index}/observation`),
-    }));
-    if (new Set(checks.map((check) => check.checkId)).size !== checks.length) {
-        fail("relation", "$/independentChecks");
-    }
-    const firstCheck = checks[0];
-    if (firstCheck === undefined)
-        fail("schema", "$/independentChecks");
+    // 检查先于其余成员准入：一份记录有两处毛病时，先报的仍是检查的那一处。
+    const independentChecks = checksOf(wire.independentChecks);
     const reviewed = reviewedOf(wire.reviewed);
     const testExecution = Object.freeze({ testAttemptId: wire.testExecution.testAttemptId });
     const targetCompletion = normalizeControllerReviewTargetCompletion(wire.targetCompletion, "$/targetCompletion");
@@ -168,7 +193,7 @@ export function parseControllerTestReviewDecision(value) {
             conclusion: wire.assessment.conclusion,
             evidenceSufficiency: wire.assessment.evidenceSufficiency,
         }),
-        independentChecks: Object.freeze([firstCheck, ...checks.slice(1)]),
+        independentChecks,
         rationale: humanText(wire.rationale, "$/rationale"),
         blockingReasons: textList(wire.blockingReasons, "$/blockingReasons"),
         residualRisks: textList(wire.residualRisks, "$/residualRisks"),
@@ -179,6 +204,9 @@ export function parseControllerTestReviewDecision(value) {
         resumption: wire.resumption === null
             ? null
             : normalizeControllerReviewResumption(wire.resumption, "$/resumption", fail),
+        ...(wire.waitingOn === undefined
+            ? {}
+            : { waitingOn: normalizeControllerReviewWaitingOn(wire.waitingOn, "$/waitingOn", fail) }),
     };
     assertControllerTestReviewJudgment(judgment, reviewed.targetResultOutcome, targetCompletion);
     // decidedAt只保存审计观察；因果顺序由reported Snapshot、stream revision和append CAS证明。
@@ -204,13 +232,16 @@ export function parseControllerTestReviewDecision(value) {
     return Object.freeze({ ...basis, decisionDigest });
 }
 export function createControllerTestReviewDecision(input, options = {}) {
-    // 升级与续接先归一：写坏了时不消耗 UUID，也不读时钟。
+    // 升级、续接与 waitingOn 先归一：写坏了时不消耗 UUID，也不读时钟。
     const escalation = input.escalation === null
         ? null
         : normalizeControllerTestReviewEscalation(input.escalation, "$/escalation", fail);
     const resumption = input.resumption === null
         ? null
         : normalizeControllerReviewResumption(input.resumption, "$/resumption", fail);
+    const waitingOn = input.waitingOn === undefined
+        ? undefined
+        : normalizeControllerReviewWaitingOn(input.waitingOn, "$/waitingOn", fail);
     const targetReviewDecisionId = createWakeflowDurableId("target-review-decision", createUuidV4(options.uuidFactory));
     const decidedAt = options.clock === undefined ? readUtcWallClock() : readUtcWallClock(options.clock);
     const basis = decisionBasis({
@@ -234,6 +265,7 @@ export function createControllerTestReviewDecision(input, options = {}) {
         resumption,
         callbackLanding: input.callbackLanding,
         targetCompletion: input.targetCompletion,
+        ...(waitingOn === undefined ? {} : { waitingOn }),
         decidedAt,
     });
     return parseControllerTestReviewDecision({

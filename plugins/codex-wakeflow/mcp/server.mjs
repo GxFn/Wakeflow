@@ -34,7 +34,7 @@ process.on("unhandledRejection", (error) => reportIncident("unhandled-rejection"
 try {
   const server = await import("../lib/entrypoints/codex-wakeflow-mcp.js");
   if (typeof server.runCodexWakeflowMcpStdio !== "function") throw new TypeError("runCodexWakeflowMcpStdio");
-  await server.runCodexWakeflowMcpStdio("1.4.7");
+  await server.runCodexWakeflowMcpStdio("1.4.8");
 } catch (error) {
   reportIncident("launcher", error);
 }

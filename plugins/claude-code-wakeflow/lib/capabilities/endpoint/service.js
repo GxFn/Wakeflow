@@ -23,7 +23,7 @@ import { isHelperObservationFileReference, readHelperObservationFile, } from "..
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservations, } from "../../kernel/hook-observations.js";
 import { demandFinalRootRef, hostRuntimeRootRef } from "../../kernel/layout.js";
 import { admitPodWorktreeObservation, candidateWorktreePaths, createPodWorktreeReceipt, findPodWorktreeReceiptByPath, listPodWorktreeReceipts, writePodWorktreeReceipt, } from "../../governance/pod/pod-worktree-receipts.js";
-import { inspectWorkClaim, releaseWorkClaim, WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS, } from "../../governance/delivery/work-claims.js";
+import { inspectWorkClaim, isReleasableOrphanWorkClaim, releaseWorkClaim, WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS, } from "../../governance/delivery/work-claims.js";
 import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
 import { createWindowLocatorRecord, readWindowLocator, retireWindowLocator, writeWindowLocator, } from "../../workspace/host-runtime/wakeflow-window-locator-store.js";
 import { createWakeflowWindowHostBinding, renderWakeflowWindowHostBinding, } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
@@ -255,12 +255,10 @@ function claimExpiredAt(claim, now) {
     return Date.parse(claim.claimedAt) + WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS <= Date.parse(now);
 }
 /**
- * 持有者是不是活动 Demand：它在共享活动根下有自己的目录——观察列出活动 Demand 集合用的就是这条判据
- * （`.wakeflow-active/current/<demandId>` 是目录），这里只看一个条目，不打开 Ledger 也不加载 Demand。读不出为
- * null：不能据此把认领当成孤儿。比观察少一步：根还在而生命周期已不是 active（被打断的完成或取消）在这里仍算
- * 活动，那时 status 与 verify 先指向它的恢复。
+ * 持有者在共享活动根下有没有条目：它的目录（`.wakeflow-active/current/<demandId>`）——观察列出活动 Demand 集合用的
+ * 就是这条判据。这里只看一个条目，不打开 Ledger 也不加载 Demand。读不出为 null：不能据此把认领当成孤儿。
  */
-async function holderDemandActive(context, demandId) {
+async function holderDemandListed(context, demandId) {
     try {
         const entry = await context.root.inspectResourceOrNull(demandFinalRootRef(demandId), "$demandRoot");
         return entry !== null && entry.node.kind === "directory";
@@ -272,13 +270,15 @@ async function holderDemandActive(context, demandId) {
     }
 }
 /**
- * 声明是否孤儿（与观察的 `orphanWorkClaims` 同一个意思）：窗口当前绑定不是声明记下的那一代（没有绑定也算），
- * 或持有者不是活动 Demand。绑定只比本宿主的：别的宿主记下的声明，它的绑定不在这里加载的登记表里。
+ * 声明是否孤儿：`isReleasableOrphanWorkClaim`，status 点 `work-claim-recovery` 用的也是它。本宿主的登记表此刻已经
+ * 读出（读不出时调用已经失败），所以绑定一侧总是可比的。
  */
 async function claimOrphanOf(context, claim, binding) {
-    if (claim.hostId === context.host.hostId && claim.bindingId !== binding?.bindingId)
-        return true;
-    return (await holderDemandActive(context, claim.holder.demandId)) === false;
+    return isReleasableOrphanWorkClaim(claim, {
+        hostId: context.host.hostId,
+        currentBindingId: binding?.bindingId ?? null,
+        holderListed: await holderDemandListed(context, claim.holder.demandId),
+    });
 }
 async function loadState(context, observation) {
     const bindings = await loadBindings(context);

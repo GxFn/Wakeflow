@@ -58,6 +58,19 @@ export const MAXIMUM_WORK_CLAIM_GENERATION = 4;
  * 时长且没有观察到窗口还活着时强制释放（使用者裁决 2026-12-01 第 4 条，登记簿 Y25）。
  */
 export const WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS = 2 * 60 * 60 * 1000;
+/**
+ * 认领在 release-claim 那里算不算孤儿：本宿主记下的认领而窗口的当前绑定不是它记下的那一代（没有绑定也算），或
+ * 持有者在共享活动根下没有条目。端点的放行与 status 的 `work-claim-recovery` 都用这一个判断，两边因此一致。比观察
+ * 的 `orphanWorkClaims` 窄：活动根里列着却读不出、或根还在而生命周期已到终态的 Demand，这里不算孤儿。
+ */
+export function isReleasableOrphanWorkClaim(claim, facts) {
+    if (claim.hostId === facts.hostId &&
+        facts.currentBindingId !== undefined &&
+        claim.bindingId !== facts.currentBindingId) {
+        return true;
+    }
+    return facts.holderListed === false;
+}
 function parseId(value, kind, path) {
     try {
         return parseWakeflowDurableIdOfKind(value, kind, path);

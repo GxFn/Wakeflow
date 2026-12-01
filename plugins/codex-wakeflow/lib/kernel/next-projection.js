@@ -114,11 +114,10 @@ export const NEXT_FRONTIER_TABLE = Object.freeze({
     "window-artifact-stale": { owner: "controller", tool: null },
     // 被清空的绑定窗口重新接上（open-items Y22）；窗口持有工作认领时 status 的那一条不带工具。
     "window-session-cleared": { owner: "controller", tool: "wakeflow_register_window_binding" },
-    // status 自己的逐窗口原因与空闲原因（W41、X4、§13.188 I1）：过期窗口有过对话的就地 resume（宿主手段，
-    // 没有 Wakeflow 工具），从未对话的重开（replace 是其中登记的一步）；权限模式不符只让 Controller 看见。
+    // status 自己的逐窗口原因与空闲原因（W41、§13.188 I1）：过期窗口有过对话的就地 resume（宿主手段，
+    // 没有 Wakeflow 工具），从未对话的重开（replace 是其中登记的一步）。
     "stale-window-resume": { owner: "controller", tool: null },
     "stale-window-relaunch": { owner: "controller", tool: "wakeflow_register_window_binding" },
-    "permission-mode-mismatch": { owner: "controller", tool: null },
     "requirement-authoring": { owner: "user", tool: null },
     // 接手的工具随记录的种类而变，由调用处从 `DEMAND_RECOVERY_TOOLS` 取。
     "demand-recovery": { owner: "controller", tool: null },
@@ -194,6 +193,17 @@ function subjectOf(route, first) {
         }),
     };
 }
+/**
+ * `work-available` 时的下一步：第一个目标没有被阻塞项点名的前沿（open-items H15）。路由的前沿按目标标识排序（顺序
+ * 进路由摘要，这里不动它），第一个可能正是一个搁置着的目标——它在等，别的目标还能动，`next` 不该指着它的评审决定。
+ * 没有目标的前沿（Demand 一级）不会被点名；每个前沿都被点名时照旧取第一个。
+ */
+function movableFrontier(route, first) {
+    const named = new Set(route.blockers.flatMap((blocker) => blocker.targetTaskId === undefined ? [] : [blocker.targetTaskId]));
+    if (named.size === 0)
+        return first;
+    return (route.frontiers.find((frontier) => frontier.target === undefined || !named.has(frontier.target.targetTaskId)) ?? first);
+}
 export function deriveNextProjection(route) {
     const blockers = Object.freeze(route.blockers.map((blocker) => blocker.kind));
     const first = route.frontiers[0];
@@ -228,11 +238,13 @@ export function deriveNextProjection(route) {
             ...subject,
         });
     }
+    const chosen = route.disposition === "work-available" ? movableFrontier(route, first) : first;
+    const chosenRow = isWakeflowFrontier(chosen.kind) ? NEXT_FRONTIER_TABLE[chosen.kind] : undefined;
     return Object.freeze({
-        frontier: first.kind,
-        owner: mapped?.owner ?? "controller",
-        suggestedTool: mapped?.tool ?? null,
+        frontier: chosen.kind,
+        owner: chosenRow?.owner ?? "controller",
+        suggestedTool: chosenRow?.tool ?? null,
         blockers,
-        ...subject,
+        ...subjectOf(route, chosen),
     });
 }

@@ -32,7 +32,7 @@ import { countPromptCharacters } from "../../kernel/prompt-digest.js";
 import { createWorkClaim, deriveWorkClaimId, inspectWorkClaim, MAXIMUM_WORK_CLAIM_GENERATION, releaseWorkClaim, releaseWorkClaimIfHeld, takeWorkClaim, } from "../../governance/delivery/work-claims.js";
 import { readWakeflowSessionRecords, readWakeflowWindowBinding, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
 import { RECORD_DELIVERY_OUTCOME_CONTRACT, WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { deriveClaimBlocker, deriveDeliveryDisposition, derivePermissionModeBlocker, derivePrepareBlockers, deriveRearmBlockers, expectedLaunchPermissionMode, landingSilenceExceeded, prepareDependsOnRearm, } from "./decide.js";
+import { deriveClaimBlocker, deriveDeliveryDisposition, derivePrepareBlockers, deriveRearmBlockers, landingSilenceExceeded, prepareDependsOnRearm, } from "./decide.js";
 import { deliveryPromptRequirementMembers, deliveryPromptRequirementPackage, renderDeliveryPortablePrompt, } from "./prompt.js";
 /** 投递切片的路由拒绝都指向点名目标的字段（公共字节自 1.3 起如此）。 */
 const ROUTE_ERROR_PATH = "$request.targetTaskId";
@@ -869,20 +869,8 @@ async function sessionRecords(context, sessionId, since) {
         promptPermitIds: record.promptPermitIds,
         recordedAt: record.recordedAt,
         event: record.event,
-        permissionMode: record.permissionMode,
         promptCharacters: record.promptCharacters,
     }));
-}
-/** 启动要求的模式：配置覆盖按选出 profile 的宿主键读取，再落到 profile 的启动模板（X4）。 */
-function expectedPermissionMode(context) {
-    const launch = context.authority.config.model.hosts[context.host.hostId]?.launch;
-    const configured = launch !== undefined && "permissionMode" in launch ? launch.permissionMode : undefined;
-    return expectedLaunchPermissionMode(context.host.resourceProfile, configured);
-}
-/** 处置引用的落地记录若报告了与启动要求不同的模式，就在窗口上记一条阻塞（X4）；处置本身不变。 */
-function permissionModeBlockers(context, windowId, landed) {
-    const blocker = derivePermissionModeBlocker(windowId, expectedPermissionMode(context), landed?.permissionMode ?? null);
-    return blocker === null ? Object.freeze([]) : Object.freeze([blocker]);
 }
 /**
  * 按身份落地时文本被宿主改动了多少，一眼看得出（ADR-0027 未决 1）：许可的 prompt 与落地记录覆盖的文本各有
@@ -897,12 +885,12 @@ function landingCharacters(prompt, hookRecordId, landed) {
     });
 }
 /**
- * 重放时按处置引用的记录标识重读那条记录，让结果与首次记录报同样的窗口发现与字符数；记录已被修剪或读不出时
- * 只不再报，重放的处置不受影响。
+ * 重放时按处置引用的记录标识重读那条记录，让结果与首次记录报同样的字符数；记录已被修剪或读不出时只不再报，
+ * 重放的处置不受影响。
  */
-async function replayLandingFindings(context, windowId, prompt, hookRecordId) {
+async function replayLandingFindings(context, prompt, hookRecordId) {
     if (hookRecordId === null)
-        return { windowBlockers: Object.freeze([]), landing: null };
+        return { landing: null };
     let read;
     try {
         read = await readHostHookObservationRecord(context.workspaceRoot, context.host.hostId, hookRecordId, signalOptions(context.execution.signal));
@@ -910,15 +898,9 @@ async function replayLandingFindings(context, windowId, prompt, hookRecordId) {
     catch (error) {
         if (context.execution.signal?.aborted === true)
             throw error;
-        return {
-            windowBlockers: Object.freeze([]),
-            landing: landingCharacters(prompt, hookRecordId, null),
-        };
+        return { landing: landingCharacters(prompt, hookRecordId, null) };
     }
-    return {
-        windowBlockers: permissionModeBlockers(context, windowId, read?.record),
-        landing: landingCharacters(prompt, hookRecordId, read?.record),
-    };
+    return { landing: landingCharacters(prompt, hookRecordId, read?.record) };
 }
 function outcomeDraft(input, target, decision) {
     if (!decision.accepted)
@@ -965,7 +947,7 @@ function outcomeDraft(input, target, decision) {
 async function replayOutcome(context, input, event) {
     const envelope = await loadEnvelope(context, input.deliveryId);
     const outcome = event.data.outcome;
-    const findings = await replayLandingFindings(context, envelope.route.windowId, envelope.portablePrompt, outcome.evidence.hookRecordId);
+    const findings = await replayLandingFindings(context, envelope.portablePrompt, outcome.evidence.hookRecordId);
     // 追加已提交而释放未完成的裂缝由重放路径补做；助手对缺失或已易主的声明无事可做。
     if (outcome.claimHandling === "release-authorized") {
         await releaseClaimFor(context, envelope.route.windowId, outcome.fence);
@@ -1076,7 +1058,10 @@ async function decideOutcomeRecord(context, requested, binding) {
     });
     return { command, pending: { outcome, target, envelope, route, records } };
 }
-/** 结局落账之后：释放获准释放的声明，报出落地记录上的窗口发现与字符数。 */
+/**
+ * 结局落账之后：释放获准释放的声明，报出落地记录的字符数。落地记录里窗口的权限模式只是记录：使用者在窗口里
+ * 有意改的东西不进 `next`（使用者 2026-12-01），status 的窗口 `session` 照实报它。
+ */
 async function committedOutcome(context, { outcome, target, envelope, route, records }) {
     if (outcome.claimHandling === "release-authorized") {
         await releaseClaimFor(context, route.binding.windowId, outcome.fence);
@@ -1088,7 +1073,6 @@ async function committedOutcome(context, { outcome, target, envelope, route, rec
         outcome,
         targetTaskId: target.targetTaskId,
         workType: target.workType === "test" ? "test" : "implementation",
-        windowBlockers: permissionModeBlockers(context, envelope.route.windowId, landed),
         landing: landingCharacters(envelope.portablePrompt, outcome.evidence.hookRecordId, landed),
     });
 }
@@ -1141,10 +1125,7 @@ export const RECORD_DELIVERY_OUTCOME_SPEC = {
     decide: decideOutcomeRecord,
     committed: committedOutcome,
     replay: (context, input, _commit, event) => replayOutcome(context, input, event),
-    nextBlockers: (outcome) => [
-        ...(outcome.outcome.disposition === "indeterminate" ? ["landing-evidence-missing"] : []),
-        ...outcome.windowBlockers,
-    ],
+    nextBlockers: (outcome) => outcome.outcome.disposition === "indeterminate" ? ["landing-evidence-missing"] : [],
     body: outcomeBody,
 };
 /** 回调 id 命中某个已回报结果的当前回调即走回调分支；否则按投递 id 查找。 */

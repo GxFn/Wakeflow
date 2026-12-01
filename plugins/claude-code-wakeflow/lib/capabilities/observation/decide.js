@@ -75,8 +75,6 @@ export const STALE_WINDOW_RESUME = "stale-window-resume";
  * 窗口持有工作认领时路线不带工具：先把在途的投递了结。
  */
 export const WINDOW_SESSION_CLEARED = "window-session-cleared";
-/** 窗口会话的权限模式与启动要求不同（open-items X4）；与投递结局里的同名阻塞是同一件事。 */
-const PERMISSION_MODE_MISMATCH = "permission-mode-mismatch";
 /** 空闲工作区的下一步：用户在 Design 窗口起草需求（§13.188 I1）。 */
 export const IDLE_REQUIREMENT_AUTHORING = "requirement-authoring";
 /**
@@ -150,8 +148,9 @@ function podWindowRegistrationActions(unregisteredWindows) {
  * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume）>
  * 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递落进一个证明不了落地的窗口）> 维护 >
  * 被打断的 Demand 事务的恢复（按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
- * 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包 > 权限模式不一致的窗口（排在最后，不抢前沿）；
- * 去重，上限 64。除 Demand 前沿外，每一条的责任方与工具都取自 `next` 表（`tableAction`）。
+ * 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包；去重，上限 64。除 Demand 前沿外，每一条的责任方与
+ * 工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：status 只在窗口的
+ * `session` 里如实报出它们（使用者 2026-12-01）。
  */
 export function deriveNextActions(input) {
     const actions = [];
@@ -198,9 +197,6 @@ export function deriveNextActions(input) {
     // （§13.188 I1）；status 的 next 从此不再为空。
     if (actions.length === 0) {
         actions.push(tableAction(IDLE_REQUIREMENT_AUTHORING, null));
-    }
-    for (const windowId of [...(input.permissionModeMismatchWindows ?? [])].sort()) {
-        actions.push(tableAction(PERMISSION_MODE_MISMATCH, windowId));
     }
     const seen = new Set();
     const unique = actions.filter((action) => {

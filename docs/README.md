@@ -96,6 +96,7 @@ docs/
 | [references/scenario-acceptance.md](./references/scenario-acceptance.md) | 场景验收清单与骨架运行入口 `npm run scenario:acceptance` | active，31 个场景在 Claude Code 桌面会话组合上 pass；Codex 与 Claude Code tmux 两个组合 1.4.2 起离开门（open-items D13），由各自的宿主测试与制品冒烟覆盖（两个组合各跑一遍的历史见 §13.169、§13.175、§13.176、§13.177） |
 | [references/live-test-plan-2026-10.md](./references/live-test-plan-2026-10.md) | 1.1.0 第一轮现场测试计划：前提（缓存刷新、新 WakeflowTestWorkspace、助手副本同代）、九个场景的做法/取证/通过标准、要带回的证据与结束条件 | active（2026-10-19 建立，等用户或 Claude 在新测试工作区执行） |
 | [references/open-items.md](./references/open-items.md) | 未决问题登记：缺陷、风险、验证缺口与待裁决事项的唯一登记处，编号与 2026-09-26 深度分析一致 | active；包含已解决和历史条目，现在还开着的见文件开头的“当前开放清单”（逐批更新，不在这里记数；2026-09-26 的首批是 134 条报告）。§13.141 修复主要取消/恢复/并发/验收问题，§13.142 修复 hook 读取断点与部分升级边界，§13.143 修复 DD-F01/02/03，§13.144 修复绑定/投影局部并发，§13.147 按 ADR-0018 使用新环境与当前格式首基线，撤回旧配置升级；工作区作用域与运行证据修复保留；Q3/Q6/Q8 已裁决；Codex 宿主边界见 §13.139 |
+| [references/retirement-conditions.md](./references/retirement-conditions.md) | 退场条件：替今天的模型与宿主做的事（补丁类的机制）各自什么时候可以删、怎么查；另列不按补丁处理的三项与留给使用者裁决的传输去留 | active（1.4.8 起，登记 K25）；每个版本收尾时对照宿主的发布说明，结论记进 gate-log；表里的链接由交接检查核对 |
 | [archive/README.md](./archive/README.md) | 归档索引 | 16 份历史文档 |
 
 ## 4. 状态词汇

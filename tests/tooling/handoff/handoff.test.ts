@@ -126,6 +126,49 @@ test("过期标记点名：脚手架占位、README 的（待填）按失败；�
   deepEqual(check(current, "docs-pointers").details, []);
 });
 
+test("退场条件表（open-items K25）：表里指向仓库内文件的链接逐个核对，机制的入口被删或改名时这一行被点名；外部链接与锚点不核对", async (t) => {
+  const root = fixture(t);
+  write(
+    root,
+    "docs/README.md",
+    "| gate-log | active，最新节点 §13.1 | reviews/first.md | references/tools.md | references/retirement-conditions.md |\n",
+  );
+  write(
+    root,
+    "docs/references/retirement-conditions.md",
+    [
+      "| 机制 | 入口 |",
+      "| --- | --- |",
+      "| 还在 | [a.ts](../../src/a.ts)，说明见[工具](./tools.md#section) |",
+      "| 外部 | [说明](https://example.invalid/page) 与 [本页](#top) |",
+      "",
+    ].join("\n"),
+  );
+  const present = await checkHandoff(root, { artifacts: false });
+  equal(check(present, "docs-pointers").status, "passed");
+  deepEqual(check(present, "docs-pointers").details, []);
+
+  write(
+    root,
+    "docs/references/retirement-conditions.md",
+    [
+      "| 机制 | 入口 |",
+      "| --- | --- |",
+      "| 已删 | [gone.ts](../../src/gone.ts) |",
+      "| 出了仓库 | [outside](../../../outside.md) |",
+      "| 还在 | [a.ts](../../src/a.ts) |",
+      "",
+    ].join("\n"),
+  );
+  const broken = await checkHandoff(root, { artifacts: false });
+  const docs = check(broken, "docs-pointers");
+  equal(docs.status, "failed");
+  deepEqual(docs.details, [
+    "docs/references/retirement-conditions.md links to ../../../outside.md, which does not exist",
+    "docs/references/retirement-conditions.md links to ../../src/gone.ts, which does not exist",
+  ]);
+});
+
 test("耗时表覆盖按 review 点名缺口与消失的文件；指令文件除标题与 Host Boundary 一节外必须逐节相同", async (t) => {
   const root = fixture(t);
   write(

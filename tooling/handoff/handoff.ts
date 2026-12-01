@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import path from "node:path";
 import { BUILD_LOCK_TOKEN_VARIABLE, withBuildLock } from "../build-lock.js";
@@ -90,6 +90,12 @@ const PLACEHOLDER_PATTERN =
 /** `wf scaffold node` 留下的占位注释；节写完就该删掉。 */
 const GATE_LOG_SCAFFOLD_PLACEHOLDER_PATTERN = /<!-- §(13\.\d+) 验证待填 -->/u;
 const TEST_DURATIONS_PATH = "tooling/testing/test-durations.json";
+/**
+ * 退场条件表（open-items K25）：每一行链接着它说的那个机制的入口模块。链接指着的文件不在了，说明机制已经
+ * 被删或改名，这一行该改或该删——表不会自己变旧而没人知道。
+ */
+const RETIREMENT_TABLE_PATH = "docs/references/retirement-conditions.md";
+const MARKDOWN_LINK_TARGET_PATTERN = /\]\(([^)\s]+)\)/gu;
 const INSTRUCTION_FILES = Object.freeze(["CLAUDE.md", "AGENTS.md"] as const);
 /** 两份指令文件里按宿主写的那一节：标题含 Host Boundary 的节不参加一致性比较。 */
 const HOST_SPECIFIC_SECTION_PATTERN = /Host Boundary/u;
@@ -303,6 +309,22 @@ function readText(root: string, relative: string): string | null {
   }
 }
 
+/** 退场条件表里指向仓库内文件的相对链接，逐个核对存在；没有这张表就没有可核对的。 */
+function retirementTableBrokenLinks(root: string): string[] {
+  const table = readText(root, RETIREMENT_TABLE_PATH);
+  if (table === null) return [];
+  const broken = new Set<string>();
+  for (const found of table.matchAll(MARKDOWN_LINK_TARGET_PATTERN)) {
+    const target = (found[1] ?? "").split("#")[0] ?? "";
+    if (target === "" || /^[a-z][a-z0-9+.-]*:/iu.test(target)) continue;
+    const resolved = path.resolve(root, path.dirname(RETIREMENT_TABLE_PATH), target);
+    if (!resolved.startsWith(`${root}${path.sep}`) || !existsSync(resolved)) broken.add(target);
+  }
+  return [...broken]
+    .sort()
+    .map((target) => `${RETIREMENT_TABLE_PATH} links to ${target}, which does not exist`);
+}
+
 function docsPointersCheck(root: string): HandoffCheck {
   const gateLog = readText(root, "docs/progress/consolidation-gate-log.md");
   const index = readText(root, "docs/README.md");
@@ -338,6 +360,7 @@ function docsPointersCheck(root: string): HandoffCheck {
   if (placeholder !== null)
     details.push(`gate log §${placeholder[1]} still carries the scaffold placeholder 验证待填`);
   if (index.includes("（待填）")) details.push("docs/README.md still says （待填）");
+  details.push(...retirementTableBrokenLinks(root));
   const reviews: string[] = [];
   if (latest !== undefined && /未提交/u.test(gateLog.slice(gateLog.lastIndexOf(`### ${latest}`)))) {
     const changed = git(root, ["diff", "HEAD", "--name-only"]);

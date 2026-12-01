@@ -478,6 +478,31 @@ test("resume --in-place --undo-clear brings the bound session back in a cleared 
   ok(respawn !== undefined, "the pane is restarted in place");
   // 命令是加了 shell 引号的一串：只核对它带 --resume 与绑定的会话。
   ok(respawn.includes("--resume") && respawn.includes(SESSION_A), respawn);
+  // 续行的那一句随重启一起给（nudge 只管停在 API 报错上的窗口）：缺省的那一句，或 --text 给的。
+  ok(respawn.includes("Continue."), respawn);
+  equal(undone.json.continued, true);
+  equal(typeof undone.json.textDigest, "string");
+  const worded = runHelper(
+    current,
+    [
+      "resume",
+      "--window",
+      PRODUCT_WINDOW_ID,
+      "--in-place",
+      "--undo-clear",
+      "--text",
+      "继续",
+      "--wait",
+      "0",
+    ],
+    { input: intent() },
+  );
+  equal(worded.status, 0, JSON.stringify(worded.json));
+  ok(
+    readFileSync(current.log, "utf8")
+      .split("\n")
+      .some((line) => line.startsWith("respawn-pane") && line.includes("继续")),
+  );
   equal(respawn.includes(SESSION_B), false, "the session the clear started is not resumed");
   equal(
     tmuxCommands(current).some((command) => ["new-window", "new-session"].includes(command)),

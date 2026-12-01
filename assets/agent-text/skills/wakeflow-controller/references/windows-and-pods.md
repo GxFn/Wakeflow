@@ -78,9 +78,9 @@ meets its own window under that route first; bind it again, then go on from
 `next`. While the window holds a work claim the route carries no tool,
 because `replace` refuses `claim-held`: the delivery in flight belongs to the
 session the clear left behind. Bring that session back in the same window
-yourself (the launch step names how) and push it on; the work finishes under
-the claim it holds, the route disappears, and you tell the user you undid
-their clear in that window. Do not send the user to resume it by hand. Only
+yourself (the launch step names how; it also sets the work going again); the
+work finishes under the claim it holds, the route disappears, and you tell
+the user you undid their clear in that window. Do not send the user to resume it by hand. Only
 when they cleared the window to stop that work is it theirs to say so: then
 it is a rework or a cancel, not a resume. Where the host gives no way to
 bring the session back, the route offers the replace once the claim is

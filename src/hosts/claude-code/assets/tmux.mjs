@@ -1146,13 +1146,19 @@ function resumeInPlace(context, windowId, launchIntent, execution, sessionId, op
       hint: "the window is working or shows a dialog; wait until its turn ends (a dialog is answered by the user in that window), then run resume --in-place again",
     });
   }
+  // --undo-clear：换回来的会话停在被打断的那一轮上，nudge 只在窗口停在 API 报错时才推（现场：两次都是
+  // not-needed），所以续行的那一句随重启一起给——与自重启同一个位置，紧跟 --resume <id>。
+  const continueText = options.undoClear ? (options.text ?? NUDGE_DEFAULT_TEXT) : null;
   const before = new Set(sessionStartNames(sessionId));
   const respawned = tmux(
     context,
     respawnArguments(
       coordinates.paneId,
       placement,
-      claudePaneCommand(resolvedArguments, launchIntent.role),
+      claudePaneCommand(
+        continueText === null ? resolvedArguments : [...resolvedArguments, continueText],
+        launchIntent.role,
+      ),
     ),
   );
   if (!respawned.ok) refuse("tmux-respawn-failed");
@@ -1164,6 +1170,7 @@ function resumeInPlace(context, windowId, launchIntent, execution, sessionId, op
     windowId,
     resumed: true,
     inPlace: true,
+    ...(continueText === null ? {} : { continued: true, textDigest: sha256(continueText.trim()) }),
     observation: creationObservation(
       sessionId,
       launchIntent.intentDigest,
@@ -1625,8 +1632,8 @@ function clearedSuccessorOf(sessionId) {
 // resume 的守卫：窗格里的 claude 进程就是清空了绑定会话的那个进程时，--resume <旧会话> 会撤销用户的清空、并把
 // 旧标识当作窗口的会话报出去。唯一该撤销的情形是窗口在清空时持有工作认领（1.4.7 的 tmux 现场一轮）：在途的投递
 // 属于被清空留下的那个会话，replace 在认领持有期间被拒绝，于是 Controller 没有自己能走的路。那时它用
-// `resume --in-place --undo-clear` 在同一个 pane 里把绑定的会话换回来（绑定、定位器、认领都不变），再 nudge。
-// 助手不读认领：这个开关只表达"我知道这会撤销清空"，什么时候用写在文本里。
+// `resume --in-place --undo-clear` 在同一个 pane 里把绑定的会话换回来（绑定、定位器、认领都不变），续行的那一句
+// 随重启一起给。助手不读认领：这个开关只表达"我知道这会撤销清空"，什么时候用写在文本里。
 /**
  * @param {string} sessionId
  * @param {number | null} claudePid
@@ -1636,7 +1643,7 @@ function assertNotCleared(sessionId, claudePid) {
   const link = clearedSuccessorOf(sessionId);
   if (link === null || link.hostProcessId !== claudePid) return;
   refuse("session-cleared", {
-    hint: "this window's session was cleared (/clear) and its claude process runs a new session the binding does not name; resuming the old session would undo the clear: run rebind for this window, register its observation with replace and mark it. Only when the window holds a work claim (replace refuses claim-held): the delivery in flight belongs to the old session, so bring it back with resume --in-place --undo-clear and nudge it",
+    hint: "this window's session was cleared (/clear) and its claude process runs a new session the binding does not name; resuming the old session would undo the clear: run rebind for this window, register its observation with replace and mark it. Only when the window holds a work claim (replace refuses claim-held): the delivery in flight belongs to the old session, so bring it back with resume --in-place --undo-clear, which restarts the pane on that session with the continue phrase as its next prompt",
   });
 }
 

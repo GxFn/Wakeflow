@@ -134,9 +134,10 @@ const WINDOW_LAUNCH =
   "there with `/exit`, then launch again). One case does undo the clear: the cleared window " +
   "holds a work claim, so its route carries no tool. Pipe its inspect result into " +
   "`resume --window <windowId> --in-place --undo-clear`: the pane restarts on the bound " +
-  "session, where the delivery in flight lives (binding, coordinates and marks stay; nothing " +
-  "to register), then push it on with `nudge --window <windowId>` and tell the user you " +
-  "brought the earlier conversation back in that window. " +
+  "session, where the delivery in flight lives, with the continue phrase as its next prompt " +
+  "(`--text <phrase>` for the workspace's own), so the work goes on by itself - no `nudge`, " +
+  "which only acts on a window stopped at an API error. Binding, coordinates and marks stay; " +
+  "nothing to register. Tell the user you brought the earlier conversation back in that window. " +
   "`launch` and `resume` refuse while the located pane is still alive (`locator-live`; " +
   "a live window on an older plugin is restarted with `resume --in-place`, as the " +
   "plugin-update steps say), and report `resume-exited` / `launch-exited` when `claude` quit " +

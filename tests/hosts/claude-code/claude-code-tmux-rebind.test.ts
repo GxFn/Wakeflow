@@ -49,6 +49,7 @@ shift || true
 case "$cmd" in
   -V) echo "tmux 3.6b" ;;
   list-panes) if [ -f "$WAKEFLOW_STUB_STATE/panes.txt" ]; then cat "$WAKEFLOW_STUB_STATE/panes.txt"; fi ;;
+  capture-pane) if [ -f "$WAKEFLOW_STUB_STATE/capture.txt" ]; then cat "$WAKEFLOW_STUB_STATE/capture.txt"; fi ;;
   has-session) exit 1 ;;
   *) : ;;
 esac
@@ -441,6 +442,56 @@ test("resume refuses a cleared window in place and under --force instead of resu
     },
   });
   equal(own.json.reason, "session-cleared");
+});
+
+test("resume --in-place --undo-clear brings the bound session back in a cleared window's pane: the path for a window cleared while it holds a work claim", async (t) => {
+  const current = await fixture(t);
+  clearedWindow(current);
+  // 清空之后的窗格是闲置的：空输入框，没有在跑的回合。
+  writeFileSync(
+    path.join(current.state, "capture.txt"),
+    "──────────\n❯ \n──────────\n  ⏵⏵ auto mode on (shift+tab to cycle)\n",
+  );
+  const refusal = runHelper(current, ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place"], {
+    input: intent(),
+  });
+  equal(refusal.json.reason, "session-cleared");
+  ok(String(refusal.json.hint).includes("--undo-clear"), "the refusal names the claim-held path");
+
+  const undone = runHelper(
+    current,
+    ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place", "--undo-clear", "--wait", "0"],
+    { input: intent() },
+  );
+  equal(undone.status, 0, JSON.stringify(undone.json));
+  equal(undone.json.command, "resume");
+  equal(undone.json.resumed, true);
+  equal(undone.json.inPlace, true);
+  // 绑定的会话，不是清空之后的那个：绑定、定位器与认领都指着它，所以之后不用登记。
+  deepEqual((undone.json.observation as { handle: unknown }).handle, {
+    kind: "claude-session",
+    value: SESSION_A,
+  });
+  const respawn = readFileSync(current.log, "utf8")
+    .split("\n")
+    .find((line) => line.startsWith("respawn-pane"));
+  ok(respawn !== undefined, "the pane is restarted in place");
+  // 命令是加了 shell 引号的一串：只核对它带 --resume 与绑定的会话。
+  ok(respawn.includes("--resume") && respawn.includes(SESSION_A), respawn);
+  equal(respawn.includes(SESSION_B), false, "the session the clear started is not resumed");
+  equal(
+    tmuxCommands(current).some((command) => ["new-window", "new-session"].includes(command)),
+    false,
+    "no new pane",
+  );
+
+  // 不带 --in-place 的 resume（新开一个 pane）不认这个开关：窗格还活着，清空的守卫照旧。
+  const forced = runHelper(
+    current,
+    ["resume", "--window", PRODUCT_WINDOW_ID, "--force", "--undo-clear"],
+    { input: intent() },
+  );
+  equal(forced.json.reason, "session-cleared");
 });
 
 test("launch refuses to adopt an unregistered window whose claude process started another session after its launch session", async (t) => {

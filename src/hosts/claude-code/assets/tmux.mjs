@@ -254,6 +254,7 @@ function parseArguments(argv) {
     all: false,
     force: false,
     inPlace: false,
+    undoClear: false,
     wait: DEFAULT_WAIT_SECONDS,
     handleDigest: null,
     promptRef: null,
@@ -269,6 +270,8 @@ function parseArguments(argv) {
       options.force = true;
     } else if (argument === "--in-place") {
       options.inPlace = true;
+    } else if (argument === "--undo-clear") {
+      options.undoClear = true;
     } else if (argument === "--window") {
       options.window = parseWindowId(rest[index + 1], "--window");
       index += 1;
@@ -1099,7 +1102,7 @@ function resumeInPlace(context, windowId, launchIntent, execution, sessionId, op
   const windowName = intentWindowName(launchIntent, execution);
   const located = locateDeliveryPane(context, windowId, null);
   if (!located.ok) refuse(located.reason, inPlaceRefusalExtra(located.reason, located.extra));
-  assertNotCleared(sessionId, located.claudePid);
+  if (!options.undoClear) assertNotCleared(sessionId, located.claudePid);
   const coordinates = located.locator.tmux;
   if (runsInPane(context, coordinates.paneId)) {
     // Controller 重启自己：此刻它正忙着跑这一次 Bash，所以不看屏幕；只核对它就是绑定的那个会话。
@@ -1620,7 +1623,10 @@ function clearedSuccessorOf(sessionId) {
 }
 
 // resume 的守卫：窗格里的 claude 进程就是清空了绑定会话的那个进程时，--resume <旧会话> 会撤销用户的清空、并把
-// 旧标识当作窗口的会话报出去。
+// 旧标识当作窗口的会话报出去。唯一该撤销的情形是窗口在清空时持有工作认领（1.4.7 的 tmux 现场一轮）：在途的投递
+// 属于被清空留下的那个会话，replace 在认领持有期间被拒绝，于是 Controller 没有自己能走的路。那时它用
+// `resume --in-place --undo-clear` 在同一个 pane 里把绑定的会话换回来（绑定、定位器、认领都不变），再 nudge。
+// 助手不读认领：这个开关只表达"我知道这会撤销清空"，什么时候用写在文本里。
 /**
  * @param {string} sessionId
  * @param {number | null} claudePid
@@ -1630,7 +1636,7 @@ function assertNotCleared(sessionId, claudePid) {
   const link = clearedSuccessorOf(sessionId);
   if (link === null || link.hostProcessId !== claudePid) return;
   refuse("session-cleared", {
-    hint: "this window's session was cleared (/clear) and its claude process runs a new session the binding does not name; resuming the old session would undo the clear: run rebind for this window, register its observation with replace and mark it",
+    hint: "this window's session was cleared (/clear) and its claude process runs a new session the binding does not name; resuming the old session would undo the clear: run rebind for this window, register its observation with replace and mark it. Only when the window holds a work claim (replace refuses claim-held): the delivery in flight belongs to the old session, so bring it back with resume --in-place --undo-clear and nudge it",
   });
 }
 

@@ -45,6 +45,9 @@ test("共享的窗口参考按两个宿主说同一件事：路线码、它替�
       "Bind it again in three calls",
       "It may be this window: a fresh session here after a clear meets its own window under that route first",
       "the route carries no tool, because `replace` refuses `claim-held`",
+      // 认领之下 Controller 自己把被清空留下的会话换回来，不把使用者支去手动恢复（1.4.7 的 tmux 现场一轮）。
+      "Bring that session back in the same window yourself (the launch step names how) and push it on",
+      "Do not send the user to resume it by hand.",
       "still reads `stale`, and its stale-window route returns",
       "Use replace only when the session itself is gone, or was cleared in place (below).",
     ]) {
@@ -58,6 +61,10 @@ test("Claude 的启动取值教 rebind 与它的拒绝码，助手里真有这�
   ok(launch.includes("pipe that window's inspect result into `rebind --window <windowId>`"));
   ok(launch.includes('register it with `operation: "replace"`'));
   ok(launch.includes("for your own window too, from this pane; nothing restarts"));
+  // 持有认领的被清空窗口：启动取值给出换回旧会话的那条命令，助手真的认这个开关。
+  ok(launch.includes("`resume --window <windowId> --in-place --undo-clear`"));
+  ok(launch.includes("push it on with `nudge --window <windowId>`"));
+  ok(CLAUDE_CODE_TMUX_ASSET_CONTENT.includes('argument === "--undo-clear"'));
   const resume = flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.windowResume.en);
   ok(resume.includes("`session-cleared` means that window's conversation was cleared"));
   for (const code of [

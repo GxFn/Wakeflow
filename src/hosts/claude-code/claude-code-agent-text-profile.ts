@@ -131,7 +131,12 @@ const WINDOW_LAUNCH =
   "window was restarted since; `resume` refuses `session-cleared` for such a window, because " +
   "resuming the old session would undo the clear, and `launch` refuses `adopt-session-cleared` " +
   "for an unregistered window whose claude moved to another session (have the user exit claude " +
-  "there with `/exit`, then launch again). " +
+  "there with `/exit`, then launch again). One case does undo the clear: the cleared window " +
+  "holds a work claim, so its route carries no tool. Pipe its inspect result into " +
+  "`resume --window <windowId> --in-place --undo-clear`: the pane restarts on the bound " +
+  "session, where the delivery in flight lives (binding, coordinates and marks stay; nothing " +
+  "to register), then push it on with `nudge --window <windowId>` and tell the user you " +
+  "brought the earlier conversation back in that window. " +
   "`launch` and `resume` refuse while the located pane is still alive (`locator-live`; " +
   "a live window on an older plugin is restarted with `resume --in-place`, as the " +
   "plugin-update steps say), and report `resume-exited` / `launch-exited` when `claude` quit " +

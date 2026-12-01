@@ -112,10 +112,8 @@ import {
 import {
   deriveClaimBlocker,
   deriveDeliveryDisposition,
-  derivePermissionModeBlocker,
   derivePrepareBlockers,
   deriveRearmBlockers,
-  expectedLaunchPermissionMode,
   type HookLandingRecord,
   landingSilenceExceeded,
   prepareDependsOnRearm,
@@ -214,8 +212,6 @@ interface OutcomeOutcome {
   readonly outcome: Readonly<DeliveryOutcome>;
   readonly targetTaskId: WakeflowDurableId<"target-task">;
   readonly workType: "implementation" | "test";
-  /** 落地记录上的窗口级发现（open-items X4 的模式不一致）；不改变处置，只进结果的 `next.blockers`。 */
-  readonly windowBlockers: readonly string[];
   /** 处置引用了落地记录时，许可与记录各自的字符数（ADR-0027 未决 1）；没有引用记录为 null。 */
   readonly landing: Readonly<LandingCharacters> | null;
 }
@@ -226,11 +222,10 @@ interface LandingCharacters {
   readonly recordCharacters: number | null;
 }
 
-/** 会话记录里投递判定要用的那几项：落地字段、事件、宿主报告的权限模式（X4）与记录覆盖的字符数。 */
+/** 会话记录里投递判定要用的那几项：落地字段、事件与记录覆盖的字符数。 */
 type SessionLandingRecord = Readonly<
   HookLandingRecord & {
     readonly event: string;
-    readonly permissionMode: string | null;
     readonly promptCharacters: number | null;
   }
 >;
@@ -1465,32 +1460,9 @@ async function sessionRecords(
       promptPermitIds: record.promptPermitIds,
       recordedAt: record.recordedAt,
       event: record.event,
-      permissionMode: record.permissionMode,
       promptCharacters: record.promptCharacters,
     }),
   );
-}
-
-/** 启动要求的模式：配置覆盖按选出 profile 的宿主键读取，再落到 profile 的启动模板（X4）。 */
-function expectedPermissionMode(context: SliceContext): string | null {
-  const launch = context.authority.config.model.hosts[context.host.hostId]?.launch;
-  const configured =
-    launch !== undefined && "permissionMode" in launch ? launch.permissionMode : undefined;
-  return expectedLaunchPermissionMode(context.host.resourceProfile, configured);
-}
-
-/** 处置引用的落地记录若报告了与启动要求不同的模式，就在窗口上记一条阻塞（X4）；处置本身不变。 */
-function permissionModeBlockers(
-  context: SliceContext,
-  windowId: string,
-  landed: Readonly<{ readonly permissionMode: string | null }> | undefined,
-): readonly string[] {
-  const blocker = derivePermissionModeBlocker(
-    windowId,
-    expectedPermissionMode(context),
-    landed?.permissionMode ?? null,
-  );
-  return blocker === null ? Object.freeze([]) : Object.freeze([blocker]);
 }
 
 /**
@@ -1510,16 +1482,15 @@ function landingCharacters(
 }
 
 /**
- * 重放时按处置引用的记录标识重读那条记录，让结果与首次记录报同样的窗口发现与字符数；记录已被修剪或读不出时
- * 只不再报，重放的处置不受影响。
+ * 重放时按处置引用的记录标识重读那条记录，让结果与首次记录报同样的字符数；记录已被修剪或读不出时只不再报，
+ * 重放的处置不受影响。
  */
 async function replayLandingFindings(
   context: SliceContext,
-  windowId: string,
   prompt: string,
   hookRecordId: string | null,
-): Promise<Pick<OutcomeOutcome, "windowBlockers" | "landing">> {
-  if (hookRecordId === null) return { windowBlockers: Object.freeze([]), landing: null };
+): Promise<Pick<OutcomeOutcome, "landing">> {
+  if (hookRecordId === null) return { landing: null };
   let read: Awaited<ReturnType<typeof readHostHookObservationRecord>>;
   try {
     read = await readHostHookObservationRecord(
@@ -1530,15 +1501,9 @@ async function replayLandingFindings(
     );
   } catch (error: unknown) {
     if (context.execution.signal?.aborted === true) throw error;
-    return {
-      windowBlockers: Object.freeze([]),
-      landing: landingCharacters(prompt, hookRecordId, null),
-    };
+    return { landing: landingCharacters(prompt, hookRecordId, null) };
   }
-  return {
-    windowBlockers: permissionModeBlockers(context, windowId, read?.record),
-    landing: landingCharacters(prompt, hookRecordId, read?.record),
-  };
+  return { landing: landingCharacters(prompt, hookRecordId, read?.record) };
 }
 
 function outcomeDraft(
@@ -1596,7 +1561,6 @@ async function replayOutcome(
   const outcome = event.data.outcome;
   const findings = await replayLandingFindings(
     context,
-    envelope.route.windowId,
     envelope.portablePrompt,
     outcome.evidence.hookRecordId,
   );
@@ -1771,7 +1735,10 @@ async function decideOutcomeRecord(
   return { command, pending: { outcome, target, envelope, route, records } };
 }
 
-/** 结局落账之后：释放获准释放的声明，报出落地记录上的窗口发现与字符数。 */
+/**
+ * 结局落账之后：释放获准释放的声明，报出落地记录的字符数。落地记录里窗口的权限模式只是记录：使用者在窗口里
+ * 有意改的东西不进 `next`（使用者 2026-12-01），status 的窗口 `session` 照实报它。
+ */
 async function committedOutcome(
   context: SliceContext,
   { outcome, target, envelope, route, records }: OutcomePending,
@@ -1787,7 +1754,6 @@ async function committedOutcome(
     outcome,
     targetTaskId: target.targetTaskId,
     workType: target.workType === "test" ? ("test" as const) : ("implementation" as const),
-    windowBlockers: permissionModeBlockers(context, envelope.route.windowId, landed),
     landing: landingCharacters(envelope.portablePrompt, outcome.evidence.hookRecordId, landed),
   });
 }
@@ -1871,10 +1837,8 @@ export const RECORD_DELIVERY_OUTCOME_SPEC: DemandAppendToolSpec<
   decide: decideOutcomeRecord,
   committed: committedOutcome,
   replay: (context, input, _commit, event) => replayOutcome(context, input, event),
-  nextBlockers: (outcome) => [
-    ...(outcome.outcome.disposition === "indeterminate" ? ["landing-evidence-missing"] : []),
-    ...outcome.windowBlockers,
-  ],
+  nextBlockers: (outcome) =>
+    outcome.outcome.disposition === "indeterminate" ? ["landing-evidence-missing"] : [],
   body: outcomeBody,
 };
 

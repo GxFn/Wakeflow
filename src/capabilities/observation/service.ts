@@ -59,6 +59,7 @@ import {
   type ObservedDomain,
   observeWorkspace,
   orphanWorkClaims,
+  releasableOrphanWorkClaims,
   type WorkspaceObservation,
   type WorkspaceOverallStatus,
 } from "../../application/observation/workspace-observation.js";
@@ -923,22 +924,6 @@ function clearedWindowsOf(context: SliceContext): readonly Readonly<ClearedWindo
   });
 }
 
-/** 会话的权限模式与启动要求不同的绑定窗口（open-items X4），按拓扑顺序。 */
-function permissionModeMismatchWindowIds(context: SliceContext): readonly string[] {
-  const intents = new Map<WakeflowHostId, ReadonlyMap<string, CurrentWindowLaunch> | null>();
-  return context.snapshot.model.topology.windows
-    .filter(
-      (window) =>
-        sessionFactsOf(
-          context,
-          windowBindingOf(context.observation, window.windowId),
-          window.windowId,
-          intents,
-        )?.permissionMode.status === "mismatch",
-    )
-    .map((window) => window.windowId);
-}
-
 function windowViews(context: SliceContext) {
   const { observation, snapshot } = context;
   const bindingsObserved = observation.bindings.every((host) => host.status === "observed");
@@ -1263,8 +1248,7 @@ function nextActionInput(
   cleared: readonly Readonly<ClearedWindow>[],
 ): Readonly<NextActionInput> {
   const { observation, snapshot } = context;
-  // 被清空的窗口只走重新接上的那一条路线（Y22）：过期路线会 --resume 旧会话、撤销用户的清空，权限模式读的是
-  // 已经结束的旧会话的记录。
+  // 被清空的窗口只走重新接上的那一条路线（Y22）：过期路线会 --resume 旧会话、撤销用户的清空。
   const clearedIds = new Set(cleared.map((window) => window.windowId));
   const overall = overallOf(context);
   const bound = new Set(
@@ -1305,9 +1289,6 @@ function nextActionInput(
         ),
       })),
     clearedWindows: cleared,
-    permissionModeMismatchWindows: permissionModeMismatchWindowIds(context).filter(
-      (windowId) => !clearedIds.has(windowId),
-    ),
     artifactServerUnavailable:
       context.runtime.artifact !== null &&
       (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
@@ -1338,11 +1319,11 @@ function nextActionInput(
         : [],
     demands,
     recoveries: recoveryActions(recoveries),
-    // 与 `claims[].orphan` 同一个判断（`claimViews`）；活动 Demand 集合读不出时每份认领都会被算成孤儿，不点。
-    orphanClaimWindows:
-      observation.demands.status === "observed"
-        ? orphanWorkClaims(observation).map((claim) => claim.windowId)
-        : [],
+    // 比 `claims[].orphan` 窄：只点 release-claim 也会放行的孤儿（`releasableOrphanWorkClaims`），否则这一步会以
+    // `claim-active` 被拒；标记与 work-claims 门照旧报那个更宽的事实。
+    orphanClaimWindows: releasableOrphanWorkClaims(observation, context.current.hostId).map(
+      (claim) => claim.windowId,
+    ),
     pendingPackages: (observation.board.value?.states ?? [])
       .filter((state) => state.status === "pending")
       .map((state) => {

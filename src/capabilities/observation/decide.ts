@@ -194,17 +194,12 @@ export interface NextActionInput {
   /**
    * 会话在原地被清空（`/clear`）、能凭助手的观察重新接上的绑定窗口（open-items Y22），按拓扑顺序；`claimHeld` 是
    * 窗口此刻持有工作认领（`replace` 会以 `claim-held` 拒绝，路线因此不带工具）。service 已把它们从
-   * `staleWindows` 与 `permissionModeMismatchWindows` 里去掉。
+   * `staleWindows` 里去掉。
    */
   readonly clearedWindows?: readonly Readonly<{
     readonly windowId: string;
     readonly claimHeld: boolean;
   }>[];
-  /**
-   * 会话的权限模式与启动要求不同的绑定窗口（open-items X4）。它们仍能工作，所以排在主流程之后：不抢
-   * `next` 的前沿，只是让 Controller 在 status 里就看得见，而不是等下一次投递的结局才知道。
-   */
-  readonly permissionModeMismatchWindows?: readonly string[];
   /**
    * 已发布的宿主资产（助手、状态栏脚本、设置条目）不是制品期望的那一份：`host-settings-assets` 门不通过。
    * reconcile 能修，而且要排在窗口重启之前——窗口是助手开的，上一版助手开出来的窗口没有这一版助手在启动时
@@ -224,8 +219,8 @@ export interface NextActionInput {
    */
   readonly recoveries?: readonly Readonly<DemandRecoveryAction>[];
   /**
-   * 持有孤儿工作认领的窗口（R25）：认领的持有者不是活动 Demand，或窗口当前绑定不是它记下的那一代——与
-   * `claims[].orphan` 同一个判断。活动 Demand 集合读不出时调用方不传：那时每份认领都会被算成孤儿。
+   * 持有孤儿工作认领、release-claim 也会放行的窗口（R25；`releasableOrphanWorkClaims`）：比 `claims[].orphan` 窄，
+   * 端点会以 `claim-active` 拒绝的孤儿不在里面。活动 Demand 集合读不出时为空。
    */
   readonly orphanClaimWindows?: readonly string[];
 }
@@ -250,8 +245,6 @@ export const STALE_WINDOW_RESUME = "stale-window-resume" as const satisfies Wake
  * 窗口持有工作认领时路线不带工具：先把在途的投递了结。
  */
 export const WINDOW_SESSION_CLEARED = "window-session-cleared" as const satisfies WakeflowFrontier;
-/** 窗口会话的权限模式与启动要求不同（open-items X4）；与投递结局里的同名阻塞是同一件事。 */
-const PERMISSION_MODE_MISMATCH = "permission-mode-mismatch" as const satisfies WakeflowFrontier;
 /** 空闲工作区的下一步：用户在 Design 窗口起草需求（§13.188 I1）。 */
 export const IDLE_REQUIREMENT_AUTHORING =
   "requirement-authoring" as const satisfies WakeflowFrontier;
@@ -351,8 +344,9 @@ function podWindowRegistrationActions(
  * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume）>
  * 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递落进一个证明不了落地的窗口）> 维护 >
  * 被打断的 Demand 事务的恢复（按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
- * 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包 > 权限模式不一致的窗口（排在最后，不抢前沿）；
- * 去重，上限 64。除 Demand 前沿外，每一条的责任方与工具都取自 `next` 表（`tableAction`）。
+ * 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包；去重，上限 64。除 Demand 前沿外，每一条的责任方与
+ * 工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：status 只在窗口的
+ * `session` 里如实报出它们（使用者 2026-12-01）。
  */
 export function deriveNextActions(
   input: Readonly<NextActionInput>,
@@ -400,9 +394,6 @@ export function deriveNextActions(
   // （§13.188 I1）；status 的 next 从此不再为空。
   if (actions.length === 0) {
     actions.push(tableAction(IDLE_REQUIREMENT_AUTHORING, null));
-  }
-  for (const windowId of [...(input.permissionModeMismatchWindows ?? [])].sort()) {
-    actions.push(tableAction(PERMISSION_MODE_MISMATCH, windowId));
   }
   const seen = new Set<string>();
   const unique = actions.filter((action) => {

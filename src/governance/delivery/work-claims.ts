@@ -114,6 +114,38 @@ export interface WorkClaim {
 
 export type WorkClaimDraft = Omit<WorkClaim, "kind" | "schemaVersion" | "claimDigest">;
 
+/**
+ * release-claim 认作孤儿所看的两件事（使用者裁决 2026-12-01 第 4 条）。读的一侧只加载自己宿主的绑定登记表，所以
+ * 只比它自己记下的认领。
+ */
+export interface ReleasableOrphanFacts {
+  /** 读的一侧的宿主。 */
+  readonly hostId: WakeflowHostId;
+  /** 窗口在该宿主上的当前绑定标识：没有绑定为 null；登记表读不出为 undefined（不比）。 */
+  readonly currentBindingId: string | null | undefined;
+  /** 持有者在共享活动根下有没有条目：读不出为 null（不算孤儿）。 */
+  readonly holderListed: boolean | null;
+}
+
+/**
+ * 认领在 release-claim 那里算不算孤儿：本宿主记下的认领而窗口的当前绑定不是它记下的那一代（没有绑定也算），或
+ * 持有者在共享活动根下没有条目。端点的放行与 status 的 `work-claim-recovery` 都用这一个判断，两边因此一致。比观察
+ * 的 `orphanWorkClaims` 窄：活动根里列着却读不出、或根还在而生命周期已到终态的 Demand，这里不算孤儿。
+ */
+export function isReleasableOrphanWorkClaim(
+  claim: Readonly<Pick<WorkClaim, "hostId" | "bindingId">>,
+  facts: Readonly<ReleasableOrphanFacts>,
+): boolean {
+  if (
+    claim.hostId === facts.hostId &&
+    facts.currentBindingId !== undefined &&
+    claim.bindingId !== facts.currentBindingId
+  ) {
+    return true;
+  }
+  return facts.holderListed === false;
+}
+
 export interface InspectWorkClaimResult {
   readonly status: "absent" | "claimed";
   readonly claim: Readonly<WorkClaim> | null;

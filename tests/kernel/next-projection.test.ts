@@ -154,6 +154,80 @@ test("搁置着等使用者回答、别的都动不了时下一步是使用者�
   });
 });
 
+test("work-available 时 next 取第一个目标没有被阻塞项点名的前沿（open-items H15）：搁置的目标排在前面也指向能动的那个，subject 跟着它；顺序反过来、每个都被点名、blocked 与等使用者的规则都照旧", () => {
+  const blocked = {
+    kind: "implementation-review-blocked",
+    target: { targetTaskId: "target-task_a" },
+  };
+  const movable = {
+    kind: "implementation-host-effect-rearm",
+    target: { targetTaskId: "target-task_b" },
+    deliveryId: "target-delivery_b",
+  };
+  const route = (
+    frontiers: readonly (typeof blocked | typeof movable)[],
+    blockedTargets: readonly string[],
+    disposition = "work-available",
+    waitingOn?: string,
+  ) =>
+    deriveNextProjection({
+      disposition,
+      frontiers,
+      blockers: blockedTargets.map((targetTaskId) => ({
+        kind: "external-condition",
+        targetTaskId,
+        ...(waitingOn === undefined ? {} : { waitingOn }),
+      })),
+      demandId: "demand_a",
+      observedEventStream: { streamRevision: 9 },
+    });
+  const toMovable = {
+    frontier: "implementation-host-effect-rearm",
+    owner: "controller",
+    suggestedTool: "wakeflow_rearm_delivery",
+    blockers: ["external-condition"],
+    subject: {
+      demandId: "demand_a",
+      streamRevision: 9,
+      targetTaskId: "target-task_b",
+      deliveryId: "target-delivery_b",
+    },
+  };
+  // 搁置的目标排在前面：指向能动的第二个，subject 带它的目标与投递。
+  deepEqual(route([blocked, movable], ["target-task_a"]), toMovable);
+  // 顺序反过来：第一个本来就能动，与此前相同。
+  deepEqual(route([movable, blocked], ["target-task_a"]), toMovable);
+  // 每个前沿都被点名（路由在这种情形下是 blocked，这里只验投影的退路）：照旧取第一个。
+  deepEqual(route([blocked, movable], ["target-task_a", "target-task_b"]), {
+    frontier: "implementation-review-blocked",
+    owner: "controller",
+    suggestedTool: "wakeflow_record_implementation_review_decision",
+    blockers: ["external-condition", "external-condition"],
+    subject: { demandId: "demand_a", streamRevision: 9, targetTaskId: "target-task_a" },
+  });
+  // blocked 不变：前沿是第一个，不建议工具；其中一份在等使用者时责任方是使用者（1.4.8）。
+  const allBlocked = route([blocked], ["target-task_a"], "blocked");
+  deepEqual(allBlocked, {
+    frontier: "implementation-review-blocked",
+    owner: "controller",
+    suggestedTool: null,
+    blockers: ["external-condition"],
+    subject: { demandId: "demand_a", streamRevision: 9, targetTaskId: "target-task_a" },
+  });
+  equal(route([blocked], ["target-task_a"], "blocked", "user").owner, "user");
+  // awaiting-decision 不变：第一个前沿，责任方是使用者。
+  equal(route([blocked, movable], ["target-task_a"], "awaiting-decision").frontier, blocked.kind);
+  // Demand 一级的前沿没有目标，不会被点名。
+  equal(
+    deriveNextProjection({
+      disposition: "work-available",
+      frontiers: [{ kind: "implementation-task-planning" }],
+      blockers: [{ kind: "external-condition", targetTaskId: "target-task_a" }],
+    }).frontier,
+    "implementation-task-planning",
+  );
+});
+
 test("next frontier 表只指向登记的公共工具名或 null", () => {
   for (const [kind, route] of Object.entries(NEXT_FRONTIER_TABLE)) {
     equal(/^[a-z][a-z0-9-]+$/u.test(kind), true, kind);

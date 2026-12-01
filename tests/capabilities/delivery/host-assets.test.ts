@@ -65,9 +65,9 @@ useDisposableDurability();
  * （桌面传输）不核对状态栏。Codex 没有资产面（它的传输条目 `assets` 为 null），
  * service.test.ts 里的 Codex 路径在没有任何资产的树上通过，就是它不受此前置约束的证明。
  *
- * 同一份 Claude 投递夹具也覆盖落地时的模式证据（open-items X4）：目标会话的 user-prompt-submit 记录报告的权限模式
- * 与选出 profile 要求的启动模式不同，处置仍 accepted，结果的 `next.blockers` 多一条
- * `permission-mode-mismatch:<windowId>`，同键重放照报；模式相同或记录没带模式的判定在 decide.test.ts。
+ * 同一份 Claude 投递夹具也覆盖落地时的权限模式（open-items X4，使用者 2026-12-01）：目标会话的 user-prompt-submit
+ * 记录报告的模式与选出 profile 要求的启动模式不同，处置仍 accepted，结果的 `next` 不带任何关于模式的阻塞，同键重放
+ * 也一样；status 的窗口 `session` 照实报 mismatch，不为它出动作。
  */
 
 /**
@@ -454,7 +454,7 @@ test("许可的 hostAction 带传输与接收窗口的桌面会话 id（open-ite
   }
 });
 
-test("落地记录报告的模式与选出 profile 要求的不同（open-items X4）：处置仍 accepted，next.blockers 多一条 permission-mode-mismatch:<windowId>，同键重放照报", async () => {
+test("落地记录报告的模式与选出 profile 要求的不同：处置仍 accepted，next 与模式相同时一样、不带任何关于模式的阻塞，同键重放也一样；status 的窗口 session 照实报 mismatch，nextActions 不为它出动作（使用者 2026-12-01）", async () => {
   const fixture = await createClaudeDeliveryFixture();
   try {
     materializeClaudeAssets(fixture);
@@ -484,7 +484,6 @@ test("落地记录报告的模式与选出 profile 要求的不同（open-items 
         },
         { durability: DISPOSABLE_WORKSPACE_DURABILITY, clock: () => OUTCOME_AT },
       );
-    const mismatch = `permission-mode-mismatch:${fixture.windowId}`;
     const accepted = await record();
     equal(accepted.status, "recorded");
     equal(accepted.outcome.disposition, "accepted");
@@ -496,9 +495,16 @@ test("落地记录报告的模式与选出 profile 要求的不同（open-items 
       recordCharacters: null,
     });
     equal(accepted.target.phase, "host-effect-accepted");
-    equal(
-      accepted.next.blockers.filter((entry) => entry.startsWith("permission-mode-mismatch")).join(),
-      mismatch,
+    // 模式只是记录：next 是落地之后那一步本来的样子，没有阻塞项。
+    deepEqual(
+      { ...accepted.next, subject: undefined },
+      {
+        frontier: "implementation-target-result-import",
+        owner: "target",
+        suggestedTool: "wakeflow_import_target_result",
+        blockers: [],
+        subject: undefined,
+      },
     );
     const replayed = await record();
     equal(replayed.status, "idempotent");
@@ -508,9 +514,9 @@ test("落地记录报告的模式与选出 profile 要求的不同（open-items 
       JSON.parse(JSON.stringify(accepted.outcome.landing)),
       "the replay rereads the same record for the counts too",
     );
-    equal(replayed.next.blockers.includes(mismatch), true, "the replay rereads the same record");
+    deepEqual(replayed.next.blockers, [], "the replay carries no mode blocker either");
 
-    // 同一件事 status 也看得见（1.3.0 批 2）：窗口的会话事实给出两个模式，nextActions 列出这个窗口。
+    // status 照实报这个事实：窗口的会话事实给出两个模式与 mismatch；nextActions 不为它出动作。
     const status = await STATUS_TOOL.run(
       CLAUDE_STATUS_HOST,
       { root: fixture.workspacePath },
@@ -523,10 +529,11 @@ test("落地记录报告的模式与选出 profile 要求的不同（open-items 
       status: "mismatch",
     });
     deepEqual(
-      status.nextActions
-        .filter((action) => action.reason === "permission-mode-mismatch")
-        .map((action) => [action.owner, action.subject]),
-      [["controller", fixture.windowId]],
+      status.nextActions.filter(
+        (action) =>
+          action.reason === "permission-mode-mismatch" || action.subject === fixture.windowId,
+      ),
+      [],
     );
   } finally {
     await cleanupTargetTaskPlanningWorkspaceFixture(fixture);

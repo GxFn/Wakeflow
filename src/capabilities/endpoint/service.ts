@@ -66,6 +66,7 @@ import {
 } from "../../governance/pod/pod-worktree-receipts.js";
 import {
   inspectWorkClaim,
+  isReleasableOrphanWorkClaim,
   releaseWorkClaim,
   WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS,
   type WorkClaim,
@@ -550,12 +551,10 @@ function claimExpiredAt(claim: Readonly<WorkClaim>, now: UtcInstant): boolean {
 }
 
 /**
- * 持有者是不是活动 Demand：它在共享活动根下有自己的目录——观察列出活动 Demand 集合用的就是这条判据
- * （`.wakeflow-active/current/<demandId>` 是目录），这里只看一个条目，不打开 Ledger 也不加载 Demand。读不出为
- * null：不能据此把认领当成孤儿。比观察少一步：根还在而生命周期已不是 active（被打断的完成或取消）在这里仍算
- * 活动，那时 status 与 verify 先指向它的恢复。
+ * 持有者在共享活动根下有没有条目：它的目录（`.wakeflow-active/current/<demandId>`）——观察列出活动 Demand 集合用的
+ * 就是这条判据。这里只看一个条目，不打开 Ledger 也不加载 Demand。读不出为 null：不能据此把认领当成孤儿。
  */
-async function holderDemandActive(
+async function holderDemandListed(
   context: EndpointContext,
   demandId: WorkClaim["holder"]["demandId"],
 ): Promise<boolean | null> {
@@ -572,16 +571,19 @@ async function holderDemandActive(
 }
 
 /**
- * 声明是否孤儿（与观察的 `orphanWorkClaims` 同一个意思）：窗口当前绑定不是声明记下的那一代（没有绑定也算），
- * 或持有者不是活动 Demand。绑定只比本宿主的：别的宿主记下的声明，它的绑定不在这里加载的登记表里。
+ * 声明是否孤儿：`isReleasableOrphanWorkClaim`，status 点 `work-claim-recovery` 用的也是它。本宿主的登记表此刻已经
+ * 读出（读不出时调用已经失败），所以绑定一侧总是可比的。
  */
 async function claimOrphanOf(
   context: EndpointContext,
   claim: Readonly<WorkClaim>,
   binding: Readonly<WakeflowWindowHostBinding> | null,
 ): Promise<boolean> {
-  if (claim.hostId === context.host.hostId && claim.bindingId !== binding?.bindingId) return true;
-  return (await holderDemandActive(context, claim.holder.demandId)) === false;
+  return isReleasableOrphanWorkClaim(claim, {
+    hostId: context.host.hostId,
+    currentBindingId: binding?.bindingId ?? null,
+    holderListed: await holderDemandListed(context, claim.holder.demandId),
+  });
 }
 
 async function loadState(

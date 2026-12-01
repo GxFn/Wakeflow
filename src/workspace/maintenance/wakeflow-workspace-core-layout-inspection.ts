@@ -127,14 +127,40 @@ function nodeDigest(node: Readonly<FileNodeSnapshot>): Sha256Digest {
   });
 }
 
-function directoryDigest(read: Readonly<StableDirectoryReadResult>): Sha256Digest {
+/**
+ * `runtime` 下的事故目录是边界诊断的可丢弃落点（§13.166 G1）：任何窗口随时往里写记录。摘要只盖它在不在、它的
+ * 种类、身份、权限与属主，不盖内容带来的变化（修改与变更时间、大小、链接数）——否则预览之后别的窗口写下一条
+ * 事故记录，apply 就以 `plan-drift` 拒绝（open-items Y23）。`runtime` 里别的条目照旧整节点比对。
+ */
+const DISCARDABLE_RUNTIME_ENTRIES: ReadonlySet<string> = new Set(["incidents"]);
+
+function identityDigest(node: Readonly<FileNodeSnapshot>): Sha256Digest {
+  return computeCanonicalJsonSha256Digest({
+    kind: node.kind,
+    deviceId: node.deviceId.toString(),
+    inodeId: node.inodeId.toString(),
+    rawMode: node.rawMode.toString(),
+    permissionBits: node.permissionBits,
+    userId: node.userId.toString(),
+    groupId: node.groupId.toString(),
+  });
+}
+
+function directoryDigest(
+  read: Readonly<StableDirectoryReadResult>,
+  discardable: ReadonlySet<string> = new Set(),
+): Sha256Digest {
   return computeCanonicalJsonSha256Digest({
     nodeDigest: nodeDigest(read.directoryNode),
     entries: read.entries.map((entry) => ({
       name: entry.name,
-      nodeDigest: nodeDigest(entry.node),
+      nodeDigest: discardable.has(entry.name) ? identityDigest(entry.node) : nodeDigest(entry.node),
     })),
   });
+}
+
+function runtimeDirectoryDigest(runtime: Readonly<StableDirectoryReadResult>): Sha256Digest {
+  return directoryDigest(runtime, DISCARDABLE_RUNTIME_ENTRIES);
 }
 
 function validPrivateDirectory(node: Readonly<FileNodeSnapshot>): boolean {
@@ -366,7 +392,7 @@ async function inspectLocal(
       nodeDigest: localNodeDigest,
       protocolDigest: computeCanonicalJsonSha256Digest({
         local: directoryDigest(local),
-        runtime: directoryDigest(runtime),
+        runtime: runtimeDirectoryDigest(runtime),
         lockState,
       }),
     });
@@ -379,7 +405,7 @@ async function inspectLocal(
       protocolComplete: false,
       residues: NO_MAINTENANCE_RESIDUES,
       nodeDigest: localNodeDigest,
-      protocolDigest: directoryDigest(runtime),
+      protocolDigest: runtimeDirectoryDigest(runtime),
     });
   }
   const maintenance = await readDirectory(root, WAKEFLOW_MAINTENANCE_ROOT_REF, signal);
@@ -405,7 +431,7 @@ async function inspectLocal(
       nodeDigest: localNodeDigest,
       protocolDigest: computeCanonicalJsonSha256Digest({
         local: directoryDigest(local),
-        runtime: directoryDigest(runtime),
+        runtime: runtimeDirectoryDigest(runtime),
         maintenance: directoryDigest(maintenance),
         lockState,
       }),
@@ -452,7 +478,7 @@ async function inspectLocal(
     nodeDigest: localNodeDigest,
     protocolDigest: computeCanonicalJsonSha256Digest({
       local: directoryDigest(local),
-      runtime: directoryDigest(runtime),
+      runtime: runtimeDirectoryDigest(runtime),
       maintenance: directoryDigest(maintenance),
       transactions: directoryDigest(transactions),
       lockState,

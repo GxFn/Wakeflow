@@ -26,8 +26,8 @@ export interface EndpointClaimState {
   readonly claimDigest: string;
   readonly expired: boolean;
   /**
-   * 孤儿认领（与观察的 `orphanWorkClaims` 同一个意思）：持有者不是活动 Demand，或窗口当前绑定不是认领记下的那一代
-   * （没有绑定也算）。活动 Demand 集合读不出时为假。
+   * 孤儿认领（`isReleasableOrphanWorkClaim`，status 的 `work-claim-recovery` 用同一个判断）：持有者在共享活动根下
+   * 没有条目，或窗口当前绑定不是认领记下的那一代（没有绑定也算）。活动根读不出时为假。
    */
   readonly orphan: boolean;
 }

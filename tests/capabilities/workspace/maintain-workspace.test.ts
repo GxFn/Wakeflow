@@ -20,6 +20,7 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
+import { createIncidentId, recordIncident } from "../../../src/kernel/incident.js";
 import { WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF } from "../../../src/kernel/layout.js";
 import type { WakeflowHostMaintenanceCapability } from "../../../src/workspace/maintenance/wakeflow-host-maintenance-capability.js";
 import { peekWakeflowMaintenanceIntentWriter } from "../../../src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.js";
@@ -39,9 +40,10 @@ function codexHostAt(artifactRoot: string | null) {
 }
 
 /**
- * 效果型切片的 given-when-then：preview 零写并给出摘要；apply 重算计划，摘要漂移拒绝，
+ * 级别 2（能力）：效果型切片的 given-when-then：preview 零写并给出摘要；apply 重算计划，摘要漂移拒绝，
  * 相符执行；已初始化后旧摘要不再可用；reconcile 为 no-op；缺摘要与私有路径在边界拒绝；
- * 过期进程（有会话在更高版本的制品下启动过）的 preview 与 apply 被阻塞（1.2 计划 §3.6 C6）。
+ * 过期进程（有会话在更高版本的制品下启动过）的 preview 与 apply 被阻塞（1.2 计划 §3.6 C6）；
+ * 预览之后写下的事故记录不算漂移（open-items Y23）。
  */
 
 async function fixture(t: TestContext): Promise<string> {
@@ -154,6 +156,63 @@ test("maintain_workspace preview 零写给出摘要，apply 重算比对，漂�
   deepEqual(
     { ...reconciled.next },
     { frontier: null, owner: "none", suggestedTool: null, blockers: [] },
+  );
+});
+
+test("预览与应用之间别的窗口写下一条事故记录不让 apply 以 plan-drift 拒绝（open-items Y23）：事故目录是可丢弃的诊断落点，计划摘要不盖它的内容；runtime 里别的写入照旧拒绝", async (t) => {
+  const root = await fixture(t);
+  const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
+  const initial = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "apply",
+    planDigest: initial.planDigest as string,
+  });
+  const rooted = await RootedDirectory.open(root);
+  t.after(() => rooted.close());
+  const incident = async () =>
+    equal(
+      await recordIncident(rooted, {
+        incidentId: createIncidentId(),
+        source: "mcp-tool",
+        tool: "wakeflow_status",
+        error: new Error("fixture incident"),
+      }),
+      true,
+    );
+  // 事故目录已经在（此前的调用写过一条）；预览之后又多出一条记录。
+  await incident();
+  const reconcile = { root, action: "reconcile", request: {} } as const;
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...reconcile,
+    mode: "preview",
+  });
+  equal(preview.status, "ready");
+  await incident();
+  const applied = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...reconcile,
+    mode: "apply",
+    planDigest: preview.planDigest as string,
+  });
+  equal(applied.status, "no-op");
+  // runtime 里别的写入仍是漂移。
+  const again = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...reconcile,
+    mode: "preview",
+  });
+  writeFileSync(path.join(root, ".wakeflow-local", "runtime", "stray.json"), "{}\n", {
+    mode: 0o600,
+  });
+  await rejects(
+    MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...reconcile,
+      mode: "apply",
+      planDigest: again.planDigest as string,
+    }),
+    wakeflowFailure("precondition-failed", "plan-drift", "$request.planDigest"),
   );
 });
 

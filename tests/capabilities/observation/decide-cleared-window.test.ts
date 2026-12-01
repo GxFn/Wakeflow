@@ -66,7 +66,6 @@ test("被清空的窗口按 windowId 各出一条路线，紧跟过期窗口之�
             suggestedTool: "wakeflow_prepare_delivery",
           },
         ],
-        permissionModeMismatchWindows: [WINDOW_A],
       }),
     ),
     [
@@ -76,7 +75,6 @@ test("被清空的窗口按 windowId 各出一条路线，紧跟过期窗口之�
       ["controller", null, WINDOW_SESSION_CLEARED, WINDOW_C],
       ["controller", "wakeflow_maintain_workspace", "workspace-maintenance", null],
       ["controller", "wakeflow_prepare_delivery", "implementation-delivery-planning", DEMAND],
-      ["controller", null, "permission-mode-mismatch", WINDOW_A],
     ],
   );
 });

@@ -31,7 +31,7 @@ import {
   WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF,
   WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF,
 } from "../../../src/kernel/layout.js";
-import { NEXT_FRONTIER_TABLE } from "../../../src/kernel/next-projection.js";
+import { deriveNextProjection, NEXT_FRONTIER_TABLE } from "../../../src/kernel/next-projection.js";
 
 /**
  * 级别 0（纯逻辑）：观察切片的纯决定（gate-log §13.94 D1、D3、D10）：下一步的排序、去重与上限；十六道工作区门
@@ -300,35 +300,6 @@ test("deriveNextActions：维护 > 活动 pod 的未登记窗口（按 windowId�
   });
 });
 
-test("deriveNextActions：权限模式不一致的窗口（open-items X4）排在最后，不抢前沿；空闲工作区的前沿仍是写需求", () => {
-  const mismatched = ["window_b", "window_a"];
-  const idle = deriveNextActions(nextInput({ permissionModeMismatchWindows: mismatched }));
-  deepEqual(
-    idle.map((action) => [action.owner, action.reason, action.subject]),
-    [
-      ["user", "requirement-authoring", null],
-      ["controller", "permission-mode-mismatch", "window_a"],
-      ["controller", "permission-mode-mismatch", "window_b"],
-    ],
-  );
-  const busy = deriveNextActions(
-    nextInput({
-      maintenance: true,
-      pendingPackages: [{ requirementId: "requirement_1" }],
-      permissionModeMismatchWindows: ["window_a"],
-    }),
-  );
-  deepEqual(
-    busy.map((action) => action.reason),
-    ["workspace-maintenance", "requirement-claim", "permission-mode-mismatch"],
-  );
-  // 没给这一项（旧调用方）与空表都不产生条目。
-  equal(
-    deriveNextActions(nextInput()).some((action) => action.reason === "permission-mode-mismatch"),
-    false,
-  );
-});
-
 test("deriveNextActions：过期窗口先给汇总项，再按 windowId 逐窗口给路线——从未对话的会话重开（replace 是其中的登记一步），有过对话的 resume（W41）", () => {
   const actions = deriveNextActions(
     nextInput({
@@ -541,6 +512,37 @@ test("deriveNextActions：被打断的 Demand 事务各出一条 demand-recovery
   );
 });
 
+test("status 为一个 Demand 列的动作跟着路由的投影走（open-items H15）：一个目标搁置、另一个能动时列能动的那个前沿与它的工具", () => {
+  // status 的 `nextActionInput` 与 `demandView` 都把 `deriveNextProjection(route)` 的前沿、责任方与工具原样放进来。
+  const next = deriveNextProjection({
+    disposition: "work-available",
+    frontiers: [
+      { kind: "implementation-review-blocked", target: { targetTaskId: "target-task_a" } },
+      { kind: "implementation-delivery-planning", target: { targetTaskId: "target-task_b" } },
+    ],
+    blockers: [{ kind: "external-condition", targetTaskId: "target-task_a" }],
+    demandId: DEMAND_A,
+    observedEventStream: { streamRevision: 3 },
+  });
+  deepEqual(
+    deriveNextActions(
+      nextInput({
+        demands: [
+          {
+            demandId: DEMAND_A,
+            placement: "primary",
+            disposition: "work-available",
+            frontier: next.frontier,
+            owner: next.owner,
+            suggestedTool: next.suggestedTool,
+          },
+        ],
+      }),
+    ).map((action) => [action.owner, action.tool, action.reason, action.subject]),
+    [["controller", "wakeflow_prepare_delivery", "implementation-delivery-planning", DEMAND_A]],
+  );
+});
+
 test("deriveNextActions：持有孤儿认领的窗口各出一条认领恢复（按 windowId，R25），排在 Demand 恢复之后、未登记窗口之前；责任方与工具取自 next 表；没有孤儿时不出现", () => {
   const actions = deriveNextActions(
     nextInput({
@@ -590,22 +592,21 @@ test("deriveNextActions：持有孤儿认领的窗口各出一条认领恢复（
   );
 });
 
-test("status 自己的原因都是 next 表的行（S7）：四个逐窗口与空闲原因的责任方与工具取自表，输出与表一致；表里有这几行", () => {
+test("status 自己的原因都是 next 表的行（S7）：逐窗口与空闲原因的责任方与工具取自表，输出与表一致；表里有这几行，权限模式不是一个原因（使用者 2026-12-01）", () => {
   for (const [reason, owner, tool] of [
     [STALE_WINDOW_RESUME, "controller", null],
     [STALE_WINDOW_RELAUNCH, "controller", "wakeflow_register_window_binding"],
-    ["permission-mode-mismatch", "controller", null],
     [IDLE_REQUIREMENT_AUTHORING, "user", null],
   ] as const) {
     deepEqual(NEXT_FRONTIER_TABLE[reason], { owner, tool }, reason);
   }
+  equal(Object.hasOwn(NEXT_FRONTIER_TABLE, "permission-mode-mismatch"), false);
   const actions = deriveNextActions(
     nextInput({
       staleWindows: [
         { windowId: WINDOW_A, conversed: true },
         { windowId: WINDOW_B, conversed: false },
       ],
-      permissionModeMismatchWindows: [WINDOW_C],
     }),
   );
   const fromTable = (reason: keyof typeof NEXT_FRONTIER_TABLE, subject: string | null) => ({
@@ -619,7 +620,6 @@ test("status 自己的原因都是 next 表的行（S7）：四个逐窗口与�
       fromTable("window-artifact-stale", null),
       fromTable(STALE_WINDOW_RESUME, WINDOW_A),
       fromTable(STALE_WINDOW_RELAUNCH, WINDOW_B),
-      fromTable("permission-mode-mismatch", WINDOW_C),
     ],
   );
   deepEqual(

@@ -38,9 +38,10 @@ useDisposableDurability();
 /**
  * 级别 2（能力）：status 认出被 `/clear` 清空的绑定窗口（open-items Y22）。Claude Code tmux 工作区，hook 记录经内核
  * 写入：绑定会话 A 以 `endReason: "clear"` 结束、同一个宿主进程随后以 `startSource: "clear"` 开始会话 B，status 给出
- * `window-session-cleared`（工具是登记工具），这个窗口的过期路线与权限模式路线让位，摘要档也列出它；`replace` 登记 B
+ * `window-session-cleared`（工具是登记工具），这个窗口的过期路线让位，摘要档也列出它；`replace` 登记 B
  * 之后路线消失，而窗口仍按 A 所在进程的旧制品判为 stale（运行时身份沿清空链继承，否则它会悄悄变成 unverified）。
- * 窗口持有工作认领时路线不带工具；传输不支持（桌面会话还没观察过）或窗口属于对端宿主时没有路线。
+ * 窗口持有工作认领时路线不带工具；传输不支持（桌面会话还没观察过）或窗口属于对端宿主时没有路线。会话在另一种
+ * 权限模式里只在窗口的 `session` 里报出，不出动作（使用者 2026-12-01）。
  */
 
 const PROCESS = 4242;
@@ -224,7 +225,7 @@ function about(rows: readonly ActionRow[], windowId: string): readonly ActionRow
   return rows.filter((row) => row[3] === windowId);
 }
 
-test("清空的 Controller 窗口：路线带登记工具并替代过期与权限模式路线，摘要档列出它；replace 之后路线消失、窗口仍是 stale", {
+test("清空的 Controller 窗口：路线带登记工具并替代过期路线，摘要档列出它；replace 之后路线消失、窗口仍是 stale；另一种权限模式只在窗口的 session 里报出，不出动作", {
   timeout: 60_000,
 }, async (t) => {
   const current = await workspace(t);
@@ -232,11 +233,13 @@ test("清空的 Controller 窗口：路线带登记工具并替代过期与权�
   const { binding, intentDigest } = await registerStaleWindow(current, windowId, current.root);
 
   const before = await statusOf(current);
+  // 会话在另一种权限模式里：事实照报（mismatch），但这是使用者有意改的，status 不为它出动作（使用者 2026-12-01）。
   deepEqual(
     about(before.actions, windowId).map((row) => row[2]),
-    ["stale-window-resume", "permission-mode-mismatch"],
+    ["stale-window-resume"],
   );
   equal(before.windows.find((window) => window.windowId === windowId)?.runtime, "stale");
+  equal(before.windows.find((window) => window.windowId === windowId)?.permissionMode, "mismatch");
 
   await clearWindow(current, current.root);
   const cleared = await statusOf(current);
@@ -331,7 +334,7 @@ test("传输不支持、或窗口属于对端宿主时没有这条路线：过�
   const plain = await statusOf(current, unsupported);
   deepEqual(
     about(plain.actions, windowId).map((row) => row[2]),
-    ["stale-window-resume", "permission-mode-mismatch"],
+    ["stale-window-resume"],
   );
   // Codex 进程看这个工作区：Claude 的窗口是对端宿主的，它的助手不归这个进程。
   equal(

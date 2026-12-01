@@ -21,6 +21,7 @@ import {
   deriveOverallStatus,
   observeWorkspace,
   orphanWorkClaims,
+  releasableOrphanWorkClaims,
   type WorkspaceObservation,
 } from "../../../src/application/observation/workspace-observation.js";
 import { CLAUDE_CODE_DESKTOP_ASSET_FILE_NAME } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
@@ -55,9 +56,10 @@ import {
 useDisposableDurability();
 
 /**
+ * 级别 2（能力）：在维护工具建的工作区与投递夹具上做真实的一次观察（目录缺省是 1 级，这里跑了公共工具）。
  * 一次观察多域（gate-log §13.94 D1、D4）：每个域独立读取并隔离失败，读不出只让该域
  * unavailable 并带 issue；中止一律上抛；宿主运行时未物化的宿主绑定为空而不是失败；
- * 孤儿声明与 overall 的五档派生只看观察记录。
+ * 孤儿声明与 overall 的五档派生只看观察记录；status 的认领恢复只点 release-claim 也会放行的孤儿。
  */
 
 const OBSERVED_AT = parseUtcInstant("2026-09-18T08:00:00.000Z");
@@ -505,6 +507,74 @@ test("孤儿声明与 overall：持有者不是活动 Demand 或绑定不是当�
         [CONTROLLER_WINDOW_ID, DESIGN_WINDOW_ID],
       );
       equal(deriveOverallStatus(orphaned), "degraded");
+      // status 的认领恢复只点 release-claim 也会放行的孤儿（1.4.9 批 2 A）：这两份都会放行。
+      const windowsOf = (claims: readonly Readonly<{ readonly windowId: string }>[]) =>
+        claims.map((claim) => claim.windowId).sort();
+      deepEqual(windowsOf(releasableOrphanWorkClaims(orphaned, "codex")), [
+        CONTROLLER_WINDOW_ID,
+        DESIGN_WINDOW_ID,
+      ]);
+      // 经切片取得的那份认领（持有者是夹具的 Demand、绑定是当前代）在下面两种情形里被标成孤儿，端点却不放行，
+      // 动作不点；绑定不是当前代的那份与持有者不在活动根下的那份照样点。
+      const heldWindowId = held.claims.value?.claims[0]?.windowId;
+      if (heldWindowId === undefined) throw new Error("Expected the fixture claim.");
+      const allOrphans = [CONTROLLER_WINDOW_ID, DESIGN_WINDOW_ID, heldWindowId].sort();
+      // 持有者列在活动根里却读不出。
+      const unreadableHolder: Readonly<WorkspaceObservation> = {
+        ...orphaned,
+        demands: {
+          status: "observed",
+          issue: null,
+          value: (orphaned.demands.value ?? []).map((demand) => ({
+            ...demand,
+            status: "unavailable" as const,
+            issue: "demand-authority",
+            loaded: null,
+            reviewSnapshot: null,
+            route: null,
+          })),
+        },
+      };
+      deepEqual(windowsOf(orphanWorkClaims(unreadableHolder)), allOrphans);
+      deepEqual(windowsOf(releasableOrphanWorkClaims(unreadableHolder, "codex")), [
+        CONTROLLER_WINDOW_ID,
+        DESIGN_WINDOW_ID,
+      ]);
+      // 持有者的根还在而生命周期已到终态。
+      const terminalHolder: Readonly<WorkspaceObservation> = {
+        ...orphaned,
+        demands: {
+          status: "observed",
+          issue: null,
+          value: (orphaned.demands.value ?? []).map((demand) =>
+            demand.loaded === null
+              ? demand
+              : {
+                  ...demand,
+                  loaded: {
+                    ...demand.loaded,
+                    aggregate: {
+                      ...demand.loaded.aggregate,
+                      state: { ...demand.loaded.aggregate.state, lifecycle: "completed" as const },
+                    },
+                  },
+                },
+          ),
+        },
+      };
+      deepEqual(windowsOf(orphanWorkClaims(terminalHolder)), allOrphans);
+      deepEqual(windowsOf(releasableOrphanWorkClaims(terminalHolder, "codex")), [
+        CONTROLLER_WINDOW_ID,
+        DESIGN_WINDOW_ID,
+      ]);
+      // 活动 Demand 集合读不出：一份也不点。
+      equal(
+        releasableOrphanWorkClaims(
+          { ...orphaned, demands: { status: "unavailable", issue: "demands:x", value: null } },
+          "codex",
+        ).length,
+        0,
+      );
       // projection 作用域不核对绑定代际，只核对活动 Demand。
       deepEqual(
         orphanWorkClaims(await observe(workspace, "projection")).map((claim) => claim.windowId),

@@ -52,7 +52,11 @@ import {
   renderRequirementBoardIndex,
 } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
-import { inspectWorkClaim, type WorkClaim } from "../../governance/delivery/work-claims.js";
+import {
+  inspectWorkClaim,
+  isReleasableOrphanWorkClaim,
+  type WorkClaim,
+} from "../../governance/delivery/work-claims.js";
 import {
   scanWakeflowLegacyResidue,
   type WakeflowLegacyResidueScan,
@@ -1283,6 +1287,35 @@ export function orphanWorkClaims(
       (claim) =>
         !activeDemandIds.has(claim.holder.demandId) ||
         (bindingsObserved && !bindingIds.has(claim.bindingId)),
+    ),
+  );
+}
+
+/**
+ * status 为哪些认领点出 `work-claim-recovery`：既是孤儿（`orphanWorkClaims`，`claims[].orphan` 与 work-claims 门报的
+ * 那个更宽的事实），release-claim 也会放行（`isReleasableOrphanWorkClaim`，端点用的同一个判断）。动作因此比标记窄：
+ * 活动根里列着却读不出的 Demand、根还在而生命周期已到终态的 Demand，标记照报，端点却会以 `claim-active` 拒绝——
+ * 指向一个会被拒的调用不如不指。活动 Demand 集合读不出时一份也不点。`hostId` 是服务这次调用的宿主：release-claim
+ * 也由它来做，绑定只比它的登记表；那张表读不出时绑定一侧不比。
+ */
+export function releasableOrphanWorkClaims(
+  observation: Readonly<WorkspaceObservation>,
+  hostId: WakeflowHostId,
+): readonly Readonly<WorkClaim>[] {
+  if (observation.demands.status !== "observed") return Object.freeze([]);
+  const listed = new Set<string>((observation.demands.value ?? []).map((d) => d.demandId));
+  const host = observation.bindings.find((entry) => entry.hostId === hostId);
+  const current =
+    host === undefined || host.status !== "observed"
+      ? null
+      : new Map<string, string>(host.bindings.map((b) => [b.windowId, b.bindingId]));
+  return Object.freeze(
+    orphanWorkClaims(observation).filter((claim) =>
+      isReleasableOrphanWorkClaim(claim, {
+        hostId,
+        currentBindingId: current === null ? undefined : (current.get(claim.windowId) ?? null),
+        holderListed: listed.has(claim.holder.demandId),
+      }),
     ),
   );
 }

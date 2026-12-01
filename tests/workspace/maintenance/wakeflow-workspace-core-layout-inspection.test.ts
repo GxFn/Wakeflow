@@ -24,6 +24,11 @@ import { useDisposableDurability } from "../../support/disposable-durability.js"
 
 useDisposableDurability();
 
+/**
+ * 级别 1（组件）：Workspace 核心私有布局的只读检查在一次性根上的分类与摘要——absent、引导前缀、idle、busy、
+ * 残留与冲突；事故目录的内容不进摘要（open-items Y23）。
+ */
+
 async function fixture(t: TestContext) {
   const absolutePath = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "wakeflow-core-layout-inspection-")),
@@ -121,6 +126,41 @@ test("core layout separates installed resources from fresh-compatible prefix", a
   const partialInspection = await inspectWakeflowWorkspaceCoreLayout(partial.root);
   equal(partialInspection.active.status, "incomplete");
   deepEqual([...partialInspection.issueCodes], []);
+});
+
+test("事故目录的内容不进检查摘要（open-items Y23）：里面多一条记录摘要不变；它的权限、它在不在与 runtime 里别的条目照旧进摘要", async (t) => {
+  const current = await fixture(t);
+  materializeProtocol(current.absolutePath, 4);
+  const incidents = path.join(protocolPaths(current.absolutePath).runtime, "incidents");
+  mkdirSync(incidents, { mode: 0o700 });
+  writeFileSync(path.join(incidents, "20261201T000000000Z-a.json"), "{}\n", { mode: 0o600 });
+  const before = await inspectWakeflowWorkspaceCoreLayout(current.root);
+  equal(before.local.status, "idle");
+  writeFileSync(path.join(incidents, "20261201T000001000Z-b.json"), "{}\n", { mode: 0o600 });
+  const afterRecord = await inspectWakeflowWorkspaceCoreLayout(current.root);
+  equal(afterRecord.inspectionDigest, before.inspectionDigest);
+  equal(afterRecord.local.protocolDigest, before.local.protocolDigest);
+  chmodSync(incidents, 0o755);
+  const afterMode = await inspectWakeflowWorkspaceCoreLayout(current.root);
+  equal(afterMode.inspectionDigest === before.inspectionDigest, false, "mode stays covered");
+  chmodSync(incidents, 0o700);
+  writeFileSync(path.join(protocolPaths(current.absolutePath).runtime, "stray.json"), "{}\n", {
+    mode: 0o600,
+  });
+  const afterStray = await inspectWakeflowWorkspaceCoreLayout(current.root);
+  equal(
+    afterStray.inspectionDigest === before.inspectionDigest,
+    false,
+    "other entries stay covered",
+  );
+
+  // 事故目录在不在本身仍进摘要：第一条记录建出它时摘要会变。
+  const bare = await fixture(t);
+  materializeProtocol(bare.absolutePath, 4);
+  const withoutIncidents = await inspectWakeflowWorkspaceCoreLayout(bare.root);
+  mkdirSync(path.join(protocolPaths(bare.absolutePath).runtime, "incidents"), { mode: 0o700 });
+  const withIncidents = await inspectWakeflowWorkspaceCoreLayout(bare.root);
+  equal(withIncidents.inspectionDigest === withoutIncidents.inspectionDigest, false);
 });
 
 test("core layout distinguishes busy, recovery residue and conflicts", async (t) => {

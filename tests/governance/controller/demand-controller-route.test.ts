@@ -7,7 +7,9 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   buildDemandControllerRoute,
+  type DemandControllerImplementationTargetReference,
   type DemandControllerRoute,
+  type DemandControllerRouteFrontier,
   deriveDemandRouteNext,
 } from "../../../src/governance/controller/demand-controller-route.js";
 import {
@@ -309,6 +311,79 @@ test("Controller Route把blocked评审暴露为外部条件阻塞，把escalate�
     equal(route.blockers[0]?.kind, "awaiting-decision");
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(escalating);
+  }
+});
+
+test("真实的搁置阻塞项点名它的目标：一个目标搁置、另一个还能动（work-available）时 next 跳过搁置的那个，不论它排在前还是后（open-items H15）", async () => {
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture();
+  try {
+    await decideFixtureImplementation(
+      fixture,
+      {
+        ...implementationReviewJudgmentWire("blocked"),
+        idempotencyKey: "fixture-decision-blocked-sibling",
+      },
+      {
+        clock: () => parseUtcInstant("2026-08-29T12:16:00.000Z"),
+        uuidFactory: () => "38383838-3838-4838-8838-383838383838",
+      },
+    );
+    const blockedRoute = await readControllerRoute(fixture.workspaceRoot, fixture.demandId);
+    const blockedFrontier = blockedRoute.frontiers[0];
+    if (blockedFrontier?.scope !== "target" || blockedFrontier.target.workType !== "implementation")
+      throw new Error("Expected the blocked implementation frontier.");
+    equal(
+      blockedRoute.blockers[0]?.kind === "external-condition"
+        ? blockedRoute.blockers[0].targetTaskId
+        : null,
+      fixture.targetTaskId,
+    );
+    // 同一个 Demand 里另一个仓库的目标还在规划投递（这个夹具只有一个仓库，那个前沿按路由的形状补上）；路由
+    // 按目标标识排序，所以分别放在前与后。
+    const blockedTarget: Readonly<DemandControllerImplementationTargetReference> =
+      blockedFrontier.target;
+    const sibling = (targetTaskId: string): Readonly<DemandControllerRouteFrontier> =>
+      Object.freeze({
+        scope: "target" as const,
+        kind: "implementation-delivery-planning" as const,
+        owner: "target-delivery-preparation" as const,
+        target: Object.freeze({
+          ...blockedTarget,
+          targetTaskId: parseWakeflowDurableIdOfKind(targetTaskId, "target-task"),
+          phase: "planned" as const,
+        }),
+      });
+    const sortKey = (frontier: Readonly<DemandControllerRouteFrontier>) =>
+      frontier.scope === "target" ? frontier.target.targetTaskId : "";
+    for (const siblingId of [
+      "target-task_00000000-0000-4000-8000-000000000000",
+      "target-task_ffffffff-ffff-4fff-bfff-ffffffffffff",
+    ]) {
+      const frontiers = [blockedFrontier, sibling(siblingId)].sort((left, right) =>
+        sortKey(left) < sortKey(right) ? -1 : 1,
+      );
+      const route: Readonly<DemandControllerRoute> = {
+        ...blockedRoute,
+        disposition: "work-available",
+        frontiers,
+      };
+      deepEqual(deriveNextProjection(route), {
+        frontier: "implementation-delivery-planning",
+        owner: "controller",
+        suggestedTool: "wakeflow_prepare_delivery",
+        blockers: ["external-condition"],
+        subject: {
+          demandId: fixture.demandId,
+          streamRevision: blockedRoute.observedEventStream.streamRevision,
+          targetTaskId: siblingId,
+        },
+      });
+    }
+    // 只有搁置的那一个（路由是 blocked）：与此前相同，前沿是它，不建议工具。
+    equal(deriveNextProjection(blockedRoute).frontier, "implementation-review-blocked");
+    equal(deriveNextProjection(blockedRoute).suggestedTool, null);
+  } finally {
+    await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
   }
 });
 

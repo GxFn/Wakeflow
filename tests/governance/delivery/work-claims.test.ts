@@ -10,6 +10,7 @@ import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
   createWorkClaim,
   inspectWorkClaim,
+  isReleasableOrphanWorkClaim,
   MAXIMUM_WORK_CLAIM_GENERATION,
   releaseWorkClaimIfHeld,
   takeWorkClaim,
@@ -19,6 +20,11 @@ import { createWakeflowWindowHostBindingId } from "../../../src/contracts/identi
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();
+
+/**
+ * 级别 1（组件）：工作认领在一次性根上的取得与条件释放、代际上限，以及 release-claim 认作孤儿的那个纯判断
+ * （使用者裁决 2026-12-01 第 4 条）。
+ */
 
 async function fixture(t: TestContext): Promise<RootedDirectory> {
   const absolutePath = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-claims-")));
@@ -80,6 +86,35 @@ test("条件释放：声明已被别处释放并换成新声明后，旧围栏�
   equal((await takeWorkClaim(root, successor)).disposition, "created");
   equal((await releaseWorkClaimIfHeld(root, windowId, held)).disposition, "foreign");
   equal((await inspectWorkClaim(root, windowId)).claim?.claimDigest, successor.claimDigest);
+});
+
+test("release-claim 认作孤儿的判断（端点与 status 共用）：本宿主的认领而当前绑定不是它那一代、或没有绑定，或持有者在活动根下没有条目；读不出的一侧不算", () => {
+  const claim = claimFor(createWakeflowDurableId("window"), 1);
+  const facts = (
+    overrides: Partial<Parameters<typeof isReleasableOrphanWorkClaim>[1]> = {},
+  ): Parameters<typeof isReleasableOrphanWorkClaim>[1] => ({
+    hostId: "codex",
+    currentBindingId: claim.bindingId,
+    holderListed: true,
+    ...overrides,
+  });
+  equal(isReleasableOrphanWorkClaim(claim, facts()), false, "current binding, listed holder");
+  equal(isReleasableOrphanWorkClaim(claim, facts({ holderListed: false })), true);
+  equal(isReleasableOrphanWorkClaim(claim, facts({ holderListed: null })), false);
+  equal(isReleasableOrphanWorkClaim(claim, facts({ currentBindingId: null })), true);
+  equal(
+    isReleasableOrphanWorkClaim(
+      claim,
+      facts({ currentBindingId: createWakeflowWindowHostBindingId() }),
+    ),
+    true,
+  );
+  equal(isReleasableOrphanWorkClaim(claim, facts({ currentBindingId: undefined })), false);
+  // 别的宿主记下的认领：它的绑定不在这一侧的登记表里，不比。
+  equal(
+    isReleasableOrphanWorkClaim(claim, facts({ hostId: "claude-code", currentBindingId: null })),
+    false,
+  );
 });
 
 test("声明代际上限是内核常量，投递 rearm 上限由它派生", async () => {

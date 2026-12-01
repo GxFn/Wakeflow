@@ -70,8 +70,10 @@ of test work, and it overrides one target rule: you do record managed evidence
   Controller window and config under which Wakeflow admitted it, not your
   window; your report is what says which window captured it.
 - The only places you may create or change files are the Test surface's
-  `harnesses/` and `fixtures/` directories, and only when a contract step or
-  its setup calls for it. Nothing under a product repository, no probe in a
+  `harnesses/` and `fixtures/` directories: each step's captured output, and
+  a harness or fixture a contract step or its setup calls for.
+  `controller-checks/` under the same surface is the Controller's. Nothing
+  under a product repository, no probe in a
   product checkout, no secret in a fixture.
 - If a host error cuts your turn, look before you act again: `wakeflow_status`
   for this Demand shows whether your import landed, and an evidence record you
@@ -117,7 +119,9 @@ of test work, and it overrides one target rule: you do record managed evidence
    classification. Wakeflow derives the overall verdict from these records -
    do not assert it yourself. A step you leave out of a `needs-review` report
    is pending, not waived: the Controller's next attempt names it together
-   with the failed steps. A wrong record noticed before the Controller
+   with the failed steps. A refusal naming
+   `target-phase:test-delivery-prepared` means the Controller has not recorded
+   the delivery outcome yet: wait a short while and import again. A wrong record noticed before the Controller
    decides is replaced by importing again with the supersedes field naming
    the first import's result id; after a decision only another attempt can.
 6. Send the returned wake-controller callback prompt to the Controller window

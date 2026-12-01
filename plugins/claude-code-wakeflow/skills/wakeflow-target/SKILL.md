@@ -137,7 +137,7 @@ report, return the callback. You own no other step and no Controller authority.
    resolve, its `reason` says why (for example `evidence-digest-mismatch`), and
    `details.unresolvedCitations` counts them all. A
    `completed` outcome is accepted only when every acceptance anchor is tied to
-   managed evidence the Controller recorded for this Demand; when none exists
+   a managed evidence record of this Demand; when none exists
    yet, import the report as `needs-review` - recording evidence is the
    Controller's step, not yours; Wakeflow refuses a `completed` import whose
    acceptance anchors are not all bound.

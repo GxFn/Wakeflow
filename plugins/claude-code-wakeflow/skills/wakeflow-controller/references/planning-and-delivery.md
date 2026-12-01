@@ -139,6 +139,9 @@ when their answers are what the rest of the work waits for: every open
 question in one message, each with its options and your recommendation.
 While an escalation waits, planning, delivery and completion are refused for
 the whole Demand: keep it for the question that does stop everything.
+(Parked here means a `blocked` result. A requirement package parked on the
+board with a trigger is Design's, and another thing.) While a parked result
+waits and another target can move, `next` names the one that can move.
 
 A parked decision records what it waits for in `waitingOn`, which only
 `blocked` carries:

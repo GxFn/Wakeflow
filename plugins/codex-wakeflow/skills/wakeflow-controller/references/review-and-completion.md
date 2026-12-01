@@ -67,6 +67,14 @@ reason is in the unit: the target's completion evidence has not arrived yet, or
 the Demand is waiting on a decision. Fix the cause; do not look for another
 tool.
 
+## Whose check counts
+
+| Demand | What completion counts | Your part | The other party's word |
+| --- | --- | --- | --- |
+| controller-only, quick | your accept, every anchor bound to managed evidence | the diff, and the checks the next section leaves to you | the target's per-anchor status is an input you weigh: accept does not read it, and the closing report shows where you went against it |
+| real-environment | the accepted steps of the current test contract, criterion by criterion | accepting each implementation target first; what the repositories do together belongs in the contract's steps, a run of your own only for what no step covers | the test window's verdicts bind you: a passing step cannot be sent back and a failing one cannot be accepted - disagree with `escalate` |
+| research | that a `document` record exists | the answer itself: nobody else checks that the document answers the question | none |
+
 ## Relying on a report's baseline and after runs
 
 A target that followed its skill reports two runs of the same commands - one

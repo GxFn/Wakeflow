@@ -570,6 +570,9 @@
   - 说明：测试窗口自己调用 record_evidence 登记了四条 test-output 证据，归档后的 manifest 里 recordedBy 是 Controller 窗口。证据归属不跟随实际登记的窗口，审阅时无从分辨谁采集了什么。
   - 证据：§13.133 现场，测试窗口与 Controller 各自发现。
   - 建议：按调用方窗口（或其 work claim / 绑定）写 recordedBy，并加回归；若归属是有意按 Demand 的 Controller 计，就在技能与 Schema 描述里写明。
+- **F11** [低 / 观察，2026-12-01，1.4.8 收尾的交接清单] 开发依赖里出现一条新通告：`cross-spawn` 7.0.0 至 7.0.6，Windows 上派生批处理文件时的命令注入（GHSA-ghv9-86vm-4v8m，标为 critical）
+  - 事实：它只在开发依赖里（交接清单按 review 列出、不拦交接），不随制品发出；通告说的情形只在 Windows 上，而 Wakeflow 只支持 macOS。`npm audit fix` 有修法，会动锁文件。
+  - 状态：未处理。不在 1.4.8 的范围里；放进下一次依赖更新，那一批照 1.4.6 的做法（锁文件、第 1 档、随版本的那一次整门）。
 
 ## G. 可诊断性：失败发生后，用户、Controller 和维护者都拿不到原因
 

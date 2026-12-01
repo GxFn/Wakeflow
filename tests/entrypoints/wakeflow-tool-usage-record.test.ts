@@ -3,7 +3,8 @@
  *
  * 钉住这一行的隐私边界与形状：请求的每个成员都塞进路径、会话 id、令牌与一段话，行里一个都没有；表外的
  * 取值被丢掉；Demand id 只在它是带类型的 Demand id 时出现；结果的 `status` 与错误的 `code`、`reason` 只在
- * 封闭词汇之内才写；按每个工具最长的取值拼出来的一行也不超过 512 字节。写盘在另一份测试里
+ * 封闭词汇之内才写；1.4.8 多记的三个成员（`waitingOn.party`、`continuation.kind`、`package.demandType`）只带
+ * 记号；按每个工具最长的取值拼出来的一行也不超过 512 字节。写盘在另一份测试里
  * （`wakeflow-tool-usage-recorder.test.ts`）。
  */
 import { deepEqual, equal, ok } from "node:assert/strict";
@@ -224,6 +225,48 @@ test("搁置的评审决定只记在等谁：两个决定工具都记 waitingOn.
     );
     equal(fields(line({ tool, request: { decision: "blocked" } })).op, "decision=blocked", tool);
   }
+});
+
+test("续接只记种类、发布只记需求类型：摘要与需求包的其余部分不进行（1.4.8）", () => {
+  const continued = line({
+    tool: "wakeflow_continue_demand",
+    request: {
+      mode: "apply",
+      action: "continue",
+      continuation: { kind: "verified-bug", summary: POISON[3], requirementId: POISON[1] },
+    },
+  });
+  equal(fields(continued).op, "mode=apply,action=continue,continuation.kind=verified-bug");
+  for (const poison of POISON) equal(continued.includes(poison), false, poison);
+  const published = line({
+    tool: "wakeflow_publish_requirement",
+    request: {
+      mode: "apply",
+      action: "publish",
+      package: { demandType: "bug", title: POISON[3], requirementPath: POISON[0], priority: "P1" },
+    },
+  });
+  equal(fields(published).op, "mode=apply,action=publish,package.demandType=bug");
+  for (const poison of POISON) equal(published.includes(poison), false, poison);
+  // 表外的取值丢掉；回答升级的 record-decision 没有续接，行里照旧只有路径。
+  equal(
+    fields(
+      line({
+        tool: "wakeflow_continue_demand",
+        request: { mode: "apply", action: "continue", continuation: { kind: "hotfix" } },
+      }),
+    ).op,
+    "mode=apply,action=continue",
+  );
+  equal(
+    fields(
+      line({
+        tool: "wakeflow_continue_demand",
+        request: { mode: "preview", action: "record-decision", decision: { text: POISON[3] } },
+      }),
+    ).op,
+    "mode=preview,action=record-decision",
+  );
 });
 
 test("Demand id 只在它是带类型的 Demand id 时出现：先看请求，再看结果", () => {

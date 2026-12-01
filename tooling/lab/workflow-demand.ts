@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { sha256 } from "../verification/files.js";
 import {
   applyDirect,
@@ -7,11 +8,22 @@ import {
   previewApply,
   readLabConfig,
   recordAt,
+  scenarioTestingMode,
   textAt,
   type WorkflowContext,
 } from "./workflow-context.js";
 
-export async function publishLabDemand(context: WorkflowContext) {
+/**
+ * The parts of the requirement a scenario writes itself: its acceptance criteria in order (they become
+ * `ac-1`, `ac-2`, ...) and any further sections, as Markdown. Without it every product gets one
+ * arithmetic criterion and nothing more.
+ */
+export interface LabRequirementContent {
+  readonly criteria: readonly string[];
+  readonly sections: string;
+}
+
+export async function publishLabDemand(context: WorkflowContext, content?: LabRequirementContent) {
   const config = readLabConfig(context.root);
   const design = config.topology.supportSurfaces.find((surface) => surface.capability === "design");
   const origin = config.topology.windows.find(
@@ -19,13 +31,19 @@ export async function publishLabDemand(context: WorkflowContext) {
   );
   assertLab(design && origin, "lab-design-missing");
   const products = context.windows.filter((window) => window.role === "product");
-  const mode = context.scenario === "single-product" ? "controller-only" : "real-environment";
+  const mode = scenarioTestingMode(context.scenario);
   const drafts = path.resolve(context.root, design.path, "drafts");
   mkdirSync(drafts, { recursive: true });
   const confirmedAt = new Date().toISOString();
+  const criteria =
+    content?.criteria.map((text) => `- ${text}`) ??
+    products.map(
+      (product, index) =>
+        `- AC-${index + 1} ${product.repositoryName} 的 summarize 返回固定样本的正确计数和总和。`,
+    );
   writeFileSync(
     path.join(drafts, "lab-requirement.md"),
-    `# Disposable arithmetic fixture\n\n## 目标\n\n验证固定合成产品的求和函数与 Wakeflow 公共业务链。\n\n## 完成定义\n\n每个产品返回正确计数与总和，证据经独立复算后归档。\n\n## 非目标\n\n不运行真实宿主、不操作真实产品、不提供通用自动验收。\n\n## 验收标准\n\n${products.map((product, index) => `- AC-${index + 1} ${product.repositoryName} 的 summarize 返回固定样本的正确计数和总和。`).join("\n")}\n\n## 用户确认\n\n本次调用仅授权内置可丢弃合成测试；确认时间 ${confirmedAt}。\n`,
+    `# Disposable arithmetic fixture\n\n## 目标\n\n验证固定合成产品的求和函数与 Wakeflow 公共业务链。\n\n## 完成定义\n\n每个产品返回正确计数与总和，证据经独立复算后归档。\n\n## 非目标\n\n不运行真实宿主、不操作真实产品、不提供通用自动验收。\n\n## 验收标准\n\n${criteria.join("\n")}\n\n${content?.sections ?? ""}## 用户确认\n\n本次调用仅授权内置可丢弃合成测试；确认时间 ${confirmedAt}。\n`,
     { flag: "wx", mode: 0o600 },
   );
   writeFileSync(
@@ -128,11 +146,61 @@ export async function completeLabDemand(context: WorkflowContext) {
     sha256(readFileSync(manifest)) === manifestDigest,
     "lab-archive-recovery-changed-manifest",
   );
+  // 1.4.8: what in the record needs the user's attention is read from the sealed archive, so the
+  // recover answers it word for word as the apply did.
+  const attention = recordAt(completed, "attention");
+  assertLab(
+    isDeepStrictEqual(recordAt(recovered, "attention"), attention),
+    "lab-archive-recovery-attention-mismatch",
+  );
   context.acts.push("demand-completed-and-archived", "archive-recovery-idempotent");
+  const page = textAt(attention, "page");
+  assertLab(
+    !page.split("/").includes("..") && !path.isAbsolute(page),
+    "lab-archive-page-outside-ledger",
+  );
+  assertLab(existsSync(path.join(context.labRoot, "ledger", page)), "lab-archive-page-missing");
+  context.acts.push("archive-page-rendered");
   return {
     demandId: context.demandId,
     requirementId: context.requirementId,
     archiveRef,
     manifestDigest,
+    attention,
+    page,
   };
+}
+
+export type LabArchive = Awaited<ReturnType<typeof completeLabDemand>>;
+
+/** The rendered archive page (Markdown), split into lines. */
+export function readLabArchivePage(context: WorkflowContext, archive: LabArchive): string[] {
+  return readFileSync(path.join(context.labRoot, "ledger", archive.page), "utf8").split("\n");
+}
+
+/** The lines of one `## heading` section of a page, without the heading. */
+export function pageSection(lines: readonly string[], heading: string): string[] {
+  const start = lines.indexOf(`## ${heading}`);
+  assertLab(start >= 0, "lab-archive-page-section-missing");
+  const end = lines.findIndex((line, index) => index > start && line.startsWith("## "));
+  return lines.slice(start + 1, end < 0 ? lines.length : end);
+}
+
+/** A completed Demand whose record holds no contradiction: the result and the page both say so. */
+export function assertArchiveNeedsNoAttention(context: WorkflowContext, archive: LabArchive) {
+  const { attention } = archive;
+  assertLab(
+    attention.state === "none" &&
+      Array.isArray(attention.lines) &&
+      attention.lines.length === 0 &&
+      attention.omitted === 0,
+    "lab-archive-attention-mismatch",
+  );
+  const section = pageSection(readLabArchivePage(context, archive), "What you need to look at");
+  assertLab(
+    section.includes("Nothing in the record needs your attention.") &&
+      !section.some((line) => line.startsWith("- ")),
+    "lab-archive-page-attention-mismatch",
+  );
+  context.acts.push("archive-needs-no-attention");
 }

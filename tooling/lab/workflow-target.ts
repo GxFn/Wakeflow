@@ -85,6 +85,15 @@ export function recheckProduct(context: WorkflowContext, evidence: ProductEviden
   );
 }
 
+/** The product window's work: write the fixed module, run its sample and record the output as evidence. */
+export async function writeLabProduct(
+  context: WorkflowContext,
+  product: LabWindow,
+): Promise<ProductEvidence> {
+  writeFileSync(path.join(product.cwd, "summarize.mjs"), MODULE, { flag: "wx", mode: 0o600 });
+  return recordProductEvidence(context, product);
+}
+
 async function recordProductEvidence(
   context: WorkflowContext,
   product: LabWindow,
@@ -161,6 +170,19 @@ export async function deliverLabTarget(
   return { deliveryId, claimDigest };
 }
 
+/** The target's current review unit, as the Controller inspects it before each decision. */
+export async function inspectLabReview(
+  context: WorkflowContext,
+  targetId: string,
+): Promise<Record<string, unknown>> {
+  const inspection = await context.call("wakeflow_inspect_target_result_review", {
+    root: context.root,
+    demandId: context.demandId,
+    targetTaskId: targetId,
+  });
+  return recordAt(inspection, "reviewUnit");
+}
+
 export async function importLabResult(
   context: WorkflowContext,
   host: SyntheticHost,
@@ -191,12 +213,7 @@ export async function importLabResult(
     "UserPromptSubmit",
     textAt(imported, "callback", "permit", "prompt"),
   );
-  const inspection = await context.call("wakeflow_inspect_target_result_review", {
-    root: context.root,
-    demandId: context.demandId,
-    targetTaskId: targetId,
-  });
-  const unit = recordAt(inspection, "reviewUnit");
+  const unit = await inspectLabReview(context, targetId);
   assertLab(
     recordAt(unit, "targetCompletion").status === "confirmed" &&
       recordAt(unit, "callback").status === "landed",
@@ -276,8 +293,7 @@ export async function implementLabProduct(
   assertLab(planned.status === "committed", "lab-task-not-planned");
   const targetId = textAt(planned, "targetTask", "targetTaskId");
   const permit = await deliverLabTarget(context, host, targetId, product);
-  writeFileSync(path.join(product.cwd, "summarize.mjs"), MODULE, { flag: "wx", mode: 0o600 });
-  const evidence = await recordProductEvidence(context, product);
+  const evidence = await writeLabProduct(context, product);
   const locator = { ref: evidence.ref, digest: evidence.digest };
   const inspection = await importLabResult(context, host, targetId, product, permit, {
     workType: "implementation",
@@ -323,6 +339,10 @@ export async function implementLabProduct(
     decided.status === "committed" && recordAt(decided, "target").phase === "accepted",
     "lab-implementation-not-accepted",
   );
+  // 1.4.8: the accept says what it left in the record. A passed anchor bound to its own evidence
+  // leaves nothing for the user to look at.
+  const left = recordAt(decided, "acceptance", "attention").lines;
+  assertLab(Array.isArray(left) && left.length === 0, "lab-implementation-acceptance-mismatch");
   context.acts.push(`implementation-${product.repositoryName}-accepted`);
   return evidence;
 }

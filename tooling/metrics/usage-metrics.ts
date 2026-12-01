@@ -40,6 +40,7 @@ export const USAGE_OPERATION_UNIVERSE: Readonly<Record<string, UsageOperationMem
   wakeflow_publish_requirement: [
     ["mode", MODES],
     ["action", ["publish", "activate", "withdraw"]],
+    ["package.demandType", ["requirement", "bug", "supplement", "research"]],
   ],
   wakeflow_inspect_board: [["view", ["list", "package"]]],
   wakeflow_create_demand: [["mode", MODES]],
@@ -49,6 +50,7 @@ export const USAGE_OPERATION_UNIVERSE: Readonly<Record<string, UsageOperationMem
   wakeflow_continue_demand: [
     ["mode", MODES],
     ["action", ["continue", "record-decision"]],
+    ["continuation.kind", ["optimization", "requirement-supplement", "verified-bug"]],
   ],
   wakeflow_record_evidence: [
     ["mode", MODES],
@@ -195,6 +197,36 @@ export interface UsageStops {
   readonly longestSeconds: number | null;
 }
 
+/**
+ * 搁置着等使用者回答的问题：新写下的成功评审决定里 `decision=blocked,waitingOn.party=user` 的个数（1.4.8 起
+ * 记下）。范围里没有一行出自 1.4.8 起的写入方时 `count` 为 null（"not recorded before 1.4.8"），不印零。
+ */
+export interface UsageParkedQuestions {
+  readonly count: number | null;
+  /** 写于 1.4.8 之前的 blocked 决定：没有记下在等谁，`count` 因此只是下限。 */
+  readonly unclassified: number;
+}
+
+/**
+ * 质量护栏：归档之后查实的缺陷，即以 `verified-bug` 重开的 Demand 加类型为 `bug` 的新需求（两者都是 1.4.8 起
+ * 才记下的请求成员）。时间窗里没有一行出自 1.4.8 起的写入方时三个数都是 null，不印零；有些应用写于这之前、
+ * 没带这个成员时，数到的只是下限，`…NotRecorded` 给出那些行有几条。
+ */
+export interface UsageQuality {
+  /** 时间窗里终态是完成的归档数（同第 1 行）。 */
+  readonly completedDemands: number;
+  /** 新写下的成功应用的续接（`continue_demand mode=apply,action=continue`）。 */
+  readonly continuations: Readonly<{
+    applied: number;
+    verifiedBug: number | null;
+    kindNotRecorded: number;
+  }>;
+  /** 新写下的成功应用的发布（`publish_requirement mode=apply,action=publish`）。 */
+  readonly publications: Readonly<{ applied: number; bug: number | null; typeNotRecorded: number }>;
+  /** `verifiedBug + bug`；任一为 null 时为 null。 */
+  readonly defectsAfterAcceptance: number | null;
+}
+
 /** 需求阶段的一段：一串 design 角色的调用，以一次成功的发布 apply 结束。 */
 export interface UsageRequirementRun {
   /** 这一串里第一次调用返回到发布 apply 返回的秒数。 */
@@ -219,15 +251,21 @@ export interface UsageDemandRow {
   /** 同一批空档按种类合计。 */
   readonly gapsByKind: Readonly<Record<UsageGapKind, Readonly<UsageGapTotal>>>;
   readonly stops: Readonly<UsageStops>;
+  /** 其中搁置着等使用者回答的问题（1.4.8 起记下）。 */
+  readonly questionsParkedForUser: Readonly<UsageParkedQuestions>;
   /** 以 `blocked` 搁下的结果：新写下的成功评审决定里 `decision=blocked` 的个数。不是停下，没有时长。 */
   readonly parkedAsBlocked: number;
 }
 
-/** 一个 Demand 的四个数：停下等用户、首个结果即接受、评审时长的中位数、发布到归档。 */
+/**
+ * 一个 Demand 的四个数：停下等用户、首个结果即接受、评审时长的中位数、发布到归档。停下旁边给出搁置着等使用者
+ * 回答的问题，最后是时间窗的质量护栏（不属于这一个 Demand：发布的需求不带 Demand id）。
+ */
 export interface UsageScoreboard {
   readonly demand: number;
   readonly state: UsageDemandRow["state"];
   readonly stops: Readonly<UsageStops>;
+  readonly questionsParkedForUser: Readonly<UsageParkedQuestions>;
   /** 后三个数来自这个 Demand 的归档；还没有归档（开着，或 Ledger 里没有）为 null。 */
   readonly archive: Readonly<{
     firstPassAccepted: number;
@@ -235,6 +273,7 @@ export interface UsageScoreboard {
     reviewSecondsMedian: number | null;
     leadSeconds: number | null;
   }> | null;
+  readonly quality: Readonly<UsageQuality>;
 }
 
 export interface UsageTimelineEntry {
@@ -315,6 +354,8 @@ export interface UsageReport {
     byKind: Readonly<Record<UsageGapKind, Readonly<UsageGapTotal>>>;
     /** 各 Demand 的停下合在一起；`demands` 是有过停下的 Demand 数。 */
     stops: Readonly<UsageStops & { demands: number }>;
+    /** 时间窗里搁置着等使用者回答的问题：停下数的是升级，这里数的是搁置。 */
+    questionsParkedForUser: Readonly<UsageParkedQuestions>;
     /** 各 Demand 以 `blocked` 搁下的结果数之和。 */
     parkedAsBlocked: number;
   }>;
@@ -354,6 +395,8 @@ export interface UsageReport {
     previewsMedian: number | null;
     runs: readonly Readonly<UsageRequirementRun>[];
   }>;
+  /** 质量护栏：归档之后查实的缺陷（第 14 行）。 */
+  readonly quality: Readonly<UsageQuality>;
   readonly perDemand: readonly Readonly<UsageDemandRow>[];
   readonly timeline: Readonly<UsageTimeline> | null;
   readonly scoreboard: Readonly<UsageScoreboard> | null;
@@ -646,6 +689,79 @@ function provesNoPendingEscalation(call: UsageCall): boolean {
   }
 }
 
+/** 1.4.8 起操作表多记的三个成员。 */
+const MEMBERS_SINCE_1_4_8 = ["waitingOn.party", "continuation.kind", "package.demandType"] as const;
+const VERSION_TRIPLE = /^(\d+)\.(\d+)\.(\d+)/u;
+
+/** 一行里这个成员的取值；没有为 null。 */
+function pairValue(call: UsageCall, key: string): string | null {
+  const pair = operationPairs(call).find((entry) => entry.startsWith(`${key}=`));
+  return pair === undefined ? null : pair.slice(key.length + 1);
+}
+
+/**
+ * 这一行出自记这三个成员的写入方：它带着其中一个，或者写它的制品版本是 1.4.8 或更晚。更早的行没有它们，
+ * 读的一方不从"没有"推断任何取值。
+ */
+function writtenSince148(call: UsageCall): boolean {
+  if (MEMBERS_SINCE_1_4_8.some((key) => pairValue(call, key) !== null)) return true;
+  const match = call.version === null ? null : VERSION_TRIPLE.exec(call.version);
+  if (match === null) return false;
+  const [major = 0, minor = 0, patch = 0] = match.slice(1).map(Number);
+  if (major !== 1) return major > 1;
+  return minor !== 4 ? minor > 4 : patch >= 8;
+}
+
+/** 搁置着等使用者回答的问题；写于 1.4.8 之前的 blocked 决定分不出在等谁，单独计数。 */
+function parkedQuestionsOf(calls: readonly UsageCall[]): UsageParkedQuestions {
+  const blocked = calls.filter((call) => isReviewDecision(call, "blocked"));
+  return {
+    count: calls.some(writtenSince148)
+      ? blocked.filter((call) => pairValue(call, "waitingOn.party") === "user").length
+      : null,
+    unclassified: blocked.filter((call) => !writtenSince148(call)).length,
+  };
+}
+
+/** 成功应用的续接（结果是变更本身，没有顶层 `status`）：从归档重开一个完成的 Demand。 */
+function isContinued(call: UsageCall): boolean {
+  return (
+    call.tool === "continue_demand" &&
+    call.ok &&
+    hasPair(call, "mode=apply") &&
+    hasPair(call, "action=continue") &&
+    call.status === null
+  );
+}
+
+/**
+ * 质量护栏。续接与发布的应用在 1.4.8 起的写入方那里一定带种类与类型（请求 Schema 要求它们），所以这样的一行
+ * 没带就是写于这之前；`mode=recover` 的请求只带操作 id，经恢复才完成的应用不在这里（第 9 行数得到它们）。
+ */
+function qualityOf(calls: readonly UsageCall[], completedDemands: number): UsageQuality {
+  const recorded = calls.some(writtenSince148);
+  const continuations = calls.filter(isContinued);
+  const publications = calls.filter(isPublished);
+  const kinds = continuations.map((call) => pairValue(call, "continuation.kind"));
+  const types = publications.map((call) => pairValue(call, "package.demandType"));
+  const verifiedBug = recorded ? kinds.filter((kind) => kind === "verified-bug").length : null;
+  const bug = recorded ? types.filter((type) => type === "bug").length : null;
+  return {
+    completedDemands,
+    continuations: {
+      applied: continuations.length,
+      verifiedBug,
+      kindNotRecorded: kinds.filter((kind) => kind === null).length,
+    },
+    publications: {
+      applied: publications.length,
+      bug,
+      typeNotRecorded: types.filter((type) => type === null).length,
+    },
+    defectsAfterAcceptance: verifiedBug === null || bug === null ? null : verifiedBug + bug,
+  };
+}
+
 /** 一次停下：开始与结束（毫秒）；时间窗里没有结束的 `to` 为 null。 */
 interface StopSpan {
   readonly from: number;
@@ -824,12 +940,16 @@ function demandRow(
     gaps,
     gapsByKind: gapsByKind(gaps),
     stops: stopSummary(stops),
+    questionsParkedForUser: parkedQuestionsOf(calls),
     parkedAsBlocked: calls.filter((call) => isReviewDecision(call, "blocked")).length,
   };
 }
 
-/** 各 Demand 的空档、停下与搁下的结果合在一起：第 5 行。 */
-function waitingTotals(rows: readonly UsageDemandRow[]) {
+/**
+ * 各 Demand 的空档、停下与搁下的结果合在一起：第 5 行。搁置着等使用者的问题按时间窗的全部调用数（评审决定都带
+ * Demand id，所以与逐个 Demand 相加是同一批决定），"写于 1.4.8 之前"也按整个时间窗判断。
+ */
+function waitingTotals(rows: readonly UsageDemandRow[], calls: readonly UsageCall[]) {
   const byKind = byGapKind((kind) => ({
     count: rows.reduce((sum, row) => sum + row.gapsByKind[kind].count, 0),
     seconds: rows.reduce((sum, row) => sum + row.gapsByKind[kind].seconds, 0),
@@ -847,6 +967,7 @@ function waitingTotals(rows: readonly UsageDemandRow[]) {
       seconds: stopped.reduce((sum, row) => sum + row.stops.seconds, 0),
       longestSeconds: longest.length === 0 ? null : Math.max(...longest),
     },
+    questionsParkedForUser: parkedQuestionsOf(calls),
     parkedAsBlocked: rows.reduce((sum, row) => sum + row.parkedAsBlocked, 0),
   };
 }
@@ -885,11 +1006,16 @@ function requirementRuns(calls: readonly UsageCall[]): readonly UsageRequirement
   return runs;
 }
 
-function scoreboardOf(row: UsageDemandRow, archive: ArchiveFacts | undefined): UsageScoreboard {
+function scoreboardOf(
+  row: UsageDemandRow,
+  archive: ArchiveFacts | undefined,
+  quality: UsageQuality,
+): UsageScoreboard {
   return {
     demand: row.number,
     state: row.state,
     stops: row.stops,
+    questionsParkedForUser: row.questionsParkedForUser,
     archive:
       archive === undefined || archive.terminal === null
         ? null
@@ -899,6 +1025,7 @@ function scoreboardOf(row: UsageDemandRow, archive: ArchiveFacts | undefined): U
             reviewSecondsMedian: median(archive.reviewSeconds),
             leadSeconds: archive.leadSeconds,
           },
+    quality,
   };
 }
 
@@ -1163,6 +1290,7 @@ export function measureUsage(request: UsageRequest): UsageReport {
     ...new Set([chosenTimeline.problem, chosenScoreboard.problem].filter((text) => text !== null)),
   ];
   const runs = requirementRuns(calls);
+  const quality = qualityOf(calls, archived.completed);
   return {
     kind: "WakeflowUsageReport",
     schemaVersion: 1,
@@ -1208,7 +1336,7 @@ export function measureUsage(request: UsageRequest): UsageReport {
       demands: waitingRows.length,
       medianShareTenMinutes: median(waitingRows.map((row) => row.gapsTenMinutes.share ?? 0)),
       medianShareOneHour: median(waitingRows.map((row) => row.gapsOneHour.share ?? 0)),
-      ...waitingTotals(rows),
+      ...waitingTotals(rows, calls),
     },
     duration: durationSummary(calls),
     notOk: notOkSummary(calls),
@@ -1231,6 +1359,7 @@ export function measureUsage(request: UsageRequest): UsageReport {
       previewsMedian: median(runs.map((run) => run.previews)),
       runs,
     },
+    quality,
     perDemand: rows,
     timeline:
       chosenTimeline.row === null || timelineDemand === undefined
@@ -1239,7 +1368,7 @@ export function measureUsage(request: UsageRequest): UsageReport {
     scoreboard:
       chosenScoreboard.row === null || scoreboardDemand === undefined
         ? null
-        : scoreboardOf(chosenScoreboard.row, archives.get(scoreboardDemand)),
+        : scoreboardOf(chosenScoreboard.row, archives.get(scoreboardDemand), quality),
     problem: problems.length === 0 ? null : problems.join(" "),
   };
 }

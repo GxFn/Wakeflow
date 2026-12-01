@@ -8,10 +8,12 @@ import {
   readLabConfig,
   recordAt,
   revision,
+  rowsAt,
   textAt,
   type WorkflowContext,
   windowByRole,
 } from "./workflow-context.js";
+import { type LabArchive, pageSection, readLabArchivePage } from "./workflow-demand.js";
 import {
   deliverLabTarget,
   importLabResult,
@@ -137,5 +139,38 @@ export async function testLabProducts(
     decision.status === "committed" && recordAt(decision, "target").phase === "test-accepted",
     "lab-test-not-accepted",
   );
+  // 1.4.8: every step passed with its own evidence, so each is met through a test step and the
+  // accept leaves nothing in the record for the user to look at.
+  const acceptance = recordAt(decision, "acceptance");
+  const judged = rowsAt(acceptance, "steps");
+  const left = recordAt(acceptance, "attention").lines;
+  assertLab(
+    judged.length === steps.length &&
+      judged.every((step) => step.conclusion === "met" && step.basis === "test-step") &&
+      Array.isArray(left) &&
+      left.length === 0,
+    "lab-test-acceptance-mismatch",
+  );
   context.acts.push("independent-test-contract-accepted");
+}
+
+/**
+ * The archive page of a real-environment Demand: the test steps speak for every criterion, so each
+ * row of the criteria table is met through a test step with evidence and needs no ground.
+ */
+export function assertCriteriaMetByTestSteps(context: WorkflowContext, archive: LabArchive) {
+  const products = context.windows.filter((window) => window.role === "product");
+  const rows = pageSection(readLabArchivePage(context, archive), "Acceptance criteria").filter(
+    (line) => line.startsWith("| `ac-"),
+  );
+  assertLab(
+    rows.length === products.length &&
+      rows.every(
+        (row, index) =>
+          row.startsWith(`| \`ac-${index + 1}\` | `) &&
+          row.includes(" | met | a test step, with evidence | — | "),
+      ),
+    "lab-archive-page-criteria-mismatch",
+  );
+  context.acts.push("criteria-met-by-test-steps");
 }

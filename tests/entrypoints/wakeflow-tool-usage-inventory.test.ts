@@ -24,13 +24,12 @@ type Schema = Readonly<Record<string, unknown>>;
 const INVENTORY_DEPTH = 2;
 
 /**
- * 带枚举、但有意不记的成员，每个一句理由。它们是这次调用带来的内容的属性，不是调用走的是哪条路。
+ * 带枚举、但有意不记的成员，每个一句理由。它们是这次调用带来的内容的属性，不是调用走的是哪条路。续接的
+ * `continuation.kind` 与发布的 `package.demandType` 原先也在这里，1.4.8 起记下：质量护栏的数（归档之后查实的
+ * 缺陷）只能从它们数出来（ADR-0034 的 2026-11-30 补记）。
  */
 const NOT_RECORDED: Readonly<Partial<Record<WakeflowToolName, Readonly<Record<string, string>>>>> =
   {
-    wakeflow_continue_demand: {
-      "continuation.kind": "what the continuation is about, not which path the call took",
-    },
     wakeflow_prepare_delivery: {
       language: "the prompt language, a presentation choice",
     },
@@ -42,7 +41,6 @@ const NOT_RECORDED: Readonly<Partial<Record<WakeflowToolName, Readonly<Record<st
       "selection.contentReview": "a review flag on the selected content",
     },
     wakeflow_publish_requirement: {
-      "package.demandType": "a property of the requirement package",
       "package.priority": "a property of the requirement package",
       "package.taskPlanReview": "a property of the requirement package",
     },

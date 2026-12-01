@@ -6,7 +6,9 @@
  * 认不得的成员；Ledger 里一个完成的归档与一个取消的归档，活动根里一个还开着的 Demand。钉住报告的每个数、
  * 时间线、时间窗，以及输出里没有任何标识与路径。另外核对读取方照抄的操作表与路径同写入方逐项相同。
  * 第二份夹具钉住停下等用户（升级、不问用户的产品缺陷升级、没结束的停下）、以阻塞搁下的结果、空档的三种、
- * 需求阶段与一个 Demand 的四个数；第三份照第一个真实的多仓库 Demand 搭，钉住搁下的结果不算停下。
+ * 需求阶段与一个 Demand 的四个数；第三份照第一个真实的多仓库 Demand 搭，钉住搁下的结果不算停下；第四份钉住
+ * 1.4.8 起才记下的两个数——搁置着等使用者的问题与质量护栏（归档之后查实的缺陷）——在只有更早的行、只有新行与
+ * 两者混在一起时各说什么。
  */
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import {
@@ -357,6 +359,7 @@ function measure(workspace: string, overrides: Partial<Parameters<typeof measure
 }
 
 const NO_STOPS = { count: 0, open: 0, seconds: 0, longestSeconds: null };
+const NOT_RECORDED_QUESTIONS = { count: null, unclassified: 0 };
 const gapTotals = (
   targetWorking: readonly [number, number],
   waitingForUser: readonly [number, number],
@@ -441,7 +444,15 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
     medianShareOneHour: 5400 / 6540 / 2,
     byKind: gapTotals([1, 5400], [0, 0], [1, 900]),
     stops: { demands: 0, ...NO_STOPS },
+    // 1.4.6 与 1.4.7 写的行不记 `waitingOn.party`：不印零。
+    questionsParkedForUser: NOT_RECORDED_QUESTIONS,
     parkedAsBlocked: 0,
+  });
+  deepEqual(report.quality, {
+    completedDemands: 1,
+    continuations: { applied: 0, verifiedBug: null, kindNotRecorded: 0 },
+    publications: { applied: 0, bug: null, typeNotRecorded: 0 },
+    defectsAfterAcceptance: null,
   });
   deepEqual(report.duration, {
     medianMs: 550,
@@ -487,8 +498,9 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
       report.neverCalled.operationsKnown,
       report.neverCalled.operations.length,
     ],
-    // 1.4.8：两个评审决定工具各多记一个成员 `waitingOn.party`（两个取值），已知的操作多四个，都没被调用过。
-    [21, 80, 65],
+    // 1.4.8：两个评审决定工具各多记一个成员 `waitingOn.party`（两个取值），续接多记 `continuation.kind`（三个），
+    // 发布多记 `package.demandType`（四个）：已知的操作多十一个，都没被调用过。
+    [21, 87, 72],
   );
   ok(report.neverCalled.operations.includes("maintain_workspace mode=apply"));
   equal(report.neverCalled.operations.includes("maintain_workspace mode=recover"), false);
@@ -521,6 +533,7 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
       ],
       gapsByKind: gapTotals([1, 5400], [0, 0], [1, 900]),
       stops: NO_STOPS,
+      questionsParkedForUser: NOT_RECORDED_QUESTIONS,
       parkedAsBlocked: 0,
     },
     {
@@ -536,6 +549,7 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
       gaps: [],
       gapsByKind: gapTotals([0, 0], [0, 0], [0, 0]),
       stops: NO_STOPS,
+      questionsParkedForUser: NOT_RECORDED_QUESTIONS,
       parkedAsBlocked: 0,
     },
   ]);
@@ -586,16 +600,25 @@ test("文字报告：总表、每个 Demand 一行的等待表；输出里没有
     row("Waiting"),
     " 5  Waiting            share of a Demand's elapsed time in gaps of 10 min or more: median 48%",
   );
-  deepEqual(lines.slice(lines.indexOf(row("Waiting")) + 1, lines.indexOf(row("Waiting")) + 5), [
+  deepEqual(lines.slice(lines.indexOf(row("Waiting")) + 1, lines.indexOf(row("Waiting")) + 8), [
     "                       in gaps of 1 h or more: median 41% (2 Demands with two or more calls)",
     "                       gaps of 10 min or more by kind: target working 1 for 1 h 30 min (86%);",
     "                       waiting for user 0; other 1 for 15 min (14%)",
-    "                       stops for the user: none; results parked as blocked: 0",
+    "                       stops for the user: none; questions parked for the user: not recorded before 1.4.8;",
+    "                       results parked as blocked: 0",
+    "                       stops count escalations to the user;",
+    "                       parked questions count blocked results waiting on the user's answer",
   ]);
   equal(
     row("Requirement phase"),
     "13  Requirement phase  no requirement published from a design window",
   );
+  // 只有 1.4.8 之前的行：质量护栏不印零。
+  deepEqual(lines.slice(lines.indexOf(row("Quality")), lines.indexOf(row("Quality")) + 3), [
+    "14  Quality            defects found after acceptance: not recorded before 1.4.8 (1 completed Demand)",
+    "                       applied continuations 0; applied publications 0;",
+    "                       their kind and type are not recorded before 1.4.8",
+  ]);
   equal(row("Sent back"), " 3  Sent back          1 of 2 decisions (50.0%): rework 1");
   equal(
     row("Time"),
@@ -922,19 +945,18 @@ test("停下等用户、空档的种类与需求阶段：只从前后的记录�
   assertNoIdentifierOrPath(text, built.workspace);
   const lines = text.split("\n");
   const waiting = lines.findIndex((line) => line.startsWith(" 5  Waiting"));
-  deepEqual(lines.slice(waiting + 2, waiting + 6), [
+  deepEqual(lines.slice(waiting + 2, waiting + 7), [
     "                       gaps of 10 min or more by kind: target working 3 for 1 h 9 min (46%);",
     "                       waiting for user 2 for 45 min 58 s (30%); other 2 for 34 min 58 s (23%)",
     "                       stops for the user: 2 in 2 Demands (1 open, not timed), 18 min 59 s in total,",
-    "                       longest 18 min 59 s; results parked as blocked: 2",
+    "                       longest 18 min 59 s; questions parked for the user: not recorded before 1.4.8;",
+    "                       results parked as blocked: 2",
   ]);
-  deepEqual(
-    lines.filter((line) => line.startsWith("13") || line.startsWith(" ".repeat(23))).slice(-2),
-    [
-      "13  Requirement phase  2 requirements published: first design call to the publish apply median 22 min 30 s;",
-      "                       previews per publish median 2.5",
-    ],
-  );
+  const phase = lines.findIndex((line) => line.startsWith("13"));
+  deepEqual(lines.slice(phase, phase + 2), [
+    "13  Requirement phase  2 requirements published: first design call to the publish apply median 22 min 30 s;",
+    "                       previews per publish median 2.5",
+  ]);
   deepEqual(lines.slice(lines.findIndex((line) => line.startsWith("Per Demand")) + 2), [
     "  1  archived completed     29          25       1  2 h 30 min   6, 2 h 2 min (82%)        none",
     "     gaps by kind: target working 3 for 1 h 9 min; waiting for user 1 for 17 min 59 s; other 2 for 34 min 58 s",
@@ -945,11 +967,13 @@ test("停下等用户、空档的种类与需求阶段：只从前后的记录�
     "     16 min 59 s by product import_target_result (target working);",
     "     15 min 59 s by controller record_implementation_review_decision (other)",
     "     stops for the user: 1, 18 min 59 s in total, longest 18 min 59 s",
+    "     questions parked for the user: not recorded before 1.4.8",
     "     results parked as blocked: 1",
     "  2  open                    4           4       0  30 min       1, 27 min 59 s (93%)      none",
     "     gaps by kind: target working 0; waiting for user 1 for 27 min 59 s; other 0",
     "     gaps ended: 27 min 59 s by controller status (waiting for user)",
     "     stops for the user: 1 (1 open, not timed)",
+    "     questions parked for the user: not recorded before 1.4.8",
     "     results parked as blocked: 1",
     "",
   ]);
@@ -960,16 +984,25 @@ test("四个数：归档了的 Demand 给出归档里的三个数，还开着的
   const built = fixture(t);
   await populateStops(built, built.workspace);
   const archived = measure(built.workspace, { scoreboard: 1 });
+  // 这份夹具全是 1.4.7 写的行：搁置的问题与质量护栏照实说没有记下，不印零。
+  const notRecordedQuality = {
+    completedDemands: 2,
+    continuations: { applied: 0, verifiedBug: null, kindNotRecorded: 0 },
+    publications: { applied: 2, bug: null, typeNotRecorded: 2 },
+    defectsAfterAcceptance: null,
+  };
   deepEqual(archived.scoreboard, {
     demand: 1,
     state: "archived completed",
     stops: { count: 1, open: 0, seconds: 1139, longestSeconds: 1139 },
+    questionsParkedForUser: { count: null, unclassified: 1 },
     archive: {
       firstPassAccepted: 0,
       decidedTargets: 3,
       reviewSecondsMedian: 1320,
       leadSeconds: 9060,
     },
+    quality: notRecordedQuality,
   });
   ok(archived.scoreboard !== null);
   const archivedText = renderUsageScoreboard(archived.scoreboard);
@@ -977,9 +1010,11 @@ test("四个数：归档了的 Demand 给出归档里的三个数，还开着的
   deepEqual(archivedText.split("\n"), [
     "Scoreboard of Demand 1 (archived completed)",
     "  stops for the user              1, 18 min 59 s in total",
+    "  questions parked for the user   not recorded before 1.4.8",
     "  accepted on their first result  0 of 3 targets",
     "  median review time              22 min",
     "  publish to archive              2 h 31 min",
+    "  defects found after acceptance  not recorded before 1.4.8 (2 completed Demands in this window)",
     "",
   ]);
   const open = measure(built.workspace, { scoreboard: "latest" });
@@ -987,15 +1022,19 @@ test("四个数：归档了的 Demand 给出归档里的三个数，还开着的
     demand: 2,
     state: "open",
     stops: { count: 1, open: 1, seconds: 0, longestSeconds: null },
+    questionsParkedForUser: { count: null, unclassified: 1 },
     archive: null,
+    quality: notRecordedQuality,
   });
   ok(open.scoreboard !== null);
   deepEqual(renderUsageScoreboard(open.scoreboard).split("\n"), [
     "Scoreboard of Demand 2 (open)",
     "  stops for the user              1 (1 open, not timed)",
+    "  questions parked for the user   not recorded before 1.4.8",
     "  accepted on their first result  not yet: the Demand is still open",
     "  median review time              not yet: the Demand is still open",
     "  publish to archive              not yet: the Demand is still open",
+    "  defects found after acceptance  not recorded before 1.4.8 (2 completed Demands in this window)",
     "",
   ]);
   const both = measure(built.workspace, { scoreboard: 7, timeline: 7 });
@@ -1087,8 +1126,9 @@ test("搁下的结果不是停下：两个目标在途、一份以阻塞搁下�
   const text = renderUsageReport(report);
   assertNoIdentifierOrPath(text, built.workspace);
   const lines = text.split("\n");
-  deepEqual(lines.slice(-3), [
+  deepEqual(lines.slice(-4), [
     "     stops for the user: 2, 16 min 28 s in total, longest 10 min 29 s",
+    "     questions parked for the user: not recorded before 1.4.8",
     "     results parked as blocked: 1",
     "",
   ]);
@@ -1097,6 +1137,279 @@ test("搁下的结果不是停下：两个目标在途、一份以阻塞搁下�
     renderUsageScoreboard(report.scoreboard).split("\n")[1],
     "  stops for the user              2, 16 min 28 s in total",
   );
+});
+
+const DEMAND_G = "demand_99999999-9999-4999-8999-999999999999";
+const DEMAND_H = "demand_88888888-8888-4888-8888-888888888888";
+
+/**
+ * 1.4.8 起多记的三个成员。12 月 5 日只有 1.4.7 写的行：一次发布、G 的一份搁下的结果、G 的一次续接，三者都没带
+ * 新成员。12 月 6 日是 1.4.8：一次类型为 bug 的发布与一次普通发布（另有一次 bug 的预览与一次被拒的应用，都不算），
+ * H 的三份搁下的结果（等使用者、等条件、没写等谁），G 以 verified-bug 重开、H 以 optimization 续接（另有一次
+ * verified-bug 的预览与一次回答升级的 record-decision，都不算）。12 月 7 日一行 1.4.8 开发构建写的续接没带种类。
+ * G 在 12 月 5 日完成归档，H 在 12 月 6 日。
+ */
+async function populateQuality({ record }: Fixture, workspace: string): Promise<void> {
+  const ledger = path.join(path.dirname(workspace), "ledger");
+  for (const [demand, day] of [
+    [DEMAND_G, "05"],
+    [DEMAND_H, "06"],
+  ] as const) {
+    writeArchive(ledger, demand, "0000000006", [
+      event("publication.demand-published", `2026-12-${day}T09:00:00.000Z`, {}),
+      event("lifecycle.demand-completed", `2026-12-${day}T12:00:00.000Z`, {}),
+    ]);
+  }
+  const call = (
+    version: string,
+    role: Role,
+    at: string,
+    tool: WakeflowToolName,
+    request: Record<string, unknown>,
+    outcome: ToolUsageOutcome,
+  ) => record("claude-code", role, version, `2026-12-${at}.000Z`, tool, request, outcome, 1000);
+  const publish = (demandType: string) => ({
+    mode: "apply",
+    action: "publish",
+    package: { demandType, title: "Fix the crash" },
+  });
+  const blocked = (demandId: string, waitingOn?: Record<string, unknown>) => ({
+    demandId,
+    decision: "blocked",
+    ...(waitingOn === undefined ? {} : { waitingOn }),
+  });
+  const reopen = (demandId: string, kind?: string) => ({
+    demandId,
+    mode: "apply",
+    action: "continue",
+    continuation: { ...(kind === undefined ? {} : { kind }), summary: "Reopen." },
+  });
+  const review = "wakeflow_record_implementation_review_decision";
+  // 12 月 5 日：1.4.7。发布与续接的应用没带种类，搁下的结果没写等谁。
+  await call(
+    "1.4.7",
+    "design",
+    "05T08:00:00",
+    "wakeflow_publish_requirement",
+    { mode: "apply", action: "publish" },
+    ok200(),
+  );
+  await call(
+    "1.4.7",
+    null,
+    "05T09:00:00",
+    "wakeflow_create_demand",
+    { mode: "apply" },
+    ok200("ready", DEMAND_G),
+  );
+  await call(
+    "1.4.7",
+    null,
+    "05T10:00:00",
+    review,
+    { demandId: DEMAND_G, decision: "blocked" },
+    ok200("committed"),
+  );
+  await call(
+    "1.4.7",
+    null,
+    "05T13:00:00",
+    "wakeflow_continue_demand",
+    { demandId: DEMAND_G, mode: "apply", action: "continue" },
+    ok200(),
+  );
+  // 12 月 6 日：1.4.8。
+  await call(
+    "1.4.8",
+    "design",
+    "06T08:00:00",
+    "wakeflow_publish_requirement",
+    { ...publish("bug"), mode: "preview" },
+    ok200("ready"),
+  );
+  await call(
+    "1.4.8",
+    "design",
+    "06T08:01:00",
+    "wakeflow_publish_requirement",
+    publish("bug"),
+    refused("precondition-failed", "plan-drift"),
+  );
+  await call(
+    "1.4.8",
+    "design",
+    "06T08:02:00",
+    "wakeflow_publish_requirement",
+    publish("bug"),
+    ok200(),
+  );
+  await call(
+    "1.4.8",
+    "design",
+    "06T08:30:00",
+    "wakeflow_publish_requirement",
+    publish("requirement"),
+    ok200(),
+  );
+  await call(
+    "1.4.8",
+    null,
+    "06T09:00:00",
+    "wakeflow_create_demand",
+    { mode: "apply" },
+    ok200("ready", DEMAND_H),
+  );
+  await call(
+    "1.4.8",
+    null,
+    "06T10:00:00",
+    review,
+    blocked(DEMAND_H, { party: "user", question: "Keep it?" }),
+    ok200("committed"),
+  );
+  await call(
+    "1.4.8",
+    null,
+    "06T10:10:00",
+    review,
+    blocked(DEMAND_H, { party: "condition" }),
+    ok200("committed"),
+  );
+  await call("1.4.8", null, "06T10:20:00", review, blocked(DEMAND_H), ok200("committed"));
+  await call(
+    "1.4.8",
+    null,
+    "06T13:00:00",
+    "wakeflow_continue_demand",
+    { ...reopen(DEMAND_G, "verified-bug"), mode: "preview" },
+    ok200("ready"),
+  );
+  await call(
+    "1.4.8",
+    null,
+    "06T13:01:00",
+    "wakeflow_continue_demand",
+    reopen(DEMAND_G, "verified-bug"),
+    ok200(),
+  );
+  await call(
+    "1.4.8",
+    null,
+    "06T13:30:00",
+    "wakeflow_continue_demand",
+    reopen(DEMAND_H, "optimization"),
+    ok200(),
+  );
+  await call(
+    "1.4.8",
+    null,
+    "06T13:40:00",
+    "wakeflow_continue_demand",
+    { demandId: DEMAND_H, mode: "apply", action: "record-decision" },
+    ok200(),
+  );
+  // 12 月 7 日：1.4.8 的开发构建在操作表加上续接的种类之前写的一行。版本够新，种类照样算"没记下"。
+  await call("1.4.8", null, "07T09:00:00", "wakeflow_continue_demand", reopen(DEMAND_H), ok200());
+}
+
+test("质量护栏与搁置的问题：1.4.8 起才记下的数，只有更早的行时不印零，混在一起时只给下限", async (t) => {
+  const built = fixture(t);
+  await populateQuality(built, built.workspace);
+  const day = (from: string, to: string) =>
+    measure(built.workspace, {
+      since: `2026-12-${from}T00:00:00Z`,
+      until: `2026-12-${to}T23:59:59Z`,
+    });
+
+  const old = day("05", "05");
+  deepEqual(old.quality, {
+    completedDemands: 1,
+    continuations: { applied: 1, verifiedBug: null, kindNotRecorded: 1 },
+    publications: { applied: 1, bug: null, typeNotRecorded: 1 },
+    defectsAfterAcceptance: null,
+  });
+  deepEqual(old.waiting.questionsParkedForUser, { count: null, unclassified: 1 });
+  const oldText = renderUsageReport(old).split("\n");
+  const oldQuality = oldText.findIndex((line) => line.startsWith("14"));
+  deepEqual(oldText.slice(oldQuality, oldQuality + 3), [
+    "14  Quality            defects found after acceptance: not recorded before 1.4.8 (1 completed Demand)",
+    "                       applied continuations 1; applied publications 1;",
+    "                       their kind and type are not recorded before 1.4.8",
+  ]);
+
+  const recent = day("06", "06");
+  deepEqual(recent.quality, {
+    completedDemands: 1,
+    continuations: { applied: 2, verifiedBug: 1, kindNotRecorded: 0 },
+    publications: { applied: 2, bug: 1, typeNotRecorded: 0 },
+    defectsAfterAcceptance: 2,
+  });
+  // 等条件的与没写等谁的搁置都不是问使用者；写于 1.4.8 的行分得清。
+  deepEqual(recent.waiting.questionsParkedForUser, { count: 1, unclassified: 0 });
+  deepEqual(recent.waiting.parkedAsBlocked, 3);
+  const recentText = renderUsageReport(recent);
+  assertNoIdentifierOrPath(recentText, built.workspace);
+  const recentLines = recentText.split("\n");
+  const recentQuality = recentLines.findIndex((line) => line.startsWith("14"));
+  deepEqual(recentLines.slice(recentQuality, recentQuality + 3), [
+    "14  Quality            defects found after acceptance: 2 (reopened 1,",
+    "                       bug requirements 1) over 1 completed Demand",
+    "                       applied continuations 2 (verified-bug 1); applied publications 2 (bug 1)",
+  ]);
+  const stops = recentLines.findIndex((line) => line.includes("stops for the user:"));
+  deepEqual(recentLines.slice(stops, stops + 4), [
+    "                       stops for the user: none; questions parked for the user: 1;",
+    "                       results parked as blocked: 3",
+    "                       stops count escalations to the user;",
+    "                       parked questions count blocked results waiting on the user's answer",
+  ]);
+  ok(
+    recentText.includes(
+      "\n     questions parked for the user: 1\n     results parked as blocked: 3\n",
+    ),
+  );
+
+  // 整段时间（夹具共有的归档里还有一个完成的 Demand）：两个续接与两个发布记下了种类，两个续接与一个发布没有
+  // （写于 1.4.8 之前，或者 1.4.8 的开发构建）。
+  const all = measure(built.workspace, { scoreboard: "latest" });
+  deepEqual(all.quality, {
+    completedDemands: 3,
+    continuations: { applied: 4, verifiedBug: 1, kindNotRecorded: 2 },
+    publications: { applied: 3, bug: 1, typeNotRecorded: 1 },
+    defectsAfterAcceptance: 2,
+  });
+  deepEqual(all.waiting.questionsParkedForUser, { count: 1, unclassified: 1 });
+  const allLines = renderUsageReport(all).split("\n");
+  const allQuality = allLines.findIndex((line) => line.startsWith("14"));
+  deepEqual(allLines.slice(allQuality, allQuality + 4), [
+    "14  Quality            defects found after acceptance: at least 2 (reopened 1,",
+    "                       bug requirements 1) over 3 completed Demands",
+    "                       applied continuations 4 (verified-bug 1, 2 written before 1.4.8 without a kind);",
+    "                       applied publications 3 (bug 1, 1 written before 1.4.8 without a type)",
+  ]);
+  const allStops = allLines.findIndex((line) => line.includes("stops for the user:"));
+  deepEqual(allLines.slice(allStops, allStops + 3), [
+    "                       stops for the user: none;",
+    "                       questions parked for the user: at least 1 (1 blocked decision written before 1.4.8,",
+    "                       not saying whom it waited for); results parked as blocked: 4",
+  ]);
+  // Lines of the total table keep the width (the per-Demand table's columns are fixed and not checked here).
+  for (const line of allLines.slice(0, allLines.indexOf(""))) ok(line.length <= 110, line);
+  for (const line of allLines.slice(allLines.indexOf("") + 1, allQuality + 4)) {
+    ok(line.length <= 110, line);
+  }
+  ok(all.scoreboard !== null);
+  deepEqual(renderUsageScoreboard(all.scoreboard).split("\n"), [
+    "Scoreboard of Demand 2 (archived completed)",
+    "  stops for the user              none",
+    "  questions parked for the user   1",
+    "  accepted on their first result  0 of 0 targets",
+    "  median review time              n/a",
+    "  publish to archive              3 h",
+    "  defects found after acceptance  at least 2 (reopened 1, bug requirements 1) over 3 completed Demands in this window",
+    "",
+  ]);
+  assertNoIdentifierOrPath(JSON.stringify(all), built.workspace);
 });
 
 test("还没有用量文件的工作区：零次调用，并说明记录从什么时候开始", (t) => {
@@ -1173,9 +1486,11 @@ test("wf metrics usage 的接线：缺省给文字，--json 给同一组数字�
   deepEqual(board.text.split("\n"), [
     "Scoreboard of Demand 1 (archived completed)",
     "  stops for the user              none",
+    "  questions parked for the user   not recorded before 1.4.8",
     "  accepted on their first result  0 of 1 target",
     "  median review time              5 min 30 s",
     "  publish to archive              1 h 50 min",
+    "  defects found after acceptance  not recorded before 1.4.8 (1 completed Demand in this window)",
     "",
   ]);
   const boardJson = (await runToolingCli(

@@ -3,8 +3,27 @@ import path from "node:path";
 import { isRecord } from "../verification/files.js";
 import { LabError } from "./inventory.js";
 
-export const BUSINESS_SCENARIOS = ["single-product", "dual-product", "worktree"] as const;
+export const BUSINESS_SCENARIOS = [
+  "single-product",
+  "dual-product",
+  "worktree",
+  "judgment",
+] as const;
 export type BusinessScenario = (typeof BUSINESS_SCENARIOS)[number];
+
+/**
+ * The requirement's testing decision. `judgment` is controller-only on purpose: a real-environment
+ * Demand needs a test step for every criterion, and where a test step covers a criterion the
+ * implementation anchors no longer speak for it at completion, so the accept-time contradictions it
+ * walks out could not reach the completion result (the test step is walked by `dual-product`).
+ */
+export function scenarioTestingMode(
+  scenario: BusinessScenario,
+): "controller-only" | "real-environment" {
+  return scenario === "single-product" || scenario === "judgment"
+    ? "controller-only"
+    : "real-environment";
+}
 export type LabCall = (
   name: string,
   args: Record<string, unknown>,

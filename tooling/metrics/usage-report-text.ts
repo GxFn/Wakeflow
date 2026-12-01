@@ -3,6 +3,8 @@ import type {
   UsageDistribution,
   UsageGapKind,
   UsageGapTotal,
+  UsageParkedQuestions,
+  UsageQuality,
   UsageReport,
   UsageScoreboard,
   UsageStops,
@@ -12,8 +14,9 @@ import type {
 /**
  * Wakeflow Tooling / Usage metrics：用量报告的文字版（ADR-0034）。
  *
- * `measureUsage` 给出数字，这里只排版：一份十三行的总表、每个 Demand 一行的等待表，点名一个 Demand 时它的
- * 时间线或四个数。输出里没有标识与路径——报告的数据里本来就没有。
+ * `measureUsage` 给出数字，这里只排版：一份十四行的总表、每个 Demand 一行的等待表，点名一个 Demand 时它的
+ * 时间线或四个数（加上停下旁边的搁置问题与时间窗的质量护栏）。输出里没有标识与路径——报告的数据里本来就没有。
+ * 1.4.8 起才记下的数，在只有更早的行时印 `not recorded before 1.4.8`，不印零。
  */
 
 const LABEL_WIDTH = 19;
@@ -112,6 +115,52 @@ function kindsText(
     const portion = shares ? ` (${share(total === 0 ? null : seconds / total)})` : "";
     return `${GAP_KIND_LABELS[kind]} ${count(gaps)} for ${formatSeconds(seconds)}${portion}`;
   }).join("; ");
+}
+
+const NOT_RECORDED_BEFORE_1_4_8 = "not recorded before 1.4.8";
+
+/**
+ * 搁置着等使用者回答的问题：`1`、`not recorded before 1.4.8`，或在有写于 1.4.8 之前的 blocked 决定时
+ * `at least 1 (2 blocked decisions written before 1.4.8, not saying whom they waited for)`。
+ */
+function parkedQuestionsText(questions: UsageParkedQuestions): string {
+  if (questions.count === null) return NOT_RECORDED_BEFORE_1_4_8;
+  if (questions.unclassified === 0) return count(questions.count);
+  return `at least ${count(questions.count)} (${plural(
+    questions.unclassified,
+    "blocked decision",
+  )} written before 1.4.8, not saying whom ${questions.unclassified === 1 ? "it" : "they"} waited for)`;
+}
+
+/**
+ * 质量护栏的那一对数：`1 (reopened 1, bug requirements 0) over 2 completed Demands`；有写于 1.4.8 之前、没带种类
+ * 或类型的应用时前面加 `at least`；时间窗里没有一行出自 1.4.8 起的写入方时是 `not recorded before 1.4.8`。
+ */
+function defectsText(quality: UsageQuality, scope = ""): string {
+  const completed = `${plural(quality.completedDemands, "completed Demand")}${scope}`;
+  const { continuations, publications, defectsAfterAcceptance } = quality;
+  if (defectsAfterAcceptance === null) return `${NOT_RECORDED_BEFORE_1_4_8} (${completed})`;
+  const partial = continuations.kindNotRecorded + publications.typeNotRecorded > 0;
+  return `${partial ? "at least " : ""}${count(defectsAfterAcceptance)} (reopened ${count(
+    continuations.verifiedBug ?? 0,
+  )}, bug requirements ${count(publications.bug ?? 0)}) over ${completed}`;
+}
+
+/** 第 14 行的第二行：应用了几次续接与发布、其中几次是 `verified-bug` 与 `bug`。 */
+function appliedText(quality: UsageQuality): string {
+  const { continuations, publications } = quality;
+  if (quality.defectsAfterAcceptance === null) {
+    return `applied continuations ${count(continuations.applied)}; applied publications ${count(
+      publications.applied,
+    )}; their kind and type are ${NOT_RECORDED_BEFORE_1_4_8}`;
+  }
+  const before = (missing: number, what: string) =>
+    missing === 0 ? "" : `, ${count(missing)} written before 1.4.8 without a ${what}`;
+  return `applied continuations ${count(continuations.applied)} (verified-bug ${count(
+    continuations.verifiedBug ?? 0,
+  )}${before(continuations.kindNotRecorded, "kind")}); applied publications ${count(
+    publications.applied,
+  )} (bug ${count(publications.bug ?? 0)}${before(publications.typeNotRecorded, "type")})`;
 }
 
 function counted(entries: readonly (readonly [string, number])[]): string {
@@ -271,9 +320,10 @@ function callLines(report: UsageReport): string[] {
               "Demand",
             )} with two or more calls)`,
             `gaps of 10 min or more by kind: ${kindsText(waiting.byKind, true)}`,
-            `stops for the user: ${stopsText(waiting.stops, waiting.stops.demands)}; results parked as blocked: ${count(
-              waiting.parkedAsBlocked,
-            )}`,
+            `stops for the user: ${stopsText(waiting.stops, waiting.stops.demands)}; questions parked for the user: ${parkedQuestionsText(
+              waiting.questionsParkedForUser,
+            )}; results parked as blocked: ${count(waiting.parkedAsBlocked)}`,
+            "stops count escalations to the user; parked questions count blocked results waiting on the user's answer",
           ],
     ),
     ...row(6, "Call duration", [
@@ -316,6 +366,10 @@ function callLines(report: UsageReport): string[] {
       )}, test ${count(byRole.test)}`,
     ]),
     ...row(13, "Requirement phase", [requirementText(report.requirements)]),
+    ...row(14, "Quality", [
+      `defects found after acceptance: ${defectsText(report.quality)}`,
+      appliedText(report.quality),
+    ]),
   ];
 }
 
@@ -367,7 +421,10 @@ function perDemandLines(rows: readonly UsageDemandRow[]): string[] {
     }
     if (entry.stops.count > 0) notes.push(`stops for the user: ${stopsText(entry.stops)}`);
     if (entry.parkedAsBlocked > 0) {
-      notes.push(`results parked as blocked: ${count(entry.parkedAsBlocked)}`);
+      notes.push(
+        `questions parked for the user: ${parkedQuestionsText(entry.questionsParkedForUser)}`,
+        `results parked as blocked: ${count(entry.parkedAsBlocked)}`,
+      );
     }
     for (const note of notes) {
       lines.push(...wrap(note, LINE_WIDTH - 5).map((line) => `     ${line}`));
@@ -431,7 +488,8 @@ export function renderUsageTimeline(timeline: UsageTimeline): string {
 
 /**
  * 一个 Demand 的四个数，每个一行：停下等用户（次数与合计）、首个结果即接受的目标、评审时长的中位数、发布到
- * 归档。后三个来自归档；Demand 还开着时照实说，不打印零。
+ * 归档。后三个来自归档；Demand 还开着时照实说，不打印零。停下的下一行是这个 Demand 搁置着等使用者回答的问题
+ * （停下数的是升级），最后一行是质量护栏：它属于时间窗，不属于这一个 Demand，所以写明 `in this window`。
  */
 export function renderUsageScoreboard(board: UsageScoreboard): string {
   const label = (text: string) => `  ${text.padEnd(32)}`;
@@ -443,6 +501,7 @@ export function renderUsageScoreboard(board: UsageScoreboard): string {
   return `${[
     `Scoreboard of Demand ${board.demand} (${board.state})`,
     `${label("stops for the user")}${stopsTotal(board.stops)}`,
+    `${label("questions parked for the user")}${parkedQuestionsText(board.questionsParkedForUser)}`,
     `${label("accepted on their first result")}${
       archive === null
         ? missing
@@ -452,5 +511,6 @@ export function renderUsageScoreboard(board: UsageScoreboard): string {
       archive === null ? missing : formatSeconds(archive.reviewSecondsMedian)
     }`,
     `${label("publish to archive")}${archive === null ? missing : formatSeconds(archive.leadSeconds)}`,
+    `${label("defects found after acceptance")}${defectsText(board.quality, " in this window")}`,
   ].join("\n")}\n`;
 }

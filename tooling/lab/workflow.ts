@@ -8,12 +8,23 @@ import {
   readLabConfig,
   recordAt,
   rowsAt,
+  scenarioTestingMode,
   type WorkflowContext,
 } from "./workflow-context.js";
-import { completeLabDemand, publishLabDemand } from "./workflow-demand.js";
+import {
+  assertArchiveNeedsNoAttention,
+  completeLabDemand,
+  publishLabDemand,
+} from "./workflow-demand.js";
+import {
+  assertJudgmentArchive,
+  JUDGMENT_REQUIREMENT,
+  type JudgmentWalk,
+  walkJudgmentTargets,
+} from "./workflow-judgment.js";
 import { closeLabPod, registerLabWindows } from "./workflow-pod.js";
 import { implementLabProduct, type ProductEvidence } from "./workflow-target.js";
-import { testLabProducts } from "./workflow-test.js";
+import { assertCriteriaMetByTestSteps, testLabProducts } from "./workflow-test.js";
 
 /** A fixed protocol experiment inside a newly allocated lab, before its inventory is sealed.
  * Never accepts an existing workspace or turns imported/native observations into acceptance. */
@@ -46,14 +57,23 @@ export async function runWorkflowScenario(
   };
   const host = await syntheticHost(context.artifact, hostId);
   await registerLabWindows(context, host);
-  await publishLabDemand(context);
+  const tested = scenarioTestingMode(scenario) === "real-environment";
+  const productWindows = context.windows.filter((window) => window.role === "product");
   const products: ProductEvidence[] = [];
-  for (const [index, product] of context.windows
-    .filter((window) => window.role === "product")
-    .entries())
-    products.push(await implementLabProduct(context, host, product, index));
-  if (scenario !== "single-product") await testLabProducts(context, host, products);
+  let judgment: JudgmentWalk | null = null;
+  if (scenario === "judgment") {
+    await publishLabDemand(context, JUDGMENT_REQUIREMENT);
+    judgment = await walkJudgmentTargets(context, host);
+  } else {
+    await publishLabDemand(context);
+    for (const [index, product] of productWindows.entries())
+      products.push(await implementLabProduct(context, host, product, index));
+    if (tested) await testLabProducts(context, host, products);
+  }
   const archive = await completeLabDemand(context);
+  if (judgment === null) assertArchiveNeedsNoAttention(context, archive);
+  else assertJudgmentArchive(context, archive, judgment);
+  if (tested) assertCriteriaMetByTestSteps(context, archive);
   const boundVerification = await call("wakeflow_verify", { root });
   const boundGates = rowsAt(boundVerification, "gates");
   // Synthetic hooks never become a native MCP association: every bound window stays reported as
@@ -86,8 +106,17 @@ export async function runWorkflowScenario(
     acts,
     archive,
     verificationBeforeRetirement: boundVerification,
-    implementations: products.length,
-    independentTest: scenario !== "single-product",
+    implementations: productWindows.length,
+    independentTest: tested,
+    judgment:
+      judgment === null
+        ? null
+        : {
+            acceptance: { alpha: judgment.alpha.acceptance, beta: judgment.beta.acceptance },
+            reportedCommits: judgment.beta.commits.length,
+            commitRecordsAtImport: judgment.beta.recordedCommits,
+            outsidePrompts: judgment.beta.outsidePrompts,
+          },
     hostObservations: "synthetic-generated-hooks" as const,
     nativeHostAcceptance: "unverified" as const,
   };

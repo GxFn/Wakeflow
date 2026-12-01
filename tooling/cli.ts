@@ -71,7 +71,7 @@ npm run wf -- doctor export --id DIAGNOSTIC_ID
 npm run wf -- lab create --dir NEW_DISPOSABLE_DIR --candidate ARTIFACT_DIR
 npm run wf -- lab inspect --id LAB_ID
 npm run wf -- lab run --id LAB_ID
-npm run wf -- lab run --scenario single-product|dual-product|worktree --dir NEW_DISPOSABLE_DIR --candidate ARTIFACT_DIR
+npm run wf -- lab run --scenario single-product|dual-product|worktree|judgment --dir NEW_DISPOSABLE_DIR --candidate ARTIFACT_DIR
 npm run wf -- lab dispose --id LAB_ID --preview
 npm run wf -- lab dispose --id LAB_ID --plan-digest DIGEST
 npm run wf -- fault list

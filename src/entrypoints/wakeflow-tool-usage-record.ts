@@ -77,6 +77,13 @@ const DETAILS = ["full", "summary"] as const;
  * "搁置着等使用者"的次数（`decision=blocked,waitingOn.party=user`）。
  */
 const WAITING_ON_PARTIES = ["user", "condition"] as const;
+/**
+ * 续接的种类与发布的需求类型（1.4.8）：一样只进记号，摘要与需求包的其余部分不进。有了它们，读的一方数得出
+ * 归档之后查实的缺陷——以 `verified-bug` 重开的 Demand（`action=continue,continuation.kind=verified-bug`）
+ * 与类型为 `bug` 的新需求（`action=publish,package.demandType=bug`）。
+ */
+const CONTINUATION_KINDS = ["optimization", "requirement-supplement", "verified-bug"] as const;
+const DEMAND_TYPES = ["requirement", "bug", "supplement", "research"] as const;
 
 /**
  * 每个工具记下哪些请求成员，次序就是行里 `op` 的次序。取值与 21 份请求 Schema 里这些成员的枚举逐一相同，
@@ -109,6 +116,7 @@ export const TOOL_USAGE_OPERATIONS: {
   wakeflow_publish_requirement: [
     member("mode", MODES),
     member("action", ["publish", "activate", "withdraw"]),
+    member("package.demandType", DEMAND_TYPES),
   ],
   wakeflow_inspect_board: [member("view", ["list", "package"])],
   wakeflow_create_demand: [member("mode", MODES)],
@@ -118,6 +126,7 @@ export const TOOL_USAGE_OPERATIONS: {
   wakeflow_continue_demand: [
     member("mode", MODES),
     member("action", ["continue", "record-decision"]),
+    member("continuation.kind", CONTINUATION_KINDS),
   ],
   wakeflow_record_evidence: [
     member("mode", MODES),

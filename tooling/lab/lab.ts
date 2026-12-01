@@ -56,6 +56,7 @@ const RUNNER_MODULES = [
   "workflow-demand",
   "workflow-target",
   "workflow-test",
+  "workflow-judgment",
   "workflow-pod",
   "workflow",
 ] as const;

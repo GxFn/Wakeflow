@@ -14,6 +14,12 @@ import { useDisposableDurability } from "../../support/disposable-durability.js"
 
 useDisposableDurability();
 
+/**
+ * 2 级（能力）：requirement 切片的决定——章节切分与确认摘要、发布阻塞、标识派生、supplement 与父需求、
+ * 看板投影。全部是读好的文本上的纯函数，不建工作区；归 2 级是因为它在能力目录里并沿用这个目录的
+ * 一次性耐久约定。
+ */
+
 test("requirement prose with routes and filesystem paths is admitted; only a credential blocks (ADR-0031)", () => {
   for (const text of [
     "/api/orders and /docs/spec.md; BigInt/Symbol/函数/数组/Number",
@@ -35,6 +41,7 @@ import {
   deriveRequirementNext,
   selectBoardEntries,
 } from "../../../src/capabilities/requirement/projection.js";
+import { REQUIRED_REQUIREMENT_SECTIONS } from "../../../src/contracts/vocabulary/requirement-sections.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
@@ -97,6 +104,70 @@ test("章节切分：识别中英文标题、报缺章、抽摘要与用户确�
     LANDING,
   ]);
   equal(english.blockers.includes("duplicate-section:requirement.md#goal"), true);
+});
+
+test("可由 Controller 直接决定的事项是可选的一节：四种标题都认成 controller-decisions，进确认摘要并按 cd-N 展示；没带不报缺章、不阻塞（ADR-0011 的 2026-11-30 补记）", () => {
+  const withSection = (heading: string, body: string, demandType: "requirement" | "bug") =>
+    analyzePackageDocuments(demandType, "示例需求", [
+      document(
+        "requirement",
+        "requirement.md",
+        `${FIXTURE_REQUIREMENT_MARKDOWN}\n## ${heading}\n\n${body}\n`,
+      ),
+      LANDING,
+    ]);
+  for (const heading of [
+    "可由 Controller 直接决定的事项",
+    "可由Controller直接决定的事项",
+    "Decisions the Controller may take",
+    "controller  decisions",
+  ]) {
+    const analysis = withSection(
+      heading,
+      "1. 基线里已经失败的检查按没有新增失败处理。\n2. 不稳定的检查列出来，不阻塞。",
+      "requirement",
+    );
+    deepEqual(analysis.missing, [], heading);
+    deepEqual(analysis.blockers, [], heading);
+    equal(analysis.sections.at(5)?.anchor, "controller-decisions", heading);
+    equal(analysis.sections.at(5)?.heading, heading, heading);
+    deepEqual(
+      analysis.summary.map((section) => section.anchor),
+      [
+        "goal",
+        "completion-definition",
+        "non-goals",
+        "acceptance-criteria",
+        "controller-decisions",
+        "testing-decision",
+      ],
+      heading,
+    );
+    equal(
+      analysis.summary.find((section) => section.anchor === "controller-decisions")?.text,
+      "cd-1: 基线里已经失败的检查按没有新增失败处理。\ncd-2: 不稳定的检查列出来，不阻塞。",
+      heading,
+    );
+  }
+  // 没有写成列表的正文原样进摘要：编号是给列表的，不替作者改写。
+  equal(
+    withSection(
+      "Decisions the Controller may take",
+      "None beyond the criteria.",
+      "requirement",
+    ).summary.find((section) => section.anchor === "controller-decisions")?.text,
+    "None beyond the criteria.",
+  );
+  // 不在任何一种 demandType 的必需表里：没带这一节的包与此前一样（上一个测试），带了也不改变别的类型缺什么。
+  for (const required of Object.values(REQUIRED_REQUIREMENT_SECTIONS)) {
+    equal([...required.requirement, ...required.landing].includes("controller-decisions"), false);
+  }
+  deepEqual(
+    withSection("Decisions the Controller may take", "1. x", "bug").missing.map(
+      (entry) => `${entry.path}#${entry.anchor}`,
+    ),
+    ["requirement.md#reproduction", "requirement.md#scope", "landing.md#fix-plan"],
+  );
 });
 
 test("发布阻塞：缺确认、测试决策与类型不符、supersedes 未知、隐私命中", () => {

@@ -170,7 +170,7 @@
         },
         "sections": {
           "type": "array",
-          "maxItems": 20,
+          "maxItems": 22,
           "items": {
             "type": "object",
             "additionalProperties": false,

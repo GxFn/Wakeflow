@@ -75,6 +75,10 @@ preview before the user ever sees the package.
 - `requirement.md`: research question, boundaries, user confirmation.
 - `landing.md`: known facts, method.
 
+One section is optional in every type and required in none: "Decisions the
+Controller may take", in `requirement.md` (below). A package without it is
+complete; nothing checks for it.
+
 ## What each section has to carry
 
 **Goal, requirement delta, research question or reproduction.** The single
@@ -115,6 +119,73 @@ So each item must be:
 Do not write an item you have no way to check. Write the question for the user
 instead.
 
+**Criteria about checks.** A repository's tests, type check, lint and build
+have a state before anyone changes anything, and you have not run them: you
+are read-only and run no build. So an item never says that a check "passes" on
+your word, and never "all checks pass" for a repository nobody measured. Write
+one item per repository and check, with the command exactly as the repository
+declares it, in one of two forms.
+
+*No new failures* - the work is something else and the checks must stay as
+good as they were:
+
+```text
+In `<repository>`, `<command>` reports no new failures: every check failing
+after the change was already failing in the baseline run - the same command
+on the unchanged checkout, before the first edit. The report names the
+failing checks of both runs.
+```
+
+*The red set is the work* - the requirement is to make failing checks pass:
+
+```text
+In `<repository>`, every check failing in the baseline run of `<command>` -
+the same command on the unchanged checkout, before the first edit - passes
+after the change, and none that passed fails. The report names every check
+fixed, every check still failing with its cause, and every check newly
+failing.
+```
+
+In the second form a check left failing means the item is not met. When the
+user already accepts that some may stay red - a check that cannot pass without
+a change in another repository - say so in the item, or delegate it in the
+decisions section below; when they want only part of the red set fixed, name
+that part.
+
+After either form, say what is known about the baseline:
+
+- nobody ran it: "Baseline: not measured.";
+- known from the user's notes, a CI run or an earlier archive: "Baseline: 6
+  failing as of `<date>`, from `<source>`", with the names or the attachment
+  that lists them and whether they are in scope.
+
+The target measures in any case; when its baseline run differs from what you
+wrote, its run stands and its report says so. Written this way an item needs
+no ruling later: whatever the baseline turns out to be, the item still says
+what counts as met.
+
+**Decisions the Controller may take** (optional). The situations the user lets
+the Controller settle without stopping to ask, as a numbered list - the
+situation, then the decision:
+
+```markdown
+## Decisions the Controller may take
+1. A check fails only because a sibling repository's build output is absent:
+   listed with its cause; it does not hold up acceptance.
+2. A check gives different results on two runs of the same tree: listed as
+   flaky, not blocking.
+3. The landing plan leaves the order of two repositories open: the Controller
+   chooses it.
+```
+
+These three are examples, not defaults. Preview shows the section in the
+summary as `cd-1`, `cd-2`, ... in the order you wrote them, and the Controller
+names the item whenever it decides under it. You may propose items as
+recommendations; they count only because the user confirms the summary that
+shows them, so write only what was agreed. Leave the heading out when nothing
+is delegated - then the Controller asks. It is no place for scope, for a
+criterion, or for anything that widens what a target may change.
+
 **User confirmation.** Who confirmed what, and when. This section exists
 because publishing without the user's confirmation is the failure the flow is
 built to prevent.
@@ -137,6 +208,12 @@ never promise that the Controller will check one outside the contract.
 For a real environment name the environment reference, where each
 configuration value comes from, how data is prepared and reset, which
 resources are exclusive and which shared, and which operations are allowed.
+Whatever the mode, name each repository's check commands here with the file
+that declares them, what a check needs that its own checkout cannot give - a
+sibling repository's install or build output, a service - and who provides it,
+and which repositories must never be worked on at the same time (two that
+install into the same sibling). The Controller orders the work from this, and
+a target never builds a sibling to get it.
 
 **Correcting after an escalation.** A package that answers an escalation
 states the observed effect and the expected effect side by side, and what in
@@ -148,8 +225,11 @@ how the question will be answered.
 ## The summary and confirmation point 1
 
 Preview returns a one-page summary drawn from the goal-level sections, the
-completion definition, the non-goals, the scope and the testing decision. That
-summary is what the user confirms.
+completion definition, the non-goals, the scope, the acceptance criteria as
+parsed, the decisions the Controller may take when the package has that
+section, and the testing decision. That summary is what the user confirms. If
+your draft has the decisions section and the summary does not show it, the
+heading was not recognized: use the heading above.
 
 Give it to them verbatim. Do not paraphrase it into something more agreeable,
 and do not answer on their behalf because the intent seems obvious. If the
@@ -189,11 +269,15 @@ What is observably true when this is done.
 
 ## Acceptance criteria
 1. One observable, singular, stable check.
-2. ...
+2. In <repository>, <command> reports no new failures against the baseline
+   run. Baseline: not measured.
 
 ## User confirmation
 Who confirmed which summary, and when.
 ```
+
+Add `## Decisions the Controller may take` only when the user delegated
+something; the skeleton leaves it out on purpose.
 
 `landing.md`:
 
@@ -216,6 +300,9 @@ fail mean.
 
 - Every factual claim traced to a file you opened.
 - Every acceptance criterion checkable by someone else.
+- No item says a check passes on your word: one of the two forms, and the
+  baseline with its source or "not measured".
+- Every item under "Decisions the Controller may take" agreed by the user.
 - Non-goals written down, not assumed.
 - No absolute local path, no credential, no private handle.
 - The demand type's required sections all present, with real content under

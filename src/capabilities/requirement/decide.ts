@@ -161,12 +161,23 @@ function summaryOf(
 }
 
 /**
- * 验收节在确认摘要里按解析出的条目展示（`ac-1: …`），而不是原文：用户确认的就是 Controller 之后
- * 引用的那份可引用列表；原文里缩进、编号与解析结果不一致时，差异在确认前就看得见（§13.161 B4-2）。
+ * 摘要里按解析出的条目展示的章节与条目前缀。验收标准是 `ac-N`，任务包的验收锚点引用它；交给 Controller
+ * 直接决定的事项是 `cd-N`（ADR-0011 的 2026-11-30 补记），按其中一条做出的评审决定在理由里点名它。
+ */
+const SUMMARY_ITEM_PREFIXES: ReadonlyMap<string, string> = new Map([
+  ["acceptance-criteria", "ac"],
+  ["controller-decisions", "cd"],
+]);
+
+/**
+ * 这两节在确认摘要里按解析出的条目展示（`ac-1: …`、`cd-1: …`），而不是原文：用户确认的就是 Controller
+ * 之后引用的那份可引用列表；原文里缩进、编号与解析结果不一致时，差异在确认前就看得见（§13.161 B4-2）。
+ * 没有写成列表的正文原样展示。
  */
 function sectionSummaryBody(anchor: string, body: string): string {
-  if (anchor !== "acceptance-criteria") return body;
-  const items = parseMarkdownListItems(body, "ac");
+  const prefix = SUMMARY_ITEM_PREFIXES.get(anchor);
+  if (prefix === undefined) return body;
+  const items = parseMarkdownListItems(body, prefix);
   return items.length === 0 ? body : items.map((item) => `${item.itemId}: ${item.text}`).join("\n");
 }
 

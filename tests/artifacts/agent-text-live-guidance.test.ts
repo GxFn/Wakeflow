@@ -8,6 +8,7 @@ import {
   STALE_WINDOW_RESUME,
 } from "../../src/capabilities/observation/decide.js";
 import { planEvidenceLocator } from "../../src/capabilities/result-review/decide.js";
+import { resolveRequirementSectionAnchor } from "../../src/contracts/vocabulary/requirement-sections.js";
 import {
   CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS,
   renderClaudeCodeAgentText,
@@ -1097,4 +1098,119 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
     "the Target skill admits the messaging route the permit names (the desktop callback)",
   );
   equal(flat(source(TARGET)).includes("not a cross-session messaging tool"), false);
+});
+
+/**
+ * 1.4.7 批 2（open-items K23）：基线与相对验收只改了文字，没有哪个工具替这三份技能对账，所以它们必须说同一件
+ * 事。Design 把检查类的验收写成相对基线，两种形式都给出，基线要么有出处要么写"没量过"；目标改之前先量、
+ * 提交之后用同样的命令再量、按名字比较，并按固定的三行上报；Controller 把这一对运行当证据来权衡而不是一律
+ * 重跑，依据的条件清单在评审参考里，读 diff 不可省，跨仓库的检查只在收尾跑一次；没有哪句话让 Controller
+ * 规划一个只做测量的任务。"可由 Controller 直接决定的事项"一节在各处用同一个标题，而且正是词汇表认的
+ * 那个标题（ADR-0011 的 2026-11-30 补记）。
+ */
+const DESIGN = "skills/wakeflow-design/SKILL.md";
+const REQUIREMENT_PACKAGE = "skills/wakeflow-design/references/requirement-package.md";
+const CRAFT = "skills/wakeflow-target/references/craft.md";
+const DELEGATED_HEADING = "Decisions the Controller may take";
+
+test("K23：基线运行与相对验收在三份技能里是同一套说法，那一节的标题就是代码认的标题", () => {
+  for (const file of [DESIGN, REQUIREMENT_PACKAGE, TARGET, CRAFT, CONTROLLER, DELIVERY, REVIEW]) {
+    ok(flat(source(file)).includes("baseline"), `${file} never speaks of the baseline run`);
+  }
+
+  includesAll(
+    flat(source(REQUIREMENT_PACKAGE)),
+    [
+      'an item never says that a check "passes" on your word',
+      "reports no new failures: every check failing after the change was already failing in the baseline run",
+      "every check failing in the baseline run of `<command>`",
+      "The report names every check fixed, every check still failing with its cause, and every check newly failing",
+      "In the second form a check left failing means the item is not met",
+      '"Baseline: not measured."',
+      "its run stands and its report says so",
+      "they count only because the user confirms the summary that shows them",
+    ],
+    "design reference",
+  );
+  ok(flat(source(DESIGN)).includes('Never write that a check "passes"'));
+
+  includesAll(
+    flat(source(TARGET)),
+    [
+      "make the baseline run before your first edit",
+      "A red baseline is a finding to report, not a reason to stop; a failure the package does not ask you to fix is not yours to fix",
+      "After your last commit run the same commands again",
+      "newly failing, fixed, still failing",
+      "a red baseline alone never stops you",
+    ],
+    "target skill",
+  );
+  includesAll(
+    flat(source(CRAFT)),
+    [
+      "baseline | <command> | <revision> | <runtime; sibling state> | <n> passed, <n> failed | failing: <names>",
+      "after | <command> | <revision> | <runtime; sibling state> | <n> passed, <n> failed | failing: <names>",
+      "compared | newly failing: <names, or none> | fixed: <names, or none> | still failing: <names with cause>",
+      "Compare by name, never by count",
+      "never install or build in another repository to make one go away",
+      "Still-failing checks are named one by one with their cause when making them pass is the task",
+    ],
+    "craft reference",
+  );
+  // 逐条锚点的状态词与报告合同一致（此前这一节写的是 satisfied / not satisfied）。
+  for (const status of ["`passed`", "`failed`", "`blocked`", "`not-run`"]) {
+    ok(source(CRAFT).includes(`- **${status}**`), `craft reference lacks the status ${status}`);
+  }
+  equal(source(CRAFT).includes("satisfied"), false);
+
+  const bodyClause =
+    "a report's baseline and after runs are evidence to weigh, not a run to repeat by default";
+  for (const rendered of [claude(CONTROLLER), codex(CONTROLLER)]) {
+    ok(rendered.includes(bodyClause), "the Controller skill body carries the reliance clause");
+  }
+  const review = flat(source(REVIEW));
+  includesAll(
+    review,
+    [
+      "Reading the diff stays mandatory",
+      "nothing in the tool checks it",
+      "both runs are named: the command, the two revisions, the failing checks by name",
+      "the after set is inside the before set",
+      "touch no test, check configuration or lockfile the task did not ask for",
+      "`sessionPrompts` shows nothing the report did not declare",
+      "it is not a rework of this same check",
+      'the criterion is absolute ("all pass") rather than relative',
+      "Run that check once, near the end of a Demand that touches more than one repository",
+      "fixed, still failing with its cause, newly failing",
+      "Open the `rationale` with the item",
+      "Do not escalate and answer yourself",
+      "No such section, or no item that fits, means nothing was delegated: ask",
+    ],
+    "review reference",
+  );
+  includesAll(
+    flat(source(DELIVERY)),
+    [
+      "you never plan a task whose only purpose is to measure",
+      "A question from one target does not stop the others",
+      "ask the user once",
+      "`controller-decisions`",
+      "reports no new failures against the run made on the unchanged checkout before the first edit",
+    ],
+    "delivery reference",
+  );
+
+  equal(resolveRequirementSectionAnchor(DELEGATED_HEADING), "controller-decisions");
+  for (const file of [DESIGN, REQUIREMENT_PACKAGE, TARGET, CRAFT, DELIVERY, REVIEW]) {
+    ok(
+      flat(source(file)).includes(`"${DELEGATED_HEADING}"`),
+      `${file} names the section by another heading`,
+    );
+  }
+  // 骨架里没有这一节：交出决定是使用者说了才写的，不是模板里现成的一格。
+  const skeletons = source(REQUIREMENT_PACKAGE).slice(
+    source(REQUIREMENT_PACKAGE).indexOf("## Skeletons"),
+  );
+  equal(skeletons.includes(`\n## ${DELEGATED_HEADING}\n`), false);
+  ok(review.includes("`cd-1`") && flat(source(REQUIREMENT_PACKAGE)).includes("`cd-1`"));
 });

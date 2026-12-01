@@ -1346,6 +1346,68 @@ test("摘要章节上限跟随两份文档乘以摘要锚点数", () => {
   deepEqual(found, [2 * REQUIREMENT_SUMMARY_ANCHORS.length]);
 });
 
+test("带“可由 Controller 直接决定的事项”一节的需求包：预览的摘要把它列成 cd-N 给使用者确认，发布后的记录与看板的包视图带着 controller-decisions 这个锚点（ADR-0011 的 2026-11-30 补记）", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const root = workspace.root;
+  writeDrafts(
+    workspace,
+    `${FIXTURE_REQUIREMENT_MARKDOWN}\n## Decisions the Controller may take\n\n1. A check that already failed in the baseline run is judged as no new failure.\n2. A check that differs between two runs of the same tree is listed, not blocking.\n`,
+  );
+  const request = {
+    root,
+    mode: "preview",
+    action: "publish",
+    package: packageInput(workspace, { confirmation: { confirmedAt: CONFIRMED_AT } }),
+  };
+  const ready = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
+  if (ready.kind !== "WakeflowRequirementPublicationPreview" || ready.planDigest === null)
+    throw new Error("Expected a ready preview.");
+  deepEqual(ready.blockers, []);
+  deepEqual(ready.summary?.missingSections, []);
+  deepEqual(
+    ready.summary?.sections.map((section) => section.anchor),
+    [
+      "goal",
+      "completion-definition",
+      "non-goals",
+      "acceptance-criteria",
+      "controller-decisions",
+      "testing-decision",
+    ],
+  );
+  const delegated = ready.summary?.sections.find(
+    (section) => section.anchor === "controller-decisions",
+  );
+  equal(delegated?.heading, "Decisions the Controller may take");
+  equal(
+    delegated?.text,
+    "cd-1: A check that already failed in the baseline run is judged as no new failure.\ncd-2: A check that differs between two runs of the same tree is listed, not blocking.",
+  );
+
+  const applied = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    { ...request, mode: "apply", planDigest: ready.planDigest },
+    { clock },
+  );
+  if (applied.kind !== "WakeflowRequirementPublicationMutation")
+    throw new Error("Expected a mutation.");
+  equal(applied.disposition, "published");
+  const view = await INSPECT_BOARD_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    root,
+    view: "package",
+    requirementId: applied.package.requirementId,
+  });
+  if (view.kind !== "WakeflowBoardPackage") throw new Error("Expected a package view.");
+  deepEqual(
+    view.record.sections
+      .filter((section) => section.anchor === "controller-decisions")
+      .map((section) => `${section.path}#${section.heading}`),
+    ["requirement.md#Decisions the Controller may take"],
+  );
+});
+
 test("段落、表格或缺失的验收条目在发布前阻止，旧 v1 章节语法不被改写", async (t) => {
   const workspace = await fixture(t);
   for (const [demandType, body] of [

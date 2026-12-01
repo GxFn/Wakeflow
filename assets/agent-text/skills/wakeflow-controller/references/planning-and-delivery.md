@@ -23,7 +23,10 @@ lineage, not a correction.
   rework lands as one more commit on top and "exactly one commit" turns false.
 - **Acceptance anchors** - each one bound to an acceptance-criteria item that
   exists in the requirement package. An invented anchor is refused; that
-  refusal is protecting the trace from requirement to result.
+  refusal is protecting the trace from requirement to result. For an item
+  about checks the anchor's probe is the exact command and its expected is
+  the item's own form - no new failures against the target's baseline run, or
+  the baseline's failing checks fixed ("Baseline runs" below).
 - **Required evidence kinds** - optional, and every kind you name is a
   completion gate you must then satisfy with a record. For committed work
   leave it out or name `commit` alone: the import records each reported
@@ -36,10 +39,11 @@ into the goal, the expectation and the anchor again; a one-file change needs a
 few lines. Context you add is what you verified and the target cannot see.
 
 What Wakeflow derives and you must not restate: the window, the environment,
-the baselines. What you must state when it is true: an environment prerequisite
-the checkout cannot satisfy alone - a sibling repository's build output, a
-service, a credential - and who provides it; a product window must not build or
-change another repository to get it.
+the baselines (the accepted implementation results a test package is tested
+against - not the baseline runs below). What you must state when it is true:
+an environment prerequisite the checkout cannot satisfy alone - a sibling
+repository's build output, a service, a credential - and who provides it; a
+product window must not build or change another repository to get it.
 
 Lineage rules that decide which call you make:
 
@@ -96,6 +100,45 @@ When the requirement package asks for user review of the task plan, show the
 plan to the user and get their answer before applying. That is the flow's
 second confirmation point.
 
+## Baseline runs
+
+Nobody can judge "the checks pass" without knowing what they did before the
+change, and Design ran nothing. The one party that can compare like with like
+measures it: each target makes a baseline run in its own checkout before its
+first edit and runs the same commands after its last commit (the target skill
+has the procedure). You do not measure it for them, and you never plan a task
+whose only purpose is to measure - an accepted target counts its anchors as
+covered. What is yours at planning:
+
+- Let the requirement speak for the checks. The package's `sectionAnchors`
+  are the requirement sections the prompt tells the target to read: name the
+  testing decision there (`testing-decision`: the commands, what is known of
+  each baseline) and put the command into the anchor's probe. "Not measured"
+  stays "not measured": never turn it into a fact, and never write "all pass"
+  into an anchor on nobody's measurement.
+- When the requirement has a "Decisions the Controller may take" section,
+  name it there too (`controller-decisions`), so the target knows which
+  situations are already settled and reports them instead of stopping.
+- Turn what the landing document says about repositories that must not be
+  worked on at the same time, or that need a sibling's install or build
+  output, into order (`dependsOn`) and into the prerequisite sentence above.
+  A check that fails because a sibling's output is absent is reported with
+  that cause, before and after; when the requirement wants it green, the
+  sibling's own target produces the output first.
+- Deliver together everything the order allows, so each baseline is known
+  early.
+
+A question from one target does not stop the others. When a result raises
+something only the user can settle - a baseline run that could not be made, a
+failure neither the criteria nor the decisions section covers - park that
+result (`blocked`, naming what is needed), keep the remaining targets moving,
+and ask the user once, when their answers are what the rest of the work waits
+for: every open question in one message, each with its options and your
+recommendation. Then decide each parked result again with its resumption and
+the answer. While an escalation waits, planning, delivery and completion are
+refused for the whole Demand: keep it for the question that does stop
+everything.
+
 ## Step 7 - Preparing a delivery
 
 `wakeflow_prepare_delivery` does the whole preparation in one call: it takes
@@ -122,7 +165,10 @@ send the user to that pod's Design window instead. For a small change the user a
 implementation task, nothing to test separately - `wakeflow_quick_demand` does
 steps 3 to 7 in one confirmed step instead of five turns. Give it the
 repository, a short title, the user's request in their words and, when they
-said how they will know it is done, one line per criterion in `doneWhen`.
+said how they will know it is done, one line per criterion in `doneWhen`. A
+line about a check ("the tests pass") is written relative, because nobody has
+measured that repository: "`<command>` reports no new failures against the
+run made on the unchanged checkout before the first edit".
 
 1. `mode: "preview"` writes nothing. It returns the two-document requirement
    package Wakeflow generated from the sentence (`summary.requirement`,

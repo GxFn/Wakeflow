@@ -6,7 +6,7 @@ import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { computeDeliveryPromptDigest, createDeliveryEnvelope, deliveryTaskPackageRef, } from "../../governance/delivery/delivery-envelope.js";
-import { createDeliveryOutcome, } from "../../governance/delivery/delivery-outcome.js";
+import { createDeliveryOutcome, DELIVERY_LANDING_SILENCE_MILLISECONDS, } from "../../governance/delivery/delivery-outcome.js";
 import { deliveryPermitPromptRef, materializeDeliveryPermitPrompt, } from "../../governance/demand/delivery-permit-prompt-file.js";
 import { createDeliveryRearm, } from "../../governance/delivery/delivery-rearm.js";
 import { createTargetDeliveryProductDefectRemediationContext } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
@@ -17,7 +17,7 @@ import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { observeHostAssetState } from "../../application/observation/workspace-observation.js";
-import { deriveTargetResultCallbackStatus, createTargetResultCallbackReissue, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, } from "../../governance/result/target-result-callback.js";
+import { deriveTargetResultCallbackStatus, createTargetResultCallbackReissue, } from "../../governance/result/target-result-callback.js";
 import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
 import { computeTaskPackageDigest, } from "../../governance/tasking/task-package.js";
 import { createInitialTestExecutionAttempt, createRerunTestExecutionAttempt, } from "../../governance/testing/test-execution-attempt.js";
@@ -29,7 +29,7 @@ import { deriveDurableId } from "../../kernel/ids.js";
 import { listPodWorktreeReceipts } from "../../governance/pod/pod-worktree-receipts.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
 import { countPromptCharacters } from "../../kernel/prompt-digest.js";
-import { createWorkClaim, deriveWorkClaimId, inspectWorkClaim, releaseWorkClaim, releaseWorkClaimIfHeld, takeWorkClaim, } from "../../governance/delivery/work-claims.js";
+import { createWorkClaim, deriveWorkClaimId, inspectWorkClaim, MAXIMUM_WORK_CLAIM_GENERATION, releaseWorkClaim, releaseWorkClaimIfHeld, takeWorkClaim, } from "../../governance/delivery/work-claims.js";
 import { readWakeflowSessionRecords, readWakeflowWindowBinding, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
 import { RECORD_DELIVERY_OUTCOME_CONTRACT, WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { deriveClaimBlocker, deriveDeliveryDisposition, derivePermissionModeBlocker, derivePrepareBlockers, deriveRearmBlockers, expectedLaunchPermissionMode, landingSilenceExceeded, prepareDependsOnRearm, } from "./decide.js";
@@ -1188,11 +1188,12 @@ async function loadResultEvent(context, claimId) {
 }
 /**
  * 回调重发（§13.87 D1）：只在 silent（签发后超过静默阈值仍无落地记录）时允许；不取声明，
- * 按当前 Controller 绑定重算目标（绑定已换即旧代际作废），代际加一，上限三次。
+ * 按当前 Controller 绑定重算目标（绑定已换即旧代际作废），代际加一，上限三次。静默阈值与代际上限都是投递的
+ * 那两个值（S5）：落地静默 `DELIVERY_LANDING_SILENCE_MILLISECONDS` 与声明代际上限 `MAXIMUM_WORK_CLAIM_GENERATION`。
  */
 async function decideCallbackReissue(context, target, binding) {
     const callback = target.currentDelivery.targetResult.callback;
-    if (callback.generation >= TARGET_RESULT_CALLBACK_GENERATION_LIMIT) {
+    if (callback.generation >= MAXIMUM_WORK_CLAIM_GENERATION) {
         rejectWith([`callback-limit:${callback.generation}`], "$request.deliveryId");
     }
     const route = await loadRoute(context, callback.controllerWindowId);
@@ -1206,7 +1207,7 @@ async function decideCallbackReissue(context, target, binding) {
         landingRecords: records,
         acknowledged: false,
         now,
-        silenceMilliseconds: TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
+        silenceMilliseconds: DELIVERY_LANDING_SILENCE_MILLISECONDS,
     });
     if (status.status !== "silent")
         rejectWith([`callback-${status.status}`], "$request.deliveryId");

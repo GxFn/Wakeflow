@@ -52,7 +52,11 @@ const HOLDER_FIELDS = Object.freeze([
 const BINDING_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 /** 声明代际上限；投递的 rearm 上限由它派生（`DELIVERY_REARM_LIMIT = MAXIMUM_WORK_CLAIM_GENERATION - 1`）。 */
 export const MAXIMUM_WORK_CLAIM_GENERATION = 4;
-/** 声明只作恢复门的时长：超过两小时且持有者消失时才允许强制释放（能力卡 2）。 */
+/**
+ * 声明只作恢复门的时长（能力卡 2）。超过它本身不够：endpoint 的 release-claim 只在声明是孤儿（持有者不是活动
+ * Demand，或窗口当前绑定不是它记下的那一代）、端点确定不在了、持有会话以 `/clear` 以外的方式结束了，或超过这个
+ * 时长且没有观察到窗口还活着时强制释放（使用者裁决 2026-12-01 第 4 条，登记簿 Y25）。
+ */
 export const WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS = 2 * 60 * 60 * 1000;
 function parseId(value, kind, path) {
     try {

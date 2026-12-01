@@ -27,7 +27,7 @@ import { createImplementationTargetResult, ImplementationTargetResultError, } fr
 import { createImplementationTargetResultReport } from "../../governance/result/implementation-target-result-report.js";
 import { targetResultIdForClaim, } from "../../governance/result/target-result.js";
 import { classifyTargetSessionPrompts, unobservedTargetSessionPrompts, } from "../../governance/result/target-session-prompts.js";
-import { deriveTargetResultCallbackId, deriveTargetResultCallbackStatus, createTargetResultCallbackRecord, TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS, } from "../../governance/result/target-result-callback.js";
+import { deriveTargetResultCallbackId, deriveTargetResultCallbackStatus, createTargetResultCallbackRecord, } from "../../governance/result/target-result-callback.js";
 import { createTestTargetResult, TestTargetResultError, } from "../../governance/result/test-target-result.js";
 import { createTestTargetResultReport } from "../../governance/result/test-target-result-report.js";
 import { createControllerImplementationReviewDecision, } from "../../governance/review/controller-implementation-review-decision.js";
@@ -38,6 +38,7 @@ import { fail, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { listHelperNudgeRecords } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservationRecord, readHostHookObservations, } from "../../kernel/hook-observations.js";
 import { releaseWorkClaimIfHeld } from "../../governance/delivery/work-claims.js";
+import { DELIVERY_LANDING_SILENCE_MILLISECONDS } from "../../governance/delivery/delivery-outcome.js";
 import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
 import { readWakeflowSessionRecords, readWakeflowWindowBindings, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
 import { INSPECT_TARGET_RESULT_REVIEW_CONTRACT, WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
@@ -930,7 +931,8 @@ async function inspectReview(context, request) {
         landingRecords: evidence.callbackRecords,
         acknowledged: unit.currentDecision !== null,
         now: nowFrom(context.execution),
-        silenceMilliseconds: TARGET_RESULT_CALLBACK_SILENCE_MILLISECONDS,
+        // 回调的静默阈值就是投递落地的那一个（S5）。
+        silenceMilliseconds: DELIVERY_LANDING_SILENCE_MILLISECONDS,
     });
     const testView = testUnitView(history, unit, evidence.targetCompletion);
     const resumptionBasis = resumptionBasisView(unit);

@@ -12,7 +12,8 @@ import { parseJsonValue } from "../../../foundation/data/json-value.js";
 import { createRuntimeJsonSchemaValidator } from "../../../foundation/schema/runtime-json-schema.js";
 import { parseUtcInstant } from "../../../foundation/time/utc-instant.js";
 import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
-import { deriveTargetResultCallbackId, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, } from "../../result/target-result-callback.js";
+import { MAXIMUM_WORK_CLAIM_GENERATION } from "../../delivery/work-claims.js";
+import { deriveTargetResultCallbackId } from "../../result/target-result-callback.js";
 import { assertRerunTestExecutionAttemptFollows, parseTestExecutionAttempt, } from "../../testing/test-execution-attempt.js";
 import { currentTestTargetsOf, DEMAND_AGGREGATE_STATE_ARTIFACT_KIND, DEMAND_AGGREGATE_STATE_SCHEMA_VERSION, fail, lastTestAttempt, } from "./demand-aggregate-state-model.js";
 import { parseRequirementLineageReference } from "../../ledger/requirement-lineage.js";
@@ -91,7 +92,8 @@ function parseCallbackSummary(value, targetResultId, path) {
     if (callbackId !== deriveTargetResultCallbackId(targetResultId) ||
         !Number.isSafeInteger(value.generation) ||
         value.generation < 1 ||
-        value.generation > TARGET_RESULT_CALLBACK_GENERATION_LIMIT) {
+        // 回调代际上限就是声明代际上限（S5）。
+        value.generation > MAXIMUM_WORK_CLAIM_GENERATION) {
         fail("relation", `${path}/callbackId`);
     }
     return Object.freeze({

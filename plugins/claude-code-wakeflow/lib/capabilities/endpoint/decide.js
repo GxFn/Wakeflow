@@ -1,5 +1,11 @@
-function reject(code, reason, path) {
-    return Object.freeze({ accepted: false, code, reason, path });
+function reject(code, reason, path, details) {
+    return Object.freeze({
+        accepted: false,
+        code,
+        reason,
+        path,
+        ...(details === undefined ? {} : { details: Object.freeze({ ...details }) }),
+    });
 }
 /**
  * 跨窗口句柄唯一性：句柄已被别的窗口持有即冲突。服务层在锁外用加载快照路由（早拒绝），进锁后用重读的
@@ -67,15 +73,45 @@ function decideDecommission(state, command) {
         verification: machineVerified ? "machine-verified" : "manual-host-gate",
     });
 }
+/**
+ * 持有会话以清空以外的方式结束了：绑定会话最新的 `session-end` 晚于它最新的 `session-start`（W4），且那条 end
+ * 不是 `/clear` 留下的。清空结束的是会话，不是窗口——窗口还在，在途的投递属于清空留下的那个会话（Y25）。
+ * release-claim 的判定与端点的 `next` 用这同一个判断。
+ */
+export function holderEndedOtherThanClear(state) {
+    if (state.binding === null)
+        return false;
+    const handle = state.binding.handleValue;
+    return state.endedSessions.has(handle) && !state.clearEndedSessions.has(handle);
+}
+/**
+ * 强制释放工作认领（使用者裁决 2026-12-01 第 4 条）：
+ *
+ *   releasable = orphan || absent(liveness) || (holderEnded && !endedByClear) || (expired && !alive(liveness))
+ *
+ * 孤儿认领在活着的窗口上也放行（它保护的投递已经不属于任何活动 Demand 或这一代绑定）；端点确定不在了放行；持有
+ * 会话以清空以外的方式结束放行；超过两小时只在没有观察到窗口还活着时放行。拒绝仍是 `claim-active`，details
+ * 说明为什么（布尔与存活结论，不带标识）。
+ */
 function decideReleaseClaim(state, command) {
     if (state.claim === null)
         return reject("not-found", "claim-absent", "$request.windowId");
     if (state.claim.claimDigest !== command.expectedClaimDigest) {
         return reject("precondition-failed", "claim-drift", "$request.expectedClaimDigest");
     }
-    const holderEnded = state.binding !== null && state.endedSessions.has(state.binding.handleValue);
-    if (!(state.claim.expired || holderEnded || absent(command.liveness))) {
-        return reject("precondition-failed", "claim-active", "$request.evidence");
+    const releasable = state.claim.orphan ||
+        absent(command.liveness) ||
+        holderEndedOtherThanClear(state) ||
+        (state.claim.expired && !alive(command.liveness));
+    if (!releasable) {
+        const sessionEnded = state.binding !== null && state.endedSessions.has(state.binding.handleValue);
+        return reject("precondition-failed", "claim-active", "$request.evidence", {
+            orphan: String(state.claim.orphan),
+            expired: String(state.claim.expired),
+            sessionEnded: String(sessionEnded),
+            endedByClear: String(sessionEnded && !holderEndedOtherThanClear(state)),
+            presence: command.liveness.presence,
+        });
     }
     return Object.freeze({
         accepted: true,

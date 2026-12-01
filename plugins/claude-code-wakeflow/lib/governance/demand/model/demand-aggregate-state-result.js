@@ -1,5 +1,6 @@
+import { MAXIMUM_WORK_CLAIM_GENERATION } from "../../delivery/work-claims.js";
 import { targetResultIdForClaim } from "../../result/target-result.js";
-import { deriveTargetResultCallbackId, TARGET_RESULT_CALLBACK_GENERATION_LIMIT, } from "../../result/target-result-callback.js";
+import { deriveTargetResultCallbackId, } from "../../result/target-result-callback.js";
 import { fail, } from "./demand-aggregate-state-model.js";
 import { parseDemandAggregateState, targetResultIdInUse } from "./demand-aggregate-state-wire.js";
 /**
@@ -188,7 +189,8 @@ export function reissueCallbackInDemandAggregateState(current, reissue) {
     if (callback.callbackId !== reissue.callbackId ||
         callback.generation !== reissue.previousGeneration ||
         callback.promptDigest !== reissue.promptDigest ||
-        reissue.generation > TARGET_RESULT_CALLBACK_GENERATION_LIMIT) {
+        // 回调代际上限就是声明代际上限（S5）。
+        reissue.generation > MAXIMUM_WORK_CLAIM_GENERATION) {
         fail("transition", "$/targetTasks");
     }
     return parseDemandAggregateState({

@@ -6,7 +6,7 @@ import { assertNoActiveDemand, readDemandPodId, } from "../../governance/demand/
 import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
-import { ModuleError } from "../../foundation/error/module-error.js";
+import { errorReasonOf, ModuleError } from "../../foundation/error/module-error.js";
 import { settleObservedResourceEntry } from "../../foundation/filesystem/durable-resource-entry-settlement.js";
 import { listPodWorktreeReceiptsAnyHost } from "../../governance/pod/pod-worktree-receipts.js";
 import { inspectWorkClaim, releaseWorkClaim } from "../../governance/delivery/work-claims.js";
@@ -16,14 +16,16 @@ import { createDemandCompletion } from "../../governance/lifecycle/demand-comple
 import { buildDemandPostAcceptanceRoute, DemandPostAcceptanceRouteError, } from "../../governance/demand/demand-post-acceptance-route.js";
 import { readDemandResultReviewSnapshotAt } from "../../governance/demand/demand-result-review-snapshot.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
+import { readArchivedDemandJudgment } from "../../governance/observation/archived-demand-observation.js";
+import { renderDemandAttention, renderUnavailableDemandAttention, } from "../../governance/observation/demand-attention-text.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
-import { demandArchiveRef } from "../../kernel/layout.js";
+import { demandArchivePageRef, demandArchiveRef } from "../../kernel/layout.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
 import { archiveRequirementClaim, claimRequirementPackage, readRequirementClaimState, reclaimRequirementPackage, refreshRequirementBoardIndexQuietly, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
 import { createArchiveManifest, findLatestDemandArchive, mapFoundationError, readArchivePayload, readDemandRootSnapshot, readPayloadFiles, restoreDemandRoot, retireDemandRoot, sealDemandArchive, settleAbsentDemandRoot, settleSealedArchive, payloadTexts, } from "./archive.js";
 import { closeSliceContext, demandRootExists, nextAfterMutation, now, openDemandHandle, openSliceContext, releaseDemandHandle, } from "./context.js";
-import { signalOptions } from "../../foundation/node/abort-signal.js";
+import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { cancellationReasonBlockers, computePayloadTreeDigest, deriveCancellationWithdrawalReason, deriveContinueBlockers, deriveDecisionBlockers, deriveTerminalBlockers, payloadPrivacyBlockers, pendingReviewTargets, textPrivacyBlockers, } from "./decide.js";
 import { demandWindowIds } from "../../governance/demand/demand-verify-gates.js";
@@ -1033,6 +1035,38 @@ async function settleArchivedFromWorkspace(context, demandId, retireRestoredRoot
         releasedClaims: 0,
     });
 }
+/** 读回归档算判断的失败：已归类的失败说成"没算出来"；中止、`unexpected` 与没有原因的错误照原样上抛。 */
+function isUnavailableArchiveRead(error) {
+    if (error instanceof OperationAbortedError)
+        return false;
+    if (error instanceof WakeflowError)
+        return error.code !== "unexpected";
+    return error instanceof ModuleError || errorReasonOf(error) !== null;
+}
+/**
+ * 完成的返回里"需要你看的"（1.4.8）：从刚封好的归档读回历史算这条 Demand 的判断——完成、恢复与找到归档已封的
+ * 应用都只有归档可读，所以三者的回答相同。完成不是确认点，最后一次接受可能同一个调用里就归档；Controller 的收尾
+ * 汇报原样列出这几行，再给页面的位置（相对账本根）。归档读不回时是 `unavailable`，完成照样成立。
+ */
+async function completionAttention(context, outcome) {
+    const language = context.snapshot.model.presentation.language;
+    const page = demandArchivePageRef(outcome.archive.archiveRef);
+    try {
+        const judgment = await readArchivedDemandJudgment(context.ledgerRoot, outcome.archive.archiveRef, context.signal);
+        const rendered = renderDemandAttention({
+            items: judgment.attention,
+            language,
+            scope: "demand",
+            acceptsBeforeJudgmentFacts: judgment.acceptsBeforeJudgmentFacts,
+        });
+        return { ...rendered, page, answersRecorded: judgment.answersRecorded };
+    }
+    catch (error) {
+        if (!isUnavailableArchiveRead(error))
+            throw error;
+        return { ...renderUnavailableDemandAttention(language), page };
+    }
+}
 /** 完成与取消共用一份规格，只差动作、两个结果种类与是否一次调用即应用。 */
 function terminalSpec(action, kinds) {
     return {
@@ -1071,6 +1105,10 @@ function terminalSpec(action, kinds) {
                     archive: outcome.archive,
                     package: outcome.package,
                     releasedClaims: outcome.releasedClaims,
+                    // 取消的结果有自己的 Schema，不带这一项；被取消的 Demand 由归档页列出同一节。
+                    ...(action === "complete"
+                        ? { attention: await completionAttention(context, outcome) }
+                        : {}),
                 },
                 next: await nextAfterMutation(context, outcome.demandId),
             }),

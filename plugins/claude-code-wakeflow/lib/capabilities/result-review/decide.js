@@ -1,14 +1,15 @@
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS, } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { DEMAND_REWORK_ESCALATION_THRESHOLD } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
+import { deriveUnionVerdict } from "../../governance/result/test-step-view.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
 import { findPromptLanding } from "../../kernel/prompt-digest.js";
 /**
  * Wakeflow Capabilities / Result Review：结果导入与评审的纯决定（能力卡 7 修订，§13.87 D2 D3 D6 D7）。
  *
  * 这里没有 I/O：证据定位符只解析成"该读哪份受管证据的哪个成员"的计划，隐私扫描只收集
- * 命中类别，完成证据与回调落地由记录列表派生，允许的决定与决定的阻塞项由分类路由表派生，
- * approved 基线由同目标尝试链与 retest 链派生。
+ * 命中类别，完成证据与回调落地由记录列表派生，允许的决定与决定的阻塞项由分类路由表派生；
+ * 测试的逐步视图（approved 基线）与并集判定在治理层的 `result/test-step-view`（1.4.8 挪下去，判断函数也读它）。
  */
 const MANAGED_EVIDENCE_LOCATOR_ROOT = "artifacts/managed-evidence";
 /**
@@ -324,76 +325,6 @@ export function deriveImplementationDecisionBlockers(decision, view, independent
 export function deriveImplementationAllowedDecisions(view) {
     const decisions = ["accept", "rework", "blocked", "escalate"];
     return Object.freeze(decisions.filter((decision) => deriveImplementationDecisionBlockers(decision, view).length === 0));
-}
-function passedStep(results, match) {
-    for (const result of results) {
-        const stepId = match(result);
-        if (stepId === null)
-            continue;
-        const step = result.steps.find((entry) => entry.stepId === stepId);
-        if (step === undefined || step.verdict !== "pass")
-            continue;
-        return Object.freeze({
-            attemptOrdinal: result.attemptOrdinal,
-            targetTaskId: result.targetTaskId,
-            observed: step.observed,
-            evidence: step.evidence,
-        });
-    }
-    return null;
-}
-/**
- * approved 基线：先看同目标更早的尝试（同 stepId），再看 retest 链里的前代目标（引用同一
- * 需求验收条目的步骤）；只有通过的步骤才是基线，最近一次优先。
- */
-export function deriveStepViews(contractSteps, current, priorAttempts, retestedResults) {
-    const latestFirst = (values) => [...values].sort((left, right) => right.attemptOrdinal - left.attemptOrdinal);
-    const attempts = latestFirst(priorAttempts);
-    const retested = latestFirst(retestedResults);
-    return Object.freeze(contractSteps.map((contractStep) => {
-        const recorded = current.steps.find((step) => step.stepId === contractStep.stepId);
-        const inScope = current.stepIds === null || current.stepIds.includes(contractStep.stepId);
-        if (recorded !== undefined && inScope) {
-            return Object.freeze({
-                stepId: contractStep.stepId,
-                given: contractStep.given,
-                when: contractStep.when,
-                expected: contractStep.then,
-                observed: recorded.observed,
-                evidence: recorded.evidence,
-                verdict: recorded.verdict,
-                failure: recorded.failure ?? null,
-                baseline: null,
-            });
-        }
-        const baseline = passedStep(attempts, () => contractStep.stepId) ??
-            passedStep(retested, (result) => {
-                const match = [...result.itemIdByStepId.entries()].find(([, itemId]) => itemId === contractStep.requirementRef.itemId);
-                return match === undefined ? null : match[0];
-            });
-        return Object.freeze({
-            stepId: contractStep.stepId,
-            given: contractStep.given,
-            when: contractStep.when,
-            expected: contractStep.then,
-            observed: null,
-            evidence: null,
-            verdict: null,
-            failure: null,
-            baseline,
-        });
-    }));
-}
-/** 并集判定：本次 fail 即 fail，含 blocked 即 blocked，任何合同步骤既未通过也无基线即 cannot-conclude。 */
-export function deriveUnionVerdict(views) {
-    if (views.some((view) => view.verdict === "fail"))
-        return "fail";
-    if (views.some((view) => view.verdict === "blocked"))
-        return "blocked";
-    if (views.some((view) => view.verdict !== "pass" && view.baseline === null)) {
-        return "cannot-conclude";
-    }
-    return "pass";
 }
 /** 有记录且未通过的步骤：分类规则（可重跑分类、连续 flaky）只对它们生效。 */
 function failedViews(views) {

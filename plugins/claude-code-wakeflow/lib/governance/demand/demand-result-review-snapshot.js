@@ -239,13 +239,17 @@ export async function readDemandResultReviewSnapshotAt(root, path, signal) {
     }
 }
 /**
- * 从 ledger 归档包的 `payload/`（Demand 根的可移植副本）读评审快照（§13.130）：提交按归档节点政策
- * 读出（不要求私有模式），摘要链与审计规则与活动根完全相同。只读。
+ * 从 ledger 归档包的 `payload/`（Demand 根的可移植副本）读完整审计出的历史（§13.130）：提交按归档节点
+ * 政策读出（不要求私有模式），摘要链与审计规则与活动根完全相同。评审快照由它构造；1.4.8 的判断函数读的
+ * 也是它。只读。
  */
-export async function readArchivedDemandResultReviewSnapshot(payloadRootValue, options) {
+export async function readArchivedDemandTargetResultHistory(payloadRootValue, options) {
     const signal = options?.signal;
     // 归档读法的调用方只区分“读得出”与“带原因读不出”：事件存储与仓储各自的错误照原样上抛。
     const read = await readAllDemandFileEventCommits(payloadRootValue, signal, "archived");
-    const sources = DemandEventSourcingRepository.auditTargetResultHistoryOfCommits(read.commits);
-    return buildDemandResultReviewSnapshotFromHistory(sources);
+    return DemandEventSourcingRepository.auditTargetResultHistoryOfCommits(read.commits);
+}
+/** 从 ledger 归档包的 `payload/` 读评审快照：同一次历史读取（`readArchivedDemandTargetResultHistory`）。只读。 */
+export async function readArchivedDemandResultReviewSnapshot(payloadRootValue, options) {
+    return buildDemandResultReviewSnapshotFromHistory(await readArchivedDemandTargetResultHistory(payloadRootValue, options));
 }

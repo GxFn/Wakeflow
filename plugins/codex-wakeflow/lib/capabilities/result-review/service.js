@@ -11,10 +11,14 @@ import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/ev
 import { parseDemandEventStreamRevision } from "../../contracts/identity/demand-event-stream-position.js";
 import { deliveryBearingTargetOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { readDemandDelegatedItems } from "../../governance/demand/demand-acceptance-coverage.js";
+import { demandTestStepViews } from "../../governance/demand/demand-test-step-views.js";
 import { decideTargetResultReviewInDemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-review.js";
 import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
 import { recordManagedCommitEvidence } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
+import { renderDemandAttention } from "../../governance/observation/demand-attention-text.js";
+import { judgeDemand } from "../../governance/observation/demand-judgment.js";
+import { demandJudgmentRecordsOf } from "../../governance/observation/demand-judgment-records.js";
 import { ManagedEvidenceConfiguredSourceRootError } from "../../governance/evidence/managed-evidence-configured-source-root.js";
 import { MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES, MANAGED_EVIDENCE_PAYLOAD_LIMITS, } from "../../governance/evidence/managed-evidence-manifest.js";
 import { loadManagedEvidenceRecord, ManagedEvidenceRecordReaderError, readManagedEvidencePayloadMember, } from "../../governance/evidence/managed-evidence-record-reader.js";
@@ -37,7 +41,7 @@ import { releaseWorkClaimIfHeld } from "../../governance/delivery/work-claims.js
 import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
 import { readWakeflowSessionRecords, readWakeflowWindowBindings, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
 import { INSPECT_TARGET_RESULT_REVIEW_CONTRACT, WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { collectEvidenceReferences, deriveAnchorResultBlockers, deriveCallbackLanding, deriveCredentialBlockers, deriveDelegatedItemBlockers, deriveImplementationAllowedDecisions, deriveImplementationDecisionBlockers, derivePrivacyRules, deriveResumptionBlockers, deriveStepViews, deriveTargetCompletion, deriveTestAllowedDecisions, deriveTestDecisionBlockers, findReviewEscalationEventId, implementationPhaseForDecision, locateEvidenceReference, planEvidenceLocator, reportTexts, stringLeavesOf, summarizeResultForCallback, testPhaseForDecision, } from "./decide.js";
+import { collectEvidenceReferences, deriveAnchorResultBlockers, deriveCallbackLanding, deriveCredentialBlockers, deriveDelegatedItemBlockers, deriveImplementationAllowedDecisions, deriveImplementationDecisionBlockers, derivePrivacyRules, deriveResumptionBlockers, deriveTargetCompletion, deriveTestAllowedDecisions, deriveTestDecisionBlockers, findReviewEscalationEventId, implementationPhaseForDecision, locateEvidenceReference, planEvidenceLocator, reportTexts, stringLeavesOf, summarizeResultForCallback, testPhaseForDecision, } from "./decide.js";
 import { renderWakeControllerPrompt } from "./prompt.js";
 /** 评审切片的路由与绑定读取拒绝都指向请求的 Demand（公共字节自 1.3 起如此）。 */
 const WINDOW_ERROR_PATH = "$request.demandId";
@@ -729,17 +733,6 @@ async function loadReviewEvidence(context, unit) {
         callbackRecords,
     });
 }
-function testResultView(history, result) {
-    const source = history.taskPackages.find((entry) => entry.taskPackage.taskPackageId === result.taskPackage.taskPackageId);
-    if (source === undefined || source.taskPackage.workType !== "test")
-        return null;
-    return Object.freeze({
-        targetTaskId: result.targetTaskId,
-        attemptOrdinal: result.testExecution.ordinal,
-        steps: result.report.steps,
-        itemIdByStepId: new Map(source.taskPackage.testContract.steps.map((step) => [step.stepId, step.requirementRef.itemId])),
-    });
-}
 function testUnitView(history, unit, targetCompletion) {
     const { target, aggregateTarget } = unit;
     if (target.taskPackage.workType !== "test" ||
@@ -749,22 +742,7 @@ function testUnitView(history, unit, targetCompletion) {
         return null;
     }
     const result = target.targetResult;
-    const views = (results) => results.flatMap((entry) => {
-        const view = entry.workType === "test" ? testResultView(history, entry) : null;
-        return view === null ? [] : [view];
-    });
-    const priorAttempts = views(history.targetResults
-        .map((entry) => entry.result)
-        .filter((entry) => entry.workType === "test" &&
-        entry.targetTaskId === result.targetTaskId &&
-        entry.testExecution.ordinal < result.testExecution.ordinal));
-    const lineage = target.taskPackage.lineage;
-    const retested = views(lineage === null
-        ? []
-        : history.targetResults
-            .map((entry) => entry.result)
-            .filter((entry) => entry.targetTaskId === lineage.retestsTargetTaskId));
-    const steps = deriveStepViews(target.taskPackage.testContract.steps, { steps: result.report.steps, stepIds: result.testExecution.stepIds }, priorAttempts, retested);
+    const { steps, priorAttempts } = demandTestStepViews(history, target.taskPackage, result);
     const previous = priorAttempts.find((entry) => entry.attemptOrdinal === result.testExecution.ordinal - 1);
     return Object.freeze({
         taskPackage: target.taskPackage,
@@ -1104,7 +1082,56 @@ function assertControllerAuthority(context, sources) {
         fail("precondition-failed", "controller-authority", "$request.demandId");
     }
 }
-function decisionOutcome(decision, commit) {
+/** 依据的写法：交出去的条目照写 `cd-N`，使用者的回答（不论走哪条路）写一次 `user-answer`。 */
+function groundCodes(grounds) {
+    const items = grounds.flatMap((ground) => ground.kind === "delegated-item" ? [ground.itemId] : []);
+    return Object.freeze(grounds.some((ground) => ground.kind === "user-answer") ? [...items, "user-answer"] : items);
+}
+/**
+ * 一次接受在记录里留下的：判断函数在这条 Demand 的历史上算，`pending` 是正在落账的决定（落账之前算，函数要是
+ * 出了毛病，这次接受以 `unexpected` 被拒、什么都没写，重试是安全的），`recorded` 是幂等重放的那份（只看到它为止
+ * 记下的）。第一、二种对这个结果的每个单元都提：这是给 Controller 的、关于它自己这次接受的反馈。
+ */
+function acceptanceOf(context, history, decision, disposition) {
+    if (decision.decision !== "accept")
+        return null;
+    const judgment = judgeDemand(demandJudgmentRecordsOf(history, disposition === "pending" ? { pending: decision } : { upTo: decision.targetReviewDecisionId }));
+    const target = judgment.targets.find((entry) => entry.targetTaskId === decision.targetTaskId);
+    const rendered = renderDemandAttention({
+        items: target?.attention ?? [],
+        language: context.authority.config.model.presentation.language,
+        scope: "decision",
+        acceptsBeforeJudgmentFacts: target?.acceptedKnowingFacts === false ? 1 : 0,
+    });
+    const attention = Object.freeze({
+        summary: rendered.summary,
+        lines: rendered.lines,
+        omitted: rendered.omitted,
+    });
+    const units = target?.units ?? [];
+    if (decision.kind === "WakeflowControllerTestReviewDecision") {
+        return Object.freeze({
+            steps: Object.freeze(units.map((unit) => Object.freeze({
+                stepId: unit.unitId,
+                criterion: unit.criterion,
+                conclusion: unit.conclusion,
+                basis: unit.basis,
+            }))),
+            attention,
+        });
+    }
+    return Object.freeze({
+        anchors: Object.freeze(units.map((unit) => Object.freeze({
+            anchorId: unit.unitId,
+            criterion: unit.criterion,
+            conclusion: unit.conclusion,
+            basis: unit.basis,
+            grounds: groundCodes(unit.grounds),
+        }))),
+        attention,
+    });
+}
+function decisionOutcome(decision, commit, acceptance) {
     let escalationEventId = null;
     let productDefectRemediationId = null;
     for (const stored of commit.events.slice(1)) {
@@ -1118,14 +1145,22 @@ function decisionOutcome(decision, commit) {
     return Object.freeze({
         decision,
         attached: Object.freeze({ escalationEventId, productDefectRemediationId }),
+        acceptance,
     });
 }
-/** 重放一份决定：提交以决定事件开头由外壳核对过，决定的种类还要是这个工具的。 */
-function replayDecision(commit, event, kind) {
-    if (event.data.decision.kind !== kind) {
+/**
+ * 重放一份决定：提交以决定事件开头由外壳核对过，决定的种类还要是这个工具的。重放的是接受时，再读一次历史、
+ * 只看到这份决定为止，交回与当初同样的 `acceptance`。
+ */
+async function replayDecision(context, commit, event, kind) {
+    const decision = event.data.decision;
+    if (decision.kind !== kind) {
         fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
     }
-    return decisionOutcome(event.data.decision, commit);
+    const acceptance = decision.decision === "accept"
+        ? acceptanceOf(context, await context.events.history(), decision, "recorded")
+        : null;
+    return decisionOutcome(decision, commit, acceptance);
 }
 function decisionReceipt(decision) {
     return {
@@ -1213,7 +1248,11 @@ async function decideImplementation(context, request) {
         commandVersion: 1,
         decision,
     });
-    return { command, pending: decision };
+    const pending = {
+        decision,
+        acceptance: acceptanceOf(context, sources.history, decision, "pending"),
+    };
+    return { command, pending };
 }
 function implementationDecisionBody(outcome, aggregate) {
     const decision = outcome.decision;
@@ -1233,6 +1272,7 @@ function implementationDecisionBody(outcome, aggregate) {
             reworkCount: target.reworkCount ?? 0,
         },
         attached: { escalationEventId: outcome.attached.escalationEventId },
+        ...(outcome.acceptance === null ? {} : { acceptance: outcome.acceptance }),
     };
 }
 /** `wakeflow_record_implementation_review_decision` 的规格；登记在本切片的 `tool.ts`。 */
@@ -1242,8 +1282,8 @@ export const IMPLEMENTATION_REVIEW_DECISION_SPEC = {
     eventTypes: ["review.target-result-decided"],
     input: (request) => request,
     decide: decideImplementation,
-    committed: async (_context, decision, commit) => decisionOutcome(decision, commit),
-    replay: async (_context, _request, commit, event) => replayDecision(commit, event, "WakeflowControllerImplementationReviewDecision"),
+    committed: async (_context, pending, commit) => decisionOutcome(pending.decision, commit, pending.acceptance),
+    replay: (context, _request, commit, event) => replayDecision(context, commit, event, "WakeflowControllerImplementationReviewDecision"),
     body: implementationDecisionBody,
 };
 // ---- test decision ------------------------------------------------------------------
@@ -1346,7 +1386,11 @@ async function decideTest(context, request) {
         decision,
         ...(authorization === undefined ? {} : { authorization }),
     });
-    return { command, pending: decision };
+    const pending = {
+        decision,
+        acceptance: acceptanceOf(context, sources.history, decision, "pending"),
+    };
+    return { command, pending };
 }
 function testDecisionBody(outcome, aggregate) {
     const decision = outcome.decision;
@@ -1366,6 +1410,7 @@ function testDecisionBody(outcome, aggregate) {
             attemptCount: target.testAttempts.length,
         },
         attached: outcome.attached,
+        ...(outcome.acceptance === null ? {} : { acceptance: outcome.acceptance }),
     };
 }
 /** `wakeflow_record_test_review_decision` 的规格；登记在本切片的 `tool.ts`。 */
@@ -1375,7 +1420,7 @@ export const TEST_REVIEW_DECISION_SPEC = {
     eventTypes: ["review.target-result-decided"],
     input: (request) => request,
     decide: decideTest,
-    committed: async (_context, decision, commit) => decisionOutcome(decision, commit),
-    replay: async (_context, _request, commit, event) => replayDecision(commit, event, "WakeflowControllerTestReviewDecision"),
+    committed: async (_context, pending, commit) => decisionOutcome(pending.decision, commit, pending.acceptance),
+    replay: (context, _request, commit, event) => replayDecision(context, commit, event, "WakeflowControllerTestReviewDecision"),
     body: testDecisionBody,
 };

@@ -233,6 +233,7 @@ export class DemandEventSourcingRepository {
         const productDefectRemediationAuthorizations = [];
         const escalations = [];
         const decisionRecords = [];
+        const managedEvidence = [];
         const taskPackageIds = new Set();
         const targetTaskIds = new Set();
         const targetDeliveryIds = new Set();
@@ -366,6 +367,13 @@ export class DemandEventSourcingRepository {
                         sourceEvent: targetResultSourceEvent(storedEvent),
                         decision: event.data.decision,
                         recordedAt: storedEvent.recordedAt,
+                    }));
+                    continue;
+                }
+                if (event.eventType === "evidence.managed-evidence-recorded") {
+                    managedEvidence.push(Object.freeze({
+                        sourceEvent: targetResultSourceEvent(storedEvent),
+                        manifest: event.data.manifest,
                     }));
                     continue;
                 }
@@ -640,6 +648,7 @@ export class DemandEventSourcingRepository {
             productDefectRemediationAuthorizations: Object.freeze(productDefectRemediationAuthorizations),
             escalations: Object.freeze(escalations),
             decisionRecords: Object.freeze(decisionRecords),
+            managedEvidence: Object.freeze(managedEvidence),
             replayedCommitCount: commits.length,
         });
     }

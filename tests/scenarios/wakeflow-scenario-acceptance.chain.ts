@@ -6664,10 +6664,21 @@ async function scenarioQuickDemand(context: ScenarioContext): Promise<string> {
       thenComplete: true,
     })
   ).structuredContent as DecisionResult & {
+    readonly acceptance?: unknown;
     readonly thenComplete?: {
       readonly status: string;
       readonly blockers?: readonly string[];
-      readonly completion?: { readonly archive: { readonly archiveRef: string } };
+      readonly completion?: {
+        readonly archive: { readonly archiveRef: string };
+        readonly attention?: {
+          readonly state: string;
+          readonly summary: string;
+          readonly lines: readonly string[];
+          readonly omitted: number;
+          readonly page: string;
+          readonly answersRecorded?: number;
+        };
+      };
     };
   };
   equal(accepted.status, "committed");
@@ -6677,6 +6688,29 @@ async function scenarioQuickDemand(context: ScenarioContext): Promise<string> {
     "completed",
     JSON.stringify(accepted.thenComplete?.blockers ?? accepted.thenComplete),
   );
+  // 1.4.8：接受的结果带着这次接受在记录里留下的（锚点目标自己报了通过，没有要使用者看的）；嵌着的完成结果
+  // 带着"需要你看的"，与页面同一个位置。摘要末尾那一句取决于写者戳，这里不钉。
+  deepEqual(JSON.parse(JSON.stringify(accepted.acceptance)), {
+    anchors: [
+      { anchorId: "ac-1", criterion: "ac-1", conclusion: "met", basis: "target-word", grounds: [] },
+    ],
+    attention: {
+      summary: "This accept leaves nothing in the record that needs the user's attention.",
+      lines: [],
+      omitted: 0,
+    },
+  });
+  const attention = accepted.thenComplete?.completion?.attention;
+  deepEqual(
+    [attention?.state, attention?.lines, attention?.omitted, attention?.answersRecorded],
+    ["none", [], 0, 0],
+  );
+  equal(
+    attention?.summary.startsWith("Nothing in this Demand's record needs your attention."),
+    true,
+    attention?.summary,
+  );
+  equal(attention?.page, `${accepted.thenComplete?.completion?.archive.archiveRef}.md`);
   // 接受即归档：需求包已归档，活动根已删，归档旁边有这个 Demand 的一页。
   equal((await boardPackage(context, quick.requirementId)).status, "archived");
   equal(

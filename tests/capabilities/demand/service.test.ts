@@ -22,6 +22,7 @@ import {
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { IMPLEMENTATION_REVIEW_DECISION_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import { PLAN_TARGET_TASK_TOOL } from "../../../src/capabilities/tasking/tool.js";
 import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -40,8 +41,19 @@ import { readRequirementClaimState } from "../../../src/governance/ledger/requir
 import {
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
+  deliverFixtureTarget,
   prepareFixtureDelivery,
 } from "../../governance/delivery/delivery-workspace.fixture.js";
+import { createImplementationTargetResultReportContentFixture } from "../../governance/result/implementation-target-result-report.fixture.js";
+import {
+  fixtureImplementationDecisionRequest,
+  importFixtureImplementationResult,
+  inspectFixtureReview,
+  landFixtureTargetCompletion,
+  loadFixtureTaskPackage,
+  recordFixtureEvidence,
+  registerFixtureControllerWindow,
+} from "../../governance/review/controller-implementation-review-decision-service.fixture.js";
 import {
   cleanupAcceptedDemandCompletionWorkspaceFixture,
   createAcceptedDemandCompletionWorkspaceFixture,
@@ -59,6 +71,11 @@ import { damageCommitAfterNextAppend } from "./commit-damage.fixture.js";
 
 useDisposableDurability();
 
+/** 公开结果经 Schema 准入后是无原型的对象：比较内容时先转成普通 JSON 值。 */
+function plainValue<Value>(value: Value): Value {
+  return JSON.parse(JSON.stringify(value)) as Value;
+}
+
 /** 一个 Demand 的归档修订目录（十位数字）；旁边的 `<修订号>.md` 是人读页面，不是归档。 */
 function archiveRevisions(directory: string): readonly string[] {
   return readdirSync(directory)
@@ -71,7 +88,8 @@ function archiveRevisions(directory: string): readonly string[] {
  * （终态事件、归档包、需求包 archived、活动根删除、日志清理、recover）；continue 从归档
  * 重开并要求先规划；取消释放声明并撤回需求包；取消后不能再 continue；删根中断留下的残根
  * 由 recover 按日志与已封归档清除（W19）；取消理由按码点截断进看板（W20）；提交之后与计划时快照重建
- * 不出的公开回答（G17）。级别 2（能力）。
+ * 不出的公开回答（G17）；完成的返回带着"需要你看的"（1.4.8：从封好的归档算出，apply 与 recover 相同，归档
+ * 读不回时说没算出来，完成照样成立）。级别 2（能力）。
  */
 
 const OWNER_POD_ID = "pod_99999999-9999-4999-8999-999999999999";
@@ -686,6 +704,16 @@ test("完成可以一次调用（1.4 第 5 段 5b）：应用不带 planDigest �
     if (completed.kind !== "WakeflowDemandCompletionMutation")
       throw new Error("Expected the completion.");
     equal(completed.disposition, "completed");
+    // 1.4.8：记录里没有矛盾；夹具的接受没带任何新成员、也没有写者戳，读作写于 1.4.8 之前，摘要说明这一点。
+    deepEqual(plainValue(completed.attention), {
+      state: "none",
+      summary:
+        "Nothing in this Demand's record needs your attention. 1 accept was written before 1.4.8 and does not record what it rested on.",
+      lines: [],
+      omitted: 0,
+      page: `${completed.archive.archiveRef}.md`,
+      answersRecorded: 0,
+    });
     equal(demandRootExists(root, demandId), false);
     equal(
       archiveRevisions(path.join(fixture.fixtureRoot, "wakeflow-ledger", "archives", demandId))
@@ -694,6 +722,111 @@ test("完成可以一次调用（1.4 第 5 段 5b）：应用不带 planDigest �
     );
   } finally {
     await cleanupAcceptedDemandCompletionWorkspaceFixture(fixture);
+  }
+});
+
+test("1.4.8：完成的返回列出记录里没有交代的接受，recover 交回同一份；归档读不回时说没算出来，完成照样成立", async () => {
+  const fixture = await createDeliveryWorkspaceFixture({ coverAllCriteria: true });
+  try {
+    const root = fixture.workspacePath;
+    const demandId = fixture.demandId;
+    await registerFixtureControllerWindow(fixture);
+    const delivered = await deliverFixtureTarget(fixture);
+    const evidence = await recordFixtureEvidence(fixture);
+    const taskPackage = await loadFixtureTaskPackage(
+      fixture,
+      delivered.envelope.target.taskPackageId,
+    );
+    const reported = createImplementationTargetResultReportContentFixture(taskPackage, evidence);
+    const imported = await importFixtureImplementationResult(fixture, delivered, {
+      evidence,
+      content: {
+        ...reported,
+        anchorResults: reported.anchorResults.map((entry) => ({
+          ...entry,
+          status: "not-run",
+          observed: "No run of this anchor was made.",
+        })),
+      },
+    });
+    await landFixtureTargetCompletion(fixture, fixture.route);
+    const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId);
+    const request = fixtureImplementationDecisionRequest(
+      fixture,
+      inspection,
+      imported.event.streamRevision,
+      "accept",
+      "fixture-completion-attention-accept",
+    );
+    const [check] = request.independentChecks;
+    // 检查说了怎么得出的，没有点名任何锚点：这份接受知道判断事实，每个没跑的锚点都没有任何核对。
+    const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      ...request,
+      independentChecks: [{ ...check, establishedBy: "reading" }],
+    });
+    equal(accepted.target.phase, "accepted");
+    const anchors = taskPackage.acceptanceAnchors;
+    equal(accepted.acceptance?.attention.lines.length, anchors.length);
+
+    const completed = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "apply",
+      demandId,
+    });
+    if (completed.kind !== "WakeflowDemandCompletionMutation")
+      throw new Error("Expected the completion.");
+    equal(completed.disposition, "completed");
+    deepEqual(plainValue(completed.attention), {
+      state: "listed",
+      summary: `${anchors.length} things in this Demand's record need your attention:`,
+      lines: anchors.map(
+        (anchor) =>
+          `Target 1, ${anchor.requirementRef.itemId} (anchor \`${anchor.anchorId}\`): counted as covered, but nothing checked it: the target reported it as not run, and no check of the Controller names it.`,
+      ),
+      omitted: 0,
+      page: `${completed.archive.archiveRef}.md`,
+      answersRecorded: 0,
+    });
+
+    const recovered = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "recover",
+      operationId: demandId,
+    });
+    if (recovered.kind !== "WakeflowDemandCompletionMutation")
+      throw new Error("Expected a mutation.");
+    equal(recovered.disposition, "recovered");
+    deepEqual(plainValue(recovered.attention), plainValue(completed.attention));
+
+    // 归档的事件流读不回：recover 照样成立，清单说没算出来，页面位置照给。
+    rmSync(
+      path.join(
+        fixture.fixtureRoot,
+        "wakeflow-ledger",
+        ...completed.archive.archiveRef.split("/"),
+        "payload",
+        "event-sourcing",
+      ),
+      { recursive: true, force: true },
+    );
+    const unreadable = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "recover",
+      operationId: demandId,
+    });
+    if (unreadable.kind !== "WakeflowDemandCompletionMutation")
+      throw new Error("Expected a mutation.");
+    equal(unreadable.disposition, "recovered");
+    deepEqual(plainValue(unreadable.attention), {
+      state: "unavailable",
+      summary:
+        "The archive could not be read back, so this list was not computed; the page lists it once it is rendered.",
+      lines: [],
+      omitted: 0,
+      page: `${completed.archive.archiveRef}.md`,
+    });
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(fixture);
   }
 });
 

@@ -5,6 +5,7 @@ import { COMPLETE_DEMAND_TOOL } from "../../src/capabilities/demand/tool.js";
 import { IMPLEMENTATION_REVIEW_DECISION_TOOL } from "../../src/capabilities/result-review/tool.js";
 import { PLAN_TARGET_TASK_TOOL } from "../../src/capabilities/tasking/tool.js";
 import { withFollowUp } from "../../src/entrypoints/wakeflow-public-mcp-follow-up.js";
+import { parseSha256Digest } from "../../src/foundation/crypto/sha256.js";
 import type { CommandExecution } from "../../src/kernel/command-shell.js";
 import { fail, isWakeflowError } from "../../src/kernel/error.js";
 import {
@@ -23,10 +24,15 @@ useDisposableDurability();
  * 2 级（能力，入口层的组合）：接受上一份并续接下一份，一次调用（ADR-0029 决定 10，1.4 第 4 段）。accept 的
  * 请求带着 `thenPlan` 时，决定落账之后接着规划下一个目标；整次调用可以原样重放；规划被拒时 accept 仍然
  * 成立、拒绝随结果交回；别的决定带 `thenPlan` 在记下任何东西之前就被拒。谱系规则由规划自己把关。每一步带同一份
- * 执行选项：两步之间制品被换掉时，规划以 `runtime-artifact-outdated` 被拒并随结果交回（裁定 X2）。
+ * 执行选项：两步之间制品被换掉时，规划以 `runtime-artifact-outdated` 被拒并随结果交回（裁定 X2）。accept 带着
+ * `thenComplete` 时，决定的 `acceptance` 与嵌着的完成结果的 `attention` 并排交回（1.4.8）。
  */
 
 const CONTEXT = Object.freeze({ signal: new AbortController().signal, writer: null });
+const WRITER_1_4_8 = Object.freeze({
+  version: "1.4.8",
+  manifestDigest: parseSha256Digest(`sha256:${"8".repeat(64)}`),
+});
 
 /** 决定这一步固定时钟与标识（夹具的决定 id 由它们决定）；规划与完成照常。 */
 const decision: typeof IMPLEMENTATION_REVIEW_DECISION_TOOL = {
@@ -187,18 +193,57 @@ test("accept 带着 thenComplete：完成的预览没有阻塞项就在同一次
     coverAllCriteria: true,
   });
   try {
+    // 写者戳说 1.4.8（与生产里的组合根一样）：完成读回的那份接受也知道判断事实。
     const decided = await decideThenPlan(
       { ...complete.decisionRequest, thenComplete: true },
-      CONTEXT,
+      { ...CONTEXT, writer: WRITER_1_4_8 },
     );
     equal(decided.status, "committed");
     equal(decided.target.phase, "accepted");
     equal(decided.thenComplete?.status, "completed", JSON.stringify(decided.thenComplete));
     const completion = decided.thenComplete?.completion as
-      | { readonly disposition: string; readonly demandId: string; readonly next: unknown }
+      | {
+          readonly disposition: string;
+          readonly demandId: string;
+          readonly next: unknown;
+          readonly archive: { readonly archiveRef: string };
+          readonly attention: unknown;
+        }
       | undefined;
     equal(completion?.disposition, "completed");
     equal(completion?.demandId, complete.demandId);
+    // 1.4.8：accept 的结果带着它在记录里留下的，嵌着的完成结果带着"需要你看的"；两处都是"没有"。
+    deepEqual(JSON.parse(JSON.stringify(decided.acceptance)), {
+      anchors: [
+        {
+          anchorId: "planning-commit",
+          criterion: "ac-1",
+          conclusion: "met",
+          basis: "target-word",
+          grounds: [],
+        },
+        {
+          anchorId: "criterion-ac-2",
+          criterion: "ac-2",
+          conclusion: "met",
+          basis: "target-word",
+          grounds: [],
+        },
+      ],
+      attention: {
+        summary: "This accept leaves nothing in the record that needs the user's attention.",
+        lines: [],
+        omitted: 0,
+      },
+    });
+    deepEqual(JSON.parse(JSON.stringify(completion?.attention)), {
+      state: "none",
+      summary: "Nothing in this Demand's record needs your attention.",
+      lines: [],
+      omitted: 0,
+      page: `${completion?.archive.archiveRef}.md`,
+      answersRecorded: 0,
+    });
     // 下一步从完成的结果继续：这个 Demand 已经归档，没有它的下一步了。
     deepEqual(
       JSON.parse(JSON.stringify(decided.next)),

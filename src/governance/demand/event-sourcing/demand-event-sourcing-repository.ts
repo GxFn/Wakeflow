@@ -14,6 +14,7 @@ import type {
   DeliveryPreparedUncommittedEvent,
   DemandEscalatedUncommittedEvent,
   DemandUncommittedEvent,
+  ManagedEvidenceRecordedUncommittedEvent,
   ProductDefectRemediationAuthorizedUncommittedEvent,
   TargetResultRecordedUncommittedEvent,
   TargetTaskPlannedUncommittedEvent,
@@ -144,6 +145,15 @@ export interface AuditedDemandDecisionRecordSource {
   readonly recordedAt: UtcInstant;
 }
 
+/**
+ * 本 Demand 的一份受管证据，按记录它的事件带着的样子（种类、提交号与 Wakeflow 对提交的观察）。1.4.8 的判断
+ * 函数读它：评审快照只挑自己的成员进摘要，所以这里多一个成员不动任何摘要。
+ */
+export interface AuditedManagedEvidenceSource {
+  readonly sourceEvent: Readonly<DemandTargetResultSourceEvent>;
+  readonly manifest: Readonly<ManagedEvidenceRecordedUncommittedEvent["data"]["manifest"]>;
+}
+
 /** 一次完整Event Stream审计生成的TaskPackage、TargetResult与Review历史来源。 */
 export interface AuditedDemandTargetResultHistory {
   readonly aggregate: Readonly<DemandEventSourcingAggregate>;
@@ -153,6 +163,8 @@ export interface AuditedDemandTargetResultHistory {
   readonly productDefectRemediationAuthorizations: readonly Readonly<AuditedProductDefectRemediationAuthorizationSource>[];
   readonly escalations: readonly Readonly<AuditedDemandEscalationSource>[];
   readonly decisionRecords: readonly Readonly<AuditedDemandDecisionRecordSource>[];
+  /** 受管证据的清单，按流序（1.4.8）。 */
+  readonly managedEvidence: readonly Readonly<AuditedManagedEvidenceSource>[];
   readonly replayedCommitCount: number;
 }
 
@@ -425,6 +437,7 @@ export class DemandEventSourcingRepository {
       [];
     const escalations: Readonly<AuditedDemandEscalationSource>[] = [];
     const decisionRecords: Readonly<AuditedDemandDecisionRecordSource>[] = [];
+    const managedEvidence: Readonly<AuditedManagedEvidenceSource>[] = [];
     const taskPackageIds = new Set<string>();
     const targetTaskIds = new Set<string>();
     const targetDeliveryIds = new Set<string>();
@@ -590,6 +603,15 @@ export class DemandEventSourcingRepository {
               sourceEvent: targetResultSourceEvent(storedEvent),
               decision: event.data.decision,
               recordedAt: storedEvent.recordedAt,
+            }),
+          );
+          continue;
+        }
+        if (event.eventType === "evidence.managed-evidence-recorded") {
+          managedEvidence.push(
+            Object.freeze({
+              sourceEvent: targetResultSourceEvent(storedEvent),
+              manifest: event.data.manifest,
             }),
           );
           continue;
@@ -936,6 +958,7 @@ export class DemandEventSourcingRepository {
       productDefectRemediationAuthorizations: Object.freeze(productDefectRemediationAuthorizations),
       escalations: Object.freeze(escalations),
       decisionRecords: Object.freeze(decisionRecords),
+      managedEvidence: Object.freeze(managedEvidence),
       replayedCommitCount: commits.length,
     });
   }

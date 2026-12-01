@@ -45,10 +45,14 @@ import {
   deliveryBearingTargetOf,
 } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { readDemandDelegatedItems } from "../../governance/demand/demand-acceptance-coverage.js";
+import { demandTestStepViews } from "../../governance/demand/demand-test-step-views.js";
 import { decideTargetResultReviewInDemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-review.js";
 import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
 import { recordManagedCommitEvidence } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
+import { renderDemandAttention } from "../../governance/observation/demand-attention-text.js";
+import { type JudgmentGround, judgeDemand } from "../../governance/observation/demand-judgment.js";
+import { demandJudgmentRecordsOf } from "../../governance/observation/demand-judgment-records.js";
 import { ManagedEvidenceConfiguredSourceRootError } from "../../governance/evidence/managed-evidence-configured-source-root.js";
 import {
   MANAGED_EVIDENCE_MANIFEST_MAXIMUM_BYTES,
@@ -87,6 +91,7 @@ import {
   createTestTargetResult,
   TestTargetResultError,
 } from "../../governance/result/test-target-result.js";
+import type { StepView } from "../../governance/result/test-step-view.js";
 import { createTestTargetResultReport } from "../../governance/result/test-target-result-report.js";
 import {
   type ControllerImplementationReviewDecision,
@@ -149,7 +154,6 @@ import {
   deriveImplementationDecisionBlockers,
   derivePrivacyRules,
   deriveResumptionBlockers,
-  deriveStepViews,
   deriveTargetCompletion,
   deriveTestAllowedDecisions,
   deriveTestDecisionBlockers,
@@ -159,14 +163,12 @@ import {
   type ImplementationDecisionType,
   implementationPhaseForDecision,
   locateEvidenceReference,
-  type PriorTestResultView,
   planEvidenceLocator,
   type ReportEvidenceView,
   type ResumptionSourceView,
   type ReviewUnitStatus,
   reportTexts,
   type SessionRecordView,
-  type StepView,
   stringLeavesOf,
   summarizeResultForCallback,
   type TargetCompletionView,
@@ -1180,26 +1182,6 @@ async function loadReviewEvidence(
   });
 }
 
-function testResultView(
-  history: Readonly<AuditedDemandTargetResultHistory>,
-  result: Readonly<Extract<TargetResult, { readonly workType: "test" }>>,
-): Readonly<PriorTestResultView> | null {
-  const source = history.taskPackages.find(
-    (entry) => entry.taskPackage.taskPackageId === result.taskPackage.taskPackageId,
-  );
-  if (source === undefined || source.taskPackage.workType !== "test") return null;
-  return Object.freeze({
-    targetTaskId: result.targetTaskId,
-    attemptOrdinal: result.testExecution.ordinal,
-    steps: result.report.steps,
-    itemIdByStepId: new Map(
-      source.taskPackage.testContract.steps.map(
-        (step) => [step.stepId, step.requirementRef.itemId] as const,
-      ),
-    ),
-  });
-}
-
 interface TestUnitView {
   readonly taskPackage: Readonly<TestTaskPackage>;
   readonly steps: readonly Readonly<StepView>[];
@@ -1225,35 +1207,7 @@ function testUnitView(
     return null;
   }
   const result = target.targetResult;
-  const views = (results: readonly Readonly<TargetResult>[]) =>
-    results.flatMap((entry) => {
-      const view = entry.workType === "test" ? testResultView(history, entry) : null;
-      return view === null ? [] : [view];
-    });
-  const priorAttempts = views(
-    history.targetResults
-      .map((entry) => entry.result)
-      .filter(
-        (entry) =>
-          entry.workType === "test" &&
-          entry.targetTaskId === result.targetTaskId &&
-          entry.testExecution.ordinal < result.testExecution.ordinal,
-      ),
-  );
-  const lineage = target.taskPackage.lineage;
-  const retested = views(
-    lineage === null
-      ? []
-      : history.targetResults
-          .map((entry) => entry.result)
-          .filter((entry) => entry.targetTaskId === lineage.retestsTargetTaskId),
-  );
-  const steps = deriveStepViews(
-    target.taskPackage.testContract.steps,
-    { steps: result.report.steps, stepIds: result.testExecution.stepIds },
-    priorAttempts,
-    retested,
-  );
+  const { steps, priorAttempts } = demandTestStepViews(history, target.taskPackage, result);
   const previous = priorAttempts.find(
     (entry) => entry.attemptOrdinal === result.testExecution.ordinal - 1,
   );
@@ -1689,18 +1643,127 @@ function assertControllerAuthority(context: SliceContext, sources: DecisionSourc
   }
 }
 
-/** 一份落账的决定，与同一提交附带的升级和缺陷修复授权。 */
+/** 一次接受的结果给 Controller 的那几行：摘要、至多 24 行、没列出的条数。 */
+interface AcceptanceAttention {
+  readonly summary: string;
+  readonly lines: readonly string[];
+  readonly omitted: number;
+}
+
+interface AcceptanceUnit {
+  readonly criterion: string;
+  readonly conclusion: string;
+  readonly basis: string;
+}
+
+/**
+ * 一次接受在记录里留下的（1.4.8）：每个锚点（或步骤）现在的结论、依据与凭什么接受，以及这次接受留给使用者
+ * 的那几行。只在决定是 accept 时有；能补上差距的是 Controller，时机是做决定的时候。
+ */
+type Acceptance =
+  | Readonly<{
+      readonly anchors: readonly Readonly<
+        AcceptanceUnit & { readonly anchorId: string; readonly grounds: readonly string[] }
+      >[];
+      readonly attention: AcceptanceAttention;
+    }>
+  | Readonly<{
+      readonly steps: readonly Readonly<AcceptanceUnit & { readonly stepId: string }>[];
+      readonly attention: AcceptanceAttention;
+    }>;
+
+/** 一份落账的决定，与同一提交附带的升级和缺陷修复授权；接受时带着它在记录里留下的。 */
 interface DecisionOutcome {
   readonly decision: Readonly<ControllerReviewDecision>;
   readonly attached: Readonly<{
     readonly escalationEventId: string | null;
     readonly productDefectRemediationId: string | null;
   }>;
+  readonly acceptance: Acceptance | null;
+}
+
+/** 决定在落账之前交给追加外壳的：决定本身，与在落账之前算好的接受结果。 */
+interface PendingDecision<Decision extends ControllerReviewDecision> {
+  readonly decision: Readonly<Decision>;
+  readonly acceptance: Acceptance | null;
+}
+
+/** 依据的写法：交出去的条目照写 `cd-N`，使用者的回答（不论走哪条路）写一次 `user-answer`。 */
+function groundCodes(grounds: readonly JudgmentGround[]): readonly string[] {
+  const items = grounds.flatMap((ground) =>
+    ground.kind === "delegated-item" ? [ground.itemId] : [],
+  );
+  return Object.freeze(
+    grounds.some((ground) => ground.kind === "user-answer") ? [...items, "user-answer"] : items,
+  );
+}
+
+/**
+ * 一次接受在记录里留下的：判断函数在这条 Demand 的历史上算，`pending` 是正在落账的决定（落账之前算，函数要是
+ * 出了毛病，这次接受以 `unexpected` 被拒、什么都没写，重试是安全的），`recorded` 是幂等重放的那份（只看到它为止
+ * 记下的）。第一、二种对这个结果的每个单元都提：这是给 Controller 的、关于它自己这次接受的反馈。
+ */
+function acceptanceOf(
+  context: SliceContext,
+  history: Readonly<AuditedDemandTargetResultHistory>,
+  decision: Readonly<ControllerReviewDecision>,
+  disposition: "pending" | "recorded",
+): Acceptance | null {
+  if (decision.decision !== "accept") return null;
+  const judgment = judgeDemand(
+    demandJudgmentRecordsOf(
+      history,
+      disposition === "pending" ? { pending: decision } : { upTo: decision.targetReviewDecisionId },
+    ),
+  );
+  const target = judgment.targets.find((entry) => entry.targetTaskId === decision.targetTaskId);
+  const rendered = renderDemandAttention({
+    items: target?.attention ?? [],
+    language: context.authority.config.model.presentation.language,
+    scope: "decision",
+    acceptsBeforeJudgmentFacts: target?.acceptedKnowingFacts === false ? 1 : 0,
+  });
+  const attention = Object.freeze({
+    summary: rendered.summary,
+    lines: rendered.lines,
+    omitted: rendered.omitted,
+  });
+  const units = target?.units ?? [];
+  if (decision.kind === "WakeflowControllerTestReviewDecision") {
+    return Object.freeze({
+      steps: Object.freeze(
+        units.map((unit) =>
+          Object.freeze({
+            stepId: unit.unitId,
+            criterion: unit.criterion,
+            conclusion: unit.conclusion,
+            basis: unit.basis,
+          }),
+        ),
+      ),
+      attention,
+    });
+  }
+  return Object.freeze({
+    anchors: Object.freeze(
+      units.map((unit) =>
+        Object.freeze({
+          anchorId: unit.unitId,
+          criterion: unit.criterion,
+          conclusion: unit.conclusion,
+          basis: unit.basis,
+          grounds: groundCodes(unit.grounds),
+        }),
+      ),
+    ),
+    attention,
+  });
 }
 
 function decisionOutcome(
   decision: Readonly<ControllerReviewDecision>,
   commit: Readonly<DemandEventStreamCommit>,
+  acceptance: Acceptance | null,
 ): DecisionOutcome {
   let escalationEventId: string | null = null;
   let productDefectRemediationId: string | null = null;
@@ -1714,19 +1777,29 @@ function decisionOutcome(
   return Object.freeze({
     decision,
     attached: Object.freeze({ escalationEventId, productDefectRemediationId }),
+    acceptance,
   });
 }
 
-/** 重放一份决定：提交以决定事件开头由外壳核对过，决定的种类还要是这个工具的。 */
-function replayDecision(
+/**
+ * 重放一份决定：提交以决定事件开头由外壳核对过，决定的种类还要是这个工具的。重放的是接受时，再读一次历史、
+ * 只看到这份决定为止，交回与当初同样的 `acceptance`。
+ */
+async function replayDecision(
+  context: SliceContext,
   commit: Readonly<DemandEventStreamCommit>,
   event: DemandAppendEvent<"review.target-result-decided">,
   kind: ControllerReviewDecision["kind"],
-): DecisionOutcome {
-  if (event.data.decision.kind !== kind) {
+): Promise<DecisionOutcome> {
+  const decision = event.data.decision;
+  if (decision.kind !== kind) {
     fail("precondition-failed", "commit-kind", "$request.idempotencyKey");
   }
-  return decisionOutcome(event.data.decision, commit);
+  const acceptance =
+    decision.decision === "accept"
+      ? acceptanceOf(context, await context.events.history(), decision, "recorded")
+      : null;
+  return decisionOutcome(decision, commit, acceptance);
 }
 
 function decisionReceipt(decision: Readonly<ControllerReviewDecision>) {
@@ -1842,7 +1915,11 @@ async function decideImplementation(
     commandVersion: 1,
     decision,
   } satisfies DemandEventSourcingCommand);
-  return { command, pending: decision };
+  const pending: PendingDecision<ControllerImplementationReviewDecision> = {
+    decision,
+    acceptance: acceptanceOf(context, sources.history, decision, "pending"),
+  };
+  return { command, pending };
 }
 
 function implementationDecisionBody(
@@ -1865,6 +1942,7 @@ function implementationDecisionBody(
       reworkCount: target.reworkCount ?? 0,
     },
     attached: { escalationEventId: outcome.attached.escalationEventId },
+    ...(outcome.acceptance === null ? {} : { acceptance: outcome.acceptance }),
   };
 }
 
@@ -1872,7 +1950,7 @@ function implementationDecisionBody(
 export const IMPLEMENTATION_REVIEW_DECISION_SPEC: DemandAppendToolSpec<
   ImplementationReviewDecisionRequest,
   ImplementationReviewDecisionRequest,
-  Readonly<ControllerImplementationReviewDecision>,
+  PendingDecision<ControllerImplementationReviewDecision>,
   DecisionOutcome,
   "review.target-result-decided"
 > = {
@@ -1881,9 +1959,10 @@ export const IMPLEMENTATION_REVIEW_DECISION_SPEC: DemandAppendToolSpec<
   eventTypes: ["review.target-result-decided"],
   input: (request) => request,
   decide: decideImplementation,
-  committed: async (_context, decision, commit) => decisionOutcome(decision, commit),
-  replay: async (_context, _request, commit, event) =>
-    replayDecision(commit, event, "WakeflowControllerImplementationReviewDecision"),
+  committed: async (_context, pending, commit) =>
+    decisionOutcome(pending.decision, commit, pending.acceptance),
+  replay: (context, _request, commit, event) =>
+    replayDecision(context, commit, event, "WakeflowControllerImplementationReviewDecision"),
   body: implementationDecisionBody,
 };
 
@@ -2002,7 +2081,11 @@ async function decideTest(context: SliceContext, request: TestReviewDecisionRequ
     decision,
     ...(authorization === undefined ? {} : { authorization }),
   } satisfies DemandEventSourcingCommand);
-  return { command, pending: decision };
+  const pending: PendingDecision<ControllerTestReviewDecision> = {
+    decision,
+    acceptance: acceptanceOf(context, sources.history, decision, "pending"),
+  };
+  return { command, pending };
 }
 
 function testDecisionBody(
@@ -2026,6 +2109,7 @@ function testDecisionBody(
       attemptCount: target.testAttempts.length,
     },
     attached: outcome.attached,
+    ...(outcome.acceptance === null ? {} : { acceptance: outcome.acceptance }),
   };
 }
 
@@ -2033,7 +2117,7 @@ function testDecisionBody(
 export const TEST_REVIEW_DECISION_SPEC: DemandAppendToolSpec<
   TestReviewDecisionRequest,
   TestReviewDecisionRequest,
-  Readonly<ControllerTestReviewDecision>,
+  PendingDecision<ControllerTestReviewDecision>,
   DecisionOutcome,
   "review.target-result-decided"
 > = {
@@ -2042,8 +2126,9 @@ export const TEST_REVIEW_DECISION_SPEC: DemandAppendToolSpec<
   eventTypes: ["review.target-result-decided"],
   input: (request) => request,
   decide: decideTest,
-  committed: async (_context, decision, commit) => decisionOutcome(decision, commit),
-  replay: async (_context, _request, commit, event) =>
-    replayDecision(commit, event, "WakeflowControllerTestReviewDecision"),
+  committed: async (_context, pending, commit) =>
+    decisionOutcome(pending.decision, commit, pending.acceptance),
+  replay: (context, _request, commit, event) =>
+    replayDecision(context, commit, event, "WakeflowControllerTestReviewDecision"),
   body: testDecisionBody,
 };

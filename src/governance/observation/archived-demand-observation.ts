@@ -7,8 +7,11 @@ import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import {
   type DemandResultReviewSnapshot,
   readArchivedDemandResultReviewSnapshot,
+  readArchivedDemandTargetResultHistory,
 } from "../demand/demand-result-review-snapshot.js";
 import { locateLatestDemandArchive } from "../demand/demand-archive-locator.js";
+import { type DemandJudgment, judgeDemand } from "./demand-judgment.js";
+import { demandJudgmentRecordsOf } from "./demand-judgment-records.js";
 
 /**
  * Wakeflow Governance / Observation：仍在配置里的 worktree pod 的已归档 Demand（gate-log §13.130）。
@@ -21,6 +24,9 @@ import { locateLatestDemandArchive } from "../demand/demand-archive-locator.js";
  * worktree pod 的归档读、至多 64 个。primary pod 的归档随工作区只增不减，只占清单预算、从不占
  * 快照预算；worktree pod 的归档随 pod 关闭自然退出候选。两个上限截掉的都计入 `skipped`。
  * 读不出的归档只计数，从不抛出；中止照常上抛。本模块只读。
+ *
+ * 1.4.8：完成的返回从刚封好的归档读同一份历史，算出这条 Demand 的判断（`readArchivedDemandJudgment`）——完成、
+ * 恢复与找到归档已封的应用都只有归档可读，所以三者的回答相同。
  */
 
 export const ARCHIVED_DEMAND_SCAN_MAXIMUM = 64;
@@ -64,25 +70,55 @@ function newestFirst(
   return left.demandId < right.demandId ? -1 : left.demandId > right.demandId ? 1 : 0;
 }
 
-/** 从一个归档包的 `payload/` 读评审快照；人读页面（`ledger-reading-pages.ts`）也用这一个读法。 */
-export async function readArchivedReviewSnapshot(
+/** 打开一个归档包的 `payload/`（Demand 根的副本）读一样东西，读完关掉。 */
+async function readFromArchivePayload<Value>(
   ledgerRoot: RootedDirectory,
   archiveRef: string,
+  read: (payload: RootedDirectory, options: { readonly signal?: AbortSignal }) => Promise<Value>,
   signal: AbortSignal | undefined,
-): Promise<Readonly<DemandResultReviewSnapshot>> {
+): Promise<Value> {
   const payload = await RootedDirectory.open(
     path.join(ledgerRoot.absolutePath, ...`${archiveRef}/payload`.split("/")),
     "$archive/payload",
     { durability: ledgerRoot.durability },
   );
   try {
-    return await readArchivedDemandResultReviewSnapshot(
-      payload,
-      signal === undefined ? {} : { signal },
-    );
+    return await read(payload, signal === undefined ? {} : { signal });
   } finally {
     await payload.close();
   }
+}
+
+/** 从一个归档包的 `payload/` 读评审快照；人读页面（`ledger-reading-pages.ts`）也用这一个读法。 */
+export async function readArchivedReviewSnapshot(
+  ledgerRoot: RootedDirectory,
+  archiveRef: string,
+  signal: AbortSignal | undefined,
+): Promise<Readonly<DemandResultReviewSnapshot>> {
+  return readFromArchivePayload(
+    ledgerRoot,
+    archiveRef,
+    readArchivedDemandResultReviewSnapshot,
+    signal,
+  );
+}
+
+/**
+ * 一个归档包的判断（1.4.8）：按单元、按验收条目与"需要你看的"那份清单，连同记下的使用者回答数。读不出时带
+ * 原因上抛（调用方把它说成"没算出来"），中止照常上抛。
+ */
+export async function readArchivedDemandJudgment(
+  ledgerRoot: RootedDirectory,
+  archiveRef: string,
+  signal: AbortSignal | undefined,
+): Promise<Readonly<DemandJudgment>> {
+  const history = await readFromArchivePayload(
+    ledgerRoot,
+    archiveRef,
+    readArchivedDemandTargetResultHistory,
+    signal,
+  );
+  return judgeDemand(demandJudgmentRecordsOf(history));
 }
 
 /** 两个扫描上限；测试可以调低，运行时用默认值。 */

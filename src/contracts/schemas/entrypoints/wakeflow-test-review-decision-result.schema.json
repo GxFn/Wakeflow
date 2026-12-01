@@ -131,9 +131,90 @@
     },
     "next": {
       "$ref": "#/$defs/next"
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "attention"],
+      "description": "Present when the recorded decision is accept: what the record now holds for each contract step (conclusion and basis), and the lines this accept leaves in the record for the user, in the workspace language.",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["stepId", "criterion", "conclusion", "basis"],
+            "properties": {
+              "stepId": {
+                "$ref": "#/$defs/stepId"
+              },
+              "criterion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 96
+              },
+              "conclusion": {
+                "$ref": "#/$defs/judgmentConclusion"
+              },
+              "basis": {
+                "$ref": "#/$defs/judgmentBasis"
+              }
+            }
+          }
+        },
+        "attention": {
+          "$ref": "#/$defs/attention"
+        }
+      }
     }
   },
   "$defs": {
+    "stepId": {
+      "type": "string",
+      "pattern": "^ts-[1-9][0-9]?$"
+    },
+    "judgmentConclusion": {
+      "enum": ["met", "not-met", "unknown"]
+    },
+    "judgmentBasis": {
+      "enum": [
+        "test-step",
+        "controller-own-run",
+        "controller-reported-runs",
+        "controller-reading",
+        "controller-unstated",
+        "target-word",
+        "none",
+        "not-recorded"
+      ]
+    },
+    "attention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "lines", "omitted"],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "lines": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        }
+      }
+    },
     "demandId": {
       "type": "string",
       "pattern": "^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"

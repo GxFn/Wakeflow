@@ -66,7 +66,8 @@ useDisposableDurability();
  * 再投递、再导入形成新的评审单元并保留历史；needs-review 结果按锚点绑定本 Demand 托管证据后接受
  * （§13.121 D7）；评审检查接纳超长合同步骤并按 detail=summary 收窄任务包；1.4.8 的判断事实成员——搁置着
  * 等使用者的结果把问题随评审单元带出、结束等待的决定必须带回答、检查点名的锚点与决定所依的条目都要
- * 认得。拆自 service.test.ts
+ * 认得；一次接受的结果带着它在记录里留下的（`acceptance`：每个锚点的结论、依据与凭什么接受，以及留给使用者的
+ * 那几行），别的决定不带，重放交回同样的一份。拆自 service.test.ts
  * （测试门清理 D4，open-items D9），与 service-import-and-callback、service-test-review 共用
  * service.fixture.ts。
  */
@@ -439,6 +440,26 @@ test("1.4.8：搁置着等使用者的结果把问题随评审单元带出，结
       decisionOptions(at("12:22:00"), "b5b5b5b5-b5b5-4b5b-8b5b-b5b5b5b5b5b5"),
     );
     equal(accepted.target.phase, "accepted");
+    // 这次接受没有检查点名锚点：第一次搁置时那条点名它的检查（同一份结果、读出来的、没有结论）仍然算数；
+    // 决定依 cd-2，所以这一条不列给使用者。
+    deepEqual(plain(accepted.acceptance), {
+      anchors: [
+        {
+          anchorId: "planning-commit",
+          criterion: "ac-1",
+          conclusion: "unknown",
+          basis: "controller-reading",
+          grounds: ["cd-2"],
+        },
+      ],
+      attention: {
+        summary: "This accept leaves nothing in the record that needs the user's attention.",
+        lines: [],
+        omitted: 0,
+      },
+    });
+    equal(Object.hasOwn(parked, "acceptance"), false);
+    equal(Object.hasOwn(awaitingCondition, "acceptance"), false);
     const snapshot = await readControllerImplementationReviewDecisionServiceSnapshot(fixture);
     const target = snapshot.targets.find((entry) => entry.targetTaskId === fixture.targetTaskId);
     if (target?.status !== "review-decided") throw new Error("Expected a decided target.");
@@ -451,6 +472,185 @@ test("1.4.8：搁置着等使用者的结果把问题随评审单元带出，结
     deepEqual(plain(decision.resumption?.basis), { kind: "condition-cleared" });
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
+  }
+});
+
+const WRITER_1_4_8 = Object.freeze({
+  version: "1.4.8",
+  manifestDigest: parseSha256Digest(`sha256:${"8".repeat(64)}`),
+});
+
+/** 一份报告说这个锚点"没跑"的结果，导入、目标会话结束，交回夹具与评审检查。 */
+async function notRunReviewFixture(
+  options: Parameters<typeof createDeliveryWorkspaceFixture>[0] = {},
+) {
+  const fixture = await createDeliveryWorkspaceFixture(options);
+  try {
+    await registerFixtureControllerWindow(fixture);
+    const delivered = await deliverFixtureTarget(fixture);
+    const evidence = await recordFixtureEvidence(fixture);
+    const taskPackage = await loadFixtureTaskPackage(
+      fixture,
+      delivered.envelope.target.taskPackageId,
+    );
+    const reported = createImplementationTargetResultReportContentFixture(taskPackage, evidence);
+    const imported = await importFixtureImplementationResult(fixture, delivered, {
+      evidence,
+      content: {
+        ...reported,
+        anchorResults: reported.anchorResults.map((entry) => ({
+          ...entry,
+          status: "not-run",
+          observed: "No run of this anchor was made.",
+        })),
+      },
+    });
+    await landFixtureTargetCompletion(fixture, fixture.route);
+    const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId);
+    return { fixture, imported, inspection };
+  } catch (error: unknown) {
+    await cleanupDeliveryWorkspaceFixture(fixture);
+    throw error;
+  }
+}
+
+test("1.4.8：接受的结果带着这次接受在记录里留下的——没跑的锚点没有凭据就列出一行，重放交回同样的一份；搁置不带", async () => {
+  const { fixture, imported, inspection } = await notRunReviewFixture();
+  try {
+    const blocked = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      fixtureImplementationDecisionRequest(
+        fixture,
+        inspection,
+        imported.event.streamRevision,
+        "blocked",
+        "fixture-not-run-blocked",
+      ),
+      decisionOptions(at("12:15:00"), "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1"),
+    );
+    equal(Object.hasOwn(blocked, "acceptance"), false);
+    const waiting = await inspectFixtureReview(fixture, fixture.targetTaskId, {
+      clock: () => at("12:16:00"),
+    });
+    const request = {
+      ...fixtureImplementationDecisionRequest(
+        fixture,
+        waiting,
+        blocked.event.streamRevision,
+        "accept",
+        "fixture-not-run-accept",
+      ),
+      resumption: {
+        previousDecisionId: blocked.decision.targetReviewDecisionId,
+        basis: { kind: "condition-cleared" as const },
+        summary: "外部条件已满足。",
+      },
+    };
+    // 写者戳说 1.4.8：没带新成员的这份决定读回来也"知道"判断事实，重放与落账算出同一份。
+    const options = {
+      ...decisionOptions(at("12:17:00"), "c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2"),
+      writer: WRITER_1_4_8,
+    };
+    const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      request,
+      options,
+    );
+    equal(accepted.status, "committed");
+    deepEqual(plain(accepted.acceptance), {
+      anchors: [
+        {
+          anchorId: "planning-commit",
+          criterion: "ac-1",
+          conclusion: "unknown",
+          basis: "none",
+          grounds: [],
+        },
+      ],
+      attention: {
+        summary:
+          "This accept leaves 1 thing in the record that needs the user's attention; completion lists those the Demand's outcome rests on:",
+        lines: [
+          "ac-1 (anchor `planning-commit`): counted as covered, but nothing checked it: the target reported it as not run, and no check of the Controller names it.",
+        ],
+        omitted: 0,
+      },
+    });
+    const replay = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      request,
+      options,
+    );
+    equal(replay.status, "idempotent");
+    deepEqual(plain(replay.acceptance), plain(accepted.acceptance));
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(fixture);
+  }
+});
+
+test("1.4.8：搁置着等使用者的结果带着回答与交出去的条目接受——两项依据记在锚点上，没跑的锚点不再列给使用者", async () => {
+  const { fixture, imported, inspection } = await notRunReviewFixture({
+    requirementMarkdown: `${FIXTURE_REQUIREMENT_MARKDOWN}
+## 可由 Controller 直接决定的事项
+
+- 两个等价的参数名保留哪一个。
+`,
+  });
+  try {
+    const parked = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        ...fixtureImplementationDecisionRequest(
+          fixture,
+          inspection,
+          imported.event.streamRevision,
+          "blocked",
+          "fixture-not-run-park",
+        ),
+        waitingOn: { party: "user", question: "这个锚点不跑也接受吗？" },
+      },
+      decisionOptions(at("12:15:00"), "c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3"),
+    );
+    const waiting = await inspectFixtureReview(fixture, fixture.targetTaskId, {
+      clock: () => at("12:16:00"),
+    });
+    const accepted = await IMPLEMENTATION_REVIEW_DECISION_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        ...fixtureImplementationDecisionRequest(
+          fixture,
+          waiting,
+          parked.event.streamRevision,
+          "accept",
+          "fixture-not-run-answered",
+        ),
+        resumption: {
+          previousDecisionId: parked.decision.targetReviewDecisionId,
+          basis: { kind: "condition-cleared", userAnswer: "接受，这次不跑。" },
+          summary: "使用者已经回答。",
+        },
+        delegatedItems: ["cd-1"],
+      },
+      decisionOptions(at("12:17:00"), "c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c4c4"),
+    );
+    deepEqual(plain(accepted.acceptance), {
+      anchors: [
+        {
+          anchorId: "planning-commit",
+          criterion: "ac-1",
+          conclusion: "unknown",
+          basis: "none",
+          grounds: ["cd-1", "user-answer"],
+        },
+      ],
+      attention: {
+        summary: "This accept leaves nothing in the record that needs the user's attention.",
+        lines: [],
+        omitted: 0,
+      },
+    });
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(fixture);
   }
 });
 
@@ -605,6 +805,7 @@ test("rework 之后再投递、再导入形成新的评审单元并保留历史�
     });
     equal(rework.status, "committed");
     equal(rework.target.phase, "rework-requested");
+    equal(Object.hasOwn(rework, "acceptance"), false);
     equal(rework.decision.callbackLanding, "unlanded");
     equal(rework.next.frontier, "implementation-delivery-planning");
 

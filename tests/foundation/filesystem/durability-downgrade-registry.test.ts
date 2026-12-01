@@ -274,7 +274,8 @@ const FORWARDED: readonly ForwardedRow[] = [
   ),
   derivedRoot(
     "src/governance/observation/archived-demand-observation.ts",
-    "readArchivedReviewSnapshot",
+    // 1.4.8：评审快照与判断共用这一处打开归档载荷根。
+    "readFromArchivePayload",
     "ledgerRoot.durability",
     "归档载荷根（随账本根）",
   ),

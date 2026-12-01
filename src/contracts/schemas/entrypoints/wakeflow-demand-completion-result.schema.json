@@ -101,6 +101,7 @@
         "archive",
         "package",
         "releasedClaims",
+        "attention",
         "next"
       ],
       "properties": {
@@ -136,8 +137,50 @@
           "minimum": 0,
           "maximum": 1024
         },
+        "attention": {
+          "$ref": "#/$defs/attention"
+        },
         "next": {
           "$ref": "#/$defs/nextProjection"
+        }
+      }
+    },
+    "attention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "summary", "lines", "omitted", "page"],
+      "description": "What in the archived record needs the user's attention, in the workspace language: repeat summary and lines to the user as written, then name the page (relative to the ledger root). unavailable when the archive could not be read back.",
+      "properties": {
+        "state": {
+          "enum": ["listed", "none", "unavailable"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "lines": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "page": {
+          "$ref": "#/$defs/portableResourcePath"
+        },
+        "answersRecorded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096,
+          "description": "How many answers of the user this Demand recorded (answered escalations and answers brought back to parked results); absent when unavailable."
         }
       }
     },

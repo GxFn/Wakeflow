@@ -30,7 +30,8 @@ useDisposableDurability();
  *
  * 审计出的历史来源另带两项提交文件里本来就有的事实（1.4.8 批 1）：评审决定来源带着它所在提交的写者戳
  * （盖戳之前的提交为 null），升级与用户回答的来源带着事件的落账时刻。这两项不钉值，直接与语料文件里的
- * 原始 JSON 对；`sources` 一列只数个数，保证这项核对在每份语料上不是空转。
+ * 原始 JSON 对；`sources` 一列只数个数，保证这项核对在每份语料上不是空转。审计出的历史还带着受管证据的
+ * 清单（1.4.8 批 2，判断函数读它们）：同样逐个与语料里记录证据的事件对上，个数记在 `evidence`。
  */
 
 const CORPUS_ROOT = path.join(
@@ -52,19 +53,25 @@ interface GoldenDemand {
   readonly stateDigest: string;
   /** 从同一段历史重建的评审快照的摘要：旧决定解析出的值与每个评审单元摘要都在里面。 */
   readonly snapshotDigest: string;
-  /** 审计出的来源个数：评审决定、其中所在提交带写者戳的、升级、用户回答。 */
+  /** 审计出的来源个数：评审决定、其中所在提交带写者戳的、升级、用户回答、受管证据。 */
   readonly sources: Readonly<{
     decisions: number;
     stampedDecisions: number;
     escalations: number;
     answers: number;
+    evidence: number;
   }>;
 }
 
 /** 语料提交文件里与来源核对有关的原始成员。 */
 interface StoredCommitJson {
   readonly writer?: unknown;
-  readonly events: readonly Readonly<{ eventId: string; recordedAt: string }>[];
+  readonly events: readonly Readonly<{
+    eventId: string;
+    eventType: string;
+    recordedAt: string;
+    data: unknown;
+  }>[];
 }
 
 const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
@@ -76,7 +83,7 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     lifecycle: "cancelled",
     stateDigest: "sha256:ef7026f59e802c20df85979709c42fed2d8218363f2030905a055e0015d174b5",
     snapshotDigest: "sha256:e9d547ad7188194924a5c6f145672c265f1b15624e13ed2c6c786c60803aa226",
-    sources: { decisions: 1, stampedDecisions: 0, escalations: 1, answers: 1 },
+    sources: { decisions: 1, stampedDecisions: 0, escalations: 1, answers: 1, evidence: 1 },
   },
   {
     name: "2026-09-24-rework-accepted",
@@ -86,7 +93,7 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     lifecycle: "completed",
     stateDigest: "sha256:1fbfea1af628433f3ccc2a5a400b3ff320f14f94f483a949c4d0db577db9d1a6",
     snapshotDigest: "sha256:6efaa128a9e52d211181f820d3a7da27038a323a7b79682b880e8c8e02608e05",
-    sources: { decisions: 2, stampedDecisions: 0, escalations: 0, answers: 0 },
+    sources: { decisions: 2, stampedDecisions: 0, escalations: 0, answers: 0, evidence: 3 },
   },
   {
     name: "2026-09-25-implementation-and-test",
@@ -96,7 +103,7 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     lifecycle: "completed",
     stateDigest: "sha256:ccb4527410506676ecf11869508c86048c889805e0b9463eb09bc2cebf442aee",
     snapshotDigest: "sha256:2c8f6f6cb774fbf7c406d0c30821fde469849e556305bd1f60fb0bf0941c0aa6",
-    sources: { decisions: 2, stampedDecisions: 0, escalations: 0, answers: 0 },
+    sources: { decisions: 2, stampedDecisions: 0, escalations: 0, answers: 0, evidence: 12 },
   },
   {
     name: "2026-10-19-callback-reissued",
@@ -106,7 +113,7 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     lifecycle: "completed",
     stateDigest: "sha256:e08279c0b3857c8cbdd3d5d3f9e9f196cb366f86c81942c8c41a65d24d0a561c",
     snapshotDigest: "sha256:2953de8bcabe26e79f0ea7adbeb735ad68b9127a5cfcabfdbe92e1771b08e957",
-    sources: { decisions: 1, stampedDecisions: 0, escalations: 0, answers: 0 },
+    sources: { decisions: 1, stampedDecisions: 0, escalations: 0, answers: 0, evidence: 3 },
   },
   {
     name: "2026-11-02-tmux-1.2.0",
@@ -116,7 +123,7 @@ const GOLDEN_DEMANDS: readonly GoldenDemand[] = [
     lifecycle: "completed",
     stateDigest: "sha256:c5b8fa54fb2f7503c1c5f7b9ba297180ed52065398b0d50b7a202dd848c054be",
     snapshotDigest: "sha256:a2ff43011e12e495dd1ac2efc433307dcf93f2ba63622ad202615db851a58e03",
-    sources: { decisions: 1, stampedDecisions: 1, escalations: 0, answers: 0 },
+    sources: { decisions: 1, stampedDecisions: 1, escalations: 0, answers: 0, evidence: 4 },
   },
 ];
 
@@ -180,6 +187,23 @@ for (const demand of GOLDEN_DEMANDS) {
     for (const source of [...history.escalations, ...history.decisionRecords]) {
       equal(source.recordedAt, stored.get(source.sourceEvent.eventId)?.recordedAt);
     }
+    // 受管证据的清单：语料里每个记录证据的事件恰好一份，按流序，清单与事件里存的一字不差。
+    const evidenceEvents = files.flatMap((file) => {
+      const commit: StoredCommitJson = JSON.parse(
+        readFileSync(path.join(CORPUS_ROOT, demand.name, file), "utf8"),
+      );
+      return commit.events.filter(
+        (event) => event.eventType === "evidence.managed-evidence-recorded",
+      );
+    });
+    deepEqual(
+      history.managedEvidence.map((source) => source.sourceEvent.eventId),
+      evidenceEvents.map((event) => event.eventId),
+    );
+    for (const [index, source] of history.managedEvidence.entries()) {
+      const data = evidenceEvents[index]?.data as { readonly manifest?: unknown } | undefined;
+      deepEqual(source.manifest, data?.manifest);
+    }
     deepEqual(
       {
         decisions: history.targetReviewDecisions.length,
@@ -187,6 +211,7 @@ for (const demand of GOLDEN_DEMANDS) {
           .length,
         escalations: history.escalations.length,
         answers: history.decisionRecords.length,
+        evidence: history.managedEvidence.length,
       },
       demand.sources,
     );

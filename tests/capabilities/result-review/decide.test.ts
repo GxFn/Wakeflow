@@ -9,14 +9,11 @@ import {
   deriveImplementationDecisionBlockers,
   derivePrivacyRules,
   deriveResumptionBlockers,
-  deriveStepViews,
   deriveTargetCompletion,
   deriveTestAllowedDecisions,
   deriveTestDecisionBlockers,
-  deriveUnionVerdict,
   planEvidenceLocator,
   reportTexts,
-  type StepView,
   stringLeavesOf,
   type TestAdmissionView,
 } from "../../../src/capabilities/result-review/decide.js";
@@ -25,13 +22,18 @@ import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { DEMAND_REWORK_ESCALATION_THRESHOLD } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { deriveTargetResultCallbackStatus } from "../../../src/governance/result/target-result-callback.js";
+import {
+  deriveStepViews,
+  deriveUnionVerdict,
+  type StepView,
+} from "../../../src/governance/result/test-step-view.js";
 import type { TestTargetResultStep } from "../../../src/governance/result/test-target-result-report.js";
 import type { TestContractStep } from "../../../src/governance/tasking/task-package.js";
 
 /**
  * 结果导入与评审的纯决定（§13.87 D2 D3 D6 D7）：定位符计划、隐私规则、完成证据、回调状态、
- * 允许的决定与阻塞项（含第三次 rework 的刹车，W21 修法 B）、approved 基线与并集判定、重跑范围
- * 恰为未决步骤（W23）；1.4.8 的三条规则——检查点名的锚点或步骤必须在任务包里、搁置着等使用者的结果由
+ * 允许的决定与阻塞项（含第三次 rework 的刹车，W21 修法 B）、按 approved 基线与并集判定的路由、重跑范围
+ * 恰为未决步骤（W23；逐步视图的推导本身在 `tests/governance/result/test-step-view.test.ts`）；1.4.8 的三条规则——检查点名的锚点或步骤必须在任务包里、搁置着等使用者的结果由
  * 结束等待的决定带回回答、决定所依的条目必须在需求里。这里没有 I/O。级别 0（纯逻辑）。
  */
 
@@ -63,8 +65,6 @@ const ISSUED_AT = parseUtcInstant("2026-08-29T12:10:30.000Z");
 const CALLBACK_ID = "target-delivery_00000000-0000-4000-8000-0000000000c1";
 const TARGET_A =
   "target-task_99999999-9999-4999-8999-999999999999" as WakeflowDurableId<"target-task">;
-const TARGET_B =
-  "target-task_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" as WakeflowDurableId<"target-task">;
 
 test("证据定位符只解析同 Demand 受管证据记录内的 manifest 或 payload 成员", () => {
   deepEqual(planEvidenceLocator(`artifacts/managed-evidence/${EVIDENCE_ID}/manifest.json`), {
@@ -625,72 +625,6 @@ function step(
         failure: { classification, likelyOwner: "test", recommendedAction: "retry" },
       };
 }
-
-test("逐步视图：范围外步骤沿用同目标更早尝试或 retest 链里引用同一需求条目的步骤的通过记录；并集判定按合同全集", () => {
-  const contract = [
-    contractStep("ts-1", "A"),
-    contractStep("ts-2", "B"),
-    contractStep("ts-3", "C"),
-  ];
-  const priorAttempt = {
-    targetTaskId: TARGET_A,
-    attemptOrdinal: 1,
-    steps: [
-      step("ts-1", "pass"),
-      step("ts-2", "fail", "flaky"),
-      step("ts-3", "fail", "product-defect"),
-    ],
-    itemIdByStepId: new Map([
-      ["ts-1", "ac-1"],
-      ["ts-2", "ac-2"],
-      ["ts-3", "ac-3"],
-    ]),
-  };
-  const retested = {
-    targetTaskId: TARGET_B,
-    attemptOrdinal: 1,
-    steps: [step("ts-7", "pass")],
-    // 复测合同的 ts-7 引用与上一代 ts-3 相同的验收条目；措辞可以不同。
-    itemIdByStepId: new Map([["ts-7", "ac-3"]]),
-  };
-  const views = deriveStepViews(
-    contract,
-    { steps: [step("ts-2", "pass")], stepIds: ["ts-2"] },
-    [priorAttempt],
-    [retested],
-  );
-  equal(views.length, 3);
-  equal(views[0]?.observed, null);
-  equal(views[0]?.baseline?.attemptOrdinal, 1);
-  equal(views[0]?.baseline?.targetTaskId, TARGET_A);
-  equal(views[1]?.verdict, "pass");
-  equal(views[1]?.baseline, null);
-  equal(views[2]?.baseline?.targetTaskId, TARGET_B);
-  equal(views[2]?.expected, "C");
-  equal(deriveUnionVerdict(views), "pass");
-  const missing = deriveStepViews(
-    contract,
-    { steps: [step("ts-2", "pass")], stepIds: ["ts-2"] },
-    [],
-    [],
-  );
-  equal(deriveUnionVerdict(missing), "cannot-conclude");
-  const failing = deriveStepViews(
-    contract,
-    {
-      steps: [
-        step("ts-1", "pass"),
-        step("ts-2", "fail", "harness-defect"),
-        step("ts-3", "blocked", "environment"),
-      ],
-      stepIds: null,
-    },
-    [],
-    [],
-  );
-  equal(deriveUnionVerdict(failing), "fail");
-  equal(deriveUnionVerdict(failing.filter((view) => view.stepId !== "ts-2")), "blocked");
-});
 
 function admission(
   steps: readonly Readonly<StepView>[],

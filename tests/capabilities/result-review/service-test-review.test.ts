@@ -42,7 +42,8 @@ useDisposableDurability();
  * escalate，needs-decision 升级附带 Demand 升级事件，用户回答后带 resumption 的 accept 进入
  * test-accepted；flaky 失败步骤只允许重跑，重跑只带失败子集并沿用上一轮通过基线；product-defect 失败
  * 步骤只允许 escalate，并在同一提交追加修复授权把实现目标送回返工；1.4.8 的判断事实成员——检查点名的步骤
- * 要在合同里，环境失败的结果搁置着等使用者时结束等待的重跑必须带回答。拆自 service.test.ts（测试门清理
+ * 要在合同里，环境失败的结果搁置着等使用者时结束等待的重跑必须带回答；接受的结果带着每一步的结论与依据
+ * （`acceptance.steps`），沿用基线的那一步也由测试步骤成立。拆自 service.test.ts（测试门清理
  * D4，open-items D9），与 service-import-and-callback、service-implementation-review-and-inspection
  * 共用 service.fixture.ts。
  */
@@ -331,6 +332,20 @@ test("flaky 失败步骤只允许 request-another-attempt 与 escalate；重跑�
     equal(accepted.status, "committed");
     equal(accepted.target.phase, "test-accepted");
     equal(accepted.target.attemptCount, 2);
+    // 1.4.8：每一步都由测试步骤成立（范围外的那一步沿用上一轮的通过），这次接受不留下要使用者看的事；
+    // 重跑的决定不是接受，不带这一项。
+    deepEqual(plain(accepted.acceptance), {
+      steps: [
+        { stepId: first, criterion: "ac-1", conclusion: "met", basis: "test-step" },
+        { stepId: second, criterion: "ac-2", conclusion: "met", basis: "test-step" },
+      ],
+      attention: {
+        summary: "This accept leaves nothing in the record that needs the user's attention.",
+        lines: [],
+        omitted: 0,
+      },
+    });
+    equal(Object.hasOwn(rerun, "acceptance"), false);
   } finally {
     await cleanupTestDeliveryWorkspaceFixture(fixture);
   }

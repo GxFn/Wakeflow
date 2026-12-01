@@ -2,16 +2,16 @@ import { deepEqual, equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 import { COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import {
-  deriveStepViews,
-  deriveUnionVerdict,
-} from "../../../src/capabilities/result-review/decide.js";
-import {
   IMPLEMENTATION_REVIEW_DECISION_TOOL,
   TEST_REVIEW_DECISION_TOOL,
 } from "../../../src/capabilities/result-review/tool.js";
 import { parseUuidV4 } from "../../../src/foundation/identity/uuid-v4.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import {
+  deriveStepViews,
+  deriveUnionVerdict,
+} from "../../../src/governance/result/test-step-view.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
   type DeliveryWindowRoute,

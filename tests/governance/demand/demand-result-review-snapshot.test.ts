@@ -1,5 +1,5 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,10 +9,13 @@ import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { inspectDemandEventSourcingRootInventory } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-root-inventory.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import {
+  buildDemandResultReviewSnapshotFromHistory,
   readArchivedDemandResultReviewSnapshot,
+  readArchivedDemandTargetResultHistory,
   readDemandResultReviewSnapshot,
   readDemandResultReviewSnapshotAt,
 } from "../../../src/governance/demand/demand-result-review-snapshot.js";
@@ -33,7 +36,8 @@ import {
 
 /**
  * 级别 1（组件）：结果审查快照从同一条事件流零写重建；工具读快照的入口 `readDemandResultReviewSnapshotAt`
- * 在重建不出时只给一个公开回答 `io-failure/result-review-snapshot`（open-items G17，主题 C 批 N）。
+ * 在重建不出时只给一个公开回答 `io-failure/result-review-snapshot`（open-items G17，主题 C 批 N）；归档的读法
+ * 读出的完整历史与活动根读出的同一份历史相同（1.4.8：完成的返回由它算判断）。
  */
 
 useDisposableDurability();
@@ -179,4 +183,48 @@ test("归档评审快照读不出空的 payload：带原因的模块错误，归
     await root.close();
     rmSync(fixtureRoot, { recursive: true, force: true });
   }
+});
+
+/** 把一份 golden 语料的提交文件物化成事件流目录：活动根要私有模式，归档的 payload 是普通权限的可移植副本。 */
+function materializeCorpus(root: string, corpus: string, mode: "private" | "portable"): void {
+  const commits = path.join(root, "event-sourcing", "commits");
+  mkdirSync(commits, { recursive: true });
+  if (mode === "private") {
+    chmodSync(path.join(root, "event-sourcing"), 0o700);
+    chmodSync(commits, 0o700);
+  }
+  for (const file of readdirSync(corpus).sort()) {
+    const target = path.join(commits, file.replace(/\.commit$/u, ".json"));
+    copyFileSync(path.join(corpus, file), target);
+    if (mode === "private") chmodSync(target, 0o600);
+  }
+}
+
+test("归档的读法读出的完整历史与活动根读出的同一份历史相同，受管证据的清单也在里面（1.4.8）", async (t) => {
+  const corpus = path.join(
+    process.cwd(),
+    "tests",
+    "governance",
+    "demand",
+    "event-sourcing",
+    "golden-replay",
+    "2026-09-25-implementation-and-test",
+  );
+  const activePath = disposableRoot(t, "wakeflow-active-history-");
+  const payloadPath = disposableRoot(t, "wakeflow-archived-history-");
+  materializeCorpus(activePath, corpus, "private");
+  materializeCorpus(payloadPath, corpus, "portable");
+  const active = await RootedDirectory.open(activePath);
+  t.after(() => active.close());
+  const payload = await RootedDirectory.open(payloadPath);
+  t.after(() => payload.close());
+  const fromActive = await new DemandEventSourcingRepository(active).auditTargetResultHistory();
+  const fromArchive = await readArchivedDemandTargetResultHistory(payload);
+  deepEqual(fromArchive, fromActive);
+  equal(fromArchive.managedEvidence.length, 12);
+  equal(fromArchive.targetReviewDecisions.length, 2);
+  deepEqual(
+    await readArchivedDemandResultReviewSnapshot(payload),
+    buildDemandResultReviewSnapshotFromHistory(fromActive),
+  );
 });

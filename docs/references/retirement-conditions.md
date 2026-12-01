@@ -25,6 +25,8 @@ Wakeflow 里有两类东西。一类是判断：什么算完成、证据有多�
 | 运行时范围里 Node 24 的那一段 | [wakeflow-runtime-engines.ts](../../src/contracts/vocabulary/wakeflow-runtime-engines.ts) | Codex 桌面应用用它自带的 Node 24 启动插件，配置改不了（登记 E6） | Codex 应用自带 Node 26 | 应用自带的那个 `node` 的版本 |
 | Codex 启动命令里的运行时变量 | [codex-process-launch-profile.ts](../../src/hosts/codex/codex-process-launch-profile.ts) | Codex 桌面进程不继承登录 shell 的 `PATH`（登记 E5） | Codex 给插件进程一个写在文档里的运行时，或者继承登录环境 | Codex 的文档；在应用里启动一次 |
 | 启动指令里"从未对话过的会话"的分支（关掉、重开、替换） | [claude-code-window-launch-instructions.ts](../../src/hosts/claude-code/claude-code-window-launch-instructions.ts) | 从没有过对话的会话不能 `--resume`（登记 Y11） | 宿主能恢复一个没有对话记录的会话 | 新开一个会话、不说话、退出，再 `--resume` 它 |
+| 上报之后"记录决定"的文字以使用者的原话开头（文字约定，没有字段） | [review-and-completion.md](../../assets/agent-text/skills/wakeflow-controller/references/review-and-completion.md) | 向使用者提问有两条形状不同的路：搁置那一条有字段记回答（1.4.8），上报这一条的回答仍是 Controller 写的一段文字 | 两条路并成一条、回答在两边是同一个字段（后续版本计划第 7.3 节，流程对照表的第一行） | 评审决定与"记录决定"的 Schema |
+| 收尾时问一次"其中有没有以后都照此办的"，并把原话追加到工作区的指令文件 | [review-and-completion.md](../../assets/agent-text/skills/wakeflow-controller/references/review-and-completion.md) | 宿主的项目记忆不跨窗口：Controller 记住的约定，Design 与产品窗口读不到（登记 K24） | 宿主让同一个工作区里不同工作目录的会话共用一份由使用者管理的记忆 | 宿主的发布说明；在两个不同目录的会话里各读一次 |
 | 提示词的固定结构与读取顺序 | [prompt.ts](../../src/capabilities/delivery/prompt.ts) | 模型拿到一份任务包时不一定先读该读的 | 同一个场景带它与不带它各跑几次，结果没有差别 | 真实模型评测那条线（还没有）；在那之前不动 |
 | 技能里逐步的流程文字 | [SKILL.md](../../assets/agent-text/skills/wakeflow-controller/SKILL.md) | 模型不一定自己走对多步的流程；2026-11-30 那条真实 Demand 里并行派发与自动推进没有任何文字教它 | 同上，按段落：走到那段文字的场景带它与不带它各跑几次，结果没有差别 | 同上 |
 

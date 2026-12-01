@@ -7,8 +7,23 @@ import {
   STALE_WINDOW_RELAUNCH,
   STALE_WINDOW_RESUME,
 } from "../../src/capabilities/observation/decide.js";
-import { planEvidenceLocator } from "../../src/capabilities/result-review/decide.js";
+import {
+  analyzePackageDocuments,
+  summaryWithDefaultsAndAssumptions,
+} from "../../src/capabilities/requirement/decide.js";
+import {
+  deriveDelegatedItemBlockers,
+  deriveImplementationDecisionBlockers,
+  deriveResumptionBlockers,
+  deriveTestDecisionBlockers,
+  planEvidenceLocator,
+} from "../../src/capabilities/result-review/decide.js";
+import { WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-implementation-review-decision-request.generated.js";
+import { WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-test-review-decision-request.generated.js";
 import { resolveRequirementSectionAnchor } from "../../src/contracts/vocabulary/requirement-sections.js";
+import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
+import { parsePortableResourcePath } from "../../src/foundation/filesystem/portable-resource-path.js";
+import { encodeUtf8 } from "../../src/foundation/text/utf8.js";
 import {
   CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS,
   renderClaudeCodeAgentText,
@@ -25,8 +40,11 @@ import {
   CODEX_AGENT_TEXT_PLACEHOLDERS,
   renderCodexAgentText,
 } from "../../src/hosts/codex/codex-agent-text-profile.js";
+import { deriveNextProjection } from "../../src/kernel/next-projection.js";
 
 /**
+ * 级别 5（制品与发布）：出厂文本的现场指引钉子。
+ *
  * 默认安装现场（gate-log §13.133）暴露的出厂文本缺口的回归（§13.134）。
  *
  * 现场里被引导的 Agent 四次不得不去读插件实现或让用户动手：Controller 为 `server-outdated`
@@ -1182,7 +1200,8 @@ test("K23：基线运行与相对验收在三份技能里是同一套说法，�
       'the criterion is absolute ("all pass") rather than relative',
       "Run that check once, near the end of a Demand that touches more than one repository",
       "fixed, still failing with its cause, newly failing",
-      "Open the `rationale` with the item",
+      // 1.4.8：条目写进字段，不再是理由的第一句（下面"判断的事实"一组钉住新的写法）。
+      "Name the item in the decision's `delegatedItems`",
       "Do not escalate and answer yourself",
       "No such section, or no item that fits, means nothing was delegated: ask",
     ],
@@ -1213,4 +1232,378 @@ test("K23：基线运行与相对验收在三份技能里是同一套说法，�
   );
   equal(skeletons.includes(`\n## ${DELEGATED_HEADING}\n`), false);
   ok(review.includes("`cd-1`") && flat(source(REQUIREMENT_PACKAGE)).includes("`cd-1`"));
+});
+
+/**
+ * 1.4.8 批 4 前半（设计 docs/reviews/2026-11-30-1.4.8-design.md 第 3 节）：批 1 把五个判断的事实做成评审决定上的
+ * 可选成员，又认了需求里"默认与假设"一节；教窗口用它们的只有文字。下面四组各钉一组规则，并把文字点名的字面值交给
+ * 合同核对：取值与上限从两份请求 Schema 读，阻塞码与"下一步归谁"由评审切片和内核的纯判定给出，章节标题与缺席时
+ * 的那一行由词汇表和发布预览的函数给出。成员改名、取值增减或阻塞码改写时，文字与代码一分叉就是红灯。
+ *
+ * 搁置、一次问完与带回答的续接是一个步骤，整段写在规划参考里（1.4.7 的"搁置、一次问完"原本就在那里），评审参考
+ * 只指过去：评审参考的行数预算放不下它，一条规则也不写两遍。
+ */
+const PARKED_TITLE = "Parked results and questions for the user";
+const DEFAULTS_HEADING = "Defaults and assumptions";
+const IMPLEMENTATION_DECISION_SCHEMA: unknown =
+  WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA;
+const TEST_DECISION_SCHEMA: unknown = WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA;
+const JUDGMENT_MEMBERS = [
+  "anchorIds",
+  "stepIds",
+  "establishedBy",
+  "waitingOn",
+  "userAnswer",
+  "delegatedItems",
+] as const;
+
+/** 沿键路径取 Schema 里的一个节点；中途不是对象就是路径写错了。 */
+function schemaNode(schema: unknown, ...keys: readonly string[]): unknown {
+  let node = schema;
+  for (const key of keys) {
+    ok(node !== null && typeof node === "object", `schema path breaks before ${key}`);
+    node = (node as Readonly<Record<string, unknown>>)[key];
+  }
+  return node;
+}
+
+/** 续接依据的两支之一，按 `kind` 的常量找。 */
+function resumptionBasisBranch(schema: unknown, kind: string): unknown {
+  const branches = schemaNode(schema, "$defs", "resumption", "properties", "basis", "oneOf");
+  const found = (Array.isArray(branches) ? (branches as readonly unknown[]) : []).find(
+    (branch) => schemaNode(branch, "properties", "kind", "const") === kind,
+  );
+  ok(found !== undefined, `the resumption basis has no ${kind} branch`);
+  return found;
+}
+
+test("1.4.8：评审参考教一条检查点名它核的条目、写明怎么得出的，取值就是两份请求 Schema 的取值；method 的两种固定说法不再出现", () => {
+  const review = flat(source(REVIEW));
+  includesAll(
+    review,
+    [
+      "A check can also record which criteria it settled and how you established it",
+      "Both members are optional; write them whenever they apply",
+      "`anchorIds` on an implementation check, `stepIds` on a test check",
+      "the task package's `anchorId` values as the unit lists them (the tokens chosen at planning, not the requirement's `ac-N`), or contract steps `ts-N`",
+      'Several checks may name one anchor; a check that belongs to no criterion ("nothing was pushed") carries neither',
+      "A test check's `stepIds` is not the decision's own `stepIds`, which is the rerun scope",
+      "`establishedBy` - `own-run`: you ran it; `reported-runs`: the report's named baseline and after runs (implementation checks only); `reading`: you read the change or the evidence",
+      "`method` stays plain words",
+      // 依据报告的前后两次运行还是自己跑的，写在 establishedBy 里；"依赖报告"一节只指过来。
+      "a check's `establishedBy` (step 11) is `reported-runs` when it rests on that pair and `own-run` when you ran the check",
+    ],
+    "review reference",
+  );
+  // 1.4.7 让 method 只用两种固定说法；那是一个写成文字的枚举，现在是字段。
+  equal(review.includes("A check's `method` is either"), false);
+  equal(review.includes('"ran `<command>` at `<commit>`"'), false);
+
+  const implementationCheck = schemaNode(
+    IMPLEMENTATION_DECISION_SCHEMA,
+    "$defs",
+    "independentCheck",
+    "properties",
+  );
+  const testCheck = schemaNode(TEST_DECISION_SCHEMA, "$defs", "independentCheck", "properties");
+  deepEqual(schemaNode(implementationCheck, "establishedBy", "enum"), [
+    "own-run",
+    "reported-runs",
+    "reading",
+  ]);
+  // 测试结果的报告没有前后两次运行：测试检查没有 reported-runs，文字写的是"只属于实现检查"。
+  deepEqual(schemaNode(testCheck, "establishedBy", "enum"), ["own-run", "reading"]);
+  // 实现检查点名锚点、测试检查点名步骤，各只有自己的那个成员。
+  ok(schemaNode(implementationCheck, "anchorIds") !== undefined);
+  equal(schemaNode(implementationCheck, "stepIds"), undefined);
+  ok(schemaNode(testCheck, "stepIds") !== undefined);
+  equal(schemaNode(testCheck, "anchorIds"), undefined);
+  // 测试决定顶层的 stepIds 是重跑范围，另一个成员。
+  ok(schemaNode(TEST_DECISION_SCHEMA, "properties", "stepIds") !== undefined);
+});
+
+test("1.4.8：依交出去的一项做的决定把条目写进 delegatedItems；三条不认识的标识的拒绝写在一处，码就是判定给出的那三个；旧工具定义的会话去掉被拒的成员再记", () => {
+  const review = flat(source(REVIEW));
+  includesAll(
+    review,
+    [
+      'Name the item in the decision\'s `delegatedItems` (`["cd-1"]`)',
+      "The `rationale` then gives the facts you applied it to, and what stays unresolved goes into `residualRisks`",
+      "The member exists on implementation decisions and takes items of the Demand's source requirement only",
+      "an item of an attached supplement package is named in the rationale instead - in the member it would be read as the source requirement's item of that number",
+      // 规划时依的一项没有决定可以带它：写在那份任务包的确认上下文里。
+      "has no decision to carry it: name it in words where you act on it, in that task package's confirmed context",
+      "A decision that names an id Wakeflow cannot resolve is refused as `precondition-failed`",
+      "`details.blocker` names the id: take anchors and steps from the unit and items from the requirement's section, and record again",
+      "when a call carrying one it lacks is refused as `invalid-request` at that member, record the decision without it and say in its text what the member held",
+    ],
+    "review reference",
+  );
+  // 1.4.7 的文字约定（理由的第一句点名条目）由字段取代。
+  equal(review.includes("Open the `rationale` with the item"), false);
+  equal(review.includes("Under cd-1"), false);
+
+  // delegatedItems 只在实现决定的请求上：测试评审没有这个成员（ADR-0011 的 1.4.8 补记）。
+  ok(schemaNode(IMPLEMENTATION_DECISION_SCHEMA, "properties", "delegatedItems") !== undefined);
+  equal(schemaNode(TEST_DECISION_SCHEMA, "properties", "delegatedItems"), undefined);
+
+  const blockers = [
+    ...deriveImplementationDecisionBlockers(
+      "blocked",
+      {
+        outcome: "completed",
+        targetCompletion: { status: "pending" },
+        acceptanceAnchorIds: ["known-anchor"],
+        managedEvidenceIds: [],
+        reworkCount: 0,
+        escalationAnswered: false,
+      },
+      [{ outcome: "passed", anchorIds: ["known-anchor", "ac-9"] }],
+    ),
+    ...deriveTestDecisionBlockers(
+      { decision: "blocked", independentChecks: [{ stepIds: ["ts-9"] }] },
+      {
+        outcome: "blocked",
+        targetCompletion: { status: "pending" },
+        steps: [],
+        attemptCount: 1,
+        maxAttempts: 2,
+        previouslyFlakyStepIds: [],
+        resumed: false,
+      },
+    ),
+    ...deriveDelegatedItemBlockers([], ["cd-1"]),
+  ];
+  deepEqual(blockers, [
+    "check-anchors:unknown-anchor:ac-9",
+    "check-steps:unknown-step:ts-9",
+    "delegated-items:unknown-item:cd-1",
+  ]);
+  // 拒绝的 reason 是阻塞项第一个冒号之前的那一段：文字点名的正是这三个，各说它指的是哪一种标识。
+  for (const [blocker, meaning] of [
+    [blockers[0], "for an anchor the task package does not have"],
+    [blockers[1], "for a step the test contract does not have"],
+    [blockers[2], "for an item the source requirement does not list"],
+  ] as const) {
+    ok(review.includes(`\`${blocker?.split(":")[0]}\` ${meaning}`), `${blocker}: ${meaning}`);
+  }
+
+  // 旧工具定义的那一句点名了 1.4.8 的全部六个成员，而且它们都真在请求 Schema 里。
+  const catalog = `${JSON.stringify(IMPLEMENTATION_DECISION_SCHEMA)}${JSON.stringify(TEST_DECISION_SCHEMA)}`;
+  ok(
+    review.includes(
+      `the members added in 1.4.8 (${JUDGMENT_MEMBERS.map((member) => `\`${member}\``).join(", ")})`,
+    ),
+  );
+  for (const member of JUDGMENT_MEMBERS) {
+    ok(catalog.includes(`"${member}":`), `no request Schema carries ${member}`);
+  }
+});
+
+test("1.4.8：搁置、一次问完与带回答的续接是规划参考里的一个步骤，评审参考指过去；等谁的取值、回答的上限、缺回答的拒绝与下一步归使用者都与合同一致", () => {
+  const parked = section(flat(source(DELIVERY)), `## ${PARKED_TITLE}`);
+  includesAll(
+    parked,
+    [
+      "A question from one target does not stop the others",
+      "ask the user once",
+      "A parked decision records what it waits for in `waitingOn`, which only `blocked` carries",
+      '`{ "party": "user", "question": ... }` when the user must answer something',
+      "It goes here, not into `blockingReasons` as prose - those still name the fact that blocks",
+      "With this party the question is required: the published schema lists it as optional, the server refuses its absence",
+      '`{ "party": "condition" }`, with no question, when the result waits for something else',
+      "Once every target still open has its result parked and one of them waits on the user, the decision's `next` and `wakeflow_status` give the next step to the user, with no tool",
+      // 路线只看已规划的目标：还有没规划、不等回答的工作时先做完，这与命令的停点规则是同一句话。
+      "When nothing of yours is left to plan or deliver either, stop there and make the open questions your report; when they were already asked, say what is waiting and wait",
+      "reads each question from the parked result's review unit, at `currentDecision.decision.waitingOn.question`",
+      "The user's reply moves nothing in Wakeflow by itself",
+      "adds `userAnswer` to the resumption's `condition-cleared` basis",
+      "the user's own words, only the sentence or two that decide the question, at most 1,024 characters",
+      "never include a third party's name, a credential or a path: the answer is archived with the Demand",
+      "Without `userAnswer` that decision is refused (`resumption-user-answer-missing`)",
+      "never write an answer for them",
+      "Parking again or escalating needs none",
+      "recorded by parking again with party `condition`, then deciding",
+    ],
+    "planning reference",
+  );
+  // 问题写在 waitingOn 里：1.4.7 的"搁置时写明需要什么"这句散文约定不再出现。
+  equal(parked.includes("naming what is needed"), false);
+  // 这一节由第 11 步指过来读，规划参考的开头照实说。
+  ok(
+    flat(source(DELIVERY)).includes(
+      "and its section on parked results when step 11 sends you here",
+    ),
+  );
+
+  for (const schema of [IMPLEMENTATION_DECISION_SCHEMA, TEST_DECISION_SCHEMA]) {
+    deepEqual(schemaNode(schema, "$defs", "waitingOn", "properties", "party", "enum"), [
+      "user",
+      "condition",
+    ]);
+    // 公布的 Schema 里问题是可选的（请求的形状是平的），"等使用者必带问题"由记录把关：文字照实说。
+    deepEqual(schemaNode(schema, "$defs", "waitingOn", "required"), ["party"]);
+    ok(schemaNode(schema, "$defs", "waitingOn", "properties", "question") !== undefined);
+    equal(
+      schemaNode(
+        resumptionBasisBranch(schema, "condition-cleared"),
+        "properties",
+        "userAnswer",
+        "maxLength",
+      ),
+      1024,
+    );
+    // 升级之后的续接没有这个成员：使用者的回答在记录决定里。
+    equal(
+      schemaNode(resumptionBasisBranch(schema, "decision-recorded"), "properties", "userAnswer"),
+      undefined,
+    );
+  }
+
+  // 结束等待的三种决定缺回答被拒，再搁置与升级不要求，带了回答就放行。
+  const waiting = {
+    status: "review-blocked",
+    currentDecisionId: "decision",
+    escalationEventId: null,
+    escalationAnswered: false,
+    waitingOnUser: true,
+  } as const;
+  const unanswered = {
+    previousDecisionId: "decision",
+    basis: { kind: "condition-cleared" },
+  } as const;
+  for (const decision of ["accept", "rework", "request-another-attempt"] as const) {
+    deepEqual(deriveResumptionBlockers(waiting, unanswered, decision), [
+      "resumption-user-answer-missing",
+    ]);
+    ok(parked.includes(`\`${decision}\``), `the passage does not name ${decision}`);
+  }
+  for (const decision of ["blocked", "escalate"] as const) {
+    deepEqual(deriveResumptionBlockers(waiting, unanswered, decision), []);
+  }
+  deepEqual(
+    deriveResumptionBlockers(
+      waiting,
+      {
+        previousDecisionId: "decision",
+        basis: { kind: "condition-cleared", userAnswer: "Leave those two red." },
+      },
+      "accept",
+    ),
+    [],
+  );
+
+  // "下一步归使用者、没有工具"是内核投影给的：没有前沿能动、其中一份搁置在等使用者。
+  const blockedRoute = {
+    disposition: "blocked",
+    frontiers: [{ kind: "implementation-review-blocked" }],
+  } as const;
+  const waitingOnUser = deriveNextProjection({
+    ...blockedRoute,
+    blockers: [{ kind: "external-condition", waitingOn: "user" }],
+  });
+  equal(waitingOnUser.owner, "user");
+  equal(waitingOnUser.suggestedTool, null);
+  equal(
+    deriveNextProjection({
+      ...blockedRoute,
+      blockers: [{ kind: "external-condition", waitingOn: "condition" }],
+    }).owner,
+    "controller",
+  );
+
+  const review = flat(source(REVIEW));
+  includesAll(
+    review,
+    [
+      "A decision on a parked or escalated result carries the resumption the unit gave you; without it the call is refused rather than silently overwriting the earlier decision",
+      "(`userAnswer`, refused as `resumption-user-answer-missing` without it)",
+      // 指过去的名字就是那一节的标题。
+      `read "${PARKED_TITLE}" in \`references/planning-and-delivery.md\` before you record \`blocked\` or decide a parked result again`,
+      // 升级之后：记录决定以使用者的原话开头，Controller 的理解写在随后的评审决定里（文字约定，没有东西解析它）。
+      "Open its `text` with the user's own words in quotation marks - the sentence or two that decide it",
+      "your reading of them belongs in the review decision that follows",
+    ],
+    "review reference",
+  );
+  // 一条规则只写一处：waitingOn 的形状与回答的上限不在评审参考里再说一遍。
+  equal(review.includes('"party"'), false);
+  equal(review.includes("1,024"), false);
+  // 命令的停点规则原样适用（owner 变了且没有自己的事可做），两条命令的文字不为此改动。
+  ok(flat(source("commands/next.md")).includes("the owner changes and nothing you own is ready"));
+});
+
+test("1.4.8：默认与假设在 Design 的两份文字里是同一节，标题是词汇表认的标题，例子解析成 da-N，缺席时的那一行与发布预览给的是同一句", () => {
+  equal(resolveRequirementSectionAnchor(DEFAULTS_HEADING), "defaults-and-assumptions");
+  for (const file of [DESIGN, REQUIREMENT_PACKAGE]) {
+    ok(
+      flat(source(file)).includes(`"${DEFAULTS_HEADING}"`),
+      `${file} names the section by another heading`,
+    );
+  }
+  const reference = flat(source(REQUIREMENT_PACKAGE));
+  includesAll(
+    reference,
+    [
+      "Two sections are optional in every type and required in none",
+      "What you decided or assumed that the user did not say",
+      "this section is where that page shows them the forks you took on their behalf",
+      "One numbered item each, with the alternative you did not take or the way to verify it",
+      "when a default follows a standing rule in the workspace `{{instructionFile}}`, cite that rule",
+      "Preview shows the section in the summary as `da-1`, `da-2`",
+      "nothing else refers to those ids",
+      "It is no place for a requirement",
+      'is still a question to ask ("Before you write"), not a default to list',
+      "the defaults and assumptions or the line that none are listed",
+      "the skeleton leaves both out on purpose",
+      'Everything you settled that the user did not say listed under "Defaults and assumptions"',
+      // 1.4.7 的"检查类验收相对基线写"原样保留。
+      'an item never says that a check "passes" on your word',
+    ],
+    "design reference",
+  );
+  ok(
+    flat(source(DESIGN)).includes(
+      "What you decided or assumed that the user did not say goes into the other optional section",
+    ),
+  );
+
+  // 缺席时摘要里的那一行是 Wakeflow 自己说的（Design 把摘要原样给使用者）；文字引用的就是那一句。
+  const requirementPath = parsePortableResourcePath("requirement.md");
+  const notice = summaryWithDefaultsAndAssumptions([], requirementPath, "en")[0];
+  equal(notice?.heading, DEFAULTS_HEADING);
+  ok(reference.includes(`shows Wakeflow's own line "${notice?.text}" in its place`));
+
+  // 文字里的例子交给发布预览用的同一个解析：三条成为 da-1 到 da-3，写了这一节就不再补"未列出"。
+  for (const rendered of [
+    renderClaudeCodeAgentText(source(REQUIREMENT_PACKAGE), "en"),
+    renderCodexAgentText(source(REQUIREMENT_PACKAGE), "en"),
+  ]) {
+    const example = /```markdown\n(## Defaults and assumptions\n[\s\S]*?)```/u.exec(rendered)?.[1];
+    ok(example !== undefined, "the reference shows the section as a fenced example");
+    const text = `# Example\n\n## Goal\n\nOne goal.\n\n${example}`;
+    const analysis = analyzePackageDocuments("requirement", "Example", [
+      {
+        role: "requirement",
+        path: requirementPath,
+        text,
+        digest: computeSha256Digest(encodeUtf8(text)),
+      },
+    ]);
+    const listed = analysis.summary.find((entry) => entry.anchor === "defaults-and-assumptions");
+    deepEqual(
+      listed?.text.split("\n").map((line) => line.slice(0, line.indexOf(":"))),
+      ["da-1", "da-2", "da-3"],
+    );
+    equal(
+      summaryWithDefaultsAndAssumptions(analysis.summary, requirementPath, "en"),
+      analysis.summary,
+    );
+  }
+
+  // 骨架里没有这一节：它是 Design 替使用者定了什么才写的，不是模板里现成的一格。
+  const skeletons = source(REQUIREMENT_PACKAGE).slice(
+    source(REQUIREMENT_PACKAGE).indexOf("## Skeletons"),
+  );
+  equal(skeletons.includes(`\n## ${DEFAULTS_HEADING}\n`), false);
 });

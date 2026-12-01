@@ -1,7 +1,8 @@
 # Planning and delivery
 
-Read this when you reach step 6, 7 or 8. It is Controller depth;
-the boundaries are in `SKILL.md`.
+Read this when you reach step 6, 7 or 8, and its section on parked results
+when step 11 sends you here. It is Controller depth; the boundaries are in
+`SKILL.md`.
 
 ## Step 6 - Writing a task package
 
@@ -128,16 +129,49 @@ covered. What is yours at planning:
 - Deliver together everything the order allows, so each baseline is known
   early.
 
+## Parked results and questions for the user
+
 A question from one target does not stop the others. When a result raises
 something only the user can settle - a baseline run that could not be made, a
 failure neither the criteria nor the decisions section covers - park that
-result (`blocked`, naming what is needed), keep the remaining targets moving,
-and ask the user once, when their answers are what the rest of the work waits
-for: every open question in one message, each with its options and your
-recommendation. Then decide each parked result again with its resumption and
-the answer. While an escalation waits, planning, delivery and completion are
-refused for the whole Demand: keep it for the question that does stop
-everything.
+result (`blocked`), keep the remaining targets moving, and ask the user once,
+when their answers are what the rest of the work waits for: every open
+question in one message, each with its options and your recommendation.
+While an escalation waits, planning, delivery and completion are refused for
+the whole Demand: keep it for the question that does stop everything.
+
+A parked decision records what it waits for in `waitingOn`, which only
+`blocked` carries:
+
+- `{ "party": "user", "question": ... }` when the user must answer
+  something: the question as you will put it to them, readable without this
+  conversation. It goes here, not into `blockingReasons` as prose - those
+  still name the fact that blocks. With this party the question is required:
+  the published schema lists it as optional, the server refuses its absence.
+- `{ "party": "condition" }`, with no question, when the result waits for
+  something else: an environment, a sibling target's output.
+
+Wakeflow tells you when to ask. Once every target still open has its result
+parked and one of them waits on the user, the decision's `next` and
+`wakeflow_status` give the next step to the user, with no tool. When nothing
+of yours is left to plan or deliver either, stop there and make the open
+questions your report; when they were already asked, say what is waiting and
+wait. A session that did not park them reads each question from the parked
+result's review unit, at `currentDecision.decision.waitingOn.question`.
+
+The user's reply moves nothing in Wakeflow by itself: it is your cue to
+decide each parked result again - inspect its unit, then record the decision
+with the resumption the unit gives. The decision that ends a wait on the
+user - `accept`, `rework`, `request-another-attempt` - adds `userAnswer` to
+the resumption's `condition-cleared` basis: the user's own words, only the
+sentence or two that decide the question, at most 1,024 characters. Leave
+out whatever is unrelated to the question, and never include a third party's
+name, a credential or a path: the answer is archived with the Demand.
+Without `userAnswer` that decision is refused
+(`resumption-user-answer-missing`): ask if the user has not answered, and
+never write an answer for them. Parking again or escalating needs none. A
+question that resolved itself without the user is recorded by parking again
+with party `condition`, then deciding.
 
 ## Step 7 - Preparing a delivery
 

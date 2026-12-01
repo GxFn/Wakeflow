@@ -55,6 +55,9 @@ const TEXT = Object.freeze({
         waitingNote: "What this workspace cannot move past without you; everything else is the Controller's or a target's turn.",
         waitingDecision: "your decision",
         waitingRoute: "your step",
+        waitingAnswer: "your answer",
+        waitingQuestions: (count) => ` (${count} questions)`,
+        waitingMore: (count) => `… ${count} more`,
         waitingBranches: (count) => `${count} accepted branch${count === 1 ? "" : "es"} recorded as not merged yet: merge or discard`,
         noDemands: "No active Demand.",
         coverageIncomplete: "Demand coverage is incomplete this round: at least one active Demand could not be read, so this list may be missing Demands; wakeflow_status names the unreadable ones.",
@@ -106,6 +109,9 @@ const TEXT = Object.freeze({
         waitingNote: "这个工作区没有你就过不去的事；其余的都轮到 Controller 或目标窗口。",
         waitingDecision: "等你决定",
         waitingRoute: "等你处理",
+        waitingAnswer: "等你回答",
+        waitingQuestions: (count) => `（${count} 个问题）`,
+        waitingMore: (count) => `…… 另有 ${count} 个`,
         waitingBranches: (count) => `有 ${count} 个已接受的分支记录为尚未合并：合并或放弃`,
         noDemands: "当前没有活动 Demand。",
         coverageIncomplete: "本轮活动 Demand 未看全：至少一个活动 Demand 读不出，此列表可能缺项；读不出的由 wakeflow_status 报告。",
@@ -215,17 +221,39 @@ function demandFingerprint(language, demand) {
 function relativeFromActive(resourcePath) {
     return resourcePath.slice(`${WAKEFLOW_ACTIVE_ROOT_REF}/`.length);
 }
-/** 一个活动 Demand 是否停在使用者这里：路由的责任方是使用者，或有一个升级给使用者的决定还没有回答。 */
+/**
+ * 一个活动 Demand 是否停在使用者这里：路由的责任方是使用者，有一个升级给使用者的决定还没有回答，或有一个结果
+ * 搁置着等使用者回答（1.4.8：搁置只卡那一个结果，路由的下一步可能仍归 Controller）。
+ */
 function waitsOnUser(demand) {
-    return demand.route.owner === "user" || demand.awaitingDecision !== null;
+    return (demand.route.owner === "user" ||
+        demand.awaitingDecision !== null ||
+        demand.parkedQuestions.length > 0);
 }
-/** 等的是什么：升级的问题原文优先；没有就给前沿与阻塞原因。 */
+/** 搁置的问题多于一个时，每个问题一行缩进的条目，至多这么多个。 */
+const PARKED_QUESTIONS_SHOWN = 8;
+/**
+ * 等的是什么：没有回答的升级优先（它卡住整条 Demand）；其次是搁置着等回答的问题——一个时接在后面，几个时
+ * 写个数、每个一行缩进；都没有就给前沿与阻塞原因。头一行之后的缩进行在数组的其余位置。
+ */
 function waitingSubject(demand, text) {
     if (demand.awaitingDecision !== null) {
-        return `${text.waitingDecision}: ${inline(demand.awaitingDecision)}`;
+        return [`${text.waitingDecision}: ${inline(demand.awaitingDecision)}`];
+    }
+    const parked = demand.parkedQuestions;
+    const [only] = parked;
+    if (parked.length === 1 && only !== undefined)
+        return [`${text.waitingAnswer}: ${inline(only)}`];
+    if (parked.length > 1) {
+        const hidden = parked.length - PARKED_QUESTIONS_SHOWN;
+        return [
+            `${text.waitingAnswer}${text.waitingQuestions(parked.length)}`,
+            ...parked.slice(0, PARKED_QUESTIONS_SHOWN).map((question) => `  - ${inline(question)}`),
+            ...(hidden > 0 ? [`  - ${text.waitingMore(hidden)}`] : []),
+        ];
     }
     const blockers = demand.route.blockers.length === 0 ? "" : ` (${demand.route.blockers.map(inline).join(", ")})`;
-    return `${text.waitingRoute}: ${demand.route.frontier ?? demand.route.disposition}${blockers}`;
+    return [`${text.waitingRoute}: ${demand.route.frontier ?? demand.route.disposition}${blockers}`];
 }
 /**
  * "正在等使用者的事项"（1.4 第 3 段）：停在使用者这里的活动 Demand，加上记录为尚未合并的已接受分支。
@@ -233,9 +261,13 @@ function waitingSubject(demand, text) {
  */
 function waitingLines(facts) {
     const text = TEXT[facts.language];
-    const lines = facts.demands
-        .filter(waitsOnUser)
-        .map((demand) => `- [${inline(demand.title)}](${relativeFromActive(demandProjectionIndexRef(demand.demandId))}) · ${code(demand.demandId)} · ${waitingSubject(demand, text)}`);
+    const lines = facts.demands.filter(waitsOnUser).flatMap((demand) => {
+        const [subject, ...questions] = waitingSubject(demand, text);
+        return [
+            `- [${inline(demand.title)}](${relativeFromActive(demandProjectionIndexRef(demand.demandId))}) · ${code(demand.demandId)} · ${subject}`,
+            ...questions,
+        ];
+    });
     if (facts.unmergedAccepted.length > 0) {
         lines.push(`- [${text.waitingBranches(facts.unmergedAccepted.length)}](${relativeFromActive(WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF)})`);
     }

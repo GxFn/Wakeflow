@@ -2,6 +2,7 @@ import { inspectActiveProjectionTargets, renderActiveProjectionFiles, } from "..
 import { WakeflowError } from "../../kernel/error.js";
 import { deriveNextProjection } from "../../kernel/next-projection.js";
 import { currentTestTargetsOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
+import { openUserQuestionsOf } from "../../governance/observation/demand-user-questions.js";
 import { repositoryBranchesComplete } from "./repository-pointer-observation.js";
 import { issueReasonOf, } from "./workspace-observation.js";
 /** 测试进度只数当前测试代际：续接前留下的 test 目标是上一轮的历史。 */
@@ -139,6 +140,8 @@ function demandFacts(demand, podName, windowTitles) {
         }))),
         lastEventId: demand.reviewSnapshot.eventStream.lastEventId,
         awaitingDecision: state.awaitingDecision?.issue ?? null,
+        // 搁置着等使用者回答的问题：读内存里已有的评审快照，status 每次读都重排投影，所以这里不读盘。
+        parkedQuestions: openUserQuestionsOf(demand.reviewSnapshot),
         evidenceCount: state.managedEvidence?.length ?? 0,
         goal: demand.loaded.identity.goal,
         completionDefinition: demand.loaded.identity.completionDefinition,

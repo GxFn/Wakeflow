@@ -1,4 +1,6 @@
+import { errorReasonOf } from "../../foundation/error/module-error.js";
 import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { fail } from "../../kernel/error.js";
 import { acceptanceCriterionLabel, parseAcceptanceCriteria, parseControllerDecisionItems, } from "../ledger/requirement-acceptance.js";
@@ -40,6 +42,24 @@ async function coveragePackage(store, ledgerRoot, lineage, requirementId, option
 export async function readDemandDelegatedItems(ledgerRoot, loaded, errorPath, signal) {
     const verified = await readVerifiedRequirementText(new LedgerAuthorityStore(ledgerRoot), ledgerRoot, loaded.identity.source, errorPath, signal === undefined ? {} : { signal });
     return parseControllerDecisionItems(verified.text);
+}
+/**
+ * 一份需求包记录的两类条目，从已核对的不可变正文读出；读不出或摘要对不上（记录不在、成员缺失、漂移）时为
+ * null，不拒绝——给只把条目原文印出来的读者（归档页）用，它有没有原文都照样成立。中止与没有原因的错误上抛。
+ */
+export async function readRequirementPackageItems(ledgerRoot, lineage, signal) {
+    try {
+        const verified = await readVerifiedRequirementText(new LedgerAuthorityStore(ledgerRoot), ledgerRoot, lineage, "$requirement", signal === undefined ? {} : { signal });
+        return Object.freeze({
+            criteria: parseAcceptanceCriteria(verified.text),
+            delegatedItems: parseControllerDecisionItems(verified.text),
+        });
+    }
+    catch (error) {
+        if (error instanceof OperationAbortedError || errorReasonOf(error) === null)
+            throw error;
+        return null;
+    }
 }
 /** 任务包引用的那条验收项的标签：引用必须指向已核对的某个需求包的验收标准一节，否则是引用漂移。 */
 function coveredCriterionLabel(packages, requirementRef) {

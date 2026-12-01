@@ -221,10 +221,13 @@ export async function readDemandArchiveEvents(ledgerRoot, archiveRef, signal) {
     return Object.freeze({ eventCommits: names.length, events: Object.freeze(events) });
 }
 const COMPLETION_MAXIMUM_CHARACTERS = 1024;
+const RECORD_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u;
 const DEMAND_TYPE_PATTERN = /^[a-z][a-z-]{0,39}$/u;
 export async function readDemandArchiveIdentity(ledgerRoot, archiveRef, signal) {
     const identity = recordOrNull(await readPayloadJson(ledgerRoot, archiveRef, "identity.json", signal));
-    const requirementId = recordOrNull(identity?.source)?.requirementId;
+    const source = recordOrNull(identity?.source);
+    const requirementId = source?.requirementId;
+    const recordDigest = source?.recordDigest;
     const demandType = identity?.demandType;
     return Object.freeze({
         title: boundedText(identity?.title, TITLE_MAXIMUM_CHARACTERS) ?? "",
@@ -232,6 +235,9 @@ export async function readDemandArchiveIdentity(ledgerRoot, archiveRef, signal) 
         completionDefinition: boundedText(identity?.completionDefinition, COMPLETION_MAXIMUM_CHARACTERS) ?? "",
         demandType: typeof demandType === "string" && DEMAND_TYPE_PATTERN.test(demandType) ? demandType : null,
         requirementId: parseWakeflowDurableIdOfKindOrNull(requirementId, "requirement"),
+        recordDigest: typeof recordDigest === "string" && RECORD_DIGEST_PATTERN.test(recordDigest)
+            ? recordDigest
+            : null,
     });
 }
 /**

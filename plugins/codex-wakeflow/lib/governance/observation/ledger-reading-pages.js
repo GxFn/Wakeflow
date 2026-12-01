@@ -7,13 +7,17 @@ import { readStrictTextFileOrNull, StrictTextFileError, } from "../../foundation
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
+import { parseWakeflowDurableIdOfKindOrNull } from "../../contracts/identity/wakeflow-durable-id.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import { demandArchivePageRef, LEDGER_HISTORY_INDEX_REF } from "../../kernel/layout.js";
 import { createLedgerReadingPageResourceDeclaration } from "../ledger/ledger-resource-catalog.js";
-import { readArchivedReviewSnapshot } from "./archived-demand-observation.js";
+import { acceptanceCriterionLabel } from "../ledger/requirement-acceptance.js";
+import { readArchivedDemandHistory } from "./archived-demand-observation.js";
+import { readRequirementPackageItems } from "../demand/demand-acceptance-coverage.js";
 import { countDemandArchiveEvidence, listArchivedDemandIds, locateLatestDemandArchive, readDemandArchiveEvents, readDemandArchiveIdentity, } from "../demand/demand-archive-locator.js";
 import { measureDemandArchiveEvents } from "../demand/demand-archive-measures.js";
 import { buildDemandArchivePageFacts, DEMAND_ARCHIVE_PAGE_COMPACT_LIMITS, demandArchivePageHistoryOf, demandArchiveResultAccountsOf, demandArchiveSessionPromptsOf, demandArchivePageLine, demandArchivePageMarker, renderDemandArchivePage, } from "./demand-archive-page.js";
+import { demandArchiveTimelineOf } from "./demand-archive-timeline.js";
 function readingPageTarget(declarationId, resourcePath) {
     const declaration = createLedgerReadingPageResourceDeclaration(declarationId, resourcePath);
     if (declaration.nodePolicy.kind !== "file") {
@@ -161,17 +165,55 @@ function isWriteRace(error) {
         error.cause instanceof DurableAtomicFileWriteError &&
         PAGE_WRITE_RACES.has(error.cause.reason));
 }
-/** 归档里的评审历史；读不出为 null（页面照样渲染，只说明这一部分读不出）。中止上抛。 */
-async function readHistoryOrNull(ledgerRoot, archiveRef, events, signal) {
+/**
+ * 页面要印的需求原文：源需求与并入的需求包各自的验收条目（按文档次序，标签同覆盖门）与源需求里交出去的事项。
+ * 源需求读不出或对不上摘要时整份为 null；某个并入的包读不出时只少它那几条（行照样在，原文一格写没有读到）。
+ */
+async function readRequirementOrNull(ledgerRoot, identity, history, signal) {
+    const requirementId = parseWakeflowDurableIdOfKindOrNull(identity.requirementId, "requirement");
+    if (requirementId === null || identity.recordDigest === null)
+        return null;
+    const source = await readRequirementPackageItems(ledgerRoot, { requirementId, recordDigest: identity.recordDigest }, signal);
+    if (source === null)
+        return null;
+    const criteria = source.criteria.map((entry) => ({ label: entry.itemId, text: entry.text }));
+    for (const supplement of history.aggregate.state.supplements ?? []) {
+        const items = await readRequirementPackageItems(ledgerRoot, supplement, signal);
+        for (const entry of items?.criteria ?? []) {
+            criteria.push({
+                label: acceptanceCriterionLabel(supplement.requirementId, entry.itemId),
+                text: entry.text,
+            });
+        }
+    }
+    return Object.freeze({
+        criteria: Object.freeze(criteria),
+        delegatedItems: Object.freeze(source.delegatedItems.map((entry) => ({ itemId: entry.itemId, text: entry.text }))),
+    });
+}
+/**
+ * 归档里的历史只读一次：评审快照、判断与问过使用者的事都从它得出（`demandArchivePageHistoryOf`）。读不出时两样
+ * 都是 null；中止与没有原因的错误上抛。
+ */
+async function readArchiveRecord(ledgerRoot, archiveRef, identity, events, signal) {
     try {
-        return demandArchivePageHistoryOf(await readArchivedReviewSnapshot(ledgerRoot, archiveRef, signal), demandArchiveSessionPromptsOf(events), demandArchiveResultAccountsOf(events));
+        const history = await readArchivedDemandHistory(ledgerRoot, archiveRef, signal);
+        const requirement = await readRequirementOrNull(ledgerRoot, identity, history, signal);
+        return {
+            history: demandArchivePageHistoryOf(history, {
+                observations: demandArchiveSessionPromptsOf(events),
+                accounts: demandArchiveResultAccountsOf(events),
+                requirement,
+            }),
+            requirement,
+        };
     }
     catch (error) {
         if (error instanceof OperationAbortedError)
             throw error;
         if (errorReasonOf(error) === null)
             throw error;
-        return null;
+        return { history: null, requirement: null };
     }
 }
 /**
@@ -180,11 +222,19 @@ async function readHistoryOrNull(ledgerRoot, archiveRef, events, signal) {
  */
 async function renderArchivePage(ledgerRoot, summary, language, signal) {
     const read = await readDemandArchiveEvents(ledgerRoot, summary.archiveRef, signal);
+    const identity = await readDemandArchiveIdentity(ledgerRoot, summary.archiveRef, signal);
+    const record = await readArchiveRecord(ledgerRoot, summary.archiveRef, identity, read.events, signal);
+    // "回答已记录"只有严格历史对得上目标：上报的回答从问过使用者的事里取。
+    const answers = (record.history?.questions.questions ?? []).flatMap((question) => question.path === "escalation" && question.answer !== null && question.targetTaskId !== null
+        ? [{ targetTaskId: question.targetTaskId, recordedAt: question.answer.answeredAt }]
+        : []);
     const facts = buildDemandArchivePageFacts({
         summary,
-        identity: await readDemandArchiveIdentity(ledgerRoot, summary.archiveRef, signal),
+        identity,
         evidenceCount: await countDemandArchiveEvidence(ledgerRoot, summary.archiveRef, signal),
-        history: await readHistoryOrNull(ledgerRoot, summary.archiveRef, read.events, signal),
+        history: record.history,
+        requirement: record.requirement,
+        timeline: demandArchiveTimelineOf(read.events, answers),
         measures: read.eventCommits === 0 ? null : measureDemandArchiveEvents(read.events, read.eventCommits),
     });
     const full = renderDemandArchivePage(facts, language);

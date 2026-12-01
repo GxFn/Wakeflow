@@ -45,17 +45,23 @@ async function readFromArchivePayload(ledgerRoot, archiveRef, read, signal) {
         await payload.close();
     }
 }
-/** 从一个归档包的 `payload/` 读评审快照；人读页面（`ledger-reading-pages.ts`）也用这一个读法。 */
-export async function readArchivedReviewSnapshot(ledgerRoot, archiveRef, signal) {
+/** 从一个归档包的 `payload/` 读评审快照。 */
+async function readArchivedReviewSnapshot(ledgerRoot, archiveRef, signal) {
     return readFromArchivePayload(ledgerRoot, archiveRef, readArchivedDemandResultReviewSnapshot, signal);
+}
+/**
+ * 从一个归档包的 `payload/` 读完整审计出的历史：完成的返回由它算判断，人读页面（`ledger-reading-pages.ts`）由它
+ * 同时得到评审快照与判断，只读一次。读不出时带原因上抛，中止照常上抛。
+ */
+export async function readArchivedDemandHistory(ledgerRoot, archiveRef, signal) {
+    return readFromArchivePayload(ledgerRoot, archiveRef, readArchivedDemandTargetResultHistory, signal);
 }
 /**
  * 一个归档包的判断（1.4.8）：按单元、按验收条目与"需要你看的"那份清单，连同记下的使用者回答数。读不出时带
  * 原因上抛（调用方把它说成"没算出来"），中止照常上抛。
  */
 export async function readArchivedDemandJudgment(ledgerRoot, archiveRef, signal) {
-    const history = await readFromArchivePayload(ledgerRoot, archiveRef, readArchivedDemandTargetResultHistory, signal);
-    return judgeDemand(demandJudgmentRecordsOf(history));
+    return judgeDemand(demandJudgmentRecordsOf(await readArchivedDemandHistory(ledgerRoot, archiveRef, signal)));
 }
 const DEFAULT_SCAN_LIMITS = Object.freeze({
     manifests: ARCHIVED_DEMAND_MANIFEST_SCAN_MAXIMUM,

@@ -332,8 +332,9 @@ entry of `attention.lines` word for word - they are in the workspace's
 language and already name the target and the criterion - then name the page
 (`attention.page`, under the ledger root). When `attention.omitted` is not
 zero, say how many more the page lists; when `attention.state` is
-`unavailable`, say the list was not computed and name the page. Do not retell
-the rest of the page.
+`unavailable`, say the list was not computed and name the page. The lines
+number the targets in the order you planned them: say once which repository
+each number is. Do not retell the rest of the page.
 
 When `attention.answersRecorded` is not zero, end that report with one
 question, once per Demand: the page lists what the user answered in this

@@ -145,8 +145,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/review-and-completion.md",
-      "bytes": 28098,
-      "sha256": "sha256:2e77f33579ff8b9690915b9a510962ec6cece17afeeb31c099c962f8a6b44ece"
+      "bytes": 28200,
+      "sha256": "sha256:091a2f4c5225edc321044bc22ed6f825ee919292ca5feeaa7fb743cca2f426ce"
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
@@ -7472,8 +7472,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/review-and-completion.md",
-      "bytes": 28098,
-      "sha256": "sha256:2e77f33579ff8b9690915b9a510962ec6cece17afeeb31c099c962f8a6b44ece",
+      "bytes": 28200,
+      "sha256": "sha256:091a2f4c5225edc321044bc22ed6f825ee919292ca5feeaa7fb743cca2f426ce",
       "mode": "0644",
       "scope": "agent-text"
     },

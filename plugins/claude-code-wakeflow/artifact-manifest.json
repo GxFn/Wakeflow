@@ -1711,8 +1711,8 @@
     },
     {
       "path": "lib/entrypoints/wakeflow-tool-usage-record.js",
-      "bytes": 16601,
-      "sha256": "sha256:3b6714e595bf523c0678f11b8f8c1feadb0ed6e1167d175984fb32a4cf6cd7f9",
+      "bytes": 17241,
+      "sha256": "sha256:0045e97916ac191b30a26fa3f4322a747e55891fa073e02b37d474e1985d08d7",
       "mode": "0644",
       "scope": "shared"
     },

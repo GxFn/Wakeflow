@@ -54,6 +54,13 @@ const DETAILS = ["full", "summary"];
  */
 const WAITING_ON_PARTIES = ["user", "condition"];
 /**
+ * 续接的种类与发布的需求类型（1.4.8）：一样只进记号，摘要与需求包的其余部分不进。有了它们，读的一方数得出
+ * 归档之后查实的缺陷——以 `verified-bug` 重开的 Demand（`action=continue,continuation.kind=verified-bug`）
+ * 与类型为 `bug` 的新需求（`action=publish,package.demandType=bug`）。
+ */
+const CONTINUATION_KINDS = ["optimization", "requirement-supplement", "verified-bug"];
+const DEMAND_TYPES = ["requirement", "bug", "supplement", "research"];
+/**
  * 每个工具记下哪些请求成员，次序就是行里 `op` 的次序。取值与 21 份请求 Schema 里这些成员的枚举逐一相同，
  * 请求顶层与下一层其余带枚举的成员列在测试的"不记"清单里（`tests/entrypoints/wakeflow-tool-usage-inventory
  * .test.ts`）：Schema 多出一个取值或一个新的带枚举成员，那份测试就失败。
@@ -82,6 +89,7 @@ export const TOOL_USAGE_OPERATIONS = Object.freeze({
     wakeflow_publish_requirement: [
         member("mode", MODES),
         member("action", ["publish", "activate", "withdraw"]),
+        member("package.demandType", DEMAND_TYPES),
     ],
     wakeflow_inspect_board: [member("view", ["list", "package"])],
     wakeflow_create_demand: [member("mode", MODES)],
@@ -91,6 +99,7 @@ export const TOOL_USAGE_OPERATIONS = Object.freeze({
     wakeflow_continue_demand: [
         member("mode", MODES),
         member("action", ["continue", "record-decision"]),
+        member("continuation.kind", CONTINUATION_KINDS),
     ],
     wakeflow_record_evidence: [
         member("mode", MODES),

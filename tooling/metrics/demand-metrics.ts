@@ -9,7 +9,8 @@ import path from "node:path";
  *   （任务包里由它写的文字，加评审决定里由它写的文字）与两段时长（目标干活、评审）。
  * - 会话记录：从宿主的 JSONL 会话记录数工具调用——Wakeflow 的工具、助手脚本、其余。
  *
- * 手写字节数的口径只含归档里原样存着的两类内容。投递时写的三段文字与证据的选择没有单独存下来
+ * 手写字节数的口径只含归档里原样存着的两类内容（评审决定里 1.4.8 起含搁置时的问题 `waitingOn.question` 与恢复时
+ * 带回的回答 `resumption.basis.userAnswer`）。投递时写的三段文字与证据的选择没有单独存下来
  * （前者只存在渲染后的 prompt 里），所以不计入；这两类在 1.3.1 的小样本里合计约两成。
  */
 
@@ -134,7 +135,11 @@ function taskPackageAuthoredBytes(data: JsonRecord): number {
   ]);
 }
 
-/** 评审决定里由 Controller 写的文字：理由、独立检查的做法与观察、阻塞原因、剩余风险。 */
+/**
+ * 评审决定里由 Controller 写的文字：理由、独立检查的做法与观察、阻塞原因、剩余风险，以及 1.4.8 的两个成员——
+ * 搁置时问使用者的问题（`waitingOn.question`）与恢复时带回的回答（`resumption.basis.userAnswer`）。旧决定没有这
+ * 两个成员，数不变。
+ */
 function decisionAuthoredBytes(decision: JsonRecord): number {
   const checks = listAt(decision, "independentChecks").flatMap((check) => [
     stringAt(check, "method"),
@@ -145,6 +150,8 @@ function decisionAuthoredBytes(decision: JsonRecord): number {
     ...checks,
     ...listAt(decision, "blockingReasons"),
     ...listAt(decision, "residualRisks"),
+    stringAt(recordAt(decision, "waitingOn"), "question"),
+    stringAt(recordAt(recordAt(decision, "resumption"), "basis"), "userAnswer"),
   ]);
 }
 

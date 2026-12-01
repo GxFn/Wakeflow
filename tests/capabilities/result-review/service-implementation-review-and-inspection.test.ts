@@ -317,6 +317,12 @@ test("1.4.8：搁置着等使用者的结果把问题随评审单元带出，结
     equal(parked.next.owner, "user");
     equal(parked.next.suggestedTool, null);
     deepEqual(plain(parked.next.blockers), ["external-condition"]);
+    // 变更之后重排的进度索引在"等使用者的事"里列出这个问题（从内存里的评审快照取，不另读盘）。
+    const index = readFileSync(
+      path.join(fixture.workspacePath, ".wakeflow-active", "index.md"),
+      "utf8",
+    );
+    ok(index.includes(` · your answer: ${QUESTION}\n`), index);
 
     // 接手的 Controller 会话从评审单元读到使用者被问了什么，以及这条检查核的是哪个锚点、怎么得出的。
     const waiting = await inspectFixtureReview(fixture, fixture.targetTaskId, {

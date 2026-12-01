@@ -32,8 +32,11 @@ function event(eventType: string, recordedAt: string, data: unknown): unknown {
   return { eventType, recordedAt, data };
 }
 
-/** 一个目标、一次返工的 Demand：规划、两次投递与结果、两次决定、两条证据、完成。 */
-function writeArchive(root: string): string {
+/**
+ * 一个目标、一次返工的 Demand：规划、两次投递与结果、两次决定、两条证据、完成。`answered` 时第二份结果先被
+ * 搁置等使用者（1.4.8 的 `waitingOn.question`），接受时带回使用者的回答（`resumption.basis.userAnswer`）。
+ */
+function writeArchive(root: string, answered = false): string {
   const revision = path.join(root, "archives", "demand_x", "0000000010");
   const commits = path.join(revision, "payload", "event-sourcing", "commits");
   mkdirSync(commits, { recursive: true });
@@ -77,6 +80,21 @@ function writeArchive(root: string): string {
       result: { deliveryId: "d2", targetResultId: "r2" },
     }),
     event("evidence.managed-evidence-recorded", "2026-11-17T00:11:00.000Z", {}),
+    ...(answered
+      ? [
+          event("review.target-result-decided", "2026-11-17T00:11:10.000Z", {
+            decision: {
+              decision: "blocked",
+              reviewed: { targetResultId: "r2" },
+              rationale: "w",
+              independentChecks: [],
+              blockingReasons: ["x"],
+              residualRisks: [],
+              waitingOn: { party: "user", question: "Keep é?" },
+            },
+          }),
+        ]
+      : []),
     event("review.target-result-decided", "2026-11-17T00:12:40.000Z", {
       decision: {
         decision: "accept",
@@ -85,6 +103,15 @@ function writeArchive(root: string): string {
         independentChecks: [],
         blockingReasons: [],
         residualRisks: [],
+        ...(answered
+          ? {
+              resumption: {
+                previousDecisionId: "ignored",
+                basis: { kind: "condition-cleared", userAnswer: "Yes." },
+                summary: "not counted",
+              },
+            }
+          : {}),
       },
     }),
     event("lifecycle.demand-completed", "2026-11-17T00:13:00.000Z", {}),
@@ -112,9 +139,19 @@ test("归档的度量：手写字节数只数 Controller 写的文字，两段�
   deepEqual(metrics.reviewSeconds, { values: [240, 120], median: 180 });
 });
 
+test("归档的度量：搁置时问使用者的问题与恢复时带回的回答（1.4.8）计入手写字节，别的成员照旧不计", (t) => {
+  const metrics = measureArchivedDemand(writeArchive(temporaryRoot(t), true));
+  deepEqual(metrics.decisions, { rework: 1, blocked: 1, accept: 1 });
+  // 决定在原来的 11 字节上多出：搁置的 w(1) + x(1) + "Keep é?"(8 字节)，接受的 "Yes."(4)；
+  // 恢复的 summary 与 previousDecisionId、waitingOn 的 party 都不计。
+  deepEqual(metrics.authoredBytes, { total: 41, taskPackages: 16, decisions: 25, perTarget: 41 });
+  deepEqual(metrics.reviewSeconds, { values: [240, 30, 120], median: 120 });
+});
+
 test("归档的度量：每个 Demand 页面上的数（运行时自己算的）与这条命令量出来的是同一个口径", (t) => {
-  // 1.4 第 3 段：归档后的页面带着同样的度量。两边各有一份实现（工具不依赖运行时），用同一份归档对一遍。
-  const revision = writeArchive(temporaryRoot(t));
+  // 1.4 第 3 段：归档后的页面带着同样的度量。两边各有一份实现（工具不依赖运行时），用同一份归档对一遍；
+  // 归档里有 1.4.8 的问题与回答两个成员，两边都要数到。
+  const revision = writeArchive(temporaryRoot(t), true);
   const commits = path.join(revision, "payload", "event-sourcing", "commits");
   const names = readdirSync(commits)
     .filter((name) => name.endsWith(".json"))
@@ -130,9 +167,10 @@ test("归档的度量：每个 Demand 页面上的数（运行时自己算的）
   const page = measureDemandArchiveEvents(events, names.length);
   const tool = measureArchivedDemand(revision);
   deepEqual(page.authoredBytes, tool.authoredBytes);
+  equal(page.authoredBytes.decisions, 25);
   deepEqual(page.reviewSeconds, tool.reviewSeconds);
   equal(page.targets, tool.targets);
-  equal(page.eventCommits, 13);
+  equal(page.eventCommits, 14);
   equal(page.resultImports, tool.events.byType["result.target-result-recorded"]);
 });
 

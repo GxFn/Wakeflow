@@ -17,6 +17,7 @@ import {
   type DemandAggregateState,
 } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import type { DemandResultReviewSnapshot } from "../../governance/demand/demand-result-review-snapshot.js";
+import { openUserQuestionsOf } from "../../governance/observation/demand-user-questions.js";
 import { repositoryBranchesComplete } from "./repository-pointer-observation.js";
 import {
   issueReasonOf,
@@ -230,6 +231,8 @@ function demandFacts(
     ),
     lastEventId: demand.reviewSnapshot.eventStream.lastEventId,
     awaitingDecision: state.awaitingDecision?.issue ?? null,
+    // 搁置着等使用者回答的问题：读内存里已有的评审快照，status 每次读都重排投影，所以这里不读盘。
+    parkedQuestions: openUserQuestionsOf(demand.reviewSnapshot),
     evidenceCount: state.managedEvidence?.length ?? 0,
     goal: demand.loaded.identity.goal,
     completionDefinition: demand.loaded.identity.completionDefinition,

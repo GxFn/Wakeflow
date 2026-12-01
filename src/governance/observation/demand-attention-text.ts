@@ -244,7 +244,7 @@ function attentionLine(
 
 /**
  * 一份清单的摘要与各行：完成的返回在有写于 1.4.8 之前的接受时，摘要末尾多一句——否则"没有"会对一条续接下来
- * 的旧 Demand 说得太满。
+ * 的旧 Demand 说得太满。`maximumLines` 缺省是结果里的上限；归档页按自己的详略两档给。
  */
 export function renderDemandAttention(
   input: Readonly<{
@@ -252,10 +252,12 @@ export function renderDemandAttention(
     readonly language: WakeflowPresentationLanguage;
     readonly scope: DemandAttentionScope;
     readonly acceptsBeforeJudgmentFacts: number;
+    readonly maximumLines?: number;
   }>,
 ): Readonly<RenderedDemandAttention> {
   const words = wordsOf(input.language).summary;
   const count = input.items.length;
+  const maximum = input.maximumLines ?? ATTENTION_LINES_MAXIMUM;
   const head =
     input.scope === "decision"
       ? count === 0
@@ -272,11 +274,9 @@ export function renderDemandAttention(
     state: count === 0 ? "none" : "listed",
     summary: `${head}${tail}`,
     lines: Object.freeze(
-      input.items
-        .slice(0, ATTENTION_LINES_MAXIMUM)
-        .map((item) => attentionLine(item, input.language, input.scope)),
+      input.items.slice(0, maximum).map((item) => attentionLine(item, input.language, input.scope)),
     ),
-    omitted: Math.max(0, count - ATTENTION_LINES_MAXIMUM),
+    omitted: Math.max(0, count - maximum),
   });
 }
 

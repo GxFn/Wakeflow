@@ -10,6 +10,7 @@ import {
   readArchivedDemandTargetResultHistory,
 } from "../demand/demand-result-review-snapshot.js";
 import { locateLatestDemandArchive } from "../demand/demand-archive-locator.js";
+import type { AuditedDemandTargetResultHistory } from "../demand/event-sourcing/demand-event-sourcing-repository.js";
 import { type DemandJudgment, judgeDemand } from "./demand-judgment.js";
 import { demandJudgmentRecordsOf } from "./demand-judgment-records.js";
 
@@ -89,8 +90,8 @@ async function readFromArchivePayload<Value>(
   }
 }
 
-/** 从一个归档包的 `payload/` 读评审快照；人读页面（`ledger-reading-pages.ts`）也用这一个读法。 */
-export async function readArchivedReviewSnapshot(
+/** 从一个归档包的 `payload/` 读评审快照。 */
+async function readArchivedReviewSnapshot(
   ledgerRoot: RootedDirectory,
   archiveRef: string,
   signal: AbortSignal | undefined,
@@ -104,6 +105,23 @@ export async function readArchivedReviewSnapshot(
 }
 
 /**
+ * 从一个归档包的 `payload/` 读完整审计出的历史：完成的返回由它算判断，人读页面（`ledger-reading-pages.ts`）由它
+ * 同时得到评审快照与判断，只读一次。读不出时带原因上抛，中止照常上抛。
+ */
+export async function readArchivedDemandHistory(
+  ledgerRoot: RootedDirectory,
+  archiveRef: string,
+  signal: AbortSignal | undefined,
+): Promise<Readonly<AuditedDemandTargetResultHistory>> {
+  return readFromArchivePayload(
+    ledgerRoot,
+    archiveRef,
+    readArchivedDemandTargetResultHistory,
+    signal,
+  );
+}
+
+/**
  * 一个归档包的判断（1.4.8）：按单元、按验收条目与"需要你看的"那份清单，连同记下的使用者回答数。读不出时带
  * 原因上抛（调用方把它说成"没算出来"），中止照常上抛。
  */
@@ -112,13 +130,9 @@ export async function readArchivedDemandJudgment(
   archiveRef: string,
   signal: AbortSignal | undefined,
 ): Promise<Readonly<DemandJudgment>> {
-  const history = await readFromArchivePayload(
-    ledgerRoot,
-    archiveRef,
-    readArchivedDemandTargetResultHistory,
-    signal,
+  return judgeDemand(
+    demandJudgmentRecordsOf(await readArchivedDemandHistory(ledgerRoot, archiveRef, signal)),
   );
-  return judgeDemand(demandJudgmentRecordsOf(history));
 }
 
 /** 两个扫描上限；测试可以调低，运行时用默认值。 */

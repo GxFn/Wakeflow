@@ -1,5 +1,5 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -18,10 +18,11 @@ import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 useDisposableDurability();
 
 /**
- * 2 级（能力）：账本里的人读页面（open-items I22，1.4 第 3 段）在一个真实归档上的读写。完成一个 Demand
- * 之后，归档修订目录的旁边多出它的一页、账本根上多出历史索引（0644，可进版本库）；页面的内容来自封存的
- * 归档；旁边的页面不干扰归档的定位；刷新是幂等的；页面被删、语言被换都由下一次刷新补上；
- * 渲染上限用完时那一行不给链接；维护之后的那一步从工作区根自己找到账本与语言。
+ * 2 级（能力）：账本里的人读页面（open-items I22，1.4 第 3 段；1.4.8 第 3 版）在一个真实归档上的读写。完成
+ * 一个 Demand 之后，归档修订目录的旁边多出它的一页、账本根上多出历史索引（0644，可进版本库）；页面的内容
+ * 来自封存的归档（十段，验收条目的原文来自账本里核对过的需求正文）；旁边的页面不干扰归档的定位；刷新是幂等的；
+ * 页面被删、语言被换、渲染器版本变了都由下一次刷新补上；渲染上限用完时那一行不给链接；维护之后的那一步从
+ * 工作区根自己找到账本与语言。
  */
 
 async function complete(root: string, demandId: string): Promise<void> {
@@ -69,26 +70,41 @@ test("完成之后账本里有这个 Demand 的一页与历史索引；内容来
     const manifest = JSON.parse(
       readFileSync(path.join(demandArchives, revision, "manifest.json"), "utf8"),
     ) as { readonly manifestDigest: string; readonly archivedAt: string };
-    ok(
-      page.includes(`<!-- wakeflow:demand-archive-page:v2:en:${manifest.manifestDigest} -->`),
-      page,
-    );
+    const marker = `<!-- wakeflow:demand-archive-page:v3:en:${manifest.manifestDigest} -->`;
+    ok(page.includes(marker), page);
     ok(page.includes(`- Demand: \`${demandId}\``));
     ok(page.includes(`- Outcome: completed · archived ${manifest.archivedAt}`));
-    for (const heading of [
+    const headings = [
+      "## What you need to look at",
       "## What was asked",
+      "## Acceptance criteria",
+      "## Questions put to you",
       "## What changed",
       "## What was verified",
       "## Instructions outside the task package",
+      "## Timeline",
       "## What remains",
       "## Measures",
-    ]) {
-      ok(page.includes(`\n${heading}\n`), heading);
-    }
-    // 目标、它的逐条结论（记录版本 2）与 Controller 的接受决定都从归档里读出来了。
+    ].map((heading) => page.indexOf(`\n${heading}\n`));
+    ok(
+      headings.every(
+        (position, index) => position !== -1 && position > (headings[index - 1] ?? -1),
+      ),
+      page,
+    );
+    // 目标、它的逐条结论（记录版本 2）与 Controller 的接受决定都从归档里读出来了；验收条目表的原文来自
+    // 账本里核对过的需求正文，结论与依据来自判断函数。
     ok(page.includes("### Target 1 · implementation"), page);
-    ok(page.includes("| Anchor | Claim | Target's result | Observed |"), page);
+    ok(
+      page.includes(
+        "| Anchor | Claim | Target's result | Observed | Conclusion | Basis | Bound evidence |",
+      ),
+      page,
+    );
     ok(/\n1\. \*\*accept\*\* · /u.test(page), page);
+    ok(/\n\| `ac-1` \| [^(|][^|]* \| met \| /u.test(page), page);
+    equal(page.includes("(requirement text not read)"), false, page);
+    ok(/\n- [0-9TZ:.-]+ · planned\n/u.test(page), page);
     ok(/Recorded steps: [1-9][0-9]* event commits, 1 of them result imports/u.test(page), page);
     ok(/bytes over 1 target, /u.test(page), page);
     // 页面进账本：不带本机路径，也不带任何会话标识。
@@ -127,6 +143,14 @@ test("完成之后账本里有这个 Demand 的一页与历史索引；内容来
       await refreshLedgerReadingPages(ledgerRoot, { language: "en" });
       equal(readFileSync(pagePath, "utf8"), page);
       equal(nodeOf(historyPath), historyNode);
+      // 渲染器换了版本（1.4.8：2 → 3）：页面上的标记是旧版本的，这一页算过期——这一轮的上限用完时索引那一行
+      // 暂时没有链接，下一次刷新按新版式重排这一页，链接回来。
+      writeFileSync(pagePath, page.replace(marker, marker.replace(":v3:", ":v2:")));
+      await refreshLedgerReadingPages(ledgerRoot, { language: "en", renderLimit: 0 });
+      ok(readFileSync(historyPath, "utf8").includes(`| completed | \`${demandId}\` |`));
+      await refreshLedgerReadingPages(ledgerRoot, { language: "en" });
+      equal(readFileSync(pagePath, "utf8"), page);
+      equal(readFileSync(historyPath, "utf8"), history);
       // 工作区换了语言：页面与索引都按新语言重写。
       await refreshLedgerReadingPages(ledgerRoot, { language: "zh-Hans" });
       ok(readFileSync(pagePath, "utf8").includes("## 要求了什么"));

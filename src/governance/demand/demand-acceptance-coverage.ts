@@ -1,9 +1,12 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
+import { errorReasonOf } from "../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { fail } from "../../kernel/error.js";
 import {
+  type AcceptanceCriterion,
   acceptanceCriterionLabel,
   type ControllerDecisionItem,
   parseAcceptanceCriteria,
@@ -96,6 +99,39 @@ export async function readDemandDelegatedItems(
     signal === undefined ? {} : { signal },
   );
   return parseControllerDecisionItems(verified.text);
+}
+
+/** 一份需求包里可以引用的两类条目：验收条目（`ac-N`）与交给 Controller 直接决定的事项（`cd-N`）。 */
+export interface RequirementPackageItems {
+  readonly criteria: readonly AcceptanceCriterion[];
+  readonly delegatedItems: readonly ControllerDecisionItem[];
+}
+
+/**
+ * 一份需求包记录的两类条目，从已核对的不可变正文读出；读不出或摘要对不上（记录不在、成员缺失、漂移）时为
+ * null，不拒绝——给只把条目原文印出来的读者（归档页）用，它有没有原文都照样成立。中止与没有原因的错误上抛。
+ */
+export async function readRequirementPackageItems(
+  ledgerRoot: RootedDirectory,
+  lineage: RequirementLineage,
+  signal?: AbortSignal,
+): Promise<Readonly<RequirementPackageItems> | null> {
+  try {
+    const verified = await readVerifiedRequirementText(
+      new LedgerAuthorityStore(ledgerRoot),
+      ledgerRoot,
+      lineage,
+      "$requirement",
+      signal === undefined ? {} : { signal },
+    );
+    return Object.freeze({
+      criteria: parseAcceptanceCriteria(verified.text),
+      delegatedItems: parseControllerDecisionItems(verified.text),
+    });
+  } catch (error: unknown) {
+    if (error instanceof OperationAbortedError || errorReasonOf(error) === null) throw error;
+    return null;
+  }
 }
 
 /** 任务包引用的那条验收项的标签：引用必须指向已核对的某个需求包的验收标准一节，否则是引用漂移。 */

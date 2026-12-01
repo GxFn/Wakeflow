@@ -2,7 +2,8 @@
  * Wakeflow Governance / Demand：一个已归档 Demand 的三个度量（1.4 开发计划第 1 节）。
  *
  * 从归档负载里的事件算，纯函数、不读盘。口径与维护者工具 `wf metrics archive` 相同（测试用同一份归档
- * 交叉核对两边的数）：手写字节数只含归档里原样存着的任务包文字与评审决定文字；评审阶段是结果导入到针对
+ * 交叉核对两边的数）：手写字节数只含归档里原样存着的任务包文字与评审决定文字（1.4.8 起含搁置时的问题与恢复时
+ * 带回的使用者回答）；评审阶段是结果导入到针对
  * 它的决定。Controller 一侧的调用数归档里量不出来——读取（status、inspect）不留记录——页面给的是
  * 留下记录的步数（事件提交数）与其中由目标窗口导入结果的那几次。
  */
@@ -100,7 +101,11 @@ function taskPackageAuthoredBytes(data: JsonRecord): number {
   ]);
 }
 
-/** 评审决定里由 Controller 写的文字：理由、独立检查的做法与观察、阻塞原因、剩余风险。 */
+/**
+ * 评审决定里由 Controller 写的文字：理由、独立检查的做法与观察、阻塞原因、剩余风险，以及 1.4.8 的两个成员——
+ * 搁置时问使用者的问题（`waitingOn.question`）与恢复时带回的回答（`resumption.basis.userAnswer`）。旧决定没有这
+ * 两个成员，数不变。
+ */
 function decisionAuthoredBytes(decision: JsonRecord): number {
   const checks = listAt(decision, "independentChecks").flatMap((check) => [
     stringAt(check, "method"),
@@ -111,6 +116,8 @@ function decisionAuthoredBytes(decision: JsonRecord): number {
     ...checks,
     ...listAt(decision, "blockingReasons"),
     ...listAt(decision, "residualRisks"),
+    stringAt(recordAt(decision, "waitingOn"), "question"),
+    stringAt(recordAt(recordAt(decision, "resumption"), "basis"), "userAnswer"),
   ]);
 }
 

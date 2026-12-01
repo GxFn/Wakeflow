@@ -4,7 +4,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
-import { buildDemandResultReviewSnapshotFromHistory } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import type { DemandEventSourcingAggregate } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
 import {
   computeDemandEventSourcingCommandDigest,
@@ -39,8 +38,12 @@ import {
  * a superseded result; a pending decision is appended and knows the judgment facts; `upTo` cuts what was recorded
  * later; when a decision knows the facts (stamp null, below, at and above 1.4.8, and each new member); the
  * supplement label from the record digest; bound evidence from the decision and from the report; which test
- * targets count (a retest replaces its generation, a continuation makes both history). Level 0 (pure: the corpus
- * files are read as fixture text, nothing is written).
+ * targets count (a retest replaces its generation, a continuation makes both history); the questions the archive
+ * page lists for a real escalated archive (question, options, answer, the times Wakeflow recorded). Level 1
+ * (component): nothing
+ * is written, but every case reads the golden-replay corpora from disk and audits whole event streams, the work of
+ * the golden replay test (level 1), and the byte-pin fixture is imported; `wf test levels` classifies the file the
+ * same way, and it stays far inside the level-1 budget.
  */
 
 const CORPUS_ROOT = path.join(
@@ -53,6 +56,7 @@ const CORPUS_ROOT = path.join(
 );
 const REWORK = "2026-09-24-rework-accepted";
 const WITH_TEST = "2026-09-25-implementation-and-test";
+const ESCALATED = "2026-09-24-escalated-cancelled";
 
 const corpusCommits = new Map<string, readonly Readonly<DemandEventStreamCommit>[]>();
 const corpusHistories = new Map<string, Readonly<AuditedDemandTargetResultHistory>>();
@@ -173,7 +177,7 @@ const OTHER_EVIDENCE_ID = parseWakeflowDurableIdOfKind(
 
 test("the ordinal is the archive page's numbering; a target still waiting for its result has none", () => {
   const whole = corpusHistory(WITH_TEST);
-  const page = demandArchivePageHistoryOf(buildDemandResultReviewSnapshotFromHistory(whole));
+  const page = demandArchivePageHistoryOf(whole);
   const records = demandJudgmentRecordsOf(whole);
   deepEqual(
     records.targets.map((entry) => [entry.ordinal, entry.targetTaskId]),
@@ -646,4 +650,38 @@ test("a test target counts in the current generation unless a retest of that gen
       .map((row) => row.decidedBy?.unitId.startsWith("ac-")),
     [true, true, true, true, true],
   );
+});
+
+test("the archive page's questions for a real escalated archive: the question, its options and the answer, timed by Wakeflow", () => {
+  const history = corpusHistory(ESCALATED);
+  const [source] = history.escalations;
+  const [answer] = history.decisionRecords;
+  if (source === undefined || answer === undefined)
+    throw new Error("corpus has no answered escalation");
+  const { questions } = demandArchivePageHistoryOf(history);
+  deepEqual(
+    questions.questions.map((entry) => [
+      entry.path,
+      entry.targetTaskId,
+      entry.askedAt,
+      entry.question,
+      entry.options.length,
+      entry.answer,
+    ]),
+    [
+      [
+        "escalation",
+        source.escalation.source.targetTaskId,
+        "2026-09-24T23:45:07.776Z",
+        source.escalation.issue,
+        4,
+        {
+          answeredAt: "2026-09-24T23:46:52.767Z",
+          text: answer.decision.text,
+          chosenOption: answer.decision.chosenOption,
+        },
+      ],
+    ],
+  );
+  equal(questions.blockedBeforeJudgmentFacts, 0);
 });

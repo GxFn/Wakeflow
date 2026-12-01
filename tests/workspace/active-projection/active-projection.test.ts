@@ -133,6 +133,7 @@ function demandFacts(
     ],
     lastEventId: null,
     awaitingDecision: null,
+    parkedQuestions: [],
     evidenceCount: 0,
     goal: "Ship the sample feature end to end",
     completionDefinition: "The sample route answers and its test passes",
@@ -796,6 +797,79 @@ test("正在等使用者的事项（1.4 第 3 段）：索引页列出停在使�
     demandFingerprint(untitled),
     demandFingerprint(renderActiveProjectionFiles(facts())),
     "the window title is part of what the Demand page shows",
+  );
+});
+
+test("正在等使用者的事项（1.4.8）：搁置着等回答的问题列进这一栏——一个接在后面，几个写个数并各占一行缩进，路由轮到 Controller 时也列；指纹没有新的输入", () => {
+  const waitingBlock = (content: string) =>
+    content.slice(content.indexOf("## Waiting on the user"), content.indexOf("## Active demands"));
+  // 一个目标搁置等回答，另一个目标还在干活：路由的下一步归 Controller，这一栏照样列出它。
+  const oneParked = demandFacts(DEMAND_A, {
+    title: "Parked one",
+    parkedQuestions: ["Keep | the legacy route?"],
+  });
+  const en = renderActiveProjectionFiles(facts({}, [oneParked]))[0]?.content ?? "";
+  equal(
+    waitingBlock(en).includes(
+      `- [Parked one](projections/${DEMAND_A}/index.md) · \`${DEMAND_A}\` · your answer: Keep \\| the legacy route?\n`,
+    ),
+    true,
+    en,
+  );
+  const zh =
+    renderActiveProjectionFiles({ ...facts({}, [oneParked]), language: "zh-Hans" })[0]?.content ??
+    "";
+  equal(zh.includes("· 等你回答: Keep \\| the legacy route?\n"), true, zh);
+
+  // 几个问题：写个数，每个问题一行缩进，至多八个，其余写还有几个。
+  const questions = Array.from({ length: 10 }, (_, index) => `Question ${index + 1}?`);
+  const many = renderActiveProjectionFiles(
+    facts({}, [demandFacts(DEMAND_A, { title: "Parked many", parkedQuestions: questions })]),
+  )[0]?.content;
+  const block = waitingBlock(many ?? "");
+  equal(
+    block.includes("· your answer (10 questions)\n  - Question 1?\n  - Question 2?\n"),
+    true,
+    block,
+  );
+  equal(block.includes("  - Question 8?\n  - … 2 more\n"), true, block);
+  equal(block.includes("Question 9?"), false, block);
+  const three = renderActiveProjectionFiles({
+    ...facts({}, [demandFacts(DEMAND_A, { parkedQuestions: questions.slice(0, 3) })]),
+    language: "zh-Hans",
+  })[0]?.content;
+  equal(
+    (three ?? "").includes(
+      "· 等你回答（3 个问题）\n  - Question 1?\n  - Question 2?\n  - Question 3?\n",
+    ),
+    true,
+    three,
+  );
+
+  // 没有回答的升级卡住整条 Demand，先于搁置的问题。
+  const escalatedToo = renderActiveProjectionFiles(
+    facts({}, [
+      demandFacts(DEMAND_A, {
+        awaitingDecision: "Keep the old endpoint or remove it?",
+        parkedQuestions: ["Keep the legacy route?"],
+      }),
+    ]),
+  )[0]?.content;
+  equal(
+    (escalatedToo ?? "").includes("· your decision: Keep the old endpoint or remove it?\n"),
+    true,
+  );
+
+  // 指纹：问题来自评审快照，快照摘要已经在指纹里，这一栏没有给指纹加输入——同样的其余事实、有没有问题，
+  // 指纹一样（真实的问题变了，快照摘要跟着变）。
+  const unparked = demandFacts(DEMAND_A, { title: "Parked one" });
+  equal(
+    workspaceFingerprint(renderActiveProjectionFiles(facts({}, [oneParked]))),
+    workspaceFingerprint(renderActiveProjectionFiles(facts({}, [unparked]))),
+  );
+  equal(
+    demandFingerprint(renderActiveProjectionFiles(facts({}, [oneParked]))),
+    demandFingerprint(renderActiveProjectionFiles(facts({}, [unparked]))),
   );
 });
 

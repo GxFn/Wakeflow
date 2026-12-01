@@ -76,9 +76,11 @@ you did not confirm.
 
 Requirements on the machine that runs the agent host:
 
-- Node.js 26 (`>=26.13.1 <27`) on the `PATH` the host launches with. The tool
-  server and the observation hooks are started as `node`; a shell that cannot
-  find it fails silently.
+- Node.js 26 (`>=26.13.1 <27`) on the `PATH` the host launches with: Wakeflow
+  is developed and gated on it. Node.js 24 from 24.22.3 (`>=24.22.3 <25`) is
+  also accepted, because the Codex desktop app starts the plugin on the Node it
+  bundles; any other version is refused. The tool server and the observation
+  hooks are started as `node`; a shell that cannot find it fails silently.
 - `git`.
 - For the Claude Code edition, `tmux`: the fleet lives in tmux windows.
 - macOS with a local file system. Linux and Windows are not supported; the

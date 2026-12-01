@@ -41,7 +41,7 @@
     "@biomejs/biome": "2.6.9",
     "@modelcontextprotocol/client": "2.4.0",
     "@swc/core": "1.16.2",
-    "@types/node": "26.6.11",
+    "@types/node": "24.13.3",
     "dependency-cruiser": "18.9.0",
     "es-module-lexer": "3.0.5",
     "fast-check": "4.11.0",
@@ -51,7 +51,7 @@
     "yaml": "2.9.1"
   },
   "engines": {
-    "node": ">=26.13.1 <27"
+    "node": ">=24.22.3 <25 || >=26.13.1 <27"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",

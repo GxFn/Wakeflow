@@ -12,7 +12,7 @@ declare const __WAKEFLOW_COMMAND_TIMEOUT_VARIABLE__: string;
 declare const __WAKEFLOW_CONFIG_KIND__: string;
 /** 配置文件的 schemaVersion。 */
 declare const __WAKEFLOW_CONFIG_SCHEMA_VERSION__: number;
-/** Node 引擎范围的原文，例如 `>=26.13.1 <27`；几段时用 ` || ` 连起来。 */
+/** Node 引擎范围的原文，例如 `>=24.22.3 <25 || >=26.13.1 <27`。 */
 declare const __WAKEFLOW_NODE_ENGINES__: string;
 /** 解析后的引擎边界，范围的每一段一项：最低版本与不含的主版本上限。 */
 declare const __WAKEFLOW_NODE_ENGINE_BOUNDS__: ReadonlyArray<

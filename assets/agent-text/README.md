@@ -85,10 +85,12 @@ status", "keep going", "open a pod for this".
    with, or the runtime the host itself supplies (Codex desktop). The plugin's
    tool server and its hooks are started as `node`, and a host
    that cannot find it fails silently. Wakeflow needs Node 26.13.1 or later
-   below 27 (other versions, Node 24 included, are refused with one line on stderr
-   before anything runs), `git`, and on Claude Code either `tmux` or the Claude
-   desktop app signed in with a subscription, whichever window transport the
-   workspace uses; it supports macOS only
+   below 27, the line it is developed and gated on; Node 24.22.3 or later below
+   25 is also accepted, because the Codex desktop app starts the plugin on the
+   Node it bundles (other versions, 25 included, are refused with one line on
+   stderr before anything runs), `git`, and on Claude Code either `tmux` or the
+   Claude desktop app signed in with a subscription, whichever window transport
+   the workspace uses; it supports macOS only
    (a local file system): Linux and Windows are not supported. Claude Code may
    be the native binary or the npm-installed `claude` script: both are recognized.
 3. Complete the one-time host actions below.

@@ -33,7 +33,8 @@ export default async function* testEventReporter(source: AsyncIterable<TestEvent
       })}\n`;
     } else if (event.type === "test:summary") {
       const data = event.data;
-      const counts = data.counts;
+      // The runner emits `failed`; the Node 24 typings the repository compiles against omit it.
+      const counts = data.counts as typeof data.counts & { readonly failed?: number };
       yield `${JSON.stringify({
         type: "summary",
         scope: data.file === undefined ? "run" : "file",
@@ -43,7 +44,7 @@ export default async function* testEventReporter(source: AsyncIterable<TestEvent
         counts: {
           tests: counts.tests,
           passed: counts.passed,
-          failed: counts.failed,
+          failed: counts.failed ?? null,
           cancelled: counts.cancelled,
           skipped: counts.skipped,
           todo: counts.todo,

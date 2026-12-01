@@ -166,6 +166,8 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "the window was replaced after this permit was issued, so its envelope can no longer be recorded against or re-armed. For a delivery already recorded as rejected before send, prepare the target again: a replaced window gets a new envelope at once, without using up the re-arms, and the new prompt names the current binding.",
   "claim-held":
     "the window still holds a work claim, so its binding cannot be retired. Let the delivery finish or cancel the Demand first; never release a live claim to get past it.",
+  "claim-active":
+    "the claim still protects work, so it is not force-released. `details` says what was seen: `orphan`, `expired`, `sessionEnded`, `endedByClear`, and `presence` from your liveness observation. A claim older than two hours is kept while its window is observed alive, and a session ended by `/clear` leaves the window running - bring that session back instead. Wait for the result; there is nothing to work around.",
   "pod-busy":
     "the pod already carries an active Demand, or an interrupted Demand publication still reserves it. One Demand per pod: complete, cancel or recover that one, or claim into another pod.",
   "hook-evidence-missing":

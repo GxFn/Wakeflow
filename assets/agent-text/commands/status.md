@@ -17,18 +17,21 @@ not a proven stale process. Follow "After a plugin update"; do not infer MCP rea
 First tool call: `wakeflow_status`, passing a Demand id if the user named one,
 to attach that Demand's route or its archive receipt.
 
-Report in the user's terms: the overall state, what is on the board, the active
+Report in the user's terms: the overall state, what is on the board (when
+`board.counts.parked` is not zero, read `wakeflow_inspect_board` and name each
+parked package with its trigger - only the user can say a trigger has come
+true), the active
 Demand and its frontier, any window that is not registered, any window whose
 `attention` is `needed` (the host is waiting for the user there - a permission
 prompt, an idle prompt, a login or usage limit - so name it before waiting on
 that window), any registered window whose `launchIntent` is `drifted` (name the
 values in `changes`: it was launched under other parameters than the config now
-gives; a replacing handshake renews the record, nothing fails on it), any window
-whose `session.permissionMode.status` is `mismatch` (it works but stops for
-permission prompts), any `legacyResidue` item (old-plugin content the user removes by
+gives; a replacing handshake renews the record, nothing fails on it), any `legacyResidue` item (old-plugin content the user removes by
 hand - name its root, file and line), any `hostAssets` entry that is not
 `current`, any work claim that is held, and the next actions the result named -
-with who owns each one.
+with who owns each one. A window's model or permission mode differing from the
+configured one is the user's choice in that session: do not report it unless
+they ask.
 
 An idle workspace - no Demand, nothing pending - names `requirement-authoring`
 with the user as owner: say in one sentence that the next step is theirs, in

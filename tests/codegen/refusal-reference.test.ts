@@ -227,6 +227,7 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
           "window-claimed",
           "binding-changed",
           "claim-held",
+          "claim-active",
           "pod-busy",
           "hook-evidence-missing",
           "lifecycle-journal-pending",
@@ -264,7 +265,7 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
   ok(text.includes("## `root-invalid` - a directory Wakeflow must hold"));
   ok(
     text.includes(
-      "- **all**: `append-candidates-pending`, `archive-outcome`, `authority-reference-unknown`, `binding-changed`, `capability`, `claim-held`",
+      "- **all**: `append-candidates-pending`, `archive-outcome`, `authority-reference-unknown`, `binding-changed`, `capability`, `claim-active`, `claim-held`",
     ),
   );
   ok(text.includes("- `request-digest` - the key was used with a different request body."));

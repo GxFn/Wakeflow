@@ -73,7 +73,9 @@ const MAXIMUM_DESCRIPTION_CHARACTERS = 1024;
 // 前一半之后是 399 行；后一半加了收尾汇报怎样列出"需要你看的"、那一句收尾的询问、读仓库的 REVIEW.md 与
 // "不是这次改动引入的问题不作为返工理由"，实测 440 行。
 const MAXIMUM_REFERENCE_LINES = 450;
-const MAXIMUM_COMMAND_LINES = 40;
+// 1.4.9（2026-12-01，同一条裁决：按一步放宽）：40 → 45。状态命令原来正好 40 行；这一版让它点名搁置的需求包与
+// 各自的触发条件，并写明窗口的模型与权限模式与配置不同是使用者的选择、不汇报，实测 43 行。
+const MAXIMUM_COMMAND_LINES = 45;
 
 interface SourceFile {
   readonly path: string;

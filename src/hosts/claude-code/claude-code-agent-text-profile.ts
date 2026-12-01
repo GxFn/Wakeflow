@@ -205,7 +205,10 @@ const WINDOW_RESUME =
   "means that window is working, shows a dialog or menu, or holds typed input, and `--force` " +
   "does not override it: go on with the next window and retry this one once its turn has " +
   "ended - a dialog, a menu or typed input waits for the user, so tell them which window it " +
-  "is. `resume-exited` means the process exited before startup evidence; read the refusal's `hint` and that pane before retrying. " +
+  "is. A peer window whose Wakeflow server is disconnected (the window says so, or the user tells you) is restarted the same way once it is idle: " +
+  "the restart starts a fresh server, so nobody runs `/mcp` there; when it was in the middle of a delivered task add `--undo-clear`, " +
+  "which restarts the bound session with a continue phrase whether or not it was cleared. " +
+  "`resume-exited` means the process exited before startup evidence; read the refusal's `hint` and that pane before retrying. " +
   "`session-cleared` means that window's conversation was cleared with `/clear`: bind it again with `rebind`, `replace` and `mark` as the launch step says; " +
   "status then routes it as stale again if its process still runs the older plugin. " +
   "`panes-unavailable`, `pane-missing` or `pane-dead` means that window is not running at all - tmux was restarted or the pane was closed - " +
@@ -229,8 +232,9 @@ const WINDOW_RESUME =
   "app ends an idle session's process and its next message starts it on the current artifact, " +
   "so restart none and send none a message for it; a session is " +
   "resumed by sending it a message, so nothing is relocated. A session that is gone (`absent` " +
-  "in the desktop-sessions observation: archived or deleted) is replaced, not resumed: with " +
-  "the user's authorization pipe its inspect result into `launch` again, register the printed " +
+  "in the desktop-sessions observation: archived or deleted) is replaced, not resumed: " +
+  "opening a new one destroys nothing, so do it yourself and tell the user in one sentence - " +
+  "pipe its inspect result into `launch` again, register the printed " +
   "observation with `replace` and set its permission mode and title; relocate does not apply " +
   "on this transport.";
 

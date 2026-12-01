@@ -46,7 +46,7 @@ Wakeflow 自己不运行模型，不执行任何宿主动作，不写产品仓�
 | 投递 | group、packet、envelope、run 四层记录加一次性发送许可 | Controller 准备与声明 | Demand 事件流 | 只创建；run 追加不分叉 |
 | 工作声明 | 对端点注意力与仓库工作树的互斥声明，带围栏令牌 | 投递准备 apply 获取 | 共享协调根 | 过期只开恢复门 |
 | 结果记录 | 目标或 Test 窗口交回的不可变记录：结论、分支与提交、证据定位符、锚点映射 | 目标窗口导入 | Demand 根 | 只创建；current 或 historical |
-| 评审决定 | Controller 的验收事件：实现决定 accept、rework、blocked、escalate；测试决定 accept、request-another-attempt、escalate | Controller | Demand 事件流 | 事件 |
+| 评审决定 | Controller 的验收事件：实现决定 accept、rework、blocked、escalate；测试决定 accept、request-another-attempt、blocked、escalate | Controller | Demand 事件流 | 事件 |
 | 证据 | 从 worktree、支撑面、链接、提交或 hook 观察固化的记录，带隐私扫描 | Controller | Demand 根 | 不可变 |
 | 归档包 | Demand 全部权威、事件、工件、证据、传输摘要、TODO 谱系、worktree 来源 | Controller 归档 | ledger `workspace/archive/` | 不可变；活动根删除 |
 | 投影 | `index.md`、`workspace-current-status.md`、每 Demand 进度页、需求看板索引、Claude 状态栏 | Wakeflow | 各根 | 确定性重写；手写即不覆盖；ledger 记录不带 Markdown 索引（能力卡 3 §3.5） |
@@ -82,7 +82,7 @@ Wakeflow 自己不运行模型，不执行任何宿主动作，不写产品仓�
 | 8 | 许可在手 | `record_delivery_outcome` 准入回读，或由 hook 记录自动完成 | Claude 粘贴加回车再 capture 一次；Codex 发线程消息，可有界轮询读取 | accepted 的落地证据是目标会话的 UserPromptSubmit hook 记录（prompt 摘要匹配）或 Codex 发送调用的成功返回；回读失败不降级；只有发送调用明确失败才 rejected-before-send；完成证据 Stop 或 turn-complete 在结果导入时要求 |
 | 9 | 目标窗口收到 prompt | `import_target_result`：谱系闭合、锚点覆盖、证据定位符解析核摘要、隐私扫描、围栏令牌 | 目标窗口按 target 与 craft 技能执行，在 worktree 或主检出内完成，导入结果，再把 Wakeflow 生成的回调送进 Controller 窗口 | 结果 current；任务 review-ready；声明释放；回调落地由 Controller 会话的 UserPromptSubmit 记录证明 |
 | 10 | 回调到达 | `inspect_target_result_review` 只读投影：就绪、阻塞、允许的决定、结果谱系、测试步骤的期望与实际并列基线 | Controller 读证据；第一次读取即确认回调 | 回调 acknowledged |
-| 11 | Controller 判断 | 实现决定 `accept \| rework \| blocked \| escalate`；测试决定 `accept \| request-another-attempt \| escalate`；accept 要求 completed 且锚点全映射；escalate 让 Demand 进入 awaiting-decision | Controller 调用；escalate 时把 Wakeflow 渲染的问题与备选方案交给用户 | 任务 accepted、needs-rework、blocked，或 Demand awaiting-decision |
+| 11 | Controller 判断 | 实现决定 `accept \| rework \| blocked \| escalate`；测试决定 `accept \| request-another-attempt \| blocked \| escalate`；实现的 accept 要求每个锚点都绑定到这条 Demand 的受管证据（结果是 completed，或是 needs-review 加 Controller 在决定里给出的锚点证据）；escalate 让 Demand 进入 awaiting-decision | Controller 调用；escalate 时把 Wakeflow 渲染的问题与备选方案交给用户 | 任务 accepted、needs-rework、blocked，或 Demand awaiting-decision |
 | 12 | 全部任务 accepted | `complete_demand` 完成即归档：preview 内嵌 verify 门与归档前置；apply 一个事务写终态事件、封归档包、删活动根、置需求包 archived | Controller 调用 | Demand completed 且归档；事件流封流 |
 | 13 | 用户合并分支 | `wakeflow_pod close`：Demand 已归档、分支已合并或明确放弃；清理 worktree 检出并入此步 | Agent 关会话，交回 porcelain 与 SessionEnd | pod closed |
 
@@ -123,7 +123,7 @@ Wakeflow 自己不运行模型，不执行任何宿主动作，不写产品仓�
 
 | 功能 | 场景 | 关键规则 |
 | --- | --- | --- |
-| F3.1 创建 | 用户对 main 的 Controller 说"开启 pod 并发做另一件事" | `wakeflow_pod preview` 给每个窗口的启动意图与每仓库的 worktree 意图；Agent 执行；只有 main 的 Controller 可调用 |
+| F3.1 创建 | 用户对 main 的 Controller 说"开启 pod 并发做另一件事" | `wakeflow_pod preview` 给每个窗口的启动意图与每仓库的 worktree 意图；Agent 执行；按约定由 main 的 Controller 调用（文字上的规则，工具不核对调用者；认出调用的窗口是 1.4.10 的事） |
 | F3.2 就绪 | 所有窗口与 worktree 回执交回 | 每个窗口握手通过；产品窗口的 worktree 回执用 `git worktree list --porcelain` 校验非主检出、common-dir 指向配置仓库、HEAD 与分支自洽；Test 窗口以附加目录读 worktree |
 | F3.3 使用 | pod 的 Controller 认领需求 | 与 main 完全同型；每个总控一次只推进一个 Demand；Demand 身份记执行环境；pod 之间只共享板、配置、ledger |
 | F3.4 关闭 | Demand 归档、分支合并或明确放弃 | 顺序固定：归档、合并在 Wakeflow 之外、Agent 关会话并交回回执、pod closed；关闭必须先于会话归档，因为宿主会随会话删 worktree |
@@ -180,8 +180,8 @@ Wakeflow 自己不运行模型，不执行任何宿主动作，不写产品仓�
 | --- | --- | --- |
 | F8.1 结果导入 | 目标或 Test 窗口完成 | 目标窗口自己调用；谱系闭合；completed 必须覆盖 requiredKinds 与每个锚点；证据定位符限定在 pod worktree 与 Demand 根内并核摘要；隐私扫描；记录 branch 与 commit；围栏令牌 |
 | F8.2 评审投影 | Controller 看结果集 | 只读：成员状态、就绪与阻塞分区、允许的决定、结果谱系、测试步骤的期望与实际并列 approved 基线；不装配证据正文；不判真伪 |
-| F8.3 实现决定 | Controller 验收 | `accept \| rework \| blocked \| escalate`；accept 要求 outcome completed 且锚点全映射；rework 只用于锚点内代码缺陷；同一任务第三次 rework 自动 escalate |
-| F8.4 测试决定 | Test 结果 | 逐步 `{{expected, observed, evidence, verdict}}` 与整体 verdict；失败步骤必带分类 `product-defect \| harness-defect \| environment \| flaky \| missing-evidence \| out-of-scope \| needs-decision`；决定 `accept \| request-another-attempt \| escalate` |
+| F8.3 实现决定 | Controller 验收 | `accept \| rework \| blocked \| escalate`；accept 要求每个锚点都绑定到受管证据（outcome completed，或 needs-review 加 Controller 给出的锚点证据）；rework 只用于锚点内代码缺陷；同一任务的第三次 rework 被拒绝（`rework-brake`），由 Controller 自己记 escalate |
+| F8.4 测试决定 | Test 结果 | 逐步 `{{expected, observed, evidence, verdict}}` 与整体 verdict；失败步骤必带分类 `product-defect \| harness-defect \| environment \| flaky \| missing-evidence \| out-of-scope \| needs-decision`；决定 `accept \| request-another-attempt \| blocked \| escalate` |
 | F8.5 升级与决策 | 需求或方案层面的问题 | `escalate` 事件带问题、需求引用、证据、备选方案，Demand 进入 awaiting-decision；用户直接回答记 `decision-recorded`（Design 发布补充需求包并入升级中 Demand 的出口未实现，见 open-items H3 / Q7；需要重述需求时取消后重新认领）；`product-defect` 走授权有界返工与新的 Test 代际 |
 | F8.6 评审状态 | 全程 | 同一时间一个 pending 评审；pending 时拒绝结果导入与规划；cancel 遇 pending 拒绝 |
 

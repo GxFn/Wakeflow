@@ -103,15 +103,13 @@ settings rules maintenance writes are unchanged, and a product repository's `.cl
    until the user answers there (a mode other than `auto` is the usual
    cause). That is not a failed send: the message lands when they answer.
    Tell the user which window is asking.
-5. `permission-mode-mismatch:<windowId>` means the landing record shows that
-   window in another permission mode than `auto`. The delivery landed and the
-   window works, but it will stop for permission prompts and hold
-   cross-session messages for approval. The
-   one-time fix is step 3 of Step 1: `set_session_permission_mode` with its
-   `desktop.sessionId` and `"auto"`, the user approving the card once for
-   that folder. The entry reads that window's last record, so it can be stale: when the host's reply shows the session already in `auto`, change nothing - its next record clears the entry. When the host refuses the call, do not retry or work around it: ask the user to switch that session to auto themselves. `wakeflow_status` shows the same fact without a delivery: the
-   window's `session.permissionMode` and a `permission-mode-mismatch` entry in
-   `nextActions`, both gone once a later record reports the launch mode.
+5. A window may run in another permission mode, or on another model, than its
+   launch set: after step 3 of Step 1 those are the user's to change in that
+   session. Nothing follows from it - the delivery landed and the window
+   works. Do not set it back and do not report it on its own;
+   `wakeflow_status` keeps the configured and the observed value side by side
+   under the window's `session`. If the window then stops at a permission
+   prompt, the host says so (`attention: needed`) and item 4 applies.
 
 The tmux helper's `deliver`, `nudge` and `panes` do not exist here; the
 `desktop-sessions` observation from `list_sessions` is the liveness lookup
@@ -136,8 +134,8 @@ callback's `user-prompt-submit` record in the Controller session.
 
 ## Marking, closing and replacing a window
 
-- **Mark** is `set_session_title` with the window's intent title, after
-  registration and whenever the title drifted; nothing else is marked. The
+- **Mark** is `set_session_title` with the window's intent title, once, after
+  a registration; a title the user changed later is theirs. Nothing else is marked. The
   hooks' `attention` on `wakeflow_status` still says when a window waits for
   the user; the sidebar shows the app's own marker for it.
 - **Resume** needs no step: sending a message to a desktop session resumes
@@ -152,8 +150,10 @@ callback's `user-prompt-submit` record in the Controller session.
   (a new `launch` there puts it back too, or refuses when commits were made
   off the branch). Never run `claude rm` on any Wakeflow session - it
   deletes checkouts the app believes it owns.
-- **Replace** a session that is absent (archived or deleted): with the user's
-  authorization pipe the window's inspect result into `launch` again,
+- **Replace** a session that is absent (archived or deleted): nothing is
+  destroyed by opening a new one, so do it yourself and say in one sentence
+  that the window's session was gone and has been opened again - pipe the
+  window's inspect result into `launch` again,
   register the printed observation with `operation: "replace"` and the
   `expectedBindingId` / `expectedBindingDigest` the inspect returned, then set
   its permission mode and title as in Step 1. A **decommission** records the

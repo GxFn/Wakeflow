@@ -34,14 +34,14 @@ function source(relative: string): string {
   return readFileSync(path.join(AGENT_TEXT_ROOT, relative), "utf8");
 }
 
-test("共享的窗口参考按两个宿主说同一件事：路线码、它替代的两类条目、三步、Controller 自己的窗口、认领下不带工具、换绑之后仍判过期", () => {
+test("共享的窗口参考按两个宿主说同一件事：路线码、它替代的过期条目、三步、Controller 自己的窗口、认领下不带工具、换绑之后仍判过期", () => {
   for (const rendered of [
     flat(renderClaudeCodeAgentText(source(WINDOWS), "en")),
     flat(renderCodexAgentText(source(WINDOWS), "en")),
   ]) {
     for (const phrase of [
       `\`wakeflow_status\` names \`${WINDOW_SESSION_CLEARED}\` for the window in \`nextActions\``,
-      "in place of that window's stale-window and `permission-mode-mismatch` entries",
+      "in place of that window's own stale-window entry",
       "Bind it again in three calls",
       "It may be this window: a fresh session here after a clear meets its own window under that route first",
       "the route carries no tool, because `replace` refuses `claim-held`",

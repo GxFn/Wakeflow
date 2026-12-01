@@ -60,16 +60,22 @@ Other actions on the same tool:
   server restart, say) and reports `closeResult: unknown`; decommission then
   goes to the manual host gate. Under desktop sessions the close is the
   user-authorized `archive_session` (`references/desktop-flow.md`).
-- **release-claim** force-releases an expired or orphaned work claim. Use it
-  only when you have established that the holding window is gone. A live claim
-  is protecting someone's work.
+- **release-claim** force-releases a work claim that no longer protects
+  anything. It goes through in four cases: the claim is orphaned (its Demand
+  is no longer active, or the window was bound again since - also on a live
+  window; `wakeflow_status` names `work-claim-recovery` for that window); the
+  window is observed gone; the holding session ended other than by a `/clear`;
+  or the claim is older than two hours and the window is not observed alive.
+  Anything else is refused `claim-active`, its `details` saying what was
+  seen. A live claim is protecting someone's work: a window that still runs
+  keeps it until that work ends or the window does.
 
 A window's conversation can be cleared in place (`/clear` typed in that
 window): the window keeps running, but under a new session its binding does
 not name, so no delivery to it can be shown to land. Where the host's helper
 can observe that, `wakeflow_status` names `window-session-cleared` for the
 window in `nextActions`, right after any stale-window routes and in place of
-that window's stale-window and `permission-mode-mismatch` entries. Bind it
+that window's own stale-window entry. Bind it
 again in three calls: the helper's observation of the new session (the launch
 step names it), `replace` with the `expectedBindingId` and
 `expectedBindingDigest` the inspect returned, and marking it where the host
@@ -207,6 +213,11 @@ left unmerged (`source: archived`).
 1. The pod's Demand must already be archived.
 2. Record the branch dispositions. This is the phase that says what happened to
    the work - do not record "merged" for a branch you have not seen merged.
+   A branch status still lists as unmerged proves nothing either way: Wakeflow
+   reads branch tips, not history, so it recognises only a fast-forward or a
+   deleted branch, and a merge commit or a squash stays listed. Check it
+   yourself (`git merge-base --is-ancestor <commit> <branch>`); a squash
+   leaves no ancestor to find, so ask the user.
 3. Retire the pod's windows, then remove its checkouts with the
    `git worktree remove` command the status suggests. A host may lock a
    checkout while its session runs; once that window is retired the lock is
@@ -233,9 +244,10 @@ memory of the conversation is not.
 
 `wakeflow_verify` is the strict read: each gate passes, fails or is unavailable,
 and unavailable is counted apart from failure so "we could not check" is never
-"it is fine". It repairs nothing. Run it before completing a Demand, when status
-looks self-contradictory, and when a delivery looked sent but no evidence came -
-the hook channel gate is the usual cause; the README names the host actions.
+"it is fine". It repairs nothing. Run it when status looks self-contradictory
+and when a delivery looked sent but no evidence came - the hook channel gate
+is the usual cause; the README names the host actions. A completion runs the
+same gates itself.
 
 Projections are deterministic rewrites. A projection file edited by hand is no
 longer overwritten but reported: not a failure to repair, the edit respected. A

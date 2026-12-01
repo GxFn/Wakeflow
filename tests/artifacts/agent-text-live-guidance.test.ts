@@ -647,8 +647,10 @@ test("F10：recordedBy 是登记权威（Controller 窗口与配置），不是�
   includesAll(
     claude(EVIDENCE),
     [
-      "`recordedBy` names the configured Controller window and the config digest",
+      // 1.4.9：记录人一律是工作区的主 Controller 窗口，pod 里的 Demand 也是（协同调研 A3a，文字与代码对上）。
+      "`recordedBy` names the workspace's main Controller window and the config digest",
       "not the window that captured the source",
+      "and so do the records of a pod's Demand",
     ],
     EVIDENCE,
   );
@@ -1018,10 +1020,14 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "A session whose process ended after its turn is still in the sidebar and still present",
       "The helper's `sessions` is only the process view",
       'Right after each registration call the desktop `set_session_permission_mode` tool with the window\'s `desktop.sessionId` and `"auto"`',
-      "`permission-mode-mismatch:<windowId>` means the landing record shows that window in another permission mode than `auto`",
-      // X32（§13.258 现场）：不符项读的是窗口最近一条记录，可能是旧的；宿主拒绝设模式时不重试、不绕过。
-      "when the host's reply shows the session already in `auto`, change nothing - its next record clears the entry",
-      "When the host refuses the call, do not retry or work around it: ask the user to switch that session to auto themselves",
+      // 使用者 2026-12-01：使用者在窗口里主动改的东西（模型、权限模式）不影响任何事，只更新记录，非必要不提醒。
+      // 启动时设一次；之后的不同是使用者的选择，不设回去，也不单独汇报；窗口真的停下来要权限时才是"需要注意"。
+      "after step 3 of Step 1 those are the user's to change in that session",
+      "Do not set it back and do not report it on its own",
+      "If the window then stops at a permission prompt, the host says so (`attention: needed`) and item 4 applies",
+      "once, after a registration; a title the user changed later is theirs",
+      // 使用者 2026-12-01 的裁决：会话已经不在了，重开并换绑不必再问（没有毁掉任何东西）；归档一个还在的会话照旧先问。
+      "**Replace** a session that is absent (archived or deleted): nothing is destroyed by opening a new one, so do it yourself",
       "Opening a folder in the desktop app does not always write the record, so the root can lack it too",
       "collect the refusals, ask the user once about each distinct `trustRoot`, and with their agreement record the trust with `trust` (below)",
       "never open one with `claude --desktop` yourself and never pass `--user-agreed` without their word",

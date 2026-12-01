@@ -84,11 +84,11 @@ a duplicate: the second call reports it as already recorded and returns the
 same record. Re-recording is therefore a safe thing to do when you are unsure,
 and a cheap way to confirm a file has not changed since you looked.
 
-Every record's `recordedBy` names the configured Controller window and the
-config digest under which Wakeflow admitted it - the recording authority, not
-the window that captured the source. A test window's own step outputs
-therefore show this window too; which window captured what is said by the
-report that cites them, not by the record.
+Every record's `recordedBy` names the workspace's main Controller window and
+the config digest under which Wakeflow admitted it - the recording authority,
+not the window that captured the source. A test window's own step outputs
+show that window too, and so do the records of a pod's Demand; which window
+captured what is said by the report that cites them, not by the record.
 
 ## Privacy, and the one thing you may confirm
 

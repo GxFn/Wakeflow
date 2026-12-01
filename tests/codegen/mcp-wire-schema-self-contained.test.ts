@@ -583,12 +583,16 @@ test("MCP wire Schema 自包含且本地词法镜像 Foundation 权威", () => {
     Object.keys(implementationDecisionRequest.properties as Record<string, unknown>).sort(),
     // anchorEvidence：needs-review 结果 accept 时的锚点→托管证据绑定，只属于实现决定（§13.121 D7）。
     // thenPlan、thenComplete：accept 之后紧接着的那一步（ADR-0029 决定 9、10），由入口层的组合执行。
+    // waitingOn、delegatedItems：1.4.8 的两个可选的判断事实——搁置在等谁、这次决定依的是需求里交出去的哪一项
+    // （ADR-0011 与 ADR-0020 的 2026-11-30 补记）；其余三个新成员在检查与续接的内部，不在这一层。
     [
       ...appendEnvelopeFields,
       ...judgmentFields,
       "anchorEvidence",
+      "delegatedItems",
       "thenComplete",
       "thenPlan",
+      "waitingOn",
     ].sort(),
     "Public Implementation Decision request carries exactly the Controller judgment plus anchor evidence, escalation and resumption",
   );
@@ -624,7 +628,8 @@ test("MCP wire Schema 自包含且本地词法镜像 Foundation 权威", () => {
   }
   deepEqual(
     Object.keys(testDecisionRequest.properties as Record<string, unknown>).sort(),
-    [...appendEnvelopeFields, ...judgmentFields, "stepIds"].sort(),
+    // waitingOn：测试结果同样可以搁置着等使用者或等条件（1.4.8）；delegatedItems 只属于实现决定。
+    [...appendEnvelopeFields, ...judgmentFields, "stepIds", "waitingOn"].sort(),
     "Public Test Decision request adds the rerun step scope to the Controller judgment",
   );
   equal(

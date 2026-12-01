@@ -1,4 +1,4 @@
-import { deepEqual, equal, throws } from "node:assert/strict";
+import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -292,6 +292,33 @@ test("按路径清点 `src/` 的测试与复杂度允许清单的测试不经任
     "tests/kernel/inventory.test.ts",
     "tests/tooling/architecture/complexity-allowlist.test.ts",
   ]);
+});
+
+test("按路径直接读 Schema 源文件的测试不经任何导入：Schema 源一动就带上它们（gate-log §13.330）", (t) => {
+  const root = fixture(t);
+  write(
+    root,
+    "tests/codegen/wire-schema.test.ts",
+    'const request = readSchema("src/contracts/schemas/entrypoints/example-request.schema.json");\n',
+  );
+  write(
+    root,
+    "src/contracts/schemas/entrypoints/example-request.schema.json",
+    '{"type":"object"}\n',
+  );
+  git(root, ["add", "."]);
+  git(root, ["commit", "-qm", "schema reader"]);
+  deepEqual(selectImpactedTests(root).tests, []);
+
+  write(
+    root,
+    "src/contracts/schemas/entrypoints/example-request.schema.json",
+    '{"type":"object","properties":{"added":{}}}\n',
+  );
+  const selection = selectImpactedTests(root);
+  ok(selection.tests.includes("tests/codegen/wire-schema.test.ts"));
+  // Schema 的改动照旧建议整门：这条边只是不让第 0 档漏掉最直接的那几个测试。
+  equal(selection.fullGateRecommended, true);
 });
 
 test("tooling 源也在静态图里：改动的 tooling 模块选中导入它的测试，经另一个 tooling 模块的间接导入也选中", (t) => {

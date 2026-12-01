@@ -103,6 +103,14 @@ const RESOURCE_EDGES: readonly Readonly<{
     owners: [],
     mention: '"biome.json"',
   },
+  {
+    // 按路径直接读 Schema 源文件的测试（线上 Schema 自包含、请求的成员清单）不经任何导入：Schema 一动就带上
+    // 它们。1.4.8 第 1 批给两个决定请求加了成员，各批的第 0 档都没选到钉着成员清单的那个测试，整门才红
+    // （gate-log §13.330）。
+    pattern: /^src\/contracts\/schemas\//u,
+    owners: [],
+    mention: "src/contracts/schemas/",
+  },
 ];
 
 export function assertRevision(since: string): string {

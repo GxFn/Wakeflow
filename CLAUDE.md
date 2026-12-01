@@ -172,7 +172,8 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
     changed; the artifact
     rebuild, `tests/artifacts` and `smoke:artifacts` for anything that reaches
     the artifacts (the smoke also runs the lab dual-product and worktree
-    experiments on both built artifacts; an `assets/agent-text/` change selects
+    experiments on both built artifacts and the judgment experiment on the
+    Claude Code artifact; an `assets/agent-text/` change selects
     those tests through a declared resource edge and is tier 1, not a full
     gate); the owning
     slice's tests and the scenario chain for capability or governance

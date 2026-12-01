@@ -1156,6 +1156,42 @@ test("没做完的归档：未被接受的目标、归档时没有结果的目�
   ok(nothing.includes("\n\nNone was declared.\n\n## Timeline"), nothing);
 });
 
+test("目标的编号只有一份：页面印判断给出的编号（规划的先后），不按列出的位置另编；归档时没有结果的目标也带它的号", () => {
+  // The target with a result was planned second; the one still waiting was planned first.
+  const page = renderDemandArchivePage(
+    facts({
+      judgment: judgment({
+        targets: [
+          targetJudgment({ targetTaskId: PENDING_ID, ordinal: 1, units: [], accepted: false }),
+          targetJudgment({ ordinal: 2 }),
+        ],
+        criteria: [
+          criterion({
+            criterion: "ac-1",
+            basis: "controller-own-run",
+            decidedBy: { ordinal: 2, targetTaskId: TARGET_ID, unitId: "ac-1", accepted: true },
+          }),
+        ],
+        attention: [{ ...UNOBSERVED_COMMIT, ordinal: 2 }],
+      }),
+      pending: [{ targetTaskId: PENDING_ID, workType: "test", phase: "test-delivery-prepared" }],
+    }),
+    "en",
+  );
+  for (const expected of [
+    "- Target 2: 1 of 2 reported commits has no commit record with an observation; what it changed is not in the record.",
+    "| `ac-1` | The endpoint answers 200. | met | the Controller ran it | — | Target 2 · `ac-1` |",
+    "### Target 2 · implementation · `repository_55555555-5555-4555-8555-555555555555` · accepted",
+    "- **Target 2** · accepted · completed · branch `wakeflow/sample` · commit `1111111111111111111111111111111111111111`",
+    "- Target 2: Residual risk — Rate limiting is still open.",
+    "### Target 2\n\n- 2026-11-17T00:01:00.000Z · planned",
+    "- Target 1 (test): No result when archived (test-delivery-prepared)",
+  ]) {
+    ok(page.includes(expected), expected);
+  }
+  equal(page.includes("Target 1 ·"), false, page);
+});
+
 test("评审历史或度量读不出的归档照样出一页，并说出哪一部分读不出；时间线来自事件，照样有", () => {
   const page = renderDemandArchivePage(
     facts({

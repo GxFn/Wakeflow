@@ -121,7 +121,7 @@ export interface JudgmentResultRecord {
 
 export interface JudgmentTargetRecord {
   readonly targetTaskId: string;
-  /** 页面上的"目标 N"：快照里不在等结果的目标按快照次序编号；还没有结果时为 null。 */
+  /** "目标 N"：按规划的先后编号，规划之后不变（记录构造器给出）；没有规划事件可对时为 null。 */
   readonly ordinal: number | null;
   readonly workType: "implementation" | "test";
   readonly phase: string;

@@ -19,7 +19,7 @@ npm run wf -- verify artifact
 | --- | --- | --- |
 | quick | typecheck、架构、lint、format、knip（默认与生产两种模式，第 30 节），加明确列出的聚焦测试或 `--changed` 选中的测试 | 全仓静态检查和所选测试；不带 `--changed` 时不会自动选择相关测试 |
 | gate | 现有 `npm test` | 完整源码门；没有替换或缩减既有测试清单 |
-| artifact | `build:check`，然后 `smoke:artifacts` | 双制品完整性、五幕合成环境冒烟，加 lab 的 dual-product 与 worktree 四个实验（§13.206 D2）；不是原生会话验收 |
+| artifact | `build:check`，然后 `smoke:artifacts` | 双制品完整性、五幕合成环境冒烟，加 lab 的五个实验：dual-product 与 worktree 各两个宿主（§13.206 D2），judgment 一个宿主（Claude Code，1.4.8）；不是原生会话验收 |
 
 验证不会隐式执行 `build:artifacts:committed` 来修复漂移。需要重建时仍明确运行原命令。
 
@@ -121,15 +121,17 @@ npm run --silent wf -- lab dispose --id lab-EXAMPLE --plan-digest sha256:EXAMPLE
 npm run --silent wf -- lab run --scenario single-product --dir "<new-single-root>" --candidate plugins/codex-wakeflow
 npm run --silent wf -- lab run --scenario dual-product --dir "<new-dual-root>" --candidate plugins/codex-wakeflow
 npm run --silent wf -- lab run --scenario worktree --dir "<new-worktree-root>" --candidate plugins/claude-code-wakeflow
+npm run --silent wf -- lab run --scenario judgment --dir "<new-judgment-root>" --candidate plugins/claude-code-wakeflow
 ```
 
 | 场景 | 实际执行范围 |
 | --- | --- |
 | single-product | 一个合成产品、需求发布与认领、任务/投递/证据/回传/Controller 独立复算、完成归档和恢复幂等 |
-| dual-product | 两个合成产品各自完成实现，再由独立 Test 合同执行两个步骤、生成各自证据并接受归档 |
+| dual-product | 两个合成产品各自完成实现，再由独立 Test 合同执行两个步骤、生成各自证据并接受归档；接受与完成的返回、归档页的验收条目表都说每条验收由带证据的测试步骤成立、没有需要使用者看的 |
 | worktree | 两个真实 Git 产品 worktree 中执行双产品与 Test 链；归档后两阶段关闭 pod，退役合成绑定，移除已核对的本次输出，再以非 force Git 命令回收检出和临时分支 |
+| judgment | 1.4.8 的判断事实：一个 controller-only 的 Demand，需求带"可由 Controller 直接决定的事项"与"默认与假设"。Alpha 的目标升级并记下使用者的决定、搁置等使用者回答（进度页列出这个问题）、带着回答并依 `cd-1` 接受一条不成立的验收；Beta 的目标报告"没跑"、十个提交（首个改 501 条路径）、一条投递之外的 prompt，被接受时只绑着 Alpha 的提交记录、没有检查点名它、没有凭据。逐字核对两次接受的 `acceptance`、完成与恢复的 `attention`（五行）、归档页的需要你看的、验收条目表、问过你的事（两种形状）、改了什么与任务包之外的指示 |
 
-门里不跑这些实验：原先每宿主跑 single-product 的两个文件在 1.4.2 的验证瘦身里删掉了（open-items D13）；dual-product 与 worktree 四个实验由 `tests/tooling/lab/workflow-matrix.manual.ts` 在 `npm run smoke:artifacts` 里跑，两个同时（§13.206 D2），`smoke:candidate` 不跑它们（§13.313）。合成的宿主观察从制品里读宿主的数据模块（`lib/hosts/<host>/<host>-host-data.js`，取宿主缺省传输的资源 profile；`tooling/lab/synthetic-host.ts`），两个宿主同一种读法，读不到是 `lab-host-profile-unavailable`。三个场景是固定算术夹具，产品代码由场景写入并由实际 Node 子进程执行；Controller 复算结果、核对证据字节后才在夹具中记录决定。它们不接受用户产品任务，不是通用自动 Controller。宿主身份、投递和结束观察由生成制品的 hook 入口合成，明确记录 `synthetic-generated-hooks`；没有创建原生聊天、tmux pane 或实际发送消息。实际原生验收始终 `unverified`。
+门里不跑这些实验：原先每宿主跑 single-product 的两个文件在 1.4.2 的验证瘦身里删掉了（open-items D13）；`tests/tooling/lab/workflow-matrix.manual.ts` 在 `npm run smoke:artifacts` 里跑五个实验——dual-product 与 worktree 各两个宿主（§13.206 D2），judgment 只在 Claude Code 上（它验的是记录与页面，不是宿主）——两个同时，`smoke:candidate` 不跑它们（§13.313）。real-environment 的 Demand 要求每条验收都有测试步骤，有步骤的验收不再由实现锚点替它说话，所以 judgment 走的矛盾到不了完成的返回：测试步骤由 dual-product 走。合成的宿主观察从制品里读宿主的数据模块（`lib/hosts/<host>/<host>-host-data.js`，取宿主缺省传输的资源 profile；`tooling/lab/synthetic-host.ts`），两个宿主同一种读法，读不到是 `lab-host-profile-unavailable`。四个场景都是固定算术夹具，产品代码由场景写入并由实际 Node 子进程执行（judgment 另在 Beta 里写文档页与笔记并真的提交）；Controller 复算结果、核对证据字节后才在夹具中记录决定，只有 judgment 有意不核 Beta 的锚点，留下要页面显示的矛盾。它们不接受用户产品任务，不是通用自动 Controller。宿主身份、投递和结束观察由生成制品的 hook 入口合成，明确记录 `synthetic-generated-hooks`；没有创建原生聊天、tmux pane 或实际发送消息。实际原生验收始终 `unverified`。
 
 每次业务实验完成前先保留严格 verify 的 `window-runtime-unverified` 结果，验证合成 hook 没有被升级为原生 MCP 关联；之后退役本次合成绑定，再要求清理后的工作区完整 verify 通过。前后两次检查不能混成“真实窗口全部通过”。
 

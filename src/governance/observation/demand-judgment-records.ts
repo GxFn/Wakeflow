@@ -41,8 +41,8 @@ import type {
  * Wakeflow Governance / Observation：从完整审计出的历史构造判断函数的记录（1.4.8）。
  *
  * 活动 Demand 与归档用的是同一种历史（`AuditedDemandTargetResultHistory`），所以评审决定的返回、完成的返回与
- * 归档页拿到的是同一份记录。这里只把内存里已有的数组过一遍：目标按评审快照的次序（页面上的"目标 N"就是这个
- * 编号），单元的结论来自当前结果，绑定的证据来自当前结果上的决定与报告自己，受管证据的清单来自历史。需求原文
+ * 归档页拿到的是同一份记录。这里只把内存里已有的数组过一遍：目标按规划的先后（页面上与完成的返回里的"目标 N"
+ * 就是这个编号），单元的结论来自当前结果，绑定的证据来自当前结果上的决定与报告自己，受管证据的清单来自历史。需求原文
  * 不读：条目标签由任务包的引用与并入的需求包的记录摘要得出，原文只有页面要（调用方读了才传 `criteria`）。
  * 这里没有 I/O。
  *
@@ -545,8 +545,22 @@ function buildContextOf(
 }
 
 /**
- * 判断函数的记录：目标按评审快照的次序，`ordinal` 是页面的编号（不在等结果的目标按次序从 1 起）。`pending`
- * 是正在落账的决定（落账之前算，什么都没写），`upTo` 是幂等重放时被重放的那份决定（之后记下的都不看）。
+ * 目标的编号（"目标 N"）：按规划事件的流序，先规划的是目标 1。审计过的历史里每个目标恰好规划一次，所以一个
+ * 目标规划之后编号就不变：返工是同一个目标的下一代投递，被取代的目标照旧占着它的号，续接之后规划的目标排在
+ * 后面。评审快照按目标标识排序，那个次序对读的人没有意义，不拿来编号。
+ */
+function plannedOrdinalsOf(
+  history: Readonly<AuditedDemandTargetResultHistory>,
+): ReadonlyMap<string, number> {
+  return new Map(
+    history.taskPackages.map((source, index) => [source.taskPackage.targetTaskId, index + 1]),
+  );
+}
+
+/**
+ * 判断函数的记录：目标按规划的先后，`ordinal` 是它的编号（`plannedOrdinalsOf`）；完成的返回与归档页都从这里
+ * 取号，不各自编。`pending` 是正在落账的决定（落账之前算，什么都没写），`upTo` 是幂等重放时被重放的那份决定
+ * （之后记下的都不看）。
  */
 export function demandJudgmentRecordsOf(
   history: Readonly<AuditedDemandTargetResultHistory>,
@@ -554,12 +568,15 @@ export function demandJudgmentRecordsOf(
 ): Readonly<DemandJudgmentRecords> {
   const context = buildContextOf(history, options);
   const snapshot = buildDemandResultReviewSnapshotFromHistory(history);
-  let numbered = 0;
-  const targets = snapshot.targets.map((target) => {
-    if (target.status === "awaiting-result") return targetRecordOf(context, target, null);
-    numbered += 1;
-    return targetRecordOf(context, target, numbered);
-  });
+  const ordinals = plannedOrdinalsOf(history);
+  const ordinalOf = (targetTaskId: string) => ordinals.get(targetTaskId) ?? null;
+  const unplanned = Number.MAX_SAFE_INTEGER;
+  const targets = [...snapshot.targets]
+    .sort(
+      (left, right) =>
+        (ordinalOf(left.targetTaskId) ?? unplanned) - (ordinalOf(right.targetTaskId) ?? unplanned),
+    )
+    .map((target) => targetRecordOf(context, target, ordinalOf(target.targetTaskId)));
   return Object.freeze({
     targets: Object.freeze(targets),
     evidence: Object.freeze(

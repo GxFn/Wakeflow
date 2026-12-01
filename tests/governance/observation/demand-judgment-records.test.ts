@@ -34,7 +34,8 @@ import {
  * audited in memory: the commit files of the golden-replay corpora (Demands written by earlier versions, read as
  * fixture text) and, where a case needs a shape no corpus has, the first steps of a byte-pin journey run through
  * the pure pipeline (the journeys reuse one review snapshot digest, so only their steps before a second decision
- * on one result audit). Covered: the ordinal is the archive page's numbering; the current result after a rework;
+ * on one result audit). Covered: the ordinal is the planning order and the archive page uses it (not the target
+ * task ids the snapshot sorts by); the current result after a rework;
  * a superseded result; a pending decision is appended and knows the judgment facts; `upTo` cuts what was recorded
  * later; when a decision knows the facts (stamp null, below, at and above 1.4.8, and each new member); the
  * supplement label from the record digest; bound evidence from the decision and from the report; which test
@@ -175,25 +176,40 @@ const OTHER_EVIDENCE_ID = parseWakeflowDurableIdOfKind(
   "evidence",
 );
 
-test("the ordinal is the archive page's numbering; a target still waiting for its result has none", () => {
+test("the ordinal is the planning order and the archive page uses it; a target waiting for its result keeps its number", () => {
   const whole = corpusHistory(WITH_TEST);
+  const planned = whole.taskPackages.map((source) => source.taskPackage.targetTaskId);
   const page = demandArchivePageHistoryOf(whole);
   const records = demandJudgmentRecordsOf(whole);
   deepEqual(
-    records.targets.map((entry) => [entry.ordinal, entry.targetTaskId]),
-    page.targets.map((entry, index) => [index + 1, entry.targetTaskId]),
+    records.targets.map((entry) => [entry.ordinal, entry.targetTaskId, entry.workType]),
+    planned.map((targetTaskId, index) => [
+      index + 1,
+      targetTaskId,
+      index === 0 ? "implementation" : "test",
+    ]),
   );
   deepEqual(
-    records.targets.map((entry) => entry.workType),
-    ["implementation", "test"],
+    page.targets.map((entry) => entry.targetTaskId),
+    planned,
   );
-  // Commit 13 plans the test target: it waits for its result, has no number and no current result.
+  // Planned the other way round, the numbers follow: the target task ids (the snapshot's sort key) do not decide.
+  const reversed = { ...whole, taskPackages: [...whole.taskPackages].reverse() };
+  deepEqual(
+    demandJudgmentRecordsOf(reversed).targets.map((entry) => [entry.ordinal, entry.targetTaskId]),
+    [...planned].reverse().map((targetTaskId, index) => [index + 1, targetTaskId]),
+  );
+  deepEqual(
+    demandArchivePageHistoryOf(reversed).targets.map((entry) => entry.targetTaskId),
+    [...planned].reverse(),
+  );
+  // Commit 13 plans the test target: it waits for its result and has no current result, but its number is fixed.
   const waiting = demandJudgmentRecordsOf(corpusHistory(WITH_TEST, 13));
   deepEqual(
     waiting.targets.map((entry) => [entry.workType, entry.ordinal, entry.currentResultId === null]),
     [
       ["implementation", 1, false],
-      ["test", null, true],
+      ["test", 2, true],
     ],
   );
   deepEqual(
@@ -452,7 +468,7 @@ test("a criterion of a supplement package is labelled with its requirement id, f
     target.units.map((unit) => unit.criterion),
     [`${supplement.requirementId}/ac-1`],
   );
-  deepEqual([target.ordinal, target.currentResultId, target.accepted], [null, null, false]);
+  deepEqual([target.ordinal, target.currentResultId, target.accepted], [1, null, false]);
 });
 
 test("an anchor's bound evidence comes from the decisions on the current result and from the report's references", () => {
@@ -613,7 +629,8 @@ test("a test target counts in the current generation unless a retest of that gen
     [
       ["implementation", true, 1],
       ["test", false, 2],
-      ["test", true, null],
+      // The retest is planned last: it takes the next number although it has no result yet.
+      ["test", true, 3],
     ],
   );
   // The retest speaks for ac-1 to ac-5 although it has no result yet: the replaced generation does not.

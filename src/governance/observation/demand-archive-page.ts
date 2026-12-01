@@ -448,7 +448,7 @@ function targetOf(
   target: Readonly<DemandResultReviewTarget>,
   context: TargetShapingContext,
 ): DemandArchivePageTarget | null {
-  // 还在等结果的目标只带任务包的标识与摘要，没有正文：页面在"还剩什么"里按标识列出它。
+  // 还在等结果的目标只带任务包的标识与摘要，没有正文：页面在"还剩什么"里按它的编号列出它。
   if (target.status === "awaiting-result") return null;
   const { observations, accounts } = context;
   const decisions = target.priorReviewHistory.map((entry) => decisionOf(entry.decision));
@@ -546,7 +546,13 @@ export function demandArchivePageHistoryOf(
   };
   const targets: Readonly<DemandArchivePageTarget>[] = [];
   const pending: Readonly<DemandArchivePagePendingTarget>[] = [];
-  for (const target of buildDemandResultReviewSnapshotFromHistory(history).targets) {
+  // 页面按判断给出的编号（规划的先后）排目标，也只用那一份编号：快照按目标标识排序，不拿来编号。
+  const order = new Map(judgment.targets.map((entry, index) => [entry.targetTaskId, index]));
+  const position = (targetTaskId: string) => order.get(targetTaskId) ?? Number.MAX_SAFE_INTEGER;
+  const snapshotTargets = [...buildDemandResultReviewSnapshotFromHistory(history).targets].sort(
+    (left, right) => position(left.targetTaskId) - position(right.targetTaskId),
+  );
+  for (const target of snapshotTargets) {
     const shaped = targetOf(target, context);
     if (shaped !== null) {
       targets.push(shaped);
@@ -1065,23 +1071,19 @@ interface RenderContext {
   readonly text: PageText;
   readonly limits: Readonly<DemandArchivePageLimits>;
   readonly language: DemandArchivePageLanguage;
-  /** 页面上的"目标 N"：评审历史里有结果的目标按次序从 1 起。 */
+  /** 页面上的"目标 N"：判断给出的编号（规划的先后），页面不另编。 */
   readonly ordinals: ReadonlyMap<string, number>;
 }
 
-/** 一个目标在页面上的叫法：有序号的写"目标 N"，归档时还没有结果的写它的标识。 */
+/** 一个目标在页面上的叫法：有编号的写"目标 N"，没有（评审历史读不出）的写它的标识。 */
 function targetLabel(context: RenderContext, targetTaskId: string): string {
   const ordinal = context.ordinals.get(targetTaskId);
   return ordinal === undefined ? code(targetTaskId) : `${context.text.target} ${ordinal}`;
 }
 
-function targetHeading(
-  context: RenderContext,
-  target: Readonly<DemandArchivePageTarget>,
-  index: number,
-): string {
+function targetHeading(context: RenderContext, target: Readonly<DemandArchivePageTarget>): string {
   const repository = target.repositoryId === null ? "" : ` · ${code(target.repositoryId)}`;
-  return `### ${context.text.target} ${index + 1} · ${target.workType}${repository} · ${target.phase}`;
+  return `### ${targetLabel(context, target.targetTaskId)} · ${target.workType}${repository} · ${target.phase}`;
 }
 
 /**
@@ -1124,8 +1126,8 @@ function askedSection(context: RenderContext, facts: DemandArchivePageInput): re
       ? [text.unreadable, ""]
       : facts.targets.length === 0
         ? [text.noTargets, ""]
-        : capped(facts.targets, limits.targets, text, (target, index) => [
-            targetHeading(context, target, index),
+        : capped(facts.targets, limits.targets, text, (target) => [
+            targetHeading(context, target),
             "",
             demandArchivePageLine(target.objective, limits.paragraph),
             "",
@@ -1402,7 +1404,6 @@ function changeDetail(
 function changeLine(
   context: RenderContext,
   target: Readonly<DemandArchivePageTarget>,
-  index: number,
 ): readonly string[] {
   const { text, limits } = context;
   const report = target.report;
@@ -1413,7 +1414,7 @@ function changeLine(
     commit === undefined ? text.noCommit : `${text.commit} ${code(commit)}`,
   ].filter((part): part is string => part !== null);
   return [
-    `- **${text.target} ${index + 1}** · ${target.phase} · ${report.outcome} · ${where.join(" · ")}`,
+    `- **${targetLabel(context, target.targetTaskId)}** · ${target.phase} · ${report.outcome} · ${where.join(" · ")}`,
     `  ${demandArchivePageLine(report.summary, limits.paragraph)}`,
     ...changeDetail(context, target.change),
   ];
@@ -1424,9 +1425,7 @@ function changedSection(context: RenderContext, facts: DemandArchivePageInput): 
   const lines =
     facts.targets === null
       ? []
-      : capped(facts.targets, limits.targets, text, (target, index) =>
-          changeLine(context, target, index),
-        );
+      : capped(facts.targets, limits.targets, text, (target) => changeLine(context, target));
   if (lines.length === 0) return [`## ${text.changed}`, "", text.noChange, ""];
   return [
     `## ${text.changed}`,
@@ -1623,12 +1622,11 @@ function decisionLines(
 function verifiedTarget(
   context: RenderContext,
   target: Readonly<DemandArchivePageTarget>,
-  index: number,
 ): readonly string[] {
   const { text, limits } = context;
   const report = target.report;
   return [
-    targetHeading(context, target, index),
+    targetHeading(context, target),
     "",
     ...(report === null
       ? []
@@ -1659,9 +1657,7 @@ function verifiedSection(context: RenderContext, facts: DemandArchivePageInput):
     "",
     ...(facts.targets === null
       ? []
-      : capped(facts.targets, limits.targets, text, (target, index) =>
-          verifiedTarget(context, target, index),
-        )),
+      : capped(facts.targets, limits.targets, text, (target) => verifiedTarget(context, target))),
     `- ${text.evidence}: ${facts.evidenceCount}`,
     `- ${facts.verify === null ? text.gatesUnknown : text.gates(facts.verify.gateCount, facts.verify.failedCount)}`,
     "",
@@ -1716,8 +1712,8 @@ function interventionsSection(
   const lines =
     facts.targets === null
       ? [text.notRecorded]
-      : capped(facts.targets, limits.targets, text, (target, index) => {
-          const label = `${text.target} ${index + 1}`;
+      : capped(facts.targets, limits.targets, text, (target) => {
+          const label = targetLabel(context, target.targetTaskId);
           // 返工之前的结果先列，各自带上是第几份；只有一份结果的目标照旧只写目标的序号。
           const earlier = target.earlierResults.slice(-limits.list);
           const first = target.earlierResults.length - earlier.length;
@@ -1839,10 +1835,9 @@ function earlierResidualLines(
 function remainsOfTarget(
   context: RenderContext,
   target: Readonly<DemandArchivePageTarget>,
-  index: number,
 ): readonly string[] {
   const { text, limits } = context;
-  const label = `${text.target} ${index + 1}`;
+  const label = targetLabel(context, target.targetTaskId);
   const last = target.decisions.at(-1);
   const report = target.report;
   // R3：任务包要求留着不提交的改动不是矛盾，在这里说一句它只在工作树里。
@@ -1869,14 +1864,12 @@ function remainsSection(context: RenderContext, facts: DemandArchivePageInput): 
   const lines = [
     ...(facts.targets === null
       ? [`- ${text.unreadable}`]
-      : capped(facts.targets, limits.targets, text, (target, index) =>
-          remainsOfTarget(context, target, index),
-        )),
+      : capped(facts.targets, limits.targets, text, (target) => remainsOfTarget(context, target))),
     ...facts.pending
       .slice(0, limits.list)
       .map(
         (target) =>
-          `- ${code(target.targetTaskId)} (${target.workType}): ${text.noResult} (${target.phase})`,
+          `- ${targetLabel(context, target.targetTaskId)} (${target.workType}): ${text.noResult} (${target.phase})`,
       ),
   ];
   return [`## ${text.remains}`, "", ...(lines.length === 0 ? [text.nothingLeft] : lines), ""];
@@ -1916,8 +1909,11 @@ export function renderDemandArchivePage(
     text,
     limits,
     language,
+    // 只有一份编号：判断给出的（规划的先后，`demandJudgmentRecordsOf`）。评审历史读不出时没有判断，目标写标识。
     ordinals: new Map(
-      (facts.targets ?? []).map((target, index) => [target.targetTaskId, index + 1] as const),
+      (facts.judgment?.targets ?? []).flatMap((target) =>
+        target.ordinal === null ? [] : [[target.targetTaskId, target.ordinal] as const],
+      ),
     ),
   };
   const title =

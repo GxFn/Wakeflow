@@ -72,12 +72,12 @@ function assertJudgmentReceipt(business: {
   equal(attention.state, "listed");
   equal(attention.summary, "5 things in this Demand's record need your attention:");
   equal(attention.answersRecorded, 2);
-  // 五行都属于 Beta 的目标；它是第几个目标由目标任务 id 的次序定，不由规划的先后定。
+  // 五行都属于 Beta 的目标：它第二个规划，就是目标 2。
   const lines = attention.lines as readonly string[];
-  const subjects = lines.map((line) => line.slice(0, line.indexOf(":")));
-  const target = subjects[1] ?? "";
-  ok(target === "Target 1" || target === "Target 2", target);
-  deepEqual(subjects, [`${target}, ac-3 (anchor \`docs\`)`, target, target, target, target]);
+  deepEqual(
+    lines.map((line) => line.slice(0, line.indexOf(":"))),
+    ["Target 2, ac-3 (anchor `docs`)", "Target 2", "Target 2", "Target 2", "Target 2"],
+  );
   equal(business.judgment.acceptance.alpha.attention.lines.length, 0);
   equal(business.judgment.acceptance.beta.attention.lines.length, 5);
   deepEqual(

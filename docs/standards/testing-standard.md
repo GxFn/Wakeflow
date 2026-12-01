@@ -10,7 +10,7 @@
 
 ## 1. 测试门的组成
 
-`npm test`（第 2 级，完整门）依次运行：`typecheck`、`check:architecture`（九层依赖方向与层内层级）、`lint` 与 `format:check`（Biome）、`check:unused` 与 `check:unused:production`（knip 的默认与生产两种模式，`knip.ts`）、`test:typescript`（下表全部文件）、`schema:check`（生成合同无漂移）、`helpers:check`（宿主脚本的生成模板无漂移）、`refusals:check`（拒绝参考无漂移）、`build:check`（已提交制品与新构建字节一致）。静态阶段合计约 16 秒（run-9xr332 时的数），测试阶段是全部时间。`smoke:artifacts`（把制品搬到仓库外启动的五幕冒烟，加上 lab 的 dual-product 与 worktree 四个实验，`tests/tooling/lab/workflow-matrix.manual.ts`）与现场 L 系列核对不在门里，分别由第 1 级与现场计划触发；门里原有的每宿主一个 single-product 的 lab 实验在 1.4.2 的验证瘦身里删掉了（open-items D13），门里不再有 lab 业务实验。
+`npm test`（第 2 级，完整门）依次运行：`typecheck`、`check:architecture`（九层依赖方向与层内层级）、`lint` 与 `format:check`（Biome）、`check:unused` 与 `check:unused:production`（knip 的默认与生产两种模式，`knip.ts`）、`test:typescript`（下表全部文件）、`schema:check`（生成合同无漂移）、`helpers:check`（宿主脚本的生成模板无漂移）、`refusals:check`（拒绝参考无漂移）、`build:check`（已提交制品与新构建字节一致）。静态阶段合计约 16 秒（run-9xr332 时的数），测试阶段是全部时间。`smoke:artifacts`（把制品搬到仓库外启动的五幕冒烟，加上 lab 的五个实验：dual-product 与 worktree 各两个宿主、judgment 一个宿主，`tests/tooling/lab/workflow-matrix.manual.ts`）与现场 L 系列核对不在门里，分别由第 1 级与现场计划触发；门里原有的每宿主一个 single-product 的 lab 实验在 1.4.2 的验证瘦身里删掉了（open-items D13），门里不再有 lab 业务实验。
 
 测试阶段按行为分成六级（第 2 节），run-9xr332 的构成（317 个文件、1527 个用例，`wf test levels` 按第 2 节的规则算出）：
 

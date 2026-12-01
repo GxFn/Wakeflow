@@ -48,9 +48,8 @@ import {
  * left uncommitted against a commit expectation), which the level 0 and level 2 tests cover. The test
  * step is walked by `dual-product`: a real-environment Demand cannot carry these completion lines.
  *
- * "Target N" in the completion lines and on the page numbers the targets in the review snapshot's
- * order, which is the lexical order of their target task ids, not the order they were planned; the
- * assertions take each target's number from that order.
+ * "Target N" in the completion lines and on the page is the planning order: Alpha's target, planned
+ * first, is Target 1, Beta's is Target 2.
  */
 
 const CRITERIA = [
@@ -337,7 +336,7 @@ async function walkAlpha(context: WorkflowContext, host: SyntheticHost, alpha: L
     "judgment-result-parked-for-user-and-listed",
     "judgment-accept-under-delegated-item-with-answer",
   );
-  return { targetId, evidence, commit, commitEvidenceId, acceptance: accepted.acceptance };
+  return { evidence, commit, commitEvidenceId, acceptance: accepted.acceptance };
 }
 
 /** Ten commits in Beta: the first adds 501 pages, each later one adds one note. */
@@ -466,7 +465,6 @@ async function walkBeta(
   );
   context.acts.push("judgment-unchecked-accept-leaves-five-lines");
   return {
-    targetId,
     commits,
     recordedCommits,
     outsidePrompts: prompts.outsidePrompts,
@@ -506,9 +504,9 @@ export function assertJudgmentArchive(
   const [firstCommit] = walk.beta.commits;
   const lastCommit = walk.beta.commits.at(-1);
   assertLab(firstCommit !== undefined && lastCommit !== undefined, "lab-judgment-commit-missing");
-  const order = [walk.alpha.targetId, walk.beta.targetId].sort();
-  const alpha = `Target ${order.indexOf(walk.alpha.targetId) + 1}`;
-  const beta = `Target ${order.indexOf(walk.beta.targetId) + 1}`;
+  // Numbered in planning order, whatever the random target task ids are.
+  const alpha = "Target 1";
+  const beta = "Target 2";
   const lines = betaLines(beta, `${beta}, `, walk.alpha.commit, firstCommit);
   assertLab(
     isDeepStrictEqual(archive.attention, {

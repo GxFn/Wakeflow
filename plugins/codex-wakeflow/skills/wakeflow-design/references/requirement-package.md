@@ -24,6 +24,10 @@ records the result. While it is still fuzzy:
   Ask only questions whose answer changes the goal, the scope, the acceptance
   criteria or the testing decision - one consequential question at a time,
   with your recommended answer and its trade-off.
+- When a repository you are writing criteria for has a `REVIEW.md` at its
+  root, read it: it is the user's note on what counts as a failure there and
+  which checks are unreliable, and a criterion that contradicts it will be
+  argued at review instead of settled here.
 - Keep verified facts, your recommendations, the user's decisions and open
   questions apart. A recommendation the user has not confirmed is not scope.
 - Probe a vague term with a concrete scenario ("when X happens, what does

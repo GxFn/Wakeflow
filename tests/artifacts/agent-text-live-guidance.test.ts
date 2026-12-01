@@ -18,7 +18,9 @@ import {
   deriveTestDecisionBlockers,
   planEvidenceLocator,
 } from "../../src/capabilities/result-review/decide.js";
+import { WAKEFLOW_DEMAND_COMPLETION_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-demand-completion-result.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-implementation-review-decision-request.generated.js";
+import { WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-implementation-review-decision-result.generated.js";
 import { WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-test-review-decision-request.generated.js";
 import { resolveRequirementSectionAnchor } from "../../src/contracts/vocabulary/requirement-sections.js";
 import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
@@ -1606,4 +1608,65 @@ test("1.4.8：默认与假设在 Design 的两份文字里是同一节，标题�
     source(REQUIREMENT_PACKAGE).indexOf("## Skeletons"),
   );
   equal(skeletons.includes(`\n## ${DEFAULTS_HEADING}\n`), false);
+});
+
+test("1.4.8：收尾汇报原样列出完成结果里需要使用者看的那几行、再报页面，记下过回答时问一次；接受的返回说这次接受留下了什么；成员名就是两份结果 Schema 的成员名", () => {
+  const review = flat(source(REVIEW));
+  includesAll(
+    review,
+    [
+      "repeat the result's `attention.summary` and every entry of `attention.lines` word for word",
+      "then name the page (`attention.page`, under the ledger root)",
+      "When `attention.omitted` is not zero, say how many more the page lists",
+      "when `attention.state` is `unavailable`, say the list was not computed and name the page",
+      "When `attention.answersRecorded` is not zero, end that report with one question, once per Demand",
+      "append their own words and the date to the workspace `{{instructionFile}}`, after everything else and outside the managed block",
+      "so offer that form, but write what they say",
+      "Wakeflow's own procedures never go into the host's memory or into that file",
+      "An accept's result carries `acceptance`",
+      "the lines the Demand's outcome rests on come back at completion",
+      "report it as step 12 says - its `attention` lines, then the page",
+    ],
+    "review reference",
+  );
+  // 被取代的那一句不再出现：页面不是唯一的出口。
+  equal(review.includes("name that page instead of retelling it"), false);
+
+  // 文字点名的成员就是结果 Schema 里的成员；`state` 的取值含文字说的 unavailable。
+  const completionAttention = schemaNode(
+    WAKEFLOW_DEMAND_COMPLETION_RESULT_SCHEMA,
+    "$defs",
+    "attention",
+    "properties",
+  ) as Readonly<Record<string, { readonly enum?: readonly string[] }>>;
+  for (const member of ["state", "summary", "lines", "omitted", "page", "answersRecorded"]) {
+    ok(member in completionAttention, `the completion result has no attention.${member}`);
+  }
+  deepEqual(completionAttention.state?.enum, ["listed", "none", "unavailable"]);
+  const acceptance = schemaNode(
+    WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA,
+    "properties",
+    "acceptance",
+    "properties",
+  ) as Readonly<Record<string, unknown>>;
+  ok("anchors" in acceptance && "attention" in acceptance);
+});
+
+test("1.4.8：评审之前读仓库的 REVIEW.md，Design 写验收时也读；不是这次改动引入的问题不作为返工理由", () => {
+  includesAll(
+    flat(source(REVIEW)),
+    [
+      "When the repository the result comes from has a `REVIEW.md` at its root, read it before you judge",
+      "Follow it as you follow the workspace `{{instructionFile}}`",
+      "Where it and the task package disagree, the package was confirmed for this Demand",
+      "A problem this change did not introduce - one already in the baseline, or in code the diff does not touch - is neither: it is not a rework reason",
+      "Name it in `residualRisks` so the user sees it, and judge the result on what it changed",
+    ],
+    "review reference",
+  );
+  ok(
+    flat(source(REQUIREMENT_PACKAGE)).includes(
+      "When a repository you are writing criteria for has a `REVIEW.md` at its root, read it",
+    ),
+  );
 });

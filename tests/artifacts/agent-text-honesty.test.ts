@@ -69,7 +69,10 @@ const RETIRED_VOCABULARY: readonly string[] = Object.freeze([
 const MAXIMUM_SKILL_LINES = 210;
 const MAXIMUM_SKILL_BYTES = 12 * 1024;
 const MAXIMUM_DESCRIPTION_CHARACTERS = 1024;
-const MAXIMUM_REFERENCE_LINES = 400;
+// 1.4.8 第 4 批（2026-11-30，同一条裁决：按一步放宽，不为压行数损害语义）：400 → 450。评审参考在第 4 批
+// 前一半之后是 399 行；后一半加了收尾汇报怎样列出"需要你看的"、那一句收尾的询问、读仓库的 REVIEW.md 与
+// "不是这次改动引入的问题不作为返工理由"，实测 440 行。
+const MAXIMUM_REFERENCE_LINES = 450;
 const MAXIMUM_COMMAND_LINES = 40;
 
 interface SourceFile {

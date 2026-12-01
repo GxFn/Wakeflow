@@ -22,6 +22,13 @@ decision advances the workflow. Then do the work inspection cannot do:
 
 1. Read the actual diff and the actual evidence. The report's self-assessment
    is a claim, not a finding. Reported commits are already recorded: the unit's `reportedCommits` gives each one's `evidenceId` and changed paths (`references/evidence.md`).
+   When the repository the result comes from has a `REVIEW.md` at its root,
+   read it before you judge: it is the user's own note on what matters when
+   work there is reviewed - what counts as a failure, which paths to leave
+   alone, which checks are known to be unreliable. Follow it as you follow
+   the workspace `{{instructionFile}}`. Where it and the task package disagree,
+   the package was confirmed for this Demand: decide by the package and name
+   the disagreement in the decision.
 2. Check each acceptance anchor against the diff and the evidence, not
    against the status the report gives it. What the report's named runs let
    you rely on, and when you run a check yourself, is in "Relying on a
@@ -191,6 +198,10 @@ wrong is a defect: rework. One that misses them because the package asked for
 the wrong thing - the target did what was written, and the written thing is
 not what the user needs - is a requirement mismatch: do not loop point fixes
 on it; escalate, and the correction comes back from Design as a new package.
+A problem this change did not introduce - one already in the baseline, or in
+code the diff does not touch - is neither: it is not a rework reason. Name it
+in `residualRisks` so the user sees it, and judge the result on what it
+changed.
 The rules brake that loop regardless: every decision result carries
 `reworkCount`, and a target's third rework is refused (`rework-brake`) rather
 than delivered. Record `escalate` instead: state why the target keeps coming
@@ -226,6 +237,15 @@ holds what a reader would otherwise guess from your prose:
 - `establishedBy` - `own-run`: you ran it; `reported-runs`: the report's
   named baseline and after runs (implementation checks only); `reading`: you
   read the change or the evidence. `method` stays plain words.
+
+An accept's result carries `acceptance`: for each anchor (or step) what the
+record now holds - conclusion, basis, grounds - and in `attention.lines` what
+this accept leaves in the record without an explanation. A recorded decision
+cannot be amended, and the lines the Demand's outcome rests on come back at
+completion (an anchor whose criterion a test step covers is not repeated
+there), so read them: a line you did not intend means the next accept should
+name the check (`anchorIds`, `establishedBy`) or the ground (`delegatedItems`,
+`userAnswer`) it rests on.
 
 A requirement may carry a section "Decisions the Controller may take" (anchor
 `controller-decisions` in the package's section list): the situations the user
@@ -297,14 +317,34 @@ archived Demand can be reopened with `wakeflow_continue_demand`.
 
 Completing or cancelling also writes what people read afterwards, into the
 ledger: one page per archived Demand beside its sealed archive, at the
-result's `archive.archiveRef` plus `.md` (what was asked, what changed, what
-was verified, what each target declared it was told outside its task package,
-what remains, and the measures), and the index `history.md` at the ledger
-root. When you report an archive, name that page instead of
-retelling it. Both are projections re-rendered from the archives: never edit
+result's `archive.archiveRef` plus `.md` (what needs the user's attention,
+what was asked, each acceptance criterion with what the record holds for it,
+the questions put to the user and their answers, what changed, what was
+verified, what remains, and the measures), and the index `history.md` at the
+ledger root. Both are projections re-rendered from the archives: never edit
 them and never cite them as evidence - the archive is the record. While a
 Demand runs, `.wakeflow-active/index.md` opens with what is waiting on the
-user; that list is the same route `wakeflow_status` gives you.
+user, parked questions included; that list is the same route
+`wakeflow_status` gives you.
+
+When you report an archive, repeat the result's `attention.summary` and every
+entry of `attention.lines` word for word - they are in the workspace's
+language and already name the target and the criterion - then name the page
+(`attention.page`, under the ledger root). When `attention.omitted` is not
+zero, say how many more the page lists; when `attention.state` is
+`unavailable`, say the list was not computed and name the page. Do not retell
+the rest of the page.
+
+When `attention.answersRecorded` is not zero, end that report with one
+question, once per Demand: the page lists what the user answered in this
+Demand - ask whether any of those answers should hold from now on. For each
+one they name, append their own words and the date to the workspace
+`{{instructionFile}}`, after everything else and outside the managed block,
+and say what you added. A standing rule is easier to apply to a new case when it
+is said as a rule - "when ..., do not ..., because ..." - so offer that form,
+but write what they say. Wakeflow's own procedures never go into the host's
+memory or into that file: they change with the plugin, and the skill and its
+references are their only source.
 
 The `requirement-coverage` gate checks every item in the frozen acceptance list.
 Controller-only work needs an accepted implementation anchor for each item.
@@ -382,8 +422,9 @@ An accept can carry the step that follows it, so it does not cost another turn:
   stands, fix the package and plan it with the planning tool.
 - `thenComplete: true` - "accept and archive": once the accept is recorded
   Wakeflow runs the completion preview and applies it when nothing blocks.
-  `completed` carries the completion result (name the archived page as usual;
-  it holds the archive and `next`, so no status read is needed after it);
+  `completed` carries the completion result (report it as step 12 says - its
+  `attention` lines, then the page; it holds the archive and `next`, so no
+  status read is needed after it);
   `blocked` lists the completion preview's blockers and the accept stands.
   Use it when this accept is the last thing the Demand needs - a quick Demand
   always ends this way. If the call is cut during the completion, read

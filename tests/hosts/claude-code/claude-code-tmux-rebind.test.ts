@@ -1,7 +1,15 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
@@ -482,6 +490,21 @@ test("resume --in-place --undo-clear brings the bound session back in a cleared 
   ok(respawn.includes("Continue."), respawn);
   equal(undone.json.continued, true);
   equal(typeof undone.json.textDigest, "string");
+  // 这一句与 nudge 推的一样留一条记录：导入时 Wakeflow 据此把它认作 Controller 推的，不算窗口外的提示。
+  const helperDirectory = path.join(current.root, ...RUNTIME.split("/"), "observations", "helper");
+  const pushed = readdirSync(helperDirectory)
+    .filter((name) => name.includes("-nudge-"))
+    .map(
+      (name) =>
+        JSON.parse(readFileSync(path.join(helperDirectory, name), "utf8")) as Record<
+          string,
+          unknown
+        >,
+    );
+  equal(pushed.length, 1);
+  equal(pushed[0]?.kind, "WakeflowWindowNudge");
+  equal(pushed[0]?.windowId, PRODUCT_WINDOW_ID);
+  equal(pushed[0]?.textDigest, undone.json.textDigest);
   const worded = runHelper(
     current,
     [

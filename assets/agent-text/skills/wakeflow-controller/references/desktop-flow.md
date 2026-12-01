@@ -161,6 +161,14 @@ callback's `user-prompt-submit` record in the Controller session.
   the archive as its `preClose` and `postClose` evidence;
   `closeResult.status` is `closed` when the archive tool reported success,
   `failed` when it refused, and `unknown` when you cannot tell.
+- **A cleared session** (`/clear` typed in it) is not recognised on this
+  transport yet: whether the sidebar session keeps its desktop id and what
+  `list_sessions` reports afterwards have not been observed, so status names
+  no `window-session-cleared` here and the helper has no `rebind`. Such a
+  window lands no delivery. When the user says they cleared one, or its
+  deliveries stay silent after they did, replace it as an absent session with
+  their authorization: archive it, `launch` it again and register the printed
+  observation with `replace`.
 
 ## Pods
 

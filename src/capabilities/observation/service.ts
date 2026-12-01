@@ -198,6 +198,11 @@ interface SliceContext {
   readonly hosts: readonly Readonly<ObservationHost>[];
   /** 其中本宿主的那一条。 */
   readonly current: Readonly<ObservationHost>;
+  /**
+   * 本宿主选出的传输能否重新接上被清空的窗口（open-items Y22，传输的行为事实 `clearedSessionRebind`）：能时 status
+   * 为本宿主被清空的绑定窗口给出 `window-session-cleared`。对端宿主的传输只有数据，它的窗口不给这条路线。
+   */
+  readonly clearedSessionRebind: boolean;
   readonly options: Readonly<CommandExecution>;
   readonly observation: Readonly<WorkspaceObservation>;
   /** 投影目标的分类，从同一份观察派生（观察之后单独一步，见 active-projection-facts）。 */
@@ -254,6 +259,7 @@ function observationHostsOf(
 ): Readonly<{
   readonly current: Readonly<ObservationHost>;
   readonly all: readonly Readonly<ObservationHost>[];
+  readonly clearedSessionRebind: boolean;
 }> {
   const views = resolveWakeflowHostViews(runtime, model);
   const current: Readonly<ObservationHost> = Object.freeze({
@@ -276,7 +282,11 @@ function observationHostsOf(
           artifact: null,
         }),
     );
-  return Object.freeze({ current, all: Object.freeze([current, ...peers]) });
+  return Object.freeze({
+    current,
+    all: Object.freeze([current, ...peers]),
+    clearedSessionRebind: views.current.transport.clearedSessionRebind === "helper-observation",
+  });
 }
 
 async function openContext(
@@ -311,6 +321,7 @@ async function openContext(
       runtime,
       hosts: hosts.all,
       current: hosts.current,
+      clearedSessionRebind: hosts.clearedSessionRebind,
       options,
       observation,
       projection,
@@ -877,6 +888,41 @@ function windowRuntimeDomainView(observation: Readonly<WorkspaceObservation>) {
       };
 }
 
+interface ClearedWindow {
+  readonly windowId: string;
+  readonly claimHeld: boolean;
+}
+
+/**
+ * 会话在原地被清空（`/clear`）、能凭助手的观察重新接上的绑定窗口（open-items Y22），按拓扑顺序：本宿主选出的
+ * 传输支持（`clearedSessionRebind`），绑定会话以清空结束，同一个宿主进程里接着它的会话没有绑在任何窗口上（规则在
+ * `cleared-session-link.ts`）。`claimHeld` 是窗口此刻是否持有工作认领：`replace` 在认领下拒绝，路线因此不带工具。
+ * 对端宿主的窗口、读不出的绑定或 hook 通道都不给。
+ */
+function clearedWindowsOf(context: SliceContext): readonly Readonly<ClearedWindow>[] {
+  if (!context.clearedSessionRebind) return [];
+  const hostId = context.current.hostId;
+  const hooks = context.observation.hooks.find((entry) => entry.hostId === hostId);
+  const bindings = context.observation.bindings.find((entry) => entry.hostId === hostId);
+  if (hooks?.status !== "observed" || bindings?.status !== "observed") return [];
+  const bound = new Set(bindings.bindings.map((binding) => binding.handle.value));
+  return context.snapshot.model.topology.windows.flatMap((window) => {
+    const binding = bindings.bindings.find((entry) => entry.windowId === window.windowId);
+    if (
+      binding === undefined ||
+      hooks.clearedSessionLinks.successorOf(binding.handle.value, bound) === null
+    ) {
+      return [];
+    }
+    return [
+      Object.freeze({
+        windowId: window.windowId,
+        claimHeld: claimViewOf(context.observation, window.windowId).status === "held",
+      }),
+    ];
+  });
+}
+
 /** 会话的权限模式与启动要求不同的绑定窗口（open-items X4），按拓扑顺序。 */
 function permissionModeMismatchWindowIds(context: SliceContext): readonly string[] {
   const intents = new Map<WakeflowHostId, ReadonlyMap<string, CurrentWindowLaunch> | null>();
@@ -1214,8 +1260,12 @@ function nextActionInput(
   runtime: Readonly<RuntimeFacts>,
   recoveries: DemandRecoveries,
   lifecycleResidue: boolean,
+  cleared: readonly Readonly<ClearedWindow>[],
 ): Readonly<NextActionInput> {
   const { observation, snapshot } = context;
+  // 被清空的窗口只走重新接上的那一条路线（Y22）：过期路线会 --resume 旧会话、撤销用户的清空，权限模式读的是
+  // 已经结束的旧会话的记录。
+  const clearedIds = new Set(cleared.map((window) => window.windowId));
   const overall = overallOf(context);
   const bound = new Set(
     observation.bindings.flatMap((host) => host.bindings.map((binding) => binding.windowId)),
@@ -1245,14 +1295,19 @@ function nextActionInput(
       runtime.view.artifactOnDisk === "changed" || runtime.view.artifactOnDisk === "superseded",
     artifactServerSupersededBy: runtime.supersededBy,
     artifactServerRefreshOwner: artifactServerRefreshOwnerOf(context),
-    staleWindows: staleWindowIdsByRefresh(context).restart.map((windowId) => ({
-      windowId,
-      conversed: sessionConversed(
-        context.observation,
-        windowBindingOf(context.observation, windowId),
-      ),
-    })),
-    permissionModeMismatchWindows: permissionModeMismatchWindowIds(context),
+    staleWindows: staleWindowIdsByRefresh(context)
+      .restart.filter((windowId) => !clearedIds.has(windowId))
+      .map((windowId) => ({
+        windowId,
+        conversed: sessionConversed(
+          context.observation,
+          windowBindingOf(context.observation, windowId),
+        ),
+      })),
+    clearedWindows: cleared,
+    permissionModeMismatchWindows: permissionModeMismatchWindowIds(context).filter(
+      (windowId) => !clearedIds.has(windowId),
+    ),
     artifactServerUnavailable:
       context.runtime.artifact !== null &&
       (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
@@ -1430,6 +1485,7 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
   const recoveries = context.detached
     ? NO_DEMAND_RECOVERIES
     : await demandRecoveries(context, journals);
+  const cleared = clearedWindowsOf(context);
   const actions = context.detached
     ? []
     : deriveNextActions(
@@ -1438,6 +1494,7 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
           runtime,
           recoveries,
           await lifecycleResidueNeedsMaintenance(context, journals),
+          cleared,
         ),
       );
   const section = await routeSection(context, request.demandId, recoveries);
@@ -1453,7 +1510,11 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
   );
   const everyWindow = windowViews(context);
   const summary = request.detail === "summary";
-  const listedWindows = summary ? everyWindow.filter(windowNeedsHandling) : everyWindow;
+  // 被清空的窗口要重新接上（Y22）：摘要档也列出它，尽管它的投影、认领与运行身份可能都没有异样。
+  const clearedIds = new Set(cleared.map((window) => window.windowId));
+  const listedWindows = summary
+    ? everyWindow.filter((window) => windowNeedsHandling(window) || clearedIds.has(window.windowId))
+    : everyWindow;
   const windows = capStatusList(listedWindows, STATUS_LIST_MAXIMUMS.windows);
   const pods = capStatusList(podViews(context), STATUS_LIST_MAXIMUMS.pods);
   return {

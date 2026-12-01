@@ -18,7 +18,7 @@ export const DEFAULT_LANDING_WAIT_SECONDS = 3;
  * @returns {Generator<string, void, undefined>}
  */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: moved verbatim from the inline script (1.3.0 batch 1, no behavior change); splitting it is tracked under open-items L2
-function* hookNames(event, relative = "", depth = 0) {
+export function* hookNames(event, relative = "", depth = 0) {
   const base = path.join(ROOT, ...HOOKS.split("/"));
   const directory = path.join(base, relative);
   let handle = null;
@@ -60,7 +60,7 @@ function* hookNames(event, relative = "", depth = 0) {
  * @param {string} name
  * @returns {JsonRecord | null}
  */
-function readHookRecord(name) {
+export function readHookRecord(name) {
   const file = path.join(ROOT, ...HOOKS.split("/"), name);
   const record = readBoundedJson(file, MAX_RECORD_BYTES);
   if (record !== null && typeof record === "object" && typeof record.sessionId === "string")

@@ -54,8 +54,9 @@ import { runWakeflowWriteGuardProcess } from "./wakeflow-hook-write-guard.js";
  * 支持面、仓库之下，或位于主仓库为声明仓库的检出之下即匹配。`session-start` 写进每个匹配的工作区，
  * 其余事件只写进绑定目录已持有该 `session_id` 句柄的工作区。记录只经内核 `writeHostHookObservation`
  * 写入（D3）：只有 `session_id`、`cwd`、`hook_event_name` 是必填，不合内核合同即 `stdin-invalid`；
- * 可选字段（turn 标识、transcript 路径、消息正文、权限模式与会话标题）不合合同时只把该字段降级为 null，
- * 会话事实照写。
+ * 可选字段（turn 标识、transcript 路径、消息正文、权限模式与会话标题、结束原因与宿主进程号）不合合同时只把
+ * 该字段降级为 null，会话事实照写。宿主进程号是本进程的父进程号（hook 以 exec 形式启动，父进程就是宿主），
+ * 只记在 session-start 与 session-end 上：`/clear` 前后的两个会话由它连起来（open-items Y22）。
  * 进程永远退出 0、stdout 为空、stderr 只在异常时打一行固定代码，不含路径、句柄与提示正文（D4）；
  * 进程级守卫经 `registerProcessGuards` 只登记一次，一次故障恰好一行。闭包限于 foundation、contracts 的
  * 词汇与 kernel（启动协议的字面量在 `contracts/vocabulary/wakeflow-hook-protocol.ts`，与两宿主的 hook 片段
@@ -101,6 +102,11 @@ export interface HookObserverInput {
   readonly artifactManifestDigest?: Sha256Digest | null;
   /** 观察脚本所属制品的 manifest `version`；与摘要同源同时读出，测试可注入（1.2 计划 §3.6 C6）。 */
   readonly artifactVersion?: string | null;
+  /**
+   * 观察器进程的父进程号（open-items Y22）：宿主按 exec 形式启动 hook，它就是宿主进程。进程入口取
+   * `process.ppid`，测试可注入；只记在 session-start 与 session-end 上。
+   */
+  readonly hostProcessId?: number | null;
 }
 
 export interface HookObserverWrittenRecord {
@@ -136,6 +142,8 @@ interface HookPayload {
   readonly model: string | null;
   /** `source`：SessionStart 的来源（startup、resume、clear、compact、fork），可缺省（B14）。 */
   readonly startSource: string | null;
+  /** `reason`：SessionEnd 的原因（clear、logout、prompt_input_exit、other），可缺省（Y22）。 */
+  readonly endReason: string | null;
 }
 
 const HOST_EVENTS: ReadonlyMap<string, HostHookEvent> = new Map<string, HostHookEvent>([
@@ -204,6 +212,7 @@ function parsePayload(stdin: unknown): Parsed<HookPayload> {
       sessionTitle: optionalString(object.session_title),
       model: optionalString(object.model),
       startSource: optionalString(object.source),
+      endReason: optionalString(object.reason),
     }),
   );
 }
@@ -291,7 +300,22 @@ type OptionalField =
   | "permissionMode"
   | "sessionTitle"
   | "model"
-  | "startSource";
+  | "startSource"
+  | "endReason";
+
+/** 父进程号同样问内核：不是正整数（取不到时 Node 给 0 之类）只把它降级为 null。 */
+function degradeHostProcessId(
+  required: Readonly<HostHookObservationInput>,
+  value: number | null | undefined,
+): number | null {
+  if (value === null || value === undefined) return null;
+  try {
+    createHostHookObservation({ ...required, hostProcessId: value });
+    return value;
+  } catch {
+    return null;
+  }
+}
 
 function degradeToKernel(
   required: Readonly<HostHookObservationInput>,
@@ -325,6 +349,8 @@ function withOptionalField(
       return { ...required, model: value };
     case "startSource":
       return { ...required, startSource: value };
+    case "endReason":
+      return { ...required, endReason: value };
     default:
       return { ...required, notificationType: value };
   }
@@ -338,9 +364,11 @@ function recordInput(
   clock: () => Date,
   artifactManifestDigest: Sha256Digest | null | undefined,
   artifactVersion: string | null | undefined,
+  hostProcessId: number | null | undefined,
 ): Readonly<HostHookObservationInput> | null {
   const required = requiredInput(profile.hostId, payload, event, clock);
   if (required === null) return null;
+  const sessionBoundary = event === "session-start" || event === "session-end";
   return Object.freeze({
     ...required,
     artifactManifestDigest: artifactManifestDigest ?? null,
@@ -363,6 +391,11 @@ function recordInput(
       event === "session-start"
         ? degradeToKernel(required, "startSource", payload.startSource)
         : null,
+    // 结束原因只属于 SessionEnd：`clear` 说明会话在同一个进程里换成了新的标识（Y22）。
+    endReason:
+      event === "session-end" ? degradeToKernel(required, "endReason", payload.endReason) : null,
+    // 宿主进程号把同一个进程里前后的会话连起来（Y22）：只在会话的起止上记。
+    hostProcessId: sessionBoundary ? degradeHostProcessId(required, hostProcessId) : null,
   });
 }
 
@@ -448,6 +481,7 @@ async function observe(
     clock,
     input.artifactManifestDigest,
     input.artifactVersion,
+    input.hostProcessId,
   );
   if (record === null) return outcome("stdin-invalid", written);
   const subject = await resolveSubject(payload.value.cwd, isRecord(input.env) ? input.env : {});
@@ -613,6 +647,7 @@ export async function main(profile: Readonly<HostHookObservationProfile>): Promi
       stdin,
       artifactManifestDigest: artifact?.manifestDigest ?? null,
       artifactVersion: artifact?.version ?? null,
+      hostProcessId: process.ppid,
     });
     if (result.code !== null) writeStderrLine(result.code);
   } catch {

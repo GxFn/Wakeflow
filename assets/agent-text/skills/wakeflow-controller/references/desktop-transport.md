@@ -199,4 +199,6 @@ subcommands and no `relocate` - the desktop app's session tools and the
 sidebar take their place; no adoption of a session another process started;
 no in-place restart after a plugin update. These are differences of
 environment, not of rank: the tmux transport has what tmux offers, this one
-has what the desktop app offers, and both are maintained together.
+has what the desktop app offers, and both are maintained together. One is a
+gap still open: no `rebind`, because a desktop session cleared with `/clear`
+has not been observed yet (`references/desktop-flow.md`).

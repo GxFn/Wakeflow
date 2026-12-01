@@ -85,6 +85,12 @@ import { isWakeflowArtifactVersion } from "./wakeflow-artifact-identity.js";
  * queries: only a record-named entry that cannot be read, or a directory or
  * link where a leaf should be, is unreadable. Dot-files other than Wakeflow's
  * own stages (Finder's .DS_Store, editor swap files) are ignored outright.
+ *
+ * Optional keys are added without a schema bump and render even when null, so
+ * a reader of the previous build refuses every record written after it (open-items
+ * Y22 added `endReason` and `hostProcessId` this way, like the keys before them):
+ * an MCP server started before an update cannot read the hook channel until its
+ * window restarts, which the update procedure does anyway.
  */
 
 export const HOST_HOOK_EVENTS = Object.freeze([
@@ -161,6 +167,18 @@ export interface HostHookObservation {
   readonly promptPermitIds: readonly string[] | null;
   /** `promptDigest` 所覆盖文本的字符数（UTF-16 码元）；摘要为 null 时、其他事件与旧记录读成 null。 */
   readonly promptCharacters: number | null;
+  /**
+   * 宿主 hook 输入的 `reason`（open-items Y22）：这条 SessionEnd 为什么结束——Claude Code 的 `clear`、`logout`、
+   * `prompt_input_exit`、`other` 一类标签。`clear` 说明会话是在同一个进程里被清空、换成了一个新的会话标识。
+   * 别的事件、没带与早于本字段的记录读成 null。只是标签，不维护取值表；只在私有记录里出现。
+   */
+  readonly endReason: string | null;
+  /**
+   * 写记录的观察器进程的父进程号（open-items Y22）：宿主以 exec 形式启动 hook，它就是宿主进程，同一个进程里
+   * 先后的会话（`/clear` 之后的新会话）带着同一个号。只在 SessionStart 与 SessionEnd 上记；别的事件与早于本字段
+   * 的记录读成 null。只在私有记录里出现，从不进公共结果。
+   */
+  readonly hostProcessId: number | null;
 }
 
 export interface HostHookObservationInput {
@@ -182,6 +200,8 @@ export interface HostHookObservationInput {
   readonly startSource?: string | null;
   readonly promptPermitIds?: readonly string[] | null;
   readonly promptCharacters?: number | null;
+  readonly endReason?: string | null;
+  readonly hostProcessId?: number | null;
 }
 
 /** 一次窗口状态投影看到的：hook 进程的环境、事件，与 Notification 的类型（别的事件为 null）。 */
@@ -291,7 +311,7 @@ const RECORD_KEYS = Object.freeze([
   "lastAssistantMessageDigest",
   "transcriptRef",
 ]);
-/** 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8）。 */
+/** 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8、Y22）。 */
 const OPTIONAL_RECORD_KEYS = Object.freeze([
   "artifactManifestDigest",
   "artifactVersion",
@@ -302,6 +322,8 @@ const OPTIONAL_RECORD_KEYS = Object.freeze([
   "startSource",
   "promptPermitIds",
   "promptCharacters",
+  "endReason",
+  "hostProcessId",
 ]);
 
 /**
@@ -374,6 +396,33 @@ function optionalStartSource(value: unknown, path: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string" || !START_SOURCE_PATTERN.test(value)) {
     fail("invalid-request", "hook-start-source", path);
+  }
+  return value;
+}
+
+/** SessionEnd 的原因是宿主给的标签（`clear`、`prompt_input_exit` 一类）：与通知类型同一文法，收下划线。 */
+const END_REASON_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
+
+function optionalEndReason(value: unknown, path: string): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || !END_REASON_PATTERN.test(value)) {
+    fail("invalid-request", "hook-end-reason", path);
+  }
+  return value;
+}
+
+/** 进程号：正的 32 位整数（macOS 至多 99999，Linux 至多 4194304）。 */
+const HOST_PROCESS_ID_MAXIMUM = 2_147_483_647;
+
+function optionalHostProcessId(value: unknown, path: string): number | null {
+  if (value === null || value === undefined) return null;
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > HOST_PROCESS_ID_MAXIMUM
+  ) {
+    fail("invalid-request", "hook-host-process-id", path);
   }
   return value;
 }
@@ -516,6 +565,8 @@ export function createHostHookObservation(
       input.promptCharacters,
       "$observation.promptCharacters",
     ),
+    endReason: optionalEndReason(input.endReason, "$observation.endReason"),
+    hostProcessId: optionalHostProcessId(input.hostProcessId, "$observation.hostProcessId"),
   };
   return Object.freeze({
     kind: RECORD_KIND,
@@ -571,6 +622,8 @@ function parseHostHookObservation(value: JsonValue): Readonly<HostHookObservatio
     startSource: optionalKey(object, "startSource") as string | null,
     promptPermitIds: optionalKey(object, "promptPermitIds") as readonly string[] | null,
     promptCharacters: optionalKey(object, "promptCharacters") as number | null,
+    endReason: optionalKey(object, "endReason") as string | null,
+    hostProcessId: optionalKey(object, "hostProcessId") as number | null,
   });
   if (record.recordId !== object.recordId) {
     fail("invalid-request", "hook-record-id", "$record.recordId");

@@ -24,6 +24,7 @@ export const CODEX_HOST = Object.freeze({
       sessionRoot: "program-root" as const,
       worktreeExecutionRoot: "observed" as const,
       landingEvidence: "send-return" as const,
+      clearedSessionRebind: "unsupported" as const,
     }),
   }),
   renderLaunchInstructions: renderCodexWindowLaunchInstructions,

@@ -120,7 +120,19 @@ const WINDOW_LAUNCH =
   "mistake), pipe the inspect result into `resume --window <windowId>`: it starts " +
   "`claude --resume` with the bound session in a new pane and prints the observation for the " +
   "binding tool's `relocate`, which keeps the binding and records the new pane; then `mark` " +
-  "again. `launch` and `resume` refuse while the located pane is still alive (`locator-live`; " +
+  "again. When status names `window-session-cleared` for a window (its conversation was " +
+  "cleared with `/clear` and the same claude process runs a new session), pipe that window's " +
+  "inspect result into `rebind --window <windowId>`: it finds the window's live marked pane, " +
+  "takes from the hook records the session that pane's claude process started with the clear, " +
+  'and prints its creation observation; register it with `operation: "replace"` and the ' +
+  "inspect's `expectedBindingId` / `expectedBindingDigest`, then `mark` the window - for your " +
+  "own window too, from this pane; nothing restarts. `rebind` refuses `session-not-cleared` " +
+  "when no record links a cleared session to that pane and `clear-process-mismatch` when the " +
+  "window was restarted since; `resume` refuses `session-cleared` for such a window, because " +
+  "resuming the old session would undo the clear, and `launch` refuses `adopt-session-cleared` " +
+  "for an unregistered window whose claude moved to another session (have the user exit claude " +
+  "there with `/exit`, then launch again). " +
+  "`launch` and `resume` refuse while the located pane is still alive (`locator-live`; " +
   "a live window on an older plugin is restarted with `resume --in-place`, as the " +
   "plugin-update steps say), and report `resume-exited` / `launch-exited` when `claude` quit " +
   "before its SessionStart hook: a session that never held a conversation cannot be resumed, " +
@@ -188,6 +200,8 @@ const WINDOW_RESUME =
   "does not override it: go on with the next window and retry this one once its turn has " +
   "ended - a dialog, a menu or typed input waits for the user, so tell them which window it " +
   "is. `resume-exited` means the process exited before startup evidence; read the refusal's `hint` and that pane before retrying. " +
+  "`session-cleared` means that window's conversation was cleared with `/clear`: bind it again with `rebind`, `replace` and `mark` as the launch step says; " +
+  "status then routes it as stale again if its process still runs the older plugin. " +
   "`panes-unavailable`, `pane-missing` or `pane-dead` means that window is not running at all - tmux was restarted or the pane was closed - " +
   "so there is nothing to restart in place: bring it back yourself with `resume --window <windowId>` without `--in-place`, " +
   "register the printed observation with `relocate` and `mark` it, as for any window whose pane is gone; it starts on the updated plugin. " +

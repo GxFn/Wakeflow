@@ -43,7 +43,7 @@ export interface WakeflowHostData<T extends WakeflowHostTransportData = Wakeflow
 }
 
 /**
- * 本宿主的一种传输：数据加执行。三条行为事实此前藏在 `launch.kind === "project-thread"` 的比较里，现在由宿主
+ * 本宿主的一种传输：数据加执行。行为事实（前三条此前藏在 `launch.kind === "project-thread"` 的比较里）由宿主
  * 按传输写明，共享代码只读事实、不认传输名。
  */
 export interface WakeflowHostTransport extends WakeflowHostTransportData {
@@ -57,6 +57,13 @@ export interface WakeflowHostTransport extends WakeflowHostTransportData {
   readonly worktreeExecutionRoot: "observed" | "session-cwd";
   /** 投递落地由什么证明：宿主工具同步投递时发送返回即证据；否则只认目标会话的 hook 记录。 */
   readonly landingEvidence: "send-return" | "session-hook";
+  /**
+   * 会话在原地被清空（`/clear`）的窗口能不能重新接上（open-items Y22）：`helper-observation` 是传输的助手能从
+   * hook 记录与窗口的宿主进程取得新会话的观察，status 为这样的窗口给出重新登记的路线；`unsupported` 是还不能
+   * （宿主没有这回事，或这种传输上还没有观察过），status 不给路线。它不进资源 profile：profile 摘进每个窗口的
+   * 启动意图，加一个面会让每个已有绑定都显得漂移。
+   */
+  readonly clearedSessionRebind: "helper-observation" | "unsupported";
 }
 
 /** 本宿主的值：数据、每种传输的执行，加与传输无关的渲染器、执行位置与维护能力。 */

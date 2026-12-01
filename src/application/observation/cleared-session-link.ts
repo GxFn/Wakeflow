@@ -1,0 +1,253 @@
+import { fail } from "../../kernel/error.js";
+import type { HostHookEvent } from "../../kernel/hook-observations.js";
+
+/**
+ * Wakeflow Application / Observation：清空过的会话怎样接回它的窗口（open-items Y22）。
+ *
+ * 用户在一个已绑定的窗口里输入 `/clear`，宿主在同一个进程里结束旧会话、开始一个标识不同的新会话；绑定仍指着旧的
+ * 标识，观察器只为已绑定的会话写提示与停止记录，于是发往这个窗口的投递再也证明不了落地。两条 hook 记录把前后两个
+ * 会话连起来：旧会话的 `session-end` 带着 `endReason: "clear"`，新会话的 `session-start` 带着 `startSource: "clear"`，
+ * 两条都带写记录的观察器的父进程号，也就是宿主进程（`hostProcessId`）。规则只有一条，没有目录或时间的推测：
+ *
+ * - 绑定会话 A 最近的一条记录是 `endReason: "clear"` 的 `session-end`，带进程号 P；
+ * - 进程 P 在那之后最近的一条 `session-start` 属于会话 S，S 没有绑在任何窗口上；
+ * - S 是在进程 P 里、在那之后由清空开始的（它最近的一条 `startSource: "clear"` 的 `session-start` 带 P）。
+ *
+ * 那么 S 就是 A 的接续。清空了不止一次时，进程 P 最近的那一次开始就是接续；之后在同一个进程里切到了别的会话
+ * （`/resume` 另一个会话），最近的开始不是由清空来的，就没有链接。任一条记录没有进程号（早于本字段的记录、
+ * 不报它的宿主）也没有链接，今天的路照旧。tmux 助手的 `rebind` 在 `assets/shared/cleared-session.mjs` 里按同一条
+ * 规则从记录里挑接续，测试用同一组记录钉住两边。
+ *
+ * 反方向（`predecessorOf`）只给运行时身份用：由清空开始的会话没有自己的进程启动记录，它的运行时就是同一个进程里
+ * 以清空结束的前一个会话的运行时，沿链往回找，链长有界。
+ *
+ * 聚合只按会话与进程各留一条，内存与会话数同阶；进程数超过与会话聚合同一个上限时与会话一样以
+ * `observation-session-limit` 失败。纯数据，没有 I/O。
+ */
+
+/** 链接只读一条 hook 记录里的这几项；内核的 `HostHookObservation` 按结构就是它。 */
+export interface ClearedSessionRecordFacts {
+  readonly sessionId: string;
+  readonly event: HostHookEvent;
+  readonly recordedAt: string;
+  readonly recordId: string;
+  readonly startSource: string | null;
+  readonly endReason: string | null;
+  readonly hostProcessId: number | null;
+}
+
+/** 宿主给清空的标签：SessionEnd 的 `reason` 与 SessionStart 的 `source` 都是它。 */
+const CLEARED_SESSION_LABEL = "clear";
+
+/** 运行时身份沿清空链往回找的最大步数：每一步是同一个进程里的一次清空。 */
+export const CLEARED_SESSION_CHAIN_MAXIMUM = 8;
+
+export interface ClearedSessionLinks {
+  /** 绑定会话被清空之后，同一个宿主进程里接着它的那个会话；没有链接为 null。 */
+  readonly successorOf: (sessionId: string, boundSessionIds: ReadonlySet<string>) => string | null;
+  /** 一个由清空开始的会话之前、在同一个进程里以清空结束的那个会话；没有为 null。 */
+  readonly predecessorOf: (sessionId: string) => string | null;
+  /**
+   * 会话的运行时身份取哪个会话的进程启动记录：自己有就是自己，否则沿清空链往回、取第一个有的；都没有为 null。
+   */
+  readonly runtimeSessionOf: (
+    sessionId: string,
+    loadsRuntime: (sessionId: string) => boolean,
+  ) => string | null;
+}
+
+export interface ClearedSessionLinkBuilder {
+  readonly add: (record: Readonly<ClearedSessionRecordFacts>) => void;
+  readonly build: () => Readonly<ClearedSessionLinks>;
+}
+
+interface Mark {
+  readonly key: string;
+  readonly recordedAt: string;
+}
+
+interface LatestMark extends Mark {
+  readonly event: HostHookEvent;
+  readonly endReason: string | null;
+  readonly hostProcessId: number | null;
+}
+
+interface SessionMark extends Mark {
+  readonly sessionId: string;
+}
+
+interface ProcessMark extends Mark {
+  readonly hostProcessId: number | null;
+}
+
+/**
+ * 记录的先后：时刻、事件名、记录标识按字典序比。内核的时刻固定是毫秒精度的 ISO 形，字典序就是时间序；
+ * 文件名 `<紧凑时刻>-<事件>-<标识>.json` 的次序与它一致，助手按同样的三项比。
+ */
+export function clearedSessionRecordKey(
+  record: Readonly<Pick<ClearedSessionRecordFacts, "recordedAt" | "event" | "recordId">>,
+): string {
+  return `${record.recordedAt}-${record.event}-${record.recordId}`;
+}
+
+function later(current: Mark | undefined, candidate: Mark): boolean {
+  return current === undefined || current.key <= candidate.key;
+}
+
+/** 聚合：按会话与进程各留一条，内存与会话数同阶。 */
+interface LinkState {
+  readonly maximum: number;
+  readonly latestBySession: Map<string, LatestMark>;
+  readonly latestStartByProcess: Map<number, SessionMark>;
+  readonly latestClearStartBySession: Map<string, ProcessMark>;
+  readonly latestClearEndBySession: Map<string, ProcessMark>;
+}
+
+/** 链接读取时的索引：每个进程里以清空结束的会话（各取最近的一条结束）。 */
+interface LinkIndex {
+  readonly state: LinkState;
+  readonly clearEndsByProcess: ReadonlyMap<number, readonly SessionMark[]>;
+}
+
+function keepLatest<K>(map: Map<K, Mark>, key: K, mark: Mark): boolean {
+  return later(map.get(key), mark);
+}
+
+function addProcessStart(
+  state: LinkState,
+  hostProcessId: number,
+  mark: Mark,
+  sessionId: string,
+): void {
+  const current = state.latestStartByProcess.get(hostProcessId);
+  if (current === undefined && state.latestStartByProcess.size >= state.maximum) {
+    // 与会话聚合同一个上限、同一个失败：聚合放不下时宁可读不出，也不悄悄少算一个进程。
+    fail("io-failure", "observation-session-limit", "$observations");
+  }
+  if (later(current, mark)) state.latestStartByProcess.set(hostProcessId, { ...mark, sessionId });
+}
+
+function addRecord(state: LinkState, record: Readonly<ClearedSessionRecordFacts>): void {
+  const mark: Mark = { key: clearedSessionRecordKey(record), recordedAt: record.recordedAt };
+  const { sessionId, hostProcessId } = record;
+  if (keepLatest(state.latestBySession, sessionId, mark)) {
+    state.latestBySession.set(sessionId, {
+      ...mark,
+      event: record.event,
+      endReason: record.endReason,
+      hostProcessId,
+    });
+  }
+  if (record.event === "session-start" && hostProcessId !== null) {
+    addProcessStart(state, hostProcessId, mark, sessionId);
+  }
+  if (
+    record.event === "session-start" &&
+    record.startSource === CLEARED_SESSION_LABEL &&
+    keepLatest(state.latestClearStartBySession, sessionId, mark)
+  ) {
+    state.latestClearStartBySession.set(sessionId, { ...mark, hostProcessId });
+  }
+  if (
+    record.event === "session-end" &&
+    record.endReason === CLEARED_SESSION_LABEL &&
+    keepLatest(state.latestClearEndBySession, sessionId, mark)
+  ) {
+    state.latestClearEndBySession.set(sessionId, { ...mark, hostProcessId });
+  }
+}
+
+function indexOf(state: LinkState): LinkIndex {
+  const clearEndsByProcess = new Map<number, SessionMark[]>();
+  for (const [sessionId, end] of state.latestClearEndBySession) {
+    if (end.hostProcessId === null) continue;
+    const ends = clearEndsByProcess.get(end.hostProcessId) ?? [];
+    ends.push({ key: end.key, recordedAt: end.recordedAt, sessionId });
+    clearEndsByProcess.set(end.hostProcessId, ends);
+  }
+  return { state, clearEndsByProcess };
+}
+
+/** 会话最近的一条记录是以清空结束、带进程号的 session-end 时返回它，否则 null。 */
+function clearedEnd(state: LinkState, sessionId: string): (LatestMark & ProcessIdMark) | null {
+  const ended = state.latestBySession.get(sessionId);
+  if (ended === undefined || ended.event !== "session-end") return null;
+  if (ended.endReason !== CLEARED_SESSION_LABEL || ended.hostProcessId === null) return null;
+  return { ...ended, hostProcessId: ended.hostProcessId };
+}
+
+interface ProcessIdMark {
+  readonly hostProcessId: number;
+}
+
+function successorIn(
+  index: LinkIndex,
+  sessionId: string,
+  boundSessionIds: ReadonlySet<string>,
+): string | null {
+  const ended = clearedEnd(index.state, sessionId);
+  if (ended === null) return null;
+  const started = index.state.latestStartByProcess.get(ended.hostProcessId);
+  if (started === undefined || !(started.recordedAt > ended.recordedAt)) return null;
+  const successor = started.sessionId;
+  if (successor === sessionId || boundSessionIds.has(successor)) return null;
+  const cleared = index.state.latestClearStartBySession.get(successor);
+  const clearedHere =
+    cleared !== undefined &&
+    cleared.hostProcessId === ended.hostProcessId &&
+    cleared.recordedAt > ended.recordedAt;
+  return clearedHere ? successor : null;
+}
+
+function predecessorIn(index: LinkIndex, sessionId: string): string | null {
+  const cleared = index.state.latestClearStartBySession.get(sessionId);
+  if (cleared === undefined || cleared.hostProcessId === null) return null;
+  const earlier = (index.clearEndsByProcess.get(cleared.hostProcessId) ?? []).filter(
+    (end) => end.sessionId !== sessionId && end.recordedAt < cleared.recordedAt,
+  );
+  let best: SessionMark | null = null;
+  for (const end of earlier) if (best === null || end.key > best.key) best = end;
+  return best?.sessionId ?? null;
+}
+
+function runtimeSessionIn(
+  index: LinkIndex,
+  sessionId: string,
+  loadsRuntime: (sessionId: string) => boolean,
+): string | null {
+  let current = sessionId;
+  for (let step = 0; step <= CLEARED_SESSION_CHAIN_MAXIMUM; step += 1) {
+    if (loadsRuntime(current)) return current;
+    const predecessor = predecessorIn(index, current);
+    if (predecessor === null) return null;
+    current = predecessor;
+  }
+  return null;
+}
+
+export function createClearedSessionLinkBuilder(maximum: number): ClearedSessionLinkBuilder {
+  const state: LinkState = {
+    maximum,
+    latestBySession: new Map(),
+    latestStartByProcess: new Map(),
+    latestClearStartBySession: new Map(),
+    latestClearEndBySession: new Map(),
+  };
+  return Object.freeze({
+    add: (record: Readonly<ClearedSessionRecordFacts>) => addRecord(state, record),
+    build: (): Readonly<ClearedSessionLinks> => {
+      const index = indexOf(state);
+      return Object.freeze({
+        successorOf: (sessionId: string, boundSessionIds: ReadonlySet<string>) =>
+          successorIn(index, sessionId, boundSessionIds),
+        predecessorOf: (sessionId: string) => predecessorIn(index, sessionId),
+        runtimeSessionOf: (sessionId: string, loadsRuntime: (sessionId: string) => boolean) =>
+          runtimeSessionIn(index, sessionId, loadsRuntime),
+      });
+    },
+  });
+}
+
+/** 读不出 hook 通道时的链接：什么都连不上。 */
+export const NO_CLEARED_SESSION_LINKS: Readonly<ClearedSessionLinks> =
+  createClearedSessionLinkBuilder(0).build();

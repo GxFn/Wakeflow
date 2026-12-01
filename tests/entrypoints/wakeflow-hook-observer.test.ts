@@ -1428,3 +1428,66 @@ test("启动来源（open-items B14）：SessionStart 的 source 落进 session-
     equal(record.startSource, null);
   }
 });
+
+test("结束原因与宿主进程号（open-items Y22）：SessionEnd 的 reason 落进已绑定会话的 session-end 记录；父进程号只记在会话起止上；不合文法的取值只把该字段降级为 null", async (t) => {
+  const fixture = createFixture(t);
+  const sessionId = SESSION_IDS["claude-code"];
+  writeBinding(fixture.workspace, "claude-code", sessionId);
+  const cases: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+    ["SessionStart", { source: "startup", reason: "clear" }],
+    ["UserPromptSubmit", { prompt: "hello", turn_id: "turn-a", reason: "clear" }],
+    ["Stop", { last_assistant_message: LAST_ASSISTANT_MESSAGE, turn_id: "turn-a" }],
+    ["SessionEnd", { reason: "clear" }],
+  ];
+  for (const [name, extra] of cases) {
+    const outcome = await runWakeflowHookObserver({
+      profile: CLAUDE_CODE_HOOK_OBSERVATION,
+      argv: argvFor("claude-code"),
+      env: {},
+      stdin: hookPayload(name, sessionId, fixture.workspace, fixture.transcriptPath, extra),
+      clock: () => new Date(FIXED_INSTANT),
+      hostProcessId: 4242,
+    });
+    equal(outcome.code, null, name);
+  }
+  const facts = Object.fromEntries(
+    (await readBack(fixture.workspace, "claude-code")).records.map((record) => [
+      record.event,
+      [record.endReason, record.hostProcessId],
+    ]),
+  );
+  deepEqual(facts, {
+    "session-start": [null, 4242],
+    "user-prompt-submit": [null, null],
+    stop: [null, null],
+    "session-end": ["clear", 4242],
+  });
+
+  // 不是标签的原因、不是正整数的进程号（取不到时 Node 给 0）：只降级该字段，记录照写。
+  const other = createFixture(t);
+  writeBinding(other.workspace, "claude-code", sessionId);
+  for (const [reason, hostProcessId] of [
+    ["two words", 0],
+    [7, -3],
+  ] as const) {
+    const outcome = await runWakeflowHookObserver({
+      profile: CLAUDE_CODE_HOOK_OBSERVATION,
+      argv: argvFor("claude-code"),
+      env: {},
+      stdin: hookPayload("SessionEnd", sessionId, other.workspace, other.transcriptPath, {
+        reason,
+        turn_id: `turn-${hostProcessId}`,
+      }),
+      clock: () => new Date(FIXED_INSTANT),
+      hostProcessId,
+    });
+    equal(outcome.code, null);
+  }
+  const degraded = (await readBack(other.workspace, "claude-code")).records;
+  equal(degraded.length, 2);
+  for (const record of degraded) {
+    equal(record.event, "session-end");
+    equal(record.endReason, null);
+    equal(record.hostProcessId, null);
+  }
+});

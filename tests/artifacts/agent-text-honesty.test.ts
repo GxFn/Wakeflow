@@ -568,6 +568,7 @@ test("ADR-0025：文本点名的每个助手子命令都存在，两份助手的
     "nudge",
     "panes",
     "preflight",
+    "rebind",
     "resume",
     "self",
     "teardown",

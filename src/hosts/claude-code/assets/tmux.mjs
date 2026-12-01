@@ -5,12 +5,19 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { opendirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import {
+  clearedSessionSuccessor,
+  isClearedSessionFact,
+  processMovedOn,
+} from "./shared/cleared-session.mjs";
 import { emit, HelperFailure, refuse, unexpectedDetail } from "./shared/failure.mjs";
 import {
   DEFAULT_LANDING_WAIT_SECONDS,
   HOOK_POLL_MS,
+  hookNames,
   landingRecord,
   latestHookRecord,
+  readHookRecord,
   sessionStartNames,
   sessionStartRecord,
   sleep,
@@ -1092,12 +1099,13 @@ function resumeInPlace(context, windowId, launchIntent, execution, sessionId, op
   const windowName = intentWindowName(launchIntent, execution);
   const located = locateDeliveryPane(context, windowId, null);
   if (!located.ok) refuse(located.reason, inPlaceRefusalExtra(located.reason, located.extra));
+  assertNotCleared(sessionId, located.claudePid);
   const coordinates = located.locator.tmux;
   if (runsInPane(context, coordinates.paneId)) {
     // Controller 重启自己：此刻它正忙着跑这一次 Bash，所以不看屏幕；只核对它就是绑定的那个会话。
     if (process.env.CLAUDE_CODE_SESSION_ID !== sessionId) {
       refuse("self-mismatch", {
-        hint: "this pane runs a different Claude session than the window binding; register this window again with self instead of resuming it",
+        hint: "this pane runs a different Claude session than the window binding; if the session was cleared (/clear), run rebind for this window and register its observation with replace, otherwise register this window again with self instead of resuming it",
       });
     }
     // 固定的首条 prompt 紧跟 --resume <id>，在变长的 --allowedTools 之前。
@@ -1190,6 +1198,11 @@ function commandResume(config, options) {
     });
   if (options.inPlace)
     return resumeInPlace(context, windowId, launchIntent, execution, sessionId, options);
+  // --force 跳过 locator-live：窗格还活着、它的会话已被清空时同样不许 --resume 旧会话（Y22）。
+  if (options.force) {
+    const located = locateDeliveryPane(context, windowId, null);
+    if (located.ok) assertNotCleared(sessionId, located.claudePid);
+  }
   assertLocatorNotLive(context, windowId, options);
   const resolvedArguments = resumeArguments(execution, sessionId);
   // open-items W2：worktree pod 的产品窗口以同样的 --worktree 参数续上时，与 launch 同样按新 session-start 记录的
@@ -1306,6 +1319,14 @@ function adoptionCandidate(config, context, windowId) {
     refuse("adopt-unproven", {
       tmux: tmuxCoordinates,
       hint: "a claude window for this window id is running but no SessionStart record proves its session yet; if it shows a dialog have the user answer it there, otherwise have the user exit claude in that window, then launch again",
+    });
+  }
+  // Y22：argv 只说明进程是以哪个会话启动的。同一个进程之后又开始过别的会话（/clear 或 /resume），argv 里的会话
+  // 就不是窗口里正在跑的那个，收养它会悄悄绑错：拒绝，不猜新的会话。
+  if (isClearedSessionFact(record) && processMovedOn(sessionStartFacts(), record)) {
+    refuse("adopt-session-cleared", {
+      tmux: tmuxCoordinates,
+      hint: "the claude window for this window id moved to another session after it started (it was cleared with /clear or switched with /resume), so its launch arguments no longer name the session it runs; have the user exit claude in that window (/exit), then launch again",
     });
   }
   // 有记录就一定有读出来的会话 id。
@@ -1510,6 +1531,185 @@ function commandSelf(config, options) {
     ...(sessionName === intentSessionName(launchIntent.execution, context)
       ? {}
       : { note: "controller-outside-configured-session" }),
+  };
+}
+
+// ---- 清空之后重新接上（open-items Y22） ----------------------------------------------------------
+// 用户在已绑定的窗口里输入 /clear：同一个 claude 进程里旧会话结束、新会话开始，绑定还指着旧的标识。hook 记录里旧会话
+// 的 session-end 带 endReason "clear"，新会话的 session-start 带 startSource "clear"，两条都带宿主进程号；规则在
+// shared/cleared-session.mjs，与 status 的同一条。
+
+// 助手按事件名列记录文件；清空的接续要看旧会话结束之后的每一种记录。
+const HOOK_EVENT_NAMES = Object.freeze([
+  "session-start",
+  "user-prompt-submit",
+  "stop",
+  "session-end",
+  "notification",
+  "turn-complete",
+]);
+const CLEARED_QUERY_MAXIMUM = 16384;
+
+/** 绑定目录里每个窗口绑着的会话 id。 */
+function boundSessionIds() {
+  const directory = path.join(ROOT, ...BINDINGS.split("/"));
+  /** @type {Set<string>} */
+  const sessionIds = new Set();
+  for (const name of listJsonNames(directory)) {
+    const binding = readBoundedJson(path.join(directory, name), MAX_RECORD_BYTES);
+    const value = binding?.handle?.kind === HANDLE_KIND ? binding.handle.value : null;
+    if (typeof value === "string") sessionIds.add(value);
+  }
+  return sessionIds;
+}
+
+/**
+ * 会话 sessionId 最近的一条 session-end 记录与它的文件名（文件名的次序就是记录的先后）；没有为 null。
+ * @param {string} sessionId
+ */
+function latestSessionEnd(sessionId) {
+  /** @type {{ name: string, record: JsonRecord } | null} */
+  let latest = null;
+  for (const name of hookNames("session-end")) {
+    const record = readHookRecord(name);
+    if (record === null || record.sessionId !== sessionId) continue;
+    const basename = path.basename(name);
+    if (latest === null || basename > latest.name) latest = { name: basename, record };
+  }
+  return latest;
+}
+
+/**
+ * 会话 sessionId 最近一条 session-end 记录与它之后的全部记录；会话没有 session-end 记录时为空。
+ * @param {string} sessionId
+ */
+function recordsSinceLatestEnd(sessionId) {
+  const end = latestSessionEnd(sessionId);
+  if (end === null || !isClearedSessionFact(end.record)) return [];
+  const facts = [end.record];
+  for (const event of HOOK_EVENT_NAMES) {
+    for (const name of hookNames(event)) {
+      if (path.basename(name) <= end.name) continue;
+      const record = readHookRecord(name);
+      if (!isClearedSessionFact(record)) continue;
+      if (facts.length >= CLEARED_QUERY_MAXIMUM) refuse("hook-query-incomplete");
+      facts.push(record);
+    }
+  }
+  return facts;
+}
+
+/** 全部 session-start 记录里排序所需的字段齐全的那些。 */
+function sessionStartFacts() {
+  const facts = [];
+  for (const name of hookNames("session-start")) {
+    const record = readHookRecord(name);
+    if (!isClearedSessionFact(record)) continue;
+    if (facts.length >= CLEARED_QUERY_MAXIMUM) refuse("hook-query-incomplete");
+    facts.push(record);
+  }
+  return facts;
+}
+
+/**
+ * 绑定会话被清空之后接着它的会话，另带两者共同的宿主进程号；没有链接为 null。
+ * @param {string} sessionId
+ */
+function clearedSuccessorOf(sessionId) {
+  return clearedSessionSuccessor(recordsSinceLatestEnd(sessionId), sessionId, boundSessionIds());
+}
+
+// resume 的守卫：窗格里的 claude 进程就是清空了绑定会话的那个进程时，--resume <旧会话> 会撤销用户的清空、并把
+// 旧标识当作窗口的会话报出去。
+/**
+ * @param {string} sessionId
+ * @param {number | null} claudePid
+ */
+function assertNotCleared(sessionId, claudePid) {
+  if (claudePid === null) return;
+  const link = clearedSuccessorOf(sessionId);
+  if (link === null || link.hostProcessId !== claudePid) return;
+  refuse("session-cleared", {
+    hint: "this window's session was cleared (/clear) and its claude process runs a new session the binding does not name; resuming the old session would undo the clear: run rebind for this window, register its observation with replace and mark it",
+  });
+}
+
+// 窗格不在运行时没有可以接上的会话（清空之后的会话随进程一起没了）。
+const REBIND_NOT_RUNNING = Object.freeze([
+  "locator-missing",
+  "panes-unavailable",
+  "pane-missing",
+  "pane-dead",
+]);
+
+/**
+ * rebind：被清空的窗口重新接上。stdin 同 resume（inspect 的结果）；找到窗口还活着、带着标识的那个 pane，取它的 claude
+ * 进程号，按 shared/cleared-session.mjs 的规则从 hook 记录里挑出接着绑定会话的新会话，打印与 launch 同形的
+ * observation。之后 Controller 用 replace 登记、再 mark。Controller 自己的窗口同样适用：不看屏幕，不重启任何东西。
+ * @param {HelperConfig} config
+ * @param {Readonly<TmuxHelperOptions>} options
+ */
+function commandRebind(config, options) {
+  const context = tmuxContext(config);
+  const { windowId, launchIntent } = unwrapIntent(readStdinJson(), options);
+  const execution = launchIntent.execution;
+  assertExecution(execution);
+  const binding = readBoundedJson(
+    path.join(ROOT, ...BINDINGS.split("/"), `${windowId}.json`),
+    MAX_RECORD_BYTES,
+  );
+  const sessionId = binding?.handle?.kind === HANDLE_KIND ? binding.handle.value : null;
+  if (typeof sessionId !== "string" || !UUID_PATTERN.test(sessionId))
+    refuse("binding-missing", {
+      hint: "rebind needs a registered window; launch and register it instead",
+    });
+  const located = locateDeliveryPane(context, windowId, null);
+  if (!located.ok) {
+    refuse(
+      located.reason,
+      REBIND_NOT_RUNNING.includes(located.reason) && typeof located.extra.hint !== "string"
+        ? {
+            ...located.extra,
+            hint: "the window is not running, so no cleared session can be bound to it; bring it back as for any window whose pane is gone",
+          }
+        : located.extra,
+    );
+  }
+  const link = clearedSuccessorOf(sessionId);
+  if (link === null) {
+    refuse("session-not-cleared", {
+      hint: "no hook record shows that this window's session was cleared (/clear) and went on under a new session in the same claude process; there is nothing to bind again",
+    });
+  }
+  if (link.hostProcessId !== located.claudePid) {
+    refuse("clear-process-mismatch", {
+      hint: "the session was cleared in a claude process that no longer runs in this window's pane; the window was restarted since, so close it, launch it again, register it with replace and mark it",
+    });
+  }
+  const worktreeRequested = requestedWorktreeName(execution.arguments) !== null;
+  const worktree =
+    worktreeRequested && typeof link.start.cwd === "string"
+      ? observeWorktree(link.start.cwd)
+      : null;
+  const coordinates = located.locator.tmux;
+  return {
+    ok: true,
+    command: "rebind",
+    windowId,
+    observation: creationObservation(
+      link.sessionId,
+      launchIntent.intentDigest,
+      {
+        socketName: context.socketName,
+        sessionName: coordinates.sessionName,
+        windowId: coordinates.windowId,
+        paneId: coordinates.paneId,
+      },
+      worktree,
+      hostVersionOf(claudeBinary()),
+    ),
+    hook: { sessionStart: "observed" },
+    ...(worktreeRequested && worktree === null ? { worktreeObservation: "pending" } : {}),
   };
 }
 
@@ -1735,7 +1935,13 @@ function locateDeliveryPane(context, windowId, handleDigest) {
   }
   if (row.currentCommand !== "claude")
     return failure("wrong-process", { observed: row.currentCommand });
-  return Object.freeze({ ok: true, locator, row });
+  // pane 里 claude 进程的 pid 只留在助手内部：rebind 与 resume 用它认出清空之后的会话（open-items Y22）。
+  return Object.freeze({
+    ok: true,
+    locator,
+    row,
+    claudePid: listed.claudePids.get(row.paneId) ?? null,
+  });
 }
 
 // 粘贴并回车一次：tmux 缓冲区装文本、paste-buffer 进 pane、send-keys Enter。失败只报到哪一步。
@@ -2222,6 +2428,9 @@ function main() {
         break;
       case "self":
         result = commandSelf(config, options);
+        break;
+      case "rebind":
+        result = commandRebind(config, options);
         break;
       case "panes":
         result = commandPanes(config);

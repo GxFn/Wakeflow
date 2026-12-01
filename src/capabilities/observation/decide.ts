@@ -7,9 +7,11 @@ import {
 import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
 import {
   DEMAND_RECOVERY_FRONTIER,
+  NEXT_FRONTIER_TABLE,
   NO_NEXT,
   nextAt,
   type NextProjection,
+  type WakeflowFrontier,
 } from "../../kernel/next-projection.js";
 import {
   compareWakeflowArtifactVersions,
@@ -190,6 +192,15 @@ export interface NextActionInput {
     readonly conversed: boolean;
   }>[];
   /**
+   * 会话在原地被清空（`/clear`）、能凭助手的观察重新接上的绑定窗口（open-items Y22），按拓扑顺序；`claimHeld` 是
+   * 窗口此刻持有工作认领（`replace` 会以 `claim-held` 拒绝，路线因此不带工具）。service 已把它们从
+   * `staleWindows` 与 `permissionModeMismatchWindows` 里去掉。
+   */
+  readonly clearedWindows?: readonly Readonly<{
+    readonly windowId: string;
+    readonly claimHeld: boolean;
+  }>[];
+  /**
    * 会话的权限模式与启动要求不同的绑定窗口（open-items X4）。它们仍能工作，所以排在主流程之后：不抢
    * `next` 的前沿，只是让 Controller 在 status 里就看得见，而不是等下一次投递的结局才知道。
    */
@@ -229,6 +240,11 @@ const SUPPLEMENT_ATTACH = "supplement-attach" as const;
  */
 export const STALE_WINDOW_RELAUNCH = "stale-window-relaunch" as const;
 export const STALE_WINDOW_RESUME = "stale-window-resume" as const;
+/**
+ * 被清空的绑定窗口重新接上（open-items Y22）：助手取新会话的观察（tmux 的 `rebind`），登记工具 `replace`，再 `mark`。
+ * 窗口持有工作认领时路线不带工具：先把在途的投递了结。
+ */
+export const WINDOW_SESSION_CLEARED = "window-session-cleared" as const satisfies WakeflowFrontier;
 /** 窗口会话的权限模式与启动要求不同（open-items X4）；与投递结局里的同名阻塞是同一件事。 */
 const PERMISSION_MODE_MISMATCH = "permission-mode-mismatch" as const;
 /** 空闲工作区的下一步：用户在 Design 窗口起草需求（§13.188 I1）。 */
@@ -287,6 +303,20 @@ function staleWindowActions(staleWindows: NextActionInput["staleWindows"]): read
   ];
 }
 
+/** 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22）。 */
+function clearedWindowActions(
+  clearedWindows: NonNullable<NextActionInput["clearedWindows"]>,
+): readonly NextAction[] {
+  return [...clearedWindows]
+    .sort((left, right) => left.windowId.localeCompare(right.windowId))
+    .map((window) => ({
+      owner: "controller" as const,
+      tool: window.claimHeld ? null : NEXT_FRONTIER_TABLE[WINDOW_SESSION_CLEARED].tool,
+      reason: WINDOW_SESSION_CLEARED,
+      subject: window.windowId,
+    }));
+}
+
 /** 被打断的 Demand 事务各出一条恢复动作，按 demandId。 */
 function demandRecoveryActions(
   recoveries: readonly Readonly<DemandRecoveryAction>[],
@@ -302,7 +332,8 @@ function demandRecoveryActions(
 }
 
 /**
- * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume）> 维护 >
+ * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume）>
+ * 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递落进一个证明不了落地的窗口）> 维护 >
  * 被打断的 Demand 事务的恢复（按 demandId）> 活动 pod 的未登记窗口 > 活动 Demand 前沿（primary 先，再按
  * demandId）> 待认领需求包 > 权限模式不一致的窗口（排在最后，不抢前沿）；去重，上限 64。
  */
@@ -336,6 +367,7 @@ export function deriveNextActions(
     actions.push(maintenance);
   }
   actions.push(...staleWindowActions(input.staleWindows));
+  actions.push(...clearedWindowActions(input.clearedWindows ?? []));
   if (input.maintenance) actions.push(maintenance);
   const recoveries = demandRecoveryActions(input.recoveries ?? []);
   actions.push(...recoveries);

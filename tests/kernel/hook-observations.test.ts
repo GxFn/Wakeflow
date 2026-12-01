@@ -1076,3 +1076,61 @@ test("启动来源是后加的可选键（open-items B14）：原样往返、不
     );
   }
 });
+
+test("结束原因与宿主进程号是后加的可选键（open-items Y22）：原样往返、不参与标识，没带与旧记录读成 null，原因收下划线，不合文法的以 invalid-request 拒绝", async (t) => {
+  const { root, path: workspace } = await fixture(t);
+  const at = "2026-11-30T04:00:00.000Z" as UtcInstant;
+  const plain = createHostHookObservation(observation(workspace, at, { event: "session-end" }));
+  equal(plain.endReason, null);
+  equal(plain.hostProcessId, null);
+  const ended = await writeHostHookObservation(
+    root,
+    observation(workspace, at, {
+      event: "session-end",
+      endReason: "prompt_input_exit",
+      hostProcessId: 4242,
+    }),
+  );
+  equal(ended.record.endReason, "prompt_input_exit");
+  equal(ended.record.hostProcessId, 4242);
+  equal(ended.record.recordId, plain.recordId, "原因与进程号不参与记录标识");
+  const inventory = await readHostHookObservations(root, "claude-code");
+  equal(inventory.records[0]?.endReason, "prompt_input_exit");
+  equal(inventory.records[0]?.hostProcessId, 4242);
+  // 旧记录：没有这两个键，读成 null。
+  const file = path.join(workspace, ended.resourceRef);
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  equal(parsed.endReason, "prompt_input_exit");
+  equal(parsed.hostProcessId, 4242);
+  delete parsed.endReason;
+  delete parsed.hostProcessId;
+  writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`);
+  const old = await readHostHookObservations(root, "claude-code");
+  equal(old.skipped, 0);
+  equal(old.records[0]?.endReason, null);
+  equal(old.records[0]?.hostProcessId, null);
+  equal(
+    createHostHookObservation(
+      observation(workspace, at, { event: "session-end", endReason: "clear" }),
+    ).endReason,
+    "clear",
+  );
+  for (const endReason of ["two words", "", "_clear", "x".repeat(65)]) {
+    throws(
+      () =>
+        createHostHookObservation(observation(workspace, at, { event: "session-end", endReason })),
+      (error: unknown) => isWakeflowError(error) && error.reason === "hook-end-reason",
+      endReason,
+    );
+  }
+  for (const hostProcessId of [0, -1, 1.5, 2 ** 31, Number.NaN]) {
+    throws(
+      () =>
+        createHostHookObservation(
+          observation(workspace, at, { event: "session-start", hostProcessId }),
+        ),
+      (error: unknown) => isWakeflowError(error) && error.reason === "hook-host-process-id",
+      String(hostProcessId),
+    );
+  }
+});

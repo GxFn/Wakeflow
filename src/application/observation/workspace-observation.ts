@@ -92,6 +92,11 @@ import {
   observeArchivedDemands,
 } from "../../governance/observation/archived-demand-observation.js";
 import {
+  type ClearedSessionLinks,
+  createClearedSessionLinkBuilder,
+  NO_CLEARED_SESSION_LINKS,
+} from "./cleared-session-link.js";
+import {
   WAKEFLOW_OBSERVATION_POLICY,
   type WakeflowObservationPolicy,
 } from "./observation-policy.js";
@@ -200,9 +205,15 @@ export interface ObservedHostHooks {
   readonly writeFailures: number;
   readonly latestWriteFailureAt: string | null;
   /**
+   * 清空过的会话与它前后会话的链接（open-items Y22）：status 用 `successorOf` 认出被清空的绑定窗口；运行时身份
+   * 已经按 `runtimeSessionOf` 沿链继承进了 `latestBySession`。读不出时什么都连不上。
+   */
+  readonly clearedSessionLinks: Readonly<ClearedSessionLinks>;
+  /**
    * 每个会话最近一条记录，另带该会话最近一条 session-start 记录的观察器摘要：会话在哪份制品下
    * 启动是一个健全的"过期"证据（启动摘要旧于本进程的制品 ⇒ 会话一定没有重启过），而新的
-   * 启动记录仍不证明 MCP 已重载（ADR-0017 D3）。没有启动记录时为 null。
+   * 启动记录仍不证明 MCP 已重载（ADR-0017 D3）。没有启动记录时为 null。由清空开始、自己没有进程启动记录
+   * 的会话取同一个进程里清空前那个会话的启动记录（Y22）：重新接上的窗口仍按它所在进程的制品判过期。
    */
   readonly latestBySession: ReadonlyMap<
     string,
@@ -623,6 +634,7 @@ async function observeHostHooks(
     const startKeys = new Map<string, string>();
     const startDigests = new Map<string, Sha256Digest | null>();
     const startVersions = new Map<string, string | null>();
+    const links = createClearedSessionLinkBuilder(HOOK_RECORDS_MAXIMUM);
     const inventory = await scanHostHookObservations(
       root,
       hostId,
@@ -634,6 +646,7 @@ async function observeHostHooks(
         ) {
           fail("io-failure", "observation-session-limit", "$observations");
         }
+        links.add(record);
         const key = `${record.recordedAt}-${record.event}-${record.recordId}`;
         if (record.event === "user-prompt-submit") conversed.add(record.sessionId);
         if (record.event === "session-start") {
@@ -670,11 +683,16 @@ async function observeHostHooks(
       },
       signalOptions(signal),
     );
+    const clearedSessionLinks = links.build();
+    const loadsRuntime = (sessionId: string): boolean => startKeys.has(sessionId);
     for (const [sessionId, latest] of latestBySession) {
+      // 由清空开始的会话没有自己的进程启动记录：运行时是同一个进程里清空前那个会话的（Y22）。
+      const runtimeSession =
+        clearedSessionLinks.runtimeSessionOf(sessionId, loadsRuntime) ?? sessionId;
       latestBySession.set(sessionId, {
         ...latest,
-        sessionStartObserverManifestDigest: startDigests.get(sessionId) ?? null,
-        sessionStartArtifactVersion: startVersions.get(sessionId) ?? null,
+        sessionStartObserverManifestDigest: startDigests.get(runtimeSession) ?? null,
+        sessionStartArtifactVersion: startVersions.get(runtimeSession) ?? null,
         conversed: conversed.has(sessionId),
         sessionStartModel: models.get(sessionId) ?? null,
         permissionMode: modes.get(sessionId) ?? null,
@@ -702,6 +720,7 @@ async function observeHostHooks(
       stageResidue: inventory.stageResidue,
       writeFailures: writeFailures.count,
       latestWriteFailureAt: writeFailures.latestRecordedAt,
+      clearedSessionLinks,
       latestBySession,
     });
   } catch (error: unknown) {
@@ -718,6 +737,7 @@ async function observeHostHooks(
       stageResidue: 0,
       writeFailures: 0,
       latestWriteFailureAt: null,
+      clearedSessionLinks: NO_CLEARED_SESSION_LINKS,
       latestBySession: new Map(),
     });
   }

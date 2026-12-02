@@ -150,9 +150,13 @@ callback's `user-prompt-submit` record in the Controller session.
   (a new `launch` there puts it back too, or refuses when commits were made
   off the branch). Never run `claude rm` on any Wakeflow session - it
   deletes checkouts the app believes it owns.
-- **Replace** a session that is absent (archived or deleted): nothing is
-  destroyed by opening a new one, so do it yourself and say in one sentence
-  that the window's session was gone and has been opened again - pipe the
+- **Bring back** a session that is absent yourself, without asking - nothing
+  is destroyed either way - and say in one sentence what you did. An archived
+  one (`list_sessions` with `include_archived: true` still lists it) is
+  restored: `unarchive_session` with its desktop id; the binding stays, and a
+  delivery it refused is re-armed and sent again. When the host refuses that
+  call, ask the user to restore it from the archived list. A deleted one (not
+  listed at all) is **replaced**: pipe the
   window's inspect result into `launch` again,
   register the printed observation with `operation: "replace"` and the
   `expectedBindingId` / `expectedBindingDigest` the inspect returned, then set
@@ -162,8 +166,9 @@ callback's `user-prompt-submit` record in the Controller session.
   `closeResult.status` is `closed` when the archive tool reported success,
   `failed` when it refused, and `unknown` when you cannot tell.
 - **A cleared session** (`/clear` typed in it) is not recognised on this
-  transport yet: whether the sidebar session keeps its desktop id and what
-  `list_sessions` reports afterwards have not been observed, so status names
+  transport yet: the sidebar session keeps its desktop id while the
+  conversation inside it gets a new session id the binding does not name, and
+  status names
   no `window-session-cleared` here and the helper has no `rebind`. Such a
   window lands no delivery. When the user says they cleared one, or its
   deliveries stay silent after they did, replace it as an absent session with

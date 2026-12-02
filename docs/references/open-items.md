@@ -1266,7 +1266,8 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
 - **X37** [中 / 缺口，双传输对等（`CLAUDE.md` 的窗口传输规则），1.4.7 第 4 批登记] desktop 传输上被 `/clear` 清空的窗口还不能重新接上（Y22 的桌面一半）
   - 已做（tmux）：hook 记录的 `endReason` 与 `hostProcessId`，status 的 `window-session-cleared`，tmux 助手的 `rebind`。desktop 传输的行为事实 `clearedSessionRebind` 是 `unsupported`：status 不为桌面窗口给这条路线，桌面助手没有 `rebind`；`desktop-flow.md` 写明用户说清空过的窗口按缺席的会话替换（经授权归档、`launch`、`replace`），`desktop-transport.md` 把 `rebind` 列为还没补上的缺口。
   - 不知道的三件事：① 在桌面会话里输入 `/clear` 之后，侧栏里那个会话的桌面标识留不留；② 之后宿主的会话清单报哪个会话标识（旧的 CLI 会话、新的，还是只认桌面标识），存活观察与助手的 `assertLocatorNotLive` 会不会因此把窗口判成不在、让 `launch` 再开一个；③ 桌面 app 接管的进程里，hook 进程的父进程号是不是那个会话的进程，清空前后是否不变（tmux 上 2026-11-30 已观察到是同一个 claude 进程）。
-  - 状态：未开始。要使用者在一次性桌面测试工作区里对一个已绑定的窗口输入一次 `/clear`，执行者读 hook 记录与会话清单。三件事都成立时：桌面助手加 `rebind`（观察里的桌面会话标识取自定位器，句柄取自同一条规则挑出的新会话，规则片段 `assets/shared/cleared-session.mjs` 可直接复用），桌面传输的事实改为 `helper-observation`，两份桌面参考去掉缺口那一句。服务端已经接受与桌面标识不同的句柄（`replace` 不需要改）。恢复对等的批次：这三件事观察到之后的下一个 1.4.x。同一批里一并回答：桌面窗口在持有工作认领时被清空，Controller 怎样把旧会话换回来（tmux 上是 `resume --in-place --undo-clear`，见 Y22 的现场记录；桌面助手没有原地恢复）。
+  - 观察到了（2026-12-01，1.4.9 的 desktop 现场一轮，使用者在一次性测试工作区里对一个已绑定的产品窗口输入了一次 `/clear`）：① 侧栏里的会话保留它的桌面标识，标题、目录、模型都不变；② 宿主的会话清单只认桌面标识，窗口仍然在场，不会被判成不在；里面的会话标识换了一个——hook 先记一条 `session-end`（`endReason: clear`，旧标识），紧接着一条 `session-start`（`startSource: clear`，新标识）；③ 两条记录带同一个宿主进程号。也就是说 tmux 上认接替会话的那条规则在 desktop 上原样成立。同一轮还看到：新开一个窗口时，后台启动与应用接管是两个不同的宿主进程（各有一条 `session-start`，来源分别是 `startup` 与 `resume`），会话标识不变；桌面标识就是 `local_` 加上窗口第一次启动时的会话标识。此刻 status 对这个被清空的窗口什么也不提，它最近一条观察是 `session-end`。
+  - 状态：未开始，三件事都已成立（见上一条），归 1.4.10 的窗口设计。做法：桌面助手加 `rebind`（观察里的桌面会话标识取自定位器，句柄取自同一条规则挑出的新会话，规则片段 `assets/shared/cleared-session.mjs` 可直接复用），桌面传输的事实改为 `helper-observation`，两份桌面参考去掉缺口那一句。服务端已经接受与桌面标识不同的句柄（`replace` 不需要改）。恢复对等的批次：这三件事观察到之后的下一个 1.4.x。同一批里一并回答：桌面窗口在持有工作认领时被清空，Controller 怎样把旧会话换回来（tmux 上是 `resume --in-place --undo-clear`，见 Y22 的现场记录；桌面助手没有原地恢复）。
 
 ## Y. Claude 宿主 tmux 传输（2026-10-30 汇总）
 

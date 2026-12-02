@@ -232,11 +232,13 @@ const WINDOW_RESUME =
   "app ends an idle session's process and its next message starts it on the current artifact, " +
   "so restart none and send none a message for it; a session is " +
   "resumed by sending it a message, so nothing is relocated. A session that is gone (`absent` " +
-  "in the desktop-sessions observation: archived or deleted) is replaced, not resumed: " +
-  "opening a new one destroys nothing, so do it yourself and tell the user in one sentence - " +
+  "in the desktop-sessions observation: archived or deleted) is brought back by you, without " +
+  "asking, and the user is told in one sentence: an archived one is restored with " +
+  "`unarchive_session` and keeps its binding; a deleted one is replaced - " +
   "pipe its inspect result into `launch` again, register the printed " +
   "observation with `replace` and set its permission mode and title; relocate does not apply " +
-  "on this transport.";
+  "on this transport. After an update read a reference again before you act on it: what this " +
+  "conversation read earlier is the older text.";
 
 /** 重发守卫（§13.127）：tmux 助手发送前查接收窗口的落地记录；桌面的发送是 Controller 自己的工具调用，第二次发送前先用助手的 `landing` 查。 */
 const RESEND_GUARD =

@@ -1026,8 +1026,14 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "Do not set it back and do not report it on its own",
       "If the window then stops at a permission prompt, the host says so (`attention: needed`) and item 4 applies",
       "once, after a registration; a title the user changed later is theirs",
-      // 使用者 2026-12-01 的裁决：会话已经不在了，重开并换绑不必再问（没有毁掉任何东西）；归档一个还在的会话照旧先问。
-      "**Replace** a session that is absent (archived or deleted): nothing is destroyed by opening a new one, so do it yourself",
+      // 使用者 2026-12-01 的裁决：会话已经不在了，把它带回来不必再问（没有毁掉任何东西）；归档一个还在的会话照旧先问。
+      // desktop 现场一轮（同日）：归档的会话能原样恢复、绑定不动，删除的才重开并换绑——两种写在一句里时，Controller
+      // 面对一个能恢复的会话停下来让使用者二选一。
+      "**Bring back** a session that is absent yourself, without asking - nothing is destroyed either way - and say in one sentence what you did",
+      "An archived one (`list_sessions` with `include_archived: true` still lists it) is restored: `unarchive_session` with its desktop id; the binding stays",
+      "A deleted one (not listed at all) is **replaced**",
+      // 同一轮的观察（X37）：清空之后侧栏里的会话保留它的桌面标识，里面的会话标识换了。
+      "the sidebar session keeps its desktop id while the conversation inside it gets a new session id the binding does not name",
       "Opening a folder in the desktop app does not always write the record, so the root can lack it too",
       "collect the refusals, ask the user once about each distinct `trustRoot`, and with their agreement record the trust with `trust` (below)",
       "never open one with `claude --desktop` yourself and never pass `--user-agreed` without their word",

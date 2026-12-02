@@ -155,7 +155,9 @@ recover the recoverable residue's operation, or preview reconcile when none is; 
 another maintenance is running, wait and read status again, never recover it;
 `absent` or `bootstrap-prefix` - the protocol root is not built yet, preview a
 reconcile; `conflict` or `unknown` - stop and report it to the user. An
-unavailable gate is unchecked, not passing.
+unavailable gate is unchecked, not passing. A window's model or permission
+mode differing from its configured one is the user's choice in that session:
+never set it back, and do not mention it unless they ask.
 
 When `next` or `nextActions` names `demand-recovery`, or a refusal is
 `recovery-required` with `details.tool`, call that tool with `mode: recover` and

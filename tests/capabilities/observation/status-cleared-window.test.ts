@@ -216,7 +216,7 @@ async function statusOf(
     windows: status.windows.map((window) => ({
       windowId: window.windowId,
       runtime: (window.runtime as { status: string }).status,
-      permissionMode: window.session?.permissionMode.status ?? null,
+      permissionMode: window.session?.permissionMode ?? null,
     })),
   };
 }
@@ -233,13 +233,20 @@ test("清空的 Controller 窗口：路线带登记工具并替代过期路线�
   const { binding, intentDigest } = await registerStaleWindow(current, windowId, current.root);
 
   const before = await statusOf(current);
-  // 会话在另一种权限模式里：事实照报（mismatch），但这是使用者有意改的，status 不为它出动作（使用者 2026-12-01）。
+  // 会话在另一种权限模式里：两个值并排照报、不加结论，这是使用者有意改的，status 不为它出动作（使用者 2026-12-01）。
   deepEqual(
     about(before.actions, windowId).map((row) => row[2]),
     ["stale-window-resume"],
   );
   equal(before.windows.find((window) => window.windowId === windowId)?.runtime, "stale");
-  equal(before.windows.find((window) => window.windowId === windowId)?.permissionMode, "mismatch");
+  deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        before.windows.find((window) => window.windowId === windowId)?.permissionMode ?? null,
+      ),
+    ),
+    { configured: "auto", observed: "default" },
+  );
 
   await clearWindow(current, current.root);
   const cleared = await statusOf(current);

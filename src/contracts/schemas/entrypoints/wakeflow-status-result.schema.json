@@ -1137,7 +1137,7 @@
           ]
         },
         "session": {
-          "description": "What the host reported about the bound session in its hook records, beside what this window is configured to launch with; null without a binding. model.observed is the model id on the session's latest session-start record that carried one, and model.configured may be an alias, so the two are shown and not compared. permissionMode.status is mismatch when the session's latest reported mode differs from the launch mode (the window works but stops for permission prompts and holds cross-session messages), unknown when the host reported none or sets no launch mode.",
+          "description": "What the host reported about the bound session in its hook records, beside what this window is configured to launch with; null without a binding. model.observed is the model id on the session's latest session-start record that carried one, and model.configured may be an alias. permissionMode.observed is the mode on the session's latest hook record that carried one. Both pairs are shown side by side and not compared: after launch the model and the mode are the user's to change in that session.",
           "oneOf": [
             {
               "type": "null"
@@ -1181,7 +1181,7 @@
                 "permissionMode": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["configured", "observed", "status"],
+                  "required": ["configured", "observed"],
                   "properties": {
                     "configured": {
                       "oneOf": [
@@ -1206,9 +1206,6 @@
                           "maxLength": 64
                         }
                       ]
-                    },
-                    "status": {
-                      "enum": ["match", "mismatch", "unknown"]
                     }
                   }
                 }

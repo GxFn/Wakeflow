@@ -586,7 +586,7 @@ test("status 的摘要档（open-items K5）：detail summary 只列需要处理
         attention: { status: string } | null;
         runtime: { status: string };
         launchIntent: { status: string } | null;
-        session: { permissionMode: { status: string } } | null;
+        session: { permissionMode: { configured: string | null; observed: string | null } } | null;
       }[];
     };
   const full = await read();
@@ -601,8 +601,7 @@ test("status 的摘要档（open-items K5）：detail summary 只列需要处理
     window.claim.status === "held" ||
     window.attention?.status === "needed" ||
     window.runtime.status === "stale" ||
-    window.launchIntent?.status === "drifted" ||
-    window.session?.permissionMode.status === "mismatch";
+    window.launchIntent?.status === "drifted";
   deepEqual(summary.windows, full.windows.filter(needsHandling));
   equal(summary.windowsQuiet, full.windows.length - summary.windows.length);
   // 夹具里两类窗口都有：安静的被数进去，要处理的照原样列出。
@@ -821,7 +820,7 @@ test("status 的窗口 launchIntent 按窗口自己的启动事实比较（open-
     // 会话事实：配置的模型与宿主在 session-start 记录里报告的模型并排给出，不作比较；Codex 没有启动模式要求。
     deepEqual(plain(ownModel.session), {
       model: { configured: "gpt-next", observed: null },
-      permissionMode: { configured: null, observed: null, status: "unknown" },
+      permissionMode: { configured: null, observed: null },
     });
     const rooted = await RootedDirectory.open(workspace.root);
     try {

@@ -22,6 +22,7 @@ const WINDOWS = "skills/wakeflow-controller/references/windows-and-pods.md";
 const REVIEW = "skills/wakeflow-controller/references/review-and-completion.md";
 const REFUSALS = "skills/wakeflow-controller/references/refusals.md";
 const STATUS_COMMAND = "commands/status.md";
+const CONTROLLER_SKILL = "skills/wakeflow-controller/SKILL.md";
 
 function flat(text: string): string {
   return text.replace(/\s+/gu, " ");
@@ -98,6 +99,15 @@ test("汇报状态：搁置的需求包带触发条件点名；窗口的模型�
       ),
     );
     ok(!rendered.includes("`session.permissionMode.status` is `mismatch`"));
+  }
+  // 状态命令之外的流程也读得到：这一句在 Controller 技能的正文里（1.4.9 的 tmux 现场一轮：走 quick 流程的 Controller
+  // 没有读状态命令，主动提了一句某个窗口的权限模式与配置不同）。
+  for (const rendered of bothHosts(CONTROLLER_SKILL)) {
+    ok(
+      rendered.includes(
+        "A window's model or permission mode differing from its configured one is the user's choice in that session: never set it back, and do not mention it unless they ask.",
+      ),
+    );
   }
 });
 

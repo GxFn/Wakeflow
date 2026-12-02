@@ -67,7 +67,10 @@ const RETIRED_VOCABULARY: readonly string[] = Object.freeze([
 // 1.4 第 4 段（gate-log §13.266，用户 2026-11-18：预算可以酌情放宽，不为压行数损害语义）：200 → 210。
 // Controller 技能点名快速 Demand 的两行放不进 200 行。
 const MAXIMUM_SKILL_LINES = 210;
-const MAXIMUM_SKILL_BYTES = 12 * 1024;
+// 1.4.9（2026-12-01，同一条裁决：按一步放宽）：12 KiB → 12.5 KiB。Controller 技能原来是 12,269 字节；现场一轮里
+// Controller 主动提了一句某个窗口的权限模式与配置不同，"那是使用者的选择、不改回去、不主动提"这一句只有写在
+// 每个流程都读的技能正文里才管用，放不进剩下的 19 字节。
+const MAXIMUM_SKILL_BYTES = 12 * 1024 + 512;
 const MAXIMUM_DESCRIPTION_CHARACTERS = 1024;
 // 1.4.8 第 4 批（2026-11-30，同一条裁决：按一步放宽，不为压行数损害语义）：400 → 450。评审参考在第 4 批
 // 前一半之后是 399 行；后一半加了收尾汇报怎样列出"需要你看的"、那一句收尾的询问、读仓库的 REVIEW.md 与

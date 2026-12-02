@@ -516,7 +516,7 @@ test("落地记录报告的模式与选出 profile 要求的不同：处置仍 a
     );
     deepEqual(replayed.next.blockers, [], "the replay carries no mode blocker either");
 
-    // status 照实报这个事实：窗口的会话事实给出两个模式与 mismatch；nextActions 不为它出动作。
+    // status 照实报这个事实：窗口的会话事实并排给出两个模式，不加比较的结论；nextActions 不为它出动作。
     const status = await STATUS_TOOL.run(
       CLAUDE_STATUS_HOST,
       { root: fixture.workspacePath },
@@ -526,7 +526,6 @@ test("落地记录报告的模式与选出 profile 要求的不同：处置仍 a
     deepEqual(JSON.parse(JSON.stringify(window?.session?.permissionMode ?? null)), {
       configured: "auto",
       observed: "default",
-      status: "mismatch",
     });
     deepEqual(
       status.nextActions.filter(

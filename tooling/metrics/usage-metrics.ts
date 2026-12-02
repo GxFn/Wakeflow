@@ -1,6 +1,8 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { measureArchivedDemand, measureArchivedDemandOutcome } from "./demand-metrics.js";
+import { type ArchiveOutcome, readLedgerOutcomes } from "./archive-outcome.js";
+import { unreadableReason } from "./archive-reading.js";
+import { loadArchiveRuntime } from "./archive-runtime.js";
 
 /**
  * Wakeflow Tooling / Usage metrics：公共工具调用的本机用量记录的唯一读者（ADR-0034）。
@@ -15,7 +17,9 @@ import { measureArchivedDemand, measureArchivedDemandOutcome } from "./demand-me
  * 行算作读不出的行。文件可以被同一用户改写，所以读的一方不信它的内容。
  *
  * 本工具不引用 `src`：记录的格式、路径与下面的操作表是照着写入方抄的，由
- * `tests/tooling/metrics/usage-metrics.test.ts` 与写入方的清点测试钉住两边一致。
+ * `tests/tooling/metrics/usage-metrics.test.ts` 与写入方的清点测试钉住两边一致。归档（第 1、3、4、14 行与
+ * `--scoreboard`）1.4.11 起经一份制品的运行时严格读出（`archive-outcome.ts`，登记 D17），与
+ * `wf metrics demands` 同一个读法、同一套口径。
  */
 
 /**
@@ -164,6 +168,15 @@ export interface UsageRequest {
   readonly timeline: number | "latest" | null;
   /** 要给出四个数的 Demand，取法同 `timeline`；不要为 null。 */
   readonly scoreboard: number | "latest" | null;
+  /** 读归档用的制品（与 `wf metrics demands` 的 `--candidate` 相同）。 */
+  readonly artifact: string;
+}
+
+/** 读进来的归档结局：严格读不出的归档带原因（Demand 到原因）；账本打不开时给出原因。 */
+export interface UsageArchives {
+  readonly byDemand: ReadonlyMap<string, ArchiveOutcome>;
+  readonly unreadable: ReadonlyMap<string, string>;
+  readonly problem: string | null;
 }
 
 export interface UsageDistribution {
@@ -218,8 +231,13 @@ export interface UsageParkedQuestions {
  * 没带这个成员时，数到的只是下限，`…NotRecorded` 给出那些行有几条。
  */
 export interface UsageQuality {
-  /** 时间窗里终态是完成的归档数（同第 1 行）。 */
+  /** 时间窗里终态是完成、严格读得出的归档数（同第 1 行）。 */
   readonly completedDemands: number;
+  /**
+   * 不在 `completedDemands` 里的归档：账本里严格读不出的归档数（它们的终态与时刻都不知道，不说它们在不在时间窗
+   * 里）；账本打不开时为 null。
+   */
+  readonly archivesNotRead: number | null;
   /** 新写下的成功应用的续接（`continue_demand mode=apply,action=continue`）。 */
   readonly continuations: Readonly<{
     applied: number;
@@ -243,7 +261,13 @@ export interface UsageRequirementRun {
 export interface UsageDemandRow {
   /** 按第一次出现的次序编的号；不是任何标识。 */
   readonly number: number;
-  readonly state: "archived completed" | "archived cancelled" | "open" | "unknown";
+  /** `archive unreadable`：账本里有这个 Demand 的归档，严格的读法读不出（原因见 `--scoreboard`）。 */
+  readonly state:
+    | "archived completed"
+    | "archived cancelled"
+    | "archive unreadable"
+    | "open"
+    | "unknown";
   readonly quick: boolean;
   readonly calls: number;
   readonly controllerCalls: number;
@@ -271,10 +295,16 @@ export interface UsageScoreboard {
   readonly state: UsageDemandRow["state"];
   readonly stops: Readonly<UsageStops>;
   readonly questionsParkedForUser: Readonly<UsageParkedQuestions>;
-  /** 后三个数来自这个 Demand 的归档；还没有归档（开着，或 Ledger 里没有）为 null。 */
+  /**
+   * 归档读不出时的原因：这个 Demand 的归档被严格的读法拒绝（与 `wf metrics demands` 印的同一个原因），或账本
+   * 打不开；否则为 null。
+   */
+  readonly archiveProblem: string | null;
+  /** 后三个数来自这个 Demand 的归档；还没有归档（开着，或 Ledger 里没有）或读不出为 null。 */
   readonly archive: Readonly<{
+    /** 接受的那份结果就是第一份结果的目标数，与有结果的目标数（"一次通过"，登记 D17）。 */
     firstPassAccepted: number;
-    decidedTargets: number;
+    targetsWithResult: number;
     reviewSecondsMedian: number | null;
     leadSeconds: number | null;
   }> | null;
@@ -319,6 +349,9 @@ export interface UsageReport {
     monthFiles: number;
     fullMonthFiles: number;
     archives: number;
+    /** 严格读不出的归档数；账本打不开时 `ledgerProblem` 是原因。 */
+    archivesUnreadable: number;
+    ledgerProblem: string | null;
     incidents: number;
     hosts: Readonly<Record<string, number>>;
     versions: Readonly<Record<string, number>>;
@@ -343,8 +376,12 @@ export interface UsageReport {
     decisions: number;
     sentBack: number;
     byDecision: Readonly<Record<string, number>>;
-    decidedTargets: number;
+    /** 有结果的目标数，与其中接受的那份结果就是第一份结果的（"一次通过"）。 */
+    targetsWithResult: number;
     firstPassAccepted: number;
+    /** 旧的数，照它的意思印出：有过决定的目标数，与其中第一个决定就是 accept 的。 */
+    decidedTargets: number;
+    firstDecisionAccept: number;
   }>;
   readonly time: Readonly<{
     leadSeconds: UsageDistribution;
@@ -573,18 +610,6 @@ function isReadOnly(call: UsageCall): boolean {
   );
 }
 
-interface ArchiveFacts {
-  readonly terminal: "completed" | "cancelled" | null;
-  readonly terminalAt: number | null;
-  readonly leadSeconds: number | null;
-  readonly targets: Readonly<{ implementation: number; test: number }>;
-  readonly decisions: Readonly<Record<string, number>>;
-  readonly decidedTargets: number;
-  readonly firstPassAccepted: number;
-  readonly targetWorkSeconds: readonly number[];
-  readonly reviewSeconds: readonly number[];
-}
-
 /** 配置里的 Ledger 根（相对工作区根）；配置读不出时为 null。 */
 function ledgerRootOf(workspace: string): string | null {
   try {
@@ -599,37 +624,26 @@ function ledgerRootOf(workspace: string): string | null {
   }
 }
 
-/** Ledger 里每个 Demand 最新的那个归档修订；读不出的归档跳过。 */
-function readArchives(workspace: string): ReadonlyMap<string, ArchiveFacts> {
-  const facts = new Map<string, ArchiveFacts>();
+const NO_ARCHIVES: UsageArchives = Object.freeze({
+  byDemand: new Map(),
+  unreadable: new Map(),
+  problem: null,
+});
+
+/**
+ * Ledger 里每个 Demand 最新的那个归档修订，经 `artifact` 的运行时严格读出。没有 Ledger（配置读不出、目录不在）
+ * 时不加载运行时，是空的；账本打不开时给出原因，报告照常给出。
+ */
+async function readArchives(workspace: string, artifact: string): Promise<UsageArchives> {
   const ledger = ledgerRootOf(workspace);
-  if (ledger === null) return facts;
-  const archives = path.join(ledger, "archives");
-  for (const demand of directoryNames(archives).filter((name) => DEMAND_PATTERN.test(name))) {
-    const revision = directoryNames(path.join(archives, demand))
-      .filter((name) => /^\d{10}$/u.test(name))
-      .at(-1);
-    if (revision === undefined) continue;
-    try {
-      const directory = path.join(archives, demand, revision);
-      const outcome = measureArchivedDemandOutcome(directory);
-      const measures = measureArchivedDemand(directory);
-      facts.set(demand, {
-        terminal: outcome.terminal,
-        terminalAt: outcome.terminalAt === null ? null : Date.parse(outcome.terminalAt),
-        leadSeconds: outcome.leadSeconds,
-        targets: outcome.targets,
-        decisions: measures.decisions,
-        decidedTargets: outcome.decidedTargets,
-        firstPassAccepted: outcome.firstPassAccepted,
-        targetWorkSeconds: measures.targetWorkSeconds.values,
-        reviewSeconds: measures.reviewSeconds.values,
-      });
-    } catch {
-      // 一个读不出的归档不让整份报告失败。
-    }
+  if (ledger === null || !existsSync(path.join(ledger, "archives"))) return NO_ARCHIVES;
+  const runtime = await loadArchiveRuntime(artifact);
+  try {
+    const outcomes = await readLedgerOutcomes(runtime, ledger);
+    return { byDemand: outcomes.byDemand, unreadable: outcomes.unreadable, problem: null };
+  } catch (error: unknown) {
+    return { byDemand: new Map(), unreadable: new Map(), problem: unreadableReason(error) };
   }
-  return facts;
 }
 
 interface TimeWindow {
@@ -753,7 +767,11 @@ function isContinued(call: UsageCall): boolean {
  * 质量护栏。续接与发布的应用在 1.4.8 起的写入方那里一定带种类与类型（请求 Schema 要求它们），所以这样的一行
  * 没带就是写于这之前；`mode=recover` 的请求只带操作 id，经恢复才完成的应用不在这里（第 9 行数得到它们）。
  */
-function qualityOf(calls: readonly UsageCall[], completedDemands: number): UsageQuality {
+function qualityOf(
+  calls: readonly UsageCall[],
+  completedDemands: number,
+  ledgerArchives: UsageArchives,
+): UsageQuality {
   const recorded = calls.some(writtenSince148);
   const continuations = calls.filter(isContinued);
   const publications = calls.filter(isPublished);
@@ -763,6 +781,7 @@ function qualityOf(calls: readonly UsageCall[], completedDemands: number): Usage
   const bug = recorded ? types.filter((type) => type === "bug").length : null;
   return {
     completedDemands,
+    archivesNotRead: ledgerArchives.problem === null ? ledgerArchives.unreadable.size : null,
     continuations: {
       applied: continuations.length,
       verifiedBug,
@@ -918,11 +937,12 @@ function gapsByKind(
 
 function stateOf(
   demand: string,
-  archives: ReadonlyMap<string, ArchiveFacts>,
+  ledgerArchives: UsageArchives,
   open: ReadonlySet<string>,
 ): UsageDemandRow["state"] {
-  const terminal = archives.get(demand)?.terminal ?? null;
+  const terminal = ledgerArchives.byDemand.get(demand)?.terminal ?? null;
   if (terminal !== null) return `archived ${terminal}`;
+  if (ledgerArchives.unreadable.has(demand)) return "archive unreadable";
   return open.has(demand) ? "open" : "unknown";
 }
 
@@ -936,7 +956,7 @@ function demandRow(
   number: number,
   demand: string,
   calls: readonly UsageCall[],
-  archives: ReadonlyMap<string, ArchiveFacts>,
+  ledgerArchives: UsageArchives,
   open: ReadonlySet<string>,
 ): UsageDemandRow {
   const elapsedSeconds = elapsedSecondsOf(calls);
@@ -944,7 +964,7 @@ function demandRow(
   const gaps = gapsOf(calls, stops);
   return {
     number,
-    state: stateOf(demand, archives, open),
+    state: stateOf(demand, ledgerArchives, open),
     quick: calls.some((call) => call.tool === "quick_demand"),
     calls: calls.length,
     controllerCalls: calls.filter((call) => call.role === "controller").length,
@@ -1021,22 +1041,33 @@ function requirementRuns(calls: readonly UsageCall[]): readonly UsageRequirement
   return runs;
 }
 
+/** 这个 Demand 的归档为什么读不出：严格的读法拒绝了它，或账本打不开；读得出或本来没有为 null。 */
+function archiveProblemOf(demand: string, ledgerArchives: UsageArchives): string | null {
+  if (ledgerArchives.byDemand.has(demand)) return null;
+  const refused = ledgerArchives.unreadable.get(demand);
+  if (refused !== undefined) return refused;
+  return ledgerArchives.problem === null ? null : `ledger not readable: ${ledgerArchives.problem}`;
+}
+
 function scoreboardOf(
   row: UsageDemandRow,
-  archive: ArchiveFacts | undefined,
+  demand: string,
+  ledgerArchives: UsageArchives,
   quality: UsageQuality,
 ): UsageScoreboard {
+  const archive = ledgerArchives.byDemand.get(demand);
   return {
     demand: row.number,
     state: row.state,
     stops: row.stops,
     questionsParkedForUser: row.questionsParkedForUser,
+    archiveProblem: row.state === "open" ? null : archiveProblemOf(demand, ledgerArchives),
     archive:
       archive === undefined || archive.terminal === null
         ? null
         : {
-            firstPassAccepted: archive.firstPassAccepted,
-            decidedTargets: archive.decidedTargets,
+            firstPassAccepted: archive.firstResult.acceptedOnFirstResult,
+            targetsWithResult: archive.firstResult.targetsWithResult,
             reviewSecondsMedian: median(archive.reviewSeconds),
             leadSeconds: archive.leadSeconds,
           },
@@ -1215,14 +1246,14 @@ function durationSummary(calls: readonly UsageCall[]): UsageReport["duration"] {
   };
 }
 
-function archiveSummary(archives: readonly ArchiveFacts[]) {
+function archiveSummary(archives: readonly ArchiveOutcome[]) {
   const decisions: Record<string, number> = {};
   for (const archive of archives) {
     for (const [decision, count] of Object.entries(archive.decisions)) {
       decisions[decision] = (decisions[decision] ?? 0) + count;
     }
   }
-  const sum = (pick: (archive: ArchiveFacts) => number) =>
+  const sum = (pick: (archive: ArchiveOutcome) => number) =>
     archives.reduce((total, archive) => total + pick(archive), 0);
   const completed = archives.filter((archive) => archive.terminal === "completed");
   return {
@@ -1237,8 +1268,10 @@ function archiveSummary(archives: readonly ArchiveFacts[]) {
       decisions: Object.values(decisions).reduce((total, count) => total + count, 0),
       sentBack: (decisions.rework ?? 0) + (decisions["request-another-attempt"] ?? 0),
       byDecision: decisions,
-      decidedTargets: sum((archive) => archive.decidedTargets),
-      firstPassAccepted: sum((archive) => archive.firstPassAccepted),
+      targetsWithResult: sum((archive) => archive.firstResult.targetsWithResult),
+      firstPassAccepted: sum((archive) => archive.firstResult.acceptedOnFirstResult),
+      decidedTargets: sum((archive) => archive.firstResult.decidedTargets),
+      firstDecisionAccept: sum((archive) => archive.firstResult.firstDecisionAccept),
     },
     time: {
       leadSeconds: distribution(
@@ -1284,14 +1317,22 @@ function chooseDemand(
   };
 }
 
-/** 读一个工作区的用量记录与归档，给出报告。只读。 */
-export function measureUsage(request: UsageRequest): UsageReport {
+/** 读一个工作区的用量记录与归档（经 `request.artifact` 的运行时），给出报告。只读。 */
+export async function measureUsage(request: UsageRequest): Promise<UsageReport> {
+  return measureUsageWith(request, await readArchives(request.workspace, request.artifact));
+}
+
+/** 同 `measureUsage`，归档的结局由调用方给出（测试从内存里的事件算出，用同一个 `archiveOutcomeOf`）。 */
+export function measureUsageWith(
+  request: Omit<UsageRequest, "artifact">,
+  ledgerArchives: UsageArchives,
+): UsageReport {
   const window: TimeWindow = {
     since: parseInstant(request.since),
     until: parseInstant(request.until),
   };
   const files = readUsageFiles(request.workspace);
-  const archives = readArchives(request.workspace);
+  const archives = ledgerArchives.byDemand;
   const open = openDemands(request.workspace);
   const numbers = new Map(
     [...groupByDemand(files.calls).keys()].map((id, index) => [id, index + 1]),
@@ -1299,7 +1340,9 @@ export function measureUsage(request: UsageRequest): UsageReport {
   const calls = files.calls.filter((call) => inWindow(call.at, window));
   const groups = groupByDemand(calls);
   const rows = [...groups.entries()]
-    .map(([demand, group]) => demandRow(numbers.get(demand) ?? 0, demand, group, archives, open))
+    .map(([demand, group]) =>
+      demandRow(numbers.get(demand) ?? 0, demand, group, ledgerArchives, open),
+    )
     .sort((left, right) => left.number - right.number);
   const attributed = calls.filter((call) => call.demand !== null);
   const unattributed = calls.filter((call) => call.demand === null);
@@ -1319,7 +1362,7 @@ export function measureUsage(request: UsageRequest): UsageReport {
     ...new Set([chosenTimeline.problem, chosenScoreboard.problem].filter((text) => text !== null)),
   ];
   const runs = requirementRuns(calls);
-  const quality = qualityOf(calls, archived.completed);
+  const quality = qualityOf(calls, archived.completed, ledgerArchives);
   return {
     kind: "WakeflowUsageReport",
     schemaVersion: 1,
@@ -1338,6 +1381,8 @@ export function measureUsage(request: UsageRequest): UsageReport {
       monthFiles: files.monthFiles,
       fullMonthFiles: files.fullMonthFiles,
       archives: archived.archived,
+      archivesUnreadable: ledgerArchives.unreadable.size,
+      ledgerProblem: ledgerArchives.problem,
       incidents: countIncidents(request.workspace, window),
       hosts: countBy(calls, (call) => call.host),
       versions: countBy(calls, (call) => call.version ?? "unknown"),
@@ -1398,7 +1443,7 @@ export function measureUsage(request: UsageRequest): UsageReport {
     scoreboard:
       chosenScoreboard.row === null || scoreboardDemand === undefined
         ? null
-        : scoreboardOf(chosenScoreboard.row, archives.get(scoreboardDemand), quality),
+        : scoreboardOf(chosenScoreboard.row, scoreboardDemand, ledgerArchives, quality),
     problem: problems.length === 0 ? null : problems.join(" "),
   };
 }

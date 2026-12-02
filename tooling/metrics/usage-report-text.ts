@@ -136,8 +136,22 @@ function parkedQuestionsText(questions: UsageParkedQuestions): string {
  * 质量护栏的那一对数：`1 (reopened 1, bug requirements 0) over 2 completed Demands`；有写于 1.4.8 之前、没带种类
  * 或类型的应用时前面加 `at least`；时间窗里没有一行出自 1.4.8 起的写入方时是 `not recorded before 1.4.8`。
  */
+/**
+ * 完成的 Demand 数：读不出的归档不算在里面，也不当作零——照实说有几份没读（它们是不是完成、在不在时间窗里都不
+ * 知道）；账本打不开时不说完成了几个。
+ */
+function completedText(quality: UsageQuality, scope: string): string {
+  if (quality.archivesNotRead === null) {
+    return "completed Demands unknown: the Ledger could not be read";
+  }
+  const completed = `${plural(quality.completedDemands, "completed Demand")} read strictly${scope}`;
+  return quality.archivesNotRead === 0
+    ? `${plural(quality.completedDemands, "completed Demand")}${scope}`
+    : `${completed}, ${plural(quality.archivesNotRead, "archive")} not read (not counted)`;
+}
+
 function defectsText(quality: UsageQuality, scope = ""): string {
-  const completed = `${plural(quality.completedDemands, "completed Demand")}${scope}`;
+  const completed = completedText(quality, scope);
   const { continuations, publications, defectsAfterAcceptance } = quality;
   if (defectsAfterAcceptance === null) return `${NOT_RECORDED_BEFORE_1_4_8} (${completed})`;
   const partial = continuations.kindNotRecorded + publications.typeNotRecorded > 0;
@@ -205,6 +219,14 @@ function headerLines(report: UsageReport): string[] {
       "unreadable line",
     )}), ${plural(sources.archives, "archive")}, ${plural(sources.incidents, "incident")}`,
   ];
+  // 归档经运行时严格读出（登记 D17）：读不出的只计数；账本打不开时说出原因。都没有时这一行与之前逐字相同。
+  if (sources.archivesUnreadable > 0 || sources.ledgerProblem !== null) {
+    lines.push(
+      sources.ledgerProblem === null
+        ? `Archives not read strictly: ${count(sources.archivesUnreadable)} (wf metrics demands names the reasons)`
+        : `Ledger not readable: ${sources.ledgerProblem}`,
+    );
+  }
   if (sources.monthFiles === 0) {
     lines.push(
       "No usage file yet: records start with the first call from a window whose server runs",
@@ -257,7 +279,8 @@ function demandLines(report: UsageReport): string[] {
             sentBack.sentBack,
             sentBack.decisions,
           )})${decisions.length === 0 ? "" : `: ${decisions.join(", ")}`}`,
-      `${count(sentBack.firstPassAccepted)} of ${plural(sentBack.decidedTargets, "target")} accepted on the first result`,
+      `${count(sentBack.firstPassAccepted)} of ${plural(sentBack.targetsWithResult, "target")} with a result accepted on their first result;`,
+      `first decision was accept: ${count(sentBack.firstDecisionAccept)} of ${count(sentBack.decidedTargets)} decided targets`,
     ]),
     ...row(4, "Time", [
       `publish to archive: median ${formatSeconds(time.leadSeconds.median)}, p90 ${formatSeconds(time.leadSeconds.p90)}`,
@@ -511,11 +534,18 @@ export function renderUsageTimeline(timeline: UsageTimeline): string {
  */
 export function renderUsageScoreboard(board: UsageScoreboard): string {
   const label = (text: string) => `  ${text.padEnd(32)}`;
-  const { archive } = board;
+  const { archive, archiveProblem } = board;
+  // 归档在、却读不出（严格的读法拒绝了它，或账本打不开）不是"没有归档"：照实说读不出，再给出原因。
   const missing =
     board.state === "open"
       ? "not yet: the Demand is still open"
-      : "n/a: the Ledger holds no archive of this Demand";
+      : archiveProblem === null
+        ? "n/a: the Ledger holds no archive of this Demand"
+        : "n/a: the archive could not be read strictly";
+  const reason =
+    archive === null && archiveProblem !== null
+      ? [`${label("why the archive was not read")}${archiveProblem}`]
+      : [];
   return `${[
     `Scoreboard of Demand ${board.demand} (${board.state})`,
     `${label("stops for the user")}${stopsTotal(board.stops)}`,
@@ -523,12 +553,13 @@ export function renderUsageScoreboard(board: UsageScoreboard): string {
     `${label("accepted on their first result")}${
       archive === null
         ? missing
-        : `${count(archive.firstPassAccepted)} of ${plural(archive.decidedTargets, "target")}`
+        : `${count(archive.firstPassAccepted)} of ${plural(archive.targetsWithResult, "target")}`
     }`,
     `${label("median review time")}${
       archive === null ? missing : formatSeconds(archive.reviewSecondsMedian)
     }`,
     `${label("publish to archive")}${archive === null ? missing : formatSeconds(archive.leadSeconds)}`,
+    ...reason,
     `${label("defects found after acceptance")}${defectsText(board.quality, " in this window")}`,
   ].join("\n")}\n`;
 }

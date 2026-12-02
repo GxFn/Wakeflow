@@ -10,6 +10,15 @@
  * 1.4.8 起才记下的两个数——搁置着等使用者的问题与质量护栏（归档之后查实的缺陷）——在只有更早的行、只有新行与
  * 两者混在一起时各说什么；第五份钉住 1.4.10 起行里的 pod 位置（清单 A6）：带了的按位置分开"按窗口角色"一行，
  * 没带的照旧。
+ *
+ * 1.4.11（登记 D17）起报告读归档不再自己解析事件，而是经一份制品的运行时严格读出（`archive-outcome.ts`）。
+ * 手写的归档文件没有清单与摘要链，严格的读法读不出，所以这里的用例把同一批事件放在内存里，经与运行时那条路径
+ * 相同的 `archiveOutcomeOf` 算出结局，再交给 `measureUsageWith`；夹具照样把它们写到磁盘上，接线的用例经命令行
+ * 走真的运行时读法，看到的是两份读不出的归档（报告照常给出，并说出这一点）。经运行时读真归档在
+ * `archive-metrics.load.test.ts` 里（lab 的归档，与 `wf metrics demands` 逐项相同）。随之挪动的数：第 3 行的
+ * "一次通过"改为"接受的那份结果就是第一份结果"（分母是有结果的目标），旧的"第一个决定就是 accept"另起一行照它的
+ * 意思标明；`--scoreboard` 的同一个数随之改了分母；JSON 的 `sentBack` 与 `scoreboard.archive` 多了相应的成员。
+ * 为此夹具里的规划与结果事件带上了目标标识（每个目标的第一份结果按它配对）。
  */
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import {
@@ -33,8 +42,11 @@ import {
 } from "../../../src/entrypoints/wakeflow-tool-usage-record.js";
 import { hostUsageRecordsRootRef } from "../../../src/kernel/layout.js";
 import { runToolingCli } from "../../../tooling/cli.js";
+import { type ArchiveOutcome, archiveOutcomeOf } from "../../../tooling/metrics/archive-outcome.js";
+import type { RuntimeEvent } from "../../../tooling/metrics/archive-runtime.js";
 import {
   measureUsage,
+  measureUsageWith,
   USAGE_DIRECTORY_IN_HOST,
   USAGE_HOSTS_ROOT,
   USAGE_OPERATION_UNIVERSE,
@@ -67,12 +79,58 @@ function event(eventType: string, recordedAt: string, data: unknown): unknown {
   return { eventType, recordedAt, data };
 }
 
+interface FixtureEvent {
+  readonly eventType: RuntimeEvent["eventType"];
+  readonly recordedAt: string;
+  readonly data: unknown;
+}
+
+/** 每个账本里每个 Demand 最新修订的事件（用例从内存里算结局，见文件头）。 */
+const LEDGER_ARCHIVES = new Map<string, Map<string, { revision: string; events: unknown[] }>>();
+
+const TERMINAL_KINDS: Readonly<Record<string, "completed" | "cancelled">> = {
+  "lifecycle.demand-completed": "completed",
+  "lifecycle.demand-cancelled": "cancelled",
+};
+
+/** 一个归档的结局：清单记的终态事件就是最后一个终态事件，与运行时归档时写下的相同。 */
+function outcomeOf(events: readonly unknown[]): ArchiveOutcome {
+  const timed = (events as readonly FixtureEvent[]).map((entry, index) => ({
+    commit: index + 1,
+    revision: index + 1,
+    at: Date.parse(entry.recordedAt),
+    event: entry as RuntimeEvent,
+  }));
+  const terminal = timed.findLast((entry) => TERMINAL_KINDS[entry.event.eventType] !== undefined);
+  return archiveOutcomeOf({
+    events: timed,
+    terminalRevision: terminal?.revision ?? 0,
+    outcome: terminal === undefined ? null : (TERMINAL_KINDS[terminal.event.eventType] ?? null),
+  });
+}
+
+/** 工作区旁边那份账本里各 Demand 的结局（`fixture` 把账本放在工作区的兄弟目录 `ledger`）。 */
+function archivesOf(workspace: string) {
+  const ledger = LEDGER_ARCHIVES.get(path.join(path.dirname(workspace), "ledger")) ?? new Map();
+  return {
+    byDemand: new Map([...ledger].map(([demand, entry]) => [demand, outcomeOf(entry.events)])),
+    unreadable: new Map<string, string>(),
+    problem: null,
+  };
+}
+
 function writeArchive(
   ledger: string,
   demand: string,
   revision: string,
   events: readonly unknown[],
 ) {
+  const archives = LEDGER_ARCHIVES.get(ledger) ?? new Map();
+  LEDGER_ARCHIVES.set(ledger, archives);
+  const latest = archives.get(demand);
+  if (latest === undefined || latest.revision < revision) {
+    archives.set(demand, { revision, events: [...events] });
+  }
   const commits = path.join(
     ledger,
     "archives",
@@ -99,20 +157,20 @@ function writeArchives(ledger: string): void {
   writeArchive(ledger, DEMAND_A, "0000000012", [
     event("publication.demand-published", "2026-12-01T08:59:00.000Z", {}),
     event("tasking.target-task-planned", "2026-12-01T09:00:30.000Z", {
-      taskPackage: { workType: "implementation" },
+      taskPackage: { targetTaskId: "t1", workType: "implementation" },
     }),
     event("delivery.delivery-outcome-recorded", "2026-12-01T09:03:00.000Z", {
       outcome: { deliveryId: "d1" },
     }),
     event("result.target-result-recorded", "2026-12-01T10:33:00.000Z", {
-      result: { deliveryId: "d1", targetResultId: "r1" },
+      result: { deliveryId: "d1", targetResultId: "r1", targetTaskId: "t1" },
     }),
     event("review.target-result-decided", "2026-12-01T10:40:00.000Z", decision("rework", "r1")),
     event("delivery.delivery-outcome-recorded", "2026-12-01T10:41:00.000Z", {
       outcome: { deliveryId: "d2" },
     }),
     event("result.target-result-recorded", "2026-12-01T10:45:00.000Z", {
-      result: { deliveryId: "d2", targetResultId: "r2" },
+      result: { deliveryId: "d2", targetResultId: "r2", targetTaskId: "t1" },
     }),
     event("review.target-result-decided", "2026-12-01T10:49:00.000Z", decision("accept", "r2")),
     event("lifecycle.demand-completed", "2026-12-01T10:49:00.000Z", {}),
@@ -125,7 +183,7 @@ function writeArchives(ledger: string): void {
   writeArchive(ledger, DEMAND_D, "0000000003", [
     event("publication.demand-published", "2026-11-20T00:00:00.000Z", {}),
     event("tasking.target-task-planned", "2026-11-20T00:01:00.000Z", {
-      taskPackage: { workType: "test" },
+      taskPackage: { targetTaskId: "t9", workType: "test" },
     }),
     event("lifecycle.demand-cancelled", "2026-11-20T00:10:00.000Z", {}),
   ]);
@@ -348,16 +406,17 @@ async function populate({ record, usageFile }: Fixture): Promise<void> {
   appendFileSync(december, '{"v":1,"at":"2026-12-02T10:00:01.000Z","ms":20,"tool":"wakef');
 }
 
-function measure(workspace: string, overrides: Partial<Parameters<typeof measureUsage>[0]> = {}) {
-  return measureUsage({
-    workspace,
-    since: null,
-    until: null,
-    timeline: null,
-    scoreboard: null,
-    ...overrides,
-  });
+function measure(
+  workspace: string,
+  overrides: Partial<Parameters<typeof measureUsageWith>[0]> = {},
+) {
+  return measureUsageWith(
+    { workspace, since: null, until: null, timeline: null, scoreboard: null, ...overrides },
+    archivesOf(workspace),
+  );
 }
+
+const ARTIFACT = path.join(process.cwd(), "plugins/claude-code-wakeflow");
 
 const NO_STOPS = { count: 0, open: 0, seconds: 0, longestSeconds: null };
 const NOT_RECORDED_QUESTIONS = { count: null, unclassified: 0 };
@@ -407,6 +466,8 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
     monthFiles: 3,
     fullMonthFiles: 0,
     archives: 2,
+    archivesUnreadable: 0,
+    ledgerProblem: null,
     incidents: 2,
     hosts: { "claude-code": 14, codex: 4 },
     versions: { "1.4.6": 13, "1.4.7": 4, unknown: 1 },
@@ -427,12 +488,15 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
     readOnlyShare: 2 / 11,
     withoutDemand: 7,
   });
+  // D17：一次通过是"接受的那份结果就是第一份结果"（这里第一份被返工）；旧的"第一个决定就是 accept"另给出。
   deepEqual(report.sentBack, {
     decisions: 2,
     sentBack: 1,
     byDecision: { rework: 1, accept: 1 },
-    decidedTargets: 1,
+    targetsWithResult: 1,
     firstPassAccepted: 0,
+    decidedTargets: 1,
+    firstDecisionAccept: 0,
   });
   deepEqual(report.time, {
     leadSeconds: { median: 6600, p90: 6600 },
@@ -451,6 +515,7 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
   });
   deepEqual(report.quality, {
     completedDemands: 1,
+    archivesNotRead: 0,
     continuations: { applied: 0, verifiedBug: null, kindNotRecorded: 0 },
     publications: { applied: 0, bug: null, typeNotRecorded: 0 },
     defectsAfterAcceptance: null,
@@ -715,30 +780,32 @@ function writeStopsArchive(ledger: string): void {
     event("review.target-result-decided", at, {
       decision: { decision, targetTaskId, reviewed: { targetResultId } },
     });
-  const planned = (at: string, workType: string) =>
-    event("tasking.target-task-planned", at, { taskPackage: { workType } });
+  const planned = (at: string, targetTaskId: string, workType: string) =>
+    event("tasking.target-task-planned", at, { taskPackage: { targetTaskId, workType } });
   const outcome = (at: string, deliveryId: string) =>
     event("delivery.delivery-outcome-recorded", at, { outcome: { deliveryId } });
-  const result = (at: string, deliveryId: string, targetResultId: string) =>
-    event("result.target-result-recorded", at, { result: { deliveryId, targetResultId } });
+  const result = (at: string, deliveryId: string, targetResultId: string, targetTaskId: string) =>
+    event("result.target-result-recorded", at, {
+      result: { deliveryId, targetResultId, targetTaskId },
+    });
   writeArchive(ledger, DEMAND_C, "0000000030", [
     event("publication.demand-published", "2026-12-03T08:59:00.000Z", {}),
-    planned("2026-12-03T09:01:00.000Z", "implementation"),
-    planned("2026-12-03T09:02:00.000Z", "implementation"),
+    planned("2026-12-03T09:01:00.000Z", "t1", "implementation"),
+    planned("2026-12-03T09:02:00.000Z", "t2", "implementation"),
     outcome("2026-12-03T09:04:00.000Z", "d1"),
     outcome("2026-12-03T09:06:00.000Z", "d2"),
-    result("2026-12-03T09:40:00.000Z", "d1", "r1"),
-    result("2026-12-03T10:00:00.000Z", "d2", "r2"),
+    result("2026-12-03T09:40:00.000Z", "d1", "r1", "t1"),
+    result("2026-12-03T10:00:00.000Z", "d2", "r2", "t2"),
     decided("2026-12-03T10:01:00.000Z", "escalate", "t1", "r1"),
     decided("2026-12-03T10:22:00.000Z", "accept", "t1", "r1"),
     decided("2026-12-03T10:23:00.000Z", "blocked", "t2", "r2"),
     decided("2026-12-03T10:40:00.000Z", "accept", "t2", "r2"),
-    planned("2026-12-03T10:41:00.000Z", "test"),
+    planned("2026-12-03T10:41:00.000Z", "t3", "test"),
     outcome("2026-12-03T10:43:00.000Z", "d3"),
-    result("2026-12-03T10:50:00.000Z", "d3", "r3"),
+    result("2026-12-03T10:50:00.000Z", "d3", "r3", "t3"),
     decided("2026-12-03T10:51:00.000Z", "escalate", "t3", "r3"),
     outcome("2026-12-03T10:53:00.000Z", "d4"),
-    result("2026-12-03T11:10:00.000Z", "d4", "r4"),
+    result("2026-12-03T11:10:00.000Z", "d4", "r4", "t2"),
     decided("2026-12-03T11:11:00.000Z", "accept", "t2", "r4"),
     event("lifecycle.demand-completed", "2026-12-03T11:30:00.000Z", {}),
   ]);
@@ -988,6 +1055,7 @@ test("四个数：归档了的 Demand 给出归档里的三个数，还开着的
   // 这份夹具全是 1.4.7 写的行：搁置的问题与质量护栏照实说没有记下，不印零。
   const notRecordedQuality = {
     completedDemands: 2,
+    archivesNotRead: 0,
     continuations: { applied: 0, verifiedBug: null, kindNotRecorded: 0 },
     publications: { applied: 2, bug: null, typeNotRecorded: 2 },
     defectsAfterAcceptance: null,
@@ -997,9 +1065,12 @@ test("四个数：归档了的 Demand 给出归档里的三个数，还开着的
     state: "archived completed",
     stops: { count: 1, open: 0, seconds: 1139, longestSeconds: 1139 },
     questionsParkedForUser: { count: null, unclassified: 1 },
+    // D17：t1 先升级、t2 先搁置，随后都在第一份结果上接受，算一次通过；t3 没有被接受。旧的"第一个决定就是
+    // accept"在这里是 0 of 3（升级、搁置、升级）。
+    archiveProblem: null,
     archive: {
-      firstPassAccepted: 0,
-      decidedTargets: 3,
+      firstPassAccepted: 2,
+      targetsWithResult: 3,
       reviewSecondsMedian: 1320,
       leadSeconds: 9060,
     },
@@ -1012,7 +1083,7 @@ test("四个数：归档了的 Demand 给出归档里的三个数，还开着的
     "Scoreboard of Demand 1 (archived completed)",
     "  stops for the user              1, 18 min 59 s in total",
     "  questions parked for the user   not recorded before 1.4.8",
-    "  accepted on their first result  0 of 3 targets",
+    "  accepted on their first result  2 of 3 targets",
     "  median review time              22 min",
     "  publish to archive              2 h 31 min",
     "  defects found after acceptance  not recorded before 1.4.8 (2 completed Demands in this window)",
@@ -1024,6 +1095,7 @@ test("四个数：归档了的 Demand 给出归档里的三个数，还开着的
     state: "open",
     stops: { count: 1, open: 1, seconds: 0, longestSeconds: null },
     questionsParkedForUser: { count: null, unclassified: 1 },
+    archiveProblem: null,
     archive: null,
     quality: notRecordedQuality,
   });
@@ -1325,6 +1397,7 @@ test("质量护栏与搁置的问题：1.4.8 起才记下的数，只有更早�
   const old = day("05", "05");
   deepEqual(old.quality, {
     completedDemands: 1,
+    archivesNotRead: 0,
     continuations: { applied: 1, verifiedBug: null, kindNotRecorded: 1 },
     publications: { applied: 1, bug: null, typeNotRecorded: 1 },
     defectsAfterAcceptance: null,
@@ -1341,6 +1414,7 @@ test("质量护栏与搁置的问题：1.4.8 起才记下的数，只有更早�
   const recent = day("06", "06");
   deepEqual(recent.quality, {
     completedDemands: 1,
+    archivesNotRead: 0,
     continuations: { applied: 2, verifiedBug: 1, kindNotRecorded: 0 },
     publications: { applied: 2, bug: 1, typeNotRecorded: 0 },
     defectsAfterAcceptance: 2,
@@ -1375,6 +1449,7 @@ test("质量护栏与搁置的问题：1.4.8 起才记下的数，只有更早�
   const all = measure(built.workspace, { scoreboard: "latest" });
   deepEqual(all.quality, {
     completedDemands: 3,
+    archivesNotRead: 0,
     continuations: { applied: 4, verifiedBug: 1, kindNotRecorded: 2 },
     publications: { applied: 3, bug: 1, typeNotRecorded: 1 },
     defectsAfterAcceptance: 2,
@@ -1475,6 +1550,71 @@ test("调用窗口的 pod 位置（1.4.10，清单 A6）：带了位置的行按
   ]);
 });
 
+test("读不出的归档不是没有归档：--scoreboard 说读不出并给出原因，完成的 Demand 不把它当作零；账本打不开时照实说", async (t) => {
+  const built = fixture(t);
+  await populate(built);
+  const request = {
+    workspace: built.workspace,
+    since: null,
+    until: null,
+    timeline: null,
+    scoreboard: 1,
+  } as const;
+  const byDemand = new Map(archivesOf(built.workspace).byDemand);
+  byDemand.delete(DEMAND_A);
+  const reason = "wakeflow-demand-event-store/stream-invalid at $commits/2";
+  const refused = measureUsageWith(request, {
+    byDemand,
+    unreadable: new Map([[DEMAND_A, reason]]),
+    problem: null,
+  });
+  deepEqual(
+    [refused.perDemand[0]?.state, refused.sources.archives, refused.sources.archivesUnreadable],
+    ["archive unreadable", 1, 1],
+  );
+  deepEqual(
+    [
+      refused.scoreboard?.archiveProblem,
+      refused.scoreboard?.archive,
+      refused.quality.archivesNotRead,
+    ],
+    [reason, null, 1],
+  );
+  equal(refused.quality.completedDemands, 0);
+  ok(refused.scoreboard !== null);
+  const refusedText = renderUsageScoreboard(refused.scoreboard);
+  assertNoIdentifierOrPath(refusedText, built.workspace);
+  deepEqual(refusedText.split("\n").slice(3), [
+    "  accepted on their first result  n/a: the archive could not be read strictly",
+    "  median review time              n/a: the archive could not be read strictly",
+    "  publish to archive              n/a: the archive could not be read strictly",
+    `  why the archive was not read    ${reason}`,
+    "  defects found after acceptance  not recorded before 1.4.8 (0 completed Demands read strictly in this window, 1 archive not read (not counted))",
+    "",
+  ]);
+  // 账本打不开：不说完成了几个，也不说账本里没有这个 Demand 的归档。
+  const problem = "wakeflow-rooted-directory/root-not-found at $ledger";
+  const unreadableLedger = measureUsageWith(request, {
+    byDemand: new Map(),
+    unreadable: new Map(),
+    problem,
+  });
+  deepEqual(
+    [
+      unreadableLedger.scoreboard?.state,
+      unreadableLedger.scoreboard?.archiveProblem,
+      unreadableLedger.quality.archivesNotRead,
+    ],
+    ["unknown", `ledger not readable: ${problem}`, null],
+  );
+  ok(unreadableLedger.scoreboard !== null);
+  deepEqual(renderUsageScoreboard(unreadableLedger.scoreboard).split("\n").slice(-3), [
+    `  why the archive was not read    ledger not readable: ${problem}`,
+    "  defects found after acceptance  not recorded before 1.4.8 (completed Demands unknown: the Ledger could not be read)",
+    "",
+  ]);
+});
+
 test("时长的写法", () => {
   deepEqual([0, 59, 60, 170, 3599, 3600, 6540, 86_399, 86_400, 190_800].map(formatSeconds), [
     "0 s",
@@ -1491,65 +1631,104 @@ test("时长的写法", () => {
   equal(formatSeconds(null), "n/a");
 });
 
-test("wf metrics usage 的接线：缺省给文字，--json 给同一组数字，参数不对即拒绝", async (t) => {
+test("wf metrics usage 的接线：缺省给文字，--json 给同一组数字，归档经制品的运行时读，参数不对即拒绝", async (t) => {
   const built = fixture(t);
   await populate(built);
   const repository = path.dirname(built.workspace);
-  const printed = (await runToolingCli(
-    ["metrics", "usage", "--root", "Workspace", "--timeline", "latest"],
-    repository,
-  )) as { kind: string; status: string; text: string };
+  const usage = (...args: readonly string[]) =>
+    runToolingCli(["metrics", "usage", ...args, "--candidate", ARTIFACT], repository);
+  const printed = (await usage("--root", "Workspace", "--timeline", "latest")) as {
+    kind: string;
+    status: string;
+    text: string;
+  };
   equal(printed.kind, "WakeflowToolingText");
   equal(printed.status, "passed");
-  ok(printed.text.startsWith(EXPECTED_REPORT));
+  // 手写的归档文件没有清单与摘要链：运行时的严格读法读不出它们，报告不退回别的读法，照实说出来。
+  ok(
+    printed.text.startsWith(
+      EXPECTED_REPORT.replace(
+        "2 archives, 2 incidents\n",
+        "0 archives, 2 incidents\nArchives not read strictly: 2 (wf metrics demands names the reasons)\n",
+      ),
+    ),
+    printed.text,
+  );
   ok(printed.text.includes("\nTimeline of Demand 2 (open): 3 calls over 4 min 50 s\n"));
   assertNoIdentifierOrPath(printed.text, built.workspace);
-  const json = (await runToolingCli(
-    ["metrics", "usage", "--root", built.workspace, "--json", "--since", "2026-12-01T00:00:00Z"],
-    repository,
+  const json = (await usage(
+    "--root",
+    built.workspace,
+    "--json",
+    "--since",
+    "2026-12-01T00:00:00Z",
   )) as UsageReport;
   equal(json.kind, "WakeflowUsageReport");
-  equal(json.sources.calls, 17);
+  deepEqual(
+    [json.sources.calls, json.sources.archives, json.sources.archivesUnreadable],
+    [17, 0, 2],
+  );
+  deepEqual(
+    json,
+    await measureUsage({
+      workspace: built.workspace,
+      since: "2026-12-01T00:00:00Z",
+      until: null,
+      timeline: null,
+      scoreboard: null,
+      artifact: ARTIFACT,
+    }),
+  );
   assertNoIdentifierOrPath(JSON.stringify(json), built.workspace);
-  const missing = (await runToolingCli(
-    ["metrics", "usage", "--root", built.workspace, "--timeline", "9"],
-    repository,
-  )) as { status: string; text: string };
+  const missing = (await usage("--root", built.workspace, "--timeline", "9")) as {
+    status: string;
+    text: string;
+  };
   equal(missing.status, "failed");
   ok(
     missing.text.endsWith(
       "No recorded call for Demand 9 in this window (Demands with recorded calls: 2).\n",
     ),
   );
-  // --scoreboard：文字只给那个 Demand 的四个数，--json 带上同一组数。
-  const board = (await runToolingCli(
-    ["metrics", "usage", "--root", "Workspace", "--scoreboard", "1"],
-    repository,
-  )) as { status: string; text: string };
+  // --scoreboard：文字只给那个 Demand 的四个数，--json 带上同一组数。经命令行 Demand 1 的归档在、却读不出：
+  // 照实说读不出并给出原因（与 wf metrics demands 印的同一个），不说账本里没有它；读不出的两份不算进完成的
+  // Demand，也不当作零。
+  const board = (await usage("--root", "Workspace", "--scoreboard", "1")) as {
+    status: string;
+    text: string;
+  };
   equal(board.status, "passed");
-  deepEqual(board.text.split("\n"), [
-    "Scoreboard of Demand 1 (archived completed)",
+  const boardLines = board.text.split("\n");
+  deepEqual(boardLines.slice(0, 6), [
+    "Scoreboard of Demand 1 (archive unreadable)",
     "  stops for the user              none",
     "  questions parked for the user   not recorded before 1.4.8",
-    "  accepted on their first result  0 of 1 target",
-    "  median review time              5 min 30 s",
-    "  publish to archive              1 h 50 min",
-    "  defects found after acceptance  not recorded before 1.4.8 (1 completed Demand in this window)",
+    "  accepted on their first result  n/a: the archive could not be read strictly",
+    "  median review time              n/a: the archive could not be read strictly",
+    "  publish to archive              n/a: the archive could not be read strictly",
+  ]);
+  ok(/^ {2}why the archive was not read {4}\S/u.test(boardLines[6] ?? ""), boardLines[6]);
+  deepEqual(boardLines.slice(7), [
+    "  defects found after acceptance  not recorded before 1.4.8 (0 completed Demands read strictly in this window, 2 archives not read (not counted))",
     "",
   ]);
-  const boardJson = (await runToolingCli(
-    ["metrics", "usage", "--root", "Workspace", "--scoreboard", "latest", "--json"],
-    repository,
+  ok(!board.text.includes("holds no archive"));
+  const boardJson = (await usage(
+    "--root",
+    "Workspace",
+    "--scoreboard",
+    "latest",
+    "--json",
   )) as UsageReport;
   deepEqual(
     [boardJson.scoreboard?.demand, boardJson.scoreboard?.state, boardJson.scoreboard?.archive],
     [2, "open", null],
   );
   assertNoIdentifierOrPath(JSON.stringify(boardJson), built.workspace);
-  const noBoard = (await runToolingCli(
-    ["metrics", "usage", "--root", "Workspace", "--scoreboard", "9"],
-    repository,
-  )) as { status: string; text: string };
+  const noBoard = (await usage("--root", "Workspace", "--scoreboard", "9")) as {
+    status: string;
+    text: string;
+  };
   equal(noBoard.status, "failed");
   equal(
     noBoard.text,

@@ -29,6 +29,7 @@ import {
   renderPromptPermitIdLine,
 } from "../../../src/kernel/prompt-digest.js";
 import { readWakeflowSessionRecords } from "../../../src/workspace/host/wakeflow-window-route.js";
+import { helperLanding as censusHelperLanding } from "../../../tooling/metrics/workspace-census.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { writeFakeCli } from "../../support/fake-cli.js";
@@ -46,6 +47,9 @@ useDisposableDurability();
  *
  * 助手是自包含脚本、片段里有构建期记号，不能 import，所以按发布的字节跑：记录由内核写进工作区，两边读的是同一批
  * 文件。向量里写明两边各自的答案；两边答案不同的向量单独列出——这是现状的记录，不在这里改任何一边的规则。
+ *
+ * 落地规则还有第三份：维护者普查（`tooling/metrics/workspace-census.ts` 的 `helperLanding`）照写了助手的取法，
+ * 每条向量上它的答案也要等于助手的答案（1.4.11）。片段一改，第 0 档经资源边选中这个文件。
  */
 
 const PROGRAM_ID = "program_11111111-1111-4111-8111-111111111111";
@@ -428,6 +432,28 @@ function helperLanding(current: Fixture, ids: ReadonlyMap<string, string>): Land
   return label === null ? null : [label, landing.match];
 }
 
+/**
+ * 维护者普查（`wf metrics census` 的 F7）里照写的助手规则：读同一批记录（服务端解析出的、这个会话的
+ * `user-prompt-submit`，按文件名升序），答案必须与发布的助手字节相同。助手改了而照写的一份没跟上，这里先红。
+ */
+async function censusCopyLanding(
+  current: Fixture,
+  ids: ReadonlyMap<string, string>,
+): Promise<Landing> {
+  const read = await readHostHookObservations(current.rooted, "claude-code", {
+    event: "user-prompt-submit",
+    sessionId: SESSION,
+    limit: 16_384,
+  });
+  const landed = censusHelperLanding(
+    read.records,
+    computePromptDigest(PROMPT) as Sha256Digest,
+    extractPromptPermitIds(PROMPT),
+  );
+  const label = labelOf(ids, landed?.record.recordId);
+  return landed === null || label === null ? null : [label, landed.match];
+}
+
 test("落地记录：同一组记录经助手与服务端的三个调用方，答案如向量所写；两边可能指向不同记录的情形单独列出", async (t) => {
   const current = await fixture(t);
   const differing: string[] = [];
@@ -435,6 +461,7 @@ test("落地记录：同一组记录经助手与服务端的三个调用方，�
     const ids = await writeRecords(current, entry.records);
     deepEqual(await serverLanding(current, ids), entry.server, `server: ${entry.name}`);
     deepEqual(helperLanding(current, ids), entry.helper, `helper: ${entry.name}`);
+    deepEqual(await censusCopyLanding(current, ids), entry.helper, `census copy: ${entry.name}`);
     if (JSON.stringify(entry.server) !== JSON.stringify(entry.helper)) differing.push(entry.name);
   }
   // 现状：服务端只认签发之后的记录、取最早的一条；助手不看签发时刻、取保留期里最新的一条。两边是否落地的答案只在

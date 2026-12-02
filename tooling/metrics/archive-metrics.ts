@@ -1,9 +1,16 @@
 import {
+  type DemandDesignTest,
+  type DesignTestAggregate,
+  designTestAggregateOf,
+  designTestOf,
+  type TestingFacts,
+  testingFactsOf,
+} from "./archive-design-test.js";
+import {
   isUnreadable,
   type ReadArchive,
   readLedgerArchives,
   type StrictArchive,
-  type TimedEvent,
   unreadableReason,
 } from "./archive-reading.js";
 import {
@@ -13,6 +20,23 @@ import {
   type RuntimeJudgment,
   type RuntimeUserQuestions,
 } from "./archive-runtime.js";
+import {
+  addCount,
+  distribution,
+  type FirstResultCounts,
+  firstResultOf,
+  histogram,
+  landingToResult,
+  leadSecondsOf,
+  median,
+  type ReviewTimes,
+  reviewTimesOf,
+  SENT_BACK,
+  type SecondsDistribution,
+  type StreamWalk,
+  secondsBetween,
+  walkStream,
+} from "./archive-walk.js";
 
 /**
  * Wakeflow Tooling / Metrics：一份账本的全部归档，按测量清单的编号算一遍（`wf metrics demands`）。
@@ -22,14 +46,9 @@ import {
  * 配对与时长。输出里的编号与清单（`docs/references/backbone-and-measurements.md` 第 5 节）相同，读数的人可以照抄。
  *
  * 时刻都是事件记下的时刻（Wakeflow 的时钟）。JSON 里带 Demand 标识（它只留在 `.build/` 下）；文字报告由
- * `archive-report-text.ts` 渲染，不印任何标识。
+ * `archive-report-text.ts` 渲染，不印任何标识。投递、结果与决定的配对在 `archive-walk.ts`，测试目标的一半与
+ * Design/Test 设计第 7 节的两项在 `archive-design-test.ts`。
  */
-
-export interface SecondsDistribution {
-  readonly count: number;
-  readonly median: number | null;
-  readonly max: number | null;
-}
 
 /** 一份投递：首个结局的处置、重发次数与它的结果的回调重发次数（B1）。 */
 export interface DeliveryLanding {
@@ -112,6 +131,8 @@ export interface TargetPhases {
 export interface DemandMeasures {
   readonly number: number;
   readonly demandId: string;
+  /** 账本里这份归档修订的位置（`archives/<demand>/<修订>`）：只在 JSON 里，带 Demand 标识。 */
+  readonly archiveRef: string;
   readonly archivedAt: string | null;
   readonly outcome: "completed" | "cancelled" | null;
   readonly commits: number;
@@ -121,19 +142,18 @@ export interface DemandMeasures {
   readonly B2: Readonly<{ firstGeneration: readonly number[]; afterRearm: readonly number[] }>;
   readonly B3: readonly number[];
   readonly B5: DemandParallelism;
-  readonly C1: Readonly<{
-    targetsWithResult: number;
-    acceptedOnFirstResult: number;
-    decidedTargets: number;
-    firstDecisionAccept: number;
-  }>;
+  readonly C1: FirstResultCounts;
   readonly C2: readonly TargetAttempts[];
-  readonly C3: Readonly<{ eachDecision: readonly number[]; firstDecision: readonly number[] }>;
+  readonly C3: ReviewTimes;
   readonly C4: DemandContradictions;
   readonly C5: AcceptsAgainstRecord;
   readonly D2: QuestionsToUser;
   readonly D4: number | null;
   readonly D7: readonly TargetPhases[];
+  /** 测试模式、验收条目与按 `ac-N` 写的检查（经运行时读账本里的需求包）。 */
+  readonly testing: TestingFacts;
+  /** 测试目标的一半与 Design/Test 设计第 7 节的两项。 */
+  readonly designTest: DemandDesignTest;
 }
 
 /** 宽松的读取器与严格的提交序列在一个归档上说得不一样的地方（F10）。 */
@@ -205,156 +225,10 @@ export interface AggregateMeasures {
     totalSeconds: number;
     medianSeconds: number | null;
   }>[];
+  readonly designTest: DesignTestAggregate;
 }
-
-// ---- 小工具 ----------------------------------------------------------------------
-
-function median(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  const upper = sorted[middle] ?? 0;
-  return sorted.length % 2 === 1 ? upper : ((sorted[middle - 1] ?? 0) + upper) / 2;
-}
-
-function distribution(values: readonly number[]): SecondsDistribution {
-  return {
-    count: values.length,
-    median: median(values),
-    max: values.length === 0 ? null : Math.max(...values),
-  };
-}
-
-function secondsBetween(earlier: number | undefined, later: number): number | null {
-  if (earlier === undefined || Number.isNaN(earlier) || Number.isNaN(later) || later < earlier) {
-    return null;
-  }
-  return Math.round((later - earlier) / 1000);
-}
-
-function histogram(values: readonly number[]): Readonly<Record<string, number>> {
-  const counts: Record<string, number> = {};
-  for (const value of [...values].sort((left, right) => left - right)) {
-    counts[String(value)] = (counts[String(value)] ?? 0) + 1;
-  }
-  return counts;
-}
-
-function addCount(counts: Record<string, number>, key: string, by = 1): void {
-  counts[key] = (counts[key] ?? 0) + by;
-}
-
-const SENT_BACK: ReadonlySet<string> = new Set(["rework", "request-another-attempt"]);
 
 // ---- 一个归档 ---------------------------------------------------------------------
-
-interface DeliveryWalk {
-  readonly targetTaskId: string;
-  readonly workType: string;
-  readonly preparedAt: number;
-  readonly outcomes: { generation: number; disposition: string; at: number }[];
-  readonly rearms: { generation: number; at: number }[];
-  callbackReissues: number;
-}
-
-interface ResultWalk {
-  readonly targetTaskId: string;
-  readonly deliveryId: string;
-  readonly at: number;
-  /** 这份结果导入之前，它的投递最近一次记下结局的时刻（落地）。 */
-  readonly landedAt: number | undefined;
-}
-
-interface DecisionWalk {
-  readonly targetTaskId: string;
-  readonly decision: string;
-  readonly targetResultId: string;
-  readonly at: number;
-}
-
-/** 按流序走一遍事件：投递、结果与决定各自的事实。 */
-interface StreamWalk {
-  readonly ordinals: ReadonlyMap<string, number>;
-  readonly workTypes: ReadonlyMap<string, string>;
-  readonly deliveries: ReadonlyMap<string, DeliveryWalk>;
-  readonly results: ReadonlyMap<string, ResultWalk>;
-  readonly decisions: readonly DecisionWalk[];
-}
-
-function walkStream(events: readonly TimedEvent[]): StreamWalk {
-  const ordinals = new Map<string, number>();
-  const workTypes = new Map<string, string>();
-  const deliveries = new Map<string, DeliveryWalk>();
-  const results = new Map<string, ResultWalk>();
-  const decisions: DecisionWalk[] = [];
-  const lastOutcomeAt = new Map<string, number>();
-  for (const { event, at } of events) {
-    switch (event.eventType) {
-      case "tasking.target-task-planned": {
-        const { targetTaskId, workType } = event.data.taskPackage;
-        if (!ordinals.has(targetTaskId)) ordinals.set(targetTaskId, ordinals.size + 1);
-        workTypes.set(targetTaskId, workType);
-        break;
-      }
-      case "delivery.delivery-prepared": {
-        const envelope = event.data.envelope;
-        deliveries.set(envelope.deliveryId, {
-          targetTaskId: envelope.target.targetTaskId,
-          workType: envelope.workType,
-          preparedAt: at,
-          outcomes: [],
-          rearms: [],
-          callbackReissues: 0,
-        });
-        break;
-      }
-      case "delivery.delivery-outcome-recorded": {
-        const outcome = event.data.outcome;
-        deliveries.get(outcome.deliveryId)?.outcomes.push({
-          generation: outcome.generation,
-          disposition: outcome.disposition,
-          at,
-        });
-        lastOutcomeAt.set(outcome.deliveryId, at);
-        break;
-      }
-      case "delivery.delivery-rearmed": {
-        const rearm = event.data.rearm;
-        deliveries.get(rearm.deliveryId)?.rearms.push({ generation: rearm.generation, at });
-        break;
-      }
-      case "result.target-result-recorded": {
-        const result = event.data.result;
-        results.set(result.targetResultId, {
-          targetTaskId: result.targetTaskId,
-          deliveryId: result.deliveryId,
-          at,
-          landedAt: lastOutcomeAt.get(result.deliveryId),
-        });
-        break;
-      }
-      case "result.callback-reissued": {
-        const result = results.get(event.data.reissue.targetResultId);
-        const delivery = result === undefined ? undefined : deliveries.get(result.deliveryId);
-        if (delivery !== undefined) delivery.callbackReissues += 1;
-        break;
-      }
-      case "review.target-result-decided": {
-        const decision = event.data.decision;
-        decisions.push({
-          targetTaskId: decision.targetTaskId,
-          decision: decision.decision,
-          targetResultId: decision.reviewed.targetResultId,
-          at,
-        });
-        break;
-      }
-      default:
-        break;
-    }
-  }
-  return { ordinals, workTypes, deliveries, results, decisions };
-}
 
 function landingOf(walk: StreamWalk): readonly DeliveryLanding[] {
   return [...walk.deliveries.values()].map((delivery) => ({
@@ -382,13 +256,6 @@ function preparedToOutcome(walk: StreamWalk): DemandMeasures["B2"] {
     }
   }
   return { firstGeneration, afterRearm };
-}
-
-function landingToResult(walk: StreamWalk): readonly number[] {
-  return [...walk.results.values()].flatMap((result) => {
-    const seconds = secondsBetween(result.landedAt, result.at);
-    return seconds === null ? [] : [seconds];
-  });
 }
 
 interface Interval {
@@ -450,33 +317,6 @@ function parallelismOf(walk: StreamWalk): DemandParallelism {
   };
 }
 
-function firstResultOf(walk: StreamWalk): DemandMeasures["C1"] {
-  const firstResult = new Map<string, string>();
-  for (const [targetResultId, result] of walk.results) {
-    if (!firstResult.has(result.targetTaskId)) firstResult.set(result.targetTaskId, targetResultId);
-  }
-  const firstDecision = new Map<string, string>();
-  const acceptedFirst = new Set<string>();
-  for (const decision of walk.decisions) {
-    if (!firstDecision.has(decision.targetTaskId)) {
-      firstDecision.set(decision.targetTaskId, decision.decision);
-    }
-    if (
-      decision.decision === "accept" &&
-      firstResult.get(decision.targetTaskId) === decision.targetResultId
-    ) {
-      acceptedFirst.add(decision.targetTaskId);
-    }
-  }
-  return {
-    targetsWithResult: firstResult.size,
-    acceptedOnFirstResult: acceptedFirst.size,
-    decidedTargets: firstDecision.size,
-    firstDecisionAccept: [...firstDecision.values()].filter((decision) => decision === "accept")
-      .length,
-  };
-}
-
 function attemptsOf(walk: StreamWalk): readonly TargetAttempts[] {
   return [...walk.ordinals.entries()].map(([targetTaskId, ordinal]) => {
     const decisions = walk.decisions.filter((decision) => decision.targetTaskId === targetTaskId);
@@ -497,20 +337,6 @@ function attemptsOf(walk: StreamWalk): readonly TargetAttempts[] {
       generations: deliveries.length + rearms,
     };
   });
-}
-
-function reviewTimesOf(walk: StreamWalk): DemandMeasures["C3"] {
-  const eachDecision: number[] = [];
-  const firstDecision: number[] = [];
-  const decided = new Set<string>();
-  for (const decision of walk.decisions) {
-    const seconds = secondsBetween(walk.results.get(decision.targetResultId)?.at, decision.at);
-    if (seconds === null) continue;
-    eachDecision.push(seconds);
-    if (!decided.has(decision.targetResultId)) firstDecision.push(seconds);
-    decided.add(decision.targetResultId);
-  }
-  return { eachDecision, firstDecision };
 }
 
 function judgmentFactsOf(judgment: RuntimeJudgment): JudgmentFacts {
@@ -593,15 +419,6 @@ function questionsOf(questions: RuntimeUserQuestions): QuestionsToUser {
   return { escalations, parks, blockedBeforeJudgmentFacts: questions.blockedBeforeJudgmentFacts };
 }
 
-/** D4：Demand 的第一个事件到归档清单记的终态事件。 */
-function leadSecondsOf(strict: StrictArchive): number | null {
-  const first = strict.events[0];
-  const terminal = strict.events.find((entry) => entry.revision === strict.terminalRevision);
-  return first === undefined || terminal === undefined
-    ? null
-    : secondsBetween(first.at, terminal.at);
-}
-
 /** D7：逐条提交折出聚合，提交 k 到 k+1 之间的时间记在提交 k 之后各目标所在的阶段上。 */
 function phasesOf(
   runtime: ArchiveRuntime,
@@ -639,6 +456,7 @@ function measureDemand(
   runtime: ArchiveRuntime,
   archive: ReadArchive,
   strict: StrictArchive,
+  testing: TestingFacts,
 ): DemandMeasures {
   const walk = walkStream(strict.events);
   const { judgment, questions } = runtime.judge(strict.history);
@@ -646,6 +464,7 @@ function measureDemand(
   return {
     number: archive.number,
     demandId: archive.demandId,
+    archiveRef: strict.archiveRef,
     archivedAt: archive.archivedAt,
     outcome: archive.outcome,
     commits: strict.commits.length,
@@ -666,6 +485,8 @@ function measureDemand(
     D2: questionsOf(questions),
     D4: leadSecondsOf(strict),
     D7: phasesOf(runtime, strict, walk),
+    testing,
+    designTest: designTestOf(walk, judgment),
   };
 }
 
@@ -798,7 +619,10 @@ function sumPhases(demands: readonly DemandMeasures[]): AggregateMeasures["D7"] 
     );
 }
 
-function aggregateOf(demands: readonly DemandMeasures[]): AggregateMeasures {
+function aggregateOf(
+  demands: readonly DemandMeasures[],
+  vocabulary: ArchiveRuntime["testVocabulary"],
+): AggregateMeasures {
   const deliveries = demands.flatMap((demand) => demand.B1);
   const firstOutcome: Record<string, number> = {};
   for (const delivery of deliveries) addCount(firstOutcome, delivery.firstDisposition);
@@ -860,6 +684,7 @@ function aggregateOf(demands: readonly DemandMeasures[]): AggregateMeasures {
     },
     D4: distribution(demands.flatMap((demand) => (demand.D4 === null ? [] : [demand.D4]))),
     D7: sumPhases(demands),
+    designTest: designTestAggregateOf(demands, vocabulary),
   };
 }
 
@@ -876,20 +701,26 @@ export async function measureArchivedDemands(
   const unreadable: { number: number; reason: string }[] = [];
   const differences: ReaderDifference[] = [];
   let compared = 0;
-  for (const archive of archives) {
-    if (isUnreadable(archive.strict)) {
-      unreadable.push({ number: archive.number, reason: archive.strict.unreadable });
-    } else {
-      try {
-        demands.push(measureDemand(runtime, archive, archive.strict));
-      } catch (error: unknown) {
-        unreadable.push({ number: archive.number, reason: unreadableReason(error) });
+  const ledger = await runtime.openRoot(request.ledger, "$ledger");
+  try {
+    for (const archive of archives) {
+      if (isUnreadable(archive.strict)) {
+        unreadable.push({ number: archive.number, reason: archive.strict.unreadable });
+      } else {
+        try {
+          const testing = await testingFactsOf(runtime, ledger, archive.strict);
+          demands.push(measureDemand(runtime, archive, archive.strict, testing));
+        } catch (error: unknown) {
+          unreadable.push({ number: archive.number, reason: unreadableReason(error) });
+        }
       }
+      const difference = readerDifference(archive);
+      if (difference === undefined) continue;
+      compared += 1;
+      if (difference !== null) differences.push({ number: archive.number, difference });
     }
-    const difference = readerDifference(archive);
-    if (difference === undefined) continue;
-    compared += 1;
-    if (difference !== null) differences.push({ number: archive.number, difference });
+  } finally {
+    await ledger.close();
   }
   return {
     kind: "WakeflowArchivedDemandMetrics",
@@ -899,6 +730,6 @@ export async function measureArchivedDemands(
     archives: { listed: archives.length, read: demands.length, unreadable },
     demands,
     F10: { compared, same: compared - differences.length, differences },
-    aggregate: aggregateOf(demands),
+    aggregate: aggregateOf(demands, runtime.testVocabulary),
   };
 }

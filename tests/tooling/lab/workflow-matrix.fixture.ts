@@ -159,15 +159,18 @@ export function registerWorkflowMatrix(
         equal(observed.count, 3);
       }
       // 用量记录（ADR-0034）：制品里的服务给这次实验的每次调用追加一行。读取方行行读得回来，一条没丢，
-      // 并且把这些调用与归档对到同一个 Demand 上。
-      const usage = measureUsage({
+      // 并且把这些调用与归档对到同一个 Demand 上；归档经同一份制品的运行时严格读出（1.4.11，登记 D17）。
+      const artifact = path.join(process.cwd(), `plugins/${host}-wakeflow`);
+      const usage = await measureUsage({
         workspace: path.join(root, "Workspace"),
         since: null,
         until: null,
         timeline: null,
         scoreboard: null,
+        artifact,
       });
       ok(usage.sources.calls > 0);
+      deepEqual([usage.sources.archives, usage.sources.archivesUnreadable], [1, 0]);
       deepEqual([usage.sources.unreadableLines, usage.sources.dropped], [0, 0]);
       deepEqual(Object.keys(usage.sources.hosts), [host]);
       equal(Object.keys(usage.sources.versions).includes("unknown"), false);
@@ -197,12 +200,13 @@ export function registerWorkflowMatrix(
       equal(inspectLab(repository, receipt.id).status, "passed");
       const readiness = await runLab(repository, receipt.id);
       equal(readiness.status, "passed", JSON.stringify(readiness));
-      const afterReadiness = measureUsage({
+      const afterReadiness = await measureUsage({
         workspace: path.join(root, "Workspace"),
         since: null,
         until: null,
         timeline: null,
         scoreboard: null,
+        artifact,
       });
       equal(afterReadiness.sources.calls, usage.sources.calls + 5);
       deepEqual([afterReadiness.sources.unreadableLines, afterReadiness.sources.dropped], [0, 0]);

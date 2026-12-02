@@ -1,9 +1,10 @@
+import type { SizeBucket } from "./archive-design-test.js";
 import type {
   AcceptsAgainstRecord,
   ArchivedDemandReport,
   DemandMeasures,
-  SecondsDistribution,
 } from "./archive-metrics.js";
+import type { SecondsDistribution } from "./archive-walk.js";
 import type { AdherenceClass, NextAdherenceReport } from "./next-adherence.js";
 import { formatSeconds } from "./usage-report-text.js";
 
@@ -18,33 +19,33 @@ import { formatSeconds } from "./usage-report-text.js";
 const LABEL_WIDTH = 20;
 const LINE_WIDTH = 112;
 
-function count(value: number): string {
+export function count(value: number): string {
   return value.toLocaleString("en-US");
 }
 
-function plural(value: number, singular: string, pluralForm = `${singular}s`): string {
+export function plural(value: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count(value)} ${value === 1 ? singular : pluralForm}`;
 }
 
-function share(value: number, total: number): string {
+export function share(value: number, total: number): string {
   return total === 0 ? "n/a" : `${Math.round((value / total) * 100)}%`;
 }
 
-function counted(entries: readonly (readonly [string, number])[]): string {
+export function counted(entries: readonly (readonly [string, number])[]): string {
   return entries.length === 0
     ? "none"
     : entries.map(([name, value]) => `${name} ${count(value)}`).join(", ");
 }
 
 /** 计数的分布：`25 with 1, 4 with 2`（有这个值的个数在前，值在后）。 */
-function spread(histogram: Readonly<Record<string, number>>): string {
+export function spread(histogram: Readonly<Record<string, number>>): string {
   const entries = Object.entries(histogram);
   return entries.length === 0
     ? "none"
     : entries.map(([value, times]) => `${count(times)} with ${value}`).join(", ");
 }
 
-function seconds(distribution: SecondsDistribution, bound = ""): string {
+export function seconds(distribution: SecondsDistribution, bound = ""): string {
   return distribution.count === 0
     ? "none"
     : `median ${bound}${formatSeconds(distribution.median)}, max ${bound}${formatSeconds(
@@ -66,7 +67,7 @@ function wrap(line: string, width: number): string[] {
   return pieces;
 }
 
-function row(id: string, label: string, lines: readonly string[]): string[] {
+export function row(id: string, label: string, lines: readonly string[]): string[] {
   const indent = " ".repeat(5 + LABEL_WIDTH);
   return lines
     .flatMap((line) => wrap(line, LINE_WIDTH - indent.length))
@@ -133,11 +134,111 @@ function againstRecordText(c5: AcceptsAgainstRecord): string[] {
   ];
 }
 
+/** 计数里为零的项去掉；全为零时是 `none`。 */
+function nonZero(counts: Readonly<Record<string, number>>): string {
+  return counted(Object.entries(counts).filter(([, value]) => value > 0));
+}
+
+function testHalfLines(
+  report: ArchivedDemandReport,
+): Readonly<Record<"C1" | "C2" | "C3", string[]>> {
+  const tests = report.aggregate.designTest.tests;
+  if (tests.targets === 0) {
+    const none = "test targets: none in these archives";
+    return { C1: [none], C2: [none], C3: [none] };
+  }
+  const first = tests.firstResult;
+  return {
+    C1: [
+      `test targets: accepted on their first result ${count(first.acceptedOnFirstResult)} of ${count(
+        first.targetsWithResult,
+      )} with a result; first decision was accept ${count(first.firstDecisionAccept)} of ${count(
+        first.decidedTargets,
+      )} decided`,
+    ],
+    C2: [
+      `test targets: ${plural(tests.targets, "target")} in ${plural(tests.demands, "Demand")} (${count(
+        tests.retests,
+      )} retests after a product defect); attempts per target ${spread(
+        tests.attemptsPerTarget,
+      )}; reruns requested ${count(tests.reruns)}`,
+      // 运行时词汇的每一项都列出（零也列），词汇之外的跟在后面。
+      `test targets: attempts by verdict ${counted(Object.entries(tests.verdicts))}`,
+      `test targets: failed steps by classification ${counted(Object.entries(tests.failedSteps))}`,
+      `test targets: steps per contract ${spread(tests.stepsPerContract)}; step verdicts over all attempts ${counted(
+        Object.entries(tests.stepVerdicts),
+      )}`,
+    ],
+    C3: [
+      `test targets: landing to import ${seconds(tests.landingToImport)}; import to the test review decision ${seconds(
+        tests.importToDecision,
+      )}`,
+    ],
+  };
+}
+
+function sizeBuckets(buckets: readonly SizeBucket[]): string {
+  return buckets.length === 0
+    ? "none"
+    : buckets
+        .map(
+          (entry) =>
+            `${entry.bucket} median ${formatSeconds(entry.medianSeconds)} (${count(entry.results)})`,
+        )
+        .join(", ");
+}
+
+function reviewAgainstSizeLines(report: ArchivedDemandReport): string[] {
+  const size = report.aggregate.designTest.reviewAgainstSize;
+  return [
+    `review against change size (implementation results, import to the first decision): by commits reported: ${sizeBuckets(
+      size.byCommits,
+    )}`,
+    `by files changed (from commit evidence, ${count(size.withObservation)} of ${plural(
+      size.results,
+      "result",
+    )}): ${sizeBuckets(size.byFiles)}; lines changed: not recorded`,
+  ];
+}
+
+function unobservedLine(report: ArchivedDemandReport): string {
+  const unobserved = report.aggregate.designTest.commitsUnobserved;
+  return unobserved.results === 0
+    ? "commits not observed: none"
+    : `commits not observed: ${plural(unobserved.results, "result")} in ${plural(
+        unobserved.demands,
+        "Demand",
+      )}; commits named by the report ${spread(unobserved.reported)} (total ${count(
+        unobserved.reportedTotal,
+      )}), observed by a commit record ${count(
+        unobserved.observedTotal,
+      )}; named more than 8 (the import records at most 8): ${count(unobserved.aboveImportCap)}`;
+}
+
+function criteriaLines(report: ArchivedDemandReport): string[] {
+  const { testing, criteria } = report.aggregate.designTest;
+  return [
+    `testing mode: ${nonZero(testing.modes)}; not readable ${count(testing.unreadable)} of ${plural(
+      testing.demands,
+      "Demand",
+    )}`,
+    `source requirement packages read in ${plural(criteria.demands, "Demand")}: ${plural(
+      criteria.criteria,
+      "criterion",
+      "criteria",
+    )}, ${count(criteria.keyedChecks)} with a check keyed by their ac-N in the testing decision; ${plural(
+      criteria.demandsFullyKeyed,
+      "Demand",
+    )} with every criterion keyed`,
+  ];
+}
+
 function acceptanceLines(report: ArchivedDemandReport): string[] {
   const { C1, C2, C3, C4, C5 } = report.aggregate;
   const facts = C4.judgmentFacts;
+  const tests = testHalfLines(report);
   return [
-    "C  Acceptance has grounds",
+    "C  Acceptance has grounds (lines starting with 'test targets' are the Test half)",
     ...row("C1", "First result", [
       `accepted on their first result: ${count(C1.acceptedOnFirstResult)} of ${plural(
         C1.targetsWithResult,
@@ -145,24 +246,30 @@ function acceptanceLines(report: ArchivedDemandReport): string[] {
       )} with a result; first decision was accept: ${count(C1.firstDecisionAccept)} of ${count(
         C1.decidedTargets,
       )} decided targets`,
+      ...tests.C1,
     ]),
     ...row("C2", "Attempts", [
       `${plural(C2.targets, "target")}: results ${spread(C2.results)}; reworks ${spread(
         C2.reworks,
       )}; rearms ${spread(C2.rearms)}; deliveries ${spread(C2.deliveries)}`,
+      ...tests.C2,
     ]),
     ...row("C3", "Review", [
       `result to each decision on it: ${seconds(C3.eachDecision)}; result to its first decision: ${seconds(
         C3.firstDecision,
       )}`,
+      ...tests.C3,
+      ...reviewAgainstSizeLines(report),
     ]),
     ...row("C4", "Contradictions", [
       `${counted(Object.entries(C4.byKind))}; ${plural(C4.demandsWithAttention, "Demand")} list something`,
       `judgment facts: recorded ${count(facts.recorded)}, partly ${count(facts.partly)}, not recorded ${count(
         facts["not-recorded"],
       )} (accepts before 1.4.8: the first two kinds cannot be raised there), no accepts ${count(facts["no-accepts"])}`,
+      unobservedLine(report),
     ]),
     ...row("C5", "Against the record", againstRecordText(C5)),
+    ...row("C6", "Criteria and checks", criteriaLines(report)),
   ];
 }
 
@@ -278,6 +385,107 @@ function demandRow(demand: DemandMeasures): string {
   ].join("");
 }
 
+const MODE_LABELS: Readonly<Record<string, string>> = {
+  "real-environment": "real-env",
+  "controller-only": "controller",
+  "not-applicable": "n/a",
+};
+
+function attemptSummary(demand: DemandMeasures): string {
+  const verdicts: Record<string, number> = {};
+  const failed: Record<string, number> = {};
+  for (const attempt of demand.designTest.testTargets.flatMap((target) => target.attempts)) {
+    verdicts[attempt.verdict] = (verdicts[attempt.verdict] ?? 0) + 1;
+    for (const [kind, value] of Object.entries(attempt.failedSteps)) {
+      failed[kind] = (failed[kind] ?? 0) + value;
+    }
+  }
+  const failedText =
+    Object.keys(failed).length === 0 ? "" : `; failed steps ${counted(Object.entries(failed))}`;
+  return `${counted(Object.entries(verdicts))}${failedText}`;
+}
+
+function optionalCount(value: number | null): string {
+  return value === null ? "-" : String(value);
+}
+
+function testDemandRow(demand: DemandMeasures): string {
+  const tests = demand.designTest.testTargets;
+  const { testing } = demand;
+  return [
+    `${String(demand.number).padStart(3)}  `,
+    cell(testing.mode === null ? "unreadable" : (MODE_LABELS[testing.mode] ?? testing.mode), 12),
+    cell(`${optionalCount(testing.keyedChecks)}/${optionalCount(testing.criteria)}`, 9),
+    cell(String(tests.length), 7),
+    cell(String(tests.reduce((sum, target) => sum + target.attempts.length, 0)), 10),
+    cell(String(tests.reduce((sum, target) => sum + target.reruns, 0)), 8),
+    cell(tests.map((target) => target.steps).join("+") || "-", 8),
+    cell(formatSeconds(medianOf(tests.flatMap((target) => target.landingToImport))), 12),
+    cell(formatSeconds(medianOf(tests.flatMap((target) => target.importToDecision))), 12),
+    attemptSummary(demand),
+  ].join("");
+}
+
+function testDemandLines(report: ArchivedDemandReport): string[] {
+  const rows = report.demands.filter(
+    (demand) =>
+      demand.designTest.testTargets.length > 0 || demand.testing.mode === "real-environment",
+  );
+  if (rows.length === 0) return [];
+  return [
+    "",
+    "Per Demand with test targets or the real-environment mode (keyed checks/criteria, steps per contract)",
+    `${"#".padStart(3)}  ${cell("mode", 12)}${cell("keyed", 9)}${cell("tests", 7)}${cell(
+      "attempts",
+      10,
+    )}${cell("reruns", 8)}${cell("steps", 8)}${cell("land>import", 12)}${cell(
+      "import>dec.",
+      12,
+    )}attempt verdicts`,
+    ...rows.map(testDemandRow),
+  ];
+}
+
+function sumOf(values: readonly number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
+
+function sizeDemandRow(demand: DemandMeasures): string {
+  const reviews = demand.designTest.reviewAgainstSize;
+  const unobserved = demand.designTest.commitsUnobserved;
+  const files = reviews.flatMap((entry) => (entry.files === null ? [] : [entry.files]));
+  const bytes = reviews.flatMap((entry) => (entry.patchBytes === null ? [] : [entry.patchBytes]));
+  const reviewed = reviews.flatMap((entry) =>
+    entry.reviewSeconds === null ? [] : [entry.reviewSeconds],
+  );
+  return [
+    `${String(demand.number).padStart(3)}  `,
+    cell(String(reviews.length), 9),
+    cell(formatSeconds(medianOf(reviewed)), 12),
+    cell(String(sumOf(reviews.map((entry) => entry.commits))), 9),
+    cell(files.length === 0 ? "not recorded" : count(sumOf(files)), 14),
+    cell(bytes.length === 0 ? "not recorded" : count(sumOf(bytes)), 14),
+    unobserved.length === 0
+      ? "-"
+      : unobserved.map((entry) => `${entry.observed}/${entry.reported}`).join(", "),
+  ].join("");
+}
+
+function sizeDemandLines(report: ArchivedDemandReport): string[] {
+  const rows = report.demands.filter((demand) => demand.designTest.reviewAgainstSize.length > 0);
+  if (rows.length === 0) return [];
+  return [
+    "",
+    "Per Demand: implementation results, median review time, change size (files and patch bytes",
+    "from commit evidence), commits not observed as observed/named per result",
+    `${"#".padStart(3)}  ${cell("results", 9)}${cell("review", 12)}${cell("commits", 9)}${cell(
+      "files",
+      14,
+    )}${cell("patch bytes", 14)}not observed`,
+    ...rows.map(sizeDemandRow),
+  ];
+}
+
 function perDemandLines(report: ArchivedDemandReport): string[] {
   if (report.demands.length === 0) return [];
   return [
@@ -315,6 +523,8 @@ export function renderArchivedDemandReport(report: ArchivedDemandReport): string
     "",
     ...readerLines(report),
     ...perDemandLines(report),
+    ...testDemandLines(report),
+    ...sizeDemandLines(report),
   ];
   return `${lines.join("\n")}\n`;
 }

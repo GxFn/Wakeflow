@@ -1,6 +1,7 @@
 import path from "node:path";
 import type {
   ArchiveRuntime,
+  RuntimeArchivedAuthority,
   RuntimeCommit,
   RuntimeEvent,
   RuntimeHistory,
@@ -127,12 +128,38 @@ async function readStrict(
   return { archiveRef, terminalRevision, commits, events, history };
 }
 
+/**
+ * 一个严格读出的归档的根权威：负载里的 `identity.json` 与 `authority.json`，核对修订 1 的发布事件记着它们的
+ * 摘要，再经账本的只读解析（`readArchivedAuthority`）。读不出时抛出，由调用方带原因记下。
+ */
+export async function readArchiveAuthority(
+  runtime: ArchiveRuntime,
+  ledger: RuntimeRoot,
+  strict: StrictArchive,
+): Promise<RuntimeArchivedAuthority> {
+  const first = strict.commits[0];
+  if (first === undefined) throw new Error("archive has no commits");
+  const payload = await runtime.openRoot(
+    path.join(ledger.absolutePath, ...strict.archiveRef.split("/"), "payload"),
+    "$archive/payload",
+  );
+  try {
+    return await runtime.readArchivedAuthority(ledger, payload, first);
+  } finally {
+    await payload.close();
+  }
+}
+
+/** 不读宽松一遍时宽松一侧的值：只有第 F10 行比对两种读法。 */
+const LENIENT_NOT_READ: Unreadable = Object.freeze({ unreadable: "not-read" });
+
 /** 一个归档的两种读法，各自读不出时各自带原因。 */
 async function readBoth(
   runtime: ArchiveRuntime,
   ledger: RuntimeRoot,
   archiveRef: string,
   terminalRevision: number,
+  withLenient: boolean,
 ): Promise<Pick<ReadArchive, "strict" | "lenient">> {
   let strict: StrictArchive | Unreadable;
   let lenient: RuntimeLenientArchiveEvents | Unreadable;
@@ -141,6 +168,7 @@ async function readBoth(
   } catch (error: unknown) {
     strict = { unreadable: unreadableReason(error) };
   }
+  if (!withLenient) return { strict, lenient: LENIENT_NOT_READ };
   try {
     lenient = await runtime.readLenientArchiveEvents(ledger, archiveRef);
   } catch (error: unknown) {
@@ -197,10 +225,14 @@ function byArchiveTime(left: Located, right: Located): number {
   return left.demandId < right.demandId ? -1 : left.demandId > right.demandId ? 1 : 0;
 }
 
-/** 账本里每个已归档 Demand 的最新修订，按归档时刻编号。账本打不开或列不出时抛出。 */
+/**
+ * 账本里每个已归档 Demand 的最新修订，按归档时刻编号。账本打不开或列不出时抛出。`lenient: false` 时不读宽松的
+ * 一遍（只有 F10 要它）。
+ */
 export async function readLedgerArchives(
   runtime: ArchiveRuntime,
   ledgerPath: string,
+  options: Readonly<{ lenient: boolean }> = { lenient: true },
 ): Promise<readonly ReadArchive[]> {
   const ledger = await runtime.openRoot(ledgerPath, "$ledger");
   try {
@@ -213,7 +245,13 @@ export async function readLedgerArchives(
       const place = entry.located;
       const read = isUnreadable(place)
         ? { strict: place, lenient: place }
-        : await readBoth(runtime, ledger, place.archiveRef, place.terminalRevision);
+        : await readBoth(
+            runtime,
+            ledger,
+            place.archiveRef,
+            place.terminalRevision,
+            options.lenient,
+          );
       archives.push({
         number: index + 1,
         demandId: entry.demandId,

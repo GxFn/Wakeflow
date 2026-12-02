@@ -30,6 +30,12 @@ import {
 } from "./metrics/archive-report-text.js";
 import { DEFAULT_ARCHIVE_RUNTIME_ARTIFACT } from "./metrics/archive-runtime.js";
 import {
+  type CatalogueTable,
+  measureCatalogueTable,
+  renderCatalogueTable,
+} from "./metrics/catalogue-table.js";
+import { renderWorkspaceCensus } from "./metrics/census-report-text.js";
+import {
   type DemandArchiveMetrics,
   measureArchivedDemand,
   measureSessionTranscript,
@@ -43,6 +49,7 @@ import {
   renderUsageScoreboard,
   renderUsageTimeline,
 } from "./metrics/usage-report-text.js";
+import { measureWorkspaceCensus, type WorkspaceCensus } from "./metrics/workspace-census.js";
 import { planVersionBump } from "./release/bump-version.js";
 import { refreshPluginCache } from "./release/cache-refresh.js";
 import {
@@ -108,9 +115,11 @@ npm run wf -- timings apply --receipt .build/verification/run-ID/receipt.json
 npm run wf -- metrics archive --dir ARCHIVE_REVISION_DIR
 npm run wf -- metrics transcript --input SESSION_JSONL [--since ISO_TIME] [--until ISO_TIME]
 npm run wf -- metrics storage --candidate PLUGIN_ARTIFACT --root DISPOSABLE_WORKSPACE [--tool wakeflow_NAME] [--arguments JSON] [--runs N]
-npm run wf -- metrics usage --root WORKSPACE [--since ISO_TIME] [--until ISO_TIME] [--timeline N|latest] [--scoreboard N|latest] [--json]
+npm run wf -- metrics usage --root WORKSPACE [--since ISO_TIME] [--until ISO_TIME] [--timeline N|latest] [--scoreboard N|latest] [--candidate PLUGIN_ARTIFACT] [--json]
 npm run wf -- metrics demands --ledger LEDGER_ROOT [--candidate PLUGIN_ARTIFACT] [--json]
 npm run wf -- metrics next --ledger LEDGER_ROOT [--candidate PLUGIN_ARTIFACT] [--json]
+npm run wf -- metrics census --root WORKSPACE [--candidate PLUGIN_ARTIFACT] [--json]
+npm run wf -- metrics table --ledger LEDGER_ROOT [--root WORKSPACE] [--candidate PLUGIN_ARTIFACT] [--json]
 
 Verification writes private receipts under .build/verification/. It never rebuilds plugins/ implicitly.
 Verify gate refuses to start on a Node other than the one .nvmrc pins, unless WAKEFLOW_ALLOW_UNPINNED_NODE=1 is set for a deliberate run on another version; quick and artifact only report the difference (summary field node).
@@ -656,27 +665,44 @@ function demandChoice(value: string | undefined): number | "latest" | null {
   return /^[1-9]\d{0,5}$/u.test(value) ? Number(value) : invalid();
 }
 
+/** 读归档用的制品：`--candidate`，缺省是本检出里提交的 Claude Code 制品（相对 `root`）。 */
+function archiveArtifact(options: Map<string, string[]>, root: string): string {
+  return path.resolve(root, options.get("--candidate")?.[0] ?? DEFAULT_ARCHIVE_RUNTIME_ARTIFACT);
+}
+
 /**
  * 一个工作区的用量报告（ADR-0034）：缺省打印文字，`--json` 给出同一组数字。`--scoreboard` 时文字只给那个
- * Demand 的四个数（`--timeline` 照样跟在后面）。只读。
+ * Demand 的四个数（`--timeline` 照样跟在后面）。归档经 `--candidate` 的运行时读。只读。
  */
-function runUsageMetrics(options: Map<string, string[]>, root: string): UsageReport | ToolingText {
+async function runUsageMetrics(
+  options: Map<string, string[]>,
+  root: string,
+): Promise<UsageReport | ToolingText> {
   const workspace = options.get("--root")?.[0];
   const since = options.get("--since")?.[0] ?? null;
   const until = options.get("--until")?.[0] ?? null;
-  const allowed = ["--root", "--since", "--until", "--timeline", "--scoreboard", "--json"];
+  const allowed = [
+    "--root",
+    "--since",
+    "--until",
+    "--timeline",
+    "--scoreboard",
+    "--json",
+    "--candidate",
+  ];
   if (
     workspace === undefined ||
     [...options.keys()].some((key) => !allowed.includes(key)) ||
     [since, until].some((value) => value !== null && Number.isNaN(Date.parse(value)))
   )
     invalid();
-  const report = measureUsage({
+  const report = await measureUsage({
     workspace: path.resolve(root, workspace),
     since,
     until,
     timeline: demandChoice(options.get("--timeline")?.[0]),
     scoreboard: demandChoice(options.get("--scoreboard")?.[0]),
+    artifact: archiveArtifact(options, root),
   });
   if (options.has("--json")) return report;
   const sections = options.has("--scoreboard") ? [] : [renderUsageReport(report)];
@@ -706,13 +732,7 @@ async function runArchiveMetrics(
     [...options.keys()].some((key) => !["--ledger", "--candidate", "--json"].includes(key))
   )
     invalid();
-  const request = {
-    ledger: path.resolve(root, ledger),
-    artifact: path.resolve(
-      root,
-      options.get("--candidate")?.[0] ?? DEFAULT_ARCHIVE_RUNTIME_ARTIFACT,
-    ),
-  };
+  const request = { ledger: path.resolve(root, ledger), artifact: archiveArtifact(options, root) };
   if (action === "demands") {
     const report = await measureArchivedDemands(request);
     if (options.has("--json")) return report;
@@ -733,6 +753,52 @@ async function runArchiveMetrics(
   };
 }
 
+/**
+ * 工作区普查（测量清单的工具批次 3）与整张测量表（批次 5）：缺省打印文字，`--json` 给出同一组数字（没有标识）。
+ * 普查只读一个工作区；表读一份账本，给了 `--root` 时再读那个工作区的用量记录与普查。只读。
+ */
+async function runCatalogueMetrics(
+  action: "census" | "table",
+  options: Map<string, string[]>,
+  root: string,
+): Promise<WorkspaceCensus | CatalogueTable | ToolingText> {
+  const workspace = options.get("--root")?.[0];
+  const ledger = options.get("--ledger")?.[0];
+  const allowed = action === "census" ? ["--root"] : ["--ledger", "--root"];
+  if (
+    (action === "census" ? workspace === undefined : ledger === undefined) ||
+    [...options.keys()].some((key) => ![...allowed, "--candidate", "--json"].includes(key))
+  )
+    invalid();
+  const artifact = archiveArtifact(options, root);
+  const resolvedWorkspace = workspace === undefined ? null : path.resolve(root, workspace);
+  if (action === "census") {
+    const census = await measureWorkspaceCensus({
+      workspace: resolvedWorkspace ?? invalid(),
+      artifact,
+    });
+    if (options.has("--json")) return census;
+    return {
+      kind: "WakeflowToolingText",
+      schemaVersion: 1,
+      status: census.status,
+      text: renderWorkspaceCensus(census),
+    };
+  }
+  const table = await measureCatalogueTable({
+    ledger: path.resolve(root, ledger ?? invalid()),
+    workspace: resolvedWorkspace,
+    artifact,
+  });
+  if (options.has("--json")) return table;
+  return {
+    kind: "WakeflowToolingText",
+    schemaVersion: 1,
+    status: table.status,
+    text: renderCatalogueTable(table),
+  };
+}
+
 /** 1.4 的三个度量（归档里的手写字节数与两段时长，会话记录里的工具调用数）、存储调用数与用量报告。只读。 */
 function runMetricsCommand(
   action: string | undefined,
@@ -741,12 +807,13 @@ function runMetricsCommand(
 ):
   | DemandArchiveMetrics
   | SessionCallMetrics
-  | UsageReport
-  | ToolingText
+  | Promise<UsageReport | ToolingText>
   | Promise<ArchivedDemandReport | NextAdherenceReport | ToolingText>
+  | Promise<WorkspaceCensus | CatalogueTable | ToolingText>
   | Promise<Readonly<StorageMetrics>> {
   if (action === "usage") return runUsageMetrics(options, root);
   if (action === "demands" || action === "next") return runArchiveMetrics(action, options, root);
+  if (action === "census" || action === "table") return runCatalogueMetrics(action, options, root);
   if (action === "storage") {
     const candidate = options.get("--candidate")?.[0];
     const workspace = options.get("--root")?.[0];

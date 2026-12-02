@@ -270,6 +270,18 @@ test("助手源文件改动经资源边传播：两个资产模块与生成器�
   equal(selection.fullGateRecommended, false);
 });
 
+test("在本仓库里，助手片段的资源边与普查照写的落地规则都选中把两者对齐的那个测试", () => {
+  // 普查（`wf metrics census`）照写了助手 `hook-records.mjs` 的落地规则；把它钉在原文上的是这个宿主测试。片段一改，
+  // 资源边的种子是两个资产模块（上一条用例钉住），沿静态图到达它；照写的一份一改，也直接到达它。
+  const pin = "tests/hosts/claude-code/claude-code-landing-conversed-rule.test.ts";
+  ok(
+    testSourcesDependingOn(process.cwd(), "src/hosts/claude-code/claude-code-tmux-asset.ts").has(
+      pin,
+    ),
+  );
+  ok(testSourcesDependingOn(process.cwd(), "tooling/metrics/workspace-census.ts").has(pin));
+});
+
 test("按路径清点 `src/` 的测试与复杂度允许清单的测试不经任何导入：`src/` 里任何改动都带上它们", (t) => {
   const root = fixture(t);
   write(

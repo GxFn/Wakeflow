@@ -567,6 +567,8 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 
 公共 MCP 入口给每次公共工具调用往工作区的 `.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl` 追加一行（[ADR-0034](../decisions/0034-local-usage-records.md)：工具、记下的请求成员、结局、耗时、时刻、窗口角色、制品版本与 Demand id）。这条命令是它唯一的读者（`tooling/metrics/usage-metrics.ts` 与 `usage-report-text.ts`）：读一个工作区里各宿主的月文件，按配置里的 Ledger 根读归档，再看活动根里还开着的 Demand，合成一份报告。只读，不改工作区，不进制品。缺省打印文字，`--json` 给出同一组数字（`kind: "WakeflowUsageReport"`）。
 
+**归档经运行时严格读出**（1.4.11，登记 D17）：报告不再自己解析归档里的事件，而是像第 32 节那样从一份制品（缺省是本检出里提交的 Claude Code 制品，`--candidate` 换一份）加载已编译的模块读账本（`tooling/metrics/archive-outcome.ts`），从与 `wf metrics demands` 同一次走读取数，所以第 1、3、4 行与 `--scoreboard` 的归档数和第 32 节的 C1、C3、D4 逐项相同。没有 Ledger（配置读不出、`archives/` 不在）时不加载制品。严格读不出的归档带原因记下，`Sources` 下面多一行 `Archives not read strictly: N`（原因由 `wf metrics demands` 列出）；账本打不开时那一行是 `Ledger not readable: <原因>`，报告照常给出；两样都没有时文字与之前逐字相同。读不出的归档不是"没有归档"：这样的 Demand 在每个 Demand 一行的表里状态是 `archive unreadable`，`--scoreboard` 的三个归档数写 `n/a: the archive could not be read strictly`，下面一行 `why the archive was not read` 给出原因（与 `wf metrics demands` 印的同一个；账本打不开时是 `ledger not readable: <原因>`）。第 14 行与 `--scoreboard` 的完成数只数读得出的归档，有读不出的时写明 `read strictly` 与 `N archives not read (not counted)`，不把它们当作零（它们是不是完成、在不在时间窗里都不知道）；账本打不开时写 `completed Demands unknown`。
+
 **输出里没有任何标识与路径。** Demand 按第一次出现的次序编号（取自留着的全部月文件，不随 `--since`、`--until` 变；最旧的月文件被修剪之后编号会前移）。文件可以被同一用户改写，所以读的一方按记号的词法核对每个字段：对不上的可选字段当作没有，必填字段对不上、不是 JSON、别的版本、写到一半的末行都算"读不出的行"，只计数。
 
 总表十四行，前四行与第 14 行里归档来的数只取终态事件落在时间窗内的归档：
@@ -575,8 +577,8 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 | --- | --- | --- |
 | 1 Demands | 记录、活动根、归档 | 有调用记录的 Demand 数（其中调用过 `quick_demand` 的算 quick）；活动根里此刻开着的；归档的结局与目标的工作类型 |
 | 2 Calls per Demand | 记录 | 带 Demand id 的调用按 Demand 计数的中位数与 p90，全部窗口与 Controller（没有角色的进程都算 Controller）分开；只读调用的占比（四个读工具、`mode=preview`、`operation=inspect`）；不带 Demand id 的调用数（窗口登记、不点名 Demand 的 `status`、维护等，归不到任何一个 Demand） |
-| 3 Sent back | 归档 | 决定里 `rework` 与 `request-another-attempt` 的占比；第一个决定就是 `accept` 的目标数 |
-| 4 Time | 归档 | 完成的 Demand 从第一个事件到终态事件；目标干活与评审两段的中位数（口径同第 28 节） |
+| 3 Sent back | 归档 | 决定里 `rework` 与 `request-another-attempt` 的占比；一次通过的目标数：接受的那份结果就是这个目标第一份结果的（分母是有结果的目标，1.4.11 起，D17）；下一行照它的意思印出旧的数"第一个决定就是 `accept`"（分母是有过决定的目标） |
+| 4 Time | 归档 | 完成的 Demand 从第一个事件到归档清单记的终态事件（续接过的 Demand 是最后一次完成，1.4.11 起，D17）；目标干活（落地到导入）与评审（导入到针对它的每一份决定）两段的中位数（同第 32 节的 B3 与 C3 第一个数） |
 | 5 Waiting | 记录 | 见下 |
 | 6 Call duration | 记录 | 服务端耗时（角色门之前到结果投影完成）的中位数、p90、p99；p90 最高的三个工具 |
 | 7 Not ok | 记录 | 返回错误信封的调用：`io-failure` 与 `unexpected` 算 failure，`invalid-request` 单列，其余是 refusal，各按 `code/reason` 计数 |
@@ -610,7 +612,7 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 
 **1.4.8 之前写的行。** 上面两个数用到的三个成员（`waitingOn.party`、`continuation.kind`、`package.demandType`，[ADR-0034](../decisions/0034-local-usage-records.md) 的 2026-11-30 补记）1.4.8 起才记。一行出自记它们的写入方，要么它带着其中一个，要么它的制品版本是 1.4.8 或更晚。时间窗（每个 Demand 一行的表与 `--scoreboard` 里是这一个 Demand）里一行这样的都没有，两个数都印 `not recorded before 1.4.8`，`--json` 里是 null，不印零，也不从别的记录推。有这样的行时照常计数，更早写下的照实分开：续接与发布的应用在新的写入方那里一定带种类与类型（请求 Schema 要求它们），所以这样一行没带就是更早写的（1.4.8 开发构建在操作表加上它们之前写的行也是），第 14 行前面加 `at least` 并给出这些行的条数（`kindNotRecorded`、`typeNotRecorded`）；更早写的 blocked 决定分不出在等谁，搁置的问题印 `at least n` 并给出它们的条数（`unclassified`）。
 
-**四个数。** `--scoreboard N` 或 `--scoreboard latest` 只打印这个 Demand 的四个数：停下等用户（次数与合计，没结束的单列）、首个结果即接受的目标（第一个决定就是 `accept` 的目标数与有过决定的目标数，口径同第 3 行）、评审时长的中位数与发布到归档（口径同第 4 行）；后三个取这一个 Demand 的归档，不论它的终态是否落在时间窗内。Demand 还开着时这三行写 `not yet`，Ledger 里没有它的归档时写 `n/a`，不打印零。停下的下一行是这个 Demand 搁置着等使用者的问题，最后一行是质量护栏：它属于时间窗，所以写明 `in this window`。可以与 `--timeline` 同用，时间线跟在后面；`--json` 照样给出整份报告，其中 `scoreboard` 是这些数（`questionsParkedForUser` 与 `quality` 在内）。
+**四个数。** `--scoreboard N` 或 `--scoreboard latest` 只打印这个 Demand 的四个数：停下等用户（次数与合计，没结束的单列）、首个结果即接受的目标（接受的那份结果就是第一份结果的目标数与有结果的目标数，口径同第 3 行；1.4.11 之前这一行标着同样的名字、算的却是"第一个决定就是 `accept`"，D17）、评审时长的中位数与发布到归档（口径同第 4 行）；后三个取这一个 Demand 的归档，不论它的终态是否落在时间窗内。Demand 还开着时这三行写 `not yet`，Ledger 里没有它的归档时写 `n/a`，不打印零。停下的下一行是这个 Demand 搁置着等使用者的问题，最后一行是质量护栏：它属于时间窗，所以写明 `in this window`。可以与 `--timeline` 同用，时间线跟在后面；`--json` 照样给出整份报告，其中 `scoreboard` 是这些数（`questionsParkedForUser` 与 `quality` 在内）。
 
 **时间线。** `--timeline N` 或 `--timeline latest`（最后出现的那个 Demand）在报告后面打印这个 Demand 的调用：相对第一次调用的时刻、角色、工具、操作、结局（成功时是结果的 `status`，没有就是 `ok`；失败时是 `code/reason`）与耗时，十分钟以上的空档单独一行，最后给出这段时间里不带 Demand id 的调用按工具的计数。`--timeline` 或 `--scoreboard` 点名的 Demand 在时间窗里没有调用时，命令说明这一点并以 1 退出。
 
@@ -623,10 +625,10 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 - 归档来的数与记录来的数互相独立：归档早于记录开始的 Demand 只出现在第 1、3、4 行。
 - 每个 Demand 一行的表里，状态取自归档（`archived completed`、`archived cancelled`）与活动根（`open`）；记录里有这个 id、两处都没有它的是 `unknown`（调用时带了一个不存在的 Demand id，或者 Ledger 读不到）。
 - 记录里没有目标或结果的标识：所以阻塞只计个数，量不出一份搁下的结果等了多久。几个 Design 窗口同时工作时，需求阶段的串分不开。
-- 首个结果即接受沿用归档的口径"第一个决定就是 `accept`"：先阻塞或升级、之后在同一份结果上接受的目标不算在内。
+- 首个结果即接受（1.4.11 起，D17）是"接受的那份结果就是这个目标的第一份结果"：先阻塞或升级、之后在同一份结果上接受的目标算在内；旧的"第一个决定就是 `accept`"只在第 3 行的第二行照它的意思印出。在 9 个一次性工作区的 54 份测试归档上两者是 60 与 58（72 个目标）。
 - 质量护栏只数 Wakeflow 自己记下的两种动作。在 Wakeflow 之外修掉的缺陷、用别的续接种类或需求类型提出的修复不在里面；它说的是查实的缺陷有没有回到流程里，不是产品有多少缺陷。
 
-夹具与每个数的出处在 `tests/tooling/metrics/usage-metrics.test.ts`；制品冒烟的 lab 矩阵在每个实验之后读一遍用量文件，要求行行可读、没有丢，并核对制品写下的新成员读得回来（`judgment` 实验有一次停下与一个搁置着等使用者的问题，每个实验的质量护栏是 0 而不是 `not recorded before 1.4.8`）。
+夹具与每个数的出处在 `tests/tooling/metrics/usage-metrics.test.ts`：手写的归档没有清单与摘要链，严格的读法读不出，所以那里的用例把同一批事件放在内存里经同一个 `archiveOutcomeOf` 算出结局，接线的用例经命令行走真的运行时读法，看到的是两份读不出的归档。经运行时读真归档、与 `wf metrics demands` 逐项相同的那一半在 `archive-metrics.load.test.ts`（lab 的归档）。制品冒烟的 lab 矩阵在每个实验之后读一遍用量文件，要求行行可读、没有丢、实验的那份归档经那份制品的运行时读得出，并核对制品写下的新成员读得回来（`judgment` 实验有一次停下与一个搁置着等使用者的问题，每个实验的质量护栏是 0 而不是 `not recorded before 1.4.8`）。
 
 ## 32. 一份账本的全部归档：测量清单的各行
 
@@ -636,7 +638,7 @@ npm run --silent wf -- metrics demands --ledger "<ledger-root>" --candidate plug
 npm run --silent wf -- metrics demands --ledger "<ledger-root>" --json > .build/metrics/demands.json
 ```
 
-[测量清单](./backbone-and-measurements.md)第 7 节的工具批次 1（`tooling/metrics/archive-metrics.ts`、`archive-reading.ts`、`archive-runtime.ts`、`archive-report-text.ts`）。它读一份账本里每个已归档 Demand 的最新修订，按清单的编号算 B1、B2、B3、B5、C1–C5、D2、D4、D7 与 F10，先给全账本的汇总，再给每个 Demand 一行。工作区配置里的 `storage.ledgerRoot` 就是 `--ledger` 要的目录；命令只读账本，不碰工作区的活动根。
+[测量清单](./backbone-and-measurements.md)第 7 节的工具批次 1（`tooling/metrics/archive-metrics.ts`、`archive-walk.ts`、`archive-design-test.ts`、`archive-reading.ts`、`archive-runtime.ts`、`archive-report-text.ts`）。它读一份账本里每个已归档 Demand 的最新修订，按清单的编号算 B1、B2、B3、B5、C1–C6、D2、D4、D7 与 F10，其中 C1–C3 里以 `test targets` 开头的行是 Test 半边（C1、C3 各一行，C2 四行），C3 多两行、C4 多一行 [Design/Test 设计](../reviews/2026-12-02-design-test-roles-design.md)第 7 节要读的两项（1.4.11）；先给全账本的汇总，再给每个 Demand 一行，有测试目标或真实环境模式的 Demand 与有实现结果的 Demand 各再有一张表。工作区配置里的 `storage.ledgerRoot` 就是 `--ledger` 要的目录；命令只读账本，不碰工作区的活动根。
 
 **归档只经运行时自己的严格路径读**（[数据地图](./local-data-map.md)第 6 节第 4 条，登记 L34）：归档已经有三个读者，测量工具不再多一个解析。命令从一份制品（缺省是本检出里提交的 Claude Code 制品，`--candidate` 换一份）按文件路径加载已编译的模块，加载前照 lab 的做法核对制品与它的清单，结果里带上宿主、版本与清单摘要。用到的运行时函数：清单与定位是 `listArchivedDemandIds`、`locateLatestDemandArchive`；审计出的历史是 `readArchivedDemandHistory`（完成的返回与归档页读的同一份）；提交序列是它内部用的同一个读取器 `readAllDemandFileEventCommits`（`archived` 节点政策），两次读到的提交数必须相同；每条事件经 `upcastDemandEventSourcingStoredEvent` 升级到当前版本再读成员；判断是 `judgeDemand(demandJudgmentRecordsOf(历史))`，问题是 `demandUserQuestionsOf`；阶段由 `applyDemandEventStreamCommit` 逐条提交折出。命令自己只做计数、配对与时长。整份只读：打开的根都以 `durability: "none"` 打开，从不写。缺省打印文字（Demand 按归档时刻编号，不印任何 Demand、目标、窗口、会话或认领的标识）；`--json` 给出同一组数字，外加每个 Demand、每份投递、每个目标的行与 Demand 标识，所以只放在 `.build/` 下，不提交。
 
@@ -646,11 +648,16 @@ npm run --silent wf -- metrics demands --ledger "<ledger-root>" --json > .build/
 | B2 | 每个结局：第一代从准备事件、之后各代从那一代的重发事件，到记下结局；两种分开给 |
 | B3 | 每份结果：它的投递在导入之前最近一次记下结局（落地）到导入。与第 28 节"目标干活"同一口径 |
 | B5 | 每份结果的"落地 → 导入"区间。相互重叠（严格重叠，首尾相接不算）连成的组里，含两个以上目标的组数、这些组里的目标数，与同一时刻在干活的目标数的最大值；落地了没有导入的投递单列为没有终点的区间，不进比对 |
-| C1 | 两个数：接受的那份结果就是这个目标第一份结果的目标数（分母是有结果的目标），与第一个决定就是 `accept` 的目标数（分母是有过决定的目标，第 31 节第 3 行与 `--scoreboard` 的口径）。先升级或搁置、之后在同一份结果上接受的目标只算在前一个里 |
+| C1 | 两个数：接受的那份结果就是这个目标第一份结果的目标数（分母是有结果的目标；这是"一次通过"唯一的定义，第 31 节第 3 行与 `--scoreboard` 1.4.11 起是同一个数，D17），与第一个决定就是 `accept` 的目标数（分母是有过决定的目标，照它的意思标明的旧数）。先升级或搁置、之后在同一份结果上接受的目标只算在前一个里。`test targets` 一行是只数测试目标的同两个数 |
 | C2 | 每个目标：结果数、送回数（`rework` 与 `request-another-attempt`）、`blocked`、`escalate`、重发、投递数、投递代际（投递数加重发）；汇总是各数在目标上的分布 |
 | C3 | 结果导入到针对它的每一份决定（第 28 节的口径，搁置的等待在内），与到它的第一份决定（不含搁置的等待） |
 | C4 | 判断的"需要你看的"清单（完成的返回与归档页同一份），按七种计数。每个归档还说判断事实记了没有：接受全由 1.4.8 起的决定写下为 `recorded`，全都更早为 `not recorded`（第一、二种在那里提不出，记作未记录，不算零），两种都有为 `partly`，没有接受为 `no accepts` |
+| C2 的 Test 半边 | 每个测试目标：每份测试结果是一次尝试，记它报告的整体判定（运行时的 `TEST_STEP_VERDICTS`：`pass`、`fail`、`blocked`、`cannot-conclude`）与判定不是 `pass` 的步骤按失败分类的计数（`TEST_FAILURE_CLASSIFICATIONS`：`product-defect`、`harness-defect`、`environment`、`flaky`、`missing-evidence`、`out-of-scope`、`needs-decision`；没写分类的是 `unclassified`）；`request-another-attempt` 的决定数（再来一次）；合同的步骤数；所有尝试里逐步判定的计数；带 `lineage.kind = retest` 的是产品缺陷修复之后的重测目标。汇总把词汇的每一项都列出，零也列 |
+| C3 的 Test 半边 | 每份测试结果：测试落地到导入（同 B3），导入到针对它的第一份决定（测试评审） |
+| C3 评审对改动大小 | 每份实现结果：导入到第一份决定，对报告里的提交数，与这些提交里有提交证据的、登记时观察到的改动路径数之和与补丁字节数之和；一个提交证据都没有时路径与字节写 `not recorded`。行数没有记下，写明。按提交数（1、2–3、4–8、多于 8）与路径数（1–5、6–20、21–100、多于 100、没有记下）分组给中位数。不跑 git，不读产品仓库 |
+| C4 提交没有观察到 | 判断"需要你看的"第五种（`commits-unobserved`）的每一项：报告里的提交数，与其中有带观察的提交记录的个数（报告数减去判断给出的未观察数）；汇总给出项数、Demand 数、报告数的分布与总和、观察到的总和，与报告多于 8 个提交的项数——导入时自动登记的提交至多 8 个（结果评审切片的 `AUTO_COMMIT_EVIDENCE_MAXIMUM`，没有导出，这里只作标注） |
 | C5 | 由 1.4.8 起的决定接受的目标的每个单元：结论不是"满足"而依据是 `none` 的算 accepted unchecked，其余（依据是"未记录"的除外）算 accepted not met，并按依据人（`target`、`controller`、`test-step`，与判断函数同一种分法）计数；两类各分写了依据（交出去的事项、使用者的回答）与没写——没写的就是判断提的第一、二种。另数目标自己说没满足或没跑、Controller 的检查或测试步骤说满足了的单元。更早接受的目标只计个数，记作未记录 |
+| C6 | 每个 Demand 的测试模式（归档负载里的权威 `testingDecision.mode`，经第 33 节同一条闭合读出），与源需求包里的验收条目数（运行时的 `readRequirementPackageItems`）和其中有几条在 landing 文档的测试决策一节有一条以它的 `ac-N` 开头的顶层条目（`ac-3：…`、`ac-3: …`；章节与列表经运行时的 `parseMarkdownSections`、`resolveRequirementSectionAnchor`、`parseMarkdownListItems` 读，记录与成员的摘要要和谱系对上）。只读源需求包，续接时并入的补充包不在里面；读不出的带原因，不让这个归档读不出 |
 | D2 | 问过使用者的每个问题：上报的等待是记下问题到记下回答（两个时刻都是 Wakeflow 的时钟，确切值），搁置的是搁置到恢复（只是上界，文字里印 `<=`）；没有回答的只计数；另给更早写的、分不出在等谁的 `blocked` 决定数 |
 | D4 | 第一个事件到归档清单记的终态事件 |
 | D7 | 提交 k 到 k+1 之间的时间记在提交 k 之后每个目标所在的阶段上；汇总是每个阶段的目标数、合计与按目标的中位数，按骨架的次序排。`accepted`、`superseded`、`test-accepted` 是目标结束之后到 Demand 的下一个事件为止的时间，多半在等别的目标或完成 |
@@ -661,9 +668,10 @@ npm run --silent wf -- metrics demands --ledger "<ledger-root>" --json > .build/
 - 一个归档读不出（清单坏、没有修订、提交链断、审计不过）时带原因列出：错误链上每层的 `code/reason` 与逻辑位置（`$commits/2` 这类），没有路径与标识。其余照算，命令照常给出报告；账本本身打不开、或制品与清单不符时命令失败。
 - 只读每个 Demand 的最新修订；时刻都是 Wakeflow 记下事件的时刻，看不见 Controller 的回合、只读调用与宿主一侧的等待。
 - 规则是那份制品的：用哪一版读，就按那一版的严格规则；旧制品读新写的归档可能读不出，会带原因列出。
-- 与现有的宽松解析（第 28 节，第 31 节的归档数）的对照：B3、C3 的"每份决定"、C1 的第二个数与它们同一口径，在测试的 lab 归档与 54 份测试工作区归档上逐个相同；D4 只在续接过的 Demand 上不同——第 31 节的"发布到归档"取第一个终态事件，这里取清单记的终态事件，也就是续接之后的那次完成。
+- 与宽松解析（第 28 节）的对照：B3、C3 的"每份决定"与它同一口径，在测试的 lab 归档与 54 份测试工作区归档上逐个相同。1.4.11 起第 31 节的归档数经同一个运行时读、从同一次走读取数（D17），C1、C3、D4 与它逐项相同；此前那里的"发布到归档"取第一个终态事件，在续接过的 Demand 上量短了（一例 889 秒对 3,882 秒），"首个结果即接受"算的是"第一个决定就是 `accept`"。
+- 有测试目标或真实环境模式的 Demand 一张表：模式、按 `ac-N` 写了检查的条目数与验收条目数、测试目标数、尝试数、再来一次数、每个合同的步骤数、落地到导入与导入到测试评审的中位数、尝试的判定与失败步骤的分类。有实现结果的 Demand 一张表：结果数、评审时间的中位数、报告的提交数、改动路径数与补丁字节数（来自提交证据，没有时写 `not recorded`）、每份"提交没有观察到"的结果的"观察到/报告的"。
 
-夹具在 `tests/tooling/metrics/archive-metrics.load.test.ts`（带 `loadSensitive` 标签）：lab 的 `judgment` 实验用提交的制品写出的真归档，加一份副本账本里改过一条提交的归档、没有修订的 Demand 目录与坏清单；参数的拒绝与制品核对在 `archive-metrics.test.ts`。
+夹具在 `tests/tooling/metrics/archive-metrics.load.test.ts`（带 `loadSensitive` 标签）：lab 的 `judgment` 实验用提交的制品写出的真归档（controller-only、三条验收条目、Beta 报告十个提交而导入时记下八个），加一份副本账本里改过一条提交的归档、没有修订的 Demand 目录与坏清单；参数的拒绝与制品核对在 `archive-metrics.test.ts`；Test 半边与第 7 节两项的口径在 `archive-design-test.test.ts`（内存里的事件：一个第一次失败、再来一次之后通过的测试目标，一个产品缺陷之后的重测目标，一份带提交证据的实现结果），续接过的 Demand 与"一次通过"的定义在 `archive-outcome.test.ts`。
 
 ## 33. 下一步的遵循率
 
@@ -692,3 +700,49 @@ npm run --silent wf -- metrics next --ledger "<ledger-root>" --json > .build/met
 - 路线只在 Demand 还没有实现目标（或续接要求先规划）时点名规划：所以规划第二个及以后的目标落在 nothing open called for it，成对出现为 `delivery-planning -> task-planning` 或 `demand-completion-preflight -> task-planning`。发送前被拒之后另准备一份新投递而不是重发，成对出现为 `host-effect-rearm -> delivery-planning`。
 
 夹具同第 32 节：lab 的 `judgment` 归档上四类的确切个数、唯一一对与 A2 的那一次都钉住了。
+
+## 34. 工作区普查
+
+```bash
+npm run --silent wf -- metrics census --root "<workspace>"
+npm run --silent wf -- metrics census --root "<workspace>" --json > .build/metrics/census.json
+```
+
+测量清单第 7 节的工具批次 3（`tooling/metrics/workspace-census.ts` 与 `census-report-text.ts`，1.4.11）。只读一个工作区：读法同第 32 节，从一份制品（缺省是本检出里提交的 Claude Code 制品，`--candidate` 换一份）加载已编译的模块，工作区的根以 `durability: "none"` 打开，不往工作区写任何东西（`tests/tooling/metrics/workspace-census.test.ts` 比对普查前后整棵树的文件与修改时刻）。它要的 Demand 来自两处：配置里 Ledger 根下的归档（第 32 节的严格读法），与活动根里还开着的 Demand（运行时事件存储的读取器，`private` 节点政策）。hook 记录经运行时的 `readHostHookObservations` 读（服务端的解析），宿主取配置里写了设置的与运行目录里已经物化的。hook 记录只留 30 天，所以 B4、E5、F7 只看得见保留期里的。
+
+| 行 | 怎么算 |
+| --- | --- |
+| F7 | 每份投递（准备事件），在它的会话里各判一遍"落地了没有、是哪一条记录"。服务端：运行时的 `readWakeflowSessionRecords` 读这个会话自准备时刻起的记录（记录投递结局时读的就是这一份，读不出的记录文件在这个时间窗里时整次失败），其中的 `user-prompt-submit` 交给运行时的 `findPromptLanding`（摘要相符的第一条，没有再取带许可标识的第一条）。助手：`hook-records.mjs` 的 `landingRecord`——同一会话里摘要相符的最新一条，没有再取带着 prompt 里许可标识的最新一条，不限时间。助手是自包含脚本，不能导入，所以它的取法照写在普查里（`helperLanding`），读的是服务端解析出的同一批记录；把照写的一份钉在原文上的是 `tests/hosts/claude-code/claude-code-landing-conversed-rule.test.ts`（同一组记录向量先跑发布的助手字节、再跑照写的一份，答案都要等于向量里写的；片段一改，第 0 档经资源边选中它）。助手的落地查询只列、只读名字里带 `-user-prompt-submit-` 的文件，碰到一个读不出的就整次拒绝；普查用同一个事件筛选另读一遍，那里有读不出的记录文件时把助手记作读不出（上界：服务端读不出而助手读得出的文件也算在里面），别的事件的坏文件不算。`user-prompt-submit` 记录多于一次读取的上限（16,384）时读到的是最旧的那些，F7 写明不全，各个数前面是 `at least`。会话取结局引用的那条记录所在的会话；没有引用（没有落地、记录已过保留期或不在了）时取摘要或许可标识对得上的记录所在的会话。保留期里没有一条对得上的记录的投递不比——两条规则都只能说没有落地——单列计数。一份投递在它落下的每个会话里各比一次（通常是一个），文字给出比过的投递数与比对次数。两边都落地且指向同一条记录、或都没有落地、或都读不出，算一致；其余按种类列出：`helper landed / server not-landed`（只有准备之前的记录，登记 L32 的第二种）、`both landed, different records`（同一句提示记了两次，或准备之前一条完整的、之后一条被改过的，L32 的第一、三种）、`helper cannot-read / server landed` 等，每一处带 Demand 的编号与目标的序号 |
+| B4 | 服务端判为落地的投递：落地记录之后、这份投递的第一份结果导入之前，同一会话里有没有 `stop` 或 `turn-complete` 记录（目标结束了一轮而没有导入结果）；给出这样的投递数、其中还没有结果的数与结束的轮数。导入时刻是 Wakeflow 记下事件的时刻，记录时刻是 hook 观察器的，同一台机器的时钟 |
+| E5 | 每个会话的提示数（`user-prompt-submit`）、压缩次数（`session-start` 的 `startSource: compact`）与清空次数（`clear`），按窗口角色合计，并给出一个会话里最多的提示数。角色按会话第一条记录的工作目录对上配置里窗口的根：`program` 是工作区根，支持面与仓库按配置里的路径（hook 一侧的结构化配置读取 `readWakeflowConfigRecord`）；对不上的（worktree pod 的检出、配置之外的目录）记作 other |
+| F9 | 各宿主的助手观察目录（`observations/helper/`）里的文件数、字节数与最旧的文件距此刻多久 |
+| F11 | 配置里 Design 面的 `drafts/`、Test 面的 `harnesses/` 与 `fixtures/`（受管资源目录给角色的脚手架目录）：各自的文件数、字节数与最旧的文件多久；目录不在写 `not present` |
+| F8 | 不量：首页刷新失败时不留记录（数据地图第 5 节的 ①），新鲜度只有 `verify` 算得出，而一次工具调用会往工作区写一行用量记录。文字里照写这个原因 |
+
+读数时注意：
+
+- 输出里没有会话、窗口、认领或 Demand 的标识，也没有路径（`--json` 也没有）：Demand 按编号，归档的按归档时刻（与第 32 节相同），活动根里还开着的排在后面并标 `(open)`。
+- 工作区的根打不开或配置读不出时给出 `Workspace not readable: <原因>`、退出码 1，不抛出；账本打不开、某个 Demand 读不出、某个宿主的 hook 目录读不出，各带原因或计数，其余照算。制品与清单不符时命令失败（同第 32 节）。
+- F7 比的是今天的记录：助手在投递那一刻看到的记录可能比今天少（之后又记下的提示它看不到）。不读绑定，所以一份落在别的会话里的投递按它落下的那个会话比。
+- 助手的读法（什么算一条记录、读不出的文件）只在"有读不出的 `user-prompt-submit` 记录文件"这一处模拟；助手与服务端的规则、以及照写的一份与助手，`tests/hosts/claude-code/claude-code-landing-conversed-rule.test.ts` 按发布的助手字节在同一组向量上核对。
+- "对话过""结束"两条规则（清单 F7 的另两半）不在普查里：前者已有共用的测试向量、两边一致，后者没有第二个读者。
+
+夹具：`workspace-census.test.ts`（一次性工作区，hook 记录经内核写入；助手规则的照写与两边结论在每个方向上的种类；读到上限时的文字；读不出的工作区与配置）；`copied-constants.test.ts` 核对从运行时抄来的脚手架目录与导入上限；经真投递与真记录的在 `archive-metrics.load.test.ts`：lab 工作区的副本里，一份把一份投递的落地记录挪到准备之前，一份把同一句提示再记一次，一份放进一个读不出的 `user-prompt-submit` 记录文件（三种分歧），一份放进一个读不出的 `stop` 记录文件并在落地与导入之间写一条 `stop`（两边照样一致；B4 是 1），一份把那条提交序列放进活动根当作还开着的 Demand（经事件存储的读取器读出、比了它的投递）。
+
+## 35. 整张测量表
+
+```bash
+npm run --silent wf -- metrics table --ledger "<ledger-root>" --root "<workspace>"
+npm run --silent wf -- metrics table --ledger "<ledger-root>"
+npm run --silent wf -- metrics table --ledger "<ledger-root>" --root "<workspace>" --json > .build/metrics/table.json
+```
+
+测量清单第 7 节的工具批次 5（`tooling/metrics/catalogue-table.ts`，1.4.11）。按清单第 5 节的次序印出 A1 到 G7 的每一行：工具今天算得出的给出编号与值，由第 32 节 `demands`、第 33 节 `next`、第 31 节 `usage`、第 34 节 `census` 与第 28 节 `archive`（D6，逐个归档的手写字节数除以目标数）的函数算出，不解析它们的文字；其余在值前面写明为什么没有：`[no tool]`（没有工具，或要人工归类）、`[needs a live round]`（数据是真实窗口的演练）、`[not run here]`（工具在，但要一次性副本、`status`/`verify` 在读取时算，或是维护者的回执）、`[abandoned]`（清单写着放弃）。不给 `--root` 时用量记录与普查来的几行是 `[needs --root]`。维护者在一个版本前后各跑一次，更新清单第 5 节时照抄；它不改清单。只读，输出里没有标识与路径。
+
+读数时注意：
+
+- 用到的每个命令各加载一次制品、各核对一次制品与清单：只给 `--ledger` 时两次（`demands`、`next`）；给了 `--root` 时再加普查一次、用量一次（工作区的账本没有 `archives/` 时用量不加载）。
+- 第 6 节（真实使用的观察记录）没有生成：那一行要把用量记录与归档按同一个 Demand 对上，现在的两个报告各自编号、不交出标识。
+- 整张表的每个值都是对应命令的一个摘要；要细看时跑那个命令。
+
+夹具在 `archive-metrics.load.test.ts`：lab 的工作区与账本上 58 行的编号与次序、几类状态各一行，只给账本时用量与普查来的行是 `[needs --root]`；参数的拒绝在 `workspace-census.test.ts`。

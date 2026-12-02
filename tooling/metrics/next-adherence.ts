@@ -1,6 +1,6 @@
-import path from "node:path";
 import {
   isUnreadable,
+  readArchiveAuthority,
   readLedgerArchives,
   type StrictArchive,
   type TimedEvent,
@@ -12,7 +12,6 @@ import {
   type RuntimeArchivedAuthority,
   type RuntimeEvent,
   type RuntimeNext,
-  type RuntimeRoot,
   type RuntimeRoute,
 } from "./archive-runtime.js";
 
@@ -423,24 +422,6 @@ function aggregateOf(demands: readonly DemandAdherence[]): NextAdherenceReport["
   };
 }
 
-async function authorityOf(
-  runtime: ArchiveRuntime,
-  ledger: RuntimeRoot,
-  strict: StrictArchive,
-): Promise<RuntimeArchivedAuthority> {
-  const first = strict.commits[0];
-  if (first === undefined) throw new Error("archive has no commits");
-  const payload = await runtime.openRoot(
-    path.join(ledger.absolutePath, ...strict.archiveRef.split("/"), "payload"),
-    "$archive/payload",
-  );
-  try {
-    return await runtime.readArchivedAuthority(ledger, payload, first);
-  } finally {
-    await payload.close();
-  }
-}
-
 /**
  * `wf metrics next`：一份账本的全部归档，经 `artifact` 这份制品的运行时逐条提交重放。读不出的归档、拼不出根权威的
  * 归档带原因列出；某一步推不出路线时那一步记作"路线不可用"并带原因，其余照算。
@@ -460,7 +441,7 @@ export async function measureNextAdherence(
         continue;
       }
       try {
-        const authority = await authorityOf(runtime, ledger, archive.strict);
+        const authority = await readArchiveAuthority(runtime, ledger, archive.strict);
         demands.push(
           replayDemand(runtime, authority, archive.number, archive.demandId, archive.strict),
         );

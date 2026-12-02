@@ -12,6 +12,10 @@ import path from "node:path";
  * 手写字节数的口径只含归档里原样存着的两类内容（评审决定里 1.4.8 起含搁置时的问题 `waitingOn.question` 与恢复时
  * 带回的回答 `resumption.basis.userAnswer`）。投递时写的三段文字与证据的选择没有单独存下来
  * （前者只存在渲染后的 prompt 里），所以不计入；这两类在 1.3.1 的小样本里合计约两成。
+ *
+ * 用量报告读的归档结局（终态、发布到归档、一次通过）1.4.11 起不在这里：它经运行时的严格读法读，口径与
+ * `wf metrics demands` 相同（`archive-outcome.ts`，登记 D17）。这里只剩 `metrics archive --dir` 对一个修订目录的
+ * 手写字节与两段时长。
  */
 
 type JsonRecord = Readonly<Record<string, unknown>>;
@@ -238,58 +242,6 @@ export function measureArchivedDemand(revisionDirectory: string): DemandArchiveM
     },
     targetWorkSeconds: { values: work, median: median(work) },
     reviewSeconds: { values: review, median: median(review) },
-  };
-}
-
-/** 一个归档的结局与首过情况：用量报告（`usage-metrics.ts`）与归档的另外几个量合用。 */
-export interface DemandArchiveOutcome {
-  /** 终态事件的种类；归档里没有终态事件为 null。 */
-  readonly terminal: "completed" | "cancelled" | null;
-  /** 终态事件记下的时刻。 */
-  readonly terminalAt: string | null;
-  /** 第一个事件（发布）到终态事件的秒数。 */
-  readonly leadSeconds: number | null;
-  readonly targets: Readonly<{ implementation: number; test: number }>;
-  /** 有过决定的目标数，以及其中第一个决定就是 accept 的。 */
-  readonly decidedTargets: number;
-  readonly firstPassAccepted: number;
-}
-
-const TERMINAL_EVENTS: Readonly<Record<string, "completed" | "cancelled">> = {
-  "lifecycle.demand-completed": "completed",
-  "lifecycle.demand-cancelled": "cancelled",
-};
-
-/** 一个归档修订目录的结局：终态、发布到终态的时长、目标的工作类型与首过情况。只读。 */
-export function measureArchivedDemandOutcome(revisionDirectory: string): DemandArchiveOutcome {
-  const events = readEvents(revisionDirectory);
-  const terminalEvent = events.find((event) => TERMINAL_EVENTS[event.eventType] !== undefined);
-  const first = events[0];
-  const firstDecisions = new Map<string, string>();
-  let test = 0;
-  let implementation = 0;
-  for (const event of events) {
-    if (event.eventType === "tasking.target-task-planned") {
-      if (stringAt(recordAt(event.data, "taskPackage"), "workType") === "test") test += 1;
-      else implementation += 1;
-    }
-    if (event.eventType !== "review.target-result-decided") continue;
-    const decision = recordAt(event.data, "decision");
-    const target = stringAt(decision, "targetTaskId");
-    if (!firstDecisions.has(target)) firstDecisions.set(target, stringAt(decision, "decision"));
-  }
-  return {
-    terminal:
-      terminalEvent === undefined ? null : (TERMINAL_EVENTS[terminalEvent.eventType] ?? null),
-    terminalAt: terminalEvent?.recordedAt ?? null,
-    leadSeconds:
-      terminalEvent === undefined || first === undefined
-        ? null
-        : secondsBetween(first.recordedAt, terminalEvent.recordedAt),
-    targets: { implementation, test },
-    decidedTargets: firstDecisions.size,
-    firstPassAccepted: [...firstDecisions.values()].filter((decision) => decision === "accept")
-      .length,
   };
 }
 

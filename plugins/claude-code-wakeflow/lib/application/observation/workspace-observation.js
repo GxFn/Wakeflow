@@ -31,9 +31,9 @@ import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-s
 import { derivePodState } from "../../governance/pod/pod-state.js";
 import { readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
 import { observeArchivedDemands, } from "../../governance/observation/archived-demand-observation.js";
-import { createClearedSessionLinkBuilder, NO_CLEARED_SESSION_LINKS, } from "./cleared-session-link.js";
 import { WAKEFLOW_OBSERVATION_POLICY, } from "./observation-policy.js";
 import { observeRepositoryPointers, } from "./repository-pointer-observation.js";
+import { createWindowSessionFactsBuilder, NO_WINDOW_SESSION_FACTS, } from "./window-session-facts.js";
 const DIRECTORY_MAXIMUM_ENTRIES = 4096;
 /** Bound the session aggregate independently of the number of records scanned. */
 const HOOK_RECORDS_MAXIMUM = HOST_HOOK_RECORDS_MAXIMUM;
@@ -237,16 +237,6 @@ async function hookDirectoryState(root, hostId) {
         ? "private"
         : "mode";
 }
-/**
- * 在同一个宿主进程里继续会话的 SessionStart 来源：不重新装载运行时。别的词（含今后的新词）与缺省都算启动。
- * `resume` 与 `fork` 也覆盖会话内的 `/resume`、`/branch` 一类切换，这里假定它们重新装载了运行时——宿主文档
- * 没有写会话内的切换是否重启插件的 MCP 服务。对复制安装的插件无害（hook 仍指向旧版本的目录，摘要与旧服务一致）；
- * 就地装载的插件在重建之后被这样切换时，可能把仍跑旧制品的会话判为当前。
- */
-const IN_PROCESS_START_SOURCES = Object.freeze(["clear", "compact"]);
-function sessionStartLoadsRuntime(startSource) {
-    return startSource === null || !IN_PROCESS_START_SOURCES.includes(startSource);
-}
 /** 会话的一项事实取"最近一条带了它的记录"：记录没带这一项不动，键不早于已记下的才覆盖。 */
 function keepLatestFact(keys, values, sessionId, key, value) {
     if (value === null || (keys.get(sessionId) ?? "") > key)
@@ -260,37 +250,23 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
     try {
         const directory = await hookDirectoryState(root, hostId);
         const latestBySession = new Map();
-        const conversed = new Set();
         // 两项会话事实各取"最近一条带了它的记录"：不是每条记录都带模型或权限模式。
         const modelKeys = new Map();
         const models = new Map();
         const modeKeys = new Map();
         const modes = new Map();
         const latestKeys = new Map();
-        const startKeys = new Map();
-        const startDigests = new Map();
-        const startVersions = new Map();
-        const links = createClearedSessionLinkBuilder(HOOK_RECORDS_MAXIMUM);
+        // 窗口事实（结束、对话、运行时身份 B14、清空接续、进程后来跑了谁）的规则在 `window-session-facts`，与登记
+        // 工具共用；这里只把每一条记录喂给它。
+        const sessions = createWindowSessionFactsBuilder(HOOK_RECORDS_MAXIMUM);
         const inventory = await scanHostHookObservations(root, hostId, {}, (record) => {
             if (!latestBySession.has(record.sessionId) &&
                 latestBySession.size >= HOOK_RECORDS_MAXIMUM) {
                 fail("io-failure", "observation-session-limit", "$observations");
             }
-            links.add(record);
+            sessions.add(record);
             const key = `${record.recordedAt}-${record.event}-${record.recordId}`;
-            if (record.event === "user-prompt-submit")
-                conversed.add(record.sessionId);
             if (record.event === "session-start") {
-                const previousStart = startKeys.get(record.sessionId);
-                // 运行时身份只取"进程启动"的那条 SessionStart（open-items B14）：`clear` 与 `compact` 是同一个宿主
-                // 进程里的会话继续，插件的 MCP 服务没有重新装载；拿它的观察器摘要当启动摘要，会把一个还跑着旧
-                // 制品的窗口判成已经换代。没有来源的记录（Codex、更早的记录）照旧算一次启动。
-                if (sessionStartLoadsRuntime(record.startSource) &&
-                    (previousStart === undefined || previousStart <= key)) {
-                    startKeys.set(record.sessionId, key);
-                    startDigests.set(record.sessionId, record.artifactManifestDigest);
-                    startVersions.set(record.sessionId, record.artifactVersion);
-                }
                 keepLatestFact(modelKeys, models, record.sessionId, key, record.model);
             }
             keepLatestFact(modeKeys, modes, record.sessionId, key, record.permissionMode);
@@ -310,16 +286,15 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
                 });
             }
         }, signalOptions(signal));
-        const clearedSessionLinks = links.build();
-        const loadsRuntime = (sessionId) => startKeys.has(sessionId);
+        const index = sessions.build();
         for (const [sessionId, latest] of latestBySession) {
-            // 由清空开始的会话没有自己的进程启动记录：运行时是同一个进程里清空前那个会话的（Y22）。
-            const runtimeSession = clearedSessionLinks.runtimeSessionOf(sessionId, loadsRuntime) ?? sessionId;
+            // 由清空开始的会话没有自己的进程启动记录：运行时是同一个进程里清空前那个会话的（Y22、B14）。
+            const runtime = index.runtimeOf(sessionId);
             latestBySession.set(sessionId, {
                 ...latest,
-                sessionStartObserverManifestDigest: startDigests.get(runtimeSession) ?? null,
-                sessionStartArtifactVersion: startVersions.get(runtimeSession) ?? null,
-                conversed: conversed.has(sessionId),
+                sessionStartObserverManifestDigest: runtime?.manifestDigest ?? null,
+                sessionStartArtifactVersion: runtime?.version ?? null,
+                conversed: index.conversed(sessionId),
                 sessionStartModel: models.get(sessionId) ?? null,
                 permissionMode: modes.get(sessionId) ?? null,
             });
@@ -340,7 +315,7 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
             stageResidue: inventory.stageResidue,
             writeFailures: writeFailures.count,
             latestWriteFailureAt: writeFailures.latestRecordedAt,
-            clearedSessionLinks,
+            sessions: index,
             latestBySession,
         });
     }
@@ -359,7 +334,7 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
             stageResidue: 0,
             writeFailures: 0,
             latestWriteFailureAt: null,
-            clearedSessionLinks: NO_CLEARED_SESSION_LINKS,
+            sessions: NO_WINDOW_SESSION_FACTS,
             latestBySession: new Map(),
         });
     }

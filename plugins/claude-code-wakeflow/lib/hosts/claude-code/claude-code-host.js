@@ -50,6 +50,22 @@ const CLAUDE_CODE_SESSION_FACTS = Object.freeze({
  */
 const TMUX_CLEARED_SESSION_FACT = Object.freeze({ clearedSessionRebind: "helper-observation" });
 const DESKTOP_CLEARED_SESSION_FACT = Object.freeze({ clearedSessionRebind: "unsupported" });
+/**
+ * 窗口判断读的三条事实（1.4.10 设计 4.2）。tmux：一个窗格就是一个会话进程，窗格被关掉时会话写下结束记录，所以
+ * 记录里的结束说明窗口不在；助手在窗格里原地重启会话。桌面：空闲的会话进程会自己退出并写结束记录、会话还在侧栏
+ * 里（§13.333），所以结束不说明不在；没有原地重启，app 在窗口的下一条消息时用当前制品重启会话。两种传输都由
+ * 助手开窗口（启动时准备 worktree 检出）。
+ */
+const TMUX_WINDOW_FACTS = Object.freeze({
+    sessionEndMeansGone: true,
+    restartInPlace: "helper",
+    windowLaunch: "helper",
+});
+const DESKTOP_WINDOW_FACTS = Object.freeze({
+    sessionEndMeansGone: false,
+    restartInPlace: "host-next-message",
+    windowLaunch: "helper",
+});
 export const CLAUDE_CODE_HOST = Object.freeze({
     ...CLAUDE_CODE_HOST_DATA,
     transports: Object.freeze({
@@ -59,6 +75,7 @@ export const CLAUDE_CODE_HOST = Object.freeze({
             port: claudeCodeTmuxWindowTransportPort,
             assets: CLAUDE_CODE_TMUX_ASSETS,
             ...TMUX_CLEARED_SESSION_FACT,
+            ...TMUX_WINDOW_FACTS,
         }),
         desktop: Object.freeze({
             ...CLAUDE_CODE_HOST_DATA.transports.desktop,
@@ -66,6 +83,7 @@ export const CLAUDE_CODE_HOST = Object.freeze({
             port: claudeCodeDesktopWindowTransportPort,
             assets: CLAUDE_CODE_DESKTOP_ASSETS,
             ...DESKTOP_CLEARED_SESSION_FACT,
+            ...DESKTOP_WINDOW_FACTS,
         }),
     }),
     renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,

@@ -17,6 +17,10 @@ import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-s
 import { observeProjectionTargets, unmergedAcceptedFacts, } from "../../application/observation/active-projection-facts.js";
 import { describeDemandArchive, locateLatestDemandArchive, } from "../../governance/demand/demand-archive-locator.js";
 import { deriveOverallStatus, observeWorkspace, orphanWorkClaims, releasableOrphanWorkClaims, } from "../../application/observation/workspace-observation.js";
+import { assembleWindowFacts, NO_WINDOW_TRANSPORT_FACTS, windowCheckoutFacts, } from "../../application/observation/window-facts.js";
+import { judgeWindow, } from "../../application/observation/window-judgment.js";
+import { deriveWindowRuntime, } from "../../application/observation/window-runtime.js";
+import { NO_WINDOW_SESSION_FACTS } from "../../application/observation/window-session-facts.js";
 import { fail } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF } from "../../kernel/layout.js";
 import { DEMAND_RECOVERY_FRONTIER, deriveNextProjection, NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
@@ -30,7 +34,7 @@ import { previewWakeflowStaticMaterialization } from "../../workspace/maintenanc
 import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "../../workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { STATUS_CONTRACT, VERIFY_CONTRACT, WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { capStatusList, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWindowRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, nextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, } from "./decide.js";
+import { capStatusList, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, nextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, } from "./decide.js";
 /** status 的残留列表上限（wire 的 maxItems）；超出只报略去的条数。 */
 const MAINTENANCE_RESIDUES_MAXIMUM = 64;
 const RESIDUE_NAME_MAXIMUM = 128;
@@ -120,10 +124,16 @@ function observationHostsOf(runtime, model) {
         assets: null,
         artifact: null,
     }));
+    const transport = views.current.transport;
     return Object.freeze({
         current,
         all: Object.freeze([current, ...peers]),
-        clearedSessionRebind: views.current.transport.clearedSessionRebind === "helper-observation",
+        transport: Object.freeze({
+            clearedSessionRebind: transport.clearedSessionRebind,
+            sessionEndMeansGone: transport.sessionEndMeansGone,
+            restartInPlace: transport.restartInPlace,
+            windowLaunch: transport.windowLaunch,
+        }),
     });
 }
 async function openContext(root, runtime, options) {
@@ -154,7 +164,7 @@ async function openContext(root, runtime, options) {
             runtime,
             hosts: hosts.all,
             current: hosts.current,
-            clearedSessionRebind: hosts.clearedSessionRebind,
+            transport: hosts.transport,
             options,
             observation,
             projection,
@@ -515,14 +525,6 @@ function lastObservationOf(observation, binding) {
             observerManifestDigest: latest.observerManifestDigest,
         };
 }
-/** 绑定会话在 hook 保留期内有过 user-prompt-submit 记录（open-items W41）；没有绑定或没有记录为 false。 */
-function sessionConversed(observation, binding) {
-    if (binding === null)
-        return false;
-    return (observation.hooks
-        .find((entry) => entry.hostId === binding.hostId)
-        ?.latestBySession.get(binding.handleValue)?.conversed === true);
-}
 /**
  * 窗口是否在等用户（open-items A7，§13.167；I14）：绑定会话最近一条 hook 记录是 Claude Code 的 Notification
  * （等待权限、登录或用量提示）时为 needed 并带类型；`idle_prompt` 只是空闲一分钟的通知、没有在等任何人，
@@ -593,33 +595,109 @@ function windowRuntimeDomainView(observation) {
         };
 }
 /**
- * 会话在原地被清空（`/clear`）、能凭助手的观察重新接上的绑定窗口（open-items Y22），按拓扑顺序：本宿主选出的
- * 传输支持（`clearedSessionRebind`），绑定会话以清空结束，同一个宿主进程里接着它的会话没有绑在任何窗口上（规则在
- * `cleared-session-link.ts`）。`claimHeld` 是窗口此刻是否持有工作认领：`replace` 在认领下拒绝，路线因此不带工具。
- * 对端宿主的窗口、读不出的绑定或 hook 通道都不给。
+ * 窗口检出的来源（open-items Y26）：开着的 worktree pod 的产品窗口、它的回执（当前绑定那一代优先）与检出观察、
+ * 产品仓库的指针观察。规则在 `windowCheckoutFacts`，登记工具用同一个。
  */
-function clearedWindowsOf(context) {
-    if (!context.clearedSessionRebind)
-        return [];
-    const hostId = context.current.hostId;
-    const hooks = context.observation.hooks.find((entry) => entry.hostId === hostId);
-    const bindings = context.observation.bindings.find((entry) => entry.hostId === hostId);
-    if (hooks?.status !== "observed" || bindings?.status !== "observed")
-        return [];
-    const bound = new Set(bindings.bindings.map((binding) => binding.handle.value));
-    return context.snapshot.model.topology.windows.flatMap((window) => {
-        const binding = bindings.bindings.find((entry) => entry.windowId === window.windowId);
-        if (binding === undefined ||
-            hooks.clearedSessionLinks.successorOf(binding.handle.value, bound) === null) {
-            return [];
-        }
-        return [
-            Object.freeze({
-                windowId: window.windowId,
-                claimHeld: claimViewOf(context.observation, window.windowId).status === "held",
-            }),
-        ];
+function checkoutSourceOf(observation, windowId, binding) {
+    const pod = (observation.pods.value ?? []).find((entry) => entry.pod.worktrees.some((worktree) => worktree.windowId === windowId));
+    const worktree = pod?.pod.worktrees.find((entry) => entry.windowId === windowId);
+    if (pod === undefined || worktree === undefined) {
+        return {
+            worktreeWindowOfOpenPod: false,
+            currentBindingId: null,
+            receipt: null,
+            checkout: null,
+            repository: null,
+        };
+    }
+    const receipts = pod.receipts.filter((entry) => entry.receipt.repositoryId === worktree.repositoryId);
+    const entry = receipts.find((candidate) => candidate.receipt.bindingId === binding?.bindingId) ??
+        receipts[0] ??
+        null;
+    return {
+        worktreeWindowOfOpenPod: pod.pod.lifecycle === "open",
+        currentBindingId: binding?.bindingId ?? null,
+        receipt: entry === null ? null : entry.receipt,
+        checkout: entry?.checkout ?? null,
+        repository: (observation.repositories.value ?? []).find((repository) => repository.repositoryId === worktree.repositoryId) ?? null,
+    };
+}
+/**
+ * 每个配置窗口的事实与判断，按拓扑顺序。事实的汇集在 `assembleWindowFacts`：绑定（任一宿主）、该宿主的会话事实、
+ * 运行身份、检出、认领，以及传输的行为事实——绑定在本宿主上的窗口用选出的那种传输的，对端宿主的窗口用
+ * `NO_WINDOW_TRANSPORT_FACTS`。status 不带观察、不读投递事实，所以要观察的那几行（在场、屏幕、让它继续）这里不成立。
+ */
+function windowJudgmentsOf(context, runtime) {
+    const { observation } = context;
+    const bindingsObserved = observation.bindings.every((host) => host.status === "observed");
+    const boundByHost = new Map(observation.bindings.map((host) => [host.hostId, new Set(host.bindings.map((binding) => binding.handle.value))]));
+    return context.snapshot.model.topology.windows.map((window) => {
+        const binding = windowBindingOf(observation, window.windowId);
+        const hostId = binding?.hostId ?? context.current.hostId;
+        const hooks = observation.hooks.find((entry) => entry.hostId === hostId);
+        const facts = assembleWindowFacts({
+            binding: binding !== null
+                ? { sessionId: binding.handleValue }
+                : bindingsObserved
+                    ? null
+                    : "unobserved",
+            boundSessionIds: boundByHost.get(hostId) ?? new Set(),
+            sessions: hooks?.status === "observed" ? hooks.sessions : NO_WINDOW_SESSION_FACTS,
+            stale: windowRuntimeOf(context, binding, bindingsObserved, runtime).status === "stale",
+            checkout: windowCheckoutFacts(checkoutSourceOf(observation, window.windowId, binding)),
+            claimHeld: claimViewOf(observation, window.windowId).status === "held",
+            delivery: null,
+            observation: null,
+            self: false,
+            transport: hostId === context.current.hostId ? context.transport : NO_WINDOW_TRANSPORT_FACTS,
+        });
+        return Object.freeze({ windowId: window.windowId, facts, verdict: judgeWindow(facts) });
     });
+}
+/**
+ * 判断的状况落到 status 已有的路线上（1.4.10 批 1）：
+ *
+ * - 被清空（第 5 行）→ `window-session-cleared`，持有认领时不带工具（Y22，与此前相同）。
+ * - 不在场（第 2、3 行；这一批只有记录说窗口不在的传输上会有，即窗格被关掉的 tmux 窗口，故障表 R1）→ 已有的逐窗口
+ *   过期路线：还能恢复的 `stale-window-resume`（它的步骤里窗格不在时就在新窗格里恢复、`relocate`、`mark`，正是
+ *   "把会话找回来"），恢复不了的 `stale-window-relaunch`（close、launch、`replace`、`mark`，正是"重开并换绑"）。
+ *   版本不旧的窗口不让汇总项 `window-artifact-stale` 出现。
+ * - 检出没了（第 4 行，open-items Y26）→ `window-launch`，subject 是这个窗口：启动时助手重建检出，登记工具 `replace`。
+ * - 其余状况（版本旧了、换了会话、观察不了、不用动）→ 过期而由 Controller 重启的窗口照旧给逐窗口过期路线，规则
+ *   与此前相同（`surfaces.runtimeRefresh`）；换了会话的窗口这一批还没有 status 路线，判断只在 inspect 里给出。
+ */
+function windowRoutesOf(context, judgments) {
+    const restart = new Set(staleWindowIdsByRefresh(context).restart);
+    const stale = [];
+    const cleared = [];
+    const checkoutsMissing = [];
+    const named = new Set();
+    for (const { windowId, facts, verdict } of judgments) {
+        switch (verdict.condition) {
+            case "absent-resumable":
+            case "absent-not-resumable":
+                stale.push({
+                    windowId,
+                    conversed: verdict.condition === "absent-resumable",
+                    artifactStale: facts.stale,
+                });
+                named.add(windowId);
+                break;
+            case "checkout-missing":
+                checkoutsMissing.push(windowId);
+                named.add(windowId);
+                break;
+            case "cleared":
+                cleared.push(Object.freeze({ windowId, claimHeld: facts.claimHeld }));
+                named.add(windowId);
+                break;
+            default:
+                if (restart.has(windowId)) {
+                    stale.push({ windowId, conversed: facts.conversed, artifactStale: true });
+                }
+        }
+    }
+    return Object.freeze({ stale, cleared, checkoutsMissing, named });
 }
 function windowViews(context) {
     const { observation, snapshot } = context;
@@ -647,18 +725,18 @@ function windowViews(context) {
 }
 /**
  * 摘要档（open-items K5）留在列表里的窗口：有任何一项需要 Controller 或用户看一眼。其余窗口——已登记、投影
- * 是当前的、没有工作占用、没有待处理的宿主提示、运行身份没有判为陈旧、启动取值没有漂移——只计数。status 是
- * 每一步的第一次读取，窗口列表占它的大半，而平常的一步里绝大多数窗口什么都不用做。权限模式或模型与配置不同不算
- * 要处理的事：那是使用者在那个会话里的选择（open-items H17；1.4.9 的 tmux 现场一轮里，它曾让一个窗口留在摘要里，
- * Controller 因此主动提了一句）。
+ * 是当前的、没有工作占用、没有待处理的宿主提示、运行身份没有判为陈旧——只计数。status 是每一步的第一次读取，
+ * 窗口列表占它的大半，而平常的一步里绝大多数窗口什么都不用做。权限模式或模型与配置不同不算要处理的事：那是
+ * 使用者在那个会话里的选择（open-items H17；1.4.9 的 tmux 现场一轮里，它曾让一个窗口留在摘要里，Controller 因此
+ * 主动提了一句）。启动取值的漂移也不算（1.4.10 设计 4.1）：现场见过的漂移来自升级，旧绑定里也说不出是哪一项；
+ * `launchIntent` 字段照报，只是不再让窗口留在摘要里。
  */
 function windowNeedsHandling(window) {
     return (window.identity !== "registered" ||
         window.projection !== "current" ||
         window.claim.status === "held" ||
         window.attention?.status === "needed" ||
-        window.runtime.status === "stale" ||
-        window.launchIntent?.status === "drifted");
+        window.runtime.status === "stale");
 }
 /** 登记时与现在不同的取值，按名字排序；两边都没有的名字不出现。 */
 function launchValueChanges(registered, current) {
@@ -870,10 +948,8 @@ function projectionView(projection) {
         })),
     };
 }
-function nextActionInput(context, runtime, recoveries, lifecycleResidue, cleared) {
+function nextActionInput(context, runtime, recoveries, lifecycleResidue, routes) {
     const { observation, snapshot } = context;
-    // 被清空的窗口只走重新接上的那一条路线（Y22）：过期路线会 --resume 旧会话、撤销用户的清空。
-    const clearedIds = new Set(cleared.map((window) => window.windowId));
     const overall = overallOf(context);
     const bound = new Set(observation.bindings.flatMap((host) => host.bindings.map((binding) => binding.windowId)));
     const bindingsObserved = observation.bindings.every((host) => host.status === "observed");
@@ -900,13 +976,11 @@ function nextActionInput(context, runtime, recoveries, lifecycleResidue, cleared
         artifactServerOutdated: runtime.view.artifactOnDisk === "changed" || runtime.view.artifactOnDisk === "superseded",
         artifactServerSupersededBy: runtime.supersededBy,
         artifactServerRefreshOwner: artifactServerRefreshOwnerOf(context),
-        staleWindows: staleWindowIdsByRefresh(context)
-            .restart.filter((windowId) => !clearedIds.has(windowId))
-            .map((windowId) => ({
-            windowId,
-            conversed: sessionConversed(context.observation, windowBindingOf(context.observation, windowId)),
-        })),
-        clearedWindows: cleared,
+        // 窗口路线由判断挑出（`windowRoutesOf`）：被清空的窗口只走重新接上的那一条（Y22，过期路线会 --resume 旧会话、
+        // 撤销用户的清空），不在场的走逐窗口过期路线，检出没了的走 `window-launch`。
+        staleWindows: routes.stale,
+        clearedWindows: routes.cleared,
+        windowCheckoutsMissing: routes.checkoutsMissing,
         artifactServerUnavailable: context.runtime.artifact !== null &&
             (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
         // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）；过期的看板索引与
@@ -1064,10 +1138,10 @@ async function assembleStatus(context, request) {
     const recoveries = context.detached
         ? NO_DEMAND_RECOVERIES
         : await demandRecoveries(context, journals);
-    const cleared = clearedWindowsOf(context);
+    const routes = windowRoutesOf(context, windowJudgmentsOf(context, runtime));
     const actions = context.detached
         ? []
-        : deriveNextActions(nextActionInput(context, runtime, recoveries, await lifecycleResidueNeedsMaintenance(context, journals), cleared));
+        : deriveNextActions(nextActionInput(context, runtime, recoveries, await lifecycleResidueNeedsMaintenance(context, journals), routes));
     const section = await routeSection(context, request.demandId, recoveries);
     const claims = claimViews(observation);
     const repositories = repositoryViews(observation);
@@ -1078,10 +1152,9 @@ async function assembleStatus(context, request) {
         .map((demand) => demandView(demand, recoveries.get(demand.demandId))), STATUS_LIST_MAXIMUMS.demands);
     const everyWindow = windowViews(context);
     const summary = request.detail === "summary";
-    // 被清空的窗口要重新接上（Y22）：摘要档也列出它，尽管它的投影、认领与运行身份可能都没有异样。
-    const clearedIds = new Set(cleared.map((window) => window.windowId));
+    // 被窗口路线点名的窗口（被清空、不在场、检出没了）摘要档也列出，尽管它的投影、认领与运行身份可能都没有异样。
     const listedWindows = summary
-        ? everyWindow.filter((window) => windowNeedsHandling(window) || clearedIds.has(window.windowId))
+        ? everyWindow.filter((window) => windowNeedsHandling(window) || routes.named.has(window.windowId))
         : everyWindow;
     const windows = capStatusList(listedWindows, STATUS_LIST_MAXIMUMS.windows);
     const pods = capStatusList(podViews(context), STATUS_LIST_MAXIMUMS.pods);

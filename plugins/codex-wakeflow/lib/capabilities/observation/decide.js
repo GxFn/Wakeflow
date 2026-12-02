@@ -2,44 +2,6 @@ import { WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF, WAKEFLOW_ACTIVE_WORKSPACE_STATUS_R
 import { DEMAND_RECOVERY_FRONTIER, NEXT_FRONTIER_TABLE, NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
 import { compareWakeflowArtifactVersions, newestWakeflowArtifactVersion, } from "../../kernel/wakeflow-artifact-identity.js";
 /**
- * 绑定窗口的运行身份（ADR-0017 D3，§13.161；版本轴 1.2 计划 §3.6 C6）：hook 记录只标识观察器，不证明
- * 窗口的 MCP 或指令已重载，所以绑定窗口缺省是 unverified。宿主声明可按启动记录判定时，先比版本：会话
- * 最近一次启动记录的版本低于本进程 ⇒ 那个会话没有在更新之后重启过，报 stale；高于本进程 ⇒ 过期的是
- * 服务进程（`superseded`），窗口不标 stale。版本相等或记录没有版本时再比摘要，而且只在绑定宿主的制品
- * 摘要读得到时比（本宿主）；对端宿主一律 unverified。反方向（启动记录新 ⇒ 已重载）仍不成立，所以
- * current 从不被断言。
- */
-export function deriveWindowRuntime(input) {
-    if (!input.bound) {
-        return input.bindingsObserved
-            ? Object.freeze({ status: "unregistered", reason: null })
-            : Object.freeze({ status: "unverified", reason: "binding-unavailable" });
-    }
-    const unverified = Object.freeze({
-        status: "unverified",
-        reason: "host-runtime-association-unavailable",
-    });
-    if (input.staleness !== "session-start-observer-digest")
-        return unverified;
-    const stale = Object.freeze({
-        status: "stale",
-        reason: "session-started-under-older-artifact",
-    });
-    if (input.serverVersion !== null && input.sessionStartArtifactVersion !== null) {
-        const order = compareWakeflowArtifactVersions(input.sessionStartArtifactVersion, input.serverVersion);
-        if (order < 0)
-            return stale;
-        if (order > 0)
-            return unverified;
-    }
-    if (input.installedManifestDigest !== null &&
-        input.sessionStartObserverManifestDigest !== null &&
-        input.sessionStartObserverManifestDigest !== input.installedManifestDigest) {
-        return stale;
-    }
-    return unverified;
-}
-/**
  * 服务进程自身的制品状态（§13.127；§3.6 C6）：先看版本轴——任一会话的启动版本高于本进程，本进程就是
  * 过期的那一个，不管它脚下的 manifest 有没有变；再看摘要轴（同路径覆盖）。两条轴都要有 manifest。
  */
@@ -75,6 +37,11 @@ export const STALE_WINDOW_RESUME = "stale-window-resume";
  * 窗口持有工作认领时路线不带工具：先把在途的投递了结。
  */
 export const WINDOW_SESSION_CLEARED = "window-session-cleared";
+/**
+ * 开窗口并登记（维护的首跑 `next` 用的同一个前沿）：status 用它点名检出被删掉的 pod 产品窗口（open-items Y26），
+ * subject 是窗口。
+ */
+export const WINDOW_LAUNCH = "window-launch";
 /** 空闲工作区的下一步：用户在 Design 窗口起草需求（§13.188 I1）。 */
 export const IDLE_REQUIREMENT_AUTHORING = "requirement-authoring";
 /**
@@ -119,7 +86,13 @@ function staleWindowActions(staleWindows) {
     const routes = [...staleWindows]
         .sort((left, right) => left.windowId.localeCompare(right.windowId))
         .map((window) => tableAction(window.conversed ? STALE_WINDOW_RESUME : STALE_WINDOW_RELAUNCH, window.windowId));
-    return [tableAction("window-artifact-stale", null), ...routes];
+    // 汇总项说的是"有窗口的制品旧了"：只因为不在了才走这两条路线的窗口不算。
+    const artifactStale = staleWindows.some((window) => window.artifactStale !== false);
+    return artifactStale ? [tableAction("window-artifact-stale", null), ...routes] : routes;
+}
+/** 检出没了的产品窗口各出一条 `window-launch`，按 windowId（open-items Y26）。 */
+function checkoutWindowActions(windowIds) {
+    return [...windowIds].sort().map((windowId) => tableAction(WINDOW_LAUNCH, windowId));
 }
 /** 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22）。 */
 function clearedWindowActions(clearedWindows) {
@@ -145,8 +118,9 @@ function podWindowRegistrationActions(unregisteredWindows) {
         .map((window) => tableAction("pod-window-registration", window.windowId));
 }
 /**
- * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume）>
- * 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递落进一个证明不了落地的窗口）> 维护 >
+ * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume；
+ * 记录说明已经不在的窗口也在这里，版本不旧的不出汇总项）> 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递
+ * 落进一个证明不了落地的窗口）> 检出没了的 pod 产品窗口（逐窗口 `window-launch`，Y26；同样在投递之前）> 维护 >
  * 被打断的 Demand 事务的恢复（按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
  * 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包；去重，上限 64。除 Demand 前沿外，每一条的责任方与
  * 工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：status 只在窗口的
@@ -168,6 +142,7 @@ export function deriveNextActions(input) {
     }
     actions.push(...staleWindowActions(input.staleWindows));
     actions.push(...clearedWindowActions(input.clearedWindows ?? []));
+    actions.push(...checkoutWindowActions(input.windowCheckoutsMissing ?? []));
     if (input.maintenance)
         actions.push(maintenance);
     const recoveries = demandRecoveryActions(input.recoveries ?? []);

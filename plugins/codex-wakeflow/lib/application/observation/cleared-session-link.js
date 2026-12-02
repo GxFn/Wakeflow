@@ -19,14 +19,19 @@ function later(current, candidate) {
 function keepLatest(map, key, mark) {
     return later(map.get(key), mark);
 }
-function addProcessStart(state, hostProcessId, mark, sessionId) {
+function addProcessStart(state, hostProcessId, mark, record) {
     const current = state.latestStartByProcess.get(hostProcessId);
     if (current === undefined && state.latestStartByProcess.size >= state.maximum) {
         // 与会话聚合同一个上限、同一个失败：聚合放不下时宁可读不出，也不悄悄少算一个进程。
         fail("io-failure", "observation-session-limit", "$observations");
     }
-    if (later(current, mark))
-        state.latestStartByProcess.set(hostProcessId, { ...mark, sessionId });
+    if (later(current, mark)) {
+        state.latestStartByProcess.set(hostProcessId, {
+            ...mark,
+            sessionId: record.sessionId,
+            startSource: record.startSource,
+        });
+    }
 }
 function addRecord(state, record) {
     const mark = { key: clearedSessionRecordKey(record), recordedAt: record.recordedAt };
@@ -40,7 +45,7 @@ function addRecord(state, record) {
         });
     }
     if (record.event === "session-start" && hostProcessId !== null) {
-        addProcessStart(state, hostProcessId, mark, sessionId);
+        addProcessStart(state, hostProcessId, mark, record);
     }
     if (record.event === "session-start" &&
         record.startSource === CLEARED_SESSION_LABEL &&
@@ -128,6 +133,12 @@ export function createClearedSessionLinkBuilder(maximum) {
                 successorOf: (sessionId, boundSessionIds) => successorIn(index, sessionId, boundSessionIds),
                 predecessorOf: (sessionId) => predecessorIn(index, sessionId),
                 runtimeSessionOf: (sessionId, loadsRuntime) => runtimeSessionIn(index, sessionId, loadsRuntime),
+                sessionInProcess: (hostProcessId) => {
+                    const started = state.latestStartByProcess.get(hostProcessId);
+                    return started === undefined
+                        ? null
+                        : Object.freeze({ sessionId: started.sessionId, startSource: started.startSource });
+                },
             });
         },
     });

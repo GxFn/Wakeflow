@@ -17,12 +17,16 @@ import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
-import { CLEARED_SESSION_LABEL } from "../../application/observation/cleared-session-link.js";
+import { observeRepositoryPointers, } from "../../application/observation/repository-pointer-observation.js";
+import { assembleWindowFacts, windowCheckoutFacts, } from "../../application/observation/window-facts.js";
+import { judgeWindow } from "../../application/observation/window-judgment.js";
+import { deriveWindowRuntime } from "../../application/observation/window-runtime.js";
+import { createWindowSessionFactsBuilder, NO_WINDOW_SESSION_FACTS, } from "../../application/observation/window-session-facts.js";
 import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import { isHelperObservationFileReference, readHelperObservationFile, } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservations, } from "../../kernel/hook-observations.js";
 import { demandFinalRootRef, hostRuntimeRootRef } from "../../kernel/layout.js";
-import { admitPodWorktreeObservation, candidateWorktreePaths, createPodWorktreeReceipt, findPodWorktreeReceiptByPath, listPodWorktreeReceipts, writePodWorktreeReceipt, } from "../../governance/pod/pod-worktree-receipts.js";
+import { admitPodWorktreeObservation, candidateWorktreePaths, createPodWorktreeReceipt, findPodWorktreeReceiptByPath, listPodWorktreeReceipts, observeWorktreeCheckout, writePodWorktreeReceipt, } from "../../governance/pod/pod-worktree-receipts.js";
 import { inspectWorkClaim, isReleasableOrphanWorkClaim, releaseWorkClaim, WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS, } from "../../governance/delivery/work-claims.js";
 import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
 import { createWindowLocatorRecord, readWindowLocator, retireWindowLocator, writeWindowLocator, } from "../../workspace/host-runtime/wakeflow-window-locator-store.js";
@@ -96,6 +100,7 @@ async function openContext(root, runtime, envelope, options) {
         root,
         host,
         currentHost: runtime.current,
+        artifact: runtime.artifact,
         transport: host.transport.port,
         snapshot,
         windows: topology.windows,
@@ -178,73 +183,57 @@ async function sessionRootMatcher(context, window, observation, receipts) {
         return real !== null && candidates.has(real);
     };
 }
-/** 每个会话最新一条记录的时刻；记录自带 `recordedAt`，不依赖读取顺序。 */
-function noteLatest(latest, sessionId, recordedAt) {
-    const at = Date.parse(recordedAt);
-    const previous = latest.get(sessionId);
-    if (previous === undefined || previous < at)
-        latest.set(sessionId, at);
-}
-/** 每个会话最新的一条 `session-end`：时刻相同按记录标识取后者，与记录的读取顺序无关。 */
-function noteLatestEnd(latest, record) {
-    const at = Date.parse(record.recordedAt);
-    const previous = latest.get(record.sessionId);
-    if (previous === undefined ||
-        previous.at < at ||
-        (previous.at === at && previous.recordId < record.recordId)) {
-        latest.set(record.sessionId, {
-            at,
-            recordId: record.recordId,
-            cleared: record.endReason === CLEARED_SESSION_LABEL,
-        });
-    }
+/** 一次有界的事件查询；超出保留上限或有读不出的记录都证明不了"没有"，按读不出失败。 */
+async function queryHookRecords(context, filter) {
+    const result = await readHostHookObservations(context.root, context.host.hostId, { ...filter, limit: HOST_HOOK_RECORDS_MAXIMUM }, signalOptions(context.signal));
+    if (!result.complete)
+        fail("io-failure", "observation-query-incomplete", "$observations");
+    if (result.unreadable > 0)
+        fail("io-failure", "observation-query-unavailable", "$observations");
+    return result.records;
 }
 /**
- * hook 观察是端点的会话证据：`session-start` 按窗口根匹配，`session-end` 按会话汇总，且只有晚于该会话
- * 最新 `session-start` 的 end 才算会话已结束；那条 end 带清空原因的另记一份（release-claim 不把它算作持有者
- * 已结束，Y25）。退役核实只看"已结束"，不分原因。
+ * hook 观察是端点的会话证据：`session-start` 按窗口根匹配（登记证据）；会话的窗口事实——结束了没有、是不是
+ * 被清空、对话过没有、清空之后的接续、进程后来跑了谁、在哪份制品下启动——按 `window-session-facts` 的规则从同一批
+ * 记录汇总，与 status 是同一条规则（1.4.10）。端点只按事件查询：全部开始与结束记录；要给窗口判断时（inspect，
+ * `promptSessionId` 是绑定会话）再加绑定会话自己的提示记录（对话过没有）。接续规则要看绑定会话最新的一条记录是不是
+ * 清空的结束；会话被清空之后宿主不再为它写提示、停止或通知记录，所以开始、结束与提示三类已经给出那一条，不必为它把
+ * 全部记录扫一遍（status 扫一遍）。release-claim 不把清空的结束算作持有者已结束（Y25）；退役核实只看"已结束"，
+ * 不分原因。
  */
-async function loadHookSessions(context, window, observation, receipts) {
+async function loadHookSessions(context, window, observation, receipts, promptSessionId) {
     const matches = await sessionRootMatcher(context, window, observation, receipts);
-    const options = signalOptions(context.signal);
     const started = new Set();
     const cwdBySession = new Map();
-    const ended = new Set();
-    // Query the retained start/end set; an over-capacity or damaged query cannot prove absence.
-    const startRecords = await readHostHookObservations(context.root, context.host.hostId, { event: "session-start", limit: HOST_HOOK_RECORDS_MAXIMUM }, options);
-    if (!startRecords.complete)
-        fail("io-failure", "observation-query-incomplete", "$observations");
-    if (startRecords.unreadable > 0)
-        fail("io-failure", "observation-query-unavailable", "$observations");
-    const latestStart = new Map();
-    for (const record of startRecords.records) {
+    const facts = createWindowSessionFactsBuilder(HOST_HOOK_RECORDS_MAXIMUM);
+    for (const record of await queryHookRecords(context, { event: "session-start" })) {
         // 会话的生命周期按它全部的 start 记录算（resume 从别的目录起也是活过来）；窗口根匹配只决定登记证据。
-        noteLatest(latestStart, record.sessionId, record.recordedAt);
+        facts.add(record);
         if (!(await matches(record.cwd)))
             continue;
         started.add(record.sessionId);
         cwdBySession.set(record.sessionId, record.cwd);
     }
-    const endRecords = await readHostHookObservations(context.root, context.host.hostId, { event: "session-end", limit: HOST_HOOK_RECORDS_MAXIMUM }, options);
-    if (!endRecords.complete)
-        fail("io-failure", "observation-query-incomplete", "$observations");
-    if (endRecords.unreadable > 0)
-        fail("io-failure", "observation-query-unavailable", "$observations");
-    const latestEnd = new Map();
-    for (const record of endRecords.records)
-        noteLatestEnd(latestEnd, record);
+    const ends = await queryHookRecords(context, { event: "session-end" });
+    for (const record of ends)
+        facts.add(record);
+    if (promptSessionId !== null) {
+        const prompts = { event: "user-prompt-submit", sessionId: promptSessionId };
+        for (const record of await queryHookRecords(context, prompts))
+            facts.add(record);
+    }
+    const index = facts.build();
+    const ended = new Set();
     const clearEnded = new Set();
-    // 只有最新 end 晚于该会话最新 start 的会话才算已结束：Claude 的 `--resume` 续同一会话并再触发
-    // SessionStart，旧的 end 不能再给 release-claim 开恢复门、也不再升级退役核实（open-items W4）。
-    for (const [sessionId, end] of latestEnd) {
-        const startedAt = latestStart.get(sessionId);
-        if (startedAt !== undefined && startedAt >= end.at)
+    for (const { sessionId } of ends) {
+        const end = index.endedBy(sessionId);
+        if (end === null)
             continue;
         ended.add(sessionId);
-        if (end.cleared)
+        if (end === "clear")
             clearEnded.add(sessionId);
     }
-    return Object.freeze({ started, ended, clearEnded, cwdBySession });
+    return Object.freeze({ started, ended, clearEnded, cwdBySession, index });
 }
 async function loadWorktreeReceipts(context) {
     if (context.pod === null || context.pod.placement !== "worktree")
@@ -280,7 +269,8 @@ async function claimOrphanOf(context, claim, binding) {
         holderListed: await holderDemandListed(context, claim.holder.demandId),
     });
 }
-async function loadState(context, observation) {
+/** `judge`：这次调用要给窗口判断（inspect），会话事实里还要读绑定会话的提示记录。 */
+async function loadState(context, observation, judge) {
     const bindings = await loadBindings(context);
     const now = readUtcWallClock(context.clock);
     const window = context.window;
@@ -298,6 +288,7 @@ async function loadState(context, observation) {
                 ended: new Set(),
                 clearEnded: new Set(),
                 cwdBySession: new Map(),
+                index: NO_WINDOW_SESSION_FACTS,
             }),
             worktreeReceipts: Object.freeze([]),
             now,
@@ -317,7 +308,7 @@ async function loadState(context, observation) {
         claimExpired: claim !== null && claimExpiredAt(claim, now),
         claimOrphan: claim !== null && (await claimOrphanOf(context, claim, binding)),
         locator,
-        sessions: await loadHookSessions(context, window, observation, worktreeReceipts),
+        sessions: await loadHookSessions(context, window, observation, worktreeReceipts, judge ? (binding?.handle.value ?? null) : null),
         worktreeReceipts,
         now,
     });
@@ -541,10 +532,81 @@ function claimSummary(claim, expired) {
         expired,
     };
 }
-function inspectionResult(context, loaded) {
+/** 产品仓库的指针观察（不 spawn git）；仓库根不在场时为 null。 */
+async function repositoryObservationOf(context, repositoryId) {
+    const placement = context.snapshot.placements.roots.find((entry) => entry.key === `repository.${repositoryId}.root`);
+    if (placement === undefined || placement.state !== "present" || placement.realPath === null) {
+        return null;
+    }
+    return observeRepositoryPointers({
+        repositoryId,
+        absolutePath: placement.realPath,
+        ...signalOptions(context.signal),
+    });
+}
+/**
+ * 检出的来源（open-items Y26）：worktree pod 的产品窗口、它的回执（当前绑定那一代优先）与检出观察；检出确定
+ * 不在时再读产品仓库的分支清单。规则在 `windowCheckoutFacts`，status 用同一个。
+ */
+async function checkoutSourceOf(context, loaded) {
+    const worktree = context.intent?.worktree ?? null;
+    const currentBindingId = loaded.binding?.bindingId ?? null;
+    if (worktree === null || context.pod === null) {
+        return {
+            worktreeWindowOfOpenPod: false,
+            currentBindingId,
+            receipt: null,
+            checkout: null,
+            repository: null,
+        };
+    }
+    const receipts = loaded.worktreeReceipts.filter((receipt) => receipt.repositoryId === worktree.repositoryId);
+    const receipt = receipts.find((candidate) => candidate.bindingId === currentBindingId) ?? receipts[0] ?? null;
+    const checkout = receipt === null ? null : await observeWorktreeCheckout(receipt);
+    return {
+        worktreeWindowOfOpenPod: context.pod.lifecycle === "open",
+        currentBindingId,
+        receipt,
+        checkout,
+        repository: checkout === "absent" ? await repositoryObservationOf(context, worktree.repositoryId) : null,
+    };
+}
+/**
+ * 这个窗口的状况与唯一的动作（1.4.10 设计 4.2）：与 status 同一个汇集（`assembleWindowFacts`）、同一个判断
+ * （`judgeWindow`）。这一批里 inspect 不带观察，也不读投递事实：要观察的那几行（在场、屏幕、让它继续）不成立；
+ * 调用者认不出是哪个窗口，Controller 重启自己的例外也不成立。
+ */
+async function windowJudgmentOf(context, loaded) {
+    const binding = loaded.binding;
+    const index = loaded.sessions.index;
+    const started = binding === null ? null : index.runtimeOf(binding.handle.value);
+    const stale = deriveWindowRuntime({
+        bound: binding !== null,
+        bindingsObserved: true,
+        staleness: context.host.resourceProfile.surfaces.runtimeStaleness,
+        serverVersion: context.artifact?.version ?? null,
+        installedManifestDigest: context.artifact?.readCurrentManifestDigest() ?? null,
+        sessionStartObserverManifestDigest: started?.manifestDigest ?? null,
+        sessionStartArtifactVersion: started?.version ?? null,
+    }).status === "stale";
+    return judgeWindow(assembleWindowFacts({
+        binding: binding === null ? null : { sessionId: binding.handle.value },
+        boundSessionIds: new Set(loaded.bindings.map((entry) => entry.handle.value)),
+        sessions: index,
+        stale,
+        checkout: windowCheckoutFacts(await checkoutSourceOf(context, loaded)),
+        claimHeld: loaded.claim !== null,
+        delivery: null,
+        observation: null,
+        self: false,
+        transport: context.host.transport,
+    }));
+}
+async function inspectionResult(context, loaded) {
     if (context.window === null || context.intent === null) {
         fail("not-found", "window-unknown", "$request.windowId");
     }
+    const judgment = await windowJudgmentOf(context, loaded);
     return {
         kind: "WakeflowWindowBindingInspection",
         schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION,
@@ -576,6 +638,11 @@ function inspectionResult(context, loaded) {
         locator: context.transport.hasLocator
             ? { status: loaded.locator === null ? "absent" : "present" }
             : { status: "not-applicable" },
+        judgment: {
+            condition: judgment.condition,
+            action: judgment.action,
+            reason: judgment.reason,
+        },
         next: nextFor(context, loaded.bindings, loaded.binding !== null, claimNextFacts(context, loaded)),
     };
 }
@@ -965,9 +1032,9 @@ async function executeOperation(context, request) {
         request.operation === "replace" ||
         request.operation === "relocate"
         ? request.observation
-        : null);
+        : null, request.operation === "inspect");
     if (request.operation === "inspect")
-        return inspectionResult(context, loaded);
+        return await inspectionResult(context, loaded);
     const decision = decideEndpointCommand(request.windowId, endpointState(context, loaded), toCommand(context, loaded, request));
     if (!decision.accepted) {
         fail(decision.code, decision.reason, decision.path, decision.details === undefined ? {} : { details: decision.details });

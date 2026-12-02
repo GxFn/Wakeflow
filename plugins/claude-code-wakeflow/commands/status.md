@@ -24,13 +24,14 @@ true), the active
 Demand and its frontier, any window that is not registered, any window whose
 `attention` is `needed` (the host is waiting for the user there - a permission
 prompt, an idle prompt, a login or usage limit - so name it before waiting on
-that window), any registered window whose `launchIntent` is `drifted` (name the
-values in `changes`: it was launched under other parameters than the config now
-gives; a replacing handshake renews the record, nothing fails on it), any `legacyResidue` item (old-plugin content the user removes by
+that window), any `legacyResidue` item (old-plugin content the user removes by
 hand - name its root, file and line), any `hostAssets` entry that is not
 `current`, any work claim that is held, and the next actions the result named -
-with who owns each one. A window's model or permission mode differing from the
-configured one is the user's choice in that session: do not report it unless
+with who owns each one. For a window those actions name, inspect it with a
+fresh observation and say what the judgment found and what its one action is,
+in the user's terms, not as helper commands. A window's model, permission
+mode or other launch value differing from the configured one (`launchIntent`
+`drifted`) is the user's choice in that session: do not report it unless
 they ask.
 
 An idle workspace - no Demand, nothing pending - names `requirement-authoring`

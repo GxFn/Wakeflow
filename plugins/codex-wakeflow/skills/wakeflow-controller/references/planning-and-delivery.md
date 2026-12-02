@@ -330,17 +330,31 @@ a target window is expensive and invisible until the results disagree. After
 a turn was cut between the send and recording its outcome, check the receiving window's thread before sending again; when the prompt already arrived there, record or report that landing instead of sending a second time.
 
 A delivered window's turn can also be cut by the host itself - on Claude Code
-an `API Error` line such as "Connection lost mid-response" in the pane - and a
-cut turn does not resume on its own. On Claude Code under the tmux transport,
-when the landing was observed, no callback came and the window looks stopped,
-run the tmux helper's `nudge --window <windowId>` once (add `--text <phrase>` to use the workspace
-language). It pastes one short continue phrase only when that error line is
-the last transcript line above the input box (no later reply, rendered user
-message such as an earlier "Continue.", or other output), the pane is idle and
-the input box is empty; otherwise it reports `not-needed` or `busy` and sends
-nothing. A nudge is not a second delivery - the task package is already in
-that session; under desktop sessions there is no nudge, so tell the user which
-session stopped mid-turn. If the window stays silent after it,
-follow the next action `wakeflow_status` names. When that status shows the
-window's `attention` as `needed`, the window is waiting for the user, not for
-a nudge: tell them what it asks for (a permission, a login, their input).
+an `API Error` line such as "Connection lost mid-response" - or simply end
+without a result, and a stopped turn does not resume on its own. Whether to
+push it is not yours to guess: when a landed delivery brings no callback,
+inspect that window with a fresh observation
+(`references/windows-and-pods.md`). The judgment answers `continue`
+(condition `stalled`) only when the landing was observed, no result was
+imported, nobody else has prompted that session since, and it has sat idle
+for ten minutes; its steps send one short continue phrase and leave the
+record that marks the phrase as yours. A continue is not a second delivery -
+the task package is already in that session. `wait-for-turn` or `none` means
+it is still working or not yet quiet long enough: leave it. `ask-user` means
+the window waits for the user - a dialog, a menu, typed input, a permission
+or a login (status shows its `attention` as `needed`) - so tell them which
+window and what it asks for; never push text at such a window.
+
+Nothing calls you back when a callback never comes. Where your host gives a
+session a tool to schedule one prompt to itself (on Claude Code, `CronCreate`
+with `recurring: false` and the minute, hour and day pinned), arm it before
+you end a turn that waits on a delivery: about twenty minutes ahead, with a
+prompt that names the window and the target to look at. It fires only while
+this session is open and idle, and is gone when the session restarts. When
+the callback arrives first, remove the pending wake-up (`CronDelete` with
+the id it returned) while you review; when it fires first, read
+`wakeflow_status`, inspect the window as above and act on the judgment, then
+arm it once more if you are still waiting. Arm it only in your own session,
+never in a target's - a prompt there counts against its result. On a host
+without such a tool the user's next message is what brings you back: say so
+when you end the turn.

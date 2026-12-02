@@ -106,7 +106,7 @@ target session's `user-prompt-submit` record matching the permit's prompt (on
 Codex, your report of the host send's return). A missing landing is
 indeterminate, never a failure; only a send that provably failed before touching
 the session is re-armed with `wakeflow_rearm_delivery`, and an indeterminate
-delivery is resolved as the reference says, never resent on a hunch.
+delivery is resolved as the reference says, never resent on a hunch. Before ending a turn that waits on a delivery, arm the reference's one-time wake-up where the host has one.
 
 ### Step 10 - Inspect the review unit
 
@@ -197,8 +197,8 @@ for the record you were writing. Then either the effect already landed and you
 report it, or it did not and you replay the same call with the same
 idempotency key or plan digest - Wakeflow returns the existing record instead
 of a second one. A host send is the one effect Wakeflow cannot replay for you:
-check the receiving window's landing record before any second send - the tmux helper's `deliver` does it itself and refuses with `already-landed`, printing that landing; under desktop sessions run the helper's `landing` first - and record or report that landing instead of sending again (tmux `--force` is only for a prompt you have established never reached the window). A turn cut in a window you delivered to is a different case:
-see the nudge rule in `references/planning-and-delivery.md`. When the host says
+check the receiving window's landing record before any second send - the tmux helper's `deliver` does it itself and refuses with `already-landed`, printing that landing; under desktop sessions run the helper's `landing` first - and record or report that landing instead of sending again (tmux `--force` is only for a prompt you have established never reached the window). A window quiet after a delivery, gone, cleared or stale is a different case:
+inspect it with an observation and do its `judgment.steps` (`references/windows-and-pods.md`). When the host says
 its login expired, only the user can sign in again: tell them; once they have,
 the host may resume the cut turn on its own - look first.
 

@@ -26,17 +26,21 @@ user's to close or archive; name them, do not retire them yourself.
   hook record carries. The desktop id `local_<session id>` is only the
   locator, recorded as `desktop.sessionId` in the creation observation
   exactly as the helper printed it; Wakeflow never derives it from the handle.
-- Liveness is the `desktop-sessions` observation you build from the desktop
-  `list_sessions` tool - the sidebar's own list, called with a `limit` that
-  covers every session (64, the observation's cap): one row per session it
-  returns, `sessionId` its id without the `local_` prefix, `desktopSessionId`
+- Liveness is a `desktop-sessions` observation you build from the desktop
+  app's session tools - the sidebar's own records: one row per session,
+  `sessionId` its id without the `local_` prefix, `desktopSessionId`
   its `local_` id verbatim (always; a session the app created is matched only
   by it), `status` `busy` while it is running and `idle` otherwise, and its
-  `archived` flag as the tool reports it. A session whose
+  `archived` flag as the tool reports it. For one window, take it with
+  `get_session` and that window's desktop id, with `source: "session-list"`
+  and the `windowId` (`references/desktop-flow.md`): only that says a session
+  is gone. A session whose
   process ended after its turn is still in the sidebar and still present; an
-  archived or deleted session is absent. Wakeflow classifies each bound window
-  as present and busy, present and idle, or absent; you never judge liveness
-  yourself. The helper's `sessions` is only the process view.
+  archived session is absent and can be restored, one that no longer exists
+  cannot. Wakeflow classifies each bound window; you never judge liveness
+  yourself. The helper's `sessions` is only the process view, and a
+  `list_sessions` call - twenty rows unless you ask for more, archived ones
+  left out - shows presence only.
 - Wakeflow still sends nothing. The helper does the three-step launch, prints
   its process view and waits for landing records; it never sends a prompt,
   never renames, archives or deletes a session, and never runs `claude rm`.
@@ -79,7 +83,7 @@ missing, in one sentence, and wait for their word:
   left on another mode stops for permission prompts and holds cross-session
   messages for approval.
 
-## The helper and its five subcommands
+## The helper and its seven subcommands
 
 The helper is `desktop.mjs`, published by maintenance under
 `.wakeflow-local/runtime/hosts/claude-code/operations/assets/` with an allow
@@ -148,9 +152,10 @@ most 64 rows (`truncated` says when the list was longer). It is not the
 liveness observation: a desktop session's process ends some time after its
 turn while the session stays in the sidebar, so a session missing here may
 still be present. Use it to see which sessions run right now, for example
-while a launch is in progress; liveness for
-`wakeflow_register_window_binding` comes from `list_sessions` ("What the
-transport is").
+while a launch is in progress; its observation carries
+`source: "process-view"`, and liveness for
+`wakeflow_register_window_binding` comes from the app's session tools ("What
+the transport is").
 
 ### `landing --window <windowId> --prompt-ref <promptRef> [--wait-landing <seconds>]`
 
@@ -158,6 +163,26 @@ Waits up to `--wait-landing` seconds (default 3) for the bound session's
 `user-prompt-submit` record of that permit and prints `landed: true` with
 `match` (`digest`: the text arrived unchanged; `identity`: the permit id was found in text the host altered), `recordId` and `recordedAt`, or `landed: false`.
 It never sends. Use it after every send, and before any second send.
+
+### `rebind --window <windowId>`
+
+With the window's inspect result piped in: prints the creation observation
+of the session a `/clear` started in that window - `handle` is the new
+session, `desktop.sessionId` the unchanged desktop id - for
+`wakeflow_register_window_binding` with `operation: "replace"`. It takes the
+link from the hook records and starts nothing. It refuses `binding-missing`,
+`locator-missing`, and `session-not-cleared` when no record links a cleared
+session to the window.
+
+### `nudge --window <windowId> [--text <phrase>]`
+
+Sends nothing. `status: "ready"` prints `send` - the `tool`
+(`send_message`), the `desktopSessionId` and the `text` to pass to it
+unchanged - and writes the record that marks that phrase as the
+Controller's, so a result's `sessionPrompts` does not count it as someone
+else's prompt. `status: "busy"` means the process view shows the session
+working: send nothing and wait for its turn. Run it only as a step the
+judgment returned (`continue`).
 
 ## Refusals and what to tell the user
 
@@ -193,11 +218,11 @@ edit files, do not read the helper's source.
 
 No status line and no window-list marks (`statuslineAsset` is empty under
 this transport; `hostAssets` lists only `desktop.mjs`); no `resume`,
-`self`, `mark`, `panes`, `deliver`, `nudge`, `close` or `teardown`
+`self`, `mark`, `panes`, `deliver`, `close` or `teardown`
 subcommands and no `relocate` - the desktop app's session tools and the
 sidebar take their place; no adoption of a session another process started;
 no in-place restart after a plugin update. These are differences of
 environment, not of rank: the tmux transport has what tmux offers, this one
 has what the desktop app offers, and both are maintained together. One is a
-gap still open: no `rebind`, because a desktop session cleared with `/clear`
-has not been observed yet (`references/desktop-flow.md`).
+gap still open: a cleared session that holds work has no known way back to
+its bound conversation here (`references/desktop-flow.md`).

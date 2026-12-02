@@ -150,8 +150,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 24034,
-      "sha256": "sha256:b5cdaefe6560e51ecdfc03095a1746407314511ab4b537d1406da95c6207dbb0"
+      "bytes": 24545,
+      "sha256": "sha256:36fb6ff115585d5fe8fa5cf8819c32e40608ac888bef5e696c8fbbc4eebd9518"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
@@ -7521,8 +7521,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 24034,
-      "sha256": "sha256:b5cdaefe6560e51ecdfc03095a1746407314511ab4b537d1406da95c6207dbb0",
+      "bytes": 24545,
+      "sha256": "sha256:36fb6ff115585d5fe8fa5cf8819c32e40608ac888bef5e696c8fbbc4eebd9518",
       "mode": "0644",
       "scope": "agent-text"
     },

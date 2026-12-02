@@ -127,7 +127,10 @@ it theirs to say so, and then it is a rework or a cancel. The user is asked
 only where the action is `ask-user`. It may be this window: a fresh session
 here after a clear meets its own window as `cleared` first; adopt it, then
 go on from `next`. After an adoption a window whose process started under an
-older plugin still reads `stale`. Where `steps` is empty for an action other
+older plugin still reads `stale`. A `launch-and-bind` on a window that is
+still open starts a fresh session at the configured launch values: the model
+and permission mode the user had set there are not kept. Name the window and
+say so before anything is delivered to it. Where `steps` is empty for an action other
 than `none` and `wait-for-turn`, this host has no helper for it and the
 launch step's text applies.
 
@@ -275,7 +278,11 @@ and projection freshness, pods with their execution location, repository
 pointer facts, hook channels, active projection freshness and the next actions.
 Pass a Demand to attach its route, or its archive receipt once finished. Treat
 `next actions` as the answer to "what now": it is derived from state; your
-memory of the conversation is not.
+memory of the conversation is not. It reads records, not screens: a window
+switched to another conversation, or one whose Wakeflow server is
+disconnected, looks like any other until you inspect it with an observation
+or the user says so. Say that status names no other window, never that the
+others are fine.
 
 `wakeflow_verify` is the strict read: each gate passes, fails or is unavailable,
 and unavailable is counted apart from failure so "we could not check" is never

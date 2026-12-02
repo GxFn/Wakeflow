@@ -147,8 +147,8 @@
     },
     {
       "path": "commands/status.md",
-      "bytes": 2608,
-      "sha256": "sha256:0c0d2372047b5a4f7d5bd909997d264979f6a04a63129653d38218c0131b6983"
+      "bytes": 2860,
+      "sha256": "sha256:ab14cb26fdebb8fc98ad38ca6ab96cf599acf900229b2c8e2ba76abd7fbb2b41"
     },
     {
       "path": "skills/wakeflow-controller/SKILL.md",
@@ -192,8 +192,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 43057,
-      "sha256": "sha256:55cfead91b9a6bf61fb9c2bfc0a0045609fb3f3d9a65e4cd90fc777f142c028f"
+      "bytes": 43568,
+      "sha256": "sha256:4b58b51f24d9d87d9dc9faf6f07b8163b623f90dbab2a39054893f0c8a7fff95"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
@@ -311,8 +311,8 @@
     },
     {
       "path": "commands/status.md",
-      "bytes": 2608,
-      "sha256": "sha256:0c0d2372047b5a4f7d5bd909997d264979f6a04a63129653d38218c0131b6983",
+      "bytes": 2860,
+      "sha256": "sha256:ab14cb26fdebb8fc98ad38ca6ab96cf599acf900229b2c8e2ba76abd7fbb2b41",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7843,8 +7843,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 43057,
-      "sha256": "sha256:55cfead91b9a6bf61fb9c2bfc0a0045609fb3f3d9a65e4cd90fc777f142c028f",
+      "bytes": 43568,
+      "sha256": "sha256:4b58b51f24d9d87d9dc9faf6f07b8163b623f90dbab2a39054893f0c8a7fff95",
       "mode": "0644",
       "scope": "agent-text"
     },

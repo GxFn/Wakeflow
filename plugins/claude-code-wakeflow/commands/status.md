@@ -29,7 +29,8 @@ hand - name its root, file and line), any `hostAssets` entry that is not
 `current`, any work claim that is held, and the next actions the result named -
 with who owns each one. For a window those actions name, inspect it with a
 fresh observation and say what the judgment found and what its one action is,
-in the user's terms, not as helper commands. A window's model, permission
+in the user's terms, not as helper commands. When `runtime-artifact-outdated` is yours, do that first: what an outdated server judged about a window is taken again after the restart.
+A window status does not name was not looked at: say that no other window is named, not that the others are fine. A window's model, permission
 mode or other launch value differing from the configured one (`launchIntent`
 `drifted`) is the user's choice in that session: do not report it unless
 they ask.

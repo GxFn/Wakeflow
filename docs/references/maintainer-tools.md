@@ -584,7 +584,7 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 | 9 Recovery | 记录 | `mode=recover` 的调用（按工具）、成功的 rearm、`status` 为 `idempotent` 的重放、成功应用的 continue、被阻塞的预览占预览的多少 |
 | 10 Never called | 记录 | 21 个工具与 87 个"工具 键=值"里一次都没出现过的；它提出问题，不回答问题（ADR-0031 决定 2） |
 | 11 Where calls go | 记录 | 调用最多的四个工具与其余 |
-| 12 By window role | 记录 | 按行里的角色：1.4.10 起，服务进程认出自己的窗口时是那个窗口的角色（Controller 记成 `controller`），认不出时是进程启动时认出的角色。行里另有 `pod`（`primary` 或 `worktree`），报告还不读（open-items D16） |
+| 12 By window role | 记录 | 按行里的角色：1.4.10 起，服务进程认出自己的窗口时是那个窗口的角色（Controller 记成 `controller`），认不出时是进程启动时认出的角色。同一批行里带了 `pod`（`primary` 或 `worktree`，认出调用窗口时才有）的，在角色后面的括号里按位置分开（`primary pod`、`worktree pod`，余下的是 `placement not recorded`）；一行都没带时这一行与之前逐字相同。`--json` 的 `byRolePlacement` 是每个角色带了位置的行数（清单 A6） |
 | 13 Requirement phase | 记录 | 见下 |
 | 14 Quality | 记录、归档 | 质量护栏，见下 |
 
@@ -627,3 +627,68 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 - 质量护栏只数 Wakeflow 自己记下的两种动作。在 Wakeflow 之外修掉的缺陷、用别的续接种类或需求类型提出的修复不在里面；它说的是查实的缺陷有没有回到流程里，不是产品有多少缺陷。
 
 夹具与每个数的出处在 `tests/tooling/metrics/usage-metrics.test.ts`；制品冒烟的 lab 矩阵在每个实验之后读一遍用量文件，要求行行可读、没有丢，并核对制品写下的新成员读得回来（`judgment` 实验有一次停下与一个搁置着等使用者的问题，每个实验的质量护栏是 0 而不是 `not recorded before 1.4.8`）。
+
+## 32. 一份账本的全部归档：测量清单的各行
+
+```bash
+npm run --silent wf -- metrics demands --ledger "<ledger-root>"
+npm run --silent wf -- metrics demands --ledger "<ledger-root>" --candidate plugins/codex-wakeflow
+npm run --silent wf -- metrics demands --ledger "<ledger-root>" --json > .build/metrics/demands.json
+```
+
+[测量清单](./backbone-and-measurements.md)第 7 节的工具批次 1（`tooling/metrics/archive-metrics.ts`、`archive-reading.ts`、`archive-runtime.ts`、`archive-report-text.ts`）。它读一份账本里每个已归档 Demand 的最新修订，按清单的编号算 B1、B2、B3、B5、C1–C5、D2、D4、D7 与 F10，先给全账本的汇总，再给每个 Demand 一行。工作区配置里的 `storage.ledgerRoot` 就是 `--ledger` 要的目录；命令只读账本，不碰工作区的活动根。
+
+**归档只经运行时自己的严格路径读**（[数据地图](./local-data-map.md)第 6 节第 4 条，登记 L34）：归档已经有三个读者，测量工具不再多一个解析。命令从一份制品（缺省是本检出里提交的 Claude Code 制品，`--candidate` 换一份）按文件路径加载已编译的模块，加载前照 lab 的做法核对制品与它的清单，结果里带上宿主、版本与清单摘要。用到的运行时函数：清单与定位是 `listArchivedDemandIds`、`locateLatestDemandArchive`；审计出的历史是 `readArchivedDemandHistory`（完成的返回与归档页读的同一份）；提交序列是它内部用的同一个读取器 `readAllDemandFileEventCommits`（`archived` 节点政策），两次读到的提交数必须相同；每条事件经 `upcastDemandEventSourcingStoredEvent` 升级到当前版本再读成员；判断是 `judgeDemand(demandJudgmentRecordsOf(历史))`，问题是 `demandUserQuestionsOf`；阶段由 `applyDemandEventStreamCommit` 逐条提交折出。命令自己只做计数、配对与时长。整份只读：打开的根都以 `durability: "none"` 打开，从不写。缺省打印文字（Demand 按归档时刻编号，不印任何 Demand、目标、窗口、会话或认领的标识）；`--json` 给出同一组数字，外加每个 Demand、每份投递、每个目标的行与 Demand 标识，所以只放在 `.build/` 下，不提交。
+
+| 行 | 怎么算 |
+| --- | --- |
+| B1 | 每份投递（准备事件）：首个结局的处置（`accepted`、`indeterminate`、`rejected-before-send`，没有结局为 `none`）、重发次数、它的结果的回调重发次数；汇总给出第一次就 `accepted` 的投递占有结局的投递的多少，与重发次数的分布 |
+| B2 | 每个结局：第一代从准备事件、之后各代从那一代的重发事件，到记下结局；两种分开给 |
+| B3 | 每份结果：它的投递在导入之前最近一次记下结局（落地）到导入。与第 28 节"目标干活"同一口径 |
+| B5 | 每份结果的"落地 → 导入"区间。相互重叠（严格重叠，首尾相接不算）连成的组里，含两个以上目标的组数、这些组里的目标数，与同一时刻在干活的目标数的最大值；落地了没有导入的投递单列为没有终点的区间，不进比对 |
+| C1 | 两个数：接受的那份结果就是这个目标第一份结果的目标数（分母是有结果的目标），与第一个决定就是 `accept` 的目标数（分母是有过决定的目标，第 31 节第 3 行与 `--scoreboard` 的口径）。先升级或搁置、之后在同一份结果上接受的目标只算在前一个里 |
+| C2 | 每个目标：结果数、送回数（`rework` 与 `request-another-attempt`）、`blocked`、`escalate`、重发、投递数、投递代际（投递数加重发）；汇总是各数在目标上的分布 |
+| C3 | 结果导入到针对它的每一份决定（第 28 节的口径，搁置的等待在内），与到它的第一份决定（不含搁置的等待） |
+| C4 | 判断的"需要你看的"清单（完成的返回与归档页同一份），按七种计数。每个归档还说判断事实记了没有：接受全由 1.4.8 起的决定写下为 `recorded`，全都更早为 `not recorded`（第一、二种在那里提不出，记作未记录，不算零），两种都有为 `partly`，没有接受为 `no accepts` |
+| C5 | 由 1.4.8 起的决定接受的目标的每个单元：结论不是"满足"而依据是 `none` 的算 accepted unchecked，其余（依据是"未记录"的除外）算 accepted not met，并按依据人（`target`、`controller`、`test-step`，与判断函数同一种分法）计数；两类各分写了依据（交出去的事项、使用者的回答）与没写——没写的就是判断提的第一、二种。另数目标自己说没满足或没跑、Controller 的检查或测试步骤说满足了的单元。更早接受的目标只计个数，记作未记录 |
+| D2 | 问过使用者的每个问题：上报的等待是记下问题到记下回答（两个时刻都是 Wakeflow 的时钟，确切值），搁置的是搁置到恢复（只是上界，文字里印 `<=`）；没有回答的只计数；另给更早写的、分不出在等谁的 `blocked` 决定数 |
+| D4 | 第一个事件到归档清单记的终态事件 |
+| D7 | 提交 k 到 k+1 之间的时间记在提交 k 之后每个目标所在的阶段上；汇总是每个阶段的目标数、合计与按目标的中位数，按骨架的次序排。`accepted`、`superseded`、`test-accepted` 是目标结束之后到 Demand 的下一个事件为止的时间，多半在等别的目标或完成 |
+| F10 | 同一个归档再经宽松的 `readDemandArchiveEvents`（归档页的度量用它）读一遍，比提交数、事件数、事件类型的次序、记下的时刻与事件数据；任何一处不同就列出这个归档与哪里不同。严格的读不出而宽松的读得出也是一种不同；两边都读不出的不比 |
+
+读数时注意：
+
+- 一个归档读不出（清单坏、没有修订、提交链断、审计不过）时带原因列出：错误链上每层的 `code/reason` 与逻辑位置（`$commits/2` 这类），没有路径与标识。其余照算，命令照常给出报告；账本本身打不开、或制品与清单不符时命令失败。
+- 只读每个 Demand 的最新修订；时刻都是 Wakeflow 记下事件的时刻，看不见 Controller 的回合、只读调用与宿主一侧的等待。
+- 规则是那份制品的：用哪一版读，就按那一版的严格规则；旧制品读新写的归档可能读不出，会带原因列出。
+- 与现有的宽松解析（第 28 节，第 31 节的归档数）的对照：B3、C3 的"每份决定"、C1 的第二个数与它们同一口径，在测试的 lab 归档与 54 份测试工作区归档上逐个相同；D4 只在续接过的 Demand 上不同——第 31 节的"发布到归档"取第一个终态事件，这里取清单记的终态事件，也就是续接之后的那次完成。
+
+夹具在 `tests/tooling/metrics/archive-metrics.load.test.ts`（带 `loadSensitive` 标签）：lab 的 `judgment` 实验用提交的制品写出的真归档，加一份副本账本里改过一条提交的归档、没有修订的 Demand 目录与坏清单；参数的拒绝与制品核对在 `archive-metrics.test.ts`。
+
+## 33. 下一步的遵循率
+
+```bash
+npm run --silent wf -- metrics next --ledger "<ledger-root>"
+npm run --silent wf -- metrics next --ledger "<ledger-root>" --json > .build/metrics/next.json
+```
+
+测量清单的工具批次 2，A1 与 A2（`tooling/metrics/next-adherence.ts`）。读法与第 32 节相同；每个归档再逐条提交重放：第 k 条提交之后，按运行时的做法推出路线与 `next`——提交前缀的审计（`auditTargetResultHistoryOfCommits`）、由它建的评审快照（`buildDemandResultReviewSnapshotFromHistory`）、`buildDemandControllerRoute`、`deriveNextProjection`（工具在每次变更之后经 `deriveDemandRouteNext` 给出的 `next` 与 `status` 的 `next` 都是这一条），再看第 k+1 条提交做了什么。路线要的根权威在归档模式下由运行时已有的函数拼出，不加新的导出：负载里的 `identity.json` 与 `authority.json` 经 `readDeterministicJsonFile`、`parseDemandIdentityDocument`、`parseDemandAuthorityDocument` 与两份摘要函数读出，账本里的需求记录经 `admitDemandAuthority`（账本的只读解析），并核对修订 1 的发布事件记着这两份摘要——活动根的加载核对的同一条闭合。
+
+每条提交（修订 1 之后）归入四类之一：
+
+- **did what next named**：推进了 `next` 点名的那个前沿（同一种、同一个目标）。
+- **advanced another open frontier**：推进了路线里当时开着的另一个前沿。同一种前沿、另一个目标的标为 `(another target)`：路线把前沿按目标标识排序，`next` 点名标识最小的那个，不是规划的先后，所以这一种多半只是次序。
+- **answers no frontier**：提交里没有推进前沿的事件——证据、续接、并入补充需求、取消、升级的回答、回调重发；不是偏离，单独计数。
+- **nothing open called for it**：没有一个开着的前沿要它做的事，给出 `next 前沿 -> 推进的前沿` 这一对。
+
+一条提交推进哪个前沿，由它的第一个能推进前沿的事件决定：规划 → 任务规划（Demand 一级），准备投递 → 投递规划（测试目标是投递规划或重来的投递规划），记下结局 → 宿主动作，重发 → 重发，导入结果 → 结果导入，评审决定 → 结果评审或搁置后的评审，完成 → 完成前的门。升级的那条提交里决定在前，按决定算。文字里去掉前沿名的 `implementation-` 前缀。
+
+**A2** 用重放认出的前沿：同一个目标的同一个前沿又一次被推进，两次之间没有证据（这个 Demand 的任何一条）、也没有这个目标的新结果，记一次；两次之间记下了使用者对一次升级的回答的，另外标出（按定义仍算，但那是新的信息）。数出来的是事件里看得见的那一半；"Controller 反复读 `status` 而没有进展"在用量记录里（第 31 节的时间线），这里看不见。
+
+读数时注意：
+
+- 重放看不见的：只读调用；窗口与认领的路线（它们不写提交）；Controller 那一刻实际看到的 `next`（工具结果、`status` 或窗口一级的下一步）；被拒绝而没有留下提交的调用。报告末尾照样列出这几条。
+- 某一步推不出路线时那一步记作 `route unavailable` 并带原因，单独计数；拼不出根权威的归档（负载与修订 1 对不上、账本里没有那份需求记录）带原因列为没有重放。
+- 路线只在 Demand 还没有实现目标（或续接要求先规划）时点名规划：所以规划第二个及以后的目标落在 nothing open called for it，成对出现为 `delivery-planning -> task-planning` 或 `demand-completion-preflight -> task-planning`。发送前被拒之后另准备一份新投递而不是重发，成对出现为 `host-effect-rearm -> delivery-planning`。
+
+夹具同第 32 节：lab 的 `judgment` 归档上四类的确切个数、唯一一对与 A2 的那一次都钉住了。

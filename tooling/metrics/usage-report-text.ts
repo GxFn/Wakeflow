@@ -295,8 +295,7 @@ function notOkLines(report: UsageReport): string[] {
 }
 
 function callLines(report: UsageReport): string[] {
-  const { waiting, duration, afterRefusal, recovery, neverCalled, whereCallsGo, byRole, sources } =
-    report;
+  const { waiting, duration, afterRefusal, recovery, neverCalled, whereCallsGo, sources } = report;
   const top = whereCallsGo.slice(0, 4);
   const rest = sources.calls - top.reduce((sum, entry) => sum + entry.calls, 0);
   const where = top.map(
@@ -361,9 +360,10 @@ function callLines(report: UsageReport): string[] {
     ]),
     ...row(11, "Where calls go", [where.join(", ") || "n/a"]),
     ...row(12, "By window role", [
-      `Controller ${count(byRole.controller)}, product ${count(byRole.product)}, design ${count(
-        byRole.design,
-      )}, test ${count(byRole.test)}`,
+      `Controller ${roleCount(report, "controller")}, product ${roleCount(report, "product")}, design ${roleCount(
+        report,
+        "design",
+      )}, test ${roleCount(report, "test")}`,
     ]),
     ...row(13, "Requirement phase", [requirementText(report.requirements)]),
     ...row(14, "Quality", [
@@ -371,6 +371,24 @@ function callLines(report: UsageReport): string[] {
       appliedText(report.quality),
     ]),
   ];
+}
+
+/**
+ * 一个角色的调用数；其中有带了 pod 位置的行时（1.4.10 起），括号里按位置分开，余下的是没记位置的行。一行都没带
+ * 位置时与之前逐字相同。
+ */
+function roleCount(report: UsageReport, role: keyof UsageReport["byRole"]): string {
+  const total = report.byRole[role];
+  const { primary, worktree } = report.byRolePlacement[role];
+  if (primary + worktree === 0) return count(total);
+  const rest = total - primary - worktree;
+  const parts = [
+    ...(primary === 0 ? [] : [`primary pod ${count(primary)}`]),
+    ...(worktree === 0 ? [] : [`worktree pod ${count(worktree)}`]),
+    ...(rest === 0 ? [] : [`placement not recorded ${count(rest)}`]),
+  ];
+  // 括号里用 ` / ` 分开，角色之间的 `, ` 才是折行的地方。
+  return `${count(total)} (${parts.join(" / ")})`;
 }
 
 function requirementText(requirements: UsageReport["requirements"]): string {

@@ -8,7 +8,8 @@
  * 第二份夹具钉住停下等用户（升级、不问用户的产品缺陷升级、没结束的停下）、以阻塞搁下的结果、空档的三种、
  * 需求阶段与一个 Demand 的四个数；第三份照第一个真实的多仓库 Demand 搭，钉住搁下的结果不算停下；第四份钉住
  * 1.4.8 起才记下的两个数——搁置着等使用者的问题与质量护栏（归档之后查实的缺陷）——在只有更早的行、只有新行与
- * 两者混在一起时各说什么。
+ * 两者混在一起时各说什么；第五份钉住 1.4.10 起行里的 pod 位置（清单 A6）：带了的按位置分开"按窗口角色"一行，
+ * 没带的照旧。
  */
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import {
@@ -1429,6 +1430,49 @@ test("还没有用量文件的工作区：零次调用，并说明记录从什�
   // 配置读不出、目录不在：照样是一份空报告，不是错误。
   const empty = measure(path.join(built.workspace, "absent"));
   deepEqual([empty.sources.calls, empty.sources.archives, empty.status], [0, 0, "passed"]);
+});
+
+test("调用窗口的 pod 位置（1.4.10，清单 A6）：带了位置的行按位置分开第 12 行，没带的照旧", async (t) => {
+  const built = fixture(t);
+  const at = () => new Date("2026-12-03T09:00:00.000Z");
+  const recorder = createToolUsageRecorder("claude-code", { role: null, version: "1.4.10" }, at);
+  const status = (caller?: {
+    role: "controller" | "product";
+    podPlacement: "primary" | "worktree";
+  }) =>
+    recorder.record(built.workspace, {
+      tool: "wakeflow_status",
+      request: {},
+      outcome: ok200(),
+      milliseconds: 10,
+      ...(caller === undefined ? {} : { caller }),
+    });
+  await status({ role: "controller", podPlacement: "primary" });
+  await status({ role: "controller", podPlacement: "primary" });
+  await status({ role: "controller", podPlacement: "worktree" });
+  await status({ role: "product", podPlacement: "worktree" });
+  // 认不出调用窗口的 Controller 进程与 1.4.10 之前的产品进程：行里没有位置。
+  await status();
+  await createToolUsageRecorder("claude-code", { role: "product", version: "1.4.9" }, at).record(
+    built.workspace,
+    { tool: "wakeflow_status", request: {}, outcome: ok200(), milliseconds: 10 },
+  );
+  const report = measure(built.workspace);
+  deepEqual(report.byRole, { controller: 4, product: 2, design: 0, test: 0 });
+  deepEqual(report.byRolePlacement, {
+    controller: { primary: 2, worktree: 1 },
+    product: { primary: 0, worktree: 1 },
+    design: { primary: 0, worktree: 0 },
+    test: { primary: 0, worktree: 0 },
+  });
+  const text = renderUsageReport(report);
+  assertNoIdentifierOrPath(text, built.workspace);
+  const lines = text.split("\n");
+  const at12 = lines.findIndex((line) => line.startsWith("12  By window role"));
+  deepEqual(lines.slice(at12, at12 + 2), [
+    "12  By window role     Controller 4 (primary pod 2 / worktree pod 1 / placement not recorded 1),",
+    "                       product 2 (worktree pod 1 / placement not recorded 1), design 0, test 0",
+  ]);
 });
 
 test("时长的写法", () => {

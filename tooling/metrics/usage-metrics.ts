@@ -110,6 +110,9 @@ const INCIDENT_FILE_PATTERN =
 
 const ROLES = ["controller", "product", "design", "test"] as const;
 type Role = (typeof ROLES)[number];
+/** 认出的调用窗口所在 pod 的位置（1.4.10 起才记下，ADR-0034）。 */
+const PLACEMENTS = ["primary", "worktree"] as const;
+type Placement = (typeof PLACEMENTS)[number];
 
 const FAILURE_CODES: ReadonlySet<string> = new Set(["io-failure", "unexpected"]);
 const READ_TOOLS: ReadonlySet<string> = new Set([
@@ -138,6 +141,8 @@ interface UsageCall {
   readonly reason: string | null;
   readonly demand: string | null;
   readonly role: Role;
+  /** 行里没有（1.4.10 之前的写入方，或服务进程认不出调用窗口）为 null。 */
+  readonly pod: Placement | null;
   readonly version: string | null;
   readonly host: string;
 }
@@ -388,6 +393,11 @@ export interface UsageReport {
   }>;
   readonly whereCallsGo: readonly Readonly<{ tool: string; calls: number }>[];
   readonly byRole: Readonly<Record<Role, number>>;
+  /**
+   * 同一批调用按调用窗口所在 pod 的位置再分（第 12 行、清单 A6）：只数带了 `pod` 的行；每个角色余下的是没记位置的
+   * 行（1.4.10 之前的写入方，或服务进程认不出调用窗口）。
+   */
+  readonly byRolePlacement: Readonly<Record<Role, Readonly<Record<Placement, number>>>>;
   /** 需求阶段（没有 Demand id）：每次发布一段。 */
   readonly requirements: Readonly<{
     published: number;
@@ -425,6 +435,10 @@ function roleOf(value: unknown): Role {
   return ROLES.find((role) => role === value) ?? "controller";
 }
 
+function placementOf(value: unknown): Placement | null {
+  return PLACEMENTS.find((placement) => placement === value) ?? null;
+}
+
 /** 一行记录；必填字段（版本、时刻、耗时、工具、成败）有一个对不上就是读不出的行。 */
 function parseCall(line: string, host: string): { call: UsageCall; dropped: number } | null {
   let entry: unknown;
@@ -452,6 +466,7 @@ function parseCall(line: string, host: string): { call: UsageCall; dropped: numb
       reason: plainToken(entry.reason),
       demand: token(entry.demand, DEMAND_PATTERN),
       role: roleOf(entry.role),
+      pod: placementOf(entry.pod),
       version: token(entry.version, VERSION_PATTERN),
       host,
     },
@@ -1162,6 +1177,20 @@ function neverCalled(calls: readonly UsageCall[]): UsageReport["neverCalled"] {
   };
 }
 
+/** 每个角色的调用里带了 pod 位置的，按位置计数；没带的不进这里。 */
+function placementsByRole(calls: readonly UsageCall[]): UsageReport["byRolePlacement"] {
+  const counts = (role: Role) => ({
+    primary: calls.filter((call) => call.role === role && call.pod === "primary").length,
+    worktree: calls.filter((call) => call.role === role && call.pod === "worktree").length,
+  });
+  return {
+    controller: counts("controller"),
+    product: counts("product"),
+    design: counts("design"),
+    test: counts("test"),
+  };
+}
+
 function durationSummary(calls: readonly UsageCall[]): UsageReport["duration"] {
   const byTool = new Map<string, number[]>();
   for (const call of calls) {
@@ -1353,6 +1382,7 @@ export function measureUsage(request: UsageRequest): UsageReport {
       design: calls.filter((call) => call.role === "design").length,
       test: calls.filter((call) => call.role === "test").length,
     },
+    byRolePlacement: placementsByRole(calls),
     requirements: {
       published: runs.length,
       secondsMedian: median(runs.map((run) => run.seconds)),

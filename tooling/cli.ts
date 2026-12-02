@@ -23,12 +23,19 @@ import { planLiveProject } from "./live/plan.js";
 import { captureHostReceipt } from "./live/receipt.js";
 import { isMainModule } from "./main-module.js";
 import { callArtifactTool, parseToolArguments } from "./mcp/call.js";
+import { type ArchivedDemandReport, measureArchivedDemands } from "./metrics/archive-metrics.js";
+import {
+  renderArchivedDemandReport,
+  renderNextAdherenceReport,
+} from "./metrics/archive-report-text.js";
+import { DEFAULT_ARCHIVE_RUNTIME_ARTIFACT } from "./metrics/archive-runtime.js";
 import {
   type DemandArchiveMetrics,
   measureArchivedDemand,
   measureSessionTranscript,
   type SessionCallMetrics,
 } from "./metrics/demand-metrics.js";
+import { measureNextAdherence, type NextAdherenceReport } from "./metrics/next-adherence.js";
 import { measureStorageCalls, type StorageMetrics } from "./metrics/storage-metrics.js";
 import { measureUsage, type UsageReport } from "./metrics/usage-metrics.js";
 import {
@@ -102,6 +109,8 @@ npm run wf -- metrics archive --dir ARCHIVE_REVISION_DIR
 npm run wf -- metrics transcript --input SESSION_JSONL [--since ISO_TIME] [--until ISO_TIME]
 npm run wf -- metrics storage --candidate PLUGIN_ARTIFACT --root DISPOSABLE_WORKSPACE [--tool wakeflow_NAME] [--arguments JSON] [--runs N]
 npm run wf -- metrics usage --root WORKSPACE [--since ISO_TIME] [--until ISO_TIME] [--timeline N|latest] [--scoreboard N|latest] [--json]
+npm run wf -- metrics demands --ledger LEDGER_ROOT [--candidate PLUGIN_ARTIFACT] [--json]
+npm run wf -- metrics next --ledger LEDGER_ROOT [--candidate PLUGIN_ARTIFACT] [--json]
 
 Verification writes private receipts under .build/verification/. It never rebuilds plugins/ implicitly.
 Verify gate refuses to start on a Node other than the one .nvmrc pins, unless WAKEFLOW_ALLOW_UNPINNED_NODE=1 is set for a deliberate run on another version; quick and artifact only report the difference (summary field node).
@@ -119,6 +128,7 @@ Mcp call starts a new stdio process on a verified artifact copy and calls one pu
 Cache refresh runs the host CLI only with --yes (uninstall, then install) and compares the cache manifest with the committed artifact; windows still need a restart or resume.
 Test flaky repeats one focused run N times under the build lock and never retries a failure away. Test levels classifies every test file by the testing standard's six levels from static facts and the duration table, naming over-budget, mixed and mis-suffixed files; it runs nothing. Atlas drift only reads the map subproject's own check.
 Metrics usage reads one workspace's private usage records (one line per public tool call, ADR-0034) and its archives, and prints numbers only: Demands are numbered by first appearance, and no Demand id or path is printed. It prints text; --json prints the same numbers as JSON. --scoreboard prints only one Demand's four numbers (stops for the user, targets accepted on their first result, median review time, publish to archive).
+Metrics demands and next read every archive of one ledger only through the compiled runtime of a plugin artifact (default: the committed Claude Code artifact), verified against its manifest: strict commit sequence, audit, judgment and route, no parser of their own. Demands computes the measurement catalogue's rows B1-B5, C1-C5, D2, D4, D7 and F10; next replays each stream commit by commit for A1 and A2. Both are read-only, number Demands by archive time and print no identifier; --json carries Demand ids, so keep it under .build/.
 Scaffold writes a failing test skeleton, a gate-log section header or a Design draft pair (requirement.md and landing.md from the Design skill's own skeletons) only with --apply; timings apply rewrites the tracked duration table, which is a new repository input.
 `;
 
@@ -176,6 +186,7 @@ function flags(args: readonly string[]): Map<string, string[]> {
         "--timeline",
         "--scoreboard",
         "--json",
+        "--ledger",
       ].includes(key) ||
       values.has(key)
     )
@@ -680,6 +691,48 @@ function runUsageMetrics(options: Map<string, string[]>, root: string): UsageRep
   };
 }
 
+/**
+ * 一份账本的全部归档，经一份制品的运行时读（测量清单的工具批次 1 与 2）：`demands` 按编号算各行，`next` 逐条提交
+ * 重放下一步。缺省打印文字，`--json` 给出同一组数字（带 Demand 标识）。只读。
+ */
+async function runArchiveMetrics(
+  action: "demands" | "next",
+  options: Map<string, string[]>,
+  root: string,
+): Promise<ArchivedDemandReport | NextAdherenceReport | ToolingText> {
+  const ledger = options.get("--ledger")?.[0];
+  if (
+    ledger === undefined ||
+    [...options.keys()].some((key) => !["--ledger", "--candidate", "--json"].includes(key))
+  )
+    invalid();
+  const request = {
+    ledger: path.resolve(root, ledger),
+    artifact: path.resolve(
+      root,
+      options.get("--candidate")?.[0] ?? DEFAULT_ARCHIVE_RUNTIME_ARTIFACT,
+    ),
+  };
+  if (action === "demands") {
+    const report = await measureArchivedDemands(request);
+    if (options.has("--json")) return report;
+    return {
+      kind: "WakeflowToolingText",
+      schemaVersion: 1,
+      status: report.status,
+      text: renderArchivedDemandReport(report),
+    };
+  }
+  const report = await measureNextAdherence(request);
+  if (options.has("--json")) return report;
+  return {
+    kind: "WakeflowToolingText",
+    schemaVersion: 1,
+    status: report.status,
+    text: renderNextAdherenceReport(report),
+  };
+}
+
 /** 1.4 的三个度量（归档里的手写字节数与两段时长，会话记录里的工具调用数）、存储调用数与用量报告。只读。 */
 function runMetricsCommand(
   action: string | undefined,
@@ -690,8 +743,10 @@ function runMetricsCommand(
   | SessionCallMetrics
   | UsageReport
   | ToolingText
+  | Promise<ArchivedDemandReport | NextAdherenceReport | ToolingText>
   | Promise<Readonly<StorageMetrics>> {
   if (action === "usage") return runUsageMetrics(options, root);
+  if (action === "demands" || action === "next") return runArchiveMetrics(action, options, root);
   if (action === "storage") {
     const candidate = options.get("--candidate")?.[0];
     const workspace = options.get("--root")?.[0];

@@ -13,7 +13,8 @@ your context predate it - the references too, so read them again before you use 
 
 First tool call: `wakeflow_status`, passing a Demand id if the user named one.
 Its next actions are the authority on what comes next - do not infer the step
-from the conversation. Pass `detail: "summary"` on these routine reads: it
+from the conversation; a window route among them is done when that window is
+needed, not because it is listed (`references/windows-and-pods.md`). Pass `detail: "summary"` on these routine reads: it
 lists only the windows that need handling and counts the others in
 `windowsQuiet`; read the full status when a window problem needs every window.
 

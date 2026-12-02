@@ -105,7 +105,8 @@ test("汇报状态：搁置的需求包带触发条件点名；窗口的模型�
   for (const rendered of bothHosts(CONTROLLER_SKILL)) {
     ok(
       rendered.includes(
-        "A window's model or permission mode differing from its configured one is the user's choice in that session: never set it back, and do not mention it unless they ask.",
+        // 1.4.10 的 tmux 现场一轮：一个会话在 `/wakeflow:next` 的汇报里主动提了两个窗口的启动取值漂移，这里一并说上。
+        "A window's model, permission mode or `launchIntent` drift is the user's choice in that session: never set it back, and do not mention it unless they ask.",
       ),
     );
   }

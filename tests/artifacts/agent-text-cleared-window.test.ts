@@ -53,6 +53,9 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
     }
     for (const phrase of [
       "Do not work out from memory which helper command fits a window's state.",
+      // tmux 现场一轮（1.4.10）：Controller 接到只动一个仓库的小需求，先把五个不在场的窗口逐个带了回来。
+      "A window route says what is open, not what is due.",
+      "the user may have closed the others on purpose, so leave them and name them in your report",
       "`judgment.action` is the one thing to do, and `judgment.steps` are the calls that do it on this host, in order",
       // status 点名的路线码与观察切片同一个常量。
       `\`${WINDOW_SESSION_CLEARED}\``,

@@ -336,6 +336,12 @@
             "kind": {
               "const": "tmux-panes"
             },
+            "windowId": {
+              "$ref": "#/$defs/windowId"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
             "panes": {
               "type": "array",
               "maxItems": 16,

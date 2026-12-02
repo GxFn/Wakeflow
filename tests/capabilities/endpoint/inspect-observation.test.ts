@@ -4,7 +4,14 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import {
+  createWakeflowDurableId,
+  parseWakeflowDurableIdOfKind,
+} from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowWindowHostBindingId } from "../../../src/contracts/identity/wakeflow-window-host-binding-id.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import { createWorkClaim, takeWorkClaim } from "../../../src/governance/delivery/work-claims.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CLAUDE_CODE_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
@@ -23,7 +30,9 @@ useDisposableDurability();
  * 级别 2（能力）：登记工具的 inspect 带一份存活观察（1.4.10 批 2）。观察可以内联，也可以是助手落盘的观察文件引用，
  * 与别的操作同形；经窗口传输端口分类成窗口判断的在场。tmux 窗格行多出的两项（claude 的进程号、屏幕类别）有就用，
  * 没有时与今天一样；桌面只有 app 的会话清单能说不在场，进程视图说不了。读不出的引用是"观察不了"，inspect 不失败。
- * 结果里的步骤由传输端口渲染。窗格行多出的两项不改变释放认领的内联形状。
+ * 结果里的步骤由传输端口渲染。窗格行多出的两项不改变释放认领的内联形状。批 3：清单写明为哪个窗口取的（`windowId`）
+ * 与是否截过（`truncated`）——为这个窗口取的清单缺了它是不在，为别的窗口取的清单不覆盖它，没写为谁取而截过的清单缺了
+ * 这一行说不出在不在；inspect 的在场与释放认领的门读同一个分类。
  */
 
 const CLAUDE = CLAUDE_CODE_TEST_HOST_RUNTIME;
@@ -153,6 +162,31 @@ test("tmux：窗格行没带两项时在场说不出会话与屏幕（不用动�
     verdict: ["absent-resumable", "recover-session", null],
     steps: ["helper", "registration", "helper"],
   });
+  // 清单超过上限被截断（1.4.10 批 3）：没写为谁取的清单缺了这一行说不出窗口不在，不去找回来；写明完整的清单照旧
+  // 是不在。为这个窗口取的清单（`panes --window`）缺了它就是不在，截没截过都一样；为别的窗口取的清单没有覆盖它。
+  const absentResumable = {
+    verdict: ["absent-resumable", "recover-session", null],
+    steps: ["helper", "registration", "helper"],
+  };
+  deepEqual(await judge(workspace, windowId, { ...panes(), truncated: true }), {
+    verdict: ["nominal", "none", null],
+    steps: [],
+  });
+  deepEqual(await judge(workspace, windowId, { ...panes(), truncated: false }), absentResumable);
+  deepEqual(
+    await judge(workspace, windowId, { ...panes(), windowId, truncated: true }),
+    absentResumable,
+  );
+  deepEqual(
+    await judge(workspace, windowId, {
+      ...panes(row()),
+      windowId: judgmentWindow(workspace, "main", "product").windowId,
+    }),
+    {
+      verdict: ["unobservable", "ask-user", "observation-unavailable"],
+      steps: ["ask-user"],
+    },
+  );
   const file = observationFile(workspace, "20261201T091000000Z-panes-1.json", panes());
   deepEqual(await judge(workspace, windowId, file), {
     verdict: ["absent-resumable", "recover-session", null],
@@ -174,7 +208,7 @@ test("tmux：窗格行没带两项时在场说不出会话与屏幕（不用动�
   });
 });
 
-test("读不出的引用（摘要不符、文件不在、内容不合 Schema）与没有覆盖这个窗口的观察都是观察不了，inspect 不失败；窗格行的两项不改变释放认领的内联形状", {
+test("读不出的引用（摘要不符、文件不在、内容不合 Schema）与没有覆盖这个窗口的观察都是观察不了，inspect 不失败；窗格行的两项不改变释放认领的内联形状；认领在手时，截过而没写为谁取的清单与别的窗口的清单不放行，这个窗口的清单缺了它放行", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CLAUDE);
@@ -212,45 +246,96 @@ test("读不出的引用（摘要不符、文件不在、内容不合 Schema）�
     }),
     unobservable,
   );
-  // 释放认领带着有两项新事实的窗格行：形状合 Schema，拒绝的是没有认领。
-  await rejects(
+  // 释放认领带着窗格观察：今天的形状、有两项新事实的窗格行（批 2）、写明清单是否完整（批 3）都合 Schema，拒绝的
+  // 是没有认领。
+  const paneRow = (extra: Record<string, unknown>) => ({
+    ...TMUX,
+    paneWindowId: TMUX.windowId,
+    paneDead: false,
+    currentCommand: "claude",
+    ...extra,
+    options: { programId: null, hostId: null, windowId: null, bindingId: null, locatorId: null },
+  });
+  const release = (liveness: unknown, expectedClaimDigest: string) =>
     WINDOW_BINDING_TOOL.run(
       CLAUDE,
       {
         root: workspace.root,
         operation: "release-claim",
         windowId,
-        expectedClaimDigest: `sha256:${"1".repeat(64)}`,
-        evidence: {
-          liveness: {
-            kind: "tmux-panes",
-            panes: [
-              {
-                ...TMUX,
-                paneWindowId: TMUX.windowId,
-                paneDead: false,
-                currentCommand: "claude",
-                pid: PROCESS,
-                screen: "working",
-                options: {
-                  programId: null,
-                  hostId: null,
-                  windowId: null,
-                  bindingId: null,
-                  locatorId: null,
-                },
-              },
-            ],
-          },
-        },
+        expectedClaimDigest,
+        evidence: { liveness },
       },
       JUDGMENT_CLOCK,
-    ),
-    (error: unknown) =>
-      error instanceof WakeflowError &&
-      `${error.code}/${error.reason}` === "not-found/claim-absent",
+    );
+  for (const liveness of [
+    { kind: "tmux-panes", panes: [paneRow({})] },
+    { kind: "tmux-panes", panes: [paneRow({ pid: PROCESS, screen: "working" })] },
+    { kind: "tmux-panes", panes: [paneRow({ pid: PROCESS, screen: "idle" })], truncated: true },
+    { kind: "tmux-panes", panes: [], truncated: false },
+    { kind: "tmux-panes", panes: [], windowId, truncated: true },
+  ]) {
+    await rejects(
+      release(liveness, `sha256:${"1".repeat(64)}`),
+      (error: unknown) =>
+        error instanceof WakeflowError &&
+        `${error.code}/${error.reason}` === "not-found/claim-absent",
+      JSON.stringify(liveness),
+    );
+  }
+
+  // 认领在手、会话没结束、也没过期（1.4.10）：只有"窗口确定不在了"放行。没写为谁取而截过的清单缺了这一行、为别的
+  // 窗口取的清单，都不是这个证据——拒绝为 claim-active，details 的 presence 是 unknown；为这个窗口取的清单缺了它，
+  // 截过也是不在了，放行。
+  const claimDigest = await takeLiveClaim(workspace, windowId);
+  const otherWindowId = judgmentWindow(workspace, "main", "product").windowId;
+  for (const liveness of [
+    { kind: "tmux-panes", panes: [], truncated: true },
+    { kind: "tmux-panes", panes: [], windowId: otherWindowId, truncated: false },
+    { kind: "tmux-panes", panes: [], windowId: otherWindowId, truncated: true },
+  ]) {
+    await rejects(
+      release(liveness, claimDigest),
+      (error: unknown) =>
+        error instanceof WakeflowError &&
+        `${error.code}/${error.reason}` === "precondition-failed/claim-active" &&
+        error.details?.presence === "unknown",
+      JSON.stringify(liveness),
+    );
+  }
+  const released = await release(
+    { kind: "tmux-panes", panes: [], windowId, truncated: true },
+    claimDigest,
+  );
+  deepEqual(
+    released.kind === "WakeflowWindowBindingMutation" ? released.disposition : released.kind,
+    "claim-released",
   );
 });
+
+/** 一份活着的认领：持有者在共享活动根下有目录，认领记下窗口当前绑定的那一代；返回认领的摘要。 */
+async function takeLiveClaim(workspace: JudgmentWorkspace, windowId: string): Promise<string> {
+  const demandId = createWakeflowDurableId("demand");
+  mkdirSync(path.join(workspace.root, ".wakeflow-active", "current", demandId), {
+    recursive: true,
+    mode: 0o700,
+  });
+  const claim = createWorkClaim({
+    claimId: createWakeflowDurableId("work-claim"),
+    hostId: "claude-code",
+    windowId: parseWakeflowDurableIdOfKind(windowId, "window"),
+    bindingId: parseWakeflowWindowHostBindingId(locatorOf(workspace, windowId).bindingId),
+    holder: {
+      demandId,
+      targetTaskId: createWakeflowDurableId("target-task"),
+      deliveryId: createWakeflowDurableId("target-delivery"),
+      generation: 1,
+    },
+    claimedAt: parseUtcInstant("2026-12-01T09:50:00.000Z"),
+  });
+  await takeWorkClaim(workspace.rooted, claim);
+  return claim.claimDigest;
+}
 
 test("桌面：只有会话清单能说不在场——归档的找回来（unarchive），不在清单的重开并换绑；进程视图与不带来源的观察里没有这一行不用动", {
   timeout: 90_000,

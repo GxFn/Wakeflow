@@ -317,22 +317,28 @@ function hookRecord(
   );
 }
 
-/** 绑定会话 A 在进程 CLAUDE_PID 里启动、对话过、被清空；同一个进程随后以清空开始 B。 */
-function clearedWindow(current: Fixture): void {
+/**
+ * 绑定会话 A 在进程 CLAUDE_PID 里启动、对话过、被清空；同一个进程随后以清空开始 B。`extra` 加到每一条记录上
+ * （新版观察器多写的键）。
+ */
+function clearedWindow(current: Fixture, extra: Readonly<Record<string, unknown>> = {}): void {
   registerWindow(current, SESSION_A);
   paneRuns(current, CLAUDE_PID);
   hookRecord(current, SESSION_A, "session-start", "2026-11-30T09:00:00.000Z", {
     startSource: "startup",
     hostProcessId: CLAUDE_PID,
+    ...extra,
   });
-  hookRecord(current, SESSION_A, "user-prompt-submit", "2026-11-30T09:05:00.000Z");
+  hookRecord(current, SESSION_A, "user-prompt-submit", "2026-11-30T09:05:00.000Z", extra);
   hookRecord(current, SESSION_A, "session-end", "2026-11-30T09:30:00.000Z", {
     endReason: "clear",
     hostProcessId: CLAUDE_PID,
+    ...extra,
   });
   hookRecord(current, SESSION_B, "session-start", "2026-11-30T09:30:00.150Z", {
     startSource: "clear",
     hostProcessId: CLAUDE_PID,
+    ...extra,
   });
 }
 
@@ -372,6 +378,22 @@ test("rebind prints the replace observation of the session the pane's claude pro
     kind: "claude-session",
     value: SESSION_C,
   });
+});
+
+test("the helper reads hook records that carry a key it does not know: rebind still finds the clear's successor（1.4.10）", async (t) => {
+  const current = await fixture(t);
+  // 下一版的观察器可能在每条记录里多写一个键（会话最后一次的强度，登记在 1.4.11）。更新途中助手读到这样的记录
+  // 不能当作没有记录：共享片段只看它认得的键。
+  clearedWindow(current, { effortLevel: "high" });
+  const rebound = runHelper(current, ["rebind", "--window", PRODUCT_WINDOW_ID], {
+    input: intent(),
+  });
+  equal(rebound.status, 0, JSON.stringify(rebound.json));
+  deepEqual((rebound.json.observation as { handle: unknown }).handle, {
+    kind: "claude-session",
+    value: SESSION_B,
+  });
+  deepEqual(rebound.json.hook, { sessionStart: "observed" });
 });
 
 test("rebind of a worktree pod's product window observes the checkout from the clear start's working directory", async (t) => {

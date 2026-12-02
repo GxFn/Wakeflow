@@ -68,6 +68,8 @@ export interface WakeflowWindowLiveness {
 }
 
 export interface WakeflowWindowLivenessInput {
+  /** 在判断的窗口（请求的 `windowId`）：观察说自己是为别的窗口取的，就不覆盖它（1.4.10）。 */
+  readonly windowId: string;
   /** 当前绑定；没有绑定时什么也对照不了。 */
   readonly binding: Readonly<{ readonly bindingId: string; readonly handleValue: string }> | null;
   /** 当前落盘的定位记录；可能是另一种传输留下的。 */
@@ -81,7 +83,8 @@ export interface WakeflowWindowLivenessInput {
  * 一份存活观察对窗口判断说了什么（1.4.10 设计 4.3）：在场——窗格里 claude 的进程号（服务端由它查出进程现在跑的
  * 会话）或观察自己认出的会话、屏幕的类别；不在场——会话还留不留（归档的会话可以恢复；窗格没了的会话对话过才能
  * 恢复；不在清单里的不能）；什么也证明不了；或者观察没有覆盖这个窗口（种类不是本传输的、没有定位或绑定可对照）。
- * 与 `classifyLiveness` 分开：后者服务于释放认领与退役的门，含义不变。
+ * 与 `classifyLiveness` 分开：后者服务于释放认领与退役的门。两者读同一个传输自己的分类，所以"这份观察覆盖不覆盖
+ * 这个窗口"只有一个答案。
  */
 export type WakeflowWindowPresenceObservation =
   | Readonly<{

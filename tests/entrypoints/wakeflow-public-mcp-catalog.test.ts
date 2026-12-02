@@ -180,12 +180,15 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
 // 1.4.10 批 2（2026-12-01）：登记工具的 inspect 多一个可选的 `liveness`（与别的操作同形：内联观察或助手的观察文件
 // 引用），tmux 窗格行多两个可选事实 `pid` 与 `screen`，桌面会话清单多一个可选的 `source`——都不带说明。改动前实测
 // 108,200 B，改动后 108,465 B，增加 265 B，仍在 106 KiB 之内（余量 79 B）；已接受的那一步（到 107 KiB）没有用。
+// 1.4.10 批 3：tmux 窗格清单的观察多两个可选成员——`truncated`（清单超过上限被截断）与 `windowId`（清单是为哪个
+// 窗口取的，引用请求里同一个窗口标识的定义），都不带说明。改动后 108,535 B，增加 70 B，仍在 106 KiB 之内（余量
+// 9 B）；到 107 KiB 的那一步仍没有用，下一次增加大概就要用它。
 const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 106 * 1024;
 
 // L22：预算只挡住变大，挡不住变了。公开目录规范 JSON 的确切摘要钉在这里：本意不碰 tools/list 的改动（生成器
 // 给类型加品牌）在这里证明它没碰；本意要改它的改动（描述、Schema）同一批把这个摘要一起改掉，并在门日志里写明。
 const WAKEFLOW_PUBLIC_TOOL_LIST_CANONICAL_DIGEST =
-  "sha256:4a85b586b3ab197758f85090635e7a66d719f1aa5a9c94c652988e635244653a";
+  "sha256:2f828ecc65747d963ae8f2f2bca9eef8d2e9fecb5fcd2aeb7b7e07eaac6ee2f2";
 
 test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   const client = await connectWakeflowMcpTestClient(t);
@@ -283,10 +286,10 @@ test("目录的结构事实：名字合规且唯一，请求与结果 Schema 的
 // 主题 C 批 R 第 0 步：上面的摘要量的是目录投影；这里再钉两个宿主的服务实际列出的 tools/list（规范 JSON 的
 // 摘要）与三种收窄角色列出的工具名单（按列出的次序）。批 R 把登记搬进切片、两个根合成一个服务体，本意不碰
 // tools/list，这些值在开工前量出，证明它没碰。
-// 1.4.10 批 2 改了登记工具的请求 Schema（见上面的预算说明），两个宿主列出的目录与目录投影仍是同一个摘要。
+// 1.4.10 批 2 与批 3 改了登记工具的请求 Schema（见上面的预算说明），两个宿主列出的目录与目录投影仍是同一个摘要。
 const LISTED_TOOLS_CANONICAL_DIGEST_BY_HOST = Object.freeze({
-  codex: "sha256:4a85b586b3ab197758f85090635e7a66d719f1aa5a9c94c652988e635244653a",
-  "claude-code": "sha256:4a85b586b3ab197758f85090635e7a66d719f1aa5a9c94c652988e635244653a",
+  codex: "sha256:2f828ecc65747d963ae8f2f2bca9eef8d2e9fecb5fcd2aeb7b7e07eaac6ee2f2",
+  "claude-code": "sha256:2f828ecc65747d963ae8f2f2bca9eef8d2e9fecb5fcd2aeb7b7e07eaac6ee2f2",
 });
 const LISTED_TOOL_NAMES_BY_ROLE = Object.freeze({
   design: ["wakeflow_publish_requirement", "wakeflow_inspect_board", "wakeflow_status"],

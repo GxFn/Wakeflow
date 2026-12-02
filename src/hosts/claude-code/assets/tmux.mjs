@@ -122,7 +122,6 @@ const NUDGE_TEXT_MAXIMUM = 256;
 const SCREEN_TAIL_LINES = 12;
 // Claude Code 自己渲染输入框时用的折叠指示模式（2.1.282）：带行数或不带。
 const PASTED_TEXT_INDICATOR = /\[Pasted text #[0-9]+(?: \+([0-9]+) lines)?\]/gu;
-const API_ERROR_PATTERN = /API Error/u;
 
 // 工作中标记。Claude Code 2.1.283 的计时行不再带 "esc to interrupt"（§13.134，§13.133 现场 A9）：
 // 省略号后紧跟已用时的括号，例如 "✢ Computing… (23s · ↓ 1.4k tokens · …)"、"… (1m 5s"、"… (2h 3m 4s"；
@@ -525,7 +524,8 @@ function claudeProcessFor(panePid, table) {
   return null;
 }
 
-// pane 行是观察的一部分，形状不变；claude 进程的 pid 只留在助手内部（claudePids，按 pane id），收养时用（§13.134）。
+// pane 行是观察的一部分；claude 进程的 pid 按 pane id 另记（claudePids）：收养时用（§13.134），窗格观察也带上它
+// （1.4.10：服务端由它查出窗格里的进程现在跑的是哪个会话）。
 /**
  * @param {TmuxContext} context
  * @param {string} stdout
@@ -632,16 +632,26 @@ function locatorWindowIds() {
 // programId，对本工作区的存活判断没有意义，却会排在前面占掉 MAX_PANES 行，把本工作区的 pane 截出观察——存活
 // 观察里缺了那一行，窗口就会被判成 absent。只留三类：坐标与本工作区某条定位器相符的（哪怕带着别人的标识，
 // Wakeflow 要看得见“被占用”）、带本程序标识的、带 Wakeflow 标识但没有 programId 的。不超上限时保持 tmux 的
-// 列出顺序；超了才按这个次序优先保留。
+// 列出顺序；超了才按这个次序优先保留，并在观察里写明不全（`truncated`），服务端不把截掉的窗口当作不在。问的是
+// 一个窗口（`--window`）时，与它相关的 pane（坐标对上它的定位器，或带着它的窗口标识）排在最前，不论上限都在，
+// 观察也写上那个窗口（`windowId`，见 panesObservation）。
 /**
  * @param {readonly PaneRow[]} rows
  * @param {string} programId
+ * @param {string | null} targetWindowId
  */
-function relatedPanes(rows, programId) {
+function relatedPanes(rows, programId, targetWindowId) {
   const locators = locatorWindowIds()
     .map(readLocator)
     .filter((record) => record !== null);
+  const target = targetWindowId === null ? null : readLocator(targetWindowId);
   const rank = (/** @type {PaneRow} */ row) => {
+    if (
+      targetWindowId !== null &&
+      (row.options.windowId === targetWindowId ||
+        (target !== null && paneCoordinatesMatch(target, row)))
+    )
+      return -1;
     const located = locators.some(
       (locator) =>
         locator.tmux.sessionName === row.sessionName &&
@@ -672,20 +682,36 @@ function relatedPanes(rows, programId) {
           )
           .slice(0, MAX_PANES);
   return Object.freeze({
-    panes: kept.map((entry) => observedPane(entry.row)),
+    rows: kept.map((entry) => entry.row),
     truncated: ranked.length > MAX_PANES,
     total: rows.length,
   });
 }
 
 /**
- * 观察里的一行：登记合同的 `tmuxPaneObservation` 是封闭的八个字段。窗口名只供 `mark` 核对改名，留在助手内部——
- * 带着它的观察会被服务端整份拒绝（`additional:windowName`）。从 1.1.1 加上窗口名起每一份 tmux-panes 观察都带着
- * 它；观察改成按文件引用登记之后 Controller 不再转抄，这才暴露出来（1.3.0 终验：关 pod 的八次退役都被拒，
- * Controller 只能手工去掉这个字段）。
+ * 窗格里屏幕的类别（1.4.10）：只截活着、跑着 claude 的窗格（与 deliver 定位时同一个判断：进程表认出 claude，或
+ * tmux 自己报 claude），读同一个分类器；死掉的、没在跑 claude 的或截不到的是 unknown。
+ * @param {TmuxContext} context
  * @param {PaneRow} row
+ * @returns {ScreenAssessment["screen"]}
  */
-function observedPane(row) {
+function paneScreen(context, row) {
+  if (row.paneDead || row.currentCommand !== "claude") return "unknown";
+  const captured = tmux(context, ["capture-pane", "-e", "-p", "-t", row.paneId]);
+  return captured.ok ? screenAssessment(captured.stdout).screen : "unknown";
+}
+
+/**
+ * 观察里的一行：登记合同的 `tmuxPaneObservation` 是封闭的，八个必有的字段加两个可选的事实（1.4.10）——窗格里 claude
+ * 的进程号（与 hook 记录的 `hostProcessId` 是同一个进程；找不到 claude 时不写）与屏幕的类别。窗口名只供 `mark`
+ * 核对改名，留在助手内部——带着它的观察会被服务端整份拒绝（`additional:windowName`）。从 1.1.1 加上窗口名起每一份
+ * tmux-panes 观察都带着它；观察改成按文件引用登记之后 Controller 不再转抄，这才暴露出来（1.3.0 终验：关 pod 的
+ * 八次退役都被拒，Controller 只能手工去掉这个字段）。
+ * @param {PaneRow} row
+ * @param {number | undefined} claudePid
+ * @param {ScreenAssessment["screen"]} screen
+ */
+function observedPane(row, claudePid, screen) {
   return Object.freeze({
     socketName: row.socketName,
     sessionName: row.sessionName,
@@ -694,18 +720,35 @@ function observedPane(row) {
     paneWindowId: row.paneWindowId,
     paneDead: row.paneDead,
     currentCommand: row.currentCommand,
+    ...(claudePid === undefined ? {} : { pid: claudePid }),
+    screen,
     options: row.options,
   });
 }
 
-/** @param {TmuxContext} context */
-function panesObservation(context) {
+/**
+ * 窗格清单的观察：清单读不到是 unobserved；读到了是与本工作区有关的那些行，带着清单是否完整（`truncated`）。
+ * 为一个窗口取的清单写上那个窗口（`windowId`）：它的窗格排在最前，服务端据此把"没有这一行"当作没有，不论截没截过，
+ * 也不把这份清单当作别的窗口的证据（1.4.10）。
+ * @param {TmuxContext} context
+ * @param {string | null} targetWindowId 问的是哪一个窗口；它相关的 pane 不论上限都在观察里
+ */
+function panesObservation(context, targetWindowId) {
   const listed = listPanes(context);
   if (!listed.available)
     return Object.freeze({ observation: { kind: "unobserved" }, truncated: false, total: 0 });
-  const related = relatedPanes(listed.rows, context.programId);
+  const related = relatedPanes(listed.rows, context.programId, targetWindowId);
+  const panes = related.rows.map((row) => {
+    const claudePid = listed.claudePids.get(row.paneId);
+    return observedPane(row, claudePid, paneScreen(context, row));
+  });
   return Object.freeze({
-    observation: { kind: "tmux-panes", panes: related.panes },
+    observation: {
+      kind: "tmux-panes",
+      ...(targetWindowId === null ? {} : { windowId: targetWindowId }),
+      panes,
+      truncated: related.truncated,
+    },
     truncated: related.truncated,
     total: related.total,
   });
@@ -958,7 +1001,12 @@ function assertExecution(execution) {
   }
 }
 
-// 去掉 --session-id <占位符>，改为 --resume <绑定里的会话 id>；其余参数（模型、权限、--add-dir）照旧。
+// 恢复时宿主自己保留会话的模型与权限模式，中途改过的也保留（1.4.10 设计 4.1，量过）：它们是使用者的选择，恢复
+// 不带，免得把使用者改过的值换回配置。强度照旧带（宿主恢复时不保留它；会话最后一次的强度要到 1.4.11 才记）。
+const RESUME_DROPPED_FLAGS = Object.freeze(["--model", "--permission-mode"]);
+
+// 去掉 --session-id <占位符>，改为 --resume <绑定里的会话 id>；去掉模型与权限模式；其余参数（强度、--worktree、
+// --add-dir）照旧。
 /**
  * @param {CheckedExecution} execution
  * @param {string} sessionId
@@ -969,6 +1017,10 @@ function resumeArguments(execution, sessionId) {
   for (let index = 0; index < execution.arguments.length; index += 1) {
     const argument = execution.arguments[index];
     if (argument === "--session-id" && execution.arguments[index + 1] === SESSION_ID_PLACEHOLDER) {
+      index += 1;
+      continue;
+    }
+    if (RESUME_DROPPED_FLAGS.includes(argument)) {
       index += 1;
       continue;
     }
@@ -1014,25 +1066,6 @@ function runsInPane(context, paneId) {
     process.env.TMUX_PANE === paneId &&
     (currentSocketName() ?? "default") === (context.socketName ?? "default")
   );
-}
-
-// resume --in-place 的"已闲置"判断（§13.134）：输入框可见且为空（与 deliver 送前同一判断），而且整屏除输入框
-// 本身以外没有工作中标记。工作中标记看整屏而不只尾部：计时行下面挂着待办清单时，它会被推到尾部
-// SCREEN_TAIL_LINES 行之外，只看尾部会把正在工作的窗口当成闲置杀掉。
-// observed 只报分类：working、menu-cursor、input-box-unseen 或 input-not-empty。
-/** @param {string} screen */
-function idleAssessment(screen) {
-  const prompted = promptAssessment(screen);
-  if (!prompted.atPrompt) return Object.freeze({ idle: false, observed: prompted.observed });
-  const all = allScreenLines(screen).map((line) => line.plain);
-  // boxTop / boxBottom 是尾部里的下标，换算成整屏下标。
-  const offset = all.length - Math.min(all.length, SCREEN_TAIL_LINES);
-  const outside = all.filter(
-    (_, index) => index < offset + prompted.boxTop || index > offset + prompted.boxBottom,
-  );
-  if (outside.some((line) => BUSY_PATTERNS.some((pattern) => pattern.test(line))))
-    return Object.freeze({ idle: false, observed: "working" });
-  return Object.freeze({ idle: true, observed: null });
 }
 
 // 助手自己所在的 pane 不能同步 respawn（-k 会先杀掉正在等结果的会话）：交给一个脱离的 sh，隔几秒再执行同一条
@@ -1138,16 +1171,17 @@ function resumeInPlace(context, windowId, launchIntent, execution, sessionId, op
   }
   const captured = tmux(context, ["capture-pane", "-e", "-p", "-t", coordinates.paneId]);
   if (!captured.ok) refuse("capture-failed", { detail: boundedDetail(captured.stderr) });
-  const idle = idleAssessment(captured.stdout);
-  if (!idle.idle) {
+  // 只在空闲的空输入框上重启（与 nudge 同一个分类器）：工作中、对话框、菜单或有字都不动它。
+  const assessed = screenAssessment(captured.stdout);
+  if (assessed.screen !== "idle") {
     refuse("window-busy", {
-      observed: idle.observed,
+      observed: assessed.observed,
       evidenceDigest: sha256(captured.stdout),
       hint: "the window is working or shows a dialog; wait until its turn ends (a dialog is answered by the user in that window), then run resume --in-place again",
     });
   }
-  // --undo-clear：换回来的会话停在被打断的那一轮上，nudge 只在窗口停在 API 报错时才推（现场：两次都是
-  // not-needed），所以续行的那一句随重启一起给——与自重启同一个位置，紧跟 --resume <id>。
+  // --undo-clear：换回来的会话停在被打断的那一轮上，续行的那一句随重启一起给（1.4.7 现场：重启之后再 nudge，
+  // 那时它只在 API 报错时推，两次都没推）——与自重启同一个位置，紧跟 --resume <id>。
   const continueText = options.undoClear ? (options.text ?? NUDGE_DEFAULT_TEXT) : null;
   const before = new Set(sessionStartNames(sessionId));
   const respawned = tmux(
@@ -1726,9 +1760,12 @@ function commandRebind(config, options) {
   };
 }
 
-/** @param {HelperConfig} config */
-function commandPanes(config) {
-  const observed = panesObservation(tmuxContext(config));
+/**
+ * @param {HelperConfig} config
+ * @param {Readonly<TmuxHelperOptions>} options `--window` 时那个窗口相关的 pane 不论上限都在观察里
+ */
+function commandPanes(config, options) {
+  const observed = panesObservation(tmuxContext(config), options.window);
   return { ok: true, command: "panes", ...observed };
 }
 
@@ -2083,10 +2120,10 @@ function commandDeliver(config, options) {
   const before = tmux(context, ["capture-pane", "-e", "-p", "-t", locator.tmux.paneId]);
   if (!before.ok)
     return beforeSend("capture-failed", windowId, { detail: boundedDetail(before.stderr) });
-  const prompted = promptAssessment(before.stdout);
-  if (!prompted.atPrompt) {
+  const assessed = screenAssessment(before.stdout);
+  if (!PROMPT_READY_SCREENS.includes(assessed.screen)) {
     return beforeSend("target-not-at-prompt", windowId, {
-      observed: prompted.observed,
+      observed: assessed.observed,
       evidenceDigest: sha256(before.stdout),
       hint: "the target pane shows a dialog or menu instead of its input box, or that box holds typed text; have the user answer or clear it in that window, then send the same permit again",
     });
@@ -2180,16 +2217,6 @@ function allScreenLines(screen) {
     .filter((line) => line.plain.length > 0);
 }
 
-/** @param {string} screen */
-function screenLines(screen) {
-  return allScreenLines(screen).slice(-SCREEN_TAIL_LINES);
-}
-
-/** @param {string} screen */
-function screenTail(screen) {
-  return screenLines(screen).map((line) => line.plain);
-}
-
 /** @param {string} rawLine */
 function typedInput(rawLine) {
   const text = rawLine.replace(DIM_SEGMENT_PATTERN, "").replace(SGR_PATTERN, "").trim();
@@ -2211,25 +2238,29 @@ function continuationTyped(lines, start, end) {
   return false;
 }
 
-// 输入框上方最后一条对话行：取尾部最后一个输入框行之前、跳过输入框边框线的最后一行。
-/** @param {readonly string[]} tail */
-function lastTranscriptLine(tail) {
-  let inputIndex = -1;
-  tail.forEach((line, index) => {
-    if (INPUT_LINE_PATTERN.test(line)) inputIndex = index;
-  });
-  const above = tail.slice(0, inputIndex).filter((line) => !INPUT_BORDER_PATTERN.test(line));
-  return above.at(-1) ?? null;
-}
+// 屏幕的类别（1.4.10 设计 4.3）：只有这一个分类器——deliver 送前、resume --in-place 的闲置检查、nudge 继续前的
+// 检查与窗格观察里的 `screen` 都读它，不各自看屏幕。类别是登记合同的那几个词；`observed` 是拒绝里一直用的分类名
+// （menu-cursor、input-box-unseen、input-not-empty、working），不回显屏幕文字：权限选项里会出现命令与绝对目录。
+/** @type {Readonly<Record<string, Readonly<ScreenAssessment>>>} */
+const SCREEN = Object.freeze({
+  idle: Object.freeze({ screen: "idle", observed: null }),
+  working: Object.freeze({ screen: "working", observed: "working" }),
+  dialog: Object.freeze({ screen: "dialog", observed: "input-box-unseen" }),
+  menu: Object.freeze({ screen: "menu", observed: "menu-cursor" }),
+  typed: Object.freeze({ screen: "input-not-empty", observed: "input-not-empty" }),
+  unknown: Object.freeze({ screen: "unknown", observed: "input-box-unseen" }),
+});
 
-// deliver 送前的屏幕判断（§13.130 审查，§13.132 现场）：输入框是"边框线、输入行（及续行）、边框线"这一结构，
-// 取尾部最后一对边框线夹住的块，块的第一行必须是输入行且不是菜单光标行（"❯ 1. Yes"）。信任对话框的
-// "❯ No, exit"、权限与选择菜单都不在两条边框线之间，一律拒绝；对话记录里渲染过的 "> 1. …" 在输入框之上，
-// 不影响判断；输入框里已有别人打了一半的字也拒绝。observed 只报分类（menu-cursor、input-box-unseen 或
-// input-not-empty），不回显屏幕文字：权限选项里会出现命令与绝对目录。
-/** @param {string} screen */
-function promptAssessment(screen) {
-  const lines = screenLines(screen);
+// 输入框是"边框线、输入行（及续行）、边框线"这一结构（§13.130 审查，§13.132 现场）：取尾部最后一对边框线夹住的
+// 块，块的第一行必须是输入行且不是菜单光标行（"❯ 1. Yes"）。信任对话框的 "❯ No, exit"、权限与选择菜单都不在两条
+// 边框线之间；对话记录里渲染过的 "> 1. …" 在输入框之上，不影响判断。块里已有别人打了一半的字（暗色的占位提示与
+// 提示建议除外；首行空而续行有草稿也算，现场 L15）是 input-not-empty。找到空的输入框时给出它两条边框线在尾部里的
+// 下标，闲置判断据此把输入框本身排除在外。
+/**
+ * @param {readonly ScreenLine[]} lines
+ * @returns {Readonly<ScreenAssessment> | Readonly<{ upper: number, lower: number }>}
+ */
+function inputBox(lines) {
   const tail = lines.map((line) => line.plain);
   const borders = tail
     .map((line, index) => (INPUT_BORDER_PATTERN.test(line) ? index : -1))
@@ -2245,63 +2276,41 @@ function promptAssessment(screen) {
     !INPUT_LINE_PATTERN.test(inputLine) ||
     MENU_CURSOR_PATTERN.test(inputLine)
   ) {
-    const menu = tail.some((line) => MENU_CURSOR_PATTERN.test(line));
-    return Object.freeze({ atPrompt: false, observed: menu ? "menu-cursor" : "input-box-unseen" });
+    return tail.some((line) => MENU_CURSOR_PATTERN.test(line)) ? SCREEN.menu : SCREEN.dialog;
   }
-  // 输入框里已有文字（暗色的占位提示与提示建议除外）：粘贴会接在别人打了一半的字后面、回车一起提交，同样拒绝。
   const typed = typedInput(lines[upper + 1].raw);
-  if (typed.length > 0 && !typed.startsWith(INPUT_PLACEHOLDER_PREFIX)) {
-    return Object.freeze({ atPrompt: false, observed: "input-not-empty" });
-  }
-  // 首行空而续行有草稿（多行草稿、折行的长草稿）同样是别人打了一半的字：块内每一行都参与判空（现场 L15）。
-  if (continuationTyped(lines, upper + 2, lower)) {
-    return Object.freeze({ atPrompt: false, observed: "input-not-empty" });
-  }
-  // boxTop / boxBottom 是输入框两条边框线在尾部里的下标，resume --in-place 的闲置判断据此把输入框本身排除在外。
-  return Object.freeze({ atPrompt: true, observed: null, boxTop: upper, boxBottom: lower });
+  if (typed.length > 0 && !typed.startsWith(INPUT_PLACEHOLDER_PREFIX)) return SCREEN.typed;
+  if (continuationTyped(lines, upper + 2, lower)) return SCREEN.typed;
+  return Object.freeze({ upper, lower });
 }
 
-// 只在"被切断且已闲置"时才推一句（§13.130 H3）：尾部有 API Error 行且它是输入框上方最后一条对话行、
-// 没有工作中标记、输入框可见且为空。
-/** @param {string} screen */
-function nudgeAssessment(screen) {
-  const tail = screenTail(screen);
-  const errorLine = tail.filter((line) => API_ERROR_PATTERN.test(line)).pop() ?? null;
-  if (errorLine === null)
-    return Object.freeze({ status: "not-needed", observedError: null, observedBusy: null });
-  const observedError = cleanLabel(errorLine, "API Error", NUDGE_TEXT_MAXIMUM);
-  for (const line of tail) {
-    if (BUSY_PATTERNS.some((pattern) => pattern.test(line))) {
-      return Object.freeze({
-        status: "busy",
-        observedError,
-        observedBusy: cleanLabel(line, "working", NUDGE_TEXT_MAXIMUM),
-      });
-    }
-  }
-  const lines = screenLines(screen);
-  const inputIndex = tail.findLastIndex((line) => INPUT_LINE_PATTERN.test(line));
-  const inputLine = inputIndex < 0 ? null : INPUT_LINE_PATTERN.exec(tail[inputIndex]);
-  if (inputLine === null)
-    return Object.freeze({ status: "busy", observedError, observedBusy: "input-box-unseen" });
-  const typed = typedInput(lines[inputIndex].raw);
-  if (typed.length > 0 && !typed.startsWith(INPUT_PLACEHOLDER_PREFIX)) {
-    return Object.freeze({ status: "busy", observedError, observedBusy: "input-not-empty" });
-  }
-  // 续行里的草稿同样算输入框有字（现场 L15）：只在看得到下边框线时判断，边框之后是状态行，不是草稿。
-  const boxEnd = tail.findIndex(
-    (line, index) => index > inputIndex && INPUT_BORDER_PATTERN.test(line),
-  );
-  if (boxEnd > inputIndex && continuationTyped(lines, inputIndex + 1, boxEnd)) {
-    return Object.freeze({ status: "busy", observedError, observedBusy: "input-not-empty" });
-  }
-  // 错误行必须是输入框上方最后一条对话行（§13.130）：之后有回复、完成行、已渲染的用户消息
-  // （例如上一次推过的 "Continue."）或任何输出，说明这一轮已经往下走了，不再粘贴。
-  if (lastTranscriptLine(tail) !== errorLine)
-    return Object.freeze({ status: "not-needed", observedError, observedBusy: null });
-  return Object.freeze({ status: "nudged", observedError, observedBusy: null });
+// 输入框可见且为空时，整屏除输入框本身以外有工作中标记即 working，否则 idle。看整屏而不只尾部：计时行下面挂着
+// 待办清单时，它会被推到尾部 SCREEN_TAIL_LINES 行之外，只看尾部会把正在工作的窗口当成闲置（§13.134）。屏幕上什么
+// 也没有（截不到）是 unknown。
+/**
+ * @param {string} screen
+ * @returns {Readonly<ScreenAssessment>}
+ */
+function screenAssessment(screen) {
+  const all = allScreenLines(screen);
+  if (all.length === 0) return SCREEN.unknown;
+  const box = inputBox(all.slice(-SCREEN_TAIL_LINES));
+  if ("screen" in box) return box;
+  const offset = all.length - Math.min(all.length, SCREEN_TAIL_LINES);
+  const outside = all
+    .map((line) => line.plain)
+    .filter((_, index) => index < offset + box.upper || index > offset + box.lower);
+  if (outside.some((line) => BUSY_PATTERNS.some((pattern) => pattern.test(line))))
+    return SCREEN.working;
+  return SCREEN.idle;
 }
 
+// 送得进去的屏幕：输入框可见且为空，空闲或在忙都行（排队是正常的）。
+const PROMPT_READY_SCREENS = Object.freeze(["idle", "working"]);
+
+// nudge（1.4.10 设计 4.3"让它继续"）：推不推由登记工具的 inspect 判断（投递落地而没有结果、静够了、其间没有外来的
+// 提示）；助手只守屏幕——空闲、输入框为空、没有对话框或菜单——然后送那一句，留下与此前同一种记录（评审单元与投递
+// 事实都按那条记录的文本摘要归类）。屏幕不是空闲的输入框时报 busy 与它的分类，什么也不送。
 /**
  * @param {HelperConfig} config
  * @param {Readonly<TmuxHelperOptions>} options
@@ -2318,7 +2327,6 @@ function commandNudge(config, options) {
       windowId,
       status: "pane-missing",
       reason: located.reason,
-      observedError: null,
       ...located.extra,
     };
   }
@@ -2326,15 +2334,14 @@ function commandNudge(config, options) {
   const captured = tmux(context, ["capture-pane", "-e", "-p", "-t", paneId]);
   if (!captured.ok) refuse("capture-failed", { detail: boundedDetail(captured.stderr) });
   const evidenceDigest = sha256(captured.stdout);
-  const assessed = nudgeAssessment(captured.stdout);
-  if (assessed.status !== "nudged") {
+  const assessed = screenAssessment(captured.stdout);
+  if (assessed.screen !== "idle") {
     return {
       ok: true,
       command: "nudge",
       windowId,
-      status: assessed.status,
-      observedError: assessed.observedError,
-      ...(assessed.observedBusy === null ? {} : { observedBusy: assessed.observedBusy }),
+      status: "busy",
+      observedBusy: assessed.observed,
       evidenceDigest,
     };
   }
@@ -2346,7 +2353,6 @@ function commandNudge(config, options) {
       command: "nudge",
       windowId,
       reason: `${submitted.stage}-failed`,
-      observedError: assessed.observedError,
       evidenceDigest,
     };
   }
@@ -2355,7 +2361,6 @@ function commandNudge(config, options) {
     command: "nudge",
     windowId,
     status: "nudged",
-    observedError: assessed.observedError,
     evidenceDigest,
     textDigest: sha256(text.trim()),
   };
@@ -2371,7 +2376,7 @@ function commandClose(config, options) {
   const windowId = options.window;
   const locator = readLocator(windowId);
   if (locator === null) refuse("locator-missing");
-  const preClose = panesObservation(context).observation;
+  const preClose = panesObservation(context, windowId).observation;
   // tmux 服务重启后窗口 @N 会复用：只在恰好一个 pane 同时对上坐标与本窗口标识时才杀，
   // 否则不动任何窗口，报 unknown 交给人工宿主关口。
   const listed = listPanes(context);
@@ -2390,7 +2395,7 @@ function commandClose(config, options) {
     };
   }
   const killed = tmux(context, ["kill-window", "-t", locator.tmux.windowId]);
-  const postClose = panesObservation(context).observation;
+  const postClose = panesObservation(context, windowId).observation;
   return {
     ok: true,
     command: "close",
@@ -2446,7 +2451,7 @@ function main() {
         result = commandRebind(config, options);
         break;
       case "panes":
-        result = commandPanes(config);
+        result = commandPanes(config, options);
         break;
       case "mark":
         result = commandMark(config, options);

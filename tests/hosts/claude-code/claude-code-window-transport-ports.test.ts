@@ -100,7 +100,14 @@ function input(
   observation: LivenessObservation,
   overrides: Partial<WakeflowWindowLivenessInput> = {},
 ): WakeflowWindowLivenessInput {
-  return { binding: BINDING, locator: locator("tmux"), observation, hosts: {}, ...overrides };
+  return {
+    windowId: WINDOW,
+    binding: BINDING,
+    locator: locator("tmux"),
+    observation,
+    hosts: {},
+    ...overrides,
+  };
 }
 
 test("两份端口的身份：传输名、有定位子；tmux 可以 relocate，桌面没有可换的位置", () => {
@@ -264,6 +271,44 @@ test("tmux 的存活结论：live 是还在，pane 没了或已死是不在了�
   );
 });
 
+/** 一份写明为谁取、截没截过的窗格清单（1.4.10）。 */
+function listing(
+  scope: { readonly windowId?: string; readonly truncated?: boolean },
+  ...rows: TmuxPaneObservation[]
+): LivenessObservation {
+  return { kind: "tmux-panes", ...scope, panes: rows } as LivenessObservation;
+}
+
+const OTHER_WINDOW = "window_66666666-6666-4666-8666-666666666666";
+
+test("清单为谁取、截没截过（1.4.10）：存活结论——为这个窗口取的清单缺了它是不在了，截没截过都一样；为别的窗口取的清单什么也证明不了；没写为谁取的清单截过时缺了这一行什么也证明不了，没截过照旧是不在了", () => {
+  const verdict = (observation: LivenessObservation) => {
+    const { status, presence } = TMUX.classifyLiveness(input(observation));
+    return [status, presence];
+  };
+  for (const truncated of [true, false]) {
+    deepEqual(verdict(listing({ windowId: WINDOW, truncated })), ["missing", "absent"]);
+    deepEqual(verdict(listing({ windowId: WINDOW, truncated }, pane())), ["live", "alive"]);
+    // 为别的窗口取的清单不覆盖这个窗口：这一行在不在都不算数。
+    deepEqual(verdict(listing({ windowId: OTHER_WINDOW, truncated })), [
+      "list-for-other-window",
+      "unknown",
+    ]);
+    deepEqual(verdict(listing({ windowId: OTHER_WINDOW, truncated }, pane())), [
+      "list-for-other-window",
+      "unknown",
+    ]);
+  }
+  deepEqual(verdict(listing({ truncated: false })), ["missing", "absent"]);
+  deepEqual(verdict(listing({})), ["missing", "absent"]);
+  deepEqual(verdict(listing({ truncated: true })), ["missing-from-truncated-list", "unknown"]);
+  deepEqual(verdict(listing({ truncated: true }, pane())), ["live", "alive"]);
+  deepEqual(verdict(listing({ truncated: true }, pane({ paneDead: true }))), [
+    "pane-dead",
+    "absent",
+  ]);
+});
+
 test("桌面的存活结论：在清单里（忙或闲）是还在，不在清单里是不在了；句柄或定位里的桌面 id 任一匹配都算", () => {
   const desktop = (observation: LivenessObservation) =>
     DESKTOP.classifyLiveness(input(observation, { locator: locator("desktop") }));
@@ -378,37 +423,65 @@ test("tmux pane 分类按固定顺序判定，只有 live 可派发", () => {
     },
     ...overrides,
   });
-  const expectation = { bindingId: BINDING.bindingId, socketName: null };
-  equal(classifyTmuxPanes(locator, expectation, [pane()]), "live");
+  const expectation = { windowId: WINDOW, bindingId: BINDING.bindingId, socketName: null };
+  const rows = (...panes: TmuxPaneObservation[]) => ({ panes });
+  equal(classifyTmuxPanes(locator, expectation, rows(pane())), "live");
   equal(
-    classifyTmuxPanes(locator, { ...expectation, bindingId: "other" }, [pane()]),
+    classifyTmuxPanes(locator, { ...expectation, bindingId: "other" }, rows(pane())),
     "binding-mismatch",
   );
   equal(
-    classifyTmuxPanes(locator, { ...expectation, socketName: "s" }, [pane()]),
+    classifyTmuxPanes(locator, { ...expectation, socketName: "s" }, rows(pane())),
     "host-context-drift",
   );
-  equal(classifyTmuxPanes(locator, expectation, []), "missing");
-  equal(classifyTmuxPanes(locator, expectation, [pane(), pane({ paneId: "%8" })]), "duplicate");
+  // 1.4.10：为别的窗口取的清单排在定位的两项之后、看行之前；截过而没写为谁取的清单缺了这一行另有一个词。
   equal(
-    classifyTmuxPanes(locator, expectation, [
-      pane({ paneId: "%8", options: { ...pane().options } }),
-    ]),
+    classifyTmuxPanes(locator, expectation, { windowId: OTHER_WINDOW, panes: [pane()] }),
+    "list-for-other-window",
+  );
+  equal(
+    classifyTmuxPanes(
+      locator,
+      { ...expectation, bindingId: "other" },
+      { windowId: OTHER_WINDOW, panes: [] },
+    ),
+    "binding-mismatch",
+  );
+  equal(classifyTmuxPanes(locator, expectation, rows()), "missing");
+  equal(
+    classifyTmuxPanes(locator, expectation, { truncated: true, panes: [] }),
+    "missing-from-truncated-list",
+  );
+  equal(
+    classifyTmuxPanes(locator, expectation, { windowId: WINDOW, truncated: true, panes: [] }),
+    "missing",
+  );
+  equal(classifyTmuxPanes(locator, expectation, rows(pane(), pane({ paneId: "%8" }))), "duplicate");
+  equal(
+    classifyTmuxPanes(
+      locator,
+      expectation,
+      rows(pane({ paneId: "%8", options: { ...pane().options } })),
+    ),
     "coordinate-mismatch",
   );
   equal(
-    classifyTmuxPanes(locator, expectation, [pane({ paneWindowId: "@4" })]),
+    classifyTmuxPanes(locator, expectation, rows(pane({ paneWindowId: "@4" }))),
     "pane-window-mismatch",
   );
-  equal(classifyTmuxPanes(locator, expectation, [pane({ paneDead: true })]), "pane-dead");
+  equal(classifyTmuxPanes(locator, expectation, rows(pane({ paneDead: true }))), "pane-dead");
   equal(
-    classifyTmuxPanes(locator, expectation, [pane({ currentCommand: "zsh" })]),
+    classifyTmuxPanes(locator, expectation, rows(pane({ currentCommand: "zsh" }))),
     "process-mismatch",
   );
   equal(
-    classifyTmuxPanes(locator, expectation, [
-      pane({ options: { ...pane().options, locatorId: "loc-2", bindingId: BINDING.bindingId } }),
-    ]),
+    classifyTmuxPanes(
+      locator,
+      expectation,
+      rows(
+        pane({ options: { ...pane().options, locatorId: "loc-2", bindingId: BINDING.bindingId } }),
+      ),
+    ),
     "metadata-mismatch",
   );
 });

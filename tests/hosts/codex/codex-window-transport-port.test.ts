@@ -24,6 +24,8 @@ const BINDING = {
 
 function classify(observation: unknown) {
   return PORT.classifyLiveness({
+    // 在判断的窗口（1.4.10）：Codex 不读它。
+    windowId: "window_55555555-5555-4555-8555-555555555555",
     binding: BINDING,
     locator: null,
     observation: observation as LivenessObservation,

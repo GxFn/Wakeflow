@@ -71,7 +71,14 @@ function input(
   provider: "tmux" | "desktop",
   overrides: Partial<WakeflowWindowLivenessInput> = {},
 ): WakeflowWindowLivenessInput {
-  return { binding: BINDING, locator: locator(provider), observation, hosts: {}, ...overrides };
+  return {
+    windowId: WINDOW,
+    binding: BINDING,
+    locator: locator(provider),
+    observation,
+    hosts: {},
+    ...overrides,
+  };
 }
 
 function panes(...rows: TmuxPaneObservation[]): LivenessObservation {
@@ -117,6 +124,33 @@ test("tmux 的在场：活窗格带进程号与屏幕类别；没带两项时进
   deepEqual(TMUX.observePresence(input(panes(pane(), pane({ paneId: "%8" })), "tmux")), {
     kind: "unknown",
   });
+});
+
+test("tmux 的清单为谁取、截没截过（1.4.10）：为这个窗口取的清单缺了它是不在场，截没截过都一样；为别的窗口取的清单没有覆盖这个窗口；没写为谁取而截过的清单缺了这一行说不出在不在，没截过照旧是不在场", () => {
+  const OTHER_WINDOW = "window_66666666-6666-4666-8666-666666666666";
+  const listed = (
+    scope: { readonly windowId?: string; readonly truncated?: boolean },
+    ...rows: TmuxPaneObservation[]
+  ): LivenessObservation => ({ kind: "tmux-panes", ...scope, panes: rows }) as LivenessObservation;
+  const presence = (observation: LivenessObservation) =>
+    TMUX.observePresence(input(observation, "tmux"));
+  const absent = { kind: "absent", restorable: "if-conversed" };
+  const working = { kind: "present", hostProcessId: 4242, sessionId: null, screen: "working" };
+  for (const truncated of [true, false]) {
+    deepEqual(presence(listed({ windowId: WINDOW, truncated })), absent);
+    deepEqual(
+      presence(listed({ windowId: WINDOW, truncated }, pane({ pid: 4242, screen: "working" }))),
+      working,
+    );
+    deepEqual(presence(listed({ windowId: OTHER_WINDOW, truncated })), { kind: "unobservable" });
+    deepEqual(presence(listed({ windowId: OTHER_WINDOW, truncated }, pane())), {
+      kind: "unobservable",
+    });
+  }
+  deepEqual(presence(listed({ truncated: false })), absent);
+  deepEqual(presence(listed({ truncated: true })), { kind: "unknown" });
+  deepEqual(presence(listed({ truncated: true }, pane({ pid: 4242, screen: "working" }))), working);
+  deepEqual(presence(listed({ truncated: true }, pane({ paneDead: true }))), absent);
 });
 
 test("tmux 的观察没有覆盖这个窗口：定位属于别的绑定代际、种类不是窗格清单、没有定位或绑定", () => {
@@ -192,6 +226,7 @@ test("桌面的在场：会话清单里未归档的行在场（忙为 working）
 test("Codex：窗口判断说不出在不在（线程状态只服务于释放认领与退役），也没有步骤", () => {
   deepEqual(
     codexWindowTransportPort.observePresence({
+      windowId: WINDOW,
       binding: BINDING,
       locator: null,
       observation: { kind: "codex-thread", status: "archived" },

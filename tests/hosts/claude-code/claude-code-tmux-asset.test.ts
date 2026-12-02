@@ -259,6 +259,30 @@ function assertSessionPermissionRules(
   );
 }
 
+/**
+ * 启动命令里意图带的三个会话值。1.4.10：launch 三个都带；resume（新 pane 与 --in-place）只带强度——模型与
+ * 权限模式由宿主随会话保留，使用者中途改过的值也在，恢复不把它们换回配置。
+ */
+function sessionValueFlags(command: string): Readonly<Record<string, string | null>> {
+  const words = shellWords(command);
+  const flagValue = (flag: string): string | null => {
+    const at = words.indexOf(flag);
+    return at < 0 ? null : (words[at + 1] ?? null);
+  };
+  return {
+    model: flagValue("--model"),
+    permissionMode: flagValue("--permission-mode"),
+    effort: flagValue("--effort"),
+  };
+}
+
+const LAUNCH_SESSION_VALUES = Object.freeze({
+  model: "opus",
+  permissionMode: "acceptEdits",
+  effort: "max",
+});
+const RESUME_SESSION_VALUES = Object.freeze({ model: null, permissionMode: null, effort: "max" });
+
 interface HelperRun {
   readonly status: number | null;
   readonly stderr: string;
@@ -739,6 +763,7 @@ test("launch and resume grant the Wakeflow MCP tools and the helper by its absol
     (entry) => entry[0] === "new-session" || entry[0] === "new-window",
   );
   assertSessionPermissionRules(current, created.at(-1)?.at(-1) ?? "");
+  deepEqual(sessionValueFlags(created.at(-1)?.at(-1) ?? ""), LAUNCH_SESSION_VALUES);
   writeLocator(current, PRODUCT_WINDOW_ID);
   writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
   writeFileSync(path.join(current.state, "panes.txt"), "");
@@ -754,6 +779,7 @@ test("launch and resume grant the Wakeflow MCP tools and the helper by its absol
   const command = reopened.at(-1)?.at(-1) ?? "";
   assertSessionPermissionRules(current, command);
   equal(shellWords(command).includes("--resume"), true);
+  deepEqual(sessionValueFlags(command), RESUME_SESSION_VALUES);
   // 结果只报规则的数目：规则本身带绝对路径，从不输出。
   deepEqual(launched.json.writeDeny, expectedClaudeCodeWriteDenyReport("product"));
   deepEqual(resumed.json.writeDeny, expectedClaudeCodeWriteDenyReport("product"));
@@ -1303,11 +1329,13 @@ test("panes keeps only Wakeflow-related rows, mark writes the locator identity, 
   const observation = panes.json.observation as {
     kind: string;
     panes: readonly Record<string, unknown>[];
+    truncated: boolean;
   };
   equal(observation.kind, "tmux-panes");
   equal(observation.panes.length, 2, "one row related by options, one by the locator coordinates");
   equal(panes.json.total, 3);
   equal(panes.json.truncated, false);
+  equal(observation.truncated, false, "the observation itself says the list is complete");
   equal(
     observation.panes[0]?.currentCommand,
     "claude",
@@ -1321,34 +1349,24 @@ test("panes keeps only Wakeflow-related rows, mark writes the locator identity, 
     paneWindowId: "@5",
     paneDead: false,
     currentCommand: "claude",
+    // 1.4.10：跑着 claude 的行带它的进程号；夹具没有截屏，屏幕类别是 unknown。
+    pid: 501,
+    screen: "unknown",
     options: { programId: null, hostId: null, windowId: null, bindingId: null, locatorId: null },
   });
   // 观察的每一行就是登记合同里封闭的 `tmuxPaneObservation`：多一个字段，整份观察（存活证据、退役的关闭
   // 证据）都会被服务端拒绝。此前这里把 `windowName: null` 钉成了期望（1.3.0 终验，open-items Z11）。
-  // 1.4.10 批 2：合同多了两个可选事实（`pid`、`screen`），助手从批 3 起写；在那之前每一行的键都是合同里的成员、
-  // 合同要求的成员一个不少。
+  // 1.4.10：合同的两个可选事实（`pid`、`screen`）助手都写；这两行都跑着 claude，键与合同的成员恰好相同。
+  // 不跑 claude 的行没有 `pid`，由“窗格观察带进程号与屏幕类别”那个测试看。
   const paneContract = (
     WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA.$defs as unknown as Record<
       string,
-      {
-        readonly properties: Record<string, unknown>;
-        readonly required: readonly string[];
-        readonly additionalProperties: boolean;
-      }
+      { readonly properties: Record<string, unknown>; readonly additionalProperties: boolean }
     >
   ).tmuxPaneObservation;
   equal(paneContract?.additionalProperties, false);
-  const contractKeys = Object.keys(paneContract?.properties ?? {});
   for (const pane of observation.panes) {
-    const keys = Object.keys(pane);
-    deepEqual(
-      keys.filter((key) => !contractKeys.includes(key)),
-      [],
-    );
-    deepEqual(
-      (paneContract?.required ?? []).filter((key) => !keys.includes(key)),
-      [],
-    );
+    deepEqual(Object.keys(pane).sort(), Object.keys(paneContract?.properties ?? {}).sort());
   }
   equal(
     (
@@ -1619,24 +1637,43 @@ test("panes keeps only Wakeflow-related rows, mark writes the locator identity, 
   const closed = runHelper(current, ["close", "--window", PRODUCT_WINDOW_ID]);
   equal(closed.status, 0, JSON.stringify(closed.json));
   const closure = closed.json.closure as {
-    preClose: { kind: string; panes: readonly Record<string, unknown>[] };
+    preClose: { kind: string; windowId?: string; panes: readonly Record<string, unknown>[] };
     closeResult: { status: string };
-    postClose: { kind: string; panes: readonly Record<string, unknown>[] };
+    postClose: { kind: string; windowId?: string; panes: readonly Record<string, unknown>[] };
   };
   equal(closure.preClose.kind, "tmux-panes");
   deepEqual(closure.closeResult, { status: "closed" });
   equal(closure.postClose.kind, "tmux-panes");
-  // 退役请求原样带着这两份观察：每一行都只有登记合同的八个字段（open-items Z11）。
+  // 关闭前后的两份清单是为这个窗口取的（1.4.10）：退役据此把关闭之后"没有这一行"当作不在，截没截过都一样。
+  deepEqual(
+    [closure.preClose.windowId, closure.postClose.windowId],
+    [PRODUCT_WINDOW_ID, PRODUCT_WINDOW_ID],
+  );
+  // 退役请求原样带着这两份观察：每一行都只有登记合同的字段（open-items Z11）——八个必有的，加上 1.4.10 的
+  // `pid` 与 `screen`（两行都跑着 claude）。
   equal(closure.preClose.panes.length > 0, true);
   for (const pane of [...closure.preClose.panes, ...closure.postClose.panes]) {
     equal("windowName" in pane, false);
-    equal(Object.keys(pane).length, 8);
+    deepEqual(Object.keys(pane).sort(), Object.keys(paneContract?.properties ?? {}).sort());
   }
+  // 关闭前后的观察各截一次跑着 claude 的两个 pane（屏幕类别）；只有一次 kill-window。
   deepEqual(
     tmuxLog(current).map((entry) => entry[0]),
-    ["list-panes", "list-panes", "kill-window", "list-panes"],
+    [
+      "list-panes",
+      "capture-pane",
+      "capture-pane",
+      "list-panes",
+      "kill-window",
+      "list-panes",
+      "capture-pane",
+      "capture-pane",
+    ],
   );
-  deepEqual(tmuxLog(current)[2], ["kill-window", "-t", "@5"]);
+  deepEqual(
+    tmuxLog(current).find((entry) => entry[0] === "kill-window"),
+    ["kill-window", "-t", "@5"],
+  );
   writeFileSync(path.join(current.state, "kill-fail"), "");
   deepEqual(
     (
@@ -1651,6 +1688,164 @@ test("panes keeps only Wakeflow-related rows, mark writes the locator identity, 
   equal(
     runHelper(current, ["close", "--window", CONTROLLER_WINDOW_ID]).json.reason,
     "locator-missing",
+  );
+});
+
+test("panes rows carry the claude process id and the screen class from the one classifier; a list over the cap says it is truncated and still holds the window asked about（1.4.10）", async (t) => {
+  const current = await fixture(t);
+  writeLocator(current, PRODUCT_WINDOW_ID);
+  const programOptions = (windowId?: string) => ({
+    programId: PROGRAM_ID,
+    hostId: "claude-code",
+    ...(windowId === undefined ? {} : { windowId }),
+  });
+  writeFileSync(
+    path.join(current.state, "panes.txt"),
+    [
+      paneRow({ window: "@5", pane: "%9", command: "2.1.283", pid: 500, options: LIVE_OPTIONS }),
+      paneRow({
+        window: "@3",
+        pane: "%7",
+        command: "zsh",
+        pid: 300,
+        options: programOptions(CONTROLLER_WINDOW_ID),
+      }),
+      paneRow({
+        window: "@6",
+        pane: "%10",
+        dead: true,
+        command: "2.1.283",
+        pid: 600,
+        options: programOptions(POD_LIVE_PRODUCT_WINDOW_ID),
+      }),
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    path.join(current.state, "ps.txt"),
+    [
+      "  500     1 /bin/zsh",
+      "  501   500 /Users/someone/.local/bin/claude",
+      "  300     1 /bin/zsh",
+      "  600     1 /bin/zsh",
+      "",
+    ].join("\n"),
+  );
+  const footer = ["──────────", "  ⏵⏵ auto mode on (shift+tab to cycle)", ""];
+  // 助手印出的每一份观察都要被登记请求的存活观察接受（释放认领、退役与 inspect 都原样带它）。
+  const requestSchemaId = WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA.$id;
+  if (typeof requestSchemaId !== "string") throw new Error("Expected the request Schema $id.");
+  const admitLiveness = createRuntimeJsonSchemaValidator(
+    jsonValueSchema({
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      $id: "urn:wakeflow:test:tmux-asset:liveness",
+      $ref: `${requestSchemaId}#/$defs/livenessObservation`,
+    }),
+    [WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA],
+  );
+  const observe = (capture: string, args: readonly string[] = []) => {
+    writeFileSync(path.join(current.state, "capture.txt"), capture);
+    resetLog(current);
+    const run = runHelper(current, ["panes", ...args]);
+    equal(run.status, 0, JSON.stringify(run.json));
+    const admitted = admitLiveness(parseJsonValue(run.json.observation));
+    equal(admitted.ok, true, JSON.stringify(admitted));
+    return run.json.observation as {
+      kind: string;
+      windowId?: string;
+      truncated: boolean;
+      panes: readonly Record<string, unknown>[];
+    };
+  };
+  // 跑着 claude 的行带它的进程号（与 hook 记录的 hostProcessId 同一个进程）和屏幕类别；不跑 claude 的、已死的
+  // 没有进程号，屏幕类别是 unknown，也不去截它们。
+  const idle = observe(["● Done.", "──────────", "❯ ", ...footer].join("\n"));
+  equal(idle.truncated, false);
+  deepEqual(
+    idle.panes.map((pane) => [pane.paneId, pane.pid, pane.screen]),
+    [
+      ["%9", 501, "idle"],
+      ["%7", undefined, "unknown"],
+      ["%10", undefined, "unknown"],
+    ],
+  );
+  equal(
+    idle.panes.filter((pane) => "pid" in pane).length,
+    1,
+    "a row without claude omits pid instead of writing null",
+  );
+  deepEqual(
+    tmuxLog(current).filter((entry) => entry[0] === "capture-pane"),
+    [["capture-pane", "-e", "-p", "-t", "%9"]],
+  );
+  // 其余类别出自 deliver、resume --in-place 与 nudge 读的同一个分类器；截不到东西是 unknown。
+  for (const [capture, screen] of [
+    [["✻ Cogitating… (esc to interrupt)", "──────────", "❯ ", ...footer].join("\n"), "working"],
+    [["● Done.", "──────────", "❯ half-typed question", ...footer].join("\n"), "input-not-empty"],
+    [["  Do you want to proceed?", "❯ 1. Yes", "  2. No", ...footer].join("\n"), "menu"],
+    [
+      ["  Do you trust the files in this folder?", "  Enter to confirm", ...footer].join("\n"),
+      "dialog",
+    ],
+    ["", "unknown"],
+  ] as const) {
+    equal(observe(capture).panes[0]?.screen, screen, capture);
+  }
+
+  // 超过 16 行：观察写明不全，服务端不把截掉的窗口当作不在。问的是哪个窗口，它的 pane 不论上限都在、排在最前——
+  // 刚 launch 还没有定位器的窗口按窗口标识认；有定位器的窗口照旧按坐标排在其余之前。
+  const crowd = Array.from({ length: 17 }, (_, index) =>
+    paneRow({
+      window: `@${40 + index}`,
+      pane: `%${40 + index}`,
+      command: "zsh",
+      options: programOptions(),
+    }),
+  );
+  writeFileSync(
+    path.join(current.state, "panes.txt"),
+    [
+      ...crowd,
+      paneRow({
+        window: "@7",
+        pane: "%11",
+        command: "zsh",
+        options: programOptions(POD_LIVE_PRODUCT_WINDOW_ID),
+      }),
+      paneRow({ window: "@5", pane: "%9", command: "zsh", options: LIVE_OPTIONS }),
+      "",
+    ].join("\n"),
+  );
+  const capped = observe("");
+  equal(capped.truncated, true);
+  equal(capped.panes.length, 16);
+  equal(capped.panes[0]?.paneId, "%9");
+  equal(
+    capped.panes.some((pane) => pane.paneId === "%11"),
+    false,
+    "without --window the listing order decides which program rows stay",
+  );
+  // 没问哪个窗口的清单不写 windowId：截过时服务端对缺了的窗口说不出在不在。
+  equal("windowId" in capped, false);
+  const asked = observe("", ["--window", POD_LIVE_PRODUCT_WINDOW_ID]);
+  equal(asked.truncated, true);
+  equal(asked.panes.length, 16);
+  deepEqual(
+    asked.panes.slice(0, 2).map((pane) => pane.paneId),
+    ["%11", "%9"],
+  );
+  // 为一个窗口取的清单写上它：它的窗格排在最前，服务端对它把"没有这一行"当作不在，对别的窗口不当证据。
+  equal(asked.windowId, POD_LIVE_PRODUCT_WINDOW_ID);
+  // 那个窗口的窗格真的不在了：清单照样截过，仍写上它（服务端据此判它不在）。
+  writeFileSync(path.join(current.state, "panes.txt"), [...crowd, ""].join("\n"));
+  const gone = observe("", ["--window", POD_LIVE_PRODUCT_WINDOW_ID]);
+  deepEqual(
+    [gone.windowId, gone.truncated, gone.panes.length],
+    [POD_LIVE_PRODUCT_WINDOW_ID, true, 16],
+  );
+  equal(
+    gone.panes.some((pane) => pane.paneId === "%11"),
+    false,
   );
 });
 
@@ -2132,6 +2327,7 @@ test("resume restarts the bound session in a new pane and launch refuses while t
   equal(command.includes(`'--resume' '${SESSION_ID}'`), true, command);
   equal(command.includes("--session-id"), false, command);
   assertSessionPermissionRules(current, command);
+  deepEqual(sessionValueFlags(command), RESUME_SESSION_VALUES);
   // 没有绑定的窗口不能 resume。
   equal(
     runHelper(current, ["resume", "--window", CONTROLLER_WINDOW_ID, "--wait", "0"], {
@@ -2378,7 +2574,7 @@ test("deliver readback confirms Claude Code's collapsed paste indicator when its
   );
 });
 
-test("nudge sends one phrase only when the pane shows an API error, is idle and has an empty input box（§13.130 H3）", async (t) => {
+test("nudge continues an idle window with one phrase: it guards only the screen (idle, empty input box, no dialog or menu), needs no API error, and records every phrase it sends（§13.130 H3，1.4.10）", async (t) => {
   const current = await fixture(t);
   writeLocator(current, PRODUCT_WINDOW_ID);
   writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
@@ -2393,26 +2589,25 @@ test("nudge sends one phrase only when the pane shows an API error, is idle and 
     "",
   ];
   const screen = (...lines: readonly string[]): string => [...lines, ...footer].join("\n");
-  const idle = screen("  Reading the task package first.", errorLine, "", "──────────", "❯ ");
+  const screenDigest = (capture: string): string =>
+    computeSha256Digest(encodeUtf8(capture, "$screen"), "$screen");
+  const continueDigest = computeSha256Digest(encodeUtf8("Continue.", "$text"), "$text");
+  // 停下来的一轮：屏幕上没有任何报错，只是回合结束、输入框空着。
+  const idle = screen(
+    "  Reading the task package first.",
+    "✻ Worked for 3m 2s · done 2:30 AM",
+    "",
+    "──────────",
+    "❯ ",
+  );
   const nudgeWith = (capture: string, args: readonly string[] = []): HelperRun => {
     writeFileSync(path.join(current.state, "capture.txt"), capture);
     resetLog(current);
     return runHelper(current, ["nudge", "--window", PRODUCT_WINDOW_ID, ...args]);
   };
-  // 错误行在尾部、没有工作中标记、输入框为空：粘贴默认的一句并回车一次。
-  // 输入框里的暗色提示建议不算已打的字：照样推一句（§13.133 现场）。
-  equal(
-    nudgeWith(
-      screen(
-        "  Reading the task package first.",
-        errorLine,
-        "",
-        "──────────",
-        "❯ \u001b[2mcontinue\u001b[0m",
-      ),
-    ).json.status,
-    "nudged",
-  );
+  const pasted = (): boolean => tmuxLog(current).some((entry) => entry[0] === "paste-buffer");
+  // 1.4.10“让它继续”：推不推由登记工具的 inspect 判断，助手只守屏幕。屏幕是空闲的空输入框（没有工作中标记、
+  // 对话框或菜单）就粘贴默认的一句并回车一次——不再要求屏幕上有 API 报错行。
   const nudged = nudgeWith(idle);
   equal(nudged.status, 0, JSON.stringify(nudged.json));
   deepEqual(nudged.json, {
@@ -2420,25 +2615,10 @@ test("nudge sends one phrase only when the pane shows an API error, is idle and 
     command: "nudge",
     windowId: PRODUCT_WINDOW_ID,
     status: "nudged",
-    observedError:
-      "⎿ API Error: Connection lost mid-response. The response above may be incomplete.",
-    evidenceDigest: computeSha256Digest(encodeUtf8(idle, "$screen"), "$screen"),
-    textDigest: computeSha256Digest(encodeUtf8("Continue.", "$text"), "$text"),
+    evidenceDigest: screenDigest(idle),
+    textDigest: continueDigest,
   });
   equal(readFileSync(path.join(current.state, "buffer.txt"), "utf8"), "Continue.");
-  // H13（1.4 第 4 段）：推出去的每一句留一条记录——哪个窗口、短句的摘要、什么时候——内核按同一个形状读回，
-  // 目标导入结果时据此把这一条 prompt 认作 Controller 推的。到这里推了两次，所以是两条。
-  const nudgeRoot = await RootedDirectory.open(current.root);
-  t.after(() => nudgeRoot.close());
-  const recorded = await listHelperNudgeRecords(nudgeRoot, "claude-code");
-  deepEqual(
-    recorded.map((entry) => [entry.windowId, entry.textDigest]),
-    Array.from({ length: 2 }, () => [
-      PRODUCT_WINDOW_ID,
-      computeSha256Digest(encodeUtf8("Continue.", "$text"), "$text"),
-    ]),
-  );
-  ok(recorded.every((entry) => !Number.isNaN(Date.parse(entry.sentAt))));
   const log = tmuxLog(current);
   deepEqual(
     log.map((entry) => entry[0]),
@@ -2447,30 +2627,21 @@ test("nudge sends one phrase only when the pane shows an API error, is idle and 
   deepEqual(log[1], ["capture-pane", "-e", "-p", "-t", "%9"]);
   deepEqual(log[3]?.slice(0, 4), ["paste-buffer", "-d", "-p", "-b"]);
   deepEqual(log[4], ["send-keys", "-t", "%9", "Enter"]);
-  // 工作区语言的一句也行；输入框里的占位提示算空。
-  const chinese = nudgeWith(screen(errorLine, '❯ Try "fix lint errors"'), ["--text", "继续"]);
-  equal(chinese.json.status, "nudged");
-  equal(readFileSync(path.join(current.state, "buffer.txt"), "utf8"), "继续");
-  // 没有错误行：not-needed，不粘贴；错误行已滚出尾部（后面跟着十二个以上非空行）同样 not-needed。
-  const calm = nudgeWith(
-    screen("  Done.", "✻ Worked for 3m 2s · done 2:30 AM", "──────────", "❯ "),
+  // H13（1.4 第 4 段）：推出去的每一句留一条记录——哪个窗口、短句的摘要、什么时候——内核按同一个形状读回，
+  // 目标导入结果时据此把这一条 prompt 认作 Controller 推的。1.4.10 记录的形状不变。
+  const nudgeRoot = await RootedDirectory.open(current.root);
+  t.after(() => nudgeRoot.close());
+  const first = await listHelperNudgeRecords(nudgeRoot, "claude-code");
+  deepEqual(
+    first.map((entry) => [entry.windowId, entry.textDigest]),
+    [[PRODUCT_WINDOW_ID, continueDigest]],
   );
-  equal(calm.status, 0);
-  equal(calm.json.status, "not-needed");
-  // 没有推就没有记录：到这里一共推过三次（默认的两次、中文的一次）。
-  equal((await listHelperNudgeRecords(nudgeRoot, "claude-code")).length, 3);
-  equal(calm.json.observedError, null);
-  equal(
-    tmuxLog(current).some((entry) => entry[0] === "paste-buffer"),
-    false,
-  );
-  const scrolled = nudgeWith(
-    screen(errorLine, ...Array.from({ length: 12 }, (_, index) => `  line ${index}`), "❯ "),
-  );
-  equal(scrolled.json.status, "not-needed");
-  // 错误行之后已有输出（续上的一轮已完成、已渲染的用户消息）：错误行不再是最后一条对话行，not-needed
-  // 且不粘贴（§13.130）。
-  const finished = nudgeWith(
+  ok(first.every((entry) => !Number.isNaN(Date.parse(entry.sentAt))));
+  // 此前只在报错行是输入框上方最后一条对话行时才推，下面这些屏幕都报 not-needed；现在它们都是空闲的空输入框，
+  // 照样推：报错行还在、报错行之后已有回复、已渲染过一句 "Continue."、报错行滚出了尾部、输入框里是暗色的提示
+  // 建议（§13.133 现场）。
+  for (const capture of [
+    screen("  Reading the task package first.", errorLine, "", "──────────", "❯ "),
     screen(
       errorLine,
       "● Done, the fix is in.",
@@ -2478,55 +2649,59 @@ test("nudge sends one phrase only when the pane shows an API error, is idle and 
       "──────────",
       "❯ ",
     ),
-  );
-  equal(finished.json.status, "not-needed");
-  equal(
-    finished.json.observedError,
-    "⎿ API Error: Connection lost mid-response. The response above may be incomplete.",
-  );
-  equal(
-    nudgeWith(screen(errorLine, "", "❯ Continue.", "──────────", "❯ ")).json.status,
-    "not-needed",
-  );
-  equal(
-    nudgeWith(screen(errorLine, "  some later output", "──────────", "❯ ")).json.status,
-    "not-needed",
-  );
-  equal(
-    tmuxLog(current).some((entry) => entry[0] === "paste-buffer"),
-    false,
-  );
-  // 有错误行但还在工作、在跑 hook、输入框有字、看不到输入框：busy，不粘贴。
-  const spinner = nudgeWith(screen(errorLine, "✻ Cogitating… (esc to interrupt)", "❯ "));
-  equal(spinner.json.status, "busy");
-  equal(spinner.json.observedBusy, "✻ Cogitating… (esc to interrupt)");
-  equal(typeof spinner.json.observedError, "string");
-  equal(nudgeWith(screen(errorLine, "  running Stop hooks…", "❯ ")).json.status, "busy");
-  const typed = nudgeWith(screen(errorLine, "❯ continue please"));
-  equal(typed.json.status, "busy");
-  equal(typed.json.observedBusy, "input-not-empty");
-  // 首行空、草稿在续行（现场 L15）：同样不粘贴。
-  const multiline = nudgeWith(
-    [errorLine, "──────────", "\u276f\u00a0", "  draft on line two", "──────────", "  footer"].join(
-      "\n",
+    screen(errorLine, "", "❯ Continue.", "──────────", "❯ "),
+    screen(
+      errorLine,
+      ...Array.from({ length: 12 }, (_, index) => `  line ${index}`),
+      "──────────",
+      "❯ ",
     ),
-  );
-  equal(multiline.json.status, "busy");
-  equal(multiline.json.observedBusy, "input-not-empty");
-  const unseen = nudgeWith(screen(errorLine));
-  equal(unseen.json.status, "busy");
-  equal(unseen.json.observedBusy, "input-box-unseen");
-  equal(
-    tmuxLog(current).some((entry) => entry[0] === "paste-buffer"),
-    false,
-  );
-  // pane 定位失败：pane-missing 带具体原因，退出码 1，从不粘贴。
+    screen("  Done.", "──────────", "❯ \u001b[2mcontinue\u001b[0m"),
+  ]) {
+    equal(nudgeWith(capture).json.status, "nudged", capture);
+  }
+  // 工作区语言的一句也行；输入框里的占位提示算空。
+  const chinese = nudgeWith(screen(errorLine, "──────────", '❯ Try "fix lint errors"'), [
+    "--text",
+    "继续",
+  ]);
+  equal(chinese.json.status, "nudged");
+  equal(chinese.json.textDigest, computeSha256Digest(encodeUtf8("继续", "$text"), "$text"));
+  equal(readFileSync(path.join(current.state, "buffer.txt"), "utf8"), "继续");
+  equal((await listHelperNudgeRecords(nudgeRoot, "claude-code")).length, 7);
+  // 屏幕不是空闲的空输入框：busy，`observedBusy` 只报分类（与 resume --in-place 的 window-busy 同一组词，不回显
+  // 屏幕文字），不粘贴，也不留记录——在工作、在跑 hook、输入框有字（续行里的草稿也算，现场 L15）、看不到输入框、
+  // 停在选择菜单上。
+  for (const [capture, observed] of [
+    [screen(errorLine, "✻ Cogitating… (esc to interrupt)", "──────────", "❯ "), "working"],
+    [screen(errorLine, "  running Stop hooks…", "──────────", "❯ "), "working"],
+    [screen(errorLine, "──────────", "❯ continue please"), "input-not-empty"],
+    [
+      [errorLine, "──────────", "❯ ", "  draft on line two", "──────────", "  footer"].join("\n"),
+      "input-not-empty",
+    ],
+    [screen(errorLine), "input-box-unseen"],
+    [screen("  Do you want to proceed?", "❯ 1. Yes", "  2. No"), "menu-cursor"],
+  ] as const) {
+    deepEqual(nudgeWith(capture).json, {
+      ok: true,
+      command: "nudge",
+      windowId: PRODUCT_WINDOW_ID,
+      status: "busy",
+      observedBusy: observed,
+      evidenceDigest: screenDigest(capture),
+    });
+    equal(pasted(), false, capture);
+  }
+  equal((await listHelperNudgeRecords(nudgeRoot, "claude-code")).length, 7);
+  // pane 定位失败：pane-missing 带具体原因，退出码 1，从不粘贴。recover-session-and-continue 在 relocate 之前
+  // 调 nudge 就是这样：定位器还指着旧 pane（新 pane 没有标识），什么也不送。
   writeFileSync(path.join(current.state, "panes.txt"), "");
   const missing = nudgeWith(idle);
   equal(missing.status, 1);
   equal(missing.json.status, "pane-missing");
   equal(missing.json.reason, "pane-missing");
-  equal(missing.json.observedError, null);
+  equal("observedError" in missing.json, false);
   writeFileSync(
     path.join(current.state, "panes.txt"),
     `${paneRow({ window: "@5", pane: "%9", command: "zsh", options: LIVE_OPTIONS })}\n`,
@@ -2896,6 +3071,7 @@ test("resume --in-place restarts the bound session inside the window's own pane 
     "only the self restart carries the restart prompt",
   );
   assertSessionPermissionRules(current, command);
+  deepEqual(sessionValueFlags(command), RESUME_SESSION_VALUES);
 
   // 还在工作（2.1.283 的计时行）、停在对话框或菜单、输入框有字、看不到输入框：window-busy，只报分类，
   // 不 respawn；--force 也不跳过。
@@ -3105,6 +3281,7 @@ test("resume --in-place from inside the window's own pane checks the session, sc
     "--allowedTools",
   ]);
   assertSessionPermissionRules(current, command);
+  deepEqual(sessionValueFlags(command), RESUME_SESSION_VALUES);
   // 被拒绝的两次在它之前运行：若它们也安排了重启，此刻已经出现在日志里。
   await new Promise((resolve) => setTimeout(resolve, 500));
   equal(tmuxLog(current).filter((entry) => entry[0] === "respawn-pane").length, 1);
@@ -3368,7 +3545,8 @@ test("nudge treats Claude Code 2.1.283's elapsed-time spinner as busy and its do
   ]) {
     const busy = nudgeWith(screen(errorLine, spinner, "", "──────────", "❯ "));
     equal(busy.json.status, "busy", spinner);
-    equal(busy.json.observedBusy, spinner);
+    // 1.4.10：observedBusy 只报分类，与 resume --in-place 的 window-busy 同一个词，不再回显计时行。
+    equal(busy.json.observedBusy, "working", spinner);
     equal(
       tmuxLog(current).some((entry) => entry[0] === "paste-buffer"),
       false,
@@ -3379,7 +3557,7 @@ test("nudge treats Claude Code 2.1.283's elapsed-time spinner as busy and its do
     WORKING_2_1_283.replace("● Reading the task package first.", errorLine),
   );
   equal(colored.json.status, "busy");
-  // 回合结束的 "✻ Crunched for 3m 6s · done 4:10 PM" 不是工作中标记：错误行是最后一条对话行时照样推一句。
+  // 回合结束的 "✻ Crunched for 3m 6s · done 4:10 PM" 不是工作中标记：屏幕是空闲的空输入框，照样推一句。
   const done = nudgeWith(
     screen("✻ Crunched for 3m 6s · done 4:10 PM", errorLine, "", "──────────", "❯ "),
   );

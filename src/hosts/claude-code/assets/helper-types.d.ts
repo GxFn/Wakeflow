@@ -121,7 +121,7 @@ interface PaneRow {
   }>;
 }
 
-/** pane 清单：读不到时 `available` 为 false。`claudePids` 只留在助手内部，收养时用（§13.134）。 */
+/** pane 清单：读不到时 `available` 为 false。`claudePids` 按 pane id 记 claude 进程：收养与窗格观察用（§13.134，1.4.10）。 */
 interface PaneListing {
   readonly available: boolean;
   readonly rows: PaneRow[];
@@ -154,6 +154,12 @@ interface TmuxObservedLocation {
 interface ScreenLine {
   raw: string;
   plain: string;
+}
+
+/** 屏幕的类别（登记合同的词）与拒绝里用的分类名（空闲时为 null）。 */
+interface ScreenAssessment {
+  readonly screen: "idle" | "working" | "dialog" | "menu" | "input-not-empty" | "unknown";
+  readonly observed: string | null;
 }
 
 /** 状态栏脚本读入的配置：它只核对了窗口与 pod 是数组。 */

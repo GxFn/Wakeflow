@@ -39,15 +39,16 @@ import {
  *   不开窗口、不动 tmux）；没有记录拒绝为 `adopt-unproven`，跑的不是 claude 为 `window-present-not-claude`，
  *   多于一个为 `window-ambiguous`；已死的 pane 与已带 binding / locator 标识（登记过）的 pane 不算。
  * - `resume --window <windowId> [--wait N] [--force] [--in-place]`：stdin 同 launch；用绑定里的私有会话 id 以
- *   `claude --resume` 在新 pane 里续同一会话，等到新的 session-start 记录后打印 relocate 用的
+ *   `claude --resume` 在新 pane 里续同一会话（不带意图里的 `--model` 与 `--permission-mode`：宿主恢复时保留会话
+ *   自己的、使用者中途改过的值；`--effort` 照旧带，1.4.10），等到新的 session-start 记录后打印 relocate 用的
  *   observation；意图参数带 `--worktree` 时与 launch 同样按那条记录的 cwd 读 worktree 事实附在 observation
  *   里（等不到记录时 `worktreeObservation: "pending"`），relocate 对 worktree pod 产品窗口的准入才拿得到它
  *   （open-items W2）；定位器的 pane 还活着时拒绝为 `locator-live`（`--force` 跳过），提示改用 `--in-place`。
  *   launch 对活着的 pane 同样拒绝。
- *   `--in-place`（§13.134）：在定位器那个 pane 里用 `tmux respawn-pane -k` 以同一会话、同一意图参数重启，
+ *   `--in-place`（§13.134）：在定位器那个 pane 里用 `tmux respawn-pane -k` 以同一会话、与新 pane 同样的参数重启，
  *   坐标、定位器、绑定与窗口选项（标识、冻结的标题）都不变，之后不用 relocate 也不用 mark。pane 按
  *   deliver 的同一套核对定位；会话在保留期内没有任何 user-prompt-submit 记录（从未有过对话，claude 不会
- *   --resume 它）时不动窗口、拒绝为 `resume-never-conversed`；且必须已闲置：输入框可见且为空、整屏没有工作中标记，否则拒绝为
+ *   --resume 它）时不动窗口、拒绝为 `resume-never-conversed`；且屏幕类别必须是 idle：输入框可见且为空、整屏没有工作中标记，否则拒绝为
  *   `window-busy`（observed 为 working、menu-cursor、input-box-unseen 或 input-not-empty；`--force` 不跳过）。
  *   助手就跑在这个 pane 里（`TMUX_PANE` 相同，即 Controller 重启自己）时不截屏：`CLAUDE_CODE_SESSION_ID`
  *   必须等于绑定的会话（否则 `self-mismatch`），然后交给一个脱离的子进程两秒后 respawn、立即返回
@@ -75,7 +76,12 @@ import {
  *   `status-right`（只留时钟）与 `status-left-length`（I15，从不 -g），并在窗口名偏离该窗口的 tmux 窗口名
  *   （配置的显示名；worktree pod 按 launch 的同一规则去掉 `<pod 名> · ` 前缀，§13.186、open-items W28）时
  *   `rename-window` 收敛回去（结果里 `renamed: true`）。
- * - `panes`：`tmux list-panes -a` 转成 `tmux-panes` 观察。
+ * - `panes [--window <windowId>]`：`tmux list-panes -a` 转成 `tmux-panes` 观察，只留与本工作区有关的行，最多
+ *   16 行；超了就在观察里写 `truncated: true`（服务端不把截掉的窗口判成不在）。带 `--window` 时与那个窗口相关的
+ *   pane 排在最前、不论上限都在，观察写上 `windowId`：服务端对那个窗口把"没有这一行"当作不在（截没截过都一样），
+ *   对别的窗口不把这份清单当证据；`close` 的前后两份观察同样带它。跑着 claude 的行带它的进程号 `pid`；每行带屏幕类别 `screen`（idle、working、dialog、menu、
+ *   input-not-empty 或 unknown；没跑 claude、已死或截不到的是 unknown），与 deliver、resume --in-place 和 nudge
+ *   读同一个分类器（1.4.10）。
  * - `deliver --window <windowId> [--handle-digest <sha256>] [--prompt-ref <permit.promptRef>
  *   --prompt-digest <permit.promptDigest>] [--wait-landing <seconds>]`：带 `--prompt-ref` 时从工作区根下
  *   Wakeflow 落盘的许可文件读 prompt 并核对摘要（不符为 `prompt-digest-mismatch`，K6），否则 stdin 是
@@ -87,12 +93,12 @@ import {
  *   `wakeflow_record_delivery_outcome` 的 attempt、readback 与 landing。回读（§13.130 H1）看两种
  *   屏幕证据：prompt 首行子串，或 Claude Code 把粘贴折叠成的 `[Pasted text #N +M lines]` 指示且
  *   M 与 prompt 行数一致；都看不到才是 pending。回读只是屏幕摘要，落地仍只看 hook 记录。
- * - `nudge --window <windowId> [--text <phrase>]`（§13.130 H3）：被 "API Error: Connection lost
- *   mid-response" 切断的一轮不会自己续上；按 deliver 的同一套 pane 核对定位后截屏一次，只在屏幕尾部
- *   有 `API Error` 行且它是输入框上方最后一条对话行（之后没有回复、已渲染的用户消息或其他输出）、
- *   没有工作中标记（"esc to interrupt"、"running … hooks"、2.1.283 的 "… (23s · …" 计时行）且输入框为空时才粘贴一句
- *   （默认 "Continue."）并回车一次，打印 status（nudged / not-needed / busy / pane-missing）、
- *   匹配到的错误行与截屏摘要；一次调用最多推一次，看不到错误行绝不推。
+ * - `nudge --window <windowId> [--text <phrase>]`（§13.130 H3；1.4.10 起是“让它继续”）：推不推由登记工具的
+ *   inspect 判断（投递已落地、没有结果、静够了、其间没有外来的提示）；助手只守屏幕。按 deliver 的同一套 pane
+ *   核对定位后截屏一次，屏幕类别是 idle（输入框可见且为空、没有对话框或菜单、整屏没有工作中标记）时粘贴一句
+ *   （默认 "Continue."）并回车一次，打印 status nudged、截屏摘要与文本摘要，并留下 nudge 记录；否则打印 busy 与
+ *   `observedBusy`（working、menu-cursor、input-box-unseen 或 input-not-empty），什么也不送；定位不到为
+ *   pane-missing 与定位的那几个原因。一次调用最多推一次。
  * - `close --window <windowId>`：关闭前后各读一次 pane 清单，打印 decommission 的 closure；只有恰好
  *   一个 pane 同时对上定位器坐标与本窗口标识时才杀窗口，否则不杀并报 closeResult `unknown`。
  * - `teardown [--force]`：引导要重来时杀掉配置的 tmux 会话；有任何登记窗口时拒绝，除非 --force。

@@ -95,7 +95,7 @@ test("汇报状态：搁置的需求包带触发条件点名；窗口的模型�
     );
     ok(
       rendered.includes(
-        "A window's model or permission mode differing from the configured one is the user's choice in that session: do not report it unless they ask.",
+        "A window's model, permission mode or other launch value differing from the configured one (`launchIntent` `drifted`) is the user's choice in that session: do not report it unless they ask.",
       ),
     );
     ok(!rendered.includes("`session.permissionMode.status` is `mismatch`"));

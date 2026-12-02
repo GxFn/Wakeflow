@@ -517,10 +517,12 @@ test("角色工具归属表与技能正文点名的工具逐一相同，且每�
 // 1.4 第 4 段（同上）：14 KiB → 15 KiB；实测 Claude Code 渲染后 14,571 字节。词数上限不动。
 // 1.4.1 段 1b：2,200 → 2,300 词。"被打断的 Demand 事务怎么找到出口"那一段进了技能正文之后，Claude Code
 // 渲染实测 2,215 词；按 2026-11-18 的裁决以一个写明的步长放宽，不为凑数删掉指路的话（清单 8.3 第十一件）。
-const MAXIMUM_RENDERED_CONTROLLER_SKILL_BYTES = 15 * 1024;
+// 1.4.10 批 5：15 KiB → 15.5 KiB。技能正文多了两句——等投递时给自己设一次性的唤醒、窗口出了状况就带观察去 inspect
+// 并照返回的步骤做——Claude Code 渲染实测 15,472 字节；按 2026-11-18 的裁决以一个写明的步长放宽。
+const MAXIMUM_RENDERED_CONTROLLER_SKILL_BYTES = 15 * 1024 + 512;
 const MAXIMUM_RENDERED_CONTROLLER_SKILL_WORDS = 2_300;
 
-test("渲染后的 Controller SKILL.md 每宿主不超过 2,300 词与 15 KiB，且不剩占位符（I4：渲染预算）", () => {
+test("渲染后的 Controller SKILL.md 每宿主不超过 2,300 词与 15.5 KiB，且不剩占位符（I4：渲染预算）", () => {
   const source = SOURCES.find((entry) => entry.path === "skills/wakeflow-controller/SKILL.md");
   ok(source !== undefined, "Controller SKILL.md source missing");
   for (const [host, rendered] of [
@@ -558,13 +560,6 @@ function helperSubcommands(script: string): readonly string[] {
 
 const TMUX_SUBCOMMANDS = helperSubcommands(CLAUDE_CODE_TMUX_ASSET_CONTENT);
 const DESKTOP_SUBCOMMANDS = helperSubcommands(CLAUDE_CODE_DESKTOP_ASSET_CONTENT);
-
-/**
- * 1.4.10 批 4 给桌面助手加了 `rebind`（清空之后接上，X37）与 `nudge`（让它继续之前留下记录）；教它们的文本是批 5
- * 的事。在那之前桌面参考里还没有它们的一节，"没有的东西"一节里还按旧话列着它们。批 5 写好文本时删掉这一项，下面
- * 两条检查就对它们照常生效。
- */
-const DESKTOP_SUBCOMMANDS_AWAITING_TEXT: readonly string[] = Object.freeze(["nudge", "rebind"]);
 
 /** Controller 面的全部文本：技能、它的参考与 Claude 取值表（Codex 没有助手）。 */
 function controllerCorpus(): string {
@@ -619,9 +614,7 @@ test("ADR-0025：文本点名的每个助手子命令都存在，两份助手的
   const desktop = SOURCES.find((source) => source.path === DESKTOP_REFERENCE);
   ok(desktop !== undefined, "the desktop transport reference must exist");
   const desktopText = desktop?.text ?? "";
-  const taught = DESKTOP_SUBCOMMANDS.filter(
-    (name) => !DESKTOP_SUBCOMMANDS_AWAITING_TEXT.includes(name),
-  );
+  const taught = DESKTOP_SUBCOMMANDS;
   for (const name of taught) {
     ok(desktopText.includes(`\n### \`${name}`), `desktop reference lacks a section for ${name}`);
   }

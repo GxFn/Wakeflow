@@ -42,17 +42,14 @@ Launching and registering:
 
 Other actions on the same tool:
 
-- **inspect** recomputes the launch intent and reports the binding, the work
-  claim and the locator state. This is how you answer "is this window really
-  bound" without touching anything.
+- **inspect** recomputes the launch intent, reports the binding, the work
+  claim and the locator state, and judges the window (next section). This is
+  how you answer "is this window really bound" without touching anything.
 - **replace** binds a new handle against the old binding. A stale digest is
   refused; re-inspect and replace against what is current.
 - **relocate** keeps the binding and records where a resumed session now
-  lives: same handle, new host coordinates, same CAS on the binding. It is the
-  record for a window whose process died while its session should go on (the
-  launch step says whether and how this host brings one back); a held work
-  claim does not block it. Use replace only when the session itself is gone,
-  or was cleared in place (below).
+  lives: same handle, new host coordinates, same CAS on the binding; a held
+  work claim does not block it.
 - **decommission** retires a window with its pre-close, close-result and
   post-close evidence. Use it when a window is genuinely gone, not to silence
   an inconvenient state. On Claude Code the tmux helper's `close` kills
@@ -68,33 +65,64 @@ Other actions on the same tool:
   or the claim is older than two hours and the window is not observed alive.
   Anything else is refused `claim-active`, its `details` saying what was
   seen. A live claim is protecting someone's work: a window that still runs
-  keeps it until that work ends or the window does.
+  keeps it until that work ends or the window does. The liveness you pass has
+  to cover that window - an observation taken for it, or a complete list: one
+  cut short, or taken for another window, proves nothing (`presence:
+  unknown`), so take it again for this window.
 
-A window's conversation can be cleared in place (`/clear` typed in that
-window): the window keeps running, but under a new session its binding does
-not name, so no delivery to it can be shown to land. Where the host's helper
-can observe that, `wakeflow_status` names `window-session-cleared` for the
-window in `nextActions`, right after any stale-window routes and in place of
-that window's own stale-window entry. Bind it
-again in three calls: the helper's observation of the new session (the launch
-step names it), `replace` with the `expectedBindingId` and
-`expectedBindingDigest` the inspect returned, and marking it where the host
-marks windows. It may be this window: a fresh session here after a clear
-meets its own window under that route first; bind it again, then go on from
-`next`. While the window holds a work claim the route carries no tool,
-because `replace` refuses `claim-held`: the delivery in flight belongs to the
-session the clear left behind. Bring that session back in the same window
-yourself (the launch step names how; it also sets the work going again); the
-work finishes under the claim it holds, the route disappears, and you tell
-the user you undid their clear in that window. Do not send the user to resume it by hand. Only
-when they cleared the window to stop that work is it theirs to say so: then
-it is a rework or a cancel, not a resume. Where the host gives no way to
-bring the session back, the route offers the replace once the claim is
-released.
-After the replace a window whose process started under an older plugin still
-reads `stale`, and its stale-window route returns. Where the host cannot
-observe a cleared session yet (desktop sessions: `references/desktop-flow.md`),
-status names no such route.
+## What to do about a window
+
+Do not work out from memory which helper command fits a window's state.
+Inspect judges it: `judgment.condition` says what is the case,
+`judgment.action` is the one thing to do, and `judgment.steps` are the calls
+that do it on this host, in order. It reads the same facts as
+`wakeflow_status`, whose `nextActions` name the windows that need it
+(`window-registration`, `window-launch`, `window-session-cleared`, the
+stale-window routes, `work-claim-recovery`); a delivery that stays silent, or
+a send the host refused, is the other reason to inspect.
+
+Give inspect a fresh observation of that window as `liveness`; the launch
+step says how to take one for a single window. Without it the judgment rests
+on hook records, which cannot say whether the window is there now, idle,
+working or waiting. An observation that cannot be read, or does not cover
+this window, is judged `unobservable`, never guessed around.
+
+Do the steps as given, one call each, then inspect again:
+
+- `helper`: run the published helper with exactly that `command` and those
+  `arguments`; pipe this inspect result into it when `input` is
+  `inspect-result`.
+- `registration`: call this tool's `operation` with the helper's printed
+  observation (`helper-output`) or the liveness you gave this inspect
+  (`inspect-liveness`), and the `expectedBindingId` / `expectedBindingDigest`
+  this inspect returned.
+- `tool`: that Wakeflow tool, for the delivery this window's claim names.
+- `host-tool`: the host app's own tool; `needs` lists what it takes.
+- `ask-user`: nothing to run - tell the user which window and the `reason`.
+
+| `condition` | It means | `action` |
+| --- | --- | --- |
+| `unregistered` | no binding | `launch-and-bind` |
+| `unobservable` | the observation could not be read or does not cover the window | `ask-user`: say what could not be read |
+| `absent-resumable` | the window is gone, its conversation is kept | `recover-session`; holding work, `recover-session-and-continue` |
+| `absent-not-resumable`, `checkout-missing` | gone with nothing to resume, or a pod window whose checkout was removed | `launch-and-bind`; holding work, `release-claim-and-launch`, which prepares the delivery again. `ask-user` when the removed checkout's branch still exists |
+| `cleared` | `/clear` was typed there: the same process runs a session the binding does not name, so no delivery to it can be shown to land | `adopt-session`; holding work, `return-to-session` where the host can go back to the bound conversation, `ask-user` where it cannot |
+| `switched` | another conversation was resumed in that window | `ask-user` |
+| `stale` | it started under an older plugin | `restart-in-place` once idle, `wait-for-turn` while it works or holds work, `launch-and-bind` when it never held a conversation; nothing where the host restarts a session on its next message |
+| `stalled` | its delivery landed, no result came back, it sits idle and nobody else has prompted it for ten minutes | `continue` |
+| `awaiting-user` | a dialog, a menu, typed input, or the host waiting for the user there | `ask-user` |
+| `nominal` | none of these | `none` |
+
+What keeps a conversation is yours to do without asking; say in one sentence
+what you did. Going back to a bound conversation undoes the user's `/clear`
+in that window - tell them; only when they cleared it to stop that work is
+it theirs to say so, and then it is a rework or a cancel. The user is asked
+only where the action is `ask-user`. It may be this window: a fresh session
+here after a clear meets its own window as `cleared` first; adopt it, then
+go on from `next`. After an adoption a window whose process started under an
+older plugin still reads `stale`. Where `steps` is empty for an action other
+than `none` and `wait-for-turn`, this host has no helper for it and the
+launch step's text applies.
 
 Wakeflow never opens, inspects or closes a window. Every one of those actions
 is yours, and the binding tool only records what you observed.
@@ -140,7 +168,7 @@ session started under the previous plugin and has not restarted since. Where you
 restart windows, strict verification counts these as `windows-stale:<n>`, fails the
 `runtime-artifact` gate and names `window-artifact-stale` in `next`. Status `nextActions` routes
 each stale window, so do not probe them: `stale-window-resume` (its session holds a prompt record:
-restart it in place) or `stale-window-relaunch` (it never conversed: close, launch, `replace`, `mark`).
+restart it in place) or `stale-window-relaunch` (it never conversed: a fresh window replaces it); that window's inspect gives the steps.
 Where the host restarts a session on its next turn they are `windows-refresh-pending:<n>` on a passing gate.
 `unverified` means the host adapter has no such evidence either way (Codex
 sessions, or a session-start record without an observer digest); verification
@@ -165,7 +193,7 @@ parameters recorded at its handshake: `current`, or `drifted` with `changes`
 naming each value that differs (an empty list: its root, pod, title or the host
 profile moved; `comparison: "config"` is an older binding compared by the whole
 config digest). `session` shows the model and permission mode the host reported.
-Only a replacing handshake renews the record; no gate fails on it, never rebind for it.
+Only a replacing handshake renews the record; no gate fails on it, no action follows from it: never rebind for it, and do not report it unless the user asks.
 A `window-session-cleared` replace renews it too, though the process keeps the parameters it started with.
 
 Order: this server first, then the published host assets, then the peer windows. Once this server is current and verify fails `host-settings-assets` (status then lists `workspace-maintenance` ahead of the stale windows), preview and apply reconcile before you restart or launch any peer: where a published helper starts the windows, a window started by the previous artifact's helper lacks what the current one adds at launch, such as the write-deny rules - restart such a window once more after the reconcile.

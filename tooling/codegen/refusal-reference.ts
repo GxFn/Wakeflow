@@ -167,7 +167,7 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
   "claim-held":
     "the window still holds a work claim, so its binding cannot be retired. Let the delivery finish or cancel the Demand first; never release a live claim to get past it.",
   "claim-active":
-    "the claim still protects work, so it is not force-released. `details` says what was seen: `orphan`, `expired`, `sessionEnded`, `endedByClear`, and `presence` from your liveness observation. A claim older than two hours is kept while its window is observed alive, and a session ended by `/clear` leaves the window running - bring that session back instead. Wait for the result; there is nothing to work around.",
+    "the claim still protects work, so it is not force-released. `details` says what was seen: `orphan`, `expired`, `sessionEnded`, `endedByClear`, and `presence` from your liveness observation. A claim older than two hours is kept while its window is observed alive, and a session ended by `/clear` leaves the window running - bring that session back instead. `presence: unknown` with a window you believe gone means the observation did not cover it (a list cut short, or one taken for another window): take it again for this window and inspect, whose steps release the claim when that is the action. Otherwise wait for the result; there is nothing to work around.",
   "pod-busy":
     "the pod already carries an active Demand, or an interrupted Demand publication still reserves it. One Demand per pod: complete, cancel or recover that one, or claim into another pod.",
   "hook-evidence-missing":

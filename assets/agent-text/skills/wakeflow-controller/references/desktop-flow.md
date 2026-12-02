@@ -62,11 +62,10 @@ settings rules maintenance writes are unchanged, and a product repository's `.cl
 ## Step 8 - delivering on this transport
 
 1. Read the prompt from the permit's `promptRef` file and send it, once, with
-   the desktop `send_message` tool to the target window's desktop id - the
-   `desktop.sessionId` its `launch` printed (`local_` and its session id).
-   Inspect never shows it (Wakeflow projects a locator only as present or
-   absent); when that output is no longer in your context, find the session
-   by its title with the desktop `list_sessions` tool. A send to the wrong
+   the desktop `send_message` tool to the target window's desktop id: the
+   permit's `hostAction.desktopSessionId`, the same `local_` id that window's
+   inspect returns as `locator.sessionId`. Never look a session up by its
+   title. A send to the wrong
    session cannot land: landing is the bound session's record. Pass the text
    exactly as the file holds it: Wakeflow wrote it when it issued the permit,
    and the landing record's digest has to equal the permit's `promptDigest`.
@@ -111,9 +110,50 @@ settings rules maintenance writes are unchanged, and a product repository's `.cl
    under the window's `session`. If the window then stops at a permission
    prompt, the host says so (`attention: needed`) and item 4 applies.
 
-The tmux helper's `deliver`, `nudge` and `panes` do not exist here; the
-`desktop-sessions` observation from `list_sessions` is the liveness lookup
-when a delivery stays silent.
+The tmux helper's `deliver` and `panes` do not exist here. When a delivery
+stays silent, or a send was refused, inspect that window with its
+observation (below) and do the steps the judgment returns.
+
+## Observing one window
+
+Call the desktop `get_session` tool with the window's desktop id (its
+inspect `locator.sessionId`) and pass what it says as inspect's `liveness`:
+
+- the session exists: `{ kind: "desktop-sessions", source: "session-list",
+  windowId: <the window>, sessions: [<one row>] }`, the row as
+  `references/desktop-transport.md` spells it, with its `archived` flag;
+- the tool says there is no such session: the same object with
+  `sessions: []`.
+
+Only such an observation - a session list taken for that window - says a
+session is gone: archived (it can be restored) or not there at all (it
+cannot). A default `list_sessions` returns twenty rows and leaves archived
+sessions out, and the helper's `sessions` sees only running processes; a
+session missing from either may still be in the sidebar, so neither proves
+anything but presence. The judgment's steps on this transport:
+
+- `unarchive_session` restores an archived session; its binding stays, and a
+  delivery it refused is re-armed and sent again.
+- `launch`, then `replace`, then `set_session_permission_mode` and
+  `set_session_title`, replaces a session that no longer exists.
+- `rebind --window <windowId>` (the inspect result piped in), then `replace`,
+  adopts the session a `/clear` started: the desktop id stays, the helper
+  prints the creation observation of the new session. It refuses
+  `session-not-cleared` when no record links a cleared session to the window.
+- `nudge --window <windowId>`, then `send_message`: the helper sends nothing.
+  It writes the record that marks the continue phrase as yours and prints
+  `send` - the `text` and the `desktopSessionId` to pass to `send_message`,
+  unchanged - with `status: "ready"`; `busy` means the process view shows the
+  session working: send nothing. Without that record the phrase would count
+  as a prompt someone else typed into the target's session.
+
+A cleared window that holds work is judged `ask-user`
+(`cleared-holding-work`): no way back to the bound conversation is known on
+this transport. Tell the user which window it is and that its delivery
+belongs to the conversation the clear left behind. There is no step of yours
+here: do not adopt the new session, release the claim or send the delivery
+again on your own. Cancelling the Demand releases the claim; anything short
+of that is the user's to decide with you.
 
 ## The callback
 
@@ -143,37 +183,32 @@ callback's `user-prompt-submit` record in the Controller session.
   into another process - and `wakeflow_register_window_binding` refuses it.
 - **Close** is `archive_session`, only when the user authorizes retiring
   that window. Under the `auto` permission mode the host may still refuse that call (and `unarchive_session`) after the user agreed in the conversation: do not retry or look for another way - ask the user to archive (and, for a restart, restore) that session in the sidebar themselves, then go on from the observation. Archiving stops the process and removes the session from the
-  sidebar; `list_sessions` then reports it archived, which Wakeflow
-  classifies as absent. Never archive a pod's window while the pod is open:
+  sidebar; `get_session` then reports it archived, which Wakeflow
+  classifies as absent and restorable. Never archive a pod's window while the pod is open:
   the app can take a clean checkout off its pod branch when it archives the
   session working there, and only that session's next turn puts it back
   (a new `launch` there puts it back too, or refuses when commits were made
   off the branch). Never run `claude rm` on any Wakeflow session - it
   deletes checkouts the app believes it owns.
-- **Bring back** a session that is absent yourself, without asking - nothing
-  is destroyed either way - and say in one sentence what you did. An archived
-  one (`list_sessions` with `include_archived: true` still lists it) is
-  restored: `unarchive_session` with its desktop id; the binding stays, and a
-  delivery it refused is re-armed and sent again. When the host refuses that
-  call, ask the user to restore it from the archived list. A deleted one (not
-  listed at all) is **replaced**: pipe the
-  window's inspect result into `launch` again,
-  register the printed observation with `operation: "replace"` and the
-  `expectedBindingId` / `expectedBindingDigest` the inspect returned, then set
-  its permission mode and title as in Step 1. A **decommission** records the
-  `desktop-sessions` observation built from `list_sessions` before and after
-  the archive as its `preClose` and `postClose` evidence;
+- **Bring back** a session that is gone yourself, without asking - nothing
+  is destroyed either way - and say in one sentence what you did: inspect
+  the window with its observation ("Observing one window") and do the steps.
+  An archived one is restored with `unarchive_session` and its desktop id;
+  when the host refuses that call, ask the user to restore it from the
+  archived list. One that no longer exists is **replaced** by a fresh launch,
+  with its permission mode and title set as in Step 1. A **decommission**
+  records, as `preClose` and `postClose`, the observation of that window
+  taken before and after the archive: before, its live row; after, the row
+  with `archived: true`, or no row when the session was deleted. A list not
+  taken for the window leaves the close at the manual host gate.
   `closeResult.status` is `closed` when the archive tool reported success,
   `failed` when it refused, and `unknown` when you cannot tell.
-- **A cleared session** (`/clear` typed in it) is not recognised on this
-  transport yet: the sidebar session keeps its desktop id while the
-  conversation inside it gets a new session id the binding does not name, and
-  status names
-  no `window-session-cleared` here and the helper has no `rebind`. Such a
-  window lands no delivery. When the user says they cleared one, or its
-  deliveries stay silent after they did, replace it as an absent session with
-  their authorization: archive it, `launch` it again and register the printed
-  observation with `replace`.
+- **A cleared session** (`/clear` typed in it) keeps its desktop id while the
+  conversation inside it gets a new session id the binding does not name;
+  such a window lands no delivery, and `wakeflow_status` names
+  `window-session-cleared` for it. Inspect it and do the steps: without
+  work, `rebind` and `replace` adopt the new session; holding work, the
+  action is to ask the user ("Observing one window").
 
 ## Pods
 

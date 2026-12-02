@@ -228,7 +228,7 @@ test("W41：更新一节按 status 的逐窗口路线处理过期窗口——从
       [
         "Status `nextActions` routes each stale window, so do not probe them:",
         `\`${STALE_WINDOW_RESUME}\` (its session holds a prompt record: restart it in place)`,
-        `\`${STALE_WINDOW_RELAUNCH}\` (it never conversed: close, launch, \`replace\`, \`mark\`)`,
+        `\`${STALE_WINDOW_RELAUNCH}\` (it never conversed: a fresh window replaces it); that window's inspect gives the steps`,
         "Where the host restarts a session on its next turn they are `windows-refresh-pending:<n>` on a passing gate.",
       ],
       "plugin-update section",
@@ -777,7 +777,8 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       'After each registration set the session\'s permission mode with the desktop `set_session_permission_mode` tool to `"auto"`',
       "the user approves its card once per folder",
       "and its title with the desktop `set_session_title` tool",
-      "liveness is the desktop-sessions observation built from the desktop `list_sessions` tool, the helper's `sessions` is only the process view",
+      "The observation of one window for inspect's `liveness` comes from the desktop `get_session` tool",
+      "the helper's `sessions` (the process view) show that a session is present, never that it is gone",
       "`not-trusted` for a folder without Claude Code's trust record",
       "the refusal's `trustRoot` is the folder that needs it: collect the distinct ones, ask the user once, and with their agreement run `trust --window <windowId> --user-agreed` once per `trustRoot` and `launch` the refused windows again",
       "closed with the desktop `archive_session` tool only on the user's authorization - never with `claude rm`",
@@ -993,7 +994,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
   for (const heading of [
     "## What the transport is",
     "## One-time prerequisites (the user's)",
-    "## The helper and its five subcommands",
+    "## The helper and its seven subcommands",
     "## Refusals and what to tell the user",
     "## Step 1 on this transport",
     "## Step 8 - delivering on this transport",
@@ -1016,7 +1017,8 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       // X15（1.4 第 3 段）：回调的去处在回调许可里，投递 prompt 随 Demand 归档、不带会话 id。
       "That id is the callback permit's `hostAction.desktopSessionId`",
       "The delivery prompt carries no desktop id - it is archived with the Demand",
-      "Liveness is the `desktop-sessions` observation you build from the desktop `list_sessions` tool",
+      "Liveness is a `desktop-sessions` observation you build from the desktop app's session tools",
+      "take it with `get_session` and that window's desktop id",
       "A session whose process ended after its turn is still in the sidebar and still present",
       "The helper's `sessions` is only the process view",
       'Right after each registration call the desktop `set_session_permission_mode` tool with the window\'s `desktop.sessionId` and `"auto"`',
@@ -1029,11 +1031,13 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       // 使用者 2026-12-01 的裁决：会话已经不在了，把它带回来不必再问（没有毁掉任何东西）；归档一个还在的会话照旧先问。
       // desktop 现场一轮（同日）：归档的会话能原样恢复、绑定不动，删除的才重开并换绑——两种写在一句里时，Controller
       // 面对一个能恢复的会话停下来让使用者二选一。
-      "**Bring back** a session that is absent yourself, without asking - nothing is destroyed either way - and say in one sentence what you did",
-      "An archived one (`list_sessions` with `include_archived: true` still lists it) is restored: `unarchive_session` with its desktop id; the binding stays",
-      "A deleted one (not listed at all) is **replaced**",
+      // 1.4.10 批 5：怎么带回来由 inspect 的步骤给出，文字只说两种情形各是什么。
+      "**Bring back** a session that is gone yourself, without asking - nothing is destroyed either way - and say in one sentence what you did",
+      "An archived one is restored with `unarchive_session` and its desktop id",
+      "`unarchive_session` restores an archived session; its binding stays",
+      "One that no longer exists is **replaced** by a fresh launch",
       // 同一轮的观察（X37）：清空之后侧栏里的会话保留它的桌面标识，里面的会话标识换了。
-      "the sidebar session keeps its desktop id while the conversation inside it gets a new session id the binding does not name",
+      "keeps its desktop id while the conversation inside it gets a new session id the binding does not name",
       "Opening a folder in the desktop app does not always write the record, so the root can lack it too",
       "collect the refusals, ask the user once about each distinct `trustRoot`, and with their agreement record the trust with `trust` (below)",
       "never open one with `claude --desktop` yourself and never pass `--user-agreed` without their word",
@@ -1046,7 +1050,9 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "`wakeflow_verify` reports them as `windows-refresh-pending:<n>` on a passing gate",
       "Restart none of them and send none a message to clear the state",
       "A `reconfigure` can switch the transport when no Demand is active and no worktree pod is open",
-      "find the session by its title with the desktop `list_sessions` tool",
+      // 1.4.10 批 4、5：桌面会话的标识由 inspect 给出（`locator.sessionId`），不再按标题去清单里找。
+      "the same `local_` id that window's inspect returns as `locator.sessionId`",
+      "Never look a session up by its title.",
       '`attempt: { status: "sent", sendReturn: <the return, unchanged> }`',
       "Right after the send returns, before any other step, run `landing --window",
       "the outcome carries no `readback`",
@@ -1062,6 +1068,8 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
     "### `launch --window <windowId> [--wait <seconds>] [--wait-session-start <seconds>] [--force]`",
     "### `sessions`",
     "### `landing --window <windowId> --prompt-ref <promptRef> [--wait-landing <seconds>]`",
+    "### `rebind --window <windowId>`",
+    "### `nudge --window <windowId> [--text <phrase>]`",
   ]) {
     ok(desktop.includes(`\n${usage}\n`), `desktop reference lacks the usage heading ${usage}`);
   }
@@ -1121,7 +1129,11 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       // X15（1.4 第 3 段）：三段文字不带会话 id，回调的去处由导入结果返回的许可给出。
       "the target takes the callback's destination from the callback permit its import returns, not from the prompt",
       "the helper's landing lookup and `panes` or `sessions`",
-      "under desktop sessions there is no nudge",
+      // 1.4.10 批 5：该不该让它继续由 inspect 判断，两种传输同一条规则；一次性的唤醒只设在自己的会话里。
+      "The judgment answers `continue` (condition `stalled`) only when the landing was observed, no result was imported, nobody else has prompted that session since, and it has sat idle for ten minutes",
+      "never push text at such a window",
+      "arm it before you end a turn that waits on a delivery",
+      "Arm it only in your own session, never in a target's",
     ],
     DELIVERY_REFERENCES.join(" + "),
   );

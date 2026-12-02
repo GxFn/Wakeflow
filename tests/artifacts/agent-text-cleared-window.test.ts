@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { WINDOW_CONDITIONS } from "../../src/application/observation/window-judgment.js";
 import { WINDOW_SESSION_CLEARED } from "../../src/capabilities/observation/decide.js";
+import {
+  WAKEFLOW_WINDOW_ACTIONS,
+  WAKEFLOW_WINDOW_ASK_REASONS,
+} from "../../src/contracts/vocabulary/wakeflow-window-judgment.js";
 import {
   CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS,
   renderClaudeCodeAgentText,
@@ -16,9 +21,10 @@ import {
 } from "../../src/hosts/codex/codex-agent-text-profile.js";
 
 /**
- * 级别 5（制品与发布）：被清空的窗口重新接上的文字（open-items Y22）。status 的路线码、tmux 助手的子命令与拒绝码、
- * Controller 参考里的三步与它自己的窗口、桌面的缺口，各在出厂文本里说一次，并且与代码同一个词：路线码从观察切片的
- * 常量取，拒绝码要在助手的字节里真有。纯文件读取加渲染，不跑构建。
+ * 级别 5（制品与发布）：窗口判断与被清空的窗口重新接上的文字（open-items Y22、X37；1.4.10 批 5）。inspect 的判断
+ * 给出状况、唯一的动作与步骤，文字不再逐种情形教哪个子命令：状况与动作的闭合集、status 的路线码、助手的子命令与
+ * 拒绝码，各在出厂文本里说一次，并且与代码同一个词——从词汇与观察切片的常量取，拒绝码要在助手的字节里真有。
+ * 纯文件读取加渲染，不跑构建。
  */
 
 const AGENT_TEXT_ROOT = path.join(process.cwd(), "assets", "agent-text");
@@ -34,38 +40,63 @@ function source(relative: string): string {
   return readFileSync(path.join(AGENT_TEXT_ROOT, relative), "utf8");
 }
 
-test("共享的窗口参考按两个宿主说同一件事：路线码、它替代的过期条目、三步、Controller 自己的窗口、认领下不带工具、换绑之后仍判过期", () => {
+test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给出状况、唯一的动作与步骤；闭合的状况与动作逐个点名，与代码同一份词汇", () => {
   for (const rendered of [
     flat(renderClaudeCodeAgentText(source(WINDOWS), "en")),
     flat(renderCodexAgentText(source(WINDOWS), "en")),
   ]) {
+    for (const condition of WINDOW_CONDITIONS) {
+      ok(rendered.includes(`\`${condition}\``), `windows reference lacks condition ${condition}`);
+    }
+    for (const action of WAKEFLOW_WINDOW_ACTIONS) {
+      ok(rendered.includes(`\`${action}\``), `windows reference lacks action ${action}`);
+    }
     for (const phrase of [
-      `\`wakeflow_status\` names \`${WINDOW_SESSION_CLEARED}\` for the window in \`nextActions\``,
-      "in place of that window's own stale-window entry",
-      "Bind it again in three calls",
-      "It may be this window: a fresh session here after a clear meets its own window under that route first",
-      "the route carries no tool, because `replace` refuses `claim-held`",
-      // 认领之下 Controller 自己把被清空留下的会话换回来，不把使用者支去手动恢复（1.4.7 的 tmux 现场一轮）。
-      "Bring that session back in the same window yourself (the launch step names how; it also sets the work going again)",
-      "Do not send the user to resume it by hand.",
-      "still reads `stale`, and its stale-window route returns",
-      "Use replace only when the session itself is gone, or was cleared in place (below).",
+      "Do not work out from memory which helper command fits a window's state.",
+      "`judgment.action` is the one thing to do, and `judgment.steps` are the calls that do it on this host, in order",
+      // status 点名的路线码与观察切片同一个常量。
+      `\`${WINDOW_SESSION_CLEARED}\``,
+      "Give inspect a fresh observation of that window as `liveness`",
+      "is judged `unobservable`, never guessed around",
+      // 步骤的五种，各说怎么做。
+      "pipe this inspect result into it when `input` is `inspect-result`",
+      "the helper's printed observation (`helper-output`) or the liveness you gave this inspect (`inspect-liveness`)",
+      "`ask-user`: nothing to run - tell the user which window and the `reason`",
+      // 被清空：没有活认下接替的会话；有活回到原来的对话（宿主做不到时请使用者）；Controller 自己的窗口；之后仍判过期。
+      "`adopt-session`; holding work, `return-to-session` where the host can go back to the bound conversation, `ask-user` where it cannot",
+      "Going back to a bound conversation undoes the user's `/clear` in that window - tell them",
+      "It may be this window: a fresh session here after a clear meets its own window as `cleared` first",
+      "After an adoption a window whose process started under an older plugin still reads `stale`.",
+      // 保留对话的动作归 Controller，不问；只有 ask-user 问使用者（协同调研的停止线）。
+      "What keeps a conversation is yours to do without asking; say in one sentence what you did.",
+      "The user is asked only where the action is `ask-user`.",
+      // 释放认领的观察要覆盖这个窗口（1.4.10 批 3、4：被截过的清单、为别的窗口取的清单证明不了）。
+      "one cut short, or taken for another window, proves nothing (`presence: unknown`)",
     ]) {
       ok(rendered.includes(phrase), `windows reference lacks: ${phrase}`);
     }
   }
 });
 
-test("Claude 的启动取值教 rebind 与它的拒绝码，助手里真有这些拒绝；Codex 的取值不提它", () => {
+test("Claude 的启动取值教为一个窗口取观察、rebind 与它的拒绝码、换回被清空会话与让它继续，助手里真有这些；Codex 的取值不提它", () => {
   const launch = flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.windowLaunch.en);
-  ok(launch.includes("pipe that window's inspect result into `rebind --window <windowId>`"));
-  ok(launch.includes('register it with `operation: "replace"`'));
-  ok(launch.includes("for your own window too, from this pane; nothing restarts"));
-  // 持有认领的被清空窗口：启动取值给出换回旧会话的那条命令，助手真的认这个开关。
-  ok(launch.includes("`resume --window <windowId> --in-place --undo-clear`"));
-  // 续行的那一句随重启一起给：nudge 只管停在 API 报错上的窗口（现场两次 not-needed）。
-  ok(launch.includes("with the continue phrase as its next prompt"));
-  ok(launch.includes("no `nudge`, which only acts on a window stopped at an API error"));
+  for (const phrase of [
+    "`panes --window <windowId>` prints the observation of that one window for inspect's `liveness`",
+    "such a list proves nothing about a window it does not show",
+    "it passes neither model nor permission mode, the host keeps what the session had",
+    "prints its creation observation for `replace`; nothing restarts, and it works for your own window from this pane",
+    // 持有认领的被清空窗口：换回旧会话的那条命令，助手真的认这个开关；续行的那一句随重启一起给。
+    "`resume --window <windowId> --in-place --undo-clear`",
+    "with the continue phrase as its next prompt",
+    // 让它继续：该不该推由 inspect 判断，助手只守屏幕（设计 4.3；此前只认 API 报错）。
+    "`nudge --window <windowId>` sends the continue phrase into an idle, empty input box (`nudged`)",
+    "inspect decides when a window is to continue, the helper only guards the screen",
+    // 桌面：一个窗口的观察按会话标识查，不按标题；两种清单只说明在场。
+    "comes from the desktop `get_session` tool, called with the desktop id in that window's inspect `locator.sessionId`",
+    "show that a session is present, never that it is gone",
+  ]) {
+    ok(launch.includes(phrase), `windowLaunch lacks: ${phrase}`);
+  }
   ok(CLAUDE_CODE_TMUX_ASSET_CONTENT.includes('argument === "--undo-clear"'));
   const resume = flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.windowResume.en);
   ok(resume.includes("`session-cleared` means that window's conversation was cleared"));
@@ -81,20 +112,46 @@ test("Claude 的启动取值教 rebind 与它的拒绝码，助手里真有这�
       `tmux.mjs must refuse with ${code}`,
     );
   }
-  ok(CLAUDE_CODE_TMUX_ASSET_CONTENT.includes('case "rebind":'));
-  // 1.4.10 批 4：桌面助手也有 rebind（X37，清空之后的同一条规则）；教它的文本是批 5 的事。
-  ok(CLAUDE_CODE_DESKTOP_ASSET_CONTENT.includes('case "rebind":'));
+  for (const verb of ["rebind", "nudge"]) {
+    ok(CLAUDE_CODE_TMUX_ASSET_CONTENT.includes(`case "${verb}":`));
+    ok(CLAUDE_CODE_DESKTOP_ASSET_CONTENT.includes(`case "${verb}":`));
+  }
   for (const value of Object.values(CODEX_AGENT_TEXT_PLACEHOLDERS)) {
     equal(value.en.includes("`rebind"), false, "a Codex value must not teach the tmux helper");
   }
 });
 
-// 1.4.10 批 4 之后这里钉的是旧话：桌面助手已有 rebind、status 也给 window-session-cleared。文本由批 5 改写，那时
-// 这条测试一并换成新的说法。
-test("桌面参考把清空登记为还没观察过的缺口：status 不给路线、助手没有 rebind，用户说清空过的窗口按缺席的会话替换", () => {
+test("桌面参考（X37，1.4.10）：一个窗口的观察按会话标识查并写明来源与窗口；清空认得出，没活认下接替的会话，有活请使用者并登记为缺口；rebind 与 nudge 各有一节", () => {
   const flow = flat(renderClaudeCodeAgentText(source(DESKTOP_FLOW), "en"));
-  ok(flow.includes("status names no `window-session-cleared` here and the helper has no `rebind`"));
-  ok(flow.includes("replace it as an absent session with their authorization"));
+  for (const phrase of [
+    "Call the desktop `get_session` tool with the window's desktop id (its inspect `locator.sessionId`)",
+    'source: "session-list"',
+    "neither proves anything but presence",
+    `\`wakeflow_status\` names \`${WINDOW_SESSION_CLEARED}\` for it`,
+    "without work, `rebind` and `replace` adopt the new session",
+    "(`cleared-holding-work`): no way back to the bound conversation is known on this transport",
+    "do not adopt the new session, release the claim or send the delivery again on your own",
+    // 让它继续：助手不发，只留记录并给出要发的那一句；没有记录它会被算成别人插的话。
+    "`nudge --window <windowId>`, then `send_message`: the helper sends nothing",
+    "Never look a session up by its title.",
+  ]) {
+    ok(flow.includes(phrase), `desktop flow lacks: ${phrase}`);
+  }
+  ok(WAKEFLOW_WINDOW_ASK_REASONS.some((reason) => reason === "cleared-holding-work"));
   const transport = flat(source(DESKTOP_TRANSPORT));
-  ok(transport.includes("One is a gap still open: no `rebind`"));
+  for (const phrase of [
+    "### `rebind --window <windowId>`",
+    "### `nudge --window <windowId> [--text <phrase>]`",
+    "only that says a session is gone",
+    "One is a gap still open: a cleared session that holds work has no known way back",
+  ]) {
+    ok(transport.includes(phrase), `desktop transport lacks: ${phrase}`);
+  }
+  for (const reason of ["binding-missing", "locator-missing", "session-not-cleared"]) {
+    ok(transport.includes(`\`${reason}\``), `desktop transport must name ${reason}`);
+    ok(
+      CLAUDE_CODE_DESKTOP_ASSET_CONTENT.includes(`"${reason}"`),
+      `desktop.mjs must refuse with ${reason}`,
+    );
+  }
 });

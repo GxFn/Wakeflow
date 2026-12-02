@@ -114,30 +114,32 @@ const WINDOW_LAUNCH =
   "the user deletes or confirms them before you launch, never you. Under the tmux transport " +
   "the helper opens the window in the tmux session the intent names and generates the " +
   "session id itself. After each registration run `mark --window <windowId>` so the tmux " +
-  "window carries the five Wakeflow options; `panes` prints the tmux-panes observation and " +
-  "`close --window <windowId>` the closure evidence a decommission needs. When a registered " +
-  "window's pane is gone but its session should continue (tmux restarted, pane closed by " +
-  "mistake), pipe the inspect result into `resume --window <windowId>`: it starts " +
-  "`claude --resume` with the bound session in a new pane and prints the observation for the " +
-  "binding tool's `relocate`, which keeps the binding and records the new pane; then `mark` " +
-  "again. When status names `window-session-cleared` for a window (its conversation was " +
-  "cleared with `/clear` and the same claude process runs a new session), pipe that window's " +
-  "inspect result into `rebind --window <windowId>`: it finds the window's live marked pane, " +
-  "takes from the hook records the session that pane's claude process started with the clear, " +
-  'and prints its creation observation; register it with `operation: "replace"` and the ' +
-  "inspect's `expectedBindingId` / `expectedBindingDigest`, then `mark` the window - for your " +
-  "own window too, from this pane; nothing restarts. `rebind` refuses `session-not-cleared` " +
+  "window carries the five Wakeflow options; `close --window <windowId>` prints the closure " +
+  "evidence a decommission needs. `panes --window <windowId>` prints the observation of that " +
+  "one window for inspect's `liveness`: its pane is always listed, with the claude process in " +
+  "it and what its screen shows (`idle`, `working`, `dialog`, `menu`, `input-not-empty`), and " +
+  "the observation names the window. A plain `panes` lists at most 16 panes and says " +
+  "`truncated` when it left some out; such a list proves nothing about a window it does not " +
+  "show. Inspect's `judgment.steps` name the helper calls for a window that is gone, cleared, " +
+  "stale or stopped (`references/windows-and-pods.md`); what those calls do and may answer: " +
+  "`resume --window <windowId>` starts `claude --resume` on the bound session in a new pane " +
+  "and prints the observation for `relocate` - it passes neither model nor permission mode, " +
+  "the host keeps what the session had - and `mark` follows the relocate. `rebind` finds the " +
+  "window's live marked pane, takes from the hook records the session that pane's claude " +
+  "process started with a `/clear` and prints its creation observation for `replace`; nothing " +
+  "restarts, and it works for your own window from this pane. It refuses `session-not-cleared` " +
   "when no record links a cleared session to that pane and `clear-process-mismatch` when the " +
-  "window was restarted since; `resume` refuses `session-cleared` for such a window, because " +
+  "window was restarted since; `resume` refuses `session-cleared` for a cleared window, because " +
   "resuming the old session would undo the clear, and `launch` refuses `adopt-session-cleared` " +
   "for an unregistered window whose claude moved to another session (have the user exit claude " +
-  "there with `/exit`, then launch again). One case does undo the clear: the cleared window " +
-  "holds a work claim, so its route carries no tool. Pipe its inspect result into " +
-  "`resume --window <windowId> --in-place --undo-clear`: the pane restarts on the bound " +
-  "session, where the delivery in flight lives, with the continue phrase as its next prompt " +
-  "(`--text <phrase>` for the workspace's own), so the work goes on by itself - no `nudge`, " +
-  "which only acts on a window stopped at an API error. Binding, coordinates and marks stay; " +
-  "nothing to register. Tell the user you brought the earlier conversation back in that window. " +
+  "there with `/exit`, then launch again). `resume --window <windowId> --in-place --undo-clear` " +
+  "is the one call that does undo a clear, for a cleared window that holds work: the pane " +
+  "restarts on the bound session, where the delivery in flight lives, with the continue phrase " +
+  "as its next prompt (`--text <phrase>` for the workspace's own); binding, coordinates and " +
+  "marks stay, nothing to register. `nudge --window <windowId>` sends the continue phrase into " +
+  "an idle, empty input box (`nudged`) and sends nothing otherwise (`busy` with what it saw; " +
+  "`pane-missing` before a relocate is recorded); inspect decides when a window is to continue, " +
+  "the helper only guards the screen. " +
   "`launch` and `resume` refuse while the located pane is still alive (`locator-live`; " +
   "a live window on an older plugin is restarted with `resume --in-place`, as the " +
   "plugin-update steps say), and report `resume-exited` / `launch-exited` when `claude` quit " +
@@ -160,9 +162,15 @@ const WINDOW_LAUNCH =
   "runs `claude` there and accepts the trust dialog). After each registration set the session's permission mode " +
   'with the desktop `set_session_permission_mode` tool to `"auto"` (the app reapplies the ' +
   "folder's remembered mode when it takes the session over; the user approves its card once " +
-  "per folder) and its title with the desktop `set_session_title` tool; liveness is the " +
-  "desktop-sessions observation built from the desktop `list_sessions` tool, the helper's " +
-  "`sessions` is only the process view; a " +
+  "per folder) and its title with the desktop `set_session_title` tool. The observation of one " +
+  "window for inspect's `liveness` comes from the desktop `get_session` tool, called with the " +
+  "desktop id in that window's inspect `locator.sessionId`: a `desktop-sessions` observation " +
+  'with `source: "session-list"`, that `windowId`, and the one row - or no row when the tool ' +
+  "says there is no such session. A default `list_sessions` (twenty rows, archived ones left " +
+  "out) and the helper's `sessions` (the process view) show that a session is present, never " +
+  "that it is gone. The helper's `rebind` prints the creation observation of the session a " +
+  "`/clear` started in that window, and its `nudge` records a continue phrase and prints the " +
+  "`send` to make with `send_message` (`references/desktop-flow.md`). A " +
   "session is resumed by sending it a message, so relocate does not apply, and it is closed " +
   "with the desktop `archive_session` tool only on the user's authorization - never with " +
   "`claude rm`. The steps for that transport are in `references/desktop-flow.md`; the refusal codes and what to tell the user are in " +
@@ -209,7 +217,7 @@ const WINDOW_RESUME =
   "the restart starts a fresh server, so nobody runs `/mcp` there; when it was in the middle of a delivered task add `--undo-clear`, " +
   "which restarts the bound session with a continue phrase whether or not it was cleared. " +
   "`resume-exited` means the process exited before startup evidence; read the refusal's `hint` and that pane before retrying. " +
-  "`session-cleared` means that window's conversation was cleared with `/clear`: bind it again with `rebind`, `replace` and `mark` as the launch step says; " +
+  "`session-cleared` means that window's conversation was cleared with `/clear`: inspect it and do the steps it returns (`rebind`, `replace`, `mark`); " +
   "status then routes it as stale again if its process still runs the older plugin. " +
   "`panes-unavailable`, `pane-missing` or `pane-dead` means that window is not running at all - tmux was restarted or the pane was closed - " +
   "so there is nothing to restart in place: bring it back yourself with `resume --window <windowId>` without `--in-place`, " +
@@ -231,13 +239,12 @@ const WINDOW_RESUME =
   "Peer windows reported `stale` are `windows-refresh-pending` on a passing gate there: the " +
   "app ends an idle session's process and its next message starts it on the current artifact, " +
   "so restart none and send none a message for it; a session is " +
-  "resumed by sending it a message, so nothing is relocated. A session that is gone (`absent` " +
-  "in the desktop-sessions observation: archived or deleted) is brought back by you, without " +
-  "asking, and the user is told in one sentence: an archived one is restored with " +
-  "`unarchive_session` and keeps its binding; a deleted one is replaced - " +
-  "pipe its inspect result into `launch` again, register the printed " +
-  "observation with `replace` and set its permission mode and title; relocate does not apply " +
-  "on this transport. After an update read a reference again before you act on it: what this " +
+  "resumed by sending it a message, so nothing is relocated. A session that is gone (archived " +
+  "or deleted) is brought back by you, without asking, and the user is told in one sentence: " +
+  "inspect that window with its observation and do the steps - an archived one is restored " +
+  "with `unarchive_session` and keeps its binding; a deleted one is replaced by a fresh " +
+  "`launch`, a `replace` of the binding, and its permission mode and title; relocate does not " +
+  "apply on this transport. After an update read a reference again before you act on it: what this " +
   "conversation read earlier is the older text.";
 
 /** 重发守卫（§13.127）：tmux 助手发送前查接收窗口的落地记录；桌面的发送是 Controller 自己的工具调用，第二次发送前先用助手的 `landing` 查。 */

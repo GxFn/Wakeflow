@@ -1,0 +1,314 @@
+import { deepEqual, equal } from "node:assert/strict";
+import { test } from "node:test";
+
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { parseSha256Digest, type Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
+import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
+import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CLAUDE_CODE_TEST_HOST_RUNTIME, withCurrentHost } from "../../support/host-runtimes.js";
+import {
+  addFeatureCheckout,
+  createJudgmentWorkspace,
+  JUDGMENT_CLOCK,
+  type JudgmentWorkspace,
+  judgmentWindow,
+  registerJudgmentWindow,
+  removeFeatureCheckout,
+  writeJudgmentRecord,
+} from "./window-judgment-workspace.fixture.js";
+
+useDisposableDurability();
+
+/**
+ * 级别 2（能力）：status 的窗口经同一份事实与同一个判断挑出（1.4.10 批 1），路线的名字、次序与结果形状不变，
+ * 有意的不同只有三处：
+ *
+ * (a) 启动取值漂移不再让窗口留在摘要档里（`launchIntent` 字段照报）；
+ * (b) 开着的 worktree pod 里，当前绑定那一代回执说检出没了的产品窗口，在助手开窗口的传输上得到 `window-launch`
+ *     （subject 是窗口，open-items Y26）；
+ * (c) tmux 上绑定会话以清空以外的方式结束、此后没有再开始的窗口，即使版本是当前的，也走已有的逐窗口过期路线：
+ *     对话过的 `stale-window-resume`（窗格不在时它的步骤就是在新窗格里恢复），没对话过的
+ *     `stale-window-relaunch`；版本不旧时不出汇总项 `window-artifact-stale`（故障表 R1）。桌面会话的结束不说明
+ *     窗口不在（空闲的进程会自己退出），不出路线。
+ */
+
+const INSTALLED = parseSha256Digest(`sha256:${"d".repeat(64)}`);
+const OLDER = parseSha256Digest(`sha256:${"c".repeat(64)}`);
+const PROCESS = 5150;
+
+/** 与组合根一致的 Claude 进程：带启动取值渲染器与制品身份（1.4.10、磁盘上的摘要是 INSTALLED）。 */
+const CLAUDE: Readonly<WakeflowHostRuntime> = Object.freeze({
+  ...withCurrentHost(CLAUDE_CODE_TEST_HOST_RUNTIME, {
+    renderLaunchValues: renderClaudeCodeWindowLaunchValues,
+  }),
+  artifact: Object.freeze({
+    version: "1.4.10",
+    manifestDigest: INSTALLED,
+    readCurrentManifestDigest: (): Sha256Digest => INSTALLED,
+    assertUnchanged: () => {},
+  }),
+});
+
+let pane = 0;
+
+function tmuxCoordinates() {
+  pane += 1;
+  return { socketName: null, sessionName: "wakeflow", windowId: `@${pane}`, paneId: `%${pane}` };
+}
+
+interface BindOptions {
+  readonly cwd?: string;
+  readonly conversed?: boolean;
+  readonly stale?: boolean;
+  readonly observation?: Readonly<Record<string, unknown>>;
+}
+
+/** 在一个窗口的根里开始会话（当前或旧的制品）、登记它，按需对话一次。 */
+async function bind(
+  workspace: JudgmentWorkspace,
+  runtime: Readonly<WakeflowHostRuntime>,
+  windowId: string,
+  sessionId: string,
+  options: Readonly<BindOptions> = {},
+) {
+  const window = workspace.windows.find((entry) => entry.windowId === windowId);
+  const cwd = options.cwd ?? window?.root ?? workspace.root;
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "session-start",
+    sessionId,
+    cwd,
+    at: "2026-12-01T09:00:00.000Z",
+    startSource: "startup",
+    hostProcessId: PROCESS,
+    artifactManifestDigest: options.stale === true ? OLDER : INSTALLED,
+    artifactVersion: options.stale === true ? "1.4.9" : "1.4.10",
+  });
+  const binding = await registerJudgmentWindow(
+    workspace,
+    runtime,
+    windowId,
+    { kind: "claude-session", value: sessionId },
+    options.observation ?? { tmux: tmuxCoordinates() },
+  );
+  if (options.conversed !== false) {
+    await writeJudgmentRecord(workspace, {
+      hostId: "claude-code",
+      event: "user-prompt-submit",
+      sessionId,
+      cwd,
+      at: "2026-12-01T09:05:00.000Z",
+    });
+  }
+  return binding;
+}
+
+async function endSession(
+  workspace: JudgmentWorkspace,
+  sessionId: string,
+  at: string,
+  endReason: string | null = "prompt_input_exit",
+): Promise<void> {
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "session-end",
+    sessionId,
+    cwd: workspace.root,
+    at,
+    endReason,
+    hostProcessId: PROCESS,
+  });
+}
+
+type Row = readonly [string, string | null, string, string | null];
+
+async function statusOf(
+  workspace: JudgmentWorkspace,
+  runtime: Readonly<WakeflowHostRuntime> = CLAUDE,
+  detail: "full" | "summary" = "full",
+) {
+  const status = await STATUS_TOOL.run(runtime, { root: workspace.root, detail }, JUDGMENT_CLOCK);
+  return {
+    status,
+    rows: status.nextActions.map(
+      (action): Row => [action.owner, action.tool, action.reason, action.subject],
+    ),
+    listed: status.windows.map((window): string => window.windowId),
+  };
+}
+
+function windowRows(rows: readonly Row[], windowId: string): readonly Row[] {
+  return rows.filter((row) => row[3] === windowId);
+}
+
+test("(c) tmux：绑定会话以清空以外的方式结束、此后没有再开始的窗口走逐窗口过期路线，版本当前时不出汇总项，摘要档列出它；清空的结束与恢复之后的结束不出路线", {
+  timeout: 90_000,
+}, async (t) => {
+  const workspace = await createJudgmentWorkspace(t, CLAUDE);
+  const controller = judgmentWindow(workspace, "main", "controller");
+  const design = judgmentWindow(workspace, "main", "design");
+  const testWindow = judgmentWindow(workspace, "main", "test");
+  const product = judgmentWindow(workspace, "main", "product");
+  await bind(workspace, CLAUDE, controller.windowId, "a0a0a0a0-0000-4000-8000-000000000000");
+  await bind(workspace, CLAUDE, design.windowId, "a1a1a1a1-1111-4111-8111-111111111111");
+  await bind(workspace, CLAUDE, testWindow.windowId, "a2a2a2a2-2222-4222-8222-222222222222", {
+    conversed: false,
+  });
+  await bind(workspace, CLAUDE, product.windowId, "a3a3a3a3-3333-4333-8333-333333333333");
+  const before = await statusOf(workspace);
+  for (const window of [controller, design, testWindow, product]) {
+    deepEqual(
+      windowRows(before.rows, window.windowId),
+      [],
+      "a current, running window has no route",
+    );
+  }
+
+  // 窗格被关掉：对话过的设计窗口与从未对话过的测试窗口各写下一条结束。
+  await endSession(workspace, "a1a1a1a1-1111-4111-8111-111111111111", "2026-12-01T09:30:00.000Z");
+  await endSession(workspace, "a2a2a2a2-2222-4222-8222-222222222222", "2026-12-01T09:31:00.000Z");
+  // 产品窗口被清空（没有接续的开始记录）：清空结束的是会话，不是窗口。
+  await endSession(
+    workspace,
+    "a3a3a3a3-3333-4333-8333-333333333333",
+    "2026-12-01T09:32:00.000Z",
+    "clear",
+  );
+  // Controller 的会话结束过、随后又被恢复（同一个会话的开始晚于结束）。
+  await endSession(workspace, "a0a0a0a0-0000-4000-8000-000000000000", "2026-12-01T09:33:00.000Z");
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "session-start",
+    sessionId: "a0a0a0a0-0000-4000-8000-000000000000",
+    cwd: workspace.root,
+    at: "2026-12-01T09:34:00.000Z",
+    startSource: "resume",
+    hostProcessId: PROCESS + 1,
+    artifactManifestDigest: INSTALLED,
+    artifactVersion: "1.4.10",
+  });
+
+  const after = await statusOf(workspace);
+  deepEqual(windowRows(after.rows, design.windowId), [
+    ["controller", null, "stale-window-resume", design.windowId],
+  ]);
+  deepEqual(windowRows(after.rows, testWindow.windowId), [
+    [
+      "controller",
+      "wakeflow_register_window_binding",
+      "stale-window-relaunch",
+      testWindow.windowId,
+    ],
+  ]);
+  deepEqual(windowRows(after.rows, product.windowId), []);
+  deepEqual(windowRows(after.rows, controller.windowId), []);
+  equal(
+    after.rows.some((row) => row[2] === "window-artifact-stale"),
+    false,
+    "no window's artifact is stale",
+  );
+  // 两条路线紧挨着、按 windowId 排在最前（制品与维护都没有事）。
+  deepEqual(
+    after.rows.slice(0, 2).map((row) => row[3]),
+    [design.windowId, testWindow.windowId].sort(),
+  );
+  const summary = await statusOf(workspace, CLAUDE, "summary");
+  equal(summary.listed.includes(design.windowId), true);
+  equal(summary.listed.includes(testWindow.windowId), true);
+  equal(summary.listed.includes(product.windowId), false);
+});
+
+test("(c) 不在了又版本旧了：同一条逐窗口路线，汇总项照旧在前；桌面会话的结束不说明窗口不在，不出路线", {
+  timeout: 90_000,
+}, async (t) => {
+  const workspace = await createJudgmentWorkspace(t, CLAUDE);
+  const design = judgmentWindow(workspace, "main", "design");
+  await bind(workspace, CLAUDE, design.windowId, "b1b1b1b1-1111-4111-8111-111111111111", {
+    stale: true,
+  });
+  await endSession(workspace, "b1b1b1b1-1111-4111-8111-111111111111", "2026-12-01T09:30:00.000Z");
+  const tmux = await statusOf(workspace);
+  deepEqual(tmux.rows.slice(0, 2), [
+    ["controller", null, "window-artifact-stale", null],
+    ["controller", null, "stale-window-resume", design.windowId],
+  ]);
+
+  const desktopWorkspace = await createJudgmentWorkspace(t, CLAUDE, {
+    "claude-code": { windowTransport: "desktop" },
+  });
+  const desktopDesign = judgmentWindow(desktopWorkspace, "main", "design");
+  await bind(
+    desktopWorkspace,
+    CLAUDE,
+    desktopDesign.windowId,
+    "b2b2b2b2-2222-4222-8222-222222222222",
+    {
+      observation: { desktop: { sessionId: "local_b2b2b2b2-2222-4222-8222-222222222222" } },
+    },
+  );
+  await endSession(
+    desktopWorkspace,
+    "b2b2b2b2-2222-4222-8222-222222222222",
+    "2026-12-01T09:30:00.000Z",
+  );
+  deepEqual(windowRows((await statusOf(desktopWorkspace)).rows, desktopDesign.windowId), []);
+});
+
+test("(b) worktree pod 的产品窗口检出被删掉：tmux 上得到 window-launch（登记工具，subject 是窗口），摘要档列出它；它版本旧了也不再走过期路线；检出还在时没有路线", {
+  timeout: 90_000,
+}, async (t) => {
+  const workspace = await createJudgmentWorkspace(t, CLAUDE);
+  const feature = judgmentWindow(workspace, "feature-x", "product");
+  const checkout = addFeatureCheckout(workspace);
+  await bind(workspace, CLAUDE, feature.windowId, "c1c1c1c1-1111-4111-8111-111111111111", {
+    cwd: checkout.checkout,
+    stale: true,
+    observation: {
+      tmux: tmuxCoordinates(),
+      worktree: { porcelain: checkout.porcelain, commonDir: checkout.commonDir },
+    },
+  });
+  const present = await statusOf(workspace);
+  deepEqual(windowRows(present.rows, feature.windowId), [
+    ["controller", null, "stale-window-resume", feature.windowId],
+  ]);
+
+  removeFeatureCheckout(workspace, checkout.checkout);
+  const missing = await statusOf(workspace);
+  deepEqual(windowRows(missing.rows, feature.windowId), [
+    ["controller", "wakeflow_register_window_binding", "window-launch", feature.windowId],
+  ]);
+  // 这是唯一一个过期的窗口，它改走 window-launch 之后汇总项也不再出现。
+  equal(
+    missing.rows.some((row) => row[2] === "window-artifact-stale"),
+    false,
+  );
+  const summary = await statusOf(workspace, CLAUDE, "summary");
+  equal(summary.listed.includes(feature.windowId), true);
+});
+
+test("(a) 启动取值漂移不再让一个其余都安静的窗口留在摘要档里；完整档的 launchIntent 照报 drifted", {
+  timeout: 90_000,
+}, async (t) => {
+  const workspace = await createJudgmentWorkspace(t, CLAUDE);
+  const design = judgmentWindow(workspace, "main", "design");
+  await bind(workspace, CLAUDE, design.windowId, "d1d1d1d1-1111-4111-8111-111111111111");
+  // 现在的启动取值换了模型：绑定记下的取值与之不同，窗口漂移。
+  const reconfigured = withCurrentHost(CLAUDE, {
+    renderLaunchValues: (input) => ({
+      ...renderClaudeCodeWindowLaunchValues(input),
+      model: "other",
+    }),
+  });
+  const full = await statusOf(workspace, reconfigured);
+  const window = full.status.windows.find((entry) => entry.windowId === design.windowId);
+  equal((window?.launchIntent as { status: string } | null)?.status, "drifted");
+  const summary = await statusOf(workspace, reconfigured, "summary");
+  equal(summary.listed.includes(design.windowId), false);
+  equal(
+    Number((summary.status as { windowsQuiet?: number }).windowsQuiet) >= 1,
+    true,
+    "the drifted window is counted as quiet",
+  );
+});

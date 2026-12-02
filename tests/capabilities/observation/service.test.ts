@@ -595,13 +595,13 @@ test("status 的摘要档（open-items K5）：detail summary 只列需要处理
 
   const summary = await read("summary");
   equal(summary.detail, "summary");
+  // 1.4.10：启动取值漂移不再让窗口留在摘要档里（`status-window-judgment.test.ts` 的 (a)）。
   const needsHandling = (window: (typeof full.windows)[number]) =>
     window.identity !== "registered" ||
     window.projection !== "current" ||
     window.claim.status === "held" ||
     window.attention?.status === "needed" ||
-    window.runtime.status === "stale" ||
-    window.launchIntent?.status === "drifted";
+    window.runtime.status === "stale";
   deepEqual(summary.windows, full.windows.filter(needsHandling));
   equal(summary.windowsQuiet, full.windows.length - summary.windows.length);
   // 夹具里两类窗口都有：安静的被数进去，要处理的照原样列出。

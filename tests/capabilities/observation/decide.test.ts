@@ -6,7 +6,6 @@ import {
   type DemandRecoveryAction,
   deriveNextActions,
   deriveServerRuntime,
-  deriveWindowRuntime,
   deriveWorkspaceGates,
   hostAssetsNeedRepair,
   IDLE_REQUIREMENT_AUTHORING,
@@ -22,6 +21,7 @@ import {
   WORK_CLAIM_RECOVERY,
   type WorkspaceGateFacts,
 } from "../../../src/capabilities/observation/decide.js";
+import { deriveWindowRuntime } from "../../../src/application/observation/window-runtime.js";
 import { WAKEFLOW_CONFIG_FILE_REF } from "../../../src/configuration/wakeflow-config-authority-snapshot.js";
 import { WAKEFLOW_VERIFY_RESULT_SCHEMA } from "../../../src/contracts/generated/entrypoints/wakeflow-verify-result.generated.js";
 import { computeCanonicalJsonSha256Digest } from "../../../src/foundation/crypto/canonical-json-sha256.js";

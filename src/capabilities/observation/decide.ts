@@ -34,76 +34,6 @@ export interface NextAction {
   readonly subject: string | null;
 }
 
-export interface WindowRuntimeView {
-  readonly status: "unregistered" | "unverified" | "stale";
-  readonly reason:
-    | "host-runtime-association-unavailable"
-    | "binding-unavailable"
-    | "session-started-under-older-artifact"
-    | null;
-}
-
-export interface WindowRuntimeInput {
-  readonly bound: boolean;
-  readonly bindingsObserved: boolean;
-  /** 宿主画像声明的过期判定方式（`surfaces.runtimeStaleness`）。 */
-  readonly staleness: "session-start-observer-digest" | "unverified";
-  /** 本进程制品的 `version`：绑定会话的启动版本低于它即 stale，可跨宿主比；null 时不比版本。 */
-  readonly serverVersion: string | null;
-  /**
-   * 绑定宿主的制品现在磁盘上的 manifest 摘要——窗口重启后会加载的那份。只有本宿主自己的进程读得到，
-   * 对端宿主的条目为 null（R-ROOT-04）：对端制品是另一份构建，摘要天然不同，不是过期。
-   */
-  readonly installedManifestDigest: Sha256Digest | null;
-  /** 绑定会话最近一条 session-start 记录的观察器摘要。 */
-  readonly sessionStartObserverManifestDigest: Sha256Digest | null;
-  /** 同一条 session-start 记录的制品版本；早于版本轴的记录为 null。 */
-  readonly sessionStartArtifactVersion: string | null;
-}
-
-/**
- * 绑定窗口的运行身份（ADR-0017 D3，§13.161；版本轴 1.2 计划 §3.6 C6）：hook 记录只标识观察器，不证明
- * 窗口的 MCP 或指令已重载，所以绑定窗口缺省是 unverified。宿主声明可按启动记录判定时，先比版本：会话
- * 最近一次启动记录的版本低于本进程 ⇒ 那个会话没有在更新之后重启过，报 stale；高于本进程 ⇒ 过期的是
- * 服务进程（`superseded`），窗口不标 stale。版本相等或记录没有版本时再比摘要，而且只在绑定宿主的制品
- * 摘要读得到时比（本宿主）；对端宿主一律 unverified。反方向（启动记录新 ⇒ 已重载）仍不成立，所以
- * current 从不被断言。
- */
-export function deriveWindowRuntime(
-  input: Readonly<WindowRuntimeInput>,
-): Readonly<WindowRuntimeView> {
-  if (!input.bound) {
-    return input.bindingsObserved
-      ? Object.freeze({ status: "unregistered", reason: null })
-      : Object.freeze({ status: "unverified", reason: "binding-unavailable" });
-  }
-  const unverified = Object.freeze({
-    status: "unverified" as const,
-    reason: "host-runtime-association-unavailable" as const,
-  });
-  if (input.staleness !== "session-start-observer-digest") return unverified;
-  const stale = Object.freeze({
-    status: "stale" as const,
-    reason: "session-started-under-older-artifact" as const,
-  });
-  if (input.serverVersion !== null && input.sessionStartArtifactVersion !== null) {
-    const order = compareWakeflowArtifactVersions(
-      input.sessionStartArtifactVersion,
-      input.serverVersion,
-    );
-    if (order < 0) return stale;
-    if (order > 0) return unverified;
-  }
-  if (
-    input.installedManifestDigest !== null &&
-    input.sessionStartObserverManifestDigest !== null &&
-    input.sessionStartObserverManifestDigest !== input.installedManifestDigest
-  ) {
-    return stale;
-  }
-  return unverified;
-}
-
 export interface ServerRuntimeInput {
   /** 本进程启动时读到的制品 `version`；manifest 缺席或没有版本为 null。 */
   readonly version: string | null;
@@ -185,11 +115,14 @@ export interface NextActionInput {
   readonly artifactServerUnavailable: boolean;
   /**
    * 会话在旧制品下启动、此后没有重启过的绑定窗口（§13.161），按拓扑顺序；`conversed` 是该会话在 hook
-   * 保留期内有没有 user-prompt-submit 记录（open-items W41）。
+   * 保留期内有没有 user-prompt-submit 记录（open-items W41）。1.4.10 起，记录说明窗口已经不在的窗口（窗口判断的
+   * "不在场"，故障表 R1）也走这两条逐窗口路线：`conversed` 是会话还能不能恢复，`artifactStale: false` 说明它的版本
+   * 并不旧——只有这样的窗口时不出汇总项 `window-artifact-stale`。省略即 true。
    */
   readonly staleWindows: readonly Readonly<{
     readonly windowId: string;
     readonly conversed: boolean;
+    readonly artifactStale?: boolean;
   }>[];
   /**
    * 会话在原地被清空（`/clear`）、能凭助手的观察重新接上的绑定窗口（open-items Y22），按拓扑顺序；`claimHeld` 是
@@ -200,6 +133,11 @@ export interface NextActionInput {
     readonly windowId: string;
     readonly claimHeld: boolean;
   }>[];
+  /**
+   * 开着的 worktree pod 里检出被删掉的产品窗口（open-items Y26；窗口判断第 4 行，只在助手开窗口的传输上）：各出
+   * 一条 `window-launch`，subject 是窗口——启动时助手重建检出，登记工具 `replace`。
+   */
+  readonly windowCheckoutsMissing?: readonly string[];
   /**
    * 已发布的宿主资产（助手、状态栏脚本、设置条目）不是制品期望的那一份：`host-settings-assets` 门不通过。
    * reconcile 能修，而且要排在窗口重启之前——窗口是助手开的，上一版助手开出来的窗口没有这一版助手在启动时
@@ -245,6 +183,11 @@ export const STALE_WINDOW_RESUME = "stale-window-resume" as const satisfies Wake
  * 窗口持有工作认领时路线不带工具：先把在途的投递了结。
  */
 export const WINDOW_SESSION_CLEARED = "window-session-cleared" as const satisfies WakeflowFrontier;
+/**
+ * 开窗口并登记（维护的首跑 `next` 用的同一个前沿）：status 用它点名检出被删掉的 pod 产品窗口（open-items Y26），
+ * subject 是窗口。
+ */
+export const WINDOW_LAUNCH = "window-launch" as const satisfies WakeflowFrontier;
 /** 空闲工作区的下一步：用户在 Design 窗口起草需求（§13.188 I1）。 */
 export const IDLE_REQUIREMENT_AUTHORING =
   "requirement-authoring" as const satisfies WakeflowFrontier;
@@ -300,7 +243,14 @@ function staleWindowActions(staleWindows: NextActionInput["staleWindows"]): read
     .map((window) =>
       tableAction(window.conversed ? STALE_WINDOW_RESUME : STALE_WINDOW_RELAUNCH, window.windowId),
     );
-  return [tableAction("window-artifact-stale", null), ...routes];
+  // 汇总项说的是"有窗口的制品旧了"：只因为不在了才走这两条路线的窗口不算。
+  const artifactStale = staleWindows.some((window) => window.artifactStale !== false);
+  return artifactStale ? [tableAction("window-artifact-stale", null), ...routes] : routes;
+}
+
+/** 检出没了的产品窗口各出一条 `window-launch`，按 windowId（open-items Y26）。 */
+function checkoutWindowActions(windowIds: readonly string[]): readonly NextAction[] {
+  return [...windowIds].sort().map((windowId) => tableAction(WINDOW_LAUNCH, windowId));
 }
 
 /** 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22）。 */
@@ -341,8 +291,9 @@ function podWindowRegistrationActions(
 }
 
 /**
- * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume）>
- * 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递落进一个证明不了落地的窗口）> 维护 >
+ * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume；
+ * 记录说明已经不在的窗口也在这里，版本不旧的不出汇总项）> 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递
+ * 落进一个证明不了落地的窗口）> 检出没了的 pod 产品窗口（逐窗口 `window-launch`，Y26；同样在投递之前）> 维护 >
  * 被打断的 Demand 事务的恢复（按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
  * 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包；去重，上限 64。除 Demand 前沿外，每一条的责任方与
  * 工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：status 只在窗口的
@@ -368,6 +319,7 @@ export function deriveNextActions(
   }
   actions.push(...staleWindowActions(input.staleWindows));
   actions.push(...clearedWindowActions(input.clearedWindows ?? []));
+  actions.push(...checkoutWindowActions(input.windowCheckoutsMissing ?? []));
   if (input.maintenance) actions.push(maintenance);
   const recoveries = demandRecoveryActions(input.recoveries ?? []);
   actions.push(...recoveries);

@@ -162,6 +162,7 @@
         "binding",
         "claim",
         "locator",
+        "judgment",
         "next"
       ],
       "properties": {
@@ -361,6 +362,61 @@
           "properties": {
             "status": {
               "enum": ["present", "absent", "not-applicable"]
+            }
+          }
+        },
+        "judgment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["condition", "action", "reason"],
+          "description": "The window's condition and the one action for it, from the same facts and judgment status uses; reason says why when the action is ask-user, otherwise null.",
+          "properties": {
+            "condition": {
+              "enum": [
+                "unregistered",
+                "unobservable",
+                "absent-resumable",
+                "absent-not-resumable",
+                "checkout-missing",
+                "cleared",
+                "switched",
+                "stale",
+                "stalled",
+                "awaiting-user",
+                "nominal"
+              ]
+            },
+            "action": {
+              "enum": [
+                "ask-user",
+                "recover-session",
+                "recover-session-and-continue",
+                "launch-and-bind",
+                "release-claim-and-launch",
+                "adopt-session",
+                "return-to-session",
+                "restart-in-place",
+                "wait-for-turn",
+                "continue",
+                "none"
+              ]
+            },
+            "reason": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "enum": [
+                    "observation-unavailable",
+                    "checkout-branch-exists",
+                    "session-switched",
+                    "dialog",
+                    "menu",
+                    "input-not-empty"
+                  ]
+                }
+              ]
             }
           }
         },

@@ -96,11 +96,6 @@ import {
   observeArchivedDemands,
 } from "../../governance/observation/archived-demand-observation.js";
 import {
-  type ClearedSessionLinks,
-  createClearedSessionLinkBuilder,
-  NO_CLEARED_SESSION_LINKS,
-} from "./cleared-session-link.js";
-import {
   WAKEFLOW_OBSERVATION_POLICY,
   type WakeflowObservationPolicy,
 } from "./observation-policy.js";
@@ -108,6 +103,11 @@ import {
   observeRepositoryPointers,
   type RepositoryPointerObservation,
 } from "./repository-pointer-observation.js";
+import {
+  createWindowSessionFactsBuilder,
+  NO_WINDOW_SESSION_FACTS,
+  type WindowSessionIndex,
+} from "./window-session-facts.js";
 
 /**
  * Wakeflow Application / Observation：一次观察，多份投影（能力卡 9 §9.1，gate-log §13.94 D4）。
@@ -209,10 +209,10 @@ export interface ObservedHostHooks {
   readonly writeFailures: number;
   readonly latestWriteFailureAt: string | null;
   /**
-   * 清空过的会话与它前后会话的链接（open-items Y22）：status 用 `successorOf` 认出被清空的绑定窗口；运行时身份
-   * 已经按 `runtimeSessionOf` 沿链继承进了 `latestBySession`。读不出时什么都连不上。
+   * 每个会话的窗口事实（1.4.10，`window-session-facts`）：结束了没有、对话过没有、在哪份制品下启动、清空之后的接续、
+   * 进程后来跑了谁。规则与登记工具共用一处；运行时身份与对话已经按它写进了 `latestBySession`。读不出时什么都没有。
    */
-  readonly clearedSessionLinks: Readonly<ClearedSessionLinks>;
+  readonly sessions: Readonly<WindowSessionIndex>;
   /**
    * 每个会话最近一条记录，另带该会话最近一条 session-start 记录的观察器摘要：会话在哪份制品下
    * 启动是一个健全的"过期"证据（启动摘要旧于本进程的制品 ⇒ 会话一定没有重启过），而新的
@@ -577,18 +577,6 @@ async function hookDirectoryState(
     : "mode";
 }
 
-/**
- * 在同一个宿主进程里继续会话的 SessionStart 来源：不重新装载运行时。别的词（含今后的新词）与缺省都算启动。
- * `resume` 与 `fork` 也覆盖会话内的 `/resume`、`/branch` 一类切换，这里假定它们重新装载了运行时——宿主文档
- * 没有写会话内的切换是否重启插件的 MCP 服务。对复制安装的插件无害（hook 仍指向旧版本的目录，摘要与旧服务一致）；
- * 就地装载的插件在重建之后被这样切换时，可能把仍跑旧制品的会话判为当前。
- */
-const IN_PROCESS_START_SOURCES: readonly string[] = Object.freeze(["clear", "compact"]);
-
-function sessionStartLoadsRuntime(startSource: string | null): boolean {
-  return startSource === null || !IN_PROCESS_START_SOURCES.includes(startSource);
-}
-
 /** 会话的一项事实取"最近一条带了它的记录"：记录没带这一项不动，键不早于已记下的才覆盖。 */
 function keepLatestFact(
   keys: Map<string, string>,
@@ -628,17 +616,15 @@ async function observeHostHooks(
         readonly permissionMode: string | null;
       }>
     >();
-    const conversed = new Set<string>();
     // 两项会话事实各取"最近一条带了它的记录"：不是每条记录都带模型或权限模式。
     const modelKeys = new Map<string, string>();
     const models = new Map<string, string>();
     const modeKeys = new Map<string, string>();
     const modes = new Map<string, string>();
     const latestKeys = new Map<string, string>();
-    const startKeys = new Map<string, string>();
-    const startDigests = new Map<string, Sha256Digest | null>();
-    const startVersions = new Map<string, string | null>();
-    const links = createClearedSessionLinkBuilder(HOOK_RECORDS_MAXIMUM);
+    // 窗口事实（结束、对话、运行时身份 B14、清空接续、进程后来跑了谁）的规则在 `window-session-facts`，与登记
+    // 工具共用；这里只把每一条记录喂给它。
+    const sessions = createWindowSessionFactsBuilder(HOOK_RECORDS_MAXIMUM);
     const inventory = await scanHostHookObservations(
       root,
       hostId,
@@ -650,22 +636,9 @@ async function observeHostHooks(
         ) {
           fail("io-failure", "observation-session-limit", "$observations");
         }
-        links.add(record);
+        sessions.add(record);
         const key = `${record.recordedAt}-${record.event}-${record.recordId}`;
-        if (record.event === "user-prompt-submit") conversed.add(record.sessionId);
         if (record.event === "session-start") {
-          const previousStart = startKeys.get(record.sessionId);
-          // 运行时身份只取"进程启动"的那条 SessionStart（open-items B14）：`clear` 与 `compact` 是同一个宿主
-          // 进程里的会话继续，插件的 MCP 服务没有重新装载；拿它的观察器摘要当启动摘要，会把一个还跑着旧
-          // 制品的窗口判成已经换代。没有来源的记录（Codex、更早的记录）照旧算一次启动。
-          if (
-            sessionStartLoadsRuntime(record.startSource) &&
-            (previousStart === undefined || previousStart <= key)
-          ) {
-            startKeys.set(record.sessionId, key);
-            startDigests.set(record.sessionId, record.artifactManifestDigest);
-            startVersions.set(record.sessionId, record.artifactVersion);
-          }
           keepLatestFact(modelKeys, models, record.sessionId, key, record.model);
         }
         keepLatestFact(modeKeys, modes, record.sessionId, key, record.permissionMode);
@@ -687,17 +660,15 @@ async function observeHostHooks(
       },
       signalOptions(signal),
     );
-    const clearedSessionLinks = links.build();
-    const loadsRuntime = (sessionId: string): boolean => startKeys.has(sessionId);
+    const index = sessions.build();
     for (const [sessionId, latest] of latestBySession) {
-      // 由清空开始的会话没有自己的进程启动记录：运行时是同一个进程里清空前那个会话的（Y22）。
-      const runtimeSession =
-        clearedSessionLinks.runtimeSessionOf(sessionId, loadsRuntime) ?? sessionId;
+      // 由清空开始的会话没有自己的进程启动记录：运行时是同一个进程里清空前那个会话的（Y22、B14）。
+      const runtime = index.runtimeOf(sessionId);
       latestBySession.set(sessionId, {
         ...latest,
-        sessionStartObserverManifestDigest: startDigests.get(runtimeSession) ?? null,
-        sessionStartArtifactVersion: startVersions.get(runtimeSession) ?? null,
-        conversed: conversed.has(sessionId),
+        sessionStartObserverManifestDigest: runtime?.manifestDigest ?? null,
+        sessionStartArtifactVersion: runtime?.version ?? null,
+        conversed: index.conversed(sessionId),
         sessionStartModel: models.get(sessionId) ?? null,
         permissionMode: modes.get(sessionId) ?? null,
       });
@@ -724,7 +695,7 @@ async function observeHostHooks(
       stageResidue: inventory.stageResidue,
       writeFailures: writeFailures.count,
       latestWriteFailureAt: writeFailures.latestRecordedAt,
-      clearedSessionLinks,
+      sessions: index,
       latestBySession,
     });
   } catch (error: unknown) {
@@ -741,7 +712,7 @@ async function observeHostHooks(
       stageResidue: 0,
       writeFailures: 0,
       latestWriteFailureAt: null,
-      clearedSessionLinks: NO_CLEARED_SESSION_LINKS,
+      sessions: NO_WINDOW_SESSION_FACTS,
       latestBySession: new Map(),
     });
   }

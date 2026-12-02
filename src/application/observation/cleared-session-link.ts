@@ -57,6 +57,17 @@ export interface ClearedSessionLinks {
     sessionId: string,
     loadsRuntime: (sessionId: string) => boolean,
   ) => string | null;
+  /**
+   * 宿主进程现在跑的会话，不论起因（1.4.10）：带这个进程号的最近一条 `session-start` 的会话与它的来源；`successorOf`
+   * 读的就是它。来源是清空以外的（`/resume`）说明进程换了一段对话。没有为 null。
+   */
+  readonly sessionInProcess: (hostProcessId: number) => Readonly<ProcessSession> | null;
+}
+
+/** 一个宿主进程最近一次开始的会话。 */
+export interface ProcessSession {
+  readonly sessionId: string;
+  readonly startSource: string | null;
 }
 
 export interface ClearedSessionLinkBuilder {
@@ -77,6 +88,10 @@ interface LatestMark extends Mark {
 
 interface SessionMark extends Mark {
   readonly sessionId: string;
+}
+
+interface StartMark extends SessionMark {
+  readonly startSource: string | null;
 }
 
 interface ProcessMark extends Mark {
@@ -101,7 +116,7 @@ function later(current: Mark | undefined, candidate: Mark): boolean {
 interface LinkState {
   readonly maximum: number;
   readonly latestBySession: Map<string, LatestMark>;
-  readonly latestStartByProcess: Map<number, SessionMark>;
+  readonly latestStartByProcess: Map<number, StartMark>;
   readonly latestClearStartBySession: Map<string, ProcessMark>;
   readonly latestClearEndBySession: Map<string, ProcessMark>;
 }
@@ -120,14 +135,20 @@ function addProcessStart(
   state: LinkState,
   hostProcessId: number,
   mark: Mark,
-  sessionId: string,
+  record: Readonly<Pick<ClearedSessionRecordFacts, "sessionId" | "startSource">>,
 ): void {
   const current = state.latestStartByProcess.get(hostProcessId);
   if (current === undefined && state.latestStartByProcess.size >= state.maximum) {
     // 与会话聚合同一个上限、同一个失败：聚合放不下时宁可读不出，也不悄悄少算一个进程。
     fail("io-failure", "observation-session-limit", "$observations");
   }
-  if (later(current, mark)) state.latestStartByProcess.set(hostProcessId, { ...mark, sessionId });
+  if (later(current, mark)) {
+    state.latestStartByProcess.set(hostProcessId, {
+      ...mark,
+      sessionId: record.sessionId,
+      startSource: record.startSource,
+    });
+  }
 }
 
 function addRecord(state: LinkState, record: Readonly<ClearedSessionRecordFacts>): void {
@@ -142,7 +163,7 @@ function addRecord(state: LinkState, record: Readonly<ClearedSessionRecordFacts>
     });
   }
   if (record.event === "session-start" && hostProcessId !== null) {
-    addProcessStart(state, hostProcessId, mark, sessionId);
+    addProcessStart(state, hostProcessId, mark, record);
   }
   if (
     record.event === "session-start" &&
@@ -246,6 +267,12 @@ export function createClearedSessionLinkBuilder(maximum: number): ClearedSession
         predecessorOf: (sessionId: string) => predecessorIn(index, sessionId),
         runtimeSessionOf: (sessionId: string, loadsRuntime: (sessionId: string) => boolean) =>
           runtimeSessionIn(index, sessionId, loadsRuntime),
+        sessionInProcess: (hostProcessId: number) => {
+          const started = state.latestStartByProcess.get(hostProcessId);
+          return started === undefined
+            ? null
+            : Object.freeze({ sessionId: started.sessionId, startSource: started.startSource });
+        },
       });
     },
   });

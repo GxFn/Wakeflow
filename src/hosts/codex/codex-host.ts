@@ -25,6 +25,11 @@ export const CODEX_HOST = Object.freeze({
       worktreeExecutionRoot: "observed" as const,
       landingEvidence: "send-return" as const,
       clearedSessionRebind: "unsupported" as const,
+      // 1.4.10：Codex 版只维护，窗口判断的新动作一律由这三条关掉——结束记录可能迟到半小时，不说明线程不在；
+      // 没有助手，Wakeflow 不原地重启线程；线程由 Controller 用 `create_thread` 开（open-items Y26 的重开不给）。
+      sessionEndMeansGone: false,
+      restartInPlace: "none" as const,
+      windowLaunch: "host-tool" as const,
     }),
   }),
   renderLaunchInstructions: renderCodexWindowLaunchInstructions,

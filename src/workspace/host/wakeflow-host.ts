@@ -64,6 +64,24 @@ export interface WakeflowHostTransport extends WakeflowHostTransportData {
    * 启动意图，加一个面会让每个已有绑定都显得漂移。
    */
   readonly clearedSessionRebind: "helper-observation" | "unsupported";
+  /**
+   * 记录里绑定会话以清空以外的方式结束了、同一个宿主进程此后也没有接着跑别的会话，能不能说明窗口已经不在
+   * （1.4.10 设计 4.2；挑错 F2）：能，是一个窗口就是一个会话进程、关掉窗口会话才结束的传输；不能，是空闲的会话
+   * 进程会自己退出（会话还在）、或结束记录会迟到的传输。不能时窗口在不在只由观察说。
+   */
+  readonly sessionEndMeansGone: boolean;
+  /**
+   * 原地重启一个窗口（过期之后换代、回到被清空的会话、服务断开）怎么做：`helper` 是传输的助手在窗口里重启会话；
+   * `host-next-message` 是宿主自己在窗口的下一条消息时用当前制品重启，Wakeflow 不用动；`none` 是这种传输上
+   * Wakeflow 没有这个动作。
+   */
+  readonly restartInPlace: "helper" | "host-next-message" | "none";
+  /**
+   * 新开一个窗口并登记（或换绑）由谁做：`helper` 是传输的助手（启动时为 pod 的产品窗口准备 worktree 检出）；
+   * `host-tool` 是 Controller 用宿主自己的工具开，检出由它按启动说明建。窗口判断只在 `helper` 上为"检出没了"
+   * 给出重开（open-items Y26）。
+   */
+  readonly windowLaunch: "helper" | "host-tool";
 }
 
 /** 本宿主的值：数据、每种传输的执行，加与传输无关的渲染器、执行位置与维护能力。 */

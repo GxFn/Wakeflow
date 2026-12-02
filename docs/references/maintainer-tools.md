@@ -584,7 +584,7 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 | 9 Recovery | 记录 | `mode=recover` 的调用（按工具）、成功的 rearm、`status` 为 `idempotent` 的重放、成功应用的 continue、被阻塞的预览占预览的多少 |
 | 10 Never called | 记录 | 21 个工具与 87 个"工具 键=值"里一次都没出现过的；它提出问题，不回答问题（ADR-0031 决定 2） |
 | 11 Where calls go | 记录 | 调用最多的四个工具与其余 |
-| 12 By window role | 记录 | 按进程启动时认出的窗口角色 |
+| 12 By window role | 记录 | 按行里的角色：1.4.10 起，服务进程认出自己的窗口时是那个窗口的角色（Controller 记成 `controller`），认不出时是进程启动时认出的角色。行里另有 `pod`（`primary` 或 `worktree`），报告还不读（open-items D16） |
 | 13 Requirement phase | 记录 | 见下 |
 | 14 Quality | 记录、归档 | 质量护栏，见下 |
 

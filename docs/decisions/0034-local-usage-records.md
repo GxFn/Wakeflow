@@ -49,7 +49,8 @@
 | `status` | 结果顶层的 `status` | 结果 | 只认封闭表里的 12 个取值 |
 | `code`、`reason` | 错误信封里的两个记号 | 错误信封 | 只认封闭的错误码与短的 kebab-case 记号；带一段不带前缀的 UUID 的不写 |
 | `demand` | 带类型的 Demand id | 请求顶层的 `demandId`，没有就取结果的 | 只认 Demand id 的词法；报告不打印 |
-| `role` | `design`、`product`、`test` | 进程启动时认出的窗口角色 | 封闭；Controller 与认不出的进程不带 |
+| `role` | `controller`、`design`、`product`、`test` | 服务进程认出自己属于哪个窗口时是那个窗口的角色（1.4.10 起，Controller 从此记成 `controller`）；认不出时是进程启动时认出的窗口角色 | 封闭；两样都认不出的进程不带（报告把不带的算作 Controller） |
+| `pod` | `primary`、`worktree` | 认出的调用窗口所在 pod 的位置（1.4.10 起） | 封闭；认不出调用窗口时不带；不写 pod 或窗口的标识 |
 | `version` | 制品版本或 null | 进程的制品身份 | |
 | `dropped` | 正整数 | 本进程在上一条写成的行之后没能写下的条数 | 为零不带 |
 

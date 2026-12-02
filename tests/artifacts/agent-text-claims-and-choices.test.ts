@@ -99,6 +99,18 @@ test("汇报状态：搁置的需求包带触发条件点名；窗口的模型�
       ),
     );
     ok(!rendered.includes("`session.permissionMode.status` is `mismatch`"));
+    // 1.4.10 的 tmux 现场一轮：服务过期时 Controller 先在旧服务上把八个窗口逐个看了一遍（约四分钟），重启后又看
+    // 一遍；并且只凭 status 说其余窗口都正常。
+    ok(
+      rendered.includes(
+        "When `runtime-artifact-outdated` is yours, do that first: what an outdated server judged about a window is taken again after the restart.",
+      ),
+    );
+    ok(
+      rendered.includes(
+        "A window status does not name was not looked at: say that no other window is named, not that the others are fine.",
+      ),
+    );
   }
   // 状态命令之外的流程也读得到：这一句在 Controller 技能的正文里（1.4.9 的 tmux 现场一轮：走 quick 流程的 Controller
   // 没有读状态命令，主动提了一句某个窗口的权限模式与配置不同）。

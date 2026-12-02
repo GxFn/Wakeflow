@@ -70,6 +70,13 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       "Going back to a bound conversation undoes the user's `/clear` in that window - tell them",
       "It may be this window: a fresh session here after a clear meets its own window as `cleared` first",
       "After an adoption a window whose process started under an older plugin still reads `stale`.",
+      // tmux 现场一轮（1.4.10）：认下之后从未对话过的窗口在插件更新时被重开，使用者设的手动权限模式回到了配置的
+      // 取值（open-items L36：重开时保留会话的取值留给 1.4.11）。这一版先让它不是悄悄发生的。
+      "starts a fresh session at the configured launch values: the model and permission mode the user had set there are not kept",
+      "Name the window and say so before anything is delivered to it.",
+      // 同一轮：只凭 status 两次对使用者说"8 个窗口全部正常"，其中一个换了对话、一个的服务已断开。
+      "It reads records, not screens",
+      "Say that status names no other window, never that the others are fine.",
       // 保留对话的动作归 Controller，不问；只有 ask-user 问使用者（协同调研的停止线）。
       "What keeps a conversation is yours to do without asking; say in one sentence what you did.",
       "The user is asked only where the action is `ask-user`.",

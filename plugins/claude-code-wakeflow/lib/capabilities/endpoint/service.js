@@ -195,11 +195,19 @@ async function queryHookRecords(context, filter) {
     return result.records;
 }
 /**
+ * 绑定会话自己的其余记录（提示、停止、通知……）：对话过没有、宿主是不是在等使用者（最近一条是通知，A7）。开始与结束
+ * 由全部会话的那两次查询给出，这里不重复。
+ */
+async function ownRecordsOf(context, sessionId) {
+    const records = await queryHookRecords(context, { sessionId });
+    return records.filter((record) => record.event !== "session-start" && record.event !== "session-end");
+}
+/**
  * hook 观察是端点的会话证据：`session-start` 按窗口根匹配（登记证据）；会话的窗口事实——结束了没有、是不是
  * 被清空、对话过没有、清空之后的接续、进程后来跑了谁、在哪份制品下启动——按 `window-session-facts` 的规则从同一批
  * 记录汇总，与 status 是同一条规则（1.4.10）。端点只按事件查询：全部开始与结束记录；要给窗口判断时（inspect，
- * `promptSessionId` 是绑定会话）再加绑定会话自己的提示记录（对话过没有）。接续规则要看绑定会话最新的一条记录是不是
- * 清空的结束；会话被清空之后宿主不再为它写提示、停止或通知记录，所以开始、结束与提示三类已经给出那一条，不必为它把
+ * `promptSessionId` 是绑定会话）再加绑定会话自己的其余记录（对话过没有；宿主在不在等使用者，A7）。接续规则要看
+ * 绑定会话最新的一条记录是不是清空的结束；会话被清空之后宿主不再为它写提示、停止或通知记录，所以不必为别的会话把
  * 全部记录扫一遍（status 扫一遍）。release-claim 不把清空的结束算作持有者已结束（Y25）；退役核实只看"已结束"，
  * 不分原因。
  */
@@ -220,8 +228,7 @@ async function loadHookSessions(context, window, observation, receipts, promptSe
     for (const record of ends)
         facts.add(record);
     if (promptSessionId !== null) {
-        const prompts = { event: "user-prompt-submit", sessionId: promptSessionId };
-        for (const record of await queryHookRecords(context, prompts))
+        for (const record of await ownRecordsOf(context, promptSessionId))
             facts.add(record);
     }
     const index = facts.build();
@@ -631,6 +638,18 @@ async function windowJudgmentOf(context, loaded, windowId, liveness) {
         transport: context.host.transport,
     }));
 }
+/**
+ * inspect 结果里的定位：在不在；定位记下的宿主会话（桌面 app 的 `local_` id，由传输端口给出，没有为空）也一并给出，
+ * Controller 按它查那一个会话来取为这个窗口的观察，不按标题找（1.4.10）。
+ */
+function locatorSummary(context, locator) {
+    if (!context.transport.hasLocator)
+        return { status: "not-applicable" };
+    if (locator === null)
+        return { status: "absent" };
+    const sessionId = context.transport.sessionIdOf(locator);
+    return { status: "present", ...(sessionId === null ? {} : { sessionId }) };
+}
 async function inspectionResult(context, loaded, liveness) {
     if (context.window === null || context.intent === null) {
         fail("not-found", "window-unknown", "$request.windowId");
@@ -664,9 +683,7 @@ async function inspectionResult(context, loaded, liveness) {
             ? { status: "unregistered" }
             : { status: "registered", ...bindingSummary(loaded.binding) },
         claim: claimSummary(loaded.claim, loaded.claimExpired),
-        locator: context.transport.hasLocator
-            ? { status: loaded.locator === null ? "absent" : "present" }
-            : { status: "not-applicable" },
+        locator: locatorSummary(context, loaded.locator),
         judgment: {
             condition: judgment.condition,
             action: judgment.action,

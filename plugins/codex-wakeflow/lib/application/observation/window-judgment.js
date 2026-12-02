@@ -37,9 +37,21 @@ const BLOCKING_SCREENS = Object.freeze({
 function screenOf(facts) {
     return facts.presence.kind === "present" ? facts.presence.screen : "unknown";
 }
-/** 屏幕上等着使用者的那一种（对话框、菜单、输入框里有字）；没有为 null。 */
-function blockingScreen(facts) {
-    return BLOCKING_SCREENS[screenOf(facts)];
+/**
+ * 窗口在等着使用者的那一种：屏幕上的对话框、菜单、输入框里有字，或者记录说宿主在等使用者（宿主自己的提示，按对话框
+ * 说，1.4.10）。屏幕说得出时用屏幕的那一种。没有为 null。
+ */
+function awaitingUserReason(facts) {
+    return BLOCKING_SCREENS[screenOf(facts)] ?? (recordsSayAwaitingUser(facts) ? "dialog" : null);
+}
+/**
+ * 记录里的"宿主在等使用者"算不算数。那条通知只被会话的下一条记录清掉，而使用者答复之后到这一轮结束之间宿主不写
+ * 记录：答复过、正在接着做的窗口，记录里仍然是"在等"。所以有两种情形不算——正在发起这次调用的窗口自己（它在跑），
+ * 与观察看到正在工作的窗口。屏幕是空闲的输入框时仍然算：通知之后没有"一轮结束"的记录而回到了输入框，是使用者
+ * 拒绝或打断了那一步，该由他来说下一步。
+ */
+function recordsSayAwaitingUser(facts) {
+    return facts.hostAwaitingUser && !facts.self && screenOf(facts) !== "working";
 }
 function resumable(facts) {
     return (facts.presence.kind === "absent" && facts.presence.resumable && facts.checkout !== "missing");
@@ -59,10 +71,21 @@ function restartByHelper(facts) {
         return plain("launch-and-bind");
     if (facts.self)
         return plain("restart-in-place");
-    const blocking = blockingScreen(facts);
+    const blocking = awaitingUserReason(facts);
     if (blocking !== null)
         return ask(blocking);
     return plain(screenOf(facts) === "working" ? "wait-for-turn" : "restart-in-place");
+}
+/**
+ * 被清空（第 5 行）：没有认领时认下接替的会话；手里有认领时在途的投递属于原来的对话，能回去的传输回去，没有量过
+ * 办法的传输请使用者（X37：桌面）。
+ */
+function clearedAction(facts) {
+    if (!facts.claimHeld)
+        return plain("adopt-session");
+    return facts.transport.clearedSessionReturn === "helper"
+        ? plain("return-to-session")
+        : ask("cleared-holding-work");
 }
 function staleAction(facts) {
     return facts.transport.restartInPlace === "helper" ? restartByHelper(facts) : plain("none");
@@ -76,10 +99,16 @@ function deliveryStalled(delivery) {
         delivery.outsidePromptsSinceLanding === 0 &&
         delivery.quietMilliseconds >= WINDOW_STALL_QUIET_MILLISECONDS);
 }
+/**
+ * 第 8 行：宿主在等使用者时不成立（落到第 9 行请使用者），不往等着权限的提示里推字。观察说不出窗口里跑的是哪个
+ * 会话时（桌面的会话清单认的是桌面会话，不是里面的会话）不因此否定：被清空与换了会话在前两行已经按记录排除，
+ * 走到这一行，记录认的就是绑定的那个会话。
+ */
 function stalled(facts) {
     return (facts.claimHeld &&
+        !recordsSayAwaitingUser(facts) &&
         facts.presence.kind === "present" &&
-        facts.presence.sessionId === facts.boundSessionId &&
+        (facts.presence.sessionId === null || facts.presence.sessionId === facts.boundSessionId) &&
         facts.presence.screen === "idle" &&
         deliveryStalled(facts.delivery));
 }
@@ -110,11 +139,7 @@ export const WINDOW_JUDGMENT_TABLE = Object.freeze([
         holds: (facts) => facts.checkout === "missing" && facts.transport.windowLaunch === "helper",
         act: relaunch,
     },
-    {
-        condition: "cleared",
-        holds: (facts) => facts.cleared,
-        act: byClaim("adopt-session", "return-to-session"),
-    },
+    { condition: "cleared", holds: (facts) => facts.cleared, act: clearedAction },
     {
         condition: "switched",
         holds: (facts) => facts.switched,
@@ -124,8 +149,8 @@ export const WINDOW_JUDGMENT_TABLE = Object.freeze([
     { condition: "stalled", holds: stalled, act: () => plain("continue") },
     {
         condition: "awaiting-user",
-        holds: (facts) => blockingScreen(facts) !== null,
-        act: (facts) => ask(blockingScreen(facts) ?? "observation-unavailable"),
+        holds: (facts) => awaitingUserReason(facts) !== null,
+        act: (facts) => ask(awaitingUserReason(facts) ?? "observation-unavailable"),
     },
     { condition: "nominal", holds: () => true, act: () => plain("none") },
 ]);

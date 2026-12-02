@@ -6,6 +6,7 @@ import { repositoryBranchesComplete, } from "./repository-pointer-observation.js
  */
 export const NO_WINDOW_TRANSPORT_FACTS = Object.freeze({
     clearedSessionRebind: "unsupported",
+    clearedSessionReturn: "none",
     sessionEndMeansGone: false,
     restartInPlace: "none",
     windowLaunch: "host-tool",
@@ -129,6 +130,7 @@ export function assembleWindowFacts(source) {
         cleared: session.cleared,
         switched: session.switched,
         conversed: session.conversed,
+        hostAwaitingUser: bound !== null && source.sessions.attentionOf(bound.sessionId)?.status === "needed",
         stale: bound !== null && source.stale,
         checkout: source.checkout.checkout,
         checkoutBranch: source.checkout.checkoutBranch,
@@ -137,6 +139,7 @@ export function assembleWindowFacts(source) {
         transport: Object.freeze({
             restartInPlace: source.transport.restartInPlace,
             windowLaunch: source.transport.windowLaunch,
+            clearedSessionReturn: source.transport.clearedSessionReturn,
         }),
     });
 }

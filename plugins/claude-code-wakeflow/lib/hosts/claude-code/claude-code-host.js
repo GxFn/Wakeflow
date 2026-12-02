@@ -45,11 +45,13 @@ const CLAUDE_CODE_SESSION_FACTS = Object.freeze({
     landingEvidence: "session-hook",
 });
 /**
- * 被清空的窗口能不能重新接上（open-items Y22）：tmux 助手的 `rebind` 按窗格里的 claude 进程从 hook 记录取清空之后的
- * 新会话；桌面会话清空之后桌面标识留不留、会话清单报哪个会话还没有观察过，这一半登记为缺口（open-items X）。
+ * 被清空的窗口能不能重新接上（open-items Y22）与持有认领时能不能回到原来的对话：tmux 助手的 `rebind` 按窗格里的
+ * claude 进程从 hook 记录取清空之后的新会话，`resume --in-place --undo-clear` 在同一个窗格里把绑定的会话换回来。
+ * 桌面（X37，1.4.9 的桌面一轮量过）：清空之后桌面标识与宿主进程都不变，结束（clear）与开始（clear，新会话）两条
+ * 记录带同一个进程号，所以同一条接续规则成立，桌面助手的 `rebind` 读它；回到原来的对话没有量过的办法。
  */
-const TMUX_CLEARED_SESSION_FACT = Object.freeze({ clearedSessionRebind: "helper-observation" });
-const DESKTOP_CLEARED_SESSION_FACT = Object.freeze({ clearedSessionRebind: "unsupported" });
+const TMUX_CLEARED_SESSION_FACT = Object.freeze({ clearedSessionRebind: "helper-observation", clearedSessionReturn: "helper" });
+const DESKTOP_CLEARED_SESSION_FACT = Object.freeze({ clearedSessionRebind: "helper-observation", clearedSessionReturn: "none" });
 /**
  * 窗口判断读的三条事实（1.4.10 设计 4.2）。tmux：一个窗格就是一个会话进程，窗格被关掉时会话写下结束记录，所以
  * 记录里的结束说明窗口不在；助手在窗格里原地重启会话。桌面：空闲的会话进程会自己退出并写结束记录、会话还在侧栏

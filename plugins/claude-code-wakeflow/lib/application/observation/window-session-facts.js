@@ -15,6 +15,26 @@ const NEW_PROCESS_START_SOURCE = "startup";
 function sessionStartLoadsRuntime(startSource) {
     return startSource === null || !IN_PROCESS_START_SOURCES.includes(startSource);
 }
+/** Claude Code 空闲提示的通知类型：窗口没有在等人（I14）。 */
+const IDLE_PROMPT_NOTIFICATION = "idle_prompt";
+const NO_ATTENTION = Object.freeze({
+    status: "none",
+    notificationType: null,
+    recordedAt: null,
+});
+function attentionOfRecord(record) {
+    const notificationType = record.notificationType ?? null;
+    if (record.event !== "notification" || notificationType === IDLE_PROMPT_NOTIFICATION) {
+        return NO_ATTENTION;
+    }
+    return Object.freeze({ status: "needed", notificationType, recordedAt: record.recordedAt });
+}
+function noteLatest(state, record, key) {
+    const previous = state.latestRecord.get(record.sessionId);
+    if (previous === undefined || previous.key <= key) {
+        state.latestRecord.set(record.sessionId, { key, attention: attentionOfRecord(record) });
+    }
+}
 function noteSession(state, sessionId) {
     if (state.sessions.has(sessionId))
         return;
@@ -53,6 +73,7 @@ function noteEnd(state, record, key) {
 function addRecord(state, record) {
     noteSession(state, record.sessionId);
     const key = clearedSessionRecordKey(record);
+    noteLatest(state, record, key);
     if (record.event === "session-start")
         noteStart(state, record, key);
     else if (record.event === "session-end")
@@ -90,6 +111,7 @@ export function createWindowSessionFactsBuilder(maximum) {
         latestEnd: new Map(),
         runtimeStart: new Map(),
         conversed: new Set(),
+        latestRecord: new Map(),
     };
     const links = createClearedSessionLinkBuilder(maximum);
     return Object.freeze({
@@ -104,6 +126,7 @@ export function createWindowSessionFactsBuilder(maximum) {
                 links: built,
                 endedBy: (sessionId) => endedIn(state, sessionId),
                 conversed: (sessionId) => state.conversed.has(sessionId),
+                attentionOf: (sessionId) => state.latestRecord.get(sessionId)?.attention ?? null,
                 runtimeOf: (sessionId) => {
                     const runtimeSession = built.runtimeSessionOf(sessionId, loadsRuntime);
                     return runtimeSession === null
@@ -120,6 +143,7 @@ export const NO_WINDOW_SESSION_FACTS = Object.freeze({
     links: NO_CLEARED_SESSION_LINKS,
     endedBy: () => null,
     conversed: () => false,
+    attentionOf: () => null,
     runtimeOf: () => null,
     movedOnFrom: () => null,
 });

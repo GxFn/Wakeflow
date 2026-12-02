@@ -277,7 +277,6 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
                     event: record.event,
                     recordedAt: record.recordedAt,
                     observerManifestDigest: record.artifactManifestDigest,
-                    notificationType: record.notificationType,
                     sessionStartObserverManifestDigest: null,
                     sessionStartArtifactVersion: null,
                     conversed: false,

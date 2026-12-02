@@ -647,8 +647,10 @@ function windowViews(context) {
 }
 /**
  * 摘要档（open-items K5）留在列表里的窗口：有任何一项需要 Controller 或用户看一眼。其余窗口——已登记、投影
- * 是当前的、没有工作占用、没有待处理的宿主提示、运行身份没有判为陈旧、启动取值没有漂移、权限模式没有不符——
- * 只计数。status 是每一步的第一次读取，窗口列表占它的大半，而平常的一步里绝大多数窗口什么都不用做。
+ * 是当前的、没有工作占用、没有待处理的宿主提示、运行身份没有判为陈旧、启动取值没有漂移——只计数。status 是
+ * 每一步的第一次读取，窗口列表占它的大半，而平常的一步里绝大多数窗口什么都不用做。权限模式或模型与配置不同不算
+ * 要处理的事：那是使用者在那个会话里的选择（open-items H17；1.4.9 的 tmux 现场一轮里，它曾让一个窗口留在摘要里，
+ * Controller 因此主动提了一句）。
  */
 function windowNeedsHandling(window) {
     return (window.identity !== "registered" ||
@@ -656,8 +658,7 @@ function windowNeedsHandling(window) {
         window.claim.status === "held" ||
         window.attention?.status === "needed" ||
         window.runtime.status === "stale" ||
-        window.launchIntent?.status === "drifted" ||
-        window.session?.permissionMode.status === "mismatch");
+        window.launchIntent?.status === "drifted");
 }
 /** 登记时与现在不同的取值，按名字排序；两边都没有的名字不出现。 */
 function launchValueChanges(registered, current) {
@@ -741,10 +742,9 @@ function currentLaunchOf(context, binding, windowId, intents) {
     return intents.get(binding.hostId)?.get(windowId) ?? null;
 }
 /**
- * 宿主在 hook 记录里报告的会话事实，对照这个窗口现在配置的启动取值（open-items X28、X4）。模型只并排给出：
- * 配置里可以写别名（`opus`），宿主报的是完整标识，两者不能机械比较。权限模式是同一套词，可以比：
- * `mismatch` 说明会话不在启动要求的模式里——它仍能工作，但会停下来要权限、扣住跨会话消息。宿主没报过
- * 或宿主没有模式要求时是 `unknown`，从不算不一致。没有绑定为 null。
+ * 宿主在 hook 记录里报告的会话事实，与这个窗口现在配置的启动取值并排给出（open-items X28、X4、H17）。模型与权限
+ * 模式都只并排、不比较：启动之后这两样是使用者在那个会话里可以随时改的，不同不是故障（使用者 2026-12-01）。配置里
+ * 的模型还可以写别名（`opus`），宿主报的是完整标识，本来也不能机械比较。宿主没报过的那一项是 null。没有绑定为 null。
  */
 function sessionFactsOf(context, binding, windowId, intents) {
     if (binding === null)
@@ -753,18 +753,11 @@ function sessionFactsOf(context, binding, windowId, intents) {
         .find((entry) => entry.hostId === binding.hostId)
         ?.latestBySession.get(binding.handleValue);
     const configured = currentLaunchOf(context, binding, windowId, intents)?.execution?.values ?? {};
-    const configuredMode = configured.permissionMode ?? null;
-    const observedMode = latest?.permissionMode ?? null;
     return {
         model: { configured: configured.model ?? null, observed: latest?.sessionStartModel ?? null },
         permissionMode: {
-            configured: configuredMode,
-            observed: observedMode,
-            status: configuredMode === null || observedMode === null
-                ? "unknown"
-                : configuredMode === observedMode
-                    ? "match"
-                    : "mismatch",
+            configured: configured.permissionMode ?? null,
+            observed: latest?.permissionMode ?? null,
         },
     };
 }

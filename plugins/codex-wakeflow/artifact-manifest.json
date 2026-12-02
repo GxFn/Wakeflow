@@ -310,16 +310,23 @@
       "scope": "shared"
     },
     {
+      "path": "lib/application/observation/window-delivery-facts.js",
+      "bytes": 4272,
+      "sha256": "sha256:ba4f06e302c9991cf261cbbfcf7ef3ab79e2744d1ab275b1477724c49c4c73e2",
+      "mode": "0644",
+      "scope": "shared"
+    },
+    {
       "path": "lib/application/observation/window-facts.js",
-      "bytes": 4010,
-      "sha256": "sha256:d8773965b6dd6d8e3395059197e6750804804641864c0cfd0b66d6ba7738964b",
+      "bytes": 6544,
+      "sha256": "sha256:102a3225a8062d4c9329c313b242c699aa97018a4c9e05fec50d744dca99905e",
       "mode": "0644",
       "scope": "shared"
     },
     {
       "path": "lib/application/observation/window-judgment.js",
-      "bytes": 5722,
-      "sha256": "sha256:400c2d85728966addff553d862ba619e18926d333172c029809825902910be4c",
+      "bytes": 5245,
+      "sha256": "sha256:30c3d1474861bd55138715b352bbb754c7f3898b671e2ecf39e2153102cb28f1",
       "mode": "0644",
       "scope": "shared"
     },
@@ -458,8 +465,8 @@
     },
     {
       "path": "lib/capabilities/endpoint/service.js",
-      "bytes": 55599,
-      "sha256": "sha256:0fb63b764977317e620043bf4e60e5385a8c2275eaf8580a042b4bcb36eb2ae6",
+      "bytes": 58522,
+      "sha256": "sha256:133b35974891564fea8698c7ea8dce5f8a0f6f083073aa679d7aec15cbc9e5e6",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1046,15 +1053,15 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js",
-      "bytes": 12623,
-      "sha256": "sha256:7c3b6dcf162ffd73c17065da979590cc9a63805b5e93176d93dcf7064b1550f5",
+      "bytes": 12932,
+      "sha256": "sha256:5681c84cbcc82eec5f257680f92861845f5686e60cca9865211abaa4b8e57b00",
       "mode": "0644",
       "scope": "shared"
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-result.generated.js",
-      "bytes": 12190,
-      "sha256": "sha256:54765b40eb421ca9924d63fff01a344410575f5cc65aa32094abeb82bd9fead4",
+      "bytes": 14462,
+      "sha256": "sha256:a86d45690f526ff2b702e879050d8ee6f7f848fa810499a258cb2af616fcb0c8",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1584,6 +1591,13 @@
       "scope": "shared"
     },
     {
+      "path": "lib/entrypoints/wakeflow-caller-window.js",
+      "bytes": 5223,
+      "sha256": "sha256:7a85ed9b2dea69845fa54917c90beeec19f3e5ff73f7bf6b4f32ad2bc64e3cac",
+      "mode": "0644",
+      "scope": "shared"
+    },
+    {
       "path": "lib/entrypoints/wakeflow-hook-observer.js",
       "bytes": 18444,
       "sha256": "sha256:9ff8129ea57aac1c9646fff53030deb7897e738dc6fc9eb13ceec4a97aed773f",
@@ -1641,22 +1655,22 @@
     },
     {
       "path": "lib/entrypoints/wakeflow-public-mcp-server.js",
-      "bytes": 4245,
-      "sha256": "sha256:651831ac39560c60d588f0e5558c8bae8972f062f9f7189c0f2deca3e454fe5c",
+      "bytes": 4847,
+      "sha256": "sha256:f29fde6dafac806cc9ed4d15b25ef7648bbb800994035ae843aa1b961aabac76",
       "mode": "0644",
       "scope": "shared"
     },
     {
       "path": "lib/entrypoints/wakeflow-public-mcp-tool.js",
-      "bytes": 10897,
-      "sha256": "sha256:b89c2dd92483f30ffb1571f7d5afc64f92e6efa2751db1cf31ad581f25d1702a",
+      "bytes": 11501,
+      "sha256": "sha256:2d006b38ac6040b1288fb4374210f5c4caa4cad49bd39c7306ee19f6b53d7b52",
       "mode": "0644",
       "scope": "shared"
     },
     {
       "path": "lib/entrypoints/wakeflow-tool-usage-record.js",
-      "bytes": 17241,
-      "sha256": "sha256:0045e97916ac191b30a26fa3f4322a747e55891fa073e02b37d474e1985d08d7",
+      "bytes": 17688,
+      "sha256": "sha256:aea2cd89ea04395fc0539cc7b34cd9d3fcb9e13ac0118c9dab802980a0b50fff",
       "mode": "0644",
       "scope": "shared"
     },
@@ -3132,8 +3146,8 @@
     },
     {
       "path": "lib/hosts/codex/codex-host.js",
-      "bytes": 2075,
-      "sha256": "sha256:8b056204aeab9f77e1cd272294b2cd0f082c81a4dd95012bd9f9a106fb7477e3",
+      "bytes": 2260,
+      "sha256": "sha256:1ded3fb379b3e4c64b765f37b1028522600e641db3c0adbe72f24f974f0cc04f",
       "mode": "0644",
       "scope": "current-host"
     },
@@ -3160,8 +3174,8 @@
     },
     {
       "path": "lib/hosts/codex/codex-window-transport-port.js",
-      "bytes": 1458,
-      "sha256": "sha256:bf6e57ca72b5ac52d59bc84cdf4403b763768069388727b62d8284f123683888",
+      "bytes": 1813,
+      "sha256": "sha256:60905c5bae8dc4d3dbbae0f0dbaf31e47a695320e4acd70fc4d5d436abe4ac07",
       "mode": "0644",
       "scope": "current-host"
     },

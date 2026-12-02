@@ -167,10 +167,12 @@ const WAKEFLOW_PASS_THROUGH_VALIDATOR = Object.freeze({
  * 组合根固定的宿主运行时与执行选项跑工具：取消信号、本进程的写者戳（C11，没有 manifest 的构建为 null）与
  * 过期制品守卫（没有制品身份时不给）。本函数不保存动态 registry、不选择领域 owner，也不解释业务错误。
  * `listedTools` 给了就只登记这些名字的工具（按角色的工具子集，ADR-0029），null 登记全部。`callerRole` 是进程
- * 启动时认出的窗口角色，只写进用量记录（Controller 与认不出的进程为 null）。
+ * 启动时认出的窗口角色，只写进用量记录（Controller 与认不出的进程为 null）。`callerWindows` 认出这个服务进程属于
+ * 哪个窗口（1.4.10）：认出的窗口随执行选项交给切片，用量记录的角色以它为准，并带上 pod 的位置。
  */
 export function registerWakeflowPublicMcpCatalog(server, tools, runtime, options) {
     const { authorizeCall, listedTools } = options;
+    const callerWindows = options.callerWindows ?? null;
     const writer = runtime.artifact === null ? null : wakeflowArtifactWriterOf(runtime.artifact);
     const guard = runtime.artifact?.assertUnchanged;
     const usage = createToolUsageRecorder(runtime.current.hostId, {
@@ -191,13 +193,17 @@ export function registerWakeflowPublicMcpCatalog(server, tools, runtime, options
             const started = readMonotonicClock();
             let result;
             let outcome;
+            let caller = null;
             try {
                 // 按窗口角色的归属表（ADR-0020 决定 3）：认得出调用方角色而工具不归它时，在任何读写之前拒绝。
                 await authorizeCall?.(tool.name, request, signal);
+                // 这个服务进程属于哪个窗口（1.4.10）：只交给切片作窗口判断的旁证与用量记录的角色，不拒绝任何调用。
+                caller = (await callerWindows?.resolve(requestRoot(request))) ?? null;
                 result = successfulToolResult(await tool.run(runtime, request, Object.freeze({
                     signal,
                     writer,
                     ...(guard === undefined ? {} : { beforeMutation: guard }),
+                    ...(caller === null ? {} : { caller }),
                 })));
                 outcome = { ok: true, result: result.structuredContent };
             }
@@ -212,6 +218,7 @@ export function registerWakeflowPublicMcpCatalog(server, tools, runtime, options
                 request,
                 outcome,
                 milliseconds: Number(monotonicDurationBetween(started, readMonotonicClock())) / 1_000_000,
+                caller,
             });
             return result;
         });

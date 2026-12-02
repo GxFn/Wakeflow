@@ -17,6 +17,10 @@ function classifyCodexLiveness(input) {
             : "unknown";
     return Object.freeze({ kind: "codex-thread", status: observation.status, presence });
 }
+const CODEX_PRESENCE = Object.freeze({
+    kind: "unknown",
+});
+const CODEX_STEPS = Object.freeze([]);
 export const codexWindowTransportPort = Object.freeze({
     provider: "none",
     hasLocator: false,
@@ -29,6 +33,9 @@ export const codexWindowTransportPort = Object.freeze({
         return null;
     },
     classifyLiveness: classifyCodexLiveness,
+    // 1.4.10：Codex 版只维护，窗口判断在这里一律说不出在不在、也没有步骤（设计第 3 节）；线程状态只服务于释放认领与退役。
+    observePresence: () => CODEX_PRESENCE,
+    renderSteps: () => CODEX_STEPS,
     // 项目聊天没有定位记录，也就没有会话 id 可给。
     sessionIdOf: () => null,
 });

@@ -29,6 +29,11 @@ function relatesToLocator(pane, locator) {
         pane.options.bindingId === locator.identity.bindingId ||
         sameCoordinates(pane, locator));
 }
+/** 与定位相关的那一个 pane（按定位标识、绑定标识或坐标）；没有或不止一个时为 null。 */
+export function relatedTmuxPane(locator, panes) {
+    const related = panes.filter((pane) => relatesToLocator(pane, locator));
+    return related.length === 1 ? related[0] : null;
+}
 /** 按固定顺序分类；`live` 之外的每个状态都说明了为什么不能把它当作活着的端点。 */
 export function classifyTmuxPanes(locator, expectation, panes) {
     if (locator.identity.bindingId !== expectation.bindingId)

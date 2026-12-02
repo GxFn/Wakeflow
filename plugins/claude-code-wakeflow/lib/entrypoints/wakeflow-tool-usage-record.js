@@ -14,7 +14,8 @@ import { hostObservationsRootRef, hostUsageRecordsRootRef } from "../kernel/layo
  * 公共 MCP 入口在一次调用的结果建好之后，往
  * `.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl` 追加一行 JSON。行里只有
  * 封闭词汇的记号——工具名、下表里的请求成员取值、结果的 `status`、错误的 `code` 与 `reason`、窗口角色、
- * 制品版本——加上耗时、返回的时刻与带类型的 Demand id。请求的其余部分、路径、会话或窗口标识、任何自由
+ * pod 的位置（`primary` 或 `worktree`，1.4.10：认出调用窗口时才有）、制品版本——加上耗时、返回的时刻与带类型的
+ * Demand id。请求的其余部分、路径、会话或窗口标识、任何自由
  * 文本都不进这一行：成员的取值不在表里就丢掉，所以一份畸形的请求也放不进文字。
  *
  * 它不是状态权威，也永远成不了输入：本模块在最上层（`entrypoints`），下面的每一层都不能引用它；`src` 里
@@ -162,6 +163,13 @@ const REASON_MAXIMUM_LENGTH = 64;
 /** 不带类型前缀的 UUID 是会话句柄的形状，而它恰好也合 kebab-case 的词法：`reason` 里有这样一段就不写。 */
 const BARE_UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u;
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$/u;
+/** 行里的角色与 pod 位置：认出了调用窗口就用它（Controller 从此记成 `controller`），否则是进程启动时的角色。 */
+function callerFields(call, process) {
+    const caller = call.caller ?? null;
+    if (caller === null)
+        return process.role === null ? {} : { role: process.role };
+    return { role: caller.role, pod: caller.podPlacement };
+}
 function ownMember(value, key) {
     if (typeof value !== "object" || value === null || Array.isArray(value))
         return undefined;
@@ -238,7 +246,7 @@ export function renderToolUsageLine(call, process, at, dropped) {
         ...(operation === null ? {} : { op: operation }),
         ...outcomeFields(call.outcome),
         ...(demand === null ? {} : { demand }),
-        ...(process.role === null ? {} : { role: process.role }),
+        ...callerFields(call, process),
         version,
         ...(dropped > 0 ? { dropped } : {}),
     })}\n`;

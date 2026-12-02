@@ -29,6 +29,8 @@ export const CODEX_HOST = Object.freeze({
     renderLaunchInstructions: renderCodexWindowLaunchInstructions,
     // G14：握手时把这个窗口解析后的启动取值记进绑定；status 按字段比较本宿主窗口的启动取值。
     renderLaunchValues: renderCodexWindowLaunchValues,
+    // 1.4.10：服务经 `sh -c 'exec node …'`、观察器经命令串启动，记录里的进程号不是线程的进程：认不出调用的窗口。
+    callerResolution: "none",
     executionPlacement: codexWindowExecutionPlacement,
     maintenance: Object.freeze({
         capability: codexMaintenanceCapability,

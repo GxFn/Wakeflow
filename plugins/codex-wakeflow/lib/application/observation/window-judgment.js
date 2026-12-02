@@ -11,27 +11,6 @@ export const WINDOW_CONDITIONS = Object.freeze([
     "awaiting-user",
     "nominal",
 ]);
-export const WINDOW_ACTIONS = Object.freeze([
-    "ask-user",
-    "recover-session",
-    "recover-session-and-continue",
-    "launch-and-bind",
-    "release-claim-and-launch",
-    "adopt-session",
-    "return-to-session",
-    "restart-in-place",
-    "wait-for-turn",
-    "continue",
-    "none",
-]);
-export const WINDOW_ASK_REASONS = Object.freeze([
-    "observation-unavailable",
-    "checkout-branch-exists",
-    "session-switched",
-    "dialog",
-    "menu",
-    "input-not-empty",
-]);
 /**
  * 投递落地之后静多久才让它继续（第 8 行）。暂定十分钟：短于设计 4.4 的一次性唤醒（约二十分钟），长于一轮正常
  * 回答的停顿；现场量过之后再调。
@@ -92,7 +71,7 @@ function staleAction(facts) {
 function deliveryStalled(delivery) {
     if (delivery === null)
         return false;
-    return (delivery.landed &&
+    return (delivery.landing !== null &&
         !delivery.resultImported &&
         delivery.outsidePromptsSinceLanding === 0 &&
         delivery.quietMilliseconds >= WINDOW_STALL_QUIET_MILLISECONDS);

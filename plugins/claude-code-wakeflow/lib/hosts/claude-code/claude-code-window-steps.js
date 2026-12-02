@@ -1,0 +1,97 @@
+function windowArguments(input) {
+    return Object.freeze(["--window", input.windowId]);
+}
+function helper(command, args, input) {
+    return Object.freeze({ kind: "helper", command, arguments: Object.freeze([...args]), input });
+}
+function registration(operation, observation) {
+    return Object.freeze({ kind: "registration", operation, observation });
+}
+function hostTool(tool, needs) {
+    return Object.freeze({ kind: "host-tool", tool, needs: Object.freeze([...needs]) });
+}
+function askUser(reason) {
+    return Object.freeze([
+        Object.freeze({ kind: "ask-user", reason: reason ?? "observation-unavailable" }),
+    ]);
+}
+const NOTHING = Object.freeze([]);
+const RECORD_OUTCOME = Object.freeze({
+    kind: "tool",
+    tool: "wakeflow_record_delivery_outcome",
+});
+const PREPARE_AGAIN = Object.freeze({
+    kind: "tool",
+    tool: "wakeflow_prepare_delivery",
+});
+/** 先释放认领、记下结局，再重开，最后重新准备投递。 */
+function releasingClaim(launch) {
+    return (input) => Object.freeze([
+        registration("release-claim", "inspect-liveness"),
+        RECORD_OUTCOME,
+        ...launch(input),
+        PREPARE_AGAIN,
+    ]);
+}
+// ---- tmux ----------------------------------------------------------------------
+/** 在新窗格里恢复绑定的会话，记下新位置并打标识。 */
+const tmuxRecover = (input) => Object.freeze([
+    helper("resume", windowArguments(input), "inspect-result"),
+    registration("relocate", "helper-output"),
+    helper("mark", windowArguments(input), null),
+]);
+/** 关掉旧的（已登记时）、开一个新的、登记或换绑、打标识。 */
+const tmuxLaunch = (input) => Object.freeze([
+    ...(input.bound ? [helper("close", windowArguments(input), null)] : []),
+    helper("launch", [...windowArguments(input), "--wait", "60"], "inspect-result"),
+    registration(input.bound ? "replace" : "register", "helper-output"),
+    helper("mark", windowArguments(input), null),
+]);
+const TMUX_STEPS = Object.freeze({
+    "ask-user": (input) => askUser(input.reason),
+    "recover-session": tmuxRecover,
+    "recover-session-and-continue": (input) => Object.freeze([...tmuxRecover(input), helper("nudge", windowArguments(input), null)]),
+    "launch-and-bind": tmuxLaunch,
+    "release-claim-and-launch": releasingClaim(tmuxLaunch),
+    "adopt-session": (input) => Object.freeze([
+        helper("rebind", windowArguments(input), "inspect-result"),
+        registration("replace", "helper-output"),
+        helper("mark", windowArguments(input), null),
+    ]),
+    "return-to-session": (input) => Object.freeze([
+        helper("resume", [...windowArguments(input), "--in-place", "--undo-clear"], "inspect-result"),
+    ]),
+    "restart-in-place": (input) => Object.freeze([helper("resume", [...windowArguments(input), "--in-place"], "inspect-result")]),
+    "wait-for-turn": () => NOTHING,
+    continue: (input) => Object.freeze([helper("nudge", windowArguments(input), null)]),
+    none: () => NOTHING,
+});
+export function renderClaudeCodeTmuxWindowSteps(input) {
+    return TMUX_STEPS[input.action](input);
+}
+// ---- 桌面 ----------------------------------------------------------------------
+const UNARCHIVE = hostTool("unarchive_session", ["session"]);
+const SEND_CONTINUE = hostTool("send_message", ["session", "continue-text"]);
+/** 开一个新会话、登记或换绑，再设权限模式与标题（app 接管时会套用文件夹记住的模式）。 */
+const desktopLaunch = (input) => Object.freeze([
+    helper("launch", windowArguments(input), "inspect-result"),
+    registration(input.bound ? "replace" : "register", "helper-output"),
+    hostTool("set_session_permission_mode", ["session", "permission-mode"]),
+    hostTool("set_session_title", ["session", "title"]),
+]);
+const DESKTOP_STEPS = Object.freeze({
+    "ask-user": (input) => askUser(input.reason),
+    "recover-session": () => Object.freeze([UNARCHIVE]),
+    "recover-session-and-continue": () => Object.freeze([UNARCHIVE, SEND_CONTINUE]),
+    "launch-and-bind": desktopLaunch,
+    "release-claim-and-launch": releasingClaim(desktopLaunch),
+    "adopt-session": () => NOTHING,
+    "return-to-session": () => NOTHING,
+    "restart-in-place": () => NOTHING,
+    "wait-for-turn": () => NOTHING,
+    continue: () => Object.freeze([SEND_CONTINUE]),
+    none: () => NOTHING,
+});
+export function renderClaudeCodeDesktopWindowSteps(input) {
+    return DESKTOP_STEPS[input.action](input);
+}

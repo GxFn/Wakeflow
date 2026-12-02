@@ -18,6 +18,10 @@ function matches(identity, session) {
         typeof session.desktopSessionId === "string" &&
         session.desktopSessionId === identity.desktopSessionId);
 }
+/** 清单里与这个绑定相关的行（含归档的）：按句柄或桌面 id 匹配。 */
+export function matchingDesktopSessions(identity, sessions) {
+    return sessions.filter((session) => matches(identity, session));
+}
 /** 按会话标识匹配清单；归档行不算在场；同一会话出现多行时只要有一行 busy 就是 present-busy。 */
 export function classifyDesktopSessions(identity, sessions) {
     const present = sessions.filter((session) => matches(identity, session) && session.archived !== true);

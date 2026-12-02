@@ -4,6 +4,7 @@ import { wakeflowRoleToolAccess, } from "../contracts/vocabulary/wakeflow-role-t
 import { resolveWakeflowHostView, } from "../workspace/host/wakeflow-host.js";
 import { compileWakeflowWindowLaunchIntents } from "../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { createWakeflowCallerRoleGate, resolveWakeflowListedRole, } from "./wakeflow-caller-role-gate.js";
+import { createWakeflowCallerWindowResolver, } from "./wakeflow-caller-window.js";
 import { runWakeflowMcpStdio } from "./wakeflow-mcp-stdio.js";
 import { WAKEFLOW_PUBLIC_TOOLS } from "./wakeflow-public-mcp-catalog.js";
 import { registerWakeflowPublicMcpCatalog } from "./wakeflow-public-mcp-tool.js";
@@ -31,7 +32,7 @@ function windowExecutionRoots(runtime) {
  * 总是全部公共工具。每次调用之前过按窗口角色的门（ADR-0020 决定 3，F1）：服务进程的工作目录是某一种角色的
  * 窗口的执行根时，归属表之外的工具被拒绝。
  */
-export function createWakeflowMcpServer(runtime, serverVersion, listedRole = null, tools = WAKEFLOW_PUBLIC_TOOLS) {
+export function createWakeflowMcpServer(runtime, serverVersion, listedRole = null, tools = WAKEFLOW_PUBLIC_TOOLS, callerWindows = null) {
     const server = new McpServer({
         name: `wakeflow-${runtime.current.hostId}`,
         version: serverVersion,
@@ -51,6 +52,7 @@ export function createWakeflowMcpServer(runtime, serverVersion, listedRole = nul
         }),
         listedTools: listedRole === null ? null : wakeflowRoleToolAccess(listedRole),
         callerRole: listedRole,
+        callerWindows,
     });
     return server;
 }
@@ -64,5 +66,12 @@ export function runWakeflowMcp(runtime, serverVersion) {
         env: process.env,
         executionRoots: windowExecutionRoots(runtime),
     });
-    return runWakeflowMcpStdio(async () => createWakeflowMcpServer(runtime, serverVersion, await listedRole));
+    // 1.4.10：这个服务进程属于哪个窗口，一个进程认一次（按工作区根，认不出的下次再试）。父进程号与启动时刻在这里读。
+    const callerWindows = createWakeflowCallerWindowResolver({
+        hostId: runtime.current.hostId,
+        enabled: runtime.current.callerResolution === "server-parent-process",
+        parentPid: process.ppid,
+        startedAt: performance.timeOrigin,
+    });
+    return runWakeflowMcpStdio(async () => createWakeflowMcpServer(runtime, serverVersion, await listedRole, WAKEFLOW_PUBLIC_TOOLS, callerWindows));
 }

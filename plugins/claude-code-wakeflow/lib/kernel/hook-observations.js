@@ -337,15 +337,19 @@ export function createHostHookObservation(input) {
 function optionalKey(object, key) {
     return object[key] ?? null;
 }
-/** 严格解析一条持久化记录；键集、摘要与标识必须自洽。 */
+/**
+ * 解析一条持久化记录：必有的键一个不少，认得的键逐个核对取值，摘要与标识必须自洽。认不得的键略过（1.4.10）：
+ * 更新途中，新版观察器写下的记录可能多一个可选键，旧版的读者不能因此把整条记录当成读不出（那会让它的 status 降级、
+ * verify 的 host-hook-channel 门失败）；所以这一版先让读者容得下，新键留到下一版才写。记录标识只由认得的键派生，
+ * 略过的键不影响它。
+ */
 function parseHostHookObservation(value) {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
         fail("invalid-request", "hook-record", "$record");
     }
     const object = value;
     const keys = Object.keys(object);
-    if (RECORD_KEYS.some((key) => !keys.includes(key)) ||
-        keys.some((key) => !RECORD_KEYS.includes(key) && !OPTIONAL_RECORD_KEYS.includes(key))) {
+    if (RECORD_KEYS.some((key) => !keys.includes(key))) {
         fail("invalid-request", "hook-record", "$record");
     }
     if (object.kind !== RECORD_KIND || object.schemaVersion !== 1) {

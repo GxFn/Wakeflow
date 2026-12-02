@@ -465,8 +465,8 @@
     },
     {
       "path": "lib/capabilities/endpoint/service.js",
-      "bytes": 58522,
-      "sha256": "sha256:133b35974891564fea8698c7ea8dce5f8a0f6f083073aa679d7aec15cbc9e5e6",
+      "bytes": 58911,
+      "sha256": "sha256:3c83cddb457cbef913b2eeb7386798d899bb033d1dfaa4dca64ccf1f0fb94809",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1053,8 +1053,8 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js",
-      "bytes": 12932,
-      "sha256": "sha256:5681c84cbcc82eec5f257680f92861845f5686e60cca9865211abaa4b8e57b00",
+      "bytes": 13014,
+      "sha256": "sha256:045841df03637f577639bafa5cf77db8e469515abc6fa7357141d65e1f719f28",
       "mode": "0644",
       "scope": "shared"
     },
@@ -3223,8 +3223,8 @@
     },
     {
       "path": "lib/kernel/hook-observations.js",
-      "bytes": 48677,
-      "sha256": "sha256:d2dca6391fe104d90d790153b3ae1ff7e051a812d9bdd431359569dc89df2ac2",
+      "bytes": 49020,
+      "sha256": "sha256:3fac7119bc33c89de8434735da65ee473aa88a5d6eca58b70bf62caf189143ef",
       "mode": "0644",
       "scope": "shared"
     },

@@ -99,6 +99,14 @@ function configuredTmuxSocketName(hosts) {
         return null;
     return typeof host.tmux.socketName === "string" ? host.tmux.socketName : null;
 }
+/** 这一个窗口对清单的期待：在判断的窗口、当前绑定、配置的 socket。 */
+function tmuxExpectation(input, binding) {
+    return {
+        windowId: input.windowId,
+        bindingId: binding.bindingId,
+        socketName: configuredTmuxSocketName(input.hosts),
+    };
+}
 function classifyTmuxLiveness(input) {
     const { binding, locator, observation } = input;
     if (observation.kind !== "tmux-panes")
@@ -106,8 +114,9 @@ function classifyTmuxLiveness(input) {
     if (locator === null || binding === null || locator.provider !== TMUX_PROVIDER) {
         return wakeflowWindowLivenessWithoutEvidence(observation);
     }
-    const status = classifyTmuxPanes(toTmuxLocator(locator), { bindingId: binding.bindingId, socketName: configuredTmuxSocketName(input.hosts) }, observation.panes);
-    // pane 没了或已死是确定不在；只有 live 是确定还在；其余状态说明对不上，什么也证明不了。
+    const status = classifyTmuxPanes(toTmuxLocator(locator), tmuxExpectation(input, binding), observation);
+    // pane 没了或已死是确定不在；只有 live 是确定还在；其余状态说明对不上，什么也证明不了——为别的窗口取的清单与
+    // 截过的清单里缺了这一行（1.4.10）也在其中：释放认领与退役在不全的清单上不放行。
     const presence = status === "live"
         ? "alive"
         : status === "missing" || status === "pane-dead"
@@ -137,10 +146,17 @@ const UNOBSERVABLE = Object.freeze({
 const UNKNOWN_PRESENCE = Object.freeze({
     kind: "unknown",
 });
+/** 分类说观察没有覆盖这个窗口：定位属于别的绑定代际、别的 socket，或清单是为别的窗口取的。 */
+const NOT_COVERING_STATUSES = Object.freeze([
+    "binding-mismatch",
+    "host-context-drift",
+    "list-for-other-window",
+]);
 /**
- * tmux 窗格清单对窗口判断说了什么（1.4.10）：活着的窗格在场，带窗格里 claude 的进程号与屏幕类别（助手从批 3 起
- * 写，没写就是 null 与 unknown）；窗格没了或已死是不在场，会话对话过才能在新窗格里恢复；定位属于别的绑定代际或
- * 别的 socket、观察不是窗格清单、没有定位可对照，都是没有覆盖这个窗口；其余对不上的状态什么也证明不了。
+ * tmux 窗格清单对窗口判断说了什么（1.4.10）：活着的窗格在场，带窗格里 claude 的进程号与屏幕类别（没写就是 null
+ * 与 unknown）；窗格没了或已死是不在场，会话对话过才能在新窗格里恢复；截过的清单缺了这一行（分类的
+ * missing-from-truncated-list）什么也证明不了；定位属于别的绑定代际或别的 socket、清单是为别的窗口取的、观察不是
+ * 窗格清单、没有定位可对照，都是没有覆盖这个窗口；其余对不上的状态什么也证明不了。
  */
 function observeTmuxPresence(input) {
     const { binding, locator, observation } = input;
@@ -149,16 +165,16 @@ function observeTmuxPresence(input) {
     if (locator === null || locator.provider !== TMUX_PROVIDER)
         return UNOBSERVABLE;
     const tmuxLocator = toTmuxLocator(locator);
-    const panes = observation.panes;
-    const status = classifyTmuxPanes(tmuxLocator, { bindingId: binding.bindingId, socketName: configuredTmuxSocketName(input.hosts) }, panes);
-    if (status === "binding-mismatch" || status === "host-context-drift")
+    const listing = observation;
+    const status = classifyTmuxPanes(tmuxLocator, tmuxExpectation(input, binding), listing);
+    if (NOT_COVERING_STATUSES.includes(status))
         return UNOBSERVABLE;
     if (status === "missing" || status === "pane-dead") {
         return Object.freeze({ kind: "absent", restorable: "if-conversed" });
     }
     if (status !== "live")
         return UNKNOWN_PRESENCE;
-    const pane = relatedTmuxPane(tmuxLocator, panes);
+    const pane = relatedTmuxPane(tmuxLocator, listing.panes);
     return Object.freeze({
         kind: "present",
         hostProcessId: pane?.pid ?? null,

@@ -363,18 +363,26 @@ function admitHandle(context, observation) {
     }
 }
 /**
- * 存活观察交给窗口传输端口分类（open-items L6）：观察的种类不是本传输的、定位记录是另一种传输留下的、
- * 或者没有绑定可对照时，端口的结论都是"什么也证明不了"。
+ * 交给窗口传输端口的一份存活观察与它要对照的一切：在判断的窗口（请求的 `windowId`；观察说自己是为别的窗口取的就
+ * 不覆盖它）、当前绑定、落盘的定位记录与配置的 `hosts` 段。释放认领、退役与 inspect 都从这里取。
  */
-function classifyLiveness(context, loaded, observation) {
-    return context.transport.classifyLiveness({
+function livenessInputOf(context, loaded, windowId, observation) {
+    return {
+        windowId,
         binding: loaded.binding === null
             ? null
             : { bindingId: loaded.binding.bindingId, handleValue: loaded.binding.handle.value },
         locator: loaded.locator,
         observation,
         hosts: context.snapshot.model.hosts,
-    });
+    };
+}
+/**
+ * 存活观察交给窗口传输端口分类（open-items L6）：观察的种类不是本传输的、定位记录是另一种传输留下的、
+ * 没有绑定可对照，或观察是为别的窗口取的时，端口的结论都是"什么也证明不了"。
+ */
+function classifyLiveness(context, loaded, windowId, observation) {
+    return context.transport.classifyLiveness(livenessInputOf(context, loaded, windowId, observation));
 }
 function creationCommand(context, observation) {
     return Object.freeze({
@@ -410,15 +418,15 @@ function toCommand(context, loaded, request) {
                 operation: "decommission",
                 expectedBindingId: request.expectedBindingId,
                 expectedBindingDigest: request.expectedBindingDigest,
-                preClose: classifyLiveness(context, loaded, request.closure.preClose),
+                preClose: classifyLiveness(context, loaded, request.windowId, request.closure.preClose),
                 closeResult: request.closure.closeResult.status,
-                postClose: classifyLiveness(context, loaded, request.closure.postClose),
+                postClose: classifyLiveness(context, loaded, request.windowId, request.closure.postClose),
             });
         case "release-claim":
             return Object.freeze({
                 operation: "release-claim",
                 expectedClaimDigest: request.expectedClaimDigest,
-                liveness: classifyLiveness(context, loaded, request.evidence.liveness),
+                liveness: classifyLiveness(context, loaded, request.windowId, request.evidence.liveness),
             });
     }
 }
@@ -577,26 +585,19 @@ const UNOBSERVABLE = Object.freeze({
     kind: "unobservable",
 });
 /** 交给 inspect 的存活观察经窗口传输端口分类成判断的在场；读不出是"观察不了"；没有给为 null。 */
-function presenceObservationOf(context, loaded, liveness) {
+function presenceObservationOf(context, loaded, windowId, liveness) {
     if (liveness === null)
         return null;
     if (liveness === "unreadable")
         return UNOBSERVABLE;
-    return context.transport.observePresence({
-        binding: loaded.binding === null
-            ? null
-            : { bindingId: loaded.binding.bindingId, handleValue: loaded.binding.handle.value },
-        locator: loaded.locator,
-        observation: liveness,
-        hosts: context.snapshot.model.hosts,
-    });
+    return context.transport.observePresence(livenessInputOf(context, loaded, windowId, liveness));
 }
 /**
  * 这个窗口的状况与唯一的动作（1.4.10 设计 4.2）：与 status 同一个汇集（`assembleWindowFacts`）、同一个判断
  * （`judgeWindow`）。inspect 带了存活观察时由窗口传输端口分类成在场；手里有认领时读这份投递的事实（第 8 行）；
  * 认出调用窗口就是这个窗口时，Controller 重启自己不先确认空闲。
  */
-async function windowJudgmentOf(context, loaded, liveness) {
+async function windowJudgmentOf(context, loaded, windowId, liveness) {
     const binding = loaded.binding;
     const index = loaded.sessions.index;
     const started = binding === null ? null : index.runtimeOf(binding.handle.value);
@@ -625,7 +626,7 @@ async function windowJudgmentOf(context, loaded, liveness) {
                 now: loaded.now,
                 signal: context.signal,
             }),
-        observation: presenceObservationOf(context, loaded, liveness),
+        observation: presenceObservationOf(context, loaded, windowId, liveness),
         self: context.caller !== null && context.caller.windowId === context.window?.windowId,
         transport: context.host.transport,
     }));
@@ -634,7 +635,7 @@ async function inspectionResult(context, loaded, liveness) {
     if (context.window === null || context.intent === null) {
         fail("not-found", "window-unknown", "$request.windowId");
     }
-    const judgment = await windowJudgmentOf(context, loaded, liveness);
+    const judgment = await windowJudgmentOf(context, loaded, context.window.windowId, liveness);
     return {
         kind: "WakeflowWindowBindingInspection",
         schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION,

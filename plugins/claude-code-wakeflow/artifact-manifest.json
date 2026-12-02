@@ -542,8 +542,8 @@
     },
     {
       "path": "lib/capabilities/endpoint/service.js",
-      "bytes": 58522,
-      "sha256": "sha256:133b35974891564fea8698c7ea8dce5f8a0f6f083073aa679d7aec15cbc9e5e6",
+      "bytes": 58911,
+      "sha256": "sha256:3c83cddb457cbef913b2eeb7386798d899bb033d1dfaa4dca64ccf1f0fb94809",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1130,8 +1130,8 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js",
-      "bytes": 12932,
-      "sha256": "sha256:5681c84cbcc82eec5f257680f92861845f5686e60cca9865211abaa4b8e57b00",
+      "bytes": 13014,
+      "sha256": "sha256:045841df03637f577639bafa5cf77db8e469515abc6fa7357141d65e1f719f28",
       "mode": "0644",
       "scope": "shared"
     },
@@ -3300,15 +3300,15 @@
     },
     {
       "path": "lib/hosts/claude-code/claude-code-tmux-asset.js",
-      "bytes": 12282,
-      "sha256": "sha256:a12044f390a346a70ddb5df34c4800c15b667cafbec1d20e6caa784cdec66a32",
+      "bytes": 13268,
+      "sha256": "sha256:a70d2225cb431514ca4d092a730ceb44e1fa5d90de072e61d0219b53ec5da38f",
       "mode": "0644",
       "scope": "current-host"
     },
     {
       "path": "lib/hosts/claude-code/claude-code-tmux-pane-classification.js",
-      "bytes": 2793,
-      "sha256": "sha256:fbef30fa01efba291b38595f5315422d78cb9540ec92ab9f2a15cdf8978a877c",
+      "bytes": 3887,
+      "sha256": "sha256:e32e9bd8437e0bb09e0e0fca2d8412c3fa4c9b37170e95d7bdb231890b5f9466",
       "mode": "0644",
       "scope": "current-host"
     },
@@ -3335,8 +3335,8 @@
     },
     {
       "path": "lib/hosts/claude-code/claude-code-window-transport-ports.js",
-      "bytes": 12785,
-      "sha256": "sha256:07f5245f0ba4f5b327f853c6466ce177c8f7781635ffef67f12307a75fd2d6ec",
+      "bytes": 13477,
+      "sha256": "sha256:484597256a790fc3c1cb5a411dd9e0384a906f34e4f18d0cc5b772769034bc68",
       "mode": "0644",
       "scope": "current-host"
     },
@@ -3363,8 +3363,8 @@
     },
     {
       "path": "lib/hosts/claude-code/generated/claude-code-tmux-helper.generated.js",
-      "bytes": 174979,
-      "sha256": "sha256:fc82242f0606a0f5b97e50cc1ec642e44eb5c009c59947bbe939ec46e3da23b2",
+      "bytes": 175973,
+      "sha256": "sha256:607cdbf5c3a16cc10010bcb919032e94d7fc6fe338ca316f5ae84226304752e6",
       "mode": "0644",
       "scope": "current-host"
     },
@@ -3433,8 +3433,8 @@
     },
     {
       "path": "lib/kernel/hook-observations.js",
-      "bytes": 48677,
-      "sha256": "sha256:d2dca6391fe104d90d790153b3ae1ff7e051a812d9bdd431359569dc89df2ac2",
+      "bytes": 49020,
+      "sha256": "sha256:3fac7119bc33c89de8434735da65ee473aa88a5d6eca58b70bf62caf189143ef",
       "mode": "0644",
       "scope": "shared"
     },

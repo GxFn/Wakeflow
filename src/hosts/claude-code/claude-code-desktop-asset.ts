@@ -13,7 +13,7 @@ import {
  *
  * 与 tmux 助手同一发布机制与同一允许规则形状：装在工作区私有运行时目录里，Agent 用 `node` 调用，
  * stdout 恰好一行 JSON。发送、改名、归档由 Controller 直接用桌面会话工具完成，助手只做三步开窗、
- * 读会话清单与等待落地记录，永不 `claude rm`。Wakeflow 本身仍不 spawn 任何进程，落地仍只看 hook 记录。
+ * 读会话清单、等待落地记录、清空之后的重新接上与让它继续之前的记录，永不 `claude rm`。Wakeflow 本身仍不 spawn 任何进程，落地仍只看 hook 记录。
  *
  * 子命令（都从工作区根以 `node .wakeflow-local/runtime/hosts/claude-code/operations/assets/desktop.mjs
  * <子命令>` 调用）：
@@ -49,7 +49,15 @@ import {
  *   信任记录按仓库顶层认，工作区根的一条记录覆盖 Controller、Design、Test 三个窗口；`not-trusted` 的拒绝也带
  *   `trustRoot`，Agent 按不同的 `trustRoot` 去重后只问用户一次。
  * - `sessions`：`claude agents --json` 的 interactive 行转成 `desktop-sessions` 存活观察（sessionId、
- *   status busy / idle、cwd、name、pid；最多 64 行），Wakeflow 据此分类，Agent 不判存活。
+ *   status busy / idle、cwd、name、pid；最多 64 行），Wakeflow 据此分类，Agent 不判存活。它是进程视图
+ *   （`source: process-view`，1.4.10）：空闲退出的会话不在其中，所以只说得出"在"，说不出"不在"。
+ * - `rebind --window <windowId>`（1.4.10，X37）：stdin 同 launch。窗口的会话被 `/clear` 清空之后，按 tmux 助手的
+ *   同一条规则与同一份记录查询从 hook 记录里挑出接替的会话，打印与 launch 同形的 observation：`handle` 是接替的
+ *   会话，`desktop.sessionId` 是定位器里原来的桌面 id（清空不换桌面会话）；Controller 用 `replace` 登记。没有链接
+ *   拒绝为 `session-not-cleared`，没有绑定为 `binding-missing`，没有桌面定位为 `locator-missing`。
+ * - `nudge --window <windowId> [--text <phrase>]`（1.4.10）：不发送。进程视图里这个会话在忙时报 `busy`
+ *   （`observedBusy: working`），什么也不留；否则留下与 tmux 助手同一种 nudge 记录，印出 `status: ready` 与
+ *   `send`（桌面会话 id 与那一句，默认 "Continue."），由 Controller 用 app 的 `send_message` 发出。
  * - `landing --window <windowId> --prompt-ref <许可的 promptRef> [--wait-landing N]`：只等待并报告绑定会话里
  *   这条许可的 user-prompt-submit 记录——摘要相符（match: digest），或带着许可标识而摘要不符（match:
  *   identity，文本被宿主改动，ADR-0027）；从不发送——发送是 Controller 的桌面 `send_message`。只给

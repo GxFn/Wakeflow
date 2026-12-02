@@ -113,15 +113,16 @@ function outcomeFileOf(command, result) {
 /**
  * 推出去的续跑短句留一条记录（open-items H13）：哪个窗口、短句的摘要、什么时候。没有引用要交给谁——
  * 读它的是 Wakeflow 自己，在目标导入结果时把这一条 prompt 认作 Controller 推的，而不是任务包之外来的。
- * 只在真的推了的时候写；写不成不影响这一次推送。推的办法有两种：`nudge`，以及把被清空的窗口换回原会话时随重启
- * 带上的那一句（`resume --in-place --undo-clear`，结果里 `continued: true`；1.4.7 的 tmux 现场一轮里它被算成了
- * 窗口外的提示）。
+ * 只在推了（或就要推）的时候写；写不成不影响这一次推送。推的办法有三种：tmux 的 `nudge`（`nudged`：助手送出了），
+ * 桌面的 `nudge`（`ready`：助手不发送，印出那一句交给 app 的 `send_message`，1.4.10），以及把被清空的窗口换回原会话
+ * 时随重启带上的那一句（`resume --in-place --undo-clear`，结果里 `continued: true`；1.4.7 的 tmux 现场一轮里它被
+ * 算成了窗口外的提示）。
  * @param {string} command
  * @param {JsonRecord} result
  */
 function recordNudge(command, result) {
   const pushed =
-    (command === "nudge" && result.status === "nudged") ||
+    (command === "nudge" && (result.status === "nudged" || result.status === "ready")) ||
     (command === "resume" && result.continued === true);
   if (!pushed) return;
   if (typeof result.windowId !== "string" || typeof result.textDigest !== "string") return;

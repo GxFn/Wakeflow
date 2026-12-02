@@ -65,6 +65,11 @@ export interface WakeflowHostTransport extends WakeflowHostTransportData {
    */
   readonly clearedSessionRebind: "helper-observation" | "unsupported";
   /**
+   * 持有工作认领的窗口被清空之后，能不能回到原来的对话接着做（1.4.10，X37）：`helper` 是传输的助手在窗口里把绑定的
+   * 会话换回来（在途的投递属于它）；`none` 是这种传输上没有量过的办法，窗口判断请使用者。
+   */
+  readonly clearedSessionReturn: "helper" | "none";
+  /**
    * 记录里绑定会话以清空以外的方式结束了、同一个宿主进程此后也没有接着跑别的会话，能不能说明窗口已经不在
    * （1.4.10 设计 4.2；挑错 F2）：能，是一个窗口就是一个会话进程、关掉窗口会话才结束的传输；不能，是空闲的会话
    * 进程会自己退出（会话还在）、或结束记录会迟到的传输。不能时窗口在不在只由观察说。

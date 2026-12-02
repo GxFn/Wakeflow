@@ -26,6 +26,7 @@ import type { WakeflowWindowPresenceObservation } from "../../../src/workspace/h
 
 const TMUX: Readonly<WindowTransportFacts> = Object.freeze({
   clearedSessionRebind: "helper-observation",
+  clearedSessionReturn: "helper",
   sessionEndMeansGone: true,
   restartInPlace: "helper",
   windowLaunch: "helper",
@@ -118,8 +119,25 @@ test("在场、窗格的进程跑的就是绑定的会话、空闲，手里有�
   deepEqual(verdictOf([STARTED, PROMPTED], pane("idle"), holding), ["stalled", "continue", null]);
   deepEqual(verdictOf([STARTED, PROMPTED], pane("working"), holding), ["nominal", "none", null]);
   deepEqual(verdictOf([STARTED, PROMPTED], pane("unknown"), holding), ["nominal", "none", null]);
-  // 没带进程号：说不出窗格里跑的是哪个会话，不推。
-  deepEqual(verdictOf([STARTED, PROMPTED], pane("idle", null), holding), ["nominal", "none", null]);
+  // 没带进程号：观察说不出窗格里跑的是哪个会话，由记录说了算（1.4.10 批 4；桌面的会话清单一向如此）。记录没有
+  // 清空也没有换会话，就是绑定的那个：推。tmux 助手只对认出 claude 进程的窗格写屏幕类别，空闲而没有进程号的行它
+  // 不会写出来。
+  deepEqual(verdictOf([STARTED, PROMPTED], pane("idle", null), holding), [
+    "stalled",
+    "continue",
+    null,
+  ]);
+  // 记录说它被清空了：前面的行先成立，不推。
+  const cleared = [
+    STARTED,
+    PROMPTED,
+    record(BOUND, "session-end", 20, { endReason: "clear", hostProcessId: PROCESS }),
+    record(SUCCESSOR, "session-start", 21, { startSource: "clear", hostProcessId: PROCESS }),
+  ];
+  deepEqual(verdictOf(cleared, pane("idle", null), holding).slice(0, 2), [
+    "cleared",
+    "return-to-session",
+  ]);
 });
 
 test("屏幕上是对话框、菜单或输入框里有字：请使用者，说明是哪一种", () => {

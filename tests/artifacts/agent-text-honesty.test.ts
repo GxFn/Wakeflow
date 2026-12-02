@@ -559,6 +559,13 @@ function helperSubcommands(script: string): readonly string[] {
 const TMUX_SUBCOMMANDS = helperSubcommands(CLAUDE_CODE_TMUX_ASSET_CONTENT);
 const DESKTOP_SUBCOMMANDS = helperSubcommands(CLAUDE_CODE_DESKTOP_ASSET_CONTENT);
 
+/**
+ * 1.4.10 批 4 给桌面助手加了 `rebind`（清空之后接上，X37）与 `nudge`（让它继续之前留下记录）；教它们的文本是批 5
+ * 的事。在那之前桌面参考里还没有它们的一节，"没有的东西"一节里还按旧话列着它们。批 5 写好文本时删掉这一项，下面
+ * 两条检查就对它们照常生效。
+ */
+const DESKTOP_SUBCOMMANDS_AWAITING_TEXT: readonly string[] = Object.freeze(["nudge", "rebind"]);
+
 /** Controller 面的全部文本：技能、它的参考与 Claude 取值表（Codex 没有助手）。 */
 function controllerCorpus(): string {
   return [
@@ -581,7 +588,15 @@ test("ADR-0025：文本点名的每个助手子命令都存在，两份助手的
     "self",
     "teardown",
   ]);
-  deepEqual(DESKTOP_SUBCOMMANDS, ["landing", "launch", "preflight", "sessions", "trust"]);
+  deepEqual(DESKTOP_SUBCOMMANDS, [
+    "landing",
+    "launch",
+    "nudge",
+    "preflight",
+    "rebind",
+    "sessions",
+    "trust",
+  ]);
   const corpus = controllerCorpus();
   for (const [helper, admitted] of [
     ["tmux.mjs", TMUX_SUBCOMMANDS],
@@ -604,7 +619,10 @@ test("ADR-0025：文本点名的每个助手子命令都存在，两份助手的
   const desktop = SOURCES.find((source) => source.path === DESKTOP_REFERENCE);
   ok(desktop !== undefined, "the desktop transport reference must exist");
   const desktopText = desktop?.text ?? "";
-  for (const name of DESKTOP_SUBCOMMANDS) {
+  const taught = DESKTOP_SUBCOMMANDS.filter(
+    (name) => !DESKTOP_SUBCOMMANDS_AWAITING_TEXT.includes(name),
+  );
+  for (const name of taught) {
     ok(desktopText.includes(`\n### \`${name}`), `desktop reference lacks a section for ${name}`);
   }
   const absentStart = desktopText.indexOf(`\n${DESKTOP_ABSENT_HEADING}\n`);
@@ -613,7 +631,7 @@ test("ADR-0025：文本点名的每个助手子命令都存在，两份助手的
   for (const name of TMUX_SUBCOMMANDS.filter((entry) => !DESKTOP_SUBCOMMANDS.includes(entry))) {
     ok(absent.includes(`\`${name}\``), `the desktop reference must list ${name} as absent`);
   }
-  for (const name of DESKTOP_SUBCOMMANDS) {
+  for (const name of taught) {
     equal(absent.includes(`\`${name}\``), false, `${name} exists on desktop and is not absent`);
   }
 });

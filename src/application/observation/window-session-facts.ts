@@ -23,6 +23,8 @@ import {
  *   算没结束的结果相同。
  * - **对话过没有**（open-items W41）：保留期里有过 `user-prompt-submit` 记录。宿主不能 `--resume` 一个从未对话过
  *   的会话。
+ * - **宿主在等使用者**（open-items A7、I14；1.4.10 起窗口判断也读它）：会话最近一条记录是空闲提示以外的 Notification。
+ *   status 的 `attention` 与判断的"等着使用者"都取它。
  * - **会话在哪份制品下启动**（open-items B14，规则不变）：只认"进程启动"的那条 `session-start`——`clear` 与
  *   `compact` 是同一个宿主进程里的继续，服务没有重新装载；由清空开始、自己没有进程启动记录的会话沿清空链取同一个
  *   进程里清空前那个会话的（Y22）。
@@ -39,7 +41,18 @@ import {
 export interface WindowSessionRecordFacts extends ClearedSessionRecordFacts {
   readonly artifactManifestDigest: Sha256Digest | null;
   readonly artifactVersion: string | null;
+  /** Notification 记录的类型（A7）；别的事件为 null。记录里没有这一项的调用方（测试）可以不给。 */
+  readonly notificationType?: string | null;
 }
+
+/**
+ * 宿主是不是在等使用者（open-items A7，§13.167；I14）：会话最近一条记录是 Notification（等待权限、登录或用量提示）时
+ * 为 needed 并带类型与时刻；`idle_prompt` 只是空闲一分钟的通知、没有在等任何人，算 none；之后任何一条记录都把它
+ * 清成 none。它只说宿主在等人，不说窗口的 MCP 或指令状态。
+ */
+export type WindowSessionAttention =
+  | Readonly<{ status: "needed"; notificationType: string | null; recordedAt: string }>
+  | Readonly<{ status: "none"; notificationType: null; recordedAt: null }>;
 
 /** 会话以什么结束（W4 之下）：清空，或别的。没有结束的会话没有这一项。 */
 export type WindowSessionEnd = "clear" | "other";
@@ -55,6 +68,8 @@ export interface WindowSessionIndex {
   /** W4：结束了为结束的方式，没有结束（或没有记录）为 null。 */
   readonly endedBy: (sessionId: string) => WindowSessionEnd | null;
   readonly conversed: (sessionId: string) => boolean;
+  /** A7：宿主是不是在等使用者（会话最近一条记录）；会话没有记录为 null。 */
+  readonly attentionOf: (sessionId: string) => Readonly<WindowSessionAttention> | null;
   /** B14：会话所在进程启动时的制品；找不到进程启动记录为 null。 */
   readonly runtimeOf: (sessionId: string) => Readonly<WindowSessionRuntime> | null;
   /**
@@ -105,6 +120,11 @@ interface RuntimeMark {
   readonly runtime: Readonly<WindowSessionRuntime>;
 }
 
+interface LatestMark {
+  readonly key: string;
+  readonly attention: Readonly<WindowSessionAttention>;
+}
+
 interface FactsState {
   readonly maximum: number;
   readonly sessions: Set<string>;
@@ -112,6 +132,33 @@ interface FactsState {
   readonly latestEnd: Map<string, EndMark>;
   readonly runtimeStart: Map<string, RuntimeMark>;
   readonly conversed: Set<string>;
+  readonly latestRecord: Map<string, LatestMark>;
+}
+
+/** Claude Code 空闲提示的通知类型：窗口没有在等人（I14）。 */
+const IDLE_PROMPT_NOTIFICATION = "idle_prompt";
+
+const NO_ATTENTION: Readonly<WindowSessionAttention> = Object.freeze({
+  status: "none",
+  notificationType: null,
+  recordedAt: null,
+});
+
+function attentionOfRecord(
+  record: Readonly<WindowSessionRecordFacts>,
+): Readonly<WindowSessionAttention> {
+  const notificationType = record.notificationType ?? null;
+  if (record.event !== "notification" || notificationType === IDLE_PROMPT_NOTIFICATION) {
+    return NO_ATTENTION;
+  }
+  return Object.freeze({ status: "needed", notificationType, recordedAt: record.recordedAt });
+}
+
+function noteLatest(state: FactsState, record: Readonly<WindowSessionRecordFacts>, key: string) {
+  const previous = state.latestRecord.get(record.sessionId);
+  if (previous === undefined || previous.key <= key) {
+    state.latestRecord.set(record.sessionId, { key, attention: attentionOfRecord(record) });
+  }
 }
 
 function noteSession(state: FactsState, sessionId: string): void {
@@ -153,6 +200,7 @@ function noteEnd(state: FactsState, record: Readonly<WindowSessionRecordFacts>, 
 function addRecord(state: FactsState, record: Readonly<WindowSessionRecordFacts>): void {
   noteSession(state, record.sessionId);
   const key = clearedSessionRecordKey(record);
+  noteLatest(state, record, key);
   if (record.event === "session-start") noteStart(state, record, key);
   else if (record.event === "session-end") noteEnd(state, record, key);
   else if (record.event === "user-prompt-submit") state.conversed.add(record.sessionId);
@@ -189,6 +237,7 @@ export function createWindowSessionFactsBuilder(maximum: number): WindowSessionF
     latestEnd: new Map(),
     runtimeStart: new Map(),
     conversed: new Set(),
+    latestRecord: new Map(),
   };
   const links = createClearedSessionLinkBuilder(maximum);
   return Object.freeze({
@@ -203,6 +252,7 @@ export function createWindowSessionFactsBuilder(maximum: number): WindowSessionF
         links: built,
         endedBy: (sessionId: string) => endedIn(state, sessionId),
         conversed: (sessionId: string) => state.conversed.has(sessionId),
+        attentionOf: (sessionId: string) => state.latestRecord.get(sessionId)?.attention ?? null,
         runtimeOf: (sessionId: string) => {
           const runtimeSession = built.runtimeSessionOf(sessionId, loadsRuntime);
           return runtimeSession === null
@@ -221,6 +271,7 @@ export const NO_WINDOW_SESSION_FACTS: Readonly<WindowSessionIndex> = Object.free
   links: NO_CLEARED_SESSION_LINKS,
   endedBy: () => null,
   conversed: () => false,
+  attentionOf: () => null,
   runtimeOf: () => null,
   movedOnFrom: () => null,
 });

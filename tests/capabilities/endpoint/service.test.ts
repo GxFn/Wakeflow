@@ -1549,7 +1549,10 @@ test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id �
   if (present.kind !== "WakeflowWindowBindingInspection")
     throw new Error("Expected an inspection.");
   equal(present.locator.status, "present");
-  equal(JSON.stringify(present).includes(desktop.sessionId), false, "desktop id leaked");
+  // 1.4.10：inspect 给出定位记下的桌面会话 id（与许可的 hostAction 给的是同一个），Controller 按它查那一个会话；
+  // 登记与换绑的结果仍不带它，绑定摘要也不带句柄。
+  deepEqual({ ...present.locator }, { status: "present", sessionId: desktop.sessionId });
+  equal(JSON.stringify(present.binding).includes(sessionId), false, "handle leaked");
   const replayed = await register({ ...base, desktop });
   if (replayed.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected a mutation.");
   equal(replayed.disposition, "replayed");
@@ -1662,9 +1665,11 @@ test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id �
     cwd: path.resolve(root, placement),
     recordedAt: parseUtcInstant("2026-10-30T10:05:00.000Z"),
   });
+  // 1.4.10：关闭之后的证据要为这个窗口按桌面 id 查过（带 windowId），查无此会话才是不在了；默认清单里没有这一行
+  // 什么也证明不了（见 desktop-liveness.test.ts）。
   const verified = await decommission(
     { kind: "desktop-sessions", sessions: [{ sessionId: third, status: "idle" }] },
-    { kind: "desktop-sessions", sessions: [] },
+    { kind: "desktop-sessions", source: "session-list", windowId, sessions: [] },
     {
       expectedBindingId: final.binding.bindingId,
       expectedBindingDigest: final.binding.bindingDigest,

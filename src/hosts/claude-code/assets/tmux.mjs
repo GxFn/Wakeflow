@@ -3,21 +3,16 @@
 // wakeflow-tmux-helper-schema: 1
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { opendirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import {
-  clearedSessionSuccessor,
-  isClearedSessionFact,
-  processMovedOn,
-} from "./shared/cleared-session.mjs";
+import { isClearedSessionFact, processMovedOn } from "./shared/cleared-session.mjs";
+import { clearedSuccessorOf, sessionStartFacts } from "./shared/cleared-session-records.mjs";
 import { emit, HelperFailure, refuse, unexpectedDetail } from "./shared/failure.mjs";
 import {
   DEFAULT_LANDING_WAIT_SECONDS,
   HOOK_POLL_MS,
-  hookNames,
   landingRecord,
   latestHookRecord,
-  readHookRecord,
   sessionStartNames,
   sessionStartRecord,
   sleep,
@@ -37,17 +32,21 @@ import {
 import { withObservationFiles } from "./shared/observation-files.mjs";
 import {
   DIGEST_PATTERN,
+  NUDGE_DEFAULT_TEXT,
+  nudgeTextDigestOf,
   PERMIT_PROMPT_REF_PATTERN,
+  parseNudgeText,
   promptDigestOf,
   promptPermitIdsOf,
 } from "./shared/prompt-rules.mjs";
 import { MAX_STDIN_BYTES, readStdinJson, readStdinText } from "./shared/stdin.mjs";
-import { cleanLabel, isControl, SGR_PATTERN, sha256 } from "./shared/text.mjs";
+import { cleanLabel, SGR_PATTERN, sha256 } from "./shared/text.mjs";
 import {
   BINDINGS,
   HANDLE_KIND,
   HOST_ID,
   knownRole,
+  listJsonNames,
   LOCATORS,
   MAX_RECORD_BYTES,
   parseWindowId,
@@ -117,8 +116,6 @@ const SESSION_STATUS_OPTIONS = Object.freeze([
 const MAX_PANES = 16;
 const MARKER_MINIMUM = 12;
 const MARKER_MAXIMUM = 96;
-const NUDGE_DEFAULT_TEXT = "Continue.";
-const NUDGE_TEXT_MAXIMUM = 256;
 const SCREEN_TAIL_LINES = 12;
 // Claude Code 自己渲染输入框时用的折叠指示模式（2.1.282）：带行数或不带。
 const PASTED_TEXT_INDICATOR = /\[Pasted text #[0-9]+(?: \+([0-9]+) lines)?\]/gu;
@@ -158,33 +155,6 @@ const MAX_PROCESS_ARGUMENTS = 8192;
 // pod 窗口显示名里 pod 名与标题之间的分隔，由 Claude 启动指令模块的同一常量在构建本脚本时填入（open-items W28）：
 // mark 据此算出与 launch 相同的 tmux 窗口名（worktree pod 去掉 "<pod 名> · " 前缀，§13.186）。
 const POD_WINDOW_TITLE_SEPARATOR = __WAKEFLOW_POD_WINDOW_TITLE_SEPARATOR__;
-
-/** @param {string} directory */
-function listJsonNames(directory) {
-  let handle = null;
-  /** @type {string[]} */
-  const names = [];
-  try {
-    handle = opendirSync(directory);
-    for (;;) {
-      const entry = handle.readSync();
-      if (entry === null) break;
-      if (entry.isFile() && entry.name.endsWith(".json")) names.push(entry.name);
-    }
-  } catch {
-    return [];
-  } finally {
-    if (handle !== null) {
-      try {
-        handle.closeSync();
-      } catch {
-        // diagnostic enumeration is already closed
-      }
-    }
-  }
-  names.sort();
-  return names;
-}
 
 /**
  * @param {HelperConfig} config
@@ -287,17 +257,7 @@ function parseArguments(argv) {
       options.waitLanding = seconds;
       index += 1;
     } else if (argument === "--text") {
-      const text = rest[index + 1];
-      const characters = typeof text === "string" ? [...text] : [];
-      if (
-        characters.length === 0 ||
-        characters.length > NUDGE_TEXT_MAXIMUM ||
-        text.trim().length === 0 ||
-        characters.some((character) => isControl(character.codePointAt(0) ?? 0))
-      ) {
-        refuse("text-invalid");
-      }
-      options.text = text;
+      options.text = parseNudgeText(rest[index + 1]);
       index += 1;
     } else if (argument === "--handle-digest") {
       const digest = rest[index + 1];
@@ -1204,7 +1164,9 @@ function resumeInPlace(context, windowId, launchIntent, execution, sessionId, op
     windowId,
     resumed: true,
     inPlace: true,
-    ...(continueText === null ? {} : { continued: true, textDigest: sha256(continueText.trim()) }),
+    ...(continueText === null
+      ? {}
+      : { continued: true, textDigest: nudgeTextDigestOf(continueText) }),
     observation: creationObservation(
       sessionId,
       launchIntent.intentDigest,
@@ -1579,89 +1541,9 @@ function commandSelf(config, options) {
 }
 
 // ---- 清空之后重新接上（open-items Y22） ----------------------------------------------------------
-// 用户在已绑定的窗口里输入 /clear：同一个 claude 进程里旧会话结束、新会话开始，绑定还指着旧的标识。hook 记录里旧会话
-// 的 session-end 带 endReason "clear"，新会话的 session-start 带 startSource "clear"，两条都带宿主进程号；规则在
-// shared/cleared-session.mjs，与 status 的同一条。
-
-// 助手按事件名列记录文件；清空的接续要看旧会话结束之后的每一种记录。
-const HOOK_EVENT_NAMES = Object.freeze([
-  "session-start",
-  "user-prompt-submit",
-  "stop",
-  "session-end",
-  "notification",
-  "turn-complete",
-]);
-const CLEARED_QUERY_MAXIMUM = 16384;
-
-/** 绑定目录里每个窗口绑着的会话 id。 */
-function boundSessionIds() {
-  const directory = path.join(ROOT, ...BINDINGS.split("/"));
-  /** @type {Set<string>} */
-  const sessionIds = new Set();
-  for (const name of listJsonNames(directory)) {
-    const binding = readBoundedJson(path.join(directory, name), MAX_RECORD_BYTES);
-    const value = binding?.handle?.kind === HANDLE_KIND ? binding.handle.value : null;
-    if (typeof value === "string") sessionIds.add(value);
-  }
-  return sessionIds;
-}
-
-/**
- * 会话 sessionId 最近的一条 session-end 记录与它的文件名（文件名的次序就是记录的先后）；没有为 null。
- * @param {string} sessionId
- */
-function latestSessionEnd(sessionId) {
-  /** @type {{ name: string, record: JsonRecord } | null} */
-  let latest = null;
-  for (const name of hookNames("session-end")) {
-    const record = readHookRecord(name);
-    if (record === null || record.sessionId !== sessionId) continue;
-    const basename = path.basename(name);
-    if (latest === null || basename > latest.name) latest = { name: basename, record };
-  }
-  return latest;
-}
-
-/**
- * 会话 sessionId 最近一条 session-end 记录与它之后的全部记录；会话没有 session-end 记录时为空。
- * @param {string} sessionId
- */
-function recordsSinceLatestEnd(sessionId) {
-  const end = latestSessionEnd(sessionId);
-  if (end === null || !isClearedSessionFact(end.record)) return [];
-  const facts = [end.record];
-  for (const event of HOOK_EVENT_NAMES) {
-    for (const name of hookNames(event)) {
-      if (path.basename(name) <= end.name) continue;
-      const record = readHookRecord(name);
-      if (!isClearedSessionFact(record)) continue;
-      if (facts.length >= CLEARED_QUERY_MAXIMUM) refuse("hook-query-incomplete");
-      facts.push(record);
-    }
-  }
-  return facts;
-}
-
-/** 全部 session-start 记录里排序所需的字段齐全的那些。 */
-function sessionStartFacts() {
-  const facts = [];
-  for (const name of hookNames("session-start")) {
-    const record = readHookRecord(name);
-    if (!isClearedSessionFact(record)) continue;
-    if (facts.length >= CLEARED_QUERY_MAXIMUM) refuse("hook-query-incomplete");
-    facts.push(record);
-  }
-  return facts;
-}
-
-/**
- * 绑定会话被清空之后接着它的会话，另带两者共同的宿主进程号；没有链接为 null。
- * @param {string} sessionId
- */
-function clearedSuccessorOf(sessionId) {
-  return clearedSessionSuccessor(recordsSinceLatestEnd(sessionId), sessionId, boundSessionIds());
-}
+// 用户在已绑定的窗口里输入 /clear：同一个 claude 进程里旧会话结束、新会话开始，绑定还指着旧的标识。规则在
+// shared/cleared-session.mjs，与 status 的同一条；按文件名取出它要看的记录在 shared/cleared-session-records.mjs，
+// 桌面助手的 rebind 用同一份（X37）。
 
 // resume 的守卫：窗格里的 claude 进程就是清空了绑定会话的那个进程时，--resume <旧会话> 会撤销用户的清空、并把
 // 旧标识当作窗口的会话报出去。唯一该撤销的情形是窗口在清空时持有工作认领（1.4.7 的 tmux 现场一轮）：在途的投递
@@ -2362,7 +2244,7 @@ function commandNudge(config, options) {
     windowId,
     status: "nudged",
     evidenceDigest,
-    textDigest: sha256(text.trim()),
+    textDigest: nudgeTextDigestOf(text),
   };
 }
 

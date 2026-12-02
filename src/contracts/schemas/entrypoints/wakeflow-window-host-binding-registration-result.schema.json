@@ -3,7 +3,7 @@
   "$id": "urn:wakeflow:entrypoints:window-host-binding-registration-result:v1",
   "x-wakeflow-runtime-export": "WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA",
   "title": "WakeflowWindowHostBindingRegistrationResultV1",
-  "description": "One execution-endpoint result: an inspection with the recomputed launch intent and state, or a mutation receipt; no raw handles, tmux coordinates, desktop session ids or paths (the locator is projected only as present, absent or not-applicable); every result carries next.",
+  "description": "One execution-endpoint result: an inspection with the recomputed launch intent and state, or a mutation receipt; no session handles, tmux coordinates or paths (the locator is projected as present, absent or not-applicable, and on the desktop transport an inspection adds the desktop session id the app's tools take); every result carries next.",
   "type": "object",
   "oneOf": [
     {
@@ -362,6 +362,12 @@
           "properties": {
             "status": {
               "enum": ["present", "absent", "not-applicable"]
+            },
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "The host session the locator names, where the transport locates a window by one (the desktop app's `local_` id): look that session up by it rather than by title."
             }
           }
         },
@@ -613,6 +619,7 @@
         "observation-unavailable",
         "checkout-branch-exists",
         "session-switched",
+        "cleared-holding-work",
         "dialog",
         "menu",
         "input-not-empty"

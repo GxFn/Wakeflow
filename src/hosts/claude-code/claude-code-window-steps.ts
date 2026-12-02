@@ -17,8 +17,9 @@ import type {
  *
  * - tmux：助手调用与记下它们结果的登记操作（`relocate`、`replace`、`release-claim`）交错，开窗口或换窗格之后
  *   `mark`。重开一个已登记的窗口先 `close`（窗格已经不在时它不动任何东西，报 unknown）。
- * - 桌面：助手只有 `launch`；恢复归档、发一句话、设权限模式与标题是 app 自己的工具。桌面没有原地重启、也还没有
- *   清空之后重新接上的做法（open-items X37），判断在这种传输上不给这几个动作，这里也就没有步骤。
+ * - 桌面：助手有 `launch`、清空之后的 `rebind` 与让它继续的 `nudge`（1.4.10，X37）；恢复归档、发一句话、设权限模式
+ *   与标题是 app 自己的工具。桌面没有原地重启，也没有量过回到被清空的对话的办法，判断在这种传输上不给这两个动作，
+ *   这里也就没有步骤。
  * - 手里有认领又要重开：先凭交给 inspect 的存活观察释放认领、记下投递的结局，重开之后重新准备投递。
  * - "请使用者"只有原因，没有可运行的；等这一轮结束与不用动都没有步骤。
  */
@@ -129,6 +130,13 @@ export function renderClaudeCodeTmuxWindowSteps(
 const UNARCHIVE = hostTool("unarchive_session", ["session"]);
 const SEND_CONTINUE = hostTool("send_message", ["session", "continue-text"]);
 
+/**
+ * 让它继续（1.4.10）：助手的 `nudge` 不发送，只守它看得见的（进程视图里会话在忙就拒绝）、留下与 tmux 同一种记录并
+ * 印出那一句；发送是 app 的 `send_message`。
+ */
+const desktopContinue: StepRenderer = (input) =>
+  Object.freeze([helper("nudge", windowArguments(input), null), SEND_CONTINUE]);
+
 /** 开一个新会话、登记或换绑，再设权限模式与标题（app 接管时会套用文件夹记住的模式）。 */
 const desktopLaunch: StepRenderer = (input) =>
   Object.freeze([
@@ -141,14 +149,21 @@ const desktopLaunch: StepRenderer = (input) =>
 const DESKTOP_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Object.freeze({
   "ask-user": (input) => askUser(input.reason),
   "recover-session": () => Object.freeze([UNARCHIVE]),
-  "recover-session-and-continue": () => Object.freeze([UNARCHIVE, SEND_CONTINUE]),
+  "recover-session-and-continue": (input) => Object.freeze([UNARCHIVE, ...desktopContinue(input)]),
   "launch-and-bind": desktopLaunch,
   "release-claim-and-launch": releasingClaim(desktopLaunch),
-  "adopt-session": () => NOTHING,
+  // 清空之后认下接替的会话（X37）：桌面 id 不变，助手的 `rebind` 按 hook 记录取新会话，`replace` 登记。
+  "adopt-session": (input) =>
+    Object.freeze([
+      helper("rebind", windowArguments(input), "inspect-result"),
+      registration("replace", "helper-output"),
+    ]),
+  // 判断在桌面上不给这两个动作：回到被清空的对话没有量过的办法（请使用者，cleared-holding-work），原地重启由 app
+  // 在下一条消息时自己做。
   "return-to-session": () => NOTHING,
   "restart-in-place": () => NOTHING,
   "wait-for-turn": () => NOTHING,
-  continue: () => Object.freeze([SEND_CONTINUE]),
+  continue: desktopContinue,
   none: () => NOTHING,
 });
 

@@ -170,51 +170,58 @@ test("tmux 的观察没有覆盖这个窗口：定位属于别的绑定代际、
   );
 });
 
-test("桌面的在场：会话清单里未归档的行在场（忙为 working）；只有会话清单能说不在场——归档的可以恢复，不在清单的不能", () => {
+test("桌面的在场（1.4.10）：未归档的行在场（忙为 working），说不出里面跑的是哪个会话；只有归档的行是归档了（可以恢复）；一行也没有时只有为这个窗口查过的会话清单说得出不在了（不能恢复）；为别的窗口取的观察没有覆盖这个窗口；其余什么也证明不了", () => {
+  const OTHER_WINDOW = "window_66666666-6666-4666-8666-666666666666";
   const row = (extra: Record<string, unknown> = {}) => ({
     sessionId: BINDING.handleValue,
     status: "idle",
     ...extra,
   });
-  deepEqual(DESKTOP.observePresence(input(sessions("session-list", [row()]), "desktop")), {
-    kind: "present",
-    hostProcessId: null,
-    sessionId: BINDING.handleValue,
-    screen: "idle",
-  });
+  const scoped = (rows: readonly Record<string, unknown>[], windowId = WINDOW) =>
+    ({
+      kind: "desktop-sessions",
+      source: "session-list",
+      windowId,
+      sessions: rows,
+    }) as unknown as LivenessObservation;
+  const presence = (observation: LivenessObservation) =>
+    DESKTOP.observePresence(input(observation, "desktop"));
+  // 行的会话就是句柄时也说不出：清空之后桌面 id 不变，行的 sessionId 就是桌面 id 去掉前缀（X37），换了谁由记录说。
+  for (const observation of [sessions("session-list", [row()]), scoped([row()])]) {
+    deepEqual(presence(observation), {
+      kind: "present",
+      hostProcessId: null,
+      sessionId: null,
+      screen: "idle",
+    });
+  }
+  deepEqual(presence(sessions(null, [row({ status: "busy" })])).kind, "present");
+  // 按桌面 id 对上的行：在场。
   deepEqual(
-    DESKTOP.observePresence(input(sessions(null, [row({ status: "busy" })]), "desktop")).kind,
-    "present",
-  );
-  // 按桌面 id 对上的行：在场，但说不出里面跑的是哪个会话。
-  deepEqual(
-    DESKTOP.observePresence(
-      input(
-        sessions("session-list", [
-          {
-            sessionId: "1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b",
-            desktopSessionId: DESKTOP_SESSION_ID,
-            status: "busy",
-          },
-        ]),
-        "desktop",
-      ),
+    presence(
+      sessions("session-list", [
+        {
+          sessionId: "1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b",
+          desktopSessionId: DESKTOP_SESSION_ID,
+          status: "busy",
+        },
+      ]),
     ),
     { kind: "present", hostProcessId: null, sessionId: null, screen: "working" },
   );
-  deepEqual(
-    DESKTOP.observePresence(input(sessions("session-list", [row({ archived: true })]), "desktop")),
-    { kind: "absent", restorable: "archived" },
-  );
-  deepEqual(DESKTOP.observePresence(input(sessions("session-list", []), "desktop")), {
-    kind: "absent",
-    restorable: "no",
-  });
-  // 进程视图与不带来源的观察：空闲的进程会自己退出，没有这一行不说明不在场。
-  for (const source of ["process-view", null] as const) {
-    deepEqual(DESKTOP.observePresence(input(sessions(source, []), "desktop")), {
-      kind: "unknown",
-    });
+  for (const observation of [
+    sessions("session-list", [row({ archived: true })]),
+    scoped([row({ archived: true })]),
+  ]) {
+    deepEqual(presence(observation), { kind: "absent", restorable: "archived" });
+  }
+  deepEqual(presence(scoped([])), { kind: "absent", restorable: "no" });
+  deepEqual(presence(scoped([], OTHER_WINDOW)), { kind: "unobservable" });
+  deepEqual(presence(scoped([row()], OTHER_WINDOW)), { kind: "unobservable" });
+  // 默认的会话清单只给最近的 20 行、不列归档的；进程视图与不带来源的观察里空闲的进程会自己退出：没有这一行都不说明
+  // 不在场。
+  for (const source of ["session-list", "process-view", null] as const) {
+    deepEqual(presence(sessions(source, [])), { kind: "unknown" });
   }
   deepEqual(DESKTOP.observePresence(input(panes(pane()), "desktop")), { kind: "unobservable" });
   deepEqual(
@@ -323,7 +330,7 @@ test("tmux 的步骤：每一个动作照助手今天接受的子命令与参数
   ]);
 });
 
-test("桌面的步骤：助手只有 launch，其余是 app 的工具；没有原地重启、也还没有清空之后重新接上的做法（X37），这几个动作没有步骤", () => {
+test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind 与让它继续之前的 nudge，其余是 app 的工具；没有原地重启，也没有量过回到被清空的对话的办法（判断请使用者），这两个动作没有步骤", () => {
   const launch = [
     `helper launch ${W} <inspect`,
     "register:replace <helper-output",
@@ -335,6 +342,7 @@ test("桌面的步骤：助手只有 launch，其余是 app 的工具；没有�
     "recover-session": ["app:unarchive_session(session)"],
     "recover-session-and-continue": [
       "app:unarchive_session(session)",
+      `helper nudge ${W}`,
       "app:send_message(session,continue-text)",
     ],
     "launch-and-bind": launch,
@@ -344,15 +352,25 @@ test("桌面的步骤：助手只有 launch，其余是 app 的工具；没有�
       ...launch,
       "tool:wakeflow_prepare_delivery",
     ],
-    "adopt-session": [],
+    "adopt-session": [`helper rebind ${W} <inspect`, "register:replace <helper-output"],
     "return-to-session": [],
     "restart-in-place": [],
     "wait-for-turn": [],
-    continue: ["app:send_message(session,continue-text)"],
+    continue: [`helper nudge ${W}`, "app:send_message(session,continue-text)"],
     none: [],
   };
   for (const action of WAKEFLOW_WINDOW_ACTIONS) {
     deepEqual(stepsOf(DESKTOP, action, true, "dialog"), expected[action], action);
   }
   deepEqual(stepsOf(DESKTOP, "launch-and-bind", false)[1], "register:register <helper-output");
+  // 持有认领时被清空：只有请使用者这一步，原因说明发生了什么。
+  deepEqual(
+    DESKTOP.renderSteps({
+      action: "ask-user",
+      reason: "cleared-holding-work",
+      windowId: WINDOW,
+      bound: true,
+    }).map(brief),
+    ["ask:cleared-holding-work"],
+  );
 });

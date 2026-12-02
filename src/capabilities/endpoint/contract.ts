@@ -25,7 +25,7 @@ export const WINDOW_BINDING_CONTRACT = wakeflowToolContract({
   name: "wakeflow_register_window_binding",
   title: "Register Wakeflow Window Binding",
   description:
-    "Manage one logical window's execution endpoint. inspect returns the recomputed launch intent with binding, claim and locator state; register binds the observed handle (a SessionStart hook record is required; Claude Code also supplies tmux coordinates or the desktop session id); replace binds a new handle with CAS on the old binding; relocate records a resumed session's new tmux pane; decommission retires the window with pre-close, close-result and post-close evidence; release-claim releases an expired or orphaned work claim. Wakeflow never creates, inspects, or closes host windows; raw handles never leave the private binding file.",
+    "Manage one logical window's execution endpoint. inspect returns the recomputed launch intent with binding, claim and locator state; register binds the observed handle (a SessionStart hook record is required; Claude Code also supplies tmux coordinates or the desktop session id); replace binds a new handle with CAS on the old binding; relocate records a resumed session's new tmux pane; decommission retires the window with pre-close, close-result and post-close evidence; release-claim releases an expired or orphaned work claim. Wakeflow never creates, inspects, or closes host windows; session handles and host coordinates stay in private files, while a desktop inspection carries the desktop session id the app's tools take.",
   shape: "append",
   destructive: true,
   requestSchema: WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA,

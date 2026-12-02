@@ -57,6 +57,8 @@ interface DesktopHelperOptions {
   promptRef: string | null;
   userAgreed: boolean;
   settle: number;
+  /** nudge 的那一句（`--text`）；没给为 null，用默认的一句。 */
+  text: string | null;
 }
 
 /** `claude agents --json` 的清单：读不到时 `available` 为 false，`detail` 是有界的诊断。 */

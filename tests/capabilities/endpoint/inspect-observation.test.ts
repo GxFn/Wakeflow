@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import {
   createWakeflowDurableId,
   parseWakeflowDurableIdOfKind,
@@ -192,6 +193,32 @@ test("tmux：窗格行没带两项时在场说不出会话与屏幕（不用动�
     verdict: ["absent-resumable", "recover-session", null],
     steps: ["helper", "registration", "helper"],
   });
+  // 宿主停在权限提示上（绑定会话最近一条记录是通知，A7，1.4.10）：屏幕看着空闲也请使用者；之后又有一条记录就不再等。
+  const design = judgmentWindow(workspace, "main", "design");
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "notification",
+    sessionId: SESSION,
+    cwd: design.root,
+    at: "2026-12-01T09:10:00.000Z",
+    notificationType: "permission_prompt",
+  });
+  const idleRow = panes(row({ pid: PROCESS, screen: "idle" }));
+  deepEqual(await judge(workspace, windowId, idleRow), {
+    verdict: ["awaiting-user", "ask-user", "dialog"],
+    steps: ["ask-user"],
+  });
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "stop",
+    sessionId: SESSION,
+    cwd: design.root,
+    at: "2026-12-01T09:11:00.000Z",
+  });
+  deepEqual(await judge(workspace, windowId, idleRow), {
+    verdict: ["nominal", "none", null],
+    steps: [],
+  });
   // 会话内的 /resume 换进来另一段对话：窗格的进程现在跑的是它。
   await writeJudgmentRecord(workspace, {
     hostId: "claude-code",
@@ -337,18 +364,32 @@ async function takeLiveClaim(workspace: JudgmentWorkspace, windowId: string): Pr
   return claim.claimDigest;
 }
 
-test("桌面：只有会话清单能说不在场——归档的找回来（unarchive），不在清单的重开并换绑；进程视图与不带来源的观察里没有这一行不用动", {
+test("桌面（1.4.10）：inspect 给出定位记下的桌面会话；归档的找回来（unarchive），为这个窗口查过、查无此会话的重开并换绑；默认的会话清单、进程视图与不带来源的观察里没有这一行不用动，为别的窗口取的观察不覆盖它；清空之后认下接替的会话（rebind、replace），持有认领时请使用者，status 的路线照旧", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CLAUDE, {
     "claude-code": { windowTransport: "desktop" },
   });
   const windowId = await bindDesign(workspace, { desktop: { sessionId: `local_${SESSION}` } });
-  const desktop = (source: string | null, sessions: unknown[]) => ({
+  // 查那一个会话要的桌面 id 由 inspect 给出（端口从定位记录里取），不按标题找。
+  const plain = await WINDOW_BINDING_TOOL.run(
+    CLAUDE,
+    { root: workspace.root, operation: "inspect", windowId },
+    JUDGMENT_CLOCK,
+  );
+  if (plain.kind !== "WakeflowWindowBindingInspection") throw new Error("Expected inspect.");
+  deepEqual({ ...plain.locator }, { status: "present", sessionId: `local_${SESSION}` });
+  const desktop = (
+    source: string | null,
+    sessions: unknown[],
+    scope: Readonly<{ windowId?: string }> = {},
+  ) => ({
     kind: "desktop-sessions",
     ...(source === null ? {} : { source }),
+    ...scope,
     sessions,
   });
+  const forThisWindow = { windowId };
   deepEqual(
     await judge(
       workspace,
@@ -357,11 +398,11 @@ test("桌面：只有会话清单能说不在场——归档的找回来（unarc
     ),
     { verdict: ["absent-resumable", "recover-session", null], steps: ["host-tool"] },
   );
-  deepEqual(await judge(workspace, windowId, desktop("session-list", [])), {
+  deepEqual(await judge(workspace, windowId, desktop("session-list", [], forThisWindow)), {
     verdict: ["absent-not-resumable", "launch-and-bind", null],
     steps: ["helper", "registration", "host-tool", "host-tool"],
   });
-  for (const source of ["process-view", null]) {
+  for (const source of ["session-list", "process-view", null]) {
     deepEqual(await judge(workspace, windowId, desktop(source, [])), {
       verdict: ["nominal", "none", null],
       steps: [],
@@ -371,8 +412,53 @@ test("桌面：只有会话清单能说不在场——归档的找回来（unarc
     await judge(
       workspace,
       windowId,
-      desktop("session-list", [{ sessionId: SESSION, status: "busy" }]),
+      desktop("session-list", [], {
+        windowId: judgmentWindow(workspace, "main", "product").windowId,
+      }),
     ),
-    { verdict: ["nominal", "none", null], steps: [] },
+    { verdict: ["unobservable", "ask-user", "observation-unavailable"], steps: ["ask-user"] },
   );
+  const live = desktop("session-list", [{ sessionId: SESSION, status: "busy" }], forThisWindow);
+  deepEqual(await judge(workspace, windowId, live), {
+    verdict: ["nominal", "none", null],
+    steps: [],
+  });
+
+  // 清空（X37，1.4.9 的桌面一轮量过）：桌面 id 与宿主进程不变，旧会话的结束（clear）与接替会话的开始（clear）带同一个
+  // 进程号。观察里的行说不出里面跑的是哪个会话（行的 sessionId 就是桌面 id 去掉前缀），接替由记录认出。
+  const design = judgmentWindow(workspace, "main", "design");
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "session-end",
+    sessionId: SESSION,
+    cwd: design.root,
+    at: "2026-12-01T09:30:00.000Z",
+    endReason: "clear",
+    hostProcessId: PROCESS,
+  });
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "session-start",
+    sessionId: OTHER,
+    cwd: design.root,
+    at: "2026-12-01T09:30:00.150Z",
+    startSource: "clear",
+    hostProcessId: PROCESS,
+  });
+  const routes = async () =>
+    (await STATUS_TOOL.run(CLAUDE, { root: workspace.root }, JUDGMENT_CLOCK)).nextActions
+      .filter((action) => action.subject === windowId)
+      .map((action) => [action.reason, action.tool]);
+  deepEqual(await judge(workspace, windowId, live), {
+    verdict: ["cleared", "adopt-session", null],
+    steps: ["helper", "registration"],
+  });
+  deepEqual(await routes(), [["window-session-cleared", "wakeflow_register_window_binding"]]);
+  // 持有认领：在途的投递属于原来的对话，桌面上没有量过回去的办法——请使用者；status 的路线照旧，不带工具。
+  await takeLiveClaim(workspace, windowId);
+  deepEqual(await judge(workspace, windowId, live), {
+    verdict: ["cleared", "ask-user", "cleared-holding-work"],
+    steps: ["ask-user"],
+  });
+  deepEqual(await routes(), [["window-session-cleared", null]]);
 });

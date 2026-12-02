@@ -11,8 +11,9 @@ import {
 } from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
 import {
   classifyDesktopSessions,
-  type DesktopSessionObservation,
-  matchingDesktopSessions,
+  type DesktopSessionExpectation,
+  type DesktopSessionListing,
+  type DesktopSessionStatus,
 } from "./claude-code-desktop-session-classification.js";
 import {
   classifyTmuxPanes,
@@ -168,6 +169,33 @@ function classifyTmuxLiveness(
   return Object.freeze({ kind: "tmux-panes" as const, status, presence });
 }
 
+/**
+ * 这一个窗口对会话观察的期待：在判断的窗口、句柄（Claude 会话 id）与定位器里的桌面 id——`list_sessions` 的行按
+ * 两者之一匹配（ADR-0025 D3，X17）。
+ */
+function desktopExpectation(
+  input: Readonly<WakeflowWindowLivenessInput>,
+  binding: Readonly<{ readonly handleValue: string }>,
+  locator: Readonly<WakeflowWindowLocator>,
+): DesktopSessionExpectation {
+  return {
+    windowId: input.windowId,
+    sessionId: binding.handleValue,
+    desktopSessionId: String(locator.payload.sessionId),
+  };
+}
+
+/** 分类的状态在释放认领与退役的门上是什么：在、不在（归档或删除），其余什么也证明不了。 */
+const DESKTOP_LIVENESS: Readonly<Record<DesktopSessionStatus, WakeflowWindowLiveness["presence"]>> =
+  Object.freeze({
+    "list-for-other-window": "unknown",
+    "present-busy": "alive",
+    "present-idle": "alive",
+    archived: "absent",
+    absent: "absent",
+    "not-listed": "unknown",
+  });
+
 function classifyDesktopLiveness(
   input: Readonly<WakeflowWindowLivenessInput>,
 ): Readonly<WakeflowWindowLiveness> {
@@ -178,15 +206,14 @@ function classifyDesktopLiveness(
   if (locator === null || binding === null || locator.provider !== DESKTOP_PROVIDER) {
     return wakeflowWindowLivenessWithoutEvidence(observation);
   }
-  // 句柄是 Claude 会话 id，定位器里是桌面 id；`list_sessions` 的行按两者之一匹配（ADR-0025 D3，X17）。
   const status = classifyDesktopSessions(
-    { sessionId: binding.handleValue, desktopSessionId: String(locator.payload.sessionId) },
-    observation.sessions as readonly DesktopSessionObservation[],
+    desktopExpectation(input, binding, locator),
+    observation as DesktopSessionListing,
   );
   return Object.freeze({
     kind: "desktop-sessions" as const,
     status,
-    presence: status === "absent" ? ("absent" as const) : ("alive" as const),
+    presence: DESKTOP_LIVENESS[status],
   });
 }
 
@@ -234,10 +261,34 @@ function observeTmuxPresence(
 }
 
 /**
- * 桌面会话清单对窗口判断说了什么（1.4.10；挑错 F2）：清单里未归档的行即在场（忙为 working、空闲为 idle；行的会话
- * 就是句柄时认出会话，按桌面 id 对上的说不出里面跑的是哪个会话）。只有 app 的会话清单（`source: session-list`）
- * 能说不在场：只剩归档的行是归档了（可以恢复），没有行是不在清单里（删除了，不能恢复）。助手的进程视图与不带来源的
- * 观察里没有这一行什么也证明不了——空闲的会话进程会自己退出，会话还在侧栏里。
+ * 分类的状态对窗口判断说了什么（1.4.10；挑错 F2）。在场的行说不出里面跑的是哪个会话：清空之后桌面 id 不变（X37，
+ * 1.4.9 的桌面一轮），而行的 `sessionId` 就是桌面 id 去掉前缀，清空前后都一样——换了谁由 hook 记录说。归档的会话可以
+ * 恢复（`unarchive_session`）；为这个窗口查过、查无此会话的是删除了，不能恢复。
+ */
+const DESKTOP_PRESENCE: Readonly<
+  Record<DesktopSessionStatus, Readonly<WakeflowWindowPresenceObservation>>
+> = Object.freeze({
+  "list-for-other-window": UNOBSERVABLE,
+  "present-busy": Object.freeze({
+    kind: "present",
+    hostProcessId: null,
+    sessionId: null,
+    screen: "working",
+  }),
+  "present-idle": Object.freeze({
+    kind: "present",
+    hostProcessId: null,
+    sessionId: null,
+    screen: "idle",
+  }),
+  archived: Object.freeze({ kind: "absent", restorable: "archived" }),
+  absent: Object.freeze({ kind: "absent", restorable: "no" }),
+  "not-listed": UNKNOWN_PRESENCE,
+});
+
+/**
+ * 桌面会话观察对窗口判断说了什么：按 `classifyDesktopSessions` 的状态（"没有这一行"证明了什么只在那里定）；观察不是
+ * 会话清单、没有定位或绑定可对照，都是没有覆盖这个窗口。
  */
 function observeDesktopPresence(
   input: Readonly<WakeflowWindowLivenessInput>,
@@ -245,23 +296,11 @@ function observeDesktopPresence(
   const { binding, locator, observation } = input;
   if (observation.kind !== "desktop-sessions" || binding === null) return UNOBSERVABLE;
   if (locator === null || locator.provider !== DESKTOP_PROVIDER) return UNOBSERVABLE;
-  const rows = matchingDesktopSessions(
-    { sessionId: binding.handleValue, desktopSessionId: String(locator.payload.sessionId) },
-    observation.sessions as readonly DesktopSessionObservation[],
+  const status = classifyDesktopSessions(
+    desktopExpectation(input, binding, locator),
+    observation as DesktopSessionListing,
   );
-  const live = rows.filter((row) => row.archived !== true);
-  if (live.length > 0) {
-    return Object.freeze({
-      kind: "present",
-      hostProcessId: null,
-      sessionId: live.some((row) => row.sessionId === binding.handleValue)
-        ? binding.handleValue
-        : null,
-      screen: live.some((row) => row.status === "busy") ? "working" : "idle",
-    });
-  }
-  if (observation.source !== "session-list") return UNKNOWN_PRESENCE;
-  return Object.freeze({ kind: "absent", restorable: rows.length > 0 ? "archived" : "no" });
+  return DESKTOP_PRESENCE[status];
 }
 
 /**

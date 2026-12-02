@@ -82,13 +82,15 @@ test("Claude 的启动取值教 rebind 与它的拒绝码，助手里真有这�
     );
   }
   ok(CLAUDE_CODE_TMUX_ASSET_CONTENT.includes('case "rebind":'));
-  // 桌面助手这一批不变：没有 rebind。
-  equal(CLAUDE_CODE_DESKTOP_ASSET_CONTENT.includes("rebind"), false);
+  // 1.4.10 批 4：桌面助手也有 rebind（X37，清空之后的同一条规则）；教它的文本是批 5 的事。
+  ok(CLAUDE_CODE_DESKTOP_ASSET_CONTENT.includes('case "rebind":'));
   for (const value of Object.values(CODEX_AGENT_TEXT_PLACEHOLDERS)) {
     equal(value.en.includes("`rebind"), false, "a Codex value must not teach the tmux helper");
   }
 });
 
+// 1.4.10 批 4 之后这里钉的是旧话：桌面助手已有 rebind、status 也给 window-session-cleared。文本由批 5 改写，那时
+// 这条测试一并换成新的说法。
 test("桌面参考把清空登记为还没观察过的缺口：status 不给路线、助手没有 rebind，用户说清空过的窗口按缺席的会话替换", () => {
   const flow = flat(renderClaudeCodeAgentText(source(DESKTOP_FLOW), "en"));
   ok(flow.includes("status names no `window-session-cleared` here and the helper has no `rebind`"));

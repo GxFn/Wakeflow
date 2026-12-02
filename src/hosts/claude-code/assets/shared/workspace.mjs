@@ -6,6 +6,7 @@ import {
   existsSync,
   fstatSync,
   lstatSync,
+  opendirSync,
   openSync,
   readSync,
   realpathSync,
@@ -90,6 +91,36 @@ export function readBoundedJson(file, maximumBytes) {
       }
     }
   }
+}
+
+/**
+ * 一个目录里的 JSON 文件名，排好序；读不了目录为空（定位器与绑定目录的列举）。
+ * @param {string} directory
+ */
+export function listJsonNames(directory) {
+  let handle = null;
+  /** @type {string[]} */
+  const names = [];
+  try {
+    handle = opendirSync(directory);
+    for (;;) {
+      const entry = handle.readSync();
+      if (entry === null) break;
+      if (entry.isFile() && entry.name.endsWith(".json")) names.push(entry.name);
+    }
+  } catch {
+    return [];
+  } finally {
+    if (handle !== null) {
+      try {
+        handle.closeSync();
+      } catch {
+        // diagnostic enumeration is already closed
+      }
+    }
+  }
+  names.sort();
+  return names;
 }
 
 /** @returns {HelperConfig} */

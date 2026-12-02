@@ -33,11 +33,15 @@ export const WAKEFLOW_WINDOW_ACTIONS = Object.freeze([
 ] as const);
 export type WakeflowWindowAction = (typeof WAKEFLOW_WINDOW_ACTIONS)[number];
 
-/** 动作是"请使用者"时为什么。 */
+/**
+ * 动作是"请使用者"时为什么。`cleared-holding-work`：窗口在持有工作认领时被清空，而这种传输上没有量过的办法回到
+ * 原来的对话（1.4.10，X37）。
+ */
 export const WAKEFLOW_WINDOW_ASK_REASONS = Object.freeze([
   "observation-unavailable",
   "checkout-branch-exists",
   "session-switched",
+  "cleared-holding-work",
   "dialog",
   "menu",
   "input-not-empty",

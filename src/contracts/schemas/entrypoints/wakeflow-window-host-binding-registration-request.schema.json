@@ -359,6 +359,9 @@
             "kind": {
               "const": "desktop-sessions"
             },
+            "windowId": {
+              "$ref": "#/$defs/windowId"
+            },
             "source": {
               "enum": ["session-list", "process-view"]
             },

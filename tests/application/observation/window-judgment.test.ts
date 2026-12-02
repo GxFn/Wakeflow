@@ -39,6 +39,7 @@ import type { HostHookEvent } from "../../../src/kernel/hook-observations.js";
 
 const TMUX: Readonly<WindowTransportFacts> = Object.freeze({
   clearedSessionRebind: "helper-observation",
+  clearedSessionReturn: "helper",
   sessionEndMeansGone: true,
   restartInPlace: "helper",
   windowLaunch: "helper",
@@ -53,13 +54,28 @@ const NOMINAL: Readonly<WindowFacts> = Object.freeze<WindowFacts>({
   cleared: false,
   switched: false,
   conversed: true,
+  hostAwaitingUser: false,
   stale: false,
   checkout: "not-applicable",
   checkoutBranch: "unknown",
   claimHeld: false,
   delivery: null,
-  transport: { restartInPlace: "helper", windowLaunch: "helper" },
+  transport: { restartInPlace: "helper", windowLaunch: "helper", clearedSessionReturn: "helper" },
 });
+
+/** 桌面的三条判断事实（宿主下一条消息换代、助手开窗口、没有量过回到被清空的对话的办法）。 */
+const DESKTOP_JUDGMENT_TRANSPORT = Object.freeze({
+  restartInPlace: "host-next-message",
+  windowLaunch: "helper",
+  clearedSessionReturn: "none",
+} as const);
+
+/** Codex 的三条：全部关掉。 */
+const CODEX_JUDGMENT_TRANSPORT = Object.freeze({
+  restartInPlace: "none",
+  windowLaunch: "host-tool",
+  clearedSessionReturn: "none",
+} as const);
 
 function facts(overrides: Partial<WindowFacts>): Readonly<WindowFacts> {
   return { ...NOMINAL, ...overrides };
@@ -140,6 +156,12 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
       ["cleared", "return-to-session", null],
     ],
     [
+      "5 cleared, on a transport with no measured way back to the bound conversation",
+      { cleared: true, transport: DESKTOP_JUDGMENT_TRANSPORT },
+      ["cleared", "adopt-session", null],
+      ["cleared", "ask-user", "cleared-holding-work"],
+    ],
+    [
       "6 switched by /resume",
       { switched: true },
       ["switched", "ask-user", "session-switched"],
@@ -153,7 +175,7 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
     ],
     [
       "7 stale, the host restarts on the next message",
-      { stale: true, transport: { restartInPlace: "host-next-message", windowLaunch: "helper" } },
+      { stale: true, transport: DESKTOP_JUDGMENT_TRANSPORT },
       ["stale", "none", null],
       ["stale", "none", null],
     ],
@@ -205,10 +227,7 @@ test("第 7 行的动作：从未对话过的重开；先确认空闲——在�
     "restart-in-place",
     null,
   ]);
-  deepEqual(
-    verdict({ stale: true, transport: { restartInPlace: "none", windowLaunch: "host-tool" } }),
-    ["stale", "none", null],
-  );
+  deepEqual(verdict({ stale: true, transport: CODEX_JUDGMENT_TRANSPORT }), ["stale", "none", null]);
 });
 
 test("第 8 行的每个条件都要成立：结果已导入、落地之后有外来提示、还没静够、不是绑定的会话、屏幕不空闲都不让它继续", () => {
@@ -228,6 +247,125 @@ test("第 8 行的每个条件都要成立：结果已导入、落地之后有�
   for (const [name, overrides] of misses) {
     equal(judgeWindow(facts({ ...base, ...overrides })).condition === "stalled", false, name);
   }
+});
+
+test("记录说宿主在等使用者（A7，1.4.10）：第 8 行不成立、落到第 9 行请使用者（对话框），有没有认领都一样；屏幕说得出时用屏幕的那一种；版本旧了的原地重启先请使用者；排在被清空与换了会话之后", () => {
+  const waiting = { hostAwaitingUser: true } as const;
+  // 投递落地、静够了、会话空闲（桌面的会话清单只说得出空闲），而宿主停在权限提示上：不往提示里推字。
+  deepEqual(
+    verdict({ ...waiting, claimHeld: true, presence: present("idle"), delivery: STALLED_DELIVERY }),
+    ["awaiting-user", "ask-user", "dialog"],
+  );
+  for (const claimHeld of [false, true]) {
+    deepEqual(verdict({ ...waiting, claimHeld }), ["awaiting-user", "ask-user", "dialog"]);
+  }
+  deepEqual(verdict({ ...waiting, presence: present("menu") }), [
+    "awaiting-user",
+    "ask-user",
+    "menu",
+  ]);
+  deepEqual(verdict({ ...waiting, stale: true }), ["stale", "ask-user", "dialog"]);
+  deepEqual(verdict({ ...waiting, cleared: true }), ["cleared", "adopt-session", null]);
+  deepEqual(verdict({ ...waiting, switched: true }), ["switched", "ask-user", "session-switched"]);
+});
+
+test("记录里的在等使用者有两种情形不算数：正在调用的窗口自己、观察看到正在工作的窗口；空闲的输入框上仍然算", () => {
+  const waiting = { hostAwaitingUser: true } as const;
+  // 使用者答复之后到这一轮结束之间宿主不写记录：答复过、正在接着做的窗口不再被报成在等。
+  deepEqual(verdict({ ...waiting, presence: present("working") }), ["nominal", "none", null]);
+  // Controller 查看自己：它正在跑这一步，重启自己也不因这条旧通知去问使用者。
+  deepEqual(verdict({ ...waiting, self: true }), ["nominal", "none", null]);
+  deepEqual(verdict({ ...waiting, self: true, stale: true }), ["stale", "restart-in-place", null]);
+  // 通知之后没有一轮结束的记录而回到了空的输入框：使用者拒绝或打断了那一步，仍然请他来说。
+  deepEqual(verdict({ ...waiting, presence: present("idle") }), [
+    "awaiting-user",
+    "ask-user",
+    "dialog",
+  ]);
+  deepEqual(
+    verdict({ ...waiting, claimHeld: true, presence: present("idle"), delivery: STALLED_DELIVERY }),
+    ["awaiting-user", "ask-user", "dialog"],
+  );
+});
+
+test("第 8 行在观察说不出窗口里是哪个会话时照常成立（桌面的会话清单认的是桌面会话）：被清空与换会话已由前两行按记录排除", () => {
+  const desktopRow = { kind: "present", sessionId: null, screen: "idle" } as const;
+  const base = {
+    claimHeld: true,
+    presence: desktopRow,
+    delivery: STALLED_DELIVERY,
+    transport: DESKTOP_JUDGMENT_TRANSPORT,
+  };
+  deepEqual(verdict(base), ["stalled", "continue", null]);
+  deepEqual(verdict({ ...base, cleared: true }), ["cleared", "ask-user", "cleared-holding-work"]);
+  deepEqual(verdict({ ...base, switched: true }), ["switched", "ask-user", "session-switched"]);
+  deepEqual(verdict({ ...base, hostAwaitingUser: true }), ["awaiting-user", "ask-user", "dialog"]);
+});
+
+test("宿主在等使用者从记录来：绑定会话最近一条记录是空闲提示以外的通知才算；之后任何一条记录都把它清掉；没有绑定不算", () => {
+  const waitingFor = (records: readonly WindowSessionRecordFacts[]) =>
+    assembleWindowFacts(source(records)).hostAwaitingUser;
+  const permission = record("session-a", "notification", 40, {
+    notificationType: "permission_prompt",
+  });
+  equal(waitingFor([STARTED, PROMPTED, permission]), true);
+  equal(waitingFor([STARTED, PROMPTED, permission, record("session-a", "stop", 50)]), false);
+  equal(
+    waitingFor([
+      STARTED,
+      PROMPTED,
+      record("session-a", "notification", 40, { notificationType: "idle_prompt" }),
+    ]),
+    false,
+  );
+  // 别的会话的通知不算这个窗口的。
+  equal(
+    waitingFor([
+      STARTED,
+      record("session-x", "notification", 40, { notificationType: "permission_prompt" }),
+    ]),
+    false,
+  );
+  equal(
+    assembleWindowFacts(source([STARTED, permission], { binding: null })).hostAwaitingUser,
+    false,
+  );
+  // 汇集交给判断：手里有认领、投递落地、静够了、会话空闲，仍请使用者。
+  deepEqual(
+    judgeWindow(
+      assembleWindowFacts(
+        source([STARTED, PROMPTED, permission], {
+          claimHeld: true,
+          delivery: STALLED_DELIVERY,
+          observation: {
+            kind: "present",
+            hostProcessId: null,
+            sessionId: "session-a",
+            screen: "idle",
+          },
+        }),
+      ),
+    ),
+    { condition: "awaiting-user", action: "ask-user", reason: "dialog" },
+  );
+  // 同样的窗口，通知之后又有一条记录：宿主不再等，第 8 行让它继续。
+  deepEqual(
+    judgeWindow(
+      assembleWindowFacts(
+        source([STARTED, PROMPTED, permission, record("session-a", "stop", 50)], {
+          claimHeld: true,
+          delivery: STALLED_DELIVERY,
+          observation: {
+            kind: "present",
+            hostProcessId: null,
+            sessionId: "session-a",
+            screen: "idle",
+          },
+        }),
+      ),
+    ),
+    { condition: "stalled", action: "continue", reason: null },
+  );
 });
 
 test("能同时成立的几行之间的先后：第一个成立的行说了算", () => {
@@ -290,13 +428,11 @@ test("在场说不定（没有观察）：要观察的行一律不成立，只�
     deepEqual(verdict(overrides), ["nominal", "none", null]);
   }
   // 检出没了而传输不由助手开窗口（Codex）：第 4 行不成立。
-  deepEqual(
-    verdict({
-      checkout: "missing",
-      transport: { restartInPlace: "none", windowLaunch: "host-tool" },
-    }),
-    ["nominal", "none", null],
-  );
+  deepEqual(verdict({ checkout: "missing", transport: CODEX_JUDGMENT_TRANSPORT }), [
+    "nominal",
+    "none",
+    null,
+  ]);
 });
 
 test("表就是数据：十一行按设计的次序，最后一行总成立；状况、动作与原因的闭合集与结果 Schema 的枚举一致", () => {
@@ -343,7 +479,10 @@ function record(
   event: HostHookEvent,
   second: number,
   extra: Partial<
-    Pick<WindowSessionRecordFacts, "startSource" | "endReason" | "hostProcessId">
+    Pick<
+      WindowSessionRecordFacts,
+      "startSource" | "endReason" | "hostProcessId" | "notificationType"
+    >
   > = {},
 ): WindowSessionRecordFacts {
   sequence += 1;
@@ -355,6 +494,7 @@ function record(
     startSource: extra.startSource ?? null,
     endReason: extra.endReason ?? null,
     hostProcessId: extra.hostProcessId ?? null,
+    notificationType: extra.notificationType ?? null,
     artifactManifestDigest: null,
     artifactVersion: null,
   };
@@ -425,12 +565,9 @@ test("汇集：tmux 上绑定会话以清空以外的方式结束、进程没有
   );
 });
 
-test("汇集：桌面与 Codex 上结束记录不说明不在场；清空与换会话只在能凭进程认出会话的传输上成立", () => {
-  const desktop = {
-    ...TMUX,
-    clearedSessionRebind: "unsupported",
-    sessionEndMeansGone: false,
-  } as const;
+test("汇集：桌面与 Codex 上结束记录不说明不在场；清空与换会话只在能凭进程认出会话的传输上成立——tmux 与桌面（X37，1.4.10），Codex 不；桌面上持有认领时被清空请使用者", () => {
+  const desktop = CLAUDE_CODE_HOST.transports.desktop;
+  const codex = CODEX_HOST.transports["project-thread"];
   deepEqual(assembleWindowFacts(source([STARTED, ENDED], { transport: desktop })).presence, {
     kind: "unknown",
   });
@@ -445,14 +582,33 @@ test("汇集：桌面与 Codex 上结束记录不说明不在场；清空与换�
   equal(assembleWindowFacts(source([STARTED, clearEnd, successor])).cleared, true);
   equal(
     assembleWindowFacts(source([STARTED, clearEnd, successor], { transport: desktop })).cleared,
+    true,
+  );
+  equal(
+    assembleWindowFacts(source([STARTED, clearEnd, successor], { transport: codex })).cleared,
     false,
   );
+  // 桌面：没有认领时认下接替的会话；持有认领时没有量过的办法回到原来的对话，请使用者。
+  for (const [claimHeld, expected] of [
+    [false, { condition: "cleared", action: "adopt-session", reason: null }],
+    [true, { condition: "cleared", action: "ask-user", reason: "cleared-holding-work" }],
+  ] as const) {
+    deepEqual(
+      judgeWindow(
+        assembleWindowFacts(
+          source([STARTED, clearEnd, successor], { transport: desktop, claimHeld }),
+        ),
+      ),
+      expected,
+    );
+  }
   const switched = record("session-x", "session-start", 30, {
     startSource: "resume",
     hostProcessId: 42,
   });
   equal(assembleWindowFacts(source([STARTED, switched])).switched, true);
-  equal(assembleWindowFacts(source([STARTED, switched], { transport: desktop })).switched, false);
+  equal(assembleWindowFacts(source([STARTED, switched], { transport: desktop })).switched, true);
+  equal(assembleWindowFacts(source([STARTED, switched], { transport: codex })).switched, false);
   // 被清空的窗口不同时算换了会话。
   equal(assembleWindowFacts(source([STARTED, clearEnd, successor])).switched, false);
   // 对端宿主的窗口：新动作一律不给。
@@ -518,16 +674,36 @@ test("检出事实（Y26）：只有开着的 worktree pod、当前绑定那一�
   });
 });
 
-test("传输的事实取自宿主值：tmux 结束即不在、助手原地重启与开窗口；桌面结束不说明不在、宿主下一条消息换代、助手开窗口；Codex 三条全关", () => {
+test("传输的事实取自宿主值：tmux 结束即不在、助手原地重启与开窗口、清空之后接上与回去都由助手；桌面结束不说明不在、宿主下一条消息换代、助手开窗口、清空之后能接上（X37）但回不去；Codex 全关", () => {
   const pick = (transport: WindowTransportFacts) => [
     transport.sessionEndMeansGone,
     transport.restartInPlace,
     transport.windowLaunch,
+    transport.clearedSessionRebind,
+    transport.clearedSessionReturn,
   ];
-  deepEqual(pick(CLAUDE_CODE_HOST.transports.tmux), [true, "helper", "helper"]);
-  deepEqual(pick(CLAUDE_CODE_HOST.transports.desktop), [false, "host-next-message", "helper"]);
-  deepEqual(pick(CODEX_HOST.transports["project-thread"]), [false, "none", "host-tool"]);
-  deepEqual(pick(NO_WINDOW_TRANSPORT_FACTS), [false, "none", "host-tool"]);
+  deepEqual(pick(CLAUDE_CODE_HOST.transports.tmux), [
+    true,
+    "helper",
+    "helper",
+    "helper-observation",
+    "helper",
+  ]);
+  deepEqual(pick(CLAUDE_CODE_HOST.transports.desktop), [
+    false,
+    "host-next-message",
+    "helper",
+    "helper-observation",
+    "none",
+  ]);
+  deepEqual(pick(CODEX_HOST.transports["project-thread"]), [
+    false,
+    "none",
+    "host-tool",
+    "unsupported",
+    "none",
+  ]);
+  deepEqual(pick(NO_WINDOW_TRANSPORT_FACTS), [false, "none", "host-tool", "unsupported", "none"]);
   // Codex 的取值交给汇集与判断：结束、清空、换会话与检出没了都只剩"不用动"。
   const codex = CODEX_HOST.transports["project-thread"];
   const clearEnd = record("session-a", "session-end", 20, {

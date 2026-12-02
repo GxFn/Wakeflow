@@ -178,10 +178,13 @@ test("宿主数据以 tmux 为缺省，两把键各指向自己的 profile；共
       ["window-root", "session-cwd", "session-hook"],
     );
   }
-  // 被清空的窗口（open-items Y22）只有 tmux 的助手能重新接上；桌面会话清空之后的样子还没有观察过，登记为缺口。
-  // 这是传输的行为事实而不是 profile 的面：profile 摘进每个窗口的启动意图。
+  // 被清空的窗口（open-items Y22）两种传输的助手都能重新接上（桌面在 1.4.9 的桌面一轮量过，X37）；持有认领时回到
+  // 原来的对话只有 tmux 的助手能做，桌面上没有量过的办法。这些是传输的行为事实而不是 profile 的面：profile 摘进每个
+  // 窗口的启动意图。
   equal(CLAUDE_CODE_HOST.transports.tmux.clearedSessionRebind, "helper-observation");
-  equal(CLAUDE_CODE_HOST.transports.desktop.clearedSessionRebind, "unsupported");
+  equal(CLAUDE_CODE_HOST.transports.desktop.clearedSessionRebind, "helper-observation");
+  equal(CLAUDE_CODE_HOST.transports.tmux.clearedSessionReturn, "helper");
+  equal(CLAUDE_CODE_HOST.transports.desktop.clearedSessionReturn, "none");
   // 只有 tmux 传输发布状态栏；两种传输都核对自己的助手。
   equal(
     CLAUDE_CODE_HOST.transports.tmux.assets.statusline?.fileName,

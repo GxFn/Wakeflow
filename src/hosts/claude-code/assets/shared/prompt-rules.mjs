@@ -1,9 +1,43 @@
 // prompt 规则（两个助手共用）：摘要与许可身份行必须与内核 kernel/prompt-digest.ts 同一条，
 // tests/hosts/claude-code/claude-code-helper-prompt-rules.test.ts 用同一组向量核对两边。
 
-import { sha256 } from "./text.mjs";
+import { refuse } from "./failure.mjs";
+import { isControl, sha256 } from "./text.mjs";
 
 export const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u;
+
+// 让它继续的那一句（两个助手的 nudge，tmux 的 resume --undo-clear）：默认 "Continue."，`--text` 换成工作区语言的
+// 一句——一行、有界、不带控制字符。
+export const NUDGE_DEFAULT_TEXT = "Continue.";
+const NUDGE_TEXT_MAXIMUM = 256;
+
+/**
+ * `--text` 的取值；不合规则时拒绝为 text-invalid。
+ * @param {unknown} text
+ * @returns {string}
+ */
+export function parseNudgeText(text) {
+  if (typeof text !== "string") refuse("text-invalid");
+  const characters = [...text];
+  if (
+    characters.length === 0 ||
+    characters.length > NUDGE_TEXT_MAXIMUM ||
+    text.trim().length === 0 ||
+    characters.some((character) => isControl(character.codePointAt(0) ?? 0))
+  ) {
+    refuse("text-invalid");
+  }
+  return text;
+}
+
+/**
+ * nudge 记录里那一句的摘要：去首尾空白的 UTF-8 SHA-256，与目标会话 hook 记录的 prompt 摘要对得上（评审单元据此把
+ * 那一条 prompt 认作 Controller 推的）。
+ * @param {string} text
+ */
+export function nudgeTextDigestOf(text) {
+  return sha256(text.trim());
+}
 
 // 摘要规则与内核同一条（kernel/prompt-digest.ts）：去首尾空白、全角 ＠（U+FF20）折回 @ 之后的 UTF-8 SHA-256。
 // 桌面 app 把跨会话消息里的 @ 折成全角（X27）；许可文件里真写了全角的也按折回后的文本算。

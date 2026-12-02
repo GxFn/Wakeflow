@@ -309,40 +309,64 @@ test("清单为谁取、截没截过（1.4.10）：存活结论——为这个�
   ]);
 });
 
-test("桌面的存活结论：在清单里（忙或闲）是还在，不在清单里是不在了；句柄或定位里的桌面 id 任一匹配都算", () => {
-  const desktop = (observation: LivenessObservation) =>
-    DESKTOP.classifyLiveness(input(observation, { locator: locator("desktop") }));
-  deepEqual(desktop(sessions({ sessionId: BINDING.handleValue, status: "idle" })), {
-    kind: "desktop-sessions",
-    status: "present-idle",
-    presence: "alive",
+/** 一份写明来源与为谁取的桌面会话观察（1.4.10）。 */
+function listed(
+  scope: { readonly source?: "session-list" | "process-view"; readonly windowId?: string },
+  ...rows: {
+    sessionId: string;
+    desktopSessionId?: string;
+    status: "busy" | "idle";
+    archived?: boolean;
+  }[]
+): LivenessObservation {
+  return { kind: "desktop-sessions", ...scope, sessions: rows } as LivenessObservation;
+}
+
+test("桌面的存活结论（1.4.10）：在清单里（忙或闲）是还在；只有归档的行是不在了；一行也没有时只有为这个窗口查过的会话清单说得出不在了，没写为谁取的会话清单、进程视图与不带来源的观察什么也证明不了；为别的窗口取的观察不覆盖它；句柄或定位里的桌面 id 任一匹配都算", () => {
+  const desktop = (observation: LivenessObservation) => {
+    const { status, presence } = DESKTOP.classifyLiveness(
+      input(observation, { locator: locator("desktop") }),
+    );
+    return [status, presence];
+  };
+  const handleRow = (extra: { status?: "busy" | "idle"; archived?: boolean } = {}) => ({
+    sessionId: BINDING.handleValue,
+    status: "idle" as const,
+    ...extra,
   });
-  deepEqual(desktop(sessions({ sessionId: BINDING.handleValue, status: "busy" })), {
-    kind: "desktop-sessions",
-    status: "present-busy",
-    presence: "alive",
-  });
+  const scoped = { source: "session-list" as const, windowId: WINDOW };
+  deepEqual(desktop(listed(scoped, handleRow())), ["present-idle", "alive"]);
+  deepEqual(desktop(listed(scoped, handleRow({ status: "busy" }))), ["present-busy", "alive"]);
   // 界面建的会话：行里的会话 id 与句柄不同，只能按定位器记下的桌面 id 对上（X17）。
-  equal(
+  deepEqual(
     desktop(
-      sessions({
+      listed(scoped, {
         sessionId: "1e1e1e1e-1e1e-4e1e-8e1e-1e1e1e1e1e1e",
         desktopSessionId: DESKTOP_SESSION_ID,
         status: "idle",
       }),
-    ).status,
-    "present-idle",
+    ),
+    ["present-idle", "alive"],
   );
-  deepEqual(desktop(sessions()), {
-    kind: "desktop-sessions",
-    status: "absent",
-    presence: "absent",
-  });
-  equal(
-    desktop(sessions({ sessionId: BINDING.handleValue, status: "idle", archived: true })).presence,
-    "absent",
-    "an archived row is not present",
-  );
+  deepEqual(desktop(listed(scoped)), ["absent", "absent"]);
+  deepEqual(desktop(listed(scoped, handleRow({ archived: true }))), ["archived", "absent"]);
+  const unscoped = { source: "session-list" as const };
+  deepEqual(desktop(listed(unscoped, handleRow())), ["present-idle", "alive"]);
+  deepEqual(desktop(listed(unscoped, handleRow({ archived: true }))), ["archived", "absent"]);
+  deepEqual(desktop(listed(unscoped)), ["not-listed", "unknown"]);
+  for (const other of [
+    { source: "session-list" as const, windowId: OTHER_WINDOW },
+    { windowId: OTHER_WINDOW },
+  ]) {
+    deepEqual(desktop(listed(other)), ["list-for-other-window", "unknown"]);
+    deepEqual(desktop(listed(other, handleRow())), ["list-for-other-window", "unknown"]);
+  }
+  for (const scope of [{ source: "process-view" as const }, {}, { windowId: WINDOW }]) {
+    deepEqual(desktop(listed(scope, handleRow({ status: "busy" }))), ["present-busy", "alive"]);
+    deepEqual(desktop(listed(scope)), ["not-listed", "unknown"]);
+    // 归档位只有 app 的清单给得出：归档的行在哪种观察里都是不在了。
+    deepEqual(desktop(listed(scope, handleRow({ archived: true }))), ["archived", "absent"]);
+  }
 });
 
 test("不是本传输的观察、另一种传输留下的定位、没有绑定：都什么也证明不了", () => {
@@ -486,7 +510,7 @@ test("tmux pane 分类按固定顺序判定，只有 live 可派发", () => {
   );
 });
 
-test("桌面会话清单分类：句柄在清单里按 busy / idle 分 present-busy / present-idle，不在即 absent；同 id 多行有一行 busy 即 busy；cwd、name、pid 不参与（ADR-0025 D3）", () => {
+test("桌面会话清单分类：句柄在清单里按 busy / idle 分 present-busy / present-idle；同 id 多行有一行 busy 即 busy；cwd、name、pid 不参与（ADR-0025 D3）；不带来源、没写为谁取的观察里没有这一行什么也证明不了（1.4.10）", () => {
   const sessions = [
     {
       sessionId: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f",
@@ -497,47 +521,35 @@ test("桌面会话清单分类：句柄在清单里按 busy / idle 分 present-b
     },
     { sessionId: "1e1e1e1e-1e1e-4e1e-8e1e-1e1e1e1e1e1e", status: "busy" as const },
   ];
+  const expect = (sessionId: string) => ({ windowId: WINDOW, sessionId, desktopSessionId: null });
   equal(
-    classifyDesktopSessions(
-      { sessionId: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f", desktopSessionId: null },
-      sessions,
-    ),
+    classifyDesktopSessions(expect("0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f"), { sessions }),
     "present-idle",
   );
   equal(
-    classifyDesktopSessions(
-      { sessionId: "1e1e1e1e-1e1e-4e1e-8e1e-1e1e1e1e1e1e", desktopSessionId: null },
-      sessions,
-    ),
+    classifyDesktopSessions(expect("1e1e1e1e-1e1e-4e1e-8e1e-1e1e1e1e1e1e"), { sessions }),
     "present-busy",
   );
   equal(
-    classifyDesktopSessions(
-      { sessionId: "2d2d2d2d-2d2d-4d2d-8d2d-2d2d2d2d2d2d", desktopSessionId: null },
-      sessions,
-    ),
-    "absent",
+    classifyDesktopSessions(expect("2d2d2d2d-2d2d-4d2d-8d2d-2d2d2d2d2d2d"), { sessions }),
+    "not-listed",
   );
   equal(
-    classifyDesktopSessions(
-      { sessionId: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f", desktopSessionId: null },
-      [],
-    ),
-    "absent",
+    classifyDesktopSessions(expect("0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f"), { sessions: [] }),
+    "not-listed",
   );
   equal(
-    classifyDesktopSessions(
-      { sessionId: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f", desktopSessionId: null },
-      [...sessions, { sessionId: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f", status: "busy" }],
-    ),
+    classifyDesktopSessions(expect("0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f"), {
+      sessions: [
+        ...sessions,
+        { sessionId: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f", status: "busy" },
+      ],
+    }),
     "present-busy",
   );
   // 桌面 id（local_ 前缀）不是句柄：清单里只有原始会话 id 才算匹配。
   equal(
-    classifyDesktopSessions(
-      { sessionId: "local_0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f", desktopSessionId: null },
-      sessions,
-    ),
-    "absent",
+    classifyDesktopSessions(expect("local_0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f"), { sessions }),
+    "not-listed",
   );
 });

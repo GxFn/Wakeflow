@@ -209,8 +209,9 @@ export interface ObservedHostHooks {
   readonly writeFailures: number;
   readonly latestWriteFailureAt: string | null;
   /**
-   * 每个会话的窗口事实（1.4.10，`window-session-facts`）：结束了没有、对话过没有、在哪份制品下启动、清空之后的接续、
-   * 进程后来跑了谁。规则与登记工具共用一处；运行时身份与对话已经按它写进了 `latestBySession`。读不出时什么都没有。
+   * 每个会话的窗口事实（1.4.10，`window-session-facts`）：结束了没有、对话过没有、宿主在不在等使用者、在哪份制品下
+   * 启动、清空之后的接续、进程后来跑了谁。规则与登记工具共用一处；运行时身份与对话已经按它写进了 `latestBySession`。
+   * 读不出时什么都没有。
    */
   readonly sessions: Readonly<WindowSessionIndex>;
   /**
@@ -225,8 +226,6 @@ export interface ObservedHostHooks {
       readonly event: HostHookEvent;
       readonly recordedAt: UtcInstant;
       readonly observerManifestDigest: Sha256Digest | null;
-      /** 最近一条记录是 Notification 时它的类型（A7，§13.167）；其他事件为 null。 */
-      readonly notificationType: string | null;
       readonly sessionStartObserverManifestDigest: Sha256Digest | null;
       /** 同一条 session-start 记录里观察器制品的 `version`（§3.6 C6）；旧记录或没有启动记录为 null。 */
       readonly sessionStartArtifactVersion: string | null;
@@ -608,7 +607,6 @@ async function observeHostHooks(
         readonly event: HostHookEvent;
         readonly recordedAt: UtcInstant;
         readonly observerManifestDigest: Sha256Digest | null;
-        readonly notificationType: string | null;
         readonly sessionStartObserverManifestDigest: Sha256Digest | null;
         readonly sessionStartArtifactVersion: string | null;
         readonly conversed: boolean;
@@ -649,7 +647,6 @@ async function observeHostHooks(
             event: record.event,
             recordedAt: record.recordedAt,
             observerManifestDigest: record.artifactManifestDigest,
-            notificationType: record.notificationType,
             sessionStartObserverManifestDigest: null,
             sessionStartArtifactVersion: null,
             conversed: false,

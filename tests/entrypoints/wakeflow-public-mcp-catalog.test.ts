@@ -161,7 +161,12 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
     "wakeflow_register_window_binding",
     "window-host-binding-registration",
     DESTRUCTIVE,
-    ["never creates, inspects, or closes host windows", "raw handles never leave"],
+    [
+      "never creates, inspects, or closes host windows",
+      // 1.4.10：句柄与 tmux 坐标留在私有文件里；桌面的 inspect 带 app 工具要的桌面会话 id。
+      "session handles and host coordinates stay in private files",
+      "a desktop inspection carries the desktop session id",
+    ],
   ),
 ] satisfies readonly Readonly<ExpectedPublicTool>[]);
 
@@ -183,12 +188,16 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
 // 1.4.10 批 3：tmux 窗格清单的观察多两个可选成员——`truncated`（清单超过上限被截断）与 `windowId`（清单是为哪个
 // 窗口取的，引用请求里同一个窗口标识的定义），都不带说明。改动后 108,535 B，增加 70 B，仍在 106 KiB 之内（余量
 // 9 B）；到 107 KiB 的那一步仍没有用，下一次增加大概就要用它。
-const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 106 * 1024;
+// 1.4.10 批 4：桌面会话观察多一个可选的 `windowId`（为哪个窗口按桌面 id 查的），不带说明。改动后 108,574 B，增加
+// 39 B，超过 106 KiB 30 B：用上设计批过的那一步，预算 107 KiB（109,568 B）。登记工具的描述随后改成如今成立的话
+// （句柄与宿主坐标留在私有文件里，桌面的 inspect 带桌面会话 id；不点名传输，宿主知识清单不增），再增加 90 B：
+// 实测 108,664 B，余量 904 B。
+const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 107 * 1024;
 
 // L22：预算只挡住变大，挡不住变了。公开目录规范 JSON 的确切摘要钉在这里：本意不碰 tools/list 的改动（生成器
 // 给类型加品牌）在这里证明它没碰；本意要改它的改动（描述、Schema）同一批把这个摘要一起改掉，并在门日志里写明。
 const WAKEFLOW_PUBLIC_TOOL_LIST_CANONICAL_DIGEST =
-  "sha256:2f828ecc65747d963ae8f2f2bca9eef8d2e9fecb5fcd2aeb7b7e07eaac6ee2f2";
+  "sha256:384d7fdaab8175c25edefa7af6b8453ac05bfdeb061acd5704e1bfc3e5606f58";
 
 test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   const client = await connectWakeflowMcpTestClient(t);
@@ -286,10 +295,10 @@ test("目录的结构事实：名字合规且唯一，请求与结果 Schema 的
 // 主题 C 批 R 第 0 步：上面的摘要量的是目录投影；这里再钉两个宿主的服务实际列出的 tools/list（规范 JSON 的
 // 摘要）与三种收窄角色列出的工具名单（按列出的次序）。批 R 把登记搬进切片、两个根合成一个服务体，本意不碰
 // tools/list，这些值在开工前量出，证明它没碰。
-// 1.4.10 批 2 与批 3 改了登记工具的请求 Schema（见上面的预算说明），两个宿主列出的目录与目录投影仍是同一个摘要。
+// 1.4.10 批 2 至批 4 改了登记工具的请求 Schema（见上面的预算说明），两个宿主列出的目录与目录投影仍是同一个摘要。
 const LISTED_TOOLS_CANONICAL_DIGEST_BY_HOST = Object.freeze({
-  codex: "sha256:2f828ecc65747d963ae8f2f2bca9eef8d2e9fecb5fcd2aeb7b7e07eaac6ee2f2",
-  "claude-code": "sha256:2f828ecc65747d963ae8f2f2bca9eef8d2e9fecb5fcd2aeb7b7e07eaac6ee2f2",
+  codex: "sha256:384d7fdaab8175c25edefa7af6b8453ac05bfdeb061acd5704e1bfc3e5606f58",
+  "claude-code": "sha256:384d7fdaab8175c25edefa7af6b8453ac05bfdeb061acd5704e1bfc3e5606f58",
 });
 const LISTED_TOOL_NAMES_BY_ROLE = Object.freeze({
   design: ["wakeflow_publish_requirement", "wakeflow_inspect_board", "wakeflow_status"],

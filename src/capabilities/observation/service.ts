@@ -305,6 +305,7 @@ function observationHostsOf(
     all: Object.freeze([current, ...peers]),
     transport: Object.freeze({
       clearedSessionRebind: transport.clearedSessionRebind,
+      clearedSessionReturn: transport.clearedSessionReturn,
       sessionEndMeansGone: transport.sessionEndMeansGone,
       restartInPlace: transport.restartInPlace,
       windowLaunch: transport.windowLaunch,
@@ -813,30 +814,19 @@ function lastObservationOf(
 }
 
 /**
- * 窗口是否在等用户（open-items A7，§13.167；I14）：绑定会话最近一条 hook 记录是 Claude Code 的 Notification
- * （等待权限、登录或用量提示）时为 needed 并带类型；`idle_prompt` 只是空闲一分钟的通知、没有在等任何人，
- * 算 none（与 ADR-0023 把它映射成 idle 标记一致）；之后任何一条记录都把它清成 none。
- * 没有绑定或没有记录为 null。它只说宿主在等人，不说窗口的 MCP 或指令状态。
+ * 窗口是否在等用户（open-items A7，§13.167；I14）：规则在 `window-session-facts`（绑定会话最近一条记录是空闲提示
+ * 以外的 Notification），窗口判断读同一个事实。没有绑定或没有记录为 null。
  */
-/** Claude Code 空闲提示的通知类型：窗口没有在等人（I14）。 */
-const IDLE_PROMPT_NOTIFICATION = "idle_prompt";
-
 function attentionOf(
   observation: Readonly<WorkspaceObservation>,
   binding: WindowBindingView | null,
 ) {
   if (binding === null) return null;
-  const latest = observation.hooks
-    .find((entry) => entry.hostId === binding.hostId)
-    ?.latestBySession.get(binding.handleValue);
-  if (latest === undefined) return null;
-  return latest.event === "notification" && latest.notificationType !== IDLE_PROMPT_NOTIFICATION
-    ? {
-        status: "needed" as const,
-        notificationType: latest.notificationType,
-        recordedAt: latest.recordedAt,
-      }
-    : { status: "none" as const, notificationType: null, recordedAt: null };
+  return (
+    observation.hooks
+      .find((entry) => entry.hostId === binding.hostId)
+      ?.sessions.attentionOf(binding.handleValue) ?? null
+  );
 }
 
 function claimViewOf(observation: Readonly<WorkspaceObservation>, windowId: string) {

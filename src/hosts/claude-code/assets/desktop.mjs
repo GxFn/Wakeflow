@@ -3,6 +3,7 @@
 // wakeflow-desktop-helper-schema: 1
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { clearedSuccessorOf } from "./shared/cleared-session-records.mjs";
 import { emit, HelperFailure, refuse, unexpectedDetail } from "./shared/failure.mjs";
 import {
   DEFAULT_LANDING_WAIT_SECONDS,
@@ -28,7 +29,10 @@ import {
 import { withObservationFiles } from "./shared/observation-files.mjs";
 import {
   DIGEST_PATTERN,
+  NUDGE_DEFAULT_TEXT,
+  nudgeTextDigestOf,
   PERMIT_PROMPT_REF_PATTERN,
+  parseNudgeText,
   promptDigestOf,
   promptPermitIdsOf,
 } from "./shared/prompt-rules.mjs";
@@ -210,10 +214,14 @@ function parseArguments(argv) {
     promptRef: null,
     userAgreed: false,
     settle: DEFAULT_TRUST_SETTLE_SECONDS,
+    text: null,
   };
   for (let index = 0; index < rest.length; index += 1) {
     const argument = rest[index];
-    if (argument === "--force") {
+    if (argument === "--text") {
+      options.text = parseNudgeText(rest[index + 1]);
+      index += 1;
+    } else if (argument === "--force") {
       options.force = true;
     } else if (argument === "--user-agreed") {
       options.userAgreed = true;
@@ -371,17 +379,20 @@ function desktopLocator(sessionId) {
 }
 
 /**
+ * 登记用的创建观察：会话与它所在的桌面会话。launch 开的会话桌面 id 就是 `local_<会话>`；清空之后接替的会话还在
+ * 原来那个桌面会话里（X37），所以 rebind 带的是定位器里原来的桌面 id。
  * @param {string} sessionId
+ * @param {Readonly<{ sessionId: string }>} desktop
  * @param {string} launchIntentDigest
  * @param {ReturnType<typeof observeWorktree>} worktree
  * @param {string | null} hostVersion
  */
-function creationObservation(sessionId, launchIntentDigest, worktree, hostVersion) {
+function creationObservation(sessionId, desktop, launchIntentDigest, worktree, hostVersion) {
   return Object.freeze({
     handle: { kind: HANDLE_KIND, value: sessionId },
     launchIntentDigest,
     observedAt: new Date().toISOString(),
-    desktop: desktopLocator(sessionId),
+    desktop,
     ...(worktree === null ? {} : { worktree }),
     ...(hostVersion === null ? {} : { hostVersion }),
   });
@@ -749,6 +760,7 @@ function commandLaunch(options) {
       windowId,
       observation: creationObservation(
         session.sessionId,
+        desktopLocator(session.sessionId),
         launchIntent.intentDigest,
         worktree,
         hostVersionOf(claudeBinary()),
@@ -854,7 +866,9 @@ function commandTrust(options) {
   };
 }
 
-// 存活观察：interactive 行就是桌面 Code 标签里的会话（tmux 里的 CLI 窗口不在列，L17）。
+// 存活观察：interactive 行就是桌面 Code 标签里的会话（tmux 里的 CLI 窗口不在列，L17）。这是进程视图
+// （`source: process-view`，1.4.10）：空闲退出的会话不在其中，所以没有这一行证明不了会话不在——说"不在"只认 app 的
+// 会话清单。
 function sessionsObservation() {
   const listed = listAgents(false);
   if (!listed.available)
@@ -873,7 +887,7 @@ function sessionsObservation() {
     pid: Number.isInteger(row.pid) ? row.pid : null,
   }));
   return Object.freeze({
-    observation: { kind: "desktop-sessions", sessions },
+    observation: { kind: "desktop-sessions", source: "process-view", sessions },
     truncated: rows.length > MAX_SESSIONS,
     total: rows.length,
   });
@@ -881,6 +895,126 @@ function sessionsObservation() {
 
 function commandSessions() {
   return { ok: true, command: "sessions", ...sessionsObservation() };
+}
+
+/**
+ * 窗口绑着的会话；没有绑定时拒绝为 binding-missing。
+ * @param {string} windowId
+ * @param {string} hint
+ */
+function boundSessionOf(windowId, hint) {
+  const binding = readBoundedJson(
+    path.join(ROOT, ...BINDINGS.split("/"), `${windowId}.json`),
+    MAX_RECORD_BYTES,
+  );
+  const sessionId = binding?.handle?.kind === HANDLE_KIND ? binding.handle.value : null;
+  if (typeof sessionId !== "string" || !UUID_PATTERN.test(sessionId))
+    refuse("binding-missing", { windowId, hint });
+  return sessionId;
+}
+
+/**
+ * 定位器里的桌面会话（去掉前缀的部分）；没有定位器或它不是桌面会话时拒绝为 locator-missing。
+ * @param {string} windowId
+ * @param {string} hint
+ */
+function locatedDesktopSessionOf(windowId, hint) {
+  const locator = readLocator(windowId);
+  const desktopSession = locator === null ? null : locatorSessionId(locator);
+  if (desktopSession === null) refuse("locator-missing", { windowId, hint });
+  return desktopSession;
+}
+
+/**
+ * rebind（1.4.10，X37）：被清空的桌面窗口重新接上。stdin 同 launch（inspect 的结果）。清空之后桌面 id 与宿主进程都
+ * 不变，hook 记录里旧会话的结束（clear）与新会话的开始（clear）带同一个进程号——与 tmux 同一条规则、同一份记录查询
+ * （shared/cleared-session-records.mjs）。打印与 launch 同形的 observation：会话是接替的那一个，桌面 id 是定位器里
+ * 原来的；Controller 用 replace 登记。不发送、不重启任何东西。助手看不到桌面会话的宿主进程，所以不像 tmux 那样核对
+ * 进程号（没有量过进程视图的 pid 是否就是 hook 记录的那个）。
+ * @param {Readonly<DesktopHelperOptions>} options
+ */
+function commandRebind(options) {
+  const { windowId, launchIntent } = unwrapIntent(readStdinJson(), options);
+  const execution = launchIntent.execution;
+  assertExecution(execution);
+  const sessionId = boundSessionOf(
+    windowId,
+    "rebind needs a registered window; launch and register it instead",
+  );
+  const desktopSession = locatedDesktopSessionOf(
+    windowId,
+    "rebind keeps the window's desktop session, and this window has none on record; launch it and register it with replace",
+  );
+  const link = clearedSuccessorOf(sessionId);
+  if (link === null) {
+    refuse("session-not-cleared", {
+      hint: "no hook record shows that this window's session was cleared (/clear) and went on under a new session in the same desktop session; there is nothing to bind again",
+    });
+  }
+  const worktreeRequested = requestedWorktree(launchIntent) !== null;
+  const worktree =
+    worktreeRequested && typeof link.start.cwd === "string"
+      ? observeWorktree(link.start.cwd)
+      : null;
+  return {
+    ok: true,
+    command: "rebind",
+    windowId,
+    observation: creationObservation(
+      link.sessionId,
+      desktopLocator(desktopSession),
+      launchIntent.intentDigest,
+      worktree,
+      hostVersionOf(claudeBinary()),
+    ),
+    hook: { sessionStart: "observed" },
+    ...(worktreeRequested && worktree === null ? { worktreeObservation: "pending" } : {}),
+  };
+}
+
+/**
+ * nudge（1.4.10，设计 4.3"让它继续"）：推不推由登记工具的 inspect 判断；桌面上发送是 app 的 `send_message`，助手
+ * 不发送。它守它看得见的——进程视图里这个会话在忙就报 busy、什么也不留——否则留下与 tmux 同一种 nudge 记录（评审
+ * 单元据此把随后那一条 prompt 认作 Controller 推的），印出要发的那一句与发给哪个桌面会话（status `ready`）。进程视图
+ * 读不到时照样给出那一句，并说明没看到。
+ * @param {Readonly<DesktopHelperOptions>} options
+ */
+function commandNudge(options) {
+  if (options.window === null) refuse("window-required");
+  const windowId = options.window;
+  const sessionId = boundSessionOf(
+    windowId,
+    "nudge continues a registered window; this window has no binding",
+  );
+  const desktopSession = locatedDesktopSessionOf(
+    windowId,
+    "nudge names the window's desktop session, and this window has none on record",
+  );
+  const listed = listAgents(false);
+  const busy =
+    listed.available &&
+    listed.rows.some(
+      (row) =>
+        row.kind === "interactive" &&
+        (row.sessionId === sessionId || row.sessionId === desktopSession) &&
+        row.status === "busy",
+    );
+  if (busy)
+    return { ok: true, command: "nudge", windowId, status: "busy", observedBusy: "working" };
+  const text = options.text ?? NUDGE_DEFAULT_TEXT;
+  return {
+    ok: true,
+    command: "nudge",
+    windowId,
+    status: "ready",
+    processView: listed.available ? "observed" : "unavailable",
+    send: {
+      tool: "send_message",
+      desktopSessionId: desktopLocator(desktopSession).sessionId,
+      text,
+    },
+    textDigest: nudgeTextDigestOf(text),
+  };
 }
 
 // 落地证据是目标会话的 user-prompt-submit hook 记录，promptDigest 等于许可的摘要（L17 E2：桌面 send_message 与
@@ -965,6 +1099,12 @@ function main() {
         break;
       case "sessions":
         result = commandSessions();
+        break;
+      case "rebind":
+        result = commandRebind(options);
+        break;
+      case "nudge":
+        result = commandNudge(options);
         break;
       case "landing":
         result = commandLanding(options);

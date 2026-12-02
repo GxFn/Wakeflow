@@ -20,11 +20,11 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  * | 2 | 不在场，会话还能恢复 | 把会话找回来 / 找回来之后带一句继续的话 |
  * | 3 | 不在场，恢复不了（没对话过、被删除、检出没了） | 重开并换绑 / 先释放认领再重开 |
  * | 4 | 检出没了（pod 的产品窗口，助手开窗口的传输） | 重开并换绑，分支还在时请使用者；不走恢复 |
- * | 5 | 进程里换成了别的会话，是清空造成的 | 认下接替的会话 / 回到原来的会话接着做 |
+ * | 5 | 进程里换成了别的会话，是清空造成的 | 认下接替的会话 / 回到原来的会话接着做（没有办法回去的传输请使用者） |
  * | 6 | 进程里换成了别的会话，不是清空（`/resume`） | 请使用者 |
  * | 7 | 版本旧了 | 助手原地重启（从未对话过的重开）/ 等它这一轮结束；宿主下一条消息自己换的传输不用动 |
- * | 8 | 在场、是绑定的会话、空闲，投递已落地而没有结果，静了一段时间，其间没有外来的提示 | 让它继续 |
- * | 9 | 屏幕上是对话框、菜单，或输入框里有字 | 请使用者，说明是哪一种 |
+ * | 8 | 在场、是绑定的会话、空闲，投递已落地而没有结果，静了一段时间，其间没有外来的提示，宿主不在等使用者 | 让它继续 |
+ * | 9 | 屏幕上是对话框、菜单，或输入框里有字；或者记录说宿主在等使用者（按对话框说） | 请使用者，说明是哪一种 |
  * | 10 | 以上都不是 | 不用动 |
  *
  * - 第 0 行在设计的十行之前：设计的表判断一个已登记的窗口，没有登记的窗口还没有身份可偏（设计第 5 节 R14 把它
@@ -32,8 +32,10 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  * - "会话还能恢复"排除检出没了的窗口：恢复时宿主会从远端的默认分支另建一个检出（第 4 行"不走恢复"），所以
  *   不在场又检出没了的窗口落到第 3 行重开，分支还在时同样请使用者——启动会因 `worktree-branch-exists` 拒绝。
  * - 版本旧了而从未对话过的会话不能恢复（W41）：助手的原地重启会以 `resume-never-conversed` 拒绝，动作是重开。
- * - 原地重启先确认空闲：屏幕在忙就等这一轮结束，屏幕上是对话框、菜单或有字就请使用者（与第 9 行同一个原因）。
- *   **Controller 重启自己**是唯一的例外：它此刻正在运行这一步。
+ * - 原地重启先确认空闲：屏幕在忙就等这一轮结束，屏幕上是对话框、菜单或有字、或记录说宿主在等使用者，就请使用者
+ *   （与第 9 行同一个原因）。**Controller 重启自己**是唯一的例外：它此刻正在运行这一步。
+ * - 宿主在等使用者（第 9 行的记录一半）排在被清空、换了会话与版本旧了之后：被清空之后绑定会话最近一条记录是清空的
+ *   结束，这个事实不成立；换了会话本来就请使用者；版本旧了的原地重启按上一条先请使用者。
  * - 丢不丢一段还能继续的对话是分界线：保留对话的动作归 Controller；`/resume` 换进来的对话可能是使用者自己的，
  *   认下它就成了角色窗口，所以请使用者。
  */
@@ -64,10 +66,13 @@ export interface WindowDeliveryFacts {
   readonly quietMilliseconds: number;
 }
 
-/** 判断读的传输事实：原地重启怎么做、窗口由谁开（宿主值里的传输条目；共享代码不认传输名）。 */
+/**
+ * 判断读的传输事实：原地重启怎么做、窗口由谁开、持有认领时被清空的窗口能不能回到原来的对话（宿主值里的传输条目；
+ * 共享代码不认传输名）。
+ */
 export type WindowJudgmentTransport = Pick<
   WakeflowHostTransport,
-  "restartInPlace" | "windowLaunch"
+  "restartInPlace" | "windowLaunch" | "clearedSessionReturn"
 >;
 
 export interface WindowFacts {
@@ -83,6 +88,11 @@ export interface WindowFacts {
   readonly switched: boolean;
   /** 绑定会话对话过（W41）。 */
   readonly conversed: boolean;
+  /**
+   * 记录说宿主在等使用者（A7：绑定会话最近一条记录是空闲提示以外的通知，等权限、登录或用量提示；1.4.10）。与屏幕的
+   * 类别并列：它在每种传输上都有，桌面的会话清单说不出这一点。
+   */
+  readonly hostAwaitingUser: boolean;
   /** 会话在旧制品下启动、此后没有重启过（`deriveWindowRuntime` 判为 stale）。 */
   readonly stale: boolean;
   /** pod 产品窗口当前绑定那一代回执的检出；不是开着的 worktree pod 的产品窗口为 not-applicable。 */
@@ -160,9 +170,22 @@ function screenOf(facts: Readonly<WindowFacts>): WindowScreen {
   return facts.presence.kind === "present" ? facts.presence.screen : "unknown";
 }
 
-/** 屏幕上等着使用者的那一种（对话框、菜单、输入框里有字）；没有为 null。 */
-function blockingScreen(facts: Readonly<WindowFacts>): WindowAskReason | null {
-  return BLOCKING_SCREENS[screenOf(facts)];
+/**
+ * 窗口在等着使用者的那一种：屏幕上的对话框、菜单、输入框里有字，或者记录说宿主在等使用者（宿主自己的提示，按对话框
+ * 说，1.4.10）。屏幕说得出时用屏幕的那一种。没有为 null。
+ */
+function awaitingUserReason(facts: Readonly<WindowFacts>): WindowAskReason | null {
+  return BLOCKING_SCREENS[screenOf(facts)] ?? (recordsSayAwaitingUser(facts) ? "dialog" : null);
+}
+
+/**
+ * 记录里的"宿主在等使用者"算不算数。那条通知只被会话的下一条记录清掉，而使用者答复之后到这一轮结束之间宿主不写
+ * 记录：答复过、正在接着做的窗口，记录里仍然是"在等"。所以有两种情形不算——正在发起这次调用的窗口自己（它在跑），
+ * 与观察看到正在工作的窗口。屏幕是空闲的输入框时仍然算：通知之后没有"一轮结束"的记录而回到了输入框，是使用者
+ * 拒绝或打断了那一步，该由他来说下一步。
+ */
+function recordsSayAwaitingUser(facts: Readonly<WindowFacts>): boolean {
+  return facts.hostAwaitingUser && !facts.self && screenOf(facts) !== "working";
 }
 
 function resumable(facts: Readonly<WindowFacts>): boolean {
@@ -184,9 +207,20 @@ function restartByHelper(facts: Readonly<WindowFacts>): Outcome {
   if (facts.claimHeld) return plain("wait-for-turn");
   if (!facts.conversed) return plain("launch-and-bind");
   if (facts.self) return plain("restart-in-place");
-  const blocking = blockingScreen(facts);
+  const blocking = awaitingUserReason(facts);
   if (blocking !== null) return ask(blocking);
   return plain(screenOf(facts) === "working" ? "wait-for-turn" : "restart-in-place");
+}
+
+/**
+ * 被清空（第 5 行）：没有认领时认下接替的会话；手里有认领时在途的投递属于原来的对话，能回去的传输回去，没有量过
+ * 办法的传输请使用者（X37：桌面）。
+ */
+function clearedAction(facts: Readonly<WindowFacts>): Outcome {
+  if (!facts.claimHeld) return plain("adopt-session");
+  return facts.transport.clearedSessionReturn === "helper"
+    ? plain("return-to-session")
+    : ask("cleared-holding-work");
 }
 
 function staleAction(facts: Readonly<WindowFacts>): Outcome {
@@ -204,11 +238,17 @@ function deliveryStalled(delivery: Readonly<WindowDeliveryFacts> | null): boolea
   );
 }
 
+/**
+ * 第 8 行：宿主在等使用者时不成立（落到第 9 行请使用者），不往等着权限的提示里推字。观察说不出窗口里跑的是哪个
+ * 会话时（桌面的会话清单认的是桌面会话，不是里面的会话）不因此否定：被清空与换了会话在前两行已经按记录排除，
+ * 走到这一行，记录认的就是绑定的那个会话。
+ */
 function stalled(facts: Readonly<WindowFacts>): boolean {
   return (
     facts.claimHeld &&
+    !recordsSayAwaitingUser(facts) &&
     facts.presence.kind === "present" &&
-    facts.presence.sessionId === facts.boundSessionId &&
+    (facts.presence.sessionId === null || facts.presence.sessionId === facts.boundSessionId) &&
     facts.presence.screen === "idle" &&
     deliveryStalled(facts.delivery)
   );
@@ -241,11 +281,7 @@ export const WINDOW_JUDGMENT_TABLE: readonly Readonly<WindowRule>[] = Object.fre
     holds: (facts) => facts.checkout === "missing" && facts.transport.windowLaunch === "helper",
     act: relaunch,
   },
-  {
-    condition: "cleared",
-    holds: (facts) => facts.cleared,
-    act: byClaim("adopt-session", "return-to-session"),
-  },
+  { condition: "cleared", holds: (facts) => facts.cleared, act: clearedAction },
   {
     condition: "switched",
     holds: (facts) => facts.switched,
@@ -255,8 +291,8 @@ export const WINDOW_JUDGMENT_TABLE: readonly Readonly<WindowRule>[] = Object.fre
   { condition: "stalled", holds: stalled, act: () => plain("continue") },
   {
     condition: "awaiting-user",
-    holds: (facts) => blockingScreen(facts) !== null,
-    act: (facts) => ask(blockingScreen(facts) ?? "observation-unavailable"),
+    holds: (facts) => awaitingUserReason(facts) !== null,
+    act: (facts) => ask(awaitingUserReason(facts) ?? "observation-unavailable"),
   },
   { condition: "nominal", holds: () => true, act: () => plain("none") },
 ]);

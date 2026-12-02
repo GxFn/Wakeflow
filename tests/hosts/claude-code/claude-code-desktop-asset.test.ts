@@ -17,13 +17,16 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA } from "../../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-result.generated.js";
+import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowWindowRole } from "../../../src/contracts/vocabulary/wakeflow-role-tool-access.js";
 import { WAKEFLOW_NODE_ENGINES } from "../../../src/contracts/vocabulary/wakeflow-runtime-engines.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { createRuntimeJsonSchemaValidator } from "../../../src/foundation/schema/runtime-json-schema.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { computeDeliveryPromptDigest } from "../../../src/governance/delivery/delivery-envelope.js";
+import { classifyTargetSessionPrompts } from "../../../src/governance/result/target-session-prompts.js";
 import {
   CLAUDE_CODE_DESKTOP_ASSET_COMMAND,
   CLAUDE_CODE_DESKTOP_ASSET_CONTENT,
@@ -37,7 +40,17 @@ import {
   planClaudeCodeHostAssetOperation,
 } from "../../../src/hosts/claude-code/claude-code-host-asset-operation.js";
 import { claudeCodeMcpPermissionRulesFor } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
+import { listHelperNudgeRecords } from "../../../src/kernel/helper-observation-file.js";
+import {
+  readHostHookObservations,
+  writeHostHookObservation,
+} from "../../../src/kernel/hook-observations.js";
 import { hostWindowLocatorsRootRef } from "../../../src/kernel/layout.js";
+import {
+  computePromptDigest,
+  extractPromptPermitIds,
+  renderPromptPermitIdLine,
+} from "../../../src/kernel/prompt-digest.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { writeFakeCli } from "../../support/fake-cli.js";
@@ -1260,6 +1273,8 @@ test("sessions maps the interactive rows of claude agents --json to the desktop-
     command: "sessions",
     observation: {
       kind: "desktop-sessions",
+      // 1.4.10：这是进程视图——空闲退出的会话不在其中，所以它只说得出"在"。
+      source: "process-view",
       sessions: [
         {
           sessionId: CONTROLLER_SESSION_ID,
@@ -1673,5 +1688,176 @@ test("a hung host command is refused as host-command-timeout instead of being re
   equal(
     callLog(current).some((entry) => entry[1] === "--desktop" || entry[1] === "stop"),
     false,
+  );
+});
+
+/** 清空之后接替的会话（X37 的桌面一轮：桌面 id 与宿主进程都不变）。 */
+const SUCCESSOR_SESSION_ID = "1e1e1e1e-2222-4333-8444-555555555555";
+const DESKTOP_HOST_PROCESS = 6060;
+
+/** 按观察器的文件名约定写一条清空要看的记录（带进程号与来源）。 */
+function clearRecord(
+  current: Fixture,
+  at: string,
+  event: "session-start" | "session-end",
+  fields: Readonly<Record<string, unknown>>,
+): void {
+  const compact = at.replace(/[-:.]/gu, "");
+  writeHookRecord(current.hooks, compact, event, {
+    kind: "WakeflowHostHookObservation",
+    schemaVersion: 1,
+    recordId: `${compact.slice(9, 17)}-0000-4000-8000-${event === "session-end" ? "e" : "s"}00000000000`,
+    hostId: "claude-code",
+    recordedAt: at,
+    hostProcessId: DESKTOP_HOST_PROCESS,
+    cwd: path.join(current.parent, "ProductA"),
+    ...fields,
+  });
+}
+
+/** 绑定会话在桌面会话里启动、被 /clear 清空，同一个宿主进程以清空开始接替的会话。 */
+function clearDesktopWindow(current: Fixture): void {
+  clearRecord(current, "2026-11-30T09:00:00.000Z", "session-start", {
+    sessionId: SESSION_ID,
+    startSource: "startup",
+  });
+  clearRecord(current, "2026-11-30T09:30:00.000Z", "session-end", {
+    sessionId: SESSION_ID,
+    endReason: "clear",
+  });
+  clearRecord(current, "2026-11-30T09:30:00.150Z", "session-start", {
+    sessionId: SUCCESSOR_SESSION_ID,
+    startSource: "clear",
+  });
+}
+
+test("rebind（1.4.10，X37）按 tmux 助手的同一条规则取清空之后接替的会话，打印 replace 用的 observation：会话是接替的，桌面 id 是定位器里原来的；不发送、不启动任何东西", async (t) => {
+  const current = await fixture(t);
+  const intent = JSON.stringify(launchIntent("Product A", "../ProductA"));
+  const rebind = () =>
+    runHelper(current, ["rebind", "--window", PRODUCT_WINDOW_ID], { input: intent });
+  equal(rebind().json.reason, "binding-missing");
+  writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
+  equal(rebind().json.reason, "locator-missing");
+  writeLocator(current, PRODUCT_WINDOW_ID, SESSION_ID);
+  const notCleared = rebind();
+  equal(notCleared.status, 1);
+  equal(notCleared.json.reason, "session-not-cleared");
+  clearDesktopWindow(current);
+  resetLog(current);
+  const rebound = rebind();
+  equal(rebound.status, 0, JSON.stringify(rebound.json));
+  equal(rebound.json.command, "rebind");
+  equal(rebound.json.windowId, PRODUCT_WINDOW_ID);
+  const observation = rebound.json.observation as Record<string, unknown>;
+  deepEqual(observation.handle, { kind: "claude-session", value: SUCCESSOR_SESSION_ID });
+  deepEqual(observation.desktop, { sessionId: `local_${SESSION_ID}` });
+  equal(observation.launchIntentDigest, INTENT_DIGEST);
+  equal(observation.hostVersion, "9.9.9 (Claude Code)");
+  deepEqual(rebound.json.hook, { sessionStart: "observed" });
+  ok(typeof (rebound.json.observationFile as { file?: unknown }).file === "string");
+  // 只读了 claude 的版本：不列会话、不打开桌面、不停任何东西。
+  deepEqual(
+    callLog(current).map((entry) => entry.slice(0, 2)),
+    [["claude", "--version"]],
+  );
+  // 接替的会话已经绑在别的窗口上：不是这个窗口的接续。
+  writeBinding(current, CONTROLLER_WINDOW_ID, SUCCESSOR_SESSION_ID);
+  equal(rebind().json.reason, "session-not-cleared");
+});
+
+test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报 busy、什么也不留；否则留下与 tmux 同一种 nudge 记录并印出要发的那一句与桌面会话；随后发出的那一条 prompt 在评审单元的读法里算 Controller 推的", async (t) => {
+  const current = await fixture(t);
+  const nudge = (args: readonly string[] = []) =>
+    runHelper(current, ["nudge", "--window", PRODUCT_WINDOW_ID, ...args]);
+  equal(runHelper(current, ["nudge"]).json.reason, "window-required");
+  equal(nudge().json.reason, "binding-missing");
+  writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
+  equal(nudge().json.reason, "locator-missing");
+  writeLocator(current, PRODUCT_WINDOW_ID, SESSION_ID);
+  for (const text of ["", "   ", "a\nb"]) {
+    equal(nudge(["--text", text]).json.reason, "text-invalid");
+  }
+  const rooted = await RootedDirectory.open(current.root);
+  t.after(() => rooted.close());
+  const continueDigest = computeSha256Digest(new TextEncoder().encode("Continue."), "$text");
+  // 在忙：什么也不留。
+  setAgents(current, [interactiveRow(SESSION_ID, "busy", "Product A")]);
+  deepEqual(nudge().json, {
+    ok: true,
+    command: "nudge",
+    windowId: PRODUCT_WINDOW_ID,
+    status: "busy",
+    observedBusy: "working",
+  });
+  deepEqual(await listHelperNudgeRecords(rooted, "claude-code"), []);
+  // 空闲：印出那一句与桌面会话，留下记录。
+  setAgents(current, [interactiveRow(SESSION_ID, "idle", "Product A")]);
+  resetLog(current);
+  deepEqual(nudge().json, {
+    ok: true,
+    command: "nudge",
+    windowId: PRODUCT_WINDOW_ID,
+    status: "ready",
+    processView: "observed",
+    send: { tool: "send_message", desktopSessionId: `local_${SESSION_ID}`, text: "Continue." },
+    textDigest: continueDigest,
+  });
+  deepEqual(callLog(current), [["claude", "agents", "--json"]]);
+  deepEqual(
+    (await listHelperNudgeRecords(rooted, "claude-code")).map((entry) => [
+      entry.windowId,
+      entry.textDigest,
+    ]),
+    [[PRODUCT_WINDOW_ID, continueDigest]],
+  );
+  // 工作区语言的一句；进程视图读不到时照样给出，并说明没看到。
+  marker(current, "agents-fail");
+  const chinese = nudge(["--text", "继续"]);
+  equal(chinese.json.status, "ready");
+  equal(chinese.json.processView, "unavailable");
+  deepEqual((chinese.json.send as { text: string }).text, "继续");
+  clearMarker(current, "agents-fail");
+  equal((await listHelperNudgeRecords(rooted, "claude-code")).length, 2);
+
+  // 评审单元的读法（result-review 的 targetSessionPrompts）：落地之后、导入之前目标会话的 prompt 记录按许可、推的
+  // 那一句与外来的归类；推的那一句按这个窗口的 nudge 记录的摘要认出。
+  const permitId = createWakeflowDurableId("target-delivery");
+  const prompt = (text: string, at: string) =>
+    writeHostHookObservation(rooted, {
+      hostId: "claude-code",
+      event: "user-prompt-submit",
+      sessionId: SESSION_ID,
+      cwd: path.join(current.parent, "ProductA"),
+      recordedAt: parseUtcInstant(at),
+      promptDigest: computePromptDigest(text),
+      promptPermitIds: extractPromptPermitIds(text),
+    });
+  const landing = await prompt(
+    `Do the task.\n${renderPromptPermitIdLine(permitId)}`,
+    "2026-11-30T10:00:00.000Z",
+  );
+  await prompt("Continue.", "2026-11-30T10:20:00.000Z");
+  await prompt("What are you doing?", "2026-11-30T10:25:00.000Z");
+  const from = landing.record.recordedAt;
+  const inventory = await readHostHookObservations(rooted, "claude-code", {
+    sessionId: SESSION_ID,
+    event: "user-prompt-submit",
+    since: from,
+  });
+  const nudges = await listHelperNudgeRecords(rooted, "claude-code");
+  const classified = classifyTargetSessionPrompts({
+    from,
+    until: parseUtcInstant("2026-11-30T11:00:00.000Z"),
+    records: inventory.records.filter((record) => record.recordId !== landing.record.recordId),
+    nudgeDigests: new Set(
+      nudges
+        .filter((entry) => entry.windowId === PRODUCT_WINDOW_ID)
+        .map((entry) => entry.textDigest),
+    ),
+  });
+  deepEqual(
+    [classified.permitPrompts, classified.nudgePrompts, classified.outsidePrompts],
+    [0, 1, 1],
   );
 });

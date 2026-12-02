@@ -120,8 +120,8 @@
     },
     {
       "path": "skills/wakeflow-controller/SKILL.md",
-      "bytes": 13382,
-      "sha256": "sha256:40e117a97ae8601931c24373d7a7d1e0425a1749d81c0d63caec81ab67e254d4"
+      "bytes": 13370,
+      "sha256": "sha256:652480a4b239effc702ee524ff594f4faa208155d3a23245148675ecd15520b3"
     },
     {
       "path": "skills/wakeflow-controller/references/evidence.md",
@@ -150,8 +150,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 23634,
-      "sha256": "sha256:99253d9159f1a359f7b64858e68208f4e9bce22711b4ca7b4fbcd22efa85662c"
+      "bytes": 24034,
+      "sha256": "sha256:b5cdaefe6560e51ecdfc03095a1746407314511ab4b537d1406da95c6207dbb0"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
@@ -7479,8 +7479,8 @@
     },
     {
       "path": "skills/wakeflow-controller/SKILL.md",
-      "bytes": 13382,
-      "sha256": "sha256:40e117a97ae8601931c24373d7a7d1e0425a1749d81c0d63caec81ab67e254d4",
+      "bytes": 13370,
+      "sha256": "sha256:652480a4b239effc702ee524ff594f4faa208155d3a23245148675ecd15520b3",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7521,8 +7521,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 23634,
-      "sha256": "sha256:99253d9159f1a359f7b64858e68208f4e9bce22711b4ca7b4fbcd22efa85662c",
+      "bytes": 24034,
+      "sha256": "sha256:b5cdaefe6560e51ecdfc03095a1746407314511ab4b537d1406da95c6207dbb0",
       "mode": "0644",
       "scope": "agent-text"
     },

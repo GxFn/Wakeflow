@@ -132,8 +132,8 @@
     },
     {
       "path": "commands/next.md",
-      "bytes": 2448,
-      "sha256": "sha256:0cf5cddb750c1f80bfba618d30ce2a873dd0a06c646f8a1cf7104e3cd9d9a8e2"
+      "bytes": 2571,
+      "sha256": "sha256:d5ed62482cfbd3536e71bf6ddd0ef61c93236dbf0b220eefb7a7d4e0a1b6dcb7"
     },
     {
       "path": "commands/pod.md",
@@ -152,8 +152,8 @@
     },
     {
       "path": "skills/wakeflow-controller/SKILL.md",
-      "bytes": 15441,
-      "sha256": "sha256:42e3336392a6f7c0daabda235c5c5c2f07c1b4103b13be4b92e962fc535c807d"
+      "bytes": 15429,
+      "sha256": "sha256:530d7c268c407d58ad081779de5d9536a58167e864042f4fabb43c32a6141753"
     },
     {
       "path": "skills/wakeflow-controller/references/desktop-flow.md",
@@ -192,8 +192,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 42657,
-      "sha256": "sha256:baa0f0fa24e4449115d04d0f73e1b161cefe7f20e4e28c89a929e45598102035"
+      "bytes": 43057,
+      "sha256": "sha256:55cfead91b9a6bf61fb9c2bfc0a0045609fb3f3d9a65e4cd90fc777f142c028f"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
@@ -290,8 +290,8 @@
     },
     {
       "path": "commands/next.md",
-      "bytes": 2448,
-      "sha256": "sha256:0cf5cddb750c1f80bfba618d30ce2a873dd0a06c646f8a1cf7104e3cd9d9a8e2",
+      "bytes": 2571,
+      "sha256": "sha256:d5ed62482cfbd3536e71bf6ddd0ef61c93236dbf0b220eefb7a7d4e0a1b6dcb7",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7787,8 +7787,8 @@
     },
     {
       "path": "skills/wakeflow-controller/SKILL.md",
-      "bytes": 15441,
-      "sha256": "sha256:42e3336392a6f7c0daabda235c5c5c2f07c1b4103b13be4b92e962fc535c807d",
+      "bytes": 15429,
+      "sha256": "sha256:530d7c268c407d58ad081779de5d9536a58167e864042f4fabb43c32a6141753",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7843,8 +7843,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 42657,
-      "sha256": "sha256:baa0f0fa24e4449115d04d0f73e1b161cefe7f20e4e28c89a929e45598102035",
+      "bytes": 43057,
+      "sha256": "sha256:55cfead91b9a6bf61fb9c2bfc0a0045609fb3f3d9a65e4cd90fc777f142c028f",
       "mode": "0644",
       "scope": "agent-text"
     },

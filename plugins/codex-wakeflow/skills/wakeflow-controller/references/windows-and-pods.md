@@ -81,6 +81,13 @@ that do it on this host, in order. It reads the same facts as
 stale-window routes, `work-claim-recovery`); a delivery that stays silent, or
 a send the host refused, is the other reason to inspect.
 
+A window route says what is open, not what is due. A window that is gone is
+brought back when something has to reach it - a delivery, a callback - when
+the user asks, or when it is your own; the user may have closed the others
+on purpose, so leave them and name them in your report. A window that still
+runs on an older plugin is different: restart it once it is idle, before a
+delivery reaches it.
+
 Give inspect a fresh observation of that window as `liveness`; the launch
 step says how to take one for a single window. Without it the judgment rests
 on hook records, which cannot say whether the window is there now, idle,

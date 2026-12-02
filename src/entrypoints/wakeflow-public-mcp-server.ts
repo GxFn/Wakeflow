@@ -18,6 +18,10 @@ import {
   resolveWakeflowListedRole,
   type WakeflowWindowExecutionRoot,
 } from "./wakeflow-caller-role-gate.js";
+import {
+  createWakeflowCallerWindowResolver,
+  type WakeflowCallerWindowResolver,
+} from "./wakeflow-caller-window.js";
 import { runWakeflowMcpStdio } from "./wakeflow-mcp-stdio.js";
 import { WAKEFLOW_PUBLIC_TOOLS } from "./wakeflow-public-mcp-catalog.js";
 import { registerWakeflowPublicMcpCatalog } from "./wakeflow-public-mcp-tool.js";
@@ -59,6 +63,7 @@ export function createWakeflowMcpServer(
   serverVersion: string,
   listedRole: WakeflowNarrowedWindowRole | null = null,
   tools: readonly WakeflowTool[] = WAKEFLOW_PUBLIC_TOOLS,
+  callerWindows: WakeflowCallerWindowResolver | null = null,
 ): McpServer {
   const server = new McpServer(
     {
@@ -82,6 +87,7 @@ export function createWakeflowMcpServer(
     }),
     listedTools: listedRole === null ? null : wakeflowRoleToolAccess(listedRole),
     callerRole: listedRole,
+    callerWindows,
   });
   return server;
 }
@@ -99,7 +105,20 @@ export function runWakeflowMcp(
     env: process.env,
     executionRoots: windowExecutionRoots(runtime),
   });
+  // 1.4.10：这个服务进程属于哪个窗口，一个进程认一次（按工作区根，认不出的下次再试）。父进程号与启动时刻在这里读。
+  const callerWindows = createWakeflowCallerWindowResolver({
+    hostId: runtime.current.hostId,
+    enabled: runtime.current.callerResolution === "server-parent-process",
+    parentPid: process.ppid,
+    startedAt: performance.timeOrigin,
+  });
   return runWakeflowMcpStdio(async () =>
-    createWakeflowMcpServer(runtime, serverVersion, await listedRole),
+    createWakeflowMcpServer(
+      runtime,
+      serverVersion,
+      await listedRole,
+      WAKEFLOW_PUBLIC_TOOLS,
+      callerWindows,
+    ),
   );
 }

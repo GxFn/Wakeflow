@@ -11,9 +11,11 @@ import {
   windowCheckoutFacts,
 } from "../../../src/application/observation/window-facts.js";
 import {
+  WAKEFLOW_WINDOW_ACTIONS,
+  WAKEFLOW_WINDOW_ASK_REASONS,
+} from "../../../src/contracts/vocabulary/wakeflow-window-judgment.js";
+import {
   judgeWindow,
-  WINDOW_ACTIONS,
-  WINDOW_ASK_REASONS,
   WINDOW_CONDITIONS,
   WINDOW_JUDGMENT_TABLE,
   WINDOW_STALL_QUIET_MILLISECONDS,
@@ -76,7 +78,7 @@ function present(screen: "idle" | "working" | "dialog" | "menu" | "input-not-emp
 }
 
 const STALLED_DELIVERY = Object.freeze({
-  landed: true,
+  landing: Object.freeze({ recordId: "landing-record", recordedAt: "2026-12-01T09:10:00.000Z" }),
   resultImported: false,
   outsidePromptsSinceLanding: 0,
   quietMilliseconds: WINDOW_STALL_QUIET_MILLISECONDS,
@@ -212,7 +214,7 @@ test("第 7 行的动作：从未对话过的重开；先确认空闲——在�
 test("第 8 行的每个条件都要成立：结果已导入、落地之后有外来提示、还没静够、不是绑定的会话、屏幕不空闲都不让它继续", () => {
   const base = { claimHeld: true, presence: present("idle"), delivery: STALLED_DELIVERY };
   const misses: readonly [string, Partial<WindowFacts>][] = [
-    ["not landed", { delivery: { ...STALLED_DELIVERY, landed: false } }],
+    ["not landed", { delivery: { ...STALLED_DELIVERY, landing: null } }],
     ["result imported", { delivery: { ...STALLED_DELIVERY, resultImported: true } }],
     ["an outside prompt", { delivery: { ...STALLED_DELIVERY, outsidePromptsSinceLanding: 1 } }],
     [
@@ -313,13 +315,13 @@ test("表就是数据：十一行按设计的次序，最后一行总成立；�
     ),
   ) as {
     $defs: {
+      askReason: { enum: string[] };
       inspectionResult: {
         properties: {
           judgment: {
             properties: {
               condition: { enum: string[] };
               action: { enum: string[] };
-              reason: { oneOf: [{ type: "null" }, { enum: string[] }] };
             };
           };
         };
@@ -328,8 +330,8 @@ test("表就是数据：十一行按设计的次序，最后一行总成立；�
   };
   const judgment = schema.$defs.inspectionResult.properties.judgment.properties;
   deepEqual(judgment.condition.enum, [...WINDOW_CONDITIONS]);
-  deepEqual(judgment.action.enum, [...WINDOW_ACTIONS]);
-  deepEqual(judgment.reason.oneOf[1].enum, [...WINDOW_ASK_REASONS]);
+  deepEqual(judgment.action.enum, [...WAKEFLOW_WINDOW_ACTIONS]);
+  deepEqual(schema.$defs.askReason.enum, [...WAKEFLOW_WINDOW_ASK_REASONS]);
 });
 
 // ---- 汇集 ----------------------------------------------------------------------
@@ -411,8 +413,14 @@ test("汇集：tmux 上绑定会话以清空以外的方式结束、进程没有
   const moved = assembleWindowFacts(source([STARTED, ENDED, switched]));
   deepEqual([moved.presence, moved.switched], [{ kind: "unknown" }, true]);
   // 调用方给了观察就用观察。
+  const observed = {
+    kind: "present",
+    hostProcessId: null,
+    sessionId: "session-a",
+    screen: "idle",
+  } as const;
   deepEqual(
-    assembleWindowFacts(source([STARTED, ENDED], { observation: present("idle") })).presence,
+    assembleWindowFacts(source([STARTED, ENDED], { observation: observed })).presence,
     present("idle"),
   );
 });

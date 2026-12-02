@@ -1,6 +1,7 @@
 import type { WorktreeCheckoutObservation } from "../../governance/pod/pod-worktree-receipts.js";
 import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.js";
-import { CLEARED_SESSION_LABEL } from "./cleared-session-link.js";
+import type { WakeflowWindowPresenceObservation } from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
+import { CLEARED_SESSION_LABEL, type ProcessSession } from "./cleared-session-link.js";
 import {
   type RepositoryPointerObservation,
   repositoryBranchesComplete,
@@ -14,10 +15,12 @@ import type { WindowSessionIndex } from "./window-session-facts.js";
  * status 与登记工具各自加载（status 一次观察、端点按需查询），交来同样的几样东西：绑定、会话事实（`window-session-facts`）、
  * 运行身份是不是 stale、检出与分支、认领、传输的行为事实；这里把它们压成判断的输入 `WindowFacts`。派生只在这里：
  *
- * - **不在场**：调用方给了观察就用观察；没有时，只有记录里的结束说明窗口不在的传输（`sessionEndMeansGone`）上，
- *   绑定会话以清空以外的方式结束了、进程此后也没有接着跑别的会话，才算不在场——能不能恢复看它对话过没有。
- * - **被清空、换了会话**：要靠记录里的宿主进程号认出窗口里跑的是谁，这只在传输能凭进程取得会话的地方成立
- *   （`clearedSessionRebind`：tmux 是；桌面会话这一半还没做，X37；Codex 记录里的进程号不是线程的进程）。
+ * - **在不在场**：调用方给了观察（经窗口传输端口分类）就用观察；观察说不出时、或没有观察时，只有记录里的结束说明
+ *   窗口不在的传输（`sessionEndMeansGone`）上，绑定会话以清空以外的方式结束了、进程此后也没有接着跑别的会话，
+ *   才算不在场——能不能恢复看它对话过没有。观察读不出或没有覆盖这个窗口是"观察不了"，不猜。
+ * - **被清空、换了会话**：要靠宿主进程号认出窗口里跑的是谁（观察里窗格的进程号，或记录里会话的进程号），这只在
+ *   传输能凭进程取得会话的地方成立（`clearedSessionRebind`：tmux 是；桌面会话这一半还没做，X37；Codex 记录里的
+ *   进程号不是线程的进程）。
  * - **检出没了**（open-items Y26）：开着的 worktree pod 的产品窗口，当前绑定那一代回执的检出确定不在。
  *
  * 纯函数，没有 I/O。
@@ -99,8 +102,8 @@ export interface WindowFactsSource {
   readonly checkout: Pick<WindowFacts, "checkout" | "checkoutBranch">;
   readonly claimHeld: boolean;
   readonly delivery: Readonly<WindowDeliveryFacts> | null;
-  /** 调用方交来的观察；这一批里没有调用方带，为 null。 */
-  readonly observation: WindowPresence | null;
+  /** 调用方交来、经窗口传输端口分类的观察（inspect 带了存活观察时）；没有为 null。 */
+  readonly observation: Readonly<WakeflowWindowPresenceObservation> | null;
   readonly self: boolean;
   readonly transport: Readonly<WindowTransportFacts>;
 }
@@ -114,40 +117,107 @@ interface SessionFacts {
 
 const UNKNOWN_PRESENCE: WindowPresence = Object.freeze({ kind: "unknown" });
 
+const UNOBSERVABLE_PRESENCE: WindowPresence = Object.freeze({ kind: "unobservable" });
+
+/**
+ * 观察交来的在场换成判断的在场（1.4.10 批 2）：在场时进程跑的会话取观察自己认出的，否则按窗格里 claude 的进程号
+ * 查那个进程最近一次开始的会话（`sessionInProcess`）；不在场时会话还留不留——归档的能恢复，窗格没了的对话过才能；
+ * 观察说不出时为 null，退回记录。
+ */
+function observedPresence(
+  observed: Readonly<WakeflowWindowPresenceObservation>,
+  sessions: Readonly<WindowSessionIndex>,
+  conversed: boolean,
+): WindowPresence | null {
+  switch (observed.kind) {
+    case "present": {
+      const pid = observed.hostProcessId;
+      const running =
+        pid === null ? null : (sessions.links.sessionInProcess(pid)?.sessionId ?? null);
+      return Object.freeze({
+        kind: "present",
+        sessionId: observed.sessionId ?? running,
+        screen: observed.screen,
+      });
+    }
+    case "absent":
+      return Object.freeze({
+        kind: "absent",
+        resumable:
+          observed.restorable === "archived" ||
+          (observed.restorable === "if-conversed" && conversed),
+      });
+    case "unobservable":
+      return UNOBSERVABLE_PRESENCE;
+    case "unknown":
+      return null;
+  }
+}
+
+/** 记录说的在场：结束说明窗口不在的传输上，会话以清空以外的方式结束、进程也没有接着跑别的会话。 */
+function recordedPresence(
+  source: Readonly<WindowFactsSource>,
+  sessionId: string,
+  movedOn: boolean,
+  conversed: boolean,
+): WindowPresence {
+  const gone =
+    source.transport.sessionEndMeansGone &&
+    source.sessions.endedBy(sessionId) === "other" &&
+    !movedOn;
+  return gone ? Object.freeze({ kind: "absent", resumable: conversed }) : UNKNOWN_PRESENCE;
+}
+
+/**
+ * 被清空、换了会话：观察认出窗口的进程现在跑的会话时按它说（是接续就是被清空，是别的没有绑定的会话就是换了），
+ * 跑的就是绑定的会话时两样都不成立；观察说不出时按记录。都要求传输能凭进程认出会话。
+ */
+function switchedFacts(
+  source: Readonly<WindowFactsSource>,
+  sessionId: string,
+  running: string | null,
+  movedOn: Readonly<ProcessSession> | null,
+): Readonly<{ cleared: boolean; switched: boolean }> {
+  if (source.transport.clearedSessionRebind !== "helper-observation") {
+    return { cleared: false, switched: false };
+  }
+  const successor = source.sessions.links.successorOf(sessionId, source.boundSessionIds);
+  if (running === sessionId) return { cleared: false, switched: false };
+  if (running !== null) {
+    const cleared = running === successor;
+    return { cleared, switched: !cleared && !source.boundSessionIds.has(running) };
+  }
+  const cleared = successor !== null;
+  return {
+    cleared,
+    switched: !cleared && movedOn !== null && movedOn.startSource !== CLEARED_SESSION_LABEL,
+  };
+}
+
 function boundSessionFacts(
   source: Readonly<WindowFactsSource>,
   sessionId: string,
 ): Readonly<SessionFacts> {
-  const { sessions, boundSessionIds, transport } = source;
+  const { sessions, boundSessionIds } = source;
   const conversed = sessions.conversed(sessionId);
   const movedOn = sessions.movedOnFrom(sessionId, boundSessionIds);
-  const processIdentity = transport.clearedSessionRebind === "helper-observation";
-  const cleared =
-    processIdentity && sessions.links.successorOf(sessionId, boundSessionIds) !== null;
-  const switched =
-    processIdentity &&
-    !cleared &&
-    movedOn !== null &&
-    movedOn.startSource !== CLEARED_SESSION_LABEL;
-  const gone =
-    transport.sessionEndMeansGone && sessions.endedBy(sessionId) === "other" && movedOn === null;
-  const recorded: WindowPresence = gone
-    ? Object.freeze({ kind: "absent", resumable: conversed })
-    : UNKNOWN_PRESENCE;
-  return { presence: source.observation ?? recorded, cleared, switched, conversed };
+  const observed =
+    source.observation === null ? null : observedPresence(source.observation, sessions, conversed);
+  const presence = observed ?? recordedPresence(source, sessionId, movedOn !== null, conversed);
+  const running = presence.kind === "present" ? presence.sessionId : null;
+  return { presence, ...switchedFacts(source, sessionId, running, movedOn), conversed };
 }
 
 export function assembleWindowFacts(source: Readonly<WindowFactsSource>): Readonly<WindowFacts> {
   const bound =
     typeof source.binding === "object" && source.binding !== null ? source.binding : null;
+  const unbound =
+    source.observation === null
+      ? null
+      : observedPresence(source.observation, source.sessions, false);
   const session: Readonly<SessionFacts> =
     bound === null
-      ? {
-          presence: source.observation ?? UNKNOWN_PRESENCE,
-          cleared: false,
-          switched: false,
-          conversed: false,
-        }
+      ? { presence: unbound ?? UNKNOWN_PRESENCE, cleared: false, switched: false, conversed: false }
       : boundSessionFacts(source, bound.sessionId);
   return Object.freeze({
     binding:

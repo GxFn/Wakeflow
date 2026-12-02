@@ -16,6 +16,7 @@ import { appendToPrivateFile } from "../foundation/filesystem/private-file-appen
 import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory } from "../foundation/filesystem/stable-directory-read.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
+import type { WakeflowCallerWindow } from "../kernel/command-shell.js";
 import { hostObservationsRootRef, hostUsageRecordsRootRef } from "../kernel/layout.js";
 
 /**
@@ -24,7 +25,8 @@ import { hostObservationsRootRef, hostUsageRecordsRootRef } from "../kernel/layo
  * 公共 MCP 入口在一次调用的结果建好之后，往
  * `.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl` 追加一行 JSON。行里只有
  * 封闭词汇的记号——工具名、下表里的请求成员取值、结果的 `status`、错误的 `code` 与 `reason`、窗口角色、
- * 制品版本——加上耗时、返回的时刻与带类型的 Demand id。请求的其余部分、路径、会话或窗口标识、任何自由
+ * pod 的位置（`primary` 或 `worktree`，1.4.10：认出调用窗口时才有）、制品版本——加上耗时、返回的时刻与带类型的
+ * Demand id。请求的其余部分、路径、会话或窗口标识、任何自由
  * 文本都不进这一行：成员的取值不在表里就丢掉，所以一份畸形的请求也放不进文字。
  *
  * 它不是状态权威，也永远成不了输入：本模块在最上层（`entrypoints`），下面的每一层都不能引用它；`src` 里
@@ -204,12 +206,27 @@ export interface ToolUsageCall {
   readonly outcome: ToolUsageOutcome;
   /** 从角色门之前到结果投影完成的整毫秒数（单调时钟）。 */
   readonly milliseconds: number;
+  /**
+   * 服务进程认出的调用窗口（1.4.10）：只取它的角色与 pod 的位置两个记号，窗口、pod 与会话的标识都不进行。
+   * 认不出为 null 或省略，行里照旧是进程启动时认出的角色。
+   */
+  readonly caller?: Readonly<Pick<WakeflowCallerWindow, "role" | "podPlacement">> | null;
 }
 
 /** 写这些记录的进程：启动时认出的窗口角色（Controller 与认不出的进程为 null）与制品版本。 */
 export interface ToolUsageProcess {
   readonly role: WakeflowNarrowedWindowRole | null;
   readonly version: string | null;
+}
+
+/** 行里的角色与 pod 位置：认出了调用窗口就用它（Controller 从此记成 `controller`），否则是进程启动时的角色。 */
+function callerFields(
+  call: Readonly<ToolUsageCall>,
+  process: Readonly<ToolUsageProcess>,
+): Readonly<Record<string, string>> {
+  const caller = call.caller ?? null;
+  if (caller === null) return process.role === null ? {} : { role: process.role };
+  return { role: caller.role, pod: caller.podPlacement };
 }
 
 function ownMember(value: unknown, key: string): unknown {
@@ -300,7 +317,7 @@ export function renderToolUsageLine(
     ...(operation === null ? {} : { op: operation }),
     ...outcomeFields(call.outcome),
     ...(demand === null ? {} : { demand }),
-    ...(process.role === null ? {} : { role: process.role }),
+    ...callerFields(call, process),
     version,
     ...(dropped > 0 ? { dropped } : {}),
   })}\n`;

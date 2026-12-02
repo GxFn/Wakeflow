@@ -190,6 +190,13 @@
           "type": "string",
           "maxLength": 256
         },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "screen": {
+          "enum": ["idle", "working", "dialog", "menu", "input-not-empty", "unknown"]
+        },
         "options": {
           "type": "object",
           "additionalProperties": false,
@@ -346,6 +353,9 @@
             "kind": {
               "const": "desktop-sessions"
             },
+            "source": {
+              "enum": ["session-list", "process-view"]
+            },
             "sessions": {
               "type": "array",
               "maxItems": 64,
@@ -393,6 +403,16 @@
         },
         "windowId": {
           "$ref": "#/$defs/windowId"
+        },
+        "liveness": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/livenessObservation"
+            },
+            {
+              "$ref": "#/$defs/observationFile"
+            }
+          ]
         }
       }
     },

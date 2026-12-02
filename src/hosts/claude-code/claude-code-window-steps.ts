@@ -1,0 +1,159 @@
+import type {
+  WakeflowWindowAction,
+  WakeflowWindowAskReason,
+} from "../../contracts/vocabulary/wakeflow-window-judgment.js";
+import type {
+  WakeflowWindowStep,
+  WakeflowWindowStepInput,
+  WakeflowWindowStepNeed,
+} from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
+
+/**
+ * Wakeflow Host / Claude Code：窗口判断的动作在两种传输上的步骤（1.4.10 设计 4.3"把步骤给出来"）。
+ *
+ * Controller 不再从技能文字里回忆"哪种情形用哪个子命令"：登记工具的 inspect 给出动作，这里把它写成这种传输上
+ * 要做的事，按次序。助手的子命令与参数照它今天接受的写法（这一版不改任何一个助手动词的名字）；要 inspect 结果的
+ * 子命令（`launch`、`resume`、`rebind`）从 stdin 读它。
+ *
+ * - tmux：助手调用与记下它们结果的登记操作（`relocate`、`replace`、`release-claim`）交错，开窗口或换窗格之后
+ *   `mark`。重开一个已登记的窗口先 `close`（窗格已经不在时它不动任何东西，报 unknown）。
+ * - 桌面：助手只有 `launch`；恢复归档、发一句话、设权限模式与标题是 app 自己的工具。桌面没有原地重启、也还没有
+ *   清空之后重新接上的做法（open-items X37），判断在这种传输上不给这几个动作，这里也就没有步骤。
+ * - 手里有认领又要重开：先凭交给 inspect 的存活观察释放认领、记下投递的结局，重开之后重新准备投递。
+ * - "请使用者"只有原因，没有可运行的；等这一轮结束与不用动都没有步骤。
+ */
+
+type StepRenderer = (input: Readonly<WakeflowWindowStepInput>) => readonly WakeflowWindowStep[];
+
+function windowArguments(input: Readonly<WakeflowWindowStepInput>): readonly string[] {
+  return Object.freeze(["--window", input.windowId]);
+}
+
+function helper(
+  command: string,
+  args: readonly string[],
+  input: "inspect-result" | null,
+): WakeflowWindowStep {
+  return Object.freeze({ kind: "helper", command, arguments: Object.freeze([...args]), input });
+}
+
+function registration(
+  operation: "register" | "replace" | "relocate" | "release-claim",
+  observation: "helper-output" | "inspect-liveness",
+): WakeflowWindowStep {
+  return Object.freeze({ kind: "registration", operation, observation });
+}
+
+function hostTool(tool: string, needs: readonly WakeflowWindowStepNeed[]): WakeflowWindowStep {
+  return Object.freeze({ kind: "host-tool", tool, needs: Object.freeze([...needs]) });
+}
+
+function askUser(reason: WakeflowWindowAskReason | null): readonly WakeflowWindowStep[] {
+  return Object.freeze([
+    Object.freeze({ kind: "ask-user" as const, reason: reason ?? "observation-unavailable" }),
+  ]);
+}
+
+const NOTHING: readonly WakeflowWindowStep[] = Object.freeze([]);
+const RECORD_OUTCOME: WakeflowWindowStep = Object.freeze({
+  kind: "tool",
+  tool: "wakeflow_record_delivery_outcome",
+});
+const PREPARE_AGAIN: WakeflowWindowStep = Object.freeze({
+  kind: "tool",
+  tool: "wakeflow_prepare_delivery",
+});
+
+/** 先释放认领、记下结局，再重开，最后重新准备投递。 */
+function releasingClaim(launch: StepRenderer): StepRenderer {
+  return (input) =>
+    Object.freeze([
+      registration("release-claim", "inspect-liveness"),
+      RECORD_OUTCOME,
+      ...launch(input),
+      PREPARE_AGAIN,
+    ]);
+}
+
+// ---- tmux ----------------------------------------------------------------------
+
+/** 在新窗格里恢复绑定的会话，记下新位置并打标识。 */
+const tmuxRecover: StepRenderer = (input) =>
+  Object.freeze([
+    helper("resume", windowArguments(input), "inspect-result"),
+    registration("relocate", "helper-output"),
+    helper("mark", windowArguments(input), null),
+  ]);
+
+/** 关掉旧的（已登记时）、开一个新的、登记或换绑、打标识。 */
+const tmuxLaunch: StepRenderer = (input) =>
+  Object.freeze([
+    ...(input.bound ? [helper("close", windowArguments(input), null)] : []),
+    helper("launch", [...windowArguments(input), "--wait", "60"], "inspect-result"),
+    registration(input.bound ? "replace" : "register", "helper-output"),
+    helper("mark", windowArguments(input), null),
+  ]);
+
+const TMUX_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Object.freeze({
+  "ask-user": (input) => askUser(input.reason),
+  "recover-session": tmuxRecover,
+  "recover-session-and-continue": (input) =>
+    Object.freeze([...tmuxRecover(input), helper("nudge", windowArguments(input), null)]),
+  "launch-and-bind": tmuxLaunch,
+  "release-claim-and-launch": releasingClaim(tmuxLaunch),
+  "adopt-session": (input) =>
+    Object.freeze([
+      helper("rebind", windowArguments(input), "inspect-result"),
+      registration("replace", "helper-output"),
+      helper("mark", windowArguments(input), null),
+    ]),
+  "return-to-session": (input) =>
+    Object.freeze([
+      helper("resume", [...windowArguments(input), "--in-place", "--undo-clear"], "inspect-result"),
+    ]),
+  "restart-in-place": (input) =>
+    Object.freeze([helper("resume", [...windowArguments(input), "--in-place"], "inspect-result")]),
+  "wait-for-turn": () => NOTHING,
+  continue: (input) => Object.freeze([helper("nudge", windowArguments(input), null)]),
+  none: () => NOTHING,
+});
+
+export function renderClaudeCodeTmuxWindowSteps(
+  input: Readonly<WakeflowWindowStepInput>,
+): readonly WakeflowWindowStep[] {
+  return TMUX_STEPS[input.action](input);
+}
+
+// ---- 桌面 ----------------------------------------------------------------------
+
+const UNARCHIVE = hostTool("unarchive_session", ["session"]);
+const SEND_CONTINUE = hostTool("send_message", ["session", "continue-text"]);
+
+/** 开一个新会话、登记或换绑，再设权限模式与标题（app 接管时会套用文件夹记住的模式）。 */
+const desktopLaunch: StepRenderer = (input) =>
+  Object.freeze([
+    helper("launch", windowArguments(input), "inspect-result"),
+    registration(input.bound ? "replace" : "register", "helper-output"),
+    hostTool("set_session_permission_mode", ["session", "permission-mode"]),
+    hostTool("set_session_title", ["session", "title"]),
+  ]);
+
+const DESKTOP_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Object.freeze({
+  "ask-user": (input) => askUser(input.reason),
+  "recover-session": () => Object.freeze([UNARCHIVE]),
+  "recover-session-and-continue": () => Object.freeze([UNARCHIVE, SEND_CONTINUE]),
+  "launch-and-bind": desktopLaunch,
+  "release-claim-and-launch": releasingClaim(desktopLaunch),
+  "adopt-session": () => NOTHING,
+  "return-to-session": () => NOTHING,
+  "restart-in-place": () => NOTHING,
+  "wait-for-turn": () => NOTHING,
+  continue: () => Object.freeze([SEND_CONTINUE]),
+  none: () => NOTHING,
+});
+
+export function renderClaudeCodeDesktopWindowSteps(
+  input: Readonly<WakeflowWindowStepInput>,
+): readonly WakeflowWindowStep[] {
+  return DESKTOP_STEPS[input.action](input);
+}

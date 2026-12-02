@@ -57,8 +57,9 @@ import {
   NO_WINDOW_SESSION_FACTS,
   type WindowSessionIndex,
 } from "../../application/observation/window-session-facts.js";
-import type { CommandExecution } from "../../kernel/command-shell.js";
-import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
+import { observeWindowDelivery } from "../../application/observation/window-delivery-facts.js";
+import type { CommandExecution, WakeflowCallerWindow } from "../../kernel/command-shell.js";
+import { fail, failIo, failLockUnavailable, isWakeflowError } from "../../kernel/error.js";
 import {
   isHelperObservationFileReference,
   readHelperObservationFile,
@@ -100,7 +101,10 @@ import {
   type WindowLocatorRecord,
   writeWindowLocator,
 } from "../../workspace/host-runtime/wakeflow-window-locator-store.js";
-import type { WakeflowWindowTransportPort } from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
+import type {
+  WakeflowWindowPresenceObservation,
+  WakeflowWindowTransportPort,
+} from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
 import {
   createWakeflowWindowHostBinding,
   renderWakeflowWindowHostBinding,
@@ -185,19 +189,27 @@ type ObservationFileReference = Readonly<{ file: string; digest: string }>;
  * 引用解析之后的请求：凡是可以按引用给出的宿主观察（observation、closure、evidence.liveness）都已是内联的值。
  * 切片里除 `resolveObservationFiles` 之外的代码只见这个形状，所以按引用与内联走的是同一条准入与判定。
  */
-type Resolved<Request> = Request extends { readonly observation: infer Observation }
-  ? Omit<Request, "observation"> & {
-      readonly observation: Exclude<Observation, ObservationFileReference>;
+type Resolved<Request> = Request extends { readonly operation: "inspect" }
+  ? Omit<Request, "liveness"> & {
+      readonly liveness?: Exclude<NonNullable<InspectLiveness>, ObservationFileReference>;
     }
-  : Request extends { readonly closure: infer Closure }
-    ? Omit<Request, "closure"> & { readonly closure: Exclude<Closure, ObservationFileReference> }
-    : Request extends { readonly evidence: { readonly liveness: infer Liveness } }
-      ? Omit<Request, "evidence"> & {
-          readonly evidence: { readonly liveness: Exclude<Liveness, ObservationFileReference> };
-        }
-      : Request;
+  : Request extends { readonly observation: infer Observation }
+    ? Omit<Request, "observation"> & {
+        readonly observation: Exclude<Observation, ObservationFileReference>;
+      }
+    : Request extends { readonly closure: infer Closure }
+      ? Omit<Request, "closure"> & { readonly closure: Exclude<Closure, ObservationFileReference> }
+      : Request extends { readonly evidence: { readonly liveness: infer Liveness } }
+        ? Omit<Request, "evidence"> & {
+            readonly evidence: { readonly liveness: Exclude<Liveness, ObservationFileReference> };
+          }
+        : Request;
 type ResolvedWindowBindingRequest = Resolved<WindowBindingRequest>;
 
+type InspectRequest = Extract<WindowBindingRequest, { readonly operation: "inspect" }>;
+type InspectLiveness = InspectRequest["liveness"];
+/** inspect 之外的五种操作（按引用读回之后）。 */
+type OperationRequest = Exclude<ResolvedWindowBindingRequest, { readonly operation: "inspect" }>;
 type RegisterRequest = Extract<ResolvedWindowBindingRequest, { readonly operation: "register" }>;
 type ReplaceRequest = Extract<ResolvedWindowBindingRequest, { readonly operation: "replace" }>;
 type RelocateRequest = Extract<ResolvedWindowBindingRequest, { readonly operation: "relocate" }>;
@@ -229,6 +241,8 @@ interface EndpointContext {
   readonly currentHost: Readonly<WakeflowHost>;
   /** 本进程的制品身份：inspect 的窗口判断用它判窗口是不是版本旧了（与 status 同一条规则）；测试构建为 null。 */
   readonly artifact: WakeflowHostRuntime["artifact"];
+  /** 组合根认出的调用窗口（1.4.10）：只用于窗口判断的"看的是自己的窗口"；认不出为 null。 */
+  readonly caller: Readonly<WakeflowCallerWindow> | null;
   /** 选出的传输的端口（即 `host.transport.port`）；此后本上下文只调用这一份。 */
   readonly transport: Readonly<WakeflowWindowTransportPort>;
   readonly snapshot: Readonly<WakeflowConfigAuthoritySnapshot>;
@@ -350,6 +364,7 @@ async function openContext(
     host,
     currentHost: runtime.current,
     artifact: runtime.artifact,
+    caller: options.caller ?? null,
     transport: host.transport.port,
     snapshot,
     windows: topology.windows,
@@ -990,14 +1005,38 @@ async function checkoutSourceOf(
   };
 }
 
+const UNOBSERVABLE: Readonly<WakeflowWindowPresenceObservation> = Object.freeze({
+  kind: "unobservable",
+});
+
+/** 交给 inspect 的存活观察经窗口传输端口分类成判断的在场；读不出是"观察不了"；没有给为 null。 */
+function presenceObservationOf(
+  context: EndpointContext,
+  loaded: LoadedState,
+  liveness: LivenessObservation | "unreadable" | null,
+): Readonly<WakeflowWindowPresenceObservation> | null {
+  if (liveness === null) return null;
+  if (liveness === "unreadable") return UNOBSERVABLE;
+  return context.transport.observePresence({
+    binding:
+      loaded.binding === null
+        ? null
+        : { bindingId: loaded.binding.bindingId, handleValue: loaded.binding.handle.value },
+    locator: loaded.locator,
+    observation: liveness,
+    hosts: context.snapshot.model.hosts,
+  });
+}
+
 /**
  * 这个窗口的状况与唯一的动作（1.4.10 设计 4.2）：与 status 同一个汇集（`assembleWindowFacts`）、同一个判断
- * （`judgeWindow`）。这一批里 inspect 不带观察，也不读投递事实：要观察的那几行（在场、屏幕、让它继续）不成立；
- * 调用者认不出是哪个窗口，Controller 重启自己的例外也不成立。
+ * （`judgeWindow`）。inspect 带了存活观察时由窗口传输端口分类成在场；手里有认领时读这份投递的事实（第 8 行）；
+ * 认出调用窗口就是这个窗口时，Controller 重启自己不先确认空闲。
  */
 async function windowJudgmentOf(
   context: EndpointContext,
   loaded: LoadedState,
+  liveness: LivenessObservation | "unreadable" | null,
 ): Promise<Readonly<WindowVerdict>> {
   const binding = loaded.binding;
   const index = loaded.sessions.index;
@@ -1020,19 +1059,32 @@ async function windowJudgmentOf(
       stale,
       checkout: windowCheckoutFacts(await checkoutSourceOf(context, loaded)),
       claimHeld: loaded.claim !== null,
-      delivery: null,
-      observation: null,
-      self: false,
+      delivery:
+        loaded.claim === null
+          ? null
+          : await observeWindowDelivery({
+              root: context.root,
+              hostId: context.host.hostId,
+              claim: loaded.claim,
+              now: loaded.now,
+              signal: context.signal,
+            }),
+      observation: presenceObservationOf(context, loaded, liveness),
+      self: context.caller !== null && context.caller.windowId === context.window?.windowId,
       transport: context.host.transport,
     }),
   );
 }
 
-async function inspectionResult(context: EndpointContext, loaded: LoadedState) {
+async function inspectionResult(
+  context: EndpointContext,
+  loaded: LoadedState,
+  liveness: LivenessObservation | "unreadable" | null,
+) {
   if (context.window === null || context.intent === null) {
     fail("not-found", "window-unknown", "$request.windowId");
   }
-  const judgment = await windowJudgmentOf(context, loaded);
+  const judgment = await windowJudgmentOf(context, loaded, liveness);
   return {
     kind: "WakeflowWindowBindingInspection",
     schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION,
@@ -1069,6 +1121,13 @@ async function inspectionResult(context: EndpointContext, loaded: LoadedState) {
       condition: judgment.condition,
       action: judgment.action,
       reason: judgment.reason,
+      // 这种传输上做这个动作的步骤，由传输端口渲染（共享代码不认传输名）。
+      steps: context.transport.renderSteps({
+        action: judgment.action,
+        reason: judgment.reason,
+        windowId: context.window.windowId,
+        bound: loaded.binding !== null,
+      }),
     },
     next: nextFor(
       context,
@@ -1598,6 +1657,13 @@ function observationFileSlot(request: WindowBindingRequest): Readonly<{
   inline: (value: JsonValue) => JsonValue;
 }> | null {
   const raw = request as unknown as JsonObject;
+  if ("liveness" in request && isObservationFileReference(request.liveness)) {
+    return {
+      path: "$request.liveness",
+      reference: request.liveness,
+      inline: (value) => ({ ...raw, liveness: value }),
+    };
+  }
   if ("observation" in request && isObservationFileReference(request.observation)) {
     return {
       path: "$request.observation",
@@ -1649,7 +1715,30 @@ async function resolveObservationFiles(
   return resolved as ResolvedWindowBindingRequest;
 }
 
-async function executeOperation(context: EndpointContext, request: ResolvedWindowBindingRequest) {
+/**
+ * inspect 的存活观察（1.4.10）：给了引用就按引用读回并用同一份 Schema 重新准入，与别的操作同一条路。读不出、摘要
+ * 不符、内容不合 Schema 都不让 inspect 失败——窗口判断把它当作"观察不了"，请使用者，而不是猜。
+ */
+async function inspectLiveness(
+  context: EndpointContext,
+  request: InspectRequest,
+): Promise<LivenessObservation | "unreadable" | null> {
+  if (request.liveness === undefined) return null;
+  try {
+    const resolved = await resolveObservationFiles(context, request);
+    return resolved.operation === "inspect" ? (resolved.liveness ?? null) : null;
+  } catch (error: unknown) {
+    if (!isWakeflowError(error) || context.signal?.aborted === true) throw error;
+    return "unreadable";
+  }
+}
+
+async function inspectOperation(context: EndpointContext, request: InspectRequest) {
+  const liveness = await inspectLiveness(context, request);
+  return inspectionResult(context, await loadState(context, null, true), liveness);
+}
+
+async function executeOperation(context: EndpointContext, request: OperationRequest) {
   const loaded = await loadState(
     context,
     request.operation === "register" ||
@@ -1657,9 +1746,8 @@ async function executeOperation(context: EndpointContext, request: ResolvedWindo
       request.operation === "relocate"
       ? request.observation
       : null,
-    request.operation === "inspect",
+    false,
   );
-  if (request.operation === "inspect") return await inspectionResult(context, loaded);
   const decision = decideEndpointCommand(
     request.windowId,
     endpointState(context, loaded),
@@ -1713,6 +1801,12 @@ export const WINDOW_BINDING_SPEC: OperationToolSpec<WindowBindingRequest, Endpoi
   requestPrivacyExemptPaths: ["observation.worktree"],
   open: (root, request, host, execution) => openContext(root, host, request, execution),
   privateValues: (context) => [context.snapshot.ledgerRoot],
-  body: async (context, request) =>
-    executeOperation(context, await resolveObservationFiles(context, request)),
+  body: async (context, request) => {
+    if (request.operation === "inspect") return inspectOperation(context, request);
+    // 按引用读回只换掉观察那一项，操作不变。
+    return executeOperation(
+      context,
+      (await resolveObservationFiles(context, request)) as OperationRequest,
+    );
+  },
 };

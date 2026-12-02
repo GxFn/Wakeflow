@@ -92,6 +92,12 @@ export interface WakeflowHost extends WakeflowHostData<WakeflowHostTransport> {
    * 不给（测试宿主）则绑定不带 `launch`，status 退回整份意图摘要的比较。
    */
   readonly renderLaunchValues?: WakeflowWindowLaunchValuesRenderer | undefined;
+  /**
+   * 服务进程怎样认出自己属于哪个窗口（1.4.10 设计 4.5）：`server-parent-process` 是服务进程的父进程就是窗口的
+   * 宿主进程、hook 记录带着同一个进程号（两种窗口传输都量过；清空与会话内的 `/resume` 不重启服务进程，所以一个
+   * 服务进程一生只属于一个窗口）；`none` 是认不出（服务与观察器都经 shell 启动，记录里的进程号不是窗口的进程）。
+   */
+  readonly callerResolution: "server-parent-process" | "none";
   /** 窗口的执行根（相对工作区根）：调用者角色门与启动时的工具子集按它认窗口。 */
   readonly executionPlacement: (
     intent: Pick<WakeflowWindowLaunchIntent, "root" | "worktree">,

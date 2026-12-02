@@ -1,3 +1,8 @@
+import type {
+  WakeflowWindowAction,
+  WakeflowWindowAskReason,
+  WakeflowWindowScreen,
+} from "../../contracts/vocabulary/wakeflow-window-judgment.js";
 import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.js";
 
 /**
@@ -33,12 +38,14 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  *   认下它就成了角色窗口，所以请使用者。
  */
 
-/** 观察里屏幕的类别；`unknown` 是观察没有说。 */
-export type WindowScreen = "idle" | "working" | "dialog" | "menu" | "input-not-empty" | "unknown";
+type WindowScreen = WakeflowWindowScreen;
+type WindowAction = WakeflowWindowAction;
+type WindowAskReason = WakeflowWindowAskReason;
 
 /**
- * 窗口在不在场。`unknown`：没有观察，记录也说不定（这一批里 status 与 inspect 都不带观察）；`unobservable`：
- * 去观察了，读不出；`absent`：确定不在了，会话能不能恢复；`present`：在，进程跑的是哪个会话、屏幕是哪一类。
+ * 窗口在不在场。`unknown`：没有观察，记录也说不定（status 不带观察；inspect 没有带）；`unobservable`：去观察了，
+ * 读不出或没有覆盖这个窗口；`absent`：确定不在了，会话能不能恢复；`present`：在，进程跑的是哪个会话（说不出为
+ * null）、屏幕是哪一类。
  */
 export type WindowPresence =
   | Readonly<{ kind: "unknown" }>
@@ -46,9 +53,12 @@ export type WindowPresence =
   | Readonly<{ kind: "absent"; resumable: boolean }>
   | Readonly<{ kind: "present"; sessionId: string | null; screen: WindowScreen }>;
 
-/** 手里那份认领的投递：落地了没有、结果导入了没有、落地之后外来的提示数、静了多久。 */
+/**
+ * 手里那份认领的投递（第 8 行）：落地的那条 hook 记录与它的时刻（还没落地为 null）、这份认领的结果导入了没有、
+ * 落地之后会话里不是 Controller 发的提示条数（与评审单元同一个归类）、会话静了多久。
+ */
 export interface WindowDeliveryFacts {
-  readonly landed: boolean;
+  readonly landing: Readonly<{ recordId: string; recordedAt: string }> | null;
   readonly resultImported: boolean;
   readonly outsidePromptsSinceLanding: number;
   readonly quietMilliseconds: number;
@@ -99,31 +109,6 @@ export const WINDOW_CONDITIONS = Object.freeze([
   "nominal",
 ] as const);
 export type WindowCondition = (typeof WINDOW_CONDITIONS)[number];
-
-export const WINDOW_ACTIONS = Object.freeze([
-  "ask-user",
-  "recover-session",
-  "recover-session-and-continue",
-  "launch-and-bind",
-  "release-claim-and-launch",
-  "adopt-session",
-  "return-to-session",
-  "restart-in-place",
-  "wait-for-turn",
-  "continue",
-  "none",
-] as const);
-export type WindowAction = (typeof WINDOW_ACTIONS)[number];
-
-export const WINDOW_ASK_REASONS = Object.freeze([
-  "observation-unavailable",
-  "checkout-branch-exists",
-  "session-switched",
-  "dialog",
-  "menu",
-  "input-not-empty",
-] as const);
-export type WindowAskReason = (typeof WINDOW_ASK_REASONS)[number];
 
 export interface WindowVerdict {
   readonly condition: WindowCondition;
@@ -212,7 +197,7 @@ function staleAction(facts: Readonly<WindowFacts>): Outcome {
 function deliveryStalled(delivery: Readonly<WindowDeliveryFacts> | null): boolean {
   if (delivery === null) return false;
   return (
-    delivery.landed &&
+    delivery.landing !== null &&
     !delivery.resultImported &&
     delivery.outsidePromptsSinceLanding === 0 &&
     delivery.quietMilliseconds >= WINDOW_STALL_QUIET_MILLISECONDS

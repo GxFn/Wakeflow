@@ -1325,15 +1325,30 @@ test("panes keeps only Wakeflow-related rows, mark writes the locator identity, 
   });
   // 观察的每一行就是登记合同里封闭的 `tmuxPaneObservation`：多一个字段，整份观察（存活证据、退役的关闭
   // 证据）都会被服务端拒绝。此前这里把 `windowName: null` 钉成了期望（1.3.0 终验，open-items Z11）。
+  // 1.4.10 批 2：合同多了两个可选事实（`pid`、`screen`），助手从批 3 起写；在那之前每一行的键都是合同里的成员、
+  // 合同要求的成员一个不少。
   const paneContract = (
     WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_REQUEST_SCHEMA.$defs as unknown as Record<
       string,
-      { readonly properties: Record<string, unknown>; readonly additionalProperties: boolean }
+      {
+        readonly properties: Record<string, unknown>;
+        readonly required: readonly string[];
+        readonly additionalProperties: boolean;
+      }
     >
   ).tmuxPaneObservation;
   equal(paneContract?.additionalProperties, false);
+  const contractKeys = Object.keys(paneContract?.properties ?? {});
   for (const pane of observation.panes) {
-    deepEqual(Object.keys(pane).sort(), Object.keys(paneContract?.properties ?? {}).sort());
+    const keys = Object.keys(pane);
+    deepEqual(
+      keys.filter((key) => !contractKeys.includes(key)),
+      [],
+    );
+    deepEqual(
+      (paneContract?.required ?? []).filter((key) => !keys.includes(key)),
+      [],
+    );
   }
   equal(
     (

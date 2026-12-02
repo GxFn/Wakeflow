@@ -1,6 +1,8 @@
 import {
   type WakeflowWindowLiveness,
   type WakeflowWindowLivenessInput,
+  type WakeflowWindowPresenceObservation,
+  type WakeflowWindowStep,
   type WakeflowWindowTransportPort,
   wakeflowWindowLivenessWithoutEvidence,
 } from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
@@ -28,6 +30,11 @@ function classifyCodexLiveness(
   return Object.freeze({ kind: "codex-thread" as const, status: observation.status, presence });
 }
 
+const CODEX_PRESENCE: Readonly<WakeflowWindowPresenceObservation> = Object.freeze({
+  kind: "unknown",
+});
+const CODEX_STEPS: readonly WakeflowWindowStep[] = Object.freeze([]);
+
 export const codexWindowTransportPort: Readonly<WakeflowWindowTransportPort> = Object.freeze({
   provider: "none",
   hasLocator: false,
@@ -40,6 +47,9 @@ export const codexWindowTransportPort: Readonly<WakeflowWindowTransportPort> = O
     return null;
   },
   classifyLiveness: classifyCodexLiveness,
+  // 1.4.10：Codex 版只维护，窗口判断在这里一律说不出在不在、也没有步骤（设计第 3 节）；线程状态只服务于释放认领与退役。
+  observePresence: () => CODEX_PRESENCE,
+  renderSteps: () => CODEX_STEPS,
   // 项目聊天没有定位记录，也就没有会话 id 可给。
   sessionIdOf: () => null,
 });

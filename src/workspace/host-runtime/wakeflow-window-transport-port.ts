@@ -2,6 +2,12 @@ import type {
   CreationObservation,
   LivenessObservation,
 } from "../../contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js";
+import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
+import type {
+  WakeflowWindowAction,
+  WakeflowWindowAskReason,
+  WakeflowWindowScreen,
+} from "../../contracts/vocabulary/wakeflow-window-judgment.js";
 import type { JsonObject } from "../../foundation/data/json-value.js";
 
 /**
@@ -71,6 +77,62 @@ export interface WakeflowWindowLivenessInput {
   readonly hosts: unknown;
 }
 
+/**
+ * 一份存活观察对窗口判断说了什么（1.4.10 设计 4.3）：在场——窗格里 claude 的进程号（服务端由它查出进程现在跑的
+ * 会话）或观察自己认出的会话、屏幕的类别；不在场——会话还留不留（归档的会话可以恢复；窗格没了的会话对话过才能
+ * 恢复；不在清单里的不能）；什么也证明不了；或者观察没有覆盖这个窗口（种类不是本传输的、没有定位或绑定可对照）。
+ * 与 `classifyLiveness` 分开：后者服务于释放认领与退役的门，含义不变。
+ */
+export type WakeflowWindowPresenceObservation =
+  | Readonly<{
+      kind: "present";
+      hostProcessId: number | null;
+      sessionId: string | null;
+      screen: WakeflowWindowScreen;
+    }>
+  | Readonly<{ kind: "absent"; restorable: "archived" | "if-conversed" | "no" }>
+  | Readonly<{ kind: "unknown" }>
+  | Readonly<{ kind: "unobservable" }>;
+
+/** 宿主工具的一步要什么：窗口的会话、它的标题、要设的权限模式、继续的那一句话。 */
+export type WakeflowWindowStepNeed = "session" | "title" | "permission-mode" | "continue-text";
+
+/**
+ * 在这种传输上做一个动作的一步（1.4.10 设计 4.3"把步骤给出来"）：
+ *
+ * - `helper`：调用传输的助手，`command` 与 `arguments` 照助手今天接受的写法；`input` 为 `inspect-result` 时把这次
+ *   inspect 的结果从 stdin 交给它。
+ * - `registration`：登记工具的一个操作，用助手打印的观察（`helper-output`）或交给这次 inspect 的存活观察
+ *   （`inspect-liveness`）。
+ * - `tool`：别的 Wakeflow 工具（记下投递的结局、重新准备投递）。
+ * - `host-tool`：宿主应用自己的工具，`needs` 说它要什么。
+ * - `ask-user`：没有可运行的，只有要问使用者的原因。
+ */
+export type WakeflowWindowStep =
+  | Readonly<{
+      kind: "helper";
+      command: string;
+      arguments: readonly string[];
+      input: "inspect-result" | null;
+    }>
+  | Readonly<{
+      kind: "registration";
+      operation: "register" | "replace" | "relocate" | "release-claim";
+      observation: "helper-output" | "inspect-liveness";
+    }>
+  | Readonly<{ kind: "tool"; tool: WakeflowToolName }>
+  | Readonly<{ kind: "host-tool"; tool: string; needs: readonly WakeflowWindowStepNeed[] }>
+  | Readonly<{ kind: "ask-user"; reason: WakeflowWindowAskReason }>;
+
+export interface WakeflowWindowStepInput {
+  readonly action: WakeflowWindowAction;
+  /** 动作是"请使用者"时的原因；其余为 null。 */
+  readonly reason: WakeflowWindowAskReason | null;
+  readonly windowId: string;
+  /** 窗口已登记：重开之后是换绑（`replace`），不是登记（`register`）。 */
+  readonly bound: boolean;
+}
+
 /** 创建观察的定位子没有通过准入：拒绝的 reason 与指向的请求字段。 */
 export interface WakeflowWindowLocatorRefusal {
   readonly reason: string;
@@ -98,6 +160,12 @@ export interface WakeflowWindowTransportPort {
   ): Readonly<WakeflowWindowLocatorTarget> | null;
   /** 这份存活观察对这个绑定与定位说明了什么。 */
   classifyLiveness(input: Readonly<WakeflowWindowLivenessInput>): Readonly<WakeflowWindowLiveness>;
+  /** 同一份观察交给窗口判断的那一面（1.4.10）：在场、不在场、证明不了，或没有覆盖这个窗口。 */
+  observePresence(
+    input: Readonly<WakeflowWindowLivenessInput>,
+  ): Readonly<WakeflowWindowPresenceObservation>;
+  /** 在这种传输上做这个动作的步骤，按次序；没有要运行的（或这种传输上没有这个动作）为空。 */
+  renderSteps(input: Readonly<WakeflowWindowStepInput>): readonly Readonly<WakeflowWindowStep>[];
   /**
    * 一条当前绑定代际的定位记录在这种传输下给出的会话 id（open-items X15、X29）：许可与回调的 hostAction 原样
    * 带着它。只有以会话 id 为定位的传输给出值；记录属于别的传输、或传输没有这种 id 时为 null。

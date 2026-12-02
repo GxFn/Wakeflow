@@ -368,8 +368,8 @@
         "judgment": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["condition", "action", "reason"],
-          "description": "The window's condition and the one action for it, from the same facts and judgment status uses; reason says why when the action is ask-user, otherwise null.",
+          "required": ["condition", "action", "reason", "steps"],
+          "description": "The window's condition and the one action for it, from the same facts and judgment status uses; reason says why when the action is ask-user, otherwise null; steps carry the action out on this transport, in order (empty when there is nothing to run).",
           "properties": {
             "condition": {
               "enum": [
@@ -407,16 +407,16 @@
                   "type": "null"
                 },
                 {
-                  "enum": [
-                    "observation-unavailable",
-                    "checkout-branch-exists",
-                    "session-switched",
-                    "dialog",
-                    "menu",
-                    "input-not-empty"
-                  ]
+                  "$ref": "#/$defs/askReason"
                 }
               ]
+            },
+            "steps": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "$ref": "#/$defs/windowStep"
+              }
             }
           }
         },
@@ -607,6 +607,120 @@
           "type": "boolean"
         }
       }
+    },
+    "askReason": {
+      "enum": [
+        "observation-unavailable",
+        "checkout-branch-exists",
+        "session-switched",
+        "dialog",
+        "menu",
+        "input-not-empty"
+      ]
+    },
+    "windowStep": {
+      "description": "One step of the judged action on this transport. helper: run the transport helper with exactly these arguments, piping this inspect result to it when input is inspect-result. registration: this tool's operation with the helper's printed observation or with the liveness given to this inspect. tool: another Wakeflow tool. host-tool: the host app's own tool and what it needs. ask-user: nothing to run; ask the user for this reason.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "command", "arguments", "input"],
+          "properties": {
+            "kind": {
+              "const": "helper"
+            },
+            "command": {
+              "enum": ["launch", "resume", "rebind", "close", "mark", "nudge"]
+            },
+            "arguments": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "input": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "const": "inspect-result"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "operation", "observation"],
+          "properties": {
+            "kind": {
+              "const": "registration"
+            },
+            "operation": {
+              "enum": ["register", "replace", "relocate", "release-claim"]
+            },
+            "observation": {
+              "enum": ["helper-output", "inspect-liveness"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "tool"],
+          "properties": {
+            "kind": {
+              "const": "tool"
+            },
+            "tool": {
+              "enum": ["wakeflow_record_delivery_outcome", "wakeflow_prepare_delivery"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "tool", "needs"],
+          "properties": {
+            "kind": {
+              "const": "host-tool"
+            },
+            "tool": {
+              "enum": [
+                "unarchive_session",
+                "send_message",
+                "set_session_permission_mode",
+                "set_session_title"
+              ]
+            },
+            "needs": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "enum": ["session", "title", "permission-mode", "continue-text"]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "reason"],
+          "properties": {
+            "kind": {
+              "const": "ask-user"
+            },
+            "reason": {
+              "$ref": "#/$defs/askReason"
+            }
+          }
+        }
+      ]
     }
   }
 }

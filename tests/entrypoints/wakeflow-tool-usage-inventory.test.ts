@@ -59,6 +59,12 @@ const NOT_RECORDED: Readonly<Partial<Record<WakeflowToolName, Readonly<Record<st
         "the decision is recorded; its assessment is in the archive",
       "escalation.classification": "the decision is recorded; its escalation is in the archive",
     },
+    // 1.4.10 批 2：inspect 带的存活观察是观察的内容，不是调用走的哪条路（与 readback.status 同一个理由）。
+    wakeflow_register_window_binding: {
+      "liveness.kind": "an observation the inspect carries; the operation names the call",
+      "liveness.source": "an observation the inspect carries; the operation names the call",
+      "liveness.status": "an observation the inspect carries; the operation names the call",
+    },
   };
 
 function isSchema(value: unknown): value is Schema {

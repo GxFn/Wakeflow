@@ -44,6 +44,10 @@ export interface TmuxPaneObservation extends TmuxCoordinates {
   readonly paneWindowId: string;
   readonly paneDead: boolean;
   readonly currentCommand: string;
+  /** 窗格里 claude 的进程号（1.4.10，助手从批 3 起写）；分类不读它，窗口判断用它查出进程跑的会话。 */
+  readonly pid?: number;
+  /** 助手看到的屏幕类别（1.4.10，助手从批 3 起写）；分类不读它。 */
+  readonly screen?: "idle" | "working" | "dialog" | "menu" | "input-not-empty" | "unknown";
   readonly options: Readonly<{
     readonly programId: string | null;
     readonly hostId: string | null;
@@ -77,6 +81,15 @@ function relatesToLocator(pane: TmuxPaneObservation, locator: TmuxLocator): bool
     pane.options.bindingId === locator.identity.bindingId ||
     sameCoordinates(pane, locator)
   );
+}
+
+/** 与定位相关的那一个 pane（按定位标识、绑定标识或坐标）；没有或不止一个时为 null。 */
+export function relatedTmuxPane(
+  locator: TmuxLocator,
+  panes: readonly TmuxPaneObservation[],
+): TmuxPaneObservation | null {
+  const related = panes.filter((pane) => relatesToLocator(pane, locator));
+  return related.length === 1 ? (related[0] as TmuxPaneObservation) : null;
 }
 
 /** 按固定顺序分类；`live` 之外的每个状态都说明了为什么不能把它当作活着的端点。 */

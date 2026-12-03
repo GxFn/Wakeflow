@@ -99,7 +99,9 @@ function isResultBearingTarget(target) {
         target.phase === "test-another-attempt-requested" ||
         target.phase === "test-product-defect" ||
         target.phase === "test-review-blocked" ||
-        target.phase === "test-escalated");
+        target.phase === "test-escalated" ||
+        target.phase === "test-harness-defect" ||
+        target.phase === "test-contract-replaced");
 }
 function buildTargets(sources) {
     const taskPackageById = new Map(sources.taskPackages.map((source) => [source.taskPackage.taskPackageId, source]));

@@ -15,7 +15,7 @@ import { TaskPackageProjectionStore, } from "../../governance/demand/task-packag
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { deriveAnchorReferenceBlockers, deriveDependencyBlockers, deriveImplementationBaselines, deriveImplementationPlanningBlockers, deriveImplementationWindow, deriveLineageBlockers, deriveLineageExpectation, derivePlanReview, deriveSectionAnchorBlockers, deriveTestContractCoverageBlockers, deriveTestPlanningBlockers, deriveTestStepReferenceBlockers, deriveTopologyBlockers, } from "./decide.js";
+import { deriveAnchorReferenceBlockers, deriveContractReplacementStepBlockers, deriveDependencyBlockers, deriveImplementationBaselines, deriveImplementationPlanningBlockers, deriveImplementationWindow, deriveLineageBlockers, deriveLineageExpectation, derivePlanReview, deriveSectionAnchorBlockers, deriveTestContractCoverageBlockers, deriveTestPlanningBlockers, deriveTestStepReferenceBlockers, deriveTopologyBlockers, } from "./decide.js";
 import { parseAcceptanceCriteria } from "../../governance/ledger/requirement-acceptance.js";
 const REQUIREMENT_MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$member.maximumBytes");
 /**
@@ -217,16 +217,47 @@ function testEnvironmentOf(context) {
         throw error;
     }
 }
+/**
+ * 包的谱系由 Wakeflow 按待复测的种类写（请求只说 `retest` 与被复测的目标）：产品缺陷修复之后记授权身份，合同
+ * 替换（1.4.11 B4）记那次升级与回答的事件。
+ */
 function testLineageOf(context, requested) {
     const pending = context.authority.loaded.aggregate.state.pendingTestRetest;
     if (requested.lineage === null || pending === undefined)
         return null;
+    if (pending.kind === "test-contract-replacement") {
+        return Object.freeze({
+            kind: "contract-replacement",
+            retestsTargetTaskId: requested.lineage.retestsTargetTaskId,
+            escalationEventId: pending.userDecision.escalationEventId,
+            decisionEventId: pending.userDecision.decisionEventId,
+        });
+    }
     return Object.freeze({
         kind: "retest",
         retestsTargetTaskId: requested.lineage.retestsTargetTaskId,
         productDefectRemediationId: pending.productDefectRemediation.productDefectRemediationId,
         authorizationDigest: pending.productDefectRemediation.authorizationDigest,
     });
+}
+/**
+ * 合同替换（1.4.11 B4）：从事件流读回被换掉的那份合同与那份 harness-defect 决定点名的步骤，核对没点名的步骤
+ * 逐字不动。两样都读不到是事件流与待复测不一致，不是请求的错。
+ */
+async function contractReplacementBlockers(context, steps) {
+    const pending = context.authority.loaded.aggregate.state.pendingTestRetest;
+    if (pending?.kind !== "test-contract-replacement")
+        return [];
+    const previous = await context.events.plannedTask(pending.previousTestTarget.taskPackageId);
+    const history = await context.events.history();
+    const decision = history.targetReviewDecisions.find((entry) => entry.decision.targetReviewDecisionId === pending.testReviewDecision.targetReviewDecisionId)?.decision;
+    const previousPackage = previous?.event.data.taskPackage;
+    if (previousPackage?.workType !== "test" ||
+        decision?.kind !== "WakeflowControllerTestReviewDecision" ||
+        decision.escalation?.classification !== "harness-defect") {
+        fail("unexpected", "contract-replacement-source", "$request.taskPackage");
+    }
+    return deriveContractReplacementStepBlockers(previousPackage.testContract.steps, steps, decision.escalation.stepIds);
 }
 async function buildTestPackage(context, input, requested, binding) {
     const { authority, execution } = context;
@@ -278,6 +309,10 @@ async function buildTestPackage(context, input, requested, binding) {
     });
     if (coverageBlockers.length > 0) {
         rejectWith(coverageBlockers, "$request.taskPackage.testContract.steps");
+    }
+    const replacementBlockers = await contractReplacementBlockers(context, steps);
+    if (replacementBlockers.length > 0) {
+        rejectWith(replacementBlockers, "$request.taskPackage.testContract.steps");
     }
     const selectedAuthorityRefs = resolveAuthorityReferences(context, requested.selectedAuthorityMemberRefs, supplements);
     let taskPackage;

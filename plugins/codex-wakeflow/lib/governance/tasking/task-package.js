@@ -265,11 +265,22 @@ function parseImplementationBaselines(value) {
 function parseTestLineage(value, targetTaskId) {
     if (value === undefined || value === null)
         return null;
-    if (value.kind !== "retest")
+    if (value.kind !== "retest" && value.kind !== "contract-replacement") {
         fail("schema", "$/lineage");
+    }
     const { retestsTargetTaskId } = value;
     if (retestsTargetTaskId === targetTaskId)
         fail("relation", "$/lineage");
+    if (value.kind === "contract-replacement") {
+        if (value.escalationEventId === value.decisionEventId)
+            fail("relation", "$/lineage");
+        return Object.freeze({
+            kind: "contract-replacement",
+            retestsTargetTaskId,
+            escalationEventId: value.escalationEventId,
+            decisionEventId: value.decisionEventId,
+        });
+    }
     return Object.freeze({
         kind: "retest",
         retestsTargetTaskId,
@@ -323,7 +334,9 @@ function normalizeWire(wire) {
             workType: "implementation",
             commitExpectation: wire.commitExpectation,
             acceptanceAnchors: parsedAnchors,
-            lineage: parseLineage(wire.lineage !== undefined && wire.lineage !== null && wire.lineage.kind === "retest"
+            lineage: parseLineage(wire.lineage !== undefined &&
+                wire.lineage !== null &&
+                (wire.lineage.kind === "retest" || wire.lineage.kind === "contract-replacement")
                 ? fail("schema", "$/lineage")
                 : wire.lineage, common.targetTaskId),
             planReview: parsePlanReview(wire.planReview),

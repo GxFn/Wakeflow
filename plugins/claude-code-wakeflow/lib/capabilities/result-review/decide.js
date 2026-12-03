@@ -1,5 +1,7 @@
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS, } from "../../contracts/vocabulary/test-step-vocabulary.js";
+import { TEST_CONTRACT_KEEP_OPTION, TEST_CONTRACT_REPLACEMENT_OPTION, } from "../../contracts/vocabulary/wakeflow-target-phases.js";
+import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
 import { DEMAND_REWORK_ESCALATION_THRESHOLD } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { deriveUnionVerdict } from "../../governance/result/test-step-view.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
@@ -376,14 +378,46 @@ function rerunScopeBlockers(stepIds, pending) {
             .map((stepId) => `step-uncovered:${stepId}`),
     ];
 }
-function escalateBlockers(request, view) {
-    const escalation = request.escalation;
-    if (escalation === undefined || escalation.classification !== "product-defect")
-        return [];
-    const blockers = [];
-    const defects = new Set(view.steps
+/** 本次结果里判为产品缺陷的失败步骤：缺陷修复授权只取它们，合同替换遇到它们先走缺陷修复。 */
+function productDefectStepIds(view) {
+    return view.steps
         .filter((step) => step.verdict === "fail" && step.failure?.classification === "product-defect")
+        .map((step) => step.stepId);
+}
+/** 合同替换能点名的步骤（1.4.11 B4）：本次结果里未通过、Test 判为步骤本身错了或需要决定的那些。 */
+const NAMEABLE_HARNESS_CLASSIFICATIONS = new Set([
+    "harness-defect",
+    "needs-decision",
+]);
+/**
+ * `escalate{harness-defect}` 的阻塞项（1.4.11 B4）：必须点名步骤（`harness-steps-missing`），点名的每一步都是本次
+ * 结果里未通过、Test 判为 harness-defect 或 needs-decision 的（`harness-step:<stepId>`——通过的、判为产品缺陷的
+ * 都点不了）；同一结果里还有产品缺陷时先走缺陷修复（`harness-product-defect:<stepId>`）；两个选项由 Wakeflow
+ * 填，请求带了就拒（`escalation-options-fixed`）。
+ */
+function harnessDefectBlockers(escalation, view) {
+    const blockers = [];
+    if (escalation.userDecision?.options !== undefined)
+        blockers.push("escalation-options-fixed");
+    const stepIds = escalation.stepIds ?? [];
+    if (stepIds.length === 0)
+        blockers.push("harness-steps-missing");
+    const nameable = new Set(failedViews(view.steps)
+        .filter((step) => NAMEABLE_HARNESS_CLASSIFICATIONS.has(step.failure?.classification ?? ""))
         .map((step) => step.stepId));
+    for (const stepId of stepIds) {
+        if (!nameable.has(stepId))
+            blockers.push(`harness-step:${stepId}`);
+    }
+    for (const stepId of productDefectStepIds(view)) {
+        blockers.push(`harness-product-defect:${stepId}`);
+    }
+    return blockers;
+}
+/** `escalate{product-defect}` 的修复映射：只能点名产品缺陷步骤，并且每一个都要映射到。 */
+function remediationBlockers(escalation, view) {
+    const blockers = [];
+    const defects = new Set(productDefectStepIds(view));
     if (defects.size === 0)
         blockers.push("product-defect-missing");
     const mapped = new Set();
@@ -400,11 +434,27 @@ function escalateBlockers(request, view) {
     }
     return blockers;
 }
+function escalateBlockers(request, view) {
+    const escalation = request.escalation;
+    if (escalation === undefined)
+        return [];
+    if (escalation.classification === "harness-defect")
+        return harnessDefectBlockers(escalation, view);
+    const unexpectedSteps = escalation.stepIds === undefined ? [] : ["escalation-steps-unexpected"];
+    if (escalation.classification === "product-defect") {
+        return [...unexpectedSteps, ...remediationBlockers(escalation, view)];
+    }
+    // 需要决策的升级照旧由 Controller 写选项；请求 Schema 为了合同替换不再要求它（1.4.11 B4）。
+    const optionsMissing = escalation.userDecision !== undefined && escalation.userDecision.options === undefined;
+    return [...unexpectedSteps, ...(optionsMissing ? ["escalation-options-missing"] : [])];
+}
 /**
  * 分类到决定的机器规则（D7）：accept 要求并集 pass、completed 与完成证据；request-another-attempt
  * 要求失败步骤全部可重跑（environment 只在 blocked 或已回答的 escalate 之后恢复时可重跑，§13.135）、
  * 容量未满、无连续 flaky、范围恰为未决步骤（失败的加上未观察且无基线的，W23）；blocked 要求
- * environment 失败或报告整体 blocked；escalate{product-defect} 要求存在 product-defect 步骤且映射只含这些步骤。
+ * environment 失败或报告整体 blocked；escalate{product-defect} 要求存在 product-defect 步骤且映射只含这些步骤；
+ * escalate{harness-defect} 要求点名的步骤都是本次未通过、判为 harness-defect 或 needs-decision 的，且结果里没有
+ * 产品缺陷（1.4.11 B4）。
  */
 function testDecisionRouteBlockers(request, view) {
     switch (request.decision) {
@@ -471,8 +521,69 @@ export function testPhaseForDecision(decision, classification) {
         case "blocked":
             return "test-review-blocked";
         case "escalate":
-            return classification === "product-defect" ? "test-product-defect" : "test-escalated";
+            return classification === "product-defect"
+                ? "test-product-defect"
+                : classification === "harness-defect"
+                    ? "test-harness-defect"
+                    : "test-escalated";
     }
+}
+/** 选项影响说明的上限：与记录里每个选项的 `impact` 同一个数（按 UTF-16 码元计）。 */
+const OPTION_IMPACT_MAXIMUM = 2048;
+/** 一步的建议动作在影响说明里至多占的码点数；点名的步骤多时按剩下的篇幅平分。 */
+const NAMED_STEP_ACTION_MAXIMUM = 400;
+const TEST_CONTRACT_OPTION_TEXT = Object.freeze({
+    en: Object.freeze({
+        replace: "Wakeflow closes this test generation and authorizes one replacement contract: the named steps may change, every other step stays word for word, and the new contract runs from the start. What Test recommended for each named step:",
+        keepWithRerun: (used, maximum) => `The frozen contract stays and the Controller reviews this result again; a rerun of the failed steps is still possible (${used} of ${maximum} attempts used).`,
+        keepWithoutRerun: (used, maximum, exhausted) => `The frozen contract stays, but no rerun of the failed steps is possible any more (${exhausted ? `all ${maximum} attempts used` : `${used} of ${maximum} attempts used, and a failed step's classification does not allow a rerun`}): the only ways on are another escalation or cancelling the Demand.`,
+    }),
+    "zh-Hans": Object.freeze({
+        replace: "这一代测试收尾，授权一份替换合同：点名的步骤可以改，其余步骤逐字不变，新合同从头跑。Test 对每个点名步骤的建议：",
+        keepWithRerun: (used, maximum) => `冻结合同不变，由 Controller 再评这份结果；失败的步骤还能再跑（已用 ${used} 次，共 ${maximum} 次）。`,
+        keepWithoutRerun: (used, maximum, exhausted) => `冻结合同不变，但失败的步骤已不能再跑（${exhausted ? `${maximum} 次都用了` : `已用 ${used} 次，共 ${maximum} 次，有失败步骤的分类不允许再跑`}）：之后只剩再次上报或取消这个 Demand。`,
+    }),
+});
+/** 一行里的建议动作：并成一行（换行与连续空白收成一个空格），按篇幅截断并以省略号结尾。 */
+function oneLine(text, maximumCodePoints) {
+    return truncateToCodePoints(text.replace(/\s+/gu, " ").trim(), maximumCodePoints);
+}
+/**
+ * `escalate{harness-defect}` 的两个选项（1.4.11 B4），按工作区语言写：换合同的影响说明每个点名步骤一行，带 Test
+ * 自己的建议动作（使用者据 Test 的原话决定，不只据 Controller 的转述）；照旧的影响说明写明还能不能再跑，不能时说
+ * 只剩再次上报或取消。两段都守在记录的 2,048 之内；记号是固定的，归约照记号走。
+ */
+export function testContractDecisionOptions(input) {
+    const text = TEST_CONTRACT_OPTION_TEXT[input.language];
+    const prefixes = input.namedSteps.map((step) => `${step.stepId} (${step.criterion}): `);
+    const fixed = text.replace.length + prefixes.reduce((sum, prefix) => sum + prefix.length + 1, 0);
+    const replaceImpactWith = (perStep) => [
+        text.replace,
+        ...input.namedSteps.map((step, index) => `${prefixes[index] ?? ""}${oneLine(step.recommendedAction, perStep)}`),
+    ]
+        .join("\n")
+        .normalize("NFC");
+    // 按码点平分剩下的篇幅；建议里有代理对时码元会超出，每步的篇幅减半再试，最后才整段截断。
+    let perStep = Math.max(16, Math.min(NAMED_STEP_ACTION_MAXIMUM, Math.floor((OPTION_IMPACT_MAXIMUM - fixed) / Math.max(1, input.namedSteps.length))));
+    let replaceImpact = replaceImpactWith(perStep);
+    while (replaceImpact.length > OPTION_IMPACT_MAXIMUM && perStep > 16) {
+        perStep = Math.max(16, Math.floor(perStep / 2));
+        replaceImpact = replaceImpactWith(perStep);
+    }
+    const exhausted = input.attemptCount >= input.maxAttempts;
+    const keepImpact = input.rerunAdmissible
+        ? text.keepWithRerun(input.attemptCount, input.maxAttempts)
+        : text.keepWithoutRerun(input.attemptCount, input.maxAttempts, exhausted);
+    return Object.freeze([
+        Object.freeze({
+            option: TEST_CONTRACT_REPLACEMENT_OPTION,
+            // 2,048 码元之内必然放得下 1,024 码点。
+            impact: replaceImpact.length <= OPTION_IMPACT_MAXIMUM
+                ? replaceImpact
+                : truncateToCodePoints(replaceImpact, OPTION_IMPACT_MAXIMUM / 2),
+        }),
+        Object.freeze({ option: TEST_CONTRACT_KEEP_OPTION, impact: keepImpact }),
+    ]);
 }
 /** 回调 prompt 需要的结果摘要：分支与提交只对实现结果存在。 */
 export function summarizeResultForCallback(result) {

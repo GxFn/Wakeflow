@@ -280,7 +280,7 @@ function decideEscalateDemand(state, command) {
     }));
 }
 function decideRecordDecision(state, command) {
-    recordDecisionInDemandAggregateState(state, command.decision.escalationEventId);
+    recordDecisionInDemandAggregateState(state, command.decision, command.eventId);
     return singleEvent(decidedEvent({
         eventId: command.eventId,
         demandId: command.demandId,
@@ -360,8 +360,8 @@ export function decideDemandEventSourcingCommand(state, command) {
     }
 }
 /**
- * 评审决定的事件组：决定事件之后，escalate 附带升级（实现 escalate 与测试
- * needs-decision），测试 product-defect 附带缺陷修复授权，rework 达阈值附带刹车升级。
+ * 评审决定的事件组：决定事件之后，escalate 附带升级（实现 escalate 与测试 needs-decision、harness-defect），
+ * 测试 product-defect 附带缺陷修复授权，rework 达阈值附带刹车升级。
  */
 function decideReview(state, command) {
     const decided = decideTargetResultReviewInDemandAggregateState(state, command.decision);
@@ -415,9 +415,10 @@ function reviewEscalationContent(decision) {
     if (decision.kind === "WakeflowControllerImplementationReviewDecision") {
         return decision.escalation;
     }
-    return decision.escalation?.classification === "needs-decision"
-        ? decision.escalation.userDecision
-        : null;
+    // 产品缺陷走授权返工；需要决策的与合同里步骤写错的（1.4.11 B4）都交给使用者回答。
+    return decision.escalation === null || decision.escalation.classification === "product-defect"
+        ? null
+        : decision.escalation.userDecision;
 }
 /** escalate 决定同一提交附带 `lifecycle.demand-escalated{source: review-decision}`。 */
 function reviewEscalation(decided, decision, reviewEvent) {
@@ -482,7 +483,7 @@ function applyDemandEscalated(state, event) {
     return escalateDemandAggregateState(state, event.data.escalation, event.eventId);
 }
 function applyDecisionRecorded(state, event) {
-    return recordDecisionInDemandAggregateState(state, event.data.decision.escalationEventId);
+    return recordDecisionInDemandAggregateState(state, event.data.decision, event.eventId);
 }
 function applyDemandContinued(state, event) {
     return continueDemandAggregateState(state, event.data.continuation.kind, event.eventId, event.data.historicalTestTargetIds, event.data.continuation.supplement);

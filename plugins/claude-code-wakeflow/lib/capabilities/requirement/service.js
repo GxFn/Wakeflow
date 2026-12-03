@@ -21,7 +21,7 @@ import { KernelFileLockError } from "../../foundation/filesystem/kernel-file-loc
 import { LEDGER_RECORD_PUBLICATION_LOCK_TIMEOUT_MILLISECONDS } from "../../governance/ledger/ledger-authority-storage-policy.js";
 import { activateRequirementClaim, createRequirementClaimState, createRequirementClaimStateFile, listRequirementClaimStates, pendingRequirementWork, readRequirementClaimState, refreshRequirementBoardIndexQuietly, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
 import { INSPECT_BOARD_CONTRACT, WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { analyzePackageDocuments, deriveClaimTransitionBlockers, derivePublishAssessment, deriveRequirementId, privacyBlockers, summaryWithDefaultsAndAssumptions, } from "./decide.js";
+import { analyzePackageDocuments, boundSummarySections, deriveClaimTransitionBlockers, derivePublishAssessment, deriveRequirementId, privacyBlockers, summaryWithDefaultsAndAssumptions, } from "./decide.js";
 import { boardCounts, deriveRequirementNext, selectBoardEntries, toBoardEntry, } from "./projection.js";
 /** activate 与 withdraw 没有摘要可回显。 */
 const NO_PREVIEW_FACTS = Object.freeze({
@@ -294,6 +294,8 @@ async function planPublish(context, request) {
     const supersedes = await supersededState(context, input.supersedes);
     const supplements = await supplementParentFacts(context, input.supplements);
     const confirmedAt = input.confirmation?.confirmedAt ?? null;
+    // 摘要先补"未列出"的那一行、再按两个上限截（1.4.11 B4）：超了的阻塞项并进评估，所以评估排在摘要之后。
+    const summary = boundSummarySections(previewSummarySections(context, documents, analysis), input.testingDecision.summary);
     const { blockers, privacyHit } = derivePublishAssessment({
         analysis,
         demandType: input.demandType,
@@ -307,6 +309,7 @@ async function planPublish(context, request) {
                 ? []
                 : [{ label: "parked.trigger", text: input.parked.trigger }]),
         ],
+        summaryBlockers: summary.blockers,
     });
     // 隐私命中时不回显任何章节正文：阻塞项只说位置与类别。
     const assessed = Object.freeze({
@@ -318,7 +321,7 @@ async function planPublish(context, request) {
                 demandType: input.demandType,
                 priority: input.priority,
                 testingDecision: input.testingDecision,
-                sections: previewSummarySections(context, documents, analysis),
+                sections: summary.sections,
                 missingSections: analysis.missing,
             }),
         requirementId: null,

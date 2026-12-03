@@ -1,4 +1,4 @@
-import { deriveStepViews, } from "../result/test-step-view.js";
+import { deriveStepViews, testCriterionKey, } from "../result/test-step-view.js";
 function testResultView(history, result) {
     const source = history.taskPackages.find((entry) => entry.taskPackage.taskPackageId === result.taskPackage.taskPackageId);
     if (source === undefined || source.taskPackage.workType !== "test")
@@ -7,7 +7,7 @@ function testResultView(history, result) {
         targetTaskId: result.targetTaskId,
         attemptOrdinal: result.testExecution.ordinal,
         steps: result.report.steps,
-        itemIdByStepId: new Map(source.taskPackage.testContract.steps.map((step) => [step.stepId, step.requirementRef.itemId])),
+        criterionKeyByStepId: new Map(source.taskPackage.testContract.steps.map((step) => [step.stepId, testCriterionKey(step.requirementRef)])),
     });
 }
 function testResultViews(history, results) {

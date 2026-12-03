@@ -10,10 +10,10 @@ import { failWith, ModuleError } from "../../../foundation/error/module-error.js
  * 结局摘要）、Result（含 wake-controller 回调的当前代际）和 Review 的最小摘要，工作声明
  * 本身在内核的共享协调根。测试合同在 test 任务包里；已经
  * 观察到产品缺陷的旧Test Target继续作为历史代际保留自己的attempt、Result与
- * Decision。`managedEvidence`只在首个Evidence Event后出现，且只保存Manifest与payload
- * 的精确selector；完整Manifest仍由Event拥有。`pendingTestRetest`只记录产品缺陷修复后
- * 尚待创建的一代复测，不复制完整Authorization或事件历史。Pod归属记录在Demand身份
- * （identity.podId）里，不在聚合状态里。
+ * Decision；合同被换掉的旧Test Target（1.4.11 B4）同样作为历史代际保留。`managedEvidence`只在首个Evidence
+ * Event后出现，且只保存Manifest与payload 的精确selector；完整Manifest仍由Event拥有。`pendingTestRetest`只记录
+ * 尚待创建的一代复测——产品缺陷修复之后的，或使用者选了换合同之后的——不复制完整Authorization、回答或事件
+ * 历史。Pod归属记录在Demand身份 （identity.podId）里，不在聚合状态里。
  *
  * 聚合按关注点分在六个模块里（open-items L5，gate-log §13.255）：形状与错误（model，本模块）、准入与归一
  * （wire）、投递（delivery）、结果（result）、评审（review）、Demand 自己的转移（lifecycle）。依赖只有一个

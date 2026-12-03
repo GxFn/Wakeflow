@@ -1,3 +1,4 @@
+import { TEST_CONTRACT_KEEP_OPTION, TEST_CONTRACT_REPLACEMENT_OPTION, } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { isCanonicalHumanText } from "../../foundation/text/canonical-text.js";
 import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 /** 使用者回答的上限：与升级备选、`chosenOption` 同一个数；整段贴进来的消息放不下。 */
@@ -10,6 +11,8 @@ function reviewText(value, path, fail, maximum = 8192) {
 }
 /** 把 Schema 已校验的升级内容冻结为领域值；备选方案至少一个（Schema 上限 4）。 */
 export function normalizeControllerReviewEscalation(wire, path, fail) {
+    if (wire.options === undefined)
+        fail("text", `${path}/options`);
     const options = wire.options.map((option, index) => Object.freeze({
         option: reviewText(option.option, `${path}/options/${index}/option`, fail, 1024),
         impact: reviewText(option.impact, `${path}/options/${index}/impact`, fail, 2048),
@@ -83,18 +86,40 @@ export function normalizeControllerReviewTargetCompletion(wire, path) {
         observedAt: parseUtcInstant(wire.observedAt, `${path}/observedAt`),
     });
 }
+/** 合同替换的两个选项必须恰是 Wakeflow 的两个记号，按"换、照旧"的次序；影响说明是自由文本。 */
+function assertTestContractOptions(userDecision, path, fail) {
+    const [replace, keep, ...rest] = userDecision.options;
+    if (replace?.option !== TEST_CONTRACT_REPLACEMENT_OPTION ||
+        keep?.option !== TEST_CONTRACT_KEEP_OPTION ||
+        rest.length !== 0) {
+        fail("text", `${path}/userDecision/options`);
+    }
+}
+/** `harness-defect` 点名的步骤：非空、不重复（是不是这份结果里能点名的步骤由切片核对）。 */
+function namedStepIds(values, path, fail) {
+    const [first, ...rest] = values ?? [];
+    if (first === undefined || new Set(values).size !== rest.length + 1) {
+        fail("text", `${path}/stepIds`);
+    }
+    return Object.freeze([first, ...rest]);
+}
 export function normalizeControllerTestReviewEscalation(wire, path, fail) {
-    if (wire.classification === "needs-decision") {
+    if (wire.classification === "needs-decision" || wire.classification === "harness-defect") {
         if (wire.userDecision === undefined || wire.remediation !== undefined) {
             fail("text", `${path}/userDecision`);
         }
-        return Object.freeze({
-            classification: "needs-decision",
-            userDecision: normalizeControllerReviewEscalation(wire.userDecision, `${path}/userDecision`, fail),
-        });
+        const userDecision = normalizeControllerReviewEscalation(wire.userDecision, `${path}/userDecision`, fail);
+        if (wire.classification === "needs-decision") {
+            if (wire.stepIds !== undefined)
+                fail("text", `${path}/stepIds`);
+            return Object.freeze({ classification: "needs-decision", userDecision });
+        }
+        const stepIds = namedStepIds(wire.stepIds, path, fail);
+        assertTestContractOptions(userDecision, path, fail);
+        return Object.freeze({ classification: "harness-defect", stepIds, userDecision });
     }
     const remediation = wire.remediation;
-    if (remediation === undefined || wire.userDecision !== undefined) {
+    if (remediation === undefined || wire.userDecision !== undefined || wire.stepIds !== undefined) {
         fail("text", `${path}/remediation`);
     }
     const targets = remediation.affectedTargets.map((target, index) => {

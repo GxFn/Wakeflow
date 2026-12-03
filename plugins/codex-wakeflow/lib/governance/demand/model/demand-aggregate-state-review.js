@@ -17,14 +17,16 @@ function assertResumptionAdmitted(current, target, decision) {
     }
 }
 /**
- * 对一份测试结果作决定：目标在等评审（或评审曾被阻塞、升级过），决定评的就是当前这份结果与这次尝试；
- * 第一次决定不带恢复依据，阻塞或升级之后的决定必须带。
+ * 对一份测试结果作决定：目标在等评审（或评审曾被阻塞、升级过——含使用者对合同替换答了照旧的
+ * `test-harness-defect`），决定评的就是当前这份结果与这次尝试；第一次决定不带恢复依据，阻塞或升级之后的决定
+ * 必须带。合同被换掉的那一代已收尾，不再评。
  */
 function decideTestTargetReview(current, target, decision) {
     if (target.workType !== "test" ||
         (target.phase !== "test-result-reported" &&
             target.phase !== "test-review-blocked" &&
-            target.phase !== "test-escalated") ||
+            target.phase !== "test-escalated" &&
+            target.phase !== "test-harness-defect") ||
         decision.reviewed.targetResultId !== target.currentDelivery.targetResult.targetResultId ||
         decision.reviewed.targetResultDigest !== target.currentDelivery.targetResult.resultDigest ||
         decision.reviewed.targetResultOutcome !== target.currentDelivery.targetResult.outcome ||

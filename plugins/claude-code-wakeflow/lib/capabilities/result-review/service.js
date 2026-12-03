@@ -16,6 +16,7 @@ import { decideTargetResultReviewInDemandAggregateState } from "../../governance
 import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
 import { recordManagedCommitEvidence } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
+import { acceptanceCriterionLabel } from "../../governance/ledger/requirement-acceptance.js";
 import { renderDemandAttention } from "../../governance/observation/demand-attention-text.js";
 import { judgeDemand } from "../../governance/observation/demand-judgment.js";
 import { demandJudgmentRecordsOf } from "../../governance/observation/demand-judgment-records.js";
@@ -42,7 +43,7 @@ import { DELIVERY_LANDING_SILENCE_MILLISECONDS } from "../../governance/delivery
 import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
 import { readWakeflowSessionRecords, readWakeflowWindowBindings, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
 import { INSPECT_TARGET_RESULT_REVIEW_CONTRACT, WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { collectEvidenceReferences, deriveAnchorResultBlockers, deriveCallbackLanding, deriveCredentialBlockers, deriveDelegatedItemBlockers, deriveImplementationAllowedDecisions, deriveImplementationDecisionBlockers, derivePrivacyRules, deriveResumptionBlockers, deriveTargetCompletion, deriveTestAllowedDecisions, deriveTestDecisionBlockers, findReviewEscalationEventId, implementationPhaseForDecision, locateEvidenceReference, planEvidenceLocator, reportTexts, stringLeavesOf, summarizeResultForCallback, testPhaseForDecision, } from "./decide.js";
+import { collectEvidenceReferences, deriveAnchorResultBlockers, deriveCallbackLanding, deriveCredentialBlockers, deriveDelegatedItemBlockers, deriveImplementationAllowedDecisions, deriveImplementationDecisionBlockers, derivePrivacyRules, deriveResumptionBlockers, deriveTargetCompletion, deriveTestAllowedDecisions, deriveTestDecisionBlockers, findReviewEscalationEventId, implementationPhaseForDecision, locateEvidenceReference, planEvidenceLocator, reportTexts, stringLeavesOf, summarizeResultForCallback, testContractDecisionOptions, testPhaseForDecision, } from "./decide.js";
 import { renderWakeControllerPrompt } from "./prompt.js";
 /** 评审切片的路由与绑定读取拒绝都指向请求的 Demand（公共字节自 1.3 起如此）。 */
 const WINDOW_ERROR_PATH = "$request.demandId";
@@ -673,6 +674,8 @@ const RESUMABLE_PHASES = Object.freeze({
     "test-review-blocked": "review-blocked",
     escalated: "escalated",
     "test-escalated": "escalated",
+    // 使用者对合同替换答了照旧（1.4.11 B4）：同一份结果带 decision-recorded 再评；合同被换掉的那一代已收尾，不在这里。
+    "test-harness-defect": "escalated",
 });
 function reviewUnitOf(history, target) {
     if (target.status === "awaiting-result")
@@ -1334,6 +1337,39 @@ function remediationAuthorization(sources, decision, options) {
         failRecord(error, "$request.targetResultId");
     }
 }
+/**
+ * `escalate{harness-defect}` 的升级（1.4.11 B4）：Controller 写问题、证据与建议，两个选项由 Wakeflow 填，影响
+ * 说明按工作区语言写。点名步骤一行一条 Test 自己的建议动作；照旧的那一项写明在使用者回答之后还能不能再跑——用的
+ * 是同一张分类路由表在单元恢复之后的回答。别的分类原样交给记录。
+ */
+function escalationWithFixedOptions(context, request, testView) {
+    const escalation = request.escalation;
+    if (escalation?.classification !== "harness-defect" || escalation.userDecision === undefined) {
+        return escalation;
+    }
+    const supplementByDigest = new Map((context.authority.loaded.aggregate.state.supplements ?? []).map((entry) => [entry.recordDigest, entry.requirementId]));
+    const contractSteps = testView.taskPackage.testContract.steps;
+    const namedSteps = (escalation.stepIds ?? []).map((stepId) => {
+        const reference = contractSteps.find((step) => step.stepId === stepId)?.requirementRef;
+        const view = testView.steps.find((step) => step.stepId === stepId);
+        if (reference === undefined || view?.failure == null) {
+            fail("unexpected", "harness-step", "$request.escalation.stepIds");
+        }
+        return {
+            stepId,
+            criterion: acceptanceCriterionLabel(supplementByDigest.get(reference.recordDigest) ?? null, reference.itemId),
+            recommendedAction: view.failure.recommendedAction,
+        };
+    });
+    const options = testContractDecisionOptions({
+        language: context.authority.config.model.presentation.language,
+        namedSteps,
+        rerunAdmissible: deriveTestDecisionBlockers({ decision: "request-another-attempt" }, { ...testView.admission, resumed: true }).length === 0,
+        attemptCount: testView.admission.attemptCount,
+        maxAttempts: testView.admission.maxAttempts,
+    });
+    return { ...escalation, userDecision: { ...escalation.userDecision, options: [...options] } };
+}
 async function decideTest(context, request) {
     const sources = await loadDecisionSources(context, request, "test");
     assertControllerAuthority(context, sources);
@@ -1365,7 +1401,7 @@ async function decideTest(context, request) {
             blockingReasons: request.blockingReasons,
             residualRisks: request.residualRisks,
             stepIds: stepIdTuple(request.stepIds),
-            escalation: request.escalation ?? null,
+            escalation: escalationWithFixedOptions(context, request, testView) ?? null,
             resumption: request.resumption ?? null,
             callbackLanding: sources.evidence.callbackLanding,
             targetCompletion: sources.evidence.targetCompletion.status === "confirmed"

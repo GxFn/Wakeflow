@@ -6,7 +6,13 @@ import { deriveDurableId } from "../../kernel/ids.js";
 import { markdownSectionBodyDigest, normalizeMarkdownAnchor, parseMarkdownListItems, parseMarkdownSections, } from "../../kernel/markdown-sections.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
 import { parseAcceptanceCriteria } from "../../governance/ledger/requirement-acceptance.js";
-const SUMMARY_TEXT_MAXIMUM = 4000;
+/**
+ * 确认摘要的两个上限（1.4.11 B4，按码点）：每一节至多 12,000，各节正文加测试决策的头部摘要合计至多 24,000。
+ * 依据是真实宿主上的测量：按走查的写法，20 条验收标准的包合计约 12,000 至 15,250，测试决策一节 4,700 至 8,000；
+ * 合计到上限的结果约 25,600 个字符，在实测整份直接给到会话的范围之内。结果 Schema 每一节的 `maxLength` 跟着第一个数。
+ */
+export const SUMMARY_SECTION_MAXIMUM = 12_000;
+export const SUMMARY_TOTAL_MAXIMUM = 24_000;
 const PRIVACY_BLOCKER_MAXIMUM = 32;
 /** 隐私命中（只有凭证类，ADR-0031）只报位置与类别，从不回显命中文本。 */
 export function privacyBlockers(label, text) {
@@ -46,10 +52,6 @@ function requiredAnchors(demandType, role) {
     const table = REQUIRED_REQUIREMENT_SECTIONS[demandType];
     return role === "requirement" ? table.requirement : role === "landing" ? table.landing : [];
 }
-function summaryText(body) {
-    // 按码点截断（Codex 审阅 R-ROOT-05）：Schema 的上限按码点，公开结果要求 well-formed。
-    return truncateToCodePoints(body, SUMMARY_TEXT_MAXIMUM);
-}
 function missingSectionsOf(demandType, document, parsed) {
     return requiredAnchors(demandType, document.role)
         .filter((anchor) => (parsed.bodies.get(anchor) ?? "").length === 0)
@@ -64,8 +66,30 @@ function summaryOf(document, parsed) {
         path: document.path,
         anchor: section.anchor,
         heading: section.heading,
-        text: summaryText(sectionSummaryBody(section.anchor, parsed.bodies.get(section.anchor) ?? "")),
+        // 整节正文：上限与截断在 `boundSummarySections`，那里同时给出阻塞项。
+        text: sectionSummaryBody(section.anchor, parsed.bodies.get(section.anchor) ?? ""),
     }));
+}
+/**
+ * 确认摘要的上限（1.4.11 B4）：只有每一节的上限截断——超出的那一节照旧以省略号结尾，并给阻塞项
+ * `summary-section-truncated:<path>#<anchor>`；截完之后再看合计（各节正文加测试决策的头部摘要，使用者确认的
+ * 就是这一整页），超出时只给一个阻塞项 `summary-total-exceeded`，不去缩短或清空后面的节（测试决策写在最后，
+ * 按次序分配会先把它挤没）。任何一个阻塞项都让预览停在 blocked、拿不到 `planDigest`，带不带确认时间都一样：
+ * 截过的一页不能被确认。按码点计（Schema 的上限按码点，公开结果要求 well-formed）。
+ */
+export function boundSummarySections(sections, testingDecisionSummary) {
+    const blockers = [];
+    const bounded = sections.map((section) => {
+        const text = truncateToCodePoints(section.text, SUMMARY_SECTION_MAXIMUM);
+        if (text === section.text)
+            return section;
+        blockers.push(`summary-section-truncated:${section.path}#${section.anchor}`);
+        return Object.freeze({ ...section, text });
+    });
+    const total = [...bounded.map((section) => section.text), testingDecisionSummary].reduce((sum, text) => sum + Array.from(text).length, 0);
+    if (total > SUMMARY_TOTAL_MAXIMUM)
+        blockers.push("summary-total-exceeded");
+    return Object.freeze({ sections: Object.freeze(bounded), blockers: Object.freeze(blockers) });
 }
 /** "默认与假设"一节的锚点（1.4.8）：可选章节，带了进确认摘要，没带时摘要里由 Wakeflow 印一行。 */
 const DEFAULTS_AND_ASSUMPTIONS_ANCHOR = "defaults-and-assumptions";
@@ -201,6 +225,7 @@ export function derivePublishAssessment(input) {
     if (input.supersedes === "unknown")
         blockers.push("supersedes-unknown");
     blockers.push(...deriveSupplementBlockers(input));
+    blockers.push(...(input.summaryBlockers ?? []));
     return Object.freeze({
         privacyHit: input.analysis.privacyHit || headerPrivacy.length > 0,
         blockers: Object.freeze([...new Set(blockers.map(boundedBlocker))].slice(0, BLOCKERS_MAXIMUM)),

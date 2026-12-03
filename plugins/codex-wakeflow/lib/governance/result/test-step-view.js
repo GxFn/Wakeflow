@@ -1,3 +1,7 @@
+/** 一步引用的那一条验收标准：记录摘要加条目号（1.4.11 B4）；两个包各有的 ac-1 是两条。 */
+export function testCriterionKey(requirementRef) {
+    return `${requirementRef.recordDigest}\u0000${requirementRef.itemId}`;
+}
 function passedStep(results, match) {
     for (const result of results) {
         const stepId = match(result);
@@ -16,8 +20,8 @@ function passedStep(results, match) {
     return null;
 }
 /**
- * approved 基线：先看同目标更早的尝试（同 stepId），再看 retest 链里的前代目标（引用同一
- * 需求验收条目的步骤）；只有通过的步骤才是基线，最近一次优先。
+ * approved 基线：先看同目标更早的尝试（同 stepId），再看 retest 链里的前代目标（引用同一条验收标准——记录摘要
+ * 加条目——的步骤）；只有通过的步骤才是基线，最近一次优先。
  */
 export function deriveStepViews(contractSteps, current, priorAttempts, retestedResults) {
     const latestFirst = (values) => [...values].sort((left, right) => right.attemptOrdinal - left.attemptOrdinal);
@@ -41,7 +45,8 @@ export function deriveStepViews(contractSteps, current, priorAttempts, retestedR
         }
         const baseline = passedStep(attempts, () => contractStep.stepId) ??
             passedStep(retested, (result) => {
-                const match = [...result.itemIdByStepId.entries()].find(([, itemId]) => itemId === contractStep.requirementRef.itemId);
+                const key = testCriterionKey(contractStep.requirementRef);
+                const match = [...result.criterionKeyByStepId.entries()].find(([, criterion]) => criterion === key);
                 return match === undefined ? null : match[0];
             });
         return Object.freeze({

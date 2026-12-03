@@ -1,3 +1,4 @@
+import { TEST_CONTRACT_REPLACEMENT_OPTION } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import { computeTaskPackageDigest } from "../../tasking/task-package.js";
 import { createDemandEventSourcingSnapshot, DemandEventSourcingSnapshotError, restoreDemandEventSourcingSnapshot, } from "./demand-event-sourcing-snapshot.js";
@@ -23,6 +24,79 @@ const KEY_DROPPED_BY_EARLY_INDEXES = "__proto__";
 /** 快照保留的最新份数与清扫周期；快照是可重建缓存。 */
 const SNAPSHOT_RETENTION = 2;
 const CHECKPOINT_SWEEP_INTERVAL = 16;
+/**
+ * 一份 escalate 测试决定之后目标可能停的阶段（1.4.11 B4）：状态不带升级分类，所以由仓库审计按事件核对——产品
+ * 缺陷只停在 `test-product-defect`，需要决策的只停在 `test-escalated`，步骤写错的停在 `test-harness-defect`，
+ * 使用者选了换合同之后是 `test-contract-replaced`。
+ */
+function escalatedTestPhaseMatches(phase, classification) {
+    switch (classification) {
+        case "product-defect":
+            return phase === "test-product-defect";
+        case "harness-defect":
+            return phase === "test-harness-defect" || phase === "test-contract-replaced";
+        default:
+            return phase === "test-escalated";
+    }
+}
+/** 合同替换能点名的步骤的分类（与评审切片同一口径，1.4.11 B4）。 */
+const NAMEABLE_HARNESS_CLASSIFICATIONS = new Set([
+    "harness-defect",
+    "needs-decision",
+]);
+/**
+ * 每份 `escalate{harness-defect}` 测试决定点名的步骤都是它评审的那份结果里未通过、Test 判为 harness-defect 或
+ * needs-decision 的（1.4.11 B4）：评审切片在记录时就这样拒；这里对着事件再核一遍，与缺陷修复授权核对它授权的
+ * 失败步骤是同一种纵深防守。
+ */
+function assertHarnessDefectStepsNamed(decisions, resultById) {
+    for (const { decision } of decisions) {
+        if (decision.kind !== "WakeflowControllerTestReviewDecision" ||
+            decision.escalation?.classification !== "harness-defect") {
+            continue;
+        }
+        const result = resultById.get(decision.reviewed.targetResultId)?.result;
+        const nameable = new Set(result?.workType === "test"
+            ? result.report.steps
+                .filter((step) => step.verdict !== "pass" &&
+                NAMEABLE_HARNESS_CLASSIFICATIONS.has(step.failure?.classification ?? ""))
+                .map((step) => step.stepId)
+            : []);
+        if (decision.escalation.stepIds.some((stepId) => !nameable.has(stepId))) {
+            fail("stream", "$events");
+        }
+    }
+}
+/**
+ * 历史里每一次授权合同替换的回答：回答记下 `replace-test-contract`，它回答的升级来自一份 `escalate{harness-defect}`
+ * 测试决定。别的升级上同样的文字只是自由文本，不授权什么（与归约同一口径）。
+ */
+function contractReplacementAnswersOf(escalations, decisionRecords, reviewDecisionById) {
+    const answers = [];
+    for (const decisionRecord of decisionRecords) {
+        if (decisionRecord.decision.chosenOption !== TEST_CONTRACT_REPLACEMENT_OPTION)
+            continue;
+        const escalation = escalations.find((entry) => entry.sourceEvent.eventId === decisionRecord.decision.escalationEventId);
+        const source = escalation?.escalation.source;
+        if (escalation === undefined || source?.kind !== "review-decision")
+            continue;
+        const decision = reviewDecisionById.get(source.targetReviewDecisionId)?.decision;
+        if (decision?.kind !== "WakeflowControllerTestReviewDecision" ||
+            decision.escalation?.classification !== "harness-defect") {
+            continue;
+        }
+        answers.push(Object.freeze({
+            decisionRecord,
+            escalation,
+            sourceDecision: Object.freeze({
+                targetTaskId: decision.targetTaskId,
+                targetReviewDecisionId: decision.targetReviewDecisionId,
+                decisionDigest: decision.decisionDigest,
+            }),
+        }));
+    }
+    return Object.freeze(answers);
+}
 function taskPackageMatchesTargetSummary(taskPackage, target) {
     if ((taskPackage.workType === "test") !== (target.workType === "test") ||
         taskPackage.targetTaskId !== target.targetTaskId ||
@@ -417,7 +491,9 @@ export class DemandEventSourcingRepository {
                 target.phase !== "test-another-attempt-requested" &&
                 target.phase !== "test-product-defect" &&
                 target.phase !== "test-review-blocked" &&
-                target.phase !== "test-escalated") {
+                target.phase !== "test-escalated" &&
+                target.phase !== "test-harness-defect" &&
+                target.phase !== "test-contract-replaced") {
                 continue;
             }
             const resultSource = targetResultById.get(target.currentDelivery.targetResult.targetResultId);
@@ -462,8 +538,7 @@ export class DemandEventSourcingRepository {
                 decisionSource.sourceEvent.streamRevision > aggregate.streamRevision ||
                 (decisionSource.decision.kind === "WakeflowControllerTestReviewDecision" &&
                     decisionSource.decision.decision === "escalate" &&
-                    (target.phase === "test-product-defect") !==
-                        (decisionSource.decision.escalation?.classification === "product-defect"))) {
+                    !escalatedTestPhaseMatches(target.phase, decisionSource.decision.escalation?.classification))) {
                 fail("stream", "$events");
             }
         }
@@ -480,6 +555,7 @@ export class DemandEventSourcingRepository {
                 fail("stream", "$events");
             }
         }
+        assertHarnessDefectStepsNamed(targetReviewDecisions, targetResultById);
         const remediationById = new Map(productDefectRemediationAuthorizations.map((source) => [source.authorization.productDefectRemediationId, source]));
         for (const source of productDefectRemediationAuthorizations) {
             const authorization = source.authorization;
@@ -572,16 +648,34 @@ export class DemandEventSourcingRepository {
                 }
             }
         }
-        // 每份缺陷修复授权至多被一个 retest 谱系的 test 任务包消费，且消费发生在授权之后。
+        // 每份缺陷修复授权至多被一个 retest 谱系的 test 任务包消费，且消费发生在授权之后；每份"换合同"的回答
+        // （1.4.11 B4）至多被一个 contract-replacement 谱系的 test 任务包消费，消费在回答之后，被换掉的是那一代。
+        const replacements = contractReplacementAnswersOf(escalations, decisionRecords, reviewDecisionById);
+        const replacementByDecisionEventId = new Map(replacements.map((answer) => [answer.decisionRecord.sourceEvent.eventId, answer]));
         const consumedRemediationIds = new Set();
+        const consumedReplacementIds = new Set();
         for (const source of taskPackages) {
             const taskPackage = source.taskPackage;
             if (taskPackage.workType !== "test" || taskPackage.lineage === null) {
                 continue;
             }
             const lineage = taskPackage.lineage;
-            const remediationSource = remediationById.get(lineage.productDefectRemediationId);
             const previousTestTarget = targetById.get(lineage.retestsTargetTaskId);
+            if (lineage.kind === "contract-replacement") {
+                const answer = replacementByDecisionEventId.get(lineage.decisionEventId);
+                if (answer === undefined ||
+                    answer.escalation.sourceEvent.eventId !== lineage.escalationEventId ||
+                    answer.sourceDecision.targetTaskId !== lineage.retestsTargetTaskId ||
+                    answer.decisionRecord.sourceEvent.streamRevision >= source.sourceEvent.streamRevision ||
+                    previousTestTarget?.workType !== "test" ||
+                    previousTestTarget.phase !== "test-contract-replaced" ||
+                    consumedReplacementIds.has(lineage.decisionEventId)) {
+                    fail("stream", "$events");
+                }
+                consumedReplacementIds.add(lineage.decisionEventId);
+                continue;
+            }
+            const remediationSource = remediationById.get(lineage.productDefectRemediationId);
             if (remediationSource === undefined ||
                 remediationSource.authorization.authorizationDigest !== lineage.authorizationDigest ||
                 remediationSource.authorization.source.testTargetTaskId !== lineage.retestsTargetTaskId ||
@@ -595,13 +689,32 @@ export class DemandEventSourcingRepository {
         }
         const pendingTestRetest = aggregate.state.pendingTestRetest;
         const unconsumedRemediations = productDefectRemediationAuthorizations.filter((source) => !consumedRemediationIds.has(source.authorization.productDefectRemediationId));
+        const unconsumedReplacements = replacements.filter((answer) => !consumedReplacementIds.has(answer.decisionRecord.sourceEvent.eventId));
         if (pendingTestRetest === undefined) {
-            if (unconsumedRemediations.length !== 0)
+            if (unconsumedRemediations.length !== 0 || unconsumedReplacements.length !== 0) {
                 fail("stream", "$events");
+            }
+        }
+        else if (pendingTestRetest.kind === "test-contract-replacement") {
+            const answer = unconsumedReplacements[0];
+            if (unconsumedRemediations.length !== 0 ||
+                unconsumedReplacements.length !== 1 ||
+                answer === undefined ||
+                answer.decisionRecord.sourceEvent.eventId !==
+                    pendingTestRetest.userDecision.decisionEventId ||
+                answer.escalation.sourceEvent.eventId !==
+                    pendingTestRetest.userDecision.escalationEventId ||
+                answer.sourceDecision.targetTaskId !== pendingTestRetest.previousTestTarget.targetTaskId ||
+                answer.sourceDecision.targetReviewDecisionId !==
+                    pendingTestRetest.testReviewDecision.targetReviewDecisionId ||
+                answer.sourceDecision.decisionDigest !== pendingTestRetest.testReviewDecision.decisionDigest) {
+                fail("stream", "$events");
+            }
         }
         else {
             const source = unconsumedRemediations[0];
-            if (unconsumedRemediations.length !== 1 ||
+            if (unconsumedReplacements.length !== 0 ||
+                unconsumedRemediations.length !== 1 ||
                 source === undefined ||
                 source.authorization.productDefectRemediationId !==
                     pendingTestRetest.productDefectRemediation.productDefectRemediationId ||

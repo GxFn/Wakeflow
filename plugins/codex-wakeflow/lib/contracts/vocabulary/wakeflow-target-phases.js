@@ -35,6 +35,30 @@ export const WAKEFLOW_TEST_TARGET_PHASES = Object.freeze([
     "test-product-defect",
     "test-review-blocked",
     "test-escalated",
+    "test-harness-defect",
+    "test-contract-replaced",
+]);
+/**
+ * 收尾的一代测试目标（1.4.11 B4）：它不再是未终结目标，留在状态里作历史，下一代由待复测授权。产品缺陷那一代
+ * 由实现侧的修复接管；合同被换掉的那一代由使用者选了 `replace-test-contract` 的回答收尾。"至多一个未终结的
+ * 测试目标"、规划准入、完成门与路由都用这一个判定，不各写一份。
+ */
+export const WAKEFLOW_CLOSED_TEST_GENERATION_PHASES = Object.freeze([
+    "test-product-defect",
+    "test-contract-replaced",
+]);
+export function isClosedTestGenerationPhase(phase) {
+    return WAKEFLOW_CLOSED_TEST_GENERATION_PHASES.includes(phase);
+}
+/**
+ * 测试评审 `escalate{harness-defect}` 时 Wakeflow 自己填的两个选项（1.4.11 B4）：使用者的回答记下其中一个记号，
+ * 归约照记号走——`replace-test-contract` 收掉这一代并授权一份替换合同，`keep-test-contract` 只结束等待。
+ */
+export const TEST_CONTRACT_REPLACEMENT_OPTION = "replace-test-contract";
+export const TEST_CONTRACT_KEEP_OPTION = "keep-test-contract";
+export const TEST_CONTRACT_DECISION_OPTIONS = Object.freeze([
+    TEST_CONTRACT_REPLACEMENT_OPTION,
+    TEST_CONTRACT_KEEP_OPTION,
 ]);
 const DELIVERY_PLANNING = Object.freeze({
     kind: "implementation-delivery-planning",
@@ -133,6 +157,13 @@ export const WAKEFLOW_TEST_TARGET_PHASE_RULES = Object.freeze({
         stage: "test-review-blocked",
     }),
     "test-escalated": Object.freeze({ prepare: "no", rearm: false, stage: "test-review-escalated" }),
+    // 合同里的步骤本身错了、升级给使用者（1.4.11 B4）：等回答时由 awaiting-decision 前沿覆盖，"照旧"之后回到评审。
+    "test-harness-defect": Object.freeze({
+        prepare: "no",
+        rearm: false,
+        stage: "test-review-escalated",
+    }),
+    "test-contract-replaced": Object.freeze({ prepare: "no", rearm: false, stage: null }),
 });
 /** 该工作类型下某个阶段字符串的许可；不是该工作类型的阶段（含原型键）为 null。 */
 export function wakeflowTargetPhaseAdmission(workType, phase) {

@@ -2,6 +2,7 @@ import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canoni
 import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
+import { isTestContractDecisionOption } from "../../governance/demand/model/demand-aggregate-state-lifecycle.js";
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../../governance/tasking/task-package-projection-paths.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
@@ -239,6 +240,10 @@ export function deriveContinueBlockers(input) {
     blockers.push(...(input.textBlockers ?? []));
     return Object.freeze(blockers);
 }
+/**
+ * 记录回答的阻塞项。合同替换的一问只认 Wakeflow 给的两个记号：没选（`decision-option-missing`）或选了别的
+ * （`decision-option-unknown`）都不记，等待照旧——null 不当作"照旧"，只有记号授权。
+ */
 export function deriveDecisionBlockers(input) {
     const blockers = [];
     if (!input.rootPresent)
@@ -247,6 +252,10 @@ export function deriveDecisionBlockers(input) {
         blockers.push(`lifecycle:${input.lifecycle}`);
     if (input.rootPresent && !input.awaitingDecision)
         blockers.push("no-escalation-pending");
+    const choice = input.testContractChoice;
+    if (choice !== undefined && !isTestContractDecisionOption(choice.chosenOption)) {
+        blockers.push(choice.chosenOption === null ? "decision-option-missing" : "decision-option-unknown");
+    }
     blockers.push(...(input.textBlockers ?? []));
     return Object.freeze(blockers);
 }

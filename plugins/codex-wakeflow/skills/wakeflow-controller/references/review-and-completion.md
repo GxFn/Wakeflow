@@ -201,6 +201,19 @@ apply the usual failure classification rules. Only prior passing steps can
 supply a passing baseline; issuing a repair authorization does not turn another
 failed step into a pass.
 
+When a step itself is wrong - its expected value, method or setup contradicts
+the criterion, so a corrected run of the same frozen step still cannot pass -
+record `escalate` with classification `harness-defect` and `stepIds` naming the
+failed steps Test classed `harness-defect` or `needs-decision`. Leave
+`userDecision.options` out: Wakeflow writes `replace-test-contract` and
+`keep-test-contract`, with Test's recommended action for each named step. A
+passed or product-defect step cannot be named, and a result that also holds a
+product defect takes the product-defect way first. Put both options to the user
+and record the answer's `chosenOption` as the exact token. On replace, plan the
+replacement with lineage `{kind: "retest", retestsTargetTaskId}`: named steps
+may change, every other step stays word for word. On keep, decide again with
+`decision-recorded`; the keep option says whether a rerun remains.
+
 Defect or mismatch? A result that misses its anchors because the code is
 wrong is a defect: rework. One that misses them because the package asked for
 the wrong thing - the target did what was written, and the written thing is

@@ -21,6 +21,8 @@ import {
 } from "../../../src/capabilities/demand/tool.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { TEST_CONTRACT_STEP_MAXIMUM } from "../../../src/contracts/vocabulary/test-step-vocabulary.js";
+import { LedgerAuthorityStore } from "../../../src/governance/ledger/ledger-authority-store.js";
 import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { IMPLEMENTATION_REVIEW_DECISION_TOOL } from "../../../src/capabilities/result-review/tool.js";
 import { PLAN_TARGET_TASK_TOOL } from "../../../src/capabilities/tasking/tool.js";
@@ -65,7 +67,14 @@ import {
   PLANNING_REQUIREMENT_ID,
   PLANNING_WINDOW_ID,
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
+import { placePendingClaimState } from "../../governance/demand/requirement-board.fixture.js";
+import {
+  FIXTURE_REQUIREMENT_MARKDOWN,
+  fixtureDocuments,
+  publishFixtureRequirement,
+} from "../../governance/ledger/requirement-package.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { DISPOSABLE_ROOT_OPTIONS } from "../../support/prepared-workspace.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { damageCommitAfterNextAppend } from "./commit-damage.fixture.js";
 
@@ -992,6 +1001,79 @@ test("等待决定时取消在追加前中断：恢复读取原日志并完成�
     if (again.kind !== "WakeflowDemandCancellationMutation")
       throw new Error("Expected repeated recovery");
     equal(again.archive.manifestDigest, recovered.archive.manifestDigest);
+  } finally {
+    await cleanupAcceptedDemandCompletionWorkspaceFixture(fixture);
+  }
+});
+
+test("1.4.11：真实环境测试的 Demand 并入 supplement 包之后验收标准超过测试合同的步骤上限，续接的预览被挡住、没有 planDigest，阻塞项点名两个数；到上限为止 ready", async () => {
+  const fixture = await createAcceptedDemandCompletionWorkspaceFixture();
+  try {
+    const root = fixture.workspacePath;
+    const demandId = fixture.demandId;
+    const completed = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+      root,
+      mode: "apply",
+      demandId,
+    });
+    equal(completed.kind, "WakeflowDemandCompletionMutation");
+    // 源需求有两条验收标准。夹具绕过发布直接写记录，所以源需求的 controller-only 与这里的 real-environment 并不
+    // 相同；续接按并入的包记下的模式判断，发布时 `supplements-testing-mode` 已保证它就是父需求的模式。
+    const ledgerRoot = await RootedDirectory.open(
+      path.join(fixture.fixtureRoot, "wakeflow-ledger"),
+      "$root",
+      DISPOSABLE_ROOT_OPTIONS,
+    );
+    try {
+      for (const [requirementId, criteria] of [
+        ["requirement_88888888-8888-4888-8888-888888888888", TEST_CONTRACT_STEP_MAXIMUM - 1],
+        ["requirement_99999999-9999-4999-8999-999999999999", TEST_CONTRACT_STEP_MAXIMUM - 2],
+      ] as const) {
+        const items = Array.from(
+          { length: criteria },
+          (_value, index) => `- AC-${index + 1} 第 ${index + 1} 条补充的标准。`,
+        ).join("\n");
+        const loaded = await publishFixtureRequirement(
+          new LedgerAuthorityStore(ledgerRoot),
+          {
+            requirementId: parseWakeflowDurableIdOfKind(requirementId, "requirement"),
+            title: `Supplement with ${criteria} criteria`,
+            demandType: "supplement",
+            supplements: PLANNING_REQUIREMENT_ID,
+            testingDecision: { mode: "real-environment", summary: "在预发环境里逐条核对。" },
+          },
+          fixtureDocuments({
+            requirement: FIXTURE_REQUIREMENT_MARKDOWN.replace(
+              /- AC-1[^\n]*\n- AC-2[^\n]*\n/u,
+              `${items}\n`,
+            ),
+          }),
+        );
+        await placePendingClaimState(fixture.workspaceRoot, loaded);
+        const preview = await CONTINUE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+          root,
+          demandId,
+          action: "continue",
+          mode: "preview",
+          continuation: {
+            kind: "requirement-supplement",
+            summary: "Add the supplemented behaviour.",
+            requirementId,
+          },
+        });
+        if (preview.kind !== "WakeflowDemandContinuationPreview")
+          throw new Error("Expected a continuation preview.");
+        const total = 2 + criteria;
+        const over = total > TEST_CONTRACT_STEP_MAXIMUM;
+        equal(preview.planDigest === null, over, preview.blockers.join(","));
+        deepEqual(
+          [...preview.blockers],
+          over ? [`real-environment-criteria-exceeded:${total}:${TEST_CONTRACT_STEP_MAXIMUM}`] : [],
+        );
+      }
+    } finally {
+      await ledgerRoot.close();
+    }
   } finally {
     await cleanupAcceptedDemandCompletionWorkspaceFixture(fixture);
   }

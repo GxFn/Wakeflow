@@ -23,6 +23,7 @@ import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/too
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { SUMMARY_SECTION_MAXIMUM } from "../../../src/capabilities/requirement/decide.js";
 import { REQUIREMENT_SUMMARY_ANCHORS } from "../../../src/contracts/vocabulary/requirement-sections.js";
+import { TEST_CONTRACT_STEP_MAXIMUM } from "../../../src/contracts/vocabulary/test-step-vocabulary.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -1300,6 +1301,44 @@ test("确认摘要超了上限（1.4.11 B4）：测试决策一节被截时预�
     );
     equal(Array.from(testing?.text ?? "").length, 12_000);
     equal(testing?.text.endsWith("测…"), true);
+  }
+});
+
+test("真实环境测试的验收标准超过合同的步骤上限（1.4.11）：预览带确认时间也是 blocked、没有 planDigest，阻塞项点名两个数；到上限为止 ready", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  for (const count of [TEST_CONTRACT_STEP_MAXIMUM + 1, TEST_CONTRACT_STEP_MAXIMUM]) {
+    const items = Array.from(
+      { length: count },
+      (_value, index) => `- AC-${index + 1} 第 ${index + 1} 条可以单独核对的标准。`,
+    ).join("\n");
+    writeDrafts(
+      workspace,
+      FIXTURE_REQUIREMENT_MARKDOWN.replace(/- AC-1[^\n]*\n- AC-2[^\n]*\n/u, `${items}\n`),
+    );
+    const preview = await PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        root: workspace.root,
+        mode: "preview",
+        action: "publish",
+        package: packageInput(workspace, {
+          testingDecision: { mode: "real-environment", summary: "在预发环境里逐条核对。" },
+          confirmation: { confirmedAt: CONFIRMED_AT },
+        }),
+      },
+      { clock },
+    );
+    if (preview.kind !== "WakeflowRequirementPublicationPreview")
+      throw new Error("Expected a preview.");
+    const over = count > TEST_CONTRACT_STEP_MAXIMUM;
+    equal(preview.status, over ? "blocked" : "ready", preview.blockers.join(","));
+    equal(preview.planDigest === null, over);
+    deepEqual(
+      preview.blockers.filter((blocker) => blocker.startsWith("real-environment-criteria")),
+      over ? [`real-environment-criteria-exceeded:${count}:${TEST_CONTRACT_STEP_MAXIMUM}`] : [],
+    );
   }
 });
 

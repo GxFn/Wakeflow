@@ -1,4 +1,4 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { test } from "node:test";
 
 import {
@@ -47,7 +47,14 @@ import {
   deriveRequirementNext,
   selectBoardEntries,
 } from "../../../src/capabilities/requirement/projection.js";
+import { WAKEFLOW_QUICK_DEMAND_REQUEST_SCHEMA } from "../../../src/contracts/generated/entrypoints/wakeflow-quick-demand-request.generated.js";
+import { WAKEFLOW_TARGET_TASK_PLANNING_REQUEST_SCHEMA } from "../../../src/contracts/generated/entrypoints/wakeflow-target-task-planning-request.generated.js";
+import { WAKEFLOW_TASK_PACKAGE_SCHEMA } from "../../../src/contracts/generated/governance/tasking/task-package.generated.js";
 import { REQUIRED_REQUIREMENT_SECTIONS } from "../../../src/contracts/vocabulary/requirement-sections.js";
+import {
+  realEnvironmentCriteriaBlockers,
+  TEST_CONTRACT_STEP_MAXIMUM,
+} from "../../../src/contracts/vocabulary/test-step-vocabulary.js";
 import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
@@ -364,6 +371,82 @@ test("发布阻塞：缺确认、测试决策与类型不符、supersedes 未知
   equal(
     leaking.blockers.some((blocker) => blocker.startsWith("privacy-violation:requirement.md:")),
     true,
+  );
+});
+
+/** 沿键路径取 Schema 里的一个节点。 */
+function schemaAt(schema: unknown, ...keys: readonly string[]): unknown {
+  let node = schema;
+  for (const key of keys) node = (node as Readonly<Record<string, unknown>>)[key];
+  return node;
+}
+
+/** 示例需求，验收标准一节换成 `count` 条可以单独核对的条目。 */
+function requirementWithCriteria(count: number): string {
+  const items = Array.from(
+    { length: count },
+    (_value, index) => `- AC-${index + 1} 第 ${index + 1} 条可以单独核对的标准。`,
+  ).join("\n");
+  const text = FIXTURE_REQUIREMENT_MARKDOWN.replace(/- AC-1[^\n]*\n- AC-2[^\n]*\n/u, `${items}\n`);
+  equal(text === FIXTURE_REQUIREMENT_MARKDOWN, false, "the fixture's criteria were not replaced");
+  return text;
+}
+
+test("真实环境测试的验收标准上限（1.4.11）：合同每条标准恰好一步、至多 20 步，所以超过 20 条的 real-environment 包在预览就被挡住，阻塞项点名两个数；到上限为止、controller-only 与快速 Demand 照常", () => {
+  // 上限就是规划请求与任务包 Schema 里合同步骤的 maxItems。
+  for (const schema of [
+    WAKEFLOW_TARGET_TASK_PLANNING_REQUEST_SCHEMA,
+    WAKEFLOW_TASK_PACKAGE_SCHEMA,
+  ]) {
+    const contract =
+      schema === WAKEFLOW_TASK_PACKAGE_SCHEMA ? "testContract" : "testContractRequest";
+    equal(
+      schemaAt(schema, "$defs", contract, "properties", "steps", "maxItems"),
+      TEST_CONTRACT_STEP_MAXIMUM,
+    );
+  }
+  deepEqual(realEnvironmentCriteriaBlockers(TEST_CONTRACT_STEP_MAXIMUM), []);
+  deepEqual(realEnvironmentCriteriaBlockers(TEST_CONTRACT_STEP_MAXIMUM + 1), [
+    `real-environment-criteria-exceeded:${TEST_CONTRACT_STEP_MAXIMUM + 1}:${TEST_CONTRACT_STEP_MAXIMUM}`,
+  ]);
+
+  const assess = (
+    count: number,
+    testingDecisionMode: "controller-only" | "real-environment",
+    demandType: "requirement" | "bug" = "requirement",
+  ) => {
+    const analysis = analyzePackageDocuments(demandType, "示例需求", [
+      document("requirement", "requirement.md", requirementWithCriteria(count)),
+      LANDING,
+    ]);
+    equal(analysis.acceptanceCriteriaCount, count);
+    return derivePublishAssessment({
+      analysis,
+      demandType,
+      testingDecisionMode,
+      confirmedAt: "2026-09-04T10:00:00.000Z",
+      supersedes: null,
+      supplements: null,
+      headerTexts: [],
+    }).blockers.filter((blocker) => blocker.startsWith("real-environment-criteria-exceeded"));
+  };
+  deepEqual(assess(TEST_CONTRACT_STEP_MAXIMUM, "real-environment"), []);
+  deepEqual(assess(TEST_CONTRACT_STEP_MAXIMUM + 1, "real-environment"), [
+    "real-environment-criteria-exceeded:21:20",
+  ]);
+  deepEqual(assess(TEST_CONTRACT_STEP_MAXIMUM + 1, "real-environment", "bug"), [
+    "real-environment-criteria-exceeded:21:20",
+  ]);
+  // controller-only 没有测试合同，条目数不受这个上限约束。
+  deepEqual(assess(TEST_CONTRACT_STEP_MAXIMUM + 5, "controller-only"), []);
+  // 快速 Demand 一律 controller-only，并且至多五条完成条件：这条规则碰不到它。
+  ok(
+    (schemaAt(
+      WAKEFLOW_QUICK_DEMAND_REQUEST_SCHEMA,
+      "properties",
+      "doneWhen",
+      "maxItems",
+    ) as number) <= TEST_CONTRACT_STEP_MAXIMUM,
   );
 });
 

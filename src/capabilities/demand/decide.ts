@@ -1,4 +1,5 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
+import { realEnvironmentCriteriaBlockers } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
@@ -292,6 +293,11 @@ export interface SupplementAttachInput {
   }> | null;
   /** 本 Demand 的源需求（归档清单里的那个）。 */
   readonly sourceRequirementId: string | null;
+  /**
+   * 测试模式是 real-environment 时，并入之后 Demand 的验收标准总数（源需求、此前并入的与这一个之和，1.4.11）；
+   * 别的模式、或有一份需求正文读不回时省略（读不回的另有阻塞或在之后的步骤拒绝）。
+   */
+  readonly realEnvironmentCriteria?: number;
 }
 
 /**
@@ -318,6 +324,10 @@ export function deriveSupplementAttachBlockers(
     blockers.push(`supplement-package-type:${input.record.demandType}`);
   } else if (input.record.supplements !== input.sourceRequirementId) {
     blockers.push(`supplement-package-parent:${input.record.supplements ?? "none"}`);
+  }
+  // 测试合同每条标准恰好一步、至多 20 步，并入的标准也算：超了的并入之后永远规划不出测试合同（与发布预览同一个阻塞项）。
+  if (input.realEnvironmentCriteria !== undefined) {
+    blockers.push(...realEnvironmentCriteriaBlockers(input.realEnvironmentCriteria));
   }
   return blockers;
 }

@@ -17,6 +17,7 @@ import {
 import { deriveLifecycleIds } from "../../../src/governance/demand/demand-interruption.js";
 import { demandWindowIds } from "../../../src/governance/demand/demand-verify-gates.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { TEST_CONTRACT_STEP_MAXIMUM } from "../../../src/contracts/vocabulary/test-step-vocabulary.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
@@ -376,6 +377,24 @@ test("supplement 包并入 Demand（Q7 裁决）：requirement-supplement 续接
   deepEqual(
     deriveSupplementAttachBlockers({ ...attach, record: { ...record, supplements: null } }),
     ["supplement-package-parent:none"],
+  );
+  // 1.4.11：真实环境测试的 Demand，并入之后验收标准超过测试合同的步骤上限就不能并入（与发布预览同一个阻塞项）；
+  // 到上限为止照常；别的模式不给总数。
+  deepEqual(
+    deriveSupplementAttachBlockers({
+      ...attach,
+      realEnvironmentCriteria: TEST_CONTRACT_STEP_MAXIMUM,
+    }),
+    [],
+  );
+  deepEqual(
+    deriveSupplementAttachBlockers({
+      ...attach,
+      realEnvironmentCriteria: TEST_CONTRACT_STEP_MAXIMUM + 1,
+    }),
+    [
+      `real-environment-criteria-exceeded:${TEST_CONTRACT_STEP_MAXIMUM + 1}:${TEST_CONTRACT_STEP_MAXIMUM}`,
+    ],
   );
 
   // 续接：此前并入的包必须仍由本 Demand 归档；续接的阻塞项里排在包级检查之后。

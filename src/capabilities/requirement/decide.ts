@@ -7,6 +7,7 @@ import {
   type RequirementDocumentRole,
   resolveRequirementSectionAnchor,
 } from "../../contracts/vocabulary/requirement-sections.js";
+import { realEnvironmentCriteriaBlockers } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
@@ -68,6 +69,8 @@ export interface PackageAnalysis {
   readonly privacyHit: boolean;
   /** requirement.md 用户确认节正文的摘要；缺节或空节为 `null`。 */
   readonly confirmationSectionDigest: Sha256Digest | null;
+  /** requirement 文档验收标准一节解析出的条目数（与规划、覆盖读的是同一个解析）。 */
+  readonly acceptanceCriteriaCount: number;
   /** 阻塞项：重复章节与隐私命中。 */
   readonly blockers: readonly string[];
 }
@@ -273,6 +276,7 @@ export function analyzePackageDocuments(
   const blockers: string[] = [...privacyBlockers("title", title)];
   let privacyHit = blockers.length > 0;
   let confirmationSectionDigest: Sha256Digest | null = null;
+  let acceptanceCriteriaCount = 0;
   for (const document of documents) {
     const parsed = sectionsOf(document);
     sections.push(...parsed.recorded);
@@ -283,12 +287,12 @@ export function analyzePackageDocuments(
     summary.push(...summaryOf(document, parsed));
     confirmationSectionDigest ??= confirmationDigestOf(document, parsed);
     // 只收紧新发布准入，不修改 v1 ledger 的历史章节读取合同。
-    if (
-      document.role === "requirement" &&
-      demandType !== "research" &&
-      parseAcceptanceCriteria(document.text).length === 0
-    ) {
-      blockers.push(`acceptance-criteria-empty:${document.path}`);
+    if (document.role === "requirement") {
+      const criteria = parseAcceptanceCriteria(document.text).length;
+      acceptanceCriteriaCount += criteria;
+      if (demandType !== "research" && criteria === 0) {
+        blockers.push(`acceptance-criteria-empty:${document.path}`);
+      }
     }
   }
   return Object.freeze({
@@ -297,6 +301,7 @@ export function analyzePackageDocuments(
     summary: Object.freeze(summary),
     privacyHit,
     confirmationSectionDigest,
+    acceptanceCriteriaCount,
     blockers: Object.freeze(blockers),
   });
 }
@@ -379,6 +384,10 @@ export function derivePublishAssessment(input: Readonly<PublishBlockerInput>): R
   }
   if (input.supersedes === "unknown") blockers.push("supersedes-unknown");
   blockers.push(...deriveSupplementBlockers(input));
+  // 真实环境测试的合同每条标准恰好一步、至多 20 步（1.4.11）：超了的包到测试规划才走不下去，在预览就挡住。
+  if (input.testingDecisionMode === "real-environment") {
+    blockers.push(...realEnvironmentCriteriaBlockers(input.analysis.acceptanceCriteriaCount));
+  }
   blockers.push(...(input.summaryBlockers ?? []));
   return Object.freeze({
     privacyHit: input.analysis.privacyHit || headerPrivacy.length > 0,

@@ -33,3 +33,18 @@
 | [L12-status-next-verify.md](./L12-status-next-verify.md) | L12 - How the workspace reports on itself (status, `next`, verify, inspect_board, /status, /next) | 225 |
 | [L13-codex-host.md](./L13-codex-host.md) | L13 - The Codex host, end to end | 234 |
 | [L14-boundaries-and-security.md](./L14-boundaries-and-security.md) | L14 — Boundaries between roles, and what a window could do that it should not | 176 |
+
+## 对按线路评审的核实（2026-12-03）
+
+七个 agent 各取两条线路，逐条顺着代码试图推翻其中的缺陷、死路与矛盾，给出确认、部分成立、推翻或说不清，并标上后果、正常使用能否撞到、是否在本版改过的代码里与修法大小。约 150 条里推翻 2 条（都已被批 B6 修掉），约 25 条部分成立。`verify-brief.md` 是七个核实共用的说明。
+
+| 文件 | 标题 | 行数 |
+| --- | --- | --- |
+| [verify-brief.md](./verify-brief.md) | Verifying the findings of the line reviews — shared brief | 51 |
+| [V1-L01-L11.md](./V1-L01-L11.md) | V1 - verification of L01 (init and maintenance) and L11 (pods and worktrees) | 168 |
+| [V2-L02-L03.md](./V2-L02-L03.md) | V2 - Verification of L02 (plugin update) and L03 (tmux window lifecycle) | 209 |
+| [V3-L04-L13.md](./V3-L04-L13.md) | V3 - Verification of L04 (desktop window life) and L13 (Codex host) | 220 |
+| [V4-L05-L06.md](./V4-L05-L06.md) | V4 - Verification of L05 (requirement authoring) and L06 (claim and planning) | 176 |
+| [V5-L07-L08.md](./V5-L07-L08.md) | V5 - verification of L07 (delivery and landing) and L08 (result and review) | 196 |
+| [V6-L09-L10.md](./V6-L09-L10.md) | V6 - Verification of L09 (test half) and L10 (completion, archive, continuation) | 160 |
+| [V7-L12-L14.md](./V7-L12-L14.md) | V7 - verification of L12 (status, next, verify) and L14 (boundaries and security) | 212 |

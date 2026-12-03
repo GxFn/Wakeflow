@@ -7,8 +7,13 @@ import { PassiveOwnDataError } from "../../foundation/data/passive-own-data.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
-import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import {
+  createFileAtomically,
+  replaceFileAtomically,
+} from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
+import { unlinkRegularFileExactly } from "../../foundation/filesystem/exact-regular-file-unlink.js";
+import type { FileNodeSnapshot } from "../../foundation/filesystem/file-node-snapshot.js";
 import type { PortableResourcePath } from "../../foundation/filesystem/portable-resource-path.js";
 import {
   isPrivateDirectory,
@@ -19,7 +24,10 @@ import {
   readStableResourceDirectory,
   StableDirectoryReadError,
 } from "../../foundation/filesystem/stable-directory-read.js";
-import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
+import {
+  StableFileReadError,
+  type StableFileSource,
+} from "../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import type { UuidV4Factory } from "../../foundation/identity/uuid-v4.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
@@ -58,7 +66,9 @@ import { wakeflowWindowHostBindingRef } from "../wakeflow-window-runtime-paths.j
 /**
  * Wakeflow Workspace / Window Runtime：私有 Binding authority store。
  *
- * Store 只拥有专用锁、atomic stage 恢复、完整 inventory 读取与 0600 no-replace create。
+ * Store 拥有专用锁、atomic stage 恢复、完整 inventory 读取，以及 Binding 文件仅有的三种写法：0600
+ * no-replace create、按精确源的替换与按精确节点的退役（1.4.11 起后两种也在这里，open-items L31 的写入一半；
+ * 此前端点直接写替换与退役，传输退役另删一次）。三种写法都只在锁内拿到的上下文里调用。
  * 它不解释launch intent、不决定相同注册身份的幂等语义，也不更新projection。
  */
 
@@ -88,6 +98,23 @@ export interface WakeflowWindowHostBindingCreateAuthority
   readonly observedAt: UtcInstant;
   /** 握手时的启动事实；不给就不记（见 Binding 记录的 `launch`）。 */
   readonly launch?: Readonly<WakeflowWindowHostBindingLaunch>;
+}
+
+/**
+ * 替换一份 Binding 时调用方交来的事实：它在锁内读到的现行文件（替换按这份源核对），与完整的替换值。
+ * 替换值整份渲染进文件，Store 不按今天的成员挑拣——`launch` 里那张开放的取值表多出的名字照样写下。
+ */
+export interface WakeflowWindowHostBindingReplaceAuthority
+  extends WakeflowWindowHostBindingStoreAuthority {
+  readonly source: Readonly<StableFileSource>;
+  readonly binding: Readonly<WakeflowWindowHostBinding>;
+}
+
+/** 退役一份 Binding 时调用方交来的事实：窗口与它在锁内观察到的文件节点（删除按这个节点核对）。 */
+export interface WakeflowWindowHostBindingRetireAuthority
+  extends WakeflowWindowHostBindingStoreAuthority {
+  readonly windowId: WakeflowDurableId<"window">;
+  readonly node: Readonly<FileNodeSnapshot>;
 }
 
 export interface InspectWakeflowWindowHostBindingInventoryOptions {
@@ -396,4 +423,97 @@ export async function createWakeflowWindowHostBindingInStore(
     throw error;
   }
   return binding;
+}
+
+/*
+ * 替换与退役不把写原语的失败包进本模块的错误：两个调用方早已各自给它起了名字（端点的 `binding-replace`、
+ * `binding-retire`，传输退役的 `effect`），公开拒绝的 `causeReason` 读的正是原语自己的原因，包一层就换掉了它。
+ * 所以 `DurableAtomicFileWriteError` 与 `ExactRegularFileUnlinkError` 原样上抛，由调用方翻译。替换值本身的准入
+ * 失败是本模块的错误（与创建相同的 `write`、`binding-id`）。
+ */
+
+/**
+ * 替换值写下之前按读者的规矩准入一遍：渲染出的字节要能被登记表的读取原样读回（Schema、当前宿主、规范字节），
+ * 属于这个 Program 与宿主、落在登记表的成员里，标识与句柄不与别的窗口的绑定相同。登记表整库读取，一份读不了
+ * 全库失败，所以读不了的值在写之前拒绝，而不是写下之后才发现。返回要写的文本。
+ */
+function admitReplacement(
+  authority: Readonly<WakeflowWindowHostBindingReplaceAuthority>,
+  context: Readonly<WakeflowWindowHostBindingStoreContext>,
+): string {
+  const { binding } = authority;
+  let text: string;
+  try {
+    text = renderWakeflowWindowHostBinding(binding);
+    parseWakeflowWindowHostBindingDocument(text, authority.identityProfile);
+  } catch (error: unknown) {
+    if (error instanceof ModuleError) fail("write", "$binding", "unchanged", error);
+    throw error;
+  }
+  if (
+    binding.programId !== authority.programId ||
+    binding.hostId !== authority.resourceProfile.hostId ||
+    !authority.bindingRefs.includes(
+      wakeflowWindowHostBindingRef(authority.resourceProfile, binding.windowId),
+    )
+  ) {
+    fail("write", "$binding");
+  }
+  const others = context.inventory.bindings.filter((entry) => entry.windowId !== binding.windowId);
+  if (others.some((entry) => entry.bindingId === binding.bindingId)) {
+    fail("binding-id", "$bindingId");
+  }
+  if (
+    others.some(
+      (entry) =>
+        entry.handle.kind === binding.handle.kind && entry.handle.value === binding.handle.value,
+    )
+  ) {
+    fail("write", "$binding.handle");
+  }
+  return text;
+}
+
+/**
+ * 在已锁定 inventory 下按精确源替换一份 Binding authority：文件内容是给定 Binding 的完整渲染。替换值先过
+ * `admitReplacement`，不合读者规矩的以本模块的错误拒绝、文件不动。
+ */
+export async function replaceWakeflowWindowHostBindingInStore(
+  root: RootedDirectory,
+  authority: Readonly<WakeflowWindowHostBindingReplaceAuthority>,
+  context: Readonly<WakeflowWindowHostBindingStoreContext>,
+): Promise<void> {
+  const { source, binding } = authority;
+  const text = admitReplacement(authority, context);
+  await replaceFileAtomically(
+    root,
+    wakeflowWindowHostBindingRef(authority.resourceProfile, binding.windowId),
+    encodeUtf8(text, "$binding"),
+    {
+      mode: 0o600,
+      expected: {
+        resourcePath: source.resourcePath,
+        node: source.node,
+        byteCount: source.byteCount,
+        digest: source.digest,
+      },
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    },
+  );
+}
+
+/** 在已锁定 inventory 下按精确节点删除一份 Binding authority。 */
+export async function retireWakeflowWindowHostBindingInStore(
+  root: RootedDirectory,
+  authority: Readonly<WakeflowWindowHostBindingRetireAuthority>,
+  context: Readonly<WakeflowWindowHostBindingStoreContext>,
+): Promise<void> {
+  await unlinkRegularFileExactly(
+    root,
+    wakeflowWindowHostBindingRef(authority.resourceProfile, authority.windowId),
+    {
+      expectedNode: authority.node,
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    },
+  );
 }

@@ -141,11 +141,10 @@ export interface HostHookObservation {
    * 记录读成 null。内核只核对标签文法，不维护取值表：新模式词不会被降级成 null。
    */
   readonly permissionMode: string | null;
-  /**
-   * 宿主 hook 输入的 `session_title`（open-items X8）：会话有名字时 SessionStart 与 UserPromptSubmit 带它，让窗口
-   * 标题有记录可核对而不是读屏；没带与早于本字段的记录读成 null。只在私有记录里出现。
+  /*
+   * 会话标题不再记（1.4.11，open-items L35）：标题是使用者的选择，除了写入的一方没有读者。此前写下的记录带着
+   * `sessionTitle` 键（open-items X8），读者像对任何认不得的键一样略过它（见 `parseHostHookObservation`）。
    */
-  readonly sessionTitle: string | null;
   /**
    * 宿主 hook 输入的 `model`（open-items X28）：SessionStart 带的当前模型标识（例如 `claude-opus-5`）。它让"配置
    * 的模型是否就是会话实际用的模型"有记录可核对——桌面接管之后尤其如此。宿主可以不带（`/clear` 之后、从对话
@@ -195,7 +194,6 @@ export interface HostHookObservationInput {
   readonly artifactVersion?: string | null;
   readonly notificationType?: string | null;
   readonly permissionMode?: string | null;
-  readonly sessionTitle?: string | null;
   readonly model?: string | null;
   readonly startSource?: string | null;
   readonly promptPermitIds?: readonly string[] | null;
@@ -311,13 +309,15 @@ const RECORD_KEYS = Object.freeze([
   "lastAssistantMessageDigest",
   "transcriptRef",
 ]);
-/** 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8、Y22）。 */
+/**
+ * 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8、Y22）。`sessionTitle` 1.4.11 起
+ * 不再写，也不在这里：旧记录里的它与别的认不得的键一样被略过（L35）。
+ */
 const OPTIONAL_RECORD_KEYS = Object.freeze([
   "artifactManifestDigest",
   "artifactVersion",
   "notificationType",
   "permissionMode",
-  "sessionTitle",
   "model",
   "startSource",
   "promptPermitIds",
@@ -557,7 +557,6 @@ export function createHostHookObservation(
       "$observation.notificationType",
     ),
     permissionMode: optionalPermissionMode(input.permissionMode, "$observation.permissionMode"),
-    sessionTitle: optionalText(input.sessionTitle, "$observation.sessionTitle"),
     model: optionalModel(input.model, "$observation.model"),
     startSource: optionalStartSource(input.startSource, "$observation.startSource"),
     promptPermitIds: optionalPromptPermitIds(input.promptPermitIds, "$observation.promptPermitIds"),
@@ -619,7 +618,6 @@ function parseHostHookObservation(value: JsonValue): Readonly<HostHookObservatio
     artifactVersion: optionalKey(object, "artifactVersion") as string | null,
     notificationType: optionalKey(object, "notificationType") as string | null,
     permissionMode: optionalKey(object, "permissionMode") as string | null,
-    sessionTitle: optionalKey(object, "sessionTitle") as string | null,
     model: optionalKey(object, "model") as string | null,
     startSource: optionalKey(object, "startSource") as string | null,
     promptPermitIds: optionalKey(object, "promptPermitIds") as readonly string[] | null,

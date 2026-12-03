@@ -222,6 +222,7 @@ type Labels = Readonly<
     | "executionPaths"
     | "worktrees"
     | "sections"
+    | "stateRoot"
     | "moreAnchors"
     | "moreBoundaries"
     | "returnInstruction"
@@ -259,6 +260,8 @@ const LABELS: Readonly<Record<WakeflowPresentationLanguage, Labels>> = Object.fr
       "Resolve the paths below from this execution root; read its instructions and use explicit command workdir. The chat's initial cwd may differ.",
     worktrees: "pod worktrees to read (relative to this window's root)",
     sections: "sections",
+    stateRoot:
+      "Demand root: evidence refs in the task package resolve against it; nothing to read through",
     moreAnchors: "more acceptance anchors are in the task package",
     moreBoundaries: "more forbidden boundaries are in the task package",
     returnInstruction:
@@ -293,6 +296,7 @@ const LABELS: Readonly<Record<WakeflowPresentationLanguage, Labels>> = Object.fr
       "以下路径均从此执行目录解析；读取当地指令并显式设置命令工作目录。聊天的初始 cwd 可能不同。",
     worktrees: "要读取的 pod worktree（相对本窗口根）",
     sections: "章节",
+    stateRoot: "Demand 根目录：任务包里的证据引用相对它解析，不必通读",
     moreAnchors: "条验收锚点在任务包里",
     moreBoundaries: "条禁止边界在任务包里",
     returnInstruction: "用下面的 MCP 工具导入结果，不写本地结果文件；投递成功不等于验收。",
@@ -327,6 +331,8 @@ function anchorLines(taskPackage: Readonly<TaskPackage>, labels: Labels): readon
 interface ReadingEntry {
   readonly target: string;
   readonly sections: readonly string[];
+  /** 条目下面一行的说明；只有 Demand 根这一条带（open-items I23 ③）。 */
+  readonly note?: string;
 }
 
 /** requirement.md 先于 landing.md，附件随后按 memberRef 排序。 */
@@ -372,10 +378,12 @@ function readingLines(input: RenderDeliveryPromptInput, labels: Labels): readonl
   if (order.repositoryInstructionFile !== null) {
     entries.push({ target: order.repositoryInstructionFile, sections: [] });
   }
-  entries.push({ target: `${root}/${order.stateRootRef}`, sections: [] });
+  // 最后一条是 Demand 根本身：不是要读的文档，证据引用相对它解析，说明写在下一行，路径行仍只有路径。
+  entries.push({ target: `${root}/${order.stateRootRef}`, sections: [], note: labels.stateRoot });
   return entries.flatMap((entry, index) => [
     `${index + 1}. ${entry.target}`,
     ...(entry.sections.length === 0 ? [] : [`   ${labels.sections}: ${entry.sections.join(", ")}`]),
+    ...(entry.note === undefined ? [] : [`   ${entry.note}`]),
   ]);
 }
 

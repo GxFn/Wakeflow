@@ -48,6 +48,12 @@ import {
 
 useDisposableDurability();
 
+/**
+ * 1 级（组件）：内核的 hook 观察记录在一次性根上的读写——确定性标识、私有文件、有界读取、按龄修剪、暂存与
+ * 读不出的条目怎么计，以及后加的各个可选键的往返与旧记录的读法（会话标题 1.4.11 起不再记，带着它的旧记录
+ * 在 `hook-observations-forward.test.ts`）。
+ */
+
 test("hook 观察记录：确定性标识、私有文件、按事件与会话有界读取", async (t) => {
   const { root, path: workspace } = await fixture(t);
   const start = await writeHostHookObservation(root, {
@@ -636,7 +642,7 @@ test("Notification 类型是后加的可选键：合文法的标签原样往返�
   );
 });
 
-test("权限模式与会话标题是后加的可选键：原样往返、不参与标识，旧记录没有它们读成 null，不合文法的模式标签以 invalid-request 拒绝（open-items X8）", async (t) => {
+test("权限模式是后加的可选键：原样往返、不参与标识，旧记录没有它读成 null，不合文法的模式标签以 invalid-request 拒绝（open-items X8）", async (t) => {
   const { root, path: workspace } = await fixture(t);
   const at = "2026-09-18T14:00:00.000Z" as UtcInstant;
   const plain = createHostHookObservation(
@@ -647,15 +653,12 @@ test("权限模式与会话标题是后加的可选键：原样往返、不参�
     observation(workspace, at, {
       event: "user-prompt-submit",
       permissionMode: "acceptEdits",
-      sessionTitle: "Alembic · 实现",
     }),
   );
   equal(prompt.record.permissionMode, "acceptEdits");
-  equal(prompt.record.sessionTitle, "Alembic · 实现");
-  equal(prompt.record.recordId, plain.recordId, "模式与标题不参与记录标识");
+  equal(prompt.record.recordId, plain.recordId, "模式不参与记录标识");
   equal(plain.permissionMode, null);
-  equal(plain.sessionTitle, null);
-  // 旧记录：没有这两个键——去掉内核写出的规范文件里的键再放回去，读成 null，标识不变，重试仍是 current。
+  // 旧记录：没有这个键——去掉内核写出的规范文件里的键再放回去，读成 null，标识不变，重试仍是 current。
   const start = await writeHostHookObservation(
     root,
     observation(workspace, at, { event: "session-start" }),
@@ -664,9 +667,7 @@ test("权限模式与会话标题是后加的可选键：原样往返、不参�
   const rendered = readFileSync(file, "utf8");
   const parsed = JSON.parse(rendered) as Record<string, unknown>;
   equal(parsed.permissionMode, null);
-  equal(parsed.sessionTitle, null);
   delete parsed.permissionMode;
-  delete parsed.sessionTitle;
   const sorted = Object.fromEntries(
     Object.entries(parsed).sort(([left], [right]) => (left < right ? -1 : 1)),
   );
@@ -679,15 +680,10 @@ test("权限模式与会话标题是后加的可选键：原样往返、不参�
   const inventory = await readHostHookObservations(root, "claude-code");
   equal(inventory.skipped, 0);
   deepEqual(
-    Object.fromEntries(
-      inventory.records.map((record) => [
-        record.recordId,
-        [record.permissionMode, record.sessionTitle],
-      ]),
-    ),
+    Object.fromEntries(inventory.records.map((record) => [record.recordId, record.permissionMode])),
     {
-      [prompt.record.recordId]: ["acceptEdits", "Alembic · 实现"],
-      [start.record.recordId]: [null, null],
+      [prompt.record.recordId]: "acceptEdits",
+      [start.record.recordId]: null,
     },
   );
   equal(
@@ -702,10 +698,11 @@ test("权限模式与会话标题是后加的可选键：原样往返、不参�
     ),
     (error: unknown) => isWakeflowError(error) && error.reason === "hook-permission-mode",
   );
+  // 文本字段的文法（控制字符）此前由会话标题钉着；标题不再记之后由 transcript 路径钉着（L35）。
   await rejects(
     writeHostHookObservation(
       root,
-      observation(workspace, at, { event: "stop", sessionTitle: "line\nbreak" }),
+      observation(workspace, at, { event: "stop", transcriptRef: "line\nbreak" }),
     ),
     (error: unknown) => isWakeflowError(error) && error.reason === "hook-text",
   );

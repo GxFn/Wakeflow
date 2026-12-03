@@ -21,6 +21,7 @@ import {
 import { WAKEFLOW_DEMAND_COMPLETION_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-demand-completion-result.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-implementation-review-decision-request.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-implementation-review-decision-result.generated.js";
+import { WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-record-evidence-result.generated.js";
 import { WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-test-review-decision-request.generated.js";
 import { resolveRequirementSectionAnchor } from "../../src/contracts/vocabulary/requirement-sections.js";
 import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
@@ -613,10 +614,30 @@ test("I8：技能写明的证据引用形式正是导入路径解析的定位符
     }
   }
 
-  // record_evidence 的结果只给 evidenceId 与记录级摘要，不给可直接引用的定位符。
-  for (const relative of [TARGET, TEST, TEST_EXECUTION, EVIDENCE, CONTROLLER]) {
-    equal(/returns the locator/u.test(claude(relative)), false, `${relative} overclaims`);
+  // 1.4.11 起 record_evidence 的结果给出报告引用的那几对（open-items I23 ②）：Test 与目标技能、Test 的执行参考都叫
+  // 窗口照抄结果里的这一项，不再自己算；实现目标自己不记录，Controller 的证据参考叫它把这几对交过去，并说清列表
+  // 被截断时怎么办。文字写的成员名必须是结果 Schema 里真有的那个成员。
+  for (const relative of [TARGET, TEST, TEST_EXECUTION, EVIDENCE]) {
+    ok(claude(relative).includes("`publication.evidenceRefs`"), `${relative} names the pairs`);
   }
+  ok(claude(TEST).includes("Cite the pair the result returned in `publication.evidenceRefs`"));
+  ok(claude(TARGET).includes("Cite the pairs you were handed, or for a record you made the pairs"));
+  ok(
+    claude(EVIDENCE).includes(
+      "when `evidenceRefsTruncated` is true, a file past the first 32 is cited the same way",
+    ),
+  );
+  const publication = schemaNode(
+    WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA,
+    "$defs",
+    "publication",
+    "properties",
+  ) as Readonly<Record<string, unknown>>;
+  for (const member of ["evidenceRefs", "evidenceRefsTruncated"]) {
+    ok(member in publication, `the record-evidence result has no publication.${member}`);
+  }
+  // 参考里写的"前 32 个"就是结果 Schema 的上限。
+  equal((publication.evidenceRefs as { readonly maxItems?: number }).maxItems, 32);
 });
 
 test("G12：证据种类与来源的配对与 kind-source-mismatch 写在 Controller 的证据参考里", () => {

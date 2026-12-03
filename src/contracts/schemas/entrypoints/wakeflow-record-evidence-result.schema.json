@@ -473,15 +473,32 @@
         }
       }
     },
+    "evidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "digest"],
+      "description": "One pair exactly as a report's evidence reference holds it: the stored file's path relative to the Demand root and the sha256 digest of its bytes.",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/portableResourcePath"
+        },
+        "digest": {
+          "$ref": "#/$defs/sha256Digest"
+        }
+      }
+    },
     "publication": {
       "type": "object",
-      "description": "Receipt of the recorded evidence; a report cites it as artifacts/managed-evidence/<evidenceId>/payload/content (or manifest.json) with that member's sha256 digest.",
+      "description": "Receipt of the recorded evidence. evidenceRefs are the pairs a report cites, one per stored file in payload order (artifacts/managed-evidence/<evidenceId>/payload/<file> with that file's digest), at most 32; evidenceRefCount counts every stored file and evidenceRefsTruncated says the list was cut. manifestDigest and payloadArtifactDigest identify the record and are not cited.",
       "additionalProperties": false,
       "required": [
         "evidenceId",
         "kind",
         "manifestDigest",
         "payloadArtifactDigest",
+        "evidenceRefCount",
+        "evidenceRefsTruncated",
+        "evidenceRefs",
         "event",
         "stateDigest"
       ],
@@ -497,6 +514,22 @@
         },
         "payloadArtifactDigest": {
           "$ref": "#/$defs/sha256Digest"
+        },
+        "evidenceRefCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "evidenceRefsTruncated": {
+          "type": "boolean"
+        },
+        "evidenceRefs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/evidenceRef"
+          }
         },
         "event": {
           "type": "object",

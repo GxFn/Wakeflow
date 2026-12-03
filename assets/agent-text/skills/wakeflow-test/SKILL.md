@@ -91,10 +91,9 @@ of test work, and it overrides one target rule: you do record managed evidence
    the difference in observable terms rather than a judgment word.
 3. Record each step's captured output as evidence of this Demand:
    `wakeflow_record_evidence` with kind `test-output` and the file you saved
-   under the Test surface as its source. Cite it with the `evidenceId` the
-   apply returned and the SHA-256 of the file you saved - the record holds
-   exactly those bytes; its `payloadArtifactDigest` and `manifestDigest` are
-   not what you cite:
+   under the Test surface as its source. Cite the pair the result returned
+   in `publication.evidenceRefs`; its `payloadArtifactDigest` and
+   `manifestDigest` are not what you cite:
 
    ```json
    { "ref": "artifacts/managed-evidence/evidence_<uuid>/payload/content",

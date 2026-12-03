@@ -136,8 +136,6 @@ interface HookPayload {
   readonly notificationType: string | null;
   /** 通用输入字段 `permission_mode`（open-items X8）；不是每个事件都带。 */
   readonly permissionMode: string | null;
-  /** `session_title`：会话有名字时 SessionStart 与 UserPromptSubmit 带它（X8）。 */
-  readonly sessionTitle: string | null;
   /** `model`：SessionStart 带的当前模型标识，可缺省（X28）。 */
   readonly model: string | null;
   /** `source`：SessionStart 的来源（startup、resume、clear、compact、fork），可缺省（B14）。 */
@@ -198,6 +196,7 @@ function parsePayload(stdin: unknown): Parsed<HookPayload> {
   ) {
     return failure("stdin-invalid");
   }
+  // 宿主带的 `session_title` 不读（1.4.11，open-items L35）：标题是使用者的选择，记下它没有读者。
   return success(
     Object.freeze({
       sessionId,
@@ -209,7 +208,6 @@ function parsePayload(stdin: unknown): Parsed<HookPayload> {
       turnId: optionalString(object.turn_id) ?? optionalString(object.prompt_id),
       notificationType: optionalString(object.notification_type),
       permissionMode: optionalString(object.permission_mode),
-      sessionTitle: optionalString(object.session_title),
       model: optionalString(object.model),
       startSource: optionalString(object.source),
       endReason: optionalString(object.reason),
@@ -298,7 +296,6 @@ type OptionalField =
   | "transcriptRef"
   | "notificationType"
   | "permissionMode"
-  | "sessionTitle"
   | "model"
   | "startSource"
   | "endReason";
@@ -343,8 +340,6 @@ function withOptionalField(
       return { ...required, transcriptRef: value };
     case "permissionMode":
       return { ...required, permissionMode: value };
-    case "sessionTitle":
-      return { ...required, sessionTitle: value };
     case "model":
       return { ...required, model: value };
     case "startSource":
@@ -381,9 +376,8 @@ function recordInput(
       event === "notification"
         ? degradeToKernel(required, "notificationType", payload.notificationType)
         : null,
-    // 模式与标题是会话事实，按宿主交回的原样逐字段降级；不带它们的宿主（Codex）与事件自然是 null。
+    // 模式是会话事实，按宿主交回的原样降级；不带它的宿主（Codex）与事件自然是 null。
     permissionMode: degradeToKernel(required, "permissionMode", payload.permissionMode),
-    sessionTitle: degradeToKernel(required, "sessionTitle", payload.sessionTitle),
     // 模型只在会话启动时有意义：别的事件即使带了同名字段也不记（X28）。
     model: event === "session-start" ? degradeToKernel(required, "model", payload.model) : null,
     // 启动来源只属于 SessionStart：它决定这条记录算不算一次运行时的重新装载（B14）。

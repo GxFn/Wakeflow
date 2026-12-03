@@ -61,6 +61,7 @@ import { runGit } from "../support/git-fixture.js";
 useDisposableDurability();
 
 /**
+ * 3 级（entrypoints 目录的缺省：进程内调用观察器，并 spawn 编译后的入口）。
  * hook 观察脚本（gate-log §13.97 D1–D4、D9）：进程内经 `runWakeflowHookObserver` 覆盖定位、映射、
  * 扇出与失败策略；spawn 编译后的入口经 D1 形状的 launcher 覆盖进程合同（退出 0、stdout 空、stderr
  * 至多一行固定代码且不含私有值）。夹具由手工搭起：`wakeflow.config.json` 用配置渲染器写出，
@@ -779,7 +780,7 @@ test("Notification 只记类型：notification_type 合文法时落地为 notifi
   equal(rendered.includes("Waiting for your input"), false);
 });
 
-test("权限模式与会话标题（open-items X8）：permission_mode 与 session_title 原样落进记录，不合内核文法的值只把该字段降级为 null，没带它们的事件与宿主读成 null", async (t) => {
+test("权限模式（open-items X8）原样落进记录，不合内核文法的值只把该字段降级为 null，没带它的事件与宿主读成 null；宿主带的 session_title 不再记（L35）：记录文件里没有这个键，也没有标题的文字", async (t) => {
   const fixture = createFixture(t);
   const sessionId = SESSION_IDS["claude-code"];
   const start = await observe(
@@ -817,16 +818,27 @@ test("权限模式与会话标题（open-items X8）：permission_mode 与 sessi
   const facts = Object.fromEntries(
     inventory.records.map((record) => [
       `${record.event}:${record.turnId ?? ""}`,
-      [record.permissionMode, record.sessionTitle],
+      record.permissionMode,
     ]),
   );
   deepEqual(facts, {
-    "session-start:": [null, "Alembic"],
-    "user-prompt-submit:turn-a": ["default", "Alembic"],
-    "user-prompt-submit:turn-b": [null, null],
-    "user-prompt-submit:turn-c": [null, null],
-    "stop:turn-a": [null, null],
+    "session-start:": null,
+    "user-prompt-submit:turn-a": "default",
+    "user-prompt-submit:turn-b": null,
+    "user-prompt-submit:turn-c": null,
+    "stop:turn-a": null,
   });
+  // 标题是使用者的选择、没有读者（L35）：五条记录的文件里既没有这个键，也没有宿主交来的标题文字。
+  const directory = observationsDirectory(fixture.workspace, "claude-code");
+  const files = readdirSync(directory, { recursive: true, encoding: "utf8" })
+    .map((entry) => path.join(directory, entry))
+    .filter((file) => file.endsWith(".json") && statSync(file).isFile());
+  equal(files.length, 5);
+  for (const file of files) {
+    const document = readFileSync(file, "utf8");
+    equal(document.includes("sessionTitle"), false, file);
+    equal(document.includes("Alembic"), false, file);
+  }
 
   const codex = await observe(
     "codex",
@@ -835,7 +847,6 @@ test("权限模式与会话标题（open-items X8）：permission_mode 与 sessi
   equal(codex.code, null);
   for (const record of (await readBack(fixture.workspace, "codex")).records) {
     equal(record.permissionMode, null);
-    equal(record.sessionTitle, null);
   }
 });
 

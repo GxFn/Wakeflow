@@ -1,5 +1,6 @@
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -41,7 +42,8 @@ useDisposableDurability();
 
 /**
  * 2 级（能力）：evidence 切片效果（§13.89 D1 到 D3）：preview 零写、apply 重算并按内容摘要执行、同内容
- * `already-recorded`、源漂移 `plan-drift`、内容阻塞、四种来源各成一份记录、recover 的 healthy、recovered 与 retired 结局，
+ * `already-recorded`、结果给出报告引用的那几对（open-items I23 ②，含目录来源的上限与重放）、源漂移 `plan-drift`、
+ * 内容阻塞、四种来源各成一份记录、recover 的 healthy、recovered 与 retired 结局，
  * 以及能归档的深度与累计容量阻塞（open-items W10）、notification 观察记录可记录（open-items W32），证据锁拿不到时
  * 只有等到超时是冲突（L24）。
  */
@@ -177,6 +179,132 @@ test("preview 零写返回计划投影与摘要；apply 重算计划落账；同
     equal(healthy.mode, "recover");
     equal(healthy.disposition, "healthy");
     equal(healthy.publication, null);
+  } finally {
+    await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(fixture);
+  }
+});
+
+/** 报告引用的摘要：文件字节的 SHA-256，`sha256:` 加小写十六进制。 */
+function fileDigest(file: string): string {
+  return `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`;
+}
+
+/** 结果经 Schema 准入后是无原型的对象：只取这一对的两个值来比。 */
+function pairs(
+  refs: readonly Readonly<{ ref: string; digest: string }>[],
+): readonly Readonly<{ ref: string; digest: string }>[] {
+  return refs.map(({ ref, digest }) => ({ ref, digest }));
+}
+
+test("结果给出报告要引用的那几对（open-items I23 ②）：文件来源一对，即 payload/content 与所存文件字节的摘要；目录来源每个文件一对、按 payload 次序，超过 32 个只列前 32 对并写明截断与总数；重放已记录的给出同样的几对", async () => {
+  const fixture = await createManagedEvidenceCapturePlanningWorkspaceFixture();
+  try {
+    const direct = async (selection: unknown) => {
+      const result = await RECORD_EVIDENCE_TOOL.run(
+        CODEX_TEST_HOST_RUNTIME,
+        request(fixture, { mode: "apply", selection }),
+        CLOCK,
+      );
+      if (result.kind !== "WakeflowRecordEvidenceMutation") throw new Error("Expected a mutation.");
+      return result;
+    };
+    const payload = (evidenceId: string) => `artifacts/managed-evidence/${evidenceId}/payload`;
+
+    const file = await direct(fileSelection("artifacts/test-run/logs/report.txt"));
+    const fileRecord = file.publication;
+    if (fileRecord === null) throw new Error("Expected a publication.");
+    deepEqual(
+      [
+        fileRecord.evidenceRefCount,
+        fileRecord.evidenceRefsTruncated,
+        pairs(fileRecord.evidenceRefs),
+      ],
+      [
+        1,
+        false,
+        [
+          {
+            ref: `${payload(fileRecord.evidenceId)}/content`,
+            digest: fileDigest(
+              path.join(fixture.repositoryRoot, "artifacts/test-run/logs/report.txt"),
+            ),
+          },
+        ],
+      ],
+    );
+    // 引用的是文件，不是记录：两个记录级摘要不在引用对里。
+    equal(
+      fileRecord.evidenceRefs.some(
+        (entry) =>
+          entry.digest === fileRecord.payloadArtifactDigest ||
+          entry.digest === fileRecord.manifestDigest,
+      ),
+      false,
+    );
+
+    const tree = (treePath: string) => ({
+      kind: "test-output",
+      source: {
+        kind: "managed-path",
+        root: { kind: "repository", repositoryId: EVIDENCE_REPOSITORY_ID },
+        path: treePath,
+        resourceType: "tree",
+      },
+      contentReview: "controller-confirmed",
+    });
+    const small = await direct(tree("artifacts/test-run"));
+    const smallRecord = small.publication;
+    if (smallRecord === null) throw new Error("Expected a publication.");
+    deepEqual(
+      [
+        smallRecord.evidenceRefCount,
+        smallRecord.evidenceRefsTruncated,
+        pairs(smallRecord.evidenceRefs),
+      ],
+      [
+        2,
+        false,
+        ["logs/report.txt", "screenshots/result.bin"].map((member) => ({
+          ref: `${payload(smallRecord.evidenceId)}/${member}`,
+          digest: fileDigest(path.join(fixture.repositoryRoot, "artifacts/test-run", member)),
+        })),
+      ],
+    );
+
+    const manyRoot = path.join(fixture.repositoryRoot, "artifacts/many");
+    mkdirSync(manyRoot, { recursive: true, mode: 0o755 });
+    const names = Array.from(
+      { length: 40 },
+      (_, index) => `f-${String(index).padStart(2, "0")}.txt`,
+    );
+    for (const name of names)
+      writeFileSync(path.join(manyRoot, name), `${name}\n`, { mode: 0o644 });
+    const many = await direct(tree("artifacts/many"));
+    const manyRecord = many.publication;
+    if (manyRecord === null) throw new Error("Expected a publication.");
+    equal(manyRecord.evidenceRefCount, 40);
+    equal(manyRecord.evidenceRefsTruncated, true);
+    deepEqual(
+      pairs(manyRecord.evidenceRefs),
+      names.slice(0, 32).map((name) => ({
+        ref: `${payload(manyRecord.evidenceId)}/${name}`,
+        digest: fileDigest(path.join(manyRoot, name)),
+      })),
+    );
+
+    // 同内容再记一次是重放：给出的是记下时的同一份收据，几对一个不差。状态摘要是此刻的 Demand 状态（其间又记了
+    // 两份），不比。
+    for (const [selection, recorded] of [
+      [fileSelection("artifacts/test-run/logs/report.txt"), fileRecord],
+      [tree("artifacts/many"), manyRecord],
+    ] as const) {
+      const replayed = await direct(selection);
+      equal(replayed.disposition, "already-recorded");
+      if (replayed.publication === null) throw new Error("Expected a replayed publication.");
+      const { stateDigest: _replayedState, ...replayedReceipt } = replayed.publication;
+      const { stateDigest: _recordedState, ...recordedReceipt } = recorded;
+      deepEqual(replayedReceipt, recordedReceipt);
+    }
   } finally {
     await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(fixture);
   }
@@ -475,6 +603,11 @@ test("recover 结局：留下的可完成 journal 前向发布为 recovered 并�
     equal(recovered.disposition, "recovered");
     equal(recovered.publication?.event.eventId, identity.eventId);
     equal(recovered.publication?.event.commitId, identity.commitId);
+    // 前向完成的发布与当场记下的一样给出引用对（I23 ②）。
+    deepEqual(
+      recovered.publication?.evidenceRefs.map((entry) => entry.ref),
+      [`artifacts/managed-evidence/${recovered.publication?.evidenceId}/payload/content`],
+    );
   } finally {
     await cleanupManagedEvidenceCapturePlanningWorkspaceFixture(completable);
   }

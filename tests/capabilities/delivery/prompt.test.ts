@@ -15,14 +15,12 @@ import {
   TASKING_CREATED_AT,
   taskPackageDraft,
 } from "../../governance/tasking/task-package.fixture.js";
-import { useDisposableDurability } from "../../support/disposable-durability.js";
-
-useDisposableDurability();
 
 /**
+ * 0 级（纯逻辑：只渲染 prompt，不写盘；所在目录的缺省是 2 级）。
  * 投递 prompt 的阅读顺序（gate-log §13.134，收 §13.133 I7）：需求包按文档列出，requirement.md
  * 在 landing.md 之前，每份文档是从窗口根可解析的完整 ledger 路径，任务包指向的章节列在它所在的
- * 文档下，不再挂在 requirement.md 后面。
+ * 文档下，不再挂在 requirement.md 后面。最后一项 Demand 根下面有一行说明它是什么（open-items I23 ③）。
  */
 
 const REQUIREMENT_ROOT = "requirements/requirement_77777777-7777-4777-8777-777777777777";
@@ -254,6 +252,7 @@ test("阅读顺序按文档列出完整 ledger 路径，章节列在所在文档
     "4. ../CLAUDE.md",
     "5. CLAUDE.md",
     "6. ../.wakeflow-active/current/demand_22222222-2222-4222-8222-222222222222",
+    "   Demand root: evidence refs in the task package resolve against it; nothing to read through",
   ]);
   equal(prompt.includes("requirement.md ("), false, "sections must not hang on requirement.md");
   equal(/^\d+\. requirement\.md$/mu.test(prompt), false, "requirement.md must not be a bare path");
@@ -275,11 +274,17 @@ test("程序根窗口、没有章节的任务与中文 prompt：路径规整，�
     `3. ledger/${REQUIREMENT_ROOT}/landing.md`,
     "4. ./CLAUDE.md",
     "5. ./.wakeflow-active/current/demand_22222222-2222-4222-8222-222222222222",
+    "   Demand root: evidence refs in the task package resolve against it; nothing to read through",
   ]);
   const chinese = render(readingOrder({ workspaceRootFromWindow: "../.." }), "zh-Hans");
   const section = readingSection(chinese, "按序阅读:");
   equal(section[1], `2. ../../../wakeflow-ledger/${REQUIREMENT_ROOT}/requirement.md`);
   equal(section[3], "   章节: landing-plan, code-facts");
+  // 最后一项是 Demand 根本身（open-items I23 ③）：路径行只有路径，说明在下一行，随语言。
+  deepEqual(section.slice(-2), [
+    "6. ../../.wakeflow-active/current/demand_22222222-2222-4222-8222-222222222222",
+    "   Demand 根目录：任务包里的证据引用相对它解析，不必通读",
+  ]);
 });
 
 test("验收锚点超过上限时点明其余条数，不静默略去（§13.134 现场）", () => {

@@ -746,3 +746,51 @@ npm run --silent wf -- metrics table --ledger "<ledger-root>" --root "<workspace
 - 整张表的每个值都是对应命令的一个摘要；要细看时跑那个命令。
 
 夹具在 `archive-metrics.load.test.ts`：lab 的工作区与账本上 58 行的编号与次序、几类状态各一行，只给账本时用量与普查来的行是 `[needs --root]`；参数的拒绝在 `workspace-census.test.ts`。
+
+## 36. 现场一轮的判定
+
+```bash
+npm run --silent wf -- live mark --run "<name>" --root "<workspace>" --begin --round tmux-1.4.11 --slots P1=<repo>,P2=<repo>,P3=<repo>,W1=<pod>/<repo>
+npm run --silent wf -- live mark --run "<name>" --root "<workspace>" --row choice.manual-kept-through-clear-adopt-relaunch [--typed "<typed-text-file>"]
+npm run --silent wf -- live mark --run "<name>" --root "<workspace>" --end
+npm run --silent wf -- live check --run "<name>" --root "<workspace>" [--compare "<older-receipt.json>"] [--json]
+```
+
+1.4.11 批 T2（`tooling/live/round-*.ts`；设计说明 `docs/reviews/2026-12-02-1.4.11-working-notes/t2-design-note.md` 与维护者的决定 `t2-maintainer-decisions.md`）。现场一轮仍由人或 agent 驱动，这两条命令只让**判定**可以重复、可以跨版本比较。一轮是提交的 TS 模块（`tooling/live/rounds/`，目录在 `round-catalog.ts`）：每一行是驱动者做什么（一句）、一组对记录的断言、可选的驱动者陈述。这一版有两轮：`tmux-1.4.11`（计划第 6 节的 tmux 一轮，19 行）与 `walk-1.4.11`（真实环境走查，5 行）。
+
+**标记**（`mark`）写在工作区之外：`.build/live-check/<name>/markers.jsonl`，只追加。开始标记点名一轮与产品槽对到的仓库（`仓库` 或 `pod 名/仓库`，仓库按配置里的落点或它的最后一段认；每个产品槽都要给）；每一行开始时标一次（一行只能标一次，结束之后不再收）；结束标一次。每条标记带时刻（UTC）与这一刻的只读快照：每个槽的窗口、绑定（句柄、登记时刻、带过去的 `sessionPermissionMode`/`sessionEffort`）、工作认领在不在、配置的启动取值（运行时的 `renderClaudeCodeWindowLaunchValues`，登记进绑定的也是它），以及工作区里所有绑定的句柄。绑定只有当前一份，重开之前的句柄只在快照里。给了 `--typed`（驱动者在 Controller 里打的那句话的文件）时只记它的摘要（运行时的 `computePromptDigest`）。快照读不出时标记照样写下，结果写明原因。标记文件的格式这一批定下：`{"kind":"WakeflowLiveMarker","schemaVersion":1,"mark":"begin"|"row"|"end","at":"…Z","round":…,"slots":{…},"row":…,"typedDigest":…,"snapshot":…}`，可以手写（不带 `snapshot`）。驱动者的陈述放在同一目录的 `attest.json`：`{ "<行 id>": { "<附项>": "yes" | "no" | "unseen" } }`。
+
+**判定**（`check`）只读：工作区的根以 `durability: "none"` 打开；hook 记录、绑定清单（`inspectWakeflowWindowHostBindingInventory`，读两遍比较，不建锁、不恢复暂存）、认领（`inspectWorkClaim`）、续跑短句记录（`listHelperNudgeRecords`）、会话事实与清空链（`createWindowSessionFactsBuilder`）、配置、归档与活动根都经制品的运行时读（同第 32 节：先核对制品与清单，缺省是提交的 Claude Code 制品）；用量记录经它唯一的读者（第 31 节的 `readUsageFiles`）；强制释放认领的回执没有运行时读者，按它的写法读（`kind: WakeflowWorkClaimForcedRelease`，只取窗口与时刻）。不调用任何 MCP 工具，连 `status`、`verify` 都不调：一次调用写一行用量，`status` 还刷新页面。`round-check.test.ts` 比对 `mark` 与 `check` 前后工作区整棵树的路径、大小与修改时刻，并核对用量文件没有多一行。
+
+- **段**：从这一行的标记到下一条标记（最后一行到结束标记，没有结束标记就到此刻）。标记带了 `typedDigest` 时，起点移到 120 秒内摘要相同的那条提示记录上，回执写明是锚在记录上还是驱动者的时钟上。相继的段不重叠，嵌在别的行里面的一行（1.4.10 的 B、D 在 A 里）这一版不表达。
+- **槽的会话**：段首与段末绑定的句柄（标记的快照；最后一段的段末是此刻的绑定），加上运行时清空链上往回连到它们的会话。手写的标记没有快照时退回普查的做法：会话第一条记录的工作目录对上窗口的根；Controller 的根上段里有两个会话时为"会话归属不明"，不猜。
+- **Demand**：一行点名段里第 n 个开始的（`segment`），或开始标记之后第 n 个开始的（`run`，走查的几行都读同一个）；开始的时刻是它第一条事件的时刻。断言读整个 Demand，可以在段后才结束。归档的经第 32 节的读法量（`measureArchivedDemandsWith`），还开着的只有事件。
+
+| 谓词 | 怎么算 |
+| --- | --- |
+| `sessionStarts` | 槽的会话在段里的 `session-start` 个数，可按来源（`startup`、`resume`、`clear`）、只数段首绑定的那段对话、只数观察器属于这次所用制品的（记录的 manifest 摘要等于制品的）筛 |
+| `sessionValue` | 槽的会话在段里最后一次 `session-start` 之后第一条带着权限模式（提示、停止、通知的记录）或推理强度（停止的记录）的记录（`after-last-start`），或那之前、段内最后一条（`before-last-start`，会话原来的取值）。期望是恰为某值、`kept`（恰为某值**而且**与段末配置的取值不同，RC-05：等于配置的只是启动参数的回声，判为不过）、`configured`（等于段末配置的取值）或 `configuredAfterChange`（等于段末配置的取值，而且段首与段末的配置取值不同） |
+| `binding` | 段首与段末的绑定比较：标识与句柄都相同为 `unchanged`，否则 `replaced`，段首没有为 `created`；`carried` 比段末绑定取值表里带过去的两个名字（null 是没带） |
+| `windowFact` | 段末那一刻（只喂早于段末的记录）经运行时的会话事实：`movedOnFrom`（窗口的进程接着跑了一段没有绑定、还没结束的别的对话）与 `endedBy`（绑定的会话结束了） |
+| `untouched` | 每个槽：段里没有 `user-prompt-submit`、没有 `session-start`，绑定没变。会话结束的记录不算碰过（会话内的 `/resume` 会不会给绑定的会话记一条结束，宿主上没有量过） |
+| `prompts` | 段里的 `user-prompt-submit`：段首绑定的会话、段末绑定的会话，或槽的任何会话。观察器只为有绑定的会话写提示，没有绑定的那段对话里的提示从来看不见 |
+| `nudges` | 段里助手为这个窗口留下的续跑短句记录（`sentAt` 在段里） |
+| `calls` | 段里的用量行：工具（不带 `wakeflow_` 前缀）、记录里的一对（`operation=replace`）、成败、`reason`、角色 |
+| `claims` | 段首、段末快照里认领在不在（最后一段的段末是此刻的检查），段里这个窗口的强制释放回执数 |
+| `startOrder` | 槽在段里第一次以这次所用制品启动的时刻，早于每个点名的槽的同一时刻（那个槽没有就不算在前），晚于段里第一条合条件的调用（例如 `import_target_result` 成功；用量行没有窗口，所以是段里任何窗口的第一条，驱动者要让段里只有那一个窗口的结果回来） |
+| `demand` | 这一行的 Demand：验收条目数与没有以 `ac-N` 开头的检查的条目数（`wf metrics demands` 的测试事实）、有过 `accept` 的实现目标数、测试投递数、Test 半边的尝试与逐步判定数、第一份决定是 `escalate` 的测试结果数、回答过的升级数、换过合同的测试目标数与其中有过 `accept` 的、测试步骤引用的证据是不是一次证据记录返回的那一对（`managedEvidenceRecordAddress` 的 payload 位置加清单逐文件的路径与摘要）、导入时归为续跑短句与任务包之外的 prompt 数；字的有结局与第一份投递的第一个结局 |
+| `landing` | 这一行的 Demand 里第 n 份投递：服务端的落地规则给什么、助手的规则与它分不分歧（同第 34 节 F7 的读法与种类） |
+| `saved` | 不判：回执写"未观察：要存下的工具结果，本版不支持"（决定第 1 条；open-items D18） |
+
+一行的判决：有断言不过即**不过**；驱动者对附项答"否"也是不过；否则有断言未观察即**未观察**；断言都过了而这一行带着附项时，驱动者都答"是"为**驱动者陈述**，有没答或"没看到"的为未观察——带附项的行从不算通过（决定第 5 条：一行的通过要靠一句话时，那句话由驱动者陈述）；其余为**通过**。没有标记的行为未观察。整份的状态与退出码：有不过 `failed`（1），否则有未观察 `incomplete`（2），否则 `passed`（0）；输入不可用（没有开始标记、一轮不认得、标记读不出）是工具错误（2）。
+
+**回执**：文字逐行给出判决、段首的 UTC 与时长、每个断言的判决与依据（记录的种类、个数、相对段首的 `+mm:ss`），驱动者的陈述单列；没有会话、窗口、认领、投递、Demand 的标识，也没有路径。机读回执 `.build/live-check/<name>/receipt-<UTC>.json`（`WakeflowLiveCheckReceipt` v1，`--json` 打印同一份）同样不带标识，带一轮与每行定义的摘要与 `comparable`。`--compare` 读一份旧回执的 `comparable`，按行 id 对齐：定义摘要相同的说出判决的变化（通过或驱动者陈述变成别的、或变成不过，标为退步），定义改了的写"不比"，增删的行列出。每个版本的工作树各有 `.build`，旧回执由维护者给路径。
+
+读数时注意：
+
+- hook 记录与续跑短句记录都只留 30 天：判定要在一轮之后的保留期里跑；段首早于最新一条 hook 记录 30 天的断言为未观察。
+- 记录里没有的，判不了：查看返回的判断（条件与动作）和它说的是哪个窗口、`status` 与任何结果给出的 `next` 都没有记下（open-items G19），所以"Controller 是不是照判断做的"看不出，断言的是后果（同一段对话被恢复、绑定换了、有一条推一句的记录）。对使用者说的话、唤醒设没设、助手的失败、工作文字的语言也都只能由驱动者陈述。
+- 1.4.10 的几轮没有写成一轮：这一版只建了两轮用得到的谓词（决定第 2 条），那几轮里要时长（锚到 Controller 那一轮的 `stop` 或归档：1.4.10 的第 6、11、17、26、27、28、31 行）或要按来源分提示（驱动者打的与其余：第 2、24 行，它们本来也要存下的输出）的部分表达不了。
+- 判定从制品按路径加载运行时的模块（同第 32、34 节）；这些模块在 `src/` 里改了名字，第 0 档选不中这里的测试，要到整门才看见（open-items D18）。
+
+夹具：`round-definitions.test.ts`（两轮的行 id 钉住、唯一；声明的类与断言推出的一致；槽都声明了；每个谓词都有一行用它；`defineRound` 拒绝坏定义）；`round-check.test.ts`（窗口判断的一次性工作区，hook 记录经真实的 hook 观察器写、绑定经登记工具、认领经治理的写入方、用量行经入口的渲染器；`mark` 的快照；每个谓词一例通过、一例不过，`kept` 的取值等于配置时不过；`saved`、没有段首开始、没有点名 Demand 的未观察；只读的证明；文字与机读回执里没有标识与路径；回执的比较；行的判决；参数的拒绝）；`archive-metrics.load.test.ts`（lab 工作区与两份改过 hook 记录的副本上 `demand` 与 `landing` 读真投递与真归档，经 CLI 判提交的 `delivery.l32-same-prompt-twice` 一行为通过）。

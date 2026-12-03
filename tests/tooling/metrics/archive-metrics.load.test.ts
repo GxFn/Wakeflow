@@ -37,6 +37,12 @@ import {
   writeHostHookObservation,
 } from "../../../src/kernel/hook-observations.js";
 import { runToolingCli } from "../../../tooling/cli.js";
+import type { LiveCheckReceipt } from "../../../tooling/live/round-check.js";
+import { readCheckFacts, rowScope, segmentsOf } from "../../../tooling/live/round-facts.js";
+import { liveRunDirectory, readLiveMarkers } from "../../../tooling/live/round-mark.js";
+import { evaluateAssertion } from "../../../tooling/live/round-predicates.js";
+import { loadRoundRuntime } from "../../../tooling/live/round-runtime.js";
+import type { LiveAssertion, LiveRound } from "../../../tooling/live/round-vocabulary.js";
 import type { ArchivedDemandReport } from "../../../tooling/metrics/archive-metrics.js";
 import type { CatalogueTable } from "../../../tooling/metrics/catalogue-table.js";
 import { renderWorkspaceCensus } from "../../../tooling/metrics/census-report-text.js";
@@ -208,6 +214,108 @@ function openDemandFromArchive(workspace: string, ledger: string): void {
   }
 }
 
+/**
+ * `wf live check` 的 Demand 与落地两个谓词读真投递与真归档（1.4.11 批 T2）：手写的标记（没有快照，这种格式驱动者也
+ * 可以手写）把 lab 的那一次运行框成 tmux 一轮里 L32 那一行的段，段里第一个开始的 Demand 就是 lab 的那一个。各谓词在
+ * lab 工作区与两份改过 hook 记录的副本上判：落地两边一致时通过，副本里说出分歧的种类；Demand 的数与字在真归档上
+ * 通过，测试一半的数在没有测试目标的归档上不过。再经 CLI 判提交的那一行：同一句提示记了两次的副本上它通过。
+ */
+async function judgeLabDeliveries(lab: {
+  readonly base: string;
+  readonly labStarted: number;
+  readonly workspace: string;
+  readonly early: string;
+  readonly twice: string;
+}): Promise<void> {
+  const row = "delivery.l32-same-prompt-twice";
+  const directory = liveRunDirectory(lab.base, "lab-run");
+  mkdirSync(directory, { recursive: true });
+  const marker = (mark: string, at: number, extra: Record<string, unknown>) =>
+    `${JSON.stringify({ kind: "WakeflowLiveMarker", schemaVersion: 1, mark, at: new Date(at).toISOString(), ...extra })}\n`;
+  writeFileSync(
+    path.join(directory, "markers.jsonl"),
+    marker("begin", lab.labStarted - 2_000, { round: "tmux-1.4.11", slots: {} }) +
+      marker("row", lab.labStarted - 1_000, { row }) +
+      marker("end", Date.now(), {}),
+  );
+  const runtime = await loadRoundRuntime(ARTIFACT);
+  const judge = async (workspace: string, assert: readonly LiveAssertion[]) => {
+    const round: LiveRound = {
+      id: "tmux-1.4.11",
+      title: "test",
+      transport: "tmux",
+      slots: {},
+      rows: [{ id: row, title: row, class: 1, setup: "test", demand: { segment: 1 }, assert }],
+    };
+    const root = await runtime.archive.openRoot(workspace, "$workspace");
+    try {
+      const facts = await readCheckFacts(
+        runtime,
+        workspace,
+        round,
+        readLiveMarkers(directory),
+        Date.now(),
+        root,
+      );
+      const marked = segmentsOf(facts).get(row);
+      const [liveRow] = round.rows;
+      ok(marked !== undefined && liveRow !== undefined);
+      const scope = rowScope(facts, liveRow, marked);
+      const outcomes = [];
+      for (const assertion of assert) outcomes.push(await evaluateAssertion(scope, assertion));
+      return outcomes;
+    } finally {
+      await root.close();
+    }
+  };
+  const agree: LiveAssertion[] = [1, 2].map((delivery) => ({
+    kind: "landing",
+    delivery,
+    server: "landed",
+    disagreement: null,
+  }));
+  const passing: LiveAssertion[] = [
+    ...agree,
+    { kind: "demand", measure: "outcome", equals: "completed" },
+    { kind: "demand", measure: "first-delivery-disposition", equals: "accepted" },
+    { kind: "demand", measure: "implementation-accepted", count: 2 },
+    { kind: "demand", measure: "escalations-answered", count: { atLeast: 1 } },
+    { kind: "demand", measure: "test-deliveries", count: 0 },
+    { kind: "demand", measure: "criteria", count: 3 },
+  ];
+  const original = await judge(lab.workspace, passing);
+  deepEqual(
+    original.map((entry) => entry.verdict),
+    passing.map(() => "passed"),
+    JSON.stringify(original),
+  );
+  const failing: LiveAssertion[] = [
+    { kind: "demand", measure: "test-deliveries", count: { atLeast: 1 } },
+    { kind: "demand", measure: "contract-replacements", count: { atLeast: 1 } },
+    { kind: "demand", measure: "first-delivery-disposition", notEquals: "accepted" },
+    { kind: "landing", delivery: 1, server: "not-landed" },
+  ];
+  const failed = await judge(lab.workspace, failing);
+  deepEqual(
+    failed.map((entry) => entry.verdict),
+    failing.map(() => "failed"),
+    JSON.stringify(failed),
+  );
+  // 两份副本：落地的那一份投递说出分歧，另一份照旧一致。
+  const kinds = async (workspace: string) =>
+    (await judge(workspace, agree)).map((entry) => /\((.+)\)$/u.exec(entry.detail)?.[1] ?? null);
+  deepEqual(await kinds(lab.early), ["helper landed / server not-landed", null]);
+  deepEqual(await kinds(lab.twice), ["both landed, different records", null]);
+  const receipt = (await runToolingCli(
+    ["live", "check", "--run", "lab-run", "--root", lab.twice, "--candidate", ARTIFACT, "--json"],
+    lab.base,
+  )) as LiveCheckReceipt;
+  const judged = receipt.rows.find((entry) => entry.id === row);
+  equal(judged?.verdict, "passed", JSON.stringify(judged));
+  equal(receipt.status, "incomplete");
+  assertNoIdentifierOrPath(JSON.stringify(receipt), lab.base);
+}
+
 test("demands, next, usage, census and table read a lab workspace only through the committed artifact's runtime, name every unreadable archive, tell the two landing rules apart and print no identifier", {
   timeout: 240_000,
 }, async (t) => {
@@ -216,6 +324,7 @@ test("demands, next, usage, census and table read a lab workspace only through t
   )
     return;
   const { base, repository, root } = fixture(t);
+  const labStarted = Date.now();
   const lab = await runToolingCli(
     ["lab", "run", "--scenario", "judgment", "--dir", root, "--candidate", ARTIFACT],
     repository,
@@ -453,6 +562,7 @@ test("demands, next, usage, census and table read a lab workspace only through t
   const twice = await labCopy(root, base, "twice");
   await writeRecordLike(twice, landed, shifted(landed, 1_000));
   deepEqual((await censusOf(twice)).F7.byKind, { "both landed, different records": 1 });
+  await judgeLabDeliveries({ base, labStarted, workspace, early, twice });
   // 一份读不出的记录文件（早于每份投递）：服务端按时刻筛掉它照样落地，助手读到它整次拒绝。
   const garbled = await labCopy(root, base, "garbled");
   const stray = await writeRecordLike(garbled, landed, shifted(landed, -3_600_000));

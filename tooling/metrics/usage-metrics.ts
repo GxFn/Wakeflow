@@ -133,8 +133,11 @@ const REVIEW_DECISION_TOOLS: ReadonlySet<string> = new Set([
   "record_test_review_decision",
 ]);
 
-/** 一条读进来的调用。`demand` 只在本模块内部用来归并，从不进任何输出。 */
-interface UsageCall {
+/**
+ * 一条读进来的调用。`demand` 只在本模块内部用来归并，从不进任何输出；`wf live check`（`tooling/live/round-facts.ts`）
+ * 经 `readUsageFiles` 读同一份，也只用它的记号与时刻。
+ */
+export interface UsageCall {
   readonly at: number;
   readonly ms: number;
   readonly tool: string;
@@ -151,7 +154,7 @@ interface UsageCall {
   readonly host: string;
 }
 
-interface UsageFiles {
+export interface UsageFiles {
   readonly calls: readonly UsageCall[];
   readonly dropped: number;
   readonly unreadableLines: number;
@@ -528,7 +531,8 @@ function monthFilesOf(directory: string): readonly string[] {
     .filter((file) => lstatSync(file).isFile());
 }
 
-function readUsageFiles(workspace: string): UsageFiles {
+/** 用量记录唯一的读法：一个工作区每个宿主的月文件，按时刻排序。 */
+export function readUsageFiles(workspace: string): UsageFiles {
   const calls: UsageCall[] = [];
   let dropped = 0;
   let unreadableLines = 0;

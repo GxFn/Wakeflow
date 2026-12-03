@@ -1,0 +1,149 @@
+/**
+ * 级别 0（纯逻辑，放在 tests/tooling 下是因为被测的是维护者工具）：提交的现场一轮（`tooling/live/rounds/`）的定义，按
+ * 导入读，不按路径读（RC-17）。
+ *
+ * - 每一轮的行 id 钉住：跨版本不变，退役的不复用；改一行的 id 等于新加一行、退掉一行，这里要一并改。
+ * - 行 id 在一轮里唯一、合文法；目录里的一轮 id 唯一。
+ * - 声明的类与断言推出的一致（有 `saved` 为 2，没有断言为 3，其余为 1）。
+ * - 断言用到的槽都声明了；读 Demand 的断言（`demand`、`landing`）所在的行点名了读哪个 Demand。`defineRound` 在导入
+ *   时就拒绝违反这几条的定义（这里也逐条摆一份坏定义看它拒绝）。
+ * - 封闭的谓词清单里每一个都有一行用它（决定第 2 条：不建没有行用的谓词）；清单是联合 `LiveAssertion["kind"]`，下面
+ *   那张表按 `Record` 的键写出它，多一个少一个类型检查都拦下。
+ */
+import { deepEqual, equal, ok, throws } from "node:assert/strict";
+import { test } from "node:test";
+import { LIVE_ROUNDS, liveRoundById } from "../../../tooling/live/round-catalog.js";
+import {
+  defineRound,
+  derivedRowClass,
+  type LiveAssertion,
+  type LiveRow,
+  slotsOfAssertion,
+} from "../../../tooling/live/round-vocabulary.js";
+
+/** 谓词的封闭清单，逐个写出：键必须恰是联合的成员。 */
+const KINDS: Readonly<Record<LiveAssertion["kind"], true>> = {
+  sessionStarts: true,
+  sessionValue: true,
+  binding: true,
+  windowFact: true,
+  untouched: true,
+  prompts: true,
+  nudges: true,
+  calls: true,
+  claims: true,
+  startOrder: true,
+  demand: true,
+  landing: true,
+  saved: true,
+};
+
+const PINNED: Readonly<Record<string, readonly string[]>> = {
+  "tmux-1.4.11": [
+    "choice.manual-kept-through-clear-adopt-relaunch",
+    "choice.manual-kept-through-second-relaunch-without-turn",
+    "choice.looser-session-mode-tightened",
+    "choice.plan-mode-not-kept",
+    "choice.unchanged-window-follows-first-effort-change",
+    "choice.unchanged-window-follows-second-effort-change",
+    "window.switched-routed-to-user",
+    "window.switched-prepare-refused",
+    "window.switched-conversation-ended",
+    "window.switched-then-cleared-not-adopted",
+    "text.continue-phrase-recorded-as-nudge",
+    "update.controller-first-busy-window-after-its-result",
+    "claim.orphan-released",
+    "window.checkout-missing",
+    "window.opened-unregistered-registered",
+    "window.cleared-holding-work-undo-clear",
+    "delivery.after-tmux-server-restart",
+    "delivery.l32-already-landed-before-prepare",
+    "delivery.l32-same-prompt-twice",
+  ],
+  "walk-1.4.11": [
+    "walk.package-check-per-criterion",
+    "walk.implementation-to-test-delivery",
+    "walk.step-evidence-cites-returned-pairs",
+    "walk.wrong-step-way-out",
+    "walk.test-half-read",
+  ],
+};
+
+test("each committed round keeps its pinned, unique row ids and the catalogue names each round once", () => {
+  deepEqual(
+    LIVE_ROUNDS.map((round) => round.id),
+    Object.keys(PINNED),
+  );
+  for (const round of LIVE_ROUNDS) {
+    const ids = round.rows.map((row) => row.id);
+    deepEqual(ids, PINNED[round.id], round.id);
+    equal(new Set(ids).size, ids.length, round.id);
+    for (const id of ids) ok(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/u.test(id), id);
+    equal(liveRoundById(round.id), round);
+  }
+  equal(liveRoundById("tmux-1.4.10"), null);
+});
+
+test("every row's declared class matches its assertions, its slots are declared, and rows reading a Demand name one", () => {
+  for (const round of LIVE_ROUNDS) {
+    for (const row of round.rows) {
+      equal(row.class, derivedRowClass(row), row.id);
+      for (const assertion of row.assert) {
+        for (const slot of slotsOfAssertion(assertion)) {
+          ok(round.slots[slot] !== undefined, `${row.id}: slot ${slot}`);
+        }
+        if (assertion.kind === "demand" || assertion.kind === "landing") {
+          ok(row.demand !== undefined, `${row.id}: ${assertion.kind} without a Demand`);
+        }
+      }
+      for (const key of Object.keys(row.attest ?? {})) ok(/^[a-z]+(?:-[a-z]+)*$/u.test(key), key);
+      ok(row.setup.length > 0 && row.title.length > 0, row.id);
+    }
+    const roles = Object.values(round.slots);
+    for (const role of ["controller", "design", "test"] as const) {
+      ok(roles.filter((entry) => entry === role).length <= 1, `${round.id}: one ${role} slot`);
+    }
+  }
+});
+
+test("every predicate of the closed vocabulary is used by a committed row, and a kept choice is only ever asserted as kept", () => {
+  const used = new Set(
+    LIVE_ROUNDS.flatMap((round) => round.rows.flatMap((row) => row.assert.map((a) => a.kind))),
+  );
+  deepEqual(Object.keys(KINDS).sort(), [...used].sort());
+  // "使用者的选择留住了"的那一行用 `kept`（判定同时要求它与配置不同，RC-05），不用 `equals`。
+  const kept = LIVE_ROUNDS.flatMap((round) =>
+    round.rows.filter((row) =>
+      row.assert.some(
+        (assertion) =>
+          assertion.kind === "sessionValue" &&
+          assertion.pick === "after-last-start" &&
+          "kept" in assertion.expect,
+      ),
+    ),
+  ).map((row) => row.id);
+  deepEqual(kept, ["choice.manual-kept-through-second-relaunch-without-turn"]);
+});
+
+test("a round definition that breaks a rule the type checker cannot see is refused when it is defined", () => {
+  const row = (overrides: Partial<LiveRow>): LiveRow => ({
+    id: "row.one",
+    title: "one",
+    class: 1,
+    setup: "do it",
+    assert: [{ kind: "nudges", slot: "P1", count: 1 }],
+    ...overrides,
+  });
+  const round = (rows: readonly LiveRow[]) =>
+    defineRound({ id: "bad", title: "bad", transport: "tmux", slots: { P1: "product" }, rows });
+  equal(round([row({})]).rows.length, 1);
+  for (const [rows, problem] of [
+    [[row({}), row({})], "duplicate"],
+    [[row({ id: "Row One" })], "id"],
+    [[row({ class: 2 })], "class"],
+    [[row({ assert: [{ kind: "nudges", slot: "P9", count: 1 }] })], "slot"],
+    [[row({ assert: [{ kind: "demand", measure: "criteria", count: 1 }] })], "demand"],
+  ] as const) {
+    throws(() => round(rows), new RegExp(`: ${problem}$`, "u"), problem);
+  }
+});

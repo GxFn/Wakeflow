@@ -486,6 +486,10 @@
   - 事实：`measureArchivedDemandOutcome` 停在第一次完成上，继续之后再完成的 Demand 只量到第一次（一例：889 秒对 3,882 秒）。"一次通过"旧算法是"第一个决定就是接受"（72 个里 58），新命令另给"第一份结果被接受"（60）：差的是先搁置或上报、同一份结果随后被接受的目标。其余几项（目标工作时间、评审时间）两种读法逐项相同。
   - 排期：1.4.11 合并归档读法时（L34）让记分板改用严格读出的历史，并在两种"一次通过"里定一个写进清单。
   - 状态：已关闭（2026-12-02，1.4.11 T1）。`wf metrics usage`（第 1、3、4 行与 `--scoreboard`）不再自己读事件：归档经一份制品的运行时严格读出（`tooling/metrics/archive-outcome.ts`），与 `wf metrics demands` 从同一次走读取数（`archive-walk.ts`），`measureArchivedDemandOutcome` 删掉。终态是归档清单记的终态事件（续接过的取最后一次完成）；"一次通过"只有一个定义——接受的那份结果就是这个目标的第一份结果（分母是有结果的目标），写进了清单 C1；旧的"第一个决定就是接受"在用量报告里只在第 3 行的第二行照它的意思印出（`wf metrics demands` 与 `wf metrics table` 的 C1 也照它的意思印出它）。`--scoreboard` 的"accepted on their first result"此前名字对、算的是旧数，现在两者一致。用量报告随之要一份制品（`--candidate`，缺省是提交的 Claude Code 制品；没有 Ledger 时不加载），严格读不出的归档计数并在 `Sources` 下说出来；`--scoreboard` 对这样的 Demand 说归档读不出并给出原因（状态 `archive unreadable`），第 14 行与 `--scoreboard` 的完成数不把它们算进去也不当作零（独立复审 M1）。测试：`archive-outcome.test.ts`（续接过的 Demand、两种"一次通过"），`usage-metrics.test.ts` 的固定数随之挪动（文件头写明），`archive-metrics.load.test.ts` 核对 lab 归档上用量报告与 demands 逐项相同；制品冒烟的 lab 矩阵（两份制品五个实验）也经运行时读各自的归档。`metrics archive --dir`（一个修订目录的手写字节与两段时长）仍是宽松读法，没有动。
+- **D18** [中 / 缺口] 现场一轮的判定还读不了驱动者存下的工具结果（2026-12-03，1.4.11 T2，维护者的决定第 1 条）
+  - 事实：`wf live check`（`maintainer-tools.md` 第 36 节）这一版只判记录与驱动者陈述。要 Wakeflow 工具结果的断言——`status` 点名的窗口与 `next.owner`、查看的 `judgment.condition/action`、`launchValues.*.source`、预览有没有截断、助手印出的续跑那一句的语言与来源——写成 `saved`，回执一律"未观察：要存下的工具结果，本版不支持"，同一行里对记录的断言照判。tmux 一轮里 3 行、走查里 1 行带这样的断言。
+  - 另一处缺口：判定与 `wf metrics` 一样从制品按路径加载运行时的模块（`tooling/live/round-runtime.ts`、`tooling/metrics/archive-runtime.ts`），这些模块在 `src/` 里改名或改签名时，影响选择没有资源边选中读它们的测试（RC-17），要到整门才看见；加边要动 `tooling/testing/impacted-tests.ts`（它自己是整门的触发项），没有在 T2 里做。
+  - 排期：1.4.12 建 `saved`（设计说明第 2 节末：只读封闭的成员清单，按制品里生成的 Schema 常量与运行时校验器认，再找一条佐证记录——同工具同操作、3 秒内的用量行，或摘要相同的推一句/提示记录——找不到写"未佐证"，一律是导入的、未核实的观察）；资源边随下一次改影响选择时一起加。
 
 ## E. Codex main 与 worktree 闭环已实机通过，原生入口和宿主合同仍有缺口
 
@@ -669,6 +673,10 @@
   - 事实：`RootedReadWriteScopeError`（`src/foundation/filesystem/rooted-read-write-scope.ts`）的码是 `rooted-read-write-scope`。旧错误家族表与它的静态扫描只认 `wakeflow-` 开头的码，所以这个类既不在表里、也不会被扫描发现缺失；它未经翻译走到边界时落进 `unexpected` / `unhandled`，超时也就不再可重试。今天唯一的调用方（操作范围）自己把它翻成了 `operation-scope-<原因>`，所以现场没有表现
   - 状态：没有修。主题 B 的"链上只翻一次"会碰到这个类，届时把码改对并登记进表
   - 状态：已关闭（2026-11-28，§13.308，`0e4b15d4`）。码改为 `wakeflow-rooted-read-write-scope`，家族 `io-failure`；家族表的静态测试新增一条“每个声明的模块错误码都以 `wakeflow-` 开头”，这类缺陷不会再漏过去。
+
+- **G19** [中 / 缺口] 查看返回的判断与它说的是哪个窗口、结果给出的 `next` 都没有记下（2026-12-03，1.4.11 T2 设计说明第 0、1 节，维护者的决定第 7 条）
+  - 事实：用量记录对 `register_window_binding operation=inspect` 只记操作与成败，没有窗口，也没有判断的条件与动作；`status` 与每个变更结果的 `next`（谁、哪个前沿、建议的工具）只在当时的结果里，哪里都不留。所以"Controller 是不是照判断做的""是不是照 `next` 做的"从记录里回答不了：现场一轮的判定（`wf live check`，`maintainer-tools.md` 第 36 节）只能断言后果（同一段对话被恢复、绑定换了、有一条推一句的记录），1.4.10 那几轮的判决多半引用的判断标签（`stalled/continue` 之类）只在驱动者的笔记里。
+  - 排期：1.4.12 设计。要记的话是封闭词汇（条件、动作、前沿、属主），窗口按配置里的槽认而不是标识；先比较两条路：用量行多两个记号（工作区里的私有记录，已有唯一的读者），或驱动者存下的工具结果（D18 的 `saved`）。
 
 ## H. Demand 流程中的死角与产品语义缺口
 

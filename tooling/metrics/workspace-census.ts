@@ -150,13 +150,15 @@ export const CENSUS_NOT_MEASURED: readonly Readonly<{ id: string; reason: string
 
 // ---- 读：Demand 的事件 ------------------------------------------------------------
 
-interface CensusDemand {
+/** 一个 Demand 的事件；`demandId` 只在内存里用（`wf live check` 拿它对上 `wf metrics demands` 的那一行），从不印出。 */
+export interface CensusDemand {
   readonly number: number;
+  readonly demandId: string;
   readonly open: boolean;
   readonly events: readonly TimedEvent[];
 }
 
-interface DemandsRead {
+export interface DemandsRead {
   readonly demands: readonly CensusDemand[];
   readonly archived: number;
   readonly open: number;
@@ -199,7 +201,8 @@ async function readOpenDemand(
   }
 }
 
-async function readDemands(
+/** 账本里的归档（按归档时刻编号）与活动根里还开着的 Demand（排在后面）。 */
+export async function readDemands(
   runtime: ArchiveRuntime,
   workspace: string,
   ledger: string | null,
@@ -219,7 +222,12 @@ async function readDemands(
             reason: archive.strict.unreadable,
           });
         } else {
-          demands.push({ number: archive.number, open: false, events: archive.strict.events });
+          demands.push({
+            number: archive.number,
+            demandId: archive.demandId,
+            open: false,
+            events: archive.strict.events,
+          });
         }
       }
     } catch (error: unknown) {
@@ -230,7 +238,12 @@ async function readDemands(
   for (const [index, name] of names.entries()) {
     const number = archived + index + 1;
     try {
-      demands.push({ number, open: true, events: await readOpenDemand(runtime, workspace, name) });
+      demands.push({
+        number,
+        demandId: name,
+        open: true,
+        events: await readOpenDemand(runtime, workspace, name),
+      });
     } catch (error: unknown) {
       unreadable.push({ number, open: true, reason: unreadableReason(error) });
     }
@@ -240,7 +253,7 @@ async function readDemands(
 
 // ---- 读：hook 记录 ---------------------------------------------------------------
 
-interface HostHooks {
+export interface HostHooks {
   /** 全部事件的记录（E5、B4 用）；读不出的记录文件数与是否读全也是全部事件的。 */
   readonly records: readonly RuntimeHookRecord[];
   readonly unreadable: number;
@@ -271,7 +284,7 @@ function groupBySession(
   return groups;
 }
 
-async function readHostHooks(
+export async function readHostHooks(
   runtime: ArchiveRuntime,
   root: RuntimeRoot,
   hostId: string,
@@ -294,7 +307,7 @@ async function readHostHooks(
 
 // ---- F7 与 B4 --------------------------------------------------------------------
 
-interface CensusDelivery {
+export interface CensusDelivery {
   readonly number: number;
   readonly open: boolean;
   readonly target: number | null;
@@ -307,7 +320,11 @@ interface CensusDelivery {
   readonly resultsAt: number[];
 }
 
-function deliveriesOf(runtime: ArchiveRuntime, demand: CensusDemand): readonly CensusDelivery[] {
+/** 一个 Demand 里准备过的投递，按准备的次序。 */
+export function deliveriesOf(
+  runtime: ArchiveRuntime,
+  demand: CensusDemand,
+): readonly CensusDelivery[] {
   const ordinals = new Map<string, number>();
   const deliveries = new Map<string, CensusDelivery>();
   for (const { event, at } of demand.events) {
@@ -386,7 +403,7 @@ export function landingDisagreement(helper: LandingPick, server: LandingPick): s
 }
 
 /** 一份投递要比对的会话：结局引用的记录所在的会话，没有引用时取摘要或许可标识对得上的记录所在的会话。 */
-function sessionsOf(delivery: CensusDelivery, hooks: HostHooks): readonly string[] {
+export function sessionsOf(delivery: CensusDelivery, hooks: HostHooks): readonly string[] {
   const referenced = new Set(
     delivery.referencedRecordIds.flatMap((id) => {
       const record = hooks.byId.get(id);
@@ -408,7 +425,8 @@ function sessionsOf(delivery: CensusDelivery, hooks: HostHooks): readonly string
   return [...matching].sort();
 }
 
-async function serverLanding(
+/** 服务端的落地规则：这个会话自准备时刻起的记录，经运行时的读法与 `findPromptLanding`。 */
+export async function serverLanding(
   runtime: ArchiveRuntime,
   root: RuntimeRoot,
   delivery: CensusDelivery,
@@ -471,7 +489,11 @@ function tallyTurnEnds(
  * 助手那一边：它的查询碰到一个读不出的 `user-prompt-submit` 记录文件就整次拒绝（上界：服务端读不出而助手读得出
  * 的文件也算在里面）；别的事件的坏文件不影响它。
  */
-function helperPick(hooks: HostHooks, delivery: CensusDelivery, sessionId: string): LandingPick {
+export function helperPick(
+  hooks: HostHooks,
+  delivery: CensusDelivery,
+  sessionId: string,
+): LandingPick {
   if (hooks.promptUnreadable > 0) return { verdict: "cannot-read", record: null };
   const landed = helperLanding(
     hooks.prompts.get(sessionId) ?? [],

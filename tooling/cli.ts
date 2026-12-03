@@ -21,6 +21,9 @@ import { LiveError } from "./live/contracts.js";
 import { verifyLiveEvidence } from "./live/evidence.js";
 import { planLiveProject } from "./live/plan.js";
 import { captureHostReceipt } from "./live/receipt.js";
+import { checkLiveRound, type LiveCheckReceipt } from "./live/round-check.js";
+import { type LiveMarkAction, type LiveMarkResult, markLiveRound } from "./live/round-mark.js";
+import { renderLiveCheckReceipt } from "./live/round-report-text.js";
 import { isMainModule } from "./main-module.js";
 import { callArtifactTool, parseToolArguments } from "./mcp/call.js";
 import { type ArchivedDemandReport, measureArchivedDemands } from "./metrics/archive-metrics.js";
@@ -94,6 +97,10 @@ npm run wf -- live plan --root WORKSPACE --candidate ARTIFACT --projects PROJECT
 npm run wf -- live attempt --id PLAN_ID --window WINDOW_ID
 npm run wf -- live verify --id PLAN_ID --evidence EVIDENCE_JSON
 npm run wf -- live receipt --request REQUEST_JSON --input RAW_TOOL_RETURN_JSON
+npm run wf -- live mark --run NAME --root WORKSPACE --begin --round ROUND_ID [--slots P1=REPO,P2=POD/REPO] [--candidate PLUGIN_ARTIFACT]
+npm run wf -- live mark --run NAME --root WORKSPACE --row ROW_ID [--typed TEXT_FILE] [--candidate PLUGIN_ARTIFACT]
+npm run wf -- live mark --run NAME --root WORKSPACE --end [--candidate PLUGIN_ARTIFACT]
+npm run wf -- live check --run NAME --root WORKSPACE [--candidate PLUGIN_ARTIFACT] [--compare OLDER_RECEIPT_JSON] [--json]
 npm run wf -- capture prepare --input SELECTION_JSON
 npm run wf -- capture run --id CAPTURE_ID --step ts-N
 npm run wf -- capture inspect --id CAPTURE_ID
@@ -127,6 +134,7 @@ Doctor reads only. Imported runtime reports are unverified; no command installs,
 Lab creates synthetic dual-product fixtures, never host chats/projects. Evidence survives disposal.
 Business scenarios allocate a NEW root, run fixed fixtures, then seal ownership. Failure retains the root without automatic disposal; no resume or inventory adoption.
 Live records plans, attempts and imported receipts. Imported evidence cannot establish native-host acceptance.
+Live mark appends the driver's markers for a live round under .build/live-check/NAME/ with a read-only snapshot of each slot's binding, claim and configured launch values; live check reads the workspace read-only (no MCP tool is called) plus those markers and the driver's attest.json, judges every row of the committed round through the artifact's runtime, prints a receipt per row (passed, failed, not observed, attested by the driver) without identifiers or paths, writes receipt-UTC.json beside the markers and compares it with an older receipt by row id.
 Doctor collection stores explicit private files and projected stdio observations; export writes a separate allowlisted summary, never uploads or repairs a workspace.
 Capture freezes imported test contracts and explicit commands. Run executes one declared step once; it never decides test acceptance, retries or imports evidence.
 Impact lists the tests reached by a change set through static imports (tests) or classifies the whole change set by ownership with the commands to run next (report); both are focusing aids, never a substitute for the full gate.
@@ -196,6 +204,14 @@ function flags(args: readonly string[]): Map<string, string[]> {
         "--scoreboard",
         "--json",
         "--ledger",
+        "--run",
+        "--round",
+        "--begin",
+        "--row",
+        "--end",
+        "--slots",
+        "--typed",
+        "--compare",
       ].includes(key) ||
       values.has(key)
     )
@@ -203,7 +219,16 @@ function flags(args: readonly string[]): Map<string, string[]> {
     const collected: string[] = [];
     while (i < args.length && !args[i]?.startsWith("--")) collected.push(args[i++] ?? "");
     if (
-      ["--preview", "--changed", "--no-artifacts", "--apply", "--yes", "--json"].includes(key)
+      [
+        "--preview",
+        "--changed",
+        "--no-artifacts",
+        "--apply",
+        "--yes",
+        "--json",
+        "--begin",
+        "--end",
+      ].includes(key)
         ? collected.length !== 0
         : collected.length === 0 || (key !== "--files" && collected.length !== 1)
     )
@@ -342,12 +367,96 @@ function runDoctorCommand(
   });
 }
 
+/** `--slots P1=Repo,P2=pod/Repo`：产品槽对到的仓库。 */
+function slotMapping(value: string | undefined): Record<string, string> {
+  if (value === undefined) return {};
+  const slots: Record<string, string> = {};
+  for (const pair of value.split(",")) {
+    const [slot, repository, extra] = pair.split("=");
+    if (slot === undefined || repository === undefined || extra !== undefined || slot in slots)
+      invalid();
+    if (!/^[A-Z][A-Z0-9]{0,15}$/u.test(slot) || repository.length === 0) invalid();
+    slots[slot] = repository;
+  }
+  return slots;
+}
+
+/** `wf live mark`：开始、一行或结束，恰好一种。 */
+function runLiveMark(options: Map<string, string[]>, root: string): Promise<LiveMarkResult> {
+  const run = options.get("--run")?.[0];
+  const workspace = options.get("--root")?.[0];
+  const begin = options.has("--begin");
+  const end = options.has("--end");
+  const row = options.get("--row")?.[0];
+  const round = options.get("--round")?.[0];
+  const allowed = begin
+    ? ["--begin", "--round", "--slots"]
+    : row !== undefined
+      ? ["--row", "--typed"]
+      : ["--end"];
+  if (
+    run === undefined ||
+    workspace === undefined ||
+    [begin, end, row !== undefined].filter(Boolean).length !== 1 ||
+    (begin && round === undefined) ||
+    [...options.keys()].some((key) => ![...allowed, "--run", "--root", "--candidate"].includes(key))
+  )
+    invalid();
+  const typed = options.get("--typed")?.[0];
+  const action: LiveMarkAction = begin
+    ? { begin: { round: round ?? invalid(), slots: slotMapping(options.get("--slots")?.[0]) } }
+    : row !== undefined
+      ? { row: { id: row, ...(typed === undefined ? {} : { typed: path.resolve(root, typed) }) } }
+      : { end: true };
+  return markLiveRound({
+    repository: root,
+    run,
+    workspace: path.resolve(root, workspace),
+    artifact: archiveArtifact(options, root),
+    action,
+  });
+}
+
+/** `wf live check`：缺省打印文字回执，`--json` 给出机读回执（同一份写在标记旁边）。 */
+async function runLiveCheck(
+  options: Map<string, string[]>,
+  root: string,
+): Promise<LiveCheckReceipt | ToolingText> {
+  const run = options.get("--run")?.[0];
+  const workspace = options.get("--root")?.[0];
+  if (
+    run === undefined ||
+    workspace === undefined ||
+    [...options.keys()].some(
+      (key) => !["--run", "--root", "--candidate", "--compare", "--json"].includes(key),
+    )
+  )
+    invalid();
+  const compare = options.get("--compare")?.[0];
+  const receipt = await checkLiveRound({
+    repository: root,
+    run,
+    workspace: path.resolve(root, workspace),
+    artifact: archiveArtifact(options, root),
+    ...(compare === undefined ? {} : { compare: path.resolve(root, compare) }),
+  });
+  if (options.has("--json")) return receipt;
+  return {
+    kind: "WakeflowToolingText",
+    schemaVersion: 1,
+    status: receipt.status,
+    text: renderLiveCheckReceipt(receipt),
+  };
+}
+
 function runLiveCommand(
   action: string | undefined,
   options: Map<string, string[]>,
   root: string,
   signal?: AbortSignal,
 ) {
+  if (action === "mark") return runLiveMark(options, root);
+  if (action === "check") return runLiveCheck(options, root);
   if (action === "receipt") {
     const input = options.get("--input")?.[0];
     const request = options.get("--request")?.[0];
@@ -645,7 +754,8 @@ function runTimingsCommand(
 interface ToolingText {
   readonly kind: "WakeflowToolingText";
   readonly schemaVersion: 1;
-  readonly status: "passed" | "failed";
+  /** `incomplete`（`wf live check` 有未观察的行）以退出码 2 结束。 */
+  readonly status: "passed" | "failed" | "incomplete";
   readonly text: string;
 }
 

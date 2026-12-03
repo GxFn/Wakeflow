@@ -81,6 +81,8 @@ export interface RuntimeTestStepRecord {
   readonly stepId: string;
   readonly verdict: string;
   readonly failure?: Readonly<{ classification: string }>;
+  /** 这一步引用的证据（相对 Demand 根的路径与文件字节的摘要）；`wf live check` 拿它比对记下的证据。 */
+  readonly evidence?: Readonly<{ ref: string; digest: string }>;
 }
 
 /**
@@ -168,12 +170,29 @@ export type RuntimeEvent =
           report?: RuntimeResultReport;
           testExecution?: Readonly<{ ordinal: number }>;
         }>;
+        /** 导入那一刻对目标会话的 prompt 归类（事件数据版本 2 的可选成员；更早的结果没有）。 */
+        sessionPrompts?: Readonly<{
+          status: string;
+          nudgePrompts: number;
+          outsidePrompts: number;
+        }>;
       }>;
     }>
   | Readonly<{
       eventType: "evidence.managed-evidence-recorded";
       recordedAt: string;
-      data: Readonly<{ manifest: Readonly<{ source: RuntimeEvidenceSource }> }>;
+      data: Readonly<{
+        manifest: Readonly<{
+          source: RuntimeEvidenceSource;
+          /** `wf live check` 读的两项：记录标识与逐文件的清单（结果返回的引用对由它们给出）。 */
+          evidenceId?: string;
+          payload?: Readonly<{
+            treeManifest: Readonly<{
+              files: readonly Readonly<{ ref: string; digest: string }>[];
+            }>;
+          }>;
+        }>;
+      }>;
     }>
   | Readonly<{
       eventType: "result.callback-reissued";
@@ -297,6 +316,17 @@ export interface RuntimeHookRecord {
   readonly promptDigest: string | null;
   readonly promptPermitIds: readonly string[] | null;
   readonly startSource: string | null;
+  /**
+   * 现场一轮的判定（`wf live check`）另读的几项：运行时的解析总是给出它们（没有为 null）；这里写成可缺省，只为
+   * 测试手写的记录不必逐项补齐。
+   */
+  readonly endReason?: string | null;
+  readonly hostProcessId?: number | null;
+  readonly permissionMode?: string | null;
+  readonly effort?: string | null;
+  readonly artifactManifestDigest?: string | null;
+  readonly artifactVersion?: string | null;
+  readonly notificationType?: string | null;
 }
 
 export interface RuntimeHookInventory {

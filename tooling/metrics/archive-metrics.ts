@@ -695,7 +695,15 @@ function aggregateOf(
 export async function measureArchivedDemands(
   request: Readonly<{ ledger: string; artifact: string }>,
 ): Promise<ArchivedDemandReport> {
-  const runtime = await loadArchiveRuntime(request.artifact);
+  return measureArchivedDemandsWith(await loadArchiveRuntime(request.artifact), request.ledger);
+}
+
+/** 同上，用已经加载并核对过的运行时（`wf live check` 与它的别的读法共用一次加载）。 */
+export async function measureArchivedDemandsWith(
+  runtime: ArchiveRuntime,
+  ledgerPath: string,
+): Promise<ArchivedDemandReport> {
+  const request = { ledger: ledgerPath };
   const archives = await readLedgerArchives(runtime, request.ledger);
   const demands: DemandMeasures[] = [];
   const unreadable: { number: number; reason: string }[] = [];

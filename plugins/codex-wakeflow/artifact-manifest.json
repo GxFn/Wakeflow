@@ -150,8 +150,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 27965,
-      "sha256": "sha256:ae253ae4223a263fb8ba8556a06af11ae167374d02f558dd3d0797e5e3f71bf0"
+      "bytes": 28082,
+      "sha256": "sha256:0c1d06467587d09dec547e5b7774756ea0211589bcf0c91d21eafd94a0ec1486"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
@@ -290,8 +290,8 @@
     },
     {
       "path": "lib/application/observation/cleared-session-link.js",
-      "bytes": 6672,
-      "sha256": "sha256:1465c1e9e3faae16dc8e14b53067aaa1b69770f9a5a815ff30c2b2c1e20fe3f7",
+      "bytes": 7821,
+      "sha256": "sha256:e5b46205befd65342306cefdb23767345f10d55ccb25aa3d10f4ac4704b9c71d",
       "mode": "0644",
       "scope": "shared"
     },
@@ -318,8 +318,8 @@
     },
     {
       "path": "lib/application/observation/window-facts.js",
-      "bytes": 8793,
-      "sha256": "sha256:71d2557f8762f941e43f26b70d61f7eb83cd58faa9085cc8e577138a4fffdee4",
+      "bytes": 9016,
+      "sha256": "sha256:01bd8398e8df138bec0905902bfe56d1e1197071a0eb850dfe557c7f0442a228",
       "mode": "0644",
       "scope": "shared"
     },
@@ -346,8 +346,8 @@
     },
     {
       "path": "lib/application/observation/window-session-facts.js",
-      "bytes": 6736,
-      "sha256": "sha256:d075352206e8155f07502def3dd794cd92f476e897c4b24ac3a882eb3f57656c",
+      "bytes": 6819,
+      "sha256": "sha256:555e583e025e78a4a8660e0d1c7fe2ece8f33ea54acaf3ced9b8c891a09f7957",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1613,8 +1613,8 @@
     },
     {
       "path": "lib/entrypoints/wakeflow-hook-observer.js",
-      "bytes": 18892,
-      "sha256": "sha256:612271ffa6bf5246d4a28ca9607fe718ce89850536b15b3ee1f19cc0fc4b5c92",
+      "bytes": 19091,
+      "sha256": "sha256:6555f669cd45fef43960129ae497f014940e3aaa46eab716f93177077e28fe70",
       "mode": "0644",
       "scope": "shared"
     },
@@ -7542,8 +7542,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 27965,
-      "sha256": "sha256:ae253ae4223a263fb8ba8556a06af11ae167374d02f558dd3d0797e5e3f71bf0",
+      "bytes": 28082,
+      "sha256": "sha256:0c1d06467587d09dec547e5b7774756ea0211589bcf0c91d21eafd94a0ec1486",
       "mode": "0644",
       "scope": "agent-text"
     },

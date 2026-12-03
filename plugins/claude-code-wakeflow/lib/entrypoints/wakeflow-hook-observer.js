@@ -282,13 +282,18 @@ async function observe(input, written) {
         projectWindowState(input, record.event, payload.value.notificationType);
     return outcome(landing.failed ? "write-failed" : null, written);
 }
-/** 写进每个匹配的工作区：session-start 之外只写已绑定的会话；报是否有写失败、是否命中了绑定。 */
+/** 会话的起止写进每个匹配的工作区，其余事件只写已绑定的会话（L37）。 */
+const UNBOUND_SESSION_EVENTS = new Set([
+    "session-start",
+    "session-end",
+]);
+/** 写进每个匹配的工作区：会话的起止之外只写已绑定的会话；报是否有写失败、是否命中了绑定。 */
 async function writeToMatchingWorkspaces(subject, hostId, record, written) {
     let failed = false;
     let bound = false;
     for (const workspace of await matchingWorkspaces(subject)) {
         const binds = (await sessionBoundWindowIds(workspace, hostId, record.sessionId)).length > 0;
-        if (record.event !== "session-start" && !binds)
+        if (!UNBOUND_SESSION_EVENTS.has(record.event) && !binds)
             continue;
         if (binds)
             bound = true;

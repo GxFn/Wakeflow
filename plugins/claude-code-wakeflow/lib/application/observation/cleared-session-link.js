@@ -78,6 +78,25 @@ function clearedEnd(state, sessionId) {
         return null;
     return { ...ended, hostProcessId: ended.hostProcessId };
 }
+/**
+ * 从 `from` 沿清空链往回走，走不走得到 `target`。不设步数上限（1.4.11 B6 的评审 S1）：观察器为每个会话写结束之后，
+ * 每清空一次链就长一步，八步的上限会让一个窗口里九次没认下的清空丢掉接续。正常的记录里每一步都严格往前（前一个
+ * 会话的清空结束早于这一个的清空开始），走得到头；异常的记录（同一个会话在不同时候被清空开始与结束）可能绕回来，
+ * 所以走过的会话不再走第二次——走的步数因此不超过会话数，会话数本身由聚合的上限管着。
+ */
+function clearChainReaches(predecessorOf, from, target) {
+    const visited = new Set([from]);
+    let current = from;
+    for (;;) {
+        const predecessor = predecessorOf(current);
+        if (predecessor === null || visited.has(predecessor))
+            return false;
+        if (predecessor === target)
+            return true;
+        visited.add(predecessor);
+        current = predecessor;
+    }
+}
 function successorIn(index, sessionId, boundSessionIds) {
     const ended = clearedEnd(index.state, sessionId);
     if (ended === null)
@@ -92,7 +111,10 @@ function successorIn(index, sessionId, boundSessionIds) {
     const clearedHere = cleared !== undefined &&
         cleared.hostProcessId === ended.hostProcessId &&
         cleared.recordedAt > ended.recordedAt;
-    return clearedHere ? successor : null;
+    return clearedHere &&
+        clearChainReaches((current) => predecessorIn(index, current), successor, sessionId)
+        ? successor
+        : null;
 }
 function predecessorIn(index, sessionId) {
     const cleared = index.state.latestClearStartBySession.get(sessionId);

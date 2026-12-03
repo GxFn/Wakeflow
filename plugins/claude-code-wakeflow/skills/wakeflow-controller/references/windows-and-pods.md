@@ -147,12 +147,14 @@ with what you own. What their answer leads to:
   it is then judged gone like any closed window - brought back on its bound
   conversation when that conversation has had a turn, launched afresh
   otherwise - and their other conversation stays in their history.
-- The other conversation is over, or the window was closed: the records may
-  still say switched (that conversation left no end record, or a new process
-  took over the old process id). Inspect that window with a fresh
-  observation and follow the judgment - a window that is gone is judged
-  absent, and its steps bring it back, after which status no longer names
-  it.
+- The other conversation is over, or the window was closed: once the host
+  records that conversation's end, status stops naming the window as
+  switched. The
+  records may still say switched when no end was recorded (a pane killed
+  outright) or a new process took over the old process id. Either way,
+  inspect that window with a fresh observation and follow the judgment - a
+  window that is gone is judged absent, and its steps bring it back, after
+  which status no longer names it.
 
 What keeps a conversation is yours to do without asking; say in one sentence
 what you did. Going back to a bound conversation undoes the user's `/clear`

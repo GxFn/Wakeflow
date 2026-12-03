@@ -75,13 +75,18 @@ missing, in one sentence, and wait for their word:
   `claude --desktop` yourself and never pass `--user-agreed` without their
   word. A user who declines opens each folder in the desktop app, or runs
   `claude` in a terminal there, and accepts the dialog.
-- One approval per folder for the `auto` permission mode. The helper starts
-  the background session in the configured mode, but the app applies the
-  folder's remembered mode once it takes the session over, so you set `auto`
-  again right after registration (Step 1). The app may show one approval card
-  for that; the user approves it once and the folder remembers it. A session
-  left on another mode stops for permission prompts and holds cross-session
-  messages for approval.
+- One approval per folder for a window's permission mode. The helper starts
+  the background session in the mode inspect resolved, but the app applies
+  the folder's remembered mode once it takes the session over, so right after
+  registration you set the mode the inspect step carries (Step 1): `auto`
+  unless the config says otherwise, the tighter mode a relaunched session
+  kept, or `auto` where `bypassPermissions` is configured - on this transport
+  you never set another session to `bypassPermissions`, and you tell the user
+  so. The app may show one approval card for that; the user approves it once
+  and the folder remembers it. A session left on another mode stops for
+  permission prompts and holds cross-session messages for approval. Nothing
+  sets reasoning effort after the takeover: the background session starts
+  with the configured one, and whether the app keeps it is not measured yet.
 
 ## The helper and its seven subcommands
 

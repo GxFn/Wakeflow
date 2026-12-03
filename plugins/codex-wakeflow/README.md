@@ -38,8 +38,8 @@ repositories.
    on Claude Code under tmux the command that brings you to those windows and
    the trust dialog to accept in each; under desktop sessions the folders to
    open once so Claude Code trusts them and the one card per folder that
-   confirms the `auto` permission mode, while the windows appear in the app's
-   sidebar.
+   confirms a window's permission mode (`auto` by default), while the windows
+   appear in the app's sidebar.
 3. It ends with a handover card: what each window is for, how to move between
    them, how to come back later, and what to do first - go to the Design
    window and describe your first requirement. Then you close the setup

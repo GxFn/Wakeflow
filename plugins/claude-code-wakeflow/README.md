@@ -38,8 +38,8 @@ repositories.
    on Claude Code under tmux the command that brings you to those windows and
    the trust dialog to accept in each; under desktop sessions the folders to
    open once so Claude Code trusts them and the one card per folder that
-   confirms the `auto` permission mode, while the windows appear in the app's
-   sidebar.
+   confirms a window's permission mode (`auto` by default), while the windows
+   appear in the app's sidebar.
 3. It ends with a handover card: what each window is for, how to move between
    them, how to come back later, and what to do first - go to the Design
    window and describe your first requirement. Then you close the setup
@@ -153,7 +153,7 @@ what trusting them means and, with your agreement, opens each in the desktop app
 records the trust without a further dialog on the current app version; if you would rather
 do it yourself, open each folder in the app or run `claude` in a terminal there and accept
 the dialog; nothing is trusted without your word - and approve the one card per folder the app may show when the Controller switches a
-window there to the `auto` permission mode (the folder remembers it). Closing or
+window there to its permission mode (`auto` by default; the folder remembers it). Closing or
 restarting a window means archiving its session; under `auto` the app may refuse the
 Controller's request even after you agreed, and then you archive (and restore) that session in
 the sidebar yourself - the Controller tells you which one. Maintenance also
@@ -177,7 +177,13 @@ you a one-time question the first time, for example whether to allow reads outsi
 working directories; the Controller tells you which window is asking. If your account has
 no auto mode, ask the Controller to set `hosts.claude-code.launch.permissionMode` to
 `acceptEdits` through maintenance; the windows then stop for a permission prompt on
-commands.
+commands. A window you changed keeps your choice: when it is relaunched, its permission mode
+is kept within what the config allows, so a
+window that already runs in a tighter mode keeps it until you change it there; under the tmux
+transport its mode and reasoning effort also come back when it is resumed, and the effort is
+kept at a relaunch too (under desktop sessions a relaunch uses the configured effort for now).
+When it relaunches a window, the Controller tells you each value it kept from that window,
+tightened to the config or could not keep.
 
 Both hosts, and the usual reason something is silently missing:
 

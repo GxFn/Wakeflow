@@ -12,7 +12,8 @@ const IN_PROCESS_START_SOURCES = Object.freeze([
 ]);
 /** 一个新的宿主进程开始会话时的来源：同一个进程号上的这种开始是进程号被另一个进程用了，不是切换。 */
 const NEW_PROCESS_START_SOURCE = "startup";
-function sessionStartLoadsRuntime(startSource) {
+/** 这条 SessionStart 是不是一个宿主进程在这一刻装载了运行时（一个进程段的开始）；会话的推理强度也按它分段。 */
+export function sessionStartLoadsRuntime(startSource) {
     return startSource === null || !IN_PROCESS_START_SOURCES.includes(startSource);
 }
 /** Claude Code 空闲提示的通知类型：窗口没有在等人（I14）。 */

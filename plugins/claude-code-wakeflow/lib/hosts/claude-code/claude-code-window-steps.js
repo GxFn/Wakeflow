@@ -7,8 +7,13 @@ function helper(command, args, input) {
 function registration(operation, observation) {
     return Object.freeze({ kind: "registration", operation, observation });
 }
-function hostTool(tool, needs) {
-    return Object.freeze({ kind: "host-tool", tool, needs: Object.freeze([...needs]) });
+function hostTool(tool, needs, value = null) {
+    return Object.freeze({
+        kind: "host-tool",
+        tool,
+        needs: Object.freeze([...needs]),
+        ...(value === null ? {} : { value }),
+    });
 }
 function askUser(reason) {
     return Object.freeze([
@@ -77,11 +82,15 @@ const SEND_CONTINUE = hostTool("send_message", ["session", "continue-text"]);
  * 印出那一句；发送是 app 的 `send_message`。
  */
 const desktopContinue = (input) => Object.freeze([helper("nudge", windowArguments(input), null), SEND_CONTINUE]);
-/** 开一个新会话、登记或换绑，再设权限模式与标题（app 接管时会套用文件夹记住的模式）。 */
+/**
+ * 开一个新会话、登记或换绑，再设权限模式与标题（app 接管时会套用文件夹记住的模式）。要设的模式是这一次解析出的
+ * （1.4.11）：会话改过的在配置的限度内保留，配置的 bypassPermissions 在这里是 auto。推理强度这一版不设（接管之后
+ * `--effort` 还在不在没有量过，登记簿 X 节）。
+ */
 const desktopLaunch = (input) => Object.freeze([
     helper("launch", windowArguments(input), "inspect-result"),
     registration(input.bound ? "replace" : "register", "helper-output"),
-    hostTool("set_session_permission_mode", ["session", "permission-mode"]),
+    hostTool("set_session_permission_mode", ["session", "permission-mode"], input.launchValues?.permissionMode?.used ?? null),
     hostTool("set_session_title", ["session", "title"]),
 ]);
 const DESKTOP_STEPS = Object.freeze({

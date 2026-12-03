@@ -32,6 +32,7 @@ import { peekWakeflowMaintenanceIntentWriter } from "../../workspace/maintenance
 import { inspectWakeflowPrivateModes, wakeflowPrivateModeAreas, } from "../../workspace/maintenance/wakeflow-private-mode-census.js";
 import { previewWakeflowStaticMaterialization } from "../../workspace/maintenance/wakeflow-static-materialization-preview.js";
 import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspectionError, } from "../../workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
+import { isWakeflowWindowCarriedSessionValueName } from "../../workspace/wakeflow-window-session-values.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { STATUS_CONTRACT, VERIFY_CONTRACT, WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { capStatusList, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, nextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, } from "./decide.js";
@@ -726,10 +727,14 @@ function windowNeedsHandling(window) {
         window.attention?.status === "needed" ||
         window.runtime.status === "stale");
 }
-/** 登记时与现在不同的取值，按名字排序；两边都没有的名字不出现。 */
+/**
+ * 登记时与现在不同的取值，按名字排序；两边都没有的名字不出现。Wakeflow 带过去的会话取值（1.4.11 起绑定取值表里的
+ * `sessionPermissionMode`、`sessionEffort`）不是配置的启动取值，不比较：执行摘要也不覆盖它们。
+ */
 function launchValueChanges(registered, current) {
     return [...new Set([...Object.keys(registered), ...Object.keys(current)])]
         .sort()
+        .filter((field) => !isWakeflowWindowCarriedSessionValueName(field))
         .filter((field) => (registered[field] ?? null) !== (current[field] ?? null))
         .map((field) => ({
         field,

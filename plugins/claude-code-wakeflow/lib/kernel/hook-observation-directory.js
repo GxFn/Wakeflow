@@ -6,7 +6,13 @@ import { UUID_V4_PATTERN_BODY } from "../foundation/identity/uuid-v4.js";
 import { throwIfAborted } from "../foundation/node/abort-signal.js";
 import { fail } from "./error.js";
 import { hostHookObservationsRootRef } from "./layout.js";
-export const HOST_HOOK_FILE_NAME_PATTERN = new RegExp(`^(\\d{8}T\\d{9}Z)-(session-start|user-prompt-submit|stop|session-end|turn-complete|notification)-(${UUID_V4_PATTERN_BODY})\\.json$`, "u");
+/**
+ * 记录文件名 `<紧凑时刻>-<事件>-<记录标识>.json`。事件段按文法认（1.4.11）：后来的构建写的新事件名也是"记录命名"，
+ * 读者在预筛里跳过它（不读、不计 skipped），修剪照龄删它；1.4.10 及更早的读者把它算成外来文件，计入 skipped
+ * 且永不修剪，所以新事件要晚一版才写。写入方只写 `HOST_HOOK_EVENTS` 里的事件。标识是固定形状的 UUID，事件段
+ * 与它之间的切分因此唯一。
+ */
+export const HOST_HOOK_FILE_NAME_PATTERN = new RegExp(`^(\\d{8}T\\d{9}Z)-([a-z][a-z0-9-]{0,31})-(${UUID_V4_PATTERN_BODY})\\.json$`, "u");
 /**
  * 新记录写在按 UTC 日分的目录下（1.4.3，open-items B15）。此前还按记录标识的前两位再分一层：一个用了
  * 一个月的工作区里 618 条记录散在 501 个目录中，平均每个目录 1.2 个文件，status 每次全读一遍时目录比记录

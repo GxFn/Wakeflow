@@ -77,9 +77,108 @@ function launchPreferences(model, role, template) {
         permissionMode: launch?.permissionMode ?? template.permissionMode,
     };
 }
+/**
+ * Claude Code 的权限模式从紧到松（1.4.11，计划第 3 节的表）：`default` 是界面上的手动。会话的模式只按这个次序与
+ * 配置的比较，取较紧的那个；`plan`、`dontAsk` 与认不出的词不在表里，不带。配置只写得出后三个。
+ */
+const PERMISSION_MODE_ORDER = Object.freeze([
+    "default",
+    "acceptEdits",
+    "auto",
+    "bypassPermissions",
+]);
+/** Claude Code 认得的推理强度（宿主的集合，比配置的 medium–max 宽）：会话的取值只在这里面才带。 */
+const EFFORT_LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
+/** 桌面上 Controller 从不把别的会话设成这个模式：表的结果是它时设 `auto`（计划第 3 节）。 */
+const DESKTOP_WITHHELD_PERMISSION_MODE = "bypassPermissions";
+const DESKTOP_PERMISSION_MODE_SUBSTITUTE = "auto";
+function resolvedValue(configured, observed, used, source) {
+    return Object.freeze({ configured, observed, used, source });
+}
+/** 按表：会话的模式比配置紧就用它，比配置松就用配置的；不在表里的不带；桌面上结果是 bypassPermissions 时设 auto。 */
+function resolvePermissionMode(configured, observed, desktop) {
+    const configuredRank = PERMISSION_MODE_ORDER.indexOf(configured);
+    const observedRank = observed === null ? -1 : PERMISSION_MODE_ORDER.indexOf(observed);
+    let used = configured;
+    let source = "configured";
+    if (observed !== null && observed !== configured) {
+        if (observedRank < 0 || configuredRank < 0)
+            source = "not-kept";
+        else if (observedRank < configuredRank) {
+            used = observed;
+            source = "session";
+        }
+        else
+            source = "tightened";
+    }
+    if (desktop && used === DESKTOP_WITHHELD_PERMISSION_MODE) {
+        return resolvedValue(configured, observed, DESKTOP_PERMISSION_MODE_SUBSTITUTE, "transport");
+    }
+    return resolvedValue(configured, observed, used, source);
+}
+/**
+ * 使用者改的推理强度在宿主的集合里才带。桌面这一版不带（1.4.11 的决定）：接管之后 `--effort` 还在不在没有量过，
+ * 设强度的 app 工具对不是 Controller 起的会话每次都要问使用者，所以桌面照配置启动，会话的取值报 `transport`。
+ */
+function resolveEffort(configured, observed, desktop) {
+    if (observed === null || observed === configured) {
+        return resolvedValue(configured, observed, configured, "configured");
+    }
+    if (!EFFORT_LEVELS.includes(observed)) {
+        return resolvedValue(configured, observed, configured, "not-kept");
+    }
+    if (desktop)
+        return resolvedValue(configured, observed, configured, "transport");
+    return resolvedValue(configured, observed, observed, "session");
+}
+/**
+ * 一个函数定下这个窗口的启动取值（1.4.11，挑错 M3）：没有会话取值时 `resolved` 的每一项都是配置的（桌面上配置的
+ * bypassPermissions 除外），`values` 是登记与比较用的配置取值。两个渲染器与解析器都从这里取。
+ */
+function resolveClaudeCodeLaunch(input, session) {
+    const template = input.profile.launch;
+    if (template.kind !== "tmux-session" && template.kind !== "desktop-session") {
+        throw new Error("Expected a session launch template.");
+    }
+    const { host, effort, modelName, permissionMode } = launchPreferences(input.model, input.intent.role, template);
+    const desktop = template.kind === "desktop-session";
+    const configured = {
+        transport: desktop ? "desktop" : "tmux",
+        model: modelName,
+        effort,
+        permissionMode,
+    };
+    const values = desktop
+        ? configured
+        : {
+            ...configured,
+            tmuxSocket: host?.tmux?.socketName ?? null,
+            tmuxSession: claudeCodeTmuxSessionNameFor(host?.tmux?.sessionName ?? template.sessionName, input.intent),
+        };
+    return {
+        values,
+        resolved: Object.freeze({
+            model: resolvedValue(modelName, null, modelName, "configured"),
+            effort: resolveEffort(effort, session?.effort ?? null, desktop),
+            permissionMode: resolvePermissionMode(permissionMode, session?.permissionMode ?? null, desktop),
+        }),
+    };
+}
+/** 渲染器用的两项：给了解析结果用它的 `used`，没给就按没有会话取值解析一次（结果同上面的规则）。 */
+function usedLaunchValues(input) {
+    const resolved = input.resolved ?? resolveClaudeCodeLaunch(input, null).resolved;
+    const effort = resolved.effort?.used;
+    const permissionMode = resolved.permissionMode?.used;
+    if (typeof effort !== "string" || typeof permissionMode !== "string") {
+        throw new Error("Expected resolved effort and permission mode.");
+    }
+    return { effort, permissionMode };
+}
 function renderTmuxSessionLaunch(input, template) {
     const { model, intent, profile, attachedWorktrees: attached } = input;
-    const { host, effort, modelName, permissionMode } = launchPreferences(model, intent.role, template);
+    const { host, modelName } = launchPreferences(model, intent.role, template);
+    // 重开带解析出的权限模式与强度；恢复、原地重启与 `--undo-clear` 由助手丢掉模型与权限模式，强度照这里的带。
+    const { effort, permissionMode } = usedLaunchValues(input);
     return {
         kind: profile.hostId,
         tmux: {
@@ -113,7 +212,9 @@ function renderTmuxSessionLaunch(input, template) {
  */
 function renderDesktopSessionLaunch(input, template) {
     const { model, intent, profile, attachedWorktrees: attached } = input;
-    const { effort, modelName, permissionMode } = launchPreferences(model, intent.role, template);
+    const { modelName } = launchPreferences(model, intent.role, template);
+    // `--bg` 那一轮用解析出的权限模式（不会是 bypassPermissions）与配置的强度；接管之后由 Controller 照步骤设模式。
+    const { effort, permissionMode } = usedLaunchValues(input);
     return {
         kind: "claude-code-desktop",
         desktop: {
@@ -136,29 +237,17 @@ function renderDesktopSessionLaunch(input, template) {
     };
 }
 /**
- * 这个窗口解析后的启动取值（open-items G14、X28）：与上面两个渲染器用同一个 `launchPreferences`，所以登记进
- * 绑定的就是启动命令里实际带的值。tmux 传输另带 socket 与会话名（改了它们，窗口就不在配置说的地方）。
+ * 这个窗口配置的启动取值（open-items G14、X28）：登记进绑定、算执行摘要、status 逐项比较的那一份，与解析器同一个
+ * 函数。绑定记配置的取值；这一次实际用的（会话改过而带上的）在 inspect 的 `launchValues`，带上的会话取值另写进
+ * 绑定取值表的两个名字（1.4.11）。tmux 传输另带 socket 与会话名（改了它们，窗口就不在配置说的地方）。
  */
-export const renderClaudeCodeWindowLaunchValues = (input) => {
-    const template = input.profile.launch;
-    if (template.kind !== "tmux-session" && template.kind !== "desktop-session") {
-        throw new Error("Expected a session launch template.");
-    }
-    const { host, effort, modelName, permissionMode } = launchPreferences(input.model, input.intent.role, template);
-    const values = {
-        transport: template.kind === "tmux-session" ? "tmux" : "desktop",
-        model: modelName,
-        effort,
-        permissionMode,
-    };
-    if (template.kind !== "tmux-session")
-        return values;
-    return {
-        ...values,
-        tmuxSocket: host?.tmux?.socketName ?? null,
-        tmuxSession: claudeCodeTmuxSessionNameFor(host?.tmux?.sessionName ?? template.sessionName, input.intent),
-    };
-};
+export const renderClaudeCodeWindowLaunchValues = (input) => resolveClaudeCodeLaunch(input, null).values;
+/**
+ * 启动取值的解析（1.4.11，open-items H18、L36）：权限模式取会话的与配置的里较紧的（计划第 3 节的表；`plan`、
+ * `dontAsk`、认不出的不带），桌面上不设 bypassPermissions；推理强度带使用者改的、宿主集合里的取值（桌面这一版
+ * 照配置）；模型照配置。
+ */
+export const resolveClaudeCodeWindowLaunchValues = (input) => resolveClaudeCodeLaunch(input, input.session).resolved;
 /**
  * 这个窗口的会话实际在哪个目录里启动（相对工作区根）：pod 的产品窗口在助手准备的检出里
  * （`<仓库>/.claude/worktrees/<名字>`，tmux 由 `claude --worktree` 进入，桌面以它为 cwd），其余窗口就在配置的

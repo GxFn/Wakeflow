@@ -128,9 +128,21 @@ only where the action is `ask-user`. It may be this window: a fresh session
 here after a clear meets its own window as `cleared` first; adopt it, then
 go on from `next`. After an adoption a window whose process started under an
 older plugin still reads `stale`. A `launch-and-bind` on a window that is
-still open starts a fresh session at the configured launch values: the model
-and permission mode the user had set there are not kept. Name the window and
-say so before anything is delivered to it. Where `steps` is empty for an action other
+still open starts a fresh session, and a model the user set there by hand is
+not kept. Where inspect reports `launchValues`, they say what the session
+had and what the launch uses: before anything is delivered to that window,
+name it and, in one sentence, every value whose `source` is not
+`configured` - `session` (the session's tighter value is kept), `tightened`
+or `not-kept` (the session's value is not kept; the configured one is used),
+`transport` (this transport sets another value) - and that a hand-set model
+is not kept, with the way back: change it in that window, and one turn there
+makes it count. What the session had comes from its hook records, so a
+change made after its last turn, in a cleared session before it was adopted,
+or to the effort before the first turn after a restart is not seen, and a
+choice whose records aged out (30 days) is kept only where an earlier
+relaunch carried it. Where `launchValues` is null,
+the fresh session starts at the configured values; say so the same way.
+Where `steps` is empty for an action other
 than `none` and `wait-for-turn`, this host has no helper for it and the
 launch step's text applies.
 

@@ -46,6 +46,11 @@ import {
 } from "../../application/observation/window-facts.js";
 import { judgeWindow, type WindowVerdict } from "../../application/observation/window-judgment.js";
 import { deriveWindowRuntime } from "../../application/observation/window-runtime.js";
+import { createClearedSessionLinkBuilder } from "../../application/observation/cleared-session-link.js";
+import {
+  clearedSessionChainOf,
+  windowSessionChoicesOf,
+} from "../../application/observation/window-session-choices.js";
 import {
   createWindowSessionFactsBuilder,
   NO_WINDOW_SESSION_FACTS,
@@ -60,7 +65,9 @@ import {
 } from "../../kernel/helper-observation-file.js";
 import {
   HOST_HOOK_RECORDS_MAXIMUM,
+  type HostHookObservation,
   readHostHookObservations,
+  scanHostHookObservations,
 } from "../../kernel/hook-observations.js";
 import { demandFinalRootRef, hostRuntimeRootRef } from "../../kernel/layout.js";
 import type { NextProjection } from "../../kernel/next-projection.js";
@@ -133,6 +140,12 @@ import {
   wakeflowWindowHostBindingRef,
   wakeflowWindowHostBindingRootRef,
 } from "../../workspace/wakeflow-window-runtime-paths.js";
+import {
+  type WakeflowWindowResolvedLaunchValues,
+  type WakeflowWindowSessionChoices,
+  wakeflowWindowCarriedSessionChoices,
+  wakeflowWindowCarriedSessionValues,
+} from "../../workspace/wakeflow-window-session-values.js";
 import { compileWakeflowWindowRuntimeRegisteredProjectionEntry } from "../../workspace/window-runtime/wakeflow-window-runtime-registered-projection.js";
 import {
   compileWakeflowWindowRuntimeUnregisteredProjectionSet,
@@ -268,6 +281,11 @@ interface HookSessions {
   readonly cwdBySession: ReadonlyMap<string, string>;
   /** 同一批记录上的会话事实（1.4.10）：inspect 的窗口判断读它。 */
   readonly index: Readonly<WindowSessionIndex>;
+  /**
+   * 绑定会话沿清空接替链的记录（1.4.11）：会话最后的权限模式与推理强度从这里取（`window-session-choices`）。只在
+   * 要解析启动取值时（inspect、宿主带解析器的 replace）加载，否则为空。
+   */
+  readonly chainRecords: readonly Readonly<HostHookObservation>[];
 }
 
 interface LoadedState {
@@ -280,6 +298,11 @@ interface LoadedState {
   readonly claimOrphan: boolean;
   readonly locator: Readonly<WindowLocatorRecord> | null;
   readonly sessions: HookSessions;
+  /**
+   * 绑定窗口的会话最后有的取值（1.4.11）：接替链的记录与绑定里带过去的。没有绑定、或这次调用不解析启动取值时为
+   * null（照配置）。
+   */
+  readonly sessionChoices: Readonly<WakeflowWindowSessionChoices> | null;
   /** worktree pod 里本 pod 已登记的 worktree 回执；Test 窗口的执行说明据此列附加目录。 */
   readonly worktreeReceipts: readonly Readonly<PodWorktreeReceipt>[];
   readonly now: UtcInstant;
@@ -491,37 +514,76 @@ async function queryHookRecords(
 }
 
 /**
- * 绑定会话自己的其余记录（提示、停止、通知……）：对话过没有、宿主是不是在等使用者（最近一条是通知，A7）。开始与结束
- * 由全部会话的那两次查询给出，这里不重复。
+ * 这几个会话自己的其余记录（提示、停止、通知……）：一遍流式扫描，开始与结束由全部会话的那两次查询给出，这里不
+ * 重复。会话过滤在读完文件之后（内核读每个记录文件），所以一个会话与几个会话的代价相同；超出保留上限或有读不出的
+ * 记录都证明不了"没有"，按读不出失败。
  */
-async function ownRecordsOf(context: EndpointContext, sessionId: string) {
-  const records = await queryHookRecords(context, { sessionId });
-  return records.filter(
-    (record) => record.event !== "session-start" && record.event !== "session-end",
+async function sessionRecordsOf(
+  context: EndpointContext,
+  sessionIds: ReadonlySet<string>,
+): Promise<readonly Readonly<HostHookObservation>[]> {
+  if (sessionIds.size === 0) return Object.freeze([]);
+  const records: Readonly<HostHookObservation>[] = [];
+  const scan = await scanHostHookObservations(
+    context.root,
+    context.host.hostId,
+    {},
+    (record) => {
+      if (!sessionIds.has(record.sessionId)) return;
+      if (record.event === "session-start" || record.event === "session-end") return;
+      if (records.length >= HOST_HOOK_RECORDS_MAXIMUM)
+        fail("io-failure", "observation-query-incomplete", "$observations");
+      records.push(record);
+    },
+    signalOptions(context.signal),
   );
+  if (scan.unreadable > 0) fail("io-failure", "observation-query-unavailable", "$observations");
+  return Object.freeze(records);
+}
+
+/** 这次加载要读哪几个会话自己的记录：给窗口判断的绑定会话（inspect），与要解析启动取值的绑定会话的接替链。 */
+interface HookSessionSubjects {
+  /** 窗口判断要它的提示与通知（对话过没有、在不在等使用者）；不判断为 null。 */
+  readonly judged: string | null;
+  /** 要解析启动取值：沿它的清空接替链取记录（1.4.11）；不解析为 null。 */
+  readonly choices: string | null;
+}
+
+/** 由开始与结束记录建清空链接，取会话与它的前任；不解析启动取值时为空。 */
+function chainOf(
+  subject: string | null,
+  starts: readonly Readonly<HostHookObservation>[],
+  ends: readonly Readonly<HostHookObservation>[],
+): readonly string[] {
+  if (subject === null) return Object.freeze([]);
+  const links = createClearedSessionLinkBuilder(HOST_HOOK_RECORDS_MAXIMUM);
+  for (const record of starts) links.add(record);
+  for (const record of ends) links.add(record);
+  return clearedSessionChainOf(links.build(), subject);
 }
 
 /**
  * hook 观察是端点的会话证据：`session-start` 按窗口根匹配（登记证据）；会话的窗口事实——结束了没有、是不是
  * 被清空、对话过没有、清空之后的接续、进程后来跑了谁、在哪份制品下启动——按 `window-session-facts` 的规则从同一批
- * 记录汇总，与 status 是同一条规则（1.4.10）。端点只按事件查询：全部开始与结束记录；要给窗口判断时（inspect，
- * `promptSessionId` 是绑定会话）再加绑定会话自己的其余记录（对话过没有；宿主在不在等使用者，A7）。接续规则要看
- * 绑定会话最新的一条记录是不是清空的结束；会话被清空之后宿主不再为它写提示、停止或通知记录，所以不必为别的会话把
- * 全部记录扫一遍（status 扫一遍）。release-claim 不把清空的结束算作持有者已结束（Y25）；退役核实只看"已结束"，
- * 不分原因。
+ * 记录汇总，与 status 是同一条规则（1.4.10）。端点先按事件查询全部开始与结束记录；要给窗口判断时（inspect）再加
+ * 绑定会话自己的其余记录（对话过没有；宿主在不在等使用者，A7）。接续规则要看绑定会话最新的一条记录是不是清空的
+ * 结束；会话被清空之后宿主不再为它写提示、停止或通知记录，所以不必为别的会话把全部记录收下（status 收下全部）。
+ * 要解析启动取值时（1.4.11）再收绑定会话沿清空接替链各会话的记录，与判断要的那一个会话同一遍扫描。release-claim
+ * 不把清空的结束算作持有者已结束（Y25）；退役核实只看"已结束"，不分原因。
  */
 async function loadHookSessions(
   context: EndpointContext,
   window: Readonly<WakeflowWindowRuntimeDesiredWindow>,
   observation: CreationObservation | null,
   receipts: readonly Readonly<PodWorktreeReceipt>[],
-  promptSessionId: string | null,
+  subjects: Readonly<HookSessionSubjects>,
 ): Promise<HookSessions> {
   const matches = await sessionRootMatcher(context, window, observation, receipts);
   const started = new Set<string>();
   const cwdBySession = new Map<string, string>();
   const facts = createWindowSessionFactsBuilder(HOST_HOOK_RECORDS_MAXIMUM);
-  for (const record of await queryHookRecords(context, { event: "session-start" })) {
+  const starts = await queryHookRecords(context, { event: "session-start" });
+  for (const record of starts) {
     // 会话的生命周期按它全部的 start 记录算（resume 从别的目录起也是活过来）；窗口根匹配只决定登记证据。
     facts.add(record);
     if (!(await matches(record.cwd))) continue;
@@ -530,9 +592,12 @@ async function loadHookSessions(
   }
   const ends = await queryHookRecords(context, { event: "session-end" });
   for (const record of ends) facts.add(record);
-  if (promptSessionId !== null) {
-    for (const record of await ownRecordsOf(context, promptSessionId)) facts.add(record);
-  }
+  const chain = new Set(chainOf(subjects.choices, starts, ends));
+  const others = await sessionRecordsOf(
+    context,
+    new Set([...chain, ...(subjects.judged === null ? [] : [subjects.judged])]),
+  );
+  for (const record of others) if (record.sessionId === subjects.judged) facts.add(record);
   const index = facts.build();
   const ended = new Set<string>();
   const clearEnded = new Set<string>();
@@ -542,7 +607,10 @@ async function loadHookSessions(
     ended.add(sessionId);
     if (end === "clear") clearEnded.add(sessionId);
   }
-  return Object.freeze({ started, ended, clearEnded, cwdBySession, index });
+  const chainRecords = Object.freeze(
+    [...starts, ...others].filter((record) => chain.has(record.sessionId)),
+  );
+  return Object.freeze({ started, ended, clearEnded, cwdBySession, index, chainRecords });
 }
 
 async function loadWorktreeReceipts(
@@ -597,11 +665,32 @@ async function claimOrphanOf(
   });
 }
 
-/** `judge`：这次调用要给窗口判断（inspect），会话事实里还要读绑定会话的提示记录。 */
+/**
+ * 这次调用要读什么：`judge` 要给窗口判断（inspect），会话事实里还要读绑定会话的提示记录；`choices` 要解析启动
+ * 取值（inspect，与把带上的会话取值写进绑定的 replace），读绑定会话沿接替链的记录（1.4.11）。
+ */
+interface LoadNeeds {
+  readonly judge: boolean;
+  readonly choices: boolean;
+}
+
+/** 绑定会话最后有的取值：接替链的记录加绑定里带过去的；没有绑定或不解析时为 null。 */
+function sessionChoicesOf(
+  binding: Readonly<WakeflowWindowHostBinding> | null,
+  sessions: HookSessions,
+  needs: Readonly<LoadNeeds>,
+): Readonly<WakeflowWindowSessionChoices> | null {
+  if (binding === null || !needs.choices) return null;
+  return windowSessionChoicesOf({
+    records: sessions.chainRecords,
+    carried: wakeflowWindowCarriedSessionChoices(binding.launch?.values),
+  });
+}
+
 async function loadState(
   context: EndpointContext,
   observation: CreationObservation | null,
-  judge: boolean,
+  needs: Readonly<LoadNeeds>,
 ): Promise<LoadedState> {
   const bindings = await loadBindings(context);
   const now = readUtcWallClock(context.clock);
@@ -621,7 +710,9 @@ async function loadState(
         clearEnded: new Set<string>(),
         cwdBySession: new Map<string, string>(),
         index: NO_WINDOW_SESSION_FACTS,
+        chainRecords: Object.freeze([]),
       }),
+      sessionChoices: null,
       worktreeReceipts: Object.freeze([]),
       now,
     });
@@ -638,6 +729,11 @@ async function loadState(
         context.signal,
       )
     : null;
+  const boundSessionId = binding?.handle.value ?? null;
+  const sessions = await loadHookSessions(context, window, observation, worktreeReceipts, {
+    judged: needs.judge ? boundSessionId : null,
+    choices: needs.choices ? boundSessionId : null,
+  });
   return Object.freeze({
     bindings,
     binding,
@@ -646,13 +742,8 @@ async function loadState(
     claimExpired: claim !== null && claimExpiredAt(claim, now),
     claimOrphan: claim !== null && (await claimOrphanOf(context, claim, binding)),
     locator,
-    sessions: await loadHookSessions(
-      context,
-      window,
-      observation,
-      worktreeReceipts,
-      judge ? (binding?.handle.value ?? null) : null,
-    ),
+    sessions,
+    sessionChoices: sessionChoicesOf(binding, sessions, needs),
     worktreeReceipts,
     now,
   });
@@ -871,12 +962,33 @@ function executionInstructions(
   context: EndpointContext,
   intent: Readonly<WakeflowWindowLaunchIntent>,
   receipts: readonly Readonly<PodWorktreeReceipt>[],
+  resolved: Readonly<WakeflowWindowResolvedLaunchValues> | null,
 ): JsonObject {
   return context.currentHost.renderLaunchInstructions({
     model: context.snapshot.model,
     intent,
     profile: context.host.resourceProfile,
     attachedWorktrees: attachedWorktreeViews(context, intent, receipts),
+    resolved,
+  });
+}
+
+/**
+ * 这一次的启动取值（1.4.11，open-items H18、L36）：宿主的解析器拿配置与绑定会话最后有的取值定下每一项用什么，
+ * inspect 的启动参数、这种传输的步骤与结果的 `launchValues` 用同一份，登记与换绑用它写带上的会话取值。宿主没有
+ * 解析器（Codex）时为 null，一律照配置。
+ */
+function resolvedLaunchValuesOf(
+  context: EndpointContext,
+  session: Readonly<WakeflowWindowSessionChoices> | null,
+): Readonly<WakeflowWindowResolvedLaunchValues> | null {
+  const resolve = context.currentHost.resolveLaunchValues;
+  if (resolve === undefined || context.intent === null) return null;
+  return resolve({
+    model: context.snapshot.model,
+    intent: context.intent,
+    profile: context.host.resourceProfile,
+    session,
   });
 }
 
@@ -926,10 +1038,16 @@ function nextFor(
 /**
  * 握手时的启动事实（open-items G14、A3）：取值与摘要由服务端按此刻的 Config 与宿主画像为这个窗口算出，
  * 不取 Agent 的说法；宿主版本是助手读出、Agent 转报的，原样记下。门面没有取值渲染器时不记。
+ *
+ * 1.4.11（B1）：服务端照 inspect 的做法再解析一次（被换下的绑定会话的接替链与它带过去的取值，加此刻的配置），
+ * 被带上的会话取值（`source: session`）写进取值表的 `sessionPermissionMode` / `sessionEffort`；用的是配置取值时
+ * 不写。执行摘要仍只覆盖配置的取值，所以带上的取值不让 status 显示漂移。重开之后还没对话过的会话再被重开时，
+ * 链上没有观察，就从这里取回上一次带过去的。
  */
 function launchFactsFor(
   context: EndpointContext,
   observation: CreationObservation,
+  loaded: LoadedState,
 ): { readonly launch?: Readonly<WakeflowWindowHostBindingLaunch> } {
   const render = context.currentHost.renderLaunchValues;
   if (render === undefined || context.intent === null) return {};
@@ -938,6 +1056,9 @@ function launchFactsFor(
     intent: context.intent,
     profile: context.host.resourceProfile,
   });
+  const carried = wakeflowWindowCarriedSessionValues(
+    resolvedLaunchValuesOf(context, loaded.sessionChoices),
+  );
   return {
     launch: Object.freeze({
       executionDigest: computeWakeflowWindowLaunchExecutionDigest(
@@ -945,7 +1066,7 @@ function launchFactsFor(
         values,
         context.snapshot.model.storage.ledgerRoot,
       ),
-      values,
+      values: Object.freeze({ ...values, ...carried }),
       hostVersion: observation.hostVersion ?? null,
     }),
   };
@@ -1113,6 +1234,7 @@ async function inspectionResult(
     fail("not-found", "window-unknown", "$request.windowId");
   }
   const judgment = await windowJudgmentOf(context, loaded, context.window.windowId, liveness);
+  const launchValues = resolvedLaunchValuesOf(context, loaded.sessionChoices);
   return {
     kind: "WakeflowWindowBindingInspection",
     schemaVersion: WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION,
@@ -1135,8 +1257,15 @@ async function inspectionResult(
       },
       worktree: context.intent.worktree,
       attachedWorktrees: context.intent.attachedWorktrees,
-      execution: executionInstructions(context, context.intent, loaded.worktreeReceipts),
+      execution: executionInstructions(
+        context,
+        context.intent,
+        loaded.worktreeReceipts,
+        launchValues,
+      ),
     },
+    // 1.4.11：这一次用的启动取值与它们怎么定的；不是 `configured` 的，Controller 在重开之后、投递之前说出来。
+    launchValues,
     binding:
       loaded.binding === null
         ? { status: "unregistered" }
@@ -1153,6 +1282,7 @@ async function inspectionResult(
         reason: judgment.reason,
         windowId: context.window.windowId,
         bound: loaded.binding !== null,
+        launchValues,
       }),
     },
     next: nextFor(
@@ -1365,7 +1495,7 @@ async function applyRegister(
       launchIntentDigest: observation.launchIntentDigest,
       handle: admitHandle(context, observation),
       observedAt: parseUtcInstant(observation.observedAt, "$request.observation.observedAt"),
-      ...launchFactsFor(context, observation),
+      ...launchFactsFor(context, observation, loaded),
     },
     store,
   );
@@ -1400,7 +1530,7 @@ async function applyReplace(
       launchIntentDigest: observation.launchIntentDigest,
       observedAt: parseUtcInstant(observation.observedAt, "$request.observation.observedAt"),
       registeredAt,
-      ...launchFactsFor(context, observation),
+      ...launchFactsFor(context, observation, loaded),
     },
     context.host.identityProfile,
   );
@@ -1754,7 +1884,23 @@ async function inspectLiveness(
 
 async function inspectOperation(context: EndpointContext, request: InspectRequest) {
   const liveness = await inspectLiveness(context, request);
-  return inspectionResult(context, await loadState(context, null, true), liveness);
+  const needs = { judge: true, choices: context.currentHost.resolveLaunchValues !== undefined };
+  return inspectionResult(context, await loadState(context, null, needs), liveness);
+}
+
+/**
+ * 换绑把带上的会话取值写进绑定（1.4.11）：只有宿主既记启动事实、又解析启动取值时才读接替链的记录。登记的窗口
+ * 没有绑定（有的话是重放或被拒），relocate 不动绑定，都不读。
+ */
+function operationNeeds(context: EndpointContext, request: OperationRequest): Readonly<LoadNeeds> {
+  const host = context.currentHost;
+  return {
+    judge: false,
+    choices:
+      request.operation === "replace" &&
+      host.renderLaunchValues !== undefined &&
+      host.resolveLaunchValues !== undefined,
+  };
 }
 
 async function executeOperation(context: EndpointContext, request: OperationRequest) {
@@ -1765,7 +1911,7 @@ async function executeOperation(context: EndpointContext, request: OperationRequ
       request.operation === "relocate"
       ? request.observation
       : null,
-    false,
+    operationNeeds(context, request),
   );
   const decision = decideEndpointCommand(
     request.windowId,

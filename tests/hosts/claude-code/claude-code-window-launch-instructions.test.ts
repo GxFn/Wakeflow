@@ -6,6 +6,7 @@ import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wa
 import {
   renderClaudeCodeWindowLaunchInstructions,
   renderClaudeCodeWindowLaunchValues,
+  resolveClaudeCodeWindowLaunchValues,
 } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import {
   claudeCodeDesktopWorkspaceHostResourceProfile,
@@ -28,6 +29,9 @@ import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config
  * `desktop.title` 与 tmux 窗口名同一规则，其余参数（permission mode、effort、model、`--add-dir`）与 tmux 完全相同，
  * worktree 事实只有 note 不同；项目聊天模板抛错。增删一个 pod 时 main pod 窗口的意图摘要与两种渲染都不变，
  * 只有启动参数真变了的窗口摘要才变（open-items D11）。
+ * 1.4.11（H18、L36）：同一个函数解析启动取值——会话的权限模式按计划第 3 节的表与配置的取较紧的（每一种观察到的
+ * 取值对每一种配置、两种传输逐格钉住），桌面上表的结果是 bypassPermissions 时设 auto；推理强度带使用者改的、宿主
+ * 集合里的取值（桌面这一版照配置）；模型照配置；参数用解析出的取值，登记用的配置取值不变。
  */
 
 const REPOSITORY_ID = parseWakeflowDurableIdOfKind(
@@ -601,4 +605,163 @@ test("Codex 的启动取值：只有用户配置的模型与思考档，没配�
     }),
     { transport: "project-thread", model: "gpt", effort: "high" },
   );
+});
+
+type Source = "configured" | "session" | "tightened" | "not-kept" | "transport";
+
+/** 解析一次：配置的 `hosts` 段、传输、角色与会话最后的取值。 */
+function resolveFor(
+  launch: Record<string, unknown>,
+  desktop: boolean,
+  session: { readonly permissionMode: string | null; readonly effort: string | null } | null,
+) {
+  const raw = rawConfig({ "claude-code": { launch } });
+  const profile = desktop
+    ? claudeCodeDesktopWorkspaceHostResourceProfile
+    : claudeCodeWorkspaceHostResourceProfile;
+  const input = {
+    model: parseWakeflowConfig(raw),
+    intent: intentFor(raw, profile, PRODUCT),
+    profile,
+  };
+  const resolved = resolveClaudeCodeWindowLaunchValues({ ...input, session });
+  const rendered = renderClaudeCodeWindowLaunchInstructions({
+    ...input,
+    attachedWorktrees: [],
+    resolved,
+  }) as { arguments: string[] };
+  const flag = (name: string) => rendered.arguments[rendered.arguments.indexOf(name) + 1];
+  return { resolved, values: renderClaudeCodeWindowLaunchValues(input), flag };
+}
+
+/**
+ * 计划第 3 节的表，另加 `null`（没有观察）与一个认不出的词；每格是 [用的, 来源]。桌面一列只在表的结果是
+ * bypassPermissions 时不同：设 auto，来源 transport。
+ */
+const OBSERVED = [
+  null,
+  "default",
+  "acceptEdits",
+  "auto",
+  "bypassPermissions",
+  "plan",
+  "dontAsk",
+  "futureMode",
+] as const;
+const PERMISSION_TABLE: Readonly<
+  Record<string, Readonly<Record<string, readonly [string, Source]>>>
+> = {
+  acceptEdits: {
+    null: ["acceptEdits", "configured"],
+    default: ["default", "session"],
+    acceptEdits: ["acceptEdits", "configured"],
+    auto: ["acceptEdits", "tightened"],
+    bypassPermissions: ["acceptEdits", "tightened"],
+    plan: ["acceptEdits", "not-kept"],
+    dontAsk: ["acceptEdits", "not-kept"],
+    futureMode: ["acceptEdits", "not-kept"],
+  },
+  auto: {
+    null: ["auto", "configured"],
+    default: ["default", "session"],
+    acceptEdits: ["acceptEdits", "session"],
+    auto: ["auto", "configured"],
+    bypassPermissions: ["auto", "tightened"],
+    plan: ["auto", "not-kept"],
+    dontAsk: ["auto", "not-kept"],
+    futureMode: ["auto", "not-kept"],
+  },
+  bypassPermissions: {
+    null: ["bypassPermissions", "configured"],
+    default: ["default", "session"],
+    acceptEdits: ["acceptEdits", "session"],
+    auto: ["auto", "session"],
+    bypassPermissions: ["bypassPermissions", "configured"],
+    plan: ["bypassPermissions", "not-kept"],
+    dontAsk: ["bypassPermissions", "not-kept"],
+    futureMode: ["bypassPermissions", "not-kept"],
+  },
+};
+
+test("权限模式（1.4.11）：每一种观察到的取值对每一种配置、两种传输——取较紧的，plan、dontAsk 与认不出的不带；桌面上结果是 bypassPermissions 时设 auto；参数就是用的那个，登记的配置取值不变", () => {
+  for (const [configured, row] of Object.entries(PERMISSION_TABLE)) {
+    for (const observed of OBSERVED) {
+      const [tableUsed, tableSource] = row[String(observed)] ?? ["?", "configured"];
+      for (const desktop of [false, true]) {
+        const withheld = desktop && tableUsed === "bypassPermissions";
+        const used = withheld ? "auto" : tableUsed;
+        const source: Source = withheld ? "transport" : tableSource;
+        const { resolved, values, flag } = resolveFor({ permissionMode: configured }, desktop, {
+          permissionMode: observed,
+          effort: null,
+        });
+        const where = `${configured} / ${String(observed)} / ${desktop ? "desktop" : "tmux"}`;
+        deepEqual(resolved.permissionMode, { configured, observed, used, source }, where);
+        equal(flag("--permission-mode"), used, where);
+        equal(values.permissionMode, configured, where);
+      }
+    }
+  }
+  // 没有会话取值（新窗口第一次启动）与给了 null 是同一个结果。
+  deepEqual(resolveFor({ permissionMode: "acceptEdits" }, false, null).resolved.permissionMode, {
+    configured: "acceptEdits",
+    observed: null,
+    used: "acceptEdits",
+    source: "configured",
+  });
+});
+
+test("推理强度（1.4.11）：使用者改的、宿主集合里的取值带上（tmux），集合外的不带；桌面这一版照配置、来源 transport；模型恒为配置的", () => {
+  const cases: readonly (readonly [string | null, boolean, string, Source])[] = [
+    [null, false, "high", "configured"],
+    ["high", false, "high", "configured"],
+    ["low", false, "low", "session"],
+    ["max", false, "max", "session"],
+    ["ultra", false, "high", "not-kept"],
+    [null, true, "high", "configured"],
+    ["low", true, "high", "transport"],
+    ["ultra", true, "high", "not-kept"],
+  ];
+  for (const [observed, desktop, used, source] of cases) {
+    const { resolved, values, flag } = resolveFor(
+      { reasoningEffortByRole: { product: "high" }, modelByRole: { default: "claude-opus" } },
+      desktop,
+      { permissionMode: null, effort: observed },
+    );
+    const where = `${String(observed)} / ${desktop ? "desktop" : "tmux"}`;
+    deepEqual(resolved.effort, { configured: "high", observed, used, source }, where);
+    equal(flag("--effort"), used, where);
+    equal(values.effort, "high", where);
+    deepEqual(
+      resolved.model,
+      { configured: "claude-opus", observed: null, used: "claude-opus", source: "configured" },
+      where,
+    );
+  }
+});
+
+test("同一个函数（挑错 M3）：没有会话取值时解析出的 configured 就是登记用的取值，参数与不给解析结果时逐字节相同", () => {
+  for (const desktop of [false, true]) {
+    for (const permissionMode of ["auto", "acceptEdits"]) {
+      const raw = rawConfig({ "claude-code": { launch: { permissionMode } } });
+      const profile = desktop
+        ? claudeCodeDesktopWorkspaceHostResourceProfile
+        : claudeCodeWorkspaceHostResourceProfile;
+      const input = {
+        model: parseWakeflowConfig(raw),
+        intent: intentFor(raw, profile, PRODUCT),
+        profile,
+      };
+      const resolved = resolveClaudeCodeWindowLaunchValues({ ...input, session: null });
+      const values = renderClaudeCodeWindowLaunchValues(input);
+      for (const name of ["model", "effort", "permissionMode"]) {
+        equal(resolved[name]?.configured, values[name], name);
+        equal(resolved[name]?.used, values[name], name);
+      }
+      deepEqual(
+        renderClaudeCodeWindowLaunchInstructions({ ...input, attachedWorktrees: [], resolved }),
+        renderClaudeCodeWindowLaunchInstructions({ ...input, attachedWorktrees: [] }),
+      );
+    }
+  }
 });

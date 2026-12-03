@@ -1,4 +1,4 @@
-import { deepEqual } from "node:assert/strict";
+import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
 import type { LivenessObservation } from "../../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js";
@@ -24,6 +24,8 @@ import { fixturePrefixedId } from "../../support/typed-fixture-values.js";
  *   种类不对、没有定位是没有覆盖这个窗口。桌面只有 app 的会话清单能说不在场（归档、不在清单），进程视图与不带来源的
  *   观察里没有那一行什么也证明不了（挑错 F2）。Codex 一律说不出。
  * - `renderSteps`：动作在这种传输上的步骤。每一个动作在 tmux 与桌面上都有答案（可以是空的），Codex 一律没有。
+ *   桌面上设权限模式的那一步带这一次解析出的取值（1.4.11）：不再一律是 `auto`，也从不是 bypassPermissions；没有
+ *   推理强度的步骤。tmux 的步骤不带取值（参数在 inspect 的执行说明里）。
  */
 
 const WINDOW = "window_55555555-5555-4555-8555-555555555555";
@@ -373,4 +375,86 @@ test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind �
     }).map(brief),
     ["ask:cleared-holding-work"],
   );
+});
+
+test("桌面设权限模式的那一步带解析出的取值（1.4.11）：会话的手动带过去、配置的 bypassPermissions 设 auto；没有设强度的步骤；没有解析结果时不带取值；tmux 的步骤不带", () => {
+  const resolved = (used: string, source: "session" | "transport") =>
+    Object.freeze({
+      permissionMode: Object.freeze({
+        configured: source === "transport" ? "bypassPermissions" : "auto",
+        observed: source === "transport" ? null : used,
+        used,
+        source,
+      }),
+      effort: Object.freeze({
+        configured: "xhigh",
+        observed: "low",
+        used: "xhigh",
+        source: "transport" as const,
+      }),
+    });
+  const permissionStep = (launchValues: ReturnType<typeof resolved> | null, bound: boolean) =>
+    DESKTOP.renderSteps({
+      action: "launch-and-bind",
+      reason: null,
+      windowId: WINDOW,
+      bound,
+      launchValues,
+    }).filter((step) => step.kind === "host-tool");
+  deepEqual(permissionStep(resolved("default", "session"), true), [
+    {
+      kind: "host-tool",
+      tool: "set_session_permission_mode",
+      needs: ["session", "permission-mode"],
+      value: "default",
+    },
+    { kind: "host-tool", tool: "set_session_title", needs: ["session", "title"] },
+  ]);
+  deepEqual(
+    permissionStep(resolved("auto", "transport"), false).map((step) =>
+      step.kind === "host-tool" ? (step.value ?? null) : null,
+    ),
+    ["auto", null],
+  );
+  deepEqual(
+    permissionStep(null, true).map((step) => (step.kind === "host-tool" ? step.value : "?")),
+    [undefined, undefined],
+  );
+  // 重开之前先释放认领的那一串也是同一个开窗口的步骤。
+  const releasing = DESKTOP.renderSteps({
+    action: "release-claim-and-launch",
+    reason: null,
+    windowId: WINDOW,
+    bound: true,
+    launchValues: resolved("acceptEdits", "session"),
+  });
+  deepEqual(
+    releasing.flatMap((step) =>
+      step.kind === "host-tool" && step.tool === "set_session_permission_mode" ? [step.value] : [],
+    ),
+    ["acceptEdits"],
+  );
+  for (const action of WAKEFLOW_WINDOW_ACTIONS) {
+    const steps = [
+      ...DESKTOP.renderSteps({
+        action,
+        reason: "dialog",
+        windowId: WINDOW,
+        bound: true,
+        launchValues: resolved("default", "session"),
+      }),
+      ...TMUX.renderSteps({
+        action,
+        reason: "dialog",
+        windowId: WINDOW,
+        bound: true,
+        launchValues: resolved("default", "session"),
+      }),
+    ];
+    for (const step of steps) {
+      equal(step.kind === "host-tool" && /effort/u.test(step.tool), false, action);
+      if (step.kind === "host-tool" && step.tool !== "set_session_permission_mode")
+        equal("value" in step, false, `${action} ${step.tool}`);
+    }
+  }
 });

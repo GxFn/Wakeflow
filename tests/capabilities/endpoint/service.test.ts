@@ -235,6 +235,8 @@ test("Codex：inspect 给出启动意图与执行参数，register 需要 hook �
   // 意图里的 role 与顶层一致：宿主助手据此选许可规则（§13.182 F-L1-8）。
   equal(inspected.launchIntent.role, inspected.role);
   equal((inspected.launchIntent.execution as { kind: string }).kind, "codex");
+  // Codex 不从会话带启动取值（1.4.11）：没有解析器，`launchValues` 为 null，一律照配置。
+  equal(inspected.launchValues, null);
   equal(inspected.next.frontier, "window-registration");
   equal(inspected.next.owner, "controller", "registering a window is the Controller's own step");
   equal(JSON.stringify(inspected).includes(root), false, "inspection leaked the workspace path");

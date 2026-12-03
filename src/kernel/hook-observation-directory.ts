@@ -18,8 +18,14 @@ import { throwIfAborted } from "../foundation/node/abort-signal.js";
 import { fail } from "./error.js";
 import { hostHookObservationsRootRef } from "./layout.js";
 
+/**
+ * 记录文件名 `<紧凑时刻>-<事件>-<记录标识>.json`。事件段按文法认（1.4.11）：后来的构建写的新事件名也是"记录命名"，
+ * 读者在预筛里跳过它（不读、不计 skipped），修剪照龄删它；1.4.10 及更早的读者把它算成外来文件，计入 skipped
+ * 且永不修剪，所以新事件要晚一版才写。写入方只写 `HOST_HOOK_EVENTS` 里的事件。标识是固定形状的 UUID，事件段
+ * 与它之间的切分因此唯一。
+ */
 export const HOST_HOOK_FILE_NAME_PATTERN = new RegExp(
-  `^(\\d{8}T\\d{9}Z)-(session-start|user-prompt-submit|stop|session-end|turn-complete|notification)-(${UUID_V4_PATTERN_BODY})\\.json$`,
+  `^(\\d{8}T\\d{9}Z)-([a-z][a-z0-9-]{0,31})-(${UUID_V4_PATTERN_BODY})\\.json$`,
   "u",
 );
 

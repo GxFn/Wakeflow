@@ -128,13 +128,18 @@ Procedure, every time:
    role: `hosts.<host>.launch.modelByRole.<role or default>`, and
    `reasoningEffortByRole` likewise. Claude Code windows launch in Claude
    Code's `auto` permission mode by default; one value,
-   `hosts.claude-code.launch.permissionMode`, covers every window. A window
-   may still ask a one-time question the first time, for example whether to
-   allow reads outside its working directories: tell the user which window is
-   asking and let them answer it there. When the user's account has no auto
-   mode, set that value to `acceptEdits` with a reconfigure; the next launch
-   intents carry it, and those windows then stop for permission prompts on
-   commands, which the user answers the same way.
+   `hosts.claude-code.launch.permissionMode`, sets it for every window
+   Wakeflow launches. A window keeps the permission mode its session had when
+   it is resumed, and when it is relaunched if that mode is tighter than the
+   value, so a looser value reaches an open window only once the user changes
+   the mode there; a new window starts at the value. A window may still ask a
+   one-time question the first time, for example whether to allow reads
+   outside its working directories: tell the user which window is asking and
+   let them answer it there. When the user's account has no auto mode, set
+   that value to `acceptEdits` with a reconfigure; windows launched from then
+   on carry it, an open window keeps its tighter mode until it is changed
+   there, and those windows then stop for permission prompts on commands,
+   which the user answers the same way.
 2. Preview. It writes nothing and returns the plan, its blockers and the launch
    intents the plan would produce.
 3. Show the user the plan and every blocker. A blocker is a fact about their

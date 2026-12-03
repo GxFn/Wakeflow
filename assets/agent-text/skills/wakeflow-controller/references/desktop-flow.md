@@ -38,9 +38,13 @@ not depend on the transport stays in `references/windows-and-pods.md` and
    `launch` the refused windows again.
 3. Right after each registration call the desktop
    `set_session_permission_mode` tool with the window's `desktop.sessionId`
-   and `"auto"`: the app applied the folder's remembered mode when it took
-   the session over. The app may show one approval card; the user approves
-   it once per folder and the folder remembers it. Then, when the sidebar
+   and the `value` its inspect step carries: the app applied the folder's
+   remembered mode when it took the session over. That value is the
+   configured mode (`auto` unless the config says otherwise) or the tighter
+   mode a relaunched session kept; a configured `bypassPermissions` is set
+   as `auto` here, which you tell the user in plain words. The app may show
+   one approval card; the user approves it once per folder and the folder
+   remembers it. Then, when the sidebar
    title differs from the intent's (`window.name` in the launch result), set
    it with the desktop `set_session_title` tool; the title is decoration that
    keeps the sidebar readable, never evidence. When the app asks to confirm a
@@ -134,8 +138,9 @@ anything but presence. The judgment's steps on this transport:
 
 - `unarchive_session` restores an archived session; its binding stays, and a
   delivery it refused is re-armed and sent again.
-- `launch`, then `replace`, then `set_session_permission_mode` and
-  `set_session_title`, replaces a session that no longer exists.
+- `launch`, then `replace`, then `set_session_permission_mode` with the
+  step's `value` and `set_session_title`, replaces a session that no longer
+  exists.
 - `rebind --window <windowId>` (the inspect result piped in), then `replace`,
   adopts the session a `/clear` started: the desktop id stays, the helper
   prints the creation observation of the new session. It refuses
@@ -196,7 +201,7 @@ callback's `user-prompt-submit` record in the Controller session.
   An archived one is restored with `unarchive_session` and its desktop id;
   when the host refuses that call, ask the user to restore it from the
   archived list. One that no longer exists is **replaced** by a fresh launch,
-  with its permission mode and title set as in Step 1. A **decommission**
+  with the permission mode its step carries and its title set as in Step 1. A **decommission**
   records, as `preClose` and `postClose`, the observation of that window
   taken before and after the archive: before, its live row; after, the row
   with `archived: true`, or no row when the session was deleted. A list not

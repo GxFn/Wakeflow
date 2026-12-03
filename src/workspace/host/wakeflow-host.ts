@@ -11,6 +11,7 @@ import type { WakeflowWindowHostIdentityProfile } from "../window-runtime/wakefl
 import type {
   WakeflowWindowLaunchInstructionsRenderer,
   WakeflowWindowLaunchValuesRenderer,
+  WakeflowWindowLaunchValuesResolver,
 } from "../window-runtime/wakeflow-window-launch-instructions.js";
 import type { WakeflowWindowLaunchIntent } from "../window-runtime/wakeflow-window-launch-intent.js";
 import type { WakeflowWorkspaceHostResourceProfile } from "../workspace-host-resource-profile.js";
@@ -97,6 +98,13 @@ export interface WakeflowHost extends WakeflowHostData<WakeflowHostTransport> {
    * 不给（测试宿主）则绑定不带 `launch`，status 退回整份意图摘要的比较。
    */
   readonly renderLaunchValues?: WakeflowWindowLaunchValuesRenderer | undefined;
+  /**
+   * 启动取值的解析（1.4.11，open-items H18、L36）：会话最后的取值（沿清空接替链的 hook 记录与绑定里带过去的）与
+   * 配置一起，按宿主的规则定下这一次启动用什么。给了它，inspect 的启动参数、这种传输的步骤与结果的
+   * `launchValues` 都用同一份结果，登记与换绑把带上的会话取值写进绑定取值表；不给（Codex）则一律照配置、
+   * `launchValues` 为 null。它与 `renderLaunchValues` 是同一个规则：没有会话取值时，`configured` 就是后者的取值。
+   */
+  readonly resolveLaunchValues?: WakeflowWindowLaunchValuesResolver | undefined;
   /**
    * 服务进程怎样认出自己属于哪个窗口（1.4.10 设计 4.5）：`server-parent-process` 是服务进程的父进程就是窗口的
    * 宿主进程、hook 记录带着同一个进程号（两种窗口传输都量过；清空与会话内的 `/resume` 不重启服务进程，所以一个

@@ -893,6 +893,62 @@ test("模型标识（open-items X28）：SessionStart 带的 model 落进 sessio
   for (const record of degraded) equal(record.model, null);
 });
 
+test("推理强度（1.4.11，H18）：Stop 带的 effort.level 落进 stop 记录，别的事件即使带了也不记；不合文法或不是对象的只把该字段降级为 null", async (t) => {
+  const fixture = createFixture(t);
+  const sessionId = SESSION_IDS["claude-code"];
+  const start = await observe(
+    "claude-code",
+    hookPayload("SessionStart", sessionId, fixture.workspace, fixture.transcriptPath, {
+      effort: { level: "high" },
+    }),
+  );
+  equal(start.code, null);
+  writeBinding(fixture.workspace, "claude-code", sessionId);
+  const turns = [
+    ["turn-a", { level: "high" }],
+    ["turn-b", { level: "Not A Label" }],
+    ["turn-c", "high"],
+    ["turn-d", null],
+  ] as const;
+  for (const [turn, effort] of turns) {
+    const prompt = await observe(
+      "claude-code",
+      hookPayload("UserPromptSubmit", sessionId, fixture.workspace, fixture.transcriptPath, {
+        prompt: "hello",
+        turn_id: turn,
+        effort: { level: "max" },
+      }),
+    );
+    equal(prompt.code, null);
+    const stop = await observe(
+      "claude-code",
+      hookPayload("Stop", sessionId, fixture.workspace, fixture.transcriptPath, {
+        turn_id: turn,
+        permission_mode: "default",
+        effort,
+      }),
+    );
+    equal(stop.code, null);
+  }
+  const facts = Object.fromEntries(
+    (await readBack(fixture.workspace, "claude-code")).records.map((record) => [
+      `${record.event}:${record.turnId ?? ""}`,
+      record.effort,
+    ]),
+  );
+  deepEqual(facts, {
+    "session-start:": null,
+    "user-prompt-submit:turn-a": null,
+    "user-prompt-submit:turn-b": null,
+    "user-prompt-submit:turn-c": null,
+    "user-prompt-submit:turn-d": null,
+    "stop:turn-a": "high",
+    "stop:turn-b": null,
+    "stop:turn-c": null,
+    "stop:turn-d": null,
+  });
+});
+
 test("写失败：观察目录被普通文件顶替的工作区报 write-failed，其他匹配工作区照写，顶替的文件原样保留", async (t) => {
   const fixture = createFixture(t);
   const second = createWorkspace(fixture.base, "Wakeflow-2");

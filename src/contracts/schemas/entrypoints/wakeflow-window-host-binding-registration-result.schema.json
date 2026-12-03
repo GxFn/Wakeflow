@@ -159,6 +159,7 @@
         "windowId",
         "role",
         "launchIntent",
+        "launchValues",
         "binding",
         "claim",
         "locator",
@@ -259,6 +260,24 @@
               "$ref": "#/$defs/domainObject"
             }
           }
+        },
+        "launchValues": {
+          "description": "The launch values this inspect resolved, by name: the configured value, the session value the rule considered (the last one on the window's records, or the one carried at its last registration), the value used in execution and the steps (a resume or in-place restart passes no permission mode, so that one applies only at a relaunch), and where it came from - configured, session (kept from the session), tightened (the session's was looser than the configuration), not-kept (a value that is not carried, such as plan) or transport (this transport sets another value). Null where the host resolves no launch values.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "maxProperties": 16,
+              "propertyNames": {
+                "pattern": "^[a-z][A-Za-z0-9]{0,31}$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/resolvedLaunchValue"
+              }
+            }
+          ]
         },
         "binding": {
           "oneOf": [
@@ -614,6 +633,38 @@
         }
       }
     },
+    "launchValueText": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+        }
+      ]
+    },
+    "resolvedLaunchValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configured", "observed", "used", "source"],
+      "properties": {
+        "configured": {
+          "$ref": "#/$defs/launchValueText"
+        },
+        "observed": {
+          "$ref": "#/$defs/launchValueText"
+        },
+        "used": {
+          "$ref": "#/$defs/launchValueText"
+        },
+        "source": {
+          "enum": ["configured", "session", "tightened", "not-kept", "transport"]
+        }
+      }
+    },
     "askReason": {
       "enum": [
         "observation-unavailable",
@@ -626,7 +677,7 @@
       ]
     },
     "windowStep": {
-      "description": "One step of the judged action on this transport. helper: run the transport helper with exactly these arguments, piping this inspect result to it when input is inspect-result. registration: this tool's operation with the helper's printed observation or with the liveness given to this inspect. tool: another Wakeflow tool. host-tool: the host app's own tool and what it needs. ask-user: nothing to run; ask the user for this reason.",
+      "description": "One step of the judged action on this transport. helper: run the transport helper with exactly these arguments, piping this inspect result to it when input is inspect-result. registration: this tool's operation with the helper's printed observation or with the liveness given to this inspect. tool: another Wakeflow tool. host-tool: the host app's own tool, what it needs and, where it sets one, the value to set. ask-user: nothing to run; ask the user for this reason.",
       "oneOf": [
         {
           "type": "object",
@@ -711,6 +762,12 @@
               "items": {
                 "enum": ["session", "title", "permission-mode", "continue-text"]
               }
+            },
+            "value": {
+              "description": "The value to set, where the step sets one (the permission mode this inspect resolved).",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             }
           }
         },

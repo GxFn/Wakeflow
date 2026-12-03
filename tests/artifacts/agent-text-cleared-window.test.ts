@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import { WINDOW_CONDITIONS } from "../../src/application/observation/window-judgment.js";
 import { WINDOW_SESSION_CLEARED } from "../../src/capabilities/observation/decide.js";
+import { WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-result.generated.js";
 import {
   WAKEFLOW_WINDOW_ACTIONS,
   WAKEFLOW_WINDOW_ASK_REASONS,
@@ -28,6 +29,18 @@ import {
  */
 
 const AGENT_TEXT_ROOT = path.join(process.cwd(), "assets", "agent-text");
+
+/** inspect 结果里 `launchValues` 每一项的来源词汇（结果 Schema 的 `resolvedLaunchValue.source`）。 */
+const LAUNCH_VALUE_SOURCES: readonly string[] = (() => {
+  const schema = WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA as unknown as {
+    readonly $defs: {
+      readonly resolvedLaunchValue: {
+        readonly properties: { readonly source: { readonly enum: readonly string[] } };
+      };
+    };
+  };
+  return schema.$defs.resolvedLaunchValue.properties.source.enum;
+})();
 const WINDOWS = "skills/wakeflow-controller/references/windows-and-pods.md";
 const DESKTOP_FLOW = "skills/wakeflow-controller/references/desktop-flow.md";
 const DESKTOP_TRANSPORT = "skills/wakeflow-controller/references/desktop-transport.md";
@@ -71,9 +84,15 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       "It may be this window: a fresh session here after a clear meets its own window as `cleared` first",
       "After an adoption a window whose process started under an older plugin still reads `stale`.",
       // tmux 现场一轮（1.4.10）：认下之后从未对话过的窗口在插件更新时被重开，使用者设的手动权限模式回到了配置的
-      // 取值（open-items L36：重开时保留会话的取值留给 1.4.11）。这一版先让它不是悄悄发生的。
-      "starts a fresh session at the configured launch values: the model and permission mode the user had set there are not kept",
-      "Name the window and say so before anything is delivered to it.",
+      // 取值（open-items L36）。1.4.11 起重开在配置的限度内保留会话的权限模式与推理强度（inspect 的 `launchValues`）；
+      // 来源不是 configured 的每一项、与仍不保留的手设模型，都在投递之前说出来（挑错 B3；评审 M1：按来源说，不按
+      // `used` 与 `configured` 是否不同——收紧、不带与桌面上的强度用的都是配置的取值），两个宿主都读得通。
+      "starts a fresh session, and a model the user set there by hand is not kept",
+      "name it and, in one sentence, every value whose `source` is not `configured`",
+      "`tightened` or `not-kept` (the session's value is not kept; the configured one is used)",
+      "and that a hand-set model is not kept, with the way back: change it in that window, and one turn there makes it count",
+      "a change made after its last turn, in a cleared session before it was adopted, or to the effort before the first turn after a restart is not seen",
+      "Where `launchValues` is null, the fresh session starts at the configured values",
       // 同一轮：只凭 status 两次对使用者说"8 个窗口全部正常"，其中一个换了对话、一个的服务已断开。
       "It reads records, not screens",
       "Say that status names no other window, never that the others are fine.",
@@ -85,6 +104,15 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
     ]) {
       ok(rendered.includes(phrase), `windows reference lacks: ${phrase}`);
     }
+    // 重开时点名的规则按 `launchValues` 的来源词汇钉：结果 Schema 里 configured 之外的每一种来源都写在那一句里，
+    // 加一种来源而文字没跟上即失败；按 `used` 与 `configured` 比较的旧说法不得回来。
+    for (const source of LAUNCH_VALUE_SOURCES.filter((entry) => entry !== "configured")) {
+      ok(
+        rendered.includes(`\`${source}\``),
+        `windows reference does not name the source ${source}`,
+      );
+    }
+    equal(rendered.includes("whose `used` differs from its `configured`"), false);
   }
 });
 

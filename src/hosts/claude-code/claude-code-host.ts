@@ -16,6 +16,7 @@ import {
   claudeCodeWindowExecutionPlacement,
   renderClaudeCodeWindowLaunchInstructions,
   renderClaudeCodeWindowLaunchValues,
+  resolveClaudeCodeWindowLaunchValues,
 } from "./claude-code-window-launch-instructions.js";
 import {
   claudeCodeDesktopWindowTransportPort,
@@ -129,6 +130,8 @@ export const CLAUDE_CODE_HOST = Object.freeze({
   renderLaunchInstructions: renderClaudeCodeWindowLaunchInstructions,
   // G14：握手时把这个窗口解析后的启动取值记进绑定；status 按字段比较本宿主窗口的启动取值。
   renderLaunchValues: renderClaudeCodeWindowLaunchValues,
+  // 1.4.11（H18、L36）：会话改过的权限模式与推理强度在配置的限度内带进恢复与重开，同一个函数。
+  resolveLaunchValues: resolveClaudeCodeWindowLaunchValues,
   // 1.4.10：服务进程是窗口宿主进程的直接子进程，hook 记录的 hostProcessId 就是那个进程（tmux 与桌面都量过）。
   callerResolution: "server-parent-process" as const,
   executionPlacement: claudeCodeWindowExecutionPlacement,

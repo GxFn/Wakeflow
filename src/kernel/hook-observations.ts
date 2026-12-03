@@ -86,11 +86,16 @@ import { isWakeflowArtifactVersion } from "./wakeflow-artifact-identity.js";
  * link where a leaf should be, is unreadable. Dot-files other than Wakeflow's
  * own stages (Finder's .DS_Store, editor swap files) are ignored outright.
  *
- * Optional keys are added without a schema bump and render even when null, so
- * a reader of the previous build refuses every record written after it (open-items
- * Y22 added `endReason` and `hostProcessId` this way, like the keys before them):
- * an MCP server started before an update cannot read the hook channel until its
- * window restarts, which the update procedure does anyway.
+ * Optional keys are added without a schema bump and render even when null on
+ * every record. Since 1.4.10 a reader skips keys it does not know, so a key a
+ * later build adds (1.4.11's `effort`) no longer makes the previous build refuse
+ * the record; a reader of 1.4.9 or earlier still refuses it until its window
+ * restarts. Event names follow the same rule since 1.4.11: a record-named file
+ * whose event this build does not know (one a later build writes) is neither
+ * read, returned nor counted as skipped, and it is pruned by age like a record;
+ * writers still refuse an unknown event. The published helpers pick files by the
+ * substring `-<event>-`, so no event name may contain another one as a
+ * hyphen-delimited run (pinned over `HOST_HOOK_EVENTS` by a test).
  */
 
 export const HOST_HOOK_EVENTS = Object.freeze([
@@ -178,6 +183,13 @@ export interface HostHookObservation {
    * 的记录读成 null。只在私有记录里出现，从不进公共结果。
    */
   readonly hostProcessId: number | null;
+  /**
+   * 宿主 hook 输入的 `effort.level`（1.4.11，open-items H18）：Stop 时会话的推理强度标签（Claude Code 的 `low`、
+   * `medium`、`high`、`xhigh`、`max`）。只在 Stop 上记：提示与会话起止的输入不带它。别的事件、不报它的宿主（Codex）
+   * 与早于本字段的记录读成 null。只核对标签文法，不维护取值表。与启动取值 `effort` 是同一个设置（名字相同即同一
+   * 设置，`permissionMode` 也是）。
+   */
+  readonly effort: string | null;
 }
 
 export interface HostHookObservationInput {
@@ -200,6 +212,7 @@ export interface HostHookObservationInput {
   readonly promptCharacters?: number | null;
   readonly endReason?: string | null;
   readonly hostProcessId?: number | null;
+  readonly effort?: string | null;
 }
 
 /** 一次窗口状态投影看到的：hook 进程的环境、事件，与 Notification 的类型（别的事件为 null）。 */
@@ -310,7 +323,7 @@ const RECORD_KEYS = Object.freeze([
   "transcriptRef",
 ]);
 /**
- * 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8、Y22）。`sessionTitle` 1.4.11 起
+ * 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8、Y22、H18）。`sessionTitle` 1.4.11 起
  * 不再写，也不在这里：旧记录里的它与别的认不得的键一样被略过（L35）。
  */
 const OPTIONAL_RECORD_KEYS = Object.freeze([
@@ -324,6 +337,7 @@ const OPTIONAL_RECORD_KEYS = Object.freeze([
   "promptCharacters",
   "endReason",
   "hostProcessId",
+  "effort",
 ]);
 
 /**
@@ -396,6 +410,17 @@ function optionalStartSource(value: unknown, path: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string" || !START_SOURCE_PATTERN.test(value)) {
     fail("invalid-request", "hook-start-source", path);
+  }
+  return value;
+}
+
+/** 推理强度是宿主给的小写标签（`low` … `max`，今后可能有新词）：与启动来源同一文法。 */
+const EFFORT_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u;
+
+function optionalEffort(value: unknown, path: string): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || !EFFORT_PATTERN.test(value)) {
+    fail("invalid-request", "hook-effort", path);
   }
   return value;
 }
@@ -566,6 +591,7 @@ export function createHostHookObservation(
     ),
     endReason: optionalEndReason(input.endReason, "$observation.endReason"),
     hostProcessId: optionalHostProcessId(input.hostProcessId, "$observation.hostProcessId"),
+    effort: optionalEffort(input.effort, "$observation.effort"),
   };
   return Object.freeze({
     kind: RECORD_KIND,
@@ -624,6 +650,7 @@ function parseHostHookObservation(value: JsonValue): Readonly<HostHookObservatio
     promptCharacters: optionalKey(object, "promptCharacters") as number | null,
     endReason: optionalKey(object, "endReason") as string | null,
     hostProcessId: optionalKey(object, "hostProcessId") as number | null,
+    effort: optionalKey(object, "effort") as string | null,
   });
   if (record.recordId !== object.recordId) {
     fail("invalid-request", "hook-record-id", "$record.recordId");
@@ -763,7 +790,13 @@ async function newestOtherRecordCompact(
       async (entry) => {
         if (entry.resourcePath === writtenRef || entry.node.kind !== "file") return;
         const match = FILE_NAME_PATTERN.exec(entry.name);
-        if (match === null || !recognizedRecordLocation(hostId, entry)) return;
+        // 本构建不认识的事件（后来的构建写的）不当基准：它照龄被修剪，但不替本构建的记录定截止。
+        if (
+          match === null ||
+          !isHostHookEvent(match[2]) ||
+          !recognizedRecordLocation(hostId, entry)
+        )
+          return;
         probe.found = match[1] as string;
         throw PROBE_FOUND;
       },
@@ -968,13 +1001,17 @@ export async function writeHostHookObservation(
   return Object.freeze({ record, resourceRef, disposition });
 }
 
+/**
+ * 按文件名预筛：事件与时刻不在过滤之内的不读。事件名本构建不认识的（后来的构建写的新事件，1.4.11 起）也在这里
+ * 筛掉——与被事件过滤掉的同一种：不读、不计 skipped、不返回。
+ */
 function namePrefilter(
   name: string,
   filter: Readonly<HostHookObservationFilter>,
 ): Readonly<{ readonly event: HostHookEvent; readonly compact: string }> | null {
   const match = FILE_NAME_PATTERN.exec(name);
-  if (match === null) return null;
-  const event = match[2] as HostHookEvent;
+  if (match === null || !isHostHookEvent(match[2])) return null;
+  const event = match[2];
   const compact = match[1] as string;
   if (filter.event !== undefined && event !== filter.event) return null;
   if (filter.since !== undefined && compact < compactInstant(filter.since)) return null;
@@ -1108,6 +1145,9 @@ async function scanEntry(
 ): Promise<ScanOutcome> {
   const match = FILE_NAME_PATTERN.exec(entry.name);
   if (match === null) return classifyNonRecordEntry(entry);
+  // 事件名本构建不认识（后来的构建写的记录，1.4.11 起）：文件不读、不计、不返回；叶子位置上的目录或链接照旧是
+  // 读不出的异物（与此前把它当外来名字时一样）。
+  if (!isHostHookEvent(match[2])) return entry.node.kind === "file" ? null : UNREADABLE;
   if (recordId !== undefined && match[3] !== recordId) return null;
   const prefilter = namePrefilter(entry.name, filter);
   if (prefilter === null) return null;

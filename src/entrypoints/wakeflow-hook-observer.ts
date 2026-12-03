@@ -142,6 +142,8 @@ interface HookPayload {
   readonly startSource: string | null;
   /** `reason`：SessionEnd 的原因（clear、logout、prompt_input_exit、other），可缺省（Y22）。 */
   readonly endReason: string | null;
+  /** `effort.level`：Stop（与工具时刻）输入带的推理强度，可缺省（1.4.11，H18）。 */
+  readonly effort: string | null;
 }
 
 const HOST_EVENTS: ReadonlyMap<string, HostHookEvent> = new Map<string, HostHookEvent>([
@@ -154,6 +156,11 @@ const HOST_EVENTS: ReadonlyMap<string, HostHookEvent> = new Map<string, HostHook
 
 function optionalString(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+/** 宿主输入的 `effort` 是一个对象，强度在它的 `level` 里（`{"level":"high"}`）；别的形状读成 null。 */
+function effortLevel(value: unknown): string | null {
+  return isRecord(value) ? optionalString(value.level) : null;
 }
 
 function failure(code: HookObserverCode): Parsed<never> {
@@ -211,6 +218,7 @@ function parsePayload(stdin: unknown): Parsed<HookPayload> {
       model: optionalString(object.model),
       startSource: optionalString(object.source),
       endReason: optionalString(object.reason),
+      effort: effortLevel(object.effort),
     }),
   );
 }
@@ -298,7 +306,8 @@ type OptionalField =
   | "permissionMode"
   | "model"
   | "startSource"
-  | "endReason";
+  | "endReason"
+  | "effort";
 
 /** 父进程号同样问内核：不是正整数（取不到时 Node 给 0 之类）只把它降级为 null。 */
 function degradeHostProcessId(
@@ -346,6 +355,8 @@ function withOptionalField(
       return { ...required, startSource: value };
     case "endReason":
       return { ...required, endReason: value };
+    case "effort":
+      return { ...required, effort: value };
     default:
       return { ...required, notificationType: value };
   }
@@ -390,6 +401,8 @@ function recordInput(
       event === "session-end" ? degradeToKernel(required, "endReason", payload.endReason) : null,
     // 宿主进程号把同一个进程里前后的会话连起来（Y22）：只在会话的起止上记。
     hostProcessId: sessionBoundary ? degradeHostProcessId(required, hostProcessId) : null,
+    // 推理强度只在一轮结束时记（H18）：重启与重开时判断会话最后的强度是不是使用者改的。
+    effort: event === "stop" ? degradeToKernel(required, "effort", payload.effort) : null,
   });
 }
 

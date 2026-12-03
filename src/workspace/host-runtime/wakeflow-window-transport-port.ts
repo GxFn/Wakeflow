@@ -9,6 +9,7 @@ import type {
   WakeflowWindowScreen,
 } from "../../contracts/vocabulary/wakeflow-window-judgment.js";
 import type { JsonObject } from "../../foundation/data/json-value.js";
+import type { WakeflowWindowResolvedLaunchValues } from "../wakeflow-window-session-values.js";
 
 /**
  * Wakeflow Workspace / Host Runtime：窗口传输端口（open-items L6；ADR-0025 D2、D3 的延伸）。
@@ -108,7 +109,8 @@ export type WakeflowWindowStepNeed = "session" | "title" | "permission-mode" | "
  * - `registration`：登记工具的一个操作，用助手打印的观察（`helper-output`）或交给这次 inspect 的存活观察
  *   （`inspect-liveness`）。
  * - `tool`：别的 Wakeflow 工具（记下投递的结局、重新准备投递）。
- * - `host-tool`：宿主应用自己的工具，`needs` 说它要什么。
+ * - `host-tool`：宿主应用自己的工具，`needs` 说它要什么；要设一个取值的那一步带 `value`（1.4.11：这一次解析出的
+ *   启动取值，例如要设的权限模式）。
  * - `ask-user`：没有可运行的，只有要问使用者的原因。
  */
 export type WakeflowWindowStep =
@@ -124,7 +126,12 @@ export type WakeflowWindowStep =
       observation: "helper-output" | "inspect-liveness";
     }>
   | Readonly<{ kind: "tool"; tool: WakeflowToolName }>
-  | Readonly<{ kind: "host-tool"; tool: string; needs: readonly WakeflowWindowStepNeed[] }>
+  | Readonly<{
+      kind: "host-tool";
+      tool: string;
+      needs: readonly WakeflowWindowStepNeed[];
+      value?: string;
+    }>
   | Readonly<{ kind: "ask-user"; reason: WakeflowWindowAskReason }>;
 
 export interface WakeflowWindowStepInput {
@@ -134,6 +141,11 @@ export interface WakeflowWindowStepInput {
   readonly windowId: string;
   /** 窗口已登记：重开之后是换绑（`replace`），不是登记（`register`）。 */
   readonly bound: boolean;
+  /**
+   * 这一次 inspect 解析出的启动取值（1.4.11）：宿主工具要设一个取值的步骤从这里取 `value`；没有解析器的宿主为
+   * null 或不给，那一步就不带 `value`。
+   */
+  readonly launchValues?: Readonly<WakeflowWindowResolvedLaunchValues> | null;
 }
 
 /** 创建观察的定位子没有通过准入：拒绝的 reason 与指向的请求字段。 */

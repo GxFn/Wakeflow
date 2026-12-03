@@ -1,17 +1,29 @@
-import { deepEqual, equal } from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { deepEqual, equal, throws } from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
 import { renderDeterministicJsonDocument } from "../../src/foundation/data/deterministic-json-document.js";
+import { isWakeflowError } from "../../src/kernel/error.js";
 import {
+  createHostHookObservation,
   readHostHookObservationRecord,
   readHostHookObservations,
   scanHostHookObservations,
   writeHostHookObservation,
 } from "../../src/kernel/hook-observations.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
-import { AT, fixture, observation } from "./hook-observations.fixture.js";
+import {
+  AT,
+  ago,
+  compact,
+  DAY,
+  fixture,
+  hookEntries,
+  hooksDirectory,
+  observation,
+  recordName,
+} from "./hook-observations.fixture.js";
 
 useDisposableDurability();
 
@@ -21,6 +33,9 @@ useDisposableDurability();
  * 标识不变），同一条记录的重试仍是 current 而不是冲突。必有的键缺了、认得的键取值不合法，照旧读不出。
  * 反方向同一条路（1.4.11，open-items L35）：会话标题不再记，新记录没有 `sessionTitle` 键，此前写下、带着它的
  * 记录（标题或 null）照常读出。
+ * 1.4.11 写下那个键（`effort`，只在 Stop 上，open-items H18）：取值往返、标识不随它变、文法不合即拒；没有它的旧记录
+ * 读成 null。事件名也是同一条路：本构建不认识的事件名（后来的构建写的）不读、不计 skipped、不返回，照龄修剪；
+ * 叶子位置上这样命名的目录照旧读不出。
  */
 
 /** 给磁盘上的这条记录加一个键，仍按确定性 JSON 写回（新版观察器会这样写）。 */
@@ -100,4 +115,84 @@ test("必有的键缺了、认得的键取值不合法：照旧读不出", async
   addKey(path.join(workspace, invalid.resourceRef), "permissionMode", "not a mode!");
   const inventory = await readHostHookObservations(root, "claude-code");
   deepEqual([inventory.records.length, inventory.unreadable], [0, 2]);
+});
+
+test("推理强度（1.4.11，H18）：Stop 记录带 effort 往返，标识与不带它时相同；不合文法即 hook-effort；没有这个键的旧记录读成 null", async (t) => {
+  const { root, path: workspace } = await fixture(t);
+  const input = observation(workspace, AT(9), { event: "stop", effort: "xhigh" });
+  const written = await writeHostHookObservation(root, input);
+  equal(written.record.effort, "xhigh");
+  equal(
+    written.record.recordId,
+    createHostHookObservation({ ...input, effort: null }).recordId,
+    "the record id is derived from the known identity keys only",
+  );
+  const inventory = await readHostHookObservations(root, "claude-code");
+  equal(inventory.records[0]?.effort, "xhigh");
+  equal((await writeHostHookObservation(root, input)).disposition, "current");
+  for (const effort of ["High", "x high", "-max", "a".repeat(33)]) {
+    throws(
+      () => createHostHookObservation({ ...input, effort }),
+      (error: unknown) => isWakeflowError(error) && error.reason === "hook-effort",
+      effort,
+    );
+  }
+  // 1.4.10 写下的记录没有这个键：照常读出，强度为 null。
+  const older = await writeHostHookObservation(root, observation(workspace, AT(10)));
+  const file = path.join(workspace, older.resourceRef);
+  const { effort: _effort, ...withoutEffort } = JSON.parse(readFileSync(file, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  writeFileSync(file, renderDeterministicJsonDocument(withoutEffort));
+  const reread = await readHostHookObservations(root, "claude-code");
+  equal(reread.unreadable, 0);
+  equal(reread.records.find((record) => record.recordId === older.record.recordId)?.effort, null);
+});
+
+test("认不出的事件名（1.4.11）：记录命名的文件不读、不计 skipped、不返回，按标识也读不到；照龄被修剪；这样命名的目录照旧读不出", async (t) => {
+  const { root, path: workspace } = await fixture(t);
+  const directory = hooksDirectory(workspace, "claude-code");
+  const kept = await writeHostHookObservation(root, observation(workspace, ago(2 * DAY)));
+  // 后来的构建写的新事件：形状是记录，事件名本构建不认识。
+  const futureId = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
+  const day = compact(ago(DAY)).slice(0, 8);
+  mkdirSync(path.join(directory, day), { recursive: true, mode: 0o700 });
+  const future = `${day}/${compact(ago(DAY))}-post-model-switch-${futureId}.json`;
+  writeFileSync(path.join(directory, future), "{}\n", { mode: 0o600 });
+  const oldDay = compact(ago(40 * DAY)).slice(0, 8);
+  mkdirSync(path.join(directory, oldDay), { recursive: true, mode: 0o700 });
+  const expired = `${oldDay}/${compact(ago(40 * DAY))}-post-model-switch-${futureId}.json`;
+  writeFileSync(path.join(directory, expired), "{}\n", { mode: 0o600 });
+
+  const inventory = await readHostHookObservations(root, "claude-code");
+  deepEqual(
+    [inventory.records.map((record) => record.recordId), inventory.skipped, inventory.unreadable],
+    [[kept.record.recordId], 0, 0],
+  );
+  const scanned: string[] = [];
+  const scan = await scanHostHookObservations(root, "claude-code", {}, (record) =>
+    scanned.push(record.recordId),
+  );
+  deepEqual([scanned, scan.skipped, scan.unreadable], [[kept.record.recordId], 0, 0]);
+  equal(await readHostHookObservationRecord(root, "claude-code", futureId), null);
+
+  // 一条新记录落地：截止基准是 2 天前的 kept，40 天前的那个文件过期被删；1 天前的留着。
+  const latest = await writeHostHookObservation(root, observation(workspace, ago(0)));
+  equal(latest.disposition, "created");
+  deepEqual(hookEntries(directory), [future, recordName(kept), recordName(latest)].sort());
+
+  // 叶子位置上这样命名的目录不是后来的构建写的：照旧算读不出。
+  mkdirSync(
+    path.join(
+      directory,
+      day,
+      `${compact(ago(DAY))}-post-model-switch-${kept.record.recordId}.json`,
+    ),
+    {
+      mode: 0o700,
+    },
+  );
+  const withDirectory = await readHostHookObservations(root, "claude-code");
+  deepEqual([withDirectory.skipped, withDirectory.unreadable], [1, 1]);
 });

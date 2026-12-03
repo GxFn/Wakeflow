@@ -536,7 +536,7 @@ test("F-L1-9：权限显式——只预放行自己的工具与助手，信任�
   }
 });
 
-test("Q4：窗口缺省以 auto 权限模式启动；没有 auto 的账号经维护改成 acceptEdits", () => {
+test("Q4：窗口缺省以 auto 权限模式启动；没有 auto 的账号经维护改成 acceptEdits——已经开着、跑在更紧模式下的窗口保持它，直到在那个窗口里改（1.4.11）", () => {
   includesAll(
     claude("README.md"),
     [
@@ -544,6 +544,11 @@ test("Q4：窗口缺省以 auto 权限模式启动；没有 auto 的账号经维
       "a one-time question the first time",
       "the Controller tells you which window is asking",
       "set `hosts.claude-code.launch.permissionMode` to `acceptEdits` through maintenance",
+      "a window that already runs in a tighter mode keeps it until you change it there",
+      // 推理强度只在 tmux 上随重开保留（1.4.11，登记簿 X40）；重开时说出的是来源不是 configured 的每一项。
+      "under the tmux transport its mode and reasoning effort also come back when it is resumed",
+      "under desktop sessions a relaunch uses the configured effort for now",
+      "the Controller tells you each value it kept from that window, tightened to the config or could not keep",
     ],
     "Claude README",
   );
@@ -553,18 +558,28 @@ test("Q4：窗口缺省以 auto 权限模式启动；没有 auto 的账号经维
       "`auto` 权限模式",
       "一次性的问题",
       "`hosts.claude-code.launch.permissionMode` 设为 `acceptEdits`",
+      "已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改",
+      "桌面会话传输下重开暂时用配置的强度",
+      "会说出哪些取值是从那个窗口保留的、被收紧到配置的或没能保留的",
     ],
     "Claude README.zh-CN",
   );
+  // 一个取值不再"传到每个窗口"：配置放宽之后，开着的窗口在重开时保持它更紧的模式（维护者接受的代价）。
   includesAll(
     claudeAll(WORKSPACE_REFERENCES),
     [
       "launch in Claude Code's `auto` permission mode by default",
+      "sets it for every window Wakeflow launches",
+      "a looser value reaches an open window only once the user changes the mode there",
       "tell the user which window is asking",
       "set that value to `acceptEdits` with a reconfigure",
+      "an open window keeps its tighter mode until it is changed there",
     ],
     WORKSPACE_REFERENCES.join(" + "),
   );
+  for (const stale of ["covers every window", "the next launch intents carry it"]) {
+    equal(claudeAll(WORKSPACE_REFERENCES).includes(stale), false, stale);
+  }
   const defaultAcceptEdits = /acceptEdits`? (?:is|as) (?:the )?default|default[^.]*`acceptEdits`/iu;
   for (const text of [claude("README.md"), claudeAll(WORKSPACE_REFERENCES), claude(CONTROLLER)]) {
     equal(defaultAcceptEdits.test(text), false, "no shipped text may call acceptEdits the default");
@@ -795,8 +810,9 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "Under desktop sessions the helper starts the session in the background with `claude --bg`",
       "prints the observation with `desktop.sessionId`",
       "`--wait-session-start <seconds>` (default 30)",
-      'After each registration set the session\'s permission mode with the desktop `set_session_permission_mode` tool to `"auto"`',
+      "After each registration set the session's permission mode with the desktop `set_session_permission_mode` tool to the `value` that step of the window's inspect carries",
       "the user approves its card once per folder",
+      "a configured `bypassPermissions` is set as `auto` there, which you tell the user in plain words",
       "and its title with the desktop `set_session_title` tool",
       "The observation of one window for inspect's `liveness` comes from the desktop `get_session` tool",
       "the helper's `sessions` (the process view) show that a session is present, never that it is gone",
@@ -828,7 +844,8 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "Do not stop there: launch the remaining windows, then name every distinct `trustRoot` to the user in one question",
       "After their yes run `trust --window <windowId> --user-agreed` once per `trustRoot`",
       "Never pass `--user-agreed` without their word",
-      'set its permission mode with the desktop `set_session_permission_mode` tool to `"auto"`',
+      "set its permission mode with the desktop `set_session_permission_mode` tool to the `value` its inspect step carries",
+      "`auto` where it says `bypassPermissions` - tell the user so",
       "never try to work around a classifier refusal - start a new session in the workspace root (with `start_session` when the host offers it, otherwise ask the user to open one)",
       "file the sessions into one sidebar group named after the program with the desktop `create_group` and `move_sessions` tools",
       "There is no adoption on this transport",
@@ -921,7 +938,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "decide once about the folders Claude Code does not trust yet - the workspace root, whose trust also covers the Design and Test surfaces inside it, and each product repository",
       "the setup session lists them, says what trusting them means and, with your agreement, opens each in the desktop app",
       "nothing is trusted without your word",
-      "approve the one card per folder the app may show when the Controller switches a window there to the `auto` permission mode",
+      "approve the one card per folder the app may show when the Controller switches a window there to its permission mode (`auto` by default",
       "Under desktop sessions no status line is written",
     ],
     "hostTrustSteps (en)",
@@ -961,7 +978,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
     [
       "the windows live in tmux panes or as sessions in the desktop app's Code tab - one window transport per workspace, chosen on the first run",
       "`tmux.mjs` under the tmux transport, `desktop.mjs` under desktop sessions",
-      "under desktop sessions the folders to open once so Claude Code trusts them and the one card per folder that confirms the `auto` permission mode",
+      "under desktop sessions the folders to open once so Claude Code trusts them and the one card per folder that confirms a window's permission mode (`auto` by default)",
       "either `tmux` or the Claude desktop app signed in with a subscription",
     ],
     "README",
@@ -1042,7 +1059,13 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "take it with `get_session` and that window's desktop id",
       "A session whose process ended after its turn is still in the sidebar and still present",
       "The helper's `sessions` is only the process view",
-      'Right after each registration call the desktop `set_session_permission_mode` tool with the window\'s `desktop.sessionId` and `"auto"`',
+      // 1.4.11（H18、L36）：设的是 inspect 步骤带的取值——配置的模式或重开的会话保留下来的更紧的模式；配置的
+      // bypassPermissions 在桌面上设 auto 并告诉使用者；没有设推理强度的步骤。
+      "Right after each registration call the desktop `set_session_permission_mode` tool with the window's `desktop.sessionId` and the `value` its inspect step carries",
+      "a configured `bypassPermissions` is set as `auto` here, which you tell the user in plain words",
+      "right after registration you set the mode the inspect step carries (Step 1)",
+      "on this transport you never set another session to `bypassPermissions`",
+      "Nothing sets reasoning effort after the takeover",
       // 使用者 2026-12-01：使用者在窗口里主动改的东西（模型、权限模式）不影响任何事，只更新记录，非必要不提醒。
       // 启动时设一次；之后的不同是使用者的选择，不设回去，也不单独汇报；窗口真的停下来要权限时才是"需要注意"。
       "after step 3 of Step 1 those are the user's to change in that session",

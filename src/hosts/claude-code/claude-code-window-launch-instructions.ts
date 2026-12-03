@@ -1,8 +1,15 @@
 import type { JsonObject } from "../../foundation/data/json-value.js";
 import type {
+  WakeflowWindowLaunchValueSource,
+  WakeflowWindowResolvedLaunchValue,
+  WakeflowWindowResolvedLaunchValues,
+  WakeflowWindowSessionChoices,
+} from "../../workspace/wakeflow-window-session-values.js";
+import type {
   WakeflowWindowLaunchInstructionInput,
   WakeflowWindowLaunchValues,
   WakeflowWindowLaunchValuesRenderer,
+  WakeflowWindowLaunchValuesResolver,
 } from "../../workspace/window-runtime/wakeflow-window-launch-instructions.js";
 import type { WakeflowWorkspaceHostLaunchTemplate } from "../../workspace/workspace-host-resource-profile.js";
 
@@ -14,6 +21,7 @@ import type { WakeflowWorkspaceHostLaunchTemplate } from "../../workspace/worksp
  * `claude --desktop --resume <id>` 送进 Code 标签，会话 id 由宿主分配（`sessionIdPolicy: host-assigned`），
  * 登记带 `desktop.sessionId`；启动提示、`--name` 与 `--allowedTools` 由助手在这些参数之后追加，与 tmux 助手同形。
  * 两支共用配置覆盖（effort、model 按角色，permissionMode 整体）、`--add-dir` 规则与 worktree 事实。
+ * 1.4.11 起参数里的权限模式与强度是解析出的取值（会话改过的在配置的限度内保留，`resolveClaudeCodeLaunch`）。
  */
 
 type LaunchIntent = WakeflowWindowLaunchInstructionInput["intent"];
@@ -131,16 +139,152 @@ function launchPreferences(
   };
 }
 
+/**
+ * Claude Code 的权限模式从紧到松（1.4.11，计划第 3 节的表）：`default` 是界面上的手动。会话的模式只按这个次序与
+ * 配置的比较，取较紧的那个；`plan`、`dontAsk` 与认不出的词不在表里，不带。配置只写得出后三个。
+ */
+const PERMISSION_MODE_ORDER: readonly string[] = Object.freeze([
+  "default",
+  "acceptEdits",
+  "auto",
+  "bypassPermissions",
+]);
+
+/** Claude Code 认得的推理强度（宿主的集合，比配置的 medium–max 宽）：会话的取值只在这里面才带。 */
+const EFFORT_LEVELS: readonly string[] = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
+
+/** 桌面上 Controller 从不把别的会话设成这个模式：表的结果是它时设 `auto`（计划第 3 节）。 */
+const DESKTOP_WITHHELD_PERMISSION_MODE = "bypassPermissions";
+const DESKTOP_PERMISSION_MODE_SUBSTITUTE = "auto";
+
+function resolvedValue(
+  configured: string | null,
+  observed: string | null,
+  used: string | null,
+  source: WakeflowWindowLaunchValueSource,
+): Readonly<WakeflowWindowResolvedLaunchValue> {
+  return Object.freeze({ configured, observed, used, source });
+}
+
+/** 按表：会话的模式比配置紧就用它，比配置松就用配置的；不在表里的不带；桌面上结果是 bypassPermissions 时设 auto。 */
+function resolvePermissionMode(
+  configured: string,
+  observed: string | null,
+  desktop: boolean,
+): Readonly<WakeflowWindowResolvedLaunchValue> {
+  const configuredRank = PERMISSION_MODE_ORDER.indexOf(configured);
+  const observedRank = observed === null ? -1 : PERMISSION_MODE_ORDER.indexOf(observed);
+  let used = configured;
+  let source: WakeflowWindowLaunchValueSource = "configured";
+  if (observed !== null && observed !== configured) {
+    if (observedRank < 0 || configuredRank < 0) source = "not-kept";
+    else if (observedRank < configuredRank) {
+      used = observed;
+      source = "session";
+    } else source = "tightened";
+  }
+  if (desktop && used === DESKTOP_WITHHELD_PERMISSION_MODE) {
+    return resolvedValue(configured, observed, DESKTOP_PERMISSION_MODE_SUBSTITUTE, "transport");
+  }
+  return resolvedValue(configured, observed, used, source);
+}
+
+/**
+ * 使用者改的推理强度在宿主的集合里才带。桌面这一版不带（1.4.11 的决定）：接管之后 `--effort` 还在不在没有量过，
+ * 设强度的 app 工具对不是 Controller 起的会话每次都要问使用者，所以桌面照配置启动，会话的取值报 `transport`。
+ */
+function resolveEffort(
+  configured: string,
+  observed: string | null,
+  desktop: boolean,
+): Readonly<WakeflowWindowResolvedLaunchValue> {
+  if (observed === null || observed === configured) {
+    return resolvedValue(configured, observed, configured, "configured");
+  }
+  if (!EFFORT_LEVELS.includes(observed)) {
+    return resolvedValue(configured, observed, configured, "not-kept");
+  }
+  if (desktop) return resolvedValue(configured, observed, configured, "transport");
+  return resolvedValue(configured, observed, observed, "session");
+}
+
+interface ClaudeCodeLaunch {
+  /** 配置的启动取值（登记进绑定、算执行摘要、status 逐项比较的那一份）。 */
+  readonly values: WakeflowWindowLaunchValues;
+  /** 这一次用什么：模型恒为配置的（1.4.12 起按宿主的模型切换记录带）。 */
+  readonly resolved: Readonly<WakeflowWindowResolvedLaunchValues>;
+}
+
+/**
+ * 一个函数定下这个窗口的启动取值（1.4.11，挑错 M3）：没有会话取值时 `resolved` 的每一项都是配置的（桌面上配置的
+ * bypassPermissions 除外），`values` 是登记与比较用的配置取值。两个渲染器与解析器都从这里取。
+ */
+function resolveClaudeCodeLaunch(
+  input: Pick<WakeflowWindowLaunchInstructionInput, "model" | "intent" | "profile">,
+  session: Readonly<WakeflowWindowSessionChoices> | null,
+): ClaudeCodeLaunch {
+  const template = input.profile.launch;
+  if (template.kind !== "tmux-session" && template.kind !== "desktop-session") {
+    throw new Error("Expected a session launch template.");
+  }
+  const { host, effort, modelName, permissionMode } = launchPreferences(
+    input.model,
+    input.intent.role,
+    template,
+  );
+  const desktop = template.kind === "desktop-session";
+  const configured = {
+    transport: desktop ? "desktop" : "tmux",
+    model: modelName,
+    effort,
+    permissionMode,
+  };
+  const values = desktop
+    ? configured
+    : {
+        ...configured,
+        tmuxSocket: host?.tmux?.socketName ?? null,
+        tmuxSession: claudeCodeTmuxSessionNameFor(
+          host?.tmux?.sessionName ?? template.sessionName,
+          input.intent,
+        ),
+      };
+  return {
+    values,
+    resolved: Object.freeze({
+      model: resolvedValue(modelName, null, modelName, "configured"),
+      effort: resolveEffort(effort, session?.effort ?? null, desktop),
+      permissionMode: resolvePermissionMode(
+        permissionMode,
+        session?.permissionMode ?? null,
+        desktop,
+      ),
+    }),
+  };
+}
+
+/** 渲染器用的两项：给了解析结果用它的 `used`，没给就按没有会话取值解析一次（结果同上面的规则）。 */
+function usedLaunchValues(input: WakeflowWindowLaunchInstructionInput): {
+  readonly effort: string;
+  readonly permissionMode: string;
+} {
+  const resolved = input.resolved ?? resolveClaudeCodeLaunch(input, null).resolved;
+  const effort = resolved.effort?.used;
+  const permissionMode = resolved.permissionMode?.used;
+  if (typeof effort !== "string" || typeof permissionMode !== "string") {
+    throw new Error("Expected resolved effort and permission mode.");
+  }
+  return { effort, permissionMode };
+}
+
 function renderTmuxSessionLaunch(
   input: WakeflowWindowLaunchInstructionInput,
   template: Extract<SessionLaunchTemplate, { readonly kind: "tmux-session" }>,
 ): JsonObject {
   const { model, intent, profile, attachedWorktrees: attached } = input;
-  const { host, effort, modelName, permissionMode } = launchPreferences(
-    model,
-    intent.role,
-    template,
-  );
+  const { host, modelName } = launchPreferences(model, intent.role, template);
+  // 重开带解析出的权限模式与强度；恢复、原地重启与 `--undo-clear` 由助手丢掉模型与权限模式，强度照这里的带。
+  const { effort, permissionMode } = usedLaunchValues(input);
   return {
     kind: profile.hostId,
     tmux: {
@@ -182,7 +326,9 @@ function renderDesktopSessionLaunch(
   template: Extract<SessionLaunchTemplate, { readonly kind: "desktop-session" }>,
 ): JsonObject {
   const { model, intent, profile, attachedWorktrees: attached } = input;
-  const { effort, modelName, permissionMode } = launchPreferences(model, intent.role, template);
+  const { modelName } = launchPreferences(model, intent.role, template);
+  // `--bg` 那一轮用解析出的权限模式（不会是 bypassPermissions）与配置的强度；接管之后由 Controller 照步骤设模式。
+  const { effort, permissionMode } = usedLaunchValues(input);
   return {
     kind: "claude-code-desktop",
     desktop: {
@@ -207,37 +353,21 @@ function renderDesktopSessionLaunch(
 }
 
 /**
- * 这个窗口解析后的启动取值（open-items G14、X28）：与上面两个渲染器用同一个 `launchPreferences`，所以登记进
- * 绑定的就是启动命令里实际带的值。tmux 传输另带 socket 与会话名（改了它们，窗口就不在配置说的地方）。
+ * 这个窗口配置的启动取值（open-items G14、X28）：登记进绑定、算执行摘要、status 逐项比较的那一份，与解析器同一个
+ * 函数。绑定记配置的取值；这一次实际用的（会话改过而带上的）在 inspect 的 `launchValues`，带上的会话取值另写进
+ * 绑定取值表的两个名字（1.4.11）。tmux 传输另带 socket 与会话名（改了它们，窗口就不在配置说的地方）。
  */
 export const renderClaudeCodeWindowLaunchValues: WakeflowWindowLaunchValuesRenderer = (
   input,
-): WakeflowWindowLaunchValues => {
-  const template = input.profile.launch;
-  if (template.kind !== "tmux-session" && template.kind !== "desktop-session") {
-    throw new Error("Expected a session launch template.");
-  }
-  const { host, effort, modelName, permissionMode } = launchPreferences(
-    input.model,
-    input.intent.role,
-    template,
-  );
-  const values = {
-    transport: template.kind === "tmux-session" ? "tmux" : "desktop",
-    model: modelName,
-    effort,
-    permissionMode,
-  };
-  if (template.kind !== "tmux-session") return values;
-  return {
-    ...values,
-    tmuxSocket: host?.tmux?.socketName ?? null,
-    tmuxSession: claudeCodeTmuxSessionNameFor(
-      host?.tmux?.sessionName ?? template.sessionName,
-      input.intent,
-    ),
-  };
-};
+): WakeflowWindowLaunchValues => resolveClaudeCodeLaunch(input, null).values;
+
+/**
+ * 启动取值的解析（1.4.11，open-items H18、L36）：权限模式取会话的与配置的里较紧的（计划第 3 节的表；`plan`、
+ * `dontAsk`、认不出的不带），桌面上不设 bypassPermissions；推理强度带使用者改的、宿主集合里的取值（桌面这一版
+ * 照配置）；模型照配置。
+ */
+export const resolveClaudeCodeWindowLaunchValues: WakeflowWindowLaunchValuesResolver = (input) =>
+  resolveClaudeCodeLaunch(input, input.session).resolved;
 
 /**
  * 这个窗口的会话实际在哪个目录里启动（相对工作区根）：pod 的产品窗口在助手准备的检出里

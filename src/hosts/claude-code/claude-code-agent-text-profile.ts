@@ -160,9 +160,11 @@ const WINDOW_LAUNCH =
   "agreement run `trust --window <windowId> --user-agreed` once per `trustRoot` and `launch` " +
   "the refused windows again; a user who declines opens that folder in the desktop app or " +
   "runs `claude` there and accepts the trust dialog). After each registration set the session's permission mode " +
-  'with the desktop `set_session_permission_mode` tool to `"auto"` (the app reapplies the ' +
-  "folder's remembered mode when it takes the session over; the user approves its card once " +
-  "per folder) and its title with the desktop `set_session_title` tool. The observation of one " +
+  "with the desktop `set_session_permission_mode` tool to the `value` that step of the window's " +
+  "inspect carries (the app reapplies the folder's remembered mode when it takes the session " +
+  "over; the user approves its card once per folder; a configured `bypassPermissions` is set " +
+  "as `auto` there, which you tell the user in plain words) and its title with the desktop " +
+  "`set_session_title` tool. The observation of one " +
   "window for inspect's `liveness` comes from the desktop `get_session` tool, called with the " +
   "desktop id in that window's inspect `locator.sessionId`: a `desktop-sessions` observation " +
   'with `source: "session-list"`, that `windowId`, and the one row - or no row when the tool ' +
@@ -243,7 +245,7 @@ const WINDOW_RESUME =
   "or deleted) is brought back by you, without asking, and the user is told in one sentence: " +
   "inspect that window with its observation and do the steps - an archived one is restored " +
   "with `unarchive_session` and keeps its binding; a deleted one is replaced by a fresh " +
-  "`launch`, a `replace` of the binding, and its permission mode and title; relocate does not " +
+  "`launch`, a `replace` of the binding, the permission mode its step carries and its title; relocate does not " +
   "apply on this transport. After an update read a reference again before you act on it: what this " +
   "conversation read earlier is the older text.";
 
@@ -262,7 +264,7 @@ const RESEND_GUARD =
  * `launch` 自己等到 session-start 才返回，所以每个窗口一返回就登记；没有收编；apply 后引导会话的分类器可能
  * 拒绝助手（X18），改由新开的会话继续开窗；`not-trusted` 不打断这一轮——把被拒的目录收齐、只问用户一次，
  * 同意后用助手的 `trust --user-agreed` 逐个打开再 launch，不同意则由用户自己打开（Q13，ADR-0025 D11）；每窗
- * 登记后由 Controller 切 auto（X4），全部登记后归入程序名分组。
+ * 登记后由 Controller 设 inspect 步骤带的权限模式（X4；1.4.11 起不再一律 auto），全部登记后归入程序名分组。
  */
 const WINDOW_BOOTSTRAP =
   "run the published helper's `preflight` - " +
@@ -311,8 +313,10 @@ const WINDOW_BOOTSTRAP =
   "other window, one helper call each: `launch` waits for the session-start record itself and " +
   "each session appears in the app's sidebar when it returns, so register each window from the " +
   "observation you kept as soon as its call returns, then set its permission mode with the " +
-  'desktop `set_session_permission_mode` tool to `"auto"` (the user approves the card once per ' +
-  "folder) and its title with the desktop `set_session_title` tool. `not-trusted` means Claude " +
+  "desktop `set_session_permission_mode` tool to the `value` its inspect step carries (`auto` " +
+  "unless the config says otherwise, and `auto` where it says `bypassPermissions` - tell the " +
+  "user so; the user approves the card once per folder) and its title with the desktop " +
+  "`set_session_title` tool. `not-trusted` means Claude " +
   "Code has no trust record for that window's `trustRoot` - the workspace root, whose record " +
   "covers the surfaces inside it, or a product repository; opening a folder in the desktop app " +
   "does not always write it, so the root can be among them. Do not stop there: launch the " +
@@ -439,7 +443,8 @@ const COMMAND_SURFACE_ZH =
 /**
  * README 的一次性宿主动作；窗口缺省以 auto 权限模式启动（用户裁决 Q4，§13.134）。两种传输并列
  * （ADR-0025）：tmux 的状态行、attach 命令与每窗的信任对话；桌面的订阅登录、app 在运行、每个目录
- * 的信任记录由用户写（X19：打开目录或运行 `claude`，Controller 从不替用户信任），切 auto 的确认卡每目录一次（X4）。
+ * 的信任记录由用户写（X19：打开目录或运行 `claude`，Controller 从不替用户信任），设权限模式的确认卡每目录一次（X4）；
+ * 会话里改过的权限模式与推理强度在配置的限度内保留（1.4.11）。
  */
 const HOST_TRUST_STEPS_EN = [
   "The first time you start Claude Code in the workspace directory, accept the",
@@ -473,7 +478,7 @@ const HOST_TRUST_STEPS_EN = [
   "records the trust without a further dialog on the current app version; if you would rather",
   "do it yourself, open each folder in the app or run `claude` in a terminal there and accept",
   "the dialog; nothing is trusted without your word - and approve the one card per folder the app may show when the Controller switches a",
-  "window there to the `auto` permission mode (the folder remembers it). Closing or",
+  "window there to its permission mode (`auto` by default; the folder remembers it). Closing or",
   "restarting a window means archiving its session; under `auto` the app may refuse the",
   "Controller's request even after you agreed, and then you archive (and restore) that session in",
   "the sidebar yourself - the Controller tells you which one. Maintenance also",
@@ -497,7 +502,13 @@ const HOST_TRUST_STEPS_EN = [
   "working directories; the Controller tells you which window is asking. If your account has",
   "no auto mode, ask the Controller to set `hosts.claude-code.launch.permissionMode` to",
   "`acceptEdits` through maintenance; the windows then stop for a permission prompt on",
-  "commands.",
+  "commands. A window you changed keeps your choice: when it is relaunched, its permission mode",
+  "is kept within what the config allows, so a",
+  "window that already runs in a tighter mode keeps it until you change it there; under the tmux",
+  "transport its mode and reasoning effort also come back when it is resumed, and the effort is",
+  "kept at a relaunch too (under desktop sessions a relaunch uses the configured effort for now).",
+  "When it relaunches a window, the Controller tells you each value it kept from that window,",
+  "tightened to the config or could not keep.",
 ].join("\n");
 
 const HOST_TRUST_STEPS_ZH = [
@@ -521,7 +532,7 @@ const HOST_TRUST_STEPS_ZH = [
   "Design、Test 面）与每个产品仓库：引导会话把它们列出来、说明信任意味着什么，",
   "你同意后由它在桌面 app 里逐个打开，app 随即记下信任（当前版本不再弹窗）；想自己来也可以：在 app 里",
   "打开该目录或在终端里到该目录运行 `claude`，接受信任对话。没有你的同意，不会信任任何目录。",
-  "Controller 把窗口切到 `auto` 权限模式时，app 可能每个目录弹一次确认卡，确认一次",
+  "Controller 把窗口切到它的权限模式（缺省 `auto`）时，app 可能每个目录弹一次确认卡，确认一次",
   "即可（目录会记住）。关闭或重启一个窗口要归档它的会话；`auto` 模式下 app 可能在你同意之后仍然拒绝 Controller 的这个请求，这时由你自己在侧栏里归档（并恢复）那个会话，Controller 会说是哪一个。维护还会往工作区根的 `.claude/settings.json` 写只放行所发布助手和",
   "Wakeflow MCP 工具的 allow 规则；助手启动的每个窗口也带着这两项放行启动，所以产品窗口和测试窗口",
   "同样不会为它们弹权限。不会写 `Bash(tmux *)` 之类更宽的规则。Controller 之外的窗口启动时还带着",
@@ -536,6 +547,9 @@ const HOST_TRUST_STEPS_ZH = [
   "不再逐条问你。窗口第一次仍可能问你一个一次性的问题（例如是否允许读取工作目录之外的文件），",
   "Controller 会告诉你是哪个窗口在问。你的账号没有 auto 模式时，让 Controller 经维护把",
   "`hosts.claude-code.launch.permissionMode` 设为 `acceptEdits`；之后窗口执行命令时会弹权限确认。",
+  "你在窗口里改的会留着：重开时权限模式在配置允许的范围内保留，",
+  "所以已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改；tmux 传输下恢复时权限模式与推理强度照旧，重开时推理强度也保留（桌面会话传输下重开暂时用配置的强度）。",
+  "Controller 重开窗口时会说出哪些取值是从那个窗口保留的、被收紧到配置的或没能保留的。",
 ].join("\n");
 
 /** 更新后的换代按传输并列（ADR-0025 D6、裁定 2）：tmux 由 Controller 经助手就地重启；桌面由 app 自行重载服务（X20），不重载时重开会话。 */

@@ -114,6 +114,7 @@ import {
   type WakeflowWorkspaceCoreLayoutInspection,
   WakeflowWorkspaceCoreLayoutInspectionError,
 } from "../../workspace/maintenance/wakeflow-workspace-core-layout-inspection.js";
+import { isWakeflowWindowCarriedSessionValueName } from "../../workspace/wakeflow-window-session-values.js";
 import type { WakeflowWindowHostBindingLaunch } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
 import {
   compileWakeflowWindowLaunchIntents,
@@ -1093,13 +1094,17 @@ interface CurrentWindowLaunch {
   }> | null;
 }
 
-/** 登记时与现在不同的取值，按名字排序；两边都没有的名字不出现。 */
+/**
+ * 登记时与现在不同的取值，按名字排序；两边都没有的名字不出现。Wakeflow 带过去的会话取值（1.4.11 起绑定取值表里的
+ * `sessionPermissionMode`、`sessionEffort`）不是配置的启动取值，不比较：执行摘要也不覆盖它们。
+ */
 function launchValueChanges(
   registered: Readonly<Record<string, string | null>>,
   current: Readonly<Record<string, string | null>>,
 ) {
   return [...new Set([...Object.keys(registered), ...Object.keys(current)])]
     .sort()
+    .filter((field) => !isWakeflowWindowCarriedSessionValueName(field))
     .filter((field) => (registered[field] ?? null) !== (current[field] ?? null))
     .map((field) => ({
       field,

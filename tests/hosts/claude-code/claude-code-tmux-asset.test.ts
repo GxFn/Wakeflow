@@ -51,6 +51,11 @@ import {
   expectedClaudeCodeWriteDenyReport,
   expectedClaudeCodeWriteDenyRules,
 } from "./claude-code-session-rules.fixture.js";
+import {
+  PINNED_CONTINUE_PHRASES,
+  PINNED_SELF_RESTART_PROMPTS,
+  setPresentationLanguage,
+} from "./controller-phrases.fixture.js";
 
 useDisposableDurability();
 
@@ -2574,7 +2579,7 @@ test("deliver readback confirms Claude Code's collapsed paste indicator when its
   );
 });
 
-test("nudge continues an idle window with one phrase: it guards only the screen (idle, empty input box, no dialog or menu), needs no API error, and records every phrase it sends（§13.130 H3，1.4.10）", async (t) => {
+test("nudge continues an idle window with one phrase: it guards only the screen (idle, empty input box, no dialog or menu), needs no API error, and records every phrase it sends; the phrase is in the workspace language and says it comes from the Wakeflow Controller, `--text` replaces it（§13.130 H3，1.4.10，L38）", async (t) => {
   const current = await fixture(t);
   writeLocator(current, PRODUCT_WINDOW_ID);
   writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
@@ -2591,7 +2596,9 @@ test("nudge continues an idle window with one phrase: it guards only the screen 
   const screen = (...lines: readonly string[]): string => [...lines, ...footer].join("\n");
   const screenDigest = (capture: string): string =>
     computeSha256Digest(encodeUtf8(capture, "$screen"), "$screen");
-  const continueDigest = computeSha256Digest(encodeUtf8("Continue.", "$text"), "$text");
+  const phraseDigest = (text: string): string =>
+    computeSha256Digest(encodeUtf8(text, "$text"), "$text");
+  const continueDigest = phraseDigest(PINNED_CONTINUE_PHRASES.en);
   // 停下来的一轮：屏幕上没有任何报错，只是回合结束、输入框空着。
   const idle = screen(
     "  Reading the task package first.",
@@ -2607,7 +2614,8 @@ test("nudge continues an idle window with one phrase: it guards only the screen 
   };
   const pasted = (): boolean => tmuxLog(current).some((entry) => entry[0] === "paste-buffer");
   // 1.4.10“让它继续”：推不推由登记工具的 inspect 判断，助手只守屏幕。屏幕是空闲的空输入框（没有工作中标记、
-  // 对话框或菜单）就粘贴默认的一句并回车一次——不再要求屏幕上有 API 报错行。
+  // 对话框或菜单）就粘贴默认的一句并回车一次——不再要求屏幕上有 API 报错行。默认的一句是工作区语言（这里 en）的、
+  // 说明是 Wakeflow 的 Controller 发的那一句（L38）。
   const nudged = nudgeWith(idle);
   equal(nudged.status, 0, JSON.stringify(nudged.json));
   deepEqual(nudged.json, {
@@ -2618,7 +2626,7 @@ test("nudge continues an idle window with one phrase: it guards only the screen 
     evidenceDigest: screenDigest(idle),
     textDigest: continueDigest,
   });
-  equal(readFileSync(path.join(current.state, "buffer.txt"), "utf8"), "Continue.");
+  equal(readFileSync(path.join(current.state, "buffer.txt"), "utf8"), PINNED_CONTINUE_PHRASES.en);
   const log = tmuxLog(current);
   deepEqual(
     log.map((entry) => entry[0]),
@@ -2668,7 +2676,19 @@ test("nudge continues an idle window with one phrase: it guards only the screen 
   equal(chinese.json.status, "nudged");
   equal(chinese.json.textDigest, computeSha256Digest(encodeUtf8("继续", "$text"), "$text"));
   equal(readFileSync(path.join(current.state, "buffer.txt"), "utf8"), "继续");
-  equal((await listHelperNudgeRecords(nudgeRoot, "claude-code")).length, 7);
+  // 中文工作区：默认的一句是中文的那一句；`--text` 照样换掉它；认不出的语言退回英文。
+  setPresentationLanguage(current.root, "zh-Hans");
+  const zh = nudgeWith(idle);
+  equal(zh.json.textDigest, phraseDigest(PINNED_CONTINUE_PHRASES["zh-Hans"]));
+  equal(
+    readFileSync(path.join(current.state, "buffer.txt"), "utf8"),
+    PINNED_CONTINUE_PHRASES["zh-Hans"],
+  );
+  equal(nudgeWith(idle, ["--text", "继续"]).json.textDigest, phraseDigest("继续"));
+  setPresentationLanguage(current.root, "fr");
+  equal(nudgeWith(idle).json.textDigest, continueDigest);
+  setPresentationLanguage(current.root, "en");
+  equal((await listHelperNudgeRecords(nudgeRoot, "claude-code")).length, 10);
   // 屏幕不是空闲的空输入框：busy，`observedBusy` 只报分类（与 resume --in-place 的 window-busy 同一组词，不回显
   // 屏幕文字），不粘贴，也不留记录——在工作、在跑 hook、输入框有字（续行里的草稿也算，现场 L15）、看不到输入框、
   // 停在选择菜单上。
@@ -2693,7 +2713,7 @@ test("nudge continues an idle window with one phrase: it guards only the screen 
     });
     equal(pasted(), false, capture);
   }
-  equal((await listHelperNudgeRecords(nudgeRoot, "claude-code")).length, 7);
+  equal((await listHelperNudgeRecords(nudgeRoot, "claude-code")).length, 10);
   // pane 定位失败：pane-missing 带具体原因，退出码 1，从不粘贴。recover-session-and-continue 在 relocate 之前
   // 调 nudge 就是这样：定位器还指着旧 pane（新 pane 没有标识），什么也不送。
   writeFileSync(path.join(current.state, "panes.txt"), "");
@@ -2932,9 +2952,11 @@ test("launch prepares a local-head worktree itself: created from HEAD, reused on
   equal(opensWindow(), false);
 });
 
-/** Controller 在原 pane 里重启自己时，重启后的会话收到的固定首条 prompt（§13.134）。 */
-const SELF_RESTART_PROMPT =
-  "Wakeflow: this Controller session restarted in place to load the updated plugin - you started the restart yourself through the helper, and it cut that call out of your history. Load the wakeflow-controller skill again and read its references again before you use them - the copies in your context predate the update - then call wakeflow_verify and continue where you left off.";
+/**
+ * Controller 在原 pane 里重启自己时，重启后的会话收到的首条 prompt（§13.134）：工作区语言（夹具的配置是 en）的、
+ * 说明是 Wakeflow 的 Controller 的重启那一句（L38）。
+ */
+const SELF_RESTART_PROMPT = PINNED_SELF_RESTART_PROMPTS.en;
 
 /** 脱离的子进程晚一点才调用 tmux：只看已写完整的日志行，等到某个子命令出现或超时。 */
 async function waitForTmuxCall(
@@ -3289,6 +3311,24 @@ test("resume --in-place from inside the window's own pane checks the session, sc
     tmuxLog(current).some((entry) => entry[0] === "capture-pane"),
     false,
   );
+  // 中文工作区：重启后的首条 prompt 是中文的那一句，同一个位置（L38）。
+  setPresentationLanguage(current.root, "zh-Hans");
+  resetLog(current);
+  const chinese = runHelper(current, ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place"], {
+    input: intent,
+    env: { ...inPane, CLAUDE_CODE_SESSION_ID: SESSION_ID },
+  });
+  equal(chinese.status, 0, JSON.stringify(chinese.json));
+  const chineseWords = shellWords(
+    (await waitForTmuxCall(current, "respawn-pane", 10_000)).at(-1) ?? "",
+  );
+  const chineseAt = chineseWords.indexOf("--resume");
+  deepEqual(chineseWords.slice(chineseAt, chineseAt + 4), [
+    "--resume",
+    SESSION_ID,
+    PINNED_SELF_RESTART_PROMPTS["zh-Hans"],
+    "--allowedTools",
+  ]);
 });
 
 test("launch adopts an unregistered marked claude window instead of opening a duplicate, and refuses when it cannot prove or pick one（§13.134）", async (t) => {

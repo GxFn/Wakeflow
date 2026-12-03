@@ -1,7 +1,7 @@
 import type { WorktreeCheckoutObservation } from "../../governance/pod/pod-worktree-receipts.js";
 import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.js";
 import type { WakeflowWindowPresenceObservation } from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
-import { CLEARED_SESSION_LABEL, type ProcessSession } from "./cleared-session-link.js";
+import { CLEARED_SESSION_CHAIN_MAXIMUM, CLEARED_SESSION_LABEL } from "./cleared-session-link.js";
 import {
   type RepositoryPointerObservation,
   repositoryBranchesComplete,
@@ -18,9 +18,9 @@ import type { WindowSessionIndex } from "./window-session-facts.js";
  * - **在不在场**：调用方给了观察（经窗口传输端口分类）就用观察；观察说不出时、或没有观察时，只有记录里的结束说明
  *   窗口不在的传输（`sessionEndMeansGone`）上，绑定会话以清空以外的方式结束了、进程此后也没有接着跑别的会话，
  *   才算不在场——能不能恢复看它对话过没有。观察读不出或没有覆盖这个窗口是"观察不了"，不猜。
- * - **被清空、换了会话**：要靠宿主进程号认出窗口里跑的是谁（观察里窗格的进程号，或记录里会话的进程号），这只在
- *   传输能凭进程取得会话的地方成立（`clearedSessionRebind`：tmux 与桌面是，桌面的清空在 1.4.9 的桌面一轮量过，X37；
- *   Codex 记录里的进程号不是线程的进程）。
+ * - **被清空、换了会话**：要靠宿主进程号认出窗口里跑的是谁（观察里窗格的进程号，或记录里会话的进程号；只凭记录的
+ *   那一半是 `switchedByRecords`，准备投递也读它），这只在传输能凭进程取得会话的地方成立（`clearedSessionRebind`：
+ *   tmux 与桌面是，桌面的清空在 1.4.9 的桌面一轮量过，X37；Codex 记录里的进程号不是线程的进程）。
  * - **检出没了**（open-items Y26）：开着的 worktree pod 的产品窗口，当前绑定那一代回执的检出确定不在。
  * - **宿主在等使用者**（A7）：会话事实的 `attentionOf`，与 status 的 `attention` 是同一个，每种传输都有。
  *
@@ -175,14 +175,54 @@ function recordedPresence(
 }
 
 /**
+ * 只凭记录：绑定会话所在的宿主进程之后接着跑了一个没有绑定、还没结束的会话，而它不是绑定会话自己的清空接续
+ * （open-items L37）——会话内的 `/resume`，或 `/resume` 之后在换进来的那段对话里又 `/clear` 过（1.4.11 评审 2）。
+ * status 的 `window-session-switched` 与准备投递、重新武装的拒绝用的是这同一条规则（1.4.11）。记录说不出时为 false：
+ * 绑定会话的开始记录没有宿主进程号（1.4.7 之前的观察器写的）、那个会话已经结束、清空链走不到头。传输能不能凭进程
+ * 认出会话由调用方先看（`clearedSessionRebind`）。
+ */
+export function switchedByRecords(
+  sessions: Readonly<WindowSessionIndex>,
+  sessionId: string,
+  boundSessionIds: ReadonlySet<string>,
+): boolean {
+  if (sessions.links.successorOf(sessionId, boundSessionIds) !== null) return false;
+  const movedOn = sessions.movedOnFrom(sessionId, boundSessionIds);
+  if (movedOn === null) return false;
+  if (movedOn.startSource !== CLEARED_SESSION_LABEL) return true;
+  return clearChainStartsElsewhere(sessions.links, movedOn.sessionId, sessionId);
+}
+
+/**
+ * 进程现在跑的会话是由清空开始的：沿清空链往回走（`predecessorOf`，至多 `CLEARED_SESSION_CHAIN_MAXIMUM` 步）。走到
+ * 绑定的会话，是它自己的清空（被清空的窗口，不是换了对话）；至少走过一个别的会话、走到头也没遇到它，是换进来的
+ * 那段对话里清空过。第一步就走不下去、或链太长，说不出，按不算。
+ */
+function clearChainStartsElsewhere(
+  links: Readonly<WindowSessionIndex["links"]>,
+  from: string,
+  boundSessionId: string,
+): boolean {
+  let current = from;
+  let walked = false;
+  for (let step = 0; step < CLEARED_SESSION_CHAIN_MAXIMUM; step += 1) {
+    const predecessor = links.predecessorOf(current);
+    if (predecessor === boundSessionId) return false;
+    if (predecessor === null) return walked;
+    walked = true;
+    current = predecessor;
+  }
+  return false;
+}
+
+/**
  * 被清空、换了会话：观察认出窗口的进程现在跑的会话时按它说（是接续就是被清空，是别的没有绑定的会话就是换了），
- * 跑的就是绑定的会话时两样都不成立；观察说不出时按记录。都要求传输能凭进程认出会话。
+ * 跑的就是绑定的会话时两样都不成立；观察说不出时按记录（`switchedByRecords`）。都要求传输能凭进程认出会话。
  */
 function switchedFacts(
   source: Readonly<WindowFactsSource>,
   sessionId: string,
   running: string | null,
-  movedOn: Readonly<ProcessSession> | null,
 ): Readonly<{ cleared: boolean; switched: boolean }> {
   if (source.transport.clearedSessionRebind !== "helper-observation") {
     return { cleared: false, switched: false };
@@ -193,10 +233,9 @@ function switchedFacts(
     const cleared = running === successor;
     return { cleared, switched: !cleared && !source.boundSessionIds.has(running) };
   }
-  const cleared = successor !== null;
   return {
-    cleared,
-    switched: !cleared && movedOn !== null && movedOn.startSource !== CLEARED_SESSION_LABEL,
+    cleared: successor !== null,
+    switched: switchedByRecords(source.sessions, sessionId, source.boundSessionIds),
   };
 }
 
@@ -211,7 +250,7 @@ function boundSessionFacts(
     source.observation === null ? null : observedPresence(source.observation, sessions, conversed);
   const presence = observed ?? recordedPresence(source, sessionId, movedOn !== null, conversed);
   const running = presence.kind === "present" ? presence.sessionId : null;
-  return { presence, ...switchedFacts(source, sessionId, running, movedOn), conversed };
+  return { presence, ...switchedFacts(source, sessionId, running), conversed };
 }
 
 export function assembleWindowFacts(source: Readonly<WindowFactsSource>): Readonly<WindowFacts> {

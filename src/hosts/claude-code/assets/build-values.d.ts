@@ -21,6 +21,10 @@ declare const __WAKEFLOW_NODE_ENGINE_BOUNDS__: ReadonlyArray<
     exclusiveMajor: number;
   }>
 >;
+/** 让它继续的那一句，按展示语言（至少有 `en`）：两个助手的 nudge 与 tmux 的 `--undo-clear`。 */
+declare const __WAKEFLOW_CONTINUE_PHRASES__: Readonly<{ en: string } & Record<string, string>>;
+/** Controller 原地重启自己之后的首条 prompt，按展示语言（至少有 `en`；只有 tmux 助手用）。 */
+declare const __WAKEFLOW_SELF_RESTART_PROMPTS__: Readonly<{ en: string } & Record<string, string>>;
 /** pod 窗口显示名里 pod 名与标题之间的分隔。 */
 declare const __WAKEFLOW_POD_WINDOW_TITLE_SEPARATOR__: string;
 /** 窗口角色到该角色 MCP 允许规则的表。 */

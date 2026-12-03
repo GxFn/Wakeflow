@@ -164,6 +164,8 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "the window already works on another delivery. Wait for that result or read status; do not release its claim.",
   "binding-changed":
     "the window was replaced after this permit was issued, so its envelope can no longer be recorded against or re-armed. For a delivery already recorded as rejected before send, prepare the target again: a replaced window gets a new envelope at once, without using up the re-arms, and the new prompt names the current binding.",
+  "window-session-switched":
+    "the session start and end records show the target window (`details.windowId`) running a conversation Wakeflow did not bind - someone resumed another one there - so a prompt sent now would land in that conversation and its landing could never be shown; when any of those records cannot be read nothing is refused. The next step is the user's (`details.nextOwner`); `details.route` is the route status gives such a window. Tell the user which window it is and that the choice of conversation is theirs (`references/windows-and-pods.md`), and prepare or re-arm again once they have answered and that window runs its bound conversation again. If they say the other conversation is over or the window was closed, inspect that window with a fresh observation and follow the judgment: a window that is gone is judged absent and its steps bring it back. Do not restart, resume or relaunch the window on your own to get past it.",
   "claim-held":
     "the window still holds a work claim, so its binding cannot be retired. Let the delivery finish or cancel the Demand first; never release a live claim to get past it.",
   "claim-active":

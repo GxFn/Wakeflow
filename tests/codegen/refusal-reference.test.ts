@@ -226,6 +226,7 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
           "fence-mismatch",
           "window-claimed",
           "binding-changed",
+          "window-session-switched",
           "claim-held",
           "claim-active",
           "pod-busy",

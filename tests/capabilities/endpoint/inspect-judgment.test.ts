@@ -263,8 +263,8 @@ test("tmux：inspect 对每个窗口给出状况与唯一的动作，与 status 
       [stale, ["stale", "restart-in-place", null], ["stale-window-resume"]],
       [gone, ["absent-resumable", "recover-session", null], ["stale-window-resume"]],
       [cleared, ["cleared", "adopt-session", null], ["window-session-cleared"]],
-      // 换进来的对话可能是使用者自己的：请使用者；status 这一批还没有它的路线。
-      [switched, ["switched", "ask-user", "session-switched"], []],
+      // 换进来的对话可能是使用者自己的：请使用者；status 给它归使用者的路线（1.4.11，open-items L37）。
+      [switched, ["switched", "ask-user", "session-switched"], ["window-session-switched"]],
       [unregistered, ["unregistered", "launch-and-bind", null], []],
       [
         neverConversed,

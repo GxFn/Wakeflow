@@ -29,10 +29,10 @@ import {
 import { withObservationFiles } from "./shared/observation-files.mjs";
 import {
   DIGEST_PATTERN,
-  NUDGE_DEFAULT_TEXT,
   nudgeTextDigestOf,
   PERMIT_PROMPT_REF_PATTERN,
   parseNudgeText,
+  phraseFor,
   promptDigestOf,
   promptPermitIdsOf,
 } from "./shared/prompt-rules.mjs";
@@ -60,6 +60,9 @@ import { observeWorktree, prepareWorktree, WORKTREE_NAME_PATTERN } from "./share
 
 // 启动意图的执行种类（ADR-0025 D3）：tmux 意图是 "claude-code"，桌面意图另有一种，参数里没有 --session-id。
 const EXECUTION_KIND = "claude-code-desktop";
+// 让它继续的那一句，按工作区的展示语言，说明是 Wakeflow 的 Controller 发的、不是使用者的指示（open-items L38）；
+// 表与 tmux 助手同一张，由 Claude 宿主模块的常量在装配发布字节时填入。
+const CONTINUE_PHRASES = __WAKEFLOW_CONTINUE_PHRASES__;
 // 桌面会话 id 的前缀：由 --desktop --resume 带进桌面的 CLI 会话，桌面 id 恒为 local_<同一 uuid>（L17 E1）。
 const DESKTOP_SESSION_PREFIX = "local_";
 const MAX_SESSIONS = 64;
@@ -977,9 +980,10 @@ function commandRebind(options) {
  * 不发送。它守它看得见的——进程视图里这个会话在忙就报 busy、什么也不留——否则留下与 tmux 同一种 nudge 记录（评审
  * 单元据此把随后那一条 prompt 认作 Controller 推的），印出要发的那一句与发给哪个桌面会话（status `ready`）。进程视图
  * 读不到时照样给出那一句，并说明没看到。
+ * @param {HelperConfig} config
  * @param {Readonly<DesktopHelperOptions>} options
  */
-function commandNudge(options) {
+function commandNudge(config, options) {
   if (options.window === null) refuse("window-required");
   const windowId = options.window;
   const sessionId = boundSessionOf(
@@ -1001,7 +1005,7 @@ function commandNudge(options) {
     );
   if (busy)
     return { ok: true, command: "nudge", windowId, status: "busy", observedBusy: "working" };
-  const text = options.text ?? NUDGE_DEFAULT_TEXT;
+  const text = options.text ?? phraseFor(config, CONTINUE_PHRASES);
   return {
     ok: true,
     command: "nudge",
@@ -1084,7 +1088,7 @@ function main() {
   let parsed;
   try {
     parsed = parseArguments(process.argv.slice(2));
-    readConfig();
+    const config = readConfig();
     const options = parsed.options;
     let result;
     switch (parsed.command) {
@@ -1104,7 +1108,7 @@ function main() {
         result = commandRebind(options);
         break;
       case "nudge":
-        result = commandNudge(options);
+        result = commandNudge(config, options);
         break;
       case "landing":
         result = commandLanding(options);

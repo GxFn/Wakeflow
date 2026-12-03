@@ -4,7 +4,10 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { WINDOW_CONDITIONS } from "../../src/application/observation/window-judgment.js";
-import { WINDOW_SESSION_CLEARED } from "../../src/capabilities/observation/decide.js";
+import {
+  WINDOW_SESSION_CLEARED,
+  WINDOW_SESSION_SWITCHED,
+} from "../../src/capabilities/observation/decide.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_REGISTRATION_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-result.generated.js";
 import {
   WAKEFLOW_WINDOW_ACTIONS,
@@ -42,6 +45,8 @@ const LAUNCH_VALUE_SOURCES: readonly string[] = (() => {
   return schema.$defs.resolvedLaunchValue.properties.source.enum;
 })();
 const WINDOWS = "skills/wakeflow-controller/references/windows-and-pods.md";
+const TARGET = "skills/wakeflow-target/SKILL.md";
+const DELIVERY = "skills/wakeflow-controller/references/planning-and-delivery.md";
 const DESKTOP_FLOW = "skills/wakeflow-controller/references/desktop-flow.md";
 const DESKTOP_TRANSPORT = "skills/wakeflow-controller/references/desktop-transport.md";
 
@@ -96,6 +101,27 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       // 同一轮：只凭 status 两次对使用者说"8 个窗口全部正常"，其中一个换了对话、一个的服务已断开。
       "It reads records, not screens",
       "Say that status names no other window, never that the others are fine.",
+      // 同一轮：换了对话的窗口在 status 里是 Controller 的过期路线，只有使用者解得开（open-items L37，1.4.11）。现在
+      // status 给它归使用者的路线：文字说不往它送、不重启它（版本旧了也不，verify 照旧算它过期），说是哪个窗口、在跑
+      // 另一段对话、选择归使用者，不替使用者换回去；它不挡别的事。记录认不出的与服务断开的窗口仍说成没看过。
+      `\`${WINDOW_SESSION_SWITCHED}\``,
+      "Deliver nothing to it and do not restart, resume or relaunch it - not even when it also reads `stale`, though verify still counts it in `windows-stale:<n>` - until the user has answered",
+      "Tell the user which window it is, that it is running another conversation, and that the choice is theirs; do not switch it back on your own",
+      "It holds up nothing else: go on with what you own.",
+      // 准备投递与重新武装照同一条记录拒绝（评审 1.4.11 B3 第 2 条）；使用者回答之后各有哪条路，按代码里真有的写。
+      "`wakeflow_prepare_delivery` and a re-arm for that window are then refused with the same reason",
+      // 评审 2：自己的窗口用不了助手的原地重启；关掉之后按不在场的窗口处理；那段对话结束或窗口关了时带观察查看。
+      "not for your own window, where only the user can `/resume`",
+      "it is then judged gone like any closed window - brought back on its bound conversation when that conversation has had a turn, launched afresh otherwise",
+      "The other conversation is over, or the window was closed: the records may still say switched",
+      "Inspect that window with a fresh observation and follow the judgment - a window that is gone is judged absent, and its steps bring it back, after which status no longer names it.",
+      "Back to the bound conversation: they `/resume` it in that window, or, on Claude Code under tmux and when they ask you to, you pipe that window's inspect result into the helper's `resume --window <windowId> --in-place` once it is idle",
+      "under tmux your own Controller window can bind it - the helper's `self` (your own inspect result piped in) prints its observation and `replace` registers it",
+      "No other window can bind it, and under desktop sessions not even yours: such a window takes no deliveries until it is registered again",
+      // 记录认不出的换对话只有带观察的 inspect 看得见；服务断开的窗口连 inspect 也看不见（评审第 5 条）。
+      "a session started under a much older plugin cannot, and then only an inspect with an observation shows it",
+      "A window whose Wakeflow server is disconnected leaves no record of that, and inspect does not see it either",
+      "A stale window that runs another conversation is routed `window-session-switched` instead",
       // 保留对话的动作归 Controller，不问；只有 ask-user 问使用者（协同调研的停止线）。
       "What keeps a conversation is yours to do without asking; say in one sentence what you did.",
       "The user is asked only where the action is `ask-user`.",
@@ -126,6 +152,8 @@ test("Claude 的启动取值教为一个窗口取观察、rebind 与它的拒绝
     // 持有认领的被清空窗口：换回旧会话的那条命令，助手真的认这个开关；续行的那一句随重启一起给。
     "`resume --window <windowId> --in-place --undo-clear`",
     "with the continue phrase as its next prompt",
+    // 那一句是工作区语言的、说明是 Controller 发的（open-items L38，1.4.11）：`--text` 只是换掉它。
+    "(in the workspace's language, saying it comes from you and is not the user's; `--text <phrase>` replaces it)",
     // 让它继续：该不该推由 inspect 判断，助手只守屏幕（设计 4.3；此前只认 API 报错）。
     "`nudge --window <windowId>` sends the continue phrase into an idle, empty input box (`nudged`)",
     "inspect decides when a window is to continue, the helper only guards the screen",
@@ -192,4 +220,29 @@ test("桌面参考（X37，1.4.10）：一个窗口的观察按会话标识查�
       `desktop.mjs must refuse with ${reason}`,
     );
   }
+});
+
+test("目标技能说清 Controller 推的续行那一句不是使用者的指示（open-items L38，1.4.11）：两个宿主渲染出同一句", () => {
+  // 1.4.10 的 tmux 一轮：一个目标把 Controller 推的 "Continue." 写进了报告的"任务包之外收到的指示"。那一句现在
+  // 说明是 Wakeflow 的 Controller 发的；目标技能说它不改任务、不进那张清单——只认只求继续的那一句，别的仍是指示。
+  const sentence =
+    "A line that only asks you to continue and says it comes from the Wakeflow Controller is not the user's instruction and changes nothing about the task: carry on, and leave it out of that list.";
+  ok(flat(renderClaudeCodeAgentText(source(TARGET), "en")).includes(sentence));
+  ok(flat(renderCodexAgentText(source(TARGET), "en")).includes(sentence));
+});
+
+test("投递参考说清换了对话的窗口由准备投递按记录拒绝，Controller 仍不先去看窗口（评审 1.4.11 B3 第 2 条）：两个宿主渲染出同一句", () => {
+  const sentence =
+    "Do not probe windows before preparing: a session that is gone refuses the send, nothing was sent, and you restore the window then; a window whose hook records show it running another conversation is refused by prepare itself (`window-session-switched`, the user's to resolve - `references/windows-and-pods.md`), since Wakeflow reads the records for you";
+  ok(flat(renderClaudeCodeAgentText(source(DELIVERY), "en")).includes(sentence));
+  ok(flat(renderCodexAgentText(source(DELIVERY), "en")).includes(sentence));
+});
+
+test("next 命令在调用被拒、下一步归别人时停下（评审 1.4.11 B3 第二次第 3 条）：换了对话的窗口问使用者，不重试", () => {
+  const rendered = flat(renderClaudeCodeAgentText(source("commands/next.md"), "en"));
+  ok(
+    rendered.includes(
+      "a call is refused with a `details.nextOwner` other than you (`window-session-switched`: ask the user about that window, do not retry the call)",
+    ),
+  );
 });

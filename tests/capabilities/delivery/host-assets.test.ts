@@ -1,5 +1,5 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -32,7 +32,10 @@ import {
 import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
-import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
+import {
+  type WriteHostHookObservationReceipt,
+  writeHostHookObservation,
+} from "../../../src/kernel/hook-observations.js";
 import { workClaimRef } from "../../../src/kernel/layout.js";
 import { countPromptCharacters } from "../../../src/kernel/prompt-digest.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
@@ -64,6 +67,12 @@ useDisposableDurability();
  * 照常签发。结局记录不发出许可，不受资产状态影响。期望按配置的传输选出（ADR-0025 D6）：只有助手的期望
  * （桌面传输）不核对状态栏。Codex 没有资产面（它的传输条目 `assets` 为 null），
  * service.test.ts 里的 Codex 路径在没有任何资产的树上通过，就是它不受此前置约束的证明。
+ *
+ * 同一个前置的第二条（open-items L37，1.4.11）：记录说投递窗口换成了一段 Wakeflow 没有绑定的对话（绑定会话的开始记录
+ * 带着宿主进程号，同一个进程之后以 `resume` 开始了一个没有绑定、还没结束的会话）时，新 prepare、同键重放与 rearm
+ * 都拒绝为 `window-session-switched`、不取声明，details 点名窗口、路线与下一步归使用者；那段对话结束、或窗口换回
+ * 绑定的会话之后照常签发；记录说不出（开始记录没有进程号）时不拒绝。带 Demand 的 status 的 `next` 仍是 Demand 的那一步，
+ * 归使用者的路线留在 `nextActions` 里。
  *
  * 同一份 Claude 投递夹具也覆盖落地时的权限模式（open-items X4，使用者 2026-12-01）：目标会话的 user-prompt-submit
  * 记录报告的模式与选出 profile 要求的启动模式不同，处置仍 accepted，结果的 `next` 不带任何关于模式的阻塞，同键重放
@@ -116,6 +125,10 @@ const BINDING_REGISTERED_AT = parseUtcInstant("2026-08-29T12:04:00.000Z");
 const PREPARED_AT = parseUtcInstant("2026-08-29T12:05:00.000Z");
 const OUTCOME_AT = parseUtcInstant("2026-08-29T12:06:00.000Z");
 const REARMED_AT = parseUtcInstant("2026-08-29T12:07:00.000Z");
+/** 换对话的那几条记录（L37）：绑定会话所在的宿主进程，与在它里面 `/resume` 进来的会话。 */
+const HOST_PROCESS = 9001;
+const OTHER_SESSION_ID = "c2a0dec0-de00-4000-8000-0000000000c2";
+const LATER_SESSION_ID = "c3a0dec0-de00-4000-8000-0000000000c3";
 
 interface ClaudeDeliveryFixture extends TargetTaskPlanningWorkspaceFixture {
   readonly demandId: string;
@@ -534,6 +547,249 @@ test("落地记录报告的模式与选出 profile 要求的不同：处置仍 a
       ),
       [],
     );
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
+/** 一条会话起止记录（L37）：带宿主进程号，缺省是在那个进程里 `/resume` 进来的开始。 */
+async function sessionBoundary(
+  fixture: Readonly<ClaudeDeliveryFixture>,
+  input: Readonly<{
+    event: "session-start" | "session-end";
+    sessionId: string;
+    at: string;
+    startSource?: string;
+    endReason?: string;
+    hostProcessId?: number;
+  }>,
+): Promise<WriteHostHookObservationReceipt> {
+  return writeHostHookObservation(fixture.workspaceRoot, {
+    hostId: "claude-code",
+    event: input.event,
+    sessionId: input.sessionId,
+    cwd: fixture.workspacePath,
+    recordedAt: parseUtcInstant(input.at),
+    hostProcessId: input.hostProcessId ?? HOST_PROCESS,
+    ...(input.event === "session-start" ? { startSource: input.startSource ?? "resume" } : {}),
+    ...(input.event === "session-end" ? { endReason: input.endReason ?? "prompt_input_exit" } : {}),
+  });
+}
+
+function rejectedAsSwitched(fixture: Readonly<ClaudeDeliveryFixture>, requestPath: string) {
+  return (error: unknown) =>
+    isWakeflowError(error) &&
+    error.code === "precondition-failed" &&
+    error.reason === "window-session-switched" &&
+    error.path === requestPath &&
+    error.details?.windowId === fixture.windowId &&
+    error.details?.route === "window-session-switched" &&
+    error.details?.nextOwner === "user";
+}
+
+test("窗口换成了别的对话（L37，1.4.11）：记录说得出时新 prepare、同键重放与 rearm 都拒绝为 window-session-switched、不取声明；那段对话结束或换回绑定的会话之后照常签发；带 Demand 的 status 的 next 仍是 Demand 的那一步，归使用者的路线在 nextActions 里", async () => {
+  const fixture = await createClaudeDeliveryFixture();
+  try {
+    materializeClaudeAssets(fixture);
+    // 绑定的会话在宿主进程 9001 里开始；使用者随后在同一个窗口里 `/resume` 了另一段对话。
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: CLAUDE_SESSION_ID,
+      at: "2026-08-29T12:03:10.000Z",
+      startSource: "startup",
+    });
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: OTHER_SESSION_ID,
+      at: "2026-08-29T12:04:30.000Z",
+    });
+    await rejects(prepare(fixture), rejectedAsSwitched(fixture, "$request.targetTaskId"));
+    equal(existsSync(claimPath(fixture)), false, "a refused prepare must not take a claim");
+
+    // 带 Demand 的 status：next 是 Demand 自己的那一步，归使用者的路线照样列在 nextActions 里。
+    const status = await STATUS_TOOL.run(
+      CLAUDE_STATUS_HOST,
+      { root: fixture.workspacePath, demandId: fixture.demandId },
+      { durability: DISPOSABLE_WORKSPACE_DURABILITY, clock: () => PREPARED_AT },
+    );
+    deepEqual(
+      [status.next.frontier, status.next.owner],
+      ["implementation-delivery-planning", "controller"],
+    );
+    deepEqual(
+      status.nextActions
+        .filter((action) => action.subject === fixture.windowId)
+        .map((action) => [action.owner, action.tool, action.reason]),
+      [["user", null, "window-session-switched"]],
+    );
+
+    // 那段对话结束了（使用者退出了它）：进程没有在跑它，不再拒绝。
+    await sessionBoundary(fixture, {
+      event: "session-end",
+      sessionId: OTHER_SESSION_ID,
+      at: "2026-08-29T12:04:50.000Z",
+    });
+    const prepared = await prepare(fixture);
+    equal(prepared.status, "committed");
+    equal(existsSync(claimPath(fixture)), true);
+
+    // 又换进来一段：同键重放也是一次发出许可，同样拒绝。
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: LATER_SESSION_ID,
+      at: "2026-08-29T12:05:10.000Z",
+    });
+    await rejects(prepare(fixture), rejectedAsSwitched(fixture, "$request.targetTaskId"));
+
+    // 结局记录不发出许可：照常记录 rejected-before-send 并释放声明；rearm 换代拒绝、不取声明。
+    const rejected = await recordRejected(
+      fixture,
+      prepared.delivery.deliveryId,
+      prepared.permit.fence.claimDigest,
+      prepared.event.streamRevision,
+    );
+    equal(rejected.outcome.disposition, "rejected-before-send");
+    await rejects(
+      rearm(fixture, prepared.delivery.deliveryId, rejected.event.streamRevision),
+      rejectedAsSwitched(fixture, "$request.deliveryId"),
+    );
+    equal(existsSync(claimPath(fixture)), false, "a refused rearm must not take a claim");
+
+    // 使用者把窗口换回绑定的会话：同一个 rearm 照常签发第二代。
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: CLAUDE_SESSION_ID,
+      at: "2026-08-29T12:06:30.000Z",
+    });
+    const rearmed = await rearm(
+      fixture,
+      prepared.delivery.deliveryId,
+      rejected.event.streamRevision,
+    );
+    equal(rearmed.status, "rearmed");
+    equal(rearmed.rearm.generation, 2);
+
+    // 又换进来一段：rearm 的同键重放也是一次发出许可，同样拒绝；换回去之后是同一围栏的幂等回执。
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: "c4a0dec0-de00-4000-8000-0000000000c4",
+      at: "2026-08-29T12:07:30.000Z",
+    });
+    await rejects(
+      rearm(fixture, prepared.delivery.deliveryId, rejected.event.streamRevision),
+      rejectedAsSwitched(fixture, "$request.deliveryId"),
+    );
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: CLAUDE_SESSION_ID,
+      at: "2026-08-29T12:08:00.000Z",
+    });
+    const replayedRearm = await rearm(
+      fixture,
+      prepared.delivery.deliveryId,
+      rejected.event.streamRevision,
+    );
+    equal(replayedRearm.status, "idempotent");
+    equal(replayedRearm.permit.fence?.claimDigest, rearmed.permit.fence?.claimDigest);
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("记录说不出窗口换没换对话（绑定会话的开始记录没有宿主进程号，1.4.7 之前的观察器写的；L37）：prepare 不拒绝，status 也没有归使用者的路线", async () => {
+  const fixture = await createClaudeDeliveryFixture();
+  try {
+    materializeClaudeAssets(fixture);
+    // 夹具登记时那条开始记录不带进程号；同一个窗口里换进来的会话即使带着进程号，也连不到绑定的会话。
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: OTHER_SESSION_ID,
+      at: "2026-08-29T12:04:30.000Z",
+    });
+    const prepared = await prepare(fixture);
+    equal(prepared.status, "committed");
+    const status = await STATUS_TOOL.run(
+      CLAUDE_STATUS_HOST,
+      { root: fixture.workspacePath },
+      { durability: DISPOSABLE_WORKSPACE_DURABILITY, clock: () => PREPARED_AT },
+    );
+    equal(
+      status.nextActions.some((action) => action.reason === "window-session-switched"),
+      false,
+    );
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("`/resume` 之后又在换进来的那段对话里 `/clear`（评审 2 第 1 条）：仍是换了对话，prepare 拒绝；记录说不出时——一条读不出的开始记录、记录的位置上是目录、hook 目录读不了——prepare 照常签发、同键重放照常交回，既不拒绝也不失败（L37）", async () => {
+  const fixture = await createClaudeDeliveryFixture();
+  const hooksRoot = path.join(
+    fixture.workspacePath,
+    ".wakeflow-local/runtime/hosts/claude-code/observations/hooks",
+  );
+  try {
+    materializeClaudeAssets(fixture);
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: CLAUDE_SESSION_ID,
+      at: "2026-08-29T12:03:10.000Z",
+      startSource: "startup",
+    });
+    // `/resume B`，然后在 B 里 `/clear` 得到 C：进程跑的是 C，C 的清空链往回走到 B 就到头，走不到绑定的会话。
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: OTHER_SESSION_ID,
+      at: "2026-08-29T12:04:10.000Z",
+    });
+    await sessionBoundary(fixture, {
+      event: "session-end",
+      sessionId: OTHER_SESSION_ID,
+      at: "2026-08-29T12:04:20.000Z",
+      endReason: "clear",
+    });
+    await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: LATER_SESSION_ID,
+      at: "2026-08-29T12:04:20.100Z",
+      startSource: "clear",
+    });
+    await rejects(prepare(fixture), rejectedAsSwitched(fixture, "$request.targetTaskId"));
+
+    // 一条读不出的开始记录（别的进程里的一个会话）：开始记录读不全，说不出，照常签发。
+    const unreadable = await sessionBoundary(fixture, {
+      event: "session-start",
+      sessionId: "c5a0dec0-de00-4000-8000-0000000000c5",
+      at: "2026-08-29T12:04:40.000Z",
+      startSource: "startup",
+      hostProcessId: HOST_PROCESS + 1,
+    });
+    const unreadablePath = path.join(
+      fixture.workspacePath,
+      ...`${unreadable.resourceRef}`.split("/"),
+    );
+    const intact = readFileSync(unreadablePath, "utf8");
+    writeFileSync(unreadablePath, "{");
+    const prepared = await prepare(fixture);
+    equal(prepared.status, "committed");
+    writeFileSync(unreadablePath, intact);
+    await rejects(prepare(fixture), rejectedAsSwitched(fixture, "$request.targetTaskId"));
+
+    // 记录的位置上是一个目录：同样说不出。
+    rmSync(unreadablePath);
+    mkdirSync(unreadablePath);
+    equal((await prepare(fixture)).status, "idempotent");
+    rmSync(unreadablePath, { recursive: true });
+    writeFileSync(unreadablePath, intact, { mode: 0o600 });
+    await rejects(prepare(fixture), rejectedAsSwitched(fixture, "$request.targetTaskId"));
+
+    // hook 目录读不了：同样说不出。
+    chmodSync(hooksRoot, 0o000);
+    try {
+      equal((await prepare(fixture)).status, "idempotent");
+    } finally {
+      chmodSync(hooksRoot, 0o700);
+    }
   } finally {
     await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
   }

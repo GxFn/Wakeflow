@@ -1,4 +1,8 @@
-import { WAKEFLOW_ACTIVE_ROOT, WAKEFLOW_LOCAL_ROOT } from "../../configuration/wakeflow-config.js";
+import {
+  WAKEFLOW_ACTIVE_ROOT,
+  WAKEFLOW_LOCAL_ROOT,
+  type WakeflowPresentationLanguage,
+} from "../../configuration/wakeflow-config.js";
 import { WAKEFLOW_CONFIG_FILE_REF } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { WAKEFLOW_CONFIG_SCHEMA_VERSION } from "../../contracts/vocabulary/wakeflow-config-identity.js";
 import { WAKEFLOW_WINDOW_ROLES } from "../../contracts/vocabulary/wakeflow-role-tool-access.js";
@@ -70,10 +74,27 @@ export const CLAUDE_CODE_MANAGED_WRITE_DENY = Object.freeze({
 });
 
 /**
+ * 让它继续的那一句，按工作区的展示语言（open-items L38）：两个助手的 `nudge`（tmux 粘贴它，桌面印出来交给 Controller
+ * 用 `send_message` 发），tmux 的 `resume --in-place --undo-clear` 随重启带上它。开头说明是 Wakeflow 的 Controller
+ * 发的、不是使用者的指示——1.4.10 的现场一轮里一个目标把英文的 "Continue." 当成了使用者的指示。一行、不带引号、
+ * 不以斜杠或感叹号开头（宿主把那样的输入当命令），也不带全角 ＠（hook 记录的 prompt 摘要把它折回 @，nudge 记录的
+ * 摘要按原文算，两边会对不上）。助手读
+ * 配置的 `presentation.language`，认不出取英文；`--text` 仍然换掉它。服务端只按 nudge 记录里的摘要认这一句、不看
+ * 文字，所以还没重装的助手发的 "Continue." 照样被认出。
+ */
+const CLAUDE_CODE_CONTINUE_PHRASES: Readonly<Record<WakeflowPresentationLanguage, string>> =
+  Object.freeze({
+    en: "Wakeflow Controller: please continue with your current task. This is not an instruction from the user.",
+    "zh-Hans": "Wakeflow Controller：请继续当前任务。这句话不是用户的指示。",
+  });
+
+/**
  * 两个助手共用的构建期取值。记号名与 `assets/build-values.d.ts` 里给 `checkJs` 看的环境声明一一对应：
  * 加一个记号要同时加这里的取值与那里的声明。
  */
 export const CLAUDE_CODE_HELPER_BUILD_VALUES = Object.freeze({
+  /** 让它继续的那一句，按展示语言（L38）：两个助手的 nudge 与 tmux 的 `--undo-clear`。 */
+  __WAKEFLOW_CONTINUE_PHRASES__: JSON.stringify(CLAUDE_CODE_CONTINUE_PHRASES),
   /** 配置文件的 schemaVersion：助手读配置时核对。 */
   __WAKEFLOW_CONFIG_SCHEMA_VERSION__: String(WAKEFLOW_CONFIG_SCHEMA_VERSION),
   /** Node 引擎范围的原文与解析后的边界（A6，§13.167）：preflight 用它核对当前 node。 */

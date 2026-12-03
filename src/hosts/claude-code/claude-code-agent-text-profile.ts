@@ -135,7 +135,8 @@ const WINDOW_LAUNCH =
   "there with `/exit`, then launch again). `resume --window <windowId> --in-place --undo-clear` " +
   "is the one call that does undo a clear, for a cleared window that holds work: the pane " +
   "restarts on the bound session, where the delivery in flight lives, with the continue phrase " +
-  "as its next prompt (`--text <phrase>` for the workspace's own); binding, coordinates and " +
+  "as its next prompt (in the workspace's language, saying it comes from you and is not the " +
+  "user's; `--text <phrase>` replaces it); binding, coordinates and " +
   "marks stay, nothing to register. `nudge --window <windowId>` sends the continue phrase into " +
   "an idle, empty input box (`nudged`) and sends nothing otherwise (`busy` with what it saw; " +
   "`pane-missing` before a relocate is recorded); inspect decides when a window is to continue, " +

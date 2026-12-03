@@ -32,6 +32,7 @@ import {
  * - **会话所在的进程后来跑了谁**：会话最近一次开始的进程号，以及那个进程最近一次开始的会话（`sessionInProcess`）。
  *   换成别的、没有绑定的会话，而且那次开始不是一个新进程（来源不是 `startup`、也不是没有来源）时，叫"进程接着跑了
  *   别的会话"：清空（来源 `clear`）或会话内的 `/resume`。来源是 `startup` 的开始是另一个进程用了同一个进程号。
+ *   接着跑的那个会话已经结束时也不算（1.4.11）：进程没有在跑它，窗口按绑定会话自己的记录判断（不在场或照旧）。
  *
  * 纯数据，没有 I/O。聚合按会话与进程各留一条，会话数超过上限时以 `observation-session-limit` 失败（与链接的
  * 进程上限同一个失败）。
@@ -73,8 +74,8 @@ export interface WindowSessionIndex {
   /** B14：会话所在进程启动时的制品；找不到进程启动记录为 null。 */
   readonly runtimeOf: (sessionId: string) => Readonly<WindowSessionRuntime> | null;
   /**
-   * 会话所在的进程后来接着跑的另一个、没有绑定的会话（清空或会话内的 `/resume`）；没有、进程号缺、或那次开始是
-   * 一个新进程时为 null。
+   * 会话所在的进程后来接着跑的另一个、没有绑定、还没结束的会话（清空或会话内的 `/resume`）；没有、进程号缺、那次
+   * 开始是一个新进程、或那个会话已经结束时为 null。
    */
   readonly movedOnFrom: (
     sessionId: string,
@@ -227,6 +228,8 @@ function movedOnIn(
   if (running === null || running.sessionId === sessionId) return null;
   if (boundSessionIds.has(running.sessionId)) return null;
   if (running.startSource === null || running.startSource === NEW_PROCESS_START_SOURCE) return null;
+  // 那个会话已经结束（使用者退出了它、关掉了窗格）：进程没有在跑它，"换成了别的对话"不再成立（1.4.11 评审）。
+  if (endedIn(state, running.sessionId) !== null) return null;
   return running;
 }
 

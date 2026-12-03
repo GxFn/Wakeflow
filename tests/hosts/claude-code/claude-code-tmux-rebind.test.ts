@@ -24,6 +24,7 @@ import { CLAUDE_CODE_TMUX_ASSET_REF } from "../../../src/hosts/claude-code/claud
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { writeFakeCli } from "../../support/fake-cli.js";
+import { PINNED_CONTINUE_PHRASES } from "./controller-phrases.fixture.js";
 
 useDisposableDurability();
 
@@ -508,8 +509,9 @@ test("resume --in-place --undo-clear brings the bound session back in a cleared 
   ok(respawn !== undefined, "the pane is restarted in place");
   // 命令是加了 shell 引号的一串：只核对它带 --resume 与绑定的会话。
   ok(respawn.includes("--resume") && respawn.includes(SESSION_A), respawn);
-  // 续行的那一句随重启一起给（nudge 只管停在 API 报错上的窗口）：缺省的那一句，或 --text 给的。
-  ok(respawn.includes("Continue."), respawn);
+  // 续行的那一句随重启一起给（nudge 只管停在 API 报错上的窗口）：缺省的那一句——工作区语言的、说明是 Wakeflow 的
+  // Controller 发的（L38）——或 --text 给的。
+  ok(respawn.includes(PINNED_CONTINUE_PHRASES.en), respawn);
   equal(undone.json.continued, true);
   equal(typeof undone.json.textDigest, "string");
   // 这一句与 nudge 推的一样留一条记录：导入时 Wakeflow 据此把它认作 Controller 推的，不算窗口外的提示。

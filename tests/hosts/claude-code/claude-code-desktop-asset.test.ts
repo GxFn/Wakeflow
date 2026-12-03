@@ -45,7 +45,10 @@ import {
   readHostHookObservations,
   writeHostHookObservation,
 } from "../../../src/kernel/hook-observations.js";
-import { hostWindowLocatorsRootRef } from "../../../src/kernel/layout.js";
+import {
+  hostHelperObservationsRootRef,
+  hostWindowLocatorsRootRef,
+} from "../../../src/kernel/layout.js";
 import {
   computePromptDigest,
   extractPromptPermitIds,
@@ -60,6 +63,11 @@ import {
   expectedClaudeCodeRuleArguments,
   expectedClaudeCodeWriteDenyReport,
 } from "./claude-code-session-rules.fixture.js";
+import {
+  PINNED_CONTINUE_PHRASES,
+  PRE_1_4_11_CONTINUE_PHRASE,
+  setPresentationLanguage,
+} from "./controller-phrases.fixture.js";
 
 useDisposableDurability();
 
@@ -1766,7 +1774,7 @@ test("rebind（1.4.10，X37）按 tmux 助手的同一条规则取清空之后�
   equal(rebind().json.reason, "session-not-cleared");
 });
 
-test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报 busy、什么也不留；否则留下与 tmux 同一种 nudge 记录并印出要发的那一句与桌面会话；随后发出的那一条 prompt 在评审单元的读法里算 Controller 推的", async (t) => {
+test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报 busy、什么也不留；否则留下与 tmux 同一种 nudge 记录并印出要发的那一句（工作区语言、说明是 Wakeflow 的 Controller 发的，L38）与桌面会话；随后发出的那一条 prompt 在评审单元的读法里算 Controller 推的，还没重装的助手发的旧句子也一样", async (t) => {
   const current = await fixture(t);
   const nudge = (args: readonly string[] = []) =>
     runHelper(current, ["nudge", "--window", PRODUCT_WINDOW_ID, ...args]);
@@ -1780,7 +1788,9 @@ test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报
   }
   const rooted = await RootedDirectory.open(current.root);
   t.after(() => rooted.close());
-  const continueDigest = computeSha256Digest(new TextEncoder().encode("Continue."), "$text");
+  const phraseDigest = (text: string): string =>
+    computeSha256Digest(new TextEncoder().encode(text), "$text");
+  const continueDigest = phraseDigest(PINNED_CONTINUE_PHRASES.en);
   // 在忙：什么也不留。
   setAgents(current, [interactiveRow(SESSION_ID, "busy", "Product A")]);
   deepEqual(nudge().json, {
@@ -1800,7 +1810,11 @@ test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报
     windowId: PRODUCT_WINDOW_ID,
     status: "ready",
     processView: "observed",
-    send: { tool: "send_message", desktopSessionId: `local_${SESSION_ID}`, text: "Continue." },
+    send: {
+      tool: "send_message",
+      desktopSessionId: `local_${SESSION_ID}`,
+      text: PINNED_CONTINUE_PHRASES.en,
+    },
     textDigest: continueDigest,
   });
   deepEqual(callLog(current), [["claude", "agents", "--json"]]);
@@ -1818,7 +1832,31 @@ test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报
   equal(chinese.json.processView, "unavailable");
   deepEqual((chinese.json.send as { text: string }).text, "继续");
   clearMarker(current, "agents-fail");
-  equal((await listHelperNudgeRecords(rooted, "claude-code")).length, 2);
+  // 中文工作区：默认的一句是中文的那一句；`--text` 在这里也照样换掉它。
+  setPresentationLanguage(current.root, "zh-Hans");
+  const zh = nudge();
+  deepEqual((zh.json.send as { text: string }).text, PINNED_CONTINUE_PHRASES["zh-Hans"]);
+  equal(zh.json.textDigest, phraseDigest(PINNED_CONTINUE_PHRASES["zh-Hans"]));
+  const zhWorded = nudge(["--text", "请接着做"]);
+  deepEqual((zhWorded.json.send as { text: string }).text, "请接着做");
+  equal(zhWorded.json.textDigest, phraseDigest("请接着做"));
+  setPresentationLanguage(current.root, "en");
+  equal((await listHelperNudgeRecords(rooted, "claude-code")).length, 4);
+  // 还没被维护重装的助手（1.4.11 之前）推的是 "Continue."，留下同一种记录：服务端只按记录里的摘要认，不看文字。
+  writeFileSync(
+    path.join(
+      current.root,
+      ...hostHelperObservationsRootRef("claude-code").split("/"),
+      "20261130T101500000Z-nudge-cccccccc-cccc-4ccc-8ccc-cccccccccccc.json",
+    ),
+    `${JSON.stringify({
+      kind: "WakeflowWindowNudge",
+      windowId: PRODUCT_WINDOW_ID,
+      textDigest: phraseDigest(PRE_1_4_11_CONTINUE_PHRASE),
+      sentAt: "2026-11-30T10:15:00.000Z",
+    })}\n`,
+    { mode: 0o600 },
+  );
 
   // 评审单元的读法（result-review 的 targetSessionPrompts）：落地之后、导入之前目标会话的 prompt 记录按许可、推的
   // 那一句与外来的归类；推的那一句按这个窗口的 nudge 记录的摘要认出。
@@ -1837,7 +1875,10 @@ test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报
     `Do the task.\n${renderPromptPermitIdLine(permitId)}`,
     "2026-11-30T10:00:00.000Z",
   );
-  await prompt("Continue.", "2026-11-30T10:20:00.000Z");
+  // 旧助手推的一句与新助手推的两句（英文、中文）都算 Controller 推的；使用者问的那一句是外来的。
+  await prompt(PRE_1_4_11_CONTINUE_PHRASE, "2026-11-30T10:16:00.000Z");
+  await prompt(PINNED_CONTINUE_PHRASES.en, "2026-11-30T10:20:00.000Z");
+  await prompt(PINNED_CONTINUE_PHRASES["zh-Hans"], "2026-11-30T10:22:00.000Z");
   await prompt("What are you doing?", "2026-11-30T10:25:00.000Z");
   const from = landing.record.recordedAt;
   const inventory = await readHostHookObservations(rooted, "claude-code", {
@@ -1858,6 +1899,6 @@ test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报
   });
   deepEqual(
     [classified.permitPrompts, classified.nudgePrompts, classified.outsidePrompts],
-    [0, 1, 1],
+    [0, 3, 1],
   );
 });

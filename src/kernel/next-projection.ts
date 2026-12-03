@@ -167,6 +167,8 @@ export const NEXT_FRONTIER_TABLE = Object.freeze({
   "window-artifact-stale": { owner: "controller", tool: null },
   // 被清空的绑定窗口重新接上（open-items Y22）；窗口持有工作认领时 status 的那一条不带工具。
   "window-session-cleared": { owner: "controller", tool: "wakeflow_register_window_binding" },
+  // 窗口里换成了一段没有绑定的对话（`/resume`，open-items L37）：留哪一段只有使用者说得出，没有工具。
+  "window-session-switched": { owner: "user", tool: null },
   // status 自己的逐窗口原因与空闲原因（W41、§13.188 I1）：过期窗口有过对话的就地 resume（宿主手段，
   // 没有 Wakeflow 工具），从未对话的重开（replace 是其中登记的一步）。
   "stale-window-resume": { owner: "controller", tool: null },

@@ -139,6 +139,13 @@ export interface NextActionInput {
    */
   readonly windowCheckoutsMissing?: readonly string[];
   /**
+   * 进程里换成了一段没有绑定的对话（`/resume`）的绑定窗口（open-items L37；窗口判断第 6 行），按 windowId 各出一条
+   * `window-session-switched`，归使用者、不带工具：留哪一段对话只有使用者说得出。service 已把它们从 `staleWindows`
+   * 里去掉——版本旧了也不由 Controller 重启（verify 照旧把它算进 `windows-stale`）。记录只认得出开始记录带着宿主
+   * 进程号的会话（1.4.7 起的观察器写），更早开始的会话照旧走过期路线或没有路线；准备投递与重新武装照同一条事实拒绝。
+   */
+  readonly switchedWindows?: readonly string[];
+  /**
    * 已发布的宿主资产（助手、状态栏脚本、设置条目）不是制品期望的那一份：`host-settings-assets` 门不通过。
    * reconcile 能修，而且要排在窗口重启之前——窗口是助手开的，上一版助手开出来的窗口没有这一版助手在启动时
    * 加的东西（1.3.0 终验：先重启、后 reconcile，七个窗口都没有带上写拒绝规则）。
@@ -183,6 +190,12 @@ export const STALE_WINDOW_RESUME = "stale-window-resume" as const satisfies Wake
  * 窗口持有工作认领时路线不带工具：先把在途的投递了结。
  */
 export const WINDOW_SESSION_CLEARED = "window-session-cleared" as const satisfies WakeflowFrontier;
+/**
+ * 窗口里跑着一段 Wakeflow 没有绑定的对话（`/resume`，open-items L37）：归使用者、不带工具。什么也不往那个窗口送、
+ * 也不重启它，直到使用者说那个窗口留哪一段对话；路线让给使用者，不让 Controller 拿过期路线把它恢复回去。
+ */
+export const WINDOW_SESSION_SWITCHED =
+  "window-session-switched" as const satisfies WakeflowFrontier;
 /**
  * 开窗口并登记（维护的首跑 `next` 用的同一个前沿）：status 用它点名检出被删掉的 pod 产品窗口（open-items Y26），
  * subject 是窗口。
@@ -264,6 +277,11 @@ function clearedWindowActions(
     );
 }
 
+/** 换成了别的对话的窗口各出一条归使用者的路线，按 windowId（L37）。 */
+function switchedWindowActions(windowIds: readonly string[]): readonly NextAction[] {
+  return [...windowIds].sort().map((windowId) => tableAction(WINDOW_SESSION_SWITCHED, windowId));
+}
+
 /** 被打断的 Demand 事务各出一条恢复动作，按 demandId；接手的工具随记录的种类而变。 */
 function demandRecoveryActions(
   recoveries: readonly Readonly<DemandRecoveryAction>[],
@@ -293,9 +311,10 @@ function podWindowRegistrationActions(
 /**
  * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume；
  * 记录说明已经不在的窗口也在这里，版本不旧的不出汇总项）> 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递
- * 落进一个证明不了落地的窗口）> 检出没了的 pod 产品窗口（逐窗口 `window-launch`，Y26；同样在投递之前）> 维护 >
- * 被打断的 Demand 事务的恢复（按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
- * 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包；去重，上限 64。除 Demand 前沿外，每一条的责任方与
+ * 落进一个证明不了落地的窗口）> 检出没了的 pod 产品窗口（逐窗口 `window-launch`，Y26；同样在投递之前）> 换成了别的
+ * 对话的窗口（逐窗口 `window-session-switched`，归使用者，L37；在投递之前，投递会落进使用者的另一段对话；它不挡
+ * Controller 自己的事，Controller 照文字接着做别的）> 维护 > 被打断的 Demand 事务的恢复（按 demandId）> 孤儿工作
+ * 认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 > 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包；去重，上限 64。除 Demand 前沿外，每一条的责任方与
  * 工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：status 只在窗口的
  * `session` 里如实报出它们（使用者 2026-12-01）。
  */
@@ -320,6 +339,7 @@ export function deriveNextActions(
   actions.push(...staleWindowActions(input.staleWindows));
   actions.push(...clearedWindowActions(input.clearedWindows ?? []));
   actions.push(...checkoutWindowActions(input.windowCheckoutsMissing ?? []));
+  actions.push(...switchedWindowActions(input.switchedWindows ?? []));
   if (input.maintenance) actions.push(maintenance);
   const recoveries = demandRecoveryActions(input.recoveries ?? []);
   actions.push(...recoveries);

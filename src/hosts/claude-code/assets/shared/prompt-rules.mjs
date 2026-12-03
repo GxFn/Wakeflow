@@ -6,10 +6,28 @@ import { isControl, sha256 } from "./text.mjs";
 
 export const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u;
 
-// 让它继续的那一句（两个助手的 nudge，tmux 的 resume --undo-clear）：默认 "Continue."，`--text` 换成工作区语言的
-// 一句——一行、有界、不带控制字符。
-export const NUDGE_DEFAULT_TEXT = "Continue.";
+// 助手替 Controller 发的两句话（让它继续的那一句、tmux 上 Controller 原地重启自己之后的首条 prompt）按工作区的
+// 展示语言取（open-items L38）：表是构建期记号，由入口脚本各自引入，这里只按配置挑一句。`--text` 仍然换掉让它继续
+// 的那一句——一行、有界、不带控制字符。
 const NUDGE_TEXT_MAXIMUM = 256;
+
+/**
+ * 按配置的 `presentation.language` 从一张按语言的表里取一句；没有这一项、不是字符串或表里没有这种语言时取英文
+ * （服务端准入的配置只有表里的语言，助手不带校验器，所以不信它）。
+ * @param {JsonRecord} config
+ * @param {Readonly<{ en: string } & Record<string, string>>} phrases
+ * @returns {string}
+ */
+export function phraseFor(config, phrases) {
+  const presentation = config.presentation;
+  const language =
+    presentation !== null && typeof presentation === "object" && !Array.isArray(presentation)
+      ? presentation.language
+      : undefined;
+  return typeof language === "string" && Object.hasOwn(phrases, language)
+    ? phrases[language]
+    : phrases.en;
+}
 
 /**
  * `--text` 的取值；不合规则时拒绝为 text-invalid。

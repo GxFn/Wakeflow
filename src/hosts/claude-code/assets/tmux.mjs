@@ -32,10 +32,10 @@ import {
 import { withObservationFiles } from "./shared/observation-files.mjs";
 import {
   DIGEST_PATTERN,
-  NUDGE_DEFAULT_TEXT,
   nudgeTextDigestOf,
   PERMIT_PROMPT_REF_PATTERN,
   parseNudgeText,
+  phraseFor,
   promptDigestOf,
   promptPermitIdsOf,
 } from "./shared/prompt-rules.mjs";
@@ -146,9 +146,10 @@ const MENU_CURSOR_PATTERN = /^[❯>]\s?[0-9]+[.)]\s/u;
 // resume --in-place 重启助手自己所在的 pane 时（§13.134）：先打印结果，再由脱离的子进程隔几秒 respawn；
 // 重启后的会话以这一句作为首条 prompt，先 verify 再接着做。
 const SELF_RESTART_DELAY_SECONDS = 2;
-
-const SELF_RESTART_PROMPT =
-  "Wakeflow: this Controller session restarted in place to load the updated plugin - you started the restart yourself through the helper, and it cut that call out of your history. Load the wakeflow-controller skill again and read its references again before you use them - the copies in your context predate the update - then call wakeflow_verify and continue where you left off.";
+// 那一句与让它继续的那一句按工作区的展示语言取，开头说明是 Wakeflow 的 Controller 发的、不是使用者的指示
+// （open-items L38）；两张表由 Claude 宿主模块的常量在装配发布字节时填入。
+const SELF_RESTART_PROMPTS = __WAKEFLOW_SELF_RESTART_PROMPTS__;
+const CONTINUE_PHRASES = __WAKEFLOW_CONTINUE_PHRASES__;
 
 // 收养时读 claude 进程 argv 的上限（ps 的 args 列）。
 const MAX_PROCESS_ARGUMENTS = 8192;
@@ -1082,6 +1083,7 @@ function inPlaceRefusalExtra(reason, extra) {
 // 在同一个 pane 里用 respawn-pane -k 以 claude --resume 重启同一会话、同一意图参数：tmux 坐标、定位器、绑定与
 // 窗口选项（标识、冻结的标题）都不变，之后不用 relocate 也不用 mark。
 /**
+ * @param {HelperConfig} config
  * @param {TmuxContext} context
  * @param {string} windowId
  * @param {JsonRecord} launchIntent
@@ -1089,7 +1091,7 @@ function inPlaceRefusalExtra(reason, extra) {
  * @param {string} sessionId
  * @param {Readonly<TmuxHelperOptions>} options
  */
-function resumeInPlace(context, windowId, launchIntent, execution, sessionId, options) {
+function resumeInPlace(config, context, windowId, launchIntent, execution, sessionId, options) {
   const resolvedArguments = resumeArguments(execution, sessionId);
   const placement = intentPlacement(launchIntent, execution);
   const windowName = intentWindowName(launchIntent, execution);
@@ -1104,9 +1106,9 @@ function resumeInPlace(context, windowId, launchIntent, execution, sessionId, op
         hint: "this pane runs a different Claude session than the window binding; if the session was cleared (/clear), run rebind for this window and register its observation with replace, otherwise register this window again with self instead of resuming it",
       });
     }
-    // 固定的首条 prompt 紧跟 --resume <id>，在变长的 --allowedTools 之前。
+    // 首条 prompt（工作区语言的那一句）紧跟 --resume <id>，在变长的 --allowedTools 之前。
     const command = claudePaneCommand(
-      [...resolvedArguments, SELF_RESTART_PROMPT],
+      [...resolvedArguments, phraseFor(config, SELF_RESTART_PROMPTS)],
       launchIntent.role,
     );
     scheduleSelfRespawn(context, respawnArguments(coordinates.paneId, placement, command));
@@ -1142,7 +1144,9 @@ function resumeInPlace(context, windowId, launchIntent, execution, sessionId, op
   }
   // --undo-clear：换回来的会话停在被打断的那一轮上，续行的那一句随重启一起给（1.4.7 现场：重启之后再 nudge，
   // 那时它只在 API 报错时推，两次都没推）——与自重启同一个位置，紧跟 --resume <id>。
-  const continueText = options.undoClear ? (options.text ?? NUDGE_DEFAULT_TEXT) : null;
+  const continueText = options.undoClear
+    ? (options.text ?? phraseFor(config, CONTINUE_PHRASES))
+    : null;
   const before = new Set(sessionStartNames(sessionId));
   const respawned = tmux(
     context,
@@ -1203,7 +1207,7 @@ function commandResume(config, options) {
       hint: "resume needs a registered window; launch a fresh one instead",
     });
   if (options.inPlace)
-    return resumeInPlace(context, windowId, launchIntent, execution, sessionId, options);
+    return resumeInPlace(config, context, windowId, launchIntent, execution, sessionId, options);
   // --force 跳过 locator-live：窗格还活着、它的会话已被清空时同样不许 --resume 旧会话（Y22）。
   if (options.force) {
     const located = locateDeliveryPane(context, windowId, null);
@@ -2227,7 +2231,7 @@ function commandNudge(config, options) {
       evidenceDigest,
     };
   }
-  const text = options.text ?? NUDGE_DEFAULT_TEXT;
+  const text = options.text ?? phraseFor(config, CONTINUE_PHRASES);
   const submitted = pasteAndSubmit(context, paneId, text);
   if (submitted.stage !== null) {
     return {

@@ -233,6 +233,25 @@ test("tmux：窗格行没带两项时在场说不出会话与屏幕（不用动�
     verdict: ["switched", "ask-user", "session-switched"],
     steps: ["ask-user"],
   });
+  // 换进来的那段对话结束了、窗格也没了（1.4.11 B3 的独立评审第 1 条）：判断照旧是不在场、能恢复，步骤是找回来；
+  // status 不再把它点给使用者。
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "session-end",
+    sessionId: OTHER,
+    cwd: design.root,
+    at: "2026-12-01T09:25:00.000Z",
+    endReason: "prompt_input_exit",
+    hostProcessId: PROCESS,
+  });
+  deepEqual(await judge(workspace, windowId, panes()), absentResumable);
+  const status = await STATUS_TOOL.run(CLAUDE, { root: workspace.root }, JUDGMENT_CLOCK);
+  deepEqual(
+    status.nextActions
+      .filter((action) => action.subject === windowId)
+      .map((action) => action.reason),
+    [],
+  );
 });
 
 test("读不出的引用（摘要不符、文件不在、内容不合 Schema）与没有覆盖这个窗口的观察都是观察不了，inspect 不失败；窗格行的两项不改变释放认领的内联形状；认领在手时，截过而没写为谁取的清单与别的窗口的清单不放行，这个窗口的清单缺了它放行", {

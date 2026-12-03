@@ -191,6 +191,8 @@ export function registerWorkflowMatrix(
       );
       deepEqual(usage.quality, {
         completedDemands: 1,
+        // T1（D17）起报告写明严格读法读不出的归档数；这一轮的唯一归档读得出。
+        archivesNotRead: 0,
         continuations: { applied: 0, verifiedBug: 0, kindNotRecorded: 0 },
         publications: { applied: 1, bug: 0, typeNotRecorded: 0 },
         defectsAfterAcceptance: 0,

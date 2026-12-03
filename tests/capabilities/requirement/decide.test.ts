@@ -3,12 +3,16 @@ import { test } from "node:test";
 
 import {
   analyzePackageDocuments,
+  boundSummarySections,
   deriveClaimTransitionBlockers,
   derivePublishAssessment,
   deriveRequirementId,
   deriveSupplementBlockers,
   type PackageDocumentText,
   privacyBlockers,
+  SUMMARY_SECTION_MAXIMUM,
+  SUMMARY_TOTAL_MAXIMUM,
+  type SummarySection,
   summaryWithDefaultsAndAssumptions,
 } from "../../../src/capabilities/requirement/decide.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -551,4 +555,76 @@ test("发布阻塞项按 256 码点截断：第 256 个码点是 emoji 时整个
   equal(blocker.isWellFormed(), true);
   equal([...blocker].length, 256);
   equal(blocker.endsWith("😀…"), true);
+});
+
+const LANDING_PATH = parsePortableResourcePath("landing.md");
+const REQUIREMENT_PATH = parsePortableResourcePath("requirement.md");
+
+function section(anchor: string, text: string, path = REQUIREMENT_PATH): SummarySection {
+  return { path, anchor, heading: anchor, text };
+}
+
+test("确认摘要的上限（1.4.11 B4）：每一节 12,000 码点是唯一的截断，超了以省略号结尾并点名那一节；按码点计", () => {
+  equal(SUMMARY_SECTION_MAXIMUM, 12_000);
+  equal(SUMMARY_TOTAL_MAXIMUM, 24_000);
+  const atCap = section("goal", "😀".repeat(SUMMARY_SECTION_MAXIMUM));
+  const kept = boundSummarySections([atCap], "");
+  deepEqual(kept.blockers, []);
+  equal(kept.sections[0], atCap);
+  // 测试决策写在 landing 的最后一节；它正是被截的那一节时，截的就是它，前面的节不动。
+  const goal = section("goal", "目标。");
+  const testing = section(
+    "testing-decision",
+    "测".repeat(SUMMARY_SECTION_MAXIMUM + 1),
+    LANDING_PATH,
+  );
+  const cut = boundSummarySections([goal, testing], "摘要");
+  deepEqual(cut.blockers, ["summary-section-truncated:landing.md#testing-decision"]);
+  equal(cut.sections[0], goal);
+  const text = cut.sections[1]?.text ?? "";
+  equal(Array.from(text).length, SUMMARY_SECTION_MAXIMUM);
+  equal(text.endsWith("测…"), true);
+});
+
+test("确认摘要的合计（1.4.11 B4）：各节都在上限之内而合计超了，只给一个阻塞项，不缩短也不清空后面的节；补的那一行与头部摘要都算进合计", () => {
+  const sections = [
+    section("goal", "a".repeat(9_000)),
+    section("acceptance-criteria", "b".repeat(9_000)),
+    section("testing-decision", "c".repeat(6_001), LANDING_PATH),
+  ];
+  const over = boundSummarySections(sections, "");
+  deepEqual(over.blockers, ["summary-total-exceeded"]);
+  deepEqual(over.sections, sections);
+  // 合计恰好 24,000：头部摘要补上最后那一个码点之前不超。
+  const exact = boundSummarySections(
+    sections.slice(0, 2),
+    "d".repeat(SUMMARY_TOTAL_MAXIMUM - 18_000),
+  );
+  deepEqual(exact.blockers, []);
+  deepEqual(
+    boundSummarySections(sections.slice(0, 2), "d".repeat(SUMMARY_TOTAL_MAXIMUM - 18_000 + 1))
+      .blockers,
+    ["summary-total-exceeded"],
+  );
+  // Wakeflow 补的"未列出"一行是使用者确认的那一页的一部分。
+  const notListed = summaryWithDefaultsAndAssumptions(sections.slice(0, 2), REQUIREMENT_PATH, "en");
+  const room = SUMMARY_TOTAL_MAXIMUM - 18_000 - Array.from(notListed[2]?.text ?? "").length;
+  deepEqual(boundSummarySections(notListed, "e".repeat(room)).blockers, []);
+  deepEqual(boundSummarySections(notListed, "e".repeat(room + 1)).blockers, [
+    "summary-total-exceeded",
+  ]);
+  // 合计按截过之后的那一页算（两节各截到 12,000）；截过的节与超了的合计同时成立时两项都给。
+  const twoCut = [
+    section("goal", "f".repeat(SUMMARY_SECTION_MAXIMUM + 5)),
+    section("non-goals", "g".repeat(12_001)),
+  ];
+  deepEqual(boundSummarySections(twoCut, "").blockers, [
+    "summary-section-truncated:requirement.md#goal",
+    "summary-section-truncated:requirement.md#non-goals",
+  ]);
+  deepEqual(boundSummarySections(twoCut, "h").blockers, [
+    "summary-section-truncated:requirement.md#goal",
+    "summary-section-truncated:requirement.md#non-goals",
+    "summary-total-exceeded",
+  ]);
 });

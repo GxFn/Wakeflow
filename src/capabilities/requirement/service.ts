@@ -76,6 +76,7 @@ import {
 } from "./contract.js";
 import {
   analyzePackageDocuments,
+  boundSummarySections,
   deriveClaimTransitionBlockers,
   derivePublishAssessment,
   deriveRequirementId,
@@ -545,6 +546,11 @@ async function planPublish(
   const supersedes = await supersededState(context, input.supersedes);
   const supplements = await supplementParentFacts(context, input.supplements);
   const confirmedAt = input.confirmation?.confirmedAt ?? null;
+  // 摘要先补"未列出"的那一行、再按两个上限截（1.4.11 B4）：超了的阻塞项并进评估，所以评估排在摘要之后。
+  const summary = boundSummarySections(
+    previewSummarySections(context, documents, analysis),
+    input.testingDecision.summary,
+  );
   const { blockers, privacyHit } = derivePublishAssessment({
     analysis,
     demandType: input.demandType,
@@ -558,6 +564,7 @@ async function planPublish(
         ? []
         : [{ label: "parked.trigger", text: input.parked.trigger }]),
     ],
+    summaryBlockers: summary.blockers,
   });
   // 隐私命中时不回显任何章节正文：阻塞项只说位置与类别。
   const assessed: PreviewFacts = Object.freeze({
@@ -569,7 +576,7 @@ async function planPublish(
           demandType: input.demandType,
           priority: input.priority,
           testingDecision: input.testingDecision,
-          sections: previewSummarySections(context, documents, analysis),
+          sections: summary.sections,
           missingSections: analysis.missing,
         }),
     requirementId: null,

@@ -21,6 +21,7 @@ import {
 } from "../../../src/capabilities/requirement/tool.js";
 import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
+import { SUMMARY_SECTION_MAXIMUM } from "../../../src/capabilities/requirement/decide.js";
 import { REQUIREMENT_SUMMARY_ANCHORS } from "../../../src/contracts/vocabulary/requirement-sections.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
@@ -1268,6 +1269,40 @@ test("预览边界：日历上不存在的确认时刻是请求错误；头部�
   equal(duplicate?.endsWith("…"), true);
 });
 
+test("确认摘要超了上限（1.4.11 B4）：测试决策一节被截时预览照旧给出以省略号结尾的摘要，但带不带确认时间都是 blocked、没有 planDigest", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  writeDrafts(workspace, undefined, `${FIXTURE_LANDING_MARKDOWN}\n${"测".repeat(12_100)}\n`);
+  for (const confirmation of [{ confirmation: { confirmedAt: CONFIRMED_AT } }, {}]) {
+    const preview = await PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        root: workspace.root,
+        mode: "preview",
+        action: "publish",
+        package: packageInput(workspace, confirmation),
+      },
+      { clock },
+    );
+    if (preview.kind !== "WakeflowRequirementPublicationPreview")
+      throw new Error("Expected a preview.");
+    equal(preview.status, "blocked");
+    equal(preview.planDigest, null);
+    equal(
+      preview.blockers.includes("summary-section-truncated:landing.md#testing-decision"),
+      true,
+      preview.blockers.join(","),
+    );
+    equal(preview.blockers.includes("summary-total-exceeded"), false);
+    const testing = preview.summary?.sections.find(
+      (section) => section.anchor === "testing-decision",
+    );
+    equal(Array.from(testing?.text ?? "").length, 12_000);
+    equal(testing?.text.endsWith("测…"), true);
+  }
+});
+
 test("privacy suppression survives truncated diagnostics across document and header sources", {
   timeout: 60_000,
 }, async (t) => {
@@ -1368,6 +1403,12 @@ test("摘要章节上限跟随两份文档乘以摘要锚点数", () => {
     return value;
   });
   deepEqual(found, [2 * REQUIREMENT_SUMMARY_ANCHORS.length]);
+  // 每一节正文的上限跟着确认摘要的每节上限（1.4.11 B4）。
+  const sectionText = (
+    (schema.$defs.previewSummary as { readonly properties: Record<string, unknown> }).properties
+      .sections as { readonly items: { readonly properties: Record<string, unknown> } }
+  ).items.properties.text as { readonly maxLength: number };
+  equal(sectionText.maxLength, SUMMARY_SECTION_MAXIMUM);
 });
 
 test("带“可由 Controller 直接决定的事项”一节的需求包：预览的摘要把它列成 cd-N 给使用者确认，发布后的记录与看板的包视图带着 controller-decisions 这个锚点（ADR-0011 的 2026-11-30 补记）", {

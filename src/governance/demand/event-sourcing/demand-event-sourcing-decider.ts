@@ -618,7 +618,7 @@ function decideRecordDecision(
   state: Readonly<DemandAggregateState>,
   command: Readonly<CommandOf<"lifecycle.record-decision">>,
 ): DecidedEvents {
-  recordDecisionInDemandAggregateState(state, command.decision.escalationEventId);
+  recordDecisionInDemandAggregateState(state, command.decision, command.eventId);
   return singleEvent(
     decidedEvent({
       eventId: command.eventId,
@@ -720,8 +720,8 @@ export function decideDemandEventSourcingCommand(
 }
 
 /**
- * 评审决定的事件组：决定事件之后，escalate 附带升级（实现 escalate 与测试
- * needs-decision），测试 product-defect 附带缺陷修复授权，rework 达阈值附带刹车升级。
+ * 评审决定的事件组：决定事件之后，escalate 附带升级（实现 escalate 与测试 needs-decision、harness-defect），
+ * 测试 product-defect 附带缺陷修复授权，rework 达阈值附带刹车升级。
  */
 function decideReview(
   state: Readonly<DemandAggregateState>,
@@ -788,9 +788,10 @@ function reviewEscalationContent(
   if (decision.kind === "WakeflowControllerImplementationReviewDecision") {
     return decision.escalation;
   }
-  return decision.escalation?.classification === "needs-decision"
-    ? decision.escalation.userDecision
-    : null;
+  // 产品缺陷走授权返工；需要决策的与合同里步骤写错的（1.4.11 B4）都交给使用者回答。
+  return decision.escalation === null || decision.escalation.classification === "product-defect"
+    ? null
+    : decision.escalation.userDecision;
 }
 
 /** escalate 决定同一提交附带 `lifecycle.demand-escalated{source: review-decision}`。 */
@@ -913,7 +914,7 @@ function applyDecisionRecorded(
   state: Readonly<DemandAggregateState>,
   event: Readonly<EventOf<"lifecycle.decision-recorded">>,
 ): Readonly<DemandAggregateState> {
-  return recordDecisionInDemandAggregateState(state, event.data.decision.escalationEventId);
+  return recordDecisionInDemandAggregateState(state, event.data.decision, event.eventId);
 }
 
 function applyDemandContinued(

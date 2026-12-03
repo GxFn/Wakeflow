@@ -42,7 +42,8 @@ import {
  * Wakeflow Governance / Review：Controller对单个test Target的审查决定。
  *
  * 词汇：accept、request-another-attempt（附 stepIds，只跑失败子集）、blocked、escalate
- * （附分类：product-defect 走授权返工，needs-decision 走用户决策）（ADR-0012 D4）。
+ * （附分类：product-defect 走授权返工，needs-decision 走用户决策，harness-defect 点名写错的步骤、由用户在
+ * Wakeflow 给的换合同与照旧之间选，1.4.11 B4）（ADR-0012 D4）。
  * 分类到决定的准入由切片按逐步记录判定；本记录只约束形状与最小一致性。Result 的
  * completed 与 pass 都不能替代本记录中的独立检查。
  *
@@ -218,7 +219,7 @@ function checksOf(
  * 决定与评估、检查、范围、升级的最小一致性（ADR-0012 D4）：
  * accept 要求 completed、satisfied/sufficient、检查全过、无阻塞、有完成证据；
  * request-another-attempt 要求 inconclusive 或 insufficient、带范围；escalate 当且仅当带分类：
- * product-defect 要求 defect-observed/sufficient 且有失败检查，needs-decision 不能是 satisfied；
+ * product-defect 要求 defect-observed/sufficient 且有失败检查，needs-decision 与 harness-defect 不能是 satisfied；
  * blocked 要求阻塞原因；`waitingOn` 只属于 blocked（位置指到它自己）。分类到决定的路由由切片按逐步记录判定。
  */
 function assertControllerTestReviewJudgment(
@@ -258,7 +259,7 @@ function assertControllerTestReviewJudgment(
         !checks.some((check) => check.outcome === "failed") ||
         blockingReasons.length !== 0)) ||
     (escalation !== null &&
-      escalation.classification === "needs-decision" &&
+      escalation.classification !== "product-defect" &&
       assessment.conclusion === "satisfied") ||
     (decision === "blocked" &&
       (blockingReasons.length === 0 ||

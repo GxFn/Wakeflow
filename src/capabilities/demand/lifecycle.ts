@@ -55,6 +55,7 @@ import {
   DemandPostAcceptanceRouteError,
 } from "../../governance/demand/demand-post-acceptance-route.js";
 import { readDemandResultReviewSnapshotAt } from "../../governance/demand/demand-result-review-snapshot.js";
+import { awaitedTestContractDecisionTarget } from "../../governance/demand/model/demand-aggregate-state-lifecycle.js";
 import { afterMutationRefresh } from "../../application/observation/active-projection-refresh.js";
 import { readArchivedDemandJudgment } from "../../governance/observation/archived-demand-observation.js";
 import {
@@ -1864,6 +1865,9 @@ async function planDecision(
     lifecycle: state?.lifecycle ?? null,
     awaitingDecision: state?.awaitingDecision !== undefined,
     textBlockers: textPrivacyBlockers("decision", input.decision.text),
+    ...(state === undefined || awaitedTestContractDecisionTarget(state) === null
+      ? {}
+      : { testContractChoice: { chosenOption: input.decision.chosenOption } }),
   });
   if (blockers.length > 0 || handle === null || state?.awaitingDecision === undefined)
     return blockedPlan(blockers, null);

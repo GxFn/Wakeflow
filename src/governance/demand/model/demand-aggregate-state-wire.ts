@@ -20,6 +20,7 @@ import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-dur
 import { isEvidenceKind } from "../../../contracts/vocabulary/evidence-kinds.js";
 import { REVIEW_IDENTIFIER_PATTERN } from "../../../contracts/vocabulary/review-identifiers.js";
 import { TEST_STEP_ID_PATTERN } from "../../../contracts/vocabulary/test-step-vocabulary.js";
+import { isClosedTestGenerationPhase } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../../foundation/data/json-value.js";
@@ -59,8 +60,10 @@ import {
   type DemandTestAnotherAttemptRequestedTargetTaskState,
   type DemandTestAttemptLineage,
   type DemandTestAttemptState,
+  type DemandTestContractReplacedTargetTaskState,
   type DemandTestCurrentDeliveryBase,
   type DemandTestEscalatedTargetTaskState,
+  type DemandTestHarnessDefectTargetTaskState,
   type DemandTestProductDefectTargetTaskState,
   type DemandTestReviewBlockedTargetTaskState,
   fail,
@@ -263,9 +266,14 @@ type DemandTestReviewedPhase =
   | DemandTestAnotherAttemptRequestedTargetTaskState["phase"]
   | DemandTestProductDefectTargetTaskState["phase"]
   | DemandTestReviewBlockedTargetTaskState["phase"]
-  | DemandTestEscalatedTargetTaskState["phase"];
+  | DemandTestEscalatedTargetTaskState["phase"]
+  | DemandTestHarnessDefectTargetTaskState["phase"]
+  | DemandTestContractReplacedTargetTaskState["phase"];
 
-/** 摘要不带升级分类：escalate 的两个 phase 都成立，精确分类由事件与仓库审计核对。 */
+/**
+ * 摘要不带升级分类：escalate 的四个 phase 都成立（合同被换掉的那一代仍带着那份 harness-defect 决定），精确分类
+ * 由事件与仓库审计核对。这是运行时的数组：漏了一个阶段，带着它的每份状态都过不了关系校验。
+ */
 function testReviewPhasesForDecision(
   decision: ControllerTestReviewDecision["decision"],
 ): readonly DemandTestReviewedPhase[] {
@@ -274,18 +282,23 @@ function testReviewPhasesForDecision(
     : decision === "request-another-attempt"
       ? ["test-another-attempt-requested"]
       : decision === "escalate"
-        ? ["test-product-defect", "test-escalated"]
+        ? ["test-product-defect", "test-escalated", "test-harness-defect", "test-contract-replaced"]
         : ["test-review-blocked"];
 }
 
+/** 一份测试决定记下时目标进入的阶段；`test-contract-replaced` 只由使用者的回答进入，不在这里。 */
 export function testReviewPhaseForDecision(
   decision: Readonly<ControllerTestReviewDecision>,
 ): DemandTestReviewedPhase {
-  return decision.decision === "escalate"
-    ? decision.escalation?.classification === "product-defect"
-      ? "test-product-defect"
-      : "test-escalated"
-    : (testReviewPhasesForDecision(decision.decision)[0] ?? "test-review-blocked");
+  if (decision.decision !== "escalate") {
+    return testReviewPhasesForDecision(decision.decision)[0] ?? "test-review-blocked";
+  }
+  const classification = decision.escalation?.classification;
+  return classification === "product-defect"
+    ? "test-product-defect"
+    : classification === "harness-defect"
+      ? "test-harness-defect"
+      : "test-escalated";
 }
 
 function compareStepId(left: string, right: string): number {
@@ -335,12 +348,14 @@ function parseManagedEvidenceSummaries(
   return Object.freeze(result);
 }
 
-/** 待消费的复测记录只引用聚合内的历史 test 目标、其审查决定与缺陷修复授权。 */
+/**
+ * 待消费的复测记录只引用聚合内的历史 test 目标与其审查决定，再加授权它的那一样：缺陷修复授权，或使用者那次
+ * 回答（升级与回答的事件，1.4.11 B4）。
+ */
 function parsePendingTestRetest(
   value: NonNullable<DemandAggregateStateWire["pendingTestRetest"]>,
 ): Readonly<DemandPendingTestRetest> {
-  return Object.freeze({
-    kind: "product-defect-retest" as const,
+  const common = {
     previousTestTarget: Object.freeze({
       targetTaskId: value.previousTestTarget.targetTaskId,
       taskPackageId: value.previousTestTarget.taskPackageId,
@@ -350,6 +365,23 @@ function parsePendingTestRetest(
       targetReviewDecisionId: value.testReviewDecision.targetReviewDecisionId,
       decisionDigest: value.testReviewDecision.decisionDigest,
     }),
+  };
+  if (value.kind === "test-contract-replacement") {
+    if (value.userDecision.escalationEventId === value.userDecision.decisionEventId) {
+      fail("relation", "$/pendingTestRetest/userDecision");
+    }
+    return Object.freeze({
+      kind: "test-contract-replacement" as const,
+      ...common,
+      userDecision: Object.freeze({
+        escalationEventId: value.userDecision.escalationEventId,
+        decisionEventId: value.userDecision.decisionEventId,
+      }),
+    });
+  }
+  return Object.freeze({
+    kind: "product-defect-retest" as const,
+    ...common,
     productDefectRemediation: Object.freeze({
       productDefectRemediationId: value.productDefectRemediation.productDefectRemediationId,
       authorizationDigest: value.productDefectRemediation.authorizationDigest,
@@ -529,7 +561,9 @@ type TestReviewedPhase =
   | "test-another-attempt-requested"
   | "test-product-defect"
   | "test-review-blocked"
-  | "test-escalated";
+  | "test-escalated"
+  | "test-harness-defect"
+  | "test-contract-replaced";
 
 type TestDeliveryBearingPhase =
   | "test-delivery-prepared"
@@ -545,7 +579,9 @@ function isTestReviewedPhase(phase: string): phase is TestReviewedPhase {
     phase === "test-another-attempt-requested" ||
     phase === "test-product-defect" ||
     phase === "test-review-blocked" ||
-    phase === "test-escalated"
+    phase === "test-escalated" ||
+    phase === "test-harness-defect" ||
+    phase === "test-contract-replaced"
   );
 }
 
@@ -952,13 +988,20 @@ function parseTargetTasks(
   return Object.freeze(result);
 }
 
-/** 待复测记录指的那一代测试目标：停在产品缺陷、任务包与那次升级的评审决定都对得上。 */
+/**
+ * 待复测记录指的那一代测试目标：停在与待复测种类相配的收尾阶段（产品缺陷、合同被换掉），任务包与那次升级的
+ * 评审决定都对得上。
+ */
 function isRetestSource(
   target: ReturnType<typeof currentTestTargetsOf>[number],
   pendingTestRetest: Readonly<DemandPendingTestRetest>,
 ): boolean {
+  const closedPhase: "test-product-defect" | "test-contract-replaced" =
+    pendingTestRetest.kind === "product-defect-retest"
+      ? "test-product-defect"
+      : "test-contract-replaced";
   return (
-    target.phase === "test-product-defect" &&
+    target.phase === closedPhase &&
     target.targetTaskId === pendingTestRetest.previousTestTarget.targetTaskId &&
     target.taskPackageId === pendingTestRetest.previousTestTarget.taskPackageId &&
     target.taskPackageDigest === pendingTestRetest.previousTestTarget.taskPackageDigest &&
@@ -972,7 +1015,7 @@ function isRetestSource(
 
 /**
  * 目标之间与目标同生命周期之间的三条关系：未终结的测试目标至多一个，并且只能站在全部已接受的实现基线
- * 上；待复测记录要有它指的那一代缺陷目标，且此时没有未终结的测试目标；completed 的 Demand 没有未了结的
+ * 上；待复测记录要有它指的那一代收尾目标，且此时没有未终结的测试目标；completed 的 Demand 没有未了结的
  * 实现与测试。
  */
 function assertTargetRelations(
@@ -987,8 +1030,10 @@ function assertTargetRelations(
     (target) => target.phase !== "superseded",
   );
   const testTargets = currentTestTargetsOf({ targetTasks, continuation });
-  // 同一时间只有一个未终结的 test 目标（能力卡 5 Q4）；历史代际只能停在 test-product-defect。
-  const openTestTargets = testTargets.filter((target) => target.phase !== "test-product-defect");
+  // 同一时间只有一个未终结的 test 目标（能力卡 5 Q4）；历史代际只能停在收尾的阶段（产品缺陷或合同被换掉）。
+  const openTestTargets = testTargets.filter(
+    (target) => !isClosedTestGenerationPhase(target.phase),
+  );
   // 未终结的 test 目标只能站在全部已接受的实现基线上；缺陷代际之后的产品返工不受此限。
   if (
     openTestTargets.length > 1 ||
@@ -1098,7 +1143,7 @@ function parseAwaitingDecision(
   });
 }
 
-/** 历史 test 目标必须是状态里已终结（test-accepted 或 test-product-defect）的 test 目标。 */
+/** 历史 test 目标必须是状态里已终结（test-accepted 或收尾的一代）的 test 目标。 */
 function parseContinuationState(
   value: NonNullable<DemandAggregateStateWire["continuation"]>,
   targetTasks: readonly Readonly<DemandTargetTaskState>[],
@@ -1111,7 +1156,7 @@ function parseContinuationState(
       const target = targetTasks.find((entry) => entry.targetTaskId === targetTaskId);
       return (
         target === undefined ||
-        (target.phase !== "test-accepted" && target.phase !== "test-product-defect")
+        (target.phase !== "test-accepted" && !isClosedTestGenerationPhase(target.phase))
       );
     })
   ) {

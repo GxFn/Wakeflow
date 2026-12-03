@@ -29,10 +29,10 @@ import type { RequirementLineageReference } from "../../ledger/requirement-linea
  * 结局摘要）、Result（含 wake-controller 回调的当前代际）和 Review 的最小摘要，工作声明
  * 本身在内核的共享协调根。测试合同在 test 任务包里；已经
  * 观察到产品缺陷的旧Test Target继续作为历史代际保留自己的attempt、Result与
- * Decision。`managedEvidence`只在首个Evidence Event后出现，且只保存Manifest与payload
- * 的精确selector；完整Manifest仍由Event拥有。`pendingTestRetest`只记录产品缺陷修复后
- * 尚待创建的一代复测，不复制完整Authorization或事件历史。Pod归属记录在Demand身份
- * （identity.podId）里，不在聚合状态里。
+ * Decision；合同被换掉的旧Test Target（1.4.11 B4）同样作为历史代际保留。`managedEvidence`只在首个Evidence
+ * Event后出现，且只保存Manifest与payload 的精确selector；完整Manifest仍由Event拥有。`pendingTestRetest`只记录
+ * 尚待创建的一代复测——产品缺陷修复之后的，或使用者选了换合同之后的——不复制完整Authorization、回答或事件
+ * 历史。Pod归属记录在Demand身份 （identity.podId）里，不在聚合状态里。
  *
  * 聚合按关注点分在六个模块里（open-items L5，gate-log §13.255）：形状与错误（model，本模块）、准入与归一
  * （wire）、投递（delivery）、结果（result）、评审（review）、Demand 自己的转移（lifecycle）。依赖只有一个
@@ -237,7 +237,9 @@ export type DemandTargetTaskState =
   | DemandTestAnotherAttemptRequestedTargetTaskState
   | DemandTestProductDefectTargetTaskState
   | DemandTestReviewBlockedTargetTaskState
-  | DemandTestEscalatedTargetTaskState;
+  | DemandTestEscalatedTargetTaskState
+  | DemandTestHarnessDefectTargetTaskState
+  | DemandTestContractReplacedTargetTaskState;
 
 /** 带投递的目标：规划之后、被替代之前的每个阶段都有 `currentDelivery`。 */
 export type DeliveryBearingTarget = Exclude<
@@ -384,6 +386,22 @@ export interface DemandTestEscalatedTargetTaskState extends DemandTestReviewedTa
   readonly phase: "test-escalated";
 }
 
+/**
+ * 测试评审 `escalate{harness-defect}`（1.4.11 B4）：合同里点名的步骤本身错了，升级给用户，选项是 Wakeflow 给的
+ * 换合同 / 照旧。照旧之后带 resumption 再决定；换合同时这一代收尾为 `test-contract-replaced`。状态不带升级分类，
+ * 所以这一种升级要有自己的阶段，归约才认得出该核对哪个记号。
+ */
+export interface DemandTestHarnessDefectTargetTaskState
+  extends DemandTestReviewedTargetTaskStateBase {
+  readonly phase: "test-harness-defect";
+}
+
+/** 使用者选了换合同的那一代（1.4.11 B4）：收尾，历史留在状态里；下一代由待复测授权的替换合同接管。 */
+export interface DemandTestContractReplacedTargetTaskState
+  extends DemandTestReviewedTargetTaskStateBase {
+  readonly phase: "test-contract-replaced";
+}
+
 export interface DemandAggregateState {
   readonly artifactKind: typeof DEMAND_AGGREGATE_STATE_ARTIFACT_KIND;
   readonly schemaVersion: typeof DEMAND_AGGREGATE_STATE_SCHEMA_VERSION;
@@ -393,7 +411,7 @@ export interface DemandAggregateState {
   readonly targetTasks: readonly Readonly<DemandTargetTaskState>[];
   /** 已由Event记录的Managed Evidence最小selector；完整Manifest不复制到Aggregate。 */
   readonly managedEvidence?: readonly Readonly<DemandManagedEvidenceSummary>[];
-  /** 已获Controller授权、尚未由 retest 谱系的 test 任务包消费的一次产品缺陷复测。 */
+  /** 已获授权、尚未由 retest 谱系的 test 任务包消费的一次复测：产品缺陷修复之后的，或合同替换的。 */
   readonly pendingTestRetest?: Readonly<DemandPendingTestRetest>;
   /** 一次尚未得到用户回答的升级；存在时路由为 awaiting-decision（ADR-0012 D5）。 */
   readonly awaitingDecision?: Readonly<DemandAwaitingDecision>;
@@ -448,8 +466,7 @@ export interface DemandManagedEvidenceSummary {
   readonly payloadArtifactDigest: Sha256Digest;
 }
 
-export interface DemandPendingTestRetest {
-  readonly kind: "product-defect-retest";
+interface DemandPendingTestRetestBase {
   readonly previousTestTarget: Readonly<{
     readonly targetTaskId: WakeflowDurableId<"target-task">;
     readonly taskPackageId: WakeflowDurableId<"task-package">;
@@ -459,11 +476,32 @@ export interface DemandPendingTestRetest {
     readonly targetReviewDecisionId: WakeflowDurableId<"target-review-decision">;
     readonly decisionDigest: Sha256Digest;
   }>;
+}
+
+/** 产品缺陷修复之后的复测：由 Controller 的缺陷修复授权写下。 */
+export interface DemandProductDefectPendingTestRetest extends DemandPendingTestRetestBase {
+  readonly kind: "product-defect-retest";
   readonly productDefectRemediation: Readonly<{
     readonly productDefectRemediationId: WakeflowDurableId<"product-defect-remediation">;
     readonly authorizationDigest: Sha256Digest;
   }>;
 }
+
+/**
+ * 合同替换（1.4.11 B4）：只由记下 `replace-test-contract` 的那次回答写下，引用那次升级与回答的事件；不复制回答
+ * 正文，点名的步骤在那份评审决定里。
+ */
+export interface DemandContractReplacementPendingTestRetest extends DemandPendingTestRetestBase {
+  readonly kind: "test-contract-replacement";
+  readonly userDecision: Readonly<{
+    readonly escalationEventId: WakeflowDurableId<"demand-event">;
+    readonly decisionEventId: WakeflowDurableId<"demand-event">;
+  }>;
+}
+
+export type DemandPendingTestRetest =
+  | DemandProductDefectPendingTestRetest
+  | DemandContractReplacementPendingTestRetest;
 
 export type DemandAggregateStateErrorReason = "schema" | "relation" | "transition";
 

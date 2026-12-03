@@ -651,7 +651,8 @@ test("MCP wire Schema 自包含且本地词法镜像 Foundation 权威", () => {
       (definition(testDecisionRequest, "testEscalation").properties as JsonObject)
         .classification as JsonObject
     ).enum,
-    ["product-defect", "needs-decision"],
+    // 1.4.11 B4：合同里点名的步骤本身错了，同样交给使用者，选项由 Wakeflow 填。
+    ["product-defect", "needs-decision", "harness-defect"],
   );
   deepEqual(
     Object.keys((testDecisionResult.properties as JsonObject).attached as JsonObject).sort(),

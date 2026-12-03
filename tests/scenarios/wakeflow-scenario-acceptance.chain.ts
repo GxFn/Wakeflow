@@ -5626,22 +5626,30 @@ function passingTestStep(stepId: string, evidence: ScenarioEvidence) {
   };
 }
 
+const FAILING_STEP_ACTION = Object.freeze({
+  flaky: { likelyOwner: "environment", recommendedAction: "在同一环境重跑该步骤确认。" },
+  "product-defect": {
+    likelyOwner: "implementation",
+    recommendedAction: "按失败步骤返工实现后复测。",
+  },
+  "harness-defect": {
+    likelyOwner: "test",
+    recommendedAction:
+      "期望值与验收标准矛盾：把这一步的 then 改成看板状态变为 claimed 且带认领时间。",
+  },
+});
+
 function failingTestStep(
   stepId: string,
   evidence: ScenarioEvidence,
-  classification: "flaky" | "product-defect",
+  classification: keyof typeof FAILING_STEP_ACTION,
 ) {
   return {
     stepId,
     observed: `${stepId} 在已确认环境中没有观察到合同所述行为。`,
     evidence: { ref: evidence.ref, digest: evidence.digest },
     verdict: "fail",
-    failure: {
-      classification,
-      likelyOwner: classification === "flaky" ? "environment" : "implementation",
-      recommendedAction:
-        classification === "flaky" ? "在同一环境重跑该步骤确认。" : "按失败步骤返工实现后复测。",
-    },
+    failure: { classification, ...FAILING_STEP_ACTION[classification] },
   };
 }
 
@@ -6071,6 +6079,263 @@ async function scenarioProductDefectRemediation(context: ScenarioContext): Promi
   equal((await inspectRoute(context)).route?.frontiers[0]?.kind, "demand-completion-preflight");
   const completed = await completeDemand(context);
   return `product-defect=escalate only; rerun=classification; wrong-step=remediation-step; escalate=${escalated.status}/${escalated.target.phase} remediation attached; replay=${replay.status}; fix prompt=remediation basis; retest=lineage required+target checked, planned with remediation; accept=${accepted.target.phase}; demand=${completed}`;
+}
+
+/** 测试合同里一步的 then 换掉之后的真实环境测试任务包（替换合同用）。 */
+function testTaskPackageWithThen(
+  context: ScenarioContext,
+  branch: PrimaryDemandBranch,
+  stepIndex: number,
+  expected: string,
+) {
+  const base = realEnvironmentTestTaskPackage(context, {
+    recordDigest: branch.recordDigest,
+    memberRefs: branch.memberRefs,
+    maxAttempts: 2,
+  });
+  return {
+    ...base,
+    testContract: {
+      ...base.testContract,
+      steps: base.testContract.steps.map((step, index) =>
+        // biome-ignore lint/suspicious/noThenProperty: Given/When/Then 合同步骤字段（§13.85 D1）
+        index === stepIndex ? { ...step, then: expected } : step,
+      ),
+    },
+  };
+}
+
+/**
+ * 卡 7 测试合同替换（1.4.11 B4）：一步判为 harness-defect，按同一份冻结合同再跑仍失败，尝试用尽只剩上报；
+ * escalate{harness-defect} 点名那一步，升级带 Wakeflow 的两个记号、路由归使用者；记号以外的回答被拒；选了换合同，
+ * 旧目标收尾为 test-contract-replaced、路由进测试规划；不带谱系、改了没点名的步骤的替换合同各被拒；点名的那一步改了
+ * 期望值的替换合同带 contract-replacement 谱系；新一代通过接受，Demand 完成归档。
+ */
+async function scenarioTestContractReplacement(context: ScenarioContext): Promise<string> {
+  if (!context.testWindowId || !context.testHandle) {
+    throw new Error("scenario ordering: product-defect-remediation must run first");
+  }
+  const branch = await createPrimaryDemand(context, {
+    title: "Test contract replacement requirement",
+    keyPrefix: "scenario-replace",
+    objective: "实现合同替换场景的最小切片",
+    anchorId: "replace-slice",
+    testingDecision: REAL_ENVIRONMENT_TESTING,
+  });
+  const evidence = await acceptImplementation(context, branch, "scenario-replace-impl");
+  const testTarget = await planTestContract(context, branch, "scenario-replace-test-plan", {
+    maxAttempts: 2,
+  });
+  const rejected = async (
+    label: string,
+    tool: string,
+    request: Readonly<Record<string, unknown>>,
+    code: string,
+  ) => {
+    const result = await context.connection.client.callTool({ name: tool, arguments: request });
+    equal(result.isError, true, label);
+    equal(
+      scenarioToolText(result).includes(code),
+      true,
+      `${label}: ${scenarioToolText(result).slice(0, 200)}`,
+    );
+  };
+  const permit = await deliverTest(context, testTarget.targetTaskId, "scenario-replace-test-1");
+  await importTestResult(context, permit, "scenario-replace-test-import-1", evidence, [
+    passingTestStep("ts-1", evidence),
+    failingTestStep("ts-2", evidence, "harness-defect"),
+  ]);
+  const first = await inspectReview(context, testTarget.targetTaskId);
+  deepEqual([...first.reviewUnit.allowedDecisions], ["request-another-attempt", "escalate"]);
+  const rerun = (
+    await call(
+      context,
+      TEST_REVIEW_DECISION_CONTRACT.name,
+      testDecisionRequest(
+        context,
+        first,
+        "scenario-replace-rerun",
+        await currentStreamRevision(context),
+        {
+          decision: "request-another-attempt",
+          assessment: { conclusion: "inconclusive", evidenceSufficiency: "insufficient" },
+          outcome: "inconclusive",
+          stepIds: ["ts-2"],
+        },
+      ),
+    )
+  ).structuredContent as DecisionResult;
+  equal(rerun.target.phase, "test-another-attempt-requested");
+  const rerunPermit = await deliverTest(
+    context,
+    testTarget.targetTaskId,
+    "scenario-replace-test-2",
+  );
+  equal(rerunPermit.prompt.includes("ts-2"), true, "the rerun names the same frozen step");
+  await importTestResult(context, rerunPermit, "scenario-replace-test-import-2", evidence, [
+    failingTestStep("ts-2", evidence, "harness-defect"),
+  ]);
+  const second = await inspectReview(context, testTarget.targetTaskId);
+  deepEqual([...second.reviewUnit.allowedDecisions], ["escalate"]);
+  const revision = await currentStreamRevision(context);
+  const harness = (stepIds: readonly string[]) => ({
+    decision: "escalate" as const,
+    assessment: { conclusion: "inconclusive", evidenceSufficiency: "sufficient" },
+    outcome: "failed" as const,
+    escalation: {
+      classification: "harness-defect",
+      stepIds,
+      userDecision: {
+        issue: "ts-2 的期望值与验收标准矛盾，按同一份合同再跑也过不了。",
+        requirementRefs: [],
+        evidence: [],
+        recommendation: "换合同，只改 ts-2 的期望值。",
+      },
+    },
+  });
+  await rejected(
+    "a passed step cannot be named",
+    TEST_REVIEW_DECISION_CONTRACT.name,
+    testDecisionRequest(
+      context,
+      second,
+      "scenario-replace-wrong-step",
+      revision,
+      harness(["ts-1"]),
+    ),
+    "harness-step",
+  );
+  const escalated = (
+    await call(
+      context,
+      TEST_REVIEW_DECISION_CONTRACT.name,
+      testDecisionRequest(
+        context,
+        second,
+        "scenario-replace-escalate",
+        revision,
+        harness(["ts-2"]),
+      ),
+    )
+  ).structuredContent as DecisionResult;
+  equal(escalated.status, "committed");
+  equal(escalated.target.phase, "test-harness-defect");
+  if (escalated.attached.escalationEventId === null) throw new Error("escalate must attach");
+  equal((await inspectRoute(context)).route?.frontiers[0]?.kind, "decision-required");
+  const waiting = (await inspectReview(context, testTarget.targetTaskId)).reviewUnit as unknown as {
+    readonly currentDecision: {
+      readonly decision: {
+        readonly escalation: {
+          readonly userDecision: { readonly options: readonly { readonly option: string }[] };
+        };
+      };
+    };
+  };
+  deepEqual(
+    waiting.currentDecision.decision.escalation.userDecision.options.map((entry) => entry.option),
+    ["replace-test-contract", "keep-test-contract"],
+  );
+  const root = context.workspace.workspacePath;
+  const answer = (chosenOption: string) => ({
+    root,
+    mode: "preview",
+    demandId: context.demandId,
+    action: "record-decision",
+    decision: { text: "换掉这份合同。", chosenOption },
+  });
+  const unknown = (await call(context, CONTINUE_DEMAND_CONTRACT.name, answer("换掉吧")))
+    .structuredContent as { readonly status: string; readonly blockers: readonly string[] };
+  equal(unknown.status, "blocked");
+  deepEqual([...unknown.blockers], ["decision-option-unknown"]);
+  const ready = (
+    await call(context, CONTINUE_DEMAND_CONTRACT.name, answer("replace-test-contract"))
+  ).structuredContent as { readonly status: string; readonly planDigest: string | null };
+  equal(ready.status, "ready");
+  const recorded = (
+    await call(context, CONTINUE_DEMAND_CONTRACT.name, {
+      ...answer("replace-test-contract"),
+      mode: "apply",
+      planDigest: ready.planDigest,
+    })
+  ).structuredContent as {
+    readonly disposition: string;
+    readonly next: { readonly frontier: string };
+  };
+  equal(recorded.disposition, "decision-recorded");
+  equal(recorded.next.frontier, "test-task-planning");
+  equal((await inspectRoute(context)).route?.frontiers[0]?.kind, "test-task-planning");
+
+  const lineage = { kind: "retest", retestsTargetTaskId: testTarget.targetTaskId };
+  const planRequest = (key: string, taskPackage: Readonly<Record<string, unknown>>) => ({
+    root,
+    demandId: context.demandId,
+    idempotencyKey: key,
+    taskPackage,
+  });
+  await rejected(
+    "the replacement carries the retest lineage",
+    PLAN_TARGET_TASK_CONTRACT.name,
+    planRequest(
+      "scenario-replace-no-lineage",
+      testTaskPackageWithThen(context, branch, 1, "看板状态变为 claimed 且带认领时间"),
+    ),
+    "lineage-retest-required",
+  );
+  await rejected(
+    "a step that was not named stays word for word",
+    PLAN_TARGET_TASK_CONTRACT.name,
+    planRequest("scenario-replace-unnamed", {
+      ...testTaskPackageWithThen(context, branch, 0, "看板列出该包为 claimed"),
+      lineage,
+    }),
+    "contract-step-changed",
+  );
+  const replacement = (
+    await call(
+      context,
+      PLAN_TARGET_TASK_CONTRACT.name,
+      planRequest("scenario-replace-plan", {
+        ...testTaskPackageWithThen(context, branch, 1, "看板状态变为 claimed 且带认领时间"),
+        lineage,
+      }),
+    )
+  ).structuredContent as {
+    readonly status: string;
+    readonly targetTask: PlannedTestTarget & { readonly workType: string };
+  };
+  equal(replacement.status, "committed");
+  equal(replacement.targetTask.lineage?.kind, "contract-replacement");
+  const replacementPermit = await deliverTest(
+    context,
+    replacement.targetTask.targetTaskId,
+    "scenario-replace-test-3",
+  );
+  await importTestResult(context, replacementPermit, "scenario-replace-test-import-3", evidence, [
+    passingTestStep("ts-1", evidence),
+    passingTestStep("ts-2", evidence),
+  ]);
+  const replaced = await inspectReview(context, replacement.targetTask.targetTaskId);
+  const accepted = (
+    await call(
+      context,
+      TEST_REVIEW_DECISION_CONTRACT.name,
+      testDecisionRequest(
+        context,
+        replaced,
+        "scenario-replace-accept",
+        await currentStreamRevision(context),
+        {
+          decision: "accept",
+          assessment: { conclusion: "satisfied", evidenceSufficiency: "sufficient" },
+          outcome: "passed",
+        },
+      ),
+    )
+  ).structuredContent as DecisionResult;
+  equal(accepted.target.phase, "test-accepted");
+  equal((await inspectRoute(context)).route?.frontiers[0]?.kind, "demand-completion-preflight");
+  const completed = await completeDemand(context);
+  return `harness-defect rerun=same contract, then escalate only; passed step=harness-step; escalate=${escalated.target.phase} with the two tokens; unknown answer=decision-option-unknown; replace=${recorded.next.frontier}; replacement=lineage required, unnamed step verbatim, planned as ${replacement.targetTask.lineage?.kind}; accept=${accepted.target.phase}; demand=${completed}`;
 }
 
 /**
@@ -7266,6 +7531,7 @@ const SCENARIO_RUNNERS: Readonly<Record<string, (context: ScenarioContext) => Pr
     "card-07/blocked-and-resume": scenarioBlockedAndResume,
     "card-07/test-rerun": scenarioTestRerun,
     "card-07/product-defect-remediation": scenarioProductDefectRemediation,
+    "card-07/test-contract-replacement": scenarioTestContractReplacement,
     "card-04/supplement-continuation": scenarioSupplementContinuation,
     "card-04/research-demand": scenarioResearchDemand,
     "card-06/indeterminate-resolution": scenarioIndeterminateResolution,

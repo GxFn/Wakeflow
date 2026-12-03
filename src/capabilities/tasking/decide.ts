@@ -1,4 +1,5 @@
 import type { WakeflowConfigAuthoritySnapshot } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { isClosedTestGenerationPhase } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
 import { REPLACEABLE_PHASES } from "../../governance/demand/model/demand-aggregate-state-lifecycle.js";
 import {
@@ -359,14 +360,19 @@ function implementationReadinessBlockers(state: Readonly<DemandAggregateState>):
   );
 }
 
-/** 测试侧准入：至多一个未终结 test 目标；谱系必须对上待消费复测，缺陷代际未授权时不能开新合同。 */
+/**
+ * 测试侧准入：至多一个未终结 test 目标；谱系必须对上待消费复测（产品缺陷修复之后的，或合同替换的），收尾的一代
+ * 没有授权时不能开新合同。
+ */
 function testLineageBlockers(
   state: Readonly<DemandAggregateState>,
   lineage: TestPlanningInput["lineage"],
 ): readonly string[] {
   // 只看当前测试代际：续接前留下的 test 目标是历史，与聚合的规划转换同一口径。
   const testTargets = currentTestTargetsOf(state);
-  const openTestTargets = testTargets.filter((target) => target.phase !== "test-product-defect");
+  const openTestTargets = testTargets.filter(
+    (target) => !isClosedTestGenerationPhase(target.phase),
+  );
   const blockers = openTestTargets.map((target) => `test-target-open:${target.targetTaskId}`);
   const pending = state.pendingTestRetest;
   if (pending !== undefined) {
@@ -381,6 +387,48 @@ function testLineageBlockers(
     blockers.push("lineage-unexpected");
   }
   return Object.freeze(blockers);
+}
+
+/** 合同步骤的比较输入：given/when/then 与它引用的验收条目。 */
+export interface ComparableContractStep {
+  readonly stepId: string;
+  readonly given: string;
+  readonly when: string;
+  readonly then: string;
+  readonly requirementRef: Readonly<{ readonly recordDigest: string; readonly itemId: string }>;
+}
+
+function itemKeyOf(step: Readonly<ComparableContractStep>): string {
+  return `${step.requirementRef.recordDigest}\u0000${step.requirementRef.itemId}`;
+}
+
+/**
+ * 替换合同（1.4.11 B4）里没被点名的步骤逐字不动：旧合同里每一个没点名的步骤，在新合同里按"记录摘要加条目"找到
+ * 同一条验收标准的那一步，given/when/then 必须逐字相同，否则 `contract-step-changed:<旧 stepId>`。步骤标识按位置
+ * 编号，换了次序也按条目对得上；并入 supplement 包时两个包各有自己的 ac-1，所以不只按条目号。点名的步骤可以改
+ * （问题也可能在合同的别的成员里），合同的其余成员与任何一次复测一样由 Controller 写。这是这条路的规则：点名的
+ * 步骤在被换掉的那一代没有通过记录（通过的步骤点不了），所以不会把旧基线带到改过的步骤上。
+ */
+export function deriveContractReplacementStepBlockers(
+  previousSteps: readonly Readonly<ComparableContractStep>[],
+  nextSteps: readonly Readonly<ComparableContractStep>[],
+  namedStepIds: readonly string[],
+): readonly string[] {
+  const nextByItem = new Map(nextSteps.map((step) => [itemKeyOf(step), step] as const));
+  return Object.freeze(
+    previousSteps
+      .filter((step) => !namedStepIds.includes(step.stepId))
+      .filter((step) => {
+        const next = nextByItem.get(itemKeyOf(step));
+        return (
+          next === undefined ||
+          next.given !== step.given ||
+          next.when !== step.when ||
+          next.then !== step.then
+        );
+      })
+      .map((step) => `contract-step-changed:${step.stepId}`),
+  );
 }
 
 /** `dependsOn` 只能指向本 Demand 已规划的实现目标（R4）：未知的、或指向 test 目标的，逐条点名。 */

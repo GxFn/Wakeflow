@@ -3,6 +3,7 @@ import {
   deriveStepViews,
   type PriorTestResultView,
   type StepView,
+  testCriterionKey,
 } from "../result/test-step-view.js";
 import type { TestTaskPackage } from "../tasking/task-package.js";
 import type { AuditedDemandTargetResultHistory } from "./event-sourcing/demand-event-sourcing-repository.js";
@@ -32,9 +33,9 @@ function testResultView(
     targetTaskId: result.targetTaskId,
     attemptOrdinal: result.testExecution.ordinal,
     steps: result.report.steps,
-    itemIdByStepId: new Map(
+    criterionKeyByStepId: new Map(
       source.taskPackage.testContract.steps.map(
-        (step) => [step.stepId, step.requirementRef.itemId] as const,
+        (step) => [step.stepId, testCriterionKey(step.requirementRef)] as const,
       ),
     ),
   });

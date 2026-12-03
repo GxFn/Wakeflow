@@ -47,6 +47,11 @@ kind: "retest"
 retestsTargetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
 productDefectRemediationId: WakeflowBrandPrefixedUuidV4<"product-defect-remediation">
 authorizationDigest: WakeflowSha256DigestText
+} | {
+kind: "contract-replacement"
+retestsTargetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
+escalationEventId: WakeflowBrandPrefixedUuidV4<"demand-event">
+decisionEventId: WakeflowBrandPrefixedUuidV4<"demand-event">
 }))
 planReview?: ({
 reviewer: "controller"

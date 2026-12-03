@@ -50,6 +50,7 @@ import { decideTargetResultReviewInDemandAggregateState } from "../../governance
 import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
 import { recordManagedCommitEvidence } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
+import { acceptanceCriterionLabel } from "../../governance/ledger/requirement-acceptance.js";
 import { renderDemandAttention } from "../../governance/observation/demand-attention-text.js";
 import { type JudgmentGround, judgeDemand } from "../../governance/observation/demand-judgment.js";
 import { demandJudgmentRecordsOf } from "../../governance/observation/demand-judgment-records.js";
@@ -173,6 +174,7 @@ import {
   summarizeResultForCallback,
   type TargetCompletionView,
   type TestAdmissionView,
+  testContractDecisionOptions,
   type TestDecisionType,
   testPhaseForDecision,
 } from "./decide.js";
@@ -1084,6 +1086,8 @@ const RESUMABLE_PHASES: Readonly<Record<string, ReviewUnitStatus>> = Object.free
   "test-review-blocked": "review-blocked",
   escalated: "escalated",
   "test-escalated": "escalated",
+  // 使用者对合同替换答了照旧（1.4.11 B4）：同一份结果带 decision-recorded 再评；合同被换掉的那一代已收尾，不在这里。
+  "test-harness-defect": "escalated",
 });
 
 function reviewUnitOf(
@@ -2025,6 +2029,55 @@ function remediationAuthorization(
   }
 }
 
+/**
+ * `escalate{harness-defect}` 的升级（1.4.11 B4）：Controller 写问题、证据与建议，两个选项由 Wakeflow 填，影响
+ * 说明按工作区语言写。点名步骤一行一条 Test 自己的建议动作；照旧的那一项写明在使用者回答之后还能不能再跑——用的
+ * 是同一张分类路由表在单元恢复之后的回答。别的分类原样交给记录。
+ */
+function escalationWithFixedOptions(
+  context: SliceContext,
+  request: TestReviewDecisionRequest,
+  testView: NonNullable<ReturnType<typeof testUnitView>>,
+): TestReviewDecisionRequest["escalation"] {
+  const escalation = request.escalation;
+  if (escalation?.classification !== "harness-defect" || escalation.userDecision === undefined) {
+    return escalation;
+  }
+  const supplementByDigest = new Map(
+    (context.authority.loaded.aggregate.state.supplements ?? []).map(
+      (entry) => [entry.recordDigest, entry.requirementId] as const,
+    ),
+  );
+  const contractSteps = testView.taskPackage.testContract.steps;
+  const namedSteps = (escalation.stepIds ?? []).map((stepId) => {
+    const reference = contractSteps.find((step) => step.stepId === stepId)?.requirementRef;
+    const view = testView.steps.find((step) => step.stepId === stepId);
+    if (reference === undefined || view?.failure == null) {
+      fail("unexpected", "harness-step", "$request.escalation.stepIds");
+    }
+    return {
+      stepId,
+      criterion: acceptanceCriterionLabel(
+        supplementByDigest.get(reference.recordDigest) ?? null,
+        reference.itemId,
+      ),
+      recommendedAction: view.failure.recommendedAction,
+    };
+  });
+  const options = testContractDecisionOptions({
+    language: context.authority.config.model.presentation.language,
+    namedSteps,
+    rerunAdmissible:
+      deriveTestDecisionBlockers(
+        { decision: "request-another-attempt" },
+        { ...testView.admission, resumed: true },
+      ).length === 0,
+    attemptCount: testView.admission.attemptCount,
+    maxAttempts: testView.admission.maxAttempts,
+  });
+  return { ...escalation, userDecision: { ...escalation.userDecision, options: [...options] } };
+}
+
 async function decideTest(context: SliceContext, request: TestReviewDecisionRequest) {
   const sources = await loadDecisionSources(context, request, "test");
   assertControllerAuthority(context, sources);
@@ -2057,7 +2110,7 @@ async function decideTest(context: SliceContext, request: TestReviewDecisionRequ
         blockingReasons: request.blockingReasons,
         residualRisks: request.residualRisks,
         stepIds: stepIdTuple(request.stepIds),
-        escalation: request.escalation ?? null,
+        escalation: escalationWithFixedOptions(context, request, testView) ?? null,
         resumption: request.resumption ?? null,
         callbackLanding: sources.evidence.callbackLanding,
         targetCompletion:

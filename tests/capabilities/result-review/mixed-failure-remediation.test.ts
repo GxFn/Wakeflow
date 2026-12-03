@@ -11,6 +11,7 @@ import { DemandEventSourcingRepository } from "../../../src/governance/demand/ev
 import {
   deriveStepViews,
   deriveUnionVerdict,
+  testCriterionKey,
 } from "../../../src/governance/result/test-step-view.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
@@ -307,8 +308,11 @@ for (const other of ["flaky"] as const) {
               targetTaskId: pkg.targetTaskId,
               attemptOrdinal: 1,
               steps: source.report.steps,
-              itemIdByStepId: new Map(
-                pkg.testContract.steps.map((step) => [step.stepId, step.requirementRef.itemId]),
+              criterionKeyByStepId: new Map(
+                pkg.testContract.steps.map((step) => [
+                  step.stepId,
+                  testCriterionKey(step.requirementRef),
+                ]),
               ),
             },
           ],

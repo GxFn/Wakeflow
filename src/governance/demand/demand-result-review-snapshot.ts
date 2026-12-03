@@ -51,6 +51,8 @@ type AwaitingResultPhase = Exclude<
   | "test-product-defect"
   | "test-review-blocked"
   | "test-escalated"
+  | "test-harness-defect"
+  | "test-contract-replaced"
 >;
 
 type ReviewDecidedPhase = Extract<
@@ -65,6 +67,8 @@ type ReviewDecidedPhase = Extract<
   | "test-product-defect"
   | "test-review-blocked"
   | "test-escalated"
+  | "test-harness-defect"
+  | "test-contract-replaced"
 >;
 
 export interface DemandResultReviewAwaitingTarget {
@@ -310,7 +314,9 @@ function isResultBearingTarget(
     target.phase === "test-another-attempt-requested" ||
     target.phase === "test-product-defect" ||
     target.phase === "test-review-blocked" ||
-    target.phase === "test-escalated"
+    target.phase === "test-escalated" ||
+    target.phase === "test-harness-defect" ||
+    target.phase === "test-contract-replaced"
   );
 }
 

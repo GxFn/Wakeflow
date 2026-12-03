@@ -124,13 +124,25 @@ export interface TestImplementationBaseline {
   readonly decisionDigest: Sha256Digest;
 }
 
-/** test 包谱系：首轮为 null；产品缺陷修复后的新代际记 retest（能力卡 5 Q5）。 */
-export type TestTaskLineage = Readonly<{
-  readonly kind: "retest";
-  readonly retestsTargetTaskId: WakeflowDurableId<"target-task">;
-  readonly productDefectRemediationId: WakeflowDurableId<"product-defect-remediation">;
-  readonly authorizationDigest: Sha256Digest;
-}> | null;
+/**
+ * test 包谱系：首轮为 null；产品缺陷修复后的新代际记 retest（能力卡 5 Q5）；使用者选了换合同之后的替换合同记
+ * contract-replacement（1.4.11 B4），引用那次升级与回答的事件。两支共用 `retestsTargetTaskId`：步骤视图沿用
+ * 前代的通过记录、判断不计被复测的那一代，读的都是它。
+ */
+export type TestTaskLineage =
+  | Readonly<{
+      readonly kind: "retest";
+      readonly retestsTargetTaskId: WakeflowDurableId<"target-task">;
+      readonly productDefectRemediationId: WakeflowDurableId<"product-defect-remediation">;
+      readonly authorizationDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      readonly kind: "contract-replacement";
+      readonly retestsTargetTaskId: WakeflowDurableId<"target-task">;
+      readonly escalationEventId: WakeflowDurableId<"demand-event">;
+      readonly decisionEventId: WakeflowDurableId<"demand-event">;
+    }>
+  | null;
 
 interface TaskPackageBase {
   readonly artifactKind: typeof TASK_PACKAGE_ARTIFACT_KIND;
@@ -323,7 +335,10 @@ function parseAcceptanceAnchors(
 }
 
 function parseLineage(
-  value: Exclude<TaskPackageWire["lineage"], { readonly kind: "retest" }>,
+  value: Exclude<
+    TaskPackageWire["lineage"],
+    { readonly kind: "retest" } | { readonly kind: "contract-replacement" }
+  >,
   targetTaskId: WakeflowDurableId<"target-task">,
 ): TaskPackageLineage {
   if (value === undefined || value === null) return null;
@@ -456,9 +471,20 @@ function parseTestLineage(
   targetTaskId: WakeflowDurableId<"target-task">,
 ): TestTaskLineage {
   if (value === undefined || value === null) return null;
-  if (value.kind !== "retest") fail("schema", "$/lineage");
+  if (value.kind !== "retest" && value.kind !== "contract-replacement") {
+    fail("schema", "$/lineage");
+  }
   const { retestsTargetTaskId } = value;
   if (retestsTargetTaskId === targetTaskId) fail("relation", "$/lineage");
+  if (value.kind === "contract-replacement") {
+    if (value.escalationEventId === value.decisionEventId) fail("relation", "$/lineage");
+    return Object.freeze({
+      kind: "contract-replacement" as const,
+      retestsTargetTaskId,
+      escalationEventId: value.escalationEventId,
+      decisionEventId: value.decisionEventId,
+    });
+  }
   return Object.freeze({
     kind: "retest" as const,
     retestsTargetTaskId,
@@ -516,7 +542,9 @@ function normalizeWire(wire: Readonly<TaskPackageWire>): Readonly<TaskPackage> {
       commitExpectation: wire.commitExpectation,
       acceptanceAnchors: parsedAnchors,
       lineage: parseLineage(
-        wire.lineage !== undefined && wire.lineage !== null && wire.lineage.kind === "retest"
+        wire.lineage !== undefined &&
+          wire.lineage !== null &&
+          (wire.lineage.kind === "retest" || wire.lineage.kind === "contract-replacement")
           ? fail("schema", "$/lineage")
           : wire.lineage,
         common.targetTaskId,

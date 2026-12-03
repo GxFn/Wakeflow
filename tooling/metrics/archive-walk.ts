@@ -84,10 +84,14 @@ export interface DecisionWalk {
   readonly at: number;
 }
 
-/** 测试目标的冻结合同：步骤与它是不是产品缺陷修复之后的重测（`lineage.kind = retest`）。 */
+/**
+ * 测试目标的冻结合同：步骤，它是不是产品缺陷修复之后的重测（`lineage.kind = retest`），是不是使用者选了换合同
+ * 之后的替换合同（`lineage.kind = contract-replacement`，1.4.11 B4）。
+ */
 export interface TestPackageWalk {
   readonly steps: readonly RuntimeTestContractStep[];
   readonly retest: boolean;
+  readonly contractReplacement: boolean;
 }
 
 /** 提交证据登记时的观察：改动的路径数与补丁字节数。 */
@@ -138,6 +142,7 @@ function walkPlanning(walk: MutableWalk, entry: TimedEvent): boolean {
         walk.testPackages.set(targetTaskId, {
           steps: testContract.steps,
           retest: lineage?.kind === "retest",
+          contractReplacement: lineage?.kind === "contract-replacement",
         });
       }
       return true;

@@ -46,7 +46,9 @@ import {
   WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION,
 } from "./contract.js";
 import {
+  type ComparableContractStep,
   deriveAnchorReferenceBlockers,
+  deriveContractReplacementStepBlockers,
   deriveDependencyBlockers,
   deriveImplementationBaselines,
   deriveImplementationPlanningBlockers,
@@ -369,15 +371,58 @@ function testEnvironmentOf(context: SliceContext) {
   }
 }
 
+/**
+ * 包的谱系由 Wakeflow 按待复测的种类写（请求只说 `retest` 与被复测的目标）：产品缺陷修复之后记授权身份，合同
+ * 替换（1.4.11 B4）记那次升级与回答的事件。
+ */
 function testLineageOf(context: SliceContext, requested: TestRequest): TestTaskLineage {
   const pending = context.authority.loaded.aggregate.state.pendingTestRetest;
   if (requested.lineage === null || pending === undefined) return null;
+  if (pending.kind === "test-contract-replacement") {
+    return Object.freeze({
+      kind: "contract-replacement" as const,
+      retestsTargetTaskId: requested.lineage.retestsTargetTaskId,
+      escalationEventId: pending.userDecision.escalationEventId,
+      decisionEventId: pending.userDecision.decisionEventId,
+    });
+  }
   return Object.freeze({
     kind: "retest" as const,
     retestsTargetTaskId: requested.lineage.retestsTargetTaskId,
     productDefectRemediationId: pending.productDefectRemediation.productDefectRemediationId,
     authorizationDigest: pending.productDefectRemediation.authorizationDigest,
   });
+}
+
+/**
+ * 合同替换（1.4.11 B4）：从事件流读回被换掉的那份合同与那份 harness-defect 决定点名的步骤，核对没点名的步骤
+ * 逐字不动。两样都读不到是事件流与待复测不一致，不是请求的错。
+ */
+async function contractReplacementBlockers(
+  context: SliceContext,
+  steps: readonly Readonly<ComparableContractStep>[],
+): Promise<readonly string[]> {
+  const pending = context.authority.loaded.aggregate.state.pendingTestRetest;
+  if (pending?.kind !== "test-contract-replacement") return [];
+  const previous = await context.events.plannedTask(pending.previousTestTarget.taskPackageId);
+  const history = await context.events.history();
+  const decision = history.targetReviewDecisions.find(
+    (entry) =>
+      entry.decision.targetReviewDecisionId === pending.testReviewDecision.targetReviewDecisionId,
+  )?.decision;
+  const previousPackage = previous?.event.data.taskPackage;
+  if (
+    previousPackage?.workType !== "test" ||
+    decision?.kind !== "WakeflowControllerTestReviewDecision" ||
+    decision.escalation?.classification !== "harness-defect"
+  ) {
+    fail("unexpected", "contract-replacement-source", "$request.taskPackage");
+  }
+  return deriveContractReplacementStepBlockers(
+    previousPackage.testContract.steps,
+    steps,
+    decision.escalation.stepIds,
+  );
 }
 
 async function buildTestPackage(
@@ -434,6 +479,10 @@ async function buildTestPackage(
   });
   if (coverageBlockers.length > 0) {
     rejectWith(coverageBlockers, "$request.taskPackage.testContract.steps");
+  }
+  const replacementBlockers = await contractReplacementBlockers(context, steps);
+  if (replacementBlockers.length > 0) {
+    rejectWith(replacementBlockers, "$request.taskPackage.testContract.steps");
   }
   const selectedAuthorityRefs = resolveAuthorityReferences(
     context,

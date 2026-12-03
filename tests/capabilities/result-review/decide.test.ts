@@ -16,6 +16,8 @@ import {
   reportTexts,
   stringLeavesOf,
   type TestAdmissionView,
+  testContractDecisionOptions,
+  testPhaseForDecision,
 } from "../../../src/capabilities/result-review/decide.js";
 import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
@@ -26,6 +28,7 @@ import {
   deriveStepViews,
   deriveUnionVerdict,
   type StepView,
+  testCriterionKey,
 } from "../../../src/governance/result/test-step-view.js";
 import type { TestTargetResultStep } from "../../../src/governance/result/test-target-result-report.js";
 import type { TestContractStep } from "../../../src/governance/tasking/task-package.js";
@@ -34,7 +37,8 @@ import type { TestContractStep } from "../../../src/governance/tasking/task-pack
  * 结果导入与评审的纯决定（§13.87 D2 D3 D6 D7）：定位符计划、隐私规则、完成证据、回调状态、
  * 允许的决定与阻塞项（含第三次 rework 的刹车，W21 修法 B）、按 approved 基线与并集判定的路由、重跑范围
  * 恰为未决步骤（W23；逐步视图的推导本身在 `tests/governance/result/test-step-view.test.ts`）；1.4.8 的三条规则——检查点名的锚点或步骤必须在任务包里、搁置着等使用者的结果由
- * 结束等待的决定带回回答、决定所依的条目必须在需求里。这里没有 I/O。级别 0（纯逻辑）。
+ * 结束等待的决定带回回答、决定所依的条目必须在需求里；1.4.11 B4 的合同替换——能点名的步骤、产品缺陷优先、选项由
+ * Wakeflow 填与两个选项的影响说明。这里没有 I/O。级别 0（纯逻辑）。
  */
 
 const EVIDENCE_ID = "evidence_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -889,7 +893,9 @@ test("限定范围的重跑必须恰好覆盖未决步骤：失败的，加上�
         targetTaskId: TARGET_A,
         attemptOrdinal: 1,
         steps: [step("ts-3", "pass")],
-        itemIdByStepId: new Map([["ts-3", "ac-3"]]),
+        criterionKeyByStepId: new Map([
+          ["ts-3", testCriterionKey({ recordDigest: DIGEST, itemId: "ac-3" })],
+        ]),
       },
     ],
     [],
@@ -959,4 +965,136 @@ test("Controller 决定文本只拒凭证类命中，字符串叶子递归收集
     "privacy:private-key",
   ]);
   deepEqual(stringLeavesOf({ a: "x", b: ["y", { c: "z", d: 3, e: null }] }), ["x", "y", "z"]);
+});
+
+test("合同替换的升级（1.4.11 B4）：点名的步骤是本次未通过、判为 harness-defect 或 needs-decision 的；产品缺陷先走缺陷修复；选项由 Wakeflow 填", () => {
+  const contract = [
+    contractStep("ts-1", "A"),
+    contractStep("ts-2", "B"),
+    contractStep("ts-3", "C"),
+  ];
+  const views = (third: TestTargetResultStep) =>
+    deriveStepViews(
+      contract,
+      {
+        steps: [step("ts-1", "pass"), step("ts-2", "fail", "harness-defect"), third],
+        stepIds: null,
+      },
+      [],
+      [],
+    );
+  // 一步写错（harness-defect），一步需要决定（needs-decision，标准与检查矛盾时 Test 也可能这样判）：两步都能点名。
+  const mixed = admission(views(step("ts-3", "fail", "needs-decision")));
+  const escalate = (
+    escalation: NonNullable<Parameters<typeof deriveTestDecisionBlockers>[0]["escalation"]>,
+  ) => deriveTestDecisionBlockers({ decision: "escalate", escalation }, mixed);
+  deepEqual(escalate({ classification: "harness-defect", stepIds: ["ts-2", "ts-3"] }), []);
+  deepEqual(escalate({ classification: "harness-defect", stepIds: ["ts-1", "ts-2", "ts-9"] }), [
+    "harness-step:ts-1",
+    "harness-step:ts-9",
+  ]);
+  deepEqual(escalate({ classification: "harness-defect" }), ["harness-steps-missing"]);
+  deepEqual(
+    escalate({
+      classification: "harness-defect",
+      stepIds: ["ts-2"],
+      userDecision: { options: [] },
+    }),
+    ["escalation-options-fixed"],
+  );
+  // 需要决策的升级照旧要 Controller 写选项；不是合同替换的升级不许点名步骤。
+  deepEqual(escalate({ classification: "needs-decision", userDecision: {} }), [
+    "escalation-options-missing",
+  ]);
+  deepEqual(
+    escalate({
+      classification: "needs-decision",
+      userDecision: { options: [{}] },
+      stepIds: ["ts-2"],
+    }),
+    ["escalation-steps-unexpected"],
+  );
+  // 同一结果里有产品缺陷：那一步点不了，并且先走缺陷修复（那条路的复测本来就是一份新合同）。
+  const defect = admission(views(step("ts-3", "fail", "product-defect")));
+  deepEqual(
+    deriveTestDecisionBlockers(
+      {
+        decision: "escalate",
+        escalation: { classification: "harness-defect", stepIds: ["ts-2", "ts-3"] },
+      },
+      defect,
+    ),
+    ["harness-step:ts-3", "harness-product-defect:ts-3"],
+  );
+  deepEqual(
+    deriveTestDecisionBlockers(
+      {
+        decision: "escalate",
+        escalation: {
+          classification: "product-defect",
+          stepIds: ["ts-3"],
+          remediation: { affectedTargets: [{ failedStepIds: ["ts-3"] }] },
+        },
+      },
+      defect,
+    ),
+    ["escalation-steps-unexpected"],
+  );
+  // 允许集推导不给升级内容，不受影响；阶段按分类。
+  deepEqual(deriveTestAllowedDecisions(mixed), ["escalate"]);
+  equal(testPhaseForDecision("escalate", "harness-defect"), "test-harness-defect");
+  equal(testPhaseForDecision("escalate", "needs-decision"), "test-escalated");
+});
+
+test("合同替换的两个选项（1.4.11 B4）：换合同一行一条 Test 的建议、守在 2,048 之内；照旧写明还能不能再跑", () => {
+  const options = testContractDecisionOptions({
+    language: "en",
+    namedSteps: [
+      { stepId: "ts-2", criterion: "ac-2", recommendedAction: "Expect 201,\n not 200." },
+    ],
+    rerunAdmissible: true,
+    attemptCount: 1,
+    maxAttempts: 2,
+  });
+  deepEqual(
+    options.map((entry) => entry.option),
+    ["replace-test-contract", "keep-test-contract"],
+  );
+  equal(options[0].impact.endsWith("\nts-2 (ac-2): Expect 201, not 200."), true, options[0].impact);
+  equal(options[1].impact.includes("still possible (1 of 2 attempts used)"), true);
+  const exhausted = testContractDecisionOptions({
+    language: "zh-Hans",
+    namedSteps: [{ stepId: "ts-1", criterion: "ac-1", recommendedAction: "期望值应为 201。" }],
+    rerunAdmissible: false,
+    attemptCount: 2,
+    maxAttempts: 2,
+  });
+  equal(exhausted[0].impact.startsWith("这一代测试收尾"), true);
+  equal(exhausted[1].impact.includes("2 次都用了"), true, exhausted[1].impact);
+  equal(exhausted[1].impact.includes("只剩再次上报或取消"), true);
+  const classified = testContractDecisionOptions({
+    language: "en",
+    namedSteps: [{ stepId: "ts-1", criterion: "ac-1", recommendedAction: "Ask the user." }],
+    rerunAdmissible: false,
+    attemptCount: 1,
+    maxAttempts: 3,
+  });
+  equal(classified[1].impact.includes("classification does not allow a rerun"), true);
+  // 二十个点名步骤、每条建议都很长（含代理对）：影响说明仍在记录的上限之内，每一行仍以步骤开头。
+  const crowded = testContractDecisionOptions({
+    language: "en",
+    namedSteps: Array.from({ length: 20 }, (_, index) => ({
+      stepId: `ts-${index + 1}`,
+      criterion: `ac-${index + 1}`,
+      recommendedAction: "😀".repeat(3000),
+    })),
+    rerunAdmissible: false,
+    attemptCount: 1,
+    maxAttempts: 1,
+  });
+  equal(crowded[0].impact.length <= 2048, true, String(crowded[0].impact.length));
+  equal(crowded[0].impact.isWellFormed(), true);
+  const lines = crowded[0].impact.split("\n");
+  equal(lines.length, 21);
+  equal(lines[20]?.startsWith("ts-20 (ac-20): 😀"), true);
 });

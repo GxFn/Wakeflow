@@ -1,4 +1,9 @@
 import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
+import {
+  isClosedTestGenerationPhase,
+  TEST_CONTRACT_DECISION_OPTIONS,
+  TEST_CONTRACT_REPLACEMENT_OPTION,
+} from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import type { ManagedEvidenceManifest } from "../../evidence/managed-evidence-manifest.js";
 import type { DemandCompletion } from "../../lifecycle/demand-completion.js";
 import { computeTaskPackageDigest, type TaskPackage } from "../../tasking/task-package.js";
@@ -7,6 +12,7 @@ import {
   type DemandAggregateState,
   type DemandAwaitingDecision,
   type DemandContinuationKind,
+  type DemandPendingTestRetest,
   type DemandSupersededTargetTaskState,
   type DemandTargetTaskState,
   fail,
@@ -52,20 +58,85 @@ export function escalateDemandAggregateState(
   });
 }
 
-/** `lifecycle.decision-recorded.v1`：用户回答清除等待中的升级。 */
+/**
+ * 等待中的升级是一份测试评审 `escalate{harness-defect}`（1.4.11 B4）时，它的来源目标：目标停在
+ * `test-harness-defect`，当前决定就是升级的来源决定。别的升级为 null。记录回答的预览与归约用的是这同一个判定。
+ */
+export function awaitedTestContractDecisionTarget(
+  state: Readonly<DemandAggregateState>,
+): Extract<Readonly<DemandTargetTaskState>, { readonly phase: "test-harness-defect" }> | null {
+  const source = state.awaitingDecision?.source;
+  if (source === undefined || source.kind !== "review-decision") return null;
+  const target = state.targetTasks.find((entry) => entry.targetTaskId === source.targetTaskId);
+  return target?.phase === "test-harness-defect" &&
+    target.currentDelivery.reviewDecision.targetReviewDecisionId ===
+      source.targetReviewDecisionId &&
+    target.currentDelivery.reviewDecision.decisionDigest === source.decisionDigest
+    ? target
+    : null;
+}
+
+/** 记录回答时 `chosenOption` 能不能用于这次升级：合同替换的升级只认两个记号，别的升级照旧是自由文本。 */
+export function isTestContractDecisionOption(chosenOption: string | null): boolean {
+  return (
+    chosenOption !== null &&
+    (TEST_CONTRACT_DECISION_OPTIONS as readonly string[]).includes(chosenOption)
+  );
+}
+
+/**
+ * `lifecycle.decision-recorded.v1`：用户回答清除等待中的升级。升级是测试评审 `escalate{harness-defect}` 时
+ * （1.4.11 B4），回答必须记下 Wakeflow 给的两个记号之一：`replace-test-contract` 把那一代收尾为
+ * `test-contract-replaced` 并写下一份合同替换的待复测，`keep-test-contract` 只结束等待。使用者的选择是这条路上
+ * 唯一的钥匙；记号以外的回答（含 null）被拒，等待照旧。
+ */
 export function recordDecisionInDemandAggregateState(
   current: Readonly<DemandAggregateState>,
-  escalationEventId: string,
+  decision: Readonly<{ readonly escalationEventId: string; readonly chosenOption: string | null }>,
+  decisionEventId: WakeflowDurableId<"demand-event">,
 ): Readonly<DemandAggregateState> {
+  const awaiting = current.awaitingDecision;
   if (
     current.lifecycle !== "active" ||
-    current.awaitingDecision === undefined ||
-    current.awaitingDecision.escalationEventId !== escalationEventId
+    awaiting === undefined ||
+    awaiting.escalationEventId !== decision.escalationEventId
   ) {
     fail("transition", "$state/awaitingDecision");
   }
   const { awaitingDecision: _awaitingDecision, ...rest } = current;
-  return parseDemandAggregateState(rest);
+  const source = awaitedTestContractDecisionTarget(current);
+  if (source === null) return parseDemandAggregateState(rest);
+  if (!isTestContractDecisionOption(decision.chosenOption)) {
+    fail("transition", "$state/awaitingDecision/chosenOption");
+  }
+  if (decision.chosenOption !== TEST_CONTRACT_REPLACEMENT_OPTION) {
+    return parseDemandAggregateState(rest);
+  }
+  const pendingTestRetest: DemandPendingTestRetest = {
+    kind: "test-contract-replacement",
+    previousTestTarget: {
+      targetTaskId: source.targetTaskId,
+      taskPackageId: source.taskPackageId,
+      taskPackageDigest: source.taskPackageDigest,
+    },
+    testReviewDecision: {
+      targetReviewDecisionId: source.currentDelivery.reviewDecision.targetReviewDecisionId,
+      decisionDigest: source.currentDelivery.reviewDecision.decisionDigest,
+    },
+    userDecision: {
+      escalationEventId: awaiting.escalationEventId,
+      decisionEventId,
+    },
+  };
+  return parseDemandAggregateState({
+    ...rest,
+    pendingTestRetest,
+    targetTasks: current.targetTasks.map((entry) =>
+      entry.targetTaskId === source.targetTaskId
+        ? { ...source, phase: "test-contract-replaced" }
+        : entry,
+    ),
+  });
 }
 
 /** 续接决策用：续接前状态里已有的 test 目标，随 `lifecycle.demand-continued` 事件持久化。 */
@@ -235,10 +306,31 @@ function applyLineage(
 type TestTaskPackageOf = Extract<TaskPackage, { readonly workType: "test" }>;
 type ImplementationTaskPackageOf = Exclude<TaskPackage, { readonly workType: "test" }>;
 
+/** 测试包的谱系消费的正是这份待复测：种类相配（缺陷修复对 retest，合同替换对 contract-replacement），引用逐项相同。 */
+function lineageConsumesPendingRetest(
+  lineage: NonNullable<TestTaskPackageOf["lineage"]>,
+  pending: Readonly<DemandPendingTestRetest>,
+): boolean {
+  if (lineage.retestsTargetTaskId !== pending.previousTestTarget.targetTaskId) return false;
+  if (lineage.kind === "retest") {
+    return (
+      pending.kind === "product-defect-retest" &&
+      lineage.productDefectRemediationId ===
+        pending.productDefectRemediation.productDefectRemediationId &&
+      lineage.authorizationDigest === pending.productDefectRemediation.authorizationDigest
+    );
+  }
+  return (
+    pending.kind === "test-contract-replacement" &&
+    lineage.escalationEventId === pending.userDecision.escalationEventId &&
+    lineage.decisionEventId === pending.userDecision.decisionEventId
+  );
+}
+
 /**
  * 规划一个测试目标：它的谱系要么是第一代（没有待复测、没有既有测试目标），要么正是待复测记录指的那一次；
- * 既有的测试目标都已停在产品缺陷；任务包的实现基线与全部在用的实现目标一一对应，并且每个都已接受、结果与
- * 评审决定就是基线里记的那一份。
+ * 既有的测试目标都已收尾（产品缺陷或合同被换掉）；任务包的实现基线与全部在用的实现目标一一对应，并且每个都已
+ * 接受、结果与评审决定就是基线里记的那一份。
  */
 function planTestTargetTask(
   current: Readonly<DemandAggregateState>,
@@ -258,15 +350,10 @@ function planTestTargetTask(
   const lineageCloses =
     lineage === null
       ? pendingTestRetest === undefined && testTargets.length === 0
-      : pendingTestRetest !== undefined &&
-        lineage.retestsTargetTaskId === pendingTestRetest.previousTestTarget.targetTaskId &&
-        lineage.productDefectRemediationId ===
-          pendingTestRetest.productDefectRemediation.productDefectRemediationId &&
-        lineage.authorizationDigest ===
-          pendingTestRetest.productDefectRemediation.authorizationDigest;
+      : pendingTestRetest !== undefined && lineageConsumesPendingRetest(lineage, pendingTestRetest);
   if (
     !lineageCloses ||
-    testTargets.some((target) => target.phase !== "test-product-defect") ||
+    testTargets.some((target) => !isClosedTestGenerationPhase(target.phase)) ||
     liveImplementationTargets.length === 0 ||
     liveImplementationTargets.length !== baselineByTarget.size ||
     liveImplementationTargets.some((target) => {
@@ -384,7 +471,9 @@ export function completeDemandAggregateState(
     (target) => target.workType !== "test" && target.phase !== "superseded",
   );
   const testTargets = currentTestTargetsOf(current);
-  const openTestTargets = testTargets.filter((target) => target.phase !== "test-product-defect");
+  const openTestTargets = testTargets.filter(
+    (target) => !isClosedTestGenerationPhase(target.phase),
+  );
   // research（not-applicable）没有测试环节，也允许零实现目标：完成物是受管证据（§13.94 D8）。
   const testingClosed =
     completion.testingMode === "controller-only" || completion.testingMode === "not-applicable"

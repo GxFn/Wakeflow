@@ -238,7 +238,7 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
   "not checked" and does not block.
 - `npm test` is the gate: typecheck, architecture rules, lint and format
   checks (Biome), unused-code checks (knip, default and production modes), the
-  TypeScript tests including the end-to-end scenario chain (31 scenarios on
+  TypeScript tests including the end-to-end scenario chain (32 scenarios on
   the Claude Code desktop combination; the Codex and tmux combinations left
   the gate in 1.4.2 and are covered by their host tests and the artifact
   smoke), the Schema, helper-script and refusal-reference drift checks, and

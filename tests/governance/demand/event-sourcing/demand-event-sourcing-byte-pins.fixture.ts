@@ -97,7 +97,8 @@ import {
  * 命令、返回新聚合"的函数，纯管线与落盘管线各给一个，走的是同一批命令。
  *
  * 第三段历程（`judgment-facts`，1.4.8 批 1）是新加的：评审决定带着 1.4.8 的可选成员。它排在最后、自成一段，
- * 前两段历程的命令与字节一个都不动。
+ * 前两段历程的命令与字节一个都不动。第四段（`contract-replacement`，1.4.11 B4）同样只增不改；反过来的那一串
+ * （`runReplacementAfterRetestJourney`）不进钉子，给组件测试用。
  */
 
 export type ApplyPinCommand = (
@@ -284,6 +285,7 @@ function testPackage(
   authorityDigest: Sha256Digest,
   baseline: Readonly<TestImplementationBaseline>,
   lineage: TestTaskLineage,
+  expected = "入口按需求响应",
 ): Readonly<TestTaskPackage> {
   const taskPackage = createTaskPackage(
     {
@@ -314,7 +316,7 @@ function testPackage(
             given: "已确认的真实环境",
             when: "执行冷启动",
             // biome-ignore lint/suspicious/noThenProperty: Given/When/Then 合同步骤字段（§13.85 D1）
-            then: "入口按需求响应",
+            then: expected,
             requirementRef: {
               recordDigest: RECORD_DIGEST,
               sectionAnchor: "acceptance-criteria",
@@ -513,12 +515,16 @@ function implementationResult(
 
 const PRODUCT_DEFECT_OBSERVED = "入口返回了错误的合同。";
 
+/** 合同里那一步本身写错时 Test 的观察（1.4.11 B4 的历程）。 */
+const HARNESS_DEFECT_OBSERVED = "入口按需求返回了 201，合同写的期望值是 200。";
+
 function testResult(
   taskPackage: Readonly<TestTaskPackage>,
   envelope: Readonly<DeliveryEnvelope>,
   outcome: Readonly<DeliveryOutcome>,
   minute: number,
   verdict: "pass" | "fail",
+  classification: "product-defect" | "harness-defect" = "product-defect",
 ) {
   const passed = { stepId: "ts-1", observed: "入口按需求响应。", evidence: EVIDENCE_REF, verdict };
   const report = createTestTargetResultReport(
@@ -531,15 +537,25 @@ function testResult(
       steps: [
         verdict === "pass"
           ? passed
-          : {
-              ...passed,
-              observed: PRODUCT_DEFECT_OBSERVED,
-              failure: {
-                classification: "product-defect",
-                likelyOwner: "implementation",
-                recommendedAction: "在原任务包边界内修复入口合同。",
+          : classification === "harness-defect"
+            ? {
+                ...passed,
+                observed: HARNESS_DEFECT_OBSERVED,
+                failure: {
+                  classification: "harness-defect",
+                  likelyOwner: "test",
+                  recommendedAction: "把这一步的期望值改成 201。",
+                },
+              }
+            : {
+                ...passed,
+                observed: PRODUCT_DEFECT_OBSERVED,
+                failure: {
+                  classification: "product-defect",
+                  likelyOwner: "implementation",
+                  recommendedAction: "在原任务包边界内修复入口合同。",
+                },
               },
-            },
       ],
       outsideInstructions: [],
     }),
@@ -1433,11 +1449,617 @@ async function runJudgmentFactsJourney(apply: ApplyPinCommand): Promise<void> {
   });
 }
 
+/** 一次测试投递：签发声明与信封、准备、结局 accepted；返回信封与结局。 */
+async function deliverTestAttempt(
+  apply: ApplyPinCommand,
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  taskPackage: Readonly<TestTaskPackage>,
+  ids: Readonly<{ delivery: number; claim: number; attempt: number; event: number }>,
+  minute: number,
+  label: string,
+) {
+  const claim = claimFor(taskPackage, ids.delivery, ids.claim, 1, minute);
+  const envelope = testEnvelope(
+    taskPackage,
+    claim,
+    aggregate.streamRevision,
+    minute,
+    createInitialTestExecutionAttempt({
+      testAttemptId: id("test-attempt", ids.attempt),
+      taskPackage,
+    }),
+  );
+  await apply(`prepare-${label}`, {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", ids.event),
+    envelope,
+    taskPackage,
+  });
+  const outcome = outcomeFor(envelope, claim, minute + 1);
+  const next = await apply(`outcome-${label}`, {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", ids.event + 1),
+    outcome,
+  });
+  return { envelope, outcome, aggregate: next };
+}
+
+/**
+ * `escalate{harness-defect}` 的评审决定（1.4.11 B4）：点名 ts-1，两个选项是 Wakeflow 的记号（影响说明在服务里按
+ * 工作区语言写，这里是固定文字）。
+ */
+function harnessDefectDecision(
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  result: ReturnType<typeof testResult>,
+  minute: number,
+  overrides: Partial<CreateControllerTestReviewDecisionInput> = {},
+) {
+  return testDecision(aggregate, result, minute, {
+    decision: "escalate",
+    assessment: { conclusion: "inconclusive", evidenceSufficiency: "sufficient" },
+    independentChecks: [
+      {
+        checkId: "controller-test-evidence",
+        method: "对照验收标准读 ts-1 的期望值。",
+        outcome: "failed",
+        observation: "期望值写错了，入口的行为符合标准。",
+      },
+    ],
+    rationale: "合同里的这一步本身错了，改正后再跑同一步也过不了。",
+    escalation: {
+      classification: "harness-defect",
+      stepIds: ["ts-1"],
+      userDecision: {
+        issue: "ts-1 的期望值与验收标准矛盾。",
+        requirementRefs: [],
+        evidence: [],
+        options: [
+          {
+            option: "replace-test-contract",
+            impact: "这一代测试收尾，授权一份替换合同。\nts-1 (ac-1): 把这一步的期望值改成 201。",
+          },
+          { option: "keep-test-contract", impact: "冻结合同不变。" },
+        ],
+        recommendation: "换合同。",
+      },
+    },
+    ...overrides,
+  });
+}
+
+/** 实现目标的一轮产品缺陷修复：带授权来源的投递、结局、结果、接受。 */
+async function remediateImplementation(
+  apply: ApplyPinCommand,
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  implementation: Readonly<ImplementationTaskPackage>,
+  authorization: ReturnType<typeof createControllerProductDefectRemediationAuthorization>,
+  previousResult: Readonly<TargetResult>,
+  ids: Readonly<{ delivery: number; claim: number; event: number }>,
+  minute: number,
+): Promise<Readonly<DemandEventSourcingAggregate>> {
+  const claim = claimFor(implementation, ids.delivery, ids.claim, 1, minute);
+  const envelope = implementationEnvelope(implementation, claim, aggregate.streamRevision, minute, {
+    productDefectRemediation: createTargetDeliveryProductDefectRemediationContext({
+      authorization,
+      previousResult,
+    }),
+  });
+  await apply("prepare-product-defect-remediation", {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", ids.event),
+    envelope,
+    taskPackage: implementation,
+    productDefectRemediationSource: { authorization, previousResult },
+  });
+  const outcome = outcomeFor(envelope, claim, minute + 1);
+  let next = await apply("outcome-remediation", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", ids.event + 1),
+    outcome,
+  });
+  const result = implementationResult(implementation, envelope, outcome, minute + 2);
+  next = await apply("record-remediation-result", {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result,
+    callback: callbackFor(result, minute + 2),
+    evidenceResolution: [],
+  });
+  return apply("decide-accept-remediation", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: implementationDecision(next, result, "accept", minute + 3),
+  });
+}
+
+/** 一份测试结果判出产品缺陷：决定与修复授权同一提交。 */
+async function escalateProductDefect(
+  apply: ApplyPinCommand,
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  taskPackage: Readonly<TestTaskPackage>,
+  result: ReturnType<typeof testResult>,
+  implementation: Readonly<ImplementationTaskPackage>,
+  minute: number,
+  authorizationUuid: number,
+) {
+  const decision = testDecision(aggregate, result, minute, {
+    decision: "escalate",
+    assessment: { conclusion: "defect-observed", evidenceSufficiency: "sufficient" },
+    independentChecks: [
+      {
+        checkId: "controller-test-evidence",
+        method: "重新读取逐步证据。",
+        outcome: "failed",
+        observation: "入口合同与需求不符。",
+      },
+    ],
+    rationale: "真实环境证据证明已接受实现存在产品缺陷。",
+    escalation: {
+      classification: "product-defect",
+      remediation: {
+        affectedTargets: [
+          {
+            targetTaskId: implementation.targetTaskId,
+            failedStepIds: ["ts-1"],
+            correctionObjective: "在原任务包边界内恢复批准的入口合同。",
+          },
+        ],
+        authorizationRationale: "真实环境证据证明已接受实现存在产品缺陷。",
+      },
+    },
+  });
+  const authorization = createControllerProductDefectRemediationAuthorization(
+    {
+      decision,
+      routeSource: {
+        reviewSnapshotDigest: decision.reviewed.snapshotDigest,
+        stateDigest: computeDemandAggregateStateDigest(
+          decideTargetResultReviewInDemandAggregateState(aggregate.state, decision),
+        ),
+        streamRevision: parseDemandEventStreamRevision(decision.reviewed.streamRevision + 1),
+      },
+      testTaskPackage: {
+        taskPackageId: taskPackage.taskPackageId,
+        taskPackageDigest: result.taskPackage.digest,
+      },
+      failedSteps: [{ stepId: "ts-1", observed: PRODUCT_DEFECT_OBSERVED }],
+      baselines: taskPackage.implementationBaselines,
+    },
+    { clock: () => at(minute), uuidFactory: () => uuid(authorizationUuid) },
+  );
+  const next = await apply("decide-test-product-defect-with-authorization", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision,
+    authorization,
+  });
+  return { aggregate: next, authorization };
+}
+
+/** 实现目标走到接受：规划、投递、结局、结果、接受；返回包、最后的结果与聚合。 */
+async function acceptedImplementation(
+  apply: ApplyPinCommand,
+  authorityDigest: Sha256Digest,
+  firstEvent: number,
+) {
+  const implementation = implementationPackage(0x40, authorityDigest);
+  let aggregate = await apply("plan-implementation", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", firstEvent),
+    taskPackage: implementation,
+  });
+  const claim = claimFor(implementation, 0x40, 0x40, 1, 101);
+  const envelope = implementationEnvelope(implementation, claim, aggregate.streamRevision, 101);
+  await apply("prepare-implementation", {
+    commandType: "delivery.prepare-delivery",
+    commandVersion: 1,
+    eventId: id("demand-event", firstEvent + 1),
+    envelope,
+    taskPackage: implementation,
+  });
+  const outcome = outcomeFor(envelope, claim, 102);
+  aggregate = await apply("outcome-implementation", {
+    commandType: "delivery.record-delivery-outcome",
+    commandVersion: 1,
+    eventId: id("demand-event", firstEvent + 2),
+    outcome,
+  });
+  const result = implementationResult(implementation, envelope, outcome, 103);
+  aggregate = await apply("record-implementation-result", {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result,
+    callback: callbackFor(result, 103),
+    evidenceResolution: [],
+  });
+  aggregate = await apply("decide-accept-implementation", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: implementationDecision(aggregate, result, "accept", 104),
+  });
+  return { implementation, result, aggregate };
+}
+
+/** 测试目标的结果导入：结果与回调同一条命令。 */
+function recordTestResult(
+  apply: ApplyPinCommand,
+  result: ReturnType<typeof testResult>,
+  minute: number,
+  label: string,
+) {
+  return apply(label, {
+    commandType: "result.record-target-result",
+    commandVersion: 1,
+    result,
+    callback: callbackFor(result, minute),
+    evidenceResolution: [],
+  });
+}
+
+/** 使用者对合同替换的回答：记下 Wakeflow 的记号之一。 */
+function answerContractQuestion(
+  apply: ApplyPinCommand,
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  event: number,
+  minute: number,
+  chosenOption: "replace-test-contract" | "keep-test-contract",
+) {
+  return apply(`record-decision-${chosenOption}`, {
+    commandType: "lifecycle.record-decision",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", event),
+    recordedAt: at(minute),
+    decision: {
+      escalationEventId: awaitedEscalationEventId(aggregate),
+      text: chosenOption === "replace-test-contract" ? "换合同。" : "照旧。",
+      chosenOption,
+    },
+  });
+}
+
+/**
+ * 合同替换（1.4.11 B4）之后再出产品缺陷：第一代的那一步本身写错，escalate{harness-defect}（决定与升级同一提交），
+ * 使用者选了换合同，第一代收尾为 `test-contract-replaced` 并写下一份合同替换的待复测；替换合同（谱系
+ * contract-replacement，点名的那一步改了期望值）判出产品缺陷，修复之后第三代复测通过；完成。第四段历程，
+ * 只增不改。
+ */
+async function runContractReplacementJourney(apply: ApplyPinCommand): Promise<void> {
+  const authority = authorityFor("real-environment");
+  const authorityDigest = computeDemandAuthorityDigest(authority);
+  await apply("publish", {
+    commandType: "publication.publish-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 0x401),
+    recordedAt: at(100),
+    identityDigest: IDENTITY_DIGEST,
+    authorityDigest,
+  });
+  const accepted = await acceptedImplementation(apply, authorityDigest, 0x402);
+  const { implementation } = accepted;
+  let aggregate = accepted.aggregate;
+
+  const firstTest = testPackage(
+    0x41,
+    authorityDigest,
+    acceptedBaselineOf(aggregate.state, implementation.targetTaskId),
+    null,
+  );
+  aggregate = await apply("plan-test", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x410),
+    taskPackage: firstTest,
+  });
+  const first = await deliverTestAttempt(
+    apply,
+    aggregate,
+    firstTest,
+    { delivery: 0x41, claim: 0x41, attempt: 0x70, event: 0x411 },
+    110,
+    "test",
+  );
+  const harnessResult = testResult(
+    firstTest,
+    first.envelope,
+    first.outcome,
+    112,
+    "fail",
+    "harness-defect",
+  );
+  aggregate = await recordTestResult(
+    apply,
+    harnessResult,
+    112,
+    "record-test-result-harness-defect",
+  );
+  aggregate = await apply("decide-test-harness-defect", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: harnessDefectDecision(aggregate, harnessResult, 113),
+  });
+  const escalationEventId = awaitedEscalationEventId(aggregate);
+  const decisionEventId = id("demand-event", 0x420);
+  aggregate = await answerContractQuestion(apply, aggregate, 0x420, 114, "replace-test-contract");
+
+  const replacement = testPackage(
+    0x42,
+    authorityDigest,
+    acceptedBaselineOf(aggregate.state, implementation.targetTaskId),
+    {
+      kind: "contract-replacement",
+      retestsTargetTaskId: firstTest.targetTaskId,
+      escalationEventId,
+      decisionEventId,
+    },
+    "入口按需求返回 201",
+  );
+  aggregate = await apply("plan-contract-replacement", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x421),
+    taskPackage: replacement,
+  });
+  const second = await deliverTestAttempt(
+    apply,
+    aggregate,
+    replacement,
+    { delivery: 0x42, claim: 0x42, attempt: 0x71, event: 0x422 },
+    120,
+    "contract-replacement",
+  );
+  const defectResult = testResult(replacement, second.envelope, second.outcome, 122, "fail");
+  aggregate = await recordTestResult(
+    apply,
+    defectResult,
+    122,
+    "record-replacement-result-product-defect",
+  );
+  const defect = await escalateProductDefect(
+    apply,
+    aggregate,
+    replacement,
+    defectResult,
+    implementation,
+    123,
+    0x810,
+  );
+  aggregate = await remediateImplementation(
+    apply,
+    defect.aggregate,
+    implementation,
+    defect.authorization,
+    accepted.result,
+    { delivery: 0x43, claim: 0x43, event: 0x430 },
+    124,
+  );
+
+  const retest = testPackage(
+    0x43,
+    authorityDigest,
+    acceptedBaselineOf(aggregate.state, implementation.targetTaskId),
+    {
+      kind: "retest",
+      retestsTargetTaskId: replacement.targetTaskId,
+      productDefectRemediationId: defect.authorization.productDefectRemediationId,
+      authorizationDigest: defect.authorization.authorizationDigest,
+    },
+    "入口按需求返回 201",
+  );
+  aggregate = await apply("plan-retest-after-replacement", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x440),
+    taskPackage: retest,
+  });
+  const third = await deliverTestAttempt(
+    apply,
+    aggregate,
+    retest,
+    { delivery: 0x44, claim: 0x44, attempt: 0x72, event: 0x441 },
+    130,
+    "retest",
+  );
+  const passResult = testResult(retest, third.envelope, third.outcome, 132, "pass");
+  aggregate = await recordTestResult(apply, passResult, 132, "record-retest-result-pass");
+  aggregate = await apply("decide-test-accept", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: testDecision(aggregate, passResult, 133),
+  });
+  await apply("complete-after-contract-replacement", {
+    commandType: "lifecycle.complete-demand",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x450),
+    authority,
+    completion: completionFor(aggregate, authority, 134),
+  });
+}
+
+/**
+ * 反过来的那一串（1.4.11 B4，不进字节钉子，供仓库审计与判断的组件测试用）：第一代判出产品缺陷、修复、带 retest
+ * 谱系的第二代；第二代的那一步本身写错，escalate{harness-defect}，使用者先答照旧、Controller 再上报一次，使用者选了
+ * 换合同；第三代是替换合同，通过并接受；完成。`stop` 给了时，历程在那一步之后停下（用来在中途探状态）。
+ */
+export async function runReplacementAfterRetestJourney(
+  apply: ApplyPinCommand,
+  stop?: "after-replace",
+): Promise<void> {
+  const authority = authorityFor("real-environment");
+  const authorityDigest = computeDemandAuthorityDigest(authority);
+  await apply("publish", {
+    commandType: "publication.publish-demand",
+    commandVersion: 1,
+    demandId: DEMAND_ID,
+    eventId: id("demand-event", 0x501),
+    recordedAt: at(100),
+    identityDigest: IDENTITY_DIGEST,
+    authorityDigest,
+  });
+  const accepted = await acceptedImplementation(apply, authorityDigest, 0x502);
+  const { implementation } = accepted;
+  let aggregate = accepted.aggregate;
+  const firstTest = testPackage(
+    0x41,
+    authorityDigest,
+    acceptedBaselineOf(aggregate.state, implementation.targetTaskId),
+    null,
+  );
+  aggregate = await apply("plan-test", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x510),
+    taskPackage: firstTest,
+  });
+  const first = await deliverTestAttempt(
+    apply,
+    aggregate,
+    firstTest,
+    { delivery: 0x41, claim: 0x41, attempt: 0x70, event: 0x511 },
+    110,
+    "test",
+  );
+  const defectResult = testResult(firstTest, first.envelope, first.outcome, 112, "fail");
+  aggregate = await recordTestResult(apply, defectResult, 112, "record-test-result-product-defect");
+  const defect = await escalateProductDefect(
+    apply,
+    aggregate,
+    firstTest,
+    defectResult,
+    implementation,
+    113,
+    0x811,
+  );
+  aggregate = await remediateImplementation(
+    apply,
+    defect.aggregate,
+    implementation,
+    defect.authorization,
+    accepted.result,
+    { delivery: 0x43, claim: 0x43, event: 0x520 },
+    114,
+  );
+  const retest = testPackage(
+    0x42,
+    authorityDigest,
+    acceptedBaselineOf(aggregate.state, implementation.targetTaskId),
+    {
+      kind: "retest",
+      retestsTargetTaskId: firstTest.targetTaskId,
+      productDefectRemediationId: defect.authorization.productDefectRemediationId,
+      authorizationDigest: defect.authorization.authorizationDigest,
+    },
+  );
+  aggregate = await apply("plan-retest", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x530),
+    taskPackage: retest,
+  });
+  const second = await deliverTestAttempt(
+    apply,
+    aggregate,
+    retest,
+    { delivery: 0x42, claim: 0x42, attempt: 0x71, event: 0x531 },
+    120,
+    "retest",
+  );
+  const harnessResult = testResult(
+    retest,
+    second.envelope,
+    second.outcome,
+    122,
+    "fail",
+    "harness-defect",
+  );
+  aggregate = await recordTestResult(
+    apply,
+    harnessResult,
+    122,
+    "record-retest-result-harness-defect",
+  );
+  const kept = harnessDefectDecision(aggregate, harnessResult, 123);
+  aggregate = await apply("decide-test-harness-defect", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: kept,
+  });
+  const keptEscalationEventId = awaitedEscalationEventId(aggregate);
+  aggregate = await answerContractQuestion(apply, aggregate, 0x540, 124, "keep-test-contract");
+  // 照旧之后在同一份结果上再上报一次（续接依据是那次回答）；评审快照已经不是上一次的那份。
+  const again = harnessDefectDecision(aggregate, harnessResult, 125, {
+    reviewed: { ...reviewedOf(aggregate, harnessResult), snapshotDigest: digest("4") },
+    resumption: {
+      previousDecisionId: kept.targetReviewDecisionId,
+      basis: { kind: "decision-recorded", escalationEventId: keptEscalationEventId },
+      summary: "使用者答了照旧；再跑同一步仍过不了，再问一次。",
+    },
+  });
+  aggregate = await apply("decide-test-harness-defect-again", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: again,
+  });
+  const escalationEventId = awaitedEscalationEventId(aggregate);
+  const decisionEventId = id("demand-event", 0x541);
+  aggregate = await answerContractQuestion(apply, aggregate, 0x541, 126, "replace-test-contract");
+  if (stop === "after-replace") return;
+  const replacement = testPackage(
+    0x43,
+    authorityDigest,
+    acceptedBaselineOf(aggregate.state, implementation.targetTaskId),
+    {
+      kind: "contract-replacement",
+      retestsTargetTaskId: retest.targetTaskId,
+      escalationEventId,
+      decisionEventId,
+    },
+    "入口按需求返回 201",
+  );
+  aggregate = await apply("plan-contract-replacement", {
+    commandType: "tasking.plan-target-task",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x550),
+    taskPackage: replacement,
+  });
+  const third = await deliverTestAttempt(
+    apply,
+    aggregate,
+    replacement,
+    { delivery: 0x44, claim: 0x44, attempt: 0x72, event: 0x551 },
+    130,
+    "contract-replacement",
+  );
+  const passResult = testResult(replacement, third.envelope, third.outcome, 132, "pass");
+  aggregate = await recordTestResult(apply, passResult, 132, "record-replacement-result-pass");
+  aggregate = await apply("decide-test-accept", {
+    commandType: "review.decide-target-result",
+    commandVersion: 1,
+    decision: testDecision(aggregate, passResult, 133),
+  });
+  await apply("complete-after-contract-replacement", {
+    commandType: "lifecycle.complete-demand",
+    commandVersion: 1,
+    eventId: id("demand-event", 0x560),
+    authority,
+    completion: completionFor(aggregate, authority, 134),
+  });
+}
+
 export const DEMAND_EVENT_SOURCING_PIN_JOURNEYS: readonly DemandEventSourcingPinJourney[] =
   Object.freeze([
     Object.freeze({ name: "real-environment", run: runRealEnvironmentJourney }),
     Object.freeze({ name: "research", run: runResearchJourney }),
     Object.freeze({ name: "judgment-facts", run: runJudgmentFactsJourney }),
+    // 1.4.11 B4：合同替换之后再出产品缺陷（三种新的持久化形状：harness-defect 的决定、两个阶段与合同替换的待复测、
+    // contract-replacement 谱系的任务包）。
+    Object.freeze({ name: "contract-replacement", run: runContractReplacementJourney }),
   ]);
 
 /**

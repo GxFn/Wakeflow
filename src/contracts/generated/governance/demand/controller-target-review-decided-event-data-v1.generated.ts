@@ -68,7 +68,7 @@ export type WakeflowUtcInstantText = string
  */
 export type TextList = string[]
 /**
- * Controller基于精确Result Review Snapshot作出的单test Target审查决定：accept、request-another-attempt（附 stepIds）、blocked 或 escalate（附分类；product-defect 走授权返工，needs-decision 走用户决策）；1.4.8 起可带四个可选的判断事实成员。
+ * Controller基于精确Result Review Snapshot作出的单test Target审查决定：accept、request-another-attempt（附 stepIds）、blocked 或 escalate（附分类；product-defect 走授权返工，needs-decision 走用户决策，harness-defect 点名写错的步骤、由用户在换合同与照旧之间选）；1.4.8 起可带四个可选的判断事实成员。
  */
 export type WakeflowControllerTestReviewDecision = ({
 kind: "WakeflowControllerTestReviewDecision"
@@ -116,9 +116,14 @@ party: "condition"
  */
 export type TextList1 = string[]
 export type TestEscalation = ({
-classification: ("product-defect" | "needs-decision")
+classification: ("product-defect" | "needs-decision" | "harness-defect")
 remediation?: Remediation
 userDecision?: Escalation1
+/**
+ * @minItems 1
+ * @maxItems 20
+ */
+stepIds?: [string]|[string, string]|[string, string, string]|[string, string, string, string]|[string, string, string, string, string]|[string, string, string, string, string, string]|[string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]|[string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]
 })
 
 /**

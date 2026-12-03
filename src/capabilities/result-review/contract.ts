@@ -82,7 +82,7 @@ export const TEST_REVIEW_DECISION_CONTRACT = wakeflowToolContract({
   name: "wakeflow_record_test_review_decision",
   title: "Record Wakeflow Test Review Decision",
   description:
-    "Record the Controller's accept, request-another-attempt (with the step ids to rerun), blocked, or escalate decision for one inspected test TargetResult. The inspection's reviewUnitDigest is the one guard; expectedStreamRevision is left out. The step failure classifications gate the decision: rerun only for harness-defect, flaky, or missing-evidence steps within the attempt budget, blocked for environment failures, escalate with product-defect appends the remediation authorization for the affected implementation targets in the same commit, escalate with needs-decision appends the Demand escalation. Replays by idempotency key.",
+    "Record the Controller's accept, request-another-attempt (with the step ids to rerun), blocked, or escalate decision for one inspected test TargetResult. The inspection's reviewUnitDigest is the one guard; expectedStreamRevision is left out. The step failure classifications gate the decision: rerun only for harness-defect, flaky, or missing-evidence steps within the attempt budget, blocked for environment failures, escalate with product-defect appends the remediation authorization for the affected implementation targets in the same commit, escalate with needs-decision, or with harness-defect naming the steps whose text must change (Wakeflow writes its two options, replace-test-contract and keep-test-contract), appends the Demand escalation. Replays by idempotency key.",
   shape: "append",
   destructive: false,
   requestSchema: WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA,

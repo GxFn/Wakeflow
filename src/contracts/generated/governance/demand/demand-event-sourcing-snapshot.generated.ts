@@ -31,7 +31,23 @@ targetTasks: TargetTask[]
  * @maxItems 10000
  */
 managedEvidence?: [ManagedEvidenceSummary, ...(ManagedEvidenceSummary)[]]
-pendingTestRetest?: PendingTestRetest
+pendingTestRetest?: ({
+kind: "product-defect-retest"
+testReviewDecision: PendingTestRetestReviewDecision
+productDefectRemediation: {
+productDefectRemediationId: WakeflowBrandPrefixedUuidV4<"product-defect-remediation">
+authorizationDigest: WakeflowSha256DigestText
+}
+previousTestTarget: PendingTestRetestPreviousTarget
+} | {
+kind: "test-contract-replacement"
+testReviewDecision: PendingTestRetestReviewDecision
+userDecision: {
+escalationEventId: WakeflowBrandPrefixedUuidV4<"demand-event">
+decisionEventId: WakeflowBrandPrefixedUuidV4<"demand-event">
+}
+previousTestTarget: PendingTestRetestPreviousTarget
+})
 awaitingDecision?: {
 escalationEventId: WakeflowBrandPrefixedUuidV4<"demand-event">
 issue: string
@@ -85,7 +101,7 @@ commitExpectation?: ("commit" | "leave-uncommitted")
  * @maxItems 32
  */
 acceptanceAnchorIds?: [string, ...(string)[]]
-phase: ("planned" | "test-delivery-prepared" | "test-host-effect-accepted" | "test-host-effect-indeterminate" | "test-host-effect-rejected" | "test-result-reported" | "test-accepted" | "test-another-attempt-requested" | "test-product-defect" | "test-review-blocked" | "test-escalated" | "delivery-prepared" | "host-effect-accepted" | "host-effect-indeterminate" | "host-effect-rejected" | "result-reported" | "accepted" | "product-defect-rework-requested" | "rework-requested" | "escalated" | "review-blocked" | "superseded")
+phase: ("planned" | "test-delivery-prepared" | "test-host-effect-accepted" | "test-host-effect-indeterminate" | "test-host-effect-rejected" | "test-result-reported" | "test-accepted" | "test-another-attempt-requested" | "test-product-defect" | "test-review-blocked" | "test-escalated" | "test-harness-defect" | "test-contract-replaced" | "delivery-prepared" | "host-effect-accepted" | "host-effect-indeterminate" | "host-effect-rejected" | "result-reported" | "accepted" | "product-defect-rework-requested" | "rework-requested" | "escalated" | "review-blocked" | "superseded")
 currentDelivery?: (CurrentDelivery | TestCurrentDelivery | TestObservedCurrentDelivery | TestResultCurrentDelivery | TestReviewedCurrentDelivery)
 /**
  * @minItems 1
@@ -287,21 +303,14 @@ kind: ("hook-observation" | "transcript" | "test-output" | "diff" | "document" |
 manifestDigest: WakeflowSha256DigestText
 payloadArtifactDigest: WakeflowSha256DigestText
 }
-export interface PendingTestRetest {
-kind: "product-defect-retest"
-testReviewDecision: {
+export interface PendingTestRetestReviewDecision {
 targetReviewDecisionId: WakeflowBrandPrefixedUuidV4<"target-review-decision">
 decisionDigest: WakeflowSha256DigestText
 }
-productDefectRemediation: {
-productDefectRemediationId: WakeflowBrandPrefixedUuidV4<"product-defect-remediation">
-authorizationDigest: WakeflowSha256DigestText
-}
-previousTestTarget: {
+export interface PendingTestRetestPreviousTarget {
 targetTaskId: WakeflowBrandPrefixedUuidV4<"target-task">
 taskPackageId: WakeflowBrandPrefixedUuidV4<"task-package">
 taskPackageDigest: WakeflowSha256DigestText
-}
 }
 
 /** 递归冻结生成的 Schema，阻止校验器首次使用前发生嵌套漂移。 */

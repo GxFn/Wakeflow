@@ -7,6 +7,10 @@
  * `establishedBy`、`waitingOn`、续接依据里的 `userAnswer`、`delegatedItems`），它的值取自加入这些成员的那
  * 一批代码。前两段历程的每一项都没有动——那就是"不带这些成员的决定写出的字节不变"的证明。
  *
+ * 第四段历程 `contract-replacement` 是 1.4.11 批 B4 新加的：三种新的持久化形状（`escalate{harness-defect}` 的
+ * 决定、`test-harness-defect` / `test-contract-replaced` 两个阶段与合同替换的待复测、`contract-replacement`
+ * 谱系的任务包），值取自加入它们的那一批代码；前三段一项都没有动。
+ *
  * 这张表不随代码改动而更新（见同名测试的文件头）。
  */
 
@@ -780,6 +784,424 @@ export const DEMAND_EVENT_SOURCING_BYTE_PINS: Readonly<
     commitSha256: "sha256:58e0a2460f321b4589958ca595b1cf4aa4c94a8bf6c0956f60963104ae04fba7",
     stateSha256: "sha256:861e502dc0100d82965bcacb7a0ac6bdd8e03e0453226134aa5c51de824a8c97",
     snapshotSha256: "sha256:7217d54226627ecd1aa8cb37b50992d4155f68e869b2ac5e85249cc110101aa6",
+  },
+  // 1.4.11 B4：第四段历程（合同替换之后再出产品缺陷），取自加入它的那一批代码；前三段一个字节都没动。
+  "contract-replacement/publish": {
+    commandType: "publication.publish-demand",
+    commandDigest: "sha256:ed6e9c6f36a6f9cf6626f057966460d16a2de29e7253f2822a0f1fd83430752a",
+    events: [
+      {
+        eventType: "publication.demand-published",
+        sha256: "sha256:3b9c4b470b80e86528ee2e3af21bba526f9bf6e689730aa77d32217661aecaa9",
+        resultingStateDigest:
+          "sha256:6d6037307a2ef07c56fa18e14f2b1887fd66143fed419c913a8c24a51f32e535",
+      },
+    ],
+    commitSha256: "sha256:3fd1f445f8631e6e22ae9a67127c123f11ae5b27b3cfd9152c58861d23b4c281",
+    stateSha256: "sha256:0bafdc0a2b27a7ef11f2bfad279faf8454e9da5d52267ff4c0c773d2388d0d60",
+    snapshotSha256: "sha256:14a1fd6989187b72898ff137b3b63a03a8d32c72e1dc6f82f756fec5b6d7f546",
+  },
+  "contract-replacement/plan-implementation": {
+    commandType: "tasking.plan-target-task",
+    commandDigest: "sha256:3a98f492dfea0bdd855edf77c84ce042c675e2071c81452336760c6eb98e3890",
+    events: [
+      {
+        eventType: "tasking.target-task-planned",
+        sha256: "sha256:7c9c4671a17ffae257d59e35b4a9323ea1bb8000657065bd3872ac483d1c5a96",
+        resultingStateDigest:
+          "sha256:455688319aa542b0d26c2801322e914abfc1e0a8a8c8b489b34b6c01a279faa4",
+      },
+    ],
+    commitSha256: "sha256:d3b46cc0b0328442cef32b105707e2f63c287fdcc1f5659e7964e8d63e8d0381",
+    stateSha256: "sha256:569608e7fc08e43564433ab1b1c6c25dec4523e7bf1e7a9f36b62960ce1ea655",
+    snapshotSha256: "sha256:a50d3c0e2095e1ab75399f030cfa4788be03f473b59099c23fec0ffdde04d915",
+  },
+  "contract-replacement/prepare-implementation": {
+    commandType: "delivery.prepare-delivery",
+    commandDigest: "sha256:0900252f6dc83c9aae65139bb5bee85a7afdbfaecd426c5d0600aa62c562598a",
+    events: [
+      {
+        eventType: "delivery.delivery-prepared",
+        sha256: "sha256:310f9bdcd5813582439cc3a753998bfdf5d503243b4c4ed3872d18e563ae0136",
+        resultingStateDigest:
+          "sha256:2f949f937e735c62bf62954269beda99ab35ed185525afaad7bee03be9aac0dd",
+      },
+    ],
+    commitSha256: "sha256:339895f52f5b06872746b80fb2e4d80059bb3dfdbf3211b1fd2dc2c0fb715149",
+    stateSha256: "sha256:6afdaa93108c9986bcb5df6e33a602f30d52d3769232371637656b7b85b8fa7d",
+    snapshotSha256: "sha256:d8ff258300fc96568f74ba6b053af2997b74ac63ace8539c9d9a5a370cb01e5f",
+  },
+  "contract-replacement/outcome-implementation": {
+    commandType: "delivery.record-delivery-outcome",
+    commandDigest: "sha256:41d3abe18c125839d2b3ceea54c9c3700f1f41f5621d303aac0ee2026ff28061",
+    events: [
+      {
+        eventType: "delivery.delivery-outcome-recorded",
+        sha256: "sha256:f9a6c6f20ac679cf475e86406efc89bc8dab6afe485cc3e0f69dbca6fade91a7",
+        resultingStateDigest:
+          "sha256:130996dbba152546e00f56681c0e659fb82b920d06170bde284e725b3c659a6a",
+      },
+    ],
+    commitSha256: "sha256:fee7719a0af2697c0223ba4967860a85ebf22b4645a0fe6b1fa18281f85bb0f5",
+    stateSha256: "sha256:6effea99626fef91842182b1d19a4fbccb0c46761c3b7a388762b54917d1b213",
+    snapshotSha256: "sha256:b734cd7e8bda43c0890103f040d0b6924d8a129a7a70f3363d5a202023ff40d0",
+  },
+  "contract-replacement/record-implementation-result": {
+    commandType: "result.record-target-result",
+    commandDigest: "sha256:80c2f08f9a5e9d3d1d19e239b916e1dd13178014a7f864a7d640e98e9ae8f259",
+    events: [
+      {
+        eventType: "result.target-result-recorded",
+        sha256: "sha256:d9343bfb38090d87c202d7713ef76b7b7ce9f738418bbb0405acefcfa1af0748",
+        resultingStateDigest:
+          "sha256:4de68bb3fc411ab55a0752566e0e8308953406c8724354e7118805c95ba87fd9",
+      },
+    ],
+    commitSha256: "sha256:57053e5cb3f2da7cecf8f6b9e11e4e35f97f34f1251461d9c40d64ba41fc4de4",
+    stateSha256: "sha256:373bd1e60d5fbe8376d37665de521a28ce3801121417c0b49e85b9150e786c0d",
+    snapshotSha256: "sha256:56f4cadbb6425914b75b7a786185b916df016c9924f3deb3874f87ec0e95bd0b",
+  },
+  "contract-replacement/decide-accept-implementation": {
+    commandType: "review.decide-target-result",
+    commandDigest: "sha256:19278e59df191e536cb3465b91aa248d49075c60b21b8ba3bbbc89753f91deb3",
+    events: [
+      {
+        eventType: "review.target-result-decided",
+        sha256: "sha256:31a8ff51f8f0d5ee0d34af51bc3b4b5d1e518240bef493a80fc9fcdece6e0b49",
+        resultingStateDigest:
+          "sha256:a974c4ae88858ad66b8db724174a963954693f226f343705b32aa498a21bd581",
+      },
+    ],
+    commitSha256: "sha256:32ceac4d28d6943511a8a68e8dab8a53a8cde6a2587b81a2fb2a48247c1aeb88",
+    stateSha256: "sha256:7d086eb545ff7dbce2fc7547c966b82fc250669d4f888285475dbe2cc51abba4",
+    snapshotSha256: "sha256:41936780eb93e57354140e7f3b538e2afd7d1ba3ea7dcc6229634899ed71efc9",
+  },
+  "contract-replacement/plan-test": {
+    commandType: "tasking.plan-target-task",
+    commandDigest: "sha256:d67ce46f890e7478b687fc666699e59b8674b12960f64376b36e42c556755402",
+    events: [
+      {
+        eventType: "tasking.target-task-planned",
+        sha256: "sha256:b99e3f41b82c605203c6f836c6e6c447c46805cc49ac526fe43fb0a8ac4c88c5",
+        resultingStateDigest:
+          "sha256:f4c273724ed2c3515250562bda424c5a7dc56066f1f2ff51f263e0cd686b6356",
+      },
+    ],
+    commitSha256: "sha256:07b6087b5c308069021e4cca643295ada1fb74307735bc667dde974bfa8fdbe3",
+    stateSha256: "sha256:5b95a968b5e8745792339e308a688009ade0ecf0d641d14774b7e3f207f59486",
+    snapshotSha256: "sha256:be633e52d46db08e8659f125c0d9c0a1a13b2ecabe61691ad18ac9e90c24d2d9",
+  },
+  "contract-replacement/prepare-test": {
+    commandType: "delivery.prepare-delivery",
+    commandDigest: "sha256:ba6bae60c9b77feed033ca52012cc051c1cab28666079809fd55c74d0cfed6a9",
+    events: [
+      {
+        eventType: "delivery.delivery-prepared",
+        sha256: "sha256:38fcb2bcdf1a1c7d77ccefca23563d6c74766c976bdd2387db748d6304fbdec3",
+        resultingStateDigest:
+          "sha256:861b3ee2b5f94b929cf52189e03a1bfcf4c3c50f82d7debab8cd8a7be87777c9",
+      },
+    ],
+    commitSha256: "sha256:258324c33622c6285fa021dd0563288e62ddd19669d57021e64c03be478249c2",
+    stateSha256: "sha256:74fd52cc65fbeba326ff2931989ca3ce088fbef44b4dbce6435166deca6438a8",
+    snapshotSha256: "sha256:c89521bc51861b1cf34fb7cd0d90ae83a3bc150ca4442be605f52cd4656ad18f",
+  },
+  "contract-replacement/outcome-test": {
+    commandType: "delivery.record-delivery-outcome",
+    commandDigest: "sha256:e58527ab5c403abcfbed9d6c28a859e730d30c34cacc3c0b91910b7fc68b6a21",
+    events: [
+      {
+        eventType: "delivery.delivery-outcome-recorded",
+        sha256: "sha256:b96c884e8df59202342b6c0dde35db05683083532c15152929f6ca44661e3803",
+        resultingStateDigest:
+          "sha256:c8626c5f7b63f457be73d7e833fccaaf733e042613e614089971dc2334edef89",
+      },
+    ],
+    commitSha256: "sha256:1d8a512930a30f34b5c2d61f77b3185514b1e7a917c5728fbc257533616065ac",
+    stateSha256: "sha256:a3730522fbadd98caa5efc7675c43fd3ba1d805a6888744a2a263bb4260e9579",
+    snapshotSha256: "sha256:3ed41ffa77f43129c11b401161dcd3b8d32be7cdc4a1ae1d67a5c36d7faa13fe",
+  },
+  "contract-replacement/record-test-result-harness-defect": {
+    commandType: "result.record-target-result",
+    commandDigest: "sha256:eb6bed138cd80f75aa3bb4871527f7694b544ad141cf39d62e54976bdb42e2c2",
+    events: [
+      {
+        eventType: "result.target-result-recorded",
+        sha256: "sha256:d2950d17c2c756b459bc21ee785f2c380dcfdbdeaf366c100099d76fdfa55165",
+        resultingStateDigest:
+          "sha256:c64baa1229baf9b04b79a884c195d4914bcfa6ff12177e13bccda43153270c2d",
+      },
+    ],
+    commitSha256: "sha256:c175b996543ea37be53030af914038dcbb5088f07e6d8e54d211554788fc00e9",
+    stateSha256: "sha256:e0dace81b0997cea9170fcbfde6f65a24b0d42a2b285aff8ddc5d44824792cdf",
+    snapshotSha256: "sha256:53627889eac82921afa40155ea12958e36d417e2276f006c31827a2a9a944d28",
+  },
+  "contract-replacement/decide-test-harness-defect": {
+    commandType: "review.decide-target-result",
+    commandDigest: "sha256:9ecdc3f315c7fb568db68ab96f2cd9d30aa8ef9561db7be994fe1ce795d2ec8c",
+    events: [
+      {
+        eventType: "review.target-result-decided",
+        sha256: "sha256:edff35839f4a9c1a5f59a42616ebf6ed27da76f9ca4591d4d43f6a608ec45dfd",
+        resultingStateDigest:
+          "sha256:7e602879b6e59970e89e9228d4c6eecc63d0ae8345fa9db188523c4c12221253",
+      },
+      {
+        eventType: "lifecycle.demand-escalated",
+        sha256: "sha256:149637da7b25b756e555ce6df82188e204721a798c68a9cff2ce7a41cc1e6451",
+        resultingStateDigest:
+          "sha256:1cb63893e843bc716fe842af8dfdc06db3a6ef3c0904d08d3891632dfb4305c0",
+      },
+    ],
+    commitSha256: "sha256:91470cdffd67246a0ec32eb6b26395a0ac8b53190c055a38486e37c06517954c",
+    stateSha256: "sha256:5fa30277d230e7e40b30f0327e33d13a2e2ea6116b7286c8d67d078678ad20cc",
+    snapshotSha256: "sha256:c4394910ac20cd026c94cc58327d86e96d704bd094f498f234a66861908a1622",
+  },
+  "contract-replacement/record-decision-replace-test-contract": {
+    commandType: "lifecycle.record-decision",
+    commandDigest: "sha256:79f40d9744a4487c988950d5d3d89eb5c0c01bee605a07eec169136dce112173",
+    events: [
+      {
+        eventType: "lifecycle.decision-recorded",
+        sha256: "sha256:4231b49e486cc06902c140ee17a484fb7a99a4e135ea322528727257662a1d25",
+        resultingStateDigest:
+          "sha256:a3b6e4a9c09f14518e9bd8fc14360175e5ecfdef50a9ffe6ffeb95591b9dfdd4",
+      },
+    ],
+    commitSha256: "sha256:508a066267b8e4754f14de405b2f2b6a761804e7751fec29d3992227b684d889",
+    stateSha256: "sha256:f7eeee779c5e7598d55720be65ee13d6e7ea92dc258c014624deb95aa634d8c4",
+    snapshotSha256: "sha256:19326db93b3927fbe1c617df9a4690ef61f6f52612759f7f2ed31fd6890a176c",
+  },
+  "contract-replacement/plan-contract-replacement": {
+    commandType: "tasking.plan-target-task",
+    commandDigest: "sha256:a226c6eca66f247a29579c9b69b34eb38ccd9e88056cb5dc22dc90ebebc9281f",
+    events: [
+      {
+        eventType: "tasking.target-task-planned",
+        sha256: "sha256:7dae0b1fd62984fb2adaa54a4fa4e654e3ada8f713a485f5926a41ed0ceb4c7a",
+        resultingStateDigest:
+          "sha256:5101373568ebf481e0faa823b543693b1d4a88195fe1e74081d695b30e222139",
+      },
+    ],
+    commitSha256: "sha256:387b43bb9d678079cadf6dd47197bdeae554dd247eaeac9088336b367e255174",
+    stateSha256: "sha256:a9a3e3d33bd794589c318b905643469be43e6abf848ed131f451a4714661dd9e",
+    snapshotSha256: "sha256:e8bffbc3cc1de897fceeafd0a8a7488e625590d09a80a23882b5725f054e3ae5",
+  },
+  "contract-replacement/prepare-contract-replacement": {
+    commandType: "delivery.prepare-delivery",
+    commandDigest: "sha256:d589e273f2845e9124524fdfd180e9e895040b020804b22de0feb33d5e532b6a",
+    events: [
+      {
+        eventType: "delivery.delivery-prepared",
+        sha256: "sha256:9f79f30e93a2fcce1674bae2eb9435d520b550cca58f8daf982ca74c526f7e8f",
+        resultingStateDigest:
+          "sha256:fc8b18fbb238325a339e098f223e3f107b015ab393a69c26fe2c3e80338eb130",
+      },
+    ],
+    commitSha256: "sha256:b0e1e2a7b08ada2418d8c3cf1b1dd02c2fccda0631187b3d99c2f0575479e772",
+    stateSha256: "sha256:c023f6cd8f57d52dfa5f691344d26ff42b3722529f9cb75d9826c79b95230d27",
+    snapshotSha256: "sha256:7b041a9a2f10b93d2600b1084e151916354dc2f531a464cd22ba88beff66b891",
+  },
+  "contract-replacement/outcome-contract-replacement": {
+    commandType: "delivery.record-delivery-outcome",
+    commandDigest: "sha256:bf75b582321da8eb5826e98d9f9073cb8959763c6c58aa496ba1c570d76f3060",
+    events: [
+      {
+        eventType: "delivery.delivery-outcome-recorded",
+        sha256: "sha256:ea1fcbedf7603fc0ceb6a5d228c8aff3425f0d6825054994e3ff8195680bc45d",
+        resultingStateDigest:
+          "sha256:ab540a86b88717b03acb87817bc7a65684341897d8b6b842c540772d2e98edd6",
+      },
+    ],
+    commitSha256: "sha256:1cfb9a84f4ec5a4c7906a0474b8d43f7689ab7275ac47ed267e5ee1c4a23c22c",
+    stateSha256: "sha256:0637281da096e2b121297421d781a2548390a7fd686b3bc926b426a3d34cf463",
+    snapshotSha256: "sha256:9d9fb7d1701ca2feb394dd8486893083e462d893f7ca083e4c1f4a6b0a0ad7aa",
+  },
+  "contract-replacement/record-replacement-result-product-defect": {
+    commandType: "result.record-target-result",
+    commandDigest: "sha256:f7282097e61688ecf3ab068ec862d559dcfe3ad49f22c253ff33d67c92c8a5f8",
+    events: [
+      {
+        eventType: "result.target-result-recorded",
+        sha256: "sha256:bc504052c0a4713765ebe17b0bc882195fb3b40ef8e7bdaa997cc646e341fcf0",
+        resultingStateDigest:
+          "sha256:f323d1aca68da09aad232678451a5281599eaf12f2f78ef3782926291bf28784",
+      },
+    ],
+    commitSha256: "sha256:6b166bac46f75a6ecdc0040b06f825f4365056b3dc19d449c5edb1756f8c7fcc",
+    stateSha256: "sha256:59845e62e0adddd4e4344c055f4ad2fdc5de7e03e5c8a5eb4bd23f99c61d5856",
+    snapshotSha256: "sha256:cc5118e6084470e360df11caadd36c851bd18986e332d32bc9acff90d379ddb4",
+  },
+  "contract-replacement/decide-test-product-defect-with-authorization": {
+    commandType: "review.decide-target-result",
+    commandDigest: "sha256:cd730f86e6037bd967dfd1242c632a93b792707d12103f5d92c61c4cbd850907",
+    events: [
+      {
+        eventType: "review.target-result-decided",
+        sha256: "sha256:6121312a0ccf3e1ce0404e71335a31ad09f2834c3e1bce6bcfeb46b081149d58",
+        resultingStateDigest:
+          "sha256:67bdcb7acd30819c7558438065a13d042f5db5af7f14c3b9621df2c3a1ff513c",
+      },
+      {
+        eventType: "review.product-defect-remediation-authorized",
+        sha256: "sha256:dacb2054d3c87beacb8d82fcf12c979b2bf0c55c3e08b48729836457c0f81fea",
+        resultingStateDigest:
+          "sha256:b53cb850f04c14e00218faf68059101ab3d2e797e37ed349f322a4d359e51cd9",
+      },
+    ],
+    commitSha256: "sha256:cfe06c312703a14baf98c9ab8d9f362cc913f687bb196736f5ea25dd45826f35",
+    stateSha256: "sha256:09f7cd2d66f0ca1dea197952a44c9239cc5472ba99ccd6d3fd9b7c86e59d4534",
+    snapshotSha256: "sha256:dcee9c039fb5536f289c68cf908ec06d8f97c13a0e5d9c9bd3bd36a331ae84bc",
+  },
+  "contract-replacement/prepare-product-defect-remediation": {
+    commandType: "delivery.prepare-delivery",
+    commandDigest: "sha256:58a12deeb5b0c8ae2a998fd1797f8d83452e33e9bd04ec94572775bcfeda1296",
+    events: [
+      {
+        eventType: "delivery.delivery-prepared",
+        sha256: "sha256:24368dcaaf53a235e3d283b302cb003e1cd657456c8afe247eb5475be7acea1f",
+        resultingStateDigest:
+          "sha256:90a844823da16012ab0f8b011345e43712c71200decdc31128627363f1a859fb",
+      },
+    ],
+    commitSha256: "sha256:6f5fea2359f41cdbe78fc07b79c7b4180ec84c77c029b347468507a717399039",
+    stateSha256: "sha256:6df38a87649ea89fae7161d3fd3838b5b2f3216375055cd8e56b1a89097046e1",
+    snapshotSha256: "sha256:6e5ad089eeebc8b80dca2c3d260fd99ff6fb8521131a396a01e7bf7f877e1375",
+  },
+  "contract-replacement/outcome-remediation": {
+    commandType: "delivery.record-delivery-outcome",
+    commandDigest: "sha256:e13534049e3670fd043794ac8b22a106e16c90706d91d4307bb0e156611a6cc9",
+    events: [
+      {
+        eventType: "delivery.delivery-outcome-recorded",
+        sha256: "sha256:019faf5591aad617c645c6e389a5f498496ba57561db8e60535be331f9910428",
+        resultingStateDigest:
+          "sha256:18410910688e0b6fc3c115e86db123aad92ae56f2b5623874b1b79aa1c261243",
+      },
+    ],
+    commitSha256: "sha256:0b8ef803d5162f51542b7af35f2db87d51bd77bbad1769ef00436eeb749c0268",
+    stateSha256: "sha256:bdd1c6e2367e8008c2b154284bd94122d3aac182deb0a21f43b49548f339d1e8",
+    snapshotSha256: "sha256:57c01ffb9fee3455ac520b2c9d14e97271c2d00be56c038eeaace3abde732b90",
+  },
+  "contract-replacement/record-remediation-result": {
+    commandType: "result.record-target-result",
+    commandDigest: "sha256:da873a96bb7be522d2fa9d1341779f3aa7183869bc32682ced7feb6cd03abc8c",
+    events: [
+      {
+        eventType: "result.target-result-recorded",
+        sha256: "sha256:d070f32dd6b812c1fe605877d1958c08df8304fe04b48429c4a78577ce1417bd",
+        resultingStateDigest:
+          "sha256:db573f74f0a9f91a671795c9500ed64487338b0ddf0df908483b3b1b8003c7a8",
+      },
+    ],
+    commitSha256: "sha256:a018bdb64a725592a967f0ce88bc4e93a2bb0a38888e98bbb94461738c43b1a6",
+    stateSha256: "sha256:0ae12edf594fa7ae9ef6f3fdbff76517ef458ff495ccc5872cb4df9c127cd9e4",
+    snapshotSha256: "sha256:4480bed119398d347d115cfc6dd4c7de2a07d290fcdc74ee391d54467ed6dff4",
+  },
+  "contract-replacement/decide-accept-remediation": {
+    commandType: "review.decide-target-result",
+    commandDigest: "sha256:97a7c9a207903ade300f0a40880f5a52053b4a8d8360f6f07078e01f603449d6",
+    events: [
+      {
+        eventType: "review.target-result-decided",
+        sha256: "sha256:a7dbd5b8449969d11402802041e435550acbef45982189d33c64f101a5bce284",
+        resultingStateDigest:
+          "sha256:5fb67c669281cccb3029db5eb103521f8755ca3a914009b72b78d0a0e1dd0b73",
+      },
+    ],
+    commitSha256: "sha256:de6ba32fc5bda83f78b2b16a52d12f91bb75a046d95865c174ba5ebc093dfe0f",
+    stateSha256: "sha256:53207854fe1cb239a5657b6e42e69d31b6ed6c824ebb645db8e1ce98bc3bb5cd",
+    snapshotSha256: "sha256:d3b602b32d45de715de13065128aee8837418b1bb64c3ccb0ca6926d1ab23b34",
+  },
+  "contract-replacement/plan-retest-after-replacement": {
+    commandType: "tasking.plan-target-task",
+    commandDigest: "sha256:78a1594220358a0833d80f355348a5d3c71d36476b8acdc7c43773776f9680aa",
+    events: [
+      {
+        eventType: "tasking.target-task-planned",
+        sha256: "sha256:59f16dd667302dcdd2ee47898ea3a70466b75370a4e908e94f2da3647996bf89",
+        resultingStateDigest:
+          "sha256:5a05ad6313ebe70ab04bbe93e225f00faca0a39789b7a439a9324c77652b4c7f",
+      },
+    ],
+    commitSha256: "sha256:f3a82e7e4e2dbea884b209db00c04d7cd419b1199d25c23909d54e909250a75d",
+    stateSha256: "sha256:2d0118d705da632a9295ed679c952d076cbefb29c9cf63e3c454b0fe48a7d89c",
+    snapshotSha256: "sha256:3aa22e46b6f2762dd03ff17e98d1291945606b6efe18a71aa539e6b9408405c7",
+  },
+  "contract-replacement/prepare-retest": {
+    commandType: "delivery.prepare-delivery",
+    commandDigest: "sha256:9e1556bbe489669ae4c1db4b88fea3634df0314d3d6ed434fd80ef7e22d59a49",
+    events: [
+      {
+        eventType: "delivery.delivery-prepared",
+        sha256: "sha256:9e0a2a9db50df77c84094787eeaaef2a68210dedca7792b87425311ce34ff2c1",
+        resultingStateDigest:
+          "sha256:0c4d8c71a242440493f1fe879d5ed23a6ce3c93dc58eef115995bb62b246bc50",
+      },
+    ],
+    commitSha256: "sha256:dd55bd04490dd15191fa7a592ecfd061a9e5f4c7aa89a48bc09b9bd1cf511dde",
+    stateSha256: "sha256:60e4b225bf98944872f7747c2ca86322201fd2d262cf38a857a212cf0369a1e8",
+    snapshotSha256: "sha256:dd7e8d7329554924bc2eeaba311b7b657491d7a318cd783b6cf1b954b85f1472",
+  },
+  "contract-replacement/outcome-retest": {
+    commandType: "delivery.record-delivery-outcome",
+    commandDigest: "sha256:d452ae13396684ad2dc4841d7bbbdf694f9e7e12587eb49fec15466763f23853",
+    events: [
+      {
+        eventType: "delivery.delivery-outcome-recorded",
+        sha256: "sha256:1b255246c206d95d79677e32bc9f985e981e71cd8efa1c42823cbe304c68f0c0",
+        resultingStateDigest:
+          "sha256:f394e01290feb7bcc230a4891dd79306255a638fb262d58b843c32af6c0efab5",
+      },
+    ],
+    commitSha256: "sha256:e13de1d7985a53fb5115f0f6d56ba9e3b0fea91f69175a5a6d4aa1c07ab25d53",
+    stateSha256: "sha256:d20ac74f657551888fe8d728b48ccab945b95b92b2db069a0d8daae065e5109c",
+    snapshotSha256: "sha256:11bdc3b89964093d6778836481a10c0d4095674f1f21e31ea010f9e818753646",
+  },
+  "contract-replacement/record-retest-result-pass": {
+    commandType: "result.record-target-result",
+    commandDigest: "sha256:c1efd78afae81665df7c1cda8ba0b56075a824d6164c4481be34138784c40181",
+    events: [
+      {
+        eventType: "result.target-result-recorded",
+        sha256: "sha256:43269e361fe6a3aaa7ae9a4d2354abc763af114a90af66e09b6c88334a7170e1",
+        resultingStateDigest:
+          "sha256:a9b1fd61c923e1188877b23666b140ba7fb0079ef118674a42a0dcf2a12a1915",
+      },
+    ],
+    commitSha256: "sha256:f88bb3e4eda70b419ea7068ca561944569ca19259b0d6c8427f571a56f886c7f",
+    stateSha256: "sha256:6aea34bc95a445b4f2c9f69c849f248b7b03ccff32d71b8732006aa5af0876fc",
+    snapshotSha256: "sha256:202a1aba26726d9806f66a2c8d0d7bfe5d719c5f1251a3bbdb29ce83574f5d16",
+  },
+  "contract-replacement/decide-test-accept": {
+    commandType: "review.decide-target-result",
+    commandDigest: "sha256:b1048201313aa08f2a38eb2981390cf7d81f4f8c2c35be1e8fad1cb073e42e7a",
+    events: [
+      {
+        eventType: "review.target-result-decided",
+        sha256: "sha256:75faf06f76f3a16ef2f0b3dd0057bb44cb7fd0d5f4248192934af0b4477afa55",
+        resultingStateDigest:
+          "sha256:ef33e97e4242e221a3572217167e715312dc6e2566ab0aeb856cdef7513b3abd",
+      },
+    ],
+    commitSha256: "sha256:f5c98c2082d46d7d0ee554c18ceaaec93a3e8d7f82782d6f7f5d6a9895ef5b9d",
+    stateSha256: "sha256:102b2c650e18379da7ae8cf58105416fc88f3135641750fedd79c3ea4ccc03d3",
+    snapshotSha256: "sha256:483c66bcaf81c1f598aa9f749b2a37b6d5898e58276bb239c394c79b9b954d0d",
+  },
+  "contract-replacement/complete-after-contract-replacement": {
+    commandType: "lifecycle.complete-demand",
+    commandDigest: "sha256:fddd53f123c22e356c7b4e9b02bc4d83f2256b19a910fe88dfef4b6178c89b76",
+    events: [
+      {
+        eventType: "lifecycle.demand-completed",
+        sha256: "sha256:477c38fe783cf8003cb3da973e4230ebf2eadc9c2713f7cfdbf2a1316eafe0c1",
+        resultingStateDigest:
+          "sha256:013cb86686cd6a76ec4dd7b73233ddc86452875308d3b6e838dc3ae06d8468b5",
+      },
+    ],
+    commitSha256: "sha256:963466ac76815995e7351328aebae35fa6db5720fec9469348f8f8dd2025e125",
+    stateSha256: "sha256:eada6738afd5d3d88c700d6341297e890a8033f65455e8e33d6d23675d06727e",
+    snapshotSha256: "sha256:4325da0d57bda020bae1f492caa30980d07eda07a7a52eaafbb10bbaf6997884",
   },
 };
 

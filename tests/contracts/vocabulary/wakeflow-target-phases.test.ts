@@ -5,6 +5,11 @@ import {
   deriveRearmBlockers,
 } from "../../../src/capabilities/delivery/decide.js";
 import {
+  isClosedTestGenerationPhase,
+  TEST_CONTRACT_DECISION_OPTIONS,
+  TEST_CONTRACT_KEEP_OPTION,
+  TEST_CONTRACT_REPLACEMENT_OPTION,
+  WAKEFLOW_CLOSED_TEST_GENERATION_PHASES,
   WAKEFLOW_IMPLEMENTATION_TARGET_PHASE_RULES,
   WAKEFLOW_IMPLEMENTATION_TARGET_PHASES,
   WAKEFLOW_TEST_TARGET_PHASE_RULES,
@@ -133,12 +138,37 @@ test("聚合的 rearm 守卫与 Post-Acceptance 的 stage 也从这张表派生�
   const rearmStage: "test-delivery-rearm-planning" =
     WAKEFLOW_TEST_TARGET_PHASE_RULES["test-host-effect-rejected"].stage;
   equal(rearmStage, "test-delivery-rearm-planning");
-  // 没有未终结 stage 的阶段只有缺陷代际一个。
+  // 没有未终结 stage 的阶段恰是收尾的一代（1.4.11 B4：产品缺陷与合同被换掉），与收尾判定是同一张表。
   deepEqual(
     WAKEFLOW_TEST_TARGET_PHASES.filter(
       (phase) => WAKEFLOW_TEST_TARGET_PHASE_RULES[phase].stage === null,
     ),
-    ["test-product-defect"],
+    [...WAKEFLOW_CLOSED_TEST_GENERATION_PHASES],
+  );
+});
+
+test("收尾的一代与合同替换的两个记号（1.4.11 B4）", () => {
+  deepEqual(
+    [...WAKEFLOW_CLOSED_TEST_GENERATION_PHASES],
+    ["test-product-defect", "test-contract-replaced"],
+  );
+  for (const phase of WAKEFLOW_TEST_TARGET_PHASES) {
+    equal(
+      isClosedTestGenerationPhase(phase),
+      phase === "test-product-defect" || phase === "test-contract-replaced",
+      phase,
+    );
+  }
+  equal(isClosedTestGenerationPhase("superseded"), false);
+  // 步骤写错的升级等回答时与需要决策的升级同一个 stage；照旧之后回到评审。
+  equal(WAKEFLOW_TEST_TARGET_PHASE_RULES["test-harness-defect"].stage, "test-review-escalated");
+  deepEqual(
+    [...TEST_CONTRACT_DECISION_OPTIONS],
+    [TEST_CONTRACT_REPLACEMENT_OPTION, TEST_CONTRACT_KEEP_OPTION],
+  );
+  deepEqual(
+    [TEST_CONTRACT_REPLACEMENT_OPTION, TEST_CONTRACT_KEEP_OPTION],
+    ["replace-test-contract", "keep-test-contract"],
   );
 });
 

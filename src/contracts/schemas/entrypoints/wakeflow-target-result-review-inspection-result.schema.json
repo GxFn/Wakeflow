@@ -2100,6 +2100,25 @@
               "$ref": "#/$defs/sha256Digest"
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "retestsTargetTaskId", "escalationEventId", "decisionEventId"],
+          "properties": {
+            "kind": {
+              "const": "contract-replacement"
+            },
+            "retestsTargetTaskId": {
+              "$ref": "#/$defs/reviewTaskPackageTargetTaskId"
+            },
+            "escalationEventId": {
+              "$ref": "#/$defs/demandEventId"
+            },
+            "decisionEventId": {
+              "$ref": "#/$defs/demandEventId"
+            }
+          }
         }
       ]
     },
@@ -2341,16 +2360,49 @@
       "required": ["classification"],
       "properties": {
         "classification": {
-          "enum": ["product-defect", "needs-decision"]
+          "enum": ["product-defect", "needs-decision", "harness-defect"]
         },
         "remediation": {
           "$ref": "#/$defs/remediation"
         },
         "userDecision": {
           "$ref": "#/$defs/escalation"
+        },
+        "stepIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/stepId"
+          }
         }
       },
       "allOf": [
+        {
+          "if": {
+            "properties": {
+              "classification": {
+                "const": "harness-defect"
+              }
+            },
+            "required": ["classification"]
+          },
+          "then": {
+            "required": ["stepIds"],
+            "properties": {
+              "stepIds": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "stepIds": false
+            }
+          }
+        },
         {
           "if": {
             "properties": {

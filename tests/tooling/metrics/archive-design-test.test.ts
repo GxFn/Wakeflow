@@ -4,7 +4,8 @@
  *
  * 输入是内存里的升级过的事件与一份判断的"需要你看的"清单，不读文件。钉住：一个测试目标第一次尝试失败（一步
  * flaky）、要求再来一次、第二次通过——两次尝试、一次再来、逐步判定的计数、落地到导入与导入到测试评审的时长；
- * 一个产品缺陷之后的重测目标；实现结果的评审时间对报告里的提交数与提交证据观察到的路径数与补丁字节；"提交没有
+ * 一个产品缺陷之后的重测目标；一个使用者选了换合同之后的替换合同与每个 Demand 换过几次合同（1.4.11 B4）；实现结果
+ * 的评审时间对报告里的提交数与提交证据观察到的路径数与补丁字节；"提交没有
  * 观察到"的报告数与观察到的数、超过导入上限的项；按 `ac-N` 开头的检查怎么数；汇总按运行时词汇列出零。
  */
 import { deepEqual, equal } from "node:assert/strict";
@@ -215,6 +216,7 @@ test("a test target that reran counts both attempts, the rerun, the step verdict
     {
       target: 2,
       retest: false,
+      contractReplacement: false,
       steps: 2,
       attempts: [
         {
@@ -234,6 +236,7 @@ test("a test target that reran counts both attempts, the rerun, the step verdict
     {
       target: 3,
       retest: true,
+      contractReplacement: false,
       steps: 1,
       attempts: [
         { attempt: 1, verdict: "fail", failedSteps: { "product-defect": 1 }, decision: null },
@@ -333,4 +336,66 @@ test("the ledger aggregate lists every term of the runtime's vocabulary, buckets
     byCommits: [{ bucket: "2-3 commits", results: 1, medianSeconds: 240 }],
     byFiles: [{ bucket: "1-5 files", results: 1, medianSeconds: 240 }],
   });
+});
+
+test("a replacement contract counts as a contract replaced in its Demand (1.4.11 B4)", () => {
+  const replaced = designTestOf(
+    walkStream(
+      timeline([
+        ["09:00:00", "publication.demand-published", {}],
+        [
+          "09:01:00",
+          "tasking.target-task-planned",
+          {
+            taskPackage: {
+              targetTaskId: "first",
+              workType: "test",
+              testContract: { steps: [step("ts-1", "ac-1")] },
+              lineage: null,
+            },
+          },
+        ],
+        [
+          "09:05:00",
+          "tasking.target-task-planned",
+          {
+            taskPackage: {
+              targetTaskId: "replacement",
+              workType: "test",
+              testContract: { steps: [step("ts-1", "ac-1")] },
+              lineage: { kind: "contract-replacement" },
+            },
+          },
+        ],
+      ]),
+    ),
+    JUDGMENT,
+  );
+  deepEqual(
+    replaced.testTargets.map((target) => [
+      target.target,
+      target.retest,
+      target.contractReplacement,
+    ]),
+    [
+      [1, false, false],
+      [2, false, true],
+    ],
+  );
+  const aggregate = designTestAggregateOf(
+    [
+      {
+        testing: { mode: "real-environment", criteria: 1, keyedChecks: 1, unreadable: null },
+        designTest: replaced,
+      },
+      {
+        testing: { mode: "real-environment", criteria: 2, keyedChecks: 2, unreadable: null },
+        designTest: designTestOf(walkStream(timeline(EVENTS)), JUDGMENT),
+      },
+    ],
+    VOCABULARY,
+  );
+  // 一个 Demand 换过一次，另一个没有换过；没有测试目标的 Demand 不计。
+  deepEqual(aggregate.tests.contractsReplacedPerDemand, { "0": 1, "1": 1 });
+  equal(aggregate.tests.retests, 1);
 });

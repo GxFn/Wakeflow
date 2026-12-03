@@ -179,6 +179,12 @@ export const SCENARIO_CATALOG: readonly ScenarioDefinition[] = Object.freeze([
       "product-defect 失败步骤只允许 escalate；escalate{product-defect} 同一提交追加修复授权并把实现目标送回返工，修复投递 prompt 带修复依据；接受后复测合同必须带 retest 谱系；复测通过接受，Demand 完成归档",
   },
   {
+    scenarioId: "card-07/test-contract-replacement",
+    card: "07-results-and-review",
+    title:
+      "harness-defect 的步骤按同一份冻结合同再跑仍失败；escalate{harness-defect} 带 Wakeflow 的两个记号把路由交给使用者，记号以外的回答被拒；选了换合同，旧目标收尾、路由进测试规划，替换合同要带谱系、没点名的步骤逐字不动；新一代通过接受，Demand 完成归档",
+  },
+  {
     scenarioId: "card-04/supplement-continuation",
     card: "04-demand-lifecycle",
     title:

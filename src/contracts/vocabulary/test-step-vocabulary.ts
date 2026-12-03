@@ -4,6 +4,8 @@
  * 判定由 Test 窗口逐步给出，整体判定由 Wakeflow 派生；失败分类决定机器路由：
  * product-defect 走授权返工，harness-defect、flaky、missing-evidence 再来一次，
  * environment 进入 blocked，out-of-scope 只记录，needs-decision 升级给用户。
+ * 步骤本身写错、同一步改正后再跑也过不了时（1.4.11 B4），Test 判为 harness-defect 或 needs-decision 的未通过步骤
+ * 可以经 `escalate{harness-defect}` 点名交给使用者，使用者选了换合同才授权一份替换合同。
  */
 
 export const TEST_STEP_VERDICTS = Object.freeze([

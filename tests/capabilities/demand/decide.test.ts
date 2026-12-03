@@ -259,6 +259,22 @@ test("阻塞项派生：完成看路由与门，取消看待评审，continue �
     deriveDecisionBlockers({ rootPresent: true, lifecycle: "active", awaitingDecision: false }),
     ["no-escalation-pending"],
   );
+  // 合同替换的一问（1.4.11 B4）只认两个记号：没选、选了别的都不记，null 不当作照旧；别的升级照旧是自由文本。
+  const answer = (chosenOption: string | null) =>
+    deriveDecisionBlockers({
+      rootPresent: true,
+      lifecycle: "active",
+      awaitingDecision: true,
+      testContractChoice: { chosenOption },
+    });
+  deepEqual(answer(null), ["decision-option-missing"]);
+  deepEqual(answer("换掉合同"), ["decision-option-unknown"]);
+  deepEqual(answer("replace-test-contract"), []);
+  deepEqual(answer("keep-test-contract"), []);
+  deepEqual(
+    deriveDecisionBlockers({ rootPresent: true, lifecycle: "active", awaitingDecision: true }),
+    [],
+  );
   deepEqual(
     deriveCreationBlockers({
       claim: { status: "parked" } as unknown as Parameters<

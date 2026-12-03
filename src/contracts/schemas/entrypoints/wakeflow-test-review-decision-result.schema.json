@@ -83,7 +83,8 @@
             "test-another-attempt-requested",
             "test-review-blocked",
             "test-product-defect",
-            "test-escalated"
+            "test-escalated",
+            "test-harness-defect"
           ]
         },
         "attemptCount": {

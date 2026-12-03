@@ -162,6 +162,7 @@ function testHalfLines(
       )} retests after a product defect); attempts per target ${spread(
         tests.attemptsPerTarget,
       )}; reruns requested ${count(tests.reruns)}`,
+      `test targets: contracts replaced per Demand ${spread(tests.contractsReplacedPerDemand)}`,
       // 运行时词汇的每一项都列出（零也列），词汇之外的跟在后面。
       `test targets: attempts by verdict ${counted(Object.entries(tests.verdicts))}`,
       `test targets: failed steps by classification ${counted(Object.entries(tests.failedSteps))}`,
@@ -293,8 +294,10 @@ const PHASE_ORDER: readonly string[] = [
   "test-result-reported",
   "test-review-blocked",
   "test-escalated",
+  "test-harness-defect",
   "test-another-attempt-requested",
   "test-product-defect",
+  "test-contract-replaced",
   "test-accepted",
 ];
 

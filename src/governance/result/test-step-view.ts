@@ -7,9 +7,10 @@ import type { TestTargetResultStep } from "./test-target-result-report.js";
  * Wakeflow Governance / Result：测试结果的逐步视图与并集判定（D6）。
  *
  * 一步的有效记录是本次尝试里记下的那一条；范围外的步骤沿用 approved 基线——先看同目标更早的尝试（同
- * stepId），再看 retest 链里的前代目标（引用同一需求验收条目的步骤），只有通过的步骤才是基线，最近一次
- * 优先。评审的允许集与 1.4.8 的判断函数读的是同一份视图，所以它在治理层（1.4.8 从结果评审能力切片挪下来，
- * 行为不变）。这里没有 I/O。
+ * stepId），再看 retest 链里的前代目标（引用同一条验收标准的步骤：记录摘要加条目，1.4.11 B4 起不只按条目号——
+ * 并入 supplement 包的 Demand 里两个包各有自己的 ac-1），只有通过的步骤才是基线，最近一次优先。前代只往回看
+ * 一代：前代自己沿用的更早基线不会传到这一代。评审的允许集与 1.4.8 的判断函数读的是同一份视图，所以它在治理层
+ * （1.4.8 从结果评审能力切片挪下来，行为不变）。这里没有 I/O。
  */
 
 /** 逐步记录里的证据引用：路径与摘要，种类由整份报告的定位符表达。 */
@@ -42,8 +43,18 @@ export interface PriorTestResultView {
   readonly targetTaskId: WakeflowDurableId<"target-task">;
   readonly attemptOrdinal: number;
   readonly steps: readonly Readonly<TestTargetResultStep>[];
-  /** 该结果所属合同每一步引用的需求验收条目，按 stepId；retest 链按相同条目匹配（条目号跨代际稳定，措辞不是）。 */
-  readonly itemIdByStepId: ReadonlyMap<string, string>;
+  /**
+   * 该结果所属合同每一步引用的验收标准（`testCriterionKey`：记录摘要加条目），按 stepId；retest 链按相同的验收
+   * 标准匹配（条目跨代际稳定，措辞不是）。
+   */
+  readonly criterionKeyByStepId: ReadonlyMap<string, string>;
+}
+
+/** 一步引用的那一条验收标准：记录摘要加条目号（1.4.11 B4）；两个包各有的 ac-1 是两条。 */
+export function testCriterionKey(
+  requirementRef: Readonly<{ readonly recordDigest: string; readonly itemId: string }>,
+): string {
+  return `${requirementRef.recordDigest}\u0000${requirementRef.itemId}`;
 }
 
 function passedStep(
@@ -66,8 +77,8 @@ function passedStep(
 }
 
 /**
- * approved 基线：先看同目标更早的尝试（同 stepId），再看 retest 链里的前代目标（引用同一
- * 需求验收条目的步骤）；只有通过的步骤才是基线，最近一次优先。
+ * approved 基线：先看同目标更早的尝试（同 stepId），再看 retest 链里的前代目标（引用同一条验收标准——记录摘要
+ * 加条目——的步骤）；只有通过的步骤才是基线，最近一次优先。
  */
 export function deriveStepViews(
   contractSteps: readonly Readonly<TestContractStep>[],
@@ -102,8 +113,9 @@ export function deriveStepViews(
       const baseline =
         passedStep(attempts, () => contractStep.stepId) ??
         passedStep(retested, (result) => {
-          const match = [...result.itemIdByStepId.entries()].find(
-            ([, itemId]) => itemId === contractStep.requirementRef.itemId,
+          const key = testCriterionKey(contractStep.requirementRef);
+          const match = [...result.criterionKeyByStepId.entries()].find(
+            ([, criterion]) => criterion === key,
           );
           return match === undefined ? null : match[0];
         });

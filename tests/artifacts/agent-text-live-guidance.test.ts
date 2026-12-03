@@ -24,6 +24,10 @@ import { WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA } from "../../src
 import { WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-record-evidence-result.generated.js";
 import { WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-test-review-decision-request.generated.js";
 import { resolveRequirementSectionAnchor } from "../../src/contracts/vocabulary/requirement-sections.js";
+import {
+  TEST_CONTRACT_KEEP_OPTION,
+  TEST_CONTRACT_REPLACEMENT_OPTION,
+} from "../../src/contracts/vocabulary/wakeflow-target-phases.js";
 import { computeSha256Digest } from "../../src/foundation/crypto/sha256.js";
 import { parsePortableResourcePath } from "../../src/foundation/filesystem/portable-resource-path.js";
 import { encodeUtf8 } from "../../src/foundation/text/utf8.js";
@@ -1390,6 +1394,70 @@ test("1.4.8：评审参考教一条检查点名它核的条目、写明怎么得
   equal(schemaNode(testCheck, "anchorIds"), undefined);
   // 测试决定顶层的 stepIds 是重跑范围，另一个成员。
   ok(schemaNode(TEST_DECISION_SCHEMA, "properties", "stepIds") !== undefined);
+});
+
+test("1.4.11 B4：写错的测试步骤的出路——两份制品的评审参考点名的分类、成员与两个记号就是代码里的那些，选项留给 Wakeflow 填与判定一致", () => {
+  for (const review of [claude(REVIEW), codex(REVIEW)]) {
+    for (const token of [TEST_CONTRACT_REPLACEMENT_OPTION, TEST_CONTRACT_KEEP_OPTION]) {
+      ok(review.includes(`\`${token}\``), `the review reference names ${token}`);
+    }
+    includesAll(
+      review,
+      [
+        "record `escalate` with classification `harness-defect` and `stepIds` naming the failed steps Test classed `harness-defect` or `needs-decision`",
+        "Leave `userDecision.options` out: Wakeflow writes",
+        "record the answer's `chosenOption` as the exact token",
+        "named steps may change, every other step stays word for word",
+      ],
+      "review reference",
+    );
+  }
+  // 分类与成员真在请求 Schema 里；选项不再必填。
+  deepEqual(
+    schemaNode(
+      TEST_DECISION_SCHEMA,
+      "$defs",
+      "testEscalation",
+      "properties",
+      "classification",
+      "enum",
+    ),
+    ["product-defect", "needs-decision", "harness-defect"],
+  );
+  ok(
+    schemaNode(TEST_DECISION_SCHEMA, "$defs", "testEscalation", "properties", "stepIds") !==
+      undefined,
+  );
+  equal(
+    (
+      schemaNode(TEST_DECISION_SCHEMA, "$defs", "escalation", "required") as readonly string[]
+    ).includes("options"),
+    false,
+  );
+  // "选项留着不写"是判定的规则：带了就被拒。
+  const view = {
+    outcome: "completed" as const,
+    targetCompletion: { status: "pending" as const },
+    steps: [],
+    attemptCount: 1,
+    maxAttempts: 2,
+    previouslyFlakyStepIds: [],
+    resumed: false,
+  };
+  deepEqual(
+    deriveTestDecisionBlockers(
+      {
+        decision: "escalate",
+        escalation: {
+          classification: "harness-defect",
+          stepIds: [],
+          userDecision: { options: [] },
+        },
+      },
+      view,
+    ),
+    ["escalation-options-fixed", "harness-steps-missing"],
+  );
 });
 
 test("1.4.8：依交出去的一项做的决定把条目写进 delegatedItems；三条不认识的标识的拒绝写在一处，码就是判定给出的那三个；旧工具定义的会话去掉被拒的成员再记", () => {

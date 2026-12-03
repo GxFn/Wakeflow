@@ -2000,7 +2000,8 @@
             "test-another-attempt-requested",
             "test-product-defect",
             "test-review-blocked",
-            "test-escalated"
+            "test-escalated",
+            "test-harness-defect"
           ]
         }
       }

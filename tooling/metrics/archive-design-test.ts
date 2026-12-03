@@ -19,7 +19,8 @@ import {
  * Wakeflow Tooling / Metrics：`wf metrics demands` 的 Test 半边，与 Design/Test 设计（2026-12-02）第 7 节要读的两项。
  *
  * - **Test 半边**：每个测试目标的尝试（每份测试结果一次）与它们的整体判定、失败步骤的分类（运行时自己的词汇，
- *   `TEST_STEP_VERDICTS` 与 `TEST_FAILURE_CLASSIFICATIONS`）、再来一次的决定、合同的步骤数与逐步判定的计数、
+ *   `TEST_STEP_VERDICTS` 与 `TEST_FAILURE_CLASSIFICATIONS`）、再来一次的决定、每个 Demand 换过几次合同（谱系的
+ *   种类，1.4.11 B4）、合同的步骤数与逐步判定的计数、
  *   测试落地到导入与导入到测试评审的第一份决定；每个 Demand 的测试模式，以及需求包的验收条目里有几条在测试决策
  *   一节有一条以它的 `ac-N` 开头的检查（经运行时读账本里的需求包）。
  * - **提交没有观察到**：判断"需要你看的"第五种（`commits-unobserved`），每一项是报告里的提交数与其中有带观察的
@@ -48,6 +49,8 @@ export interface TestTargetMeasures {
   readonly target: number | null;
   /** 产品缺陷修复之后的重测（`lineage.kind = retest`）。 */
   readonly retest: boolean;
+  /** 使用者选了换合同之后的替换合同（`lineage.kind = contract-replacement`，1.4.11 B4）。 */
+  readonly contractReplacement: boolean;
   readonly steps: number;
   readonly attempts: readonly TestAttempt[];
   /** 这个目标上 `request-another-attempt` 的决定数。 */
@@ -129,6 +132,7 @@ function testTargetOf(walk: StreamWalk, targetTaskId: string, ordinal: number): 
   return {
     target: ordinal,
     retest: testPackage?.retest ?? false,
+    contractReplacement: testPackage?.contractReplacement ?? false,
     steps: testPackage?.steps.length ?? 0,
     attempts: results.map(([id, result], index) => attemptOf(walk, id, result, index + 1)),
     reruns: walk.decisions.filter(
@@ -284,6 +288,8 @@ export interface DesignTestAggregate {
     demands: number;
     targets: number;
     retests: number;
+    /** 有测试目标的 Demand 各换过几次合同（替换合同的个数），按次数计 Demand（1.4.11 B4）。 */
+    contractsReplacedPerDemand: Readonly<Record<string, number>>;
     attempts: number;
     attemptsPerTarget: Readonly<Record<string, number>>;
     verdicts: Readonly<Record<string, number>>;
@@ -397,6 +403,14 @@ function testsAggregateOf(
     demands: demands.filter((demand) => demand.designTest.testTargets.length > 0).length,
     targets: targets.length,
     retests: targets.filter((target) => target.retest).length,
+    contractsReplacedPerDemand: histogram(
+      demands
+        .filter((demand) => demand.designTest.testTargets.length > 0)
+        .map(
+          (demand) =>
+            demand.designTest.testTargets.filter((target) => target.contractReplacement).length,
+        ),
+    ),
     attempts: attempts.length,
     attemptsPerTarget: histogram(targets.map((target) => target.attempts.length)),
     verdicts,

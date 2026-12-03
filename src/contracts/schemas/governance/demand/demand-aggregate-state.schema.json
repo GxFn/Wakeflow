@@ -4,7 +4,7 @@
   "x-wakeflow-runtime-export": "WAKEFLOW_DEMAND_AGGREGATE_STATE_SCHEMA",
   "title": "WakeflowDemandAggregateState",
   "description": "由 Demand domain event reducer 唯一生成的最小业务 Aggregate state。",
-  "$comment": "stream revision、event tail 与 snapshot metadata 不进入本状态；authorityDigest 是 TaskPackage 准入所需的 publication 派生事实。managedEvidence 只在首个Evidence Event后出现，并仅投影ID与双摘要selector；完整Manifest留在Event。当前测试任务包只指向当前测试合同；旧 Test Target 保留其 Card、attempt、Result 与 Decision 历史。pendingTestRetest 只投影已授权但尚未由新 Card 消费的一次复测，不复制完整 Authorization。Pod不以空占位字段提前进入状态模型。",
+  "$comment": "stream revision、event tail 与 snapshot metadata 不进入本状态；authorityDigest 是 TaskPackage 准入所需的 publication 派生事实。managedEvidence 只在首个Evidence Event后出现，并仅投影ID与双摘要selector；完整Manifest留在Event。当前测试任务包只指向当前测试合同；旧 Test Target 保留其 Card、attempt、Result 与 Decision 历史。pendingTestRetest 只投影已授权但尚未由新 Card 消费的一次复测（产品缺陷修复之后的，或使用者选了换合同之后的），不复制完整 Authorization 或回答。Pod不以空占位字段提前进入状态模型。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -188,7 +188,7 @@
                   "then": {
                     "properties": {
                       "phase": {
-                        "enum": ["test-accepted", "test-product-defect"]
+                        "enum": ["test-accepted", "test-product-defect", "test-contract-replaced"]
                       }
                     }
                   },
@@ -317,6 +317,8 @@
             "test-product-defect",
             "test-review-blocked",
             "test-escalated",
+            "test-harness-defect",
+            "test-contract-replaced",
             "delivery-prepared",
             "host-effect-accepted",
             "host-effect-indeterminate",
@@ -505,7 +507,9 @@
                   "test-another-attempt-requested",
                   "test-product-defect",
                   "test-review-blocked",
-                  "test-escalated"
+                  "test-escalated",
+                  "test-harness-defect",
+                  "test-contract-replaced"
                 ]
               }
             },
@@ -1460,55 +1464,100 @@
       }
     },
     "pendingTestRetest": {
+      "$comment": "两种待复测（1.4.11 B4）：产品缺陷修复授权写下的 product-defect-retest，与使用者回答 replace-test-contract 写下的 test-contract-replacement；后者引用那次升级与回答的事件，不复制回答正文。",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "previousTestTarget",
+            "testReviewDecision",
+            "productDefectRemediation"
+          ],
+          "properties": {
+            "kind": {
+              "const": "product-defect-retest"
+            },
+            "testReviewDecision": {
+              "$ref": "#/$defs/pendingTestRetestReviewDecision"
+            },
+            "productDefectRemediation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["productDefectRemediationId", "authorizationDigest"],
+              "properties": {
+                "productDefectRemediationId": {
+                  "type": "string",
+                  "pattern": "^product-defect-remediation_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "authorizationDigest": {
+                  "$ref": "urn:wakeflow:foundation:crypto:sha256-digest:v1"
+                }
+              }
+            },
+            "previousTestTarget": {
+              "$ref": "#/$defs/pendingTestRetestPreviousTarget"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "previousTestTarget", "testReviewDecision", "userDecision"],
+          "properties": {
+            "kind": {
+              "const": "test-contract-replacement"
+            },
+            "testReviewDecision": {
+              "$ref": "#/$defs/pendingTestRetestReviewDecision"
+            },
+            "userDecision": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["escalationEventId", "decisionEventId"],
+              "properties": {
+                "escalationEventId": {
+                  "$ref": "#/$defs/demandEventId"
+                },
+                "decisionEventId": {
+                  "$ref": "#/$defs/demandEventId"
+                }
+              }
+            },
+            "previousTestTarget": {
+              "$ref": "#/$defs/pendingTestRetestPreviousTarget"
+            }
+          }
+        }
+      ]
+    },
+    "pendingTestRetestReviewDecision": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "previousTestTarget", "testReviewDecision", "productDefectRemediation"],
+      "required": ["targetReviewDecisionId", "decisionDigest"],
       "properties": {
-        "kind": {
-          "const": "product-defect-retest"
+        "targetReviewDecisionId": {
+          "$ref": "#/$defs/targetReviewDecisionId"
         },
-        "testReviewDecision": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["targetReviewDecisionId", "decisionDigest"],
-          "properties": {
-            "targetReviewDecisionId": {
-              "$ref": "#/$defs/targetReviewDecisionId"
-            },
-            "decisionDigest": {
-              "$ref": "urn:wakeflow:foundation:crypto:sha256-digest:v1"
-            }
-          }
+        "decisionDigest": {
+          "$ref": "urn:wakeflow:foundation:crypto:sha256-digest:v1"
+        }
+      }
+    },
+    "pendingTestRetestPreviousTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targetTaskId", "taskPackageId", "taskPackageDigest"],
+      "properties": {
+        "targetTaskId": {
+          "$ref": "#/$defs/targetTaskId"
         },
-        "productDefectRemediation": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["productDefectRemediationId", "authorizationDigest"],
-          "properties": {
-            "productDefectRemediationId": {
-              "type": "string",
-              "pattern": "^product-defect-remediation_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-            },
-            "authorizationDigest": {
-              "$ref": "urn:wakeflow:foundation:crypto:sha256-digest:v1"
-            }
-          }
+        "taskPackageId": {
+          "$ref": "#/$defs/taskPackageId"
         },
-        "previousTestTarget": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["targetTaskId", "taskPackageId", "taskPackageDigest"],
-          "properties": {
-            "targetTaskId": {
-              "$ref": "#/$defs/targetTaskId"
-            },
-            "taskPackageId": {
-              "$ref": "#/$defs/taskPackageId"
-            },
-            "taskPackageDigest": {
-              "$ref": "urn:wakeflow:foundation:crypto:sha256-digest:v1"
-            }
-          }
+        "taskPackageDigest": {
+          "$ref": "urn:wakeflow:foundation:crypto:sha256-digest:v1"
         }
       }
     },

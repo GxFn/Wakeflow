@@ -1,5 +1,8 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
-import { WAKEFLOW_TEST_TARGET_PHASE_RULES } from "../../contracts/vocabulary/wakeflow-target-phases.js";
+import {
+  isClosedTestGenerationPhase,
+  WAKEFLOW_TEST_TARGET_PHASE_RULES,
+} from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
@@ -143,7 +146,10 @@ export type DemandPostAcceptanceNextStage =
       readonly testReview: Readonly<DemandPostAcceptanceReviewedTest>;
     }>
   | Readonly<{
-      /** `escalate{needs-decision}` 已升级给用户；回答后由 Controller 带 resumption 再决定。 */
+      /**
+       * `escalate{needs-decision}` 或 `escalate{harness-defect}` 已升级给用户；回答后由 Controller 带 resumption
+       * 再决定（harness-defect 只在使用者选了照旧时回到这里，选了换合同时这一代收尾、路由进入测试规划）。
+       */
       readonly status: "test-review-escalated";
       readonly testReview: Readonly<DemandPostAcceptanceReviewedTest>;
     }>
@@ -181,7 +187,9 @@ type ReviewedTestTargetState = Extract<
       | "test-another-attempt-requested"
       | "test-product-defect"
       | "test-review-blocked"
-      | "test-escalated";
+      | "test-escalated"
+      | "test-harness-defect"
+      | "test-contract-replaced";
   }
 >;
 type DeliveryBearingTestTargetState = Exclude<TestTargetState, { readonly phase: "planned" }>;
@@ -337,8 +345,10 @@ function nextStage(
       testingClosure: Object.freeze({ mode: "controller-only" as const }),
     });
   }
-  // 同一时间只有一个未终结的 test 目标；历史代际只能停在 test-product-defect。
-  const openTestTargets = testTargets.filter((target) => target.phase !== "test-product-defect");
+  // 同一时间只有一个未终结的 test 目标；历史代际只能停在收尾的阶段（产品缺陷或合同被换掉）。
+  const openTestTargets = testTargets.filter(
+    (target) => !isClosedTestGenerationPhase(target.phase),
+  );
   if (openTestTargets.length > 1) fail("relation", "$state/targetTasks");
   const testTarget = openTestTargets[0];
   if (testTarget === undefined) {
@@ -380,8 +390,8 @@ function researchStage(
 
 /**
  * 没有未终结 test 目标：待消费复测或首个合同交给 test 任务规划。缺陷修复授权与
- * `escalate{product-defect}` 同一提交落地（§13.87 D5），因此历史缺陷代际之后要么有待消费
- * 的复测，要么已被 retest 谱系消费；其他组合是不一致的事件流。
+ * `escalate{product-defect}` 同一提交落地（§13.87 D5），合同替换的授权与使用者的回答同一提交落地（1.4.11 B4），
+ * 因此收尾的一代之后要么有待消费的复测，要么已被 retest 谱系消费；其他组合是不一致的事件流。
  */
 function closedTestStage(
   loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
@@ -513,12 +523,14 @@ function openTestStage(
         testReview: reviewedTest(testTarget),
       });
     case "test-escalated":
+    case "test-harness-defect":
       return Object.freeze({
         status: WAKEFLOW_TEST_TARGET_PHASE_RULES[testTarget.phase].stage,
         testReview: reviewedTest(testTarget),
       });
     case "test-product-defect":
-      // 缺陷代际不是未终结目标；调用方已按 phase 过滤。
+    case "test-contract-replaced":
+      // 收尾的一代不是未终结目标；调用方已按 phase 过滤。
       fail("relation", "$state/targetTasks");
   }
 }

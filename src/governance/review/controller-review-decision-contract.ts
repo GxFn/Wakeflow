@@ -1,5 +1,9 @@
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { TestFailureClassification } from "../../contracts/vocabulary/test-step-vocabulary.js";
+import {
+  TEST_CONTRACT_KEEP_OPTION,
+  TEST_CONTRACT_REPLACEMENT_OPTION,
+} from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import type { Fail } from "../../foundation/error/module-error.js";
 import { isCanonicalHumanText } from "../../foundation/text/canonical-text.js";
@@ -147,7 +151,10 @@ export interface ControllerTestReviewRemediation {
   readonly authorizationRationale: string;
 }
 
-/** 测试 escalate 的两条路：产品缺陷走授权返工，需要决策的走用户。 */
+/**
+ * 测试 escalate 的三条路：产品缺陷走授权返工，需要决策的走用户；合同里点名的步骤本身错了（1.4.11 B4）也走用户，
+ * 选项是 Wakeflow 填的两个记号（换合同、照旧），`stepIds` 是点名的步骤。
+ */
 export type ControllerTestReviewEscalation =
   | Readonly<{
       readonly classification: Extract<TestFailureClassification, "product-defect">;
@@ -155,6 +162,11 @@ export type ControllerTestReviewEscalation =
     }>
   | Readonly<{
       readonly classification: Extract<TestFailureClassification, "needs-decision">;
+      readonly userDecision: Readonly<ControllerReviewEscalation>;
+    }>
+  | Readonly<{
+      readonly classification: Extract<TestFailureClassification, "harness-defect">;
+      readonly stepIds: readonly [string, ...string[]];
       readonly userDecision: Readonly<ControllerReviewEscalation>;
     }>;
 
@@ -179,7 +191,11 @@ export interface ControllerReviewEscalationWire {
     readonly id: string;
     readonly digest: Sha256Digest;
   }[];
-  readonly options: readonly { readonly option: string; readonly impact: string }[];
+  /**
+   * 测试决定请求里可以不带（1.4.11 B4：`harness-defect` 的两个选项由 Wakeflow 填）；记录与实现决定请求里
+   * 必带，缺了由归一拒绝。
+   */
+  readonly options?: readonly { readonly option: string; readonly impact: string }[];
   readonly recommendation: string;
 }
 
@@ -212,11 +228,12 @@ export interface ControllerTestReviewRemediationWire {
   readonly authorizationRationale: string;
 }
 
-/** 生成类型不是判别联合：分类之外的两段都可选，由本模块按分类要求其一。 */
+/** 生成类型不是判别联合：分类之外的三段都可选，由本模块按分类要求其中该有的。 */
 export interface ControllerTestReviewEscalationWire {
-  readonly classification: "product-defect" | "needs-decision";
+  readonly classification: "product-defect" | "needs-decision" | "harness-defect";
   readonly remediation?: ControllerTestReviewRemediationWire;
   readonly userDecision?: ControllerReviewEscalationWire;
+  readonly stepIds?: readonly string[];
 }
 
 /** 使用者回答的上限：与升级备选、`chosenOption` 同一个数；整段贴进来的消息放不下。 */
@@ -234,6 +251,7 @@ export function normalizeControllerReviewEscalation(
   path: string,
   fail: ReviewTextFail,
 ): Readonly<ControllerReviewEscalation> {
+  if (wire.options === undefined) fail("text", `${path}/options`);
   const options = wire.options.map((option, index) =>
     Object.freeze({
       option: reviewText(option.option, `${path}/options/${index}/option`, fail, 1024),
@@ -344,26 +362,59 @@ export function normalizeControllerReviewTargetCompletion(
   });
 }
 
+/** 合同替换的两个选项必须恰是 Wakeflow 的两个记号，按"换、照旧"的次序；影响说明是自由文本。 */
+function assertTestContractOptions(
+  userDecision: Readonly<ControllerReviewEscalation>,
+  path: string,
+  fail: ReviewTextFail,
+): void {
+  const [replace, keep, ...rest] = userDecision.options;
+  if (
+    replace?.option !== TEST_CONTRACT_REPLACEMENT_OPTION ||
+    keep?.option !== TEST_CONTRACT_KEEP_OPTION ||
+    rest.length !== 0
+  ) {
+    fail("text", `${path}/userDecision/options`);
+  }
+}
+
+/** `harness-defect` 点名的步骤：非空、不重复（是不是这份结果里能点名的步骤由切片核对）。 */
+function namedStepIds(
+  values: readonly string[] | undefined,
+  path: string,
+  fail: ReviewTextFail,
+): readonly [string, ...string[]] {
+  const [first, ...rest] = values ?? [];
+  if (first === undefined || new Set(values).size !== rest.length + 1) {
+    fail("text", `${path}/stepIds`);
+  }
+  return Object.freeze([first, ...rest]);
+}
+
 export function normalizeControllerTestReviewEscalation(
   wire: Readonly<ControllerTestReviewEscalationWire>,
   path: string,
   fail: ReviewTextFail,
 ): Readonly<ControllerTestReviewEscalation> {
-  if (wire.classification === "needs-decision") {
+  if (wire.classification === "needs-decision" || wire.classification === "harness-defect") {
     if (wire.userDecision === undefined || wire.remediation !== undefined) {
       fail("text", `${path}/userDecision`);
     }
-    return Object.freeze({
-      classification: "needs-decision" as const,
-      userDecision: normalizeControllerReviewEscalation(
-        wire.userDecision,
-        `${path}/userDecision`,
-        fail,
-      ),
-    });
+    const userDecision = normalizeControllerReviewEscalation(
+      wire.userDecision,
+      `${path}/userDecision`,
+      fail,
+    );
+    if (wire.classification === "needs-decision") {
+      if (wire.stepIds !== undefined) fail("text", `${path}/stepIds`);
+      return Object.freeze({ classification: "needs-decision" as const, userDecision });
+    }
+    const stepIds = namedStepIds(wire.stepIds, path, fail);
+    assertTestContractOptions(userDecision, path, fail);
+    return Object.freeze({ classification: "harness-defect" as const, stepIds, userDecision });
   }
   const remediation = wire.remediation;
-  if (remediation === undefined || wire.userDecision !== undefined) {
+  if (remediation === undefined || wire.userDecision !== undefined || wire.stepIds !== undefined) {
     fail("text", `${path}/remediation`);
   }
   const targets = remediation.affectedTargets.map((target, index) => {

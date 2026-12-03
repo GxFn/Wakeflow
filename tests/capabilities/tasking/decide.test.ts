@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   deriveAnchorReferenceBlockers,
+  deriveContractReplacementStepBlockers,
   deriveDependencyBlockers,
   deriveImplementationBaselines,
   deriveImplementationPlanningBlockers,
@@ -397,6 +398,55 @@ test("测试规划准入：真实环境、全部实现已接受、单一未终�
     }),
     [],
   );
+  // 合同被换掉的那一代（1.4.11 B4）同样收尾：没有授权时不能开新合同，有合同替换的待复测时要带谱系。
+  const replaced = {
+    workType: "test",
+    windowId: "w",
+    phase: "test-contract-replaced",
+    targetTaskId: "t-old",
+  };
+  deepEqual(
+    deriveTestPlanningBlockers({
+      testingMode: "real-environment",
+      state: active([accepted("t-1"), replaced]),
+      lineage: null,
+    }),
+    ["test-retest-not-authorized"],
+  );
+  const replacement = active([accepted("t-1"), replaced], {
+    pendingTestRetest: {
+      kind: "test-contract-replacement",
+      previousTestTarget: { targetTaskId: "t-old" },
+    },
+  });
+  deepEqual(
+    deriveTestPlanningBlockers({
+      testingMode: "real-environment",
+      state: replacement,
+      lineage: null,
+    }),
+    ["lineage-retest-required:t-old"],
+  );
+  deepEqual(
+    deriveTestPlanningBlockers({
+      testingMode: "real-environment",
+      state: replacement,
+      lineage: { kind: "retest", retestsTargetTaskId: "t-old" },
+    }),
+    [],
+  );
+  // 步骤写错、照旧之后的那一代仍是未终结的测试目标。
+  deepEqual(
+    deriveTestPlanningBlockers({
+      testingMode: "real-environment",
+      state: active([
+        accepted("t-1"),
+        { workType: "test", windowId: "w", phase: "test-harness-defect", targetTaskId: "t-open" },
+      ]),
+      lineage: null,
+    }),
+    ["test-target-open:t-open"],
+  );
   deepEqual(
     deriveImplementationBaselines(
       active([
@@ -480,4 +530,57 @@ test("R4（§13.210）：dependsOn 只能指向本 Demand 已规划的实现目�
     `dependency-unknown:${testTarget}`,
     `dependency-unknown:${unknown}`,
   ]);
+});
+
+test("替换合同（1.4.11 B4）：没点名的步骤按记录摘要加条目逐字不动，点名的可以改，换了次序也对得上", () => {
+  const step = (stepId: string, itemId: string, then: string, recordDigest: string = RECORD) => ({
+    stepId,
+    given: "given",
+    when: "when",
+    then,
+    requirementRef: { recordDigest, itemId },
+  });
+  const previous = [
+    step("ts-1", "ac-1", "A"),
+    step("ts-2", "ac-2", "B"),
+    step("ts-3", "ac-3", "C"),
+  ];
+  // 点名的 ts-2 改了，其余逐字：通过；次序换了也按条目对上。
+  deepEqual(
+    deriveContractReplacementStepBlockers(
+      previous,
+      [step("ts-1", "ac-3", "C"), step("ts-2", "ac-1", "A"), step("ts-3", "ac-2", "B'")],
+      ["ts-2"],
+    ),
+    [],
+  );
+  // 点名的步骤不必改：问题也可能在合同的别的成员里。
+  deepEqual(deriveContractReplacementStepBlockers(previous, previous, ["ts-2"]), []);
+  // 没点名的 ts-1 改了措辞、ts-3 没了：各报一条，点的是旧合同里的步骤标识。
+  deepEqual(
+    deriveContractReplacementStepBlockers(
+      previous,
+      [step("ts-1", "ac-1", "A'"), step("ts-2", "ac-2", "B")],
+      ["ts-2"],
+    ),
+    ["contract-step-changed:ts-1", "contract-step-changed:ts-3"],
+  );
+  // 并入 supplement 包的 Demand 里两个包各有 ac-1：按记录摘要分开，换了包的那一步不算同一步。
+  const withSupplement = [step("ts-1", "ac-1", "A"), step("ts-2", "ac-1", "S", OTHER)];
+  deepEqual(
+    deriveContractReplacementStepBlockers(
+      withSupplement,
+      [step("ts-1", "ac-1", "S", OTHER), step("ts-2", "ac-1", "A")],
+      [],
+    ),
+    [],
+  );
+  deepEqual(
+    deriveContractReplacementStepBlockers(
+      withSupplement,
+      [step("ts-1", "ac-1", "A"), step("ts-2", "ac-1", "A", OTHER)],
+      ["ts-1"],
+    ),
+    ["contract-step-changed:ts-2"],
+  );
 });

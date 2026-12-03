@@ -435,3 +435,96 @@ test("1.4.8 的可选成员的拒绝：重复的步骤、测试检查没有 repo
     );
   }
 });
+
+test("1.4.11 B4：escalate{harness-defect} 带点名的步骤与 Wakeflow 的两个选项；缺步骤、选项不是那两个记号、别的分类点名步骤、结论 satisfied 各被拒", () => {
+  const base = testReviewDecisionBaseInput();
+  const userDecision = {
+    issue: "ts-2 的期望值与验收标准矛盾，改正后再跑同一步也过不了。",
+    requirementRefs: [],
+    evidence: [],
+    options: [
+      { option: "replace-test-contract", impact: "这一代收尾，授权一份替换合同。" },
+      { option: "keep-test-contract", impact: "冻结合同不变。" },
+    ],
+    recommendation: "换合同。",
+  };
+  const harness: CreateControllerTestReviewDecisionInput = {
+    ...base,
+    reviewed: { ...base.reviewed, targetResultOutcome: "needs-review" },
+    decision: "escalate",
+    assessment: { conclusion: "inconclusive", evidenceSufficiency: "sufficient" },
+    independentChecks: [
+      {
+        checkId: "controller-harness-defect",
+        method: "对照验收标准读 ts-2 的期望值。",
+        outcome: "failed",
+        observation: "期望值写错了，产品行为符合标准。",
+      },
+    ],
+    rationale: "步骤本身错了，交给使用者在换合同与照旧之间选。",
+    escalation: { classification: "harness-defect", stepIds: ["ts-2"], userDecision },
+    targetCompletion: null,
+  };
+  const decision = createDecision(harness);
+  const escalation = decision.escalation;
+  if (escalation?.classification !== "harness-defect") throw new Error("Expected harness-defect.");
+  deepEqual(escalation.stepIds, ["ts-2"]);
+  deepEqual(
+    escalation.userDecision.options.map((option) => option.option),
+    ["replace-test-contract", "keep-test-contract"],
+  );
+  equal(parseControllerTestReviewDecision(decision).decisionDigest, decision.decisionDigest);
+  const refused = (input: CreateControllerTestReviewDecisionInput, path: string) =>
+    throws(
+      () => createDecision(input),
+      (error: unknown) => isDecisionError(error) && error.path.startsWith(path),
+    );
+  refused(
+    { ...harness, escalation: { classification: "harness-defect", userDecision } },
+    "$/escalation/stepIds",
+  );
+  refused(
+    {
+      ...harness,
+      escalation: {
+        classification: "harness-defect",
+        stepIds: ["ts-2"],
+        userDecision: { ...userDecision, options: [...userDecision.options].reverse() },
+      },
+    },
+    "$/escalation/userDecision/options",
+  );
+  const { options: _options, ...withoutOptions } = userDecision;
+  refused(
+    {
+      ...harness,
+      escalation: {
+        classification: "harness-defect",
+        stepIds: ["ts-2"],
+        userDecision: withoutOptions,
+      },
+    },
+    "$/escalation/userDecision/options",
+  );
+  refused(
+    {
+      ...harness,
+      escalation: { classification: "needs-decision", stepIds: ["ts-2"], userDecision },
+    },
+    "$/escalation/stepIds",
+  );
+  refused(
+    { ...harness, assessment: { conclusion: "satisfied", evidenceSufficiency: "sufficient" } },
+    "$/decision",
+  );
+  // 记录 Schema 同样把关：点名的步骤只与 harness-defect 同在。
+  const stored = JSON.parse(JSON.stringify(decision));
+  throws(
+    () =>
+      parseControllerTestReviewDecision({
+        ...stored,
+        escalation: { ...stored.escalation, classification: "needs-decision" },
+      }),
+    (error: unknown) => isDecisionError(error) && error.reason === "schema",
+  );
+});

@@ -5,10 +5,10 @@ import { parseJsonValue, } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { observeRealPathOrNull } from "../../foundation/filesystem/absolute-node-observation.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
-import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { DurableDirectoryMaterializationError, materializeDirectoryPath, } from "../../foundation/filesystem/durable-directory-materialization.js";
-import { ExactRegularFileUnlinkError, unlinkRegularFileExactly, } from "../../foundation/filesystem/exact-regular-file-unlink.js";
+import { ExactRegularFileUnlinkError } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
 import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
@@ -31,9 +31,9 @@ import { admitPodWorktreeObservation, candidateWorktreePaths, createPodWorktreeR
 import { inspectWorkClaim, isReleasableOrphanWorkClaim, releaseWorkClaim, WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS, } from "../../governance/delivery/work-claims.js";
 import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
 import { createWindowLocatorRecord, readWindowLocator, retireWindowLocator, writeWindowLocator, } from "../../workspace/host-runtime/wakeflow-window-locator-store.js";
-import { createWakeflowWindowHostBinding, renderWakeflowWindowHostBinding, } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
+import { createWakeflowWindowHostBinding, } from "../../workspace/window-runtime/wakeflow-window-host-binding.js";
 import { createWakeflowWindowHostBindingId } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
-import { createWakeflowWindowHostBindingInStore, inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
+import { createWakeflowWindowHostBindingInStore, inspectWakeflowWindowHostBindingInventory, replaceWakeflowWindowHostBindingInStore, retireWakeflowWindowHostBindingInStore, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { parseWakeflowWindowHostHandle, } from "../../workspace/window-runtime/wakeflow-window-host-identity-profile.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { compileWakeflowWindowRuntimeDesiredTopology, } from "../../workspace/window-runtime/wakeflow-window-runtime-desired-topology.js";
@@ -853,16 +853,8 @@ async function applyReplace(context, store, window, current, request, loaded) {
         ...launchFactsFor(context, observation),
     }, context.host.identityProfile);
     try {
-        await replaceFileAtomically(context.root, bindingRef, encodeUtf8(renderWakeflowWindowHostBinding(replacement), "$binding"), {
-            mode: BINDING_FILE_MODE,
-            expected: {
-                resourcePath: source.resourcePath,
-                node: source.node,
-                byteCount: source.byteCount,
-                digest: source.digest,
-            },
-            ...signalOptions(context.signal),
-        });
+        // 写入经绑定存储（L31）：它在这把锁里按刚读到的源替换，写原语的失败原样交回这里命名。
+        await replaceWakeflowWindowHostBindingInStore(context.root, { ...context.authority, source, binding: replacement }, store);
     }
     catch (error) {
         if (error instanceof DurableAtomicFileWriteError)
@@ -876,16 +868,13 @@ async function applyReplace(context, store, window, current, request, loaded) {
         worktree: summary,
     });
 }
-async function applyDecommission(context, window, current) {
+async function applyDecommission(context, store, window, current) {
     if (current === null)
         fail("not-found", "binding-absent", "$request.windowId");
     const bindingRef = wakeflowWindowHostBindingRef(context.host.resourceProfile, window.windowId);
     const source = await readBindingSource(context, bindingRef);
     try {
-        await unlinkRegularFileExactly(context.root, bindingRef, {
-            expectedNode: source.node,
-            ...signalOptions(context.signal),
-        });
+        await retireWakeflowWindowHostBindingInStore(context.root, { ...context.authority, windowId: window.windowId, node: source.node }, store);
     }
     catch (error) {
         if (error instanceof ExactRegularFileUnlinkError)
@@ -906,7 +895,7 @@ async function applyMutation(context, store, window, current, request, decision,
                 fail("not-found", "binding-absent", "$request.windowId");
             return Object.freeze({ disposition: "relocated", binding: current, worktree: null });
         case "decommission":
-            return applyDecommission(context, window, current);
+            return applyDecommission(context, store, window, current);
     }
 }
 /** 锁内复核：绑定摘要与（replace / decommission 时）work claim 都必须与加载快照一致。 */

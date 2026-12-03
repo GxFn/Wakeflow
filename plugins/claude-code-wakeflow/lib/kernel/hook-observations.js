@@ -114,13 +114,15 @@ const RECORD_KEYS = Object.freeze([
     "lastAssistantMessageDigest",
     "transcriptRef",
 ]);
-/** 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8、Y22）。 */
+/**
+ * 后加的可选键：旧记录没有它也合法（§13.127、§13.167、§3.6 C6、open-items X8、Y22）。`sessionTitle` 1.4.11 起
+ * 不再写，也不在这里：旧记录里的它与别的认不得的键一样被略过（L35）。
+ */
 const OPTIONAL_RECORD_KEYS = Object.freeze([
     "artifactManifestDigest",
     "artifactVersion",
     "notificationType",
     "permissionMode",
-    "sessionTitle",
     "model",
     "startSource",
     "promptPermitIds",
@@ -318,7 +320,6 @@ export function createHostHookObservation(input) {
         artifactVersion: optionalArtifactVersion(input.artifactVersion, "$observation.artifactVersion"),
         notificationType: optionalNotificationType(input.notificationType, "$observation.notificationType"),
         permissionMode: optionalPermissionMode(input.permissionMode, "$observation.permissionMode"),
-        sessionTitle: optionalText(input.sessionTitle, "$observation.sessionTitle"),
         model: optionalModel(input.model, "$observation.model"),
         startSource: optionalStartSource(input.startSource, "$observation.startSource"),
         promptPermitIds: optionalPromptPermitIds(input.promptPermitIds, "$observation.promptPermitIds"),
@@ -369,7 +370,6 @@ function parseHostHookObservation(value) {
         artifactVersion: optionalKey(object, "artifactVersion"),
         notificationType: optionalKey(object, "notificationType"),
         permissionMode: optionalKey(object, "permissionMode"),
-        sessionTitle: optionalKey(object, "sessionTitle"),
         model: optionalKey(object, "model"),
         startSource: optionalKey(object, "startSource"),
         promptPermitIds: optionalKey(object, "promptPermitIds"),

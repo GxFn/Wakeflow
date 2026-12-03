@@ -9,6 +9,7 @@ import { ManagedEvidenceCapturePlanningService, ManagedEvidenceCapturePlanningSe
 import { ManagedEvidencePublicationApplicationService, ManagedEvidencePublicationApplicationServiceError, } from "../../governance/evidence-publication/managed-evidence-publication-application-service.js";
 import { computeManagedEvidencePublicationTransactionDigest, createManagedEvidencePublicationTransaction, } from "../../governance/demand/managed-evidence/managed-evidence-publication-transaction.js";
 import { planManagedEvidenceRecordTree } from "../../governance/evidence/managed-evidence-record-tree-plan.js";
+import { managedEvidenceRecordAddress } from "../../governance/evidence/managed-evidence-resource-paths.js";
 import { fail, failIo, failLockUnavailable } from "../../kernel/error.js";
 import { withWorkspaceLockOrRefuse } from "../../kernel/workspace-locks.js";
 import { WAKEFLOW_DEMAND_TREE_CAPACITY } from "../../kernel/limits.js";
@@ -276,6 +277,24 @@ function eventReceipt(commit, eventId) {
         commitId: commit.commitId,
     });
 }
+/** 结果里列出的引用对至多这么多（结果 Schema 的 `maxItems` 同数）；目录来源超出时截断并写明。 */
+const EVIDENCE_REFS_MAXIMUM = 32;
+/**
+ * 报告引用这份记录时写的那几对（open-items I23 ②）：每个存下的文件一对，按 payload 次序——路径相对 Demand 根
+ * （`artifacts/managed-evidence/<evidenceId>/payload/<文件>`），摘要是清单逐文件记下的那个文件字节的 SHA-256，
+ * 也就是导入核对引用时比的值。记录级的两个摘要标识记录本身，不是引用。
+ */
+function evidenceCitation(manifest) {
+    const payloadRoot = managedEvidenceRecordAddress(manifest.evidenceId).payloadRootRef;
+    const files = manifest.payload.treeManifest.files;
+    return Object.freeze({
+        evidenceRefCount: files.length,
+        evidenceRefsTruncated: files.length > EVIDENCE_REFS_MAXIMUM,
+        evidenceRefs: Object.freeze(files
+            .slice(0, EVIDENCE_REFS_MAXIMUM)
+            .map((file) => Object.freeze({ ref: `${payloadRoot}/${file.ref}`, digest: file.digest }))),
+    });
+}
 function completionPublication(completion) {
     const manifest = completion.transaction.manifest;
     return Object.freeze({
@@ -283,12 +302,17 @@ function completionPublication(completion) {
         kind: manifest.kind,
         manifestDigest: manifest.manifestDigest,
         payloadArtifactDigest: manifest.payload.artifactDigest,
+        ...evidenceCitation(manifest),
         event: eventReceipt(completion.commit, completion.transaction.demandEventSourcingAppend.eventId),
         stateDigest: completion.loaded.aggregate.stateDigest,
     });
 }
-/** 同内容已记录：从聚合摘要与派生的 Commit 身份回放收据，不再读来源也不写任何东西。 */
-async function replayRecorded(context, demandId, recorded) {
+/**
+ * 同内容已记录：从聚合摘要与派生的 Commit 身份回放收据，不再读来源也不写任何东西。引用对取自 apply 刚重算的
+ * 计划清单，不另读存下的清单：记录标识由 payload 的制品摘要派生，而那个摘要是整份树清单的规范摘要，标识相同
+ * 即逐文件的路径与摘要相同，回放给出的就是记下时给出的那几对。
+ */
+async function replayRecorded(context, demandId, recorded, manifest) {
     const identity = deriveManagedEvidenceEventIdentity(recorded.evidenceId);
     return withDemandContext(context, demandId, async (demand) => {
         let commit;
@@ -308,6 +332,7 @@ async function replayRecorded(context, demandId, recorded) {
                 kind: recorded.kind,
                 manifestDigest: recorded.manifestDigest,
                 payloadArtifactDigest: recorded.payloadArtifactDigest,
+                ...evidenceCitation(manifest),
                 event: eventReceipt(commit, identity.eventId),
                 stateDigest: demand.loaded.aggregate.stateDigest,
             }),
@@ -315,8 +340,9 @@ async function replayRecorded(context, demandId, recorded) {
     });
 }
 async function applyEvidence(context, demandId, plan) {
-    if (plan.recorded !== null)
-        return replayRecorded(context, demandId, plan.recorded);
+    if (plan.recorded !== null) {
+        return replayRecorded(context, demandId, plan.recorded, plan.capturePlan.manifest);
+    }
     const identity = deriveManagedEvidenceEventIdentity(plan.capturePlan.manifest.evidenceId);
     let transaction;
     try {

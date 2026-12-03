@@ -57,6 +57,7 @@ function parsePayload(stdin) {
         typeof eventName !== "string") {
         return failure("stdin-invalid");
     }
+    // 宿主带的 `session_title` 不读（1.4.11，open-items L35）：标题是使用者的选择，记下它没有读者。
     return success(Object.freeze({
         sessionId,
         cwd,
@@ -67,7 +68,6 @@ function parsePayload(stdin) {
         turnId: optionalString(object.turn_id) ?? optionalString(object.prompt_id),
         notificationType: optionalString(object.notification_type),
         permissionMode: optionalString(object.permission_mode),
-        sessionTitle: optionalString(object.session_title),
         model: optionalString(object.model),
         startSource: optionalString(object.source),
         endReason: optionalString(object.reason),
@@ -161,8 +161,6 @@ function withOptionalField(required, field, value) {
             return { ...required, transcriptRef: value };
         case "permissionMode":
             return { ...required, permissionMode: value };
-        case "sessionTitle":
-            return { ...required, sessionTitle: value };
         case "model":
             return { ...required, model: value };
         case "startSource":
@@ -190,9 +188,8 @@ function recordInput(profile, payload, event, clock, artifactManifestDigest, art
         notificationType: event === "notification"
             ? degradeToKernel(required, "notificationType", payload.notificationType)
             : null,
-        // 模式与标题是会话事实，按宿主交回的原样逐字段降级；不带它们的宿主（Codex）与事件自然是 null。
+        // 模式是会话事实，按宿主交回的原样降级；不带它的宿主（Codex）与事件自然是 null。
         permissionMode: degradeToKernel(required, "permissionMode", payload.permissionMode),
-        sessionTitle: degradeToKernel(required, "sessionTitle", payload.sessionTitle),
         // 模型只在会话启动时有意义：别的事件即使带了同名字段也不记（X28）。
         model: event === "session-start" ? degradeToKernel(required, "model", payload.model) : null,
         // 启动来源只属于 SessionStart：它决定这条记录算不算一次运行时的重新装载（B14）。

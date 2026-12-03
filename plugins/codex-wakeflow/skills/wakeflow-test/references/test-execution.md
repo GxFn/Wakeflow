@@ -119,10 +119,11 @@ write the step's exact output to a file under the Test surface (for example
 `fixtures/<demandId>/<stepId>.txt`), then call `wakeflow_record_evidence` for
 this Demand with kind `test-output` and a managed-path source naming that
 surface and file. A single apply call, with no plan digest, records it and
-returns the record's `evidenceId`; if the privacy scan finds something,
-nothing is written and the preview comes back with the blockers. Cite it as `artifacts/managed-evidence/<evidenceId>/payload/content`
-with the `sha256:` digest of the file you saved (step 3 of the skill shows the
-exact pair). One record per step keeps the citation exact.
+returns the pair to cite in `publication.evidenceRefs`; if the privacy scan
+finds something, nothing is written and the preview comes back with the
+blockers. The pair is `artifacts/managed-evidence/<evidenceId>/payload/content`
+with the `sha256:` digest of the file you saved (step 3 of the skill shows
+it). One record per step keeps the citation exact.
 
 Keep the exact output rather than a summary, and keep it per step rather than
 one blob for the whole run - a reviewer comparing one step against its

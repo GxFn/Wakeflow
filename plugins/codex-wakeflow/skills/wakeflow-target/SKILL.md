@@ -79,18 +79,18 @@ report, return the callback. You own no other step and no Controller authority.
   does not list a member this skill names, follow the skill - the server
   checks the current contract. Do not read plugin files for it.
 - Evidence you cite must already be a managed evidence record of this Demand.
-  Cite a recorded file as `ref`
-  `artifacts/managed-evidence/<evidenceId>/payload/content` (a recorded
-  directory: `payload/<path inside it>`) with `digest` `sha256:` plus the
-  lowercase hex SHA-256 of that file's exact bytes - not the record's
-  `payloadArtifactDigest` or `manifestDigest`. List each pair once in
-  `evidenceLocators` with the record's kind; an anchor or a step cites the
-  same pair without the kind. Do not paste tokens or credentials into the
-  report; the import scan refuses them, and a request that carries this
-  machine's home or workspace path is refused whole. Keep session ids and
-  other private handles out of it too - nothing checks those for you, and the
-  report is archived in the ledger. Refer to Wakeflow objects by their typed
-  ids (`demand_…`, `target-task_…`).
+  Cite the pairs you were handed, or for a record you made the pairs its
+  result returned in `publication.evidenceRefs`: `ref`
+  `artifacts/managed-evidence/<evidenceId>/payload/content` (a directory:
+  `payload/<path inside it>`) and `digest` the `sha256:` of that file's
+  bytes - not the record's `payloadArtifactDigest` or `manifestDigest`.
+  List each pair once in `evidenceLocators` with the record's kind; an anchor
+  or a step cites the same pair without the kind. Do not paste tokens or
+  credentials into the report; the import scan refuses them, and a request
+  that carries this machine's home or workspace path is refused whole. Keep
+  session ids and other private handles out of it too - nothing checks those
+  for you, and the report is archived in the ledger. Refer to Wakeflow objects
+  by their typed ids (`demand_…`, `target-task_…`).
 - If a host error cuts your turn, look before you act again: `wakeflow_status`
   for this Demand tells you whether your import already landed. Replaying the
   import with the same delivery identity and fence returns the existing

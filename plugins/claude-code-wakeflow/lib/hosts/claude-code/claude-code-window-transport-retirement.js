@@ -8,7 +8,7 @@ import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-direct
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { isWakeflowError } from "../../kernel/error.js";
 import { resolveWakeflowHostView } from "../../workspace/host/wakeflow-host.js";
-import { inspectWakeflowWindowHostBindingInventory, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
+import { inspectWakeflowWindowHostBindingInventory, retireWakeflowWindowHostBindingInStore, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
 import { wakeflowWindowHostBindingRef } from "../../workspace/wakeflow-window-runtime-paths.js";
 import { inspectWakeflowWindowRuntimeProjectionDocument, publishWakeflowWindowRuntimeProjectionDocument, } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-document.js";
@@ -25,8 +25,8 @@ import { claudeCodeWindowHostIdentityProfile } from "./claude-code-window-host-i
  * 与运行投影（`projections/window-runtime/<windowId>.json`，registered 或 unregistered）。切换之后旧传输的
  * 定位器指向新传输找不到的地方，旧会话也不在新传输里运行，所以绑定不留：只退役定位器而保留绑定，`wakeflow_status`
  * 会把窗口报成 registered、Controller 却无从投递。每个有绑定或定位器的窗口出一条宿主操作，在维护事务里
- * 一次做完三件事——在绑定 store 的锁内精确删除绑定文件与定位器文件，再把运行投影发布成 unregistered——之后
- * 由 Controller 用新传输的助手开窗、`register` 出新的绑定代际。
+ * 一次做完三件事——在绑定 store 的锁内精确删除绑定文件（经 store 自己的退役操作，1.4.11）与定位器文件，再把
+ * 运行投影发布成 unregistered——之后由 Controller 用新传输的助手开窗、`register` 出新的绑定代际。
  *
  * 切换由宿主自己判定：当前 Config 选的传输键与期望 Config 的不同（只在 reconfigure），两边都经共享的
  * `resolveWakeflowHostView` 解析本宿主的数据值。传输键归本宿主，共享层只把期望 Config 与选出的 profile 交
@@ -218,10 +218,21 @@ function mapExecutionError(error) {
         fail("effect", "$projection", error);
     throw error;
 }
+/** 绑定文件经绑定存储删除（L31：存储是绑定唯一的写入口）；删除原语的失败仍是本步的 `effect`。 */
+async function retireBinding(root, authority, store, windowId, node) {
+    try {
+        await retireWakeflowWindowHostBindingInStore(root, { ...authority, windowId, node }, store);
+    }
+    catch (error) {
+        if (error instanceof ExactRegularFileUnlinkError)
+            fail("effect", "$binding", error);
+        throw error;
+    }
+}
 /** 锁内的一条退役：读出绑定、定位器与投影的现状，目标已成立即 current，否则核对来源后删除并发布。 */
-async function retireUnderLock(root, request, windowId, target, bindings) {
+async function retireUnderLock(root, request, windowId, target, authority, store) {
     const signal = request.signal;
-    const binding = bindings.find((entry) => entry.windowId === windowId);
+    const binding = store.inventory.bindings.find((entry) => entry.windowId === windowId);
     const bindingRef = wakeflowWindowHostBindingRef(request.profile, windowId);
     const bindingNode = binding === undefined ? null : await existingNode(root, bindingRef, "$binding");
     const locator = locatorRef(request.profile, windowId);
@@ -236,7 +247,7 @@ async function retireUnderLock(root, request, windowId, target, bindings) {
         fail("source-stale", "$operation.sourceDigest");
     }
     if (bindingNode !== null)
-        await unlinkExactly(root, bindingRef, bindingNode, "$binding", signal);
+        await retireBinding(root, authority, store, windowId, bindingNode);
     if (locatorNode !== null)
         await unlinkExactly(root, locator, locatorNode, "$locator", signal);
     await publishWakeflowWindowRuntimeProjectionDocument(root, target, signal);
@@ -251,7 +262,8 @@ export async function executeClaudeCodeWindowTransportRetirement(root, request) 
     const { windowId, target } = admitOperation(request);
     let disposition;
     try {
-        disposition = await withWakeflowWindowHostBindingStore(root, bindingStoreAuthority(request.config, request.profile), request.signal === undefined ? {} : { signal: request.signal }, (store) => retireUnderLock(root, request, windowId, target, store.inventory.bindings));
+        const authority = bindingStoreAuthority(request.config, request.profile);
+        disposition = await withWakeflowWindowHostBindingStore(root, authority, request.signal === undefined ? {} : { signal: request.signal }, (store) => retireUnderLock(root, request, windowId, target, authority, store));
     }
     catch (error) {
         mapExecutionError(error);

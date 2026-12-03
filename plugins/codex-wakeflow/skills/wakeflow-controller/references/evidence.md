@@ -133,10 +133,12 @@ the result; citing it back as evidence of its own truth proves nothing.
 A target cites evidence by locator and digest inside its report: a recorded
 file is `artifacts/managed-evidence/<evidenceId>/payload/content` with the
 `sha256:` digest of that file's bytes (a recorded directory: `payload/<path
-inside it>`). When you hand a target evidence to cite, give it in that form.
-At import, Wakeflow resolves each locator inside this Demand's records and
-checks the digest; an unresolved locator or a mismatched digest refuses the
-import. A test
+inside it>`). When you hand a target evidence to cite, hand it the pairs
+`wakeflow_record_evidence` returned in `publication.evidenceRefs`; when
+`evidenceRefsTruncated` is true, a file past the first 32 is cited the same
+way, with the `sha256:` digest of its bytes. At import, Wakeflow resolves
+each locator inside this Demand's records and checks the digest; an
+unresolved locator or a mismatched digest refuses the import. A test
 step's observation is bound to its evidence the same way. Who records differs:
 an implementation target never records evidence - it imports `needs-review`,
 Wakeflow records the commits it reported and you record what else you ran

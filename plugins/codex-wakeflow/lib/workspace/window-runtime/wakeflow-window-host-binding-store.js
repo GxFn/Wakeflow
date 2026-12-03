@@ -5,11 +5,12 @@ import { PassiveOwnDataError } from "../../foundation/data/passive-own-data.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFile } from "../../foundation/filesystem/deterministic-json-file.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
-import { createFileAtomically } from "../../foundation/filesystem/durable-atomic-file-write.js";
+import { createFileAtomically, replaceFileAtomically, } from "../../foundation/filesystem/durable-atomic-file-write.js";
 import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
+import { unlinkRegularFileExactly } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { isPrivateDirectory, isPrivateFile, } from "../../foundation/filesystem/private-node-policy.js";
 import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
-import { StableFileReadError } from "../../foundation/filesystem/stable-file-read.js";
+import { StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
@@ -225,4 +226,66 @@ export async function createWakeflowWindowHostBindingInStore(root, authority, co
         throw error;
     }
     return binding;
+}
+/*
+ * 替换与退役不把写原语的失败包进本模块的错误：两个调用方早已各自给它起了名字（端点的 `binding-replace`、
+ * `binding-retire`，传输退役的 `effect`），公开拒绝的 `causeReason` 读的正是原语自己的原因，包一层就换掉了它。
+ * 所以 `DurableAtomicFileWriteError` 与 `ExactRegularFileUnlinkError` 原样上抛，由调用方翻译。替换值本身的准入
+ * 失败是本模块的错误（与创建相同的 `write`、`binding-id`）。
+ */
+/**
+ * 替换值写下之前按读者的规矩准入一遍：渲染出的字节要能被登记表的读取原样读回（Schema、当前宿主、规范字节），
+ * 属于这个 Program 与宿主、落在登记表的成员里，标识与句柄不与别的窗口的绑定相同。登记表整库读取，一份读不了
+ * 全库失败，所以读不了的值在写之前拒绝，而不是写下之后才发现。返回要写的文本。
+ */
+function admitReplacement(authority, context) {
+    const { binding } = authority;
+    let text;
+    try {
+        text = renderWakeflowWindowHostBinding(binding);
+        parseWakeflowWindowHostBindingDocument(text, authority.identityProfile);
+    }
+    catch (error) {
+        if (error instanceof ModuleError)
+            fail("write", "$binding", "unchanged", error);
+        throw error;
+    }
+    if (binding.programId !== authority.programId ||
+        binding.hostId !== authority.resourceProfile.hostId ||
+        !authority.bindingRefs.includes(wakeflowWindowHostBindingRef(authority.resourceProfile, binding.windowId))) {
+        fail("write", "$binding");
+    }
+    const others = context.inventory.bindings.filter((entry) => entry.windowId !== binding.windowId);
+    if (others.some((entry) => entry.bindingId === binding.bindingId)) {
+        fail("binding-id", "$bindingId");
+    }
+    if (others.some((entry) => entry.handle.kind === binding.handle.kind && entry.handle.value === binding.handle.value)) {
+        fail("write", "$binding.handle");
+    }
+    return text;
+}
+/**
+ * 在已锁定 inventory 下按精确源替换一份 Binding authority：文件内容是给定 Binding 的完整渲染。替换值先过
+ * `admitReplacement`，不合读者规矩的以本模块的错误拒绝、文件不动。
+ */
+export async function replaceWakeflowWindowHostBindingInStore(root, authority, context) {
+    const { source, binding } = authority;
+    const text = admitReplacement(authority, context);
+    await replaceFileAtomically(root, wakeflowWindowHostBindingRef(authority.resourceProfile, binding.windowId), encodeUtf8(text, "$binding"), {
+        mode: 0o600,
+        expected: {
+            resourcePath: source.resourcePath,
+            node: source.node,
+            byteCount: source.byteCount,
+            digest: source.digest,
+        },
+        ...(context.signal === undefined ? {} : { signal: context.signal }),
+    });
+}
+/** 在已锁定 inventory 下按精确节点删除一份 Binding authority。 */
+export async function retireWakeflowWindowHostBindingInStore(root, authority, context) {
+    await unlinkRegularFileExactly(root, wakeflowWindowHostBindingRef(authority.resourceProfile, authority.windowId), {
+        expectedNode: authority.node,
+        ...(context.signal === undefined ? {} : { signal: context.signal }),
+    });
 }

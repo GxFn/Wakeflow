@@ -14,6 +14,7 @@ import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createWorkClaim, takeWorkClaim } from "../../../src/governance/delivery/work-claims.js";
 import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
+import { observeClaudeHook } from "../../support/claude-hook-observer.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CLAUDE_CODE_TEST_HOST_RUNTIME, withCurrentHost } from "../../support/host-runtimes.js";
 import {
@@ -405,6 +406,186 @@ test("换进来的那段对话结束之后不再归使用者：没有路线，�
     "2026-12-01T09:40:00.000Z",
   );
   deepEqual(windowRows((await statusOf(workspace)).rows, feature), []);
+});
+
+/**
+ * 一个窗口的会话全经真实的 hook 观察器写下（1.4.11 整版评审 M1）：开始（会话在宿主进程 `pid` 里启动）、登记、对话一次。
+ */
+async function bindObserved(
+  workspace: JudgmentWorkspace,
+  windowId: string,
+  sessionId: string,
+  pid: number,
+): Promise<string> {
+  const window = workspace.windows.find((entry) => entry.windowId === windowId);
+  const cwd = window?.root ?? workspace.root;
+  await observeClaudeHook({
+    event: "SessionStart",
+    sessionId,
+    cwd,
+    at: "2026-12-01T09:00:00.000Z",
+    hostProcessId: pid,
+    source: "startup",
+    artifactManifestDigest: INSTALLED,
+    artifactVersion: "1.4.11",
+  });
+  pane += 1;
+  await registerJudgmentWindow(
+    workspace,
+    CLAUDE,
+    windowId,
+    { kind: "claude-session", value: sessionId },
+    {
+      tmux: { socketName: null, sessionName: "wakeflow", windowId: `@${pane}`, paneId: `%${pane}` },
+    },
+  );
+  await observeClaudeHook({
+    event: "UserPromptSubmit",
+    sessionId,
+    cwd,
+    at: "2026-12-01T09:05:00.000Z",
+    hostProcessId: pid,
+    prompt: "hello",
+  });
+  return cwd;
+}
+
+test("经真实的观察器：换进来的对话退出之后不再归使用者；在它里面 `/clear` 之后仍归使用者；清空、换对话、再清空也不交给 Controller 认下（整版评审 M1、S2）", {
+  timeout: 90_000,
+}, async (t) => {
+  const workspace = await createJudgmentWorkspace(t, CLAUDE);
+  const design = judgmentWindow(workspace, "main", "design").windowId;
+  const testWindow = judgmentWindow(workspace, "main", "test").windowId;
+  const product = judgmentWindow(workspace, "main", "product").windowId;
+  const hook = (
+    event: "SessionStart" | "SessionEnd",
+    sessionId: string,
+    cwd: string,
+    at: string,
+    pid: number,
+    sourceOrReason: string,
+  ) =>
+    observeClaudeHook({
+      event,
+      sessionId,
+      cwd,
+      at,
+      hostProcessId: pid,
+      ...(event === "SessionStart" ? { source: sourceOrReason } : { reason: sourceOrReason }),
+    });
+
+  // 规则一：`/resume B`，然后使用者退出 B。观察器为没有绑定的 B 也写结束，路线随之消失。
+  const designRoot = await bindObserved(
+    workspace,
+    design,
+    "a7a7a7a7-1111-4111-8111-111111111111",
+    7501,
+  );
+  await hook(
+    "SessionStart",
+    "b7b7b7b7-1111-4111-8111-111111111111",
+    designRoot,
+    "2026-12-01T09:20:00.000Z",
+    7501,
+    "resume",
+  );
+  deepEqual(windowRows((await statusOf(workspace)).rows, design), [SWITCHED(design)]);
+  const ended = await hook(
+    "SessionEnd",
+    "b7b7b7b7-1111-4111-8111-111111111111",
+    designRoot,
+    "2026-12-01T09:25:00.000Z",
+    7501,
+    "prompt_input_exit",
+  );
+  equal(ended.written.length, 1, "the observer writes the end of a session nothing binds");
+  deepEqual(windowRows((await statusOf(workspace)).rows, design), []);
+
+  // 规则二：`/resume B`，在 B 里 `/clear` 得到 C。B 的清空结束由观察器写下，C 的清空链走到 B 就到头，仍归使用者。
+  const testRoot = await bindObserved(
+    workspace,
+    testWindow,
+    "a8a8a8a8-2222-4222-8222-222222222222",
+    7502,
+  );
+  await hook(
+    "SessionStart",
+    "b8b8b8b8-2222-4222-8222-222222222222",
+    testRoot,
+    "2026-12-01T09:20:00.000Z",
+    7502,
+    "resume",
+  );
+  await hook(
+    "SessionEnd",
+    "b8b8b8b8-2222-4222-8222-222222222222",
+    testRoot,
+    "2026-12-01T09:21:00.000Z",
+    7502,
+    "clear",
+  );
+  await hook(
+    "SessionStart",
+    "c8c8c8c8-2222-4222-8222-222222222222",
+    testRoot,
+    "2026-12-01T09:21:00.100Z",
+    7502,
+    "clear",
+  );
+  deepEqual(windowRows((await statusOf(workspace)).rows, testWindow), [SWITCHED(testWindow)]);
+
+  // 清空（还没认下）、`/resume B`、在 B 里再 `/clear` 得到 D：D 是 B 的接续，不是绑定会话的——不是被清空的窗口，
+  // 不交给 Controller 认下，仍归使用者。
+  const productRoot = await bindObserved(
+    workspace,
+    product,
+    "a9a9a9a9-3333-4333-8333-333333333333",
+    7503,
+  );
+  await hook(
+    "SessionEnd",
+    "a9a9a9a9-3333-4333-8333-333333333333",
+    productRoot,
+    "2026-12-01T09:20:00.000Z",
+    7503,
+    "clear",
+  );
+  await hook(
+    "SessionStart",
+    "c9c9c9c9-3333-4333-8333-333333333333",
+    productRoot,
+    "2026-12-01T09:20:00.100Z",
+    7503,
+    "clear",
+  );
+  deepEqual(windowRows((await statusOf(workspace)).rows, product), [
+    ["controller", "wakeflow_register_window_binding", "window-session-cleared", product],
+  ]);
+  await hook(
+    "SessionStart",
+    "b9b9b9b9-3333-4333-8333-333333333333",
+    productRoot,
+    "2026-12-01T09:22:00.000Z",
+    7503,
+    "resume",
+  );
+  await hook(
+    "SessionEnd",
+    "b9b9b9b9-3333-4333-8333-333333333333",
+    productRoot,
+    "2026-12-01T09:23:00.000Z",
+    7503,
+    "clear",
+  );
+  await hook(
+    "SessionStart",
+    "d9d9d9d9-3333-4333-8333-333333333333",
+    productRoot,
+    "2026-12-01T09:23:00.100Z",
+    7503,
+    "clear",
+  );
+  deepEqual(windowRows((await statusOf(workspace)).rows, product), [SWITCHED(product)]);
 });
 
 test("桌面会话：同一条规则，换了对话的窗口归使用者", { timeout: 90_000 }, async (t) => {

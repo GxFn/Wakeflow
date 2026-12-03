@@ -55,6 +55,32 @@ function clearStart(sessionId: string, second: number, hostProcessId: number | n
   return fact(sessionId, "session-start", second, { startSource: "clear", hostProcessId });
 }
 
+/**
+ * 绑定会话 A 被清空之后在同一个进程里接连清空 `count` 次、一个都没认下：每个中间会话的清空结束都写着（观察器为每个
+ * 会话写结束，1.4.11 B6），链每次清空长一步。
+ */
+function clearedRepeatedly(count: number): ClearedSessionRecordFacts[] {
+  const records: ClearedSessionRecordFacts[] = [...clearedA()];
+  for (let index = 1; index <= count; index += 1) {
+    const sessionId = repeatedSession(index);
+    records.push(clearStart(sessionId, 20 + index * 2 - 1));
+    if (index < count) {
+      records.push(
+        fact(sessionId, "session-end", 20 + index * 2, {
+          endReason: "clear",
+          hostProcessId: PROCESS,
+        }),
+      );
+    }
+  }
+  return records;
+}
+
+/** 接连清空时第 `index` 个会话的标识。 */
+function repeatedSession(index: number): string {
+  return `cccccccc-${String(index).padStart(4, "0")}-4000-8000-000000000000`;
+}
+
 export interface ClearedSessionCase {
   readonly name: string;
   readonly records: readonly ClearedSessionRecordFacts[];
@@ -179,6 +205,37 @@ export const CLEARED_SESSION_CASES: readonly ClearedSessionCase[] = Object.freez
       clearStart(SESSION_B, -30, OTHER_PROCESS),
       ...clearedA(),
       fact(SESSION_B, "session-start", 21, { startSource: "resume", hostProcessId: PROCESS }),
+    ],
+    bound: [SESSION_A],
+    successor: null,
+  },
+  {
+    name: "two clears with the first successor's own clear end recorded: the chain walks back to the bound session",
+    records: [
+      ...clearedA(),
+      clearStart(SESSION_B, 21),
+      fact(SESSION_B, "session-end", 39, { endReason: "clear", hostProcessId: PROCESS }),
+      clearStart(SESSION_C, 40),
+    ],
+    bound: [SESSION_A],
+    successor: SESSION_C,
+  },
+  {
+    // 1.4.11 B6 的评审 S1：每次清空链长一步，九次没认下的清空要走九步——走的这一步不设步数上限。
+    name: "nine clears with none adopted: the latest clear start still follows the bound session",
+    records: clearedRepeatedly(9),
+    bound: [SESSION_A],
+    successor: repeatedSession(9),
+  },
+  {
+    // 1.4.11 整版评审 S2：清空之后又 `/resume` 了别的对话 X、在 X 里再 `/clear` 得到 C——C 是 X 的接续，不是 A 的。
+    name: "cleared, switched to another conversation, cleared again: the latest clear start continues that conversation, not the bound session",
+    records: [
+      ...clearedA(),
+      clearStart(SESSION_B, 21),
+      fact(SESSION_X, "session-start", 30, { startSource: "resume", hostProcessId: PROCESS }),
+      fact(SESSION_X, "session-end", 40, { endReason: "clear", hostProcessId: PROCESS }),
+      clearStart(SESSION_C, 41),
     ],
     bound: [SESSION_A],
     successor: null,

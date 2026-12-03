@@ -1,6 +1,7 @@
 import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
+import { switchedByRecords } from "../../../src/application/observation/window-facts.js";
 import {
   createWindowSessionFactsBuilder,
   NO_WINDOW_SESSION_FACTS,
@@ -233,6 +234,60 @@ test("进程后来跑了谁：会话内的 /resume 与清空都算接着跑了�
     indexOf([record(SESSION_A, "session-start", 0), resumed]).movedOnFrom(SESSION_A, new Set()),
     null,
   );
+});
+
+test("只凭记录的换了对话沿清空链走不设步数上限（1.4.11 B6 的评审 S1）：`/resume` 之后在换进来的对话里清空九次仍是换了对话；绑定会话自己清空九次是被清空，不是换了对话；绕回来的异常记录说不出、按不算", () => {
+  const bound = new Set([SESSION_A]);
+  const started = record(SESSION_A, "session-start", 0, {
+    startSource: "startup",
+    hostProcessId: PROCESS,
+  });
+  const chain = (first: string, second: number): WindowSessionRecordFacts[] => {
+    const records: WindowSessionRecordFacts[] = [];
+    let previous = first;
+    for (let index = 1; index <= 9; index += 1) {
+      const next = `eeeeeeee-${String(index).padStart(4, "0")}-4000-8000-000000000000`;
+      records.push(
+        record(previous, "session-end", second + index * 2, {
+          endReason: "clear",
+          hostProcessId: PROCESS,
+        }),
+        record(next, "session-start", second + index * 2 + 1, {
+          startSource: "clear",
+          hostProcessId: PROCESS,
+        }),
+      );
+      previous = next;
+    }
+    return records;
+  };
+  // `/resume B`，然后在 B 里接连清空九次：进程跑的是第九个，往回走九步到 B 就到头，走不到 A。
+  const switched = [
+    started,
+    record(SESSION_B, "session-start", 10, { startSource: "resume", hostProcessId: PROCESS }),
+    ...chain(SESSION_B, 10),
+  ];
+  for (const index of bothOrders(switched)) {
+    equal(switchedByRecords(index, SESSION_A, bound), true);
+  }
+  // A 自己接连清空九次：是被清空的窗口（接续是第九个），不是换了对话。
+  const cleared = [started, ...chain(SESSION_A, 10)];
+  for (const index of bothOrders(cleared)) {
+    equal(index.links.successorOf(SESSION_A, bound), "eeeeeeee-0009-4000-8000-000000000000");
+    equal(switchedByRecords(index, SESSION_A, bound), false);
+  }
+  // 异常的记录：B 与 C 在不同时候被清空开始与结束，链绕回来——走过的会话不走第二次，说不出，按不算。
+  const looped = [
+    started,
+    record(SESSION_B, "session-end", 20, { endReason: "clear", hostProcessId: PROCESS }),
+    record(SESSION_C, "session-start", 21, { startSource: "clear", hostProcessId: PROCESS }),
+    record(SESSION_C, "session-end", 30, { endReason: "clear", hostProcessId: PROCESS }),
+    record(SESSION_B, "session-start", 31, { startSource: "clear", hostProcessId: PROCESS }),
+    record(SESSION_C, "session-start", 40, { startSource: "clear", hostProcessId: PROCESS }),
+  ];
+  for (const index of bothOrders(looped)) {
+    equal(switchedByRecords(index, SESSION_A, bound), false);
+  }
 });
 
 test("会话数超过上限以 observation-session-limit 失败；读不出时什么事实都没有", () => {

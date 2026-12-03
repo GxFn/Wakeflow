@@ -1,5 +1,13 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -32,10 +40,7 @@ import {
 import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
-import {
-  type WriteHostHookObservationReceipt,
-  writeHostHookObservation,
-} from "../../../src/kernel/hook-observations.js";
+import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { workClaimRef } from "../../../src/kernel/layout.js";
 import { countPromptCharacters } from "../../../src/kernel/prompt-digest.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
@@ -49,6 +54,7 @@ import {
   planFixtureTargetTask,
   type TargetTaskPlanningWorkspaceFixture,
 } from "../../governance/tasking/target-task-planning-service.fixture.js";
+import { observeClaudeHook } from "../../support/claude-hook-observer.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {
   CLAUDE_CODE_TEST_HOST_RUNTIME,
@@ -72,7 +78,8 @@ useDisposableDurability();
  * 带着宿主进程号，同一个进程之后以 `resume` 开始了一个没有绑定、还没结束的会话）时，新 prepare、同键重放与 rearm
  * 都拒绝为 `window-session-switched`、不取声明，details 点名窗口、路线与下一步归使用者；那段对话结束、或窗口换回
  * 绑定的会话之后照常签发；记录说不出（开始记录没有进程号）时不拒绝。带 Demand 的 status 的 `next` 仍是 Demand 的那一步，
- * 归使用者的路线留在 `nextActions` 里。
+ * 归使用者的路线留在 `nextActions` 里。换对话的那几条起止记录都经真实的 hook 观察器写下（1.4.11 整版评审 M1：没有绑定
+ * 的会话的结束记录此前根本不写，手写的记录让规则在测试里活着、在宿主上是死的）。
  *
  * 同一份 Claude 投递夹具也覆盖落地时的权限模式（open-items X4，使用者 2026-12-01）：目标会话的 user-prompt-submit
  * 记录报告的模式与选出 profile 要求的启动模式不同，处置仍 accepted，结果的 `next` 不带任何关于模式的阻塞，同键重放
@@ -552,7 +559,10 @@ test("落地记录报告的模式与选出 profile 要求的不同：处置仍 a
   }
 });
 
-/** 一条会话起止记录（L37）：带宿主进程号，缺省是在那个进程里 `/resume` 进来的开始。 */
+/**
+ * 一次会话起止（L37），经真实的 hook 观察器写下（1.4.11 整版评审 M1）：喂宿主的 SessionStart / SessionEnd 输入，
+ * 写不写由观察器决定——换进来的会话没有绑定，它的结束也照写。缺省是在那个进程里 `/resume` 进来的开始。
+ */
 async function sessionBoundary(
   fixture: Readonly<ClaudeDeliveryFixture>,
   input: Readonly<{
@@ -561,19 +571,23 @@ async function sessionBoundary(
     at: string;
     startSource?: string;
     endReason?: string;
-    hostProcessId?: number;
   }>,
-): Promise<WriteHostHookObservationReceipt> {
-  return writeHostHookObservation(fixture.workspaceRoot, {
-    hostId: "claude-code",
-    event: input.event,
+): Promise<void> {
+  const observed = await observeClaudeHook({
+    event: input.event === "session-start" ? "SessionStart" : "SessionEnd",
     sessionId: input.sessionId,
     cwd: fixture.workspacePath,
-    recordedAt: parseUtcInstant(input.at),
-    hostProcessId: input.hostProcessId ?? HOST_PROCESS,
-    ...(input.event === "session-start" ? { startSource: input.startSource ?? "resume" } : {}),
-    ...(input.event === "session-end" ? { endReason: input.endReason ?? "prompt_input_exit" } : {}),
+    at: input.at,
+    hostProcessId: HOST_PROCESS,
+    ...(input.event === "session-start"
+      ? { source: input.startSource ?? "resume" }
+      : { reason: input.endReason ?? "prompt_input_exit" }),
   });
+  deepEqual(
+    observed.written.map((entry) => entry.workspaceRoot),
+    [realpathSync(fixture.workspacePath)],
+    `the observer wrote the ${input.event} of ${input.sessionId}`,
+  );
 }
 
 function rejectedAsSwitched(fixture: Readonly<ClaudeDeliveryFixture>, requestPath: string) {
@@ -757,10 +771,12 @@ test("`/resume` 之后又在换进来的那段对话里 `/clear`（评审 2 第 
     await rejects(prepare(fixture), rejectedAsSwitched(fixture, "$request.targetTaskId"));
 
     // 一条读不出的开始记录（别的进程里的一个会话）：开始记录读不全，说不出，照常签发。
-    const unreadable = await sessionBoundary(fixture, {
+    const unreadable = await writeHostHookObservation(fixture.workspaceRoot, {
+      hostId: "claude-code",
       event: "session-start",
       sessionId: "c5a0dec0-de00-4000-8000-0000000000c5",
-      at: "2026-08-29T12:04:40.000Z",
+      cwd: fixture.workspacePath,
+      recordedAt: parseUtcInstant("2026-08-29T12:04:40.000Z"),
       startSource: "startup",
       hostProcessId: HOST_PROCESS + 1,
     });

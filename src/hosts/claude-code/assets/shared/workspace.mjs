@@ -33,9 +33,8 @@ export const WINDOW_ID_PATTERN =
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 // 每个启动或续上的会话都带的两条 allow 规则（--allowedTools）：该角色的 Wakeflow MCP 规则与按本助手绝对路径调用的
 // 助手本身。产品与测试窗口的根没有工作区根的 settings，助手又按绝对路径调用，相对规则对不上。
-// MCP 规则必须等于 WAKEFLOW_CLAUDE_CODE_MCP_PERMISSION_RULE（测试核对）。
 // 按角色的 MCP 允许规则（ADR-0020 决定 3，F2，§13.168）：Controller 整服务器，其他角色只放行归属表里的工具；
-// 表由 contracts 的归属表在装配发布字节时填入。
+// 表在装配发布字节时由服务端的 claudeCodeMcpPermissionRulesFor 按 contracts 的归属表填入，两边是同一张。
 const ROLE_MCP_PERMISSION_RULES = __WAKEFLOW_ROLE_MCP_PERMISSION_RULES__;
 // 受管路径的写拒绝（ADR-0020 决定 6，open-items F1）：Controller 之外的窗口都把工作区根挂成附加目录，自动接受
 // 编辑的会话因此改得动 Controller 免提示运行的助手、放行它的 settings、配置、活动 Demand 文件与账本。这些角色的

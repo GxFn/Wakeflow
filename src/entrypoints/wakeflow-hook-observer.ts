@@ -51,8 +51,10 @@ import { runWakeflowWriteGuardProcess } from "./wakeflow-hook-write-guard.js";
  * （cwd 已删除时用 `CLAUDE_PROJECT_DIR`）与 worktree 指针指向的主仓库；候选根是锚点及其至多 8 级
  * 祖先里含 `wakeflow.config.json` 的目录，加上祖先的直接子目录里含它的目录；每个候选只结构化读取
  * `topology.repositories[].path` 与 `topology.supportSurfaces[].path`，realpath(cwd) 等于或位于根、
- * 支持面、仓库之下，或位于主仓库为声明仓库的检出之下即匹配。`session-start` 写进每个匹配的工作区，
- * 其余事件只写进绑定目录已持有该 `session_id` 句柄的工作区。记录只经内核 `writeHostHookObservation`
+ * 支持面、仓库之下，或位于主仓库为声明仓库的检出之下即匹配。会话的起止（`session-start` 与 `session-end`）
+ * 写进每个匹配的工作区，其余事件只写进绑定目录已持有该 `session_id` 句柄的工作区。结束也照写没有绑定的会话
+ * （1.4.11 的整版评审 M1）：被 `/resume` 换进窗口的会话没有绑定，它结束了、它在里面又 `/clear` 过，只有它自己的
+ * 结束记录说得出（open-items L37）；记录只有元数据，与开始记录同一种。记录只经内核 `writeHostHookObservation`
  * 写入（D3）：只有 `session_id`、`cwd`、`hook_event_name` 是必填，不合内核合同即 `stdin-invalid`；
  * 可选字段（turn 标识、transcript 路径、消息正文、权限模式与会话标题、结束原因与宿主进程号）不合合同时只把
  * 该字段降级为 null，会话事实照写。宿主进程号是本进程的父进程号（hook 以 exec 形式启动，父进程就是宿主），
@@ -499,7 +501,13 @@ async function observe(
   return outcome(landing.failed ? "write-failed" : null, written);
 }
 
-/** 写进每个匹配的工作区：session-start 之外只写已绑定的会话；报是否有写失败、是否命中了绑定。 */
+/** 会话的起止写进每个匹配的工作区，其余事件只写已绑定的会话（L37）。 */
+const UNBOUND_SESSION_EVENTS: ReadonlySet<HostHookObservationInput["event"]> = new Set([
+  "session-start",
+  "session-end",
+]);
+
+/** 写进每个匹配的工作区：会话的起止之外只写已绑定的会话；报是否有写失败、是否命中了绑定。 */
 async function writeToMatchingWorkspaces(
   subject: HookSubject,
   hostId: HostId,
@@ -510,7 +518,7 @@ async function writeToMatchingWorkspaces(
   let bound = false;
   for (const workspace of await matchingWorkspaces(subject)) {
     const binds = (await sessionBoundWindowIds(workspace, hostId, record.sessionId)).length > 0;
-    if (record.event !== "session-start" && !binds) continue;
+    if (!UNBOUND_SESSION_EVENTS.has(record.event) && !binds) continue;
     if (binds) bound = true;
     const result = await writeObservation(workspace, record);
     if ("failure" in result) {

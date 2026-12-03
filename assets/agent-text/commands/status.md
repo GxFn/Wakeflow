@@ -23,8 +23,8 @@ parked package with its trigger - only the user can say a trigger has come
 true), the active
 Demand and its frontier, any window that is not registered, any window whose
 `attention` is `needed` (the host is waiting for the user there - a permission
-prompt, an idle prompt, a login or usage limit - so name it before waiting on
-that window), any `legacyResidue` item (old-plugin content the user removes by
+prompt, a login or usage limit; an idle prompt is not one - so name it before
+waiting on that window), any `legacyResidue` item (old-plugin content the user removes by
 hand - name its root, file and line), any `hostAssets` entry that is not
 `current`, any work claim that is held, and the next actions the result named -
 with who owns each one. For a window those actions name, inspect it with a

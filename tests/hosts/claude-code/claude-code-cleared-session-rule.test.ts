@@ -27,7 +27,9 @@ import {
  * 助手是自包含脚本，不能 import 运行时，所以清空的接续规则在 `assets/shared/cleared-session.mjs` 里另写了一份；
  * status 的那一份在 `src/application/observation/cleared-session-link.ts`。两边对同一组记录必须给出同一个接续，
  * 否则 status 指出的路线会被助手拒绝，或者助手接上一个 status 不认的会话（Y17 就是这样一份规则改了一边留下的）。
- * 助手只读绑定会话最近一条 session-end 之后的记录，这里也按那一段喂给片段，证明这一段已经够用。
+ * 助手只读绑定会话最近一条 session-end 之后的记录，这里也按那一段喂给片段，证明这一段已经够用。1.4.11（整版评审
+ * S2）起两边都要求从接续沿清空链往回走得到绑定的会话；B6 的评审 S1 之后两边的这一步都不设步数上限（九次清空的
+ * 向量钉住），只是走过的会话不再走第二次。
  */
 
 function statusSuccessor(

@@ -11,15 +11,21 @@ import type { HostHookEvent } from "../../kernel/hook-observations.js";
  *
  * - 绑定会话 A 最近的一条记录是 `endReason: "clear"` 的 `session-end`，带进程号 P；
  * - 进程 P 在那之后最近的一条 `session-start` 属于会话 S，S 没有绑在任何窗口上；
- * - S 是在进程 P 里、在那之后由清空开始的（它最近的一条 `startSource: "clear"` 的 `session-start` 带 P）。
+ * - S 是在进程 P 里、在那之后由清空开始的（它最近的一条 `startSource: "clear"` 的 `session-start` 带 P）；
+ * - 从 S 沿清空链往回走（下面的 `predecessorOf`，不设步数上限，`clearChainReaches`）走得到 A（1.4.11 整版评审
+ *   S2）：A 被清空之后又 `/resume` 了别的对话、在那段对话里再 `/clear`，最近的开始是那段对话的接续，不是 A 的。
  *
  * 那么 S 就是 A 的接续。清空了不止一次时，进程 P 最近的那一次开始就是接续；之后在同一个进程里切到了别的会话
  * （`/resume` 另一个会话），最近的开始不是由清空来的，就没有链接。任一条记录没有进程号（早于本字段的记录、
  * 不报它的宿主）也没有链接，今天的路照旧。tmux 助手的 `rebind` 在 `assets/shared/cleared-session.mjs` 里按同一条
  * 规则从记录里挑接续，测试用同一组记录钉住两边。
  *
- * 反方向（`predecessorOf`）只给运行时身份用：由清空开始的会话没有自己的进程启动记录，它的运行时就是同一个进程里
- * 以清空结束的前一个会话的运行时，沿链往回找，链长有界。
+ * 反方向（`predecessorOf`）：由清空开始的会话之前、同一个进程里以清空结束的那个会话。运行时身份沿它往回找（由清空
+ * 开始的会话没有自己的进程启动记录，它的运行时就是前一个会话的），接续要求走得到绑定的会话，换了对话的判断也沿它
+ * 走（`window-facts` 的 `switchedByRecords`）。运行时身份的查找有 `CLEARED_SESSION_CHAIN_MAXIMUM` 步的上限（超过时说
+ * 不出，窗口读作 unverified，偏向安全一侧）；接续与换了对话的两处不设步数上限，只是走过的会话不再走第二次（B6 的
+ * 评审 S1：每清空一次链长一步）。观察器从 1.4.11 起为每个会话写结束记录，绑定没绑定都写（整版评审 M1），所以没有
+ * 绑定的会话以清空结束也连得上。
  *
  * 聚合只按会话与进程各留一条，内存与会话数同阶；进程数超过与会话聚合同一个上限时与会话一样以
  * `observation-session-limit` 失败。纯数据，没有 I/O。
@@ -204,6 +210,28 @@ interface ProcessIdMark {
   readonly hostProcessId: number;
 }
 
+/**
+ * 从 `from` 沿清空链往回走，走不走得到 `target`。不设步数上限（1.4.11 B6 的评审 S1）：观察器为每个会话写结束之后，
+ * 每清空一次链就长一步，八步的上限会让一个窗口里九次没认下的清空丢掉接续。正常的记录里每一步都严格往前（前一个
+ * 会话的清空结束早于这一个的清空开始），走得到头；异常的记录（同一个会话在不同时候被清空开始与结束）可能绕回来，
+ * 所以走过的会话不再走第二次——走的步数因此不超过会话数，会话数本身由聚合的上限管着。
+ */
+function clearChainReaches(
+  predecessorOf: (sessionId: string) => string | null,
+  from: string,
+  target: string,
+): boolean {
+  const visited = new Set<string>([from]);
+  let current = from;
+  for (;;) {
+    const predecessor = predecessorOf(current);
+    if (predecessor === null || visited.has(predecessor)) return false;
+    if (predecessor === target) return true;
+    visited.add(predecessor);
+    current = predecessor;
+  }
+}
+
 function successorIn(
   index: LinkIndex,
   sessionId: string,
@@ -220,7 +248,10 @@ function successorIn(
     cleared !== undefined &&
     cleared.hostProcessId === ended.hostProcessId &&
     cleared.recordedAt > ended.recordedAt;
-  return clearedHere ? successor : null;
+  return clearedHere &&
+    clearChainReaches((current) => predecessorIn(index, current), successor, sessionId)
+    ? successor
+    : null;
 }
 
 function predecessorIn(index: LinkIndex, sessionId: string): string | null {

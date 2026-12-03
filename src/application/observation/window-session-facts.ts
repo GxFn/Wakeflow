@@ -33,6 +33,8 @@ import {
  *   换成别的、没有绑定的会话，而且那次开始不是一个新进程（来源不是 `startup`、也不是没有来源）时，叫"进程接着跑了
  *   别的会话"：清空（来源 `clear`）或会话内的 `/resume`。来源是 `startup` 的开始是另一个进程用了同一个进程号。
  *   接着跑的那个会话已经结束时也不算（1.4.11）：进程没有在跑它，窗口按绑定会话自己的记录判断（不在场或照旧）。
+ *   那个会话没有绑定，它的结束记录从 1.4.11 起才写（观察器为每个会话写起止，整版评审 M1）；窗格被杀、宿主没来得及
+ *   触发 SessionEnd 时仍没有结束记录（没有量过），那时只有带观察的查看说得出（open-items L37）。
  *
  * 纯数据，没有 I/O。聚合按会话与进程各留一条，会话数超过上限时以 `observation-session-limit` 失败（与链接的
  * 进程上限同一个失败）。
@@ -228,7 +230,8 @@ function movedOnIn(
   if (running === null || running.sessionId === sessionId) return null;
   if (boundSessionIds.has(running.sessionId)) return null;
   if (running.startSource === null || running.startSource === NEW_PROCESS_START_SOURCE) return null;
-  // 那个会话已经结束（使用者退出了它、关掉了窗格）：进程没有在跑它，"换成了别的对话"不再成立（1.4.11 评审）。
+  // 那个会话已经结束（使用者退出了它、关掉了窗格）：进程没有在跑它，"换成了别的对话"不再成立（1.4.11 评审；
+  // 没有绑定的会话的结束记录由观察器照写，整版评审 M1）。
   if (endedIn(state, running.sessionId) !== null) return null;
   return running;
 }

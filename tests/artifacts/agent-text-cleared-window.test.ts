@@ -113,8 +113,10 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       // 评审 2：自己的窗口用不了助手的原地重启；关掉之后按不在场的窗口处理；那段对话结束或窗口关了时带观察查看。
       "not for your own window, where only the user can `/resume`",
       "it is then judged gone like any closed window - brought back on its bound conversation when that conversation has had a turn, launched afresh otherwise",
-      "The other conversation is over, or the window was closed: the records may still say switched",
-      "Inspect that window with a fresh observation and follow the judgment - a window that is gone is judged absent, and its steps bring it back, after which status no longer names it.",
+      // 整版评审 M1：观察器为没有绑定的会话也写结束，退出那段对话之后 status 就不再点名；记录没写到结束时仍有带观察的出路。
+      "The other conversation is over, or the window was closed: once the host records that conversation's end, status stops naming the window as switched.",
+      "The records may still say switched when no end was recorded (a pane killed outright) or a new process took over the old process id.",
+      "Either way, inspect that window with a fresh observation and follow the judgment - a window that is gone is judged absent, and its steps bring it back, after which status no longer names it.",
       "Back to the bound conversation: they `/resume` it in that window, or, on Claude Code under tmux and when they ask you to, you pipe that window's inspect result into the helper's `resume --window <windowId> --in-place` once it is idle",
       "under tmux your own Controller window can bind it - the helper's `self` (your own inspect result piped in) prints its observation and `replace` registers it",
       "No other window can bind it, and under desktop sessions not even yours: such a window takes no deliveries until it is registered again",

@@ -16,7 +16,10 @@ import { createWindowSessionFactsBuilder } from "./window-session-facts.js";
  * 所以这里只读本宿主全部的开始与结束记录，按 `window-session-facts` 的同一条规则汇总，再问 `switchedByRecords`——
  * 与 status 的 `window-session-switched` 是同一条规则，读的记录不同：status 读它那一次观察的全部记录（读不出的
  * 跳过，汇总不了时整个丢掉），这里只读起止记录、任何一条读不出就不拒绝；检出没了的 pod 窗口在 status 里先走
- * `window-launch`。两边可以一时不一致，偏向不拒绝的一侧。
+ * `window-launch`。两边可以一时不一致。多数时候偏向不拒绝（一条读不出的起止记录让这里不拒绝，status 照样点名），
+ * 但有两处偏向另一侧：status 汇总事故失败、或全部事件的会话数超过上限时丢掉所有 hook 事实，那时这里仍可能拒绝而
+ * status 没有路线（1.4.11 的整版评审 S6）。拒绝的 `details.nextOwner` 是使用者，`next` 命令遇到它停下来问使用者，
+ * 不是死路。
  *
  * 说不出时为 false，拒绝只在记录说得出的时候发生：传输凭进程认不出会话（Codex）、记录读不全或有读不出的、会话数
  * 超过上限，或任何别的读取问题；绑定会话的开始记录没有进程号（1.4.7 之前的观察器写的）由规则本身答 false。只有

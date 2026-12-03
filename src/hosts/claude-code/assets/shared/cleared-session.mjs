@@ -2,8 +2,9 @@
 // tests/hosts/claude-code/claude-code-cleared-session-rule.test.ts 用同一组记录核对两边。片段是纯函数，不读文件。
 //
 // 绑定会话 A 最近的一条记录是 endReason "clear" 的 session-end，带宿主进程号 P；进程 P 在那之后最近的一条
-// session-start 属于没有绑在任何窗口上的会话 S；S 最近的一条 startSource "clear" 的 session-start 带 P、也在那之后。
-// 那么 S 接着 A。任一条记录没有进程号就没有链接；没有目录或时间的推测。
+// session-start 属于没有绑在任何窗口上的会话 S；S 最近的一条 startSource "clear" 的 session-start 带 P、也在那之后；
+// 从 S 沿清空链往回走走得到 A（1.4.11 整版评审 S2：A 被清空之后又 /resume 了别的对话、在那段对话里再 /clear，最近
+// 的开始是那段对话的接续）。那么 S 接着 A。任一条记录没有进程号就没有链接；没有目录或时间的推测。
 
 const CLEARED_SESSION_LABEL = "clear";
 
@@ -70,6 +71,70 @@ export function isClearedSessionFact(record) {
 }
 
 /**
+ * 每个会话最近的一条清空结束（status 按会话各留最近的一条）。
+ * @param {readonly ClearedSessionFact[]} records
+ * @returns {Map<string, ClearedSessionFact>}
+ */
+function latestClearEnds(records) {
+  /** @type {Map<string, ClearedSessionFact>} */
+  const latest = new Map();
+  for (const record of records) {
+    if (record.event !== "session-end" || record.endReason !== CLEARED_SESSION_LABEL) continue;
+    const current = latest.get(record.sessionId);
+    if (current === undefined || clearedFactKey(current) <= clearedFactKey(record)) {
+      latest.set(record.sessionId, record);
+    }
+  }
+  return latest;
+}
+
+/**
+ * 一个由清空开始的会话之前、同一个进程里以清空结束的那个会话（与 status 的 `predecessorOf` 同一条）：会话最近的一条
+ * 清空开始带进程号 P；每个别的会话最近的一条清空结束里，带 P、早于那次开始的最新一条。没有为 null。
+ * @param {readonly ClearedSessionFact[]} records
+ * @param {string} sessionId
+ * @returns {string | null}
+ */
+function clearedPredecessor(records, sessionId) {
+  const cleared = latestFact(
+    records,
+    (record) =>
+      record.event === "session-start" &&
+      record.sessionId === sessionId &&
+      record.startSource === CLEARED_SESSION_LABEL,
+  );
+  const processId = cleared === null ? null : hostProcessIdOf(cleared.hostProcessId);
+  if (cleared === null || processId === null) return null;
+  const earlier = [...latestClearEnds(records).values()].filter(
+    (end) =>
+      end.sessionId !== sessionId &&
+      hostProcessIdOf(end.hostProcessId) === processId &&
+      end.recordedAt < cleared.recordedAt,
+  );
+  const best = latestFact(earlier, () => true);
+  return best === null ? null : best.sessionId;
+}
+
+/**
+ * 从 `from` 沿清空链往回走，走不走得到 `target`；与 status 的 `clearChainReaches` 同一条：不设步数上限（每次清空链长
+ * 一步），走过的会话不再走第二次（异常的记录可能绕回来），所以步数不超过记录里的会话数。
+ * @param {readonly ClearedSessionFact[]} records
+ * @param {string} from
+ * @param {string} target
+ */
+function clearChainReaches(records, from, target) {
+  const visited = new Set([from]);
+  let current = from;
+  for (;;) {
+    const predecessor = clearedPredecessor(records, current);
+    if (predecessor === null || visited.has(predecessor)) return false;
+    if (predecessor === target) return true;
+    visited.add(predecessor);
+    current = predecessor;
+  }
+}
+
+/**
  * 绑定会话被清空之后，同一个宿主进程里接着它的会话：`{ sessionId, hostProcessId, start }`，`start` 是那个进程在
  * 清空之后最近的一条 session-start；没有链接为 null。`records` 必须含有 A 在它最近一条 session-end 之后的每一条
  * 记录与之后的全部 session-start（助手按文件名取那之后的全部记录）。
@@ -106,7 +171,8 @@ export function clearedSessionSuccessor(records, sessionId, boundSessionIds) {
   if (
     cleared === null ||
     hostProcessIdOf(cleared.hostProcessId) !== processId ||
-    !(cleared.recordedAt > ended.recordedAt)
+    !(cleared.recordedAt > ended.recordedAt) ||
+    !clearChainReaches(records, successor, sessionId)
   ) {
     return null;
   }

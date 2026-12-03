@@ -301,6 +301,19 @@ const PHASE_ORDER: readonly string[] = [
   "test-accepted",
 ];
 
+/**
+ * D7 逐条提交折出每个目标在各阶段的时间，目标结束之后也照折（数字按这个定义是真的）：这几个阶段的时间是目标结束
+ * 之后的，报告里说明。收尾的两代测试目标（产品缺陷那一代与合同被换掉的那一代，运行时的
+ * `WAKEFLOW_CLOSED_TEST_GENERATION_PHASES`，1.4.11 B4）也在其中——抄了一份，测试按源文本核对（1.4.11 的整版评审 S5）。
+ */
+export const PHASES_COUNTED_AFTER_END: readonly string[] = Object.freeze([
+  "accepted",
+  "superseded",
+  "test-accepted",
+  "test-product-defect",
+  "test-contract-replaced",
+]);
+
 function phaseRank(phase: string): number {
   const index = PHASE_ORDER.indexOf(phase);
   return index < 0 ? PHASE_ORDER.length : index;
@@ -335,7 +348,7 @@ function interruptionLines(report: ArchivedDemandReport): string[] {
     ...row("D7", "Time per phase", [
       "per target, folded commit by commit; median over the targets that were in the phase:",
       phases.join("; ") || "none",
-      "(accepted, superseded and test-accepted count the time after the target ended)",
+      `(${PHASES_COUNTED_AFTER_END.slice(0, -1).join(", ")} and ${PHASES_COUNTED_AFTER_END.at(-1)} count the time after the target or its generation ended)`,
     ]),
   ];
 }

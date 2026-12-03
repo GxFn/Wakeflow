@@ -469,7 +469,7 @@ test("cwd 已被删除时经 CLAUDE_PROJECT_DIR 定位：session-end 仍落地�
   equal(inventory.records[0]?.cwd, checkout);
 });
 
-test("扇出：session-start 写进两个声明同一仓库的工作区；user-prompt-submit、stop、session-end 只写进持有该句柄绑定的那个", async (t) => {
+test("扇出：会话的起止（session-start、session-end）写进两个声明同一仓库的工作区；user-prompt-submit、stop 只写进持有该句柄绑定的那个（结束照写没有绑定的会话，1.4.11 整版评审 M1）", async (t) => {
   const fixture = createFixture(t);
   const second = createWorkspace(fixture.base, "Wakeflow-2");
   const roots = [fixture.workspace, second].sort();
@@ -486,7 +486,7 @@ test("扇出：session-start 写进两个声明同一仓库的工作区；user-p
     equal(start.code, null);
     deepEqual(writtenRoots(start), roots);
 
-    // 登记发生在 session-start 之后：绑定还不存在时后三类事件一个都不写（D2 d）。
+    // 登记发生在 session-start 之后：绑定还不存在时提示与停止都不写（D2 d）。
     const unbound = await observe(
       host,
       hookPayload("UserPromptSubmit", sessionId, cwd, fixture.transcriptPath, { prompt: PROMPT }),
@@ -498,7 +498,6 @@ test("扇出：session-start 写进两个声明同一仓库的工作区；user-p
     const later: readonly (readonly [HostEventName, Readonly<Record<string, unknown>>])[] = [
       ["UserPromptSubmit", { prompt: PROMPT }],
       ["Stop", { last_assistant_message: LAST_ASSISTANT_MESSAGE }],
-      ["SessionEnd", {}],
     ];
     for (const [name, extra] of later) {
       const outcome = await observe(
@@ -508,13 +507,19 @@ test("扇出：session-start 写进两个声明同一仓库的工作区；user-p
       equal(outcome.code, null, `${host} ${name}`);
       deepEqual(writtenRoots(outcome), [fixture.workspace], `${host} ${name}`);
     }
+    // 结束与开始一样写进每个匹配的工作区：在第二个工作区里这个会话没有绑定，它的结束也记下。
+    const ended = await observe(
+      host,
+      hookPayload("SessionEnd", sessionId, cwd, fixture.transcriptPath, {}),
+    );
+    equal(ended.code, null, `${host} SessionEnd`);
+    deepEqual(writtenRoots(ended), roots, `${host} SessionEnd`);
     const bound = await readBack(fixture.workspace, host);
     equal(bound.skipped, 0);
     equal(bound.records.length, 4);
     const other = await readBack(second, host);
     equal(other.skipped, 0);
-    equal(other.records.length, 1);
-    equal(other.records[0]?.event, "session-start");
+    deepEqual(other.records.map((record) => record.event).sort(), ["session-end", "session-start"]);
   }
 });
 

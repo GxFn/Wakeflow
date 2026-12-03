@@ -1,7 +1,7 @@
 import type { WorktreeCheckoutObservation } from "../../governance/pod/pod-worktree-receipts.js";
 import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.js";
 import type { WakeflowWindowPresenceObservation } from "../../workspace/host-runtime/wakeflow-window-transport-port.js";
-import { CLEARED_SESSION_CHAIN_MAXIMUM, CLEARED_SESSION_LABEL } from "./cleared-session-link.js";
+import { CLEARED_SESSION_LABEL } from "./cleared-session-link.js";
 import {
   type RepositoryPointerObservation,
   repositoryBranchesComplete,
@@ -178,7 +178,7 @@ function recordedPresence(
  * 只凭记录：绑定会话所在的宿主进程之后接着跑了一个没有绑定、还没结束的会话，而它不是绑定会话自己的清空接续
  * （open-items L37）——会话内的 `/resume`，或 `/resume` 之后在换进来的那段对话里又 `/clear` 过（1.4.11 评审 2）。
  * status 的 `window-session-switched` 与准备投递、重新武装的拒绝用的是这同一条规则（1.4.11）。记录说不出时为 false：
- * 绑定会话的开始记录没有宿主进程号（1.4.7 之前的观察器写的）、那个会话已经结束、清空链走不到头。传输能不能凭进程
+ * 绑定会话的开始记录没有宿主进程号（1.4.7 之前的观察器写的）、那个会话已经结束、清空链绕回了自己。传输能不能凭进程
  * 认出会话由调用方先看（`clearedSessionRebind`）。
  */
 export function switchedByRecords(
@@ -194,25 +194,26 @@ export function switchedByRecords(
 }
 
 /**
- * 进程现在跑的会话是由清空开始的：沿清空链往回走（`predecessorOf`，至多 `CLEARED_SESSION_CHAIN_MAXIMUM` 步）。走到
- * 绑定的会话，是它自己的清空（被清空的窗口，不是换了对话）；至少走过一个别的会话、走到头也没遇到它，是换进来的
- * 那段对话里清空过。第一步就走不下去、或链太长，说不出，按不算。
+ * 进程现在跑的会话是由清空开始的：沿清空链往回走（`predecessorOf`）。走到绑定的会话，是它自己的清空（被清空的窗口，
+ * 不是换了对话）；至少走过一个别的会话、走到头也没遇到它，是换进来的那段对话里清空过。第一步就走不下去，说不出，
+ * 按不算。不设步数上限（1.4.11 B6 的评审 S1：每次清空链长一步，八步的上限会漏掉九次清空）；正常的记录里每一步都
+ * 严格往前、走得到头，异常的记录可能绕回来，所以走过的会话不再走第二次——绕回来说不出，按不算。
  */
 function clearChainStartsElsewhere(
   links: Readonly<WindowSessionIndex["links"]>,
   from: string,
   boundSessionId: string,
 ): boolean {
+  const visited = new Set<string>([from]);
   let current = from;
-  let walked = false;
-  for (let step = 0; step < CLEARED_SESSION_CHAIN_MAXIMUM; step += 1) {
+  for (;;) {
     const predecessor = links.predecessorOf(current);
     if (predecessor === boundSessionId) return false;
-    if (predecessor === null) return walked;
-    walked = true;
+    if (predecessor === null) return visited.size > 1;
+    if (visited.has(predecessor)) return false;
+    visited.add(predecessor);
     current = predecessor;
   }
-  return false;
 }
 
 /**

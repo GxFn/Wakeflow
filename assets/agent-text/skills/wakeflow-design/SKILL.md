@@ -72,6 +72,9 @@ what the observable outcome is, and what is explicitly out of scope. Read the
 product repositories to confirm every factual claim you are about to write.
 Write `requirement.md` and `landing.md` into the Design surface drafts. Section
 contract and acceptance-criteria form: `references/requirement-package.md`.
+How each criterion is checked is decided here, before any work starts: the
+testing decision gives every criterion one check under its `ac-N`, and for a
+real environment says where the steps run and what is reset between attempts.
 What the user lets the Controller settle without asking goes into the
 package's own optional section, "Decisions the Controller may take": you may
 propose items, and they count only once the user confirms the summary that
@@ -89,7 +92,11 @@ to the user and ask them to confirm it. This is the first of the flow's two
 confirmation points and it is not yours to skip or to answer on their behalf.
 
 If preview reports a blocker, fix the draft and preview again. Do not argue
-with the check; it is reading the same file you are.
+with the check; it is reading the same file you are. A summary section cut
+short, or a summary over its total, is such a blocker: shorten the package or
+split it - a cut page is never confirmed. So is a real-environment package
+with more than 20 acceptance criteria: split the result into a chain of
+packages.
 
 ### Step 4 - Publish
 
@@ -140,6 +147,9 @@ needs. A `claim-state-drift` blocker means the board moved; inspect again.
 
 ## Stop conditions
 
-Stop and ask when the requirement contradicts what the code does, when the
-scope would need more than one package, when a needed acceptance criterion
-cannot be stated observably, or when the user has not confirmed the summary.
+Stop and ask when the requirement contradicts what the code does, when a
+needed acceptance criterion cannot be stated observably, or when the user has
+not confirmed the summary. A result larger than one package is not a stop:
+stage it as a chain - the package for now, the later ones published parked
+with their triggers - and let the user decide how large it is
+(`references/requirement-package.md`, "Limits").

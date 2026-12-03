@@ -27,7 +27,10 @@ lineage, not a correction.
   refusal is protecting the trace from requirement to result. For an item
   about checks the anchor's probe is the exact command and its expected is
   the item's own form - no new failures against the target's baseline run, or
-  the baseline's failing checks fixed ("Baseline runs" below).
+  the baseline's failing checks fixed ("Baseline runs" below). When the
+  testing decision lists a check under the item's `ac-N`, the probe cites it
+  ("the testing decision's check for ac-3", naming the package for a
+  supplement's criterion) instead of copying it.
 - **Required evidence kinds** - optional, and every kind you name is a
   completion gate you must then satisfy with a record. For committed work
   leave it out or name `commit` alone: the import records each reported
@@ -59,7 +62,8 @@ Lineage rules that decide which call you make:
   package - later in the same Demand, or on a finished Demand reached through
   `wakeflow_continue_demand` first (`lineage-continuation-required` names the
   target to continue).
-- Re-testing after remediation: a retest package.
+- Re-testing after remediation, or after the user chose to replace the test
+  contract: a retest package.
 
 One active lineage per repository. A second unfinished target in the same
 repository is refused - finish or supersede the first.
@@ -82,6 +86,26 @@ with the step's place in `path`, a criterion without a step as
 `test-contract-uncovered:<item>`, and `step-item-unknown` names the real count as `acceptance-items:<n>` -
 because a Demand gets one test contract per generation and completion requires
 that contract to cover the whole list.
+
+Write the steps from the testing decisions the user confirmed: each step is
+the check its criterion has under the same `ac-N` in the testing decision of
+the criterion's own package - the requirement's landing document, or for a
+supplement's criterion (`<requirementId>/ac-N`) that supplement's landing
+document, which you then select in `selectedAuthorityMemberRefs` beside the
+requirement's so Test's reading order lists both. Say so in its `given`
+("the testing decision's check for ac-3: ...", naming the package for a
+supplement's criterion), and a measured check keeps its number of runs and
+its verdict rule. Carry the environment the testing decision describes into
+the contract: `setupPolicy: fresh-per-attempt` when each attempt starts from a
+reset, and who installs what and what shares the checkout into the steps'
+`given` or the `confirmedContext`. A check compared against the code
+before the change needs that side in the package: put the target's run before
+its first edit, as its report gives it, into the `confirmedContext`. Where a
+step must depart from its confirmed check - a command the environment needs,
+a detail the check left open - write the step as it has to be and put each
+departure with its reason into the `confirmedContext`. Test compares the
+contract with the testing decision and lists every departure it finds in its
+report's `risks`.
 
 Writing a test step: one question with a named object boundary, checked at
 the lowest layer that can prove that criterion, with an observable signal and
@@ -114,7 +138,8 @@ covered. What is yours at planning:
 - Let the requirement speak for the checks. The package's `sectionAnchors`
   are the requirement sections the prompt tells the target to read: name the
   testing decision there (`testing-decision`: the commands, what is known of
-  each baseline) and put the command into the anchor's probe. "Not measured"
+  each baseline) and put the command into the anchor's probe, or the citation
+  of the testing decision's check when it lists one. "Not measured"
   stays "not measured": never turn it into a fact, and never write "all pass"
   into an anchor on nobody's measurement.
 - When the requirement has a "Decisions the Controller may take" section,

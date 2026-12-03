@@ -59,11 +59,13 @@ you touched anything. Nobody measured that for you: you measure it, in the
 checkout you work in, so that before and after differ by your change alone.
 
 - **Before the first edit**, run the checks the package's anchors name - an
-  anchor's probe is the command - or, when none is named, the repository's own
-  checks for the files you will touch. Write down the exact command, the
-  revision, the runtime version, anything outside your checkout the result
-  depends on (a sibling repository's build output: present or absent), the
-  totals, and every failing check by the name the runner prints.
+  anchor's probe is the command, or names the testing decision's check for
+  its criterion, which you then run as far as your checkout can - or, when
+  none is named, the repository's own checks for the files you will touch.
+  Write down the exact command, the revision, the runtime version, anything
+  outside your checkout the result depends on (a sibling repository's build
+  output: present or absent), the totals, and every failing check by the name
+  the runner prints.
 - **A red baseline is a finding.** It is not a stop, and beyond what the
   package asks you to fix it is not yours: never "fix" a pre-existing failure
   as a side effect, and never install or build in another repository to make

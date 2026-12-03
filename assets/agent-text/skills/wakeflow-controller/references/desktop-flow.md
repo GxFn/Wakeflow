@@ -134,7 +134,10 @@ session is gone: archived (it can be restored) or not there at all (it
 cannot). A default `list_sessions` returns twenty rows and leaves archived
 sessions out, and the helper's `sessions` sees only running processes; a
 session missing from either may still be in the sidebar, so neither proves
-anything but presence. The judgment's steps on this transport:
+anything but presence. A listing of the whole sidebar also shows sessions
+that are not this workspace's: to look at one window, read that one session
+by its desktop id and never take the whole listing. The judgment's steps on
+this transport:
 
 - `unarchive_session` restores an archived session; its binding stays, and a
   delivery it refused is re-armed and sent again.
@@ -246,25 +249,27 @@ callback's `user-prompt-submit` record in the Controller session.
 
 `runtime-artifact-outdated` means this session's Wakeflow server predates
 the installed plugin, and an outdated server refuses writes. On this
-transport the desktop app reloads the MCP server on its own within a few
-turns: tell the user in one sentence that the update is being picked up,
-and check `wakeflow_status` on your next turns until it shows the runtime
-artifact current. Then call `wakeflow_verify`, and preview and apply
-reconcile for the gates it names (`host-settings-assets`, the helper's own
-bytes). If the server has not reloaded after a few turns, ask the user to
-archive and unarchive this Controller session, then message it: that message
-restarts its process on the current artifact (a session whose process already
-ended restarts the same way on its next message, with no archive). An archived
-session is restored from the app's list of archived sessions; when the user
-cannot find it there, another session of theirs outside this workspace can
-bring it back with `unarchive_session`. Nothing is relocated.
+transport a session's process may keep the old server for hours, so do not
+wait for it to change: tell the user in one sentence that the update is not
+picked up yet, and read `wakeflow_status` again on your next turn. When it
+still shows the runtime artifact outdated, ask the user, in one sentence, to
+archive this Controller session, restore it and then send it a message: that
+message restarts its process on the current artifact (a session whose process
+already ended restarts the same way on its next message, with no archive).
+If status still shows it outdated after that message, tell the user and write
+nothing until it changes. Once status shows the runtime artifact current, call
+`wakeflow_verify`, and preview and apply reconcile for the gates it names
+(`host-settings-assets`, the helper's own bytes). An archived session is restored from the app's list
+of archived sessions; when the user cannot find it there, another session of
+theirs outside this workspace can bring it back with `unarchive_session`.
+Nothing is relocated.
 
 Peer windows that started under the older plugin show `runtime: stale`, and
 `wakeflow_verify` reports them as `windows-refresh-pending:<n>` on a passing
-gate: the app ends an idle session's process after about half an hour, and the
-session's next message then starts it on the current artifact. Restart none of
-them and send none a message to clear the state; status lists no action for
-them. Before a delivery, look for the delivery's own `windowId` among the
+gate: a session runs on the current artifact once its old process has ended
+and its next message has started a new one, and that process may live for
+hours. Restart none of them and send none a message to clear the state; status
+lists no action for them. Before a delivery, look for the delivery's own `windowId` among the
 `stale` windows of the status you read for this step - by `windowId`, never by
 role or from an earlier read: two product windows share a role, and a window
 leaves that list once its session has taken a message. Only when it is there,

@@ -202,7 +202,8 @@ manifest produces `manifest-unavailable` / `runtime-artifact-unavailable`.
 Inspect the installation and reload this server before it performs maintenance.
 The owner named in `next` comes from the host profile: `controller` where this
 Controller can restart its own window in place through the host procedure
-below, `user` where only an application restart reloads the server.
+below, `user` where only the user can restart it - the application on Codex,
+the session (archived and restored) on Claude Code under desktop sessions.
 These checks do not identify the host-selected sibling installation.
 
 The serving MCP rejects mutations while its own manifest has changed or is

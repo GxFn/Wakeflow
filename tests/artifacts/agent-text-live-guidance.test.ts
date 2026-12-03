@@ -9,6 +9,9 @@ import {
 } from "../../src/capabilities/observation/decide.js";
 import {
   analyzePackageDocuments,
+  boundSummarySections,
+  SUMMARY_SECTION_MAXIMUM,
+  SUMMARY_TOTAL_MAXIMUM,
   summaryWithDefaultsAndAssumptions,
 } from "../../src/capabilities/requirement/decide.js";
 import {
@@ -17,13 +20,24 @@ import {
   deriveResumptionBlockers,
   deriveTestDecisionBlockers,
   planEvidenceLocator,
+  testContractDecisionOptions,
 } from "../../src/capabilities/result-review/decide.js";
+import { deriveContractReplacementStepBlockers } from "../../src/capabilities/tasking/decide.js";
 import { WAKEFLOW_DEMAND_COMPLETION_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-demand-completion-result.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-implementation-review-decision-request.generated.js";
 import { WAKEFLOW_IMPLEMENTATION_REVIEW_DECISION_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-implementation-review-decision-result.generated.js";
 import { WAKEFLOW_RECORD_EVIDENCE_RESULT_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-record-evidence-result.generated.js";
+import { WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-requirement-publication-request.generated.js";
+import { WAKEFLOW_TARGET_RESULT_IMPORT_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-target-result-import-request.generated.js";
+import { WAKEFLOW_TARGET_TASK_PLANNING_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-target-task-planning-request.generated.js";
 import { WAKEFLOW_TEST_REVIEW_DECISION_REQUEST_SCHEMA } from "../../src/contracts/generated/entrypoints/wakeflow-test-review-decision-request.generated.js";
 import { resolveRequirementSectionAnchor } from "../../src/contracts/vocabulary/requirement-sections.js";
+import { REQUIRED_REQUIREMENT_SECTIONS } from "../../src/contracts/vocabulary/requirement-sections.js";
+import {
+  RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS,
+  realEnvironmentCriteriaBlockers,
+  TEST_CONTRACT_STEP_MAXIMUM,
+} from "../../src/contracts/vocabulary/test-step-vocabulary.js";
 import {
   TEST_CONTRACT_KEEP_OPTION,
   TEST_CONTRACT_REPLACEMENT_OPTION,
@@ -47,7 +61,13 @@ import {
   CODEX_AGENT_TEXT_PLACEHOLDERS,
   renderCodexAgentText,
 } from "../../src/hosts/codex/codex-agent-text-profile.js";
+import { parseMarkdownListItems } from "../../src/kernel/markdown-sections.js";
 import { deriveNextProjection } from "../../src/kernel/next-projection.js";
+import { acceptanceCriterionLabel } from "../../src/governance/ledger/requirement-acceptance.js";
+import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
+import { claudeCodeWorkspaceHostResourceProfile } from "../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
+import { createWakeflowSupportMemoryAuthority } from "../../src/workspace/support/wakeflow-support-memory-authority.js";
+import { createMinimalWakeflowConfig } from "../configuration/wakeflow-config.fixture.js";
 
 /**
  * 级别 5（制品与发布）：出厂文本的现场指引钉子。
@@ -866,9 +886,10 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "`close --window <windowId>` (the binding stays; this is not a decommission), `launch --window <windowId> --wait 60`",
       'with `operation: "replace"`',
       "Under desktop sessions nothing restarts in place",
-      "an outdated server refuses writes (`runtime-artifact-outdated`), and the desktop app reloads the MCP server on its own within a few turns",
-      "check `wakeflow_status` on your next turns until it shows the runtime artifact current, then call `wakeflow_verify` and preview and apply reconcile",
-      "if it has not reloaded after a few turns, ask the user to archive and unarchive this Controller session and message it",
+      // 1.4.11 B5（X39，门日志 §13.337）：宿主的时机不写成事实；下一轮服务仍然过期就请使用者归档、恢复再发消息。
+      "an outdated server refuses writes (`runtime-artifact-outdated`), and a session's process may keep the old server for hours",
+      "read `wakeflow_status` again on your next turn; when it still shows the runtime artifact outdated, ask the user in one sentence to archive this Controller session, restore it and message it",
+      "Once status shows the runtime artifact current, call `wakeflow_verify` and preview and apply reconcile",
       "relocate does not apply on this transport",
     ],
     "windowResume",
@@ -964,16 +985,19 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
   const update = CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.pluginUpdateSteps;
   ok(
     flat(update.en).includes(
-      "under desktop sessions the desktop app reloads each session's Wakeflow server on its own within a few turns - if the Controller's does not, archive and unarchive it and " +
-        "message it, which restarts its process on the current artifact -",
+      "under desktop sessions a session's process may keep the old Wakeflow server for hours - when the Controller says its own is still outdated, archive the Controller session, restore it and send it a message, which restarts its process on the current artifact -",
     ),
   );
-  ok(flat(update.zh ?? "").includes("桌面 app 会在几个回合内自行重载各会话的 Wakeflow 服务"));
+  ok(
+    flat(update.zh ?? "").includes(
+      "一个会话的进程可能几个小时都跑着旧的 Wakeflow 服务——Controller 说它自己的服务仍然过期时，把 Controller 会话归档、恢复，再给它发一条消息",
+    ),
+  );
   for (const text of [flat(update.en), flat(resume), flat(sourceAll(DESKTOP_REFERENCES))]) {
     equal(
       text.includes("quit and reopen"),
       false,
-      "X20: the desktop app reloads the server itself",
+      "X20, X39: no step asks the user to quit and reopen the desktop app",
     );
   }
 
@@ -1093,8 +1117,8 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "Never work around a classifier refusal",
       "`<program>` for the primary pod, `<program> · <pod>` for a worktree pod",
       "after a reconcile you recreate a missing group the same way",
-      "the desktop app reloads the MCP server on its own within a few turns",
-      "archive and unarchive this Controller session, then message it: that message",
+      "On this transport a session's process may keep the old server for hours, so do not wait for it to change",
+      "When it still shows the runtime artifact outdated, ask the user, in one sentence, to archive this Controller session, restore it and then send it a message: that message restarts its process on the current artifact",
       "`wakeflow_verify` reports them as `windows-refresh-pending:<n>` on a passing gate",
       "Restart none of them and send none a message to clear the state",
       "A `reconfigure` can switch the transport when no Demand is active and no worktree pod is open",
@@ -1404,7 +1428,7 @@ test("1.4.11 B4：写错的测试步骤的出路——两份制品的评审参�
     includesAll(
       review,
       [
-        "record `escalate` with classification `harness-defect` and `stepIds` naming the failed steps Test classed `harness-defect` or `needs-decision`",
+        "Record `escalate` with classification `harness-defect` and `stepIds` naming the failed steps Test classed `harness-defect` or `needs-decision`",
         "Leave `userDecision.options` out: Wakeflow writes",
         "record the answer's `chosenOption` as the exact token",
         "named steps may change, every other step stays word for word",
@@ -1457,6 +1481,498 @@ test("1.4.11 B4：写错的测试步骤的出路——两份制品的评审参�
       view,
     ),
     ["escalation-options-fixed", "harness-steps-missing"],
+  );
+});
+
+/**
+ * 1.4.11 B5（Design/Test 设计第 3、4 节与第 5 节，计划第 11、12 节，门日志 §13.338 的走查）：怎样检查在工作开始之前写进
+ * 使用者确认的那一页。Design 在测试决策里给每条验收标准一条检查、按 `ac-N` 列出；Controller 照它写合同，出入写进
+ * 包的上下文；Test 列出出入、记下环境与每步的耗时与次数，留一份查法清单；写错的一步的出路写全。下面各组钉的是规则：
+ * 文字点名的数、成员、取值与拒绝码由代码给出（解析器、两份请求 Schema、摘要与评审的判定、替换合同的比较、选项的文字）。
+ */
+const TEST_PLANNING_SCHEMA: unknown = WAKEFLOW_TARGET_TASK_PLANNING_REQUEST_SCHEMA;
+const IMPORT_REQUEST_SCHEMA: unknown = WAKEFLOW_TARGET_RESULT_IMPORT_REQUEST_SCHEMA;
+const HARNESS_INVENTORY = "harnesses/inventory.md";
+/** 最小配置里的 Test 面（`topology.supportSurfaces` 里 capability 为 test 的那一项）。 */
+function minimalTestSurface() {
+  const config = parseWakeflowConfig(createMinimalWakeflowConfig());
+  const surface = config.topology.supportSurfaces.find((entry) => entry.capability === "test");
+  if (surface === undefined) throw new Error("the minimal config has no Test surface");
+  return { config, surface };
+}
+
+type AdmissionStep = Parameters<typeof deriveTestDecisionBlockers>[1]["steps"][number];
+
+function admissionStep(
+  stepId: string,
+  verdict: "pass" | "fail",
+  classification: "harness-defect" | "needs-decision" | "product-defect" | null,
+): AdmissionStep {
+  return {
+    stepId,
+    given: "given",
+    when: "when",
+    expected: "expected",
+    observed: "observed",
+    evidence: null,
+    verdict,
+    failure:
+      classification === null
+        ? null
+        : { classification, likelyOwner: "test", recommendedAction: "Expect three rows." },
+    baseline: null,
+  };
+}
+
+function contractStep(stepId: string, given: string) {
+  return {
+    stepId,
+    given,
+    when: "when",
+    // biome-ignore lint/suspicious/noThenProperty: Given/When/Then 合同步骤字段（§13.85 D1）
+    then: "then",
+    requirementRef: { recordDigest: "sha256:record", itemId: `ac-${stepId.slice(3)}` },
+  };
+}
+
+test("1.4.11 B5：Design 把每条标准的检查写在测试决策里、按 ac-N 列出而不写在标准下面，度量检查事先写明次数与判法，真实环境写明环境；20 条与摘要的两个上限取自代码；大的结果排成一串包", () => {
+  const reference = flat(source(REQUIREMENT_PACKAGE));
+  includesAll(
+    reference,
+    [
+      "Give every acceptance criterion one check, as a top-level item of this section that starts with the criterion's `ac-N`",
+      "what is observed, how (the command or the action, taken from the code facts you read) and against what",
+      "Write the checks here and never under the criterion: a line indented under a criterion becomes part of that criterion's text, which the user confirms and nobody may change afterwards",
+      "the check states, before anything is run, what is measured and how, how many runs are taken and how the verdict is read from them",
+      "A miss is a miss: it is not washed out by running again until a run passes",
+      "where the steps run, and whether the dependencies are installed there and who installs them",
+      "how data is prepared, and what is reset between attempts and how",
+      "what else uses the same checkout or resource while the steps run",
+      "about how long each step takes",
+      "Write each check so Test can follow it as given / when / then",
+      `holds \`${HARNESS_INVENTORY}\`, read it first`,
+      "the Test surface - the entry of `topology.supportSurfaces` in `wakeflow.config.json` whose `capability` is `test`, its `path` relative to the workspace root",
+      "the Controller hands it to the target as the anchor's probe, and the target runs what its checkout can run before its first edit and after its last commit",
+      "A supplement numbers its criteria from `ac-1` again and writes their checks in its own testing decision",
+      "Recommend `real-environment` when the change has runtime behavior or behavior across repositories",
+      "stage it as a chain: the package for now, and the later ones published parked with their triggers",
+      "How large the result is, the user decides; do not enlarge a requirement on your own",
+    ],
+    "design reference",
+  );
+  // 文字列出的三种模式就是发布请求认的那三种。
+  const modes = schemaNode(
+    WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA,
+    "$defs",
+    "testingDecision",
+    "properties",
+    "mode",
+    "enum",
+  ) as readonly string[];
+  deepEqual(modes, ["controller-only", "real-environment", "not-applicable"]);
+  ok(
+    reference.includes(
+      `**Testing decision.** The mode - \`${modes[0]}\`, \`${modes[1]}\` or \`${modes[2]}\` - and how each criterion is checked`,
+    ),
+  );
+
+  // 缩进在标准下面的行并进那一条：发布与规划读标准用的是同一个解析器。
+  const criteria = parseMarkdownListItems(
+    "1. The export lists every row.\n   - check: run the export and count the rows\n2. A viewer sees no download button.",
+    "ac",
+  );
+  deepEqual(
+    criteria.map((item) => item.itemId),
+    ["ac-1", "ac-2"],
+  );
+  ok(criteria[0]?.text.includes("check: run the export and count the rows"));
+  // 文字里的例子：测试决策一节的每个顶层条目都以它的 ac-N 开头（度量工具按这个开头数检查）。
+  for (const rendered of [
+    renderClaudeCodeAgentText(source(REQUIREMENT_PACKAGE), "en"),
+    renderCodexAgentText(source(REQUIREMENT_PACKAGE), "en"),
+  ]) {
+    const example = /```text\n(## Testing decision\n[\s\S]*?)```/u.exec(rendered)?.[1];
+    ok(example !== undefined, "the reference shows a testing decision with its checks");
+    const checks = parseMarkdownListItems(example ?? "", "item");
+    deepEqual(
+      checks.map((check) => /^(ac-[1-9][0-9]*):/u.exec(check.text)?.[1]),
+      ["ac-1", "ac-2"],
+    );
+  }
+
+  // 20 条：一条标准恰好一步，步骤至多这么多（规划请求的 Schema）。
+  const maximumSteps = schemaNode(
+    TEST_PLANNING_SCHEMA,
+    "$defs",
+    "testContractRequest",
+    "properties",
+    "steps",
+    "maxItems",
+  );
+  equal(maximumSteps, TEST_CONTRACT_STEP_MAXIMUM);
+  // 超了的包在预览就被挡住（1.4.11 的代码改动），阻塞项就是发布预览与续接共用的那一个。
+  equal(
+    realEnvironmentCriteriaBlockers(TEST_CONTRACT_STEP_MAXIMUM + 1)[0],
+    `real-environment-criteria-exceeded:${TEST_CONTRACT_STEP_MAXIMUM + 1}:${TEST_CONTRACT_STEP_MAXIMUM}`,
+  );
+  includesAll(
+    reference,
+    [
+      `A real-environment package holds at most ${maximumSteps} acceptance criteria: its test contract carries exactly one step per criterion and at most ${maximumSteps} steps, so preview blocks a larger one (\`real-environment-criteria-exceeded:<count>:${maximumSteps}\`) and it cannot be confirmed`,
+      "Split the result into a chain of packages, or choose `controller-only`",
+      `A supplement's criteria join its Demand's: when they would take the Demand past ${maximumSteps}, the continuation that attaches the supplement is refused with the same reason, and preview cannot see that total`,
+      "publish that work as a requirement of its own, parked until the Demand completes",
+    ],
+    "design reference",
+  );
+  // 补充包的 landing 文档必须有测试决策：它的标准的检查写在那里。
+  ok(REQUIRED_REQUIREMENT_SECTIONS.supplement.landing.includes("testing-decision"));
+  // 文字指的配置项真在配置里：Test 面是 capability 为 test 的支撑面，带相对路径。
+  equal(typeof minimalTestSurface().surface.path, "string");
+
+  // 摘要的两个上限与两个阻塞码：截过的一节与超了的合计都挡住预览。
+  ok(
+    reference.includes(
+      `Each section of the summary holds at most ${SUMMARY_SECTION_MAXIMUM.toLocaleString("en-US")} code points, and the whole summary at most ${SUMMARY_TOTAL_MAXIMUM.toLocaleString("en-US")}`,
+    ),
+  );
+  const requirementPath = parsePortableResourcePath("requirement.md");
+  const summarySection = (anchor: string, length: number) => ({
+    path: requirementPath,
+    anchor,
+    heading: anchor,
+    text: "x".repeat(length),
+  });
+  const cut = boundSummarySections([summarySection("goal", SUMMARY_SECTION_MAXIMUM + 1)], "");
+  deepEqual(cut.blockers, [`summary-section-truncated:${requirementPath}#goal`]);
+  ok(cut.sections[0]?.text.endsWith("…"));
+  const sectionCount = Math.floor(SUMMARY_TOTAL_MAXIMUM / SUMMARY_SECTION_MAXIMUM) + 1;
+  const over = boundSummarySections(
+    Array.from({ length: sectionCount }, (_value, index) =>
+      summarySection(`s${index}`, SUMMARY_SECTION_MAXIMUM),
+    ),
+    "",
+  );
+  deepEqual(over.blockers, ["summary-total-exceeded"]);
+  ok(
+    reference.includes(
+      'A longer section is cut and ends with "…" (`summary-section-truncated:<path>#<anchor>`), and a longer whole is `summary-total-exceeded`: either one blocks the preview, which then returns no `planDigest`, so nothing can be confirmed or published until you shorten the package or split it',
+    ),
+  );
+
+  const design = flat(source(DESIGN));
+  includesAll(
+    design,
+    [
+      "the testing decision gives every criterion one check under its `ac-N`",
+      "A summary section cut short, or a summary over its total, is such a blocker: shorten the package or split it - a cut page is never confirmed",
+      "A result larger than one package is not a stop: stage it as a chain - the package for now, the later ones published parked with their triggers",
+      `So is a real-environment package with more than ${TEST_CONTRACT_STEP_MAXIMUM} acceptance criteria: split the result into a chain of packages`,
+    ],
+    DESIGN,
+  );
+  // 被取代的停点：范围超出一个包不再是停下来的理由。
+  equal(design.includes("when the scope would need more than one package"), false);
+});
+
+test("1.4.11 B5：Controller 照使用者确认的测试决策写合同——每一步引用它的检查、出入写进 confirmedContext 由 Test 列出，度量检查的次数与判法不动；探针引用而不抄写；成员与取值在规划请求里", () => {
+  for (const rendered of [claude(DELIVERY), codex(DELIVERY)]) {
+    includesAll(
+      rendered,
+      [
+        "Write the steps from the testing decisions the user confirmed: each step is the check its criterion has under the same `ac-N` in the testing decision of the criterion's own package",
+        "or for a supplement's criterion (`<requirementId>/ac-N`) that supplement's landing document, which you then select in `selectedAuthorityMemberRefs` beside the requirement's so Test's reading order lists both",
+        "Say so in its `given`",
+        "put the command into the anchor's probe, or the citation of the testing decision's check when it lists one",
+        "a measured check keeps its number of runs and its verdict rule",
+        "`setupPolicy: fresh-per-attempt` when each attempt starts from a reset",
+        "put the target's run before its first edit, as its report gives it, into the `confirmedContext`",
+        "write the step as it has to be and put each departure with its reason into the `confirmedContext`",
+        "Test compares the contract with the testing decision and lists every departure it finds in its report's `risks`",
+        "the probe cites it (\"the testing decision's check for ac-3\", naming the package for a supplement's criterion) instead of copying it",
+        "Re-testing after remediation, or after the user chose to replace the test contract: a retest package",
+      ],
+      DELIVERY,
+    );
+  }
+  ok(
+    schemaNode(
+      TEST_PLANNING_SCHEMA,
+      "$defs",
+      "testTaskPackageRequest",
+      "properties",
+      "confirmedContext",
+    ) !== undefined,
+  );
+  ok(
+    (
+      schemaNode(
+        TEST_PLANNING_SCHEMA,
+        "$defs",
+        "testContractRequest",
+        "properties",
+        "setupPolicy",
+        "enum",
+      ) as readonly string[]
+    ).includes("fresh-per-attempt"),
+  );
+  ok(
+    schemaNode(TEST_PLANNING_SCHEMA, "$defs", "testContractStepRequest", "properties", "given") !==
+      undefined,
+  );
+  ok(
+    schemaNode(
+      TEST_PLANNING_SCHEMA,
+      "$defs",
+      "testTaskPackageRequest",
+      "properties",
+      "selectedAuthorityMemberRefs",
+    ) !== undefined,
+  );
+  // 一个补充包的标准在合同与覆盖里写作 `<requirementId>/ac-N`，与文字一致。
+  equal(
+    acceptanceCriterionLabel("requirement_22222222-2222-4222-8222-222222222222", "ac-1"),
+    "requirement_22222222-2222-4222-8222-222222222222/ac-1",
+  );
+  // 目标那一侧：探针也可以是测试决策里那条检查的引用，目标照着它跑。
+  ok(
+    flat(source(CRAFT)).includes(
+      "an anchor's probe is the command, or names the testing decision's check for its criterion, which you then run as far as your checkout can",
+    ),
+  );
+});
+
+test("1.4.11 B5：评审参考把出路写全——再跑还是走出路、needs-decision 也走、使用者看到什么、没有尝试时照旧意味着什么、替换只改点名的步骤；码与说法取自判定、替换合同的比较与选项的文字", () => {
+  for (const review of [claude(REVIEW), codex(REVIEW)]) {
+    includesAll(
+      review,
+      [
+        "escalate with `product-defect`, which authorizes remediation on the affected implementation targets in the same commit, with `needs-decision` for what only the user can settle, or with `harness-defect` for a step that is itself wrong",
+        "When a step or the harness that ran it is wrong - the step's expected value, method or setup contradicts the criterion or the code facts, or Test's own harness failed it",
+        "another attempt when a corrected run of the same frozen step could pass, the way out when the step's text must change, as for a failed step Test classed `needs-decision`, which no rerun settles",
+        "writes `replace-test-contract`, whose `impact` gives Test's recommended action for each named step (one line each, cut when long), and `keep-test-contract`, whose `impact` says whether a rerun remains",
+        "Put both options to the user with their `impact`, as the unit shows them, and record the answer's `chosenOption` as the exact token",
+        "an answer without one is refused",
+        "every other step stays word for word (`contract-step-changed:<id>`)",
+        "with no rerun left, the only ways on are another escalation or cancelling the Demand",
+        // 1.4.11 的代码改动：续接并入补充包时数总条目。
+        `as is one taking a real-environment Demand past ${TEST_CONTRACT_STEP_MAXIMUM} criteria (\`real-environment-criteria-exceeded\`)`,
+      ],
+      "review reference",
+    );
+    // 评审 M8：升级只说产品缺陷一种的旧句子不再出现。
+    equal(review.includes("escalate with a product defect, which authorizes"), false);
+  }
+  const review = claude(REVIEW);
+  // needs-decision 再跑不了，却能点名；通过的步骤点不了；同一结果里有产品缺陷先走缺陷修复。
+  equal(RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS.includes("needs-decision"), false);
+  ok(RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS.includes("harness-defect"));
+  const view = (steps: readonly AdmissionStep[]) => ({
+    outcome: "completed" as const,
+    targetCompletion: { status: "pending" as const },
+    steps,
+    attemptCount: 1,
+    maxAttempts: 2,
+    previouslyFlakyStepIds: [],
+    resumed: false,
+  });
+  const escalate = (stepIds: readonly string[]) => ({
+    decision: "escalate" as const,
+    escalation: { classification: "harness-defect" as const, stepIds, userDecision: {} },
+  });
+  deepEqual(
+    deriveTestDecisionBlockers(
+      escalate(["ts-1"]),
+      view([admissionStep("ts-1", "fail", "needs-decision")]),
+    ),
+    [],
+  );
+  const blockers = deriveTestDecisionBlockers(
+    escalate(["ts-2"]),
+    view([admissionStep("ts-1", "fail", "product-defect"), admissionStep("ts-2", "pass", null)]),
+  );
+  deepEqual(blockers, ["harness-step:ts-2", "harness-product-defect:ts-1"]);
+  for (const blocker of blockers) {
+    ok(review.includes(`\`${blocker.replace(/ts-[0-9]+$/u, "<id>")}\``), blocker);
+  }
+  // 替换合同：没点名的一步改了被拒，点名的一步可以改。
+  deepEqual(
+    deriveContractReplacementStepBlockers(
+      [contractStep("ts-1", "a"), contractStep("ts-2", "b")],
+      [contractStep("ts-1", "changed"), contractStep("ts-2", "changed")],
+      ["ts-1"],
+    ),
+    ["contract-step-changed:ts-2"],
+  );
+  // "照旧"在没有尝试时说的就是 Wakeflow 写进选项里的那句；换合同的选项一行一条 Test 的原话。
+  const [replace, keep] = testContractDecisionOptions({
+    language: "en",
+    namedSteps: [{ stepId: "ts-1", criterion: "ac-1", recommendedAction: "Expect three rows." }],
+    rerunAdmissible: false,
+    attemptCount: 2,
+    maxAttempts: 2,
+  });
+  ok(keep.impact.includes("the only ways on are another escalation or cancelling the Demand"));
+  ok(replace.impact.includes("ts-1 (ac-1): Expect three rows."));
+  // "一行一条、长了就截"：建议动作里的换行并成一行，过长的以省略号截断（Test 的文字因此叫它把改正后的步骤写在前面）。
+  const [long] = testContractDecisionOptions({
+    language: "en",
+    namedSteps: [
+      { stepId: "ts-1", criterion: "ac-1", recommendedAction: `Fix it.\n${"x".repeat(5_000)}` },
+    ],
+    rerunAdmissible: true,
+    attemptCount: 1,
+    maxAttempts: 2,
+  });
+  const line = long.impact.split("\n").find((entry) => entry.startsWith("ts-1 (ac-1): ")) ?? "";
+  ok(line.startsWith("ts-1 (ac-1): Fix it. x"), line.slice(0, 40));
+  ok(line.endsWith("…") && line.length < 5_000);
+});
+
+test("1.4.11 B5：Test 列出合同与确认过的检查的出入、记下环境事实与每步的耗时与次数，度量步骤不靠重跑，查不出差别的步骤照实报通过；harness-defect 以标准为准；查法清单在 harnesses/ 下，Design 读同一份", () => {
+  for (const skill of [claude(TEST), codex(TEST)]) {
+    includesAll(
+      skill,
+      [
+        "Find that check by the step's criterion - its requirement and its `ac-N` (`references/test-execution.md`) - whether the step cites it or not",
+        "list in the report's risks every place where a step differs from its confirmed check, or that its criterion has none",
+        "with the wall time and the number of runs",
+        "A measured step takes the number of runs and the verdict rule its check states; never run it again to turn a miss into a pass",
+        `and the inventory \`${HARNESS_INVENTORY}\` of the harnesses you keep there`,
+        "every step that would also pass on the code before the change",
+      ],
+      TEST,
+    );
+  }
+  for (const execution of [claude(TEST_EXECUTION), codex(TEST_EXECUTION)]) {
+    includesAll(
+      execution,
+      [
+        "Every difference - another command, another expected value, a setup the check does not name, a part of the check the step leaves out - goes into the report's risks",
+        "Write down the environment facts as you find them: which environment, how it was reset, which commit each repository stands at, whether its dependencies are installed and by whom, what else uses the same checkout or resource while you run, and what is real and what is a stand-in",
+        "Write the wall time and the number of runs into the step's observation",
+        "Never run it again to turn a miss into a pass, and never report the best run alone",
+        "Report it as passed when it passed",
+        "add a line to the risks saying that the step does not tell the change apart",
+        "the step, or the harness or setup you ran it with, is wrong: the step's expected value, method or setup contradicts its criterion or the code facts (the criterion is the authority, not the step), or your own harness or setup did not do what the step says",
+        "Say in `recommendedAction` which part is wrong and what the corrected step or harness should be",
+        // 补充包的标准：检查按需求与 ac-N 一起认，写在补充包自己的 landing 里；没有检查时照实说。
+        "A check is identified by the step's criterion - its requirement and its `ac-N`, both in the step's `requirementRef`",
+        "A supplement package numbers its criteria afresh from ac-1: for one of them (`<requirementId>/ac-N`; the step's `requirementRef` carries that package's record digest) the check is in the testing decision of the supplement's own landing document, which the task package selects as an authority member beside the requirement's",
+        "one that cites nothing is compared with the check under its criterion just the same",
+        "when the testing decision has no check under that criterion, say that the step had no confirmed check to compare against",
+        // 评审 M2 的四条与 S3：做不了的一步、没写次数的度量、改动前的版本、需要决定的一步。
+        "is reported with that step as `blocked`, never worked around: `harness-defect` when the contract's own setup forbids what the step needs (its text has to change), `environment` when someone outside the contract must provide it",
+        "When the check states neither, say so in the risks, with how many runs you took and how you read them",
+        "Run the code before the change yourself only when the contract says how to bring that revision up in the environment and a step names it",
+        "Say in `recommendedAction` what the decision is and how the step would read after it",
+        "A failed `harness-defect` step whose text must change, or any failed `needs-decision` step, is not rerun",
+        "who reads your `recommendedAction` for each named step - joined into one line and shortened when long, so put the corrected step first - and may replace the contract",
+        "another attempt when a corrected run of this same step could pass",
+        "the criterion is ambiguous, or two instructions conflict",
+        `Keep \`${HARNESS_INVENTORY}\` under the Test surface`,
+        "It is not state - Wakeflow neither reads nor checks it",
+      ],
+      TEST_EXECUTION,
+    );
+    // 旧的 harness-defect 定义（"测错了东西、基线过期"）被以标准为准的那一条取代。
+    equal(execution.includes("it tests the wrong thing, its baseline is stale"), false);
+  }
+  // 文字点名的成员真在导入请求里。
+  ok(
+    schemaNode(IMPORT_REQUEST_SCHEMA, "$defs", "testReportContent", "properties", "risks") !==
+      undefined,
+  );
+  ok(schemaNode(IMPORT_REQUEST_SCHEMA, "$defs", "step", "properties", "observed") !== undefined);
+  deepEqual(schemaNode(IMPORT_REQUEST_SCHEMA, "$defs", "failure", "required"), [
+    "classification",
+    "likelyOwner",
+    "recommendedAction",
+  ]);
+  // 步骤引用的验收条目带记录摘要与条目号：文字说的"按需求与 ac-N 一起认"就是这两个成员。
+  deepEqual(schemaNode(TEST_PLANNING_SCHEMA, "$defs", "requirementRef", "required"), [
+    "recordDigest",
+    "sectionAnchor",
+    "itemId",
+  ]);
+  // Test 自己的 harness 资源是支撑面记忆允许写的（照代码渲染出的 Test 面记忆）；Design 读同一份清单。
+  const { config, surface } = minimalTestSurface();
+  ok(
+    createWakeflowSupportMemoryAuthority(
+      config,
+      claudeCodeWorkspaceHostResourceProfile,
+      surface.surfaceId,
+    ).body.includes("explicitly Test-owned harness or fixture assets"),
+  );
+  ok(flat(source(REQUIREMENT_PACKAGE)).includes(`\`${HARNESS_INVENTORY}\``));
+});
+
+test("1.4.11 B5（X39）：desktop 上更新之后不把宿主的时机写成事实——下一轮仍过期就请使用者归档、恢复再发消息，投递时看同伴的规则不动；看一个窗口只读那一个会话；tmux 服务没了时 README 指回 init", () => {
+  const flow = claude(DESKTOP_FLOW);
+  includesAll(
+    section(flow, PLUGIN_UPDATE_HEADING),
+    [
+      "a session's process may keep the old server for hours",
+      "read `wakeflow_status` again on your next turn",
+      "ask the user, in one sentence, to archive this Controller session, restore it and then send it a message",
+      "that process may live for hours",
+      "If status still shows it outdated after that message, tell the user and write nothing until it changes",
+      // 同伴窗口在投递时才看的那条规则原样留着。
+      "Only when it is there, run `sessions`: when its process is still listed, tell the user and, with their authorization, archive and unarchive that session so the delivery starts a fresh process",
+    ],
+    DESKTOP_FLOW,
+  );
+  const update = CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.pluginUpdateSteps;
+  for (const text of [
+    flat(sourceAll(DESKTOP_REFERENCES)),
+    flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.windowResume.en),
+    flat(update.en),
+    flat(update.zh ?? ""),
+  ]) {
+    for (const stale of ["few turns", "half an hour", "几个回合"]) {
+      equal(text.includes(stale), false, `a host timing stated as fact: ${stale}`);
+    }
+  }
+  ok(
+    flow.includes(
+      "A listing of the whole sidebar also shows sessions that are not this workspace's: to look at one window, read that one session by its desktop id and never take the whole listing",
+    ),
+  );
+  // 服务过期时 `next` 归使用者的那一种宿主，说的是使用者重启什么。
+  for (const rendered of [claude(WINDOWS), codex(WINDOWS)]) {
+    ok(
+      rendered.includes(
+        "`user` where only the user can restart it - the application on Codex, the session (archived and restored) on Claude Code under desktop sessions",
+      ),
+    );
+  }
+  ok(
+    claude("commands/status.md").includes(
+      "`user` under desktop sessions, where the user archives and restores the Controller session",
+    ),
+  );
+  ok(
+    flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.windowResume.en).includes(
+      "still outdated after that, tell the user and write nothing until it changes",
+    ),
+  );
+
+  const trust = CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.hostTrustSteps;
+  ok(
+    flat(trust.en).includes(
+      "When it is gone - after a restart of the machine, say - start `claude` in the workspace directory and run `/wakeflow:init`: that session checks the workspace and brings the windows back on their own conversations",
+    ),
+  );
+  ok(
+    flat(trust.zh ?? "").includes(
+      "执行 `/wakeflow:init`：这个会话检查工作区，把窗口在它们各自原来的对话上接回来",
+    ),
+  );
+  // "attach 命令与以前相同"：助手的 resume 新建 tmux 会话时打印的就是那一条。
+  ok(
+    /resumed: true,[\s\S]*?\.\.\.\(opened\.exists \? \{\} : sessionHandover\(context, opened\.sessionName\)\)/u.test(
+      CLAUDE_CODE_TMUX_ASSET_CONTENT,
+    ),
   );
 });
 

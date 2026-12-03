@@ -191,9 +191,10 @@ const WINDOW_LAUNCH =
  * `pane-dead`，这里用一句话接回那条续接（open-items Y18，§13.256 现场：Controller 查不到这个 reason，停下来问了用户）。工作区里的助手只由维护部署：还是就地重启之前的旧助手时它以 `argument-unknown` 拒绝 `--in-place`，
  * 这一次只能先由用户 `/mcp` 重连本窗口的服务、再对账装上新助手，然后从头再来。"只能开新会话"的四步
  * （close → launch → replace → mark）从共享参考移到这里，因为它是 tmux 的分步。
- * 桌面：没有就地重启；L18（X20）证实 app 会在几个回合内自行重载过期的 MCP 服务，所以文本让 Controller 等
- * status 显示制品当前后再 verify 与对账，不重载才请用户重开 Controller 会话；没了的会话用 launch + replace
- * 换，不 relocate。
+ * 桌面：没有就地重启；L18（X20）曾看到 app 在几个回合内自行重载过期的 MCP 服务，2026-12-02（X39，门日志
+ * §13.337）没有看到——那个会话的进程活了 9 小时以上，一直跑着旧服务。所以文本不把宿主的时机写成事实：
+ * Controller 读 status，到下一轮服务仍然过期，就用一句话请使用者归档、恢复 Controller 会话再发一条消息；
+ * status 显示制品当前后再 verify 与对账；没了的会话用 launch + replace 换，不 relocate。
  */
 const WINDOW_RESUME =
   "under the tmux transport, if this serving MCP is outdated, first tell the user in one " +
@@ -234,14 +235,19 @@ const WINDOW_RESUME =
   "the printed `observation` and the `expectedBindingId` / `expectedBindingDigest` the inspect " +
   "returned, then `mark --window <windowId>`; never reconstruct those calls from your own " +
   "session transcript or from the plugin's source. Under desktop sessions nothing restarts in " +
-  "place: an outdated server refuses writes (`runtime-artifact-outdated`), and the desktop app " +
-  "reloads the MCP server on its own within a few turns, so tell the user in one sentence that " +
-  "the update is being picked up, check `wakeflow_status` on your next turns until it shows " +
-  "the runtime artifact current, then call `wakeflow_verify` and preview and apply reconcile; " +
-  "if it has not reloaded after a few turns, ask the user to archive and unarchive this Controller session and message it: the message restarts its process on the current artifact. " +
-  "Peer windows reported `stale` are `windows-refresh-pending` on a passing gate there: the " +
-  "app ends an idle session's process and its next message starts it on the current artifact, " +
-  "so restart none and send none a message for it; a session is " +
+  "place: an outdated server refuses writes (`runtime-artifact-outdated`), and a session's " +
+  "process may keep the old server for hours, so tell the user in one sentence that the " +
+  "update is not picked up yet and read `wakeflow_status` again on your next turn; when it " +
+  "still shows the runtime artifact outdated, ask the user in one sentence to archive this " +
+  "Controller session, restore it and message it: the message restarts its process on the " +
+  "current artifact; still outdated after that, tell the user and write nothing until it " +
+  "changes. Once status shows the runtime artifact current, call `wakeflow_verify` " +
+  "and preview and apply reconcile. " +
+  "Peer windows reported `stale` are `windows-refresh-pending` on a passing gate there: a " +
+  "session runs on the current artifact once its old process has ended and its next message " +
+  "has started a new one, and that process may live for hours, so restart none and send none " +
+  "a message for it (before a delivery to one, `references/desktop-flow.md` says what to " +
+  "check); a session is " +
   "resumed by sending it a message, so nothing is relocated. A session that is gone (archived " +
   "or deleted) is brought back by you, without asking, and the user is told in one sentence: " +
   "inspect that window with its observation and do the steps - an archived one is restored " +
@@ -445,7 +451,9 @@ const COMMAND_SURFACE_ZH =
  * README 的一次性宿主动作；窗口缺省以 auto 权限模式启动（用户裁决 Q4，§13.134）。两种传输并列
  * （ADR-0025）：tmux 的状态行、attach 命令与每窗的信任对话；桌面的订阅登录、app 在运行、每个目录
  * 的信任记录由用户写（X19：打开目录或运行 `claude`，Controller 从不替用户信任），设权限模式的确认卡每目录一次（X4）；
- * 会话里改过的权限模式与推理强度在配置的限度内保留（1.4.11）。
+ * 会话里改过的权限模式与推理强度在配置的限度内保留（1.4.11）；tmux 服务没了之后，在工作区里起 `claude`、
+ * 运行 `/wakeflow:init` 把窗口在原来的对话上接回来（门日志 §13.338 的走查里这样走通过；助手的 `resume` 新建
+ * tmux 会话时打印同一条 `attach`）。
  */
 const HOST_TRUST_STEPS_EN = [
   "The first time you start Claude Code in the workspace directory, accept the",
@@ -510,6 +518,13 @@ const HOST_TRUST_STEPS_EN = [
   "kept at a relaunch too (under desktop sessions a relaunch uses the configured effort for now).",
   "When it relaunches a window, the Controller tells you each value it kept from that window,",
   "tightened to the config or could not keep.",
+  "",
+  "Under the tmux transport the windows exist only while the tmux server runs. When it is gone -",
+  "after a restart of the machine, say - start `claude` in the workspace directory and run",
+  "`/wakeflow:init`: that session checks the workspace and brings the windows back on their own",
+  "conversations, the Controller window among them, where you continue; the `tmux attach` command",
+  "that brings you to them is the same as before. A product or Test window that no work needs yet",
+  "comes back when work reaches it.",
 ].join("\n");
 
 const HOST_TRUST_STEPS_ZH = [
@@ -551,9 +566,14 @@ const HOST_TRUST_STEPS_ZH = [
   "你在窗口里改的会留着：重开时权限模式在配置允许的范围内保留，",
   "所以已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改；tmux 传输下恢复时权限模式与推理强度照旧，重开时推理强度也保留（桌面会话传输下重开暂时用配置的强度）。",
   "Controller 重开窗口时会说出哪些取值是从那个窗口保留的、被收紧到配置的或没能保留的。",
+  "",
+  "tmux 传输下，窗口只在 tmux 服务还在运行时存在。tmux 服务没了（比如机器重启之后），在工作区目录里启动",
+  "`claude`、执行 `/wakeflow:init`：这个会话检查工作区，把窗口在它们各自原来的对话上接回来，Controller",
+  "窗口也在其中，之后在那里继续；进到这些窗口的 `tmux attach` 命令与以前相同。还没有工作要给的产品窗口与",
+  "Test 窗口，等到有工作给它们时再接回来。",
 ].join("\n");
 
-/** 更新后的换代按传输并列（ADR-0025 D6、裁定 2）：tmux 由 Controller 经助手就地重启；桌面由 app 自行重载服务（X20），不重载时重开会话。 */
+/** 更新后的换代按传输并列（ADR-0025 D6、裁定 2）：tmux 由 Controller 经助手就地重启；桌面上进程可能几个小时都跑着旧服务（X39），Controller 报出自己的服务仍然过期时，使用者归档、恢复它再发一条消息。 */
 const PLUGIN_UPDATE_STEPS_EN = [
   "Updating is two host actions and one Wakeflow read. Refresh the marketplace catalog",
   "with `/plugin marketplace update gxfn` (from a shell: `claude plugin marketplace update",
@@ -566,10 +586,10 @@ const PLUGIN_UPDATE_STEPS_EN = [
   "`windows-stale:<n>` for peer windows started under the previous artifact. Under the tmux",
   "transport the Controller first reconciles, which reinstalls the tmux helper this version ships, and",
   'then refreshes them itself through that helper (its skill section "After a',
-  "plugin update\"); under desktop sessions the desktop app reloads each session's Wakeflow",
-  "server on its own within a few turns - if the Controller's does not, archive and unarchive it and",
-  "message it, which restarts its process on the current artifact -",
-  "and the Controller then verifies and reconciles. Expect `wakeflow_verify` to pass",
+  "plugin update\"); under desktop sessions a session's process may keep the old Wakeflow",
+  "server for hours - when the Controller says its own is still outdated, archive the",
+  "Controller session, restore it and send it a message, which restarts its process on the",
+  "current artifact - and the Controller then verifies and reconciles. Expect `wakeflow_verify` to pass",
   "`runtime-artifact` again once no window is stale; `unverified` is not a failure.",
 ].join("\n");
 
@@ -581,8 +601,9 @@ const PLUGIN_UPDATE_STEPS_ZH = [
   "会话在 `/reload-plugins` 或新会话之前仍用旧的 hook 与 MCP server，所以 Controller 的",
   "`wakeflow_status` 会对自己的 server 报 `runtime-artifact-outdated`、对在旧制品下启动的同伴窗口报",
   '`windows-stale:<n>`。tmux 传输下 Controller 按技能的 "After a plugin update" 一节先对账——重装这一版',
-  "带的 tmux 助手——再用它自己刷新这些窗口；桌面会话传输下桌面 app 会在几个回合内自行重载各会话的 Wakeflow 服务——Controller 的",
-  "服务没有重载时，归档再取消归档并发一条消息即可令其以当前制品重起——然后 Controller 校验并对账。没有窗口再是 stale 之后，",
+  "带的 tmux 助手——再用它自己刷新这些窗口；桌面会话传输下一个会话的进程可能几个小时都跑着旧的 Wakeflow 服务——Controller",
+  "说它自己的服务仍然过期时，把 Controller 会话归档、恢复，再给它发一条消息，它的进程就以当前制品重起——然后 Controller",
+  "校验并对账。没有窗口再是 stale 之后，",
   "`wakeflow_verify` 的 `runtime-artifact` 门重新通过；`unverified` 不是失败。",
 ].join("\n");
 

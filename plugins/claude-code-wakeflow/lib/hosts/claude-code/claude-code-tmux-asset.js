@@ -88,7 +88,8 @@ import { CLAUDE_CODE_TMUX_HELPER_TEMPLATE, CLAUDE_CODE_TMUX_HELPER_TOKENS, } fro
  * - `nudge --window <windowId> [--text <phrase>]`（§13.130 H3；1.4.10 起是“让它继续”）：推不推由登记工具的
  *   inspect 判断（投递已落地、没有结果、静够了、其间没有外来的提示）；助手只守屏幕。按 deliver 的同一套 pane
  *   核对定位后截屏一次，屏幕类别是 idle（输入框可见且为空、没有对话框或菜单、整屏没有工作中标记）时粘贴一句
- *   （默认 "Continue."）并回车一次，打印 status nudged、截屏摘要与文本摘要，并留下 nudge 记录；否则打印 busy 与
+ *   （默认是工作区展示语言的那一句，说明是 Wakeflow 的 Controller 发的、不是使用者的指示，open-items L38；1.4.11
+ *   之前是 "Continue."）并回车一次，打印 status nudged、截屏摘要与文本摘要，并留下 nudge 记录；否则打印 busy 与
  *   `observedBusy`（working、menu-cursor、input-box-unseen 或 input-not-empty），什么也不送；定位不到为
  *   pane-missing 与定位的那几个原因。一次调用最多推一次。
  * - `close --window <windowId>`：关闭前后各读一次 pane 清单，打印 decommission 的 closure；只有恰好
@@ -100,6 +101,16 @@ import { CLAUDE_CODE_TMUX_HELPER_TEMPLATE, CLAUDE_CODE_TMUX_HELPER_TOKENS, } fro
  * 收养的 launch 也一样。
  */
 /**
+ * Controller 原地重启自己之后，重启的会话收到的首条 prompt，按工作区的展示语言（open-items L38；助手读配置的
+ * `presentation.language`，认不出取英文）。开头说明是 Wakeflow 的 Controller 的重启、不是使用者的指示：宿主把发起
+ * 重启的那次调用连同之前那一句告知从对话记录里截掉，会话只看得到这一句。1.4.10 的现场一轮里英文的这一句让一个中文
+ * 工作区的 Controller 接着用英文工作了一段。一行、不带引号（它经单引号进 respawn-pane 的命令）。
+ */
+const CLAUDE_CODE_SELF_RESTART_PROMPTS = Object.freeze({
+    en: "Wakeflow Controller restart, not an instruction from the user: this session restarted in place to load the updated plugin. You started the restart yourself through the helper, which cut that call out of your history. Load the wakeflow-controller skill again and read its references again before you use them - the copies in your context predate the update - then call wakeflow_verify and continue where you left off.",
+    "zh-Hans": "Wakeflow Controller 的重启，不是用户的指示：本会话已原地重启以加载更新后的插件。重启是你自己经助手发起的，那次调用已从你的对话记录里截掉。重新加载 wakeflow-controller 技能，用到它的参考之前也重读一遍（你上下文里的副本早于这次更新），然后调用 wakeflow_verify，从中断处接着做。",
+});
+/**
  * 资产的文件名、引用、精确字节与摘要：维护事务写入的就是这份字节，verify 按它核对。
  *
  * 脚本的源文件是 `assets/tmux.mjs` 与它导入的 `assets/shared/` 片段，由 `npm run helpers:build` 装配成
@@ -109,6 +120,8 @@ export const { fileName: CLAUDE_CODE_TMUX_ASSET_FILE_NAME, ref: CLAUDE_CODE_TMUX
     ...CLAUDE_CODE_HELPER_BUILD_VALUES,
     // 宿主命令的时间上限只供测试经这个环境变量缩短；两个助手各用自己的名字。
     __WAKEFLOW_COMMAND_TIMEOUT_VARIABLE__: JSON.stringify("WAKEFLOW_TMUX_COMMAND_TIMEOUT_MS"),
+    // 只有 tmux 助手原地重启 Controller 自己（桌面没有这一步）。
+    __WAKEFLOW_SELF_RESTART_PROMPTS__: JSON.stringify(CLAUDE_CODE_SELF_RESTART_PROMPTS),
 }));
 /** Agent 从工作区根调用助手的命令前缀；技能文本与权限规则都引用它。 */
 export const CLAUDE_CODE_TMUX_ASSET_COMMAND = `node ${CLAUDE_CODE_TMUX_ASSET_REF}`;

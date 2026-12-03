@@ -102,6 +102,9 @@ function movedOnIn(state, links, sessionId, boundSessionIds) {
         return null;
     if (running.startSource === null || running.startSource === NEW_PROCESS_START_SOURCE)
         return null;
+    // 那个会话已经结束（使用者退出了它、关掉了窗格）：进程没有在跑它，"换成了别的对话"不再成立（1.4.11 评审）。
+    if (endedIn(state, running.sessionId) !== null)
+        return null;
     return running;
 }
 export function createWindowSessionFactsBuilder(maximum) {

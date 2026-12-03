@@ -49,7 +49,9 @@ import { CLAUDE_CODE_DESKTOP_HELPER_TEMPLATE, CLAUDE_CODE_DESKTOP_HELPER_TOKENS,
  *   拒绝为 `session-not-cleared`，没有绑定为 `binding-missing`，没有桌面定位为 `locator-missing`。
  * - `nudge --window <windowId> [--text <phrase>]`（1.4.10）：不发送。进程视图里这个会话在忙时报 `busy`
  *   （`observedBusy: working`），什么也不留；否则留下与 tmux 助手同一种 nudge 记录，印出 `status: ready` 与
- *   `send`（桌面会话 id 与那一句，默认 "Continue."），由 Controller 用 app 的 `send_message` 发出。
+ *   `send`（桌面会话 id 与那一句），由 Controller 用 app 的 `send_message` 发出。那一句默认是工作区展示语言的、
+ *   说明是 Wakeflow 的 Controller 发的、不是使用者的指示（open-items L38，与 tmux 同一张表；1.4.11 之前是
+ *   "Continue."）。
  * - `landing --window <windowId> --prompt-ref <许可的 promptRef> [--wait-landing N]`：只等待并报告绑定会话里
  *   这条许可的 user-prompt-submit 记录——摘要相符（match: digest），或带着许可标识而摘要不符（match:
  *   identity，文本被宿主改动，ADR-0027）；从不发送——发送是 Controller 的桌面 `send_message`。只给

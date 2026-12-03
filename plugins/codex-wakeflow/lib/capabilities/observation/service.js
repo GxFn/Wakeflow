@@ -652,14 +652,20 @@ function windowJudgmentsOf(context, runtime) {
  *   "把会话找回来"），恢复不了的 `stale-window-relaunch`（close、launch、`replace`、`mark`，正是"重开并换绑"）。
  *   版本不旧的窗口不让汇总项 `window-artifact-stale` 出现。
  * - 检出没了（第 4 行，open-items Y26）→ `window-launch`，subject 是这个窗口：启动时助手重建检出，登记工具 `replace`。
- * - 其余状况（版本旧了、换了会话、观察不了、不用动）→ 过期而由 Controller 重启的窗口照旧给逐窗口过期路线，规则
- *   与此前相同（`surfaces.runtimeRefresh`）；换了会话的窗口这一批还没有 status 路线，判断只在 inspect 里给出。
+ * - 换了会话（第 6 行，open-items L37，1.4.11）→ `window-session-switched`，归使用者、不带工具；版本旧了也不给过期
+ *   路线（过期路线会把绑定的会话恢复回来，换掉使用者换进来的那一段），verify 照旧按运行身份把它算进 `windows-stale`。
+ *   status 不带观察，所以只有记录认得出的才有这条路线（`switchedByRecords`，准备投递的拒绝读同一条）：绑定会话的
+ *   开始记录带着宿主进程号（1.4.7 起的观察器写），同一个进程之后又开始了一个没有绑定、不是由清空来的、还没结束的
+ *   会话。更早开始的会话认不出，照旧走下一条；换进来的会话结束之后也不再是这条。
+ * - 其余状况（版本旧了、观察不了、不用动）→ 过期而由 Controller 重启的窗口照旧给逐窗口过期路线，规则与此前相同
+ *   （`surfaces.runtimeRefresh`）。
  */
 function windowRoutesOf(context, judgments) {
     const restart = new Set(staleWindowIdsByRefresh(context).restart);
     const stale = [];
     const cleared = [];
     const checkoutsMissing = [];
+    const switched = [];
     const named = new Set();
     for (const { windowId, facts, verdict } of judgments) {
         switch (verdict.condition) {
@@ -680,13 +686,17 @@ function windowRoutesOf(context, judgments) {
                 cleared.push(Object.freeze({ windowId, claimHeld: facts.claimHeld }));
                 named.add(windowId);
                 break;
+            case "switched":
+                switched.push(windowId);
+                named.add(windowId);
+                break;
             default:
                 if (restart.has(windowId)) {
                     stale.push({ windowId, conversed: facts.conversed, artifactStale: true });
                 }
         }
     }
-    return Object.freeze({ stale, cleared, checkoutsMissing, named });
+    return Object.freeze({ stale, cleared, checkoutsMissing, switched, named });
 }
 function windowViews(context) {
     const { observation, snapshot } = context;
@@ -970,10 +980,11 @@ function nextActionInput(context, runtime, recoveries, lifecycleResidue, routes)
         artifactServerSupersededBy: runtime.supersededBy,
         artifactServerRefreshOwner: artifactServerRefreshOwnerOf(context),
         // 窗口路线由判断挑出（`windowRoutesOf`）：被清空的窗口只走重新接上的那一条（Y22，过期路线会 --resume 旧会话、
-        // 撤销用户的清空），不在场的走逐窗口过期路线，检出没了的走 `window-launch`。
+        // 撤销用户的清空），不在场的走逐窗口过期路线，检出没了的走 `window-launch`，换成了别的对话的归使用者（L37）。
         staleWindows: routes.stale,
         clearedWindows: routes.cleared,
         windowCheckoutsMissing: routes.checkoutsMissing,
+        switchedWindows: routes.switched,
         artifactServerUnavailable: context.runtime.artifact !== null &&
             (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
         // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）；过期的看板索引与
@@ -1145,7 +1156,7 @@ async function assembleStatus(context, request) {
         .map((demand) => demandView(demand, recoveries.get(demand.demandId))), STATUS_LIST_MAXIMUMS.demands);
     const everyWindow = windowViews(context);
     const summary = request.detail === "summary";
-    // 被窗口路线点名的窗口（被清空、不在场、检出没了）摘要档也列出，尽管它的投影、认领与运行身份可能都没有异样。
+    // 被窗口路线点名的窗口（被清空、不在场、检出没了、换了对话）摘要档也列出，尽管它的投影、认领与运行身份可能都没有异样。
     const listedWindows = summary
         ? everyWindow.filter((window) => windowNeedsHandling(window) || routes.named.has(window.windowId))
         : everyWindow;

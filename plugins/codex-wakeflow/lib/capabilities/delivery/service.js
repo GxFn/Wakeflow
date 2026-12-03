@@ -16,6 +16,7 @@ import { deliveryBearingTargetOf, } from "../../governance/demand/model/demand-a
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
+import { windowSwitchedByRecords } from "../../application/observation/window-switched-records.js";
 import { observeHostAssetState } from "../../application/observation/workspace-observation.js";
 import { deriveTargetResultCallbackStatus, createTargetResultCallbackReissue, } from "../../governance/result/target-result-callback.js";
 import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
@@ -30,7 +31,7 @@ import { listPodWorktreeReceipts } from "../../governance/pod/pod-worktree-recei
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
 import { countPromptCharacters } from "../../kernel/prompt-digest.js";
 import { createWorkClaim, deriveWorkClaimId, inspectWorkClaim, MAXIMUM_WORK_CLAIM_GENERATION, releaseWorkClaim, releaseWorkClaimIfHeld, takeWorkClaim, } from "../../governance/delivery/work-claims.js";
-import { readWakeflowSessionRecords, readWakeflowWindowBinding, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
+import { readWakeflowSessionRecords, readWakeflowWindowBinding, readWakeflowWindowBindings, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
 import { RECORD_DELIVERY_OUTCOME_CONTRACT, WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
 import { deriveClaimBlocker, deriveDeliveryDisposition, derivePrepareBlockers, deriveRearmBlockers, landingSilenceExceeded, prepareDependsOnRearm, } from "./decide.js";
 import { deliveryPromptRequirementMembers, deliveryPromptRequirementPackage, renderDeliveryPortablePrompt, } from "./prompt.js";
@@ -389,8 +390,10 @@ async function replayPermit(context, commit, event) {
         ? event.data.envelope
         : await loadEnvelope(context, event.data.rearm.deliveryId);
     const route = await loadRoute(context, envelope.route.windowId);
-    // 重放也是一次发出许可：助手字节已漂移就不再交出同一许可（W16）。
-    await assertHostAssetsCurrent(context, route, prepared ? "$request.targetTaskId" : "$request.deliveryId");
+    // 重放也是一次发出许可：助手字节已漂移、或窗口此刻换成了别的对话，就不再交出同一许可（W16，L37）。
+    const requestPath = prepared ? "$request.targetTaskId" : "$request.deliveryId";
+    await assertHostAssetsCurrent(context, route, requestPath);
+    await assertWindowNotSwitched(context, route, requestPath);
     return prepared
         ? issuedPermit(envelope, route, 1, envelope.fence, event.recordedAt, commit)
         : issuedPermit(envelope, route, event.data.rearm.generation, event.data.rearm.fence, event.recordedAt, commit);
@@ -440,6 +443,7 @@ async function decidePrepare(context, input, binding, hold) {
         rejectWith(blockers, "$request.targetTaskId");
     const route = await admittedRoute(context, rejected.route, taskPackage);
     await assertHostAssetsCurrent(context, route);
+    await assertWindowNotSwitched(context, route);
     const demandId = context.authority.loaded.identity.demandId;
     const deliveryId = deriveDurableId("target-delivery", "prepare-delivery", demandId, binding.idempotencyKey);
     const claimId = deriveWorkClaimId("prepare-delivery", demandId, binding.idempotencyKey);
@@ -511,6 +515,38 @@ async function assertHostAssetsCurrent(context, route, requestPath = "$request.t
     if (observed.status === "current")
         return;
     rejectWith([`host-asset-${observed.status}${observed.companion === null ? "" : `:${observed.companion}`}`], requestPath);
+}
+/**
+ * 窗口里跑着一段 Wakeflow 没有绑定的对话（open-items L37，1.4.11）：送进去的 prompt 落在使用者自己的那段对话里，
+ * 落地也永远证明不了（观察器不为没有绑定的会话写提示记录）。起止记录说得出时——与 status 的
+ * `window-session-switched` 同一条规则（`windowSwitchedByRecords`，只读起止记录）——拒绝签发，`details` 点名窗口、
+ * status 给这种窗口的路线与下一步归使用者；记录说不出时（开始记录没有宿主进程号、任何一条读不出、传输凭进程认不出
+ * 会话）不拒绝。Controller 不必先去看窗口：服务端只读记录。被清空、还没认下的窗口不在这里（登记簿 L37 的问题）。
+ * 新 prepare、prepare 与 rearm 的同键重放、rearm 换代都在宿主资产核对之后、取声明之前调用（路由已经保证绑定属于
+ * 本宿主）。签发之后、粘贴之前才换的对话这里看不见（登记簿 L37 的余项）。绑定清单在这里另读一次：路由只交回
+ * 这一个窗口的绑定，为一次读把清单穿过共用的路由类型不值得。
+ */
+async function assertWindowNotSwitched(context, route, requestPath = "$request.targetTaskId") {
+    if (context.host.transport.clearedSessionRebind !== "helper-observation")
+        return;
+    const bindings = await readWakeflowWindowBindings(context.workspaceRoot, context.host, context.authority.config.model, { errorPath: requestPath, signal: context.execution.signal });
+    const switched = await windowSwitchedByRecords({
+        root: context.workspaceRoot,
+        hostId: context.host.hostId,
+        transport: context.host.transport,
+        sessionId: route.binding.handle.value,
+        boundSessionIds: new Set(bindings.map((binding) => binding.handle.value)),
+        signal: context.execution.signal,
+    });
+    if (!switched)
+        return;
+    fail("precondition-failed", "window-session-switched", requestPath, {
+        details: {
+            windowId: route.binding.windowId,
+            route: "window-session-switched",
+            nextOwner: "user",
+        },
+    });
 }
 /** 一份并入的 supplement 需求包记录：按聚合里记下的谱系从 Ledger 读回，摘要不符即拒绝。 */
 async function loadSupplementRecord(context, lineage) {
@@ -1243,6 +1279,8 @@ async function decideRearm(context, input, binding, hold) {
     if (route.binding.bindingId !== envelope.route.bindingId) {
         fail("precondition-failed", "binding-changed", "$request.deliveryId");
     }
+    // 同样的签发前置：窗口换成了别的对话，重发的 prompt 也只会落进使用者的那一段（L37）。
+    await assertWindowNotSwitched(context, route, "$request.deliveryId");
     const demandId = context.authority.loaded.identity.demandId;
     const claimId = deriveWorkClaimId("rearm-delivery", demandId, binding.idempotencyKey);
     const now = nowFrom(context.execution);

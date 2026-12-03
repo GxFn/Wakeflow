@@ -29,7 +29,9 @@ Keep going while the owner of `next` is the Controller. Stop and report at the
 first of these: the owner changes and nothing you own is ready (after the last
 pending delivery lands it is the target windows; before a claim it is Design or
 the user); the skill asks for the user's confirmation or decision; a preview
-reports a blocker you cannot resolve. A recorded decision or a recorded
+reports a blocker you cannot resolve; a call is refused with a
+`details.nextOwner` other than you (`window-session-switched`: ask the user
+about that window, do not retry the call). A recorded decision or a recorded
 delivery outcome is a step boundary, not a stop: go on from its `next`
 while it names you - the next target to plan or deliver, a review unit that
 landed meanwhile, the completion (apply when nothing blocks). A fresh Controller session

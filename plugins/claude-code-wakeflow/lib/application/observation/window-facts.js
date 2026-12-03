@@ -1,4 +1,4 @@
-import { CLEARED_SESSION_LABEL } from "./cleared-session-link.js";
+import { CLEARED_SESSION_CHAIN_MAXIMUM, CLEARED_SESSION_LABEL } from "./cleared-session-link.js";
 import { repositoryBranchesComplete, } from "./repository-pointer-observation.js";
 /**
  * 本进程看不到的传输（绑定在对端宿主上的窗口：对端只带数据，不带行为事实）：新动作一律不给，与改动之前对端窗口
@@ -81,10 +81,46 @@ function recordedPresence(source, sessionId, movedOn, conversed) {
     return gone ? Object.freeze({ kind: "absent", resumable: conversed }) : UNKNOWN_PRESENCE;
 }
 /**
- * 被清空、换了会话：观察认出窗口的进程现在跑的会话时按它说（是接续就是被清空，是别的没有绑定的会话就是换了），
- * 跑的就是绑定的会话时两样都不成立；观察说不出时按记录。都要求传输能凭进程认出会话。
+ * 只凭记录：绑定会话所在的宿主进程之后接着跑了一个没有绑定、还没结束的会话，而它不是绑定会话自己的清空接续
+ * （open-items L37）——会话内的 `/resume`，或 `/resume` 之后在换进来的那段对话里又 `/clear` 过（1.4.11 评审 2）。
+ * status 的 `window-session-switched` 与准备投递、重新武装的拒绝用的是这同一条规则（1.4.11）。记录说不出时为 false：
+ * 绑定会话的开始记录没有宿主进程号（1.4.7 之前的观察器写的）、那个会话已经结束、清空链走不到头。传输能不能凭进程
+ * 认出会话由调用方先看（`clearedSessionRebind`）。
  */
-function switchedFacts(source, sessionId, running, movedOn) {
+export function switchedByRecords(sessions, sessionId, boundSessionIds) {
+    if (sessions.links.successorOf(sessionId, boundSessionIds) !== null)
+        return false;
+    const movedOn = sessions.movedOnFrom(sessionId, boundSessionIds);
+    if (movedOn === null)
+        return false;
+    if (movedOn.startSource !== CLEARED_SESSION_LABEL)
+        return true;
+    return clearChainStartsElsewhere(sessions.links, movedOn.sessionId, sessionId);
+}
+/**
+ * 进程现在跑的会话是由清空开始的：沿清空链往回走（`predecessorOf`，至多 `CLEARED_SESSION_CHAIN_MAXIMUM` 步）。走到
+ * 绑定的会话，是它自己的清空（被清空的窗口，不是换了对话）；至少走过一个别的会话、走到头也没遇到它，是换进来的
+ * 那段对话里清空过。第一步就走不下去、或链太长，说不出，按不算。
+ */
+function clearChainStartsElsewhere(links, from, boundSessionId) {
+    let current = from;
+    let walked = false;
+    for (let step = 0; step < CLEARED_SESSION_CHAIN_MAXIMUM; step += 1) {
+        const predecessor = links.predecessorOf(current);
+        if (predecessor === boundSessionId)
+            return false;
+        if (predecessor === null)
+            return walked;
+        walked = true;
+        current = predecessor;
+    }
+    return false;
+}
+/**
+ * 被清空、换了会话：观察认出窗口的进程现在跑的会话时按它说（是接续就是被清空，是别的没有绑定的会话就是换了），
+ * 跑的就是绑定的会话时两样都不成立；观察说不出时按记录（`switchedByRecords`）。都要求传输能凭进程认出会话。
+ */
+function switchedFacts(source, sessionId, running) {
     if (source.transport.clearedSessionRebind !== "helper-observation") {
         return { cleared: false, switched: false };
     }
@@ -95,10 +131,9 @@ function switchedFacts(source, sessionId, running, movedOn) {
         const cleared = running === successor;
         return { cleared, switched: !cleared && !source.boundSessionIds.has(running) };
     }
-    const cleared = successor !== null;
     return {
-        cleared,
-        switched: !cleared && movedOn !== null && movedOn.startSource !== CLEARED_SESSION_LABEL,
+        cleared: successor !== null,
+        switched: switchedByRecords(source.sessions, sessionId, source.boundSessionIds),
     };
 }
 function boundSessionFacts(source, sessionId) {
@@ -108,7 +143,7 @@ function boundSessionFacts(source, sessionId) {
     const observed = source.observation === null ? null : observedPresence(source.observation, sessions, conversed);
     const presence = observed ?? recordedPresence(source, sessionId, movedOn !== null, conversed);
     const running = presence.kind === "present" ? presence.sessionId : null;
-    return { presence, ...switchedFacts(source, sessionId, running, movedOn), conversed };
+    return { presence, ...switchedFacts(source, sessionId, running), conversed };
 }
 export function assembleWindowFacts(source) {
     const bound = typeof source.binding === "object" && source.binding !== null ? source.binding : null;

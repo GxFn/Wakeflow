@@ -77,9 +77,10 @@ Inspect judges it: `judgment.condition` says what is the case,
 `judgment.action` is the one thing to do, and `judgment.steps` are the calls
 that do it on this host, in order. It reads the same facts as
 `wakeflow_status`, whose `nextActions` name the windows that need it
-(`window-registration`, `window-launch`, `window-session-cleared`, the
-stale-window routes, `work-claim-recovery`); a delivery that stays silent, or
-a send the host refused, is the other reason to inspect.
+(`window-registration`, `window-launch`, `window-session-cleared`,
+`window-session-switched`, the stale-window routes, `work-claim-recovery`); a
+delivery that stays silent, or a send the host refused, is the other reason to
+inspect.
 
 A window route says what is open, not what is due. A window that is gone is
 brought back when something has to reach it - a delivery, a callback - when
@@ -119,6 +120,39 @@ Do the steps as given, one call each, then inspect again:
 | `stalled` | its delivery landed, no result came back, it sits idle and nobody else has prompted it for ten minutes | `continue` |
 | `awaiting-user` | a dialog, a menu, typed input, or the host waiting for the user there | `ask-user` |
 | `nominal` | none of these | `none` |
+
+A `switched` window runs a conversation Wakeflow did not bind - for all
+Wakeflow knows, the user's own. Status names it `window-session-switched`,
+owned by the user, when its hook records can tell, and
+`wakeflow_prepare_delivery` and a re-arm for that window are then refused
+with the same reason. Deliver nothing to it and do not restart, resume or
+relaunch it - not even when it also reads `stale`, though verify still counts
+it in `windows-stale:<n>` - until the user has answered. Tell the user which
+window it is, that it is running another conversation, and that the choice is
+theirs; do not switch it back on your own. It holds up nothing else: go on
+with what you own. What their answer leads to:
+
+- Back to the bound conversation: they `/resume` it in that window, or, on
+  Claude Code under tmux and when they ask you to, you pipe that window's
+  inspect result into the helper's `resume --window <windowId> --in-place`
+  once it is idle (add `--undo-clear` when it holds work: the continue phrase
+  goes with the restart) - not for your own window, where only the user can
+  `/resume`. The other conversation stays in their history. Inspect it
+  again: the route clears.
+- Keep the other conversation: under tmux your own Controller window can
+  bind it - the helper's `self` (your own inspect result piped in) prints
+  its observation and `replace` registers it. No other window can bind it,
+  and under desktop sessions not even yours: such a window takes no
+  deliveries until it is registered again. With their agreement close it;
+  it is then judged gone like any closed window - brought back on its bound
+  conversation when that conversation has had a turn, launched afresh
+  otherwise - and their other conversation stays in their history.
+- The other conversation is over, or the window was closed: the records may
+  still say switched (that conversation left no end record, or a new process
+  took over the old process id). Inspect that window with a fresh
+  observation and follow the judgment - a window that is gone is judged
+  absent, and its steps bring it back, after which status no longer names
+  it.
 
 What keeps a conversation is yours to do without asking; say in one sentence
 what you did. Going back to a bound conversation undoes the user's `/clear`
@@ -191,6 +225,7 @@ restart windows, strict verification counts these as `windows-stale:<n>`, fails 
 `runtime-artifact` gate and names `window-artifact-stale` in `next`. Status `nextActions` routes
 each stale window, so do not probe them: `stale-window-resume` (its session holds a prompt record:
 restart it in place) or `stale-window-relaunch` (it never conversed: a fresh window replaces it); that window's inspect gives the steps.
+A stale window that runs another conversation is routed `window-session-switched` instead: it stays the user's, so the count can exceed the stale-window routes.
 Where the host restarts a session on its next turn they are `windows-refresh-pending:<n>` on a passing gate.
 `unverified` means the host adapter has no such evidence either way (Codex
 sessions, or a session-start record without an observer digest); verification
@@ -290,11 +325,13 @@ and projection freshness, pods with their execution location, repository
 pointer facts, hook channels, active projection freshness and the next actions.
 Pass a Demand to attach its route, or its archive receipt once finished. Treat
 `next actions` as the answer to "what now": it is derived from state; your
-memory of the conversation is not. It reads records, not screens: a window
-switched to another conversation, or one whose Wakeflow server is
-disconnected, looks like any other until you inspect it with an observation
-or the user says so. Say that status names no other window, never that the
-others are fine.
+memory of the conversation is not. It reads records, not screens. A window
+switched to another conversation is named `window-session-switched` only
+where its records can tell - a session started under a much older plugin
+cannot, and then only an inspect with an observation shows it. A window
+whose Wakeflow server is disconnected leaves no record of that, and inspect
+does not see it either: it looks like any other until the user says so. Say
+that status names no other window, never that the others are fine.
 
 `wakeflow_verify` is the strict read: each gate passes, fails or is unavailable,
 and unavailable is counted apart from failure so "we could not check" is never

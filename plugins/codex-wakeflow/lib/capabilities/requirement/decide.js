@@ -1,4 +1,5 @@
 import { REQUIRED_REQUIREMENT_SECTIONS, REQUIREMENT_SUMMARY_ANCHORS, resolveRequirementSectionAnchor, } from "../../contracts/vocabulary/requirement-sections.js";
+import { realEnvironmentCriteriaBlockers } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { truncateToCodePoints } from "../../foundation/text/bounded-text.js";
@@ -155,6 +156,7 @@ export function analyzePackageDocuments(demandType, title, documents) {
     const blockers = [...privacyBlockers("title", title)];
     let privacyHit = blockers.length > 0;
     let confirmationSectionDigest = null;
+    let acceptanceCriteriaCount = 0;
     for (const document of documents) {
         const parsed = sectionsOf(document);
         sections.push(...parsed.recorded);
@@ -165,10 +167,12 @@ export function analyzePackageDocuments(demandType, title, documents) {
         summary.push(...summaryOf(document, parsed));
         confirmationSectionDigest ??= confirmationDigestOf(document, parsed);
         // 只收紧新发布准入，不修改 v1 ledger 的历史章节读取合同。
-        if (document.role === "requirement" &&
-            demandType !== "research" &&
-            parseAcceptanceCriteria(document.text).length === 0) {
-            blockers.push(`acceptance-criteria-empty:${document.path}`);
+        if (document.role === "requirement") {
+            const criteria = parseAcceptanceCriteria(document.text).length;
+            acceptanceCriteriaCount += criteria;
+            if (demandType !== "research" && criteria === 0) {
+                blockers.push(`acceptance-criteria-empty:${document.path}`);
+            }
         }
     }
     return Object.freeze({
@@ -177,6 +181,7 @@ export function analyzePackageDocuments(demandType, title, documents) {
         summary: Object.freeze(summary),
         privacyHit,
         confirmationSectionDigest,
+        acceptanceCriteriaCount,
         blockers: Object.freeze(blockers),
     });
 }
@@ -225,6 +230,10 @@ export function derivePublishAssessment(input) {
     if (input.supersedes === "unknown")
         blockers.push("supersedes-unknown");
     blockers.push(...deriveSupplementBlockers(input));
+    // 真实环境测试的合同每条标准恰好一步、至多 20 步（1.4.11）：超了的包到测试规划才走不下去，在预览就挡住。
+    if (input.testingDecisionMode === "real-environment") {
+        blockers.push(...realEnvironmentCriteriaBlockers(input.analysis.acceptanceCriteriaCount));
+    }
     blockers.push(...(input.summaryBlockers ?? []));
     return Object.freeze({
         privacyHit: input.analysis.privacyHit || headerPrivacy.length > 0,

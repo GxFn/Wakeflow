@@ -1,6 +1,7 @@
 import { classifyLifecycleResidue, deriveLifecycleIds, demandRootReadingOf, inspectDemandRecordRoute, inspectDemandRecoveryRoute, lifecycleResidueAction, readDemandLifecycleResidue, } from "../../governance/demand/demand-interruption.js";
 import { readDemandLifecycleJournal, } from "../../governance/demand/demand-lifecycle-journal-reading.js";
 import { upcastDemandEventSourcingStoredEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-upcaster.js";
+import { readRequirementPackageItems } from "../../governance/demand/demand-acceptance-coverage.js";
 import { assertDemandOperationConfigCurrentOrFail } from "../../governance/demand/demand-operation-authority-context.js";
 import { assertNoActiveDemand, readDemandPodId, } from "../../governance/demand/publication/demand-active-guard.js";
 import { withPodMutation } from "../../governance/pod/pod-mutation-lock.js";
@@ -1149,6 +1150,7 @@ async function planContinue(context, input) {
     const requested = input.continuation.requirementId ?? null;
     const supplement = requested === null ? null : await supplementCandidate(context, requested);
     const attached = await Promise.all((archive?.manifest.supplements ?? []).map(async (member) => Object.freeze({ member, claim: await readClaim(context, member.requirementId) })));
+    const criteriaTotal = await realEnvironmentCriteriaMember(context, archive, requested, supplement);
     const blockers = deriveContinueBlockers({
         rootPresent: handle !== null,
         archiveOutcome: archive?.manifest.outcome ?? null,
@@ -1160,6 +1162,7 @@ async function planContinue(context, input) {
             claim: supplement?.claim?.state ?? null,
             record: supplement?.record ?? null,
             sourceRequirementId: archive?.manifest.requirementId ?? null,
+            ...criteriaTotal,
         },
         attachedSupplements: attached.map(({ member, claim: state }) => ({
             requirementId: member.requirementId,
@@ -1196,6 +1199,35 @@ async function planContinue(context, input) {
         configDigest: context.snapshot.configDigest,
     }));
 }
+/**
+ * 测试模式是 real-environment 时，这一个 supplement 包并入之后 Demand 的验收标准总数（1.4.11）：源需求、归档
+ * 清单里此前并入的与这一个，各自从已核对的不可变需求正文读出。没有要并入的包、别的模式、或有一份读不回时不给
+ * 这一项——读不回的包另有阻塞项或在之后的步骤被拒绝，这里不替它们下结论。
+ */
+async function realEnvironmentCriteriaMember(context, archive, requested, supplement) {
+    const record = supplement?.record ?? null;
+    if (archive === null || requested === null || record === null)
+        return {};
+    if (record.testingMode !== "real-environment")
+        return {};
+    const manifest = archive.manifest;
+    const lineages = [
+        { requirementId: manifest.requirementId, recordDigest: manifest.package.recordDigest },
+        ...(manifest.supplements ?? []).map((member) => ({
+            requirementId: member.requirementId,
+            recordDigest: member.recordDigest,
+        })),
+        { requirementId: requested, recordDigest: record.recordDigest },
+    ];
+    let total = 0;
+    for (const lineage of lineages) {
+        const items = await readRequirementPackageItems(context.ledgerRoot, lineage, context.signal);
+        if (items === null)
+            return {};
+        total += items.criteria.length;
+    }
+    return Object.freeze({ realEnvironmentCriteria: total });
+}
 /** 续接要并入的 supplement 包：看板状态与 Ledger 记录里决定它能不能并入的事实。 */
 async function supplementCandidate(context, requirementId) {
     const claim = await readClaim(context, requirementId);
@@ -1210,6 +1242,7 @@ async function supplementCandidate(context, requirementId) {
                 programMatches: loaded.record.programId === context.snapshot.model.program.programId,
                 demandType: loaded.record.demandType,
                 supplements: loaded.record.supplements ?? null,
+                testingMode: loaded.record.testingDecision.mode,
             }),
     });
 }

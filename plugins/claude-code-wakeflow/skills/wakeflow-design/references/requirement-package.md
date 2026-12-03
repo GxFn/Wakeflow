@@ -231,21 +231,82 @@ to re-investigate from scratch.
 **Landing plan or fix plan.** Where the change lands and what it affects.
 Enough for the Controller to split it into tasks; not a line-by-line design.
 
-**Testing decision.** Whether this needs real-environment testing, and if so
-what environment and what has to be exercised. The Controller freezes a test
-contract from this, so vagueness here becomes an untestable contract later.
-With real-environment testing that contract must cover every acceptance
-criterion with one step, so write only criteria the test window can check and
-never promise that the Controller will check one outside the contract.
-For a real environment name the environment reference, where each
-configuration value comes from, how data is prepared and reset, which
-resources are exclusive and which shared, and which operations are allowed.
-Whatever the mode, name each repository's check commands here with the file
-that declares them, what a check needs that its own checkout cannot give - a
-sibling repository's install or build output, a service - and who provides it,
-and which repositories must never be worked on at the same time (two that
-install into the same sibling). The Controller orders the work from this, and
-a target never builds a sibling to get it.
+**Testing decision.** The mode - `controller-only`, `real-environment` or
+`not-applicable` - and how each criterion is checked. Recommend
+`real-environment` when the change has runtime behavior or behavior across
+repositories. The Controller writes the test contract from this section, so
+vagueness here becomes an untestable contract later. With real-environment
+testing that contract must cover every acceptance criterion with one step, so
+write only criteria the test window can check and never promise that the
+Controller will check one outside the contract. Whatever the mode, name each
+repository's check commands here with the file that declares them, what a
+check needs that its own checkout cannot give - a sibling repository's install
+or build output, a service - and who provides it, and which repositories must
+never be worked on at the same time (two that install into the same sibling).
+The Controller orders the work from this, and a target never builds a sibling
+to get it.
+
+*One check per criterion.* Give every acceptance criterion one check, as a
+top-level item of this section that starts with the criterion's `ac-N`: what
+is observed, how (the command or the action, taken from the code facts you
+read) and against what (an expected value, a baseline run, a threshold).
+Write the checks here and never under the criterion: a line indented under a
+criterion becomes part of that criterion's text, which the user confirms and
+nobody may change afterwards. Who runs a check follows from the mode: the
+Controller hands it to the target as the anchor's probe, and the target runs
+what its checkout can run before its first edit and after its last commit;
+under `real-environment` Test also runs it in the environment, as a step of
+the contract. A criterion stays free of the implementation; its check may name
+commands and files. A supplement numbers its criteria from `ac-1` again and
+writes their checks in its own testing decision.
+
+```text
+## Testing decision
+real-environment; the staging environment, seed data reset before each attempt.
+- ac-1: run the export on the seed data and compare row count and checksum;
+  against: the same command before the change, run by the target before its
+  first edit.
+- ac-2: open the export page as a viewer; the download button is absent.
+```
+
+*Measured checks.* For a criterion with a number in it - a time, a size, a
+count - the check states, before anything is run, what is measured and how,
+how many runs are taken and how the verdict is read from them (for example
+"the median of five runs against 200 ms"), and what the threshold is relative
+to: the target's own measurement in the same session before its first edit,
+or an absolute value. A miss is a miss: it is not washed out by running again
+until a run passes.
+
+*The environment* (real-environment). Write what Test needs to run the steps
+without guessing: where the steps run, and whether the dependencies are
+installed there and who installs them - a contract that forbids installing in
+a checkout that has none cannot run; how data is prepared, and what is reset
+between attempts and how, so a second attempt does not test what the first
+one left behind; what else uses the same checkout or resource while the steps
+run, and which resources are exclusive; where each configuration value comes
+from and which operations are allowed; and about how long each step takes.
+Write each check so Test can follow it as given / when / then. When the Test
+surface - the entry of `topology.supportSurfaces` in `wakeflow.config.json`
+whose `capability` is `test`, its `path` relative to the workspace root -
+holds `harnesses/inventory.md`, read it first and name a harness it lists that
+fits a check.
+
+*Limits.* A real-environment package holds at most 20 acceptance criteria:
+its test contract carries exactly one step per criterion and at most 20
+steps, so preview blocks a larger one
+(`real-environment-criteria-exceeded:<count>:20`) and it cannot be confirmed.
+Split the result into a chain of packages, or choose `controller-only`. A
+supplement's criteria join its Demand's: when they would take the Demand past
+20, the continuation that attaches the supplement is refused with the same
+reason, and preview cannot see that total. So before you write a supplement
+for a real-environment Demand, count the criteria of the requirement it
+supplements and of the supplements already attached; when the sum would pass
+20, publish that work as a requirement of its own, parked until the Demand
+completes. When the result the user wants is larger than one package, stage
+it as a chain: the package for now, and the later ones published parked with
+their triggers ("Parking" in `SKILL.md`), each with its own completion
+definition and checks. How large the result is, the user decides; do not
+enlarge a requirement on your own.
 
 **Correcting after an escalation.** A package that answers an escalation
 states the observed effect and the expected effect side by side, and what in
@@ -268,6 +329,13 @@ Give it to them verbatim. Do not paraphrase it into something more agreeable,
 and do not answer on their behalf because the intent seems obvious. If the
 summary reads wrong to you, the package is wrong - fix the draft and preview
 again.
+
+Each section of the summary holds at most 12,000 code points, and the whole
+summary at most 24,000. A longer section is cut and ends with "…"
+(`summary-section-truncated:<path>#<anchor>`), and a longer whole is
+`summary-total-exceeded`: either one blocks the preview, which then returns
+no `planDigest`, so nothing can be confirmed or published until you shorten
+the package or split it.
 
 ## Privacy
 
@@ -325,15 +393,20 @@ they did not say; the skeleton leaves both out on purpose.
 Which repository and area the change lands in, and what it touches.
 
 ## Testing decision
-controller-only | real-environment | not-applicable - and for a real
-environment: which environment, what has to be exercised, what a pass and a
-fail mean.
+controller-only | real-environment | not-applicable - for a real environment
+also where the steps run, who installs what, what is reset and how, what is
+shared.
+- ac-1: what is observed, how, and against what.
 ```
 
 ## Before you preview
 
 - Every factual claim traced to a file you opened.
-- Every acceptance criterion checkable by someone else.
+- Every acceptance criterion checkable by someone else, with its check in the
+  testing decision under its `ac-N`; a measured one with its runs and its
+  verdict rule.
+- A real-environment package: at most 20 criteria (a supplement together with
+  its Demand's), and the environment written down.
 - No item says a check passes on your word: one of the two forms, and the
   baseline with its source or "not measured".
 - Every item under "Decisions the Controller may take" agreed by the user.

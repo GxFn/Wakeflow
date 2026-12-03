@@ -32,3 +32,19 @@ export const TEST_FAILURE_OWNERS = Object.freeze([
 export const RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS = Object.freeze(["harness-defect", "flaky", "missing-evidence"]);
 /** 测试合同里一步的标识：`ts-1` 到 `ts-99`，按编号排序。 */
 export const TEST_STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
+/**
+ * 一份测试合同至多这么多步（规划请求与任务包 Schema 的 `steps.maxItems` 是同一个数，有测试钉住）。合同对每条验收
+ * 标准恰好一步、并入的 supplement 包的标准也算，所以真实环境测试的 Demand 至多这么多条验收标准（1.4.11）。
+ */
+export const TEST_CONTRACT_STEP_MAXIMUM = 20;
+/**
+ * 真实环境测试的验收标准超过合同的步骤上限时的阻塞项，两个数都点名：需求包发布的预览与 supplement 包并入 Demand
+ * 的续接给的是同一个。超了的包发布、认领、实现都走得通，到测试规划才发现永远规划不了——这里在最早的地方挡住。
+ */
+export function realEnvironmentCriteriaBlockers(criteria) {
+    return criteria > TEST_CONTRACT_STEP_MAXIMUM
+        ? Object.freeze([
+            `real-environment-criteria-exceeded:${criteria}:${TEST_CONTRACT_STEP_MAXIMUM}`,
+        ])
+        : Object.freeze([]);
+}

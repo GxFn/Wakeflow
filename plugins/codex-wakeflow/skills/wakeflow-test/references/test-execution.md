@@ -5,10 +5,11 @@ the import procedure are in `SKILL.md` and in the target skill.
 
 ## The contract is frozen on purpose
 
-The Controller wrote the approved steps, bound each one to an
-acceptance-criteria item, and froze the setup, the allowed skills, the attempt
-budget and the stop conditions. Freezing is what makes the run mean something:
-a test you adjusted until it passed tests your adjustment, not the product.
+The Controller wrote the approved steps from the testing decision the user
+confirmed, bound each one to an acceptance-criteria item, and froze the setup,
+the allowed skills, the attempt budget and the stop conditions. Freezing is
+what makes the run mean something: a test you adjusted until it passed tests
+your adjustment, not the product.
 
 So you execute the contract as written. Every disagreement with it becomes a
 report, never an edit.
@@ -22,6 +23,33 @@ report, never an edit.
 3. Confirm the environment is the one the contract names. If it is not, stop -
    this is an environment failure, and reporting it immediately is worth more
    than a run nobody can interpret.
+4. Set each step beside its confirmed check. A check is identified by the
+   step's criterion - its requirement and its `ac-N`, both in the step's
+   `requirementRef`. For the requirement's own criteria it is the item under
+   that `ac-N` in the testing decision of the landing document the prompt
+   names as `environment`. A supplement package numbers its criteria afresh
+   from ac-1: for one of them (`<requirementId>/ac-N`; the step's
+   `requirementRef` carries that package's record digest) the check is in the
+   testing decision of the supplement's own landing document, which the task
+   package selects as an authority member beside the requirement's. A step's
+   given text usually cites its check; one that cites nothing is compared with
+   the check under its criterion just the same. Every difference - another
+   command, another expected value, a setup the check does not name, a part
+   of the check the step leaves out - goes into the report's risks, one line
+   each, saying what the check says and what the step says; when the testing
+   decision has no check under that criterion, say that the step had no
+   confirmed check to compare against. You did not write the contract and did
+   not read the diff; the difference counts because you name it. Run the step
+   as the contract has it.
+5. Write down the environment facts as you find them: which environment, how
+   it was reset, which commit each repository stands at, whether its
+   dependencies are installed and by whom, what else uses the same checkout or
+   resource while you run, and what is real and what is a stand-in. They open
+   each step's output file. A fact that keeps a step from running as written -
+   no dependencies, and the contract forbids installing them - is reported
+   with that step as `blocked`, never worked around: `harness-defect` when the
+   contract's own setup forbids what the step needs (its text has to change),
+   `environment` when someone outside the contract must provide it.
 
 ## Running one step
 
@@ -35,11 +63,29 @@ For each approved step, in order:
 4. Write the observation in observable terms. "Exit status 1 and the message
    about a missing config" is an observation. "Broken" is a judgment, and it
    throws away the information the Controller needs.
-5. Record the verdict for that step, and cite the evidence record for it.
+5. Write the wall time and the number of runs into the step's observation.
+6. Record the verdict for that step, and cite the evidence record for it.
+
+A measured step - a time, a size, a count - runs as many times as its check
+states, inside this one step, and its verdict is read by the rule the check
+states (the median of five against the threshold, say). Never run it again to
+turn a miss into a pass, and never report the best run alone: the check fixed
+the runs and the rule before anyone saw a number. When the check states
+neither, say so in the risks, with how many runs you took and how you read
+them.
 
 Never report a step you did not run. An unrun step is reported as unrun, with
 the reason. There is no situation where inferring a step's result from a
 neighboring step is acceptable.
+
+A step whose check would also hold on the code before the change does not
+tell the change apart. Report it as passed when it passed, write both
+observations - the run before the change as the package gives it (the
+target's run before its first edit) and yours - and add a line to the risks
+saying that the step does not tell the change apart. It is not a harness
+defect: a passed step can never be named for a replacement. Run the code
+before the change yourself only when the contract says how to bring that
+revision up in the environment and a step names it.
 
 ## Verdicts
 
@@ -63,10 +109,15 @@ Getting it wrong costs a full cycle in the wrong direction.
   This is the classification that authorizes remediation on the
   implementation, so use it when you have actually established the product is
   wrong, not when you suspect it. Owner: implementation.
-- **`harness-defect`** - the step itself is wrong: it tests the wrong thing,
-  its baseline is stale, its setup is incomplete. Say precisely what is wrong
-  with it; the Controller cannot repair a step from "did not work". Owner:
-  test.
+- **`harness-defect`** - the step, or the harness or setup you ran it with,
+  is wrong: the step's expected value, method or setup contradicts its
+  criterion or the code facts (the criterion is the authority, not the
+  step), or your own harness or setup did not do what the step says. Say in
+  `recommendedAction` which part is wrong and what the corrected step or
+  harness should be, and which way it goes: another attempt when a corrected
+  run of this same step could pass (your harness or your setup was at fault),
+  a replaced contract when the step's text must change. The Controller cannot
+  repair a step from "did not work". Owner: test.
 - **`flaky`** - the same step produced different results across runs with
   nothing else changed. Report how many times you ran it and what each run
   did. Do not report the passing run alone.
@@ -76,13 +127,20 @@ Getting it wrong costs a full cycle in the wrong direction.
   This blocks rather than reruns, and it is not the product's fault.
 - **`out-of-scope`** - what the step exposed is real but lies outside the
   contract's object boundary. Report it; do not chase it.
-- **`needs-decision`** - the step cannot be judged without a decision only the
-  user can make (an ambiguous criterion, a conflicting instruction). Owner:
-  user. The Controller escalates it rather than guessing.
+- **`needs-decision`** - the criterion is ambiguous, or two instructions
+  conflict, so the step cannot be judged without a decision only the user can
+  make. Say in `recommendedAction` what the decision is and how the step would
+  read after it. Owner: user. The Controller escalates it rather than
+  guessing; no rerun settles it.
 
 Only harness defects, flakiness and missing evidence can justify another
 attempt, and only inside the attempt budget. That is the whole reason the
-classification matters.
+classification matters. A failed `harness-defect` step whose text must
+change, or any failed `needs-decision` step, is not rerun: the Controller
+puts it to the user, who reads your `recommendedAction` for each named step -
+joined into one line and shortened when long, so put the corrected step
+first - and may replace the contract: then the named steps may change, every
+other step stays word for word.
 
 ## Before you call a step a product defect
 
@@ -135,12 +193,24 @@ and the report is archived in the ledger. Record a step's output as it was
 printed; refer to Wakeflow objects by their typed ids (`demand_…`,
 `target-task_…`).
 
+## The harness inventory
+
+Keep `harnesses/inventory.md` under the Test surface: one entry per harness
+you keep under `harnesses/` - its path, what it checks, the Demand and step
+that last used it, the product commit it ran against then, its wall time,
+and any flakiness you have seen. Each entry points to an evidence record or a
+commit; the file only points the way. Update it after a run that used or
+added a harness. It is not state - Wakeflow neither reads nor checks it - but
+Design reads it when it writes the next testing decision.
+
 ## What the report has to say
 
-Per step: what was expected, what was observed, the verdict, the
-classification when it failed, and the evidence reference. Wakeflow derives
-the overall verdict from these records, so do not assert an overall pass or
-fail yourself.
+Per step: what was expected, what was observed (with its wall time and number
+of runs), the verdict, the classification when it failed, and the evidence
+reference. Wakeflow derives the overall verdict from these records, so do not
+assert an overall pass or fail yourself. The report's risks list every
+difference between a step and the check it cites, and every step that would
+also pass on the code before the change.
 
 Then one paragraph on coverage honesty: which steps did not run, which
 conditions you could not reach, and anything that passed for a reason you could
@@ -157,6 +227,8 @@ Check your own records once, as the reviewer will:
   digest matches;
 - every step that did not pass carries its classification, owner and
   recommended action;
+- every step's observation carries its wall time and number of runs, and
+  the risks carry each difference from the testing decision's checks;
 - an unrun step is `blocked` with the reason, not omitted;
 - no secret, private handle or unbounded log is in any text you are about to
   import.

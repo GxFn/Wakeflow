@@ -1,3 +1,4 @@
+import { realEnvironmentCriteriaBlockers } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { JsonValueError, parseJsonValue } from "../../foundation/data/json-value.js";
 import { hasDurableAtomicFileStagePrefix } from "../../foundation/filesystem/durable-atomic-file-stage-address.js";
@@ -195,6 +196,10 @@ export function deriveSupplementAttachBlockers(input) {
     }
     else if (input.record.supplements !== input.sourceRequirementId) {
         blockers.push(`supplement-package-parent:${input.record.supplements ?? "none"}`);
+    }
+    // 测试合同每条标准恰好一步、至多 20 步，并入的标准也算：超了的并入之后永远规划不出测试合同（与发布预览同一个阻塞项）。
+    if (input.realEnvironmentCriteria !== undefined) {
+        blockers.push(...realEnvironmentCriteriaBlockers(input.realEnvironmentCriteria));
     }
     return blockers;
 }

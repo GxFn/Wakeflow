@@ -131,6 +131,11 @@ Controller 会告诉你是哪个窗口在问。你的账号没有 auto 模式时
 所以已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改；tmux 传输下恢复时权限模式与推理强度照旧，重开时推理强度也保留（桌面会话传输下重开暂时用配置的强度）。
 Controller 重开窗口时会说出哪些取值是从那个窗口保留的、被收紧到配置的或没能保留的。
 
+tmux 传输下，窗口只在 tmux 服务还在运行时存在。tmux 服务没了（比如机器重启之后），在工作区目录里启动
+`claude`、执行 `/wakeflow:init`：这个会话检查工作区，把窗口在它们各自原来的对话上接回来，Controller
+窗口也在其中，之后在那里继续；进到这些窗口的 `tmux attach` 命令与以前相同。还没有工作要给的产品窗口与
+Test 窗口，等到有工作给它们时再接回来。
+
 两个宿主共同的部分，以及"东西静默缺失"的常见原因：
 
 - `node` 必须能被 Agent 宿主找到 —— 在它启动时所用的 `PATH` 上，或作为宿主
@@ -149,8 +154,9 @@ Claude Code 只在插件清单的版本号变化时替换已安装的副本，Wa
 会话在 `/reload-plugins` 或新会话之前仍用旧的 hook 与 MCP server，所以 Controller 的
 `wakeflow_status` 会对自己的 server 报 `runtime-artifact-outdated`、对在旧制品下启动的同伴窗口报
 `windows-stale:<n>`。tmux 传输下 Controller 按技能的 "After a plugin update" 一节先对账——重装这一版
-带的 tmux 助手——再用它自己刷新这些窗口；桌面会话传输下桌面 app 会在几个回合内自行重载各会话的 Wakeflow 服务——Controller 的
-服务没有重载时，归档再取消归档并发一条消息即可令其以当前制品重起——然后 Controller 校验并对账。没有窗口再是 stale 之后，
+带的 tmux 助手——再用它自己刷新这些窗口；桌面会话传输下一个会话的进程可能几个小时都跑着旧的 Wakeflow 服务——Controller
+说它自己的服务仍然过期时，把 Controller 会话归档、恢复，再给它发一条消息，它的进程就以当前制品重起——然后 Controller
+校验并对账。没有窗口再是 stale 之后，
 `wakeflow_verify` 的 `runtime-artifact` 门重新通过；`unverified` 不是失败。
 
 在受支持的工作区基线内，更新不需要迁移工作区；更新后的 `wakeflow_status` 会点名剩下要做的事

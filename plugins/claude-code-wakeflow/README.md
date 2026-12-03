@@ -185,6 +185,13 @@ kept at a relaunch too (under desktop sessions a relaunch uses the configured ef
 When it relaunches a window, the Controller tells you each value it kept from that window,
 tightened to the config or could not keep.
 
+Under the tmux transport the windows exist only while the tmux server runs. When it is gone -
+after a restart of the machine, say - start `claude` in the workspace directory and run
+`/wakeflow:init`: that session checks the workspace and brings the windows back on their own
+conversations, the Controller window among them, where you continue; the `tmux attach` command
+that brings you to them is the same as before. A product or Test window that no work needs yet
+comes back when work reaches it.
+
 Both hosts, and the usual reason something is silently missing:
 
 - `node` must be reachable by your agent host - on the `PATH` it launches
@@ -209,10 +216,10 @@ MCP server until `/reload-plugins` or a new session, so the Controller's
 `windows-stale:<n>` for peer windows started under the previous artifact. Under the tmux
 transport the Controller first reconciles, which reinstalls the tmux helper this version ships, and
 then refreshes them itself through that helper (its skill section "After a
-plugin update"); under desktop sessions the desktop app reloads each session's Wakeflow
-server on its own within a few turns - if the Controller's does not, archive and unarchive it and
-message it, which restarts its process on the current artifact -
-and the Controller then verifies and reconciles. Expect `wakeflow_verify` to pass
+plugin update"); under desktop sessions a session's process may keep the old Wakeflow
+server for hours - when the Controller says its own is still outdated, archive the
+Controller session, restore it and send it a message, which restarts its process on the
+current artifact - and the Controller then verifies and reconciles. Expect `wakeflow_verify` to pass
 `runtime-artifact` again once no window is stale; `unverified` is not a failure.
 
 Within the supported workspace baseline an update needs no workspace migration;

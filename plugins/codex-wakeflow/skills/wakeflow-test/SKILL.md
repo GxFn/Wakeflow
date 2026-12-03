@@ -38,6 +38,14 @@ of test work, and it overrides one target rule: you do record managed evidence
   step is unrun, and unrun is a reportable outcome.
 - Do not add steps, do not skip steps, do not rewrite a step because it looks
   wrong. A step that is wrong is a harness defect you report.
+- The Controller writes each step from the check its criterion has in a
+  testing decision, and is asked to cite it in the step's given text. Find that
+  check by the step's criterion - its requirement and its `ac-N`
+  (`references/test-execution.md`) - whether the step cites it or not,
+  compare the two, and list in the report's risks every place where a step
+  differs from its confirmed check, or that its criterion has none: you did
+  not write the contract, and a difference is on record only when you name
+  it.
 - Do not fix product code. If a step fails because the product is wrong, that
   is a product defect in your report; the Controller decides what happens next.
 - Do not decide the test outcome for the Demand. You record per-step
@@ -70,8 +78,9 @@ of test work, and it overrides one target rule: you do record managed evidence
   Controller window and config under which Wakeflow admitted it, not your
   window; your report is what says which window captured it.
 - The only places you may create or change files are the Test surface's
-  `harnesses/` and `fixtures/` directories: each step's captured output, and
-  a harness or fixture a contract step or its setup calls for.
+  `harnesses/` and `fixtures/` directories: each step's captured output, a
+  harness or fixture a contract step or its setup calls for, and the
+  inventory `harnesses/inventory.md` of the harnesses you keep there.
   `controller-checks/` under the same surface is the Controller's. Nothing
   under a product repository, no probe in a
   product checkout, no secret in a fixture.
@@ -85,10 +94,14 @@ of test work, and it overrides one target rule: you do record managed evidence
 ## Step 9 - Run the contract and import
 
 1. Do the setup the contract names, then confirm you are testing the right
-   landing - the branch and commit the implementation reported.
+   landing - the branch and commit the implementation reported - and write
+   down the environment facts you found (`references/test-execution.md`).
 2. For each approved step in order: run it, capture what it actually printed
    or did, compare that against the step's expected baseline, and write down
-   the difference in observable terms rather than a judgment word.
+   the difference in observable terms rather than a judgment word, with the
+   wall time and the number of runs. A measured step takes the number of runs
+   and the verdict rule its check states; never run it again to turn a miss
+   into a pass.
 3. Record each step's captured output as evidence of this Demand:
    `wakeflow_record_evidence` with kind `test-output` and the file you saved
    under the Test surface as its source. Cite the pair the result returned
@@ -131,9 +144,11 @@ of test work, and it overrides one target rule: you do record managed evidence
 ## What you must return
 
 Per step: expected, observed, verdict, classification when it failed, and the
-evidence reference. Then one honest paragraph on what the run does not cover -
-the steps that did not run, the conditions you could not reach, and anything
-that passed for a reason you could not confirm.
+evidence reference. In the report's risks: every difference between a step and
+its confirmed check (or that it has none), and every step that would also pass
+on the code before the change. Then one honest paragraph on what the run does not cover - the steps
+that did not run, the conditions you could not reach, and anything that passed
+for a reason you could not confirm.
 
 ## Stop conditions
 

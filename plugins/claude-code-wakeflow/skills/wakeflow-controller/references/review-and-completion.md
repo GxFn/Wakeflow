@@ -57,15 +57,13 @@ The callback is sent before the target window's turn ends, so a unit read
 seconds after the callback may still show the target's completion record as
 pending. That is timing, not a missing record: read the unit again after the
 window goes idle instead of deciding around it. The turn in which the callback
-landed may run from the inspection to the decision in one go; the decision is
-the stop.
+landed may run from the inspection to the decision in one go; the decision is the stop.
 
 A callback that never arrived (the target says its send was refused, or the user asks why nothing came): the result is already imported and the callback only wakes you, so inspect the unit - its `callback` carries `callbackId` and `status`: `pending`, `landed`, `silent` (no landing ten minutes after it was issued) or `acknowledged`. While it is `pending`, have the target send the same permit again once the cause is gone. Once it is `silent`, call `wakeflow_rearm_delivery` with that `callbackId` as `deliveryId` (refused `callback-pending` or `callback-landed` otherwise), send the returned permit to your own window through the helper so the landing is on record, then review as usual.
 
 If the set of allowed decisions does not contain what you want to record, the
 reason is in the unit: the target's completion evidence has not arrived yet, or
-the Demand is waiting on a decision. Fix the cause; do not look for another
-tool.
+the Demand is waiting on a decision. Fix the cause; do not look for another tool.
 
 ## Whose check counts
 
@@ -178,18 +176,19 @@ Test results take `accept`, `request-another-attempt`, `blocked` or `escalate`
 through `wakeflow_record_test_review_decision`. The step classifications gate
 the choice: another attempt only for harness defects, flakiness or missing
 evidence and only inside the attempt budget; blocked for environment failures;
-escalate with a product defect, which authorizes remediation on the affected
-implementation targets in the same commit. Once the user has cleared the
-condition a blocked environment failure waited on (the unit resumes with
-`condition-cleared`), or has answered its escalation (`decision-recorded`),
-those environment steps may take another attempt of the same frozen contract,
-still inside the budget. Another attempt names the failed steps and every
-step the report left unobserved without an approved baseline - a `needs-review`
-report may omit steps, and an omitted step is pending, not waived - while
-passed steps keep their results and are not rerun; naming a passed step or
-leaving a pending one out is refused. Like rework, it carries at least one
-`failed` or `inconclusive` independent check with an `inconclusive` conclusion
-or `insufficient` evidence.
+escalate with `product-defect`, which authorizes remediation on the affected
+implementation targets in the same commit, with `needs-decision` for what only
+the user can settle, or with `harness-defect` for a step that is itself wrong
+(below). Once the user has cleared the condition a blocked environment failure
+waited on (the unit resumes with `condition-cleared`), or has answered its
+escalation (`decision-recorded`), those environment steps may take another
+attempt of the same frozen contract, still inside the budget. Another attempt
+names the failed steps and every step the report left unobserved without an
+approved baseline - a `needs-review` report may omit steps, and an omitted
+step is pending, not waived - while passed steps keep their results and are
+not rerun; naming a passed step or leaving a pending one out is refused. Like
+rework, it carries at least one `failed` or `inconclusive` independent check
+with an `inconclusive` conclusion or `insufficient` evidence.
 
 For a product-defect escalation, map every failed product-defect step to its
 affected implementation baseline; do not include flakiness, harness, missing
@@ -201,18 +200,26 @@ apply the usual failure classification rules. Only prior passing steps can
 supply a passing baseline; issuing a repair authorization does not turn another
 failed step into a pass.
 
-When a step itself is wrong - its expected value, method or setup contradicts
-the criterion, so a corrected run of the same frozen step still cannot pass -
-record `escalate` with classification `harness-defect` and `stepIds` naming the
-failed steps Test classed `harness-defect` or `needs-decision`. Leave
-`userDecision.options` out: Wakeflow writes `replace-test-contract` and
-`keep-test-contract`, with Test's recommended action for each named step. A
-passed or product-defect step cannot be named, and a result that also holds a
-product defect takes the product-defect way first. Put both options to the user
-and record the answer's `chosenOption` as the exact token. On replace, plan the
-replacement with lineage `{kind: "retest", retestsTargetTaskId}`: named steps
-may change, every other step stays word for word. On keep, decide again with
-`decision-recorded`; the keep option says whether a rerun remains.
+When a step or the harness that ran it is wrong - the step's expected value,
+method or setup contradicts the criterion or the code facts, or Test's own
+harness failed it - Test's `recommendedAction` says which way it goes: another
+attempt when a corrected run of the same frozen step could pass, the way out
+when the step's text must change, as for a failed step Test classed
+`needs-decision`, which no rerun settles. Record `escalate` with classification
+`harness-defect` and `stepIds` naming the failed steps Test classed
+`harness-defect` or `needs-decision`. Leave `userDecision.options` out: Wakeflow
+writes `replace-test-contract`, whose `impact` gives Test's recommended action
+for each named step (one line each, cut when long), and `keep-test-contract`,
+whose `impact` says whether a rerun remains. A passed or product-defect step
+cannot be named (`harness-step:<id>`), and a result that also holds a product
+defect takes the product-defect way first (`harness-product-defect:<id>`). Put
+both options to the user with their `impact`, as the unit shows them, and record
+the answer's `chosenOption` as the exact token - an answer without one is
+refused. On replace, plan the replacement with lineage
+`{kind: "retest", retestsTargetTaskId}`: named steps may change, every other
+step stays word for word (`contract-step-changed:<id>`). On keep, decide again
+with `decision-recorded`; with no rerun left, the only ways on are another
+escalation or cancelling the Demand.
 
 Defect or mismatch? A result that misses its anchors because the code is
 wrong is a defect: rework. One that misses them because the package asked for
@@ -292,8 +299,7 @@ the package. When a situation one of its items names comes up:
   no decision to carry it: name it in words where you act on it, in that task
   package's confirmed context.
 - No such section, or no item that fits, means nothing was delegated: ask.
-- When you report the Demand to the user, list the decisions you took under
-  each item.
+- When you report the Demand, list the decisions you took under each item.
 
 A decision that names an id Wakeflow cannot resolve is refused as
 `precondition-failed`: `check-anchors` for an anchor the task package does
@@ -412,9 +418,11 @@ anything else. The continuation's kind decides where the criteria come from:
   status lists it as `supplement-attach`, and its board entry's `attachTo` is
   the completed Demand to continue - null while that requirement's Demand is
   still running, so finish that first. A requirement-supplement continuation
-  without a package is refused (`supplement-package-required`); when the user
-  wants more than the Demand's criteria cover, send them to the Design window
-  for a supplement package rather than restating the requirement yourself.
+  without a package is refused (`supplement-package-required`), as is one
+  taking a real-environment Demand past 20 criteria
+  (`real-environment-criteria-exceeded`); when the user wants more than the
+  Demand's criteria cover, send them to the Design window for a supplement
+  package rather than restating the requirement yourself.
 - From then on the package belongs to the Demand. Anchor the new task packages
   on its `recordDigest` and its own `ac-N` (each package numbers its criteria
   from `ac-1`), select its documents under `requirements/<its id>/` as

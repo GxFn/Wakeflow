@@ -51,6 +51,10 @@ Nothing you write reaches an implementer except through it.
 - A refusal whose `reason` is `tool-not-for-role` means that tool belongs to
   another role's window - planning, delivery, review and maintenance are the
   Controller's. Do not retry it by any route; tell the user what you needed.
+- A refusal whose `reason` is `runtime-artifact-outdated` means this window's
+  Wakeflow server predates the installed plugin. Do not retry: tell the user in
+  one sentence that this window is running an outdated plugin, then stop; the
+  drafts stay where they are.
 - A tool answer whose `code` is `unexpected` or `io-failure` is a failure, not
   a refusal to fix: retry at most once, then tell the user the tool name,
   `code`/`reason`, `details.incidentId` (the record of it is under

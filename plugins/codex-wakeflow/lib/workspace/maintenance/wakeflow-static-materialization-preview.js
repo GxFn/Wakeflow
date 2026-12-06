@@ -33,10 +33,11 @@ import { WAKEFLOW_ACTIVE_LAYOUT_AUTHORITY_DIGEST } from "../wakeflow-active-stat
 import { scanWakeflowLegacyResidue } from "../wakeflow-legacy-residue-scan.js";
 import { inspectWakeflowSharedCoordinationLayout, WAKEFLOW_SHARED_COORDINATION_LAYOUT_AUTHORITY_DIGEST, WakeflowSharedCoordinationLayoutError, } from "../wakeflow-shared-coordination-layout.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
+import { inspectStrayWakeflowWindowHostBindingFiles, WakeflowWindowHostBindingStoreError, } from "../window-runtime/wakeflow-window-host-binding-store.js";
 import { WakeflowWindowRuntimeDesiredTopologyError } from "../window-runtime/wakeflow-window-runtime-desired-topology.js";
 import { compileWakeflowFreshWindowRuntimeAuthority, WakeflowFreshWindowRuntimeAuthorityError, } from "../window-runtime/wakeflow-window-runtime-fresh-authority.js";
-import { wakeflowWindowRuntimeProjectionRef } from "../wakeflow-window-runtime-paths.js";
-import { WAKEFLOW_DETACH_WORKSPACE_TARGET_KEY, wakeflowConfigRetirementAuthorityDigest, wakeflowManagedBlockRemovalAuthorityDigest, wakeflowWindowProjectionRetirementAuthorityDigest, } from "./wakeflow-detach-step-authority.js";
+import { wakeflowWindowHostBindingRef, wakeflowWindowRuntimeProjectionRef, } from "../wakeflow-window-runtime-paths.js";
+import { WAKEFLOW_DETACH_WORKSPACE_TARGET_KEY, wakeflowConfigRetirementAuthorityDigest, wakeflowManagedBlockRemovalAuthorityDigest, wakeflowStrayWindowBindingRetirementAuthorityDigest, wakeflowWindowProjectionRetirementAuthorityDigest, } from "./wakeflow-detach-step-authority.js";
 import { wakeflowMaintenanceCoreInspectionForGateContext, } from "./wakeflow-maintenance-gate.js";
 import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "../wakeflow-maintenance-resource-catalog.js";
 import { computeWakeflowStaticMaterializationPreviewDigest, failWakeflowStaticMaterializationPreview as fail, isWakeflowDetachAction, parseWakeflowStaticMaterializationPreview, } from "./wakeflow-static-materialization-preview-contract.js";
@@ -1184,6 +1185,9 @@ export async function previewWakeflowStaticMaterialization(rootValue, request, o
     const desired = request.action === "reconcile" ? (current?.model ?? null) : request.desiredConfig;
     if (desired === null)
         addBlocker(blockers, "desired-config-unavailable");
+    if (request.action === "reconcile" && desired !== null) {
+        await planStrayWindowBindingRetirement(rootValue, request, desired, blockers, steps);
+    }
     const addedRepositories = admitReconfigure(working, desired);
     const placements = await planDesiredPlacements(working, desired, addedRepositories);
     if (request.action === "fresh-initialize")
@@ -1194,6 +1198,40 @@ export async function previewWakeflowStaticMaterialization(rootValue, request, o
         await planDesiredResources(working, desired, placements);
     }
     return assemblePreview(request, matrix, core, current, desired, blockers, steps);
+}
+/**
+ * 对账：任一宿主的登记目录里有以不在配置里的窗口命名的登记文件（1.4.11 之前分离仓库留下的，V1 L01 F1）时出一步
+ * 删掉它们——它们让严格的登记表读取失败，登记、inspect 与投影对账因此都失败；删的是配置已经不要的东西，所以
+ * 放在对账里，经使用者确认的预览与应用，不靠手删。登记目录读不出时不出步骤，由读它的贡献报出。
+ */
+async function planStrayWindowBindingRetirement(root, request, config, blockers, steps) {
+    const configured = new Set(config.topology.windows.map((window) => window.windowId));
+    const entries = [];
+    for (const profile of request.hostProfiles) {
+        throwIfAborted(request.signal);
+        try {
+            const strays = await inspectStrayWakeflowWindowHostBindingFiles(root, profile, configured, request.signal);
+            entries.push(...strays.map((windowId) => `${profile.hostId}/${windowId}`));
+        }
+        catch (error) {
+            if (error instanceof WakeflowWindowHostBindingStoreError) {
+                addBlocker(blockers, "window-binding-root-unavailable");
+                return;
+            }
+            throw error;
+        }
+    }
+    if (entries.length === 0)
+        return;
+    steps.push(step({
+        stepId: "reconcile:stray-window-bindings",
+        kind: "retire-stray-window-bindings",
+        ownerId: "window-binding",
+        targetKey: WAKEFLOW_DETACH_WORKSPACE_TARGET_KEY,
+        sourceDigest: null,
+        targetDigest: wakeflowStrayWindowBindingRetirementAuthorityDigest(entries),
+        dependsOn: [],
+    }));
 }
 // ---- 退出路径（ADR-0024）------------------------------------------------------------------------
 /** 当前宿主与对等宿主：外部指令文件按宿主各一份，detach 把每份里的托管块都删。 */
@@ -1380,9 +1418,11 @@ async function planWorkspaceRootBlockRemovals(root, request, config, blockers, s
         }, blockers, steps);
     }
 }
-async function projectionFileExists(root, profile, windowId) {
+async function projectionFileExists(root, profile, windowId, withBinding) {
     try {
-        return ((await root.inspectResourceOrNull(wakeflowWindowRuntimeProjectionRef(profile, windowId), "$projection")) !== null);
+        return ((await root.inspectResourceOrNull(wakeflowWindowRuntimeProjectionRef(profile, windowId), "$projection")) !== null ||
+            (withBinding &&
+                (await root.inspectResourceOrNull(wakeflowWindowHostBindingRef(profile, windowId), "$binding")) !== null));
     }
     catch (error) {
         if (error instanceof RootedDirectoryError)
@@ -1390,7 +1430,11 @@ async function projectionFileExists(root, profile, windowId) {
         throw error;
     }
 }
-/** 被分离窗口（detach-workspace 为全部窗口）在任一宿主还有投影文件时出一步退役；都不在即无步骤。 */
+/**
+ * 被分离窗口（detach-workspace 为全部窗口）在任一宿主还有投影文件时出一步退役；都不在即无步骤。分离仓库时登记文件
+ * 也算（1.4.11，V1 L01 F1）：留下它，配置不再有这个窗口之后每一次登记表读取都失败。分离整个工作区不碰
+ * `.wakeflow-local` 里的登记（ADR-0024 与 `leftBehind`），改名回来再对账时窗口仍是登记过的。
+ */
 async function planWindowProjectionRetirement(root, request, config, repositoryId, steps) {
     const windowIds = wakeflowDetachedWindowIds(config, repositoryId);
     if (windowIds.length === 0)
@@ -1399,7 +1443,7 @@ async function planWindowProjectionRetirement(root, request, config, repositoryI
     for (const profile of request.hostProfiles) {
         for (const windowId of windowIds) {
             throwIfAborted(request.signal);
-            if (await projectionFileExists(root, profile, windowId)) {
+            if (await projectionFileExists(root, profile, windowId, repositoryId !== null)) {
                 present = true;
                 break;
             }
@@ -1514,6 +1558,7 @@ function assemblePreview(request, matrix, core, current, desired, blockers, step
         ["publish-support-memory", 13],
         ["remove-managed-block", 14],
         ["retire-window-projections", 15],
+        ["retire-stray-window-bindings", 15],
         ["publish-config", 16],
         ["retire-config", 17],
     ]);

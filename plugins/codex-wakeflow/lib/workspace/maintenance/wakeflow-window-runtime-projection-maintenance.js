@@ -9,7 +9,7 @@ import { encodeUtf8 } from "../../foundation/text/utf8.js";
 import { isWakeflowError } from "../../kernel/error.js";
 import { withWorkspaceOperationScope } from "../../kernel/workspace-operation-scope.js";
 import { WAKEFLOW_HOST_RUNTIME_PROFILES_ROOT_REF, wakeflowHostIdentityRootRef, wakeflowHostProjectionsRootRef, wakeflowHostRuntimeRootRef, } from "../workspace-host-runtime-paths.js";
-import { WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../window-runtime/wakeflow-window-host-binding-store.js";
+import { inspectStrayWakeflowWindowHostBindingFiles, WakeflowWindowHostBindingStoreError, withWakeflowWindowHostBindingStore, } from "../window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority, WakeflowWindowHostBindingStoreAuthorityError, } from "../window-runtime/wakeflow-window-host-binding-store-authority.js";
 import { wakeflowWindowHostBindingRootRef, wakeflowWindowRuntimeProjectionRef, wakeflowWindowRuntimeProjectionRootRef, } from "../wakeflow-window-runtime-paths.js";
 import { inspectWakeflowWindowRuntimeProjectionDocument, publishWakeflowWindowRuntimeProjectionDocument, WAKEFLOW_WINDOW_RUNTIME_PROJECTION_FILE_MODE, } from "../window-runtime/wakeflow-window-runtime-projection-document.js";
@@ -69,9 +69,18 @@ export async function planWakeflowWindowRuntimeProjectionMaintenance(rootValue, 
         return Object.freeze({ operations: Object.freeze([]), blockerCodes: Object.freeze([]) });
     }
     if (expected.kind === "inventory-unavailable") {
+        // 对账的共享步先删掉不属于配置的窗口留下的登记文件（1.4.11，V1 L01 F1）：登记表读不出正是因为它们时
+        // 这里不挡，投影留给下一次对账。
+        const strays = request.action === "reconcile"
+            ? await inspectStrayWakeflowWindowHostBindingFiles(rootValue, request.resourceProfile, new Set(request.config.topology.windows.map((window) => window.windowId)), request.signal).catch((error) => {
+                if (error instanceof WakeflowWindowHostBindingStoreError)
+                    return [];
+                throw error;
+            })
+            : [];
         return Object.freeze({
             operations: Object.freeze([]),
-            blockerCodes: Object.freeze([WAKEFLOW_WINDOW_RUNTIME_PROJECTION_UNAVAILABLE_BLOCKER]),
+            blockerCodes: Object.freeze(strays.length > 0 ? [] : [WAKEFLOW_WINDOW_RUNTIME_PROJECTION_UNAVAILABLE_BLOCKER]),
         });
     }
     const operations = [];

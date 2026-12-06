@@ -9,7 +9,8 @@ import { createFileAtomically, replaceFileAtomically, } from "../../foundation/f
 import { DurableAtomicFileWriteError } from "../../foundation/filesystem/durable-atomic-file-write-contract.js";
 import { unlinkRegularFileExactly } from "../../foundation/filesystem/exact-regular-file-unlink.js";
 import { isPrivateDirectory, isPrivateFile, } from "../../foundation/filesystem/private-node-policy.js";
-import { readStableResourceDirectory, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
+import { RootedDirectoryError, } from "../../foundation/filesystem/rooted-directory.js";
+import { readStableResourceDirectory, readStableResourceDirectoryOrNull, StableDirectoryReadError, } from "../../foundation/filesystem/stable-directory-read.js";
 import { StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { throwIfAborted } from "../../foundation/node/abort-signal.js";
@@ -19,8 +20,9 @@ import { readUtcWallClock, UtcWallClockError, } from "../../foundation/time/wall
 import { settleStagesOfDeadWritersStrictly, withWorkspaceLockOrRefuse, } from "../../kernel/workspace-locks.js";
 import { createWakeflowWindowHostBinding, parseWakeflowWindowHostBindingDocument, renderWakeflowWindowHostBinding, WakeflowWindowHostBindingError, } from "./wakeflow-window-host-binding.js";
 import { createWakeflowWindowHostBindingId, WakeflowWindowHostBindingIdError, } from "../../contracts/identity/wakeflow-window-host-binding-id.js";
+import { parseWakeflowDurableIdOfKindOrNull } from "../../contracts/identity/wakeflow-durable-id.js";
 import { WakeflowWindowHostIdentityProfileError, } from "./wakeflow-window-host-identity-profile.js";
-import { wakeflowWindowHostBindingRef } from "../wakeflow-window-runtime-paths.js";
+import { wakeflowWindowHostBindingRef, wakeflowWindowHostBindingRootRef, } from "../wakeflow-window-runtime-paths.js";
 /** Binding store 物理操作失败的稳定、脱敏错误。 */
 export class WakeflowWindowHostBindingStoreError extends ModuleError {
     static code = "wakeflow-window-host-binding-store";
@@ -287,5 +289,95 @@ export async function retireWakeflowWindowHostBindingInStore(root, authority, co
     await unlinkRegularFileExactly(root, wakeflowWindowHostBindingRef(authority.resourceProfile, authority.windowId), {
         expectedNode: authority.node,
         ...(context.signal === undefined ? {} : { signal: context.signal }),
+    });
+}
+/** 登记目录里不属于配置的窗口登记文件最多看这么多条；更多时整次失败关闭，不猜。 */
+const MAXIMUM_STRAY_SCAN_ENTRIES = 1024;
+/**
+ * 登记目录里以窗口命名、而窗口不在配置里的登记文件（分离一个仓库的旧版本留下的，V1 L01 F1）：它们让严格的
+ * 登记表读取失败，于是每一次登记、inspect 与对账都失败。只认 `<windowId>.json` 形的普通文件；目录不在即没有。
+ * 零写入，不取锁。
+ */
+export async function inspectStrayWakeflowWindowHostBindingFiles(root, resourceProfile, configuredWindowIds, signal) {
+    throwIfAborted(signal);
+    let directory;
+    try {
+        directory = await readStableResourceDirectoryOrNull(root, wakeflowWindowHostBindingRootRef(resourceProfile), { maximumEntries: MAXIMUM_STRAY_SCAN_ENTRIES, ...(signal === undefined ? {} : { signal }) });
+    }
+    catch (error) {
+        if (error instanceof StableDirectoryReadError)
+            fail("layout", "$bindingRoot", "unchanged", error);
+        throw error;
+    }
+    if (directory === null)
+        return Object.freeze([]);
+    const strays = [];
+    for (const entry of directory.entries) {
+        if (!entry.name.endsWith(".json") || entry.node.kind !== "file")
+            continue;
+        const windowId = parseWakeflowDurableIdOfKindOrNull(entry.name.slice(0, -5), "window");
+        if (windowId === null || configuredWindowIds.has(windowId))
+            continue;
+        strays.push(windowId);
+    }
+    return Object.freeze(strays.sort());
+}
+/**
+ * 在登记锁内按 windowId 精确删除离开配置的窗口的登记文件（分离仓库、退出工作区、对账清掉残留）：先恢复这些文件
+ * 留下的暂存，再逐个按锁内观察到的节点删除；文件不在即 absent。不读登记表——这些窗口已不在配置里，读它正是
+ * 会失败的那一步。
+ */
+export async function retireWakeflowWindowHostBindingFiles(root, request) {
+    const { resourceProfile, windowIds, signal, acquireTimeoutMilliseconds } = request;
+    throwIfAborted(signal);
+    const none = Object.freeze({ retired: 0, absent: windowIds.length });
+    if (windowIds.length === 0)
+        return none;
+    // 这个宿主还没有登记目录（从未在这里登记过窗口）：没有可删的，也不取锁。
+    let rootNode;
+    try {
+        rootNode =
+            (await root.inspectResourceOrNull(wakeflowWindowHostBindingRootRef(resourceProfile), "$bindingRoot"))?.node ?? null;
+    }
+    catch (error) {
+        if (error instanceof RootedDirectoryError)
+            fail("layout", "$bindingRoot", "unchanged", error);
+        throw error;
+    }
+    if (rootNode === null)
+        return none;
+    const refs = windowIds.map((windowId) => wakeflowWindowHostBindingRef(resourceProfile, windowId));
+    return withWorkspaceLockOrRefuse(root, "window-binding", async () => {
+        // 只恢复这几份文件的暂存：同目录里别的窗口的暂存归它们自己的下一次登记。
+        await settleStagesOfDeadWritersStrictly(root, refs, "matching", signal, (cause) => fail("recovery-required", "$stages", "unchanged", cause));
+        let retired = 0;
+        let absent = 0;
+        for (const ref of refs) {
+            throwIfAborted(signal);
+            let node;
+            try {
+                node = (await root.inspectResourceOrNull(ref, "$binding"))?.node ?? null;
+            }
+            catch (error) {
+                if (error instanceof RootedDirectoryError)
+                    fail("layout", "$binding", "unchanged", error);
+                throw error;
+            }
+            if (node === null) {
+                absent += 1;
+                continue;
+            }
+            if (node.kind !== "file")
+                fail("layout", "$binding");
+            await unlinkRegularFileExactly(root, ref, {
+                expectedNode: node,
+                ...(signal === undefined ? {} : { signal }),
+            });
+            retired += 1;
+        }
+        return Object.freeze({ retired, absent });
+    }, (error) => fail(error.reason === "timeout" ? "lock-timeout" : "lock-unsafe", "$lock", "unchanged", error), {
+        ...(acquireTimeoutMilliseconds === undefined ? {} : { acquireTimeoutMilliseconds }),
+        ...(signal === undefined ? {} : { signal }),
     });
 }

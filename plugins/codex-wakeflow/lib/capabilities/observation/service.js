@@ -646,7 +646,8 @@ function windowJudgmentsOf(context, runtime) {
 /**
  * 判断的状况落到 status 已有的路线上（1.4.10 批 1）：
  *
- * - 被清空（第 5 行）→ `window-session-cleared`，持有认领时不带工具（Y22，与此前相同）。
+ * - 被清空（第 5 行）→ `window-session-cleared`，持有认领时不带工具（Y22，与此前相同）；判断请使用者时（桌面上持有
+ *   工作，`cleared-holding-work`）归使用者，与 inspect 说的同一个责任方（1.4.11，V3 L04 C2）。
  * - 不在场（第 2、3 行；这一批只有记录说窗口不在的传输上会有，即窗格被关掉的 tmux 窗口，故障表 R1）→ 已有的逐窗口
  *   过期路线：还能恢复的 `stale-window-resume`（它的步骤里窗格不在时就在新窗格里恢复、`relocate`、`mark`，正是
  *   "把会话找回来"），恢复不了的 `stale-window-relaunch`（close、launch、`replace`、`mark`，正是"重开并换绑"）。
@@ -683,7 +684,11 @@ function windowRoutesOf(context, judgments) {
                 named.add(windowId);
                 break;
             case "cleared":
-                cleared.push(Object.freeze({ windowId, claimHeld: facts.claimHeld }));
+                cleared.push(Object.freeze({
+                    windowId,
+                    claimHeld: facts.claimHeld,
+                    askUser: verdict.action === "ask-user",
+                }));
                 named.add(windowId);
                 break;
             case "switched":

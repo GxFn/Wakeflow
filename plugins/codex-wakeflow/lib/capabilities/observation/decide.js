@@ -99,11 +99,18 @@ function staleWindowActions(staleWindows) {
 function checkoutWindowActions(windowIds) {
     return [...windowIds].sort().map((windowId) => tableAction(WINDOW_LAUNCH, windowId));
 }
-/** 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22）。 */
+/**
+ * 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22），判断请使用者的归使用者
+ * （桌面上持有工作的那种，1.4.11）。
+ */
 function clearedWindowActions(clearedWindows) {
     return [...clearedWindows]
         .sort((left, right) => left.windowId.localeCompare(right.windowId))
-        .map((window) => tableAction(WINDOW_SESSION_CLEARED, window.windowId, window.claimHeld ? { tool: null } : {}));
+        .map((window) => tableAction(WINDOW_SESSION_CLEARED, window.windowId, window.askUser === true
+        ? { owner: "user", tool: null }
+        : window.claimHeld
+            ? { tool: null }
+            : {}));
 }
 /** 换成了别的对话的窗口各出一条归使用者的路线，按 windowId（L37）。 */
 function switchedWindowActions(windowIds) {

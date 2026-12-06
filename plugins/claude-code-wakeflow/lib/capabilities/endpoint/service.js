@@ -403,6 +403,7 @@ function endpointState(context, loaded) {
         startedSessions: loaded.sessions.started,
         endedSessions: loaded.sessions.ended,
         clearEndedSessions: loaded.sessions.clearEnded,
+        sessionEndMeansGone: context.host.transport.sessionEndMeansGone,
     });
 }
 function admitHandle(context, observation) {

@@ -400,7 +400,10 @@ async function applyPodLocked(context, plan) {
         }
     }
 }
-/** recover 只做回执对账：退休与绑定不同代或检出已不存在的回执；配置里没有的 pod 只清孤儿目录。 */
+/**
+ * recover 只做回执对账：退休检出已不存在、或窗口已换成另一代绑定的回执（窗口没有绑定而检出还在的留着）；配置里
+ * 没有的 pod 只清孤儿目录。
+ */
 async function recoverPod(context, podId) {
     const pod = podOf(context, podId);
     if (pod === null) {
@@ -416,8 +419,9 @@ async function recoverPod(context, podId) {
     let retired = 0;
     for (const entry of facts.receipts) {
         const bound = facts.bindingIdByWindowId.get(entry.receipt.windowId);
-        // unknown 不是缺席：无法观察的检出不退役回执（G7）。
-        const stale = entry.checkout === "absent" || bound !== entry.receipt.bindingId;
+        // unknown 不是缺席：无法观察的检出不退役回执（G7）。窗口退役之后（没有绑定）检出还在盘上时回执留着：关闭
+        // 完成只凭回执知道检出还在，退休它就让 pod 带着检出被移除（1.4.11，V1 L11 D1）；重新登记会重写回执。
+        const stale = entry.checkout === "absent" || (bound !== undefined && bound !== entry.receipt.bindingId);
         if (!stale)
             continue;
         if (await retirePodWorktreeReceipt(context.root, entry.receipt.hostId, podId, entry.receipt.repositoryId, signalOptions(context.options.signal))) {

@@ -44,13 +44,13 @@ command syntax: the references and the tool descriptions hold it.
 - Never edit an active Demand root, a ledger record, a config file or a binding
   file by hand. If a call is refused, act on its `code` and `reason` as
   `references/refusals.md` says, then call again; never route around it.
-- A `code` of `unexpected` or `io-failure`, or one outside the closed table, is
-  a failure, not a refusal: there is no cause for you to fix. Retry at most
-  once, only when `retryable` is true or the call was a read; then run
-  `wakeflow_status` and `wakeflow_verify`, stop, and give the user the tool
-  name, `code`/`reason`, `details.incidentId`, any `causeCode` (an `E…` name such as
-  `ENOSPC` is the operating-system error they must fix) and any `causeReason` (what
-  failed underneath). Edit nothing.
+- A `code` of `unexpected` or `io-failure`, or one outside the closed table, is a failure, not a refusal:
+  there is no cause for you to fix. Retry at most once, only when `retryable` is true or the call was a
+  read; then run `wakeflow_status` and `wakeflow_verify`. When its `local-layout` gate names a `step:`,
+  preview `reconcile` and apply it as its `next` says (the user confirms a plan with a step outside the
+  short list in `workspace-maintenance.md`), then call again; otherwise stop and give the user
+  the tool name, `code`/`reason`, `details.incidentId`, any `causeCode` (an `E…` name such as `ENOSPC` is
+  the operating-system error they must fix) and any `causeReason` (what failed underneath). Edit nothing.
 - Never invent an identifier, a digest, a revision or an acceptance anchor.
   Carry back exactly what the previous call returned.
 - A preview writes nothing; apply only with what it returned. Claiming and

@@ -37,10 +37,11 @@ import { renderWakeflowFreshActiveProjection } from "../active-projection/wakefl
 import { WAKEFLOW_ACTIVE_LAYOUT_AUTHORITY_DIGEST } from "../wakeflow-active-static-resource-catalog.js";
 import { materializeWakeflowSharedCoordinationLayout, WAKEFLOW_SHARED_COORDINATION_LAYOUT_AUTHORITY_DIGEST, } from "../wakeflow-shared-coordination-layout.js";
 import { createWakeflowWorkspaceStaticResourceMatrix } from "../wakeflow-workspace-static-resource-matrix.js";
+import { inspectStrayWakeflowWindowHostBindingFiles, retireWakeflowWindowHostBindingFiles, } from "../window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowFreshWindowRuntimeAuthority } from "../window-runtime/wakeflow-window-runtime-fresh-authority.js";
 import { publishFreshWakeflowWindowRuntime } from "../window-runtime/wakeflow-window-runtime-fresh-publication.js";
 import { ensureWakeflowWindowRuntimeSkeleton, retireWakeflowWindowRuntimeProjections, } from "./wakeflow-window-runtime-projection-maintenance.js";
-import { WAKEFLOW_DETACH_WORKSPACE_TARGET_KEY, wakeflowConfigRetirementAuthorityDigest, wakeflowManagedBlockRemovalAuthorityDigest, wakeflowWindowProjectionRetirementAuthorityDigest, } from "./wakeflow-detach-step-authority.js";
+import { WAKEFLOW_DETACH_WORKSPACE_TARGET_KEY, wakeflowConfigRetirementAuthorityDigest, wakeflowManagedBlockRemovalAuthorityDigest, wakeflowStrayWindowBindingRetirementAuthorityDigest, wakeflowWindowProjectionRetirementAuthorityDigest, } from "./wakeflow-detach-step-authority.js";
 import { assertWakeflowMaintenanceGateContext, } from "./wakeflow-maintenance-gate.js";
 import { WAKEFLOW_MAINTENANCE_STATIC_RESOURCE_CATALOG } from "../wakeflow-maintenance-resource-catalog.js";
 import { wakeflowStaticMaterializationActionUsesCurrentConfig, } from "./wakeflow-static-materialization-preview-contract.js";
@@ -630,6 +631,9 @@ export async function executeWakeflowStaticMaterializationStep(root, gateContext
     if (step.kind === "retire-window-projections") {
         return executeRetireWindowProjections(root, step, request, requireSourceConfig(sourceConfig), signal);
     }
+    if (step.kind === "retire-stray-window-bindings") {
+        return executeRetireStrayWindowBindings(root, step, request, requireSourceConfig(sourceConfig), signal);
+    }
     if (step.kind === "retire-config") {
         return executeRetireConfig(root, step, preview, signal);
     }
@@ -806,7 +810,11 @@ async function executeRemoveManagedBlock(root, step, request, sourceConfig, sign
         sourceDigest: result.inspection.source?.digest ?? null,
     });
 }
-/** 退役被分离窗口在每个宿主的投影文件：按 windowId 精确删除，文件不在即 absent（§13.114 D3）。 */
+/**
+ * 退役被分离窗口在每个宿主的投影文件：按 windowId 精确删除，文件不在即 absent（§13.114 D3）。分离仓库时也删登记
+ * 文件，经登记存储在它的锁内（1.4.11，V1 L01 F1）：留下它，配置不再有这个窗口之后每一次登记表读取都失败。分离
+ * 整个工作区不删登记（ADR-0024：`.wakeflow-local` 不动，改名回来再对账时窗口仍是登记过的）。
+ */
 async function executeRetireWindowProjections(root, step, request, sourceConfig, signal) {
     const repositoryId = step.targetKey === WAKEFLOW_DETACH_WORKSPACE_TARGET_KEY ? null : step.targetKey;
     if (repositoryId !== null &&
@@ -817,6 +825,7 @@ async function executeRetireWindowProjections(root, step, request, sourceConfig,
     assertStepTarget(step, wakeflowWindowProjectionRetirementAuthorityDigest(windowIds));
     let retired = 0;
     let absent = 0;
+    let bindingsRetired = 0;
     for (const profile of request.hostProfiles) {
         const result = await retireWakeflowWindowRuntimeProjections(root, {
             resourceProfile: profile,
@@ -825,12 +834,45 @@ async function executeRetireWindowProjections(root, step, request, sourceConfig,
         });
         retired += result.retired;
         absent += result.absent;
+        if (repositoryId === null)
+            continue;
+        bindingsRetired += (await retireWakeflowWindowHostBindingFiles(root, {
+            resourceProfile: profile,
+            windowIds,
+            ...(signal === undefined ? {} : { signal }),
+        })).retired;
     }
-    return receipt(step.stepId, retired > 0 ? "updated" : "current", {
+    return receipt(step.stepId, retired + bindingsRetired > 0 ? "updated" : "current", {
         windowIds,
         retired,
         absent,
+        bindingsRetired,
     });
+}
+/**
+ * 对账清掉不属于配置的窗口留下的登记文件（1.4.11，V1 L01 F1：此前的分离不删它，之后每一次登记表读取都失败）：
+ * 在执行时从配置与盘面重算这组文件，与计划钉住的不同即计划过期，相同才在登记锁内逐个精确删除。
+ */
+async function executeRetireStrayWindowBindings(root, step, request, sourceConfig, signal) {
+    const configured = new Set(sourceConfig.topology.windows.map((window) => window.windowId));
+    const strays = await Promise.all(request.hostProfiles.map(async (profile) => ({
+        profile,
+        windowIds: await inspectStrayWakeflowWindowHostBindingFiles(root, profile, configured, signal),
+    })));
+    const pinned = wakeflowStrayWindowBindingRetirementAuthorityDigest(strays.flatMap((entry) => entry.windowIds.map((id) => `${entry.profile.hostId}/${id}`)));
+    if (strays.every((entry) => entry.windowIds.length === 0)) {
+        return receipt(step.stepId, "current", { retired: 0 });
+    }
+    assertStepTarget(step, pinned);
+    let retired = 0;
+    for (const entry of strays) {
+        retired += (await retireWakeflowWindowHostBindingFiles(root, {
+            resourceProfile: entry.profile,
+            windowIds: entry.windowIds,
+            ...(signal === undefined ? {} : { signal }),
+        })).retired;
+    }
+    return receipt(step.stepId, retired > 0 ? "updated" : "current", { retired });
 }
 /** detach-workspace 的终态：把带当前摘要的配置文件改名为 `wakeflow.detached.json`；已改名即 current。 */
 async function executeRetireConfig(root, step, preview, signal) {

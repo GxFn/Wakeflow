@@ -83,7 +83,7 @@ function removeCommand(relativePath, locked) {
  * 共享代码不做宿主 id 判断。
  */
 const HOST_ALTERNATIVES = Object.freeze({
-    "claude-worktree-flag": "End the Claude Code worktree session; Claude Code removes a worktree it created when the session ends, then run git worktree prune in the repository.",
+    "claude-worktree-flag": "Retire the window, remove its checkout with git worktree remove (the Wakeflow helper created it with git worktree add, so ending the Claude Code session does not remove it), then prune in the product repository.",
     "git-worktree": "Retire the window, remove its assigned checkout with git worktree remove, then prune in the product repository. Archiving its project chat does not remove this checkout.",
 });
 /**

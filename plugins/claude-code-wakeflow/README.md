@@ -159,8 +159,10 @@ Controller's request even after you agreed, and then you archive (and restore) t
 the sidebar yourself - the Controller tells you which one. Maintenance also
 writes precise allow rules for the published helper and the Wakeflow MCP tools into the
 workspace root's `.claude/settings.json`, and every window the helper launches is started
-with those two tools allowed, so product and test windows do not stop at a permission prompt for them
-either; nothing broader such as `Bash(tmux *)` is written. Windows other than the Controller
+with its role's Wakeflow tools allowed and its part of the helper - all of it for the Controller,
+only the callback subcommand (`deliver` under tmux, `landing` under desktop sessions) for
+product and test windows, none for Design - so product and test windows do not stop at a
+permission prompt for them either; nothing broader such as `Bash(tmux *)` is written. Windows other than the Controller
 also start with deny rules for edits to Wakeflow's own files (`.wakeflow-local`,
 `.wakeflow-active`, `wakeflow.config.json`, the root's Claude settings and the ledger): that
 lowers the chance of a stray edit and is not isolation - a process running as you can still

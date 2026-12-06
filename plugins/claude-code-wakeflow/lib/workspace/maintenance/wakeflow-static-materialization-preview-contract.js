@@ -47,6 +47,7 @@ const WAKEFLOW_STATIC_MATERIALIZATION_STEP_KINDS = Object.freeze([
     "publish-config",
     "remove-managed-block",
     "retire-window-projections",
+    "retire-stray-window-bindings",
     "remove-portable-settings-rules",
     "remove-statusline-entry",
     "retire-config",

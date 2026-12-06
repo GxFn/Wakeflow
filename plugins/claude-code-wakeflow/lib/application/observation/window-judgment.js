@@ -63,18 +63,28 @@ function relaunch(facts) {
     }
     return byClaim("launch-and-bind", "release-claim-and-launch")(facts);
 }
-/** 助手原地重启：有活等这一轮结束，从未对话过的重开，先确认空闲（Controller 重启自己除外）。 */
+/** 手里的认领是窗口在做的活：它的投递落地了，结果还没导入（版本旧了的那一行；说不出投递事实时不算）。 */
+function deliveredWorkInFlight(facts) {
+    return (facts.claimHeld &&
+        facts.delivery !== null &&
+        facts.delivery.landing !== null &&
+        !facts.delivery.resultImported);
+}
+/**
+ * 助手原地重启：先确认空闲（Controller 重启自己除外）——屏幕等着使用者就请使用者，在忙就等这一轮结束；从未对话过的
+ * 重开（手里有认领时投递还没落地，等它）；持有在做的活时重启带上继续的那一句。
+ */
 function restartByHelper(facts) {
-    if (facts.claimHeld)
-        return plain("wait-for-turn");
+    if (!facts.self) {
+        const blocking = awaitingUserReason(facts);
+        if (blocking !== null)
+            return ask(blocking);
+        if (screenOf(facts) === "working")
+            return plain("wait-for-turn");
+    }
     if (!facts.conversed)
-        return plain("launch-and-bind");
-    if (facts.self)
-        return plain("restart-in-place");
-    const blocking = awaitingUserReason(facts);
-    if (blocking !== null)
-        return ask(blocking);
-    return plain(screenOf(facts) === "working" ? "wait-for-turn" : "restart-in-place");
+        return plain(facts.claimHeld ? "wait-for-turn" : "launch-and-bind");
+    return plain(deliveredWorkInFlight(facts) ? "return-to-session" : "restart-in-place");
 }
 /**
  * 被清空（第 5 行）：没有认领时认下接替的会话；手里有认领时在途的投递属于原来的对话，能回去的传输回去，没有量过
@@ -87,8 +97,19 @@ function clearedAction(facts) {
         ? plain("return-to-session")
         : ask("cleared-holding-work");
 }
+/**
+ * 宿主下一条消息才换代的传输：不用动，除非窗口持有在做的活——那时在忙等这一轮结束，屏幕等着使用者照它说，否则请
+ * 使用者让那个会话换到当前插件上（`stale-holding-work`）。
+ */
 function staleAction(facts) {
-    return facts.transport.restartInPlace === "helper" ? restartByHelper(facts) : plain("none");
+    if (facts.transport.restartInPlace === "helper")
+        return restartByHelper(facts);
+    if (!deliveredWorkInFlight(facts))
+        return plain("none");
+    const blocking = awaitingUserReason(facts);
+    if (blocking !== null)
+        return ask(blocking);
+    return screenOf(facts) === "working" ? plain("wait-for-turn") : ask("stale-holding-work");
 }
 /** 投递落地了、结果没导入、其间没有外来的提示、静够了（第 8 行的投递一半）。 */
 function deliveryStalled(delivery) {

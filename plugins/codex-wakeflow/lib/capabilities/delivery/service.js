@@ -392,6 +392,11 @@ async function replayPermit(context, commit, event) {
     const route = await loadRoute(context, envelope.route.windowId);
     // 重放也是一次发出许可：助手字节已漂移、或窗口此刻换成了别的对话，就不再交出同一许可（W16，L37）。
     const requestPath = prepared ? "$request.targetTaskId" : "$request.deliveryId";
+    // 窗口在签发之后被换代：许可的落点取自当前绑定，信封却是旧那一代的——交出去就是把旧 prompt 发进新会话，它的
+    // 结局与导入都会被拒（与 outcome、rearm 同一条规则；1.4.11，V5 L07 DF1）。
+    if (route.binding.bindingId !== envelope.route.bindingId) {
+        fail("precondition-failed", "binding-changed", requestPath);
+    }
     await assertHostAssetsCurrent(context, route, requestPath);
     await assertWindowNotSwitched(context, route, requestPath);
     return prepared

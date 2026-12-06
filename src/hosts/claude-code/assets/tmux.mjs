@@ -6,7 +6,11 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { isClearedSessionFact, processMovedOn } from "./shared/cleared-session.mjs";
-import { clearedSuccessorOf, sessionStartFacts } from "./shared/cleared-session-records.mjs";
+import {
+  assertCallerMayRun,
+  clearedSuccessorOf,
+  sessionStartFacts,
+} from "./shared/cleared-session-records.mjs";
 import { emit, HelperFailure, refuse, unexpectedDetail } from "./shared/failure.mjs";
 import {
   DEFAULT_LANDING_WAIT_SECONDS,
@@ -42,6 +46,8 @@ import {
 import { MAX_STDIN_BYTES, readStdinJson, readStdinText } from "./shared/stdin.mjs";
 import { cleanLabel, SGR_PATTERN, sha256 } from "./shared/text.mjs";
 import {
+  assertConfiguredWindow,
+  assertLaunchArguments,
   BINDINGS,
   HANDLE_KIND,
   HOST_ID,
@@ -545,12 +551,20 @@ function parsePaneRows(context, stdout, table) {
   return Object.freeze({ rows, claudePids });
 }
 
+/** tmux 在 socket 上找不到服务器时的两种说法（服务器没在跑；socket 文件不在）。 */
+const NO_TMUX_SERVER =
+  /^(?:no server running on |error connecting to .*\(No such file or directory\))/mu;
+
 /**
  * @param {TmuxContext} context
  * @returns {Readonly<PaneListing>}
  */
 function listPanes(context) {
   const result = tmux(context, ["list-panes", "-a", "-F", PANE_FORMAT]);
+  // 这个 socket 上没有 tmux 服务器（tmux 自己这样说）：一个窗格也没有，清单是完整的空清单——窗口不在，而不是
+  // 观察不了（1.4.11，V2 L03 E2）。tmux 不在、超时或别的失败仍是读不到。
+  if (!result.ok && NO_TMUX_SERVER.test(result.stderr))
+    return Object.freeze({ available: true, rows: [], claudePids: new Map() });
   if (!result.ok) return Object.freeze({ available: false, rows: [], claudePids: new Map() });
   const parsed = parsePaneRows(context, result.stdout, processTable());
   return Object.freeze({ available: true, rows: parsed.rows, claudePids: parsed.claudePids });
@@ -875,7 +889,7 @@ function assertPaneAlive(context, command, coordinates) {
  * @param {unknown} role
  */
 function claudePaneCommand(resolvedArguments, role) {
-  return [claudeBinary(), ...resolvedArguments, ...sessionRuleArguments(role)]
+  return [claudeBinary(), ...resolvedArguments, ...sessionRuleArguments(role, PEER_SUBCOMMAND)]
     .map(shellQuote)
     .join(" ");
 }
@@ -961,6 +975,38 @@ function assertExecution(execution) {
     refuse("intent-invalid", { field: "execution" });
   }
 }
+
+/** 启动说明的渲染器在 tmux 上给出的旗标（`claude-code-window-launch-instructions.ts`）：launch 与 resume 只接受它们。 */
+const TMUX_LAUNCH_FLAGS = Object.freeze([
+  "--worktree",
+  "--session-id",
+  "--permission-mode",
+  "--effort",
+  "--model",
+  "--add-dir",
+]);
+
+/**
+ * launch 与 resume 的意图接纳（1.4.11，V7 L14 F1）：执行段的形状、窗口在配置里且角色是配置的那个、参数只有
+ * 渲染器的旗标。在任何 tmux 调用之前。
+ * @param {HelperConfig} config
+ * @param {string} windowId
+ * @param {JsonRecord} launchIntent
+ * @returns {CheckedExecution}
+ */
+function admitLaunchIntent(config, windowId, launchIntent) {
+  const execution = launchIntent.execution;
+  assertExecution(execution);
+  assertConfiguredWindow(config, windowId, launchIntent.role);
+  assertLaunchArguments(execution.arguments, TMUX_LAUNCH_FLAGS);
+  return execution;
+}
+
+/**
+ * 产品与测试窗口在 tmux 上唯一预先批准的助手子命令：发回调。已知属于别的角色的窗口的会话也只能跑它
+ * （`assertCallerMayRun`）。
+ */
+const PEER_SUBCOMMAND = "deliver";
 
 // 恢复时宿主自己保留会话的模型与权限模式，中途改过的也保留（1.4.10 设计 4.1，量过）：它们是使用者的选择，恢复
 // 不带，免得把使用者改过的值换回配置。强度照旧带（宿主恢复时不保留它）：inspect 的执行参数带的就是解析出的强度
@@ -1196,8 +1242,7 @@ function resumeInPlace(config, context, windowId, launchIntent, execution, sessi
 function commandResume(config, options) {
   const context = tmuxContext(config);
   const { windowId, launchIntent } = unwrapIntent(readStdinJson(), options);
-  const execution = launchIntent.execution;
-  assertExecution(execution);
+  const execution = admitLaunchIntent(config, windowId, launchIntent);
   const binding = readBoundedJson(
     path.join(ROOT, ...BINDINGS.split("/"), `${windowId}.json`),
     MAX_RECORD_BYTES,
@@ -1352,9 +1397,8 @@ function adoptionCandidate(config, context, windowId) {
 function commandLaunch(config, options) {
   const context = tmuxContext(config);
   const { windowId, launchIntent } = unwrapIntent(readStdinJson(), options);
-  const execution = launchIntent.execution;
+  const execution = admitLaunchIntent(config, windowId, launchIntent);
   assertLocatorNotLive(context, windowId, options);
-  assertExecution(execution);
   const sessionId = randomUUID();
   const resolvedArguments = execution.arguments.map((argument) => {
     if (argument === SESSION_ID_PLACEHOLDER) return sessionId;
@@ -2320,6 +2364,7 @@ function main() {
     parsed = parseArguments(process.argv.slice(2));
     const config = readConfig();
     const options = parsed.options;
+    assertCallerMayRun(config, String(parsed.command), PEER_SUBCOMMAND);
     let result;
     switch (parsed.command) {
       case "preflight":

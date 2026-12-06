@@ -117,6 +117,8 @@ const TMUX_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Object.
       registration("replace", "helper-output"),
       helper("mark", windowArguments(input), null),
     ]),
+  // 在原地重启绑定的会话并带上继续的那一句（助手记为 Controller 推的）：被清空而持有工作的窗口回到原来的对话，
+  // 过期而持有在做的活的窗口换到当前插件上接着做（1.4.11）。
   "return-to-session": (input) =>
     Object.freeze([
       helper("resume", [...windowArguments(input), "--in-place", "--undo-clear"], "inspect-result"),
@@ -176,7 +178,7 @@ const DESKTOP_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Obje
       registration("replace", "helper-output"),
     ]),
   // 判断在桌面上不给这两个动作：回到被清空的对话没有量过的办法（请使用者，cleared-holding-work），原地重启由 app
-  // 在下一条消息时自己做。
+  // 在下一条消息时自己做（持有在做的活的过期窗口请使用者同意归档，stale-holding-work；归档之后它按不在场、能恢复的窗口恢复并继续）。
   "return-to-session": () => NOTHING,
   "restart-in-place": () => NOTHING,
   "wait-for-turn": () => NOTHING,

@@ -22,7 +22,7 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  * | 4 | 检出没了（pod 的产品窗口，助手开窗口的传输） | 重开并换绑，分支还在时请使用者；不走恢复 |
  * | 5 | 进程里换成了别的会话，是清空造成的 | 认下接替的会话 / 回到原来的会话接着做（没有办法回去的传输请使用者） |
  * | 6 | 进程里换成了别的会话，不是清空（`/resume`） | 请使用者 |
- * | 7 | 版本旧了 | 助手原地重启（从未对话过的重开）/ 等它这一轮结束；宿主下一条消息自己换的传输不用动 |
+ * | 7 | 版本旧了 | 助手原地重启（从未对话过的重开）/ 在忙时等这一轮结束，否则原地重启并带一句继续的话；宿主下一条消息自己换的传输不用动 / 请使用者 |
  * | 8 | 在场、是绑定的会话、空闲，投递已落地而没有结果，静了一段时间，其间没有外来的提示，宿主不在等使用者 | 让它继续 |
  * | 9 | 屏幕上是对话框、菜单，或输入框里有字；或者记录说宿主在等使用者（按对话框说） | 请使用者，说明是哪一种 |
  * | 10 | 以上都不是 | 不用动 |
@@ -33,7 +33,14 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  *   不在场又检出没了的窗口落到第 3 行重开，分支还在时同样请使用者——启动会因 `worktree-branch-exists` 拒绝。
  * - 版本旧了而从未对话过的会话不能恢复（W41）：助手的原地重启会以 `resume-never-conversed` 拒绝，动作是重开。
  * - 原地重启先确认空闲：屏幕在忙就等这一轮结束，屏幕上是对话框、菜单或有字、或记录说宿主在等使用者，就请使用者
- *   （与第 9 行同一个原因）。**Controller 重启自己**是唯一的例外：它此刻正在运行这一步。
+ *   （与第 9 行同一个原因）。**Controller 重启自己**是唯一的例外：它此刻正在运行这一步。从未对话过的窗口也先看屏幕：
+ *   重开从关掉它开始，输入框里的字或对话框会随它一起没了（L03 G3）。
+ * - 版本旧了又持有一份已落地、结果还没导入的投递（1.4.11，V2 L02 D1）：插件在原地更新之后，这个窗口自己的服务拒绝
+ *   它的导入，窗口停在认领上。等它这一轮结束不会改变什么，所以只在它在忙时等；空闲时原地重启并带上继续的那一句
+ *   （助手记为 Controller 推的，与回到被清空的会话同一组步骤）。宿主下一条消息才换代的传输上，旧进程可能还活着好几个
+ *   小时，一句继续的话只会落进旧服务：请使用者（桌面上同意归档那个会话——归档了它就是不在场、能恢复的窗口，恢复并
+ *   继续的那组步骤在当前插件上起新进程）。投递还没落地或结果已经导入时，
+ *   手里的认领不是窗口在做的活：与没有认领一样原地重启（或不用动）。
  * - 宿主在等使用者（第 9 行的记录一半）排在被清空、换了会话与版本旧了之后：被清空之后绑定会话最近一条记录是清空的
  *   结束，这个事实不成立；换了会话本来就请使用者；版本旧了的原地重启按上一条先请使用者。
  * - 丢不丢一段还能继续的对话是分界线：保留对话的动作归 Controller；`/resume` 换进来的对话可能是使用者自己的，
@@ -202,14 +209,28 @@ function relaunch(facts: Readonly<WindowFacts>): Outcome {
   return byClaim("launch-and-bind", "release-claim-and-launch")(facts);
 }
 
-/** 助手原地重启：有活等这一轮结束，从未对话过的重开，先确认空闲（Controller 重启自己除外）。 */
+/** 手里的认领是窗口在做的活：它的投递落地了，结果还没导入（版本旧了的那一行；说不出投递事实时不算）。 */
+function deliveredWorkInFlight(facts: Readonly<WindowFacts>): boolean {
+  return (
+    facts.claimHeld &&
+    facts.delivery !== null &&
+    facts.delivery.landing !== null &&
+    !facts.delivery.resultImported
+  );
+}
+
+/**
+ * 助手原地重启：先确认空闲（Controller 重启自己除外）——屏幕等着使用者就请使用者，在忙就等这一轮结束；从未对话过的
+ * 重开（手里有认领时投递还没落地，等它）；持有在做的活时重启带上继续的那一句。
+ */
 function restartByHelper(facts: Readonly<WindowFacts>): Outcome {
-  if (facts.claimHeld) return plain("wait-for-turn");
-  if (!facts.conversed) return plain("launch-and-bind");
-  if (facts.self) return plain("restart-in-place");
-  const blocking = awaitingUserReason(facts);
-  if (blocking !== null) return ask(blocking);
-  return plain(screenOf(facts) === "working" ? "wait-for-turn" : "restart-in-place");
+  if (!facts.self) {
+    const blocking = awaitingUserReason(facts);
+    if (blocking !== null) return ask(blocking);
+    if (screenOf(facts) === "working") return plain("wait-for-turn");
+  }
+  if (!facts.conversed) return plain(facts.claimHeld ? "wait-for-turn" : "launch-and-bind");
+  return plain(deliveredWorkInFlight(facts) ? "return-to-session" : "restart-in-place");
 }
 
 /**
@@ -223,8 +244,16 @@ function clearedAction(facts: Readonly<WindowFacts>): Outcome {
     : ask("cleared-holding-work");
 }
 
+/**
+ * 宿主下一条消息才换代的传输：不用动，除非窗口持有在做的活——那时在忙等这一轮结束，屏幕等着使用者照它说，否则请
+ * 使用者让那个会话换到当前插件上（`stale-holding-work`）。
+ */
 function staleAction(facts: Readonly<WindowFacts>): Outcome {
-  return facts.transport.restartInPlace === "helper" ? restartByHelper(facts) : plain("none");
+  if (facts.transport.restartInPlace === "helper") return restartByHelper(facts);
+  if (!deliveredWorkInFlight(facts)) return plain("none");
+  const blocking = awaitingUserReason(facts);
+  if (blocking !== null) return ask(blocking);
+  return screenOf(facts) === "working" ? plain("wait-for-turn") : ask("stale-holding-work");
 }
 
 /** 投递落地了、结果没导入、其间没有外来的提示、静够了（第 8 行的投递一半）。 */

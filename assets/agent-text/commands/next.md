@@ -11,7 +11,7 @@ in its `references/planning-and-delivery.md` and `references/review-and-completi
 `wakeflow_status` shows a `runtime.artifactVersion` new to this session: the plugin was updated and the copies in
 your context predate it - the references too, so read them again before you use them.
 
-First tool call: `wakeflow_status`, passing a Demand id if the user named one.
+First tool call: `wakeflow_status`, passing a Demand id if the user named one - in a worktree pod's Controller, that pod's own Demand unless they named another.
 Its next actions are the authority on what comes next - do not infer the step
 from the conversation; a window route among them is done when that window is
 needed, not because it is listed (`references/windows-and-pods.md`). Pass `detail: "summary"` on these routine reads: it

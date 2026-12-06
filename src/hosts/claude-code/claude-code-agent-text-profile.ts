@@ -91,7 +91,9 @@ const WINDOW_LAUNCH =
   "reference to it: pass that object as the registration's `observation` instead of copying " +
   "the observation out (a helper result's `closureFile` and a liveness `observationFile` go " +
   "the same way into `closure` and `evidence.liveness`). The window " +
-  "starts with `--allowedTools` for its role's Wakeflow tools and the helper, in the " +
+  "starts with `--allowedTools` for its role's Wakeflow tools and its part of the helper " +
+  "(all of it for the Controller, only the callback subcommand - `deliver` under tmux, " +
+  "`landing` under desktop sessions - for a Test or product window, none for Design), in the " +
   "permission mode from step 0. A Design, Test or product window also starts with deny " +
   "rules (`--disallowedTools`) for edits to the paths Wakeflow manages - `.wakeflow-local`, " +
   "`.wakeflow-active`, `wakeflow.config.json`, the root's two Claude settings files and the " +
@@ -186,7 +188,8 @@ const WINDOW_LAUNCH =
  * 插件更新后的窗口换代（§13.134 C8、C16；ADR-0025 D6）。tmux：先就地重启 Controller 自己，再逐个就地
  * 重启其他过期窗口；过期的服务算出的启动意图是旧代码的，维护也不能从它跑，所以本窗口先换代：助手排好
  * 两秒后的重启，会话带着新插件与新的 MCP 服务器自己续上，用户不必 `/mcp` 重连，也不必碰 tmux；续上后
- * verify、必要时对账装上新助手，才轮到其他窗口。窗格已经没了的续接（新窗格 + relocate）仍在 WINDOW_LAUNCH
+ * verify、必要时对账装上新助手，才轮到其他窗口；持有已落地而结果没导入的投递的窗口按它的步骤带 `--undo-clear` 重启
+ * （它的旧服务拒绝那次导入，1.4.11）。窗格已经没了的续接（新窗格 + relocate）仍在 WINDOW_LAUNCH
  * 里；过期窗口其实已经不在运行（tmux 重启之后）时就地重启被拒为 `panes-unavailable` / `pane-missing` /
  * `pane-dead`，这里用一句话接回那条续接（open-items Y18，§13.256 现场：Controller 查不到这个 reason，停下来问了用户）。工作区里的助手只由维护部署：还是就地重启之前的旧助手时它以 `argument-unknown` 拒绝 `--in-place`，
  * 这一次只能先由用户 `/mcp` 重连本窗口的服务、再对账装上新助手，然后从头再来。"只能开新会话"的四步
@@ -210,7 +213,9 @@ const WINDOW_RESUME =
   "and start this section again. If this server is already current, skip its restart. For peer " +
   "windows that verify reports as `stale` (`windows-stale:<n>`: each such session started under an older artifact), `wakeflow_status` lists one action per window: " +
   "take the `stale-window-resume` ones one at a time, each only while it sits idle at an empty prompt, and " +
-  "pipe each one's inspect result into `resume --window <windowId> --in-place`, one helper " +
+  "pipe each one's inspect result into `resume --window <windowId> --in-place` as its steps say - " +
+  "with `--undo-clear` when it holds a landed delivery whose result is not in, which its outdated " +
+  "server refuses to import, so the continue phrase goes with the restart - one helper " +
   "call per Bash command. The session restarts inside its own pane on the updated plugin; the " +
   "binding, coordinates and marks stay, so there is nothing to relocate or mark, and " +
   "`hook.sessionStart: pending` means startup is unproven; inspect hook execution. `window-busy` " +
@@ -246,8 +251,8 @@ const WINDOW_RESUME =
   "Peer windows reported `stale` are `windows-refresh-pending` on a passing gate there: a " +
   "session runs on the current artifact once its old process has ended and its next message " +
   "has started a new one, and that process may live for hours, so restart none and send none " +
-  "a message for it (before a delivery to one, `references/desktop-flow.md` says what to " +
-  "check); a session is " +
+  "a message for it (before a delivery to one, and for one holding a landed delivery, " +
+  "`references/desktop-flow.md` says what to do); a session is " +
   "resumed by sending it a message, so nothing is relocated. A session that is gone (archived " +
   "or deleted) is brought back by you, without asking, and the user is told in one sentence: " +
   "inspect that window with its observation and do the steps - an archived one is restored " +
@@ -493,8 +498,10 @@ const HOST_TRUST_STEPS_EN = [
   "the sidebar yourself - the Controller tells you which one. Maintenance also",
   "writes precise allow rules for the published helper and the Wakeflow MCP tools into the",
   "workspace root's `.claude/settings.json`, and every window the helper launches is started",
-  "with those two tools allowed, so product and test windows do not stop at a permission prompt for them",
-  "either; nothing broader such as `Bash(tmux *)` is written. Windows other than the Controller",
+  "with its role's Wakeflow tools allowed and its part of the helper - all of it for the Controller,",
+  "only the callback subcommand (`deliver` under tmux, `landing` under desktop sessions) for",
+  "product and test windows, none for Design - so product and test windows do not stop at a",
+  "permission prompt for them either; nothing broader such as `Bash(tmux *)` is written. Windows other than the Controller",
   "also start with deny rules for edits to Wakeflow's own files (`.wakeflow-local`,",
   "`.wakeflow-active`, `wakeflow.config.json`, the root's Claude settings and the ledger): that",
   "lowers the chance of a stray edit and is not isolation - a process running as you can still",
@@ -550,8 +557,9 @@ const HOST_TRUST_STEPS_ZH = [
   "打开该目录或在终端里到该目录运行 `claude`，接受信任对话。没有你的同意，不会信任任何目录。",
   "Controller 把窗口切到它的权限模式（缺省 `auto`）时，app 可能每个目录弹一次确认卡，确认一次",
   "即可（目录会记住）。关闭或重启一个窗口要归档它的会话；`auto` 模式下 app 可能在你同意之后仍然拒绝 Controller 的这个请求，这时由你自己在侧栏里归档（并恢复）那个会话，Controller 会说是哪一个。维护还会往工作区根的 `.claude/settings.json` 写只放行所发布助手和",
-  "Wakeflow MCP 工具的 allow 规则；助手启动的每个窗口也带着这两项放行启动，所以产品窗口和测试窗口",
-  "同样不会为它们弹权限。不会写 `Bash(tmux *)` 之类更宽的规则。Controller 之外的窗口启动时还带着",
+  "Wakeflow MCP 工具的 allow 规则；助手启动的每个窗口也带着它的角色的 Wakeflow 工具与它那一份助手放行启动——",
+  "Controller 是整个助手，产品窗口和测试窗口只有发回调的子命令（tmux 下 `deliver`、桌面会话下 `landing`），",
+  "Design 没有——所以产品窗口和测试窗口同样不会为它们弹权限。不会写 `Bash(tmux *)` 之类更宽的规则。Controller 之外的窗口启动时还带着",
   "对 Wakeflow 自身文件（`.wakeflow-local`、`.wakeflow-active`、`wakeflow.config.json`、根上的 Claude",
   "settings 与账本）的编辑拒绝规则：它降低误改的机会，不是隔离——以你的身份运行的进程仍然写得了那里。",
   "桌面会话传输下这些启动规则过不了应用对会话的接管；两种传输下，插件自己的 hook 还会拒绝已绑定的非 Controller 窗口用编辑工具改这些路径，shell 命令不在检查之列。",

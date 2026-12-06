@@ -11,7 +11,11 @@ import { wakeflowWindowRuntimeProjectionRef } from "../../../src/workspace/wakef
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
-import { createDetachFixture, type DetachFixture } from "./detach-workspace.fixture.js";
+import {
+  createDetachFixture,
+  type DetachFixture,
+  registerDetachFixtureWindow,
+} from "./detach-workspace.fixture.js";
 
 useDisposableDurability();
 
@@ -88,6 +92,16 @@ async function detachFixtureWorkspace(fixture: DetachFixture) {
 test("detach-workspace：preview 零写，apply 删托管块、退役投影、原样改名配置并列出不碰的东西", async (t: TestContext) => {
   const fixture = await createDetachFixture(t);
   for (const projection of projectionPaths(fixture)) equal(existsSync(projection), true);
+  // 一个登记过的窗口（经真实的观察器与登记工具）：分离整个工作区不碰 .wakeflow-local 里的登记（ADR-0024），改名
+  // 回来再对账时它仍是登记过的（1.4.11 B7a 评审 M1）。
+  const firstWindow = fixture.config.topology.windows[0]?.windowId;
+  if (firstWindow === undefined) throw new Error("Expected a window.");
+  const bindingFile = await registerDetachFixtureWindow(
+    fixture,
+    firstWindow,
+    "5b5b5b5b-5b5b-4b5b-8b5b-5b5b5b5b5b5b",
+  );
+  const bindingBytes = readFileSync(bindingFile);
   const productAgents = path.join(fixture.productB, "AGENTS.md");
   const gitignoreBefore = readFileSync(path.join(fixture.root, ".gitignore"), "utf8");
   equal(gitignoreBefore.includes(".wakeflow-local"), true);
@@ -145,6 +159,7 @@ test("detach-workspace：preview 零写，apply 删托管块、退役投影、�
   equal(agents.includes("# My notes"), true);
   equal(existsSync(productAgents), false);
   for (const projection of projectionPaths(fixture)) equal(existsSync(projection), false);
+  deepEqual(readFileSync(bindingFile), bindingBytes, "detach-workspace leaves the window bindings");
   // 不碰并列出：协议根、账本、支撑面目录、检出、分支、插件级 hooks。
   const leftBehind = (applied as { readonly leftBehind?: readonly string[] }).leftBehind ?? [];
   deepEqual(

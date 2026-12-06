@@ -5,6 +5,12 @@ import { test } from "node:test";
 
 import { WORK_CLAIM_RECOVERY } from "../../src/capabilities/observation/decide.js";
 import {
+  WAKEFLOW_WINDOW_ACTIONS,
+  WAKEFLOW_WINDOW_ASK_REASONS,
+  type WakeflowWindowAction,
+  type WakeflowWindowAskReason,
+} from "../../src/contracts/vocabulary/wakeflow-window-judgment.js";
+import {
   CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS,
   renderClaudeCodeAgentText,
 } from "../../src/hosts/claude-code/claude-code-agent-text-profile.js";
@@ -131,6 +137,107 @@ test("tmux 的重启取值：同伴窗口的服务断开时由 Controller 原地
   ok(
     resume.includes(
       "which restarts the bound session with a continue phrase whether or not it was cleared",
+    ),
+  );
+});
+
+const DESKTOP_FLOW = "skills/wakeflow-controller/references/desktop-flow.md";
+const NEXT_COMMAND = "commands/next.md";
+const ROLE_SKILLS = [
+  "skills/wakeflow-target/SKILL.md",
+  "skills/wakeflow-test/SKILL.md",
+  "skills/wakeflow-design/SKILL.md",
+];
+
+/**
+ * 句子里点名的代码值从代码的闭合集里取（B7a 评审 N5）：动作、请使用者的原因改了名字，类型检查就在这里断，不靠
+ * 子串碰巧还在。返回带反引号的写法，与出厂文本一致。
+ */
+function named<Value extends string>(values: readonly Value[], value: Value): string {
+  ok(values.includes(value), value);
+  return `\`${value}\``;
+}
+
+test("1.4.11 批 B7a：过期而持有已落地投递的窗口、强制释放与会话结束、投递前查过期、保留另一段对话之后 mark、pod 自己的 Demand、桌面的模式步骤与 unconfirmed，各说一次且与代码一致", () => {
+  const action = (value: WakeflowWindowAction) => named(WAKEFLOW_WINDOW_ACTIONS, value);
+  const askReason = (value: WakeflowWindowAskReason) => named(WAKEFLOW_WINDOW_ASK_REASONS, value);
+  const staleHoldingWork = `${action("ask-user")} (${askReason("stale-holding-work")})`;
+  for (const rendered of bothHosts(WINDOWS)) {
+    for (const phrase of [
+      // 会话结束只在关掉窗口的传输上说明窗口没了（endpoint 判定读传输的 sessionEndMeansGone）。
+      "where a session end closes the window (tmux; under desktop sessions and Codex a session end alone never counts)",
+      // 判断表的 stale 一行（window-judgment.ts 的 restartByHelper 与 staleAction）。
+      `${action("return-to-session")} when it holds a landed delivery whose result is not in (its outdated server refuses that import, so the continue phrase goes with the restart), ${action("wait-for-turn")} while it works`,
+      `${action("launch-and-bind")} when it never held a conversation (${action("wait-for-turn")} while it holds a claim)`,
+      `${action("ask-user")} for a dialog, menu or typed input`,
+      `nothing unless it holds such a delivery, and then ${action("wait-for-turn")} while it works, ${action("ask-user")} for a dialog, menu or typed input, otherwise ${staleHoldingWork}`,
+      // 准备投递只拒绝换了对话的窗口，不看过期（V7 L12 G1）。
+      "`wakeflow_prepare_delivery` does not check this: look for the target's `windowId` among the stale windows of the status you read for that step",
+      // self 与 replace 之后的定位器还是旧标识（V2 L03 C2）。
+      "then `mark --window <yours>`, as callbacks into your window are refused until the new binding's marks are written",
+      // 认领默认进主 pod；status 先列主 pod 的 Demand（V7 L12 E2，V4 L06 G1，V1 L11 G2）。
+      "with that pod's `podId` (a claim without one goes to the primary pod) and passes its own `demandId` to status: the primary pod's Demand, listed first, is not its to advance",
+    ]) {
+      ok(rendered.includes(phrase), `windows reference lacks: ${phrase}`);
+    }
+  }
+  const resume = flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.windowResume.en);
+  ok(
+    resume.includes(
+      "with `--undo-clear` when it holds a landed delivery whose result is not in, which its outdated server refuses to import",
+    ),
+  );
+  ok(resume.includes("before a delivery to one, and for one holding a landed delivery"));
+  const desktop = flat(source(DESKTOP_FLOW));
+  for (const phrase of [
+    "When the tool refuses or the user declines the card, do not retry: name the window and the mode it should have",
+    "`unconfirmed` means the session has not started on it yet but still may",
+    "so record it as sent, run `landing` with `--wait-landing`, and never send it again for that",
+    `so the inspect you run when its delivery stays silent judges it ${staleHoldingWork} unless it is working`,
+    "it gets the installed plugin once its session is archived and restored - by the user in the sidebar, or archived by you on their word and inspected again - and an archived window holding work is restored with its continue phrase",
+    "and one whose outdated server refuses a write reports that and stops",
+    "While the user keeps talking to it instead, each message reaches the old process",
+  ]) {
+    ok(desktop.includes(phrase), `desktop flow lacks: ${phrase}`);
+  }
+  ok(
+    flat(source(NEXT_COMMAND)).includes(
+      "in a worktree pod's Controller, that pod's own Demand unless they named another",
+    ),
+  );
+  // 故障之后 verify 的 local-layout 门点名对账步骤时去对账，按预览的 next 应用：短名单之外的步骤由使用者确认
+  // （N7：1.4.10 的分离留下的登记文件让每次登记读取都失败；B7a 第二轮 R1）。
+  for (const rendered of bothHosts(CONTROLLER_SKILL)) {
+    ok(
+      flat(rendered).includes(
+        "When its `local-layout` gate names a `step:`, preview `reconcile` and apply it as its `next` says (the user confirms a plan with a step outside the short list in `workspace-maintenance.md`), then call again; otherwise stop",
+      ),
+    );
+  }
+  // Design 不许诺这种传输做不到的重启（S3）；产品窗口导入的拒绝里这一条例外（N2）。
+  ok(
+    flat(source("skills/wakeflow-design/SKILL.md")).includes(
+      "tell the user in one sentence that this window is running an outdated plugin, then stop",
+    ),
+  );
+  ok(
+    flat(source("skills/wakeflow-target/SKILL.md")).includes(
+      "it is not a reason to stop working (except `runtime-artifact-outdated`, above: that one ends your turn)",
+    ),
+  );
+  // Test 技能里拒绝原因不加反引号：它反引号里的词都要是报告 Schema 的枚举（公共工具描述的测试）。
+  for (const skill of ROLE_SKILLS) {
+    const text = flat(source(skill)).replaceAll("`", "");
+    ok(
+      text.includes(
+        "A refusal whose reason is runtime-artifact-outdated means this window's Wakeflow server predates the installed plugin.",
+      ),
+      `${skill} lacks the outdated-server refusal`,
+    );
+  }
+  ok(
+    flat(source(REFUSALS)).includes(
+      "Under desktop sessions and Codex a session end alone never releases the claim, because it does not close the window; a window observed absent does, and so does a claim older than two hours whose window is not observed alive. An orphan claim is released on every transport.",
     ),
   );
 });

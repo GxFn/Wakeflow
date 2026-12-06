@@ -44,7 +44,9 @@ not depend on the transport stays in `references/windows-and-pods.md` and
    mode a relaunched session kept; a configured `bypassPermissions` is set
    as `auto` here, which you tell the user in plain words. The app may show
    one approval card; the user approves it once per folder and the folder
-   remembers it. Then, when the sidebar
+   remembers it. When the tool refuses or the user declines the card, do not
+   retry: name the window and the mode it should have, ask the user to set it
+   in that session, and go on - it works in the folder's mode until then. Then, when the sidebar
    title differs from the intent's (`window.name` in the launch result), set
    it with the desktop `set_session_title` tool; the title is decoration that
    keeps the sidebar readable, never evidence. When the app asks to confirm a
@@ -59,7 +61,7 @@ not depend on the transport stays in `references/windows-and-pods.md` and
    session in the sidebar and to archive this setup session.
 
 Permissions are the same as under tmux: the helper starts every session with
-`--allowedTools` for its role's Wakeflow tools and the helper itself, and outside the Controller
+`--allowedTools` for its role's Wakeflow tools and its part of the helper (all of it for the Controller, only `landing` for a Test or product window, none for Design), and outside the Controller
 with the managed-path deny rules (those do not outlive step 3's takeover - the app restarts the session with its own arguments; from then on the plugin's `PreToolUse` hook refuses the edit tools on those paths once the window is bound, and shell commands are not checked); the
 settings rules maintenance writes are unchanged, and a product repository's `.claude/settings.json` is never written.
 
@@ -80,7 +82,10 @@ settings rules maintenance writes are unchanged, and a product repository's `.cl
    you call `wakeflow_record_delivery_outcome`; Wakeflow stores only the
    digest of its canonical form. `delivered` means the session took the
    message at once; `queued` means the session was busy and takes it when its
-   turn ends; a return that says the message was not sent is
+   turn ends; `unconfirmed` means the session has not started on it yet but
+   still may - a slow turn start, after its process exited while idle, say -
+   so record it as sent, run `landing` with `--wait-landing`, and never send
+   it again for that; a return that says the message was not sent is
    `status: "failed-before-send"` with that return - record it so, then
    re-arm with `wakeflow_rearm_delivery`. Your send return is your own report
    (`host-send-return`), never host evidence.
@@ -268,8 +273,16 @@ Peer windows that started under the older plugin show `runtime: stale`, and
 `wakeflow_verify` reports them as `windows-refresh-pending:<n>` on a passing
 gate: a session runs on the current artifact once its old process has ended
 and its next message has started a new one, and that process may live for
-hours. Restart none of them and send none a message to clear the state; status
-lists no action for them. Before a delivery, look for the delivery's own `windowId` among the
+hours. You restart none of them and send none a message to clear the state; status
+lists no action for them, and one whose outdated server refuses a write reports that and stops. One that holds a landed delivery whose result is not
+in is the exception: its outdated server refuses that import, so the inspect
+you run when its delivery stays silent judges it `ask-user`
+(`stale-holding-work`) unless it is working. Tell the user which
+window it is: it gets the installed plugin once its session is archived and restored - by the user in the sidebar, or archived by you on their word and inspected
+again - and an archived window holding work is restored with its continue phrase,
+which starts its process on the current artifact. While the user keeps talking
+to it instead, each message reaches the old process, whose server goes on
+refusing writes until that process ends, which may take hours. Before a delivery, look for the delivery's own `windowId` among the
 `stale` windows of the status you read for this step - by `windowId`, never by
 role or from an earlier read: two product windows share a role, and a window
 leaves that list once its session has taken a message. Only when it is there,

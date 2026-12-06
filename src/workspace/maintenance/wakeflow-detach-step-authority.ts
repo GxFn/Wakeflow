@@ -37,6 +37,20 @@ export function wakeflowWindowProjectionRetirementAuthorityDigest(
   });
 }
 
+/**
+ * 对账清掉残留登记文件的权威（1.4.11）："这组 `<hostId>/<windowId>` 的登记文件不在"；执行时盘面上的残留与它
+ * 不同即计划过期。
+ */
+export function wakeflowStrayWindowBindingRetirementAuthorityDigest(
+  entries: readonly string[],
+): Sha256Digest {
+  return computeCanonicalJsonSha256Digest({
+    kind: "WakeflowStrayWindowBindingRetirementAuthority",
+    schemaVersion: 1,
+    entries: [...entries].sort(),
+  });
+}
+
 export function wakeflowConfigRetirementAuthorityDigest(configDigest: Sha256Digest): Sha256Digest {
   return computeCanonicalJsonSha256Digest({
     kind: "WakeflowConfigAuthorityRetirementAuthority",

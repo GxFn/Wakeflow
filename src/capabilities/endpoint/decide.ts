@@ -54,6 +54,11 @@ export interface EndpointState {
   readonly endedSessions: ReadonlySet<string>;
   /** `endedSessions` 里最新那条 `session-end` 带清空原因的会话（`/clear`，登记簿 Y25）：窗口还在，换了会话。 */
   readonly clearEndedSessions: ReadonlySet<string>;
+  /**
+   * 选出的传输上会话结束能不能说明窗口不在（宿主行为事实 `sessionEndMeansGone`）：tmux 能；桌面与 Codex 不能——
+   * 空闲的会话进程会自己退出，会话还在（1.4.11，V3 L04 D1、L13 D1）。不能时持有会话结束不放行强制释放。
+   */
+  readonly sessionEndMeansGone: boolean;
 }
 
 export interface EndpointCreationObservation {
@@ -249,18 +254,20 @@ function decideDecommission(
 }
 
 /**
- * 持有会话以清空以外的方式结束了：绑定会话最新的 `session-end` 晚于它最新的 `session-start`（W4），且那条 end
- * 不是 `/clear` 留下的。清空结束的是会话，不是窗口——窗口还在，在途的投递属于清空留下的那个会话（Y25）。
- * release-claim 的判定与端点的 `next` 用这同一个判断。
+ * 持有会话以清空以外的方式结束了，而这在选出的传输上说明窗口不在：绑定会话最新的 `session-end` 晚于它最新的
+ * `session-start`（W4），那条 end 不是 `/clear` 留下的，且传输的 `sessionEndMeansGone` 为真。清空结束的是会话，
+ * 不是窗口——窗口还在，在途的投递属于清空留下的那个会话（Y25）；桌面与 Codex 上会话结束本身也不是窗口没了
+ * （1.4.11）。release-claim 的判定与端点的 `next` 用这同一个判断。
  */
 export function holderEndedOtherThanClear(
   state: Readonly<{
     readonly binding: Readonly<Pick<EndpointBindingState, "handleValue">> | null;
     readonly endedSessions: ReadonlySet<string>;
     readonly clearEndedSessions: ReadonlySet<string>;
+    readonly sessionEndMeansGone: boolean;
   }>,
 ): boolean {
-  if (state.binding === null) return false;
+  if (state.binding === null || !state.sessionEndMeansGone) return false;
   const handle = state.binding.handleValue;
   return state.endedSessions.has(handle) && !state.clearEndedSessions.has(handle);
 }
@@ -268,10 +275,11 @@ export function holderEndedOtherThanClear(
 /**
  * 强制释放工作认领（使用者裁决 2026-12-01 第 4 条）：
  *
- *   releasable = orphan || absent(liveness) || (holderEnded && !endedByClear) || (expired && !alive(liveness))
+ *   releasable = orphan || absent(liveness) || (holderEnded && !endedByClear && sessionEndMeansGone)
+ *                || (expired && !alive(liveness))
  *
  * 孤儿认领在活着的窗口上也放行（它保护的投递已经不属于任何活动 Demand 或这一代绑定）；端点确定不在了放行；持有
- * 会话以清空以外的方式结束放行；超过两小时只在没有观察到窗口还活着时放行。拒绝仍是 `claim-active`，details
+ * 会话以清空以外的方式结束、而这种传输上会话结束就是窗口没了时放行；超过两小时只在没有观察到窗口还活着时放行。拒绝仍是 `claim-active`，details
  * 说明为什么（布尔与存活结论，不带标识）。
  */
 function decideReleaseClaim(
@@ -288,13 +296,13 @@ function decideReleaseClaim(
     holderEndedOtherThanClear(state) ||
     (state.claim.expired && !alive(command.liveness));
   if (!releasable) {
-    const sessionEnded =
-      state.binding !== null && state.endedSessions.has(state.binding.handleValue);
+    const handle = state.binding?.handleValue ?? null;
+    const sessionEnded = handle !== null && state.endedSessions.has(handle);
     return reject("precondition-failed", "claim-active", "$request.evidence", {
       orphan: String(state.claim.orphan),
       expired: String(state.claim.expired),
       sessionEnded: String(sessionEnded),
-      endedByClear: String(sessionEnded && !holderEndedOtherThanClear(state)),
+      endedByClear: String(handle !== null && sessionEnded && state.clearEndedSessions.has(handle)),
       presence: command.liveness.presence,
     });
   }

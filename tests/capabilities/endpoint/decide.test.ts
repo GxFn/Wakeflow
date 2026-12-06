@@ -179,6 +179,7 @@ function state(overrides: Partial<TestState> = {}): TestState {
     startedSessions: new Set(["session-a", "session-b"]),
     endedSessions: new Set(),
     clearEndedSessions: new Set(),
+    sessionEndMeansGone: true,
     ...overrides,
   };
 }
@@ -762,6 +763,7 @@ test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y
       binding: BINDING,
       endedSessions: new Set(),
       clearEndedSessions: new Set([BINDING.handleValue]),
+      sessionEndMeansGone: true,
     }),
     false,
   );
@@ -770,8 +772,68 @@ test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y
       binding: null,
       endedSessions: new Set([BINDING.handleValue]),
       clearEndedSessions: new Set(),
+      sessionEndMeansGone: true,
     }),
     false,
     "without a binding there is no holder session to have ended",
+  );
+});
+
+test("会话结束不说明窗口不在的传输（桌面、Codex：sessionEndMeansGone 为假）上，持有会话以别的原因结束不放行强制释放，details 照实说结束了、不是清空（1.4.11，V3 L04 D1、L13 D1）", () => {
+  const claim = {
+    claimId: "c",
+    claimDigest: `sha256:${"c".repeat(64)}`,
+    expired: false,
+    orphan: false,
+  };
+  const ended = { endedSessions: new Set([BINDING.handleValue]), sessionEndMeansGone: false };
+  for (const [locatorProvider, liveness, presence] of [
+    ["desktop", { kind: "desktop-sessions", status: "present-idle" }, "alive"],
+    ["desktop", { kind: "unobserved" }, "unknown"],
+    ["none", { kind: "codex-thread", status: "notLoaded" }, "unknown"],
+  ] as const) {
+    deepEqual(
+      decide(WINDOW, state({ binding: BINDING, locatorProvider, claim, ...ended }), {
+        operation: "release-claim",
+        expectedClaimDigest: claim.claimDigest,
+        liveness,
+      }),
+      {
+        accepted: false,
+        code: "precondition-failed",
+        reason: "claim-active",
+        path: "$request.evidence",
+        details: {
+          orphan: "false",
+          expired: "false",
+          sessionEnded: "true",
+          endedByClear: "false",
+          presence,
+        },
+      },
+      `${locatorProvider} ${liveness.kind}`,
+    );
+  }
+  // 那里窗口在不在只由观察说：观察到不在照样放行，过期而没有观察到活着照样放行。
+  for (const [overrides, liveness] of [
+    [{}, { kind: "desktop-sessions", status: "absent" }],
+    [{ claim: { ...claim, expired: true } }, { kind: "unobserved" }],
+  ] as const) {
+    deepEqual(
+      decide(
+        WINDOW,
+        state({ binding: BINDING, locatorProvider: "desktop", claim, ...ended, ...overrides }),
+        {
+          operation: "release-claim",
+          expectedClaimDigest: claim.claimDigest,
+          liveness,
+        },
+      ),
+      { accepted: true, operation: "release-claim", disposition: "claim-released" },
+    );
+  }
+  equal(
+    holderEndedOtherThanClear({ binding: BINDING, clearEndedSessions: new Set(), ...ended }),
+    false,
   );
 });

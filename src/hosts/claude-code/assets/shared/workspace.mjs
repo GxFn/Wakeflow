@@ -189,10 +189,65 @@ export function realpathOrNull(target) {
 }
 
 // 绝对路径只在助手进程里算出、只进 claude 的启动命令，不进任何输出。
-/** @param {unknown} role */
-function sessionPermissionRules(role) {
+// 预先批准的助手子命令按角色收窄（1.4.11，V7 L14 F1）：Controller 用整个助手；产品与测试窗口只用发回调的那一个
+// （tmux 的 `deliver`，桌面的 `landing`，由各助手交来）；Design 窗口从不调助手，不预先批准。此前每个角色都批准了
+// `*`，一个产品窗口里的会话因此不经使用者就能用它开窗口、重启别的窗口、换角色启动。
+/**
+ * @param {unknown} role
+ * @param {string} peerSubcommand
+ */
+function sessionPermissionRules(role, peerSubcommand) {
   if (!knownRole(role)) refuse("intent-invalid", { field: "role" });
-  return [...ROLE_MCP_PERMISSION_RULES[role], `Bash(node ${ASSET_PATH} *)`];
+  const helper =
+    role === "controller"
+      ? [`Bash(node ${ASSET_PATH} *)`]
+      : role === "design"
+        ? []
+        : [`Bash(node ${ASSET_PATH} ${peerSubcommand} *)`];
+  return [...ROLE_MCP_PERMISSION_RULES[role], ...helper];
+}
+
+/**
+ * launch 与 resume 的意图要开的窗口在配置里，角色就是配置给它的那个（1.4.11，V7 L14 F1）：模式与 digest 之外，
+ * 助手此前不看意图里的窗口与角色是不是配置的那一个，Controller 之外的会话就能借它开配置之外的窗口或换个角色开。
+ * @param {HelperConfig} config
+ * @param {string} windowId
+ * @param {unknown} role
+ */
+export function assertConfiguredWindow(config, windowId, role) {
+  const window = config.topology.windows.find((entry) => entry.windowId === windowId);
+  if (window === undefined)
+    refuse("window-not-configured", {
+      hint: "the window is not in this workspace's configuration; take the launch intent from a fresh inspect of a configured window",
+    });
+  if (window.role !== role) refuse("intent-invalid", { field: "role" });
+}
+
+// 只有形如旗标的那一个词会出现在拒绝里（不是路径，也不是取值）。
+const FLAG_WORD = /^--[a-zA-Z][a-zA-Z-]{0,40}$/u;
+
+/**
+ * launch 与 resume 只接受启动说明的渲染器给出的旗标，每个带一个取值，没有位置参数；`--add-dir` 可以出现几次，
+ * 别的只出现一次（1.4.11，V7 L14 F1，取代桌面的禁用表）。每个助手交出它那种传输的那几个旗标。拒绝报位置，
+ * 形如旗标的那个词也报，不回显取值。
+ * @param {readonly string[]} executionArguments
+ * @param {readonly string[]} allowedFlags
+ */
+export function assertLaunchArguments(executionArguments, allowedFlags) {
+  const seen = new Set();
+  for (let index = 0; index < executionArguments.length; index += 2) {
+    const flag = executionArguments[index] ?? "";
+    const value = executionArguments[index + 1];
+    if (!allowedFlags.includes(flag) || (flag !== "--add-dir" && seen.has(flag)))
+      refuse("intent-invalid", {
+        field: "arguments",
+        index,
+        ...(FLAG_WORD.test(flag) ? { argument: flag } : {}),
+      });
+    if (value === undefined || value.startsWith("-"))
+      refuse("intent-invalid", { field: "arguments", index: index + 1 });
+    seen.add(flag);
+  }
 }
 
 /**
@@ -243,13 +298,14 @@ function sessionWriteDenyRules(role) {
 /**
  * 每条 claude 启动命令末尾的规则参数：两个都是变长参数，必须排在意图自己的参数与位置参数之后，各只出现一次。
  * @param {unknown} role
+ * @param {string} peerSubcommand 产品与测试窗口唯一预先批准的助手子命令
  * @returns {string[]}
  */
-export function sessionRuleArguments(role) {
+export function sessionRuleArguments(role, peerSubcommand) {
   const deny = sessionWriteDenyRules(role).rules;
   return [
     "--allowedTools",
-    ...sessionPermissionRules(role),
+    ...sessionPermissionRules(role, peerSubcommand),
     ...(deny.length === 0 ? [] : ["--disallowedTools", ...deny]),
   ];
 }

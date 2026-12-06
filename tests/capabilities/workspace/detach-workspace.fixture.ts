@@ -2,7 +2,18 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
 import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+} from "../../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
+import { runWakeflowHookObserver } from "../../../src/entrypoints/wakeflow-hook-observer.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import { CODEX_HOOK_OBSERVATION } from "../../../src/hosts/codex/codex-hook-observation.js";
+import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
+import { wakeflowWindowHostBindingRef } from "../../../src/workspace/wakeflow-window-runtime-paths.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { runGit } from "../../support/git-fixture.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
@@ -114,4 +125,57 @@ export async function createDetachFixture(t: TestContext): Promise<DetachFixture
     repositoryB: repositoryIdByPath(config, "../ProductB"),
     config,
   });
+}
+
+/**
+ * 经真实的 Codex 观察器写下一个项目聊天的开始记录（RC-26），再经登记工具把它登记为 `windowId`；返回登记文件的
+ * 绝对路径。分离的两条测试用它核对登记文件留下还是删掉。
+ */
+export async function registerDetachFixtureWindow(
+  fixture: DetachFixture,
+  windowId: string,
+  thread: string,
+): Promise<string> {
+  const clock = { clock: () => parseUtcInstant("2026-10-26T12:00:00.000Z") };
+  const started = await runWakeflowHookObserver({
+    profile: CODEX_HOOK_OBSERVATION,
+    argv: [WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, "codex"],
+    env: {},
+    stdin: JSON.stringify({
+      session_id: thread,
+      cwd: fixture.root,
+      transcript_path: null,
+      hook_event_name: "SessionStart",
+    }),
+    clock: () => new Date("2026-10-26T11:58:00.000Z"),
+  });
+  if (started.written.length !== 1) throw new Error("Expected one session-start record.");
+  const inspected = await WINDOW_BINDING_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    { root: fixture.root, operation: "inspect", windowId },
+    clock,
+  );
+  if (inspected.kind !== "WakeflowWindowBindingInspection") throw new Error("Expected inspect.");
+  const registered = await WINDOW_BINDING_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    {
+      root: fixture.root,
+      operation: "register",
+      windowId,
+      observation: {
+        handle: { kind: "codex-thread", value: thread },
+        launchIntentDigest: inspected.launchIntent.intentDigest,
+        observedAt: "2026-10-26T11:59:00.000Z",
+      },
+    },
+    clock,
+  );
+  if (registered.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected register.");
+  return path.join(
+    fixture.root,
+    wakeflowWindowHostBindingRef(
+      codexWorkspaceHostResourceProfile,
+      parseWakeflowDurableIdOfKind(windowId, "window"),
+    ),
+  );
 }

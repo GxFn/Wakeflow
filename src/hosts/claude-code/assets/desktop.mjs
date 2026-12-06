@@ -3,7 +3,7 @@
 // wakeflow-desktop-helper-schema: 1
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { clearedSuccessorOf } from "./shared/cleared-session-records.mjs";
+import { assertCallerMayRun, clearedSuccessorOf } from "./shared/cleared-session-records.mjs";
 import { emit, HelperFailure, refuse, unexpectedDetail } from "./shared/failure.mjs";
 import {
   DEFAULT_LANDING_WAIT_SECONDS,
@@ -39,6 +39,8 @@ import {
 import { MAX_STDIN_BYTES, readStdinJson } from "./shared/stdin.mjs";
 import { cleanLabel, MAX_LABEL, SGR_PATTERN } from "./shared/text.mjs";
 import {
+  assertConfiguredWindow,
+  assertLaunchArguments,
   BINDINGS,
   HANDLE_KIND,
   HOST_ID,
@@ -99,27 +101,21 @@ const DESKTOP_UNAVAILABLE_PATTERN =
 
 const NOT_TRUSTED_PATTERN = /not trusted/iu;
 
-// 意图参数里不得出现的旗标：会话 id 由宿主分配、启动形态由助手决定，检出由 Wakeflow 自己建（L17 E6、E7）。
-const FORBIDDEN_ARGUMENTS = Object.freeze([
-  "--session-id",
-  "--worktree",
-  "-w",
-  "--bg",
-  "--background",
-  "--desktop",
-  "--resume",
-  "-r",
-  "--continue",
-  "-c",
-  "--print",
-  "-p",
-  "--allowedTools",
-  "--allowed-tools",
-  "--disallowedTools",
-  "--disallowed-tools",
-  "--name",
-  "-n",
+// 启动说明的渲染器在桌面上给出的旗标（`claude-code-window-launch-instructions.ts`），各带一个取值（1.4.11，V7 L14
+// F1，取代此前的禁用表）：会话 id 由宿主分配、启动形态由助手决定、检出由 Wakeflow 自己建，所以没有 --session-id、
+// --worktree 与 --bg 一类，表外的旗标与位置参数一律拒绝。
+const DESKTOP_LAUNCH_FLAGS = Object.freeze([
+  "--permission-mode",
+  "--effort",
+  "--model",
+  "--add-dir",
 ]);
+
+/**
+ * 产品与测试窗口在桌面上唯一预先批准的助手子命令：等回调的落地记录。已知属于别的角色的窗口的会话也只能跑它
+ * （`assertCallerMayRun`）。
+ */
+const PEER_SUBCOMMAND = "landing";
 
 // 首回合的启动提示（ADR-0025 D4，设计 §3.3，裁定 3）：说明窗口身份与执行根，不装技能、不调工具、不开始工作，
 // 只回复 ok。这一回合只是 --desktop --resume 的前提（从未对话的会话不能 resume，L17），真正的首条 prompt 由
@@ -301,9 +297,7 @@ function assertExecution(execution) {
   ) {
     refuse("intent-invalid", { field: "execution" });
   }
-  const forbidden = execution.arguments.find((argument) => FORBIDDEN_ARGUMENTS.includes(argument));
-  if (forbidden !== undefined)
-    refuse("intent-invalid", { field: "arguments", argument: forbidden });
+  assertLaunchArguments(execution.arguments, DESKTOP_LAUNCH_FLAGS);
   const desktop = execution.desktop;
   if (desktop !== undefined && (typeof desktop !== "object" || desktop === null))
     refuse("intent-invalid", { field: "desktop" });
@@ -702,12 +696,16 @@ function commandPreflight() {
   };
 }
 
-/** @param {Readonly<DesktopHelperOptions>} options */
+/**
+ * @param {HelperConfig} config
+ * @param {Readonly<DesktopHelperOptions>} options
+ */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: moved verbatim from the inline script (1.3.0 batch 1, no behavior change); splitting it is tracked under open-items L2
-function commandLaunch(options) {
+function commandLaunch(config, options) {
   const { windowId, launchIntent } = unwrapIntent(readStdinJson(), options);
   const execution = launchIntent.execution;
   assertExecution(execution);
+  assertConfiguredWindow(config, windowId, launchIntent.role);
   const desktop = execution.desktop ?? {};
   const title = cleanLabel(desktop.title ?? launchIntent.displayTitle, "window");
   const resolvedArguments = resolveArguments(execution.arguments);
@@ -725,7 +723,7 @@ function commandLaunch(options) {
     "--name",
     title,
     ...resolvedArguments,
-    ...sessionRuleArguments(launchIntent.role),
+    ...sessionRuleArguments(launchIntent.role, PEER_SUBCOMMAND),
   ];
   assertPromptPosition(argv, prompt);
   assertLocatorNotLive(windowId, options);
@@ -1090,13 +1088,14 @@ function main() {
     parsed = parseArguments(process.argv.slice(2));
     const config = readConfig();
     const options = parsed.options;
+    assertCallerMayRun(config, String(parsed.command), PEER_SUBCOMMAND);
     let result;
     switch (parsed.command) {
       case "preflight":
         result = commandPreflight();
         break;
       case "launch":
-        result = commandLaunch(options);
+        result = commandLaunch(config, options);
         break;
       case "trust":
         result = commandTrust(options);

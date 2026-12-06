@@ -280,7 +280,7 @@ test("tmux：inspect 对每个窗口给出状况与唯一的动作，与 status 
   equal((await judgmentOf(workspace, unregistered)).next, "window-registration");
 });
 
-test("手里有认领时动作随之变，端点的 next 与之一致：不在场要找回来并带一句继续的话，持有会话已结束所以指向认领恢复；版本旧了等这一轮结束；被清空回到原来的会话，清空不算持有者结束", {
+test("手里有认领时动作随之变，端点的 next 与之一致：不在场要找回来并带一句继续的话，持有会话已结束所以指向认领恢复；版本旧了而认领没有已落地的投递时与没有认领一样原地重启（1.4.11）；被清空回到原来的会话，清空不算持有者结束", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CLAUDE);
@@ -311,7 +311,7 @@ test("手里有认领时动作随之变，端点的 next 与之一致：不在�
   });
   await takeLiveClaim(workspace, window("design"), staleBinding.bindingId);
   deepEqual(await judgmentOf(workspace, window("design")), {
-    judgment: ["stale", "wait-for-turn", null],
+    judgment: ["stale", "restart-in-place", null],
     next: "window-registration",
   });
 

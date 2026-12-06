@@ -787,6 +787,7 @@ function endpointState(context: EndpointContext, loaded: LoadedState): EndpointS
     startedSessions: loaded.sessions.started,
     endedSessions: loaded.sessions.ended,
     clearEndedSessions: loaded.sessions.clearEnded,
+    sessionEndMeansGone: context.host.transport.sessionEndMeansGone,
   });
 }
 

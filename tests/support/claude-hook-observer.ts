@@ -32,6 +32,45 @@ export interface ClaudeHookInput {
   readonly artifactVersion?: string;
 }
 
+/**
+ * 一个会话启动、被 `/clear` 清空、同一个宿主进程以清空开始接着它的会话：三条记录都经观察器写下，时刻在 `hour`
+ * 点（两位）那一小时里。每一条都必须恰好写下一条记录。`startedByClear`：这个会话本身是上一次清空接着开始的，
+ * 它的开始记录已经写过，不再写启动记录（连着清空两次）。
+ */
+export async function clearClaudeSessionThroughObserver(input: {
+  readonly cwd: string;
+  readonly sessionId: string;
+  readonly successorId: string;
+  readonly hostProcessId: number;
+  readonly hour: string;
+  readonly startedByClear?: boolean;
+}): Promise<void> {
+  const day = "2026-12-05";
+  const startup: Readonly<ClaudeHookInput> = {
+    ...input,
+    event: "SessionStart",
+    at: `${day}T${input.hour}:00:00.000Z`,
+    source: "startup",
+  };
+  const steps: readonly Readonly<ClaudeHookInput>[] = [
+    ...(input.startedByClear === true ? [] : [startup]),
+    { ...input, event: "SessionEnd", at: `${day}T${input.hour}:30:00.000Z`, reason: "clear" },
+    {
+      ...input,
+      event: "SessionStart",
+      sessionId: input.successorId,
+      at: `${day}T${input.hour}:30:00.150Z`,
+      source: "clear",
+    },
+  ];
+  for (const step of steps) {
+    const outcome = await observeClaudeHook(step);
+    if (outcome.written.length !== 1) {
+      throw new Error(`Expected the observer to write one ${step.event} record.`);
+    }
+  }
+}
+
 export function observeClaudeHook(input: Readonly<ClaudeHookInput>): Promise<HookObserverOutcome> {
   return runWakeflowHookObserver({
     profile: { ...CLAUDE_CODE_HOOK_OBSERVATION, projectWindowState: () => {} },

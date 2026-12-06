@@ -3,6 +3,8 @@ import { test } from "node:test";
 
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { CLAUDE_CODE_DESKTOP_ASSET_CONTENT } from "../../../src/hosts/claude-code/claude-code-desktop-asset.js";
+import { CLAUDE_CODE_TMUX_ASSET_CONTENT } from "../../../src/hosts/claude-code/claude-code-tmux-asset.js";
 import {
   renderClaudeCodeWindowLaunchInstructions,
   renderClaudeCodeWindowLaunchValues,
@@ -764,4 +766,67 @@ test("同一个函数（挑错 M3）：没有会话取值时解析出的 configu
       );
     }
   }
+});
+
+/** 助手脚本里那种传输的启动旗标允许表（`TMUX_LAUNCH_FLAGS` / `DESKTOP_LAUNCH_FLAGS`），从发布的字节读出。 */
+function publishedLaunchFlags(content: string, name: string): readonly string[] {
+  const declared = new RegExp(`const ${name} = Object\\.freeze\\(\\[([^\\]]*)\\]\\)`, "u").exec(
+    content,
+  );
+  if (declared?.[1] === undefined) throw new Error(`Expected ${name} in the published helper.`);
+  return [...declared[1].matchAll(/"([^"]+)"/gu)].map((match) => match[1] ?? "");
+}
+
+test("助手的启动旗标允许表与渲染器对得上（B7a 评审 S4）：每个角色、两种传输、首次启动与带着会话取值的恢复、原地重启和撤销清空、pod 窗口与 Test 窗口、有没有额外目录，渲染出的每个旗标都在那种传输的允许表里、取值不以短横开头，允许表里也没有渲染器从不给出的旗标", () => {
+  const allowed = {
+    tmux: publishedLaunchFlags(CLAUDE_CODE_TMUX_ASSET_CONTENT, "TMUX_LAUNCH_FLAGS"),
+    desktop: publishedLaunchFlags(CLAUDE_CODE_DESKTOP_ASSET_CONTENT, "DESKTOP_LAUNCH_FLAGS"),
+  };
+  const emitted = { tmux: new Set<string>(), desktop: new Set<string>() };
+  const insideLedger = rawConfig(LAUNCH_PREFERENCES);
+  (insideLedger.storage as Record<string, unknown>).ledgerRoot = "Ledger";
+  // 恢复、原地重启与撤销清空用的是同一个渲染器带上会话取值（权限模式、强度）的意图：null 是首次启动。
+  const sessions = [
+    null,
+    { permissionMode: "default", effort: "low" },
+    { permissionMode: "bypassPermissions", effort: "max" },
+  ] as const;
+  for (const raw of [rawConfig(), rawConfig(LAUNCH_PREFERENCES), insideLedger]) {
+    const withPod = withFeaturePod(raw);
+    for (const [transport, profile] of [
+      ["tmux", claudeCodeWorkspaceHostResourceProfile],
+      ["desktop", claudeCodeDesktopWorkspaceHostResourceProfile],
+    ] as const) {
+      const intents = [
+        ...[CONTROLLER, DESIGN, TEST_WINDOW, PRODUCT].map((id) => intentFor(raw, profile, id)),
+        ...[FEATURE_CONTROLLER, FEATURE_DESIGN, FEATURE_PRODUCT, FEATURE_TEST].map((id) =>
+          intentFor(withPod, profile, id),
+        ),
+        asWorktreePod(intentFor(raw, profile, PRODUCT)),
+      ];
+      for (const intent of intents) {
+        for (const attachedWorktrees of [[], ATTACHED] as const) {
+          for (const session of sessions) {
+            const input = { model: parseWakeflowConfig(raw), intent, profile };
+            const resolved = resolveClaudeCodeWindowLaunchValues({ ...input, session });
+            const rendered = renderClaudeCodeWindowLaunchInstructions({
+              ...input,
+              attachedWorktrees,
+              resolved,
+            }) as { arguments: string[] };
+            const where = `${transport} ${intent.role} ${intent.podPlacement} ${attachedWorktrees.length} ${JSON.stringify(session)}`;
+            equal(rendered.arguments.length % 2, 0, where);
+            for (let index = 0; index < rendered.arguments.length; index += 2) {
+              const flag = rendered.arguments[index] ?? "";
+              equal(allowed[transport].includes(flag), true, `${where}: ${flag}`);
+              equal(rendered.arguments[index + 1]?.startsWith("-"), false, `${where}: ${flag}`);
+              emitted[transport].add(flag);
+            }
+          }
+        }
+      }
+    }
+  }
+  deepEqual([...emitted.tmux].sort(), [...allowed.tmux].sort());
+  deepEqual([...emitted.desktop].sort(), [...allowed.desktop].sort());
 });

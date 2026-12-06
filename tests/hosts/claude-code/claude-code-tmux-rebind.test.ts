@@ -38,6 +38,7 @@ useDisposableDurability();
 
 const PROGRAM_ID = "program_11111111-1111-4111-8111-111111111111";
 const PRODUCT_WINDOW_ID = "window_88888888-8888-4888-8888-888888888888";
+const CONTROLLER_WINDOW_ID = "window_55555555-5555-4555-8555-555555555555";
 const INTENT_DIGEST = `sha256:${"ab".repeat(32)}`;
 const BINDING_ID = "binding_77777777-7777-4777-8777-777777777777";
 const LOCATOR_ID = "locator_99999999-9999-4999-8999-999999999999";
@@ -188,12 +189,12 @@ function tmuxCommands(current: Fixture): readonly string[] {
     .map((line) => line.split(SEPARATOR)[0] ?? "");
 }
 
-function intent(extraArguments: readonly string[] = []): string {
+function intent(extraArguments: readonly string[] = [], windowId = PRODUCT_WINDOW_ID): string {
   return JSON.stringify({
-    windowId: PRODUCT_WINDOW_ID,
+    windowId,
     launchIntent: {
       intentDigest: INTENT_DIGEST,
-      role: "product",
+      role: windowId === CONTROLLER_WINDOW_ID ? "controller" : "product",
       podId: "pod_99999999-9999-4999-8999-999999999999",
       podName: "main",
       podPlacement: "primary",
@@ -230,28 +231,28 @@ function runtimeFile(current: Fixture, directory: string, name: string): string 
   return path.join(current.root, ...RUNTIME.split("/"), "identity", directory, name);
 }
 
-function registerWindow(current: Fixture, sessionId: string): void {
+function registerWindow(current: Fixture, sessionId: string, windowId = PRODUCT_WINDOW_ID): void {
   writeFileSync(
-    runtimeFile(current, "window-bindings", `${PRODUCT_WINDOW_ID}.json`),
+    runtimeFile(current, "window-bindings", `${windowId}.json`),
     JSON.stringify({
       kind: "WakeflowWindowHostBinding",
       schemaVersion: 1,
       programId: PROGRAM_ID,
       hostId: "claude-code",
-      windowId: PRODUCT_WINDOW_ID,
+      windowId,
       bindingId: BINDING_ID,
       handle: { kind: "claude-session", value: sessionId },
     }),
   );
   writeFileSync(
-    runtimeFile(current, "window-locators", `${PRODUCT_WINDOW_ID}.json`),
+    runtimeFile(current, "window-locators", `${windowId}.json`),
     JSON.stringify({
       kind: "WakeflowWindowLocator",
       schemaVersion: 1,
       locatorId: LOCATOR_ID,
       programId: PROGRAM_ID,
       hostId: "claude-code",
-      windowId: PRODUCT_WINDOW_ID,
+      windowId,
       bindingId: BINDING_ID,
       provider: "tmux",
       tmux: { socketName: null, sessionName: "wakeflow", windowId: "@5", paneId: "%9" },
@@ -261,11 +262,16 @@ function registerWindow(current: Fixture, sessionId: string): void {
 }
 
 /** pane 行（12 列，与助手的格式同序）；`marked` 带本窗口的五个标识。 */
-function paneRow(options: { readonly dead?: boolean; readonly marked?: "bound" | "launched" }) {
+function paneRow(options: {
+  readonly dead?: boolean;
+  readonly marked?: "bound" | "launched";
+  readonly windowId?: string;
+}) {
+  const windowId = options.windowId ?? PRODUCT_WINDOW_ID;
   const marks =
     options.marked === "launched"
-      ? [PROGRAM_ID, "claude-code", PRODUCT_WINDOW_ID, "", ""]
-      : [PROGRAM_ID, "claude-code", PRODUCT_WINDOW_ID, BINDING_ID, LOCATOR_ID];
+      ? [PROGRAM_ID, "claude-code", windowId, "", ""]
+      : [PROGRAM_ID, "claude-code", windowId, BINDING_ID, LOCATOR_ID];
   return [
     "wakeflow",
     "@5",
@@ -322,9 +328,13 @@ function hookRecord(
  * 绑定会话 A 在进程 CLAUDE_PID 里启动、对话过、被清空；同一个进程随后以清空开始 B。`extra` 加到每一条记录上
  * （新版观察器多写的键）。
  */
-function clearedWindow(current: Fixture, extra: Readonly<Record<string, unknown>> = {}): void {
-  registerWindow(current, SESSION_A);
-  paneRuns(current, CLAUDE_PID);
+function clearedWindow(
+  current: Fixture,
+  extra: Readonly<Record<string, unknown>> = {},
+  windowId = PRODUCT_WINDOW_ID,
+): void {
+  registerWindow(current, SESSION_A, windowId);
+  paneRuns(current, CLAUDE_PID, paneRow({ windowId }));
   hookRecord(current, SESSION_A, "session-start", "2026-11-30T09:00:00.000Z", {
     startSource: "startup",
     hostProcessId: CLAUDE_PID,
@@ -463,14 +473,24 @@ test("resume refuses a cleared window in place and under --force instead of resu
     false,
   );
 
-  // 助手跑在这个窗格里（Controller 重启自己）：环境里已是新会话，先报清空而不是 self-mismatch。
-  const own = runHelper(current, ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place"], {
+  // 产品窗口自己清空之后的会话只能发回调（B7a 评审 S1）：它重启自己的窗口被拒绝，不碰 tmux。
+  const ownEnvironment = {
+    TMUX_PANE: "%9",
+    TMUX: "/private/tmp/tmux-501/default,111,0",
+    CLAUDE_CODE_SESSION_ID: SESSION_B,
+  };
+  const product = runHelper(current, ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place"], {
     input: intent(),
-    env: {
-      TMUX_PANE: "%9",
-      TMUX: "/private/tmp/tmux-501/default,111,0",
-      CLAUDE_CODE_SESSION_ID: SESSION_B,
-    },
+    env: ownEnvironment,
+  });
+  equal(product.json.reason, "caller-not-controller");
+
+  // 助手跑在 Controller 自己的窗格里（Controller 重启自己）：环境里已是新会话，先报清空而不是 self-mismatch。
+  const controller = await fixture(t);
+  clearedWindow(controller, {}, CONTROLLER_WINDOW_ID);
+  const own = runHelper(controller, ["resume", "--window", CONTROLLER_WINDOW_ID, "--in-place"], {
+    input: intent([], CONTROLLER_WINDOW_ID),
+    env: ownEnvironment,
   });
   equal(own.json.reason, "session-cleared");
 });

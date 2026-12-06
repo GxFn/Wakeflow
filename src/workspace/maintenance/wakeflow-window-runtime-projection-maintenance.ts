@@ -41,6 +41,7 @@ import {
   wakeflowHostRuntimeRootRef,
 } from "../workspace-host-runtime-paths.js";
 import {
+  inspectStrayWakeflowWindowHostBindingFiles,
   WakeflowWindowHostBindingStoreError,
   withWakeflowWindowHostBindingStore,
 } from "../window-runtime/wakeflow-window-host-binding-store.js";
@@ -172,9 +173,25 @@ export async function planWakeflowWindowRuntimeProjectionMaintenance(
     return Object.freeze({ operations: Object.freeze([]), blockerCodes: Object.freeze([]) });
   }
   if (expected.kind === "inventory-unavailable") {
+    // 对账的共享步先删掉不属于配置的窗口留下的登记文件（1.4.11，V1 L01 F1）：登记表读不出正是因为它们时
+    // 这里不挡，投影留给下一次对账。
+    const strays =
+      request.action === "reconcile"
+        ? await inspectStrayWakeflowWindowHostBindingFiles(
+            rootValue,
+            request.resourceProfile,
+            new Set<string>(request.config.topology.windows.map((window) => window.windowId)),
+            request.signal,
+          ).catch((error: unknown) => {
+            if (error instanceof WakeflowWindowHostBindingStoreError) return [];
+            throw error;
+          })
+        : [];
     return Object.freeze({
       operations: Object.freeze([]),
-      blockerCodes: Object.freeze([WAKEFLOW_WINDOW_RUNTIME_PROJECTION_UNAVAILABLE_BLOCKER]),
+      blockerCodes: Object.freeze(
+        strays.length > 0 ? [] : [WAKEFLOW_WINDOW_RUNTIME_PROJECTION_UNAVAILABLE_BLOCKER],
+      ),
     });
   }
   const operations: WakeflowHostMaintenanceOperationInput[] = [];

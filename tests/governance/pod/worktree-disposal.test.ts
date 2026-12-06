@@ -170,14 +170,14 @@ test("加锁形式的上界：两处路径都放得下时原样保留，放不�
   equal(NO_CONTROL_CHARACTERS.test(over.suggested), true);
 });
 
-test("宿主备选由宿主 Profile 的 worktree 启动方式选出，文本逐字不变", () => {
+test("宿主备选由宿主 Profile 的 worktree 启动方式选出，文本逐字不变；Claude Code 的检出由助手 git worktree add 建，结束会话不删它（1.4.11，V1 L11 C1）", () => {
   equal(
     worktreeDisposalGuidance(
       claudeCodeWorkspaceHostResourceProfile.surfaces.worktree.launch,
       "w",
       false,
     ).alternative,
-    "End the Claude Code worktree session; Claude Code removes a worktree it created when the session ends, then run git worktree prune in the repository.",
+    "Retire the window, remove its checkout with git worktree remove (the Wakeflow helper created it with git worktree add, so ending the Claude Code session does not remove it), then prune in the product repository.",
   );
   equal(
     worktreeDisposalGuidance(codexWorkspaceHostResourceProfile.surfaces.worktree.launch, "w", false)

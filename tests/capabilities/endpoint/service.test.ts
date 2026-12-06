@@ -25,6 +25,12 @@ import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/u
 import { WakeflowError } from "../../../src/kernel/error.js";
 import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+} from "../../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
+import { runWakeflowHookObserver } from "../../../src/entrypoints/wakeflow-hook-observer.js";
+import { CODEX_HOOK_OBSERVATION } from "../../../src/hosts/codex/codex-hook-observation.js";
+import {
   createWorkClaim,
   takeWorkClaim,
   WORK_CLAIM_RECOVERY_WINDOW_MILLISECONDS,
@@ -33,6 +39,7 @@ import { workspaceLockRef } from "../../../src/kernel/workspace-locks.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
 import { parseWakeflowWindowHostBindingId } from "../../../src/contracts/identity/wakeflow-window-host-binding-id.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
+import { observeClaudeHook } from "../../support/claude-hook-observer.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { makeWorkspaceLockBusyAndExpired } from "../../support/expired-lock-wait.js";
 import {
@@ -1458,6 +1465,166 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
   if (released.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected a mutation.");
   equal(released.disposition, "claim-released");
   equal(released.claim?.claimId, claim.claimId);
+});
+
+/** 经真实的观察器写 Codex 的记录（RC-26）：项目聊天从程序根启动。 */
+function observeCodexHook(
+  event: "SessionStart" | "SessionEnd",
+  sessionId: string,
+  cwd: string,
+  at: string,
+) {
+  return runWakeflowHookObserver({
+    profile: CODEX_HOOK_OBSERVATION,
+    argv: [WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, "codex"],
+    env: {},
+    stdin: JSON.stringify({
+      session_id: sessionId,
+      cwd,
+      transcript_path: null,
+      hook_event_name: event,
+    }),
+    clock: () => new Date(at),
+  });
+}
+
+test("桌面与 Codex：持有会话以清空以外的原因结束不是窗口没了（sessionEndMeansGone 为假），release-claim 照旧拒绝、details 照实说结束了而不是清空，端点的 next 不指向认领恢复；窗口在不在只由观察说（1.4.11，V3 L04 D1、L13 D1）", {
+  timeout: 90_000,
+}, async (t) => {
+  const clock = () => parseUtcInstant("2026-09-04T10:10:00.000Z");
+  const cases = [
+    {
+      name: "desktop",
+      runtime: CLAUDE_DESKTOP,
+      maintenance: CLAUDE,
+      hostId: "claude-code",
+      handle: "4e4e4e4e-4e4e-4e4e-8e4e-4e4e4e4e4e4e",
+      // 归档之后的那一行：会话清单给的不在的证据。
+      gone: {
+        kind: "desktop-sessions",
+        sessions: [
+          {
+            sessionId: "4e4e4e4e-4e4e-4e4e-8e4e-4e4e4e4e4e4e",
+            desktopSessionId: "local_4e4e4e4e-4e4e-4e4e-8e4e-4e4e4e4e4e4e",
+            status: "idle",
+            archived: true,
+            cwd: null,
+            name: "Design",
+          },
+        ],
+      },
+    },
+    {
+      name: "codex",
+      runtime: CODEX,
+      maintenance: CODEX,
+      hostId: "codex",
+      handle: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
+      gone: { kind: "codex-thread", status: "archived" },
+    },
+  ] as const;
+  for (const entry of cases) {
+    const { root, rooted, intents } = await fixture(t, entry.maintenance);
+    // 观察器只为存在的目录找工作区：取启动根在盘上的那个窗口（夹具不造兄弟产品仓库）。
+    const intent = intents.find((candidate) =>
+      existsSync(path.resolve(root, candidate.root.configuredPlacement)),
+    );
+    if (intent === undefined) throw new Error("Expected a launch intent.");
+    const inspect = { root, operation: "inspect", windowId: intent.windowId };
+    const inspected = await WINDOW_BINDING_TOOL.run(entry.runtime, inspect, { clock });
+    if (inspected.kind !== "WakeflowWindowBindingInspection")
+      throw new Error("Expected an inspection.");
+    const desktop = entry.name === "desktop";
+    const cwd = desktop ? path.resolve(root, intent.root.configuredPlacement) : root;
+    const observe = (event: "SessionStart" | "SessionEnd", at: string) =>
+      desktop
+        ? observeClaudeHook({
+            event,
+            sessionId: entry.handle,
+            cwd,
+            at,
+            hostProcessId: 301,
+            ...(event === "SessionStart" ? { source: "startup" } : { reason: "other" }),
+          })
+        : observeCodexHook(event, entry.handle, cwd, at);
+    const started = await observe("SessionStart", "2026-09-04T09:58:00.000Z");
+    deepEqual([started.code, started.written.length], [null, 1], `${entry.name} start`);
+    const registered = await WINDOW_BINDING_TOOL.run(
+      entry.runtime,
+      {
+        root,
+        operation: "register",
+        windowId: intent.windowId,
+        observation: {
+          handle: { kind: desktop ? "claude-session" : "codex-thread", value: entry.handle },
+          launchIntentDigest: inspected.launchIntent.intentDigest,
+          observedAt: "2026-09-04T09:59:00.000Z",
+          ...(desktop ? { desktop: { sessionId: `local_${entry.handle}` } } : {}),
+        },
+      },
+      { clock },
+    );
+    if (registered.kind !== "WakeflowWindowBindingMutation" || registered.binding === null)
+      throw new Error("Expected a mutation.");
+    const holderDemandId = createWakeflowDurableId("demand");
+    mkdirSync(path.join(root, ".wakeflow-active", "current", holderDemandId), {
+      recursive: true,
+      mode: 0o700,
+    });
+    const claim = createWorkClaim({
+      claimId: createWakeflowDurableId("work-claim"),
+      hostId: entry.hostId,
+      windowId: intent.windowId as never,
+      bindingId: parseWakeflowWindowHostBindingId(registered.binding.bindingId),
+      holder: {
+        demandId: holderDemandId,
+        targetTaskId: createWakeflowDurableId("target-task"),
+        deliveryId: createWakeflowDurableId("target-delivery"),
+        generation: 1,
+      },
+      claimedAt: parseUtcInstant("2026-09-04T10:05:00.000Z"),
+    });
+    await takeWorkClaim(rooted, claim);
+    // 会话结束了（不是清空）：桌面上空闲的会话进程会自己退出，Codex 的线程也是；会话与窗口都还在。
+    const ended = await observe("SessionEnd", "2026-09-04T10:06:00.000Z");
+    equal(ended.written.length, 1, `${entry.name}: the observer wrote the session end`);
+    const release = (liveness: unknown) =>
+      WINDOW_BINDING_TOOL.run(
+        entry.runtime,
+        {
+          root,
+          operation: "release-claim",
+          windowId: intent.windowId,
+          expectedClaimDigest: claim.claimDigest,
+          evidence: { liveness },
+        },
+        { clock },
+      );
+    await rejects(release({ kind: "unobserved" }), (error: unknown) => {
+      if (!(error instanceof WakeflowError)) return false;
+      equal(`${error.code}/${error.reason}`, "precondition-failed/claim-active", entry.name);
+      deepEqual(
+        error.details,
+        {
+          orphan: "false",
+          expired: "false",
+          sessionEnded: "true",
+          endedByClear: "false",
+          presence: "unknown",
+        },
+        entry.name,
+      );
+      return true;
+    });
+    const after = await WINDOW_BINDING_TOOL.run(entry.runtime, inspect, { clock });
+    if (after.kind !== "WakeflowWindowBindingInspection")
+      throw new Error("Expected an inspection.");
+    notEqual(after.next.frontier, "work-claim-recovery", entry.name);
+    // 观察到窗口不在（会话归档了、线程归档了）才放行。
+    const released = await release(entry.gone);
+    if (released.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected a mutation.");
+    equal(released.disposition, "claim-released", entry.name);
+  }
 });
 
 interface DesktopExecution {

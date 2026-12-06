@@ -99,7 +99,7 @@ function removeCommand(relativePath: string, locked: boolean): string | null {
 const HOST_ALTERNATIVES: Readonly<Record<WakeflowWorkspaceHostWorktreeLaunch, string>> =
   Object.freeze({
     "claude-worktree-flag":
-      "End the Claude Code worktree session; Claude Code removes a worktree it created when the session ends, then run git worktree prune in the repository.",
+      "Retire the window, remove its checkout with git worktree remove (the Wakeflow helper created it with git worktree add, so ending the Claude Code session does not remove it), then prune in the product repository.",
     "git-worktree":
       "Retire the window, remove its assigned checkout with git worktree remove, then prune in the product repository. Archiving its project chat does not remove this checkout.",
   });

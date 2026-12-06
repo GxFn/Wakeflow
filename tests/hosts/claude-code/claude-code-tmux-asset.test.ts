@@ -42,6 +42,7 @@ import { listHelperNudgeRecords } from "../../../src/kernel/helper-observation-f
 import { hostWindowLocatorsRootRef } from "../../../src/kernel/layout.js";
 import { computePromptDigest } from "../../../src/kernel/prompt-digest.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
+import { clearClaudeSessionThroughObserver } from "../../support/claude-hook-observer.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { writeFakeCli } from "../../support/fake-cli.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
@@ -91,7 +92,7 @@ cmd="\${1:-}"
 shift || true
 { printf '%s' "$cmd"; for arg in "$@"; do printf '\\x1f%s' "$arg"; done; printf '\\n'; } >> "$log"
 if [ -n "\${WAKEFLOW_STUB_ENV:-}" ]; then env > "$WAKEFLOW_STUB_ENV"; fi
-if [ "\${WAKEFLOW_STUB_FAIL:-}" = "$cmd" ]; then echo "stub: $cmd failed at /private/stub/path" >&2; exit 1; fi
+if [ "\${WAKEFLOW_STUB_FAIL:-}" = "$cmd" ]; then echo "\${WAKEFLOW_STUB_FAIL_MESSAGE:-stub: $cmd failed at /private/stub/path}" >&2; exit 1; fi
 if [ "\${WAKEFLOW_STUB_HANG:-}" = "$cmd" ]; then sleep 30; fi
 case "$cmd" in
   -V) echo "tmux 3.6b" ;;
@@ -254,6 +255,7 @@ function assertSessionPermissionRules(
     root: current.root,
     ledgerRoot: "Ledger",
     assetPath: current.assetPath,
+    peerSubcommand: "deliver",
   });
   deepEqual(words.slice(-expected.length), expected);
   equal(words.filter((word) => word === "--allowedTools").length, 1, command);
@@ -986,7 +988,7 @@ test("a worktree pod's window opens in the intent's own tmux session, the observ
     input: JSON.stringify({
       windowId: CONTROLLER_WINDOW_ID,
       launchIntent: {
-        ...launchIntent("live _ Controller", "."),
+        ...launchIntent("live _ Controller", ".", [], "controller"),
         execution: {
           ...(podIntent.execution as object),
           windowName: "live _ Controller",
@@ -1166,6 +1168,122 @@ test("launch refuses malformed intents before touching tmux", async (t) => {
   equal(tmuxLog(current).length, 0, "no tmux call before the intent is admitted");
   equal(runHelper(current, ["dance"]).json.reason, "command-unknown");
   equal(runHelper(current, ["launch", "--window", "window_x"]).json.reason, "window-id-invalid");
+});
+
+test("launch and resume admit only a configured window with its configured role and only the renderer's flags, and a session known to belong to a non-Controller window - bound or cleared from one - runs only its peer subcommand（1.4.11，V7 L14 F1；B7a S1 S5）", async (t) => {
+  const current = await fixture(t);
+  const UNCONFIGURED_WINDOW_ID = "window_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const CONTROLLER_SESSION = "0f0f0f0f-1111-4222-8333-666666666666";
+  // 产品与测试窗口在 tmux 上唯一能跑的子命令（发回调）。
+  const PEER_SUBCOMMAND = "deliver";
+  const wrapped = (windowId: string, intent: Record<string, unknown>): string =>
+    JSON.stringify({ windowId, launchIntent: intent });
+  const product = (extra: readonly string[] = []): Record<string, unknown> =>
+    launchIntent("Product A", "../ProductA", extra);
+  // 意图自带的参数有八个（四对）：多出的从下标 8 开始。
+  const refusals: readonly (readonly [readonly string[], Record<string, unknown>])[] = [
+    [["--allowedTools", "Bash(ls)"], { field: "arguments", index: 8, argument: "--allowedTools" }],
+    [["--resume", SESSION_ID], { field: "arguments", index: 8, argument: "--resume" }],
+    [["--model", "sonnet"], { field: "arguments", index: 8, argument: "--model" }],
+    [["stray positional"], { field: "arguments", index: 8 }],
+    [["--add-dir"], { field: "arguments", index: 9 }],
+    [["--add-dir", "--worktree"], { field: "arguments", index: 9 }],
+  ];
+  for (const command of ["launch", "resume"] as const) {
+    resetLog(current);
+    for (const [extra, detail] of refusals) {
+      const run = runHelper(current, [command, "--window", PRODUCT_WINDOW_ID], {
+        input: wrapped(PRODUCT_WINDOW_ID, product(extra)),
+      });
+      equal(run.status, 1, JSON.stringify(run.json));
+      deepEqual(run.json, { ok: false, command, reason: "intent-invalid", ...detail });
+    }
+    const unconfigured = runHelper(current, [command, "--window", UNCONFIGURED_WINDOW_ID], {
+      input: wrapped(UNCONFIGURED_WINDOW_ID, product()),
+    });
+    equal(unconfigured.json.reason, "window-not-configured");
+    equal(typeof unconfigured.json.hint, "string");
+    // 产品角色的意图交给配置成 Controller 的窗口：角色不是配置的那一个。
+    const wrongRole = runHelper(current, [command, "--window", CONTROLLER_WINDOW_ID], {
+      input: wrapped(CONTROLLER_WINDOW_ID, product()),
+    });
+    deepEqual(wrongRole.json, { ok: false, command, reason: "intent-invalid", field: "role" });
+    equal(tmuxLog(current).length, 0, `${command}: no tmux call before the intent is admitted`);
+  }
+
+  // 已知属于产品窗口的会话只能发回调（B7a 评审 S1、S5）：开、重启、催、只读的子命令一律拒绝，不碰 tmux。
+  writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
+  const onlyDeliver = (sessionId: string, label: string): void => {
+    resetLog(current);
+    for (const args of [
+      ["launch", "--window", PRODUCT_WINDOW_ID],
+      ["resume", "--window", PRODUCT_WINDOW_ID],
+      ["nudge", "--window", PRODUCT_WINDOW_ID],
+      ["panes"],
+      ["teardown"],
+    ]) {
+      const refused = runHelper(current, args, {
+        input: wrapped(PRODUCT_WINDOW_ID, product()),
+        env: { CLAUDE_CODE_SESSION_ID: sessionId },
+      });
+      equal(refused.status, 1, `${label}: ${args.join(" ")}`);
+      equal(refused.json.reason, "caller-not-controller", `${label}: ${args.join(" ")}`);
+      ok(String(refused.json.hint).includes(`\`${PEER_SUBCOMMAND}\``), label);
+    }
+    equal(tmuxLog(current).length, 0, `${label}: a refused caller never reaches tmux`);
+    // 发回调的子命令仍对它开着：失败只因为它自己的原因。
+    const deliver = runHelper(current, [PEER_SUBCOMMAND, "--window", CONTROLLER_WINDOW_ID], {
+      env: { CLAUDE_CODE_SESSION_ID: sessionId },
+    });
+    notEqual(deliver.json.reason, "caller-not-controller", label);
+  };
+  onlyDeliver(SESSION_ID, "bound product window");
+  // 不绑定也不接着谁的会话照旧（Controller 刚开始、还没登记自己）。
+  const unbound = runHelper(current, ["close", "--window", PRODUCT_WINDOW_ID], {
+    env: { CLAUDE_CODE_SESSION_ID: "0f0f0f0f-1111-4222-8333-777777777777" },
+  });
+  notEqual(unbound.json.reason, "caller-not-controller");
+  // Controller 自己的会话照旧开窗口。
+  writeBinding(current, CONTROLLER_WINDOW_ID, CONTROLLER_SESSION);
+  const opened = runHelper(current, ["launch", "--window", PRODUCT_WINDOW_ID, "--wait", "1"], {
+    input: wrapped(PRODUCT_WINDOW_ID, product()),
+    env: { WAKEFLOW_STUB_HOOKS: current.hooks, CLAUDE_CODE_SESSION_ID: CONTROLLER_SESSION },
+  });
+  equal(opened.status, 0, JSON.stringify(opened.json));
+  // 产品窗口里 /clear：清空之后接着它的会话仍只能发回调（记录经真实的观察器写下，RC-26）。
+  const productSuccessor = "0f0f0f0f-1111-4222-8333-888888888888";
+  await clearClaudeSessionThroughObserver({
+    cwd: current.root,
+    sessionId: SESSION_ID,
+    successorId: productSuccessor,
+    hostProcessId: 4101,
+    hour: "09",
+  });
+  onlyDeliver(productSuccessor, "cleared product window");
+  // Controller 清空之后接着它的会话照旧管窗口。
+  const controllerSuccessor = "0f0f0f0f-1111-4222-8333-999999999999";
+  await clearClaudeSessionThroughObserver({
+    cwd: current.root,
+    sessionId: CONTROLLER_SESSION,
+    successorId: controllerSuccessor,
+    hostProcessId: 4102,
+    hour: "10",
+  });
+  const cleared = runHelper(current, ["close", "--window", PRODUCT_WINDOW_ID], {
+    env: { CLAUDE_CODE_SESSION_ID: controllerSuccessor },
+  });
+  notEqual(cleared.json.reason, "caller-not-controller", JSON.stringify(cleared.json));
+  // 产品窗口再清空一次：沿清空链走回绑定的会话，第二个接班的会话仍只能发回调（B7a 第二轮评审 N-c）。
+  const productSecondSuccessor = "0f0f0f0f-1111-4222-8333-aaaaaaaaaaaa";
+  await clearClaudeSessionThroughObserver({
+    cwd: current.root,
+    sessionId: productSuccessor,
+    successorId: productSecondSuccessor,
+    hostProcessId: 4101,
+    hour: "11",
+    startedByClear: true,
+  });
+  onlyDeliver(productSecondSuccessor, "product window cleared twice");
 });
 
 test("self registers the Controller's own pane from the environment and refuses when the socket or context is wrong", async (t) => {
@@ -1380,6 +1498,20 @@ test("panes keeps only Wakeflow-related rows, mark writes the locator identity, 
     ).kind,
     "unobserved",
   );
+  // 这个 socket 上没有 tmux 服务器（1.4.11，V2 L03 E2）：一个窗格也没有，观察是完整的空清单，服务端据此判窗口
+  // 不在，而不是观察不了、请使用者。tmux 的两种说法都认。
+  for (const message of [
+    "no server running on /private/tmp/tmux-501/wakeflow",
+    "error connecting to /private/tmp/tmux-501/wakeflow (No such file or directory)",
+  ]) {
+    deepEqual(
+      runHelper(current, ["panes", "--window", PRODUCT_WINDOW_ID], {
+        env: { WAKEFLOW_STUB_FAIL: "list-panes", WAKEFLOW_STUB_FAIL_MESSAGE: message },
+      }).json.observation,
+      { kind: "tmux-panes", windowId: PRODUCT_WINDOW_ID, panes: [], truncated: false },
+      message,
+    );
+  }
 
   // 现场 L22：同一个 tmux 服务器上还有另一个 Wakeflow 工作区的窗口（别的 programId）。它们排在前面，过去会占掉
   // 16 行上限、把本工作区的 pane 截出观察（存活观察里缺了那一行就被判成 absent）。现在不算本工作区的 pane：
@@ -3226,27 +3358,27 @@ test("resume --in-place restarts the bound session inside the window's own pane 
   );
 });
 
-test("resume --in-place from inside the window's own pane checks the session, schedules a detached restart and returns first（§13.134）", async (t) => {
+test("resume --in-place from inside the Controller's own pane checks the session, schedules a detached restart and returns first（§13.134；1.4.11 起只有 Controller 的会话能重启窗口，自己重启自己的就是它）", async (t) => {
   if (
     loadSensitive(t, "detached restart child observed through the tmux log with wall-clock waits")
   )
     return;
   const current = await fixture(t);
-  writeLocator(current, PRODUCT_WINDOW_ID);
-  writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
+  writeLocator(current, CONTROLLER_WINDOW_ID);
+  writeBinding(current, CONTROLLER_WINDOW_ID, SESSION_ID);
   writeFileSync(
     path.join(current.state, "panes.txt"),
-    `${paneRow({ window: "@5", pane: "%9", options: LIVE_OPTIONS })}\n`,
+    `${paneRow({ window: "@5", pane: "%9", options: { ...LIVE_OPTIONS, windowId: CONTROLLER_WINDOW_ID } })}\n`,
   );
   // 屏幕是工作中：自己重启自己时不看屏幕（此刻它正在跑这一次 Bash）。
   writeFileSync(path.join(current.state, "capture.txt"), WORKING_2_1_283);
   const intent = JSON.stringify({
-    windowId: PRODUCT_WINDOW_ID,
-    launchIntent: launchIntent("Product A", "../ProductA"),
+    windowId: CONTROLLER_WINDOW_ID,
+    launchIntent: launchIntent("Controller", "."),
   });
   const inPane = { TMUX_PANE: "%9", TMUX: "/private/tmp/tmux-501/default,111,0" };
   // 这个 pane 跑的不是绑定的会话：拒绝，不安排重启。
-  const mismatch = runHelper(current, ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place"], {
+  const mismatch = runHelper(current, ["resume", "--window", CONTROLLER_WINDOW_ID, "--in-place"], {
     input: intent,
     env: { ...inPane, CLAUDE_CODE_SESSION_ID: "0f0f0f0f-1111-4222-8333-555555555555" },
   });
@@ -3254,14 +3386,14 @@ test("resume --in-place from inside the window's own pane checks the session, sc
   equal(mismatch.json.reason, "self-mismatch");
   equal(typeof mismatch.json.hint, "string");
   equal(
-    runHelper(current, ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place"], {
+    runHelper(current, ["resume", "--window", CONTROLLER_WINDOW_ID, "--in-place"], {
       input: intent,
       env: inPane,
     }).json.reason,
     "self-mismatch",
   );
   resetLog(current);
-  const scheduled = runHelper(current, ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place"], {
+  const scheduled = runHelper(current, ["resume", "--window", CONTROLLER_WINDOW_ID, "--in-place"], {
     input: intent,
     env: { ...inPane, CLAUDE_CODE_SESSION_ID: SESSION_ID },
   });
@@ -3269,13 +3401,13 @@ test("resume --in-place from inside the window's own pane checks the session, sc
   deepEqual(scheduled.json, {
     ok: true,
     command: "resume",
-    windowId: PRODUCT_WINDOW_ID,
+    windowId: CONTROLLER_WINDOW_ID,
     resumed: true,
     inPlace: true,
     self: true,
     scheduled: true,
     restartAfterSeconds: 2,
-    writeDeny: expectedClaudeCodeWriteDenyReport("product"),
+    writeDeny: expectedClaudeCodeWriteDenyReport("controller"),
   });
   // 返回时只读过 pane 清单：没有截屏，也没有同步 respawn 自己。
   deepEqual(
@@ -3285,14 +3417,7 @@ test("resume --in-place from inside the window's own pane checks the session, sc
   // 脱离的子进程隔两秒执行同一条 respawn-pane；重启后的会话以固定 prompt 开头，它在 --resume <id> 之后、
   // 变长的 --allowedTools 之前。
   const respawn = await waitForTmuxCall(current, "respawn-pane", 10_000);
-  deepEqual(respawn.slice(0, 6), [
-    "respawn-pane",
-    "-k",
-    "-t",
-    "%9",
-    "-c",
-    path.join(current.parent, "ProductA"),
-  ]);
+  deepEqual(respawn.slice(0, 6), ["respawn-pane", "-k", "-t", "%9", "-c", current.root]);
   const command = respawn.at(-1) ?? "";
   const words = shellWords(command);
   const resumeAt = words.indexOf("--resume");
@@ -3302,7 +3427,7 @@ test("resume --in-place from inside the window's own pane checks the session, sc
     SELF_RESTART_PROMPT,
     "--allowedTools",
   ]);
-  assertSessionPermissionRules(current, command);
+  assertSessionPermissionRules(current, command, "controller");
   deepEqual(sessionValueFlags(command), RESUME_SESSION_VALUES);
   // 被拒绝的两次在它之前运行：若它们也安排了重启，此刻已经出现在日志里。
   await new Promise((resolve) => setTimeout(resolve, 500));
@@ -3314,7 +3439,7 @@ test("resume --in-place from inside the window's own pane checks the session, sc
   // 中文工作区：重启后的首条 prompt 是中文的那一句，同一个位置（L38）。
   setPresentationLanguage(current.root, "zh-Hans");
   resetLog(current);
-  const chinese = runHelper(current, ["resume", "--window", PRODUCT_WINDOW_ID, "--in-place"], {
+  const chinese = runHelper(current, ["resume", "--window", CONTROLLER_WINDOW_ID, "--in-place"], {
     input: intent,
     env: { ...inPane, CLAUDE_CODE_SESSION_ID: SESSION_ID },
   });

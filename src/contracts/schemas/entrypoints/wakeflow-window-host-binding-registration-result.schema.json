@@ -671,6 +671,7 @@
         "checkout-branch-exists",
         "session-switched",
         "cleared-holding-work",
+        "stale-holding-work",
         "dialog",
         "menu",
         "input-not-empty"

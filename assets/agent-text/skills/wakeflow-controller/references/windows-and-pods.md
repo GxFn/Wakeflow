@@ -61,8 +61,10 @@ Other actions on the same tool:
   anything. It goes through in four cases: the claim is orphaned (its Demand
   is no longer active, or the window was bound again since - also on a live
   window; `wakeflow_status` names `work-claim-recovery` for that window); the
-  window is observed gone; the holding session ended other than by a `/clear`;
-  or the claim is older than two hours and the window is not observed alive.
+  window is observed gone; the holding session ended other than by a `/clear`,
+  where a session end closes the window (tmux; under desktop sessions and
+  Codex a session end alone never counts); or the claim is older than two
+  hours and the window is not observed alive.
   Anything else is refused `claim-active`, its `details` saying what was
   seen. A live claim is protecting someone's work: a window that still runs
   keeps it until that work ends or the window does. The liveness you pass has
@@ -87,7 +89,9 @@ brought back when something has to reach it - a delivery, a callback - when
 the user asks, or when it is your own; the user may have closed the others
 on purpose, so leave them and name them in your report. A window that still
 runs on an older plugin is different: restart it once it is idle, before a
-delivery reaches it.
+delivery reaches it. `wakeflow_prepare_delivery` does not check this: look
+for the target's `windowId` among the stale windows of the status you read
+for that step.
 
 Give inspect a fresh observation of that window as `liveness`; the launch
 step says how to take one for a single window. Without it the judgment rests
@@ -116,7 +120,7 @@ Do the steps as given, one call each, then inspect again:
 | `absent-not-resumable`, `checkout-missing` | gone with nothing to resume, or a pod window whose checkout was removed | `launch-and-bind`; holding work, `release-claim-and-launch`, which prepares the delivery again. `ask-user` when the removed checkout's branch still exists |
 | `cleared` | `/clear` was typed there: the same process runs a session the binding does not name, so no delivery to it can be shown to land | `adopt-session`; holding work, `return-to-session` where the host can go back to the bound conversation, `ask-user` where it cannot |
 | `switched` | another conversation was resumed in that window | `ask-user` |
-| `stale` | it started under an older plugin | `restart-in-place` once idle, `wait-for-turn` while it works or holds work, `launch-and-bind` when it never held a conversation; nothing where the host restarts a session on its next message |
+| `stale` | it started under an older plugin | `restart-in-place` once idle, `return-to-session` when it holds a landed delivery whose result is not in (its outdated server refuses that import, so the continue phrase goes with the restart), `wait-for-turn` while it works, `launch-and-bind` when it never held a conversation (`wait-for-turn` while it holds a claim), `ask-user` for a dialog, menu or typed input. Where the host restarts a session on its next message: nothing unless it holds such a delivery, and then `wait-for-turn` while it works, `ask-user` for a dialog, menu or typed input, otherwise `ask-user` (`stale-holding-work`) |
 | `stalled` | its delivery landed, no result came back, it sits idle and nobody else has prompted it for ten minutes | `continue` |
 | `awaiting-user` | a dialog, a menu, typed input, or the host waiting for the user there | `ask-user` |
 | `nominal` | none of these | `none` |
@@ -141,7 +145,9 @@ with what you own. What their answer leads to:
   again: the route clears.
 - Keep the other conversation: under tmux your own Controller window can
   bind it - the helper's `self` (your own inspect result piped in) prints
-  its observation and `replace` registers it. No other window can bind it,
+  its observation and `replace` registers it; then `mark --window <yours>`,
+  as callbacks into your window are refused until the new binding's marks
+  are written. No other window can bind it,
   and under desktop sessions not even yours: such a window takes no
   deliveries until it is registered again. With their agreement close it;
   it is then judged gone like any closed window - brought back on its bound
@@ -292,7 +298,9 @@ main checkout; every other pod works in a worktree.
    recover before doing anything else.
 
 While a pod is open, its Controller claims its own package from the shared
-board; one Demand per Controller still holds. Between archiving a pod's Demand
+board with that pod's `podId` (a claim without one goes to the primary pod)
+and passes its own `demandId` to status: the primary pod's Demand, listed
+first, is not its to advance. One Demand per Controller still holds. Between archiving a pod's Demand
 and closing the pod, `wakeflow_status` lists the branches its accepted results
 left unmerged (`source: archived`).
 

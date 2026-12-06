@@ -1,4 +1,4 @@
-import { deepEqual, equal, match, ok } from "node:assert/strict";
+import { deepEqual, equal, match, notEqual, ok } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -55,6 +55,7 @@ import {
   renderPromptPermitIdLine,
 } from "../../../src/kernel/prompt-digest.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
+import { clearClaudeSessionThroughObserver } from "../../support/claude-hook-observer.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { writeFakeCli } from "../../support/fake-cli.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
@@ -81,6 +82,7 @@ useDisposableDurability();
 const PROGRAM_ID = "program_11111111-1111-4111-8111-111111111111";
 const CONTROLLER_WINDOW_ID = "window_55555555-5555-4555-8555-555555555555";
 const PRODUCT_WINDOW_ID = "window_88888888-8888-4888-8888-888888888888";
+const DESIGN_WINDOW_ID = "window_66666666-6666-4666-8666-666666666666";
 const INTENT_DIGEST = `sha256:${"ab".repeat(32)}`;
 const PROMPT_DIGEST = `sha256:${"cd".repeat(32)}`;
 /** 宿主分配的会话 id（hook 的 session_id）与 `claude --bg` 打印的短 id。 */
@@ -398,9 +400,14 @@ function launch(
   current: Fixture,
   intent: Record<string, unknown>,
   args: readonly string[] = [],
-  options: { readonly env?: Readonly<Record<string, string>>; readonly allowPaths?: boolean } = {},
+  options: {
+    readonly env?: Readonly<Record<string, string>>;
+    readonly allowPaths?: boolean;
+    readonly windowId?: string;
+  } = {},
 ): HelperRun {
-  return runHelper(current, ["launch", "--window", PRODUCT_WINDOW_ID, "--wait", "1", ...args], {
+  const windowId = options.windowId ?? PRODUCT_WINDOW_ID;
+  return runHelper(current, ["launch", "--window", windowId, "--wait", "1", ...args], {
     input: JSON.stringify(intent),
     env: { WAKEFLOW_STUB_HOOKS: current.hooks, ...(options.env ?? {}) },
     ...(options.allowPaths === undefined ? {} : { allowPaths: options.allowPaths }),
@@ -477,6 +484,7 @@ function assertSessionPermissionRules(
     root: current.root,
     ledgerRoot: "Ledger",
     assetPath: current.assetPath,
+    peerSubcommand: "landing",
   });
   deepEqual(words.slice(-expected.length), expected);
   equal(words.filter((word) => word === "--allowedTools").length, 1, words.join(" "));
@@ -503,13 +511,14 @@ test("desktop asset is a fixed 0600 file whose command and permission rule agree
     ),
     "the helper reads locators from the kernel's locator directory",
   );
-  // 助手永不 claude rm（L17 E6），并把 --session-id 与 --worktree 列为意图里禁止的旗标（E6、E7）。
+  // 助手永不 claude rm（L17 E6）；意图里只收渲染器给出的四个旗标，--session-id 与 --worktree 不在其中（E6、E7；
+  // 1.4.11 起是允许表，取代禁用表，V7 L14 F1）。
   equal(CLAUDE_CODE_DESKTOP_ASSET_CONTENT.includes('"rm"'), false);
   ok(
-    /const FORBIDDEN_ARGUMENTS = Object\.freeze\(\[\s*"--session-id",\s*"--worktree",/u.test(
+    /const DESKTOP_LAUNCH_FLAGS = Object\.freeze\(\[\s*"--permission-mode",\s*"--effort",\s*"--model",\s*"--add-dir",\s*\]\);/u.test(
       CLAUDE_CODE_DESKTOP_ASSET_CONTENT,
     ),
-    "the helper refuses intents that carry --session-id or --worktree",
+    "the helper admits only the renderer's flags, so --session-id and --worktree are refused",
   );
   equal(CLAUDE_CODE_DESKTOP_ASSET_COMMAND, `node ${CLAUDE_CODE_DESKTOP_ASSET_REF}`);
   equal(
@@ -1073,8 +1082,18 @@ test("launch refuses malformed or forbidden intents before touching any host com
   const badTitle = launchIntent("Product A", "../ProductA");
   (badTitle.execution as { desktop: Record<string, unknown> }).desktop.title = 7;
   equal(refusal(badTitle).json.field, "desktop.title");
-  // 自检：意图参数里再出现一次启动提示，prompt 就不再是唯一的首个位置参数。
-  const doubled = withArguments([startupPrompt(PRODUCT_WINDOW_ID, "product", "Product A")]);
+  // 位置参数不进意图（1.4.11）：多出的一个启动提示在参数检查里就被拒绝，报出它的位置。
+  const positional = withArguments([startupPrompt(PRODUCT_WINDOW_ID, "product", "Product A")]);
+  const positionalRun = refusal(positional);
+  equal(positionalRun.json.reason, "intent-invalid");
+  equal(positionalRun.json.field, "arguments");
+  equal(typeof positionalRun.json.index, "number");
+  // 自检：启动提示作为某个旗标的取值再出现一次，prompt 就不再是唯一的首个位置参数。
+  const doubled = launchIntent("Product A", "../ProductA");
+  (doubled.execution as { arguments: string[] }).arguments.push(
+    "--model",
+    startupPrompt(PRODUCT_WINDOW_ID, "product", "Product A"),
+  );
   equal(refusal(doubled).json.reason, "prompt-position");
   // 没有 stdin、没有 --window、未知参数。
   const empty = runHelper(current, ["launch", "--window", PRODUCT_WINDOW_ID]);
@@ -1092,6 +1111,116 @@ test("launch refuses malformed or forbidden intents before touching any host com
   equal(unknownArgument.json.reason, "argument-unknown");
   const badWait = runHelper(current, ["launch", "--window", PRODUCT_WINDOW_ID, "--wait", "601"]);
   equal(badWait.json.reason, "wait-invalid");
+});
+
+test("launch admits only a configured window with its configured role and only the renderer's flags, and a session known to belong to a non-Controller window - bound or cleared from one - runs only landing（1.4.11，V7 L14 F1；B7a S1 S5）", async (t) => {
+  const current = await fixture(t);
+  const UNCONFIGURED_WINDOW_ID = "window_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const product = (extra: readonly string[] = []): Record<string, unknown> =>
+    launchIntent("Product A", "../ProductA", extra);
+  // 意图自带的参数有六个（三对）：多出的从下标 6 开始。
+  for (const [extra, detail] of [
+    [["--allowedTools", "Bash(ls)"], { field: "arguments", index: 6, argument: "--allowedTools" }],
+    [["--effort", "low"], { field: "arguments", index: 6, argument: "--effort" }],
+    [["stray positional"], { field: "arguments", index: 6 }],
+    [["--model"], { field: "arguments", index: 7 }],
+    [["--model", "--bg"], { field: "arguments", index: 7 }],
+  ] as const) {
+    resetLog(current);
+    const run = launch(current, product(extra));
+    equal(run.status, 1, JSON.stringify(run.json));
+    deepEqual(run.json, { ok: false, command: "launch", reason: "intent-invalid", ...detail });
+    deepEqual(callLog(current), [], "a refused intent never reaches ps or claude");
+  }
+  resetLog(current);
+  const unconfigured = launch(current, product(), [], { windowId: UNCONFIGURED_WINDOW_ID });
+  equal(unconfigured.json.reason, "window-not-configured");
+  equal(typeof unconfigured.json.hint, "string");
+  const wrongRole = launch(current, product(), [], { windowId: CONTROLLER_WINDOW_ID });
+  deepEqual(wrongRole.json, {
+    ok: false,
+    command: "launch",
+    reason: "intent-invalid",
+    field: "role",
+  });
+  deepEqual(callLog(current), [], "an unconfigured window or a wrong role never reaches the host");
+
+  // 已知属于产品窗口的会话只能等落地记录（B7a 评审 S1、S5）：开、改标识、催、记信任、只读的子命令一律拒绝，
+  // 不碰宿主。
+  const PEER_SUBCOMMAND = "landing";
+  writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
+  const onlyLanding = (sessionId: string, label: string): void => {
+    resetLog(current);
+    for (const args of [
+      ["launch", "--window", PRODUCT_WINDOW_ID],
+      ["rebind", "--window", PRODUCT_WINDOW_ID],
+      ["nudge", "--window", PRODUCT_WINDOW_ID],
+      ["trust", "--window", PRODUCT_WINDOW_ID],
+      ["sessions"],
+    ]) {
+      const refused = runHelper(current, args, {
+        input: JSON.stringify(product()),
+        env: { CLAUDE_CODE_SESSION_ID: sessionId },
+      });
+      equal(refused.status, 1, `${label}: ${args.join(" ")}`);
+      equal(refused.json.reason, "caller-not-controller", `${label}: ${args.join(" ")}`);
+      ok(String(refused.json.hint).includes(`\`${PEER_SUBCOMMAND}\``), label);
+    }
+    deepEqual(callLog(current), [], `${label}: a refused caller never reaches the host`);
+    // 等落地记录的子命令仍对它开着。
+    const landing = runHelper(
+      current,
+      [PEER_SUBCOMMAND, "--window", CONTROLLER_WINDOW_ID, "--wait-landing", "0"],
+      { env: { CLAUDE_CODE_SESSION_ID: sessionId } },
+    );
+    notEqual(landing.json.reason, "caller-not-controller", label);
+  };
+  onlyLanding(SESSION_ID, "bound product window");
+  // 不绑定也不接着谁的会话照旧（Controller 刚开始、还没登记自己）。
+  const unbound = runHelper(current, ["sessions"], {
+    env: { CLAUDE_CODE_SESSION_ID: "0f0f0f0f-1111-4222-8333-777777777777" },
+  });
+  notEqual(unbound.json.reason, "caller-not-controller");
+  // Controller 自己的会话照旧开窗口。
+  writeBinding(current, CONTROLLER_WINDOW_ID, CONTROLLER_SESSION_ID);
+  const opened = launch(current, product(), [], {
+    env: { CLAUDE_CODE_SESSION_ID: CONTROLLER_SESSION_ID },
+  });
+  equal(opened.status, 0, JSON.stringify(opened.json));
+  // 产品窗口里 /clear：清空之后接着它的会话仍只能等落地记录（记录经真实的观察器写下，RC-26）。
+  const productSuccessor = "0f0f0f0f-1111-4222-8333-888888888888";
+  await clearClaudeSessionThroughObserver({
+    cwd: current.root,
+    sessionId: SESSION_ID,
+    successorId: productSuccessor,
+    hostProcessId: 5101,
+    hour: "09",
+  });
+  onlyLanding(productSuccessor, "cleared product window");
+  // Controller 清空之后接着它的会话照旧管窗口。
+  const controllerSuccessor = "0f0f0f0f-1111-4222-8333-999999999999";
+  await clearClaudeSessionThroughObserver({
+    cwd: current.root,
+    sessionId: CONTROLLER_SESSION_ID,
+    successorId: controllerSuccessor,
+    hostProcessId: 5102,
+    hour: "10",
+  });
+  const cleared = runHelper(current, ["sessions"], {
+    env: { CLAUDE_CODE_SESSION_ID: controllerSuccessor },
+  });
+  notEqual(cleared.json.reason, "caller-not-controller", JSON.stringify(cleared.json));
+  // 产品窗口再清空一次：沿清空链走回绑定的会话，第二个接班的会话仍只能等落地记录（B7a 第二轮评审 N-c）。
+  const productSecondSuccessor = "0f0f0f0f-1111-4222-8333-aaaaaaaaaaaa";
+  await clearClaudeSessionThroughObserver({
+    cwd: current.root,
+    sessionId: productSuccessor,
+    successorId: productSecondSuccessor,
+    hostProcessId: 5101,
+    hour: "11",
+    startedByClear: true,
+  });
+  onlyLanding(productSecondSuccessor, "product window cleared twice");
 });
 
 test("launch refuses while the window's desktop session is still listed, unless forced（locator-live）", async (t) => {
@@ -1217,7 +1346,7 @@ test("a surface window's trust root is the workspace repository: not-trusted nam
   const environment = { WAKEFLOW_REAL_GIT: gitPath, ...isolation };
 
   marker(current, "bg-not-trusted");
-  const untrusted = launch(current, intent, [], { env: environment });
+  const untrusted = launch(current, intent, [], { env: environment, windowId: DESIGN_WINDOW_ID });
   equal(untrusted.json.reason, "not-trusted");
   equal(untrusted.json.cwd, "Design");
   equal(untrusted.json.trustRoot, ".");
@@ -1225,7 +1354,7 @@ test("a surface window's trust root is the workspace repository: not-trusted nam
 
   const opened = runHelper(
     current,
-    ["trust", "--window", PRODUCT_WINDOW_ID, "--settle", "0", "--user-agreed"],
+    ["trust", "--window", DESIGN_WINDOW_ID, "--settle", "0", "--user-agreed"],
     { input: JSON.stringify(intent), env: environment },
   );
   equal(opened.status, 0, JSON.stringify(opened.json));

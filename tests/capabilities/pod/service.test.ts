@@ -914,6 +914,21 @@ test("跨宿主关闭：Claude 登记的 Controller 绑定阻塞 Codex 的 close
   // （此前 Codex 看不到它，pod 会被删出配置，留下无工具可退的孤儿绑定）。
   if (productRegistered.binding === null) throw new Error("Expected binding.");
   await decommission(fx, product.windowId, productRegistered.binding);
+  // 窗口已退役而检出还在盘上：recover 留着它的回执（关闭完成只凭回执知道检出还在），关闭照旧挡在
+  // worktree-present 上，不会带着检出被移除（1.4.11，V1 L11 D1）。
+  const kept = await pod(fx, { mode: "recover", podId });
+  if (kept.kind !== "WakeflowPodMutation") throw new Error("Expected mutation.");
+  equal(kept.disposition, "healthy");
+  equal(kept.retiredReceipts, 0);
+  const blockedByCheckout = await pod(fx, {
+    mode: "preview",
+    intent: { kind: "close", podId, branches: [] },
+  });
+  if (blockedByCheckout.kind !== "WakeflowPodPreview") throw new Error("Expected preview.");
+  deepEqual(blockedByCheckout.blockers, [
+    `window-bound:${controller.windowId}`,
+    `worktree-present:${repositoryId}`,
+  ]);
   git(fx.product, "worktree", "remove", "--force", checkout);
   const blockedByClaude = await pod(fx, {
     mode: "preview",

@@ -507,7 +507,8 @@ test("F-L1-9：权限显式——只预放行自己的工具与助手，信任�
       "Permissions are explicit: Wakeflow pre-approves only its own tools, per role, and its helper",
       "never a shell-wide rule or a parent-directory grant",
       "Do not launch into a root that `legacyResidue` lists with `broad-permission` or `additional-directories` until the user has deleted those entries or chosen to keep them",
-      "The window starts with `--allowedTools` for its role's Wakeflow tools and the helper",
+      // 预先批准的助手按角色收窄（V7 L14 F1；B7a 评审 M2）。
+      "The window starts with `--allowedTools` for its role's Wakeflow tools and its part of the helper (all of it for the Controller, only the callback subcommand - `deliver` under tmux, `landing` under desktop sessions - for a Test or product window, none for Design)",
       "a product repository's `.claude/settings.json` is never written",
       "so a trust dialog for a Wakeflow-written root lists only those rules",
       "so the user deletes or confirms them before you launch, never you",
@@ -1120,7 +1121,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "On this transport a session's process may keep the old server for hours, so do not wait for it to change",
       "When it still shows the runtime artifact outdated, ask the user, in one sentence, to archive this Controller session, restore it and then send it a message: that message restarts its process on the current artifact",
       "`wakeflow_verify` reports them as `windows-refresh-pending:<n>` on a passing gate",
-      "Restart none of them and send none a message to clear the state",
+      "You restart none of them and send none a message to clear the state",
       "A `reconfigure` can switch the transport when no Demand is active and no worktree pod is open",
       // 1.4.10 批 4、5：桌面会话的标识由 inspect 给出（`locator.sessionId`），不再按标题去清单里找。
       "the same `local_` id that window's inspect returns as `locator.sessionId`",

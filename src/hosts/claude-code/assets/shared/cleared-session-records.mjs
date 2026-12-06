@@ -5,7 +5,7 @@
 
 import path from "node:path";
 import { clearedSessionSuccessor, isClearedSessionFact } from "./cleared-session.mjs";
-import { refuse } from "./failure.mjs";
+import { HelperFailure, refuse } from "./failure.mjs";
 import { hookNames, readHookRecord } from "./hook-records.mjs";
 import {
   BINDINGS,
@@ -27,17 +27,22 @@ const HOOK_EVENT_NAMES = Object.freeze([
 ]);
 const CLEARED_QUERY_MAXIMUM = 16384;
 
-/** 绑定目录里每个窗口绑着的会话 id。 */
-function boundSessionIds() {
+/** 绑定目录里每个绑定的窗口与它绑着的会话 id。 */
+function boundWindowSessions() {
   const directory = path.join(ROOT, ...BINDINGS.split("/"));
-  /** @type {Set<string>} */
-  const sessionIds = new Set();
+  /** @type {{ windowId: unknown, sessionId: string }[]} */
+  const bound = [];
   for (const name of listJsonNames(directory)) {
     const binding = readBoundedJson(path.join(directory, name), MAX_RECORD_BYTES);
     const value = binding?.handle?.kind === HANDLE_KIND ? binding.handle.value : null;
-    if (typeof value === "string") sessionIds.add(value);
+    if (typeof value === "string") bound.push({ windowId: binding?.windowId, sessionId: value });
   }
-  return sessionIds;
+  return bound;
+}
+
+/** 绑定目录里每个窗口绑着的会话 id。 */
+function boundSessionIds() {
+  return new Set(boundWindowSessions().map((entry) => entry.sessionId));
 }
 
 /**
@@ -95,4 +100,61 @@ export function sessionStartFacts() {
  */
 export function clearedSuccessorOf(sessionId) {
   return clearedSessionSuccessor(recordsSinceLatestEnd(sessionId), sessionId, boundSessionIds());
+}
+
+/**
+ * 调用者已知属于一个不是 Controller 的窗口时，只放行那种传输发回调的子命令（tmux 的 `deliver`、桌面的
+ * `landing`），别的一律拒绝 `caller-not-controller`（1.4.11，V7 L14 F1；B7a 评审 S1、S5）。已知是指：
+ * `CLAUDE_CODE_SESSION_ID` 是这样一个窗口绑着的会话，或是那个会话清空之后接着它的会话（与 `rebind` 认接续是同一条
+ * 清空链）。其余照旧放行：Controller 绑着的会话与它清空之后的接续、什么都没绑也不接着谁的会话（引导会话）、没有这个
+ * 变量。这一层挡的是一个窗口自己的会话误做、或照着注入的文字做 Controller 的事；它不是对一个自己设这个变量的进程的
+ * 边界，那一层是宿主的许可规则。会话内 `/resume` 换进来的会话认不出（还没有宿主事实，open-items F12）。
+ * @param {HelperConfig} config
+ * @param {string} command
+ * @param {string} peerSubcommand
+ */
+export function assertCallerMayRun(config, command, peerSubcommand) {
+  if (command === peerSubcommand) return;
+  const caller = process.env.CLAUDE_CODE_SESSION_ID;
+  if (typeof caller !== "string" || caller.length === 0) return;
+  /** @param {unknown} windowId */
+  const nonController = (windowId) => {
+    const role = config.topology.windows.find((entry) => entry.windowId === windowId)?.role;
+    return role !== undefined && role !== "controller";
+  };
+  const bound = boundWindowSessions();
+  const own = bound.find((entry) => entry.sessionId === caller);
+  if (own !== undefined) {
+    if (nonController(own.windowId)) refuseCaller(command, peerSubcommand);
+    return;
+  }
+  for (const entry of bound) {
+    if (nonController(entry.windowId) && clearedSuccessorOrNull(entry.sessionId) === caller) {
+      refuseCaller(command, peerSubcommand);
+    }
+  }
+}
+
+/**
+ * @param {string} command
+ * @param {string} peerSubcommand
+ * @returns {never}
+ */
+function refuseCaller(command, peerSubcommand) {
+  return refuse("caller-not-controller", {
+    hint: `this session belongs to a window other than the Controller, so it runs only \`${peerSubcommand}\` here; \`${command}\` is the Controller's - report what you needed instead`,
+  });
+}
+
+/**
+ * 清空链上接着会话 sessionId 的会话 id；没有、或记录读不全时为 null（守卫只挡认得出的）。
+ * @param {string} sessionId
+ */
+function clearedSuccessorOrNull(sessionId) {
+  try {
+    return clearedSuccessorOf(sessionId)?.sessionId ?? null;
+  } catch (error) {
+    if (error instanceof HelperFailure) return null;
+    throw error;
+  }
 }

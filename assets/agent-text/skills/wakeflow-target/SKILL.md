@@ -49,6 +49,10 @@ report, return the callback. You own no other step and no Controller authority.
 - A refusal whose `reason` is `tool-not-for-role` means that tool belongs to
   another role's window. Do not retry it by any route - not from another
   directory, not through a sub-agent; say in your report what you needed it for.
+- A refusal whose `reason` is `runtime-artifact-outdated` means this window's
+  Wakeflow server predates the installed plugin. Report it in one sentence and
+  end your turn without retrying: the window has to restart on the current
+  plugin first, and your work stays where it is until you are told to go on.
 - A tool answer whose `code` is `unexpected` or `io-failure` is a failure, not
   a refusal you can fix: retry at most once, never edit around it, then put the
   tool name, `code`/`reason`, `details.incidentId` (its record is under
@@ -127,7 +131,8 @@ report, return the callback. You own no other step and no Controller authority.
    digest, looks up each commit you reported in your repository (`commit-unknown` names one it does not hold),
    scans the report for credentials (paths, addresses and identifiers are not findings), appends the result, records those commits as evidence, and
    releases your work claim. A refusal means the report is not yet importable -
-   fix what it named and import again; it is not a reason to stop working.
+   fix what it named and import again; it is not a reason to stop working
+   (except `runtime-artifact-outdated`, above: that one ends your turn).
    `anchor-result-missing:<anchorId>` or `anchor-result-unknown:<anchorId>`
    means `anchorResults` does not match the package's anchors one for one. A
    refusal naming `target-phase:delivery-prepared` means the Controller has not

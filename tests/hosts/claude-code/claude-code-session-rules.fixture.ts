@@ -25,17 +25,32 @@ export function expectedClaudeCodeWriteDenyRules(
   ];
 }
 
+/**
+ * 预先批准的助手子命令按角色收窄（1.4.11，V7 L14 F1）：Controller 整个助手，Design 不批准，产品与测试窗口只批准
+ * 发回调的那一个子命令（tmux 助手的 `deliver`，桌面助手的 `landing`）。
+ */
+function expectedHelperRules(
+  role: WakeflowWindowRole,
+  assetPath: string,
+  peerSubcommand: "deliver" | "landing",
+): readonly string[] {
+  if (role === "controller") return [`Bash(node ${assetPath} *)`];
+  if (role === "design") return [];
+  return [`Bash(node ${assetPath} ${peerSubcommand} *)`];
+}
+
 /** 启动命令末尾的规则参数：恰好一次 --allowedTools，非 Controller 角色再加恰好一次 --disallowedTools。 */
 export function expectedClaudeCodeRuleArguments(input: {
   readonly role: WakeflowWindowRole;
   readonly root: string;
   readonly ledgerRoot: string;
   readonly assetPath: string;
+  readonly peerSubcommand: "deliver" | "landing";
 }): readonly string[] {
   return [
     "--allowedTools",
     ...claudeCodeMcpPermissionRulesFor(input.role),
-    `Bash(node ${input.assetPath} *)`,
+    ...expectedHelperRules(input.role, input.assetPath, input.peerSubcommand),
     ...(input.role === "controller"
       ? []
       : ["--disallowedTools", ...expectedClaudeCodeWriteDenyRules(input.root, input.ledgerRoot)]),

@@ -167,17 +167,30 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
       ["switched", "ask-user", "session-switched"],
       ["switched", "ask-user", "session-switched"],
     ],
+    // 认领没有已落地的投递（这里没有投递事实）：手里的认领不是窗口在做的活，与没有认领一样（1.4.11）。
     [
       "7 stale, restarted by the helper",
       { stale: true },
       ["stale", "restart-in-place", null],
-      ["stale", "wait-for-turn", null],
+      ["stale", "restart-in-place", null],
     ],
     [
       "7 stale, the host restarts on the next message",
       { stale: true, transport: DESKTOP_JUDGMENT_TRANSPORT },
       ["stale", "none", null],
       ["stale", "none", null],
+    ],
+    [
+      "7 stale, holding delivered work, restarted by the helper",
+      { stale: true, delivery: STALLED_DELIVERY },
+      ["stale", "restart-in-place", null],
+      ["stale", "return-to-session", null],
+    ],
+    [
+      "7 stale, holding delivered work, the host restarts on the next message",
+      { stale: true, delivery: STALLED_DELIVERY, transport: DESKTOP_JUDGMENT_TRANSPORT },
+      ["stale", "none", null],
+      ["stale", "ask-user", "stale-holding-work"],
     ],
     [
       "9 dialog on screen",
@@ -228,6 +241,85 @@ test("第 7 行的动作：从未对话过的重开；先确认空闲——在�
     null,
   ]);
   deepEqual(verdict({ stale: true, transport: CODEX_JUDGMENT_TRANSPORT }), ["stale", "none", null]);
+});
+
+test("版本旧了又持有在做的活（1.4.11，V2 L02 D1）：只在忙时等这一轮；屏幕等着使用者就请使用者；空闲时原地重启带一句继续的话（桌面请使用者归档再恢复）；投递没落地或结果已导入时与没有认领一样", () => {
+  const holding = { stale: true, claimHeld: true, delivery: STALLED_DELIVERY } as const;
+  // 插件原地更新之后窗口自己的服务拒绝导入，它停在空闲的输入框上：此前每次唤醒都是 wait-for-turn，永远不变。
+  deepEqual(verdict({ ...holding, presence: present("idle") }), [
+    "stale",
+    "return-to-session",
+    null,
+  ]);
+  deepEqual(verdict({ ...holding, presence: present("working") }), [
+    "stale",
+    "wait-for-turn",
+    null,
+  ]);
+  for (const screen of ["dialog", "menu", "input-not-empty"] as const) {
+    deepEqual(verdict({ ...holding, presence: present(screen) }), ["stale", "ask-user", screen]);
+  }
+  deepEqual(verdict({ ...holding, hostAwaitingUser: true }), ["stale", "ask-user", "dialog"]);
+  // 落地之后还静得不够久也一样：等它不会改变什么（拒绝的导入之后它不会自己再动）。
+  deepEqual(
+    verdict({
+      ...holding,
+      presence: present("idle"),
+      delivery: { ...STALLED_DELIVERY, quietMilliseconds: 0 },
+    }),
+    ["stale", "return-to-session", null],
+  );
+  // 投递还没落地、或结果已经导入：认领不是窗口在做的活，原地重启不带那一句。
+  for (const delivery of [
+    { ...STALLED_DELIVERY, landing: null },
+    { ...STALLED_DELIVERY, resultImported: true },
+    null,
+  ]) {
+    deepEqual(verdict({ ...holding, delivery, presence: present("idle") }), [
+      "stale",
+      "restart-in-place",
+      null,
+    ]);
+  }
+  // 从未对话过而持有认领：投递还没落地，重开会被 replace 以 claim-held 拒绝，等它。
+  deepEqual(verdict({ ...holding, conversed: false, delivery: null }), [
+    "stale",
+    "wait-for-turn",
+    null,
+  ]);
+  // 桌面：旧进程可能还活着好几个小时，请使用者；在忙时等，屏幕等着使用者照它说。
+  const desktop = { ...holding, transport: DESKTOP_JUDGMENT_TRANSPORT } as const;
+  const row = (screen: "idle" | "working") =>
+    ({ kind: "present", sessionId: null, screen }) as const;
+  deepEqual(verdict({ ...desktop, presence: row("idle") }), [
+    "stale",
+    "ask-user",
+    "stale-holding-work",
+  ]);
+  deepEqual(verdict({ ...desktop, presence: row("working") }), ["stale", "wait-for-turn", null]);
+  deepEqual(verdict({ ...desktop, hostAwaitingUser: true }), ["stale", "ask-user", "dialog"]);
+  deepEqual(verdict({ ...desktop, delivery: { ...STALLED_DELIVERY, landing: null } }), [
+    "stale",
+    "none",
+    null,
+  ]);
+  // Codex 的会话从不判为旧（staleness unverified）；即使判了，那里也没有这一步。
+  deepEqual(verdict({ ...holding, transport: CODEX_JUDGMENT_TRANSPORT }), [
+    "stale",
+    "ask-user",
+    "stale-holding-work",
+  ]);
+});
+
+test("从未对话过、版本旧了的窗口在场且屏幕上有字或对话框：不关掉重开，请使用者（L03 G3）；在忙时等这一轮", () => {
+  const never = { stale: true, conversed: false } as const;
+  for (const screen of ["dialog", "menu", "input-not-empty"] as const) {
+    deepEqual(verdict({ ...never, presence: present(screen) }), ["stale", "ask-user", screen]);
+  }
+  deepEqual(verdict({ ...never, hostAwaitingUser: true }), ["stale", "ask-user", "dialog"]);
+  deepEqual(verdict({ ...never, presence: present("working") }), ["stale", "wait-for-turn", null]);
+  deepEqual(verdict({ ...never, presence: present("idle") }), ["stale", "launch-and-bind", null]);
+  deepEqual(verdict(never), ["stale", "launch-and-bind", null]);
 });
 
 test("第 8 行的每个条件都要成立：结果已导入、落地之后有外来提示、还没静够、不是绑定的会话、屏幕不空闲都不让它继续", () => {

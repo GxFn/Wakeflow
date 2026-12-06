@@ -126,12 +126,14 @@ export interface NextActionInput {
   }>[];
   /**
    * 会话在原地被清空（`/clear`）、能凭助手的观察重新接上的绑定窗口（open-items Y22），按拓扑顺序；`claimHeld` 是
-   * 窗口此刻持有工作认领（`replace` 会以 `claim-held` 拒绝，路线因此不带工具）。service 已把它们从
-   * `staleWindows` 里去掉。
+   * 窗口此刻持有工作认领（`replace` 会以 `claim-held` 拒绝，路线因此不带工具）；`askUser` 是窗口判断请使用者
+   * （持有工作而这种传输回不到原来的对话，桌面），路线因此归使用者（1.4.11）。service 已把它们从 `staleWindows`
+   * 里去掉。
    */
   readonly clearedWindows?: readonly Readonly<{
     readonly windowId: string;
     readonly claimHeld: boolean;
+    readonly askUser?: boolean;
   }>[];
   /**
    * 开着的 worktree pod 里检出被删掉的产品窗口（open-items Y26；窗口判断第 4 行，只在助手开窗口的传输上）：各出
@@ -266,14 +268,25 @@ function checkoutWindowActions(windowIds: readonly string[]): readonly NextActio
   return [...windowIds].sort().map((windowId) => tableAction(WINDOW_LAUNCH, windowId));
 }
 
-/** 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22）。 */
+/**
+ * 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22），判断请使用者的归使用者
+ * （桌面上持有工作的那种，1.4.11）。
+ */
 function clearedWindowActions(
   clearedWindows: NonNullable<NextActionInput["clearedWindows"]>,
 ): readonly NextAction[] {
   return [...clearedWindows]
     .sort((left, right) => left.windowId.localeCompare(right.windowId))
     .map((window) =>
-      tableAction(WINDOW_SESSION_CLEARED, window.windowId, window.claimHeld ? { tool: null } : {}),
+      tableAction(
+        WINDOW_SESSION_CLEARED,
+        window.windowId,
+        window.askUser === true
+          ? { owner: "user", tool: null }
+          : window.claimHeld
+            ? { tool: null }
+            : {},
+      ),
     );
 }
 

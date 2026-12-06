@@ -521,10 +521,13 @@ test("角色工具归属表与技能正文点名的工具逐一相同，且每�
 // 渲染实测 2,215 词；按 2026-11-18 的裁决以一个写明的步长放宽，不为凑数删掉指路的话（清单 8.3 第十一件）。
 // 1.4.10 批 5：15 KiB → 15.5 KiB。技能正文多了两句——等投递时给自己设一次性的唤醒、窗口出了状况就带观察去 inspect
 // 并照返回的步骤做——Claude Code 渲染实测 15,472 字节；按 2026-11-18 的裁决以一个写明的步长放宽。
+// 1.4.11 批 B7a（评审 N7）：2,300 → 2,350 词。故障规则多了一句——verify 的 local-layout 门点名对账步骤时去对账，不停在
+// 故障上（分离仓库留下的登记文件让每次读登记都失败，出路只在这里）——Claude Code 渲染实测 2,312 词；按 2026-11-18 的
+// 裁决以一个写明的步长放宽。
 const MAXIMUM_RENDERED_CONTROLLER_SKILL_BYTES = 15 * 1024 + 512;
-const MAXIMUM_RENDERED_CONTROLLER_SKILL_WORDS = 2_300;
+const MAXIMUM_RENDERED_CONTROLLER_SKILL_WORDS = 2_350;
 
-test("渲染后的 Controller SKILL.md 每宿主不超过 2,300 词与 15.5 KiB，且不剩占位符（I4：渲染预算）", () => {
+test("渲染后的 Controller SKILL.md 每宿主不超过 2,350 词与 15.5 KiB，且不剩占位符（I4：渲染预算）", () => {
   const source = SOURCES.find((entry) => entry.path === "skills/wakeflow-controller/SKILL.md");
   ok(source !== undefined, "Controller SKILL.md source missing");
   for (const [host, rendered] of [

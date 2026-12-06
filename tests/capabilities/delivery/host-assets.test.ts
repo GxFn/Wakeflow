@@ -1,4 +1,4 @@
-import { deepEqual, equal, rejects } from "node:assert/strict";
+import { deepEqual, equal, notEqual, rejects } from "node:assert/strict";
 import {
   chmodSync,
   existsSync,
@@ -20,7 +20,7 @@ import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js"
 import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import type { PortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
-import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { computeDeliveryPromptDigest } from "../../../src/governance/delivery/delivery-envelope.js";
 import {
   CLAUDE_CODE_DESKTOP_ASSET_CONTENT,
@@ -403,6 +403,134 @@ test("Claude 宿主：助手资产漂移后，新 prepare、同键重放、rearm
     equal(replayedRearm.status, "idempotent");
     equal(replayedRearm.rearm.generation, 2);
     equal(replayedRearm.permit.fence?.claimDigest, fence.claimDigest);
+  } finally {
+    await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
+  }
+});
+
+test("窗口在签发之后被换代（V5 L07 DF1，1.4.11）：prepare 与 rearm 的同键重放都拒绝为 binding-changed，不把旧那一代的许可交给新会话；换一个键重新准备给出指向当前绑定的新信封", async () => {
+  const fixture = await createClaudeDeliveryFixture();
+  try {
+    materializeClaudeAssets(fixture);
+    const options = (at: UtcInstant) => ({
+      durability: DISPOSABLE_WORKSPACE_DURABILITY,
+      clock: () => at,
+    });
+    const rejectBeforeSend = (
+      idempotencyKey: string,
+      deliveryId: string,
+      claimDigest: string,
+      expectedStreamRevision: number,
+    ) =>
+      RECORD_DELIVERY_OUTCOME_TOOL.run(
+        CLAUDE_DELIVERY_HOST,
+        {
+          root: fixture.workspacePath,
+          demandId: fixture.demandId,
+          idempotencyKey,
+          expectedStreamRevision,
+          deliveryId,
+          claimDigest,
+          attempt: { status: "failed-before-send", failure: { code: "pane-dead", summary: null } },
+          readback: { status: "unavailable" },
+          observedAt: OUTCOME_AT,
+        },
+        options(OUTCOME_AT),
+      );
+    const prepared = await prepare(fixture);
+    equal(prepared.status, "committed");
+    const first = await recordRejected(
+      fixture,
+      prepared.delivery.deliveryId,
+      prepared.permit.fence.claimDigest,
+      prepared.event.streamRevision,
+    );
+    const rearmed = await rearm(fixture, prepared.delivery.deliveryId, first.event.streamRevision);
+    equal(rearmed.status, "rearmed");
+    const fence = rearmed.permit.fence;
+    if (fence === null) throw new Error("Expected a target rearm fence.");
+    const second = await rejectBeforeSend(
+      "claude-outcome-2",
+      prepared.delivery.deliveryId,
+      fence.claimDigest,
+      rearmed.event.streamRevision,
+    );
+    equal(existsSync(claimPath(fixture)), false);
+
+    // 窗口没了，按判断重开：新会话的开始记录，再 replace（新的绑定代际）。
+    const inspected = await WINDOW_BINDING_TOOL.run(CLAUDE_DELIVERY_HOST, {
+      root: fixture.workspacePath,
+      operation: "inspect",
+      windowId: fixture.windowId,
+    });
+    if (
+      inspected.kind !== "WakeflowWindowBindingInspection" ||
+      inspected.binding.status !== "registered"
+    ) {
+      throw new Error("Expected a registered binding.");
+    }
+    const intent = compileWakeflowWindowLaunchIntents(
+      parseWakeflowConfig(createMinimalWakeflowConfig()),
+      claudeCodeWorkspaceHostResourceProfile,
+    ).intents.find((entry) => entry.windowId === fixture.windowId);
+    if (intent === undefined) throw new Error("Expected the launch intent.");
+    await writeHostHookObservation(fixture.workspaceRoot, {
+      hostId: "claude-code",
+      event: "session-start",
+      sessionId: LATER_SESSION_ID,
+      cwd: path.resolve(fixture.workspacePath, intent.root.configuredPlacement),
+      recordedAt: REARMED_AT,
+    });
+    const replaced = await WINDOW_BINDING_TOOL.run(
+      CLAUDE_DELIVERY_HOST,
+      {
+        root: fixture.workspacePath,
+        operation: "replace",
+        windowId: fixture.windowId,
+        observation: {
+          handle: { kind: "claude-session", value: LATER_SESSION_ID },
+          launchIntentDigest: intent.intentDigest,
+          observedAt: "2026-08-29T12:07:30.000Z",
+          tmux: { ...CLAUDE_TMUX, windowId: "@6", paneId: "%12" },
+        },
+        expectedBindingId: inspected.binding.bindingId,
+        expectedBindingDigest: inspected.binding.bindingDigest,
+      },
+      { durability: DISPOSABLE_WORKSPACE_DURABILITY, clock: () => REARMED_AT },
+    );
+    if (replaced.kind !== "WakeflowWindowBindingMutation" || replaced.binding === null) {
+      throw new Error("Expected a replaced binding.");
+    }
+
+    // 同键重放：此前交回旧信封、却以新绑定为落点的许可。
+    const bindingChanged = (requestPath: string) => (error: unknown) =>
+      isWakeflowError(error) &&
+      error.code === "precondition-failed" &&
+      error.reason === "binding-changed" &&
+      error.path === requestPath;
+    await rejects(prepare(fixture), bindingChanged("$request.targetTaskId"));
+    await rejects(
+      rearm(fixture, prepared.delivery.deliveryId, first.event.streamRevision),
+      bindingChanged("$request.deliveryId"),
+    );
+    equal(existsSync(claimPath(fixture)), false, "a refused replay must not take a claim");
+
+    const fresh = await PREPARE_DELIVERY_TOOL.run(
+      CLAUDE_DELIVERY_HOST,
+      {
+        root: fixture.workspacePath,
+        demandId: fixture.demandId,
+        idempotencyKey: "claude-prepare-2",
+        expectedStreamRevision: second.event.streamRevision,
+        targetTaskId: fixture.targetTaskId,
+        authored: DELIVERY_AUTHORED,
+        language: "en",
+      },
+      options(REARMED_AT),
+    );
+    equal(fresh.status, "committed");
+    notEqual(fresh.delivery.deliveryId, prepared.delivery.deliveryId);
+    equal(fresh.permit.hostAction.bindingId, replaced.binding.bindingId);
   } finally {
     await cleanupTargetTaskPlanningWorkspaceFixture(fixture);
   }

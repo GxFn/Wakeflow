@@ -4,7 +4,7 @@
   "hostId": "claude-code",
   "pluginName": "wakeflow",
   "packageName": "claude-code-wakeflow",
-  "version": "1.4.11",
+  "version": "1.4.12",
   "releaseEligible": true,
   "generator": "tooling/artifacts/build-plugin-artifacts.ts",
   "sourceEntrypoint": "src/entrypoints/claude-code-wakeflow-mcp.ts",
@@ -235,7 +235,7 @@
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 998,
-      "sha256": "sha256:c39f3f39e22db39e87531a24151f362e45ba3f1f04846956debbd640599c9857",
+      "sha256": "sha256:68b98735f0dd5841886c344c57571cc1134c1cf647b71056f3722b37979c0a4f",
       "mode": "0644",
       "scope": "metadata"
     },
@@ -4092,7 +4092,7 @@
     {
       "path": "mcp/server.mjs",
       "bytes": 1813,
-      "sha256": "sha256:cbb90d7ecd8e2370a184d83e35d7cd8716bd2c74bcc82b56e6b545d9d4ed4d96",
+      "sha256": "sha256:4589ab5d93b949f5fe37f675c63dc0555c49256af1ae83ca3050c3da968a6f0c",
       "mode": "0755",
       "scope": "entrypoint"
     },
@@ -7802,7 +7802,7 @@
     {
       "path": "package.json",
       "bytes": 1332,
-      "sha256": "sha256:66cdc2c3d69d51de0085d68a5afcb84261ba982f4d0129d089591118fd8a8997",
+      "sha256": "sha256:5ad579fd6343f0ce26f283e01de19fb5d13cb3160c2087fd8e1c053986084844",
       "mode": "0644",
       "scope": "metadata"
     },

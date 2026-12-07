@@ -25,3 +25,20 @@
 | [b5-review.md](./b5-review.md) | 1.4.11 B5 - independent review (2026-12-02) | 120 |
 | [b6-review.md](./b6-review.md) | B6 review (uncommitted tree on `dev/1.4.11`, 35 modified + 1 untracked) - independent reviewer | 90 |
 | [real-env-walk-notes.md](./real-env-walk-notes.md) | 1.4.10 real-environment Demand walk (tmux, WakeflowTestWorkspace9) | 137 |
+| [t2-review.md](./t2-review.md) | Independent review of 1.4.11 batch T2, commit c4b226f5 (`wf live mark` / `wf live check`) | 119 |
+| [t2-review-decisions.md](./t2-review-decisions.md) | Batch T2: the maintainer's decisions on the independent review (2026-12-05) | 81 |
+| [t2-live-rows.md](./t2-live-rows.md) | 1.4.11 live rows: what the three rounds still need (read-only compilation, 2026-12-05) | 230 |
+| [t2-live-rows-decisions.md](./t2-live-rows-decisions.md) | Batch T2: the maintainer's decisions on the live rows (2026-12-05) | 50 |
+| [t2-fix-handback.md](./t2-fix-handback.md) | T2 fix round: hand-back (2026-12-06) | 66 |
+| [t2-fix-review.md](./t2-fix-review.md) | Independent review of the T2 fix round (uncommitted tree on dev/1.4.11, 2026-12-06) | 80 |
+| [t2-fix-review-decisions.md](./t2-fix-review-decisions.md) | T2 fix round: the maintainer's decisions on its independent review (2026-12-06) | 42 |
+| [t2-fix-review-2.md](./t2-fix-review-2.md) | Second look at the T2 fix round, from commit 63651c88 (read-only, committed bytes only, 2026-12-06) | 40 |
+| [t2-fix-review-2-decisions.md](./t2-fix-review-2-decisions.md) | T2 fixes, second look: the maintainer's decisions (2026-12-06) | 24 |
+| [b7a-review.md](./b7a-review.md) | B7a independent review (1.4.11, uncommitted, 94 files) - 2026-12-05 | 140 |
+| [b7a-review-decisions.md](./b7a-review-decisions.md) | Batch B7a: the maintainer's decisions on the independent review (2026-12-05) | 72 |
+| [b7a-review-2.md](./b7a-review-2.md) | B7a fix round - second review (2026-12-05) | 69 |
+| [b7a-review-2-decisions.md](./b7a-review-2-decisions.md) | Batch B7a: the maintainer's decisions on the second review (2026-12-05) | 21 |
+| [b7b-review.md](./b7b-review.md) | 1.4.11 batch B7b - independent review (HEAD 63651c88 plus the uncommitted batch, read 2026-12-06) | 140 |
+| [b7b-review-decisions.md](./b7b-review-decisions.md) | B7b review: the maintainer's decisions (2026-12-06) | 41 |
+| [b22-reproduction.md](./b22-reproduction.md) | B22 reproduction (1.4.11) - notes | 130 |
+| [old-artifact-check.md](./old-artifact-check.md) | Does the 1.4.10 artifact read what 1.4.11 writes? - check notes (2026-12-06) | 89 |

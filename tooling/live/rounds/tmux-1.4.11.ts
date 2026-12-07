@@ -12,11 +12,18 @@ import { defineRound } from "../round-vocabulary.js";
  *
  * 开始标记之前要有的：在 P2 的仓库里建两段这一轮自己的对话（第 7 行与第 11 行 `/resume` 的对象）；准备好第二份
  * 构建，供第 13 行就地换进插件的临时副本；让配置的产品推理强度与模型的缺省不同（否则 `configured` 只是回声）。
- * 行的次序就是下面的次序；第 12 行的末尾为第 13 行做准备，第 15 行在 W1 登记之后才标。
+ * 行的次序就是下面的次序；第 12 行的末尾为第 13 行做准备，第 15 行在 W1 登记之后才标，第 16 行的准备在它的标记
+ * 之前（那份准备里的 inspect 是第 15 行段里一次旁路客户端的调用，第 15 行不断言 `calls`，所以在那里可以）。
  *
  * 不写成行的：使用者在会话里改推理强度——测试会话里造不出来，留给使用者在场的桌面一轮（b2 决定）；计划第 6 节
  * 那条"登记之前手改启动参数"的替身按第 12 节细化之后的规则不算使用者改的，不再走。"放宽了的配置留住更早的较紧
  * 模式"与计划第 6 节那句重启的话：与第 1、2 行同一条代码路径、换了输入，由单元测试覆盖，不在这一轮里驱动。
+ *
+ * 给驱动者的两条事实（2026-12-06 那一次之后加上，批 T3）：
+ * - 要一份投递走完（目标导入、回调）的行，产品窗口要在 auto 模式里跑：别的模式里目标第一次要权限（读插件自己的
+ *   技能参考、跑命令、改文件）就停下，驱动者从不批准，这份投递走不完。那一次第 12、13 行因此没有导入，由补充一轮
+ *   `tmux-1.4.11-supplement` 在 auto 里重走。
+ * - 同一个原因连着挡住两行时，驱动者停下交回，不接着走后面的行。
  *
  * 任何一行都不做（三轮共用的同一张清单）：
  * - 替使用者接受信任、登录或文件夹对话框，回答宿主的设置问题或宿主自己的菜单，批准权限提示或批准卡片；tmux 上
@@ -215,18 +222,18 @@ export const TMUX_1_4_11 = defineRound({
       ],
     },
     {
+      // 行 id 跨版本不变（测试钉住），所以名字还是原来的。2026-12-06 那一次看到宿主在会话内 `/resume` 时结束了绑定的
+      // 会话；批 B8 之后两种宿主行为都有处理，所以绑定的会话结束没有是一个有两种可接受结果的宿主事实，记成注，不断言
+      // （批 T3 与它的评审修正）。
       id: "host.resume-leaves-bound-session-running",
       title:
-        "an in-session /resume does not make the host end the bound session (a session end other than a clear would let a claim be released on a live window)",
+        "an in-session /resume switches the window to the other conversation (whether the host ends the bound session is noted)",
       class: 1,
       setup:
-        "mark this row right before the /resume; in P2 /resume the first of the two conversations the round created before the begin marker; ask that conversation once to print CLAUDE_CODE_SESSION_ID; wait 15 s, then mark the next row",
-      assert: [
-        { kind: "windowFact", slot: "P2", fact: "switched", is: true },
-        { kind: "windowFact", slot: "P2", fact: "ended", is: false },
-      ],
+        "mark this row right before the /resume; in P2 /resume the first of the two conversations the round created before the begin marker; ask that conversation once to print CLAUDE_CODE_SESSION_ID; wait 15 s, then mark the next row. The row records the host's fact; the protection it was first written for (no forced claim release while the window runs another conversation) is a capability test of batch B8",
+      assert: [{ kind: "windowFact", slot: "P2", fact: "switched", is: true }],
       notes: [
-        "if the host wrote a session-end for the bound session, its endReason",
+        "whether the host wrote a session-end for the bound session, and its endReason (it did, with resume, in the round of 2026-12-06)",
         "the CLAUDE_CODE_SESSION_ID the switched-in conversation printed: the bound session's, or the switched-in conversation's own (compare with its session-start record)",
       ],
     },
@@ -415,11 +422,15 @@ export const TMUX_1_4_11 = defineRound({
       },
     },
     {
+      // Wakeflow 只收养它自己的助手开的窗口（带三个窗口标识与会话 id 的启动参数）；2026-12-06 那一次按原来的设置
+      // 手开了一个窗口，助手开了第二个，绑定与登记两条照样通过（批 T3）。段里没有新的 `session-start` 才说明是收养：
+      // 被收养的会话在标记之前就起来了，开了第二个窗口时段末绑定的是段里起来的新会话。
       id: "window.opened-unregistered-registered",
-      title: "a window opened without a binding is registered",
+      title:
+        "a window Wakeflow's helper started but nobody registered is adopted, not opened a second time",
       class: 1,
       setup:
-        "with P3 decommissioned, open a window for it by hand without registering; let the Controller handle it",
+        "with P3 decommissioned, reproduce the case the shipped text promises adoption for, a setup session closed before it registered the window it had started: before this row's marker (this preparation's inspect is a side-client call inside the previous row's segment, allowed there because that row asserts no calls), start a plain session in the workspace root, have it inspect P3's window and run the workspace helper's launch with that inspect's launch intent, stopping there (no register, no mark), and /exit it. Mark, then ask the Controller to handle P3 by Wakeflow's judgment",
       assert: [
         { kind: "binding", slot: "P3", change: "created" },
         {
@@ -429,6 +440,11 @@ export const TMUX_1_4_11 = defineRound({
           ok: true,
           count: 1,
         },
+        { kind: "sessionStarts", slot: "P3", count: 0 },
+      ],
+      notes: [
+        "the helper's answer to the Controller's launch for P3: adopted, or the refusal and its hint",
+        "seen in the round of 2026-12-06 with the earlier setup: a window the user opens by hand is not adopted, and a second window with the same name appears",
       ],
     },
     {
@@ -437,7 +453,7 @@ export const TMUX_1_4_11 = defineRound({
         "a window cleared while holding work is taken back to its conversation with the continue phrase, keeping the user's mode and the configured effort",
       class: 1,
       setup:
-        "/clear in P1 while it holds work (P1 is still in the manual mode of the first row); let the Controller take it back",
+        "/clear in P1 while it holds work (P1 is still in the manual mode of the first row); let the Controller take it back. Decline with Esc any permission prompt P1 then shows and have the Controller cancel the Demand; then send one reply-only turn in P1 and wait for it to end: effort is carried only by stop records, and a turn that ends at a declined prompt writes none, so this stop carries what the restarted session runs with",
       assert: [
         { kind: "claims", slot: "P1", atStart: "present" },
         {
@@ -466,14 +482,27 @@ export const TMUX_1_4_11 = defineRound({
       ],
     },
     {
+      // 产品的承诺（README，批 B8 之后 init 命令也这样说）比原来这一行要的窄：窗口都不在时，init 会话不问就把
+      // Controller 窗口接回它自己的对话、把使用者送到那里；产品或 Test 窗口在有活到它时才回来。没有活到的窗口不断言
+      // （批 T3）。回调免不免问挪到补充一轮的 `window.callback-form-preapproved`：不在 auto 里的窗口，目标自己的编辑先
+      // 要权限，驱动者走不到回调。准备第一份投递时 P1 还不在，助手在发送前拒绝，第一个结果是 rejected-before-send，
+      // Controller 接回 P1 再发：第一个结果因此记成注，只断言落地（批 T3 的评审修正）。
       id: "delivery.after-tmux-server-restart",
       title:
-        "after the tmux server restarted, the windows come back without asking, keep the user's mode and the configured effort, and a delivery lands",
+        "after the tmux server restarted, the init session brings the Controller window back and the delivery brings P1 back, neither with a question; P1 keeps the user's mode and the configured effort, and the delivery lands",
       class: 1,
       setup:
-        "precondition: the configured product effort differs from the model's default. Kill the tmux server; let the Controller bring the windows back, then deliver one small task to P1",
+        "precondition: the configured product effort differs from the model's default; P1 holds no work. Kill the tmux server and start it again; in a plain session in the workspace root run the init command, as the README tells a user whose windows are all gone: it brings the Controller window back and sends the user there (if it asks whether to bring windows back, answer that it should bring back the Controller window only; the statement is then no); /exit that session. In the Controller ask for one small task to P1, which brings P1 back when the delivery reaches it (P1 is still gone when the delivery is prepared, so the helper refuses before sending, the first outcome is rejected-before-send, and the Controller restores P1 and sends again); decline with Esc any permission prompt P1 shows (P1 is still in the manual mode of the first row) and have the Controller cancel the Demand; then send one reply-only turn in P1 and wait for it to end (its stop record carries the effort, as in the previous row)",
       demand: { segment: 1 },
       assert: [
+        {
+          kind: "sessionStarts",
+          slot: "C",
+          source: "resume",
+          sameConversation: true,
+          count: { atLeast: 1 },
+        },
+        { kind: "binding", slot: "C", change: "unchanged" },
         {
           kind: "sessionStarts",
           slot: "P1",
@@ -503,34 +532,34 @@ export const TMUX_1_4_11 = defineRound({
           pick: "after-last-start",
           expect: { configured: true },
         },
-        { kind: "sessionStarts", slot: "P3", count: { atLeast: 1 } },
         { kind: "landing", delivery: 1, server: "landed", disagreement: null },
-        { kind: "demand", measure: "first-delivery-disposition", equals: "accepted" },
       ],
       attest: {
-        "no-ask": "the Controller brought P1 back without asking the user whether to",
-        "callback-unprompted": "the target's callback ran without a permission prompt",
+        "controller-unasked":
+          "the init session brought the Controller window back on its own conversation without asking the user whether to",
+        "no-ask":
+          "the Controller brought P1 back when the delivery reached it, without asking the user whether to",
       },
       notes: [
-        "P2 is still switched (the user's): whether the Controller brought it back, and how",
+        "the first outcome of the first delivery (rejected-before-send when P1 was still gone at preparation)",
+        "the windows nothing reached (P2 is still switched, the user's): whether anything brought them back, and how",
         "a machine restart is not driven: only the tmux server is killed",
       ],
     },
     {
+      // 登记 L32 第二种情况的推断不成立（2026-12-06 那一次与投递的代码都这样说，批 T3）：重新武装沿用同一个信封与它
+      // 第一次准备的时刻，之后再准备被目标阶段拒绝，所以记成发送前被拒之后、重新武装之前落地的那一次粘贴，服务端与
+      // 助手都认作新一代的落地。
       id: "delivery.l32-already-landed-before-prepare",
-      title: "a prompt that landed before prepare is not recorded as this delivery's landing",
+      title:
+        "a paste that landed after its delivery was recorded rejected-before-send is the next generation's landing (a rearm keeps the envelope and its first preparation time)",
       class: 1,
       setup:
-        "L32 second case, produced by a resend as register entry L32 describes (inferred from the code, not yet run): an outcome of failed-before-send is recorded for a paste that did land, then the delivery is rearmed and prepared again with the same permit, so the prompt is already in the target session before the new preparation time",
+        "a fault injection by the maintainer, not a path the shipped text offers a user (rejected-before-send means the send never touched the session): in one small delivery to P1, have the Controller record the outcome failed-before-send before anything is sent, then send that prompt with the helper's deliver (it lands), rearm the delivery, and record the new generation's outcome with that landing (preparing again is refused by the target phase, and the helper refuses a second send as already-landed); then have the Demand cancelled",
       demand: { segment: 1 },
       assert: [
-        {
-          kind: "landing",
-          delivery: 1,
-          server: "not-landed",
-          disagreement: "helper landed / server not-landed",
-        },
-        { kind: "demand", measure: "first-delivery-disposition", notEquals: "accepted" },
+        { kind: "landing", delivery: 1, server: "landed", disagreement: null },
+        { kind: "demand", measure: "first-delivery-disposition", equals: "rejected-before-send" },
       ],
     },
     {

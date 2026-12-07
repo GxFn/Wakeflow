@@ -3,7 +3,8 @@
  * 导入读，不按路径读（RC-17）。
  *
  * - 每一轮的行 id 钉住：跨版本不变，退役的不复用；改一行的 id 等于新加一行、退掉一行，这里要一并改。
- * - 行 id 在一轮里唯一、合文法；目录里的一轮 id 唯一。
+ * - 行 id 在一轮里唯一、合文法；目录里的一轮 id 唯一。补充一轮（`tmux-1.4.11-supplement`，批 T3）重走的行与 tmux
+ *   一轮里同名，做同一件事：断言与改正之后的那一行相同（那一行要存下的工具结果除外），那一行的陈述它都有。
  * - 声明的类与断言推出的一致（有 `saved` 为 2，没有断言为 3，其余为 1）。
  * - 断言用到的槽都声明了；读 Demand 的断言（`demand`、`landing`）所在的行点名了读哪个 Demand。`defineRound` 在导入
  *   时就拒绝违反这几条的定义（这里也逐条摆一份坏定义看它拒绝）。
@@ -105,6 +106,13 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     "desktop.stalled-nudge-and-idle-end",
     "host.desktop-process-per-session",
   ],
+  "tmux-1.4.11-supplement": [
+    "text.continue-phrase-recorded-as-nudge",
+    "update.controller-first-busy-window-after-its-result",
+    "window.cleared-holding-work-undo-clear",
+    "delivery.after-tmux-server-restart",
+    "window.callback-form-preapproved",
+  ],
 };
 
 test("each committed round keeps its pinned, unique row ids and the catalogue names each round once", () => {
@@ -165,7 +173,32 @@ test("every predicate of the closed vocabulary is used by a committed row, and a
     "window.cleared-holding-work-undo-clear",
     "delivery.after-tmux-server-restart",
     "desktop.user-choices-on-relaunch",
+    "window.cleared-holding-work-undo-clear",
+    "delivery.after-tmux-server-restart",
   ]);
+});
+
+test("a row the supplement drives again asserts what the same row of the tmux round asserts and keeps its statements", () => {
+  const tmux = liveRoundById("tmux-1.4.11");
+  const supplement = liveRoundById("tmux-1.4.11-supplement");
+  ok(tmux !== null && supplement !== null);
+  const again = supplement.rows.filter((row) => tmux.rows.some((entry) => entry.id === row.id));
+  deepEqual(
+    again.map((row) => row.id),
+    PINNED["tmux-1.4.11-supplement"]?.slice(0, 4),
+  );
+  for (const row of again) {
+    const original: LiveRow | undefined = tmux.rows.find((entry) => entry.id === row.id);
+    ok(original !== undefined, row.id);
+    deepEqual(
+      row.assert,
+      original.assert.filter((assertion: LiveAssertion) => assertion.kind !== "saved"),
+      row.id,
+    );
+    for (const key of Object.keys(original.attest ?? {})) {
+      ok(row.attest?.[key] !== undefined, `${row.id}: ${key}`);
+    }
+  }
 });
 
 test("every Demand measure of the closed vocabulary is used by a committed row", () => {

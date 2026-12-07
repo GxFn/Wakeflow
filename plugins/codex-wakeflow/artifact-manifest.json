@@ -110,13 +110,13 @@
   "agentText": [
     {
       "path": "README.md",
-      "bytes": 14821,
-      "sha256": "sha256:8b679b27b25cbb5244bf73aa51df5af4ad45c45eb51fcbcb033d4112bd422c0c"
+      "bytes": 14750,
+      "sha256": "sha256:92e8430ac83cc23eda35240ffed9e5f65387f60fb39ba962710f13120bdf8661"
     },
     {
       "path": "README.zh-CN.md",
-      "bytes": 13717,
-      "sha256": "sha256:9a1ed8d689db1dcc25e386c2443e90034f9ee0a24a0da038ff4c0d16284678c5"
+      "bytes": 13649,
+      "sha256": "sha256:e1250492a9c78b418e14e2dbfe0d85ea9da1af1da1b91002310051e81d4f4556"
     },
     {
       "path": "skills/wakeflow-controller/SKILL.md",
@@ -213,15 +213,15 @@
     },
     {
       "path": "README.md",
-      "bytes": 14821,
-      "sha256": "sha256:8b679b27b25cbb5244bf73aa51df5af4ad45c45eb51fcbcb033d4112bd422c0c",
+      "bytes": 14750,
+      "sha256": "sha256:92e8430ac83cc23eda35240ffed9e5f65387f60fb39ba962710f13120bdf8661",
       "mode": "0644",
       "scope": "agent-text"
     },
     {
       "path": "README.zh-CN.md",
-      "bytes": 13717,
-      "sha256": "sha256:9a1ed8d689db1dcc25e386c2443e90034f9ee0a24a0da038ff4c0d16284678c5",
+      "bytes": 13649,
+      "sha256": "sha256:e1250492a9c78b418e14e2dbfe0d85ea9da1af1da1b91002310051e81d4f4556",
       "mode": "0644",
       "scope": "agent-text"
     },

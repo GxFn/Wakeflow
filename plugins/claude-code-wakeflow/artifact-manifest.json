@@ -117,13 +117,13 @@
   "agentText": [
     {
       "path": "README.md",
-      "bytes": 20638,
-      "sha256": "sha256:dafb10797ab4319c55ff65b36e7bb7d25ced376a6a135f58d9c7c0b5f2bc983b"
+      "bytes": 20567,
+      "sha256": "sha256:9079cc152dab08af11f7cf57166e6c6273f6a2be277fcc40a00c9ce84440632a"
     },
     {
       "path": "README.zh-CN.md",
-      "bytes": 18974,
-      "sha256": "sha256:31a447d001a8dfd480753e0a50dda49cca0d8d29937aec37408af9952a39e9ff"
+      "bytes": 18906,
+      "sha256": "sha256:ca5e1a9d8fe73fc328254c85d35d2bcd9fa09479b8d66a299c0534c6974fa973"
     },
     {
       "path": "commands/init.md",
@@ -255,15 +255,15 @@
     },
     {
       "path": "README.md",
-      "bytes": 20638,
-      "sha256": "sha256:dafb10797ab4319c55ff65b36e7bb7d25ced376a6a135f58d9c7c0b5f2bc983b",
+      "bytes": 20567,
+      "sha256": "sha256:9079cc152dab08af11f7cf57166e6c6273f6a2be277fcc40a00c9ce84440632a",
       "mode": "0644",
       "scope": "agent-text"
     },
     {
       "path": "README.zh-CN.md",
-      "bytes": 18974,
-      "sha256": "sha256:31a447d001a8dfd480753e0a50dda49cca0d8d29937aec37408af9952a39e9ff",
+      "bytes": 18906,
+      "sha256": "sha256:ca5e1a9d8fe73fc328254c85d35d2bcd9fa09479b8d66a299c0534c6974fa973",
       "mode": "0644",
       "scope": "agent-text"
     },

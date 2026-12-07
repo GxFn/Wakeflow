@@ -63,10 +63,10 @@ repositories.
 5. When everything is accepted, the Demand is completed and archived in one
    transaction.
 
-You are asked to confirm twice: once on the requirement summary, and once on
-the task plan when the package asks for it. Nothing is built off a requirement
-you did not confirm. Ask the Controller what is next whenever you are unsure;
-an idle workspace answers with the Design window and a new requirement.
+You are asked to confirm the requirement summary. Nothing is built off a
+requirement you did not confirm. Ask the Controller what is next whenever you
+are unsure; an idle workspace answers with the Design window and a new
+requirement.
 
 You can also read the state without asking anyone. `.wakeflow-active/index.md`
 lists the Demands in progress and opens with what is waiting on you. Every

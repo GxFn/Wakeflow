@@ -143,7 +143,7 @@ test("tmux 传输的渲染逐字节不变：Controller 在程序根用宿主缺�
       "--permission-mode",
       "auto",
       "--effort",
-      "max",
+      "xhigh",
       "--add-dir",
       "<workspace root>/../wakeflow-ledger",
     ],
@@ -264,7 +264,7 @@ test("桌面传输的渲染（ADR-0025 D3）：kind claude-code-desktop、deskto
       "--permission-mode",
       "auto",
       "--effort",
-      "max",
+      "xhigh",
       "--add-dir",
       "<workspace root>/../wakeflow-ledger",
     ],
@@ -495,6 +495,23 @@ test("启动取值（open-items G14）：与启动命令的参数同源、按角
   });
   equal(controller.effort, tmuxTemplate.controllerEffort);
   equal(controller.model, "claude-opus");
+  // 缺省是 xhigh（open-items K30），配置仍可为 Controller 选 max：取值与两种传输的启动参数都带它。
+  const asksMax = rawConfig({
+    "claude-code": { launch: { reasoningEffortByRole: { controller: "max" } } },
+  });
+  for (const profile of [tmuxProfile, claudeCodeDesktopWorkspaceHostResourceProfile]) {
+    const input = {
+      model: parseWakeflowConfig(asksMax),
+      intent: intentFor(asksMax, profile, CONTROLLER),
+      profile,
+    };
+    equal(renderClaudeCodeWindowLaunchValues(input).effort, "max");
+    const { arguments: args } = renderClaudeCodeWindowLaunchInstructions({
+      ...input,
+      attachedWorktrees: [],
+    }) as { arguments: string[] };
+    equal(args[args.indexOf("--effort") + 1], "max");
+  }
   // 取值就是启动命令里实际带的参数。
   const rendered = renderClaudeCodeWindowLaunchInstructions({
     model,

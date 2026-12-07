@@ -82,7 +82,7 @@ test("Claude Code host owns one exact matrix-shaping resource profile", () => {
     },
     launch: {
       kind: "tmux-session",
-      controllerEffort: "max",
+      controllerEffort: "xhigh",
       defaultEffort: "xhigh",
       permissionMode: "auto",
       sessionName: "wakeflow",
@@ -118,7 +118,7 @@ test("桌面传输的 profile 与 tmux 共享表面，只换启动模板、助�
     },
     launch: {
       kind: "desktop-session",
-      controllerEffort: "max",
+      controllerEffort: "xhigh",
       defaultEffort: "xhigh",
       permissionMode: "auto",
     },

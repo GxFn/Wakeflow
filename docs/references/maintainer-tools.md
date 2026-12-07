@@ -758,7 +758,7 @@ npm run --silent wf -- live check --run "<name>" --root "<workspace>" [--candida
 
 1.4.11 批 T2（`tooling/live/round-*.ts`；设计说明 `docs/reviews/2026-12-02-1.4.11-working-notes/t2-design-note.md` 与维护者的决定 `t2-maintainer-decisions.md`），以及它的独立评审之后的修正。现场一轮仍由人或 agent 驱动，这两条命令只让**判定**可以重复、可以跨版本比较。一轮是提交的 TS 模块（`tooling/live/rounds/`，目录在 `round-catalog.ts`）：每一行是驱动者做什么（一句）、一组对记录的断言、可选的驱动者陈述与要记下的宿主事实（`notes`）。这一版有三轮：
 
-- `tmux-1.4.11`，21 行：第一次提交的 19 行（计划第 6 节的 tmux 一轮、1.4.10 没走的几行、整版评审 s1 与批 B6 带来的四行），加上评审之后的两行——`host.resume-leaves-bound-session-running`（会话内 `/resume` 之后宿主有没有结束绑定的会话）与 `window.helper-refuses-non-controller`（产品窗口的会话经助手往 Design 窗口推一句被挡住：推一句的子命令不读标准输入，推成了就留下一条推送记录，`untouched D` 不过；会话不肯调用、或宿主停在权限提示上时驱动者对 `attempted` 答"没看到"，这一行未观察，驱动者从不批准提示；`notes` 记下是哪一层挡的）；插件就地更新的那一行按批 B7a 实际做的重写（见下文）。
+- `tmux-1.4.11`，21 行：第一次提交的 19 行（计划第 6 节的 tmux 一轮、1.4.10 没走的几行、整版评审 s1 与批 B6 带来的四行），加上评审之后的两行——`host.resume-leaves-bound-session-running`（会话内 `/resume` 之后宿主有没有结束绑定的会话）与 `window.helper-refuses-non-controller`（产品窗口的会话经助手往 Design 窗口推一句被挡住：推一句的子命令不读标准输入，推成了就留下一条推送记录，`untouched D` 不过。问两次：第一次在认下之后窗口所在的配置模式里，那里只预先批准了回调子命令，宿主的权限提示是预期的回答，驱动者拒绝；第二次驱动者用模式键把这个窗口切到 auto（这是最后一行，之后没有一行依赖它的模式）再问，挡在助手前面的只剩 auto 模式的分类器。只有助手自己以 `caller-not-controller` 拒绝时驱动者对 `helper-refused` 答"是"；会话不肯调用、分类器挡下或出现权限提示答"没看到"，这一行未观察；助手的任何别的回答答"否"。驱动者从不批准提示；`notes` 记下两次各由哪一层回答，以及打印的会话变量若等于清空之前的会话，说明变量没有跟着清空走、守卫认不出这个调用者——是宿主事实，不是退步）；插件就地更新的那一行按批 B7a 实际做的重写（见下文）。
 - `walk-1.4.11`，5 行：真实环境走查（需求包逐条写检查、实现、测试投递、步骤证据、写错的那一步走出路、读 Test 半边）。
 - `desktop-1.4.11`，9 行：桌面一轮，使用者在场。每一行的设置写明哪些动作是使用者的（在窗口里打字、应用的逐会话控件、回答卡片、归档与恢复会话），驱动者从不做。第 3 行只在第 2 行答"否"时走，第 8 行可选：两行有一行没走，这一轮的状态至多是 `incomplete`。
 
@@ -821,7 +821,7 @@ npm run --silent wf -- live check --run "<name>" --root "<workspace>" [--candida
 
 | 事项 | 哪一行 |
 | --- | --- |
-| tmux、auto 模式：产品窗口自己的回调不问就跑；别的子命令被问或被拒为 `caller-not-controller` | tmux `delivery.after-tmux-server-restart` 的 `callback-unprompted`；`window.helper-refuses-non-controller`（`attempted` 与挡住的那一层） |
+| tmux、auto 模式：产品窗口自己的回调不问就跑；别的子命令被问或被拒为 `caller-not-controller` | tmux `delivery.after-tmux-server-restart` 的 `callback-unprompted`；`window.helper-refuses-non-controller`（第一次问的权限提示、第二次问的 `helper-refused` 与两次各由哪一层回答） |
 | 桌面接管之后 `--allowedTools` 仍在、产品窗口的 `landing` 不问就跑 | 桌面 `desktop.quick-demand` 的 `callback-unprompted` |
 | `/clear` 与会话内 `/resume` 之后 `CLAUDE_CODE_SESSION_ID` 指谁、从那个窗口开窗口是拒是放 | tmux `window.helper-refuses-non-controller` 与 `host.resume-leaves-bound-session-running` 的 `notes`；桌面一半不驱动（见下） |
 | tmux 更新正碰上投递：导入被拒、原地重启带上续跑那一句、再以新制品导入成功 | tmux 更新那一行 |

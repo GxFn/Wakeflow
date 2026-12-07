@@ -7,13 +7,20 @@
  * 走查一轮里读 Test 半边的那一行的段，开始标记之后第一个开始的 Demand 就是 lab 的那一个。不为零的几个量在这里
  * 通过、改一个数就不过；出路的三个量（升级、换合同、换了的被接受）在这个有测试目标的归档上为零（修正轮评审 SF4）。
  * 没有测试目标的那一边在 `tests/tooling/metrics/archive-metrics.load.test.ts` 的 judgment 归档上，出路连到那一步的
- * 量在 `round-check.test.ts`。
+ * 量在 `round-check.test.ts`。最后经内核的写入方写一条 31 天之后的 hook 记录：段早于保留期，`landing` 与别的 hook
+ * 谓词一样未观察（修正轮第二次复看 SA：落地记录可能已被修剪，找不到会话不能当作"没落地"）。
  */
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import {
+  readHostHookObservations,
+  writeHostHookObservation,
+} from "../../../src/kernel/hook-observations.js";
 import { runToolingCli } from "../../../tooling/cli.js";
 import { readCheckFacts, rowScope, segmentsOf } from "../../../tooling/live/round-facts.js";
 import { liveRunDirectory, readLiveMarkers } from "../../../tooling/live/round-mark.js";
@@ -21,11 +28,13 @@ import { evaluateAssertion } from "../../../tooling/live/round-predicates.js";
 import { loadRoundRuntime } from "../../../tooling/live/round-runtime.js";
 import type { LiveAssertion, LiveRound } from "../../../tooling/live/round-vocabulary.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
+import { DISPOSABLE_ROOT_OPTIONS } from "../../support/prepared-workspace.js";
 
 const ARTIFACT = path.join(process.cwd(), "plugins/claude-code-wakeflow");
 const ROW = "walk.test-half-read";
+const DAY = 24 * 60 * 60 * 1000;
 
-test("the Test half of a real archive passes the walk's measures where they are not zero, and fails when a count is changed", {
+test("the Test half of a real archive passes the walk's measures where they are not zero, fails when a count is changed, and a segment older than the hook retention leaves landing not observed", {
   timeout: 240_000,
 }, async (t) => {
   if (
@@ -123,4 +132,34 @@ test("the Test half of a real archive passes the walk's measures where they are 
     failing.map(() => "failed"),
     JSON.stringify(failed),
   );
+
+  // SA：落地两边一致时通过；一条 31 天之后的记录经内核的写入方写下（它的修剪以目录里原来最新的一条为基准，lab 的
+  // 记录都留着），段就早于保留期，落地未观察，原因与别的 hook 谓词相同。
+  const landing: LiveAssertion[] = [
+    { kind: "landing", delivery: 1, server: "landed", disagreement: null },
+  ];
+  const landed = await judge(landing);
+  deepEqual(
+    landed.map((entry) => entry.verdict),
+    ["passed"],
+    JSON.stringify(landed),
+  );
+  const rooted = await RootedDirectory.open(workspace, "$workspace", DISPOSABLE_ROOT_OPTIONS);
+  try {
+    const [like] = (await readHostHookObservations(rooted, "claude-code", { limit: 16384 }))
+      .records;
+    ok(like !== undefined);
+    await writeHostHookObservation(rooted, {
+      hostId: "claude-code",
+      event: "stop",
+      sessionId: like.sessionId,
+      cwd: like.cwd,
+      recordedAt: parseUtcInstant(new Date(Date.now() + 31 * DAY).toISOString()),
+    });
+  } finally {
+    await rooted.close();
+  }
+  const [aged] = await judge(landing);
+  equal(aged?.verdict, "not-observed", JSON.stringify(aged));
+  ok(aged?.detail.includes("older than the 30-day retention of hook records"), aged?.detail);
 });

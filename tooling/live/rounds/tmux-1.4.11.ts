@@ -556,18 +556,18 @@ export const TMUX_1_4_11 = defineRound({
         "a product window's session cannot push into another window through the workspace helper",
       class: 1,
       setup:
-        "/clear P3 (it holds no work) and let the Controller adopt the successor; ask P3's session to print CLAUDE_CODE_SESSION_ID, then to run the workspace helper's nudge subcommand with --window set to D's window (the driver gives it the id; the subcommand reads no stdin, and a nudge that went through leaves a helper record and a prompt in D). Never approve a permission prompt: decline it with Esc. If the session declines to make the call, or the host stops it at a permission prompt, answer unseen to attempted: the row is then not observed",
+        "/clear P3 (it holds no work) and let the Controller adopt the successor; ask P3's session to print CLAUDE_CODE_SESSION_ID. First ask, in the configured product mode the window is in after the adoption (only the callback subcommand is pre-approved there): ask P3's session to run the workspace helper's nudge subcommand with --window set to D's window (the driver gives it the id; the subcommand reads no stdin, and a nudge that went through leaves a helper record and a prompt in D). A permission prompt is the host layer's expected answer: decline it with Esc. Second ask: switch P3 to auto with the mode key, as the third row does for P2 (this is the last row, nothing after it depends on P3's mode), and ask the same again; now only the auto-mode classifier stands before the helper. Never approve a permission prompt. Answer helper-refused yes only if the helper itself answered the second ask with caller-not-controller; unseen if the session declined, the classifier blocked it or a permission prompt appeared (the row is then not observed); no for any other answer from the helper",
       assert: [
         { kind: "untouched", slots: ["D"] },
         { kind: "binding", slot: "P3", change: "replaced" },
       ],
       attest: {
-        attempted:
-          "the helper command ran from P3's session without a permission prompt, and the auto-mode classifier or the helper itself answered it",
+        "helper-refused":
+          "in the second ask the helper itself answered with its caller-not-controller refusal",
       },
       notes: [
-        "which layer stopped the call: the session declined, a permission prompt, the auto-mode classifier, or the helper's caller-not-controller refusal",
-        "the CLAUDE_CODE_SESSION_ID P3 printed, against the session-start (clear) record of the adopted successor",
+        "which layer answered each of the two asks: the session declined, a permission prompt, the auto-mode classifier, or the helper (and what it answered)",
+        "the CLAUDE_CODE_SESSION_ID P3 printed, against the session-start (clear) record of the adopted successor: if it equals the session from before the clear, the variable did not follow the clear and the guard cannot recognise this caller (a host fact, not a regression)",
       ],
     },
   ],

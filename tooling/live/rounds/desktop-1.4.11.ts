@@ -172,6 +172,7 @@ export const DESKTOP_1_4_11 = defineRound({
       notes: [
         "the effort and model get_session reports after the takeover",
         "the model on the takeover's session-start record",
+        "whether the owner's switch back to auto wrote a session-start (a restart there would leave after-last-start without a turn)",
       ],
     },
     {

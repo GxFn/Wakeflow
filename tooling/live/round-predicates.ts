@@ -815,6 +815,10 @@ async function landing(
       })`,
     });
   }
+  // 与别的 hook 谓词同一道保留期的检验（T2 修正轮第二次复看 SA）：段早于保留期时，落地记录可能已被修剪，
+  // 找不到会话就成了"没落地"。
+  const retention = hookRecordsIncomplete(scope);
+  if (retention !== null) return notObserved(assertion, { notObserved: retention });
   const [sessionId] = sessionsOf(delivery, hooks);
   let server: "landed" | "not-landed" | "cannot-read" = "not-landed";
   let disagreement: string | null = null;

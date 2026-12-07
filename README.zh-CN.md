@@ -32,7 +32,7 @@ Wakeflow 把"我想做这个"变成一条可追溯的工作线：需求包、Dem
 - **一个工作区**——与产品仓库分开的控制器目录，放配置、活动状态与持久账本。
 - **四种窗口角色**——controller、design、test，以及每个仓库一个 product 窗口。每个都是你启动的 Agent 窗口，Wakeflow 记下谁是谁。
 - **四份技能**——`wakeflow-controller`、`wakeflow-design`、`wakeflow-target`、`wakeflow-test`，每个窗口按角色加载自己的那份。
-- **二十个 MCP 工具**——每次状态变更要么是 preview 再 apply，要么是带幂等键的追加；读工具从不写。
+- **二十一个 MCP 工具**——每次状态变更要么是 preview 再 apply，要么是带幂等键的追加；读工具从不写。
 - **Pod**——第二套完整窗口集在自己的 worktree 里工作，两件事并行而不相撞。
 - **能复读的证据**——投递由宿主自己的 hook 观察证明，结果是不可变记录，每次接受、返工或升级都是 Controller 用自己的话写下的决定。
 
@@ -126,14 +126,14 @@ enabled = true
 
 ## 工具面
 
-二十个公共 MCP 工具。效果工具先 `preview` 再按预览的计划摘要 `apply`；追加工具带幂等键，重放干净；读工具从不写。
+二十一个公共 MCP 工具。效果工具先 `preview` 再按预览的计划摘要 `apply`；追加工具带幂等键，重放干净；读工具从不写。
 
 | 领域 | 工具 |
 | --- | --- |
 | 工作区 | `wakeflow_maintain_workspace`——fresh-initialize、reconfigure、reconcile、detach-repository、detach-workspace |
 | 窗口 | `wakeflow_register_window_binding`——查看启动意图、登记握手、替换窗口、释放工作声明 |
 | 需求 | `wakeflow_publish_requirement`——预览摘要、发布上板；`wakeflow_inspect_board` |
-| Demand | `wakeflow_create_demand`（认领即创建）、`wakeflow_complete_demand`（完成即归档，一个事务）、`wakeflow_cancel_demand`、`wakeflow_continue_demand`（续接已归档的 Demand，或记录用户对升级的回答） |
+| Demand | `wakeflow_create_demand`（认领即创建）、`wakeflow_quick_demand`（一句话变成一个仓库的小 Demand，只确认一次）、`wakeflow_complete_demand`（完成即归档，一个事务）、`wakeflow_cancel_demand`、`wakeflow_continue_demand`（续接已归档的 Demand，或记录用户对升级的回答） |
 | 任务与投递 | `wakeflow_plan_target_task`（实现包与测试包）、`wakeflow_prepare_delivery`（一次调用：信封、prompt、工作声明与发送许可）、`wakeflow_record_delivery_outcome`、`wakeflow_rearm_delivery` |
 | 结果与评审 | `wakeflow_import_target_result`、`wakeflow_inspect_target_result_review`、`wakeflow_record_implementation_review_decision`、`wakeflow_record_test_review_decision` |
 | 证据 | `wakeflow_record_evidence`——受管路径、hook 观察、链接、提交 |
@@ -164,16 +164,16 @@ enabled = true
 | `src/` | 运行时，六层：`foundation` → `contracts` → `kernel` → `capabilities` / `governance` / `configuration` / `workspace` → `hosts` → `entrypoints`，依赖方向由架构门强制。 |
 | `src/contracts/schemas/` | 可移植的 JSON Schema；`src/contracts/generated/` 由它派生并做漂移检查。 |
 | `src/hosts/<host>/` | 一切 Codex 或 Claude 特有的东西：profile、hook 片段、agent 面文本取值表、维护执行。 |
-| `assets/agent-text/` | 两个制品里技能、命令与 README 的唯一来源；宿主差异是九个占位符，由各宿主的 profile 填值。 |
+| `assets/agent-text/` | 两个制品里技能、命令与 README 的唯一来源；宿主差异是十二个占位符，由各宿主的 profile 填值。 |
 | `assets/brand/`、`assets/release/version.json` | 品牌资产与唯一的发布版本输入。 |
 | `tooling/` | 构建、codegen、架构、测试与发布工具。 |
-| `tests/` | 单元、能力、宿主、制品与场景测试；`tests/scenarios/` 在一次性工作区里经公共工具跑二十六个端到端场景。 |
+| `tests/` | 单元、能力、宿主、制品与场景测试；`tests/scenarios/` 在一次性工作区里经公共工具跑三十二个端到端场景（Claude Code 的 desktop 组合；Codex 与 tmux 组合由各自的宿主测试与制品冒烟覆盖）。 |
 | `plugins/` | 两个生成的插件制品。重建它们，不要编辑它们。 |
 | `docs/` | 开发文档系统，从 `docs/README.md` 开始。 |
 
 ```sh
 npm test                       # typecheck、架构规则、lint、format、knip、测试、Schema 漂移、制品校验
-npm run scenario:acceptance    # 只跑二十六个端到端场景
+npm run scenario:acceptance    # 只跑端到端场景
 npm run build:artifacts        # 把两个制品构建到 .build/artifacts（候选）
 npm run build:artifacts:committed  # 从源码重建 plugins/
 npm run build:check            # 重建并与 plugins/ 逐字节对比

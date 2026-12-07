@@ -120,6 +120,14 @@ const RESOURCE_EDGES: readonly Readonly<{
     owners: [],
     mention: 'process.cwd(), "plugins/claude-code-wakeflow")',
   },
+  {
+    // 登记簿与它的生成器（`.mjs`，按路径加载）不在静态图里；版本输入决定哪些去处合法。三者任一改动都带上
+    // 核对登记簿的那个测试（1.4.12 D0 第 1 部分）。
+    pattern:
+      /^(?:docs\/references\/open-items\.md|tooling\/codegen\/open-items-register\.mjs|assets\/release\/version\.json)$/u,
+    owners: [],
+    mention: "tooling/codegen/open-items-register.mjs",
+  },
 ];
 
 export function assertRevision(since: string): string {

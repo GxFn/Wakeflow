@@ -48,3 +48,11 @@
 | [V5-L07-L08.md](./V5-L07-L08.md) | V5 - verification of L07 (delivery and landing) and L08 (result and review) | 196 |
 | [V6-L09-L10.md](./V6-L09-L10.md) | V6 - Verification of L09 (test half) and L10 (completion, archive, continuation) | 160 |
 | [V7-L12-L14.md](./V7-L12-L14.md) | V7 - verification of L12 (status, next, verify) and L14 (boundaries and security) | 212 |
+
+## 各行的去处（2026-12-07，1.4.12 第 D0 批第 3 部分）
+
+核实过的每一行现在落在哪里——1.4.11 已修、1.4.12 的哪一批、按路线图的规则挪到哪一版，或者不处理。由一个 agent 起草，另一个没有写它的 agent 逐行复核，待定的行由维护者定；登记到以后的行在登记簿的 U 节各有一条。
+
+| 文件 | 标题 | 行数 |
+| --- | --- | --- |
+| [D0-row-dispositions.md](./D0-row-dispositions.md) | 1.4.11 逐行复核各行的去处（1.4.12 第 D0 批第 3 部分） | 364 |

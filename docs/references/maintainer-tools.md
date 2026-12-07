@@ -325,7 +325,7 @@ npm run --silent wf -- impact tests [--since REF]
 npm run --silent wf -- verify quick --changed [--since REF]
 ```
 
-聚焦值可以是 `tests/` 下的当前测试文件或目录（展开为其中全部测试源）；写错的路径在错误里点名。`--changed` 由 Git 变更集（`git diff --name-only <since>` 加未跟踪文件）沿 `src/**`、`tooling/**` 与 `tests/**` 的静态相对导入反向传播，落到 `.test.ts` 的入选，`reasons` 记录每个测试的第一条来源。它是开发时的聚焦建议，不是完整门：Schema 与生成合同、工具链输入（package/`.nvmrc`/tsconfig/biome/knip）、架构规则、测试运行器（含 impacted-tests）与耗时表的改动，或超过 80 个文件的选择集，都给出 `fullGateRecommended` 和原因；动态装配与 Schema `$ref` 不在静态图里。`assets/agent-text/` 不在导入图里，但有声明的资源边：改动从读取它的三个模块（两份宿主文本画像、制品构建）的导入者和源文本里点名 `agent-text` 的测试出发传播，所以只改技能文本时选中的是 `tests/artifacts/` 与公共工具描述测试，不再建议整门（§13.204）。资源边现在有六条（`tooling/testing/impacted-tests.ts` 的 `RESOURCE_EDGES`）：agent-text；Claude Code 助手的源文件；按路径读整棵 `src/` 的清点测试；`biome.json` 里的复杂度清单；按路径读 Schema 源文件的测试；按路径从提交的 Claude Code 制品加载运行时模块的测试。没有受影响的测试时运行器如实说明并跳过，`verify quick --changed` 只跑静态检查并把 `selection` 写进回执；未选中的测试不能被说成通过。
+聚焦值可以是 `tests/` 下的当前测试文件或目录（展开为其中全部测试源）；写错的路径在错误里点名。`--changed` 由 Git 变更集（`git diff --name-only <since>` 加未跟踪文件）沿 `src/**`、`tooling/**` 与 `tests/**` 的静态相对导入反向传播，落到 `.test.ts` 的入选，`reasons` 记录每个测试的第一条来源。它是开发时的聚焦建议，不是完整门：Schema 与生成合同、工具链输入（package/`.nvmrc`/tsconfig/biome/knip）、架构规则、测试运行器（含 impacted-tests）与耗时表的改动，或超过 80 个文件的选择集，都给出 `fullGateRecommended` 和原因；动态装配与 Schema `$ref` 不在静态图里。`assets/agent-text/` 不在导入图里，但有声明的资源边：改动从读取它的三个模块（两份宿主文本画像、制品构建）的导入者和源文本里点名 `agent-text` 的测试出发传播，所以只改技能文本时选中的是 `tests/artifacts/` 与公共工具描述测试，不再建议整门（§13.204）。资源边现在有七条（`tooling/testing/impacted-tests.ts` 的 `RESOURCE_EDGES`）：agent-text；Claude Code 助手的源文件；按路径读整棵 `src/` 的清点测试；`biome.json` 里的复杂度清单；按路径读 Schema 源文件的测试；按路径从提交的 Claude Code 制品加载运行时模块的测试；登记簿、它的生成器与版本输入（三者任一改动，选中核对登记簿的那个测试，见第 37 节）。没有受影响的测试时运行器如实说明并跳过，`verify quick --changed` 只跑静态检查并把 `selection` 写进回执；未选中的测试不能被说成通过。
 
 ## 15. 交接检查
 
@@ -402,7 +402,7 @@ npm run --silent wf -- timings apply --receipt .build/verification/run-EXAMPLE/r
 
 与 `timings export` 同一套核验（只接受完整通过的 gate 回执、源码指纹与完整清单一致——比的是输入摘要，不是提交指针，所以门过的树先提交再写回也合法），把候选表写回 `tooling/testing/test-durations.json`。写回后耗时表是新的仓库输入：旧回执不再证明新字节，交接前要重新跑门。
 
-`wf claude turn/read`（粘贴提示、等待回合、读会话记录）没有在本批实现：发货助手的 `deliver` 只接受 Wakeflow 投递许可，不能粘任意文本；另造一套 tmux 驱动与"不重建第二个 tmux 管理器"的边界冲突。可选方案是给助手加一条仅供维护者使用的 `type` 子命令，或继续用会话 scratchpad 脚本，待裁决（§13.163 以后没有再裁决，登记簿里也没有条目）。
+`wf claude turn/read`（粘贴提示、等待回合、读会话记录）没有在本批实现：发货助手的 `deliver` 只接受 Wakeflow 投递许可，不能粘任意文本；另造一套 tmux 驱动与"不重建第二个 tmux 管理器"的边界冲突。可选方案是给助手加一条仅供维护者使用的 `type` 子命令，或继续用会话 scratchpad 脚本，待裁决（§13.163 以后没有再裁决；1.4.12 D0 登记为 open-items D23，去处搁置）。
 
 ## 23. 变更影响报告
 
@@ -801,3 +801,14 @@ npm run --silent wf -- live check --run "<name>" --root "<workspace>" [--candida
 不驱动的几条与原因：桌面上一个产品会话试着开窗口会弹出只有使用者能答的批准卡片，这一行等于请使用者替驱动者引出的命令拒绝，守卫的代码两个助手共用、tmux 一轮已经驱动；桌面同样的更新与更新之后 Design 的发布，都要在更新那一刻有窗口持有一份已落地、未导入的投递（或 Design 正要发布），这一轮唯一的更新是开始之前的快进，那时没有打开的投递，一轮当中再更新一次不做（"任何一行都不做"的清单）；窗口观察到不在要删掉它的桌面会话，没有一行这样做，Codex 在这一版没有现场一轮；脱离工作区再对账是整个工作区的破坏性操作，由维护事务的测试覆盖，三轮都不做。
 
 夹具：`round-definitions.test.ts`（四轮的行 id 钉住、在一轮里唯一；补充一轮重走的行与 tmux 一轮里同名的行断言相同（要存下的工具结果除外）、那一行的陈述都在；声明的类与断言推出的一致；槽都声明了；每个谓词、每个 Demand 的量都有一行用它；`kept` 只出现在留住使用者选择的那几行；`defineRound` 拒绝坏定义）；`round-check.test.ts`（窗口判断的一次性工作区，hook 记录经真实的 hook 观察器写、绑定与强制释放经登记工具、认领经治理的写入方、用量行经入口的渲染器，助手的推送记录照它的写法手写；`mark` 的快照；每个谓词一例通过、一例不过，`kept` 的取值等于配置时不过；`verdictOnRead` 的表；一条写坏的 hook 记录与一行丢掉的用量之后，缺席、恰好、次序、取值四族未观察，次序反了也未观察，已满足的"至少"、已超出的"恰好"与找到的触碰照判；评审 M2 的次序（绑着 A、换到 B、清空成 C、一条推送记录、没有提示记录）`untouched` 不过；打的那句只在 Controller 的会话里找；没有结束标记、段是空的；没有快照的 pod 窗口；出路连到那一步的量经治理夹具与测试决定工具，再加一个写坏的 Demand 副本之后点名第 1 个 Demand 的断言未观察；只读的证明；文字与机读回执里没有标识与路径；回执的比较；行的判决与 "FAILED (driver)"；参数的拒绝）；`round-demand.load.test.ts`（lab 的 dual-product 归档上 Test 半边不为零的几个量与为零的出路三个量一例通过、一例不过）；`archive-metrics.load.test.ts`（lab 的 judgment 工作区与三份改过 hook 记录的副本上 `demand` 的每个量与 `landing` 读真投递与真归档：两份说出分歧的种类，准备之后的落地记录写坏、准备之前的一条还在的那一份上落地未观察；经 CLI 判提交的 `delivery.l32-same-prompt-twice` 一行为通过）；`impacted-tests.test.ts`（资源边只选中加载提交的制品的测试，本仓库里的五个按名字钉住）。
+
+## 37. 登记簿的生成头
+
+```bash
+npm run register:build
+node tooling/codegen/open-items-register.mjs check --repo-root .
+```
+
+`docs/references/open-items.md` 开头“当前开放清单”里两行注释之间的块由 `tooling/codegen/open-items-register.mjs` 生成：按每个条目标题行上的标记（`〔开放｜去处｜层〕`、`〔部分｜去处｜层〕`、`〔已关闭｜依据〕`、`〔宿主约束〕`）数出各状态的条数，按去处的版本次序列出开放与部分的条目，给出各去处的层级占比。`npm run register:build` 重写这一块；`check` 只比较并报出问题，不写盘。门里由 `tests/tooling/codegen/open-items-register.test.ts`（第 0 级）核对：每个条目恰好一个合乎格式的标记，像条目而解析不了的行不放过，编号全表唯一、各节内按次序；去处是当前版本（`assets/release/version.json`）加它的一个批次词、以后的一个版本（不带词）、`1.5.0 之后`、`等真实发生` 或 `搁置`；关闭的带依据（门日志的节、提交、ADR 或 `并入 <编号>`）；生成块与生成结果一致。
+
+版本号升上去之后，排在旧版本的条目会让这条测试不过：收尾时给它们重新排去处，并在工具开头的 `VERSIONS` 与 `BATCHES` 里加新版本与它的批次词。工具是不经编译的 `.mjs`（同 `tooling/build-lock.mjs`），不进制品。登记簿、生成器与版本输入不在静态导入图里，影响选择靠第 14 节的资源边选中这条测试（1.4.12 D0 第 1 部分，gate-log §13.359）。

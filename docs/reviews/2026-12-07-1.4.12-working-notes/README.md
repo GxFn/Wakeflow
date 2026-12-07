@@ -1,0 +1,12 @@
+# 1.4.12 的工作笔记（原始）
+
+各批的设计说明、对它的挑错、维护者的决定与独立评审。原样归档的工作笔记，以路线 [2026-12-05-roadmap-after-1.4.11.md](../2026-12-05-roadmap-after-1.4.11.md) 第 3 节与门日志为准；`*-decisions.md` 是各批实际照做的决定。评审里的行号是评审当时那一道工作树上的行号。
+
+| 文件 | 标题 | 行数 |
+| --- | --- | --- |
+| [d0-1-review.md](./d0-1-review.md) | 1.4.12 D0 part 1 - independent review (register made true) | 200 |
+| [d0-2-review.md](./d0-2-review.md) | 1.4.12 D0 part 2 - independent review (reference documents against the code) | 169 |
+| [d0-3-review.md](./d0-3-review.md) | 1.4.12 D0 part 3 - independent review (row dispositions) | 230 |
+| [e1-step-states-design.md](./e1-step-states-design.md) | 1.4.12 第 E1 批设计：测试步骤的三种状态（H29）与同一原因的停止规则（H30） | 252 |
+| [e1-step-states-critique.md](./e1-step-states-critique.md) | Critique of the E1 step-states design (adversarial, read-only) | 147 |
+| [e1-step-states-decisions.md](./e1-step-states-decisions.md) | E1 (H29 + H30): the maintainer's decisions on the design note (2026-12-07) | 115 |

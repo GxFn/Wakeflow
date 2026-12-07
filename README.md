@@ -43,7 +43,7 @@ from a single TypeScript source.
   which.
 - **Four skills** — `wakeflow-controller`, `wakeflow-design`,
   `wakeflow-target`, `wakeflow-test`. Each window loads the one for its role.
-- **Twenty MCP tools** — every state change is a preview-then-apply or an
+- **Twenty-one MCP tools** — every state change is a preview-then-apply or an
   append-only call with a stable result shape; reads never write.
 - **Pods** — a second complete window set working in its own worktree, for
   running two pieces of work at once without them colliding.
@@ -231,7 +231,7 @@ listed in `leftBehind` removed too; it names each leftover (`fresh-*-present`).
 
 ## The tool surface
 
-Twenty public MCP tools. Effect tools run as `preview` then `apply` against the
+Twenty-one public MCP tools. Effect tools run as `preview` then `apply` against the
 previewed plan digest; append tools take an idempotency key and replay cleanly;
 read tools never write.
 
@@ -240,7 +240,7 @@ read tools never write.
 | Workspace | `wakeflow_maintain_workspace` — fresh-initialize, reconfigure, reconcile, detach-repository, detach-workspace |
 | Windows | `wakeflow_register_window_binding` — inspect a launch intent, register a handshake, replace a window, release a work claim |
 | Requirements | `wakeflow_publish_requirement` — preview the summary, publish to the board; `wakeflow_inspect_board` |
-| Demand | `wakeflow_create_demand` (claiming a package creates the Demand), `wakeflow_complete_demand` (complete and archive in one transaction), `wakeflow_cancel_demand`, `wakeflow_continue_demand` (continue an archived Demand, or record the user's answer to an escalation) |
+| Demand | `wakeflow_create_demand` (claiming a package creates the Demand), `wakeflow_quick_demand` (one sentence into a small Demand for one repository, with a single confirmation), `wakeflow_complete_demand` (complete and archive in one transaction), `wakeflow_cancel_demand`, `wakeflow_continue_demand` (continue an archived Demand, or record the user's answer to an escalation) |
 | Tasks and delivery | `wakeflow_plan_target_task` (implementation and test packages), `wakeflow_prepare_delivery` (one call: envelope, prompt, work claim and send permit), `wakeflow_record_delivery_outcome`, `wakeflow_rearm_delivery` |
 | Results and review | `wakeflow_import_target_result`, `wakeflow_inspect_target_result_review`, `wakeflow_record_implementation_review_decision`, `wakeflow_record_test_review_decision` |
 | Evidence | `wakeflow_record_evidence` — managed paths, hook observations, links, commits |
@@ -277,13 +277,13 @@ Everything hand-written is TypeScript under `src/`, `tooling/` and `tests/`;
 | `assets/agent-text/` | The single source of the skills, commands and READMEs shipped in both artifacts; host differences are twelve placeholders filled by each host's profile. |
 | `assets/brand/`, `assets/release/version.json` | Brand assets and the single release version input. |
 | `tooling/` | Build, codegen, architecture, test and release tooling. |
-| `tests/` | Unit, capability, host, artifact and scenario tests; `tests/scenarios/` runs the 26 end-to-end scenarios through the public tools in a disposable workspace, once per host (Codex and Claude Code). |
+| `tests/` | Unit, capability, host, artifact and scenario tests; `tests/scenarios/` runs the 32 end-to-end scenarios through the public tools in a disposable workspace, on the Claude Code desktop combination (the Codex and tmux combinations are covered by their host tests and the artifact smoke). |
 | `plugins/` | The two generated plugin artifacts. Rebuild them; do not edit them. |
 | `docs/` | The development documentation system; start at `docs/README.md`. |
 
 ```sh
 npm test                       # typecheck, architecture rules, lint, format, knip, tests, schema drift, artifact check
-npm run scenario:acceptance    # the end-to-end scenarios only (both hosts)
+npm run scenario:acceptance    # the end-to-end scenarios only
 npm run build:artifacts        # build both artifacts into .build/artifacts (candidates)
 npm run build:artifacts:committed  # rebuild plugins/ from source
 npm run build:check            # rebuild and compare against plugins/ byte for byte

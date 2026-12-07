@@ -24,6 +24,7 @@
     "helpers:check": "tsc -b tooling/tsconfig.json --pretty false && node .build/tooling/codegen/helper-assets.js check --repo-root .",
     "refusals:build": "tsc -b tooling/tsconfig.json --pretty false && node .build/tooling/codegen/refusal-reference.js build --repo-root .",
     "refusals:check": "tsc -b tooling/tsconfig.json --pretty false && node .build/tooling/codegen/refusal-reference.js check --repo-root .",
+    "register:build": "node tooling/codegen/open-items-register.mjs build --repo-root .",
     "check:typescript": "npm run typecheck && npm run check:architecture && npm run lint && npm run format:check && npm run check:unused && npm run check:unused:production && npm run test:typescript && npm run schema:check && npm run helpers:check && npm run refusals:check && npm run build:check",
     "release:check": "tsc -b tooling/tsconfig.json --pretty false && node .build/tooling/release/check-release-consistency.js --require-main --require-clean --require-tag --require-remote --require-remote-gate",
     "test": "npm run check:typescript",

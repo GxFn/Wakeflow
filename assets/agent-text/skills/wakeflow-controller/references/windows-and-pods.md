@@ -179,7 +179,11 @@ not kept. Where inspect reports `launchValues`, they say what the session
 had and what the launch uses. A relaunch applies them. A resume does not:
 on Claude Code under tmux a resume or an in-place restart passes neither
 model nor permission mode, so the session keeps its own and only the effort
-applies; under desktop sessions a resume passes none of the three. After a
+applies; under desktop sessions a resume passes none of the three. A relaunch
+on Claude Code under desktop sessions does not apply the effort either: the
+app runs the taken-over session at the app's own effort, so there you also
+say that the configured effort is not applied and that the user sets it in
+that window. After a
 relaunch, before anything is delivered to that window, name it and, in one
 sentence, every value whose `source` is not `configured` - `session` (the session's tighter value is
 kept), `tightened` or `not-kept` (the session's value is not kept; the

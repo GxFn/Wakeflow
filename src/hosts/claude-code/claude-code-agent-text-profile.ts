@@ -164,7 +164,8 @@ const WINDOW_LAUNCH =
   "the refused windows again; a user who declines opens that folder in the desktop app or " +
   "runs `claude` there and accepts the trust dialog). After each registration set the session's permission mode " +
   "with the desktop `set_session_permission_mode` tool to the `value` that step of the window's " +
-  "inspect carries (the app reapplies the folder's remembered mode when it takes the session " +
+  "inspect carries, or `launchValues.permissionMode.used` where no step launched it " +
+  "(the app reapplies the folder's remembered mode when it takes the session " +
   "over; the user approves its card once per folder; a configured `bypassPermissions` is set " +
   "as `auto` there, which you tell the user in plain words) and its title with the desktop " +
   "`set_session_title` tool. The observation of one " +
@@ -528,7 +529,8 @@ const HOST_TRUST_STEPS_EN = [
   "is kept within what the config allows, so a",
   "window that already runs in a tighter mode keeps it until you change it there; under the tmux",
   "transport its mode and reasoning effort also come back when it is resumed, and the effort is",
-  "kept at a relaunch too (under desktop sessions a relaunch uses the configured effort for now).",
+  "kept at a relaunch too (under desktop sessions it is not: the app runs a relaunched session at",
+  "its own effort until you set it in that window).",
   "When it relaunches a window, the Controller tells you each value it kept from that window,",
   "tightened to the config or could not keep.",
   "",
@@ -578,7 +580,7 @@ const HOST_TRUST_STEPS_ZH = [
   "Controller 会告诉你是哪个窗口在问。你的账号没有 auto 模式时，让 Controller 经维护把",
   "`hosts.claude-code.launch.permissionMode` 设为 `acceptEdits`；之后窗口执行命令时会弹权限确认。",
   "你在窗口里改的会留着：重开时权限模式在配置允许的范围内保留，",
-  "所以已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改；tmux 传输下恢复时权限模式与推理强度照旧，重开时推理强度也保留（桌面会话传输下重开暂时用配置的强度）。",
+  "所以已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改；tmux 传输下恢复时权限模式与推理强度照旧，重开时推理强度也保留（桌面会话传输下不保留：重开的会话按 app 自己的强度跑，要在那个窗口里设）。",
   "Controller 重开窗口时会说出哪些取值是从那个窗口保留的、被收紧到配置的或没能保留的。",
   "",
   "tmux 传输下，窗口只在 tmux 服务还在运行时存在。tmux 服务没了（比如机器重启之后），在工作区目录里启动",

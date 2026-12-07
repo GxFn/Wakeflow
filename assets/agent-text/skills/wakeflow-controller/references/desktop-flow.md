@@ -39,10 +39,17 @@ not depend on the transport stays in `references/windows-and-pods.md` and
 3. Right after each registration call the desktop
    `set_session_permission_mode` tool with the window's `desktop.sessionId`
    and the `value` its inspect step carries: the app applied the folder's
-   remembered mode when it took the session over. That value is the
+   remembered mode when it took the session over. Where the launch was not a
+   step of the judgment - the user asked for a fresh session in a window that
+   was fine, so inspect carries no step - the value is
+   `launchValues.permissionMode.used` of the inspect result you piped into
+   `launch`. That value is the
    configured mode (`auto` unless the config says otherwise) or the tighter
-   mode a relaunched session kept; a configured `bypassPermissions` is set
-   as `auto` here, which you tell the user in plain words. The app may show
+   mode a relaunched session kept: set it as it stands, never the
+   configured mode in its place and never a mode you work out yourself;
+   a configured `bypassPermissions` is set
+   as `auto` here, which you tell the user in plain words - the value
+   already carries that. The app may show
    one approval card; the user approves it once per folder and the folder
    remembers it. When the tool refuses or the user declines the card, do not
    retry: name the window and the mode it should have, ask the user to set it
@@ -148,7 +155,13 @@ this transport:
   delivery it refused is re-armed and sent again.
 - `launch`, then `replace`, then `set_session_permission_mode` with the
   step's `value` and `set_session_title`, replaces a session that no longer
-  exists.
+  exists. A fresh session the user asks for in a window that is fine and
+  holds no claim (inspect's `claim`) takes the same four after they agree
+  and you have archived the old one (`archive_session`); no step carries the
+  mode then (Step 1, item 3), and the values are named as after any relaunch
+  (`references/windows-and-pods.md`). While the window holds a claim,
+  `replace` is refused `claim-held`: tell the user it has work in progress
+  and archive nothing.
 - `rebind --window <windowId>` (the inspect result piped in), then `replace`,
   adopts the session a `/clear` started: the desktop id stays, the helper
   prints the creation observation of the new session. It refuses

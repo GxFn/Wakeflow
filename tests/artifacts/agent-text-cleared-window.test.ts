@@ -99,6 +99,9 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       // 不带模型与权限模式，桌面上恢复（发一条消息或 unarchive）三项都不带；所以只在重开之后说出（B8 评审 M1、S1）。
       "and that a hand-set model is not kept; for each, the way back: change it in that window, and one turn there makes it count",
       "A relaunch applies them. A resume does not: on Claude Code under tmux a resume or an in-place restart passes neither model nor permission mode, so the session keeps its own and only the effort applies; under desktop sessions a resume passes none of the three.",
+      // 1.4.11 desktop 一轮（批 B9）：桌面上重开带的推理强度活不过 app 的接管——接管的会话按 app 自己的强度跑（启动时
+      // 要的是 high，投递那一回合的停止记录是 medium；登记簿 X40），Controller 却照配置对使用者说"强度是 high"。
+      "A relaunch on Claude Code under desktop sessions does not apply the effort either: the app runs the taken-over session at the app's own effort, so there you also say that the configured effort is not applied and that the user sets it in that window.",
       "After a relaunch, before anything is delivered to that window, name it",
       "a change made after its last turn, in a cleared session before it was adopted, or to the effort before the first turn after a restart is not seen",
       "Where `launchValues` is null, the fresh session starts at the configured values",

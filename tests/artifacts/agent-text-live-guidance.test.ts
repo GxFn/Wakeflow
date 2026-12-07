@@ -574,7 +574,8 @@ test("Q4：窗口缺省以 auto 权限模式启动；没有 auto 的账号经维
       "a window that already runs in a tighter mode keeps it until you change it there",
       // 推理强度只在 tmux 上随重开保留（1.4.11，登记簿 X40）；重开时说出的是来源不是 configured 的每一项。
       "under the tmux transport its mode and reasoning effort also come back when it is resumed",
-      "under desktop sessions a relaunch uses the configured effort for now",
+      // 1.4.11 desktop 一轮（批 B9）量到了：启动时要的强度活不过 app 的接管（要的是 high，跑的是 medium）。
+      "under desktop sessions it is not: the app runs a relaunched session at its own effort until you set it in that window",
       "the Controller tells you each value it kept from that window, tightened to the config or could not keep",
     ],
     "Claude README",
@@ -586,7 +587,7 @@ test("Q4：窗口缺省以 auto 权限模式启动；没有 auto 的账号经维
       "一次性的问题",
       "`hosts.claude-code.launch.permissionMode` 设为 `acceptEdits`",
       "已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改",
-      "桌面会话传输下重开暂时用配置的强度",
+      "桌面会话传输下不保留：重开的会话按 app 自己的强度跑，要在那个窗口里设",
       "会说出哪些取值是从那个窗口保留的、被收紧到配置的或没能保留的",
     ],
     "Claude README.zh-CN",
@@ -1100,6 +1101,18 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "right after registration you set the mode the inspect step carries (Step 1)",
       "on this transport you never set another session to `bypassPermissions`",
       "Nothing sets reasoning effort after the takeover",
+      // 1.4.11 desktop 一轮（批 B9）：使用者要求给一个正常的窗口换新会话时，判断是 none、没有步骤，也就没有那个
+      // `value`；Controller 退回去设了配置的 auto，使用者选的手动模式没有保留（inspect 的 `launchValues` 写的是
+      // 保留）。没有步骤时取 `launchValues.permissionMode.used`，更紧的模式不被配置的取值顶掉。接管之后的强度量到了：
+      // app 不保留启动时要的那个（X40）。
+      "Where the launch was not a step of the judgment - the user asked for a fresh session in a window that was fine, so inspect carries no step - the value is `launchValues.permissionMode.used` of the inspect result you piped into `launch`.",
+      "set it as it stands, never the configured mode in its place and never a mode you work out yourself",
+      // 评审 S1：持有认领的窗口也是"正常的窗口"，`replace` 会被 `claim-held` 拒绝——先归档再启动就收不了场。
+      "A fresh session the user asks for in a window that is fine and holds no claim (inspect's `claim`) takes the same four after they agree and you have archived the old one (`archive_session`)",
+      "While the window holds a claim, `replace` is refused `claim-held`: tell the user it has work in progress and archive nothing.",
+      "the app does not keep the one the background session started with: the session runs at the app's own effort until the user sets it in that window",
+      // 评审 S2：Controller 读不到停止记录里的强度；它能读的是 app 的 `get_session`（没设过时不报这一项）。
+      "Never tell the user a session has the configured effort: it has what `get_session` reports for it, and where that reports none, the app's own.",
       // 使用者 2026-12-01：使用者在窗口里主动改的东西（模型、权限模式）不影响任何事，只更新记录，非必要不提醒。
       // 启动时设一次；之后的不同是使用者的选择，不设回去，也不单独汇报；窗口真的停下来要权限时才是"需要注意"。
       "after step 3 of Step 1 those are the user's to change in that session",

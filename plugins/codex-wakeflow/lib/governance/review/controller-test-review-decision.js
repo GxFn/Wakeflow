@@ -23,7 +23,7 @@ import { normalizeControllerReviewCallbackLanding, normalizeControllerReviewResu
  * （附分类：product-defect 走授权返工，needs-decision 走用户决策，harness-defect 点名写错的步骤、由用户在
  * Wakeflow 给的换合同与照旧之间选，1.4.11 B4）（ADR-0012 D4）。
  * 分类到决定的准入由切片按逐步记录判定；本记录只约束形状与最小一致性。Result 的
- * completed 与 pass 都不能替代本记录中的独立检查。
+ * 标签与 pass 都不能替代本记录中的独立检查。
  *
  * 1.4.8 的可选成员：检查上的 `stepIds`（它核的是合同里的哪几步；与决定顶层的重跑范围 `stepIds` 是两个
  * 成员）与 `establishedBy`、blocked 决定的 `waitingOn`、续接依据里的 `userAnswer`。它们没写就是缺席
@@ -97,7 +97,8 @@ function checksOf(wire) {
 }
 /**
  * 决定与评估、检查、范围、升级的最小一致性（ADR-0012 D4）：
- * accept 要求 completed、satisfied/sufficient、检查全过、无阻塞、有完成证据；
+ * accept 要求 satisfied/sufficient、检查全过、无阻塞、有完成证据——不看结果的标签：范围内每一步有记录且
+ * 并集通过由切片按逐步记录判定（1.4.11 B7b，此前要求 completed）；
  * request-another-attempt 要求 inconclusive 或 insufficient、带范围；escalate 当且仅当带分类：
  * product-defect 要求 defect-observed/sufficient 且有失败检查，needs-decision 与 harness-defect 不能是 satisfied；
  * blocked 要求阻塞原因；`waitingOn` 只属于 blocked（位置指到它自己）。分类到决定的路由由切片按逐步记录判定。
@@ -108,8 +109,7 @@ function assertControllerTestReviewJudgment(judgment, resultOutcome, targetCompl
     if (escalates !== (escalation !== null) ||
         (decision === "request-another-attempt") !== (stepIds !== null) ||
         (decision === "accept" &&
-            (resultOutcome !== "completed" ||
-                targetCompletion === null ||
+            (targetCompletion === null ||
                 assessment.conclusion !== "satisfied" ||
                 assessment.evidenceSufficiency !== "sufficient" ||
                 checks.some((check) => check.outcome !== "passed") ||

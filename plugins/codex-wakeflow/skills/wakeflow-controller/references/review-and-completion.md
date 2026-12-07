@@ -184,30 +184,32 @@ waited on (the unit resumes with `condition-cleared`), or has answered its
 escalation (`decision-recorded`), those environment steps may take another
 attempt of the same frozen contract, still inside the budget. Another attempt
 names the failed steps and every step the report left unobserved without an
-approved baseline - a `needs-review` report may omit steps, and an omitted
-step is pending, not waived - while passed steps keep their results and are
-not rerun; naming a passed step or leaving a pending one out is refused. Like
+approved baseline, while passed steps keep their results and are not rerun;
+naming a passed step or leaving a pending one out is refused. Like
 rework, it carries at least one `failed` or `inconclusive` independent check
-with an `inconclusive` conclusion or `insufficient` evidence.
+with an `inconclusive` conclusion or `insufficient` evidence. Accept needs
+every step in the attempt's scope reported, whatever the result's label
+(`step-unreported:<id>`): a step a report omits is never waived.
 
 For a product-defect escalation, map every failed product-defect step to its
 affected implementation baseline; do not include flakiness, harness, missing
 evidence or environment failures in that product repair authorization. Those
 failures remain in the report. After the product fix is accepted, plan the
-retest listing every acceptance criterion again - the steps that already passed
-may stay unrun and are accepted on the previous generation's baseline - and
-apply the usual failure classification rules. Only prior passing steps can
-supply a passing baseline; issuing a repair authorization does not turn another
-failed step into a pass.
+retest listing every acceptance criterion again - Test runs every step of its
+first attempt, since a step left unreported keeps the result from being
+accepted - and apply the usual failure classification rules. Only prior
+passing steps can supply a passing baseline; issuing a repair authorization
+does not turn another failed step into a pass.
 
 When a step or the harness that ran it is wrong - the step's expected value,
 method or setup contradicts the criterion or the code facts, or Test's own
 harness failed it - Test's `recommendedAction` says which way it goes: another
 attempt when a corrected run of the same frozen step could pass, the way out
-when the step's text must change, as for a failed step Test classed
-`needs-decision`, which no rerun settles. Record `escalate` with classification
-`harness-defect` and `stepIds` naming the failed steps Test classed
-`harness-defect` or `needs-decision`. Leave `userDecision.options` out: Wakeflow
+when the step's text must change, as for every other failed step no rerun
+settles: one Test classed `needs-decision` or `out-of-scope`, and one `flaky`
+a second attempt in a row (its rerun is refused as `flaky-repeat:<id>`).
+Record `escalate` with classification `harness-defect` and `stepIds` naming
+those steps. Leave `userDecision.options` out: Wakeflow
 writes `replace-test-contract`, whose `impact` gives Test's recommended action
 for each named step (one line each, cut when long), and `keep-test-contract`,
 whose `impact` says whether a rerun remains. A passed or product-defect step
@@ -361,7 +363,10 @@ language and already name the target and the criterion - then name the page
 zero, say how many more the page lists; when `attention.state` is
 `unavailable`, say the list was not computed and name the page. The lines
 number the targets in the order you planned them: say once which repository
-each number is. Do not retell the rest of the page.
+each number is, and for each repository the branch and the commits its
+accepted result reported (the page's section on what changed lists them) and
+that Wakeflow pushed and merged nothing - those steps are the user's. Do not
+retell the rest of the page.
 
 When `attention.answersRecorded` is not zero, end that report with one
 question, once per Demand: the page lists what the user answered in this

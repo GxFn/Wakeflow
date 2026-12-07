@@ -106,11 +106,13 @@ someone would otherwise be tempted to include.
 checkable items. Requirement, bug and supplement packages are rejected before
 publication when this list is absent or empty; prose and tables do not create
 referenceable items. Only top-level items count: a line starting (after at most
-three spaces) with `-`, `*`, `+`, `1.` or `1)` and a space; a bullet indented
-under an item is part of that item, not a criterion of its own, and the ids
-`ac-1`, `ac-2`, … follow the top-level order, not the numbers you write. The
-confirmation summary shows the section as that parsed list, so what the user
-confirms is exactly what the Controller will reference.
+three spaces) with `-`, `*`, `+`, `1.` or `1)` and a space. A bullet under an
+item is part of that item only when indented to the item's content column - at
+least three spaces under `1. `, two under `- ` - while one indented less is a
+criterion of its own; an indented line that is not a bullet joins the item at
+any indent. The ids `ac-1`, `ac-2`, … follow the top-level order, not the
+numbers you write. The confirmation summary shows the section as that parsed
+list, so what the user confirms is exactly what the Controller will reference.
 These are load-bearing: the Controller binds each task's acceptance anchors to
 these items by their position, and a target's report answers them one by one.
 So each item must be:
@@ -251,8 +253,10 @@ top-level item of this section that starts with the criterion's `ac-N`: what
 is observed, how (the command or the action, taken from the code facts you
 read) and against what (an expected value, a baseline run, a threshold).
 Write the checks here and never under the criterion: a line indented under a
-criterion becomes part of that criterion's text, which the user confirms and
-nobody may change afterwards. Who runs a check follows from the mode: the
+criterion becomes part of that criterion's text (a bullet from the content
+column on - three spaces under `1. `, two under `- `; indented less it is a
+criterion of its own), which the user confirms and nobody may change
+afterwards. Who runs a check follows from the mode: the
 Controller hands it to the target as the anchor's probe, and the target runs
 what its checkout can run before its first edit and after its last commit;
 under `real-environment` Test also runs it in the environment, as a step of

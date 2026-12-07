@@ -1,3 +1,4 @@
+import { isClosedTestGenerationPhase } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import { failWith, ModuleError } from "../../../foundation/error/module-error.js";
 /**
  * Wakeflow Governance / Demand Model / Aggregate Model：聚合状态的形状：每个阶段的目标状态、投递与结果的摘要、聚合错误。只有类型、错误与两个不读状态以外任何东西的小函数。
@@ -36,6 +37,17 @@ export function lastTestAttempt(lineage) {
 export function currentTestTargetsOf(state) {
     const historical = state.continuation?.historicalTestTargetIds ?? [];
     return state.targetTasks.filter((target) => target.workType === "test" && !historical.includes(target.targetTaskId));
+}
+/**
+ * Demand 当前的目标：没有被替换的实现目标，加上当前测试代际里没有收尾的 test 目标（产品缺陷修复或合同替换收掉的
+ * 代际不算，`isClosedTestGenerationPhase`）。验收覆盖（只数其中已接受的）、required-evidence 门与完成的转换
+ * 读的是这同一份：后来的记录替换掉的包不再算数（1.4.11 B7b）。
+ */
+export function currentTargetsOf(state) {
+    return Object.freeze([
+        ...state.targetTasks.filter((target) => target.workType !== "test" && target.phase !== "superseded"),
+        ...currentTestTargetsOf(state).filter((target) => !isClosedTestGenerationPhase(target.phase)),
+    ]);
 }
 class DemandAggregateStateError extends ModuleError {
     static code = "wakeflow-demand-aggregate-state";

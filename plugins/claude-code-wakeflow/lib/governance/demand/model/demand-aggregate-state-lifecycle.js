@@ -1,6 +1,6 @@
 import { isClosedTestGenerationPhase, TEST_CONTRACT_DECISION_OPTIONS, TEST_CONTRACT_REPLACEMENT_OPTION, } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeTaskPackageDigest } from "../../tasking/task-package.js";
-import { currentTestTargetsOf, fail, } from "./demand-aggregate-state-model.js";
+import { currentTargetsOf, currentTestTargetsOf, fail, } from "./demand-aggregate-state-model.js";
 import { compareText, computeDemandAggregateStateDigest, parseDemandAggregateState, } from "./demand-aggregate-state-wire.js";
 /** `lifecycle.demand-escalated.v1`：活动 Demand 进入等待决定；同一时刻只能有一个未回答的升级。 */
 export function escalateDemandAggregateState(current, escalation, escalationEventId) {
@@ -332,9 +332,12 @@ export function cancelDemandAggregateState(current) {
 }
 /** `lifecycle.demand-completed.v1`使用的成功终态转换。 */
 export function completeDemandAggregateState(current, completion) {
-    const implementationTargets = current.targetTasks.filter((target) => target.workType !== "test" && target.phase !== "superseded");
+    // 当前目标与验收覆盖、required-evidence 门读同一份（`currentTargetsOf`，1.4.11 B7b）；
+    // controller-only 的判定还要看收尾了的代际。
+    const targets = currentTargetsOf(current);
+    const implementationTargets = targets.filter((target) => target.workType !== "test");
+    const openTestTargets = targets.filter((target) => target.workType === "test");
     const testTargets = currentTestTargetsOf(current);
-    const openTestTargets = testTargets.filter((target) => !isClosedTestGenerationPhase(target.phase));
     // research（not-applicable）没有测试环节，也允许零实现目标：完成物是受管证据（§13.94 D8）。
     const testingClosed = completion.testingMode === "controller-only" || completion.testingMode === "not-applicable"
         ? testTargets.length === 0

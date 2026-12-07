@@ -29,7 +29,7 @@ import { createImplementationTargetResultReport } from "../../governance/result/
 import { targetResultIdForClaim, } from "../../governance/result/target-result.js";
 import { classifyTargetSessionPrompts, unobservedTargetSessionPrompts, } from "../../governance/result/target-session-prompts.js";
 import { deriveTargetResultCallbackId, deriveTargetResultCallbackStatus, createTargetResultCallbackRecord, } from "../../governance/result/target-result-callback.js";
-import { createTestTargetResult, TestTargetResultError, } from "../../governance/result/test-target-result.js";
+import { createTestTargetResult, TestTargetResultError, unreportedTestStepIds, } from "../../governance/result/test-target-result.js";
 import { createTestTargetResultReport } from "../../governance/result/test-target-result-report.js";
 import { createControllerImplementationReviewDecision, } from "../../governance/review/controller-implementation-review-decision.js";
 import { createControllerProductDefectRemediationAuthorization, } from "../../governance/review/controller-product-defect-remediation-authorization.js";
@@ -753,6 +753,7 @@ function testUnitView(history, unit, targetCompletion) {
         steps,
         admission: Object.freeze({
             outcome: result.report.outcome,
+            unreportedStepIds: unreportedTestStepIds(result.report, target.taskPackage, result.testExecution.stepIds),
             targetCompletion,
             steps,
             attemptCount: aggregateTarget.testAttempts.length,

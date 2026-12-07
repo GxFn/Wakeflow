@@ -19,14 +19,16 @@ inside the container already.
 
 ## Before the first tool call
 
-Run the host preflight the windows reference names and read it back. A missing
-or unsupported tool - `node` outside the supported range, `claude`
-unavailable, or on Claude Code the window transport's own prerequisite
-(`tmux` for tmux panes; the desktop app running and signed in for desktop
-sessions) - is the first thing to tell the user, with the one thing to install
-or open; do not start the workspace conversation until the preflight is clean. The directory must be a Git repository of its own and
-must not be a product repository root; if it is not a repository yet, run
-`git init` there yourself once the user agrees.
+Check by name what the workspace will need: `node` inside the supported
+range, `git`, and on Claude Code `claude` and the window transport's own
+prerequisite (`tmux` for tmux panes; the desktop app running and signed in for
+desktop sessions). A missing or unsupported tool is the first thing to tell
+the user, with the one thing to install or open; do not start the workspace
+conversation until they are all there. Where the windows reference names a
+host preflight, it runs a helper that only the fresh-initialize apply writes,
+so it runs after apply, at the start of the bootstrap. The directory must be a
+Git repository of its own and must not be a product repository root; if it is
+not a repository yet, run `git init` there yourself once the user agrees.
 
 ## The conversation
 

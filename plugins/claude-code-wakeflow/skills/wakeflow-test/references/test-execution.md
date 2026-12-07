@@ -140,7 +140,9 @@ change, or any failed `needs-decision` step, is not rerun: the Controller
 puts it to the user, who reads your `recommendedAction` for each named step -
 joined into one line and shortened when long, so put the corrected step
 first - and may replace the contract: then the named steps may change, every
-other step stays word for word.
+other step stays word for word. A failed `out-of-scope` step, and one `flaky`
+a second attempt in a row, are named in the same escalation, so the user
+reads their `recommendedAction` too.
 
 ## Before you call a step a product defect
 

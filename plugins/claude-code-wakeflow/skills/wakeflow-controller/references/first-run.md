@@ -19,14 +19,16 @@ inside the container already.
 
 ## Before the first tool call
 
-Run the host preflight the windows reference names and read it back. A missing
-or unsupported tool - `node` outside the supported range, `claude`
-unavailable, or on Claude Code the window transport's own prerequisite
-(`tmux` for tmux panes; the desktop app running and signed in for desktop
-sessions) - is the first thing to tell the user, with the one thing to install
-or open; do not start the workspace conversation until the preflight is clean. The directory must be a Git repository of its own and
-must not be a product repository root; if it is not a repository yet, run
-`git init` there yourself once the user agrees.
+Check by name what the workspace will need: `node` inside the supported
+range, `git`, and on Claude Code `claude` and the window transport's own
+prerequisite (`tmux` for tmux panes; the desktop app running and signed in for
+desktop sessions). A missing or unsupported tool is the first thing to tell
+the user, with the one thing to install or open; do not start the workspace
+conversation until they are all there. Where the windows reference names a
+host preflight, it runs a helper that only the fresh-initialize apply writes,
+so it runs after apply, at the start of the bootstrap. The directory must be a
+Git repository of its own and must not be a product repository root; if it is
+not a repository yet, run `git init` there yourself once the user agrees.
 
 ## The conversation
 
@@ -100,7 +102,7 @@ registered but started again.
 ## The handover card
 
 When every window is registered and `wakeflow_status` names
-`requirement-authoring` as the next action: show one card and nothing else, for the transport this workspace uses. Under the tmux transport: the tmux session name and the one command to get there (the helper's `attach` when the user is outside tmux, its `switch` when they are already inside); the windows in that session, one line each - `Controller` (where they give instructions and ask what is next), `Design` (where a requirement is written with the agent), one window per product repository (where that repository's work happens; it waits for a delivery from the Controller and is never given tasks by hand), `Test` (where the test contract runs); how to move - `Ctrl-b n` next window, `Ctrl-b p` previous, `Ctrl-b s` to pick a session, `Ctrl-b d` to detach while everything keeps running; how to read the window list - a green `+` after a window name means it is working, a red `?` means it is waiting for you, nothing means idle; the hooks write them, a hint and never evidence; how to come back later - the same `attach` command, the sessions outlive the terminal. Under desktop sessions: the sessions in the desktop app's sidebar, filed in one group named after the program (a worktree pod gets its own group, `<program> · <pod>`), one line each with the same four roles in the same words, and which of them is the Controller (this setup session is not it and is archived after the card); how to move - click a session in the sidebar; how to read the sidebar - the app's own markers say when a session is working, has unread output or waits for you, no Wakeflow mark is added; how to come back later - open the desktop app's Code tab, the sessions are kept there. On either transport: long runs - keep the machine awake yourself, Wakeflow runs no background process; what to do first - switch to the Design window and describe the first requirement in plain words, come back to the Controller when Design says the package is published; `/wakeflow:status` in the Controller answers "what is next" from then on.
+`requirement-authoring` as the next action: show one card and nothing else, for the transport this workspace uses. Under the tmux transport: the tmux session name and the one command to get there (the helper's `attach` when the user is outside tmux, its `switch` when they are already inside); the windows in that session, one line each - `Controller` (where they give instructions and ask what is next), `Design` (where a requirement is written with the agent), one window per product repository (where that repository's work happens; it waits for a delivery from the Controller and is never given tasks by hand), `Test` (where the test contract runs); how to move - `Ctrl-b n` next window, `Ctrl-b p` previous, `Ctrl-b s` to pick a session, `Ctrl-b d` to detach while everything keeps running; how to read the window list - a green `+` after a window name means it is working, a red `?` means it stopped at a permission prompt (a question asked in the conversation shows no mark), nothing means idle; the hooks write them, a hint and never evidence; how to come back later - the same `attach` command, the sessions outlive the terminal. Under desktop sessions: the sessions in the desktop app's sidebar, filed in one group named after the program (a worktree pod gets its own group, `<program> · <pod>`), one line each with the same four roles in the same words, and which of them is the Controller (this setup session is not it and is archived after the card); how to move - click a session in the sidebar; how to read the sidebar - the app's own markers say when a session is working, has unread output or waits for you, no Wakeflow mark is added; how to come back later - open the desktop app's Code tab, the sessions are kept there. On either transport: long runs - keep the machine awake yourself, Wakeflow runs no background process; what to do first - switch to the Design window and describe the first requirement in plain words, come back to the Controller when Design says the package is published; `/wakeflow:status` in the Controller answers "what is next" from then on.
 
 After the card, tell the user to close this setup session. Do not continue the
 main flow from here: from now on the Controller window is the Controller.

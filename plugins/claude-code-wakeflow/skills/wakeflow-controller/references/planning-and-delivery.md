@@ -32,10 +32,11 @@ lineage, not a correction.
   ("the testing decision's check for ac-3", naming the package for a
   supplement's criterion) instead of copying it.
 - **Required evidence kinds** - optional, and every kind you name is a
-  completion gate you must then satisfy with a record. For committed work
-  leave it out or name `commit` alone: the import records each reported
-  commit with its changed paths. Name `diff`, `test-output` or `document`
-  only when a criterion cannot be shown by the commit.
+  completion gate you must then satisfy with a record; the kinds of a package
+  that was replaced, or of a closed test generation, stop counting. For
+  committed work leave it out or name `commit` alone: the import records each
+  reported commit with its changed paths. Name `diff`, `test-output` or
+  `document` only when a criterion cannot be shown by the commit.
 
 Size the package to the task and state each fact once. The target reads the
 requirement documents you select as authority, so do not copy their sentences
@@ -162,8 +163,13 @@ failure neither the criteria nor the decisions section covers - park that
 result (`blocked`), keep the remaining targets moving, and ask the user once,
 when their answers are what the rest of the work waits for: every open
 question in one message, each with its options and your recommendation.
-While an escalation waits, planning, delivery and completion are refused for
-the whole Demand: keep it for the question that does stop everything.
+While an escalation waits, preparing or re-arming any delivery, planning a
+test target and completing are refused for the whole Demand
+(`awaiting-decision`), and so is a second escalation until the user has
+answered the first (`decision-rejected`); planning an implementation target,
+imports, evidence and the other targets' accept, rework, another-attempt and
+blocked decisions are not. Keep it for the question that does stop
+everything.
 (Parked here means a `blocked` result. A requirement package parked on the
 board with a trigger is Design's, and another thing.) While a parked result
 waits and another target can move, `next` names the one that can move.

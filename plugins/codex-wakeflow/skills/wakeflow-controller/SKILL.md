@@ -44,13 +44,16 @@ command syntax: the references and the tool descriptions hold it.
 - Never edit an active Demand root, a ledger record, a config file or a binding
   file by hand. If a call is refused, act on its `code` and `reason` as
   `references/refusals.md` says, then call again; never route around it.
-- A `code` of `unexpected` or `io-failure`, or one outside the closed table, is a failure, not a refusal:
-  there is no cause for you to fix. Retry at most once, only when `retryable` is true or the call was a
-  read; then run `wakeflow_status` and `wakeflow_verify`. When its `local-layout` gate names a `step:`,
-  preview `reconcile` and apply it as its `next` says (the user confirms a plan with a step outside the
-  short list in `workspace-maintenance.md`), then call again; otherwise stop and give the user
-  the tool name, `code`/`reason`, `details.incidentId`, any `causeCode` (an `E…` name such as `ENOSPC` is
-  the operating-system error they must fix) and any `causeReason` (what failed underneath). Edit nothing.
+- A `code` of `unexpected` or `io-failure`, or one outside the closed table,
+  is a failure, not a refusal: there is no cause for you to fix. Retry at most
+  once, only when `retryable` is true or the call was a read; then run
+  `wakeflow_status` and `wakeflow_verify`. When its `local-layout` gate names
+  a `step:`, preview `reconcile` and apply it as its `next` says (the user
+  confirms a plan with a step outside the short list in
+  `references/workspace-maintenance.md`), then call again; otherwise stop and
+  give the user the tool name, `code`/`reason`, `details.incidentId`, any
+  `causeCode` (an `E…` name such as `ENOSPC` is the operating-system error
+  they must fix) and any `causeReason` (what failed underneath). Edit nothing.
 - Never invent an identifier, a digest, a revision or an acceptance anchor.
   Carry back exactly what the previous call returned.
 - A preview writes nothing; apply only with what it returned. Claiming and
@@ -149,7 +152,11 @@ with `wakeflow_pod`: record the branch dispositions, then remove it once its win
 actions. `wakeflow_verify` is the strict read: each gate passes, fails, or is
 unavailable, and it repairs nothing. Run it when `status` looks wrong and
 whenever a delivery looked sent but no evidence arrived - not before a
-completion, which runs the same gates. An `overall` of `maintenance` means `maintenance.protocol` is not
+completion, which runs the Demand's own gates itself. With a Demand id, verify
+adds those gates in its `demand` section, outside `ok`. In the middle of a
+Demand some of them fail until the work is done (`work-claims-released` while
+a delivery is out, `requirement-coverage` before the last acceptance): report
+them as open gates, not as faults. An `overall` of `maintenance` means `maintenance.protocol` is not
 `idle`; act on its value first: `recovery-required` - an apply was interrupted,
 recover the recoverable residue's operation, or preview reconcile when none is; `busy` -
 another maintenance is running, wait and read status again, never recover it;
@@ -207,4 +214,7 @@ the host may resume the cut turn on its own - look first.
 Stop and ask the user when: a preview reports a blocker you cannot resolve
 without a decision; a host effect is unavailable; evidence contradicts a
 report; the Wakeflow tool server is unavailable or disconnected (ask them to
-reconnect it); or an action would need a second active Demand here.
+reconnect it; when it will not start, the host's log of that server may hold
+the line `outside the supported range`: the host starts a Node version the
+README's Install section refuses); or an action would need a second active
+Demand here.

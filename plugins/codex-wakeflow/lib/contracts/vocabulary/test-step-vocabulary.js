@@ -4,8 +4,9 @@
  * 判定由 Test 窗口逐步给出，整体判定由 Wakeflow 派生；失败分类决定机器路由：
  * product-defect 走授权返工，harness-defect、flaky、missing-evidence 再来一次，
  * environment 进入 blocked，out-of-scope 只记录，needs-decision 升级给用户。
- * 步骤本身写错、同一步改正后再跑也过不了时（1.4.11 B4），Test 判为 harness-defect 或 needs-decision 的未通过步骤
- * 可以经 `escalate{harness-defect}` 点名交给使用者，使用者选了换合同才授权一份替换合同。
+ * 步骤本身写错、同一步改正后再跑也过不了时（1.4.11 B4），再跑定不下来的未通过步骤（见
+ * `isContractReplacementNameable`）可以经 `escalate{harness-defect}` 点名交给使用者，使用者选了换合同才授权一份
+ * 替换合同。
  */
 export const TEST_STEP_VERDICTS = Object.freeze([
     "pass",
@@ -30,6 +31,19 @@ export const TEST_FAILURE_OWNERS = Object.freeze([
 ]);
 /** 允许 Test 任务再来一次的分类；其余分类各有自己的出口。 */
 export const RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS = Object.freeze(["harness-defect", "flaky", "missing-evidence"]);
+/**
+ * 一个未通过的步骤能不能在 `escalate{harness-defect}` 里点名、交给使用者换合同：Test 判为步骤本身错了
+ * （harness-defect）、要使用者决定（needs-decision）或超出合同范围（out-of-scope）的（1.4.11 B4，out-of-scope 自
+ * B7b），以及 flaky——只在它拒了重跑的那一次，即上一次尝试里同一步也判为 flaky（B7b）。这几种都再跑不出结论。
+ * 评审切片记录时与事件流审计读的是这同一条规则。
+ */
+export function isContractReplacementNameable(classification, flakyInPreviousAttempt) {
+    if (classification === "flaky")
+        return flakyInPreviousAttempt;
+    return (classification === "harness-defect" ||
+        classification === "needs-decision" ||
+        classification === "out-of-scope");
+}
 /** 测试合同里一步的标识：`ts-1` 到 `ts-99`，按编号排序。 */
 export const TEST_STEP_ID_PATTERN = /^ts-[1-9][0-9]?$/u;
 /**

@@ -188,8 +188,8 @@ export function deriveTestStepReferenceBlockers(input) {
 /**
  * 测试合同必须覆盖需求包验收标准的全部条目（§13.161 B4-1）：一个 Demand 当前代际只有一份测试
  * 合同，完成门又要求当前代际已接受的测试覆盖全集，漏掉的条目在规划时就拒绝，而不是归档时才发现
- * 无路可走。复测合同同样列全——上一代际已通过的步骤可以不跑，按基线计。并入了 supplement 包时全集是源需求
- * 与各包验收标准之和，包里的条目写作 `<requirementId>/ac-N`。
+ * 无路可走。复测合同同样列全，第一轮每一步都要跑：范围内没有记录的步骤让结果接受不了（1.4.11 B7b）。
+ * 并入了 supplement 包时全集是源需求与各包验收标准之和，包里的条目写作 `<requirementId>/ac-N`。
  */
 export function deriveTestContractCoverageBlockers(input) {
     const packages = criteriaPackages(input);

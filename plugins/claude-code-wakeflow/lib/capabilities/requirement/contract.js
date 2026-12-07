@@ -14,7 +14,7 @@ export const WAKEFLOW_REQUIREMENT_PUBLIC_SCHEMA_VERSION = 1;
 export const PUBLISH_REQUIREMENT_CONTRACT = wakeflowToolContract({
     name: "wakeflow_publish_requirement",
     title: "Publish Wakeflow Requirement Package",
-    description: "Publish one requirement package as the single handoff. publish: preview reads requirement.md, landing.md, and text attachments from the Design surface, checks the required sections for the demand type, scans privacy, and returns the one-page summary the user confirms (confirmation point 1); apply writes the immutable ledger record and puts a pending or parked row on the board in one call; recover re-derives the board row from that record by operationId (the requirementId). activate and withdraw move a package on the board with CAS. Wakeflow never creates a Demand here.",
+    description: "Publish one requirement package as the single handoff. publish: preview reads requirement.md, landing.md, and text attachments from the Design surface, checks the required sections for the demand type, scans privacy, and returns the one-page summary the user confirms (confirmation point 1). After the user's yes, fill the user-confirmation section and preview again with confirmation.confirmedAt: only that preview returns the planDigest apply needs. apply writes the immutable ledger record and puts a pending or parked row on the board in one call; recover re-derives the board row from that record by operationId (the requirementId). activate and withdraw move a package on the board with CAS. Wakeflow never creates a Demand here.",
     shape: "effect",
     destructive: true,
     requestSchema: WAKEFLOW_REQUIREMENT_PUBLICATION_REQUEST_SCHEMA,

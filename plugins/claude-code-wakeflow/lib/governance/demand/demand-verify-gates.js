@@ -14,6 +14,7 @@ import { managedEvidenceManifestRef, managedEvidencePayloadRootRef, } from "../e
 import { inspectLedgerAuthorityLayout } from "../ledger/ledger-authority-layout.js";
 import { readDemandAcceptanceCoverage } from "./demand-acceptance-coverage.js";
 import { DemandEventSourcingRepository } from "./event-sourcing/demand-event-sourcing-repository.js";
+import { currentTargetsOf, } from "./model/demand-aggregate-state-model.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 const MANIFEST_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$manifest.maximumBytes");
 function computeVerifyObservationDigest(gates) {
@@ -163,13 +164,14 @@ function researchEvidenceGate(input) {
         : gate("research-evidence", "fail", "document-evidence-missing");
 }
 /**
- * 任务包声明的证据要求（R4）：所有已规划包 `requiredEvidenceKinds` 的并集都要在受管证据里出现；
- * 没有任何包声明时不设此门。包从已规划事件重读（与 coverage 同一做法）。
+ * 任务包声明的证据要求（R4）：当前目标的包 `requiredEvidenceKinds` 的并集都要在受管证据里出现；
+ * 没有任何包声明时不设此门。当前目标与验收覆盖读的是同一份（`currentTargetsOf`，1.4.11 B7b）：被替换的包、
+ * 收掉的测试代际声明的种类不再算。包从已规划事件重读（与 coverage 同一做法）。
  */
 async function requiredEvidenceGate(input) {
     const repository = new DemandEventSourcingRepository(input.demandRoot);
     const required = new Set();
-    for (const target of input.loaded.aggregate.state.targetTasks) {
+    for (const target of currentTargetsOf(input.loaded.aggregate.state)) {
         const planned = await repository.findTargetTaskPlannedEvent(target.taskPackageId, signalOptions(input.signal));
         for (const kind of planned?.event.data.taskPackage.requiredEvidenceKinds ?? [])
             required.add(kind);

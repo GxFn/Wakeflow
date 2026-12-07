@@ -1,5 +1,5 @@
 import type { TimedEvent } from "../metrics/archive-reading.js";
-import type { RuntimeHookRecord } from "../metrics/archive-runtime.js";
+import type { RuntimeHookRecord, RuntimeTestStepRecord } from "../metrics/archive-runtime.js";
 import {
   deliveriesOf,
   helperPick,
@@ -8,11 +8,12 @@ import {
   sessionsOf,
 } from "../metrics/workspace-census.js";
 import {
-  beyondRetention,
   type DemandView,
+  hookRecordsIncomplete,
   inSegment,
   isNotObserved,
   type NotObserved,
+  nudgeRecordsIncomplete,
   type RowScope,
   type SlotScope,
   slotRecords,
@@ -25,10 +26,15 @@ import type {
 } from "./round-vocabulary.js";
 
 /**
- * Wakeflow Tooling / Live：每个谓词怎么判（设计说明第 2 节的表，范围按决定第 2 条收窄到这一版两轮用得到的）。
+ * Wakeflow Tooling / Live：每个谓词怎么判（设计说明第 2 节的表，范围按决定第 2 条收窄到这一版三轮用得到的）。
  *
  * 每个断言给出判决（通过 / 不过 / 未观察）与一句依据：记录的种类、个数、相对段首的 `+mm:ss`，从不带会话、窗口、
  * 认领、投递或 Demand 的标识，也不带路径。依据只用这里自己写的词与运行时的封闭词汇（事件名、来源、取值）。
+ *
+ * 每一处比较都经 `verdictOnRead`："判决只能建立在读到的东西上"（T2 评审的决定）。它拿读到的个数、要比的个数与
+ * 来源读全了没有：读全了照比；没读全时，没读到的记录改变不了的判决照判（已满足的"至少 n"通过，已超出的"恰好 n"/
+ * "至多 n"不过），别的为未观察并写明原因。取值的挑选（某次开始之后第一条、之前最后一条、段末的会话事实）总能被一条
+ * 没读到的记录改变，没读全即未观察；`untouched` 找到一次触碰、`startOrder` 两条都读到的记录次序反了，照样不过。
  */
 
 export type AssertionVerdict = "passed" | "failed" | "not-observed";
@@ -42,6 +48,35 @@ export interface AssertionOutcome {
 /** `saved` 的固定原因（决定第 1 条）。 */
 export const SAVED_NOT_SUPPORTED = "needs a saved tool result, not supported in this version";
 
+/** 失败的依据里点名"这次判定所用的制品"是什么（T2 评审的 NIT）。 */
+const CANDIDATE_IS_THE_ROUND =
+  "this artifact is the --candidate given to check, which must be the artifact the round ran";
+
+/** 一处比较：读到的个数与要比的个数，或一个已经算出的真假（取值、次序、绑定）。 */
+type ReadComparison = Readonly<{ found: number; count: LiveCount }> | Readonly<{ holds: boolean }>;
+
+function countHolds(count: LiveCount, value: number): boolean {
+  if (typeof count === "number") return value === count;
+  return "atLeast" in count ? value >= count.atLeast : value <= count.atMost;
+}
+
+/**
+ * 判决只能建立在读到的东西上：`complete` 是来源读全了没有。读全了照比。没读全时：已满足的"至少 n"通过（多读到的只会
+ * 更多），已超出的"恰好 n"/"至多 n"不过（同理），别的个数比较与一切真假比较为未观察。
+ */
+export function verdictOnRead(comparison: ReadComparison, complete: boolean): AssertionVerdict {
+  if ("holds" in comparison) {
+    if (!complete) return "not-observed";
+    return comparison.holds ? "passed" : "failed";
+  }
+  const { found, count } = comparison;
+  const holds = countHolds(count, found);
+  if (complete) return holds ? "passed" : "failed";
+  if (typeof count !== "number" && "atLeast" in count) return holds ? "passed" : "not-observed";
+  const ceiling = typeof count === "number" ? count : count.atMost;
+  return found > ceiling ? "failed" : "not-observed";
+}
+
 function outcome(
   assertion: LiveAssertion,
   verdict: AssertionVerdict,
@@ -54,14 +89,29 @@ function notObserved(assertion: LiveAssertion, reason: NotObserved): AssertionOu
   return outcome(assertion, "not-observed", reason.notObserved);
 }
 
+/** 依据，判决为未观察时前面写上来源没读全的原因。 */
+function judged(
+  assertion: LiveAssertion,
+  verdict: AssertionVerdict,
+  detail: string,
+  incomplete: string | null,
+): AssertionOutcome {
+  return outcome(
+    assertion,
+    verdict,
+    verdict === "not-observed" && incomplete !== null ? `${incomplete}; read: ${detail}` : detail,
+  );
+}
+
+/** 几个部分合成一个判决：有不过即不过，否则有未观察即未观察。 */
+function combined(verdicts: readonly AssertionVerdict[]): AssertionVerdict {
+  if (verdicts.includes("failed")) return "failed";
+  return verdicts.includes("not-observed") ? "not-observed" : "passed";
+}
+
 function countText(count: LiveCount): string {
   if (typeof count === "number") return `exactly ${count}`;
   return "atLeast" in count ? `at least ${count.atLeast}` : `at most ${count.atMost}`;
-}
-
-function countHolds(count: LiveCount, value: number): boolean {
-  if (typeof count === "number") return value === count;
-  return "atLeast" in count ? value >= count.atLeast : value <= count.atMost;
 }
 
 /** 相对段首的时刻：`+mm:ss`，一小时以上 `+h:mm:ss`。 */
@@ -83,27 +133,25 @@ function times(scope: RowScope, ats: readonly number[]): string {
   return ` at ${shown.join(", ")}${ats.length > 4 ? ", ..." : ""}`;
 }
 
+/** 一处个数的比较：读到的个数、这一种来源没读全的原因（读全了为 null）。 */
 function counted(
   assertion: LiveAssertion,
   count: LiveCount,
   value: number,
   what: string,
+  incomplete: string | null,
   suffix = "",
 ): AssertionOutcome {
-  return outcome(
+  return judged(
     assertion,
-    countHolds(count, value) ? "passed" : "failed",
+    verdictOnRead({ found: value, count }, incomplete === null),
     `${value} ${what}${suffix} (expected ${countText(count)})`,
+    incomplete,
   );
 }
 
 function recordTime(record: RuntimeHookRecord): number {
   return Date.parse(record.recordedAt);
-}
-
-/** 槽的会话在段里的记录，连带保留期的检查。 */
-function recordsOf(scope: RowScope, slot: string): readonly RuntimeHookRecord[] | NotObserved {
-  return beyondRetention(scope) ?? slotRecords(scope, slot);
 }
 
 // ---- hook 记录上的谓词 ---------------------------------------------------------------
@@ -112,7 +160,7 @@ function sessionStarts(
   scope: RowScope,
   assertion: Extract<LiveAssertion, { kind: "sessionStarts" }>,
 ): AssertionOutcome {
-  const records = recordsOf(scope, assertion.slot);
+  const records = slotRecords(scope, assertion.slot);
   if (isNotObserved(records)) return notObserved(assertion, records);
   const slot = scope.slot(assertion.slot);
   if (assertion.sameConversation === true && (slot.startBinding ?? null) === null) {
@@ -134,13 +182,17 @@ function sessionStarts(
   ]
     .filter((part) => part !== null)
     .join(" ");
-  return counted(
+  const result = counted(
     assertion,
     assertion.count,
     starts.length,
     what,
+    hookRecordsIncomplete(scope),
     times(scope, starts.map(recordTime)),
   );
+  return assertion.currentArtifact === true && result.verdict !== "passed"
+    ? { ...result, detail: `${result.detail}; ${CANDIDATE_IS_THE_ROUND}` }
+    : result;
 }
 
 function fieldOf(record: RuntimeHookRecord, field: "permissionMode" | "effort"): string | null {
@@ -181,21 +233,31 @@ function sessionValue(
   scope: RowScope,
   assertion: Extract<LiveAssertion, { kind: "sessionValue" }>,
 ): AssertionOutcome {
-  const records = recordsOf(scope, assertion.slot);
+  const records = slotRecords(scope, assertion.slot);
   if (isNotObserved(records)) return notObserved(assertion, records);
+  const incomplete = hookRecordsIncomplete(scope);
   const lastStart = records.findLast((record) => record.event === "session-start");
   if (lastStart === undefined) {
-    return notObserved(assertion, { notObserved: "no session-start in the segment" });
+    return notObserved(assertion, {
+      notObserved:
+        incomplete === null
+          ? "no session-start in the segment"
+          : `${incomplete}; no session-start read in the segment`,
+    });
   }
   const startAt = recordTime(lastStart);
   const carrying = records.filter((record) => fieldOf(record, assertion.field) !== null);
+  // 之后：最后一次开始的那个会话里，那之后第一条带着它的记录；之前：段里、那之前最后一条带着它的记录。
   const picked =
     assertion.pick === "after-last-start"
-      ? carrying.find((record) => recordTime(record) > startAt)
+      ? carrying.find(
+          (record) => record.sessionId === lastStart.sessionId && recordTime(record) > startAt,
+        )
       : carrying.findLast((record) => recordTime(record) < startAt);
   if (picked === undefined) {
+    const which = assertion.pick === "after-last-start" ? "after" : "before";
     return notObserved(assertion, {
-      notObserved: `no record carries ${assertion.field} ${assertion.pick === "after-last-start" ? "after" : "before"} the last session-start (${relativeTime(scope, startAt)})`,
+      notObserved: `${incomplete === null ? "" : `${incomplete}; `}no record carries ${assertion.field} ${which} the last session-start (${relativeTime(scope, startAt)})`,
     });
   }
   const value = fieldOf(picked, assertion.field) ?? "";
@@ -206,10 +268,11 @@ function sessionValue(
     assertion.field,
   );
   if (isNotObserved(holds)) return notObserved(assertion, holds);
-  return outcome(
+  return judged(
     assertion,
-    holds[0] ? "passed" : "failed",
+    verdictOnRead({ holds: holds[0] }, incomplete === null),
     `${assertion.field} ${value} on ${picked.event} at ${relativeTime(scope, recordTime(picked))}; ${holds[1]}`,
+    incomplete,
   );
 }
 
@@ -217,7 +280,7 @@ function prompts(
   scope: RowScope,
   assertion: Extract<LiveAssertion, { kind: "prompts" }>,
 ): AssertionOutcome {
-  const records = recordsOf(scope, assertion.slot);
+  const records = slotRecords(scope, assertion.slot);
   if (isNotObserved(records)) return notObserved(assertion, records);
   const slot = scope.slot(assertion.slot);
   const binding = assertion.session === "start" ? slot.startBinding : slot.endBinding;
@@ -238,6 +301,7 @@ function prompts(
     assertion.count,
     submitted.length,
     `user-prompt-submit${which}`,
+    hookRecordsIncomplete(scope),
     times(scope, submitted.map(recordTime)),
   );
 }
@@ -279,55 +343,100 @@ function binding(
     parts.push(actual === null ? `carries no ${name}` : `carries ${name}=${actual}`);
     if (actual !== expected) holds = false;
   }
-  return outcome(assertion, holds ? "passed" : "failed", parts.join("; "));
+  // 两条标记的快照都读到了：这一处比较的来源是全的。
+  return outcome(assertion, verdictOnRead({ holds }, true), parts.join("; "));
 }
 
 function windowFact(
   scope: RowScope,
   assertion: Extract<LiveAssertion, { kind: "windowFact" }>,
 ): AssertionOutcome {
-  const retention = beyondRetention(scope);
-  if (retention !== null) return notObserved(assertion, retention);
   const slot = scope.slot(assertion.slot);
   const handle = slot.endBinding?.handle;
   if (handle === undefined || slot.boundAtEnd === undefined) {
     return notObserved(assertion, { notObserved: "no binding at the row's end to judge" });
   }
-  const facts = scope.facts.runtime.sessionFacts(
-    scope.facts.records.filter((record) => recordTime(record) < scope.segment.until),
-  );
+  const before = scope.facts.records.filter((record) => recordTime(record) < scope.segment.until);
+  if (!before.some((record) => record.event === "session-start" && record.sessionId === handle)) {
+    return notObserved(assertion, {
+      notObserved: "the start of the session bound at the row's end is not among the records read",
+    });
+  }
+  const facts = scope.facts.runtime.sessionFacts(before);
   const value =
     assertion.fact === "switched"
       ? facts.movedOnFrom(handle, slot.boundAtEnd) !== null
       : facts.endedBy(handle) !== null;
-  return outcome(
+  const incomplete = hookRecordsIncomplete(scope);
+  return judged(
     assertion,
-    value === assertion.is ? "passed" : "failed",
+    verdictOnRead({ holds: value === assertion.is }, incomplete === null),
     `at the row's end the window is ${value ? "" : "not "}${assertion.fact === "switched" ? "switched to another conversation" : "on an ended session"}`,
+    incomplete,
   );
 }
 
+/**
+ * 段里碰过一个槽的次数：提示、`session-start`、助手为这个窗口留下的推送记录（M2：推进换过对话的窗口只有它看得见；
+ * 助手只在推了或告诉 Controller 可以推时写这种记录，拒绝时不写，所以每一条都算碰过）、绑定变了。
+ */
 function untouched(
   scope: RowScope,
   assertion: Extract<LiveAssertion, { kind: "untouched" }>,
 ): AssertionOutcome {
   const parts: string[] = [];
-  let holds = true;
+  const unknown: string[] = [];
+  let touches = 0;
+  const hooksIncomplete = hookRecordsIncomplete(scope);
+  const nudgesIncomplete = nudgeRecordsIncomplete(scope);
   for (const name of assertion.slots) {
-    const records = recordsOf(scope, name);
-    if (isNotObserved(records)) return notObserved(assertion, records);
-    const change = bindingChange(scope.slot(name));
-    if (change === null) {
-      return notObserved(assertion, { notObserved: `no snapshot of ${name}'s binding` });
+    const slot = scope.slot(name);
+    const records = slotRecords(scope, name);
+    const change = bindingChange(slot);
+    const window = slot.window;
+    const seen: string[] = [];
+    if (isNotObserved(records)) unknown.push(`${name}: ${records.notObserved}`);
+    else {
+      const submitted = records.filter((record) => record.event === "user-prompt-submit").length;
+      const started = records.filter((record) => record.event === "session-start").length;
+      touches += submitted + started;
+      seen.push(`${submitted} user-prompt-submit`, `${started} session-start`);
     }
-    const submitted = records.filter((record) => record.event === "user-prompt-submit").length;
-    const started = records.filter((record) => record.event === "session-start").length;
-    if (submitted > 0 || started > 0 || change !== "unchanged") holds = false;
-    parts.push(
-      `${name}: ${submitted} user-prompt-submit, ${started} session-start, binding ${change}`,
+    if (window === null) unknown.push(`${name}: the slot's window is not known`);
+    else {
+      const pushed = scope.facts.nudges.filter(
+        (nudge) =>
+          nudge.windowId === window.windowId && inSegment(scope.segment, Date.parse(nudge.sentAt)),
+      ).length;
+      touches += pushed;
+      seen.push(`${pushed} helper push record(s)`);
+    }
+    if (change === null) unknown.push(`${name}: no snapshot of the binding`);
+    else {
+      if (change !== "unchanged") touches += 1;
+      seen.push(`binding ${change}`);
+    }
+    parts.push(`${name}: ${seen.join(", ")}`);
+  }
+  const detail = parts.join("; ");
+  const incomplete = hooksIncomplete ?? nudgesIncomplete;
+  // 找到一次触碰是已超出的"恰好 0"：没读到的记录改变不了，`verdictOnRead` 照判不过。
+  if (touches > 0) {
+    return outcome(
+      assertion,
+      verdictOnRead({ found: touches, count: 0 }, incomplete === null),
+      detail,
     );
   }
-  return outcome(assertion, holds ? "passed" : "failed", parts.join("; "));
+  if (unknown.length > 0) {
+    return outcome(assertion, "not-observed", `${unknown.join("; ")}; read: ${detail}`);
+  }
+  return judged(
+    assertion,
+    verdictOnRead({ found: 0, count: 0 }, incomplete === null),
+    detail,
+    incomplete,
+  );
 }
 
 function nudges(
@@ -338,21 +447,24 @@ function nudges(
   if (window === null) {
     return notObserved(assertion, { notObserved: "the slot's window is not known" });
   }
-  if (scope.segment.from < scope.facts.now - scope.facts.runtime.hookRetentionMilliseconds) {
-    return notObserved(assertion, {
-      notObserved: "the segment is older than the 30-day retention of helper records",
-    });
-  }
   const sent = scope.facts.nudges
     .filter((nudge) => nudge.windowId === window.windowId)
     .map((nudge) => Date.parse(nudge.sentAt))
     .filter((at) => inSegment(scope.segment, at))
     .sort((left, right) => left - right);
-  return counted(assertion, assertion.count, sent.length, "nudge record(s)", times(scope, sent));
+  return counted(
+    assertion,
+    assertion.count,
+    sent.length,
+    "nudge record(s)",
+    nudgeRecordsIncomplete(scope),
+    times(scope, sent),
+  );
 }
 
+/** 槽在段里第一次以这次判定所用制品启动的时刻；没有为 null。 */
 function startOf(scope: RowScope, slot: string): number | null | NotObserved {
-  const records = recordsOf(scope, slot);
+  const records = slotRecords(scope, slot);
   if (isNotObserved(records)) return records;
   const digest = scope.facts.runtime.archive.candidate.manifestDigest;
   const found = records.find(
@@ -365,42 +477,49 @@ function startOrder(
   scope: RowScope,
   assertion: Extract<LiveAssertion, { kind: "startOrder" }>,
 ): AssertionOutcome {
+  const incomplete = hookRecordsIncomplete(scope);
   const own = startOf(scope, assertion.slot);
   if (isNotObserved(own)) return notObserved(assertion, own);
   if (own === null) {
-    return outcome(
+    return judged(
       assertion,
-      "failed",
-      `${assertion.slot} has no session-start under this artifact`,
+      verdictOnRead({ found: 0, count: { atLeast: 1 } }, incomplete === null),
+      `${assertion.slot} has no session-start under this artifact; ${CANDIDATE_IS_THE_ROUND}`,
+      incomplete,
     );
   }
   const parts = [
     `${assertion.slot} first starts under this artifact at ${relativeTime(scope, own)}`,
   ];
-  let holds = true;
-  for (const other of assertion.before ?? []) {
+  const unknown: string[] = [];
+  let earlier = 0;
+  for (const other of assertion.before) {
     const theirs = startOf(scope, other);
-    if (isNotObserved(theirs)) return notObserved(assertion, theirs);
-    if (theirs !== null && theirs <= own) {
-      holds = false;
+    if (isNotObserved(theirs)) unknown.push(`${other}: ${theirs.notObserved}`);
+    else if (theirs !== null && theirs <= own) {
+      earlier += 1;
       parts.push(`${other} earlier at ${relativeTime(scope, theirs)}`);
     }
   }
-  if (assertion.afterCall !== undefined) {
-    const { tool, ok } = assertion.afterCall;
-    const call = scope.facts.usage.find(
-      (entry) => entry.tool === tool && entry.ok === ok && inSegment(scope.segment, entry.at),
+  // 比的是各自的第一次启动：这个槽自己更早的一次启动没读到时，次序可能正好反过来（T2 修正轮评审 SF1），所以次序
+  // 反了也经 `verdictOnRead`：读全了不过，没读全未观察。
+  if (earlier > 0) {
+    return judged(
+      assertion,
+      verdictOnRead({ holds: false }, incomplete === null),
+      `${parts.join("; ")}; ${CANDIDATE_IS_THE_ROUND}`,
+      incomplete,
     );
-    if (call === undefined) {
-      if (holds) {
-        return notObserved(assertion, { notObserved: `no ${tool} call in the segment` });
-      }
-    } else {
-      parts.push(`first ${tool} at ${relativeTime(scope, call.at)}`);
-      if (call.at > own) holds = false;
-    }
   }
-  return outcome(assertion, holds ? "passed" : "failed", parts.join("; "));
+  if (unknown.length > 0) {
+    return outcome(assertion, "not-observed", `${unknown.join("; ")}; read: ${parts.join("; ")}`);
+  }
+  return judged(
+    assertion,
+    verdictOnRead({ found: earlier, count: 0 }, incomplete === null),
+    parts.join("; "),
+    incomplete,
+  );
 }
 
 // ---- 用量、认领 ------------------------------------------------------------------
@@ -415,15 +534,13 @@ function calls(
       call.tool === assertion.tool &&
       (assertion.op === undefined || (call.op ?? "").split(",").includes(assertion.op)) &&
       (assertion.ok === undefined || call.ok === assertion.ok) &&
-      (assertion.reason === undefined || call.reason === assertion.reason) &&
-      (assertion.role === undefined || call.role === assertion.role),
+      (assertion.reason === undefined || call.reason === assertion.reason),
   );
   const what = [
     assertion.tool,
     assertion.op ?? null,
     assertion.ok === undefined ? null : assertion.ok ? "ok" : "refused",
     assertion.reason ?? null,
-    assertion.role === undefined ? null : `by ${assertion.role}`,
   ]
     .filter((part) => part !== null)
     .join(" ");
@@ -432,6 +549,7 @@ function calls(
     assertion.count,
     matching.length,
     `call(s) of ${what}`,
+    scope.facts.usageIncomplete,
     times(
       scope,
       matching.map((call) => call.at),
@@ -445,7 +563,7 @@ function claims(
 ): AssertionOutcome {
   const slot = scope.slot(assertion.slot);
   const parts: string[] = [];
-  let holds = true;
+  const verdicts: AssertionVerdict[] = [];
   for (const [expected, actual, when] of [
     [assertion.atStart, slot.claimAtStart, "start"],
     [assertion.atEnd, slot.claimAtEnd, "end"],
@@ -457,8 +575,9 @@ function claims(
       });
     }
     parts.push(`claim ${actual ? "present" : "absent"} at the ${when}`);
-    if ((expected === "present") !== actual) holds = false;
+    verdicts.push(verdictOnRead({ holds: (expected === "present") === actual }, true));
   }
+  let incomplete: string | null = null;
   if (assertion.forcedReleases !== undefined) {
     const window = slot.window;
     if (window === null)
@@ -470,9 +589,12 @@ function claims(
     parts.push(
       `${released} forced-release receipt(s) (expected ${countText(assertion.forcedReleases)})`,
     );
-    if (!countHolds(assertion.forcedReleases, released)) holds = false;
+    incomplete = scope.facts.releasesIncomplete;
+    verdicts.push(
+      verdictOnRead({ found: released, count: assertion.forcedReleases }, incomplete === null),
+    );
   }
-  return outcome(assertion, holds ? "passed" : "failed", parts.join("; "));
+  return judged(assertion, combined(verdicts), parts.join("; "), incomplete);
 }
 
 // ---- Demand ----------------------------------------------------------------------
@@ -525,6 +647,40 @@ function acceptedImplementations(events: readonly TimedEvent[]): number {
   return accepted.size;
 }
 
+/** `escalate{harness-defect}` 能点名的失败分类（批 B4 的规则：本次没通过、判为步骤写错了或需要决定）。 */
+const HARNESS_ESCALATION_CLASSIFICATIONS: ReadonlySet<string> = new Set([
+  "harness-defect",
+  "needs-decision",
+]);
+
+/**
+ * 测试决定 `escalate{harness-defect}` 点名的步骤里，被审的那份结果判为没通过、失败分类是步骤写错了或需要决定的
+ * 不同步骤（目标与步骤）数。
+ */
+function harnessEscalatedFailedSteps(events: readonly TimedEvent[]): number {
+  const steps = new Map<string, readonly RuntimeTestStepRecord[]>();
+  for (const event of eventsOf(events, "result.target-result-recorded")) {
+    steps.set(event.data.result.targetResultId, event.data.result.report?.steps ?? []);
+  }
+  const named = new Set<string>();
+  for (const event of eventsOf(events, "review.target-result-decided")) {
+    const { decision, escalation, reviewed, targetTaskId } = event.data.decision;
+    if (decision !== "escalate" || escalation?.classification !== "harness-defect") continue;
+    const reported = steps.get(reviewed.targetResultId) ?? [];
+    for (const stepId of escalation.stepIds ?? []) {
+      const step = reported.find((entry) => entry.stepId === stepId);
+      if (
+        step !== undefined &&
+        step.verdict !== "pass" &&
+        HARNESS_ESCALATION_CLASSIFICATIONS.has(step.failure?.classification ?? "")
+      ) {
+        named.add(`${targetTaskId}\0${stepId}`);
+      }
+    }
+  }
+  return named.size;
+}
+
 function promptsAtImport(events: readonly TimedEvent[], key: "nudgePrompts" | "outsidePrompts") {
   return eventsOf(events, "result.target-result-recorded").reduce(
     (sum, event) => sum + (event.data.sessionPrompts?.[key] ?? 0),
@@ -549,6 +705,8 @@ function numberMeasure(
       return promptsAtImport(events, "nudgePrompts");
     case "outside-prompts-at-import":
       return promptsAtImport(events, "outsidePrompts");
+    case "harness-escalated-failed-steps":
+      return harnessEscalatedFailedSteps(events);
     default:
       break;
   }
@@ -605,7 +763,9 @@ async function demand(
   if ("count" in assertion) {
     const value = numberMeasure(scope, view, assertion.measure);
     if (isNotObserved(value)) return notObserved(assertion, value);
-    return counted(assertion, assertion.count, value, assertion.measure, ` in ${started}`);
+    // 有一个 Demand 读不出时 `scope.demand()` 已经交回未观察（`readDemandViews`，T2 修正轮评审 MF2）；读出的这一个
+    // 的事件整份读出，量读不出时上面交回原因：这里的来源是全的。
+    return counted(assertion, assertion.count, value, assertion.measure, null, ` in ${started}`);
   }
   const value =
     assertion.measure === "outcome"
@@ -625,7 +785,7 @@ async function demand(
       : `expected not ${assertion.notEquals}`;
   return outcome(
     assertion,
-    holds ? "passed" : "failed",
+    verdictOnRead({ holds }, true),
     `${assertion.measure} ${value} in ${started}; ${expected}`,
   );
 }
@@ -645,6 +805,16 @@ async function landing(
   const hooks = await scope.facts.hostHooks(delivery.hostId);
   if (hooks === null)
     return notObserved(assertion, { notObserved: "the hook records could not be read" });
+  // 两条落地规则读的是全部记录与全部提示记录：超过读取上限、或有读不出的文件时，落地与否都可能被没读到的记录改变
+  // （读不出的那一条可能就是准备之后的落地记录，T2 修正轮评审 MF1）。
+  const unreadable = hooks.unreadable + hooks.promptUnreadable;
+  if (!hooks.complete || !hooks.promptComplete || unreadable > 0) {
+    return notObserved(assertion, {
+      notObserved: `the hook records were not read completely (${unreadable} unreadable${
+        hooks.complete && hooks.promptComplete ? "" : ", more than the reader takes"
+      })`,
+    });
+  }
   const [sessionId] = sessionsOf(delivery, hooks);
   let server: "landed" | "not-landed" | "cannot-read" = "not-landed";
   let disagreement: string | null = null;
@@ -659,13 +829,19 @@ async function landing(
     server = serverPick.verdict;
     disagreement = landingDisagreement(helper, serverPick);
   }
+  // 服务端的读法读不出这个会话的记录：落地与否没有读到，不拿"读不出"去比。
+  if (server === "cannot-read") {
+    return notObserved(assertion, {
+      notObserved: `delivery ${assertion.delivery}: the server-side reading could not read the session's records`,
+    });
+  }
   let holds = true;
   if (assertion.server !== undefined && server !== assertion.server) holds = false;
   if (assertion.disagreement !== undefined && disagreement !== assertion.disagreement)
     holds = false;
   return outcome(
     assertion,
-    holds ? "passed" : "failed",
+    verdictOnRead({ holds }, true),
     `delivery ${assertion.delivery}: server ${server}; ${
       sessionId === undefined
         ? "no kept prompt record matches it"
@@ -676,11 +852,14 @@ async function landing(
   );
 }
 
-/** 一个断言的判决与依据。 */
+/** 一个断言的判决与依据；段不能判时（没有结束标记、段是空的）为未观察。 */
 export async function evaluateAssertion(
   scope: RowScope,
   assertion: LiveAssertion,
 ): Promise<AssertionOutcome> {
+  if (scope.segment.problem !== null) {
+    return notObserved(assertion, { notObserved: scope.segment.problem });
+  }
   switch (assertion.kind) {
     case "sessionStarts":
       return sessionStarts(scope, assertion);

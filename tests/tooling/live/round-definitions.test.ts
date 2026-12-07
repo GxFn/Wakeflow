@@ -8,7 +8,9 @@
  * - 断言用到的槽都声明了；读 Demand 的断言（`demand`、`landing`）所在的行点名了读哪个 Demand。`defineRound` 在导入
  *   时就拒绝违反这几条的定义（这里也逐条摆一份坏定义看它拒绝）。
  * - 封闭的谓词清单里每一个都有一行用它（决定第 2 条：不建没有行用的谓词）；清单是联合 `LiveAssertion["kind"]`，下面
- *   那张表按 `Record` 的键写出它，多一个少一个类型检查都拦下。
+ *   那张表按 `Record` 的键写出它，多一个少一个类型检查都拦下。Demand 的量也一样（T2 评审 S7(b)：没有行用的量去掉；
+ *   每个量一例通过、一例不过的判定在 `round-check.test.ts`、`round-demand.load.test.ts` 与
+ *   `tests/tooling/metrics/archive-metrics.load.test.ts`）。
  */
 import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import { test } from "node:test";
@@ -17,6 +19,8 @@ import {
   defineRound,
   derivedRowClass,
   type LiveAssertion,
+  type LiveDemandNumberMeasure,
+  type LiveDemandTextMeasure,
   type LiveRow,
   slotsOfAssertion,
 } from "../../../tooling/live/round-vocabulary.js";
@@ -38,6 +42,27 @@ const KINDS: Readonly<Record<LiveAssertion["kind"], true>> = {
   saved: true,
 };
 
+/** Demand 的量的封闭清单，数与字两种，同上逐个写出。 */
+const MEASURES: Readonly<Record<LiveDemandNumberMeasure | LiveDemandTextMeasure, true>> = {
+  criteria: true,
+  "criteria-without-check": true,
+  "implementation-accepted": true,
+  "test-deliveries": true,
+  "test-attempts": true,
+  "test-step-verdicts": true,
+  "test-escalations": true,
+  "escalations-answered": true,
+  "contract-replacements": true,
+  "replacement-accepted": true,
+  "steps-citing-returned-evidence": true,
+  "steps-citing-other-evidence": true,
+  "nudge-prompts-at-import": true,
+  "outside-prompts-at-import": true,
+  "harness-escalated-failed-steps": true,
+  outcome: true,
+  "first-delivery-disposition": true,
+};
+
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   "tmux-1.4.11": [
     "choice.manual-kept-through-clear-adopt-relaunch",
@@ -46,6 +71,7 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     "choice.plan-mode-not-kept",
     "choice.unchanged-window-follows-first-effort-change",
     "choice.unchanged-window-follows-second-effort-change",
+    "host.resume-leaves-bound-session-running",
     "window.switched-routed-to-user",
     "window.switched-prepare-refused",
     "window.switched-conversation-ended",
@@ -59,6 +85,7 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     "delivery.after-tmux-server-restart",
     "delivery.l32-already-landed-before-prepare",
     "delivery.l32-same-prompt-twice",
+    "window.helper-refuses-non-controller",
   ],
   "walk-1.4.11": [
     "walk.package-check-per-criterion",
@@ -66,6 +93,17 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     "walk.step-evidence-cites-returned-pairs",
     "walk.wrong-step-way-out",
     "walk.test-half-read",
+  ],
+  "desktop-1.4.11": [
+    "desktop.update-sentences",
+    "desktop.reload-plugins",
+    "desktop.update-restore-rereads",
+    "desktop.cleared-no-work-adopted",
+    "desktop.user-choices-on-relaunch",
+    "desktop.quick-demand",
+    "desktop.cleared-holding-work",
+    "desktop.stalled-nudge-and-idle-end",
+    "host.desktop-process-per-session",
   ],
 };
 
@@ -122,7 +160,23 @@ test("every predicate of the closed vocabulary is used by a committed row, and a
       ),
     ),
   ).map((row) => row.id);
-  deepEqual(kept, ["choice.manual-kept-through-second-relaunch-without-turn"]);
+  deepEqual(kept, [
+    "choice.manual-kept-through-second-relaunch-without-turn",
+    "window.cleared-holding-work-undo-clear",
+    "delivery.after-tmux-server-restart",
+    "desktop.user-choices-on-relaunch",
+  ]);
+});
+
+test("every Demand measure of the closed vocabulary is used by a committed row", () => {
+  const used = new Set(
+    LIVE_ROUNDS.flatMap((round) =>
+      round.rows.flatMap((row) =>
+        row.assert.flatMap((assertion) => (assertion.kind === "demand" ? [assertion.measure] : [])),
+      ),
+    ),
+  );
+  deepEqual(Object.keys(MEASURES).sort(), [...used].sort());
 });
 
 test("a round definition that breaks a rule the type checker cannot see is refused when it is defined", () => {

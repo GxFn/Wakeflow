@@ -1,6 +1,18 @@
+/**
+ * 级别 4（维护者工具：一次性 git 仓库里的真实 `git` 子进程，加上本仓库的静态导入图）：影响选择
+ * （`tooling/testing/impacted-tests.ts`）——静态导入边、完整门的触发项与各条资源边。
+ */
 import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
@@ -280,6 +292,62 @@ test("在本仓库里，助手片段的资源边与普查照写的落地规则�
     ),
   );
   ok(testSourcesDependingOn(process.cwd(), "tooling/metrics/workspace-census.ts").has(pin));
+});
+
+/**
+ * 按路径加载提交的 Claude Code 制品的那一句（资源边的提及词）。拆开写：这个文件自己的源文本不能含它，否则它也入选。
+ */
+const LOADS_COMMITTED_ARTIFACT = ["process.cwd(), ", '"plugins/claude-code-wakeflow")'].join("");
+
+test("制品 `lib/` 的改动只选中按路径加载提交的制品的测试，不经加载器的导入者，不建议完整门（T2 评审 S8，修正轮 SF3）", (t) => {
+  const root = fixture(t);
+  write(root, "tooling/live/round-runtime.ts", "export const load = 1;\n");
+  write(
+    root,
+    "tooling/cli.ts",
+    'import { load } from "./live/round-runtime.js";\nexport const cli = load;\n',
+  );
+  write(
+    root,
+    "tests/tooling/live/round-check.test.ts",
+    `import { load } from "../../../tooling/live/round-runtime.js";\nconst ARTIFACT = path.join(${LOADS_COMMITTED_ARTIFACT};\n`,
+  );
+  // 经 CLI 间接导入加载器、却不加载制品的测试不选。
+  write(root, "tests/tooling/lab/lab.test.ts", 'import { cli } from "../../../tooling/cli.js";\n');
+  write(root, "plugins/claude-code-wakeflow/lib/kernel/hook-observations.js", "export {};\n");
+  git(root, ["add", "."]);
+  git(root, ["commit", "-qm", "artifact loaders"]);
+  deepEqual(selectImpactedTests(root).tests, []);
+
+  write(
+    root,
+    "plugins/claude-code-wakeflow/lib/kernel/hook-observations.js",
+    "export const renamed = 1;\n",
+  );
+  const selection = selectImpactedTests(root);
+  deepEqual(selection.changed, ["plugins/claude-code-wakeflow/lib/kernel/hook-observations.js"]);
+  deepEqual(selection.tests, ["tests/tooling/live/round-check.test.ts"]);
+  equal(selection.fullGateRecommended, false);
+
+  // 本仓库里资源边选中的就是这五个（点名提交的制品、按路径加载它的测试）：第六个要有意加进这张表。
+  const mentioners = (
+    readdirSync(path.join(process.cwd(), "tests"), { recursive: true }) as string[]
+  )
+    .filter((name) => name.endsWith(".ts"))
+    .filter((name) =>
+      readFileSync(path.join(process.cwd(), "tests", name), "utf8").includes(
+        LOADS_COMMITTED_ARTIFACT,
+      ),
+    )
+    .map((name) => `tests/${name.split(path.sep).join("/")}`)
+    .sort();
+  deepEqual(mentioners, [
+    "tests/tooling/live/round-check.test.ts",
+    "tests/tooling/live/round-demand.load.test.ts",
+    "tests/tooling/metrics/archive-metrics.load.test.ts",
+    "tests/tooling/metrics/usage-metrics.test.ts",
+    "tests/tooling/metrics/workspace-census.test.ts",
+  ]);
 });
 
 test("按路径清点 `src/` 的测试与复杂度允许清单的测试不经任何导入：`src/` 里任何改动都带上它们", (t) => {

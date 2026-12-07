@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { listAt, windowRootPath } from "../metrics/workspace-census.js";
 import { isRecord, readBoundedFile } from "../verification/files.js";
 import { LiveError } from "./contracts.js";
 import { liveRoundById } from "./round-catalog.js";
@@ -24,8 +25,10 @@ import type { LiveRound } from "./round-vocabulary.js";
  * - `snapshot`（可缺省）：这一刻只读的快照——每个槽的窗口、绑定（句柄、登记时刻、带过去的会话取值）、工作认领在不在、
  *   配置的启动取值，以及工作区里所有绑定的句柄。绑定只有当前一份，重开之前的句柄只在快照里。
  *
- * 驱动者可以手写标记（没有 `snapshot`）：判定时槽的会话退回"会话第一条记录的工作目录对上窗口的根"，要快照的断言
- * 为"未观察"。快照带着窗口标识与会话句柄（只供本机判定），所以这个文件在 `.build/` 下，从不提交，也从不印出。
+ * 驱动者可以手写标记（没有 `snapshot`）：判定时槽的会话退回"会话第一条记录的工作目录对上窗口的根"（pod 的窗口
+ * 对不上它自己的检出，为"未观察"），要快照的断言为"未观察"。一行的段到下一条标记为止，所以最后一行之后要有结束
+ * 标记，否则那一行未观察（"没有结束标记"）。快照带着窗口标识与会话句柄（只供本机判定），所以这个文件在 `.build/`
+ * 下，从不提交，也从不印出。
  */
 
 const LIVE_CHECK_DIRECTORY = [".build", "live-check"] as const;
@@ -260,26 +263,6 @@ export interface LiveSlotWindow {
   readonly placement: string | null;
 }
 
-function list(value: unknown, key: string): readonly Readonly<Record<string, unknown>>[] {
-  const found = isRecord(value) ? value[key] : undefined;
-  return Array.isArray(found) ? found.filter(isRecord) : [];
-}
-
-function placementOf(
-  config: Readonly<Record<string, unknown>>,
-  root: Readonly<Record<string, unknown>>,
-): string | null {
-  const topology = isRecord(config.topology) ? config.topology : {};
-  const pick = (key: string, idKey: string, id: unknown) => {
-    const found = list(topology, key).find((entry) => entry[idKey] === id)?.path;
-    return typeof found === "string" ? found : null;
-  };
-  if (root.kind === "program") return ".";
-  if (root.kind === "support-surface") return pick("supportSurfaces", "surfaceId", root.surfaceId);
-  if (root.kind === "repository") return pick("repositories", "repositoryId", root.repositoryId);
-  return null;
-}
-
 /**
  * 一个槽在配置里的窗口：controller、design、test 是主 pod 里那个角色的窗口；产品槽按开始标记里的 `仓库` 或
  * `pod 名/仓库`（仓库按配置里的落点或它的最后一段认）。对不上为 null。
@@ -290,7 +273,7 @@ export function resolveSlotWindow(
   mapping: string | undefined,
 ): LiveSlotWindow | null {
   const topology = isRecord(config.topology) ? config.topology : {};
-  const pods = list(config, "pods");
+  const pods = listAt(config, "pods");
   const [podName, repository] =
     mapping === undefined
       ? [null, null]
@@ -302,9 +285,9 @@ export function resolveSlotWindow(
       ? pods.find((entry) => entry.placement === "primary")
       : pods.find((entry) => entry.name === podName);
   if (pod === undefined || (role === "product" && repository === null)) return null;
-  for (const window of list(topology, "windows")) {
+  for (const window of listAt(topology, "windows")) {
     if (window.podId !== pod.podId || window.role !== role || !isRecord(window.root)) continue;
-    const placement = placementOf(config, window.root);
+    const placement = windowRootPath(config, window.root);
     if (
       role === "product" &&
       (placement === null ||
@@ -323,7 +306,7 @@ export function resolveSlotWindow(
   return null;
 }
 
-export function snapshotBindingOf(binding: RoundBinding): LiveSnapshotBinding {
+function snapshotBindingOf(binding: RoundBinding): LiveSnapshotBinding {
   return {
     bindingId: binding.bindingId,
     handle: binding.handle.value,

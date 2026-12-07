@@ -207,6 +207,8 @@ export type RuntimeEvent =
           targetTaskId: string;
           decision: string;
           reviewed: Readonly<{ targetResultId: string }>;
+          /** 测试决定的升级：分类与 `harness-defect` 点名的步骤（`wf live check` 的出路一行读它）；实现决定没有。 */
+          escalation?: Readonly<{ classification: string; stepIds?: readonly string[] }> | null;
         }>;
       }>;
     }>
@@ -356,11 +358,15 @@ export interface ArchiveRuntime {
     ledger: RuntimeRoot,
     lineage: Readonly<{ requirementId: string; recordDigest: string }>,
   ): Promise<readonly string[]>;
-  /** 一个宿主保留的全部 hook 记录（可按事件筛），按文件名排序。 */
+  /**
+   * 一个宿主保留的全部 hook 记录（可按事件筛，可只取不早于 `since` 的），按文件名排序。超过读取上限时内核留下文件名
+   * 最早的那些，`complete` 为 false；给 `since` 让一次现场判定读到的是它自己那一段的记录。
+   */
   readHookRecords(
     root: RuntimeRoot,
     hostId: string,
     event: string | undefined,
+    since?: string,
   ): Promise<RuntimeHookInventory>;
   /** 服务端记录投递结局时读的那一份：一个会话自 `since` 起的记录（`readWakeflowSessionRecords`）。 */
   readSessionRecords(
@@ -691,7 +697,7 @@ export async function loadArchiveRuntime(artifact: string): Promise<ArchiveRunti
     (
       root: RuntimeRoot,
       hostId: string,
-      filter: Readonly<{ event?: string; limit: number }>,
+      filter: Readonly<{ event?: string; since?: string; limit: number }>,
       options: Readonly<Record<string, never>>,
     ) => Promise<RuntimeHookInventory>
   >(hookObservations as Module, "readHostHookObservations", "function");
@@ -770,11 +776,15 @@ export async function loadArchiveRuntime(artifact: string): Promise<ArchiveRunti
       return items === null ? null : items.criteria.map((criterion) => criterion.itemId);
     },
     readTestingDecisionItems: testingDecisionItems,
-    readHookRecords: (root, hostId, event) =>
+    readHookRecords: (root, hostId, event, since) =>
       readHooks(
         root,
         hostId,
-        event === undefined ? { limit: hookRecordsMaximum } : { event, limit: hookRecordsMaximum },
+        {
+          ...(event === undefined ? {} : { event }),
+          ...(since === undefined ? {} : { since }),
+          limit: hookRecordsMaximum,
+        },
         {},
       ),
     readSessionRecords: (root, hostId, sessionId, since) =>

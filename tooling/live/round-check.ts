@@ -15,8 +15,8 @@ import type { LiveRound, LiveRow } from "./round-vocabulary.js";
  * 读工作区（只读）、这一次运行的标记与驱动者的陈述，经制品的运行时判一轮里每一行，给出回执：
  *
  * - 一行的判决：有断言不过即**不过**；否则有未观察即**未观察**；断言都过了而这一行带着驱动者陈述的附项时，是
- *   **驱动者陈述**（驱动者答"否"的为不过，没答或"没看到"的为未观察）——这样的行从不算通过；其余为**通过**。
- *   没有标记的行为未观察。
+ *   **驱动者陈述**（驱动者答"否"的为不过，文字回执标"FAILED (driver)"；没答或"没看到"的为未观察）——这样的行从不
+ *   算通过；其余为**通过**。没有标记的行、段没有结束标记或段是空的行为未观察。行的 `notes` 照列，不进判决。
  * - 整份的状态：有不过为 `failed`（退出码 1）；否则有未观察为 `incomplete`（2）；否则 `passed`（0）。
  * - 机读回执 `.build/live-check/<run>/receipt-<UTC>.json`（`WakeflowLiveCheckReceipt` v1）从不提交：一轮与每行定义的
  *   摘要、每个断言的判决与依据、不带标识的 `comparable`。它与文字回执一样不带会话、窗口、认领、投递、Demand 的
@@ -36,9 +36,16 @@ export interface LiveRowReceipt {
   readonly digest: string;
   readonly verdict: RowVerdict;
   readonly marked: boolean;
-  readonly segment: Readonly<{ from: string; until: string; anchor: string }> | null;
+  /** 段；`problem` 是它不能判的原因（没有结束标记、段是空的），能判为 null。 */
+  readonly segment: Readonly<{
+    from: string;
+    until: string;
+    anchor: string;
+    problem: string | null;
+  }> | null;
   readonly assertions: readonly AssertionOutcome[];
   readonly attest: readonly Readonly<{ key: string; text: string; answer: string }>[];
+  readonly notes: readonly string[];
 }
 
 export interface LiveComparableRow {
@@ -70,6 +77,12 @@ export interface LiveCheckReceipt {
   readonly run: string;
   readonly checkedAt: string;
   readonly hooks: Readonly<{ records: number; complete: boolean; retentionDays: number }>;
+  /** 另外三种来源读全了没有（没读全时，它能改变的判决为未观察）。 */
+  readonly sources: Readonly<{
+    usageComplete: boolean;
+    helperRecordsComplete: boolean;
+    releasesComplete: boolean;
+  }>;
   readonly rows: readonly LiveRowReceipt[];
   readonly comparable: Readonly<{
     roundId: string;
@@ -185,7 +198,14 @@ async function judgeRows(
   for (const row of round.rows) {
     const marked = segments.get(row.id);
     const attest = attestOf(row, attestations[row.id]);
-    const base = { id: row.id, title: row.title, class: row.class, digest: digestOf(row), attest };
+    const base = {
+      id: row.id,
+      title: row.title,
+      class: row.class,
+      digest: digestOf(row),
+      attest,
+      notes: row.notes ?? [],
+    };
     if (marked === undefined) {
       rows.push({
         ...base,
@@ -201,12 +221,14 @@ async function judgeRows(
     for (const assertion of row.assert) assertions.push(await evaluateAssertion(scope, assertion));
     rows.push({
       ...base,
-      verdict: rowVerdict(assertions, attest),
+      // 段不能判（没有结束标记、段是空的）：连只有陈述的行也未观察（T2 评审 S2）。
+      verdict: marked.segment.problem === null ? rowVerdict(assertions, attest) : "not-observed",
       marked: true,
       segment: {
         from: new Date(marked.segment.from).toISOString(),
         until: new Date(marked.segment.until).toISOString(),
         anchor: marked.segment.anchor,
+        problem: marked.segment.problem,
       },
       assertions,
     });
@@ -232,13 +254,19 @@ export async function checkLiveRound(request: LiveCheckRequest): Promise<LiveChe
   const root = await runtime.archive.openRoot(request.workspace, "$workspace");
   let rows: LiveRowReceipt[];
   let hooks: LiveCheckReceipt["hooks"];
+  let sources: LiveCheckReceipt["sources"];
   try {
     const facts = await readCheckFacts(runtime, request.workspace, round, markers, now, root);
     rows = await judgeRows(round, facts, attestations);
     hooks = {
       records: facts.records.length,
-      complete: facts.recordsComplete,
+      complete: facts.hooksIncomplete === null,
       retentionDays: Math.round(runtime.hookRetentionMilliseconds / 86_400_000),
+    };
+    sources = {
+      usageComplete: facts.usageIncomplete === null,
+      helperRecordsComplete: facts.nudgesIncomplete === null,
+      releasesComplete: facts.releasesIncomplete === null,
     };
   } finally {
     await root.close();
@@ -259,6 +287,7 @@ export async function checkLiveRound(request: LiveCheckRequest): Promise<LiveChe
     run: request.run,
     checkedAt,
     hooks,
+    sources,
     rows,
     comparable: { roundId: round.id, roundDigest, checkedAt, rows: comparableRows },
     comparison: older === null ? null : compareReceipts(older, comparableRows),

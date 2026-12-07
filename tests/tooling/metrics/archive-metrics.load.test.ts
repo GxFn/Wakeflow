@@ -9,7 +9,8 @@
  * 决定就是 accept"，那个函数随宽松的读法一起去掉了）；Test 半边（没有测试目标、controller-only、三条验收条目、
  * 测试决策一节不是列表）与"提交没有观察到"（十个里八个有观察）；重放的四类与 A2；普查在 lab 工作区上两条落地规则
  * 逐份投递一致，在三份改过 hook 记录的副本里各说出一种分歧（只有准备之前的记录：助手说落地、服务端不说；同一句
- * 提示记了两次：两边指向不同的记录；hook 目录里有一份读不出的记录文件：服务端照样落地、助手读不出）；整张表按
+ * 提示记了两次：两边指向不同的记录；hook 目录里有一份读不出的记录文件：服务端照样落地、助手读不出），`wf live
+ * check` 的落地断言在落地记录读不出的一份副本上未观察（手写的只有写坏记录的那一下，评审 M1 的例外）；整张表按
  * 清单的次序给出各行；文字里没有任何标识与路径。再在一份副本账本里放一个提交被改过的归档、一个没有修订的 Demand
  * 目录、一份坏清单：三个都带原因列出，F10 说出两个读取器的分歧，整次运行照常给出报告。参数的拒绝与制品核对在
  * `archive-metrics.test.ts` 与 `workspace-census.test.ts`。
@@ -217,8 +218,10 @@ function openDemandFromArchive(workspace: string, ledger: string): void {
 /**
  * `wf live check` 的 Demand 与落地两个谓词读真投递与真归档（1.4.11 批 T2）：手写的标记（没有快照，这种格式驱动者也
  * 可以手写）把 lab 的那一次运行框成 tmux 一轮里 L32 那一行的段，段里第一个开始的 Demand 就是 lab 的那一个。各谓词在
- * lab 工作区与两份改过 hook 记录的副本上判：落地两边一致时通过，副本里说出分歧的种类；Demand 的数与字在真归档上
- * 通过，测试一半的数在没有测试目标的归档上不过。再经 CLI 判提交的那一行：同一句提示记了两次的副本上它通过。
+ * lab 工作区与三份改过 hook 记录的副本上判：落地两边一致时通过，两份副本里说出分歧的种类，落地记录读不出的那一份
+ * 未观察（T2 修正轮评审 MF1：准备之后的落地记录写坏、准备之前的一条还在）；Demand 的每个量（T2 评审
+ * S7(b)：提交的行用到的每一个）在真归档上一例通过、一例不过，测试一半与出路的数在没有测试目标的归档上为零。再经
+ * CLI 判提交的那一行：同一句提示记了两次的副本上它通过。
  */
 async function judgeLabDeliveries(lab: {
   readonly base: string;
@@ -226,6 +229,7 @@ async function judgeLabDeliveries(lab: {
   readonly workspace: string;
   readonly early: string;
   readonly twice: string;
+  readonly unread: string;
 }): Promise<void> {
   const row = "delivery.l32-same-prompt-twice";
   const directory = liveRunDirectory(lab.base, "lab-run");
@@ -282,6 +286,20 @@ async function judgeLabDeliveries(lab: {
     { kind: "demand", measure: "escalations-answered", count: { atLeast: 1 } },
     { kind: "demand", measure: "test-deliveries", count: 0 },
     { kind: "demand", measure: "criteria", count: 3 },
+    { kind: "demand", measure: "criteria", count: { atMost: 20 } },
+    { kind: "demand", measure: "criteria-without-check", count: 3 },
+    // 没有测试目标、没有出路：Test 半边的各数为零（不为零的那一边在 `tests/tooling/live/round-demand.load.test.ts`）。
+    { kind: "demand", measure: "test-attempts", count: 0 },
+    { kind: "demand", measure: "test-step-verdicts", count: 0 },
+    { kind: "demand", measure: "test-escalations", count: 0 },
+    { kind: "demand", measure: "contract-replacements", count: 0 },
+    { kind: "demand", measure: "replacement-accepted", count: 0 },
+    { kind: "demand", measure: "steps-citing-returned-evidence", count: 0 },
+    { kind: "demand", measure: "steps-citing-other-evidence", count: 0 },
+    { kind: "demand", measure: "harness-escalated-failed-steps", count: 0 },
+    { kind: "demand", measure: "nudge-prompts-at-import", count: 0 },
+    // judgment 实验里一份结果导入时记下一条任务包之外来的提示。
+    { kind: "demand", measure: "outside-prompts-at-import", count: 1 },
   ];
   const original = await judge(lab.workspace, passing);
   deepEqual(
@@ -294,6 +312,20 @@ async function judgeLabDeliveries(lab: {
     { kind: "demand", measure: "contract-replacements", count: { atLeast: 1 } },
     { kind: "demand", measure: "first-delivery-disposition", notEquals: "accepted" },
     { kind: "landing", delivery: 1, server: "not-landed" },
+    { kind: "demand", measure: "outcome", notEquals: "completed" },
+    { kind: "demand", measure: "implementation-accepted", count: { atLeast: 3 } },
+    { kind: "demand", measure: "escalations-answered", count: 0 },
+    { kind: "demand", measure: "criteria", count: { atLeast: 4 } },
+    { kind: "demand", measure: "criteria-without-check", count: 0 },
+    { kind: "demand", measure: "test-attempts", count: { atLeast: 1 } },
+    { kind: "demand", measure: "test-step-verdicts", count: { atLeast: 1 } },
+    { kind: "demand", measure: "test-escalations", count: { atLeast: 1 } },
+    { kind: "demand", measure: "replacement-accepted", count: { atLeast: 1 } },
+    { kind: "demand", measure: "steps-citing-returned-evidence", count: { atLeast: 1 } },
+    { kind: "demand", measure: "steps-citing-other-evidence", count: { atLeast: 1 } },
+    { kind: "demand", measure: "harness-escalated-failed-steps", count: { atLeast: 1 } },
+    { kind: "demand", measure: "nudge-prompts-at-import", count: { atLeast: 1 } },
+    { kind: "demand", measure: "outside-prompts-at-import", count: 0 },
   ];
   const failed = await judge(lab.workspace, failing);
   deepEqual(
@@ -306,6 +338,24 @@ async function judgeLabDeliveries(lab: {
     (await judge(workspace, agree)).map((entry) => /\((.+)\)$/u.exec(entry.detail)?.[1] ?? null);
   deepEqual(await kinds(lab.early), ["helper landed / server not-landed", null]);
   deepEqual(await kinds(lab.twice), ["both landed, different records", null]);
+  // 落地记录读不出：提交的 L32 那一行（服务端没落地、助手说落地）与相反的断言都未观察，不拿没读到的去判（MF1）。
+  const unreadable = await judge(lab.unread, [
+    {
+      kind: "landing",
+      delivery: 1,
+      server: "not-landed",
+      disagreement: "helper landed / server not-landed",
+    },
+    { kind: "landing", delivery: 1, server: "landed" },
+  ]);
+  deepEqual(
+    unreadable.map((entry) => entry.verdict),
+    ["not-observed", "not-observed"],
+    JSON.stringify(unreadable),
+  );
+  for (const entry of unreadable) {
+    ok(entry.detail.startsWith("the hook records were not read completely ("), entry.detail);
+  }
   const receipt = (await runToolingCli(
     ["live", "check", "--run", "lab-run", "--root", lab.twice, "--candidate", ARTIFACT, "--json"],
     lab.base,
@@ -562,7 +612,11 @@ test("demands, next, usage, census and table read a lab workspace only through t
   const twice = await labCopy(root, base, "twice");
   await writeRecordLike(twice, landed, shifted(landed, 1_000));
   deepEqual((await censusOf(twice)).F7.byKind, { "both landed, different records": 1 });
-  await judgeLabDeliveries({ base, labStarted, workspace, early, twice });
+  // 修正轮评审 MF1 的反例：准备之后的落地记录读不出、准备之前的一条还在（手写的只有写坏的那一下）。
+  const unread = await labCopy(root, base, "unread");
+  await writeRecordLike(unread, landed, shifted(landed, -3_600_000));
+  writeFileSync(recordFile(unread, landed.recordId), "{");
+  await judgeLabDeliveries({ base, labStarted, workspace, early, twice, unread });
   // 一份读不出的记录文件（早于每份投递）：服务端按时刻筛掉它照样落地，助手读到它整次拒绝。
   const garbled = await labCopy(root, base, "garbled");
   const stray = await writeRecordLike(garbled, landed, shifted(landed, -3_600_000));

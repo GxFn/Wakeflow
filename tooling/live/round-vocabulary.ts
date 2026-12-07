@@ -3,15 +3,23 @@
  * 决定 `t2-maintainer-decisions.md`）。
  *
  * 一轮是一个提交的 TS 模块（`tooling/live/rounds/<id>.ts`），像故障矩阵那样是带类型的常量：断言是下面这个封闭的
- * 联合，写错由类型检查拦下，不为它写解析器。只收这一版两轮（1.4.11 的 tmux 一轮与真实环境走查）用得到的谓词；
- * 每个谓词在提交的一轮里至少有一行用它，测试里有它不过的一例（`tests/tooling/live/round-check.test.ts`）。
+ * 联合，写错由类型检查拦下，不为它写解析器。只收这一版三轮（1.4.11 的 tmux 一轮、桌面一轮与真实环境走查）用得到的
+ * 谓词与 Demand 量；每个谓词与每个量在提交的一轮里至少有一行用它，测试里有它通过与不过的例子
+ * （`tests/tooling/live/round-check.test.ts`，Demand 的量在 lab 的归档上）。
  *
  * - **断言只说发生了什么**，从不说一个会话说了什么。一行的通过要靠一句话（告诉了使用者、点名了取值）时，那句话是
- *   `attest`：回执里列出驱动者的回答，这一行最多是"驱动者陈述"，从不算通过。
+ *   `attest`：问法让"是"恰是 1.4.11 该有的行为，驱动者答"否"这一行不过；回执里列出驱动者的回答，这一行最多是
+ *   "驱动者陈述"，从不算通过。两种结果都可以接受的宿主事实是 `notes`（驱动者记下），从不是断言或陈述。
+ * - **判决只能建立在读到的东西上**（T2 评审的决定）：读的来源已知不全时（hook 记录超出读取上限或有读不出的、用量
+ *   有丢的或读不出的行、助手的记录或强制释放的回执没读全、有读不出的 Demand、段没有两端、槽的会话归属不明），一条
+ *   没读到的记录能改变的判决是"未观察"并写明原因；改变不了的照判（已满足的"至少 n"通过，已超出的"恰好 n"/"至多
+ *   n"不过，找到一次触碰的 `untouched` 不过）。`startOrder` 比的是第一次启动，槽自己更早的一次没读到就可能反过来，
+ *   所以次序反了也只在读全时不过。每一处对记录的比较都经 `round-predicates.ts` 的 `verdictOnRead`。
  * - **"使用者的选择留住了"一并断言它与配置的取值不同**（RC-05）：`sessionValue` 的 `kept` 没有别的写法，取值等于
  *   配置时那只是启动参数的回声，判为不过。
  * - **要驱动者存下 Wakeflow 工具结果的断言**（`saved`）这一版不判：回执写"未观察：要存下的工具结果，本版不支持"，
- *   同一行里对记录的断言照判（决定第 1 条；`saved` 登记给 1.4.12）。
+ *   同一行里对记录的断言照判（决定第 1 条；`saved` 登记给 1.4.12）。结果恰是驱动者在屏幕上看到的那一份时，同一行
+ *   另有一条陈述，这一行可以到"驱动者陈述"。
  */
 
 /** 槽的角色：controller、design、test 在主 pod 里各一个；产品槽在开始标记里对到配置里的仓库。 */
@@ -19,9 +27,6 @@ export type LiveSlotRole = "controller" | "design" | "test" | "product";
 
 /** 个数：恰好、至少或至多。 */
 export type LiveCount = number | Readonly<{ atLeast: number }> | Readonly<{ atMost: number }>;
-
-/** 用量记录里的窗口角色（`wf metrics usage` 的同一组词）。 */
-export type LiveCallerRole = "controller" | "product" | "design" | "test";
 
 /**
  * 一个 Demand 量什么：数的经 `wf metrics demands` 的读法（`measureArchivedDemands`）或归档的事件得出，判定拿
@@ -55,7 +60,12 @@ export type LiveDemandNumberMeasure =
   /** 导入时归为 Controller 推的续跑短句的 prompt 数。 */
   | "nudge-prompts-at-import"
   /** 导入时归为任务包之外来的 prompt 数。 */
-  | "outside-prompts-at-import";
+  | "outside-prompts-at-import"
+  /**
+   * 测试决定 `escalate{harness-defect}` 点名的步骤里，被审的那份结果判为没通过、失败分类是 `harness-defect` 或
+   * `needs-decision` 的不同步骤数（出路连到那一步上，T2 评审 S10；从事件得出，还开着的 Demand 也量得出）。
+   */
+  | "harness-escalated-failed-steps";
 
 export type LiveDemandTextMeasure =
   /** `completed`、`cancelled`，还开着为 `open`。 */
@@ -98,7 +108,10 @@ export type LiveAssertion =
       pick: "after-last-start" | "before-last-start";
       expect: LiveValueExpectation;
     }>
-  /** 段首与段末的绑定（标记的快照；最后一段的段末是此刻的绑定），与段末绑定带过去的会话取值（null 是没带）。 */
+  /**
+   * 段首与段末的绑定（两条标记的快照；段末没有绑定为 `absent`，没有快照为未观察），与段末绑定带过去的会话取值
+   * （null 是没带）。
+   */
   | Readonly<{
       kind: "binding";
       slot: string;
@@ -107,7 +120,11 @@ export type LiveAssertion =
     }>
   /** 段末那一刻、经运行时的会话事实：窗口是不是换成了别的对话、绑定的会话结束了没有。 */
   | Readonly<{ kind: "windowFact"; slot: string; fact: "switched" | "ended"; is: boolean }>
-  /** 段里没有提示、没有 `session-start`，绑定没变（会话结束的记录不算碰过）。 */
+  /**
+   * 段里没碰过：没有提示、没有 `session-start`、没有助手为这个窗口留下的推送记录（推过续跑短句，或桌面上告诉
+   * Controller 可以推），绑定没变（会话结束的记录不算碰过）。观察器不记没有绑定的对话里的提示，推进一个换过对话的
+   * 窗口只有助手的记录看得见。
+   */
   | Readonly<{ kind: "untouched"; slots: readonly string[] }>
   /** 段里的 `user-prompt-submit`：段首绑定的会话、段末绑定的会话，或槽的任何会话。 */
   | Readonly<{
@@ -118,14 +135,16 @@ export type LiveAssertion =
     }>
   /** 段里助手为这个窗口留下的续跑短句记录。 */
   | Readonly<{ kind: "nudges"; slot: string; count: LiveCount }>
-  /** 段里的公共工具调用（用量记录）：工具不带 `wakeflow_` 前缀，`op` 是记录里的一对（`operation=replace`）。 */
+  /**
+   * 段里的公共工具调用（用量记录）：工具不带 `wakeflow_` 前缀，`op` 是记录里的一对（`operation=replace`）。用量
+   * 不带窗口，所以这一条不分窗口。
+   */
   | Readonly<{
       kind: "calls";
       tool: string;
       op?: string;
       ok?: boolean;
       reason?: string;
-      role?: LiveCallerRole;
       count: LiveCount;
     }>
   /** 窗口的工作认领：段首、段末在不在，段里强制释放的回执数。 */
@@ -138,14 +157,9 @@ export type LiveAssertion =
     }>
   /**
    * 槽在段里第一次以这次判定所用制品启动（`session-start`，观察器的 manifest 摘要相同）的时刻：早于 `before` 里每个
-   * 槽的同一时刻（那个槽没有就不算在前），晚于段里第一条合 `afterCall` 的调用。
+   * 槽的同一时刻（那个槽没有就不算在前；它有没有起来由同一行的 `sessionStarts` 断言）。
    */
-  | Readonly<{
-      kind: "startOrder";
-      slot: string;
-      before?: readonly string[];
-      afterCall?: Readonly<{ tool: string; ok: boolean }>;
-    }>
+  | Readonly<{ kind: "startOrder"; slot: string; before: readonly string[] }>
   /** 这一行的 Demand（`LiveRow.demand`）量出的数或字。 */
   | Readonly<{ kind: "demand"; measure: LiveDemandNumberMeasure; count: LiveCount }>
   | Readonly<{
@@ -181,8 +195,13 @@ export interface LiveRow {
   readonly setup: string;
   readonly demand?: Readonly<{ segment: number }> | Readonly<{ run: number }>;
   readonly assert: readonly LiveAssertion[];
-  /** 驱动者陈述的附项：键是稳定的短名，值是要回答"是 / 否 / 没看到"的那句话。 */
+  /**
+   * 驱动者陈述的附项：键是稳定的短名，值是要回答"是 / 否 / 没看到"的那句话，问法让"是"恰是该有的行为（"否"让这一行
+   * 不过）。
+   */
   readonly attest?: Readonly<Record<string, string>>;
+  /** 驱动者要记下的宿主事实（两种结果都可以接受）：回执里照列，不进判决。 */
+  readonly notes?: readonly string[];
 }
 
 export interface LiveRound {
@@ -200,7 +219,7 @@ export function slotsOfAssertion(assertion: LiveAssertion): readonly string[] {
     case "untouched":
       return assertion.slots;
     case "startOrder":
-      return [assertion.slot, ...(assertion.before ?? [])];
+      return [assertion.slot, ...assertion.before];
     case "calls":
     case "demand":
     case "landing":

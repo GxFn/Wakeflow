@@ -544,7 +544,8 @@ async function compareDelivery(
 
 // ---- E5、F9、F11 ------------------------------------------------------------------
 
-function realpathOrSelf(target: string): string {
+/** 路径的 realpath；读不出时为它的绝对路径（普查与现场判定共用）。 */
+export function realpathOrSelf(target: string): string {
   try {
     return realpathSync(target);
   } catch {
@@ -552,7 +553,8 @@ function realpathOrSelf(target: string): string {
   }
 }
 
-function recordAt(value: unknown, key: string): Readonly<Record<string, unknown>> | null {
+/** 对象的一个成员，是普通对象时给出它，否则为 null。 */
+export function recordAt(value: unknown, key: string): Readonly<Record<string, unknown>> | null {
   if (typeof value !== "object" || value === null) return null;
   const member = (value as Readonly<Record<string, unknown>>)[key];
   return typeof member === "object" && member !== null && !Array.isArray(member)
@@ -560,7 +562,8 @@ function recordAt(value: unknown, key: string): Readonly<Record<string, unknown>
     : null;
 }
 
-function listAt(value: unknown, key: string): readonly Readonly<Record<string, unknown>>[] {
+/** 对象的一个成员里是对象的那些项；不是数组为空。 */
+export function listAt(value: unknown, key: string): readonly Readonly<Record<string, unknown>>[] {
   if (typeof value !== "object" || value === null) return [];
   const member = (value as Readonly<Record<string, unknown>>)[key];
   return Array.isArray(member)
@@ -576,27 +579,37 @@ function pathOf(entries: readonly Readonly<Record<string, unknown>>[], idKey: st
   return typeof found === "string" ? found : null;
 }
 
+/**
+ * 配置里一个窗口的根（`topology.windows[].root`）落在哪里，相对工作区根：程序根是 `.`，支持面与仓库按拓扑里的
+ * `path`。pod 的产品窗口给的是仓库在配置里的落点（主检出），不是 pod 的检出。认不出为 null。
+ */
+export function windowRootPath(
+  config: Readonly<Record<string, unknown>>,
+  root: Readonly<Record<string, unknown>>,
+): string | null {
+  const topology = recordAt(config, "topology");
+  if (root.kind === "program") return ".";
+  if (root.kind === "support-surface") {
+    return pathOf(listAt(topology, "supportSurfaces"), "surfaceId", root.surfaceId);
+  }
+  if (root.kind === "repository") {
+    return pathOf(listAt(topology, "repositories"), "repositoryId", root.repositoryId);
+  }
+  return null;
+}
+
 /** 配置里每个窗口的根目录（realpath）→ 它的角色；同一个根有两种角色时留第一个。 */
 function windowRoles(
   config: Readonly<Record<string, unknown>>,
   workspace: string,
 ): ReadonlyMap<string, string> {
   const topology = recordAt(config, "topology");
-  const repositories = listAt(topology, "repositories");
-  const surfaces = listAt(topology, "supportSurfaces");
   const roles = new Map<string, string>();
   for (const window of listAt(topology, "windows")) {
     const root = recordAt(window, "root");
     const role = typeof window.role === "string" ? window.role : null;
     if (root === null || role === null) continue;
-    const relative =
-      root.kind === "program"
-        ? "."
-        : root.kind === "support-surface"
-          ? pathOf(surfaces, "surfaceId", root.surfaceId)
-          : root.kind === "repository"
-            ? pathOf(repositories, "repositoryId", root.repositoryId)
-            : null;
+    const relative = windowRootPath(config, root);
     if (relative === null) continue;
     const key = realpathOrSelf(path.resolve(workspace, relative));
     if (!roles.has(key)) roles.set(key, role);

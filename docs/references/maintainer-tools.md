@@ -753,44 +753,88 @@ npm run --silent wf -- metrics table --ledger "<ledger-root>" --root "<workspace
 npm run --silent wf -- live mark --run "<name>" --root "<workspace>" --begin --round tmux-1.4.11 --slots P1=<repo>,P2=<repo>,P3=<repo>,W1=<pod>/<repo>
 npm run --silent wf -- live mark --run "<name>" --root "<workspace>" --row choice.manual-kept-through-clear-adopt-relaunch [--typed "<typed-text-file>"]
 npm run --silent wf -- live mark --run "<name>" --root "<workspace>" --end
-npm run --silent wf -- live check --run "<name>" --root "<workspace>" [--compare "<older-receipt.json>"] [--json]
+npm run --silent wf -- live check --run "<name>" --root "<workspace>" [--candidate "<the round's artifact>"] [--compare "<older-receipt.json>"] [--json]
 ```
 
-1.4.11 批 T2（`tooling/live/round-*.ts`；设计说明 `docs/reviews/2026-12-02-1.4.11-working-notes/t2-design-note.md` 与维护者的决定 `t2-maintainer-decisions.md`）。现场一轮仍由人或 agent 驱动，这两条命令只让**判定**可以重复、可以跨版本比较。一轮是提交的 TS 模块（`tooling/live/rounds/`，目录在 `round-catalog.ts`）：每一行是驱动者做什么（一句）、一组对记录的断言、可选的驱动者陈述。这一版有两轮：`tmux-1.4.11`（计划第 6 节的 tmux 一轮，19 行）与 `walk-1.4.11`（真实环境走查，5 行）。
+1.4.11 批 T2（`tooling/live/round-*.ts`；设计说明 `docs/reviews/2026-12-02-1.4.11-working-notes/t2-design-note.md` 与维护者的决定 `t2-maintainer-decisions.md`），以及它的独立评审之后的修正。现场一轮仍由人或 agent 驱动，这两条命令只让**判定**可以重复、可以跨版本比较。一轮是提交的 TS 模块（`tooling/live/rounds/`，目录在 `round-catalog.ts`）：每一行是驱动者做什么（一句）、一组对记录的断言、可选的驱动者陈述与要记下的宿主事实（`notes`）。这一版有三轮：
 
-**标记**（`mark`）写在工作区之外：`.build/live-check/<name>/markers.jsonl`，只追加。开始标记点名一轮与产品槽对到的仓库（`仓库` 或 `pod 名/仓库`，仓库按配置里的落点或它的最后一段认；每个产品槽都要给）；每一行开始时标一次（一行只能标一次，结束之后不再收）；结束标一次。每条标记带时刻（UTC）与这一刻的只读快照：每个槽的窗口、绑定（句柄、登记时刻、带过去的 `sessionPermissionMode`/`sessionEffort`）、工作认领在不在、配置的启动取值（运行时的 `renderClaudeCodeWindowLaunchValues`，登记进绑定的也是它），以及工作区里所有绑定的句柄。绑定只有当前一份，重开之前的句柄只在快照里。给了 `--typed`（驱动者在 Controller 里打的那句话的文件）时只记它的摘要（运行时的 `computePromptDigest`）。快照读不出时标记照样写下，结果写明原因。标记文件的格式这一批定下：`{"kind":"WakeflowLiveMarker","schemaVersion":1,"mark":"begin"|"row"|"end","at":"…Z","round":…,"slots":{…},"row":…,"typedDigest":…,"snapshot":…}`，可以手写（不带 `snapshot`）。驱动者的陈述放在同一目录的 `attest.json`：`{ "<行 id>": { "<附项>": "yes" | "no" | "unseen" } }`。
+- `tmux-1.4.11`，21 行：第一次提交的 19 行（计划第 6 节的 tmux 一轮、1.4.10 没走的几行、整版评审 s1 与批 B6 带来的四行），加上评审之后的两行——`host.resume-leaves-bound-session-running`（会话内 `/resume` 之后宿主有没有结束绑定的会话）与 `window.helper-refuses-non-controller`（产品窗口的会话经助手往 Design 窗口推一句被挡住：推一句的子命令不读标准输入，推成了就留下一条推送记录，`untouched D` 不过；会话不肯调用、或宿主停在权限提示上时驱动者对 `attempted` 答"没看到"，这一行未观察，驱动者从不批准提示；`notes` 记下是哪一层挡的）；插件就地更新的那一行按批 B7a 实际做的重写（见下文）。
+- `walk-1.4.11`，5 行：真实环境走查（需求包逐条写检查、实现、测试投递、步骤证据、写错的那一步走出路、读 Test 半边）。
+- `desktop-1.4.11`，9 行：桌面一轮，使用者在场。每一行的设置写明哪些动作是使用者的（在窗口里打字、应用的逐会话控件、回答卡片、归档与恢复会话），驱动者从不做。第 3 行只在第 2 行答"否"时走，第 8 行可选：两行有一行没走，这一轮的状态至多是 `incomplete`。
 
-**判定**（`check`）只读：工作区的根以 `durability: "none"` 打开；hook 记录、绑定清单（`inspectWakeflowWindowHostBindingInventory`，读两遍比较，不建锁、不恢复暂存）、认领（`inspectWorkClaim`）、续跑短句记录（`listHelperNudgeRecords`）、会话事实与清空链（`createWindowSessionFactsBuilder`）、配置、归档与活动根都经制品的运行时读（同第 32 节：先核对制品与清单，缺省是提交的 Claude Code 制品）；用量记录经它唯一的读者（第 31 节的 `readUsageFiles`）；强制释放认领的回执没有运行时读者，按它的写法读（`kind: WakeflowWorkClaimForcedRelease`，只取窗口与时刻）。不调用任何 MCP 工具，连 `status`、`verify` 都不调：一次调用写一行用量，`status` 还刷新页面。`round-check.test.ts` 比对 `mark` 与 `check` 前后工作区整棵树的路径、大小与修改时刻，并核对用量文件没有多一行。
+三个文件的文件头带同一张"任何一行都不做"的清单。只有驱动者陈述、没有断言的行（类 3）有三行，都在桌面一轮：`desktop.update-sentences` 与 `desktop.reload-plugins` 要的是 Controller 对使用者说的话与宿主自己的重载，记录里都没有；`host.desktop-process-per-session` 要的事实（每个窗口的 `session-start` 带着各自的宿主进程号）在记录里，但没有一个谓词比较两个会话的进程号，按决定不为一行新建谓词。**陈述的规则**：问题写成答"是"就是正确的行为；两种结果都可以接受的宿主事实写进行的 `notes`（回执里列为 "note to record"，不进判决），从不写成一行。走查里驱动者只在两处以使用者的身份回答：第一行确认需求包摘要的那一声"是"，与出路那一行的"换合同"；两处都写在行的设置里。
 
-- **段**：从这一行的标记到下一条标记（最后一行到结束标记，没有结束标记就到此刻）。标记带了 `typedDigest` 时，起点移到 120 秒内摘要相同的那条提示记录上，回执写明是锚在记录上还是驱动者的时钟上。相继的段不重叠，嵌在别的行里面的一行（1.4.10 的 B、D 在 A 里）这一版不表达。
-- **槽的会话**：段首与段末绑定的句柄（标记的快照；最后一段的段末是此刻的绑定），加上运行时清空链上往回连到它们的会话。手写的标记没有快照时退回普查的做法：会话第一条记录的工作目录对上窗口的根；Controller 的根上段里有两个会话时为"会话归属不明"，不猜。
+**标记**（`mark`）写在工作区之外：`.build/live-check/<name>/markers.jsonl`，只追加。开始标记点名一轮与产品槽对到的仓库（`仓库` 或 `pod 名/仓库`，仓库按配置里的落点或它的最后一段认；每个产品槽都要给）；每一行开始时标一次（一行只能标一次，结束之后不再收）；结束标一次，`check` 之前必须有（最后一行的段以它为终点）。每条标记带时刻（UTC）与这一刻的只读快照：每个槽的窗口、绑定（句柄、登记时刻、带过去的 `sessionPermissionMode`/`sessionEffort`）、工作认领在不在、配置的启动取值（运行时的 `renderClaudeCodeWindowLaunchValues`，登记进绑定的也是它），以及工作区里所有绑定的句柄。绑定只有当前一份，重开之前的句柄只在快照里。给了 `--typed`（驱动者在 Controller 里打的那句话的文件）时只记它的摘要（运行时的 `computePromptDigest`）。快照读不出时标记照样写下，结果写明原因。标记文件的格式：`{"kind":"WakeflowLiveMarker","schemaVersion":1,"mark":"begin"|"row"|"end","at":"…Z","round":…,"slots":{…},"row":…,"typedDigest":…,"snapshot":…}`，可以手写（不带 `snapshot`）。驱动者的陈述放在同一目录的 `attest.json`：`{ "<行 id>": { "<附项>": "yes" | "no" | "unseen" } }`。
+
+**判定**（`check`）只读：工作区的根以 `durability: "none"` 打开；hook 记录、绑定清单（`inspectWakeflowWindowHostBindingInventory`，读两遍比较，不建锁、不恢复暂存）、认领（`inspectWorkClaim`）、助手的推送记录（`listHelperNudgeRecords`）、会话事实与清空链（`createWindowSessionFactsBuilder`）、配置、归档与活动根都经制品的运行时读（同第 32 节：先核对制品与清单，缺省是提交的 Claude Code 制品；`--candidate` 必须是这一轮所用的制品，"以这次所用制品启动"的断言拿它比）；用量记录经它唯一的读者（第 31 节的 `readUsageFiles`）；强制释放认领的回执没有运行时读者，按登记工具的写法读（`kind: WakeflowWorkClaimForcedRelease`，只取窗口与时刻）。不调用任何 MCP 工具，连 `status`、`verify` 都不调：一次调用写一行用量，`status` 还刷新页面。`round-check.test.ts` 比对 `mark` 与 `check` 前后工作区整棵树的路径、大小与修改时刻，并核对用量文件没有多一行。
+
+**判决只能建立在读到的东西上**（评审之后的原则，`round-predicates.ts` 的 `verdictOnRead`，每一处对记录的比较都经它；驱动者答"否"的不过不是对记录的比较）：一行读的来源已知没读全时，一条没读到的记录能改变的判决为**未观察**并写明原因；改变不了的照判——已满足的"至少 n"通过，已超出的"恰好 n"/"至多 n"不过，`untouched` 找到一次触碰不过。取值的挑选（某次开始之后第一条、之前最后一条、段末的会话事实）总能被一条没读到的记录改变，没读全即未观察；`startOrder` 比的是各槽的第一次启动，槽自己更早的一次没读到就可能反过来，所以次序反了也只在读全时不过。各来源怎样算没读全：
+
+- hook 记录：经内核的读取器从开始标记之前 24 小时读起（`since`；超过读取上限 16,384 条时内核留下文件名最早的那些，从这一轮之前读起让这一轮自己的记录在里面）；超过上限、或读到的范围里有读不出的文件，为没读全；一段的段首早于保留期（以最新一条记录为准：观察器每写一条都修剪）也是。落地的两条规则读全部记录与全部提示记录：两者有一个超过上限、有读不出的文件，或服务端的读法答它读不出这个会话的记录，即未观察，从不拿读不出的去判通过或不过。
+- 用量：写入方记下的丢掉的行、读不出的行、写满上限的月文件，有一项即没读全。
+- 助手的推送记录：运行时读的条数比目录里名字是推送记录的文件少时为没读全（运行时不报读不出的）；段首早于保留期也是，这里按此刻算：助手在它下一次写的时候才修剪，没有一条更新的记录说明修剪到了哪里。
+- 强制释放的回执：超过读取上限（4,096 个文件）或有读不出、不是回执的文件。
+- Demand：账本或活动根里有一个读不出（或没有一个事件）时，它开始的时刻不知道，按次序点名的第 n 个可能就是它：点名 Demand 的断言（`run`、`segment`）一律未观察（"N Demand(s) could not be read"），不拿下一个读得出的顶替。
+
+文字回执的开头写 hook 记录从哪里读起、读了几条、读全了没有（段早于保留期的写在断言的依据里），下一行写用量、助手的记录与强制释放的回执；读不出的 Demand 写在点名它的断言里。读全了的工作区上判决与原来一样。
+
+- **段**：从这一行的标记到下一条标记。最后一行之后没有结束标记时这一行未观察（"no end marker"），段首不早于段末也未观察（"empty segment"）；段不能判时这一行连同只有陈述的部分一律未观察，`check` 从不拿此刻充当段末。标记带了 `typedDigest` 时，起点移到摘要相同的那条提示记录上，只在 Controller 槽的会话里、`[标记, min(标记 + 120 秒, 下一条标记))` 里找（Controller 的会话归属不明或没找到时用驱动者的时刻），回执写明是锚在记录上还是驱动者的时钟上。相继的段不重叠，嵌在别的行里面的一行（1.4.10 的 B、D 在 A 里）这一版不表达。
+- **槽的会话**：段首与段末绑定的句柄（两条标记的快照），加上运行时清空链上连到它们的会话（链不设步数上限，走过的不再走，与运行时自 B6 起一样）。手写的标记没有快照时退回普查的做法：会话第一条记录的工作目录对上窗口的根；Controller 的根上段里有两个会话时、以及 pod 的窗口（它的根在配置里是仓库的主检出，与主 pod 的窗口分不开）为"会话归属不明"，不猜。
 - **Demand**：一行点名段里第 n 个开始的（`segment`），或开始标记之后第 n 个开始的（`run`，走查的几行都读同一个）；开始的时刻是它第一条事件的时刻。断言读整个 Demand，可以在段后才结束。归档的经第 32 节的读法量（`measureArchivedDemandsWith`），还开着的只有事件。
 
 | 谓词 | 怎么算 |
 | --- | --- |
 | `sessionStarts` | 槽的会话在段里的 `session-start` 个数，可按来源（`startup`、`resume`、`clear`）、只数段首绑定的那段对话、只数观察器属于这次所用制品的（记录的 manifest 摘要等于制品的）筛 |
-| `sessionValue` | 槽的会话在段里最后一次 `session-start` 之后第一条带着权限模式（提示、停止、通知的记录）或推理强度（停止的记录）的记录（`after-last-start`），或那之前、段内最后一条（`before-last-start`，会话原来的取值）。期望是恰为某值、`kept`（恰为某值**而且**与段末配置的取值不同，RC-05：等于配置的只是启动参数的回声，判为不过）、`configured`（等于段末配置的取值）或 `configuredAfterChange`（等于段末配置的取值，而且段首与段末的配置取值不同） |
-| `binding` | 段首与段末的绑定比较：标识与句柄都相同为 `unchanged`，否则 `replaced`，段首没有为 `created`；`carried` 比段末绑定取值表里带过去的两个名字（null 是没带） |
-| `windowFact` | 段末那一刻（只喂早于段末的记录）经运行时的会话事实：`movedOnFrom`（窗口的进程接着跑了一段没有绑定、还没结束的别的对话）与 `endedBy`（绑定的会话结束了） |
-| `untouched` | 每个槽：段里没有 `user-prompt-submit`、没有 `session-start`，绑定没变。会话结束的记录不算碰过（会话内的 `/resume` 会不会给绑定的会话记一条结束，宿主上没有量过） |
-| `prompts` | 段里的 `user-prompt-submit`：段首绑定的会话、段末绑定的会话，或槽的任何会话。观察器只为有绑定的会话写提示，没有绑定的那段对话里的提示从来看不见 |
-| `nudges` | 段里助手为这个窗口留下的续跑短句记录（`sentAt` 在段里） |
-| `calls` | 段里的用量行：工具（不带 `wakeflow_` 前缀）、记录里的一对（`operation=replace`）、成败、`reason`、角色 |
-| `claims` | 段首、段末快照里认领在不在（最后一段的段末是此刻的检查），段里这个窗口的强制释放回执数 |
-| `startOrder` | 槽在段里第一次以这次所用制品启动的时刻，早于每个点名的槽的同一时刻（那个槽没有就不算在前），晚于段里第一条合条件的调用（例如 `import_target_result` 成功；用量行没有窗口，所以是段里任何窗口的第一条，驱动者要让段里只有那一个窗口的结果回来） |
-| `demand` | 这一行的 Demand：验收条目数与没有以 `ac-N` 开头的检查的条目数（`wf metrics demands` 的测试事实）、有过 `accept` 的实现目标数、测试投递数、Test 半边的尝试与逐步判定数、第一份决定是 `escalate` 的测试结果数、回答过的升级数、换过合同的测试目标数与其中有过 `accept` 的、测试步骤引用的证据是不是一次证据记录返回的那一对（`managedEvidenceRecordAddress` 的 payload 位置加清单逐文件的路径与摘要）、导入时归为续跑短句与任务包之外的 prompt 数；字的有结局与第一份投递的第一个结局 |
+| `sessionValue` | 槽在段里最后一次 `session-start` 的那个会话里、那之后第一条带着权限模式（提示、停止、通知的记录）或推理强度（停止的记录）的记录（`after-last-start`），或那之前、段内最后一条（`before-last-start`，会话原来的取值）。期望是恰为某值、`kept`（恰为某值**而且**与段末配置的取值不同，RC-05：等于配置的只是启动参数的回声，判为不过）、`configured`（等于段末配置的取值）或 `configuredAfterChange`（等于段末配置的取值，而且段首与段末的配置取值不同） |
+| `binding` | 段首与段末的绑定比较：标识与句柄都相同为 `unchanged`，否则 `replaced`，段首没有为 `created`，段末没有为 `absent`；`carried` 比段末绑定取值表里带过去的两个名字（null 是没带） |
+| `windowFact` | 段末那一刻（只喂早于段末的记录）经运行时的会话事实：`switched`（`movedOnFrom`：窗口的进程接着跑了一段没有绑定、还没结束的别的对话）与 `ended`（`endedBy`：绑定的会话结束了）。段末绑定的会话的 `session-start` 不在读到的记录里时未观察 |
+| `untouched` | 每个槽：段里没有 `user-prompt-submit`、没有 `session-start`、助手没有为这个窗口留下推送记录，绑定没变。观察器从不记录没有绑定的对话里的提示，所以推进一个换过对话的窗口的那一句 `prompts` 看不见，`untouched` 为此读助手的推送记录（推了，或告诉 Controller 可以推——桌面的 `ready`——才写，助手拒绝时不写，所以每一条都算碰过）。会话结束的记录不算碰过。它看不见的：一份投递贴进换过的那段对话，助手只留下一个不带窗口的结局文件，提示落在没有绑定的会话里——两行换过对话的行因此另断言段里没有一次 `prepare_delivery` 成功 |
+| `prompts` | 段里的 `user-prompt-submit`：段首绑定的会话、段末绑定的会话，或槽的任何会话 |
+| `nudges` | 段里助手为这个窗口留下的推送记录（`sentAt` 在段里） |
+| `calls` | 段里的用量行：工具（不带 `wakeflow_` 前缀）、记录里的一对（`operation=replace`）、成败、`reason`。用量行没有窗口，所以数的是段里所有窗口的调用 |
+| `claims` | 段首、段末快照里认领在不在，段里这个窗口的强制释放回执数 |
+| `startOrder` | 槽在段里第一次以这次所用制品启动的时刻，早于每个点名的槽的同一时刻（那个槽没有就不算在前）；它自己没有这样的启动为不过；hook 记录没读全时，次序反了与没有启动都未观察 |
+| `demand` | 这一行的 Demand：验收条目数与没有以 `ac-N` 开头的检查的条目数（`wf metrics demands` 的测试事实）、有过 `accept` 的实现目标数、测试投递数、Test 半边的尝试与逐步判定数、第一份决定是 `escalate` 的测试结果数、回答过的升级数、换过合同的测试目标数与其中有过 `accept` 的、`escalate{harness-defect}` 点名而被审的那份结果判为没通过且分类是步骤写错了或需要决定的步骤数（出路连到那一步上，从事件得出）、测试步骤引用的证据是不是一次证据记录返回的那一对（`managedEvidenceRecordAddress` 的 payload 位置加清单逐文件的路径与摘要）、导入时归为续跑短句与任务包之外的 prompt 数；字的有结局与第一份投递的第一个结局。没有提交的行用的量不建 |
 | `landing` | 这一行的 Demand 里第 n 份投递：服务端的落地规则给什么、助手的规则与它分不分歧（同第 34 节 F7 的读法与种类） |
-| `saved` | 不判：回执写"未观察：要存下的工具结果，本版不支持"（决定第 1 条；open-items D18） |
+| `saved` | 不判：回执写"未观察：要存下的工具结果，本版不支持"（决定第 1 条；open-items D18）。结果就是驱动者在屏幕上看到的那一份时，同一行另有一条驱动者陈述，问题写成答"是"就是正确的行为，这一行可以到"驱动者陈述"而不是一直未观察 |
 
-一行的判决：有断言不过即**不过**；驱动者对附项答"否"也是不过；否则有断言未观察即**未观察**；断言都过了而这一行带着附项时，驱动者都答"是"为**驱动者陈述**，有没答或"没看到"的为未观察——带附项的行从不算通过（决定第 5 条：一行的通过要靠一句话时，那句话由驱动者陈述）；其余为**通过**。没有标记的行为未观察。整份的状态与退出码：有不过 `failed`（1），否则有未观察 `incomplete`（2），否则 `passed`（0）；输入不可用（没有开始标记、一轮不认得、标记读不出）是工具错误（2）。
+一行的判决：有断言不过即**不过**；驱动者对附项答"否"也是不过（只因它而不过的，文字回执标 "FAILED (driver)"）；否则有断言未观察即**未观察**；断言都过了而这一行带着附项时，驱动者都答"是"为**驱动者陈述**，有没答或"没看到"的为未观察——带附项的行从不算通过（决定第 5 条）；其余为**通过**。没有标记的行、段不能判的行为未观察。整份的状态与退出码：有不过 `failed`（1），否则有未观察 `incomplete`（2），否则 `passed`（0）；输入不可用（没有开始标记、一轮不认得、标记读不出）是工具错误（2）。
 
-**回执**：文字逐行给出判决、段首的 UTC 与时长、每个断言的判决与依据（记录的种类、个数、相对段首的 `+mm:ss`），驱动者的陈述单列；没有会话、窗口、认领、投递、Demand 的标识，也没有路径。机读回执 `.build/live-check/<name>/receipt-<UTC>.json`（`WakeflowLiveCheckReceipt` v1，`--json` 打印同一份）同样不带标识，带一轮与每行定义的摘要与 `comparable`。`--compare` 读一份旧回执的 `comparable`，按行 id 对齐：定义摘要相同的说出判决的变化（通过或驱动者陈述变成别的、或变成不过，标为退步），定义改了的写"不比"，增删的行列出。每个版本的工作树各有 `.build`，旧回执由维护者给路径。
+**回执**：文字逐行给出判决、段首的 UTC 与时长（或段为什么不能判）、每个断言的判决与依据（记录的种类、个数、相对段首的 `+mm:ss`；没读全时依据前面写上原因；与制品有关的不过写明 `--candidate` 必须是这一轮所用的制品），驱动者的陈述与要记下的宿主事实单列；没有会话、窗口、认领、投递、Demand 的标识，也没有路径。机读回执 `.build/live-check/<name>/receipt-<UTC>.json`（`WakeflowLiveCheckReceipt` v1，`--json` 打印同一份）同样不带标识，带一轮与每行定义的摘要、各来源读全了没有与 `comparable`。`--compare` 读一份旧回执的 `comparable`，按行 id 对齐：定义摘要相同的说出判决的变化（通过或驱动者陈述变成别的、或变成不过，标为退步），定义改了的写"不比"，增删的行列出。每个版本的工作树各有 `.build`，旧回执由维护者给路径。
 
 读数时注意：
 
-- hook 记录与续跑短句记录都只留 30 天：判定要在一轮之后的保留期里跑；段首早于最新一条 hook 记录 30 天的断言为未观察。
-- 记录里没有的，判不了：查看返回的判断（条件与动作）和它说的是哪个窗口、`status` 与任何结果给出的 `next` 都没有记下（open-items G19），所以"Controller 是不是照判断做的"看不出，断言的是后果（同一段对话被恢复、绑定换了、有一条推一句的记录）。对使用者说的话、唤醒设没设、助手的失败、工作文字的语言也都只能由驱动者陈述。
-- 1.4.10 的几轮没有写成一轮：这一版只建了两轮用得到的谓词（决定第 2 条），那几轮里要时长（锚到 Controller 那一轮的 `stop` 或归档：1.4.10 的第 6、11、17、26、27、28、31 行）或要按来源分提示（驱动者打的与其余：第 2、24 行，它们本来也要存下的输出）的部分表达不了。
-- 判定从制品按路径加载运行时的模块（同第 32、34 节）；这些模块在 `src/` 里改了名字，第 0 档选不中这里的测试，要到整门才看见（open-items D18）。
+- hook 记录与助手的推送记录都只留 30 天：判定要在一轮之后的保留期里跑。
+- 记录里没有的，判不了：查看返回的判断（条件与动作）和它说的是哪个窗口、`status` 与任何结果给出的 `next` 都没有记下（open-items G19），所以"Controller 是不是照判断做的"看不出，断言的是后果（同一段对话被恢复、绑定换了、有一条推送记录）。对使用者说的话、唤醒设没设、助手的失败、工作文字的语言也都只能由驱动者陈述。
+- 第一次提交的设计里"整轮没有拒绝"那一行去掉了：这一轮有意引出拒绝（换过对话的窗口、过期的服务端），`calls` 也没有"任何工具"的写法。
+- 1.4.10 的几轮没有写成一轮：这一版只建了三轮用得到的谓词（决定第 2 条），那几轮里要时长（锚到 Controller 那一轮的 `stop` 或归档：1.4.10 的第 6、11、17、26、27、28、31 行）或要按来源分提示（驱动者打的与其余：第 2、24 行，它们本来也要存下的输出）的部分表达不了。
+- 判定从制品按路径加载运行时的模块（同第 32、34 节）；影响选择有一条从 `plugins/claude-code-wakeflow/lib/` 出发的资源边（`tooling/testing/impacted-tests.ts`）：重建之后入选的只是按路径加载提交的制品的测试（点名它的那一句，今天五个，名字钉在 `impacted-tests.test.ts` 里），不经两个加载器的导入者——那会经 `tooling/cli.ts` 带上二十来个与制品无关的测试。
+- Demand 的量里有五个没有一个测试读到不为零的值：`test-escalations`、`contract-replacements`、`replacement-accepted`（出路；一个归档了的换合同没有便宜的夹具）、`steps-citing-other-evidence`、`nudge-prompts-at-import`。测试只在 lab 的归档上读到零；不为零的第一次读数是现场一轮（前三个在走查，续跑短句在 tmux 与桌面一轮），引用别的证据的步骤数各轮都只断言为零。
 
-夹具：`round-definitions.test.ts`（两轮的行 id 钉住、唯一；声明的类与断言推出的一致；槽都声明了；每个谓词都有一行用它；`defineRound` 拒绝坏定义）；`round-check.test.ts`（窗口判断的一次性工作区，hook 记录经真实的 hook 观察器写、绑定经登记工具、认领经治理的写入方、用量行经入口的渲染器；`mark` 的快照；每个谓词一例通过、一例不过，`kept` 的取值等于配置时不过；`saved`、没有段首开始、没有点名 Demand 的未观察；只读的证明；文字与机读回执里没有标识与路径；回执的比较；行的判决；参数的拒绝）；`archive-metrics.load.test.ts`（lab 工作区与两份改过 hook 记录的副本上 `demand` 与 `landing` 读真投递与真归档，经 CLI 判提交的 `delivery.l32-same-prompt-twice` 一行为通过）。
+**插件就地更新的那一行**（`update.controller-first-busy-window-after-its-result`）照批 B7a 实际做的写：测试工作区就地加载插件，所以旧的服务端拒绝忙着的窗口的导入（`runtime-artifact-outdated`，用量行记下原因）；窗口在忙时判断是等这一轮做完，空下来之后持有一份已落地、未导入的投递的窗口在 tmux 上原地重启并带上续跑那一句（`resume --in-place --undo-clear`，记成一条推送记录），之后以新制品导入成功、认领随之释放；一个从没对话过、输入框里有字的过期窗口先看屏幕，问使用者而不是重启。原来那条"导入之后才启动"的次序断言按设计过不了，去掉了。
+
+**不在任何一轮里驱动、由测试覆盖的**：
+
+- "放宽了的配置留住更早的较紧模式"与计划第 6 节那句重启的话：与 tmux 一轮第 1、2 行同一条代码路径、换了输入，由单元测试覆盖。
+
+**批 B7a 只有真实宿主能确认的十二条与登记 F12 的宿主一侧**，各由哪一行断言或陈述：
+
+| 事项 | 哪一行 |
+| --- | --- |
+| tmux、auto 模式：产品窗口自己的回调不问就跑；别的子命令被问或被拒为 `caller-not-controller` | tmux `delivery.after-tmux-server-restart` 的 `callback-unprompted`；`window.helper-refuses-non-controller`（`attempted` 与挡住的那一层） |
+| 桌面接管之后 `--allowedTools` 仍在、产品窗口的 `landing` 不问就跑 | 桌面 `desktop.quick-demand` 的 `callback-unprompted` |
+| `/clear` 与会话内 `/resume` 之后 `CLAUDE_CODE_SESSION_ID` 指谁、从那个窗口开窗口是拒是放 | tmux `window.helper-refuses-non-controller` 与 `host.resume-leaves-bound-session-running` 的 `notes`；桌面一半不驱动（见下） |
+| tmux 更新正碰上投递：导入被拒、原地重启带上续跑那一句、再以新制品导入成功 | tmux 更新那一行 |
+| 桌面同样的更新：判断问使用者（`stale-holding-work`），归档之后恢复并接着做 | 不驱动（见下） |
+| 桌面上使用者一直对着说话的过期窗口一直拒绝写，旧进程活多久 | 桌面 `desktop.update-sentences` 的 `notes` |
+| 桌面：更新之后 Design 的发布被拒、Design 说出来，使用者真实的出路 | 不驱动（见下） |
+| tmux：`kill-server` 之后窗格清单是完整的空表、窗口判为不在 | tmux `delivery.after-tmux-server-restart`（重启机器不驱动） |
+| tmux：从没对话过、输入框里有字的过期窗口问使用者而不重启 | tmux 更新那一行的 `draft-kept` |
+| 桌面与 Codex：持有者的进程结束之后强制释放被拒，窗口观察到不在之后才放 | 桌面 `desktop.stalled-nudge-and-idle-end` 的 `release-claim` 成功 0 次（被拒的一半）；另一半与 Codex 不驱动（见下） |
+| 脱离工作区、改回原名、对账之后各窗口要什么 | 不驱动（见下） |
+| 会话内 `/resume` 留下的那段对话，宿主发不发会话结束 | tmux `host.resume-leaves-bound-session-running` |
+| F12：只批准回调子命令的规则在 auto 模式里免不免问；`/clear` 之后会话变量换不换；会话内 `/resume` 换进来的会话守卫认不出；桌面接管之后 `--allowedTools` | 同上第 1、2、3、12 条各行；意图里旗标的取值与工作目录助手不核对（取值由服务端解析），不是要驱动的宿主事实 |
+
+不驱动的几条与原因：桌面上一个产品会话试着开窗口会弹出只有使用者能答的批准卡片，这一行等于请使用者替驱动者引出的命令拒绝，守卫的代码两个助手共用、tmux 一轮已经驱动；桌面同样的更新与更新之后 Design 的发布，都要在更新那一刻有窗口持有一份已落地、未导入的投递（或 Design 正要发布），这一轮唯一的更新是开始之前的快进，那时没有打开的投递，一轮当中再更新一次不做（"任何一行都不做"的清单）；窗口观察到不在要删掉它的桌面会话，没有一行这样做，Codex 在这一版没有现场一轮；脱离工作区再对账是整个工作区的破坏性操作，由维护事务的测试覆盖，三轮都不做。
+
+夹具：`round-definitions.test.ts`（三轮的行 id 钉住、唯一；声明的类与断言推出的一致；槽都声明了；每个谓词、每个 Demand 的量都有一行用它；`kept` 只出现在留住使用者选择的那几行；`defineRound` 拒绝坏定义）；`round-check.test.ts`（窗口判断的一次性工作区，hook 记录经真实的 hook 观察器写、绑定与强制释放经登记工具、认领经治理的写入方、用量行经入口的渲染器，助手的推送记录照它的写法手写；`mark` 的快照；每个谓词一例通过、一例不过，`kept` 的取值等于配置时不过；`verdictOnRead` 的表；一条写坏的 hook 记录与一行丢掉的用量之后，缺席、恰好、次序、取值四族未观察，次序反了也未观察，已满足的"至少"、已超出的"恰好"与找到的触碰照判；评审 M2 的次序（绑着 A、换到 B、清空成 C、一条推送记录、没有提示记录）`untouched` 不过；打的那句只在 Controller 的会话里找；没有结束标记、段是空的；没有快照的 pod 窗口；出路连到那一步的量经治理夹具与测试决定工具，再加一个写坏的 Demand 副本之后点名第 1 个 Demand 的断言未观察；只读的证明；文字与机读回执里没有标识与路径；回执的比较；行的判决与 "FAILED (driver)"；参数的拒绝）；`round-demand.load.test.ts`（lab 的 dual-product 归档上 Test 半边不为零的几个量与为零的出路三个量一例通过、一例不过）；`archive-metrics.load.test.ts`（lab 的 judgment 工作区与三份改过 hook 记录的副本上 `demand` 的每个量与 `landing` 读真投递与真归档：两份说出分歧的种类，准备之后的落地记录写坏、准备之前的一条还在的那一份上落地未观察；经 CLI 判提交的 `delivery.l32-same-prompt-twice` 一行为通过）；`impacted-tests.test.ts`（资源边只选中加载提交的制品的测试，本仓库里的五个按名字钉住）。

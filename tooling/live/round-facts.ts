@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   type ArchivedDemandReport,
@@ -11,6 +11,7 @@ import {
   type HostHooks,
   readDemands,
   readHostHooks,
+  realpathOrSelf,
 } from "../metrics/workspace-census.js";
 import { isRecord } from "../verification/files.js";
 import {
@@ -19,10 +20,8 @@ import {
   type LiveSnapshot,
   type LiveSnapshotBinding,
   resolveSlotWindow,
-  snapshotBindingOf,
 } from "./round-mark.js";
 import type {
-  RoundBinding,
   RoundConfiguredValues,
   RoundNudge,
   RoundRuntime,
@@ -33,15 +32,21 @@ import type { LiveRound, LiveRow } from "./round-vocabulary.js";
 /**
  * Wakeflow Tooling / Live：`wf live check` 读的事实与一行的范围（设计说明第 3、4 节）。
  *
- * 只读：工作区根以 `durability: "none"` 打开；hook 记录、绑定、认领、续跑短句、配置与归档都经制品的运行时读
+ * 只读：工作区根以 `durability: "none"` 打开；hook 记录、续跑短句、配置与归档都经制品的运行时读
  * （`round-runtime.ts`），用量记录经它唯一的读者（`readUsageFiles`），强制释放认领的回执没有运行时读者，这里按它的
- * 写法读（`kind: WakeflowWorkClaimForcedRelease`，只取窗口与时刻）。
+ * 写法读（`kind: WakeflowWorkClaimForcedRelease`，只取窗口与时刻）。绑定与认领只来自标记的快照：判定从不读"此刻"。
  *
- * - **段**：从这一行的标记到下一条标记（最后一行到结束标记或此刻）。标记带了驱动者打的那句话的摘要时，起点移到
- *   120 秒内摘要相同的那条提示记录上；否则用驱动者的时刻，回执写明是哪一种。
- * - **槽的会话**：段首与段末绑定的句柄（标记的快照；最后一段的段末是此刻的绑定），加上运行时清空链上连到它们的
- *   会话。手写的标记没有快照时，退回普查的做法：会话第一条记录的工作目录对上窗口的根；Controller 的根上段里有两个
- *   会话时为"会话归属不明"，不猜。
+ * - **每种来源读全了没有**（"判决只能建立在读到的东西上"）：hook 记录从开始标记之前一天读起（内核超过读取上限时
+ *   留下文件名最早的那些，从开始标记读起让这一轮自己的记录在里面），超过上限或有读不出的文件为没读全；用量有写入方
+ *   丢掉的、读不出的行或写满的月文件为没读全；助手的记录（运行时至多读 256 条、读不出的不报）按目录里的文件名个数
+ *   比对；强制释放的回执超过读取上限或有读不出的为没读全；有一个 Demand 读不出（或没有一个事件）时，按次序点名的
+ *   Demand 未观察。判决怎么用它在 `round-predicates.ts` 的 `verdictOnRead`。
+ * - **段**：从这一行的标记到下一条标记。最后一行之后没有结束标记时这一行未观察（"没有结束标记"），段是空的也未
+ *   观察。标记带了驱动者打的那句话的摘要时，起点移到 Controller 槽的会话里、标记之后 120 秒内且早于下一条标记的、
+ *   摘要相同的那条提示记录上；否则用驱动者的时刻，回执写明是哪一种。
+ * - **槽的会话**：段首与段末绑定的句柄（两条标记的快照），加上运行时清空链上连到它们的会话（链不设步数上限，走过
+ *   的不再走，与运行时自 B6 起一样）。手写的标记没有快照时，退回普查的做法：会话第一条记录的工作目录对上窗口的根；
+ *   Controller 的根上段里有两个会话时、pod 的窗口（它的根在配置里是仓库的主检出）为"会话归属不明"，不猜。
  * - **Demand**：一行点名段里第 n 个开始的，或开始标记之后第 n 个开始的；开始的时刻是它第一条事件的时刻。归档的经
  *   `wf metrics demands` 的读法量（`measureArchivedDemandsWith`），还开着的只有事件。
  */
@@ -49,21 +54,27 @@ import type { LiveRound, LiveRow } from "./round-vocabulary.js";
 /** hook 一侧的宿主：本工具只判 Claude Code。 */
 const ROUND_HOST_ID = "claude-code";
 const TYPED_ANCHOR_MILLISECONDS = 120_000;
-const CHAIN_STEPS_MAXIMUM = 64;
-const RELEASES_DIRECTORY = [
+/** hook 记录从开始标记之前多久读起：段首绑定的会话与它的清空链多半在这一天里开始。 */
+const HOOK_READ_LEAD_MILLISECONDS = 24 * 60 * 60 * 1000;
+const OBSERVATIONS_DIRECTORY = [
   ".wakeflow-local",
   "runtime",
   "hosts",
   ROUND_HOST_ID,
   "observations",
-  "claim-releases",
 ];
+const RELEASES_DIRECTORY = [...OBSERVATIONS_DIRECTORY, "claim-releases"];
+const HELPER_DIRECTORY = [...OBSERVATIONS_DIRECTORY, "helper"];
+/** 运行时认作续跑记录的文件名（`helper-observation-file.ts` 的同一个式样）。 */
+const NUDGE_FILE_NAME = /^[0-9A-Za-z]{1,32}-nudge-[0-9a-f-]{36}\.json$/u;
 const RELEASE_MAXIMUM_FILES = 4096;
 
 export interface LiveSegment {
   readonly from: number;
   readonly until: number;
   readonly anchor: "typed-prompt" | "driver-clock";
+  /** 这一段不能判的原因（没有结束标记、段是空的）；能判为 null。 */
+  readonly problem: string | null;
 }
 
 /** 一处没观察到：回执里的原因。 */
@@ -82,7 +93,7 @@ export interface DemandView {
   readonly startedAt: number;
 }
 
-/** 一次判定读到的全部事实（一次读，各行共用）。 */
+/** 一次判定读到的全部事实（一次读，各行共用）。`…Incomplete` 是那种来源没读全的原因，读全了为 null。 */
 export interface CheckFacts {
   readonly runtime: RoundRuntime;
   readonly workspace: string;
@@ -91,50 +102,82 @@ export interface CheckFacts {
   readonly slotMapping: Readonly<Record<string, string>>;
   readonly now: number;
   readonly config: Readonly<Record<string, unknown>> | null;
-  readonly currentBindings: readonly RoundBinding[] | null;
-  readonly currentClaims: ReadonlyMap<string, boolean>;
   readonly records: readonly RuntimeHookRecord[];
-  readonly recordsComplete: boolean;
+  readonly hooksIncomplete: string | null;
   readonly newestRecord: number | null;
   readonly chainFacts: RoundSessionFacts;
   readonly usage: readonly UsageCall[];
+  readonly usageIncomplete: string | null;
   readonly nudges: readonly RoundNudge[];
+  readonly nudgesIncomplete: string | null;
   readonly releases: readonly Readonly<{ windowId: string; releasedAt: number }>[];
+  readonly releasesIncomplete: string | null;
   demands(): Promise<readonly DemandView[] | NotObserved>;
   hostHooks(hostId: string): Promise<HostHooks | null>;
   readonly root: RuntimeRoot;
 }
 
-function realpathOrSelf(target: string): string {
+function errorCode(error: unknown): string | undefined {
+  return isRecord(error) && typeof error.code === "string" ? error.code : undefined;
+}
+
+/** 目录里的名字；目录不在为空，别的读不出为 null。 */
+function namesIn(directory: string): readonly string[] | null {
   try {
-    return realpathSync(target);
-  } catch {
-    return path.resolve(target);
+    return readdirSync(directory);
+  } catch (error: unknown) {
+    return errorCode(error) === "ENOENT" ? [] : null;
   }
 }
 
-function readReleases(workspace: string): CheckFacts["releases"] {
+function readReleases(workspace: string): Pick<CheckFacts, "releases" | "releasesIncomplete"> {
   const directory = path.join(workspace, ...RELEASES_DIRECTORY);
-  let names: string[];
-  try {
-    names = readdirSync(directory).filter((name) => name.endsWith(".json"));
-  } catch {
-    return [];
+  const listed = namesIn(directory);
+  if (listed === null) {
+    return { releases: [], releasesIncomplete: "the forced-release receipts could not be listed" };
   }
+  const names = listed.filter((name) => name.endsWith(".json")).sort();
   const releases: { windowId: string; releasedAt: number }[] = [];
-  for (const name of names.sort().slice(0, RELEASE_MAXIMUM_FILES)) {
+  let unreadable = 0;
+  for (const name of names.slice(0, RELEASE_MAXIMUM_FILES)) {
     try {
       const value: unknown = JSON.parse(readFileSync(path.join(directory, name), "utf8"));
-      if (!isRecord(value) || value.kind !== "WakeflowWorkClaimForcedRelease") continue;
-      const releasedAt = typeof value.releasedAt === "string" ? Date.parse(value.releasedAt) : NaN;
-      if (typeof value.windowId === "string" && !Number.isNaN(releasedAt)) {
-        releases.push({ windowId: value.windowId, releasedAt });
+      const releasedAt =
+        isRecord(value) && typeof value.releasedAt === "string"
+          ? Date.parse(value.releasedAt)
+          : NaN;
+      if (
+        !isRecord(value) ||
+        value.kind !== "WakeflowWorkClaimForcedRelease" ||
+        typeof value.windowId !== "string" ||
+        Number.isNaN(releasedAt)
+      ) {
+        unreadable += 1;
+        continue;
       }
+      releases.push({ windowId: value.windowId, releasedAt });
     } catch {
-      // 读不出的回执不算。
+      unreadable += 1;
     }
   }
-  return releases;
+  const beyond = Math.max(0, names.length - RELEASE_MAXIMUM_FILES);
+  return {
+    releases,
+    releasesIncomplete:
+      unreadable + beyond === 0
+        ? null
+        : `the forced-release receipts were not read completely (${unreadable} unreadable, ${beyond} past the reading cap)`,
+  };
+}
+
+/** 运行时读到的续跑记录与目录里名字是续跑记录的文件一样多时为读全了。 */
+function nudgesIncompleteOf(workspace: string, read: number): string | null {
+  const listed = namesIn(path.join(workspace, ...HELPER_DIRECTORY));
+  if (listed === null) return "the helper's records could not be listed";
+  const named = listed.filter((name) => NUDGE_FILE_NAME.test(name)).length;
+  return named > read
+    ? `the helper's records were not read completely (${read} of ${named} read)`
+    : null;
 }
 
 function ledgerOf(config: Readonly<Record<string, unknown>> | null, workspace: string) {
@@ -152,7 +195,7 @@ function memo<Value>(compute: () => Promise<Value>): () => Promise<Value> {
   };
 }
 
-/** 读一次：配置、此刻的绑定与认领、hook 记录、用量、续跑短句、强制释放的回执；归档在第一次要用时读。 */
+/** 读一次：配置、hook 记录、用量、续跑短句、强制释放的回执，各带读全了没有；归档在第一次要用时读。 */
 export async function readCheckFacts(
   runtime: RoundRuntime,
   workspace: string,
@@ -163,29 +206,19 @@ export async function readCheckFacts(
 ): Promise<CheckFacts> {
   const slotMapping = markers[0]?.slots ?? {};
   const config = await runtime.archive.readConfigRecord(workspace);
-  let currentBindings: readonly RoundBinding[] | null = null;
-  const currentClaims = new Map<string, boolean>();
-  if (config !== null) {
-    try {
-      currentBindings = await runtime.readBindings(root, config);
-    } catch {
-      currentBindings = null;
-    }
-    for (const [slot, role] of Object.entries(round.slots)) {
-      const window = resolveSlotWindow(config, role, slotMapping[slot]);
-      if (window === null) continue;
-      try {
-        currentClaims.set(slot, await runtime.claimPresent(root, window.windowId));
-      } catch {
-        // 读不出的认领：这个槽此刻的认领为未观察。
-      }
-    }
-  }
-  const inventory = await runtime.archive.readHookRecords(root, ROUND_HOST_ID, undefined);
+  const begin = markers[0];
+  const since =
+    begin === undefined
+      ? undefined
+      : new Date(Date.parse(begin.at) - HOOK_READ_LEAD_MILLISECONDS).toISOString();
+  const inventory = await runtime.archive.readHookRecords(root, ROUND_HOST_ID, undefined, since);
   const records = [...inventory.records].sort(
     (left, right) => Date.parse(left.recordedAt) - Date.parse(right.recordedAt),
   );
   const newest = records.at(-1);
+  const usage = readUsageFiles(workspace);
+  const usageLost = usage.dropped + usage.unreadableLines + usage.fullMonthFiles;
+  const nudges = await runtime.listNudges(root);
   const hostHooks = new Map<string, Promise<HostHooks | null>>();
   return {
     runtime,
@@ -195,15 +228,21 @@ export async function readCheckFacts(
     slotMapping,
     now,
     config,
-    currentBindings,
-    currentClaims,
     records,
-    recordsComplete: inventory.complete && inventory.unreadable === 0,
+    hooksIncomplete:
+      inventory.complete && inventory.unreadable === 0
+        ? null
+        : `the hook records were not read completely (${inventory.unreadable} unreadable${inventory.complete ? "" : ", more than the reader takes"})`,
     newestRecord: newest === undefined ? null : Date.parse(newest.recordedAt),
     chainFacts: runtime.sessionFacts(records),
-    usage: readUsageFiles(workspace).calls,
-    nudges: await runtime.listNudges(root),
-    releases: readReleases(workspace),
+    usage: usage.calls,
+    usageIncomplete:
+      usageLost === 0
+        ? null
+        : `the usage lines were not read completely (${usage.dropped} dropped by the writer, ${usage.unreadableLines} unreadable, ${usage.fullMonthFiles} month file(s) at the size cap)`,
+    nudges,
+    nudgesIncomplete: nudgesIncompleteOf(workspace, nudges.length),
+    ...readReleases(workspace),
     root,
     demands: memo(() => readDemandViews(runtime, workspace, config)),
     hostHooks: (hostId) => {
@@ -225,6 +264,11 @@ async function readDemandViews(
   const ledger = ledgerOf(config, workspace);
   const read = await readDemands(runtime.archive, workspace, ledger);
   if (read.ledgerProblem !== null) return { notObserved: "the ledger could not be read" };
+  // 读不出的 Demand 开始的时刻不知道：按次序点名的第 n 个可能就是它，不拿下一个读得出的顶替（T2 修正轮评审 MF2）。
+  // 读得出却没有一个事件的同样不知道何时开始。
+  const unread =
+    read.unreadable.length + read.demands.filter((demand) => demand.events.length === 0).length;
+  if (unread > 0) return { notObserved: `${unread} Demand(s) could not be read` };
   let report: ArchivedDemandReport | null = null;
   if (ledger !== null && read.archived > 0) {
     report = await measureArchivedDemandsWith(runtime.archive, ledger);
@@ -259,6 +303,13 @@ export interface SlotScope {
   readonly sessions: ReadonlySet<string> | NotObserved;
 }
 
+export interface MarkedSegment {
+  readonly segment: LiveSegment;
+  readonly start: LiveMarker;
+  /** 段末的那条标记；没有为 null（这一行未观察）。 */
+  readonly end: LiveMarker | null;
+}
+
 export interface RowScope {
   readonly facts: CheckFacts;
   readonly row: LiveRow;
@@ -274,44 +325,65 @@ export function inSegment(segment: LiveSegment, at: number): boolean {
   return at >= segment.from && at < segment.until;
 }
 
-function typedAnchor(facts: CheckFacts, marker: LiveMarker, at: number): number | null {
+function recordTime(record: RuntimeHookRecord): number {
+  return Date.parse(record.recordedAt);
+}
+
+/**
+ * 驱动者打的那句话的提示记录：只在 Controller 槽的会话里、标记之后 120 秒内且早于下一条标记的记录里找。Controller
+ * 的会话归属不明、或没有找到时为 null（用驱动者的时刻）。
+ */
+function typedAnchor(
+  facts: CheckFacts,
+  marker: LiveMarker,
+  next: LiveMarker,
+  clock: LiveSegment,
+): number | null {
   if (marker.typedDigest === null || marker.typedDigest === undefined) return null;
+  const controller = Object.entries(facts.round.slots).find(([, role]) => role === "controller");
+  if (controller === undefined) return null;
+  const sessions = buildSlotScope(facts, controller[0], clock, marker, next).sessions;
+  if (isNotObserved(sessions)) return null;
+  const limit = Math.min(clock.from + TYPED_ANCHOR_MILLISECONDS, clock.until);
   const found = facts.records.find((record) => {
-    const recordedAt = Date.parse(record.recordedAt);
+    const recordedAt = recordTime(record);
     return (
       record.event === "user-prompt-submit" &&
       record.promptDigest === marker.typedDigest &&
-      recordedAt >= at &&
-      recordedAt <= at + TYPED_ANCHOR_MILLISECONDS
+      sessions.has(record.sessionId) &&
+      recordedAt >= clock.from &&
+      recordedAt < limit
     );
   });
-  return found === undefined ? null : Date.parse(found.recordedAt);
+  return found === undefined ? null : recordTime(found);
 }
 
-/** 每一行的标记与它的段；没有标记的行为 null。 */
-export function segmentsOf(facts: CheckFacts): ReadonlyMap<
-  string,
-  Readonly<{
-    segment: LiveSegment;
-    start: LiveMarker;
-    end: LiveMarker | null;
-  }>
-> {
-  const segments = new Map<
-    string,
-    { segment: LiveSegment; start: LiveMarker; end: LiveMarker | null }
-  >();
+/** 每一行的标记与它的段；没有标记的行不在里面。 */
+export function segmentsOf(facts: CheckFacts): ReadonlyMap<string, MarkedSegment> {
+  const segments = new Map<string, MarkedSegment>();
   for (const [index, marker] of facts.markers.entries()) {
     if (marker.mark !== "row" || marker.row === undefined) continue;
     const next = facts.markers[index + 1] ?? null;
     const at = Date.parse(marker.at);
-    const anchored = typedAnchor(facts, marker, at);
+    if (next === null) {
+      segments.set(marker.row, {
+        segment: { from: at, until: at, anchor: "driver-clock", problem: "no end marker" },
+        start: marker,
+        end: null,
+      });
+      continue;
+    }
+    const clock: LiveSegment = {
+      from: at,
+      until: Date.parse(next.at),
+      anchor: "driver-clock",
+      problem: null,
+    };
+    const anchored = typedAnchor(facts, marker, next, clock);
+    const segment: LiveSegment =
+      anchored === null ? clock : { ...clock, from: anchored, anchor: "typed-prompt" };
     segments.set(marker.row, {
-      segment: {
-        from: anchored ?? at,
-        until: next === null ? facts.now : Date.parse(next.at),
-        anchor: anchored === null ? "driver-clock" : "typed-prompt",
-      },
+      segment: segment.from >= segment.until ? { ...segment, problem: "empty segment" } : segment,
       start: marker,
       end: next,
     });
@@ -319,30 +391,43 @@ export function segmentsOf(facts: CheckFacts): ReadonlyMap<
   return segments;
 }
 
-function currentBindingOf(facts: CheckFacts, windowId: string): LiveSnapshotBinding | null {
-  const binding = facts.currentBindings?.find((entry) => entry.windowId === windowId);
-  return binding === undefined ? null : snapshotBindingOf(binding);
-}
-
-/** 会话与经清空链连到它的会话（往回走，有界）。 */
+/** 会话与经清空链连到它的会话：往后（清空之后接着它的）与往前（它接着的），走过的不再走，不设步数上限。 */
 function chainedSessions(facts: CheckFacts, handles: ReadonlySet<string>): ReadonlySet<string> {
   const sessions = new Set(handles);
-  const all = new Set(facts.records.map((record) => record.sessionId));
-  for (const sessionId of all) {
-    let current: string | null = sessionId;
-    for (let step = 0; current !== null && step < CHAIN_STEPS_MAXIMUM; step += 1) {
-      if (handles.has(current)) {
-        sessions.add(sessionId);
+  const predecessorOf = facts.chainFacts.links.predecessorOf;
+  const reaches = new Map<string, boolean>();
+  const reachesHandle = (start: string): boolean => {
+    const walked: string[] = [];
+    const seen = new Set<string>();
+    let current: string | null = start;
+    let found = false;
+    while (current !== null && !seen.has(current)) {
+      const known = reaches.get(current);
+      if (known !== undefined) {
+        found = known;
         break;
       }
-      current = facts.chainFacts.links.predecessorOf(current);
+      if (handles.has(current)) {
+        found = true;
+        break;
+      }
+      seen.add(current);
+      walked.push(current);
+      current = predecessorOf(current);
     }
+    for (const sessionId of walked) reaches.set(sessionId, found);
+    return found;
+  };
+  for (const record of facts.records) {
+    if (reachesHandle(record.sessionId)) sessions.add(record.sessionId);
   }
   for (const handle of handles) {
-    let current = facts.chainFacts.links.predecessorOf(handle);
-    for (let step = 0; current !== null && step < CHAIN_STEPS_MAXIMUM; step += 1) {
+    const seen = new Set([handle]);
+    let current = predecessorOf(handle);
+    while (current !== null && !seen.has(current)) {
       sessions.add(current);
-      current = facts.chainFacts.links.predecessorOf(current);
+      seen.add(current);
+      current = predecessorOf(current);
     }
   }
   return sessions;
@@ -357,6 +442,12 @@ function sessionsByRoot(
   if (window === null || window.placement === null) {
     return { notObserved: "the slot's window is not in the configuration" };
   }
+  if (window.podPlacement !== "primary") {
+    return {
+      notObserved:
+        "session ownership unclear: without a binding snapshot a pod window cannot be told from the primary checkout",
+    };
+  }
   const root = realpathOrSelf(path.resolve(facts.workspace, window.placement));
   const firstCwd = new Map<string, string>();
   for (const record of facts.records) {
@@ -370,8 +461,7 @@ function sessionsByRoot(
     const active = new Set(
       facts.records
         .filter(
-          (record) =>
-            sessions.has(record.sessionId) && inSegment(segment, Date.parse(record.recordedAt)),
+          (record) => sessions.has(record.sessionId) && inSegment(segment, recordTime(record)),
         )
         .map((record) => record.sessionId),
     );
@@ -382,7 +472,7 @@ function sessionsByRoot(
   return sessions;
 }
 
-/** 一个槽在一刻的样子；不知道的项为 undefined（没有快照、此刻读不出）。 */
+/** 一个槽在一刻的样子；不知道的项为 undefined（没有快照）。 */
 interface SlotMoment {
   readonly windowId: string | undefined;
   readonly binding: LiveSnapshotBinding | null | undefined;
@@ -412,22 +502,6 @@ function momentOfSnapshot(snapshot: LiveSnapshot | null | undefined, slot: strin
   };
 }
 
-/** 此刻（最后一段的段末）：此刻的绑定、配置的启动取值与认领。 */
-function momentNow(facts: CheckFacts, slot: string, window: LiveSlotWindow | null): SlotMoment {
-  const bindings = facts.currentBindings;
-  return {
-    windowId: window?.windowId,
-    binding:
-      window === null || bindings === null ? undefined : currentBindingOf(facts, window.windowId),
-    configured:
-      facts.config === null || window === null
-        ? undefined
-        : facts.runtime.configuredValues(facts.config, window),
-    claimed: facts.currentClaims.get(slot),
-    bound: bindings === null ? undefined : new Set(bindings.map((binding) => binding.handle.value)),
-  };
-}
-
 function buildSlotScope(
   facts: CheckFacts,
   slot: string,
@@ -439,8 +513,7 @@ function buildSlotScope(
   const configWindow =
     facts.config === null ? null : resolveSlotWindow(facts.config, role, facts.slotMapping[slot]);
   const atStart = momentOfSnapshot(start.snapshot, slot);
-  const atEnd =
-    end === null ? momentNow(facts, slot, configWindow) : momentOfSnapshot(end.snapshot, slot);
+  const atEnd = end === null ? UNKNOWN_MOMENT : momentOfSnapshot(end.snapshot, slot);
   const windowId = atStart.windowId ?? atEnd.windowId ?? null;
   const window =
     configWindow ??
@@ -490,11 +563,7 @@ function pickDemand(
   );
 }
 
-export function rowScope(
-  facts: CheckFacts,
-  row: LiveRow,
-  marked: Readonly<{ segment: LiveSegment; start: LiveMarker; end: LiveMarker | null }>,
-): RowScope {
+export function rowScope(facts: CheckFacts, row: LiveRow, marked: MarkedSegment): RowScope {
   const slots = new Map<string, SlotScope>();
   const runBegin = Date.parse(facts.markers[0]?.at ?? new Date(0).toISOString());
   return {
@@ -525,16 +594,33 @@ export function slotRecords(
   const sessions = scope.slot(slot).sessions;
   if (isNotObserved(sessions)) return sessions;
   return scope.facts.records.filter(
-    (record) =>
-      sessions.has(record.sessionId) && inSegment(scope.segment, Date.parse(record.recordedAt)),
+    (record) => sessions.has(record.sessionId) && inSegment(scope.segment, recordTime(record)),
   );
 }
 
-/** 段首早于 hook 记录的保留期（以最新一条记录为准）时，hook 记录可能已被修剪。 */
-export function beyondRetention(scope: RowScope): NotObserved | null {
+function retentionDays(scope: RowScope): number {
+  return Math.round(scope.facts.runtime.hookRetentionMilliseconds / 86_400_000);
+}
+
+/**
+ * 这一段的 hook 记录读全了没有：读取不全，或段首早于保留期（以最新一条记录为准，观察器每次写都修剪）时为原因。
+ */
+export function hookRecordsIncomplete(scope: RowScope): string | null {
+  if (scope.facts.hooksIncomplete !== null) return scope.facts.hooksIncomplete;
   const newest = scope.facts.newestRecord;
-  if (newest === null) return null;
-  return scope.segment.from < newest - scope.facts.runtime.hookRetentionMilliseconds
-    ? { notObserved: "the segment is older than the 30-day retention of hook records" }
+  return newest !== null &&
+    scope.segment.from < newest - scope.facts.runtime.hookRetentionMilliseconds
+    ? `the segment is older than the ${retentionDays(scope)}-day retention of hook records`
+    : null;
+}
+
+/**
+ * 这一段的助手记录读全了没有：读取不全，或段首早于保留期时为原因。保留期按此刻算：助手在它下一次写的时候修剪，
+ * 没有一条更新的助手记录说明修剪到了哪里。
+ */
+export function nudgeRecordsIncomplete(scope: RowScope): string | null {
+  if (scope.facts.nudgesIncomplete !== null) return scope.facts.nudgesIncomplete;
+  return scope.segment.from < scope.facts.now - scope.facts.runtime.hookRetentionMilliseconds
+    ? `the segment is older than the ${retentionDays(scope)}-day retention of helper records`
     : null;
 }

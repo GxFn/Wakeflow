@@ -6,6 +6,7 @@ import {
   type RuntimeHookRecord,
   type RuntimeRoot,
 } from "../metrics/archive-runtime.js";
+import { recordAt } from "../metrics/workspace-census.js";
 import { LiveError } from "./contracts.js";
 
 /**
@@ -76,14 +77,6 @@ function member<Value>(module: Module, name: string, kind: "function" | "object"
     throw new LiveError("live-runtime-member-unavailable");
   }
   return value as Value;
-}
-
-function recordAt(value: unknown, key: string): Readonly<Record<string, unknown>> | null {
-  if (typeof value !== "object" || value === null) return null;
-  const found = (value as Readonly<Record<string, unknown>>)[key];
-  return typeof found === "object" && found !== null && !Array.isArray(found)
-    ? (found as Readonly<Record<string, unknown>>)
-    : null;
 }
 
 const HOST_ID = "claude-code";

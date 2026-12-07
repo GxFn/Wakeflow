@@ -111,6 +111,15 @@ const RESOURCE_EDGES: readonly Readonly<{
     owners: [],
     mention: "src/contracts/schemas/",
   },
+  {
+    // `wf live` 与 `wf metrics` 不导入 `src/`，而是按路径从制品加载运行时的模块：`src/` 里这些模块改名或改签名，
+    // 重建之后变的是制品的 `lib/`（T2 评审 S8，登记 D18；原来要到整门才看见）。入选的只是按路径加载提交的制品的
+    // 测试（点名它的那一句），不经两个加载器的导入者：那会经 `tooling/cli.ts` 带上二十来个与制品无关的测试（T2
+    // 修正轮评审 SF3）。它们的名字钉在影响选择的测试里，第六个要有意加进去。
+    pattern: /^plugins\/claude-code-wakeflow\/lib\//u,
+    owners: [],
+    mention: 'process.cwd(), "plugins/claude-code-wakeflow")',
+  },
 ];
 
 export function assertRevision(since: string): string {

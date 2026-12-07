@@ -140,8 +140,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/refusals.md",
-      "bytes": 20525,
-      "sha256": "sha256:dca943bd905595d497b2ae5195618aad45179b47f0929f6ebdfd773b25bc20cd"
+      "bytes": 20737,
+      "sha256": "sha256:e3aaa07b91406e9f8fa6069045c4ffc2c04cdaeae18ee94ad546375b0ee120fb"
     },
     {
       "path": "skills/wakeflow-controller/references/review-and-completion.md",
@@ -150,8 +150,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 29090,
-      "sha256": "sha256:dc4b6f7e30ce94ab7d8e920d6967cf112ddf8a574f1a647a1c2b618977bb1c69"
+      "bytes": 29731,
+      "sha256": "sha256:f03bbfe6b45e999c912f5eb6e3ec21de2e573d9b5041e079fa104596b9b831c3"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
@@ -318,8 +318,8 @@
     },
     {
       "path": "lib/application/observation/window-facts.js",
-      "bytes": 9016,
-      "sha256": "sha256:01bd8398e8df138bec0905902bfe56d1e1197071a0eb850dfe557c7f0442a228",
+      "bytes": 9743,
+      "sha256": "sha256:c0800a5f7b526d846f1f57490803469dfbc9ea8b4ccad33c1e6a109d9c9232cf",
       "mode": "0644",
       "scope": "shared"
     },
@@ -465,8 +465,8 @@
     },
     {
       "path": "lib/capabilities/endpoint/decide.js",
-      "bytes": 9741,
-      "sha256": "sha256:3a43bcb8f458e00e34ba008600d7c3e0b3202c2f0ffab13f7439f0f64693f24f",
+      "bytes": 8941,
+      "sha256": "sha256:02b3a55627953889701fd6cefcc03b1ba9d61cc46ac0d4e732b4bb227fdf0eb2",
       "mode": "0644",
       "scope": "shared"
     },
@@ -479,8 +479,8 @@
     },
     {
       "path": "lib/capabilities/endpoint/service.js",
-      "bytes": 64664,
-      "sha256": "sha256:77b8711d4904004e0bc5327c99aa3d54323d9ffee8e6d43297059820935678ad",
+      "bytes": 65081,
+      "sha256": "sha256:37b71479273552d618f81b1de629b83c9832abb74009eff4ae907bc524de3105",
       "mode": "0644",
       "scope": "shared"
     },
@@ -7528,8 +7528,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/refusals.md",
-      "bytes": 20525,
-      "sha256": "sha256:dca943bd905595d497b2ae5195618aad45179b47f0929f6ebdfd773b25bc20cd",
+      "bytes": 20737,
+      "sha256": "sha256:e3aaa07b91406e9f8fa6069045c4ffc2c04cdaeae18ee94ad546375b0ee120fb",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7542,8 +7542,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 29090,
-      "sha256": "sha256:dc4b6f7e30ce94ab7d8e920d6967cf112ddf8a574f1a647a1c2b618977bb1c69",
+      "bytes": 29731,
+      "sha256": "sha256:f03bbfe6b45e999c912f5eb6e3ec21de2e573d9b5041e079fa104596b9b831c3",
       "mode": "0644",
       "scope": "agent-text"
     },

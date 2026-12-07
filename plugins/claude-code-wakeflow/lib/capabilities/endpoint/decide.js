@@ -74,25 +74,13 @@ function decideDecommission(state, command) {
     });
 }
 /**
- * 持有会话以清空以外的方式结束了，而这在选出的传输上说明窗口不在：绑定会话最新的 `session-end` 晚于它最新的
- * `session-start`（W4），那条 end 不是 `/clear` 留下的，且传输的 `sessionEndMeansGone` 为真。清空结束的是会话，
- * 不是窗口——窗口还在，在途的投递属于清空留下的那个会话（Y25）；桌面与 Codex 上会话结束本身也不是窗口没了
- * （1.4.11）。release-claim 的判定与端点的 `next` 用这同一个判断。
- */
-export function holderEndedOtherThanClear(state) {
-    if (state.binding === null || !state.sessionEndMeansGone)
-        return false;
-    const handle = state.binding.handleValue;
-    return state.endedSessions.has(handle) && !state.clearEndedSessions.has(handle);
-}
-/**
  * 强制释放工作认领（使用者裁决 2026-12-01 第 4 条）：
  *
- *   releasable = orphan || absent(liveness) || (holderEnded && !endedByClear && sessionEndMeansGone)
- *                || (expired && !alive(liveness))
+ *   releasable = orphan || absent(liveness) || holderGone || (expired && !alive(liveness))
  *
  * 孤儿认领在活着的窗口上也放行（它保护的投递已经不属于任何活动 Demand 或这一代绑定）；端点确定不在了放行；持有
- * 会话以清空以外的方式结束、而这种传输上会话结束就是窗口没了时放行；超过两小时只在没有观察到窗口还活着时放行。拒绝仍是 `claim-active`，details
+ * 会话的记录说窗口不在了时放行（`holderGone`：以清空以外的方式结束、这种传输上会话结束就是窗口没了、进程也没有接着跑
+ * 别的会话）；超过两小时只在没有观察到窗口还活着时放行。拒绝仍是 `claim-active`，details
  * 说明为什么（布尔与存活结论，不带标识）。
  */
 function decideReleaseClaim(state, command) {
@@ -103,7 +91,7 @@ function decideReleaseClaim(state, command) {
     }
     const releasable = state.claim.orphan ||
         absent(command.liveness) ||
-        holderEndedOtherThanClear(state) ||
+        state.holderGone ||
         (state.claim.expired && !alive(command.liveness));
     if (!releasable) {
         const handle = state.binding?.handleValue ?? null;

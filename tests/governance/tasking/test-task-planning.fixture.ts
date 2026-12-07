@@ -38,6 +38,8 @@ export interface TestTaskPlanningWorkspaceFixtureOptions {
   readonly maxAttempts?: number;
   readonly requirementMarkdown?: string;
   readonly coverAllCriteria?: boolean;
+  /** 测试包声明的证据种类（required-evidence 门）；缺省不声明。 */
+  readonly requiredEvidenceKinds?: NonNullable<TestTaskPackageRequest["requiredEvidenceKinds"]>;
 }
 
 function createTestContractRequestFixture(
@@ -99,6 +101,9 @@ export function createTestTaskPackageRequestFixture(
     completionExpectations: ["每一步都返回可复核证据", "结果按合同stepId回报"],
     testContract: createTestContractRequestFixture(fixture.recordDigest, options),
     lineage: null,
+    ...(options.requiredEvidenceKinds === undefined
+      ? {}
+      : { requiredEvidenceKinds: [...options.requiredEvidenceKinds] }),
   };
 }
 

@@ -95,21 +95,25 @@ scans for privacy problems, and returns a one-page summary. Give that summary
 to the user and ask them to confirm it. This is the first of the flow's two
 confirmation points and it is not yours to skip or to answer on their behalf.
 
-If preview reports a blocker, fix the draft and preview again. Do not argue
-with the check; it is reading the same file you are. A summary section cut
-short, or a summary over its total, is such a blocker: shorten the package or
-split it - a cut page is never confirmed. So is a real-environment package
-with more than 20 acceptance criteria: split the result into a chain of
-packages.
+If preview reports a blocker other than `user-confirmation-missing`, fix the
+draft and preview again. Do not argue with the check; it is reading the same
+file you are. A summary section cut short, or a summary over its total, is
+such a blocker: shorten the package or split it - a cut page is never
+confirmed. So is a real-environment package with more than 20 acceptance
+criteria: split the result into a chain of packages.
 
 ### Step 4 - Publish
 
-After the user confirms, call `wakeflow_publish_requirement` in apply. One call
+After the user's yes, write into the "User confirmation" section who
+confirmed which summary and when, preview again with `confirmation.confirmedAt`
+set to that time, and call `wakeflow_publish_requirement` in apply with the
+`planDigest` this second preview returned - the first had none. One call
 writes the immutable ledger record and puts the package on the board. From that
 moment the record never changes: a correction is a new package, not an edit.
 
-Tell the user the package is on the board and that the Controller claims it
-next. Then stop - claiming is not your step.
+Tell the user the package is on the board and that nothing wakes the
+Controller: they go to the Controller window and say "keep going" there. Then
+stop - claiming is not your step.
 
 ### Correcting, parking and withdrawing
 

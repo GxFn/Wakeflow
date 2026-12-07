@@ -1,4 +1,5 @@
 import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
+import { isContractReplacementNameable } from "../../../contracts/vocabulary/test-step-vocabulary.js";
 import { TEST_CONTRACT_REPLACEMENT_OPTION } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
@@ -208,20 +209,43 @@ function escalatedTestPhaseMatches(
   }
 }
 
-/** 合同替换能点名的步骤的分类（与评审切片同一口径，1.4.11 B4）。 */
-const NAMEABLE_HARNESS_CLASSIFICATIONS: ReadonlySet<string> = new Set([
-  "harness-defect",
-  "needs-decision",
-]);
+type AuditedTestTargetResult = Extract<AuditedTargetResultSource["result"], { workType: "test" }>;
 
 /**
- * 每份 `escalate{harness-defect}` 测试决定点名的步骤都是它评审的那份结果里未通过、Test 判为 harness-defect 或
- * needs-decision 的（1.4.11 B4）：评审切片在记录时就这样拒；这里对着事件再核一遍，与缺陷修复授权核对它授权的
- * 失败步骤是同一种纵深防守。
+ * 同目标上一次尝试（序号小一）里判为 flaky 的步骤；被后一份结果取代的结果不算——与评审切片的连续 flaky 规则
+ * 同一口径（1.4.11 B7b）。
+ */
+function previousAttemptFlakyStepIds(
+  result: Readonly<AuditedTestTargetResult>,
+  resultById: ReadonlyMap<string, Readonly<AuditedTargetResultSource>>,
+  supersededResultIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const flaky = new Set<string>();
+  for (const { result: entry } of resultById.values()) {
+    if (
+      entry.workType !== "test" ||
+      entry.targetTaskId !== result.targetTaskId ||
+      entry.testExecution.ordinal !== result.testExecution.ordinal - 1 ||
+      supersededResultIds.has(entry.targetResultId)
+    ) {
+      continue;
+    }
+    for (const step of entry.report.steps) {
+      if (step.failure?.classification === "flaky") flaky.add(step.stepId);
+    }
+  }
+  return flaky;
+}
+
+/**
+ * 每份 `escalate{harness-defect}` 测试决定点名的步骤都是它评审的那份结果里未通过、合同替换能点名的
+ * （`isContractReplacementNameable`，1.4.11 B4，B7b 加 out-of-scope 与连续第二次的 flaky）：评审切片在记录时就
+ * 这样拒；这里对着事件再核一遍，与缺陷修复授权核对它授权的失败步骤是同一种纵深防守。
  */
 function assertHarnessDefectStepsNamed(
   decisions: readonly Readonly<AuditedControllerReviewDecisionSource>[],
   resultById: ReadonlyMap<string, Readonly<AuditedTargetResultSource>>,
+  supersededResultIds: ReadonlySet<string>,
 ): void {
   for (const { decision } of decisions) {
     if (
@@ -231,13 +255,20 @@ function assertHarnessDefectStepsNamed(
       continue;
     }
     const result = resultById.get(decision.reviewed.targetResultId)?.result;
+    const previousFlaky =
+      result?.workType === "test"
+        ? previousAttemptFlakyStepIds(result, resultById, supersededResultIds)
+        : new Set<string>();
     const nameable = new Set(
       result?.workType === "test"
         ? result.report.steps
             .filter(
               (step) =>
                 step.verdict !== "pass" &&
-                NAMEABLE_HARNESS_CLASSIFICATIONS.has(step.failure?.classification ?? ""),
+                isContractReplacementNameable(
+                  step.failure?.classification,
+                  previousFlaky.has(step.stepId),
+                ),
             )
             .map((step) => step.stepId)
         : [],
@@ -865,7 +896,7 @@ export class DemandEventSourcingRepository {
         fail("stream", "$events");
       }
     }
-    assertHarnessDefectStepsNamed(targetReviewDecisions, targetResultById);
+    assertHarnessDefectStepsNamed(targetReviewDecisions, targetResultById, supersededResultIds);
     const remediationById = new Map(
       productDefectRemediationAuthorizations.map(
         (source) => [source.authorization.productDefectRemediationId, source] as const,

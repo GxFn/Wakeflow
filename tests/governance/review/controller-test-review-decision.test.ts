@@ -55,6 +55,13 @@ test("ControllerTestReviewDecision接受完整Evidence与完成证据但不自�
   equal(decision.targetCompletion?.event, "stop");
   equal(Object.hasOwn(decision, "demandCompletion"), false);
   equal(controllerReviewDecisionEventId(decision), `demand-event_${DECISION_UUID}`);
+  // 1.4.11 B7b：accept 不看被评结果的标签，每一步都记了的 needs-review 也能接受（覆盖由切片核对）。
+  const base = testReviewDecisionBaseInput();
+  equal(
+    createDecision({ ...base, reviewed: { ...base.reviewed, targetResultOutcome: "needs-review" } })
+      .decision,
+    "accept",
+  );
   throws(
     () => createDecision({ ...testReviewDecisionBaseInput(), targetCompletion: null }),
     (error: unknown) =>

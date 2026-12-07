@@ -1,6 +1,7 @@
 import type { WakeflowDemandAggregateState as DemandAggregateStateWire } from "../../../contracts/generated/governance/demand/demand-aggregate-state.generated.js";
 import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import type { EvidenceKind } from "../../../contracts/vocabulary/evidence-kinds.js";
+import { isClosedTestGenerationPhase } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import type { Sha256Digest } from "../../../foundation/crypto/sha256.js";
 import { type Fail, failWith, ModuleError } from "../../../foundation/error/module-error.js";
 import type { UtcInstant } from "../../../foundation/time/utc-instant.js";
@@ -457,6 +458,25 @@ export function currentTestTargetsOf(
   return state.targetTasks.filter(
     (target) => target.workType === "test" && !historical.includes(target.targetTaskId),
   );
+}
+
+/**
+ * Demand 当前的目标：没有被替换的实现目标，加上当前测试代际里没有收尾的 test 目标（产品缺陷修复或合同替换收掉的
+ * 代际不算，`isClosedTestGenerationPhase`）。验收覆盖（只数其中已接受的）、required-evidence 门与完成的转换
+ * 读的是这同一份：后来的记录替换掉的包不再算数（1.4.11 B7b）。
+ */
+export function currentTargetsOf(
+  state: Readonly<{
+    readonly targetTasks: readonly Readonly<DemandTargetTaskState>[];
+    readonly continuation?: Readonly<DemandContinuationState> | undefined;
+  }>,
+): readonly Readonly<DemandTargetTaskState>[] {
+  return Object.freeze([
+    ...state.targetTasks.filter(
+      (target) => target.workType !== "test" && target.phase !== "superseded",
+    ),
+    ...currentTestTargetsOf(state).filter((target) => !isClosedTestGenerationPhase(target.phase)),
+  ]);
 }
 
 export interface DemandManagedEvidenceSummary {

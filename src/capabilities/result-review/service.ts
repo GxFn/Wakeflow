@@ -90,6 +90,7 @@ import {
 import {
   createTestTargetResult,
   TestTargetResultError,
+  unreportedTestStepIds,
 } from "../../governance/result/test-target-result.js";
 import type { StepView } from "../../governance/result/test-step-view.js";
 import { createTestTargetResultReport } from "../../governance/result/test-target-result-report.js";
@@ -1220,6 +1221,11 @@ function testUnitView(
     steps,
     admission: Object.freeze({
       outcome: result.report.outcome,
+      unreportedStepIds: unreportedTestStepIds(
+        result.report,
+        target.taskPackage,
+        result.testExecution.stepIds,
+      ),
       targetCompletion,
       steps,
       attemptCount: aggregateTarget.testAttempts.length,

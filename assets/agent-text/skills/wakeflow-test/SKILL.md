@@ -133,9 +133,12 @@ of test work, and it overrides one target rule: you do record managed evidence
    `ts-2`, ... as the contract numbers them), what was observed, its evidence
    reference and digest, its verdict and, unless it passed, its failure
    classification. Wakeflow derives the overall verdict from these records -
-   do not assert it yourself. A step you leave out of a `needs-review` report
-   is pending, not waived: the Controller's next attempt names it together
-   with the failed steps. A refusal naming
+   do not assert it yourself. Import `completed` when every step in this
+   attempt's scope ran and passed, and `needs-review` only when a step is
+   unreported or needs the Controller's judgment. An unreported step is not
+   waived: no result is accepted while one is missing, and a step that passed
+   in an earlier run is not named for another attempt - so report every step
+   in scope. A refusal naming
    `target-phase:test-delivery-prepared` means the Controller has not recorded
    the delivery outcome yet: wait a short while and import again. A wrong record noticed before the Controller
    decides is replaced by importing again with the supersedes field naming

@@ -38,7 +38,8 @@ import type { TestContractStep } from "../../../src/governance/tasking/task-pack
  * 允许的决定与阻塞项（含第三次 rework 的刹车，W21 修法 B）、按 approved 基线与并集判定的路由、重跑范围
  * 恰为未决步骤（W23；逐步视图的推导本身在 `tests/governance/result/test-step-view.test.ts`）；1.4.8 的三条规则——检查点名的锚点或步骤必须在任务包里、搁置着等使用者的结果由
  * 结束等待的决定带回回答、决定所依的条目必须在需求里；1.4.11 B4 的合同替换——能点名的步骤、产品缺陷优先、选项由
- * Wakeflow 填与两个选项的影响说明。这里没有 I/O。级别 0（纯逻辑）。
+ * Wakeflow 填与两个选项的影响说明；1.4.11 B7b——accept 看范围内的记录而不看标签，out-of-scope 与连续第二次的
+ * flaky 也能点名。这里没有 I/O。级别 0（纯逻辑）。
  */
 
 const EVIDENCE_ID = "evidence_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -636,6 +637,7 @@ function admission(
 ): TestAdmissionView {
   return {
     outcome: "completed",
+    unreportedStepIds: [],
     targetCompletion: {
       status: "confirmed",
       recordId: "r1",
@@ -1044,6 +1046,71 @@ test("合同替换的升级（1.4.11 B4）：点名的步骤是本次未通过�
   deepEqual(deriveTestAllowedDecisions(mixed), ["escalate"]);
   equal(testPhaseForDecision("escalate", "harness-defect"), "test-harness-defect");
   equal(testPhaseForDecision("escalate", "needs-decision"), "test-escalated");
+});
+
+test("1.4.11 B7b：accept 不看结果的标签，看本次范围内每一步有没有记录；out-of-scope 与连续第二次的 flaky 也能在合同替换里点名", () => {
+  const contract = [contractStep("ts-1", "A"), contractStep("ts-2", "B")];
+  const allPass = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass"), step("ts-2", "pass")], stepIds: null },
+    [],
+    [],
+  );
+  // 每一步都记了、都过了的 needs-review：和 completed 一样能接受。
+  const allPassNeedsReview = admission(allPass, { outcome: "needs-review" });
+  deepEqual(deriveTestAllowedDecisions(allPassNeedsReview), ["accept", "escalate"]);
+  deepEqual(deriveTestDecisionBlockers({ decision: "accept" }, allPassNeedsReview), []);
+  // 范围内漏报的一步即使有通过的基线、并集是 pass，也接受不了（H29 记着这条死路）。
+  const baselined = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass")], stepIds: null },
+    [
+      {
+        targetTaskId: TARGET_A,
+        attemptOrdinal: 1,
+        steps: [step("ts-2", "pass")],
+        criterionKeyByStepId: new Map([
+          ["ts-2", testCriterionKey({ recordDigest: DIGEST, itemId: "ac-2" })],
+        ]),
+      },
+    ],
+    [],
+  );
+  equal(deriveUnionVerdict(baselined), "pass");
+  deepEqual(
+    deriveTestDecisionBlockers(
+      { decision: "accept" },
+      admission(baselined, { outcome: "needs-review", unreportedStepIds: ["ts-2"] }),
+    ),
+    ["step-unreported:ts-2"],
+  );
+
+  const escalate = (view: TestAdmissionView, stepIds: readonly string[]) =>
+    deriveTestDecisionBlockers(
+      { decision: "escalate", escalation: { classification: "harness-defect", stepIds } },
+      view,
+    );
+  const failedOnce = (classification: "out-of-scope" | "flaky") =>
+    deriveStepViews(
+      contract,
+      { steps: [step("ts-1", "pass"), step("ts-2", "fail", classification)], stepIds: null },
+      [],
+      [],
+    );
+  // out-of-scope 没有再跑的路，能点名。
+  deepEqual(escalate(admission(failedOnce("out-of-scope")), ["ts-2"]), []);
+  // 第一次 flaky 还能再跑，点不了；上一次也是 flaky 的那一步再跑被拒，能点名。
+  deepEqual(escalate(admission(failedOnce("flaky")), ["ts-2"]), ["harness-step:ts-2"]);
+  const repeated = admission(failedOnce("flaky"), { previouslyFlakyStepIds: ["ts-2"] });
+  deepEqual(
+    deriveTestDecisionBlockers(
+      { decision: "request-another-attempt", stepIds: ["ts-2"] },
+      repeated,
+    ),
+    ["flaky-repeat:ts-2"],
+  );
+  deepEqual(escalate(repeated, ["ts-2"]), []);
+  deepEqual(escalate(repeated, ["ts-1", "ts-2"]), ["harness-step:ts-1"]);
 });
 
 test("合同替换的两个选项（1.4.11 B4）：换合同一行一条 Test 的建议、守在 2,048 之内；照旧写明还能不能再跑", () => {

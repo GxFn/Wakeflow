@@ -131,6 +131,8 @@ export interface ImportFixtureTestOptions {
   readonly reportedAt?: UtcInstant;
   readonly steps?: readonly TestStepContent[];
   readonly outcome?: "completed" | "blocked" | "needs-review";
+  /** 取代这次投递已经报告的那份结果（它的 targetResultId）。 */
+  readonly supersedes?: string;
 }
 
 /** 经切片导入测试结果：逐步记录按测试合同的 stepId 生成，缺省全部 pass。 */
@@ -155,6 +157,7 @@ export async function importFixtureTestResult(
         workType: "test",
         content: testResultReportContent(steps, fixture.evidence, options.outcome),
       },
+      ...(options.supersedes === undefined ? {} : { supersedes: options.supersedes }),
     },
     {
       clock: () => options.reportedAt ?? TEST_RESULT_REPORTED_AT,

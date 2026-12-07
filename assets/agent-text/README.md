@@ -50,10 +50,14 @@ repositories.
 1. In the Design window, work out a requirement with the agent. It reads your
    code read-only, drafts the package, and shows you a one-page summary. You
    confirm it, and it is published to the board.
-2. In the Controller window, the agent claims the package, plans the task,
+2. Nothing wakes the Controller when Design publishes: say "keep going" in
+   the Controller window, and the agent claims the package, plans the task,
    prepares the delivery and sends it to a product window.
-3. The product window does the work, imports its report, and wakes the
-   Controller.
+3. The product window does the work in its repository's checkout - on the
+   branch checked out there, or in a pod on the pod's `worktree-<name>`
+   branch - commits there when its task asks for commits, imports its report,
+   and wakes the Controller. Wakeflow never pushes or merges: those steps are
+   yours.
 4. The Controller reads the result and the evidence, decides, and either sends
    rework or moves on.
 5. When everything is accepted, the Demand is completed and archived in one

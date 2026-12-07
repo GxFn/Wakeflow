@@ -416,7 +416,9 @@ test("§13.188 首次引导与日常使用分开：first-run 参考只在新工�
     [
       "It never becomes the Controller window",
       "A setup session cannot prove itself, whether or not it runs inside the container already",
-      "do not start the workspace conversation until the preflight is clean",
+      "do not start the workspace conversation until they are all there",
+      // 1.4.11 B7b：助手只由 fresh-initialize 的 apply 写下，它的 preflight 在 apply 之后、开窗之前跑。
+      "it runs a helper that only the fresh-initialize apply writes, so it runs after apply, at the start of the bootstrap",
       "Recommend `owner-managed`",
       "show one card and nothing else",
       "`/wakeflow:status` in the Controller answers",
@@ -793,7 +795,7 @@ test("ADR-0023：交接卡与 windows 参考把窗口列表标记说成提示、
   includesAll(
     claudeCard,
     [
-      "a green `+` after a window name means it is working, a red `?` means it is waiting for you, nothing means idle",
+      "a green `+` after a window name means it is working, a red `?` means it stopped at a permission prompt (a question asked in the conversation shows no mark), nothing means idle",
       "the hooks write them, a hint and never evidence",
       keepAwake,
     ],
@@ -1429,7 +1431,7 @@ test("1.4.11 B4：写错的测试步骤的出路——两份制品的评审参�
     includesAll(
       review,
       [
-        "Record `escalate` with classification `harness-defect` and `stepIds` naming the failed steps Test classed `harness-defect` or `needs-decision`",
+        "Record `escalate` with classification `harness-defect` and `stepIds` naming those steps",
         "Leave `userDecision.options` out: Wakeflow writes",
         "record the answer's `chosenOption` as the exact token",
         "named steps may change, every other step stays word for word",
@@ -1462,6 +1464,7 @@ test("1.4.11 B4：写错的测试步骤的出路——两份制品的评审参�
   // "选项留着不写"是判定的规则：带了就被拒。
   const view = {
     outcome: "completed" as const,
+    unreportedStepIds: [],
     targetCompletion: { status: "pending" as const },
     steps: [],
     attemptCount: 1,
@@ -1543,7 +1546,7 @@ test("1.4.11 B5：Design 把每条标准的检查写在测试决策里、按 ac-
     [
       "Give every acceptance criterion one check, as a top-level item of this section that starts with the criterion's `ac-N`",
       "what is observed, how (the command or the action, taken from the code facts you read) and against what",
-      "Write the checks here and never under the criterion: a line indented under a criterion becomes part of that criterion's text, which the user confirms and nobody may change afterwards",
+      "Write the checks here and never under the criterion: a line indented under a criterion becomes part of that criterion's text (a bullet from the content column on - three spaces under `1. `, two under `- `; indented less it is a criterion of its own), which the user confirms and nobody may change afterwards",
       "the check states, before anything is run, what is measured and how, how many runs are taken and how the verdict is read from them",
       "A miss is a miss: it is not washed out by running again until a run passes",
       "where the steps run, and whether the dependencies are installed there and who installs them",
@@ -1750,7 +1753,7 @@ test("1.4.11 B5：评审参考把出路写全——再跑还是走出路、needs
       [
         "escalate with `product-defect`, which authorizes remediation on the affected implementation targets in the same commit, with `needs-decision` for what only the user can settle, or with `harness-defect` for a step that is itself wrong",
         "When a step or the harness that ran it is wrong - the step's expected value, method or setup contradicts the criterion or the code facts, or Test's own harness failed it",
-        "another attempt when a corrected run of the same frozen step could pass, the way out when the step's text must change, as for a failed step Test classed `needs-decision`, which no rerun settles",
+        "another attempt when a corrected run of the same frozen step could pass, the way out when the step's text must change, as for every other failed step no rerun settles: one Test classed `needs-decision` or `out-of-scope`, and one `flaky` a second attempt in a row (its rerun is refused as `flaky-repeat:<id>`)",
         "writes `replace-test-contract`, whose `impact` gives Test's recommended action for each named step (one line each, cut when long), and `keep-test-contract`, whose `impact` says whether a rerun remains",
         "Put both options to the user with their `impact`, as the unit shows them, and record the answer's `chosenOption` as the exact token",
         "an answer without one is refused",
@@ -1770,6 +1773,7 @@ test("1.4.11 B5：评审参考把出路写全——再跑还是走出路、needs
   ok(RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS.includes("harness-defect"));
   const view = (steps: readonly AdmissionStep[]) => ({
     outcome: "completed" as const,
+    unreportedStepIds: [],
     targetCompletion: { status: "pending" as const },
     steps,
     attemptCount: 1,
@@ -2019,6 +2023,7 @@ test("1.4.8：依交出去的一项做的决定把条目写进 delegatedItems；
       { decision: "blocked", independentChecks: [{ stepIds: ["ts-9"] }] },
       {
         outcome: "blocked",
+        unreportedStepIds: [],
         targetCompletion: { status: "pending" },
         steps: [],
         attemptCount: 1,

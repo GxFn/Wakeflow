@@ -361,7 +361,8 @@ const FIRST_RUN_HANDOVER =
   "Controller and is never given tasks by hand), `Test` (where the test contract runs); how to " +
   "move - `Ctrl-b n` next window, `Ctrl-b p` previous, `Ctrl-b s` to pick a session, `Ctrl-b d` " +
   "to detach while everything keeps running; how to read the window list - a green `+` after a " +
-  "window name means it is working, a red `?` means it is waiting for you, nothing means idle; " +
+  "window name means it is working, a red `?` means it stopped at a permission prompt (a " +
+  "question asked in the conversation shows no mark), nothing means idle; " +
   "the hooks write them, a hint and never evidence; how to come back later - the same `attach` " +
   "command, the sessions outlive the terminal. Under desktop sessions: the sessions in the " +
   "desktop app's sidebar, filed in one group named after the program (a worktree pod gets its " +

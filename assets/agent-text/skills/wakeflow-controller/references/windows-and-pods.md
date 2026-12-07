@@ -348,8 +348,8 @@ that status names no other window, never that the others are fine.
 and unavailable is counted apart from failure so "we could not check" is never
 "it is fine". It repairs nothing. Run it when status looks self-contradictory
 and when a delivery looked sent but no evidence came - the hook channel gate
-is the usual cause; the README names the host actions. A completion runs the
-same gates itself.
+is the usual cause; the README names the host actions. A completion runs only
+the Demand's own gates - verify's `demand` section, given a Demand id.
 
 Projections are deterministic rewrites. A projection file edited by hand is no
 longer overwritten but reported: not a failure to repair, the edit respected. A

@@ -247,6 +247,7 @@
           }
         },
         "confirmation": {
+          "description": "Omit before the user's yes. confirmedAt is when the user confirmed the summary (UTC); it becomes the record's time, so apply sends the value of the preview it applies.",
           "type": "object",
           "additionalProperties": false,
           "required": ["confirmedAt"],

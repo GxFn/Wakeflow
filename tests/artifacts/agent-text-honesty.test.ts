@@ -66,18 +66,28 @@ const RETIRED_VOCABULARY: readonly string[] = Object.freeze([
 
 // 1.4 第 4 段（gate-log §13.266，用户 2026-11-18：预算可以酌情放宽，不为压行数损害语义）：200 → 210。
 // Controller 技能点名快速 Demand 的两行放不进 200 行。
-const MAXIMUM_SKILL_LINES = 210;
+// 1.4.11 批 B7b（2026-12-06，同一条裁决，维护者 2026-12-05 批的一步）：210 → 220。B7a 之后 Controller 技能正好
+// 210 行，故障规则为挤进去被折成约 105 字符一行、参考文件名去了 `references/` 前缀；这一批把那一段折回约 78
+// 字符、补回前缀（多 3 行），并加了中途严格校验报出的是未完成的门、不是故障（多 4 行）与工具服务起不来时去哪里
+// 看 Node 那一行（多 2 行），实测 220 行。
+const MAXIMUM_SKILL_LINES = 220;
 // 1.4.9（2026-12-01，同一条裁决：按一步放宽）：12 KiB → 12.5 KiB。Controller 技能原来是 12,269 字节；现场一轮里
 // Controller 主动提了一句某个窗口的权限模式与配置不同，"那是使用者的选择、不改回去、不主动提"这一句只有写在
 // 每个流程都读的技能正文里才管用，放不进剩下的 19 字节。
-const MAXIMUM_SKILL_BYTES = 12 * 1024 + 512;
+// 1.4.11 批 B7b（2026-12-06，同一条裁决，维护者 2026-12-05 批的一步）：12.5 KiB → 13 KiB。Controller 技能原来是
+// 12,798 字节（离上限 2 字节）；补回故障规则里的前缀与折行、未完成的门那两句、工具服务起不来时看 Node 的那一句，
+// 实测 13,293 字节。
+const MAXIMUM_SKILL_BYTES = 13 * 1024;
 const MAXIMUM_DESCRIPTION_CHARACTERS = 1024;
 // 1.4.8 第 4 批（2026-11-30，同一条裁决：按一步放宽，不为压行数损害语义）：400 → 450。评审参考在第 4 批
 // 前一半之后是 399 行；后一半加了收尾汇报怎样列出"需要你看的"、那一句收尾的询问、读仓库的 REVIEW.md 与
 // "不是这次改动引入的问题不作为返工理由"，实测 440 行。
 // 1.4.11 批 B4（2026-12-02，计划第 4 节批过的那一步）：450 → 470。评审参考原来是 449 行；写错的测试步骤的出路
 // （escalate{harness-defect}、两个记号、替换合同的规则）是 Controller 用上它的最少一段，加了 13 行，实测 462 行。
-const MAXIMUM_REFERENCE_LINES = 470;
+// 1.4.11 批 B7b（2026-12-06，同一条裁决：按一步放宽）：470 → 480。评审参考原来正好 470 行；接受不看结果的标签、
+// 范围内每一步都要有记录，复测第一轮每一步都跑，合同替换能点名的步骤多了 out-of-scope 与连续第二次的 flaky，归档
+// 汇报按仓库点名分支与提交、说明什么都没推送，实测 475 行。
+const MAXIMUM_REFERENCE_LINES = 480;
 // 1.4.9（2026-12-01，同一条裁决：按一步放宽）：40 → 45。状态命令原来正好 40 行；这一版让它点名搁置的需求包与
 // 各自的触发条件，并写明窗口的模型与权限模式与配置不同是使用者的选择、不汇报，实测 43 行。
 const MAXIMUM_COMMAND_LINES = 45;
@@ -524,10 +534,13 @@ test("角色工具归属表与技能正文点名的工具逐一相同，且每�
 // 1.4.11 批 B7a（评审 N7）：2,300 → 2,350 词。故障规则多了一句——verify 的 local-layout 门点名对账步骤时去对账，不停在
 // 故障上（分离仓库留下的登记文件让每次读登记都失败，出路只在这里）——Claude Code 渲染实测 2,312 词；按 2026-11-18 的
 // 裁决以一个写明的步长放宽。
-const MAXIMUM_RENDERED_CONTROLLER_SKILL_BYTES = 15 * 1024 + 512;
-const MAXIMUM_RENDERED_CONTROLLER_SKILL_WORDS = 2_350;
+// 1.4.11 批 B7b（2026-12-06，同一条裁决，与源预算同一批的一步）：15.5 KiB → 16 KiB，2,350 → 2,450 词。补回故障规则
+// 里的前缀、未完成的门那两句、工具服务起不来时看 Node 的那一句，Claude Code 渲染从 15,646 字节、2,331 词到实测
+// 16,141 字节、2,411 词（Codex 14,082 字节、2,151 词）。
+const MAXIMUM_RENDERED_CONTROLLER_SKILL_BYTES = 16 * 1024;
+const MAXIMUM_RENDERED_CONTROLLER_SKILL_WORDS = 2_450;
 
-test("渲染后的 Controller SKILL.md 每宿主不超过 2,350 词与 15.5 KiB，且不剩占位符（I4：渲染预算）", () => {
+test("渲染后的 Controller SKILL.md 每宿主不超过 2,450 词与 16 KiB，且不剩占位符（I4：渲染预算）", () => {
   const source = SOURCES.find((entry) => entry.path === "skills/wakeflow-controller/SKILL.md");
   ok(source !== undefined, "Controller SKILL.md source missing");
   for (const [host, rendered] of [

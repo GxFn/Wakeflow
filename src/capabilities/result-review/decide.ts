@@ -5,6 +5,7 @@ import {
   WakeflowDurableIdError,
 } from "../../contracts/identity/wakeflow-durable-id.js";
 import {
+  isContractReplacementNameable,
   RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS,
   type TestFailureClassification,
   type TestStepVerdict,
@@ -518,6 +519,11 @@ export function deriveImplementationAllowedDecisions(
 
 export interface TestAdmissionView {
   readonly outcome: TargetResultOutcome;
+  /**
+   * 本次尝试范围内报告没有记录的步骤（`completed` 导入要求的那份覆盖）：accept 要求它为空，不看报告的标签
+   * （1.4.11 B7b）。
+   */
+  readonly unreportedStepIds: readonly string[];
   readonly targetCompletion: TargetCompletionView;
   readonly steps: readonly Readonly<StepView>[];
   readonly attemptCount: number;
@@ -620,17 +626,12 @@ function productDefectStepIds(view: Readonly<TestAdmissionView>): readonly strin
     .map((step) => step.stepId);
 }
 
-/** 合同替换能点名的步骤（1.4.11 B4）：本次结果里未通过、Test 判为步骤本身错了或需要决定的那些。 */
-const NAMEABLE_HARNESS_CLASSIFICATIONS: ReadonlySet<string> = new Set([
-  "harness-defect",
-  "needs-decision",
-]);
-
 /**
  * `escalate{harness-defect}` 的阻塞项（1.4.11 B4）：必须点名步骤（`harness-steps-missing`），点名的每一步都是本次
- * 结果里未通过、Test 判为 harness-defect 或 needs-decision 的（`harness-step:<stepId>`——通过的、判为产品缺陷的
- * 都点不了）；同一结果里还有产品缺陷时先走缺陷修复（`harness-product-defect:<stepId>`）；两个选项由 Wakeflow
- * 填，请求带了就拒（`escalation-options-fixed`）。
+ * 结果里未通过、合同替换能点名的（`isContractReplacementNameable`：harness-defect、needs-decision、out-of-scope，
+ * 以及连续第二次的 flaky，B7b；`harness-step:<stepId>`——通过的、判为产品缺陷的都点不了）；同一结果里还有产品
+ * 缺陷时先走缺陷修复（`harness-product-defect:<stepId>`）；两个选项由 Wakeflow 填，请求带了就拒
+ * （`escalation-options-fixed`）。
  */
 function harnessDefectBlockers(
   escalation: NonNullable<TestDecisionRequestView["escalation"]>,
@@ -642,7 +643,12 @@ function harnessDefectBlockers(
   if (stepIds.length === 0) blockers.push("harness-steps-missing");
   const nameable = new Set(
     failedViews(view.steps)
-      .filter((step) => NAMEABLE_HARNESS_CLASSIFICATIONS.has(step.failure?.classification ?? ""))
+      .filter((step) =>
+        isContractReplacementNameable(
+          step.failure?.classification,
+          view.previouslyFlakyStepIds.includes(step.stepId),
+        ),
+      )
       .map((step) => step.stepId),
   );
   for (const stepId of stepIds) {
@@ -694,11 +700,12 @@ function escalateBlockers(
 }
 
 /**
- * 分类到决定的机器规则（D7）：accept 要求并集 pass、completed 与完成证据；request-another-attempt
+ * 分类到决定的机器规则（D7）：accept 要求并集 pass、本次尝试范围内每一步都有记录（`completed` 导入要求的
+ * 同一份覆盖，不看标签，1.4.11 B7b）与完成证据；request-another-attempt
  * 要求失败步骤全部可重跑（environment 只在 blocked 或已回答的 escalate 之后恢复时可重跑，§13.135）、
  * 容量未满、无连续 flaky、范围恰为未决步骤（失败的加上未观察且无基线的，W23）；blocked 要求
  * environment 失败或报告整体 blocked；escalate{product-defect} 要求存在 product-defect 步骤且映射只含这些步骤；
- * escalate{harness-defect} 要求点名的步骤都是本次未通过、判为 harness-defect 或 needs-decision 的，且结果里没有
+ * escalate{harness-defect} 要求点名的步骤都是合同替换能点名的（再跑定不下来的失败步骤，B4、B7b），且结果里没有
  * 产品缺陷（1.4.11 B4）。
  */
 function testDecisionRouteBlockers(
@@ -710,7 +717,7 @@ function testDecisionRouteBlockers(
       const blockers: string[] = [];
       const verdict = deriveUnionVerdict(view.steps);
       if (verdict !== "pass") blockers.push(`verdict:${verdict}`);
-      if (view.outcome !== "completed") blockers.push(`outcome:${view.outcome}`);
+      for (const stepId of view.unreportedStepIds) blockers.push(`step-unreported:${stepId}`);
       if (view.targetCompletion.status !== "confirmed") blockers.push("target-completion-pending");
       return blockers;
     }
@@ -837,7 +844,7 @@ const TEST_CONTRACT_OPTION_TEXT: Readonly<
     keepWithRerun: (used: number, maximum: number) =>
       `The frozen contract stays and the Controller reviews this result again; a rerun of the failed steps is still possible (${used} of ${maximum} attempts used).`,
     keepWithoutRerun: (used: number, maximum: number, exhausted: boolean) =>
-      `The frozen contract stays, but no rerun of the failed steps is possible any more (${exhausted ? `all ${maximum} attempts used` : `${used} of ${maximum} attempts used, and a failed step's classification does not allow a rerun`}): the only ways on are another escalation or cancelling the Demand.`,
+      `The frozen contract stays, but no rerun of the failed steps is possible any more (${exhausted ? `all ${maximum} attempts used` : `${used} of ${maximum} attempts used, and a failed step's classification does not allow a rerun, or a step was flaky twice in a row`}): the only ways on are another escalation or cancelling the Demand.`,
   }),
   "zh-Hans": Object.freeze({
     replace:
@@ -845,7 +852,7 @@ const TEST_CONTRACT_OPTION_TEXT: Readonly<
     keepWithRerun: (used: number, maximum: number) =>
       `冻结合同不变，由 Controller 再评这份结果；失败的步骤还能再跑（已用 ${used} 次，共 ${maximum} 次）。`,
     keepWithoutRerun: (used: number, maximum: number, exhausted: boolean) =>
-      `冻结合同不变，但失败的步骤已不能再跑（${exhausted ? `${maximum} 次都用了` : `已用 ${used} 次，共 ${maximum} 次，有失败步骤的分类不允许再跑`}）：之后只剩再次上报或取消这个 Demand。`,
+      `冻结合同不变，但失败的步骤已不能再跑（${exhausted ? `${maximum} 次都用了` : `已用 ${used} 次，共 ${maximum} 次，有失败步骤的分类不允许再跑，或有一步连续两次 flaky`}）：之后只剩再次上报或取消这个 Demand。`,
   }),
 });
 

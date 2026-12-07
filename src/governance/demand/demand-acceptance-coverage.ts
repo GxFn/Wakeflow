@@ -16,7 +16,7 @@ import { ledgerAuthorityMemberRef } from "../ledger/ledger-authority-paths.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
 import { DemandEventSourcingRepository } from "./event-sourcing/demand-event-sourcing-repository.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "./event-sourcing/demand-event-sourcing-root-authority.js";
-import { currentTestTargetsOf } from "./model/demand-aggregate-state-model.js";
+import { currentTargetsOf } from "./model/demand-aggregate-state-model.js";
 
 const MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024);
 
@@ -174,12 +174,10 @@ export async function readDemandAcceptanceCoverage(
   }
   const implemented = new Set<string>();
   const tested = new Set<string>();
-  const targets = [
-    ...state.targetTasks.filter(
-      (target) => target.workType !== "test" && target.phase === "accepted",
-    ),
-    ...currentTestTargetsOf(state).filter((target) => target.phase === "test-accepted"),
-  ];
+  // 当前目标里已接受的（required-evidence 门读同一份当前目标，1.4.11 B7b）。
+  const targets = currentTargetsOf(state).filter(
+    (target) => target.phase === "accepted" || target.phase === "test-accepted",
+  );
   const repository = new DemandEventSourcingRepository(demandRoot);
   for (const target of targets) {
     const planned = await repository.findTargetTaskPlannedEvent(target.taskPackageId, options);

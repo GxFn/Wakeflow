@@ -8,6 +8,7 @@ import type { ManagedEvidenceManifest } from "../../evidence/managed-evidence-ma
 import type { DemandCompletion } from "../../lifecycle/demand-completion.js";
 import { computeTaskPackageDigest, type TaskPackage } from "../../tasking/task-package.js";
 import {
+  currentTargetsOf,
   currentTestTargetsOf,
   type DemandAggregateState,
   type DemandAwaitingDecision,
@@ -467,13 +468,12 @@ export function completeDemandAggregateState(
   current: Readonly<DemandAggregateState>,
   completion: Readonly<DemandCompletion>,
 ): Readonly<DemandAggregateState> {
-  const implementationTargets = current.targetTasks.filter(
-    (target) => target.workType !== "test" && target.phase !== "superseded",
-  );
+  // 当前目标与验收覆盖、required-evidence 门读同一份（`currentTargetsOf`，1.4.11 B7b）；
+  // controller-only 的判定还要看收尾了的代际。
+  const targets = currentTargetsOf(current);
+  const implementationTargets = targets.filter((target) => target.workType !== "test");
+  const openTestTargets = targets.filter((target) => target.workType === "test");
   const testTargets = currentTestTargetsOf(current);
-  const openTestTargets = testTargets.filter(
-    (target) => !isClosedTestGenerationPhase(target.phase),
-  );
   // research（not-applicable）没有测试环节，也允许零实现目标：完成物是受管证据（§13.94 D8）。
   const testingClosed =
     completion.testingMode === "controller-only" || completion.testingMode === "not-applicable"

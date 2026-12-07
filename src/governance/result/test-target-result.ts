@@ -52,6 +52,24 @@ export class TestTargetResultError extends ModuleError<TestTargetResultErrorReas
 const fail: Fail<TestTargetResultErrorReason> = failWith(TestTargetResultError);
 
 /**
+ * 本次尝试范围内、报告里没有记录的合同步骤（按合同顺序）：`completed` 的导入要求它为空，测试评审的 accept
+ * 读的也是这一份（1.4.11 B7b：标签是 `needs-review` 也一样，判定看逐步记录）。范围缺席即整份合同。
+ */
+export function unreportedTestStepIds(
+  report: Readonly<Pick<TestTargetResultReport, "steps">>,
+  taskPackage: Readonly<TestTaskPackage>,
+  scope: readonly string[] | null,
+): readonly string[] {
+  const inScope = scope === null ? null : new Set(scope);
+  const reported = new Set(report.steps.map((step) => step.stepId));
+  return Object.freeze(
+    taskPackage.testContract.steps
+      .map((step) => step.stepId)
+      .filter((stepId) => (inScope === null || inScope.has(stepId)) && !reported.has(stepId)),
+  );
+}
+
+/**
  * Report 的每一步都属于合同并落在本次尝试的范围内（重跑可只跑失败子集）；
  * `completed` 必须覆盖范围内的每个 stepId 恰一次。
  */
@@ -72,7 +90,10 @@ function assertReportMatchesContract(
     }
     seen.add(step.stepId);
   }
-  if (report.outcome === "completed" && seen.size !== scopedIds.size) {
+  if (
+    report.outcome === "completed" &&
+    unreportedTestStepIds(report, taskPackage, scope).length > 0
+  ) {
     fail("relation", "$/steps");
   }
 }

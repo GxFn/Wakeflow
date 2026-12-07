@@ -70,8 +70,9 @@ test("关闭 pod：status 仍然列着的分支证明不了什么，只认快进
       "it recognises only a fast-forward or a deleted branch",
       "`git merge-base --is-ancestor <commit> <branch>`",
       "a squash leaves no ancestor to find, so ask the user",
-      // 完成会跑同一批门：不再让 Controller 在完成之前先跑一次 verify。
-      "A completion runs the same gates itself.",
+      // 完成自己跑 Demand 的门：不再让 Controller 在完成之前先跑一次 verify（1.4.11 B7b：跑的只是 Demand 的门，
+      // 不是工作区的门）。
+      "A completion runs only the Demand's own gates - verify's `demand` section, given a Demand id.",
     ]) {
       ok(rendered.includes(phrase), `windows reference lacks: ${phrase}`);
     }
@@ -210,7 +211,7 @@ test("1.4.11 批 B7a：过期而持有已落地投递的窗口、强制释放与
   for (const rendered of bothHosts(CONTROLLER_SKILL)) {
     ok(
       flat(rendered).includes(
-        "When its `local-layout` gate names a `step:`, preview `reconcile` and apply it as its `next` says (the user confirms a plan with a step outside the short list in `workspace-maintenance.md`), then call again; otherwise stop",
+        "When its `local-layout` gate names a `step:`, preview `reconcile` and apply it as its `next` says (the user confirms a plan with a step outside the short list in `references/workspace-maintenance.md`), then call again; otherwise stop",
       ),
     );
   }

@@ -1,9 +1,6 @@
 import path from "node:path";
 import { summarizeAtlasDrift } from "./atlas/drift.js";
 import { BuildLockError } from "./build-lock.js";
-import { CaptureError } from "./capture/io.js";
-import { prepareCapture } from "./capture/plan.js";
-import { inspectCapture, runCapture } from "./capture/run.js";
 import { collectDiagnosticBundle, inspectDiagnosticBundle } from "./diagnostics/bundle.js";
 import {
   inspectArtifactInstallation,
@@ -69,6 +66,7 @@ import { reportTestLevels } from "./testing/test-levels.js";
 import { exportCiVerification, verifyCiBundle } from "./verification/export-ci.js";
 import { NodePinError } from "./verification/node-pin.js";
 import { terminateOwnedCommands } from "./verification/process.js";
+import { CaptureError } from "./verification/record-io.js";
 import { type VerificationProfile, verifyRepository } from "./verification/verify.js";
 
 const HELP = `Wakeflow maintainer tools (run from the repository root)
@@ -101,9 +99,6 @@ npm run wf -- live mark --run NAME --root WORKSPACE --begin --round ROUND_ID [--
 npm run wf -- live mark --run NAME --root WORKSPACE --row ROW_ID [--typed TEXT_FILE] [--candidate PLUGIN_ARTIFACT]
 npm run wf -- live mark --run NAME --root WORKSPACE --end [--candidate PLUGIN_ARTIFACT]
 npm run wf -- live check --run NAME --root WORKSPACE [--candidate PLUGIN_ARTIFACT] [--compare OLDER_RECEIPT_JSON] [--json]
-npm run wf -- capture prepare --input SELECTION_JSON
-npm run wf -- capture run --id CAPTURE_ID --step ts-N
-npm run wf -- capture inspect --id CAPTURE_ID
 npm run wf -- ci export --summary VERIFICATION_SUMMARY_JSON
 npm run wf -- ci verify --bundle EXPORTED_REPORT_DIRECTORY
 npm run wf -- impact tests [--since REF]
@@ -136,7 +131,6 @@ Business scenarios allocate a NEW root, run fixed fixtures, then seal ownership.
 Live records plans, attempts and imported receipts. Imported evidence cannot establish native-host acceptance.
 Live mark appends the driver's markers for a live round under .build/live-check/NAME/ with a read-only snapshot of each slot's binding, claim and configured launch values; live check reads the workspace read-only (no MCP tool is called) plus those markers and the driver's attest.json, judges every row of the committed round through the artifact's runtime (--candidate must be the artifact the round ran; a row needs the next marker, so mark --end before checking; a verdict an unread record could change is not observed), prints a receipt per row (passed, failed, not observed, attested by the driver) without identifiers or paths, writes receipt-UTC.json beside the markers and compares it with an older receipt by row id.
 Doctor collection stores explicit private files and projected stdio observations; export writes a separate allowlisted summary, never uploads or repairs a workspace.
-Capture freezes imported test contracts and explicit commands. Run executes one declared step once; it never decides test acceptance, retries or imports evidence.
 Impact lists the tests reached by a change set through static imports (tests) or classifies the whole change set by ownership with the commands to run next (report); both are focusing aids, never a substitute for the full gate.
 Handoff runs the read-only pre-handoff checklist (whitespace, private content, build:check, docs pointers and stale markers, duration-table coverage, CLAUDE.md/AGENTS.md parity, Git state, the remote gate's latest result for the branch, the running Node against .nvmrc, npm audit) and writes nothing. An advisory in a dependency that ships in the artifacts fails it; advisories only in development dependencies are listed for review.
 Release bump edits only assets/release/version.json and the Claude marketplace entry; rebuilding, committing, tagging and cache refreshes stay separate actions.
@@ -145,7 +139,7 @@ Mcp call starts a new stdio process on a verified artifact copy and calls one pu
 Cache refresh runs the host CLI only with --yes (uninstall, then install) and compares the cache manifest with the committed artifact; windows still need a restart or resume.
 Test flaky repeats one focused run N times under the build lock and never retries a failure away. Test levels classifies every test file by the testing standard's six levels from static facts and the duration table, naming over-budget, mixed and mis-suffixed files; it runs nothing. Atlas drift only reads the map subproject's own check.
 Metrics usage reads one workspace's private usage records (one line per public tool call, ADR-0034) and its archives, and prints numbers only: Demands are numbered by first appearance, and no Demand id or path is printed. It prints text; --json prints the same numbers as JSON. --scoreboard prints only one Demand's four numbers (stops for the user, targets accepted on their first result, median review time, publish to archive).
-Metrics demands and next read every archive of one ledger only through the compiled runtime of a plugin artifact (default: the committed Claude Code artifact), verified against its manifest: strict commit sequence, audit, judgment and route, no parser of their own. Demands computes the measurement catalogue's rows B1-B5, C1-C5, D2, D4, D7 and F10; next replays each stream commit by commit for A1 and A2. Both are read-only, number Demands by archive time and print no identifier; --json carries Demand ids, so keep it under .build/.
+Metrics demands and next read every archive of one ledger only through the compiled runtime of a plugin artifact (default: the committed Claude Code artifact), verified against its manifest: strict commit sequence, audit, judgment and route, no parser of their own. Demands computes the measurement catalogue's rows B1-B3, B5, C1-C6, D2, D4, D7 and F10; next replays each stream commit by commit for A1 and A2. Both are read-only, number Demands by archive time and print no identifier; --json carries Demand ids, so keep it under .build/.
 Scaffold writes a failing test skeleton, a gate-log section header or a Design draft pair (requirement.md and landing.md from the Design skill's own skeletons) only with --apply; timings apply rewrites the tracked duration table, which is a new repository input.
 `;
 
@@ -495,25 +489,6 @@ function runLiveCommand(
   const evidence = options.get("--evidence")?.[0];
   if (action !== "verify" || evidence === undefined) invalid();
   return verifyLiveEvidence(root, id, path.resolve(root, evidence));
-}
-
-function runCaptureCommand(
-  action: string | undefined,
-  options: Map<string, string[]>,
-  root: string,
-  signal?: AbortSignal,
-) {
-  if (action === "prepare") {
-    const input = options.get("--input")?.[0];
-    if (options.size !== 1 || input === undefined) invalid();
-    return prepareCapture(root, path.resolve(root, input));
-  }
-  const id = options.get("--id")?.[0];
-  if (id === undefined) invalid();
-  if (action === "inspect" && options.size === 1) return inspectCapture(root, id);
-  const step = options.get("--step")?.[0];
-  if (action !== "run" || options.size !== 2 || step === undefined) invalid();
-  return runCapture(root, id, step, signal);
 }
 
 function runCiCommand(action: string | undefined, options: Map<string, string[]>, root: string) {
@@ -968,7 +943,6 @@ type CommandHandler = (
 ) => unknown;
 
 const COMMANDS: Readonly<Record<string, CommandHandler>> = Object.freeze({
-  capture: runCaptureCommand,
   live: runLiveCommand,
   ci: runCiCommand,
   lab: runLabCommand,
@@ -996,7 +970,6 @@ export async function runToolingCli(args: readonly string[], root: string, signa
   const options = flags(action === undefined && second !== undefined ? [second, ...rest] : rest);
   return (await handler(action, options, root, signal)) as Awaited<
     ReturnType<
-      | typeof runCaptureCommand
       | typeof runLiveCommand
       | typeof runCiCommand
       | typeof runLabCommand

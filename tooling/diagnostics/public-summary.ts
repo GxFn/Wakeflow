@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { isRecord, privateDirectory } from "../verification/files.js";
 import {
   canonicalDigest,
   decodeJson,
@@ -8,8 +9,7 @@ import {
   requireCapture,
   selfDigest,
   writeExclusiveJson,
-} from "../capture/io.js";
-import { isRecord, privateDirectory } from "../verification/files.js";
+} from "../verification/record-io.js";
 import { readDiagnosticBundle } from "./bundle.js";
 
 // Sharing categories, not a second verifier. Unknown future names are classified as other.

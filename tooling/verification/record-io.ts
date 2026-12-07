@@ -12,8 +12,15 @@ import path from "node:path";
 import canonicalize from "canonicalize";
 import { type Node as JsonNode, parseTree } from "jsonc-parser";
 import { assertCanonicalDirectory } from "../lab/inventory.js";
-import { isRecord, sha256 } from "../verification/files.js";
+import { isRecord, sha256 } from "./files.js";
 
+/**
+ * Wakeflow Tooling / Verification：维护者私有记录的读写（钉住节点的读取、只建不改的写入、严格 JSON 与规范摘要），
+ * `wf doctor collect/inspect/export` 与 `wf live receipt` 共用。
+ *
+ * 它原是 `wf capture` 的一部分，那个工具在 1.4.12 删掉（路线图裁决 6），这一份因为另外两个工具在用而留下。
+ * `CaptureError`、`requireCapture` 与 `capture-*` 错误码沿用原名：它们是上面两个命令输出里的 `code`。
+ */
 export class CaptureError extends Error {
   readonly code: string;
   constructor(code: string) {

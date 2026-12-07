@@ -68,9 +68,8 @@ from a single TypeScript source.
 6. When everything is accepted, the Demand is completed and archived in one
    transaction.
 
-You are asked to confirm twice: once on the requirement summary, and once on
-the task plan when the package asks for it. Nothing is built off a requirement
-you did not confirm.
+You are asked to confirm the requirement summary. Nothing is built off a
+requirement you did not confirm.
 
 ## Install
 

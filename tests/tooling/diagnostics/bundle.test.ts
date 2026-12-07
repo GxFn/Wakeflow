@@ -17,7 +17,6 @@ import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
-import { canonicalDigest } from "../../../tooling/capture/io.js";
 import { runToolingCli } from "../../../tooling/cli.js";
 import {
   collectDiagnosticBundle,
@@ -32,6 +31,7 @@ import {
 import { inventoryDigest, snapshotLabTree } from "../../../tooling/lab/inventory.js";
 import { createLab } from "../../../tooling/lab/lab.js";
 import { sha256 } from "../../../tooling/verification/files.js";
+import { canonicalDigest } from "../../../tooling/verification/record-io.js";
 
 function json(file: string, value: unknown) {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);

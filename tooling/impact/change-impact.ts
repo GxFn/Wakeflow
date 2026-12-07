@@ -12,7 +12,7 @@ import {
  *
  * 分类规则直接对应 CLAUDE.md 的 Source Ownership：`src/contracts/schemas/` 由 `schema:build` 派生
  * 生成文件，`src/hosts/claude-code/assets/` 由 `helpers:build` 装配成生成模块；运行时、宿主与 agent-text 进入两份制品；`tooling/` 与 `tests/` 不进制品；`plugins/` 与
- * `src/contracts/generated/` 不能手改。它是开发建议，不替代完整门；静态图说明不了的影响（动态装配、
+ * `src/contracts/generated/` 不能手改。它是开发建议，不替代完整门（第 2 级的建议是沙箱门 `npm run gate:sandbox`）；静态图说明不了的影响（动态装配、
  * Schema `$ref`）仍由 `fullGateRecommended` 兜底，agent-text 经资源边选中制品测试（开发工具规划 §4.6）。
  */
 
@@ -129,6 +129,9 @@ const RULES: readonly Readonly<{ pattern: RegExp; category: ImpactCategory }>[] 
   },
 ];
 
+/** 第 2 级的完整门：沙箱门对一个提交跑，所以要先提交变更集，再在后台启动它。 */
+const SANDBOX_GATE_STEP = "npm run gate:sandbox (on the committed change set, in the background)";
+
 /** Claude Code 宿主脚本的源文件：改了要重新装配生成模块（`helpers:build`）。 */
 const HELPER_SOURCE_PATTERN = /^src\/hosts\/claude-code\/assets\//u;
 
@@ -159,6 +162,10 @@ function ownerOf(file: string): string | null {
  * 建议命令跟着级别走（CLAUDE.md Verification）：第 2 级才是完整门；第 1 级是重建制品、受影响的
  * 测试（含资源边选中的制品测试）与 smoke。触及制品本身不再把每次改动都推成整门——那正是
  * 一次 20 到 30 分钟的门被反复触发的来源。
+ *
+ * 完整门是沙箱门（`npm run gate:sandbox`）：它对一个提交在开发工作树旁边的一次性检出里跑，不在开发工作树里跑
+ * `npm test`。开跑之前树已冻结、便宜的检查已经绿了，所以它排在最后：受影响的测试、smoke 与 `wf handoff` 之后，
+ * 变更集提交之后（1.4.12 D0）。
  */
 function recommendations(
   categories: Readonly<Record<ImpactCategory, readonly string[]>>,
@@ -171,12 +178,12 @@ function recommendations(
   if (categories.hosts.some((file) => HELPER_SOURCE_PATTERN.test(file)))
     steps.push("npm run helpers:build", "npm run helpers:check");
   if (artifactsAffected) steps.push("npm run build:artifacts:committed");
-  if (tier.level === 2) steps.push("npm run locked -- npm test");
-  else if (tests.tests.length > 0) steps.push("npm run wf -- verify quick --changed");
+  if (tests.tests.length > 0) steps.push("npm run wf -- verify quick --changed");
   if (artifactsAffected) steps.push("npm run smoke:artifacts");
   if (categories.docs.length > 0 || categories.repository.length > 0)
     steps.push("check docs/README.md pointers (wf handoff covers it)");
   steps.push("npm run wf -- handoff");
+  if (tier.level === 2) steps.push(SANDBOX_GATE_STEP);
   return Object.freeze([...new Set(steps)]);
 }
 

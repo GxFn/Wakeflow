@@ -110,18 +110,19 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
 - Treat plugin cache directories as installed outputs, never as source. Modify
   this checkout first and refresh a cache only from a validated plugin artifact
   when the user asks for it.
-- `tooling/cli.ts` is the maintainer CLI (`npm run wf -- verify|doctor|lab|
-  fault|live|capture|ci|timings`), documented in
+- `tooling/cli.ts` is the maintainer CLI (`npm run wf -- <command>`; `--help`
+  lists the commands), documented in
   `docs/references/maintainer-tools.md`. It is development support only: it
   never enters the artifacts, owns no Demand state, and its lab, live and
-  capture receipts under `.build/` carry local paths and stay uncommitted.
+  doctor records under `.build/` carry local paths and stay uncommitted.
 - `.github/workflows/verify.yml` runs the same `wf verify gate|artifact`
   profiles on macOS only - the one supported platform (ADR-0021) - on pull
   requests and on pushes to `main` and `dev/**`, on the Node that `.nvmrc`
   pins, plus one `gate` leg on the floor of the Node 24 part of the runtime
   range for as long as 24 is accepted (a test ties that literal to the
-  range), and uploads only the bounded `ci export` report. A green local gate
-  is not a remote run; say which one ran.
+  range), and uploads only the bounded `ci export` report; a `handoff` job
+  runs `wf handoff` on the same events. A green local gate is not a remote
+  run; say which one ran.
 - `wakeflow-architecture-atlas/` is a separate read-only map subproject with
   its own `npm run check` in that directory; `maps/` is its canon. It is not
   part of the root gate and must not be cited as runtime authority.
@@ -130,6 +131,10 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
 
 - Diagnose against the current implementation before changing behavior. Keep
   state authority, evidence authority, and agent judgment distinct.
+- Every batch brief reads ADR-0035
+  (`docs/decisions/0035-layers-and-responsibilities.md`): which layer each
+  part of `src/` belongs to, what the core requires of an executor, and how
+  Wakeflow follows the host.
 - Prefer the smallest coherent fix. Do not add a new state machine, approval
   layer, compatibility branch, or policy field when an existing boundary can
   express the requirement.
@@ -211,8 +216,8 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
   names its level in the file header and stays inside that level's budget.
 - When another session or agent may be compiling or testing in this tree,
   run every `.build/`- or `plugins/`-writing command under the repository
-  build lock: `npm run locked -- npm test`. `wf verify` and `wf handoff`
-  hold that lock themselves.
+  build lock: `npm run locked -- npm run build:artifacts:committed`.
+  `wf verify` and `wf handoff` hold that lock themselves.
 - The full gate runs on a commit, in a throwaway checkout beside the
   development tree: `npm run gate:sandbox` (optionally `-- <commit>`), started
   in the background. The development tree stays free for edits and tier 0
@@ -277,6 +282,11 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
   and a Node inside the supported runtime range; do not weaken it to make an
   incomplete release appear valid. A `v*` tag push runs the same check remotely (`verify.yml`, job
   `release`).
+- Only a version that others install, or that serves as a baseline to compare
+  against, gets a `v<version>` tag (ADR-0021, addendum of 2026-11-30). A
+  transitional version is not tagged: its version is still bumped and the
+  remote gate is read on its commit once `main` is pushed, and
+  `release:check` and the remote `release` job do not run for it.
 - `tooling/git-hooks/pre-push` is an optional guard: it runs the handoff
   checklist before a push to `main` or of a `v*` tag and refuses on a failure.
   Installing it (`git config core.hooksPath tooling/git-hooks`) is the user's
@@ -286,11 +296,13 @@ restrictions for a prohibition on authorized Wakeflow source maintenance here.
 
 ## Claude Code Host Boundary
 
-- Claude Code's session/tmux transport is a host adapter, not a second Wakeflow
-  state authority. Keep session creation, delivery, readback, and activity
-  observations separate from controller acceptance.
+- Claude Code's two window transports, tmux and desktop sessions, are host
+  adapters, not a second Wakeflow state authority. Keep session creation,
+  delivery, readback, and activity observations separate from controller
+  acceptance.
 - Do not infer that a delivery landed merely because text was pasted into
-  tmux. Landing is proven by the target session's hook observation record.
+  tmux or a message was sent to a desktop session. Landing is proven by the
+  target session's hook observation record.
 - Do not make repository correctness depend on a logged-in Claude Code account.
   Keep dependency-free and non-login checks runnable; label any omitted live
   host test as unverified.

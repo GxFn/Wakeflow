@@ -25,11 +25,11 @@ npm run wf -- verify artifact
 
 开发用的 Node 版本只写在 `.nvmrc`（open-items D14）。`verify gate` 启动时拿正在运行的 Node 与它比对，不同就在选测试、取输入摘要、建运行目录之前停下：stdout 是 `code: "node-not-pinned-version"` 的错误对象，stderr 说出两个版本，退出码 2。起因是一次真实的失败：1.4.5 的整门在比钉住的版本新的 24.x 上是绿的，远端在同一个提交上 7 条不过（gate-log §13.320）。显式开关只有一个，`WAKEFLOW_ALLOW_UNPINNED_NODE=1`，用于有意在别的版本上跑的整门；回执的 `environment.node` 照常记下实际的版本。`quick` 与 `artifact` 不拒绝，只在摘要的 `node` 字段（`running`、`pinned`、`matches`）与 stderr 的一行里说明。没有 `.nvmrc` 的目录不比对。
 
-分级（CLAUDE.md Verification，§13.181）：第 0 级每次改完跑 `verify quick --changed`；第 1 级提交前再加 `impact report` 点名的套件与 `handoff`；改到 `src/foundation`、`src/kernel`、`src/contracts`、`tests/scenarios`、`tooling/testing`、层表 `tooling/architecture/layer-map.cjs` 或 Biome/`knip.ts`/tsconfig/`.nvmrc` 时 `impact report` 给出第 2 级；1.4.2 起第 2 级完整门是要安排的事件（open-items D13，§13.276）：推送或发布之前跑、每个阶段至多一次，开跑之前树已冻结、便宜的检查已经绿了，在一次性检出里跑（`npm run gate:sandbox`，第 13 节）；绿门之后只改注释、空白、文档、agent 文本或耗时表的，不再过第二次门。`impact report` 的 `tier` 字段给出当前变更集的级别与理由；只有第 2 级的回执写回耗时表。agent-text 的改动经资源边选中制品测试（第 14 节），归第 1 级；`impact report` 的建议命令跟着级别走，只有第 2 级才列完整门（§13.204）。门在跑时不要再起任何编译、扫描或测试。
+分级（CLAUDE.md Verification，§13.181）：第 0 级每次改完跑 `verify quick --changed`；第 1 级提交前再加 `impact report` 点名的套件与 `handoff`；改到 `src/foundation`、`src/kernel`、`src/contracts`、`tests/scenarios`、`tooling/testing`、层表 `tooling/architecture/layer-map.cjs`、`.dependency-cruiser.cjs`、`.github/` 或 Biome/`knip.ts`/tsconfig/`.nvmrc`/`package.json`/`package-lock.json` 时，以及受影响测试的选择给出 `fullGateRecommended` 时（第 14 节），`impact report` 给出第 2 级；1.4.2 起第 2 级完整门是要安排的事件（open-items D13，§13.276）：推送或发布之前跑、每个阶段至多一次，开跑之前树已冻结、便宜的检查已经绿了，在一次性检出里跑（`npm run gate:sandbox`，第 13 节）；绿门之后只改注释、空白、文档、agent 文本或耗时表的，不再过第二次门。`impact report` 的 `tier` 字段给出当前变更集的级别与理由；只有第 2 级的回执写回耗时表。agent-text 的改动经资源边选中制品测试（第 14 节），归第 1 级；`impact report` 的建议命令跟着级别走，只有第 2 级才列完整门（§13.204），列的是沙盒门 `npm run gate:sandbox`，排在 `wf handoff` 之后（第 23 节）。门在跑时不要再起任何编译、扫描或测试。
 
 测试文件由官方 `node:test.run({files})` 接收既有耗时队列，保持每文件一个进程。Node 24 CLI会重新排序显式文件参数，因此本轮改用程序化入口；真实进程回归同时检查实际执行顺序与选择记录，终端和JSONL仍来自同一原生事件流。见[Node 24.19测试入口](https://nodejs.org/download/release/v24.19.0/docs/api/test.html#runoptions)。
 
-并发度是文件 worker 数（`WAKEFLOW_TEST_CONCURRENCY`，缺省一 CPU 一 worker），是整次运行的预算。运行器把排好序的清单分成几条并行的“道”（§13.204）：预算不足 6 或清单里没有负载敏感文件时单道（CI 固定 2 worker，行为不变）；否则 `tests/scenarios/` 的场景链文件（§13.204 时两个，1.4.2 起只有 Claude Code 桌面会话一个）进链道、带 `loadSensitive` 标签的文件（含经夹具间接到达标签的，按静态导入闭包识别）进隔离道，两条道各用 2 个 worker 立即开始，此时机器上只有四个测试进程；其余文件等隔离道结束后以“预算减链道”的 worker 数开始。每条道是一次独立的 `node:test.run()`，事件合成一条流，终端与 `test-events.jsonl` 只有一份运行尾部，`test-selection.json` 记下道计划（`lanes`）；子进程看到的 `WAKEFLOW_TEST_CONCURRENCY` 是本道的并发度。8 CPU 上整门从单道 2 worker 的约 36 分钟降到约 18 分钟；再往下的关键路径是两个场景链文件（各约 11 分钟，顺序推进，拆分要先做工作区快照）。历史记录：单道 4 worker 曾出现准备阶段和慢场景超时、6 worker 出现初始化超时（§13.153），8 worker 下 hook 观察的大目录测试与 permission-mode 的 fresh 初始化超时（现已带标签进隔离道）。并发适用性必须随实际负载判断，不能仅凭一次通过就当作稳定上限；调整并发不改变用例、断言、fsync 或测试自己的超时，每轮结果分别保存。
+并发度是文件 worker 数（`WAKEFLOW_TEST_CONCURRENCY`，缺省一 CPU 一 worker），是整次运行的预算。运行器把排好序的清单分成几条并行的“道”（§13.204）：预算不足 6 或清单里没有负载敏感文件时单道（CI 固定 2 worker，行为不变）；否则 `tests/scenarios/` 的场景链文件（§13.204 时两个，1.4.2 起只有 Claude Code 桌面会话一个）进链道、带 `loadSensitive` 标签的文件（含经夹具间接到达标签的，按静态导入闭包识别）进隔离道，两条道各用 2 个 worker 立即开始，此时机器上只有四个测试进程；其余文件等隔离道结束后以“预算减链道”的 worker 数开始。每条道是一次独立的 `node:test.run()`，事件合成一条流，终端与 `test-events.jsonl` 只有一份运行尾部，`test-selection.json` 记下道计划（`lanes`）；子进程看到的 `WAKEFLOW_TEST_CONCURRENCY` 是本道的并发度。8 CPU 上整门从单道 2 worker 的约 36 分钟降到约 18 分钟（§13.204 时）；那时的关键路径是两个场景链文件（各约 11 分钟，顺序推进）。今天只剩一个链文件，耗时表里约 207 秒（`90de134f` 上测得）；1.4.11 的两次沙盒门整门用时 11 分 44 秒（§13.353）与 10 分 49 秒（§13.354）。历史记录：单道 4 worker 曾出现准备阶段和慢场景超时、6 worker 出现初始化超时（§13.153），8 worker 下 hook 观察的大目录测试与 permission-mode 的 fresh 初始化超时（现已带标签进隔离道）。并发适用性必须随实际负载判断，不能仅凭一次通过就当作稳定上限；调整并发不改变用例、断言、fsync 或测试自己的超时，每轮结果分别保存。
 
 每次创建一个私有 `.build/verification/run-…/` 目录，保存：
 
@@ -42,7 +42,7 @@ Node 对某些主动 abort 的文件级与汇总计数可能分类不同，因�
 
 运行开始、结束分别读取验证输入指纹；源码提交或内容发生变化时，不给新字节背书。输入包含源代码、测试、tooling、assets、plugins、marketplace、`.github` 和根配置，忽略构建输出及独立文档/图谱。端点指纹不能排除期间修改后恢复，也不是抵抗同用户篡改的证明；需要更强隔离时应在独立受控检出运行。
 
-quick 与 artifact 的每个阶段有 30 分钟外层期限，gate 阶段为 90 分钟（完整门单道 2 worker 约 36 分钟，分道 8 worker 约 18 分钟，§13.204）；都不改变用例自己的超时。SIGINT/SIGTERM 会中止受管命令并结算回执；POSIX 使用独立进程组清理本次子进程。进程被直接 SIGKILL 等情况可能留下 `running` 回执，该记录不能当作通过。日志与事件属于私有材料，保留在被忽略目录，不应直接提交或自动上传。
+quick 与 artifact 的每个阶段有 30 分钟外层期限，gate 阶段为 90 分钟（§13.204 时完整门单道 2 worker 约 36 分钟、分道 8 worker 约 18 分钟；1.4.11 的沙盒门约 11 分钟，§13.353、§13.354）；都不改变用例自己的超时。SIGINT/SIGTERM 会中止受管命令并结算回执；POSIX 使用独立进程组清理本次子进程。进程被直接 SIGKILL 等情况可能留下 `running` 回执，该记录不能当作通过。日志与事件属于私有材料，保留在被忽略目录，不应直接提交或自动上传。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -155,7 +155,7 @@ npm run --silent wf -- fault run --suite all --concurrency 2
 
 | 测试族 | 当前选取 |
 | --- | --- |
-| locks | 排他锁、读写许可和 workspace operation scope；真实进程退出及许可释放异常 |
+| locks | 内核咨询锁（ADR-0033）、读写许可和 workspace operation scope；持有者进程退出之后不留下要清理的东西 |
 | recovery | 原子文件候选恢复、真实子进程追加中断、prepared maintenance 恢复 |
 | privacy | 文本词法与白名单、公共需求预览的诊断截断和隐私隐藏 |
 | delivery | 投递与评审决定、含非空 Git 对象的回调提示 |
@@ -171,7 +171,7 @@ WAKEFLOW_MODEL_SEED=123 WAKEFLOW_MODEL_RUNS=1000 npm run wf -- fault run --suite
 
 运行次数范围为 1–1000，seed 为有符号 32 位整数；模型选项进入 verify 回执。失败时原始阶段日志保留 fast-check 的 seed、path、replayPath 与缩减样本，可通过 `WAKEFLOW_MODEL_PATH`、`WAKEFLOW_MODEL_REPLAY_PATH` 配合原 seed 重放。仅在需要重放时传入失败日志中的值，不从另一个模型借用。其他业务序列的生成试验仍待按收益增加。
 
-自 2026-10-14（gate-log §13.169）起，模型测试失败时还把反例写成 `.build/model/<模型名>.json`（`tooling/testing/model-options.ts` 的 `persistModelCounterexample`：模型名、seed、numRuns、从失败文本里取出的 fast-check path 与缩减后的反例文本，不含环境变量或本机路径），CI 以 `WAKEFLOW_MODEL_SEED=${{ github.run_number }}` 逐次轮换种子并把该目录随摘要一起上传，所以远端失败可以用文件里的 seed 与 path 在本地重放；本地默认种子不变。[fast-check 模型与重放](https://fast-check.dev/docs/advanced/model-based-testing/)
+自 2026-10-14（gate-log §13.169）起，模型测试失败时还把反例写成 `.build/model/<模型名>.json`（`tests/support/model-counterexample.ts` 的 `persistModelCounterexample`：模型名、seed、numRuns、从失败文本里取出的 fast-check path 与缩减后的反例文本，不含环境变量或本机路径），CI 以 `WAKEFLOW_MODEL_SEED=${{ github.run_number }}` 逐次轮换种子并把该目录随摘要一起上传，所以远端失败可以用文件里的 seed 与 path 在本地重放；本地默认种子不变。[fast-check 模型与重放](https://fast-check.dev/docs/advanced/model-based-testing/)
 
 ## 7. 原生项目聊天行动单与回执一致性
 
@@ -214,7 +214,7 @@ npm run --silent wf -- live verify --id live-EXAMPLE --evidence "<collected-evid
 
 ## 8. CI 与可分享验证摘要
 
-`.github/workflows/verify.yml` 为 pull request、`main` 与 `dev/**` 分支的 push 和手动触发分别在 macOS 15 上运行 `gate` 与 `artifact`（2026-11-15 起只跑受支持的平台，ADR-0021 的补记；此前还有 Ubuntu 24.04），开发用的 Node 版本由各作业读 `.nvmrc`（`node-version-file`；open-items D14），npm 按 `package.json` 的 `packageManager` 安装（工作流里不写 npm 的版本号；`packageManager` 跟着钉住的 Node 自带的那一版走，钉住的版本一动它跟着动），2 个测试 worker；钉住的版本在 26 上，运行时的范围是两段，24 那一段只为 Codex 桌面应用自带的 Node 留着（下界 24.22.3，1.4.7；ADR-0021 的补记），所以 `gate` 另有一条腿跑在 24 那一段的下界上（矩阵 `include` 里唯一写着版本号的那一项，带 `WAKEFLOW_ALLOW_UNPINNED_NODE=1`；`artifact` 与 `handoff` 只在钉住的版本上），那个版本号由 `ci-workflow.test.ts` 钉在运行时范围 `engines.node` 最低那一段的下界上，同一个测试还核对钉住的版本落在范围的某一段里；开发分支的推送也跑，是为了远端的门能先在一个提交上变绿、`main` 再快进到它（要不要以此为前提是使用者的分支规则，工作流不替他定）；另有一个 `handoff` 作业运行 `wf handoff`（完整历史检出，§15 的只读交接检查）。模型测试的种子按 `github.run_number` 轮换，反例文件 `.build/model/*.json` 随摘要上传（§6）。矩阵不隐藏失败；被后续提交取代的 pull request 运行会被取消，每次 push 都保留完整记录，作业外层期限 120 分钟（§13.161）。workflow 只给 contents: read，不保留 checkout 凭证；不调用原生聊天、发布或安装缓存操作。
+`.github/workflows/verify.yml` 为 pull request、`main` 与 `dev/**` 分支的 push 和手动触发分别在 macOS 15 上运行 `gate` 与 `artifact`（2026-11-15 起只跑受支持的平台，ADR-0021 的补记；此前还有 Ubuntu 24.04），开发用的 Node 版本由各作业读 `.nvmrc`（`node-version-file`；open-items D14），npm 按 `package.json` 的 `packageManager` 安装（工作流里不写 npm 的版本号；`packageManager` 跟着钉住的 Node 自带的那一版走，钉住的版本一动它跟着动），2 个测试 worker；钉住的版本在 26 上，运行时的范围是两段，24 那一段只为 Codex 桌面应用自带的 Node 留着（下界 24.22.3，1.4.7；ADR-0021 的补记），所以 `gate` 另有一条腿跑在 24 那一段的下界上（矩阵 `include` 里唯一写着版本号的那一项，带 `WAKEFLOW_ALLOW_UNPINNED_NODE=1`；`artifact` 与 `handoff` 只在钉住的版本上），那个版本号由 `ci-workflow.test.ts` 钉在运行时范围 `engines.node` 最低那一段的下界上，同一个测试还核对钉住的版本落在范围的某一段里；开发分支的推送也跑，是为了远端的门能先在一个提交上变绿、`main` 再快进到它（要不要以此为前提是使用者的分支规则，工作流不替他定）；另有一个 `handoff` 作业运行 `wf handoff`（完整历史检出，§15 的只读交接检查）。模型测试的种子按 `github.run_number` 轮换，反例文件 `.build/model/*.json` 随摘要上传（§6）。矩阵不隐藏失败；被后续提交取代的 pull request 运行会被取消，每次 push 都保留完整记录，`verify` 作业外层期限 120 分钟（§13.161），`handoff` 作业 30 分钟。`v*` tag 的推送只跑 `release` 作业（发布一致性检查，要求这个提交在 `origin/main` 上、远端的门是绿的；20 分钟，open-items C12），`verify` 与 `handoff` 不在 tag 上跑。workflow 只给 contents: read（`release` 作业另有 actions: read，用来读远端门的结果），不保留 checkout 凭证；不调用原生聊天、发布或安装缓存操作。
 
 三个 Action 固定完整 Git 提交，版本来源为 [checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1)、[setup-node v7.0.0](https://github.com/actions/setup-node/releases/tag/v7.0.0)、[upload-artifact v7.0.1](https://github.com/actions/upload-artifact/releases/tag/v7.0.1)。本地保存配置和静态验证不等于 GitHub 上已经运行成功；提交、推送与远端执行仍需分别完成。Windows 尚不纳入完整门矩阵，不通过 skip 将其说成支持。
 
@@ -229,7 +229,9 @@ CI 即使失败也尝试导出，但只上传这两种文件，保留 14 天；�
 
 ## 9. 当前边界
 
-尚不提供自动读取宿主选中版本、自动收集实时hook通道、无源码安装用户的独立doctor、完整原生投递/回传/worktree自动执行与验收或impact。§12已提供维护者明确选取文件的只读故障包；它不是通用现场收集器。工作区 doctor 已能通过新 stdio 进程汇总现有 status/verify；业务 lab 已覆盖固定合成场景。已有宿主工具继续负责原生操作；live 仍只覆盖项目聊天建立与对账的辅助流程。
+尚不提供自动读取宿主选中版本、自动收集实时hook通道、无源码安装用户的独立doctor、完整原生投递/回传/worktree自动执行与验收。§12已提供维护者明确选取文件的只读故障包；它不是通用现场收集器。工作区 doctor 已能通过新 stdio 进程汇总现有 status/verify；业务 lab 已覆盖固定合成场景。已有宿主工具继续负责原生操作；live 仍只覆盖项目聊天建立与对账的辅助流程。
+
+以下几段是 2026-10 第一到第五批（§13.153–§13.159）的记录，平台、版本与数字都以当时为准；今天只支持 macOS（ADR-0021），开发用的 Node 见 `.nvmrc`。
 
 本批在 macOS / Node 24.19 环境验证。Windows 的权限位表示与进程树终止分支尚未实机验证；不据此声明跨平台原生支持。没有修改插件版本或安装缓存，运行时及生成制品内容保持不变。
 
@@ -241,64 +243,11 @@ CI 即使失败也尝试导出，但只上传这两种文件，保留 14 天；�
 
 第四批见 §13.157：固定业务场景、封存回执/同字节替换保护、工作区诊断和真实派发顺序已实现；最终4 worker完整门1297项、276文件及双宿主smoke通过。两次旧派发接线的整门中断记录保留。后续 §13.158 已完成唯一外层项目下10聊天的main/worktree业务与资源回收；列表回读、窗口运行关联和回调hook的限制单独保留，不由清理后健康检查补足。
 
-第五批见 §13.159：本页 §10–11 的测试捕获与导入回执已实现；16项聚焦和22项隔离历史材料检查通过。保留4 worker首轮失败/中断后，2 worker完整门1313项、279文件及双宿主smoke通过。并发敏感边界保留，未改运行时或缓存。
+第五批见 §13.159：本页 §10–11 的测试捕获与导入回执已实现（§10 的测试捕获 1.4.12 删除，§11 的回执留着）；16项聚焦和22项隔离历史材料检查通过。保留4 worker首轮失败/中断后，2 worker完整门1313项、279文件及双宿主smoke通过。并发敏感边界保留，未改运行时或缓存。
 
-## 10. 冻结测试记录输入并执行单个步骤
+## 10. 冻结测试记录输入并执行单个步骤（已删除）
 
-```sh
-npm run --silent wf -- capture prepare --input capture-selection.json
-npm run --silent wf -- capture run --id capture-HASH --step ts-1
-npm run --silent wf -- capture inspect --id capture-HASH
-```
-
-将 `capture-HASH` 换成 prepare 的返回值。这个维护者骨架保存既有合同和明确的命令，不生成断言，不确认需求，不制定测试重试，也不导入 Wakeflow evidence/result 或执行聊天动作。它不进入安装制品；只安装插件而没有Wakeflow开发仓库的用户不能直接运行这一入口。当前运行者是获授权的源码维护者，不应把跨仓库维护记录写入视作产品/Test窗口自动取得的新权限。
-
-输入示例中的尖括号是占位值，必须替换成实际原生工具与 Git 观察；它不是可直接运行的示例：
-
-```json
-{
-  "kind": "WakeflowTestCaptureSelection",
-  "schemaVersion": 1,
-  "root": "<workspace-root>",
-  "taskPackageFile": "<frozen-task-package-file>",
-  "envelopeFile": "<immutable-delivery-commit-or-envelope-file>",
-  "envelopeDigest": "sha256:<digest-from-prepare-delivery>",
-  "outputDirectory": "fixtures/example/capture",
-  "implementations": [
-    {
-      "repositoryId": "repository_<id-from-package>",
-      "checkout": "<assigned-checkout-relative-to-workspace>",
-      "resultFile": "<implementation-target-result-or-raw-review-tool-return>",
-      "commit": "<explicit-full-commit-listed-by-that-result>",
-      "files": ["src/example.mjs"]
-    }
-  ],
-  "commands": [
-    {
-      "stepId": "ts-1",
-      "executable": "node",
-      "args": ["harnesses/example/assert.mjs", "ts-1"],
-      "inputFiles": ["harnesses/example/assert.mjs"],
-      "timeoutMs": 60000,
-      "outputBudgetBytes": 8388608
-    }
-  ]
-}
-```
-
-`root` 相对 selection 文件解析，也可给绝对路径。task package、envelope、result 文件及checkout相对工作区根解析，也可给绝对路径。执行目录从任务包的Test窗口身份与当前配置的Test支持面解析；`outputDirectory` 和命令的 `inputFiles` 相对这个执行目录，argv则按普通进程cwd解释。输出不得离开Test执行根。stdio的stdin关闭；需要复杂输入时由调用方编写并冻结文件式harness。
-
-当前版本要求所有implementationBaselines恰好各有一份输入，产品结果为committed且检出干净。`commit` 必须明确选择对应结果列出的完整提交，工具不猜哪一项代表要验收的落地。它核对repository/window/task/result/package身份及摘要、Git common dir、HEAD、分支、主检出或linked worktree的位置类型，以及所选已跟踪文件与该提交blob的实际字节。没有覆盖未列出的依赖、忽略文件或任意进程行为；未提交的实现基线暂不支持。
-
-package、envelope和result复用当前 portable JSON Schema并检查摘要与关键来源关系。envelope可直接提供，也可从符合当前Schema的不可变commit中按精确envelopeDigest选择；不会从snapshot或自然语言prompt解析执行范围。重试还必须提供 `previousResultFile`：其结果/attempt身份和摘要须对应rerunSource，commands只能覆盖信封声明的重试步骤，不能包含上一结果已通过或未报告的步骤。每个逻辑尝试的序号不得超过冻结合同预算。初次尝试必须提供全部合同步骤的命令。
-
-prepare在源码仓库的私有 `.build/capture/plans/` 复制原始文件和harness输入，最后写ready记录。后来删除或轮换原输入文件不会破坏这些冻结副本。run仍检查当前配置、产品与harness是否变化；文件替换、脏检出、摘要不符、未知计划文件或未完成封存均拒绝。执行采用参数数组及 `shell: false`，不解释shell字符，也不会自动运行下一步。命令继承当前维护进程的环境变量；计划没有固定可执行文件的全部字节、PATH解析或所有外部依赖，`captureRuntime`记录的是捕获器自身的Node/平台。
-
-每次显式run在作用于进程前独占写入 `.build/capture/attempts/` 的稳定标记，键绑定工作区、目标、逻辑attempt和step；修改输出目录或重新prepare不能重新执行同一条已记录步骤。标记本身不证明命令运行过。run 先只读核对输出目录与 attempt 目录可以创建，再独占写标记，之后才建目录；第二个并发或重复的 run 以 `capture-attempt-already-recorded` 拒绝，不留下空目录（§13.161）。中断、部分文件和含糊结果保留，工具没有清除标记、自动重跑或接管未知目录的入口。Agent仍须遵守原合同的顺序与停止条件，由Controller决定下一次尝试。
-
-步骤输出位于 `<Test-root>/<outputDirectory>/<test-attempt-id>/<step-id>/`，包含独立的 `stdout.log`、`stderr.log`、started与record JSON。流文件保留原始字节，元数据保留argv、cwd、执行退出、前后观察及摘要，既不修改原始失败，也不把日志转义嵌套多层；这些记录含本机绝对路径，和 lab/live 的私有目录一样不要提交或上传。默认命令期限60秒、输出预算8 MiB；期限最多10分钟、预算最多16 MiB。输出预算按周期与结束时检查，可能在检查间隔内超出；超限、中断或观察不完整均为非绿色，已写字节保留。该工具是观察与记录助手，不是文件系统/进程沙箱，不能限制任意调用方命令的副作用。
-
-输入来自本地导入，不证明当前Demand、claim、绑定或Controller授权仍有效；调用方须用真实Wakeflow/宿主证据先确认这些事实。所有输出继续保留authorization未建立、testVerdict未评估及Controller未验收的边界。run的退出码0只表示该显式命令成功退出且记录检查完整；1表示命令失败；2表示中断、漂移或记录不可用。inspect只离线核对计划副本、标记及原始输出，不读取轮换快照或重新运行测试；缺少任何计划步骤的完成记录仍为unavailable。它的结果用 `readsWorkspaceState: false` 与 `readsStepOutputs: true` 说明读取范围：不碰工作区状态，但会读 Test 根下本次步骤输出。
+`wf capture prepare/run/inspect` 在 1.4.12 删除（路线图裁决 6）：它冻结导入的测试合同、执行单个步骤，调研没有找到它近期被用过的记录。它读写记录的那一段（钉住节点的读取、只建不改的写入、严格 JSON 与规范摘要）留在 `tooling/verification/record-io.ts`，由第 11 节的 `live receipt` 与第 12 节的 `doctor collect/inspect/export` 共用；错误码仍以 `capture-` 开头。节号保留，后面各节不改号。
 
 ## 11. 保存原生动作回执及准确的摘要约定
 
@@ -341,9 +290,9 @@ npm run --silent wf -- doctor inspect --input .build/diagnostics/exports/summary
 
 候选宿主必须由维护者按实际场景选择：Claude观察器用于按Codex初始化的环境时，宿主资产/布局可能正常地报告不匹配。不能据此自动改写配置。在私有树中，额外普通文件本身也未必是故障；明确的0600→0644权限漂移由运行时私有模式普查报告，采集器不调用收敛或修复。
 
-本入口需要开发仓库，仍不解决无源码安装诊断、宿主选择和窗口MCP可信关联。耗时表已显式采用上一批完整门测得的279文件数据；它只调整派发顺序，新测试仍按未知项优先，所有用例、断言、fsync和超时保持原设置。
+本入口需要开发仓库，仍不解决无源码安装诊断、宿主选择和窗口MCP可信关联。耗时表当时采用上一批完整门测得的279文件数据（今天的表由 `wf timings apply` 从最近一次完整门写回，第 22 节）；它只调整派发顺序，新测试仍按未知项优先，所有用例、断言、fsync和超时保持原设置。
 
-第六批结果见§13.160：19项quick、两种宿主的真实CLI正反场景、最终1326项完整门及双宿主smoke通过。2 worker已跑完测试但触达外层预算的回执保留；3 worker在原预算内完成整门。并发选择仍需依据负载，不能把一次通过当作稳定上限。
+第六批结果见§13.160（2026-10 的记录）：19项quick、两种宿主的真实CLI正反场景、最终1326项完整门及双宿主smoke通过。2 worker已跑完测试但触达外层预算的回执保留；3 worker在原预算内完成整门。并发选择仍需依据负载，不能把一次通过当作稳定上限。
 
 ## 13. 构建锁
 
@@ -376,7 +325,7 @@ npm run --silent wf -- impact tests [--since REF]
 npm run --silent wf -- verify quick --changed [--since REF]
 ```
 
-聚焦值可以是 `tests/` 下的当前测试文件或目录（展开为其中全部测试源）；写错的路径在错误里点名。`--changed` 由 Git 变更集（`git diff --name-only <since>` 加未跟踪文件）沿 `src/**`、`tooling/**` 与 `tests/**` 的静态相对导入反向传播，落到 `.test.ts` 的入选，`reasons` 记录每个测试的第一条来源。它是开发时的聚焦建议，不是完整门：Schema 与生成合同、工具链输入（package/`.nvmrc`/tsconfig/biome/knip）、架构规则、测试运行器（含 impacted-tests）与耗时表的改动，或超过 80 个文件的选择集，都给出 `fullGateRecommended` 和原因；动态装配与 Schema `$ref` 不在静态图里。`assets/agent-text/` 不在导入图里，但有声明的资源边：改动从读取它的三个模块（两份宿主文本画像、制品构建）的导入者和源文本里点名 `agent-text` 的测试出发传播，所以只改技能文本时选中的是 `tests/artifacts/` 与公共工具描述测试，不再建议整门（§13.204）。没有受影响的测试时运行器如实说明并跳过，`verify quick --changed` 只跑静态检查并把 `selection` 写进回执；未选中的测试不能被说成通过。
+聚焦值可以是 `tests/` 下的当前测试文件或目录（展开为其中全部测试源）；写错的路径在错误里点名。`--changed` 由 Git 变更集（`git diff --name-only <since>` 加未跟踪文件）沿 `src/**`、`tooling/**` 与 `tests/**` 的静态相对导入反向传播，落到 `.test.ts` 的入选，`reasons` 记录每个测试的第一条来源。它是开发时的聚焦建议，不是完整门：Schema 与生成合同、工具链输入（package/`.nvmrc`/tsconfig/biome/knip）、架构规则、测试运行器（含 impacted-tests）与耗时表的改动，或超过 80 个文件的选择集，都给出 `fullGateRecommended` 和原因；动态装配与 Schema `$ref` 不在静态图里。`assets/agent-text/` 不在导入图里，但有声明的资源边：改动从读取它的三个模块（两份宿主文本画像、制品构建）的导入者和源文本里点名 `agent-text` 的测试出发传播，所以只改技能文本时选中的是 `tests/artifacts/` 与公共工具描述测试，不再建议整门（§13.204）。资源边现在有六条（`tooling/testing/impacted-tests.ts` 的 `RESOURCE_EDGES`）：agent-text；Claude Code 助手的源文件；按路径读整棵 `src/` 的清点测试；`biome.json` 里的复杂度清单；按路径读 Schema 源文件的测试；按路径从提交的 Claude Code 制品加载运行时模块的测试。没有受影响的测试时运行器如实说明并跳过，`verify quick --changed` 只跑静态检查并把 `selection` 写进回执；未选中的测试不能被说成通过。
 
 ## 15. 交接检查
 
@@ -385,7 +334,7 @@ npm run --silent wf -- handoff
 npm run --silent wf -- handoff --no-artifacts
 ```
 
-把 CLAUDE.md 的交接规则变成一条只读命令，十一项检查各自给出 passed / failed / unavailable（第九项 `remote-gate` 经 `gh run list` 读当前分支在远端的门最近一次的结果：红的是 failed，`gh` 不可用、没登录、离线或该分支没有远端运行是 unavailable 并写明"not checked"，这一项的 unavailable 不计入整体状态；open-items C12，gate-log §13.244。第十项 `node-pin` 报正在运行的 Node 与 `.nvmrc`：一致通过，不一致即 failed 并说出两个版本，没有开关——交接算数的是钉住的版本；没有 `.nvmrc` 不比对；open-items D14。第十一项 `dependency-audit` 读两次 `npm audit --json`，一次是整棵依赖树，一次带 `--omit=dev`：随制品发出的依赖（制品的依赖闭包沿锁文件展开、拒绝锁里标为 `dev` 的包，所以都在去掉开发依赖的那一部分里）有任何一条通告即 failed 并按严重程度报数；只在开发依赖里的通告不拦交接，按 review 列出——一条新通告落在 lint 工具上不该让后面的推送变红；两次里有一次读不到（没有锁文件、注册表够不着、超时或输出读不懂）是 unavailable 并写明"not checked"，同样不计入整体状态。它读的是注册表当下的通告，所以同一个提交的结果会随时间变。`version-bytes` 见 ADR-0021：本地存在当前版本的 `v<version>` tag 时，两份 `artifact-manifest.json` 的文件摘要必须与 tag 上的一致，字节变了先 bump；tag 不存在只记录未比较）：`git diff --check`（含 staged）；私有内容——新增行与未跟踪文本文件里的本机家目录（当前用户名）、`/private/tmp/claude-`、`/var/folders/` 路径按失败，凭证样式（提供商令牌含 JWT、私钥块、`password/secret/token/api_key=` 赋值）在 `tests/` 外按失败、在 `tests/` 内按 review 列出；`build:check`（只有显式 `--no-artifacts` 跳过时该项 unavailable 而不计入整体；拿不到构建锁、等锁时被取消或没能派生 npm 时同样 unavailable，但那是必需检查没有执行，整体为 unavailable、退出码 2，不能当作通过，open-items W26；日志留在 `.build/handoff/run-…/`）；文档指针——docs/README 的"最新节点 §13.N"是否等于 gate-log 最后一节，`docs/reviews` 与 `docs/references` 的每个文件是否被索引，gate-log 里 `wf scaffold node` 的 `验证待填` 占位与 README 里的"（待填）"按失败，最后一节还写"未提交"而树里只有 `docs/` 改动时按 review 点名（§13.165），[退场条件表](./retirement-conditions.md)里指向仓库内文件的链接逐个核对存在、指着已删或改名的入口即失败（1.4.8，open-items K25；外部链接与页内锚点不核对）；耗时表覆盖——每个 `tests/**/*.test.ts` 在 `tooling/testing/test-durations.json` 里有条目、表里没有已消失的文件，缺口按 review 点名（完整门之后 `wf timings apply` 补上）；指令文件一致——`CLAUDE.md` 与 `AGENTS.md` 除标题与标题含 Host Boundary 的一节外逐节相同；Git 分支、修改/未跟踪计数与相对本地 origin/main 的领先/落后。它不改任何文件，也不是隐私门的替代：内核的隐私扫描仍是证据与归档的权威。
+把 CLAUDE.md 的交接规则变成一条只读命令，十一项检查各自给出 passed / failed / unavailable（第九项 `remote-gate` 经 `gh run list` 读当前分支在远端的门最近一次的结果：红的是 failed，`gh` 不可用、没登录、离线或该分支没有远端运行是 unavailable 并写明"not checked"，这一项的 unavailable 不计入整体状态；open-items C12，gate-log §13.244。第十项 `node-pin` 报正在运行的 Node 与 `.nvmrc`：一致通过，不一致即 failed 并说出两个版本，没有开关——交接算数的是钉住的版本；没有 `.nvmrc` 不比对；open-items D14。第十一项 `dependency-audit` 读两次 `npm audit --json`，一次是整棵依赖树，一次带 `--omit=dev`：随制品发出的依赖（制品的依赖闭包沿锁文件展开、拒绝锁里标为 `dev` 的包，所以都在去掉开发依赖的那一部分里）有任何一条通告即 failed 并按严重程度报数；只在开发依赖里的通告不拦交接，按 review 列出——一条新通告落在 lint 工具上不该让后面的推送变红；两次里有一次读不到（没有锁文件、注册表够不着、超时或输出读不懂）是 unavailable 并写明"not checked"，同样不计入整体状态。它读的是注册表当下的通告，所以同一个提交的结果会随时间变。`version-bytes` 见 ADR-0021：本地存在当前版本的 `v<version>` tag 时，两份 `artifact-manifest.json` 的文件摘要必须与 tag 上的一致，字节变了先 bump；tag 不存在只记录未比较）：`git diff --check`（含 staged）；私有内容——新增行与未跟踪文本文件里的本机家目录（当前用户名）按失败，`/private/tmp/claude-`、`/tmp/claude-`、`/var/folders/` 这类临时目录前缀按 review 列出（也可能只是文档或模式本身），凭证样式（提供商令牌含 JWT、私钥块、`password/secret/token/api_key=` 赋值）在 `tests/` 外按失败、在 `tests/` 内按 review 列出；`build:check`（只有显式 `--no-artifacts` 跳过时该项 unavailable 而不计入整体；拿不到构建锁、等锁时被取消或没能派生 npm 时同样 unavailable，但那是必需检查没有执行，整体为 unavailable、退出码 2，不能当作通过，open-items W26；日志留在 `.build/handoff/run-…/`）；文档指针——docs/README 的"最新节点 §13.N"是否等于 gate-log 最后一节，`docs/reviews` 与 `docs/references` 的每个文件是否被索引，gate-log 里 `wf scaffold node` 的 `验证待填` 占位与 README 里的"（待填）"按失败，最后一节还写"未提交"而树里只有 `docs/` 改动时按 review 点名（§13.165），[退场条件表](./retirement-conditions.md)里指向仓库内文件的链接逐个核对存在、指着已删或改名的入口即失败（1.4.8，open-items K25；外部链接与页内锚点不核对）；耗时表覆盖——每个 `tests/**/*.test.ts` 在 `tooling/testing/test-durations.json` 里有条目、表里没有已消失的文件，缺口按 review 点名（完整门之后 `wf timings apply` 补上）；指令文件一致——`CLAUDE.md` 与 `AGENTS.md` 除标题与标题含 Host Boundary 的一节外逐节相同；Git 分支、修改/未跟踪计数与相对本地 origin/main 的领先/落后。它不改任何文件，也不是隐私门的替代：内核的隐私扫描仍是证据与归档的权威。
 
 ## 16. 版本准备
 
@@ -425,7 +374,7 @@ npm run --silent wf -- test flaky --files tests/kernel/hook-observations.load.te
 
 同一组文件重复运行 N 次（1–20），每次是一条完整的聚焦运行，整个分诊持有构建锁；输出每次的结果与耗时，混合结果标为 `flaky` 且非零退出，全部失败也非零。它不自动重试洗绿，日志与 `triage.json` 留在 `.build/flaky/run-…/`。
 
-负载敏感用例带标签（`tests/support/load-sensitive.ts` 的 `loadSensitive(t, reason)`，open-items D9）；整个文件都带标签的用 `.load.test.ts` 后缀（现在是 permission-mode、hook 观察的大目录用例、证据与维护的两份强杀恢复；§13.206 D3 时另有 lab 的五个文件，1.4.2 删除），`wf test levels` 报出混合与后缀不一致的文件（第 25 节）：真实子进程、墙钟等待或外部 CLI 的用例——lab 的 240 秒实验、读写许可的真实读者进程与 latch 等待、排他锁的八方争用、tmux 助手的脱离重启、运行器取消真实测试子进程、hook 观察的上万条目真实目录树、permission-mode 的 fresh 初始化与真实 fsync 夹具、运行器分道的真实子进程计时（后三项 §13.204 新增）——在测试诊断里写出原因，并在 `WAKEFLOW_TEST_CONCURRENCY` 高于推荐值 2 时点名（CI 固定 2 个 worker；本地运行器把带标签的文件放进 2 worker 的隔离道、子进程看到的就是 2，见第 1 节的道，只有显式用高并发单道跑它们时才会点名）；它不改变断言。开发机繁忙时 `WAKEFLOW_TEST_SKIP_LOAD_SENSITIVE=1` 把这些用例标为 skip，门与 CI 从不设置它，所以不能用它把偶发失败说成通过。latch 与锁等待仍是墙钟（1.4.4 起是内核咨询锁 `foundation/filesystem/kernel-file-lock.ts` 的轮询等待 `waitBeforeRetry`，ADR-0033；读写许可的 latch），时钟注入未做。
+负载敏感用例带标签（`tests/support/load-sensitive.ts` 的 `loadSensitive(t, reason)`，open-items D9）；整个文件都带标签的用 `.load.test.ts` 后缀（现在七份：permission-mode、hook 观察的大目录用例、证据、维护与生命周期的三份强杀恢复、`wf live` 的现场 Demand、`wf metrics` 的归档测量；§13.206 D3 时另有 lab 的五个文件，1.4.2 删除），`wf test levels` 报出混合与后缀不一致的文件（第 25 节）：真实子进程、墙钟等待或外部 CLI 的用例——lab 的 240 秒实验、读写许可的真实读者进程与 latch 等待、排他锁的八方争用、tmux 助手的脱离重启、运行器取消真实测试子进程、hook 观察的上万条目真实目录树、permission-mode 的 fresh 初始化与真实 fsync 夹具、运行器分道的真实子进程计时（后三项 §13.204 新增）——在测试诊断里写出原因，并在 `WAKEFLOW_TEST_CONCURRENCY` 高于推荐值 2 时点名（CI 固定 2 个 worker；本地运行器把带标签的文件放进 2 worker 的隔离道、子进程看到的就是 2，见第 1 节的道，只有显式用高并发单道跑它们时才会点名）；它不改变断言。开发机繁忙时 `WAKEFLOW_TEST_SKIP_LOAD_SENSITIVE=1` 把这些用例标为 skip，门与 CI 从不设置它，所以不能用它把偶发失败说成通过。latch 与锁等待仍是墙钟（1.4.4 起是内核咨询锁 `foundation/filesystem/kernel-file-lock.ts` 的轮询等待 `waitBeforeRetry`，ADR-0033；读写许可的 latch），时钟注入未做。
 
 ## 20. 图谱漂移摘要
 
@@ -453,7 +402,7 @@ npm run --silent wf -- timings apply --receipt .build/verification/run-EXAMPLE/r
 
 与 `timings export` 同一套核验（只接受完整通过的 gate 回执、源码指纹与完整清单一致——比的是输入摘要，不是提交指针，所以门过的树先提交再写回也合法），把候选表写回 `tooling/testing/test-durations.json`。写回后耗时表是新的仓库输入：旧回执不再证明新字节，交接前要重新跑门。
 
-`wf claude turn/read`（粘贴提示、等待回合、读会话记录）没有在本批实现：发货助手的 `deliver` 只接受 Wakeflow 投递许可，不能粘任意文本；另造一套 tmux 驱动与"不重建第二个 tmux 管理器"的边界冲突。可选方案是给助手加一条仅供维护者使用的 `type` 子命令，或继续用会话 scratchpad 脚本，待裁决。
+`wf claude turn/read`（粘贴提示、等待回合、读会话记录）没有在本批实现：发货助手的 `deliver` 只接受 Wakeflow 投递许可，不能粘任意文本；另造一套 tmux 驱动与"不重建第二个 tmux 管理器"的边界冲突。可选方案是给助手加一条仅供维护者使用的 `type` 子命令，或继续用会话 scratchpad 脚本，待裁决（§13.163 以后没有再裁决，登记簿里也没有条目）。
 
 ## 23. 变更影响报告
 
@@ -462,7 +411,7 @@ npm run --silent wf -- impact report
 npm run --silent wf -- impact report --since HEAD~1
 ```
 
-把 Git 变更集（相对 `--since`，缺省 HEAD，加未跟踪文件）按 CLAUDE.md 的所有权规则分类，并给出 `tier`（0/1/2 与理由，见第 1 节的分级）：Schema、运行时（按层与切片归 owner）、宿主、入口、agent-text、发布元数据、tooling、测试、文档、CI、工具链输入、仓库文件；手改的 `plugins/` 与 `src/contracts/generated/` 单独列出并给出警告，分不进任何规则的路径点名。随后给出 `schemaBuildRequired`、`artifactsAffected`、受影响测试（复用 §14 的选择）与按顺序排好的建议命令，命令跟着 `tier` 走：先是 `schema:build`/`schema:check`（Schema 改动）与 `build:artifacts:committed`（触及制品）；第 2 级列完整门 `npm run locked -- npm test`，第 1 级列 `verify quick --changed`（有受影响测试时）；触及制品再列 `smoke:artifacts`；都以 `wf handoff` 收尾。§13.204 之前凡触及制品就列整门，那正是 20 到 30 分钟的门被反复触发的来源。它是开发建议，不替代完整门；静态图说明不了的影响仍由 `fullGateRecommended` 兜底。
+把 Git 变更集（相对 `--since`，缺省 HEAD，加未跟踪文件）按 CLAUDE.md 的所有权规则分类，并给出 `tier`（0/1/2 与理由，见第 1 节的分级）：Schema、运行时（按层与切片归 owner）、宿主、入口、agent-text、发布元数据、tooling、测试、文档、CI、工具链输入、仓库文件；手改的 `plugins/` 与 `src/contracts/generated/` 单独列出并给出警告，分不进任何规则的路径点名。随后给出 `schemaBuildRequired`、`artifactsAffected`、受影响测试（复用 §14 的选择）与按顺序排好的建议命令，命令跟着 `tier` 走：先是 `schema:build`/`schema:check`（Schema 改动）、`helpers:build`/`helpers:check`（助手源文件改动）与 `build:artifacts:committed`（触及制品）；有受影响测试时列 `verify quick --changed`；触及制品再列 `smoke:artifacts`；然后是 `wf handoff`；第 2 级最后再列沙盒门 `npm run gate:sandbox`——它对一个提交跑，所以排在便宜的检查与交接之后、变更集提交之后，放到后台（第 13 节，1.4.12 起；此前列的是在开发工作树里跑的 `npm run locked -- npm test`）。§13.204 之前凡触及制品就列整门，那正是 20 到 30 分钟的门被反复触发的来源。它是开发建议，不替代完整门；静态图说明不了的影响仍由 `fullGateRecommended` 兜底。
 
 ## 24. 脚手架：需求包草稿
 
@@ -553,7 +502,7 @@ npm run check:unused:production
 
 `check:unused` 与 `check:unused:production` 是 knip 的两种模式，共用 `knip.ts`（1.4.5 起取代 `knip.json`）：默认模式把测试也算作使用方；生产模式只认带 `!` 的生产入口与项目，只有测试在用的导出是一条发现，文件内的使用也不算；有意留下的两处写在 `ignoreIssues` 里，各带一行理由（§13.305）。两种模式都在 `npm test` 与 `wf verify quick` 里（第 1 节）。
 
-`tests/tooling/architecture/` 里的五份测试也是这类检查：它们只读仓库里的文本（`src/` 的源文件或 `biome.json`），不写盘、不起子进程，随 `npm test` 跑。`cause-chain-guard` 要求翻译捕到的错误时把它作为 `cause` 传下去，有意不传的地方列在白名单里、每条一句理由，条目或次数对不上代码也算失败（§13.309）；`brand-cast-guard` 要求品牌类型的强转只出现在声明它的模块与 `src/contracts/generated/` 里，校验器的调用点不许自己指定类型参数（§13.310）；`result-review-snapshot-readers` 要求能力切片读结果审查快照只经带翻译的读取器（§13.312 批 N）；`host-knowledge-inventory` 与 `complexity-allowlist` 把宿主专属词汇在宿主层之外的出现、认知复杂度的豁免清单钉成只减不增的数字。
+`tests/tooling/architecture/` 里的六份测试也是这类检查：它们只读仓库里的文本（`src/` 的源文件或 `biome.json`），不写盘、不起子进程，随 `npm test` 跑。`cause-chain-guard` 要求翻译捕到的错误时把它作为 `cause` 传下去，有意不传的地方列在白名单里、每条一句理由，条目或次数对不上代码也算失败（§13.309）；`brand-cast-guard` 要求品牌类型的强转只出现在声明它的模块与 `src/contracts/generated/` 里，校验器的调用点不许自己指定类型参数（§13.310）；`result-review-snapshot-readers` 要求能力切片读结果审查快照只经带翻译的读取器（§13.312 批 N）；`host-knowledge-inventory` 与 `complexity-allowlist` 把宿主专属词汇在宿主层之外的出现、认知复杂度的豁免清单钉成只减不增的数字；`single-import-path-guard` 要求一个符号只有一个导入路径——手写的 `src` 里没有转出口，唯一的例外登记在测试里（1.4.5）。
 
 ## 31. 用量报告：公共工具调用的本机记录
 

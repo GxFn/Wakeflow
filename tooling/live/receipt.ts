@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { decodeJson, readObservedFile, writeExclusive, writeExclusiveJson } from "../capture/io.js";
 import { assertCanonicalDirectory } from "../lab/inventory.js";
 import { privateDirectory, sha256 } from "../verification/files.js";
+import {
+  decodeJson,
+  readObservedFile,
+  writeExclusive,
+  writeExclusiveJson,
+} from "../verification/record-io.js";
 
 /** Preserve imported bytes; an error flag, timestamp or verified claim never attests a host action. */
 export function captureHostReceipt(repository: string, requestFile: string, resultFile: string) {

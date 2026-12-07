@@ -70,13 +70,15 @@ test("变更影响：按所有权规则分类，运行时改动要求重建制�
     "npm run schema:build",
     "npm run schema:check",
     "npm run build:artifacts:committed",
-    "npm run locked -- npm test",
+    "npm run wf -- verify quick --changed",
     "npm run smoke:artifacts",
     "check docs/README.md pointers (wf handoff covers it)",
     "npm run wf -- handoff",
+    "npm run gate:sandbox (on the committed change set, in the background)",
   ]);
   deepEqual(report.warnings, []);
-  // kernel 与 contracts 是公共形状：第 2 级（完整门）。
+  // kernel 与 contracts 是公共形状：第 2 级（完整门）。完整门是沙箱门，排在便宜的检查与交接之后（CLAUDE.md
+  // Verification：开跑之前树已冻结、受影响的测试与交接已经绿了）；开发工作树里的 `npm test` 不再出现。
   equal(report.tier.level, 2);
   ok(report.tier.reasons.includes("owner contracts changed"));
   ok(report.tier.reasons.includes("owner kernel changed"));
@@ -111,6 +113,10 @@ test("变更影响：钉住 Node 版本的 .nvmrc 是工具链输入——只动
   deepEqual(report.warnings, []);
   deepEqual(report.tier, { level: 2, reasons: ["toolchain changed", "tests: toolchain-input"] });
   equal(report.artifactsAffected, false);
+  deepEqual(report.recommended, [
+    "npm run wf -- handoff",
+    "npm run gate:sandbox (on the committed change set, in the background)",
+  ]);
 });
 
 test("变更影响：手改生成目录与制品给出警告；只改 tooling 与测试不触及制品；未分类路径点名", (t) => {
@@ -129,9 +135,14 @@ test("变更影响：手改生成目录与制品给出警告；只改 tooling �
   equal(report.schemaBuildRequired, false);
   equal(report.warnings.length, 3);
   ok(report.warnings[0]?.includes("plugins/ is generated"));
-  // 手改的生成合同本身就建议完整门，所以这里是整门而不是聚焦。
+  // 手改的生成合同本身就建议完整门，所以这里是沙箱门，而且在交接之后。
   equal(report.tests.fullGateRecommended, true);
-  ok(report.recommended.includes("npm run locked -- npm test"));
+  equal(
+    report.recommended.at(-1),
+    "npm run gate:sandbox (on the committed change set, in the background)",
+  );
+  equal(report.recommended.at(-2), "npm run wf -- handoff");
+  equal(report.recommended.includes("npm run locked -- npm test"), false);
   equal(report.recommended.includes("npm run build:artifacts:committed"), false);
   rmSync(path.join(root, "src/contracts/generated"), { recursive: true, force: true });
   rmSync(path.join(root, "plugins"), { recursive: true, force: true });

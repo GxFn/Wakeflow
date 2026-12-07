@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { assertCanonicalDirectory } from "../lab/inventory.js";
+import { privateDirectory } from "../verification/files.js";
 import {
   array,
   canonicalDigest,
@@ -17,9 +19,7 @@ import {
   within,
   writeExclusive,
   writeExclusiveJson,
-} from "../capture/io.js";
-import { assertCanonicalDirectory } from "../lab/inventory.js";
-import { privateDirectory } from "../verification/files.js";
+} from "../verification/record-io.js";
 import { inspectWorkspaceWithObservations } from "./workspace.js";
 
 const FILE_BUDGET = 4 * 1024 * 1024;

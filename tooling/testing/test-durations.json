@@ -396,8 +396,6 @@
     "tests/tooling/architecture/single-import-path-guard.test.ts": 1290,
     "tests/tooling/atlas/drift.test.ts": 889,
     "tests/tooling/build-lock.test.ts": 5194,
-    "tests/tooling/capture/capture.test.ts": 103123,
-    "tests/tooling/capture/contracts.test.ts": 6128,
     "tests/tooling/cli.test.ts": 940,
     "tests/tooling/diagnostics/bundle.test.ts": 24634,
     "tests/tooling/diagnostics/doctor.test.ts": 1008,

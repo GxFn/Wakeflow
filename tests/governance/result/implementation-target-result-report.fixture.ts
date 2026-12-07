@@ -9,7 +9,7 @@ export const TARGET_RESULT_REPORTED_AT = parseUtcInstant("2026-08-29T09:55:00.00
 const TARGET_RESULT_EVIDENCE_DIGEST = parseSha256Digest(`sha256:${"b".repeat(64)}`);
 
 /** 纯记录测试用的定位符只查形状；导入切片解析真实受管证据时由调用方传入真实定位符。 */
-export const TARGET_RESULT_EVIDENCE_REF = {
+const TARGET_RESULT_EVIDENCE_REF = {
   ref: "artifacts/managed-evidence/evidence_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/payload/content",
   digest: TARGET_RESULT_EVIDENCE_DIGEST,
 } as const;

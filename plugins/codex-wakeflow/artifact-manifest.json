@@ -130,8 +130,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/first-run.md",
-      "bytes": 7936,
-      "sha256": "sha256:d3f37631cda283ed5f1cde403eb78be59b21edabfa465d7dd1230cccc64ee926"
+      "bytes": 8025,
+      "sha256": "sha256:6bbbf9f06db0a01bee79e9677b2ae7d6a9dc21e4e256d8860f2500cb520c8d75"
     },
     {
       "path": "skills/wakeflow-controller/references/planning-and-delivery.md",
@@ -150,13 +150,13 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 29731,
-      "sha256": "sha256:f03bbfe6b45e999c912f5eb6e3ec21de2e573d9b5041e079fa104596b9b831c3"
+      "bytes": 29981,
+      "sha256": "sha256:a37a4567665d238cb8875c8a29137135d4b25238a2f90e916a1092ea7fe60eda"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
-      "bytes": 17329,
-      "sha256": "sha256:7504801bc7de79c2843f4f4eebd3d61cd4b4b2ece31d8da83fc4d01a7261ca4f"
+      "bytes": 17466,
+      "sha256": "sha256:f617f54dc46c92e5bd20ea8cc6c7392897b371e8f98a986a356ecb35797025e1"
     },
     {
       "path": "skills/wakeflow-design/SKILL.md",
@@ -7514,8 +7514,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/first-run.md",
-      "bytes": 7936,
-      "sha256": "sha256:d3f37631cda283ed5f1cde403eb78be59b21edabfa465d7dd1230cccc64ee926",
+      "bytes": 8025,
+      "sha256": "sha256:6bbbf9f06db0a01bee79e9677b2ae7d6a9dc21e4e256d8860f2500cb520c8d75",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7542,15 +7542,15 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 29731,
-      "sha256": "sha256:f03bbfe6b45e999c912f5eb6e3ec21de2e573d9b5041e079fa104596b9b831c3",
+      "bytes": 29981,
+      "sha256": "sha256:a37a4567665d238cb8875c8a29137135d4b25238a2f90e916a1092ea7fe60eda",
       "mode": "0644",
       "scope": "agent-text"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
-      "bytes": 17329,
-      "sha256": "sha256:7504801bc7de79c2843f4f4eebd3d61cd4b4b2ece31d8da83fc4d01a7261ca4f",
+      "bytes": 17466,
+      "sha256": "sha256:f617f54dc46c92e5bd20ea8cc6c7392897b371e8f98a986a356ecb35797025e1",
       "mode": "0644",
       "scope": "agent-text"
     },

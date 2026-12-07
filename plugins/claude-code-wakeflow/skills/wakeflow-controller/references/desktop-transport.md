@@ -85,8 +85,11 @@ missing, in one sentence, and wait for their word:
   so. The app may show one approval card for that; the user approves it once
   and the folder remembers it. A session left on another mode stops for
   permission prompts and holds cross-session messages for approval. Nothing
-  sets reasoning effort after the takeover: the background session starts
-  with the configured one, and whether the app keeps it is not measured yet.
+  sets reasoning effort after the takeover, and the app does not keep the
+  one the background session started with: the session runs at the app's
+  own effort until the user sets it in that window. Never tell the user a
+  session has the configured effort: it has what `get_session` reports for
+  it, and where that reports none, the app's own.
 
 ## The helper and its seven subcommands
 

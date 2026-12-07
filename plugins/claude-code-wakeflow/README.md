@@ -187,7 +187,8 @@ commands. A window you changed keeps your choice: when it is relaunched, its per
 is kept within what the config allows, so a
 window that already runs in a tighter mode keeps it until you change it there; under the tmux
 transport its mode and reasoning effort also come back when it is resumed, and the effort is
-kept at a relaunch too (under desktop sessions a relaunch uses the configured effort for now).
+kept at a relaunch too (under desktop sessions it is not: the app runs a relaunched session at
+its own effort until you set it in that window).
 When it relaunches a window, the Controller tells you each value it kept from that window,
 tightened to the config or could not keep.
 

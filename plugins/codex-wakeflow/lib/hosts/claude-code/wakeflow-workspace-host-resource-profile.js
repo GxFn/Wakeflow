@@ -42,7 +42,9 @@ export const claudeCodeWorkspaceHostResourceProfile = parseWakeflowWorkspaceHost
     },
     launch: {
         kind: "tmux-session",
-        controllerEffort: "max",
+        // Controller 与其余角色同为 xhigh（1.4.12，open-items K30，使用者 2026-12-06 裁决；此前 Controller 为 max）；
+        // 配置的 `reasoningEffortByRole` 仍可按角色或用 `default` 选 max。
+        controllerEffort: "xhigh",
         defaultEffort: "xhigh",
         // 缺省 auto：由 Claude Code 自己审每个动作，被引导的用户不必逐条批准常规工具调用；
         // 配置仍可显式选 acceptEdits 或 bypassPermissions（用户裁决 Q4，gate-log §13.134）。
@@ -70,7 +72,7 @@ export const claudeCodeDesktopWorkspaceHostResourceProfile = parseWakeflowWorksp
     },
     launch: {
         kind: "desktop-session",
-        controllerEffort: "max",
+        controllerEffort: "xhigh",
         defaultEffort: "xhigh",
         permissionMode: "auto",
     },

@@ -3384,8 +3384,8 @@
     },
     {
       "path": "lib/hosts/claude-code/wakeflow-workspace-host-resource-profile.js",
-      "bytes": 3511,
-      "sha256": "sha256:4f241f78aeb5a677468e8d85896c731d607c05965e53dde964504cc5cbe7af0c",
+      "bytes": 3743,
+      "sha256": "sha256:a22116b9267934db9fdc380042b03a5785224579a41210f92f80c53ca6f26cd5",
       "mode": "0644",
       "scope": "current-host"
     },

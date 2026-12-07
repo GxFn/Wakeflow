@@ -232,6 +232,17 @@ test("tmux：inspect 对每个窗口给出状况与唯一的动作，与 status 
     sessionId: "e4e4e4e4-4444-4444-8444-444444444444",
     hostProcessId: 104,
   });
+  // 会话内的 `/resume`：宿主先写绑定会话的结束（原因 resume），再写换进来的那段对话的开始（1.4.11 tmux 一轮）。
+  await record(
+    workspace,
+    "session-end",
+    "e4e4e4e4-4444-4444-8444-444444444444",
+    "2026-12-01T09:39:59.700Z",
+    {
+      endReason: "resume",
+      hostProcessId: 104,
+    },
+  );
   await record(
     workspace,
     "session-start",

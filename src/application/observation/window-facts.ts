@@ -160,17 +160,37 @@ function observedPresence(
   }
 }
 
-/** 记录说的在场：结束说明窗口不在的传输上，会话以清空以外的方式结束、进程也没有接着跑别的会话。 */
+/**
+ * 只凭记录说窗口不在了：结束说明窗口不在的传输上（`sessionEndMeansGone`），绑定会话以清空以外的方式结束，而且它所在
+ * 的宿主进程没有接着跑别的、没有绑定、还没结束的会话（`movedOnFrom`）。会话内的 `/resume` 也让宿主写下绑定会话的
+ * 结束（原因 `resume`，1.4.11 的 tmux 一轮），窗格却还在、跑着换进来的那段对话；那段对话结束之后（使用者退出了它、
+ * 窗格关了）这条结束又算数。只凭记录的在场、release-claim 与端点的 `next` 读这同一个判断（1.4.11 批 B8）。
+ */
+export function windowGoneByRecords(
+  sessions: Readonly<WindowSessionIndex>,
+  sessionId: string,
+  boundSessionIds: ReadonlySet<string>,
+  transport: Readonly<Pick<WindowTransportFacts, "sessionEndMeansGone">>,
+): boolean {
+  return (
+    transport.sessionEndMeansGone &&
+    sessions.endedBy(sessionId) === "other" &&
+    sessions.movedOnFrom(sessionId, boundSessionIds) === null
+  );
+}
+
+/** 记录说的在场：`windowGoneByRecords` 成立时不在场，能不能恢复看对话过没有；否则说不定。 */
 function recordedPresence(
   source: Readonly<WindowFactsSource>,
   sessionId: string,
-  movedOn: boolean,
   conversed: boolean,
 ): WindowPresence {
-  const gone =
-    source.transport.sessionEndMeansGone &&
-    source.sessions.endedBy(sessionId) === "other" &&
-    !movedOn;
+  const gone = windowGoneByRecords(
+    source.sessions,
+    sessionId,
+    source.boundSessionIds,
+    source.transport,
+  );
   return gone ? Object.freeze({ kind: "absent", resumable: conversed }) : UNKNOWN_PRESENCE;
 }
 
@@ -244,12 +264,11 @@ function boundSessionFacts(
   source: Readonly<WindowFactsSource>,
   sessionId: string,
 ): Readonly<SessionFacts> {
-  const { sessions, boundSessionIds } = source;
+  const { sessions } = source;
   const conversed = sessions.conversed(sessionId);
-  const movedOn = sessions.movedOnFrom(sessionId, boundSessionIds);
   const observed =
     source.observation === null ? null : observedPresence(source.observation, sessions, conversed);
-  const presence = observed ?? recordedPresence(source, sessionId, movedOn !== null, conversed);
+  const presence = observed ?? recordedPresence(source, sessionId, conversed);
   const running = presence.kind === "present" ? presence.sessionId : null;
   return { presence, ...switchedFacts(source, sessionId, running), conversed };
 }

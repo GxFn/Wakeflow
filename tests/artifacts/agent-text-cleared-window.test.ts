@@ -95,7 +95,11 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       "starts a fresh session, and a model the user set there by hand is not kept",
       "name it and, in one sentence, every value whose `source` is not `configured`",
       "`tightened` or `not-kept` (the session's value is not kept; the configured one is used)",
-      "and that a hand-set model is not kept, with the way back: change it in that window, and one turn there makes it count",
+      // 1.4.11 tmux 一轮（批 B8）：回去的办法对说出的每一项都给，不只是模型。恢复不应用这些取值：tmux 上恢复与原地重启
+      // 不带模型与权限模式，桌面上恢复（发一条消息或 unarchive）三项都不带；所以只在重开之后说出（B8 评审 M1、S1）。
+      "and that a hand-set model is not kept; for each, the way back: change it in that window, and one turn there makes it count",
+      "A relaunch applies them. A resume does not: on Claude Code under tmux a resume or an in-place restart passes neither model nor permission mode, so the session keeps its own and only the effort applies; under desktop sessions a resume passes none of the three.",
+      "After a relaunch, before anything is delivered to that window, name it",
       "a change made after its last turn, in a cleared session before it was adopted, or to the effort before the first turn after a restart is not seen",
       "Where `launchValues` is null, the fresh session starts at the configured values",
       // 同一轮：只凭 status 两次对使用者说"8 个窗口全部正常"，其中一个换了对话、一个的服务已断开。

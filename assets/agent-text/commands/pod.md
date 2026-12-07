@@ -18,6 +18,9 @@ it with exactly what preview returned.
 On create: one config transaction registers the pod's window set and one
 worktree intent per repository. Creating the worktrees and launching the
 windows are your host actions, and each window must then be registered.
+A pod is always the full set: if the user wants fewer windows, say that the
+pod stays in creation and its other windows keep being named until they are
+registered.
 A known limit: a dependency a repository reaches by relative path outside
 itself (`file:../Name`) does not resolve inside a worktree checkout. The
 preview's `advisories` list the repositories this applies to - read them to

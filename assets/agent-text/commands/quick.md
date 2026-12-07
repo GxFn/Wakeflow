@@ -7,9 +7,9 @@ Start a quick Demand for a small change in one repository.
 
 Load the `wakeflow-controller` skill and follow "Quick Demand" in its
 `references/planning-and-delivery.md`. Use it only when the request fits: one
-repository, one implementation task, nothing that needs a design conversation
-or a separate test target. Otherwise say so and send the user to the Design
-window.
+repository, one implementation task that ends in a commit, nothing that needs
+a design conversation or a separate test target. Otherwise say so and send the
+user to the Design window.
 
 First tool call: `wakeflow_status` (`detail: "summary"`). It names the
 repositories and tells you whether the workspace is idle; a quick Demand needs

@@ -7,7 +7,6 @@ import {
   type EndpointCommand,
   type EndpointDecision,
   type EndpointState,
-  holderEndedOtherThanClear,
   rejectForeignHandleOwner,
 } from "../../../src/capabilities/endpoint/decide.js";
 import type { CreationObservation } from "../../../src/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-request.generated.js";
@@ -179,7 +178,7 @@ function state(overrides: Partial<TestState> = {}): TestState {
     startedSessions: new Set(["session-a", "session-b"]),
     endedSessions: new Set(),
     clearEndedSessions: new Set(),
-    sessionEndMeansGone: true,
+    holderGone: false,
     ...overrides,
   };
 }
@@ -647,7 +646,7 @@ test("release-claim：年轻、活着、不是孤儿、持有会话没有结束�
   equal(
     decide(
       WINDOW,
-      state({ binding: BINDING, claim, endedSessions: new Set(["session-a"]) }),
+      state({ binding: BINDING, claim, endedSessions: new Set(["session-a"]), holderGone: true }),
       release({ kind: "unobserved" }),
     ).accepted,
     true,
@@ -670,7 +669,7 @@ test("release-claim：年轻、活着、不是孤儿、持有会话没有结束�
   equal(none.accepted === false && none.code, "not-found");
 });
 
-test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y25）：孤儿 || 端点缺席 || 持有会话以清空以外的方式结束 || 过期且没有观察到窗口活着；拒绝仍是 claim-active，details 说明为什么", () => {
+test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y25）：孤儿 || 端点缺席 || 持有会话的记录说窗口不在了 || 过期且没有观察到窗口活着；拒绝仍是 claim-active，details 说明为什么", () => {
   const LIVE: TestLiveness = { kind: "tmux-panes", status: "live" };
   const UNKNOWN: TestLiveness = { kind: "unobserved" };
   const DEAD: TestLiveness = { kind: "tmux-panes", status: "pane-dead" };
@@ -678,8 +677,11 @@ test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y
     readonly name: string;
     readonly orphan?: boolean;
     readonly expired?: boolean;
-    /** 持有会话的最新 end 晚于最新 start；`clear` 时那条 end 带清空原因。 */
-    readonly ended?: "no" | "other" | "clear";
+    /**
+     * 持有会话的最新 end 晚于最新 start；`clear` 时那条 end 带清空原因；`switched` 时 end 不是清空、进程却接着跑了
+     * 别的会话（会话内的 `/resume`，1.4.11 批 B8）。`holderGone` 是服务按 `windowGoneByRecords` 算的：只有 `other`。
+     */
+    readonly ended?: "no" | "other" | "clear" | "switched";
     readonly liveness: TestLiveness;
     readonly released: boolean;
   }
@@ -704,6 +706,8 @@ test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y
       released: true,
     },
     { name: "以别的原因结束、窗口活着", ended: "other", liveness: LIVE, released: true },
+    { name: "换了对话、窗口活着", ended: "switched", liveness: LIVE, released: false },
+    { name: "换了对话、存活读不出", ended: "switched", liveness: UNKNOWN, released: false },
     { name: "端点缺席", liveness: DEAD, released: true },
     { name: "年轻、活着、不是孤儿", liveness: LIVE, released: false },
     { name: "年轻、存活读不出、不是孤儿", liveness: UNKNOWN, released: false },
@@ -724,6 +728,7 @@ test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y
         claim,
         endedSessions: new Set(ended === "no" ? [] : [BINDING.handleValue]),
         clearEndedSessions: new Set(ended === "clear" ? [BINDING.handleValue] : []),
+        holderGone: ended === "other",
       }),
       {
         operation: "release-claim",
@@ -757,36 +762,16 @@ test("release-claim 的放行条件按使用者裁决（2026-12-01 第 4 条，Y
       entry.name,
     );
   }
-  // 没有结束的会话不算持有者已结束，有没有清空的标记都一样。
-  equal(
-    holderEndedOtherThanClear({
-      binding: BINDING,
-      endedSessions: new Set(),
-      clearEndedSessions: new Set([BINDING.handleValue]),
-      sessionEndMeansGone: true,
-    }),
-    false,
-  );
-  equal(
-    holderEndedOtherThanClear({
-      binding: null,
-      endedSessions: new Set([BINDING.handleValue]),
-      clearEndedSessions: new Set(),
-      sessionEndMeansGone: true,
-    }),
-    false,
-    "without a binding there is no holder session to have ended",
-  );
 });
 
-test("会话结束不说明窗口不在的传输（桌面、Codex：sessionEndMeansGone 为假）上，持有会话以别的原因结束不放行强制释放，details 照实说结束了、不是清空（1.4.11，V3 L04 D1、L13 D1）", () => {
+test("会话结束不说明窗口不在的传输（桌面、Codex：sessionEndMeansGone 为假，`holderGone` 因此为假，`windowGoneByRecords` 的测试从宿主值核对）上，持有会话以别的原因结束不放行强制释放，details 照实说结束了、不是清空（1.4.11，V3 L04 D1、L13 D1）", () => {
   const claim = {
     claimId: "c",
     claimDigest: `sha256:${"c".repeat(64)}`,
     expired: false,
     orphan: false,
   };
-  const ended = { endedSessions: new Set([BINDING.handleValue]), sessionEndMeansGone: false };
+  const ended = { endedSessions: new Set([BINDING.handleValue]), holderGone: false };
   for (const [locatorProvider, liveness, presence] of [
     ["desktop", { kind: "desktop-sessions", status: "present-idle" }, "alive"],
     ["desktop", { kind: "unobserved" }, "unknown"],
@@ -832,8 +817,4 @@ test("会话结束不说明窗口不在的传输（桌面、Codex：sessionEndMe
       { accepted: true, operation: "release-claim", disposition: "claim-released" },
     );
   }
-  equal(
-    holderEndedOtherThanClear({ binding: BINDING, clearEndedSessions: new Set(), ...ended }),
-    false,
-  );
 });

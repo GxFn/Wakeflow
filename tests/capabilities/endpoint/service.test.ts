@@ -39,7 +39,7 @@ import { workspaceLockRef } from "../../../src/kernel/workspace-locks.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
 import { parseWakeflowWindowHostBindingId } from "../../../src/contracts/identity/wakeflow-window-host-binding-id.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
-import { observeClaudeHook } from "../../support/claude-hook-observer.js";
+import { type ClaudeHookInput, observeClaudeHook } from "../../support/claude-hook-observer.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { makeWorkspaceLockBusyAndExpired } from "../../support/expired-lock-wait.js";
 import {
@@ -1461,6 +1461,130 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
   const ended = await WINDOW_BINDING_TOOL.run(CLAUDE, inspect, { clock });
   if (ended.kind !== "WakeflowWindowBindingInspection") throw new Error("Expected an inspection.");
   equal(ended.next.frontier, "work-claim-recovery");
+  const released = await WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock });
+  if (released.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected a mutation.");
+  equal(released.disposition, "claim-released");
+  equal(released.claim?.claimId, claim.claimId);
+});
+
+test("Claude Code（tmux）：会话内的 /resume 让宿主写下持有会话的结束（原因 resume），窗格还在——换进来的那段对话在跑时 release-claim 照旧拒绝、端点的 next 不指向认领恢复、判断是换了对话请使用者；那段对话结束之后那条结束又算数，释放放行（1.4.11 批 B8）", {
+  timeout: 60_000,
+}, async (t) => {
+  const { root, rooted, intents } = await fixture(t, CLAUDE);
+  // 观察器只为存在的目录找工作区：取启动根在盘上的那个窗口（夹具不造兄弟产品仓库）。
+  const intent = intents.find((candidate) =>
+    existsSync(path.resolve(root, candidate.root.configuredPlacement)),
+  );
+  if (intent === undefined) throw new Error("Expected a launch intent.");
+  const clock = () => parseUtcInstant("2026-09-04T10:10:00.000Z");
+  const cwd = path.resolve(root, intent.root.configuredPlacement);
+  const bound = "3c3c3c3c-3c3c-4c3c-8c3c-3c3c3c3c3c3c";
+  const other = "3d3d3d3d-3d3d-4d3d-8d3d-3d3d3d3d3d3d";
+  // 每条记录都经真实的观察器写（RC-26）：没有绑定的那段对话的起止它也写，同一个宿主进程号。
+  const observe = async (input: Omit<ClaudeHookInput, "cwd" | "hostProcessId">) => {
+    const outcome = await observeClaudeHook({ ...input, cwd, hostProcessId: 701 });
+    deepEqual(
+      [outcome.code, outcome.written.length],
+      [null, 1],
+      `${input.event} ${input.sessionId}`,
+    );
+  };
+  await observe({
+    event: "SessionStart",
+    sessionId: bound,
+    at: "2026-09-04T09:58:00.000Z",
+    source: "startup",
+  });
+  const registered = await WINDOW_BINDING_TOOL.run(
+    CLAUDE,
+    {
+      root,
+      operation: "register",
+      windowId: intent.windowId,
+      observation: {
+        handle: { kind: "claude-session", value: bound },
+        launchIntentDigest: intent.intentDigest,
+        observedAt: "2026-09-04T09:59:00.000Z",
+        tmux: { socketName: null, sessionName: "wakeflow", windowId: "@7", paneId: "%17" },
+      },
+    },
+    { clock },
+  );
+  if (registered.kind !== "WakeflowWindowBindingMutation" || registered.binding === null)
+    throw new Error("Expected a mutation.");
+  const holderDemandId = createWakeflowDurableId("demand");
+  mkdirSync(path.join(root, ".wakeflow-active", "current", holderDemandId), {
+    recursive: true,
+    mode: 0o700,
+  });
+  const claim = createWorkClaim({
+    claimId: createWakeflowDurableId("work-claim"),
+    hostId: "claude-code",
+    windowId: intent.windowId as never,
+    bindingId: parseWakeflowWindowHostBindingId(registered.binding.bindingId),
+    holder: {
+      demandId: holderDemandId,
+      targetTaskId: createWakeflowDurableId("target-task"),
+      deliveryId: createWakeflowDurableId("target-delivery"),
+      generation: 1,
+    },
+    claimedAt: parseUtcInstant("2026-09-04T10:05:00.000Z"),
+  });
+  await takeWorkClaim(rooted, claim);
+  // 宿主在会话内 `/resume` 时写的一对记录：绑定会话的结束（原因 resume），同一个进程里换进来的那段对话以 resume 开始。
+  await observe({
+    event: "SessionEnd",
+    sessionId: bound,
+    at: "2026-09-04T10:06:00.000Z",
+    reason: "resume",
+  });
+  await observe({
+    event: "SessionStart",
+    sessionId: other,
+    at: "2026-09-04T10:06:00.300Z",
+    source: "resume",
+  });
+  const release = {
+    root,
+    operation: "release-claim",
+    windowId: intent.windowId,
+    expectedClaimDigest: claim.claimDigest,
+    evidence: { liveness: { kind: "unobserved" } },
+  };
+  const inspect = { root, operation: "inspect", windowId: intent.windowId };
+  await rejects(WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock }), (error: unknown) => {
+    if (!(error instanceof WakeflowError)) return false;
+    equal(`${error.code}/${error.reason}`, "precondition-failed/claim-active");
+    deepEqual(error.details, {
+      orphan: "false",
+      expired: "false",
+      sessionEnded: "true",
+      endedByClear: "false",
+      presence: "unknown",
+    });
+    return true;
+  });
+  const switched = await WINDOW_BINDING_TOOL.run(CLAUDE, inspect, { clock });
+  if (switched.kind !== "WakeflowWindowBindingInspection")
+    throw new Error("Expected an inspection.");
+  deepEqual(
+    [switched.judgment.condition, switched.judgment.action, switched.judgment.reason],
+    ["switched", "ask-user", "session-switched"],
+  );
+  notEqual(switched.next.frontier, "work-claim-recovery");
+  // 使用者退出了那段对话（窗格随之关掉）：进程不再跑它，持有会话的结束又说明窗口不在了。
+  await observe({
+    event: "SessionEnd",
+    sessionId: other,
+    at: "2026-09-04T10:08:00.000Z",
+    reason: "prompt_input_exit",
+  });
+  const closed = await WINDOW_BINDING_TOOL.run(CLAUDE, inspect, { clock });
+  if (closed.kind !== "WakeflowWindowBindingInspection") throw new Error("Expected an inspection.");
+  deepEqual(
+    [closed.judgment.condition, closed.judgment.action, closed.next.frontier],
+    ["absent-not-resumable", "release-claim-and-launch", "work-claim-recovery"],
+  );
   const released = await WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock });
   if (released.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected a mutation.");
   equal(released.disposition, "claim-released");

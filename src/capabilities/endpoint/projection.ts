@@ -45,7 +45,10 @@ export interface EndpointNextInput {
   readonly claimExpired: boolean;
   /** 认领是孤儿：持有者不是活动 Demand，或窗口当前绑定不是它记下的那一代。 */
   readonly claimOrphan: boolean;
-  /** 持有会话以清空以外的方式结束了，而这种传输上会话结束就是窗口没了（`holderEndedOtherThanClear`）。 */
+  /**
+   * 持有会话的记录说窗口不在了（端点状态的 `holderGone`，即 `windowGoneByRecords`）：以清空以外的方式结束、这种
+   * 传输上会话结束就是窗口没了、进程也没有接着跑别的会话。
+   */
   readonly claimHolderEnded: boolean;
   /** 本宿主下仍未登记的其他窗口。 */
   readonly unregisteredWindowIds: readonly string[];

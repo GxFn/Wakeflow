@@ -63,8 +63,9 @@ Other actions on the same tool:
   window; `wakeflow_status` names `work-claim-recovery` for that window); the
   window is observed gone; the holding session ended other than by a `/clear`,
   where a session end closes the window (tmux; under desktop sessions and
-  Codex a session end alone never counts); or the claim is older than two
-  hours and the window is not observed alive.
+  Codex a session end alone never counts), unless the user resumed another
+  conversation in that window and it still runs; or the claim is older than
+  two hours and the window is not observed alive.
   Anything else is refused `claim-active`, its `details` saying what was
   seen. A live claim is protecting someone's work: a window that still runs
   keeps it until that work ends or the window does. The liveness you pass has
@@ -160,7 +161,10 @@ with what you own. What their answer leads to:
   outright) or a new process took over the old process id. Either way,
   inspect that window with a fresh observation and follow the judgment - a
   window that is gone is judged absent, and its steps bring it back, after
-  which status no longer names it.
+  which status no longer names it. On Claude Code under tmux a server
+  restart, like closing that window, ends the other conversation; when you
+  bring such a window back, tell the user it returns to the bound
+  conversation and that theirs stays in their history.
 
 What keeps a conversation is yours to do without asking; say in one sentence
 what you did. Going back to a bound conversation undoes the user's `/clear`
@@ -172,13 +176,17 @@ go on from `next`. After an adoption a window whose process started under an
 older plugin still reads `stale`. A `launch-and-bind` on a window that is
 still open starts a fresh session, and a model the user set there by hand is
 not kept. Where inspect reports `launchValues`, they say what the session
-had and what the launch uses: before anything is delivered to that window,
-name it and, in one sentence, every value whose `source` is not
-`configured` - `session` (the session's tighter value is kept), `tightened`
-or `not-kept` (the session's value is not kept; the configured one is used),
-`transport` (this transport sets another value) - and that a hand-set model
-is not kept, with the way back: change it in that window, and one turn there
-makes it count. What the session had comes from its hook records, so a
+had and what the launch uses. A relaunch applies them. A resume does not:
+on Claude Code under tmux a resume or an in-place restart passes neither
+model nor permission mode, so the session keeps its own and only the effort
+applies; under desktop sessions a resume passes none of the three. After a
+relaunch, before anything is delivered to that window, name it and, in one
+sentence, every value whose `source` is not `configured` - `session` (the session's tighter value is
+kept), `tightened` or `not-kept` (the session's value is not kept; the
+configured one is used), `transport` (this transport sets another value) -
+and that a hand-set model is not kept; for each, the way back: change it in
+that window, and one turn there makes it count. What the session had comes
+from its hook records, so a
 change made after its last turn, in a cleared session before it was adopted,
 or to the effort before the first turn after a restart is not seen, and a
 choice whose records aged out (30 days) is kept only where an earlier
@@ -236,10 +244,11 @@ each stale window, so do not probe them: `stale-window-resume` (its session hold
 restart it in place) or `stale-window-relaunch` (it never conversed: a fresh window replaces it); that window's inspect gives the steps.
 A stale window that runs another conversation is routed `window-session-switched` instead: it stays the user's, so the count can exceed the stale-window routes.
 Where the host restarts a session on its next turn they are `windows-refresh-pending:<n>` on a passing gate.
-`unverified` means the host adapter has no such evidence either way (Codex
-sessions, or a session-start record without an observer digest); verification
+`unverified` is the state of every bound window that is not stale - a start
+record never proves a reload, so a window just restarted on the current
+artifact reads `unverified` too; verification
 reports `window-runtime-unverified:<n>` as information on a passing gate, never
-as a failure. Keep that limitation explicit: do not fabricate records, rebind,
+as a failure. Mention it only when the user asks; do not fabricate records, rebind,
 or repeatedly restart windows to clear it (the `window-session-cleared` rebind
 answers a different fact), and do not treat `unverified` as a blanket
 prerequisite for unrelated actions.

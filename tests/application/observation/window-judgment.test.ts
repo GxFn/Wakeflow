@@ -9,6 +9,7 @@ import {
   type WindowFactsSource,
   type WindowTransportFacts,
   windowCheckoutFacts,
+  windowGoneByRecords,
 } from "../../../src/application/observation/window-facts.js";
 import {
   WAKEFLOW_WINDOW_ACTIONS,
@@ -708,6 +709,48 @@ test("汇集：桌面与 Codex 上结束记录不说明不在场；清空与换�
     source([STARTED, PROMPTED, ENDED, switched], { transport: NO_WINDOW_TRANSPORT_FACTS }),
   );
   deepEqual([peer.presence, peer.switched, peer.cleared], [{ kind: "unknown" }, false, false]);
+});
+
+test("只凭记录说窗口不在了（windowGoneByRecords，1.4.11 批 B8）：会话内 /resume 写下的结束在换进来的那段对话还在跑时不算、它结束了又算，在场与之一致；桌面与 Codex 的宿主值上结束一律不算", () => {
+  const tmux = CLAUDE_CODE_HOST.transports.tmux;
+  const desktop = CLAUDE_CODE_HOST.transports.desktop;
+  const codex = CODEX_HOST.transports["project-thread"];
+  const gone = (records: readonly WindowSessionRecordFacts[], transport: WindowTransportFacts) =>
+    windowGoneByRecords(source(records).sessions, "session-a", new Set(["session-a"]), transport);
+  // 宿主在会话内 `/resume` 时写的一对记录：绑定会话的结束（原因 resume），同一个进程里换进来的会话以 resume 开始。
+  const resumedAway = record("session-a", "session-end", 20, {
+    endReason: "resume",
+    hostProcessId: 42,
+  });
+  const resumedIn = record("session-x", "session-start", 21, {
+    startSource: "resume",
+    hostProcessId: 42,
+  });
+  const otherEnded = record("session-x", "session-end", 40, {
+    endReason: "prompt_input_exit",
+    hostProcessId: 42,
+  });
+  const cleared = record("session-a", "session-end", 20, { endReason: "clear", hostProcessId: 42 });
+  equal(gone([STARTED, PROMPTED, ENDED], tmux), true);
+  equal(gone([STARTED, PROMPTED], tmux), false, "a session that has not ended");
+  equal(
+    gone([STARTED, PROMPTED, cleared], tmux),
+    false,
+    "a clear ends the session, not the window",
+  );
+  equal(gone([STARTED, PROMPTED, resumedAway, resumedIn], tmux), false, "switched away");
+  equal(gone([STARTED, PROMPTED, resumedAway, resumedIn, otherEnded], tmux), true, "it ended");
+  // 只凭记录的在场读同一个判断：换走时说不定、换了对话；那段对话结束之后不在场。
+  const switched = assembleWindowFacts(source([STARTED, PROMPTED, resumedAway, resumedIn]));
+  deepEqual([switched.presence, switched.switched], [{ kind: "unknown" }, true]);
+  const closed = assembleWindowFacts(
+    source([STARTED, PROMPTED, resumedAway, resumedIn, otherEnded]),
+  );
+  deepEqual([closed.presence, closed.switched], [{ kind: "absent", resumable: true }, false]);
+  for (const transport of [desktop, codex]) {
+    equal(gone([STARTED, PROMPTED, ENDED], transport), false);
+    equal(gone([STARTED, PROMPTED, resumedAway, resumedIn, otherEnded], transport), false);
+  }
 });
 
 test("汇集：没有登记、登记表读不出时没有会话事实；版本旧了只对已登记的窗口成立", () => {

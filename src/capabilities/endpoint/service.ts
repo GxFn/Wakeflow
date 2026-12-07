@@ -43,6 +43,7 @@ import {
   assembleWindowFacts,
   type WindowCheckoutSource,
   windowCheckoutFacts,
+  windowGoneByRecords,
 } from "../../application/observation/window-facts.js";
 import { judgeWindow, type WindowVerdict } from "../../application/observation/window-judgment.js";
 import { deriveWindowRuntime } from "../../application/observation/window-runtime.js";
@@ -161,7 +162,6 @@ import {
   decideEndpointCommand,
   type EndpointCommand,
   type EndpointState,
-  holderEndedOtherThanClear,
   rejectForeignHandleOwner,
 } from "./decide.js";
 import {
@@ -569,7 +569,8 @@ function chainOf(
  * 绑定会话自己的其余记录（对话过没有；宿主在不在等使用者，A7）。接续规则要看绑定会话最新的一条记录是不是清空的
  * 结束；会话被清空之后宿主不再为它写提示、停止或通知记录，所以不必为别的会话把全部记录收下（status 收下全部）。
  * 要解析启动取值时（1.4.11）再收绑定会话沿清空接替链各会话的记录，与判断要的那一个会话同一遍扫描。release-claim
- * 不把清空的结束算作持有者已结束（Y25）；退役核实只看"已结束"，不分原因。
+ * 不把清空的结束、也不把进程接着跑了别的会话时的结束算作窗口没了（Y25；`windowGoneByRecords`，1.4.11 批 B8）；
+ * 退役核实只看"已结束"，不分原因。
  */
 async function loadHookSessions(
   context: EndpointContext,
@@ -758,6 +759,13 @@ function handleOwnersOf(
   return handleOwners;
 }
 
+/** 本宿主所有绑定的会话：窗口判断与 `holderGone` 都不认已经绑在别的窗口上的会话为"接着跑的别的会话"。 */
+function boundSessionIdsOf(
+  bindings: readonly Readonly<WakeflowWindowHostBinding>[],
+): ReadonlySet<string> {
+  return new Set(bindings.map((entry) => entry.handle.value));
+}
+
 function endpointState(context: EndpointContext, loaded: LoadedState): EndpointState {
   return Object.freeze({
     windowKnown: context.window !== null && context.intent !== null,
@@ -787,7 +795,14 @@ function endpointState(context: EndpointContext, loaded: LoadedState): EndpointS
     startedSessions: loaded.sessions.started,
     endedSessions: loaded.sessions.ended,
     clearEndedSessions: loaded.sessions.clearEnded,
-    sessionEndMeansGone: context.host.transport.sessionEndMeansGone,
+    holderGone:
+      loaded.binding !== null &&
+      windowGoneByRecords(
+        loaded.sessions.index,
+        loaded.binding.handle.value,
+        boundSessionIdsOf(loaded.bindings),
+        context.host.transport,
+      ),
   });
 }
 
@@ -1014,7 +1029,7 @@ function claimNextFacts(context: EndpointContext, loaded: LoadedState): ClaimNex
     claimHeld: true,
     claimExpired: loaded.claimExpired,
     claimOrphan: loaded.claimOrphan,
-    claimHolderEnded: holderEndedOtherThanClear(endpointState(context, loaded)),
+    claimHolderEnded: endpointState(context, loaded).holderGone,
   });
 }
 
@@ -1193,7 +1208,7 @@ async function windowJudgmentOf(
   return judgeWindow(
     assembleWindowFacts({
       binding: binding === null ? null : { sessionId: binding.handle.value },
-      boundSessionIds: new Set(loaded.bindings.map((entry) => entry.handle.value)),
+      boundSessionIds: boundSessionIdsOf(loaded.bindings),
       sessions: index,
       stale,
       checkout: windowCheckoutFacts(await checkoutSourceOf(context, loaded)),

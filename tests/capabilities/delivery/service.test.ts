@@ -20,7 +20,13 @@ import { computeSha256Digest, parseSha256Digest } from "../../../src/foundation/
 import { renderDeterministicJsonDocument } from "../../../src/foundation/data/deterministic-json-document.js";
 import { parseJsonValue } from "../../../src/foundation/data/json-value.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
+import {
+  WAKEFLOW_HOOK_HOST_ARGUMENT,
+  WAKEFLOW_HOOK_OBSERVER_MARKER,
+} from "../../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
+import { runWakeflowHookObserver } from "../../../src/entrypoints/wakeflow-hook-observer.js";
 import { computeDeliveryPromptDigest } from "../../../src/governance/delivery/delivery-envelope.js";
+import { CODEX_HOOK_OBSERVATION } from "../../../src/hosts/codex/codex-hook-observation.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { deriveDurableId } from "../../../src/kernel/ids.js";
 import {
@@ -748,6 +754,93 @@ test("Codex 发送返回摘要直接 accepted；发送前失败释放声明并�
     equal(sentReturn.outcome.disposition, "accepted");
     equal(sentReturn.outcome.evidenceKind, "host-send-return");
     equal(sentReturn.target.phase, "host-effect-accepted");
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(fixture);
+  }
+});
+
+/** 经真实的观察器在目标会话里写一条 `user-prompt-submit`（RC-26）：Codex 的项目聊天从程序根启动，交回记录标识。 */
+async function observeTargetPrompt(
+  fixture: Readonly<DeliveryWorkspaceFixture>,
+  prompt: string,
+  at: string,
+): Promise<string> {
+  const outcome = await runWakeflowHookObserver({
+    profile: CODEX_HOOK_OBSERVATION,
+    argv: [WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, "codex"],
+    env: {},
+    stdin: JSON.stringify({
+      session_id: fixture.route.rawHandle,
+      cwd: fixture.workspacePath,
+      transcript_path: null,
+      hook_event_name: "UserPromptSubmit",
+      prompt,
+    }),
+    clock: () => new Date(at),
+  });
+  const written = outcome.written[0];
+  if (outcome.code !== null || outcome.written.length !== 1 || written === undefined) {
+    throw new Error("Expected the observer to write one user-prompt-submit record.");
+  }
+  return written.recordId;
+}
+
+test("落地的下界是信封第一次准备的时刻，重新武装不挪它（1.4.11 tmux 一轮第 19 行）：发送前被拒之后、重新武装之前落地的那次粘贴是下一代的落地；早于准备时刻的记录不算", async () => {
+  const fixture = await createDeliveryWorkspaceFixture();
+  try {
+    const prepared = await prepareFixtureDelivery(fixture);
+    // 摘要相符、却早于这份信封的准备时刻（12:05:00）：不算落地，第一代照样记成发送前被拒。
+    const older = await observeTargetPrompt(
+      fixture,
+      prepared.permit.prompt,
+      "2026-08-29T12:04:30.000Z",
+    );
+    const rejected = await recordFixtureDeliveryOutcome(fixture, prepared, {
+      attempt: {
+        status: "failed-before-send",
+        failure: { code: "target-not-at-prompt", summary: "the pane showed a dialog" },
+      },
+      readback: { status: "unavailable" },
+    });
+    equal(rejected.outcome.disposition, "rejected-before-send");
+    equal(existsSync(claimPath(fixture)), false);
+    // 结局记下之后、重新武装之前，同一份 prompt 还是落进了目标会话。
+    const landed = await observeTargetPrompt(
+      fixture,
+      prepared.permit.prompt,
+      "2026-08-29T12:07:00.000Z",
+    );
+    const rearmed = await rearm(
+      fixture,
+      prepared.delivery.deliveryId,
+      "fixture-rearm-landed-before",
+      rejected.event.streamRevision,
+    );
+    equal(rearmed.delivery.generation, 2);
+    equal(rearmed.permit.promptDigest, prepared.permit.promptDigest);
+    const fence = rearmed.permit.fence;
+    if (fence === null) throw new Error("Expected a target rearm fence.");
+    const accepted = await recordFixtureDeliveryOutcome(
+      fixture,
+      {
+        ...prepared,
+        permit: { ...rearmed.permit, fence },
+        event: rearmed.event,
+        delivery: { ...prepared.delivery, generation: rearmed.delivery.generation },
+      },
+      {
+        idempotencyKey: "fixture-outcome-landed-before-rearm",
+        observedAt: parseUtcInstant("2026-08-29T12:21:00.000Z"),
+      },
+      { clock: () => parseUtcInstant("2026-08-29T12:21:00.000Z") },
+    );
+    equal(accepted.outcome.generation, 2);
+    equal(accepted.outcome.disposition, "accepted");
+    equal(accepted.outcome.evidenceKind, "hook-record");
+    // 读的是准备时刻以来最早的那条：重新武装之前落地的那次，而不是更早的那条。
+    equal(accepted.outcome.hookRecordId, landed);
+    notEqual(accepted.outcome.hookRecordId, older);
+    equal(accepted.target.phase, "host-effect-accepted");
   } finally {
     await cleanupDeliveryWorkspaceFixture(fixture);
   }

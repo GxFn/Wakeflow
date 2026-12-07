@@ -380,12 +380,17 @@ const FIRST_RUN_HANDOVER =
  * 投递的宿主效果（ADR-0025 D5），tmux 与桌面各一段：tmux 由助手 `deliver` 读许可文件、核对 pane、粘贴并
  * 等落地记录；桌面由 Controller 自己用桌面 `send_message` 发送、返回值原样作 `attempt.sendReturn`，再用
  * 助手 `landing` 等落地记录。两边落地都只认目标会话的 user-prompt-submit 记录。本取值同时进 Target 与
- * Test 技能（回调的发送），所以回调的去向（Controller 的桌面 id、从产品窗口调助手的路径前缀）也在这里。
+ * Test 技能（回调的发送），所以回调的去向（Controller 的桌面 id、从产品窗口调助手的绝对路径）也在这里。
+ * 两种传输的助手调用都是一条命令，规则在两段之前说一次：两个助手都以工作区根作 `--add-dir` 启动产品与面窗口，
+ * 产品与测试窗口预先批准的只有 `node <助手的绝对路径> <子命令> *`（tmux 的 `deliver`，桌面的 `landing`）；宿主逐段
+ * 核对复合命令，`cd <根> && node …` 里的 `cd` 那一段对不上规则，不在 auto 模式的窗口就停在权限提示上（1.4.11
+ * tmux 一轮，批 B8；桌面的 `landing` 同一个缺口，B8 评审 S2）。
  */
 const DELIVERY_ACTION =
-  "follow the permit's `hostAction.transport`. `tmux-session`: run the helper from the " +
-  "workspace root (from a product or surface window, prefix its path with the `--add-dir` " +
-  "workspace root): " +
+  "follow the permit's `hostAction.transport`. Either helper runs as one command, without " +
+  "`cd` or `&&`: in the Controller window, at the workspace root, as written; in a product " +
+  "or surface window, from where it is, with the path made absolute - the `--add-dir` " +
+  "workspace root joined to it. `tmux-session`: " +
   `\`${TMUX_HELPER} deliver --window <windowId> --handle-digest <the permit's handleDigest> ` +
   "--prompt-ref <the permit's promptRef> --prompt-digest <the permit's promptDigest>`. " +
   "It reads the prompt from the permit file - never retype, pipe or " +

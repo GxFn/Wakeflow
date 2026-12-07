@@ -3,7 +3,9 @@ description: Initialize a Wakeflow workspace here, or bring an existing one back
 argument-hint: "[program name]"
 ---
 
-Set up or repair the Wakeflow workspace for this directory.
+Set up or repair the Wakeflow workspace for this directory. On an existing
+workspace speak the workspace's language - the one its instruction file is
+written in - until the user writes in another.
 
 On a directory without a workspace, read that skill's `references/first-run.md`
 before asking anything: the session you are in only bootstraps and never
@@ -16,7 +18,10 @@ maintain the workspace" section; the depth is in its
 First tool call: `wakeflow_maintain_workspace` in preview, after you have asked
 the user for the choices the intent needs (program identity, repositories,
 surfaces, storage root) - on an existing workspace, preview the reconcile
-intent instead and report what it found. The fresh-initialize `selection` has
+intent instead and report what it found. When every window is gone, bring the
+Controller and Design windows back on their own conversations without asking
+and send the user to the Controller; a product or Test window comes back when
+work reaches it. The fresh-initialize `selection` has
 six parts - `program`, `presentation`, `topology` (repositories, support
 surfaces, windows), `storage`, `governance`, `hosts` - and its exact shape is
 the tool's input schema in your tool list: build the request from that schema,

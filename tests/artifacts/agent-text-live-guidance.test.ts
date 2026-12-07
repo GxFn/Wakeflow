@@ -905,7 +905,10 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       `\`${CLAUDE_CODE_TMUX_ASSET_COMMAND} deliver --window <windowId> --handle-digest <the permit's handleDigest> --prompt-ref <the permit's promptRef> --prompt-digest <the permit's promptDigest>\``,
       "landing is proven by the hook record alone",
       // 许可自己说走哪条路、发给谁（X29，1.3.0 批 2）：不再从 launch 的输出或 prompt 的回传段里找。
-      "follow the permit's `hostAction.transport`. `tmux-session`: run the helper from the workspace root",
+      // 1.4.11 tmux 一轮（批 B8）：产品窗口只预先批准 `node <绝对路径> deliver *`（桌面是 `landing *`），
+      // `cd <根> && node …` 的 `cd` 那段对不上规则；两种传输的助手调用都是一条命令、绝对路径、不 cd，从窗口所在的
+      // 目录调用，规则在两段之前说一次（B8 评审 S2：桌面的 `landing` 同一个缺口）。
+      "follow the permit's `hostAction.transport`. Either helper runs as one command, without `cd` or `&&`: in the Controller window, at the workspace root, as written; in a product or surface window, from where it is, with the path made absolute - the `--add-dir` workspace root joined to it. `tmux-session`: ",
       "`desktop-session`: send the `promptRef` file's text, unchanged and once, with the desktop `send_message` tool to the permit's `hostAction.desktopSessionId`",
       "a callback goes with `SendMessage`",
       "keep the tool's return unchanged as `attempt.sendReturn`",

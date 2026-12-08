@@ -24,3 +24,5 @@
 | [n1-second-look.md](./n1-second-look.md) | 1.4.12 N1 - second look at the fix pass | 130 |
 | [e1b-review.md](./e1b-review.md) | 第 E1b 批（测试步骤的三种状态）的独立评审：1 处必须改（取代报告抹掉沿用步骤的失败记录）、3 处应改、4 处小问题 | 200 |
 | [e1b-second-look.md](./e1b-second-look.md) | 第 E1b 批改正之后的复看：再改一处才落地（取代规则对 needs-review 的报告没有测试） | 81 |
+| [e2b-review.md](./e2b-review.md) | 第 E2b 批（需求发布与初始化的十行）的独立评审：5 处必须改（摘要说撤回而应用不撤回、已落地的 supplement 重放被拦、一句对完成与取消说错的文字、一条不属实的理由、两个测试的分级）、8 处应改、10 处小问题 | 181 |
+| [e2b-second-look.md](./e2b-second-look.md) | 第 E2b 批改正之后的复看：可以落地，四条备注（发布的 recover 不核对确认过的处置，两处措辞，给 E2a 的五点） | 141 |

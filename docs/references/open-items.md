@@ -34,7 +34,6 @@
 | 1.4.12 E3 | X41 | 部分 | 执行组 | 使用者要求的重开把手动模式换成了配置的模式 |
 | 1.4.12 N2 | K29 | 部分 | 核心 | `next` 从不点名"给第二个及以后的目标做计划"，同一种前沿在多个目… |
 | 1.4.12 R | G19 | 开放 | 层外 | 查看返回的判断与它说的是哪个窗口、结果给出的 `next` 都没有记下 |
-| 1.4.12 T0c | L1 | 部分 | 核心 | Target 阶段转移规则至少写在四个地方，capability 一侧用… |
 | 1.4.12 W | D19 | 部分 | — | 一轮文件自己的设计挡住了它要看的行 |
 | 1.4.12 W | D20 | 开放 | — | 走查的行文件有两处与现场不合 |
 | 1.4.12 W | D21 | 开放 | — | desktop 一轮的行文件有四处与现场不合 |
@@ -221,6 +220,7 @@
 | 搁置 | K16 | 部分 | 核心 | 1.4 第 5 段 5a 的 A、B 两行的余项 |
 | 搁置 | K17 | 部分 | 层外 | 1.4 第 5 段 5a 的 C 行第一步的余项 |
 | 搁置 | K20 | 开放 | 核心 | 一次调用里重复的重放与解析 |
+| 搁置 | L1 | 部分 | 核心 | Target 阶段转移规则至少写在四个地方，capability 一侧用… |
 | 搁置 | L5 | 部分 | 核心 | 改动最频繁的维护文件和聚合文件是混合了多种动作的巨石 |
 | 搁置 | L16 | 开放 | 层外 | 暂存残留的分类在基础层之上又写了三份 |
 | 搁置 | L28 | 部分 | 核心 | Demand 聚合在每次转移之后把整份状态重新校验一遍 |
@@ -237,14 +237,14 @@
 
 | 去处 | 核心 | 执行组 | 宿主会话层 | 层外 | 混合 | — | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1.4.12 | 6（32%） | 7（37%） | 4（21%） | 2（11%） | 0 | 5 | 24 |
+| 1.4.12 | 5（28%） | 7（39%） | 4（22%） | 2（11%） | 0 | 5 | 23 |
 | 1.4.13 | 1（25%） | 0 | 3（75%） | 0 | 0 | 1 | 5 |
 | 1.4.14 | 42（44%） | 4（4%） | 31（32%） | 13（14%） | 6（6%） | 3 | 99 |
 | 1.5.0 | 6（75%） | 1（13%） | 0 | 0 | 1（13%） | 2 | 10 |
 | 1.5.1 | 3（75%） | 1（25%） | 0 | 0 | 0 | 0 | 4 |
 | 1.5.0 之后 | 2（25%） | 3（38%） | 1（13%） | 1（13%） | 1（13%） | 3 | 11 |
 | 等真实发生 | 11（44%） | 4（16%） | 2（8%） | 7（28%） | 1（4%） | 0 | 25 |
-| 搁置 | 10（38%） | 2（8%） | 2（8%） | 12（46%） | 0 | 9 | 35 |
+| 搁置 | 11（41%） | 2（7%） | 2（7%） | 12（44%） | 0 | 9 | 36 |
 <!-- open-items:generated:end -->
 
 ## 待裁决（需要用户决定）
@@ -1196,6 +1196,7 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
   - 事实（读代码并模拟）：一次 `sent` 或 `unknown` 的投递没有落地记录时，第一次记结局得到 `indeterminate`，认领留着（`src/capabilities/delivery/decide.ts`；Claude Code 的落地证据是会话的 hook 记录）。窗口在提示落地之前没了、又接不回时，判断是 `absent-not-resumable`，给的步骤是放掉认领、记结局、重开窗口、再准备；最后一步被拒（`target-phase:host-effect-indeterminate`）。出路是带 `resolution: rejected-before-send` 的第二次记录，没有一个步骤说它；Controller 的参考只对从没送出的投递说 `failed-before-send`。
   - 规模：步骤准入测试的状态乘积里 6,720 个状态（每种工作类型 3,360）。与 L07 DE1 是同一类出口：判断点名的步骤必须以工具接纳的调用结束。
   - 方向：随 E1a 的第 2 项一起做，不加持久事实、不加工具。T0c 的测试把这一条钉成一个预期失败项，改好之后删掉。
+  - 2026-12-07（1.4.12 批 T0c 落地，提交 `fe5cf997`，门日志 §13.366）：预期失败项 `H36` 在测试里了，6,720 个状态，钉着的拒绝是准备被拒 `target-phase:host-effect-indeterminate`（与 test 的那一种）。复看给 E1a 的两点：步骤只随动作变、不随投递的状态变，所以给这一行的每个认领都多放一步“再记一次结局”会让另外 13,440 个状态在那一步被拒（发出之前就失败的、已经解决过的 indeterminate）——出路得是只在得到 indeterminate 之后才做的一次调用，或者改准入；测试只模型化了记结局与准备，E1a 的步骤若以别的调用收尾（例如 rearm），要把那个调用的准入照真实代码加进模型，再删掉或收窄 `L07 DE1` 与 `H36` 两个条目。
 - **H37** [中 / 死路，1.4.12 第 E2b 批的评审] 〔开放｜1.4.12 E2｜核心〕 父包被撤回之前发布的 supplement 一直挂在看板上，没有人被告知它要 Design 处理（2026-12-07）
   - 事实（读代码，评审的探针走过）：E2b 之后，给已撤回的包发 supplement 在预览被拦；撤回之前已经发布的那一份留在 pending。status 给它的并入目标是 null——`supplementAttachTarget`（`src/capabilities/observation/service.ts`）对没有归档的父包一律返回 null，撤回的也在内——`pendingPackageActions`（`src/capabilities/observation/decide.ts`）对 null 不出动作。于是它既不被认领、也不被并入，没有一行说它在等什么。父包被撤回有三种来路：被另一个包取代、它的 Demand 被取消、Design 自己撤回。
   - 方向（维护者 2026-12-07 定，随 E2a 的第 13 项）：status 已经算的待处理包里，在并入目标旁边带上撤回的原因（`requirementWithdrawalCause`，从已经读到的看板状态来），给滞留的 supplement 一条属主是 Design 的步骤：撤回它，或者父包被取代时把它重新发布为后继包的 supplement。不加事件、不加持久事实。候选（不在这一项里）：父包的取消、取代、撤回的预览里列出还挂着的 supplement。
@@ -1498,11 +1499,12 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
 
 中。约 79% 的运行时代码行不受 knip、复杂度和格式检查。阶段转移规则至少写在四个地方，而且 capability 一侧用的是无类型字符串。约 2,100 行恢复模块没有生产调用者，服务样板在切片之间复制，最常改动的几个文件是巨石。宿主知识渗进了宿主中立层，架构目标和 ADR 与现状脱节。
 
-- **L1** [高 / 债务] 〔部分｜1.4.12 T0c｜核心〕 Target 阶段转移规则至少写在四个地方，capability 一侧用的是无类型字符串（计划阶段 9；状态：部分，§13.174：`contracts/vocabulary/wakeflow-target-phases.ts` 成为阶段联合、准备 / rearm 许可与 Route 前沿的唯一来源，delivery decide 与 Controller Route 从它派生，类型层面与聚合的阶段联合同一；聚合守卫与 Post-Acceptance 的 phase → stage switch 仍独立编码，只被类型核对，待 A.5 拆分聚合时派生）（**2026-11-09 收敛：1.3.0 批 8**——阶段转移表：聚合守卫与 Post-Acceptance 的 switch 从同一词表派生）（**已做 1.3.0 批 8，§13.245**：余下的两处独立编码改为从阶段表取。两张阶段表改用 `satisfies` 声明，保留每个阶段的字面量类型；Post-Acceptance 的九个分支不再各写一个 status 字面量，而是取 `WAKEFLOW_TEST_TARGET_PHASE_RULES[phase].stage`——表里改了某个阶段的 stage，返回类型随之改变，对不上结果的形状就编译不过；聚合的 rearm 守卫用一个从表的类型算出来的谓词收窄目标状态（认哪些阶段与预览是同一列），prepare 守卫先查表，表说不能的阶段一个分支都不进。**余项**：聚合的 prepare 守卫里按用途展开的分支还在（返工依据、代际上限、尝试合同的前提要靠阶段收窄来读状态）；"对每个可达状态，next 指向的工具都能通过 decide 与聚合检查"的性质测试没有写）
+- **L1** [高 / 债务] 〔部分｜搁置｜核心〕 Target 阶段转移规则至少写在四个地方，capability 一侧用的是无类型字符串（计划阶段 9；状态：部分，§13.174：`contracts/vocabulary/wakeflow-target-phases.ts` 成为阶段联合、准备 / rearm 许可与 Route 前沿的唯一来源，delivery decide 与 Controller Route 从它派生，类型层面与聚合的阶段联合同一；聚合守卫与 Post-Acceptance 的 phase → stage switch 仍独立编码，只被类型核对，待 A.5 拆分聚合时派生）（**2026-11-09 收敛：1.3.0 批 8**——阶段转移表：聚合守卫与 Post-Acceptance 的 switch 从同一词表派生）（**已做 1.3.0 批 8，§13.245**：余下的两处独立编码改为从阶段表取。两张阶段表改用 `satisfies` 声明，保留每个阶段的字面量类型；Post-Acceptance 的九个分支不再各写一个 status 字面量，而是取 `WAKEFLOW_TEST_TARGET_PHASE_RULES[phase].stage`——表里改了某个阶段的 stage，返回类型随之改变，对不上结果的形状就编译不过；聚合的 rearm 守卫用一个从表的类型算出来的谓词收窄目标状态（认哪些阶段与预览是同一列），prepare 守卫先查表，表说不能的阶段一个分支都不进。**余项**：聚合的 prepare 守卫里按用途展开的分支还在（返工依据、代际上限、尝试合同的前提要靠阶段收窄来读状态）；"对每个可达状态，next 指向的工具都能通过 decide 与聚合检查"的性质测试没有写）
   - 说明：预览的阻塞项（decide）、聚合的转移守卫、计算 next 的路由、status，各自独立编码“阶段 X 允许做什么”。它们一旦不一致，用户就会进死路：status 说可以做，工具却拒绝，或者反过来。capability 用 string，改名或新增阶段时编译器不会报错。
   - 证据：capabilities/delivery/decide.ts:39-50：PREPARABLE_*_PHASES 为 readonly string[]，PrepareTargetView.phase 为 string（:182）；聚合用有类型的阶段联合（demand-aggregate-state.ts:154-280），prepareDeliveryInDemandAggregateState（:1670+）自己再检查一遍；demand-controller-route.ts:408-411、:469 单独推导 rearm 耗尽；demand-post-acceptance-route.ts 另有自己的视图；'test-another-attempt-requested' 出现在 8 个非生成文件中；capabilities 里有 31 处阶段字符串比较；frontier-matrix 测试不 import decide 或聚合守卫，所以验证不了它们是否一致；DELIVERY_REARM_LIMIT 倒是共用的常量；gate-log §13.131（L3843、L3856）：rearm 耗尽后无法重新 prepare、research 继续进入无法规划的阶段、post-acceptance 计入旧测试目标，好几个死路都属于这一类
   - 建议：在 governance/demand/model 或 contracts 中为每种工作类型建一张声明式转移表（阶段 → 允许的命令，附带 DELIVERY_REARM_LIMIT 这类限制），以聚合的阶段联合作为类型，decide 阻塞项、聚合守卫、路由前沿都从这张表派生；加一个性质测试：对每个可达状态，next 指向的工具都能通过对应的 decide 和聚合检查。
   - 2026-12-07（1.4.12 D0）：去处：1.4.12 T0c。余项里“next 指向的工具都能通过 decide”的性质测试归 T0c 的测量；聚合守卫里按用途展开的分支搁置。原排的 1.3.0 批次已不存在。去处由维护者 2026-12-07 定。
+  - 2026-12-07（1.4.12 批 T0c，提交 `fe5cf997`，门日志 §13.366）：测量的结论是不建通用的“没有下一步”性质作门测试（还开着的 24 行死路里，纯函数、聚合上的生成器、场景链上的探针三层各看见 0、3、0 行，18 行三层都看不见）；建了窗口步骤这一侧的那一个：`tests/application/observation/window-judgment-steps.test.ts` 把每个状态里判断给的步骤依次对着端点的决定、阶段表、记结局的守卫与准备的两个纯决定放一遍（656,256 个状态，三个预期失败项归 E1a 与 E3b）。Demand 路线那一侧由各批逐行的测试守着。阶段规则又少了一处重复：记结局的阶段守卫原来在投递服务与聚合里各写一份，现在是阶段表旁边的一张表（`wakeflowOutcomeRecording`），两处与测试都读它。候选，没有做：导出聚合里的 `phaseForDisposition`，可以去掉投递服务的 `OUTCOME_PHASE_SUFFIX` 与测试里的同一个映射。余下的只有聚合 prepare 守卫里按用途展开的分支，搁置；标记随之改为搁置。
 - **L2** [中 / 缺口] 〔已关闭｜§13.256〕 约五分之四的运行时代码不受未使用代码、复杂度和格式检查（计划阶段 9；状态：部分，§13.171 起按目录解除：`src/foundation` 与 `tests/foundation` 已出 Biome 豁免——格式器与五条规则全开；54 处认知复杂度超限先登记为 `biome.json` 里按文件的允许清单（只关复杂度一条规则，其余规则照常），所有者为批次 7 A.5 的拆分，拆一个撤一个：`loaded-artifact-tree-identity.ts`×1、`loaded-artifact-tree-transfer-plan.ts`×1、`passive-own-data.ts`×1、`absolute-directory-materialization.ts`×1、`bounded-directory-tree-scan.ts`×1、`directory-tree-candidate-inspection.ts`×2、`durable-atomic-file-stage-io.ts`×2、`durable-atomic-file-stage-recovery.ts`×4、`durable-atomic-file-target-io.ts`×2、`durable-atomic-file-write.ts`×1、`durable-directory-materialization.ts`×4、`durable-directory-tree-candidate-retirement.ts`×2、`durable-directory-tree-candidate.ts`×2、`durable-file-candidate.ts`×2、`durable-file-copy-candidate.ts`×4、`durable-regular-file-link.ts`×2、`durable-resource-rename.ts`×2、`exact-regular-file-unlink.ts`×2、`private-mode-convergence.ts`×1、`rooted-directory.ts`×1、`rooted-exact-resource-handle.ts`×1、`rooted-exclusive-file-lock.ts`×3、`rooted-read-write-scope.ts`×2、`rooted-resource-parent-handle.ts`×1、`stable-directory-read.ts`×2、`stable-file-read.ts`×2、`whole-file-content-transition.ts`×1、`git-ignore-observation.ts`×3、`process-instance.ts`×1；§13.172 起 hosts 与 configuration 也已出豁免，允许清单再加 8 份（`wakeflow-config-authority-replacement-contract.ts`、`wakeflow-config-authority-replacement-recovery.ts`、`wakeflow-config.ts`、`claude-code-maintenance-capability.ts`、`claude-code-portable-settings-composition.ts`、`claude-code-portable-settings-operation-executor.ts`、`claude-code-portable-settings-publication.ts`、`claude-code-portable-settings-transition.ts`，共 37 份、70 处）；§13.173 起 workspace 与 governance 也已出豁免，允许清单再加 77 份（共 114 份、238 处）：五个旧域目录的格式器与五条规则全部与仓库其余部分同一套，Biome 一侧的豁免只剩这张按文件的复杂度清单；knip 的目录 `ignore` 仍在，待 Q12）（**2026-11-09 收敛：1.3.0 批 8**——Biome 复杂度允许清单（114 份文件）按批销项）（**2026-11-10，§13.238**：宿主脚本进静态门后新增 12 处函数级的复杂度抑制——`assets/tmux.mjs`×6、`assets/desktop.mjs`×4、`assets/shared/hook-records.mjs`×1、`assets/statusline.mjs`×1，最高 49；它们是带理由的 `biome-ignore`，不在 `biome.json` 的按文件清单里，拆一个撤一个）（**1.3.0 批 8，§13.245**：复杂度允许清单 114 → 106：六条指向已不存在的文件，两条的文件已不再超限。`tests/tooling/architecture/complexity-allowlist.test.ts` 钉住清单里每个文件都存在、条数不超过 106、只列文件不列通配。**余项**：106 个文件仍在清单里；本批的拆分（L5）只让一个文件的主函数降下来，那个文件的别的函数仍超限，所以它还在清单里）（**用户裁决 2026-11-14**：余项进 1.3.1）（**1.3.1 第二段，§13.252**：允许清单 106 → 92。清单上的文件逐个量过：当时 104 个文件、233 个超限函数、41 个文件只有一个超限函数。命令决策与事件两个文件随 L5 的拆分出清单，另外 12 个只超一点的各抽一个具名小函数。**余项**：92 个文件；量出来的每个文件的超限数可以照同样的办法继续，最高的是静态物化预览 84、原子写 66、聚合文件 45）（**1.3.1 第三段，§13.253**：允许清单 92 → 69，又有 23 个文件各抽一两个具名小函数之后出清单。**余项**：69 个文件、195 个超限函数；只有一个超限函数的还剩 9 个，都在 27 以上）（**1.3.1 第五段，§13.255**：69 → 68，聚合入口出清单；新分出的六个模块都不在清单里）（**用户裁决 2026-11-16，Q15**：停在 68，不再专门排段清；改到清单上的文件时顺手清，棘轮只许降。）
   - 2026-10-19（Q12，§13.180）：knip 的 `ignore` 收缩到 `.build` 与生成目录，全部 src、tooling 与 tests 进未使用代码检查；未使用导出按报告清理（见该节计数）。Biome 部分早已全目录解除；本项关闭。
   - 说明：CLAUDE.md 当作健康证明的 knip、复杂度上限和格式检查，只覆盖约 21% 的行。事件溯源的 reducer、维护事务、持久化的文件系统协议、tmux 资产都在检查之外，这就是不可达模块和超长函数能在“全绿”下存活的原因。

@@ -26,3 +26,6 @@
 | [e1b-second-look.md](./e1b-second-look.md) | 第 E1b 批改正之后的复看：再改一处才落地（取代规则对 needs-review 的报告没有测试） | 81 |
 | [e2b-review.md](./e2b-review.md) | 第 E2b 批（需求发布与初始化的十行）的独立评审：5 处必须改（摘要说撤回而应用不撤回、已落地的 supplement 重放被拦、一句对完成与取消说错的文字、一条不属实的理由、两个测试的分级）、8 处应改、10 处小问题 | 181 |
 | [e2b-second-look.md](./e2b-second-look.md) | 第 E2b 批改正之后的复看：可以落地，四条备注（发布的 recover 不核对确认过的处置，两处措辞，给 E2a 的五点） | 141 |
+| [t0c-measurement.md](./t0c-measurement.md) | 第 T0c 批的测量：一个不认识任何一行的测试能不能自己发现“没有下一步”（24 行的尺子，三层各看见多少，建议只建窗口步骤对准入的那一个） | 243 |
+| [t0c-test-review.md](./t0c-test-review.md) | 第 T0c 批（步骤对准入的测试）的独立评审：2 处必须改（记结局那一步没有路由的绑定前提；状态里没有“发出去了、没落地”一维）、3 处应改、4 处小问题 | 163 |
+| [t0c-test-second-look.md](./t0c-test-second-look.md) | 第 T0c 批改正之后的复看：再改三处才落地（第二次记结局的处置；给 E1a 与 E3b 的笔记） | 148 |

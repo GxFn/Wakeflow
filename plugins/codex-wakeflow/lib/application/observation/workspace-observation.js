@@ -17,7 +17,7 @@ import { HOST_HOOK_RECORDS_MAXIMUM, scanHostHookObservations, } from "../../kern
 import { summarizeIncidents } from "../../kernel/incident.js";
 import { hostHookObservationsRootRef, hostRuntimeRootRef, REQUIREMENT_BOARD_INDEX_REF, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, WORK_CLAIMS_ROOT_REF, } from "../../kernel/layout.js";
 import { listPodWorktreeReceiptsAnyHost, observeWorktreeCheckout, } from "../../governance/pod/pod-worktree-receipts.js";
-import { listRequirementClaimStates, renderRequirementBoardIndex, } from "../../governance/ledger/requirement-board.js";
+import { DEMAND_CANCELLED_REASON_PREFIX, listRequirementClaimStates, renderRequirementBoardIndex, } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
 import { inspectWorkClaim, isReleasableOrphanWorkClaim, } from "../../governance/delivery/work-claims.js";
 import { scanWakeflowLegacyResidue, } from "../../workspace/wakeflow-legacy-residue-scan.js";
@@ -644,7 +644,7 @@ function terminalCandidateOf(state) {
     if (state.status === "withdrawn" &&
         state.withdrawal !== null &&
         state.claim !== null &&
-        state.withdrawal.reason.startsWith(`demand-cancelled:${state.claim.demandId}`)) {
+        state.withdrawal.reason.startsWith(`${DEMAND_CANCELLED_REASON_PREFIX}${state.claim.demandId}`)) {
         return Object.freeze({
             demandId: state.claim.demandId,
             archivedAt: state.withdrawal.withdrawnAt,

@@ -239,7 +239,7 @@ Defect or mismatch? A result that misses its anchors because the code is
 wrong is a defect: rework. One that misses them because the package asked for
 the wrong thing - the target did what was written, and the written thing is
 not what the user needs - is a requirement mismatch: do not loop point fixes
-on it; escalate, and the correction comes back from Design as a new package.
+on it; escalate, and claim Design's new package only after this Demand ends.
 A problem this change did not introduce - one already in the baseline, or in
 code the diff does not touch - is neither: it is not a rework reason. Name it
 in `residualRisks` so the user sees it, and judge the result on what it

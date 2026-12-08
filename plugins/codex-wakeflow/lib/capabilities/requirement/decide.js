@@ -7,6 +7,7 @@ import { deriveDurableId } from "../../kernel/ids.js";
 import { markdownSectionBodyDigest, normalizeMarkdownAnchor, parseMarkdownListItems, parseMarkdownSections, } from "../../kernel/markdown-sections.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
 import { parseAcceptanceCriteria } from "../../governance/ledger/requirement-acceptance.js";
+import { requirementWithdrawalCause, } from "../../governance/ledger/requirement-board.js";
 /**
  * 确认摘要的两个上限（1.4.11 B4，按码点）：每一节至多 12,000，各节正文加测试决策的头部摘要合计至多 24,000。
  * 依据是真实宿主上的测量：按走查的写法，20 条验收标准的包合计约 12,000 至 15,250，测试决策一节 4,700 至 8,000；
@@ -63,13 +64,24 @@ function summaryOf(document, parsed) {
         return [];
     return parsed.recorded
         .filter((section) => REQUIREMENT_SUMMARY_ANCHORS.includes(section.anchor))
-        .map((section) => Object.freeze({
-        path: document.path,
-        anchor: section.anchor,
-        heading: section.heading,
-        // 整节正文：上限与截断在 `boundSummarySections`，那里同时给出阻塞项。
-        text: sectionSummaryBody(section.anchor, parsed.bodies.get(section.anchor) ?? ""),
-    }));
+        .map((section) => {
+        const body = parsed.bodies.get(section.anchor) ?? "";
+        return Object.freeze({
+            path: document.path,
+            anchor: section.anchor,
+            heading: section.heading,
+            // 整节正文：上限与截断在 `boundSummarySections`，那里同时给出阻塞项。
+            text: criteriaUnderOtherHeading(section) ? body : sectionSummaryBody(section.anchor, body),
+        });
+    });
+}
+/**
+ * 验收标准只从别名标题下解析（`parseAcceptanceCriteria`，有意如此）；派生锚点碰巧也是 acceptance-criteria
+ * 的标题（如 `Acceptance-Criteria`）下，摘要原样列正文、不编 `ac-N`，与说它空的阻塞项一致（L05 C5）。
+ */
+function criteriaUnderOtherHeading(section) {
+    return (section.anchor === "acceptance-criteria" &&
+        resolveRequirementSectionAnchor(section.heading) === null);
 }
 /**
  * 确认摘要的上限（1.4.11 B4）：只有每一节的上限截断——超出的那一节照旧以省略号结尾，并给阻塞项
@@ -78,7 +90,7 @@ function summaryOf(document, parsed) {
  * 按次序分配会先把它挤没）。任何一个阻塞项都让预览停在 blocked、拿不到 `planDigest`，带不带确认时间都一样：
  * 截过的一页不能被确认。按码点计（Schema 的上限按码点，公开结果要求 well-formed）。
  */
-export function boundSummarySections(sections, testingDecisionSummary) {
+export function boundSummarySections(sections, testingDecisionSummary, effects = []) {
     const blockers = [];
     const bounded = sections.map((section) => {
         const text = truncateToCodePoints(section.text, SUMMARY_SECTION_MAXIMUM);
@@ -87,7 +99,11 @@ export function boundSummarySections(sections, testingDecisionSummary) {
         blockers.push(`summary-section-truncated:${section.path}#${section.anchor}`);
         return Object.freeze({ ...section, text });
     });
-    const total = [...bounded.map((section) => section.text), testingDecisionSummary].reduce((sum, text) => sum + Array.from(text).length, 0);
+    const total = [
+        ...bounded.map((section) => section.text),
+        testingDecisionSummary,
+        ...effects.map((effect) => effect.text),
+    ].reduce((sum, text) => sum + Array.from(text).length, 0);
     if (total > SUMMARY_TOTAL_MAXIMUM)
         blockers.push("summary-total-exceeded");
     return Object.freeze({ sections: Object.freeze(bounded), blockers: Object.freeze(blockers) });
@@ -206,7 +222,146 @@ export function deriveSupplementBlockers(input) {
     if (input.supplements.testingDecisionMode !== input.testingDecisionMode) {
         blockers.push(`supplements-testing-mode:${input.supplements.testingDecisionMode}`);
     }
+    const cause = input.supplements.state === null ? null : requirementWithdrawalCause(input.supplements.state);
+    if (cause !== null && input.landed !== true)
+        blockers.push(supplementParentWithdrawnBlocker(cause));
     return blockers;
+}
+/**
+ * 撤回的父需求不会再有 Demand 完成它，上板的包既不能认领也不能并入（L05 D1）：阻塞项带上看得出出路的
+ * 那一段——被替代的指向后继，取消的指向那个 Demand；Design 的撤回原文不回显。
+ */
+function supplementParentWithdrawnBlocker(cause) {
+    switch (cause.kind) {
+        case "superseded":
+            return `supplements-parent-withdrawn:superseded-by:${cause.successorId}`;
+        case "demand-cancelled":
+            return `supplements-parent-withdrawn:demand-cancelled:${cause.demandId}`;
+        case "withdrawn":
+            return "supplements-parent-withdrawn";
+    }
+}
+/**
+ * apply 对被替代的包做什么：只撤回 pending 与 parked（`withdrawSuperseded`），认领中、归档与已撤回的保持原样
+ * ——走到最后一支的只有已撤回的包。
+ */
+function supersedesCase(state) {
+    if (state.status === "pending" || state.status === "parked")
+        return { kind: "withdraws" };
+    if (state.status === "claimed" && state.claim !== null) {
+        return { kind: "claimed", demandId: state.claim.demandId };
+    }
+    if (state.status === "archived" && state.archive !== null) {
+        return { kind: "archived", demandId: state.archive.demandId };
+    }
+    return { kind: "withdrawn" };
+}
+/**
+ * 发布计划记下使用者确认的那句对被替代的包做什么（1.4.12 E2b 复审 M1）：pending 或 parked 时撤回；已经被
+ * 这一份撤回（落地之后的重放）也记撤回，计划摘要不变、重放答 current；别的保持原样。看板在预览与应用之间
+ * 改了这一项，计划摘要随之改变，apply 以 `plan-drift` 拒绝，而不是做一件确认时没说的事。
+ */
+export function supersededDisposition(state, successorId) {
+    if (state.status === "pending" || state.status === "parked")
+        return "withdraw";
+    const cause = requirementWithdrawalCause(state);
+    return cause?.kind === "superseded" && cause.successorId === successorId ? "withdraw" : "keep";
+}
+/** 工作交给谁：父需求归档时是归档它的 Demand（`supplementAttachTarget`），认领中是将来完成它的那个。 */
+function supplementsCase(state) {
+    if (state?.status === "archived" && state.archive !== null) {
+        return { kind: "attached", demandId: state.archive.demandId };
+    }
+    if (state?.status === "claimed" && state.claim !== null) {
+        return { kind: "after", demandId: state.claim.demandId };
+    }
+    return state?.status === "withdrawn" ? { kind: "withdrawn" } : { kind: "waiting" };
+}
+// 补充的工作由 Controller 以续接交给那个 Demand（`wakeflow_continue_demand`），apply 只是上板：说"交给"，不说
+// "并入"（复审 N3）。认领中的父需求的 Demand 若被取消，父需求随之撤回，这份工作就没人接（复审 S6）。
+const PUBLICATION_EFFECT_WORDS = Object.freeze({
+    en: Object.freeze({
+        supersedes: (title, id, c) => {
+            const head = `Replaces "${title}" (${id})`;
+            switch (c.kind) {
+                case "withdraws":
+                    return `${head}: applying this withdraws it from the board.`;
+                case "claimed":
+                    return `${head}, which Demand ${c.demandId} has claimed: applying this leaves it as it is, and this package should be claimed only after that Demand is completed or cancelled.`;
+                case "archived":
+                    return `${head}, which Demand ${c.demandId} completed: applying this leaves it as it is.`;
+                case "withdrawn":
+                    return `${head}, which is withdrawn: applying this leaves it as it is.`;
+            }
+        },
+        supplements: (title, id, c) => {
+            const head = `Adds to "${title}" (${id})`;
+            switch (c.kind) {
+                case "attached":
+                    return `${head}: this work goes to Demand ${c.demandId}, which completed that requirement.`;
+                case "after":
+                    return `${head}: this work goes to Demand ${c.demandId} after that Demand completes it; if that Demand is cancelled, no Demand takes this work: Design withdraws or republishes it.`;
+                case "waiting":
+                    return `${head}: this work goes to the Demand that completes that requirement, once one has.`;
+                case "withdrawn":
+                    return `${head}, which is withdrawn: no Demand will ever take this work.`;
+            }
+        },
+        parked: (trigger) => `Parked on the board until: ${trigger}`,
+    }),
+    "zh-Hans": Object.freeze({
+        supersedes: (title, id, c) => {
+            const head = `替代“${title}”（${id}）`;
+            switch (c.kind) {
+                case "withdraws":
+                    return `${head}：应用后它从看板撤回。`;
+                case "claimed":
+                    return `${head}，它已由 Demand ${c.demandId} 认领：应用后它保持原样，本包应等那个 Demand 完成或取消之后再认领。`;
+                case "archived":
+                    return `${head}，它已由 Demand ${c.demandId} 完成：应用后它保持原样。`;
+                case "withdrawn":
+                    return `${head}，它已撤回：应用后它保持原样。`;
+            }
+        },
+        supplements: (title, id, c) => {
+            const head = `补充“${title}”（${id}）`;
+            switch (c.kind) {
+                case "attached":
+                    return `${head}：这份工作交给完成了那个需求的 Demand ${c.demandId}。`;
+                case "after":
+                    return `${head}：这份工作在 Demand ${c.demandId} 完成那个需求之后交给它；那个 Demand 若被取消，没有 Demand 会接这份工作：由 Design 撤回或重新发布本包。`;
+                case "waiting":
+                    return `${head}：这份工作交给将来完成那个需求的 Demand。`;
+                case "withdrawn":
+                    return `${head}，它已撤回：没有 Demand 会接这份工作。`;
+            }
+        },
+        parked: (trigger) => `在看板上搁置，直到：${trigger}`,
+    }),
+});
+/**
+ * 确认摘要里这次应用的效果（1.4.12 E2b，L05 G1）：替代哪个包、它会怎样，补充哪个需求、工作交给谁，
+ * 搁置到什么时候。只是投影：从请求与看板读出、由 Wakeflow 按工作区语言说出；文字不进计划与它的摘要，也不进
+ * 记录（计划只记下对被替代包的处置，`supersededDisposition`）；三项都没有时为空，摘要就没有这一项。父需求或
+ * 被替代的包查不到时不说（阻塞项会说）。
+ */
+export function derivePublicationEffects(input, language) {
+    const words = PUBLICATION_EFFECT_WORDS[language];
+    const effects = [];
+    const replaced = input.supersedes;
+    if (replaced !== null && replaced !== "unknown") {
+        const text = words.supersedes(replaced.title, replaced.requirementId, supersedesCase(replaced));
+        effects.push(Object.freeze({ kind: "supersedes", text }));
+    }
+    const parent = input.supplements;
+    if (parent !== null && parent !== "unknown") {
+        const text = words.supplements(parent.title, parent.requirementId, supplementsCase(parent.state));
+        effects.push(Object.freeze({ kind: "supplements", text }));
+    }
+    if (input.parkedTrigger !== undefined) {
+        effects.push(Object.freeze({ kind: "parked", text: words.parked(input.parkedTrigger) }));
+    }
+    return Object.freeze(effects);
 }
 const BLOCKER_TEXT_MAXIMUM = 256;
 /** 阻塞项带文档路径，路径可到 1024 码点；按结果 Schema 的 256 码点上限截断并加省略号。 */

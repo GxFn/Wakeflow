@@ -200,10 +200,10 @@ Prefer a new session per Demand and after a pod is created or closed.
 A host error can cut your turn at any point ("connection lost mid-response",
 a restarted session). Never repeat an effect call from memory of having made
 it. First look: `wakeflow_status` for the Demand, the tool's own inspect view
-for the record you were writing. Then either the effect already landed and you
-report it, or it did not and you replay the same call with the same
-idempotency key or plan digest - Wakeflow returns the existing record instead
-of a second one. A host send is the one effect Wakeflow cannot replay for you:
+for the record you were writing. If it landed, report it; if not, replay it
+with the same idempotency key or plan digest - a landed call returns its
+record; a landed maintenance apply, complete, cancel or continue does not:
+read status. A host send is the one effect Wakeflow cannot replay for you:
 check the receiving window's thread before sending again; when the prompt already arrived there, record or report that landing instead of sending a second time. A window quiet after a delivery, gone, cleared or stale is a different case:
 inspect it with an observation and do its `judgment.steps` (`references/windows-and-pods.md`). When the host says
 its login expired, only the user can sign in again: tell them; once they have,

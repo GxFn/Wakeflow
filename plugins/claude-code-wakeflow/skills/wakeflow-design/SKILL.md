@@ -46,8 +46,8 @@ Nothing you write reaches an implementer except through it.
   baseline run, with what is known about that baseline and from where, or
   "not measured" (`references/requirement-package.md`, "Criteria about checks").
 - Never put a credential, a token, a private handle or an absolute local path
-  into a package. The privacy scan refuses the first two, and refusing late
-  wastes the user's turn; the other two nothing checks for you.
+  into a package. The scan refuses the first two; a home or workspace path is
+  refused in the request and in a summary section, and recorded elsewhere.
 - A refusal whose `reason` is `tool-not-for-role` means that tool belongs to
   another role's window - planning, delivery, review and maintenance are the
   Controller's. Do not retry it by any route; tell the user what you needed.
@@ -63,8 +63,9 @@ Nothing you write reaches an implementer except through it.
 - If a host error cuts your turn, look before you act again: inspect the
   board for the package you were publishing. An apply that landed shows up
   there; one that did not is replayed with the same `planDigest` and never
-  publishes twice. A `claim-state-drift` on activate or withdraw after an
-  interruption usually means it already happened.
+  publishes twice. An activate or withdraw replayed blind is refused without
+  detail: preview it again first - a `claim-state-drift` there usually means
+  it already happened.
 - Workspace and repository `CLAUDE.md` files bind you.
 
 ## Main flow
@@ -106,10 +107,12 @@ criteria: split the result into a chain of packages.
 
 After the user's yes, write into the "User confirmation" section who
 confirmed which summary and when, preview again with `confirmation.confirmedAt`
-set to that time, and call `wakeflow_publish_requirement` in apply with the
-`planDigest` this second preview returned - the first had none. One call
-writes the immutable ledger record and puts the package on the board. From that
-moment the record never changes: a correction is a new package, not an edit.
+set to that time - if its effects differ from the summary the user confirmed,
+show them, ask again and start this step over - and call
+`wakeflow_publish_requirement` in apply with the `planDigest` this second
+preview returned; the first had none. One call writes the immutable ledger
+record and puts the package on the board. From that moment the record never
+changes: a correction is a new package, not an edit.
 
 Tell the user the package is on the board and that nothing wakes the
 Controller: they go to the Controller window and say "keep going" there. Then

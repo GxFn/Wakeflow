@@ -7,6 +7,7 @@ import { isTestContractDecisionOption } from "../../governance/demand/model/dema
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../../governance/tasking/task-package-projection-paths.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
+import { DEMAND_CANCELLED_REASON_PREFIX, } from "../../governance/ledger/requirement-board.js";
 /** 认领即创建：同一需求包与同一认领状态派生同一个 Demand 身份，重试不会造出第二个。 */
 export function deriveDemandCreationIds(requirementId, claimStateDigest) {
     const demandId = deriveDurableId("demand", "requirement-claim", requirementId, claimStateDigest);
@@ -80,7 +81,7 @@ export function textPrivacyBlockers(label, text) {
  */
 const WITHDRAWAL_REASON_MAXIMUM = 4096;
 export function deriveCancellationWithdrawalReason(demandId, reason) {
-    const prefix = `demand-cancelled:${demandId}`;
+    const prefix = `${DEMAND_CANCELLED_REASON_PREFIX}${demandId}`;
     const text = reason?.trim() ?? "";
     if (text.length === 0)
         return prefix;

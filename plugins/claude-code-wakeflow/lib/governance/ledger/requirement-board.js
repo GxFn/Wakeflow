@@ -2,6 +2,7 @@ import { WAKEFLOW_PORTABLE_RESOURCE_PATH_SCHEMA } from "../../contracts/generate
 import { WAKEFLOW_SHA256_DIGEST_SCHEMA } from "../../contracts/generated/foundation/sha256-digest.generated.js";
 import { WAKEFLOW_UTC_INSTANT_SCHEMA } from "../../contracts/generated/foundation/utc-instant.generated.js";
 import { WAKEFLOW_REQUIREMENT_CLAIM_STATE_SCHEMA, } from "../../contracts/generated/governance/board/requirement-claim-state.generated.js";
+import { parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { DeterministicJsonDocumentError, parseDeterministicJsonDocument, renderDeterministicJsonDocument, } from "../../foundation/data/deterministic-json-document.js";
@@ -55,6 +56,33 @@ export function supplementAttachTarget(states, state) {
         return undefined;
     const parent = states.find((entry) => entry.requirementId === state.supplements);
     return parent?.status === "archived" && parent.archive !== null ? parent.archive.demandId : null;
+}
+/** 被替代的包的撤回原因前缀：`superseded-by:<后继的 requirementId>`，由 requirement 切片在发布后继时写。 */
+export const SUPERSEDED_BY_REASON_PREFIX = "superseded-by:";
+/**
+ * 认领它的 Demand 被取消时包的撤回原因前缀：`demand-cancelled:<demandId>`，后面可带用户的理由；由 Demand 切片
+ * 在取消时写（`deriveCancellationWithdrawalReason`），观察侧与这里按前缀加那个 Demand 的 id 识别。
+ */
+export const DEMAND_CANCELLED_REASON_PREFIX = "demand-cancelled:";
+/**
+ * 撤回原因里只认两个机器前缀（1.4.12 E2b）：被替代是 `superseded-by:<后继>`，认领它的 Demand 被取消是
+ * `demand-cancelled:<demandId>`（Demand 侧写，后面可带用户的理由）。别的原因是 Design 的原文，只算撤回；
+ * 由原因推出的阻塞项与确认摘要不回显它（看板检视照原文给出它）。
+ */
+export function requirementWithdrawalCause(state) {
+    if (state.status !== "withdrawn" || state.withdrawal === null)
+        return null;
+    const reason = state.withdrawal.reason;
+    const successorId = reason.startsWith(SUPERSEDED_BY_REASON_PREFIX)
+        ? parseWakeflowDurableIdOfKindOrNull(reason.slice(SUPERSEDED_BY_REASON_PREFIX.length), "requirement")
+        : null;
+    if (successorId !== null)
+        return Object.freeze({ kind: "superseded", successorId });
+    if (state.claim !== null &&
+        reason.startsWith(`${DEMAND_CANCELLED_REASON_PREFIX}${state.claim.demandId}`)) {
+        return Object.freeze({ kind: "demand-cancelled", demandId: state.claim.demandId });
+    }
+    return Object.freeze({ kind: "withdrawn" });
 }
 /** 父需求还没有完成的 supplement 包两边都不算：它暂时没有可做的一步。 */
 export function pendingRequirementWork(states) {

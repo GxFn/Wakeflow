@@ -972,9 +972,22 @@ function applyOwnerOf(plan, privateAssetOperationKinds) {
         ? "controller"
         : "user";
 }
+/**
+ * recover 做完的是一次被中断的 fresh-initialize 时，结果带那次 apply 本该给出的启动意图（L01 F8）：意图里
+ * 存着同一份期望配置与当前 profile，算出的是同一个集合。换传输的 reconfigure 不在这里：意图没有记下它换了
+ * 传输（源配置只剩摘要），从宿主的操作种类去认就是共享代码按宿主分支（ADR-0035）。
+ */
+function recoveredLaunchIntents(outcome) {
+    if (outcome.status !== "recovered" ||
+        outcome.request.action !== "fresh-initialize" ||
+        outcome.request.desiredConfig === null) {
+        return null;
+    }
+    return compileWakeflowWindowLaunchIntents(outcome.request.desiredConfig, outcome.request.currentHostProfile);
+}
 function mutationNext(phase) {
     if (phase.mode === "recover")
-        return NO_NEXT;
+        return nextAfterLaunchIntents(recoveredLaunchIntents(phase.outcome));
     // 模式收回之后布局检查才看得见其余问题：再预览一次 reconcile。
     if (phase.plan.kind !== "materialization")
         return nextAt("workspace-maintenance");
@@ -1065,6 +1078,7 @@ function assembleResult(context, phase, next) {
             ...(leftBehind === null ? {} : { leftBehind }),
         };
     }
+    const recovered = recoveredLaunchIntents(phase.outcome);
     return {
         kind: "WakeflowMaintenancePublicMutationResult",
         ...base,
@@ -1074,8 +1088,8 @@ function assembleResult(context, phase, next) {
         operationId: phase.outcome.operationId,
         planDigest: phase.outcome.planDigest,
         stepReceipts: phase.outcome.stepReceipts,
-        launchIntents: [],
-        launchSetDigest: null,
+        launchIntents: recovered?.intents ?? [],
+        launchSetDigest: recovered?.launchSetDigest ?? null,
     };
 }
 /**

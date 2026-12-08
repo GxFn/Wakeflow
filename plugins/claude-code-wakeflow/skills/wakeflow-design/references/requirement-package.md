@@ -343,10 +343,13 @@ the package or split it.
 
 ## Privacy
 
-The scan refuses credentials outright. It does not look at paths, but an
-absolute local path does not belong in a package that will be read by other
-windows and archived forever either. Refer to a file by its repository-relative
-path; refer to a service by its name, not by a token.
+The scan refuses credentials outright. A path under this machine's home or the
+workspace is refused as a private value in a request field such as the title
+(`privacy-violation`), and at the output boundary when it sits in a section the
+summary shows (`output-boundary`); in any other section it is recorded as
+written. None of them belongs in a package that other windows read and the
+ledger keeps forever: refer to a file by its repository-relative path; refer to
+a service by its name, not by a token.
 
 ## Skeletons
 

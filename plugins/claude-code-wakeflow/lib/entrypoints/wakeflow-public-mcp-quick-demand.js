@@ -12,6 +12,7 @@ import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
 import { fail, failWithBlockers, toWakeflowError, WakeflowError } from "../kernel/error.js";
+import { isMarkdownFenceLine } from "../kernel/markdown-sections.js";
 import { nextAt } from "../kernel/next-projection.js";
 import { parsePublicRequestJson } from "../kernel/public-request.js";
 import { QUICK_DEMAND_CONTRACT, } from "./wakeflow-public-mcp-quick-demand-contract.js";
@@ -79,12 +80,17 @@ const TEXT = Object.freeze({
         boundary: "只在本仓库内完成，不做目标之外的事。把改动提交在当前分支上，不要推送。",
     }),
 });
-/** 一段话里以 `#` 开头的行会被当成章节标题：逐行转义，生成的文档里只有这里写下的那几个章节。 */
+/**
+ * 一段话里以 `#` 开头的行会被当成章节标题，围栏标记会把它之后的标题都关进围栏（L05 X1）：两种行都逐行
+ * 转义，生成的文档里只有这里写下的那几个章节。
+ */
 function paragraph(text) {
     return text
         .normalize("NFC")
         .split("\n")
-        .map((line) => (/^\s{0,3}#/u.test(line) ? `\\${line.trimStart()}` : line.trimEnd()))
+        .map((line) => /^\s{0,3}#/u.test(line) || isMarkdownFenceLine(line)
+        ? `\\${line.trimStart()}`
+        : line.trimEnd())
         .join("\n")
         .trim();
 }

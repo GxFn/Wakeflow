@@ -10,3 +10,7 @@
 | [e1-step-states-design.md](./e1-step-states-design.md) | 1.4.12 第 E1 批设计：测试步骤的三种状态（H29）与同一原因的停止规则（H30） | 252 |
 | [e1-step-states-critique.md](./e1-step-states-critique.md) | Critique of the E1 step-states design (adversarial, read-only) | 147 |
 | [e1-step-states-decisions.md](./e1-step-states-decisions.md) | E1 (H29 + H30): the maintainer's decisions on the design note (2026-12-07) | 115 |
+| [t0a-review.md](./t0a-review.md) | 1.4.12 T0a - independent review (property and differential tests, the gate's seed) | 169 |
+| [t0a-second-look.md](./t0a-second-look.md) | 1.4.12 T0a - second look at the fix pass | 110 |
+| [t0b-review.md](./t0b-review.md) | 1.4.12 T0b - independent review (hook record producibility contract, observed fixture, helper join) | 169 |
+| [t0b-second-look.md](./t0b-second-look.md) | 1.4.12 T0b - second look at the fix pass | 87 |

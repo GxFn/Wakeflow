@@ -220,6 +220,8 @@ test("flaky 失败步骤只允许 request-another-attempt 与 escalate；重跑�
       steps: [passingStep(first, fixture.evidence), failingStep(second, fixture.evidence, "flaky")],
     });
     equal(imported.status, "committed");
+    // 测试结果不上报提交：导入没有提交可记，计数为 null（1.4.12）。
+    equal(imported.commitRecording, null);
     await landFixtureTargetCompletion(fixture, fixture.testRoute, TEST_TARGET_STOPPED_AT);
     const inspection = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {
       clock: () => TEST_REVIEW_INSPECTED_AT,

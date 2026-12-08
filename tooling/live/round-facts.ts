@@ -519,7 +519,14 @@ function buildSlotScope(
     configWindow ??
     (windowId === null
       ? null
-      : { windowId, role, podPlacement: "primary", podName: "", placement: null });
+      : {
+          windowId,
+          role,
+          podPlacement: "primary",
+          podName: "",
+          placement: null,
+          repositoryId: null,
+        });
   const handles = new Set(
     [atStart.binding?.handle, atEnd.binding?.handle].filter(
       (handle): handle is string => typeof handle === "string",

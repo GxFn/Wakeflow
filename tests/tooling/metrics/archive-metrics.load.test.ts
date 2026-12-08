@@ -14,6 +14,9 @@
  * 清单的次序给出各行；文字里没有任何标识与路径。再在一份副本账本里放一个提交被改过的归档、一个没有修订的 Demand
  * 目录、一份坏清单：三个都带原因列出，F10 说出两个读取器的分歧，整次运行照常给出报告。参数的拒绝与制品核对在
  * `archive-metrics.test.ts` 与 `workspace-census.test.ts`。
+ *
+ * 1.4.12：制品的入口写下的用量行带着显示的 `next`，`next --root` 有 15 步拿它比、与重放的处处相同，四类不变（完成
+ * 之前那一行是完成的预览，点名它自己的应用，不算）；Beta 的导入那一行带着它的提交计数。
  */
 import { deepEqual, equal, ok } from "node:assert/strict";
 import {
@@ -49,7 +52,7 @@ import type { CatalogueTable } from "../../../tooling/metrics/catalogue-table.js
 import { renderWorkspaceCensus } from "../../../tooling/metrics/census-report-text.js";
 import { measureArchivedDemand } from "../../../tooling/metrics/demand-metrics.js";
 import type { NextAdherenceReport } from "../../../tooling/metrics/next-adherence.js";
-import type { UsageReport } from "../../../tooling/metrics/usage-metrics.js";
+import { readUsageFiles, type UsageReport } from "../../../tooling/metrics/usage-metrics.js";
 import type { WorkspaceCensus } from "../../../tooling/metrics/workspace-census.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
 import { DISPOSABLE_ROOT_OPTIONS } from "../../support/prepared-workspace.js";
@@ -579,6 +582,19 @@ test("demands, next, usage, census and table read a lab workspace only through t
   )) as NextAdherenceReport;
   deepEqual(later.archives, { listed: 1, beforeSince: 1, replayed: 0, unreadable: [] });
   deepEqual(later.demands, []);
+  equal(next.aggregate.shown, null);
+  const shown = (await runToolingCli(
+    ["metrics", "next", "--ledger", ledger, "--root", workspace, "--json"],
+    process.cwd(),
+  )) as NextAdherenceReport;
+  deepEqual(shown.aggregate.shown, { steps: 15, differs: 0 });
+  deepEqual(shown.demands[0]?.classes, replayed.classes);
+  deepEqual(
+    readUsageFiles(workspace)
+      .calls.filter((call) => call.commits !== null)
+      .map((call) => call.commits),
+    [{ recorded: 1 }, { recorded: 8, skipped: 2 }],
+  );
 
   // 普查：lab 工作区上两条落地规则逐份投递一致；三份改过 hook 记录的副本各说出一种分歧。
   const census = await censusOf(workspace);

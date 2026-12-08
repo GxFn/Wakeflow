@@ -1,5 +1,6 @@
 import type { TimedEvent } from "../metrics/archive-reading.js";
 import type { RuntimeHookRecord, RuntimeTestStepRecord } from "../metrics/archive-runtime.js";
+import type { UsageCall } from "../metrics/usage-metrics.js";
 import {
   deliveriesOf,
   helperPick,
@@ -18,6 +19,7 @@ import {
   type SlotScope,
   slotRecords,
 } from "./round-facts.js";
+import { configuredUsageSlots } from "./round-mark.js";
 import type {
   LiveAssertion,
   LiveCount,
@@ -524,11 +526,65 @@ function startOrder(
 
 // ---- 用量、认领 ------------------------------------------------------------------
 
+/**
+ * `calls` 在四个抄来的成员上的过滤：要比的值、行里那一项，与行该带而没带它（成功的 inspect 都带槽与判断，除评审单元的
+ * 读取之外每个成功的结果都带 `next`，责任方在而前沿不在是显示了"没有前沿"）。
+ */
+type CopiedFilter = readonly [
+  string | undefined,
+  (call: UsageCall) => string | null,
+  (call: UsageCall) => boolean,
+];
+
+function isInspect(call: UsageCall): boolean {
+  return (
+    call.ok &&
+    call.tool === "register_window_binding" &&
+    (call.op ?? "").split(",").includes("operation=inspect")
+  );
+}
+
 function calls(
   scope: RowScope,
   assertion: Extract<LiveAssertion, { kind: "calls" }>,
 ): AssertionOutcome {
-  const matching = scope.facts.usage.filter(
+  // 槽只从判定这一刻的配置里找得到的窗口取：窗口不在配置里（例如它的工作树 pod 在这一轮里关掉了），按快照里的
+  // 标识推出的槽可能是另一个窗口的（主 pod 的同一个角色），所以不判。
+  const configured =
+    assertion.slot === undefined || scope.facts.config === null
+      ? []
+      : configuredUsageSlots(scope.facts.config);
+  const windowId =
+    assertion.slot === undefined ? null : scope.slot(assertion.slot).window?.windowId;
+  const slot =
+    assertion.slot === undefined
+      ? undefined
+      : (configured.find(([entry]) => entry === windowId)?.[1] ?? null);
+  if (slot === null) {
+    return notObserved(assertion, {
+      notObserved: `${assertion.slot ?? "the slot"} has no window with a usage slot in the configuration`,
+    });
+  }
+  // 共用一个槽的窗口（工作树 pod 里同一个角色、同一个仓库的，主 pod 里同一个仓库的几个产品窗口）行分不出：数出来的
+  // inspect 可能是另一个窗口的。
+  const sharing = configured.filter(([, entry]) => entry === slot).length;
+  if (sharing > 1) {
+    return notObserved(assertion, {
+      notObserved: `${sharing} configured windows share ${assertion.slot}'s usage slot, the lines cannot tell them apart`,
+    });
+  }
+  const noNext = (call: UsageCall) => call.ok && call.nextOwner === null;
+  const copied: readonly CopiedFilter[] = [
+    [slot, (call) => call.window, (call) => isInspect(call) && call.window === null],
+    [
+      assertion.judgment,
+      (call) => call.judgment,
+      (call) => isInspect(call) && call.judgment === null,
+    ],
+    [assertion.next, (call) => call.next, noNext],
+    [assertion.nextOwner, (call) => call.nextOwner, noNext],
+  ];
+  const filtered = scope.facts.usage.filter(
     (call) =>
       inSegment(scope.segment, call.at) &&
       call.tool === assertion.tool &&
@@ -536,11 +592,31 @@ function calls(
       (assertion.ok === undefined || call.ok === assertion.ok) &&
       (assertion.reason === undefined || call.reason === assertion.reason),
   );
+  const matching = filtered.filter((call) =>
+    copied.every(([expected, of]) => expected === undefined || of(call) === expected),
+  );
+  // 行里没有那一项（更早的写入方、写入方丢掉的成员）不是对不上：这些行按没读到算，与来源没读全同样判。
+  const lacking = filtered.filter((call) =>
+    copied.some(([expected, , lacks]) => expected !== undefined && lacks(call)),
+  ).length;
+  const incomplete =
+    [
+      scope.facts.usageIncomplete,
+      lacking === 0
+        ? null
+        : `${lacking} call(s) passing the other filters lack a member this row filters on`,
+    ]
+      .filter((part) => part !== null)
+      .join("; ") || null;
   const what = [
     assertion.tool,
     assertion.op ?? null,
     assertion.ok === undefined ? null : assertion.ok ? "ok" : "refused",
     assertion.reason ?? null,
+    assertion.slot === undefined ? null : `on ${assertion.slot}`,
+    assertion.judgment === undefined ? null : `judging ${assertion.judgment}`,
+    assertion.next === undefined ? null : `next ${assertion.next}`,
+    assertion.nextOwner === undefined ? null : `owned by ${assertion.nextOwner}`,
   ]
     .filter((part) => part !== null)
     .join(" ");
@@ -549,7 +625,7 @@ function calls(
     assertion.count,
     matching.length,
     `call(s) of ${what}`,
-    scope.facts.usageIncomplete,
+    incomplete,
     times(
       scope,
       matching.map((call) => call.at),

@@ -14,6 +14,7 @@
     "status",
     "demandId",
     "result",
+    "commitRecording",
     "callback",
     "event",
     "commit",
@@ -35,6 +36,39 @@
     },
     "result": {
       "$ref": "#/$defs/targetResult"
+    },
+    "commitRecording": {
+      "description": "What this call did with the commits the report names, by commit: recorded now as managed evidence, already recorded (a replay, or recorded earlier), unobserved (Git gave no conclusion), blocked (the evidence capture refused it), failed (recording raised an error; it stops there) and skipped (not tried: past the per-import cap of 8, or after a failure). A commit not recorded here shows as unverified in the review unit and can still be recorded by the Controller. Null for a test result, which reports no commits.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["recorded", "alreadyRecorded", "unobserved", "blocked", "failed", "skipped"],
+          "properties": {
+            "recorded": {
+              "$ref": "#/$defs/commitCount"
+            },
+            "alreadyRecorded": {
+              "$ref": "#/$defs/commitCount"
+            },
+            "unobserved": {
+              "$ref": "#/$defs/commitCount"
+            },
+            "blocked": {
+              "$ref": "#/$defs/commitCount"
+            },
+            "failed": {
+              "$ref": "#/$defs/commitCount"
+            },
+            "skipped": {
+              "$ref": "#/$defs/commitCount"
+            }
+          }
+        }
+      ]
     },
     "event": {
       "$ref": "#/$defs/eventReceipt"
@@ -555,6 +589,11 @@
           "$ref": "#/$defs/sha256Digest"
         }
       }
+    },
+    "commitCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 64
     },
     "resultOutcome": {
       "enum": ["completed", "blocked", "needs-review"]

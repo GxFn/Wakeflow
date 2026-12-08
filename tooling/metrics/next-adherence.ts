@@ -16,6 +16,7 @@ import {
   type RuntimeRoot,
   type RuntimeRoute,
 } from "./archive-runtime.js";
+import { readUsageFiles, type UsageCall } from "./usage-metrics.js";
 
 /**
  * Wakeflow Tooling / Metrics：下一步的遵循率（`wf metrics next`，测量清单 A1、A2）。
@@ -36,6 +37,12 @@ import {
  *
  * 看不见的：只读调用、窗口与认领的路线（它们不写提交）、Controller 那一刻实际看到的 `next`（工具结果、`status`
  * 或窗口一级的下一步），以及被拒绝而没有留下提交的调用。只读。
+ *
+ * 给了工作区（`--root`，1.4.12）时，第 k+1 条提交改拿那之前显示过的 `next` 比：用量行抄着结果显示的前沿与责任方
+ * （ADR-0034 的 2026-12-07 补记），取这个 Demand 的、时刻落在第 k 条与第 k+1 条提交之间的最后一行，只认结果的
+ * `next` 就是这个 Demand 的 `next` 的那些工具（`shownNextBetween`；verify 与预览不算）；没有这样一行的那一步照旧
+ * 重放。显示给哪个窗口都一样：两条提交之间每个列出的结果读同一条路线。行里没有目标，所以显示的前沿与重放的不同时
+ * 只比前沿的种类。
  */
 
 export type AdherenceClass = "named" | "other-frontier" | "no-frontier" | "not-called-for";
@@ -44,7 +51,7 @@ export interface AdherenceStep {
   /** 被分类的提交（从 2 起）。 */
   readonly commit: number;
   readonly class: AdherenceClass | "route-unavailable";
-  /** 前一条提交之后路线的 `next` 前沿。 */
+  /** 前一条提交之后的 `next` 前沿：给了工作区且那一步有显示它的用量行时是显示的那个，否则是重放的。 */
   readonly next: string | null;
   /** 这条提交推进的前沿（`no-frontier` 时是它的事件说明）。 */
   readonly done: string;
@@ -77,6 +84,8 @@ export interface DemandAdherence {
    */
   readonly nextPastGap: readonly number[] | null;
   readonly steps: readonly AdherenceStep[];
+  /** 拿用量行上显示的 `next` 比的步数，与其中显示的前沿和重放的不同的步数（没给工作区时都是 0）。 */
+  readonly shown: Readonly<{ steps: number; differs: number }>;
 }
 
 export interface NextAdherenceReport {
@@ -108,16 +117,102 @@ export interface NextAdherenceReport {
     }>;
     /** 各 Demand 的 `nextPastGap` 之和；运行时没有规划事实时为 null。 */
     nextPastGap: number | null;
+    /** 没给工作区为 null。 */
+    shown: Readonly<{ steps: number; differs: number }> | null;
   }>;
   readonly unseen: readonly string[];
 }
 
+const UNSEEN_SHOWN =
+  "the next the Controller was actually shown (tool result, status, window-level next) is not recorded";
+
 const UNSEEN = Object.freeze([
   "read-only calls (status, verify, inspect_board, inspect_target_result_review) leave no commit",
   "window and claim routes (register_window_binding, pod) are not in the Demand stream",
-  "the next the Controller was actually shown (tool result, status, window-level next) is not recorded",
+  UNSEEN_SHOWN,
   "refused or failed calls leave no commit",
 ]);
+
+/**
+ * 结果的 `next` 就是这个 Demand 的 `next` 的工具（1.4.12 批 R 的评审）：追加 Demand 流的七个工具与带 `demandId` 的
+ * status 每次都是；快速、续接、完成、取消与证据只在应用时是（预览点名同一个动作的应用，`demand-complete-apply`
+ * 一类；被阻塞的预览显示 Controller 而没有前沿，不能读成显示了"没有前沿"）。verify 不算：它的 `next` 是工作区一级的
+ * （门全过时没有前沿，门没过时是维护）。建立 Demand 的应用不在里面：它的行不带 Demand（请求没有 `demandId`，结果只在
+ * `publication` 里带它），之后那一步照旧重放（第二眼 F3）。
+ */
+const DEMAND_NEXT_TOOLS = Object.freeze([
+  "plan_target_task",
+  "prepare_delivery",
+  "record_delivery_outcome",
+  "rearm_delivery",
+  "import_target_result",
+  "record_implementation_review_decision",
+  "record_test_review_decision",
+  "status",
+]);
+const DEMAND_NEXT_APPLIES = Object.freeze([
+  "quick_demand",
+  "continue_demand",
+  "complete_demand",
+  "cancel_demand",
+  "record_evidence",
+]);
+
+/**
+ * 一个 Demand 自己的 `next` 能点名的前沿：路线的 18 种（status 结果 Schema 的 `frontier`），被打断事务的恢复，规划
+ * 事实读不出（1.4.12 批 N1），归档之后的续接。别的前沿（窗口、维护、制品）不是这个 Demand 的下一步。
+ */
+export const DEMAND_NEXT_FRONTIERS = Object.freeze([
+  "implementation-task-planning",
+  "research-completion-required",
+  "demand-completion-preflight",
+  "test-task-planning",
+  "decision-required",
+  "implementation-delivery-planning",
+  "implementation-host-effect-execution",
+  "implementation-target-result-import",
+  "implementation-host-effect-rearm",
+  "implementation-result-review",
+  "implementation-review-blocked",
+  "test-delivery-planning",
+  "test-host-effect-execution",
+  "test-target-result-import",
+  "test-result-review",
+  "test-delivery-rerun-planning",
+  "test-review-blocked",
+  "test-host-effect-rearm",
+  "demand-recovery",
+  "planning-facts-unreadable",
+  "demand-continuation",
+]);
+
+function showsDemandNext(call: UsageCall): boolean {
+  const applied =
+    DEMAND_NEXT_TOOLS.includes(call.tool) ||
+    (DEMAND_NEXT_APPLIES.includes(call.tool) && (call.op ?? "").split(",").includes("mode=apply"));
+  return (
+    applied &&
+    call.nextOwner !== null &&
+    (call.next === null || DEMAND_NEXT_FRONTIERS.includes(call.next))
+  );
+}
+
+/**
+ * 第 k+1 条提交之前显示的 `next` 前沿：这个 Demand 的、结果的 `next` 是它的 `next` 的用量行里（见上），时刻在
+ * `[from, until)` 的最后一行（行在结果建好之后写，所以写出第 k 条提交的那次调用自己的行也在里面）；没有为
+ * undefined，前沿为 null 是显示了"没有前沿"。
+ */
+export function shownNextBetween(
+  calls: readonly UsageCall[],
+  demandId: string,
+  from: number,
+  until: number,
+): string | null | undefined {
+  return calls.findLast(
+    (call) =>
+      call.demand === demandId && showsDemandNext(call) && call.at >= from && call.at < until,
+  )?.next;
+}
 
 const NO_FRONTIER_LABELS: Readonly<Record<string, string>> = Object.freeze({
   "evidence.managed-evidence-recorded": "evidence",
@@ -133,7 +228,7 @@ const NO_FRONTIER_LABELS: Readonly<Record<string, string>> = Object.freeze({
  * 一条提交推进的前沿：可能的前沿种类（同一事件在实现与测试、首次与重来时种类不同）与它的目标。`replaced`：取代
  * 规划同时推进的被取代目标的前沿。
  */
-interface Advance {
+export interface Advance {
   readonly kinds: readonly string[];
   readonly targetTaskId: string | null;
   readonly replaced?: Readonly<{ kinds: readonly string[]; targetTaskId: string }>;
@@ -252,7 +347,7 @@ function noFrontierLabel(event: RuntimeEvent): string {
   return NO_FRONTIER_LABELS[event.eventType] ?? event.eventType;
 }
 
-type CommitAdvance = Readonly<{ advance: Advance }> | Readonly<{ label: string }>;
+export type CommitAdvance = Readonly<{ advance: Advance }> | Readonly<{ label: string }>;
 
 /** 一条提交推进的前沿：它的第一个能推进前沿的事件；一个都没有时是它第一个事件的说明。 */
 function commitAdvance(events: readonly TimedEvent[], maps: StreamMaps): CommitAdvance {
@@ -275,11 +370,15 @@ function sameTarget(
     : frontier.target?.targetTaskId === targetTaskId;
 }
 
-/** 把一条提交按前一条之后的路线归类，并给出它推进的前沿（A2 用）。取代规划先按规划、再按被取代目标的前沿比对。 */
-function classify(
+/**
+ * 把一条提交按前一条之后的路线归类，并给出它推进的前沿（A2 用）。取代规划先按规划、再按被取代目标的前沿比对。
+ * 导出给测试。
+ */
+export function classify(
   route: RuntimeRoute,
   next: RuntimeNext,
   advanced: CommitAdvance,
+  anyTarget = false,
 ): Readonly<{ class: AdherenceClass; done: string; frontier: string | null }> {
   if ("label" in advanced) return { class: "no-frontier", done: advanced.label, frontier: null };
   const { kinds } = advanced.advance;
@@ -287,8 +386,9 @@ function classify(
     advanced.advance,
     ...(advanced.advance.replaced === undefined ? [] : [advanced.advance.replaced]),
   ];
-  const nextTarget = next.subject?.targetTaskId ?? null;
   for (const alternative of alternatives) {
+    // `anyTarget`：显示的前沿与重放的不同，行里没有目标，对每个备选只比种类。
+    const nextTarget = anyTarget ? alternative.targetTaskId : (next.subject?.targetTaskId ?? null);
     if (
       next.frontier !== null &&
       alternative.kinds.includes(next.frontier) &&
@@ -386,14 +486,17 @@ async function routeAt(
   );
 }
 
-async function replayDemand(
+/** 一个归档逐条提交的重放（`--root` 时拿显示过的 `next` 比）。导出给测试，运行时由调用方给。 */
+export async function replayDemand(
   runtime: ArchiveRuntime,
   ledger: RuntimeRoot,
   authority: RuntimeArchivedAuthority,
   number: number,
   demandId: string,
   strict: StrictArchive,
+  usage: readonly UsageCall[] | null,
 ): Promise<DemandAdherence> {
+  const shown = { steps: 0, differs: 0 };
   const state: ReplayState = {
     maps: { workTypes: new Map(), deliveries: new Map(), ordinals: new Map() },
     trails: new Map(),
@@ -408,6 +511,7 @@ async function replayDemand(
   const steps: AdherenceStep[] = [];
   let nextPastGap: number[] | null = [];
   const eventsOf = (commit: number) => strict.events.filter((entry) => entry.commit === commit);
+  const atOf = (commit: number) => eventsOf(commit)[0]?.at ?? Number.NaN;
   // 提交 1 只有发布事件，没有路线在它之前；从提交 2 起，每条提交按前一条之后的路线归类。
   commitAdvance(eventsOf(1), state.maps);
   for (let commit = 2; commit <= strict.commits.length; commit += 1) {
@@ -423,7 +527,15 @@ async function replayDemand(
       trackRecurrence(state, commit, events, advanced, null);
       continue;
     }
-    const verdict = classify(routed.route, routed.next, advanced);
+    const frontier =
+      usage === null
+        ? undefined
+        : shownNextBetween(usage, demandId, atOf(commit - 1), atOf(commit));
+    const differs = frontier !== undefined && frontier !== routed.next.frontier;
+    const next = frontier === undefined ? routed.next : { ...routed.next, frontier };
+    if (frontier !== undefined) shown.steps += 1;
+    if (differs) shown.differs += 1;
+    const verdict = classify(routed.route, next, advanced, differs);
     classes[verdict.class] += 1;
     if (routed.gap === null) nextPastGap = null;
     else if (
@@ -434,11 +546,11 @@ async function replayDemand(
     ) {
       nextPastGap.push(commit);
     }
-    steps.push({ commit, class: verdict.class, next: routed.next.frontier, done: verdict.done });
+    steps.push({ commit, class: verdict.class, next: next.frontier, done: verdict.done });
     if (verdict.class === "no-frontier")
       noFrontier[verdict.done] = (noFrontier[verdict.done] ?? 0) + 1;
     if (verdict.class === "other-frontier" || verdict.class === "not-called-for") {
-      const pair = `${routed.next.frontier ?? "none"} -> ${verdict.done}`;
+      const pair = `${next.frontier ?? "none"} -> ${verdict.done}`;
       notNextPairs[pair] = (notNextPairs[pair] ?? 0) + 1;
     }
     trackRecurrence(state, commit, events, advanced, verdict.frontier);
@@ -454,10 +566,14 @@ async function replayDemand(
     recurrences: state.recurrences,
     nextPastGap,
     steps,
+    shown,
   };
 }
 
-function aggregateOf(demands: readonly DemandAdherence[]): NextAdherenceReport["aggregate"] {
+function aggregateOf(
+  demands: readonly DemandAdherence[],
+  usage: boolean,
+): NextAdherenceReport["aggregate"] {
   const classes = emptyClasses();
   const pairs: Record<string, number> = {};
   const noFrontier: Record<string, number> = {};
@@ -494,6 +610,12 @@ function aggregateOf(demands: readonly DemandAdherence[]): NextAdherenceReport["
     nextPastGap: demands.some((demand) => demand.nextPastGap === null)
       ? null
       : demands.reduce((sum, demand) => sum + (demand.nextPastGap?.length ?? 0), 0),
+    shown: usage
+      ? {
+          steps: demands.reduce((sum, demand) => sum + demand.shown.steps, 0),
+          differs: demands.reduce((sum, demand) => sum + demand.shown.differs, 0),
+        }
+      : null,
   };
 }
 
@@ -513,8 +635,19 @@ function startedBefore(archive: ReadArchive, since: number): boolean {
  * 修订 1 不早于它的归档。
  */
 export async function measureNextAdherence(
-  request: Readonly<{ ledger: string; artifact: string; since?: string | null }>,
+  request: Readonly<{
+    ledger: string;
+    artifact: string;
+    since?: string | null;
+    workspace?: string | null;
+  }>,
 ): Promise<NextAdherenceReport> {
+  const usage =
+    request.workspace == null
+      ? null
+      : readUsageFiles(request.workspace).calls.filter(
+          (call) => call.demand !== null && call.nextOwner !== null,
+        );
   const runtime = await loadArchiveRuntime(request.artifact);
   const since = request.since ?? null;
   const listed = await readLedgerArchives(runtime, request.ledger);
@@ -541,6 +674,7 @@ export async function measureNextAdherence(
             archive.number,
             archive.demandId,
             archive.strict,
+            usage,
           ),
         );
       } catch (error: unknown) {
@@ -563,7 +697,14 @@ export async function measureNextAdherence(
       unreadable,
     },
     demands,
-    aggregate: aggregateOf(demands),
-    unseen: UNSEEN,
+    aggregate: aggregateOf(demands, usage !== null),
+    unseen:
+      usage === null
+        ? UNSEEN
+        : UNSEEN.map((entry) =>
+            entry === UNSEEN_SHOWN
+              ? "the next the Controller was shown is read from the usage lines only where they carry it (1.4.12 and later); a shown frontier is compared by kind, the lines name no target"
+              : entry,
+          ),
   };
 }

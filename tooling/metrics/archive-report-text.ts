@@ -595,6 +595,9 @@ export function renderNextAdherenceReport(report: NextAdherenceReport): string {
           ? "not measured (the runtime has no planning facts)"
           : plural(aggregate.nextPastGap, "step")
       }`,
+      aggregate.shown === null
+        ? "next replayed at every step (--root reads the next shown on the usage lines)"
+        : `next as shown on the usage lines at ${plural(aggregate.shown.steps, "step")}, ${count(aggregate.shown.differs)} of them not the replayed next; the rest replayed`,
     ]),
     ...row("A2", "Same frontier", [
       `${plural(recurrences.count, "recurrence")} in ${plural(recurrences.demands, "Demand")} with no evidence and no new result between: ${frontierText(

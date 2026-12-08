@@ -138,7 +138,9 @@ export type LiveAssertion =
   | Readonly<{ kind: "nudges"; slot: string; count: LiveCount }>
   /**
    * 段里的公共工具调用（用量记录）：工具不带 `wakeflow_` 前缀，`op` 是记录里的一对（`operation=replace`）。用量
-   * 不带窗口，所以这一条不分窗口。
+   * 不带调用的窗口，所以这一条不分调用方。1.4.12 起行里抄着结果的几样（ADR-0034 的 2026-12-07 补记）：`slot` 是窗口
+   * inspect 查看的那个槽（行里的配置槽对上这个槽在配置里的窗口），`judgment` 是 inspect 给的判断
+   * （`condition/action[/reason]`，整串相等），`next`、`nextOwner` 是结果显示的前沿与责任方。
    */
   | Readonly<{
       kind: "calls";
@@ -146,6 +148,10 @@ export type LiveAssertion =
       op?: string;
       ok?: boolean;
       reason?: string;
+      slot?: string;
+      judgment?: string;
+      next?: string;
+      nextOwner?: string;
       count: LiveCount;
     }>
   /** 窗口的工作认领：段首、段末在不在，段里强制释放的回执数。 */
@@ -222,6 +228,7 @@ export function slotsOfAssertion(assertion: LiveAssertion): readonly string[] {
     case "startOrder":
       return [assertion.slot, ...assertion.before];
     case "calls":
+      return assertion.slot === undefined ? [] : [assertion.slot];
     case "demand":
     case "landing":
     case "saved":

@@ -8,6 +8,7 @@ import {
   IMPLEMENTATION_REVIEW_DECISION_TOOL,
   IMPORT_TARGET_RESULT_TOOL,
 } from "../../../src/capabilities/result-review/tool.js";
+import { renderToolUsageLine } from "../../../src/entrypoints/wakeflow-tool-usage-record.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import type { DeliveredTarget } from "../../governance/delivery/delivery-workspace.fixture.js";
 import {
@@ -38,7 +39,9 @@ useDisposableDurability();
  * 上报的提交由导入核实并自动记成证据（ADR-0028 决定 4–6），2 级（能力）测试：产品仓库是真实的 Git 仓库，
  * 报告里的提交在导入那一次调用里被只读地观察——仓库里没有的提交让导入被拒并点名；真实的提交在结果落账
  * 之后各记成一条受管证据，评审单元把它们列成已核实，Controller 直接引用它们接受。仓库不可观察（夹具
- * 默认的普通目录）时导入照旧通过，那个提交在单元里显示为未核实。
+ * 默认的普通目录）时导入照旧通过，那个提交在单元里显示为未核实。导入结果的 `commitRecording`（1.4.12）数出每个
+ * 上报的提交落到了哪一类：新记下、重放时早已记下、拿不到观察、超出每次导入八条的上限而没有去记、记的时候出错
+ * （出错就停下，后面的计作没有去记）；用量行的 `commits` 由真的记录器从这份结果抄出。
  *
  * 投递夹具的任务包固定 leave-uncommitted，completed 的结果不能带提交；这里的报告用 needs-review，
  * 它不受提交期望约束，接受时由 Controller 按锚点绑定证据。
@@ -116,6 +119,36 @@ async function importReport(
   );
 }
 
+/** 导入结果的 `commitRecording`：没给的计数是零。 */
+function recording(counts: Readonly<Record<string, number>>) {
+  return {
+    recorded: 0,
+    alreadyRecorded: 0,
+    unobserved: 0,
+    blocked: 0,
+    failed: 0,
+    skipped: 0,
+    ...counts,
+  };
+}
+
+/** 真的记录器从这份导入结果抄出的 `commits`。 */
+function usageCommits(result: unknown): unknown {
+  const line = renderToolUsageLine(
+    {
+      tool: "wakeflow_import_target_result",
+      request: { report: { workType: "implementation" } },
+      outcome: { ok: true, result },
+      milliseconds: 1,
+    },
+    { role: null, version: null },
+    new Date(REVIEW_FIXTURE_REPORTED_AT),
+    0,
+  );
+  ok(line !== null);
+  return (JSON.parse(line) as Record<string, unknown>).commits;
+}
+
 function recordedManifest(fixture: Readonly<DeliveryWorkspaceFixture>, evidenceId: string) {
   return JSON.parse(
     readFileSync(
@@ -163,6 +196,9 @@ test("真实仓库里上报的提交：不存在的提交让导入被拒；真�
     const content = await committedContent(fixture, delivered, [first, second]);
     const imported = await importReport(fixture, delivered, content, "fixture-import-commits");
     equal(imported.status, "committed");
+    // 结果带着这一次记提交证据的计数（1.4.12），用量行由真的记录器从这份结果抄出来。
+    deepEqual(plain(imported.commitRecording), recording({ recorded: 2 }));
+    equal(usageCommits(imported), "recorded=2");
     await landFixtureTargetCompletion(fixture, fixture.route);
 
     const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId);
@@ -188,6 +224,7 @@ test("真实仓库里上报的提交：不存在的提交让导入被拒；真�
     // 重放同一次导入不重复登记：同一个提交的证据身份是确定的。
     const replayed = await importReport(fixture, delivered, content, "fixture-import-commits");
     equal(replayed.event.eventId, imported.event.eventId);
+    deepEqual(plain(replayed.commitRecording), recording({ alreadyRecorded: 2 }));
     const again = await inspectFixtureReview(fixture, fixture.targetTaskId);
     equal(again.eventStream.streamRevision, inspection.eventStream.streamRevision);
     deepEqual(plain(again.reviewUnit.reportedCommits), reported);
@@ -224,6 +261,8 @@ test("仓库不可观察时不拦导入：产品目录不是 Git 仓库，上报
       await committedContent(fixture, delivered, [reportedCommit]),
       "fixture-import-unobservable",
     );
+    deepEqual(plain(imported.commitRecording), recording({ unobserved: 1 }));
+    equal(usageCommits(imported), "unobserved=1");
     await landFixtureTargetCompletion(fixture, fixture.route);
     const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId);
     equal(inspection.eventStream.streamRevision, imported.event.streamRevision);
@@ -245,11 +284,68 @@ test("仓库不可观察时不拦导入：产品目录不是 Git 仓库，上报
   try {
     await registerFixtureControllerWindow(uncommitted);
     const delivered = await deliverFixtureTarget(uncommitted);
-    await importFixtureImplementationResult(uncommitted, delivered);
+    const imported = await importFixtureImplementationResult(uncommitted, delivered);
+    // 没有上报提交：计数都是零，行里没有 commits。
+    deepEqual(plain(imported.commitRecording), recording({}));
+    equal(usageCommits(imported), undefined);
     await landFixtureTargetCompletion(uncommitted, uncommitted.route);
     const inspection = await inspectFixtureReview(uncommitted, uncommitted.targetTaskId);
     equal("reportedCommits" in inspection.reviewUnit, false);
   } finally {
     await cleanupDeliveryWorkspaceFixture(uncommitted);
+  }
+});
+
+test("每次导入至多记八个提交，其余计作没有去记；记的时候出错就停下，出错的那个计一次，后面的计作没有去记，结果照样落账", async () => {
+  const fixture = await createDeliveryWorkspaceFixture();
+  try {
+    await registerFixtureControllerWindow(fixture);
+    const delivered = await deliverFixtureTarget(fixture);
+    const { git, commit } = productGit(fixture);
+    git("init", "--quiet", "--initial-branch=main");
+    const commits = Array.from({ length: 10 }, (_, index) =>
+      commit(`file-${index}.txt`, `${index}\n`),
+    );
+    const imported = await importReport(
+      fixture,
+      delivered,
+      await committedContent(fixture, delivered, commits),
+      "fixture-import-ten-commits",
+    );
+    equal(imported.status, "committed");
+    deepEqual(plain(imported.commitRecording), recording({ recorded: 8, skipped: 2 }));
+    equal(usageCommits(imported), "recorded=8,skipped=2");
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(fixture);
+  }
+
+  const failing = await createDeliveryWorkspaceFixture();
+  try {
+    await registerFixtureControllerWindow(failing);
+    const delivered = await deliverFixtureTarget(failing);
+    const { git, commit } = productGit(failing);
+    git("init", "--quiet", "--initial-branch=main");
+    // 第一个提交改了一条比证据清单的路径上限（4096）还长的路径：Git 收它，记证据时清单建不出来而抛出。
+    const blob = git("hash-object", "-w", "--stdin");
+    const longPath = Array.from({ length: 25 }, (_, index) => `${index}`.padEnd(200, "x")).join(
+      "/",
+    );
+    git("update-index", "--add", "--cacheinfo", `100644,${blob},${longPath}`);
+    git("commit", "--quiet", "--message", "long path");
+    const commits = [
+      git("rev-parse", "HEAD"),
+      ...["one", "two"].map((name) => commit(`${name}.txt`, `${name}\n`)),
+    ];
+    const imported = await importReport(
+      failing,
+      delivered,
+      await committedContent(failing, delivered, commits),
+      "fixture-import-recording-fails",
+    );
+    equal(imported.status, "committed");
+    deepEqual(plain(imported.commitRecording), recording({ failed: 1, skipped: 2 }));
+    equal(usageCommits(imported), "failed=1,skipped=2");
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(failing);
   }
 });

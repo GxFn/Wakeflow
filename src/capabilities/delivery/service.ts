@@ -188,11 +188,11 @@ function isCallbackPermit(outcome: RearmOutcome): outcome is CallbackPermitOutco
  * 这里与 `replayPermit` 是"发出许可"的唯一边界：签发前置（本宿主资产核对，`assertHostAssetsCurrent`）
  * 在每条签发路径取得路由之后、追加或取声明之前统一执行，而不是在边界之后补查（W16）。
  */
-async function materializedPermit(
+async function materializedPermit<Permit extends RearmOutcome>(
   context: SliceContext,
-  permit: RearmOutcome,
+  permit: Permit,
   aggregate: Readonly<DemandEventSourcingAggregate>,
-): Promise<Readonly<DemandEventSourcingAggregate>> {
+): Promise<Readonly<{ aggregate: Readonly<DemandEventSourcingAggregate>; outcome: Permit }>> {
   if (isCallbackPermit(permit)) {
     await materializeDeliveryPermitPrompt(
       context.authority.demandRoot,
@@ -210,7 +210,7 @@ async function materializedPermit(
       signalOptions(context.execution.signal),
     );
   }
-  return aggregate;
+  return { aggregate, outcome: permit };
 }
 
 interface OutcomeOutcome {

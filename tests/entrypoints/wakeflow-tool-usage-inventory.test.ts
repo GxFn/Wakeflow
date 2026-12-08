@@ -7,6 +7,11 @@
  * 测试都会失败，于是"记不记它"是一次有意的决定。更深的成员与数组里的成员是请求的内容而不是调用的形状，
  * 不在清点范围内。结果顶层 `status` 的取值同样与封闭表对起来。Schema 取自工具登记的常量，也就是运行时用的
  * 那一份。
+ *
+ * 1.4.12 从结果里抄的四样也在这里对（ADR-0034 的 2026-12-07 补记）：`next.owner` 的枚举之并就是记录器的责任方表；
+ * status 路线里的前沿种类都在内核的前沿表里（记录器只认那张表，路线多一种前沿而表没跟上，行里就会丢掉它）；窗口
+ * inspect 的判断三个成员的枚举与记录器认的三个集合逐一相同；导入结果的 `commitRecording` 的成员与上限就是记录器的
+ * 计数表。
  */
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { test } from "node:test";
@@ -14,9 +19,13 @@ import { test } from "node:test";
 import type { WakeflowToolName } from "../../src/contracts/vocabulary/wakeflow-tool-names.js";
 import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import {
+  TOOL_USAGE_COMMIT_COUNTS,
+  TOOL_USAGE_NEXT_OWNERS,
   TOOL_USAGE_OPERATIONS,
   TOOL_USAGE_RESULT_STATUSES,
+  TOOL_USAGE_WINDOW_JUDGMENT,
 } from "../../src/entrypoints/wakeflow-tool-usage-record.js";
+import { NEXT_FRONTIER_TABLE } from "../../src/kernel/next-projection.js";
 
 type Schema = Readonly<Record<string, unknown>>;
 
@@ -167,7 +176,7 @@ test("请求里带枚举的成员要么在操作表里且取值逐一相同，�
   }
 });
 
-test("then 只属于实现评审决定：它的两个成员在请求 Schema 里，别的工具没有", () => {
+test("只看在不在的成员：then 属于实现评审决定，liveness 属于窗口登记；它们都在请求 Schema 的顶层，别的工具没有", () => {
   for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
     const presence = TOOL_USAGE_OPERATIONS[tool.name].flatMap((entry) =>
       "present" in entry ? [entry] : [],
@@ -178,6 +187,12 @@ test("then 只属于实现评审决定：它的两个成员在请求 Schema 里�
       equal(presence.length, 1);
       deepEqual(presence[0]?.present, { plan: "thenPlan", complete: "thenComplete" });
       deepEqual(followUps, ["thenComplete", "thenPlan"]);
+    } else if (tool.name === "wakeflow_register_window_binding") {
+      // 1.4.12：inspect 带没带存活观察；release-claim 的存活观察在 `evidence` 里，不在顶层，不算。
+      equal(presence.length, 1);
+      deepEqual(presence[0]?.present, { present: "liveness" });
+      ok(properties.has("liveness"));
+      deepEqual(followUps, [], tool.name);
     } else {
       deepEqual(presence, [], tool.name);
       deepEqual(followUps, [], tool.name);
@@ -198,6 +213,95 @@ test("结果顶层 status 的取值之并就是封闭表", () => {
   deepEqual(sorted(statuses), sorted(TOOL_USAGE_RESULT_STATUSES));
 });
 
+test("结果的 next.owner 的枚举之并就是责任方表；20 个工具的结果带 next，只有评审单元的读取不带", () => {
+  const owners = new Set<string>();
+  const withNext: string[] = [];
+  for (const tool of WAKEFLOW_PUBLIC_TOOLS) {
+    const values = enumeratedMembers(tool.resultSchema).get("next.owner");
+    if (values === undefined) continue;
+    withNext.push(tool.name);
+    for (const value of values) owners.add(value);
+  }
+  deepEqual(
+    sorted(owners),
+    sorted(TOOL_USAGE_NEXT_OWNERS),
+    "next.owner differs from the recorder's owner table: change the kernel's NextOwner (the table lists it) and NEXT_OWNERS in tooling/metrics/usage-metrics.ts",
+  );
+  equal(
+    withNext.length,
+    20,
+    "a tool's result gained or lost next: say in ADR-0034 which lines carry next, then change this count",
+  );
+  equal(
+    withNext.includes("wakeflow_inspect_target_result_review"),
+    false,
+    "the review unit's read now carries next: the live check's calls predicate counts a successful line without next as lacking it, so check that rule",
+  );
+});
+
+test("status 路线里的每一种前沿都在内核的前沿表里：行里的 next 只认那张表", () => {
+  const status = WAKEFLOW_PUBLIC_TOOLS.find((tool) => tool.name === "wakeflow_status");
+  ok(status !== undefined);
+  const kinds = branches(status.resultSchema, { $ref: "#/$defs/frontier" }).flatMap((branch) =>
+    isSchema(branch.properties) && "kind" in branch.properties
+      ? branches(status.resultSchema, branch.properties.kind).flatMap(stringValues)
+      : [],
+  );
+  equal(
+    kinds.length,
+    18,
+    "the status route kinds changed: put each new kind in NEXT_FRONTIER_TABLE and in DEMAND_NEXT_FRONTIERS (tooling/metrics/next-adherence.ts), then change this count",
+  );
+  for (const kind of kinds) {
+    ok(
+      Object.hasOwn(NEXT_FRONTIER_TABLE, kind),
+      `${kind}: a route kind outside the kernel's frontier table is never written as next; add it to NEXT_FRONTIER_TABLE`,
+    );
+  }
+});
+
+test("窗口 inspect 的判断：三个成员的枚举与记录器认的三个集合逐一相同", () => {
+  const binding = WAKEFLOW_PUBLIC_TOOLS.find(
+    (tool) => tool.name === "wakeflow_register_window_binding",
+  );
+  ok(binding !== undefined);
+  const schema = enumeratedMembers(binding.resultSchema);
+  for (const member of ["condition", "action", "reason"] as const) {
+    deepEqual(
+      sorted(schema.get(`judgment.${member}`) ?? []),
+      sorted(TOOL_USAGE_WINDOW_JUDGMENT[member]),
+      `judgment.${member} differs from the recorder's set: the recorder reads the window-judgment vocabulary, so change the value there rather than the schema alone, and widen JUDGMENT_PATTERN in tooling/metrics/usage-metrics.ts if a token passes 40 characters`,
+    );
+  }
+});
+
+test("导入结果的 commitRecording：成员与上限就是记录器的计数表", () => {
+  const imported = WAKEFLOW_PUBLIC_TOOLS.find(
+    (tool) => tool.name === "wakeflow_import_target_result",
+  );
+  ok(imported !== undefined);
+  const root = imported.resultSchema;
+  const properties = isSchema(root.properties) ? root.properties : {};
+  const objects = branches(root, properties.commitRecording).filter((branch) =>
+    isSchema(branch.properties),
+  );
+  equal(objects.length, 1, "commitRecording is null or one object of counts");
+  const counts = objects[0]?.properties as Schema;
+  deepEqual(
+    Object.keys(counts),
+    [...TOOL_USAGE_COMMIT_COUNTS],
+    "commitRecording's members differ from the recorder's count table: change TOOL_USAGE_COMMIT_COUNTS and COMMIT_PAIR_PATTERN in tooling/metrics/usage-metrics.ts with the schema",
+  );
+  for (const key of TOOL_USAGE_COMMIT_COUNTS) {
+    const count = resolve(root, counts[key]);
+    deepEqual(
+      [count?.type, count?.minimum, count?.maximum],
+      ["integer", 0, 64],
+      `${key}: a count is an integer from 0 to 64 (a report names at most 64 commits); a new bound changes COMMIT_COUNT_MAXIMUM in the recorder and the size pin`,
+    );
+  }
+});
+
 test("表里的每个记号都是可以原样进行的短记号", () => {
   const token = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
   for (const [tool, members] of Object.entries(TOOL_USAGE_OPERATIONS)) {
@@ -208,4 +312,17 @@ test("表里的每个记号都是可以原样进行的短记号", () => {
     }
   }
   for (const status of TOOL_USAGE_RESULT_STATUSES) ok(token.test(status), status);
+  // 1.4.12 从结果里抄的记号：前沿、责任方与判断的三个集合同样是短记号，计数的键是成员名。
+  const shortToken = (value: string) =>
+    `${value}: a token copied onto the line is lower-case kebab-case; rename it, or the parser drops it`;
+  for (const frontier of Object.keys(NEXT_FRONTIER_TABLE)) {
+    ok(token.test(frontier), shortToken(frontier));
+  }
+  for (const owner of TOOL_USAGE_NEXT_OWNERS) ok(token.test(owner), shortToken(owner));
+  for (const values of Object.values(TOOL_USAGE_WINDOW_JUDGMENT)) {
+    for (const value of values) ok(token.test(value), shortToken(value));
+  }
+  for (const key of TOOL_USAGE_COMMIT_COUNTS) {
+    ok(/^[a-z][A-Za-z]*$/u.test(key), `${key}: a count key is the result member's camelCase name`);
+  }
 });

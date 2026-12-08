@@ -40,6 +40,7 @@ export const USAGE_OPERATION_UNIVERSE: Readonly<Record<string, UsageOperationMem
   ],
   wakeflow_register_window_binding: [
     ["operation", ["inspect", "register", "replace", "relocate", "decommission", "release-claim"]],
+    ["liveness", ["present"]],
   ],
   wakeflow_publish_requirement: [
     ["mode", MODES],
@@ -109,6 +110,13 @@ const OPERATION_PATTERN = new RegExp(`^${OPERATION_PAIR}(?:,${OPERATION_PAIR}){0
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$/u;
 const DEMAND_PATTERN =
   /^demand_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/** 1.4.12 从结果里抄的四样（ADR-0034 的 2026-12-07 补记），按写入方的词法认；对不上的当作没有。 */
+const WINDOW_SLOT_PATTERN =
+  /^(?:controller|design|test|product:repository_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:@worktree)?$/u;
+const JUDGMENT_PATTERN = /^[a-z][a-z-]{0,39}\/[a-z][a-z-]{0,39}(?:\/[a-z][a-z-]{0,39})?$/u;
+const NEXT_OWNERS: ReadonlySet<string> = new Set(["controller", "target", "test", "user", "none"]);
+const COMMIT_PAIR_PATTERN =
+  /^(recorded|alreadyRecorded|unobserved|blocked|failed|skipped)=([1-9][0-9]?)$/u;
 const INCIDENT_FILE_PATTERN =
   /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})-incident_.+\.json$/u;
 
@@ -150,6 +158,16 @@ export interface UsageCall {
   readonly role: Role;
   /** 行里没有（1.4.10 之前的写入方，或服务进程认不出调用窗口）为 null。 */
   readonly pod: Placement | null;
+  /**
+   * 1.4.12 起从结果里抄的：窗口 inspect 查看的配置槽（角色，产品窗口加 `:` 与仓库在配置里的键，工作树 pod 带
+   * `@worktree`）与判断（`condition/action[/reason]`），结果显示的 `next` 前沿与责任方，导入记提交证据的计数（只有
+   * 不为零的）。行里没有（更早的写入方、失败的调用、不带它的结果）为 null。
+   */
+  readonly window: string | null;
+  readonly judgment: string | null;
+  readonly next: string | null;
+  readonly nextOwner: string | null;
+  readonly commits: Readonly<Record<string, number>> | null;
   readonly version: string | null;
   readonly host: string;
 }
@@ -479,6 +497,19 @@ function placementOf(value: unknown): Placement | null {
   return PLACEMENTS.find((placement) => placement === value) ?? null;
 }
 
+/** `键=个数` 以逗号相连的提交计数；一对对不上、或一个键出现两次，整项当作没有。 */
+function commitCountsOf(value: unknown): Readonly<Record<string, number>> | null {
+  if (typeof value !== "string") return null;
+  const counts: Record<string, number> = {};
+  for (const pair of value.split(",")) {
+    const match = COMMIT_PAIR_PATTERN.exec(pair);
+    const key = match?.[1];
+    if (match === null || key === undefined || Object.hasOwn(counts, key)) return null;
+    counts[key] = Number(match[2]);
+  }
+  return counts;
+}
+
 /** 一行记录；必填字段（版本、时刻、耗时、工具、成败）有一个对不上就是读不出的行。 */
 function parseCall(line: string, host: string): { call: UsageCall; dropped: number } | null {
   let entry: unknown;
@@ -507,6 +538,14 @@ function parseCall(line: string, host: string): { call: UsageCall; dropped: numb
       demand: token(entry.demand, DEMAND_PATTERN),
       role: roleOf(entry.role),
       pod: placementOf(entry.pod),
+      window: token(entry.window, WINDOW_SLOT_PATTERN),
+      judgment: token(entry.judgment, JUDGMENT_PATTERN),
+      next: plainToken(entry.next),
+      nextOwner:
+        typeof entry.nextOwner === "string" && NEXT_OWNERS.has(entry.nextOwner)
+          ? entry.nextOwner
+          : null,
+      commits: commitCountsOf(entry.commits),
       version: token(entry.version, VERSION_PATTERN),
       host,
     },

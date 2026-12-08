@@ -9,7 +9,7 @@
  * 需求阶段与一个 Demand 的四个数；第三份照第一个真实的多仓库 Demand 搭，钉住搁下的结果不算停下；第四份钉住
  * 1.4.8 起才记下的两个数——搁置着等使用者的问题与质量护栏（归档之后查实的缺陷）——在只有更早的行、只有新行与
  * 两者混在一起时各说什么；第五份钉住 1.4.10 起行里的 pod 位置（清单 A6）：带了的按位置分开"按窗口角色"一行，
- * 没带的照旧。
+ * 没带的照旧；第六份钉住 1.4.12 起从结果里抄的四样：读进来、更早的行为 null、被改过的当作没有、报告不印它们。
  *
  * 1.4.11（登记 D17）起报告读归档不再自己解析事件，而是经一份制品的运行时严格读出（`archive-outcome.ts`）。
  * 手写的归档文件没有清单与摘要链，严格的读法读不出，所以这里的用例把同一批事件放在内存里，经与运行时那条路径
@@ -47,6 +47,7 @@ import type { RuntimeEvent } from "../../../tooling/metrics/archive-runtime.js";
 import {
   measureUsage,
   measureUsageWith,
+  readUsageFiles,
   USAGE_DIRECTORY_IN_HOST,
   USAGE_HOSTS_ROOT,
   USAGE_OPERATION_UNIVERSE,
@@ -565,8 +566,9 @@ test("报告的每个数：两个宿主、两个版本、坏行、归档与活�
       report.neverCalled.operations.length,
     ],
     // 1.4.8：两个评审决定工具各多记一个成员 `waitingOn.party`（两个取值），续接多记 `continuation.kind`（三个），
-    // 发布多记 `package.demandType`（四个）：已知的操作多十一个，都没被调用过。
-    [21, 87, 72],
+    // 发布多记 `package.demandType`（四个）：已知的操作多十一个，都没被调用过。1.4.12：窗口登记多记 inspect 带没带
+    // 存活观察（`liveness=present`），又多一个。
+    [21, 88, 73],
   );
   ok(report.neverCalled.operations.includes("maintain_workspace mode=apply"));
   equal(report.neverCalled.operations.includes("maintain_workspace mode=recover"), false);
@@ -1548,6 +1550,90 @@ test("调用窗口的 pod 位置（1.4.10，清单 A6）：带了位置的行按
     "12  By window role     Controller 4 (primary pod 2 / worktree pod 1 / placement not recorded 1),",
     "                       product 2 (worktree pod 1 / placement not recorded 1), design 0, test 0",
   ]);
+});
+
+test("从结果里抄的四样（1.4.12）：读进槽、判断、前沿、责任方与计数；更早的行这几项为 null，对不上词法的当作没有，报告不印它们", async (t) => {
+  const built = fixture(t);
+  const at = () => new Date("2026-12-07T09:00:00.000Z");
+  const recorder = createToolUsageRecorder("claude-code", { role: null, version: "1.4.12" }, at);
+  const repository = "repository_33333333-3333-4333-8333-333333333333";
+  await recorder.record(built.workspace, {
+    tool: "wakeflow_register_window_binding",
+    request: { operation: "inspect", liveness: { kind: "unobserved" } },
+    outcome: {
+      ok: true,
+      result: {
+        kind: "WakeflowWindowBindingInspection",
+        role: "product",
+        launchIntent: {
+          podPlacement: "worktree",
+          root: { kind: "repository", rootId: repository },
+        },
+        judgment: { condition: "switched", action: "ask-user", reason: "session-switched" },
+        next: { frontier: "window-registration", owner: "controller" },
+      },
+    },
+    milliseconds: 10,
+  });
+  const recording = { recorded: 2, alreadyRecorded: 0, unobserved: 1, blocked: 0, failed: 0 };
+  await recorder.record(built.workspace, {
+    tool: "wakeflow_import_target_result",
+    request: { demandId: DEMAND_B, report: { workType: "implementation" } },
+    outcome: {
+      ok: true,
+      result: { status: "committed", commitRecording: { ...recording, skipped: 0 } },
+    },
+    milliseconds: 10,
+  });
+  // 1.4.11 的写入方：同一种调用，行里没有这几项。
+  await createToolUsageRecorder("claude-code", { role: null, version: "1.4.11" }, at).record(
+    built.workspace,
+    { tool: "wakeflow_status", request: {}, outcome: ok200(), milliseconds: 10 },
+  );
+  // 被改过的成员：槽里塞了路径、判断里有空格、责任方不认得、计数写坏、前沿是一段 UUID。
+  appendFileSync(
+    built.usageFile("claude-code", "2026-12"),
+    `${JSON.stringify({ v: 1, at: "2026-12-07T09:00:01.000Z", ms: 1, tool: "wakeflow_status", ok: true, window: "product:/Users/x", judgment: "a b/c", next: "11111111-1111-4111-8111-111111111111", nextOwner: "everyone", commits: "recorded=2,recorded=3", version: null })}\n`,
+  );
+  const files = readUsageFiles(built.workspace);
+  equal(files.unreadableLines, 0);
+  deepEqual(
+    files.calls.map((call) => [
+      call.tool,
+      call.op,
+      call.window,
+      call.judgment,
+      call.next,
+      call.nextOwner,
+      call.commits,
+    ]),
+    [
+      [
+        "register_window_binding",
+        "operation=inspect,liveness=present",
+        `product:${repository}@worktree`,
+        "switched/ask-user/session-switched",
+        "window-registration",
+        "controller",
+        null,
+      ],
+      [
+        "import_target_result",
+        "report.workType=implementation",
+        null,
+        null,
+        null,
+        null,
+        { recorded: 2, unobserved: 1 },
+      ],
+      ["status", null, null, null, null, null, null],
+      ["status", null, null, null, null, null, null],
+    ],
+  );
+  // 报告照旧：这几项不进输出，仓库键也不。
+  const text = renderUsageReport(measure(built.workspace));
+  assertNoIdentifierOrPath(text, built.workspace);
+  equal(text.includes(repository), false);
 });
 
 test("读不出的归档不是没有归档：--scoreboard 说读不出并给出原因，完成的 Demand 不把它当作零；账本打不开时照实说", async (t) => {

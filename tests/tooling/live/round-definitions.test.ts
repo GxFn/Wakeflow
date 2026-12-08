@@ -229,6 +229,7 @@ test("a round definition that breaks a rule the type checker cannot see is refus
     [[row({ id: "Row One" })], "id"],
     [[row({ class: 2 })], "class"],
     [[row({ assert: [{ kind: "nudges", slot: "P9", count: 1 }] })], "slot"],
+    [[row({ assert: [{ kind: "calls", tool: "status", slot: "P9", count: 1 }] })], "slot"],
     [[row({ assert: [{ kind: "demand", measure: "criteria", count: 1 }] })], "demand"],
   ] as const) {
     throws(() => round(rows), new RegExp(`: ${problem}$`, "u"), problem);

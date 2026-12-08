@@ -33,9 +33,9 @@ useDisposableDurability();
 /**
  * 级别 2（能力）：追加工具的绑定（`defineDemandAppendTool`，主题 C 批 A）在预备工作区上的完整一次调用。用
  * 规划工具的合同配一个假规格（决定是一条取消命令，主体借一次真实规划的结果），验证：执行选项原样交给外壳
- * （过期制品守卫先于一切、写者戳盖在提交上）；收尾先于 `next`，本工具的阻塞项接在路由阻塞项之后；结果的框架
- * 与提交回执由绑定写、按合同准入；重放不再决定、照样收尾；主体不合结果 Schema 是 output-boundary，提交已经
- * 落下；提交之后快照重建不出是 io-failure/result-review-snapshot。
+ * （过期制品守卫先于一切、写者戳盖在提交上）；收尾先于 `next`、它交回的结局交给主体与阻塞项，本工具的阻塞项接在
+ * 路由阻塞项之后；结果的框架与提交回执由绑定写、按合同准入；重放不再决定、照样收尾；主体不合结果 Schema 是
+ * output-boundary，提交已经落下；提交之后快照重建不出是 io-failure/result-review-snapshot。
  */
 
 const CANCELLED_AT = parseUtcInstant("2026-08-29T12:40:00.000Z");
@@ -89,7 +89,7 @@ function fakeSpec(trace: string[], body: () => DemandAppendBody): FakeSpec {
     },
     settle: async (_scope, outcome, aggregate) => {
       trace.push(`settle:${outcome}`);
-      return aggregate;
+      return { aggregate, outcome: `${outcome}+settled` };
     },
     nextBlockers: (outcome) => [`fake-blocker-${outcome}`],
     body: (outcome, aggregate) => {
@@ -143,7 +143,13 @@ test("一次新提交：守卫先于一切，收尾先于 next 与主体，阻�
       trace.push("guard");
     },
   });
-  deepEqual(trace, ["guard", "decide", "committed", "settle:committed", "body:committed:3"]);
+  deepEqual(trace, [
+    "guard",
+    "decide",
+    "committed",
+    "settle:committed",
+    "body:committed+settled:3",
+  ]);
   equal(result.kind, "WakeflowTargetTaskPlanningResult");
   equal(result.schemaVersion, 1);
   equal(result.tool, "wakeflow_plan_target_task");
@@ -153,19 +159,19 @@ test("一次新提交：守卫先于一切，收尾先于 next 与主体，阻�
   equal(result.commit.commitId, deriveDemandCommitId(fixture.request.demandId, "binding-cancel"));
   equal(result.commit.commitSequence, 3);
   deepEqual(result.targetTask, planned.targetTask);
-  equal(result.next.blockers.at(-1), "fake-blocker-committed");
+  equal(result.next.blockers.at(-1), "fake-blocker-committed+settled");
   deepEqual(await storedWriter(fixture, "binding-cancel"), WRITER);
 
   trace.length = 0;
   const replayed = await tool.run(CODEX_TEST_HOST_RUNTIME, request(fixture, "binding-cancel"), {
     durability: "none",
   });
-  deepEqual(trace, ["replay", "settle:replayed", "body:replayed:3"]);
+  deepEqual(trace, ["replay", "settle:replayed", "body:replayed+settled:3"]);
   equal(replayed.status, "idempotent");
   deepEqual(replayed.event, result.event);
   deepEqual(replayed.commit, result.commit);
   equal(replayed.stateDigest, result.stateDigest);
-  equal(replayed.next.blockers.at(-1), "fake-blocker-replayed");
+  equal(replayed.next.blockers.at(-1), "fake-blocker-replayed+settled");
 });
 
 test("主体不合结果 Schema 是 output-boundary/result-schema，提交已经落下；改对的主体原样重放命中它", async (t) => {

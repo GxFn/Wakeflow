@@ -8,8 +8,9 @@
  * 工具自己写的），认领经治理的 `takeWorkClaim`，用量行经入口的 `renderToolUsageLine`（写入方丢掉的行也经它记下），
  * 出路的 Demand 经治理夹具与测试决定工具。手写的只有两样：助手的续跑短句记录（助手是要 tmux 或桌面进程视图、按
  * 墙钟落时刻的自包含脚本，进程内没有写入方；同一格式由 `claude-code-desktop-asset.test.ts` 跑发布的助手字节钉住），
- * 与评审 M1 那一类读不出的东西（经文件系统写坏一条真记录、一个真 Demand 的副本，这正是要测的）。标记由 `mark`
- * 写；没有快照的标记照驱动者手写的格式写。
+ * 与评审 M1 那一类读不出的东西（经文件系统写坏一条真记录、一个真 Demand 的副本，这正是要测的）；另有一处经文件
+ * 系统改配置：1.4.12 批 R 评审 SF2 那一例加第二个工作树 pod，让两个窗口共用一个槽，第二眼 F1 那一例再把 `feature-x`
+ * 去掉。标记由 `mark` 写；没有快照的标记，以及 F1 那一例把 Controller 槽映射到 pod 里的标记，照驱动者手写的格式写。
  *
  * 一次运行用提交的走查一轮（`walk-1.4.11`）的行 id 当段的标签：`mark` 真的写标记与快照；各谓词在这些段上经
  * `evaluateAssertion` 判，每个谓词一例通过、一例不过（RC-05：`kept` 的取值等于配置时不过）。评审的几条各有一例：
@@ -19,7 +20,10 @@
  * 没有结束标记、段是空的（S2）；没有快照的 pod 窗口不归属会话（S9）；出路连到那一步（S10）；有一个读不出的 Demand
  * 时按次序点名的 Demand 未观察（修正轮 MF2）。`mark` 与 `check` 前后工作区的整棵树（路径、大小、修改时刻）不变，
  * 也没有多出用量文件；文字回执里没有标识与路径；回执的比较；行的判决（驱动者陈述从不算通过，驱动者答"否"标为
- * "FAILED (driver)"）；参数的拒绝。落地与归档上的 Demand 量读真投递与真归档，在
+ * "FAILED (driver)"）；参数的拒绝。1.4.12：`calls` 的 `slot`、`judgment`、`next`、`nextOwner` 各一例通过、一例不过，
+ * 行由入口的渲染器从真的 inspect 结果抄出；pod 里的槽只数它自己的 inspect，行里缺那一项（槽与判断，以及按 `next`
+ * 筛时成功的行没有责任方）、两个窗口共用一个槽、槽的窗口在判定那一刻不在配置里时未观察（批 R 评审 SF1、SF2、SF3，
+ * 第二眼 F1、F4）。落地与归档上的 Demand 量读真投递与真归档，在
  * `tests/tooling/metrics/archive-metrics.load.test.ts` 与 `round-demand.load.test.ts`（lab 的工作区）。
  */
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
@@ -547,6 +551,15 @@ async function scenario(t: TestContext): Promise<Scenario> {
       reason: "window-session-switched",
     },
   );
+  // 1.4.12：Controller 随后 inspect 了 P1，行里抄着真的 inspect 结果的配置槽、判断与 next。
+  const inspected = await inspectWindow(workspace, RUNTIME, window("product").windowId);
+  usage(
+    workspace,
+    "10:44:30",
+    "wakeflow_register_window_binding",
+    { operation: "inspect", windowId: window("product").windowId },
+    { ok: true, result: inspected },
+  );
 
   // 段三：T 持有工作时插件更新：Controller 先以新制品重启自己（驱动者打的那一句先落在它的会话里，段首移到那条
   // 记录上），T 等它的结果导入之后才原地重启；推了一句；那段清空接替的对话结束了；孤儿认领经登记工具强制释放。
@@ -788,6 +801,16 @@ test("mark writes markers with read-only snapshots, the typed prompt anchors a s
         reason: "window-session-switched",
         count: 1,
       },
+      // 1.4.12：inspect 的是 P1 的槽，判断与真的 inspect 结果相同；它没有显示前沿，责任方是 none。
+      {
+        kind: "calls",
+        tool: "register_window_binding",
+        op: "operation=inspect",
+        slot: "P1",
+        judgment: "switched/ask-user/session-switched",
+        nextOwner: "none",
+        count: 1,
+      },
     ],
     [SEGMENT.update]: [
       { kind: "startOrder", slot: "C", before: ["T", "P1", "D"] },
@@ -826,6 +849,12 @@ test("mark writes markers with read-only snapshots, the typed prompt anchors a s
     "binding replaced; registered at +10:30; carries sessionPermissionMode=default",
   );
   equal(detail(SEGMENT.update, 0), "C first starts under this artifact at +00:40");
+  ok(
+    detail(SEGMENT.switched, 4).includes(
+      "register_window_binding operation=inspect on P1 judging switched/ask-user/session-switched owned by none",
+    ),
+    detail(SEGMENT.switched, 4),
+  );
 
   const fail = await judge(facts, {
     [SEGMENT.relaunch]: [
@@ -854,6 +883,17 @@ test("mark writes markers with read-only snapshots, the typed prompt anchors a s
       { kind: "calls", tool: "prepare_delivery", ok: true, count: { atLeast: 1 } },
       // M2：没有一条提示记录、没有一次开始，助手推的那一句照样是碰过。
       { kind: "untouched", slots: ["P1"] },
+      // 1.4.12：inspect 的不是 T；P1 的判断不是 nominal；结果没有显示前沿；责任方不是 Controller。
+      { kind: "calls", tool: "register_window_binding", slot: "T", count: 1 },
+      {
+        kind: "calls",
+        tool: "register_window_binding",
+        slot: "P1",
+        judgment: "nominal/none",
+        count: 1,
+      },
+      { kind: "calls", tool: "register_window_binding", next: "window-launch", count: 1 },
+      { kind: "calls", tool: "register_window_binding", nextOwner: "controller", count: 1 },
     ],
     [SEGMENT.update]: [
       { kind: "startOrder", slot: "T", before: ["C"] },
@@ -1198,7 +1238,7 @@ test("check reads the workspace without writing to it, prints no identifier or p
   deepEqual([...treeOf(facts.workspace.root), ...treeOf(facts.workspace.product)], before);
 });
 
-test("a row without an end marker or with an empty segment is not judged even with the driver's yes, and without a snapshot a pod window's sessions are not attributed", {
+test("a row without an end marker or with an empty segment is not judged even with the driver's yes, without a snapshot a pod window's sessions are not attributed, and a calls slot counts only its own window's inspects", {
   timeout: 120_000,
 }, async (t) => {
   const facts = await scenario(t);
@@ -1283,6 +1323,135 @@ test("a row without an end marker or with an empty segment is not judged even wi
     "passed",
     "passed",
   ]);
+
+  // 1.4.12：P1 在 pod 里时 `calls` 的槽带工作树的标记，只数那个窗口的 inspect；主检出的 P1 不数它。
+  const podProduct = judgmentWindow(facts.workspace, "feature-x", "product").windowId;
+  const inspectLine = (time: string, result: unknown) =>
+    usage(
+      facts.workspace,
+      time,
+      "wakeflow_register_window_binding",
+      { operation: "inspect", windowId: podProduct },
+      { ok: true, result },
+    );
+  inspectLine("10:25:00", await inspectWindow(facts.workspace, RUNTIME, podProduct));
+  // 主 Controller 的一次真的 inspect（F1 用，配置改动之前取结果，行在后面写）。
+  const mainController = judgmentWindow(facts.workspace, "main", "controller").windowId;
+  const mainInspection = await inspectWindow(facts.workspace, RUNTIME, mainController);
+  type CallsRow = Extract<LiveAssertion, { kind: "calls" }>;
+  const inspects = (
+    count: CallsRow["count"],
+    filter: Pick<CallsRow, "slot" | "judgment">,
+  ): Readonly<Record<string, readonly LiveAssertion[]>> => ({
+    [SEGMENT.relaunch]: [
+      { kind: "calls", tool: "register_window_binding", op: "operation=inspect", ...filter, count },
+    ],
+  });
+  deepEqual(
+    verdicts(await judge(facts, inspects(1, { slot: "P1" }), "hand-pod"), SEGMENT.relaunch),
+    ["passed"],
+  );
+  deepEqual(
+    verdicts(await judge(facts, inspects(0, { slot: "P1" }), "hand-primary"), SEGMENT.relaunch),
+    ["passed"],
+  );
+  // SF1：一行 inspect 没有槽与判断（更早的写入方）：不是对不上，按没读到判，回执说出几行。
+  inspectLine("10:30:00", {});
+  const lacking = (await judge(facts, inspects(0, { slot: "P1" }), "hand-primary")).get(
+    SEGMENT.relaunch,
+  );
+  deepEqual(
+    lacking?.map((entry) => [entry.verdict, entry.detail.split("; read:")[0]]),
+    [["not-observed", "1 call(s) passing the other filters lack a member this row filters on"]],
+  );
+  deepEqual(
+    verdicts(
+      await judge(facts, inspects({ atLeast: 2 }, { judgment: "nominal/none" }), "hand-pod"),
+      SEGMENT.relaunch,
+    ),
+    ["not-observed"],
+  );
+  // SF2：第二个工作树 pod 里同一个仓库的窗口与 P1 共用一个槽：行分不出是哪一个，未观察。
+  const configPath = path.join(facts.workspace.root, "wakeflow.config.json");
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  const featurePod = config.pods.find((pod: { name?: string }) => pod.name === "feature-x");
+  const featureWindow = config.topology.windows.find(
+    (window: { windowId: string }) => window.windowId === podProduct,
+  );
+  const secondPod = "pod_99999999-9999-4999-8999-999999999999";
+  config.pods.push({ ...featurePod, podId: secondPod, name: "feature-y" });
+  config.topology.windows.push({
+    ...featureWindow,
+    windowId: "window_99999999-9999-4999-8999-999999999999",
+    podId: secondPod,
+  });
+  writeFileSync(configPath, JSON.stringify(config));
+  const shared = (await judge(facts, inspects(1, { slot: "P1" }), "hand-pod")).get(
+    SEGMENT.relaunch,
+  );
+  deepEqual(
+    shared?.map((entry) => [entry.verdict, entry.detail]),
+    [
+      [
+        "not-observed",
+        "2 configured windows share P1's usage slot, the lines cannot tell them apart",
+      ],
+    ],
+  );
+
+  // 第二眼 F1：C 映射到 feature-x 的 Controller，快照里也是它；段里只有主 Controller 的一行 inspect。pod 在配置里时
+  // C 的槽是 `controller@worktree`，那一行不算（不过）；pod 从配置里去掉之后，按快照的标识推出的槽会是主 pod 的
+  // `controller`，所以槽只从配置里找得到的窗口取，找不到就未观察，不是通过。段从 10:32 开始，前面那几行不在里面。
+  const podController = judgmentWindow(facts.workspace, "feature-x", "controller").windowId;
+  handMarkers(facts.repository, "hand-pod-controller", [
+    {
+      mark: "begin",
+      at: at("10:10:00"),
+      round: "walk-1.4.11",
+      slots: { C: "feature-x/ProductA" },
+      snapshot: {
+        windows: { C: { windowId: podController, binding: null, claimed: false } },
+        boundHandles: [],
+      },
+    },
+    { mark: "row", at: at("10:32:00"), row: SEGMENT.relaunch },
+    { mark: "end", at: at("10:40:00") },
+  ]);
+  usage(
+    facts.workspace,
+    "10:35:00",
+    "wakeflow_register_window_binding",
+    { operation: "inspect", windowId: mainController },
+    { ok: true, result: mainInspection },
+  );
+  const onC = inspects(1, { slot: "C" });
+  deepEqual(verdicts(await judge(facts, onC, "hand-pod-controller"), SEGMENT.relaunch), ["failed"]);
+  config.pods = config.pods.filter((pod: { podId: string }) => pod.podId !== featurePod.podId);
+  config.topology.windows = config.topology.windows.filter(
+    (window: { podId: string }) => window.podId !== featurePod.podId,
+  );
+  writeFileSync(configPath, JSON.stringify(config));
+  deepEqual(
+    (await judge(facts, onC, "hand-pod-controller"))
+      .get(SEGMENT.relaunch)
+      ?.map((entry) => [entry.verdict, entry.detail]),
+    [["not-observed", "C has no window with a usage slot in the configuration"]],
+  );
+
+  // 第二眼 F4（B8）：按 `next` 筛时，一行成功的 status 没有责任方（更早的写入方，或写入方丢掉了那一对）：不是对不上，
+  // 按没读到判；"恰好 0 次"因此未观察，不是通过。
+  usage(facts.workspace, "10:36:00", "wakeflow_status", {}, { ok: true, result: {} });
+  const lackingNext = (
+    await judge(
+      facts,
+      { [SEGMENT.relaunch]: [{ kind: "calls", tool: "status", next: "window-launch", count: 0 }] },
+      "hand-pod-controller",
+    )
+  ).get(SEGMENT.relaunch);
+  deepEqual(
+    lackingNext?.map((entry) => [entry.verdict, entry.detail.split("; read:")[0]]),
+    [["not-observed", "1 call(s) passing the other filters lack a member this row filters on"]],
+  );
 });
 
 test("verdictOnRead: a complete source compares as read; an incomplete one keeps only the verdicts no unread record can change", () => {

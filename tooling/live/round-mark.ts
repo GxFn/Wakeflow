@@ -261,6 +261,8 @@ export interface LiveSlotWindow {
   readonly podName: string;
   /** 窗口在配置里的落点（相对工作区根）；pod 的产品窗口给的是仓库的落点。 */
   readonly placement: string | null;
+  /** 产品窗口的仓库在配置里的键（用量行里配置槽的那一段，1.4.12）；别的窗口为 null。 */
+  readonly repositoryId: string | null;
 }
 
 /**
@@ -301,9 +303,50 @@ export function resolveSlotWindow(
       podPlacement: typeof pod.placement === "string" ? pod.placement : "primary",
       podName: typeof pod.name === "string" ? pod.name : "",
       placement,
+      repositoryId:
+        window.root.kind === "repository" && typeof window.root.repositoryId === "string"
+          ? window.root.repositoryId
+          : null,
     };
   }
   return null;
+}
+
+/**
+ * 一个窗口在用量行里的配置槽（写入方的写法，1.4.12）：角色，产品窗口加 `:` 与仓库在配置里的键，工作树 pod 带
+ * `@worktree`。产品窗口没有仓库键为 null。
+ */
+function usageSlotOf(
+  window: Pick<LiveSlotWindow, "role" | "podPlacement" | "repositoryId">,
+): string | null {
+  const mark = window.podPlacement === "worktree" ? "@worktree" : "";
+  if (window.role !== "product") return `${window.role}${mark}`;
+  return window.repositoryId === null ? null : `product:${window.repositoryId}${mark}`;
+}
+
+/**
+ * 配置里每个窗口的标识与它的配置槽（产品窗口没有仓库键时槽为 null）。共用一个槽的窗口行分不出：工作树 pod 里同一个
+ * 角色、同一个仓库的窗口，以及主 pod 里同一个仓库的几个产品窗口。
+ */
+export function configuredUsageSlots(
+  config: Readonly<Record<string, unknown>>,
+): readonly (readonly [windowId: string, slot: string | null])[] {
+  const topology = isRecord(config.topology) ? config.topology : {};
+  const pods = listAt(config, "pods");
+  return listAt(topology, "windows").flatMap((window) => {
+    if (typeof window.windowId !== "string") return [];
+    const pod = pods.find((entry) => entry.podId === window.podId);
+    const root = isRecord(window.root) ? window.root : {};
+    const slot = usageSlotOf({
+      role: typeof window.role === "string" ? window.role : "",
+      podPlacement: typeof pod?.placement === "string" ? pod.placement : "primary",
+      repositoryId:
+        root.kind === "repository" && typeof root.repositoryId === "string"
+          ? root.repositoryId
+          : null,
+    });
+    return [[window.windowId, slot] as const];
+  });
 }
 
 function snapshotBindingOf(binding: RoundBinding): LiveSnapshotBinding {

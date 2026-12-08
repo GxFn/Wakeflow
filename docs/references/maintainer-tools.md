@@ -514,7 +514,7 @@ npm run --silent wf -- metrics usage --root "<workspace>" --scoreboard latest
 npm run --silent wf -- metrics usage --root "<workspace>" --json
 ```
 
-公共 MCP 入口给每次公共工具调用往工作区的 `.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl` 追加一行（[ADR-0034](../decisions/0034-local-usage-records.md)：工具、记下的请求成员、结局、耗时、时刻、窗口角色、制品版本与 Demand id）。这条命令是它唯一的读者（`tooling/metrics/usage-metrics.ts` 与 `usage-report-text.ts`）：读一个工作区里各宿主的月文件，按配置里的 Ledger 根读归档，再看活动根里还开着的 Demand，合成一份报告。只读，不改工作区，不进制品。缺省打印文字，`--json` 给出同一组数字（`kind: "WakeflowUsageReport"`）。
+公共 MCP 入口给每次公共工具调用往工作区的 `.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl` 追加一行（[ADR-0034](../decisions/0034-local-usage-records.md)：工具、记下的请求成员、结局、耗时、时刻、窗口角色、制品版本与 Demand id；1.4.12 起还有从结果里抄的窗口 inspect 的配置槽与判断、结果显示的 `next` 前沿与责任方、导入的提交计数，见 ADR-0034 的 2026-12-07 补记）。这条命令是它的读者（`tooling/metrics/usage-metrics.ts` 与 `usage-report-text.ts`；第 33 节的 `--root` 与第 36 节的 `calls` 断言经同一个解析读它）：读一个工作区里各宿主的月文件，按配置里的 Ledger 根读归档，再看活动根里还开着的 Demand，合成一份报告；1.4.12 抄的那四样这份报告还不印。只读，不改工作区，不进制品。缺省打印文字，`--json` 给出同一组数字（`kind: "WakeflowUsageReport"`）。
 
 **归档经运行时严格读出**（1.4.11，登记 D17）：报告不再自己解析归档里的事件，而是像第 32 节那样从一份制品（缺省是本检出里提交的 Claude Code 制品，`--candidate` 换一份）加载已编译的模块读账本（`tooling/metrics/archive-outcome.ts`），从与 `wf metrics demands` 同一次走读取数，所以第 1、3、4 行与 `--scoreboard` 的归档数和第 32 节的 C1、C3、D4 逐项相同。没有 Ledger（配置读不出、`archives/` 不在）时不加载制品。严格读不出的归档带原因记下，`Sources` 下面多一行 `Archives not read strictly: N`（原因由 `wf metrics demands` 列出）；账本打不开时那一行是 `Ledger not readable: <原因>`，报告照常给出；两样都没有时文字与之前逐字相同。读不出的归档不是"没有归档"：这样的 Demand 在每个 Demand 一行的表里状态是 `archive unreadable`，`--scoreboard` 的三个归档数写 `n/a: the archive could not be read strictly`，下面一行 `why the archive was not read` 给出原因（与 `wf metrics demands` 印的同一个；账本打不开时是 `ledger not readable: <原因>`）。第 14 行与 `--scoreboard` 的完成数只数读得出的归档，有读不出的时写明 `read strictly` 与 `N archives not read (not counted)`，不把它们当作零（它们是不是完成、在不在时间窗里都不知道）；账本打不开时写 `completed Demands unknown`。
 
@@ -533,7 +533,7 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 | 7 Not ok | 记录 | 返回错误信封的调用：`io-failure` 与 `unexpected` 算 failure，`invalid-request` 单列，其余是 refusal，各按 `code/reason` 计数 |
 | 8 After a refusal | 记录 | 被拒或请求不合法之后十分钟内，同一个工具、同一个角色（Demand 相同或有一边没有）有没有成功过一次 |
 | 9 Recovery | 记录 | `mode=recover` 的调用（按工具）、成功的 rearm、`status` 为 `idempotent` 的重放、成功应用的 continue、被阻塞的预览占预览的多少 |
-| 10 Never called | 记录 | 21 个工具与 87 个"工具 键=值"里一次都没出现过的；它提出问题，不回答问题（ADR-0031 决定 2） |
+| 10 Never called | 记录 | 21 个工具与 88 个"工具 键=值"（1.4.12 起多了窗口登记的 `liveness=present`）里一次都没出现过的；它提出问题，不回答问题（ADR-0031 决定 2） |
 | 11 Where calls go | 记录 | 调用最多的四个工具与其余 |
 | 12 By window role | 记录 | 按行里的角色：1.4.10 起，服务进程认出自己的窗口时是那个窗口的角色（Controller 记成 `controller`），认不出时是进程启动时认出的角色。同一批行里带了 `pod`（`primary` 或 `worktree`，认出调用窗口时才有）的，在角色后面的括号里按位置分开（`primary pod`、`worktree pod`，余下的是 `placement not recorded`）；一行都没带时这一行与之前逐字相同。`--json` 的 `byRolePlacement` 是每个角色带了位置的行数（清单 A6） |
 | 13 Requirement phase | 记录 | 见下 |
@@ -626,6 +626,7 @@ npm run --silent wf -- metrics demands --ledger "<ledger-root>" --json > .build/
 
 ```bash
 npm run --silent wf -- metrics next --ledger "<ledger-root>"
+npm run --silent wf -- metrics next --ledger "<ledger-root>" --root "<workspace>"
 npm run --silent wf -- metrics next --ledger "<ledger-root>" --json > .build/metrics/next.json
 npm run --silent wf -- metrics next --ledger "<ledger-root>" --since 2026-12-07T00:00:00Z --candidate plugins/claude-code-wakeflow
 ```
@@ -643,9 +644,11 @@ npm run --silent wf -- metrics next --ledger "<ledger-root>" --since 2026-12-07T
 
 **A2** 用重放认出的前沿：同一个目标的同一个前沿又一次被推进，两次之间没有证据（这个 Demand 的任何一条）、也没有这个目标的新结果，记一次；两次之间记下了使用者对一次升级的回答的，另外标出（按定义仍算，但那是新的信息）。数出来的是事件里看得见的那一半；"Controller 反复读 `status` 而没有进展"在用量记录里（第 31 节的时间线），这里看不见。
 
+**显示过的 `next`**（`--root`，1.4.12）。给了工作区时，命令读它的用量月文件（第 31 节的同一个解析）。1.4.12 起每个带 `next` 的结果的那一行抄着显示的前沿与责任方（[ADR-0034](../decisions/0034-local-usage-records.md) 的 2026-12-07 补记）。第 k+1 条提交改拿这个 Demand 的、时刻落在第 k 条与第 k+1 条提交之间、显示着这个 Demand 的 `next` 的最后一行上的前沿比（写出第 k 条提交的那次调用自己的行也在里面）；没有这样一行的那一步照旧重放。显示这个 Demand 的 `next` 的行（`shownNextBetween`）：工具是追加到 Demand 的那些（规划、准备投递、记下结局、重发、导入、两种评审决定）、`status`，或快速、续接、完成、取消与记证据的应用（建立 Demand 的应用不在里面：它的行不带 Demand，之后那一步照旧重放）；带着责任方；前沿为空，或是路线、恢复与续接的那几种之一（`DEMAND_NEXT_FRONTIERS`，测试把它与 `status` 结果 Schema 里路线前沿的种类对齐）。只有责任方、没有前沿的行是显示了"没有前沿"。预览的行不算，它点名的是同一个动作的应用，被阻塞的预览显示 Controller 而没有前沿，也按模式排除；`verify` 的行不算，它的 `next` 是工作区一级的（门全过时没有前沿，门没过时是维护）；窗口与工作区一级的前沿同样不算。`--root` 可以与 `--since` 同用。行里没有目标，所以显示的前沿与重放的不同时只比前沿的种类，不比目标。A1 多一行：几步用的是显示过的 `next`、其中几步它与重放的不同（`--json` 的 `aggregate.shown`，每个 Demand 的 `shown`）；不给 `--root` 时那一行说每一步都是重放的，`aggregate.shown` 为 null，每个 Demand 的 `shown` 是 `{"steps":0,"differs":0}`，其余与之前相同。A2 照旧按每条提交推进的前沿记：归为 did what next named 的一步，那个前沿就是点名它的 `next`（有显示过的就是显示的那个，与推进的种类相同），其余各类是路线里认出的那个。
+
 读数时注意：
 
-- 重放看不见的：只读调用；窗口与认领的路线（它们不写提交）；Controller 那一刻实际看到的 `next`（工具结果、`status` 或窗口一级的下一步）；被拒绝而没有留下提交的调用。报告末尾照样列出这几条。
+- 重放看不见的：只读调用；窗口与认领的路线（它们不写提交）；Controller 那一刻实际看到的 `next`（工具结果、`status` 或窗口一级的下一步；给了 `--root` 时只在有一行显示过这个 Demand 的 `next` 的那些步看得见）；被拒绝而没有留下提交的调用。报告末尾照样列出这几条。
 - 某一步推不出路线时那一步记作 `route unavailable` 并带原因，单独计数；拼不出根权威的归档（负载与修订 1 对不上、账本里没有那份需求记录）带原因列为没有重放。
 - 1.4.12 起，有验收条目没有被未取代的实现包锚到、实现规划仍被接纳时，路线也列出任务规划（带 `uncovered`）；`next` 只在没有目标前沿时点名它（还没有目标，或目标都已接受、取代），还有目标开着时它只列出，那时规划另一个目标落在 advanced another open frontier。用更早的制品重放时路线只在 Demand 还没有实现目标（或续接要求先规划）时点名规划：所以规划第二个及以后的目标落在 nothing open called for it，成对出现为 `delivery-planning -> task-planning` 或 `demand-completion-preflight -> task-planning`。发送前被拒之后另准备一份新投递而不是重发，成对出现为 `host-effect-rearm -> delivery-planning`。
 - 必须为零的数（`aggregate.nextPastGap`，文字报告里 A1 的一行）：前一条提交之后 `next` 是完成前的门或测试规划、而那一刻的规划缺口不空的步数。用带规划事实建的路线，它按构造就是 0：不空的缺口列在完成前的门与测试规划之前，目标都已接受时 `next` 取它。它只防日后改了这个次序，量不出 1.4.12 之前的样子（那要旧的 `next` 与新的事实并排）；用没有规划事实的制品重放时报告写"not measured"。
@@ -749,7 +752,7 @@ npm run --silent wf -- live check --run "<name>" --root "<workspace>" [--candida
 | `untouched` | 每个槽：段里没有 `user-prompt-submit`、没有 `session-start`、助手没有为这个窗口留下推送记录，绑定没变。观察器从不记录没有绑定的对话里的提示，所以推进一个换过对话的窗口的那一句 `prompts` 看不见，`untouched` 为此读助手的推送记录（推了，或告诉 Controller 可以推——桌面的 `ready`——才写，助手拒绝时不写，所以每一条都算碰过）。会话结束的记录不算碰过。它看不见的：一份投递贴进换过的那段对话，助手只留下一个不带窗口的结局文件，提示落在没有绑定的会话里——两行换过对话的行因此另断言段里没有一次 `prepare_delivery` 成功 |
 | `prompts` | 段里的 `user-prompt-submit`：段首绑定的会话、段末绑定的会话，或槽的任何会话 |
 | `nudges` | 段里助手为这个窗口留下的推送记录（`sentAt` 在段里） |
-| `calls` | 段里的用量行：工具（不带 `wakeflow_` 前缀）、记录里的一对（`operation=replace`）、成败、`reason`。用量行没有窗口，所以数的是段里所有窗口的调用 |
+| `calls` | 段里的用量行：工具（不带 `wakeflow_` 前缀）、记录里的一对（`operation=replace`）、成败、`reason`，1.4.12 起还可按 inspect 查看的槽（`slot`：写成槽在配置里的写法，角色、产品窗口加仓库的键、工作树 pod 加 `@worktree`，与行里的 `window` 比；槽在配置里没有窗口时未观察）、判断（`judgment`，`condition/action[/reason]`）、结果显示的前沿（`next`）与责任方（`nextOwner`）筛。用量行没有调用者的窗口，所以数的是段里所有窗口的调用；`slot` 说的是被查看的窗口，只有 inspect 的行带它，更早的写入方写的行不带这四样，按它们筛就数不到。按这四样筛时，过了其余筛子的行里有缺这一项的（inspect 的行没有槽或判断，成功的行没有责任方），这条断言判不了，给出未观察并说出几行；配置里另一个窗口得出同一个槽（两个工作树 pod 里同一个角色、同一个仓库的窗口，或主 pod 里同一个仓库的几个产品窗口）时按 `slot` 筛同样未观察，行分不出是哪一个。槽与共用的核对都读判定那一刻的配置：槽只从那时配置里找得到的窗口取，槽的窗口已经不在配置里（例如它的工作树 pod 在这一轮里关掉了）时未观察，不按快照里的标识猜 |
 | `claims` | 段首、段末快照里认领在不在，段里这个窗口的强制释放回执数 |
 | `startOrder` | 槽在段里第一次以这次所用制品启动的时刻，早于每个点名的槽的同一时刻（那个槽没有就不算在前）；它自己没有这样的启动为不过；hook 记录没读全时，次序反了与没有启动都未观察 |
 | `demand` | 这一行的 Demand：验收条目数与没有以 `ac-N` 开头的检查的条目数（`wf metrics demands` 的测试事实）、有过 `accept` 的实现目标数、测试投递数、Test 半边的尝试与逐步判定数、第一份决定是 `escalate` 的测试结果数、回答过的升级数、换过合同的测试目标数与其中有过 `accept` 的、`escalate{harness-defect}` 点名而被审的那份结果判为没通过且分类是步骤写错了或需要决定的步骤数（出路连到那一步上，从事件得出）、测试步骤引用的证据是不是一次证据记录返回的那一对（`managedEvidenceRecordAddress` 的 payload 位置加清单逐文件的路径与摘要）、导入时归为续跑短句与任务包之外的 prompt 数；字的有结局与第一份投递的第一个结局。没有提交的行用的量不建 |
@@ -763,7 +766,7 @@ npm run --silent wf -- live check --run "<name>" --root "<workspace>" [--candida
 读数时注意：
 
 - hook 记录与助手的推送记录都只留 30 天：判定要在一轮之后的保留期里跑。
-- 记录里没有的，判不了：查看返回的判断（条件与动作）和它说的是哪个窗口、`status` 与任何结果给出的 `next` 都没有记下（open-items G19），所以"Controller 是不是照判断做的"看不出，断言的是后果（同一段对话被恢复、绑定换了、有一条推送记录）。对使用者说的话、唤醒设没设、助手的失败、工作文字的语言也都只能由驱动者陈述。
+- 记录里没有的，判不了：1.4.11 及更早的写入方没有记下查看返回的判断（条件与动作）和它说的是哪个窗口、`status` 与任何结果给出的 `next`（open-items G19；1.4.12 起用量行带着它们，`calls` 能按它们数出 Controller 看到了什么），做了什么仍看不出，所以"Controller 是不是照判断做的"断言的是后果（同一段对话被恢复、绑定换了、有一条推送记录）。对使用者说的话、唤醒设没设、助手的失败、工作文字的语言也都只能由驱动者陈述。
 - 第一次提交的设计里"整轮没有拒绝"那一行去掉了：这一轮有意引出拒绝（换过对话的窗口、过期的服务端），`calls` 也没有"任何工具"的写法。
 - 1.4.10 的几轮没有写成一轮：这一版只建了三轮用得到的谓词（决定第 2 条），那几轮里要时长（锚到 Controller 那一轮的 `stop` 或归档：1.4.10 的第 6、11、17、26、27、28、31 行）或要按来源分提示（驱动者打的与其余：第 2、24 行，它们本来也要存下的输出）的部分表达不了。
 - 判定从制品按路径加载运行时的模块（同第 32、34 节）；影响选择有一条从 `plugins/claude-code-wakeflow/lib/` 出发的资源边（`tooling/testing/impacted-tests.ts`）：重建之后入选的只是按路径加载提交的制品的测试（点名它的那一句，今天五个，名字钉在 `impacted-tests.test.ts` 里），不经两个加载器的导入者——那会经 `tooling/cli.ts` 带上二十来个与制品无关的测试。

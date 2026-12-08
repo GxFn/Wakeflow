@@ -5,12 +5,19 @@
  * 拒绝、`unexpected`（另有一条事故记录）、被角色门拒绝、被取消的调用，各写下预期的那一行；宿主的
  * `observations` 不在时不写也不建目录；记录写不进去（月文件的位置是个目录、目录只读）时，调用返回的文本与
  * 能写时逐字节相同。工具的运行按名字换成替身，目录、请求 Schema 与入口都是真的。
+ *
+ * 1.4.12 从结果里抄的四样（ADR-0034 的 2026-12-07 补记）：窗口 inspect、status 与登记这一例不换替身，真的工具在窗口
+ * 判断的一次性工作区（`window-judgment-workspace.fixture.ts`，一个主 pod 与一个工作树 pod）上经入口跑，行里的槽对照
+ * 配置文件；导入的计数、不认得的前沿与没有 `next` 的结果用替身。
  */
 import { deepEqual, equal, match, ok, rejects } from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 
+import { WINDOW_BINDING_TOOL } from "../../src/capabilities/endpoint/tool.js";
+import { STATUS_TOOL } from "../../src/capabilities/observation/tool.js";
+import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
 import type { WakeflowToolName } from "../../src/contracts/vocabulary/wakeflow-tool-names.js";
 import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
 import { createWakeflowMcpServer } from "../../src/entrypoints/wakeflow-public-mcp-server.js";
@@ -22,6 +29,11 @@ import {
   hostUsageRecordsRootRef,
   WAKEFLOW_INCIDENTS_ROOT_REF,
 } from "../../src/kernel/layout.js";
+import {
+  createJudgmentWorkspace,
+  judgmentWindow,
+  writeJudgmentRecord,
+} from "../capabilities/observation/window-judgment-workspace.fixture.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../support/host-runtimes.js";
 import { disposableRoot } from "../support/temp-root.js";
@@ -293,6 +305,169 @@ test("没有 root 或 root 不是目录的请求：结果照旧，什么都不�
     equal(result.isError, undefined);
   }
   deepEqual(readdirSync(host).sort(), ["identity", "observations"]);
+});
+
+test("窗口 inspect 的一行带配置槽与判断，status 与登记的一行带 next 与责任方：真的工具经入口（1.4.12）", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await createJudgmentWorkspace(t, CODEX_TEST_HOST_RUNTIME);
+  const { root } = workspace;
+  mkdirSync(path.join(root, ...hostObservationsRootRef(HOST).split("/")), {
+    recursive: true,
+    mode: 0o700,
+  });
+  const usage = path.join(root, ...hostUsageRecordsRootRef(HOST).split("/"));
+  const config = parseWakeflowConfig(
+    JSON.parse(readFileSync(path.join(root, "wakeflow.config.json"), "utf8")),
+  );
+  const product = judgmentWindow(workspace, "main", "product");
+  const configured = config.topology.windows.find(
+    (window) => window.windowId === product.windowId,
+  )?.root;
+  ok(configured?.kind === "repository");
+  const repository = configured.repositoryId;
+  const client = await connectWakeflowMcpTestClient(t, {
+    wakeflow_register_window_binding: WINDOW_BINDING_TOOL.run as never,
+    wakeflow_status: STATUS_TOOL.run as never,
+  });
+  const inspect = async (podName: string, role: string) => {
+    const windowId = judgmentWindow(workspace, podName, role).windowId;
+    const result = await client.callTool({
+      name: "wakeflow_register_window_binding",
+      arguments: { root, operation: "inspect", windowId },
+    });
+    equal(result.isError, undefined);
+    return result.structuredContent as Record<string, Record<string, unknown>>;
+  };
+  await inspect("main", "product");
+  await inspect("feature-x", "product");
+  const controller = await inspect("main", "controller");
+  await client.callTool({ name: "wakeflow_status", arguments: { root } });
+  const thread = "codex-thread:controller";
+  const started = new Date(Date.now() - 60_000).toISOString();
+  await writeJudgmentRecord(workspace, {
+    hostId: "codex",
+    event: "session-start",
+    sessionId: thread,
+    cwd: root,
+    at: started,
+    hostProcessId: 7001,
+  });
+  const registered = await client.callTool({
+    name: "wakeflow_register_window_binding",
+    arguments: {
+      root,
+      operation: "register",
+      windowId: judgmentWindow(workspace, "main", "controller").windowId,
+      observation: {
+        handle: { kind: "codex-thread", value: thread },
+        launchIntentDigest: controller.launchIntent?.intentDigest,
+        observedAt: new Date(Date.now() - 30_000).toISOString(),
+      },
+    },
+  });
+  equal(registered.isError, undefined);
+  const inspected = (window: string) => ({
+    v: 1,
+    tool: "wakeflow_register_window_binding",
+    op: "operation=inspect",
+    ok: true,
+    window,
+    judgment: "unregistered/launch-and-bind",
+    next: "window-registration",
+    nextOwner: "controller",
+    version: null,
+  });
+  deepEqual(usageLines(usage).map(stable), [
+    // 槽取自配置：产品窗口是它的仓库在配置里的键，工作树 pod 的同一个槽带 @worktree，Controller 只是角色。
+    inspected(`product:${repository}`),
+    inspected(`product:${repository}@worktree`),
+    inspected("controller"),
+    {
+      v: 1,
+      tool: "wakeflow_status",
+      ok: true,
+      next: "pod-window-registration",
+      nextOwner: "controller",
+      version: null,
+    },
+    // 登记是变更：没有槽与判断，next 与责任方照抄（next 的阻塞项里有窗口标识，它们不进行）。
+    {
+      v: 1,
+      tool: "wakeflow_register_window_binding",
+      op: "operation=register",
+      ok: true,
+      next: "window-registration",
+      nextOwner: "controller",
+      version: null,
+    },
+  ]);
+  const text = JSON.stringify(usageLines(usage));
+  for (const window of workspace.windows) equal(text.includes(window.windowId), false);
+  equal(text.includes(thread), false);
+  equal(text.includes(root), false);
+});
+
+test("导入的一行带记提交证据的计数，结果原样带着它；前沿与责任方不认得就不写，结果没有 next 就不写（1.4.12）", async (t) => {
+  const { root, usage } = workspace(t);
+  const commitRecording = {
+    recorded: 2,
+    alreadyRecorded: 0,
+    unobserved: 1,
+    blocked: 0,
+    failed: 0,
+    skipped: 0,
+  };
+  const imported = {
+    kind: "WakeflowTargetResultImportResult",
+    status: "committed",
+    demandId: DEMAND,
+    commitRecording,
+    next: {
+      frontier: "implementation-result-review",
+      owner: "controller",
+      suggestedTool: "wakeflow_record_implementation_review_decision",
+      blockers: [],
+    },
+  };
+  const client = await connectWakeflowMcpTestClient(t, {
+    wakeflow_import_target_result: async () => imported,
+    wakeflow_status: async () => ({ next: { frontier: "made-up-frontier", owner: "nobody" } }),
+    wakeflow_inspect_target_result_review: async () => ({ demandId: DEMAND }),
+  });
+  const result = await client.callTool({
+    name: "wakeflow_import_target_result",
+    arguments: { root, demandId: DEMAND, report: { workType: "implementation" } },
+  });
+  deepEqual(result.structuredContent, imported);
+  await client.callTool({ name: "wakeflow_status", arguments: { root } });
+  await client.callTool({
+    name: "wakeflow_inspect_target_result_review",
+    arguments: { root, demandId: DEMAND, detail: "summary" },
+  });
+  deepEqual(usageLines(usage).map(stable), [
+    {
+      v: 1,
+      tool: "wakeflow_import_target_result",
+      op: "report.workType=implementation",
+      ok: true,
+      status: "committed",
+      demand: DEMAND,
+      next: "implementation-result-review",
+      nextOwner: "controller",
+      commits: "recorded=2,unobserved=1",
+      version: null,
+    },
+    { v: 1, tool: "wakeflow_status", ok: true, version: null },
+    {
+      v: 1,
+      tool: "wakeflow_inspect_target_result_review",
+      op: "detail=summary",
+      ok: true,
+      demand: DEMAND,
+      version: null,
+    },
+  ]);
 });
 
 /** 这个月与下个月的月文件名：跨月的那一刻跑到也不会漏。 */

@@ -72,13 +72,13 @@ export interface DemandAppendToolSpec<
   input(request: Readonly<Request>): Input;
   /**
    * 追加之后、刷新之前的收尾（写许可文件、登记随附的证据）；交回 `next` 与主体所用的聚合——收尾又追加过事件时
-   * 是重读的当前聚合。
+   * 是重读的当前聚合——与主体所用的结局（收尾做了什么要进结果时由它带上，否则原样交回）。
    */
   settle?(
     scope: DemandAppendScope,
     outcome: Outcome,
     aggregate: Readonly<DemandEventSourcingAggregate>,
-  ): Promise<Readonly<DemandEventSourcingAggregate>>;
+  ): Promise<Readonly<{ aggregate: Readonly<DemandEventSourcingAggregate>; outcome: Outcome }>>;
   /** 接在路由阻塞项之后的本工具阻塞项。 */
   nextBlockers?(outcome: Outcome): readonly string[];
   body(outcome: Outcome, aggregate: Readonly<DemandEventSourcingAggregate>): DemandAppendBody;
@@ -142,11 +142,11 @@ export function defineDemandAppendTool<
               spec,
               { writer: execution.writer ?? null, signal: execution.signal },
             );
-            const aggregate =
+            const settled =
               spec.settle === undefined
-                ? result.aggregate
+                ? result
                 : await spec.settle(scope, result.outcome, result.aggregate);
-            return { ...result, aggregate };
+            return { ...result, aggregate: settled.aggregate, outcome: settled.outcome };
           },
         );
         const routed = await deriveDemandRouteNext(

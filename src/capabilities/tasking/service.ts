@@ -49,6 +49,7 @@ import {
   deriveAnchorReferenceBlockers,
   deriveContractReplacementStepBlockers,
   deriveDependencyBlockers,
+  deriveEscalationPlanningBlockers,
   deriveImplementationBaselines,
   deriveImplementationPlanningBlockers,
   deriveImplementationWindow,
@@ -278,6 +279,11 @@ async function buildImplementationPackage(
   const assignment = implementationAssignment(context, requested.assignment);
   const blockers = [
     ...deriveImplementationPlanningBlockers(authority.loaded.aggregate.state),
+    ...deriveEscalationPlanningBlockers(
+      authority.loaded.aggregate.state,
+      requested.lineage,
+      requested.dependsOn,
+    ),
     ...deriveTopologyBlockers({
       config: authority.config,
       repositoryId: assignment.repositoryId,

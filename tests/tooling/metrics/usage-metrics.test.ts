@@ -815,7 +815,7 @@ function writeStopsArchive(ledger: string): void {
 
 /**
  * 停下与空档的种类：Demand C 里两个目标并行干活、一次升级等用户回答（中间有一次幂等重放）、一份结果以阻塞搁下
- * （之后有一次被拒的续审；它不是停下）、一次产品缺陷的测试升级（没有问用户：随即准备了修复投递），最后完成；
+ * （之后有一次被拒的续审；它不是停下）、一次产品缺陷的测试升级（没有问用户：修复之后的完成认出它），最后完成；
  * Demand E 搁下一份结果，再升级，一直没有回答。另有两串 design 调用各以一次发布结束，中间有一次撤回的应用，
  * 末尾一次还没发布。
  */
@@ -1212,6 +1212,51 @@ test("搁下的结果不是停下：两个目标在途、一份以阻塞搁下�
     renderUsageScoreboard(report.scoreboard).split("\n")[1],
     "  stops for the user              2, 16 min 28 s in total",
   );
+});
+
+const DEMAND_K = "demand_77777777-7777-4777-8777-777777777777";
+
+/**
+ * 1.4.12 批 N2 起升级只停被升级的目标：等回答时别的目标的实现规划、投递准备与重发照样成功，不再证明没有升级在等；
+ * 测试规划与完成仍证明。一次新写下的升级证明前一次没有问用户（等着时第二次升级被拒），停下从它算起。
+ */
+test("升级等回答时别的目标照样规划、准备、重发，停下不因此结束；新的升级从它算起；测试规划认出没有问用户的那次", async (t) => {
+  const built = fixture(t);
+  const call = (time: string, tool: WakeflowToolName, request: object, outcome: ToolUsageOutcome) =>
+    built.record(
+      "claude-code",
+      null,
+      "1.4.12",
+      `2026-12-07T${time}.000Z`,
+      tool,
+      { demandId: DEMAND_K, ...request },
+      outcome,
+      1000,
+    );
+  const plan = (time: string, workType: string) =>
+    call(time, "wakeflow_plan_target_task", { taskPackage: { workType } }, ok200("committed"));
+  const escalate = (time: string, tool: WakeflowToolName) =>
+    call(time, tool, { decision: "escalate" }, ok200("committed"));
+  const answer = (time: string, mode: string) =>
+    call(time, "wakeflow_continue_demand", { mode, action: "record-decision" }, ok200("ready"));
+  await call("09:00:00", "wakeflow_create_demand", { mode: "apply" }, ok200("ready", DEMAND_K));
+  await escalate("09:31:00", "wakeflow_record_implementation_review_decision");
+  await plan("09:32:00", "implementation");
+  await call("09:33:00", "wakeflow_prepare_delivery", {}, ok200("committed"));
+  await call("09:34:00", "wakeflow_rearm_delivery", {}, ok200("rearmed"));
+  await answer("09:45:00", "preview");
+  // 产品缺陷的测试升级（没有问用户），修复的准备不认出它；之后一次真的升级从它自己算起。
+  await escalate("09:50:00", "wakeflow_record_test_review_decision");
+  await call("09:51:00", "wakeflow_prepare_delivery", {}, ok200("committed"));
+  await escalate("10:10:00", "wakeflow_record_implementation_review_decision");
+  await answer("10:20:00", "preview");
+  // 又一次产品缺陷的测试升级，随后的测试规划认出它：完成前不算停下。
+  await escalate("10:30:00", "wakeflow_record_test_review_decision");
+  await plan("10:31:00", "test");
+  await call("10:40:00", "wakeflow_complete_demand", { mode: "apply" }, ok200());
+  const [row] = measure(built.workspace).perDemand;
+  // 09:31:00 到 09:44:59 与 10:10:00 到 10:19:59。
+  deepEqual(row?.stops, { count: 2, open: 0, seconds: 1438, longestSeconds: 839 });
 });
 
 const DEMAND_G = "demand_99999999-9999-4999-8999-999999999999";

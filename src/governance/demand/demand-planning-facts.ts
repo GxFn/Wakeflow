@@ -17,7 +17,9 @@ import type { DemandTargetTaskState } from "./model/demand-aggregate-state-model
  * - `uncovered`：冻结的验收全集（源需求加并入的 supplement 包，覆盖门同一读法）里，没有被任何未被取代的实现任务包
  *   锚到的条目。已接受的历史包照样算（与覆盖门同一口径）；被取代的包不算。真实环境验证的需求也按实现包算（裁决
  *   3b）。research Demand 没有覆盖门，不读全集，为空。
- * - `dependsOn`：未被取代的实现目标各自的包声明的依赖；路由拿它认出依赖了被取代目标的那一个。
+ * - `dependsOn`：未被取代的实现目标各自的包声明的依赖；路由拿它认出还在等依赖的投递规划（依赖没接受或已被取代）。
+ * - `plannedOrder`：目标按规划的先后（1.4.12 批 N2，裁决 3 第 e 条），即已规划事件在审计里的次序；路由按它排前沿，归档页
+ *   给目标编号也读它（`plannedTargetOrder`）。
  *
  * 包从完整审计出的已规划事件来（评审快照同一次审计），不逐个目标扫事件流。这里不写任何东西，也不进任何持久化的
  * 摘要：路由不持久化，完成时的路线与它的摘要不读这里。
@@ -31,6 +33,14 @@ export interface DemandPlanningDependency {
 export interface DemandPlanningFacts {
   readonly uncovered: readonly string[];
   readonly dependsOn: readonly Readonly<DemandPlanningDependency>[];
+  readonly plannedOrder: readonly WakeflowDurableId<"target-task">[];
+}
+
+/** 目标按规划的先后：已规划的包在完整审计里的次序。路由的前沿与归档页的编号读这同一份。 */
+export function plannedTargetOrder(
+  taskPackages: readonly Readonly<{ readonly targetTaskId: WakeflowDurableId<"target-task"> }>[],
+): readonly WakeflowDurableId<"target-task">[] {
+  return Object.freeze(taskPackages.map((taskPackage) => taskPackage.targetTaskId));
 }
 
 /** 一个实现目标的包：找不到、或找到的不是实现包时，拒绝与覆盖门相同。 */
@@ -82,6 +92,7 @@ function deriveDemandPlanningFacts(
   return Object.freeze({
     uncovered: Object.freeze(uncovered),
     dependsOn: Object.freeze(dependsOn),
+    plannedOrder: plannedTargetOrder(taskPackages),
   });
 }
 

@@ -335,6 +335,71 @@ test("Controller Route把blocked评审暴露为外部条件阻塞，把escalate�
   }
 });
 
+// 1.4.12 批 N2（第二次复审 N-a）：等回答时路由按等待中那次升级的来源挡目标。旧的 rework 刹车升级（Schema 仍接纳，
+// 1.4.x 的历史里可能有）把来源留在 `rework-requested`，阶段表允许准备；路由传错标识时它的投递规划会列出来。
+test("等回答的升级来自旧的 rework 刹车、来源停在 rework-requested：路由不列它的投递规划，next 是使用者的决定", async () => {
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture({
+    coverAllCriteria: true,
+  });
+  try {
+    const rework = await decideFixtureImplementation(
+      fixture,
+      { ...implementationReviewJudgmentWire("rework"), idempotencyKey: "fixture-decision-rework" },
+      {
+        clock: () => parseUtcInstant("2026-08-29T12:16:00.000Z"),
+        uuidFactory: () => "36363636-3636-4636-8636-363636363636",
+      },
+    );
+    equal(rework.target.phase, "rework-requested");
+    const demandRoot = await RootedDirectory.open(
+      path.join(fixture.workspacePath, ...demandFinalRootRef(fixture.demandId).split("/")),
+    );
+    try {
+      const repository = new DemandEventSourcingRepository(demandRoot);
+      const current = await repository.audit();
+      await executeDemandEventSourcingCommand(
+        repository,
+        {
+          commandType: "lifecycle.escalate-demand",
+          commandVersion: 1,
+          demandId: fixture.demandId,
+          eventId: parseWakeflowDurableIdOfKind(
+            "demand-event_37373737-3737-4737-8737-373737373737",
+            "demand-event",
+          ),
+          recordedAt: parseUtcInstant("2026-08-29T12:17:00.000Z"),
+          escalation: {
+            issue: "同一目标的返工次数达到阈值。",
+            requirementRefs: [],
+            evidence: [],
+            options: [{ option: "继续返工。", impact: "再进入一轮返工。" }],
+            recommendation: "由用户决定是否继续返工。",
+            source: { kind: "rework-brake", targetTaskId: fixture.targetTaskId, reworkCount: 3 },
+          },
+        },
+        {
+          commitId: parseWakeflowDurableIdOfKind(
+            "demand-event-commit_38383838-3838-4838-8838-383838383838",
+            "demand-event-commit",
+          ),
+          expectedStreamRevision: current.aggregate.streamRevision,
+        },
+      );
+    } finally {
+      await demandRoot.close();
+    }
+    const route = await readControllerRoute(fixture.workspaceRoot, fixture.demandId);
+    equal(route.disposition, "awaiting-decision");
+    deepEqual(
+      route.frontiers.map((frontier) => frontier.kind),
+      ["decision-required"],
+    );
+    equal(deriveNextProjection(route).owner, "user");
+  } finally {
+    await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
+  }
+});
+
 test("真实的搁置阻塞项点名它的目标：一个目标搁置、另一个还能动（work-available）时 next 跳过搁置的那个，不论它排在前还是后（open-items H15）", async () => {
   const fixture = await createControllerImplementationReviewDecisionServiceFixture({
     coverAllCriteria: true,
@@ -362,7 +427,7 @@ test("真实的搁置阻塞项点名它的目标：一个目标搁置、另一�
       fixture.targetTaskId,
     );
     // 同一个 Demand 里另一个仓库的目标还在规划投递（这个夹具只有一个仓库，那个前沿按路由的形状补上）；路由
-    // 按目标标识排序，所以分别放在前与后。
+    // 按规划的先后排（1.4.12 批 N2），被点名的目标可能在前也可能在后，所以两种位置各放一次。
     const blockedTarget: Readonly<DemandControllerImplementationTargetReference> =
       blockedFrontier.target;
     const sibling = (targetTaskId: string): Readonly<DemandControllerRouteFrontier> =>

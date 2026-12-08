@@ -550,7 +550,7 @@ npm run --silent wf -- metrics usage --root "<workspace>" --json
 
 **等待**（第 5 行与每个 Demand 一行的表）。一个 Demand 的"经过"是它第一次到最后一次有记录的调用；空档是上一次调用返回到下一次调用开始，只在带这个 Demand id 的调用之间量。表里给出十分钟以上、一小时以上的空档各有几个、合计多久、占经过的多少，并列出每个这样的空档是哪个角色的哪个工具结束的、是哪一种（长的在前，至多六个）；每个 Demand 下面再给出三种空档各几个、合计多久，有过停下的再给出停下的次数、合计与最长，有过搁下的结果再给出它们的个数。第 5 行是各 Demand 这两个占比的中位数，三种空档合在全部 Demand 上的时长与各占多少，以及合在一起的停下与搁下的结果。空档里可以有不带 Demand id 的调用，它们不打断空档。
 
-**停下等用户**只有升级：从一次新写下的（不是幂等重放的）成功评审决定 `decision=escalate`（两个评审工具都算）开始，到这个 Demand 之后第一次 `continue_demand action=record-decision`（预览或应用、结局不论）或成功应用的取消为止。时长从开始那次调用返回到结束那次调用开始；时间窗里没有结束的也算一次，标为 open，不计时长。测试评审的 `escalate` 认定为产品缺陷时不问用户：同一次提交授权返工，路由回到实现投递规划。记录里没有这个分类，所以在回答之前先出现一次成功的 `plan_target_task` 或 `prepare_delivery`（`committed`）、`rearm_delivery`（`rearmed`）或完成的应用，这次升级就不算停下——有升级在等时这四种都以 `awaiting-decision` 被拒。
+**停下等用户**只有升级：从一次新写下的（不是幂等重放的）成功评审决定 `decision=escalate`（两个评审工具都算）开始，到这个 Demand 之后第一次 `continue_demand action=record-decision`（预览或应用、结局不论）或成功应用的取消为止。时长从开始那次调用返回到结束那次调用开始；时间窗里没有结束的也算一次，标为 open，不计时长。测试评审的 `escalate` 认定为产品缺陷时不问用户：同一次提交授权返工，路由回到实现投递规划。记录里没有这个分类，所以在回答之前先出现一次测试目标的成功规划（`plan_target_task` 带 `taskPackage.workType=test`，`committed`）或完成的应用，这次升级就不算停下：有升级在等时，整个 Demand 一起以 `awaiting-decision` 被拒的只剩这两样，实现目标的规划、准备投递与重发只在沾着被升级的目标时被拒（1.4.12 批 N2）。一次新写下的升级也说明前一次没有问用户（等着时第二次升级被拒），停下从它算起。产品缺陷的那次升级于是要到下一次测试规划或完成才被认出，在那之前取消会多数一次停下。
 
 **搁下的结果**（`results parked as blocked`）是新写下的成功评审决定里 `decision=blocked` 的个数，不是停下，没有时长。第一个真实的多仓库 Demand 上，Controller 把一份结果以阻塞搁下，接着做别的目标，没有人在等；那份结果在用户清除条件之后以 `resumption.basis=condition-cleared` 在同一个评审工具上续审，不经 `continue_demand`，而记录里没有结果标识，分不出哪一份决定是它的续审。把它当停下、在同一个工具的下一份决定上结束，那一次量出来的是八分钟后一个无关的接受。
 
@@ -645,7 +645,7 @@ npm run --silent wf -- metrics next --ledger "<ledger-root>" --since 2026-12-07T
 每条提交（修订 1 之后）归入四类之一：
 
 - **did what next named**：推进了 `next` 点名的那个前沿（同一种、同一个目标）。
-- **advanced another open frontier**：推进了路线里当时开着的另一个前沿。同一种前沿、另一个目标的标为 `(another target)`：路线把前沿按目标标识排序，`next` 点名标识最小的那个，不是规划的先后，所以这一种多半只是次序。
+- **advanced another open frontier**：推进了路线里当时开着的另一个前沿。同一种前沿、另一个目标的标为 `(another target)`：1.4.12 批 N2 起路线的目标前沿按规划的先后排，跨种类（同一个目标的几条挨着，规划缺口在它们之后），`next` 取其中第一个 Controller 自己能动的（批 N1 的规则），没有才取第一个能动的；用更早的制品重放时按目标标识排，那时这一种多半只是次序。
 - **answers no frontier**：提交里没有推进前沿的事件——证据、续接、并入补充需求、取消、升级的回答、回调重发；不是偏离，单独计数。
 - **nothing open called for it**：没有一个开着的前沿要它做的事，给出 `next 前沿 -> 推进的前沿` 这一对。
 

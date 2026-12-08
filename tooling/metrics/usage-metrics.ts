@@ -742,18 +742,16 @@ function isCancelled(call: UsageCall): boolean {
 }
 
 /**
- * 有一个升级在等用户时，服务端以 `awaiting-decision` 拒绝这四种调用；它们成功了，就证明当时没有升级在等。
- * 测试评审的 `escalate` 认定为产品缺陷时正是这样：它在同一次提交里授权返工，不问用户，下一步就是准备投递。
+ * 有一个升级在等用户时，服务端对整个 Demand 仍以 `awaiting-decision` 拒绝的只剩测试目标的规划与完成（1.4.12 批
+ * N2 起，实现目标的规划、投递准备与重发只在沾着被升级的目标时被拒）；它们成功了，就证明当时没有升级在等。测试
+ * 评审的 `escalate` 认定为产品缺陷时正是这样：它在同一次提交里授权返工，不问用户，到下一次测试规划或完成才被认出。
  * 记录里没有分类，只能事后这样分辨。
  */
 function provesNoPendingEscalation(call: UsageCall): boolean {
   if (!call.ok) return false;
   switch (call.tool) {
     case "plan_target_task":
-    case "prepare_delivery":
-      return call.status === "committed";
-    case "rearm_delivery":
-      return call.status === "rearmed";
+      return call.status === "committed" && hasPair(call, "taskPackage.workType=test");
     case "complete_demand":
       return hasPair(call, "mode=apply") && call.status === null;
     default:
@@ -856,7 +854,7 @@ function isReviewDecision(call: UsageCall, decision: string): boolean {
  * 一个 Demand 停下来等用户的各段：从一次新写下的 `decision=escalate` 评审决定开始，到这个 Demand 之后第一次
  * `continue_demand action=record-decision`（预览或应用，结局不论）或成功应用的取消为止（那次调用开始的时刻）。
  * 之前先出现 `provesNoPendingEscalation` 的一次，这次升级就没有问用户，不算停下。同一时刻至多一个升级在等
- * （服务端的规则）。
+ * （服务端的规则：等着的时候第二次升级被拒），所以一次新写下的升级也证明前一次没有问用户，停下从它算起。
  *
  * `blocked` 不是停下：Controller 把这份结果搁下，接着做别的目标，没有人在等；它在同一个评审工具上以
  * `condition-cleared` 续审，而记录里没有结果标识，分不出哪一份决定是它的续审。它只计数（`parkedAsBlocked`）。
@@ -874,7 +872,7 @@ function stopsOf(calls: readonly UsageCall[]): readonly StopSpan[] {
         escalation = null;
       }
     }
-    if (escalation === null && isReviewDecision(call, "escalate")) escalation = call.at;
+    if (isReviewDecision(call, "escalate")) escalation = call.at;
   }
   if (escalation !== null) spans.push({ from: escalation, to: null });
   return spans;

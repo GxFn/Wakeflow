@@ -5,6 +5,7 @@ import {
   deriveAnchorReferenceBlockers,
   deriveContractReplacementStepBlockers,
   deriveDependencyBlockers,
+  deriveEscalationPlanningBlockers,
   deriveImplementationBaselines,
   deriveImplementationPlanningBlockers,
   deriveLineageBlockers,
@@ -530,6 +531,40 @@ test("R4（§13.210）：dependsOn 只能指向本 Demand 已规划的实现目�
     `dependency-unknown:${testTarget}`,
     `dependency-unknown:${unknown}`,
   ]);
+});
+
+test("等回答时（1.4.12 批 N2，裁决第 3 项 d）：取代或依赖被升级的实现目标是 awaiting-decision，别的包没有；升级来自测试目标时不加第二条理由", () => {
+  const escalated = "target-task_0d0d0d0d-0d0d-40d0-80d0-0d0d0d0d0d0d";
+  const other = "target-task_0e0e0e0e-0e0e-40e0-80e0-0e0e0e0e0e0e";
+  const stateWith = (workType: "implementation" | "test", awaiting: boolean) =>
+    ({
+      targetTasks: [
+        { targetTaskId: escalated, workType },
+        { targetTaskId: other, workType: "implementation" },
+      ],
+      ...(awaiting ? { awaitingDecision: { source: { targetTaskId: escalated } } } : {}),
+    }) as unknown as DemandAggregateState;
+  const replacing = (targetTaskId: string) =>
+    ({ kind: "replacement", replacesTargetTaskId: targetTaskId }) as never;
+  const awaiting = stateWith("implementation", true);
+  deepEqual(deriveEscalationPlanningBlockers(awaiting, replacing(escalated), undefined), [
+    "awaiting-decision",
+  ]);
+  deepEqual(deriveEscalationPlanningBlockers(awaiting, null, [other, escalated]), [
+    "awaiting-decision",
+  ]);
+  deepEqual(deriveEscalationPlanningBlockers(awaiting, replacing(other), [other]), []);
+  deepEqual(deriveEscalationPlanningBlockers(awaiting, null, undefined), []);
+  deepEqual(
+    deriveEscalationPlanningBlockers(stateWith("implementation", false), replacing(escalated), [
+      escalated,
+    ]),
+    [],
+  );
+  deepEqual(
+    deriveEscalationPlanningBlockers(stateWith("test", true), replacing(escalated), [escalated]),
+    [],
+  );
 });
 
 test("替换合同（1.4.11 B4）：没点名的步骤按记录摘要加条目逐字不动，点名的可以改，换了次序也对得上", () => {

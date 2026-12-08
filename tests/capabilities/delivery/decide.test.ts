@@ -319,16 +319,6 @@ test("准备与 rearm 的 phase 阻塞：rearm 未用尽的 rejected 目标必�
   );
   deepEqual(
     derivePrepareBlockers({
-      workType: "implementation",
-      phase: "host-effect-rejected",
-      generation: 1,
-      bindingReplaced: true,
-      awaitingDecision: true,
-    }),
-    ["awaiting-decision"],
-  );
-  deepEqual(
-    derivePrepareBlockers({
       workType: "test",
       phase: "test-another-attempt-requested",
       generation: 1,
@@ -346,7 +336,7 @@ test("准备与 rearm 的 phase 阻塞：rearm 未用尽的 rejected 目标必�
   deepEqual(derivePrepareBlockers({ workType: "test", phase: "rework-requested", generation: 1 }), [
     "target-phase:rework-requested",
   ]);
-  // R4（§13.210）：未接受的依赖排在等决定之后、阶段许可之前；空依赖不阻塞。
+  // R4（§13.210）：未接受的依赖排在阶段许可之前；空依赖不阻塞。
   const dependency = "target-task_0d0d0d0d-0d0d-40d0-80d0-0d0d0d0d0d0d";
   deepEqual(
     derivePrepareBlockers({
@@ -365,16 +355,6 @@ test("准备与 rearm 的 phase 阻塞：rearm 未用尽的 rejected 目标必�
       pendingDependencies: [dependency],
     }),
     [`dependency-pending:${dependency}`],
-  );
-  deepEqual(
-    derivePrepareBlockers({
-      workType: "implementation",
-      phase: "planned",
-      generation: null,
-      awaitingDecision: true,
-      pendingDependencies: [dependency],
-    }),
-    ["awaiting-decision"],
   );
   deepEqual(
     derivePrepareBlockers({
@@ -431,28 +411,24 @@ test("目标窗口必须加载的技能路径按 workType 固定", () => {
   ]);
 });
 
-test("等用户决定的 Demand 不准备投递也不 rearm（复审 D1）：阻塞项 awaiting-decision 优先于 phase 判定", () => {
-  deepEqual(
-    derivePrepareBlockers({
-      workType: "implementation",
-      phase: "planned",
-      generation: null,
-      awaitingDecision: true,
-    }),
-    ["awaiting-decision"],
-  );
-  deepEqual(
-    derivePrepareBlockers({
-      workType: "implementation",
-      phase: "rework-requested",
-      generation: 1,
-      awaitingDecision: false,
-    }),
-    [],
-  );
-  deepEqual(
-    deriveRearmBlockers({ phase: "host-effect-rejected", generation: 1, awaitingDecision: true }),
-    ["awaiting-decision"],
-  );
+test("升级只停它自己那一条线（1.4.12 批 N2，裁决第 3 项 d；此前复审 D1 让等回答挡住一切准备与 rearm）：被升级的目标按阶段被拒，两种工作类型都是；阶段不挡的来源目标等回答", () => {
+  for (const [workType, phase] of [
+    ["implementation", "escalated"],
+    ["test", "test-escalated"],
+    ["test", "test-harness-defect"],
+  ] as const) {
+    deepEqual(derivePrepareBlockers({ workType, phase, generation: 1, escalated: true }), [
+      `target-phase:${phase}`,
+    ]);
+    deepEqual(deriveRearmBlockers({ phase, generation: 1 }), [`target-phase:${phase}`]);
+  }
+  const reworkRequested = {
+    workType: "implementation",
+    phase: "rework-requested",
+    generation: 1,
+  } as const;
+  deepEqual(derivePrepareBlockers(reworkRequested), []);
+  // 旧的 rework 刹车把升级的来源目标留在 rework-requested：阶段不挡，等回答挡。
+  deepEqual(derivePrepareBlockers({ ...reworkRequested, escalated: true }), ["awaiting-decision"]);
   deepEqual(deriveRearmBlockers({ phase: "host-effect-rejected", generation: 1 }), []);
 });

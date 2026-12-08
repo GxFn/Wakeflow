@@ -2087,7 +2087,8 @@
               "const": "dependency-superseded"
             },
             "owner": {
-              "const": "target-task-planning"
+              "const": "target-task-planning",
+              "description": "清除它的那一步：规划一个取代被阻塞目标的包（依赖改指取代者或去掉）。"
             },
             "targetTaskId": {
               "$ref": "#/$defs/targetTaskId"
@@ -2096,6 +2097,26 @@
               "$ref": "#/$defs/targetTaskId"
             },
             "supersededByTargetTaskId": {
+              "$ref": "#/$defs/targetTaskId"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "owner", "targetTaskId", "dependsOnTargetTaskId"],
+          "properties": {
+            "kind": {
+              "const": "dependency-pending"
+            },
+            "owner": {
+              "const": "target-delivery-preparation",
+              "description": "被挡住的那一步：被阻塞目标的投递准备，依赖被接受之前以 dependency-pending 被拒；与 dependency-superseded 的 owner（清除它的那一步）不同。"
+            },
+            "targetTaskId": {
+              "$ref": "#/$defs/targetTaskId"
+            },
+            "dependsOnTargetTaskId": {
               "$ref": "#/$defs/targetTaskId"
             }
           }

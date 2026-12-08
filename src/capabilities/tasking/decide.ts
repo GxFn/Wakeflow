@@ -449,6 +449,25 @@ export function deriveImplementationPlanningBlockers(
 }
 
 /**
+ * 升级等回答时（1.4.12 批 N2，路线图裁决第 3 项 d）：取代被升级的实现目标、或依赖它的包要等回答（`awaiting-decision`），
+ * 回答或取消之后照旧；别的实现规划照样接纳。被升级的是测试目标时实现规划已因 `test-target-present` 被拒，这里不再加。
+ * 只在命令准入，归约不镜像：重放已存事件经 `applyTargetTaskPlanned` 走规划的归约，此前接纳的这种包会让历史读不出。
+ */
+export function deriveEscalationPlanningBlockers(
+  state: Readonly<DemandAggregateState>,
+  lineage: TaskPackageLineage,
+  dependsOn: readonly string[] | undefined,
+): readonly string[] {
+  const escalatedId = state.awaitingDecision?.source.targetTaskId;
+  const escalated = state.targetTasks.find((target) => target.targetTaskId === escalatedId);
+  if (escalated === undefined || escalated.workType === "test") return Object.freeze([]);
+  const replaces = lineage?.kind === "replacement" && lineage.replacesTargetTaskId === escalatedId;
+  return replaces || (dependsOn ?? []).includes(escalated.targetTaskId)
+    ? Object.freeze(["awaiting-decision"])
+    : Object.freeze([]);
+}
+
+/**
  * 测试规划准入：真实环境模式、活动 Demand 无待答升级、全部现存实现目标已接受、
  * 没有未终结 test 目标；待消费复测要求 retest 谱系指向前一 test 目标。
  */

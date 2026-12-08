@@ -4,6 +4,8 @@ import { type CallToolResult, Client, InMemoryTransport } from "@modelcontextpro
 import { McpServer } from "@modelcontextprotocol/server";
 
 import type { WakeflowTool } from "../../src/application/command/tool-definition.js";
+import { STATUS_CONTRACT } from "../../src/capabilities/observation/contract.js";
+import { createCodexWakeflowMcpServer } from "../../src/entrypoints/codex-wakeflow-mcp.js";
 import type { WakeflowToolName } from "../../src/contracts/vocabulary/wakeflow-tool-names.js";
 import type { WakeflowCallAuthorizer } from "../../src/entrypoints/wakeflow-caller-role-gate.js";
 import { WAKEFLOW_PUBLIC_TOOLS } from "../../src/entrypoints/wakeflow-public-mcp-catalog.js";
@@ -97,6 +99,58 @@ export async function connectWakeflowMcpTestClient(
   const connection = await connectWakeflowMcpServerForTest(server);
   t.after(connection.close);
   return connection.client;
+}
+
+/** 结果里 `next` 的几个成员（路由规则的公共工具测试读它们）。 */
+export interface WakeflowMcpNextShape {
+  readonly frontier: string | null;
+  readonly owner: string;
+  readonly subject?: { readonly targetTaskId?: string };
+}
+
+/** status 带 `demandId` 时的 `next`、动作与路由。 */
+export interface WakeflowMcpDemandStatusShape {
+  readonly next: WakeflowMcpNextShape;
+  readonly nextActions: readonly Readonly<{
+    owner: string;
+    tool: string | null;
+    reason: string;
+    subject: string | null;
+  }>[];
+  readonly route: {
+    readonly disposition: string;
+    readonly frontiers: readonly Readonly<{ kind: string; target?: { targetTaskId: string } }>[];
+    readonly blockers: readonly Readonly<Record<string, unknown>>[];
+  };
+}
+
+/**
+ * 生产的 Codex 服务体经官方 Client：`call` 调一个工具并要求它成功，`refusal` 要求它被拒并给出 `code/reason`，`status`
+ * 读这个 Demand 的路由。调用方负责 `close`。
+ */
+export async function connectCodexWakeflowCaller(
+  fixture: Readonly<{ workspacePath: string; demandId: string }>,
+) {
+  const { client, close } = await connectWakeflowMcpServerForTest(
+    createCodexWakeflowMcpServer("1.0.0-test"),
+  );
+  const call = async <Result>(name: string, args: Readonly<Record<string, unknown>>) => {
+    const result = await client.callTool({ name, arguments: args });
+    if (result.isError === true) throw new Error(wakeflowMcpTextContent(result));
+    return result.structuredContent as Result;
+  };
+  const refusal = async (name: string, args: Readonly<Record<string, unknown>>) => {
+    const result = await client.callTool({ name, arguments: args });
+    if (result.isError !== true) throw new Error(`${name} was not refused`);
+    const { code, reason } = JSON.parse(wakeflowMcpTextContent(result)).error;
+    return `${code}/${reason}`;
+  };
+  const status = () =>
+    call<WakeflowMcpDemandStatusShape>(STATUS_CONTRACT.name, {
+      root: fixture.workspacePath,
+      demandId: fixture.demandId,
+    });
+  return Object.freeze({ call, refusal, status, close });
 }
 
 /** 读取Wakeflow公共工具返回的唯一文本内容块。 */

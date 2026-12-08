@@ -252,7 +252,7 @@ test("目标还开着时缺口只列出：投递准备好时 next 是记结局�
   }
 });
 
-test("搁置的评审照旧让 Demand 停住：缺口照样列着，处置是 blocked，next 是搁置的那一步、不建议工具；升级等使用者时只有 decision-required", async () => {
+test("搁置的评审照旧让 Demand 停住：缺口照样列着，处置是 blocked，next 是搁置的那一步、不建议工具；升级等使用者时缺口照样列在决定之后，next 仍是决定（批 N2）", async () => {
   const parked = await createControllerImplementationReviewDecisionServiceFixture();
   try {
     await decideFixtureImplementation(
@@ -297,7 +297,11 @@ test("搁置的评审照旧让 Demand 停住：缺口照样列着，处置是 bl
     );
     const route = (await readRoute(escalating.workspaceRoot, escalating.demandId)).route;
     equal(route.disposition, "awaiting-decision");
-    deepEqual(kinds(route), ["decision-required"]);
+    // 1.4.12 批 N2：实现规划等回答时仍被接纳，缺口照样列出（此前只有 decision-required）；被升级的目标开着，不被选中。
+    deepEqual(route.frontiers, [route.frontiers[0], GAP_AC_2]);
+    deepEqual(kinds(route), ["decision-required", "implementation-task-planning"]);
+    const next = deriveNextProjection(route);
+    deepEqual([next.frontier, next.owner], ["decision-required", "user"]);
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(escalating);
   }

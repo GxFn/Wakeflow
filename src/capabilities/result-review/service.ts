@@ -1387,7 +1387,8 @@ function resumptionBasisView(unit: ReviewUnit) {
 
 /**
  * 允许的决定（§13.87 D6）：分类到决定的机器规则；升级尚未被用户回答时任何决定都不能记录，
- * 集合为空，`resumptionBasis.answered` 说明原因。
+ * 集合为空，`resumptionBasis.answered` 说明原因。另一个目标的升级还在等回答时第二次升级会被拒
+ * （`decision-rejected`），集合里不再有它（1.4.12 批 N2）；评审单元的摘要不含这个集合。
  */
 function allowedDecisionsFor(
   unit: ReviewUnit,
@@ -1395,15 +1396,22 @@ function allowedDecisionsFor(
   targetCompletion: ReviewEvidence["targetCompletion"],
   resumptionBasis: ReturnType<typeof resumptionBasisView>,
   managedEvidenceIds: readonly string[],
+  escalationWaiting: boolean,
 ) {
   if (resumptionBasis?.kind === "decision-recorded" && !resumptionBasis.answered) {
     return Object.freeze([]);
   }
+  const offered = <Decision extends string>(decisions: readonly Decision[]) =>
+    escalationWaiting
+      ? Object.freeze(decisions.filter((decision) => decision !== "escalate"))
+      : decisions;
   return testView === null
-    ? deriveImplementationAllowedDecisions(
-        implementationAdmissionView(unit, targetCompletion, managedEvidenceIds),
+    ? offered(
+        deriveImplementationAllowedDecisions(
+          implementationAdmissionView(unit, targetCompletion, managedEvidenceIds),
+        ),
       )
-    : deriveTestAllowedDecisions(testView.admission);
+    : offered(deriveTestAllowedDecisions(testView.admission));
 }
 
 /** 本 Demand 已登记的托管证据 id：needs-review 结果的 accept 只能绑定它们（§13.121 D7）。 */
@@ -1611,6 +1619,7 @@ async function inspectReview(context: SliceContext, request: TargetResultReviewI
         evidence.targetCompletion,
         resumptionBasis,
         managedEvidenceIdsOf(context),
+        history.aggregate.state.awaitingDecision !== undefined,
       ),
       testSteps: testView === null ? null : testView.steps,
       attemptScope: testView === null ? null : testView.attemptScope,

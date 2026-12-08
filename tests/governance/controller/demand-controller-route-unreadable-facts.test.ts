@@ -41,6 +41,7 @@ import {
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
 } from "../delivery/delivery-workspace.fixture.js";
+import { addFixtureRepository } from "../delivery/second-repository.fixture.js";
 import { publishFixtureRequirement } from "../ledger/requirement-package.fixture.js";
 import {
   cleanupAcceptedDemandCompletionWorkspaceFixture,
@@ -49,6 +50,7 @@ import {
 import {
   PLANNING_REPOSITORY_ID,
   PLANNING_REQUIREMENT_ID,
+  planFixtureTargetTask,
 } from "../tasking/target-task-planning-service.fixture.js";
 
 /**
@@ -63,7 +65,8 @@ import {
  *   Demand，空闲的工作区于是只剩"去写需求"）；页面照常刷新。
  * - 活目标的包不在：经工具造不出这个状态（完整审计先拒绝，`demand-event-sourcing-repository.ts` 的
  *   `taskPackages.length !== targetById.size`，那是 G17 的 `io-failure/result-review-snapshot`），这里直接把同一次审计
- *   去掉包交给 `routeAndNextOf`。没有原因的错误与中止照原样上抛。
+ *   去掉包交给 `routeAndNextOf`。验收全集读不出而包都在时，前沿仍按规划的先后排（批 N2）。没有原因的错误与中止照
+ *   原样上抛。
  */
 
 useDisposableDurability();
@@ -260,18 +263,53 @@ test("续接之后 supplement 的 requirement 成员被改写：record_evidence 
   }
 });
 
-test("活目标的包不在：路由不带规划事实建（没有缺口），next 是去 verify 并带原因；没有原因的错误与中止照原样上抛", async () => {
+test("活目标的包不在：路由不带规划事实建（没有缺口），next 是去 verify 并带原因；验收全集读不出时前沿仍按规划的先后；没有原因的错误与中止照原样上抛", async () => {
   const fixture = await createDeliveryWorkspaceFixture();
   try {
+    // 第二个目标的键选得让它的标识比第一个小：标识的次序与规划的先后相反（批 N2 复审 N1）。
+    const draft = fixture.request.taskPackage;
+    if (draft.workType !== "implementation") throw new Error("Expected an implementation draft.");
+    const planned = await planFixtureTargetTask(fixture, {
+      idempotencyKey: "n2-second",
+      expectedStreamRevision: null,
+      taskPackage: { ...draft, assignment: addFixtureRepository(fixture, "B") },
+    });
+    const order = [fixture.targetTaskId, planned.targetTask.targetTaskId] as const;
+    ok(order[1] < order[0]);
+    const targetsOf = (route: Awaited<ReturnType<typeof routeAndNextOf>>["route"]) =>
+      route.frontiers.flatMap((frontier) =>
+        frontier.scope === "target" ? [frontier.target.targetTaskId] : [],
+      );
     await withContext(fixture.workspaceRoot, fixture.demandId, async (context) => {
       const sources = await readDemandResultReviewSources(context.demandRoot);
-      // 读得出：缺口列在目标前沿之后，next 是目标的投递规划。
+      // 读得出：缺口列在目标前沿之后，next 是规划在先的目标的投递规划。
       const readable = await routeAndNextOf(context.ledgerRoot, context.loaded, sources);
       deepEqual(
         readable.route.frontiers.map((frontier) => frontier.kind),
-        ["implementation-delivery-planning", "implementation-task-planning"],
+        [
+          "implementation-delivery-planning",
+          "implementation-delivery-planning",
+          "implementation-task-planning",
+        ],
       );
+      deepEqual(targetsOf(readable.route), order);
       equal(readable.next.frontier, "implementation-delivery-planning");
+
+      // 验收全集读不出（Ledger 换成空目录），包都在：前沿的次序仍是规划的先后，不退回标识的次序。
+      const emptyLedgerPath = path.join(fixture.fixtureRoot, "empty-ledger");
+      mkdirSync(emptyLedgerPath, { mode: 0o755 });
+      const emptyLedger = await RootedDirectory.open(
+        emptyLedgerPath,
+        "$root",
+        DISPOSABLE_ROOT_OPTIONS,
+      );
+      try {
+        const unreadable = await routeAndNextOf(emptyLedger, context.loaded, sources);
+        deepEqual(targetsOf(unreadable.route), order);
+        equal(unreadable.next.frontier, "planning-facts-unreadable");
+      } finally {
+        await emptyLedger.close();
+      }
 
       const withoutPackage = await routeAndNextOf(context.ledgerRoot, context.loaded, {
         ...sources,
@@ -279,7 +317,7 @@ test("活目标的包不在：路由不带规划事实建（没有缺口），ne
       });
       deepEqual(
         withoutPackage.route.frontiers.map((frontier) => frontier.kind),
-        ["implementation-delivery-planning"],
+        ["implementation-delivery-planning", "implementation-delivery-planning"],
       );
       deepEqual(withoutPackage.route.blockers, []);
       deepEqual(withoutPackage.next, {

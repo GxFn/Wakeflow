@@ -419,12 +419,12 @@ test("research Demand 路由：无 document 证据为 not-ready/research-evidenc
   equal(blocked.disposition, "blocked");
   deepEqual(blocked.frontiers, [RESEARCH_FRONTIER]);
   deepEqual(blocked.blockers, [RESEARCH_BLOCKER]);
-  // research 的规划事实不读验收全集：没有缺口，也没有依赖（1.4.12 批 N1）。
+  // research 的规划事实不读验收全集：没有缺口，也没有依赖（1.4.12 批 N1）；没有规划过的目标，次序为空（批 N2）。
   deepEqual(
     await withAuthorityContext(fixture.workspaceRoot, fixture.demandId, (context) =>
       readDemandPlanningFacts(context.ledgerRoot, context.loaded, []),
     ),
-    { uncovered: [], dependsOn: [] },
+    { uncovered: [], dependsOn: [], plannedOrder: [] },
   );
   equal(JSON.stringify(blocked).includes("not-implemented"), false);
   deepEqual(deriveNextProjection(blocked), {

@@ -153,8 +153,9 @@ export async function registerFixtureWindowRoute(
     readonly observedAt: UtcInstant;
     readonly registeredAt: UtcInstant;
   }>,
+  /** 缺省是最小配置；改写过工作区配置的测试传改写后的那份。 */
+  config = parseWakeflowConfig(createMinimalWakeflowConfig()),
 ): Promise<Readonly<DeliveryWindowRoute>> {
-  const config = parseWakeflowConfig(createMinimalWakeflowConfig());
   const launchIntent = compileWakeflowWindowLaunchIntents(
     config,
     codexWorkspaceHostResourceProfile,

@@ -538,7 +538,8 @@ test("取消等待决定的 Demand 清除活动等待，但保留目标摘要且
   );
 });
 
-test("等用户决定时聚合拒绝准备投递；已发许可未送出的目标不可被替代（复审 D1、D2，裁决 R3）", () => {
+// 1.4.12 批 N2 起等回答只挡升级的来源目标：这里的来源（旧的 rework 刹车）停在阶段表允许准备的阶段，照样被拒。
+test("等用户决定时聚合拒绝准备升级的来源目标；已发许可未送出的目标不可被替代（复审 D1、D2，裁决 R3）", () => {
   const taskPackage = createTaskPackageFixture();
   if (taskPackage.workType !== "implementation")
     throw new Error("Expected implementation TaskPackage fixture.");

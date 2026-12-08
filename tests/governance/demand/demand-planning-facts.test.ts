@@ -87,17 +87,19 @@ async function factsOf(workspaceRoot: RootedDirectory, demandId: string) {
   });
 }
 
-test("源需求：未锚到的条目按全集顺序列出，依赖按目标列出；目标的包不在给出的包里时拒绝，位置是 $coverage", async () => {
+test("源需求：未锚到的条目按全集顺序列出，依赖按目标列出，目标按规划的先后列出；目标的包不在给出的包里时拒绝，位置是 $coverage", async () => {
   const fixture = await createTargetTaskPlanningWorkspaceFixture();
   try {
     deepEqual(await factsOf(fixture.workspaceRoot, fixture.request.demandId), {
       uncovered: ["ac-1", "ac-2"],
       dependsOn: [],
+      plannedOrder: [],
     });
     const first = await planFixtureTargetTask(fixture);
     deepEqual(await factsOf(fixture.workspaceRoot, fixture.request.demandId), {
       uncovered: ["ac-2"],
       dependsOn: [],
+      plannedOrder: [first.targetTask.targetTaskId],
     });
     const t1: WakeflowDurableId<"target-task"> = first.targetTask.targetTaskId;
     const second = await planFixtureTargetTask(fixture, {
@@ -112,6 +114,7 @@ test("源需求：未锚到的条目按全集顺序列出，依赖按目标列�
     deepEqual(await factsOf(fixture.workspaceRoot, fixture.request.demandId), {
       uncovered: ["ac-2"],
       dependsOn: [{ targetTaskId: second.targetTask.targetTaskId, dependsOn: [t1] }],
+      plannedOrder: [t1, second.targetTask.targetTaskId],
     });
     await withContext(fixture.workspaceRoot, fixture.request.demandId, async (context) => {
       await rejects(

@@ -27,6 +27,7 @@ import {
 } from "../demand/model/demand-aggregate-state-model.js";
 import {
   type DemandPlanningFacts,
+  plannedTargetOrder,
   readDemandPlanningFacts,
 } from "../demand/demand-planning-facts.js";
 import {
@@ -211,6 +212,16 @@ export type DemandControllerRouteBlocker =
       readonly targetTaskId: WakeflowDurableId<"target-task">;
       readonly dependsOnTargetTaskId: WakeflowDurableId<"target-task">;
       readonly supersededByTargetTaskId: WakeflowDurableId<"target-task">;
+    }>
+  | Readonly<{
+      /**
+       * 目标的包依赖的目标还没被接受（1.4.12 批 N2）：`prepare_delivery` 此时拒绝 `dependency-pending`，接受之后
+       * 这一条就不在了。等的是依赖那一边的进展，挡住的是这个目标的投递准备。
+       */
+      readonly kind: "dependency-pending";
+      readonly owner: "target-delivery-preparation";
+      readonly targetTaskId: WakeflowDurableId<"target-task">;
+      readonly dependsOnTargetTaskId: WakeflowDurableId<"target-task">;
     }>;
 
 /** 缺口前沿列出的条目上限；余下的条目在列出的那些规划之后出现。 */
@@ -389,10 +400,11 @@ function waitingOnOf(
 }
 
 /**
- * 停在投递规划的目标，它的包依赖的目标里已被取代的那些：每个一条阻塞项（1.4.12 批 N1）。别的前沿不在这里；依赖
- * 还没接受（会被接受）的普通等待不在这里。
+ * 停在投递规划的目标，它的包依赖的目标里还没被接受的那些：每个一条阻塞项，与 `prepare_delivery` 的
+ * `dependency-pending` 同一判定（依赖不是 accepted 就挡）。被取代的依赖不会再被接受，出路是规划一个取代包
+ * （`dependency-superseded`，1.4.12 批 N1）；其余是等它被接受（`dependency-pending`，批 N2）。别的前沿不在这里。
  */
-function supersededDependencyBlockers(
+function dependencyBlockers(
   target: Readonly<ImplementationTargetState>,
   frontierKind: string,
   targetTasks: readonly Readonly<DemandTargetTaskState>[],
@@ -402,17 +414,40 @@ function supersededDependencyBlockers(
   const declared = planning.dependsOn.find((entry) => entry.targetTaskId === target.targetTaskId);
   return (declared?.dependsOn ?? []).flatMap((dependencyId) => {
     const dependency = targetTasks.find((entry) => entry.targetTaskId === dependencyId);
-    if (dependency === undefined || dependency.phase !== "superseded") return [];
+    if (dependency?.phase === "accepted") return [];
+    const named = { targetTaskId: target.targetTaskId, dependsOnTargetTaskId: dependencyId };
     return [
-      Object.freeze({
-        kind: "dependency-superseded" as const,
-        owner: "target-task-planning" as const,
-        targetTaskId: target.targetTaskId,
-        dependsOnTargetTaskId: dependency.targetTaskId,
-        supersededByTargetTaskId: dependency.supersededByTargetTaskId,
-      }),
+      dependency?.phase === "superseded"
+        ? Object.freeze({
+            kind: "dependency-superseded" as const,
+            owner: "target-task-planning" as const,
+            ...named,
+            supersededByTargetTaskId: dependency.supersededByTargetTaskId,
+          })
+        : Object.freeze({
+            kind: "dependency-pending" as const,
+            owner: "target-delivery-preparation" as const,
+            ...named,
+          }),
     ];
   });
+}
+
+function isOpenPhase(phase: DemandControllerImplementationTargetPhase): boolean {
+  return phase !== "accepted" && phase !== "superseded";
+}
+
+/**
+ * 升级等回答时这个目标列不列出（1.4.12 批 N2，裁决第 3 项 d：升级只停它自己那一条线）。开着的阶段照常列出，它们
+ * 点名的调用照常被接纳，此前回答过的升级目标（`escalated`）的再决定也是；等回答的那次升级的来源目标在哪个阶段都
+ * 不列：它的再决定要先有回答，1.4.12 之前的 rework 刹车把它留在 `rework-requested`，准备投递按标识被拒。0 级测试
+ * 把每个阶段的答案钉在阶段表上，加减一个阶段都会让它失败。
+ */
+export function implementationTargetListedWhileAwaitingDecision(
+  target: Readonly<{ targetTaskId: string; phase: DemandControllerImplementationTargetPhase }>,
+  escalatedTargetTaskId: string,
+): boolean {
+  return isOpenPhase(target.phase) && target.targetTaskId !== escalatedTargetTaskId;
 }
 
 function implementationFrontier(
@@ -535,11 +570,30 @@ function frontierSortKey(frontier: Readonly<DemandControllerRouteFrontier>): str
     : `1\u0000${frontier.target.targetTaskId}\u0000${frontier.kind}`;
 }
 
+/**
+ * 目标按规划的先后排（1.4.12 批 N2）：已规划事件在审计里的次序，归档页给目标编号读的是同一份。不在这份次序里的
+ * （规划事实读不出时它为空）排在后面，再按标识，即此前的排法。前沿与阻塞项读同一个次序。
+ */
+function plannedRankOf(
+  plannedOrder: readonly WakeflowDurableId<"target-task">[],
+): (targetTaskId: string) => number {
+  const position = new Map<string, number>(
+    plannedOrder.map((targetTaskId, index) => [targetTaskId, index]),
+  );
+  return (targetTaskId) => position.get(targetTaskId) ?? plannedOrder.length;
+}
+
 function sortedFrontiers(
   values: readonly Readonly<DemandControllerRouteFrontier>[],
+  plannedOrder: readonly WakeflowDurableId<"target-task">[],
 ): readonly Readonly<DemandControllerRouteFrontier>[] {
+  const plannedRank = plannedRankOf(plannedOrder);
+  const rank = (frontier: Readonly<DemandControllerRouteFrontier>): number =>
+    frontier.scope === "demand" ? -1 : plannedRank(frontier.target.targetTaskId);
   return Object.freeze(
     [...values].sort((left, right) => {
+      const byPlan = rank(left) - rank(right);
+      if (byPlan !== 0) return byPlan;
       const leftKey = frontierSortKey(left);
       const rightKey = frontierSortKey(right);
       return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
@@ -588,6 +642,40 @@ function everyTargetFrontierBlocked(
   );
 }
 
+/** 开着的实现目标各自的前沿与阻塞项（依赖的、目标自己的），都按规划的先后；每个目标恰好一个前沿。 */
+function openTargetWork(
+  targets: readonly Readonly<ImplementationTargetState>[],
+  loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
+  snapshot: Readonly<DemandResultReviewSnapshot>,
+  planning: Readonly<DemandPlanningFacts>,
+) {
+  const plannedRank = plannedRankOf(planning.plannedOrder);
+  const frontiers: Readonly<DemandControllerRouteFrontier>[] = [];
+  const blockers: Readonly<DemandControllerRouteBlocker>[] = [];
+  for (const target of [...targets].sort(
+    (left, right) => plannedRank(left.targetTaskId) - plannedRank(right.targetTaskId),
+  )) {
+    const mapped = implementationFrontier(target, snapshot);
+    if (mapped.frontier !== null) {
+      frontiers.push(mapped.frontier);
+      blockers.push(
+        ...dependencyBlockers(
+          target,
+          mapped.frontier.kind,
+          loaded.aggregate.state.targetTasks,
+          planning,
+        ),
+      );
+    }
+    if (mapped.blocker !== null) blockers.push(mapped.blocker);
+  }
+  if (frontiers.length !== targets.length) fail("relation", ROUTE_PATH);
+  return {
+    frontiers: sortedFrontiers(frontiers, planning.plannedOrder),
+    blockers: Object.freeze(blockers),
+  };
+}
+
 function routeBasis(
   loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
   postAcceptanceRoute: Readonly<DemandPostAcceptanceRoute>,
@@ -624,6 +712,22 @@ function routeBasis(
 
   const awaitingDecision = loaded.aggregate.state.awaitingDecision;
   if (awaitingDecision !== undefined) {
+    // 升级只停它自己那一条线（1.4.12 批 N2，裁决第 3 项 d）：别的目标照常列出各自的前沿与阻塞项，排在使用者的决定
+    // 之后；实现规划照样接纳（取代或依赖被升级的目标除外），所以缺口照样列在最后。`next` 不选缺口：被升级的目标开着。
+    const work = openTargetWork(
+      loaded.aggregate.state.targetTasks
+        .filter(isImplementationTarget)
+        .filter((target) =>
+          implementationTargetListedWhileAwaitingDecision(
+            target,
+            awaitingDecision.source.targetTaskId,
+          ),
+        ),
+      loaded,
+      snapshot,
+      planning,
+    );
+    const gap = planningGapFrontier(loaded, planning);
     return {
       ...common,
       disposition: "awaiting-decision",
@@ -633,6 +737,8 @@ function routeBasis(
           kind: "decision-required" as const,
           owner: "user" as const,
         }),
+        ...work.frontiers,
+        ...(gap === null ? [] : [gap]),
       ]),
       blockers: Object.freeze([
         Object.freeze({
@@ -640,6 +746,7 @@ function routeBasis(
           owner: "user" as const,
           escalationEventId: awaitingDecision.escalationEventId,
         }),
+        ...work.blockers,
       ]),
     };
   }
@@ -699,8 +806,8 @@ function routeBasis(
     };
   }
 
-  const openImplementationTargets = implementationTargets.filter(
-    (target) => target.phase !== "accepted" && target.phase !== "superseded",
+  const openImplementationTargets = implementationTargets.filter((target) =>
+    isOpenPhase(target.phase),
   );
   if (openImplementationTargets.length > 0) {
     if (
@@ -709,34 +816,16 @@ function routeBasis(
     ) {
       fail("relation", ROUTE_PATH);
     }
-    const frontiers: Readonly<DemandControllerRouteFrontier>[] = [];
-    const blockers: Readonly<DemandControllerRouteBlocker>[] = [];
-    for (const target of openImplementationTargets) {
-      const mapped = implementationFrontier(target, snapshot);
-      if (mapped.frontier !== null) {
-        frontiers.push(mapped.frontier);
-        blockers.push(
-          ...supersededDependencyBlockers(
-            target,
-            mapped.frontier.kind,
-            loaded.aggregate.state.targetTasks,
-            planning,
-          ),
-        );
-      }
-      if (mapped.blocker !== null) blockers.push(mapped.blocker);
-    }
-    if (frontiers.length !== openImplementationTargets.length) {
-      fail("relation", ROUTE_PATH);
-    }
+    const work = openTargetWork(openImplementationTargets, loaded, snapshot, planning);
     // 目标前沿在前，缺口在后（研究 s4 改动 3）：缺口照样列出，`next` 选哪一个由内核投影的规则决定；处置只看目标前沿。
     const gap = planningGapFrontier(loaded, planning);
-    const listed = Object.freeze([...sortedFrontiers(frontiers), ...(gap === null ? [] : [gap])]);
     return {
       ...common,
-      disposition: everyTargetFrontierBlocked(frontiers, blockers) ? "blocked" : "work-available",
-      frontiers: listed,
-      blockers: Object.freeze(blockers),
+      disposition: everyTargetFrontierBlocked(work.frontiers, work.blockers)
+        ? "blocked"
+        : "work-available",
+      frontiers: Object.freeze([...work.frontiers, ...(gap === null ? [] : [gap])]),
+      blockers: work.blockers,
     };
   }
 
@@ -791,7 +880,7 @@ export interface DemandControllerRouteReading {
  */
 const PLANNING_FACTS_UNREADABLE = "planning-facts-unreadable" as const satisfies WakeflowFrontier;
 
-const WITHOUT_PLANNING_FACTS: Readonly<DemandPlanningFacts> = Object.freeze({
+const WITHOUT_PLANNING_FACTS = Object.freeze({
   uncovered: Object.freeze([]),
   dependsOn: Object.freeze([]),
 });
@@ -799,7 +888,7 @@ const WITHOUT_PLANNING_FACTS: Readonly<DemandPlanningFacts> = Object.freeze({
 /**
  * 路由与 `next` 的唯一写法：提交之后的 `next`（`deriveDemandRouteNext`）与状态的观察都走这里，`sources` 是调用方那一次
  * 完整审计。规划事实因一个带原因的错误读不出时（需求或 supplement 的成员核对不上、活目标的包不在，拒绝同覆盖门），
- * 路由不带它们建——没有缺口、没有依赖的阻塞项，即 1.4.12 批 N1 之前的路由——`next` 是表里
+ * 路由不带它们建——没有缺口、没有依赖的阻塞项，前沿仍按规划的先后——`next` 是表里
  * `planning-facts-unreadable` 那一行并带着那个原因，不送调用方走向完成：去 verify（它的 requirement-coverage 门读
  * 同一批事实，报出读不出的那一处）。已经落下的提交照样报出，状态照样给出这个 Demand 并把这一步列进动作。中止与
  * 没有原因的错误照原样上抛。
@@ -810,19 +899,19 @@ export async function routeAndNextOf(
   sources: Readonly<DemandResultReviewSources>,
   signal?: AbortSignal,
 ): Promise<Readonly<DemandControllerRouteReading>> {
+  const taskPackages = sources.history.taskPackages.map((source) => source.taskPackage);
   let planning: Readonly<DemandPlanningFacts>;
   try {
-    planning = await readDemandPlanningFacts(
-      ledgerRoot,
-      loaded,
-      sources.history.taskPackages.map((source) => source.taskPackage),
-      signal,
-    );
+    planning = await readDemandPlanningFacts(ledgerRoot, loaded, taskPackages, signal);
   } catch (error: unknown) {
     const reason = errorReasonOf(error);
     if (reason === null || error instanceof OperationAbortedError) throw error;
+    // 规划的先后不读验收全集，读不出事实时照样有：前沿的次序不因此变。
     return Object.freeze({
-      route: buildDemandControllerRoute(loaded, sources.snapshot, WITHOUT_PLANNING_FACTS),
+      route: buildDemandControllerRoute(loaded, sources.snapshot, {
+        ...WITHOUT_PLANNING_FACTS,
+        plannedOrder: plannedTargetOrder(taskPackages),
+      }),
       next: nextAt(PLANNING_FACTS_UNREADABLE, {
         blockers: [`${PLANNING_FACTS_UNREADABLE}:${reason}`],
       }),

@@ -172,13 +172,13 @@ failure neither the criteria nor the decisions section covers - park that
 result (`blocked`), keep the remaining targets moving, and ask the user once,
 when their answers are what the rest of the work waits for: every open
 question in one message, each with its options and your recommendation.
-While an escalation waits, preparing or re-arming any delivery, planning a
-test target and completing are refused for the whole Demand
-(`awaiting-decision`), and so is a second escalation until the user has
-answered the first (`decision-rejected`); planning an implementation target,
-imports, evidence and the other targets' accept, rework, another-attempt and
-blocked decisions are not. Keep it for the question that does stop
-everything.
+While an escalation waits, only the escalated target's line stops: its own
+deliveries are refused, a target depending on it by `dependency-pending`;
+planning one that replaces or depends on it, planning a test target,
+completing, and re-deciding the target whose escalation waits are refused
+(`awaiting-decision`), and so is a second escalation until the first is
+answered (`decision-rejected`). The other targets go on, deliveries and
+re-decisions included: escalate what only that target waits on.
 (Parked here means a `blocked` result. A requirement package parked on the
 board with a trigger is Design's, and another thing.) While a parked result
 waits and another target can move, `next` names the one that can move.

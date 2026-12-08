@@ -35,8 +35,8 @@ useDisposableDurability();
  * 级别 3（公共工具）：官方 Client 经公共工具看到规划缺口与依赖阻塞项（1.4.12 批 N1，open-items K29）。
  *
  * 一条：controller-only 的 Demand 里只锚 ac-1 的目标被接受后，接受结果的 `next` 是实现任务规划，status 路线的规划
- * 前沿列出 `uncovered: ["ac-2"]`；规划锚 ac-2 的续接包之后缺口消失。另一条：第二个仓库里的 T2 依赖 T1，T3 取代
- * T1 之后，T2 在 status 里带点名 T3 的 `dependency-superseded` 阻塞项，`next` 取能动的 T3，`prepare_delivery` 拒绝
+ * 前沿列出 `uncovered: ["ac-2"]`；规划锚 ac-2 的续接包之后缺口消失。另一条：第二个仓库里的 T2 依赖 T1，T1 还没接受
+ * 时 T2 带 `dependency-pending`（批 N2），T3 取代 T1 之后，T2 在 status 里带点名 T3 的 `dependency-superseded` 阻塞项，`next` 取能动的 T3，`prepare_delivery` 拒绝
  * T2；再取代 T2 之后阻塞项消失。还有一条：21 条没锚到的条目时规划前沿按全集顺序列出前 20 条，status 的结果照样被
  * 结果 Schema 接纳（上限 20）。路线、前沿与投影各自的状态表在 `tests/governance/controller/demand-controller-route-planning.test.ts`，
  * 经工具走一遍各个状态在 `tests/capabilities/observation/status-planning-gap.test.ts`。
@@ -194,7 +194,15 @@ test("第二个仓库里的 T2 依赖 T1，T3 取代 T1：T2 带点名 T3 的 de
       dependsOn: [t1],
     });
     const t2 = dependent.targetTask.targetTaskId;
-    deepEqual((await status()).route.blockers, []);
+    // T1 还没接受：T2 带点名 T1 的 `dependency-pending`（1.4.12 批 N2；此前没有阻塞项）。
+    deepEqual((await status()).route.blockers, [
+      {
+        kind: "dependency-pending",
+        owner: "target-delivery-preparation",
+        targetTaskId: t2,
+        dependsOnTargetTaskId: t1,
+      },
+    ]);
 
     const replacing = await plan("mcp-plan-replacing-t1", {
       lineage: { kind: "replacement", replacesTargetTaskId: t1 },

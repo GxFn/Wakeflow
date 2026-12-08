@@ -403,7 +403,8 @@ export function classify(
         alternative.kinds.includes(frontier.kind) && sameTarget(frontier, alternative.targetTaskId),
     );
     if (open !== undefined) {
-      // 同一种前沿、另一个目标：路线把前沿按目标标识排序，`next` 点名的是标识最小的那个，不是规划的先后。
+      // 同一种前沿、另一个目标：路线把同一种前沿按规划的先后排（1.4.12 批 N2；更早的制品按目标标识），`next` 点名
+      // 排在前面的那个能动的。
       const done = open.kind === next.frontier ? `${open.kind} (another target)` : open.kind;
       return { class: "other-frontier", done, frontier: open.kind };
     }

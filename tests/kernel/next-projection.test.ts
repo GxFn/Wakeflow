@@ -215,8 +215,8 @@ test("work-available 时 next 取第一个目标没有被阻塞项点名的前�
     subject: { demandId: "demand_a", streamRevision: 9, targetTaskId: "target-task_a" },
   });
   equal(route([blocked], ["target-task_a"], "blocked", "user").owner, "user");
-  // awaiting-decision 不变：第一个前沿，责任方是使用者。
-  equal(route([blocked, movable], ["target-task_a"], "awaiting-decision").frontier, blocked.kind);
+  // awaiting-decision（1.4.12 批 N2）：能动的 Controller 目标前沿先取，被点名的不取；规则的表在下面。
+  equal(route([blocked, movable], ["target-task_a"], "awaiting-decision").frontier, movable.kind);
   // Demand 一级的前沿没有目标，不会被点名。
   equal(
     deriveNextProjection({
@@ -319,6 +319,107 @@ test("work-available 时的选择规则（1.4.12 批 N1）：能动的目标前�
       suggestedTool: "wakeflow_import_target_result",
       blockers: [],
       subject: { demandId: "demand_a", streamRevision: 4, targetTaskId: "target-task_a" },
+    },
+  );
+});
+
+test("等使用者回答时的选择规则（1.4.12 批 N2）：决定排第一；能动的目标前沿里有 Controller 的一步就先取它；没有（只有窗口的导入，或目标都被点名）就是决定，责任方是使用者；列在最后的规划缺口不被选中", () => {
+  const decision = { kind: "decision-required" };
+  const outcome = {
+    kind: "implementation-host-effect-execution",
+    target: { targetTaskId: "target-task_a" },
+    deliveryId: "target-delivery_a",
+  };
+  const atWindow = {
+    kind: "implementation-target-result-import",
+    target: { targetTaskId: "target-task_b" },
+  };
+  const review = {
+    kind: "implementation-result-review",
+    target: { targetTaskId: "target-task_c" },
+  };
+  const parked = {
+    kind: "implementation-review-blocked",
+    target: { targetTaskId: "target-task_d" },
+  };
+  const gap = { kind: "implementation-task-planning" };
+  type Frontier = Readonly<{ kind: string; target?: { targetTaskId: string } }>;
+  // 一行：路由列出的前沿、被阻塞项点名的目标、`next` 选中的前沿与它的责任方。
+  const table: readonly (readonly [
+    string,
+    readonly Frontier[],
+    readonly string[],
+    Frontier,
+    string,
+  ])[] = [
+    ["只有决定", [decision], [], decision, "user"],
+    ["投递在途，记结局是 Controller 的：先取它", [decision, outcome], [], outcome, "controller"],
+    ["窗口在做，导入归窗口：仍是决定", [decision, atWindow], [], decision, "user"],
+    ["窗口在做、另一个结果等评审：取评审", [decision, atWindow, review], [], review, "controller"],
+    ["搁置的目标被点名：不取它，是决定", [decision, parked], ["target-task_d"], decision, "user"],
+    [
+      "搁置的被点名、另一个投递在途：取记结局",
+      [decision, parked, outcome],
+      ["target-task_d"],
+      outcome,
+      "controller",
+    ],
+    // 规划缺口列在最后（实现规划等回答时仍被接纳）：它是 Demand 一级的，不被选中。
+    ["只有决定与缺口：仍是决定", [decision, gap], [], decision, "user"],
+    ["投递在途与缺口：取记结局", [decision, outcome, gap], [], outcome, "controller"],
+  ];
+  for (const [label, frontiers, parkedTargets, expected, owner] of table) {
+    const next = deriveNextProjection({
+      disposition: "awaiting-decision",
+      frontiers,
+      blockers: [
+        { kind: "awaiting-decision" },
+        ...parkedTargets.map((targetTaskId) => ({ kind: "external-condition", targetTaskId })),
+      ],
+      demandId: "demand_a",
+      observedEventStream: { streamRevision: 6 },
+    });
+    equal(next.frontier, expected.kind, label);
+    equal(next.owner, owner, label);
+    equal(next.subject?.targetTaskId, expected.target?.targetTaskId, label);
+    equal(next.blockers[0], "awaiting-decision", label);
+  }
+  // 两行的完整形状：决定建议回答它的工具；Controller 的一步建议它自己的工具，主语带目标与投递。
+  deepEqual(
+    deriveNextProjection({
+      disposition: "awaiting-decision",
+      frontiers: [decision, atWindow],
+      blockers: [{ kind: "awaiting-decision" }],
+      demandId: "demand_a",
+      observedEventStream: { streamRevision: 6 },
+    }),
+    {
+      frontier: "decision-required",
+      owner: "user",
+      suggestedTool: "wakeflow_continue_demand",
+      blockers: ["awaiting-decision"],
+      subject: { demandId: "demand_a", streamRevision: 6 },
+    },
+  );
+  deepEqual(
+    deriveNextProjection({
+      disposition: "awaiting-decision",
+      frontiers: [decision, outcome],
+      blockers: [{ kind: "awaiting-decision" }],
+      demandId: "demand_a",
+      observedEventStream: { streamRevision: 6 },
+    }),
+    {
+      frontier: "implementation-host-effect-execution",
+      owner: "controller",
+      suggestedTool: "wakeflow_record_delivery_outcome",
+      blockers: ["awaiting-decision"],
+      subject: {
+        demandId: "demand_a",
+        streamRevision: 6,
+        targetTaskId: "target-task_a",
+        deliveryId: "target-delivery_a",
+      },
     },
   );
 });

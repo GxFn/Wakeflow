@@ -300,6 +300,37 @@ test("deriveNextActions：维护 > 活动 pod 的未登记窗口（按 windowId�
   });
 });
 
+test("deriveNextActions：等回答而 next 是 Controller 的一步时，这个 Demand 紧跟着多一条使用者的决定（1.4.12 批 N2）；next 已是决定时只有一条", () => {
+  const awaiting = (demandId: string, frontier: string, owner: "controller" | "user") => ({
+    demandId,
+    placement: "primary" as const,
+    disposition: "awaiting-decision",
+    frontier,
+    owner,
+    suggestedTool:
+      owner === "user"
+        ? ("wakeflow_continue_demand" as const)
+        : ("wakeflow_prepare_delivery" as const),
+  });
+  const actions = deriveNextActions(
+    nextInput({
+      demands: [
+        awaiting(DEMAND_A, "implementation-delivery-planning", "controller"),
+        awaiting(DEMAND_B, "decision-required", "user"),
+      ],
+    }),
+  );
+  deepEqual(
+    actions.map((action) => [action.owner, action.tool, action.reason, action.subject]),
+    [
+      ["controller", "wakeflow_prepare_delivery", "implementation-delivery-planning", DEMAND_A],
+      ["user", "wakeflow_continue_demand", "decision-required", DEMAND_A],
+      ["user", "wakeflow_continue_demand", "decision-required", DEMAND_B],
+    ],
+  );
+  equal(nextFromActions(actions).frontier, "implementation-delivery-planning");
+});
+
 test("deriveNextActions：过期窗口先给汇总项，再按 windowId 逐窗口给路线——从未对话的会话重开（replace 是其中的登记一步），有过对话的 resume（W41）", () => {
   const actions = deriveNextActions(
     nextInput({

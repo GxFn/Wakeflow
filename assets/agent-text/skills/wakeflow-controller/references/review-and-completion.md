@@ -323,8 +323,8 @@ has no such section). `details.blocker` names the id: take anchors and steps
 from the unit and items from the requirement's section, and record again.
 
 When the returned route is `awaiting-decision`, hand the user the issue,
-options and recommendation, then bring their answer back with
-`wakeflow_continue_demand` in its record-decision action before resuming work.
+options and recommendation; their answer comes back with `wakeflow_continue_demand`
+in its record-decision action, and until then take only the steps `next` names.
 Open its `text` with the user's own words in quotation marks - the sentence
 or two that decide it; your reading of them belongs in the review decision
 that follows, so the record keeps what they said apart from what you made of

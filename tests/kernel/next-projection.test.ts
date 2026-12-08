@@ -228,6 +228,101 @@ test("work-available 时 next 取第一个目标没有被阻塞项点名的前�
   );
 });
 
+test("work-available 时的选择规则（1.4.12 批 N1）：能动的目标前沿里先取 Controller 的那个，没有就取第一个能动的；目标前沿一个都没有时才取 Demand 一级的（规划缺口）；表外的种类归 Controller", () => {
+  const atWindow = {
+    kind: "implementation-target-result-import",
+    target: { targetTaskId: "target-task_a" },
+  };
+  const planned = {
+    kind: "implementation-delivery-planning",
+    target: { targetTaskId: "target-task_b" },
+  };
+  const testAtWindow = {
+    kind: "test-target-result-import",
+    target: { targetTaskId: "target-task_c" },
+  };
+  const parked = {
+    kind: "implementation-review-blocked",
+    target: { targetTaskId: "target-task_d" },
+  };
+  const unregisteredTarget = {
+    kind: "unregistered-frontier",
+    target: { targetTaskId: "target-task_e" },
+  };
+  const gap = { kind: "implementation-task-planning" };
+  const testPlanning = { kind: "test-task-planning" };
+  type Frontier = Readonly<{ kind: string; target?: { targetTaskId: string } }>;
+  // 一行：路由列出的前沿（顺序即路由的顺序）、被阻塞项点名的目标、`next` 选中的前沿。
+  const table: readonly (readonly [string, readonly Frontier[], readonly string[], Frontier])[] = [
+    [
+      "窗口在做、另一个目标等着 Controller 准备：先取 Controller 的",
+      [atWindow, planned],
+      [],
+      planned,
+    ],
+    ["窗口在做、缺口列在后面：缺口只列出，next 是窗口的导入", [atWindow, gap], [], atWindow],
+    ["Controller 自己的目标步骤与缺口：取目标步骤", [planned, gap], [], planned],
+    [
+      "被点名的 Controller 前沿不算能动：取第一个能动的",
+      [planned, atWindow, testAtWindow],
+      ["target-task_b"],
+      atWindow,
+    ],
+    [
+      "搁置的目标被点名、另一个在窗口里、缺口在后：取窗口的，不取缺口",
+      [parked, atWindow, gap],
+      ["target-task_d"],
+      atWindow,
+    ],
+    ["都在窗口里：取第一个", [testAtWindow, atWindow], [], testAtWindow],
+    [
+      "目标前沿都被点名（路由本该是 blocked）：照旧取第一个，不取缺口",
+      [planned, atWindow, gap],
+      ["target-task_a", "target-task_b"],
+      planned,
+    ],
+    ["没有目标前沿（目标都已接受）：取缺口", [gap], [], gap],
+    ["没有目标前沿、真实环境：缺口排在测试规划之前，取缺口", [gap, testPlanning], [], gap],
+    [
+      "表外的目标种类归 Controller：排在窗口之后也先取它",
+      [atWindow, unregisteredTarget],
+      [],
+      unregisteredTarget,
+    ],
+  ];
+  for (const [label, frontiers, blockedTargets, expected] of table) {
+    const next = deriveNextProjection({
+      disposition: "work-available",
+      frontiers,
+      blockers: blockedTargets.map((targetTaskId) => ({
+        kind: "external-condition",
+        targetTaskId,
+      })),
+      demandId: "demand_a",
+      observedEventStream: { streamRevision: 4 },
+    });
+    equal(next.frontier, expected.kind, label);
+    equal(next.subject?.targetTaskId, expected.target?.targetTaskId, label);
+  }
+  // 一行的完整形状：窗口在做、缺口在后时 next 归目标，建议导入，主语带目标。
+  deepEqual(
+    deriveNextProjection({
+      disposition: "work-available",
+      frontiers: [atWindow, gap],
+      blockers: [],
+      demandId: "demand_a",
+      observedEventStream: { streamRevision: 4 },
+    }),
+    {
+      frontier: "implementation-target-result-import",
+      owner: "target",
+      suggestedTool: "wakeflow_import_target_result",
+      blockers: [],
+      subject: { demandId: "demand_a", streamRevision: 4, targetTaskId: "target-task_a" },
+    },
+  );
+});
+
 test("next frontier 表只指向登记的公共工具名或 null", () => {
   for (const [kind, route] of Object.entries(NEXT_FRONTIER_TABLE)) {
     equal(/^[a-z][a-z0-9-]+$/u.test(kind), true, kind);
@@ -249,6 +344,11 @@ test("next frontier 表只指向登记的公共工具名或 null", () => {
   });
   deepEqual(NEXT_FRONTIER_TABLE["workspace-detached"], { owner: "none", tool: null });
   deepEqual(NEXT_FRONTIER_TABLE["demand-recovery"], { owner: "controller", tool: null });
+  // 规划事实读不出时去 verify（1.4.12 批 N1）：有前沿、有工具，状态的动作列表才列得出这个 Demand。
+  deepEqual(NEXT_FRONTIER_TABLE["planning-facts-unreadable"], {
+    owner: "controller",
+    tool: "wakeflow_verify",
+  });
 });
 
 test("nextAt 取表里那一行，调用处只写偏离；blockedNext、suggestNext 与 NO_NEXT 是另外三种形状；cap 按 Schema 上限截断阻塞项", () => {

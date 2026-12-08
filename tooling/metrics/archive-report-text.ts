@@ -572,9 +572,9 @@ export function renderNextAdherenceReport(report: NextAdherenceReport): string {
   const recurrences = aggregate.recurrences;
   const lines = [
     `Next adherence in one ledger, ${candidateLine(report.candidate)}`,
-    `Archives: ${count(archives.listed)} listed, ${count(archives.replayed)} replayed, ${count(
-      archives.unreadable.length,
-    )} not replayed`,
+    `Archives: ${count(archives.listed)} listed, ${
+      report.since === null ? "" : `${count(archives.beforeSince)} started before ${report.since}, `
+    }${count(archives.replayed)} replayed, ${count(archives.unreadable.length)} not replayed`,
     ...archives.unreadable.map(
       (entry) => `  Demand ${count(entry.number)} not replayed: ${entry.reason}`,
     ),
@@ -590,6 +590,11 @@ export function renderNextAdherenceReport(report: NextAdherenceReport): string {
           : ""
       }`,
       `route unavailable: ${plural(aggregate.routeUnavailable, "step")}`,
+      `next was completion or test planning while the planning gap was open (must be 0): ${
+        aggregate.nextPastGap === null
+          ? "not measured (the runtime has no planning facts)"
+          : plural(aggregate.nextPastGap, "step")
+      }`,
     ]),
     ...row("A2", "Same frontier", [
       `${plural(recurrences.count, "recurrence")} in ${plural(recurrences.demands, "Demand")} with no evidence and no new result between: ${frontierText(

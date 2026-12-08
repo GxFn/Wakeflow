@@ -151,6 +151,7 @@ export function defineDemandAppendTool<
         );
         const routed = await deriveDemandRouteNext(
           scope.authority.demandRoot,
+          scope.authority.ledgerRoot,
           { ...scope.authority.loaded, aggregate: appended.aggregate },
           { errorPath: "$request.demandId", signal: execution.signal },
         );

@@ -5,12 +5,30 @@ import {
 } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import { type Fail, failWith, ModuleError } from "../../foundation/error/module-error.js";
+import {
+  errorReasonOf,
+  type Fail,
+  failWith,
+  ModuleError,
+} from "../../foundation/error/module-error.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
-import { deriveNextProjection, type NextProjection } from "../../kernel/next-projection.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
+import {
+  deriveNextProjection,
+  type NextProjection,
+  nextAt,
+  type WakeflowFrontier,
+} from "../../kernel/next-projection.js";
 import { DELIVERY_REARM_LIMIT } from "../delivery/delivery-rearm.js";
 import type { LoadedDemandEventSourcingRootAuthority } from "../demand/event-sourcing/demand-event-sourcing-root-authority.js";
-import type { DemandTargetTaskState } from "../demand/model/demand-aggregate-state-model.js";
+import {
+  type DemandTargetTaskState,
+  implementationPlanningAdmitted,
+} from "../demand/model/demand-aggregate-state-model.js";
+import {
+  type DemandPlanningFacts,
+  readDemandPlanningFacts,
+} from "../demand/demand-planning-facts.js";
 import {
   buildDemandPostAcceptanceRoute,
   type DemandPostAcceptanceNextStage,
@@ -18,7 +36,8 @@ import {
 } from "../demand/demand-post-acceptance-route.js";
 import {
   type DemandResultReviewSnapshot,
-  readDemandResultReviewSnapshotAt,
+  type DemandResultReviewSources,
+  readDemandResultReviewSourcesAt,
 } from "../demand/demand-result-review-snapshot.js";
 
 /**
@@ -68,6 +87,12 @@ type DemandFrontierDescriptor =
   | Readonly<{
       readonly kind: "implementation-task-planning";
       readonly owner: "target-task-planning";
+      /**
+       * 规划缺口（1.4.12 批 N1，open-items K29）：已有实现目标之后，验收全集里还没有被任何未被取代的实现任务包锚到
+       * 的条目，按全集的顺序，至多 `UNCOVERED_LISTED_MAXIMUM` 条。只在缺口这一种规划前沿上出现；Demand 还没有实现
+       * 目标、或续接要求先规划时的前沿不带它，与此前逐字节相同。
+       */
+      readonly uncovered?: readonly string[];
     }>
   | Readonly<{
       readonly kind: "research-completion-required";
@@ -175,7 +200,21 @@ export type DemandControllerRouteBlocker =
       readonly kind: "awaiting-decision";
       readonly owner: "user";
       readonly escalationEventId: WakeflowDurableId<"demand-event">;
+    }>
+  | Readonly<{
+      /**
+       * 目标的包依赖的目标已被取代（1.4.12 批 N1）：被取代的目标不会再被接受，`prepare_delivery` 对这个目标的投递
+       * 永远拒绝 `dependency-pending`。出路是规划一个取代它的包（依赖改指取代者或去掉），所以责任方是任务规划。
+       */
+      readonly kind: "dependency-superseded";
+      readonly owner: "target-task-planning";
+      readonly targetTaskId: WakeflowDurableId<"target-task">;
+      readonly dependsOnTargetTaskId: WakeflowDurableId<"target-task">;
+      readonly supersededByTargetTaskId: WakeflowDurableId<"target-task">;
     }>;
+
+/** 缺口前沿列出的条目上限；余下的条目在列出的那些规划之后出现。 */
+const UNCOVERED_LISTED_MAXIMUM = 20;
 
 export interface DemandControllerRoute {
   readonly kind: typeof DEMAND_CONTROLLER_ROUTE_KIND;
@@ -349,6 +388,33 @@ function waitingOnOf(
   return {};
 }
 
+/**
+ * 停在投递规划的目标，它的包依赖的目标里已被取代的那些：每个一条阻塞项（1.4.12 批 N1）。别的前沿不在这里；依赖
+ * 还没接受（会被接受）的普通等待不在这里。
+ */
+function supersededDependencyBlockers(
+  target: Readonly<ImplementationTargetState>,
+  frontierKind: string,
+  targetTasks: readonly Readonly<DemandTargetTaskState>[],
+  planning: Readonly<DemandPlanningFacts>,
+): readonly Readonly<DemandControllerRouteBlocker>[] {
+  if (frontierKind !== "implementation-delivery-planning") return [];
+  const declared = planning.dependsOn.find((entry) => entry.targetTaskId === target.targetTaskId);
+  return (declared?.dependsOn ?? []).flatMap((dependencyId) => {
+    const dependency = targetTasks.find((entry) => entry.targetTaskId === dependencyId);
+    if (dependency === undefined || dependency.phase !== "superseded") return [];
+    return [
+      Object.freeze({
+        kind: "dependency-superseded" as const,
+        owner: "target-task-planning" as const,
+        targetTaskId: target.targetTaskId,
+        dependsOnTargetTaskId: dependency.targetTaskId,
+        supersededByTargetTaskId: dependency.supersededByTargetTaskId,
+      }),
+    ];
+  });
+}
+
 function implementationFrontier(
   target: Readonly<ImplementationTargetState>,
   snapshot: Readonly<DemandResultReviewSnapshot>,
@@ -481,10 +547,52 @@ function sortedFrontiers(
   );
 }
 
+/**
+ * 规划缺口前沿（1.4.12 批 N1，规则 a、b）：Demand 不是 research、实现规划仍被接纳（聚合的同一条），而验收全集里还有
+ * 条目没有任何未被取代的实现包锚到。只在走到目标前沿或完成后前沿那两段时问它（活动、无待答升级、续接不要求先规划、
+ * 已有实现目标都已在前面判定）。它从不被阻塞项点名。
+ */
+function planningGapFrontier(
+  loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
+  planning: Readonly<DemandPlanningFacts>,
+): Readonly<DemandControllerRouteFrontier> | null {
+  if (
+    loaded.identity.demandType === "research" ||
+    planning.uncovered.length === 0 ||
+    !implementationPlanningAdmitted(loaded.aggregate.state)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    ...resolveDemandControllerDemandFrontierDescriptor("implementation-planning-required"),
+    uncovered: Object.freeze(planning.uncovered.slice(0, UNCOVERED_LISTED_MAXIMUM)),
+  });
+}
+
+/**
+ * 有目标前沿，而且每个都被阻塞项点名。没有目标前沿时不算（不让空集当作全被挡住）。缺口不在这里数：目标还开着时
+ * `next` 不选它（选法见内核投影），它挡不住也放不开路由。
+ */
+function everyTargetFrontierBlocked(
+  targetFrontiers: readonly Readonly<DemandControllerRouteFrontier>[],
+  blockers: readonly Readonly<DemandControllerRouteBlocker>[],
+): boolean {
+  const named = new Set(
+    blockers.flatMap((blocker) => ("targetTaskId" in blocker ? [blocker.targetTaskId] : [])),
+  );
+  return (
+    targetFrontiers.length > 0 &&
+    targetFrontiers.every(
+      (frontier) => frontier.scope === "target" && named.has(frontier.target.targetTaskId),
+    )
+  );
+}
+
 function routeBasis(
   loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
   postAcceptanceRoute: Readonly<DemandPostAcceptanceRoute>,
   snapshot: Readonly<DemandResultReviewSnapshot>,
+  planning: Readonly<DemandPlanningFacts>,
 ): Omit<DemandControllerRoute, "routeDigest"> {
   const lifecycle = loaded.aggregate.state.lifecycle;
   const common = {
@@ -605,16 +713,29 @@ function routeBasis(
     const blockers: Readonly<DemandControllerRouteBlocker>[] = [];
     for (const target of openImplementationTargets) {
       const mapped = implementationFrontier(target, snapshot);
-      if (mapped.frontier !== null) frontiers.push(mapped.frontier);
+      if (mapped.frontier !== null) {
+        frontiers.push(mapped.frontier);
+        blockers.push(
+          ...supersededDependencyBlockers(
+            target,
+            mapped.frontier.kind,
+            loaded.aggregate.state.targetTasks,
+            planning,
+          ),
+        );
+      }
       if (mapped.blocker !== null) blockers.push(mapped.blocker);
     }
     if (frontiers.length !== openImplementationTargets.length) {
       fail("relation", ROUTE_PATH);
     }
+    // 目标前沿在前，缺口在后（研究 s4 改动 3）：缺口照样列出，`next` 选哪一个由内核投影的规则决定；处置只看目标前沿。
+    const gap = planningGapFrontier(loaded, planning);
+    const listed = Object.freeze([...sortedFrontiers(frontiers), ...(gap === null ? [] : [gap])]);
     return {
       ...common,
-      disposition: blockers.length === frontiers.length ? "blocked" : "work-available",
-      frontiers: sortedFrontiers(frontiers),
+      disposition: everyTargetFrontierBlocked(frontiers, blockers) ? "blocked" : "work-available",
+      frontiers: listed,
       blockers: Object.freeze(blockers),
     };
   }
@@ -622,41 +743,122 @@ function routeBasis(
   if (postAcceptanceRoute.nextStage.status === "not-ready") fail("relation", ROUTE_PATH);
   const postAcceptanceFrontierValue = postAcceptanceFrontier(loaded, postAcceptanceRoute);
   const blocker = postAcceptanceBlocker(postAcceptanceRoute, snapshot);
+  // 缺口只在实现规划仍被接纳时出现，那时完成后的这一段只能是完成前的门（controller-only）或第一次测试规划（真实
+  // 环境）：前者的覆盖门会拒绝，缺口取代它；后者照常列在缺口之后（不加准入）。完成后的路线与它的摘要照旧算出、
+  // 照旧带上：持久化的是它，不是这份 Controller 路由。
+  const gap = planningGapFrontier(loaded, planning);
+  const listed =
+    gap === null
+      ? [postAcceptanceFrontierValue]
+      : postAcceptanceFrontierValue.kind === "demand-completion-preflight"
+        ? [gap]
+        : [gap, postAcceptanceFrontierValue];
   return {
     ...common,
     postAcceptanceRouteDigest: postAcceptanceRoute.routeDigest,
     disposition: blocker === null ? "work-available" : "blocked",
-    frontiers: Object.freeze([postAcceptanceFrontierValue]),
+    frontiers: Object.freeze(listed),
     blockers: Object.freeze(blocker === null ? [] : [blocker]),
   };
 }
 
-/** 从同一次已验证Authority与Review Snapshot构造确定性的Controller责任Route。 */
+/**
+ * 从同一次已验证Authority、Review Snapshot与规划事实构造确定性的Controller责任Route。规划事实（`readDemandPlanningFacts`）
+ * 必须给：没有它推不出缺口与依赖的阻塞项。只有 `routeAndNextOf` 在它读不出时传空的事实，那时 `next` 带着原因。
+ */
 export function buildDemandControllerRoute(
   loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
   snapshot: Readonly<DemandResultReviewSnapshot>,
+  planning: Readonly<DemandPlanningFacts>,
 ): Readonly<DemandControllerRoute> {
   const postAcceptanceRoute = buildDemandPostAcceptanceRoute(loaded, snapshot);
-  const basis = routeBasis(loaded, postAcceptanceRoute, snapshot);
+  const basis = routeBasis(loaded, postAcceptanceRoute, snapshot, planning);
   return Object.freeze({
     ...basis,
     routeDigest: computeCanonicalJsonSha256Digest(basis),
   });
 }
 
+/** 路由与从它来的 `next`。 */
+export interface DemandControllerRouteReading {
+  readonly route: Readonly<DemandControllerRoute>;
+  readonly next: Readonly<NextProjection>;
+}
+
 /**
- * 工具的 `next` 从当前路由来的唯一写法：读快照（重建不出时是 `io-failure/result-review-snapshot`，位置
- * 是 `errorPath`）、建路由、投影。`loaded` 的 Aggregate 由调用方换成本次提交之后的那一份。
+ * 规划事实读不出时的前沿：`next` 表里的一行（责任方 Controller，工具 verify）。唯一的阻塞项是
+ * `planning-facts-unreadable:<读不出的原因>`。
  */
-export async function deriveDemandRouteNext(
+const PLANNING_FACTS_UNREADABLE = "planning-facts-unreadable" as const satisfies WakeflowFrontier;
+
+const WITHOUT_PLANNING_FACTS: Readonly<DemandPlanningFacts> = Object.freeze({
+  uncovered: Object.freeze([]),
+  dependsOn: Object.freeze([]),
+});
+
+/**
+ * 路由与 `next` 的唯一写法：提交之后的 `next`（`deriveDemandRouteNext`）与状态的观察都走这里，`sources` 是调用方那一次
+ * 完整审计。规划事实因一个带原因的错误读不出时（需求或 supplement 的成员核对不上、活目标的包不在，拒绝同覆盖门），
+ * 路由不带它们建——没有缺口、没有依赖的阻塞项，即 1.4.12 批 N1 之前的路由——`next` 是表里
+ * `planning-facts-unreadable` 那一行并带着那个原因，不送调用方走向完成：去 verify（它的 requirement-coverage 门读
+ * 同一批事实，报出读不出的那一处）。已经落下的提交照样报出，状态照样给出这个 Demand 并把这一步列进动作。中止与
+ * 没有原因的错误照原样上抛。
+ */
+export async function routeAndNextOf(
+  ledgerRoot: RootedDirectory,
+  loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
+  sources: Readonly<DemandResultReviewSources>,
+  signal?: AbortSignal,
+): Promise<Readonly<DemandControllerRouteReading>> {
+  let planning: Readonly<DemandPlanningFacts>;
+  try {
+    planning = await readDemandPlanningFacts(
+      ledgerRoot,
+      loaded,
+      sources.history.taskPackages.map((source) => source.taskPackage),
+      signal,
+    );
+  } catch (error: unknown) {
+    const reason = errorReasonOf(error);
+    if (reason === null || error instanceof OperationAbortedError) throw error;
+    return Object.freeze({
+      route: buildDemandControllerRoute(loaded, sources.snapshot, WITHOUT_PLANNING_FACTS),
+      next: nextAt(PLANNING_FACTS_UNREADABLE, {
+        blockers: [`${PLANNING_FACTS_UNREADABLE}:${reason}`],
+      }),
+    });
+  }
+  const route = buildDemandControllerRoute(loaded, sources.snapshot, planning);
+  return Object.freeze({ route, next: deriveNextProjection(route) });
+}
+
+/**
+ * 读路由要的全部来源再建路由与 `next`（`routeAndNextOf`）：一次完整审计出评审快照与已规划的包，重建不出时是
+ * `io-failure/result-review-snapshot`，位置是 `errorPath`（G17）。
+ */
+export async function readDemandControllerRoute(
   demandRoot: RootedDirectory,
+  ledgerRoot: RootedDirectory,
   loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
   options: Readonly<{ errorPath: string; signal?: AbortSignal | undefined }>,
-): Promise<Readonly<NextProjection>> {
-  const snapshot = await readDemandResultReviewSnapshotAt(
+): Promise<Readonly<DemandControllerRouteReading>> {
+  const sources = await readDemandResultReviewSourcesAt(
     demandRoot,
     options.errorPath,
     options.signal,
   );
-  return deriveNextProjection(buildDemandControllerRoute(loaded, snapshot));
+  return routeAndNextOf(ledgerRoot, loaded, sources, options.signal);
+}
+
+/**
+ * 工具的 `next` 从当前路由来的唯一写法（`readDemandControllerRoute`）。`loaded` 的 Aggregate 由调用方换成本次提交之后
+ * 的那一份。
+ */
+export async function deriveDemandRouteNext(
+  demandRoot: RootedDirectory,
+  ledgerRoot: RootedDirectory,
+  loaded: Readonly<LoadedDemandEventSourcingRootAuthority>,
+  options: Readonly<{ errorPath: string; signal?: AbortSignal | undefined }>,
+): Promise<Readonly<NextProjection>> {
+  return (await readDemandControllerRoute(demandRoot, ledgerRoot, loaded, options)).next;
 }

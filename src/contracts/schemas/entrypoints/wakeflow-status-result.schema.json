@@ -1838,6 +1838,15 @@
             "test-task-planning",
             "user"
           ]
+        },
+        "uncovered": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^(requirement_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/)?ac-[1-9][0-9]{0,2}$"
+          }
         }
       }
     },
@@ -2060,6 +2069,34 @@
             },
             "waitingOn": {
               "enum": ["user", "condition"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "owner",
+            "targetTaskId",
+            "dependsOnTargetTaskId",
+            "supersededByTargetTaskId"
+          ],
+          "properties": {
+            "kind": {
+              "const": "dependency-superseded"
+            },
+            "owner": {
+              "const": "target-task-planning"
+            },
+            "targetTaskId": {
+              "$ref": "#/$defs/targetTaskId"
+            },
+            "dependsOnTargetTaskId": {
+              "$ref": "#/$defs/targetTaskId"
+            },
+            "supersededByTargetTaskId": {
+              "$ref": "#/$defs/targetTaskId"
             }
           }
         }

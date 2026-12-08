@@ -1,5 +1,6 @@
 import {
   isUnreadable,
+  type ReadArchive,
   readArchiveAuthority,
   readLedgerArchives,
   type StrictArchive,
@@ -12,6 +13,7 @@ import {
   type RuntimeArchivedAuthority,
   type RuntimeEvent,
   type RuntimeNext,
+  type RuntimeRoot,
   type RuntimeRoute,
 } from "./archive-runtime.js";
 
@@ -26,7 +28,11 @@ import {
  *
  * 第 k+1 条提交归入四类之一：做了 `next` 点名的那件；推进了当时开着的另一个前沿；不回答任何前沿（证据、续接、
  * 取消、升级的回答、回调重发）；没有一个开着的前沿要它做的事。一条提交推进哪个前沿，由它的第一个能推进前沿的
- * 事件决定（`delivery-prepared` 对应投递规划，`result-recorded` 对应结果导入，依此类推）。
+ * 事件决定（`delivery-prepared` 对应投递规划，`result-recorded` 对应结果导入，依此类推）。取代一个目标的规划
+ * （`lineage.kind: replacement`）既算规划，也算推进了被取代目标当时的前沿——那是关掉那个前沿的另一条路。
+ *
+ * 规划缺口（1.4.12 批 N1）：运行时有规划事实时，每一步另算一个必须为零的数——前一条提交之后 `next` 是完成或测试
+ * 规划、而那一刻的规划缺口不空的步数。`--since` 只重放修订 1 不早于给定时刻的归档（归档不带版本，只带时刻）。
  *
  * 看不见的：只读调用、窗口与认领的路线（它们不写提交）、Controller 那一刻实际看到的 `next`（工具结果、`status`
  * 或窗口一级的下一步），以及被拒绝而没有留下提交的调用。只读。
@@ -65,6 +71,11 @@ export interface DemandAdherence {
   readonly notNextPairs: Readonly<Record<string, number>>;
   readonly noFrontier: Readonly<Record<string, number>>;
   readonly recurrences: readonly FrontierRecurrence[];
+  /**
+   * 前一条提交之后 `next` 是完成或测试规划、而重放出的规划缺口不空的那些提交（必须没有）；运行时没有规划事实
+   * （1.4.12 批 N1 之前的制品）时为 null。
+   */
+  readonly nextPastGap: readonly number[] | null;
   readonly steps: readonly AdherenceStep[];
 }
 
@@ -73,8 +84,12 @@ export interface NextAdherenceReport {
   readonly schemaVersion: 1;
   readonly status: "passed";
   readonly candidate: Readonly<{ hostId: string; version: string; manifestDigest: string }>;
+  /** `--since` 给的时刻；没给为 null。 */
+  readonly since: string | null;
   readonly archives: Readonly<{
     listed: number;
+    /** 修订 1 早于 `since` 而没有重放的归档（读不出修订 1 的按归档时刻）。 */
+    beforeSince: number;
     replayed: number;
     unreadable: readonly Readonly<{ number: number; reason: string }>[];
   }>;
@@ -91,6 +106,8 @@ export interface NextAdherenceReport {
       demands: number;
       byFrontier: Readonly<Record<string, number>>;
     }>;
+    /** 各 Demand 的 `nextPastGap` 之和；运行时没有规划事实时为 null。 */
+    nextPastGap: number | null;
   }>;
   readonly unseen: readonly string[];
 }
@@ -112,11 +129,26 @@ const NO_FRONTIER_LABELS: Readonly<Record<string, string>> = Object.freeze({
   "publication.demand-published": "publication",
 });
 
-/** 一条提交推进的前沿：可能的前沿种类（同一事件在实现与测试、首次与重来时种类不同）与它的目标。 */
+/**
+ * 一条提交推进的前沿：可能的前沿种类（同一事件在实现与测试、首次与重来时种类不同）与它的目标。`replaced`：取代
+ * 规划同时推进的被取代目标的前沿。
+ */
 interface Advance {
   readonly kinds: readonly string[];
   readonly targetTaskId: string | null;
+  readonly replaced?: Readonly<{ kinds: readonly string[]; targetTaskId: string }>;
 }
+
+/** 可被取代的实现目标停着的前沿（planned、两种返工、发送前被拒、升级回答后的评审、搁置的评审）。 */
+const REPLACEABLE_TARGET_FRONTIERS = Object.freeze([
+  "implementation-delivery-planning",
+  "implementation-host-effect-rearm",
+  "implementation-result-review",
+  "implementation-review-blocked",
+]);
+
+/** 必须为零的那个数看的 `next`：完成与测试规划。 */
+const PAST_GAP_FRONTIERS = Object.freeze(["demand-completion-preflight", "test-task-planning"]);
 
 interface StreamMaps {
   readonly workTypes: Map<string, string>;
@@ -136,12 +168,19 @@ function byWorkType(
 function advanceOf(event: RuntimeEvent, maps: StreamMaps): Advance | null {
   switch (event.eventType) {
     case "tasking.target-task-planned": {
-      const { targetTaskId, workType } = event.data.taskPackage;
+      const { targetTaskId, workType, lineage } = event.data.taskPackage;
       maps.workTypes.set(targetTaskId, workType);
       if (!maps.ordinals.has(targetTaskId)) maps.ordinals.set(targetTaskId, maps.ordinals.size + 1);
+      const replaces =
+        workType !== "test" && lineage?.kind === "replacement"
+          ? lineage.replacesTargetTaskId
+          : undefined;
       return {
         kinds: byWorkType(workType, ["implementation-task-planning"], ["test-task-planning"]),
         targetTaskId: null,
+        ...(replaces === undefined
+          ? {}
+          : { replaced: { kinds: REPLACEABLE_TARGET_FRONTIERS, targetTaskId: replaces } }),
       };
     }
     case "delivery.delivery-prepared": {
@@ -236,25 +275,38 @@ function sameTarget(
     : frontier.target?.targetTaskId === targetTaskId;
 }
 
-/** 把一条提交按前一条之后的路线归类，并给出它推进的前沿（A2 用）。 */
+/** 把一条提交按前一条之后的路线归类，并给出它推进的前沿（A2 用）。取代规划先按规划、再按被取代目标的前沿比对。 */
 function classify(
   route: RuntimeRoute,
   next: RuntimeNext,
   advanced: CommitAdvance,
 ): Readonly<{ class: AdherenceClass; done: string; frontier: string | null }> {
   if ("label" in advanced) return { class: "no-frontier", done: advanced.label, frontier: null };
-  const { kinds, targetTaskId } = advanced.advance;
+  const { kinds } = advanced.advance;
+  const alternatives = [
+    advanced.advance,
+    ...(advanced.advance.replaced === undefined ? [] : [advanced.advance.replaced]),
+  ];
   const nextTarget = next.subject?.targetTaskId ?? null;
-  if (next.frontier !== null && kinds.includes(next.frontier) && nextTarget === targetTaskId) {
-    return { class: "named", done: next.frontier, frontier: next.frontier };
+  for (const alternative of alternatives) {
+    if (
+      next.frontier !== null &&
+      alternative.kinds.includes(next.frontier) &&
+      nextTarget === alternative.targetTaskId
+    ) {
+      return { class: "named", done: next.frontier, frontier: next.frontier };
+    }
   }
-  const open = route.frontiers.find(
-    (frontier) => kinds.includes(frontier.kind) && sameTarget(frontier, targetTaskId),
-  );
-  if (open !== undefined) {
-    // 同一种前沿、另一个目标：路线把前沿按目标标识排序，`next` 点名的是标识最小的那个，不是规划的先后。
-    const done = open.kind === next.frontier ? `${open.kind} (another target)` : open.kind;
-    return { class: "other-frontier", done, frontier: open.kind };
+  for (const alternative of alternatives) {
+    const open = route.frontiers.find(
+      (frontier) =>
+        alternative.kinds.includes(frontier.kind) && sameTarget(frontier, alternative.targetTaskId),
+    );
+    if (open !== undefined) {
+      // 同一种前沿、另一个目标：路线把前沿按目标标识排序，`next` 点名的是标识最小的那个，不是规划的先后。
+      const done = open.kind === next.frontier ? `${open.kind} (another target)` : open.kind;
+      return { class: "other-frontier", done, frontier: open.kind };
+    }
   }
   return { class: "not-called-for", done: kinds[0] ?? "unknown", frontier: kinds[0] ?? null };
 }
@@ -315,24 +367,33 @@ function trackRecurrence(
   }
 }
 
-function routeAt(
+type Routed = Readonly<{ route: RuntimeRoute; next: RuntimeNext; gap: readonly string[] | null }>;
+
+async function routeAt(
   runtime: ArchiveRuntime,
+  ledger: RuntimeRoot,
   authority: RuntimeArchivedAuthority,
   strict: StrictArchive,
   commits: number,
-): Readonly<{ route: RuntimeRoute; next: RuntimeNext }> {
+): Promise<Routed> {
   const first = strict.commits[0];
   if (first === undefined) throw new Error("archive has no commits");
-  return runtime.route(authority, first, runtime.auditCommits(strict.commits.slice(0, commits)));
+  return runtime.route(
+    ledger,
+    authority,
+    first,
+    runtime.auditCommits(strict.commits.slice(0, commits)),
+  );
 }
 
-function replayDemand(
+async function replayDemand(
   runtime: ArchiveRuntime,
+  ledger: RuntimeRoot,
   authority: RuntimeArchivedAuthority,
   number: number,
   demandId: string,
   strict: StrictArchive,
-): DemandAdherence {
+): Promise<DemandAdherence> {
   const state: ReplayState = {
     maps: { workTypes: new Map(), deliveries: new Map(), ordinals: new Map() },
     trails: new Map(),
@@ -345,15 +406,16 @@ function replayDemand(
   const noFrontier: Record<string, number> = {};
   const routeUnavailable: { commit: number; reason: string }[] = [];
   const steps: AdherenceStep[] = [];
+  let nextPastGap: number[] | null = [];
   const eventsOf = (commit: number) => strict.events.filter((entry) => entry.commit === commit);
   // 提交 1 只有发布事件，没有路线在它之前；从提交 2 起，每条提交按前一条之后的路线归类。
   commitAdvance(eventsOf(1), state.maps);
   for (let commit = 2; commit <= strict.commits.length; commit += 1) {
     const events = eventsOf(commit);
     const advanced = commitAdvance(events, state.maps);
-    let routed: Readonly<{ route: RuntimeRoute; next: RuntimeNext }>;
+    let routed: Routed;
     try {
-      routed = routeAt(runtime, authority, strict, commit - 1);
+      routed = await routeAt(runtime, ledger, authority, strict, commit - 1);
     } catch (error: unknown) {
       const reason = unreadableReason(error);
       routeUnavailable.push({ commit, reason });
@@ -363,6 +425,15 @@ function replayDemand(
     }
     const verdict = classify(routed.route, routed.next, advanced);
     classes[verdict.class] += 1;
+    if (routed.gap === null) nextPastGap = null;
+    else if (
+      nextPastGap !== null &&
+      routed.gap.length > 0 &&
+      routed.next.frontier !== null &&
+      PAST_GAP_FRONTIERS.includes(routed.next.frontier)
+    ) {
+      nextPastGap.push(commit);
+    }
     steps.push({ commit, class: verdict.class, next: routed.next.frontier, done: verdict.done });
     if (verdict.class === "no-frontier")
       noFrontier[verdict.done] = (noFrontier[verdict.done] ?? 0) + 1;
@@ -381,6 +452,7 @@ function replayDemand(
     notNextPairs,
     noFrontier,
     recurrences: state.recurrences,
+    nextPastGap,
     steps,
   };
 }
@@ -419,18 +491,37 @@ function aggregateOf(demands: readonly DemandAdherence[]): NextAdherenceReport["
       demands: demands.filter((demand) => demand.recurrences.length > 0).length,
       byFrontier,
     },
+    nextPastGap: demands.some((demand) => demand.nextPastGap === null)
+      ? null
+      : demands.reduce((sum, demand) => sum + (demand.nextPastGap?.length ?? 0), 0),
   };
+}
+
+/** 修订 1 的时刻（读不出时用归档时刻；都没有时不筛掉）。 */
+function startedBefore(archive: ReadArchive, since: number): boolean {
+  const started = isUnreadable(archive.strict)
+    ? archive.archivedAt === null
+      ? null
+      : Date.parse(archive.archivedAt)
+    : (archive.strict.events.find((entry) => entry.revision === 1)?.at ?? null);
+  return started !== null && started < since;
 }
 
 /**
  * `wf metrics next`：一份账本的全部归档，经 `artifact` 这份制品的运行时逐条提交重放。读不出的归档、拼不出根权威的
- * 归档带原因列出；某一步推不出路线时那一步记作"路线不可用"并带原因，其余照算。
+ * 归档带原因列出；某一步推不出路线时那一步记作"路线不可用"并带原因，其余照算。给了 `since`（ISO 时刻）时只重放
+ * 修订 1 不早于它的归档。
  */
 export async function measureNextAdherence(
-  request: Readonly<{ ledger: string; artifact: string }>,
+  request: Readonly<{ ledger: string; artifact: string; since?: string | null }>,
 ): Promise<NextAdherenceReport> {
   const runtime = await loadArchiveRuntime(request.artifact);
-  const archives = await readLedgerArchives(runtime, request.ledger);
+  const since = request.since ?? null;
+  const listed = await readLedgerArchives(runtime, request.ledger);
+  const archives =
+    since === null
+      ? listed
+      : listed.filter((archive) => !startedBefore(archive, Date.parse(since)));
   const demands: DemandAdherence[] = [];
   const unreadable: { number: number; reason: string }[] = [];
   const ledger = await runtime.openRoot(request.ledger, "$ledger");
@@ -443,7 +534,14 @@ export async function measureNextAdherence(
       try {
         const authority = await readArchiveAuthority(runtime, ledger, archive.strict);
         demands.push(
-          replayDemand(runtime, authority, archive.number, archive.demandId, archive.strict),
+          await replayDemand(
+            runtime,
+            ledger,
+            authority,
+            archive.number,
+            archive.demandId,
+            archive.strict,
+          ),
         );
       } catch (error: unknown) {
         unreadable.push({ number: archive.number, reason: unreadableReason(error) });
@@ -457,7 +555,13 @@ export async function measureNextAdherence(
     schemaVersion: 1,
     status: "passed",
     candidate: runtime.candidate,
-    archives: { listed: archives.length, replayed: demands.length, unreadable },
+    since,
+    archives: {
+      listed: listed.length,
+      beforeSince: listed.length - archives.length,
+      replayed: demands.length,
+      unreadable,
+    },
     demands,
     aggregate: aggregateOf(demands),
     unseen: UNSEEN,

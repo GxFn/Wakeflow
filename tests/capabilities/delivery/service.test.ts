@@ -65,7 +65,9 @@ useDisposableDurability();
  * delivery 切片效果（第 2 级，能力；能力卡 6）：prepare 一次追加并返回可移植许可（声明、信封、围栏）；
  * 重放、异请求、过期修订、非法 phase 各有结局；结局按证据派生并处理声明；rearm 换代直至上限；
  * 结局记录之后的同键重放仍是通过结果 Schema 的幂等回执，阶段来自签发事件、当前状态只进 next
- * （open-items W17）。Claude 宿主的资产前置在 host-assets.test.ts。
+ * （open-items W17）。Claude 宿主的资产前置在 host-assets.test.ts。断言落地之后 `next` 是结果导入的两条用覆盖全部
+ * 验收条目的包（`coverAllCriteria`），路线里没有规划缺口（只锚 ac-1 时缺口列在导入之后、目标还开着时不被选中，
+ * 1.4.12 批 N1）。
  */
 
 test("发送前被拒之后窗口被替换：旧信封 rearm 不了（binding-changed），准备新信封不再被 rearm-available 挡住（1.3.0 终验，桌面一轮的死结）", async () => {
@@ -366,7 +368,7 @@ test("prepare_delivery 一次追加、取得声明并返回可移植许可；重
 });
 
 test("record_delivery_outcome：围栏不符被拒；无落地证据为 indeterminate 并保留声明；静默超时交给 Controller；落地后再次记录为 accepted", async () => {
-  const fixture = await createDeliveryWorkspaceFixture();
+  const fixture = await createDeliveryWorkspaceFixture({ coverAllCriteria: true });
   try {
     const prepared = await prepareFixtureDelivery(fixture);
     await rejects(
@@ -520,7 +522,7 @@ test("record_delivery_outcome：围栏不符被拒；无落地证据为 indeterm
 });
 
 test("ADR-0027：宿主改动了投递文本——摘要不符但记录带着许可标识，结局 accepted（hook-record-identity）；截断掉身份行的仍是 indeterminate", async () => {
-  const fixture = await createDeliveryWorkspaceFixture();
+  const fixture = await createDeliveryWorkspaceFixture({ coverAllCriteria: true });
   try {
     const prepared = await prepareFixtureDelivery(fixture);
     const prompt = prepared.permit.prompt;

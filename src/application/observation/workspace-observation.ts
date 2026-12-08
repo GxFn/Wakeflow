@@ -32,6 +32,7 @@ import {
   scanHostHookObservations,
 } from "../../kernel/hook-observations.js";
 import { summarizeIncidents } from "../../kernel/incident.js";
+import type { NextProjection } from "../../kernel/next-projection.js";
 import {
   hostHookObservationsRootRef,
   hostRuntimeRootRef,
@@ -73,8 +74,8 @@ import type { WakeflowWindowLaunchValuesRenderer } from "../../workspace/window-
 import { inspectWakeflowWindowRuntimeProjectionSet } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import type { WakeflowWorkspaceHostResourceProfile } from "../../workspace/workspace-host-resource-profile.js";
 import {
-  buildDemandControllerRoute,
   type DemandControllerRoute,
+  routeAndNextOf,
 } from "../../governance/controller/demand-controller-route.js";
 import {
   closeDemandOperationRoot,
@@ -88,7 +89,7 @@ import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-s
 import { derivePodState, type PodState } from "../../governance/pod/pod-state.js";
 import {
   type DemandResultReviewSnapshot,
-  readDemandResultReviewSnapshot,
+  readDemandResultReviewSources,
 } from "../../governance/demand/demand-result-review-snapshot.js";
 import {
   type ArchivedDemandCandidate,
@@ -176,6 +177,11 @@ export interface ObservedDemand {
   readonly loaded: Readonly<LoadedDemandEventSourcingRootAuthority> | null;
   readonly reviewSnapshot: Readonly<DemandResultReviewSnapshot> | null;
   readonly route: Readonly<DemandControllerRoute> | null;
+  /**
+   * 路由的 `next`，与路由同一次算出（`routeAndNextOf`：规划事实读不出时是带原因的阻塞形式，路由照样有）；读不出时为
+   * null。状态与页面从这里取 `next`，不再自己投影路由。
+   */
+  readonly next: Readonly<NextProjection> | null;
 }
 
 export interface ObservedClaims {
@@ -435,6 +441,7 @@ async function listActiveDemandIds(
 
 async function observeDemand(
   root: RootedDirectory,
+  ledgerRoot: RootedDirectory,
   store: LedgerAuthorityStore,
   demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
@@ -447,16 +454,17 @@ async function observeDemand(
       store,
       signalOptions(signal),
     );
-    const reviewSnapshot = await readDemandResultReviewSnapshot(demandRoot, signalOptions(signal));
-    const route = buildDemandControllerRoute(loaded, reviewSnapshot);
+    const sources = await readDemandResultReviewSources(demandRoot, signalOptions(signal));
+    const { route, next } = await routeAndNextOf(ledgerRoot, loaded, sources, signal);
     return Object.freeze({
       demandId,
       status: "observed" as const,
       issue: null,
       cause: null,
       loaded,
-      reviewSnapshot,
+      reviewSnapshot: sources.snapshot,
       route,
+      next,
     });
   } catch (error: unknown) {
     const reason = issueReasonOf(error);
@@ -469,6 +477,7 @@ async function observeDemand(
       loaded: null,
       reviewSnapshot: null,
       route: null,
+      next: null,
     });
   } finally {
     if (demandRoot !== null) await closeDemandOperationRoot(demandRoot);
@@ -483,7 +492,7 @@ async function observeDemands(
   const store = new LedgerAuthorityStore(ledgerRoot);
   const demands: Readonly<ObservedDemand>[] = [];
   for (const demandId of await listActiveDemandIds(root, signal)) {
-    demands.push(await observeDemand(root, store, demandId, signal));
+    demands.push(await observeDemand(root, ledgerRoot, store, demandId, signal));
   }
   return Object.freeze(demands);
 }

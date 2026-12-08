@@ -465,17 +465,23 @@ export function buildDemandResultReviewSnapshotFromHistory(
   });
 }
 
+/** 同一次完整审计出的历史与由它建的快照：Controller 路由的规划事实读历史里的已规划包（1.4.12 批 N1）。 */
+export interface DemandResultReviewSources {
+  readonly history: Readonly<AuditedDemandTargetResultHistory>;
+  readonly snapshot: Readonly<DemandResultReviewSnapshot>;
+}
+
 /**
- * 完整审计一个已经打开的Demand Event Sourcing根，并返回零写的当前结果审查快照。
+ * 完整审计一个已经打开的Demand Event Sourcing根，返回审计出的历史与由它建的零写快照。
  */
-export async function readDemandResultReviewSnapshot(
+export async function readDemandResultReviewSources(
   root: RootedDirectory,
   options?: { readonly signal?: AbortSignal },
-): Promise<Readonly<DemandResultReviewSnapshot>> {
+): Promise<Readonly<DemandResultReviewSources>> {
   const signal = options?.signal;
-  let sources: Readonly<AuditedDemandTargetResultHistory>;
+  let history: Readonly<AuditedDemandTargetResultHistory>;
   try {
-    sources = await new DemandEventSourcingRepository(root).auditTargetResultHistory(
+    history = await new DemandEventSourcingRepository(root).auditTargetResultHistory(
       signal === undefined ? undefined : { signal },
     );
   } catch (error: unknown) {
@@ -488,7 +494,17 @@ export async function readDemandResultReviewSnapshot(
     }
     throw error;
   }
-  return buildDemandResultReviewSnapshotFromHistory(sources);
+  return Object.freeze({ history, snapshot: buildDemandResultReviewSnapshotFromHistory(history) });
+}
+
+/**
+ * 完整审计一个已经打开的Demand Event Sourcing根，并返回零写的当前结果审查快照。
+ */
+export async function readDemandResultReviewSnapshot(
+  root: RootedDirectory,
+  options?: { readonly signal?: AbortSignal },
+): Promise<Readonly<DemandResultReviewSnapshot>> {
+  return (await readDemandResultReviewSources(root, options)).snapshot;
 }
 
 /**
@@ -501,11 +517,25 @@ export async function readDemandResultReviewSnapshotAt(
   path: string,
   signal?: AbortSignal,
 ): Promise<Readonly<DemandResultReviewSnapshot>> {
+  return answeredAt(path, () =>
+    readDemandResultReviewSnapshot(root, signal === undefined ? undefined : { signal }),
+  );
+}
+
+/** 同一个公开回答（`io-failure/result-review-snapshot`，位置是 `path`），交回历史与快照两样。 */
+export async function readDemandResultReviewSourcesAt(
+  root: RootedDirectory,
+  path: string,
+  signal?: AbortSignal,
+): Promise<Readonly<DemandResultReviewSources>> {
+  return answeredAt(path, () =>
+    readDemandResultReviewSources(root, signal === undefined ? undefined : { signal }),
+  );
+}
+
+async function answeredAt<Value>(path: string, read: () => Promise<Value>): Promise<Value> {
   try {
-    return await readDemandResultReviewSnapshot(
-      root,
-      signal === undefined ? undefined : { signal },
-    );
+    return await read();
   } catch (error: unknown) {
     if (error instanceof ModuleError) {
       failWakeflow("io-failure", "result-review-snapshot", path, { cause: error });

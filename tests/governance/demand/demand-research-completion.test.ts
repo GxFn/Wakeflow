@@ -27,7 +27,8 @@ import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import { buildDemandControllerRoute } from "../../../src/governance/controller/demand-controller-route.js";
+import { readDemandControllerRoute } from "../../../src/governance/controller/demand-controller-route.js";
+import { readDemandPlanningFacts } from "../../../src/governance/demand/demand-planning-facts.js";
 import {
   closeDemandOperationAuthorityContext,
   type DemandOperationAuthorityContext,
@@ -53,7 +54,6 @@ import {
   createDemandCompletion,
   type DemandCompletionTestingMode,
 } from "../../../src/governance/lifecycle/demand-completion.js";
-import { readDemandResultReviewSnapshot } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import { createTaskPackage } from "../../../src/governance/tasking/task-package.js";
 import { deriveNextProjection } from "../../../src/kernel/next-projection.js";
 import { readRequirementClaimState } from "../../../src/governance/ledger/requirement-board.js";
@@ -348,11 +348,15 @@ async function withAuthorityContext<Result>(
 }
 
 async function readControllerRoute(workspaceRoot: RootedDirectory, demandId: string) {
-  return withAuthorityContext(workspaceRoot, demandId, async (context) =>
-    buildDemandControllerRoute(
-      context.loaded,
-      await readDemandResultReviewSnapshot(context.demandRoot),
-    ),
+  return withAuthorityContext(
+    workspaceRoot,
+    demandId,
+    async (context) =>
+      (
+        await readDemandControllerRoute(context.demandRoot, context.ledgerRoot, context.loaded, {
+          errorPath: "$demandRoot",
+        })
+      ).route,
   );
 }
 
@@ -415,6 +419,13 @@ test("research Demand 路由：无 document 证据为 not-ready/research-evidenc
   equal(blocked.disposition, "blocked");
   deepEqual(blocked.frontiers, [RESEARCH_FRONTIER]);
   deepEqual(blocked.blockers, [RESEARCH_BLOCKER]);
+  // research 的规划事实不读验收全集：没有缺口，也没有依赖（1.4.12 批 N1）。
+  deepEqual(
+    await withAuthorityContext(fixture.workspaceRoot, fixture.demandId, (context) =>
+      readDemandPlanningFacts(context.ledgerRoot, context.loaded, []),
+    ),
+    { uncovered: [], dependsOn: [] },
+  );
   equal(JSON.stringify(blocked).includes("not-implemented"), false);
   deepEqual(deriveNextProjection(blocked), {
     frontier: "research-completion-required",

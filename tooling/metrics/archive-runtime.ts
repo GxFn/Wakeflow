@@ -59,6 +59,8 @@ export interface RuntimeAggregate {
 export interface RuntimeHistory {
   readonly aggregate: RuntimeAggregate;
   readonly replayedCommitCount: number;
+  /** 审计出的已规划包（规划缺口读它们的锚点）；原样交回运行时。 */
+  readonly taskPackages?: readonly Readonly<{ readonly taskPackage: unknown }>[];
 }
 
 /** 归档清单的回执摘要（`locateLatestDemandArchive`）。 */
@@ -120,7 +122,7 @@ export type RuntimeEvent =
           targetTaskId: string;
           workType: string;
           testContract?: Readonly<{ steps: readonly RuntimeTestContractStep[] }>;
-          lineage?: Readonly<{ kind: string }> | null;
+          lineage?: Readonly<{ kind: string; replacesTargetTaskId?: string }> | null;
         }>;
       }>;
     }>
@@ -405,11 +407,17 @@ export interface ArchiveRuntime {
     payload: RuntimeRoot,
     firstCommit: RuntimeCommit,
   ): Promise<RuntimeArchivedAuthority>;
+  /**
+   * 一个提交前缀之后的路线与 `next`。`gap`：这一步按运行时自己的规划事实（`readDemandPlanningFacts`）与实现规划
+   * 准入（`implementationPlanningAdmitted`）算出的规划缺口——准入时是还没有实现包锚到的条目，不准入时为空；制品
+   * 没有这两个成员（1.4.12 批 N1 之前）时为 null，路线照旧只用两份来源。
+   */
   route(
+    ledger: RuntimeRoot,
     authority: RuntimeArchivedAuthority,
     firstCommit: RuntimeCommit,
     history: RuntimeHistory,
-  ): Readonly<{ route: RuntimeRoute; next: RuntimeNext }>;
+  ): Promise<Readonly<{ route: RuntimeRoute; next: RuntimeNext; gap: readonly string[] | null }>>;
   readonly frontierTable: Readonly<
     Record<string, Readonly<{ owner: string; tool: string | null }>>
   >;
@@ -425,6 +433,20 @@ function member<Value>(module: Module, name: string, kind: "function" | "object"
     throw new ArchiveRuntimeUnavailable(`archive runtime member ${name} is not a ${kind}`);
   }
   return value as Value;
+}
+
+/** 较新的制品才有的函数：模块或成员不在时为 null（只有模块找不到这一种加载失败算"不在"）。 */
+function optionalFunction<Value>(module: Module | null, name: string): Value | null {
+  const value = module?.[name];
+  return typeof value === "function" ? (value as Value) : null;
+}
+
+function isModuleNotFound(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "ERR_MODULE_NOT_FOUND"
+  );
 }
 
 /** 运行时自己的读取上限：权威记录 1 MiB（与 `demand-event-sourcing-root-authority` 的那一个相同）。 */
@@ -457,6 +479,30 @@ export async function loadArchiveRuntime(artifact: string): Promise<ArchiveRunti
   });
   const load = async (relative: string): Promise<Module> =>
     import(pathToFileURL(path.join(artifact, "lib", ...relative.split("/"))).href);
+  const loadOptional = async (relative: string): Promise<Module | null> => {
+    try {
+      return await load(relative);
+    } catch (error: unknown) {
+      if (isModuleNotFound(error)) return null;
+      throw error;
+    }
+  };
+  const [planningFactsModule, aggregateStateModel] = await Promise.all([
+    loadOptional("governance/demand/demand-planning-facts.js"),
+    loadOptional("governance/demand/model/demand-aggregate-state-model.js"),
+  ]);
+  const readPlanningFacts = optionalFunction<
+    (
+      ledger: RuntimeRoot,
+      loaded: unknown,
+      taskPackages: readonly unknown[],
+      signal: undefined,
+    ) => Promise<Readonly<{ readonly uncovered: readonly string[] }>>
+  >(planningFactsModule, "readDemandPlanningFacts");
+  const planningAdmitted = optionalFunction<(state: unknown) => boolean>(
+    aggregateStateModel,
+    "implementationPlanningAdmitted",
+  );
   const [
     rooted,
     locator,
@@ -560,11 +606,9 @@ export async function loadArchiveRuntime(artifact: string): Promise<ArchiveRunti
     "buildDemandResultReviewSnapshotFromHistory",
     "function",
   );
-  const buildRoute = member<(loaded: unknown, snapshot: unknown) => RuntimeRoute>(
-    controllerRoute as Module,
-    "buildDemandControllerRoute",
-    "function",
-  );
+  const buildRoute = member<
+    (loaded: unknown, snapshot: unknown, planning?: unknown) => RuntimeRoute
+  >(controllerRoute as Module, "buildDemandControllerRoute", "function");
   const deriveNext = member<(route: RuntimeRoute) => RuntimeNext>(
     nextProjection as Module,
     "deriveNextProjection",
@@ -840,7 +884,7 @@ export async function loadArchiveRuntime(artifact: string): Promise<ArchiveRunti
         admittedAuthority,
       });
     },
-    route: (authority, firstCommit, audited) => {
+    route: async (ledger, authority, firstCommit, audited) => {
       // 路线读的五个成员同活动根加载交出的相同；`inventory` 是活动根的资源清单，归档里没有这样的根，路线也不读它。
       const loaded = Object.freeze({
         ...authority,
@@ -849,8 +893,24 @@ export async function loadArchiveRuntime(artifact: string): Promise<ArchiveRunti
         loadMode: "audit",
         replayedCommitCount: audited.replayedCommitCount,
       });
-      const route = buildRoute(loaded, snapshotOf(audited));
-      return Object.freeze({ route, next: deriveNext(route) });
+      const reviewSnapshot = snapshotOf(audited);
+      if (readPlanningFacts === null || planningAdmitted === null) {
+        const route = buildRoute(loaded, reviewSnapshot);
+        return Object.freeze({ route, next: deriveNext(route), gap: null });
+      }
+      // 规划事实读同一次审计出的已规划包，与工具读路线时一样（不逐个目标扫事件流）。
+      const planning = await readPlanningFacts(
+        ledger,
+        loaded,
+        (audited.taskPackages ?? []).map((source) => source.taskPackage),
+        undefined,
+      );
+      const route = buildRoute(loaded, reviewSnapshot, planning);
+      return Object.freeze({
+        route,
+        next: deriveNext(route),
+        gap: planningAdmitted(audited.aggregate.state) ? planning.uncovered : [],
+      });
     },
     frontierTable,
   };

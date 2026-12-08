@@ -11,7 +11,9 @@ import {
   type DemandControllerRoute,
   type DemandControllerRouteFrontier,
   deriveDemandRouteNext,
+  readDemandControllerRoute,
 } from "../../../src/governance/controller/demand-controller-route.js";
+import { readDemandPlanningFacts } from "../../../src/governance/demand/demand-planning-facts.js";
 import {
   closeDemandOperationAuthorityContext,
   openDemandOperationAuthorityContext,
@@ -21,7 +23,10 @@ import { DemandEventSourcingRepository } from "../../../src/governance/demand/ev
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import { deriveNextProjection } from "../../../src/kernel/next-projection.js";
-import { readDemandResultReviewSnapshot } from "../../../src/governance/demand/demand-result-review-snapshot.js";
+import {
+  readDemandResultReviewSnapshot,
+  readDemandResultReviewSources,
+} from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { disposableRoot } from "../../support/temp-root.js";
 import {
@@ -56,7 +61,10 @@ import {
 /**
  * 级别 1（组件）：Controller 路由从已验证的 Authority 与结果审查快照组合当前责任前沿；
  * `deriveDemandRouteNext` 是工具的 `next` 从路由来的唯一写法（主题 C 批 N）。搁置的评审写明在等谁时，
- * 外部条件阻塞项带上 `waitingOn`（1.4.8）；没写时阻塞项与路由同此前一样。
+ * 外部条件阻塞项带上 `waitingOn`（1.4.8）；没写时阻塞项与路由同此前一样。讲完成、搁置与升级、H15 与测试规划的几条
+ * 用覆盖全部验收条目的包（`coverAllCriteria`）：没有规划缺口，路由的前沿列表只有它们讲的那一件（1.4.12 批 N1；缺口
+ * 本身见 `demand-controller-route-planning.test.ts`）。写明等使用者的那一条用缺省的包（ac-2 没锚到）：缺口只列出，
+ * 搁置着等使用者时路由照旧 blocked、下一步归使用者。
  */
 
 useDisposableDurability();
@@ -71,8 +79,11 @@ async function readControllerRoute(
     undefined,
   );
   try {
-    const snapshot = await readDemandResultReviewSnapshot(context.demandRoot);
-    return buildDemandControllerRoute(context.loaded, snapshot);
+    return (
+      await readDemandControllerRoute(context.demandRoot, context.ledgerRoot, context.loaded, {
+        errorPath: "$demandRoot",
+      })
+    ).route;
   } finally {
     await closeDemandOperationAuthorityContext(context);
   }
@@ -152,23 +163,29 @@ test("deriveDemandRouteNext 读快照、建路由、投影；快照读不出时�
     );
     const empty = await RootedDirectory.open(disposableRoot(t, "wakeflow-route-next-empty-"));
     try {
-      const next = await deriveDemandRouteNext(context.demandRoot, context.loaded, {
-        errorPath: "$request.demandId",
-      });
+      const next = await deriveDemandRouteNext(
+        context.demandRoot,
+        context.ledgerRoot,
+        context.loaded,
+        { errorPath: "$request.demandId" },
+      );
+      // 读路由 = 同一次审计出的快照与已规划包、由它们推出的规划事实、建路由。
+      const { history, snapshot } = await readDemandResultReviewSources(context.demandRoot);
+      const planning = await readDemandPlanningFacts(
+        context.ledgerRoot,
+        context.loaded,
+        history.taskPackages.map((source) => source.taskPackage),
+      );
+      deepEqual(snapshot, await readDemandResultReviewSnapshot(context.demandRoot));
       deepEqual(
         next,
-        deriveNextProjection(
-          buildDemandControllerRoute(
-            context.loaded,
-            await readDemandResultReviewSnapshot(context.demandRoot),
-          ),
-        ),
+        deriveNextProjection(buildDemandControllerRoute(context.loaded, snapshot, planning)),
       );
       equal(next.suggestedTool, "wakeflow_plan_target_task");
       // 同一份 Authority 配一个没有事件流的根：快照读不出，路径照调用方给的报。
       for (const errorPath of ["$request.demandId", "$demandRoot"]) {
         await rejects(
-          deriveDemandRouteNext(empty, context.loaded, { errorPath }),
+          deriveDemandRouteNext(empty, context.ledgerRoot, context.loaded, { errorPath }),
           (error: unknown) =>
             isWakeflowError(error) &&
             error.code === "io-failure" &&
@@ -239,7 +256,9 @@ test("rearm 前沿带着要重签的那份投递的标识——接手的 Control
 });
 
 test("Controller Route组合Review Snapshot并在accept后委托Completion Route", async () => {
-  const fixture = await createControllerImplementationReviewDecisionServiceFixture();
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture({
+    coverAllCriteria: true,
+  });
   try {
     const review = await readControllerRoute(fixture.workspaceRoot, fixture.demandId);
     equal(review.frontiers[0]?.kind, "implementation-result-review");
@@ -258,7 +277,9 @@ test("Controller Route组合Review Snapshot并在accept后委托Completion Route
 });
 
 test("Controller Route把blocked评审暴露为外部条件阻塞，把escalate交给Demand的awaiting-decision前沿", async () => {
-  const fixture = await createControllerImplementationReviewDecisionServiceFixture();
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture({
+    coverAllCriteria: true,
+  });
   try {
     const blocked = await decideFixtureImplementation(
       fixture,
@@ -315,7 +336,9 @@ test("Controller Route把blocked评审暴露为外部条件阻塞，把escalate�
 });
 
 test("真实的搁置阻塞项点名它的目标：一个目标搁置、另一个还能动（work-available）时 next 跳过搁置的那个，不论它排在前还是后（open-items H15）", async () => {
-  const fixture = await createControllerImplementationReviewDecisionServiceFixture();
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture({
+    coverAllCriteria: true,
+  });
   try {
     await decideFixtureImplementation(
       fixture,
@@ -497,7 +520,7 @@ test("测试投递发送前被拒：test-host-effect-rearm 前沿同样带着要
 });
 
 test("Controller Route只映射Post-Acceptance Test责任而不复制其领域来源", async () => {
-  const fixture = await createTestTaskPlanningWorkspaceFixture();
+  const fixture = await createTestTaskPlanningWorkspaceFixture({ coverAllCriteria: true });
   try {
     const testTaskPlanning = await readControllerRoute(fixture.workspaceRoot, fixture.demandId);
     equal(testTaskPlanning.frontiers[0]?.kind, "test-task-planning");

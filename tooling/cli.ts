@@ -120,7 +120,7 @@ npm run wf -- metrics transcript --input SESSION_JSONL [--since ISO_TIME] [--unt
 npm run wf -- metrics storage --candidate PLUGIN_ARTIFACT --root DISPOSABLE_WORKSPACE [--tool wakeflow_NAME] [--arguments JSON] [--runs N]
 npm run wf -- metrics usage --root WORKSPACE [--since ISO_TIME] [--until ISO_TIME] [--timeline N|latest] [--scoreboard N|latest] [--candidate PLUGIN_ARTIFACT] [--json]
 npm run wf -- metrics demands --ledger LEDGER_ROOT [--candidate PLUGIN_ARTIFACT] [--json]
-npm run wf -- metrics next --ledger LEDGER_ROOT [--candidate PLUGIN_ARTIFACT] [--json]
+npm run wf -- metrics next --ledger LEDGER_ROOT [--since ISO_TIME] [--candidate PLUGIN_ARTIFACT] [--json]
 npm run wf -- metrics census --root WORKSPACE [--candidate PLUGIN_ARTIFACT] [--json]
 npm run wf -- metrics table --ledger LEDGER_ROOT [--root WORKSPACE] [--candidate PLUGIN_ARTIFACT] [--json]
 
@@ -805,7 +805,8 @@ async function runUsageMetrics(
 
 /**
  * 一份账本的全部归档，经一份制品的运行时读（测量清单的工具批次 1 与 2）：`demands` 按编号算各行，`next` 逐条提交
- * 重放下一步。缺省打印文字，`--json` 给出同一组数字（带 Demand 标识）。只读。
+ * 重放下一步（`--since` 只重放修订 1 不早于那一刻的归档）。缺省打印文字，`--json` 给出同一组数字（带 Demand
+ * 标识）。只读。
  */
 async function runArchiveMetrics(
   action: "demands" | "next",
@@ -813,9 +814,12 @@ async function runArchiveMetrics(
   root: string,
 ): Promise<ArchivedDemandReport | NextAdherenceReport | ToolingText> {
   const ledger = options.get("--ledger")?.[0];
+  const since = options.get("--since")?.[0] ?? null;
+  const allowed = ["--ledger", "--candidate", "--json", ...(action === "next" ? ["--since"] : [])];
   if (
     ledger === undefined ||
-    [...options.keys()].some((key) => !["--ledger", "--candidate", "--json"].includes(key))
+    [...options.keys()].some((key) => !allowed.includes(key)) ||
+    (since !== null && Number.isNaN(Date.parse(since)))
   )
     invalid();
   const request = { ledger: path.resolve(root, ledger), artifact: archiveArtifact(options, root) };
@@ -829,7 +833,7 @@ async function runArchiveMetrics(
       text: renderArchivedDemandReport(report),
     };
   }
-  const report = await measureNextAdherence(request);
+  const report = await measureNextAdherence({ ...request, since });
   if (options.has("--json")) return report;
   return {
     kind: "WakeflowToolingText",

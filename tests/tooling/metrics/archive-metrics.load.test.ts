@@ -539,21 +539,24 @@ test("demands, next, usage, census and table read a lab workspace only through t
     ["metrics", "next", "--ledger", ledger, "--json"],
     process.cwd(),
   )) as NextAdherenceReport;
-  deepEqual(next.archives, { listed: 1, replayed: 1, unreadable: [] });
+  deepEqual(next.archives, { listed: 1, beforeSince: 0, replayed: 1, unreadable: [] });
+  equal(next.since, null);
   const [replayed] = next.demands;
   ok(replayed !== undefined);
   equal(replayed.commits, demand.commits);
   deepEqual(replayed.routeUnavailable, []);
-  // 规划第二个目标时路线指着完成（路线只在没有实现目标时点名规划）：那一条是"没有前沿要它做"。
+  // 三条验收条目、第一个目标只锚了一部分（1.4.12 批 N1）：规划缺口一直列着，目标还开着时不被选中——第一个目标在
+  // 窗口里与搁置着的时候 `next` 照旧点名导入与搁置后的评审；它被接受之后 `next` 点名规划，规划第二个目标是点名的那件
+  // （此前路线指着完成，那一条是"没有前沿要它做"）。
   deepEqual(replayed.classes, {
-    named: 12,
+    named: 13,
     "other-frontier": 0,
     "no-frontier": demand.commits - 14,
-    "not-called-for": 1,
+    "not-called-for": 0,
   });
-  deepEqual(replayed.notNextPairs, {
-    "demand-completion-preflight -> implementation-task-planning": 1,
-  });
+  deepEqual(replayed.notNextPairs, {});
+  equal(replayed.nextPastGap?.length, 0);
+  equal(next.aggregate.nextPastGap, 0);
   equal(replayed.noFrontier["escalation answer"], 1);
   deepEqual(
     replayed.recurrences.map((entry) => [entry.target, entry.frontier, entry.afterAnswer]),
@@ -567,7 +570,15 @@ test("demands, next, usage, census and table read a lab workspace only through t
   };
   assertNoIdentifierOrPath(nextText.text, base);
   ok(nextText.text.includes("\nA1 "));
+  ok(nextText.text.includes("while the planning gap was open (must be 0): 0 steps"));
   ok(nextText.text.includes("\nA2 "));
+  // `--since` 在修订 1 之后：那份归档不重放，计入 beforeSince。
+  const later = (await runToolingCli(
+    ["metrics", "next", "--ledger", ledger, "--since", "2999-01-01T00:00:00Z", "--json"],
+    process.cwd(),
+  )) as NextAdherenceReport;
+  deepEqual(later.archives, { listed: 1, beforeSince: 1, replayed: 0, unreadable: [] });
+  deepEqual(later.demands, []);
 
   // 普查：lab 工作区上两条落地规则逐份投递一致；三份改过 hook 记录的副本各说出一种分歧。
   const census = await censusOf(workspace);

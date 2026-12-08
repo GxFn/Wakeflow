@@ -69,7 +69,9 @@ useDisposableDurability();
  * 认得；一次接受的结果带着它在记录里留下的（`acceptance`：每个锚点的结论、依据与凭什么接受，以及留给使用者的
  * 那几行），别的决定不带，重放交回同样的一份。拆自 service.test.ts
  * （测试门清理 D4，open-items D9），与 service-import-and-callback、service-test-review 共用
- * service.fixture.ts。
+ * service.fixture.ts。第一条断言接受之后 `next` 是完成前的门，用覆盖全部验收条目的包（`coverAllCriteria`）：只锚
+ * ac-1 时接受之后先规划没锚到的 ac-2（1.4.12 批 N1，见 demand-controller-route-planning）。1.4.8 那一条用缺省的包
+ * （ac-2 没锚到）：缺口只列出，搁置着等使用者时下一步照旧归使用者。
  */
 
 const OTHER_DECISION_ID = parseWakeflowDurableIdOfKind(
@@ -102,7 +104,9 @@ function refusedAs(code: string, reason: string, fieldPath: string, causeReason:
 }
 
 test("落地后的回调不再重发；过期基线被拒；blocked 之后只有带 condition-cleared resumption 的再决定回到同一结果", async () => {
-  const fixture = await createControllerImplementationReviewDecisionServiceFixture();
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture({
+    coverAllCriteria: true,
+  });
   try {
     await landFixtureCallback(
       fixture,

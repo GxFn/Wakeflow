@@ -22,6 +22,8 @@ test("demands and next refuse invalid arguments and an artifact that does not ma
     ["metrics", "next", "--ledger", ledger, "--dir", base],
     ["metrics", "demands", "--ledger", ledger, "--json", "yes"],
     ["metrics", "next", "--ledger"],
+    ["metrics", "next", "--ledger", ledger, "--since", "yesterday"],
+    ["metrics", "demands", "--ledger", ledger, "--since", "2026-12-07T00:00:00Z"],
   ]) {
     await rejects(runToolingCli(args, process.cwd()), /Invalid command/u, args.join(" "));
   }

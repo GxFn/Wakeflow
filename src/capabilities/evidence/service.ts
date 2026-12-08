@@ -599,7 +599,7 @@ async function nextAfterMutation(
   demandId: WakeflowDurableId<"demand">,
 ): Promise<Readonly<NextProjection>> {
   return withDemandContext(context, demandId, (demand) =>
-    deriveDemandRouteNext(demand.demandRoot, demand.loaded, {
+    deriveDemandRouteNext(demand.demandRoot, demand.ledgerRoot, demand.loaded, {
       errorPath: "$request.demandId",
       signal: context.options.signal,
     }),

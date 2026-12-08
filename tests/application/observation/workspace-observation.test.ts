@@ -532,6 +532,7 @@ test("孤儿声明与 overall：持有者不是活动 Demand 或绑定不是当�
             loaded: null,
             reviewSnapshot: null,
             route: null,
+            next: null,
           })),
         },
       };

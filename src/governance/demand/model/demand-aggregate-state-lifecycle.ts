@@ -17,6 +17,7 @@ import {
   type DemandSupersededTargetTaskState,
   type DemandTargetTaskState,
   fail,
+  implementationPlanningAdmitted,
 } from "./demand-aggregate-state-model.js";
 import {
   compareText,
@@ -398,9 +399,7 @@ function planImplementationTargetTask(
   current: Readonly<DemandAggregateState>,
   taskPackage: Readonly<ImplementationTaskPackageOf>,
 ): Readonly<DemandAggregateState> {
-  if (current.pendingTestRetest !== undefined || currentTestTargetsOf(current).length > 0) {
-    fail("transition", "$state/targetTasks");
-  }
+  if (!implementationPlanningAdmitted(current)) fail("transition", "$state/targetTasks");
   const superseded = applyLineage(current, taskPackage);
   const nextTargetTasks = [
     ...current.targetTasks.map((entry) =>

@@ -1373,7 +1373,8 @@ async function scenarioPlanImplementationTask(context: ScenarioContext): Promise
   equal(replay.status, "idempotent");
   equal(readdirSync(demandRoot, { recursive: true }).length, afterCommit, "replay wrote");
   const route = await routeFrontiers(context);
-  equal(route.kinds.includes("implementation-delivery-planning"), true);
+  // 包只锚 ac-1（需求有两条）：投递规划之后列着规划缺口（1.4.12 批 N1）；`next` 仍是投递规划。
+  deepEqual(route.kinds, ["implementation-delivery-planning", "implementation-task-planning"]);
   return `invented-anchor=rejected; append=${result.status}; replacement=${replacement.status}; replay=${replay.status}; next=${replacement.next.suggestedTool}`;
 }
 
@@ -1661,9 +1662,11 @@ async function scenarioAmbiguousResolution(context: ScenarioContext): Promise<st
   equal(accepted.outcome.evidenceKind, "hook-record");
   equal(accepted.outcome.claimHandling, "retain");
   equal(accepted.target.phase, "host-effect-accepted");
+  // 主 Demand 的包只锚 ac-1：规划缺口列在结果导入之后，目标还开着时不被选中，next 照旧是导入（1.4.12 批 N1）。
   equal(accepted.next.frontier, "implementation-target-result-import");
   const route = await inspectRoute(context);
   equal(route.route?.frontiers[0]?.kind, "implementation-target-result-import");
+  equal(route.route?.frontiers[1]?.kind, "implementation-task-planning");
   context.deliveryAccepted = true;
   return `outcome=${accepted.outcome.disposition}; evidence=${accepted.outcome.evidenceKind}; route=${route.route?.frontiers[0]?.kind}`;
 }
@@ -2447,7 +2450,8 @@ async function scenarioEscalateAndResume(context: ScenarioContext): Promise<stri
   equal(accepted.status, "committed");
   equal(accepted.target.phase, "accepted");
   equal(accepted.attached.escalationEventId, null);
-  equal(accepted.next.frontier, "test-task-planning");
+  // 真实环境、包只锚 ac-1：接受之后 ac-2 还没有实现包，next 先指规划，测试规划列在它之后（1.4.12 批 N1，规则 b）。
+  equal(accepted.next.frontier, "implementation-task-planning");
   context.delivery = undefined;
   context.deliveryAccepted = false;
   context.targetAccepted = true;
@@ -2610,7 +2614,12 @@ async function scenarioTestContract(context: ScenarioContext): Promise<string> {
   }
   requireAcceptedImplementation(context);
   const afterAccept = await inspectRoute(context);
-  equal(afterAccept.route?.frontiers[0]?.kind, "test-task-planning");
+  // 包只锚 ac-1：规划缺口排在测试规划之前（1.4.12 批 N1）。这里走 ac-2 不需要实现改动的路，直接规划测试；测试目标
+  // 一出现，实现规划不再被接纳，缺口也不再列出。
+  deepEqual(
+    afterAccept.route?.frontiers.map((frontier) => frontier.kind),
+    ["implementation-task-planning", "test-task-planning"],
+  );
   await registerTestWindow(context);
   const revision = await currentStreamRevision(context);
   const requirementRef = (itemId: string) => ({
@@ -2904,8 +2913,13 @@ async function acceptContinuationImplementation(
   const accepted = decided.structuredContent as DecisionResult;
   equal(accepted.status, "committed");
   equal(accepted.target.phase, "accepted");
-  // 续接前的 test 目标是历史：路由必须回到测试规划，而不是直接进入完成预检。
-  equal(accepted.next.frontier, "test-task-planning");
+  // 续接前的 test 目标是历史：路由必须回到测试规划，而不是直接进入完成预检。包只锚 ac-1、ac-2 还没有实现包：
+  // next 先指规划，测试规划列在它之后（1.4.12 批 N1，规则 b）。
+  equal(accepted.next.frontier, "implementation-task-planning");
+  deepEqual((await routeFrontiers(context)).kinds, [
+    "implementation-task-planning",
+    "test-task-planning",
+  ]);
   return accepted.target.phase;
 }
 

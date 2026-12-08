@@ -11,7 +11,6 @@ import {
   renderActiveProjectionFiles,
 } from "../../workspace/active-projection/active-projection.js";
 import { WakeflowError } from "../../kernel/error.js";
-import { deriveNextProjection } from "../../kernel/next-projection.js";
 import {
   currentTestTargetsOf,
   type DemandAggregateState,
@@ -195,10 +194,15 @@ function demandFacts(
   podName: string,
   windowTitles: ReadonlyMap<string, string>,
 ): Readonly<ActiveProjectionDemandFacts> | null {
-  if (demand.loaded === null || demand.route === null || demand.reviewSnapshot === null)
+  if (
+    demand.loaded === null ||
+    demand.route === null ||
+    demand.next === null ||
+    demand.reviewSnapshot === null
+  )
     return null;
   const state = demand.loaded.aggregate.state;
-  const next = deriveNextProjection(demand.route);
+  const next = demand.next;
   return Object.freeze({
     demandId: demand.demandId,
     title: demand.loaded.identity.title,

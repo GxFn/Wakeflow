@@ -77,6 +77,14 @@ split: a second repository is a second target; inside one repository, plan a
 continuation after the accept only when the later work depends on what your
 review of the earlier work finds.
 
+A planning step whose `uncovered` lists criteria (in `wakeflow_status`) means
+no live implementation package anchors them yet. Plan them when `next` names
+that step; while a target is still open, plan only a criterion that belongs
+to another repository, as that repository's target. One that needs no change
+still gets its own anchor whose probe shows it holds. A
+`dependency-superseded` blocker names a package that depends on a replaced
+target: replace that package.
+
 A test package additionally carries the frozen test contract: the approved
 steps bound to acceptance-criteria items, the allowed skills, the setup, the
 attempt budget and the stop conditions. Freeze it deliberately, because the

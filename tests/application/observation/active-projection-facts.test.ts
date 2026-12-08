@@ -282,6 +282,7 @@ test("退休证据：域与其中每个 Demand 都读得出才算看全，任一
     loaded: null,
     reviewSnapshot: null,
     route: null,
+    next: null,
   });
   deepEqual(evidenceOf(observedDemands([unreadable])), {
     observed: false,

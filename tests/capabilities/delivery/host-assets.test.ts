@@ -150,9 +150,13 @@ interface ClaudeDeliveryFixture extends TargetTaskPlanningWorkspaceFixture {
 /**
  * Claude 宿主的投递夹具：在规划基线副本上规划一个实现目标，只发布 Claude 的窗口运行时（Fresh 发布要求
  * hosts 根只含本宿主，所以不能叠在 Codex 的投递基线上），再按 tmux 坐标为产品窗口登记 Claude 绑定。
+ * `coverAllCriteria`：包锚全部验收条目，路线里没有规划缺口——断言落地之后 `next` 是结果导入的那一条用它（只锚
+ * ac-1 时缺口列在导入之后、目标还开着时不被选中，`next` 同样是导入，1.4.12 批 N1）。
  */
-async function createClaudeDeliveryFixture(): Promise<Readonly<ClaudeDeliveryFixture>> {
-  const planning = await createTargetTaskPlanningWorkspaceFixture();
+async function createClaudeDeliveryFixture(
+  options: Readonly<{ coverAllCriteria?: boolean }> = {},
+): Promise<Readonly<ClaudeDeliveryFixture>> {
+  const planning = await createTargetTaskPlanningWorkspaceFixture(options);
   try {
     const planned = await planFixtureTargetTask(planning);
     if (planned.targetTask.workType !== "implementation") {
@@ -607,7 +611,7 @@ test("许可的 hostAction 带传输与接收窗口的桌面会话 id（open-ite
 });
 
 test("落地记录报告的模式与选出 profile 要求的不同：处置仍 accepted，next 与模式相同时一样、不带任何关于模式的阻塞，同键重放也一样；status 的窗口 session 照实报 mismatch，nextActions 不为它出动作（使用者 2026-12-01）", async () => {
-  const fixture = await createClaudeDeliveryFixture();
+  const fixture = await createClaudeDeliveryFixture({ coverAllCriteria: true });
   try {
     materializeClaudeAssets(fixture);
     const prepared = await prepare(fixture);

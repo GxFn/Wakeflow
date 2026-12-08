@@ -87,7 +87,6 @@ import { fail } from "../../kernel/error.js";
 import { DEMAND_LIFECYCLE_JOURNALS_ROOT_REF } from "../../kernel/layout.js";
 import {
   DEMAND_RECOVERY_FRONTIER,
-  deriveNextProjection,
   NO_NEXT,
   nextAt,
   type NextProjection,
@@ -647,7 +646,7 @@ function recoveryNext(recovery: Readonly<DemandRecovery>): Readonly<NextProjecti
 }
 
 function demandView(demand: Readonly<ObservedDemand>, recovery?: Readonly<DemandRecovery>) {
-  const routed = demand.route === null ? null : deriveNextProjection(demand.route);
+  const routed = demand.next;
   const next =
     recovery === undefined ? routed : nextAt(DEMAND_RECOVERY_FRONTIER, { tool: recovery.tool });
   return {
@@ -1390,8 +1389,8 @@ function nextActionInput(
   const bindingsObserved = observation.bindings.every((host) => host.status === "observed");
   const pods = observation.pods.value ?? [];
   const demands = (observation.demands.value ?? []).flatMap((demand) => {
-    if (demand.route === null || demand.loaded === null) return [];
-    const next = deriveNextProjection(demand.route);
+    if (demand.route === null || demand.next === null || demand.loaded === null) return [];
+    const next = demand.next;
     const placement =
       snapshot.indexes.podById[demand.loaded.identity.podId]?.placement ?? "worktree";
     return [
@@ -1474,6 +1473,24 @@ function archivedNext(
   return continuable ? nextAt("demand-continuation") : NO_NEXT;
 }
 
+/** 活动集合里一个 Demand 的路线一节：路线与 `next` 是同一次观察读出的。 */
+function activeRouteSection(
+  active: Readonly<ObservedDemand>,
+  recovery: Readonly<DemandRecovery> | undefined,
+): Readonly<{ route: unknown; archive: unknown; next: Readonly<NextProjection> }> {
+  // 停在被打断的事务上：读不出的根不再只是拒绝，下一步指向接手的 recover（有路线时路线照给）。
+  if (recovery !== undefined) {
+    return Object.freeze({ route: active.route, archive: null, next: recoveryNext(recovery) });
+  }
+  if (active.route === null || active.next === null) {
+    // 读不出它的那个错误作 cause：这个 Demand 卡在哪一步由 `causeReason` 说（L24）。
+    fail("precondition-failed", "demand-unavailable", "$request.demandId", {
+      ...(active.cause === null ? {} : { cause: active.cause }),
+    });
+  }
+  return Object.freeze({ route: active.route, archive: null, next: active.next });
+}
+
 async function routeSection(
   context: SliceContext,
   demandId: WakeflowDurableId<"demand"> | undefined,
@@ -1487,23 +1504,7 @@ async function routeSection(
     fail("precondition-failed", "demands-unavailable", "$request.demandId");
   }
   const active = (domain.value ?? []).find((demand) => demand.demandId === demandId);
-  if (active !== undefined) {
-    // 停在被打断的事务上：读不出的根不再只是拒绝，下一步指向接手的 recover（有路线时路线照给）。
-    if (recovery !== undefined) {
-      return Object.freeze({ route: active.route, archive: null, next: recoveryNext(recovery) });
-    }
-    if (active.route === null) {
-      // 读不出它的那个错误作 cause：这个 Demand 卡在哪一步由 `causeReason` 说（L24）。
-      fail("precondition-failed", "demand-unavailable", "$request.demandId", {
-        ...(active.cause === null ? {} : { cause: active.cause }),
-      });
-    }
-    return Object.freeze({
-      route: active.route,
-      archive: null,
-      next: deriveNextProjection(active.route),
-    });
-  }
+  if (active !== undefined) return activeRouteSection(active, recovery);
   const archive = await locateLatestDemandArchive(
     context.ledgerRoot,
     demandId,

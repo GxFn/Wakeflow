@@ -627,9 +627,10 @@ npm run --silent wf -- metrics demands --ledger "<ledger-root>" --json > .build/
 ```bash
 npm run --silent wf -- metrics next --ledger "<ledger-root>"
 npm run --silent wf -- metrics next --ledger "<ledger-root>" --json > .build/metrics/next.json
+npm run --silent wf -- metrics next --ledger "<ledger-root>" --since 2026-12-07T00:00:00Z --candidate plugins/claude-code-wakeflow
 ```
 
-测量清单的工具批次 2，A1 与 A2（`tooling/metrics/next-adherence.ts`）。读法与第 32 节相同；每个归档再逐条提交重放：第 k 条提交之后，按运行时的做法推出路线与 `next`——提交前缀的审计（`auditTargetResultHistoryOfCommits`）、由它建的评审快照（`buildDemandResultReviewSnapshotFromHistory`）、`buildDemandControllerRoute`、`deriveNextProjection`（工具在每次变更之后经 `deriveDemandRouteNext` 给出的 `next` 与 `status` 的 `next` 都是这一条），再看第 k+1 条提交做了什么。路线要的根权威在归档模式下由运行时已有的函数拼出，不加新的导出：负载里的 `identity.json` 与 `authority.json` 经 `readDeterministicJsonFile`、`parseDemandIdentityDocument`、`parseDemandAuthorityDocument` 与两份摘要函数读出，账本里的需求记录经 `admitDemandAuthority`（账本的只读解析），并核对修订 1 的发布事件记着这两份摘要——活动根的加载核对的同一条闭合。
+测量清单的工具批次 2，A1 与 A2（`tooling/metrics/next-adherence.ts`）。读法与第 32 节相同；每个归档再逐条提交重放：第 k 条提交之后，按运行时的做法推出路线与 `next`——提交前缀的审计（`auditTargetResultHistoryOfCommits`）、由它建的评审快照（`buildDemandResultReviewSnapshotFromHistory`）、`buildDemandControllerRoute`、`deriveNextProjection`（工具在每次变更之后经 `deriveDemandRouteNext` 给出的 `next` 与 `status` 的 `next` 都是这一条），再看第 k+1 条提交做了什么。路线要的根权威在归档模式下由运行时已有的函数拼出，不加新的导出：负载里的 `identity.json` 与 `authority.json` 经 `readDeterministicJsonFile`、`parseDemandIdentityDocument`、`parseDemandAuthorityDocument` 与两份摘要函数读出，账本里的需求记录经 `admitDemandAuthority`（账本的只读解析），并核对修订 1 的发布事件记着这两份摘要——活动根的加载核对的同一条闭合。路线的规划输入（1.4.12 批 N1）是运行时的 `readDemandPlanningFacts`，读同一次前缀审计里的任务包；实现规划已不被接纳（`implementationPlanningAdmitted` 为假）时缺口按空算。制品的运行时没有这两个成员时路线照旧推出，下面那个必须为零的数记作未测。`--since` 只重放修订 1 不早于给定时刻的归档，其余计入 `archives.beforeSince`。
 
 每条提交（修订 1 之后）归入四类之一：
 
@@ -638,7 +639,7 @@ npm run --silent wf -- metrics next --ledger "<ledger-root>" --json > .build/met
 - **answers no frontier**：提交里没有推进前沿的事件——证据、续接、并入补充需求、取消、升级的回答、回调重发；不是偏离，单独计数。
 - **nothing open called for it**：没有一个开着的前沿要它做的事，给出 `next 前沿 -> 推进的前沿` 这一对。
 
-一条提交推进哪个前沿，由它的第一个能推进前沿的事件决定：规划 → 任务规划（Demand 一级），准备投递 → 投递规划（测试目标是投递规划或重来的投递规划），记下结局 → 宿主动作，重发 → 重发，导入结果 → 结果导入，评审决定 → 结果评审或搁置后的评审，完成 → 完成前的门。升级的那条提交里决定在前，按决定算。文字里去掉前沿名的 `implementation-` 前缀。
+一条提交推进哪个前沿，由它的第一个能推进前沿的事件决定：规划 → 任务规划（Demand 一级），准备投递 → 投递规划（测试目标是投递规划或重来的投递规划），记下结局 → 宿主动作，重发 → 重发，导入结果 → 结果导入，评审决定 → 结果评审或搁置后的评审，完成 → 完成前的门。升级的那条提交里决定在前，按决定算。取代一个实现目标的规划（`lineage.kind: replacement`）既算任务规划，也算推进了被取代目标当时的前沿（投递规划、重发、评审或搁置后的评审）：那是关掉那个前沿的另一条路。文字里去掉前沿名的 `implementation-` 前缀。
 
 **A2** 用重放认出的前沿：同一个目标的同一个前沿又一次被推进，两次之间没有证据（这个 Demand 的任何一条）、也没有这个目标的新结果，记一次；两次之间记下了使用者对一次升级的回答的，另外标出（按定义仍算，但那是新的信息）。数出来的是事件里看得见的那一半；"Controller 反复读 `status` 而没有进展"在用量记录里（第 31 节的时间线），这里看不见。
 
@@ -646,7 +647,8 @@ npm run --silent wf -- metrics next --ledger "<ledger-root>" --json > .build/met
 
 - 重放看不见的：只读调用；窗口与认领的路线（它们不写提交）；Controller 那一刻实际看到的 `next`（工具结果、`status` 或窗口一级的下一步）；被拒绝而没有留下提交的调用。报告末尾照样列出这几条。
 - 某一步推不出路线时那一步记作 `route unavailable` 并带原因，单独计数；拼不出根权威的归档（负载与修订 1 对不上、账本里没有那份需求记录）带原因列为没有重放。
-- 路线只在 Demand 还没有实现目标（或续接要求先规划）时点名规划：所以规划第二个及以后的目标落在 nothing open called for it，成对出现为 `delivery-planning -> task-planning` 或 `demand-completion-preflight -> task-planning`。发送前被拒之后另准备一份新投递而不是重发，成对出现为 `host-effect-rearm -> delivery-planning`。
+- 1.4.12 起，有验收条目没有被未取代的实现包锚到、实现规划仍被接纳时，路线也列出任务规划（带 `uncovered`）；`next` 只在没有目标前沿时点名它（还没有目标，或目标都已接受、取代），还有目标开着时它只列出，那时规划另一个目标落在 advanced another open frontier。用更早的制品重放时路线只在 Demand 还没有实现目标（或续接要求先规划）时点名规划：所以规划第二个及以后的目标落在 nothing open called for it，成对出现为 `delivery-planning -> task-planning` 或 `demand-completion-preflight -> task-planning`。发送前被拒之后另准备一份新投递而不是重发，成对出现为 `host-effect-rearm -> delivery-planning`。
+- 必须为零的数（`aggregate.nextPastGap`，文字报告里 A1 的一行）：前一条提交之后 `next` 是完成前的门或测试规划、而那一刻的规划缺口不空的步数。用带规划事实建的路线，它按构造就是 0：不空的缺口列在完成前的门与测试规划之前，目标都已接受时 `next` 取它。它只防日后改了这个次序，量不出 1.4.12 之前的样子（那要旧的 `next` 与新的事实并排）；用没有规划事实的制品重放时报告写"not measured"。
 
 夹具同第 32 节：lab 的 `judgment` 归档上四类的确切个数、唯一一对与 A2 的那一次都钉住了。
 

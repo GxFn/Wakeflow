@@ -315,6 +315,7 @@
           }
         },
         "launchIntents": {
+          "description": "The windows to launch after a fresh-initialize, a reconfigure that switched the window transport, or a recover that finished an interrupted fresh-initialize; empty otherwise.",
           "$ref": "#/$defs/launchIntents"
         },
         "launchSetDigest": {
@@ -364,13 +365,6 @@
               },
               "operationId": {
                 "$ref": "#/$defs/maintenanceOperationId"
-              },
-              "launchIntents": {
-                "type": "array",
-                "maxItems": 0
-              },
-              "launchSetDigest": {
-                "type": "null"
               }
             }
           }

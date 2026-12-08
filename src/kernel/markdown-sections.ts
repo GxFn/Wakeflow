@@ -59,6 +59,11 @@ function sealSection(open: OpenSection): MarkdownSection {
   });
 }
 
+/** 这一行是不是围栏标记（开或关）：切章时围栏里的标题不算标题。 */
+export function isMarkdownFenceLine(line: string): boolean {
+  return FENCE_PATTERN.test(line);
+}
+
 /** 围栏状态机：进入围栏记下标记，遇到同类且不短于它的标记退出。 */
 function nextFence(
   fence: string | null,

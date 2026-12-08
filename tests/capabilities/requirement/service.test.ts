@@ -1,5 +1,6 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -12,16 +13,20 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import { CREATE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { CANCEL_DEMAND_TOOL, CREATE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import {
   INSPECT_BOARD_TOOL,
   PUBLISH_REQUIREMENT_TOOL,
 } from "../../../src/capabilities/requirement/tool.js";
 import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
-import { SUMMARY_SECTION_MAXIMUM } from "../../../src/capabilities/requirement/decide.js";
+import {
+  SUMMARY_SECTION_MAXIMUM,
+  SUMMARY_TOTAL_MAXIMUM,
+} from "../../../src/capabilities/requirement/decide.js";
 import { REQUIREMENT_SUMMARY_ANCHORS } from "../../../src/contracts/vocabulary/requirement-sections.js";
 import { TEST_CONTRACT_STEP_MAXIMUM } from "../../../src/contracts/vocabulary/test-step-vocabulary.js";
 import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
@@ -230,6 +235,12 @@ test("发布：缺确认阻塞并给摘要，确认后 ready，apply 写记录�
   if (ready.kind !== "WakeflowRequirementPublicationPreview" || ready.planDigest === null)
     throw new Error("Expected a ready preview.");
   equal(ready.status, "ready");
+  // 三项都没有的包（1.4.12 E2b）：摘要没有 effects，与 1.4.11 逐字节相同（指纹在实现前取自基线）。
+  equal(Object.hasOwn(ready.summary ?? {}, "effects"), false);
+  equal(
+    createHash("sha256").update(JSON.stringify(ready.summary)).digest("hex"),
+    "d143a684591698e3e15621ac7c12067c534cd54487d604833c1a2d2c04a7605f",
+  );
   equal(ready.next.frontier, "requirement-publication-apply");
   equal(ready.requirementId?.startsWith("requirement_"), true);
   equal(existsSync(projectionIndex), false, "preview does not refresh the projection");
@@ -792,6 +803,365 @@ test("parked 包 activate 回到 pending，withdraw 用 CAS，supersedes 撤回�
   equal(withdrawnView.package.status, "withdrawn");
   const index = readFileSync(path.join(root, ".wakeflow-active/current/board/index.md"), "utf8");
   equal(index.includes(successor.package.requirementId), false, "withdrawn package still listed");
+});
+
+/** 带确认时间的发布预览与它的 apply；效果测试共用。 */
+function publicationSteps(workspace: Workspace) {
+  const preview = async (overrides: Record<string, unknown>) => {
+    const request = {
+      root: workspace.root,
+      mode: "preview",
+      action: "publish",
+      package: packageInput(workspace, {
+        confirmation: { confirmedAt: CONFIRMED_AT },
+        ...overrides,
+      }),
+    };
+    const result = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, { clock });
+    if (result.kind !== "WakeflowRequirementPublicationPreview")
+      throw new Error("Expected a preview.");
+    return { request, result };
+  };
+  const apply = async (request: Record<string, unknown>, planDigest: string | null) => {
+    if (planDigest === null) throw new Error("Expected a ready preview.");
+    const applied = await PUBLISH_REQUIREMENT_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      { ...request, mode: "apply", planDigest },
+      { clock },
+    );
+    if (applied.kind !== "WakeflowRequirementPublicationMutation")
+      throw new Error("Expected a mutation.");
+    return applied;
+  };
+  return { preview, apply };
+}
+
+/** 结果对象没有原型：比较前摊成普通对象。 */
+function effectsOf(result: { readonly summary: { readonly effects?: readonly object[] } | null }) {
+  return result.summary?.effects?.map((effect) => ({ ...effect }));
+}
+
+const CHANGED_REQUIREMENT_MARKDOWN = FIXTURE_REQUIREMENT_MARKDOWN.replace(
+  "让 Controller 能从需求包创建 Demand。",
+  "让 Controller 能从需求包创建 Demand，并看到看板。",
+);
+
+test("确认摘要说出这次应用做什么（1.4.12 E2b）：替代的包撤回或保持原样、补充的工作交给谁、搁置到什么时候；效果的文字不进记录，计划记着对被替代包的处置，它在预览与应用之间变了是 plan-drift（复审 M1）", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const { preview, apply } = publicationSteps(workspace);
+  writeDrafts(workspace);
+  const first = await preview({});
+  const original = (await apply(first.request, first.result.planDigest)).package.requirementId;
+
+  writeDrafts(workspace, CHANGED_REQUIREMENT_MARKDOWN);
+  const before = await preview({ supersedes: original });
+  deepEqual(effectsOf(before.result), [
+    {
+      kind: "supersedes",
+      text: `Replaces "示例需求" (${original}): applying this withdraws it from the board.`,
+    },
+  ]);
+  // 旧包在预览与应用之间被认领（复审 M1）：使用者确认的是"撤回它"，apply 不能把它留在原地——计划记着对它的
+  // 处置，计划摘要变了，拿早先那次预览的摘要应用是 plan-drift。
+  const claimed = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    root: workspace.root,
+    mode: "apply",
+    requirementId: original,
+    demand: { title: "认领旧包", goal: "让旧包处于认领中。", completionDefinition: "旧包已认领。" },
+  });
+  if (claimed.kind !== "WakeflowDemandCreationMutation") throw new Error("Expected a mutation.");
+  const demandId = claimed.publication.demandId;
+  await expectFailure(
+    apply(before.request, before.result.planDigest),
+    "precondition-failed",
+    "plan-drift",
+  );
+  const after = await preview({ supersedes: original });
+  deepEqual(effectsOf(after.result), [
+    {
+      kind: "supersedes",
+      text: `Replaces "示例需求" (${original}), which Demand ${demandId} has claimed: applying this leaves it as it is, and this package should be claimed only after that Demand is completed or cancelled.`,
+    },
+  ]);
+  equal(after.result.planDigest === before.result.planDigest, false);
+  // 再确认一次说法变了的那一页、用它的摘要应用：旧包保持原样；效果的文字不进记录。
+  const successor = await apply(after.request, after.result.planDigest);
+  equal(successor.superseded?.status, "claimed");
+  const record = readFileSync(
+    path.join(
+      workspace.root,
+      "Ledger",
+      "requirements",
+      successor.package.requirementId,
+      "record.json",
+    ),
+    "utf8",
+  );
+  equal(record.includes("effects") || record.includes("Replaces"), false);
+
+  writeFileSync(path.join(workspace.designPath, "drafts", "supplement.md"), SUPPLEMENT_MARKDOWN, {
+    mode: 0o644,
+  });
+  const supplement = await preview({
+    title: "补充需求",
+    demandType: "supplement",
+    requirementPath: "drafts/supplement.md",
+    supplements: original,
+  });
+  deepEqual(effectsOf(supplement.result), [
+    {
+      kind: "supplements",
+      text: `Adds to "示例需求" (${original}): this work goes to Demand ${demandId} after that Demand completes it; if that Demand is cancelled, no Demand takes this work: Design withdraws or republishes it.`,
+    },
+  ]);
+  const parked = await preview({ title: "搁置的需求", parked: { trigger: "接口冻结之后" } });
+  deepEqual(effectsOf(parked.result), [
+    { kind: "parked", text: "Parked on the board until: 接口冻结之后" },
+  ]);
+});
+
+test("确认摘要的效果按工作区语言说（1.4.12 E2b）：中文工作区里替代、搁置与补充各一行，次序是替代、补充、搁置", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t, "zh-Hans");
+  const { preview, apply } = publicationSteps(workspace);
+  writeDrafts(workspace);
+  const first = await preview({});
+  const original = (await apply(first.request, first.result.planDigest)).package.requirementId;
+  writeDrafts(workspace, CHANGED_REQUIREMENT_MARKDOWN);
+  const successor = await preview({ supersedes: original, parked: { trigger: "等待接口冻结" } });
+  deepEqual(effectsOf(successor.result), [
+    { kind: "supersedes", text: `替代“示例需求”（${original}）：应用后它从看板撤回。` },
+    { kind: "parked", text: "在看板上搁置，直到：等待接口冻结" },
+  ]);
+  writeFileSync(path.join(workspace.designPath, "drafts", "supplement.md"), SUPPLEMENT_MARKDOWN, {
+    mode: 0o644,
+  });
+  const supplement = await preview({
+    title: "补充需求",
+    demandType: "supplement",
+    requirementPath: "drafts/supplement.md",
+    supplements: original,
+  });
+  deepEqual(effectsOf(supplement.result), [
+    {
+      kind: "supplements",
+      text: `补充“示例需求”（${original}）：这份工作交给将来完成那个需求的 Demand。`,
+    },
+  ]);
+});
+
+test("父需求撤回了的 supplement 包在预览就阻塞（1.4.12 E2b，L05 D1）：被替代的父需求点出后继，Design 撤回的只说撤回、不回显原因；摘要说没有 Demand 会接这份工作", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const { preview, apply } = publicationSteps(workspace);
+  writeDrafts(workspace);
+  const first = await preview({});
+  const parent = (await apply(first.request, first.result.planDigest)).package.requirementId;
+  writeDrafts(workspace, CHANGED_REQUIREMENT_MARKDOWN);
+  const replacing = await preview({ supersedes: parent });
+  const successor = (await apply(replacing.request, replacing.result.planDigest)).package;
+
+  writeFileSync(path.join(workspace.designPath, "drafts", "supplement.md"), SUPPLEMENT_MARKDOWN, {
+    mode: 0o644,
+  });
+  const supplement = {
+    title: "补充需求",
+    demandType: "supplement",
+    requirementPath: "drafts/supplement.md",
+  };
+  const toSuperseded = await preview({ ...supplement, supplements: parent });
+  equal(toSuperseded.result.planDigest, null);
+  deepEqual(toSuperseded.result.blockers, [
+    `supplements-parent-withdrawn:superseded-by:${successor.requirementId}`,
+  ]);
+  deepEqual(effectsOf(toSuperseded.result), [
+    {
+      kind: "supplements",
+      text: `Adds to "示例需求" (${parent}), which is withdrawn: no Demand will ever take this work.`,
+    },
+  ]);
+  // 后继才是该补充的那个；Design 再把后继撤回，它也一样。
+  deepEqual(
+    (await preview({ ...supplement, supplements: successor.requirementId })).result.blockers,
+    [],
+  );
+  const withdrawRequest = {
+    root: workspace.root,
+    mode: "preview",
+    action: "withdraw",
+    requirementId: successor.requirementId,
+    expectedStateDigest: successor.stateDigest,
+    reason: "范围合并",
+  };
+  const withdrawPreview = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    withdrawRequest,
+    { clock },
+  );
+  if (withdrawPreview.kind !== "WakeflowRequirementPublicationPreview")
+    throw new Error("Expected a preview.");
+  await apply(withdrawRequest, withdrawPreview.planDigest);
+  deepEqual(
+    (await preview({ ...supplement, supplements: successor.requirementId })).result.blockers,
+    ["supplements-parent-withdrawn"],
+  );
+});
+
+test("落地的 supplement 包重放返回它的记录（1.4.12 E2b 复审 M2）：父需求随后被 Design 撤回、或认领父需求的 Demand 随后被取消，同一个 apply 仍答 current；新的补充照旧在预览被挡住", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const { preview, apply } = publicationSteps(workspace);
+  writeDrafts(workspace);
+  const first = await preview({});
+  const parent = (await apply(first.request, first.result.planDigest)).package;
+  writeFileSync(path.join(workspace.designPath, "drafts", "supplement.md"), SUPPLEMENT_MARKDOWN, {
+    mode: 0o644,
+  });
+  const supplement = {
+    title: "补充需求",
+    demandType: "supplement",
+    requirementPath: "drafts/supplement.md",
+  };
+
+  // 探针 A：父需求 pending 时补充落地，Design 随后撤回父需求。
+  const toPending = await preview({ ...supplement, supplements: parent.requirementId });
+  equal((await apply(toPending.request, toPending.result.planDigest)).disposition, "published");
+  const withdrawRequest = {
+    root: workspace.root,
+    mode: "preview",
+    action: "withdraw",
+    requirementId: parent.requirementId,
+    expectedStateDigest: parent.stateDigest,
+    reason: "范围合并",
+  };
+  const withdrawPreview = await PUBLISH_REQUIREMENT_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    withdrawRequest,
+    { clock },
+  );
+  if (withdrawPreview.kind !== "WakeflowRequirementPublicationPreview")
+    throw new Error("Expected a preview.");
+  await apply(withdrawRequest, withdrawPreview.planDigest);
+  equal((await apply(toPending.request, toPending.result.planDigest)).disposition, "current");
+  deepEqual(
+    (await preview({ ...supplement, title: "另一个补充", supplements: parent.requirementId }))
+      .result.blockers,
+    ["supplements-parent-withdrawn"],
+  );
+
+  // 探针 C：父需求被 Demand 认领时补充落地，那个 Demand 随后被取消（父需求随之撤回）。
+  writeDrafts(workspace, CHANGED_REQUIREMENT_MARKDOWN);
+  const second = await preview({ title: "第二个父需求" });
+  const claimedParent = (await apply(second.request, second.result.planDigest)).package
+    .requirementId;
+  const claimed = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    root: workspace.root,
+    mode: "apply",
+    requirementId: claimedParent,
+    demand: {
+      title: "认领父需求",
+      goal: "让父需求处于认领中。",
+      completionDefinition: "父需求已认领。",
+    },
+  });
+  if (claimed.kind !== "WakeflowDemandCreationMutation") throw new Error("Expected a mutation.");
+  const toClaimed = await preview({ ...supplement, supplements: claimedParent });
+  equal((await apply(toClaimed.request, toClaimed.result.planDigest)).disposition, "published");
+  const cancel = { root: workspace.root, demandId: claimed.publication.demandId, reason: "不做了" };
+  const cancelPreview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...cancel,
+    mode: "preview",
+  });
+  if (
+    cancelPreview.kind !== "WakeflowDemandCancellationPreview" ||
+    cancelPreview.planDigest === null
+  )
+    throw new Error("Expected a ready cancellation preview.");
+  await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...cancel,
+    mode: "apply",
+    planDigest: cancelPreview.planDigest,
+  });
+  equal((await apply(toClaimed.request, toClaimed.result.planDigest)).disposition, "current");
+});
+
+/** 确认摘要计入合计上限的码点数：各节、测试决策摘要与效果（`boundSummarySections`）。 */
+function summaryTotal(result: {
+  readonly summary: {
+    readonly sections: readonly { readonly text: string }[];
+    readonly testingDecision: { readonly summary: string };
+    readonly effects?: readonly { readonly text: string }[];
+  } | null;
+}): number {
+  if (result.summary === null) throw new Error("Expected a summary.");
+  return [
+    ...result.summary.sections.map((section) => section.text),
+    result.summary.testingDecision.summary,
+    ...(result.summary.effects ?? []).map((effect) => effect.text),
+  ].reduce((sum, text) => sum + Array.from(text).length, 0);
+}
+
+test("落地的替代重放返回它的记录（1.4.12 E2b 复审 M2）：旧包已被这一份撤回，效果换成更长的那句、把摘要推过合计也不挡它；计划对旧包的处置仍是撤回，计划摘要不变", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const { preview, apply } = publicationSteps(workspace);
+  writeDrafts(workspace);
+  const first = await preview({});
+  const original = (await apply(first.request, first.result.planDigest)).package.requirementId;
+  // 合计压到上限之下五个码点：落地方案里的测试决策与目标两节各约一万二。
+  const landing = `${FIXTURE_LANDING_MARKDOWN}\n${"测".repeat(11_900)}\n`;
+  writeDrafts(workspace, CHANGED_REQUIREMENT_MARKDOWN, landing);
+  const pad =
+    SUMMARY_TOTAL_MAXIMUM - 5 - summaryTotal((await preview({ supersedes: original })).result);
+  writeDrafts(
+    workspace,
+    CHANGED_REQUIREMENT_MARKDOWN.replace("并看到看板。", `并看到看板。${"目".repeat(pad)}`),
+    landing,
+  );
+  const replacing = await preview({ supersedes: original });
+  equal(summaryTotal(replacing.result), SUMMARY_TOTAL_MAXIMUM - 5);
+  const landed = await apply(replacing.request, replacing.result.planDigest);
+  equal(landed.superseded?.status, "withdrawn");
+  const again = await preview({ supersedes: original });
+  deepEqual(effectsOf(again.result), [
+    {
+      kind: "supersedes",
+      text: `Replaces "示例需求" (${original}), which is withdrawn: applying this leaves it as it is.`,
+    },
+  ]);
+  equal(summaryTotal(again.result) > SUMMARY_TOTAL_MAXIMUM, true);
+  equal(again.result.planDigest, replacing.result.planDigest);
+  equal((await apply(replacing.request, replacing.result.planDigest)).disposition, "current");
+});
+
+test("草稿里的绝对路径有三种结局（1.4.12 E2b，L05 C3）：请求字段里是 privacy-violation，确认摘要的一节里是 output-boundary，别的章节照写", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const { preview } = publicationSteps(workspace);
+  const local = path.join(homedir(), "notes", "plan.md");
+  writeDrafts(workspace);
+  await expectFailure(preview({ title: `计划见 ${local}` }), "privacy-violation", "private-value");
+  writeDrafts(
+    workspace,
+    FIXTURE_REQUIREMENT_MARKDOWN.replace(
+      "让 Controller 能从需求包创建 Demand。",
+      `让 Controller 能从需求包创建 Demand，计划见 ${local}。`,
+    ),
+  );
+  await expectFailure(preview({}), "output-boundary", "private-value");
+  writeDrafts(
+    workspace,
+    FIXTURE_REQUIREMENT_MARKDOWN,
+    FIXTURE_LANDING_MARKDOWN.replace("目前不存在。", `目前不存在，笔记在 ${local}。`),
+  );
+  equal((await preview({})).result.status, "ready");
 });
 
 test("同一份需求包的两次应用同时到达：账本记录锁让它们先后进行，两次都成功，账本里只有同一条记录", {

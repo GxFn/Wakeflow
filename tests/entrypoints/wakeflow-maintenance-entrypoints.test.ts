@@ -1,3 +1,4 @@
+/** 2 级（能力，入口层的组合）：维护工具经两个组合根的宿主运行时登记运行（不经 MCP 客户端）的预览、应用与恢复。 */
 import { deepEqual, equal, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -353,7 +354,10 @@ test("Public recovery consumes only an operation ID and its private intent", asy
   equal(recovered.status, "recovered");
   equal(recovered.operationId, RECOVERY_OPERATION_ID);
   equal(recovered.action, null);
-  equal(recovered.next.frontier, null);
+  // 做完的是 fresh-initialize：结果带那次 apply 本该给的启动意图与开窗的 next（1.4.12 E2b，L01 F8）。
+  if (recovered.mode !== "recover") throw new Error("Expected a recover result.");
+  equal(recovered.launchSetDigest, preview.launchSetDigest);
+  equal(recovered.next.frontier, "window-launch");
   equal(existsSync(path.join(absoluteRoot, "wakeflow.config.json")), true);
   equal(JSON.stringify(recovered).includes(absoluteRoot), false);
 });

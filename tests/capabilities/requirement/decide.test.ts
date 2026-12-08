@@ -5,10 +5,12 @@ import {
   analyzePackageDocuments,
   boundSummarySections,
   deriveClaimTransitionBlockers,
+  derivePublicationEffects,
   derivePublishAssessment,
   deriveRequirementId,
   deriveSupplementBlockers,
   type PackageDocumentText,
+  supersededDisposition,
   privacyBlockers,
   SUMMARY_SECTION_MAXIMUM,
   SUMMARY_TOTAL_MAXIMUM,
@@ -60,9 +62,14 @@ import { parsePortableResourcePath } from "../../../src/foundation/filesystem/po
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import {
+  archiveRequirementClaim,
+  claimRequirementPackage,
   computeRequirementClaimStateDigest,
   createRequirementClaimState,
+  withdrawRequirementClaim,
 } from "../../../src/governance/ledger/requirement-board.js";
+import { deriveCancellationWithdrawalReason } from "../../../src/capabilities/demand/decide.js";
+import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import {
   FIXTURE_LANDING_MARKDOWN,
   FIXTURE_REQUIREMENT_MARKDOWN,
@@ -117,6 +124,31 @@ test("章节切分：识别中英文标题、报缺章、抽摘要与用户确�
     LANDING,
   ]);
   equal(english.blockers.includes("duplicate-section:requirement.md#goal"), true);
+});
+
+test("验收标准的标题（1.4.12 E2b，L05 C5）：别名标题下摘要编 ac-N；派生锚点相同的别的写法下原样列正文、不编号，阻塞项说它空", () => {
+  const withHeading = (heading: string) =>
+    analyzePackageDocuments("requirement", "示例需求", [
+      document(
+        "requirement",
+        "requirement.md",
+        FIXTURE_REQUIREMENT_MARKDOWN.replace("## 验收标准", `## ${heading}`),
+      ),
+      LANDING,
+    ]);
+  const criteriaText = (analysis: ReturnType<typeof withHeading>) =>
+    analysis.summary.find((section) => section.anchor === "acceptance-criteria")?.text ?? "";
+  for (const heading of ["验收标准", "Acceptance criteria"]) {
+    const aliased = withHeading(heading);
+    equal(criteriaText(aliased).startsWith("ac-1: "), true, heading);
+    equal(aliased.blockers.includes("acceptance-criteria-empty:requirement.md"), false, heading);
+  }
+  for (const heading of ["Acceptance-Criteria", "Acceptance criteria:"]) {
+    const other = withHeading(heading);
+    equal(criteriaText(other).includes("ac-1"), false, heading);
+    equal(criteriaText(other).length > 0, true, heading);
+    deepEqual(other.blockers, ["acceptance-criteria-empty:requirement.md"], heading);
+  }
 });
 
 test("可由 Controller 直接决定的事项是可选的一节：四种标题都认成 controller-decisions，进确认摘要并按 cd-N 展示；没带不报缺章、不阻塞（ADR-0011 的 2026-11-30 补记）", () => {
@@ -487,7 +519,16 @@ test("requirementId 由内容确定性派生", () => {
 });
 
 test("supplement 包与父需求（Q7 裁决）：必须说出补充哪个需求，父需求不能是 supplement 或 research，测试模式随父需求；别的类型不能带父需求", () => {
-  const parent = { demandType: "requirement", testingDecisionMode: "controller-only" } as const;
+  const record = {
+    requirementId: "requirement_33333333-3333-4333-8333-333333333333",
+    title: "父需求",
+    state: null,
+  } as const;
+  const parent = {
+    ...record,
+    demandType: "requirement",
+    testingDecisionMode: "controller-only",
+  } as const;
   const supplement = { demandType: "supplement", testingDecisionMode: "controller-only" } as const;
   deepEqual(deriveSupplementBlockers({ ...supplement, supplements: parent }), []);
   deepEqual(deriveSupplementBlockers({ ...supplement, supplements: null }), [
@@ -499,21 +540,21 @@ test("supplement 包与父需求（Q7 裁决）：必须说出补充哪个需求
   deepEqual(
     deriveSupplementBlockers({
       ...supplement,
-      supplements: { demandType: "supplement", testingDecisionMode: "controller-only" },
+      supplements: { ...record, demandType: "supplement", testingDecisionMode: "controller-only" },
     }),
     ["supplements-parent-type:supplement"],
   );
   deepEqual(
     deriveSupplementBlockers({
       ...supplement,
-      supplements: { demandType: "research", testingDecisionMode: "not-applicable" },
+      supplements: { ...record, demandType: "research", testingDecisionMode: "not-applicable" },
     }),
     ["supplements-parent-type:research", "supplements-testing-mode:not-applicable"],
   );
   deepEqual(
     deriveSupplementBlockers({
       ...supplement,
-      supplements: { demandType: "bug", testingDecisionMode: "real-environment" },
+      supplements: { ...record, demandType: "bug", testingDecisionMode: "real-environment" },
     }),
     ["supplements-testing-mode:real-environment"],
   );
@@ -524,6 +565,149 @@ test("supplement 包与父需求（Q7 裁决）：必须说出补充哪个需求
     deepEqual(deriveSupplementBlockers({ ...other, supplements: parent }), [
       "supplements-demand-type",
     ]);
+  }
+});
+
+test("确认摘要的效果（1.4.12 E2b）：替代与补充按对方的看板状态各说一句，两种语言逐字固定；撤回的父需求按原因阻塞，Design 的原因不回显", () => {
+  const at = parseUtcInstant("2026-09-04T10:00:00.000Z");
+  const id = "requirement_44444444-4444-4444-8444-444444444444";
+  const demand = parseWakeflowDurableIdOfKind(
+    "demand_55555555-5555-4555-8555-555555555555",
+    "demand",
+  );
+  const pending = createRequirementClaimState({
+    requirementId: id,
+    programId: "program_11111111-1111-4111-8111-111111111111",
+    recordDigest: `sha256:${"a".repeat(64)}` as never,
+    title: "旧包",
+    demandType: "requirement",
+    priority: "P1",
+    testingMode: "controller-only",
+    publishedAt: at,
+    supersedes: null,
+    parkedTrigger: null,
+  });
+  const claimed = claimRequirementPackage(pending, demand, at);
+  const parked = createRequirementClaimState({
+    requirementId: id,
+    programId: "program_11111111-1111-4111-8111-111111111111",
+    recordDigest: `sha256:${"a".repeat(64)}` as never,
+    title: "旧包",
+    demandType: "requirement",
+    priority: "P1",
+    testingMode: "controller-only",
+    publishedAt: at,
+    supersedes: null,
+    parkedTrigger: "接口冻结之后",
+  });
+  const states = {
+    pending,
+    parked,
+    claimed,
+    archived: archiveRequirementClaim(claimed, at),
+    superseded: withdrawRequirementClaim(
+      pending,
+      "superseded-by:requirement_66666666-6666-4666-8666-666666666666",
+      at,
+    ),
+    cancelled: withdrawRequirementClaim(
+      claimed,
+      deriveCancellationWithdrawalReason(demand, "/Users/x 不做了"),
+      at,
+    ),
+    withdrawn: withdrawRequirementClaim(pending, "superseded-by: 写错了的原文", at),
+  };
+  const facts = (state: (typeof states)[keyof typeof states] | null) =>
+    ({
+      requirementId: id,
+      title: "旧包",
+      demandType: "requirement",
+      testingDecisionMode: "controller-only",
+      state,
+    }) as const;
+  const said = (
+    language: "en" | "zh-Hans",
+    input: Parameters<typeof derivePublicationEffects>[0],
+  ) => derivePublicationEffects(input, language).map((effect) => `${effect.kind}|${effect.text}`);
+  const none = { supersedes: null, supplements: null, parkedTrigger: undefined } as const;
+  deepEqual(said("en", none), []);
+  deepEqual(said("en", { ...none, supersedes: "unknown", supplements: "unknown" }), []);
+  const replaced = (["pending", "parked", "claimed", "archived", "superseded"] as const).flatMap(
+    (key) => [
+      ...said("en", { ...none, supersedes: states[key] }),
+      ...said("zh-Hans", { ...none, supersedes: states[key] }),
+    ],
+  );
+  // 搁置的旧包与 pending 的一样被撤回（复审 S2）。
+  deepEqual(replaced, [
+    `supersedes|Replaces "旧包" (${id}): applying this withdraws it from the board.`,
+    `supersedes|替代“旧包”（${id}）：应用后它从看板撤回。`,
+    `supersedes|Replaces "旧包" (${id}): applying this withdraws it from the board.`,
+    `supersedes|替代“旧包”（${id}）：应用后它从看板撤回。`,
+    `supersedes|Replaces "旧包" (${id}), which Demand ${demand} has claimed: applying this leaves it as it is, and this package should be claimed only after that Demand is completed or cancelled.`,
+    `supersedes|替代“旧包”（${id}），它已由 Demand ${demand} 认领：应用后它保持原样，本包应等那个 Demand 完成或取消之后再认领。`,
+    `supersedes|Replaces "旧包" (${id}), which Demand ${demand} completed: applying this leaves it as it is.`,
+    `supersedes|替代“旧包”（${id}），它已由 Demand ${demand} 完成：应用后它保持原样。`,
+    `supersedes|Replaces "旧包" (${id}), which is withdrawn: applying this leaves it as it is.`,
+    `supersedes|替代“旧包”（${id}），它已撤回：应用后它保持原样。`,
+  ]);
+  // 计划记下的处置与说法一致（复审 M1）：被这一份撤回的旧包仍记撤回，别的撤回与认领、归档都保持原样。
+  const successor = "requirement_66666666-6666-4666-8666-666666666666";
+  deepEqual(
+    (Object.keys(states) as (keyof typeof states)[]).map(
+      (key) => `${key}:${supersededDisposition(states[key], successor)}`,
+    ),
+    [
+      "pending:withdraw",
+      "parked:withdraw",
+      "claimed:keep",
+      "archived:keep",
+      "superseded:withdraw",
+      "cancelled:keep",
+      "withdrawn:keep",
+    ],
+  );
+  equal(supersededDisposition(states.superseded, id), "keep");
+  const added = (["archived", "claimed", "pending", "cancelled"] as const).flatMap((key) => [
+    ...said("en", { ...none, supplements: facts(states[key]) }),
+    ...said("zh-Hans", { ...none, supplements: facts(states[key]) }),
+  ]);
+  deepEqual(added, [
+    `supplements|Adds to "旧包" (${id}): this work goes to Demand ${demand}, which completed that requirement.`,
+    `supplements|补充“旧包”（${id}）：这份工作交给完成了那个需求的 Demand ${demand}。`,
+    `supplements|Adds to "旧包" (${id}): this work goes to Demand ${demand} after that Demand completes it; if that Demand is cancelled, no Demand takes this work: Design withdraws or republishes it.`,
+    `supplements|补充“旧包”（${id}）：这份工作在 Demand ${demand} 完成那个需求之后交给它；那个 Demand 若被取消，没有 Demand 会接这份工作：由 Design 撤回或重新发布本包。`,
+    `supplements|Adds to "旧包" (${id}): this work goes to the Demand that completes that requirement, once one has.`,
+    `supplements|补充“旧包”（${id}）：这份工作交给将来完成那个需求的 Demand。`,
+    `supplements|Adds to "旧包" (${id}), which is withdrawn: no Demand will ever take this work.`,
+    `supplements|补充“旧包”（${id}），它已撤回：没有 Demand 会接这份工作。`,
+  ]);
+  deepEqual(said("en", { ...none, supplements: facts(null) }), [added[4]]);
+  deepEqual(
+    [
+      ...said("en", { ...none, parkedTrigger: "接口冻结之后" }),
+      ...said("zh-Hans", { ...none, parkedTrigger: "接口冻结之后" }),
+    ],
+    ["parked|Parked on the board until: 接口冻结之后", "parked|在看板上搁置，直到：接口冻结之后"],
+  );
+
+  const supplement = { demandType: "supplement", testingDecisionMode: "controller-only" } as const;
+  const blockersFor = (key: keyof typeof states) =>
+    deriveSupplementBlockers({ ...supplement, supplements: facts(states[key]) });
+  deepEqual(blockersFor("superseded"), [
+    "supplements-parent-withdrawn:superseded-by:requirement_66666666-6666-4666-8666-666666666666",
+  ]);
+  deepEqual(blockersFor("cancelled"), [`supplements-parent-withdrawn:demand-cancelled:${demand}`]);
+  deepEqual(blockersFor("withdrawn"), ["supplements-parent-withdrawn"]);
+  for (const key of ["pending", "parked", "claimed", "archived"] as const) {
+    deepEqual(blockersFor(key), []);
+  }
+  // 这份 supplement 包已经落地（重放，复审 M2）：父需求后来撤回不再挡它。
+  for (const key of ["superseded", "cancelled", "withdrawn"] as const) {
+    deepEqual(
+      deriveSupplementBlockers({ ...supplement, supplements: facts(states[key]), landed: true }),
+      [],
+    );
   }
 });
 
@@ -710,4 +894,10 @@ test("确认摘要的合计（1.4.11 B4）：各节都在上限之内而合计�
     "summary-section-truncated:requirement.md#non-goals",
     "summary-total-exceeded",
   ]);
+  // 这次应用的效果也是那一页的一部分（1.4.12 E2b 复审 S3）：合计差十个码点时，一行十一码点的效果把它推过。
+  const nearly = [section("goal", "i".repeat(11_995)), section("non-goals", "j".repeat(11_994))];
+  deepEqual(boundSummarySections(nearly, "k").blockers, []);
+  const effect = { kind: "parked", text: "l".repeat(11) } as const;
+  deepEqual(boundSummarySections(nearly, "k", [effect]).blockers, ["summary-total-exceeded"]);
+  deepEqual(boundSummarySections(nearly, "k", [{ ...effect, text: "l".repeat(10) }]).blockers, []);
 });

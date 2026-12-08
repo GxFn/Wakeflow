@@ -122,6 +122,11 @@ export interface WakeflowMaintenanceExecutionRecoveredReceipt
   extends WakeflowMaintenanceExecutionTransactionReceiptBase {
   readonly status: "recovered";
   readonly operationId: WakeflowMaintenanceOperationId;
+  /**
+   * 被恢复的那次维护的请求，由意图重建（不带取消信号）：调用方用它推导做完的那次操作本该给出的结果
+   * （L01 F8）。只在进程里，不写回意图。
+   */
+  readonly request: Readonly<WakeflowStaticMaterializationPreviewRequest>;
 }
 
 export type WakeflowMaintenanceExecutionTransactionReceipt =
@@ -508,7 +513,7 @@ function mapGateError(
     fail("plan-stale", "$plan", null, error);
   }
   if (error.reason === "recovery-required") {
-    fail("recovery-required", "$gate", operationId, error);
+    fail("recovery-required", "$gate", exposedOperationId, error);
   }
   // 只有门被占（等到超时）与门内重读核心布局时输给并发写者是重试能赢的争用；别的（锁文件不安全、卷不支持
   // 咨询锁、自举写不成、布局读不出）是环境的失败（L24）。
@@ -832,6 +837,7 @@ export async function recoverWakeflowMaintenanceExecutionTransaction(
           operationId,
           planDigest: plan.planDigest,
           stepReceipts: advanced.receipts,
+          request,
         });
       },
       gateOptions(options, signal),

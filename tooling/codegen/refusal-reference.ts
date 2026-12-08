@@ -19,7 +19,7 @@ import { parseSync } from "@swc/core";
  * 原因是字符串字面量、两支都是字面量的条件表达式，或模板（插值写成 `<…>`）。按处理办法写的说明与个别
  * reason 的注记是这里手写的；注记点名的 reason 不在扫描结果里时生成失败，所以注记不会比代码活得久。
  *
- * 三道检查，对每个码的原因都做（参考只列七个拒绝码，但内核的原因文法对每个码都成立，`io-failure` 与
+ * 三道检查，对每个码的原因都做（参考只列九个拒绝码，但内核的原因文法对每个码都成立，`io-failure` 与
  * `invalid-request` 的原因也进公共信封）；任何一道不过，`refusals:build` 与 `refusals:check` 都失败并给出
  * 文件与行：
  * 1. `nonliteral`：原因不是字面量、也不是扫描写得出来的模板——从内层错误原样转来的（`error.reason`、
@@ -107,7 +107,7 @@ const REASON_ALLOWLIST: readonly AllowedReason[] = Object.freeze([
   },
 ]);
 
-/** 拒绝（不是故障）的七个 `code`，按参考里的顺序。 */
+/** 拒绝（不是故障）的九个 `code`，按参考里的顺序。 */
 const REFUSAL_CODES = [
   "concurrency-conflict",
   "idempotency-mismatch",
@@ -116,6 +116,8 @@ const REFUSAL_CODES = [
   "not-found",
   "capacity-exceeded",
   "recovery-required",
+  "privacy-violation",
+  "output-boundary",
 ] as const;
 type RefusalCode = (typeof REFUSAL_CODES)[number];
 
@@ -148,6 +150,14 @@ const CODE_GUIDANCE: Readonly<Record<RefusalCode, readonly [string, string]>> = 
     "an earlier write was interrupted",
     'Finish that operation\'s recovery before anything else. When `details.tool` is present it names the call that finishes it, even if you called a different tool: call it with `mode: recover` and the id the refusal gives (`operationId` = `details.operationId`; for `wakeflow_record_evidence`, `demandId` = `details.demandId`); `wakeflow_maintain_workspace` without an `operationId` means preview and apply `reconcile`. Then repeat the refused call or read status again - the next refusal or `next` names the step after. Without `details.tool`: for maintenance, `details.operationId` goes to maintenance recover and, without one, preview reconcile; a requirement publish or a Demand create that was cut short is finished by sending the same request again (once the package shows as claimed, by `mode: recover` with the id of that Demand instead); the other Demand tools and the evidence and pod tools take `mode: recover` themselves, with the operation the refusal names. See "Interrupted writes and cancellation" in `workspace-maintenance.md`.',
   ],
+  "privacy-violation": [
+    "the request carries a private value",
+    "With `private-value` a request field holds this machine's home directory or the workspace root - an absolute local path; `path` names the field, never the value. Nothing ran and nothing was written or published. Write that field without the absolute path (a repository-relative path, or a name) and send the call again. A credential in a requirement draft is not this refusal: the publication preview reports it as a `privacy-violation:` blocker, and the draft is what you change.",
+  ],
+  "output-boundary": [
+    "Wakeflow withheld a result it may not publish",
+    "With `private-value` the result would have carried this machine's home directory or the workspace or ledger root; `path` points at that place in the result, never at the value. From a preview nothing was written or published: in a requirement publication preview the place is a section the summary shows, so replace the absolute path in that draft section with a repository-relative one and preview again (the same path in a section the summary does not show is recorded as written). From an apply or a recover the write may have landed: read status or the board before anything else. `public-request-bytes` means the request itself is over the boundary's size: send less. `result-schema` and `public-result-bytes` are Wakeflow's own bounds: tell the user the tool and the reason.",
+  ],
 });
 
 /** 个别 reason 的注记：本能的处理办法是错的、或要点名下一步的那些。 */
@@ -171,7 +181,7 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
   "claim-active":
     "the claim still protects work, so it is not force-released. `details` says what was seen: `orphan`, `expired`, `sessionEnded`, `endedByClear`, and `presence` from your liveness observation. A claim older than two hours is kept while its window is observed alive, and a session ended by `/clear` leaves the window running - bring that session back instead. So does a session the user left with `/resume` while the conversation resumed in its place still runs: that window is theirs to decide (`window-session-switched`), and the end counts once that conversation ends. Under desktop sessions and Codex a session end alone never releases the claim, because it does not close the window; a window observed absent does, and so does a claim older than two hours whose window is not observed alive. An orphan claim is released on every transport. `presence: unknown` with a window you believe gone means the observation did not cover it (a list cut short, or one taken for another window): take it again for this window and inspect, whose steps release the claim when that is the action. Otherwise wait for the result; there is nothing to work around.",
   "pod-busy":
-    "the pod already carries an active Demand, or an interrupted Demand publication still reserves it. One Demand per pod: complete, cancel or recover that one, or claim into another pod.",
+    "the pod already carries an active Demand, or an interrupted Demand publication still reserves it. One Demand per pod: complete, cancel or recover that one, or claim an unrelated package into another pod. A package that corrects the running Demand's requirement is claimed after that Demand is completed or cancelled, never beside it.",
   "hook-evidence-missing":
     "no hook record proves the session named in the observation started in that window. Launch or resume the window with the host procedure, then register again - never register a handle the host did not report.",
   "lifecycle-journal-pending":

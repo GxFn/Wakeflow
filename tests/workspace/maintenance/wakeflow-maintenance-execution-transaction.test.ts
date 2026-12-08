@@ -1,8 +1,9 @@
-/** shared-only 路径也必须经过唯一聚合 maintenance transaction。 */
+/** 2 级（能力）：维护事务在一次性工作区上的完整效果；shared-only 路径也必须经过唯一聚合 maintenance transaction。 */
 import { deepEqual, equal } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -272,6 +273,47 @@ test("gate-bound preview rejects drift introduced after the pre-gate preview", a
     ),
     [],
   );
+});
+
+test("a recovery-required gate refusal does not publish the refused attempt's operation id (1.4.12 E2b, L01 F2)", async (t) => {
+  const workspace = await fixture(t);
+  const input = request(desiredConfig());
+  const preview = await previewWakeflowStaticMaterialization(workspace.root, input);
+  const runtime = path.join(workspace.absolutePath, ".wakeflow-local", "runtime");
+  const transactions = path.join(runtime, "maintenance", "transactions");
+  // Once the gate has made its lock directory, another maintenance's intent appears: the locked
+  // re-inspection then finds transaction residue, which only that other operation's recover clears.
+  let planted = false;
+  const controller = new AbortController();
+  Object.defineProperty(controller.signal, "aborted", {
+    get: () => {
+      if (!planted && existsSync(path.join(runtime, "locks"))) {
+        mkdirSync(transactions, { recursive: true, mode: 0o700 });
+        writeFileSync(
+          path.join(transactions, `maintenance_operation_${OTHER_UUID}.intent.json`),
+          "{}\n",
+          { mode: 0o600 },
+        );
+        planted = true;
+      }
+      return false;
+    },
+  });
+  let caught: unknown;
+  try {
+    await executeSharedMaintenanceTransaction(workspace.root, preview, input, {
+      signal: controller.signal,
+      uuidFactory: () => UUID,
+    });
+  } catch (error: unknown) {
+    caught = error;
+  }
+  equal(planted, true);
+  equal(caught instanceof WakeflowMaintenanceExecutionTransactionError, true);
+  if (caught instanceof WakeflowMaintenanceExecutionTransactionError) {
+    equal(caught.reason, "recovery-required");
+    equal(caught.operationId, null);
+  }
 });
 
 test("maintenance transaction preserves cancellation before durable work", async (t) => {

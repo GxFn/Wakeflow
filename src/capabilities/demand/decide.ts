@@ -11,7 +11,10 @@ import type { DemandAggregateState } from "../../governance/demand/model/demand-
 import { TASK_PACKAGE_PROJECTIONS_ROOT_REF } from "../../governance/tasking/task-package-projection-paths.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
-import type { RequirementClaimState } from "../../governance/ledger/requirement-board.js";
+import {
+  DEMAND_CANCELLED_REASON_PREFIX,
+  type RequirementClaimState,
+} from "../../governance/ledger/requirement-board.js";
 
 /**
  * Wakeflow Capabilities / Demand：纯决定。
@@ -128,7 +131,7 @@ export function deriveCancellationWithdrawalReason(
   demandId: string,
   reason: string | null,
 ): string {
-  const prefix = `demand-cancelled:${demandId}`;
+  const prefix = `${DEMAND_CANCELLED_REASON_PREFIX}${demandId}`;
   const text = reason?.trim() ?? "";
   if (text.length === 0) return prefix;
   return truncateToCodePoints(`${prefix}: ${text}`, WITHDRAWAL_REASON_MAXIMUM, {

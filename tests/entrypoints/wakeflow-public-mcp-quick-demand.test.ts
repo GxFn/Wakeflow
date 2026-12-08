@@ -124,6 +124,22 @@ test("预览零写并给出生成的需求包；工作区正忙、仓库不在�
     ok(preview.summary.requirement.includes("\n\\# 这一行不是标题\n"));
     ok(preview.summary.requirement.includes("- AC-2 别的文件没有改动"));
     ok(preview.summary.landing.includes("controller-only"));
+    // 没有闭合的围栏也关不住后面的章节（1.4.12 E2b，L05 X1）：围栏行同样被转义，预览照旧 ready。
+    const fenced = await quickDemand(
+      quickRequest(fixture, { request: "把下面这段放进 README：\n```bash\nnpm install\n  ~~~" }),
+      CONTEXT,
+    );
+    if (fenced.kind !== "WakeflowQuickDemandPreview") throw new Error("Expected a preview.");
+    equal(fenced.status, "ready", JSON.stringify(fenced.blockers));
+    ok(fenced.summary.requirement.includes("\n\\```bash\nnpm install\n\\~~~\n"));
+    // 缩进四格以上的围栏行内核照样当围栏读（`FENCE_PATTERN` 不限缩进），转义也不限（复审 N5）。
+    const indented = await quickDemand(
+      quickRequest(fixture, { request: "照这段改：\n    ```\n这里没有闭合" }),
+      CONTEXT,
+    );
+    if (indented.kind !== "WakeflowQuickDemandPreview") throw new Error("Expected a preview.");
+    equal(indented.status, "ready", JSON.stringify(indented.blockers));
+    ok(indented.summary.requirement.includes("\n\\```\n这里没有闭合"));
     // 1.4.8：生成的包没有“默认与假设”一节，快速 Demand 的预览也不印需求发布预览里“未列出”的那一行——
     // 一句话的需求没有 Design 替使用者定下的事可列。
     for (const marker of ["defaults-and-assumptions", "None listed.", "默认与假设"]) {

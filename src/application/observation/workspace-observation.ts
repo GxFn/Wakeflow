@@ -47,6 +47,7 @@ import {
   type WorktreeCheckoutObservation,
 } from "../../governance/pod/pod-worktree-receipts.js";
 import {
+  DEMAND_CANCELLED_REASON_PREFIX,
   listRequirementClaimStates,
   type RequirementClaimState,
   type RequirementBoardIndexLanguage,
@@ -1110,7 +1111,7 @@ function terminalCandidateOf(
     state.status === "withdrawn" &&
     state.withdrawal !== null &&
     state.claim !== null &&
-    state.withdrawal.reason.startsWith(`demand-cancelled:${state.claim.demandId}`)
+    state.withdrawal.reason.startsWith(`${DEMAND_CANCELLED_REASON_PREFIX}${state.claim.demandId}`)
   ) {
     return Object.freeze({
       demandId: state.claim.demandId,

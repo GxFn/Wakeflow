@@ -5,7 +5,10 @@ import {
   WAKEFLOW_REQUIREMENT_CLAIM_STATE_SCHEMA,
   type WakeflowRequirementClaimState,
 } from "../../contracts/generated/governance/board/requirement-claim-state.generated.js";
-import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
+import {
+  parseWakeflowDurableIdOfKindOrNull,
+  type WakeflowDurableId,
+} from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import {
@@ -97,6 +100,47 @@ export function supplementAttachTarget(
   if (state.supplements === undefined) return undefined;
   const parent = states.find((entry) => entry.requirementId === state.supplements);
   return parent?.status === "archived" && parent.archive !== null ? parent.archive.demandId : null;
+}
+
+/** 被替代的包的撤回原因前缀：`superseded-by:<后继的 requirementId>`，由 requirement 切片在发布后继时写。 */
+export const SUPERSEDED_BY_REASON_PREFIX = "superseded-by:";
+
+/**
+ * 认领它的 Demand 被取消时包的撤回原因前缀：`demand-cancelled:<demandId>`，后面可带用户的理由；由 Demand 切片
+ * 在取消时写（`deriveCancellationWithdrawalReason`），观察侧与这里按前缀加那个 Demand 的 id 识别。
+ */
+export const DEMAND_CANCELLED_REASON_PREFIX = "demand-cancelled:";
+
+/** 一个已撤回的包为什么撤回；没撤回为 null。 */
+export type RequirementWithdrawalCause =
+  | Readonly<{ kind: "superseded"; successorId: WakeflowDurableId<"requirement"> }>
+  | Readonly<{ kind: "demand-cancelled"; demandId: WakeflowDurableId<"demand"> }>
+  | Readonly<{ kind: "withdrawn" }>;
+
+/**
+ * 撤回原因里只认两个机器前缀（1.4.12 E2b）：被替代是 `superseded-by:<后继>`，认领它的 Demand 被取消是
+ * `demand-cancelled:<demandId>`（Demand 侧写，后面可带用户的理由）。别的原因是 Design 的原文，只算撤回；
+ * 由原因推出的阻塞项与确认摘要不回显它（看板检视照原文给出它）。
+ */
+export function requirementWithdrawalCause(
+  state: RequirementClaimState,
+): RequirementWithdrawalCause | null {
+  if (state.status !== "withdrawn" || state.withdrawal === null) return null;
+  const reason = state.withdrawal.reason;
+  const successorId = reason.startsWith(SUPERSEDED_BY_REASON_PREFIX)
+    ? parseWakeflowDurableIdOfKindOrNull(
+        reason.slice(SUPERSEDED_BY_REASON_PREFIX.length),
+        "requirement",
+      )
+    : null;
+  if (successorId !== null) return Object.freeze({ kind: "superseded", successorId });
+  if (
+    state.claim !== null &&
+    reason.startsWith(`${DEMAND_CANCELLED_REASON_PREFIX}${state.claim.demandId}`)
+  ) {
+    return Object.freeze({ kind: "demand-cancelled", demandId: state.claim.demandId });
+  }
+  return Object.freeze({ kind: "withdrawn" });
 }
 
 /** 看板上 Controller 现在能动手的 pending 包：普通的包去认领，父需求已归档的 supplement 包去续接。 */

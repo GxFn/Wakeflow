@@ -66,6 +66,7 @@ import {
   readRequirementClaimState,
   refreshRequirementBoardIndexQuietly,
   replaceRequirementClaimStateFile,
+  SUPERSEDED_BY_REASON_PREFIX,
   withdrawRequirementClaim,
 } from "../../governance/ledger/requirement-board.js";
 import {
@@ -78,15 +79,18 @@ import {
   analyzePackageDocuments,
   boundSummarySections,
   deriveClaimTransitionBlockers,
+  derivePublicationEffects,
   derivePublishAssessment,
   deriveRequirementId,
   type PackageAnalysis,
+  type PublicationEffect,
   type PackageDocumentText,
   privacyBlockers,
   type RecordSection,
   type SummarySection,
   type SupplementParentFacts,
   summaryWithDefaultsAndAssumptions,
+  supersededDisposition,
 } from "./decide.js";
 import {
   boardCounts,
@@ -135,6 +139,11 @@ interface PublishPlan {
   readonly draft: Omit<CreateRequirementRecordInput, "requirementId">;
   /** 需要撤回的被替代包：apply 时若仍 pending/parked 则撤回。 */
   readonly supersedes: WakeflowDurableId<"requirement"> | null;
+  /**
+   * 使用者确认的那句对被替代包做什么（1.4.12 E2b 复审 M1，`supersededDisposition`）：只在请求了 supersedes 时
+   * 出现，进计划摘要、不进记录；看板在预览与应用之间改了它，apply 以 `plan-drift` 拒绝。
+   */
+  readonly supersededDisposition?: "withdraw" | "keep";
 }
 
 interface ClaimPlan {
@@ -174,6 +183,8 @@ interface PreviewFacts {
     readonly testingDecision: PackageInput["testingDecision"];
     readonly sections: readonly SummarySection[];
     readonly missingSections: PackageAnalysis["missing"];
+    /** 这次应用的效果（1.4.12 E2b）；没有时不带这一项。 */
+    readonly effects?: readonly PublicationEffect[];
   } | null;
   readonly requirementId: string | null;
   readonly confirmationMissing: boolean;
@@ -473,19 +484,24 @@ async function loadExistingRecord(
   }
 }
 
-/** supplement 包的父需求记录里的事实；未请求为 `null`，Ledger 里没有那条记录为 `"unknown"`。 */
+/**
+ * supplement 包的父需求记录与看板状态里的事实；未请求为 `null`，Ledger 里没有那条记录为 `"unknown"`。
+ */
 async function supplementParentFacts(
   context: RequirementContext,
   requirementId: WakeflowDurableId<"requirement"> | undefined,
 ): Promise<SupplementParentFacts | null | "unknown"> {
   if (requirementId === undefined) return null;
   const parent = await loadExistingRecord(context, requirementId);
-  return parent === null
-    ? "unknown"
-    : Object.freeze({
-        demandType: parent.record.demandType,
-        testingDecisionMode: parent.record.testingDecision.mode,
-      });
+  if (parent === null) return "unknown";
+  const source = await readRequirementClaimState(context.root, requirementId, context.signal);
+  return Object.freeze({
+    requirementId,
+    title: parent.record.title,
+    demandType: parent.record.demandType,
+    testingDecisionMode: parent.record.testingDecision.mode,
+    state: source?.state ?? null,
+  });
 }
 
 /** 请求了 supersedes 但看板上没有该包时为 `"unknown"`；未请求为 `null`。 */
@@ -546,10 +562,18 @@ async function planPublish(
   const supersedes = await supersededState(context, input.supersedes);
   const supplements = await supplementParentFacts(context, input.supplements);
   const confirmedAt = input.confirmation?.confirmedAt ?? null;
+  const landed = await publicationLanded(context, input, documents, analysis);
+  // 效果只是投影（1.4.12 E2b）：文字不进计划与记录；它的字数与各节一起受合计上限约束——落地之后的重放除外，
+  // 那时看板已被这次应用改过，效果的字数不再挡它（复审 M2）。
+  const effects = derivePublicationEffects(
+    { supersedes, supplements, parkedTrigger: input.parked?.trigger },
+    context.snapshot.model.presentation.language,
+  );
   // 摘要先补"未列出"的那一行、再按两个上限截（1.4.11 B4）：超了的阻塞项并进评估，所以评估排在摘要之后。
   const summary = boundSummarySections(
     previewSummarySections(context, documents, analysis),
     input.testingDecision.summary,
+    landed ? [] : effects,
   );
   const { blockers, privacyHit } = derivePublishAssessment({
     analysis,
@@ -565,6 +589,7 @@ async function planPublish(
         : [{ label: "parked.trigger", text: input.parked.trigger }]),
     ],
     summaryBlockers: summary.blockers,
+    landed,
   });
   // 隐私命中时不回显任何章节正文：阻塞项只说位置与类别。
   const assessed: PreviewFacts = Object.freeze({
@@ -578,6 +603,7 @@ async function planPublish(
           testingDecision: input.testingDecision,
           sections: summary.sections,
           missingSections: analysis.missing,
+          ...(effects.length === 0 ? {} : { effects }),
         }),
     requirementId: null,
     // 阻塞项有 64 项上限，确认缺失从输入直接判定，不依赖它是否留在列表里。
@@ -587,22 +613,13 @@ async function planPublish(
     return blocked(blockers, assessed);
   }
   const confirmedInstant = parseConfirmedAt(confirmedAt);
-  const requirementId = deriveRequirementId({
-    programId: context.snapshot.model.program.programId,
-    designSurfaceId: input.designSurfaceId,
-    title: input.title,
-    demandType: input.demandType,
-    priority: input.priority,
-    originWindowId: input.originWindowId,
-    testingDecision: input.testingDecision,
-    taskPlanReview: input.taskPlanReview ?? "controller",
-    supersedes: input.supersedes ?? null,
-    supplements: input.supplements ?? null,
-    parkedTrigger: input.parked?.trigger ?? null,
+  const requirementId = requirementIdOf(
+    context,
+    input,
     documents,
     confirmedAt,
-    confirmationSectionDigest: analysis.confirmationSectionDigest,
-  });
+    analysis.confirmationSectionDigest,
+  );
   if (input.supersedes === requirementId) {
     return blocked(Object.freeze(["supersedes-self"]), assessed);
   }
@@ -619,6 +636,7 @@ async function planPublish(
       analysis.confirmationSectionDigest,
     ),
     supersedes: input.supersedes ?? null,
+    ...supersededDispositionMember(supersedes, requirementId),
   });
   // preview 就把记录过一遍编解码器：apply 写不进去的记录在这里就报阻塞。
   const recordBlocker = candidateRecordBlocker(plan);
@@ -648,11 +666,80 @@ function candidateRecordBlocker(plan: PublishPlan): string | null {
 }
 
 /** 记录字节由计划完全决定：`recordedAt` 取确认时间，重放与恢复都得到同一份记录。 */
-function candidateRecord(plan: PublishPlan): Readonly<RequirementRecord> {
+function candidateRecord(
+  plan: Pick<PublishPlan, "requirementId" | "draft">,
+): Readonly<RequirementRecord> {
   return createRequirementRecord(
     { requirementId: plan.requirementId, ...plan.draft },
     { clock: () => plan.draft.confirmation.confirmedAt },
   );
+}
+
+/** requirementId 由内容派生（`deriveRequirementId`）：落地检查与计划用同一份输入。 */
+function requirementIdOf(
+  context: RequirementContext,
+  input: PackageInput,
+  documents: readonly PackageDocumentText[],
+  confirmedAt: string,
+  confirmationSectionDigest: Sha256Digest,
+): WakeflowDurableId<"requirement"> {
+  return deriveRequirementId({
+    programId: context.snapshot.model.program.programId,
+    designSurfaceId: input.designSurfaceId,
+    title: input.title,
+    demandType: input.demandType,
+    priority: input.priority,
+    originWindowId: input.originWindowId,
+    testingDecision: input.testingDecision,
+    taskPlanReview: input.taskPlanReview ?? "controller",
+    supersedes: input.supersedes ?? null,
+    supplements: input.supplements ?? null,
+    parkedTrigger: input.parked?.trigger ?? null,
+    documents,
+    confirmedAt,
+    confirmationSectionDigest,
+  });
+}
+
+/**
+ * 这份包的记录已经以同样内容落地（同一请求的重放，1.4.12 E2b 复审 M2），与 `ensureRecord` 同一个比较：只读
+ * 看板的阻塞项（父需求已撤回、效果把摘要推过合计）不再挡它，apply 走到 `ensureRecord` 答 current——落地的
+ * 调用返回它的记录。确认缺失、确认时刻不合法或记录过不了编解码器时不算落地，交给后面的阻塞项与错误。
+ */
+async function publicationLanded(
+  context: RequirementContext,
+  input: PackageInput,
+  documents: readonly PackageDocumentText[],
+  analysis: PackageAnalysis,
+): Promise<boolean> {
+  const confirmedAt = input.confirmation?.confirmedAt;
+  const sectionDigest = analysis.confirmationSectionDigest;
+  if (confirmedAt === undefined || sectionDigest === null) return false;
+  const requirementId = requirementIdOf(context, input, documents, confirmedAt, sectionDigest);
+  const existing = await loadExistingRecord(context, requirementId);
+  if (existing === null) return false;
+  let candidate: Readonly<RequirementRecord>;
+  try {
+    const confirmedInstant = parseConfirmedAt(confirmedAt);
+    const draft = recordDraft(context, input, documents, analysis, confirmedInstant, sectionDigest);
+    candidate = candidateRecord({ requirementId, draft });
+  } catch {
+    return false;
+  }
+  return contentDigest(existing.record) === contentDigest(candidate);
+}
+
+/**
+ * 计划里对被替代包的处置（复审 M1）只在请求了 supersedes 时出现：没有 supersedes 的计划与它的摘要逐字节不变。
+ * 被替代的包查不到时已有阻塞项，计划走不到这里。
+ */
+function supersededDispositionMember(
+  state: RequirementClaimState | null | "unknown",
+  successorId: WakeflowDurableId<"requirement">,
+): Partial<Pick<PublishPlan, "supersededDisposition">> {
+  return state === null || state === "unknown"
+    ? {}
+    : { supersededDisposition: supersededDisposition(state, successorId) };
 }
 
 async function planClaimTransition(
@@ -800,7 +887,11 @@ async function withdrawSuperseded(
   if (source === null) return null;
   let current = source;
   if (source.state.status === "pending" || source.state.status === "parked") {
-    const next = withdrawRequirementClaim(source.state, `superseded-by:${successor}`, at);
+    const next = withdrawRequirementClaim(
+      source.state,
+      `${SUPERSEDED_BY_REASON_PREFIX}${successor}`,
+      at,
+    );
     await replaceRequirementClaimStateFile(context.root, source, next, context.signal);
     const reread = await readRequirementClaimState(context.root, supersedes, context.signal);
     if (reread === null) fail("recovery-required", "claim-state-vanished", "$board");

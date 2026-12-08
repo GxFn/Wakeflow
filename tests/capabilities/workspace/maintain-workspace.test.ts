@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -157,6 +158,110 @@ test("maintain_workspace preview 零写给出摘要，apply 重算比对，漂�
     { ...reconciled.next },
     { frontier: null, owner: "none", suggestedTool: null, blockers: [] },
   );
+});
+
+test("recover 做完一次被中断的 fresh-initialize（1.4.12 E2b，L01 F8）：结果带那次 apply 本该给的启动意图与开窗的 next", async (t) => {
+  const root = await fixture(t);
+  const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  if (preview.mode !== "preview" || preview.planDigest === null)
+    throw new Error("Expected a ready fresh plan.");
+  // 意图一落盘就取消：事务在第一步之前停下、意图留在盘上，像进程在那里被打断。
+  const transactions = path.join(root, ".wakeflow-local", "runtime", "maintenance", "transactions");
+  const controller = new AbortController();
+  Object.defineProperty(controller.signal, "aborted", {
+    get: () =>
+      existsSync(transactions) &&
+      readdirSync(transactions).some((name) => name.endsWith(".intent.json")),
+  });
+  const failure = await MAINTAIN_WORKSPACE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    { ...fresh, mode: "apply", planDigest: preview.planDigest },
+    { signal: controller.signal },
+  ).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!isWakeflowError(failure)) throw new Error("Expected the apply to be cut short.");
+  deepEqual([failure.code, failure.reason], ["io-failure", "aborted"]);
+  const operationId = failure.details?.operationId;
+  if (typeof operationId !== "string") throw new Error("Expected the operation ID.");
+  equal(existsSync(path.join(root, "wakeflow.config.json")), false);
+
+  const recovered = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    root,
+    mode: "recover",
+    operationId,
+  });
+  if (recovered.mode !== "recover") throw new Error("Expected a recover result.");
+  equal(recovered.status, "recovered");
+  equal(existsSync(path.join(root, "wakeflow.config.json")), true);
+  equal(recovered.launchIntents.length, 4);
+  equal(recovered.launchSetDigest, preview.launchSetDigest);
+  deepEqual(
+    JSON.parse(JSON.stringify(recovered.launchIntents)),
+    JSON.parse(JSON.stringify(preview.launchIntents)),
+  );
+  equal(recovered.next.frontier, "window-launch");
+  equal(recovered.next.owner, "controller");
+});
+
+test("recover 做完一次被中断的、不换传输的 reconfigure（1.4.12 E2b 复审 S4）：那次 apply 本来就没有启动意图，结果也没有，next 为空", async (t) => {
+  const root = await fixture(t);
+  const fresh = { root, action: "fresh-initialize", request: { selection: selection() } } as const;
+  const initial = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "preview",
+  });
+  await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...fresh,
+    mode: "apply",
+    planDigest: initial.planDigest as string,
+  });
+  const desired = JSON.parse(readFileSync(path.join(root, "wakeflow.config.json"), "utf8")) as {
+    program: { displayName: string };
+  };
+  desired.program.displayName = "After an interrupted reconfigure";
+  const reconfigure = { root, action: "reconfigure", request: { desiredConfig: desired } } as const;
+  const preview = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...reconfigure,
+    mode: "preview",
+  });
+  if (preview.mode !== "preview" || preview.planDigest === null)
+    throw new Error("Expected a ready reconfigure plan.");
+  equal(preview.launchIntents.length, 0);
+  const transactions = path.join(root, ".wakeflow-local", "runtime", "maintenance", "transactions");
+  const controller = new AbortController();
+  Object.defineProperty(controller.signal, "aborted", {
+    get: () =>
+      existsSync(transactions) &&
+      readdirSync(transactions).some((name) => name.endsWith(".intent.json")),
+  });
+  const failure = await MAINTAIN_WORKSPACE_TOOL.run(
+    CODEX_TEST_HOST_RUNTIME,
+    { ...reconfigure, mode: "apply", planDigest: preview.planDigest },
+    { signal: controller.signal },
+  ).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!isWakeflowError(failure)) throw new Error("Expected the apply to be cut short.");
+  const operationId = failure.details?.operationId;
+  if (typeof operationId !== "string") throw new Error("Expected the operation ID.");
+
+  const recovered = await MAINTAIN_WORKSPACE_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    root,
+    mode: "recover",
+    operationId,
+  });
+  if (recovered.mode !== "recover") throw new Error("Expected a recover result.");
+  equal(recovered.status, "recovered");
+  deepEqual([...recovered.launchIntents], []);
+  equal(recovered.launchSetDigest, null);
+  equal(recovered.next.frontier, null);
 });
 
 test("预览与应用之间别的窗口写下一条事故记录不让 apply 以 plan-drift 拒绝（open-items Y23）：事故目录是可丢弃的诊断落点，计划摘要不盖它的内容；runtime 里别的写入照旧拒绝", async (t) => {

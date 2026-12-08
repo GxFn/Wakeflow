@@ -19,3 +19,6 @@
 | [e3-decisions.md](./e3-decisions.md) | E3: the maintainer's decisions on the design note and its critique (2026-12-07) | 130 |
 | [e3-caller-records.md](./e3-caller-records.md) | E3a fact check: has a worktree pod's Controller ever been recognised by the server? | 99 |
 | [codex-host-worktree-study.md](./codex-host-worktree-study.md) | Codex host and product worktrees - what the host can do today (read-only study, 2026-12-07) | 114 |
+| [e3a-probe-notes.md](./e3a-probe-notes.md) | E3a probe on tmux: what the server resolves a second pod's Controller as (times in UTC) | 135 |
+| [n1-review.md](./n1-review.md) | 1.4.12 N1 - independent review (the planning gap on the route and the choice of next) | 178 |
+| [n1-second-look.md](./n1-second-look.md) | 1.4.12 N1 - second look at the fix pass | 130 |

@@ -11,7 +11,6 @@ import { DemandEventSourcingRepository } from "../../../src/governance/demand/ev
 import {
   deriveStepViews,
   deriveUnionVerdict,
-  testCriterionKey,
 } from "../../../src/governance/result/test-step-view.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
@@ -299,23 +298,12 @@ for (const other of ["flaky"] as const) {
         if (source?.workType !== "test" || pkg?.workType !== "test")
           throw new Error("Expected source test records");
         equal(source.report.steps[1]?.failure?.classification, other);
+        // 失败的记录不是有效通过：最近一份记录为准，它们是未决（1.4.12 E1）。
         const views = deriveStepViews(
           pkg.testContract.steps,
           { steps: [], stepIds: [] },
-          [],
-          [
-            {
-              targetTaskId: pkg.targetTaskId,
-              attemptOrdinal: 1,
-              steps: source.report.steps,
-              criterionKeyByStepId: new Map(
-                pkg.testContract.steps.map((step) => [
-                  step.stepId,
-                  testCriterionKey(step.requirementRef),
-                ]),
-              ),
-            },
-          ],
+          [{ targetTaskId: pkg.targetTaskId, attemptOrdinal: 1, steps: source.report.steps }],
+          new Map(),
         );
         equal(
           deriveUnionVerdict(views),

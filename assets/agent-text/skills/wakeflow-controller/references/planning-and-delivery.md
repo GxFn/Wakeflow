@@ -64,7 +64,8 @@ Lineage rules that decide which call you make:
   `wakeflow_continue_demand` first (`lineage-continuation-required` names the
   target to continue).
 - Re-testing after remediation, or after the user chose to replace the test
-  contract: a retest package.
+  contract: a retest package. After a replacement, steps that keep a valid
+  pass are not run again: the first prompt says "run only" for the others.
 
 One active lineage per repository. A second unfinished target in the same
 repository is refused - finish or supersede the first.

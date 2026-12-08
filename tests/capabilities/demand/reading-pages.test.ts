@@ -70,7 +70,7 @@ test("完成之后账本里有这个 Demand 的一页与历史索引；内容来
     const manifest = JSON.parse(
       readFileSync(path.join(demandArchives, revision, "manifest.json"), "utf8"),
     ) as { readonly manifestDigest: string; readonly archivedAt: string };
-    const marker = `<!-- wakeflow:demand-archive-page:v3:en:${manifest.manifestDigest} -->`;
+    const marker = `<!-- wakeflow:demand-archive-page:v4:en:${manifest.manifestDigest} -->`;
     ok(page.includes(marker), page);
     ok(page.includes(`- Demand: \`${demandId}\``));
     ok(page.includes(`- Outcome: completed · archived ${manifest.archivedAt}`));
@@ -143,9 +143,9 @@ test("完成之后账本里有这个 Demand 的一页与历史索引；内容来
       await refreshLedgerReadingPages(ledgerRoot, { language: "en" });
       equal(readFileSync(pagePath, "utf8"), page);
       equal(nodeOf(historyPath), historyNode);
-      // 渲染器换了版本（1.4.8：2 → 3）：页面上的标记是旧版本的，这一页算过期——这一轮的上限用完时索引那一行
-      // 暂时没有链接，下一次刷新按新版式重排这一页，链接回来。
-      writeFileSync(pagePath, page.replace(marker, marker.replace(":v3:", ":v2:")));
+      // 渲染器换了版本（1.4.8：2 → 3；1.4.12 E1：3 → 4）：页面上的标记是旧版本的，这一页算过期——这一轮的上限
+      // 用完时索引那一行暂时没有链接，下一次刷新按新版式重排这一页，链接回来。
+      writeFileSync(pagePath, page.replace(marker, marker.replace(":v4:", ":v3:")));
       await refreshLedgerReadingPages(ledgerRoot, { language: "en", renderLimit: 0 });
       ok(readFileSync(historyPath, "utf8").includes(`| completed | \`${demandId}\` |`));
       await refreshLedgerReadingPages(ledgerRoot, { language: "en" });

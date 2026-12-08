@@ -1,22 +1,22 @@
-import { equal } from "node:assert/strict";
+import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 import type { WakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import {
   deriveStepViews,
   deriveUnionVerdict,
-  testCriterionKey,
+  type StepBaselineView,
+  testAttemptWorkSet,
+  undecidedStepIds,
+  unchangedStepIn,
 } from "../../../src/governance/result/test-step-view.js";
-import { demandTestStepViews } from "../../../src/governance/demand/demand-test-step-views.js";
-import type { AuditedDemandTargetResultHistory } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
-import type { TestTargetResult } from "../../../src/governance/result/target-result.js";
 import type { TestTargetResultStep } from "../../../src/governance/result/test-target-result-report.js";
 import type { TestContractStep } from "../../../src/governance/tasking/task-package.js";
 
 /**
- * 测试结果的逐步视图与并集判定（D6）：范围外步骤沿用同目标更早尝试或 retest 链里引用同一需求条目的步骤的
- * 通过记录，并集判定按合同全集。1.4.8 把推导从结果评审能力切片挪到治理层，这个用例随它从
- * `tests/capabilities/result-review/decide.test.ts` 挪过来，断言不变。级别 0（纯逻辑）。
+ * 测试结果的逐步视图与并集判定（D6），一步的三种状态与一次尝试的工作集（1.4.12 E1）：本次尝试的记录优先，否则同
+ * 目标更早尝试里最近的那条记录，否则谱系沿用的来源；“步骤没变”是替换合同的守卫与沿用共用的比较。谱系的链接与
+ * 一代代沿用在 `tests/governance/demand/demand-test-step-views.test.ts`。级别 0（纯逻辑）。
  */
 
 const EVIDENCE_ID = "evidence_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -25,10 +25,6 @@ const TARGET_A =
   "target-task_99999999-9999-4999-8999-999999999999" as WakeflowDurableId<"target-task">;
 const TARGET_B =
   "target-task_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" as WakeflowDurableId<"target-task">;
-
-function criterion(itemId: string): string {
-  return testCriterionKey({ recordDigest: DIGEST, itemId });
-}
 
 function contractStep(stepId: string, then: string): TestContractStep {
   return {
@@ -68,7 +64,16 @@ function step(
       };
 }
 
-test("逐步视图：范围外步骤沿用同目标更早尝试或 retest 链里引用同一需求条目的步骤的通过记录；并集判定按合同全集", () => {
+function source(targetTaskId: WakeflowDurableId<"target-task">): StepBaselineView {
+  return {
+    attemptOrdinal: 1,
+    targetTaskId,
+    observed: "carried observed",
+    evidence: { ref: "artifacts/managed-evidence/x/payload/content", digest: DIGEST },
+  };
+}
+
+test("逐步视图：没有记录的步骤取同目标更早尝试的通过记录，否则取谱系沿用的来源；并集判定按合同全集", () => {
   const contract = [
     contractStep("ts-1", "A"),
     contractStep("ts-2", "B"),
@@ -77,29 +82,13 @@ test("逐步视图：范围外步骤沿用同目标更早尝试或 retest 链里
   const priorAttempt = {
     targetTaskId: TARGET_A,
     attemptOrdinal: 1,
-    steps: [
-      step("ts-1", "pass"),
-      step("ts-2", "fail", "flaky"),
-      step("ts-3", "fail", "product-defect"),
-    ],
-    criterionKeyByStepId: new Map([
-      ["ts-1", criterion("ac-1")],
-      ["ts-2", criterion("ac-2")],
-      ["ts-3", criterion("ac-3")],
-    ]),
-  };
-  const retested = {
-    targetTaskId: TARGET_B,
-    attemptOrdinal: 1,
-    steps: [step("ts-7", "pass")],
-    // 复测合同的 ts-7 引用与上一代 ts-3 相同的验收条目；措辞可以不同。
-    criterionKeyByStepId: new Map([["ts-7", criterion("ac-3")]]),
+    steps: [step("ts-1", "pass"), step("ts-2", "fail", "flaky")],
   };
   const views = deriveStepViews(
     contract,
     { steps: [step("ts-2", "pass")], stepIds: ["ts-2"] },
     [priorAttempt],
-    [retested],
+    new Map([["ts-3", source(TARGET_B)]]),
   );
   equal(views.length, 3);
   equal(views[0]?.observed, null);
@@ -110,13 +99,15 @@ test("逐步视图：范围外步骤沿用同目标更早尝试或 retest 链里
   equal(views[2]?.baseline?.targetTaskId, TARGET_B);
   equal(views[2]?.expected, "C");
   equal(deriveUnionVerdict(views), "pass");
+  deepEqual(undecidedStepIds(views), []);
   const missing = deriveStepViews(
     contract,
     { steps: [step("ts-2", "pass")], stepIds: ["ts-2"] },
     [],
-    [],
+    new Map(),
   );
   equal(deriveUnionVerdict(missing), "cannot-conclude");
+  deepEqual(undecidedStepIds(missing), ["ts-1", "ts-3"]);
   const failing = deriveStepViews(
     contract,
     {
@@ -128,92 +119,92 @@ test("逐步视图：范围外步骤沿用同目标更早尝试或 retest 链里
       stepIds: null,
     },
     [],
-    [],
+    new Map(),
   );
   equal(deriveUnionVerdict(failing), "fail");
   equal(deriveUnionVerdict(failing.filter((view) => view.stepId !== "ts-2")), "blocked");
 });
 
-test("前代的基线按记录摘要加条目找（1.4.11 B4）：另一个包里同号的条目不是同一条验收标准", () => {
-  const OTHER_DIGEST = parseSha256Digest(`sha256:${"2".repeat(64)}`);
-  const contract = [contractStep("ts-1", "A")];
-  const otherPackage = {
-    targetTaskId: TARGET_B,
-    attemptOrdinal: 1,
-    steps: [step("ts-1", "pass")],
-    criterionKeyByStepId: new Map([
-      ["ts-1", testCriterionKey({ recordDigest: OTHER_DIGEST, itemId: "ac-1" })],
-    ]),
-  };
-  const views = deriveStepViews(contract, { steps: [], stepIds: [] }, [], [otherPackage]);
-  equal(views[0]?.baseline, null);
-  equal(deriveUnionVerdict(views), "cannot-conclude");
-  const samePackage = {
-    ...otherPackage,
-    criterionKeyByStepId: new Map([["ts-1", criterion("ac-1")]]),
-  };
-  equal(
-    deriveStepViews(contract, { steps: [], stepIds: [] }, [], [samePackage])[0]?.baseline
-      ?.targetTaskId,
-    TARGET_B,
+test("同目标更早的尝试以最近一份记录为准（1.4.12 E1）：第 1 次失败、第 2 次漏报是未决；更早的通过不越过更近的失败，也不让谱系的来源越过", () => {
+  const contract = [contractStep("ts-1", "A"), contractStep("ts-2", "B")];
+  const attempt = (ordinal: number, steps: readonly TestTargetResultStep[]) => ({
+    targetTaskId: TARGET_A,
+    attemptOrdinal: ordinal,
+    steps,
+  });
+  const failedThenOmitted = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass")], stepIds: ["ts-1", "ts-2"] },
+    [attempt(1, [step("ts-1", "fail", "flaky"), step("ts-2", "fail", "flaky")])],
+    new Map([["ts-2", source(TARGET_B)]]),
   );
+  equal(failedThenOmitted[1]?.verdict, null);
+  equal(failedThenOmitted[1]?.baseline, null);
+  deepEqual(undecidedStepIds(failedThenOmitted), ["ts-2"]);
+  equal(deriveUnionVerdict(failedThenOmitted), "cannot-conclude");
+  // 第 1 次通过、第 2 次失败、第 3 次漏报：读的是第 2 次（今天之前跳过失败、落到第 1 次的通过）。
+  const passFailOmitted = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass")], stepIds: ["ts-1", "ts-2"] },
+    [attempt(1, [step("ts-2", "pass")]), attempt(2, [step("ts-2", "fail", "missing-evidence")])],
+    new Map(),
+  );
+  deepEqual(undecidedStepIds(passFailOmitted), ["ts-2"]);
+  // 最近一份记了它的是通过：有效通过，来源是那一次。
+  const failPassOmitted = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass")], stepIds: ["ts-1"] },
+    [attempt(2, [step("ts-2", "pass")]), attempt(1, [step("ts-2", "fail", "flaky")])],
+    new Map(),
+  );
+  equal(failPassOmitted[1]?.baseline?.attemptOrdinal, 2);
+  equal(deriveUnionVerdict(failPassOmitted), "pass");
 });
 
-test("基线只往回看一代（1.4.11 B4，登记 H24 ④）：第二代沿用第一代的通过，第三代只看第二代，第二代自己沿用的那一条传不到第三代", () => {
-  const TARGET_C =
-    "target-task_cccccccc-cccc-4ccc-8ccc-cccccccccccc" as WakeflowDurableId<"target-task">;
-  const contract = [contractStep("ts-1", "A"), contractStep("ts-2", "B")];
-  const generation = (
-    targetTaskId: WakeflowDurableId<"target-task">,
-    retests: WakeflowDurableId<"target-task"> | null,
-    steps: readonly TestTargetResultStep[],
-  ) => ({
-    taskPackage: {
-      taskPackageId: `package-${targetTaskId}`,
-      targetTaskId,
-      workType: "test",
-      testContract: { steps: contract },
-      lineage:
-        retests === null
-          ? null
-          : {
-              kind: "contract-replacement",
-              retestsTargetTaskId: retests,
-              escalationEventId: "e",
-              decisionEventId: "d",
-            },
+test("谱系沿用的那一步本次自己有记录（1.4.12 E1b）：记录为准，沿用的通过不盖过它", () => {
+  const views = deriveStepViews(
+    [contractStep("ts-1", "A"), contractStep("ts-2", "B")],
+    { steps: [step("ts-1", "fail", "flaky"), step("ts-2", "pass")], stepIds: null },
+    [],
+    new Map([["ts-1", source(TARGET_B)]]),
+  );
+  equal(views[0]?.verdict, "fail");
+  equal(views[0]?.baseline, null);
+  equal(deriveUnionVerdict(views), "fail");
+});
+
+test("步骤没变（1.4.12 E1）：同一条验收标准（记录摘要加条目），given/when/then 逐字相同；守卫与沿用共用", () => {
+  const OTHER_DIGEST = parseSha256Digest(`sha256:${"2".repeat(64)}`);
+  const second = contractStep("ts-2", "B");
+  const previous = [contractStep("ts-1", "A"), second];
+  // 换了次序、换了编号也按条目对得上。
+  const reordered = { ...contractStep("ts-1", "B"), requirementRef: second.requirementRef };
+  equal(unchangedStepIn([reordered], second), reordered);
+  equal(unchangedStepIn(previous, contractStep("ts-2", "B changed")), null);
+  equal(unchangedStepIn(previous, { ...contractStep("ts-2", "B"), given: "other given" }), null);
+  // 另一个包里同号的条目不是同一条验收标准。
+  const otherPackage = {
+    ...contractStep("ts-2", "B"),
+    requirementRef: {
+      recordDigest: OTHER_DIGEST,
+      sectionAnchor: "acceptance-criteria",
+      itemId: "ac-2",
     },
-    result: {
-      workType: "test",
-      targetTaskId,
-      taskPackage: { taskPackageId: `package-${targetTaskId}` },
-      testExecution: { ordinal: 1, stepIds: null },
-      report: { steps },
-    },
-  });
-  // 第一代两步都过；第二代、第三代的报告都只记了 ts-2（needs-review 的报告可以漏报）。
-  const generations = [
-    generation(TARGET_A, null, [step("ts-1", "pass"), step("ts-2", "pass")]),
-    generation(TARGET_B, TARGET_A, [step("ts-2", "pass")]),
-    generation(TARGET_C, TARGET_B, [step("ts-2", "pass")]),
-  ];
-  const history = {
-    taskPackages: generations.map(({ taskPackage }) => ({ taskPackage })),
-    targetResults: generations.map(({ result }) => ({ result })),
-  } as unknown as AuditedDemandTargetResultHistory;
-  const viewsOf = (index: number) => {
-    const entry = generations[index];
-    if (entry === undefined) throw new Error("Expected a generation.");
-    return demandTestStepViews(
-      history,
-      entry.taskPackage as never,
-      entry.result as unknown as TestTargetResult,
-    ).steps;
   };
-  const second = viewsOf(1);
-  equal(second[0]?.baseline?.targetTaskId, TARGET_A);
-  equal(deriveUnionVerdict(second), "pass");
-  const third = viewsOf(2);
-  equal(third[0]?.baseline, null);
-  equal(deriveUnionVerdict(third), "cannot-conclude");
+  equal(unchangedStepIn(previous, otherPackage), null);
+});
+
+test("一次尝试的工作集（1.4.12 E1）：带决定范围的就是那份范围，否则是谱系没沿用的步骤；是整份合同时为 null", () => {
+  const contract = [
+    contractStep("ts-1", "A"),
+    contractStep("ts-2", "B"),
+    contractStep("ts-3", "C"),
+  ];
+  // 第一代的首次尝试：什么都不沿用，整份合同。
+  equal(testAttemptWorkSet(contract, null, new Set()), null);
+  // 谱系沿用了两步的首次尝试：只剩没沿用的那一步。
+  deepEqual(testAttemptWorkSet(contract, null, new Set(["ts-1", "ts-3"])), ["ts-2"]);
+  // 重跑：决定的范围，与沿用无关；范围点了每一步时是整份合同。
+  deepEqual(testAttemptWorkSet(contract, ["ts-3"], new Set(["ts-3"])), ["ts-3"]);
+  equal(testAttemptWorkSet(contract, ["ts-3", "ts-1", "ts-2"], new Set()), null);
 });

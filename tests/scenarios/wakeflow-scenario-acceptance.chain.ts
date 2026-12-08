@@ -261,7 +261,10 @@ interface ReviewInspection {
           readonly observed: string | null;
           readonly verdict: string | null;
           readonly failure: { readonly classification: string } | null;
-          readonly baseline: { readonly attemptOrdinal: number } | null;
+          readonly baseline: {
+            readonly attemptOrdinal: number;
+            readonly targetTaskId: string;
+          } | null;
         }[]
       | null;
     readonly attemptScope: { readonly ordinal: number; readonly stepIds: readonly string[] } | null;
@@ -6123,7 +6126,8 @@ function testTaskPackageWithThen(
  * 卡 7 测试合同替换（1.4.11 B4）：一步判为 harness-defect，按同一份冻结合同再跑仍失败，尝试用尽只剩上报；
  * escalate{harness-defect} 点名那一步，升级带 Wakeflow 的两个记号、路由归使用者；记号以外的回答被拒；选了换合同，
  * 旧目标收尾为 test-contract-replaced、路由进测试规划；不带谱系、改了没点名的步骤的替换合同各被拒；点名的那一步改了
- * 期望值的替换合同带 contract-replacement 谱系；新一代通过接受，Demand 完成归档。
+ * 期望值的替换合同带 contract-replacement 谱系；新一代沿用没点名的 ts-1（1.4.12 E1）：首次投递只跑 ts-2，只记 ts-2
+ * 的 completed 导入被接受，检查结果里 ts-1 没有记录、来源是第一代的第 1 次尝试，接受被接受，Demand 完成归档。
  */
 async function scenarioTestContractReplacement(context: ScenarioContext): Promise<string> {
   if (!context.testWindowId || !context.testHandle) {
@@ -6324,11 +6328,21 @@ async function scenarioTestContractReplacement(context: ScenarioContext): Promis
     replacement.targetTask.targetTaskId,
     "scenario-replace-test-3",
   );
+  // 没点名、逐字没变的 ts-1 在被换掉的那一代是有效通过，环境与设置策略没变：沿用，首次投递只跑 ts-2。
+  equal(
+    replacementPermit.prompt.includes("- run only: ts-2 ("),
+    true,
+    "the replacement's first prompt runs only the replaced step",
+  );
   await importTestResult(context, replacementPermit, "scenario-replace-test-import-3", evidence, [
-    passingTestStep("ts-1", evidence),
     passingTestStep("ts-2", evidence),
   ]);
   const replaced = await inspectReview(context, replacement.targetTask.targetTaskId);
+  const carried = replaced.reviewUnit.testSteps?.[0];
+  equal(carried?.verdict, null);
+  equal(carried?.baseline?.targetTaskId, testTarget.targetTaskId);
+  equal(carried?.baseline?.attemptOrdinal, 1);
+  deepEqual(replaced.reviewUnit.attemptScope, { ordinal: 1, stepIds: ["ts-2"] });
   const accepted = (
     await call(
       context,
@@ -6349,7 +6363,7 @@ async function scenarioTestContractReplacement(context: ScenarioContext): Promis
   equal(accepted.target.phase, "test-accepted");
   equal((await inspectRoute(context)).route?.frontiers[0]?.kind, "demand-completion-preflight");
   const completed = await completeDemand(context);
-  return `harness-defect rerun=same contract, then escalate only; passed step=harness-step; escalate=${escalated.target.phase} with the two tokens; unknown answer=decision-option-unknown; replace=${recorded.next.frontier}; replacement=lineage required, unnamed step verbatim, planned as ${replacement.targetTask.lineage?.kind}; accept=${accepted.target.phase}; demand=${completed}`;
+  return `harness-defect rerun=same contract, then escalate only; passed step=harness-step; escalate=${escalated.target.phase} with the two tokens; unknown answer=decision-option-unknown; replace=${recorded.next.frontier}; replacement=lineage required, unnamed step verbatim, planned as ${replacement.targetTask.lineage?.kind}; first prompt=run only ts-2, completed import of ts-2 alone, ts-1 carried from generation 1 attempt 1; accept=${accepted.target.phase}; demand=${completed}`;
 }
 
 /**

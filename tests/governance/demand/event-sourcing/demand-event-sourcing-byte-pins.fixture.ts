@@ -566,6 +566,7 @@ function testResult(
     envelope,
     delivery: deliveryBindingOf(outcome),
     report,
+    carried: new Set(),
   });
 }
 

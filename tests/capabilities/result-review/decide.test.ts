@@ -1,4 +1,4 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { test } from "node:test";
 import {
   collectEvidenceReferences,
@@ -28,7 +28,7 @@ import {
   deriveStepViews,
   deriveUnionVerdict,
   type StepView,
-  testCriterionKey,
+  testAttemptWorkSet,
 } from "../../../src/governance/result/test-step-view.js";
 import type { TestTargetResultStep } from "../../../src/governance/result/test-target-result-report.js";
 import type { TestContractStep } from "../../../src/governance/tasking/task-package.js";
@@ -637,7 +637,6 @@ function admission(
 ): TestAdmissionView {
   return {
     outcome: "completed",
-    unreportedStepIds: [],
     targetCompletion: {
       status: "confirmed",
       recordId: "r1",
@@ -659,7 +658,7 @@ test("测试决定的分类路由：accept、可重跑分类、容量、连续 f
     contract,
     { steps: [step("ts-1", "pass"), step("ts-2", "pass")], stepIds: null },
     [],
-    [],
+    new Map(),
   );
   deepEqual(deriveTestAllowedDecisions(admission(allPass)), ["accept", "escalate"]);
   deepEqual(
@@ -673,7 +672,7 @@ test("测试决定的分类路由：accept、可重跑分类、容量、连续 f
     contract,
     { steps: [step("ts-1", "pass"), step("ts-2", "fail", "flaky")], stepIds: null },
     [],
-    [],
+    new Map(),
   );
   deepEqual(deriveTestAllowedDecisions(admission(flaky)), ["request-another-attempt", "escalate"]);
   deepEqual(deriveTestDecisionBlockers({ decision: "accept" }, admission(flaky)), ["verdict:fail"]);
@@ -702,7 +701,7 @@ test("测试决定的分类路由：accept、可重跑分类、容量、连续 f
     contract,
     { steps: [step("ts-1", "pass"), step("ts-2", "fail", "product-defect")], stepIds: null },
     [],
-    [],
+    new Map(),
   );
   deepEqual(deriveTestAllowedDecisions(admission(defect)), ["escalate"]);
   deepEqual(
@@ -752,7 +751,7 @@ test("测试决定的分类路由：accept、可重跑分类、容量、连续 f
       stepIds: null,
     },
     [],
-    [],
+    new Map(),
   );
   deepEqual(
     deriveTestDecisionBlockers(
@@ -784,7 +783,7 @@ test("测试决定的分类路由：accept、可重跑分类、容量、连续 f
     contract,
     { steps: [step("ts-1", "pass"), step("ts-2", "blocked", "environment")], stepIds: null },
     [],
-    [],
+    new Map(),
   );
   deepEqual(deriveTestAllowedDecisions(admission(environment, { outcome: "blocked" })), [
     "blocked",
@@ -830,7 +829,7 @@ test("测试决定的分类路由：accept、可重跑分类、容量、连续 f
       stepIds: null,
     },
     [],
-    [],
+    new Map(),
   );
   deepEqual(
     deriveTestDecisionBlockers(
@@ -849,7 +848,7 @@ test("限定范围的重跑必须恰好覆盖未决步骤：失败的，加上�
     contract,
     { steps: [step("ts-2", "fail", "flaky"), step("ts-3", "fail", "flaky")], stepIds: null },
     [],
-    [],
+    new Map(),
   );
   deepEqual(rerun(["ts-3"], admission(twoFailed)), ["step-uncovered:ts-2"]);
   deepEqual(rerun(["ts-2", "ts-3"], admission(twoFailed)), []);
@@ -858,7 +857,7 @@ test("限定范围的重跑必须恰好覆盖未决步骤：失败的，加上�
     contract,
     { steps: [step("ts-2", "fail", "flaky")], stepIds: null },
     [],
-    [],
+    new Map(),
   );
   equal(unreported[1]?.verdict, null);
   equal(unreported[1]?.baseline, null);
@@ -874,37 +873,57 @@ test("限定范围的重跑必须恰好覆盖未决步骤：失败的，加上�
     contract,
     { steps: [step("ts-2", "pass")], stepIds: ["ts-2", "ts-3"] },
     [],
-    [],
+    new Map(),
   );
   equal(deriveUnionVerdict(stillUnobserved), "cannot-conclude");
   deepEqual(deriveTestAllowedDecisions(admission(stillUnobserved)), [
     "request-another-attempt",
     "escalate",
   ]);
+  // 未决的那一步也由 `step-unreported` 点名（1.4.12 E1：点名每一个未决的步骤）。
   deepEqual(deriveTestDecisionBlockers({ decision: "accept" }, admission(stillUnobserved)), [
     "verdict:cannot-conclude",
+    "step-unreported:ts-3",
   ]);
   deepEqual(rerun(["ts-3"], admission(stillUnobserved)), []);
   deepEqual(rerun(["ts-2", "ts-3"], admission(stillUnobserved)), ["step-scope:ts-2"]);
-  // 有 approved 基线的未观察步骤不是未决步骤：全部步骤都已通过或有基线时没有可补跑的步骤。
+  // 有有效通过来源的未观察步骤不是未决步骤：全部步骤都是有效通过时没有可补跑的步骤。
   const baselined = deriveStepViews(
     contract,
     { steps: [step("ts-2", "pass")], stepIds: ["ts-2"] },
-    [
-      {
-        targetTaskId: TARGET_A,
-        attemptOrdinal: 1,
-        steps: [step("ts-3", "pass")],
-        criterionKeyByStepId: new Map([
-          ["ts-3", testCriterionKey({ recordDigest: DIGEST, itemId: "ac-3" })],
-        ]),
-      },
-    ],
-    [],
+    [{ targetTaskId: TARGET_A, attemptOrdinal: 1, steps: [step("ts-3", "pass")] }],
+    new Map(),
   );
   equal(deriveUnionVerdict(baselined), "pass");
   deepEqual(rerun(["ts-3"], admission(baselined)), ["no-pending-step", "step-scope:ts-3"]);
   deepEqual(deriveTestAllowedDecisions(admission(baselined)), ["accept", "escalate"]);
+});
+
+test("重跑记下的范围就是下一次尝试的工作集（1.4.12 E1）：准入只认恰为不是有效通过的那些步骤，与算出的集合相同", () => {
+  const contract = [
+    contractStep("ts-1", "A"),
+    contractStep("ts-2", "B"),
+    contractStep("ts-3", "C"),
+  ];
+  const views = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass"), step("ts-2", "fail", "flaky")], stepIds: null },
+    [],
+    new Map(),
+  );
+  const notValidPass = views
+    .filter((view) => view.verdict !== "pass" && (view.verdict !== null || view.baseline === null))
+    .map((view) => view.stepId);
+  deepEqual(notValidPass, ["ts-2", "ts-3"]);
+  const rerun = (stepIds: readonly string[]) =>
+    deriveTestDecisionBlockers(
+      { decision: "request-another-attempt", stepIds },
+      admission(views, { outcome: "needs-review" }),
+    );
+  deepEqual(rerun(["ts-2"]), ["step-uncovered:ts-3"]);
+  deepEqual(rerun(["ts-1", "ts-2", "ts-3"]), ["step-scope:ts-1"]);
+  deepEqual(rerun(["ts-2", "ts-3"]), []);
+  deepEqual(testAttemptWorkSet(contract, ["ts-2", "ts-3"], new Set(["ts-1"])), notValidPass);
 });
 
 test("检查点名的步骤必须是这份测试合同的步骤：每种决定都核对，排在路由阻塞项之后（1.4.8）", () => {
@@ -914,7 +933,7 @@ test("检查点名的步骤必须是这份测试合同的步骤：每种决定�
       contract,
       { steps: [step("ts-1", "pass"), step("ts-2", "pass")], stepIds: null },
       [],
-      [],
+      new Map(),
     ),
   );
   // 点名的都在合同里、两条检查核同一步、有的检查不点名：不阻塞。
@@ -983,7 +1002,7 @@ test("合同替换的升级（1.4.11 B4）：点名的步骤是本次未通过�
         stepIds: null,
       },
       [],
-      [],
+      new Map(),
     );
   // 一步写错（harness-defect），一步需要决定（needs-decision，标准与检查矛盾时 Test 也可能这样判）：两步都能点名。
   const mixed = admission(views(step("ts-3", "fail", "needs-decision")));
@@ -1048,41 +1067,53 @@ test("合同替换的升级（1.4.11 B4）：点名的步骤是本次未通过�
   equal(testPhaseForDecision("escalate", "needs-decision"), "test-escalated");
 });
 
-test("1.4.11 B7b：accept 不看结果的标签，看本次范围内每一步有没有记录；out-of-scope 与连续第二次的 flaky 也能在合同替换里点名", () => {
+test("1.4.11 B7b：accept 不看结果的标签，看有没有未决的步骤（1.4.12 E1）；out-of-scope 与连续第二次的 flaky 也能在合同替换里点名", () => {
   const contract = [contractStep("ts-1", "A"), contractStep("ts-2", "B")];
   const allPass = deriveStepViews(
     contract,
     { steps: [step("ts-1", "pass"), step("ts-2", "pass")], stepIds: null },
     [],
-    [],
+    new Map(),
   );
   // 每一步都记了、都过了的 needs-review：和 completed 一样能接受。
   const allPassNeedsReview = admission(allPass, { outcome: "needs-review" });
   deepEqual(deriveTestAllowedDecisions(allPassNeedsReview), ["accept", "escalate"]);
   deepEqual(deriveTestDecisionBlockers({ decision: "accept" }, allPassNeedsReview), []);
-  // 范围内漏报的一步即使有通过的基线、并集是 pass，也接受不了（H29 记着这条死路）。
-  const baselined = deriveStepViews(
+  // H29 的死路翻过来（1.4.12 E1）：漏报的一步在同目标上一次尝试里通过，是有效通过，接受被接受；上一次的记录是
+  // 失败时它是未决，`step-unreported` 点名它（更早的通过不越过最近的那条记录）。
+  const earlier = (verdict: "pass" | "fail") => [
+    {
+      targetTaskId: TARGET_A,
+      attemptOrdinal: 1,
+      steps: [verdict === "pass" ? step("ts-2", "pass") : step("ts-2", "fail", "flaky")],
+    },
+  ];
+  const carried = deriveStepViews(
     contract,
     { steps: [step("ts-1", "pass")], stepIds: null },
-    [
-      {
-        targetTaskId: TARGET_A,
-        attemptOrdinal: 1,
-        steps: [step("ts-2", "pass")],
-        criterionKeyByStepId: new Map([
-          ["ts-2", testCriterionKey({ recordDigest: DIGEST, itemId: "ac-2" })],
-        ]),
-      },
-    ],
-    [],
+    earlier("pass"),
+    new Map(),
   );
-  equal(deriveUnionVerdict(baselined), "pass");
+  equal(deriveUnionVerdict(carried), "pass");
   deepEqual(
     deriveTestDecisionBlockers(
       { decision: "accept" },
-      admission(baselined, { outcome: "needs-review", unreportedStepIds: ["ts-2"] }),
+      admission(carried, { outcome: "needs-review" }),
     ),
-    ["step-unreported:ts-2"],
+    [],
+  );
+  const undecided = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass")], stepIds: null },
+    earlier("fail"),
+    new Map(),
+  );
+  deepEqual(
+    deriveTestDecisionBlockers(
+      { decision: "accept" },
+      admission(undecided, { outcome: "needs-review" }),
+    ),
+    ["verdict:cannot-conclude", "step-unreported:ts-2"],
   );
 
   const escalate = (view: TestAdmissionView, stepIds: readonly string[]) =>
@@ -1095,7 +1126,7 @@ test("1.4.11 B7b：accept 不看结果的标签，看本次范围内每一步有
       contract,
       { steps: [step("ts-1", "pass"), step("ts-2", "fail", classification)], stepIds: null },
       [],
-      [],
+      new Map(),
     );
   // out-of-scope 没有再跑的路，能点名。
   deepEqual(escalate(admission(failedOnce("out-of-scope")), ["ts-2"]), []);
@@ -1128,6 +1159,12 @@ test("合同替换的两个选项（1.4.11 B4）：换合同一行一条 Test �
     ["replace-test-contract", "keep-test-contract"],
   );
   equal(options[0].impact.endsWith("\nts-2 (ac-2): Expect 201, not 200."), true, options[0].impact);
+  // 换合同之后沿用的条件写在影响说明里（1.4.12 E1，决定 4）。
+  ok(
+    options[0].impact.includes(
+      "Steps that were not named and had passed keep their passes when the replacement leaves the environment and the setup policy as they are; otherwise every step runs again.",
+    ),
+  );
   equal(options[1].impact.includes("still possible (1 of 2 attempts used)"), true);
   const exhausted = testContractDecisionOptions({
     language: "zh-Hans",
@@ -1137,6 +1174,11 @@ test("合同替换的两个选项（1.4.11 B4）：换合同一行一条 Test �
     maxAttempts: 2,
   });
   equal(exhausted[0].impact.startsWith("这一代测试收尾"), true);
+  ok(
+    exhausted[0].impact.includes(
+      "替换合同不改环境与设置策略时，没点名、已通过的步骤保留它们的通过；否则每一步都重跑。",
+    ),
+  );
   equal(exhausted[1].impact.includes("2 次都用了"), true, exhausted[1].impact);
   equal(exhausted[1].impact.includes("只剩再次上报或取消"), true);
   const classified = testContractDecisionOptions({

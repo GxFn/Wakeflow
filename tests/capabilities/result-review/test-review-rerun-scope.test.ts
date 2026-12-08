@@ -202,10 +202,8 @@ test("漏报的步骤必须与失败步骤一起补跑；失败步骤通过后�
     equal(firstView2?.verdict, "pass");
     equal(secondView2?.verdict, null);
     equal(secondView2?.baseline, null);
-    deepEqual(plain(round2.inspection.reviewUnit.attemptScope), {
-      ordinal: 2,
-      stepIds: [first, second],
-    });
+    // 范围点了合同的每一步：工作集是整份合同，`attemptScope.stepIds` 是 null（1.4.12 E1：列表只给真子集）。
+    deepEqual(plain(round2.inspection.reviewUnit.attemptScope), { ordinal: 2, stepIds: null });
     deepEqual(plain(round2.inspection.reviewUnit.allowedDecisions), [
       "request-another-attempt",
       "escalate",

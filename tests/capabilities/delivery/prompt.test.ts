@@ -335,8 +335,8 @@ test("验收锚点超过上限时点明其余条数，不静默略去（§13.134
   equal(render(readingOrder()).includes("more acceptance anchors"), false);
 });
 
-test("重跑只跑失败子集时测试合同点明范围，首次尝试没有这一行（§13.135 现场）", () => {
-  const withContract = (rerunStepIds: readonly string[] | null) =>
+test("工作集不是整份合同时测试合同点明范围，工作集是整份合同时没有这一行（§13.135 现场，1.4.12 E1）", () => {
+  const withContract = (runOnlyStepIds: readonly string[] | null) =>
     renderDeliveryPortablePrompt({
       language: "en",
       displayTitle: "Test",
@@ -370,10 +370,10 @@ test("重跑只跑失败子集时测试合同点明范围，首次尝试没有�
         environmentMemberRef: "requirements/r/landing.md",
         allowedSkills: [],
         setupDirective: "reuse",
-        attemptOrdinal: rerunStepIds === null ? 1 : 2,
+        attemptOrdinal: runOnlyStepIds === null ? 1 : 2,
         maxAttempts: 2,
         stopConditions: [],
-        rerunStepIds,
+        runOnlyStepIds,
       },
     });
   const rerun = readingSection(withContract(["ts-5"]), "Test contract:");

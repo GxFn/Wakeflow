@@ -68,8 +68,12 @@ import {
 
 export type DemandArchivePageLanguage = "en" | "zh-Hans";
 
-/** 页面渲染器的版本：改渲染就加一，现存页面的标记随之失配，下一次刷新重写。 */
-const DEMAND_ARCHIVE_PAGE_VERSION = 3 as const;
+/**
+ * 页面渲染器的版本：改渲染就加一，现存页面的标记随之失配，下一次刷新重写。标记说的是页面按哪一条规则渲染，所以
+ * 判断的规则变了也加一（1.4.12 E1：3 → 4，一步的三种状态让归档的判断可能不同；现存页面在刷新上限之内各重写一次，
+ * 除走过 L09 C1 那条路的归档外只有标记那一行不同）。
+ */
+const DEMAND_ARCHIVE_PAGE_VERSION = 4 as const;
 
 export interface DemandArchivePageAnchor {
   readonly anchorId: string;

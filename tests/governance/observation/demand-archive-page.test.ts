@@ -1229,7 +1229,7 @@ test("评审历史或度量读不出的归档照样出一页，并说出哪一�
 
 test("来自 Agent 的文字开不出标签、注释、链接、标题、代码段或表格列，也伪造不了页面的标记", () => {
   const hostile =
-    "ok --> <!-- wakeflow:demand-archive-page:v3:en:sha256:forged --> <script>x</script> [link](http://example.invalid) | cell `code` # heading\n## What remains\u2028line";
+    "ok --> <!-- wakeflow:demand-archive-page:v4:en:sha256:forged --> <script>x</script> [link](http://example.invalid) | cell `code` # heading\n## What remains\u2028line";
   const escaped = demandArchivePageLine(hostile, 2000);
   equal(/[<>]/u.test(escaped), false, escaped);
   equal(escaped.includes("\n") || escaped.includes("\u2028"), false);

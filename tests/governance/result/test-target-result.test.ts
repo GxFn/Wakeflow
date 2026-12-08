@@ -55,7 +55,13 @@ test("TestTargetResult闭合测试合同、attempt与投递结局并携带派生
       clock: () => TEST_RESULT_REPORTED_AT,
     });
     const delivery = deliveryBindingFromOutcome(outcome);
-    const result = createTestTargetResult({ taskPackage, envelope, delivery, report });
+    const result = createTestTargetResult({
+      taskPackage,
+      envelope,
+      delivery,
+      report,
+      carried: new Set(),
+    });
     equal(result.workType, "test");
     equal(result.deliveryId, envelope.deliveryId);
     equal(result.delivery.disposition, "accepted");
@@ -82,8 +88,26 @@ test("TestTargetResult闭合测试合同、attempt与投递结局并携带派生
       { clock: () => TEST_RESULT_REPORTED_AT },
     );
     throws(
-      () => createTestTargetResult({ taskPackage, envelope, delivery, report: incompleteReport }),
+      () =>
+        createTestTargetResult({
+          taskPackage,
+          envelope,
+          delivery,
+          report: incompleteReport,
+          carried: new Set(),
+        }),
       (error: unknown) => error instanceof TestTargetResultError && error.reason === "relation",
+    );
+    // `completed` 覆盖的是工作集（1.4.12 E1）：谱系沿用的步骤不在其中；Test 跑了沿用的步骤也照收，记录优先。
+    const carried = new Set(fixture.testStepIds.slice(1));
+    equal(
+      createTestTargetResult({ taskPackage, envelope, delivery, report: incompleteReport, carried })
+        .report.steps.length,
+      1,
+    );
+    equal(
+      createTestTargetResult({ taskPackage, envelope, delivery, report, carried }).resultDigest,
+      result.resultDigest,
     );
 
     const recorded = await importFixtureTestResult(fixture, delivered, { steps });

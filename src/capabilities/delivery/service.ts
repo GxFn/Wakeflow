@@ -42,6 +42,7 @@ import {
   type DemandAppendHold,
   preparedEnvelopeOf,
 } from "../../governance/demand/demand-append.js";
+import { demandTestCarriedSources } from "../../governance/demand/demand-test-step-views.js";
 import type { DemandEventSourcingAggregate } from "../../governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
 import type { DemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import type { DemandEventStreamCommit } from "../../governance/demand/event-sourcing/demand-event-stream-commit.js";
@@ -59,6 +60,7 @@ import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-author
 import { windowSwitchedByRecords } from "../../application/observation/window-switched-records.js";
 import { observeHostAssetState } from "../../application/observation/workspace-observation.js";
 import type { TargetResult } from "../../governance/result/target-result.js";
+import { testAttemptWorkSet } from "../../governance/result/test-step-view.js";
 import {
   deriveTargetResultCallbackStatus,
   createTargetResultCallbackReissue,
@@ -639,9 +641,14 @@ async function testAttemptFor(
   }
 }
 
+/**
+ * prompt 里的测试合同。“只跑”是这次尝试的工作集（1.4.12 E1）：重跑的范围，或谱系沿用之后剩下的步骤；工作集是整份
+ * 合同时不写。
+ */
 function testContractSection(
   taskPackage: Readonly<TestTaskPackage>,
   attempt: Readonly<TestExecutionAttempt>,
+  carried: Readonly<Pick<ReadonlySet<string>, "has">>,
 ): DeliveryTestContractSection {
   const contract = taskPackage.testContract;
   return Object.freeze({
@@ -662,7 +669,11 @@ function testContractSection(
     attemptOrdinal: attempt.ordinal,
     maxAttempts: contract.maxAttempts,
     stopConditions: contract.stopConditions,
-    rerunStepIds: attempt.mode === "rerun" ? attempt.rerunSource.stepIds : null,
+    runOnlyStepIds: testAttemptWorkSet(
+      contract.steps,
+      attempt.mode === "rerun" ? attempt.rerunSource.stepIds : null,
+      carried,
+    ),
   });
 }
 
@@ -1093,7 +1104,11 @@ async function prepareSources(
         attachedWorktrees,
         rework: null,
         remediation: null,
-        testContract: testContractSection(taskPackage, attempt),
+        testContract: testContractSection(
+          taskPackage,
+          attempt,
+          demandTestCarriedSources(await context.events.history(), taskPackage),
+        ),
       },
       attempt,
       reworkSource: null,

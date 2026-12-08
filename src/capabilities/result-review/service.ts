@@ -45,7 +45,10 @@ import {
   deliveryBearingTargetOf,
 } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { readDemandDelegatedItems } from "../../governance/demand/demand-acceptance-coverage.js";
-import { demandTestStepViews } from "../../governance/demand/demand-test-step-views.js";
+import {
+  demandTestCarriedSources,
+  demandTestStepViews,
+} from "../../governance/demand/demand-test-step-views.js";
 import { decideTargetResultReviewInDemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-review.js";
 import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
@@ -90,7 +93,6 @@ import {
 import {
   createTestTargetResult,
   TestTargetResultError,
-  unreportedTestStepIds,
 } from "../../governance/result/test-target-result.js";
 import type { StepView } from "../../governance/result/test-step-view.js";
 import { createTestTargetResultReport } from "../../governance/result/test-target-result-report.js";
@@ -433,6 +435,45 @@ function deriveSupersedeBlockers(
   return [];
 }
 
+/**
+ * 被取代的那份测试结果记下的步骤（1.4.12 E1b）：取代它的报告要把它们都记上，漏一步由结果合成以 `relation`
+ * 拒绝。`deriveSupersedeBlockers` 已证明它是本投递当前那份结果，所以它在审计历史里。
+ */
+function supersededStepIdsOf(
+  history: Readonly<AuditedDemandTargetResultHistory>,
+  supersedes: string,
+): readonly string[] {
+  const superseded = history.targetResults.find(
+    (entry) => entry.result.targetResultId === supersedes,
+  )?.result;
+  if (superseded?.workType !== "test") fail("precondition-failed", "record", "$request.supersedes");
+  return superseded.report.steps.map((step) => step.stepId);
+}
+
+/**
+ * 测试报告的合成从审计历史读的两样：`completed` 要覆盖的工作集不含谱系沿用的步骤（1.4.12 E1），取代上一份的
+ * 报告要记下那份记下的每一步（E1b）。implementation 报告两样都没有。
+ */
+async function testResultSources(
+  context: SliceContext,
+  taskPackage: Readonly<TaskPackage>,
+  supersedes: string | undefined,
+): Promise<
+  Readonly<{
+    carried: Readonly<Pick<ReadonlySet<string>, "has">>;
+    supersededStepIds: readonly string[];
+  }>
+> {
+  if (taskPackage.workType !== "test") {
+    return Object.freeze({ carried: new Set<string>(), supersededStepIds: [] });
+  }
+  const history = await context.events.history();
+  return Object.freeze({
+    carried: demandTestCarriedSources(history, taskPackage),
+    supersededStepIds: supersedes === undefined ? [] : supersededStepIdsOf(history, supersedes),
+  });
+}
+
 async function loadEnvelope(
   context: SliceContext,
   deliveryId: WakeflowDurableId<"target-delivery">,
@@ -606,6 +647,7 @@ function buildResult(
   envelope: Readonly<DeliveryEnvelope>,
   taskPackage: Readonly<TaskPackage>,
   options: Readonly<CommandExecution>,
+  testSources: Awaited<ReturnType<typeof testResultSources>>,
 ): Readonly<TargetResult> {
   if (!("outcome" in target.currentDelivery)) {
     fail("precondition-failed", "outcome-missing", "$request.deliveryId");
@@ -642,7 +684,21 @@ function buildResult(
       failReport(error);
     }
     try {
-      return createTestTargetResult({ ...sources, taskPackage, report });
+      return createTestTargetResult({
+        envelope,
+        delivery,
+        taskPackage,
+        report,
+        carried: testSources.carried,
+        ...(input.supersedes === undefined
+          ? {}
+          : {
+              supersedes: Object.freeze({
+                targetResultId: input.supersedes,
+                stepIds: testSources.supersededStepIds,
+              }),
+            }),
+      });
     } catch (error: unknown) {
       failResultComposition(error);
     }
@@ -986,7 +1042,8 @@ async function decideImport(
   }
   const taskPackage = await loadTaskPackage(context, envelope.target.taskPackageId);
   const evidenceResolution = await resolveEvidence(context, input.report.content);
-  const result = buildResult(input, target, envelope, taskPackage, context.execution);
+  const testSources = await testResultSources(context, taskPackage, input.supersedes);
+  const result = buildResult(input, target, envelope, taskPackage, context.execution, testSources);
   assertWorktreeBranch(context, result);
   await assertReportedCommitsKnown(context, result);
   const now = nowFrom(context.execution);
@@ -1212,7 +1269,11 @@ function testUnitView(
     return null;
   }
   const result = target.targetResult;
-  const { steps, priorAttempts } = demandTestStepViews(history, target.taskPackage, result);
+  const { steps, priorAttempts, workSet } = demandTestStepViews(
+    history,
+    target.taskPackage,
+    result,
+  );
   const previous = priorAttempts.find(
     (entry) => entry.attemptOrdinal === result.testExecution.ordinal - 1,
   );
@@ -1221,11 +1282,6 @@ function testUnitView(
     steps,
     admission: Object.freeze({
       outcome: result.report.outcome,
-      unreportedStepIds: unreportedTestStepIds(
-        result.report,
-        target.taskPackage,
-        result.testExecution.stepIds,
-      ),
       targetCompletion,
       steps,
       attemptCount: aggregateTarget.testAttempts.length,
@@ -1239,10 +1295,9 @@ function testUnitView(
         unit.status === "review-blocked" ||
         (unit.status === "escalated" && unit.escalationAnswered),
     }),
-    attemptScope: Object.freeze({
-      ordinal: result.testExecution.ordinal,
-      stepIds: result.testExecution.stepIds,
-    }),
+    // 这次尝试的工作集（1.4.12 E1）：null 为整份合同，工作集是真子集时列出它——重跑的范围，或替换合同首次尝试里
+    // 没被沿用的步骤。
+    attemptScope: Object.freeze({ ordinal: result.testExecution.ordinal, stepIds: workSet }),
   });
 }
 

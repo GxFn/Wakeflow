@@ -23,7 +23,11 @@ import type {
   TargetResult,
 } from "../../governance/result/target-result.js";
 import type { TargetResultOutcome } from "../../governance/result/target-result-report-contract.js";
-import { deriveUnionVerdict, type StepView } from "../../governance/result/test-step-view.js";
+import {
+  deriveUnionVerdict,
+  type StepView,
+  undecidedStepIds,
+} from "../../governance/result/test-step-view.js";
 import type { ControllerReviewDecision } from "../../governance/review/controller-review-decision.js";
 import type { ControllerIndependentCheckOutcome } from "../../governance/review/controller-review-decision-contract.js";
 import { scanPrivacy } from "../../kernel/privacy-scan.js";
@@ -34,7 +38,8 @@ import { findPromptLanding } from "../../kernel/prompt-digest.js";
  *
  * 这里没有 I/O：证据定位符只解析成"该读哪份受管证据的哪个成员"的计划，隐私扫描只收集
  * 命中类别，完成证据与回调落地由记录列表派生，允许的决定与决定的阻塞项由分类路由表派生；
- * 测试的逐步视图（approved 基线）与并集判定在治理层的 `result/test-step-view`（1.4.8 挪下去，判断函数也读它）。
+ * 测试的逐步视图（一步的三种状态，1.4.12 E1）与并集判定在治理层的 `result/test-step-view`（1.4.8 挪下去，判断函数
+ * 也读它）。
  */
 
 const MANAGED_EVIDENCE_LOCATOR_ROOT = "artifacts/managed-evidence";
@@ -519,11 +524,6 @@ export function deriveImplementationAllowedDecisions(
 
 export interface TestAdmissionView {
   readonly outcome: TargetResultOutcome;
-  /**
-   * 本次尝试范围内报告没有记录的步骤（`completed` 导入要求的那份覆盖）：accept 要求它为空，不看报告的标签
-   * （1.4.11 B7b）。
-   */
-  readonly unreportedStepIds: readonly string[];
   readonly targetCompletion: TargetCompletionView;
   readonly steps: readonly Readonly<StepView>[];
   readonly attemptCount: number;
@@ -566,8 +566,8 @@ function failedViews(views: readonly Readonly<StepView>[]) {
 }
 
 /**
- * 未决步骤：有失败记录的，加上本轮没有记录也没有 approved 基线的——needs-review 报告可以漏报，
- * 漏报的步骤既不算通过也接受不了，只能点名补跑（W23）。重跑范围必须恰好覆盖它们。
+ * 不是有效通过的步骤：失败的，加上未决的（没有记录，也没有有效通过的来源，1.4.12 E1）——needs-review 报告可以漏报，
+ * 漏报的步骤既不算通过也接受不了，只能点名补跑（W23）。重跑范围必须恰好覆盖它们，下一次尝试的工作集就是它们。
  */
 function pendingViews(views: readonly Readonly<StepView>[]) {
   return views.filter((view) =>
@@ -601,8 +601,8 @@ function rerunBlockers(
 }
 
 /**
- * 重跑范围只能点名未决步骤（已通过或有基线的步骤 `step-scope`），且必须覆盖全部未决步骤
- * （`step-uncovered`）：范围外的未决步骤下一轮没有判定，也就没有出路。
+ * 重跑范围只能点名不是有效通过的步骤（有效通过的 `step-scope`），且必须覆盖它们全部（`step-uncovered`）：范围外的
+ * 失败或未决步骤下一轮没有判定，也就没有出路。
  */
 function rerunScopeBlockers(
   stepIds: readonly string[] | undefined,
@@ -700,10 +700,10 @@ function escalateBlockers(
 }
 
 /**
- * 分类到决定的机器规则（D7）：accept 要求并集 pass、本次尝试范围内每一步都有记录（`completed` 导入要求的
- * 同一份覆盖，不看标签，1.4.11 B7b）与完成证据；request-another-attempt
+ * 分类到决定的机器规则（D7）：accept 要求并集 pass、没有未决的步骤（每一步都有记录或有效通过的来源，不看标签，
+ * 1.4.11 B7b、1.4.12 E1）与完成证据；request-another-attempt
  * 要求失败步骤全部可重跑（environment 只在 blocked 或已回答的 escalate 之后恢复时可重跑，§13.135）、
- * 容量未满、无连续 flaky、范围恰为未决步骤（失败的加上未观察且无基线的，W23）；blocked 要求
+ * 容量未满、无连续 flaky、范围恰为不是有效通过的步骤（失败的加上未决的，W23、1.4.12 E1）；blocked 要求
  * environment 失败或报告整体 blocked；escalate{product-defect} 要求存在 product-defect 步骤且映射只含这些步骤；
  * escalate{harness-defect} 要求点名的步骤都是合同替换能点名的（再跑定不下来的失败步骤，B4、B7b），且结果里没有
  * 产品缺陷（1.4.11 B4）。
@@ -717,7 +717,7 @@ function testDecisionRouteBlockers(
       const blockers: string[] = [];
       const verdict = deriveUnionVerdict(view.steps);
       if (verdict !== "pass") blockers.push(`verdict:${verdict}`);
-      for (const stepId of view.unreportedStepIds) blockers.push(`step-unreported:${stepId}`);
+      for (const stepId of undecidedStepIds(view.steps)) blockers.push(`step-unreported:${stepId}`);
       if (view.targetCompletion.status !== "confirmed") blockers.push("target-completion-pending");
       return blockers;
     }
@@ -840,7 +840,7 @@ const TEST_CONTRACT_OPTION_TEXT: Readonly<
 > = Object.freeze({
   en: Object.freeze({
     replace:
-      "Wakeflow closes this test generation and authorizes one replacement contract: the named steps may change, every other step stays word for word, and the new contract runs from the start. What Test recommended for each named step:",
+      "Wakeflow closes this test generation and authorizes one replacement contract: the named steps may change and every other step stays word for word. Steps that were not named and had passed keep their passes when the replacement leaves the environment and the setup policy as they are; otherwise every step runs again. What Test recommended for each named step:",
     keepWithRerun: (used: number, maximum: number) =>
       `The frozen contract stays and the Controller reviews this result again; a rerun of the failed steps is still possible (${used} of ${maximum} attempts used).`,
     keepWithoutRerun: (used: number, maximum: number, exhausted: boolean) =>
@@ -848,7 +848,7 @@ const TEST_CONTRACT_OPTION_TEXT: Readonly<
   }),
   "zh-Hans": Object.freeze({
     replace:
-      "这一代测试收尾，授权一份替换合同：点名的步骤可以改，其余步骤逐字不变，新合同从头跑。Test 对每个点名步骤的建议：",
+      "这一代测试收尾，授权一份替换合同：点名的步骤可以改，其余步骤逐字不变。替换合同不改环境与设置策略时，没点名、已通过的步骤保留它们的通过；否则每一步都重跑。Test 对每个点名步骤的建议：",
     keepWithRerun: (used: number, maximum: number) =>
       `冻结合同不变，由 Controller 再评这份结果；失败的步骤还能再跑（已用 ${used} 次，共 ${maximum} 次）。`,
     keepWithoutRerun: (used: number, maximum: number, exhausted: boolean) =>

@@ -46,7 +46,6 @@ import {
   WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION,
 } from "./contract.js";
 import {
-  type ComparableContractStep,
   deriveAnchorReferenceBlockers,
   deriveContractReplacementStepBlockers,
   deriveDependencyBlockers,
@@ -64,6 +63,7 @@ import {
   type SupplementCriteria,
 } from "./decide.js";
 import { parseAcceptanceCriteria } from "../../governance/ledger/requirement-acceptance.js";
+import type { ComparableContractStep } from "../../governance/result/test-step-view.js";
 
 /**
  * Wakeflow Capabilities / Tasking：`wakeflow_plan_target_task` 的效果。

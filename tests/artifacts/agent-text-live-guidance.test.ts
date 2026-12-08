@@ -1480,7 +1480,6 @@ test("1.4.11 B4：写错的测试步骤的出路——两份制品的评审参�
   // "选项留着不写"是判定的规则：带了就被拒。
   const view = {
     outcome: "completed" as const,
-    unreportedStepIds: [],
     targetCompletion: { status: "pending" as const },
     steps: [],
     attemptCount: 1,
@@ -1789,7 +1788,6 @@ test("1.4.11 B5：评审参考把出路写全——再跑还是走出路、needs
   ok(RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS.includes("harness-defect"));
   const view = (steps: readonly AdmissionStep[]) => ({
     outcome: "completed" as const,
-    unreportedStepIds: [],
     targetCompletion: { status: "pending" as const },
     steps,
     attemptCount: 1,
@@ -2039,7 +2037,6 @@ test("1.4.8：依交出去的一项做的决定把条目写进 delegatedItems；
       { decision: "blocked", independentChecks: [{ stepIds: ["ts-9"] }] },
       {
         outcome: "blocked",
-        unreportedStepIds: [],
         targetCompletion: { status: "pending" },
         steps: [],
         attemptCount: 1,

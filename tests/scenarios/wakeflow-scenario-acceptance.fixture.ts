@@ -182,7 +182,7 @@ export const SCENARIO_CATALOG: readonly ScenarioDefinition[] = Object.freeze([
     scenarioId: "card-07/test-contract-replacement",
     card: "07-results-and-review",
     title:
-      "harness-defect 的步骤按同一份冻结合同再跑仍失败；escalate{harness-defect} 带 Wakeflow 的两个记号把路由交给使用者，记号以外的回答被拒；选了换合同，旧目标收尾、路由进测试规划，替换合同要带谱系、没点名的步骤逐字不动；新一代通过接受，Demand 完成归档",
+      "harness-defect 的步骤按同一份冻结合同再跑仍失败；escalate{harness-defect} 带 Wakeflow 的两个记号把路由交给使用者，记号以外的回答被拒；选了换合同，旧目标收尾、路由进测试规划，替换合同要带谱系、没点名的步骤逐字不动；新一代沿用没点名的步骤，首次投递只跑换掉的那一步，只记那一步的 completed 导入与接受被接受，Demand 完成归档",
   },
   {
     scenarioId: "card-04/supplement-continuation",

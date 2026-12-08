@@ -182,24 +182,34 @@ the user can settle, or with `harness-defect` for a step that is itself wrong
 (below). Once the user has cleared the condition a blocked environment failure
 waited on (the unit resumes with `condition-cleared`), or has answered its
 escalation (`decision-recorded`), those environment steps may take another
-attempt of the same frozen contract, still inside the budget. Another attempt
-names the failed steps and every step the report left unobserved without an
-approved baseline, while passed steps keep their results and are not rerun;
-naming a passed step or leaving a pending one out is refused. Like
-rework, it carries at least one `failed` or `inconclusive` independent check
-with an `inconclusive` conclusion or `insufficient` evidence. Accept needs
-every step in the attempt's scope reported, whatever the result's label
-(`step-unreported:<id>`): a step a report omits is never waived.
+attempt of the same frozen contract, still inside the budget. Like rework,
+another attempt carries at least one `failed` or `inconclusive` independent
+check with an `inconclusive` conclusion or `insufficient` evidence.
+
+Each step is in one of three states, as the unit's `testSteps` show. A valid
+pass is recorded `pass`, or unrecorded with a `baseline` naming the result
+that saw it pass: an earlier attempt of this target, or an earlier generation
+carried over links that kept the accepted implementations, the environment,
+the setup policy and the step's words unchanged; a step's latest record
+decides. It is never named again (`step-scope:<id>`); accept needs every step
+to be one. A failed step, recorded otherwise, takes its classification's way.
+An undecided step, neither, keeps accept refused (`step-unreported:<id>`,
+whatever the label: an omitted step is never waived) and goes into the next
+attempt with the failed steps (`step-uncovered:<id>`) or the way they take;
+with the budget spent, escalate with `needs-decision`: the user's only act is
+to cancel. An attempt's work set is the contract's steps that are not a valid
+pass when the attempt starts - a rerun's named steps, else every step the link
+does not carry: the prompt's "run only" line, a `completed` import's coverage
+and the unit's `attemptScope` show it.
 
 For a product-defect escalation, map every failed product-defect step to its
 affected implementation baseline; do not include flakiness, harness, missing
 evidence or environment failures in that product repair authorization. Those
 failures remain in the report. After the product fix is accepted, plan the
-retest listing every acceptance criterion again - Test runs every step of its
-first attempt, since a step left unreported keeps the result from being
-accepted - and apply the usual failure classification rules. Only prior
-passing steps can supply a passing baseline; issuing a repair authorization
-does not turn another failed step into a pass.
+retest listing every acceptance criterion again: the accepted implementation
+changed, so nothing carries and its first attempt runs every step. The usual
+failure classification rules apply; a repair authorization does not turn
+another failed step into a pass.
 
 When a step or the harness that ran it is wrong - the step's expected value,
 method or setup contradicts the criterion or the code facts, or Test's own
@@ -209,7 +219,9 @@ when the step's text must change, as for every other failed step no rerun
 settles: one Test classed `needs-decision` or `out-of-scope`, and one `flaky`
 a second attempt in a row (its rerun is refused as `flaky-repeat:<id>`).
 Record `escalate` with classification `harness-defect` and `stepIds` naming
-those steps. Leave `userDecision.options` out: Wakeflow
+those steps; any other escalation that carries `stepIds` is refused
+(`escalation-steps-unexpected`), and never record a second escalation for
+the same question. Leave `userDecision.options` out: Wakeflow
 writes `replace-test-contract`, whose `impact` gives Test's recommended action
 for each named step (one line each, cut when long), and `keep-test-contract`,
 whose `impact` says whether a rerun remains. A passed or product-defect step
@@ -316,7 +328,10 @@ options and recommendation, then bring their answer back with
 Open its `text` with the user's own words in quotation marks - the sentence
 or two that decide it; your reading of them belongs in the review decision
 that follows, so the record keeps what they said apart from what you made of
-it. Cancellation can end that wait without inventing an answer; the escalation
+it. Give the user the options as the unit returns them, `impact` included; an
+answer naming none of them is asked once more with the options as given, never
+mapped to the one you prefer or completed with a value the user did not state.
+Cancellation can end that wait without inventing an answer; the escalation
 remains in history. A product-defect repair authorization instead returns the
 Demand to `implementation-delivery-planning`: plan the repair target from there.
 

@@ -2,6 +2,7 @@ import { isClosedTestGenerationPhase } from "../../contracts/vocabulary/wakeflow
 import { REPLACEABLE_PHASES } from "../../governance/demand/model/demand-aggregate-state-lifecycle.js";
 import { currentTestTargetsOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { acceptanceCriterionLabel, } from "../../governance/ledger/requirement-acceptance.js";
+import { unchangedStepIn, } from "../../governance/result/test-step-view.js";
 /**
  * Wakeflow Capabilities / Tasking：纯决定。
  *
@@ -188,7 +189,7 @@ export function deriveTestStepReferenceBlockers(input) {
 /**
  * 测试合同必须覆盖需求包验收标准的全部条目（§13.161 B4-1）：一个 Demand 当前代际只有一份测试
  * 合同，完成门又要求当前代际已接受的测试覆盖全集，漏掉的条目在规划时就拒绝，而不是归档时才发现
- * 无路可走。复测合同同样列全，第一轮每一步都要跑：范围内没有记录的步骤让结果接受不了（1.4.11 B7b）。
+ * 无路可走。复测合同同样列全；第一轮跑的是工作集——没被谱系沿用的步骤（1.4.12 E1）。
  * 并入了 supplement 包时全集是源需求与各包验收标准之和，包里的条目写作 `<requirementId>/ac-N`。
  */
 export function deriveTestContractCoverageBlockers(input) {
@@ -235,27 +236,18 @@ function testLineageBlockers(state, lineage) {
     }
     return Object.freeze(blockers);
 }
-function itemKeyOf(step) {
-    return `${step.requirementRef.recordDigest}\u0000${step.requirementRef.itemId}`;
-}
 /**
- * 替换合同（1.4.11 B4）里没被点名的步骤逐字不动：旧合同里每一个没点名的步骤，在新合同里按"记录摘要加条目"找到
- * 同一条验收标准的那一步，given/when/then 必须逐字相同，否则 `contract-step-changed:<旧 stepId>`。步骤标识按位置
- * 编号，换了次序也按条目对得上；并入 supplement 包时两个包各有自己的 ac-1，所以不只按条目号。点名的步骤可以改
- * （问题也可能在合同的别的成员里），合同的其余成员与任何一次复测一样由 Controller 写。这是这条路的规则：点名的
- * 步骤在被换掉的那一代没有通过记录（通过的步骤点不了），所以不会把旧基线带到改过的步骤上。
+ * 替换合同（1.4.11 B4）里没被点名的步骤逐字不动：旧合同里每一个没点名的步骤，在新合同里都要有没变的那一步
+ * （`unchangedStepIn`：同一条验收标准——记录摘要加条目——given/when/then 逐字相同），否则
+ * `contract-step-changed:<旧 stepId>`。步骤标识按位置编号，换了次序也按条目对得上；并入 supplement 包时两个包各有
+ * 自己的 ac-1，所以不只按条目号。点名的步骤可以改（问题也可能在合同的别的成员里，环境与设置策略也可以随替换改），
+ * 合同的其余成员与任何一次复测一样由 Controller 写。“步骤没变”是沿用读的同一个定义（1.4.12 E1）：没点名、没变的
+ * 步骤在新一代沿用它在被换掉的那一代的有效通过，前提是环境与设置策略也没变。
  */
 export function deriveContractReplacementStepBlockers(previousSteps, nextSteps, namedStepIds) {
-    const nextByItem = new Map(nextSteps.map((step) => [itemKeyOf(step), step]));
     return Object.freeze(previousSteps
         .filter((step) => !namedStepIds.includes(step.stepId))
-        .filter((step) => {
-        const next = nextByItem.get(itemKeyOf(step));
-        return (next === undefined ||
-            next.given !== step.given ||
-            next.when !== step.when ||
-            next.then !== step.then);
-    })
+        .filter((step) => unchangedStepIn(nextSteps, step) === null)
         .map((step) => `contract-step-changed:${step.stepId}`));
 }
 /** `dependsOn` 只能指向本 Demand 已规划的实现目标（R4）：未知的、或指向 test 目标的，逐条点名。 */

@@ -36,8 +36,9 @@ of test work, and it overrides one target rule: you do record managed evidence
   against the landing the implementation actually produced. Do not substitute a
   mock, a shortcut or a different environment for a step you cannot run - that
   step is unrun, and unrun is a reportable outcome.
-- Do not add steps, do not skip steps, do not rewrite a step because it looks
-  wrong. A step that is wrong is a harness defect you report.
+- Do not add steps, do not skip a step of the attempt's work set, do not
+  rewrite a step because it looks wrong. A step that is wrong is a harness
+  defect you report.
 - The Controller writes each step from the check its criterion has in a
   testing decision, and is asked to cite it in the step's given text. Find that
   check by the step's criterion - its requirement and its `ac-N`
@@ -133,16 +134,18 @@ of test work, and it overrides one target rule: you do record managed evidence
    `ts-2`, ... as the contract numbers them), what was observed, its evidence
    reference and digest, its verdict and, unless it passed, its failure
    classification. Wakeflow derives the overall verdict from these records -
-   do not assert it yourself. Import `completed` when every step in this
-   attempt's scope ran and passed, and `needs-review` only when a step is
-   unreported or needs the Controller's judgment. An unreported step is not
-   waived: no result is accepted while one is missing, and a step that passed
-   in an earlier run is not named for another attempt - so report every step
-   in scope. A refusal naming
+   do not assert it yourself. Import `completed` when every step of this
+   attempt's work set (`references/test-execution.md`) ran and passed, and
+   `needs-review` only when a step is unreported or needs the Controller's
+   judgment; a stopped run is labelled as that reference says. An unreported
+   step is not waived: no result is accepted while one is missing - so report
+   every step of the work set. A refusal naming
    `target-phase:test-delivery-prepared` means the Controller has not recorded
    the delivery outcome yet: wait a short while and import again. A wrong record noticed before the Controller
    decides is replaced by importing again with the supersedes field naming
-   the first import's result id; after a decision only another attempt can.
+   the first import's result id, recording every step that import recorded
+   (an import that drops one is refused); after a decision only another
+   attempt can.
 6. Send the returned wake-controller callback prompt to the Controller window
    by the one route the permit's host action gives - its transport field,
    never a guess from the prompt's wording:
@@ -161,5 +164,11 @@ for a reason you could not confirm.
 
 Stop and report without further attempts when the environment cannot be
 brought up, when the landing under test is not the one the contract names,
-when the attempt budget is spent, or when a stop condition the contract froze
-has been met.
+when the attempt budget is spent, when a stop condition the contract froze
+has been met, or when two steps in a row did not pass for the same cause: the
+same classification and the same obstruction - the same failing setup step,
+the same missing access, the same unreachable service - whatever verdict each
+was recorded with. A step classed `product-defect` never counts, and a pass or
+a different cause in between starts the count again; when in doubt, it is not
+the same cause. Every stop still records every step of the work set, as
+`references/test-execution.md` says under "Attempts and stop conditions".

@@ -51,9 +51,20 @@ report, never an edit.
    contract's own setup forbids what the step needs (its text has to change),
    `environment` when someone outside the contract must provide it.
 
+## The attempt's work set
+
+The attempt's work set is the contract's steps that are not a valid pass when
+the attempt starts: the steps the prompt's "run only" line lists, or every
+step when the prompt has no such line. A valid pass is a step an earlier
+attempt of this target recorded as passing, or one an earlier generation
+passed on the same product, environment and setup with the step's words
+unchanged; Wakeflow works this out and writes it into the prompt. The other
+steps keep their passes - do not run them again. Wherever these references
+and the skill speak of the steps you run, they mean the work set.
+
 ## Running one step
 
-For each approved step, in order:
+For each approved step of the work set, in order:
 
 1. Run it as written.
 2. Capture what it actually did: the output, the state, the observable
@@ -74,8 +85,8 @@ the runs and the rule before anyone saw a number. When the check states
 neither, say so in the risks, with how many runs you took and how you read
 them.
 
-Never report a step you did not run. An unrun step is reported as unrun, with
-the reason. There is no situation where inferring a step's result from a
+Never infer a step's result. An unrun step is reported as unrun, with the
+reason. There is no situation where inferring a step's result from a
 neighboring step is acceptable.
 
 A step whose check would also hold on the code before the change does not
@@ -167,6 +178,18 @@ instability you were supposed to surface.
 If a frozen stop condition is met, stop there, even mid-contract, and report
 which condition and what triggered it.
 
+No stop leaves a step without a record - a frozen condition, the spent budget,
+an environment that does not come up, or two steps stopped in a row by one
+cause (`SKILL.md`, "Stop conditions"). Record every step of the work set: a
+step you tried, with what it observed; a step you did not start, as `blocked`
+with the classification of the cause that stopped the run, its observation
+saying in plain words that it was not started and why ("not started: the run
+stopped after ts-1 and ts-2 were stopped by the failing seed script"), and
+citing the one managed record of the stop - steps may share evidence. That
+record does not say the step failed or would fail; it says it was not run, and
+names the observed cause. Label such a report `blocked` when no step is
+recorded `fail`, and `needs-review` otherwise.
+
 ## Evidence for a step
 
 A step's observation is only as good as the record behind it. Cite a managed
@@ -223,7 +246,7 @@ is the report that lets a defect through.
 
 Check your own records once, as the reviewer will:
 
-- every step inside this attempt's scope appears exactly once, none is
+- every step of this attempt's work set appears exactly once, none is
   invented and none is missing (a `completed` outcome requires all of them);
 - every evidence locator resolves to a managed record of this Demand and its
   digest matches;

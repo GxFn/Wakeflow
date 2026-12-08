@@ -12,12 +12,14 @@ import { createDeliveryRearm, } from "../../governance/delivery/delivery-rearm.j
 import { createTargetDeliveryProductDefectRemediationContext } from "../../governance/review/target-delivery-product-defect-remediation-context.js";
 import { createTargetDeliveryReworkContext } from "../../governance/review/target-delivery-rework-context.js";
 import { preparedEnvelopeOf, } from "../../governance/demand/demand-append.js";
+import { demandTestCarriedSources } from "../../governance/demand/demand-test-step-views.js";
 import { deliveryBearingTargetOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { windowSwitchedByRecords } from "../../application/observation/window-switched-records.js";
 import { observeHostAssetState } from "../../application/observation/workspace-observation.js";
+import { testAttemptWorkSet } from "../../governance/result/test-step-view.js";
 import { deriveTargetResultCallbackStatus, createTargetResultCallbackReissue, } from "../../governance/result/target-result-callback.js";
 import { parseControllerImplementationReviewDecision } from "../../governance/review/controller-implementation-review-decision.js";
 import { computeTaskPackageDigest, } from "../../governance/tasking/task-package.js";
@@ -310,7 +312,11 @@ async function testAttemptFor(context, target, taskPackage, testAttemptId) {
         failRecord(error, "$request.targetTaskId");
     }
 }
-function testContractSection(taskPackage, attempt) {
+/**
+ * prompt 里的测试合同。“只跑”是这次尝试的工作集（1.4.12 E1）：重跑的范围，或谱系沿用之后剩下的步骤；工作集是整份
+ * 合同时不写。
+ */
+function testContractSection(taskPackage, attempt, carried) {
     const contract = taskPackage.testContract;
     return Object.freeze({
         question: contract.question,
@@ -328,7 +334,7 @@ function testContractSection(taskPackage, attempt) {
         attemptOrdinal: attempt.ordinal,
         maxAttempts: contract.maxAttempts,
         stopConditions: contract.stopConditions,
-        rerunStepIds: attempt.mode === "rerun" ? attempt.rerunSource.stepIds : null,
+        runOnlyStepIds: testAttemptWorkSet(contract.steps, attempt.mode === "rerun" ? attempt.rerunSource.stepIds : null, carried),
     });
 }
 function renderPrompt(context, input, sources, pointer) {
@@ -600,7 +606,7 @@ async function prepareSources(context, target, taskPackage, route, binding) {
                 attachedWorktrees,
                 rework: null,
                 remediation: null,
-                testContract: testContractSection(taskPackage, attempt),
+                testContract: testContractSection(taskPackage, attempt, demandTestCarriedSources(await context.events.history(), taskPackage)),
             },
             attempt,
             reworkSource: null,

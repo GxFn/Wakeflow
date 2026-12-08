@@ -146,6 +146,8 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
   let acceptedOutcome: ReturnType<typeof createDeliveryOutcomeFixture> | undefined;
   let rejected = prepared;
   let rejectedOutcome: ReturnType<typeof createDeliveryOutcomeFixture> | undefined;
+  let indeterminate = prepared;
+  let indeterminateOutcome: ReturnType<typeof createDeliveryOutcomeFixture> | undefined;
   for (const candidate of observedCases) {
     const outcome = createDeliveryOutcomeFixture({
       claim,
@@ -174,14 +176,28 @@ test("Demand 聚合保存任务决策所需的最小 authority 与 target 摘要
       rejected = observed;
       rejectedOutcome = outcome;
     }
+    if (current.phase === "host-effect-indeterminate") {
+      indeterminate = observed;
+      indeterminateOutcome = outcome;
+    }
   }
 
-  if (rejectedOutcome === undefined || acceptedOutcome === undefined) {
-    throw new Error("Expected accepted and rejected outcome fixtures.");
+  if (
+    rejectedOutcome === undefined ||
+    acceptedOutcome === undefined ||
+    indeterminateOutcome === undefined
+  ) {
+    throw new Error("Expected accepted, rejected and indeterminate outcome fixtures.");
   }
   // accepted 之后不能再记录结局。
   throws(
     () => recordDeliveryOutcomeInDemandAggregateState(accepted, acceptedOutcome),
+    (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
+  );
+  // indeterminate 之后再记一次只能有结论；再记 indeterminate 由聚合自己拒绝（服务先以 landing-evidence-missing
+  // 拒绝，这一条守着手写或回放的事件；1.4.12 T0c 复审 S1）。
+  throws(
+    () => recordDeliveryOutcomeInDemandAggregateState(indeterminate, indeterminateOutcome),
     (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
   );
   const rearm = createDeliveryRearmFixture(envelope, rejectedOutcome);

@@ -1,6 +1,7 @@
 import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import {
   type WakeflowRearmableTargetPhase,
+  wakeflowOutcomeRecording,
   wakeflowRearmablePhase,
   wakeflowTargetPhaseAdmission,
 } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
@@ -424,13 +425,10 @@ export function recordDeliveryOutcomeInDemandAggregateState(
   ) {
     fail("transition", "$/targetTasks");
   }
-  const firstOutcome =
-    target.phase === "delivery-prepared" || target.phase === "test-delivery-prepared";
-  const reevaluation =
-    target.phase === "host-effect-indeterminate" ||
-    target.phase === "test-host-effect-indeterminate";
-  if (!firstOutcome && !reevaluation) fail("transition", "$/targetTasks");
-  if (reevaluation && outcome.disposition === "indeterminate") {
+  // 哪些阶段能记、哪一次是再记，与投递切片的守卫读同一张表（contracts 的阶段表旁）。
+  const recording = wakeflowOutcomeRecording(target.phase);
+  if (recording === null) fail("transition", "$/targetTasks");
+  if (recording === "reevaluation" && outcome.disposition === "indeterminate") {
     fail("transition", "$/targetTasks");
   }
   const workType = target.workType === "test" ? "test" : "implementation";

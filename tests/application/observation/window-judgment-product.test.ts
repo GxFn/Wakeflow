@@ -5,18 +5,14 @@ import {
   judgeWindow,
   WINDOW_CONDITIONS,
   WINDOW_STALL_QUIET_MILLISECONDS,
-  type WindowDeliveryFacts,
   type WindowFacts,
-  type WindowPresence,
   type WindowVerdict,
 } from "../../../src/application/observation/window-judgment.js";
 import {
   WAKEFLOW_WINDOW_ACTIONS,
   WAKEFLOW_WINDOW_ASK_REASONS,
-  WAKEFLOW_WINDOW_SCREENS,
 } from "../../../src/contracts/vocabulary/wakeflow-window-judgment.js";
-import { CLAUDE_CODE_HOST } from "../../../src/hosts/claude-code/claude-code-host.js";
-import { CODEX_HOST } from "../../../src/hosts/codex/codex-host.js";
+import { product } from "./window-judgment-product.fixture.js";
 
 /**
  * 级别 0（纯逻辑）：窗口判断在事实的乘积上穷举（1.4.12 T0a，调研 s8 #11）。同目录的 `window-judgment.test.ts` 逐行
@@ -26,122 +22,6 @@ import { CODEX_HOST } from "../../../src/hosts/codex/codex-host.js";
  * 在等与版本旧；清空与换会话只在凭进程认得出会话的传输上、互斥，在场且跑的就是绑定会话时都不成立；没有认领时没有
  * 投递事实；检出的分支只在检出没了时有值。
  */
-
-const BOUND = "session-bound";
-/** 判断读的三条，与汇集读的那一条（凭进程认不认得出会话）。 */
-const TRANSPORTS = [
-  CLAUDE_CODE_HOST.transports.tmux,
-  CLAUDE_CODE_HOST.transports.desktop,
-  CODEX_HOST.transports["project-thread"],
-].map(({ restartInPlace, windowLaunch, clearedSessionReturn, clearedSessionRebind }) => ({
-  judgment: { restartInPlace, windowLaunch, clearedSessionReturn },
-  rebind: clearedSessionRebind === "helper-observation",
-}));
-const CHECKOUTS = [
-  ["not-applicable", "unknown"],
-  ["present", "unknown"],
-  ["unknown", "unknown"],
-  ["missing", "present"],
-  ["missing", "absent"],
-  ["missing", "unknown"],
-] as const;
-const DELIVERIES: readonly (Readonly<WindowDeliveryFacts> | null)[] = [
-  null,
-  ...[null, { recordId: "landing", recordedAt: "2026-12-07T08:00:00.000Z" }].flatMap((landing) =>
-    [false, true].flatMap((resultImported) =>
-      [0, 1].flatMap((outsidePromptsSinceLanding) =>
-        [WINDOW_STALL_QUIET_MILLISECONDS - 1, WINDOW_STALL_QUIET_MILLISECONDS].map(
-          (quietMilliseconds) => ({
-            landing,
-            resultImported,
-            outsidePromptsSinceLanding,
-            quietMilliseconds,
-          }),
-        ),
-      ),
-    ),
-  ),
-];
-
-function presences(bound: boolean): WindowPresence[] {
-  const running = bound ? [BOUND, null, "session-other"] : [null, "session-other"];
-  return [
-    { kind: "unknown" },
-    { kind: "unobservable" },
-    { kind: "absent", resumable: false },
-    { kind: "absent", resumable: true },
-    ...running.flatMap((sessionId) =>
-      WAKEFLOW_WINDOW_SCREENS.map((screen) => ({ kind: "present" as const, sessionId, screen })),
-    ),
-  ];
-}
-
-const flags = (varies: boolean) => (varies ? [false, true] : [false]);
-
-type SessionFacts = Pick<
-  WindowFacts,
-  "presence" | "cleared" | "switched" | "conversed" | "hostAwaitingUser" | "stale"
->;
-
-/** 会话一面：没有绑定的窗口只有在场；清空与换会话互斥，只在认得出会话、跑的不是绑定会话时成立。 */
-function sessionFacts(bound: boolean, rebind: boolean): SessionFacts[] {
-  return presences(bound).flatMap((presence) => {
-    const runsBound = presence.kind === "present" && presence.sessionId === BOUND;
-    const changes: [boolean, boolean][] =
-      bound && rebind && !runsBound
-        ? [
-            [false, false],
-            [true, false],
-            [false, true],
-          ]
-        : [[false, false]];
-    return changes.flatMap(([cleared, switched]) =>
-      flags(bound).flatMap((conversed) =>
-        flags(bound).flatMap((hostAwaitingUser) =>
-          flags(bound).map((stale) => ({
-            presence,
-            cleared,
-            switched,
-            conversed,
-            hostAwaitingUser,
-            stale,
-          })),
-        ),
-      ),
-    );
-  });
-}
-
-/** 认领一面：检出、是不是自己、认领与（只在有认领时的）投递事实。 */
-const HOLDINGS = CHECKOUTS.flatMap(([checkout, checkoutBranch]) =>
-  [false, true].flatMap((self) =>
-    [false, true].flatMap((claimHeld) =>
-      (claimHeld ? DELIVERIES : [null]).map((delivery) => ({
-        checkout,
-        checkoutBranch,
-        self,
-        claimHeld,
-        delivery,
-      })),
-    ),
-  ),
-);
-
-function* product(): Generator<WindowFacts> {
-  for (const { judgment: transport, rebind } of TRANSPORTS)
-    for (const binding of ["registered", "unregistered", "unobserved"] as const) {
-      const bound = binding === "registered";
-      for (const session of sessionFacts(bound, rebind))
-        for (const holding of HOLDINGS)
-          yield {
-            binding,
-            boundSessionId: bound ? BOUND : null,
-            transport,
-            ...session,
-            ...holding,
-          };
-    }
-}
 
 const screenOf = (facts: WindowFacts) =>
   facts.presence.kind === "present" ? facts.presence.screen : "unknown";

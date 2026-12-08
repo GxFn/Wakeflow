@@ -6,8 +6,8 @@
  * `governance/controller/demand-controller-route.ts` 的实现前沿描述从它派生，
  * `tests/contracts/vocabulary/wakeflow-target-phases.test.ts` 核对聚合的阶段联合、Post-Acceptance 的 stage
  * 名与 decide 的许可都与它一致。rearm 的上限本身是 governance/delivery 的常量；这里只表达"rearm 用尽后
- * 才准备新信封"这一关系。聚合的转移守卫仍独立编码（它核对的是整条命令，不只阶段），由同一份测试与
- * 聚合测试覆盖。
+ * 才准备新信封"这一关系。聚合的转移守卫核对的是整条命令，不只阶段：其中能记投递结局的阶段读本文件末尾的
+ * `wakeflowOutcomeRecording`，其余由同一份测试与聚合测试覆盖。
  */
 
 export const WAKEFLOW_IMPLEMENTATION_TARGET_PHASES = Object.freeze([
@@ -280,4 +280,25 @@ export function wakeflowRearmablePhase(phase: string): phase is WakeflowRearmabl
     wakeflowTargetPhaseAdmission("implementation", phase)?.rearm === true ||
     wakeflowTargetPhaseAdmission("test", phase)?.rearm === true
   );
+}
+
+/**
+ * 能记下投递结局的阶段（1.4.12 T0c）：投递准备好了是第一次处置，indeterminate 之后再记一次（落地记录到了，或
+ * Controller 显式解决）。与 rearm 那一列同一个用意：投递切片的守卫（别的阶段拒绝 `target-phase:<阶段>`）、聚合的
+ * 转移守卫与窗口步骤的测试读这一张表，改表即同时改这几处。
+ */
+const WAKEFLOW_OUTCOME_RECORDING_PHASES = Object.freeze({
+  "delivery-prepared": "first",
+  "test-delivery-prepared": "first",
+  "host-effect-indeterminate": "reevaluation",
+  "test-host-effect-indeterminate": "reevaluation",
+}) satisfies Readonly<
+  Partial<Record<WakeflowImplementationTargetPhase | WakeflowTestTargetPhase, string>>
+>;
+
+/** 该阶段记下的投递结局是第一次还是再记一次；不能记为 null。 */
+export function wakeflowOutcomeRecording(phase: string): "first" | "reevaluation" | null {
+  const table: Readonly<Record<string, "first" | "reevaluation">> =
+    WAKEFLOW_OUTCOME_RECORDING_PHASES;
+  return Object.hasOwn(table, phase) ? (table[phase] ?? null) : null;
 }

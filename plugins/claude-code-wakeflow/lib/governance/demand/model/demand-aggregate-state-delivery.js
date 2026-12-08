@@ -1,4 +1,4 @@
-import { wakeflowRearmablePhase, wakeflowTargetPhaseAdmission, } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
+import { wakeflowOutcomeRecording, wakeflowRearmablePhase, wakeflowTargetPhaseAdmission, } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeCanonicalJsonSha256Digest } from "../../../foundation/crypto/canonical-json-sha256.js";
 import { deliveryPurpose } from "../../delivery/delivery-envelope.js";
 import { DELIVERY_REARM_LIMIT } from "../../delivery/delivery-rearm.js";
@@ -289,12 +289,11 @@ export function recordDeliveryOutcomeInDemandAggregateState(current, outcome) {
         target.currentDelivery.fence.claimDigest !== outcome.fence.claimDigest) {
         fail("transition", "$/targetTasks");
     }
-    const firstOutcome = target.phase === "delivery-prepared" || target.phase === "test-delivery-prepared";
-    const reevaluation = target.phase === "host-effect-indeterminate" ||
-        target.phase === "test-host-effect-indeterminate";
-    if (!firstOutcome && !reevaluation)
+    // 哪些阶段能记、哪一次是再记，与投递切片的守卫读同一张表（contracts 的阶段表旁）。
+    const recording = wakeflowOutcomeRecording(target.phase);
+    if (recording === null)
         fail("transition", "$/targetTasks");
-    if (reevaluation && outcome.disposition === "indeterminate") {
+    if (recording === "reevaluation" && outcome.disposition === "indeterminate") {
         fail("transition", "$/targetTasks");
     }
     const workType = target.workType === "test" ? "test" : "implementation";

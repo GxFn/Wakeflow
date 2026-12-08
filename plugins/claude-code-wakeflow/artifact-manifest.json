@@ -465,8 +465,8 @@
     },
     {
       "path": "lib/capabilities/delivery/service.js",
-      "bytes": 68906,
-      "sha256": "sha256:7124279e6ef0ccaff99752a6d0f75ffbf97c11e50f5d214a47dfddc5b54f3a4c",
+      "bytes": 68934,
+      "sha256": "sha256:a730701ed13aa0dd30f4a7f00bfae5df2bce04a39726ffc222126204b49a4505",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1662,8 +1662,8 @@
     },
     {
       "path": "lib/contracts/vocabulary/wakeflow-target-phases.js",
-      "bytes": 7835,
-      "sha256": "sha256:bad6ffda6bd5ba731e0b98e2888e8d7bce0a7fb9a1c71b24eb2460cba3eaf280",
+      "bytes": 8804,
+      "sha256": "sha256:038d5a39d0a3539b188576a7032bd0c30af591925e4bd52214f4a1e221eee50d",
       "mode": "0644",
       "scope": "shared"
     },
@@ -2656,8 +2656,8 @@
     },
     {
       "path": "lib/governance/demand/model/demand-aggregate-state-delivery.js",
-      "bytes": 18286,
-      "sha256": "sha256:41706534180296f80394d83ed26612977b38ba555defb9589edc0bd535dbd7ff",
+      "bytes": 18261,
+      "sha256": "sha256:2a4a45c5f7c48fb42b897f2ef170a58ab55e8de43bab3ebb67ac9a5d9e0d8786",
       "mode": "0644",
       "scope": "shared"
     },

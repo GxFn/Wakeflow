@@ -1,4 +1,5 @@
 import path from "node:path";
+import { wakeflowOutcomeRecording } from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeSha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
@@ -1010,14 +1011,11 @@ function assertOutcomeRecordable(target, claimDigest) {
     if (target.currentDelivery.fence.claimDigest !== claimDigest) {
         fail("precondition-failed", "fence-mismatch", "$request.claimDigest");
     }
-    const currentlyIndeterminate = target.phase === "host-effect-indeterminate" ||
-        target.phase === "test-host-effect-indeterminate";
-    if (!currentlyIndeterminate &&
-        target.phase !== "delivery-prepared" &&
-        target.phase !== "test-delivery-prepared") {
+    // 阶段许可只有一份：contracts 的 Target 阶段表旁那一张（聚合的转移守卫读同一张）。
+    const recording = wakeflowOutcomeRecording(target.phase);
+    if (recording === null)
         rejectWith([`target-phase:${target.phase}`], "$request.deliveryId");
-    }
-    return currentlyIndeterminate;
+    return recording === "reevaluation";
 }
 function decideOutcome(context, input, envelope, records, currentlyIndeterminate) {
     const resolution = input.resolution;

@@ -22,3 +22,5 @@
 | [e3a-probe-notes.md](./e3a-probe-notes.md) | E3a probe on tmux: what the server resolves a second pod's Controller as (times in UTC) | 135 |
 | [n1-review.md](./n1-review.md) | 1.4.12 N1 - independent review (the planning gap on the route and the choice of next) | 178 |
 | [n1-second-look.md](./n1-second-look.md) | 1.4.12 N1 - second look at the fix pass | 130 |
+| [e1b-review.md](./e1b-review.md) | 第 E1b 批（测试步骤的三种状态）的独立评审：1 处必须改（取代报告抹掉沿用步骤的失败记录）、3 处应改、4 处小问题 | 200 |
+| [e1b-second-look.md](./e1b-second-look.md) | 第 E1b 批改正之后的复看：再改一处才落地（取代规则对 needs-review 的报告没有测试） | 81 |

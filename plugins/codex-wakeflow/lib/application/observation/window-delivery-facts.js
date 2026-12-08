@@ -26,7 +26,11 @@ async function landingOf(input, outcomes) {
             sessionId: read.record.sessionId,
         });
 }
-/** 落地之后会话里的记录：不是 Controller 发的提示条数，与最后一条记录之后静了多久。 */
+/**
+ * 落地之后会话里的记录：不是 Controller 发的提示条数、续跑短句条数，与最后一条记录之后静了多久。推过几次（判断的
+ * 上限读它，L07 GP3）数的是：落地的会话里、落地之后、摘要等于这个窗口某条推送记录的提示——助手写下推送记录的
+ * 每一种短句都算，重启带过去的那句也在内；三行把关：读全了才数、只读落地的会话、只认这个窗口的推送记录。
+ */
 async function afterLanding(input, landing) {
     const signal = input.signal === undefined ? {} : { signal: input.signal };
     const inventory = await readHostHookObservations(input.root, input.hostId, { sessionId: landing.sessionId, since: landing.recordedAt, limit: HOST_HOOK_RECORDS_MAXIMUM }, signal);
@@ -45,6 +49,7 @@ async function afterLanding(input, landing) {
     const latest = Math.max(Date.parse(landing.recordedAt), ...records.map((record) => Date.parse(record.recordedAt)));
     return Object.freeze({
         outside: prompts.outsidePrompts,
+        nudges: prompts.nudgePrompts,
         quietMilliseconds: Math.max(0, Date.parse(input.now) - latest),
     });
 }
@@ -57,6 +62,7 @@ async function readDeliveryFacts(input, demandRoot) {
             landing: null,
             resultImported,
             outsidePromptsSinceLanding: 0,
+            nudgesSinceLanding: 0,
             quietMilliseconds: 0,
         });
     }
@@ -67,6 +73,7 @@ async function readDeliveryFacts(input, demandRoot) {
         landing: Object.freeze({ recordId: landing.recordId, recordedAt: landing.recordedAt }),
         resultImported,
         outsidePromptsSinceLanding: after.outside,
+        nudgesSinceLanding: after.nudges,
         quietMilliseconds: after.quietMilliseconds,
     });
 }

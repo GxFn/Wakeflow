@@ -309,7 +309,10 @@ dialog or menu instead of its input box, or that box holds typed text - a draft
 on any of its lines; `--force` does not bypass this. Nothing was sent and
 nothing is recorded yet: tell the user which window it is and let them answer
 the dialog or clear the draft there - never send keys to it yourself - then send
-the same permit again. Record a refusal and re-arm only when the window cannot be
+the same permit again. When the host refuses the `deliver` command or cannot
+judge it, nothing was sent either: say so and that the delivery is still
+prepared, send it again when the user says to continue, and never hand the
+user a command to run. Record a refusal and re-arm only when the window cannot be
 brought back to its prompt; the helper's `attempt` then goes in unchanged, its
 `failure {code, summary}` being the host's own reason in the outcome record.
 Readback is only screen text and never proves landing. Every `deliver` output
@@ -383,7 +386,9 @@ the task package is already in that session. `wait-for-turn` or `none` means
 it is still working or not yet quiet long enough: leave it. `ask-user` means
 the window waits for the user - a dialog, a menu, typed input, a permission
 or a login (status shows its `attention` as `needed`) - so tell them which
-window and what it asks for; never push text at such a window.
+window and what it asks for; never push text at such a window. After three
+pushes it reads `ask-user` (`nudges-exhausted`): tell the user that window
+stays idle without a result and let them look at it.
 
 Nothing calls you back when a callback never comes. Where your host gives a
 session a tool to schedule one prompt to itself (on Claude Code, `CronCreate`

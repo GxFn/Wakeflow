@@ -1,4 +1,5 @@
 import path from "node:path";
+import { DELIVERY_PROMPT_EARLIER_SESSION, DELIVERY_PROMPT_LISTED_ENTRIES, deliveryPromptPackageLines, testContractPromptLines, } from "../../governance/delivery/delivery-prompt-capacity.js";
 import { fail } from "../../kernel/error.js";
 import { DELIVERY_PROMPT_MAXIMUM_CHARACTERS, renderPromptPermitIdLine, } from "../../kernel/prompt-digest.js";
 import { DELIVERY_REQUIRED_SKILLS } from "./decide.js";
@@ -39,7 +40,7 @@ export function deliveryPromptRequirementMembers(base, selected, supplements) {
         return member === undefined ? [] : [member];
     }));
 }
-const MAXIMUM_ANCHORS = 4;
+const MAXIMUM_ANCHORS = DELIVERY_PROMPT_LISTED_ENTRIES;
 const RETURN_TOOL = "wakeflow_import_target_result";
 const LABELS = Object.freeze({
     en: Object.freeze({
@@ -113,10 +114,9 @@ function section(title, lines) {
 // 提示词只列前 MAXIMUM_ANCHORS 条；多出来的点明条数，目标窗口才知道要去任务包里找（§13.134 现场：第 5 条被静默略去）。
 // 禁止边界同样只列前 MAXIMUM_ANCHORS 条并点明其余条数（复审 D8）：此前只渲染第一条，其余静默丢失。
 function forbiddenLines(taskPackage, labels) {
-    const forbidden = taskPackage.boundaries.forbidden;
-    const hidden = forbidden.length - MAXIMUM_ANCHORS;
+    const hidden = taskPackage.boundaries.forbidden.length - MAXIMUM_ANCHORS;
     return [
-        ...forbidden.slice(0, MAXIMUM_ANCHORS).map((entry) => `- forbidden: ${entry}`),
+        ...deliveryPromptPackageLines(taskPackage).forbidden,
         ...(hidden > 0 ? [`- … ${hidden} ${labels.moreBoundaries}`] : []),
     ];
 }
@@ -220,26 +220,13 @@ function remediationLines(input, labels) {
 }
 function testLines(input, labels) {
     const contract = input.testContract;
-    if (contract === null)
+    return contract === null ? [] : section(labels.test, testContractPromptLines(contract));
+}
+function earlierSessionLines(input) {
+    if (!input.earlierSession)
         return [];
-    return section(labels.test, [
-        `- question: ${contract.question}`,
-        `- object boundary: ${contract.objectBoundary}`,
-        `- attempt: ${contract.attemptOrdinal} of ${contract.maxAttempts}`,
-        // 工作集不是整份合同时点明范围（§13.135 现场：第 2 次尝试的 prompt 列出全部步骤，没说只跑 ts-5）。
-        ...(contract.runOnlyStepIds === null
-            ? []
-            : [
-                `- run only: ${contract.runOnlyStepIds.join(", ")} (the other steps keep their earlier passing results; do not run them again)`,
-            ]),
-        `- environment: ${contract.environmentMemberRef}`,
-        `- setup: ${contract.setupDirective}`,
-        ...contract.steps.map((step) => `- ${step.stepId}: given ${step.given}; when ${step.when}; then ${step.then}`),
-        ...(contract.allowedSkills.length === 0
-            ? []
-            : [`- allowed skills: ${contract.allowedSkills.join(", ")}`]),
-        ...contract.stopConditions.map((condition) => `- stop when: ${condition}`),
-    ]);
+    const [title, line] = DELIVERY_PROMPT_EARLIER_SESSION[input.language];
+    return section(title, [line]);
 }
 /** 确定性渲染可移植 prompt（不含绝对路径；工作区根只以相对窗口根的路径出现）。 */
 export function renderDeliveryPortablePrompt(input) {
@@ -250,11 +237,12 @@ export function renderDeliveryPortablePrompt(input) {
         `${labels.header}: ${input.displayTitle}/${taskPackage.targetTaskId}`,
         ...section(labels.goal, [input.authored.goal]),
         ...section(labels.focus, input.authored.focus.map((entry) => `- ${entry}`)),
-        ...section(labels.context, [taskPackage.confirmedContext[0] ?? taskPackage.objective]),
+        ...section(labels.context, [deliveryPromptPackageLines(taskPackage).context]),
         ...section(labels.boundary, [
             `- ${input.authored.boundary}`,
             ...forbiddenLines(taskPackage, labels),
         ]),
+        ...earlierSessionLines(input),
         ...(workType === "implementation"
             ? section(labels.anchors, anchorLines(taskPackage, labels))
             : []),

@@ -1,7 +1,7 @@
 import nodePath from "node:path";
 import { WAKEFLOW_HOOK_HOST_ARGUMENT, WAKEFLOW_HOOK_STDIN_MAXIMUM_BYTES, WAKEFLOW_WRITE_GUARD_MARKER, } from "../contracts/vocabulary/wakeflow-hook-protocol.js";
 import { parseWakeflowHostId } from "../kernel/layout.js";
-import { isEqualOrUnder, isRecord, matchingWorkspaces, parseHookStdinObject, readWakeflowConfigRecord, realpathOrNull, resolveSubject, sessionBoundWindowIds, } from "./wakeflow-hook-workspaces.js";
+import { configuredLedgerRoot, isEqualOrUnder, isRecord, matchingWorkspaces, parseHookStdinObject, readWakeflowConfigRecord, realpathOrNull, resolveSubject, sessionBoundWindowIds, } from "./wakeflow-hook-workspaces.js";
 /**
  * Wakeflow Entrypoint / Hook Write Guard：受管路径的写守卫（ADR-0020 决定 6 的 2026-11-16 补充，open-items X30）。
  *
@@ -137,19 +137,6 @@ function everyBoundWindowIsGuarded(topology, windowIds) {
     }
     return true;
 }
-/**
- * 配置里的账本根（绝对路径）。读不出即 null；账本根等于工作区根或包着它时也当作读不出——那样的配置会让
- * 整个工作区都变成"受管"，守卫宁可不拦账本也不挡住所有编辑。
- */
-function ledgerRootOf(root, config) {
-    const storage = config.storage;
-    if (!isRecord(storage) || typeof storage.ledgerRoot !== "string")
-        return null;
-    if (storage.ledgerRoot.length === 0)
-        return null;
-    const ledgerRoot = nodePath.resolve(root, storage.ledgerRoot);
-    return isEqualOrUnder(root, ledgerRoot) ? null : ledgerRoot;
-}
 async function underAnyDirectory(targets, directories) {
     for (const directory of directories) {
         for (const spelling of await spellingsOf(directory)) {
@@ -169,7 +156,7 @@ async function isAnyFile(targets, files) {
     return false;
 }
 async function targetIsManaged(root, config, targets) {
-    const ledgerRoot = ledgerRootOf(root, config);
+    const ledgerRoot = configuredLedgerRoot(root, config);
     const directories = [
         ...WAKEFLOW_WRITE_GUARD_MANAGED_PATHS.directories.map((entry) => nodePath.join(root, entry)),
         ...(ledgerRoot === null ? [] : [ledgerRoot]),

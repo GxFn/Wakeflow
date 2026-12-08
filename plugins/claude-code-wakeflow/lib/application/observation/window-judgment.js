@@ -16,6 +16,11 @@ export const WINDOW_CONDITIONS = Object.freeze([
  * 回答的停顿；现场量过之后再调。
  */
 export const WINDOW_STALL_QUIET_MILLISECONDS = 10 * 60 * 1000;
+/**
+ * 一份投递落地之后至多推几次继续的话（第 8 行；1.4.12 E1a，L07 GP3）。推过这么多次它仍停下，再推也一样：请使用者
+ * （`nudges-exhausted`）。次数就是落地之后目标会话里认作 Controller 推的提示条数，从已有的记录数，不另存。
+ */
+export const WINDOW_NUDGE_LIMIT = 3;
 function plain(action) {
     return { action, reason: null };
 }
@@ -167,7 +172,13 @@ export const WINDOW_JUDGMENT_TABLE = Object.freeze([
         act: () => ask("session-switched"),
     },
     { condition: "stale", holds: (facts) => facts.stale, act: staleAction },
-    { condition: "stalled", holds: stalled, act: () => plain("continue") },
+    {
+        condition: "stalled",
+        holds: stalled,
+        act: (facts) => (facts.delivery?.nudgesSinceLanding ?? 0) >= WINDOW_NUDGE_LIMIT
+            ? ask("nudges-exhausted")
+            : plain("continue"),
+    },
     {
         condition: "awaiting-user",
         holds: (facts) => awaitingUserReason(facts) !== null,

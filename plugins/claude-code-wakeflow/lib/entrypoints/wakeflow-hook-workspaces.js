@@ -283,7 +283,21 @@ async function readWorkspaceDeclaration(root) {
     const supportSurfaces = declaredPaths(config.topology, "supportSurfaces");
     if (repositories === null || supportSurfaces === null)
         return null;
-    return Object.freeze({ root, repositories, supportSurfaces });
+    const ledgerRoot = configuredLedgerRoot(root, config);
+    return Object.freeze({ root, repositories, supportSurfaces, ledgerRoot });
+}
+/**
+ * 配置里的账本根（绝对路径）。读不出即 null；账本根等于工作区根或包着它时也当作读不出——那样的配置会让
+ * 整个工作区都变成"受管"，守卫宁可不拦账本也不挡住所有编辑；定位也不因此把父目录下的一切认作这个工作区。
+ */
+export function configuredLedgerRoot(root, config) {
+    const storage = config.storage;
+    if (!isRecord(storage) || typeof storage.ledgerRoot !== "string")
+        return null;
+    if (storage.ledgerRoot.length === 0)
+        return null;
+    const ledgerRoot = nodePath.resolve(root, storage.ledgerRoot);
+    return isEqualOrUnder(root, ledgerRoot) ? null : ledgerRoot;
 }
 export function isEqualOrUnder(subject, target) {
     if (subject === target)
@@ -302,6 +316,12 @@ async function workspaceMatches(declaration, subject) {
         return true;
     for (const surface of declaration.supportSurfaces) {
         if (await declaredPathMatches(declaration.root, surface, subject, false))
+            return true;
+    }
+    // 并列的账本目录（F14）：投递的阅读次序把窗口指进账本，会话 cd 进去之后仍是这个工作区的会话。
+    const ledger = declaration.ledgerRoot === null ? null : await realpathOrNull(declaration.ledgerRoot);
+    if (ledger !== null && !isEqualOrUnder(declaration.root, ledger)) {
+        if (isEqualOrUnder(subject.path, ledger))
             return true;
     }
     for (const repository of declaration.repositories) {

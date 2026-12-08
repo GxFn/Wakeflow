@@ -122,7 +122,7 @@ Do the steps as given, one call each, then inspect again:
 | `cleared` | `/clear` was typed there: the same process runs a session the binding does not name, so no delivery to it can be shown to land | `adopt-session`; holding work, `return-to-session` where the host can go back to the bound conversation, `ask-user` where it cannot |
 | `switched` | another conversation was resumed in that window | `ask-user` |
 | `stale` | it started under an older plugin | `restart-in-place` once idle, `return-to-session` when it holds a landed delivery whose result is not in (its outdated server refuses that import, so the continue phrase goes with the restart), `wait-for-turn` while it works, `launch-and-bind` when it never held a conversation (`wait-for-turn` while it holds a claim), `ask-user` for a dialog, menu or typed input. Where the host restarts a session on its next message: nothing unless it holds such a delivery, and then `wait-for-turn` while it works, `ask-user` for a dialog, menu or typed input, otherwise `ask-user` (`stale-holding-work`) |
-| `stalled` | its delivery landed, no result came back, it sits idle and nobody else has prompted it for ten minutes | `continue` |
+| `stalled` | its delivery landed, no result came back, it sits idle and nobody else has prompted it for ten minutes | `continue`; `ask-user` (`nudges-exhausted`) once it was pushed three times |
 | `awaiting-user` | a dialog, a menu, typed input, or the host waiting for the user there | `ask-user` |
 | `nominal` | none of these | `none` |
 

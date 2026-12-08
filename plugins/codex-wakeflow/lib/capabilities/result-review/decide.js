@@ -169,14 +169,15 @@ export function derivePrivacyRules(texts) {
     return Object.freeze([...kinds].sort());
 }
 /** 完成证据：目标会话在 `reportedAt` 之后的第一条 Stop 或 turn-complete 记录（§13.87 D2）。 */
-export function deriveTargetCompletion(records, reportedAt) {
+export function deriveTargetCompletion(records, reportedAt, sessionReplaced = false) {
     const reported = Date.parse(reportedAt);
     const record = [...records]
         .filter((entry) => (entry.event === "stop" || entry.event === "turn-complete") &&
         Date.parse(entry.recordedAt) >= reported)
         .sort((left, right) => Date.parse(left.recordedAt) - Date.parse(right.recordedAt))[0];
-    if (record === undefined)
-        return Object.freeze({ status: "pending" });
+    if (record === undefined) {
+        return Object.freeze({ status: sessionReplaced ? "session-replaced" : "pending" });
+    }
     return Object.freeze({
         status: "confirmed",
         recordId: record.recordId,
@@ -279,6 +280,14 @@ function deriveAnchorEvidenceBlockers(view, anchorEvidence) {
         if (!claimed.has(anchorId))
             blockers.push(`anchor-evidence:uncovered:${anchorId}`);
     }
+    return [...blockers, ...unknownBindingBlockers(view, anchorEvidence)];
+}
+/**
+ * 绑定里点名的锚点与证据都得存在：不是任务包验收锚点的锚点、不是本 Demand 已登记的托管证据的 id。completed 的
+ * 结果不要求绑定，带了绑定也照样核对（L08 D2：悬空的 id 不进记录）。
+ */
+function unknownBindingBlockers(view, anchorEvidence) {
+    const blockers = [];
     const known = new Set(view.managedEvidenceIds);
     for (const entry of anchorEvidence) {
         if (!view.acceptanceAnchorIds.includes(entry.anchorId)) {
@@ -290,6 +299,16 @@ function deriveAnchorEvidenceBlockers(view, anchorEvidence) {
         }
     }
     return blockers;
+}
+/** accept 的依据：completed 的结果（带了绑定也核对它点名的 id），或 needs-review 加上 Controller 的绑定。 */
+function acceptGroundingBlockers(view, anchorEvidence) {
+    if (view.outcome === "needs-review")
+        return deriveAnchorEvidenceBlockers(view, anchorEvidence);
+    if (view.outcome !== "completed")
+        return [`outcome:${view.outcome}`];
+    return anchorEvidence === undefined || anchorEvidence === null
+        ? []
+        : unknownBindingBlockers(view, anchorEvidence);
 }
 /**
  * 实现决定的机器阻塞项：accept 要求完成证据已确认，且结果是 completed，或是 needs-review 而
@@ -303,12 +322,7 @@ function deriveAnchorEvidenceBlockers(view, anchorEvidence) {
 export function deriveImplementationDecisionBlockers(decision, view, independentChecks, anchorEvidence) {
     const blockers = [];
     if (decision === "accept") {
-        if (view.outcome === "needs-review") {
-            blockers.push(...deriveAnchorEvidenceBlockers(view, anchorEvidence));
-        }
-        else if (view.outcome !== "completed") {
-            blockers.push(`outcome:${view.outcome}`);
-        }
+        blockers.push(...acceptGroundingBlockers(view, anchorEvidence));
         if (view.targetCompletion.status !== "confirmed")
             blockers.push("target-completion-pending");
     }

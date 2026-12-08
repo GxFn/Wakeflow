@@ -74,17 +74,22 @@ const RESULT_REVIEW = Object.freeze({
 });
 export const WAKEFLOW_IMPLEMENTATION_TARGET_PHASE_RULES = Object.freeze({
     planned: Object.freeze({ prepare: "yes", rearm: false, frontier: DELIVERY_PLANNING }),
+    // 投递在飞的三个阶段：窗口没换绑时不准备新信封；持有它的会话不在了、窗口重开换绑之后换新信封（E1a）。
     "delivery-prepared": Object.freeze({
-        prepare: "no",
+        prepare: "after-binding-replaced",
         rearm: false,
         frontier: Object.freeze({
             kind: "implementation-host-effect-execution",
             owner: "agent-host",
         }),
     }),
-    "host-effect-accepted": Object.freeze({ prepare: "no", rearm: false, frontier: RESULT_IMPORT }),
+    "host-effect-accepted": Object.freeze({
+        prepare: "after-binding-replaced",
+        rearm: false,
+        frontier: RESULT_IMPORT,
+    }),
     "host-effect-indeterminate": Object.freeze({
-        prepare: "no",
+        prepare: "after-binding-replaced",
         rearm: false,
         frontier: RESULT_IMPORT,
     }),
@@ -120,17 +125,17 @@ export const WAKEFLOW_IMPLEMENTATION_TARGET_PHASE_RULES = Object.freeze({
 export const WAKEFLOW_TEST_TARGET_PHASE_RULES = Object.freeze({
     planned: Object.freeze({ prepare: "yes", rearm: false, stage: "test-delivery-planning" }),
     "test-delivery-prepared": Object.freeze({
-        prepare: "no",
+        prepare: "after-binding-replaced",
         rearm: false,
         stage: "test-host-effect-execution",
     }),
     "test-host-effect-accepted": Object.freeze({
-        prepare: "no",
+        prepare: "after-binding-replaced",
         rearm: false,
         stage: "test-result-planning",
     }),
     "test-host-effect-indeterminate": Object.freeze({
-        prepare: "no",
+        prepare: "after-binding-replaced",
         rearm: false,
         stage: "test-result-planning",
     }),
@@ -171,6 +176,14 @@ export function wakeflowTargetPhaseAdmission(workType, phase) {
         ? WAKEFLOW_TEST_TARGET_PHASE_RULES
         : WAKEFLOW_IMPLEMENTATION_TARGET_PHASE_RULES;
     return Object.hasOwn(table, phase) ? (table[phase] ?? null) : null;
+}
+/**
+ * 准备新信封就是换掉当前这份的阶段（rearm 用尽之后，或窗口换绑之后）：新信封与当前的同一个用途，测试目标是同一次
+ * 尝试。切片据此先读窗口当前的绑定、把当前信封的返工依据与测试尝试原样带过去，聚合据此核对换绑或代际。
+ */
+export function wakeflowPrepareReplacesCurrentEnvelope(workType, phase) {
+    const prepare = wakeflowTargetPhaseAdmission(workType, phase)?.prepare;
+    return prepare === "after-rearm-exhausted" || prepare === "after-binding-replaced";
 }
 /** 两种工作类型里允许 rearm 的阶段名（rearm 请求不带工作类型，按信封自己的阶段判定）。 */
 export function wakeflowRearmablePhase(phase) {

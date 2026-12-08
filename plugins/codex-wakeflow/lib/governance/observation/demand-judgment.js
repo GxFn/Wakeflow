@@ -47,8 +47,6 @@ const ATTENTION_KIND_RANK = Object.freeze({
     "left-uncommitted": 6,
     "changed-paths-truncated": 7,
 });
-/** 导入时只自动记前这么多个提交（结果评审切片的导入）。 */
-const COMMITS_RECORDED_AT_IMPORT = 8;
 function stronger(left, right) {
     return BASIS_STRENGTH[right] > BASIS_STRENGTH[left] ? right : left;
 }
@@ -290,7 +288,10 @@ function outsidePromptAttention(target) {
         ]
         : []);
 }
-/** 第五种：报告的提交里有的没有带观察的提交记录（这条 Demand 有提交记录，或提交多于导入时自动记的个数）。 */
+/**
+ * 第五种：报告的提交里有的没有带观察的提交记录。这条 Demand 一条提交记录也没有时照样提（L08 G1，1.4.12 E1a）：
+ * 导入时自动记的全都没记下（仓库观察不了、记录写不成），使用者也得知道什么都没观察到。
+ */
 function unobservedCommitAttention(target, result, evidence) {
     const reported = result.commits.length;
     if (reported === 0)
@@ -300,8 +301,6 @@ function unobservedCommitAttention(target, result, evidence) {
         .map((commit) => commitKey(commit.repositoryId, commit.commitOid)));
     const unobserved = result.commits.filter((commit) => !observed.has(commitKey(result.repositoryId, commit))).length;
     if (unobserved === 0)
-        return [];
-    if (evidence.commits.length === 0 && reported <= COMMITS_RECORDED_AT_IMPORT)
         return [];
     return [
         Object.freeze({

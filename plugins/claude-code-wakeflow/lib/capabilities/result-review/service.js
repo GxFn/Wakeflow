@@ -1,3 +1,5 @@
+import { readClearedChainBack } from "../../application/observation/cleared-session-chain-read.js";
+import { completionChainEnds, targetCompletionSessions, } from "../../application/observation/target-completion-sessions.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
 import { PortableResourcePathError, parsePortableResourcePath, } from "../../foundation/filesystem/portable-resource-path.js";
 import { readStableFile, StableFileReadError, } from "../../foundation/filesystem/stable-file-read.js";
@@ -39,6 +41,7 @@ import { fail, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { listHelperNudgeRecords } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservationRecord, readHostHookObservations, } from "../../kernel/hook-observations.js";
 import { releaseWorkClaimIfHeld } from "../../governance/delivery/work-claims.js";
+import { withWorkspaceLock } from "../../kernel/workspace-locks.js";
 import { DELIVERY_LANDING_SILENCE_MILLISECONDS } from "../../governance/delivery/delivery-outcome.js";
 import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
 import { readWakeflowSessionRecords, readWakeflowWindowBindings, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
@@ -161,12 +164,20 @@ function assertWorktreeBranch(context, result) {
 async function loadWindow(context, windowId) {
     return resolveWakeflowWindowRoute(context.workspaceRoot, context.host, context.authority.config.model, windowId, { errorPath: WINDOW_ERROR_PATH, worktree: "ignore", signal: context.execution.signal });
 }
+/** 某窗口当前的绑定：绑定的会话与绑定标识；窗口尚无绑定（或绑在别的宿主上）时为 null。 */
+async function windowBindingOf(context, windowId) {
+    const binding = (await readWakeflowWindowBindings(context.workspaceRoot, context.host, context.authority.config.model, { errorPath: WINDOW_ERROR_PATH, signal: context.execution.signal })).find((entry) => entry.windowId === windowId);
+    return binding === undefined || binding.hostId !== context.host.hostId
+        ? null
+        : Object.freeze({ sessionId: binding.handle.value, bindingId: binding.bindingId });
+}
 /** 某窗口当前绑定会话的 hook 记录；窗口尚无绑定时视为没有记录。 */
 async function windowRecords(context, windowId, since) {
-    const binding = (await readWakeflowWindowBindings(context.workspaceRoot, context.host, context.authority.config.model, { errorPath: WINDOW_ERROR_PATH, signal: context.execution.signal })).find((entry) => entry.windowId === windowId);
-    if (binding === undefined || binding.hostId !== context.host.hostId)
-        return Object.freeze([]);
-    const records = await readWakeflowSessionRecords(context.workspaceRoot, context.host.hostId, binding.handle.value, since, context.execution.signal);
+    const binding = await windowBindingOf(context, windowId);
+    return binding === null ? Object.freeze([]) : sessionRecords(context, binding.sessionId, since);
+}
+async function sessionRecords(context, sessionId, since) {
+    const records = await readWakeflowSessionRecords(context.workspaceRoot, context.host.hostId, sessionId, since, context.execution.signal);
     return records.map((record) => Object.freeze({
         recordId: record.recordId,
         event: record.event,
@@ -526,8 +537,11 @@ async function assertReportedCommitsKnown(context, result) {
 /**
  * 结果落账之后，把上报的提交各记成一条受管证据（ADR-0028 决定 4）：Controller 被回调唤醒时证据已经在，
  * 不必再导出 diff、预览、应用。记不下来不影响已经落账的结果——那个提交在评审单元里显示为未核实，
- * Controller 照旧可以自己登记；只有取消原样抛出。同一个提交重放时是 already-recorded。返回每个上报的提交落到了
- * 哪一类（`CommitRecording`；测试结果为 null）：有新登记的话事件流比导入那次提交多走了几格。
+ * Controller 照旧可以自己登记；只有取消原样抛出。一条记不下来（含等不到锁）不让后面的提交也不记（L08 D1）。
+ * 同一个提交重放时是 already-recorded。每一条都在证据工具的 apply 与 recover 拿的那把 `evidence-publication`
+ * 锁里记（ADR-0033；这时只持有共享的操作作用域，与工具同一个嵌套次序），recover 不会接过一次还在跑的记录。
+ * 返回每个上报的提交落到了哪一类（`CommitRecording`；测试结果为 null）：有新登记的话事件流比导入那次提交
+ * 多走了几格。
  */
 async function recordReportedCommitEvidence(context, result) {
     const reported = reportedCommitsOf(result);
@@ -537,18 +551,17 @@ async function recordReportedCommitEvidence(context, result) {
     const counts = { recorded: 0, alreadyRecorded: 0, unobserved: 0, blocked: 0, failed: 0 };
     for (const commitOid of reported.commitOids.slice(0, AUTO_COMMIT_EVIDENCE_MAXIMUM)) {
         try {
-            const recording = await recordManagedCommitEvidence(context.workspaceRoot, result.demandId, { repositoryId: reported.repositoryId, commitOid }, {
+            const recording = await withWorkspaceLock(context.workspaceRoot, "evidence-publication", () => recordManagedCommitEvidence(context.workspaceRoot, result.demandId, { repositoryId: reported.repositoryId, commitOid }, {
                 ...(clock === undefined ? {} : { clock }),
                 ...(signal === undefined ? {} : { signal }),
                 writer: writer ?? null,
-            });
+            }), signalOptions(signal));
             counts[COMMIT_RECORDING_COUNT[recording.status]] += 1;
         }
         catch (error) {
             if (signal?.aborted === true)
                 throw error;
             counts.failed += 1;
-            break;
         }
     }
     const tried = Object.values(counts).reduce((sum, count) => sum + count, 0);
@@ -571,6 +584,44 @@ function intervalHolds(from, until) {
     return Date.parse(from) <= Date.parse(until);
 }
 /**
+ * 这份投递的落地记录：结果绑定的那次结局（按 outcomeDigest 认出）点名的 hook 记录。结局没有点名（落地由发送返回或
+ * Agent 的陈述证明）为 `absent`，点名的记录读不到为 `unreadable`。越级观察与完成证据都从它找目标的会话（L08 DE1）。
+ */
+async function landingRecordOf(context, deliveryId, result) {
+    const outcomes = await context.events.deliveryOutcomes(deliveryId);
+    const outcome = outcomes.find((entry) => entry.event.data.outcome.outcomeDigest === result.delivery.outcomeDigest);
+    const hookRecordId = outcome?.event.data.outcome.evidence.hookRecordId ?? null;
+    if (hookRecordId === null)
+        return "absent";
+    const read = await readHostHookObservationRecord(context.workspaceRoot, context.host.hostId, hookRecordId, signalOptions(context.execution.signal));
+    return read === null ? "unreadable" : read.record;
+}
+/**
+ * 目标完成证据读的会话（L08 DE1），与报告的那个会话是不是已经不是这个窗口的（E1a 的改正轮：别的会话从不替它确认
+ * 完成）。这里只读事实——落地记录（没有或读不到时落地由发送返回或陈述证明）、窗口现在的绑定、需要时的清空链——
+ * 读哪些会话、算不算换掉由 `targetCompletionSessions` 一处决定（改正轮第三步，评审 B 的 B3）。
+ */
+async function targetCompletionSources(context, delivery, result) {
+    const since = result.report.reportedAt;
+    const [landing, window] = await Promise.all([
+        landingRecordOf(context, delivery.deliveryId, result),
+        windowBindingOf(context, result.assignment.windowId),
+    ]);
+    const landingSessionId = typeof landing === "string" ? null : landing.sessionId;
+    const ends = completionChainEnds(landingSessionId, window);
+    const chain = ends === null
+        ? null
+        : await readClearedChainBack(context.workspaceRoot, context.host.hostId, ends.from, ends.to, context.execution.signal);
+    const { sessions, sessionReplaced } = targetCompletionSessions({
+        landingSessionId,
+        window,
+        deliveryBindingId: delivery.bindingId,
+        chain,
+    });
+    const records = (await Promise.all(sessions.map((id) => sessionRecords(context, id, since)))).flat();
+    return Object.freeze({ records, sessionReplaced });
+}
+/**
  * 导入这一刻的越级观察（open-items H13，1.4 第 4 段）：从这份投递的落地记录到现在，目标会话里提交过的
  * prompt 归成三类计数。起点取结局事件点名的落地记录——没有落地记录（落地由发送返回或 Agent 的陈述证明）
  * 就报未观察，不假装是零条。观察只是旁证：任何读取问题都落成 `unobserved`，绝不让导入失败；只有取消上抛。
@@ -580,19 +631,17 @@ async function observeTargetSessionPrompts(context, deliveryId, result) {
     const signal = signalOptions(context.execution.signal);
     const { workspaceRoot, host } = context;
     try {
-        const outcomes = await context.events.deliveryOutcomes(deliveryId);
-        const outcome = outcomes.find((entry) => entry.event.data.outcome.outcomeDigest === result.delivery.outcomeDigest);
-        const hookRecordId = outcome?.event.data.outcome.evidence.hookRecordId ?? null;
-        if (hookRecordId === null) {
+        const landing = await landingRecordOf(context, deliveryId, result);
+        if (landing === "absent") {
             return unobservedTargetSessionPrompts("landing-record-absent", until);
         }
-        const landing = await readHostHookObservationRecord(workspaceRoot, host.hostId, hookRecordId, signal);
-        if (landing === null) {
+        if (landing === "unreadable") {
             return unobservedTargetSessionPrompts("landing-record-unreadable", until);
         }
-        const from = landing.record.recordedAt;
+        const hookRecordId = landing.recordId;
+        const from = landing.recordedAt;
         const inventory = await readHostHookObservations(workspaceRoot, host.hostId, {
-            sessionId: landing.record.sessionId,
+            sessionId: landing.sessionId,
             event: "user-prompt-submit",
             since: from,
             limit: HOST_HOOK_RECORDS_MAXIMUM,
@@ -772,7 +821,7 @@ function reviewUnitOf(history, target) {
             history.decisionRecords.some((entry) => entry.decision.escalationEventId === escalationEventId),
     });
 }
-/** 完成证据来自目标窗口会话，回调落地来自 Controller 窗口会话；都按记录时间过滤。 */
+/** 完成证据来自投递落地的目标会话（L08 DE1），回调落地来自 Controller 窗口会话；都按记录时间过滤。 */
 async function loadReviewEvidence(context, unit) {
     const result = unit.target.targetResult;
     const aggregateTarget = unit.aggregateTarget;
@@ -781,12 +830,12 @@ async function loadReviewEvidence(context, unit) {
         fail("unexpected", "result-missing", "$request");
     }
     const callback = aggregateTarget.currentDelivery.targetResult.callback;
-    const [targetRecords, callbackRecords] = await Promise.all([
-        windowRecords(context, result.assignment.windowId, result.report.reportedAt),
+    const [completion, callbackRecords] = await Promise.all([
+        targetCompletionSources(context, aggregateTarget.currentDelivery, result),
         windowRecords(context, callback.controllerWindowId, callback.issuedAt),
     ]);
     return Object.freeze({
-        targetCompletion: deriveTargetCompletion(targetRecords, result.report.reportedAt),
+        targetCompletion: deriveTargetCompletion(completion.records, result.report.reportedAt, completion.sessionReplaced),
         callbackLanding: deriveCallbackLanding(callbackRecords, { promptDigest: callback.promptDigest, permitId: callback.callbackId }, callback.issuedAt),
         callbackRecords,
     });
@@ -1193,7 +1242,7 @@ function acceptanceOf(context, history, decision, disposition) {
         attention,
     });
 }
-function decisionOutcome(decision, commit, acceptance) {
+function decisionOutcome(decision, commit, acceptance, targetCompletion) {
     let escalationEventId = null;
     let productDefectRemediationId = null;
     for (const stored of commit.events.slice(1)) {
@@ -1208,6 +1257,7 @@ function decisionOutcome(decision, commit, acceptance) {
         decision,
         attached: Object.freeze({ escalationEventId, productDefectRemediationId }),
         acceptance,
+        targetCompletion,
     });
 }
 /**
@@ -1222,16 +1272,18 @@ async function replayDecision(context, commit, event, kind) {
     const acceptance = decision.decision === "accept"
         ? acceptanceOf(context, await context.events.history(), decision, "recorded")
         : null;
-    return decisionOutcome(decision, commit, acceptance);
+    const stored = decision.targetCompletion === null ? "pending" : "confirmed";
+    return decisionOutcome(decision, commit, acceptance, stored);
 }
-function decisionReceipt(decision) {
+function decisionReceipt(outcome) {
+    const decision = outcome.decision;
     return {
         targetReviewDecisionId: decision.targetReviewDecisionId,
         decisionDigest: decision.decisionDigest,
         decision: decision.decision,
         decidedAt: decision.decidedAt,
         callbackLanding: decision.callbackLanding === null ? "unlanded" : "landed",
-        targetCompletion: decision.targetCompletion === null ? "pending" : "confirmed",
+        targetCompletion: outcome.targetCompletion,
     };
 }
 function aggregateTargetOf(aggregate, targetTaskId) {
@@ -1313,6 +1365,7 @@ async function decideImplementation(context, request) {
     const pending = {
         decision,
         acceptance: acceptanceOf(context, sources.history, decision, "pending"),
+        targetCompletion: sources.evidence.targetCompletion.status,
     };
     return { command, pending };
 }
@@ -1327,7 +1380,7 @@ function implementationDecisionBody(outcome, aggregate) {
     // 相位取自记录下的决定本身，重放时目标可能已前进（如返工投递已准备），当前相位不可用；
     // reworkCount 反映当前聚合状态。
     return {
-        decision: decisionReceipt(decision),
+        decision: decisionReceipt(outcome),
         target: {
             targetTaskId: target.targetTaskId,
             phase: implementationPhaseForDecision(decision.decision),
@@ -1344,7 +1397,7 @@ export const IMPLEMENTATION_REVIEW_DECISION_SPEC = {
     eventTypes: ["review.target-result-decided"],
     input: (request) => request,
     decide: decideImplementation,
-    committed: async (_context, pending, commit) => decisionOutcome(pending.decision, commit, pending.acceptance),
+    committed: async (_context, pending, commit) => decisionOutcome(pending.decision, commit, pending.acceptance, pending.targetCompletion),
     replay: (context, _request, commit, event) => replayDecision(context, commit, event, "WakeflowControllerImplementationReviewDecision"),
     body: implementationDecisionBody,
 };
@@ -1484,6 +1537,7 @@ async function decideTest(context, request) {
     const pending = {
         decision,
         acceptance: acceptanceOf(context, sources.history, decision, "pending"),
+        targetCompletion: sources.evidence.targetCompletion.status,
     };
     return { command, pending };
 }
@@ -1498,7 +1552,7 @@ function testDecisionBody(outcome, aggregate) {
     }
     // 相位取自记录下的决定本身（重放时目标可能已进入下一次尝试）；attemptCount 反映当前聚合状态。
     return {
-        decision: decisionReceipt(decision),
+        decision: decisionReceipt(outcome),
         target: {
             targetTaskId: target.targetTaskId,
             phase: testPhaseForDecision(decision.decision, decision.escalation?.classification ?? null),
@@ -1515,7 +1569,7 @@ export const TEST_REVIEW_DECISION_SPEC = {
     eventTypes: ["review.target-result-decided"],
     input: (request) => request,
     decide: decideTest,
-    committed: async (_context, pending, commit) => decisionOutcome(pending.decision, commit, pending.acceptance),
+    committed: async (_context, pending, commit) => decisionOutcome(pending.decision, commit, pending.acceptance, pending.targetCompletion),
     replay: (context, _request, commit, event) => replayDecision(context, commit, event, "WakeflowControllerTestReviewDecision"),
     body: testDecisionBody,
 };

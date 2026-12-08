@@ -21,19 +21,14 @@ function askUser(reason) {
     ]);
 }
 const NOTHING = Object.freeze([]);
-const RECORD_OUTCOME = Object.freeze({
-    kind: "tool",
-    tool: "wakeflow_record_delivery_outcome",
-});
 const PREPARE_AGAIN = Object.freeze({
     kind: "tool",
     tool: "wakeflow_prepare_delivery",
 });
-/** 先释放认领、记下结局，再重开，最后重新准备投递。 */
+/** 先释放认领，再重开并换绑，最后重新准备投递。 */
 function releasingClaim(launch) {
     return (input) => Object.freeze([
         registration("release-claim", "inspect-liveness"),
-        RECORD_OUTCOME,
         ...launch(input),
         PREPARE_AGAIN,
     ]);

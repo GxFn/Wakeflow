@@ -4,6 +4,7 @@ import { readStrictTextFile } from "../../foundation/filesystem/strict-text-file
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { parseUtcInstant, UtcInstantError, } from "../../foundation/time/utc-instant.js";
+import { testPackagePromptCapacityBlockers } from "../../governance/delivery/delivery-prompt-capacity.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { ledgerAuthorityMemberRef } from "../../governance/ledger/ledger-authority-paths.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
@@ -355,6 +356,11 @@ async function buildTestPackage(context, input, requested, binding) {
     }
     if (taskPackage.workType !== "test")
         fail("unexpected", "work-type", "$request");
+    // 永远投递不出去的包在冻结之前被拒（L09 D2）：量法与 prepare 渲染同一组行。
+    const capacityBlockers = testPackagePromptCapacityBlockers(taskPackage);
+    if (capacityBlockers.length > 0) {
+        rejectWith(capacityBlockers, "$request.taskPackage.testContract.steps");
+    }
     return taskPackage;
 }
 function buildPackage(context, input, binding) {

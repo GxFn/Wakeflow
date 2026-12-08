@@ -1,5 +1,9 @@
 import { fail } from "../../kernel/error.js";
 import { coverageCriterionLabels, coveredCriterionLabel, readDemandCoveragePackages, } from "./demand-acceptance-coverage.js";
+/** 目标按规划的先后：已规划的包在完整审计里的次序。路由的前沿与归档页的编号读这同一份。 */
+export function plannedTargetOrder(taskPackages) {
+    return Object.freeze(taskPackages.map((taskPackage) => taskPackage.targetTaskId));
+}
 /** 一个实现目标的包：找不到、或找到的不是实现包时，拒绝与覆盖门相同。 */
 function implementationPackageOf(target, taskPackages) {
     const taskPackage = taskPackages.find((candidate) => candidate.taskPackageId === target.taskPackageId);
@@ -37,6 +41,7 @@ function deriveDemandPlanningFacts(criteria, targetTasks, taskPackages) {
     return Object.freeze({
         uncovered: Object.freeze(uncovered),
         dependsOn: Object.freeze(dependsOn),
+        plannedOrder: plannedTargetOrder(taskPackages),
     });
 }
 /** 读验收全集（research 不读）再推导；`taskPackages` 是调用方那一次完整审计出的已规划包。 */

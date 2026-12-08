@@ -133,6 +133,32 @@ function podWindowRegistrationActions(unregisteredWindows) {
         .sort((left, right) => left.windowId.localeCompare(right.windowId))
         .map((window) => tableAction("pod-window-registration", window.windowId));
 }
+/** 活动 Demand 前沿，primary 先、再按 demandId；正在恢复的 Demand 不在这里。 */
+function demandFrontierActions(demands, recovering) {
+    const actions = [];
+    const ordered = demands
+        .filter((demand) => !recovering.has(demand.demandId))
+        .sort((left, right) => {
+        if (left.placement !== right.placement)
+            return left.placement === "primary" ? -1 : 1;
+        return left.demandId.localeCompare(right.demandId);
+    });
+    for (const demand of ordered) {
+        if (demand.disposition === "terminal" || demand.frontier === null)
+            continue;
+        actions.push({
+            owner: demand.owner,
+            tool: demand.suggestedTool,
+            reason: demand.frontier,
+            subject: demand.demandId,
+        });
+        // 等回答时 `next` 是 Controller 的一步：使用者欠的回答紧跟着列出，不从动作里消失（1.4.12 批 N2）。
+        if (demand.disposition === "awaiting-decision" && demand.frontier !== "decision-required") {
+            actions.push(tableAction("decision-required", demand.demandId));
+        }
+    }
+    return actions;
+}
 /**
  * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume；
  * 记录说明已经不在的窗口也在这里，版本不旧的不出汇总项）> 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递
@@ -168,23 +194,7 @@ export function deriveNextActions(input) {
     const recovering = new Set(recoveries.map((recovery) => recovery.subject));
     actions.push(...orphanClaimActions(input.orphanClaimWindows ?? []));
     actions.push(...podWindowRegistrationActions(input.unregisteredWindows));
-    const demands = input.demands
-        .filter((demand) => !recovering.has(demand.demandId))
-        .sort((left, right) => {
-        if (left.placement !== right.placement)
-            return left.placement === "primary" ? -1 : 1;
-        return left.demandId.localeCompare(right.demandId);
-    });
-    for (const demand of demands) {
-        if (demand.disposition === "terminal" || demand.frontier === null)
-            continue;
-        actions.push({
-            owner: demand.owner,
-            tool: demand.suggestedTool,
-            reason: demand.frontier,
-            subject: demand.demandId,
-        });
-    }
+    actions.push(...demandFrontierActions(input.demands, recovering));
     actions.push(...pendingPackageActions(input.pendingPackages));
     // 空闲工作区（没有维护、没有待登记窗口、没有 Demand、没有待认领包）：下一步是用户去 Design 窗口写需求
     // （§13.188 I1）；status 的 next 从此不再为空。

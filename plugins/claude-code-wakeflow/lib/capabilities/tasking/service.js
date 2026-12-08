@@ -15,7 +15,7 @@ import { TaskPackageProjectionStore, } from "../../governance/demand/task-packag
 import { fail, isWakeflowError, failWithBlockers as rejectWith } from "../../kernel/error.js";
 import { deriveDurableId } from "../../kernel/ids.js";
 import { WAKEFLOW_TARGET_TASK_PLANNING_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { deriveAnchorReferenceBlockers, deriveContractReplacementStepBlockers, deriveDependencyBlockers, deriveImplementationBaselines, deriveImplementationPlanningBlockers, deriveImplementationWindow, deriveLineageBlockers, deriveLineageExpectation, derivePlanReview, deriveSectionAnchorBlockers, deriveTestContractCoverageBlockers, deriveTestPlanningBlockers, deriveTestStepReferenceBlockers, deriveTopologyBlockers, } from "./decide.js";
+import { deriveAnchorReferenceBlockers, deriveContractReplacementStepBlockers, deriveDependencyBlockers, deriveEscalationPlanningBlockers, deriveImplementationBaselines, deriveImplementationPlanningBlockers, deriveImplementationWindow, deriveLineageBlockers, deriveLineageExpectation, derivePlanReview, deriveSectionAnchorBlockers, deriveTestContractCoverageBlockers, deriveTestPlanningBlockers, deriveTestStepReferenceBlockers, deriveTopologyBlockers, } from "./decide.js";
 import { parseAcceptanceCriteria } from "../../governance/ledger/requirement-acceptance.js";
 const REQUIREMENT_MEMBER_MAXIMUM_BYTES = parseByteCount(4 * 1024 * 1024, "$member.maximumBytes");
 /**
@@ -146,6 +146,7 @@ async function buildImplementationPackage(context, input, requested, binding) {
     const assignment = implementationAssignment(context, requested.assignment);
     const blockers = [
         ...deriveImplementationPlanningBlockers(authority.loaded.aggregate.state),
+        ...deriveEscalationPlanningBlockers(authority.loaded.aggregate.state, requested.lineage, requested.dependsOn),
         ...deriveTopologyBlockers({
             config: authority.config,
             repositoryId: assignment.repositoryId,

@@ -215,8 +215,8 @@ function assertImplementationDeliveryAdmitted(target, envelope) {
 }
 export function prepareDeliveryInDemandAggregateState(current, envelope) {
     const target = current.targetTasks.find((entry) => entry.targetTaskId === envelope.target.targetTaskId);
+    // 等回答不挡别的目标（1.4.12 批 N2，裁决第 3 项 d）：被升级的目标由阶段表与下面的来源比较挡住，依赖它的由切片挡住。
     if (current.lifecycle !== "active" ||
-        current.awaitingDecision !== undefined ||
         envelope.demandId !== current.demandId ||
         target === undefined ||
         target.taskPackageId !== envelope.target.taskPackageId ||
@@ -226,9 +226,11 @@ export function prepareDeliveryInDemandAggregateState(current, envelope) {
         fail("transition", "$/targetTasks");
     }
     // 阶段表是"这个阶段能不能准备投递"的唯一来源（open-items L1）：表说不能的，下面按用途展开的分支
-    // 一个都不进；分支只负责各自用途的前提（返工依据、代际上限、尝试合同）。
+    // 一个都不进；分支只负责各自用途的前提（返工依据、代际上限、尝试合同）。升级的来源目标在阶段表不挡时也要等回答
+    // （1.4.12 之前的 rework 刹车把它留在 rework-requested）。
     if ((wakeflowTargetPhaseAdmission(target.workType ?? "implementation", target.phase)?.prepare ??
-        "no") === "no") {
+        "no") === "no" ||
+        current.awaitingDecision?.source.targetTaskId === target.targetTaskId) {
         fail("transition", "$/targetTasks");
     }
     assertClaimUnused(current, envelope.fence.claimId);
@@ -326,8 +328,7 @@ export function rearmDeliveryInDemandAggregateState(current, rearm) {
     // rearmedAt 只保留来源时钟的审计事实；因果关系由处置摘要、围栏与追加 CAS 建立。
     if (target === undefined ||
         current.lifecycle !== "active" ||
-        current.awaitingDecision !== undefined ||
-        // 哪些阶段允许 rearm 由阶段表说了算（open-items L1）：与预览的判定是同一列。
+        // 哪些阶段允许 rearm 由阶段表说了算（open-items L1）：与预览的判定是同一列；升级的来源目标从不在 rearm 的阶段。
         !isRearmableTarget(target) ||
         target.currentDelivery.generation !== rearm.previousGeneration ||
         target.currentDelivery.fence.claimId !== rearm.previousFence.claimId ||

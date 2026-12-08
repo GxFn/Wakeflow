@@ -80,15 +80,14 @@ export function landingSilenceExceeded(silenceStartedAt, now, thresholdMilliseco
     return Date.parse(now) - Date.parse(silenceStartedAt) > thresholdMilliseconds;
 }
 /**
- * 准备投递的目标 phase 阻塞项；rearm 未用尽的 rejected 目标必须先 rearm；等用户决定时一律阻塞。
+ * 准备投递的目标 phase 阻塞项；rearm 未用尽的 rejected 目标必须先 rearm。等用户回答一次升级不挡别的目标（1.4.12
+ * 批 N2，裁决第 3 项 d）：被升级的目标按它的阶段被拒（阶段不挡时按 `escalated`），依赖它的按 `dependency-pending`。
  *
  * 例外是窗口已被替换（`bindingReplaced`）：rearm 拒绝 `binding-changed`，这里若仍拒绝 `rearm-available`，两条路
  * 互相挡住，目标既不能重签也不能重新准备（1.3.0 终验的桌面一轮：窗口的会话已不在，投递记为发送前被拒，
  * 窗口替换之后 Demand 卡死）。
  */
 export function derivePrepareBlockers(target) {
-    if (target.awaitingDecision === true)
-        return Object.freeze(["awaiting-decision"]);
     if (target.pendingDependencies !== undefined && target.pendingDependencies.length > 0) {
         return Object.freeze(target.pendingDependencies.map((targetTaskId) => `dependency-pending:${targetTaskId}`));
     }
@@ -97,6 +96,8 @@ export function derivePrepareBlockers(target) {
     if (admission === null || admission.prepare === "no") {
         return Object.freeze([`target-phase:${target.phase}`]);
     }
+    if (target.escalated === true)
+        return Object.freeze(["awaiting-decision"]);
     if (admission.prepare === "after-rearm-exhausted" &&
         target.bindingReplaced !== true &&
         target.generation !== null &&
@@ -109,10 +110,8 @@ export function derivePrepareBlockers(target) {
 export function prepareDependsOnRearm(workType, phase) {
     return wakeflowTargetPhaseAdmission(workType, phase)?.prepare === "after-rearm-exhausted";
 }
-/** rearm 的阻塞项：只有 rejected-before-send 的当前代际可以 rearm，且不超过上限；等用户决定时一律阻塞。 */
+/** rearm 的阻塞项：只有 rejected-before-send 的当前代际可以 rearm，且不超过上限。 */
 export function deriveRearmBlockers(target) {
-    if (target.awaitingDecision === true)
-        return Object.freeze(["awaiting-decision"]);
     if (!wakeflowRearmablePhase(target.phase)) {
         return Object.freeze([`target-phase:${target.phase}`]);
     }

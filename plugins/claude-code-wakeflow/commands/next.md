@@ -34,9 +34,10 @@ reports a blocker you cannot resolve; a call is refused with a
 about that window, do not retry the call). A recorded decision or a recorded
 delivery outcome is a step boundary, not a stop: go on from its `next`
 while it names you - the next target to plan or deliver, a review unit that
-landed meanwhile, the completion (apply when nothing blocks). A fresh Controller session
-may take over at any step boundary: the state is in Wakeflow, not in this chat;
-the user can queue a message at any time and you read it at the next boundary.
+landed meanwhile, the completion (apply when nothing blocks). Nor is an escalation: hand its question
+to the user at once, go on while `next` names you, and record their answer when you read it at a step
+boundary. A fresh Controller session may take over at any step boundary: the state is in Wakeflow, not
+in this chat; the user can queue a message at any time and you read it at the next boundary.
 
 Report what you did, the evidence Wakeflow recorded for it, and what is now
 next. If the next step belongs to the Design window or to a target window, say

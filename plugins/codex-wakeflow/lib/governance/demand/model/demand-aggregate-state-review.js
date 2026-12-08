@@ -3,7 +3,8 @@ import { computeDemandAggregateStateDigest, parseDemandAggregateState, reviewDec
 /**
  * blocked 或 escalated 之后在同一结果上再次决定的准入（§13.87 D4）：新决定必须带
  * `resumption` 指向当前决定；`condition-cleared` 只接 blocked，`decision-recorded`
- * 只接已被用户回答的 escalate（`awaitingDecision` 已清除）。
+ * 只接已被用户回答的 escalate：等待中的升级不是这个目标的。别的目标的升级在等时它照常再决定（1.4.12 批 N2，
+ * 裁决第 3 项 d）；记下这个决定不动那次等待（归约把 `awaitingDecision` 原样带过）。
  */
 function assertResumptionAdmitted(current, target, decision) {
     const resumption = decision.resumption;
@@ -12,7 +13,8 @@ function assertResumptionAdmitted(current, target, decision) {
         resumption.previousDecisionId !== previous.targetReviewDecisionId ||
         (resumption.basis.kind === "condition-cleared") !== (previous.decision === "blocked") ||
         (resumption.basis.kind === "decision-recorded" &&
-            (previous.decision !== "escalate" || current.awaitingDecision !== undefined))) {
+            (previous.decision !== "escalate" ||
+                current.awaitingDecision?.source.targetTaskId === target.targetTaskId))) {
         fail("transition", "$/targetTasks/resumption");
     }
 }

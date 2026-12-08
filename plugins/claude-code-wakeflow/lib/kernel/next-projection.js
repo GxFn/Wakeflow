@@ -199,23 +199,46 @@ function subjectOf(route, first) {
     };
 }
 /**
- * `work-available` 时的下一步。规则（1.4.12 批 N1，只写在这里）：能动的目标前沿里先取责任方是 Controller 的那个，没有
- * 就取第一个能动的；一个目标前沿都没有时（还没有目标，或目标都已接受、取代）才取路由的第一个前沿，即 Demand 一级的
- * 那个（例如规划缺口）。能动指目标没有被阻塞项点名（open-items H15）；路由的前沿按目标标识排序（顺序进路由摘要，这里
- * 不动它）。规划缺口属于整个 Demand、说不出该落在哪个仓库，目标还开着时它只列出、不被选中：在那个目标的仓库里
- * 那时规划会被拒（`lineage-replacement-required`），或只能取代一个只差做完的目标；别的仓库里规划是接纳的，路由却
- * 说不出缺的条目属于它。目标前沿都被点名时路由是 blocked，走不到这里；万一走到，照旧取第一个。表里没有的种类归
- * Controller。
+ * 下一步的选法（1.4.12 批 N1、N2，只写在这里）。能动指目标前沿的目标没有被阻塞项点名（open-items H15）；路由把目标
+ * 前沿按规划的先后排（顺序进路由摘要，这里不动它）。
+ *
+ * - `work-available`：能动的目标前沿里先取责任方是 Controller 的那个，没有就取第一个能动的；一个目标前沿都没有时
+ *   （还没有目标，或目标都已接受、取代）才取路由的第一个前沿，即 Demand 一级的那个（例如规划缺口）。规划缺口属于
+ *   整个 Demand、说不出该落在哪个仓库，目标还开着时它只列出、不被选中：在那个目标的仓库里那时规划会被拒
+ *   （`lineage-replacement-required`），或只能取代一个只差做完的目标；别的仓库里规划是接纳的，路由却说不出缺的条目
+ *   属于它。目标前沿都被点名时路由是 blocked，走不到这里；万一走到，照旧取第一个。
+ * - `awaiting-decision`：路由的第一个前沿是使用者的决定，其后是别的开着的目标各自的前沿（升级只停它自己那一条线），
+ *   最后可能是规划缺口。
+ *   能动的目标前沿里有 Controller 的一步就先取它（使用者的决定照旧列在路由里）；没有就是决定，责任方是使用者。
+ *   缺口不被选中：被升级的目标还开着。
+ *
+ * 表里没有的种类归 Controller。
  */
-function movableFrontier(route, first) {
+function movableTargetFrontiers(route) {
     const named = new Set(route.blockers.flatMap((blocker) => blocker.targetTaskId === undefined ? [] : [blocker.targetTaskId]));
-    const targetFrontiers = route.frontiers.filter((frontier) => frontier.target !== undefined);
-    if (targetFrontiers.length === 0)
-        return first;
-    const movable = targetFrontiers.filter((frontier) => frontier.target !== undefined && !named.has(frontier.target.targetTaskId));
-    const controllerOwned = movable.find((frontier) => !isWakeflowFrontier(frontier.kind) ||
+    return route.frontiers.filter((frontier) => frontier.target !== undefined && !named.has(frontier.target.targetTaskId));
+}
+function controllerOwned(frontiers) {
+    return frontiers.find((frontier) => !isWakeflowFrontier(frontier.kind) ||
         NEXT_FRONTIER_TABLE[frontier.kind].owner === "controller");
-    return controllerOwned ?? movable[0] ?? first;
+}
+function movableFrontier(route, first) {
+    if (!route.frontiers.some((frontier) => frontier.target !== undefined))
+        return first;
+    const movable = movableTargetFrontiers(route);
+    return controllerOwned(movable) ?? movable[0] ?? first;
+}
+function awaitingDecisionNext(route, first, blockers) {
+    const ready = controllerOwned(movableTargetFrontiers(route));
+    const chosen = ready ?? first;
+    const row = isWakeflowFrontier(chosen.kind) ? NEXT_FRONTIER_TABLE[chosen.kind] : undefined;
+    return Object.freeze({
+        frontier: chosen.kind,
+        owner: ready === undefined ? "user" : "controller",
+        suggestedTool: row?.tool ?? null,
+        blockers,
+        ...subjectOf(route, chosen),
+    });
 }
 export function deriveNextProjection(route) {
     const blockers = Object.freeze(route.blockers.map((blocker) => blocker.kind));
@@ -228,17 +251,10 @@ export function deriveNextProjection(route) {
             blockers,
         });
     }
+    if (route.disposition === "awaiting-decision")
+        return awaitingDecisionNext(route, first, blockers);
     const mapped = isWakeflowFrontier(first.kind) ? NEXT_FRONTIER_TABLE[first.kind] : undefined;
     const subject = subjectOf(route, first);
-    if (route.disposition === "awaiting-decision") {
-        return Object.freeze({
-            frontier: first.kind,
-            owner: "user",
-            suggestedTool: mapped?.tool ?? null,
-            blockers,
-            ...subject,
-        });
-    }
     if (route.disposition === "blocked") {
         // 没有一个前沿能动，而其中一份搁置写明在等使用者回答：下一步是使用者的（1.4.8）。前沿、工具（没有）
         // 与阻塞项照旧；还有别的前沿能动时路由是 work-available，走不到这里。

@@ -874,15 +874,19 @@ function resumptionBasisView(unit) {
 }
 /**
  * 允许的决定（§13.87 D6）：分类到决定的机器规则；升级尚未被用户回答时任何决定都不能记录，
- * 集合为空，`resumptionBasis.answered` 说明原因。
+ * 集合为空，`resumptionBasis.answered` 说明原因。另一个目标的升级还在等回答时第二次升级会被拒
+ * （`decision-rejected`），集合里不再有它（1.4.12 批 N2）；评审单元的摘要不含这个集合。
  */
-function allowedDecisionsFor(unit, testView, targetCompletion, resumptionBasis, managedEvidenceIds) {
+function allowedDecisionsFor(unit, testView, targetCompletion, resumptionBasis, managedEvidenceIds, escalationWaiting) {
     if (resumptionBasis?.kind === "decision-recorded" && !resumptionBasis.answered) {
         return Object.freeze([]);
     }
+    const offered = (decisions) => escalationWaiting
+        ? Object.freeze(decisions.filter((decision) => decision !== "escalate"))
+        : decisions;
     return testView === null
-        ? deriveImplementationAllowedDecisions(implementationAdmissionView(unit, targetCompletion, managedEvidenceIds))
-        : deriveTestAllowedDecisions(testView.admission);
+        ? offered(deriveImplementationAllowedDecisions(implementationAdmissionView(unit, targetCompletion, managedEvidenceIds)))
+        : offered(deriveTestAllowedDecisions(testView.admission));
 }
 /** 本 Demand 已登记的托管证据 id：needs-review 结果的 accept 只能绑定它们（§13.121 D7）。 */
 function managedEvidenceIdsOf(context) {
@@ -1050,7 +1054,7 @@ async function inspectReview(context, request) {
                 landedRecordId: callbackStatus.landedRecordId,
             },
             targetCompletion: evidence.targetCompletion,
-            allowedDecisions: allowedDecisionsFor(unit, testView, evidence.targetCompletion, resumptionBasis, managedEvidenceIdsOf(context)),
+            allowedDecisions: allowedDecisionsFor(unit, testView, evidence.targetCompletion, resumptionBasis, managedEvidenceIdsOf(context), history.aggregate.state.awaitingDecision !== undefined),
             testSteps: testView === null ? null : testView.steps,
             attemptScope: testView === null ? null : testView.attemptScope,
         },

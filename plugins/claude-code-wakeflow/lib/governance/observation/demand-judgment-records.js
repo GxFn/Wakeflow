@@ -1,5 +1,6 @@
 import { compareWakeflowArtifactVersions, isWakeflowArtifactVersion, } from "../../kernel/wakeflow-artifact-identity.js";
 import { buildDemandResultReviewSnapshotFromHistory, } from "../demand/demand-result-review-snapshot.js";
+import { plannedTargetOrder } from "../demand/demand-planning-facts.js";
 import { demandTestStepViews } from "../demand/demand-test-step-views.js";
 import { currentTestTargetsOf } from "../demand/model/demand-aggregate-state-model.js";
 import { acceptanceCriterionLabel } from "../ledger/requirement-acceptance.js";
@@ -320,10 +321,11 @@ function buildContextOf(history, options) {
 /**
  * 目标的编号（"目标 N"）：按规划事件的流序，先规划的是目标 1。审计过的历史里每个目标恰好规划一次，所以一个
  * 目标规划之后编号就不变：返工是同一个目标的下一代投递，被取代的目标照旧占着它的号，续接之后规划的目标排在
- * 后面。评审快照按目标标识排序，那个次序对读的人没有意义，不拿来编号。
+ * 后面。评审快照按目标标识排序，那个次序对读的人没有意义，不拿来编号。Controller 路由排前沿读的是同一份次序
+ * （`plannedTargetOrder`，1.4.12 批 N2）。
  */
 function plannedOrdinalsOf(history) {
-    return new Map(history.taskPackages.map((source, index) => [source.taskPackage.targetTaskId, index + 1]));
+    return new Map(plannedTargetOrder(history.taskPackages.map((source) => source.taskPackage)).map((targetTaskId, index) => [targetTaskId, index + 1]));
 }
 /**
  * 判断函数的记录：目标按规划的先后，`ordinal` 是它的编号（`plannedOrdinalsOf`）；完成的返回与归档页都从这里

@@ -444,7 +444,7 @@ async function decidePrepare(context, input, binding, hold) {
         phase: target.phase,
         generation: currentGeneration,
         bindingReplaced: rejected.bindingReplaced,
-        awaitingDecision: state.awaitingDecision !== undefined,
+        escalated: state.awaitingDecision?.source.targetTaskId === target.targetTaskId,
         // R4：依赖的实现目标以聚合里的阶段为准，包本身从已规划事件重读（与 coverage 同一做法）。
         pendingDependencies: taskPackage.workType === "implementation"
             ? (taskPackage.dependsOn ?? []).filter((targetTaskId) => state.targetTasks.find((entry) => entry.targetTaskId === targetTaskId)?.phase !==
@@ -1272,7 +1272,6 @@ async function decideRearm(context, input, binding, hold) {
     const blockers = deriveRearmBlockers({
         phase: target.phase,
         generation: target.currentDelivery.generation,
-        awaitingDecision: context.authority.loaded.aggregate.state.awaitingDecision !== undefined,
     });
     if (blockers.length > 0)
         rejectWith(blockers, "$request.deliveryId");
